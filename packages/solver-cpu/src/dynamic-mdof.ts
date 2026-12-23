@@ -19,6 +19,7 @@ import {
 import { SPARSE_ALGEBRA_POLICY } from "./sparse-policy";
 import { expandFreeVector, prepareStructuralSystem, type PreparedStructuralSystem } from "./structural-system";
 import { solveModalSubspace } from "./modal";
+import { StressHistory } from "./stress-history";
 import {
   boundedTimeStepSeconds,
   timeHasReachedTarget,
@@ -42,8 +43,8 @@ const DEFAULT_TIME_STEP_SECONDS = 0.005;
 const DEFAULT_OUTPUT_INTERVAL_SECONDS = 0.005;
 const DEFAULT_DAMPING_RATIO = 0.02;
 const DEFAULT_MAX_FRAMES = 10000;
-/** Frames stored besides the output times: largest displacement and largest strain energy. */
-const PEAK_FRAMES = 2;
+/** Frames stored besides the output times: largest displacement, highest stress and, where strengths differ, lowest safety factor. */
+const PEAK_FRAMES = 3;
 
 type DynamicSettings = {
   startTime: number;
@@ -208,17 +209,23 @@ function solveDynamicPreparedSystem(
   const initialFrameError = storeFrame(state);
   if (initialFrameError) return { ok: false, error: initialFrameError };
 
-  // A peak rarely falls on an output time, so the steps with the largest displacement and
-  // the largest strain energy get frames of their own. Strain energy stands in for stress,
-  // which is too slow to recover at every step.
-  const peaks: { displacement?: Peak; strainEnergy?: Peak } = {};
+  // A peak rarely falls on an output time, so the steps with the largest displacement,
+  // the highest stress and the lowest safety factor get frames of their own.
+  const followed = StressHistory.create(model);
+  if (!followed.ok) return followed;
+  const stressHistory = followed.history;
+  const supportForce = movesSuddenly(system, profileAt(settings.startTime, settings)) ? undefined : supportForceOverTime(system, rayleighAlpha);
+  const peaks: { displacement?: Peak; stress?: Peak; utilization?: Peak; supportForce?: Peak } = {};
   const comparePeaks = (state: MotionState): void => {
-    const displacement = expandFreeVector(model.counts.nodes * 3, free, state.u, system.constraints, profileAt(state.time, settings).scale);
+    const profile = profileAt(state.time, settings);
+    const displacement = expandFreeVector(model.counts.nodes * 3, free, state.u, system.constraints, profile.scale);
+    const { stress, utilization } = stressHistory.follow(displacement, round(state.time, 9));
     peaks.displacement = higherPeak(peaks.displacement, { value: maxNodeVectorNorm(displacement), state });
-    peaks.strainEnergy = higherPeak(peaks.strainEnergy, { value: dot(displacement, csrMatVec(system.fullStiffness, displacement)), state });
+    peaks.stress = higherPeak(peaks.stress, { value: stress, state });
+    peaks.utilization = higherPeak(peaks.utilization, { value: utilization, state });
+    if (supportForce) peaks.supportForce = higherPeak(peaks.supportForce, { value: supportForce(state, profile), state });
   };
-  const comparesPeaks = skipsSteps(settings);
-  if (comparesPeaks) comparePeaks(state);
+  comparePeaks(state);
 
   const maxSteps = Math.ceil((settings.endTime - settings.startTime) / settings.timeStep) + 2;
   for (let stepIndex = 0; stepIndex < maxSteps && timeIsBeforeTarget(state.time, settings.endTime); stepIndex += 1) {
@@ -235,14 +242,14 @@ function solveDynamicPreparedSystem(
     cgConvergence.push(next.convergence);
     const { iterations, residualNorm, relativeResidual } = next;
     state = { time, u: next.u, v: next.v, a: next.a, solve: { iterations, residualNorm, relativeResidual }, stored: false };
-    if (comparesPeaks) comparePeaks(state);
+    comparePeaks(state);
     if (timeHasReachedTarget(time, nextOutputTime) || timeHasReachedTarget(time, settings.endTime)) {
       const frameError = storeFrame(state);
       if (frameError) return { ok: false, error: frameError };
       while (timeHasReachedTarget(time, nextOutputTime)) nextOutputTime += settings.outputInterval;
     }
   }
-  for (const peak of [peaks.displacement, peaks.strainEnergy]) {
+  for (const peak of [peaks.displacement, peaks.stress, peaks.utilization]) {
     const frameError = peak && !peak.state.stored ? storeFrame(peak.state) : undefined;
     if (frameError) return { ok: false, error: frameError };
   }
@@ -287,6 +294,8 @@ function solveDynamicPreparedSystem(
     peakStress,
     peakVelocity,
     peakAcceleration,
+    peakStressTimeSeconds: round(peaks.stress!.state.time, 9),
+    ...(peaks.supportForce ? { peakSupportForce: peaks.supportForce.value, peakSupportForceTimeSeconds: round(peaks.supportForce.state.time, 9) } : {}),
     minSafetyFactor,
     convergence,
     totalMass: system.totalMass,
@@ -294,6 +303,7 @@ function solveDynamicPreparedSystem(
     solver: "opencae-core-mdof-newmark"
   };
 
+  const elementPeaks = stressHistory.peaks();
   const dynamicResult: DynamicTet4CpuResult = {
     staticResult: {
       displacement: frames.at(-1)?.displacement.values ?? new Float64Array(model.counts.nodes * 3),
@@ -312,7 +322,8 @@ function solveDynamicPreparedSystem(
         meshSource: model.meshProvenance?.meshSource === "actual_volume_mesh" ? "actual_volume_mesh" : "structured_block_core"
       }
     },
-    frames
+    frames,
+    elementPeaks: { ...elementPeaks, safetyFactor: computeSafetyFactor(model, elementPeaks.vonMises) }
   };
   dynamicResult.coreResult = dynamicCoreResultFromSolve(model, dynamicResult, diagnostics);
   dynamicResult.staticResult.coreResult = dynamicResult.coreResult;
@@ -732,6 +743,28 @@ function recoverDynamicEquilibrium(
     }
   }
   return { reactionForce, relativeImbalance: referenceSquared > 0 ? Math.sqrt(residualSquared / referenceSquared) : 0 };
+}
+
+/** Supports that set off at full speed, or are moved at once, push with a force that has no limit as the elements get smaller. */
+const movesSuddenly = ({ constraints }: ReducedSystem, start: ProfilePoint): boolean =>
+  (start.scale !== 0 || start.rate !== 0) && [...constraints.values()].some((value) => value !== 0);
+
+/**
+ * The size of the total support force at any moment, from the balance of the
+ * whole part: M (a + alpha v) - F. Forces inside the part cancel, so the
+ * stiffness does not enter, which makes it cheap enough for every step.
+ */
+function supportForceOverTime(system: ReducedSystem, rayleighAlpha: number): (state: MotionState, profile: ProfilePoint) => number {
+  const load = [0, 0, 0];
+  system.fullLoad.forEach((force, dof) => { load[dof % 3] += force; });
+  /** What the prescribed motion of the supports carries along. */
+  const moved = [0, 0, 0];
+  for (const [dof, value] of system.constraints) moved[dof % 3] += system.fullMass[dof] * value;
+  return ({ v, a }, { scale, rate, curvature }) => {
+    const total = load.map((force, axis) => moved[axis] * (curvature + rayleighAlpha * rate) - scale * force);
+    for (let index = 0; index < a.length; index += 1) total[system.free[index] % 3] += system.mass[index] * (a[index] + rayleighAlpha * v[index]);
+    return Math.hypot(...total);
+  };
 }
 
 function field(values: Float64Array, frameIndex: number, timeSeconds: number): DynamicResultField {

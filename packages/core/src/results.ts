@@ -93,6 +93,11 @@ export type CoreTransientSummary = {
   peakDisplacementTimeSeconds: number;
   peakVelocity?: number;
   peakAcceleration?: number;
+  /** When the highest stress of the part is reached. Present where every time step was looked at for it, not only the stored frames; the summary's stress and safety factor then hold for the whole run. */
+  peakStressTimeSeconds?: number;
+  /** Largest total force of the supports over every time step, in N, and when it occurs. */
+  peakReactionForce?: number;
+  peakReactionTimeSeconds?: number;
 };
 
 /**
@@ -120,6 +125,9 @@ export type CoreContactPairSummary = {
   target: string;
   /** Force the target puts on the source, in N. */
   force: [number, number, number];
+  /** Its two parts: what the contact pressure pushes, and what friction holds along the surface; the latter absent without friction. */
+  normalForce?: [number, number, number];
+  frictionForce?: [number, number, number];
   /** Areas in mm², pressure in MPa, gap in mm. */
   areaInContact: number;
   totalArea: number;
@@ -128,13 +136,30 @@ export type CoreContactPairSummary = {
   slidingFraction?: number;
 };
 
+/** The state of the part at one share of the load. */
+export type CoreLoadStepSummary = {
+  loadFraction: number;
+  /** In mm. */
+  maxDisplacement: number;
+  /** Largest equivalent plastic strain; present where a material yields. */
+  maxPlasticStrain?: number;
+};
+
+export type CorePlasticitySummary = {
+  maxPlasticStrain: number;
+  yieldedElements: number;
+  elementCount: number;
+};
+
 /** What contact that opens and slides, and materials that yield, did to a static solution. */
 export type CoreNonlinearSummary = {
   loadSteps: number;
   /** Share of the load the part carries. Below 1 it gave way, and every result is at that share. */
   loadFraction: number;
   contacts?: CoreContactPairSummary[];
-  plasticity?: { maxPlasticStrain: number; yieldedElements: number; elementCount: number };
+  plasticity?: CorePlasticitySummary;
+  /** Every solved load step in the order of the load; the last one is the state shown. */
+  loadStepHistory?: CoreLoadStepSummary[];
   warning?: string;
 };
 
@@ -150,6 +175,17 @@ export type CoreResultPeakLocation = {
 export type CoreResultPeakLocations = {
   stress?: CoreResultPeakLocation;
   displacement?: CoreResultPeakLocation;
+};
+
+/** What a run passes on of each solver volume element. */
+export type CoreElementPeaks = {
+  /** Of a run over time: the highest von Mises stress over every time step, in MPa, and what follows from it. */
+  vonMises?: number[];
+  /** Absent without a yield strength; 0 for an element without stress or strength. */
+  safetyFactor?: number[];
+  timeSeconds?: number[];
+  /** Where a material yields: the largest equivalent plastic strain after each load step, in the order of `loadStepHistory`. */
+  plasticStrain?: ArrayLike<number>[];
 };
 
 export type CoreStructuralSolveSummary = {
@@ -323,6 +359,8 @@ type CoreSolveResultBase = {
 export type CoreStructuralSolveResult = CoreSolveResultBase & {
   analysisType?: "static_stress" | "dynamic_structural" | "harmonic_response";
   summary: CoreStructuralSolveSummary;
+  /** For telling places apart. Too large to keep with a saved result. */
+  elementPeaks?: CoreElementPeaks;
 };
 
 export type CoreModalSolveResult = CoreSolveResultBase & {

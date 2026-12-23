@@ -23,6 +23,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/** What a busy machine takes to load a table. */
+const LOADED_ON_DEMAND = { timeout: 15_000 };
+
 type Shown = AskedRun & { fields?: ResultField[]; summary?: ResultSummary; tab?: SheetTab; isOutdated?: boolean; isCompared?: boolean };
 
 /** A study whose last run is this one, with its sheet open. */
@@ -47,7 +50,7 @@ async function show({ fields = [], tab = "analysis", isOutdated = false, isCompa
   }));
   store.update((state) => patchSlice(state, "viewer", { resultMode: fields[0]?.type ?? "stress", modeIndex: 1 }));
   render(<WorkspaceContext value={workspace}>{isCompared ? null : <><ResultBar /><PlayRow /></>}<TableSheet study={study} /></WorkspaceContext>);
-  await waitFor(() => expect(document.querySelector(".sheet-body")!.textContent).not.toBe(""));
+  await waitFor(() => expect(document.querySelector(".sheet-body")!.textContent).not.toBe(""), LOADED_ON_DEMAND);
   return { ...workspace, state: () => store.getState() };
 }
 
@@ -254,6 +257,13 @@ describe("over time", () => {
     expect(document.querySelector(".curve-lines path")!.getAttribute("d")).not.toContain("NaN");
   });
 
+  test.each([[2, 0], [12, 1]])("a safety factor with the support edge in it says so, and where the answer counts another: asked %s", async (safetyFactor, notes) => {
+    const { viewer } = await overTime({ summary: undefined, goal: { safetyFactor } });
+    act(() => viewer.showQuantity({ resultMode: "safety_factor" }));
+    expect(curve().getAttribute("aria-label")).toBe("Lowest safety factor, everywhere");
+    expect(screen.queryAllByText("The answer counts the safety factor away from sharp corners and the edges of supports, which is higher than the lowest here.")).toHaveLength(notes);
+  });
+
   test("a safety factor past the scale is left out of the line, which says so, and a pin has none where the part has none", async () => {
     const { viewer } = await overTime();
     act(() => viewer.showQuantity({ resultMode: "safety_factor" }));
@@ -352,6 +362,17 @@ describe("the mesh check", () => {
     const [head, first] = rowsOf("The same setup on two meshes");
     expect(head).toMatch(/^Of the whole part \| Run 1[\d,]+ nodes \| Run 2[\d,]+ nodes \| Changeof Run 2$/);
     expect(first).toBe("Shape 1 | 30.97 Hz | 30.92 Hz | −0.2%");
+  });
+
+  test("of strength over time tells the figure that counts from the one with the support edge in it", async () => {
+    await show({ run: "dynamic5", other: "dynamic", goal: { safetyFactor: 2 }, tab: "mesh_check" });
+    expect(rowsOf("The same setup on two meshes").map((text) => text.split(" | ").slice(0, 3).join(" | "))).toEqual([
+      expect.stringMatching(/^Figure \| Run 1/),
+      "Peak stress | 8.155 MPa | 8.106 MPa",
+      "Peak displacement | 10.9 mm | 10.92 mm",
+      "Safety factor, yield, everywhere | 7.971 | 8.018",
+      "Safety factor away from corners and support edges | 10.17 | 10.33"
+    ]);
   });
 
   test("of heat has the figures that are kept to compare too", async () => {

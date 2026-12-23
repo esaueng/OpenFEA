@@ -55,6 +55,56 @@ describe("a bar pulled past yield", () => {
     expect(diagnostics.stressErrorEstimate).toBeUndefined();
   });
 
+  test("keeps the movement and the strain of every load step", () => {
+    const { nonlinear } = solved(pulled(320), { loadSteps: 5 }).diagnostics;
+    const byHand = [[64, 0], [128, 0], [192, 0], [256, 0.0012], [320, 0.03]];
+    expect(nonlinear.loadSteps.map(({ loadFraction }) => Number(loadFraction.toFixed(9)))).toEqual([0.2, 0.4, 0.6, 0.8, 1]);
+    nonlinear.loadSteps.forEach(({ maxDisplacement, maxPlasticStrain }, step) => {
+      const [stress, plastic] = byHand[step]!;
+      // The bar also gets thinner, which moves its corner a little sideways.
+      expect(maxDisplacement / (40 * (stress! / E + plastic!))).toBeGreaterThan(0.999999);
+      expect(maxDisplacement / (40 * (stress! / E + plastic!))).toBeLessThan(1.06);
+      expect(maxPlasticStrain).toBeCloseTo(plastic!, 8);
+    });
+  });
+
+  test("passes on the largest strain in every element, after every load step", () => {
+    // A bar that gets thinner towards its end is strained most there: 280 MPa on the first section, 320 on the last.
+    const length = 40;
+    const mesh = structuredTetMesh({ divisions: [8, 1, 1], order: "Tet10", map: (u, v, w) => [length * u, 10 * v * (1 - u / 8), 10 * w] });
+    const model = withHardening(structuredModel(mesh, {
+      material: { youngModulus: E, poissonRatio: 0, yieldStrength: 250 },
+      supports: [
+        { nodes: mesh.nodesWhere(([u]) => near(u, 0)), components: ["x"] },
+        { nodes: mesh.nodesWhere(([, v]) => near(v, 0)), components: ["y"] },
+        { nodes: mesh.nodesWhere(([, , w]) => near(w, 0)), components: ["z"] }
+      ],
+      loads: [{ name: "pull", type: "surfaceForce", surfaceSet: "u1", totalForce: [280 * 100, 0, 0] }]
+    }), hardening);
+    const { result, diagnostics } = solved(model, { loadSteps: 4 });
+    const { maxPlasticStrain, yieldedElements } = diagnostics.nonlinear.plasticity!;
+    const steps = result.elementPlasticStrain!;
+    expect(steps.map((strains) => Math.max(...strains))).toEqual(diagnostics.nonlinear.loadSteps.map(({ maxPlasticStrain: strain }) => strain));
+    const last = steps.at(-1)!;
+    expect(last).toHaveLength(mesh.connectivity.length / 10);
+    expect(last.filter((strain) => strain > 0)).toHaveLength(yieldedElements);
+    // By hand 0.6% on the first section and 3% on the last; a point inside an element reads a little less.
+    expect(maxPlasticStrain).toBeGreaterThan(0.025);
+    expect(maxPlasticStrain).toBeLessThan(0.03);
+    // The second way: the averaged strain is highest at a node of that element.
+    const elementIndex = last.indexOf(maxPlasticStrain);
+    const nodes = mesh.connectivity.slice(elementIndex * 10, elementIndex * 10 + 10);
+    expect(Math.max(...nodes.map((node) => mesh.coordinates[node * 3]!))).toBeCloseTo(length, 9);
+    const highest = result.plasticStrain!.indexOf(Math.max(...result.plasticStrain!));
+    expect(nodes).toContain(highest);
+    // The elements are counted through all blocks.
+    const [block] = model.elementBlocks;
+    const half = block!.connectivity.length / 2;
+    const inTwo = { ...model, elementBlocks: [{ ...block!, connectivity: block!.connectivity.slice(0, half) }, { ...block!, name: "outer", connectivity: block!.connectivity.slice(half) }] };
+    solved(inTwo, { loadSteps: 4 }).result.elementPlasticStrain!.at(-1)!.forEach((strain, element) => expect(strain).toBeCloseTo(last[element]!, 9));
+    expect(solved(pulled(200)).result.elementPlasticStrain!.flatMap((strains) => [...strains]).every((strain) => strain === 0)).toBe(true);
+  });
+
   test("gives way at the strength of the material", () => {
     const { result, diagnostics } = solved(pulled(500));
     const { nonlinear } = diagnostics;
@@ -88,6 +138,23 @@ describe("a bar pulled past yield", () => {
     expect(solveStaticNonlinear(linear, { boundaryConditions: [], loads: [] })).toMatchObject({ ok: false, error: { code: "plasticity-needs-tet10" } });
     const softening = solveStaticNonlinear(pulled(100, [[0, 250], [0.01, 200]]), { boundaryConditions: ["x", "y", "z"], loads: ["pull"] });
     expect(!softening.ok && softening.error.report?.errors.map(({ code }) => code)).toEqual(["invalid-hardening"]);
+  });
+});
+
+test("every load step of a part that gives way is a state in balance", () => {
+  const bar = barModel({ size: [100, 10, 10], cells: [10, 2, 2] });
+  const { diagnostics } = solved(withHardening({
+    ...bar,
+    boundaryConditions: [{ name: "clamp", type: "fixed", nodeSet: "leftNodes", components: ["x", "y", "z"] }],
+    loads: [{ name: "tip", type: "surfaceForce", surfaceSet: "right", totalForce: [0, 0, -900] }]
+  }, [[0, 250]]));
+  const { loadSteps, loadFraction } = diagnostics.nonlinear;
+  expect(loadFraction).toBeLessThan(1);
+  expect(loadSteps.at(-1)!.loadFraction).toBe(loadFraction);
+  // More load always moves it further, and past the collapse much further. A step that takes over the state before it is none.
+  loadSteps.slice(1).forEach(({ maxDisplacement, iterations }, step) => {
+    expect(maxDisplacement).toBeGreaterThan(loadSteps[step]!.maxDisplacement * 1.001);
+    expect(iterations).toBeGreaterThan(0);
   });
 });
 

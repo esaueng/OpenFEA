@@ -4,7 +4,7 @@ import { describeRunSetup } from "../runSetup";
 import type { ResultMode } from "../workspaceViewTypes";
 import { judgedPlaceText } from "./answer";
 import { goalOf } from "./goals";
-import { compareRuns, hasNoRealFigures, sharedCases, sideNames, type ComparedQuantity, type ComparedRun, type Comparison } from "./compare";
+import { compareRuns, countsOpenPlaces, hasNoRealFigures, sharedCases, sideNames, type ComparedQuantity, type ComparedRun, type Comparison } from "./compare";
 import { readRun, type ReadRun } from "./comparedRuns";
 import { comparePictures, type ComparedPicture } from "./comparePictures";
 import type { ComparedChoice, ComparedPair, ComparedSideId } from "./comparison";
@@ -102,7 +102,7 @@ export function createComparisonReader() {
           cases: run.cases,
           picture,
           ...(picture ? {} : [isLeftUnreal, isRightUnreal][index] ? { noPicture: `${run.name} gave way before the whole load, so its colors would mean nothing.`, canRunAgain: false } : withoutPicture(state, run, choices[id].studyId)),
-          figures: [...comparison.quantities].sort((one, next) => HEAD_ORDER.lastIndexOf(next.id) - HEAD_ORDER.lastIndexOf(one.id)).map((quantity) => ({ id: quantity.id, text: figureText(quantity, id) + (quantity.id === "stress" ? placeText(run, comparison) : "") })),
+          figures: [...comparison.quantities].sort((one, next) => HEAD_ORDER.lastIndexOf(next.id) - HEAD_ORDER.lastIndexOf(one.id)).map((quantity) => ({ id: quantity.id, text: figureText(quantity, id) + placeText(quantity.id, run, run.cases.find((item) => item.id === caseId)!, comparison) })),
           ...underGoal(run, caseId, comparison)
         };
       };
@@ -172,10 +172,12 @@ const FIGURE_WORDS: Partial<Record<ComparedQuantity["id"], string>> = { stress: 
 
 const figureText = (quantity: ComparedQuantity, side: ComparedSideId) => `${FIGURE_WORDS[quantity.id] ?? quantity.label} ${quantity[side]}`;
 
-/** Where that stress is the highest. */
-function placeText({ answer }: ComparedRun, { limits }: Comparison): string {
-  if (limits.some(({ id }) => id === "only_figures")) return " in the whole part";
-  return answer?.openPoints.length ? ` ${judgedPlaceText(answer.openPoints)}` : "";
+/** Where the stress is the highest, and what a value counts that the answer leaves out. */
+function placeText(quantity: ComparedQuantity["id"], run: ComparedRun, solved: ComparedRun["cases"][number], { limits }: Comparison): string {
+  if (quantity !== "stress" && quantity !== "safety_factor") return "";
+  if (quantity === "stress" && limits.some(({ id }) => id === "only_figures")) return " in the whole part";
+  if (countsOpenPlaces(run, solved)) return " everywhere";
+  return quantity === "stress" && run.answer?.openPoints.length ? ` ${judgedPlaceText(run.answer.openPoints)}` : "";
 }
 
 /** Only where the factor is the one the answer judges. */

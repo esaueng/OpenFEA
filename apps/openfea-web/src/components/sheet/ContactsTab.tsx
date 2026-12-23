@@ -6,8 +6,7 @@ import { useWorkspace, useWorkspaceState } from "../../state/workspace";
 import { forceForUnits, formatResultNumber, lengthForUnits, stressForUnits } from "../../unitDisplay";
 import { ChoiceTable, headIn } from "./ChoiceTable";
 
-/** Results of an earlier version have the two parts of the force only as one. */
-type Contact = NonNullable<NonlinearSummary["contacts"]>[number] & { normalForce?: readonly number[]; frictionForce?: readonly number[] };
+type Contact = NonNullable<NonlinearSummary["contacts"]>[number];
 
 /** In mm. What is left between faces that touch is rounding of the solver. */
 const SMALLEST_GAP = 1e-5;
@@ -25,6 +24,7 @@ export function ContactsTab({ study, contacts }: { study: Study; contacts: reado
   const nameOf = (id: string) => study.namedSelections.find((selection) => selection.id === id)?.name ?? id;
   const size = (force: readonly number[]) => formatResultNumber(forceForUnits(Math.hypot(...force), "N", unitSystem).value);
   const [force, stress, length] = [forceForUnits(1, "N", unitSystem).units, stressForUnits(1, "MPa", unitSystem).units, lengthForUnits(1, "mm", unitSystem).units];
+  // Results of an earlier version have the two parts of the force only as one.
   const isSplit = contacts.some(({ normalForce }) => normalForce);
   const columns: Array<{ head: ReturnType<typeof headIn>; cell: (contact: Contact) => string }> = [
     { head: headIn(isSplit ? "Pushes" : "Force", force), cell: ({ normalForce, force: whole }) => size(normalForce ?? whole) },

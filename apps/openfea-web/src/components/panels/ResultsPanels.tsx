@@ -6,11 +6,11 @@ import type { ResultField, ResultSummary, StructuralResultSummary, Study } from 
 import { STUDY_TYPES } from "@openfea/study-core";
 
 import { formatResultMetric, formatResultNumber, hasResultUnit, legacyResultWarningForProvenance } from "../../unitDisplay";
-import { formatPlasticStrain, loadMultiplier, reactionIsAppliedLoad, scaledLoads, yieldsAnywhere } from "../../resultAssessment";
-import { structuralHeadlineLabels } from "../../resultHeadlineLabels";
+import { AWAY_FROM_OPEN_PLACES, formatPlasticStrain, largestStrainLabel, loadMultiplier, reactionIsAppliedLoad, restBehindPeak, scaledLoads, yieldsAnywhere } from "../../resultAssessment";
+import { headlineReaction, structuralHeadlineLabels } from "../../resultHeadlineLabels";
 import { PREVIEW_GEOMETRY_WARNING, shouldBlockPreviewResultsForDisplayModel } from "../../resultProvenance";
 import { YIELD_SAFETY_FACTOR_BASIS, safetyFactorLimitPhrase } from "../../safetyFactorBasis";
-import { isAnalysisAnswer, staticAnswerOf } from "../../state/answerRule";
+import { everywhereText, isAnalysisAnswer, staticAnswerOf } from "../../state/answerRule";
 import { trustOf } from "../../state/trust";
 import { capitalize } from "../../textCase";
 
@@ -64,13 +64,13 @@ type StructuralProps = RightPanelProps & { resultSummary: StructuralResultSummar
 /** How much larger the loads may be, where stress is in proportion to them. */
 function LoadCapacity({ resultSummary, displayModel, resultFields = [], resultVariants = [], study, answer = null, safetyFactorBasis = YIELD_SAFETY_FACTOR_BASIS }: StructuralProps) {
   if (resultContractHasMissingUnits(resultSummary, resultFields)) return null;
-  const multiplier = loadMultiplier({ summary: resultSummary, displayModel, fields: resultFields, study, answer: staticAnswerOf(answer) });
+  const multiplier = loadMultiplier({ summary: resultSummary, basisFactor: safetyFactorBasis.factor, displayModel, fields: resultFields, study, answer: staticAnswerOf(answer) });
   if (multiplier === null) return null;
   const isStatic = study.type === "static_stress";
   return (
     <>
       <Info label={isStatic ? "Load multiplier to the goal" : "Load multiplier to the limit"} value={`${formatResultNumber(multiplier)}×${reactionIsAppliedLoad(resultSummary) && resultVariants.length < 2 ? `, ${formatResultMetric(multiplier * resultSummary.reactionForce, resultSummary.reactionForceUnits)}` : ""}`} />
-      <p className="muted">{`${capitalize(scaledLoads(study))} times this just ${isStatic ? "meets the goal" : `reaches ${safetyFactorLimitPhrase(safetyFactorBasis.strength)}`}. It is scaled from this result, so confirm it with a run.`}</p>
+      <p className="muted">{`${capitalize(scaledLoads(study))} times this just ${isStatic ? "meets the goal" : `reaches ${safetyFactorLimitPhrase(safetyFactorBasis.strength)}${restBehindPeak(resultSummary) ? ` ${AWAY_FROM_OPEN_PLACES}` : ""}`}. It is scaled from this result, so confirm it with a run.`}</p>
     </>
   );
 }
@@ -98,7 +98,7 @@ function StructuralFigures(props: StructuralProps) {
   } = props;
   const activeVariant = resultVariants.find((variant) => variant.id === activeResultVariantId);
   const staticAnswer = staticAnswerOf(answer);
-  const everywhere = staticAnswer?.openPoints.length ? ", everywhere" : "";
+  const everywhere = everywhereText(answer, resultSummary);
   const blockPreviewResults = shouldBlockPreviewResultsForDisplayModel(displayModel, resultSummary, resultFields, study);
   const unitsMissing = resultContractHasMissingUnits(resultSummary, resultFields);
   // A dynamic summary holds peaks over time, not the frame being scrubbed.
@@ -114,7 +114,7 @@ function StructuralFigures(props: StructuralProps) {
         {resultSummary.transient && <Info label="Time of the peak displacement" value={formatSeconds(resultSummary.transient.peakDisplacementTimeSeconds)} />}
         {/* A goal above has the one that leaves out what has no settled value. */}
         {!staticAnswer?.goals.some(({ quantity }) => quantity === "safety_factor") && !yieldsAnywhere(resultSummary) && <Info label={`${headlineLabels.safetyFactor}${everywhere}`} value={formatResultNumber(resultSummary.safetyFactor)} />}
-        <Info label={headlineLabels.reactionForce} value={formatResultMetric(resultSummary.reactionForce, resultSummary.reactionForceUnits)} />
+        <Info label={headlineLabels.reactionForce} value={formatResultMetric(headlineReaction(resultSummary), resultSummary.reactionForceUnits)} />
         {study.type !== "static_stress" && <LoadCapacity {...props} />}
       </ResultPart>
       {blockPreviewResults && <p className="panel-warning">{PREVIEW_GEOMETRY_WARNING}</p>}
@@ -148,7 +148,7 @@ function StructuralFigures(props: StructuralProps) {
       )}
       {resultSummary.nonlinear?.plasticity && (
         <ResultPart title="Yielding">
-          <Info label="Largest permanent strain" value={formatPlasticStrain(resultSummary.nonlinear.plasticity.maxPlasticStrain)} />
+          <Info label={largestStrainLabel(resultSummary)} value={formatPlasticStrain(resultSummary.nonlinear.plasticity.maxPlasticStrain)} />
           <Info label="Yielded elements" value={`${resultSummary.nonlinear.plasticity.yieldedElements.toLocaleString()} of ${resultSummary.nonlinear.plasticity.elementCount.toLocaleString()}`} />
         </ResultPart>
       )}

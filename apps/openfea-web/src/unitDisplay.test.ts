@@ -158,7 +158,8 @@ describe("unit display formatting", () => {
         outputInterval: 0.01,
         frameCount: 11,
         peakDisplacementTimeSeconds: 0.08,
-        peakDisplacement: 0.184
+        peakDisplacement: 0.184,
+        peakReactionForce: 1000
       }
     }, "US");
 
@@ -169,6 +170,8 @@ describe("unit display formatting", () => {
     // transient.peakDisplacement shares maxDisplacementUnits, so it must
     // convert alongside it — a mm value labeled "in" is a silent 25x error.
     expect(summary.transient?.peakDisplacement).toBe(summary.maxDisplacement);
+    // The same holds for the largest force at the supports, twice the last one here.
+    expect(summary.transient?.peakReactionForce).toBeCloseTo(2 * summary.reactionForce, 9);
 
     const field = resultFieldForUnits({
       id: "field-displacement",

@@ -26,6 +26,12 @@ export function formatPlasticStrain(strain: number): string {
   return `${formatResultNumber(strain * 100)}%`;
 }
 
+/** What the panel and the report call it, where the answer may be held against that of the rest of the part. */
+export function largestStrainLabel({ solveRecord }: StructuralResultSummary): string {
+  const { corner, held_edge: edge, rest } = solveRecord?.plasticStrain ?? {};
+  return `Largest permanent strain${rest && Math.max(corner?.strain ?? 0, edge?.strain ?? 0) > rest.strain ? ", everywhere" : ""}`;
+}
+
 /** The part of the load that a run reached, which never reads as all of it. */
 export const formatLoadReached = (fraction: number) => formatPlasticStrain(Math.min(Math.round(fraction * 1000) / 1000, 0.999));
 
@@ -45,20 +51,33 @@ export function reactionIsAppliedLoad({ reactionForce, loadSummary, transient, f
   return applied !== undefined && !transient && !frequencyResponse && Math.abs(reactionForce - applied) <= applied * SAME_DIRECTION_TOLERANCE;
 }
 
+export const AWAY_FROM_OPEN_PLACES = "away from sharp corners and the edges of supports";
+
+/** The rest of the part, where a sharp corner or the edge of a support has the lowest safety factor: what those read belongs to the mesh. */
+export function restBehindPeak({ solveRecord }: StructuralResultSummary) {
+  const { corner, held_edge: edge, rest } = solveRecord?.stress?.regions ?? {};
+  const factor = (peak: typeof rest) => peak?.safetyFactor ?? Number.POSITIVE_INFINITY;
+  return Math.min(factor(corner), factor(edge)) < factor(rest) ? rest : undefined;
+}
+
 /**
  * How many times larger the loads can be until the goal of a static study is
- * only just met, or in another analysis until the strength is reached. Null
- * where stress is not in proportion to them.
+ * only just met, or in another analysis until the strength is reached, away
+ * from sharp corners and the edges of supports where the run tells them apart.
+ * Null where stress is not in proportion to them.
  */
-export function loadMultiplier({ summary, displayModel, fields, study, answer }: {
+export function loadMultiplier({ summary, basisFactor, displayModel, fields, study, answer }: {
+  /** With its safety factor on the basis of the study, which `basisFactor` leads to. */
   summary: StructuralResultSummary;
+  basisFactor: number;
   displayModel: DisplayModel;
   fields: ResultField[];
   study: Study;
   answer: { loadMultiplier?: number } | null;
 }): number | null {
   if (!canShowReverseLoadCapacity(summary, displayModel, fields, study)) return null;
-  const multiplier = study.type === "static_stress" ? answer?.loadMultiplier : summary.safetyFactor;
+  const rest = restBehindPeak(summary)?.safetyFactor;
+  const multiplier = study.type === "static_stress" ? answer?.loadMultiplier : rest === undefined ? summary.safetyFactor : rest * basisFactor;
   return multiplier !== undefined && Number.isFinite(multiplier) && multiplier > 0 ? multiplier : null;
 }
 

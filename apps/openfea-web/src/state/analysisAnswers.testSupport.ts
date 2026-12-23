@@ -6,7 +6,7 @@ import { createRunRecord, withRunRecord } from "../runHistory";
 import { analysisAnswerFor, type AnalysisAnswer, type AnalysisAnswerInput } from "./analysisAnswers";
 import { sampleProject } from "./testSupport";
 
-/** Results of real runs, without their fields. Load over time and frequency response also hold the highest stress of each place over all saved moments, which a run does not keep yet. */
+/** Results of real runs, without their fields. Those over time are of an earlier version, which looked at the stress of the saved moments only. */
 export type SolvedRunId = keyof typeof runs;
 
 export interface AskedRun {

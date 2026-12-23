@@ -1,5 +1,5 @@
 import { extractBoundarySurfaceFacets, type BoundaryConditionJson, type OpenFEAModelJson, type SolverSurfaceMesh } from "@openfea/core";
-import type { SolveRecord, StressRegion, StressRegions } from "@openfea/schema";
+import type { PlasticStrainRegions, SolveRecord, StressRegion, StressRegions } from "@openfea/schema";
 import { CURVE_REACH, mostLoadedSurfaceNode, nodesOfElement, nodesPerElement, solverLengthToMm } from "./peakStressSite";
 
 type Vec3 = [number, number, number];
@@ -248,6 +248,8 @@ export interface ElementResults {
   stress: ArrayLike<number>;
   /** Its safety factor, or zero where it has no stress or no strength. */
   safetyFactor?: ArrayLike<number>;
+  /** When it has them, in a run over time. */
+  timeSeconds?: ArrayLike<number>;
   surfaceMesh?: SolverSurfaceMesh;
   /** The averaged stress on the nodes of the surface mesh. */
   averaged?: ArrayLike<number>;
@@ -255,7 +257,7 @@ export interface ElementResults {
 
 /** Highest unaveraged stress in each region, or the lowest safety factor where the bodies differ in strength. */
 export function regionPeaks(model: OpenFEAModelJson, map: StressRegionMap, results: ElementResults): StressRegions {
-  const { stress, safetyFactor } = results;
+  const { stress, safetyFactor, timeSeconds } = results;
   const demand = safetyFactor && Array.prototype.some.call(safetyFactor, (factor: number) => factor > 0)
     ? (element: number) => (safetyFactor[element]! > 0 ? 1 / safetyFactor[element]! : 0)
     : (element: number) => stress[element]!;
@@ -270,7 +272,7 @@ export function regionPeaks(model: OpenFEAModelJson, map: StressRegionMap, resul
 
   const peakAt = (element: number) => {
     const factor = safetyFactor?.[element] ?? 0;
-    return { stress: stress[element]!, ...(factor > 0 ? { safetyFactor: factor } : {}), pointMm: placeOfElement(model, element, results) };
+    return { stress: stress[element]!, ...(factor > 0 ? { safetyFactor: factor } : {}), pointMm: placeOfElement(model, element, results), ...(timeSeconds ? { timeSeconds: timeSeconds[element]! } : {}) };
   };
   const curveOf = (region: OpenRegion) => {
     const distances = map.distances[region];
@@ -305,8 +307,23 @@ export function regionPeaks(model: OpenFEAModelJson, map: StressRegionMap, resul
   return { ...openPeak("corner"), ...openPeak("held_edge"), ...(worst.rest !== undefined ? { rest: peakAt(worst.rest) } : {}) };
 }
 
+/** The largest permanent strain in each region, from that of every element after each load step. */
+export function strainPeaks(model: OpenFEAModelJson, map: StressRegionMap, steps: ReadonlyArray<ArrayLike<number>>, surface: Pick<ElementResults, "surfaceMesh" | "averaged">): PlasticStrainRegions {
+  const last = steps.at(-1)!;
+  const worst: Partial<Record<StressRegion, number>> = {};
+  const restSteps = steps.map(() => 0);
+  map.edgeOfElement.forEach((_, element) => {
+    const region = regionOfElement(map, element);
+    const sofar = worst[region];
+    if (sofar === undefined || last[element]! > last[sofar]!) worst[region] = element;
+    if (region === "rest") steps.forEach((strains, step) => { restSteps[step] = Math.max(restSteps[step]!, strains[element]!); });
+  });
+  const peaks = Object.entries(worst).map(([region, element]) => [region, { strain: last[element]!, pointMm: placeOfElement(model, element, surface) }]);
+  return { ...Object.fromEntries(peaks), restSteps };
+}
+
 /** The most loaded node of the element on the surface of the part, or its middle where it is inside. */
-function placeOfElement(model: OpenFEAModelJson, element: number, { surfaceMesh, averaged }: ElementResults): Vec3 {
+function placeOfElement(model: OpenFEAModelJson, element: number, { surfaceMesh, averaged }: Pick<ElementResults, "surfaceMesh" | "averaged">): Vec3 {
   const nodes = nodesOfElement(model, element);
   const onSurface = surfaceMesh && averaged ? mostLoadedSurfaceNode(nodes, surfaceMesh, averaged) : undefined;
   if (surfaceMesh && onSurface !== undefined) return scaled(surfaceMesh.nodes[onSurface]!, solverLengthToMm(model));

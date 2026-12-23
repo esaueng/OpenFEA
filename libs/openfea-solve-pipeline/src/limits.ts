@@ -60,8 +60,8 @@ export const BROWSER_SOLVE_LIMITS: SolveLimits = {
   maxTimeSteps: 20000
 };
 
-/** Frames next to one per output interval: the start, a last one at the end time, and the two peaks in between. */
-const TRANSIENT_EXTRA_FRAMES = 4;
+/** Frames next to one per output interval: the start, a last one at the end time, and up to three peaks in between. */
+const TRANSIENT_EXTRA_FRAMES = 5;
 
 /**
  * The frames of a run over time that fit in the memory for its fields.

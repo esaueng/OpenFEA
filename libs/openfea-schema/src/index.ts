@@ -873,7 +873,9 @@ const StressRegionPeakSchema = z.object({
   /** Yield strength over that stress. Absent where one of them is unknown or zero. */
   safetyFactor: z.number().positive().optional(),
   /** In the solver frame, in millimetres. */
-  pointMm: Vec3Schema
+  pointMm: Vec3Schema,
+  /** When it occurs in a run over time. */
+  timeSeconds: finiteNumber.optional()
 });
 
 /**
@@ -903,7 +905,8 @@ const OpenRegionPeakSchema = StressRegionPeakSchema.extend({
 });
 
 /**
- * The highest stress of a static result by where it is: at a sharp inside
+ * The highest stress of a result by where it is, of a run over time over every
+ * step and of a frequency response at its largest swing: at a sharp inside
  * corner and at the edge of a clamped face it belongs to the mesh, in the rest
  * of the part it settles as the mesh is refined. A region the part does not
  * have is absent. Where bodies differ in strength, the element with the lowest
@@ -1182,6 +1185,22 @@ export const MeshSummarySchema = z.object({
  */
 export const SIGNIFICANT_RELATIVE_RESIDUAL = 1e-6;
 
+const PlasticStrainPeakSchema = z.object({
+  strain: finiteNumber.nonnegative(),
+  /** In the solver frame, in millimetres. */
+  pointMm: Vec3Schema
+});
+
+/** The largest equivalent plastic strain of a result by where it is, as `StressRegions` tells the places apart. */
+const PlasticStrainRegionsSchema = z.object({
+  corner: PlasticStrainPeakSchema.optional(),
+  held_edge: PlasticStrainPeakSchema.optional(),
+  rest: PlasticStrainPeakSchema.optional(),
+  /** That of the rest after each load step, in the order of `nonlinear.loadStepHistory`. Absent in an envelope. */
+  restSteps: z.array(finiteNumber.nonnegative()).optional()
+});
+export type PlasticStrainRegions = z.infer<typeof PlasticStrainRegionsSchema>;
+
 /**
  * What the solve itself recorded, kept with its result so labels, checks and
  * the report never have to be re-derived from an editable study. Every field is
@@ -1219,12 +1238,14 @@ export const SolveRecordSchema = z.object({
     peakPointMm: Vec3Schema.optional(),
     peakSite: z.enum(["support_edge", "inside_corner", "elsewhere"]).optional(),
     distanceToSupportMm: z.number().nonnegative().optional(),
-    /** When the lowest safety factor of the saved moments of a run over time occurs. */
+    /** When the lowest safety factor of a run over time occurs: of all steps where `transient.peakStressTimeSeconds` is present, else of the saved moments. */
     worstMomentSeconds: z.number().optional(),
     regions: StressRegionsSchema.optional().catch(undefined)
   }).optional(),
   /** The body with the lowest safety factor and its material, where the bodies differ in strength. */
   governingBody: z.object({ body: z.string().max(256), material: z.string().max(256) }).optional(),
+  /** Where a material can yield. */
+  plasticStrain: PlasticStrainRegionsSchema.optional().catch(undefined),
   /** First natural frequency the transient solver used to set its damping. */
   fundamentalFrequencyHz: z.number().positive().optional()
 });
@@ -1262,6 +1283,9 @@ export const NonlinearSummarySchema = z.object({
     source: z.string(),
     target: z.string(),
     force: Vec3Schema,
+    /** Its two parts: what the contact pressure pushes, and what friction holds along the surface; the latter absent without friction. */
+    normalForce: Vec3Schema.optional().catch(undefined),
+    frictionForce: Vec3Schema.optional().catch(undefined),
     areaInContact: finiteNumber.nonnegative(),
     totalArea: finiteNumber.nonnegative(),
     maximumPressure: finiteNumber.nonnegative(),
@@ -1273,6 +1297,12 @@ export const NonlinearSummarySchema = z.object({
     yieldedElements: z.number().int().nonnegative(),
     elementCount: z.number().int().nonnegative()
   }).optional(),
+  /** Every solved load step in the order of the load, displacements in mm; the last one is the state shown. Absent in an envelope. */
+  loadStepHistory: z.array(z.object({
+    loadFraction: finiteNumber.positive().max(1),
+    maxDisplacement: finiteNumber.nonnegative(),
+    maxPlasticStrain: finiteNumber.nonnegative().optional()
+  })).optional().catch(undefined),
   warning: z.string().max(2_048).optional()
 });
 
@@ -1320,7 +1350,12 @@ export const StructuralResultSummarySchema = z.object({
       loadProfile: z.string().max(64).optional().catch(undefined),
       frameCount: z.number(),
       peakDisplacementTimeSeconds: z.number(),
-      peakDisplacement: z.number()
+      peakDisplacement: z.number(),
+      /** Present where stress was looked at in every time step and not only in the saved moments: when the highest occurs. */
+      peakStressTimeSeconds: z.number().optional().catch(undefined),
+      /** Largest total force of the supports over every time step, in newtons, and when it occurs. */
+      peakReactionForce: z.number().nonnegative().optional().catch(undefined),
+      peakReactionTimeSeconds: z.number().optional().catch(undefined)
     })
     .optional(),
   /** Present for a frequency response, whose stress and displacement are amplitudes at `peakFrequencyHz`. */

@@ -108,15 +108,27 @@ test("frequency response: beside a natural frequency the usual damping still cou
   expect(below.answer({ maxDisplacementMm: 0.98 * least }).kind).toBe("no");
 }, 60_000);
 
-test("load over time: the worst saved moment, and the same words after a change", async () => {
+test("load over time: the worst moment of all steps, and the same words after a change", async () => {
   const settings = { loadProfile: "step", endTime: 0.005, timeStep: 0.00005, outputInterval: 0.0001 };
   const { answer, summary, fields } = await solveOn<StructuralResultSummary>(["coarse"], { sample: "cantilever", type: "dynamic_structural", settings });
   const worst = fields.find(({ type, location, min }) => type === "safety_factor" && location === "element" && min === summary.safetyFactor)!.timeSeconds!;
   expect(worst).toBeGreaterThan(0);
+  // With every step saved it is the same.
+  const every = await solveOn<StructuralResultSummary>(["coarse"], { sample: "cantilever", type: "dynamic_structural", settings: { ...settings, outputInterval: settings.timeStep } });
+  expect(every.summary.transient!.frameCount).toBeGreaterThan(1.8 * summary.transient!.frameCount);
+  expect(every.summary.safetyFactor).toBeCloseTo(summary.safetyFactor, 9);
+  expect(every.summary.solveRecord!.stress!.regions).toEqual(summary.solveRecord!.stress!.regions);
+  // Away from the edge of the support the factor is higher, and that is what a goal it misses is held against.
+  const { held_edge: edge, rest } = summary.solveRecord!.stress!.regions!;
+  expect(rest!.safetyFactor!).toBeGreaterThan(1.1 * edge!.safetyFactor!);
+  expect(answer({ safetyFactor: 1.015 * rest!.safetyFactor! })).toMatchObject({ kind: "undecided", goals: [{ value: rest!.safetyFactor, timeSeconds: rest!.timeSeconds, place: { region: "rest" } }] });
+  const missed = answer({ safetyFactor: 1.3 * rest!.safetyFactor! });
+  expect(missed.kind).toBe("no");
+  expect(missed.sentence).toContain(`Safety factor ${shown(rest!.safetyFactor!)} away from the edge of the support at the worst moment, ${shown(rest!.timeSeconds!)} s,`);
   const safe = answer();
   expect(safe.kind).toBe("probably");
-  expect(safe.sentence).toBe(`Safety factor ${shown(summary.safetyFactor)} at the worst saved moment, ${shown(worst)} s, asked 2.`);
-  expect(safe.checks.find(({ id }) => id === "between")!.detail).toBe(`Stress is kept at ${summary.transient!.frameCount} saved moments; the calculation took 100 steps.`);
+  expect(safe.sentence).toBe(`Safety factor ${shown(summary.safetyFactor)} at the worst moment, ${shown(worst)} s, asked 2.`);
+  expect(safe.checks.map(({ id }) => id)).not.toContain("between");
   for (const share of [0.9, 0.985, 1.05, 1.5]) {
     const goal = { maxDisplacementMm: share * summary.maxDisplacement };
     const now = answer(goal);
@@ -170,12 +182,18 @@ test("load over time: each of two load cases counts, though only one is in memor
 }, 60_000);
 
 test("yielding: carries the load, and the strain of one mesh says little", async () => {
-  const { answer, summary: { maxDisplacement, nonlinear } } = await solveOn<StructuralResultSummary>(["coarse"], { sample: "bracket", type: "static_stress", settings: { yielding: true, loadSteps: 6 }, change: times(18) });
+  const { answer, summary: { maxDisplacement, nonlinear, solveRecord } } = await solveOn<StructuralResultSummary>(["coarse"], { sample: "bracket", type: "static_stress", settings: { yielding: true, loadSteps: 6 }, change: times(18) });
   const { yieldedElements, elementCount } = nonlinear!.plasticity!;
   expect([nonlinear!.loadFraction, yieldedElements > 0]).toEqual([1, true]);
   expect(said(answer({}))).toBe(`Carries the whole load. The material yields. | ${yieldedElements} of ${elementCount.toLocaleString("en-US")} elements yield. Moves ${shown(maxDisplacement)} mm.`);
   expect(answer({ maxDisplacementMm: 5 })).toMatchObject({ kind: "probably", line: "It was solved on one mesh only." });
-  expect(answer({ maxPlasticStrain: 0.5 })).toMatchObject({ kind: "undecided", line: "The highest strain of one mesh says little: at a sharp corner it grows with every finer mesh." });
+  expect(answer({ maxPlasticStrain: 0.5 })).toMatchObject({ kind: "undecided", line: "The highest strain of one mesh says little: it sits at the sharp corner, where it grows with every finer mesh." });
+  expect(answer({ maxPlasticStrain: 0.5 }).checks.find(({ id }) => id === "spot")).toMatchObject({ value: "Sharp inside corner", button: { label: "Show where" } });
+  // The rest of the part strains too, and what it passes is missed whatever the corner reads.
+  const rest = solveRecord!.plasticStrain!.rest!.strain;
+  expect(rest).toBeGreaterThan(0.01);
+  for (const maxPlasticStrain of [0.8 * rest, 0.01, 0.002, 0.0005]) expect(answer({ maxPlasticStrain })).toMatchObject({ kind: "no", sentence: expect.stringContaining("away from the sharp corner"), goals: [{ value: rest, place: { region: "rest" } }] });
+  expect(answer({ maxPlasticStrain: (rest + nonlinear!.plasticity!.maxPlasticStrain) / 2 })).toMatchObject({ kind: "undecided", line: expect.stringMatching(/^Only the sharp corner passes it/) });
 }, 60_000);
 
 test("heat: what still changes with the mesh is said", async () => {

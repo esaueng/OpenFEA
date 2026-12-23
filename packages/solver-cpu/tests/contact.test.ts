@@ -255,6 +255,10 @@ describe("contact that can separate", () => {
     const [pair] = held.diagnostics.nonlinear.contact!.pairs;
     expect(Math.abs(pair.force[2])).toBeCloseTo(3_000, 0);
     expect(pair.slidingFraction).toBeLessThan(1);
+    // The pressure carries what pushes and friction what goes sideways.
+    [10_000, 0, 0].forEach((expected, axis) => expect(Math.abs(pair.normalForce[axis])).toBeCloseTo(expected, 0));
+    [0, 0, 3_000].forEach((expected, axis) => expect(Math.abs(pair.frictionForce![axis])).toBeCloseTo(expected, 0));
+    pair.force.forEach((total, axis) => expect(pair.normalForce[axis] + pair.frictionForce![axis]).toBeCloseTo(total, 6));
     expect(solve(loaded(4_400))).toMatchObject({ ok: false, error: { code: "unconstrained" } });
     expect(solve({ ...loaded(3_000), meshConnections: [{ type: "contact", source: "top.left", target: "base.right", separation: true }] }))
       .toMatchObject({ ok: false, error: { code: "unconstrained" } });

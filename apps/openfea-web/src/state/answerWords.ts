@@ -1,3 +1,4 @@
+import { AWAY_FROM_OPEN_PLACES } from "../resultAssessment";
 import { capitalize } from "../textCase";
 import { formatResultMetric } from "../unitDisplay";
 import type { AnalysisGoal } from "./analysisAnswers";
@@ -34,7 +35,7 @@ export function goalLinesOf(answer: StudyAnswer): GoalLine[] {
     found: goal.found,
     state: goal.state,
     place: goal.place,
-    where: capitalize([placeText(goal.place, []), momentText(goal)].filter(Boolean).join(", "))
+    where: capitalize([goal.place.region === "rest" ? AWAY_FROM_OPEN_PLACES : placeText(goal.place, []), momentText(goal)].filter(Boolean).join(", "))
   }));
 }
 

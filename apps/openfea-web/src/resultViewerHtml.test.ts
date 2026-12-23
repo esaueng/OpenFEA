@@ -5,6 +5,7 @@ import { bracketDemoProject, bracketDisplayModel } from "@openfea/samples";
 import type { ResultField, StructuralResultSummary, Study } from "@openfea/schema";
 import { buildReportData } from "./report/reportData";
 import { buildResultViewerHtml, resultViewerPayloadFromHtml, suggestedResultHtmlFilename } from "./resultViewerHtml";
+import { askRun, setupOf, summaryOf } from "./state/analysisAnswers.testSupport";
 import { answerFor, type Answer } from "./state/answer";
 import { resultStatement } from "./state/answerStrip";
 import { resultRampFloatStops, SAFETY_FACTOR_SCALE_MAX, safetyFactorColor, STRESS_RAMP, stressRampFloatStops } from "./resultColorScale";
@@ -60,6 +61,17 @@ function viewerHtml(overrides: Partial<Parameters<typeof buildResultViewerHtml>[
 }
 
 describe("self-contained result viewer", () => {
+  test("says which figures of a load over time count the edge of the support", () => {
+    const asked = { run: "dynamic5", goal: { safetyFactor: 12 } } as const;
+    const { project, study, displayModel } = setupOf(asked);
+    const own = summaryOf("dynamic5") as StructuralResultSummary;
+    const judged = askRun(asked);
+    const statement = buildReportData({ project, study, displayModel, answer: judged, statement: resultStatement({ answer: judged }), resultSummary: own, resultFields: [], solverMeshSummary: null, runTiming: null, unitSystem: "SI", captures: {}, generatedAt: new Date("2026-07-14T12:00:00.000Z") });
+    const { headline, verdict } = resultViewerPayloadFromHtml(viewerHtml({ statement, summary: own }))!.statement;
+    expect(verdict.title).toContain("Safety factor 10.33 away from the edge of the support");
+    expect(headline.filter(({ label }) => label.endsWith(", everywhere")).map(({ value }) => value)).toEqual(["8.106 MPa", "8.018"]);
+  });
+
   test("reads historical result HTML while emitting OpenFEA branding", () => {
     const html = viewerHtml();
     expect(html).toContain("OpenFEA result viewer");

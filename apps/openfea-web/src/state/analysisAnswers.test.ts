@@ -87,8 +87,8 @@ const CASES: Array<[AskedRun, string]> = [
   [overTime({ maxDisplacementMm: 10 }), "No. Moves 10.92 mm at 0.016 s, asked at most 10 mm. | That is the first swing after the load starts."],
   [overTime({ safetyFactor: 7.5 }), "Undecided. Safety factor 8.018 at the worst saved moment, 0.016 s, asked 7.5. | Stress is looked at in 22 saved moments only. Between them it can be higher. [Save every 0.003 s and run / Enter the damping]"],
   [overTime({ safetyFactor: 9 }), "Undecided. Safety factor 8.018 at the worst saved moment, 0.016 s, asked 9. | Only the edge of the support misses it, and what that edge reads grows with every finer mesh. The rest has 10.33. [Show where]"],
-  [overTime({ safetyFactor: 12 }), "No. Safety factor 8.018 at the worst saved moment, 0.016 s, asked 12. | That is the first swing after the load starts."],
-  [overTime({}), "Moves up to 10.92 mm, at 0.016 s. | Stress up to 8.106 MPa and safety factor 8.018 at the worst saved moment."],
+  [overTime({ safetyFactor: 12 }), "No. Safety factor 10.33 away from the edge of the support at the worst saved moment, 0.016 s, asked 12. | That is the first swing after the load starts. That does not even count the edge of the support."],
+  [overTime({}), "Moves up to 10.92 mm, at 0.016 s. | Stress up to 6.291 MPa and safety factor 10.33 away from the edge of the support at the worst saved moment."],
   [{ run: "dynamic5All", other: "dynamicAll", result: { fields: momentsWith(7.9626341, 0.018) } }, "Probably. Safety factor 7.963 at the worst saved moment, 0.018 s, asked 2. | The 2% damping is an assumption, and later swings depend on it. [Enter the damping]"],
   [{ run: "dynamic5", goal: { maxDisplacementMm: 20 }, change: (summary) => { summary.transient.peakDisplacementTimeSeconds = 0.1; } }, "Undecided. Moves 10.92 mm at 0.1 s, asked at most 20 mm. | The movement is still growing at the last moment. [Run to 0.2 s / Run with 3.5 mm elements]"],
   [{ run: "dynamic5", goal: {}, change: timesTheLoad(9) }, "Undecided. The material yields at the edge of the support. | What that edge reads grows with every finer mesh. The rest of the part holds. [Show where]"],
@@ -324,7 +324,7 @@ describe("a failing run is never better than before", () => {
   test("a sure miss is told, also where the strength is undecided", () => {
     expect(askRun({ run: "harmonicLow", goal: { maxDisplacementMm: 0.1 } }).kind).toBe("no");
     expect(askRun({ run: "harmonicLow", goal: { maxDisplacementMm: 100 } }).sentence).toContain("the material yields");
-    expect(askRun({ run: "dynamic5", change: timesTheLoad(9) }).sentence).toBe("Safety factor 0.891 at the worst saved moment, asked 2.");
+    expect(askRun({ run: "dynamic5", change: timesTheLoad(9) }).sentence).toBe("Safety factor 1.148 away from the edge of the support at the worst saved moment, asked 2.");
   });
 });
 
@@ -524,6 +524,144 @@ describe("where the run does not keep the rest of the part apart", () => {
     expect(askRun({ run: "dynamic5", change: yields("support_edge") }).line).toBe("What that edge reads grows with every finer mesh. What the rest of the part has is not known.");
     expect(askRun({ run: "dynamic5", change: yields() }).kind).toBe("undecided");
     expect(askRun({ run: "dynamic5", change: yields("elsewhere") }).kind).toBe("no");
+  });
+});
+
+describe("what a run says of every step", () => {
+  /** As a run is that looked at the stress of every time step. */
+  const followed = (summary: Changeable) => {
+    summary.transient.peakStressTimeSeconds = 0.017;
+    summary.solveRecord.stress.worstMomentSeconds = 0.017;
+    summary.solveRecord.stress.regions.rest.timeSeconds = 0.018;
+  };
+  const measured = (study: Study) => ({ ...study, solverSettings: { ...study.solverSettings, dampingMeasured: true } }) as Study;
+  const overAllSteps = (goal: StudyGoal, more: (summary: Changeable) => void = () => {}) => askRun({ run: "dynamic5", other: "dynamic", goal, study: measured, change: (summary) => { followed(summary); more(summary); } });
+
+  test("stress that was looked at in every step leaves nothing open between the saved moments", () => {
+    const yes = overAllSteps({ safetyFactor: 0.8 });
+    expect(said(yes)).toMatch(/^Yes\. Safety factor 8\.018 at the worst moment, 0\.017 s, asked 0\.8\. \| Two meshes agree within \d/);
+    expect(yes.checks.map(({ id }) => id)).not.toContain("between");
+    expect(said(overAllSteps({}))).toContain("safety factor 10.33 away from the edge of the support at the worst moment.");
+    // Close to the goal it is the edge that keeps it open now, and no longer the moments in between.
+    expect(overAllSteps({ safetyFactor: 9 })).toMatchObject({ kind: "undecided", line: expect.stringMatching(/^Only the edge of the support misses it/) });
+    expect(overAllSteps({ safetyFactor: 12 }).kind).toBe("no");
+  });
+
+  test("a part that yields away from the edge does so at its own moment", () => {
+    const { kind, line, limit } = overAllSteps({}, timesTheLoad(12));
+    expect([kind, line]).toEqual(["no", "This is away from the edge of the support, at 0.018 s."]);
+    expect(limit).toMatchObject({ timeSeconds: 0.018, place: { region: "rest", timeSeconds: 0.018 } });
+  });
+
+  const history = [0.2, 0.4, 0.6, 0.8, 0.85, 1].map((loadFraction, step) => ({ loadFraction, maxDisplacement: step, maxPlasticStrain: [0, 0.001, 0.004, 0.03, 0.09, 0.588][step] }));
+  const peak = (strain: number) => ({ strain, pointMm: [1, 2, 3] });
+  /** The largest strain sits in this region, and the rest of the part has this much on every mesh. */
+  const strainAt = (region: "corner" | "held_edge" | "rest", steps = history, rest = 0.00124) => (summary: Changeable) => {
+    const { maxPlasticStrain } = summary.nonlinear.plasticity;
+    const share = region === "rest" ? 1 : rest / steps.at(-1)!.maxPlasticStrain!;
+    summary.nonlinear.loadStepHistory = steps;
+    summary.solveRecord.plasticStrain = {
+      rest: { strain: rest, pointMm: [4, 5, 6] },
+      [region]: peak(maxPlasticStrain),
+      restSteps: steps.map(({ maxPlasticStrain: strain = 0 }) => share * strain)
+    };
+  };
+
+  test("the load steps say at which load the strain passes a limit", () => {
+    const passes = "It passes 5% between 80% and 85% of the load.";
+    const stretched = askRun({ run: "yield17000", goal: { maxPlasticStrain: 0.01 }, change: strainAt("rest") });
+    expect(stretched).toMatchObject({ kind: "no", line: "It passes 1% between 60% and 80% of the load. It stretches more than this calculation can follow." });
+    expect(stretched.checks.find(({ id }) => id === "stretch")!.detail).toContain(passes);
+    expect(askRun({ run: "yield17000", goal: {}, change: strainAt("rest") }).line).toBe(`It stretches more than this calculation can follow, so the numbers past yielding do not hold. ${passes}`);
+    // One step up to the full load says nothing about where.
+    expect(askRun({ run: "yield17000", goal: {}, change: strainAt("rest", history.slice(-1)) }).line).toBe("It stretches more than this calculation can follow, so the numbers past yielding do not hold.");
+    expect(askRun({ run: "yield17000", goal: { maxPlasticStrain: 0.01 }, change: strainAt("rest", history.slice(-1)) }).line).toBe("It stretches more than this calculation can follow.");
+    expect(askRun({ run: "yield17000", goal: { maxPlasticStrain: 0.0005 }, change: strainAt("rest", history.slice(1)) }).line).toContain("It passes 0.05% within the first 40% of the load.");
+  });
+
+  const upTo80 = history.slice(0, 4);
+
+  test("a strain that only the corner or edge passes is undecided", () => {
+    const asked = (region: "corner" | "held_edge") => askRun({ ...YIELDING, goal: { maxPlasticStrain: 0.005 }, change: strainAt(region, upTo80) });
+    const place = { region: "corner", pointMm: [1, 2, 3], quantity: { resultMode: "plastic_strain" } };
+    const atCorner = asked("corner");
+    expect(atCorner).toMatchObject({ kind: "undecided", line: "Only the sharp corner passes it, and what that reads grows with every finer mesh. The rest has 0.124%.", goals: [{ value: 0.012398145, place }] });
+    expect(atCorner.buttons.map(({ label }) => label)).toEqual(["Judge by movement", "Use a part with fillets"]);
+    expect(atCorner.checks.find(({ id }) => id === "spot")).toMatchObject({ state: "open", value: "Sharp inside corner", button: { action: { id: "show_where", place }, label: "Show where" } });
+    // Fillets do nothing for a support.
+    const atEdge = asked("held_edge");
+    expect(atEdge.checks.find(({ id }) => id === "spot")).toMatchObject({ value: "Edge of the support" });
+    expect(atEdge).toMatchObject({ kind: "undecided", buttons: [{ label: "Judge by movement" }] });
+    expect(atEdge.goals[0]!.reasons.flatMap(({ buttons }) => buttons.map(({ label }) => label))).not.toContain("Use a part with fillets");
+  });
+
+  test("a strain that the rest of the part passes too is a no, by the rest", () => {
+    // The corner has 1.24%.
+    const answer = askRun({ ...YIELDING, goal: { maxPlasticStrain: 0.003 }, change: strainAt("corner", upTo80, 0.0062) });
+    expect(said(answer)).toBe("No. Carries the whole load, with 0.62% permanent strain away from the sharp corner, asked at most 0.3%. | It passes 0.3% between 60% and 80% of the load. That does not even count the sharp corner.");
+    expect(answer.goals[0]).toMatchObject({ state: "missed", place: { region: "rest", pointMm: [4, 5, 6], quantity: { resultMode: "plastic_strain" } } });
+    // The other mesh is compared by the rest as well, not by the corner.
+    expect(answer.goals[0]!.meshes.map(({ value }) => value)).toEqual([0.0062, 0.0062]);
+    expect(answer.checks.find(({ id }) => id === "spot")).toMatchObject({ state: "info", detail: "It sits at the sharp corner, where every finer mesh reads more, so it has no true value. Away from it the largest is 0.62%." });
+    // Close to the limit a finer mesh can turn it.
+    expect(askRun({ run: "yieldFine", goal: { maxPlasticStrain: 0.006 }, change: strainAt("corner", upTo80, 0.0062) })).toMatchObject({ kind: "undecided", line: "It is too close to the goal to tell on one mesh." });
+    const past = askRun({ run: "yield17000", goal: { maxPlasticStrain: 0.01 }, change: strainAt("corner", history, 0.294) });
+    expect(past).toMatchObject({ kind: "no", sentence: "Permanent strain 29.4% away from the sharp corner, asked at most 1%." });
+  });
+
+  test("a strain away from corners and edges is judged like any other value", () => {
+    expect(askRun({ run: "yieldFine", goal: { maxPlasticStrain: 0.003 }, change: strainAt("rest", upTo80) })).toMatchObject({ kind: "no", line: "It passes 0.3% between 40% and 60% of the load." });
+    const elsewhere = askRun({ ...YIELDING, goal: { maxPlasticStrain: 0.02 }, change: strainAt("rest", upTo80) });
+    expect(elsewhere.checks.find(({ id }) => id === "spot")).toMatchObject({ state: "ok", value: "Away from sharp corners" });
+    expect(elsewhere.reasons.join(" ")).not.toContain("no settled value");
+    expect(elsewhere.goals[0]!.meshes).toHaveLength(2);
+  });
+});
+
+describe("where the rest of the part misses the goal as well as the edge", () => {
+  const measured = damping({ dampingRatio: 0.02, dampingMeasured: true });
+  const later = (summary: Changeable) => {
+    summary.solveRecord.stress.worstMomentSeconds = 0.017;
+    summary.solveRecord.stress.regions.rest.timeSeconds = 0.018;
+  };
+
+  test("it answers with its own factor, place and moment", () => {
+    const { kind, sentence, goals: [goal] } = askRun({ ...OVER_TIME, study: measured, goal: { safetyFactor: 12 }, change: later });
+    expect([kind, sentence]).toEqual(["no", "Safety factor 10.33 away from the edge of the support at the worst saved moment, 0.018 s, asked 12."]);
+    expect(goal).toMatchObject({ value: 10.333018, timeSeconds: 0.018, place: { region: "rest", pointMm: [0, 5, 15], timeSeconds: 0.018 } });
+    expect(goal!.meshes.map(({ value }) => value)).toEqual([10.174339, 10.333018]);
+    // The edge alone misses this one, and holds its own moment.
+    expect(askRun({ ...OVER_TIME, study: measured, goal: { safetyFactor: 9 }, change: later }).goals[0]).toMatchObject({ value: 8.0184003, timeSeconds: 0.017, place: { region: "held_edge" } });
+  });
+
+  test("the damping and the mesh have only to make up for what the rest lacks", () => {
+    // By 1.6%, where the edge misses by a quarter.
+    expect(said(askRun({ ...OVER_TIME, goal: { safetyFactor: 10.5 } }))).toBe("Undecided. Safety factor 10.33 away from the edge of the support at the worst saved moment, asked 10.5. | It is too close to the goal: a finer mesh could still change the word. [Run with 3.5 mm elements / Enter the damping]");
+    const alike = (summary: Changeable) => { summary.solveRecord.stress.regions.rest.safetyFactor = 10.3; };
+    expect(askRun({ ...OVER_TIME, goal: { safetyFactor: 10.5 }, change: alike })).toMatchObject({ kind: "undecided", line: "Damping can change this. The 2% is an assumption." });
+    expect(askRun({ ...OVER_TIME, study: measured, goal: { safetyFactor: 10.5 }, change: alike }).kind).toBe("no");
+    expect(askRun({ ...OVER_TIME, goal: { safetyFactor: 11 }, change: alike }).kind).toBe("no");
+  });
+
+  test("of several load cases one whose rest misses speaks before one of which only the edge does", () => {
+    const solved = (id: string, edge: number, rest: number): RunVariantResult => ({ id: `case:${id}`, name: id, kind: "case", caseId: id, fields: [], summary: summaryOf("dynamic5", (summary) => {
+      summary.safetyFactor = Math.min(edge, rest);
+      Object.assign(summary.solveRecord.stress.regions, { held_edge: { ...summary.solveRecord.stress.regions.held_edge, safetyFactor: edge }, rest: { ...summary.solveRecord.stress.regions.rest, safetyFactor: rest } });
+    }) });
+    const variants = [solved("Lift", 1.5, 6), solved("Push", 2, 3)];
+    const answer = askRun({ run: "dynamic5", study: measured, goal: { safetyFactor: 4 }, result: { variants, variantRefs: variants.map(({ id, name, kind }) => ({ id, name, kind })), activeVariantId: variants[0]!.id, summary: variants[0]!.summary } });
+    expect(answer).toMatchObject({ kind: "no", sentence: "Safety factor 3 away from the edge of the support for Push at the worst saved moment, asked 4." });
+    expect(answer.goals[0]!.cases).toMatchObject([{ caseName: "Push", found: "3", state: "missed", place: { region: "rest" } }, { caseName: "Lift", found: "1.5", state: "open", place: { region: "held_edge" } }]);
+  });
+
+  test("how often a run is saved does not say whether the movement still grows", () => {
+    const answers = [0.001, 0.05].map((outputInterval) => askRun({ ...OVER_TIME, study: measured, goal: { maxDisplacementMm: 20 }, change: (summary) => {
+      summary.transient.peakStressTimeSeconds = 0.017;
+      summary.transient.peakDisplacementTimeSeconds = 0.06;
+      summary.transient.outputInterval = outputInterval;
+    } }));
+    expect(answers[0]!.kind).toBe("yes");
+    expect([answers[1]!.kind, answers[1]!.line, answers[1]!.checks]).toEqual([answers[0]!.kind, answers[0]!.line, answers[0]!.checks]);
   });
 });
 

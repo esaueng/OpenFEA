@@ -2,7 +2,7 @@ import { classifyResultProvenance, isBucklingResultSummary, isModalResultSummary
 import type { DisplayModel, ResultSummary, RunHistoryRecord, RunVariantRef, Study } from "@openfea/schema";
 import { solvedLoadCaseId } from "../meshConvergence";
 import { analyzeConvergence, analyzeRegionStress, formatPercent, type ConvergenceAnalysis } from "../meshConvergenceAnalysis";
-import { yieldsAnywhere } from "../resultAssessment";
+import { restBehindPeak, yieldsAnywhere } from "../resultAssessment";
 import { resultTierChip } from "../resultProvenance";
 import { isMovementRelative } from "../resultHeadlineLabels";
 import { isUnreal, definitionOf, factorLabel, figureChange, figureForUnits, JUDGED_FIGURES as STRESSES, runFigures, SAME_WITHIN, strengthText, type RunFigure, type RunFigureId } from "../runHistory";
@@ -197,6 +197,10 @@ function decidingCase<Case extends Pick<ComparedCase, "id" | "kind">>(cases: rea
   return solved.length === 1 ? solved[0] : solved.find(({ id }) => id === judgedStress?.place.variantId);
 }
 
+/** Whether its highest stress and lowest factor count a corner or support edge that the answer of the other analyses leaves out. */
+export const countsOpenPlaces = (run: ComparedRun, { summary }: ComparedCase): boolean =>
+  summary !== undefined && isStructuralResultSummary(summary) && judgedByRule(run, { data: { summary } }) && restBehindPeak(summary) !== undefined;
+
 /** A load case is stored in another way once a load in it has a factor, but keeps its id. */
 const columnIdOf = ({ id, caseId, combinationId }: ComparedCase) => caseId ?? combinationId ?? id;
 
@@ -370,7 +374,7 @@ function comparedQuantity(id: RunFigureId, sides: Sides, figures: [RunFigure, Ru
   const { mode } = WORDS[id];
   return {
     id,
-    label: `${id === "safety_factor" ? factorLabel(sides.map(({ run }) => strengthText(run.judging?.basis))) : label}${STRESSES.includes(id) && sides.every(({ run }) => run.answer) ? ", judged" : ""}`,
+    label: `${id === "safety_factor" ? factorLabel(sides.map(({ run }) => strengthText(run.judging?.basis))) : label}${STRESSES.includes(id) ? sides.every(({ run }) => run.answer) ? ", judged" : sides.some(({ run, solved }) => countsOpenPlaces(run, solved)) ? ", everywhere" : "" : ""}`,
     ...(mode ? { mode } : {}),
     left: valueText(left),
     right: valueText(right),

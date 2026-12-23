@@ -174,6 +174,14 @@ describe("the place of a goal", () => {
     workspace.playback.showFrame(1);
     await showPlace(workspace, { pointMm: [250, 250, 5] });
     expect(workspace.store.getState()).toMatchObject({ playback: { frameIndex: 3, playing: false }, viewer: { resultMode: "stress" } });
+    // A place with a moment of its own is shown at the nearest saved one, and as what it is a place of.
+    await showPlace(workspace, { pointMm: [250, 250, 5], timeSeconds: 0.011, quantity: { resultMode: "displacement" } });
+    expect(workspace.store.getState()).toMatchObject({ playback: { frameIndex: 2 }, viewer: { resultMode: "displacement" }, messages: { status: "Pinned where it is highest. The colors there are averaged and can show less. The colors are those at 0.01 s, the saved moment nearest to 0.011 s." } });
+    // A place away from the corners is not where the stress is highest.
+    await showPlace(workspace, { region: "rest", pointMm: [250, 250, 5], timeSeconds: 0.01 });
+    expect(workspace.store.getState().messages.status).toBe("Pinned where the stress away from sharp corners and the edges of supports is highest. The colors there are averaged and can show less.");
+    await showPlace(workspace, { region: "rest", pointMm: [250, 250, 5], timeSeconds: 0.01, quantity: { resultMode: "plastic_strain" } });
+    expect(workspace.store.getState().messages.status).toMatch(/^Pinned where the permanent strain away from sharp corners/);
   });
 });
 

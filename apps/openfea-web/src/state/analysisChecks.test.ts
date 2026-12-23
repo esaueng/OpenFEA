@@ -479,7 +479,7 @@ describe("cases, a combination and the envelope", () => {
   });
 
   test("with nothing asked, movement and strength each come from the case that is worst for it", () => {
-    expect(said(asked({}))).toBe("Moves up to 10.92 mm for Lift, at 0.016 s. | Stress up to 8.106 MPa and safety factor 4.009 for Push at the worst saved moment.");
+    expect(said(asked({}))).toBe("Moves up to 10.92 mm for Lift, at 0.016 s. | Stress up to 6.291 MPa and safety factor 5.167 away from the edge of the support for Push at the worst saved moment.");
   });
 
   test("a part that gives way names its case", () => {

@@ -35,7 +35,7 @@ export function TwoMeshesTab({ study, answer }: { study: Study; answer: StudyAns
           <table className="sheet-table" aria-label="The same setup on two meshes">
             <thead>
               <tr>
-                <th scope="col">Of the whole part</th>
+                <th scope="col">{coarse.figures.some(({ id }) => id.startsWith("rest_")) ? "Figure" : "Of the whole part"}</th>
                 {[coarse, fine].map((record) => <th key={record.runId} scope="col" className="is-number">{headIn(runName(project, record, study.id), `${record.mesh!.nodes.toLocaleString()} nodes`)}</th>)}
                 <th scope="col" className="is-number">{headIn("Change", `of ${runName(project, own!, study.id)}`)}</th>
               </tr>
@@ -53,9 +53,9 @@ export function TwoMeshesTab({ study, answer }: { study: Study; answer: StudyAns
 function figuresOf(coarse: RunHistoryRecord, fine: RunHistoryRecord, isCoarseJudged: boolean, unitSystem: UnitSystem) {
   const listed = ({ figures, frequenciesHz }: RunHistoryRecord): Array<RunFigure & { label: string }> => (frequenciesHz
     ? frequenciesHz.map((value, index) => ({ id: "frequency", value, units: "Hz", label: `Shape ${index + 1}` }))
-    : figures.map((figure) => ({ ...figure, label: definitionOf(figure.id).label })));
+    : figures.map((figure) => ({ ...figure, label: `${definitionOf(figure.id).label}${figures.some(({ id }) => id === `rest_${figure.id}`) ? ", everywhere" : ""}` })));
   const text = (figure: RunFigure) => {
-    if (figure.id === "plastic_strain") return formatPlasticStrain(figure.value);
+    if (figure.id.endsWith("plastic_strain")) return formatPlasticStrain(figure.value);
     const { value, units } = figureForUnits(figure, unitSystem);
     return `${formatResultNumber(value)}${units ? ` ${units}` : ""}`;
   };

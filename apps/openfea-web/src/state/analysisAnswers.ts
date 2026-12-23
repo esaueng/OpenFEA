@@ -54,7 +54,7 @@ export interface AnalysisGoal extends GoalMoment {
   /** The deciding value on both meshes, the coarser one first; empty where there is one mesh only. */
   meshes: Array<{ nodes: number; value: number }>;
   /** What each load case gives, the worst first; empty where there is only one. */
-  cases: Array<{ variantId: string; caseName: string; value?: number; found: string; state: GoalState }>;
+  cases: Array<{ variantId: string; caseName: string; value?: number; found: string; state: GoalState; place: AnswerPlace }>;
   /** What made the word comes first. A miss that nothing can turn has none. */
   reasons: GoalReason[];
 }
@@ -259,16 +259,20 @@ function slackOf(sense: "at_least" | "at_most" | "outside", value: number, limit
   return sense === "at_least" ? value - limit : limit - value;
 }
 
-const casesOf = (solved: readonly JudgedGoal[]): AnalysisGoal["cases"] => (solved.length < 2 ? [] : solved.map(({ run, value, found, state }) => ({
-  variantId: run.variantId!, caseName: run.caseName!, ...(value === undefined ? {} : { value }), found, state
+const casesOf = (solved: readonly JudgedGoal[]): AnalysisGoal["cases"] => (solved.length < 2 ? [] : solved.map(({ run, value, found, state, place }) => ({
+  variantId: run.variantId!, caseName: run.caseName!, ...(value === undefined ? {} : { value }), found, state, place
 })));
 
-/** The first one, if several do as badly. */
+/** The first one, if several do as badly. A miss at a corner or support edge alone, which nothing settles, comes after one of the rest of the part. */
 function worstRunFor(definition: AnalysisDefinition, key: GoalKey, runs: readonly SolvedRun[]): SolvedRun {
-  const { values } = definition.goals[key]!;
+  const { values, place } = definition.goals[key]!;
   const { sense } = GOALS[key];
   const slack = (run: SolvedRun) => Math.min(...values(run).map((value) => slackOf(sense, value, run.goal[key]!)));
-  return runs.reduce((worst, run) => (slack(run) < slack(worst) ? run : worst));
+  const isSettledMiss = (run: SolvedRun) => slack(run) < 0 && (place?.(run).region ?? "rest") === "rest";
+  return runs.reduce((worst, run) => {
+    const order = Number(isSettledMiss(run)) - Number(isSettledMiss(worst));
+    return order > 0 || (order === 0 && slack(run) < slack(worst)) ? run : worst;
+  });
 }
 
 interface Reading {

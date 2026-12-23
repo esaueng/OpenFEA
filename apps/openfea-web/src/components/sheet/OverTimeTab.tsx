@@ -1,9 +1,11 @@
 import { X } from "lucide-react";
 import { useCallback, useMemo, type ComponentProps } from "react";
-import type { Study } from "@openfea/schema";
+import type { StructuralResultSummary, Study } from "@openfea/schema";
+import { AWAY_FROM_OPEN_PLACES, restBehindPeak } from "../../resultAssessment";
 import { MAX_RESULT_PROBES } from "../../resultSelection";
 import { forCase } from "../../state/answer";
 import { showFrame } from "../../state/answerActions";
+import { isAnalysisAnswer } from "../../state/answerRule";
 import { goalOf, valueText } from "../../state/goals";
 import { positionShown, type Positions } from "../../state/positions";
 import { useWorkspace, useWorkspaceState } from "../../state/workspace";
@@ -21,7 +23,7 @@ const FACTOR_REACH = 4;
 const unitsOf = ({ units, isAveraged }: OverTime) => [units, isAveraged && "averaged on the surface"].filter(Boolean).join(", ");
 
 /** A load over time at its saved moments: the quantity on the part as a curve, and the numbers of each moment. */
-export function OverTimeTab({ study, caseName, isOutdated }: { study: Study; caseName?: string; isOutdated: boolean }) {
+export function OverTimeTab({ study, summary, caseName, isOutdated }: { study: Study; summary: StructuralResultSummary; caseName?: string; isOutdated: boolean }) {
   const workspace = useWorkspace();
   const { select, viewer } = workspace;
   const positions = useWorkspaceState(select.resultPositions);
@@ -31,6 +33,11 @@ export function OverTimeTab({ study, caseName, isOutdated }: { study: Study; cas
   const stressComponent = useWorkspaceState((state) => state.viewer.stressComponent);
   const unitSystem = useWorkspaceState(select.unitSystem);
   const pins = useWorkspaceState(select.pins);
+  // Where even a corner or the edge of a support meets the goal, the answer counts all of the part.
+  const isJudgedAway = useWorkspaceState((state) => {
+    const answer = select.answer(state);
+    return answer !== null && isAnalysisAnswer(answer) && answer.goals.some(({ key, place }) => key === "safetyFactor" && place.region === "rest");
+  });
 
   const read = useMemo(() => {
     if (positions?.kind !== "moments") return null;
@@ -69,12 +76,13 @@ export function OverTimeTab({ study, caseName, isOutdated }: { study: Study; cas
   if (positions?.kind !== "moments" || !shown || !curve || !table) return <p className="sheet-empty">This result keeps one moment only, which the part shows.</p>;
 
   const { seconds } = positions;
+  const isFactor = resultMode === "safety_factor";
   return (
     <CurveAndNumbers
       curve={(
         <CurveOfMoments
           positions={positions}
-          title={shown.label + forCase(caseName)}
+          title={shown.label + (isFactor && restBehindPeak(summary) ? ", everywhere" : "") + forCase(caseName)}
           curve={curve}
           xs={seconds}
           xLabel="Time, s"
@@ -93,6 +101,7 @@ export function OverTimeTab({ study, caseName, isOutdated }: { study: Study; cas
       )}
     >
       <TableOfMoments positions={positions} label="Saved moments" head={headIn("Moment", "s")} {...table} onShow={show} />
+      {isFactor && isJudgedAway ? <p className="muted">{`The answer counts the safety factor ${AWAY_FROM_OPEN_PLACES}, which is higher than the lowest here.`}</p> : null}
       {pins.map(({ id, judged }, index) => (judged ? <p key={id} className="muted">{`P${index + 1}: ${judged}. Its column is averaged over the elements around it, as the colors are.`}</p> : null))}
     </CurveAndNumbers>
   );

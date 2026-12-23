@@ -1,8 +1,8 @@
 import { isStructuralResultSummary } from "@openfea/schema";
 import type { DisplayModel, Project, RunVariantRef, StructuralResultSummary, Study } from "@openfea/schema";
 import { columnOfResult, loadColumns, solvedColumns } from "@openfea/study-core";
-import { yieldsAnywhere } from "../resultAssessment";
-import { isMovementRelative, structuralHeadlineLabels } from "../resultHeadlineLabels";
+import { AWAY_FROM_OPEN_PLACES, formatPlasticStrain, restBehindPeak, yieldsAnywhere } from "../resultAssessment";
+import { headlineReaction, isMovementRelative, structuralHeadlineLabels } from "../resultHeadlineLabels";
 import { resultTierChip } from "../resultProvenance";
 import { formatDisplayNumber, formatResultNumber, formatStress, forceForUnits, lengthForUnits, stressForUnits } from "../unitDisplay";
 import { answerFor, factorText, goalResult, judgedPlaceText, movementMm, type AnswerPlace, type GoalResult } from "./answer";
@@ -21,7 +21,7 @@ export interface CaseFigure {
 }
 
 export interface CaseResultRow {
-  id: "safety_factor" | "stress" | "movement" | "reaction";
+  id: "safety_factor" | "strain" | "stress" | "movement" | "reaction";
   label: string;
   unit?: string;
   /** Its unit, where it is judged and what is asked. */
@@ -82,10 +82,12 @@ export function caseResultsFor({ project, study, displayModel, data, outdatedBy,
   const asked = (said ?? analysis)?.goal ?? {};
   const isSeveral = variants.length > 1;
   const judgedOf = ({ variantId }: { variantId?: string }) => said?.cases.find((item) => !isSeveral || item.variantId === variantId);
-  const isMissedBy = (item: (typeof solved)[number], quantity: GoalResult["quantity"]) => {
-    const goal = analysis?.goals.find(({ key }) => key === GOAL_KEYS[quantity]);
-    return (goal ? (goal.cases.find(({ variantId }) => variantId === item.variantId) ?? goal).state : judgedOf(item)?.goals[quantity]) === "missed";
+  /** What the shared rule says of a goal in one load case. */
+  const foundBy = ({ variantId }: (typeof solved)[number], key: GoalKey) => {
+    const goal = analysis?.goals.find((item) => item.key === key);
+    return goal && (goal.cases.find((item) => item.variantId === variantId) ?? goal);
   };
+  const isMissedBy = (item: (typeof solved)[number], quantity: GoalResult["quantity"]) => (foundBy(item, GOAL_KEYS[quantity])?.state ?? judgedOf(item)?.goals[quantity]) === "missed";
   const lengthText = (mm: number) => formatDisplayNumber(lengthForUnits(mm, "mm", unitSystem).value);
   const goalText = (quantity: GoalResult["quantity"], value: number) => {
     const limit = asked[GOAL_KEYS[quantity]];
@@ -105,28 +107,47 @@ export function caseResultsFor({ project, study, displayModel, data, outdatedBy,
     ? { safety_factor: headlines.safetyFactor, stress: headlines.stress, movement: headlines.displacement, reaction: headlines.reactionForce }
     : { safety_factor: "Safety factor", stress: said?.cases.length ? "Highest judged stress" : headlines.stress, movement: "Largest movement", reaction: "Force at the supports" };
   const away = said ? judgedPlaceText(said.openPoints) : "";
+  // Highest and lowest values count the places that the answer of another analysis leaves out.
+  const everywhere = !said && solved.some(({ summary }) => restBehindPeak(summary)) && "everywhere";
+  /** Where the rule judged the goal in every case, if that leaves something out. */
+  const judgedAway = (key: GoalKey) => {
+    const regions = solved.map((item) => foundBy(item, key)?.place.region);
+    return regions.includes("rest") && regions.every((region) => region === undefined || region === "rest") && AWAY_FROM_OPEN_PLACES;
+  };
   const { safetyFactor: askedFactor, maxDisplacementMm } = asked;
   const note = (...parts: Array<string | false | undefined>) => parts.filter(Boolean).join(", ");
-  const largestForce = Math.max(...solved.map(({ summary: { reactionForce, loadSummary } }) => Math.max(reactionForce, loadSummary?.appliedLoadMagnitude ?? 0)));
+  const largestForce = Math.max(...solved.map(({ summary }) => Math.max(headlineReaction(summary), summary.loadSummary?.appliedLoadMagnitude ?? 0)));
   // Against yield it says nothing once the material yields.
   const factorOf = (summary: StructuralResultSummary) => (summary.safetyFactor > 0 && !yieldsAnywhere(summary) ? summary.safetyFactor * basisFactor : undefined);
+  const strainGoal = asked.maxPlasticStrain;
   const rows: CaseResultRow[] = [
-    {
+    // Where the material yields the strain is what tells the load cases apart.
+    strainGoal !== undefined && solved.some(({ summary }) => yieldsAnywhere(summary)) ? {
+      id: "strain",
+      label: "Largest permanent strain",
+      note: note(`goal ${formatPlasticStrain(strainGoal)} or less`, judgedAway("maxPlasticStrain")),
+      quantity: { resultMode: "plastic_strain" },
+      figures: new Map(solved.map((item): [string, CaseFigure] => {
+        const judged = foundBy(item, "maxPlasticStrain");
+        return [item.columnId, { text: judged?.found, isMissed: !outdatedBy && judged?.state === "missed", place: { ...judged?.place, variantId: item.variantId } }];
+      }))
+    } : {
       id: "safety_factor",
       label: labels.safety_factor,
-      note: note(askedFactor !== undefined && `goal ${formatResultNumber(askedFactor)} or more`),
+      note: note(askedFactor === undefined ? everywhere : `goal ${formatResultNumber(askedFactor)} or more`, judgedAway("safetyFactor")),
       quantity: { resultMode: "safety_factor" },
       figures: figures((item) => {
         const judged = judgedOf(item);
-        const factor = judged ? judged.safetyFactor : factorOf(item.summary);
-        return { text: factor === undefined ? undefined : goalText("safety_factor", factor), goal: "safety_factor", place: judged?.place ?? {} };
+        const byRule = foundBy(item, "safetyFactor");
+        const factor = judged ? judged.safetyFactor : yieldsAnywhere(item.summary) ? undefined : byRule?.value ?? factorOf(item.summary);
+        return { text: factor === undefined ? undefined : goalText("safety_factor", factor), goal: "safety_factor", place: (judged ?? byRule)?.place ?? {} };
       })
     },
     {
       id: "stress",
       label: labels.stress,
       unit: stressUnit,
-      note: note(stressUnit, away),
+      note: note(stressUnit, away, everywhere),
       quantity: { resultMode: "stress", stressComponent: "von_mises" },
       figures: figures((item) => {
         const judged = judgedOf(item);
@@ -145,7 +166,7 @@ export function caseResultsFor({ project, study, displayModel, data, outdatedBy,
       id: "reaction",
       label: labels.reaction,
       note: forceForUnits(0, reactionForceUnits, unitSystem).units,
-      figures: figures(({ summary: { reactionForce, reactionForceUnits: units } }) => ({ text: formatDisplayNumber(forceForUnits(reactionForce > ROUNDING * largestForce ? reactionForce : 0, units, unitSystem).value) }))
+      figures: figures(({ summary }) => ({ text: formatDisplayNumber(forceForUnits(headlineReaction(summary) > ROUNDING * largestForce ? headlineReaction(summary) : 0, summary.reactionForceUnits, unitSystem).value) }))
     }
   ];
   const chip = resultTierChip(first.summary.provenance);

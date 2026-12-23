@@ -15,6 +15,7 @@ import { formatLength, formatResultNumber, formatStress, lengthForUnits, stressF
 import { inNoLoadCase } from "./loadTable";
 import { goalOf, isStartingGoal } from "./goals";
 import type { ResultData } from "./resultSession";
+import type { ResultQuantity } from "./resultView";
 import { setupFingerprint } from "./runInputs";
 import type { StepId } from "./steps";
 
@@ -44,6 +45,10 @@ export interface AnswerPlace {
   region?: StressRegion;
   /** In the solver frame. */
   pointMm?: [number, number, number];
+  /** The moment of a run over time, where it is known. */
+  timeSeconds?: number;
+  /** What it is a place of; stress where nothing is said. */
+  quantity?: Pick<ResultQuantity, "resultMode" | "stressComponent">;
 }
 
 /** Open where the run cannot tell. */

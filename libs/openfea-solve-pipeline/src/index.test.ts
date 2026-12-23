@@ -91,12 +91,12 @@ describe("browser solve limits", () => {
     const model = fixtureModel("beam-dynamic");
     const limits = { ...BROWSER_SOLVE_LIMITS, transientFieldBytes: 1 };
     const requested = { startTime: 0, endTime: 0.05, timeStep: 0.001, outputInterval: 0.001 };
-    const settings = boundedSolverSettings("dynamic_structural", requested, model, { ...limits, maxFrames: 14 });
-    // Even no memory at all leaves the start, the end, the two peaks and one interval.
-    expect(settings).toMatchObject({ endTime: 0.05, timeStep: 0.001, maxFrames: 5, outputInterval: 0.05 });
+    const settings = boundedSolverSettings("dynamic_structural", requested, model, { ...limits, maxFrames: 15 });
+    // Even no memory at all leaves the start, the end, the three peaks and one interval.
+    expect(settings).toMatchObject({ endTime: 0.05, timeStep: 0.001, maxFrames: 6, outputInterval: 0.05 });
     expect(settings.truncation).toEqual({ outputInterval: { requested: 0.001, applied: 0.05 } });
 
-    const outcome = solveStudyModelWithCorePipeline({ model, analysisType: "dynamic_structural", solverSettings: requested, limits: { ...BROWSER_SOLVE_LIMITS, maxFrames: 14 } });
+    const outcome = solveStudyModelWithCorePipeline({ model, analysisType: "dynamic_structural", solverSettings: requested, limits: { ...BROWSER_SOLVE_LIMITS, maxFrames: 15 } });
     expect(outcome.ok, outcome.ok ? undefined : outcome.error.message).toBe(true);
     if (!outcome.ok) return;
     const { transient } = outcome.result.summary as { transient: { endTime: number; outputInterval: number; frameCount: number } };

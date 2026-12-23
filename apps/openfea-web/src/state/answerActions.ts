@@ -4,14 +4,16 @@ import type { Study } from "@openfea/schema";
 import { columnOfResult, loadColumns } from "@openfea/study-core";
 import { ONE_COLUMN_QUERY, matchesMedia } from "../hooks/useMediaQuery";
 import { nearestSurfacePoint } from "../meshConvergence";
+import { AWAY_FROM_OPEN_PLACES } from "../resultAssessment";
 import { openingResultFrameIndex } from "../resultFields";
-import type { UnitSystem } from "../unitDisplay";
+import { formatResultMetric, type UnitSystem } from "../unitDisplay";
 import type { AnalysisAction } from "./analysisDefinitions";
 import type { AnswerPlace } from "./answer";
 import { entryName, type EntryRef } from "./entryCommands";
+import { judgedByRule } from "./answerRule";
 import { goalOf } from "./goals";
 import { finerMeshLabel, finerMeshSizing } from "./meshCommands";
-import type { ResultQuantity } from "./resultView";
+import { positionAt, positionsOf } from "./positions";
 import { stepLabel, type StepId } from "./steps";
 import type { Workspace } from "./workspace";
 import { patchSlice, sessionOf, studyOf, withMessage, withoutComparison } from "./workspaceState";
@@ -217,7 +219,7 @@ export function showContact({ store, selection }: Pick<Workspace, "store" | "sel
   selection.markSurfaces(sides);
 }
 
-const STRESS: Pick<ResultQuantity, "resultMode" | "stressComponent"> = { resultMode: "stress", stressComponent: "von_mises" };
+const STRESS: NonNullable<AnswerPlace["quantity"]> = { resultMode: "stress", stressComponent: "von_mises" };
 
 /** Shows a load case on the part: its result, or its loads on the plain part while the last run did not solve it. */
 export function showLoadCase({ store, select, runs, viewer }: Pick<Workspace, "store" | "select" | "runs" | "viewer">, columnId: string): void {
@@ -241,16 +243,23 @@ export function addLoadCase(workspace: Pick<Workspace, "store" | "select" | "run
   return id;
 }
 
-/** Shows the stress, or what else is asked for, in the load case of the place, at its highest moment, with a pin where the point is known. */
-export async function showPlace({ store, runs, viewer, playback }: Pick<Workspace, "store" | "runs" | "viewer" | "playback">, { variantId, pointMm }: AnswerPlace, quantity = STRESS): Promise<void> {
+/** Shows the stress, or what else the place is of, in its load case and at its moment, with a pin where the point is known. */
+export async function showPlace({ store, runs, viewer, playback }: Pick<Workspace, "store" | "runs" | "viewer" | "playback">, { variantId, region, pointMm, timeSeconds, quantity = STRESS }: AnswerPlace): Promise<void> {
   leaveComparison(store);
   if (variantId) await runs.showVariant(variantId);
   const data = sessionOf(store.getState())?.data;
   if (!data?.surfaceMesh || (variantId && data.activeVariantId !== variantId)) return;
   viewer.showQuantity(quantity);
+  let otherMoment = "";
   if (isStructuralResultSummary(data.summary) && data.summary.transient) {
     playback.pause();
-    playback.showFrame(openingResultFrameIndex(data.summary, data.fields));
+    const moments = positionsOf(data.summary, data.fields);
+    if (timeSeconds !== undefined && moments?.kind === "moments") {
+      const position = positionAt(moments.seconds, timeSeconds);
+      playback.showFrame(moments.frameIndexes[position]!);
+      const [shown, named] = [moments.seconds[position]!, timeSeconds].map((seconds) => formatResultMetric(seconds, "s"));
+      if (shown !== named) otherMoment = ` The colors are those at ${shown}, the saved moment nearest to ${named}.`;
+    } else playback.showFrame(openingResultFrameIndex(data.summary, data.fields));
   }
   if (!pointMm) return;
   // Solver surfaces are in metres.
@@ -259,7 +268,10 @@ export async function showPlace({ store, runs, viewer, playback }: Pick<Workspac
   const { surfaceMeshId, triangle, barycentric } = nearest;
   const isPinned = store.getState().viewer.probes.some(({ judgedAtMm }) => String(judgedAtMm) === String(pointMm));
   if (!isPinned) viewer.addProbe({ kind: "surface", surfaceMeshId, triangle, barycentric }, pointMm);
-  store.update((state) => withMessage(state, "Pinned with the judged value. The colors there are averaged and can show less stress."));
+  const what = region === "rest" ? `the ${quantity.resultMode === "plastic_strain" ? "permanent strain" : "stress"} ${AWAY_FROM_OPEN_PLACES}` : "it";
+  store.update((state) => withMessage(state, judgedByRule(studyOf(state)!, { data })
+    ? `Pinned where ${what} is highest. The colors there are averaged and can show less.${otherMoment}`
+    : "Pinned with the judged value. The colors there are averaged and can show less stress."));
 }
 
 export const ACCEPT_FORM_ID = "accept-point";

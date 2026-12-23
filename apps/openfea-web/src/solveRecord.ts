@@ -1,10 +1,10 @@
-import { computeTetMeshQuality, type OpenFEAModelJson, type SolverSurfaceMesh } from "@openfea/core";
+import { computeTetMeshQuality, type CoreElementPeaks, type OpenFEAModelJson, type SolverSurfaceMesh } from "@openfea/core";
 import { bodyIdFromElementBlockName, bodyLabelForId, materialAssignmentForBody, resolveMaterial } from "@openfea/materials";
 import { isModeShapeResultSummary, isStructuralResultSummary, isThermalResultSummary } from "@openfea/schema";
-import type { CustomMaterial, DisplayModel, ResultField, ResultSummary, RunVariantResult, SolveRecord, StressRegions, Study } from "@openfea/schema";
+import type { CustomMaterial, DisplayModel, PlasticStrainRegions, ResultField, ResultSummary, RunVariantResult, SolveRecord, StressRegions, Study } from "@openfea/schema";
 import { moreLoaded, peakStressNode } from "./peakStressSite";
 import { worstSavedMoment } from "./resultFields";
-import { distancesOnSurface, locatePeakStress, mapStressRegions, regionPeaks, type StressRegionMap } from "./stressRegions";
+import { distancesOnSurface, locatePeakStress, mapStressRegions, regionPeaks, strainPeaks, type StressRegionMap } from "./stressRegions";
 import { buildOpenFeaCoreModelForStudy } from "@openfea/core-adapter";
 import type { LocalSolveResult } from "./workers/performanceProtocol";
 
@@ -16,11 +16,14 @@ export interface SolveRecordInput {
 
 type SolverEntry = Record<string, unknown>;
 
+/** What a solve hands over next to its summaries and fields. */
+type SolvedExtras = { surfaceMesh?: unknown; diagnostics?: readonly unknown[] };
+
 export interface SolveRecorder {
   /** Stamps a case that is saved on its own while the solve proceeds. */
-  variant(variant: RunVariantResult, surfaceMesh: unknown, diagnostics: readonly unknown[] | undefined): RunVariantResult;
-  /** Stamps every summary of the finished solve. */
-  result(result: LocalSolveResult, timing: { solvedAt: string; solveMs: number }): LocalSolveResult;
+  variant(variant: RunVariantResult, solved: SolvedExtras & { elementPeaks?: CoreElementPeaks }): RunVariantResult;
+  /** Stamps every summary of the finished solve. The element values stop here: they are only needed to tell places apart. */
+  result(result: LocalSolveResult & SolvedExtras & { elementPeaks?: Record<string, CoreElementPeaks> }, timing: { solvedAt: string; solveMs: number }): LocalSolveResult;
 }
 
 /**
@@ -32,23 +35,24 @@ export function createSolveRecorder(input: SolveRecordInput): SolveRecorder {
   let model: OpenFEAModelJson | undefined;
   let regions: StressRegionMap | undefined;
   const modelOf = () => model ??= buildOpenFeaCoreModelForStudy(input.study, input.displayModel, input.customMaterials).model;
-  const context = (surfaceMesh: unknown, diagnostics: readonly unknown[] | undefined): RecordContext => ({
+  const context = ({ surfaceMesh, diagnostics }: SolvedExtras, elementPeaks?: CoreElementPeaks): RecordContext => ({
     model: modelOf(),
     regions: () => regions ??= mapStressRegions(modelOf()),
     surfaceMesh: surfaceMesh as SolverSurfaceMesh | undefined,
     entries: (diagnostics ?? []).filter((entry): entry is SolverEntry => Boolean(entry) && typeof entry === "object"),
+    elementPeaks,
     study: input.study,
     customMaterials: input.customMaterials
   });
   return {
-    variant: (variant, surfaceMesh, diagnostics) => stampVariant(variant, context(surfaceMesh, diagnostics)),
-    result: (result, timing) => {
-      const shared = { ...context(result.surfaceMesh, result.diagnostics), timing };
+    variant: (variant, solved) => stampVariant(variant, context(solved, solved.elementPeaks)),
+    result: ({ elementPeaks = {}, ...result }, timing) => {
+      const shared = { ...context(result, elementPeaks[result.activeVariantId ?? ""]), timing };
       return {
         ...result,
         ...(input.study.type === "static_stress" && shared.surfaceMesh ? { surfaceMesh: { ...shared.surfaceMesh, distancesMm: distancesOnSurface(shared.surfaceMesh, modelOf(), shared.regions()) } } : {}),
         summary: stampSummary(result.summary, result.fields, shared),
-        ...(result.variants ? { variants: withEnvelopeOfCases(result.variants.map((variant) => stampVariant(variant, shared))) } : {})
+        ...(result.variants ? { variants: withEnvelopeOfCases(result.variants.map((variant) => stampVariant(variant, { ...shared, elementPeaks: elementPeaks[variant.id] }))) } : {})
       };
     }
   };
@@ -59,6 +63,7 @@ type RecordContext = {
   regions: () => StressRegionMap;
   surfaceMesh?: SolverSurfaceMesh;
   entries: SolverEntry[];
+  elementPeaks?: CoreElementPeaks;
   study: Study;
   customMaterials?: readonly CustomMaterial[];
   timing?: { solvedAt: string; solveMs: number };
@@ -72,6 +77,7 @@ function stampSummary(summary: ResultSummary, fields: readonly ResultField[], co
   const { entries, timing } = context;
   const stress = isStructuralResultSummary(summary) ? stressRecord(summary, fields, context) : undefined;
   const body = governingBody(fields, context);
+  const strains = context.elementPeaks?.plasticStrain;
   const fundamentalFrequencyHz = firstPositive(entries.map((entry) => numberAt(entry.rayleighCalibration, "fundamentalFrequencyHz")));
   const solveRecord: SolveRecord = {
     version: 1,
@@ -80,6 +86,7 @@ function stampSummary(summary: ResultSummary, fields: readonly ResultField[], co
     equations: equationRecord(summary, entries),
     ...(stress ? { stress } : {}),
     ...(body ? { governingBody: body } : {}),
+    ...(strains ? { plasticStrain: strainPeaks(context.model, context.regions(), strains, { surfaceMesh: context.surfaceMesh, averaged: fields.find(({ type, location }) => type === "plastic_strain" && location === "node")?.values }) } : {}),
     ...(fundamentalFrequencyHz !== undefined ? { fundamentalFrequencyHz } : {})
   };
   return { ...summary, solveRecord };
@@ -148,7 +155,7 @@ function equationRecord(summary: ResultSummary, entries: readonly SolverEntry[])
 function stressRecord(
   summary: Extract<ResultSummary, { maxStress: number }>,
   fields: readonly ResultField[],
-  { model, regions, surfaceMesh, entries, study }: RecordContext
+  { model, regions, surfaceMesh, entries, elementPeaks }: RecordContext
 ): SolveRecord["stress"] {
   // Transient peaks are over time, so the surface field to compare with is the
   // frame that reaches the highest recovered stress.
@@ -164,7 +171,8 @@ function stressRecord(
   const nodalAverageAtPeak = peakIndex !== undefined ? finiteAtLeast(nodal?.values[peakIndex], 0) : undefined;
   const energyNormError = energyNormErrorOf(entries);
   const worstMomentSeconds = worstSavedMoment(summary, fields);
-  const elementStress = study.type === "static_stress" ? fields.find((field) => field.id === "stress-von-mises-element") : undefined;
+  // The elements of a run over time are held at their highest over every step, not at one moment.
+  const elementStress = elementPeaks?.vonMises ?? fields.find((field) => field.id === "stress-von-mises-element")?.values;
   return {
     elementPeak: Math.abs(summary.maxStress),
     ...(nodalAverageAtPeak !== undefined ? { nodalAverageAtPeak } : {}),
@@ -177,8 +185,9 @@ function stressRecord(
     } : {}),
     ...(elementStress ? {
       regions: regionPeaks(model, regions(), {
-        stress: elementStress.values,
-        safetyFactor: fields.find((field) => field.type === "safety_factor" && field.location === "element")?.values,
+        stress: elementStress,
+        safetyFactor: elementPeaks?.vonMises ? elementPeaks.safetyFactor : fields.find((field) => field.type === "safety_factor" && field.location === "element")?.values,
+        timeSeconds: elementPeaks?.timeSeconds,
         surfaceMesh,
         averaged: nodal?.values
       })
@@ -216,6 +225,8 @@ function withoutCurve(peak: StressRegions["corner"]): StressRegions["corner"] {
   return rest;
 }
 
+const moreStrained = (sofar: PlasticStrainRegions["rest"], next: PlasticStrainRegions["rest"]) => (sofar && sofar.strain >= (next?.strain ?? 0) ? sofar : next);
+
 /** The envelope has no element values of its own: each of its extremes is the one of the case that sets it. */
 function withEnvelopeOfCases(variants: RunVariantResult[]): RunVariantResult[] {
   const factorOf = ({ summary }: RunVariantResult) => isStructuralResultSummary(summary) && summary.safetyFactor > 0 ? summary.safetyFactor : Number.POSITIVE_INFINITY;
@@ -230,10 +241,18 @@ function withEnvelopeOfCases(variants: RunVariantResult[]): RunVariantResult[] {
       rest: moreLoaded(worst?.rest, next.rest)
     };
   }, undefined);
+  const strains = cases.reduce<PlasticStrainRegions | undefined>((worst, { summary }) => {
+    const next = summary.solveRecord?.plasticStrain;
+    return next && {
+      corner: moreStrained(worst?.corner, next.corner),
+      held_edge: moreStrained(worst?.held_edge, next.held_edge),
+      rest: moreStrained(worst?.rest, next.rest)
+    };
+  }, undefined);
   return variants.map((variant) => {
     const record = variant.summary.solveRecord;
     if (variant.kind !== "envelope" || !record) return variant;
-    const solveRecord = { ...record, ...(record.stress && regions ? { stress: { ...record.stress, regions } } : {}), ...(body ? { governingBody: body } : {}) };
+    const solveRecord = { ...record, ...(record.stress && regions ? { stress: { ...record.stress, regions } } : {}), ...(strains ? { plasticStrain: strains } : {}), ...(body ? { governingBody: body } : {}) };
     return { ...variant, summary: { ...variant.summary, solveRecord } };
   });
 }

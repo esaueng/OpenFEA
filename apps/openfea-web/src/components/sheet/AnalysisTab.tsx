@@ -38,7 +38,7 @@ export function AnalysisTab({ study }: { study: Study }) {
             : summary.frequencyResponse ? <FrequenciesTab study={study} response={summary.frequencyResponse} caseName={caseName} isOutdated={isOutdated} />
               : summary.nonlinear?.contacts ? <ContactsTab study={study} contacts={summary.nonlinear.contacts} />
                 : study.type === "static_stress" ? <p className="sheet-empty">This result does not say what happens at the contacts. Run it again.</p>
-                  : <OverTimeTab study={study} caseName={caseName} isOutdated={isOutdated} />}
+                  : <OverTimeTab study={study} summary={summary} caseName={caseName} isOutdated={isOutdated} />}
     </div>
   );
 }

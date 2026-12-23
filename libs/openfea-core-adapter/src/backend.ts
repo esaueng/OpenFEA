@@ -1,3 +1,4 @@
+import type { CoreElementPeaks } from "@openfea/core";
 import type { DisplayModel, ResultField, ResultSummary, ResultVolumeMesh, ResultVolumeState, RunVariantRef, RunVariantResult, Study } from "@openfea/schema";
 
 /**
@@ -33,6 +34,7 @@ export type BackendLocalSolveResult = {
   volumeMesh?: ResultVolumeMesh;
   volumeStates?: ResultVolumeState[];
   diagnostics?: unknown[];
+  elementPeaks?: Record<string, CoreElementPeaks>;
   artifacts?: Record<string, unknown>;
 };
 

@@ -563,8 +563,9 @@ The defaults suit most studies. What can be changed:
   same setup has been solved, its frequencies are offered to set the range.
 - **Load over time:** start and end time, time step (down to a microsecond), how
   often a frame is stored, the load's course over time, and damping. The moments
-  of largest deformation are stored as well, so a longer output interval saves
-  memory without losing peaks. When the frames of a run do not fit in memory,
+  of the largest movement, the highest stress and the lowest safety factor of all
+  steps are stored as well, so a longer output interval saves memory without
+  losing peaks. When the frames of a run do not fit in memory,
   fewer are stored; the run is not cut short.
 - **This damping was measured on the part** says that the damping ratio of a
   frequency response or load over time study is no guess. Until then an answer
@@ -586,7 +587,7 @@ what the last run found and whether that meets it:
 | Buckling | **Times the load before it buckles** | 3, because real parts buckle earlier than the perfect shape that is computed |
 | Vibration | **Lowest natural frequency**, and **No natural frequency between** two frequencies, such as those of a motor | Nothing |
 | Frequency response | **Largest movement** at any frequency of the range | Nothing |
-| Load over time | **Safety factor** at any saved moment, and **Largest movement** at any time of the run | Safety factor 2 |
+| Load over time | **Safety factor** and **Largest movement**, both at any time of the run | Safety factor 2 |
 | Heat | **Warmest place** and **Coldest place** | Nothing |
 
 An empty field asks for nothing. **Measured against**, below a safety factor, is
@@ -651,7 +652,15 @@ answered from their own checks:
   can be the reason. A load that buckles nothing, such as a pull, ends the run
   with that message and the way to the loads.
 - **Frequency response and load over time** depend on the damping, and say when
-  a usual other damping would change the word.
+  a usual other damping would change the word. Their stress is judged like that
+  of a static study: a miss only at a sharp corner or the edge of a support is
+  **Undecided**, a miss of the rest is a **No**.
+- **Load over time** results of earlier versions that did not save every step
+  stay **Probably** at best. Run them again.
+- **Permanent strain** at a sharp corner or the edge of a support grows with
+  every finer mesh, so a miss only there stays **Undecided**. A miss of the
+  rest is a **No**, also where the corner has more. When it passes the limit,
+  the strip says between which shares of the load.
 - **A part that gives way** before the full load is a **No** with the share it
   carries at the latest. It is then shown without colours, and the panel, the
   report and the exports leave its figures out, because past that load they are
@@ -677,7 +686,7 @@ scaled from the result, so confirm it with a run.
 | Buckling | The load factor of each shape. The lowest decides: at 3 the part buckles under three times your loads, below 1 before they are reached. Of a temperature it multiplies the difference from the stress-free temperature. Real parts are never perfectly straight and buckle earlier |
 | Vibration | Frequencies, shapes and how much of the free mass each shape moves. The size of a shape has no physical meaning |
 | Frequency response | Amplitude against frequency, with the peaks marked, and the stress and displacement at the frequency where the part moves most |
-| Load over time | The saved moments, each value over time, with velocity and acceleration |
+| Load over time | The saved moments, each value over time, with velocity and acceleration, and the largest force at the supports over all steps. A support that is moved from the first moment on has no largest one, because setting off at once takes a force without a limit. The force of the last moment is shown instead |
 | Heat | Temperature, heat flow, and how well heat in and heat out balance |
 
 If a run with contact cannot carry the full load, the result is the last state

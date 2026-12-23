@@ -177,6 +177,10 @@ describe("the table", () => {
     const refs = [40, 90].map((maxStress, index) => ({ id: `case-${index}`, name: `Case ${index}`, kind: "case" as const, summary: computedResults("run", maxStress).summary }));
     const record = (variantRefs: typeof refs) => createRunRecord({ runId: "run", project, study, displayModel, bundle: { ...run, variantRefs, activeVariantId: "case-0" } as never })!;
     expect(record(refs)).toMatchObject({ caseName: "Envelope", figures: [{ id: "stress", value: 90 }, {}, { id: "safety_factor", value: 276 / 90 }] });
+    // The case with the lowest factor of all need not be the one whose rest has the lowest.
+    const at = (safetyFactor: number) => ({ stress: 276 / safetyFactor, safetyFactor, pointMm: [0, 0, 0] });
+    const told = refs.map((ref, index) => ({ ...ref, summary: { ...ref.summary, transient: { frameCount: 3 }, solveRecord: { version: 1, mesh: { elementType: "Tet10", nodes: 9, elements: 9, totalDofs: 27, freeDofs: 20 }, equations: {}, stress: { elementPeak: 90, regions: { held_edge: { ...at([5, 3][index]!), bandMm: 5 }, rest: at([6, 8][index]!) } } } } as never }));
+    expect(record(told).figures.find(({ id }) => id === "rest_safety_factor")).toMatchObject({ value: 6 });
     // One of them is not known, so the figures are those of the case that is shown.
     expect(record([refs[0]!, { ...refs[1]!, summary: undefined as never }])).toMatchObject({ caseName: "Case 0", figures: [{ value: 40 }, {}, {}] });
   });

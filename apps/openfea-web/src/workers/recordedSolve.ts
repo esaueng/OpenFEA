@@ -30,10 +30,10 @@ export async function solveRecorded(
     customMaterials: payload.customMaterials,
     hooks,
     kernel,
-    onVariantComplete: (variant, surfaceMesh, diagnostics) => {
-      const recorded = recorder.variant(variant, surfaceMesh, diagnostics);
+    onVariantComplete: (variant, result) => {
+      const recorded = recorder.variant(variant, result);
       summaries.set(recorded.id, recorded.summary);
-      onVariantComplete?.(recorded, surfaceMesh);
+      onVariantComplete?.(recorded, result.surfaceMesh);
     }
   });
   if (!outcome.ok) return outcome;
