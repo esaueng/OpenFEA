@@ -37,7 +37,7 @@ export interface ResultQualityInput {
 export const QUALITY_STATUS_LABEL: Record<QualityStatus, string> = { pass: "Pass", check: "Check", concern: "Concern" };
 
 /** Upper limits for pass and check; anything above the second is a concern. */
-const LIMITS = {
+export const LIMITS = {
   flaggedElementShare: [0, 0.05],
   equilibriumError: [1e-3, 1e-2],
   residual: [SIGNIFICANT_RELATIVE_RESIDUAL, 100 * SIGNIFICANT_RELATIVE_RESIDUAL],
@@ -303,6 +303,11 @@ function peakLocationLine(stress: NonNullable<SolveRecord["stress"]>, unitSystem
   }
 }
 
+/** Whether the part may travel as a whole, which its movement then counts too. */
+export function movesAsWhole(study: Study): boolean {
+  return drivenByImposedMotion(study) || (study.type === "dynamic_structural" && study.solverSettings.allowFreeMotion === true);
+}
+
 /** Every solve writes balance on the undeformed shape, which only holds while the part keeps close to it. */
 function displacementSizeLines({ summary, displayModel, study }: ResultQualityInput): QualityLine[] {
   const dimensions = displayModel?.dimensions;
@@ -312,7 +317,6 @@ function displacementSizeLines({ summary, displayModel, study }: ResultQualityIn
   const share = (units === "m" ? value * 1000 : value) / longestMm;
   if (!Number.isFinite(share)) return [];
   const status = grade(share, LIMITS.displacementSize);
-  const travels = drivenByImposedMotion(study) || (study.type === "dynamic_structural" && study.solverSettings.allowFreeMotion === true);
   return [{
     id: "displacement_size",
     label: "Displacement against part size",
@@ -322,7 +326,7 @@ function displacementSizeLines({ summary, displayModel, study }: ResultQualityIn
       pass: "Small enough for equations written for the undeformed shape. A thin sheet held along its edges is the exception: it stiffens once it moves by about half its thickness.",
       check: "The part moves far enough to change how it carries its load, which this solve leaves out. Take stress and displacement as approximate.",
       concern: "The part moves too far for equations written for the undeformed shape, so the result does not show where it ends up. Check the size and unit of the loads, the material and the supports."
-    }[status] + (travels && status !== "pass" ? " Movement of the part as a whole counts here too, but does no harm to the result unless the part turns." : "")
+    }[status] + (movesAsWhole(study) && status !== "pass" ? " Movement of the part as a whole counts here too, but does no harm to the result unless the part turns." : "")
   }];
 }
 
