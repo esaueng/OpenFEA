@@ -316,7 +316,7 @@ describe("bearing loads", () => {
       loadCombinations: [{ id: "c", name: "Reversed", enabled: true, factors: [{ caseId: "a", factor }] }]
     });
     expect(openFeaCoreEligibility(combined(1.5), uploadedModel)).toEqual({ ok: true });
-    expect(openFeaCoreEligibility(combined(-1), uploadedModel)).toEqual({ ok: false, reason: expect.stringContaining("Combination Reversed reverses load case Pin, but its bearing load L1 can only push.") });
+    expect(openFeaCoreEligibility(combined(-1), uploadedModel)).toEqual({ ok: false, reason: expect.stringContaining("Load case Reversed multiplies bearing load L1 by a negative factor, but it can only push.") });
     const swinging = StudySchema.parse({ ...ringStudy([pin({})]), type: "harmonic_response", solverSettings: STUDY_TYPES.harmonic_response.defaultSettings() });
     expect(openFeaCoreEligibility(swinging, uploadedModel)).toEqual({ ok: false, reason: expect.stringContaining("can only push") });
   });

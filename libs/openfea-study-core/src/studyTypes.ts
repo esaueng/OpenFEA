@@ -252,7 +252,7 @@ export function validateStaticStressStudy(study: Study, customMaterials: readonl
     ...supportDiagnostics(study, rules),
     ...elasticRestraintDiagnostics(study),
     ...(study.loads.length || drivenByImposedMotion(study) ? [] : [missingDiagnostic("load", "validation-load", "Choose where force, pressure, or payload weight is applied.")]),
-    ...loadCaseDiagnostics(study, rules.usesLoadCombinations),
+    ...loadCaseDiagnostics(study, rules),
     ...loadDiagnostics(study, rules),
     ...yieldingDiagnostics(study)
   ];
@@ -265,7 +265,7 @@ export function validateDynamicStructuralStudy(study: Study, customMaterials: re
     ...materialDiagnostics(study, rules, customMaterials, context),
     ...loadDiagnostics(study, rules),
     ...(study.loads.length ? [] : [missingDiagnostic("load", "validation-load", "Choose where force, pressure, or payload weight is applied.")]),
-    ...loadCaseDiagnostics(study, rules.usesLoadCombinations),
+    ...loadCaseDiagnostics(study, rules),
     ...(study.constraints.length ? [] : [missingDiagnostic("support", "validation-dynamic-support", "Add at least one support for the dynamic run.")]),
     ...supportDiagnostics(study, rules),
     ...elasticRestraintDiagnostics(study),

@@ -89,7 +89,7 @@ describe("validateStaticStressStudy", () => {
       "Load case Case A references unknown load missing.",
       "Load force belongs to more than one load case.",
       "Enable at least one non-empty load case.",
-      "Combination Bad combo references unknown load case missing-case."
+      "Load case Bad combo is made of a load case that does not exist (missing-case)."
     ]));
   });
 
@@ -153,6 +153,19 @@ describe("validateStaticStressStudy", () => {
     ]);
     // A disabled empty case is fine, and so is an empty Default case before any load exists.
     expect(validateStaticStressStudy({ ...study, loadCases: [study.loadCases![0]!, { ...study.loadCases![1]!, enabled: false }] })).toEqual([]);
+  });
+
+  it("judges a load case of loads with factors as any other, and none that only holds a load for it", () => {
+    const study: Study = {
+      ...readyStudy,
+      loadCases: [{ id: "load:force", name: "force", enabled: false, loadIds: ["force"] }],
+      loadCombinations: [{ id: "storm", name: "Storm", enabled: true, factors: [{ caseId: "load:force", factor: 1.5 }] }]
+    };
+    const messages = (enabled: boolean, factor: number) => validateStudy({ ...study, loadCombinations: [{ ...study.loadCombinations![0]!, enabled, factors: [{ caseId: "load:force", factor }] }] }).map((item) => item.message);
+
+    expect(messages(true, 1.5)).toEqual([]);
+    expect(messages(false, 1.5)).toEqual(["Enable at least one non-empty load case."]);
+    expect(messages(true, 0)).toEqual(["Enable at least one non-empty load case.", "Load case Storm is enabled but has no loads. Add a load to it or disable it."]);
   });
 
   it("rejects a zero-length load direction", () => {
@@ -500,9 +513,9 @@ describe("validateStaticStressStudy", () => {
     }).map((item) => item.message);
 
     expect(messages(1.5)).toEqual([]);
-    expect(messages(0)).toEqual([]);
+    expect(messages(0)).toEqual(["Load case Reversed is enabled but has no loads. Add a load to it or disable it."]);
     expect(messages(-1, false)).toEqual([]);
-    expect(messages(-1)).toEqual([expect.stringMatching(/^Combination Reversed reverses load case Pin load, but its bearing load BL can only push\./)]);
+    expect(messages(-1)).toEqual([expect.stringMatching(/^Load case Reversed multiplies bearing load BL by a negative factor, but it can only push\./)]);
   });
 
   it("rejects a bearing load in a study whose loads swing or heat", () => {
@@ -531,7 +544,7 @@ describe("validateStaticStressStudy", () => {
       }
     };
 
-    expect(validateStudy(dynamicStudy).map((item) => item.message)).toContain("Dynamic load combinations are not supported.");
+    expect(validateStudy(dynamicStudy).map((item) => item.message)).toContain("Load case Not supported has a load with a factor, or one that another load case has too, which a dynamic study cannot solve.");
   });
 
   it("rejects dynamic time settings that request an excessive number of integration steps", () => {

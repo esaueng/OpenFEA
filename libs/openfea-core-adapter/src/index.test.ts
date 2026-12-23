@@ -661,7 +661,7 @@ describe("per-model solver backend resolution", () => {
     const study = autoStudy({
       meshSettings: actualMeshSettings(model),
       loads: [{ id: "load-1", type: "force", selectionRef: "selection-load-face", parameters: { value: 100, units: "N", direction: [0, -1, 0] }, status: "complete" }],
-      loadCases: [{ id: "case-default", name: "Default", enabled: true, loadIds: ["load-1"] }],
+      loadCases: [{ id: "case-default", name: "Default", enabled: false, loadIds: ["load-1"] }],
       loadCombinations: [{ id: "combination", name: "Combination", enabled: true, factors: [{ caseId: "case-default", factor: 2 }] }]
     });
 
@@ -671,7 +671,7 @@ describe("per-model solver backend resolution", () => {
     const outcome = trySolveOpenFeaCoreStudy({ study, displayModel, runId: "slender", kernel });
     expect(outcome.ok).toBe(true);
     if (!outcome.ok) return;
-    expect(outcome.result.variants?.map((variant) => variant.kind)).toEqual(["case", "combination", "envelope"]);
+    expect(outcome.result.variants?.map((variant) => variant.kind)).toEqual(["combination"]);
     // A residual this small is no reason for a second warning.
     const residuals = (outcome.result.diagnostics as Array<{ relativeResidual?: number }>).flatMap((entry) => entry.relativeResidual ?? []);
     expect(residuals.length).toBeGreaterThan(0);

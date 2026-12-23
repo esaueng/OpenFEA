@@ -1,0 +1,89 @@
+import type { Load, LoadCase, LoadCombination, Study } from "@openfea/schema";
+import { boundaryEntryName } from "./boundaryDefinition";
+
+/**
+ * A load case as the app shows it: loads that act together, each times a
+ * factor. The format keeps a load in one stored case, so a column that needs a
+ * factor, or a load that another column has too, is stored as a combination.
+ */
+export interface LoadColumn {
+  /** Of the stored case or combination. It stays when a column changes from one to the other. */
+  id: string;
+  name: string;
+  enabled: boolean;
+  /** By load id. A load that is not in it, and one with factor zero, is absent. */
+  factors: ReadonlyMap<string, number>;
+}
+
+type StudyLoads = Pick<Study, "loads" | "loadCases" | "loadCombinations">;
+
+/** Names the stored case that only holds a load for combinations, or for no column at all. */
+const holderId = (loadId: string) => `load:${loadId}`;
+
+/** A stored case that is no column: switched off, with one load and named after it. */
+export function holdsOneLoad({ id, enabled, loadIds }: LoadCase): boolean {
+  return !enabled && loadIds.length === 1 && id === holderId(loadIds[0]!);
+}
+
+/** The load cases of a study as stored. One without any has all its loads in one. */
+function storedCases({ loads, loadCases }: StudyLoads): LoadCase[] {
+  return loadCases?.length ? loadCases : [{ id: "case-default", name: "Default", enabled: true, loadIds: loads.map(({ id }) => id) }];
+}
+
+export function loadColumns(study: StudyLoads): LoadColumn[] {
+  const cases = storedCases(study);
+  const columns = cases.filter((loadCase) => !holdsOneLoad(loadCase)).map(({ loadIds, ...loadCase }): LoadColumn => ({ ...loadCase, factors: new Map(loadIds.map((id) => [id, 1])) }));
+  const caseIds = new Set(columns.map(({ id }) => id));
+  return [...columns, ...(study.loadCombinations ?? []).map(({ id, factors, ...combination }): LoadColumn => {
+    const byLoad = new Map<string, number>();
+    for (const { caseId, factor } of factors) {
+      for (const loadId of cases.find((loadCase) => loadCase.id === caseId)?.loadIds ?? []) byLoad.set(loadId, (byLoad.get(loadId) ?? 0) + factor);
+    }
+    return { ...combination, id: caseIds.has(id) ? `combination:${id}` : id, factors: new Map([...byLoad].filter(([, factor]) => factor !== 0)) };
+  })];
+}
+
+/** The columns a run solves. */
+export const solvedColumns = (study: StudyLoads): LoadColumn[] => loadColumns(study).filter(({ enabled, factors }) => enabled && factors.size > 0);
+
+/**
+ * Columns as the format stores them. The first ones stay cases while each load
+ * is in one of them, in full, and later columns take it times one factor with
+ * the rest of its case. All others are combinations, which are read after the
+ * cases, of cases that hold one load each.
+ */
+export function storedColumns(loads: readonly Pick<Load, "id" | "parameters">[], columns: readonly LoadColumn[]): { loadCases: LoadCase[]; loadCombinations: LoadCombination[] } {
+  const count = plainColumns(loads, columns);
+  const cases = columns.slice(0, count).map(({ factors, ...column }): LoadCase => ({ ...column, loadIds: loads.filter(({ id }) => factors.has(id)).map(({ id }) => id) }));
+  const placed = new Set(cases.flatMap(({ loadIds }) => loadIds));
+  const holders = loads.filter(({ id }) => !placed.has(id)).map((load): LoadCase => ({ id: holderId(load.id), name: boundaryEntryName(load).slice(0, 128), enabled: false, loadIds: [load.id] }));
+  const loadCases = [...cases, ...holders];
+  return {
+    loadCases,
+    loadCombinations: columns.slice(count).map(({ factors, ...column }): LoadCombination => {
+      const parts = loadCases.flatMap(({ id, loadIds }) => {
+        const factor = factors.get(loadIds[0]!);
+        return factor === undefined ? [] : [{ caseId: id, factor }];
+      });
+      // The format has no combination of nothing.
+      return { ...column, factors: parts.length ? parts : [{ caseId: loadCases[0]!.id, factor: 0 }] };
+    })
+  };
+}
+
+/** How many of the first columns can be stored as plain cases. */
+function plainColumns(loads: readonly Pick<Load, "id">[], columns: readonly LoadColumn[]): number {
+  const taken = new Set<string>();
+  const count = firstWhere(columns, ({ id, factors }) => {
+    const isPlain = [...factors].every(([loadId, factor]) => factor === 1 && !taken.has(loadId)) && !loads.some((load) => holderId(load.id) === id);
+    for (const loadId of factors.keys()) taken.add(loadId);
+    return !isPlain;
+  });
+  const others = columns.slice(count);
+  return firstWhere(columns.slice(0, count), ({ factors }) => others.some((other) => new Set([...factors.keys()].map((loadId) => other.factors.get(loadId))).size > 1));
+}
+
+function firstWhere<Item>(items: readonly Item[], found: (item: Item) => boolean): number {
+  const index = items.findIndex(found);
+  return index < 0 ? items.length : index;
+}

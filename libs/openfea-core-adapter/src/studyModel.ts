@@ -31,7 +31,7 @@ import {
   type Study
 } from "@openfea/schema";
 import { structuralDofBudget } from "@openfea/solve-pipeline/limits";
-import { STUDY_TYPES, drivenByImposedMotion, inferGlobalCriticalPrintAxis, outputIntervalFor, reversedBearingLoads } from "@openfea/study-core";
+import { STUDY_TYPES, drivenByImposedMotion, inferGlobalCriticalPrintAxis, loadColumns, outputIntervalFor, reversedBearingLoads } from "@openfea/study-core";
 import type { SelectionMappingDiagnostic } from "./faceMapping";
 import { dimensionMeters, displayModelUsesUprightSolverFrame, vector3, type DisplayFrameTransform } from "./frames";
 import { displayFaceSurfaceSets, loadActs, studyConditionsOnMesh, type PayloadContact } from "./studyConditions";
@@ -243,14 +243,9 @@ export function openFeaCoreEligibility(
   if (!study.loads.length && !isDriven) return { ok: false, reason: "OpenFEA Core requires at least one load." };
   const reversed = reversedBearingLoads(study)[0];
   if (reversed) return { ok: false, reason: reversed.message };
-  const combinations = structuralLoadCombinations(study).filter((combination) => combination.enabled);
-  const requiredCaseIds = new Set([
-    ...structuralLoadCases(study).filter((loadCase) => loadCase.enabled).map((loadCase) => loadCase.id),
-    ...combinations.flatMap((combination) => combination.factors.map((factor) => factor.caseId))
-  ]);
-  const requiredLoadIds = new Set(structuralLoadCases(study).filter((loadCase) => requiredCaseIds.has(loadCase.id)).flatMap((loadCase) => loadCase.loadIds));
-  if (!requiredCaseIds.size) return { ok: false, reason: "OpenFEA Core requires at least one enabled load case or combination." };
-  const hasNonzeroLoad = study.loads.some((load) => requiredLoadIds.has(load.id) && loadActs(load));
+  const columns = loadColumns(study).filter(({ enabled }) => enabled);
+  if (!columns.length) return { ok: false, reason: "OpenFEA Core requires at least one enabled load case." };
+  const hasNonzeroLoad = study.loads.some((load) => loadActs(load) && columns.some(({ factors }) => factors.has(load.id)));
   if (!hasNonzeroLoad && !isDriven) {
     return { ok: false, reason: "OpenFEA Core requires a load with a finite positive value and direction." };
   }

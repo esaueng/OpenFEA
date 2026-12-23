@@ -108,7 +108,7 @@ export function trySolveOpenFeaCoreStudy({ study, sourceStudies = [], runId, dis
       const solveCases = loadCases.filter((loadCase) => requiredCaseIds.has(loadCase.id));
       const solved = solveStaticVariantsWithCorePipeline({
         model: coreBuild.model,
-        cases: solveCases.map((loadCase) => ({ id: loadCase.id, stepIndex: coreStepIndexForLoadCase(coreBuild.model, loadCase.id) })),
+        cases: solveCases.map((loadCase) => ({ id: loadCase.id, stepIndex: coreStepIndexForLoadCase(coreBuild.model, loadCase.id), isPart: !loadCase.enabled })),
         combinations: enabledCombinations.map((combination) => ({ id: combination.id, factors: combination.factors })),
         solverSettings: pipelineSolverSettingsForStudy(study),
         limits: BROWSER_SOLVE_LIMITS,
@@ -118,20 +118,17 @@ export function trySolveOpenFeaCoreStudy({ study, sourceStudies = [], runId, dis
       if (!solved.ok) return solveFailure(solved.error);
       const caseById = new Map(loadCases.map((loadCase) => [loadCase.id, loadCase]));
       const combinationById = new Map(enabledCombinations.map((combination) => [combination.id, combination]));
-      const solvedCaseById = new Map(solved.cases.map((entry) => [entry.id, entry.result]));
       const variants: RunVariantResult[] = [
-        ...solved.cases
-          .filter((entry) => caseById.get(entry.id)?.enabled)
-          .map((entry) => runVariantFromCoreResult({
-            id: `case:${entry.id}`,
-            name: caseById.get(entry.id)?.name ?? entry.id,
-            kind: "case",
-            caseId: entry.id,
-            result: entry.result,
-            runId,
-            loadDiagnostics: loadDiagnosticsForCases(coreBuild, caseById.get(entry.id)),
-            appliedForce: appliedForceMagnitude(coreBuild.model, [{ caseId: entry.id, factor: 1 }])
-          })),
+        ...solved.cases.map((entry) => runVariantFromCoreResult({
+          id: `case:${entry.id}`,
+          name: caseById.get(entry.id)?.name ?? entry.id,
+          kind: "case",
+          caseId: entry.id,
+          result: entry.result,
+          runId,
+          loadDiagnostics: loadDiagnosticsForCases(coreBuild, caseById.get(entry.id)),
+          appliedForce: appliedForceMagnitude(coreBuild.model, [{ caseId: entry.id, factor: 1 }])
+        })),
         ...solved.combinations.map((entry) => runVariantFromCoreResult({
           id: `combination:${entry.id}`,
           name: combinationById.get(entry.id)?.name ?? entry.id,
@@ -139,10 +136,6 @@ export function trySolveOpenFeaCoreStudy({ study, sourceStudies = [], runId, dis
           combinationId: entry.id,
           result: entry.result,
           runId,
-          convergenceInputs: combinationById.get(entry.id)?.factors.flatMap(({ caseId, factor }) => {
-            const input = solvedCaseById.get(caseId);
-            return factor !== 0 && input ? input.diagnostics : [];
-          }),
           loadDiagnostics: loadDiagnosticsForCases(coreBuild, ...(combinationById.get(entry.id)?.factors ?? [])
             .map(({ caseId, factor }) => factor !== 0 ? caseById.get(caseId) : undefined)),
           appliedForce: appliedForceMagnitude(coreBuild.model, combinationById.get(entry.id)?.factors ?? [])
@@ -151,7 +144,7 @@ export function trySolveOpenFeaCoreStudy({ study, sourceStudies = [], runId, dis
       if (variants.length > 1) variants.push(staticEnvelopeVariant(variants, runId));
       const active = variants[0];
       if (!active) return { ok: false, code: "missing-load-cases", reason: "OpenFEA Core requires at least one enabled load case or combination." };
-      const surfaceMesh = solved.cases[0]?.result.surfaceMesh;
+      const results = [...solved.cases, ...solved.combinations].map(({ result }) => result);
       return {
         ok: true,
         solverBackend: solverOf(active.summary, study),
@@ -160,11 +153,11 @@ export function trySolveOpenFeaCoreStudy({ study, sourceStudies = [], runId, dis
           fields: active.fields,
           variants,
           activeVariantId: active.id,
-          surfaceMesh,
-          ...volumeOf(solved.cases[0]?.result.volume, active),
-          diagnostics: solved.cases.flatMap((entry) => entry.result.diagnostics),
+          surfaceMesh: results[0]?.surfaceMesh,
+          ...volumeOf(results[0]?.volume, active),
+          diagnostics: results.flatMap(({ diagnostics }) => diagnostics),
           artifacts: {
-            ...(solved.cases[0]?.result.artifacts ?? {}),
+            ...(results[0]?.artifacts ?? {}),
             ...(coreBuild.meshConnectivity ? { meshConnectivity: coreBuild.meshConnectivity } : {}),
             meshStatistics: meshStatisticsForCoreModel(coreBuild)
           }
@@ -548,7 +541,7 @@ function appliedForceMagnitude(model: OpenFEAModelJson, factors: readonly { case
   return total;
 }
 
-function runVariantFromCoreResult({ id, name, kind, caseId, combinationId, result, runId, convergenceInputs = [], loadDiagnostics, appliedForce }: {
+function runVariantFromCoreResult({ id, name, kind, caseId, combinationId, result, runId, loadDiagnostics, appliedForce }: {
   id: string;
   name: string;
   kind: "case" | "combination";
@@ -556,11 +549,10 @@ function runVariantFromCoreResult({ id, name, kind, caseId, combinationId, resul
   combinationId?: string;
   result: CoreStructuralSolveResult;
   runId: string;
-  convergenceInputs?: unknown[];
   loadDiagnostics: readonly Diagnostic[];
   appliedForce?: number;
 }): RunVariantResult {
-  const diagnostics = [...solverWarnings([...result.diagnostics, ...convergenceInputs]), ...loadDiagnostics];
+  const diagnostics = [...solverWarnings(result.diagnostics), ...loadDiagnostics];
   return {
     id,
     name,

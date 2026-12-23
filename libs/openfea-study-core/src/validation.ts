@@ -3,6 +3,7 @@ import { bodyLabelForId, hasPerBodyMaterialAssignments, manufacturingProcessComp
 import { boundaryEntryName, parameterProblems, type BoundaryDefinition } from "./boundaryDefinition";
 import { missingQuantity, selectionRefsFor } from "./boundaryEntries";
 import { CONSTRAINT_DEFINITIONS } from "./constraintTypes";
+import { loadColumns } from "./loadColumns";
 import { LOAD_DEFINITIONS } from "./loadTypes";
 import { openingContacts, yields } from "./solverSettings";
 import type { StudyStep } from "./studySteps";
@@ -203,7 +204,7 @@ export function dynamicSettingsDiagnostics(settings: DynamicSolverSettings): Stu
 }
 
 /** Load-case and combination bookkeeping for the study types that use them. */
-export function loadCaseDiagnostics(study: Study, usesLoadCombinations: boolean): StudyDiagnostic[] {
+export function loadCaseDiagnostics(study: Study, { usesLoadCombinations, studyPhrase }: { usesLoadCombinations: boolean; studyPhrase: string }): StudyDiagnostic[] {
   const loadCases = study.loadCases;
   if (loadCases === undefined) return []; // Legacy in-memory studies behave as one synthesized Default case.
   if (!loadCases.length) return [diagnostic("loads", "validation-load-case-required", "Add at least one load case.")];
@@ -227,51 +228,40 @@ export function loadCaseDiagnostics(study: Study, usesLoadCombinations: boolean)
     if (count === 0) diagnostics.push(diagnostic("loads", `validation-load-case-unassigned-${loadId}`, `Load ${nameOf(loadId)} must belong to exactly one load case.`));
     if (count > 1) diagnostics.push(diagnostic("loads", `validation-load-case-repeated-${loadId}`, `Load ${nameOf(loadId)} belongs to more than one load case.`));
   }
-  if (study.loads.length > 0 && !loadCases.some((loadCase) => loadCase.enabled && loadCase.loadIds.length > 0)) {
-    diagnostics.push(diagnostic("loads", "validation-load-case-enabled", "Enable at least one non-empty load case."));
+  const combinations = study.loadCombinations ?? [];
+  if (!usesLoadCombinations && combinations.length) {
+    return [...diagnostics, ...combinations.map(({ id, name }) => diagnostic("loads", `validation-dynamic-combinations-${id}`, `Load case ${name} has a load with a factor, or one that another load case has too, which ${studyPhrase} cannot solve.`))];
   }
   // An enabled case with no loads still solves, and its numerical-noise result
   // was reported as a verdict ("Unlikely to yield, safety factor 2.8e12"). Only
   // flag it once the study has loads, so a fresh Default case is not double-reported.
   if (study.loads.length > 0) {
-    for (const loadCase of loadCases) {
-      if (loadCase.enabled && loadCase.loadIds.length === 0) {
-        diagnostics.push(diagnostic("loads", `validation-load-case-empty-${loadCase.id}`, `Load case ${loadCase.name} is enabled but has no loads. Add a load to it or disable it.`));
-      }
-    }
-  }
-  const combinations = study.loadCombinations ?? [];
-  if (!usesLoadCombinations && combinations.length) {
-    diagnostics.push(diagnostic("loads", "validation-dynamic-combinations", "Dynamic load combinations are not supported."));
-    return diagnostics;
+    const enabled = loadColumns(study).filter((column) => column.enabled);
+    const empty = enabled.filter(({ factors }) => !factors.size);
+    if (empty.length === enabled.length) diagnostics.push(diagnostic("loads", "validation-load-case-enabled", "Enable at least one non-empty load case."));
+    diagnostics.push(...empty.map(({ id, name }) => diagnostic("loads", `validation-load-case-empty-${id}`, `Load case ${name} is enabled but has no loads. Add a load to it or disable it.`)));
   }
   for (const combination of combinations) {
     for (const factor of combination.factors) {
       if (!caseIds.has(factor.caseId)) {
-        diagnostics.push(diagnostic("loads", `validation-combination-case-${combination.id}-${factor.caseId}`, `Combination ${combination.name} references unknown load case ${factor.caseId}.`));
+        diagnostics.push(diagnostic("loads", `validation-combination-case-${combination.id}-${factor.caseId}`, `Load case ${combination.name} is made of a load case that does not exist (${factor.caseId}).`));
       }
       if (!Number.isFinite(factor.factor)) {
-        diagnostics.push(diagnostic("loads", `validation-combination-factor-${combination.id}-${factor.caseId}`, `Combination ${combination.name} has a non-finite factor.`));
+        diagnostics.push(diagnostic("loads", `validation-combination-factor-${combination.id}-${factor.caseId}`, `Load case ${combination.name} has a factor that is not a number.`));
       }
     }
   }
-  for (const { combinationId, caseId, message } of reversedBearingLoads(study)) {
-    diagnostics.push(diagnostic("loads", `validation-combination-push-only-${combinationId}-${caseId}`, message));
-  }
-  return diagnostics;
+  return [...diagnostics, ...reversedBearingLoads(study).map(({ columnId, loadId, message }) => diagnostic("loads", `validation-load-case-push-only-${columnId}-${loadId}`, message))];
 }
 
-/** Enabled combinations that multiply a bearing load by a negative factor: its pressure would pull on the hole. */
-export function reversedBearingLoads(study: Pick<Study, "loads" | "loadCases" | "loadCombinations">): Array<{ combinationId: string; caseId: string; message: string }> {
-  return (study.loadCombinations ?? []).filter(({ enabled }) => enabled).flatMap((combination) => combination.factors.flatMap(({ caseId, factor }) => {
-    const loadCase = factor < 0 ? study.loadCases?.find((candidate) => candidate.id === caseId) : undefined;
-    const load = loadCase && study.loads.find((candidate) => candidate.type === "bearing_load" && loadCase.loadIds.includes(candidate.id));
-    return loadCase && load ? [{
-      combinationId: combination.id,
-      caseId,
-      message: `Combination ${combination.name} reverses load case ${loadCase.name}, but its bearing load ${boundaryEntryName(load)} can only push. Use a positive factor, or make a load case with the bearing load in the other direction.`
-    }] : [];
-  }));
+/** Bearing loads that an enabled load case multiplies by a negative factor: their pressure would pull on the hole. */
+export function reversedBearingLoads(study: Pick<Study, "loads" | "loadCases" | "loadCombinations">): Array<{ columnId: string; loadId: string; message: string }> {
+  const bearingLoads = study.loads.filter(({ type }) => type === "bearing_load");
+  return !bearingLoads.length ? [] : loadColumns(study).filter(({ enabled }) => enabled).flatMap((column) => bearingLoads.filter(({ id }) => column.factors.get(id)! < 0).map((load) => ({
+    columnId: column.id,
+    loadId: load.id,
+    message: `Load case ${column.name} multiplies bearing load ${boundaryEntryName(load)} by a negative factor, but it can only push. Use a positive factor, or add a bearing load in the other direction.`
+  })));
 }
 
 /**
