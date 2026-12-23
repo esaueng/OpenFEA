@@ -1,6 +1,6 @@
 import { extractBoundarySurfaceFacets, type BoundaryConditionJson, type OpenFEAModelJson, type SolverSurfaceMesh } from "@openfea/core";
 import type { SolveRecord, StressRegion, StressRegions } from "@openfea/schema";
-import { mostLoadedSurfaceNode, nodesOfElement, nodesPerElement, solverLengthToMm } from "./peakStressSite";
+import { CURVE_REACH, mostLoadedSurfaceNode, nodesOfElement, nodesPerElement, solverLengthToMm } from "./peakStressSite";
 
 type Vec3 = [number, number, number];
 type OpenRegion = Exclude<StressRegion, "rest">;
@@ -79,6 +79,8 @@ interface ElementDistances {
   fromMm: readonly number[];
   /** With how many of the first of these distances each element is still judged. None for one in the band of the other kind. */
   judgedSteps: Uint8Array;
+  /** Past which distance each element is left out. */
+  leftOutPastMm: Float64Array;
   /** The first of these distances that an element at the edge is small enough to show. */
   shownFromMm: (element: number) => number;
 }
@@ -91,14 +93,16 @@ export function mapStressRegions(model: OpenFEAModelJson): StressRegionMap {
   return { ...map, distances: { ...distancesFrom("corner", model, map), ...distancesFrom("held_edge", model, map) } };
 }
 
-/** Nearer than this share of the band there are no elements in most meshes, and beyond this one the edge no longer matters. */
-const [NEAREST_STEP, FARTHEST_STEP] = [0.1, 5];
+/** Nearer than this share of the band there are no elements in most meshes. */
+const NEAREST_STEP = 0.1;
 const STEPS_PER_DECADE = 20;
+/** In shares of the band. Past the last step it makes no difference how far something is. */
+const FAR_AWAY = 2 * CURVE_REACH;
 
 /** Round distances, which are the same for every mesh of a part, and the one that applies as long as nobody chooses another. */
 function distanceSteps(usualMm: number): number[] {
   const steps = [0, usualMm];
-  for (let step = Math.ceil(STEPS_PER_DECADE * Math.log10(NEAREST_STEP * usualMm)); step <= STEPS_PER_DECADE * Math.log10(FARTHEST_STEP * usualMm); step += 1) {
+  for (let step = Math.ceil(STEPS_PER_DECADE * Math.log10(NEAREST_STEP * usualMm)); step <= STEPS_PER_DECADE * Math.log10(CURVE_REACH * usualMm); step += 1) {
     const distance = Number((10 ** (step / STEPS_PER_DECADE)).toPrecision(2));
     if (Math.abs(distance - usualMm) > 1e-6 * usualMm) steps.push(distance);
   }
@@ -106,22 +110,24 @@ function distanceSteps(usualMm: number): number[] {
 }
 
 /**
- * How far each node of a solved surface is from the nearest sharp inside corner
- * and held edge, in millimetres, on the scale of the stress curves: what lies
- * within `usualMm` of it is what the solve left out of the rest. A kind of edge
- * the part does not have is absent.
+ * For each node of a solved surface the distance past which the stress there is
+ * left out, in millimetres on the scale of the stress curves, for corners and for
+ * held edges. An element is left out whole, so it is the least of the elements
+ * around the node. A kind of edge the part does not have is absent.
  */
-export function distancesOnSurface({ nodeMap }: Pick<SolverSurfaceMesh, "nodeMap">, model: OpenFEAModelJson, { edges }: Pick<StressRegionMap, "edges">): Partial<Record<OpenRegion, number[]>> {
-  // The nodes of the model, because a surface may be stated in the frame of the display.
-  const at = nodeReader(model);
-  const distancesTo = (region: OpenRegion) => {
-    const own = edges.filter((edge) => edge.region === region);
-    const usualMm = usualDistanceMm(own, model);
-    if (!usualMm) return {};
-    const tree = edgeTree(own);
-    return { [region]: nodeMap.map((node) => Number((nearestEdge(at(node), tree).share * usualMm).toPrecision(4))) };
+export function distancesOnSurface({ nodeMap }: Pick<SolverSurfaceMesh, "nodeMap">, model: OpenFEAModelJson, { distances }: Pick<StressRegionMap, "distances">): Partial<Record<OpenRegion, number[]>> {
+  const ofNodes = ({ usualMm, leftOutPastMm }: ElementDistances) => {
+    const least = new Float64Array(model.nodes.coordinates.length / 3).fill(FAR_AWAY * usualMm);
+    let element = 0;
+    for (const { connectivity, type } of model.elementBlocks) {
+      const size = nodesPerElement(type);
+      connectivity.forEach((node, index) => { least[node] = Math.min(least[node]!, leftOutPastMm[element + Math.floor(index / size)]!); });
+      element += connectivity.length / size;
+    }
+    return nodeMap.map((node) => Number(least[node]!.toPrecision(4)));
   };
-  return { ...distancesTo("corner"), ...distancesTo("held_edge") };
+  const { corner, held_edge: heldEdge } = distances;
+  return { ...(corner ? { corner: ofNodes(corner) } : {}), ...(heldEdge ? { held_edge: ofNodes(heldEdge) } : {}) };
 }
 
 /** The widest band of these edges, without the last digits, which differ from mesh to mesh. Zero where none has one. */
@@ -137,12 +143,13 @@ function distancesFrom(region: OpenRegion, model: OpenFEAModelJson, map: Pick<St
   const fromMm = distanceSteps(usualMm);
   const at = nodeReader(model);
   const tree = edgeTree(edges);
-  // Past the last step it makes no difference how far a node is.
-  const far: NearestEdge = { share: 2 * FARTHEST_STEP, edge: edges[0]! };
+  const far: NearestEdge = { share: FAR_AWAY, edge: edges[0]! };
   const ofNode: Array<NearestEdge | undefined> = [];
   const nearestTo = (node: number) => ofNode[node] ??= nearestEdge(at(node), tree, far);
   const nearestOf = (corners: readonly number[]) => corners.reduce((nearest, corner) => (isNearer(nearestTo(corner), nearest) ? nearestTo(corner) : nearest), far);
   const judgedSteps = new Uint8Array(map.edgeOfElement.length);
+  // One in the band of the other kind is left out there, never here.
+  const leftOutPastMm = new Float64Array(judgedSteps.length).fill(far.share * usualMm);
   let element = 0;
   for (const { connectivity, type } of model.elementBlocks) {
     for (let start = 0; start < connectivity.length; start += nodesPerElement(type), element += 1) {
@@ -154,6 +161,8 @@ function distancesFrom(region: OpenRegion, model: OpenFEAModelJson, map: Pick<St
       const resolved = share < 1 ? Math.max(share, shareResolved(corners, edge, at)) : share;
       const isBeyond = (distance: number) => distance === 0 || (distance === usualMm ? own === "rest" : resolved * usualMm >= distance * (1 - 1e-9));
       judgedSteps[element] = fromMm.findLastIndex(isBeyond) + 1;
+      // As above, the usual distance splits the elements by their region.
+      leftOutPastMm[element] = usualMm * (own === "rest" ? Math.max(1, resolved) : Math.min(0.99, resolved));
     }
   }
   const shownFromMm = (element: number) => {
@@ -161,7 +170,7 @@ function distancesFrom(region: OpenRegion, model: OpenFEAModelJson, map: Pick<St
     const sizeMm = usualMm * shareResolved(corners, nearestOf(corners).edge, at);
     return Math.min(usualMm, fromMm.find((distance) => distance * (1 - 1e-9) > sizeMm)!);
   };
-  return { [region]: { usualMm, fromMm, judgedSteps, shownFromMm } };
+  return { [region]: { usualMm, fromMm, judgedSteps, leftOutPastMm, shownFromMm } };
 }
 
 /** The size of an element by its corners, in shares of the band of an edge beside it and never more than one. */
@@ -694,7 +703,7 @@ function edgeTree(edges: readonly OpenEdge[]): EdgeTree {
   return { ...box, halves: [edgeTree(sorted.slice(0, middle)), edgeTree(sorted.slice(middle))] };
 }
 
-function nearestEdge(point: Vec3, { halves, edges }: EdgeTree, sofar: NearestEdge = { share: Infinity, edge: edges[0]! }): NearestEdge {
+function nearestEdge(point: Vec3, { halves, edges }: EdgeTree, sofar: NearestEdge): NearestEdge {
   let nearest = sofar;
   if (!halves) {
     for (const edge of edges) {

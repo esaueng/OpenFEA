@@ -88,7 +88,7 @@ export class ResultSurfaceGeometry {
     this.scalar.needsUpdate = true;
   }
 
-  /** How far each surface node is from a sharp corner and from a held edge. A place the part does not have is far from all. */
+  /** For each surface node the distances past which its stress is left out around a sharp corner and a held edge. A place the part does not have is far from all. */
   setDistances({ corner, held_edge: heldEdge }: NonNullable<SolverSurfaceMesh["distancesMm"]>): void {
     const distances = new Float32Array(this.topology.vertexNode.length * 2);
     this.topology.vertexNode.forEach((node, vertex) => distances.set([corner?.[node] ?? FAR, heldEdge?.[node] ?? FAR], vertex * 2));

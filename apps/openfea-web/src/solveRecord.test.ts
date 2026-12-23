@@ -40,7 +40,10 @@ describe("solve record", () => {
     const surface = result.surfaceMesh as SolverSurfaceMesh;
     expect(surface.distancesMm!.corner).toBeUndefined();
     expect(surface.distancesMm!.held_edge).toHaveLength(surface.nodes.length);
-    expect(Math.min(...surface.distancesMm!.held_edge!)).toBe(0);
+    // The elements at the edge are left out from the usual distance on, the others only farther out.
+    const { usualMm } = record.stress!.regions!.held_edge!.curve!;
+    expect(surface.distancesMm!.held_edge!.some((past) => past < usualMm)).toBe(true);
+    expect(surface.distancesMm!.held_edge!.some((past) => past > usualMm)).toBe(true);
     expect(JSON.stringify(bare.surfaceMesh)).not.toContain("distancesMm");
   });
 

@@ -12,12 +12,18 @@ const PLACE_WORDS: Record<OpenPointId, string> = { corner: "sharp corner", held_
 const LABEL_ENDS = 16;
 const HERE: [number, number, number] = [0, 0, 0];
 
-/** The places on this surface around which the stress is not judged. */
+/** The places on this surface around which some of the stress is not judged. */
 export function placesNotJudged(within: LeftOutWithin | undefined, { distancesMm }: Pick<SolverSurfaceMesh, "distancesMm">): OpenPointId[] {
-  return (["corner", "held_edge"] as const).filter((place) => within?.[place] && distancesMm?.[place]);
+  return (["corner", "held_edge"] as const).filter((place) => {
+    const mm = within?.[place];
+    return mm !== undefined && distancesMm?.[place]?.some((past) => past < mm);
+  });
 }
 
 export const notJudgedText = (places: readonly OpenPointId[]) => `Not judged, ${places.map((place) => PLACE_WORDS[place]).join(" and ")}`;
+
+/** The elements at a place differ in size, and with it the least distances of its nodes. */
+const NEAREST_SPREAD = 1.5;
 
 /** Says what the hatching on the part is. Its line leads to the corner or edge itself. */
 export function NotJudgedLabels({ places, surface, surfaceMesh }: { places: readonly OpenPointId[]; surface: RefObject<ResultSurfaceMesh | null>; surfaceMesh: SolverSurfaceMesh }) {
@@ -29,7 +35,7 @@ function NotJudgedLabel({ place, surface, surfaceMesh }: { place: OpenPointId; s
   const nodes = useMemo(() => {
     const distances = surfaceMesh.distancesMm![place]!;
     const nearest = distances.reduce((least, distance) => Math.min(least, distance), Infinity);
-    const onPlace = distances.flatMap((distance, node) => (distance === nearest ? [node] : []));
+    const onPlace = distances.flatMap((distance, node) => (distance <= NEAREST_SPREAD * nearest ? [node] : []));
     return onPlace.filter((_, index) => index % Math.ceil(onPlace.length / LABEL_ENDS) === 0);
   }, [place, surfaceMesh]);
   const follow = useMemo(() => (mesh: ResultSurfaceMesh) => {

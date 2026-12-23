@@ -310,16 +310,32 @@ describe("stress regions", () => {
       expect(distancesOnSurface(solverSurfaceMeshFromModel(model), model, mapStressRegions(model))).toEqual({});
     });
 
-    test("the surface carries the distances the solve used to four digits, whatever frame it is drawn in", () => {
-      const model = withFaces(lOf(0.5), planeOf);
+    test.each([1, 0.5])("outside what the surface marks as left out no stress is higher than the one judged, in whatever frame it is drawn (%d mm cells)", (cell) => {
+      const model = withFaces(lOf(cell), planeOf);
       const surface = solverSurfaceMeshFromModel(model);
       const drawn = { ...surface, coordinateSpace: "display_model" as const, nodes: surface.nodes.map((node) => node.map((value) => value * 7 - 3) as Vec3) };
-      const { corner, held_edge: heldEdge } = distancesOnSurface(drawn, model, mapStressRegions(model));
-      const fourDigits = (value: number) => Number(value.toPrecision(4));
-      surface.nodes.forEach((node, index) => {
-        expect(corner![index]).toBe(fourDigits(fromCorner(node)));
-        expect(heldEdge![index]).toBe(fourDigits(fromHeldEdge(node)));
-      });
+      const map = mapStressRegions(model);
+      const leftOutPast = distancesOnSurface(drawn, model, map);
+      const elementsAt = surface.nodeMap.map(() => new Set<number>());
+      model.elementBlocks[0]!.connectivity.forEach((node, index) => elementsAt[surface.nodeMap.indexOf(node)]?.add(Math.floor(index / 4)));
+      const regionOf = (element: number) => map.edges[map.edgeOfElement[element]!]?.region;
+      const stress = stressIn(model).map((value, element) => value + ((element * 37) % 101) / 10);
+      const regions = regionPeaks(model, map, { stress });
+      for (const region of ["corner", "held_edge"] as const) {
+        const { usualMm, steps } = regions[region]!.curve!;
+        for (const distance of [0, 0.3, 1, usualMm, 1.6, 3, 5.5]) {
+          const judged = stressBeyond(regions[region]!.curve!, distance).stress;
+          leftOutPast[region]!.forEach((past, node) => {
+            const around = [...elementsAt[node]!].filter((element) => regionOf(element) === undefined || regionOf(element) === region);
+            if (past >= distance) expect(highest(stress, (element) => around.includes(element))).toBeLessThanOrEqual(judged);
+          });
+        }
+        // At the usual distance it is the elements that the solve keeps apart, no more and no less.
+        leftOutPast[region]!.forEach((past, node) => expect(past < usualMm).toBe([...elementsAt[node]!].some((element) => regionOf(element) === region)));
+        // Nearer than the elements are large nothing is left out, as the curve has it.
+        expect(Math.min(...leftOutPast[region]!)).toBeGreaterThanOrEqual(steps[0]!.fromMm);
+        expect(leftOutPast[region]!.some((past) => past < 0.3)).toBe(false);
+      }
     });
   });
 });

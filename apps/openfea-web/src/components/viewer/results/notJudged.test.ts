@@ -16,13 +16,15 @@ describe("the part of the surface that is not judged", () => {
     expect(placesNotJudged({ corner: 4 }, surface)).toEqual(["corner"]);
     expect(placesNotJudged({ held_edge: 4 }, surface)).toEqual([]);
     expect(placesNotJudged({ corner: 0 }, surface)).toEqual([]);
+    // Nearer than its elements are large nothing is left out.
+    expect(placesNotJudged({ corner: 2 }, { ...surface, distancesMm: { corner: [3, 5, 7, 5] } })).toEqual([]);
     expect(placesNotJudged({ corner: 4 }, { ...surface, distancesMm: undefined })).toEqual([]);
     expect(placesNotJudged(undefined, surface)).toEqual([]);
     expect(notJudgedText(["corner"])).toBe("Not judged, sharp corner");
     expect(notJudgedText(["corner", "held_edge"])).toBe("Not judged, sharp corner and edge of held face");
   });
 
-  test("is hatched as far as the line is drawn, each corner of a triangle by the distance of its node", () => {
+  test("is hatched as far as the line is drawn, each corner of a triangle by what its node says", () => {
     const view = new ResultSurfaceView(surface);
     expect(limits(view)).toEqual([-1, -1]);
     expect(view.mesh.geometry.hasAttribute("resultDistances")).toBe(false);
