@@ -70,7 +70,8 @@ by name.
 | Esc | Clear the picked faces |
 
 The keys without Ctrl can be turned off under **Keyboard shortcuts** in the
-Project menu. They do nothing while you type in a field.
+Project menu; the hints for them then go too. They do nothing while you type in
+a field. A key for results brings a hidden result back.
 
 **Typed units.** Every number field takes a number in the unit beside it, or a
 number with another unit, such as `5 kN`, `2 in`, `150 psi`, `70 GPa`, `5 ms` or
@@ -348,17 +349,19 @@ The bar over the part says what you see and changes it:
 - **Load cases.** With several cases, each has a tab, and so has each
   combination and the **Envelope**: the highest stress at each node over all of
   them, and the case it came from. A tab shows the lowest safety factor of its
-  case where there is room, and the lowest of all is marked **worst**.
+  case where there is room, and the lowest of all is marked **worst**. The panel
+  names the case its figures belong to, and the worst one.
 - **Bent** draws the part as it moves, enlarged by the factor beside it. Click
   the factor to change it. **Automatic** makes the movement visible, **True
   scale** draws it as far as it really moves, **Factor** takes your own number.
   A mode shape has an amplitude instead, which changes only the picture.
 - **Mesh** draws the solved mesh over the result, so you can see how many
   elements carry a peak.
-- **Hide** shows the part without its result.
+- **Hide** shows the part without its result. A report or an exported picture
+  shows it again first.
 
-In a narrow window the last three move into **View**, and the load cases into a
-menu.
+In a narrow window the last three move into **View**, and load cases into a menu.
+The shown case and the worst one stay in the bar the longest.
 
 At the view you also find:
 
@@ -366,11 +369,14 @@ At the view you also find:
   value shown. For von Mises stress you can end it at the strength the safety
   factor divides by instead, such as **Yield strength 276 MPa**. Parts over the
   limit are then magenta, and two results can be compared by colour. The scale
-  still shows averaged values, so judge the part by the safety factor. The
-  strength is not offered where bodies have different ones, or where the
-  material changed after the run. Click a number at either end to type your own:
-  values below it are grey, values above it magenta, and the scale lists both.
-  The **⋯** menu switches between continuous colours and 8 bands.
+  still shows averaged values, so judge the part by the safety factor: where
+  only the peak in one element is over the limit, the scale and the marker on
+  the part say so. The strength is not offered where bodies have different ones,
+  or where the material changed after the run. Click a number at either end to
+  type your own: values below it are grey, values above it magenta, and the
+  scale lists both. The **⋯** menu switches between continuous colours and 8
+  bands. On a phone the scale is a band above the part, and that menu also has
+  the ends. A report names the limit its colours end at.
 - **Section** cuts the part open and shows the result inside the material on the
   same colours. Its stress is averaged at the nodes, like the surface colours,
   so it stays below the peak in the headline. A hatched cut has no result to
