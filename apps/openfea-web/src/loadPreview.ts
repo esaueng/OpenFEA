@@ -276,14 +276,19 @@ export function loadMarkerOrdinalLabel(marker: ViewerLoadMarker) {
   return marker.label ?? `L${marker.labelIndex + 1}`;
 }
 
-export function loadMarkerDisplayLabel(marker: ViewerLoadMarker) {
+function loadMarkerText(marker: ViewerLoadMarker) {
   const { controls, label: kindLabel } = LOAD_DEFINITIONS[marker.type];
-  if (marker.fromStudy) return `${loadMarkerOrdinalLabel(marker)} ${kindLabel} from a thermal study`;
-  if (!controls.includes("direction")) {
-    return `${loadMarkerOrdinalLabel(marker)} ${kindLabel} ${formatLoadMarkerValue(marker.value)} ${marker.units}`;
-  }
-  const kind = marker.type === "pressure" || marker.type === "surface_traction" ? "P" : marker.type === "gravity" ? "G" : "F";
-  return `${loadMarkerOrdinalLabel(marker)} ${kind} ${formatLoadMarkerValue(marker.value)} ${marker.units} ${markerDirectionText(marker.directionLabel)}`;
+  if (marker.fromStudy) return withFactor(`${kindLabel} from a thermal study`, marker.factor);
+  const size = `${formatLoadMarkerValue(marker.value)} ${marker.units}`;
+  // On a result the arrow says the rest, and the label leaves the part in sight.
+  if (marker.factor !== undefined) return withFactor(size, marker.factor);
+  if (!controls.includes("direction")) return `${kindLabel} ${size}`;
+  const kind = marker.type === "pressure" || marker.type === "surface_traction" ? "P" : "F";
+  return `${kind} ${size} ${markerDirectionText(marker.directionLabel)}`;
+}
+
+function withFactor(text: string, factor = 1) {
+  return factor === 1 ? text : `${text} × ${factor.toLocaleString(undefined, { maximumFractionDigits: 4 })}`;
 }
 
 /**
@@ -297,18 +302,12 @@ function markerDirectionText(direction: string) {
 }
 
 export function loadMarkerViewportPresentation(marker: ViewerLoadMarker) {
-  if (marker.type === "gravity") {
-    const targetLabel = marker.payloadObject?.label?.trim();
-    return {
-      label: targetLabel ? `${loadMarkerOrdinalLabel(marker)} ${targetLabel}` : loadMarkerOrdinalLabel(marker),
-      showArrow: false,
-      showLeader: true
-    };
-  }
+  const payload = marker.type === "gravity";
   return {
-    label: loadMarkerDisplayLabel(marker),
-    showArrow: marker.type !== "temperature",
-    showLeader: false
+    name: loadMarkerOrdinalLabel(marker),
+    text: payload && marker.factor === undefined ? marker.payloadObject?.label?.trim() : loadMarkerText(marker),
+    showArrow: !payload && marker.type !== "temperature",
+    showRing: payload
   };
 }
 
@@ -316,7 +315,7 @@ function formatLoadMarkerValue(value: number) {
   if (!Number.isFinite(value)) {
     return "--";
   }
-  return value.toLocaleString(undefined, { maximumFractionDigits: 1 });
+  return value.toLocaleString(undefined, { maximumFractionDigits: Math.abs(value) < 10 ? 3 : 1 });
 }
 
 function vectorsPointTheSameWay(left: THREE.Vector3, right: THREE.Vector3) {

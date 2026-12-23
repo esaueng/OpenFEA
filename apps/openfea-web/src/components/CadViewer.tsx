@@ -9,10 +9,11 @@ import { shouldBlockPreviewResultsForDisplayModel } from "../resultProvenance";
 import { surfaceDeformation } from "../resultDeformation";
 import { solverSurfaceResultFields } from "../solverSurfaceFields";
 import { takesPickedFaces } from "../state/steps";
+import { createStore } from "../state/store";
 import { DEFAULT_SECTION_PLANE, type ViewMode } from "../workspaceViewTypes";
 import { SectionCap, SectionPlaneContext } from "./sectionView";
 import { ModelDimensionOverlay, shouldShowDimensionOverlay } from "./viewer/annotations/dimensions";
-import { viewerFaceLabel } from "./viewer/annotations/sceneLabels";
+import { type LabelView, NO_LABELS, ViewLabels, ViewLabelTracker } from "./viewer/annotations/ViewLabels";
 import { BoundsCameraReset, DemandOrbitControls, GizmoCameraReset, ProjectionCameraController, ShiftPanControls } from "./viewer/camera/CameraControllers";
 import { DEFAULT_CAMERA_FOV, type GizmoViewRequest, ISO_CAMERA_UP, VIEWER_FIT_MARGIN, VIEWER_ISOMETRIC_GIZMO_VIEW, viewerContentFitKey, type ViewerOrbitControls } from "./viewer/camera/cameraPoses";
 import { CaptureBridge } from "./viewer/capture/reportCapture";
@@ -21,20 +22,23 @@ import { CleanAxisGizmo } from "./viewer/gizmo/ViewCube";
 import { VIEWER_COMPACT_QUERY, VIEWER_GIZMO_ALIGNMENT, VIEWER_GIZMO_COMPACT_MARGIN, VIEWER_GIZMO_COMPACT_SCALE, VIEWER_GIZMO_MARGIN, VIEWER_GIZMO_SCALE } from "./viewer/gizmo/viewCubeLayout";
 import { legendDeformationLabel, resultColorScaleForField, selectedResultField } from "./viewer/legend/legendMath";
 import { ResultLegend } from "./viewer/legend/ResultLegend";
-import { dimensionBoundsForDisplayModel, modelKindForDisplayModel, resultRenderBoundsForBox, solverSurfaceDisplayBoundsForDisplayModel } from "./viewer/model/displayModelBounds";
+import { boundaryMarkerScale, dimensionBoundsForDisplayModel, modelKindForDisplayModel, resultRenderBoundsForBox, solverSurfaceDisplayBoundsForDisplayModel } from "./viewer/model/displayModelBounds";
+import { BEAM_PAYLOAD_CENTER } from "./viewer/model/sampleGeometry";
 import { SolverSurfacePayloadMass } from "./viewer/model/SampleSolids";
 import { ModelScene } from "./viewer/ModelScene";
 import { isEmptyClick } from "./viewer/selection";
 import { MeshPreviewSurface } from "./viewer/results/MeshPreviewSurface";
+import type { ResultSurfaceMesh } from "./viewer/results/ResultSurfaceMesh";
 import { SolverSurfaceResult } from "./viewer/results/SolverSurfaceResult";
 import { solverSurfaceDisplayFootprint } from "./viewer/results/surfaceFootprint";
+import { HeldRim, SurfaceFollower } from "./viewer/results/surfaceMarks";
 import { VolumeSectionCap } from "./viewer/results/VolumeSectionCap";
 import { ResultPeakCallout, resultPeakLocationForMode, SurfaceResultProbeMarkers } from "./viewer/results/surfaceProbes";
 import { OpenSectionLabel, SECTION_CAP_COLOR_DARK, SECTION_CAP_COLOR_LIGHT, SectionClippingController, sectionPlaneForBounds } from "./viewer/section/sectionClipping";
 import { SCENE_COLORS } from "./viewer/sceneColors";
 import { ResultColorScaleContext, SceneThemeContext, StressComponentContext } from "./viewer/viewerContexts";
 import { isViewerRendererStatsEnabled, SCENE_LOADING_REVEAL_MS, SCENE_LOADING_TIMEOUT_MS, SceneFirstFrameSignal, VIEWER_ACTIVE_DPR_RANGE, VIEWER_IDLE_DPR_RANGE, ViewerInvalidator, ViewerRendererStatsProbe } from "./viewer/viewerRuntime";
-import { MISSING_RESULT_SURFACE_NOTE, viewerOrbitHint } from "./viewer/viewerText";
+import { MISSING_RESULT_SURFACE_NOTE, viewerFaceLabel, viewerOrbitHint } from "./viewer/viewerText";
 import type { CadViewerProps } from "./viewer/viewerTypes";
 import { installThreeConsoleFilter } from "./threeConsoleFilter";
 import { ViewerToolbar } from "./ViewerToolbar";
@@ -58,6 +62,8 @@ export type { ViewerFaceTint } from "./viewer/viewerTypes";
 
 export function CadViewer(props: CadViewerProps) {
   const controlsRef = useRef<ViewerOrbitControls | null>(null);
+  const resultSurface = useRef<ResultSurfaceMesh | null>(null);
+  const [labels] = useState(() => createStore<LabelView>(NO_LABELS));
   const [uploadedPreviewBounds, setUploadedPreviewBounds] = useState<THREE.Box3 | null>(null);
   const [gizmoViewRequest, setGizmoViewRequest] = useState<{ view: GizmoViewRequest | null; signal: number }>({ view: null, signal: 0 });
   const [viewerInteracting, setViewerInteracting] = useState(false);
@@ -102,15 +108,16 @@ export function CadViewer(props: CadViewerProps) {
   const projectionMode = props.projectionMode ?? "perspective";
   const modelRotation = useMemo(() => modelRotationRadians(props.displayModel), [props.displayModel]);
   const baseModelRotation = useMemo(() => baseModelRotationRadians(props.displayModel), [props.displayModel]);
+  const displayBounds = useMemo(() => (
+    modelKindForDisplayModel(props.displayModel) === "uploaded" && uploadedPreviewBounds ? uploadedPreviewBounds : dimensionBoundsForDisplayModel(props.displayModel)
+  ), [props.displayModel, uploadedPreviewBounds]);
+  const markerScale = useMemo(() => boundaryMarkerScale(displayBounds), [displayBounds]);
   const sectionBounds = useMemo(() => {
-    const localBounds = modelKindForDisplayModel(props.displayModel) === "uploaded" && uploadedPreviewBounds
-      ? uploadedPreviewBounds
-      : dimensionBoundsForDisplayModel(props.displayModel);
-    if (!localBounds) return null;
+    if (!displayBounds) return null;
     const outer = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(modelRotation[0], modelRotation[1], modelRotation[2]));
     const base = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(baseModelRotation[0], baseModelRotation[1], baseModelRotation[2]));
-    return localBounds.clone().applyMatrix4(outer.multiply(base));
-  }, [baseModelRotation, modelRotation, props.displayModel, uploadedPreviewBounds]);
+    return displayBounds.clone().applyMatrix4(outer.multiply(base));
+  }, [baseModelRotation, displayBounds, modelRotation]);
   // Report figures show the whole part. The cut is the user's own way of looking, and comes back after them.
   const sectionPlane = props.captureBusy ? DEFAULT_SECTION_PLANE : props.sectionPlane;
   const sectionClipPlane = useMemo(() => sectionPlaneForBounds(sectionPlane, sectionBounds), [sectionPlane, sectionBounds]);
@@ -143,6 +150,12 @@ export function CadViewer(props: CadViewerProps) {
     const { position, scale } = solverSurfaceFootprint;
     return matrix.multiply(new THREE.Matrix4().compose(new THREE.Vector3(...position), new THREE.Quaternion(), new THREE.Vector3(scale, scale, scale)));
   }, [modelRotation, solverSurfaceFootprint]);
+  // The faces, loads and supports of the part are in display coordinates.
+  const displayToSurface = useMemo(() => {
+    const { position, scale } = solverSurfaceFootprint ?? { position: [0, 0, 0] as const, scale: 1 };
+    return new THREE.Matrix4().compose(new THREE.Vector3(...position), new THREE.Quaternion(), new THREE.Vector3(scale, scale, scale)).invert()
+      .multiply(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(...baseModelRotation)));
+  }, [baseModelRotation, solverSurfaceFootprint]);
   const deformation = useMemo(() => surfaceDeformation({
     surfaceMesh: props.surfaceMesh ?? NO_SURFACE,
     displacementField: solverSurfaceResult?.displacementField,
@@ -161,10 +174,8 @@ export function CadViewer(props: CadViewerProps) {
     setUploadedPreviewBounds(null);
   }, [props.displayModel.nativeCad?.contentBase64, props.displayModel.visualMesh?.contentBase64]);
   useEffect(() => {
-    const kind = modelKindForDisplayModel(props.displayModel);
-    const bounds = kind === "uploaded" && uploadedPreviewBounds ? uploadedPreviewBounds : dimensionBoundsForDisplayModel(props.displayModel);
-    props.onResultRenderBoundsChange?.(bounds ? resultRenderBoundsForBox(bounds) : null);
-  }, [props.displayModel, props.onResultRenderBoundsChange, uploadedPreviewBounds]);
+    props.onResultRenderBoundsChange?.(displayBounds ? resultRenderBoundsForBox(displayBounds) : null);
+  }, [displayBounds, props.onResultRenderBoundsChange]);
 
   return (
     <ResultColorScaleContext.Provider value={resultColorScale}>
@@ -242,7 +253,11 @@ export function CadViewer(props: CadViewerProps) {
                   playbackController={props.resultPlaybackFrameController}
                   playbackCache={props.resultPlaybackBufferCache}
                   onAddResultProbe={props.onAddResultProbe}
+                  surface={resultSurface}
                 />
+                {props.supportMarkers.map((marker) => (
+                  <HeldRim key={marker.id} marker={marker} faces={props.displayModel.faces} surface={resultSurface} surfaceMesh={props.surfaceMesh!} displayToSurface={displayToSurface} scale={markerScale} />
+                ))}
                 {props.resultVolumeField && (
                   <VolumeSectionCap field={props.resultVolumeField} vectorScale={deformation.vectorScale} colorScale={resultColorScale} meshToWorld={surfaceToWorld} />
                 )}
@@ -273,7 +288,11 @@ export function CadViewer(props: CadViewerProps) {
             )}
             <group rotation={baseModelRotation}>
               {effectiveViewMode === "results" && solverSurfaceResult && (
-                <group userData={{ openfeaSectionClippable: true }}><SolverSurfacePayloadMass kind={modelKindForDisplayModel(props.displayModel)} loadMarkers={props.loadMarkers} /></group>
+                <group userData={{ openfeaSectionClippable: true }}>
+                  <SurfaceFollower surface={resultSurface} at={BEAM_PAYLOAD_CENTER} displayToSurface={displayToSurface}>
+                    <SolverSurfacePayloadMass kind={modelKindForDisplayModel(props.displayModel)} loadMarkers={props.loadMarkers} />
+                  </SurfaceFollower>
+                </group>
               )}
               <ModelScene
                 displayModel={props.displayModel}
@@ -291,9 +310,10 @@ export function CadViewer(props: CadViewerProps) {
                 supportMarkers={props.supportMarkers}
                 onMeasureDisplayModelDimensions={props.onMeasureDisplayModelDimensions}
                 printLayerOrientation={props.printLayerOrientation}
-                resultSurfaceShown={effectiveViewMode === "results" && Boolean(solverSurfaceResult)}
+                result={effectiveViewMode === "results" && solverSurfaceResult ? { surface: resultSurface, displayToSurface } : null}
                 bodyHidden={Boolean(meshViewSurface)}
-                uploadedPreviewBounds={uploadedPreviewBounds}
+                bounds={displayBounds}
+                markerScale={markerScale}
                 onUploadedPreviewBounds={setUploadedPreviewBounds}
               />
               {showDimensionOverlay && <ModelDimensionOverlay displayModel={props.displayModel} uploadedPreviewBounds={uploadedPreviewBounds} />}
@@ -305,6 +325,7 @@ export function CadViewer(props: CadViewerProps) {
         {sectionPlane.enabled && sectionBounds ? <OpenSectionLabel bounds={sectionBounds} state={sectionPlane} /> : null}
         <SectionCap bounds={sectionBounds} color={isLightTheme ? SECTION_CAP_COLOR_LIGHT : SECTION_CAP_COLOR_DARK} />
         <DemandOrbitControls controlsRef={controlsRef} onInteractionChange={handleViewerInteractionChange} reducedMotion={prefersReducedMotion} />
+        <ViewLabelTracker store={labels} compact={compactViewer} playing={props.resultPlaybackPlaying} interacting={viewerInteracting} reducedMotion={prefersReducedMotion} controlsRef={controlsRef} />
         <ShiftPanControls controlsRef={controlsRef} onInteractionChange={handleViewerInteractionChange} />
         <GizmoHelper alignment={VIEWER_GIZMO_ALIGNMENT} margin={compactViewer ? VIEWER_GIZMO_COMPACT_MARGIN : VIEWER_GIZMO_MARGIN} userData={{ openfeaCaptureExclude: true }}>
           <CleanAxisGizmo
@@ -314,6 +335,7 @@ export function CadViewer(props: CadViewerProps) {
         </GizmoHelper>
         {viewerStatsEnabled && <ViewerRendererStatsProbe />}
       </Canvas>
+      <ViewLabels store={labels} themeMode={props.themeMode} />
       {!props.importingModelFilename && !scenePainted && sceneLoadingPhase === "visible" ? (
         <div className="viewer-import-overlay" role="status" aria-live="polite" aria-atomic="true">
           <div className="viewer-import-card">

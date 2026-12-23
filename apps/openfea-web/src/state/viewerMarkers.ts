@@ -1,5 +1,5 @@
-import type { DisplayFace, DisplayModel, Load, Study } from "@openfea/schema";
-import { STUDY_TYPES } from "@openfea/study-core";
+import type { DisplayFace, DisplayModel, Load, LoadCase, LoadCombination, RunVariantRef, Study } from "@openfea/schema";
+import { selectionRefsFor, STUDY_TYPES } from "@openfea/study-core";
 import { createViewerLoadMarkers, directionForLoadType, directionParametersFor, unitsForLoadType, type DraftLoadPreview } from "../loadPreview";
 import { faceSelectionForFace, isManagedNamedSelection } from "../namedSelections";
 import { supportDisplayLabels } from "../supportLabels";
@@ -46,6 +46,27 @@ export function loadMarkersFor(study: Study | null, displayModel: DisplayModel |
   });
 }
 
+/**
+ * The loads behind a shown result, each with the factor of its load case or combination. An
+ * envelope has no factors of its own: it shows every load of the cases it covers.
+ */
+export function resultLoadMarkersFor(markers: ViewerLoadMarker[], study: Study | null, shown: RunVariantRef | undefined): ViewerLoadMarker[] {
+  const cases = study && "loadCases" in study && study.loadCases?.length ? study.loadCases : null;
+  const combinations = study && "loadCombinations" in study ? study.loadCombinations ?? [] : [];
+  const factorIn = ({ factors }: LoadCombination, caseId: string) => factors.reduce((sum, entry) => (entry.caseId === caseId ? sum + entry.factor : sum), 0);
+  const factorOf = ({ id, enabled }: LoadCase) => {
+    if (shown?.kind === "case") return id === shown.caseId ? 1 : 0;
+    if (shown?.kind !== "combination") return enabled || combinations.some((entry) => entry.enabled && factorIn(entry, id) !== 0) ? 1 : 0;
+    const combination = combinations.find((entry) => entry.id === shown.combinationId);
+    return combination ? factorIn(combination, id) : 0;
+  };
+  return markers.flatMap((marker) => {
+    const loadCase = cases?.find(({ loadIds }) => loadIds.includes(marker.id));
+    const factor = cases ? loadCase && factorOf(loadCase) : 1;
+    return factor ? [{ ...marker, factor }] : [];
+  });
+}
+
 export function supportMarkersFor(study: Study | null): ViewerSupportMarker[] {
   if (!study) return [];
   const faceCounts = new Map<string, number>();
@@ -56,9 +77,11 @@ export function supportMarkersFor(study: Study | null): ViewerSupportMarker[] {
     if (!faceId) return [];
     const stackIndex = faceCounts.get(faceId) ?? 0;
     faceCounts.set(faceId, stackIndex + 1);
+    const refs = selectionRefsFor(support);
     return [{
       id: support.id,
       faceId,
+      faceIds: study.namedSelections.filter(({ id }) => refs.includes(id)).flatMap(({ geometryRefs }) => geometryRefs.filter(({ entityType }) => entityType === "face").map(({ entityId }) => entityId)),
       type: support.type,
       displayLabel: displayLabels.get(support.id) ?? support.id,
       label: (isManagedNamedSelection(selection) ? selection?.name : selection?.geometryRefs[0]?.label) ?? selection?.name ?? "selected face",

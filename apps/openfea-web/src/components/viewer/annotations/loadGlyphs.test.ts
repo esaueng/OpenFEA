@@ -3,7 +3,7 @@ import { describe, expect, test } from "vitest";
 import type { DisplayFace } from "@openfea/schema";
 import type { ViewerLoadMarker } from "../../../workspaceViewTypes";
 import { BRACKET_DISPLAY_FACES } from "../../../bracketDisplayGeometry";
-import { arrowPointsOutsideSurface, bearingLoadArrow, holeMouth, loadArrowDirection, loadGlyphLabelPosition, loadGlyphSurfacePoint } from "./loadGlyphs";
+import { arrowPointsOutsideSurface, bearingLoadArrow, holeMouth, loadArrowDirection, loadGlyphSurfacePoint } from "./loadGlyphs";
 
 describe("load glyphs", () => {
   test("does not stack-offset explicit point load anchors", () => {
@@ -31,34 +31,6 @@ describe("load glyphs", () => {
     expect(loadGlyphSurfacePoint(marker, face).toArray()).toEqual([0.5, 0.5, 0]);
   });
 
-  test("keeps adjacent point load labels in distinct local lanes", () => {
-    const face = {
-      id: "face-load-top",
-      label: "Free end load face",
-      color: "#4da3ff",
-      center: [0, 0, 0] as [number, number, number],
-      normal: [1, 0, 0] as [number, number, number],
-      stressValue: 72
-    };
-    const markers = [0, 1, 2].map((labelIndex) => ({
-      id: `load-${labelIndex + 1}`,
-      faceId: "face-load-top",
-      point: [0, labelIndex * 0.05, 0] as [number, number, number],
-      type: "force" as const,
-      value: 500,
-      units: "N",
-      direction: [0, 0, -1] as [number, number, number],
-      directionLabel: "-Z",
-      labelIndex,
-      stackIndex: 0
-    }));
-
-    const labelPositions = markers.map((marker) => loadGlyphLabelPosition(marker, face).toArray());
-
-    expect(new Set(labelPositions.map((position) => position.map((value) => value.toFixed(3)).join(","))).size).toBe(3);
-    expect(labelPositions.every((position) => position.every(Number.isFinite))).toBe(true);
-  });
-
   describe("a bearing load", () => {
     // A bore of radius 0.2 and length 1 along Y, all the way round.
     const bore: DisplayFace = { id: "bore", label: "Bore", color: "#fff", center: [1, 0, 0], normal: [0, 0, 0], stressValue: 0, surfaceType: "cylindrical", surfaceAxis: [0, 1, 0], surfaceRadius: 0.2, surfaceLength: 1, interiorSurface: true };
@@ -70,6 +42,10 @@ describe("load glyphs", () => {
       expect(rounded(bearingLoadArrow(marker([1.2, -0.3, 0]), bore))).toEqual([[1, -0.58, 0], [1.54, -0.58, 0], [0, -1, 0]]);
       // A hole wider than the arrow: its tip touches the wall.
       expect(rounded(bearingLoadArrow(marker(), { ...bore, surfaceRadius: 2 }))).toEqual([[2.46, 0.58, 0], [3, 0.58, 0], [0, 1, 0]]);
+    });
+
+    test("ends at the wall over a result, so that the stress beyond it stays in sight", () => {
+      expect(rounded(bearingLoadArrow({ ...marker(), factor: 1 }, bore))).toEqual([[0.66, 0.58, 0], [1.2, 0.58, 0], [0, 1, 0]]);
     });
 
     test("finds the axis of half a hole", () => {

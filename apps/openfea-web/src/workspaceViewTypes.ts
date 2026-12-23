@@ -53,11 +53,15 @@ export interface ViewerLoadMarker {
   preview?: boolean;
   /** Its form is open. */
   edited?: boolean;
+  /** Over a result: what the shown load case or combination multiplies the load by. */
+  factor?: number;
 }
 
 export interface ViewerSupportMarker {
   id: string;
+  /** The first of the faces it holds. */
   faceId: string;
+  faceIds: string[];
   type: string;
   displayLabel: string;
   label: string;

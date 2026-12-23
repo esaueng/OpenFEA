@@ -37,6 +37,8 @@ export async function mountScene(element: ReactNode, size = { width: 1200, heigh
     style: {},
     clientWidth: size.width,
     clientHeight: size.height,
+    closest: () => null,
+    getBoundingClientRect: () => ({ left: 0, top: 0, ...size }),
     getRootNode: () => target,
     ownerDocument: target,
     hasPointerCapture: () => false,

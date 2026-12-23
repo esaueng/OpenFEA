@@ -5,7 +5,7 @@ import type { SampleModelKind } from "../../../modelSelection";
 import type { ViewerSupportMarker } from "../../../workspaceViewTypes";
 import { useSceneColors } from "../viewerContexts";
 import { MarkRing } from "./marks";
-import { BoundaryLabelLeader, SceneLabel } from "./sceneLabels";
+import { LabelPlace } from "./sceneLabels";
 
 /** Supports drew at the load arrows' scale but are flat bursts, so they read as specks
  *  next to the arrows (both themes). A modest bump on the supports alone. */
@@ -28,12 +28,12 @@ function isBracketBaseSupport(kind: SampleModelKind, faceId: string): boolean {
   return kind === "bracket" && faceId === "face-base-left";
 }
 
-export function supportMarkerAnchor(kind: SampleModelKind, marker: ViewerSupportMarker, face: DisplayFace): [number, number, number] {
+export function supportMarkerAnchor(kind: SampleModelKind, marker: Pick<ViewerSupportMarker, "faceId">, face: DisplayFace): [number, number, number] {
   if (isBracketBaseSupport(kind, marker.faceId)) return BRACKET_BASE_SUPPORT_ANCHOR;
   return face.center;
 }
 
-export function supportGlyphAnchor(kind: SampleModelKind, marker: ViewerSupportMarker, face: DisplayFace, scale = 1) {
+export function supportGlyphAnchor(kind: SampleModelKind, marker: Pick<ViewerSupportMarker, "faceId">, face: DisplayFace, scale = 1) {
   return new THREE.Vector3(...supportMarkerAnchor(kind, marker, face)).add(new THREE.Vector3(...face.normal).normalize().multiplyScalar(0.04 * scale));
 }
 
@@ -54,12 +54,12 @@ export function holeSupportRings(face: DisplayFace, scale = 1): HoleSupportRings
   return { axis: axis.toArray(), innerRadius: radius + 0.02 * scale, ends: [end(-1), end(1)] };
 }
 
-export function SupportGlyph({ kind, marker, face, labelPosition, scale = 1 }: { kind: SampleModelKind; marker: ViewerSupportMarker; face: DisplayFace; labelPosition?: [number, number, number]; scale?: number }) {
+export function SupportGlyph({ kind, marker, face, scale = 1 }: { kind: SampleModelKind; marker: ViewerSupportMarker; face: DisplayFace; scale?: number }) {
   const { text: color } = useSceneColors();
+  const label = { id: `support:${marker.id}`, name: marker.displayLabel };
   if (isBracketBaseSupport(kind, face.id)) {
     const height = 0.13 * scale;
     const drop = Math.min(marker.stackIndex, 2) * height;
-    const position = labelPosition ?? [BRACKET_BASE_SUPPORT_ANCHOR[0], BRACKET_BASE_SUPPORT_ANCHOR[1] - 0.4 - marker.stackIndex * 0.16, BRACKET_BASE_SUPPORT_ANCHOR[2]] as [number, number, number];
     return (
       <group>
         {BRACKET_BASE_SUPPORT_POINTS.map(([x, y, z]) => (
@@ -68,8 +68,7 @@ export function SupportGlyph({ kind, marker, face, labelPosition, scale = 1 }: {
             <meshBasicMaterial color={color} toneMapped={false} />
           </mesh>
         ))}
-        <BoundaryLabelLeader anchor={BRACKET_BASE_SUPPORT_ANCHOR} labelPosition={position} color={color} scale={scale} />
-        <SceneLabel label={supportLabel(marker)} position={position} scale={scale} />
+        <LabelPlace position={BRACKET_BASE_SUPPORT_ANCHOR} label={label} />
       </group>
     );
   }
@@ -77,32 +76,23 @@ export function SupportGlyph({ kind, marker, face, labelPosition, scale = 1 }: {
   const hole = holeSupportRings(face, scale);
   if (hole) {
     const axis = new THREE.Vector3(...hole.axis);
-    const position = labelPosition ?? new THREE.Vector3(...hole.ends[1]).addScaledVector(axis, 0.32 * scale).add(new THREE.Vector3(0, 0.14 * scale, 0)).toArray();
-    const labelSide = new THREE.Vector3(...position).sub(new THREE.Vector3(...face.center)).dot(axis);
     return (
       <group>
         <SupportSign position={hole.ends[0]} normal={axis.clone().negate()} innerRadius={hole.innerRadius / scale} scale={scale} />
         <SupportSign position={hole.ends[1]} normal={axis} innerRadius={hole.innerRadius / scale} scale={scale} />
-        <BoundaryLabelLeader anchor={hole.ends[labelSide < 0 ? 0 : 1]} labelPosition={position} color={color} scale={scale} />
-        <SceneLabel label={supportLabel(marker)} position={position} scale={scale} />
+        {hole.ends.map((end, index) => <LabelPlace key={index} position={end} label={label} />)}
       </group>
     );
   }
 
   const normal = new THREE.Vector3(...face.normal).normalize();
   const anchor = supportGlyphAnchor(kind, marker, face, scale);
-  const position = labelPosition ?? anchor.clone().add(normal.clone().multiplyScalar(0.32 * scale)).add(new THREE.Vector3(0, 0.14 * scale, 0)).toArray() as [number, number, number];
   return (
     <group>
       <SupportSign position={anchor.toArray()} normal={normal} innerRadius={0.088} dot scale={scale} />
-      <BoundaryLabelLeader anchor={anchor.toArray()} labelPosition={position} color={color} scale={scale} />
-      <SceneLabel label={supportLabel(marker)} position={position} scale={scale} />
+      <LabelPlace position={anchor.toArray()} label={label} />
     </group>
   );
-}
-
-function supportLabel(marker: ViewerSupportMarker) {
-  return marker.displayLabel;
 }
 
 /** A ring with four teeth that point away from it. */

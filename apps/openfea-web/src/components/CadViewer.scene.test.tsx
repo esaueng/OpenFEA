@@ -9,6 +9,7 @@ import { modelToViewerMatrix } from "../modelOrientation";
 import type { SolverSurfaceMesh } from "../projectFile";
 import { CadViewer } from "./CadViewer";
 import { BoundsCameraReset } from "./viewer/camera/CameraControllers";
+import { labelsOf } from "./viewer/annotations/sceneLabels";
 import { ResultSurfaceMesh } from "./viewer/results/ResultSurfaceMesh";
 import { OpenSectionLabel, SectionClippingController } from "./viewer/section/sectionClipping";
 import { SCENE_COLORS } from "./viewer/sceneColors";
@@ -229,6 +230,55 @@ describe("viewer scene", () => {
     for (const point of [throughCutFace, throughCutAway]) expect(await clicked(point, false)).toEqual({ picked: ["face-base-bottom"], missed: 0 });
     expect(await clicked(throughCutFace, true)).toEqual({ picked: [], missed: 0 });
     expect(await clicked(throughCutAway, true)).toEqual({ picked: [], missed: 1 });
+  });
+
+  describe("on a result", () => {
+    // The fixed end is at X = 0 of the solver, which is where the part starts in the display too.
+    const held = { id: "face-end", label: "Fixed end", color: "#fff", center: [-1.9, 0.18, 0] as [number, number, number], normal: [-1, 0, 0] as [number, number, number], stressValue: 0, surfaceType: "planar" as const };
+    const tip = { ...held, id: "face-tip", label: "Free end", center: [1.9, 0.18, 0] as [number, number, number], normal: [1, 0, 0] as [number, number, number] };
+    const displayModel = { ...cantileverDisplayModel, faces: [held, tip] };
+    const loadMarkers: Props["loadMarkers"] = [{ id: "a", faceId: tip.id, type: "force", value: 500, units: "N", direction: [0, 0, -1], directionLabel: "-Z", labelIndex: 0, stackIndex: 0, factor: 1.35 }];
+    const supportMarkers: Props["supportMarkers"] = [{ id: "b", faceId: held.id, faceIds: [held.id], type: "fixed", displayLabel: "FS 1", label: held.label, stackIndex: 0 }];
+    const onResult = { ...results, displayModel, loadMarkers, supportMarkers };
+    /** The free end sinks by 1 mm. */
+    const sinking: ResultField = {
+      id: "displacement", runId: "run", type: "displacement", location: "node", surfaceMeshRef: surfaceMesh.id, units: "mm", min: 0, max: 1,
+      values: surfaceMesh.nodes.map(([x]) => (x ? 1 : 0)), vectors: surfaceMesh.nodes.map(([x]) => [0, 0, x ? -1 : 0])
+    };
+    const labels = () => labelsOf(scene!.state.scene);
+    const placeOf = (id: string) => labels().get(id)!.ends[0]!.getWorldPosition(new THREE.Vector3());
+
+    test("the loads and supports stay, and nothing is drawn on the coloured faces", async () => {
+      scene = await mountScene(sceneFor(onResult));
+      await scene.frame();
+      expect([...labels().values()].map(({ label }) => [label.name, label.text])).toEqual(expect.arrayContaining([["L1", "500 N × 1.35"], ["FS 1", undefined]]));
+      const surface = worldBounds(isResult);
+      const marks: THREE.Box3[] = [];
+      scene.state.scene.traverse((object) => {
+        if (isDrawn(object) && !isResult(object)) marks.push(new THREE.Box3().setFromObject(object));
+      });
+      expect(marks.length).toBeGreaterThan(0);
+      // Every mark is outside the part, or the line along the rim of the held end, which is as flat as that face.
+      for (const mark of marks) expect(mark.intersectsBox(surface.clone().expandByScalar(-0.02))).toBe(false);
+    });
+
+    test("the marks follow the bent shape", async () => {
+      scene = await mountScene(sceneFor({ ...onResult, resultFields: [...resultFields, sinking] }));
+      await scene.frame();
+      const straight = { load: placeOf("load:a"), support: placeOf("support:b"), surface: worldBounds(isResult) };
+      await scene.render(sceneFor({ ...onResult, resultFields: [...resultFields, sinking], showDeformed: true }));
+      await scene.frame();
+      const sunk = straight.surface.min.z - worldBounds(isResult).min.z;
+      expect(sunk).toBeGreaterThan(0.05);
+      expect(straight.load.z - placeOf("load:a").z).toBeCloseTo(sunk, 4);
+      expect(placeOf("support:b").distanceTo(straight.support)).toBeLessThan(1e-6);
+    });
+
+    test("a hidden result shows the set-up marks on the part again", async () => {
+      scene = await mountScene(sceneFor({ ...onResult, viewMode: "model" }));
+      await scene.frame();
+      expect([...labels().keys()].sort()).toEqual(["load:a", "support:b"]);
+    });
   });
 
   test("shows the element mesh in place of the solid in the mesh view", async () => {

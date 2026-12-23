@@ -1,14 +1,28 @@
 import { describe, expect, test } from "vitest";
 import type { DisplayFace, DisplayModel, Load, NamedSelection, Study } from "@openfea/schema";
-import { componentsForFields, createViewerLoadMarkers, directionChoiceForVector, directionChoiceText, directionLabelForVector, directionParametersFor, directionVectorFor, loadMagnitudeError, loadMarkerDisplayLabel, loadMarkerFromLoad, loadMarkerViewportPresentation, payloadObjectForLoad, storedDirectionText, typedLoadDirection, unitsForLoadType } from "./loadPreview";
+import { componentsForFields, createViewerLoadMarkers, directionChoiceForVector, directionChoiceText, directionLabelForVector, directionParametersFor, directionVectorFor, loadMagnitudeError, loadMarkerFromLoad, loadMarkerViewportPresentation, payloadObjectForLoad, storedDirectionText, typedLoadDirection, unitsForLoadType } from "./loadPreview";
+import type { ViewerLoadMarker } from "./workspaceViewTypes";
+
+const labelOf = (marker: ViewerLoadMarker) => {
+  const { name, text } = loadMarkerViewportPresentation(marker);
+  return `${name} ${text}`;
+};
 
 test("labels thermal inputs as heat rather than force in viewer and report captures", () => {
   const marker = { id: "heat", faceId: "face", value: 10, units: "W/m²", direction: [0, 0, -1] as [number, number, number], directionLabel: "-Z", labelIndex: 0, stackIndex: 0 };
-  expect(loadMarkerDisplayLabel({ ...marker, type: "heat_flux" })).toBe("L1 Heat flux 10 W/m²");
-  expect(loadMarkerDisplayLabel({ ...marker, type: "heat_generation", units: "W/m³" })).toBe("L1 Heat generation 10 W/m³");
+  expect(labelOf({ ...marker, type: "heat_flux" })).toBe("L1 Heat flux 10 W/m²");
+  expect(labelOf({ ...marker, type: "heat_generation", units: "W/m³" })).toBe("L1 Heat generation 10 W/m³");
   // Face-relative directions read in words on the canvas; the stored label is unchanged.
-  expect(loadMarkerDisplayLabel({ ...marker, type: "force", units: "N", directionLabel: "Opposite normal" })).toBe("L1 F 10 N into face");
-  expect(loadMarkerDisplayLabel({ ...marker, type: "force", units: "N", directionLabel: "Normal" })).toBe("L1 F 10 N out of face");
+  expect(labelOf({ ...marker, type: "force", units: "N", directionLabel: "Opposite normal" })).toBe("L1 F 10 N into face");
+  expect(labelOf({ ...marker, type: "force", units: "N", directionLabel: "Normal" })).toBe("L1 F 10 N out of face");
+});
+
+test("over a result a label leaves the direction to the arrow and gives the factor of its case", () => {
+  const marker = { id: "a", faceId: "f", type: "force", value: 1000, units: "N", direction: [1, 0, 0], directionLabel: "+X", labelIndex: 0, stackIndex: 0 } as const;
+  const textAt = (factor?: number) => labelOf({ ...marker, direction: [1, 0, 0], factor });
+  expect([undefined, 1, 1.35, -0.5].map(textAt)).toEqual(["L1 F 1,000 N +X", "L1 1,000 N", "L1 1,000 N × 1.35", "L1 1,000 N × -0.5"]);
+  // A light mass or a weak force is not rounded to nothing.
+  expect([1.447, 0.04].map((value) => labelOf({ ...marker, direction: [1, 0, 0], value, factor: 1 }))).toEqual(["L1 1.447 N", "L1 0.04 N"]);
 });
 
 const face: DisplayFace = {
@@ -93,7 +107,7 @@ describe("load preview helpers", () => {
     const stored = (choice: "Normal" | "Opposite normal") => ({ id: "load-bore", type: "pressure", selectionRef: "selection-side", parameters: { value: 100, units: "kPa", ...directionParametersFor(choice, bore) }, status: "complete" } as Load);
     expect(storedDirectionText(stored("Opposite normal"), undefined, bore)).toBe("Opposite normal");
     expect(storedDirectionText(stored("Normal"), undefined, bore)).toBe("Normal");
-    expect(loadMarkerDisplayLabel(loadMarkerFromLoad(stored("Opposite normal"), study, 0)!)).toBe("L1 P 100 kPa into face");
+    expect(labelOf(loadMarkerFromLoad(stored("Opposite normal"), study, 0)!)).toBe("L1 P 100 kPa into face");
     // Without a stored side the solver presses into the face.
     expect(storedDirectionText({ parameters: { direction: [0, 0, 0] } }, undefined, bore)).toBe("Opposite normal");
   });
@@ -205,9 +219,10 @@ describe("load preview helpers", () => {
 
     expect(marker?.payloadObject?.label).toBe("Part 2");
     expect(marker && loadMarkerViewportPresentation(marker)).toEqual({
-      label: "L1 Part 2",
+      name: "L1",
+      text: "Part 2",
       showArrow: false,
-      showLeader: true
+      showRing: true
     });
   });
 
@@ -303,7 +318,7 @@ describe("load preview helpers", () => {
       draftLoadPreview: { load: draftLoad, selection: secondSelection }
     });
 
-    expect(markers.map(loadMarkerDisplayLabel)).toEqual(["L1 F 500 N -Z", "L2 P 100 kPa +X"]);
+    expect(markers.map(labelOf)).toEqual(["L1 F 500 N -Z", "L2 P 100 kPa +X"]);
     expect(markers[1]).toMatchObject({
       id: "draft-load",
       faceId: "face-back",
@@ -478,7 +493,7 @@ describe("load preview helpers", () => {
       status: "complete"
     }, study, 0);
 
-    expect(marker && loadMarkerDisplayLabel(marker)).toBe("L1 F 500 N -Z");
+    expect(marker && labelOf(marker)).toBe("L1 F 500 N -Z");
   });
 
   test("numbers load labels globally across different faces", () => {
@@ -504,7 +519,7 @@ describe("load preview helpers", () => {
       } as unknown as Study
     });
 
-    expect(markers.map(loadMarkerDisplayLabel)).toEqual(["L1 F 500 N -Z", "L2 F 500 N -Z"]);
+    expect(markers.map(labelOf)).toEqual(["L1 F 500 N -Z", "L2 F 500 N -Z"]);
     expect(markers.map((marker) => marker.stackIndex)).toEqual([0, 0]);
   });
   test("mirrors the domain validator's load-magnitude rule at the point of entry", () => {

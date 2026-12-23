@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import type { ScreenBox } from "../../../calloutLabelLayout";
 import type { ThemeMode } from "../../../workspaceViewTypes";
 import { SCENE_COLORS } from "../sceneColors";
 import { type GizmoViewTarget, type ViewCubeCornerDirection, type ViewCubeFaceLabel } from "../camera/cameraPoses";
@@ -12,6 +13,13 @@ export const VIEWER_GIZMO_SCALE = 40;
 export const VIEWER_COMPACT_QUERY = "(max-width: 640px)";
 export const VIEWER_GIZMO_COMPACT_SCALE = 26;
 export const VIEWER_GIZMO_COMPACT_MARGIN: [number, number] = [74, 112];
+/** The corner of the view the cube and its axis letters take at any turn. */
+export function viewCubeBox(view: { width: number; height: number }, compact: boolean): ScreenBox {
+  const [right, bottom] = compact ? VIEWER_GIZMO_COMPACT_MARGIN : VIEWER_GIZMO_MARGIN;
+  const half = 2 * (compact ? VIEWER_GIZMO_COMPACT_SCALE : VIEWER_GIZMO_SCALE);
+  return { x: view.width - right - half, y: view.height - bottom - half, width: 2 * half, height: 2 * half };
+}
+
 export const VIEWER_AXIS_HEAD_RADIUS = 0.26;
 export const VIEWER_AXIS_LABEL_BADGE_RADIUS = 0.18;
 export const VIEWER_AXIS_LABEL_FONT_SIZE = 0.24;

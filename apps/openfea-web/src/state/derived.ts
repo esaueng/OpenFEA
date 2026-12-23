@@ -28,7 +28,7 @@ import { resultCases, resultQuantities, type ResultCase, type ResultQuantity } f
 import { nextSection, outlineRows, type OutlineRow } from "./outline";
 import { stepLabel } from "./steps";
 import { createSelector } from "./store";
-import { draftLoadPreviewFor, loadMarkersFor, supportMarkersFor } from "./viewerMarkers";
+import { draftLoadPreviewFor, loadMarkersFor, resultLoadMarkersFor, supportMarkersFor } from "./viewerMarkers";
 import { isSolverRunning, sessionOf, studyOf, type WorkspaceState } from "./workspaceState";
 
 export type WorkspaceSelectors = ReturnType<typeof createWorkspaceSelectors>;
@@ -331,6 +331,10 @@ export function createWorkspaceSelectors() {
     (state: WorkspaceState) => [study(state), displayModel(state), draftLoadPreview(state), state.drafts.loadEdit, unitSystem(state)],
     loadMarkersFor
   );
+  const resultLoadMarkers = createSelector(
+    (state: WorkspaceState) => [loadMarkers(state), study(state), resultData(state)?.variantRefs, resultData(state)?.activeVariantId],
+    (markers, current, variants, shownId) => resultLoadMarkersFor(markers, current, variants?.find(({ id }) => id === shownId))
+  );
   /** Whether a click on the rim of a hole picks its wall: for supports, and while the open load form holds a load that acts there. */
   const holeWallPicking = ({ navigation, drafts }: WorkspaceState) => navigation.activeStep === "supports"
     || (navigation.activeStep === "loads" && LOAD_DEFINITIONS[(drafts.loadEdit ?? { type: drafts.loadType }).type].acrossCylinder === true);
@@ -360,7 +364,7 @@ export function createWorkspaceSelectors() {
     activeResultSelection, resultDisplayEligible, canonicalField, colorScaleKey, colorScale, resolvedProbes, sectionContours, automaticDeformationFactor,
     resultOnPart, quantities, cases, bentShape, showsModes,
     modelBodyIds, readiness, outline, next, missingRunItems, naturalFrequencies, canRun, canUndo, canRedo, runError, meshError, runProgress, notice,
-    assignedFaceTints, loadMarkers, holeWallPicking, supportMarkers, printLayerOrientation, meshPreviewSurface
+    assignedFaceTints, loadMarkers, resultLoadMarkers, holeWallPicking, supportMarkers, printLayerOrientation, meshPreviewSurface
   };
 }
 

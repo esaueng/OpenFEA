@@ -3,8 +3,7 @@ import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import type { SectionPlaneState } from "../../../workspaceViewTypes";
 import { hasSectionClippableAncestor, isClosedTriangleMesh, isPointCutAwayBySection } from "../../sectionView";
-import { SceneLabel } from "../annotations/sceneLabels";
-import { boundaryMarkerScale } from "../model/displayModelBounds";
+import { LabelPlace } from "../annotations/sceneLabels";
 
 type SectionClippingMaterialState = {
   clippingPlanes: THREE.Plane[] | null;
@@ -147,5 +146,5 @@ export function openSectionLabelPosition(state: SectionPlaneState, bounds: THREE
 
 export function OpenSectionLabel({ bounds, state }: { bounds: THREE.Box3; state: SectionPlaneState }) {
   const position = openSectionLabelPosition(state, bounds);
-  return position && <SceneLabel label="Open section" position={position.toArray()} scale={boundaryMarkerScale(bounds)} />;
+  return position && <LabelPlace position={position.toArray()} label={{ id: "section", text: "Open section", caption: true }} />;
 }

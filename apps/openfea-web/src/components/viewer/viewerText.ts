@@ -1,3 +1,16 @@
+import type { DisplayFace } from "@openfea/schema";
+import { stepFaceLabelForUnits } from "../../stepFaceLabels";
+import type { UnitSystem } from "../../unitDisplay";
+
+/**
+ * A face name as the viewer shows it, in the project's units. STEP face labels
+ * store their area suffix in mm²; a US project shows it in in², through the same
+ * helper the side panels use.
+ */
+export function viewerFaceLabel(face: Pick<DisplayFace, "label" | "area">, unitSystem: UnitSystem): string {
+  return stepFaceLabelForUnits(face.label, face.area, unitSystem);
+}
+
 /** The orbit hint names the gestures of the pointer in hand: OrbitControls maps one finger
  *  to orbit and two fingers to pan and pinch-zoom on touch screens. */
 export function viewerOrbitHint(coarsePointer: boolean): string {
