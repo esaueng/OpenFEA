@@ -93,7 +93,7 @@ describe("a load multiplier for a part that is heated too", () => {
       return outcome.result.summary as StructuralResultSummary;
     };
     const first = solve(study);
-    const loadScale = loadMultiplier({ summary: first, displayModel, fields: [], study, goals: [{ quantity: "safety_factor", value: first.safetyFactor, limit: 1.5 }] })!;
+    const loadScale = loadMultiplier({ summary: first, displayModel, fields: [], study, answer: { loadMultiplier: first.safetyFactor / 1.5 } })!;
     expect(loadScale).toBeGreaterThan(2);
     expect(solve(scaled(study, loadScale, byRise(loadScale))).safetyFactor).toBeCloseTo(1.5, 2);
     expect(solve(scaled(study, loadScale, byReading(loadScale))).safetyFactor).toBeLessThan(1);
@@ -117,17 +117,16 @@ describe("a load multiplier for a part that is heated too", () => {
     expect(lowest(scaled(study, loadFactor, byReading(loadFactor)))).toBeLessThan(0.95);
   });
 
-  test("a load multiplier goes as far as the first goal allows, and to the strength without one", async () => {
+  test("goes as far as the answer of a static study allows, and to the strength in another analysis", async () => {
     const { project, displayModel } = await createLocalSampleProject("cantilever", "static_stress");
     const summary: StructuralResultSummary = { maxStress: 46, maxStressUnits: "MPa", maxDisplacement: 0.1, maxDisplacementUnits: "mm", safetyFactor: 6, reactionForce: 500, reactionForceUnits: "N", provenance: { kind: "opencae_core_fea", solver: "opencae-core-sparse-tet", meshSource: "actual_volume_mesh", resultSource: "computed", units: "mm-N-s-MPa" } };
-    const of = (goals?: Parameters<typeof loadMultiplier>[0]["goals"], patch: Partial<StructuralResultSummary> = {}) => loadMultiplier({ summary: { ...summary, ...patch }, displayModel, fields: [], study: project.studies[0]!, goals });
-    const factor = { quantity: "safety_factor" as const, value: 6, limit: 2 };
-    expect(of()).toBe(6);
-    expect(of([factor])).toBe(3);
-    expect(of([factor, { quantity: "movement", value: 0.1, limit: 0.2 }])).toBe(2);
-    // Nothing to reach, and stress that does not grow with the load.
-    expect(of([])).toBeNull();
-    expect(of([factor], { nonlinear: nonlinearDetails })).toBeNull();
+    const [study] = project.studies;
+    const of = (answer: Parameters<typeof loadMultiplier>[0]["answer"], patch: Partial<StructuralResultSummary> = {}, type = study!.type) => loadMultiplier({ summary: { ...summary, ...patch }, displayModel, fields: [], study: { ...study!, type } as Study, answer });
+    expect(of({ loadMultiplier: 3 })).toBe(3);
+    // Something else decides first, and stress that does not grow with the load.
+    expect(of({})).toBeNull();
+    expect(of({ loadMultiplier: 3 }, { nonlinear: nonlinearDetails })).toBeNull();
+    expect(of(null, {}, "dynamic_structural")).toBe(6);
   });
 
   test("names everything the stress is in proportion to", () => {

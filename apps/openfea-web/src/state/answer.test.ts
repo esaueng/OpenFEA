@@ -111,10 +111,10 @@ describe("yes", () => {
     const study = studyWith({ goal: { safetyFactor: 3, maxDisplacementMm: 0.1 } });
     const result = resultOf(variant("down", { stress: { rest: 60 }, movement: 0.05 }), variant("side", { stress: { rest: 40 }, movement: 0.08 }));
     const answer = ask({ result, study, project: projectWith([check("down", [SETTLED], ["rest"]), check("side", [[38, 39, 40]], ["rest"], [0.078, 0.08, 0.08])], study) });
-    expect(answer).toMatchObject({ kind: "yes", sentence: "Safety factor 4.6 in Down, asked 3. Moves 0.08 mm in Side, allowed 0.1 mm.", isStartingGoal: false });
+    expect(answer).toMatchObject({ kind: "yes", sentence: "Safety factor 4.6 for Down, asked 3. Moves 0.08 mm for Side, allowed 0.1 mm.", isStartingGoal: false });
     expect(answer.goals).toEqual([
-      { quantity: "safety_factor", value: 4.6, limit: 3, found: "4.6", asked: "3", met: true, place: { variantId: "case:down", caseName: "Down", region: "rest", pointMm: [1, 2, 3] } },
-      { quantity: "movement", value: 0.08, limit: 0.1, found: "0.08 mm", asked: "0.1 mm", met: true, place: { variantId: "case:side", caseName: "Side" } }
+      { quantity: "safety_factor", value: 4.6, limit: 3, found: "4.6", asked: "3", state: "met", place: { variantId: "case:down", caseName: "Down", region: "rest", pointMm: [1, 2, 3] } },
+      { quantity: "movement", value: 0.08, limit: 0.1, found: "0.08 mm", asked: "0.1 mm", state: "met", place: { variantId: "case:side", caseName: "Side" } }
     ]);
   });
 
@@ -140,7 +140,7 @@ describe("yes", () => {
     const result = resultOf(variant("down", { stress: { rest: 60 } }), variant("side", { stress: { rest: 40 } }));
     const answer = ask({ result, project: projectWith([check("down", [SETTLED], ["rest"])]) });
     expect(answer).toMatchObject({ kind: "probably", next: [{ id: "check_finer_meshes", caseId: "side" }, { id: "report" }] });
-    expect(answer.reasons[0]).toBe("Side: Only one mesh has been solved, and one mesh cannot show its own error.");
+    expect(answer.reasons[0]).toBe("Side: It has not been checked yet how much the result changes with finer meshes.");
   });
 });
 
@@ -148,7 +148,7 @@ describe("probably", () => {
   const records = [check("down", [SETTLED], ["rest"])];
 
   test.each<[string, Answer, string, string[]]>([
-    ["one mesh only", down({ stress: { rest: 60 } }), "Only one mesh has been solved", ["check_finer_meshes", "report"]],
+    ["one mesh only", down({ stress: { rest: 60 } }), "has not been checked yet", ["check_finer_meshes", "report"]],
     ["a check of another setup", down({ stress: { rest: 60 } }, [{ ...records[0]!, setupFingerprint: "other" }]), "another setup", ["check_finer_meshes", "report"]],
     ["a check from a file", down({ stress: { rest: 60 } }, [{ ...records[0]!, importedFromFile: true }]), "came with a project file", ["check_finer_meshes", "report"]],
     ["a check of an earlier version", down({ stress: { rest: 60 } }, [check("down", null, [])]), "made by an earlier version", ["check_finer_meshes", "report"]],
@@ -170,7 +170,7 @@ describe("probably", () => {
   test("a combination whose cases are checked, but not itself", () => {
     const result = resultOf(variant("down", { stress: { rest: 60 } }), variant("side", { stress: { rest: 40 } }), variant("both", { stress: { rest: 80 } }));
     const answer = ask({ result, project: projectWith([check("down", [SETTLED], ["rest"]), check("side", [[38, 39, 40]], ["rest"])]) });
-    expect(answer).toMatchObject({ kind: "probably", sentence: "Safety factor 3.45 in Both, asked 2.", next: [{ id: "report" }] });
+    expect(answer).toMatchObject({ kind: "probably", sentence: "Safety factor 3.45 for Both, asked 2.", next: [{ id: "report" }] });
     expect(answer.reasons[0]).toBe("Both: A check with finer meshes covers load cases, not a combination of them.");
   });
 
@@ -184,13 +184,30 @@ describe("probably", () => {
 describe("no", () => {
   test("a goal missed away from the corner, in any case, also on one mesh", () => {
     const answer = ask({ result: resultOf(variant("down", { stress: { corner: 300, rest: 60 } }), variant("side", { stress: { corner: 200, rest: 160 } })) });
-    expect(answer).toMatchObject({ kind: "no", word: "No", sentence: "Safety factor 1.725 away from the sharp corner in Side, asked 2.", goals: [{ met: false, place: { caseName: "Side", region: "rest" } }] });
+    expect(answer).toMatchObject({ kind: "no", word: "No", sentence: "Safety factor 1.725 away from the sharp corner for Side, asked 2.", goals: [{ state: "missed", place: { caseName: "Side", region: "rest" } }] });
     expect(answer.reasons).toEqual(["Highest stress 160 MPa away from the sharp corner, 138 MPa allowed.", "That does not even count the sharp corner."]);
   });
 
   test("too much movement, whatever the stress", () => {
     const answer = down({ stress: { rest: 60 }, movement: 0.2 }, [], studyWith({ goal: { safetyFactor: 2, maxDisplacementMm: 0.1 } }));
-    expect(answer).toMatchObject({ kind: "no", sentence: "Moves 0.2 mm, allowed 0.1 mm.", goals: [{ met: true }, { met: false }] });
+    expect(answer).toMatchObject({ kind: "no", sentence: "Moves 0.2 mm, allowed 0.1 mm.", goals: [{ state: "met" }, { state: "missed" }] });
+  });
+
+  test("leaves a held edge out only where it carries more than the rest", () => {
+    const answer = down({ stress: { held_edge: 200, rest: 300 } });
+    expect(answer).toMatchObject({ kind: "no", sentence: "Safety factor 0.92, asked 2.", openPoints: [], goals: [{ place: { region: "rest" } }] });
+    expect(answer.reasons[0]).toBe("Highest stress 300 MPa, 138 MPa allowed.");
+  });
+
+  test("does not speak of a corner that carries less than what misses the goal", () => {
+    const answer = down({ stress: { corner: 150, rest: 160 } });
+    expect(answer).toMatchObject({ kind: "no", sentence: "Safety factor 1.725, asked 2.", openPoints: [{ id: "corner" }] });
+    expect(answer.reasons).toEqual(["Highest stress 160 MPa, 138 MPa allowed."]);
+  });
+
+  test("keeps the stress goal open where only movement misses and a corner is open", () => {
+    const study = studyWith({ goal: { safetyFactor: 2, maxDisplacementMm: 0.1 } });
+    expect(down({ stress: { corner: 110, rest: 60 }, movement: 0.2 }, [], study)).toMatchObject({ kind: "no", goals: [{ state: "open" }, { state: "missed" }], openPoints: [{ blocks: true }] });
   });
 
   test("a shortfall that rounding would hide reads as one", () => {
@@ -200,7 +217,7 @@ describe("no", () => {
 
   test("a part that gave way under part of the load", () => {
     const answer = down({ stress: { rest: 60 }, summary: { nonlinear: { loadFraction: 0.62 } as StructuralResultSummary["nonlinear"] } });
-    expect(answer).toMatchObject({ kind: "no", sentence: "Gives way before the full load.", goals: [{ met: false }] });
+    expect(answer).toMatchObject({ kind: "no", sentence: "Gives way before the full load.", goals: [{ state: "missed" }] });
     expect(answer.reasons[0]).toContain("The part carries 62% of the applied load.");
   });
 
@@ -219,9 +236,9 @@ describe("no", () => {
 
 describe("what finer meshes say, for the checks of the result", () => {
   test.each<[string, Answer, string, string]>([
-    ["not compared", down({ stress: { rest: 60 } }), "Not compared", "Only one mesh has been solved"],
+    ["not compared", down({ stress: { rest: 60 } }), "Not compared", "has not been checked yet"],
     ["still open", down({ stress: { rest: 66 } }, [check("down", [[50, 60, 66]], ["rest"])]), "Still open", "Stress still changes with the mesh, by 9.1%"],
-    ["also where another doubt comes first", down({ stress: { corner: 110, rest: 62 } }), "Not compared", "Only one mesh has been solved"]
+    ["also where another doubt comes first", down({ stress: { corner: 110, rest: 62 } }), "Not compared", "has not been checked yet"]
   ])("%s", (_name, answer, value, detail) => {
     expect(answer.meshes).toMatchObject({ id: "convergence", value, status: "check", detail: expect.stringContaining(detail) });
   });
@@ -232,8 +249,25 @@ describe("undecided", () => {
     const answer = down({ stress: { corner: 110, rest: 62 } });
     expect(answer).toMatchObject({ kind: "undecided", word: "Undecided", sentence: "Safety factor 4.452 away from the sharp corner, asked 2." });
     expect(answer.openPoints).toEqual([{ id: "corner", note: expect.stringContaining("grows without limit"), stress: "110 MPa", safetyFactor: "2.509", leftOutWithin: "4 mm", place: { region: "corner", pointMm: [1, 2, 3] }, blocks: true }]);
-    expect(answer.reasons[1]).toBe("The sharp corner would miss the goal only above 2.226 times the highest stress of the rest.");
+    expect(answer.reasons.slice(1)).toEqual(["The sharp corner would miss the goal only above 2.226 times the highest stress of the rest.", "Highest stress 62 MPa away from the sharp corner, 138 MPa allowed."]);
+    expect(answer.goals).toMatchObject([{ state: "open" }]);
     expect(answer.next).toEqual([{ id: "use_part_with_fillets" }, { id: "accept", point: "corner" }, { id: "check_finer_meshes", caseId: "down" }, { id: "report" }]);
+  });
+
+  test("a corner that already misses the goal on this mesh", () => {
+    const answer = down({ stress: { corner: 200, rest: 62 } });
+    expect(answer).toMatchObject({ kind: "undecided", openPoints: [{ note: expect.stringContaining("already misses the goal") }] });
+    expect(answer.reasons).toEqual([
+      "Stress at a sharp inside corner grows without limit with finer meshes, and on this mesh it already misses the goal.",
+      "Highest stress 62 MPa away from the sharp corner, 138 MPa allowed."
+    ]);
+  });
+
+  test("puts the reason for the first button first", () => {
+    const answer = down({ stress: { corner: 110, rest: 60 }, tooCoarse: true });
+    expect(actions(answer).slice(0, 2)).toEqual(["use_finer_mesh", "use_part_with_fillets"]);
+    expect(answer.reasons[0]).toContain("larger than the wall is thick");
+    expect(answer.reasons[1]).toContain("grows without limit");
   });
 
   test("a corner that keeps rising, although the rest settles", () => {
@@ -296,17 +330,82 @@ describe("a check whose finest mesh is on the other side of the goal", () => {
     ["stress that meets it here only", down({ stress: { rest: 136 } }, [check("down", [[130, 136, 141]], ["rest"])]), "Stress meets the goal on this mesh and misses it on the finest mesh of the check."],
     ["stress that misses it here only", down({ stress: { rest: 141 } }, [check("down", [[143, 140, 136]], ["rest"])]), "Stress misses the goal on this mesh and meets it on the finest mesh of the check."],
     ["movement that meets it here only", down({ stress: { rest: 60 }, movement: 0.0995 }, [check("down", [SETTLED], ["rest"], [0.098, 0.0995, 0.1005])], limited), "Movement meets the goal on this mesh and misses it on the finest mesh of the check."],
-    ["stress that is still on its way past it", down({ stress: { rest: 130 } }, [check("down", [[90, 108, 130]], ["rest"])]), "Stress still rises with finer meshes, by 17% in the last step of the check, and one more step like it misses the goal."]
+    ["stress that is still on its way past it", down({ stress: { rest: 130 } }, [check("down", [[90, 108, 130]], ["rest"])]), "Stress still rises with finer meshes, by 17% in the last step, and one more step like it misses the goal."]
   ])("leaves it undecided: %s", (_name, answer, reason) => {
-    expect(answer).toMatchObject({ kind: "undecided", openPoints: [] });
-    expect(answer.reasons).toEqual([reason]);
+    expect(answer).toMatchObject({ kind: "undecided", openPoints: [], goals: [{ state: "open" }] });
+    expect(answer.reasons[0]).toBe(reason);
+    expect(answer.reasons.slice(1)).toEqual(answer.goal.safetyFactor ? [expect.stringMatching(/^Highest stress 1\d\d MPa, 138 MPa allowed\.$/)] : []);
     expect(actions(answer)).toEqual(["use_finer_mesh", "report"]);
   });
 
   test("does not matter where another case misses the goal for sure", () => {
     const result = resultOf(variant("down", { stress: { rest: 141 } }), variant("side", { stress: { rest: 150 } }));
     const answer = ask({ result, project: projectWith([check("down", [[143, 140, 136]], ["rest"]), check("side", [[148, 149, 150]], ["rest"])]) });
-    expect(answer).toMatchObject({ kind: "no", sentence: "Safety factor 1.84 in Side, asked 2." });
+    expect(answer).toMatchObject({ kind: "no", sentence: "Safety factor 1.84 for Side, asked 2." });
+  });
+});
+
+describe("a run on a finer mesh than the check had", () => {
+  const RISING_REST: [number, number, number] = [50, 60, 66];
+  const finer = (elements: number, elementType: "Tet4" | "Tet10" = "Tet10"): Partial<SolveRecord> => ({ mesh: { elementType, nodes: 32_270, elements, totalDofs: 96_000, freeDofs: 95_000 } });
+
+  test("is the next step of the check, and can settle it", () => {
+    const records = [check("down", [RISING_REST], ["rest"])];
+    expect(down({ stress: { rest: 66 } }, records)).toMatchObject({ kind: "probably", next: [{ id: "use_finer_mesh", beyondCheck: true }, { id: "report" }] });
+    expect(down({ stress: { rest: 67 }, record: finer(20_000) }, records)).toMatchObject({ kind: "yes", next: [{ id: "report" }] });
+    const rising = down({ stress: { rest: 74 }, record: finer(20_000) }, records);
+    expect(rising).toMatchObject({ kind: "probably", next: [{ id: "use_finer_mesh", beyondCheck: true }, { id: "report" }] });
+    expect(rising.reasons[0]).toBe("Stress still changes with the mesh, by 11% in the last step.");
+  });
+
+  test("is none where the mesh is hardly finer or of other elements", () => {
+    const records = [check("down", [RISING_REST], ["rest"])];
+    expect(down({ stress: { rest: 66.5 }, record: finer(3000) }, records).reasons[0]).toContain("by 9.1% in the last step");
+    expect(down({ stress: { rest: 66.5 }, record: finer(90_000, "Tet4") }, records).kind).not.toBe("yes");
+  });
+});
+
+describe("beyond yield", () => {
+  const limited = studyWith({ goal: { maxDisplacementMm: 2 } });
+  const agreeing = (rest: number) => [check("down", [[rest * 0.98, rest * 0.99, rest]], ["rest"], [0.85, 0.858, 0.858])];
+
+  test("a linear run does not know how far the part moves", () => {
+    const answer = down({ stress: { corner: 635, rest: 448 }, movement: 0.858 }, agreeing(448), limited);
+    expect(answer).toMatchObject({ kind: "undecided", sentence: "The material yields before this load, so the part moves more than calculated.", goals: [{ state: "open" }], next: [{ id: "go_to", step: "run" }, { id: "report" }] });
+    expect(answer.reasons).toEqual([expect.stringContaining("Stress reaches 448 MPa, and the material yields at 276 MPa.")]);
+    expect(answer.loadMultiplier).toBeUndefined();
+    // What is too much without yielding is too much with it.
+    expect(down({ stress: { rest: 448 }, movement: 3 }, [], limited)).toMatchObject({ kind: "no", goals: [{ state: "missed" }] });
+  });
+
+  test("a run in which the material yields does", () => {
+    const nonlinear = { loadFraction: 1, loadSteps: 8, plasticity: { maxPlasticStrain: 0.012, yieldedElements: 14, elementCount: 9000 } } as StructuralResultSummary["nonlinear"];
+    expect(down({ stress: { rest: 277 }, movement: 0.858, summary: { nonlinear } }, agreeing(277), limited).kind).toBe("yes");
+  });
+
+  test("is named where the strength is missed, and where nothing is asked", () => {
+    const words = "The material yields before this load, so the part moves more than calculated.";
+    expect(down({ stress: { rest: 300 } }).reasons).toContain(words);
+    expect(down({ stress: { rest: 200 } }).reasons).not.toContain(words);
+    expect(down({ stress: { rest: 300 } }, [], studyWith({ goal: {} })).reasons).toContain(words);
+  });
+});
+
+describe("the load multiplier to the goal", () => {
+  const both = studyWith({ goal: { safetyFactor: 2, maxDisplacementMm: 0.1 } });
+  test.each<[string, Answer, number | undefined]>([
+    ["goes as far as the first goal allows", down({ stress: { rest: 60 }, movement: 0.05 }, [], both), 2],
+    ["of a goal that is missed", down({ stress: { rest: 276 } }), 0.5],
+    ["with the corner accepted", down({ stress: { corner: 110, rest: 60 } }, [], accept("corner")), 2.3],
+    ["is none while a corner is open", down({ stress: { corner: 110, rest: 60 } }), undefined],
+    ["nor with a corner that has room at this load", down({ stress: { corner: 60, rest: 13 } }), undefined],
+    ["nor past yield", down({ stress: { rest: 200 }, movement: 0.05 }, [], studyWith({ goal: { maxDisplacementMm: 0.1 } })), undefined],
+    ["nor without balance", down({ stress: { rest: 60 }, record: { equations: { residual: 1e-11, equilibriumError: 0.05 } } }), undefined],
+    ["nor for a part that moves too far", down({ stress: { rest: 60 }, movement: 20 }), undefined],
+    ["nor with nothing asked", down({ stress: { rest: 60 } }, [], studyWith({ goal: {} })), undefined]
+  ])("%s", (_name, answer, multiplier) => {
+    if (multiplier === undefined) expect(answer.loadMultiplier).toBeUndefined();
+    else expect(answer.loadMultiplier).toBeCloseTo(multiplier, 10);
   });
 });
 
@@ -361,6 +460,11 @@ describe("an accepted point", () => {
     expect(answer).toMatchObject({ kind: "yes", sentence: "With 1 point you accepted. Safety factor 4.6 away from the sharp corner, asked 2.", openPoints: [{ id: "corner", blocks: false, acceptedReason: "The real part has a 4 mm fillet there" }] });
     expect(answer.reasons).toContain("You accepted the sharp corner: The real part has a 4 mm fillet there");
     expect(down({ stress: { corner: 110, rest: 60 } }, [], accept("corner"))).toMatchObject({ kind: "probably", next: [{ id: "check_finer_meshes" }, { id: "report" }] });
+  });
+
+  test("is said while another doubt keeps the answer open", () => {
+    const answer = down({ stress: { corner: 110, rest: 60 }, tooCoarse: true }, [], accept("corner"));
+    expect(answer).toMatchObject({ kind: "undecided", sentence: "With 1 point you accepted. Safety factor 4.6 away from the sharp corner, asked 2." });
   });
 
   test("does not make up for a goal the rest misses, or for a second open point", () => {
@@ -442,6 +546,23 @@ describe("results of earlier versions", () => {
     expect(actions(corner)).toEqual(["run_again", "use_part_with_fillets", "accept", "report"]);
     expect(before("inside_corner", 10)).toMatchObject({ kind: "probably" });
     expect(before("support_edge", 160)).toMatchObject({ kind: "undecided" });
+  });
+
+  test("know nothing of the rest of a load case whose highest stress is at a corner", () => {
+    const old = (id: "down" | "side" | "both", stress: number, peakSite: "inside_corner" | "elsewhere") => variant(id, { stress: { rest: stress }, record: { stress: { elementPeak: stress, peakSite } } });
+    const result = resultOf(old("down", 53, "inside_corner"), old("side", 15, "elsewhere"), old("both", 70.5, "inside_corner"));
+    for (const study of [baseStudy, accept("corner")]) {
+      const answer = ask({ result, study, project: projectWith([], study) });
+      expect(answer).toMatchObject({ kind: "undecided", sentence: "The highest stress is at the sharp corner for Both, where it has no settled value.", goals: [], next: [{ id: "run_again" }, ...(study === baseStudy ? [{ id: "use_part_with_fillets" }, { id: "accept" }] : []), { id: "report" }] });
+      expect(answer.reasons[0]).toBe("This result was saved by an earlier version, which did not keep the highest stress of the rest of the part.");
+      expect(answer.loadMultiplier).toBeUndefined();
+      expect(answer.cases).toEqual([{ variantId: "case:down", missed: false }, { variantId: "case:side", safetyFactor: 18.4, missed: false }, { variantId: "combination:both", missed: false }]);
+    }
+    const figures = ask({ result, study: studyWith({ goal: {} }) });
+    expect(figures).toMatchObject({ kind: "figures", sentence: "Moves 0.05 mm for Down.", next: [{ id: "run_again" }, { id: "report" }] });
+    // The corner of the other cases carries less, so the rest of them does as well.
+    expect(ask({ result: resultOf(old("down", 53, "inside_corner"), old("side", 60, "elsewhere")) })).toMatchObject({ kind: "undecided", goals: [{ found: "4.6", place: { caseName: "Side" } }] });
+    expect(ask({ result: resultOf(old("down", 200, "inside_corner"), old("side", 160, "elsewhere")) })).toMatchObject({ kind: "no", goals: [{ found: "1.725" }] });
   });
 
   test("say nothing for sure about a shortfall whose place is not known", () => {

@@ -2,6 +2,7 @@ import { convergenceDisplacements, isStructuralResultSummary } from "@openfea/sc
 import type { DisplayModel, MeshConvergenceRecord, MeshConvergenceRung, Project, ResultField, ResultSummary, RunVariantRef, RunVariantResult, StructuralResultSummary, Study } from "@openfea/schema";
 import { displayDirectionToSolverFrame } from "@openfea/core-adapter";
 import { BROWSER_SOLVE_LIMITS } from "@openfea/solve-pipeline/limits";
+import { isRefined } from "./meshConvergenceAnalysis";
 import { solverUnitsToMm } from "./peakStressSite";
 import { barycentricVector } from "./resultSelection";
 import type { SolverSurfaceMesh } from "./projectFile";
@@ -326,18 +327,31 @@ function convergenceMetrics(result: ConvergenceSolveResult, caseId: string, prob
   if (!finiteNonnegative(summary.maxDisplacement) || !finiteNonnegative(summary.maxStress)) {
     throw new Error("Convergence solve returned no finite peak displacement or stress.");
   }
-  const elementType = summary.solveRecord?.mesh.elementType;
-  const { peakSite: peakStressSite, regions } = summary.solveRecord?.stress ?? {};
+  return { ...peakMetrics(summary), ...(probe ? probeMetrics(result, variant?.fields ?? result.fields, summary, probe) : {}) };
+}
+
+function peakMetrics({ maxStress, maxStressUnits, maxDisplacement, maxDisplacementUnits, solveRecord }: StructuralResultSummary): ConvergenceMetrics {
+  const elementType = solveRecord?.mesh.elementType;
+  const { peakSite: peakStressSite, regions } = solveRecord?.stress ?? {};
   return {
-    rawElementPeakVonMises: summary.maxStress,
-    stressUnits: summary.maxStressUnits,
-    maxDisplacement: summary.maxDisplacement,
-    displacementUnits: summary.maxDisplacementUnits,
+    rawElementPeakVonMises: maxStress,
+    stressUnits: maxStressUnits,
+    maxDisplacement,
+    displacementUnits: maxDisplacementUnits,
     ...(elementType === "Tet4" || elementType === "Tet10" ? { elementType } : {}),
     ...(peakStressSite ? { peakStressSite } : {}),
-    ...(regions ? { regions } : {}),
-    ...(probe ? probeMetrics(result, variant?.fields ?? result.fields, summary, probe) : {})
+    ...(regions ? { regions } : {})
   };
+}
+
+/** A run of the case the check solved, as one more mesh after its finest. Undefined where the run is not finer. */
+export function runAsFinerMesh({ rungs }: Pick<MeshConvergenceRecord, "rungs">, summary: StructuralResultSummary): MeshConvergenceRung | undefined {
+  const finest = rungs.at(-1)!;
+  const mesh = summary.solveRecord?.mesh;
+  if (!mesh || finest.status !== "complete" || mesh.elementType !== finest.elementType) return undefined;
+  const { nodes, elements, totalDofs, freeDofs } = mesh;
+  const run: MeshConvergenceRung = { requestedPreset: finest.requestedPreset, status: "complete", actualNodeCount: nodes, actualElementCount: elements, totalDofs, freeDofs, ...peakMetrics(summary) };
+  return isRefined(finest, run) ? run : undefined;
 }
 
 /** The probe is an extra: a point off the surface leaves a reason, not a failed rung. */

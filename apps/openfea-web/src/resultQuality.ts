@@ -5,6 +5,7 @@ import { drivenByImposedMotion } from "@openfea/study-core";
 import { formatPercent } from "./meshConvergenceAnalysis";
 import { MODAL_DIRECTIONS, cumulativeParticipation } from "./modalMassParticipation";
 import { resultTierChip } from "./resultProvenance";
+import { lowerFirst } from "./textCase";
 import { formatResultMetric, formatResultNumber, lengthForUnits, type UnitSystem } from "./unitDisplay";
 
 export type QualityStatus = "pass" | "check" | "concern";
@@ -64,7 +65,7 @@ export function assessResultQuality(input: ResultQualityInput): ResultQuality {
   // Mesh and solver checks say nothing about a result that is not a solve of this part.
   if (tier !== "production_fea" && tier !== "imported_file") return finish([sourceLine("concern")]);
   const record = summary.solveRecord;
-  return finish([
+  const lines = [
     ...(tier === "imported_file" ? [sourceLine("check")] : []),
     ...(record ? recordLines(record, summary, input.study, input.unitSystem) : [missingRecordLine()]),
     ...(isModeShapeResultSummary(summary) ? [modesLine(summary.requestedModeCount, summary.convergedModeCount)] : []),
@@ -74,7 +75,16 @@ export function assessResultQuality(input: ResultQualityInput): ResultQuality {
     ...(isStructuralResultSummary(summary) && summary.nonlinear ? nonlinearLines(summary.nonlinear) : []),
     ...(isStructuralResultSummary(summary) && summary.frequencyResponse ? [sweepLine(summary.frequencyResponse)] : []),
     ...(input.study.type === "static_stress" ? (input.meshes ? [input.meshes] : []) : [notCompared(summary)])
-  ]);
+  ];
+  return finish(input.meshes?.status === "pass" ? lines.map(settledByMeshes) : lines);
+}
+
+/** What one mesh can only guess about itself is known once finer ones agree with it. */
+const SHOWN_BY_MESHES: ReadonlySet<QualityLine["id"]> = new Set(["mesh", "stress_jump", "energy_error"]);
+
+function settledByMeshes(line: QualityLine): QualityLine {
+  if (line.status === "pass" || !SHOWN_BY_MESHES.has(line.id)) return line;
+  return { ...line, status: "pass", detail: "On its own this would be something to check, but finer meshes agree on the stress and the movement. See Finer meshes." };
 }
 
 function finish(lines: QualityLine[]): ResultQuality {
@@ -434,11 +444,11 @@ export function conditionalAssessment(assessment: FailureAssessment, quality: Re
     return { ...assessment, status: assessment.status === "pass" ? "warning" : assessment.status, title: "Safety factor not reliable", message: `${assessment.message} ${source.detail}` };
   }
   if (assessment.status !== "pass") {
-    return { ...assessment, message: `${assessment.message} The stress behind it is not settled yet: see ${list} below.` };
+    return { ...assessment, message: `${assessment.message} The stress behind it is not settled yet. Still to check: ${list}.` };
   }
   return quality.status === "concern"
     ? { status: "warning", title: "Safety factor not reliable yet", message: `${assessment.message} That stress cannot be relied on until this is resolved: ${list}.` }
-    : { status: "conditional", title: `${assessment.title}, if the checks below hold`, message: `${assessment.message} Still to check: ${list}.` };
+    : { status: "conditional", title: `${assessment.title}, if the open checks hold`, message: `${assessment.message} Still to check: ${list}.` };
 }
 
 /** The checks behind the quality status, worst first: every concern, or else every open check. */
@@ -448,10 +458,6 @@ export function openCheckNames(quality: ResultQuality): string {
 
 function grade(value: number, [pass, check]: readonly [number, number]): QualityStatus {
   return value <= pass ? "pass" : value <= check ? "check" : "concern";
-}
-
-function lowerFirst(text: string): string {
-  return text.charAt(0).toLowerCase() + text.slice(1);
 }
 
 function joinWords(words: readonly string[]): string {

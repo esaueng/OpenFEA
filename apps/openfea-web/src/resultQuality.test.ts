@@ -82,12 +82,17 @@ describe("result quality", () => {
 
   test("flags linear elements, bad shapes and stress that jumps between elements", () => {
     const mesh = { ...solveRecord.mesh, elementType: "Tet4" as const, elements: 1000, flaggedElements: 12 };
-    const quality = assess(structural({}, { ...solveRecord, mesh, stress: { elementPeak: 40, nodalAverageAtPeak: 28, energyNormError: 0.08, peakSite: "elsewhere" } }), settled);
+    const summary = structural({}, { ...solveRecord, mesh, stress: { elementPeak: 40, nodalAverageAtPeak: 28, energyNormError: 0.08, peakSite: "elsewhere" } });
+    const quality = assess(summary);
     expect(line(quality, "mesh")).toMatchObject({ status: "check", value: "1,000 linear tetrahedra (Tet4)" });
     expect(line(quality, "shape")).toMatchObject({ status: "check", value: "12 (1.2%)" });
     expect(line(quality, "stress_jump")).toMatchObject({ status: "concern", value: "30%" });
     expect(line(quality, "energy_error")).toMatchObject({ status: "check", value: "8.0%" });
     for (const id of ["mesh", "stress_jump", "energy_error"] as const) expect(line(quality, id).detail).toMatch(/refine|finer mesh/i);
+    // Meshes that agree have shown what these only guess at. Bad shapes stay to be looked at.
+    const compared = assess(summary, settled);
+    for (const id of ["mesh", "stress_jump", "energy_error"] as const) expect(line(compared, id)).toMatchObject({ status: "pass", value: line(quality, id).value, detail: expect.stringContaining("See Finer meshes") });
+    expect(line(compared, "shape").status).toBe("check");
   });
 
   test("says when the part moves too far for a small-displacement solve", () => {
@@ -241,7 +246,7 @@ describe("conditional safety-factor statement", () => {
   test("names the open checks it depends on", () => {
     expect(conditionalAssessment(passing, assess(structural()))).toEqual({
       status: "conditional",
-      title: "Unlikely to yield, if the checks below hold",
+      title: "Unlikely to yield, if the open checks hold",
       message: `${passing.message} Still to check: finer meshes.`
     });
   });
@@ -257,7 +262,7 @@ describe("conditional safety-factor statement", () => {
 
   test("keeps the margin of a result from a project file, on the condition that a new run confirms it", () => {
     const imported = assess(structural({ provenance: { ...provenance, importedFromFile: true } }), settled);
-    expect(conditionalAssessment(passing, imported)).toEqual({ status: "conditional", title: "Unlikely to yield, if the checks below hold", message: `${passing.message} Still to check: result source.` });
+    expect(conditionalAssessment(passing, imported)).toEqual({ status: "conditional", title: "Unlikely to yield, if the open checks hold", message: `${passing.message} Still to check: result source.` });
   });
 
   test("never softens a shortfall", () => {

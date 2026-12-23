@@ -99,8 +99,8 @@ function analyzeQuantity(
     values.length !== 3
     || rungs.length !== 3
     || rungs.some((rung) => rung.elementType !== elementType)
-    || !(sizes[0]! / sizes[1]! >= MINIMUM_REFINEMENT_RATIO)
-    || !(sizes[1]! / sizes[2]! >= MINIMUM_REFINEMENT_RATIO)
+    || !isRefined(rungs[0]!, rungs[1]!)
+    || !isRefined(rungs[1]!, rungs[2]!)
   ) {
     return { ...base, values: values.length === 3 ? values : [], verdict: "inconclusive" };
   }
@@ -215,7 +215,7 @@ export function inconclusiveAdvice({ rungs }: Pick<MeshConvergenceRecord, "rungs
   if (rungs.some((rung) => rung.elementType !== rungs[0]?.elementType)) {
     return { message: "The meshes were solved with different element types, so they cannot be compared. Check again.", remedy: "convergence_check" };
   }
-  const step = rungs.findIndex((rung, index) => index > 0 && !(refinementRatio(rungs[index - 1]!, rung) >= MINIMUM_REFINEMENT_RATIO));
+  const step = rungs.findIndex((rung, index) => index > 0 && !isRefined(rungs[index - 1]!, rung));
   if (step < 0) return null;
   const [coarser, finer] = [rungs[step - 1]!, rungs[step]!];
   return {
@@ -224,8 +224,9 @@ export function inconclusiveAdvice({ rungs }: Pick<MeshConvergenceRecord, "rungs
   };
 }
 
-function refinementRatio(coarser: MeshConvergenceRung, finer: MeshConvergenceRung): number {
-  return elementSize(coarser) / elementSize(finer);
+/** Whether a mesh is enough finer than another for the two to show a trend. */
+export function isRefined(coarser: MeshConvergenceRung, finer: MeshConvergenceRung): boolean {
+  return elementSize(coarser) / elementSize(finer) >= MINIMUM_REFINEMENT_RATIO;
 }
 
 function elementSize(rung: MeshConvergenceRung): number {

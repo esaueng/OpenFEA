@@ -88,22 +88,20 @@ export function reactionIsAppliedLoad({ reactionForce, loadSummary, transient, f
 }
 
 /**
- * How many times larger the loads can be until the first goal is only just met,
- * or without goals until the strength is reached. Null where stress is not in
- * proportion to them.
+ * How many times larger the loads can be until the goal of a static study is
+ * only just met, or in another analysis until the strength is reached. Null
+ * where stress is not in proportion to them.
  */
-export function loadMultiplier({ summary, displayModel, fields, study, goals }: {
+export function loadMultiplier({ summary, displayModel, fields, study, answer }: {
   summary: StructuralResultSummary;
   displayModel: DisplayModel;
   fields: ResultField[];
   study: Study;
-  goals?: ReadonlyArray<{ quantity: "safety_factor" | "movement"; value: number; limit: number }>;
+  answer: { loadMultiplier?: number } | null;
 }): number | null {
   if (!canShowReverseLoadCapacity(summary, displayModel, fields, study)) return null;
-  const multiplier = goals
-    ? Math.min(...goals.map(({ quantity, value, limit }) => (quantity === "safety_factor" ? value / limit : limit / value)))
-    : Number(summary.safetyFactor);
-  return Number.isFinite(multiplier) && multiplier > 0 ? multiplier : null;
+  const multiplier = study.type === "static_stress" ? answer?.loadMultiplier : summary.safetyFactor;
+  return multiplier !== undefined && Number.isFinite(multiplier) && multiplier > 0 ? multiplier : null;
 }
 
 /**
