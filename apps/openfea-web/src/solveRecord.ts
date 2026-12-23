@@ -205,6 +205,13 @@ function governingBody(fields: readonly ResultField[], { model, study, customMat
   return bodyId && assignment ? { body: bodyLabelForId(bodyId), material: resolveMaterial(assignment.materialId, customMaterials).name } : undefined;
 }
 
+/** A curve is about one load case. */
+function withoutCurve(peak: StressRegions["corner"]): StressRegions["corner"] {
+  if (!peak) return undefined;
+  const { curve: _ofCase, ...rest } = peak;
+  return rest;
+}
+
 /** The envelope has no element values of its own: each of its extremes is the one of the case that sets it. */
 function withEnvelopeOfCases(variants: RunVariantResult[]): RunVariantResult[] {
   const factorOf = ({ summary }: RunVariantResult) => isStructuralResultSummary(summary) && summary.safetyFactor > 0 ? summary.safetyFactor : Number.POSITIVE_INFINITY;
@@ -214,8 +221,8 @@ function withEnvelopeOfCases(variants: RunVariantResult[]): RunVariantResult[] {
   const regions = cases.reduce<StressRegions | undefined>((worst, { summary }) => {
     const next = summary.solveRecord?.stress?.regions;
     return next && {
-      corner: moreLoaded(worst?.corner, next.corner),
-      held_edge: moreLoaded(worst?.held_edge, next.held_edge),
+      corner: moreLoaded(worst?.corner, withoutCurve(next.corner)),
+      held_edge: moreLoaded(worst?.held_edge, withoutCurve(next.held_edge)),
       rest: moreLoaded(worst?.rest, next.rest)
     };
   }, undefined);

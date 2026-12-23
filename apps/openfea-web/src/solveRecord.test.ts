@@ -50,6 +50,10 @@ describe("solve record", () => {
       expect(regions.held_edge!.stress).toBeGreaterThan(regions.rest!.stress);
       expect(regions.held_edge!.bandMm).toBeCloseTo(9.6, 6);
       expect(regions.corner).toBeUndefined();
+      const { usualMm, steps } = regions.held_edge!.curve!;
+      expect(usualMm).toBe(9.6);
+      expect(steps[0]!.stress).toBe(regions.held_edge!.stress);
+      expect(steps.find(({ fromMm }) => fromMm === usualMm)!.stress).toBe(regions.rest!.stress);
       // The yield strength of the sample's aluminium over the stress.
       expect(regions.rest!.safetyFactor! * regions.rest!.stress).toBeCloseTo(276, 6);
     }
@@ -57,6 +61,7 @@ describe("solve record", () => {
     expect(envelope!.held_edge!.stress).toBe(Math.max(...cases.map((regions) => regions.held_edge!.stress)));
     expect(envelope!.rest!.stress).toBe(Math.max(...cases.map((regions) => regions.rest!.stress)));
     expect(envelope!.corner).toBeUndefined();
+    expect(envelope!.held_edge).not.toHaveProperty("curve");
   });
 
   test("a modal solve records the order it was solved with and its worst mode residual", { timeout: 60000 }, async () => {
