@@ -6,7 +6,7 @@ import type { SampleModelId } from "../lib/api";
 import { isSampleProject } from "../modelPanelState";
 import { studyDiagnostics, studyHasGeneratedMesh } from "../runReadiness";
 import { loadDisplayLabels, supportDisplayLabels } from "../supportLabels";
-import { formatDisplayNumber, type UnitSystem } from "../unitDisplay";
+import { formatDisplayNumber, storedLoadValue, type UnitSystem } from "../unitDisplay";
 import { resultsCameWithFile, type ResultSession, type ResultSessions } from "./resultSession";
 import { stepLabel, visibleSteps, type StepId } from "./steps";
 
@@ -191,7 +191,13 @@ function entryRows(kind: EntryKind, study: Study, unitSystem: UnitSystem, diagno
     return study.constraints.map((support) => row(support, labels.get(support.id) ?? support.id, CONSTRAINT_DEFINITIONS[support.type].describe(support, context)));
   }
   const labels = loadDisplayLabels(study.loads);
-  return study.loads.map((load) => row(load, labels.get(load.id) ?? load.id, LOAD_DEFINITIONS[load.type].describe(load, context)));
+  return study.loads.map((load) => row(load, labels.get(load.id) ?? load.id, LOAD_DEFINITIONS[load.type].describe(inStoredUnit(load), context)));
+}
+
+/** Its magnitude in the unit new loads have, which its description takes for granted; older files hold several. */
+function inStoredUnit(load: Load): Load {
+  const { value, units } = load.parameters;
+  return typeof value === "number" ? { ...load, parameters: { ...load.parameters, value: storedLoadValue(value, units) } } : load;
 }
 
 const SETUP_ORDER: readonly StepId[] = ["model", "material", "supports", "loads", "connections", "mesh", "run"];

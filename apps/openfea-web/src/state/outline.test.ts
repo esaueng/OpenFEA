@@ -71,6 +71,13 @@ describe("the outline", () => {
     expect(rows().find((item) => item.target.kind === "study")).toMatchObject({ status: "problem", note: "1 to complete" });
   });
 
+  test("reads the size of a load in the unit its file stores it in", async () => {
+    // 0.5 MPa was listed as 0.5 kPa.
+    const { edit, row } = await outlined();
+    edit(({ loads }) => ({ loads: [{ ...loads[0]!, id: "old", type: "pressure", parameters: { ...loads[0]!.parameters, value: 0.5, units: "MPa" } }] }));
+    expect(row("load:old").detail?.replaceAll("\u00a0", " ")).toBe("Pressure 500 kPa");
+  });
+
   test("marks a bearing load that its face cannot take, before a run stops on it", async () => {
     const { row, edit, study, store, select } = await outlined();
     const [load] = study().loads;
