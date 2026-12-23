@@ -13,6 +13,7 @@ import { buildLocalProjectFile } from "./projectFile";
 import { readinessForStudy } from "./runReadiness";
 import { deriveStudyForType } from "./state/studyCommands";
 import { newSupport } from "./supportEntries";
+import type { UnitSystem } from "./unitDisplay";
 
 const face = (id: string): Study["namedSelections"][number] => ({
   id: `selection-${id}`,
@@ -46,13 +47,22 @@ const LOAD_CONTROL_PARAMETERS: Record<BoundaryDefinition["controls"][number], Re
   temperature_source: {}
 };
 
+/** The examples of the empty fields, as if they had been typed. */
+function typedParameters({ quantities }: BoundaryDefinition, unitSystem: UnitSystem = "SI"): Record<string, number> {
+  return Object.fromEntries(quantities.map(({ key, kind, example }) => [key, quantityFromText(example[unitSystem], kind, unitSystem)]));
+}
+
+function supportOf(type: SupportedConstraintType) {
+  return newSupport([], { type, ...typedParameters(CONSTRAINT_DEFINITIONS[type]) }, "selection-a").constraint;
+}
+
 function loadOf(type: SupportedLoadType, id = `load-${type}`) {
   const definition = LOAD_DEFINITIONS[type];
   return createLoad(type, {
     id,
     selectionRef: definition.selection === "body" ? body.id : "selection-b",
     label: "L1",
-    parameters: Object.assign({}, ...definition.controls.map((control) => LOAD_CONTROL_PARAMETERS[control]))
+    parameters: Object.assign(typedParameters(definition), ...definition.controls.map((control) => LOAD_CONTROL_PARAMETERS[control]))
   });
 }
 
@@ -65,7 +75,7 @@ function readyStudy(type: SupportedStudyType, support?: SupportedConstraintType,
   return {
     ...createStudy(type, { id: "study-1", projectId: "project-1", namedSelections: [face("a"), face("b"), body] }),
     materialAssignments: [{ id: "assign-1", materialId: material!.id, selectionRef: body.id, parameters: {}, status: "complete" }],
-    constraints: [newSupport([], { type: support ?? definition.constraintTypes[0]! }, "selection-a").constraint],
+    constraints: [supportOf(support ?? definition.constraintTypes[0]!)],
     loads,
     ...(definition.usesLoadCases ? { loadCases: [{ id: "case-default", name: "Default", enabled: true, loadIds: loads.map((entry) => entry.id) }] } : {}),
     meshSettings: { preset: "medium", status: "complete" }
@@ -95,7 +105,7 @@ const expectText = (texts: Record<string, string>) => {
 describe.each(STUDY_ANALYSIS_TYPES)("study type %s", (type) => {
   const definition = STUDY_TYPES[type];
 
-  test("a study set up with its defaults is ready to run", () => {
+  test("a study set up with its first support and load is ready to run", () => {
     const study = readyStudy(type);
     expect(validateStudy(study)).toEqual([]);
     expect(readinessForStudy(study).flatMap((item) => item.blockers)).toEqual([]);
@@ -116,7 +126,7 @@ describe.each(STUDY_ANALYSIS_TYPES)("study type %s", (type) => {
     const loads = definition.usesLoads ? definition.loadTypes.map((loadType) => loadOf(loadType)) : [];
     const study = {
       ...base,
-      constraints: definition.constraintTypes.map((constraintType) => newSupport([], { type: constraintType }, "selection-a").constraint),
+      constraints: definition.constraintTypes.map(supportOf),
       loads,
       ...(definition.usesLoadCases ? { loadCases: [{ id: "case-default", name: "Default", enabled: true, loadIds: loads.map((load) => load.id) }] } : {})
     } as Study;
@@ -167,15 +177,14 @@ describe.each([
 ])("%s type %s", (_group, type, definition) => {
   test("reads completely in both unit systems", () => {
     expectText({ label: definition.label, noun: definition.noun, help: definition.help, prefix: definition.labelPrefix });
-    const parameters = { ...definition.defaultParameters(), ...Object.assign({}, ...definition.controls.map((control) => LOAD_CONTROL_PARAMETERS[control])) };
-    expect(parameterProblems(definition, parameters)).toEqual([]);
     for (const unitSystem of ["SI", "US"] as const) {
+      const parameters = { ...definition.defaultParameters(), ...typedParameters(definition, unitSystem), ...Object.assign({}, ...definition.controls.map((control) => LOAD_CONTROL_PARAMETERS[control])) };
+      expect(parameterProblems(definition, parameters)).toEqual([]);
       const context: DescribeContext = { unitSystem, formatNumber: String };
       expectText({ describe: definition.describe({ type, parameters }, context) });
       for (const quantity of definition.quantities) {
         // A bare number is only ever a true ratio.
         expect(displayUnit(quantity.kind, unitSystem).symbol !== "" || quantity.kind === "ratio", quantity.label).toBe(true);
-        expect(parameters[quantity.key]).toBe(quantity.defaultValue);
       }
     }
   });

@@ -318,7 +318,7 @@ function loadDirection(load: Load, faces: readonly DisplayFace[], displayModel: 
     return `Whole volume, stress-free at ${formatDisplayNumber(reference.value)} ${reference.units}`;
   }
   if (load.type === "heat_generation") return "Whole volume";
-  if (load.type === "heat_flux") return Number(load.parameters.value) < 0 ? "Out of the part" : "Into the part";
+  if (load.type === "heat_flux") return load.parameters.value === undefined ? MISSING : Number(load.parameters.value) < 0 ? "Out of the part" : "Into the part";
   const stored = load.parameters.direction;
   const face = faces[0];
   if (load.type === "pressure" && face) {

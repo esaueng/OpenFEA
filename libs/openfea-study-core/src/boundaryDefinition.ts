@@ -9,8 +9,10 @@ export interface QuantityInput {
   key: string;
   label: string;
   kind: UnitKind;
-  /** In the kind's stored unit. */
-  defaultValue: number;
+  /** What a new entry starts with, in the kind's stored unit. Absent when only the user knows it: it is never guessed. */
+  defaultValue?: number;
+  /** What could be typed, for the empty field. */
+  example: Readonly<Record<ProjectUnitSystem, string>>;
   /** True when a negative value is meaningful, such as cooling. */
   signed?: boolean;
 }
@@ -104,7 +106,7 @@ export function describeQuantity(value: unknown, kind: UnitKind, context: Descri
 
 export function defaultQuantities(quantities: readonly QuantityInput[], storedUnits?: string): Record<string, unknown> {
   return {
-    ...Object.fromEntries(quantities.map((quantity) => [quantity.key, quantity.defaultValue])),
+    ...Object.fromEntries(quantities.flatMap(({ key, defaultValue }) => (defaultValue === undefined ? [] : [[key, defaultValue]]))),
     ...(storedUnits ? { units: storedUnits } : {})
   };
 }

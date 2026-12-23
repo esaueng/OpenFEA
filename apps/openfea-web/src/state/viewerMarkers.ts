@@ -41,6 +41,7 @@ export function loadMarkersFor(study: Study | null, displayModel: DisplayModel |
   // A study may keep loads its analysis ignores; drawing them would imply that they matter.
   const markerStudy: Study | null = study && !STUDY_TYPES[study.type].usesLoads ? { ...study, loads: [] } as Study : study;
   return createViewerLoadMarkers({ study: markerStudy, loadPreviews: loadEdit ? [loadEdit] : [], draftLoadPreview, displayModel: displayModel ?? undefined }).map((marker) => {
+    if (marker.value === undefined) return marker;
     const converted = loadValueForUnits(marker.value, marker.units, unitSystem);
     return { ...marker, value: converted.value, units: converted.units };
   });

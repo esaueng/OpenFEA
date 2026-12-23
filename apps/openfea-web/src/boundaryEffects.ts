@@ -1,6 +1,6 @@
 import { pressureActionForLoad, type PressureAction, type PressureFacet } from "@openfea/core-adapter";
 import { elasticSupportStiffness, fixedSupportComponents, SUPPORT_COMPONENTS, type Constraint, type DisplayFace, type DisplayModel, type Load, type SupportComponent } from "@openfea/schema";
-import { LOAD_DEFINITIONS } from "@openfea/study-core";
+import { LOAD_DEFINITIONS, missingQuantity } from "@openfea/study-core";
 import { displayUnit, MM_PER_INCH, NEWTONS_PER_LBF, toDisplayUnit, type UnitKind } from "@openfea/units";
 import { bearingPeakPressureMpa } from "./bearingFaces";
 import { directionChoiceForVector, directionChoiceText, faceNormalIsUsable, storedLoadDirectionVector } from "./loadPreview";
@@ -127,14 +127,15 @@ export function supportEffect(support: Pick<Constraint, "type" | "parameters">, 
     case "prescribed_displacement": {
       const component = SUPPORT_COMPONENTS.find((candidate) => candidate === support.parameters.component);
       if (!component) return null;
-      return Number(support.parameters.value) === 0 ? heldText([component]) : `Sets ${component.toUpperCase()}. ${freeText([component])}`;
+      if (typeof support.parameters.value !== "number") return null;
+      return support.parameters.value === 0 ? heldText([component]) : `Sets ${component.toUpperCase()}. ${freeText([component])}`;
     }
     case "symmetry": {
       const check = symmetryCheckForFaces(facesInGlobalAxes(faces, displayModel));
       return check?.ok ? heldText([check.component]) : null;
     }
     case "elastic_support": {
-      if (area === undefined) return null;
+      if (area === undefined || missingQuantity(support)) return null;
       const { normal, tangential } = elasticSupportStiffness(support);
       const spring = (modulus: number) => springText(modulus * area * 1e-9, unitSystem);
       return `Over ${formatArea(area, "mm^2", unitSystem)}: ${spring(normal)} square to the face, ${spring(tangential)} along it.`;

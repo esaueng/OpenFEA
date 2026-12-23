@@ -41,7 +41,8 @@ export interface ViewerLoadMarker {
   point?: [number, number, number];
   payloadObject?: PayloadObjectSelection;
   type: Load["type"];
-  value: number;
+  /** Absent as long as nobody has given the load a size. */
+  value?: number;
   /** The load takes its values from another study, so `value` is not used. */
   fromStudy?: boolean;
   units: string;

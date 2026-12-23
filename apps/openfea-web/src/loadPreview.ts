@@ -73,7 +73,7 @@ export function loadMagnitudeError(valueSi: number, type: LoadType): string | nu
 }
 
 export function equivalentForceForLoad(load: Pick<Load, "type" | "parameters">): number {
-  const rawValue = Number(load.parameters.value ?? 0);
+  const rawValue = Number(load.parameters.value);
   if (!Number.isFinite(rawValue) || rawValue <= 0) return 0;
   if (load.type === "gravity") return rawValue * STANDARD_GRAVITY;
   return rawValue;
@@ -224,7 +224,7 @@ export function loadMarkerFromLoad(load: Load, study: Study, stackIndex: number,
       : applicationPointForLoad(load) ?? (load.type === "gravity" ? payloadObject?.center : undefined),
     payloadObject,
     type: load.type,
-    value: Number(load.parameters.value ?? 0),
+    ...(typeof load.parameters.value === "number" ? { value: load.parameters.value } : {}),
     units: String(load.parameters.units ?? unitsForLoadType(load.type)),
     direction,
     directionLabel: storedDirectionText(load, displayModel, face),
@@ -279,6 +279,7 @@ export function loadMarkerOrdinalLabel(marker: ViewerLoadMarker) {
 function loadMarkerText(marker: ViewerLoadMarker) {
   const { controls, label: kindLabel } = LOAD_DEFINITIONS[marker.type];
   if (marker.fromStudy) return withFactor(`${kindLabel} from a thermal study`, marker.factor);
+  if (marker.value === undefined) return `${kindLabel}, no size yet`;
   const size = `${formatLoadMarkerValue(marker.value)} ${marker.units}`;
   // On a result the arrow says the rest, and the label leaves the part in sight. The arrow of a
   // load with a negative factor is turned round, and a minus here would turn it back.

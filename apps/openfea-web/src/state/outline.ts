@@ -1,5 +1,5 @@
 import type { Constraint, CustomMaterial, DisplayModel, Load, Project, Study, StudyGoal } from "@openfea/schema";
-import { CONNECTION_DEFINITIONS, CONNECTION_TYPES, CONSTRAINT_DEFINITIONS, LOAD_DEFINITIONS, STUDY_TYPES, type StudyDiagnostic, type StudyTerms } from "@openfea/study-core";
+import { CONNECTION_DEFINITIONS, CONNECTION_TYPES, CONSTRAINT_DEFINITIONS, LOAD_DEFINITIONS, missingQuantity, STUDY_TYPES, type StudyDiagnostic, type StudyTerms } from "@openfea/study-core";
 import { materialCatalog } from "@openfea/materials";
 import { sampleOptionFor } from "../components/sampleOptions";
 import type { SampleModelId } from "../lib/api";
@@ -213,14 +213,19 @@ export function goalText({ safetyFactor, maxDisplacementMm }: StudyGoal, unitSys
 
 function entryRows(kind: EntryKind, study: Study, unitSystem: UnitSystem, diagnostics: readonly StudyDiagnostic[]): OutlineRow[] {
   const context = { unitSystem, formatNumber: formatDisplayNumber };
-  const row = (entry: Constraint | Load, name: string, value: string): OutlineRow => ({
-    id: `${kind}:${entry.id}`,
-    level: 3,
-    label: name,
-    detail: value,
-    ...problemStatus(diagnostics.filter((item) => item.entryId === entry.id).map((item) => item.message), "none"),
-    target: { kind, entryId: entry.id }
-  });
+  const row = (entry: Constraint | Load, name: string, value: string): OutlineRow => {
+    const problems = diagnostics.filter((item) => item.entryId === entry.id);
+    const missing = problems.length > 0 && problems.every((item) => item.missing) ? missingQuantity(entry) : undefined;
+    return {
+      id: `${kind}:${entry.id}`,
+      level: 3,
+      label: name,
+      detail: missing ? `Type the ${missing.label.toLowerCase()}` : value,
+      ...problemStatus(problems.map((item) => item.message), "none"),
+      ...(missing ? { status: "todo" } : {}),
+      target: { kind, entryId: entry.id }
+    };
+  };
   if (kind === "support") {
     const labels = supportDisplayLabels(study.constraints);
     return study.constraints.map((support) => row(support, labels.get(support.id) ?? support.id, CONSTRAINT_DEFINITIONS[support.type].describe(support, context)));

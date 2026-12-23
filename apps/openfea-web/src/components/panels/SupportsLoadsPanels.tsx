@@ -1452,7 +1452,7 @@ function LoadQuantityFields({ definition, value, extras, thermalStudies, unitSys
             onChange={(event) => {
               const { sourceStudyId: _source, ...rest } = extras;
               // The field is hidden while a study gives the temperatures, so it cannot keep an unreadable value.
-              if (!Number.isFinite(value) && magnitude) onValueChange(magnitude.defaultValue);
+              if (!Number.isFinite(value) && magnitude) onValueChange(magnitude.defaultValue ?? 0);
               onExtrasChange(event.currentTarget.value ? { ...rest, sourceStudyId: event.currentTarget.value } : rest);
             }}
           >

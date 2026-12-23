@@ -1,7 +1,7 @@
 import { MAX_MODE_COUNT, type Constraint, type CustomMaterial, type Diagnostic, type DynamicSolverSettings, type HarmonicSolverSettings, type Load, type Material, type Study, type SupportedConstraintType, type SupportedLoadType } from "@openfea/schema";
 import { bodyLabelForId, hasPerBodyMaterialAssignments, manufacturingProcessCompatibilityError, materialAssignmentForBody, resolveMaterial } from "@openfea/materials";
 import { boundaryEntryName, parameterProblems, type BoundaryDefinition } from "./boundaryDefinition";
-import { selectionRefsFor } from "./boundaryEntries";
+import { missingQuantity, selectionRefsFor } from "./boundaryEntries";
 import { CONSTRAINT_DEFINITIONS } from "./constraintTypes";
 import { LOAD_DEFINITIONS } from "./loadTypes";
 import { openingContacts, yields } from "./solverSettings";
@@ -121,7 +121,7 @@ function entryDiagnostics(group: "support" | "load", entry: Constraint | Load, d
  */
 export function elasticRestraintDiagnostics(study: Study): StudyDiagnostic[] {
   const elastic = study.constraints.filter((constraint) => constraint.type === "elastic_support");
-  if (!elastic.length || elastic.length < study.constraints.length) return [];
+  if (!elastic.length || elastic.length < study.constraints.length || elastic.some(missingQuantity)) return [];
   const holdsAllDirections = elastic.some((constraint) => Number(constraint.parameters.normalStiffness) > 0 && Number(constraint.parameters.tangentialStiffness) > 0);
   return holdsAllDirections
     ? []
@@ -130,7 +130,7 @@ export function elasticRestraintDiagnostics(study: Study): StudyDiagnostic[] {
 
 /** A nonzero imposed displacement stresses the part by itself, so the study needs no applied load. */
 export function drivenByImposedMotion(study: Study): boolean {
-  return study.constraints.some((constraint) => constraint.type === "prescribed_displacement" && Number(constraint.parameters.value) !== 0);
+  return study.constraints.some((constraint) => constraint.type === "prescribed_displacement" && !missingQuantity(constraint) && Number(constraint.parameters.value) !== 0);
 }
 
 /**
@@ -139,7 +139,7 @@ export function drivenByImposedMotion(study: Study): boolean {
  * temperature everywhere.
  */
 export function hasHeatFlowDriver(study: Study): boolean {
-  if (study.loads.length) return true;
+  if (study.loads.length || study.constraints.some(missingQuantity)) return true;
   const temperatures = study.constraints.flatMap(({ type, parameters }) =>
     type === "prescribed_temperature" ? [Number(parameters.value)] : type === "convection" ? [Number(parameters.ambientTemperature)] : []);
   return new Set(temperatures.filter(Number.isFinite)).size > 1;

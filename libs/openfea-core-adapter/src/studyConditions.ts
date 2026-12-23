@@ -120,7 +120,7 @@ export function studyConditionsOnMesh(study: Study, displayModel: DisplayModel, 
 /** True when the load does something: it has a magnitude and, where its type needs one, a direction. */
 export function loadActs(load: Load): boolean {
   const value = load.parameters.value;
-  if (load.type === "temperature") return thermalSourceOf(load) !== undefined || value !== load.parameters.referenceTemperature;
+  if (load.type === "temperature") return thermalSourceOf(load) !== undefined || (value !== undefined && value !== load.parameters.referenceTemperature);
   if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return false;
   return load.type === "pressure" || normalize(vector3(load.parameters.direction)) !== null;
 }
