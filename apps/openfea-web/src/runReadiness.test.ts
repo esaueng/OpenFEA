@@ -148,7 +148,7 @@ describe("run readiness", () => {
     const { value: _value, ...parameters } = load!.parameters;
     expect(studyDiagnostics({ ...readyStaticStudy, materialAssignments: [], loads: [{ ...load!, parameters }] } as Study)).toMatchObject([
       { step: "material", missing: "material" },
-      { step: "loads", missing: "size", entryId: load!.id, message: "Load load-1 has no force yet." }
+      { step: "loads", missing: "size", entryId: load!.id, message: "Load L1 has no force yet." }
     ]);
   });
 

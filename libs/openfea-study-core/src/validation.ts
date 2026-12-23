@@ -105,10 +105,12 @@ function entryDiagnostics(group: "support" | "load", entry: Constraint | Load, d
     diagnostics.push(diagnostic(STEP_OF_GROUP[group], `validation-${group}-selection-${entry.id}`, `${noun} ${name} must reference a ${definition.selection} selection.`, entry.id));
   }
   for (const problem of parameterProblems(definition, entry.parameters)) {
-    const absent = definition.quantities.find(({ key }) => key === problem.key && entry.parameters[key] === undefined);
+    const isAbsent = entry.parameters[problem.key] === undefined;
+    const quantity = isAbsent ? definition.quantities.find(({ key }) => key === problem.key) : undefined;
+    const lacks = isAbsent && problem.key === "secondarySelectionRef" ? "opposing face" : quantity?.label.toLowerCase();
     diagnostics.push({
-      ...diagnostic(STEP_OF_GROUP[group], `validation-${group}-${problem.id}-${entry.id}`, absent ? `${noun} ${name} has no ${absent.label.toLowerCase()} yet.` : problem.message(name), entry.id),
-      ...(absent ? { missing: "size" as const } : {})
+      ...diagnostic(STEP_OF_GROUP[group], `validation-${group}-${problem.id}-${entry.id}`, lacks ? `${noun} ${name} has no ${lacks} yet.` : problem.message(name), entry.id),
+      ...(quantity ? { missing: "size" as const } : {})
     });
   }
   return diagnostics;

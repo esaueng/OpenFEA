@@ -1,10 +1,11 @@
 import { boundaryEntryName, diagnostic, LOAD_DEFINITIONS, STUDY_TYPES, validateStudy, type StudyDiagnostic, type StudyStep, type StudyTerms, type StudyValidationContext } from "@openfea/study-core";
-import type { CustomMaterial, DisplayModel, Project, Study } from "@openfea/schema";
+import type { Constraint, CustomMaterial, DisplayModel, Load, Project, Study } from "@openfea/schema";
 import { bearingProblem } from "./bearingFaces";
 import { isPreviewOnlyGeometry, PREVIEW_ONLY_GEOMETRY_NOTICE } from "./geometryFormats";
 import { storedLoadDirectionVector } from "./loadPreview";
 import { stepGeometryMetadataForProject, stepGeometryNeedsRepair } from "./stepGeometryState";
 import { displayFacesForEntry } from "./supportDescriptions";
+import { loadDisplayLabels, storedEntryLabel, supportDisplayLabels } from "./supportLabels";
 import { capitalize } from "./textCase";
 
 export interface RunReadinessItem {
@@ -83,8 +84,16 @@ export interface PartContext extends StudyValidationContext {
   displayModel?: DisplayModel | null;
 }
 
+/** Samples and older files store no labels, and a problem names its entry by the one on screen. */
+function withEntryLabels(study: Study): Study {
+  if ([...study.constraints, ...study.loads].every(storedEntryLabel)) return study;
+  const labelled = <Entry extends Constraint | Load>(entries: Entry[], labels: Map<string, string>) => entries.map((entry) => ({ ...entry, parameters: { ...entry.parameters, label: labels.get(entry.id) } }));
+  return { ...study, constraints: labelled(study.constraints, supportDisplayLabels(study.constraints)), loads: labelled(study.loads, loadDisplayLabels(study.loads)) } as Study;
+}
+
 /** The problems of a study, with those that only the faces of the part show. */
-export function studyDiagnostics(study: Study, customMaterials: readonly CustomMaterial[] = [], { displayModel, ...context }: PartContext = {}): StudyDiagnostic[] {
+export function studyDiagnostics(stored: Study, customMaterials: readonly CustomMaterial[] = [], { displayModel, ...context }: PartContext = {}): StudyDiagnostic[] {
+  const study = withEntryLabels(stored);
   const partFaces = displayModel?.faces ?? [];
   return [...validateStudy(study, customMaterials, context), ...study.loads.flatMap((load) => {
     // Any other load of this kind is refused for its study already.
