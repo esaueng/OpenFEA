@@ -156,6 +156,21 @@ describe("a field in the sheet under the part", () => {
     expect(workspace.store.getState().messages.status).toBe("Correct what is typed first. Force: mm measures length.");
   });
 
+  test("keeps a finished run from opening Results only where they take the place of the sheet", async () => {
+    const ready = await sampleWorkspace("static_stress", { navigation: { activeStep: "mesh" } });
+    for (const isOneColumn of [false, true]) {
+      vi.stubGlobal("window", { matchMedia: (query: string) => ({ matches: isOneColumn && query === ONE_COLUMN_QUERY }) });
+      const solver = fakeSolver();
+      const { store, runs, edits } = createWorkspace({ services: solver.services });
+      store.update(() => ready);
+      await runs.start();
+      edits.register({ inSheet: true });
+      await solver.emit({ type: "complete" });
+      expect(store.getState().navigation.activeStep).toBe(isOneColumn ? "mesh" : "results");
+    }
+    vi.unstubAllGlobals();
+  });
+
   test("closes for a field of the panel that holds a run back, where the sheet stands in its place", async () => {
     const workspace = createWorkspace({ services: fakeSolver().services });
     let isOneColumn = false;

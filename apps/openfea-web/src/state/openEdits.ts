@@ -19,7 +19,7 @@ export type OpenEdits = ReturnType<typeof createOpenEdits>;
 type Which = (edit: OpenEdit) => boolean;
 export const ALL_FIELDS: Which = () => true;
 export const IN_SHEET: Which = ({ inSheet }) => inSheet === true;
-const OUTSIDE_SHEET: Which = ({ inSheet }) => !inSheet;
+export const OUTSIDE_SHEET: Which = ({ inSheet }) => !inSheet;
 
 /**
  * The fields that hold typed text. A field stores its text when it is left; this
@@ -53,7 +53,7 @@ export function createOpenEdits(runtime: { store: WorkspaceStore }) {
       return () => void edits.delete(edit);
     },
 
-    any: () => edits.size > 0,
+    any: (which: Which = ALL_FIELDS) => [...edits].some(which),
 
     storeUsable,
 

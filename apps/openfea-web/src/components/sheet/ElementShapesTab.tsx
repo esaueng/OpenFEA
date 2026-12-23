@@ -65,7 +65,7 @@ function NoMesh() {
   const { runs, select } = useWorkspace();
   const solved = useWorkspaceState((state) => select.resultData(state)?.summary.solveRecord?.mesh);
   const canRun = useWorkspaceState(select.canRun);
-  if (!solved?.flaggedElements) return <p className="sheet-empty">This study has no mesh here yet. The shapes of its elements are measured when it is made.</p>;
+  if (!solved?.flaggedElements) return <p className="sheet-empty">{solved ? "The mesh behind this result was not kept here. The shapes of its elements are measured when you make the mesh under Mesh." : "This study has no mesh here yet. The shapes of its elements are measured when it is made."}</p>;
   return (
     <div className="sheet-empty">
       <p>{`${solved.flaggedElements.toLocaleString()} of the ${solved.elements.toLocaleString()} elements behind this result are poorly shaped. The mesh is not kept in the project file. Run again to see where they are.`}</p>

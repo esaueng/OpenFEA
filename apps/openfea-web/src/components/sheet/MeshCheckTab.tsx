@@ -14,6 +14,7 @@ import { isSolverRunning } from "../../state/workspaceState";
 import { meshesAgreeFromMm } from "../../stressCurve";
 import { formatDisplayNumber, formatLength, formatStress, lengthForUnits, type UnitSystem } from "../../unitDisplay";
 import { QuantityField } from "../panels/QuantityField";
+import { useOpenEdit } from "../panels/useOpenEdit";
 import { ConvergenceChart, ConvergenceFigures, MeshTable } from "./ConvergenceFigures";
 import { JudgeField } from "./JudgeField";
 import { StressCurveChart } from "./StressCurveChart";
@@ -95,7 +96,7 @@ export function MeshCheckTab({ study }: { study: StaticStudy }) {
         <div className="check-choices">
           {options.length > 1 ? (
             <label className="sheet-choice"><span>Load case</span>
-              <select value={combination?.id ?? caseId} onChange={({ currentTarget: { value } }) => edits.leave(() => choose(value), IN_SHEET)}>{options.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}</select>
+              <select value={combination?.id ?? caseId} onChange={(event) => choose(event.currentTarget.value)}>{options.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}</select>
             </label>
           ) : null}
           {views.length > 1 ? (
@@ -123,7 +124,7 @@ export function MeshCheckTab({ study }: { study: StaticStudy }) {
         />
       ) : check ? <ConvergenceChart record={check} unitSystem={unitSystem} /> : null}
       <div className="check-side">
-        {!check && !places.length ? <p><strong>{run ? "One mesh cannot tell how close its result is." : "No check yet."}</strong></p> : null}
+        {!check && !places.length && (run || !record) ? <p><strong>{run ? "One mesh cannot tell how close its result is." : "No check yet."}</strong></p> : null}
         {check && !place ? <p><strong>{`${convergenceHeadline(check)}.`}</strong></p> : null}
         {run && !places.length && answer?.openPoints.length ? <p>{`This result was saved by an earlier version, which did not keep the stress by its distance from ${answer.openPoints.map(({ id }) => NAMES_IN_TEXT[id]).join(" and ")}. Run it again to see how far that reaches.`}</p> : null}
         {place ? <PlaceReading place={place} study={study} check={check} run={run} lines={lines} isCombination={combination !== undefined} isLeftOut={openPoint !== undefined} isMovable={judge !== undefined} blocks={openPoint?.blocks ?? false} unitSystem={unitSystem} /> : null}
@@ -131,7 +132,7 @@ export function MeshCheckTab({ study }: { study: StaticStudy }) {
         {check ? null : checkRun}
         {judge && place && run ? (
           <>
-            <JudgeField key={`${place} ${optionId}`} mm={lineMm} storedMm={storedMm} usualMm={usualMm} onMove={judge.move} onStore={judge.store} unitSystem={unitSystem} />
+            <JudgeField key={place} mm={lineMm} storedMm={storedMm} usualMm={usualMm} onMove={judge.move} onStore={judge.store} unitSystem={unitSystem} />
             <JudgedStress place={place} mm={lineMm} run={run} openPoints={answer!.openPoints} basisFactor={basisFactor} unitSystem={unitSystem} />
             {lineMm > 0
               ? <p className="muted">Or drag the line. The hatched elements on the part follow. Where a wall is thinner they reach less far, in the same proportion.</p>
@@ -248,6 +249,7 @@ function CheckRun({ study, caseId, hasRecord, unitSystem, onRun, onStop }: { stu
   const [point, setPoint] = useState<[number, number, number]>([Number.NaN, Number.NaN, Number.NaN]);
   const extents = useMemo(() => (tracks ? solverFrameExtentsMm(study, displayModel) : null), [tracks, study, displayModel]);
   const lacksPoint = tracks && !point.every(Number.isFinite);
+  useOpenEdit(tracks && point.some(Number.isFinite) ? {} : null);
   if (convergence) {
     return (
       <div className="check-run">

@@ -95,11 +95,13 @@ describe("the shapes of the elements", () => {
     expect(screen.queryByRole("button")).toBeNull();
     const start = vi.spyOn(workspace.runs, "start").mockResolvedValue(undefined);
     const bundle = computedResults("run-1");
-    const summary = { ...bundle.summary, solveRecord: { mesh: { flaggedElements: 3, elements: 1200 } } } as StructuralResultSummary;
-    act(() => workspace.store.update((state) => ({ ...state, results: resultSessionReducer({}, { type: "completed", studyId: state.document.activeStudyId!, runId: "run-1", bundle: { ...bundle, summary }, inputsSignature: "s", currentSignature: "s", elapsedMs: 1 }) })));
+    const solve = (mesh: object) => act(() => workspace.store.update((state) => ({ ...state, results: resultSessionReducer({}, { type: "completed", studyId: state.document.activeStudyId!, runId: "run-1", bundle: { ...bundle, summary: { ...bundle.summary, solveRecord: { mesh } } as StructuralResultSummary }, inputsSignature: "s", currentSignature: "s", elapsedMs: 1 }) })));
+    solve({ flaggedElements: 3, elements: 1200 });
     expect(screen.getByText(/^3 of the 1,200 elements behind this result are poorly shaped\./)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Run again" }));
     expect(start).toHaveBeenCalled();
+    solve({ elements: 1200 });
+    expect(document.body.textContent).toMatch(/^The mesh behind this result was not kept here\./);
   });
 
   test("say what to do for a mesh that was not measured", async () => {

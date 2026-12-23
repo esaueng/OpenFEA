@@ -4,6 +4,7 @@ import { missingQuantity } from "@openfea/study-core";
 import { durationBucket, isAnalyticsEnabled, trackDetail, trackUsage } from "../analytics";
 import type { RunSubscription } from "../lib/api";
 import type { LocalResultBundle } from "../projectFile";
+import { matchesMedia, ONE_COLUMN_QUERY } from "../hooks/useMediaQuery";
 import { hasDynamicPlaybackFrames } from "../resultFields";
 import { resultModesForSummary } from "../resultModes";
 import { createRunRecord, withRunRecord } from "../runHistory";
@@ -12,6 +13,7 @@ import { describeRunFailure } from "../runFailure";
 import { capitalize } from "../textCase";
 import { entryOf } from "./entryCommands";
 import { navigateToStep, withPlainView } from "./navigation";
+import { ALL_FIELDS, OUTSIDE_SHEET } from "./openEdits";
 import { firstMissing } from "./outline";
 import { amendProject, replaceStudy, studyById } from "./projectDocument";
 import { firstModeIndex, isUnstoredRun, resultsCameWithFile, resultSessionReducer, type ResultData } from "./resultSession";
@@ -172,7 +174,8 @@ export function createRunController(runtime: WorkspaceRuntime, services: RunServ
       fail(studyId, "Dynamic results did not include animation frames.");
       return;
     }
-    const stay = edits.any() || asksForNumber(store.getState());
+    // An open table stays beside the results, except in one column.
+    const stay = edits.any(matchesMedia(ONE_COLUMN_QUERY) ? ALL_FIELDS : OUTSIDE_SHEET) || asksForNumber(store.getState());
     store.update((state) => completeRun(state, { runId, inputs, bundle, elapsedMs: timing?.elapsedMs ?? null, stay }));
     if (isUnstoredRun(bundle)) {
       trackDetail("error_storage");

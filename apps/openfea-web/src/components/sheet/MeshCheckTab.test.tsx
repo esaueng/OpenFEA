@@ -74,7 +74,7 @@ async function show({ record, variants = false, solved = true, withCorner = true
   const cancelConvergence = vi.spyOn(meshes, "cancelConvergence");
   const Tab = () => <MeshCheckTab study={useWorkspaceState(studyOf) as StaticStudy} />;
   const { unmount } = render(<WorkspaceContext value={workspace}><OpenEditsContext value={sheetEdits}><Tab /></OpenEditsContext></WorkspaceContext>);
-  return { store, runs: workspace.runs, unmount, notJudged: () => select.notJudgedWithin(store.getState()), caseId, runConvergence, cancelConvergence, answer: () => select.answer(store.getState())!, judged: () => studyOf(store.getState()) as StaticStudy };
+  return { store, edits, runs: workspace.runs, unmount, notJudged: () => select.notJudgedWithin(store.getState()), caseId, runConvergence, cancelConvergence, answer: () => select.answer(store.getState())!, judged: () => studyOf(store.getState()) as StaticStudy };
 }
 
 const line = () => screen.getByRole("slider", { name: "Judge the stress from" });
@@ -191,7 +191,7 @@ describe("around a sharp corner", () => {
     expect(judged().judgedFromMm).toBeUndefined();
   });
 
-  test("a distance that cannot be used holds the line and another case back until it is put right", async () => {
+  test("a distance that cannot be used holds the line back until it is put right, and stays for every load case", async () => {
     const { runs, store, judged } = await show({ record: {}, variants: true });
     const showVariant = vi.spyOn(runs, "showVariant");
     const field = screen.getByRole<HTMLInputElement>("textbox", { name: "Judge the stress from" });
@@ -205,10 +205,13 @@ describe("around a sharp corner", () => {
     expect(showVariant).not.toHaveBeenCalled();
     expect(store.getState().messages.status).toBe("Correct what is typed first. Distance: The stress is kept up to 20 mm from it. Type that or less.");
     await waitFor(() => expect(document.activeElement).toBe(field));
-    // Another case has a line of its own, so its field goes and the text with it.
+    // The distance is the same for all cases, chosen here or above the part.
     fireEvent.change(screen.getByRole("combobox", { name: "Load case" }), { target: { value: "side" } });
-    expect(store.getState().messages.status).toContain("What you typed was not taken.");
-    expect(screen.getByRole<HTMLInputElement>("textbox", { name: "Judge the stress from" }).value).toBe("4");
+    await waitFor(() => expect(text()).toContain("From 4 mm on: 30 MPa"));
+    await act(() => runs.showVariant("both"));
+    expect(text()).toContain("From 4 mm on: 90 MPa");
+    expect(screen.getByRole("textbox", { name: "Judge the stress from" })).toBe(field);
+    expect(field.value).toBe("21");
     expect(judged().judgedFromMm).toBeUndefined();
   });
 
@@ -313,7 +316,7 @@ describe("the check itself", () => {
   });
 
   test("tracks the movement of a point only when asked, with the point given", async () => {
-    const { runConvergence, caseId } = await show();
+    const { edits, runConvergence, caseId } = await show();
     fireEvent.click(screen.getByRole("checkbox", { name: "Also track movement at a point" }));
     const button = screen.getByRole<HTMLButtonElement>("button", { name: "Check with finer meshes" });
     expect(button.disabled).toBe(true);
@@ -322,6 +325,7 @@ describe("the check itself", () => {
       fireEvent.change(field, { target: { value: String(index + 1) } });
       fireEvent.blur(field);
     }
+    expect(edits.any()).toBe(true);
     fireEvent.click(button);
     expect(runConvergence).toHaveBeenCalledWith(caseId, { point: [1, 2, 3] });
   });
@@ -334,6 +338,10 @@ describe("the check itself", () => {
     expect(text()).toContain("One mesh cannot tell from where on");
     expect(text()).not.toMatch(/two finest meshes|shown on the part|mesh independent/);
     expect(within(table("Meshes of the check")).getAllByRole("row")).toHaveLength(4);
+    cleanup();
+    // Without a current result either, the old check is still one.
+    await show({ record: { setupFingerprint: "other" }, solved: false });
+    expect(text()).not.toContain("No check yet.");
     cleanup();
     await show({ record: { importedFromFile: true } });
     expect(text()).toContain("This convergence check came with a project file. Run it again to confirm it.");
