@@ -905,22 +905,6 @@ img {
   background: transparent;
 }
 
-.topbar-action {
-  --run-progress: 0%;
-  position: relative;
-  isolation: isolate;
-  /* Long project and study names give way, not the run button. */
-  flex: none;
-  min-height: var(--control-h-lg);
-  overflow: hidden;
-  white-space: nowrap;
-}
-
-.topbar-action > * {
-  position: relative;
-  z-index: 1;
-}
-
 .donate-link {
   display: inline-flex;
   align-items: center;
@@ -1113,29 +1097,10 @@ img {
   }
 }
 
-/* Also hovered: the pointer is still on the button just after it started the run. */
-.topbar-action.running,
-.topbar-action.running:hover {
-  color: var(--color-text);
-  background: var(--color-surface-2);
-  border-color: var(--color-border-strong);
-  opacity: 1;
-}
-
-.topbar-action.running::before {
-  position: absolute;
-  inset: 0 auto 0 0;
-  z-index: var(--z-base);
-  width: var(--run-progress);
-  content: "";
-  background: var(--color-border-strong);
-  transition: width 160ms linear;
-}
-
 .workspace {
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(360px, 1fr) var(--context-w);
+  grid-template: auto minmax(0, 1fr) / minmax(360px, 1fr) var(--context-w);
   background: var(--color-bg);
 }
 
@@ -2846,63 +2811,18 @@ button:disabled,
   width: 100%;
 }
 
-/* Results export/report actions: one left-aligned column so every download
-   icon and label lines up in a shared gutter instead of each button centering
-   its own icon+label to a different x. These sit at the foot of the panel,
-   below the answer they export, so the margin is above rather than below.
-   The secondary exports collapse into ResultExportMenu's own popover rather
-   than a second .result-actions nested here. */
-.result-actions {
-  display: grid;
-  gap: var(--sp-2);
-  margin: 14px 0 0;
-}
-
-/* On Results the footer's last slot holds the report and export actions (plan 035,
-   increment 4): the step has nowhere to continue to, and the primary action stays in
-   view however long the panel scrolls. */
+/* On Results the footer's last slot holds the exports: the step has nowhere to
+   continue to, and they stay in view however long the panel scrolls. */
 .result-actions-footer {
   display: grid;
   gap: var(--sp-2);
-}
-
-.result-actions-footer .result-actions {
-  grid-template-columns: minmax(0, 1fr) auto;
-  margin: 0;
 }
 
 .result-actions-footer .panel-warning {
   margin: 0;
 }
 
-/* The footer slot is ~240px wide: the leading file icons go and the labels hold one
-   line, so "Download report" never clips beside Export. */
-.result-actions-footer .result-actions .primary > svg:first-child,
-.result-actions-footer .export-menu-trigger > svg:first-child {
-  display: none;
-}
-
-.result-actions-footer .result-actions .primary,
-.result-actions-footer .export-menu-trigger {
-  justify-content: center;
-  white-space: nowrap;
-}
-
-.result-actions .primary,
-.result-actions .secondary {
-  justify-content: flex-start;
-  gap: var(--sp-25);
-}
-
-.result-actions .primary svg,
-.result-actions .secondary svg {
-  width: 20px;
-  height: 20px;
-  flex: none;
-}
-
-/* Export dropdown: one secondary trigger under the primary report button,
-   with the format list in a popover anchored to it. */
+/* One button for every download, with the list of formats in a popover anchored to it. */
 .export-menu {
   position: relative;
 }
@@ -3027,59 +2947,6 @@ button:disabled,
   text-align: right;
   min-width: 0;
   overflow-wrap: anywhere;
-}
-
-/* The app's display level. Two-up rather than three, because 22px mono in a 344px panel
-   leaves ~95px per column three-up and a five-significant-figure MPa value wraps.
-   overflow-wrap matches .info-row strong, which already needed it for the same reason. */
-.result-headline {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--sp-3);
-  margin-bottom: var(--gap-block);
-  padding: var(--card-pad) var(--card-pad) var(--sp-3);
-  background: var(--color-surface-2);
-  border: var(--border-thin);
-  border-radius: var(--card-radius);
-}
-
-.result-headline-item {
-  min-width: 0;
-  display: grid;
-  gap: 2px;
-}
-
-.result-headline-item span {
-  color: var(--color-text-muted);
-  font-size: var(--fs-sm);
-}
-
-.result-headline-item strong {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  column-gap: var(--sp-1);
-  overflow-wrap: anywhere;
-  min-width: 0;
-  color: var(--color-text);
-  font-family: var(--font-mono);
-  font-size: var(--fs-xl);
-  font-weight: var(--fw-medium);
-  line-height: var(--lh-tight);
-  font-variant-numeric: tabular-nums;
-}
-
-/* A single headline figure gets the full width rather than a stranded half. */
-.result-headline-unit {
-  color: var(--color-text-muted);
-  font-family: var(--font-ui);
-  font-size: var(--fs-sm);
-  font-weight: var(--fw-regular);
-  letter-spacing: 0;
-}
-
-.result-headline:has(> .result-headline-item:only-child) {
-  grid-template-columns: minmax(0, 1fr);
 }
 
 .summary-box,
@@ -3291,78 +3158,6 @@ button:disabled,
 
 .parametric-part-note svg {
   flex: none;
-}
-
-/* The verdict is the answer the user ran the solve for (plan 035, increment 4): an
-   icon, a 22px title and one sentence, not a tinted card. Status reads from the glyph
-   (shield or warning triangle) and the title's words, never from colour alone. */
-.failure-assessment {
-  margin-top: 0;
-  margin-bottom: var(--gap-block);
-  display: grid;
-  grid-template-columns: 28px minmax(0, 1fr);
-  gap: var(--sp-3);
-  align-items: start;
-  padding: 0;
-  color: var(--color-text);
-}
-
-.failure-assessment .assessment-icon {
-  width: 28px;
-  height: 28px;
-  display: inline-grid;
-  place-items: center;
-  align-self: start;
-  color: var(--color-text-muted);
-}
-
-.failure-assessment.fail .assessment-icon {
-  color: var(--color-error);
-}
-
-.failure-assessment.warning .assessment-icon {
-  color: var(--color-warning);
-}
-
-.failure-assessment.pass .assessment-icon {
-  color: var(--color-success);
-}
-
-.failure-assessment strong,
-.failure-assessment small {
-  display: block;
-}
-
-.failure-assessment strong {
-  font-size: var(--fs-xl);
-  font-weight: var(--fw-medium);
-  line-height: var(--lh-tight);
-}
-
-.result-provenance {
-  margin: var(--sp-2) 0 var(--gap-block);
-  color: var(--color-text-muted);
-  font-size: var(--fs-sm);
-}
-
-.failure-assessment small {
-  margin-top: 3px;
-  color: var(--color-text-muted);
-  font-size: var(--fs-sm);
-  line-height: var(--lh-loose);
-}
-
-.load-capacity-tool {
-  display: grid;
-  gap: var(--sp-25);
-  padding: var(--sp-3);
-  background: var(--color-surface-2);
-  border: var(--border-thin);
-  border-radius: var(--card-radius);
-}
-
-.load-capacity-tool .field {
-  margin-bottom: 0;
 }
 
 .load-case-editor {
@@ -3590,33 +3385,27 @@ button:disabled,
   align-items: baseline;
 }
 
+.convergence-rung > div {
+  grid-column: 2 / -1;
+  display: grid;
+}
+
 .convergence-rung small {
   overflow-wrap: anywhere;
+}
+
+.convergence-quantity .summary-box {
+  margin-top: var(--sp-2);
+}
+
+.convergence-quantity .info-row strong {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .convergence-rung.skipped small:last-child,
 .convergence-rung.failed small:last-child {
   color: var(--color-warning);
-}
-
-.capacity-readout {
-  display: grid;
-  gap: 3px;
-  padding-top: var(--sp-25);
-  border-top: 1px dotted var(--color-border);
-}
-
-.capacity-readout span,
-.capacity-readout small {
-  color: var(--color-text-muted);
-  font-size: var(--fs-sm);
-}
-
-.capacity-readout strong {
-  color: var(--color-text);
-  font-family: var(--font-mono);
-  font-size: var(--fs-lg);
-  font-weight: var(--fw-medium);
 }
 
 .editable-list {
@@ -4535,7 +4324,7 @@ button:disabled,
 
   .workspace {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(440px, 58vh) auto;
+    grid-template-rows: auto minmax(440px, 58vh) auto;
   }
 
   .side-panel {
@@ -4577,12 +4366,6 @@ button:disabled,
 
   .viewer-toolbar button {
     padding: 0 var(--sp-25);
-  }
-
-  /* Two-up leaves ~130px per column here, which splits a value from its unit across
-     two lines. One column, full width, keeps each figure on one line. */
-  .result-headline {
-    grid-template-columns: minmax(0, 1fr);
   }
 
   /* Below this width the tab controls plus the status word no longer fit the strip.
@@ -4656,14 +4439,6 @@ button:disabled,
     max-width: 130px;
   }
 
-  .topbar-action {
-    padding: var(--sp-15) var(--sp-2);
-  }
-
-  .topbar-action .topbar-action-label {
-    display: none;
-  }
-
   .shortcut-list {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -4677,7 +4452,6 @@ button:disabled,
   }
 
   /* Touch targets: 40px is the floor here; desktop keeps its compact sizes. */
-  .topbar-action,
   .storage-status-button {
     min-height: var(--control-h-touch);
   }
@@ -4699,7 +4473,7 @@ button:disabled,
   }
 
   .workspace {
-    grid-template-rows: minmax(240px, 44vh) minmax(0, 1fr);
+    grid-template-rows: auto minmax(270px, 42vh) minmax(0, 1fr);
     min-height: 0;
   }
 
@@ -5069,9 +4843,7 @@ button:disabled,
   color: var(--color-text-muted);
 }
 
-/* Provenance tier beside the result verdict, and the homogenization caveat beside
-   effective material properties. Tiers are labels, never restyled verdicts. */
-.result-tier,
+/* The homogenization caveat beside effective material properties. */
 .material-approximation-note {
   display: flex;
   flex-wrap: wrap;
@@ -5099,87 +4871,6 @@ button:disabled,
 .result-tier-chip.historical,
 .result-tier-chip.unknown {
   border-color: var(--color-warning);
-}
-
-/* Results computed before the latest study change: the verdict and headline stay
-   readable but lose their pass/fail colour, and say they are outdated. */
-.result-outdated-label {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-1) var(--sp-15);
-  margin: 0 0 var(--sp-2);
-  color: var(--color-warning);
-  font-size: var(--fs-xs);
-  line-height: var(--lh-snug);
-}
-
-.result-outdated-label span {
-  color: var(--color-text-muted);
-}
-
-.result-answer.outdated .failure-assessment,
-.result-answer.outdated .failure-assessment *,
-.result-answer.outdated .result-headline,
-.result-answer.outdated .result-headline * {
-  color: var(--color-text-muted);
-}
-
-.result-answer.outdated .failure-assessment,
-.result-answer.outdated .result-headline {
-  filter: grayscale(1);
-}
-
-/* Solve progress over the viewer on every step; the notice keeps the top-right corner. */
-/* Stands on the toolbar, which stays usable during a run. */
-.solve-progress-overlay {
-  position: absolute;
-  left: 50%;
-  bottom: calc(var(--sp-4) + var(--control-h-xl) + var(--sp-2));
-  z-index: var(--z-viewer-overlay);
-  transform: translateX(-50%);
-  width: min(420px, calc(100% - 2 * var(--sp-3)));
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: var(--sp-2) var(--sp-25);
-  align-items: center;
-  padding: var(--sp-2) var(--sp-25);
-  color: var(--color-text);
-  background: var(--color-surface);
-  border: var(--border-thin);
-  border-radius: var(--radius-sm);
-  box-shadow: var(--shadow-panel);
-  font-size: var(--fs-sm);
-  line-height: var(--lh-snug);
-}
-
-.solve-progress-copy {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-}
-
-.solve-progress-copy > span,
-.solve-progress-copy > small {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--color-text-muted);
-  font-size: var(--fs-xs);
-}
-
-.solve-progress-overlay .progress {
-  grid-column: 1 / -1;
-  grid-row: 2;
-  margin: 0;
-}
-
-.solve-progress-overlay > button {
-  grid-column: 2;
-  grid-row: 1;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-1);
 }
 
 .validation-metric-grid article .validation-metric-tolerance.outside {

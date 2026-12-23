@@ -2,8 +2,8 @@ import { useMemo } from "react";
 import type { DisplayModel, Project, Study } from "@openfea/schema";
 import { bodyIdForFace } from "../../modelBodies";
 import { isStructuralStudy } from "../../safetyFactorBasis";
+import { doAnswerAction } from "../../state/answerActions";
 import { playbackCacheLabel } from "../../state/playbackController";
-import { applyQualityRemedy } from "../../state/qualityRemedy";
 import { namedSelectionManager } from "../../state/selectionActions";
 import { shallowEqual } from "../../state/store";
 import { useWorkspace, useWorkspaceState, type Workspace } from "../../state/workspace";
@@ -54,19 +54,18 @@ function panelData({ select }: Workspace): (state: WorkspaceState) => Omit<Panel
       resultFields: eligible ? select.resultFieldsForUi(state) : NO_FIELDS,
       resultsOutdated: outdated,
       resultControlsBusy: exports.capturing,
+      answer: select.answer(state),
+      answerActions: select.panelActions(state),
       safetyFactorBasis: isStructuralStudy(studyOf(state)) ? select.safetyFactorBasis(state) : undefined,
       resultVariants: data?.variantRefs,
       activeResultVariantId: data?.activeVariantId,
-      resultCases: select.cases(state),
       resultProbes: select.resolvedProbes(state),
       resultProbeLimitReached: viewer.probeLimitReached,
       runProgress: select.runProgress(state),
-      runError: select.runError(state),
-      runTiming: run.timing,
       solveElapsedMs: sessionOf(state)?.elapsedMs ?? null,
       reportBusy: exports.report.busy,
       reportError: exports.report.error,
-      reportDisabled: isSolverRunning(state) || mesh.convergence !== null || outdated,
+      reportDisabled: select.reportDisabled(state),
       pngExportBusy: exports.png.busy,
       pngExportError: exports.png.error,
       htmlExportBusy: exports.html.busy,
@@ -93,9 +92,6 @@ function panelData({ select }: Workspace): (state: WorkspaceState) => Omit<Panel
       convergenceProgress: mesh.convergence?.progress ?? "",
       canCancelSimulation: isSolverRunning(state),
       resultsPending: state.run.active?.studyId === state.document.activeStudyId,
-      canRunSimulation: select.canRun(state),
-      missingRunItems: select.missingRunItems(state),
-      runReadiness: select.readiness(state),
       naturalFrequencies: select.naturalFrequencies(state),
       resultFrameIndex: playback.frameIndex,
       resultFramePosition: select.visualFramePosition(state),
@@ -121,6 +117,10 @@ function panelHandlers(workspace: Workspace): Omit<PanelHandlers, "onSampleModel
     onSaveCustomMaterial: documents.saveCustomMaterial,
     onDeleteCustomMaterial: documents.deleteCustomMaterial,
     onSafetyFactorBasisChange: documents.setSafetyFactorBasis,
+    onGoalChange: documents.setGoal,
+    onAcceptPoint: documents.acceptPoint,
+    onWithdrawAcceptance: documents.withdrawAcceptance,
+    onAnswerAction: (action) => doAnswerAction(workspace, action),
     onAddSupport: documents.addSupport,
     onUpdateSupport: documents.updateSupport,
     onRemoveSupport: documents.removeSupport,
@@ -132,7 +132,6 @@ function panelHandlers(workspace: Workspace): Omit<PanelHandlers, "onSampleModel
     onConnectionPairChange: selection.setConnectionPair,
     onConnectTouchingFaces: documents.connectTouchingFaces,
     onMeshSizingChange: documents.setMeshSizing,
-    onQualityRemedy: (remedy) => applyQualityRemedy(workspace, remedy),
     onMeshLocalSizingChange: documents.setMeshLocalSizing,
     onUpdateSolverSettings: documents.updateSolverSettings,
     onChangeStudyType: documents.createStudyFromActive,

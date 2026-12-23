@@ -52,7 +52,7 @@ export function SafetyFactorBasisControl({ basis, unitSystem, onChange }: {
   return (
     <>
       <label className="field">
-        <span>Divide by</span>
+        <span>Measured against</span>
         <select
           aria-label="Safety factor basis"
           value={draftStrength}
@@ -87,7 +87,7 @@ export function SafetyFactorBasisControl({ basis, unitSystem, onChange }: {
       {draftStrength === "allowable" && !allowableValid && <p className="panel-warning" role="alert">{typedAllowable.ok || typedAllowable.empty ? `Enter a positive allowable stress in ${unit}.` : typedAllowable.error}</p>}
       {basis.fallbackReason && <p className="panel-warning" role="status">{basis.fallbackReason}</p>}
       {unavailable.map((option) => (
-        <small key={option.strength} className="safety-basis-unavailable">{`${option.label}: ${option.reason}`}</small>
+        <p key={option.strength} className="muted">{`${option.label}: ${option.reason}`}</p>
       ))}
       <p className="muted">Re-scales the stored safety factor from the solved von Mises stress. The solve and the stress results do not change.</p>
     </>

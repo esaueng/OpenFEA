@@ -92,7 +92,7 @@ export function createMeshController(runtime: WorkspaceRuntime, services: MeshSe
       convergenceAbort = abort;
       const setProgress = (progress: string) => store.update((current) => (current.mesh.convergence ? patchSlice(current, "mesh", { convergence: { studyId: study.id, progress } }) : current));
       store.update((current) => withMessage(
-        patchSlice(current, "mesh", { convergence: { studyId: study.id, progress: "Preparing coarse convergence mesh." } }),
+        patchSlice(patchSlice(current, "notices", { failed: null }), "mesh", { convergence: { studyId: study.id, progress: "Mesh 1 of 3: meshing." } }),
         "Starting static mesh-convergence study (coarse → medium → fine)."
       ));
       try {
@@ -115,9 +115,12 @@ export function createMeshController(runtime: WorkspaceRuntime, services: MeshSe
           return withMessage({ ...current, document }, `Mesh-convergence study complete. ${convergenceHeadline(record)}. Working mesh and active results were unchanged.`);
         });
       } catch (error) {
-        say(runtime, abort.signal.aborted
-          ? "Mesh-convergence study cancelled. No record was saved; the working mesh and active results were unchanged."
-          : `Mesh-convergence study failed: ${error instanceof Error ? error.message : String(error)}`);
+        if (abort.signal.aborted) {
+          say(runtime, "Mesh-convergence study cancelled. No record was saved; the working mesh and active results were unchanged.");
+        } else {
+          const message = error instanceof Error ? error.message : String(error);
+          store.update((current) => withMessage(patchSlice(current, "notices", { failed: { title: "The check with finer meshes failed", message }, dismissedKey: null }), `Mesh-convergence study failed: ${message}`));
+        }
       } finally {
         if (convergenceAbort === abort) convergenceAbort = null;
         store.update((current) => patchSlice(current, "mesh", { convergence: null }));

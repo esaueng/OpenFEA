@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent, type SyntheticEvent } from "react";
 import { flushSync } from "react-dom";
-import { ChevronDown, Clock } from "lucide-react";
+import { ChevronDown, X } from "lucide-react";
 import type { NumberLimits } from "@openfea/study-core";
 import { useFocusTrap } from "../../hooks/useFocusTrap";
 import { formatDeformationFactor, isDeformationFactor, type DeformationScaleMode } from "../../resultDeformation";
@@ -29,7 +29,7 @@ const VIEW_MENU = 4;
 function ResultControls() {
   const workspace = useWorkspace();
   const { runs, viewer } = workspace;
-  const { quantities, cases, activeCaseId, bentShape, drawnFactor, resultMode, stressComponent, showDeformed, showElementEdges, hidden, busy, outdated, singleKeys } = useWorkspaceState(useMemo(() => barData(workspace), [workspace]), shallowEqual);
+  const { quantities, cases, activeCaseId, bentShape, drawnFactor, resultMode, stressComponent, showDeformed, showElementEdges, hidden, busy, singleKeys } = useWorkspaceState(useMemo(() => barData(workspace), [workspace]), shallowEqual);
   const [scaleOpen, setScaleOpen] = useState(false);
 
   const shown = quantities.find((quantity) => quantity.resultMode === resultMode && (quantity.stressComponent ?? stressComponent) === stressComponent) ?? quantities[0];
@@ -37,7 +37,7 @@ function ResultControls() {
   const bent = bentShape === "available" && showDeformed;
   const scaleLabel = drawnFactor === null ? "Scale" : `× ${formatDeformationFactor(drawnFactor)}`;
   const lastStep = VIEW_MENU + Math.max(0, cases.length - 1);
-  const { ref, step, keepFocus } = useFittingStep(lastStep, JSON.stringify([shown?.id, cases, activeCaseId, bent && scaleLabel, hidden, outdated]));
+  const { ref, step, keepFocus } = useFittingStep(lastStep, JSON.stringify([shown?.id, cases, activeCaseId, bent && scaleLabel, hidden]));
   const { inBar, inMenu } = placedCases(cases, activeCase, cases.length - Math.max(0, step - VIEW_MENU));
   // The scale of the bent shape can outlast the button that opened it.
   useEffect(() => { if (!scaleOpen) keepFocus.restore(); }, [keepFocus, scaleOpen]);
@@ -63,7 +63,7 @@ function ResultControls() {
   const caseItems = () => inMenu.map((item): PopupMenuItem => ({
     id: item.id,
     label: item.name,
-    detail: caseWords(item),
+    detail: caseWords(item) || undefined,
     role: "menuitemradio",
     checked: item === activeCase,
     run: () => showCase(item.id)
@@ -78,9 +78,10 @@ function ResultControls() {
     // Without a tab beside it, the button stands for the shown case. With one, the worst has a tab too.
     const alone = !inBar.length;
     const note = alone ? worstNote(cases, activeCase!) : null;
-    const label = alone ? `Load case: ${activeCase!.name}` : `${inMenu.length} more load cases`;
+    const label = alone ? [`Load case: ${activeCase!.name}`, note, activeCase!.missed && "misses the goal"].filter(Boolean).join(", ") : `${inMenu.length} more load cases`;
     return (
-      <MenuButton className="result-bar-menu" label={note ? `${label}, ${note}` : label} menuLabel="Load case" items={caseItems} disabled={busy}>
+      <MenuButton className="result-bar-menu" label={label} menuLabel="Load case" items={caseItems} disabled={busy}>
+        {alone && activeCase!.missed ? <X className="missed" size={13} aria-hidden="true" /> : null}
         {alone ? <CaseName name={activeCase!.name} /> : <span>+{inMenu.length}</span>}
         {note ? <small>{note}</small> : null}
         <ChevronDown size={14} aria-hidden="true" />
@@ -102,7 +103,8 @@ function ResultControls() {
             {inBar.map((item) => {
               const words = [item.name, caseWords(item)].filter(Boolean).join(": ");
               return (
-                <button key={item.id} type="button" aria-pressed={item === activeCase} aria-label={words} title={words} disabled={busy} onClick={() => showCase(item.id)}>
+                <button key={item.id} className={item.missed ? "missed" : undefined} type="button" aria-pressed={item === activeCase} aria-label={words} title={words} disabled={busy} onClick={() => showCase(item.id)}>
+                  {item.missed ? <X size={13} aria-hidden="true" /> : null}
                   <CaseName name={item.name} />
                   {figures(item) ? <small>{figures(item)}</small> : null}
                 </button>
@@ -111,7 +113,6 @@ function ResultControls() {
             {inMenu.length ? caseMenu() : null}
           </div>
         ) : null}
-        {outdated ? <span className="result-bar-outdated" title="The study changed since this run. Run the simulation again to update."><Clock size={14} aria-hidden="true" /><span>Outdated</span></span> : null}
         <div className="result-bar-end" role="group" aria-label="How the part is drawn">
           {hidden ? <button type="button" disabled={busy} onClick={() => showResult("results")}>Show the result</button> : step >= VIEW_MENU ? (
             <MenuButton className="result-bar-menu" label="View: bent shape, mesh, hide" menuLabel="View" items={viewItems} disabled={busy}>
@@ -148,7 +149,6 @@ function barData({ select }: Workspace) {
     bentShape: select.bentShape(state),
     hidden: state.viewer.viewMode !== "results",
     busy: state.exports.capturing,
-    outdated: Boolean(select.resultsOutdatedBy(state)),
     singleKeys: state.preferences.singleKeyShortcuts,
     drawnFactor: drawnFactorOf(state, select),
     resultMode: state.viewer.resultMode,
@@ -166,8 +166,8 @@ function drawnFactorOf(state: WorkspaceState, select: Workspace["select"]): numb
   return mode === "true_scale" ? 1 : mode.factor;
 }
 
-function caseWords({ safetyFactor, worst }: ResultCase): string | undefined {
-  return safetyFactor && `Safety factor ${safetyFactor}${worst ? ", the worst" : ""}`;
+function caseWords({ safetyFactor, worst, missed }: ResultCase): string {
+  return [safetyFactor && `Safety factor ${safetyFactor}`, worst && "the worst", missed && "misses the goal"].filter(Boolean).join(", ");
 }
 
 function worstNote(cases: readonly ResultCase[], { worst }: ResultCase): string | null {
@@ -185,7 +185,7 @@ function CaseName({ name }: { name: string }) {
 function placedCases(cases: readonly ResultCase[], active: ResultCase | undefined, room: number): { inBar: readonly ResultCase[]; inMenu: readonly ResultCase[] } {
   if (room >= cases.length) return { inBar: cases, inMenu: [] };
   if (room < 2) return { inBar: [], inMenu: cases };
-  const rank = (item: ResultCase) => (item === active ? 0 : item.worst ? 1 : 2);
+  const rank = (item: ResultCase) => (item === active ? 0 : item.worst ? 1 : item.missed ? 2 : 3);
   const first = new Set([...cases].sort((left, right) => rank(left) - rank(right)).slice(0, room));
   return { inBar: cases.filter((item) => first.has(item)), inMenu: cases.filter((item) => !first.has(item)) };
 }

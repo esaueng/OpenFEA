@@ -3,9 +3,9 @@
 - [Start](#start)
 - [The workspace](#the-workspace)
 - [Choose an analysis](#choose-an-analysis)
-- [Set up a study](#set-up-a-study): [geometry](#geometry), [material](#material), [supports](#supports), [loads](#loads), [connections](#connections), [mesh](#mesh), [solver settings](#solver-settings)
+- [Set up a study](#set-up-a-study): [geometry](#geometry), [material](#material), [supports](#supports), [loads](#loads), [connections](#connections), [mesh](#mesh), [solver settings](#solver-settings), [goal](#goal)
 - [Run](#run)
-- [Results](#results): [how far to trust them](#how-far-to-trust-them), [safety factor](#safety-factor), [run history](#run-history)
+- [Results](#results): [the answer](#the-answer), [how far to trust them](#how-far-to-trust-them), [safety factor](#safety-factor), [run history](#run-history)
 - [Reports and exports](#reports-and-exports)
 - [Size limits](#size-limits)
 - [Where projects are kept](#where-projects-are-kept)
@@ -48,6 +48,10 @@ the project that is still open.
 
 ## The workspace
 
+**The answer strip** above the part says where the open study stands: what is
+still missing, how far a run is, and after a run the [answer](#the-answer). The
+button beside it is always the next thing to do.
+
 **The outline** on the left lists the project: its geometry, its studies, and
 everything in the open study with its value and state. Click a row to open it on
 the right. A row that needs something says so, and so do the rows above it.
@@ -63,8 +67,8 @@ cancel it. A value that cannot be used keeps its form open and says why.
 - Right-click a row, or use its ⋯ button, for what you can do with it.
 - Arrow keys walk through the outline, Enter opens, F2 renames a study, Delete
   removes.
-- **Next: …** at the bottom of the right panel follows the outline from top to
-  bottom, for people who prefer to be led.
+- **Next: …** at the bottom of the right panel opens the section below, from the
+  top of the outline to the bottom. The answer strip names what is missing.
 - On narrow screens the outline opens as a drawer.
 
 **Search** (Ctrl K, ⌘K on macOS) finds every command, section, load and support
@@ -73,6 +77,7 @@ by name.
 | Key | Action |
 | - | - |
 | Ctrl/⌘ K | Search commands |
+| Ctrl/⌘ Enter | Run simulation, also from a field |
 | Ctrl/⌘ S | Save the project to a file |
 | Ctrl/⌘ Z, Shift Ctrl/⌘ Z | Undo, redo |
 | H | Fit the part in the view |
@@ -224,7 +229,7 @@ needs at least one of the two.
   opposite ones squeeze the hole instead of cancelling.
 - Half of a symmetric part may carry a bearing load along its symmetry plane.
   Give it half the force and put a symmetry support on the plane. The pressure
-  also pushes away from the plane. **Result quality** and the report say how
+  also pushes away from the plane. **Can it be trusted?** and the report say how
   much.
 - A remote force is placed in the project's length unit along the global axes,
   measured from the origin of the CAD file, or from the lowest corner of a
@@ -316,8 +321,9 @@ It uses the presets without your typed or local sizes, and does not change the
 study's mesh or results. The check counts for that load case only, not for a
 combination or the envelope, and it is out of date once anything but the mesh
 changes: a load, a support, a material and its properties, the geometry, a
-connection or a solver setting. A run passes when its own displacement and peak
-stress are both that close to the estimates.
+connection or a solver setting. The [answer](#the-answer) goes by the last two
+meshes: they agree when the largest movement differs by no more than 2% and the
+stress it judges by no more than 5%, and the run is that close to the finest one.
 
 ### Solver settings
 
@@ -340,18 +346,68 @@ A nonlinear study takes longer, solves every case and combination on its own,
 and its results cannot be scaled: twice the load no longer gives twice the
 result.
 
+### Goal
+
+A static study is held against what you ask of the part:
+
+- **Safety factor**, the least you accept anywhere. A study starts with 2.
+- **Largest movement**, if there is a limit.
+- **Measured against**, the strength the factor divides: see
+  [safety factor](#safety-factor).
+
+**Ask for nothing** gives the figures without a yes or no. The goal can change
+at any time: it is one undo step, and the results stay current.
+
 ## Run
 
-**Run simulation** is in the top bar. When something is missing, the list says
-what it is and links to it. While a run is going, the button shows the progress
-and stops it. A run that is stopped or fails leaves the last results in place.
+**Run simulation** is in the answer strip above the part. When something is
+missing, the strip names it instead and leads to it. While a run is going it
+shows the phase and the progress, and **Stop** ends it. A run that is stopped or
+fails leaves the last results in place, and the strip says why it failed and
+where to look.
 
-Edits after a run mark its results **outdated** instead of removing them. Undo
-the edit and they are current again.
+Edits after a run mark its results **outdated** instead of removing them. The
+strip says which edit it was. Undo it and they are current again.
 
 ## Results
 
-Each analysis opens on its answer.
+### The answer
+
+For a static study the strip answers the goal, over all load cases and
+combinations:
+
+| Answer | Means |
+| - | - |
+| **Yes** | Every goal is met, the forces balance, the equations are solved, finer meshes agree, and no place is open |
+| **Probably** | Every goal is met on this mesh and nothing speaks against it, but one thing is not shown yet. The strip names it and offers it, for example **Check with finer meshes** |
+| **No** | A goal is missed. The strip names the value and the load case |
+| **Undecided** | The goal is met elsewhere, but one place has no settled stress, or the mesh is too coarse to tell |
+
+Two places can stay open. Stress at a **sharp inside corner** grows without
+limit with finer meshes, so its value says nothing about the real part. Stress at
+the **edge of a held face** can do the same. The stress near an open place is
+left out, the answer says how much room the rest has, and the panel offers:
+
+- **Use a part with fillets**, with the radius the real part has. This is the
+  way to a clear answer.
+- **Accept…** with your reason, when you know that the place does not matter.
+  The answer then says that it holds with 1 point you accepted, and the report
+  states the reason. **Take it back** opens the place again, and so does any
+  change of the setup.
+
+With ten times the safety factor you ask for, an open place no longer stands in
+the way. An estimate or a preview says **about** how much, never yes or no. The
+other analyses state their result in the strip without a goal.
+
+In the panel, the table under **Goal** has what is asked against what was found,
+where, and in which load case. **Load multiplier to the goal** says how many
+times larger the loads can be until the goal is only just met. It is also given
+as a force when all forces push the same way. Of a temperature, multiply the
+difference from the stress-free temperature, not the temperature itself: with
+20 °C stress-free, 30 °C and a factor of 3 become 50 °C. It is scaled from the
+result, so confirm it with a run.
+
+### What each analysis shows
 
 | Analysis | Shows |
 | - | - |
@@ -372,8 +428,9 @@ The bar over the part says what you see and changes it:
 - **Load cases.** With several cases, each has a tab, and so has each
   combination and the **Envelope**: the highest stress at each node over all of
   them, and the case it came from. A tab shows the lowest safety factor of its
-  case where there is room, and the lowest of all is marked **worst**. The panel
-  names the case its figures belong to, and the worst one.
+  case where there is room, and the lowest of all is marked **worst**. A case
+  that misses the goal is red with a cross. The panel names the case its figures
+  belong to.
 - **Bent** draws the part as it moves, enlarged by the factor beside it. Click
   the factor to change it. **Automatic** makes the movement visible, **True
   scale** draws it as far as it really moves, **Factor** takes your own number.
@@ -389,9 +446,10 @@ The shown case and the worst one stay in the bar the longest.
 At the view you also find:
 
 - **Colour scale.** **This result** ends the scale at the lowest and highest
-  value shown. For von Mises stress you can end it at the strength the safety
-  factor divides by instead, such as **Yield strength 276 MPa**. Parts over the
-  limit are then magenta, and two results can be compared by colour. The scale
+  value shown. For von Mises stress you can end it at the goal instead, the
+  strength divided by the safety factor you ask for, such as **Goal 138 MPa**.
+  Where no factor is asked, it is the strength itself. Parts over the limit are
+  then magenta, and two results can be compared by colour. The scale
   still shows averaged values, so judge the part by the safety factor: where
   only the peak in one element is over the limit, the scale and the marker on
   the part say so. The strength is not offered where bodies have different ones,
@@ -414,28 +472,28 @@ At the view you also find:
   no room is left out until you turn or enlarge the view.
 - **Section** cuts the part open and shows the result inside the material on the
   same colours. Its stress is averaged at the nodes, like the surface colours,
-  so it stays below the peak in the headline. A hatched cut has no result to
+  so it stays below the highest stress in the panel. A hatched cut has no result to
   show: while an animation plays, for older results, and for very large runs
   that keep only their peak frame.
 - **Probes.** Click the part to read a value, on its surface and not on a cut.
 
 ### How far to trust them
 
-**Result quality** under the headline gives a measured value, a verdict and what
-to do about it, for element type and count, badly shaped elements, balance of
-forces or heat, the solver's residual, how much neighbouring elements disagree
-at the stress peak, mesh convergence, and whether the peak sits at a support
-edge or a sharp inside corner, where the theory has no finite stress. It also
-compares the largest displacement with the size of the part: every solve assumes
-small displacements, so past 5% of the longest side take the numbers as
-approximate, and past 10% do not rely on them. When the solver had to assume
-something about a load, such as half of a symmetric part under a bearing load,
-it says what. Dynamic runs add time steps per period; modal runs add the share
-of the mass the modes cover. The safety-factor statement is withdrawn while one
-of these is a concern. When a finer mesh would help, a button under the list
-makes one and solves again. It does not help a peak at a support edge or a sharp
-inside corner: model the real fillet, or judge the part by the stress a few
-elements away.
+**Can it be trusted?** in the panel gives a measured value for each check, and
+opens to what it means and what to do about it: element type and count, badly
+shaped elements, balance of forces or heat, the solver's residual, how much
+neighbouring elements disagree at the stress peak, and finer meshes. The checks
+that passed are folded away. It also compares the largest displacement with the
+size of the part: every solve assumes small displacements, so past 5% of the
+longest side take the numbers as approximate, and past 10% do not rely on them.
+When the solver had to assume something about a load, such as half of a symmetric
+part under a bearing load, it says what. Dynamic runs add time steps per period;
+modal runs add the share of the mass the modes cover. Analyses without a goal
+also say whether the peak sits at a support edge or a sharp inside corner, and
+withdraw their safety-factor statement while one of the checks is a concern.
+
+A finer mesh does not help a peak at a support edge or a sharp inside corner:
+model the real fillet, or judge the part by the stress a few elements away.
 
 **Compare the solver with known answers** in the Project menu lists published
 and closed-form cases. **Run live** solves one of them on your computer and shows
@@ -444,23 +502,16 @@ the reference, the tolerance and the measured error.
 ### Safety factor
 
 The safety factor is a strength divided by the highest von Mises stress in any
-element. **Safety factor** chooses the strength: the yield strength (the
-default), the ultimate strength, or an allowable stress you type. Changing it
-rescales the stored result and never solves again. Every headline, legend,
-report and export names the basis.
+element. **Measured against** chooses the strength: the yield strength (the
+default), the ultimate strength, or an allowable stress you type. A static study
+has it under **Goal**, the others in their results. Changing it rescales the
+stored result and never solves again. Every report and export names the basis.
 
 - No library material lists an ultimate strength, so that choice needs a
   material of your own that has one.
 - A part whose bodies have different materials or print settings stays on yield.
-  The verdict then names the body with the lowest factor, which need not be the
+  The result then names the body with the lowest factor, which need not be the
   one with the highest stress.
-- **Load for a target safety factor** says how far the loads can grow until the
-  safety factor falls to the value you type. It is a force when all forces push
-  the same way. Where they push against each other, or a temperature or an
-  imposed displacement also stresses the part, it is a factor for every load and
-  imposed displacement. Of a temperature, multiply the difference from the
-  stress-free temperature, not the temperature itself: with 20 °C stress-free,
-  30 °C and a factor of 3 become 50 °C.
 
 ### Run history
 
@@ -473,10 +524,12 @@ history is saved in the project file, and undo does not remove it.
 
 ## Reports and exports
 
-- **Download report** builds a PDF with the setup, mesh, solver record, figures,
-  result-quality checks and the mesh-convergence check of the load case. The
-  figures show the whole part with the loads and supports of that case, even
-  while **Section** cuts it open on screen.
+- **Download report** in the answer strip, or **PDF report** under **Export**,
+  builds a PDF with the answer, the goal, the open places and the reasons you
+  accepted them for, the setup, mesh, solver record, figures, result checks and
+  the mesh-convergence check of the load case. The figures show the whole part
+  with the loads and supports of that case, even while **Section** cuts it open
+  on screen.
 - **Offline HTML** is one file with the solved surface and its values that a
   colleague can open without OpenFEA.
 - **CSV and VTU** hold the raw values of the state you are looking at (one case,

@@ -1,7 +1,6 @@
 /* Step panel extracted from RightPanel.tsx: file move only, no behavior change.
    Shared contracts live in ./RightPanelProps; panels never import each other. */
 import { useMemo, useState } from "react";
-import "../../styles/result-quality.css";
 
 import { AlertTriangle, Eye, Grid3X3, ScanLine, Wrench, X } from "lucide-react";
 

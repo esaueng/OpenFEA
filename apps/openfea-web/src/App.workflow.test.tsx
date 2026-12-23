@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { DisplayFace, Study } from "@openfea/schema";
+import type { DisplayFace, SolveRecord, Study } from "@openfea/schema";
 import { IDBFactory } from "fake-indexeddb";
 import "fake-indexeddb/auto";
 import { StrictMode } from "react";
@@ -77,7 +77,8 @@ function addStudy(name: RegExp, { copy = true } = {}) {
   expect(screen.queryByRole("dialog", { name: "New study" })).toBeNull();
 }
 
-const runButton = () => within(screen.getByRole("banner")).getByRole<HTMLButtonElement>("button", { name: "Run simulation" });
+const strip = () => within(screen.getByRole("region", { name: "Answer" }));
+const runButton = () => strip().getByRole<HTMLButtonElement>("button", { name: /^Run (simulation|again)$/ });
 const face = (id: string): DisplayFace => sample.displayModel.faces.find((item) => item.id === id)!;
 const statusBar = () => document.querySelector("footer")!.textContent;
 
@@ -97,6 +98,20 @@ async function finishRun(maxStress = 3, results = staticResults) {
   await saveLocalRunResults(runId, results(runId, maxStress));
   await act(async () => { await solver.emit({ type: "complete", message: "Simulation complete.", elapsedMs: 900 }); });
   await waitFor(() => expect(openItem()).toBe("Results"));
+}
+
+/** Results of a solve that tells apart where the stress is, in MPa. */
+function solvedStress(runId: string, stresses: { corner?: number; rest: number }, meshTooCoarse = false): LocalResultBundle {
+  const bundle = computedResults(runId);
+  const peak = (stress: number) => ({ stress, safetyFactor: 276 / stress, pointMm: [0, 0, 0] as [number, number, number] });
+  const maxStress = Math.max(...Object.values(stresses));
+  const solveRecord: SolveRecord = {
+    version: 1,
+    mesh: { elementType: "Tet10", nodes: 2_000, elements: 900, totalDofs: 6_000, freeDofs: 5_900 },
+    equations: { residual: 1e-10, residualKind: "relative_residual", equilibriumError: 1e-10 },
+    stress: { elementPeak: maxStress, regions: { ...(stresses.corner ? { corner: { ...peak(stresses.corner), bandMm: 5, ...(meshTooCoarse ? { meshTooCoarse } : {}) } } : {}), rest: peak(stresses.rest) } }
+  };
+  return { ...bundle, summary: { ...bundle.summary, maxStress, safetyFactor: 276 / maxStress, solveRecord } as LocalResultBundle["summary"] };
 }
 
 async function solveSample() {
@@ -388,22 +403,27 @@ describe("running", () => {
   test("a blocked run says what is missing, also to assistive technology", async () => {
     await openSample();
     removeLoad();
-    expect(runButton().disabled).toBe(true);
-    const reason = document.getElementById(runButton().getAttribute("aria-describedby")!)!;
-    expect(reason.textContent).toMatch(/^Run is blocked\. Complete before running: .*load/i);
+    goTo("Material");
+    expect(strip().getByRole("status").textContent).toMatch(/^Not ready to run\. .*load/i);
+    expect(strip().queryByRole("button", { name: /^Run/ })).toBeNull();
+    fireEvent.keyDown(document.body, { key: "Enter", ctrlKey: true });
+    expect(statusBar()).toMatch(/load/i);
+    expect(solver.calls).toHaveLength(0);
+    fireEvent.click(strip().getByRole("button", { name: "Go to Loads" }));
+    expect(openItem()).toBe("Loads");
   });
 
-  test("the run button shows the progress and stops the run", async () => {
+  test("Ctrl+Enter runs from a field too, and the strip shows the progress and stops the run", async () => {
     await openSample();
-    await generateMesh();
-    await startRun();
+    goTo("Loads");
+    fireEvent.keyDown(screen.getByRole("textbox", { name: /^Force/ }), { key: "Enter", ctrlKey: true });
+    await waitFor(() => expect(solver.isListening()).toBe(true));
     await act(async () => { await solver.emit({ type: "progress", progress: 42, message: "Solving." }); });
-    // The progress floats over the viewer whichever step is open.
+    // The strip shows it whichever step is open.
     goTo("Material");
     expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("42");
-    const stop = within(screen.getByRole("banner")).getByRole("button", { name: "Stop simulation: 42% complete" });
-    expect(stop.textContent).toContain("Stop 42%");
-    fireEvent.click(stop);
+    expect(strip().getByRole("status").textContent).toBe("Running. Solving.");
+    fireEvent.click(strip().getByRole("button", { name: "Stop" }));
     await waitFor(() => expect(solver.cancelled).toHaveLength(1));
     expect(runButton().disabled).toBe(false);
   });
@@ -424,16 +444,18 @@ describe("running", () => {
     expect(viewerProps().surfaceMesh?.id).toBe("surface");
   });
 
-  test("Run gives the main place to the report until the study changes", async () => {
+  test("the main button is Run, then the next step of the answer, then Run again", async () => {
+    const main = () => [...document.querySelectorAll(".workspace button.primary")].map((button) => button.textContent);
     await openSample();
-    expect(runButton().className).toContain("primary");
-    await generateMesh();
+    goTo("Mesh");
+    expect(main()).toEqual(["Run simulation"]);
     await startRun();
-    await finishRun();
-    expect(runButton().className).toContain("secondary");
-    expect(screen.getByRole("button", { name: "Download report" }).className).toContain("primary");
-    removeLoad();
-    expect(runButton().className).toContain("primary");
+    await finishRun(3, (runId) => solvedStress(runId, { rest: 60 }));
+    expect(main()).toEqual(["Check with finer meshes"]);
+    goTo("Mesh");
+    fireEvent.change(screen.getByRole("textbox", { name: "Element size" }), { target: { value: "6" } });
+    fireEvent.blur(screen.getByRole("textbox", { name: "Element size" }));
+    expect(main()).toEqual(["Run again"]);
   });
 });
 
@@ -882,7 +904,7 @@ describe("a new entry that is still being set up", () => {
     expect(notice.textContent).toContain("The new load was not added before the run started. To include it, press Add load and run again.");
     fireEvent.click(within(notice.parentElement!).getByRole("button", { name: /Dismiss/ }));
     expect(screen.queryByText("Not part of this run")).toBeNull();
-    fireEvent.click(within(screen.getByRole("banner")).getByRole("button", { name: /^Stop simulation/ }));
+    fireEvent.click(strip().getByRole("button", { name: "Stop" }));
 
     // Dismissing it was about that run, not about the next one.
     await startRun();
@@ -1162,46 +1184,62 @@ describe("a new entry that is still being set up", () => {
   });
 });
 
-describe("the first thing to do about a result", () => {
-  const coarsely = (runId: string): LocalResultBundle => {
-    const bundle = computedResults(runId);
-    const mesh = { elementType: "Tet10", elements: 900, nodes: 2_000, flaggedElements: 0 };
-    return { ...bundle, summary: { ...bundle.summary, solveRecord: { mesh, equations: {}, stress: { elementPeak: 3, nodalAverageAtPeak: 2, peakSite: "elsewhere" } } } as unknown as LocalResultBundle["summary"] };
-  };
+describe("the next step of the answer", () => {
+  /** The highest stress is at a sharp corner whose elements are larger than the wall is thick. */
+  const coarsely = (runId: string) => solvedStress(runId, { corner: 180, rest: 60 }, true);
+  const mainButton = () => document.querySelector<HTMLButtonElement>(".answer-actions .primary")!;
 
   test("is one button: a finer mesh, solved again", async () => {
     await openSample();
     await startRun();
     await finishRun(3, coarsely);
-    fireEvent.click(screen.getByRole("button", { name: "Run again with the fine mesh" }));
+    expect(strip().getByRole("status").textContent).toMatch(/^Undecided\. Safety factor 4\.6 away from the sharp corner, asked 2\.$/);
+    expect(mainButton().textContent).toBe("Run with the fine mesh");
+    fireEvent.click(mainButton());
     await waitFor(() => expect(solver.calls).toHaveLength(2));
     expect(solver.calls[1]!.study.meshSettings.preset).toBe("fine");
     await finishRun(3, coarsely);
-    expect(await screen.findByRole("button", { name: "Run again with the ultra mesh" })).toBeTruthy();
-    // For results that no longer belong to the study, the run button is the thing to press.
-    removeLoad();
+    expect(mainButton().textContent).toBe("Run with the ultra mesh");
+    // Results that no longer belong to the study offer nothing but a new run.
+    goTo("L1");
+    fireEvent.change(screen.getByRole("textbox", { name: "Force" }), { target: { value: "2500" } });
     goTo("Results");
-    expect(screen.queryByRole("button", { name: /Run again with/ })).toBeNull();
+    expect(strip().getAllByRole("button").map((button) => button.textContent)).toEqual(["Run again"]);
   });
 
-  test("can be started only when the run button can, and changes nothing before that", async () => {
-    let checking = 0;
-    defaultWorkspaceServices.runMeshConvergence = () => { checking += 1; return new Promise(() => {}); };
+  test("a check with finer meshes shows how far it is, and Stop ends it", async () => {
+    const checks: Array<{ signal: AbortSignal; caseId: string }> = [];
+    defaultWorkspaceServices.runMeshConvergence = (_study, caseId, _probe, _model, options) => {
+      checks.push({ signal: options.signal!, caseId });
+      return new Promise((_resolve, reject) => options.signal!.addEventListener("abort", () => reject(new DOMException("Stopped", "AbortError"))));
+    };
     await openSample();
-    await generateMesh();
     await startRun();
-    await finishRun(3, coarsely);
-    const again = () => screen.getByRole<HTMLButtonElement>("button", { name: "Run again with the fine mesh" });
-    expect(again().disabled).toBe(false);
-    goTo("Mesh");
-    fireEvent.click(screen.getByRole("button", { name: "Check convergence" }));
-    await waitFor(() => expect(checking).toBe(1));
-    goTo("Results");
-    expect(runButton().disabled).toBe(true);
-    expect(again().disabled).toBe(true);
-    fireEvent.click(again());
+    await finishRun(3, (runId) => solvedStress(runId, { rest: 60 }));
+    fireEvent.click(strip().getByRole("button", { name: "Check with finer meshes" }));
+    await waitFor(() => expect(checks).toHaveLength(1));
+    expect(strip().getByRole("status").textContent).toBe("Checking with finer meshes. Mesh 1 of 3: meshing.");
     expect(viewerProps().resultsStale).toBe(false);
-    expect(item("Mesh").getAttribute("aria-label")).toContain("Medium · 557 nodes, complete");
+    fireEvent.click(strip().getByRole("button", { name: "Stop" }));
+    expect(checks[0]!.signal.aborted).toBe(true);
+    await waitFor(() => expect(strip().getByRole("button", { name: "Check with finer meshes" })).toBeTruthy());
+  });
+
+  test("an open point is accepted with a reason, which counts until it is taken back", async () => {
+    await openSample();
+    await startRun();
+    await finishRun(3, (runId) => solvedStress(runId, { corner: 180, rest: 60 }));
+    const accept = screen.getByText("Accept…", { selector: "summary" }).closest("details")!;
+    accept.open = true;
+    const reason = within(accept).getByRole("textbox", { name: "Why does the stress there not matter?" });
+    fireEvent.change(reason, { target: { value: "The real part has a radius of 3 mm." } });
+    fireEvent.click(within(accept).getByRole("button", { name: "Accept this point" }));
+    expect(strip().getByRole("status").textContent).toMatch(/^Probably\. With 1 point you accepted\. /);
+    expect(screen.getByText(/The real part has a radius of 3 mm\./)).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Take it back" })));
+    fireEvent.click(screen.getByRole("button", { name: "Take it back" }));
+    expect(strip().getByRole("status").textContent).toMatch(/^Undecided\./);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByText("Accept…", { selector: "summary" })));
   });
 });
 
@@ -1212,7 +1250,7 @@ describe("results after an edit", () => {
     goTo("Results");
     expect(viewerProps()).toMatchObject({ resultsEligible: true, resultsStale: true });
     expect(statusBar()).toContain("Results outdated");
-    expect(within(document.querySelector<HTMLElement>(".viewer-column")!).getByText("Results outdated")).toBeTruthy();
+    expect(strip().getByText(/The part still shows the last run\./)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Undo last change" }));
     expect(viewerProps().resultsStale).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "Redo last change" }));
@@ -1253,8 +1291,11 @@ describe("studies", () => {
     addStudy(/^Modal/, { copy: false });
     expect(openItem()).toBe("Material");
     expect(item("Modal Analysis").getAttribute("aria-label")).toContain("2 to complete");
-    expect(runButton().disabled).toBe(true);
-    fireEvent.click(screen.getByRole("button", { name: "Next: add a support" }));
+    // Its place is open already, so the strip has no button that goes there.
+    expect(strip().getByRole("status").textContent).toBe("Not ready to run. Choose a material.");
+    expect(strip().getByText("1 more to complete.")).toBeTruthy();
+    expect(strip().queryByRole("button")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /^Next: supports/ }));
     expect(openItem()).toBe("Supports");
   });
 });

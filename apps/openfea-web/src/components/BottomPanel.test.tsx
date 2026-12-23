@@ -186,6 +186,7 @@ describe("BottomPanel", () => {
   test("defines the active workspace shortcuts shown in the tips drawer", () => {
     expect(WORKSPACE_SHORTCUT_GUIDE).toEqual([
       { keys: ["Ctrl/Cmd", "K"], label: "Search commands" },
+      { keys: ["Ctrl/Cmd", "Enter"], label: "Run simulation" },
       { keys: ["N"], label: "Next section" },
       { keys: ["H"], label: "Fit view / home view" },
       { keys: ["1"], label: "Results: show stress" },

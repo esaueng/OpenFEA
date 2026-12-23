@@ -5,6 +5,7 @@ import { studyOf } from "./workspaceState";
 
 export interface ShortcutActions {
   openCommands: () => void;
+  run: () => void;
   saveToFile: () => void;
   undo: () => void;
   redo: () => void;
@@ -35,6 +36,9 @@ export function listenForShortcuts({ store }: WorkspaceRuntime, actions: Shortcu
       if (key === "s") {
         event.preventDefault();
         actions.saveToFile();
+      } else if (key === "enter" && !state.navigation.homeRequested && !inDialog) {
+        event.preventDefault();
+        actions.run();
       } else if (key === "k" && !state.navigation.homeRequested && !inDialog) {
         event.preventDefault();
         actions.openCommands();

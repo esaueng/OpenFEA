@@ -6,6 +6,7 @@ import { availableStressComponents } from "../resultSelection";
 import { rebaseSafetyFactorSummary } from "../safetyFactorBasis";
 import { formatResultNumber } from "../unitDisplay";
 import type { ResultMode, StressComponent } from "../workspaceViewTypes";
+import type { JudgedCase } from "./answer";
 import type { ResultData } from "./resultSession";
 
 export const REPORT_CAPTURE_BUSY_TITLE = "Preparing report figures; the view switches briefly.";
@@ -66,25 +67,31 @@ export interface ResultCase {
   /** Missing where the case is not in memory or has no safety factor, and for an envelope, which repeats the worst. */
   safetyFactor?: string;
   worst: boolean;
+  /** Whether it misses the goal. */
+  missed: boolean;
 }
 
 /** `basisFactor` re-bases the stored safety factors to the study's choice. */
-export function resultCases({ variants, variantRefs }: Pick<ResultData, "variants" | "variantRefs">, basisFactor: number): ResultCase[] {
+export function resultCases({ variants, variantRefs }: Pick<ResultData, "variants" | "variantRefs">, basisFactor: number, judged: readonly JudgedCase[] = []): ResultCase[] {
   if (variantRefs.length < 2) return [];
   const cases = variantRefs.map(({ id, name, kind }) => {
     const held = variants.find((variant) => variant.id === id);
     const summary = held && rebaseSafetyFactorSummary(held.summary, basisFactor);
-    const factor = summary && isStructuralResultSummary(summary) && summary.safetyFactor > 0 ? summary.safetyFactor : Number.POSITIVE_INFINITY;
-    return { id, name: kind === "envelope" && !/envelope/i.test(name) ? `${name} · envelope` : name, isEnvelope: kind === "envelope", held: Boolean(held), factor };
+    const own = summary && isStructuralResultSummary(summary) && summary.safetyFactor > 0 ? summary.safetyFactor : Number.POSITIVE_INFINITY;
+    // Where the study has a goal, its answer leaves out the places whose stress has no value.
+    const answered = judged.find((item) => item.variantId === id);
+    const factor = answered ? answered.safetyFactor ?? Number.POSITIVE_INFINITY : own;
+    return { id, missed: answered?.missed ?? false, name: kind === "envelope" && !/envelope/i.test(name) ? `${name} · envelope` : name, isEnvelope: kind === "envelope", held: Boolean(held), factor };
   });
   // A case that is not in memory could be lower still.
   const compared = cases.filter(({ isEnvelope }) => !isEnvelope);
   const lowest = compared.every(({ held }) => held) ? Math.min(...compared.map(({ factor }) => factor)) : Number.POSITIVE_INFINITY;
   const worst = compared.find(({ factor }) => Number.isFinite(factor) && factor === lowest);
-  return cases.map(({ id, name, factor, isEnvelope }) => ({
+  return cases.map(({ id, name, factor, isEnvelope, missed }) => ({
     id,
     name,
     ...(Number.isFinite(factor) && !isEnvelope ? { safetyFactor: formatResultNumber(factor) } : {}),
-    worst: id === worst?.id
+    worst: id === worst?.id,
+    missed
   }));
 }

@@ -1,6 +1,6 @@
 import type { BucklingSolverSettings, CustomMaterial, DynamicSolverSettings, GeometryReference, HarmonicSolverSettings, ModalSolverSettings, NamedSelection, ResultFieldType, Study, StudyType, SupportedStudyType } from "@openfea/schema";
 import type { Physics } from "./boundaryDefinition";
-import { STUDY_STEPS, type StudyStep } from "./studySteps";
+import { STEPS_WITHOUT_GOAL, STUDY_STEPS, type StudyStep } from "./studySteps";
 import { STUDY_TYPE_LABELS } from "./studyTypeLabels";
 import {
   diagnostic,
@@ -91,7 +91,7 @@ export const STUDY_TYPES: { [K in StudyType]: StudyTypeDefinition<K> } = {
     ...STUDY_TYPE_LABELS.linear_buckling,
     studyPhrase: "a buckling study",
     physics: "structural",
-    steps: STUDY_STEPS,
+    steps: STEPS_WITHOUT_GOAL,
     usesLoads: true,
     // One reference load: the answer is the factor on all of it.
     usesLoadCases: false,
@@ -110,7 +110,7 @@ export const STUDY_TYPES: { [K in StudyType]: StudyTypeDefinition<K> } = {
     ...STUDY_TYPE_LABELS.harmonic_response,
     studyPhrase: "a frequency response study",
     physics: "structural",
-    steps: STUDY_STEPS,
+    steps: STEPS_WITHOUT_GOAL,
     usesLoads: true,
     // Every load swings together at the same frequency.
     usesLoadCases: false,
@@ -130,7 +130,7 @@ export const STUDY_TYPES: { [K in StudyType]: StudyTypeDefinition<K> } = {
     ...STUDY_TYPE_LABELS.dynamic_structural,
     studyPhrase: "a dynamic study",
     physics: "structural",
-    steps: STUDY_STEPS,
+    steps: STEPS_WITHOUT_GOAL,
     usesLoads: true,
     usesLoadCases: true,
     usesLoadCombinations: false,
@@ -156,7 +156,7 @@ export const STUDY_TYPES: { [K in StudyType]: StudyTypeDefinition<K> } = {
     ...STUDY_TYPE_LABELS.modal_analysis,
     studyPhrase: "a modal study",
     physics: "structural",
-    steps: STUDY_STEPS.filter((step) => step !== "loads"),
+    steps: STEPS_WITHOUT_GOAL.filter((step) => step !== "loads"),
     // Frequencies depend on stiffness and mass alone. Loads kept from another
     // study type stay in the file and are ignored.
     usesLoads: false,
@@ -177,7 +177,7 @@ export const STUDY_TYPES: { [K in StudyType]: StudyTypeDefinition<K> } = {
     ...STUDY_TYPE_LABELS.steady_state_thermal,
     studyPhrase: "a thermal study",
     physics: "thermal",
-    steps: STUDY_STEPS,
+    steps: STEPS_WITHOUT_GOAL,
     usesLoads: true,
     usesLoadCases: false,
     usesLoadCombinations: false,
@@ -195,7 +195,7 @@ export const STUDY_TYPES: { [K in StudyType]: StudyTypeDefinition<K> } = {
     ...STUDY_TYPE_LABELS.unsupported,
     studyPhrase: "this study",
     physics: null,
-    steps: STUDY_STEPS,
+    steps: STEPS_WITHOUT_GOAL,
     usesLoads: true,
     usesLoadCases: false,
     usesLoadCombinations: false,

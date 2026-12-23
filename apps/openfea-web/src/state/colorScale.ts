@@ -9,7 +9,7 @@ export interface ResultColorScaleControl {
   setting: ResultColorScaleSetting;
   /** What the ends of the scale follow. */
   range: "typed" | "limit" | "result";
-  /** Where the scale can end at what the material takes. The label has its value: "Yield strength 250 MPa". */
+  /** Where the scale can end at what is allowed. The label has its value: "Goal 138 MPa". */
   limit: { name: string; label: string } | null;
   /** Why the scale does not end at the limit, although that was chosen. */
   limitMissing: string | null;
@@ -43,7 +43,7 @@ export function resultColorScaleFor(input: {
   /** The automatic range of `field` in the solver's units. */
   automaticRange: { min: number; max: number };
   setting: ResultColorScaleSetting;
-  /** What the material can take, or why that is not known; it only applies to von Mises stress. */
+  /** The stress that is allowed, or why that is not known; it only applies to von Mises stress. */
   limit: StressLimit | { missing: string } | null;
   scaleToLimit: boolean;
   /** Units of the converted field on screen. */

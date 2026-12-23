@@ -1,10 +1,10 @@
 import { describe, expect, test } from "vitest";
 import { trySolveOpenFeaCoreStudy } from "@openfea/core-adapter/solve";
-import { assessResultFailure, estimateAllowableLoadForSafetyFactor } from "@openfea/schema";
+import { assessResultFailure } from "@openfea/schema";
 import type { BucklingResultSummary, Load, StructuralResultSummary, Study } from "@openfea/schema";
 import { createLocalSampleProject } from "./localProjectFactory";
 import { bucklingSummary, harmonicSummary, nonlinearDetails, nonlinearSummary } from "./newAnalysisFixtures";
-import { assessBuckling, assessStructuralResult, reactionIsAppliedLoad, scaledLoads } from "./resultAssessment";
+import { assessBuckling, assessStructuralResult, loadMultiplier, reactionIsAppliedLoad, scaledLoads } from "./resultAssessment";
 import { YIELD_SAFETY_FACTOR_BASIS } from "./safetyFactorBasis";
 
 const { strength } = YIELD_SAFETY_FACTOR_BASIS;
@@ -92,7 +92,8 @@ describe("a load multiplier for a part that is heated too", () => {
       if (!outcome.ok) throw new Error(outcome.reason);
       return outcome.result.summary as StructuralResultSummary;
     };
-    const { loadScale } = estimateAllowableLoadForSafetyFactor(solve(study), 1.5);
+    const first = solve(study);
+    const loadScale = loadMultiplier({ summary: first, displayModel, fields: [], study, goals: [{ quantity: "safety_factor", value: first.safetyFactor, limit: 1.5 }] })!;
     expect(loadScale).toBeGreaterThan(2);
     expect(solve(scaled(study, loadScale, byRise(loadScale))).safetyFactor).toBeCloseTo(1.5, 2);
     expect(solve(scaled(study, loadScale, byReading(loadScale))).safetyFactor).toBeLessThan(1);
@@ -114,6 +115,19 @@ describe("a load multiplier for a part that is heated too", () => {
     const loadFactor = lowest(study);
     expect(lowest(scaled(study, loadFactor, byRise(loadFactor)))).toBeCloseTo(1, 3);
     expect(lowest(scaled(study, loadFactor, byReading(loadFactor)))).toBeLessThan(0.95);
+  });
+
+  test("a load multiplier goes as far as the first goal allows, and to the strength without one", async () => {
+    const { project, displayModel } = await createLocalSampleProject("cantilever", "static_stress");
+    const summary: StructuralResultSummary = { maxStress: 46, maxStressUnits: "MPa", maxDisplacement: 0.1, maxDisplacementUnits: "mm", safetyFactor: 6, reactionForce: 500, reactionForceUnits: "N", provenance: { kind: "opencae_core_fea", solver: "opencae-core-sparse-tet", meshSource: "actual_volume_mesh", resultSource: "computed", units: "mm-N-s-MPa" } };
+    const of = (goals?: Parameters<typeof loadMultiplier>[0]["goals"], patch: Partial<StructuralResultSummary> = {}) => loadMultiplier({ summary: { ...summary, ...patch }, displayModel, fields: [], study: project.studies[0]!, goals });
+    const factor = { quantity: "safety_factor" as const, value: 6, limit: 2 };
+    expect(of()).toBe(6);
+    expect(of([factor])).toBe(3);
+    expect(of([factor, { quantity: "movement", value: 0.1, limit: 0.2 }])).toBe(2);
+    // Nothing to reach, and stress that does not grow with the load.
+    expect(of([])).toBeNull();
+    expect(of([factor], { nonlinear: nonlinearDetails })).toBeNull();
   });
 
   test("names everything the stress is in proportion to", () => {

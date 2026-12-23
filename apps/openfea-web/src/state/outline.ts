@@ -1,4 +1,4 @@
-import type { Constraint, CustomMaterial, DisplayModel, Load, Project, Study } from "@openfea/schema";
+import type { Constraint, CustomMaterial, DisplayModel, Load, Project, Study, StudyGoal } from "@openfea/schema";
 import { CONNECTION_DEFINITIONS, CONNECTION_TYPES, CONSTRAINT_DEFINITIONS, LOAD_DEFINITIONS, STUDY_TYPES, type StudyDiagnostic, type StudyTerms } from "@openfea/study-core";
 import { materialCatalog } from "@openfea/materials";
 import { sampleOptionFor } from "../components/sampleOptions";
@@ -6,15 +6,17 @@ import type { SampleModelId } from "../lib/api";
 import { isSampleProject } from "../modelPanelState";
 import { studyDiagnostics, studyHasGeneratedMesh } from "../runReadiness";
 import { loadDisplayLabels, supportDisplayLabels } from "../supportLabels";
-import { formatDisplayNumber, storedLoadValue, type UnitSystem } from "../unitDisplay";
+import { formatDisplayNumber, formatLength, storedLoadValue, type UnitSystem } from "../unitDisplay";
+import { goalOf, type Answer, type AnswerKind } from "./answer";
 import { resultsCameWithFile, type ResultSession, type ResultSessions } from "./resultSession";
 import { stepLabel, visibleSteps, type StepId } from "./steps";
 
 /**
  * `todo` is something still to add, `problem` something present but wrong.
+ * `probable`, `missed` and `undecided` are answers to the goal, so they leave nothing to complete.
  * `none` carries no mark: nothing is wrong and nothing is expected yet.
  */
-export type OutlineStatus = "done" | "todo" | "problem" | "outdated" | "busy" | "none";
+export type OutlineStatus = "done" | "todo" | "problem" | "probable" | "missed" | "undecided" | "outdated" | "busy" | "none";
 export type EntryKind = "support" | "load";
 
 export type OutlineTarget =
@@ -47,6 +49,8 @@ export interface OutlineInput {
   meshing: { studyId: string } | null;
   runFailure: { studyId: string; message: string } | null;
   meshFailure: { studyId: string; message: string } | null;
+  /** What the open study says of its goal. */
+  answer: Answer | null;
 }
 
 type SectionRow = OutlineRow & { level: 2 };
@@ -110,6 +114,7 @@ function studySections(input: OutlineInput, study: Study): Array<{ row: SectionR
     connections: () => ({ row: section(study, "connections", problemStatus(messages("connections"), study.contacts.length ? "done" : "none"), connectionsDetail(study)), entries: [] }),
     mesh: () => ({ row: meshRow(input, study), entries: [] }),
     run: () => ({ row: section(study, "run", problemStatus([...messages("run"), ...messages("model")], "none"), solverDetail(study)), entries: [] }),
+    goal: () => ({ row: goalRow(input, study), entries: [] }),
     results: () => ({ row: resultsRow(input, study), entries: [] })
   };
   return visibleSteps(study, input.bodyIds?.length ?? 1).flatMap((step) => builders[step]() ?? []);
@@ -176,6 +181,26 @@ function resultsRow({ results, running, runFailure }: OutlineInput, study: Study
   return section(study, "results", { status: "done" }, resultsCameWithFile(session) ? "From file" : "Current");
 }
 
+const GOAL_STATES: Partial<Record<AnswerKind, RowState>> = {
+  yes: { status: "done", note: "Met" },
+  probably: { status: "probable", note: "Probably met" },
+  undecided: { status: "undecided", note: "Undecided" },
+  no: { status: "missed", note: "Missed" }
+};
+
+function goalRow({ answer, unitSystem }: OutlineInput, study: Study): SectionRow {
+  const asked = goalText(goalOf(study), unitSystem, true);
+  return section(study, "goal", (asked && answer && GOAL_STATES[answer.kind]) || { status: "none", note: asked ? "Open" : "The results give figures only." }, asked ?? "Nothing asked");
+}
+
+/** What is asked, as a value; null when nothing is. `short` fits both in a row of the outline. */
+export function goalText({ safetyFactor, maxDisplacementMm }: StudyGoal, unitSystem: UnitSystem, short = false): string | null {
+  const factor = safetyFactor === undefined ? null : formatDisplayNumber(safetyFactor);
+  const movement = maxDisplacementMm === undefined ? null : formatLength(maxDisplacementMm, "mm", unitSystem);
+  if (factor && movement) return short ? `Factor ${factor}, ${movement}` : `Safety factor ${factor}, movement ${movement}`;
+  return factor ? `Safety factor ${factor}` : movement && `Movement ${movement}`;
+}
+
 function entryRows(kind: EntryKind, study: Study, unitSystem: UnitSystem, diagnostics: readonly StudyDiagnostic[]): OutlineRow[] {
   const context = { unitSystem, formatNumber: formatDisplayNumber };
   const row = (entry: Constraint | Load, name: string, value: string): OutlineRow => ({
@@ -202,23 +227,31 @@ function inStoredUnit(load: Load): Load {
 
 const SETUP_ORDER: readonly StepId[] = ["model", "material", "supports", "loads", "connections", "mesh", "run"];
 
+/** The first thing the study still lacks, in the order it is set up. */
+export function firstMissing(rows: readonly OutlineRow[], study: Study): { step: StepId; phrase: string; problem?: string; others: number } | null {
+  const unmet = SETUP_ORDER.filter((step) => ["todo", "problem"].includes(sectionRow(rows, step)?.status ?? "none"));
+  const [step] = unmet;
+  if (!step) return null;
+  const { status, note } = sectionRow(rows, step)!;
+  return { step, phrase: missingPhrase(step, status, STUDY_TYPES[study.type].terms), ...(status === "problem" && note ? { problem: note } : {}), others: unmet.length - 1 };
+}
+
 export interface NextSection {
   step: StepId;
   label: string;
-  /** Whether the run waits for it. */
-  missing: boolean;
 }
 
-/** What the inspector's footer offers: the first thing the study still lacks, or else the section after this one. */
+/** The section after the open one, which the inspector's footer offers. Results come once there are some. */
 export function nextSection(rows: readonly OutlineRow[], study: Study, activeStep: StepId): NextSection | null {
-  const { terms } = STUDY_TYPES[study.type];
-  const section = (step: StepId) => rows.find((row) => row.target.kind === "step" && row.target.step === step);
-  const unmet = SETUP_ORDER.find((step) => step !== activeStep && ["todo", "problem"].includes(section(step)?.status ?? "none"));
-  if (unmet) return { step: unmet, label: missingPhrase(unmet, section(unmet)!.status, terms), missing: true };
   const steps = STUDY_TYPES[study.type].steps;
-  const following = steps.slice(steps.indexOf(activeStep) + 1).find((step) => section(step));
-  if (!following || (following === "results" && ["none", "busy"].includes(section("results")?.status ?? "none"))) return null;
-  return { step: following, label: (section(following)?.label ?? following).toLowerCase(), missing: false };
+  const step = steps.slice(steps.indexOf(activeStep) + 1).find((candidate) => sectionRow(rows, candidate));
+  const row = step && sectionRow(rows, step);
+  if (!row || (step === "results" && ["none", "busy"].includes(row.status))) return null;
+  return { step, label: row.label.toLowerCase() };
+}
+
+function sectionRow(rows: readonly OutlineRow[], step: StepId): OutlineRow | undefined {
+  return rows.find(({ target }) => target.kind === "step" && target.step === step);
 }
 
 function missingPhrase(step: StepId, status: OutlineStatus, terms: StudyTerms): string {
@@ -230,7 +263,6 @@ function missingPhrase(step: StepId, status: OutlineStatus, terms: StudyTerms): 
     case "loads": return adding ? `add a ${terms.load}` : `check the ${terms.loads}`;
     case "connections": return "check the connections";
     case "mesh": return "check the mesh";
-    case "run": return "check the solver settings";
-    case "results": return "results";
+    default: return "check the solver settings";
   }
 }

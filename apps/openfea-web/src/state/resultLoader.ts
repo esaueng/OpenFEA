@@ -63,7 +63,7 @@ export function createResultLoader({ store }: WorkspaceRuntime, sources: ResultS
         }).catch((error: unknown) => {
           if (cancelled) return;
           const message = errorMessage(error, "Could not read the stored simulation results.");
-          store.update((state) => withMessage(patchSlice(state, "run", { failure: { studyId, message } }), message));
+          store.update((state) => withMessage(patchSlice(state, "run", { failure: { studyId, title: "The stored results could not be opened", message } }), message));
         });
         return () => {
           // A finished run or another project replaced these results. Leaving

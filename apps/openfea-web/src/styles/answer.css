@@ -1,0 +1,148 @@
+/* The answer strip above the part and the panel. */
+
+.answer-strip {
+  position: relative;
+  grid-column: 1 / -1;
+  min-width: 0;
+  min-height: 68px;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-5);
+  padding: var(--sp-25) var(--sp-4);
+  background: var(--color-surface);
+  border-bottom: var(--border-thin);
+}
+
+.with-outline > .answer-strip {
+  grid-column: 2 / -1;
+}
+
+.answer-text {
+  min-width: 0;
+  flex: 1;
+}
+
+.answer-sentence,
+.answer-reason {
+  margin: 0;
+  overflow-wrap: break-word;
+}
+
+.answer-sentence {
+  color: var(--color-text);
+  font-size: var(--fs-xl);
+  font-weight: var(--fw-medium);
+  line-height: var(--lh-tight);
+  font-variant-numeric: tabular-nums;
+}
+
+.answer-sentence strong {
+  font-weight: var(--fw-semibold);
+}
+
+.answer-sentence svg {
+  display: inline;
+  margin-right: var(--sp-15);
+  vertical-align: -2px;
+}
+
+.answer-strip:is([data-sign="met"], [data-sign="probable"]) strong {
+  color: var(--color-success);
+}
+
+.answer-strip:is([data-sign="undecided"], [data-sign="missing"], [data-sign="outdated"]) strong {
+  color: var(--color-warning);
+}
+
+.answer-strip:is([data-sign="missed"], [data-sign="problem"]) strong {
+  color: var(--color-error);
+}
+
+.answer-reason {
+  margin-top: 2px;
+  color: var(--color-text-muted);
+  font-size: var(--fs-base);
+  line-height: var(--lh-tight);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Two lines at most; the result panel has all of it. A failure has no other place, so it is never cut. */
+.answer-strip:not([data-sign="problem"], [data-sign="missing"]) .answer-reason {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.answer-actions {
+  flex: none;
+  display: flex;
+  gap: var(--sp-2);
+}
+
+.answer-actions button {
+  min-height: var(--control-h-lg);
+  padding: 0 var(--sp-4);
+  white-space: nowrap;
+}
+
+.answer-progress {
+  position: absolute;
+  right: 0;
+  bottom: -1px;
+  left: 0;
+  height: 2px;
+  background: var(--color-surface-2);
+}
+
+.answer-progress span {
+  height: 100%;
+  display: block;
+  background: var(--color-text);
+  transition: width 200ms linear;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .answer-progress span {
+    transition: none;
+  }
+}
+
+/* The page scrolls here, so the strip stays under the top bar. */
+@media (max-width: 980px) {
+  .answer-strip {
+    position: sticky;
+    z-index: var(--z-sticky-strip);
+    top: var(--topbar-h);
+  }
+}
+
+@media (max-width: 640px) {
+  .answer-strip {
+    min-height: 0;
+    flex-wrap: wrap;
+    padding: var(--sp-2) var(--sp-3);
+  }
+
+  .answer-text {
+    flex: 1 1 200px;
+  }
+
+  .answer-sentence {
+    font-size: var(--fs-lg);
+  }
+
+  .answer-strip:not([data-sign="problem"], [data-sign="missing"]) .answer-reason:not(.is-progress) {
+    display: none;
+  }
+
+  .answer-actions {
+    flex: 0 1 auto;
+  }
+}
+
+@media (max-width: 640px), (pointer: coarse) {
+  .answer-actions button {
+    min-height: var(--control-h-touch);
+  }
+}

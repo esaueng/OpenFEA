@@ -1,19 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { validateStudy } from "@openfea/study-core";
 import { StudySchema, type DisplayModel, type Project, type Study } from "@openfea/schema";
-import { MESH_BUILT_ON_RUN_NOTE, blockingReadinessItems, geometryBlockers, readinessForStudy, readinessItemStep, readinessItemText, studyHasGeneratedMesh } from "./runReadiness";
-
-describe("readinessItemStep", () => {
-  test("links each fixable readiness row to the step that resolves it", () => {
-    expect(readinessItemStep("Material assigned")).toBe("material");
-    expect(readinessItemStep("Support added")).toBe("supports");
-    expect(readinessItemStep("Load added")).toBe("loads");
-    expect(readinessItemStep("Mesh generated")).toBe("mesh");
-    // Resolved on the Run step itself: no link.
-    expect(readinessItemStep("Run settings valid")).toBeNull();
-    expect(readinessItemStep("Study valid")).toBeNull();
-  });
-});
+import { MESH_BUILT_ON_RUN_NOTE, blockingReadinessItems, geometryBlockers, readinessForStudy, readinessItemText, studyHasGeneratedMesh } from "./runReadiness";
 
 const readyStaticStudy: Study = {
   id: "study-1",
@@ -275,13 +263,11 @@ describe("geometry that cannot be meshed", () => {
   const step = (status: string, message?: string) => ({ geometryFiles: [{ metadata: { source: "local-upload", stepGeometry: { status, message } } }] }) as unknown as Project;
   const preview = { visualMesh: { format: "stl" } } as unknown as DisplayModel;
 
-  test("blocks the run with the reason, and links to the Model step", () => {
+  test("blocks the run with the reason", () => {
     const [open] = geometryBlockers(step("invalid", "The file has 3 open edges."), null, unmeshed);
     expect(open).toMatchObject({ label: "Closed STEP solid", done: false, blockers: ["The file has 3 open edges."] });
-    expect(readinessItemStep(open!.label)).toBe("model");
     const [mesh] = geometryBlockers(null, preview, unmeshed);
     expect(mesh?.blockers[0]).toContain("Import STEP to simulate.");
-    expect(readinessItemStep(mesh!.label)).toBe("model");
   });
 
   test("a sound solid, or a part that has a mesh, blocks nothing", () => {

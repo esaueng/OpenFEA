@@ -11,7 +11,7 @@ import { isCancelledSolveError, LocalSolveError, startLocalSolve } from "../work
 import { deleteLocalRunVariantResults, loadLocalRunResults, loadLocalRunVariantResult, saveLocalRunResults, saveLocalRunVariantResult } from "./localResultsStore";
 import { cancelWasmMeshing, canMeshStudyOnDemand, formatBudgetCoarseningNote, generateWasmMeshForStudy, type WasmMeshPhaseProgress } from "./wasmMeshing";
 import { coreMeshStatisticsForStudy, structuredBlockGrid, geometrySourceForStudy, hasActualCoreVolumeMesh, isComplexGeometry, openFeaCoreEligibility, thermalSourceOf, OPENFEA_CORE_MESH_REQUIRED_REASON } from "@openfea/core-adapter";
-import { runStaticMeshConvergence, type ConvergenceProbe, type ConvergenceSetup } from "../meshConvergence";
+import { CONVERGENCE_PRESETS, runStaticMeshConvergence, type ConvergenceProbe, type ConvergenceSetup } from "../meshConvergence";
 import { meshSettingsWithoutMesh } from "../meshLocalSizing";
 import { SUPPORTED_GEOMETRY_FORMAT_LABEL, isSupportedGeometryExtension } from "../geometryFormats";
 import {
@@ -539,7 +539,10 @@ export async function runMeshConvergence(
     displayModel,
     ...(probe ? { probe } : {}),
     ...(options.signal ? { signal: options.signal } : {}),
-    onProgress: (preset, phase) => options.onProgress?.(`${capitalizeWord(preset)} convergence rung: ${phase}.`),
+    onProgress: (preset, phase) => {
+      if (phase !== "mesh" && phase !== "solve") return;
+      options.onProgress?.(`Mesh ${CONVERGENCE_PRESETS.indexOf(preset) + 1} of ${CONVERGENCE_PRESETS.length}: ${phase === "mesh" ? "meshing" : "solving"}.`);
+    },
     prepareMesh: async (preset, isolatedStudy) => {
       // Convergence meshing is the only meshing allowed while the ladder runs,
       // so the global mesher cancel stops exactly this rung's mesh.
@@ -550,7 +553,7 @@ export async function runMeshConvergence(
         preset,
         isolatedStudy,
         displayModel,
-        options.onProgress,
+        undefined,
         undefined,
         { localOnly: true, allowEstimateFallback: true }
       ).finally(() => options.signal?.removeEventListener("abort", stopMeshing));
@@ -574,7 +577,7 @@ export async function runMeshConvergence(
       const runId = `run-convergence-${preset}-${randomUuid()}`;
       const handle = startLocalSolve(
         { runId, study: studyWithLocalBackend(isolatedStudy), sourceStudies: thermalSourceStudies(isolatedStudy, project.studies), displayModel, customMaterials: project.customMaterials },
-        (event) => options.onProgress?.(`${capitalizeWord(preset)} solve: ${event.phase}.`)
+        () => undefined
       );
       const stopSolve = () => handle.cancel();
       options.signal?.addEventListener("abort", stopSolve, { once: true });
@@ -838,9 +841,7 @@ function runSimulationLocally(study: Study, displayModel?: DisplayModel, options
   emitLocalRunEvent(record, {
     type: "state",
     progress: 0,
-    message: meshFirst
-      ? "OpenFEA Core run queued in browser: meshing geometry, then solving."
-      : dynamic ? "OpenFEA Core dynamic solve queued in browser." : "OpenFEA Core solve queued in browser."
+    message: meshFirst ? "The mesher is starting." : "The solver is starting."
   });
 
   const solveProgressOffset = meshFirst ? MESH_FIRST_SOLVE_PROGRESS_OFFSET : 0;
@@ -954,7 +955,7 @@ async function meshStudyForLocalRun(record: LocalRunRecord, study: Study, displa
   emitLocalRunEvent(record, {
     type: "progress",
     progress: 2,
-    message: "No stored volume mesh for this geometry — meshing in browser before solving."
+    message: "The part is meshed first."
   });
   let meshPhaseCount = 0;
   const geometry = geometrySourceForStudy(study, displayModel);
@@ -985,10 +986,6 @@ async function meshStudyForLocalRun(record: LocalRunRecord, study: Study, displa
 
 function finitePositiveNumber(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
-}
-
-function capitalizeWord(value: string): string {
-  return value.length ? `${value[0]!.toUpperCase()}${value.slice(1)}` : value;
 }
 
 function randomUuid(): string {

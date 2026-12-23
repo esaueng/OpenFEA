@@ -224,7 +224,7 @@ export function createExportController(runtime: WorkspaceRuntime, services: Expo
       });
     },
 
-    async generateReport(options?: { targetSafetyFactor?: number }): Promise<void> {
+    async generateReport(): Promise<void> {
       const state = store.getState();
       if (isSolverRunning(state)) return patchExport("report", { error: "Wait for the active solve to finish before generating a report." });
       const shown = exportable("report", "Run a simulation before generating a report.");
@@ -237,7 +237,7 @@ export function createExportController(runtime: WorkspaceRuntime, services: Expo
         const target = await services.prepareBlobSaveToDisk(suggestedName, { description: "PDF report", accept: { "application/pdf": [".pdf"] } });
         if (target === "cancelled") return null;
         const captures = await captureFigures(shown);
-        const reportData = buildReportData({ ...reportInput(shown, state, captures, generatedAt), targetSafetyFactor: options?.targetSafetyFactor });
+        const reportData = buildReportData(reportInput(shown, state, captures, generatedAt));
         const { renderReportPdf } = await import("../report/reportPdf");
         await target.save(await renderReportPdf(reportData));
         return `Exported ${suggestedName}.`;
@@ -263,6 +263,7 @@ export function createExportController(runtime: WorkspaceRuntime, services: Expo
       resultFields: select.basisFields(state),
       variant: data.variantRefs.find((variant) => variant.id === data.activeVariantId),
       safetyFactorBasis,
+      answer: select.answer(state),
       solverMeshSummary: data.solverMeshSummary,
       runTiming: session.elapsedMs === null ? null : { elapsedMs: session.elapsedMs },
       unitSystem: select.unitSystem(state),

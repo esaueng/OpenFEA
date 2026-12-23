@@ -49,6 +49,7 @@ export function trackStep(step: StepId): void {
     case "supports":
     case "loads":
     case "connections":
+    case "goal":
       return trackUsage("workflow_setup");
   }
 }

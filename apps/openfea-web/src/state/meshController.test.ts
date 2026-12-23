@@ -147,6 +147,16 @@ describe("mesh convergence", () => {
     expect(logOf({ store })[0]).toContain("the stale record was not attached");
   });
 
+  test("a check that fails says so over the view until the next one starts", async () => {
+    const { store, meshes, services, select } = await workspace();
+    services.runMeshConvergence.mockRejectedValueOnce(new Error("The fine mesh has no volume."));
+    await meshes.runConvergence("case-default", {} as never);
+    expect(select.notice(store.getState())).toMatchObject({ tone: "error", title: "The check with finer meshes failed", message: "The fine mesh has no volume." });
+    services.runMeshConvergence.mockReturnValue(new Promise(() => {}));
+    void meshes.runConvergence("case-default", {} as never);
+    expect(select.notice(store.getState())).toBeNull();
+  });
+
   test("it does not start while a simulation runs", async () => {
     const { store, meshes, services } = await workspace();
     store.update((state) => patchSlice(state, "run", { active: { studyId: activeStudyOf({ store }).id, runId: "run-1" } }));

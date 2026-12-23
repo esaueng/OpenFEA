@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { ConstraintSchema, DynamicSolverSettingsSchema, LoadSchema, MeshConvergenceRungSchema, StressRegionsSchema, StudySchema } from "./index";
+import { ConstraintSchema, DynamicSolverSettingsSchema, LoadSchema, MeshConvergenceRungSchema, SolveRecordSchema, StressRegionsSchema, StudySchema } from "./index";
 
 test("boundary schemas preserve arbitrary parameter records and strip unknown envelope fields", () => {
   const parameters = { value: 500, units: "N", direction: [0, 0, -1], enabled: false, metadata: { source: "user", optional: null } };
@@ -58,4 +58,7 @@ test("the stress regions of a solve and of a checked mesh are kept, and an unrea
   const rung = { requestedPreset: "fine", status: "failed", skipReason: "no mesh" };
   expect(MeshConvergenceRungSchema.parse({ ...rung, regions })).toEqual({ ...rung, regions });
   expect(MeshConvergenceRungSchema.parse({ ...rung, regions: { rest: { stress: -1 } } }).regions).toBeUndefined();
+  const solve = { version: 1, mesh: { elementType: "Tet10", nodes: 10, elements: 1, totalDofs: 30, freeDofs: 12 }, equations: {} };
+  expect(SolveRecordSchema.parse({ ...solve, stress: { elementPeak: 62.6, regions } }).stress).toEqual({ elementPeak: 62.6, regions });
+  expect(SolveRecordSchema.parse({ ...solve, stress: { elementPeak: 62.6, regions: { rest: { stress: -1 } } } }).stress!.elementPeak).toBe(62.6);
 });

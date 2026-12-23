@@ -39,8 +39,14 @@ describe("the load cases of a result", () => {
 
   test("have no worst while one of them is not in memory: it could be lower", () => {
     const held = cases(all.slice(1));
-    expect(held[0]).toEqual({ id: "Dead", name: "Dead", worst: false });
+    expect(held[0]).toEqual({ id: "Dead", name: "Dead", worst: false, missed: false });
     expect(held.some(({ worst }) => worst)).toBe(false);
+  });
+
+  test("take their safety factor, and whether they miss the goal, from the answer", () => {
+    const judged = [{ variantId: "Dead", safetyFactor: 92, missed: false }, { variantId: "Wind", safetyFactor: 1.2, missed: true }, { variantId: "Both", safetyFactor: 46, missed: false }];
+    const shown = resultCases({ variants: all, variantRefs: all.map(({ id, name, kind }) => ({ id, name, kind })) } as unknown as Pick<ResultData, "variants" | "variantRefs">, 1, judged);
+    expect(shown.map(({ safetyFactor, missed }) => [safetyFactor, missed])).toEqual([["92", false], ["1.2", true], ["46", false], [undefined, false]]);
   });
 
   test("are none for a single one", () => {

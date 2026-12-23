@@ -7,7 +7,6 @@ import { STUDY_TYPES } from "@openfea/study-core";
 import { RightPanel } from "../RightPanel";
 import { QuantityField, quantityFromText, quantityText } from "./QuantityField";
 import type { StepId } from "../../state/steps";
-import { readinessForStudy } from "../../runReadiness";
 import { assignedFaceTintsForStudy } from "../../assignedFaceTints";
 import { stepFaceLabelForUnits } from "../../stepFaceLabels";
 import { areaForUnits, formatArea, temperatureForUnits } from "../../unitDisplay";
@@ -77,7 +76,6 @@ function renderPanel(activeStep: StepId, overrides: Partial<Parameters<typeof Ri
       showDimensions={false}
       resultSummary={resultSummary}
       runProgress={0}
-      runTiming={null}
       sampleModel="bracket"
       sampleAnalysisType="static_stress"
       draftLoadType="force"
@@ -107,8 +105,6 @@ function renderPanel(activeStep: StepId, overrides: Partial<Parameters<typeof Ri
       onRemoveLoad={vi.fn()}
       onGenerateMesh={vi.fn()}
       onCancelMesh={vi.fn()}
-      canRunSimulation={false}
-      missingRunItems={[]}
       resultPlaybackPlaying={false}
       resultPlaybackFps={12}
       resultPlaybackReverseLoop={false}
@@ -116,7 +112,6 @@ function renderPanel(activeStep: StepId, overrides: Partial<Parameters<typeof Ri
       onResultPlaybackFpsChange={vi.fn()}
       onResultPlaybackReverseLoopChange={vi.fn()}
       onStepSelect={vi.fn()}
-      runReadiness={readinessForStudy(overrides.study ?? study)}
       {...overrides}
     />
   );

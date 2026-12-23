@@ -1,11 +1,12 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import type { StructuralResultSummary, Study, StudyGoal } from "@openfea/schema";
 import type { LocalResultBundle } from "../../projectFile";
 import { openDocument } from "../../state/projectDocument";
 import { resultSessionReducer } from "../../state/resultSession";
 import { runInputsSignature } from "../../state/runInputs";
-import { sampleProject, staticResults } from "../../state/testSupport";
+import { computedResults, sampleProject, staticResults } from "../../state/testSupport";
 import { createWorkspace, WorkspaceContext, type Workspace } from "../../state/workspace";
 import { patchSlice, studyOf, type ViewerState } from "../../state/workspaceState";
 import { ResultBar } from "./ResultBar";
@@ -22,8 +23,16 @@ function threeCases(): LocalResultBundle {
   return { ...staticResults("run-1"), variants: cases, variantRefs: cases.map(({ id, name, kind }) => ({ id, name, kind })), activeVariantId: "down" } as LocalResultBundle;
 }
 
-async function show(bundle = staticResults("run-1"), viewer: Partial<ViewerState> = {}) {
-  const { project, displayModel } = await sampleProject();
+/** The summary of a solve that says where its stress is. */
+function judged(summary: StructuralResultSummary, stress: number): StructuralResultSummary {
+  const { provenance } = computedResults("run-1").summary as StructuralResultSummary;
+  return { ...summary, provenance, solveRecord: { version: 1, mesh: { elementType: "Tet10", nodes: 1, elements: 1, totalDofs: 3, freeDofs: 3 }, equations: { residual: 0, residualKind: "relative_residual", equilibriumError: 0 }, stress: { elementPeak: stress, regions: { rest: { stress, safetyFactor: 276 / stress, pointMm: [0, 0, 0] } } } } };
+}
+
+async function show(bundle = staticResults("run-1"), viewer: Partial<ViewerState> = {}, goal?: StudyGoal) {
+  const sample = await sampleProject();
+  const { displayModel } = sample;
+  const project = { ...sample.project, studies: sample.project.studies.map((study) => ({ ...study, ...(goal ? { goal } : {}) }) as Study) };
   const workspace = createWorkspace();
   const { store } = workspace;
   store.update((state) => ({ ...patchSlice(state, "viewer", { viewMode: "results", ...viewer }), document: openDocument(project, displayModel), navigation: { homeRequested: false, activeStep: "results", openEntry: null } }));
@@ -73,6 +82,12 @@ describe("what the colors show", () => {
   });
 });
 
+/** Three cases with the stress of each part of the part, of which Side carries the most. */
+function judgedCases(): LocalResultBundle {
+  const solved = threeCases();
+  return { ...computedResults("run-1"), ...solved, summary: computedResults("run-1").summary, variants: solved.variants!.map((variant, index) => ({ ...variant, summary: judged(variant.summary as StructuralResultSummary, [3, 69, 6, 69][index]!) })) } as LocalResultBundle;
+}
+
 describe("load cases", () => {
   test("are tabs with their safety factor, the lowest marked as the worst", async () => {
     const { workspace } = await show(threeCases());
@@ -82,6 +97,13 @@ describe("load cases", () => {
     await act(async () => { fireEvent.click(cases()[2]!); });
     expect(workspace.select.resultData(workspace.store.getState())!.activeVariantId).toBe("wind");
     expect(cases()[2]!.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  test("a case that misses the goal has the sign of a miss and says so", async () => {
+    await show(judgedCases(), {}, { safetyFactor: 5 });
+    expect(cases().map((tab) => tab.className)).toEqual(["", "missed", "", ""]);
+    expect(cases()[1]!.querySelector("svg")).toBeTruthy();
+    expect(cases()[1]!.getAttribute("aria-label")).toBe("Side: Safety factor 4, the worst, misses the goal");
   });
 
   test("are not shown for one", async () => {
@@ -116,6 +138,12 @@ describe("load cases", () => {
     fireEvent.click(button(/^Load case/));
     await act(async () => { fireEvent.click(screen.getByRole("menuitemradio", { name: /^Side/ })); });
     expect(button("Load case: Side, the worst").textContent).toBe("Sidethe worst");
+  });
+
+  test("where only the shown one fits, a miss leaves room for its name", async () => {
+    roomFor(300);
+    await show(judgedCases(), {}, { safetyFactor: 100 });
+    expect(button("Load case: Down, not the worst, misses the goal").textContent).toBe("Downnot the worst");
   });
 
   test("keep the end of a name they shorten: it is what tells them apart", async () => {
@@ -254,11 +282,9 @@ test("everything is held while the figures of a report are captured", async () =
   expect(buttons.every((item) => item.disabled)).toBe(true);
 });
 
-test("an outdated result says so and can still be looked at", async () => {
+test("an outdated result can still be looked at", async () => {
   const { workspace, viewer } = await show();
-  expect(bar().queryByText("Outdated")).toBeNull();
   act(() => workspace.documents.removeLoad(studyOf(workspace.store.getState())!.loads[0]!.id));
-  expect(bar().getByText("Outdated")).toBeTruthy();
   fireEvent.click(button("Bent"));
   expect(viewer().showDeformed).toBe(true);
 });

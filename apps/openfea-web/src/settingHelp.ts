@@ -29,7 +29,6 @@ export type SettingHelpId =
   | "loadDirection"
   | "loadCases"
   | "meshQuality"
-  | "runReadiness"
   | "dynamicStartTime"
   | "dynamicEndTime"
   | "dynamicTimeStep"
@@ -54,7 +53,7 @@ export type SettingHelpId =
   | "loadSteps"
   | "contactOpening"
   | "contactFriction"
-  | "targetSafetyFactor"
+  | "goalSafetyFactor"
   | "safetyFactorBasis";
 
 export interface SettingHelp {
@@ -249,11 +248,6 @@ export const SETTING_HELP: Record<SettingHelpId, SettingHelp> = {
     body: "The mesh divides the part into small elements. Smaller ones follow the stress more closely and take longer to solve. A preset picks the element size for this part; type a size, the length of an element edge, to set it yourself. Around curves of a STEP part the last chosen preset still sets how many elements there are.",
     visual: "mesh"
   },
-  runReadiness: {
-    title: "Run readiness",
-    body: "Lists what the study still needs before it can run, such as a material, the supports or temperatures that hold it, or its loads. What is needed depends on the analysis type; a modal study needs no loads. Items that are in order are not listed. Each open item has a button that goes to where it is fixed.",
-    visual: "results"
-  },
   dynamicStartTime: {
     title: "Start time",
     body: "Sets when the dynamic simulation begins. It is usually zero unless you need the result timeline to start at a later physical time.",
@@ -284,9 +278,9 @@ export const SETTING_HELP: Record<SettingHelpId, SettingHelp> = {
     body: "Each finished run leaves its main figures, its mesh size and its setup in the project, for the last 20 runs of a study. Every run is compared with the one before it: how much each figure changed, and which settings differ. The colored fields are kept for the latest run only, so an earlier one cannot be shown on the model. Runs marked “from file” came with a project file, which can be changed outside OpenFEA. The mesh changes results too: when both the setup and the mesh changed, part of the difference can come from the mesh.",
     visual: "results"
   },
-  targetSafetyFactor: {
-    title: "Target safety factor",
-    body: "Reverse-checks the current result to estimate how far the loads can grow for the safety factor you want. Higher targets allow less load. It gives a force when all forces push the same way, and otherwise the factor that every load and imposed displacement can be multiplied by. For a temperature, multiply its difference from the stress-free temperature, not the temperature itself.",
+  goalSafetyFactor: {
+    title: "Safety factor asked for",
+    body: "How many times the strength has to be above the highest stress. With 2, the part takes twice the loads before it reaches its strength. The answer above the part says whether every load case has it.",
     visual: "results"
   },
   safetyFactorBasis: {

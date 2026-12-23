@@ -4,6 +4,7 @@ import { ModelPanel } from "./panels/ModelPanel";
 import { MaterialPanel } from "./panels/MaterialPanel";
 import { SupportsPanel, LoadsPanel } from "./panels/SupportsLoadsPanels";
 import { ConnectionsPanel } from "./panels/ConnectionsPanel";
+import { GoalPanel } from "./panels/GoalPanel";
 import { MeshPanel } from "./panels/MeshPanel";
 import { RunPanel } from "./panels/RunPanel";
 import { ResultsPanel } from "./panels/ResultsPanels";
@@ -29,9 +30,10 @@ export function RightPanel(props: RightPanelProps) {
           {props.activeStep === "connections" && <ConnectionsPanel {...props} />}
           {props.activeStep === "mesh" && <MeshPanel {...props} />}
           {props.activeStep === "run" && <RunPanel {...props} />}
+          {props.activeStep === "goal" && <GoalPanel {...props} />}
         </Fragment>
         {props.activeStep === "results" && <ResultsPanel {...props} footerSlot={footerSlot} />}
-        <PanelFooter next={next} ready={props.canRunSimulation} onNext={() => { if (next) onStepSelect(next.step); }} slotRef={props.activeStep === "results" ? setFooterSlot : undefined} />
+        <PanelFooter next={next} onNext={() => { if (next) onStepSelect(next.step); }} slotRef={props.activeStep === "results" ? setFooterSlot : undefined} />
       </aside>
     </OpenEditsContext>
   );

@@ -22,6 +22,7 @@ import {
   type ResultSummary,
   type RunVariantResult
 } from "@openfea/schema";
+import { STUDY_STEPS } from "@openfea/study-core";
 import { refreshSampleGeometry } from "./sampleGeometryMigration";
 import { buildLocalProjectFile, type EmbeddedModelFile, type LocalProjectFile, type LocalResultBundle, type StudyResultBundle } from "./projectFile";
 import { withReadVolume } from "./resultVolumeFile";
@@ -95,7 +96,6 @@ export interface AutosavedWorkspaceUiSnapshot {
   ui: WorkspaceUiSnapshot;
 }
 
-const STEPS: StepId[] = ["model", "material", "supports", "loads", "mesh", "run", "results"];
 const VIEW_MODES: ViewMode[] = ["model", "mesh", "results"];
 const RESULT_MODES: readonly ResultMode[] = RESULT_FIELD_TYPES;
 const STRESS_COMPONENTS: StressComponent[] = ["von_mises", "principal_max", "principal_min", "max_shear"];
@@ -498,7 +498,7 @@ function parseDeformationScaleMode(value: unknown): DeformationScaleMode {
 export function parseUiSnapshot(value: unknown): WorkspaceUiSnapshot | null {
   if (!isRecord(value)) return null;
   return normalizeUiRunState({
-    activeStep: readEnum(value.activeStep, STEPS, "model"),
+    activeStep: readEnum(value.activeStep, STUDY_STEPS, "model"),
     homeRequested: value.homeRequested === true,
     selectedFaceId: typeof value.selectedFaceId === "string" ? value.selectedFaceId : null,
     selectedLoadPoint: isVector3(value.selectedLoadPoint) ? value.selectedLoadPoint : null,
