@@ -71,6 +71,9 @@ type ModelSceneProps = Pick<CadViewerProps,
   bounds: THREE.Box3 | null;
   markerScale: number;
   onUploadedPreviewBounds: (bounds: THREE.Box3) => void;
+  /** Where the card of the picked faces stands. */
+  cardAt?: readonly [number, number, number];
+  cardAnchor?: ReactNode;
 };
 
 const PAYLOAD_PICKED: FaceMark[] = [{ faceIds: [PAYLOAD_FACE_ID], kind: "picked" }];
@@ -99,7 +102,9 @@ export function ModelScene({
   pickedFaceIds,
   bounds,
   markerScale,
-  onUploadedPreviewBounds
+  onUploadedPreviewBounds,
+  cardAt,
+  cardAnchor
 }: ModelSceneProps) {
   const [hoveredHit, setHoveredHit] = useState<ModelSelectionHit | null>(null);
   const [snapResult, setSnapResult] = useState<SnapResult | null>(null);
@@ -126,7 +131,8 @@ export function ModelScene({
   const partShapes = useMemo(() => part && shapesOnPart(part), [part]);
   const openings = useMemo(() => (holeWallPicking && stepFaces ? holeOpenings(stepFaces) : []), [holeWallPicking, stepFaces]);
 
-  function hitFromEvent(pickEvent: ThreeEvent<PointerEvent> | ThreeEvent<MouseEvent>, allowExactFallback: boolean): ModelSelectionHit | null {
+  function hitFromEvent(pickEvent: ThreeEvent<PointerEvent> | ThreeEvent<MouseEvent>, clicked: boolean): ModelSelectionHit | null {
+    const findsObject = clicked || payloadObjectSelectionMode;
     if (isSectionCutHit(pickEvent)) {
       pickEvent.stopPropagation();
       return null;
@@ -140,7 +146,7 @@ export function ModelScene({
     if (modelKind === "uploaded") {
       // Real B-rep face picking for STEP imports (A-M3); ad-hoc point/normal
       // faces remain the fallback for other uploads or a cold registry.
-      const stepHit = stepFaceHitFromEvent(event, displayModel, holeWallPicking, allowExactFallback);
+      const stepHit = stepFaceHitFromEvent(event, displayModel, holeWallPicking, clicked);
       const liveStepRegistry = hasLiveStepFaceRegistry(displayModel);
       // Once the STEP registry is live, never manufacture another
       // "face-upload-picked-*" placeholder. If triangle attribution misses,
@@ -156,7 +162,7 @@ export function ModelScene({
         ...hit,
         point: pointForPlacementSnap(hit.point, snap, event.nativeEvent.altKey),
         snapResult: snap,
-        payloadObject: payloadObjectSelectionMode ? payloadObjectFromEvent(event, displayModel, modelKind, hit.face) : undefined
+        payloadObject: findsObject ? payloadObjectFromEvent(event, displayModel, modelKind, hit.face) : undefined
       };
     }
     const modelPoint = viewerPointToModelSpace(event.point, displayModel);
@@ -169,7 +175,7 @@ export function ModelScene({
       at,
       point: pointForPlacementSnap(at, snap, event.nativeEvent.altKey),
       snapResult: snap,
-      payloadObject: payloadObjectSelectionMode ? payloadObjectFromEvent(event, displayModel, modelKind, face) : undefined
+      payloadObject: findsObject ? payloadObjectFromEvent(event, displayModel, modelKind, face) : undefined
     };
   }
 
@@ -211,7 +217,7 @@ export function ModelScene({
     onSelectFace(face, point, payloadObject, {
       intent: !menu ? pickIntentForModifiers(event.nativeEvent) : pickedFaceIds.includes(face.id) ? "keep" : "replace",
       // A side of a connection is chosen by the click itself.
-      card: menu || activeStep !== "connections" ? { at, behind, probe } : null
+      card: menu || activeStep !== "connections" ? { at, behind, probe, payloadObject } : null
     });
   }
 
@@ -282,6 +288,7 @@ export function ModelScene({
           displayModel={displayModel}
         />
       )}
+      {cardAt && carried("card", cardAt, cardAnchor)}
       {placementMode && snapResult && carried("snap", snapResult.rawSnapPoint, <SnapVisualization result={snapResult} mode={activeStep === "supports" ? "supports" : "loads"} />)}
       {loads.map(({ marker, face }) => {
         const anchor = loadMarkerAnchor(marker, face);

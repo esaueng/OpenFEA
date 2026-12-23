@@ -9,7 +9,6 @@ import {
   isEmptyClick,
   pickIntentForModifiers,
   resolveStepPickFaceId,
-  selectionChipText,
   selectionCountLabel,
   shouldCreateUploadedFacePlaceholder,
   stepFaceIdFromPickObject,
@@ -191,12 +190,9 @@ describe("working face selection", () => {
     expect(highlightedSelectionFaceIds(null, undefined)).toEqual([]);
   });
 
-  test("announces the selection count and names the primary face on the chip", () => {
+  test("announces the selection count", () => {
     expect(selectionCountLabel(0)).toBe("No faces selected");
     expect(selectionCountLabel(1)).toBe("1 face selected");
     expect(selectionCountLabel(3)).toBe("3 faces selected");
-    expect(selectionChipText("Top face", 0)).toBe("Top face");
-    expect(selectionChipText("Top face", 1)).toBe("Top face +1 face");
-    expect(selectionChipText("Top face", 2)).toBe("Top face +2 faces");
   });
 });

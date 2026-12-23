@@ -31,20 +31,25 @@ export interface TestScene {
 }
 
 export async function mountScene(element: ReactNode, size = { width: 1200, height: 800 }): Promise<TestScene> {
-  const target = new EventTarget();
-  const canvas = Object.assign(target, {
-    ...size,
-    style: {},
-    clientWidth: size.width,
-    clientHeight: size.height,
-    closest: () => null,
-    getBoundingClientRect: () => ({ left: 0, top: 0, ...size }),
-    getRootNode: () => target,
-    ownerDocument: target,
-    hasPointerCapture: () => false,
-    setPointerCapture: () => {},
-    releasePointerCapture: () => {}
-  }) as unknown as HTMLCanvasElement;
+  const stubElement = () => {
+    const target = new EventTarget();
+    return Object.assign(target, {
+      ...size,
+      style: {},
+      clientWidth: size.width,
+      clientHeight: size.height,
+      closest: () => null,
+      getBoundingClientRect: () => ({ left: 0, top: 0, ...size }),
+      getRootNode: () => target,
+      ownerDocument: target,
+      hasPointerCapture: () => false,
+      setPointerCapture: () => {},
+      releasePointerCapture: () => {}
+    }) as unknown as HTMLCanvasElement;
+  };
+  const canvas = stubElement();
+  // Fiber listens on the element around the canvas.
+  const container = stubElement();
   const renderer = {
     domElement: canvas,
     autoClear: true,
@@ -73,7 +78,7 @@ export async function mountScene(element: ReactNode, size = { width: 1200, heigh
     });
   };
   await render(element);
-  state.events.connect?.(canvas);
+  state.events.connect?.(container);
   return {
     get state() { return state; },
     render,
@@ -82,7 +87,11 @@ export async function mountScene(element: ReactNode, size = { width: 1200, heigh
       state.camera.updateMatrixWorld();
       const { x, y } = point.clone().project(state.camera);
       const at = { offsetX: ((x + 1) / 2) * size.width, offsetY: ((1 - y) / 2) * size.height };
-      for (const type of ["pointerdown", "pointerup", modifiers?.button === 2 ? "contextmenu" : "click"]) target.dispatchEvent(Object.assign(new Event(type), at, { clientX: at.offsetX, clientY: at.offsetY, ...modifiers }));
+      for (const type of ["pointerdown", "pointerup", modifiers?.button === 2 ? "contextmenu" : "click"]) {
+        const event = Object.assign(new Event(type, { cancelable: true }), at, { clientX: at.offsetX, clientY: at.offsetY, isPrimary: true, ...modifiers });
+        canvas.dispatchEvent(event);
+        if (!event.cancelBubble) container.dispatchEvent(event);
+      }
     }),
     unmount: () => act(async () => root.unmount())
   };

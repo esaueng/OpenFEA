@@ -34,8 +34,9 @@ export interface CadViewerProps extends Partial<LegendScaleActions> {
   highlightedBodyId?: string | null;
   onViewerMiss: () => void;
   onSelectFace: (face: DisplayFace, point?: [number, number, number], payloadObject?: PayloadObjectSelection, pick?: FacePick) => void;
-  /** What can be done with the picked faces, and where. */
+  /** Where the card of the picked faces stands. */
   faceCard?: FaceCardPlace | null;
+  onCloseFaceCard?: () => void;
   /** Opens the row of a load or support. */
   onOpenEntry: (kind: EntryKind, id: string) => void;
   viewMode: ViewMode;

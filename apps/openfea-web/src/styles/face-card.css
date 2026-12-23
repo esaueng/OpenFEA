@@ -1,0 +1,192 @@
+/* ---- The card of the picked faces ---- */
+
+.face-card {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: var(--z-sticky-strip);
+  width: max-content;
+  max-width: calc(100% - 2 * var(--sp-2));
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: var(--border-strong);
+  box-shadow: var(--shadow-panel);
+  font-size: var(--fs-sm);
+  opacity: 0;
+}
+
+.face-card.placed {
+  opacity: 1;
+}
+
+.face-card-actions,
+.face-card-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+}
+
+.face-card-row {
+  align-items: center;
+  gap: var(--sp-1);
+  padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-25);
+  color: var(--color-text-muted);
+  border-top: var(--border-thin);
+}
+
+.face-card-actions > p {
+  display: grid;
+  align-content: center;
+  margin: 0;
+  padding: var(--sp-1) var(--sp-3) var(--sp-1) var(--sp-25);
+  line-height: 1.3;
+}
+
+.face-card-actions > p > span {
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+}
+
+.face-card button,
+.face-strip button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-15);
+  min-width: var(--control-h-sm);
+  min-height: var(--control-h-sm);
+  padding: 0 var(--sp-2);
+  color: var(--color-text);
+  white-space: nowrap;
+}
+
+.face-card-row button,
+.face-strip button {
+  background: var(--color-surface-2);
+  border: var(--border-thin);
+}
+
+.face-card-actions > button {
+  min-height: var(--control-h-xl);
+  padding: 0 var(--sp-3);
+  border-left: var(--border-thin);
+}
+
+.face-card button:hover,
+.face-strip button:hover {
+  background: var(--color-surface-hover);
+}
+
+.face-strip button[aria-pressed="true"] {
+  background: var(--color-selected);
+  border-color: var(--color-text);
+}
+
+.face-card button.primary {
+  color: var(--color-on-action);
+  background: var(--color-action);
+}
+
+.face-card button.primary:hover {
+  background: var(--color-action-hover);
+}
+
+.face-card button[aria-disabled="true"] {
+  background: none;
+  color: var(--color-text-subtle);
+  cursor: not-allowed;
+}
+
+.face-card button:focus-visible {
+  outline-offset: -2px;
+}
+
+.face-card kbd {
+  min-width: 16px;
+  padding: 0 3px;
+  color: inherit;
+  background: none;
+  border: 1px solid;
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-mini);
+  line-height: 1.4;
+  text-align: center;
+}
+
+.face-card label {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.face-card input {
+  width: 180px;
+  min-height: var(--control-h-sm);
+}
+
+.face-card [role="alert"] {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--color-error);
+}
+
+/* ---- Faces that cannot be clicked from here ---- */
+
+.face-strip {
+  position: absolute;
+  left: var(--sp-3);
+  bottom: calc(var(--sp-4) + var(--control-h-xl) + var(--sp-2));
+  z-index: var(--z-viewer-overlay);
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  /* Up to the view cube. */
+  max-width: calc(100% - 212px);
+  min-height: var(--control-h-sm);
+  margin: 0;
+  padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-2);
+  overflow-x: auto;
+  color: var(--color-text-muted);
+  background: var(--color-surface);
+  border: var(--border-thin);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+}
+
+.face-strip > * {
+  flex: none;
+}
+
+.face-strip ~ .viewer-orbit-hint {
+  bottom: calc(var(--sp-4) + 2 * var(--control-h-xl) + var(--sp-2));
+}
+
+.viewer-canvas:focus-visible {
+  outline: 2px solid var(--color-text);
+  outline-offset: -2px;
+}
+
+@media (max-width: 640px) {
+  .face-strip {
+    max-width: calc(100% - 146px);
+    padding-block: 0;
+  }
+
+  /* There is room for one of them. */
+  .face-strip:has(~ .face-card) {
+    display: none;
+  }
+}
+
+@media (pointer: coarse) {
+  .face-card button,
+  .face-card input,
+  .face-strip button {
+    min-width: var(--control-h-touch);
+    min-height: var(--control-h-touch);
+  }
+
+  .face-card kbd {
+    display: none;
+  }
+}

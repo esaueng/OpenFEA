@@ -219,8 +219,3 @@ export function selectionCountLabel(count: number): string {
   if (count <= 0) return "No faces selected";
   return `${count} face${count === 1 ? "" : "s"} selected`;
 }
-
-/** The on-canvas chip text: the primary face, then how many more are selected. */
-export function selectionChipText(primaryLabel: string, additionalCount: number): string {
-  return additionalCount > 0 ? `${primaryLabel} +${additionalCount} face${additionalCount === 1 ? "" : "s"}` : primaryLabel;
-}

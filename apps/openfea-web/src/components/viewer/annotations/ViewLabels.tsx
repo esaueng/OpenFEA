@@ -125,10 +125,10 @@ export function ViewLabelTracker({ store, compact, playing, interacting, reduced
   return null;
 }
 
-/** What stands over the canvas in the viewer, apart from notes that cover all of it. */
-function obstaclesIn(shell: HTMLElement, canvas: DOMRect): ScreenBox[] {
+/** What else stands over the canvas in the viewer, apart from notes that cover all of it. */
+export function obstaclesIn(shell: HTMLElement, canvas: DOMRect, placed?: Element): ScreenBox[] {
   return [...shell.children].flatMap((element) => {
-    if (element.classList.contains("view-labels") || element.querySelector("canvas")) return [];
+    if (element === placed || element.classList.contains("view-labels") || element.querySelector("canvas")) return [];
     const { left, top, width, height } = element.getBoundingClientRect();
     return width * height > 0 && width * height < canvas.width * canvas.height / 2
       ? [{ x: left - canvas.left, y: top - canvas.top, width, height }]

@@ -417,6 +417,15 @@ describe("viewer scene", () => {
       expect(pick!.card!.probe).toEqual(onAddResultProbe.mock.calls[0]![0]);
       // The line goes on through the bar and leaves it at another side.
       expect(pick!.card!.behind).toHaveLength(1);
+      // A click on the pin adds no second one, and elsewhere picks the face it is on.
+      const pinned = { displayModel: { ...cantileverDisplayModel, faces }, onSelectFace, onAddResultProbe, resultProbes: [{ id: "pin", anchor: onAddResultProbe.mock.calls[0]![0] }] };
+      onSelectFace.mockClear();
+      for (const activeStep of ["results", "loads"] as const) {
+        await scene.render(sceneFor({ ...results, ...pinned, activeStep }));
+        await scene.click(point);
+        expect(onAddResultProbe).toHaveBeenCalledTimes(1);
+        expect(onSelectFace).toHaveBeenCalledTimes(activeStep === "loads" ? 1 : 0);
+      }
     });
 
     test("a result without its part has no faces to pick, and is read in Results as ever", async () => {

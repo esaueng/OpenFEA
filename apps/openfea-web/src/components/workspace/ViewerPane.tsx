@@ -59,6 +59,7 @@ function viewerData({ select, playback: player }: Workspace) {
       payloadObjectSelectionMode: navigation.activeStep === "loads" && drafts.loadType === "gravity",
       holeWallPicking: select.holeWallPicking(state),
       selectedPayloadObject: selection.payloadObject,
+      faceCard: exports.capturing ? null : selection.card,
       highlightedBodyId: navigation.activeStep === "material" ? viewer.highlightedBodyId : null,
       viewMode: viewer.captureViewMode ?? select.viewMode(state),
       resultsEligible: select.resultDisplayEligible(state),
@@ -109,6 +110,7 @@ function viewerHandlers({ viewer, selection, playback, exports }: Workspace) {
   return {
     onViewerMiss: selection.clearPicks,
     onSelectFace: selection.pickFace,
+    onCloseFaceCard: selection.closeCard,
     onOpenEntry: selection.openEntry,
     onAddResultProbe: viewer.addProbe,
     onFitView: viewer.fitDefaultView,

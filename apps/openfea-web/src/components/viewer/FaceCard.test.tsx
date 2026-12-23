@@ -1,0 +1,135 @@
+// @vitest-environment happy-dom
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { createRef } from "react";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import type { DisplayFace } from "@openfea/schema";
+import { sampleWorkspace } from "../../state/testSupport";
+import { createWorkspace, WorkspaceContext } from "../../state/workspace";
+import { useWorkspaceState } from "../../state/workspace";
+import type { FaceCardPlace } from "../../workspaceViewTypes";
+import { FaceCard } from "./FaceCard";
+import { HiddenFaces } from "./HiddenFaces";
+
+beforeEach(() => vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} }));
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+const nameOf = ({ label }: DisplayFace) => ({ name: label, size: "60 × 40 mm", label: `${label} in the lists` });
+
+/** The card of these faces of the bracket, in Supports. */
+async function show(faceIds: string[], { behind = [], takesFocus = false }: { behind?: string[]; takesFocus?: boolean } = {}) {
+  const workspace = createWorkspace();
+  const { store, selection } = workspace;
+  const sample = await sampleWorkspace("static_stress", { navigation: { activeStep: "supports" } });
+  store.update(() => sample);
+  const face = (id: string) => sample.document.displayModel!.faces.find((item) => item.id === id)!;
+  const place: FaceCardPlace = { at: [1, 2, 3], behind };
+  faceIds.forEach((id) => selection.pickFace(face(id), undefined, undefined, { intent: "toggle", card: place }));
+  const on = { onLeave: vi.fn(), onPoint: vi.fn(), onPickBehind: vi.fn() };
+  const element = createRef<HTMLDivElement>();
+  // The view takes the card away once nothing asks for it.
+  const View = () => useWorkspaceState((state) => state.selection.card !== null) && <FaceCard place={place} element={element} nameOf={nameOf} takesFocus={takesFocus} {...on} />;
+  render(<WorkspaceContext value={workspace}><View /></WorkspaceContext>);
+  return { ...on, ...workspace, face, place, study: () => store.getState().document.project!.studies[0]! };
+}
+
+const card = () => within(screen.getByRole("group", { name: /^Actions for/ }));
+const button = (name: string | RegExp) => card().getByRole<HTMLButtonElement>("button", { name });
+
+describe("the card of a face", () => {
+  test("says which face it is and how large, with the name of the lists as a hint", async () => {
+    await show(["face-web-front"]);
+    const { label } = (await sampleWorkspace()).document.displayModel!.faces.find(({ id }) => id === "face-web-front")!;
+    expect(screen.getByRole("group", { name: `Actions for ${label}, 60 × 40 mm` })).toBeTruthy();
+    expect(card().getByTitle(`${label} in the lists`).textContent).toBe(`${label}60 × 40 mm`);
+  });
+
+  test("counts several faces", async () => {
+    await show(["face-web-front", "face-load-top"]);
+    expect(screen.getByRole("group", { name: "Actions for 2 faces" })).toBeTruthy();
+  });
+
+  test("shows its keys, and leaves them out where single keys are switched off", async () => {
+    const { store } = await show(["face-web-front"]);
+    expect(button("Hold").getAttribute("aria-keyshortcuts")).toBe("S");
+    expect(button("Hold").querySelector("kbd")?.textContent).toBe("S");
+    fireEvent.click(document.body);
+    store.update((state) => ({ ...state, preferences: { ...state.preferences, singleKeyShortcuts: false } }));
+    await screen.findByRole("button", { name: "Hold" });
+    expect(document.querySelector("kbd")).toBeNull();
+    expect(button("Hold").hasAttribute("aria-keyshortcuts")).toBe(false);
+  });
+
+  test("holds the face, then goes", async () => {
+    const { study } = await show(["face-web-front"]);
+    const before = study().constraints.length;
+    fireEvent.click(button("Hold"));
+    expect(study().constraints).toHaveLength(before + 1);
+    expect(screen.queryByRole("group", { name: /^Actions for/ })).toBeNull();
+  });
+
+  test("a held face lists its support, which a click opens, and says why it cannot be held again", async () => {
+    const { store, study } = await show(["face-base-left"]);
+    expect(button("Hold")).toMatchObject({ title: "FS 1 already acts here. Click it to change it." });
+    expect(button("Hold").getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(within(card().getByRole("group", { name: "Already here" })).getByRole("button", { name: /^FS 1/ }));
+    expect(store.getState().navigation.openEntry).toEqual({ kind: "support", id: study().constraints[0]!.id });
+  });
+
+  test("shows a face behind through the part while it is pointed at or has the keyboard, and picks it with those behind it", async () => {
+    const { onPoint, onPickBehind, face, place } = await show(["face-web-front"], { behind: ["face-load-top", "face-base-left"] });
+    const first = within(card().getByRole("group", { name: "Behind it" })).getAllByRole("button")[0]!;
+    fireEvent.pointerEnter(first);
+    expect(onPoint).toHaveBeenLastCalledWith("face-load-top");
+    fireEvent.pointerLeave(first);
+    expect(onPoint).toHaveBeenLastCalledWith(null);
+    fireEvent.focus(first);
+    expect(onPoint).toHaveBeenLastCalledWith("face-load-top");
+    fireEvent.click(first, { detail: 1 });
+    expect(onPickBehind).toHaveBeenLastCalledWith(face("face-load-top"), { at: place.at, behind: ["face-base-left"] }, false);
+  });
+
+  test("gives the faces a name of their own, and says why one is refused", async () => {
+    const { study } = await show(["face-web-front"]);
+    const rename = (from: string, to: string) => {
+      fireEvent.click(button("More for this face"));
+      fireEvent.click(screen.getByRole("menuitem", { name: from }));
+      fireEvent.change(card().getByRole("textbox", { name: "Name" }), { target: { value: to } });
+      fireEvent.click(button("Save"));
+    };
+    rename("Name this face…", " ");
+    expect(card().getByRole("alert").textContent).toBeTruthy();
+    fireEvent.change(card().getByRole("textbox", { name: "Name" }), { target: { value: "Lid" } });
+    fireEvent.click(button("Save"));
+    expect(screen.getByRole("group", { name: "Actions for Lid, 60 × 40 mm" })).toBeTruthy();
+    expect(card().queryByRole("textbox")).toBeNull();
+    rename("Rename…", "Cover");
+    expect(study().namedSelections.map(({ name }) => name)).toContain("Cover");
+    expect(study().namedSelections.map(({ name }) => name)).not.toContain("Lid");
+  });
+
+  test("takes the keyboard only when it was opened with it, at what Enter does, and gives it back", async () => {
+    await show(["face-web-front"]);
+    expect(document.activeElement).toBe(document.body);
+    cleanup();
+    const { selection, onLeave } = await show(["face-web-front"], { takesFocus: true });
+    expect(document.activeElement).toBe(button("Hold"));
+    selection.closeCard();
+    await vi.waitFor(() => expect(onLeave).toHaveBeenCalledOnce());
+  });
+});
+
+test("the faces that are not in sight are told apart by their size only where their names are the same", async () => {
+  const { document: { displayModel } } = await sampleWorkspace();
+  const [first, second, third] = displayModel!.faces;
+  const [onPoint, onPick] = [vi.fn(), vi.fn()];
+  render(<HiddenFaces faces={[first!, { ...second!, label: first!.label }, third!]} pickedFaceIds={[third!.id]} nameOf={nameOf} onPoint={onPoint} onPick={onPick} />);
+  const buttons = within(screen.getByRole("group", { name: "Faces that are not in sight" })).getAllByRole("button");
+  expect(buttons.map((item) => [item.textContent, item.getAttribute("aria-pressed")])).toEqual([[`${first!.label}, 60 × 40 mm`, "false"], [`${first!.label}, 60 × 40 mm`, "false"], [third!.label, "true"]]);
+  fireEvent.pointerEnter(buttons[1]!);
+  expect(onPoint).toHaveBeenLastCalledWith(second!.id);
+  fireEvent.click(buttons[1]!);
+  expect(onPick.mock.lastCall![0]).toMatchObject({ id: second!.id });
+});

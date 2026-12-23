@@ -1,4 +1,4 @@
-import type { DisplayModel, Study } from "@openfea/schema";
+import type { Study } from "@openfea/schema";
 import { STUDY_STEPS, STUDY_TYPES, type StudyStep } from "@openfea/study-core";
 
 export type StepId = StudyStep;
@@ -7,11 +7,6 @@ export type StepId = StudyStep;
 export function visibleSteps(study: Study, bodyCount: number): StepId[] {
   const joinsBodies = bodyCount > 1 || study.contacts.length > 0;
   return STUDY_TYPES[study.type].steps.filter((step) => step !== "connections" || joinsBodies);
-}
-
-/** Whether the form of a section takes a face picked in the model. A local mesh size needs a STEP face. */
-export function takesPickedFaces(step: StepId, displayModel: Pick<DisplayModel, "nativeCad">): boolean {
-  return step === "supports" || step === "loads" || step === "connections" || (step === "mesh" && displayModel.nativeCad?.format === "step");
 }
 
 /** What the outline and the links to a section call it. */
