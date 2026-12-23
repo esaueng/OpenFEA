@@ -316,6 +316,7 @@ function thermalOutcome(coreBuild: CoreStudyModel, { result, diagnostics }: Extr
   const { min: minTemperature, max: maxTemperature } = finiteExtrema(temperature) ?? { min: 0, max: 0 };
   const { min: minHeatFlux, max: maxHeatFlux } = finiteExtrema(heatFlux) ?? { min: 0, max: 0 };
   const warnings = solverWarnings([diagnostics]);
+  const { convectionExchange } = diagnostics;
   const solver = "opencae-core-steady-thermal";
   const provenance = { kind: "opencae_core_fea" as const, solver, meshSource: coreBuild.meshSource, resultSource: "computed" as const, units: coreBuild.model.coordinateSystem?.solverUnits ?? "m-N-s-Pa" };
   const field = { runId, location: "node" as const, surfaceMeshRef: surfaceMesh.id, provenance };
@@ -333,6 +334,7 @@ function thermalOutcome(coreBuild: CoreStudyModel, { result, diagnostics }: Extr
         appliedHeat: diagnostics.appliedSurfaceHeatW,
         generatedHeat: diagnostics.generatedHeatW,
         reactionHeat: diagnostics.reactionHeatW,
+        ...(convectionExchange ? { convectedHeat: { gained: convectionExchange.gainedW, lost: convectionExchange.lostW, share: convectionExchange.share } } : {}),
         heatRateUnits: "W",
         energyBalanceRelativeError: diagnostics.energyBalanceRelativeError,
         ...(warnings.length ? { diagnostics: warnings } : {}),

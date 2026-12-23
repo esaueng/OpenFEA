@@ -625,7 +625,14 @@ export const StudyGoalSchema = z.object({
   maxTemperatureC: temperatureC.optional(),
   minTemperatureC: temperatureC.optional()
 });
-const StoredGoalSchema = StudyGoalSchema.optional().catch(undefined);
+/** An unreadable part costs only itself. With nothing left it reads as absent, not as a goal that asks for nothing. */
+const StoredGoalSchema = z.record(z.string(), z.unknown()).transform((stored): z.infer<typeof StudyGoalSchema> | undefined => {
+  const readable = Object.entries(StudyGoalSchema.shape).flatMap(([key, field]) => {
+    const { data } = field.safeParse(stored[key]);
+    return data === undefined ? [] : [[key, data]];
+  });
+  return readable.length || !Object.keys(stored).length ? Object.fromEntries(readable) : undefined;
+}).optional().catch(undefined);
 
 /**
  * The one open point the user accepts, and why. It holds for the setup with
@@ -1270,6 +1277,8 @@ export const StructuralResultSummarySchema = z.object({
       timeStep: z.number(),
       outputInterval: z.number(),
       dampingRatio: z.number().optional(),
+      /** What the solver was given; results saved before it was kept omit it. */
+      loadProfile: z.string().max(64).optional().catch(undefined),
       frameCount: z.number(),
       peakDisplacementTimeSeconds: z.number(),
       peakDisplacement: z.number()
@@ -1373,6 +1382,8 @@ export const ThermalResultSummarySchema = z.object({
   appliedHeat: z.number(),
   generatedHeat: z.number(),
   reactionHeat: z.number(),
+  /** Where a face touches a fluid: the heat it gives and takes, and the larger of them as a share of all heat that passes through the part. Results saved before it existed omit it. */
+  convectedHeat: z.object({ gained: z.number().nonnegative(), lost: z.number().nonnegative(), share: z.number().min(0).max(1) }).optional().catch(undefined),
   heatRateUnits: z.literal("W"),
   energyBalanceRelativeError: z.number().nonnegative(),
   resultTier: ResultProvenanceTierSchema.optional(),

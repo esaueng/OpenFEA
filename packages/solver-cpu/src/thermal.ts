@@ -55,6 +55,8 @@ export type SteadyStateThermalDiagnostics = {
   reactionHeatW: number;
   /** Heat the fluid gives to the body, when a convection condition acts. */
   convectionHeatW?: number;
+  /** Heat gained from and lost to fluids, each on its own, and the larger of them as a share of the heat that passes through the body. */
+  convectionExchange?: { gainedW: number; lostW: number; share: number };
   energyBalanceRelativeError: number;
   /** Ties and contacts, which conduct as if the parts were one. */
   connections?: Pick<ConnectionAssemblyDiagnostics, "connectionCount" | "unmatchedSourceNodes">;
@@ -133,14 +135,17 @@ export function solveSteadyStateThermal(
     reactionHeatW += reactionHeat[node];
     exchangedHeatW += Math.abs(reactionHeat[node]) / 2;
   }
-  let convectionHeatW = 0;
+  let gainedW = 0;
+  let lostW = 0;
   if (film) {
     csrMatVec(film.matrix, temperature).forEach((lost, node) => {
       const gained = film.ambientHeat[node] - lost;
-      convectionHeatW += gained;
-      exchangedHeatW += Math.abs(gained) / 2;
+      if (gained > 0) gainedW += gained;
+      else lostW -= gained;
     });
+    exchangedHeatW += (gainedW + lostW) / 2;
   }
+  const convectionHeatW = gainedW - lostW;
   const appliedHeatW = loads.appliedSurfaceHeatW + loads.generatedHeatW;
   // Without applied heat, the balance is measured against the heat that passes through.
   const balanceDenominator = Math.max(Math.abs(appliedHeatW), exchangedHeatW, 1e-12);
@@ -167,7 +172,7 @@ export function solveSteadyStateThermal(
       appliedSurfaceHeatW: loads.appliedSurfaceHeatW,
       generatedHeatW: loads.generatedHeatW,
       reactionHeatW,
-      ...(film ? { convectionHeatW } : {}),
+      ...(film ? { convectionHeatW, convectionExchange: { gainedW, lostW, share: Math.min(1, Math.max(gainedW, lostW) / balanceDenominator) } } : {}),
       energyBalanceRelativeError: Math.abs(reactionHeatW + appliedHeatW + convectionHeatW) / balanceDenominator,
       ...(assembled.connections ? { connections: assembled.connections } : {}),
       solver: "opencae-core-steady-thermal-cg",

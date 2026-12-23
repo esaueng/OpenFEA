@@ -110,7 +110,7 @@ function recordLines(record: SolveRecord, summary: ResultSummary, study: Study, 
   if (record.equations.residual !== undefined) lines.push(residualLine(record.equations.residual, record.equations.residualKind, isModeShapeResultSummary(summary)));
   if (isStructuralResultSummary(summary)) {
     if (summary.transient) {
-      const profile = summary.provenance?.loadProfile ?? (study.type === "dynamic_structural" ? study.solverSettings.loadProfile : undefined);
+      const profile = summary.transient.loadProfile ?? summary.provenance?.loadProfile ?? (study.type === "dynamic_structural" ? study.solverSettings.loadProfile : undefined);
       const timeStep = timeStepLine(summary.transient, record.fundamentalFrequencyHz, profile);
       if (timeStep) lines.push(timeStep);
     }
@@ -464,6 +464,6 @@ function grade(value: number, [pass, check]: readonly [number, number]): Quality
   return value <= pass ? "pass" : value <= check ? "check" : "concern";
 }
 
-function joinWords(words: readonly string[]): string {
-  return words.length <= 1 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
+export function joinWords(words: readonly string[], conjunction: "and" | "or" = "and"): string {
+  return words.length <= 1 ? words.join("") : `${words.slice(0, -1).join(", ")} ${conjunction} ${words.at(-1)}`;
 }

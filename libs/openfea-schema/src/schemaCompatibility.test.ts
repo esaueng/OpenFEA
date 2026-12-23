@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { ConstraintSchema, DynamicSolverSettingsSchema, HarmonicSolverSettingsSchema, LoadSchema, MeshConvergenceRungSchema, RunHistoryRecordSchema, SolveRecordSchema, StressRegionsSchema, StudySchema } from "./index";
+import { ConstraintSchema, DynamicSolverSettingsSchema, HarmonicSolverSettingsSchema, LoadSchema, MeshConvergenceRungSchema, RunHistoryRecordSchema, SolveRecordSchema, StressRegionsSchema, StructuralResultSummarySchema, StudyGoalSchema, StudySchema, ThermalResultSummarySchema } from "./index";
 
 test("boundary schemas preserve arbitrary parameter records and strip unknown envelope fields", () => {
   const parameters = { value: 500, units: "N", direction: [0, 0, -1], enabled: false, metadata: { source: "user", optional: null } };
@@ -81,6 +81,16 @@ describe("what the other studies ask", () => {
     expect((StudySchema.parse({ ...study(type), goal }) as { goal?: unknown }).goal).toBeUndefined();
   });
 
+  test("an unreadable part of a goal costs only itself", () => {
+    const readGoal = (goal: unknown) => (StudySchema.parse({ ...study("static_stress"), goal }) as { goal?: unknown }).goal;
+    expect(readGoal({ safetyFactor: 5, maxDisplacementMm: "x", later: 1 })).toEqual({ safetyFactor: 5 });
+    expect(readGoal({})).toEqual({});
+    // A goal with nothing left asks for something this version cannot read, which is not the same as asking for nothing.
+    expect(readGoal({ safetyFactor: "x" })).toBeUndefined();
+    expect(StudyGoalSchema.safeParse({ safetyFactor: 5, maxDisplacementMm: "x" }).success).toBe(false);
+    expect(StudyGoalSchema.safeParse({ clearBandHz: [50, 50] }).success).toBe(false);
+  });
+
   test("damping counts as measured only where the file says so", () => {
     for (const schema of [DynamicSolverSettingsSchema, HarmonicSolverSettingsSchema]) {
       expect(schema.parse({ dampingMeasured: true })).toMatchObject({ dampingMeasured: true, dampingRatio: 0.02 });
@@ -107,4 +117,23 @@ test("the stress regions of a solve and of a checked mesh are kept, and an unrea
   const solve = { version: 1, mesh: { elementType: "Tet10", nodes: 10, elements: 1, totalDofs: 30, freeDofs: 12 }, equations: {} };
   expect(SolveRecordSchema.parse({ ...solve, stress: { elementPeak: 62.6, regions } }).stress).toEqual({ elementPeak: 62.6, regions });
   expect(SolveRecordSchema.parse({ ...solve, stress: { elementPeak: 62.6, regions: { rest: { stress: -1 } } } }).stress!.elementPeak).toBe(62.6);
+});
+
+test("a result keeps the heat through the air and the load profile of its run, and an unreadable one reads as absent", () => {
+  const heat = {
+    analysisType: "steady_state_thermal", minTemperature: 20, maxTemperature: 80, temperatureUnits: "°C", maxHeatFlux: 1, heatFluxUnits: "W/m^2",
+    appliedHeat: 0, generatedHeat: 0, reactionHeat: 0, heatRateUnits: "W", energyBalanceRelativeError: 0
+  };
+  const convectedHeat = { gained: 3, lost: 3, share: 1 };
+  expect(ThermalResultSummarySchema.parse({ ...heat, convectedHeat }).convectedHeat).toEqual(convectedHeat);
+  expect(ThermalResultSummarySchema.parse(heat)).not.toHaveProperty("convectedHeat");
+  expect(ThermalResultSummarySchema.parse({ ...heat, convectedHeat: { ...convectedHeat, lost: -3 } }).convectedHeat).toBeUndefined();
+  const moving = {
+    maxStress: 1, maxStressUnits: "MPa", maxDisplacement: 1, maxDisplacementUnits: "mm", safetyFactor: 2, reactionForce: 0, reactionForceUnits: "N",
+    transient: { analysisType: "dynamic_structural", integrationMethod: "newmark_average_acceleration", startTime: 0, endTime: 1, timeStep: 0.1, outputInterval: 0.1, frameCount: 11, peakDisplacementTimeSeconds: 0.5, peakDisplacement: 1 }
+  };
+  const read = (loadProfile: unknown) => StructuralResultSummarySchema.parse({ ...moving, transient: { ...moving.transient, loadProfile } }).transient!.loadProfile;
+  expect(read("step")).toBe("step");
+  expect(read(3)).toBeUndefined();
+  expect(StructuralResultSummarySchema.parse(moving).transient).not.toHaveProperty("loadProfile");
 });

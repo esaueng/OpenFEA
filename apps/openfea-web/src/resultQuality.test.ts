@@ -169,6 +169,8 @@ describe("result quality", () => {
     // A ramp over 400 periods is followed statically; one over 4 is not.
     expect(line(at(0.005, 0.005, 4000, "ramp"), "time_step")).toMatchObject({ status: "check", detail: expect.stringContaining("400 of its periods") });
     expect(line(at(0.01, 0.01, 40, "ramp"), "time_step").status).toBe("concern");
+    // What the solver kept of its run counts before what the source says.
+    expect(line(assess(structural({ provenance: { ...provenance, loadProfile: "step" }, transient: { ...transient, loadProfile: "ramp" } }, { ...solveRecord, fundamentalFrequencyHz: 4000 }), undefined, { study: dynamic }), "time_step").status).toBe("check");
     expect(line(at(1 / 40000, 1 / 40000, 4000), "time_step").status).toBe("check");
     expect(line(at(1 / 80000, 1 / 40000, 4000), "time_step").status).toBe("pass");
     // The solver keeps the peaks between two output times, so few frames do not lose them.
