@@ -59,6 +59,12 @@ interface Viewport { width: number; height: number }
 
 const scratch = new THREE.Vector3();
 
+/** Where an object is seen, which may be beside the picture; null when it is behind the camera. */
+export function placeOnScreen(object: THREE.Object3D, camera: THREE.Camera, viewport: Viewport): ScreenPoint | null {
+  object.getWorldPosition(scratch);
+  return onScreen(camera, viewport);
+}
+
 function onScreen(camera: THREE.Camera, { width, height }: Viewport): ScreenPoint | null {
   scratch.project(camera);
   return Math.abs(scratch.z) <= 1 ? { x: (scratch.x + 1) / 2 * width, y: (1 - scratch.y) / 2 * height } : null;
@@ -73,8 +79,7 @@ export function labelsOnScreen(labels: ReturnType<typeof labelsOf>, sight: Label
   return [...labels.values()].flatMap(({ label: full, ends }): Array<LabelToPlace & LabelText> => {
     const label = crowded && full.name ? { ...full, text: undefined } : full;
     const seen = sight.get(label.id);
-    (ends[seen?.end ?? 0] ?? ends[0]!).getWorldPosition(scratch);
-    const place = onScreen(camera, viewport);
+    const place = placeOnScreen(ends[seen?.end ?? 0] ?? ends[0]!, camera, viewport);
     if (!place || place.x < 0 || place.y < 0 || place.x > viewport.width || place.y > viewport.height) return [];
     const behind = seen?.behind === true;
     const width = labelWidth(label, behind);

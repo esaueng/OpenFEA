@@ -1,4 +1,4 @@
-import { describe, expect, test, vi } from "vitest";
+import { describe, expect, test } from "vitest";
 import { selectionRefsFor } from "@openfea/study-core";
 import type { SampleAnalysisType } from "../lib/api";
 import { selectionFaceIds } from "../namedSelections";
@@ -61,7 +61,7 @@ describe("the card of a face", () => {
 });
 
 describe("Hold", () => {
-  test("fixes every picked face at once, as one undo step, and uses up the picks", async () => {
+  test("fixes every picked face at once, as one undo step", async () => {
     const { card, study, state, documents } = await picked(["face-web-front", "face-load-top"], { step: "material" });
     const [before, undoSteps] = [study().constraints.length, state().document.undo.length];
     card().actions[0]!.run();
@@ -70,10 +70,14 @@ describe("Hold", () => {
     expect(support.type).toBe("fixed");
     expect(selectionRefsFor(support).flatMap((ref) => selectionFaceIds(study(), ref))).toEqual(["face-web-front", "face-load-top"]);
     expect(state().document.undo).toHaveLength(undoSteps + 1);
-    expect(state().selection).toMatchObject({ primaryFaceId: null, extraRefs: [], card: null });
-    expect(state().navigation.activeStep).toBe("material");
+    // It opens in its form, with its faces marked.
+    expect(state().navigation).toMatchObject({ activeStep: "supports", openEntry: { kind: "support", id: support.id } });
+    expect(state().selection).toMatchObject({ primaryFaceId: "face-web-front", card: null });
     documents.undo();
     expect(study().constraints).toHaveLength(before);
+    // The faces are still picked, for something else.
+    expect(state().navigation.openEntry).toBeNull();
+    expect(state().selection).toMatchObject({ primaryFaceId: "face-web-front", extraRefs: ["selection-load-face"], card: null });
   });
 
   test("on a held face adds nothing and says what holds it", async () => {
@@ -87,28 +91,47 @@ describe("Hold", () => {
 });
 
 describe("the other actions", () => {
-  test("open their form on the picked faces, with a new load of that type", async () => {
-    const { press, state, card } = await picked(["face-web-front", "face-base-bottom"]);
+  test("make the load on the picked faces, open its form and put the cursor in the box at its arrow", async () => {
+    const { press, state, study } = await picked(["face-web-front", "face-base-bottom"]);
     expect(press("p")).toBe(true);
-    expect(state().navigation).toMatchObject({ activeStep: "loads", openEntry: null });
-    expect(state().drafts).toMatchObject({ askedForm: "pressure", loadType: "pressure" });
-    expect(labels(card().faces)).toHaveLength(2);
+    const load = study().loads.at(-1)!;
+    expect(load).toMatchObject({ type: "pressure", parameters: { directionMode: "Opposite normal" } });
+    // The size is never guessed.
+    expect(load.parameters).not.toHaveProperty("value");
+    expect(selectionRefsFor(load).flatMap((ref) => selectionFaceIds(study(), ref))).toEqual(["face-web-front", "face-base-bottom"]);
+    expect(state().navigation).toMatchObject({ activeStep: "loads", openEntry: { kind: "load", id: load.id } });
+    expect(state().drafts).toMatchObject({ cursor: "box", madeEntryId: load.id, nextType: null });
+    expect(state().document.undo).toHaveLength(1);
     expect(state().selection.card).toBeNull();
   });
 
-  test("keep what was typed for a load of the same type", async () => {
-    const { viewer, press, state } = await picked(["face-web-front"], { step: "loads" });
-    viewer.setDraft({ loadValue: 1234 });
+  test("a second click on Force does not make a second force while the first waits for its number", async () => {
+    const { pick, press, study, state } = await picked(["face-web-front"]);
     press("f");
-    expect(state().drafts).toMatchObject({ askedForm: "force", loadValue: 1234 });
+    const [{ length }, { openEntry }] = [study().loads, state().navigation];
+    pick("face-web-front");
+    press("f");
+    expect(study().loads).toHaveLength(length);
+    expect(state().navigation.openEntry).toEqual(openEntry);
+  });
+
+  test("the type asked for next is what the card of the next picked face offers first", async () => {
+    const { entries, pick, card, state } = await picked([], { step: "loads" });
+    entries.add("remote_force");
+    expect(state().drafts.nextType).toBe("remote_force");
+    pick("face-web-front");
+    expect(card().main?.label).toBe("Remote force");
+    expect(labels(card().actions)).toContain("Remote force");
+    card().main!.run();
+    expect(state().drafts.nextType).toBeNull();
   });
 
   test("a payload is carried by the object that was clicked", async () => {
-    const { selection, card, state } = await picked([]);
+    const { selection, card, state, study } = await picked([]);
     const payloadObject = { id: "body-1", label: "Body 1", center: [1, 2, 3] as [number, number, number] };
-    selection.pickFace(state().document.displayModel!.faces[0]!, undefined, undefined, { intent: "replace", card: { at, behind: [], payloadObject } });
+    selection.pickFace(state().document.displayModel!.faces[0]!, undefined, payloadObject, { intent: "replace", card: { at, behind: [] } });
     card().others.find(({ label }) => label === "Payload mass")!.run();
-    expect(state().selection).toMatchObject({ payloadObject, loadPoint: [1, 2, 3] });
+    expect(study().loads.at(-1)).toMatchObject({ type: "gravity", parameters: { payloadObject, applicationPoint: [1, 2, 3] } });
   });
 
   test("a key does nothing to the faces chosen for a connection, but to a face with its card open", async () => {
@@ -149,28 +172,29 @@ describe("what is on the face already", () => {
 
 describe("while an entry is open", () => {
   test("moving it here comes first, and is what Enter does", async () => {
-    const { selection, pick, card, edits, state, study } = await picked([], { step: "loads" });
-    const move = vi.fn();
+    const { selection, pick, card, state, study } = await picked([], { step: "loads" });
     selection.openEntry("load", study().loads[0]!.id);
-    edits.registerMove(move);
     pick("face-web-front");
     expect(labels(card().actions)).toEqual(["Move L1 here", "Hold", "Force", "Pressure"]);
     card().main!.run();
-    expect(move).toHaveBeenCalledOnce();
-    expect(state().selection.card).toBeNull();
+    expect(study().loads[0]).toMatchObject({ selectionRef: "selection-web-face" });
+    expect(state().document.undo.map(({ label }) => label)).toEqual(["Move load"]);
+    expect(state().selection).toMatchObject({ primaryFaceId: "face-web-front", card: null });
     expect(state().navigation.openEntry?.kind).toBe("load");
   });
 
   test("moving one with several faces says which stay, before and after", async () => {
-    const { selection, pick, card, study, documents, store } = await picked(["face-web-front", "face-upright-left", "face-base-end"]);
+    const { selection, pick, card, study, entries, store } = await picked(["face-web-front", "face-upright-left", "face-base-end"]);
     card().actions[0]!.run();
     const support = study().constraints.at(-1)!;
     selection.openEntry("support", support.id);
     pick("face-load-top");
     expect(card().main).toMatchObject({ label: "Move FS 2 here", detail: "the other 2 faces stay" });
-    documents.updateSupport({ ...support, selectionRefs: support.selectionRefs!.slice(1) }, card().faces[0]);
+    entries.toggleFace({ kind: "support", id: support.id }, store.getState().document.displayModel!.faces.find(({ id }) => id === "face-base-end")!);
+    pick("face-load-top");
+    card().main!.run();
     expect(study().constraints.at(-1)!.selectionRefs).toHaveLength(1);
-    expect(logOf({ store })[0]).toBe("Support moved to Top load face; the other face stays.");
+    expect(logOf({ store })[0]).toBe("FS 2 moved to Top load face; the other face stays.");
   });
 
   test("a face it acts on already is no place to move it to", async () => {

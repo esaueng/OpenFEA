@@ -3,9 +3,9 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, test, vi } from "vitest";
 import { bracketDisplayModel } from "@openfea/samples";
-import type { DisplayModel, Project, ResultField, ResultProvenance, ResultSummary, SolveRecord, StructuralResultSummary, Study } from "@openfea/schema";
+import type { DisplayModel, Load, Project, ResultField, ResultProvenance, ResultSummary, SolveRecord, StructuralResultSummary, Study } from "@openfea/schema";
 import { dynamicSettingConstraintMessage, editableNumberCommitValue, playbackPeakMarkerPercent, RightPanel, rangeProgressPercent } from "./RightPanel";
-import { SupportEditForm } from "./panels/SupportsLoadsPanels";
+import type { EntryActions } from "../state/entryActions";
 import type { StepId } from "../state/steps";
 import { bucklingSummary, harmonicSummary, nonlinearSummary } from "../newAnalysisFixtures";
 import { exportMenuFocusIndex, resultExportMenuItems } from "./panels/results/ResultExportMenu";
@@ -23,7 +23,10 @@ const rightPanelSource = [
   "RightPanel.tsx",
   "panels/ModelPanel.tsx",
   "panels/MaterialPanel.tsx",
-  "panels/SupportsLoadsPanels.tsx",
+  "panels/boundary/BoundaryPanel.tsx",
+  "panels/boundary/AddEntry.tsx",
+  "panels/boundary/EntryForm.tsx",
+  "panels/boundary/EntryList.tsx",
   "panels/MeshPanel.tsx",
   "panels/RunPanel.tsx",
   "panels/ResultsPanels.tsx",
@@ -120,11 +123,18 @@ function renderPanel(activeStep: StepId, overrides: Partial<Parameters<typeof Ri
       runProgress={0}
       sampleModel="bracket"
       sampleAnalysisType="static_stress"
-      draftLoadType="force"
-      draftLoadValue={500}
-      draftLoadDirection="-Z"
-      selectedLoadPoint={null}
-      selectedPayloadObject={null}
+      openEntry={null}
+      onOpenEntry={vi.fn()}
+      entries={{} as EntryActions}
+      nextType={null}
+      entryCursor={null}
+      onEntryCursorTaken={vi.fn()}
+      pickedFaces={[]}
+      pickedNameId={null}
+      onPickFace={vi.fn()}
+      onPickNamedSelection={vi.fn()}
+      onRenameNamedSelection={vi.fn(() => null)}
+      onDeleteNamedSelection={vi.fn()}
       onFitView={vi.fn()}
       onRotateModel={vi.fn()}
       onResetModelOrientation={vi.fn()}
@@ -135,16 +145,6 @@ function renderPanel(activeStep: StepId, overrides: Partial<Parameters<typeof Ri
       onShowMesh={vi.fn()}
       onToggleDimensions={vi.fn()}
       onAssignMaterial={vi.fn()}
-      onAddSupport={vi.fn()}
-      onUpdateSupport={vi.fn()}
-      onRemoveSupport={vi.fn()}
-      onDraftLoadTypeChange={vi.fn()}
-      onDraftLoadValueChange={vi.fn()}
-      onDraftLoadDirectionChange={vi.fn()}
-      onAddLoad={vi.fn()}
-      onUpdateLoad={vi.fn()}
-      onPreviewLoadEdit={vi.fn()}
-      onRemoveLoad={vi.fn()}
       onGenerateMesh={vi.fn()}
       onCancelMesh={vi.fn()}
       resultPlaybackPlaying={false}
@@ -159,13 +159,12 @@ function renderPanel(activeStep: StepId, overrides: Partial<Parameters<typeof Ri
   );
 }
 
-test.each(["static_stress", "dynamic_structural", "steady_state_thermal"] as const)("labels the new-load type selector for %s", (type) => {
+test.each(["static_stress", "dynamic_structural", "steady_state_thermal"] as const)("offers the loads of a %s study under a name of their own", (type) => {
   const html = renderPanel("loads", { study: StudySchema.parse({ ...study, type }) });
-  const loadTypeField = html.match(/<label class="field"><span class="field-label-with-help">Load type[\s\S]*?<\/label>/)?.[0];
+  const add = html.match(/<section class="add-entry" aria-label="Add a [\s\S]*?<\/section>/)?.[0];
 
-  expect(loadTypeField).toBeDefined();
-  expect(loadTypeField).toContain("<select");
-  expect(loadTypeField).toContain(type === "steady_state_thermal" ? ">Heat flux<" : ">Force<");
+  expect(add).toBeDefined();
+  expect(add).toContain(type === "steady_state_thermal" ? ">Heat flux<" : ">Force<");
 });
 
 function uploadedStepProject(status: StepGeometryMetadata["status"], message?: string): Project {
@@ -218,27 +217,21 @@ describe("RightPanel advanced loads", () => {
     ]
   };
 
+  const twoFaces: DisplayModel = { ...displayModel, faces: [...displayModel.faces, { ...displayModel.faces[0]!, id: "face-bottom", label: "Bottom face", normal: [0, 0, -1] }] };
+  const formOf = (load: Load) => renderPanel("loads", { displayModel: twoFaces, study: { ...advancedStudy, loads: [load] } as Study, openEntry: { kind: "load", id: load.id } });
+
   test("shows an explicit remote point and distributed-wrench disclaimer", () => {
-    const html = renderPanel("loads", {
-      study: advancedStudy,
-      selectedFace: displayModel.faces[0]!,
-      selectedLoadPoint: [1, 2, 3],
-      draftLoadType: "remote_force"
-    });
+    const html = formOf({ id: "load-1", type: "remote_force", selectionRef: "selection-top", parameters: { units: "N", direction: [0, 0, -1], remotePoint: [1, 2, 3] }, status: "complete" });
 
     expect(html).toContain("Point where the force acts");
     expect(html).toContain("not a rigid link (MPC)");
-    expect(html).toContain("Surface traction");
-    expect(html).toContain("Body force");
+    const offered = renderPanel("loads", { study: advancedStudy });
+    expect(offered).toContain("Surface traction");
+    expect(offered).toContain("Body force");
   });
 
-  test("shows the opposing-face selector and bonded-linear warning for preload", () => {
-    const html = renderPanel("loads", {
-      study: advancedStudy,
-      selectedFace: displayModel.faces[0]!,
-      selectedLoadPoint: [0, 0, 0],
-      draftLoadType: "bolt_preload"
-    });
+  test("shows the opposing face and bonded-linear warning for preload", () => {
+    const html = formOf({ id: "load-1", type: "bolt_preload", selectionRef: "selection-top", parameters: { units: "N", secondarySelectionRef: "selection-bottom" }, status: "complete" });
 
     expect(html).toContain("Opposing face");
     expect(html).toContain("Bottom face");
@@ -320,40 +313,34 @@ describe("RightPanel run variants and load cases", () => {
     expect(html).toContain("Net signed");
     expect(html).toContain("Add load case");
     expect(html).toContain("Add combination");
-    expect(html).toContain("Case</span><select");
+    // The case of a load is chosen in its form.
+    expect(html).toContain("Top face · into the face (along global -Z) · Service");
   });
 });
 describe("RightPanel payload mass controls", () => {
-  test("offers into-face, out-of-face and axis directions over the unchanged stored values", () => {
-    // Default draft direction is -Z: the axis choice is selected and the axis select shows it.
-    const axis = renderPanel("loads");
-    expect(axis).toContain('role="radiogroup" aria-label="Direction"');
-    expect(axis).toMatch(/role="radio" aria-checked="true" tabindex="0" class="active" title="Acts along a global axis">Along axis</);
-    expect(axis).toContain('<select aria-label="Axis direction"><option value="-Y">Global -Y</option>');
+  const force: Load = { id: "load-1", type: "force", selectionRef: "selection-top", parameters: { value: 500, units: "N", direction: [0, 0, -1], directionMode: "-Z" }, status: "complete" };
+  const formOf = (load: Load) => renderPanel("loads", { study: { ...study, loads: [load] } as Study, openEntry: { kind: "load", id: load.id } });
+
+  test("offers into-face, out-of-face, axis and typed directions over the unchanged stored values", () => {
+    const axis = formOf(force);
+    expect(axis).toMatch(/Direction<\/span><select><option value="Opposite normal">Into face<\/option><option value="Normal">Out of face<\/option>/);
+    expect(axis).toContain('<option value="-Y">Global -Y</option>');
     expect(axis).toContain('<option value="-Z" selected="">Global -Z</option>');
-    expect(axis).not.toContain('<option value="Opposite normal"');
-
-    // "Opposite normal" (into the face) and "Normal" (out of it) map to the face choices.
-    const into = renderPanel("loads", { draftLoadDirection: "Opposite normal" });
-    expect(into).toMatch(/role="radio" aria-checked="true" tabindex="0" class="active" title="Pushes into the selected face[^"]*">Into face</);
-    expect(into).not.toContain('aria-label="Axis direction"');
-    const out = renderPanel("loads", { draftLoadDirection: "Normal" });
-    expect(out).toMatch(/role="radio" aria-checked="true" tabindex="0" class="active" title="Pulls away from the selected face[^"]*">Out of face</);
+    expect(axis).toContain('<option value="typed">Other: X, Y and Z</option>');
+    expect(formOf({ ...force, parameters: { ...force.parameters, directionMode: "Opposite normal" } })).toContain('<option value="Opposite normal" selected="">Into face</option>');
+    expect(formOf({ ...force, parameters: { ...force.parameters, direction: [0, 0, 1], directionMode: "Normal" } })).toContain('<option value="Normal" selected="">Out of face</option>');
   });
 
-  test("leads the add form with the load type and one sentence on what it does", () => {
-    const html = renderPanel("loads");
-    expect(html).not.toContain("More options");
-    expect(html.indexOf("Load type")).toBeLessThan(html.indexOf("Load placement help"));
-    expect(html.indexOf("Load type")).toBeLessThan(html.indexOf('aria-label="Direction"'));
+  test("leads a form with its name and one sentence on what the type does", () => {
+    const html = formOf(force);
+    expect(html).toContain('<h2 tabindex="-1"><span class="load-mark">L1</span> Force</h2>');
     expect(html).toContain("A total force spread over the face by area.");
-    expect(renderPanel("loads", { draftLoadType: "pressure" })).toContain("Force per area on the face");
-    const supports = renderPanel("supports");
-    expect(supports.indexOf("Support type")).toBeLessThan(supports.indexOf("Support placement help"));
-    expect(supports).toContain("Holds the face still in the chosen directions");
+    expect(html.indexOf("A total force spread")).toBeLessThan(html.indexOf(">Force<span"));
+    expect(formOf({ ...force, type: "pressure" })).toContain("Force per area on the face");
+    expect(renderPanel("supports", { study: { ...study, constraints: [{ id: "fs-1", type: "fixed", selectionRef: "selection-top", parameters: {}, status: "complete" }] }, openEntry: { kind: "support", id: "fs-1" } })).toContain("Holds the face still in the chosen directions");
   });
 
-  test("lists what is already there before the add form", () => {
+  test("lists what is already there before what can be added", () => {
     const populated: Study = {
       ...study,
       constraints: [{ id: "fs-1", type: "fixed", selectionRef: "selection-top", parameters: {}, status: "complete" }],
@@ -361,10 +348,10 @@ describe("RightPanel payload mass controls", () => {
     };
     const supports = renderPanel("supports", { study: populated });
     expect(supports.indexOf("<h3>1 support</h3>")).toBeGreaterThan(-1);
-    expect(supports.indexOf("<h3>1 support</h3>")).toBeLessThan(supports.indexOf("Support type"));
+    expect(supports.indexOf("<h3>1 support</h3>")).toBeLessThan(supports.indexOf("Add a support"));
     const loads = renderPanel("loads", { study: populated });
     expect(loads.indexOf("<h3>1 load</h3>")).toBeGreaterThan(-1);
-    expect(loads.indexOf("<h3>1 load</h3>")).toBeLessThan(loads.indexOf("Load type"));
+    expect(loads.indexOf("<h3>1 load</h3>")).toBeLessThan(loads.indexOf("Add a load"));
   });
 
   test("maps range slider values to a full visual fill at the maximum", () => {
@@ -505,10 +492,9 @@ describe("RightPanel payload mass controls", () => {
   test("does not show an assigned material before one is applied", () => {
     const html = renderPanel("material", { study: { ...study, materialAssignments: [] } });
 
-    // The card states the gap and the only way to close it is the apply action.
-    expect(html).toContain("Not applied yet · no material assigned");
-    expect(html).toContain('class="base-material-status pending"');
-    expect(html).toContain("Apply material &amp; process");
+    // The row states the gap and is the way to close it; the process follows from the material.
+    expect(html).toContain("No material yet");
+    expect(html).not.toContain('role="radiogroup"');
     expect(html).not.toContain("bracket · all bodies");
   });
 
@@ -733,17 +719,13 @@ describe("RightPanel payload mass controls", () => {
         }]
       }
     });
-    const supportsHtml = renderPanel("supports");
     const loadsHtml = renderPanel("loads");
 
     expect(modelHtml).not.toContain("<strong>Overall dimensions</strong>");
     expect(modelHtml).not.toContain("Shows the model bounding size");
-    expect(supportsHtml).not.toContain("<strong>Support placement</strong>");
-    expect(supportsHtml).not.toContain("Select the actual model face");
-    expect(loadsHtml).not.toContain("<strong>Load placement</strong>");
-    expect(loadsHtml).not.toContain("Click the exact point for force");
-    expect(`${modelHtml}${supportsHtml}${loadsHtml}`).toContain('aria-label="Support placement help"');
-    expect(`${modelHtml}${supportsHtml}${loadsHtml}`).toContain('aria-label="Load placement help"');
+    expect(loadsHtml).toContain('aria-label="Load cases help"');
+    expect(loadsHtml).not.toContain("<strong>Load cases</strong>");
+    expect(loadsHtml).not.toContain("Groups loads into named scenarios");
   });
 
   test("offers every sample in a sample project", () => {
@@ -1451,133 +1433,9 @@ describe("RightPanel payload mass controls", () => {
     expect(cncHtml).not.toContain("Build direction");
   });
 
-  test("enables adding payload mass when a payload object is selected without a named face selection", () => {
-    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    try {
-      const html = renderToStaticMarkup(
-        <RightPanel
-          activeStep="loads"
-          project={project}
-          displayModel={displayModel}
-          study={study}
-          selectedFace={displayModel.faces[0] ?? null}
-          meshShown={false}
-          showDimensions={false}
-          resultSummary={resultSummary}
-          runProgress={0}
-          sampleModel="bracket"
-          draftLoadType="gravity"
-          draftLoadValue={5}
-          draftLoadDirection="-Z"
-          selectedLoadPoint={[1, 2, 3]}
-          selectedPayloadObject={{ id: "rod-1", label: "Rod 1", center: [1, 2, 3], volumeM3: 0.001, volumeSource: "mesh", volumeStatus: "available" }}
-          onFitView={vi.fn()}
-          onRotateModel={vi.fn()}
-          onResetModelOrientation={vi.fn()}
-          onLoadSample={vi.fn()}
-          onUploadModel={vi.fn()}
-          onSampleModelChange={vi.fn()}
-          onShowMesh={vi.fn()}
-          onToggleDimensions={vi.fn()}
-          onAssignMaterial={vi.fn()}
-          onAddSupport={vi.fn()}
-          onUpdateSupport={vi.fn()}
-          onRemoveSupport={vi.fn()}
-          onDraftLoadTypeChange={vi.fn()}
-          onDraftLoadValueChange={vi.fn()}
-          onDraftLoadDirectionChange={vi.fn()}
-          onAddLoad={vi.fn()}
-          onUpdateLoad={vi.fn()}
-          onPreviewLoadEdit={vi.fn()}
-          onRemoveLoad={vi.fn()}
-          onGenerateMesh={vi.fn()}
-          onStepSelect={vi.fn()}
-        />
-      );
-
-      expect(html).toContain("Selected Rod 1");
-      expect(html).not.toContain("Selected Top face");
-      expect(html).toContain("Payload material");
-      expect(html).not.toContain("Search materials");
-      expect(html).toContain("<datalist");
-      expect(html).toContain('value="Carbon steel"');
-      expect(html).not.toContain('label="Plastics"');
-      expect(html).toContain("Calculated mass");
-      expect(html).toContain("Manual mass override");
-      expect(html).toContain("Add each rod or carried part separately");
-      expect(html).toContain("Add payload mass");
-      expect(html).not.toMatch(/<button class="outline-action wide" disabled="">[\s\S]*Add payload mass/);
-    } finally {
-      consoleError.mockRestore();
-    }
-  });
-
-  test("opens load editing from the applied load card without an edit button", () => {
-    const html = renderToStaticMarkup(
-      <RightPanel
-        activeStep="loads"
-        project={project}
-        displayModel={displayModel}
-        study={{
-          ...study,
-          loads: [{
-            id: "load-1",
-            type: "force",
-            selectionRef: "selection-top",
-            parameters: { value: 500, units: "N", direction: [0, 0, -1] },
-            status: "complete"
-          }]
-        }}
-        selectedFace={displayModel.faces[0] ?? null}
-        meshShown={false}
-        showDimensions={false}
-        resultSummary={resultSummary}
-        runProgress={0}
-        sampleModel="bracket"
-        draftLoadType="force"
-        draftLoadValue={500}
-        draftLoadDirection="-Z"
-        selectedLoadPoint={null}
-        selectedPayloadObject={null}
-        onFitView={vi.fn()}
-        onRotateModel={vi.fn()}
-        onResetModelOrientation={vi.fn()}
-        onLoadSample={vi.fn()}
-        onUploadModel={vi.fn()}
-        onSampleModelChange={vi.fn()}
-        onShowMesh={vi.fn()}
-        onToggleDimensions={vi.fn()}
-        onAssignMaterial={vi.fn()}
-        onAddSupport={vi.fn()}
-        onUpdateSupport={vi.fn()}
-        onRemoveSupport={vi.fn()}
-        onDraftLoadTypeChange={vi.fn()}
-        onDraftLoadValueChange={vi.fn()}
-        onDraftLoadDirectionChange={vi.fn()}
-        onAddLoad={vi.fn()}
-        onUpdateLoad={vi.fn()}
-        onPreviewLoadEdit={vi.fn()}
-        onRemoveLoad={vi.fn()}
-        onGenerateMesh={vi.fn()}
-        onStepSelect={vi.fn()}
-      />
-    );
-
-    expect(html).not.toContain("Edit load");
-    // The summary is a real button and Remove is its sibling: a div[role=button]
-    // wrapping the native Remove button nests interactive content in a control.
-    expect(html).toContain('<button class="editable-summary-trigger" type="button" aria-label="Edit L1 force load"');
-    expect(html).not.toContain('role="button" tabindex="0" aria-label="Edit L1 force load"');
-    expect(html).toContain('</button><button class="remove-glyph" type="button" aria-label="Remove L1 force load"');
-  });
-
   test("shows the selected payload material in applied payload mass loads", () => {
-    const html = renderToStaticMarkup(
-      <RightPanel
-        activeStep="loads"
-        project={project}
-        displayModel={displayModel}
-        study={{
+    const html = renderPanel("loads", {
+      study: {
           ...study,
           loads: [{
             id: "load-1",
@@ -1592,49 +1450,11 @@ describe("RightPanel payload mass controls", () => {
             },
             status: "complete"
           }]
-        }}
-        selectedFace={displayModel.faces[0] ?? null}
-        meshShown={false}
-        showDimensions={false}
-        resultSummary={resultSummary}
-        runProgress={0}
-        sampleModel="bracket"
-        draftLoadType="gravity"
-        draftLoadValue={0.159}
-        draftLoadDirection="-Z"
-        selectedLoadPoint={null}
-        selectedPayloadObject={null}
-        onFitView={vi.fn()}
-        onRotateModel={vi.fn()}
-        onResetModelOrientation={vi.fn()}
-        onLoadSample={vi.fn()}
-        onUploadModel={vi.fn()}
-        onSampleModelChange={vi.fn()}
-        onShowMesh={vi.fn()}
-        onToggleDimensions={vi.fn()}
-        onAssignMaterial={vi.fn()}
-        onAddSupport={vi.fn()}
-        onUpdateSupport={vi.fn()}
-        onRemoveSupport={vi.fn()}
-        onDraftLoadTypeChange={vi.fn()}
-        onDraftLoadValueChange={vi.fn()}
-        onDraftLoadDirectionChange={vi.fn()}
-        onAddLoad={vi.fn()}
-        onUpdateLoad={vi.fn()}
-        onPreviewLoadEdit={vi.fn()}
-        onRemoveLoad={vi.fn()}
-        onGenerateMesh={vi.fn()}
-        onStepSelect={vi.fn()}
-      />
-    );
+      } as Study
+    });
 
     expect(html).toContain("Payload mass");
     expect(html).toContain("Part 8 · Silicon");
-  });
-
-  test("leads to the next section of the outline from its foot", () => {
-    expect(renderPanel("mesh", { next: { step: "run", label: "solver settings" } })).toContain("<span>Next: solver settings</span>");
-    expect(renderPanel("run", { next: null })).not.toContain("panel-footer");
   });
 
   test("turns the active meshing button into an enabled stop action", () => {
@@ -1750,25 +1570,6 @@ describe("RightPanel payload mass controls", () => {
 
     const edited = { ...convergenceStudy, loads: convergenceStudy.loads.map((load) => ({ ...load, parameters: { ...load.parameters, value: 20 } })) } as Study;
     expect(renderPanel("mesh", { project: { ...project, convergenceRecords: [record] }, study: edited, onRunMeshConvergence: vi.fn() })).toContain("Run it again for the study as it is now.");
-  });
-
-  test("requires a selected face before adding a face force", () => {
-    const markup = renderPanel("loads");
-
-    expect(markup).toContain(">Add load<");
-    expect(markup).toContain('<button class="outline-action wide" disabled="">');
-    expect(markup).toContain("No face picked. Click one on the part.");
-  });
-
-  test("allows a face force without a picked visual point", () => {
-    const markup = renderPanel("loads", {
-      selectedFace: displayModel.faces[0],
-      selectedLoadPoint: null
-    });
-
-    expect(markup).toContain("Its visual point does not affect the solve.");
-    expect(markup).toContain(">Add load<");
-    expect(markup).not.toContain('<button class="outline-action wide" disabled="">');
   });
 
   test("shows an empty results state instead of fabricated numbers when no run has completed", () => {
@@ -2037,20 +1838,6 @@ describe("RightPanel payload mass controls", () => {
     expect(SUPPORTED_GEOMETRY_FORMAT_LABEL).toBe("STEP, STP, STL, or OBJ");
   });
 
-  test("refuses a non-positive load magnitude at the point of entry", () => {
-    // A -1 N load used to save cleanly, read as ready, and only be refused once
-    // the solver had started. The editor now applies the validator's own rule.
-    const negative = renderPanel("loads", { draftLoadValue: -1, selectedFace: displayModel.faces[0] ?? null });
-    expect(negative).toContain("Magnitude must be greater than zero.");
-
-    const zero = renderPanel("loads", { draftLoadValue: 0, selectedFace: displayModel.faces[0] ?? null });
-    expect(zero).toContain("Magnitude cannot be zero.");
-
-    const positive = renderPanel("loads", { draftLoadValue: 500, selectedFace: displayModel.faces[0] ?? null });
-    expect(positive).not.toContain("Magnitude must be greater than zero.");
-    expect(positive).not.toContain("Magnitude cannot be zero.");
-  });
-
   test("states the constraint for a dynamic setting draft that will not commit", () => {
     // A "-1" End time stayed visible while Estimated frames kept using the
     // previous value and Run stayed enabled — the field and the computation
@@ -2061,46 +1848,11 @@ describe("RightPanel payload mass controls", () => {
   });
 });
 
-test("hides the add-load workflow while editing and restores load-row focus", () => {
-  expect(rightPanelSource).toContain('<div ref={newForm} hidden={editingLoadId !== null} {...newLoad}>');
-  expect(rightPanelSource).toContain('role="group" aria-label={accessibleName}');
-  expect(rightPanelSource).toContain("focusRowOfClosedForm(() => loadItemRefs.current.get(loadId))");
-  // Cancelling the support form used to unmount it with nothing to focus, so
-  // focus fell to <body> instead of returning to Edit support.
-  expect(rightPanelSource).toContain("focusRowOfClosedForm(() => editButtonRefs.current.get(supportId))");
-  expect(rightPanelSource).toContain('aria-pressed={meshShown}');
-});
-
 describe("2026-09 interaction review stage 0 guards", () => {
   const loadedStudy: Study = {
     ...study,
     loads: [{ id: "load-1", type: "force", selectionRef: "selection-top", parameters: { value: 500, units: "N", direction: [0, 0, -1], directionMode: "-Z" }, status: "complete" }]
   };
-
-  test("refuses an identical load on the same face instead of stacking it (D2)", () => {
-    const html = renderPanel("loads", { study: loadedStudy, selectedFace: displayModel.faces[0]! });
-
-    expect(html).toContain("A force of 500 N is already applied to Top face. Edit it to change the magnitude.");
-    expect(html).toMatch(/<button class="outline-action wide" disabled=""[^>]*>[^<]*<svg[\s\S]*?Add load<\/button>/);
-    // A different magnitude on the same face is a legitimate second load.
-    expect(renderPanel("loads", { study: loadedStudy, selectedFace: displayModel.faces[0]!, draftLoadValue: 600 })).not.toContain("is already applied to");
-  });
-
-  test("refuses a second support on a face that already has one (D2)", () => {
-    const supported: Study = { ...study, constraints: [{ id: "fs-1", type: "fixed", selectionRef: "selection-top", parameters: {}, status: "complete" }] };
-    const html = renderPanel("supports", { study: supported, selectedFace: displayModel.faces[0]! });
-
-    expect(html).toContain("A support already exists on Top face. Edit or remove it above.");
-    expect(renderPanel("supports", { study, selectedFace: displayModel.faces[0]! })).not.toContain("already exists on");
-  });
-
-  test("offers prescribed displacement with value and component fields (Decision 1)", () => {
-    const displaced: Study = { ...study, constraints: [{ id: "pd-1", type: "prescribed_displacement", selectionRef: "selection-top", parameters: { value: 2, component: "y", units: "mm" }, status: "complete" }] };
-    expect(renderPanel("supports", { study: displaced })).toContain('<option value="prescribed_displacement">Displacement</option>');
-    const form = renderToStaticMarkup(<SupportEditForm support={displaced.constraints[0]!} study={displaced} displayModel={displayModel} unitSystem="SI" onSave={vi.fn()} onCancel={vi.fn()} />);
-    expect(form).toMatch(/>Displacement<span class="input-with-unit"><input type="text"[^>]* value="2"/);
-    expect(form).toContain('<option value="y" selected="">Y</option>');
-  });
 
   test("announces preview-only STL/OBJ geometry on the Mesh step and disables meshing (D6)", () => {
     const stlModel: DisplayModel = { ...displayModel, visualMesh: { format: "stl", filename: "cube.stl", contentBase64: "" } };
@@ -2109,13 +1861,6 @@ describe("2026-09 interaction review stage 0 guards", () => {
     expect(html).toContain("OpenFEA cannot build a volume mesh from a triangle mesh");
     expect(html).toMatch(/<button class="outline-action wide" type="button" disabled="" aria-label="Generate mesh"/);
     expect(renderPanel("mesh")).not.toContain("triangle mesh");
-  });
-
-  test("shows the shared draft temperature so a viewer pick uses the typed value (D12)", () => {
-    const thermal = StudySchema.parse({ ...study, type: "steady_state_thermal" });
-    const html = renderPanel("supports", { study: thermal, draftSupportTemperature: 100 });
-
-    expect(html).toMatch(/>Temperature<span class="input-with-unit"><input type="text"[^>]* value="100"/);
   });
 
   test("names load-case and combination toggles for assistive technology (D22)", () => {
@@ -2138,7 +1883,7 @@ describe("2026-09 interaction review stage 0 guards", () => {
     });
     const html = renderPanel("loads", { study: thermal });
 
-    expect(html).toContain('<span class="load-mark">L1</span> · Heat flux · 10,000 W/m²');
+    expect(html).toContain('<span class="load-mark">L1</span> · Heat flux 10,000\u00a0W/m²');
     expect(html).not.toContain("direction");
   });
 });
@@ -2435,7 +2180,7 @@ describe("safety factor basis in the panels (plan 036 R3.4)", () => {
     const basis = resolveSafetyFactorBasis({ study: allowableStudy, unitSystem: "SI" });
     const goal = renderPanel("goal", { study: allowableStudy, safetyFactorBasis: basis, onSafetyFactorBasisChange: vi.fn() });
     expect(goal).toContain("Safety factor basis");
-    expect(goal).toMatch(/value="138"[^>]*\/><span>MPa<\/span>/);
+    expect(goal).toMatch(/value="138"[^>]*\/><span[^>]*>MPa<\/span>/);
     // 138 of 60 MPa, not the 276 of yield.
     const html = renderPanel("results", { study: allowableStudy, resultSummary: solvedSummary({ rest: 60 }), safetyFactorBasis: basis });
     expect(html).toContain("<td>2.3</td>");
@@ -2455,7 +2200,7 @@ describe("safety factor basis in the panels (plan 036 R3.4)", () => {
       });
       expect(html).toContain("Exceeds allowable stress");
       expect(html).toContain(unitSystem === "SI" ? "Min safety factor (allowable 138 MPa, von Mises)" : "Min safety factor (allowable 20.02 ksi, von Mises)");
-      expect(html).toMatch(unitSystem === "SI" ? /value="138"[^>]*\/><span>MPa<\/span>/ : /value="20.0152"[^>]*\/><span>ksi<\/span>/);
+      expect(html).toMatch(unitSystem === "SI" ? /value="138"[^>]*\/><span[^>]*>MPa<\/span>/ : /value="20.0152"[^>]*\/><span[^>]*>ksi<\/span>/);
     }
   });
 

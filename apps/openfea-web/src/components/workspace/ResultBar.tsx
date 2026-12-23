@@ -281,7 +281,7 @@ function DeformationScale() {
         {button("Factor", choice === "factor", () => ({ factor: isDeformationFactor(automaticFactor) ? Number(automaticFactor.toPrecision(2)) : STARTING_FACTOR }))}
       </div>
       {typeof mode === "object" && (
-        <SettingNumberField label="Times the real movement" unit="×" live viewOnly value={mode.factor} limits={FACTOR_LIMITS} step={1} onCommit={(factor = STARTING_FACTOR) => choose({ factor })} />
+        <SettingNumberField label="Times the real movement" unit="×" viewOnly value={mode.factor} limits={FACTOR_LIMITS} step={1} onCommit={(factor = STARTING_FACTOR) => choose({ factor })} />
       )}
       {choice === "fit" && <p className="panel-copy">Enlarged until the shape is easy to see. The view shows by how much.</p>}
       {choice === "true_scale" && <p className="panel-copy">Drawn as far as it really moves, which is often too little to see.</p>}

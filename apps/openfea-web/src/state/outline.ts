@@ -235,7 +235,7 @@ function entryRows(kind: EntryKind, study: Study, unitSystem: UnitSystem, diagno
 }
 
 /** Its magnitude in the unit new loads have, which its description takes for granted; older files hold several. */
-function inStoredUnit(load: Load): Load {
+export function inStoredUnit(load: Load): Load {
   const { value, units } = load.parameters;
   return typeof value === "number" ? { ...load, parameters: { ...load.parameters, value: storedLoadValue(value, units) } } : load;
 }
@@ -249,20 +249,6 @@ export function firstMissing(rows: readonly OutlineRow[], study: Study): { step:
   if (!step) return null;
   const { status, note } = sectionRow(rows, step)!;
   return { step, phrase: missingPhrase(step, status, STUDY_TYPES[study.type].terms), ...(status === "problem" && note ? { problem: note } : {}), others: unmet.length - 1 };
-}
-
-export interface NextSection {
-  step: StepId;
-  label: string;
-}
-
-/** The section after the open one, which the inspector's footer offers. Results come once there are some. */
-export function nextSection(rows: readonly OutlineRow[], study: Study, activeStep: StepId): NextSection | null {
-  const steps = STUDY_TYPES[study.type].steps;
-  const step = steps.slice(steps.indexOf(activeStep) + 1).find((candidate) => sectionRow(rows, candidate));
-  const row = step && sectionRow(rows, step);
-  if (!row || (step === "results" && ["none", "busy"].includes(row.status))) return null;
-  return { step, label: row.label.toLowerCase() };
 }
 
 function sectionRow(rows: readonly OutlineRow[], step: StepId): OutlineRow | undefined {

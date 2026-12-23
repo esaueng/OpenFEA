@@ -242,8 +242,8 @@ export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectSto
      * as it is now; a sample nobody touched is dropped instead.
      */
     leaveProject(): Promise<void> {
-      // A form that was filled in while the next project was still being read.
-      edits.commitUsable();
+      // What was typed while the next project was still being read.
+      edits.storeUsable();
       const target = open;
       if (!target) return Promise.resolve();
       if (isUntouched(target, store.getState())) {
@@ -304,7 +304,7 @@ export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectSto
         })
       ];
       const journal = () => {
-        edits.commitUsable();
+        edits.storeUsable();
         const state = store.getState();
         const record = open && (unsaved || pendingSaves) ? projectRecordOf(state) : null;
         if (record && open) storage.writeJournal(open.slot, record, isChanged(open, state));
@@ -353,9 +353,6 @@ function persistedParts(state: WorkspaceState) {
     navigation,
     selection,
     logs: messages.logs,
-    loadType: drafts.loadType,
-    loadValue: drafts.loadValue,
-    loadDirection: drafts.loadDirection,
     sampleModel: drafts.sampleModel,
     sampleAnalysisType: drafts.sampleAnalysisType,
     projectionMode: viewer.projectionMode,

@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test, vi } from "vitest";
 import type { DisplayModel, Project, ResultSummary, Study } from "@openfea/schema";
 import { StudySchema } from "@openfea/schema";
+import type { EntryActions } from "../../state/entryActions";
 import { RightPanel } from "../RightPanel";
 
 // Run-panel behaviour of the pre-run solve-time estimate and its non-blocking
@@ -67,11 +68,18 @@ function renderRun(study: Study, displayModel: DisplayModel, overrides: Partial<
       runProgress={0}
       sampleModel="bracket"
       sampleAnalysisType="static_stress"
-      draftLoadType="force"
-      draftLoadValue={500}
-      draftLoadDirection="-Z"
-      selectedLoadPoint={null}
-      selectedPayloadObject={null}
+      openEntry={null}
+      onOpenEntry={vi.fn()}
+      entries={{} as EntryActions}
+      nextType={null}
+      entryCursor={null}
+      onEntryCursorTaken={vi.fn()}
+      pickedFaces={[]}
+      pickedNameId={null}
+      onPickFace={vi.fn()}
+      onPickNamedSelection={vi.fn()}
+      onRenameNamedSelection={vi.fn(() => null)}
+      onDeleteNamedSelection={vi.fn()}
       onFitView={vi.fn()}
       onRotateModel={vi.fn()}
       onResetModelOrientation={vi.fn()}
@@ -82,16 +90,6 @@ function renderRun(study: Study, displayModel: DisplayModel, overrides: Partial<
       onShowMesh={vi.fn()}
       onToggleDimensions={vi.fn()}
       onAssignMaterial={vi.fn()}
-      onAddSupport={vi.fn()}
-      onUpdateSupport={vi.fn()}
-      onRemoveSupport={vi.fn()}
-      onDraftLoadTypeChange={vi.fn()}
-      onDraftLoadValueChange={vi.fn()}
-      onDraftLoadDirectionChange={vi.fn()}
-      onAddLoad={vi.fn()}
-      onUpdateLoad={vi.fn()}
-      onPreviewLoadEdit={vi.fn()}
-      onRemoveLoad={vi.fn()}
       onGenerateMesh={vi.fn()}
       onCancelMesh={vi.fn()}
       resultPlaybackPlaying={false}

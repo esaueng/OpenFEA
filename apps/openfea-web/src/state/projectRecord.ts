@@ -6,7 +6,7 @@ import { refreshSampleGeometry } from "../sampleGeometryMigration";
 import { HISTORY_LIMIT, resolveActiveStudyId, studyById, type HistoryEntry } from "./projectDocument";
 import { resultSessionReducer, sessionRef, type ResultSessionRef, type ResultSessions } from "./resultSession";
 import { runInputsSignature } from "./runInputs";
-import { initialWorkspaceState, NEW_LOAD, sessionOf, withMessage, type WorkspaceState } from "./workspaceState";
+import { initialWorkspaceState, sessionOf, withMessage, type WorkspaceState } from "./workspaceState";
 
 /** A project as the library stores it: everything but the result fields, which are stored per run. */
 export interface ProjectRecord {
@@ -43,7 +43,6 @@ export function projectRecordOf(state: WorkspaceState, savedAt = new Date().toIS
 export function workspaceUiSnapshot(state: WorkspaceState): WorkspaceUiSnapshot {
   const { navigation, selection, viewer, preferences, playback, drafts, messages } = state;
   const session = sessionOf(state);
-  const newLoad = drafts.loadAdded ? NEW_LOAD : drafts;
   return {
     activeStep: navigation.activeStep,
     homeRequested: navigation.homeRequested,
@@ -66,9 +65,6 @@ export function workspaceUiSnapshot(state: WorkspaceState): WorkspaceUiSnapshot 
     resultFrameIndex: playback.frameIndex,
     resultPlaybackFps: playback.fps,
     resultPlaybackReverseLoop: playback.reverseLoop,
-    draftLoadType: newLoad.loadType,
-    draftLoadValue: newLoad.loadValue,
-    draftLoadDirection: newLoad.loadDirection,
     sampleModel: drafts.sampleModel,
     sampleAnalysisType: drafts.sampleAnalysisType,
     activeRunId: session?.runId ?? "",
@@ -172,7 +168,7 @@ export function restoredWorkspaceState(record: ProjectRecord, bundles: Record<st
     document: { project, displayModel, activeStudyId: record.activeStudyId, undo: refreshHistory(record.undo), redo: refreshHistory(record.redo), lastChange: "" },
     navigation: { homeRequested: ui.homeRequested, activeStep: ui.activeStep, openEntry: null },
     selection: { primaryFaceId: ui.selectedFaceId, loadPoint: ui.selectedLoadPoint, payloadObject: ui.selectedPayloadObject },
-    drafts: { loadType: ui.draftLoadType, loadValue: ui.draftLoadValue, loadDirection: ui.draftLoadDirection, sampleModel: ui.sampleModel, sampleAnalysisType: ui.sampleAnalysisType },
+    drafts: { sampleModel: ui.sampleModel, sampleAnalysisType: ui.sampleAnalysisType },
     viewer: {
       resultMode: ui.resultMode,
       showDeformed: ui.showDeformed,

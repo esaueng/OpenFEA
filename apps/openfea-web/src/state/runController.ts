@@ -76,15 +76,14 @@ export function createRunController(runtime: WorkspaceRuntime, services: RunServ
     detach();
     const run = generation;
     const inputs: RunInputs = { project, study, displayModel };
-    const leftOut = edits.newEntry();
     const startedAt = isAnalyticsEnabled() ? performance.now() : null;
     trackDetail("feature_category", "solve");
     store.update((current) => withMessage(withMessage({
       ...current,
       playback: { ...current.playback, playing: false },
       // Dismissing the notice for an earlier run was not about this one.
-      notices: { ...current.notices, failed: null, openNote: null, ...(leftOut ? { dismissedKey: null } : {}) },
-      run: { ...IDLE_RUN, active: { studyId: study.id, runId: null }, phase: "Starting simulation run.", leftOut }
+      notices: { ...current.notices, failed: null, openNote: null },
+      run: { ...IDLE_RUN, active: { studyId: study.id, runId: null }, phase: "Starting simulation run." }
     }, "Starting simulation run."), runDiagnosticsMessage(study, displayModel)));
 
     let runId: string;
@@ -171,7 +170,8 @@ export function createRunController(runtime: WorkspaceRuntime, services: RunServ
       fail(studyId, "Dynamic results did not include animation frames.");
       return;
     }
-    const stay = edits.any();
+    // Something typed, or just made and still without its number.
+    const stay = edits.any() || store.getState().drafts.madeEntryId !== null;
     store.update((state) => completeRun(state, { runId, inputs, bundle, elapsedMs: timing?.elapsedMs ?? null, stay }));
     if (isUnstoredRun(bundle)) {
       trackDetail("error_storage");

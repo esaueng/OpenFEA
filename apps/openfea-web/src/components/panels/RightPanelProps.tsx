@@ -2,7 +2,7 @@
    Panels import from here; they never import each other. */
 import { useEffect, useLayoutEffect } from "react";
 
-import type { Constraint, CustomMaterial, DisplayFace, DisplayModel, Load, LoadCase, LoadCombination, MeshConnection, MeshLocalSize, Project, ResultField, ResultSummary, RunVariantRef, SafetyFactorBasis, Study, StudyGoal, SupportedLoadType, SupportedStudyType } from "@openfea/schema";
+import type { CustomMaterial, DisplayFace, DisplayModel, LoadCase, LoadCombination, MeshConnection, MeshLocalSize, Project, ResultField, ResultSummary, RunVariantRef, SafetyFactorBasis, Study, StudyGoal, SupportedStudyType } from "@openfea/schema";
 import type { ResolvedSafetyFactorBasis } from "../../safetyFactorBasis";
 
 import type { ConnectionType } from "@openfea/study-core";
@@ -12,10 +12,10 @@ import type { ModelBody } from "../../modelBodies";
 import type { OpenEdits } from "../../state/openEdits";
 import type { StepId } from "../../state/steps";
 import type { DraftState } from "../../state/workspaceState";
-import type { EntryKind, NextSection } from "../../state/outline";
-import type { SupportOptions } from "../../supportEntries";
-import { type LoadApplicationPoint, type LoadDirectionChoice, type LoadType, type PayloadLoadMetadata } from "../../loadPreview";
-import { type PayloadObjectSelection, type SectionPlaneState } from "../../workspaceViewTypes";
+import type { EntryActions } from "../../state/entryActions";
+import type { EntryRef, EntryType } from "../../state/entryCommands";
+import type { EntryKind } from "../../state/outline";
+import { type SectionPlaneState } from "../../workspaceViewTypes";
 import { type ResolvedResultProbe } from "../../resultSelection";
 import { type SampleAnalysisType, type SampleModelId } from "../../lib/api";
 import type { WasmMeshPhaseProgress } from "../../lib/wasmMeshing";
@@ -23,7 +23,6 @@ import { type ConvergenceProbe } from "../../meshConvergence";
 import type { Answer, AnswerPlace, OpenPointId } from "../../state/answer";
 import type { AnswerButton } from "../../state/answerActions";
 import type { MeshSizing } from "../../state/meshCommands";
-import type { NamedSelectionManagerActions } from "./NamedSelectionsDialog";
 import type { NaturalFrequencies } from "../../state/naturalFrequencies";
 import type { SolverSettingsPatch } from "../../state/solverSettings";
 
@@ -33,8 +32,6 @@ export const useIsomorphicLayoutEffect = typeof window === "undefined" ? useEffe
 
 export interface RightPanelProps {
   activeStep: StepId;
-  /** What the footer offers to do next. */
-  next?: NextSection | null;
   project: Project;
   displayModel: DisplayModel;
   study: Study;
@@ -86,35 +83,23 @@ export interface RightPanelProps {
   dataExportError?: string | null;
   sampleModel: SampleModelId;
   sampleAnalysisType?: SampleAnalysisType;
-  draftLoadType: LoadType;
-  draftLoadValue: number;
-  /** Typed thermal boundary temperature (°C) shared with the viewer pick path. */
-  draftSupportTemperature?: number;
-  draftLoadDirection: LoadDirectionChoice;
-  selectedLoadPoint: LoadApplicationPoint | null;
-  selectedPayloadObject: PayloadObjectSelection | null;
-  /**
-   * The working selection's "Additional faces", lifted to the workspace so a
-   * viewer Ctrl/Cmd-click and the panel checklist edit the same list (plan 036
-   * R1.2). Without these props the panels keep their own checklist state.
-   */
-  additionalSelectionRefs?: readonly string[];
-  onToggleAdditionalSelectionRef?: (selectionRef: string) => void;
-  /**
-   * The support or load whose editor is open in the Supports or Loads panel.
-   * Setting it opens that editor, and a row of the panel asks for it with
-   * `onOpenEntry`. `onEntryClosed` follows every close that did not come from
-   * this prop (Save, Cancel, removal), and should set it back to null so the
-   * same entry can open again.
-   */
-  openEntryId?: string | null;
-  onOpenEntry?: (kind: EntryKind, entryId: string) => void;
-  onEntryClosed?: () => void;
-  /** The form the card of a face asked for. Its panel puts the cursor in it and reports that. */
-  askedForm?: DraftState["askedForm"];
-  onAskedFormOpened?: () => void;
-  /** Named-selection manager actions; the panels show the manager only when supplied. */
-  namedSelectionManager?: NamedSelectionManagerActions;
+  /** The support or load whose form is open. */
+  openEntry: EntryRef | null;
+  onOpenEntry: (kind: EntryKind, entryId: string) => void;
+  /** Every change of a support or load. */
+  entries: EntryActions;
+  /** The type that waits for a face. */
+  nextType: EntryType | null;
+  /** The field that asks for the cursor, once. */
+  entryCursor: DraftState["cursor"];
+  onEntryCursorTaken: () => void;
+  /** The faces picked for something new, and the name they were marked by. */
+  pickedFaces: readonly DisplayFace[];
+  pickedNameId: string | null;
+  onPickFace: (face: DisplayFace) => void;
+  onPickNamedSelection: (selectionId: string) => void;
+  onRenameNamedSelection: (selectionId: string, name: string) => string | null;
+  onDeleteNamedSelection: (selectionId: string) => void;
   onFitView: () => void;
   onRotateModel: (axis: RotationAxis) => void;
   onResetModelOrientation: () => void;
@@ -139,21 +124,6 @@ export interface RightPanelProps {
   onDeleteCustomMaterial?: (materialId: string) => void;
   /** null suppresses the preview while editing; undefined clears the preview so the assigned orientation shows again. */
   onPreviewPrintLayerOrientation?: (orientation: "x" | "y" | "z" | null | undefined) => void;
-  onAddSupport: (selectionRef?: string, options?: SupportOptions, extras?: { selectionRefs?: string[] }) => void;
-  /** `targetFace` moves the support to a newly picked face (2026-09 review D3). */
-  onUpdateSupport: (support: Constraint, targetFace?: DisplayFace) => void;
-  onRemoveSupport: (supportId: string) => void;
-  onDraftLoadTypeChange: (type: LoadType) => void;
-  onDraftLoadValueChange: (value: number) => void;
-  onDraftSupportTemperatureChange?: (value: number) => void;
-  onDraftLoadDirectionChange: (direction: LoadDirectionChoice) => void;
-  onDraftPayloadPreviewChange?: (preview: { value: number; metadata: PayloadLoadMetadata } | null) => void;
-  /** Returns the id of the new load, if one was added. */
-  onAddLoad: (type: SupportedLoadType, value: number, selectionRef: string | undefined, direction: LoadDirectionChoice, payloadMetadata?: PayloadLoadMetadata) => string | undefined;
-  /** `targetFace` moves the load to a newly picked face (2026-09 review D3). */
-  onUpdateLoad: (load: Load, targetFace?: DisplayFace) => void;
-  onPreviewLoadEdit: (load: Load | null) => void;
-  onRemoveLoad: (loadId: string) => void;
   onLoadCasesChange?: (loadCases: LoadCase[], loadCombinations: LoadCombination[]) => void;
   onGenerateMesh: () => void;
   /** Sets the preset or a typed element size of the study (a mesh made at another size is discarded). */
@@ -162,6 +132,9 @@ export interface RightPanelProps {
   onConnectTouchingFaces?: (type: ConnectionType) => void;
   connectionPair?: ConnectionPair;
   onConnectionPairChange?: (pair: ConnectionPair) => void;
+  /** The type of the next connection. */
+  connectionType?: ConnectionType;
+  onConnectionTypeChange?: (type: ConnectionType) => void;
   /** Plan 036 R2.2: replace the study's local element sizes per B-rep face (the stored mesh is discarded). */
   onMeshLocalSizingChange?: (localSizing: MeshLocalSize[]) => void;
   onCancelMesh?: () => void;
@@ -185,8 +158,8 @@ export interface RightPanelProps {
   resultControlsBusy?: boolean;
   /** True when the study changed after the shown results were computed; the verdict and headline read as outdated. */
   resultsOutdated?: boolean;
-  /** Where forms register what the study does not have yet, so that it is stored before anything else opens. */
-  openEdits?: Pick<OpenEdits, "register" | "registerMove" | "check" | "commit">;
+  /** Where fields register what the study does not have yet, so that it is stored before anything else happens. */
+  openEdits?: Pick<OpenEdits, "register" | "leave">;
   resultFrameIndex?: number;
   resultFramePosition?: number;
   resultFrameOrdinalPosition?: number;
@@ -202,6 +175,5 @@ export interface RightPanelProps {
 }
 
 export const EMPTY_PARAMETERS: Record<string, unknown> = {};
-export const noopDraftPayloadPreviewChange = () => undefined;
 export type { SolverSettingsPatch };
 

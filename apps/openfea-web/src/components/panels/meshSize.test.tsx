@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 
+import { useState } from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { DisplayFace, DisplayModel, MeshLocalSize, Project, Study } from "@openfea/schema";
@@ -110,14 +111,16 @@ describe("local sizes", () => {
   const rule: MeshLocalSize = { id: "local-1", faceId: "step-face-5", fingerprint: "", sizeMm: 2, label: "+X face" };
   const bore: DisplayFace = { id: "step-face-6", label: "Bore", color: "#fff", center: [0, 0, 0], normal: [1, 0, 0], stressValue: 0 };
 
+  const plan = { registry: null, plan: { sizing: { size: 4 }, localSizing: null } } as unknown as StepMeshPlanState;
+
   async function renderSection() {
     const { study } = await sampleProject();
     const onChange = vi.fn();
-    render(<MeshLocalSizingSection study={{ ...study, meshSettings: { ...study.meshSettings, localSizing: [rule] } }} displayModel={stepModel} selectedFace={bore} unitSystem="SI" meshPlan={null} disabled={false} onChange={onChange} />);
+    render(<MeshLocalSizingSection study={{ ...study, meshSettings: { ...study.meshSettings, localSizing: [rule] } }} displayModel={stepModel} selectedFace={bore} unitSystem="SI" meshPlan={plan} disabled={false} onChange={onChange} asked={false} onAskTaken={vi.fn()} />);
     return onChange;
   }
 
-  test("a stored one takes another unit and refuses one that is too small", async () => {
+  test("one takes another unit and refuses one that is too small", async () => {
     const onChange = await renderSection();
     const field = screen.getByRole<HTMLInputElement>("textbox", { name: "Local size for +X face" });
     fireEvent.change(field, { target: { value: "0.01" } });
@@ -132,26 +135,26 @@ describe("local sizes", () => {
     expect(onChange.mock.lastCall?.[0]).toEqual([{ ...rule, sizeMm: expect.closeTo(2.54, 9) }]);
   });
 
-  test("asked for from the card of a face, the size offered is selected as soon as it is known", async () => {
+  test("asked for from the card of a face, it is made as soon as the size to start from is known, with the cursor in it", async () => {
     const { study } = await sampleProject();
-    const [plan, onAskedFormOpened] = [{ registry: null, plan: { sizing: { size: 4 }, localSizing: null } } as unknown as StepMeshPlanState, vi.fn()];
-    const section = (meshPlan: StepMeshPlanState | null) => <MeshLocalSizingSection study={study} displayModel={stepModel} selectedFace={bore} unitSystem="SI" meshPlan={meshPlan} disabled={false} askedForm="local_size" onAskedFormOpened={onAskedFormOpened} />;
-    const { rerender } = render(section(null));
-    expect(onAskedFormOpened).not.toHaveBeenCalled();
-    rerender(section(plan));
-    const field = screen.getByRole<HTMLInputElement>("textbox", { name: "Local size" });
+    const onAskTaken = vi.fn();
+    function Section({ meshPlan }: { meshPlan: StepMeshPlanState | null }) {
+      const [localSizing, setLocalSizing] = useState<MeshLocalSize[]>([]);
+      const [asked, setAsked] = useState(true);
+      return <MeshLocalSizingSection study={{ ...study, meshSettings: { ...study.meshSettings, localSizing } }} displayModel={stepModel} selectedFace={bore} unitSystem="SI" meshPlan={meshPlan} disabled={false} onChange={setLocalSizing} asked={asked} onAskTaken={() => { onAskTaken(); setAsked(false); }} />;
+    }
+    const { rerender } = render(<Section meshPlan={null} />);
+    expect(onAskTaken).not.toHaveBeenCalled();
+    rerender(<Section meshPlan={plan} />);
+    const field = screen.getByRole<HTMLInputElement>("textbox", { name: "Local size for Bore" });
     expect(document.activeElement).toBe(field);
     expect([field.value, field.selectionStart, field.selectionEnd]).toEqual(["1", 0, 1]);
-    expect(onAskedFormOpened).toHaveBeenCalledOnce();
+    expect(onAskTaken).toHaveBeenCalledOnce();
   });
 
-  test("Enter adds one to the selected face; leaving the field does not", async () => {
+  test("the picked face gets one from the panel too, a quarter of the element size to start from", async () => {
     const onChange = await renderSection();
-    const field = screen.getByRole<HTMLInputElement>("textbox", { name: "Local size" });
-    fireEvent.change(field, { target: { value: "500 um" } });
-    fireEvent.blur(field);
-    expect(onChange).not.toHaveBeenCalled();
-    fireEvent.keyDown(field, { key: "Enter" });
-    expect(onChange.mock.lastCall?.[0]).toEqual([rule, expect.objectContaining({ faceId: "step-face-6", sizeMm: 0.5 })]);
+    fireEvent.click(screen.getByRole("button", { name: "Finer mesh on Bore" }));
+    expect(onChange.mock.calls).toEqual([[[rule, expect.objectContaining({ faceId: "step-face-6", sizeMm: 1 })]]]);
   });
 });

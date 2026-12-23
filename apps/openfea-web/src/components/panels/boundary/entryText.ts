@@ -1,0 +1,110 @@
+/* What the list, the form and the box at the arrow say of a support or load. */
+import { payloadMaterialForId } from "@openfea/materials";
+import type { Constraint, DisplayFace, DisplayModel, Load, LoadCase, Study } from "@openfea/schema";
+import { boundaryDefinition, CONSTRAINT_DEFINITIONS, LOAD_DEFINITIONS, missingQuantity, selectionRefsFor, STUDY_TYPES } from "@openfea/study-core";
+import { otherFacesOfCylinder } from "../../../bearingFaces";
+import { facesAreaMm2, loadEffect, pressureActionOnFaces, pressureDirectionText, supportEffect } from "../../../boundaryEffects";
+import { loadDirectionDescription, loadPlaceProblem } from "../../../loadDirection";
+import { equivalentForceForLoad, payloadObjectForLoad, STANDARD_GRAVITY } from "../../../loadPreview";
+import { sampleSolidVolumeMm3 } from "../../../modelPanelState";
+import { isManagedNamedSelection } from "../../../namedSelections";
+import { storedQuantity, type Entry, type EntryRef } from "../../../state/entryCommands";
+import { inStoredUnit } from "../../../state/outline";
+import { stepFaceLabelForUnits } from "../../../stepFaceLabels";
+import { displayFacesForEntry, supportDescriptionInGlobalAxes } from "../../../supportDescriptions";
+import { formatDisplayNumber, formatMass, type UnitSystem } from "../../../unitDisplay";
+import { formatEquivalentForce } from "../PanelChrome";
+
+export interface EntryContext { study: Study; displayModel: DisplayModel; unitSystem: UnitSystem }
+
+export function faceText(face: Pick<DisplayFace, "label" | "area">, unitSystem: UnitSystem): string {
+  return stepFaceLabelForUnits(face.label, face.area, unitSystem);
+}
+
+/** The names the user gave that an entry acts on. */
+export function usedNames(study: Study, entry: Entry): string[] {
+  return selectionRefsFor(entry).flatMap((ref) => {
+    const selection = study.namedSelections.find(({ id }) => id === ref);
+    return selection && isManagedNamedSelection(selection) ? [selection.name] : [];
+  });
+}
+
+/** The entry with a number that is only typed so far. NaN stands for text that cannot be read. */
+export function withTyped<Item extends Entry>(entry: Item, key: string, typed: number | undefined): Item {
+  const { storedUnits } = boundaryDefinition(entry.type);
+  return { ...entry, parameters: { ...entry.parameters, [key]: Number.isNaN(typed) ? undefined : typed, ...(storedUnits ? { units: storedUnits } : {}) } };
+}
+
+/** What the size means, short enough to stand beside it: what a force weighs, or the total of a load by area. */
+export function sizeMeaning(load: Load, { study, displayModel, unitSystem }: EntryContext): string | null {
+  const value = storedQuantity(load, "value");
+  const kind = LOAD_DEFINITIONS[load.type].quantities[0]?.kind;
+  if (value === undefined || value <= 0) return null;
+  if (kind === "force") return `about ${formatMass(value / STANDARD_GRAVITY, "kg", unitSystem)}`;
+  const area = kind === "pressure" ? facesAreaMm2(displayFacesForEntry(study, displayModel, load)) : undefined;
+  return area === undefined ? null : `${formatEquivalentForce(value * area / 1000, unitSystem)} in total`;
+}
+
+/** What the solver does with an entry, in one line, when it can be known. */
+export function entryEffect({ kind }: Pick<EntryRef, "kind">, entry: Entry, { study, displayModel, unitSystem }: EntryContext): string | null {
+  const faces = displayFacesForEntry(study, displayModel, entry);
+  return kind === "support"
+    ? supportEffect(entry as Constraint, faces, displayModel, unitSystem)
+    : loadEffect(entry as Load, faces, unitSystem, sampleSolidVolumeMm3(displayModel.coreCloudGeometry), displayModel.faces);
+}
+
+/** Why the effect of an entry that has its numbers is not known. */
+export function unknownEffect(entry: Entry, { study, displayModel }: EntryContext): string | null {
+  if (missingQuantity(entry) || facesAreaMm2(displayFacesForEntry(study, displayModel, entry)) !== undefined) return null;
+  const unknown = { force: "average pressure", bearing_load: "highest pressure", pressure: "total force", surface_traction: "total force", heat_flux: "total heat", elastic_support: "total stiffness", convection: "heat loss" }[entry.type as string];
+  return unknown ? `This model does not give the face area, so the ${unknown} is not shown.` : null;
+}
+
+/** What is not right about where a load acts, though it can be stored so. */
+export function loadWarnings(load: Load, { study, displayModel }: EntryContext): string[] {
+  const place = loadPlaceProblem(load, study, displayModel);
+  const fixed = LOAD_DEFINITIONS[load.type].alongFaceNormal && pressureActionOnFaces(load, displayFacesForEntry(study, displayModel, load)).kind === "traction";
+  return [
+    ...(fixed ? [`This pressure acts ${pressureDirectionText(load, displayFacesForEntry(study, displayModel, load), displayModel)}, which is not square to its face, so the solver applies it as a traction. Choose a side to make it act square to the face.`] : []),
+    ...(place ? [place] : [])
+  ];
+}
+
+/** The faces that complete the hole or pin of a bearing load. */
+export function restOfHole(load: Load, { study, displayModel }: EntryContext): DisplayFace[] {
+  return LOAD_DEFINITIONS[load.type].acrossCylinder ? otherFacesOfCylinder(displayFacesForEntry(study, displayModel, load), displayModel.faces) : [];
+}
+
+/** The two lines of an entry in its list. */
+export function entryLines({ kind }: Pick<EntryRef, "kind">, entry: Entry, context: EntryContext): { title: string; detail: string } {
+  const { study, displayModel, unitSystem } = context;
+  const faces = displayFacesForEntry(study, displayModel, entry);
+  const [name] = usedNames(study, entry);
+  const [first, ...others] = faces;
+  const where = name ? `${name} (${faces.length} ${faces.length === 1 ? "face" : "faces"})` : first ? `${faceText(first, unitSystem)}${others.length ? ` +${others.length} ${others.length === 1 ? "face" : "faces"}` : ""}` : "";
+  const waits = missingQuantity(entry) !== undefined;
+  if (kind === "support") return { title: waits ? entryTitle(entry.type) : supportDescriptionInGlobalAxes(entry as Constraint, faces, displayModel, unitSystem), detail: where };
+  const load = entry as Load;
+  const { alongFaceNormal, acrossCylinder, controls, describe, selection } = LOAD_DEFINITIONS[load.type];
+  const payload = payloadObjectForLoad(load);
+  return {
+    title: waits ? entryTitle(load.type) : describe(inStoredUnit(load), { unitSystem, formatNumber: formatDisplayNumber }),
+    detail: [
+      payload ? payload.label : selection === "body" ? "Whole part" : where,
+      ...(payload && typeof load.parameters.payloadMaterialId === "string" ? [payloadMaterialForId(load.parameters.payloadMaterialId).name] : []),
+      ...(controls.includes("remote_point") ? ["via remote point"] : []),
+      ...(alongFaceNormal ? [pressureDirectionText(load, faces, displayModel)] : controls.includes("direction") ? [loadDirectionDescription(load, displayModel, acrossCylinder ? undefined : first)] : []),
+      ...(payload && !waits ? [`${formatEquivalentForce(equivalentForceForLoad(load), unitSystem)} weight`] : [])
+    ].filter(Boolean).join(" · ")
+  };
+}
+
+/** The load cases of a study that has them; one without a list has all its loads in one. */
+export function loadCasesOf(study: Study): LoadCase[] {
+  if (!STUDY_TYPES[study.type].usesLoadCases) return [];
+  return study.loadCases?.length ? study.loadCases : [{ id: "case-default", name: "Default", enabled: true, loadIds: study.loads.map(({ id }) => id) }];
+}
+
+export function entryTitle(type: Entry["type"]): string {
+  return type in LOAD_DEFINITIONS ? LOAD_DEFINITIONS[type as Load["type"]].label : CONSTRAINT_DEFINITIONS[type as Constraint["type"]].label;
+}

@@ -200,7 +200,7 @@ describe("the focus", () => {
     button("Bent").focus();
     const elsewhere = document.body.appendChild(document.createElement("input"));
     elsewhere.focus();
-    act(() => workspace.documents.removeLoad(studyOf(workspace.store.getState())!.loads[0]!.id));
+    act(() => void workspace.entries.remove({ kind: "load", id: studyOf(workspace.store.getState())!.loads[0]!.id }));
     expect(document.activeElement).toBe(elsewhere);
     elsewhere.remove();
   });
@@ -289,7 +289,7 @@ test("everything is held while the figures of a report are captured", async () =
 
 test("an outdated result can still be looked at", async () => {
   const { workspace, viewer } = await show();
-  act(() => workspace.documents.removeLoad(studyOf(workspace.store.getState())!.loads[0]!.id));
+  act(() => void workspace.entries.remove({ kind: "load", id: studyOf(workspace.store.getState())!.loads[0]!.id }));
   fireEvent.click(button("Bent"));
   expect(viewer().showDeformed).toBe(true);
 });

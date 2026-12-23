@@ -4,7 +4,8 @@ import { newConnection } from "../connections";
 import { studyDiagnostics } from "../runReadiness";
 import type { Answer } from "./answer";
 import { createDocumentActions } from "./documentActions";
-import { firstMissing, nextSection, outlineRows, type OutlineRow } from "./outline";
+import { createEntryActions } from "./entryActions";
+import { firstMissing, outlineRows, type OutlineRow } from "./outline";
 import { resultSessionReducer } from "./resultSession";
 import { createSelectionActions } from "./selectionActions";
 import { runInputsSignature } from "./runInputs";
@@ -17,7 +18,8 @@ async function outlined(type: Parameters<typeof sampleWorkspace>[0] = "static_st
   const rows = () => runtime.select.outline(runtime.store.getState());
   const row = (id: string) => rows().find((item) => item.id === id)!;
   const edit = (change: (study: Study) => Partial<Study>) => documents.editStudy("Edit", (study) => ({ study: { ...study, ...change(study) } as Study, message: "Edited." }));
-  return { ...runtime, documents, selection: createSelectionActions(runtime, documents), rows, row, edit, study: () => activeStudyOf(runtime) };
+  const entries = createEntryActions(runtime, documents);
+  return { ...runtime, documents, entries, selection: createSelectionActions(runtime, documents, entries), rows, row, edit, study: () => activeStudyOf(runtime) };
 }
 
 // Values and their units are joined by a no-break space.
@@ -104,7 +106,7 @@ describe("the outline", () => {
   });
 
   test("shows a run, its results, and when an edit makes them outdated", async () => {
-    const { row, store, documents, study } = await outlined();
+    const { row, store, entries, study } = await outlined();
     const { id } = study();
     store.update((state) => patchSlice(state, "run", { active: { studyId: id, runId: "run-1" } as never }));
     expect(row(`study:${id}`)).toMatchObject({ status: "busy", note: "Running" });
@@ -116,7 +118,7 @@ describe("the outline", () => {
     // An estimate is held against no goal, so it gets no mark.
     expect(row(`study:${id}`)).toMatchObject({ status: "current", note: "Results current" });
     expect(row("step:results")).toMatchObject({ status: "current", detail: "Current" });
-    documents.updateLoad({ ...study().loads[0]!, parameters: { ...study().loads[0]!.parameters, value: 750 } });
+    entries.setQuantity({ kind: "load", id: study().loads[0]!.id }, "value", 750);
     expect(row("step:results")).toMatchObject({ status: "outdated", detail: "Outdated" });
     expect(row(`study:${id}`).note).toBe("Results outdated");
   });
@@ -163,24 +165,6 @@ describe("what to do next", () => {
     // What is there but wrong says why.
     edit(() => ({ constraints, loads: loads.map((load) => ({ ...load, parameters: { ...load.parameters, value: -1 } })) }));
     expect(first()).toMatchObject({ step: "loads", phrase: "check the loads", problem: expect.stringContaining("positive finite magnitude") });
-  });
-
-  test("the sections follow each other in the order of the outline", async () => {
-    const { rows, edit, study } = await outlined();
-    const next = (step: Parameters<typeof nextSection>[2]) => nextSection(rows(), study(), step);
-    expect(next("model")).toEqual({ step: "material", label: "material" });
-    // Also past one that lacks something, which the answer strip says.
-    edit(() => ({ loads: [] }));
-    expect(next("model")).toEqual({ step: "material", label: "material" });
-    expect(next("loads")).toEqual({ step: "mesh", label: "mesh" });
-  });
-
-  test("ends at the goal until there are results to see", async () => {
-    const { rows, study, store } = await outlined();
-    expect(nextSection(rows(), study(), "run")).toEqual({ step: "goal", label: "goal" });
-    expect(nextSection(rows(), study(), "goal")).toBeNull();
-    store.update((state) => ({ ...state, results: resultSessionReducer({}, { type: "completed", studyId: study().id, runId: "run-1", bundle: staticResults("run-1"), inputsSignature: "a", currentSignature: "a", elapsedMs: 1 }) }));
-    expect(nextSection(rows(), study(), "goal")).toEqual({ step: "results", label: "results" });
   });
 });
 
@@ -241,17 +225,17 @@ describe("the goal of a static study", () => {
 
 describe("opening a row", () => {
   test("an entry opens its section with its faces marked, and closing it clears them", async () => {
-    const { store, selection, study, documents, select } = await outlined();
+    const { store, selection, study, entries, select } = await outlined();
     const [load] = study().loads;
     selection.openEntry("load", load!.id);
     expect(store.getState().navigation).toMatchObject({ activeStep: "loads", openEntry: { kind: "load", id: load!.id } });
     expect(select.workingFaceIds(store.getState())).toEqual(["face-load-top"]);
-    selection.closeEntry();
+    entries.escape({ kind: "load", id: load!.id });
     expect(store.getState().navigation).toMatchObject({ activeStep: "loads", openEntry: null });
     expect(select.workingFaceIds(store.getState())).toEqual([]);
 
     selection.openEntry("load", load!.id);
-    documents.removeLoad(load!.id);
+    entries.remove({ kind: "load", id: load!.id });
     expect(store.getState().navigation.openEntry).toBeNull();
   });
 
@@ -267,12 +251,12 @@ describe("opening a row", () => {
   });
 
   test("an entry on several faces marks all of them", async () => {
-    const { store, selection, documents, select, study } = await outlined();
+    const { store, selection, entries, select, study } = await outlined();
     const face = (id: string) => store.getState().document.displayModel!.faces.find((item) => item.id === id)!;
     selection.goToStep("supports");
     selection.pickFace(face("face-web-front"));
     selection.pickFace(face("face-load-top"), undefined, undefined, { intent: "toggle" });
-    documents.addSupport("selection-web-face", undefined, { selectionRefs: ["selection-load-face"] });
+    entries.add("fixed");
     selection.goToStep("loads");
     selection.openEntry("support", study().constraints.at(-1)!.id);
     expect(select.workingFaceIds(store.getState())).toEqual(["face-web-front", "face-load-top"]);

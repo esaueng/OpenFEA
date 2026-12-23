@@ -12,7 +12,7 @@ export function patchedStudy(study: Study, patch: Partial<Study>): Study {
   return { ...study, ...patch } as Study;
 }
 
-export function namedSelectionForFace(study: Study, face: DisplayFace): NamedSelection {
+function namedSelectionForFace(study: Study, face: DisplayFace): NamedSelection {
   const bodyId = study.geometryScope[0]?.bodyId ?? "body-uploaded";
   return {
     id: `selection-${face.id}`,
@@ -36,11 +36,6 @@ export function facesThatStay({ type, selectionRefs }: Load | Constraint): strin
   const count = type in LOAD_DEFINITIONS && LOAD_DEFINITIONS[type as Load["type"]].acrossCylinder ? 0 : selectionRefs?.length ?? 0;
   if (!count) return null;
   return count === 1 ? "the other face stays" : `the other ${count} faces stay`;
-}
-
-export function movedMessage(what: "Support" | "Load", entry: Load | Constraint, { label }: DisplayFace): string {
-  const stays = facesThatStay(entry);
-  return `${what} moved to ${label}${stays ? `; ${stays}` : ""}.`;
 }
 
 /** Additional face refs, without blanks, repeats or the primary ref itself. */

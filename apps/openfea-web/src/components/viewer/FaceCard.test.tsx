@@ -4,6 +4,7 @@ import { createRef, StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { DisplayFace } from "@openfea/schema";
 import type { StepId } from "../../state/steps";
+import { patchedStudy } from "../../state/studyEdit";
 import { sampleWorkspace } from "../../state/testSupport";
 import { createWorkspace, WorkspaceContext } from "../../state/workspace";
 import { useWorkspaceState } from "../../state/workspace";
@@ -121,12 +122,14 @@ describe("the card of a face", () => {
     await vi.waitFor(() => expect(onLeave).toHaveBeenCalledOnce());
   });
 
-  test("in Loads takes the keyboard at Force, which opens its form and holds nothing", async () => {
+  test("in Loads takes the keyboard at Force, which puts one here and asks for its size at the arrow", async () => {
     const { store, study } = await show(["face-web-front"], { takesFocus: true, step: "loads" });
     const before = study().constraints;
     expect(document.activeElement).toBe(button("Force"));
     fireEvent.click(document.activeElement!);
-    expect(store.getState().drafts.askedForm).toBe("force");
+    expect(study().loads.at(-1)).toMatchObject({ type: "force", selectionRef: "selection-web-face", parameters: { units: "N" } });
+    expect(study().loads.at(-1)!.parameters).not.toHaveProperty("value");
+    expect(store.getState()).toMatchObject({ drafts: { cursor: "box" }, navigation: { openEntry: { kind: "load", id: study().loads.at(-1)!.id } } });
     expect(study().constraints).toBe(before);
   });
 
@@ -147,7 +150,7 @@ describe("the card of a face", () => {
 
   test("lists three of many entries, and the others in a menu", async () => {
     const { store, documents, study, selection, face, place } = await show(["face-web-front"]);
-    for (const value of [1, 2, 3, 4, 5]) documents.addLoad("pressure", value, "selection-web-face", "Opposite normal");
+    documents.editStudy("Add five pressures", (current) => ({ study: patchedStudy(current, { loads: [...current.loads, ...[2, 3, 4, 5, 6].map((number) => ({ id: `load-${number}`, type: "pressure" as const, selectionRef: "selection-web-face", parameters: { value: number, units: "kPa" }, status: "complete" as const }))] }), message: "" }));
     selection.pickFace(face("face-web-front"), undefined, undefined, { intent: "replace", card: place });
     const here = within(await screen.findByRole("group", { name: "Already here" }));
     expect(here.getAllByRole("button").map(({ textContent }) => textContent!.split(" ")[0])).toEqual(["L2", "L3", "L4", "2"]);

@@ -1,0 +1,181 @@
+/* Fields of what the study holds: the text stays in the field while the cursor is in it, and is stored when the field is left. */
+import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
+import { parseQuantity, type UnitKind } from "@openfea/units";
+import type { UnitSystem } from "../../unitDisplay";
+import { QuantityBox, quantityText } from "./QuantityField";
+import { useOpenEdit } from "./useOpenEdit";
+
+/** What the typed text comes to: something to store, or why it cannot be stored. Null when it is what the study has. */
+export type Typed = { store: () => void } | { problem: string; at?: number } | null;
+
+/**
+ * The text of one or more boxes that are stored together. `stored` stands for
+ * what the study has: once that changes, by undo or by another field on the same
+ * value, the text is dropped. Spread `group` around the boxes.
+ */
+export function useStoredText({ name, stored, shown, read }: { name: string; stored: unknown; shown: readonly string[]; read: (texts: readonly string[]) => Typed }) {
+  const group = useRef<HTMLDivElement>(null);
+  const [typed, setTyped] = useState<{ texts: readonly string[]; over: string; left: boolean } | null>(null);
+  const over = JSON.stringify(stored) ?? "";
+  const current = typed?.over === over ? typed : null;
+  const reading = current && read(current.texts);
+  const refused = reading && "problem" in reading ? reading : null;
+  const problem = refused?.problem ?? null;
+
+  function leave(): void {
+    if (current && problem) return setTyped({ ...current, left: true });
+    setTyped(null);
+    if (reading && "store" in reading) reading.store();
+  }
+
+  useOpenEdit(reading ? {
+    commit: leave,
+    problem: problem && `${name}: ${problem}`,
+    showProblem() {
+      leave();
+      group.current?.querySelectorAll("input")[refused?.at ?? 0]?.focus();
+    }
+  } : null);
+
+  return {
+    texts: current?.texts ?? shown,
+    typed: current !== null,
+    /** Said once the field was left, and then until it is put right. */
+    problem: current?.left ? problem : null,
+    /** The box that is at fault, where one alone is. */
+    problemAt: refused?.at,
+    setText: (index: number, text: string) => setTyped({ over, left: current?.left ?? false, texts: (current?.texts ?? shown).map((other, position) => (position === index ? text : other)) }),
+    group: {
+      ref: group,
+      onBlur(event: FocusEvent) {
+        if (!event.currentTarget.contains(event.relatedTarget)) leave();
+      },
+      onKeyDown(event: KeyboardEvent) {
+        if (event.nativeEvent.isComposing) return;
+        if (event.key === "Enter" && !event.ctrlKey && !event.metaKey) {
+          event.preventDefault();
+          leave();
+        } else if (event.key === "Escape" && current && current.texts.join("\n") !== shown.join("\n")) {
+          // The text alone: the form around the field stays open.
+          event.stopPropagation();
+          setTyped(null);
+        }
+      }
+    }
+  };
+}
+
+/** What to type, for text without a number in it. */
+function askFor(name: string, example: string): string {
+  const what = name.toLowerCase();
+  return `Type ${/^[aeiou]/.test(what) ? "an" : "a"} ${what}, such as ${example}.`;
+}
+
+/** One number with its unit. It takes other units too, such as "5 kN" or "2 in". */
+export function StoredQuantityField({ name, label = name, kind, value, unitSystem, example, placeholder = example, optional = false, check, onStore, onTyped, takesCursor = false, onCursorTaken, ...box }: {
+  /** Names the field in messages, and on screen where no `label` does. */
+  name: string;
+  label?: ReactNode;
+  className?: string;
+  "aria-label"?: string;
+  disabled?: boolean;
+  kind: UnitKind;
+  /** Undefined while there is none. */
+  value: number | undefined;
+  unitSystem: UnitSystem;
+  example: string;
+  placeholder?: string;
+  /** An emptied field stores that there is no value. */
+  optional?: boolean;
+  /** Why a number that can be read cannot be stored, or null. */
+  check?: (stored: number) => string | null;
+  onStore: (stored: number | undefined) => void;
+  /** What the text comes to while it is typed: undefined for an empty field, NaN when it cannot be read, and null once it is stored or given up. */
+  onTyped?: (stored: number | undefined | null) => void;
+  /** Puts the cursor here once. */
+  takesCursor?: boolean;
+  onCursorTaken?: () => void;
+}) {
+  const shown = quantityText(value, kind, unitSystem);
+  const field = useStoredText({
+    name,
+    stored: value,
+    shown: [shown],
+    read([text = ""]) {
+      const parsed = parseQuantity(text, kind, unitSystem);
+      if (!parsed.ok) {
+        if (!parsed.empty) return { problem: /\d/.test(text) ? parsed.error : askFor(name, example) };
+        if (value === undefined) return null;
+        return optional ? { store: () => onStore(undefined) } : { problem: askFor(name, example) };
+      }
+      // The same number in other digits or units is no change.
+      if (quantityText(parsed.stored, kind, unitSystem) === shown) return null;
+      const problem = check?.(parsed.stored);
+      return problem ? { problem } : { store: () => onStore(parsed.stored) };
+    }
+  });
+  const [text = ""] = field.texts;
+  const parsed = field.typed ? parseQuantity(text, kind, unitSystem) : null;
+  const typedValue = parsed && (parsed.ok ? parsed.stored : parsed.empty ? undefined : Number.NaN);
+  const reported = useRef<number | undefined | null>(null);
+  useEffect(() => {
+    if (Object.is(reported.current, typedValue)) return;
+    reported.current = typedValue;
+    onTyped?.(typedValue);
+  });
+  useEffect(() => {
+    if (!takesCursor) return;
+    const input = field.group.ref.current?.querySelector("input");
+    const section = input?.closest("details");
+    if (section) section.open = true;
+    input?.focus();
+    input?.select();
+    onCursorTaken?.();
+  });
+  return (
+    <div className="stored-field" {...field.group}>
+      <QuantityBox {...box} label={label} text={text} kind={kind} unitSystem={unitSystem} placeholder={placeholder} error={field.problem} onText={(next) => field.setText(0, next)} />
+    </div>
+  );
+}
+
+/** X, Y and Z, stored together once all three were left. */
+export function StoredVectorField({ name, kind, value, round = (component) => component, unitSystem, problemOf, onStore }: {
+  name: string;
+  kind: UnitKind;
+  value: readonly [number, number, number];
+  /** How exact a component is shown. */
+  round?: (component: number) => number;
+  unitSystem: UnitSystem;
+  /** Why three numbers that can be read cannot be stored, or null. */
+  problemOf?: (value: [number, number, number]) => string | null;
+  onStore: (value: [number, number, number]) => void;
+}) {
+  const shown = value.map((component) => quantityText(round(component), kind, unitSystem));
+  const field = useStoredText({
+    name,
+    stored: value,
+    shown,
+    read(texts) {
+      const parsed = texts.map((text) => parseQuantity(text, kind, unitSystem));
+      const at = parsed.findIndex(({ ok }) => !ok);
+      const wrong = parsed[at];
+      if (wrong && !wrong.ok) return { at, problem: wrong.empty ? "Type X, Y and Z." : wrong.error };
+      const numbers = parsed.map((item) => (item.ok ? item.stored : 0)) as [number, number, number];
+      const texts6 = numbers.map((component) => quantityText(component, kind, unitSystem));
+      if (texts6.join() === shown.join()) return null;
+      // A component that was not typed keeps its exact value.
+      const next = numbers.map((component, index) => (texts6[index] === shown[index] ? value[index]! : component)) as [number, number, number];
+      const problem = problemOf?.(next);
+      return problem ? { problem } : { store: () => onStore(next) };
+    }
+  });
+  return (
+    <div className="probe-fields" role="group" aria-label={name} {...field.group}>
+      {(["X", "Y", "Z"] as const).map((axis, index) => (
+        <QuantityBox key={axis} label={axis} text={field.texts[index]!} kind={kind} unitSystem={unitSystem} error={Boolean(field.problem) && (field.problemAt ?? index) === index} onText={(text) => field.setText(index, text)} />
+      ))}
+      {field.problem && <p className="field-error" role="alert">{field.problem}</p>}
+    </div>
+  );
+}

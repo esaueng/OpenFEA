@@ -19,27 +19,30 @@ const modelBodies: ModelBody[] = [
 ];
 const studyOf = (type: Study["type"], contacts: Study["contacts"] = []) => ({ type, namedSelections: [face("top"), face("bottom")], contacts }) as unknown as Study;
 
-function show(study: Study, connectionPair?: RightPanelProps["connectionPair"]) {
+function show(study: Study, connectionPair?: RightPanelProps["connectionPair"], connectionType?: RightPanelProps["connectionType"]) {
   const onConnectionsChange = vi.fn<NonNullable<RightPanelProps["onConnectionsChange"]>>();
-  const onConnectionPairChange = vi.fn();
+  const [onConnectionPairChange, onConnectionTypeChange, onConnectTouchingFaces] = [vi.fn(), vi.fn(), vi.fn()];
   const edits = createOpenEdits({ store: createWorkspaceStore() });
-  render(<OpenEditsContext value={edits}><ConnectionsPanel {...{ project: { unitSystem: "SI" } as Project, displayModel: { faces: [], bodyCount: 2 } as unknown as DisplayModel, study, modelBodies, connectionPair, onConnectionsChange, onConnectionPairChange } as unknown as RightPanelProps} /></OpenEditsContext>);
-  return { onConnectionsChange, onConnectionPairChange, edits };
+  render(<OpenEditsContext value={edits}><ConnectionsPanel {...{ project: { unitSystem: "SI" } as Project, displayModel: { faces: [], bodyCount: 2 } as unknown as DisplayModel, study, modelBodies, connectionPair, onConnectionsChange, onConnectionPairChange, onConnectionTypeChange, onConnectTouchingFaces, connectionType } as unknown as RightPanelProps} /></OpenEditsContext>);
+  return { onConnectionsChange, onConnectionPairChange, onConnectionTypeChange, onConnectTouchingFaces, edits };
 }
 
-test("adds a connection between the two chosen faces", () => {
-  const { onConnectionsChange } = show(studyOf("static_stress"), ["top", "bottom"]);
-  fireEvent.change(screen.getByLabelText("Type"), { target: { value: "contact" } });
-  fireEvent.click(screen.getByRole("button", { name: "Add contact" }));
-  expect(onConnectionsChange.mock.calls[0]![0]).toEqual([expect.objectContaining({ type: "contact", source: "top", target: "bottom", formulation: "frictionless" })]);
+test("the type of the next connection is chosen before its faces", () => {
+  const { onConnectionTypeChange, onConnectTouchingFaces } = show(studyOf("static_stress"), [null, null], "contact");
+  const type = screen.getByLabelText("Type") as HTMLElement & { value: string };
+  expect(type.value).toBe("contact");
+  fireEvent.change(type, { target: { value: "tie" } });
+  expect(onConnectionTypeChange).toHaveBeenCalledWith("tie");
+  fireEvent.click(screen.getByRole("button", { name: "Add wherever bodies touch" }));
+  expect(onConnectTouchingFaces).toHaveBeenCalledWith("contact");
 });
 
-test("waits for both faces, which can be picked or chosen from a list by body", () => {
+test("a face can be chosen from a list by body, for the keyboard", () => {
   const { onConnectionPairChange } = show(studyOf("static_stress"), ["top", null]);
-  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Add tie" }).disabled).toBe(true);
-  const second = screen.getByLabelText("Second face");
-  expect(within(second).getByRole("group", { name: "Body 2" }).textContent).toBe("Face bottom");
-  fireEvent.change(second, { target: { value: "bottom" } });
+  expect(screen.getByText("Body 1 · Face top")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Choose the second face" }));
+  expect(screen.getAllByRole("menuitem").map(({ textContent }) => textContent)).toEqual(["Body 1 · Face top", "Body 2 · Face bottom"]);
+  fireEvent.click(screen.getByRole("menuitem", { name: "Body 2 · Face bottom" }));
   expect(onConnectionPairChange).toHaveBeenCalledWith(["top", "bottom"]);
 });
 
@@ -61,16 +64,13 @@ test("looking at the faces of a connection the study has is not setting up anoth
   const { edits } = show(studyOf("static_stress", [tie]), ["bottom", "top"]);
   expect(screen.getByText("These faces are already connected.")).toBeTruthy();
   expect(edits.any()).toBe(false);
-  expect(edits.newEntry()).toBeNull();
 });
 
-test("a chosen pair is a new connection until it is added, and can only be missed once it is complete", () => {
-  const half = show(studyOf("static_stress"), ["top", null]).edits;
-  expect([half.any(), half.newEntry()]).toEqual([true, null]);
-  cleanup();
-  const { edits } = show(studyOf("static_stress"), ["top", "bottom"]);
-  fireEvent.change(screen.getByLabelText("Type"), { target: { value: "contact" } });
-  expect(edits.newEntry()).toEqual({ noun: "contact", button: "Add contact" });
+test("a run that ends does not open its results over a half-chosen pair", () => {
+  const { edits } = show(studyOf("static_stress"), ["top", null]);
+  expect(edits.any()).toBe(true);
+  // There is nothing in it to store, so it holds nothing back.
+  expect(edits.commit()).toBe(true);
 });
 
 // Moved from the mesh panel, where connections used to be.

@@ -6,14 +6,17 @@ import type { EntryKind } from "../../../state/outline";
 import { type Store, useStore } from "../../../state/store";
 import type { ThemeMode } from "../../../workspaceViewTypes";
 import { orbitTurn, type OrbitTurn, type ViewerOrbitControls } from "../camera/cameraPoses";
+import { placeCard } from "../cardPlace";
 import { viewCubeBox } from "../gizmo/viewCubeLayout";
 import { SCENE_COLORS } from "../sceneColors";
-import { drawnOutline, isHidden, labelColor, labelRuns, labelsOf, labelsOnScreen, type LabelSight, labelTitle, leaderOf, type PlacedSceneLabel, sightOf } from "./sceneLabels";
+import { drawnOutline, isHidden, labelColor, labelRuns, labelsOf, labelsOnScreen, type LabelSight, labelTitle, leaderOf, placeOnScreen, type PlacedSceneLabel, sightOf } from "./sceneLabels";
 
 export interface LabelView {
   /** Where the canvas stands in the viewer. */
   frame: ScreenBox;
   labels: PlacedSceneLabel[];
+  /** The place of the box that stands for one of the labels. */
+  box?: ScreenPoint & { id: string };
   /** Turns the view until the place of a label is in sight. */
   turnTo?: (id: string) => void;
 }
@@ -25,7 +28,7 @@ const LOOK_MS = 200;
 const TURN_MS = 420;
 
 /** Lays the labels out after each frame in which the camera or the scene has changed. */
-export function ViewLabelTracker({ store, compact, playing, interacting, reducedMotion, controlsRef }: {
+export function ViewLabelTracker({ store, compact, playing, interacting, reducedMotion, controlsRef, box }: {
   store: Store<LabelView>;
   compact: boolean;
   /** While the part moves by itself the labels stand still where it does not reach them, and only their lines follow. */
@@ -34,6 +37,8 @@ export function ViewLabelTracker({ store, compact, playing, interacting, reduced
   interacting: boolean;
   reducedMotion: boolean;
   controlsRef: RefObject<ViewerOrbitControls | null>;
+  /** The box of the open entry. It takes the room of the label that it names. */
+  box: RefObject<HTMLElement | null>;
 }) {
   const { camera, gl, invalidate, scene } = useThree();
   const turn = useRef<OrbitTurn & { start: number | null } | null>(null);
@@ -55,14 +60,17 @@ export function ViewLabelTracker({ store, compact, playing, interacting, reduced
       if ([...found.keys()].some((id) => !sight.has(id))) sight = sightOf(found, scene, camera, sight);
       const bounds = canvas.getBoundingClientRect();
       const viewport = { width: bounds.width, height: bounds.height };
-      const labels = labelsOnScreen(found, sight, camera, viewport, Math.min(WIDEST_LABEL, viewport.width * 0.6));
-      const obstacles = [...(shell ? obstaclesIn(shell, bounds) : []), viewCubeBox(viewport, compact)];
+      const boxId = box.current?.dataset.label;
+      const boxSize = { width: box.current?.offsetWidth ?? 0, height: box.current?.offsetHeight ?? 0 };
+      const labels = labelsOnScreen(found, sight, camera, viewport, Math.min(WIDEST_LABEL, viewport.width * 0.6))
+        .map((label) => (label.id === boxId ? { ...label, ...boxSize, first: true } : label));
+      const obstacles = [...(shell ? obstaclesIn(shell, bounds, box.current) : []), viewCubeBox(viewport, compact)];
       // Rounded, because the controls let the camera drift by less than anyone sees.
       const cameraPose = [...camera.matrixWorld.elements, ...camera.projectionMatrix.elements].map((value) => Number(value.toFixed(6)));
       const nextView = JSON.stringify([cameraPose, obstacles]);
       const nextShown = JSON.stringify(labels.map(({ id, behind }) => [id, behind]));
       const outline = drawnOutline(scene, camera, viewport);
-      const nextInputs = JSON.stringify([nextView, outline.map(({ x, y }) => [Math.round(x), Math.round(y)]), labels]);
+      const nextInputs = JSON.stringify([nextView, outline.map(({ x, y }) => [Math.round(x), Math.round(y)]), labels, boxId, boxSize]);
       if (nextInputs === inputs && motion === "turning") return;
       const { labels: before } = store.getState();
       const still = playing && nextView === view;
@@ -71,7 +79,15 @@ export function ViewLabelTracker({ store, compact, playing, interacting, reduced
         ? before.map((label) => ({ ...label, ...labels.find(({ id }) => id === label.id)! }))
         : layoutLabels(labels, { ...viewport, outline: swept, obstacles }, before, motion);
       const origin = shell?.getBoundingClientRect() ?? bounds;
-      store.update((current) => ({ ...current, labels: placed, frame: { x: bounds.left - origin.left, y: bounds.top - origin.top, ...viewport } }));
+      const frame = { x: bounds.left - origin.left, y: bounds.top - origin.top, ...viewport };
+      store.update((current) => ({ ...current, labels: placed, frame, box: boxId ? placeOfBox(boxId, current) : undefined }));
+
+      /** Where its label has no room, or no place in the picture, the box finds one as a card does. */
+      function placeOfBox(id: string, { box: before }: LabelView): LabelView["box"] {
+        const end = found.get(id)?.ends[sight.get(id)?.end ?? 0];
+        const at = placed.find((label) => label.id === id) ?? (end && placeCard(placeOnScreen(end, camera, viewport) ?? { x: viewport.width / 2, y: 0 }, boxSize, { ...viewport, obstacles }));
+        return at ? { id, x: at.x + frame.x, y: at.y + frame.y } : before;
+      }
       [inputs, view, shown, state] = [nextInputs, nextView, nextShown, motion === "turning" ? "moved" : "settled"];
     };
 
@@ -107,7 +123,7 @@ export function ViewLabelTracker({ store, compact, playing, interacting, reduced
       window.clearTimeout(timer);
       unsubscribe();
     };
-  }, [camera, compact, controlsRef, gl, invalidate, playing, scene, store]);
+  }, [box, camera, compact, controlsRef, gl, invalidate, playing, scene, store]);
 
   useEffect(() => {
     if (interacting) turn.current = null;
@@ -126,7 +142,7 @@ export function ViewLabelTracker({ store, compact, playing, interacting, reduced
 }
 
 /** What else stands over the canvas in the viewer, apart from notes that cover all of it. */
-export function obstaclesIn(shell: HTMLElement, canvas: DOMRect, placed?: Element): ScreenBox[] {
+export function obstaclesIn(shell: HTMLElement, canvas: DOMRect, placed?: Element | null): ScreenBox[] {
   return [...shell.children].flatMap((element) => {
     if (element === placed || element.classList.contains("view-labels") || element.querySelector("canvas")) return [];
     const { left, top, width, height } = element.getBoundingClientRect();
@@ -143,7 +159,7 @@ function entryOf(labelId: string): { kind: EntryKind; id: string } | null {
 }
 
 export function ViewLabels({ store, themeMode, onOpenEntry }: { store: Store<LabelView>; themeMode: ThemeMode; onOpenEntry: (kind: EntryKind, id: string) => void }) {
-  const { frame, labels, turnTo } = useStore(store, (view) => view);
+  const { frame, labels, box, turnTo } = useStore(store, (view) => view);
   // A label that was pressed stays a button while it has the focus, also when it is in sight again.
   const [pressed, setPressed] = useState<string | null>(null);
   const colors = SCENE_COLORS[themeMode];
@@ -164,20 +180,21 @@ export function ViewLabels({ store, themeMode, onOpenEntry }: { store: Store<Lab
         })}
       </svg>
       {labels.map(({ id, label, behind, title, x, y, width: labelled, height: tall }) => {
-        const box = { transform: `translate(${Math.round(x)}px, ${Math.round(y)}px)`, width: labelled, height: tall, borderColor: labelColor(label, colors) };
+        if (id === box?.id) return null;
+        const place = { transform: `translate(${Math.round(x)}px, ${Math.round(y)}px)`, width: labelled, height: tall, borderColor: labelColor(label, colors) };
         // The space is for whoever hears or copies the text; on screen there is a gap.
         const text = labelRuns(label, behind).map((run) => (
           <Fragment key={run.part}>{" "}<span className={`view-label-${run.part}`} style={run.part === "name" ? { color: labelColor(label, colors) } : undefined}>{run.text}</span></Fragment>
         ));
         const entry = entryOf(id);
-        if (!entry && !behind && pressed !== id) return <span key={id} className="view-label" style={box} title={title}>{text}</span>;
+        if (!entry && !behind && pressed !== id) return <span key={id} className="view-label" style={place} title={title}>{text}</span>;
         const full = title ?? labelTitle(label);
         return (
           <button
             key={id}
             type="button"
             className="view-label"
-            style={box}
+            style={place}
             title={entry ? `Open ${full}` : behind ? `${full}. It is on the far side: press to turn the part to it` : title}
             onClick={() => {
               if (entry) return onOpenEntry(entry.kind, entry.id);

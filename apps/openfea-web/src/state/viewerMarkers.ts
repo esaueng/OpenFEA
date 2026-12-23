@@ -1,46 +1,15 @@
-import type { DisplayFace, DisplayModel, Load, LoadCase, LoadCombination, RunVariantRef, Study } from "@openfea/schema";
+import type { DisplayModel, LoadCase, LoadCombination, RunVariantRef, Study } from "@openfea/schema";
 import { selectionRefsFor, STUDY_TYPES } from "@openfea/study-core";
-import { createViewerLoadMarkers, directionForLoadType, directionParametersFor, unitsForLoadType, type DraftLoadPreview } from "../loadPreview";
-import { faceSelectionForFace, isManagedNamedSelection } from "../namedSelections";
+import { createViewerLoadMarkers } from "../loadPreview";
+import { isManagedNamedSelection } from "../namedSelections";
 import { supportDisplayLabels } from "../supportLabels";
 import { loadValueForUnits, type UnitSystem } from "../unitDisplay";
 import type { ViewerLoadMarker, ViewerSupportMarker } from "../workspaceViewTypes";
-import { faceForPayloadObject } from "./loadCommands";
-import { namedSelectionForFace } from "./studyEdit";
-import type { DraftState, SelectionState } from "./workspaceState";
 
-/** The load the Loads step would add now, drawn before it exists. */
-export function draftLoadPreviewFor(study: Study, displayModel: DisplayModel | null, selectedFace: DisplayFace | null, selection: SelectionState, drafts: DraftState): DraftLoadPreview | undefined {
-  const isPayloadMass = drafts.loadType === "gravity";
-  const { payloadObject } = selection;
-  const face = isPayloadMass && payloadObject ? faceForPayloadObject(payloadObject) : selectedFace;
-  const point = isPayloadMass ? payloadObject?.center ?? null : selection.loadPoint;
-  if (!face || !point) return undefined;
-  const direction = directionForLoadType(drafts.loadType, drafts.loadDirection, face, displayModel ?? undefined);
-  const placement = faceSelectionForFace(study, face.id) ?? namedSelectionForFace(study, face);
-  return {
-    selection: placement,
-    load: {
-      id: "draft-load-preview",
-      type: drafts.loadType,
-      selectionRef: placement.id,
-      parameters: {
-        value: isPayloadMass ? drafts.payloadPreview?.value ?? drafts.loadValue : drafts.loadValue,
-        units: unitsForLoadType(drafts.loadType),
-        ...directionParametersFor(direction, face, displayModel ?? undefined),
-        applicationPoint: point,
-        ...(isPayloadMass && payloadObject ? { payloadObject } : {}),
-        ...(isPayloadMass ? drafts.payloadPreview?.metadata ?? {} : {})
-      },
-      status: "complete"
-    }
-  };
-}
-
-export function loadMarkersFor(study: Study | null, displayModel: DisplayModel | null, draftLoadPreview: DraftLoadPreview | undefined, loadEdit: Load | null, unitSystem: UnitSystem): ViewerLoadMarker[] {
+export function loadMarkersFor(study: Study | null, displayModel: DisplayModel | null, unitSystem: UnitSystem, openId: string | undefined): ViewerLoadMarker[] {
   // A study may keep loads its analysis ignores; drawing them would imply that they matter.
   const markerStudy: Study | null = study && !STUDY_TYPES[study.type].usesLoads ? { ...study, loads: [] } as Study : study;
-  return createViewerLoadMarkers({ study: markerStudy, loadPreviews: loadEdit ? [loadEdit] : [], draftLoadPreview, displayModel: displayModel ?? undefined }).map((marker) => {
+  return createViewerLoadMarkers({ study: markerStudy, displayModel: displayModel ?? undefined, openId }).map((marker) => {
     if (marker.value === undefined) return marker;
     const converted = loadValueForUnits(marker.value, marker.units, unitSystem);
     return { ...marker, value: converted.value, units: converted.units };

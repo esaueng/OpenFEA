@@ -1,6 +1,7 @@
 import type { Study } from "@openfea/schema";
 import { describe, expect, test, vi } from "vitest";
 import { createDocumentActions } from "./documentActions";
+import { createEntryActions } from "./entryActions";
 import { createMeshController, MESH_INPUTS_CHANGED_MESSAGE } from "./meshController";
 import { activeStudyOf, logOf, runtimeFor, sampleWorkspace, settled, withGeneratedMesh } from "./testSupport";
 import { patchSlice } from "./workspaceState";
@@ -19,7 +20,8 @@ async function workspace() {
     cancelMeshing: vi.fn(),
     runMeshConvergence: vi.fn()
   };
-  return { ...runtime, services, requests, documents: createDocumentActions(runtime), meshes: createMeshController(runtime, services as never) };
+  const documents = createDocumentActions(runtime);
+  return { ...runtime, services, requests, documents, entries: createEntryActions(runtime, documents), meshes: createMeshController(runtime, services as never) };
 }
 
 describe("meshing", () => {
@@ -43,9 +45,9 @@ describe("meshing", () => {
 
   test("edits made while it was built stay", async () => {
     // The mesher's copy of the study used to replace the whole study.
-    const { store, meshes, requests, documents } = await workspace();
+    const { store, meshes, requests, entries } = await workspace();
     void meshes.generate();
-    documents.updateLoad({ ...activeStudyOf({ store }).loads[0]!, parameters: { ...activeStudyOf({ store }).loads[0]!.parameters, value: 42 } });
+    entries.setQuantity({ kind: "load", id: activeStudyOf({ store }).loads[0]!.id }, "value", 42);
     await requests[0]!.finish();
     expect(activeStudyOf({ store }).loads[0]?.parameters.value).toBe(42);
     expect(activeStudyOf({ store }).meshSettings.summary?.nodes).toBe(4242);
@@ -83,8 +85,8 @@ describe("meshing", () => {
   });
 
   test("an incomplete setup is named before the mesher starts", async () => {
-    const { store, select, meshes, documents, services } = await workspace();
-    documents.removeSupport(activeStudyOf({ store }).constraints[0]!.id);
+    const { store, select, meshes, entries, services } = await workspace();
+    entries.remove({ kind: "support", id: activeStudyOf({ store }).constraints[0]!.id });
     await meshes.generate();
     expect(services.generateMesh).not.toHaveBeenCalled();
     expect(select.meshError(store.getState())).toMatch(/^Complete the study before meshing: /);
@@ -111,7 +113,7 @@ test("a size still open in its field is stored before the mesher or the converge
   void meshes.runConvergence("default");
   expect(services.generateMesh).not.toHaveBeenCalled();
   expect(services.runMeshConvergence).not.toHaveBeenCalled();
-  expect(store.getState().messages.status).toBe("Correct the open edit first. Element size: Enter a size above zero.");
+  expect(store.getState().messages.status).toBe("Correct what is typed first. Element size: Enter a size above zero.");
   close();
   const closeValid = open(6, null);
   void meshes.generate();
@@ -137,9 +139,9 @@ describe("mesh convergence", () => {
   });
 
   test("the record of a study edited meanwhile is not attached", async () => {
-    const { store, meshes, services, documents } = await workspace();
+    const { store, meshes, services, entries } = await workspace();
     services.runMeshConvergence.mockImplementation(async (study: Study) => {
-      documents.removeLoad(study.loads[0]!.id);
+      entries.remove({ kind: "load", id: study.loads[0]!.id });
       return record(study.id);
     });
     await meshes.runConvergence("case-default", {} as never);

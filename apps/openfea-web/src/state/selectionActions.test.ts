@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { newConnection } from "../connections";
-import { faceSelectionForFace } from "../namedSelections";
 import { createDocumentActions } from "./documentActions";
+import { createEntryActions } from "./entryActions";
 import { withPlainView } from "./navigation";
 import { createSelectionActions } from "./selectionActions";
 import { activeStudyOf, logOf, runtimeFor, sampleWorkspace, sessionFor, staticResults } from "./testSupport";
@@ -14,11 +14,12 @@ async function workspace(step: "model" | "supports" | "loads" = "supports") {
   const runtime = runtimeFor(await sampleWorkspace("static_stress", { navigation: { activeStep: step } }));
   const documents = createDocumentActions(runtime);
   const face = (id: string) => runtime.store.getState().document.displayModel!.faces.find((item) => item.id === id)!;
-  return { ...runtime, documents, face, selection: createSelectionActions(runtime, documents), selected: () => runtime.store.getState().selection };
+  const entries = createEntryActions(runtime, documents);
+  return { ...runtime, documents, entries, face, selection: createSelectionActions(runtime, documents, entries), selected: () => runtime.store.getState().selection };
 }
 
 describe("picking a face", () => {
-  test("only selects it; nothing is added until the panel's button is pressed", async () => {
+  test("only selects it; nothing is added until a type is chosen", async () => {
     const { store, selection, selected, face } = await workspace();
     const before = store.getState().document;
     selection.pickFace(face("face-web-front"));
@@ -43,7 +44,7 @@ describe("picking a face", () => {
   });
 
   test("opens its card, which acts on every picked face, and stays until something is added there or its face is gone", async () => {
-    const { store, selection, selected, select, face, documents } = await workspace("model");
+    const { store, selection, selected, select, face, documents, entries } = await workspace("model");
     const card = { at: [1, 2, 3] as [number, number, number], behind: ["face-base-bottom"] };
     selection.pickFace(face("face-web-front"), undefined, undefined, { intent: "replace", card });
     expect(selected().card).toBe(card);
@@ -56,7 +57,7 @@ describe("picking a face", () => {
     selection.createNamedSelection("Lid");
     documents.undo();
     expect(selected().card).toBe(again);
-    documents.addLoad("pressure", 1, "selection-web-face", "Opposite normal");
+    entries.add("pressure");
     expect(selected()).toMatchObject({ primaryFaceId: "face-web-front", card: null });
     selection.pickFace(face("face-web-front"), undefined, undefined, { intent: "replace", card });
     store.update((state) => patchSlice(state, "document", { displayModel: { ...state.document.displayModel!, faces: state.document.displayModel!.faces.slice(0, 2) } }));
@@ -71,22 +72,24 @@ describe("picking a face", () => {
     expect(selected()).toMatchObject({ primaryFaceId: null, card: null });
   });
 
-  test("with Ctrl or Cmd marks nothing while an editor is open, which moves an entry to one face", async () => {
-    const { store, selection, selected, face } = await workspace("loads");
-    const { loads, constraints } = activeStudyOf({ store });
+  test("with Ctrl or Cmd adds it to the open entry and takes it off again, one undo step each", async () => {
+    const { store, selection, select, documents, face } = await workspace("loads");
+    const [load] = activeStudyOf({ store }).loads;
     const toggle = () => selection.pickFace(face("face-web-front"), undefined, undefined, { intent: "toggle" });
-    selection.openEntry("load", loads[0]!.id);
-    const before = selected();
+    const steps = () => store.getState().document.undo.length;
+    selection.openEntry("load", load!.id);
     toggle();
-    expect(selected()).toBe(before);
-    expect(logOf({ store })[0]).toBe("Faces cannot be added to the selection while a load is edited. Click a face and choose Move L1 here, or close the form to select several.");
-    selection.closeEntry();
+    expect(activeStudyOf({ store }).loads[0]!.selectionRefs).toEqual(["selection-web-face"]);
+    // What the form is about is what is marked.
+    expect(select.workingFaceIds(store.getState())).toEqual(["face-load-top", "face-web-front"]);
+    expect([steps(), logOf({ store })[0]]).toEqual([1, `${face("face-web-front").label} added to L1.`]);
     toggle();
-    expect(selected().primaryFaceId).toBe("face-web-front");
-    selection.openEntry("support", constraints[0]!.id);
-    toggle();
-    expect(selected().extraRefs).toEqual([]);
-    expect(logOf({ store })[0]).toMatch(/while a support is edited/);
+    expect(activeStudyOf({ store }).loads[0]).toEqual(load);
+    expect([steps(), logOf({ store })[0]]).toEqual([2, `${face("face-web-front").label} taken off L1.`]);
+    selection.pickFace(face("face-load-top"), undefined, undefined, { intent: "toggle" });
+    expect([steps(), logOf({ store })[0]]).toEqual([2, "L1 needs at least one face. Remove L1, or click another face to move it there."]);
+    documents.undo();
+    expect(select.workingFaceIds(store.getState())).toEqual(["face-load-top", "face-web-front"]);
   });
 
   test("on the Loads step remembers where it was picked", async () => {
@@ -95,36 +98,6 @@ describe("picking a face", () => {
     expect(selected().loadPoint).toEqual([1, 2, 3]);
     selection.pickFace(face("face-load-top"));
     expect(selected().loadPoint).toEqual(face("face-load-top").center);
-  });
-
-  test("on another hole leaves the rest of the first behind while a bearing load is placed", async () => {
-    const { store, selection, select, face } = await workspace("loads");
-    const half = (x: number, side: 1 | -1, y = 0) => ({ surfaceType: "curved" as const, surfaceAxis: [0, 1, 0] as [number, number, number], surfaceRadius: 0.5, surfaceLength: 1, interiorSurface: true, center: [x + side / Math.PI, y, 0] as [number, number, number], normal: [-side * 2 / Math.PI, 0, 0] as [number, number, number] });
-    const halves: Record<string, ReturnType<typeof half>> = { "face-web-front": half(0, 1), "face-load-top": half(0, -1), "face-base-left": half(5, 1), "face-base-bottom": half(0, 1, 12) };
-    store.update((state) => patchSlice(state, "document", { displayModel: { ...state.document.displayModel!, faces: state.document.displayModel!.faces.map((item) => ({ ...item, ...halves[item.id] })) } }));
-    const pickedAfterWholeHole = (loadType: "bearing_load" | "force", next: string) => {
-      store.update((state) => patchSlice(state, "drafts", { loadType }));
-      selection.pickFace(face("face-web-front"));
-      if (select.workingFaceIds(store.getState()).length === 1) selection.pickFace(face("face-load-top"), undefined, undefined, { intent: "toggle" });
-      selection.pickFace(face(next));
-      return select.workingFaceIds(store.getState());
-    };
-    expect(pickedAfterWholeHole("bearing_load", "face-base-left")).toEqual(["face-base-left"]);
-    expect(pickedAfterWholeHole("bearing_load", "face-web-front")).toEqual(["face-web-front", "face-load-top"]);
-    expect(pickedAfterWholeHole("force", "face-web-front")).toEqual(["face-web-front"]);
-    // The load being edited counts, not the type the form for a new one was left at.
-    const editing = (type: "bearing_load" | "force") => store.update((state) => patchSlice(state, "drafts", { loadEdit: { ...studyOf(state)!.loads[0]!, type } }));
-    editing("bearing_load");
-    expect(pickedAfterWholeHole("force", "face-web-front")).toEqual(["face-web-front", "face-load-top"]);
-    editing("force");
-    expect(pickedAfterWholeHole("bearing_load", "face-web-front")).toEqual(["face-web-front"]);
-    store.update((state) => patchSlice(state, "drafts", { loadEdit: null }));
-    // The next seat along the same axis is another hole, unless it was ticked first, for a pin through both.
-    expect(pickedAfterWholeHole("bearing_load", "face-base-bottom")).toEqual(["face-base-bottom"]);
-    selection.clearPicks();
-    selection.toggleAdditionalRef(faceSelectionForFace(studyOf(store.getState())!, "face-base-bottom")!.id);
-    selection.pickFace(face("face-web-front"));
-    expect(select.workingFaceIds(store.getState())).toEqual(["face-web-front", "face-base-bottom"]);
   });
 
   test("a face the model did not list yet is kept with it", async () => {
@@ -145,7 +118,7 @@ describe("clearing what is picked", () => {
     selection.clearPicks();
     expect(selected()).toEqual(EMPTY_SELECTION);
     expect(logOf({ store })[0]).toBe("Selection cleared.");
-    store.update((state) => patchSlice(state, "drafts", { loadType: "gravity" }));
+    store.update((state) => patchSlice(state, "drafts", { nextType: "gravity" }));
     selection.pickFace(face("face-load-top"), [1, 2, 3], payload);
     expect(selected().payloadObject).toEqual(payload);
     selection.clearPicks();
@@ -192,21 +165,37 @@ describe("joining two bodies", () => {
     return { ...base, pair: () => base.store.getState().drafts.connectionPair, refOf: (id: string) => activeStudyOf(base).namedSelections.find((item) => item.geometryRefs[0]!.entityId === id)!.id };
   }
 
-  test("two picks choose the two faces, and both are marked in the model", async () => {
-    const { store, select, selection, face, pair, refOf } = await assembly();
+  test("the second pick connects the two faces with the chosen type, as one undo step, and starts anew", async () => {
+    const { store, documents, select, selection, face, pair, refOf } = await assembly();
+    store.update((state) => patchSlice(state, "drafts", { connectionType: "contact" }));
     selection.pickFace(face("face-web-front"));
+    expect(select.workingFaceIds(store.getState())).toEqual(["face-web-front"]);
     selection.pickFace(face("face-load-top"));
+    expect(activeStudyOf({ store }).contacts).toEqual([expect.objectContaining({ type: "contact", source: refOf("face-web-front"), target: refOf("face-load-top") })]);
+    expect(pair()).toEqual([null, null]);
+    documents.undo();
+    expect(activeStudyOf({ store }).contacts).toEqual([]);
+  });
+
+  test("a pair that is connected already, or lies on one body, stays chosen and marked", async () => {
+    const { store, select, selection, face, pair, refOf } = await assembly();
+    const connect = () => { selection.pickFace(face("face-web-front")); selection.pickFace(face("face-load-top")); };
+    connect();
+    connect();
+    expect(activeStudyOf({ store }).contacts).toHaveLength(1);
     expect(pair()).toEqual([refOf("face-web-front"), refOf("face-load-top")]);
     expect(select.workingFaceIds(store.getState())).toEqual(["face-web-front", "face-load-top"]);
   });
 
-  test("a face that is held from its card meanwhile leaves the chosen side chosen and marked", async () => {
-    const { store, select, selection, documents, face, pair, refOf } = await assembly();
+  test("a face that is held from its card meanwhile opens the form of its support, and the pair ends with its section", async () => {
+    const { store, select, selection, entries, face, pair, refOf } = await assembly();
     selection.pickFace(face("face-web-front"));
     selection.pickFace(face("face-load-top"), undefined, undefined, { intent: "replace", card: { at: [0, 0, 0], behind: [] } });
-    documents.holdFaces([face("face-load-top")]);
-    expect(pair()).toEqual([refOf("face-web-front"), null]);
-    expect(select.workingFaceIds(store.getState())).toEqual(["face-web-front"]);
+    entries.add("fixed");
+    expect(activeStudyOf({ store }).constraints.at(-1)).toMatchObject({ selectionRef: refOf("face-load-top") });
+    expect(activeStudyOf({ store }).contacts).toEqual([]);
+    expect(pair()).toEqual([null, null]);
+    expect(select.workingFaceIds(store.getState())).toEqual(["face-load-top"]);
   });
 
   test("both sides are free again once the picks are cleared", async () => {
@@ -250,8 +239,8 @@ describe("steps", () => {
     const shown = () => select.viewMode(store.getState());
     expect(shown()).toBe("model");
     store.update((state) => ({ ...state, results: resultSessionReducer({}, { type: "completed", studyId: id, runId: "run-1", bundle: staticResults("run-1"), inputsSignature: "a", currentSignature: "a", elapsedMs: 1 }) }));
-    const inEverySection = (["model", "loads", "results"] as const).map((step) => [selection.goToStep(step), shown()]);
-    expect(inEverySection).toEqual([[true, "results"], [true, "results"], [true, "results"]]);
+    const inEverySection = (["model", "loads", "results"] as const).map((step) => (selection.goToStep(step), shown()));
+    expect(inEverySection).toEqual(["results", "results", "results"]);
     store.update((state) => withPlainView(state, "mesh"));
     selection.goToStep("supports");
     expect(shown()).toBe("mesh");
@@ -266,14 +255,16 @@ describe("steps", () => {
 
 describe("named selections", () => {
   test("are saved from the working selection, reused by the next support, and protected while in use", async () => {
-    const { store, selection, documents, face } = await workspace();
+    const { store, selection, entries, face } = await workspace();
     selection.pickFace(face("face-web-front"));
     selection.pickFace(face("face-load-top"), undefined, undefined, { intent: "toggle" });
     expect(selection.createNamedSelection("Mount")).toBeNull();
     const id = store.getState().selection.namedSelectionId!;
-    documents.addSupport("selection-web-face");
+    entries.add("fixed");
     expect(activeStudyOf({ store }).constraints.at(-1)?.selectionRef).toBe(id);
-    expect(selection.deleteNamedSelection(id)).toMatch(/Mount|support/i);
+    selection.deleteNamedSelection(id);
+    expect(activeStudyOf({ store }).namedSelections.some((item) => item.id === id)).toBe(true);
+    expect(logOf({ store })[0]).toMatch(/Mount.*FS 2/);
     expect(selection.renameNamedSelection(id, "Bolt holes")).toBeNull();
     expect(activeStudyOf({ store }).namedSelections.find((item) => item.id === id)?.name).toBe("Bolt holes");
     expect(selection.createNamedSelection("bolt holes")).toBeTruthy();

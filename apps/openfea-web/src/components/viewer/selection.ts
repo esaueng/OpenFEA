@@ -197,12 +197,6 @@ export function applyFacePick(state: WorkingFaceSelection, faceId: string, inten
   return { selection: { ...state, extraRefs: [...state.extraRefs, ref], namedSelectionId: null }, outcome: "added" };
 }
 
-/** Tick or untick one "Additional faces" entry (panel checklist or keyboard). */
-export function toggleAdditionalRef(state: WorkingFaceSelection, ref: string): WorkingFaceSelection {
-  const extraRefs = state.extraRefs.includes(ref) ? state.extraRefs.filter((candidate) => candidate !== ref) : [...state.extraRefs, ref];
-  return { ...state, extraRefs, namedSelectionId: null };
-}
-
 /** Every face in the working selection, primary first, de-duplicated. */
 export function workingSelectionFaceIds(state: WorkingFaceSelection, lookup: Pick<FaceSelectionLookup, "faceIdsForRef">): string[] {
   const faceIds = [state.primaryFaceId, ...state.extraRefs.flatMap((ref) => lookup.faceIdsForRef(ref))].filter((faceId): faceId is string => Boolean(faceId));

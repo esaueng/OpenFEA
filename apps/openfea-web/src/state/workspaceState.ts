@@ -1,15 +1,13 @@
-import type { Load, ResultRenderBounds, RunTimingEstimate, Study, SupportedConstraintType, SupportedLoadType } from "@openfea/schema";
-import { LOAD_DEFINITIONS, selectionRefsFor } from "@openfea/study-core";
+import type { ResultRenderBounds, RunTimingEstimate, Study } from "@openfea/schema";
+import type { ConnectionType } from "@openfea/study-core";
 import type { WorkspaceLogEntry } from "../components/BottomPanel";
-import { workingSelectionFaceIds, type WorkingFaceSelection } from "../components/viewer/selection";
+import type { WorkingFaceSelection } from "../components/viewer/selection";
 import type { CloudBackupPreference } from "../cloudBackup";
 import { EMPTY_CONNECTION_PAIR, type ConnectionPair } from "../connections";
 import type { SampleAnalysisType, SampleModelId } from "../lib/api";
 import type { WasmMeshPhaseProgress } from "../lib/wasmMeshing";
-import type { LoadDirectionChoice, LoadType, PayloadLoadMetadata } from "../loadPreview";
 import type { ModelBody } from "../modelBodies";
 import type { RotationAxis } from "../modelOrientation";
-import { faceSelectionLookup, selectionFaceIds } from "../namedSelections";
 import type { SelectedResultExportFormat } from "../report/selectedResultExport";
 import type { ResultColorScaleSettings } from "../resultColorScale";
 import type { DeformationScaleMode } from "../resultDeformation";
@@ -19,8 +17,7 @@ import type { PreparedPlaybackFrameCache } from "../resultPlaybackCache";
 import { availableStressComponents, resultProbeTopologySignature, type ResultProbePin } from "../resultSelection";
 import { DEFAULT_SECTION_PLANE, type FaceCardPlace, type PayloadObjectSelection, type PrintLayerOrientation, type ProjectionMode, type ResultMode, type SectionPlaneState, type StressComponent, type ThemeMode, type ViewMode } from "../workspaceViewTypes";
 import { activeStudy, EMPTY_DOCUMENT, studyById, type DocumentState } from "./projectDocument";
-import type { NewEntry } from "./openEdits";
-import type { EntryKind } from "./outline";
+import { entryOf, kindOfType, STEP_OF, type EntryRef, type EntryType } from "./entryCommands";
 import { resultSessionReducer, type ResultSession, type ResultSessions } from "./resultSession";
 import { runInputsSignature } from "./runInputs";
 import { shownStep, type StepId } from "./steps";
@@ -33,31 +30,27 @@ export interface NavigationState {
   homeRequested: boolean;
   activeStep: StepId;
   /** The support or load whose editor is open in the active step. */
-  openEntry: { kind: EntryKind; id: string } | null;
+  openEntry: EntryRef | null;
 }
 
 export interface SelectionState extends WorkingFaceSelection {
   loadPoint: [number, number, number] | null;
+  /** The body that was hit, which a payload mass can stand for. */
   payloadObject: PayloadObjectSelection | null;
   /** Where the card of the picked faces is open. Every other change of the selection or of the project closes it. */
   card: FaceCardPlace | null;
 }
 
 export interface DraftState {
-  loadType: LoadType;
-  loadValue: number;
-  loadDirection: LoadDirectionChoice;
-  /** The load set up here was added, so these settings belong to the study and are no unfinished work. */
-  loadAdded: boolean;
-  /** Prescribed temperature in °C. */
-  supportTemperature: number;
-  payloadPreview: { value: number; metadata: PayloadLoadMetadata } | null;
-  /** The form the card of a face asked for, until the cursor is in it. */
-  askedForm: SupportedConstraintType | SupportedLoadType | "local_size" | null;
+  /** The support or load that the next picked face is offered first. */
+  nextType: EntryType | null;
+  /** Where the cursor is wanted, until the field there has it: at the arrow of the open entry, in its form, or in the mesh size of the picked face. */
+  cursor: "box" | "form" | "local_size" | null;
+  /** The open entry, when it was made by opening it. Escape in its empty size takes it back. */
+  madeEntryId: string | null;
   /** The two sides of the connection being set up. */
   connectionPair: ConnectionPair;
-  /** The load being edited, drawn in place of its stored copy. */
-  loadEdit: Load | null;
+  connectionType: ConnectionType;
   /** null hides the orientation while a material is edited; undefined shows the assigned one. */
   printLayerOrientation: PrintLayerOrientation | null | undefined;
   sampleModel: SampleModelId;
@@ -128,8 +121,6 @@ export interface RunState {
   phase: string;
   timing: RunTimingEstimate | null;
   failure: StudyFailure | null;
-  /** What was still being set up when the active run started, so it is not solved. */
-  leftOut: NewEntry | null;
 }
 
 export interface MeshState {
@@ -160,7 +151,7 @@ export interface NoticeState {
   startError: string | null;
   /** Why the picked load case is not shown, or the check with finer meshes did not finish. */
   failed: { title: string; message: string } | null;
-  /** A run that finished while a form was in use, until its results are opened. */
+  /** A run that finished while the user was typing, until its results are opened. */
   readyRunId: string | null;
   dismissedKey: string | null;
 }
@@ -228,10 +219,8 @@ export interface WorkspaceState {
   popover: "project" | "outline" | "commands" | "newStudy" | "shortcuts" | "storage" | "gallery" | null;
 }
 
-/** What the form for a new load starts with. */
-export const NEW_LOAD: Pick<DraftState, "loadType" | "loadValue" | "loadDirection" | "loadAdded"> = { loadType: "force", loadValue: 500, loadDirection: "-Z", loadAdded: false };
 export const EMPTY_SELECTION: SelectionState = { primaryFaceId: null, extraRefs: [], namedSelectionId: null, loadPoint: null, payloadObject: null, card: null };
-export const IDLE_RUN: RunState = { active: null, progress: 0, phase: "", timing: null, failure: null, leftOut: null };
+export const IDLE_RUN: RunState = { active: null, progress: 0, phase: "", timing: null, failure: null };
 export const IDLE_MESH: MeshState = { active: null, failure: null, convergence: null };
 
 export type WorkspaceSeed = { [Slice in keyof WorkspaceState]?: Partial<WorkspaceState[Slice]> | null };
@@ -243,12 +232,11 @@ export function initialWorkspaceState(seed: WorkspaceSeed = {}): WorkspaceState 
     navigation: slice({ homeRequested: true, activeStep: "model", openEntry: null }, seed.navigation),
     selection: slice(EMPTY_SELECTION, seed.selection),
     drafts: slice({
-      ...NEW_LOAD,
-      supportTemperature: 20,
-      payloadPreview: null,
-      askedForm: null,
+      nextType: null,
+      cursor: null,
+      madeEntryId: null,
       connectionPair: EMPTY_CONNECTION_PAIR,
-      loadEdit: null,
+      connectionType: "tie",
       printLayerOrientation: undefined,
       sampleModel: "bracket",
       sampleAnalysisType: "static_stress"
@@ -340,9 +328,8 @@ export function settleWorkspace(previous: WorkspaceState, next: WorkspaceState):
   if (state.drafts.connectionPair !== EMPTY_CONNECTION_PAIR) state = settleConnectionPair(state, study, previousStudy);
   if (switchedStudy || sessionOf(state)?.data !== sessionOf(previous)?.data) state = settleOpeningFrame(settleResultView(state));
   if (state.navigation.openEntry) state = settleOpenEntry(state, study);
-  if (state.selection !== EMPTY_SELECTION) state = settleSelection(previous, state, study, previousStudy);
-  if (state.navigation.activeStep !== "loads" && state.drafts.loadEdit) state = { ...state, drafts: { ...state.drafts, loadEdit: null } };
-  if (state.drafts.loadAdded) state = settleAddedLoad(previous, state, switchedStudy);
+  state = settleCard(previous, state, study, previousStudy);
+  state = settleEntryDrafts(state, switchedStudy);
   if (state.viewer.probes.length && probeTopology(state) !== probeTopology(previous)) {
     state = { ...state, viewer: { ...state.viewer, probes: [], probeLimitReached: false } };
   }
@@ -386,16 +373,14 @@ function settleResultCurrency(state: WorkspaceState): WorkspaceState {
   return { ...state, results, messages: { ...state.messages, logs } };
 }
 
-/**
- * After a load was added the form keeps its settings for one more like it. Once
- * the form is left it starts anew, or the next load would take a type and value
- * that nobody chose for it.
- */
-function settleAddedLoad(previous: WorkspaceState, state: WorkspaceState, switchedStudy: boolean): WorkspaceState {
-  const [was, is] = [previous.drafts, state.drafts];
-  if (switchedStudy || state.navigation.activeStep !== "loads") return { ...state, drafts: { ...is, ...NEW_LOAD } };
-  const changed = is.loadType !== was.loadType || is.loadValue !== was.loadValue || is.loadDirection !== was.loadDirection;
-  return changed ? { ...state, drafts: { ...is, loadAdded: false } } : state;
+/** What is asked for next ends with its section, and a cursor with its form. */
+function settleEntryDrafts(state: WorkspaceState, switchedStudy: boolean): WorkspaceState {
+  const { navigation: { activeStep, openEntry }, drafts } = state;
+  const nextType = switchedStudy || (drafts.nextType && STEP_OF[kindOfType(drafts.nextType)] !== activeStep) ? null : drafts.nextType;
+  const cursor = drafts.cursor === "local_size" ? (activeStep === "mesh" ? drafts.cursor : null) : openEntry ? drafts.cursor : null;
+  const madeEntryId = openEntry?.id === drafts.madeEntryId ? drafts.madeEntryId : null;
+  if (nextType === drafts.nextType && cursor === drafts.cursor && madeEntryId === drafts.madeEntryId) return state;
+  return { ...state, drafts: { ...drafts, nextType, cursor, madeEntryId } };
 }
 
 /** Not every study has loads, and only an assembly has connections. */
@@ -427,9 +412,7 @@ function settleStudySwitch(state: WorkspaceState): WorkspaceState {
 /** An editor cannot outlive its entry, or its step. */
 function settleOpenEntry(state: WorkspaceState, study: Study | null): WorkspaceState {
   const { activeStep, openEntry } = state.navigation;
-  const entries: ReadonlyArray<{ id: string }> = (activeStep === "supports" ? study?.constraints : activeStep === "loads" ? study?.loads : undefined) ?? [];
-  const kind = activeStep === "supports" ? "support" : "load";
-  if (openEntry?.kind === kind && entries.some((entry) => entry.id === openEntry.id)) return state;
+  if (openEntry && study && STEP_OF[openEntry.kind] === activeStep && entryOf(study, openEntry)) return state;
   return { ...state, navigation: { ...state.navigation, openEntry: null } };
 }
 
@@ -454,33 +437,14 @@ function settleResultView(state: WorkspaceState): WorkspaceState {
   return { ...state, viewer: { ...state.viewer, resultMode, stressComponent } };
 }
 
-function settleSelection(previous: WorkspaceState, state: WorkspaceState, study: Study | null, previousStudy: Study | null): WorkspaceState {
-  let { selection } = state;
+/** The card stays until something is added on its faces, or its face or the result under it is gone. */
+function settleCard(previous: WorkspaceState, state: WorkspaceState, study: Study | null, previousStudy: Study | null): WorkspaceState {
+  const { card, primaryFaceId } = state.selection;
+  if (!card) return state;
   const entryCount = (item: Study | null) => (item?.constraints.length ?? 0) + (item?.loads.length ?? 0);
   const added = study?.id === previousStudy?.id && entryCount(study) > entryCount(previousStudy);
-  const { activeStep } = state.navigation;
-  // A bearing load acts on its hole as a whole. Half of one, left behind by an Add, would be refused in the form.
-  const wholeHole = activeStep === "loads" && LOAD_DEFINITIONS[state.drafts.loadType].acrossCylinder;
-  // An Add used the additional faces. The rest of a hole goes once the type changes.
-  const listSpent = (!wholeHole && added)
-    || (!wholeHole && LOAD_DEFINITIONS[previous.drafts.loadType].acrossCylinder && study !== null && carriesBearingLoad(study, selection));
-  if (listSpent && (selection.extraRefs.length || selection.namedSelectionId)) selection = { ...selection, extraRefs: [], namedSelectionId: null };
-  if (state.drafts.loadType !== "gravity" && selection.payloadObject) selection = { ...selection, payloadObject: null };
-  if (selection.card && !fitsCard(previous, state, added)) selection = { ...selection, card: null };
-  return selection === state.selection ? state : { ...state, selection };
-}
-
-/** The card stays until something is added on its faces, or its face or the result under it is gone. */
-function fitsCard(previous: WorkspaceState, state: WorkspaceState, added: boolean): boolean {
-  const { card, primaryFaceId } = state.selection;
-  return !added && Boolean(state.document.displayModel?.faces.some(({ id }) => id === primaryFaceId)) && !(card?.probe && probeTopology(state) !== probeTopology(previous));
-}
-
-/** Whether the picked faces are those of bearing loads the study has already. */
-function carriesBearingLoad(study: Study, selection: SelectionState): boolean {
-  const loadedRefs = study.loads.filter(({ type }) => LOAD_DEFINITIONS[type].acrossCylinder).flatMap(selectionRefsFor);
-  const loadedIds = new Set(loadedRefs.flatMap((ref) => selectionFaceIds(study, ref)));
-  return workingSelectionFaceIds(selection, faceSelectionLookup(study)).every((faceId) => loadedIds.has(faceId));
+  const fits = !added && Boolean(state.document.displayModel?.faces.some(({ id }) => id === primaryFaceId)) && !(card.probe && probeTopology(state) !== probeTopology(previous));
+  return fits ? state : { ...state, selection: { ...state.selection, card: null } };
 }
 
 /** Probes resolve by index into one run's surface mesh, so they cannot outlive it. */

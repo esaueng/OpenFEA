@@ -106,8 +106,8 @@ describe("a solver number", () => {
     expect(onCommit.mock.calls).toEqual([[28]]);
   });
 
-  test("can take effect at every number typed, and keeps the last one while the text is none", () => {
-    const { input, onCommit, rerender } = field({ label: "Infill density", unit: "%", value: 100, limits: { lower: { value: 1 }, upper: { value: 100 } }, step: 1, live: true });
+  test("of the view alone takes effect at every number typed, and keeps the last one while the text is none", () => {
+    const { input, onCommit, rerender } = field({ label: "Infill density", unit: "%", value: 100, limits: { lower: { value: 1 }, upper: { value: 100 } }, step: 1, viewOnly: true });
     onCommit.mockImplementation((value) => rerender({ value }));
     type(input, "4");
     type(input, "40.");

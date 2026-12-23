@@ -131,7 +131,7 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
    * risk when this browser could not store all of it; then the user decides first.
    */
   async function leaveFor(actionLabel: string, proceed: () => Promise<void>): Promise<void> {
-    // What an open form holds belongs to the project that is left, and the question below would cover the form.
+    // What is typed belongs to the project that is left, and the question below would cover the field.
     if (!edits.commit()) return;
     const unsaved = await persistence.unsavedWork();
     if (!unsaved) return proceed();
@@ -398,8 +398,7 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
 
     showStart(): void {
       // The start screen takes the open forms off the page.
-      if (!edits.commit()) return;
-      store.update((state) => ({ ...patchSlice(patchSlice(state, "navigation", { homeRequested: true }), "notices", { startError: null }), popover: null }));
+      edits.leave(() => store.update((state) => ({ ...patchSlice(patchSlice(state, "navigation", { homeRequested: true }), "notices", { startError: null }), popover: null })));
     },
 
     returnToWorkspace
@@ -423,8 +422,6 @@ function workspaceForProject(state: WorkspaceState, response: SampleProjectRespo
       ...state.drafts,
       // What was typed for another project is no default for this one. The sample picked on the start screen is not about a project.
       ...(replaces === "new project" ? { ...fresh.drafts, sampleModel: state.drafts.sampleModel, sampleAnalysisType: state.drafts.sampleAnalysisType } : {}),
-      payloadPreview: null,
-      loadEdit: null,
       printLayerOrientation: undefined
     },
     viewer: { ...state.viewer, plainViews: {}, captureViewMode: null, renderBounds: null, sectionPlane: fresh.viewer.sectionPlane, probes: [], probeLimitReached: false, showWorstMeshElements: false, highlightedBodyId: null, modeIndex: firstModeIndex(data) },

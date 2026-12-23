@@ -11,7 +11,6 @@ import {
   ResultSummarySchema,
   assessResultFailure,
   isStructuralResultSummary,
-  LOAD_TYPES,
   MAX_MODE_COUNT,
   RESULT_FIELD_TYPES,
   STUDY_ANALYSIS_TYPES,
@@ -26,7 +25,7 @@ import { STUDY_STEPS } from "@openfea/study-core";
 import { refreshSampleGeometry } from "./sampleGeometryMigration";
 import { buildLocalProjectFile, type EmbeddedModelFile, type LocalProjectFile, type LocalResultBundle, type StudyResultBundle } from "./projectFile";
 import { withReadVolume } from "./resultVolumeFile";
-import { LOAD_DIRECTION_LABELS, type LoadApplicationPoint, type LoadDirectionChoice, type LoadType } from "./loadPreview";
+import type { LoadApplicationPoint } from "./loadPreview";
 import { AUTOSAVE_STORAGE_KEY, AUTOSAVE_UI_STORAGE_KEY, getBrowserStorage, readStorageItem } from "./autosaveStorage";
 import type { WorkspaceLogEntry } from "./components/BottomPanel";
 import type { StepId } from "./state/steps";
@@ -66,9 +65,6 @@ export interface WorkspaceUiSnapshot {
   resultFrameIndex?: number;
   resultPlaybackFps?: number;
   resultPlaybackReverseLoop?: boolean;
-  draftLoadType: LoadType;
-  draftLoadValue: number;
-  draftLoadDirection: LoadDirectionChoice;
   sampleModel: SampleModelId;
   sampleAnalysisType: SampleAnalysisType;
   activeRunId: string;
@@ -517,9 +513,6 @@ export function parseUiSnapshot(value: unknown): WorkspaceUiSnapshot | null {
     resultFrameIndex: Math.max(0, Math.trunc(readFiniteNumber(value.resultFrameIndex, 0))),
     resultPlaybackFps: clamp(readFiniteNumber(value.resultPlaybackFps, 12), 1, 60),
     resultPlaybackReverseLoop: value.resultPlaybackReverseLoop === true,
-    draftLoadType: readEnum(value.draftLoadType, LOAD_TYPES, "force"),
-    draftLoadValue: readFiniteNumber(value.draftLoadValue, 500),
-    draftLoadDirection: isVector3(value.draftLoadDirection) ? value.draftLoadDirection : readEnum(value.draftLoadDirection, LOAD_DIRECTION_LABELS, "-Z"),
     sampleModel: readEnum(value.sampleModel, SAMPLE_MODELS, "bracket"),
     sampleAnalysisType: readEnum(value.sampleAnalysisType, STUDY_ANALYSIS_TYPES, "static_stress"),
     activeRunId: typeof value.activeRunId === "string" ? value.activeRunId : "",

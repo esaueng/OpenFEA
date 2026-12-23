@@ -6,6 +6,7 @@ import type { ThemeMode } from "../workspaceViewTypes";
 import { resultViewCommands } from "./commands";
 import { createWorkspaceSelectors } from "./derived";
 import { createDocumentActions } from "./documentActions";
+import { createEntryActions } from "./entryActions";
 import { createExportController } from "./exportController";
 import { runFaceKey } from "./faceActions";
 import { createMeshController } from "./meshController";
@@ -49,7 +50,8 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
   const runtime: WorkspaceRuntime = { store, select, edits };
 
   const documents = createDocumentActions(runtime);
-  const selection = createSelectionActions(runtime, documents);
+  const entries = createEntryActions(runtime, documents);
+  const selection = createSelectionActions(runtime, documents, entries);
   const viewer = createViewerActions(runtime);
   const recovery = createStorageRecovery(runtime, { ...defaultRecoveryServices, ...replacedRecovery });
   const persistence = createPersistence(runtime, storage, shelf, { onSaveFailed: () => void recovery.offer() });
@@ -80,6 +82,7 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
     select,
     edits,
     documents,
+    entries,
     selection,
     viewer,
     recovery,
@@ -139,15 +142,14 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
           undo: documents.undo,
           redo: documents.redo,
           fitView: viewer.fitDefaultView,
-          goToStep: selection.goToStep,
-          usePickedFaces: (key) => runFaceKey({ store, select, edits, documents, selection, viewer }, key),
+          usePickedFaces: (key) => runFaceKey({ store, select, edits, entries, selection, viewer }, key),
           changeResultView(key) {
             const state = store.getState();
             const command = resultViewCommands({ runs, select, viewer }, state).find(({ shortcut }) => shortcut?.toLowerCase() === key);
             if (command && !command.unavailable) command.run();
             return Boolean(command);
           },
-          clearPicks: selection.clearPicks
+          escape: selection.escape
         })
       ];
       return () => stops.reverse().forEach((stop) => stop());

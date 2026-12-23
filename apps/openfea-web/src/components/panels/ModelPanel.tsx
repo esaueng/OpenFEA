@@ -1,4 +1,4 @@
-import { useMemo, useRef } from "react";
+import { useMemo, useRef, useState } from "react";
 import { effectiveMaterialProperties, materialCatalog } from "@openfea/materials";
 import type { DisplayModel, Project, Study } from "@openfea/schema";
 import { AlertTriangle, Eye, RotateCcw, Upload, Wrench } from "lucide-react";
@@ -13,12 +13,15 @@ import { SampleRows } from "../SampleRows";
 import { sampleOptionFor, sampleStudiesFor } from "../sampleOptions";
 import { Callout, Collapsible, HelpLabel, Info, Panel, SectionTitle, materialForId } from "./PanelChrome";
 import type { RightPanelProps } from "./RightPanelProps";
-import { useNewEntryEdit } from "./useOpenEdit";
+import { NamedFaces } from "./NamedFaces";
+import { useOpenEdit } from "./useOpenEdit";
 
 /** The part itself: what was loaded, how big it is, and how to replace it. Samples and built parts come after. */
-export function ModelPanel({ project, displayModel, study, sampleModel, sampleAnalysisType = "static_stress", onRotateModel, onResetModelOrientation, onLoadSample, onUploadModel, onRepairModel, isRepairingModel = false, modelBodies = [], answer }: RightPanelProps) {
+export function ModelPanel({ project, displayModel, study, sampleModel, sampleAnalysisType = "static_stress", onRotateModel, onResetModelOrientation, onLoadSample, onUploadModel, onRepairModel, isRepairingModel = false, modelBodies = [], answer, pickedNameId, onPickNamedSelection, onRenameNamedSelection, onDeleteNamedSelection }: RightPanelProps) {
   const uploadInputRef = useRef<HTMLInputElement | null>(null);
-  const newPart = useNewEntryEdit(project.geometryFiles);
+  /** The part the dimensions typed below are for. A new one ends that. */
+  const [buildsInsteadOf, setBuildsInsteadOf] = useState<Project["geometryFiles"] | null>(null);
+  useOpenEdit(buildsInsteadOf === project.geometryFiles ? {} : null);
   const geometry = project.geometryFiles[0];
   const isSample = isSampleProject(project);
   const hasPart = Boolean(geometry) || displayModel.faces.length > 0;
@@ -76,13 +79,15 @@ export function ModelPanel({ project, displayModel, study, sampleModel, sampleAn
 
       {hasPart && <OrientationControls displayModel={displayModel} onRotateModel={onRotateModel} onResetModelOrientation={onResetModelOrientation} />}
 
+      {hasPart && <NamedFaces study={study} pickedNameId={pickedNameId} onPick={onPickNamedSelection} onRename={onRenameNamedSelection} onDelete={onDeleteNamedSelection} />}
+
       {(isSample || !hasPart) && (
         <Collapsible title={isSample ? "Open another sample" : "Open a sample"} subtitle="Ready to run" helpId="sampleModel">
           <SampleRows onOpen={onLoadSample} />
         </Collapsible>
       )}
       <Collapsible title="Build a simple part" subtitle="From a few dimensions">
-        <div {...newPart}>
+        <div onChange={() => setBuildsInsteadOf(project.geometryFiles)}>
           <ParametricPartBuilder unitSystem={project.unitSystem} onCreatePart={onUploadModel} />
         </div>
       </Collapsible>

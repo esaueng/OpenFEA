@@ -32,6 +32,8 @@ async function materialStep(materialAssignments?: Study["materialAssignments"]) 
     edits,
     documents,
     studyId: () => activeStudyOf(runtime).id,
+    status: () => store.getState().messages.status,
+    steps: () => store.getState().document.undo.length,
     /** What a click on the part does: the viewer tells the panel which body has the picked face. */
     pickInViewer: (selectedBodyId: string) => view.rerender(<Panel selectedBodyId={selectedBodyId} />),
     infills: () => Object.fromEntries(activeStudyOf(runtime).materialAssignments.map(({ bodyId, parameters }) => [bodyId ?? "model", parameters?.infillDensity])),
@@ -41,121 +43,109 @@ async function materialStep(materialAssignments?: Study["materialAssignments"]) 
 
 const row = (label: string) => within(screen.getByRole("list", { name: "Body materials" })).getByRole("button", { name: new RegExp(`^Edit ${label} material`) });
 const shown = () => screen.getByRole("button", { name: /^Change base material/ }).textContent;
-const applyButton = () => screen.queryByRole("button", { name: /^Apply to/ });
 
 function choose(material: string) {
-  fireEvent.click(screen.getByRole("button", { name: /^Change base material/ }));
+  fireEvent.click(screen.getByRole("button", { name: /^(Change base material|Choose a material)/ }));
   const library = within(screen.getByRole("dialog", { name: "Material library" }));
   fireEvent.click(library.getByRole("button", { name: new RegExp(`^${material} \\d`) }));
   fireEvent.click(library.getByRole("button", { name: "Select material" }));
 }
 
-test("a material that is not applied yet stays with its body when another one is clicked", async () => {
-  const { edits, assigned, pickInViewer } = await materialStep();
+test("a material is stored for the body it was chosen for, in one step", async () => {
+  const { edits, assigned, pickInViewer, steps } = await materialStep();
+  const before = steps();
   choose("Steel");
-  expect(applyButton()?.textContent).toBe("Apply to Body 1");
+  expect(assigned()).toEqual({ model: "mat-aluminum-6061", "step-object-1": "mat-steel" });
+  expect(steps()).toBe(before + 1);
+  expect(edits.any()).toBe(false);
 
   for (const openBody2 of [() => fireEvent.click(row("Body 2")), () => pickInViewer("step-object-2")]) {
     openBody2();
     expect(shown()).toContain("Aluminum 6061");
-    expect(applyButton()).toBeNull();
-    // The list says what still waits, because the open body no longer shows it.
-    expect(row("Body 1").textContent).toContain("Not applied: Steel");
+    expect(row("Body 1").textContent).toContain("Steel");
     fireEvent.click(row("Body 1"));
     expect(shown()).toContain("Steel");
-    expect(applyButton()?.textContent).toBe("Apply to Body 1");
   }
-
-  fireEvent.click(row("Body 2"));
-  act(() => void edits.commit());
-  expect(assigned()).toEqual({ model: "mat-aluminum-6061", "step-object-1": "mat-steel" });
-  expect(edits.any()).toBe(false);
-  expect(shown()).toContain("Aluminum 6061");
-});
-
-test("bodies with a choice each are all stored by a run or Next", async () => {
-  const { edits, assigned } = await materialStep();
-  choose("Steel");
   fireEvent.click(row("Body 2"));
   choose("Copper");
-  fireEvent.click(row("Body 3"));
-  act(() => void edits.commit());
   expect(assigned()).toEqual({ model: "mat-aluminum-6061", "step-object-1": "mat-steel", "step-object-2": "mat-copper" });
+  fireEvent.click(screen.getByRole("button", { name: "Use Copper for all bodies" }));
+  expect(assigned()).toEqual({ model: "mat-copper" });
 });
 
-test("a choice ends once its body gets a material another way", async () => {
-  const { edits, documents, assigned } = await materialStep();
+test("undo takes back the last choice, whichever way it was made", async () => {
+  const { documents, assigned } = await materialStep();
   choose("Steel");
   fireEvent.change(screen.getByLabelText("Material for Body 1"), { target: { value: "mat-brass" } });
   expect(shown()).toContain("Brass");
-  expect(edits.any()).toBe(false);
-
-  // Undo takes back the assignment, not the choice made before it.
+  act(() => documents.undo());
+  expect(shown()).toContain("Steel");
   act(() => documents.undo());
   expect(shown()).toContain("Aluminum 6061");
-  expect(edits.any()).toBe(false);
-
-  choose("Steel");
-  fireEvent.click(row("Body 2"));
-  choose("Copper");
-  fireEvent.click(applyButton()!);
-  expect(assigned()).toEqual({ model: "mat-aluminum-6061", "step-object-2": "mat-copper" });
-  fireEvent.click(screen.getByRole("button", { name: "Use Copper for all bodies" }));
-  expect(assigned()).toEqual({ model: "mat-copper" });
-  expect(edits.any()).toBe(false);
+  expect(assigned()).toEqual({ model: "mat-aluminum-6061" });
 });
 
 test("a choice stays in the study it was made in", async () => {
-  const { edits, documents, assigned, studyId } = await materialStep();
+  const { documents, assigned, studyId } = await materialStep();
   const made = studyId();
   choose("Steel");
-  // Going on to another study stores it where it was made. A new study starts without it.
   act(() => documents.createStudy("modal_analysis"));
-  expect(assigned()).toEqual({});
-  expect(edits.any()).toBe(false);
-  act(() => void edits.commit());
   expect(assigned()).toEqual({});
   act(() => documents.activateStudy(made));
   expect(assigned()).toEqual({ model: "mat-aluminum-6061", "step-object-1": "mat-steel" });
 });
 
-test("what is shown before a choice is not stored on leaving", async () => {
+test("nothing is assigned or suggested until a material is chosen", async () => {
   const { edits, assigned } = await materialStep([]);
-  expect(screen.getByRole("button", { name: "Apply material & process" })).toBeTruthy();
-  expect(edits.any()).toBe(false);
+  expect(screen.getByRole("button", { name: "Choose a material" }).textContent).toContain("No material yet");
+  expect(screen.queryByRole("radiogroup")).toBeNull();
   act(() => void edits.commit());
   expect(assigned()).toEqual({});
-  fireEvent.click(screen.getByRole("radio", { name: /^CNC/ }));
-  act(() => void edits.commit());
+  choose("Aluminum 6061");
+  // The first one is for the whole model.
   expect(assigned()).toEqual({ model: "mat-aluminum-6061" });
+  expect(screen.getByRole("radio", { name: /^CNC/ })).toBeTruthy();
 });
 
-test("a number whose unit was refused is stored by no button and keeps its body open", async () => {
-  const printed = (id: string, bodyId?: string) => ({
-    id, bodyId, materialId: "mat-pla", selectionRef: "selection-body", status: "complete" as const,
-    parameters: { manufacturingProcessId: "fdm", infillDensity: 80, wallCount: 3, layerOrientation: "z" }
-  });
-  const { assigned, infills, pickInViewer } = await materialStep([printed("model"), printed("two", "step-object-2")]);
-  const infill = () => screen.getByRole<HTMLInputElement>("spinbutton", { name: /^Infill density/ });
-  // Typed one key after the other: the digits alone are a good number.
-  for (const text of ["2", "20", "20 m", "20 mm"]) fireEvent.change(infill(), { target: { value: text } });
-  fireEvent.click(screen.getByRole("button", { name: "Apply to Body 1" }));
-  fireEvent.click(screen.getByRole("button", { name: "Use PLA Plastic for all bodies" }));
-  expect(infills()).toEqual({ model: 80, "step-object-2": 80 });
-  for (const openBody2 of [() => fireEvent.click(row("Body 2")), () => pickInViewer("step-object-2")]) {
-    openBody2();
-    expect(row("Body 1").getAttribute("aria-pressed")).toBe("true");
-    expect(infill().value).toBe("20 mm");
-  }
+test("choosing the process or the material it already has stores nothing", async () => {
+  // As the samples store it: without the process, which then is the usual one.
+  const { steps } = await materialStep([{ id: "one", bodyId: "step-object-1", materialId: "mat-aluminum-6061", selectionRef: "selection-body", status: "complete" } as Study["materialAssignments"][number]]);
+  const before = steps();
+  fireEvent.click(screen.getByRole("radio", { checked: true }));
+  choose("Aluminum 6061");
+  expect(steps()).toBe(before);
+});
 
+const printed = (id: string, bodyId?: string) => ({
+  id, bodyId, materialId: "mat-pla", selectionRef: "selection-body", status: "complete" as const,
+  parameters: { manufacturingProcessId: "fdm", infillDensity: 80, wallCount: 3, layerOrientation: "z" }
+});
+const infill = () => screen.getByRole<HTMLInputElement>("spinbutton", { name: /^Infill density/ });
+
+test("a number is stored for its body when another one is opened", async () => {
+  const { infills, pickInViewer } = await materialStep([printed("model"), printed("two", "step-object-2")]);
   fireEvent.change(infill(), { target: { value: "20 %" } });
   fireEvent.click(row("Body 2"));
   expect(infill().value).toBe("80");
-  fireEvent.click(row("Body 1"));
-  expect(infill().value).toBe("20");
-  fireEvent.click(screen.getByRole("button", { name: "Apply to Body 1" }));
   expect(infills()).toEqual({ model: 80, "step-object-1": 20, "step-object-2": 80 });
+  fireEvent.change(infill(), { target: { value: "35" } });
+  pickInViewer("step-object-1");
+  expect(infill().value).toBe("20");
+  expect(infills()).toEqual({ model: 80, "step-object-1": 20, "step-object-2": 35 });
   fireEvent.click(screen.getByRole("button", { name: "Use PLA Plastic for all bodies" }));
   expect(infills()).toEqual({ model: 20 });
-  expect(assigned()).toEqual({ model: "mat-pla" });
+});
+
+test("a number whose unit was refused is stored by nothing, and whoever goes on is told", async () => {
+  const { infills, pickInViewer, status } = await materialStep([printed("model"), printed("two", "step-object-2")]);
+  for (const openBody2 of [() => fireEvent.click(row("Body 2")), () => pickInViewer("step-object-2")]) {
+    // Typed one key after the other: the digits alone are a good number.
+    for (const text of ["2", "20", "20 m", "20 mm"]) fireEvent.change(infill(), { target: { value: text } });
+    openBody2();
+    expect(row("Body 2").getAttribute("aria-pressed")).toBe("true");
+    expect(status()).toContain("What you typed was not taken. Infill density: mm measures length");
+    fireEvent.click(row("Body 1"));
+    expect(infill().value).toBe("80");
+  }
+  expect(infills()).toEqual({ model: 80, "step-object-2": 80 });
 });

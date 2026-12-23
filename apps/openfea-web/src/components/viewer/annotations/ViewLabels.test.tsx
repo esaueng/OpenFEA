@@ -61,7 +61,7 @@ test.each([false, true])("a label says that it is behind while the view still tu
   const camera = new THREE.PerspectiveCamera(50, 4 / 3, 0.1, 100);
   fiber.view = { camera, gl: { domElement: canvas }, invalidate: () => {}, scene };
   const store = createStore<LabelView>(NO_LABELS);
-  render(<ViewLabelTracker store={store} compact={false} playing={playing} interacting={false} reducedMotion={false} controlsRef={{ current: null }} />);
+  render(<ViewLabelTracker store={store} compact={false} playing={playing} interacting={false} reducedMotion={false} controlsRef={{ current: null }} box={{ current: null }} />);
 
   /** Half a turn, one frame each 16 ms without a rest. */
   const behindAt: number[] = [];

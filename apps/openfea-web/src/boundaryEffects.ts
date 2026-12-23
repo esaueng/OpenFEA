@@ -50,7 +50,7 @@ export function pressureDirectionText(load: LoadEntry, faces: readonly DisplayFa
   return `in the fixed direction ${fixedDirectionText(action.direction, displayModel)}`;
 }
 
-export function fixedDirectionText(direction: readonly [number, number, number], displayModel: DisplayModel): string {
+function fixedDirectionText(direction: readonly [number, number, number], displayModel: DisplayModel): string {
   return directionChoiceText(directionChoiceForVector(direction, displayModel));
 }
 

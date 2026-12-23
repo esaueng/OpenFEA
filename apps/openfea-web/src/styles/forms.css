@@ -14,6 +14,26 @@
   white-space: normal;
 }
 
+/* Its panel fills the side panel. */
+.entry-form {
+  display: contents;
+}
+
+.entry-form .panel-header {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+
+.entry-form .helper {
+  grid-column: 1 / -1;
+}
+
+.entry-form-actions {
+  display: flex;
+  /* The row stays as high as the other headings. */
+  margin-block: -6px;
+}
+
 .field:has(+ .field-error) {
   margin-bottom: var(--sp-15);
 }
@@ -22,27 +42,8 @@
   margin: 0 0 14px;
 }
 
-.edit-form .field-error {
-  margin: 0;
-}
-
 .combination-factor > .field-error {
   grid-column: 1 / -1;
-}
-
-/* The longer pressure label needs more than half of the row. */
-.field > .segmented.direction-choice.pressure-direction {
-  grid-template-columns: minmax(0, 1fr) auto;
-}
-
-.segmented.pressure-direction button {
-  padding-inline: var(--sp-2);
-}
-
-/* The note after an Add button. */
-.wide + .field-note,
-.new-support-note {
-  margin-top: var(--sp-2);
 }
 
 /* Two lines are kept free, so the form below stays where it is when a face is picked. */
@@ -53,10 +54,6 @@
   font-size: var(--fs-xs);
   line-height: var(--lh-loose);
   text-wrap: pretty;
-}
-
-.edit-form .boundary-effect {
-  margin: 0;
 }
 
 .entry-effect,
@@ -75,13 +72,6 @@
 
 .entry-warning {
   color: var(--color-warning);
-}
-
-.move-to-picked {
-  display: flex;
-  align-items: center;
-  min-height: var(--control-h-lg);
-  margin: 0;
 }
 
 /* Three lines, kept while an error replaces them. */
@@ -127,4 +117,175 @@
 .probe-fields .field {
   grid-template-columns: 1.2em minmax(0, 1fr);
   align-items: center;
+}
+
+/* ---- The faces of a support or load ---- */
+
+.entry-faces {
+  margin-bottom: 14px;
+}
+
+.face-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+  margin: 0 0 var(--sp-2);
+  padding: 0;
+  list-style: none;
+}
+
+.face-chips li {
+  display: flex;
+  align-items: center;
+  max-width: 100%;
+  min-height: var(--control-h-sm);
+  padding-left: var(--sp-2);
+  background: var(--color-surface-2);
+  border: var(--border-thin);
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-sm);
+}
+
+.face-chips span {
+  min-width: 0;
+  padding-right: var(--sp-2);
+  overflow-wrap: anywhere;
+}
+
+.face-chips button {
+  flex: none;
+  align-self: stretch;
+  display: grid;
+  place-items: center;
+  min-width: var(--control-h-sm);
+  color: var(--color-text-muted);
+}
+
+.face-chips button:hover {
+  color: var(--color-text);
+  background: var(--color-surface-hover);
+}
+
+.entry-face-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-2);
+  margin-bottom: var(--sp-2);
+}
+
+.entry-face-actions .field-note {
+  margin: 0;
+}
+
+.held-directions {
+  width: 132px;
+}
+
+/* ---- What can be added ---- */
+
+.add-entry {
+  margin: var(--gap-block) 0;
+}
+
+.add-entry > .outline-action {
+  margin-bottom: var(--sp-2);
+}
+
+.add-entry-asks {
+  margin: 0 0 var(--sp-2);
+  color: var(--color-text);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+}
+
+.add-entry-types {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-15);
+}
+
+.add-entry-types > [aria-pressed="true"] {
+  background: var(--color-selected);
+  border-color: var(--color-text);
+}
+
+/* ---- Faces with a name ---- */
+
+.named-faces {
+  display: grid;
+  gap: var(--sp-1);
+  margin: 0 0 var(--sp-3);
+  padding: 0;
+  list-style: none;
+}
+
+.named-faces > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  background: var(--color-surface-2);
+  border: var(--border-thin);
+  border-radius: var(--radius-sm);
+}
+
+.named-faces .remove-glyph {
+  grid-area: auto;
+}
+
+.named-faces .remove-glyph[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.named-faces-pick {
+  display: grid;
+  gap: 2px;
+  padding: var(--sp-15) var(--sp-2);
+  color: var(--color-text);
+  text-align: left;
+}
+
+.named-faces-pick:hover {
+  background: var(--color-surface-hover);
+}
+
+.named-faces-pick[aria-pressed="true"] {
+  background: var(--color-selected);
+  box-shadow: inset 2px 0 0 var(--color-text);
+}
+
+.named-faces-pick > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.named-faces-pick strong {
+  font-weight: var(--fw-medium);
+}
+
+.named-faces-pick small {
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+}
+
+.named-faces-rename {
+  padding: var(--sp-1);
+}
+
+.named-faces-rename input {
+  width: 100%;
+}
+
+@media (pointer: coarse) {
+  .face-chips li,
+  .face-chips button {
+    min-width: var(--control-h-touch);
+    min-height: var(--control-h-touch);
+  }
+
+  /* It is about a mouse and a key. */
+  .entry-face-actions .field-note {
+    display: none;
+  }
 }

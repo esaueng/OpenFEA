@@ -1,0 +1,70 @@
+/* ---- The size of the open support or load, at its arrow ---- */
+
+.entry-box {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: var(--z-viewer-overlay);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-15);
+  width: max-content;
+  max-width: calc(100% - 2 * var(--sp-2));
+  padding: var(--sp-1) var(--sp-2);
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: var(--border-strong);
+  box-shadow: var(--shadow-panel);
+  font-size: var(--fs-sm);
+  /* It is measured, and can have the cursor, before it has its place. */
+  opacity: 0;
+}
+
+.entry-box.placed {
+  opacity: 1;
+}
+
+.entry-box .stored-field {
+  display: flex;
+  flex-direction: column;
+  width: 148px;
+}
+
+.entry-box .field > span:first-child:not(.input-with-unit) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.entry-box .field {
+  margin: 0;
+}
+
+.entry-box input,
+.entry-box select {
+  min-height: var(--control-h-sm);
+}
+
+.entry-box .field-error {
+  max-width: 220px;
+  margin: var(--sp-1) 0 0;
+}
+
+.entry-box:has(.field-error) {
+  align-items: flex-start;
+}
+
+.entry-box-meaning {
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+@media (pointer: coarse) {
+  .entry-box input,
+  .entry-box select {
+    min-height: var(--control-h-touch);
+  }
+}

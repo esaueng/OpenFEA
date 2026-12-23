@@ -22,9 +22,10 @@ import { MeshLocalSizingSection } from "./MeshLocalSizingSection";
 import { MeshSizeSection, useMeshSizeForm } from "./MeshSizeSection";
 import { QuantityField } from "./QuantityField";
 import { useOpenEdit } from "./useOpenEdit";
-import { Panel, structuralLoadCasesForPanel } from "./PanelChrome";
-import { Collapsible, Info } from "./PanelChrome";
-export function MeshPanel({ project, displayModel, study, selectedFace, meshShown, onShowMesh, onGenerateMesh, onMeshSizingChange, onMeshLocalSizingChange, onCancelMesh, meshPhaseProgress, showWorstMeshElements = false, onShowWorstMeshElementsChange, meshError, onRepairModel, isRepairingModel = false, onRunMeshConvergence, onCancelMeshConvergence, convergenceBusy = false, convergenceProgress = "", askedForm, onAskedFormOpened }: RightPanelProps) {
+import { Collapsible, Info, Panel } from "./PanelChrome";
+import { loadCasesOf } from "./boundary/entryText";
+
+export function MeshPanel({ project, displayModel, study, selectedFace, meshShown, onShowMesh, onGenerateMesh, onMeshSizingChange, onMeshLocalSizingChange, onCancelMesh, meshPhaseProgress, showWorstMeshElements = false, onShowWorstMeshElementsChange, meshError, onRepairModel, isRepairingModel = false, onRunMeshConvergence, onCancelMeshConvergence, convergenceBusy = false, convergenceProgress = "", entryCursor, onEntryCursorTaken }: RightPanelProps) {
   const unitSystem = project.unitSystem;
   const sizeForm = useMeshSizeForm(study, displayModel, unitSystem);
   const meshing = Boolean(meshPhaseProgress);
@@ -35,7 +36,7 @@ export function MeshPanel({ project, displayModel, study, selectedFace, meshShow
   const stepGeometryResolvedByMesh = Boolean(study.meshSettings.summary?.artifacts?.actualCoreModel);
   const previewOnlyGeometry = isPreviewOnlyGeometry(displayModel) && !stepGeometryResolvedByMesh;
   const staticStudy = study.type === "static_stress" ? study : null;
-  const convergenceCases = staticStudy ? structuralLoadCasesForPanel(staticStudy).filter((loadCase) => loadCase.enabled && loadCase.loadIds.length) : [];
+  const convergenceCases = staticStudy ? loadCasesOf(staticStudy).filter((loadCase) => loadCase.enabled && loadCase.loadIds.length) : [];
   const [chosenCaseId, setChosenCaseId] = useState(convergenceCases[0]?.id ?? "");
   const convergenceCaseId = convergenceCases.some((loadCase) => loadCase.id === chosenCaseId) ? chosenCaseId : convergenceCases[0]?.id ?? "";
   const [probeEnabled, setProbeEnabled] = useState(false);
@@ -61,8 +62,8 @@ export function MeshPanel({ project, displayModel, study, selectedFace, meshShow
         meshPlan={sizeForm.stepPlan}
         disabled={meshing || convergenceBusy}
         onChange={onMeshLocalSizingChange}
-        askedForm={askedForm}
-        onAskedFormOpened={onAskedFormOpened}
+        asked={entryCursor === "local_size"}
+        onAskTaken={onEntryCursorTaken}
       />
       {previewOnlyGeometry && <p className="panel-warning" role="alert">{PREVIEW_ONLY_GEOMETRY_NOTICE}</p>}
       <button
@@ -191,7 +192,6 @@ export function MeshPanel({ project, displayModel, study, selectedFace, meshShow
                     kind="length"
                     value={probePointMm[index]!}
                     unitSystem={unitSystem}
-                    disabled={convergenceBusy}
                     onChange={(value) => setProbePointMm((point) => point.map((current, position) => position === index ? value : current) as [number, number, number])}
                   />
                 ))}

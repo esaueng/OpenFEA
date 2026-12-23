@@ -77,13 +77,9 @@ describe("radio group keyboard", () => {
     expect(source.match(/tabIndex=\{radioTabIndex\(/g)).toHaveLength(4);
   });
 
-  test("wires the manufacturing process and load direction groups", () => {
+  test("wires the manufacturing process group", () => {
     const material = readFileSync(resolve(__dirname, "panels/MaterialPanel.tsx"), "utf8");
     expect(material).toContain('role="radiogroup" aria-label="Manufacturing process" onKeyDown={handleRadioGroupKeyDown}');
     expect(material).toMatch(/role="radio"\s+aria-checked=\{active\}\s+tabIndex=\{radioTabIndex\(active\)\}/);
-    const directionField = readFileSync(resolve(__dirname, "panels/DirectionField.tsx"), "utf8");
-    expect(directionField).toContain('role="radiogroup" aria-label="Direction" onKeyDown={handleRadioGroupKeyDown}');
-    // Without a match the first option takes the focus, so the group stays reachable.
-    expect(directionField).toMatch(/role="radio"\s+aria-checked=\{option === chosen\}\s+tabIndex=\{radioTabIndex\(chosen \? option === chosen : index === 0\)\}/);
   });
 });

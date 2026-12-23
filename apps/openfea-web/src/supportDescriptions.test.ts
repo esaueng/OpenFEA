@@ -59,9 +59,11 @@ describe("support descriptions (plan 036 R1.4)", () => {
     expect(quantityFromText("184.2", "foundation_modulus", "US")).toBeCloseTo(184.2 * 271_447.14, -3);
     expect(quantityFromText("0.05", "foundation_modulus", "SI")).toBeCloseTo(5e7, 3);
     expect(ConstraintSchema.safeParse(elastic).success).toBe(true);
-    for (const parameters of [{ normalStiffness: 0, tangentialStiffness: 0 }, { normalStiffness: -1, tangentialStiffness: 1 }, { normalStiffness: 1, tangentialStiffness: 1, units: "N/mm^3" }, {}]) {
+    for (const parameters of [{ normalStiffness: 0, tangentialStiffness: 0 }, { normalStiffness: -1, tangentialStiffness: 1 }, { normalStiffness: 1, tangentialStiffness: 1, units: "N/mm^3" }, { normalStiffness: -1 }]) {
       expect(ConstraintSchema.safeParse(support("elastic_support", parameters)).success, JSON.stringify(parameters)).toBe(false);
     }
+    // A stiffness not typed yet is missing, and must not keep the project from opening.
+    for (const parameters of [{}, { normalStiffness: 5e7 }]) expect(ConstraintSchema.safeParse(support("elastic_support", parameters)).success).toBe(true);
   });
 
   test("the schema accepts the new support shapes and rejects malformed component lists", () => {

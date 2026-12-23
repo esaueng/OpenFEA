@@ -2,7 +2,6 @@ import { solverSurfaceMeshFromModel } from "@openfea/core";
 import { manufacturingProcessForId, normalizeManufacturingParameters, resolveMaterial } from "@openfea/materials";
 import { isModeShapeResultSummary, isStructuralResultSummary, isThermalResultSummary } from "@openfea/schema";
 import type { Project, ResultField, Study } from "@openfea/schema";
-import { LOAD_DEFINITIONS } from "@openfea/study-core";
 import { printLayerOrientationForViewer } from "../appShellState";
 import { assignedFaceTintsForStudy } from "../assignedFaceTints";
 import { workingSelectionFaceIds } from "../components/viewer/selection";
@@ -25,12 +24,13 @@ import { answerFor, goalOf, type Answer } from "./answer";
 import { answerButtons, type AnswerButton } from "./answerActions";
 import { answerStrip } from "./answerStrip";
 import { resultColorScaleFor } from "./colorScale";
+import { entryOf, quantityAtArrow } from "./entryCommands";
 import { knownNaturalFrequencies } from "./naturalFrequencies";
 import type { ResultData } from "./resultSession";
 import { resultCases, resultQuantities, type ResultCase, type ResultQuantity } from "./resultView";
-import { nextSection, outlineRows, type OutlineRow } from "./outline";
+import { outlineRows, type OutlineRow } from "./outline";
 import { createSelector } from "./store";
-import { draftLoadPreviewFor, loadMarkersFor, resultLoadMarkersFor, supportMarkersFor } from "./viewerMarkers";
+import { loadMarkersFor, resultLoadMarkersFor, supportMarkersFor } from "./viewerMarkers";
 import { isSolverRunning, sessionOf, studyOf, type WorkspaceState } from "./workspaceState";
 
 export type WorkspaceSelectors = ReturnType<typeof createWorkspaceSelectors>;
@@ -74,6 +74,10 @@ export function createWorkspaceSelectors() {
       const faceIds = workingSelectionFaceIds({ primaryFaceId, extraRefs, namedSelectionId: null }, faceSelectionLookup(current));
       return namedSelectionId ? [...new Set([...faceIds, ...selectionFaceIds(current, namedSelectionId)])] : faceIds;
     }
+  );
+  const workingFaces = createSelector(
+    (state: WorkspaceState) => [workingFaceIds(state), displayModel(state)],
+    (faceIds, model) => faceIds.flatMap((id) => model?.faces.find((face) => face.id === id) ?? [])
   );
   const additionalFaceIds = createSelector(
     (state: WorkspaceState) => [workingFaceIds(state), state.selection.primaryFaceId],
@@ -308,11 +312,6 @@ export function createWorkspaceSelectors() {
     const { openEntry } = state.navigation;
     return openEntry ? outline(state).find(({ target }) => target.kind === openEntry.kind && target.entryId === openEntry.id) : undefined;
   };
-  const next = createSelector(
-    (state: WorkspaceState) => [outline(state), study(state), state.navigation.activeStep],
-    (rows, active, activeStep) => (active ? nextSection(rows, active, activeStep) : null)
-  );
-
   /** What still blocks a run, in the words of the Readiness list. */
   const missingRunItems = createSelector(
     (state: WorkspaceState) => [readiness(state), project(state), displayModel(state), study(state)],
@@ -336,12 +335,10 @@ export function createWorkspaceSelectors() {
   const runProgress = (state: WorkspaceState) => (isSolverRunning(state) ? state.run.progress : resultFields(state).length ? 100 : 0);
 
   const notice = createSelector(
-    (state: WorkspaceState) => [state.notices, isSolverRunning(state), state.run.leftOut, state.storage, runId(state)],
-    (notices, solverRunning, leftOut, storage, shownRunId) => workspaceNoticeFor({
+    (state: WorkspaceState) => [state.notices, state.storage, runId(state)],
+    (notices, storage, shownRunId) => workspaceNoticeFor({
       importError: notices.importError,
       failed: notices.failed,
-      solverRunning,
-      leftOut,
       openNote: notices.openNote,
       readyRunId: notices.readyRunId === shownRunId ? notices.readyRunId : null,
       storageWarning: storageWarningFor(storage),
@@ -370,21 +367,27 @@ export function createWorkspaceSelectors() {
   );
 
   const assignedFaceTints = createSelector((state: WorkspaceState) => [study(state)], (current) => assignedFaceTintsForStudy(current));
-  const draftLoadPreview = createSelector(
-    (state: WorkspaceState) => [study(state), displayModel(state), selectedFace(state), state.selection, state.drafts, state.navigation.activeStep],
-    (current, model, face, selection, drafts, activeStep) => (current && activeStep === "loads" ? draftLoadPreviewFor(current, model, face, selection, drafts) : undefined)
-  );
   const loadMarkers = createSelector(
-    (state: WorkspaceState) => [study(state), displayModel(state), draftLoadPreview(state), state.drafts.loadEdit, unitSystem(state)],
+    (state: WorkspaceState) => [study(state), displayModel(state), unitSystem(state), state.navigation.openEntry?.id],
     loadMarkersFor
   );
   const resultLoadMarkers = createSelector(
     (state: WorkspaceState) => [loadMarkers(state), study(state), resultData(state)?.variantRefs, resultData(state)?.activeVariantId],
     (markers, current, variants, shownId) => resultLoadMarkersFor(markers, current, variants?.find(({ id }) => id === shownId))
   );
-  /** Whether a click on the rim of a hole picks its wall: for supports, and while the open load form holds a load that acts there. */
-  const holeWallPicking = ({ navigation, drafts }: WorkspaceState) => navigation.activeStep === "supports"
-    || (navigation.activeStep === "loads" && LOAD_DEFINITIONS[(drafts.loadEdit ?? { type: drafts.loadType }).type].acrossCylinder === true);
+  /** Whether a click on the rim of a hole picks its wall: for supports, and for a load that acts there. */
+  const holeWallPicking = (state: WorkspaceState) => {
+    const { activeStep, openEntry } = state.navigation;
+    const type = (openEntry && study(state)?.loads.find(({ id }) => id === openEntry.id)?.type) ?? state.drafts.nextType;
+    return activeStep === "supports" || (activeStep === "loads" && type === "bearing_load");
+  };
+  /** The open entry, when it has a number that is typed at its arrow. */
+  const boxedEntry = (state: WorkspaceState) => {
+    const { openEntry } = state.navigation;
+    const current = study(state);
+    const entry = openEntry && current && entryOf(current, openEntry);
+    return entry && quantityAtArrow(entry) ? openEntry : null;
+  };
   const supportMarkers = createSelector((state: WorkspaceState) => [study(state)], supportMarkersFor);
   const printLayerOrientation = createSelector(
     (state: WorkspaceState) => [project(state)?.customMaterials, study(state)?.materialAssignments, state.drafts.printLayerOrientation],
@@ -405,13 +408,13 @@ export function createWorkspaceSelectors() {
 
   return {
     project, displayModel, study, unitSystem, resultData, runId, resultFields, resultsOutdatedBy,
-    displayModelForUi, selectedFace, workingFaceIds, additionalFaceIds,
+    displayModelForUi, selectedFace, workingFaceIds, workingFaces, additionalFaceIds,
     safetyFactorBasis, basisSummary, basisFields, resultSummaryForUi, resultFieldsForUi, resultPeaks,
     frameIndexes, visualFramePosition, visualOrdinalPosition, visibleFields, playbackCacheKey,
     activeResultSelection, resultDisplayEligible, canonicalField, colorScaleKey, colorScale, resolvedProbes, sectionContours, automaticDeformationFactor,
     viewMode, drawnView, quantities, cases, bentShape, showsModes,
-    modelBodyIds, readiness, answer, outline, openRow, next, missingRunItems, naturalFrequencies, canRun, canUndo, canRedo, runError, meshError, runProgress, notice, strip, answerActions, panelActions, reportDisabled,
-    assignedFaceTints, loadMarkers, resultLoadMarkers, holeWallPicking, supportMarkers, printLayerOrientation, meshPreviewSurface
+    modelBodyIds, readiness, answer, outline, openRow, missingRunItems, naturalFrequencies, canRun, canUndo, canRedo, runError, meshError, runProgress, notice, strip, answerActions, panelActions, reportDisabled,
+    assignedFaceTints, loadMarkers, resultLoadMarkers, holeWallPicking, boxedEntry, supportMarkers, printLayerOrientation, meshPreviewSurface
   };
 }
 

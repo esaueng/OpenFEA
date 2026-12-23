@@ -147,7 +147,7 @@ describe("reloading the page", () => {
     const { workspace } = start();
     await workspace.projects.loadSample();
     const load = activeStudyOf(workspace).loads[0]!;
-    workspace.edits.register({ commit: () => workspace.documents.updateLoad({ ...load, parameters: { ...load.parameters, value: 750 } }) });
+    workspace.edits.register({ commit: () => void workspace.entries.setQuantity({ kind: "load", id: load.id }, "value", 750) });
     window.dispatchEvent(new Event("pagehide"));
     const { workspace: reloaded } = await reload();
     expect(activeStudyOf(reloaded).loads[0]!.parameters.value).toBe(750);
@@ -305,16 +305,16 @@ describe("opening another project", () => {
     expect(workspace.store.getState().viewer.sectionPlane).toEqual(sectionPlane);
   });
 
-  test("another part starts from the default load, not from what was typed for the last one", async () => {
+  test("another part does not wait for the load that was asked for on the last one", async () => {
     const { workspace } = start();
     await workspace.projects.loadSample();
-    const { loadType, loadValue, loadDirection, supportTemperature } = workspace.store.getState().drafts;
-    workspace.viewer.setDraft({ loadType: "pressure", loadValue: 10_000, loadDirection: "+X", supportTemperature: 80 });
+    workspace.entries.add("pressure");
+    expect(workspace.store.getState().drafts.nextType).toBe("pressure");
     await workspace.projects.loadSample("plate", "static_stress");
-    expect(workspace.store.getState().drafts).toMatchObject({ loadType, loadValue, loadDirection, supportTemperature, sampleModel: "plate" });
-    workspace.viewer.setDraft({ loadValue: 2000 });
+    expect(workspace.store.getState().drafts).toMatchObject({ nextType: null, sampleModel: "plate" });
+    workspace.entries.add("pressure");
     await create(workspace);
-    expect(workspace.store.getState().drafts).toMatchObject({ loadValue: 500, sampleModel: "plate" });
+    expect(workspace.store.getState().drafts).toMatchObject({ nextType: null, sampleModel: "plate" });
   });
 
   test("a failure says why and keeps the open project", async () => {
@@ -500,7 +500,7 @@ describe("a new version waits with its reload", () => {
     await workspace.persistence.flush();
     expect(sessionFor(workspace)?.data).toBeTruthy();
     expect(held).toEqual(["openfea.hold-update"]);
-    workspace.documents.removeLoad(activeStudyOf(workspace).loads[0]!.id);
+    workspace.entries.remove({ kind: "load", id: activeStudyOf(workspace).loads[0]!.id });
     await vi.waitFor(() => expect(held).toEqual([]));
   });
 });
@@ -591,7 +591,7 @@ describe("one project in two tabs", () => {
 
   test("a tab that only looks keeps out of the way of the one that edits", async () => {
     const { first, second } = await twoTabs();
-    first.documents.removeLoad(activeStudyOf(first).loads[0]!.id);
+    first.entries.remove({ kind: "load", id: activeStudyOf(first).loads[0]!.id });
     await first.persistence.flush();
     second.selection.goToStep("mesh");
     await second.persistence.flush();
@@ -601,9 +601,9 @@ describe("one project in two tabs", () => {
 
   test("edits in both end in two projects that can be told apart", async () => {
     const { first, second } = await twoTabs();
-    first.documents.removeLoad(activeStudyOf(first).loads[0]!.id);
+    first.entries.remove({ kind: "load", id: activeStudyOf(first).loads[0]!.id });
     await first.persistence.flush();
-    second.documents.removeSupport(activeStudyOf(second).constraints[0]!.id);
+    second.entries.remove({ kind: "support", id: activeStudyOf(second).constraints[0]!.id });
     await second.persistence.flush();
     expect(project(second).name).toBe("Bracket copy");
     expect(forked(second)).toBe("This project was changed in another tab. This tab continues with its own copy, “Bracket copy”, listed under Your projects.");
@@ -616,9 +616,9 @@ describe("one project in two tabs", () => {
 
   test("edits left behind by a closed tab do not replace what another tab saved", async () => {
     const { first, second } = await twoTabs();
-    first.documents.removeLoad(activeStudyOf(first).loads[0]!.id);
+    first.entries.remove({ kind: "load", id: activeStudyOf(first).loads[0]!.id });
     await first.persistence.flush();
-    second.documents.removeSupport(activeStudyOf(second).constraints[0]!.id);
+    second.entries.remove({ kind: "support", id: activeStudyOf(second).constraints[0]!.id });
     window.dispatchEvent(new Event("pagehide"));
     const { workspace: reopened } = start({ opened: await createProjectStorage().openLast() });
     expect(activeStudyOf(reopened)).toMatchObject({ loads: [], constraints: [{}] });
@@ -727,7 +727,7 @@ describe("a project file", () => {
     await solve(workspace, solver);
     await workspace.projects.saveToFile();
     expect(logOf(workspace)[0]).toBe("Project saved to local disk.");
-    workspace.documents.removeLoad(activeStudyOf(workspace).loads[0]!.id);
+    workspace.entries.remove({ kind: "load", id: activeStudyOf(workspace).loads[0]!.id });
     await workspace.projects.saveToFile();
     expect(await savedFile(saved[1]!.blob)).not.toHaveProperty("results");
     expect(logOf(workspace)[0]).toBe("Project saved to local disk. The results of Static Stress are not in the file because they are outdated. Run the simulation again, then save again to include them.");
@@ -737,7 +737,7 @@ describe("a project file", () => {
     const { workspace, saved } = start();
     await workspace.projects.loadSample();
     const load = activeStudyOf(workspace).loads[0]!;
-    const close = workspace.edits.register({ commit: () => workspace.documents.updateLoad({ ...load, parameters: { ...load.parameters, value: 750 } }) });
+    const close = workspace.edits.register({ commit: () => void workspace.entries.setQuantity({ kind: "load", id: load.id }, "value", 750) });
     await workspace.projects.saveToFile();
     close();
     expect((await savedFile(saved[0]!.blob)).project.studies[0]!.loads[0]!.parameters.value).toBe(750);
@@ -839,12 +839,10 @@ describe("replacing the model", () => {
     expect(workspace.store.getState().imports.pendingReplacement?.losses.length).toBeGreaterThan(0);
     workspace.projects.cancelPending();
     expect(logOf(workspace)[0]).toBe("Kept the current model.");
-    // It stays the same project, so the load typed for it stays too.
-    workspace.viewer.setDraft({ loadValue: 2000, loadDirection: "+X" });
     workspace.projects.uploadModel(upload());
     workspace.projects.confirmPending();
     await vi.waitFor(() => expect(project(workspace).name).toBe("Replaced"));
-    expect(workspace.store.getState().drafts).toMatchObject({ loadValue: 2000, loadDirection: "+X", loadEdit: null });
+    expect(workspace.store.getState().navigation.openEntry).toBeNull();
   });
 
   test("that fails keeps the model and says so where the user is", async () => {
@@ -994,7 +992,7 @@ describe("when the browser cannot store the project", () => {
     test("with what an open form holds, in the library as in the file", async () => {
       const { workspace, saved } = await unsaved();
       const load = activeStudyOf(workspace).loads[0]!;
-      const close = workspace.edits.register({ commit: () => workspace.documents.updateLoad({ ...load, parameters: { ...load.parameters, value: 750 } }) });
+      const close = workspace.edits.register({ commit: () => void workspace.entries.setQuantity({ kind: "load", id: load.id }, "value", 750) });
       await create(workspace);
       close();
       await workspace.projects.savePendingFirst();
@@ -1009,9 +1007,11 @@ describe("when the browser cannot store the project", () => {
       expect(commit).toHaveBeenCalledOnce();
       close();
       workspace.projects.returnToWorkspace();
-      workspace.edits.register({ commit, problem: "The force is not a number." });
+      workspace.edits.register({ commit, problem: "Type a force, such as 1.5 kN." });
       workspace.projects.showStart();
-      expect(workspace.store.getState().navigation.homeRequested).toBe(false);
+      expect(commit).toHaveBeenCalledOnce();
+      expect(workspace.store.getState().navigation.homeRequested).toBe(true);
+      expect(logOf(workspace)[0]).toBe("What you typed was not taken. Type a force, such as 1.5 kN.");
     });
 
     test("nor over a form that cannot be stored as it is", async () => {
@@ -1029,7 +1029,7 @@ describe("when the browser cannot store the project", () => {
       const { workspace, solver, saved } = start({ recovery: { requestPersistentStorage: async () => false } });
       await workspace.projects.loadSample();
       await solve(workspace, solver);
-      workspace.documents.removeLoad(activeStudyOf(workspace).loads[0]!.id);
+      workspace.entries.remove({ kind: "load", id: activeStudyOf(workspace).loads[0]!.id });
       vi.spyOn(indexedDB, "open").mockImplementation(() => { throw new Error("Browser storage is full."); });
       workspace.documents.renameProject("Unsaved");
       await create(workspace);
@@ -1064,7 +1064,7 @@ describe("when the browser cannot store the project", () => {
       const { workspace, solver } = start({ recovery: { requestPersistentStorage: async () => false } });
       await workspace.projects.loadSample();
       await solve(workspace, solver);
-      workspace.documents.removeLoad(activeStudyOf(workspace).loads[0]!.id);
+      workspace.entries.remove({ kind: "load", id: activeStudyOf(workspace).loads[0]!.id });
       vi.spyOn(indexedDB, "open").mockImplementation(() => { throw new Error("Browser storage is full."); });
       workspace.documents.renameProject("Unsaved");
       await workspace.projects.saveToFile();
@@ -1095,7 +1095,7 @@ describe("when the browser cannot store the project", () => {
 
       test("outdated ones are not worth a question: no file would hold them either", async () => {
         const { workspace } = await solvedWithoutStorage();
-        workspace.documents.removeLoad(activeStudyOf(workspace).loads[0]!.id);
+        workspace.entries.remove({ kind: "load", id: activeStudyOf(workspace).loads[0]!.id });
         await create(workspace);
         expect(project(workspace).name).toBe("New part");
       });
@@ -1476,9 +1476,13 @@ describe("shortcuts", () => {
     expect(study().constraints).toHaveLength(held);
     press("s");
     expect(study().constraints).toHaveLength(held + 1);
-    pick("face-web-front");
+    // Its form is open now, and its own faces are not picked for something new.
     press("f");
-    expect(store.getState()).toMatchObject({ navigation: { activeStep: "loads" }, drafts: { askedForm: "force" }, selection: { primaryFaceId: "face-web-front" } });
+    expect(study().loads).toHaveLength(1);
+    selection.pickFace(store.getState().document.displayModel!.faces.find(({ id }) => id === "face-web-front")!, undefined, undefined, { intent: "replace", card: { at: [0, 0, 0], behind: [] } });
+    press("f");
+    expect(study().loads).toHaveLength(2);
+    expect(store.getState()).toMatchObject({ navigation: { activeStep: "loads", openEntry: { id: study().loads[1]!.id } }, selection: { primaryFaceId: "face-web-front" } });
   });
 
   test("single keys do nothing behind a dialog, on the start screen, or when switched off", async () => {

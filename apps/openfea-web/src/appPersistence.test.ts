@@ -66,9 +66,6 @@ const baseUi = {
   resultFrameIndex: 0,
   resultPlaybackFps: 12,
   resultPlaybackReverseLoop: false,
-  draftLoadType: "force",
-  draftLoadValue: 500,
-  draftLoadDirection: "-Z",
   sampleModel: "bracket",
   sampleAnalysisType: "static_stress",
   activeRunId: "",
@@ -430,9 +427,6 @@ describe("app persistence", () => {
         showDeformed: true,
         showDimensions: true,
         stressExaggeration: 2.5,
-        draftLoadType: "force",
-        draftLoadValue: 750,
-        draftLoadDirection: "-Z",
         sampleModel: "bracket",
         sampleAnalysisType: "static_stress",
         activeRunId: "run-1",
@@ -498,9 +492,6 @@ describe("app persistence", () => {
         showDeformed: false,
         showDimensions: false,
         stressExaggeration: 1,
-        draftLoadType: "pressure",
-        draftLoadValue: 12,
-        draftLoadDirection: "Opposite normal",
         sampleModel: "plate",
         sampleAnalysisType: "dynamic_structural",
         activeRunId: "",
@@ -519,11 +510,9 @@ describe("app persistence", () => {
     expect(parseAutosavedWorkspacePayload(JSON.stringify({ ...snapshot, ui: { ...snapshot.ui, sampleAnalysisType: "steady_state_thermal" } }))?.ui.sampleAnalysisType).toBe("steady_state_thermal");
     expect(parseAutosavedWorkspacePayload(JSON.stringify(snapshot))?.ui.selectedLoadPoint).toBeNull();
     expect(parseAutosavedWorkspacePayload(JSON.stringify(snapshot))?.ui.selectedPayloadObject).toBeNull();
-    expect(parseAutosavedWorkspacePayload(JSON.stringify(snapshot))?.ui.draftLoadDirection).toBe("Opposite normal");
-    const withDirection = (draftLoadDirection: unknown) => parseAutosavedWorkspacePayload(JSON.stringify({ ...snapshot, ui: { ...snapshot.ui, draftLoadDirection } }))?.ui.draftLoadDirection;
-    expect(withDirection([1, 0, -1])).toEqual([1, 0, -1]);
-    // A component that was still empty is saved as null.
-    expect(withDirection([1, Number.NaN, -1])).toBe("-Z");
+    // An earlier version kept the settings of its add form here. A project that has them opens as before.
+    const earlier = { ...snapshot, ui: { ...snapshot.ui, draftLoadType: "pressure", draftLoadValue: 12, draftLoadDirection: [1, 0, -1] } };
+    expect(parseAutosavedWorkspacePayload(JSON.stringify(earlier))?.ui).toEqual(parseAutosavedWorkspacePayload(JSON.stringify(snapshot))?.ui);
     expect(parseAutosavedWorkspacePayload("{bad json")).toBeNull();
     expect(parseAutosavedWorkspacePayload(JSON.stringify({ ...snapshot, version: 99 }))).toBeNull();
   });
@@ -632,9 +621,6 @@ describe("app persistence", () => {
         showDeformed: false,
         showDimensions: false,
         stressExaggeration: 1,
-        draftLoadType: "force",
-        draftLoadValue: 500,
-        draftLoadDirection: "-Z",
         sampleModel: "cantilever",
         sampleAnalysisType: "dynamic_structural",
         activeRunId: "run-stale",
@@ -678,9 +664,6 @@ describe("app persistence", () => {
         showDeformed: false,
         showDimensions: false,
         stressExaggeration: 1,
-        draftLoadType: "gravity",
-        draftLoadValue: 0.159,
-        draftLoadDirection: "-Z",
         sampleModel: "bracket",
         sampleAnalysisType: "static_stress",
         activeRunId: "run-1",
@@ -909,18 +892,12 @@ describe("thermal workspace restore", () => {
   };
   const thermalFields = [{ id: "t", runId: "run-1", type: "temperature" as const, location: "node" as const, values: [20, 80], min: 20, max: 80, units: "°C" }];
 
-  test("keeps the draft heat load and the heat-flux view across a reload", () => {
-    // Regression: both values were missing from the restore lists, so a reload
-    // silently went back to a 500 N force and the stress view.
-    for (const [draftLoadType, resultMode] of [["heat_flux", "heat_flux"], ["heat_generation", "temperature"]] as const) {
-      const payload = JSON.stringify(buildAutosavedWorkspace({ project, displayModel, ui: { ...baseUi, draftLoadType, resultMode } as WorkspaceUiSnapshot }));
-      expect(parseAutosavedWorkspacePayload(payload)?.ui).toMatchObject({ draftLoadType, resultMode });
+  test("keeps the heat-flux view across a reload", () => {
+    // Regression: it was missing from the restore list, so a reload silently went back to the stress view.
+    for (const resultMode of ["heat_flux", "temperature"] as const) {
+      const payload = JSON.stringify(buildAutosavedWorkspace({ project, displayModel, ui: { ...baseUi, resultMode } }));
+      expect(parseAutosavedWorkspacePayload(payload)?.ui).toMatchObject({ resultMode });
     }
-  });
-
-  test("does not restore a stand-in type as the draft load", () => {
-    const payload = JSON.stringify(buildAutosavedWorkspace({ project, displayModel, ui: { ...baseUi, draftLoadType: "unsupported" } as WorkspaceUiSnapshot }));
-    expect(parseAutosavedWorkspacePayload(payload)?.ui.draftLoadType).toBe("force");
   });
 
   test("does not invent a load case for a thermal result", () => {

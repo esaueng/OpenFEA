@@ -50,16 +50,18 @@ function viewerData({ select, playback: player }: Workspace) {
   return (state: WorkspaceState) => {
     const { viewer, navigation, drafts, selection, playback, exports } = state;
     const data = select.resultData(state);
+    const picksObject = navigation.activeStep === "loads" && drafts.nextType === "gravity";
     const packed = playback.cache.status === "ready" ? playback.cache.cache.packed ?? null : null;
     return {
       importingModelFilename: state.imports.active?.filename,
       activeStep: navigation.activeStep,
       selectedFaceId: selection.primaryFaceId,
       additionalSelectedFaceIds: select.additionalFaceIds(state),
-      payloadObjectSelectionMode: navigation.activeStep === "loads" && drafts.loadType === "gravity",
+      payloadObjectSelectionMode: picksObject,
       holeWallPicking: select.holeWallPicking(state),
-      selectedPayloadObject: selection.payloadObject,
+      selectedPayloadObject: picksObject ? selection.payloadObject : null,
       faceCard: exports.capturing ? null : selection.card,
+      boxedEntry: exports.capturing || playback.playing ? null : select.boxedEntry(state),
       highlightedBodyId: navigation.activeStep === "material" ? viewer.highlightedBodyId : null,
       viewMode: select.drawnView(state),
       resultsEligible: select.resultDisplayEligible(state),

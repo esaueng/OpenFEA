@@ -64,7 +64,8 @@ export function doAnswerAction({ store, select, documents, selection, runs, mesh
   const state = store.getState();
   // The button that was pressed goes, so the keyboard follows to the section it opened.
   const open = (step: StepId) => {
-    if (selection.goToStep(step)) requestAnimationFrame(() => document.querySelector<HTMLElement>(".side-panel h2")?.focus());
+    selection.goToStep(step);
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(".side-panel h2")?.focus());
   };
   switch (action.id) {
     case "run":
@@ -88,7 +89,8 @@ export function doAnswerAction({ store, select, documents, selection, runs, mesh
       return void requestAnimationFrame(openAcceptForm);
     case "report":
       // The report takes its pictures from the view of the results.
-      if (selection.goToStep("results")) void exports.generateReport();
+      selection.goToStep("results");
+      void exports.generateReport();
   }
 }
 

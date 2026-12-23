@@ -1,9 +1,9 @@
 import { STUDY_ANALYSIS_TYPES, type Study } from "@openfea/schema";
-import { LOAD_DEFINITIONS, STUDY_TYPES } from "@openfea/study-core";
+import { boundaryDefinition, STUDY_TYPES } from "@openfea/study-core";
 import type { EntryKind, OutlineRow } from "./outline";
 import { REPORT_CAPTURE_BUSY_TITLE, type ResultCase } from "./resultView";
 import type { StepId } from "./steps";
-import { isSolverRunning, NEW_LOAD, studyOf, type WorkspaceState } from "./workspaceState";
+import { isSolverRunning, studyOf, type WorkspaceState } from "./workspaceState";
 import type { Workspace } from "./workspace";
 
 export type CommandGroup = "Study" | "Go to" | "Add" | "View" | "Results" | "Project";
@@ -118,10 +118,10 @@ function singleStudyCommands({ documents }: Workspace, state: WorkspaceState, st
   ];
 }
 
-function entryCommands({ documents, selection }: Workspace, kind: EntryKind, entryId: string, label: string): WorkspaceCommand[] {
+function entryCommands({ entries, selection }: Workspace, kind: EntryKind, entryId: string, label: string): WorkspaceCommand[] {
   return [
     { id: `edit:${entryId}`, label: `Edit ${label}`, group: "Study", run: () => selection.openEntry(kind, entryId) },
-    { id: `remove:${entryId}`, label: `Remove ${label}`, group: "Study", shortcut: "Delete", run: () => (kind === "support" ? documents.removeSupport(entryId) : documents.removeLoad(entryId)) }
+    { id: `remove:${entryId}`, label: `Remove ${label}`, group: "Study", shortcut: "Delete", run: () => void entries.remove({ kind, id: entryId }) }
   ];
 }
 
@@ -144,7 +144,7 @@ function navigationCommands(workspace: Workspace, state: WorkspaceState): Worksp
 /** Opens what an outline row stands for. */
 export function openRow({ documents, selection }: Workspace, { target }: Pick<OutlineRow, "target">): void {
   switch (target.kind) {
-    case "step": return void selection.goToStep(target.step);
+    case "step": return selection.goToStep(target.step);
     case "study": return documents.activateStudy(target.studyId);
     case "support":
     case "load":
@@ -152,23 +152,12 @@ export function openRow({ documents, selection }: Workspace, { target }: Pick<Ou
   }
 }
 
-function additionCommands({ selection, viewer }: Workspace, study: Study): WorkspaceCommand[] {
+function additionCommands({ entries }: Workspace, study: Study): WorkspaceCommand[] {
   const { constraintTypes, loadTypes, terms } = STUDY_TYPES[study.type];
-  return [
-    ...(constraintTypes.length ? [{ id: "add-support", label: `Add a ${terms.support}`, group: "Add", keywords: "fix hold constraint boundary condition", run: () => selection.goToStep("supports") } as const] : []),
-    ...loadTypes.map((type): WorkspaceCommand => {
-      const { noun, quantities, help } = LOAD_DEFINITIONS[type];
-      return {
-        id: `add-load:${type}`,
-        label: `Add a ${noun}`,
-        group: "Add",
-        keywords: `load ${help}`,
-        run: () => {
-          if (selection.goToStep("loads")) viewer.setDraft({ ...NEW_LOAD, loadType: type, ...(quantities[0] ? { loadValue: quantities[0].defaultValue } : {}) });
-        }
-      };
-    })
-  ];
+  return ([[constraintTypes, terms.support], [loadTypes, "load"]] as const).flatMap(([types, words]) => types.map((type): WorkspaceCommand => {
+    const { noun, help } = boundaryDefinition(type);
+    return { id: `add:${type}`, label: `Add ${noun}`, group: "Add", keywords: `${words} ${help}`, run: () => entries.add(type, "box") };
+  }));
 }
 
 /** What the bar over the part does. Each brings the result back on the part, so that its effect is seen. */
@@ -212,7 +201,10 @@ export function resultViewCommands({ runs, select, viewer }: Pick<Workspace, "ru
 
 function resultCommands({ exports, playback, select, selection }: Workspace, state: WorkspaceState): WorkspaceCommand[] {
   if (!select.resultData(state)) return [];
-  const show = (act: () => void) => () => { if (selection.goToStep("results")) act(); };
+  const show = (act: () => void) => () => {
+    selection.goToStep("results");
+    act();
+  };
   const outdated = select.resultsOutdatedBy(state) ? "The results are outdated. Run the simulation again" : undefined;
   return [
     ...(select.frameIndexes(state).length > 1 ? [{ id: "play", label: state.playback.playing ? "Pause animation" : "Play animation", group: "Results", run: show(playback.toggle) } as const] : []),

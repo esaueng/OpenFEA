@@ -339,21 +339,6 @@
   display: none;
 }
 
-.panel-next {
-  width: 100%;
-  min-height: var(--control-h-touch);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-2);
-}
-
-.panel-next span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 /* ---- Study picker ---- */
 
 .first-study {
@@ -463,7 +448,10 @@
   position: fixed;
   z-index: var(--z-popover);
   min-width: 176px;
+  max-width: min(360px, 100vw - 2 * var(--sp-2));
+  max-height: min(420px, 100vh - 2 * var(--sp-2));
   padding: var(--sp-1);
+  overflow-y: auto;
   background: var(--color-surface);
   border: var(--border-thin);
   border-radius: var(--radius-md);

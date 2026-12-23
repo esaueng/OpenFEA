@@ -1634,8 +1634,6 @@ img {
   overflow: hidden;
 }
 
-/* More options sits between the direction and Add load; without this the button
-   touched the collapsible's border. */
 .panel-body .collapsible-section + .outline-action,
 .panel-body .collapsible-section + .field-error,
 .panel-body .collapsible-section + .field,
@@ -2448,8 +2446,7 @@ input {
   border-bottom: 0;
 }
 
-/* Assignment status lives on the material card: one card is the state and the
-   selection. Amber "pending" means the selection has not been applied yet. */
+/* Where the material on the card is assigned. */
 .base-material-status {
   display: flex;
   align-items: center;
@@ -2460,10 +2457,6 @@ input {
   color: var(--color-success);
   font-size: var(--fs-xs);
   line-height: var(--lh-snug);
-}
-
-.base-material-status.pending {
-  color: var(--color-warning);
 }
 
 /* Per-body materials: one row per body, the row opens that body in the
@@ -2656,10 +2649,6 @@ input {
 
 .material-simulation-properties {
   margin-top: 0;
-}
-
-.material-apply-button {
-  margin-top: var(--sp-3);
 }
 
 .material-print-toggle {
@@ -2919,8 +2908,7 @@ button:disabled,
   overflow-wrap: anywhere;
 }
 
-.summary-box,
-.placement-chip {
+.summary-box {
   margin-top: 14px;
   padding: var(--card-pad);
   background: var(--color-surface-2);
@@ -3211,11 +3199,6 @@ button:disabled,
   width: 6.5em;
 }
 
-.local-sizing-add {
-  display: grid;
-  gap: var(--sp-2);
-}
-
 .load-combination-row > .load-combination-delete,
 .combination-factor {
   grid-column: 1 / -1;
@@ -3236,21 +3219,6 @@ button:disabled,
 
 .combination-factor > .field-error {
   grid-column: 1 / -1;
-}
-
-.load-case-assignment {
-  grid-column: 2;
-  display: flex;
-  align-items: center;
-  gap: var(--sp-15);
-  color: var(--color-text-muted);
-  font-size: var(--fs-mini);
-}
-
-.load-case-assignment select {
-  min-width: 90px;
-  padding: var(--sp-1) var(--sp-15);
-  font-size: var(--fs-xs);
 }
 
 .mesh-warning-list {
@@ -3398,8 +3366,7 @@ button:disabled,
 }
 
 /* The load row's summary is a real button spanning the icon and text columns,
-   so Remove and the load-case select stay siblings rather than nested inside
-   an interactive control. It carries the row's own grid so the visual layout
+   so Remove stays a sibling rather than nested inside an interactive control. It carries the row's own grid so the visual layout
    is unchanged. */
 .editable-summary-trigger {
   grid-column: 1 / 3;
@@ -3417,14 +3384,7 @@ button:disabled,
   cursor: pointer;
 }
 
-/* Disabled only while its own edit form is open. The global disabled fade made the
-   item being edited look like the one thing on the panel that was unavailable. */
-.editable-summary-trigger:disabled {
-  cursor: default;
-  opacity: 1;
-}
-
-.editable-item:has(.editable-summary-trigger:hover:not(:disabled)),
+.editable-item:has(.editable-summary-trigger:hover),
 .editable-item:has(.editable-summary-trigger:focus-visible) {
   border-color: var(--color-border-strong);
   background: var(--color-surface-hover);
@@ -3504,25 +3464,6 @@ button:disabled,
   background: var(--color-surface-hover);
 }
 
-.edit-form {
-  display: grid;
-  gap: var(--sp-2);
-}
-
-.edit-form .placement-chip {
-  margin: 0;
-}
-
-.edit-form .field {
-  margin-bottom: 0;
-}
-
-.edit-actions {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--sp-2);
-}
-
 /* Inline validation message shown beside the field that produced it. */
 .field-error {
   margin: -2px 0 0;
@@ -3546,44 +3487,9 @@ button:disabled,
   line-height: var(--lh-loose);
 }
 
-.component-checkboxes {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--sp-3);
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
-.component-checkboxes legend {
-  padding: 0;
-  color: var(--color-text-muted);
-  font-size: var(--fs-xs);
-}
-
-.component-checkboxes .toggle {
-  margin: var(--sp-2) 0 0;
-}
-
 :is(input, select, .segmented)[aria-invalid="true"],
 .input-with-unit:has([aria-invalid="true"]) {
   border-color: var(--color-error);
-}
-
-.placement-chip {
-  color: var(--color-text-muted);
-  font-size: var(--fs-xs);
-  margin-bottom: 14px;
-}
-
-.placement-field .placement-chip {
-  margin: 0;
-}
-
-.placement-chip.ready {
-  color: var(--color-text);
-  background: var(--color-selected);
-  border-color: var(--color-text);
 }
 
 .progress {
@@ -3624,38 +3530,6 @@ button:disabled,
   line-height: 16px;
   font-variant-numeric: tabular-nums;
   pointer-events: none;
-}
-
-/* Additional faces for multi-face supports and loads. */
-
-.face-picker-list {
-  display: grid;
-  max-height: 176px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  background: var(--color-surface-2);
-  border: var(--border-thin);
-  border-radius: var(--card-radius);
-}
-
-.face-picker-row {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-25);
-  min-height: 32px;
-  padding: 0 var(--card-pad);
-  color: var(--color-text);
-  font-weight: var(--fw-regular);
-  cursor: pointer;
-  transition: background var(--dur-fast) var(--ease-standard);
-}
-
-.face-picker-row + .face-picker-row {
-  border-top: var(--border-thin);
-}
-
-.face-picker-row:hover {
-  background: var(--color-surface-hover);
 }
 
 .toggle {
@@ -4823,89 +4697,6 @@ button:disabled,
 .geometry-replace-body .panel-warning > svg {
   flex: none;
   margin-top: 2px;
-}
-
-/* Plan 036 R1.2: working face selection and the named-selection manager. */
-.working-selection {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-2);
-  margin: var(--sp-2) 0;
-  color: var(--color-text-muted);
-  font-size: var(--fs-sm);
-}
-
-.named-selections-dialog {
-  max-width: 560px;
-}
-
-.named-selections-body {
-  display: grid;
-  gap: var(--sp-3);
-  padding: var(--sp-3) var(--sp-4);
-  overflow-y: auto;
-}
-
-.named-selections-body h3 {
-  margin: 0;
-  font-size: var(--fs-sm);
-}
-
-.named-selection-create {
-  display: grid;
-  gap: var(--sp-2);
-  justify-items: start;
-}
-
-.named-selection-create .field {
-  width: 100%;
-}
-
-.named-selection-list {
-  display: grid;
-  gap: var(--sp-2);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.named-selection-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-2);
-  padding: var(--sp-2) var(--card-pad);
-  background: var(--color-surface-2);
-  border: var(--border-thin);
-  border-radius: var(--card-radius);
-}
-
-.named-selection-summary {
-  display: grid;
-  gap: var(--sp-1);
-  min-width: 0;
-}
-
-.named-selection-summary small {
-  color: var(--color-text-muted);
-}
-
-.named-selection-actions,
-.named-selection-rename {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-2);
-}
-
-.named-selection-rename {
-  width: 100%;
-}
-
-.named-selection-rename input {
-  flex: 1 1 160px;
 }
 
 /* 2026-09 review F11: frame stepping beside Play. */

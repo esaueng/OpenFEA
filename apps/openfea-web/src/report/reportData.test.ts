@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { bracketDemoProject, bracketDisplayModel } from "@openfea/samples";
 import type { MeshConvergenceRecord, Project, ResultField, ResultSummary, SolveRecord, StructuralResultSummary, Study } from "@openfea/schema";
+import { fromDisplayUnit } from "@openfea/units";
 import { buildReportData, suggestedReportFilename } from "./reportData";
 import { coverContextLine } from "./reportModelSections";
 import type { CapturedFigureView, ResultViewCaptures } from "./captureResultViews";
@@ -13,7 +14,7 @@ import { TET4_BENDING_LOCKING_NOTE } from "../runAdvisories";
 import { rebaseSafetyFactorSummary, resolveSafetyFactorBasis } from "../safetyFactorBasis";
 import { answerFor } from "../state/answer";
 import { setupFingerprint } from "../state/runInputs";
-import { resultSummaryForUnits, stressPascalsFromProjectUnits } from "../unitDisplay";
+import { resultSummaryForUnits } from "../unitDisplay";
 
 const productionSummary: StructuralResultSummary = {
   maxStress: 142,
@@ -980,7 +981,7 @@ describe("safety factor basis in the report (plan 036 R3.4)", () => {
   });
 
   test("a US report quotes the allowable in ksi", () => {
-    const study = { ...bracketDemoProject.studies[0]!, safetyFactorBasis: { strength: "allowable" as const, allowableStress: stressPascalsFromProjectUnits(20, "US") } } as Study;
+    const study = { ...bracketDemoProject.studies[0]!, safetyFactorBasis: { strength: "allowable" as const, allowableStress: fromDisplayUnit(20, "strength", "US") } } as Study;
     const basis = resolveSafetyFactorBasis({ study, displayModel: bracketDisplayModel, unitSystem: "US" });
     const data = report({ study, unitSystem: "US", resultSummary: rebaseSafetyFactorSummary(productionSummary, basis.factor), safetyFactorBasis: basis });
     expect(data.results).toContainEqual({ label: "Safety factor basis", value: "Allowable stress (20 ksi) over von Mises stress" });

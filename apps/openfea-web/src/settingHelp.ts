@@ -210,7 +210,7 @@ export const SETTING_HELP: Record<SettingHelpId, SettingHelp> = {
   },
   supportPlacement: {
     title: "Support placement",
-    body: "Pick the face to hold in the viewer, or choose a named selection. In a thermal study it is the face kept at a set temperature. A support acts on the whole face, not on the point you click.",
+    body: "Click the face to hold and choose what holds it, or choose that first and click the face after it. While the form of a support is open, a click with Ctrl or Cmd adds one more face or takes one off. In a thermal study it is the face kept at a set temperature. A support acts on the whole face, not on the point you click.",
     visual: "support"
   },
   supportType: {
@@ -220,7 +220,7 @@ export const SETTING_HELP: Record<SettingHelpId, SettingHelp> = {
   },
   loadPlacement: {
     title: "Load placement",
-    body: "Pick the face that takes the load. The load covers the whole face: the point you click only places the viewer marker and does not change the solve. For a payload mass, pick the object being carried and its weight goes onto the face it rests on. A remote force acts from the coordinates you enter. Body forces and heat generation act on a whole body, so they need no face.",
+    body: "Click the face that takes the load and choose what acts on it, or choose that first and click the face after it. The load covers the whole face: the point you click only places the viewer marker and does not change the solve. For a payload mass, click the object being carried and its weight goes onto the face it rests on. A remote force acts from the coordinates you enter. Body forces and heat generation act on a whole body, so they need no face.",
     visual: "load"
   },
   loadType: {
@@ -230,17 +230,17 @@ export const SETTING_HELP: Record<SettingHelpId, SettingHelp> = {
   },
   loadMagnitude: {
     title: "Magnitude",
-    body: "The size of the load, in the unit shown beside the field. Type another unit to convert it, such as 5 kN or 150 psi. Heat loads accept a negative value for heat taken out. The direction sets the sign of a mechanical load.",
+    body: "The size of the load, in the unit shown beside the field. Type another unit to convert it, such as 5 kN or 150 psi. It is stored when you leave the field. Heat loads accept a negative value for heat taken out. The direction sets the sign of a mechanical load.",
     visual: "load"
   },
   loadDirection: {
     title: "Direction",
-    body: "Into face pushes on the face and Out of face pulls on it. Along axis follows a global axis, where -Z is down with Z up, or any direction you give as X, Y and Z. A pressure is always square to the face, so it only goes into or out of it.",
+    body: "Into face pushes on the face and Out of face pulls on it. The others follow a global axis, where -Z is down with Z up, or any direction you give as X, Y and Z. A pressure is always square to the face, so it only goes into or out of it.",
     visual: "axis"
   },
   loadCases: {
     title: "Load cases",
-    body: "Groups loads into named scenarios that share the same geometry, supports, material, and mesh, so only the loads differ between them. Every load belongs to exactly one case: add a second case and each load gains a Case picker to move it. Only enabled cases are solved and returned as results. A disabled case is still solved behind the scenes when an enabled combination needs it, but it never appears as a result of its own. A case cannot be deleted while it still holds loads, or while a combination refers to it.",
+    body: "Groups loads into named scenarios that share the same geometry, supports, material, and mesh, so only the loads differ between them. Every load belongs to exactly one case: add a second case and the form of each load offers a Load case to move it to. Only enabled cases are solved and returned as results. A disabled case is still solved behind the scenes when an enabled combination needs it, but it never appears as a result of its own. A case cannot be deleted while it still holds loads, or while a combination refers to it.",
     visual: "load"
   },
   meshQuality: {

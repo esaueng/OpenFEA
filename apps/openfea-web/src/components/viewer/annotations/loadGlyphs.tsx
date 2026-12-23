@@ -6,7 +6,7 @@ import { pointOnAxis } from "../../../bearingFaces";
 import { faceNormalIsUsable, loadMarkerViewportPresentation } from "../../../loadPreview";
 import type { ViewerLoadMarker } from "../../../workspaceViewTypes";
 import { useSceneColors } from "../viewerContexts";
-import { MarkLine, MarkRing } from "./marks";
+import { MarkRing } from "./marks";
 import { LabelPlace } from "./sceneLabels";
 
 export function loadMarkerAnchor(marker: ViewerLoadMarker, face: DisplayFace): [number, number, number] {
@@ -89,27 +89,11 @@ export function LoadGlyph({ marker, face, scale = 1 }: { marker: ViewerLoadMarke
   const { start, end } = bearing ?? arrowPointsOutsideSurface(loadGlyphSurfacePoint(marker, face, scale), normal, loadArrowDirection(marker, face), ARROW_LENGTH * scale, 0.12 * scale);
   return (
     <group>
-      {showArrow && <ArrowGlyph start={start} end={end} edited={marker.edited} scale={scale} />}
+      {showArrow && <ArrowGlyph start={start} end={end} edited={marker.edited} dashed={marker.value === undefined && !marker.fromStudy} scale={scale} />}
       {showRing && <AnchorRing anchor={center} inner={0.045} outer={0.072} scale={scale} />}
       {marker.edited && !showArrow && <AnchorRing anchor={center} inner={0.1} outer={0.13} scale={scale} />}
       <LabelPlace position={(showArrow ? start : center).toArray()} label={{ id: `load:${marker.id}`, name, text, tone: "load", inside: showRing }} />
     </group>
-  );
-}
-
-export function PickedLoadLocationMarker({ marker, face, scale = 1 }: { marker: ViewerLoadMarker; face: DisplayFace; scale?: number }) {
-  const normal = new THREE.Vector3(...face.normal).normalize();
-  const anchor = loadGlyphSurfacePoint(marker, face, scale).clone().add(normal.multiplyScalar(0.035 * scale));
-  return (
-    <Billboard position={anchor.toArray()}>
-      <group scale={scale}>
-        <MarkRing tone="load" inner={0.055} outer={0.075} />
-        <MarkRing tone="load" inner={0} outer={0.026} />
-        {([[-1, 0], [1, 0], [0, -1], [0, 1]] as const).map(([x, y]) => (
-          <MarkLine key={`${x}${y}`} tone="load" points={[[0.078 * x, 0.078 * y, 0.002], [0.105 * x, 0.105 * y, 0.002]]} lineWidth={1.15} depthTest={false} />
-        ))}
-      </group>
-    </Billboard>
   );
 }
 
@@ -139,8 +123,12 @@ export function arrowPointsOutsideSurface(surfacePoint: THREE.Vector3, normal: T
   };
 }
 
-/** Drawn twice: the second arrow, a little larger and inside out, is the outline that sets the first off from the part. */
-function ArrowGlyph({ start, end, edited = false, scale }: { start: THREE.Vector3; end: THREE.Vector3; edited?: boolean; scale: number }) {
+/** The pieces of a shaft: where they stand along it, and how much of it they are. */
+const SOLID = [{ middle: 0.5, share: 1 }];
+const DASHES = [{ middle: 0.13, share: 0.26 }, { middle: 0.65, share: 0.26 }];
+
+/** An arrow without a size is dashed. Drawn twice: the second arrow, a little larger and inside out, is the outline that sets the first off from the part. */
+function ArrowGlyph({ start, end, edited = false, dashed, scale }: { start: THREE.Vector3; end: THREE.Vector3; edited?: boolean; dashed: boolean; scale: number }) {
   const colors = useSceneColors();
   const direction = end.clone().sub(start);
   if (direction.length() < 0.001) return null;
@@ -150,15 +138,16 @@ function ArrowGlyph({ start, end, edited = false, scale }: { start: THREE.Vector
   const headLength = 0.2 * scale;
   const shaftEnd = end.clone().addScaledVector(unitDirection, -headLength * 0.72);
   const shaftLength = Math.max(0.001, shaftEnd.distanceTo(start));
-  const midpoint = start.clone().add(shaftEnd).multiplyScalar(0.5);
   const quaternion = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), unitDirection);
   const coneCenter = end.clone().addScaledVector(unitDirection, -headLength * 0.5);
   const drawn = [{ grow: 0, color: colors.load, side: THREE.FrontSide }, { grow: 0.012 * scale, color: colors.ground, side: THREE.BackSide }].map(({ grow, color, side }) => (
     <group key={side}>
-      <mesh position={midpoint.toArray()} quaternion={quaternion}>
-        <cylinderGeometry args={[shaftRadius + grow, shaftRadius + grow, shaftLength + 2 * grow, 16]} />
-        <meshBasicMaterial color={color} side={side} toneMapped={false} />
-      </mesh>
+      {(dashed ? DASHES : SOLID).map(({ middle, share }) => (
+        <mesh key={middle} position={start.clone().lerp(shaftEnd, middle).toArray()} quaternion={quaternion}>
+          <cylinderGeometry args={[shaftRadius + grow, shaftRadius + grow, shaftLength * share + 2 * grow, 16]} />
+          <meshBasicMaterial color={color} side={side} toneMapped={false} />
+        </mesh>
+      ))}
       <mesh position={coneCenter.clone().addScaledVector(unitDirection, grow).toArray()} quaternion={quaternion}>
         <coneGeometry args={[headRadius + 1.4 * grow, headLength + 4 * grow, 24]} />
         <meshBasicMaterial color={color} side={side} toneMapped={false} />
