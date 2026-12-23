@@ -24,6 +24,7 @@ const noticeCss = readFileSync(resolve(__dirname, "notice.css"), "utf8");
 const storageCss = readFileSync(resolve(__dirname, "storage.css"), "utf8");
 const faceCardCss = readFileSync(resolve(__dirname, "face-card.css"), "utf8");
 const phoneFrameCss = readFileSync(resolve(__dirname, "phone-frame.css"), "utf8");
+const resultsCss = readFileSync(resolve(__dirname, "results.css"), "utf8");
 const keysCss = readFileSync(resolve(__dirname, "keys-dialog.css"), "utf8");
 
 function cssRule(selector: string) {
@@ -42,11 +43,11 @@ describe("app CSS", () => {
   test("floats the workspace notice over the viewer without taking layout space", () => {
     const notice = baseRule(".workspace-notice", noticeCss);
     expect(notice).toMatch(/position:\s*absolute;/);
-    // Above the toolbar, and beside the view cube: 112px from the edge to its middle, 80px to its corner.
-    expect(notice).toMatch(/bottom:\s*calc\(var\(--sp-4\) \+ var\(--control-h-xl\) \+ var\(--sp-2\)\);/);
+    // At the lower edge, beside the view cube: 112px from the edge to its middle, 80px to its corner.
+    expect(notice).toMatch(/bottom:\s*var\(--sp-3\);/);
     expect(notice).toMatch(/max-width:\s*calc\(100% - 192px - 2 \* var\(--sp-3\)\);/);
-    // Under a small view, or beside the section card, it has a row of its own.
-    expect(baseRule(".workspace-notice:has(~ .viewer-shell.compact, ~ .viewer-shell > .viewer-section-card)", noticeCss)).toMatch(/position:\s*static;/);
+    // Under a small view it has a row of its own.
+    expect(baseRule(".workspace-notice:has(~ .viewer-shell.compact)", noticeCss)).toMatch(/position:\s*static;/);
     expect(notice).not.toMatch(/margin:/);
     // It sits over the model, so its fill must be opaque.
     expect(notice).not.toMatch(/background:[^;]*transparent\)/);
@@ -100,52 +101,23 @@ describe("app CSS", () => {
   });
 
   test("lets the panels over the view follow the theme through their tokens", () => {
-    for (const selector of [".analysis-legend", ".model-notice"]) {
-      expect(cssRule(selector), selector).toMatch(/background:\s*color-mix\(in srgb, var\(--color-surface\) \d+%, transparent\)/);
-    }
+    expect(cssRule(".model-notice")).toMatch(/background:\s*color-mix\(in srgb, var\(--color-surface\) \d+%, transparent\)/);
     // A colour that differs between the themes is a token, never a rule for one theme.
     expect(css).not.toMatch(/^\.theme-light/m);
   });
 
-  test("makes the analysis legend larger by default with a bottom-right resize handle", () => {
-    const analysisLegend = cssRule(".analysis-legend");
-    const resizeHandle = cssRule(".analysis-legend-resize");
-    const resizeHandleAfter = cssRule(".analysis-legend-resize::after");
-
-    expect(analysisLegend).toMatch(/top:\s*12px/);
-    expect(analysisLegend).toMatch(/left:\s*12px/);
-    expect(analysisLegend).not.toMatch(/bottom:/);
-    expect(analysisLegend).toMatch(/width:\s*360px/);
-    expect(analysisLegend).toMatch(/min-width:\s*280px/);
-    expect(analysisLegend).toMatch(/min-height:\s*154px/);
-    expect(analysisLegend).toMatch(/max-width:\s*calc\(100%\s*-\s*24px\)/);
-    expect(analysisLegend).toMatch(/max-height:\s*calc\(100%\s*-\s*24px\)/);
-    expect(analysisLegend).toMatch(/overflow:\s*hidden/);
-    expect(analysisLegend).toMatch(/resize:\s*none/);
-    expect(analysisLegend).toMatch(/pointer-events:\s*auto/);
-    expect(analysisLegend).toMatch(/align-content:\s*start/);
-    expect(analysisLegend).toMatch(/font-size:\s*calc\(var\(--fs-mini\)\s*\*\s*var\(--analysis-legend-scale,\s*1\)\)/);
-    expect(analysisLegend).toMatch(/gap:\s*calc\(6px\s*\*\s*var\(--analysis-legend-scale,\s*1\)\)\s+calc\(12px\s*\*\s*var\(--analysis-legend-scale,\s*1\)\)/);
-    expect(analysisLegend).toMatch(/padding:\s*calc\(12px\s*\*\s*var\(--analysis-legend-scale,\s*1\)\)\s+calc\(14px\s*\*\s*var\(--analysis-legend-scale,\s*1\)\)\s+calc\(8px\s*\*\s*var\(--analysis-legend-scale,\s*1\)\)/);
-    expect(resizeHandle).toMatch(/position:\s*absolute/);
-    expect(resizeHandle).toMatch(/bottom:\s*0/);
-    expect(resizeHandle).toMatch(/right:\s*0/);
-    expect(resizeHandle).toMatch(/z-index:\s*1/);
-    expect(resizeHandle).toMatch(/cursor:\s*nwse-resize/);
-    expect(resizeHandleAfter).toMatch(/border-bottom:\s*2px\s+solid/);
-    expect(resizeHandleAfter).toMatch(/border-right:\s*2px\s+solid/);
-    // The Min/Max caption row is gone; the mesh-count line is last and clears the grip.
-    expect(css).not.toContain(".legend-extrema");
-    expect(cssRule(".analysis-legend .legend-meta")).toMatch(/padding-right:\s*calc\(var\(--sp-5\)/);
-  });
-
-  test("scales result legend visual elements with resized content", () => {
-    const legendScale = cssRule(".legend-scale");
-    expect(legendScale).toMatch(/height:\s*calc\(10px\s*\*\s*var\(--analysis-legend-scale,\s*1\)\)/);
-    expect(legendScale).not.toMatch(/background:/);
-    expect(css).not.toContain(".analysis-legend.safety-scale");
-    // The values can be pressed and typed: they grow with the legend and never fall below the 12px step.
-    expect(cssRule(".legend-values")).toMatch(/font-size:\s*calc\(var\(--fs-sm\)\s*\*\s*max\(1,\s*var\(--analysis-legend-scale,\s*1\)\)\)/);
+  test("stands the scale upright beside the part without a card", () => {
+    const upright = baseRule(".analysis-legend", resultsCss);
+    expect(upright).not.toMatch(/background|\n\s*border|resize/);
+    // A press between its buttons reaches the part, and its words stay readable over it.
+    expect(upright).toMatch(/pointer-events:\s*none/);
+    expect(upright).toMatch(/text-shadow:[^;]*var\(--color-viewport-bg\)/);
+    expect(baseRule(".analysis-legend :is(button, input, .legend-end-field)", resultsCss)).toMatch(/pointer-events:\s*auto/);
+    // It never outgrows the view: the colours give way.
+    expect(upright).toMatch(/max-height:\s*calc\(100% - 2 \* var\(--sp-3\)\)/);
+    expect(baseRule(".analysis-legend > .legend-scale", resultsCss)).toMatch(/flex:\s*0 1 240px/);
+    // The values can be pressed and typed, so they never fall below the 12px step.
+    expect(upright).toMatch(/font-size:\s*var\(--fs-sm\)/);
   });
 
   test("styles workspace keyboard shortcut hints", () => {
@@ -351,10 +323,10 @@ describe("app CSS", () => {
       [".shortcut-popover-close", "height"],
       [".tooltip-trigger", "height"], [".segmented button", "min-height"], [".text-button", "min-height"],
       [".remove-glyph", "height"], [".sheet-tabs button", "min-height"],
-      [".viewer-toolbar button,\n.viewer-toolbar-icon", "min-height"]
+      [".viewer-fit", "min-height"], [".section-controls button", "min-height"]
     ];
     for (const [selector, property] of controls) {
-      expect(baseRule(selector, css + sheetCss + topBarCss), `${selector} ${property}`).toMatch(new RegExp(`(?:^|\\s)${property}:\\s*var\\(--control-h-(sm|md|lg|xl|touch)\\);`));
+      expect(baseRule(selector, css + sheetCss + topBarCss + resultsCss), `${selector} ${property}`).toMatch(new RegExp(`(?:^|\\s)${property}:\\s*var\\(--control-h-(sm|md|lg|xl|touch)\\);`));
     }
     const primaryGroup = css.match(/\.primary,\n\.secondary,\n\.outline-action \{[^}]*\}/)?.[0] ?? "";
     expect(primaryGroup).toMatch(/min-height:\s*var\(--control-h-lg\)/);
@@ -465,7 +437,7 @@ describe("app CSS", () => {
     // time, so `padding: var(--typo) 6px` silently becomes `padding: 0` — a class of bug
     // the literal-declaration assertions above are structurally blind to.
     // Only properties written by component code at runtime may go unresolved here.
-    const runtimeAssigned = new Set(["--analysis-legend-scale", "--sheet-h", "--phone-sheet-h", "--play-mark"]);
+    const runtimeAssigned = new Set(["--at", "--sheet-h", "--phone-sheet-h", "--play-mark"]);
     const names = (source: string, pattern: RegExp) =>
       [...source.matchAll(pattern)].flatMap((match) => (match[1] ? [match[1]] : []));
     const styles = readdirSync(__dirname).filter((name) => name.endsWith(".css")).map((name) => readFileSync(resolve(__dirname, name), "utf8")).join("\n");

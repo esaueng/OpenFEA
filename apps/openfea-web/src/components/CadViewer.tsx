@@ -3,6 +3,7 @@ import { Canvas } from "@react-three/fiber";
 import { type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DisplayFace } from "@openfea/schema";
 import type { SolverSurfaceMesh } from "../projectFile";
+import { Maximize2 } from "lucide-react";
 import * as THREE from "three";
 import { watchWebGlContextLoss } from "../diagnosticSink";
 import { COARSE_POINTER_QUERY, ONE_PICTURE_QUERY, PHONE_QUERY, REDUCED_MOTION_QUERY, useMediaQuery } from "../hooks/useMediaQuery";
@@ -19,7 +20,7 @@ import { ModelDimensionOverlay, shouldShowDimensionOverlay } from "./viewer/anno
 import { FreeMotion } from "./viewer/annotations/freeMotion";
 import { type LabelView, NO_LABELS, ViewLabels, ViewLabelTracker } from "./viewer/annotations/ViewLabels";
 import { BoundsCameraReset, DemandOrbitControls, GizmoCameraReset, ProjectionCameraController, ShiftPanControls } from "./viewer/camera/CameraControllers";
-import { DEFAULT_CAMERA_FOV, type GizmoViewRequest, ISO_CAMERA_UP, VIEWER_FIT_MARGIN, VIEWER_ISOMETRIC_GIZMO_VIEW, viewerContentFitKey, type ViewerOrbitControls } from "./viewer/camera/cameraPoses";
+import { DEFAULT_CAMERA_FOV, type GizmoViewRequest, ISO_CAMERA_UP, VIEWER_FIT_MARGIN, viewerContentFitKey, type ViewerOrbitControls } from "./viewer/camera/cameraPoses";
 import { CaptureBridge, type PictureSet } from "./viewer/capture/reportCapture";
 import { EntryBox } from "./viewer/EntryBox";
 import { FaceCard, FaceCardAnchor } from "./viewer/FaceCard";
@@ -50,7 +51,6 @@ import { isViewerRendererStatsEnabled, SCENE_LOADING_REVEAL_MS, SCENE_LOADING_TI
 import { MISSING_RESULT_SURFACE_NOTE, viewerOrbitHint } from "./viewer/viewerText";
 import type { CadViewerProps, ModelPickHandlers } from "./viewer/viewerTypes";
 import { installThreeConsoleFilter } from "./threeConsoleFilter";
-import { ViewerToolbar } from "./ViewerToolbar";
 
 // Mute fiber's per-mount THREE.Clock deprecation warning (see threeConsoleFilter.ts).
 installThreeConsoleFilter();
@@ -517,30 +517,19 @@ export function CadViewer(props: CadViewerProps) {
       {!orbitHintDismissed && !compared ? (
         <p className="viewer-orbit-hint">{viewerOrbitHint(coarsePointer)}</p>
       ) : null}
-      <ViewerToolbar
-        projectionMode={projectionMode}
-        showDimensions={props.showDimensions}
-        sectionPlane={props.sectionPlane}
-        sectionNote={effectiveViewMode === "results" ? props.sectionNote : undefined}
-        meshShown={props.resultFields.length || compared ? null : props.viewMode === "mesh"}
-        viewOnly={compared !== undefined}
-        onCameraView={(view) => setGizmoViewRequest((request) => ({ view: view === "iso" ? VIEWER_ISOMETRIC_GIZMO_VIEW : view, signal: request.signal + 1 }))}
-        onProjectionModeChange={props.onProjectionModeChange}
-        onFitView={props.onFitView}
-        onToggleDimensions={props.onToggleDimensions}
-        onToggleMesh={() => props.onShowMesh?.(props.viewMode !== "mesh")}
-        onSectionPlaneChange={props.onSectionPlaneChange}
-      />
+      {isPhone ? null : (
+        <button type="button" className="viewer-fit" title={`Fit the part in the view${props.singleKeys ? " (H)" : ""}`} aria-keyshortcuts={props.singleKeys ? "H" : undefined} onClick={props.onFitView}>
+          <Maximize2 size={14} aria-hidden="true" />Fit
+        </button>
+      )}
       {effectiveViewMode === "results" && (
         <ResultLegend
           flat={compactViewer}
           resultMode={props.resultMode}
           resultFields={resultFields}
           unitSystem={props.unitSystem}
-          meshSummary={props.meshSummary}
           surfaceMesh={props.surfaceMesh}
           deformationLabel={legendDeformationLabel(deformation, props.resultMode, props.stressExaggeration)}
-          peakLabel={props.resultPeaks?.[props.resultMode]}
           shownState={props.shownState}
           safetyFactorBasis={props.safetyFactorBasis}
           notJudged={places && Compare ? Compare.placesLeftOut(compared!.shown) : notJudged}

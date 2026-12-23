@@ -8,19 +8,50 @@ import { compareParts, offeredCases, offeredPair } from "../../state/comparison"
 import { REPORT_CAPTURE_BUSY_TITLE, type ResultCase, type ResultShape } from "../../state/resultView";
 import { shallowEqual } from "../../state/store";
 import { useWorkspace, useWorkspaceState, type Workspace } from "../../state/workspace";
-import type { WorkspaceState } from "../../state/workspaceState";
+import { studyOf, type WorkspaceState } from "../../state/workspaceState";
 import { MenuButton, type PopupMenuItem } from "../ui/PopupMenu";
 import { BentScale } from "./BentScale";
+import { viewItems } from "./viewItems";
 import "../../styles/results.css";
 
-/** The bar over the part of a study with a result. It says what the colors show, for which load case and how. */
+/** The bar over the part. It says what the view shows: before a run the part or its mesh, then what the colors show, for which load case and how. */
 export function ResultBar() {
   const { select } = useWorkspace();
   const hasResult = useWorkspaceState((state) => select.resultFields(state).length > 0);
   const isComparing = useWorkspaceState((state) => state.comparison !== null);
-  if (!isComparing) return hasResult ? <ResultControls /> : null;
+  if (!isComparing) return hasResult ? <ResultControls /> : <PartControls />;
   const { CompareBar } = compareParts();
   return <CompareBar />;
+}
+
+function PartControls() {
+  const workspace = useWorkspace();
+  const { select, viewer } = workspace;
+  const showsMesh = useWorkspaceState((state) => select.viewMode(state) === "mesh");
+  const noMesh = useWorkspaceState((state) => {
+    if (select.meshPreviewSurface(state)) return undefined;
+    return studyOf(state)?.meshSettings.summary?.source === "core_solver" ? "This mesh is drawn once the study has run" : "There is no mesh yet. Mesh in the outline makes one";
+  });
+  return (
+    <div className="result-bar" role="group" aria-label="What the part shows">
+      <div className="result-bar-cases">
+        <button type="button" aria-pressed={!showsMesh} onClick={() => viewer.setPlainView(null)}>Part</button>
+        <button type="button" aria-pressed={showsMesh} aria-disabled={noMesh ? true : undefined} title={noMesh} onClick={() => { if (!noMesh) viewer.setPlainView("mesh"); }}>Mesh</button>
+      </div>
+      <div className="result-bar-end">
+        <ViewMenu items={() => viewItems(workspace)} />
+      </div>
+    </div>
+  );
+}
+
+function ViewMenu({ items, disabled }: { items: () => readonly PopupMenuItem[]; disabled?: boolean }) {
+  return (
+    <MenuButton className="result-bar-menu" label="View" title="Camera, section and how the part is drawn" items={items} disabled={disabled}>
+      <span>View</span>
+      <ChevronDown size={14} aria-hidden="true" />
+    </MenuButton>
+  );
 }
 
 /** What gives way in a narrow bar, one step after the other. From the last one on, each step takes a load case out of the bar. Of shapes the first step leaves the number, the second makes one menu. */
@@ -91,7 +122,7 @@ function ResultControls() {
     const pair = colored && !cannotCompare ? offeredCases(state, caseVerdicts(workspace.select.answer(state))) : null;
     return pair ? [{ id: "compare", label: `Compare with ${pair.otherName}`, detail: "Both side by side", run: () => comparison.open(pair) }] : [];
   };
-  const viewItems = (): PopupMenuItem[] => [
+  const foldedItems = (): PopupMenuItem[] => [
     ...(bentShape && !activeShape ? [{ id: "bent", label: "Bent shape", role: "menuitemcheckbox", checked: bent, shortcut: key("B"), unavailable: bentShape === "blocked" ? PREVIEW_GEOMETRY_WARNING : undefined, run: viewer.toggleDeformed } as const] : []),
     ...(bent ? [{ id: "scale", label: scaleName, detail: scaleLabel, run: () => setScaleOpen(true) }] : []),
     { id: "mesh", label: "Mesh", role: "menuitemcheckbox", checked: showElementEdges, shortcut: key("E"), run: viewer.toggleElementEdges },
@@ -142,13 +173,8 @@ function ResultControls() {
           </div>
         ) : null}
         {activeShape ? <Shapes shapes={shapes} active={activeShape} inMenu={shapes.length > SHAPES_IN_BAR || step >= TWO_FIGURES} short={step >= SHORT_NAMES} disabled={busy} /> : null}
-        {colored ? <div className="result-bar-end" role="group" aria-label="How the part is drawn">
-          {step >= VIEW_MENU ? (
-            <MenuButton className="result-bar-menu" label={activeShape ? "View: scale, mesh, compare" : "View: bent shape, mesh, compare"} menuLabel="View" items={viewItems} disabled={busy}>
-              <span>View</span>
-              <ChevronDown size={14} aria-hidden="true" />
-            </MenuButton>
-          ) : (
+        <div className="result-bar-end" role="group" aria-label="How the part is drawn">
+          {colored && step < VIEW_MENU ? (
             <>
               {/* Room for the scale, so that Bent does not fold the switches away when it is pressed. */}
               {bentShape === "available" && !bent ? <span className="result-bar-room" /> : null}
@@ -162,8 +188,9 @@ function ResultControls() {
               <button type="button" aria-pressed={showElementEdges} aria-keyshortcuts={key("E")} title={titled("Draw the edges of the elements over the colors", "E")} disabled={busy} onClick={viewer.toggleElementEdges}>Mesh</button>
               <button type="button" aria-disabled={cannotCompare ? true : undefined} aria-keyshortcuts={key("C")} title={cannotCompare ?? titled("Two runs or load cases side by side", "C")} disabled={busy} onClick={() => comparison.open()}>{compareWith && step < SHORT_NAMES ? `Compare with ${compareWith}` : "Compare"}</button>
             </>
-          )}
-        </div> : null}
+          ) : null}
+          <ViewMenu items={() => [...(colored && step >= VIEW_MENU ? foldedItems() : []), ...viewItems(workspace)]} disabled={busy} />
+        </div>
       </div>
       {scaleOpen && bent ? <BentScale onClose={() => setScaleOpen(false)} /> : null}
     </>

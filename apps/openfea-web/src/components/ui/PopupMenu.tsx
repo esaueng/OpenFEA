@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type KeyboardEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Check } from "lucide-react";
 
@@ -14,6 +14,8 @@ export interface PopupMenuItem {
   /** Why it cannot be chosen now. */
   unavailable?: string;
   destructive?: boolean;
+  /** Has a line above it, unless it is the first. */
+  startsGroup?: boolean;
   run: (withKeyboard: boolean) => void;
 }
 
@@ -70,26 +72,28 @@ export function PopupMenu({ label, items, at, anchor, onClose }: PopupMenuProps)
     <>
       <div className="popup-menu-backdrop" aria-hidden="true" onMouseDown={onClose} onContextMenu={(event) => { event.preventDefault(); onClose(); }} />
       <div ref={menuRef} className="popup-menu" role="menu" aria-label={label} style={{ left: position.x, top: position.y }} onKeyDown={handleKeyDown}>
-        {items.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            role={item.role ?? "menuitem"}
-            aria-checked={item.role ? item.checked === true : undefined}
-            tabIndex={-1}
-            className={item.destructive ? "destructive" : undefined}
-            aria-disabled={item.unavailable ? true : undefined}
-            title={item.unavailable}
-            onClick={(event) => {
-              if (item.unavailable) return;
-              onClose();
-              item.run(event.detail === 0);
-            }}
-          >
-            {item.role ? <Check className="popup-menu-check" size={14} aria-hidden="true" /> : null}
-            <span>{item.label}{item.detail ? <small>{item.detail}</small> : null}</span>
-            {item.shortcut ? <kbd>{item.shortcut}</kbd> : null}
-          </button>
+        {items.map((item, index) => (
+          <Fragment key={item.id}>
+            {item.startsGroup && index > 0 ? <div role="separator" /> : null}
+            <button
+              type="button"
+              role={item.role ?? "menuitem"}
+              aria-checked={item.role ? item.checked === true : undefined}
+              tabIndex={-1}
+              className={item.destructive ? "destructive" : undefined}
+              aria-disabled={item.unavailable ? true : undefined}
+              title={item.unavailable}
+              onClick={(event) => {
+                if (item.unavailable) return;
+                onClose();
+                item.run(event.detail === 0);
+              }}
+            >
+              {item.role ? <Check className="popup-menu-check" size={14} aria-hidden="true" /> : null}
+              <span>{item.label}{item.detail ? <small>{item.detail}</small> : null}</span>
+              {item.shortcut ? <kbd>{item.shortcut}</kbd> : null}
+            </button>
+          </Fragment>
         ))}
       </div>
     </>,

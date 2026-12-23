@@ -116,12 +116,12 @@ describe("load cases", () => {
     expect(bar().queryByRole("group", { name: "Load case" })).toBeNull();
   });
 
-  // Nine buttons at most: the quantity, four cases, bent, its scale, mesh and compare.
+  // Ten buttons at most: the quantity, four cases, bent, its scale, mesh, compare and View.
   test.each([
-    [1070, "whole names", ["Down92", "Side4 worst", "Wind46", "All cases · envelope"], false],
-    [990, "every figure", ["Down92", "Side4 worst", "Wind46", "All cases · envelope"], false],
-    [960, "the figures of the shown one and the worst", ["Down92", "Side4 worst", "Wind", "All cases · envelope"], false],
-    [900, "the switches", ["Down", "Sideworst", "Wind", "All cases · envelope"], false],
+    [1170, "whole names", ["Down92", "Side4 worst", "Wind46", "All cases · envelope"], false],
+    [1090, "every figure", ["Down92", "Side4 worst", "Wind46", "All cases · envelope"], false],
+    [1060, "the figures of the shown one and the worst", ["Down92", "Side4 worst", "Wind", "All cases · envelope"], false],
+    [1000, "the switches", ["Down", "Sideworst", "Wind", "All cases · envelope"], false],
     [600, "all cases", ["Down", "Sideworst", "Wind", "All cases · envelope"], true],
     [500, "the shown one and the worst", ["Down", "Sideworst", "+2"], true],
     [300, "the shown one", ["Downnot the worst"], true]
@@ -129,8 +129,11 @@ describe("load cases", () => {
     roomFor(room);
     await show(threeCases(), { showDeformed: true });
     expect(cases().map((tab) => tab.textContent)).toEqual(words);
-    expect(screen.getByRole("group", { name: "What the part shows" }).classList.contains("short")).toBe(room < 1070);
-    expect(Boolean(bar().queryByRole("button", { name: /^View/ }))).toBe(switchesInMenu);
+    expect(screen.getByRole("group", { name: "What the part shows" }).classList.contains("short")).toBe(room < 1170);
+    expect(bar().queryByRole("button", { name: "Mesh" }) === null).toBe(switchesInMenu);
+    fireEvent.click(button("View"));
+    expect(screen.queryByRole("menuitemcheckbox", { name: /^Mesh/ }) !== null).toBe(switchesInMenu);
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
     if (words.length === 4) return;
     fireEvent.click(cases().at(-1)!);
     expect(screen.getAllByRole("menuitemradio")).toHaveLength(words.length === 1 ? 4 : 2);
@@ -292,7 +295,7 @@ describe("how the part is drawn", () => {
     };
     choose("Stress, von Mises", /^Part/);
     expect(viewMode()).toBe("model");
-    expect(bar().getAllByRole("button")).toEqual([button("Colors show: Part")]);
+    expect(bar().getAllByRole("button")).toEqual([button("Colors show: Part"), button("View")]);
     expect(document.activeElement).toBe(button("Colors show: Part"));
     choose("Part", /^Mesh/);
     expect(viewMode()).toBe("mesh");
@@ -357,7 +360,7 @@ describe("shapes", () => {
   });
 
   test("leave their frequencies first in a narrow bar, then share one menu", async () => {
-    roomFor(840);
+    roomFor(940);
     await show(shapesOf([1, 2, 3, 4]), { resultMode: "mode_shape" });
     expect(shapes().map((item) => item.textContent)).toEqual(["11 Hz", "2", "3", "4"]);
     cleanup();
@@ -383,7 +386,7 @@ test("everything is held while the figures of a report are captured", async () =
   const { store } = await show(threeCases(), { showDeformed: true });
   act(() => store.update((state) => patchSlice(state, "exports", { capturing: true })));
   const buttons = bar().getAllByRole<HTMLButtonElement>("button");
-  expect(buttons).toHaveLength(9);
+  expect(buttons).toHaveLength(10);
   expect(buttons.every((item) => item.disabled)).toBe(true);
 });
 
@@ -394,10 +397,58 @@ test("an outdated result can still be looked at", async () => {
   expect(viewer().showDeformed).toBe(true);
 });
 
-test("the bar stays in every section of a study with a result, and goes with it", async () => {
-  const { workspace, store } = await show();
+test("the bar stays in every section of a study with a result, and shows the part or its mesh without one", async () => {
+  const { workspace, store, viewMode } = await show();
   act(() => void workspace.selection.goToStep("loads"));
   expect(button("Colors show: Stress, von Mises")).toBeTruthy();
   act(() => store.update((state) => ({ ...state, results: {} })));
-  expect(screen.queryByRole("group", { name: "What the part shows" })).toBeNull();
+  expect(bar().getAllByRole("button")).toEqual([button("Part"), button("Mesh"), button("View")]);
+  expect(button("Part").getAttribute("aria-pressed")).toBe("true");
+  // The surface of this mesh comes with a run, and the button that cannot show it says so.
+  expect(button("Mesh").getAttribute("aria-disabled")).toBe("true");
+  expect(button("Mesh").title).toBe("This mesh is drawn once the study has run");
+  fireEvent.click(button("Mesh"));
+  expect(viewMode()).toBe("model");
+});
+
+describe("the View menu", () => {
+  const open = () => { fireEvent.click(button("View")); };
+  const names = () => [...screen.getByRole("menu").querySelectorAll("button")].map((item) => item.querySelector("span")!.firstChild!.textContent);
+  const camera = ["Fit the part", "Look along X", "Look along Y", "Look along Z", "Perspective", "Section"];
+
+  test("has the camera and the section, and the dimensions where something draws them", async () => {
+    const { store, workspace, viewer } = await show();
+    open();
+    expect(names()).toEqual(camera);
+    expect(screen.getByRole("menuitem", { name: /^Fit the part/ }).querySelector("kbd")!.textContent).toBe("H");
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Perspective" }));
+    expect(viewer().projectionMode).toBe("orthographic");
+    open();
+    expect(screen.getByRole("menuitemcheckbox", { name: "Perspective" }).getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Look along Y" }));
+    act(() => workspace.viewer.setPlainView("model"));
+    open();
+    expect(names()).toEqual([...camera, "Dimensions"]);
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    act(() => store.update((state) => ({ ...state, results: {} })));
+    open();
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Dimensions" }));
+    open();
+    expect(screen.getByRole("menuitemcheckbox", { name: "Dimensions" }).getAttribute("aria-checked")).toBe("true");
+  });
+
+  test("is walked with the arrow keys, from the first to the last and round", async () => {
+    await show();
+    button("View").focus();
+    open();
+    const walked = camera.map(() => {
+      const name = document.activeElement!.querySelector("span")!.firstChild!.textContent;
+      fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+      return name;
+    });
+    expect(walked).toEqual(camera);
+    expect(document.activeElement!.textContent).toContain("Fit the part");
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(document.activeElement).toBe(button("View"));
+  });
 });

@@ -91,7 +91,7 @@ export function ScaleEndChoice({ control, fixedScale, busy, singleKeys, onScaleE
           {button("result", "This result", "End the scale at the lowest and highest value of this result", range === "result")}
         </div>
       ) : range === "typed" ? <div className="legend-choice">{button("result", backLabel(fixedScale), "Drop the typed ends of the scale")}</div> : null}
-      {limitMissing ? <span className="legend-basis">No limit shown: {limitMissing}.</span> : null}
+      {limitMissing ? <span>No limit shown: {limitMissing}.</span> : null}
     </>
   );
 }

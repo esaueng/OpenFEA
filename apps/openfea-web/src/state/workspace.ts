@@ -1,7 +1,7 @@
 import { createContext, useContext } from "react";
 import { readAutosavedThemeMode } from "../autosaveStorage";
 import { readCloudBackupPreference, restoreEncryptedCloudBackup } from "../cloudBackup";
-import { matchesMedia, ONE_COLUMN_QUERY } from "../hooks/useMediaQuery";
+import { matchesMedia, ONE_COLUMN_QUERY, PHONE_QUERY } from "../hooks/useMediaQuery";
 import { createProjectShelf, type ProjectShelf } from "../lib/projectShelf";
 import type { ThemeMode } from "../workspaceViewTypes";
 import { loadAnswerRule } from "./answerRule";
@@ -100,6 +100,13 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
     edits.leave(() => store.update((state) => patchSlice(state, "sheet", { tab })), IN_SHEET);
   }
 
+  /** On a phone the outline and the tables are in the place of the panel, and make way for it. */
+  function showDetails(): void {
+    if (!matchesMedia(ONE_COLUMN_QUERY)) return;
+    if (store.getState().popover === "outline") store.update((state) => ({ ...state, popover: null }));
+    openSheet(null);
+  }
+
   return {
     store,
     select,
@@ -146,11 +153,12 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
     /** Opens a table under the part, or closes the sheet. */
     openSheet,
 
-    /** On a phone the outline and the tables are in the place of the panel, and make way for it. */
-    showDetails(): void {
-      if (!matchesMedia(ONE_COLUMN_QUERY)) return;
-      if (store.getState().popover === "outline") store.update((state) => ({ ...state, popover: null }));
-      openSheet(null);
+    showDetails,
+
+    toggleSection(): void {
+      store.update((state) => patchSlice(state, "viewer", { sectionPlane: { ...state.viewer.sectionPlane, enabled: !state.viewer.sectionPlane.enabled } }));
+      // A phone has its controls in the panel.
+      if (store.getState().viewer.sectionPlane.enabled && matchesMedia(PHONE_QUERY)) showDetails();
     },
 
     resizeSheet(height: number): void {

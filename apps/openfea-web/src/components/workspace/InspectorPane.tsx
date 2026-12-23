@@ -8,6 +8,7 @@ import { shallowEqual } from "../../state/store";
 import { useWorkspace, useWorkspaceState, type Workspace } from "../../state/workspace";
 import { isSolverRunning, sessionOf, studyOf, type WorkspaceState } from "../../state/workspaceState";
 import { RightPanel, type RightPanelProps } from "../RightPanel";
+import { SectionControls } from "./SectionControls";
 
 type Handler = (...args: never[]) => unknown;
 type HandlerKeys = { [Key in keyof RightPanelProps]-?: NonNullable<RightPanelProps[Key]> extends Handler ? Key : never }[keyof RightPanelProps];
@@ -22,7 +23,7 @@ export function InspectorPane({ project, displayModel, study }: { project: Proje
   const selectData = useMemo(() => panelData(workspace, inPhoneFrame, isPhone), [workspace, inPhoneFrame, isPhone]);
   const data = useWorkspaceState(selectData, shallowEqual);
   const handlers = useMemo(() => panelHandlers(workspace), [workspace]);
-  return <RightPanel {...data} {...handlers} project={project} displayModel={displayModel} study={study} entries={workspace.entries} openEdits={workspace.edits} />;
+  return <RightPanel {...data} {...handlers} project={project} displayModel={displayModel} study={study} entries={workspace.entries} openEdits={workspace.edits}>{isPhone ? <SectionControls /> : null}</RightPanel>;
 }
 
 function panelData({ select }: Workspace, inPhoneFrame: boolean, isPhone: boolean): (state: WorkspaceState) => Omit<PanelData, "project" | "displayModel" | "study"> {
@@ -41,6 +42,7 @@ function panelData({ select }: Workspace, inPhoneFrame: boolean, isPhone: boolea
       showDimensions: viewer.showDimensions,
       sectionPlane: viewer.sectionPlane,
       resultSummary: eligible ? select.resultSummaryForUi(state) : null,
+      solverMeshSummary: data?.solverMeshSummary ?? undefined,
       resultFields: eligible ? select.resultFieldsForUi(state) : NO_FIELDS,
       resultsOutdated: outdated,
       resultsNote: olderRunNote(state, outdated),

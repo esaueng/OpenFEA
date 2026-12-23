@@ -109,7 +109,7 @@
        sm    compact chrome: tabs, links, chips, close/remove glyphs
        md    fields, selects, segmented controls, rail links
        lg    action and icon buttons
-       xl    the toolbar over the view
+       xl    the main button of a card over the view
        touch the floor for primary controls at phone width */
   --control-h-sm: 24px;
   --control-h-md: 30px;

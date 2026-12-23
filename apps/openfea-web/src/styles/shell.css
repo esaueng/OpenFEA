@@ -404,6 +404,11 @@
   text-align: left;
 }
 
+.popup-menu [role="separator"] {
+  margin: var(--sp-1) 0;
+  border-top: var(--border-thin);
+}
+
 .popup-menu button:hover,
 .popup-menu button:focus-visible {
   background: var(--color-surface-2);

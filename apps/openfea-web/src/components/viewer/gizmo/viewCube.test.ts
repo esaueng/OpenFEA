@@ -16,9 +16,9 @@ describe("view gizmo layout", () => {
   });
 
   test("places the bottom-right gizmo away from the viewport corner", () => {
-    expect(VIEWER_GIZMO_MARGIN).toEqual([112, 112]);
-    expect(VIEWER_GIZMO_MARGIN[0]).toBe(VIEWER_GIZMO_MARGIN[1]);
+    // 83 px from its middle to its corner; "Fit" stands under it.
     expect(VIEWER_GIZMO_MARGIN[0]).toBeGreaterThan(83);
+    expect(VIEWER_GIZMO_MARGIN[1]).toBeGreaterThan(VIEWER_GIZMO_MARGIN[0]);
   });
 
   test("shrinks the gizmo in low views in the same proportions", () => {

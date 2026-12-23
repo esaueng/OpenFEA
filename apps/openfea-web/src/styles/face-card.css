@@ -165,7 +165,7 @@
 .face-strip {
   position: absolute;
   left: var(--sp-3);
-  bottom: calc(var(--sp-4) + var(--control-h-xl) + var(--sp-2));
+  bottom: var(--sp-3);
   z-index: var(--z-viewer-overlay);
   display: flex;
   align-items: center;
@@ -194,8 +194,8 @@
   flex: none;
 }
 
-.viewer-shell:not(.compact) .face-strip ~ :is(.viewer-orbit-hint, .viewer-section-card) {
-  bottom: calc(var(--sp-4) + 2 * var(--control-h-xl) + var(--sp-2));
+.face-strip ~ .viewer-orbit-hint {
+  bottom: calc(2 * var(--sp-3) + var(--control-h-xl));
 }
 
 /* In a low view the strip would lie on the part at the lower edge. */

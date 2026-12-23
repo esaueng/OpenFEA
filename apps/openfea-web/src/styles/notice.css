@@ -1,10 +1,10 @@
-/* The notice over the lower edge of the view: above the tools, beside the view cube. */
+/* The notice over the lower edge of the view, beside the view cube. */
 
 .workspace-notice {
   --notice-tone: var(--color-warning);
   position: absolute;
   left: var(--sp-3);
-  bottom: calc(var(--sp-4) + var(--control-h-xl) + var(--sp-2));
+  bottom: var(--sp-3);
   z-index: var(--z-viewer-overlay);
   /* The cube and its letters take 192px at the right edge. */
   max-width: calc(100% - 192px - 2 * var(--sp-3));
@@ -50,22 +50,22 @@
   font-weight: var(--fw-medium);
 }
 
-/* The names of the faces have the line above the tools. */
+/* The names of the faces have the lowest line. */
 .workspace-notice:has(~ .viewer-shell > .face-strip) {
-  bottom: calc(var(--sp-4) + 2 * var(--control-h-xl) + var(--sp-2));
+  bottom: calc(2 * var(--sp-3) + var(--control-h-xl));
 }
 
 .workspace-notice ~ .viewer-shell > .viewer-orbit-hint {
   display: none;
 }
 
-/* A small view, or one with the section card, has no room over the part, so the notice stands under it. */
-.viewer-column:has(> .workspace-notice ~ .viewer-shell.compact, > .workspace-notice ~ .viewer-shell > .viewer-section-card) {
+/* A small view has no room over the part, so the notice stands under it. */
+.viewer-column:has(> .workspace-notice ~ .viewer-shell.compact) {
   display: flex;
   flex-direction: column-reverse;
 }
 
-.workspace-notice:has(~ .viewer-shell.compact, ~ .viewer-shell > .viewer-section-card) {
+.workspace-notice:has(~ .viewer-shell.compact) {
   position: static;
   max-width: none;
   border-width: 1px 0;

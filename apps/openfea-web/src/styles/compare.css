@@ -173,9 +173,14 @@
 
 .viewer-shell.comparing > .analysis-legend {
   grid-area: 3 / 1;
-  width: 240px;
-  min-width: 0;
-  min-height: 0;
+}
+
+.viewer-shell.comparing > .viewer-fit {
+  grid-area: 3 / 1 / 4 / -1;
+}
+
+.viewer-shell.comparing[data-in-scene="left"] > .viewer-fit {
+  grid-column: 1 / 2;
 }
 
 /* The table */
@@ -211,7 +216,7 @@
   font-weight: var(--fw-medium);
 }
 
-@media (max-width: 640px) {
+@media (max-width: 640px), (max-width: 980px) and (max-height: 500px) {
   .compare-table > .sheet-table thead th {
     white-space: normal;
   }
