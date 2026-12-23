@@ -32,7 +32,12 @@ interface RunInputs {
   displayModel: DisplayModel;
 }
 
-export function createRunController(runtime: WorkspaceRuntime, services: RunServices, hooks: { onResultsNotStored?: () => void } = {}) {
+export interface FinishedRun extends RunInputs {
+  runId: string;
+  bundle: LocalResultBundle;
+}
+
+export function createRunController(runtime: WorkspaceRuntime, services: RunServices, hooks: { onResultsNotStored?: () => void; onFinished?: (run: FinishedRun) => void } = {}) {
   const { store, select, edits } = runtime;
   let subscription: RunSubscription | null = null;
   // Each start, stop or project change takes a new number; work holding an old one is ignored.
@@ -175,6 +180,7 @@ export function createRunController(runtime: WorkspaceRuntime, services: RunServ
     // An open table stays beside the results, except in one column.
     const stay = edits.any(matchesMedia(ONE_COLUMN_QUERY) ? ALL_FIELDS : OUTSIDE_SHEET) || asksForNumber(store.getState());
     store.update((state) => completeRun(state, { runId, inputs, bundle, elapsedMs: timing?.elapsedMs ?? null, stay }));
+    hooks.onFinished?.({ ...inputs, runId, bundle });
     if (isUnstoredRun(bundle)) {
       trackDetail("error_storage");
       say(runtime, "These results are too large for this browser's storage. They are lost when you close this page or open another project. Save the project to a file to keep them.");

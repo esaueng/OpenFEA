@@ -151,7 +151,35 @@ function selectionInputs(study: Study, refs: readonly unknown[]) {
 
 /** A geometry source with its file content reduced to an identity. */
 function geometrySourceKey(source: unknown): unknown {
-  return source && typeof source === "object" && "contentBase64" in source ? { ...source, contentBase64: contentKey(source) } : source;
+  if (!source || typeof source !== "object" || !("contentBase64" in source || "contentDigest" in source)) return source;
+  const { contentDigest: _contentDigest, ...rest } = source as { contentDigest?: string };
+  return { ...rest, contentBase64: contentKey(source) };
+}
+
+/**
+ * The model without the content of its files, which can be tens of megabytes. Their identities
+ * take its place, so every signature and fingerprint stays the same.
+ */
+export function withoutFileContents<Model extends Pick<DisplayModel, "coreCloudGeometry" | "nativeCad" | "visualMesh">>({ geometryFiles }: Pick<Project, "geometryFiles">, displayModel: Model): { geometryFiles: Project["geometryFiles"]; displayModel: Model } {
+  const { nativeCad, visualMesh, coreCloudGeometry } = displayModel;
+  return {
+    geometryFiles: geometryFiles.map((geometry) => ({
+      ...geometry,
+      metadata: { embeddedModel: withoutContent(geometry.metadata.embeddedModel), coreCloudGeometry: withoutContent(geometry.metadata.coreCloudGeometry) }
+    })),
+    displayModel: {
+      ...displayModel,
+      ...(nativeCad ? { nativeCad: withoutContent(nativeCad) } : {}),
+      ...(visualMesh ? { visualMesh: withoutContent(visualMesh) } : {}),
+      ...(coreCloudGeometry ? { coreCloudGeometry: withoutContent(coreCloudGeometry) } : {})
+    }
+  };
+}
+
+function withoutContent<Source>(source: Source): Source {
+  if (!source || typeof source !== "object" || !("contentBase64" in source)) return source;
+  const { contentBase64: _contentBase64, ...rest } = source;
+  return { ...rest, contentDigest: contentKey(source) } as unknown as Source;
 }
 
 const contentKeys = new WeakMap<object, string>();
@@ -159,8 +187,8 @@ const contentKeys = new WeakMap<object, string>();
 /** A short identity for an embedded CAD file, hashed once per file object. */
 function contentKey(model: unknown): string | undefined {
   if (!model || typeof model !== "object") return undefined;
-  const content = (model as { contentBase64?: unknown }).contentBase64;
-  if (typeof content !== "string") return undefined;
+  const { contentBase64: content, contentDigest } = model as { contentBase64?: unknown; contentDigest?: string };
+  if (typeof content !== "string") return contentDigest;
   let key = contentKeys.get(model);
   if (!key) {
     key = textDigest(content);

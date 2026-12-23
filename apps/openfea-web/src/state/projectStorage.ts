@@ -3,8 +3,10 @@ import { AUTOSAVE_STORAGE_KEY, AUTOSAVE_UI_STORAGE_KEY, autosavedProjectId, getE
 import { loadLocalRunResults, saveUnlistedRunResults } from "../lib/localResultsStore";
 import { createProjectLibrary, type LibraryEntry, type LibraryStudy, type ProjectLibrary } from "../lib/projectLibrary";
 import { projectJournalKey } from "../lib/projectShelf";
+import { withPictureRoom } from "../lib/runCopyStore";
 import { meshSettingsWithoutMesh } from "../meshLocalSizing";
 import type { LocalResultBundle } from "../projectFile";
+import { ownRunIds } from "../runHistory";
 import { withProjectName } from "./projectDocument";
 import { PartRegistry } from "./projectParts";
 import { parseProjectRecord, recordFromAutosave, type ProjectRecord } from "./projectRecord";
@@ -161,7 +163,7 @@ export function createProjectStorage({
     const { setup, parts } = registry.split(record);
     const leavesParts = [...slot.storedParts].some((partId) => !parts.has(partId));
     const keepParts = leavesParts && await isOlderVersionInUse(slot);
-    const outcome = await library.save({
+    const outcome = await withPictureRoom(() => library.save({
       entry: {
         id: slot.id,
         name: record.project.name,
@@ -171,6 +173,7 @@ export function createProjectStorage({
         studyCount: record.project.studies.length,
         openStudy,
         resultKeys: Object.values(record.results).map((ref) => ref.storedAs ?? ref.runId),
+        runIds: ownRunIds(record.project),
         untouched
       },
       setup,
@@ -179,7 +182,7 @@ export function createProjectStorage({
       baseRevision: slot.revision,
       viewOnly,
       keepParts
-    });
+    }));
     if (outcome.status === "conflict") return "conflict";
     slot.revision = outcome.revision;
     slot.storedParts = new Set([...(keepParts ? slot.storedParts : []), ...parts.keys()]);

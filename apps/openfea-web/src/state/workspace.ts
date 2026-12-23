@@ -56,7 +56,11 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
   const viewer = createViewerActions(runtime);
   const recovery = createStorageRecovery(runtime, { ...defaultRecoveryServices, ...replacedRecovery });
   const persistence = createPersistence(runtime, storage, shelf, { onSaveFailed: () => void recovery.offer() });
-  const runs = createRunController(runtime, services, { onResultsNotStored: () => void recovery.offer() });
+  const runs = createRunController(runtime, services, {
+    onResultsNotStored: () => void recovery.offer(),
+    // The figures of a run stay in the history of the project, whether or not its copy can be kept.
+    onFinished: (run) => void import("./keepRunCopy").then(({ keepRunCopy }) => keepRunCopy(run, store.getState().document.project, services.getRunVariant)).catch(() => undefined)
+  });
   const meshes = createMeshController(runtime, services);
   const playback = createPlaybackController(runtime, services, clock);
   const exports = createExportController(runtime, services, playback);

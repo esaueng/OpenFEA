@@ -4,7 +4,7 @@ import type { LocalResultBundle } from "./projectFile";
 import { describeRunSetup, runSetupChanges } from "./runSetup";
 import { formatResultNumber, resultValueForUnits, type UnitSystem } from "./unitDisplay";
 
-type RunFigure = RunHistoryRecord["figures"][number];
+export type RunFigure = RunHistoryRecord["figures"][number];
 
 interface RunFigureDefinition {
   label: string;
@@ -26,7 +26,7 @@ const RUN_FIGURES = {
   heat_flux: { label: "Max heat flux", field: "heat_flux" }
 } satisfies Record<string, RunFigureDefinition>;
 
-type RunFigureId = keyof typeof RUN_FIGURES;
+export type RunFigureId = keyof typeof RUN_FIGURES;
 
 export function runFigures(summary: ResultSummary): RunFigure[] {
   const figure = (id: RunFigureId, value: number | undefined, units = ""): RunFigure[] =>
@@ -89,6 +89,11 @@ export function withRunHistory(project: Project, records: readonly RunHistoryRec
     return count <= RUN_HISTORY_LIMIT;
   });
   return { ...project, runHistory: newestFirst.reverse() };
+}
+
+/** The runs this browser made. A file can name any run, so the ones it lists are only its claim. */
+export function ownRunIds({ runHistory = [] }: Pick<Project, "runHistory">): string[] {
+  return runHistory.filter(({ importedFromFile }) => !importedFromFile).map(({ runId }) => runId);
 }
 
 export function runRecordsOf(project: Pick<Project, "runHistory">, studyId: string): RunHistoryRecord[] {
@@ -162,19 +167,19 @@ export function runHistoryRow(record: RunHistoryRecord, reference: RunHistoryRec
   };
 }
 
-function definitionOf(id: string): RunFigureDefinition {
+export function definitionOf(id: string): RunFigureDefinition {
   return RUN_FIGURES[id as RunFigureId];
 }
 
-function figureForUnits({ id, value, units }: RunFigure, unitSystem: UnitSystem): { value: number; units: string } {
+export function figureForUnits({ id, value, units }: RunFigure, unitSystem: UnitSystem): { value: number; units: string } {
   const { field } = definitionOf(id);
   return field ? resultValueForUnits({ type: field, units }, value, unitSystem) : { value, units };
 }
 
 /** Relative changes smaller than this are solver round-off, not an answer to what was changed. */
-const SAME_WITHIN = 0.0005;
+export const SAME_WITHIN = 0.0005;
 
-function figureChange(before: number, after: number, kind: RunFigureDefinition["change"]): string | null {
+export function figureChange(before: number, after: number, kind: RunFigureDefinition["change"]): string | null {
   if (Math.abs(after - before) <= SAME_WITHIN * Math.abs(before)) return "same";
   const sign = after > before ? "+" : "−";
   if (kind === "difference") return `${sign}${formatResultNumber(Math.abs(after - before))}°`;

@@ -25,6 +25,8 @@ export interface LibraryEntry {
   openStudy?: LibraryStudy;
   /** Keys of the stored results this project shows. */
   resultKeys: string[];
+  /** The runs of its history that this browser made. Their light copies stay while an entry lists them. Absent in projects an earlier version saved. */
+  runIds?: string[];
   /** Counts the saves that changed the project, so two tabs cannot silently overwrite each other. */
   revision: number;
   /** The page that made this revision, so that a tab can tell its own save from another's. */
@@ -194,14 +196,14 @@ function openLibraryDatabase(): Promise<IDBDatabase> {
   });
 }
 
-function requestResult<Result>(request: IDBRequest<Result>): Promise<Result> {
+export function requestResult<Result>(request: IDBRequest<Result>): Promise<Result> {
   return new Promise((resolve, reject) => {
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(storageError(request.error, "read"));
   });
 }
 
-function settleTransaction(transaction: IDBTransaction, resolve: () => void, reject: (error: Error) => void): void {
+export function settleTransaction(transaction: IDBTransaction, resolve: () => void, reject: (error: Error) => void): void {
   transaction.oncomplete = () => resolve();
   // A request that fails aborts its transaction, which names the reason only then.
   transaction.onabort = () => reject(storageError(transaction.error, "write"));
