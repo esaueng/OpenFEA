@@ -4,6 +4,7 @@ import { describe, expect, test } from "vitest";
 import { buildStepFaceRegistry } from "../stepFaces";
 import { planStepStructuralBodies } from "../stepStructuralBodies";
 import { createDocumentActions } from "./documentActions";
+import { setupFingerprint } from "./runInputs";
 import { activeStudyOf, logOf, runtimeFor, sampleWorkspace } from "./testSupport";
 import { patchSlice } from "./workspaceState";
 
@@ -78,6 +79,69 @@ describe("study actions", () => {
     expect(documents.renameStudy(studies()[0]!.id, "")).toBe("Enter a study name.");
     expect(documents.renameStudy(studies()[0]!.id, "Lift")).toBeNull();
     expect(studies()[0]?.name).toBe("Lift");
+  });
+});
+
+describe("the goal of a static study", () => {
+  const staticStudyOf = (runtime: Parameters<typeof activeStudyOf>[0]) => activeStudyOf(runtime) as Extract<Study, { type: "static_stress" }>;
+
+  test("changes in one undo step, and an empty one asks for nothing", async () => {
+    const { documents, ...runtime } = await workspace();
+    expect(staticStudyOf(runtime).goal).toBeUndefined();
+    documents.setGoal({ safetyFactor: 3, maxDisplacementMm: 0.1 });
+    documents.setGoal({});
+    expect(staticStudyOf(runtime).goal).toEqual({});
+    documents.undo();
+    expect(staticStudyOf(runtime).goal).toEqual({ safetyFactor: 3, maxDisplacementMm: 0.1 });
+    documents.undo();
+    expect(staticStudyOf(runtime).goal).toBeUndefined();
+    documents.redo();
+    expect(staticStudyOf(runtime).goal).toEqual({ safetyFactor: 3, maxDisplacementMm: 0.1 });
+  });
+
+  test("leaves out what a file could not hold", async () => {
+    const { documents, ...runtime } = await workspace();
+    const before = activeStudyOf(runtime);
+    documents.setGoal({ safetyFactor: 0 });
+    expect(logOf(runtime)[0]).toBe("A goal needs a number above zero.");
+    for (const reason of [" ", "x".repeat(501)]) {
+      documents.acceptPoint("corner", reason);
+      expect(logOf(runtime)[0]).toBe("Write down why this point does not matter, in 500 characters or fewer.");
+    }
+    expect(activeStudyOf(runtime)).toBe(before);
+  });
+
+  test("an accepted point is stored for the setup it was accepted in, and can be withdrawn", async () => {
+    const { documents, ...runtime } = await workspace();
+    const { project, displayModel } = runtime.store.getState().document;
+    documents.acceptPoint("corner", " The casting has a fillet there ");
+    expect(staticStudyOf(runtime).acceptedPoint).toEqual({ point: "corner", reason: "The casting has a fillet there", setupFingerprint: setupFingerprint(project!, activeStudyOf(runtime), displayModel) });
+    documents.withdrawAcceptance();
+    expect(activeStudyOf(runtime)).not.toHaveProperty("acceptedPoint");
+    documents.undo();
+    expect(staticStudyOf(runtime).acceptedPoint?.point).toBe("corner");
+  });
+
+  test("a copy keeps goal and acceptance, a static study made from this one the goal", async () => {
+    const { documents, ...runtime } = await workspace();
+    documents.setGoal({ safetyFactor: 3 });
+    documents.acceptPoint("corner", "The casting has a fillet there");
+    const source = staticStudyOf(runtime);
+    documents.duplicateStudy(source.id);
+    expect(staticStudyOf(runtime)).toMatchObject({ goal: { safetyFactor: 3 }, acceptedPoint: source.acceptedPoint });
+    documents.createStudyFromActive("static_stress");
+    expect(staticStudyOf(runtime).goal).toEqual({ safetyFactor: 3 });
+    expect(activeStudyOf(runtime)).not.toHaveProperty("acceptedPoint");
+    documents.createStudyFromActive("modal_analysis");
+    expect(activeStudyOf(runtime)).not.toHaveProperty("goal");
+  });
+
+  test("is not for other analyses", async () => {
+    const { documents, ...runtime } = await workspace("modal_analysis");
+    const before = activeStudyOf(runtime);
+    documents.setGoal({ safetyFactor: 3 });
+    documents.acceptPoint("corner", "The casting has a fillet there");
+    expect(activeStudyOf(runtime)).toBe(before);
   });
 });
 

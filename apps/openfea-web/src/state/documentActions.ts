@@ -1,4 +1,5 @@
-import type { Constraint, CustomMaterial, DisplayFace, Load, LoadCase, LoadCombination, MeshConnection, MeshLocalSize, Project, SafetyFactorBasis, Study, SupportedLoadType, SupportedStudyType } from "@openfea/schema";
+import { AcceptedPointSchema, StudyGoalSchema } from "@openfea/schema";
+import type { AcceptedPoint, Constraint, CustomMaterial, DisplayFace, Load, LoadCase, LoadCombination, MeshConnection, MeshLocalSize, Project, SafetyFactorBasis, Study, StudyGoal, SupportedLoadType, SupportedStudyType } from "@openfea/schema";
 import { STUDY_TYPES, type ConnectionType } from "@openfea/study-core";
 import type { LoadDirectionChoice, PayloadLoadMetadata } from "../loadPreview";
 import { createLocalStudy } from "../localProjectFactory";
@@ -16,7 +17,7 @@ import { assignMaterialInStudy } from "./materialCommands";
 import { setMeshSizingInStudy, type MeshSizing } from "./meshCommands";
 import { openStep, withDefaultView } from "./navigation";
 import { activeStudy, commitProject, redoDocument, replaceStudy, studyById, undoDocument } from "./projectDocument";
-import { meshInputsSignature } from "./runInputs";
+import { meshInputsSignature, setupFingerprint } from "./runInputs";
 import { say, stateOf, type WorkspaceRuntime } from "./runtime";
 import { updateSolverSettingsInStudy, type SolverSettingsPatch } from "./solverSettings";
 import { stepRegistryOf } from "./stepRegistry";
@@ -105,6 +106,33 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
         if (!isStructuralStudy(study)) return null;
         const label = basis.strength === "yield" ? "yield strength" : basis.strength === "ultimate" ? "ultimate strength" : "allowable stress";
         return { study: patchedStudy(study, { safetyFactorBasis: basis } as Partial<Study>), message: `Safety factor basis set to ${label}. Results re-based from the solved stress; no re-run needed.` };
+      });
+    },
+
+    /** An empty goal asks for nothing. */
+    setGoal(goal: StudyGoal): void {
+      editStudy("Change goal", (study) => {
+        if (study.type !== "static_stress") return null;
+        if (!StudyGoalSchema.safeParse(goal).success) return { rejected: "A goal needs a number above zero." };
+        return { study: { ...study, goal }, message: "Goal changed. The results stay as they are." };
+      });
+    },
+
+    /** Goes on without the stress at one open point, for as long as the setup stays what it is now. */
+    acceptPoint(point: AcceptedPoint["point"], reason: string): void {
+      editStudy("Accept open point", (study, { document: { project, displayModel } }) => {
+        if (study.type !== "static_stress" || !project) return null;
+        const accepted = AcceptedPointSchema.safeParse({ point, reason, setupFingerprint: setupFingerprint(project, study, displayModel) });
+        if (!accepted.success) return { rejected: "Write down why this point does not matter, in 500 characters or fewer." };
+        return { study: { ...study, acceptedPoint: accepted.data }, message: "Open point accepted." };
+      });
+    },
+
+    withdrawAcceptance(): void {
+      editStudy("Withdraw acceptance", (study) => {
+        if (study.type !== "static_stress" || !study.acceptedPoint) return null;
+        const { acceptedPoint: _withdrawn, ...rest } = study;
+        return { study: rest, message: "Point no longer accepted." };
       });
     },
 

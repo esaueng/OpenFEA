@@ -5,7 +5,7 @@ import { BROWSER_SOLVE_LIMITS } from "@openfea/solve-pipeline/limits";
 import { solverUnitsToMm } from "./peakStressSite";
 import { barycentricVector } from "./resultSelection";
 import type { SolverSurfaceMesh } from "./projectFile";
-import { inputsDigest, runInputsSignature } from "./state/runInputs";
+import { setupFingerprint } from "./state/runInputs";
 
 export const CONVERGENCE_PRESETS = ["coarse", "medium", "fine"] as const;
 export const CONVERGENCE_DISPLACEMENT_THRESHOLD = 0.05;
@@ -178,7 +178,7 @@ export interface ConvergenceSetup {
  */
 export function convergenceSetupFingerprint({ project, study, caseId, displayModel }: ConvergenceSetup): string {
   // The isolated study holds the loads of the case, so the name of the case does not matter.
-  return inputsDigest(runInputsSignature(project, { ...convergenceStudyForCase(study, caseId), loadCases: [] }, displayModel));
+  return setupFingerprint(project, { ...convergenceStudyForCase(study, caseId), loadCases: [] }, displayModel);
 }
 
 /**
@@ -315,7 +315,7 @@ export function nearestSurfacePoint(
   };
 }
 
-type ConvergenceMetrics = Pick<MeshConvergenceRung, "rawElementPeakVonMises" | "stressUnits" | "maxDisplacement" | "displacementUnits" | "elementType" | "peakStressSite" | "probeDisplacement" | "probeSkipReason">;
+type ConvergenceMetrics = Pick<MeshConvergenceRung, "rawElementPeakVonMises" | "stressUnits" | "maxDisplacement" | "displacementUnits" | "elementType" | "peakStressSite" | "regions" | "probeDisplacement" | "probeSkipReason">;
 
 function convergenceMetrics(result: ConvergenceSolveResult, caseId: string, probe: ConvergenceProbe | undefined): ConvergenceMetrics {
   const variant = result.variants?.find((candidate) => candidate.caseId === caseId || candidate.id === `case:${caseId}`);
@@ -327,7 +327,7 @@ function convergenceMetrics(result: ConvergenceSolveResult, caseId: string, prob
     throw new Error("Convergence solve returned no finite peak displacement or stress.");
   }
   const elementType = summary.solveRecord?.mesh.elementType;
-  const peakStressSite = summary.solveRecord?.stress?.peakSite;
+  const { peakSite: peakStressSite, regions } = summary.solveRecord?.stress ?? {};
   return {
     rawElementPeakVonMises: summary.maxStress,
     stressUnits: summary.maxStressUnits,
@@ -335,6 +335,7 @@ function convergenceMetrics(result: ConvergenceSolveResult, caseId: string, prob
     displacementUnits: summary.maxDisplacementUnits,
     ...(elementType === "Tet4" || elementType === "Tet10" ? { elementType } : {}),
     ...(peakStressSite ? { peakStressSite } : {}),
+    ...(regions ? { regions } : {}),
     ...(probe ? probeMetrics(result, variant?.fields ?? result.fields, summary, probe) : {})
   };
 }

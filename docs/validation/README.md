@@ -100,6 +100,30 @@ A run passes the mesh-convergence check of its result card only when the record 
 
 The estimate is labelled as an estimate everywhere, never as a solved result. The stored `classification` keeps its earlier definition (last-step change at most 5% for displacement and 10% for peak stress) so that saved records stay valid; it is not shown. `apps/openfea-web/src/meshConvergence.test.ts` runs the cantilever sample's ladder: tip displacement 0.5106, 0.5126 and 0.5133 mm, observed order 2.0, estimate 0.514 mm, and a root stress that is reported as not converging.
 
+## Where a Stress Belongs to the Mesh
+
+Every static result, and every rung of a convergence study, records the highest unaveraged element stress of three regions: `corner` (sharp inside corners), `held_edge` (edges of clamped faces) and `rest`. Linear elasticity has no finite stress at the first two, so only the third settles. `apps/openfea-web/src/stressRegions.ts` draws the line:
+
+- An inside corner is sharp where two named faces of the part turn by more than 20 degrees beyond what their own faceting explains, or, where the model names no faces, where two facets turn by more than 50. A face counts as clamped when it is held in two or more directions.
+- The band around them is 0.4 of the wall thickness, the distance from a weld toe at which the hot-spot method reads the stress of the part. The wall is measured from the line where the two faces meet, straight into the material, and one width holds for the whole line. It is a property of the part: the same on every mesh of a flat-walled part, and 8.3 to 9.5 mm over four meshes of the round shaft below. An element belongs to the band when one of its corners lies in it.
+- Where the elements at a line are larger than its wall is thick, the band reaches further than it should. The record says so (`meshTooCoarse`) when the elements it takes from the rest carry more than the rest does.
+
+Highest stress in MPa at the coarse, medium and fine presets, with the change from medium to fine. All parts are aluminum in quadratic tetrahedra:
+
+| Part (band in mm) | Corner | Held edge | Rest |
+| --- | --- | --- | --- |
+| Bracket sample (7.2) | 46.6, 52.9, 62.6 (15%) | 10.9, 10.7, 11.2 | 27.0, 29.8, 29.0 (2.8%) |
+| L section, 10 mm plates (4) | 43.0 (marked too coarse), 43.6, 59.2 (26%) | 45.5, 45.8, 49.3 | 40.4, 39.6, 39.7 (0.3%) |
+| Shaft shoulder, 30 to 20 mm (8.3 to 9.5) | 79.2, 81.5, 92.8 (12%) | 47.2, 50.8, 50.2 | 62.4, 64.6, 62.5 (3.3%) |
+| Stepped flat bar, 25 MPa nominal (12) | 40.0, 46.0, 55.7 (17%) | 15.5, 18.4, 21.6 | 25.3, 25.4, 25.2 (0.6%) |
+| Clamped bar, 60 MPa by beam theory at the clamp (4 to 8) | none | 65.4, 66.7, 67.5 | 54.2, 55.8, 55.2 (1.0%) |
+| Cantilever sample (9.6) | none | 45.1, 47.2, 48.4 | 37.2, 36.2, 36.5 (0.9%) |
+| Plate held by two bolt holes (3.2) | none | 44.3, 50.5, 50.3 | 31.1, 29.9, 30.8 (3.0%) |
+| L section with a 4 mm fillet (4 to 24) | none | 39.6, 46.3, 48.1 | 63.6, 65.5, 64.9 (0.8%) |
+| Milled pocket, 5 mm walls (2) | 95.9 (marked too coarse), 83.7, 95.3 (12%) | 72.7, 102.9, 114.0 | 71.6, 82.3, 86.9 (5.3%) |
+
+A fourth mesh (`ultra`) moved the rest of six parts by at most 1.1%, the fillet's by 3.0%, the plate's by 4.3% and the bracket's by 9.5%, from 29.0 to 32.0 MPa. On the three presets the bracket's rest is highest on the outer face, 18 to 20 mm from the corner; on `ultra` it is highest 9 mm from the corner, just outside the band. So the last two presets agreeing within 5% bounds the error of the rest loosely, not strictly. `apps/openfea-web/src/state/answerOfSamples.test.ts` repeats the bracket and the cantilever up to `fine`.
+
 ## Local Mesh Sizing
 
 Plan 036 R2.2 sizes chosen STEP faces with gmsh Distance + Threshold fields (size grows from the local size on the face to the preset size at distance (preset − local) / 0.5). Status: the plan 036 development-grade label was lifted on this branch once all four gates below passed (Node and a local headless-Chromium run; the CI `browser-proof` job runs the same browser proof):

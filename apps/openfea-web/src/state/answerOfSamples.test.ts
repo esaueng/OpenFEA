@@ -1,0 +1,76 @@
+// The answers to real solves: samples opened, meshed, solved and checked the way
+// the app does it. Only the message plumbing of the mesh worker is replaced.
+import { describe, expect, test, vi } from "vitest";
+import * as intake from "@openfea/mesh-intake";
+import { coreMeshStatisticsForStudy } from "@openfea/core-adapter";
+import type { MeshConvergenceRecord, MeshQuality, Study } from "@openfea/schema";
+import { generateMesh, loadSampleProject, type SampleModelId } from "../lib/api";
+import { runStaticMeshConvergence } from "../meshConvergence";
+import { analyzeRegionStress, lastMeshesAgree } from "../meshConvergenceAnalysis";
+import { runMeshOperation } from "../workers/meshOperations";
+import type { MeshWorkerPayloads } from "../workers/meshProtocol";
+import { solveRecorded } from "../workers/recordedSolve";
+import { answerFor } from "./answer";
+import { setupFingerprint } from "./runInputs";
+
+vi.stubGlobal("Worker", class {});
+vi.mock("../workers/meshWorkerClient", () => ({
+  meshGeoScriptInWorker: (payload: MeshWorkerPayloads["meshGeoScript"]) => runMeshOperation(intake, { id: "1", operation: "meshGeoScript", payload }, () => {}),
+  cancelMeshWork: () => {}
+}));
+
+type StaticStudy = Extract<Study, { type: "static_stress" }>;
+
+async function openSample(sample: SampleModelId) {
+  const { project, displayModel } = await loadSampleProject(sample, "static_stress");
+  const study = project.studies[0] as StaticStudy;
+  const meshed = async (preset: MeshQuality, from: StaticStudy) => (await generateMesh(from.id, preset, from, displayModel)).study as StaticStudy;
+  const solved = async (from: StaticStudy) => {
+    const outcome = await solveRecorded({ study: from, displayModel, runId: "run" }, {});
+    if (!outcome.ok) throw new Error(outcome.reason);
+    return outcome.result;
+  };
+  return {
+    study,
+    run: async (preset: MeshQuality) => solved(await meshed(preset, study)),
+    check: () => runStaticMeshConvergence({
+      project, study, displayModel, caseId: study.loadCases![0]!.id,
+      prepareMesh: async (preset, isolated) => {
+        const withMesh = await meshed(preset, isolated);
+        const { nodes, elements, totalDofs, freeDofs, representativeElementSizeMm } = coreMeshStatisticsForStudy(withMesh, displayModel);
+        return { study: withMesh, statistics: { nodes, elements, totalDofs, freeDofs, actualMeshSizeMm: representativeElementSizeMm } };
+      },
+      solve: solved
+    }),
+    answer: ({ summary, variants = [] }: Awaited<ReturnType<typeof solved>>, records: MeshConvergenceRecord[] = [], asked: StaticStudy = study) =>
+      answerFor({ project: { ...project, convergenceRecords: records }, study: asked, displayModel, result: { summary, variants, outdatedBy: null } })!,
+    accepting: (reason: string): StaticStudy => ({ ...study, acceptedPoint: { point: "corner", reason, setupFingerprint: setupFingerprint(project, study, displayModel) } })
+  };
+}
+
+describe("the answer to a solved sample", { timeout: 120_000 }, () => {
+  test("a clamped bar probably holds on one mesh, and holds once finer meshes agree", async () => {
+    const bar = await openSample("cantilever");
+    const result = await bar.run("medium");
+    const onOneMesh = bar.answer(result);
+    expect(onOneMesh).toMatchObject({ kind: "probably", sentence: "Safety factor 5.85, asked 2.", openPoints: [], goals: [{ met: true, place: { region: "held_edge" } }] });
+    expect(onOneMesh.next[0]).toEqual({ id: "check_finer_meshes", caseId: "case-default" });
+    // The last step raises the stress at its clamp by 2.5%, less than the accepted 5%.
+    expect(bar.answer(result, [await bar.check()])).toMatchObject({ kind: "yes", openPoints: [] });
+  });
+
+  test("the bracket is undecided because of its sharp corner, until its user accepts it", async () => {
+    const bracket = await openSample("bracket");
+    const result = await bracket.run("medium");
+    const onOneMesh = bracket.answer(result);
+    expect(onOneMesh).toMatchObject({ kind: "undecided", goals: [{ met: true, place: { region: "rest" } }], openPoints: [{ id: "corner", blocks: true }] });
+    expect(onOneMesh.sentence).toMatch(/^Safety factor 9\.\d+ away from the sharp corner, asked 2\.$/);
+
+    // Finer meshes settle the rest of the part and not the corner.
+    const record = await bracket.check();
+    expect(lastMeshesAgree(analyzeRegionStress(record, ["rest"])!)).toBe(true);
+    expect(analyzeRegionStress(record, ["corner"])!.lastChange).toBeGreaterThan(0.1);
+    expect(bracket.answer(result, [record])).toMatchObject({ kind: "undecided", openPoints: [{ id: "corner", blocks: true }] });
+    expect(bracket.answer(result, [record], bracket.accepting("The casting has a fillet there"))).toMatchObject({ kind: "yes", openPoints: [{ blocks: false, acceptedReason: "The casting has a fillet there" }] });
+  });
+});

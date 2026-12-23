@@ -44,6 +44,11 @@ export function runInputsSignature(project: Pick<Project, "customMaterials" | "g
   return signature;
 }
 
+/** Digest of every input of a run but the mesh: what holds for this setup holds on any mesh of it. */
+export function setupFingerprint(project: Pick<Project, "customMaterials" | "geometryFiles" | "studies">, study: Study, displayModel?: Pick<DisplayModel, "coreCloudGeometry"> | null): string {
+  return inputsDigest(runInputsSignature(project, { ...study, meshSettings: { preset: "coarse", status: "not_started" } }, displayModel));
+}
+
 /** Everything the mesher reads from the project, as one comparable string: a mesh fits its study while this stays the same. */
 export function meshInputsSignature(project: Pick<Project, "geometryFiles">, study: Study, displayModel?: Pick<DisplayModel, "coreCloudGeometry"> | null): string {
   const { elementOrder, meshOrder } = study.solverSettings as Record<string, unknown>;

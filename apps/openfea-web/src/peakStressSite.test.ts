@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
-import { solverSurfaceMeshFromModel, type OpenFEAModelJson } from "@openfea/core";
-import { locatePeakStress, peakStressNode } from "./peakStressSite";
+import { extractBoundarySurfaceFacets, solverSurfaceMeshFromModel, type OpenFEAModelJson } from "@openfea/core";
+import { peakStressNode } from "./peakStressSite";
+import { locatePeakStress, mapStressRegions, regionPeaks } from "./stressRegions";
 
 type Vec3 = [number, number, number];
 
@@ -49,7 +50,7 @@ function siteAt(model: OpenFEAModelJson, point: Vec3) {
   const surfaceMesh = solverSurfaceMeshFromModel(model);
   const nodeIndex = surfaceMesh.nodes.findIndex((node) => node.every((value, axis) => value === point[axis]));
   expect(nodeIndex).toBeGreaterThanOrEqual(0);
-  return locatePeakStress(model, surfaceMesh, nodeIndex)!;
+  return locatePeakStress(model, mapStressRegions(model), surfaceMesh, { surfaceNodeIndex: nodeIndex })!;
 }
 
 describe("peak stress node", () => {
@@ -90,5 +91,74 @@ describe("peak stress site", () => {
     const located = siteAt(symmetry, [3, 1, 10]);
     expect(located.site).toBe("elsewhere");
     expect(located.distanceToSupportMm).toBeUndefined();
+  });
+});
+
+describe("stress regions", () => {
+  const isL = (leg: number) => (x: number, _y: number, z: number) => x < leg || z < leg;
+  /** An L with 3 mm legs, held at the top end, in cells of `cell` mm. */
+  const lOf = (cell: number) => {
+    const [side, leg, depth] = [10 / cell, 3 / cell, 2 / cell];
+    const model = voxelModel([side, depth, side], isL(leg), (_x, _y, z) => z === side);
+    return { ...model, nodes: { coordinates: Array.from(model.nodes.coordinates, (value) => value * cell) } };
+  };
+  const middles = (model: OpenFEAModelJson) => {
+    const { connectivity } = model.elementBlocks[0]!;
+    return Array.from({ length: connectivity.length / 4 }, (_, element) => [0, 1, 2].map((axis) =>
+      connectivity.slice(element * 4, element * 4 + 4).reduce((sum, node) => sum + model.nodes.coordinates[node * 3 + axis]! / 4, 0)) as Vec3);
+  };
+  /** Falls off from the corner, less so from the held edge, and is flat in the rest. */
+  const stressIn = (model: OpenFEAModelJson) => middles(model).map(([x, , z]) =>
+    Math.max(100 / (1 + 4 * Math.hypot(x - 3, z - 3)), 60 / (1 + 4 * Math.hypot(Math.min(x, 3 - x), 10 - z)), 10));
+
+  test("the corner, the held edge and the rest each have their own highest stress and place", () => {
+    const model = lOf(1);
+    const { corner, held_edge: heldEdge, rest } = regionPeaks(model, mapStressRegions(model), { stress: stressIn(model) });
+    expect(corner!.stress).toBeGreaterThan(heldEdge!.stress);
+    expect(heldEdge!.stress).toBeGreaterThan(rest!.stress);
+    expect(Math.hypot(corner!.pointMm[0] - 3, corner!.pointMm[2] - 3)).toBeLessThan(1);
+    expect(heldEdge!.pointMm[2]).toBeGreaterThan(9);
+    expect(corner!.meshTooCoarse).toBeUndefined();
+  });
+
+  test("the band belongs to the part: a finer mesh keeps it", () => {
+    for (const cell of [1, 0.5]) {
+      const model = lOf(cell);
+      const regions = regionPeaks(model, mapStressRegions(model), { stress: stressIn(model) });
+      // 0.4 of the 3 mm legs.
+      expect(regions.corner!.bandMm).toBeCloseTo(1.2, 9);
+      expect(regions.held_edge!.bandMm).toBeCloseTo(1.2, 9);
+    }
+  });
+
+  test("says so when the elements at a corner are larger than the wall and take the highest stress from the rest", () => {
+    const thin = voxelModel([10, 2, 10], isL(1), (_x, _y, z) => z === 10);
+    const at = middles(thin).map(([x, , z]) => Math.hypot(x - 1, z - 1));
+    const map = mapStressRegions(thin);
+    expect(regionPeaks(thin, map, { stress: at.map((distance) => 100 / (1 + distance)) }).corner!.meshTooCoarse).toBe(true);
+    expect(regionPeaks(thin, map, { stress: at.map((distance) => 1 + distance) }).corner!.meshTooCoarse).toBeUndefined();
+  });
+
+  test("the lowest safety factor decides where bodies differ in strength", () => {
+    const model = lOf(1);
+    const stress = stressIn(model);
+    const inRest = middles(model).findIndex(([x, , z]) => x > 8 && z < 1);
+    const safetyFactor = stress.map((value, element) => (element === inRest ? 20 : 1000) / value);
+    const { rest } = regionPeaks(model, mapStressRegions(model), { stress, safetyFactor });
+    expect(rest).toMatchObject({ stress: stress[inRest], safetyFactor: safetyFactor[inRest] });
+  });
+
+  test("only two different faces of the part meet in a corner", () => {
+    const facesOf = (nameOf: (normal: Vec3, middle: Vec3) => string) => {
+      const model = lOf(1);
+      const facets = extractBoundarySurfaceFacets(model);
+      const names = facets.map(({ normal, center }) => nameOf(normal as Vec3, center as Vec3));
+      const surfaceSets = [...new Set(names)].map((name) => ({ name, facets: facets.filter((_, index) => names[index] === name).map(({ id }) => id) }));
+      return { ...model, surfaceFacets: facets, surfaceSets } as OpenFEAModelJson;
+    };
+    const hasCorner = (model: OpenFEAModelJson) => regionPeaks(model, mapStressRegions(model), { stress: stressIn(model) }).corner !== undefined;
+    expect(hasCorner(facesOf((normal, middle) => `${normal}:${normal.map((value, axis) => value * middle[axis]!)}`))).toBe(true);
+    // A bore in coarse facets turns as sharply, but it is one face.
+    expect(hasCorner(facesOf(() => "bore"))).toBe(false);
   });
 });

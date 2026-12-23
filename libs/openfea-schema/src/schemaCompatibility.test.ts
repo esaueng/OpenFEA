@@ -1,5 +1,5 @@
-import { expect, test } from "vitest";
-import { ConstraintSchema, DynamicSolverSettingsSchema, LoadSchema } from "./index";
+import { describe, expect, test } from "vitest";
+import { ConstraintSchema, DynamicSolverSettingsSchema, LoadSchema, MeshConvergenceRungSchema, StressRegionsSchema, StudySchema } from "./index";
 
 test("boundary schemas preserve arbitrary parameter records and strip unknown envelope fields", () => {
   const parameters = { value: 500, units: "N", direction: [0, 0, -1], enabled: false, metadata: { source: "user", optional: null } };
@@ -22,4 +22,40 @@ test("dynamic solver defaults retain the saved-project format and omitted option
     integrationMethod: "newmark_average_acceleration",
     loadProfile: "ramp"
   });
+});
+
+describe("what a static study asks of the part", () => {
+  const study = {
+    id: "study-1", projectId: "project-1", name: "Static Stress", type: "static_stress", geometryScope: [], materialAssignments: [], namedSelections: [],
+    contacts: [], constraints: [], loads: [], meshSettings: { preset: "medium", status: "not_started" }, solverSettings: {}, validation: [], runs: []
+  };
+  const goal = { safetyFactor: 3, maxDisplacementMm: 0.1 };
+  const acceptedPoint = { point: "corner", reason: "The casting has a fillet there", setupFingerprint: "120:1a2b3c4d" };
+
+  test("goal and accepted point are kept, and absent where a file has none", () => {
+    expect(StudySchema.parse({ ...study, goal, acceptedPoint })).toMatchObject({ goal, acceptedPoint });
+    expect(StudySchema.parse({ ...study, goal: {} })).toMatchObject({ goal: {} });
+    const older = StudySchema.parse(study);
+    expect(older).not.toHaveProperty("goal");
+    expect(older).not.toHaveProperty("acceptedPoint");
+  });
+
+  test.each([
+    ["a safety factor of zero", { goal: { safetyFactor: 0 } }],
+    ["a limit that is no number", { goal: { maxDisplacementMm: "0.1" } }],
+    ["a point without a reason", { acceptedPoint: { ...acceptedPoint, reason: " " } }],
+    ["a point that does not exist", { acceptedPoint: { ...acceptedPoint, point: "rest" } }]
+  ])("%s reads as absent instead of losing the study", (_name, fields) => {
+    const read = StudySchema.parse({ ...study, ...fields }) as Record<string, unknown>;
+    expect(read.goal).toBeUndefined();
+    expect(read.acceptedPoint).toBeUndefined();
+  });
+});
+
+test("the stress regions of a solve and of a checked mesh are kept, and an unreadable one costs only itself", () => {
+  const regions = { corner: { stress: 62.6, safetyFactor: 4.4, pointMm: [1, 2, 3], bandMm: 4, meshTooCoarse: true }, rest: { stress: 29, pointMm: [9, 2, 3] } };
+  expect(StressRegionsSchema.parse(regions)).toEqual(regions);
+  const rung = { requestedPreset: "fine", status: "failed", skipReason: "no mesh" };
+  expect(MeshConvergenceRungSchema.parse({ ...rung, regions })).toEqual({ ...rung, regions });
+  expect(MeshConvergenceRungSchema.parse({ ...rung, regions: { rest: { stress: -1 } } }).regions).toBeUndefined();
 });

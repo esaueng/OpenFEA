@@ -1,5 +1,6 @@
 import { convergenceDisplacements } from "@openfea/schema";
-import type { MeshConvergenceRecord, MeshConvergenceRung } from "@openfea/schema";
+import type { MeshConvergenceRecord, MeshConvergenceRung, StressRegion } from "@openfea/schema";
+import { moreLoaded } from "./peakStressSite";
 import { formatResultMetric, lengthForUnits, stressForUnits, type UnitSystem } from "./unitDisplay";
 
 export type ConvergenceQuantity = "displacement" | "peak_stress";
@@ -60,6 +61,28 @@ export function analyzeConvergence(record: Pick<MeshConvergenceRecord, "rungs">)
     displacement: analyzeQuantity("displacement", usesMaximum ? "Max displacement" : "Probe displacement", complete[0]?.displacementUnits ?? "mm", complete, displacements ?? []),
     peak_stress: analyzeQuantity("peak_stress", "Peak von Mises stress", complete[0]?.stressUnits ?? "MPa", complete, stresses)
   };
+}
+
+/**
+ * How the highest stress of some regions of the part changes from mesh to mesh.
+ * Null where an earlier version saved the meshes without their regions.
+ */
+export function analyzeRegionStress({ rungs }: Pick<MeshConvergenceRecord, "rungs">, regions: readonly StressRegion[]): ConvergenceAnalysis | null {
+  const complete = rungs.filter((rung) => rung.status === "complete");
+  if (!complete.length || complete.some((rung) => !rung.regions)) return null;
+  const peaks = complete.map((rung) => regions.map((region) => rung.regions![region]).reduce(moreLoaded, undefined));
+  return analyzeQuantity("peak_stress", "Highest stress", complete[0]!.stressUnits ?? "MPa", complete, peaks.flatMap((peak) => peak?.stress ?? []));
+}
+
+/** Whether the last two meshes agree within the accepted distance. */
+export function lastMeshesAgree({ quantity, verdict, lastChange }: ConvergenceAnalysis): boolean {
+  return verdict !== "inconclusive" && lastChange! <= CONVERGED_WITHIN[quantity];
+}
+
+/** How far a value of another mesh is from the one of the finest, relative to it. */
+export function distanceFromFinest({ values }: ConvergenceAnalysis, value: number): number {
+  const finest = values.at(-1)!;
+  return finest === value ? 0 : Math.abs(value - finest) / Math.abs(finest);
 }
 
 function analyzeQuantity(

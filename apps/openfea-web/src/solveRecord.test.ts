@@ -37,6 +37,28 @@ describe("solve record", () => {
     expect(bare.summary.solveRecord).toBeUndefined();
   });
 
+  test("every static case records the highest stress of each region, and the envelope the worst case of each", async () => {
+    const { result } = await solvedSample("static_stress", (study) => {
+      const [load] = study.loads;
+      const pull = { ...load!, id: "pull", parameters: { ...load!.parameters, value: 5000, direction: [1, 0, 0] } };
+      return { ...study, loads: [load!, pull], loadCases: [{ id: "bend", name: "Bend", enabled: true, loadIds: [load!.id] }, { id: "pull", name: "Pull", enabled: true, loadIds: ["pull"] }] } as Study;
+    });
+    const regionsOf = (kind: string) => result.variants!.filter((variant) => variant.kind === kind).map(({ summary }) => summary.solveRecord!.stress!.regions!);
+    const cases = regionsOf("case");
+    expect(cases).toHaveLength(2);
+    for (const regions of cases) {
+      expect(regions.held_edge!.stress).toBeGreaterThan(regions.rest!.stress);
+      expect(regions.held_edge!.bandMm).toBeCloseTo(9.6, 6);
+      expect(regions.corner).toBeUndefined();
+      // The yield strength of the sample's aluminium over the stress.
+      expect(regions.rest!.safetyFactor! * regions.rest!.stress).toBeCloseTo(276, 6);
+    }
+    const [envelope] = regionsOf("envelope");
+    expect(envelope!.held_edge!.stress).toBe(Math.max(...cases.map((regions) => regions.held_edge!.stress)));
+    expect(envelope!.rest!.stress).toBe(Math.max(...cases.map((regions) => regions.rest!.stress)));
+    expect(envelope!.corner).toBeUndefined();
+  });
+
   test("a modal solve records the order it was solved with and its worst mode residual", { timeout: 60000 }, async () => {
     const { result } = await solvedSample("modal_analysis");
     const projected = result.summary.diagnostics?.some((diagnostic) => diagnostic.meshProjection);
