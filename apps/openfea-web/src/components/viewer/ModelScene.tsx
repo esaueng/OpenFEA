@@ -15,7 +15,7 @@ import { PrintLayerOverlay } from "./annotations/printLayers";
 import { SUPPORT_GLYPH_EMPHASIS, SupportGlyph } from "./annotations/supportGlyphs";
 import { type FaceMark, FaceMarks, shapesOnPart } from "./FaceMarks";
 import { modelKindForDisplayModel } from "./model/displayModelBounds";
-import { BEAM_PAYLOAD_CENTER, BEAM_UNDER_PAYLOAD } from "./model/sampleGeometry";
+import { BEAM_PAYLOAD_CENTER, BEAM_UNDER_PAYLOAD, sampleFaceIds } from "./model/sampleGeometry";
 import { BeamPayload, SampleSolid } from "./model/SampleSolids";
 import { HoleOpening } from "./picking/HoleOpening";
 import { holeOpenings } from "./picking/holeOpenings";
@@ -167,7 +167,7 @@ export function ModelScene({
     }
     const modelPoint = viewerPointToModelSpace(event.point, displayModel);
     const at = modelPoint.toArray();
-    const face = faceForModelHit(modelKind, displayModel.faces, modelPoint);
+    const face = faceForModelHit(modelKind, displayModel.faces, modelPoint, sampleFaceIds((event.object as THREE.Mesh).geometry)[event.faceIndex!]);
     if (!face) return null;
     const snap = snaps ? snapResultFromEvent(event, displayModel, face, activeStep) : null;
     return {

@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { describe, expect, test } from "vitest";
 import { type BracketGeometryDescriptor, bracketSolidVolumeMm3 } from "@openfea/mesh-intake";
-import { BRACKET_DISPLAY, BRACKET_DISPLAY_FACES, bracketDisplayPoint, bracketFaceIdAt } from "../../../bracketDisplayGeometry";
+import { BRACKET_DISPLAY, BRACKET_DISPLAY_FACES, bracketDisplayPoint, bracketHoleAt } from "../../../bracketDisplayGeometry";
 import { BRACKET_CORE_CLOUD_GEOMETRY } from "../../../bracketGeometryMigration";
 import { BLOCK_SAMPLE_BOXES, BLOCK_SAMPLE_FACES } from "../../../blockSampleGeometry";
 import { faceTriangles, partFaces } from "../results/solvedFaces";
@@ -63,11 +63,14 @@ describe("bracket display geometry", () => {
     for (const face of BRACKET_DISPLAY_FACES) {
       const normal = new THREE.Vector3(...face.normal);
       const center = new THREE.Vector3(...face.center);
-      expect(bracketFaceIdAt(center)).toBe(face.id);
       // A hole's middle is not on its wall.
-      if (face.surfaceType === "cylindrical") continue;
+      if (face.surfaceType === "cylindrical") {
+        expect(bracketHoleAt(center)).toBe(face.id);
+        continue;
+      }
       const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial());
       const hit = new THREE.Raycaster(center.clone().addScaledVector(normal, 0.1), normal.clone().negate()).intersectObject(mesh)[0];
+      expect(sampleFaceIds(geometry)[hit!.faceIndex!]).toBe(face.id);
       expect(hit?.distance, face.id).toBeCloseTo(0.1, 5);
       expect(hit?.face?.normal.dot(normal), face.id).toBeCloseTo(1, 5);
     }

@@ -86,22 +86,22 @@ const FACE_AREAS: Record<string, number> = {
 const bore = (center: [number, number, number], surfaceAxis: [number, number, number], surfaceRadius: number, surfaceLength: number) =>
   ({ center, normal: surfaceAxis, surfaceType: "cylindrical" as const, surfaceAxis, surfaceRadius, surfaceLength, interiorSurface: true });
 
-/** Selectable faces, each with its centre and its outward normal. All but the holes are flat. */
+/** Selectable faces, each with its centre and its outward normal. All but the holes are flat. Front and back in a label are those of the view cube; an id is older. */
 export const BRACKET_DISPLAY_FACES: DisplayFace[] = ([
   { id: "face-base-left", label: "Base mounting face", color: "#4da3ff", center: bracketDisplayPoint([base.length / 2, midY, 0]), normal: [0, -1, 0], stressValue: 36 },
   { id: "face-load-top", label: "Top load face", color: "#f59e0b", center: bracketDisplayPoint([midX, midY, upright.height]), normal: [0, 1, 0], stressValue: 142 },
   { id: "face-web-front", label: "Brace face", color: "#22c55e", center: bracketDisplayPoint([upright.width + gusset.length / 3, midY - gusset.thickness / 2, base.height + gusset.height / 3]), normal: [0, 0, 1], stressValue: 96 },
   { id: "face-base-bottom", label: "Base top face", color: "#8b949e", center: bracketDisplayPoint([84, midY, base.height]), normal: [0, 1, 0], stressValue: 54 },
   { id: "face-upright-hole", label: "Upright through hole", color: "#4da3ff", ...bore([BRACKET_DISPLAY.uprightHoles[0]!.x, BRACKET_DISPLAY.uprightHoles[0]!.y, 0], [0, 0, 1], BRACKET_DISPLAY.uprightHoles[0]!.radius, 2 * BRACKET_DISPLAY.halfWidth), stressValue: 76 },
-  { id: "face-upright-front", label: "Upright front face", color: BODY_COLOR, center: bracketDisplayPoint([midX, 0, 34]), normal: [0, 0, 1], stressValue: 78 },
+  { id: "face-upright-front", label: "Upright back face", color: BODY_COLOR, center: bracketDisplayPoint([midX, 0, 34]), normal: [0, 0, 1], stressValue: 78 },
   { id: "face-upright-left", label: "Upright outer side", color: BODY_COLOR, center: bracketDisplayPoint([0, midY, (base.height + upright.height) / 2]), normal: [-1, 0, 0], stressValue: 68 },
   { id: "face-upright-right", label: "Upright inner side", color: BODY_COLOR, center: bracketDisplayPoint([upright.width, midY, (base.height + gusset.height + upright.height) / 2]), normal: [1, 0, 0], stressValue: 86 },
-  { id: "face-base-front", label: "Base front face", color: BODY_COLOR, center: bracketDisplayPoint([(upright.width + base.length) / 2, 0, base.height / 2]), normal: [0, 0, 1], stressValue: 52 },
+  { id: "face-base-front", label: "Base back face", color: BODY_COLOR, center: bracketDisplayPoint([(upright.width + base.length) / 2, 0, base.height / 2]), normal: [0, 0, 1], stressValue: 52 },
   { id: "face-base-end", label: "Base end face", color: BODY_COLOR, center: bracketDisplayPoint([base.length, midY, base.height / 2]), normal: [1, 0, 0], stressValue: 44 },
   { id: "face-rib-side", label: "Brace sloped face", color: "#22c55e", center: bracketDisplayPoint([upright.width + gusset.length / 2, midY, base.height + gusset.height / 2]), normal: [gusset.height / ribSlope, gusset.length / ribSlope, 0], stressValue: 92 },
-  { id: "face-web-back", label: "Brace back face", color: "#22c55e", center: bracketDisplayPoint([upright.width + gusset.length / 3, midY + gusset.thickness / 2, base.height + gusset.height / 3]), normal: [0, 0, -1], stressValue: 0 },
-  { id: "face-upright-back", label: "Upright back face", color: BODY_COLOR, center: bracketDisplayPoint([midX, base.width, 34]), normal: [0, 0, -1], stressValue: 0 },
-  { id: "face-base-back", label: "Base back face", color: BODY_COLOR, center: bracketDisplayPoint([(upright.width + base.length) / 2, base.width, base.height / 2]), normal: [0, 0, -1], stressValue: 0 },
+  { id: "face-web-back", label: "Brace front face", color: "#22c55e", center: bracketDisplayPoint([upright.width + gusset.length / 3, midY + gusset.thickness / 2, base.height + gusset.height / 3]), normal: [0, 0, -1], stressValue: 0 },
+  { id: "face-upright-back", label: "Upright front face", color: BODY_COLOR, center: bracketDisplayPoint([midX, base.width, 34]), normal: [0, 0, -1], stressValue: 0 },
+  { id: "face-base-back", label: "Base front face", color: BODY_COLOR, center: bracketDisplayPoint([(upright.width + base.length) / 2, base.width, base.height / 2]), normal: [0, 0, -1], stressValue: 0 },
   { id: "face-base-heel", label: "Base heel face", color: BODY_COLOR, center: bracketDisplayPoint([0, midY, base.height / 2]), normal: [-1, 0, 0], stressValue: 0 },
   ...BRACKET_DISPLAY.baseHoles.map(({ x, z, radius }, index) => ({
     id: `face-base-hole-${index + 1}`, label: `Base hole ${index + 1}`, color: "#4da3ff", stressValue: 0,
@@ -115,30 +115,11 @@ const HOLE_RIM_REACH = 1.65;
 /** The holes of the base are larger, and the faces around them carry loads and supports of their own. */
 const BASE_HOLE_RIM_REACH = 1.15;
 
-/** The bracket face a display-space surface point lies on, or null for a point off the surface. */
-export function bracketFaceIdAt({ x, y, z }: { x: number; y: number; z: number }): string | null {
+/** The hole of the bracket whose wall or rim a point of its surface lies on, in display coordinates. */
+export function bracketHoleAt({ x, y, z }: { x: number; y: number; z: number }): string | null {
   const b = BRACKET_DISPLAY;
-  const on = (value: number, plane: number) => Math.abs(value - plane) <= ON_SURFACE;
-  const onFront = on(z, b.halfWidth);
-  const onBack = on(z, -b.halfWidth);
-  for (const hole of b.uprightHoles) {
-    const distance = Math.hypot(x - hole.x, y - hole.y);
-    if (distance <= hole.radius + ON_SURFACE || ((onFront || onBack) && distance <= hole.radius * HOLE_RIM_REACH)) return "face-upright-hole";
-  }
+  const onSide = Math.abs(Math.abs(z) - b.halfWidth) <= ON_SURFACE;
+  if (b.uprightHoles.some((hole) => Math.hypot(x - hole.x, y - hole.y) <= (onSide ? hole.radius * HOLE_RIM_REACH : hole.radius + ON_SURFACE))) return "face-upright-hole";
   const baseHole = y <= b.baseTopY + ON_SURFACE ? b.baseHoles.findIndex((hole) => Math.hypot(x - hole.x, z - hole.z) <= hole.radius * BASE_HOLE_RIM_REACH) : -1;
-  if (baseHole >= 0) return `face-base-hole-${baseHole + 1}`;
-  if (onFront) return y > b.baseTopY ? "face-upright-front" : "face-base-front";
-  if (onBack) return y > b.baseTopY ? "face-upright-back" : "face-base-back";
-  if (on(y, b.topY)) return "face-load-top";
-  if (on(y, b.bottomY)) return "face-base-left";
-  if (on(x, b.outerX)) return y > b.baseTopY ? "face-upright-left" : "face-base-heel";
-  if (on(x, b.endX)) return "face-base-end";
-  if (Math.abs(z) <= b.ribHalfWidth + ON_SURFACE && y > b.baseTopY + ON_SURFACE && x > b.innerX + ON_SURFACE) {
-    const acrossSlope = (x - b.innerX) / (b.ribEndX - b.innerX) + (y - b.baseTopY) / (b.ribTopY - b.baseTopY);
-    if (acrossSlope >= 1 - ON_SURFACE) return "face-rib-side";
-    return z > 0 ? "face-web-front" : "face-web-back";
-  }
-  if (on(y, b.baseTopY)) return "face-base-bottom";
-  if (on(x, b.innerX)) return "face-upright-right";
-  return null;
+  return baseHole >= 0 ? `face-base-hole-${baseHole + 1}` : null;
 }

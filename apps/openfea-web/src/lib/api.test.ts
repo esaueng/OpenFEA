@@ -318,8 +318,8 @@ describe("api", () => {
       "Fixed end face",
       "End payload mass",
       "Beam top face",
-      "Beam front face",
       "Beam back face",
+      "Beam front face",
       "Beam bottom face",
       "Free end face"
     ]);

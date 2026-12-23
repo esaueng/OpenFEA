@@ -2,11 +2,14 @@ import { bracketDisplayModel } from "@openfea/samples";
 import type { DisplayFace, DisplayModel } from "@openfea/schema";
 import * as THREE from "three";
 import { describe, expect, test } from "vitest";
-import { PAYLOAD_FACE_ID } from "../../blockSampleGeometry";
+import { BLOCK_SAMPLE_FACES, PAYLOAD_FACE_ID } from "../../blockSampleGeometry";
+import { BRACKET_DISPLAY_FACES } from "../../bracketDisplayGeometry";
+import { modelDirectionToViewerSpace } from "../../modelOrientation";
 import { sampleProject } from "../../state/testSupport";
 import type { StepFaceRegistry } from "../../stepFaces";
 import type { UnitSystem } from "../../unitDisplay";
 import { faceNames, faceNameText, nextFace } from "./faceNames";
+import { getViewCubeFaceDescriptors } from "./gizmo/viewCubeLayout";
 import { partFaces } from "./results/solvedFaces";
 
 /** Display units per millimetre. */
@@ -78,6 +81,14 @@ describe("the name of a face", () => {
   test("is the sample's own where it has one", () => {
     const nameOf = faceNames({ displayModel: bracketDisplayModel, part: partFaces("bracket", null), registry: null, unitSystem: "SI" });
     expect(faceNameText(nameOf(bracketDisplayModel.faces.find(({ id }) => id === "face-load-top")!))).toBe("Top load face, 34 × 18 mm");
+  });
+
+  test("of a sample's front and back is that of the view cube", () => {
+    const cube = Object.fromEntries(getViewCubeFaceDescriptors().map(({ label, normal }) => [label, new THREE.Vector3(...normal)]));
+    for (const { label, normal } of [BRACKET_DISPLAY_FACES, ...Object.values(BLOCK_SAMPLE_FACES)].flat()) {
+      const side = / (front|back|left|right) /.exec(label)?.[1];
+      if (side) expect(modelDirectionToViewerSpace(new THREE.Vector3(...normal), bracketDisplayModel).dot(cube[side[0]!.toUpperCase() + side.slice(1)]!), label).toBeCloseTo(1);
+    }
   });
 
   test("gives the area that the payload of the beam rests on, for it is no single face", async () => {
