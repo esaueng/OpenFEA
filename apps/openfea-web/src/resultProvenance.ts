@@ -80,7 +80,7 @@ export function solverMethodLabel(method: string): string {
     case "sparse_static": return "Linear static";
     case "nonlinear_static": return "Nonlinear static, load applied in steps";
     case "shift_invert_buckling": return "Linear buckling eigensolver";
-    case "modal_superposition": return "Mode superposition";
+    case "modal_superposition": return "Superposition of vibration shapes";
     case "mdof_dynamic": return "Linear transient, Newmark average acceleration";
     case "block_shift_invert_modal": return "Block shift-invert eigensolver";
     case "sparse_steady_thermal": return "Steady heat conduction";

@@ -1735,14 +1735,14 @@ describe("run readiness, tier labels and result capture locks", () => {
     const accepted = panel({ blocks: false, acceptedReason: "Real radius 3 mm.", note: "You accepted the sharp corner: Real radius 3 mm." });
     expect(accepted).toContain("You accepted the sharp corner: Real radius 3");
     expect(accepted).toContain("Take it back");
-    expect(panel({ lapsedReason: "Real radius 3 mm." })).toContain("It was accepted for a setup that has changed since: Real radius 3 mm.");
+    expect(panel({ lapsedReason: "Real radius 3 mm." })).toContain("It was accepted for a setup that has changed since: Real radius 3\u00a0mm.");
   });
 
   test("answers whether the result can be trusted: a line that sums up, the open checks, and the passed ones folded", () => {
     const html = renderPanel("results", { resultSummary: solvedSummary({ corner: 48.4, rest: 40 }), answerActions: [{ action: { id: "check_finer_meshes", caseId: "" }, label: "Check with finer meshes" }] });
     const trust = html.match(/<section class="result-part result-trust"[\s\S]*?<\/section>/)![0];
     expect(trust).toContain('<span data-status="check">');
-    expect(trust).toContain("2,880 quadratic tetrahedra (Tet10)");
+    expect(trust).toContain("2,880\u00a0quadratic tetrahedra (Tet10)");
     // Each open line says what to do about it, and each line carries its verdict as text.
     expect(trust).toContain("It has not been checked yet how much the result changes with finer meshes.");
     expect(trust).toContain(">Check with finer meshes</button>");

@@ -7,7 +7,8 @@ import { SOLVER_SETTINGS } from "@openfea/study-core";
 import { deriveStudyForType } from "../../../state/studyCommands";
 import { sampleProject } from "../../../state/testSupport";
 import { SolverSettingsForm } from "./SolverSettingsForm";
-import { timeStepFollowing, type SolverNoteProps } from "./solverNotes";
+import { timeStepFollowing } from "../../../resultQuality";
+import type { SolverNoteProps } from "./solverNotes";
 
 let project: Project;
 let displayModel: DisplayModel;

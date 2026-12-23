@@ -126,7 +126,7 @@ function workOf({ analysis, loadCaseCount = 1, modeCount = 6, timeSteps = 1, fra
 function uncertaintiesOf({ analysis, nodes, part, modeCount }: SolveTimeInput): string[] {
   const uncertainties: string[] = [];
   if (analysis === "thermal") uncertainties.push("Heat runs have not been timed; the estimate is derived from structural ones.");
-  if (analysis === "modal" && modeCount === undefined) uncertainties.push("The number of modes depends on the frequency range.");
+  if (analysis === "modal" && modeCount === undefined) uncertainties.push("The number of shapes depends on the frequency range.");
   if (!part) uncertainties.push("The size of the part is unknown, so its shape is not accounted for.");
   if (analysis !== "thermal" && 3 * nodes > structuralDofBudget(part ?? CUBE)) {
     uncertainties.push("The model may need more memory than the browser has. The run is then refused, or a slower solver takes over.");

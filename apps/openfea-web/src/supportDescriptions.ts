@@ -14,7 +14,7 @@ export const SYMMETRY_SUPPORT_TOLERANCE_NOTE =
   `The face must be flat, with its normal within ${SUPPORT_GEOMETRY_POLICY.symmetryAxisToleranceDegrees}° of the global X, Y or Z axis.`;
 
 export const SYMMETRY_MODAL_NOTE =
-  "In a vibration study a symmetry plane keeps only the modes that are symmetric about it.";
+  "In a vibration study a symmetry plane keeps only the shapes that are symmetric about it.";
 
 /** True when a fixed support holds fewer than all three components. */
 export function isPartialFixedSupport(support: Pick<Constraint, "type" | "parameters">): boolean {

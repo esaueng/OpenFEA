@@ -164,7 +164,7 @@ describe("result quality", () => {
     const coarse = line(at(0.005, 0.005, 4000), "time_step");
     expect(coarse).toMatchObject({ status: "concern", value: "0.05" });
     expect(coarse.detail).toContain("4,000 Hz");
-    expect(coarse.detail).toContain("0.0125 ms");
+    expect(coarse.detail).toContain("Use a step of 0.000012 s or less.");
     // A ramp over 400 periods is followed statically; one over 4 is not.
     expect(line(at(0.005, 0.005, 4000, "ramp"), "time_step")).toMatchObject({ status: "check", detail: expect.stringContaining("400 of its periods") });
     expect(line(at(0.01, 0.01, 40, "ramp"), "time_step").status).toBe("concern");

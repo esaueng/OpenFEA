@@ -140,7 +140,7 @@ interface MeshAffects {
 function meshAffects(summary: ResultSummary): MeshAffects {
   if (isModalResultSummary(summary)) return {
     linearElements: "Linear elements are too stiff in bending, so frequencies read high on a coarse mesh.",
-    quadraticElements: "Quadratic elements follow bending mode shapes well.",
+    quadraticElements: "Quadratic elements follow the shapes of a bending part well.",
     quantity: "stiffness"
   };
   if (isBucklingResultSummary(summary)) return {
@@ -213,13 +213,20 @@ function residualLine(residual: number, kind: SolveRecord["equations"]["residual
   const status = grade(residual, LIMITS.residual);
   return {
     id: "residual",
-    label: modal ? "Largest mode residual" : kind === "backward_error" ? "Solver backward error" : "Solver residual",
+    label: modal ? "Largest residual of a shape" : kind === "backward_error" ? "Solver backward error" : "Solver residual",
     value: residual === 0 ? "0" : residual.toExponential(1),
     status,
     detail: status === "pass"
       ? "The equations are solved far more exactly than the mesh can represent the part."
       : "The equations are not fully solved, so every value carries extra error. Look for thin or barely supported regions, improve the mesh and run again."
   };
+}
+
+/** The longest step that follows a vibration at this frequency, rounded down to two digits. */
+export function timeStepFollowing(frequencyHz: number): number {
+  const longest = 1 / (frequencyHz * STEPS_PER_PERIOD.pass);
+  const digit = 10 ** (Math.floor(Math.log10(longest)) - 1);
+  return Number((Math.floor(longest / digit + 1e-9) * digit).toPrecision(2));
 }
 
 /** A load spread over this many periods of the first mode overshoots its static response by at most 1/(10π), about 3%. */
@@ -231,32 +238,28 @@ function timeStepLine(transient: NonNullable<StructuralResultSummary["transient"
   const steps = period / transient.timeStep;
   const line = {
     id: "time_step" as const,
-    label: "Time steps per first-mode period",
+    label: "Time steps in one vibration",
     value: steps >= 10 ? steps.toFixed(0) : Number(steps.toPrecision(2)).toString()
   };
   const frequency = formatResultMetric(frequencyHz, "Hz");
   if (steps >= STEPS_PER_PERIOD.pass) {
-    return { ...line, status: "pass", detail: `The step follows the first mode (${frequency}). The moments of largest deformation are saved even when they fall between two output times.` };
+    return { ...line, status: "pass", detail: `The step follows the lowest natural frequency (${frequency}). The moments of largest deformation are saved even when they fall between two output times.` };
   }
-  const needed = formatDurationSeconds(period / STEPS_PER_PERIOD.pass);
+  const needed = formatResultMetric(timeStepFollowing(frequencyHz), "s");
   const periodsUnderLoad = (transient.endTime - transient.startTime) / period;
   // Every profile but the step spreads its load over the whole run.
   if (loadProfile !== undefined && loadProfile !== "step" && periodsUnderLoad >= SLOW_LOAD_PERIODS) {
     return {
       ...line,
       status: "check",
-      detail: `The step is too long to follow the first mode (${frequency}). The load is spread over ${Math.round(periodsUnderLoad).toLocaleString()} of its periods, so the part follows it almost as it would a static load and little vibration is missed. For a sudden load or impact use ${needed} or less.`
+      detail: `The step is too long to follow the lowest natural frequency (${frequency}). The load is spread over ${Math.round(periodsUnderLoad).toLocaleString()} of its periods, so the part follows it almost as it would a static load and little vibration is missed. For a sudden load or impact use ${needed} or less.`
     };
   }
   return {
     ...line,
     status: steps >= STEPS_PER_PERIOD.check ? "check" : "concern",
-    detail: `The first mode is ${frequency}. Steps longer than ${needed} (a twentieth of its period) do not follow the vibration, so peak stress and displacement can be wrong. Use a step of ${needed} or less.`
+    detail: `The lowest natural frequency is ${frequency}. Steps longer than ${needed}, a twentieth of one vibration, do not follow the vibration, so peak stress and displacement can be wrong. Use a step of ${needed} or less.`
   };
-}
-
-function formatDurationSeconds(seconds: number): string {
-  return seconds < 0.01 ? `${formatResultNumber(seconds * 1000)} ms` : `${formatResultNumber(seconds)} s`;
 }
 
 function stressJump({ nodalAverageAtPeak, elementPeak }: NonNullable<SolveRecord["stress"]>): number | undefined {
@@ -348,10 +351,10 @@ function loadNoteLines({ diagnostics = [] }: ResultSummary): QualityLine[] {
 function modesLine(requested: number, converged: number): QualityLine {
   return {
     id: "modes",
-    label: "Modes found",
+    label: "Shapes found",
     value: `${converged} of ${requested}`,
     status: converged >= requested ? "pass" : "concern",
-    detail: converged >= requested ? "Every requested mode converged." : "Some requested modes did not converge and are missing. Request fewer modes or improve the mesh."
+    detail: converged >= requested ? "Every shape that was asked for was found." : "Some of the shapes that were asked for did not converge and are missing. Ask for fewer shapes or improve the mesh."
   };
 }
 
@@ -421,7 +424,7 @@ function effectiveMassLine(participation: ModalMassParticipation): QualityLine {
     value: MODAL_DIRECTIONS.map((direction, index) => `${direction} ${massShareText(captured[index]!)}`).join(", "),
     status: low.length ? "check" : "pass",
     detail: low.length
-      ? `Below 90% of the mass free to move in ${joinWords(low)}. A response to base motion or loads in ${low.length === 1 ? "that direction" : "those directions"} needs more modes.`
+      ? `Below 90% of the mass free to move in ${joinWords(low)}. A response to base motion or loads in ${low.length === 1 ? "that direction" : "those directions"} needs more shapes.`
       : "At least 90% of the mass free to move in every direction, enough to represent the response to base motion."
   };
 }

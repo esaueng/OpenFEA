@@ -43,6 +43,31 @@ describe("the Results panel of the other analyses", () => {
     expect(panelOf(asked).text).not.toMatch(/Likely to fail|Unlikely to yield|Low margin|Buckling margin|carry less than 90%|Mesh convergence/);
   });
 
+  test.each([
+    [{ kind: "local_estimate", solver: "opencae-local-heuristic" }, "Estimate, not FEA"],
+    [{ kind: "local_estimate", solver: "opencae-core-preview-sdof", meshSource: "structured_block_proxy", resultSource: "computed_preview" }, "Preview (coarse proxy)"],
+    [{ kind: "analytical_benchmark", solver: "analytical" }, "Analytical benchmark"]
+  ])("$kind of $solver: the list of checks says only what it is, and what was warned of", (origin, label) => {
+    const warned = { id: "partial-convergence", severity: "warning", source: "solver", message: "Two shapes are missing.", suggestedActions: [] };
+    for (const [, asked] of RUNS) {
+      const estimate: AskedRun = { ...asked, other: undefined, change: (summary) => { summary.provenance = { solverVersion: "0.1.0", meshSource: "actual_volume_mesh", resultSource: "computed", units: "mm-N-s-MPa", ...origin }; summary.diagnostics = [warned]; } };
+      const { answer, study, displayModel, project, html, text } = panelOf(estimate);
+      const trust = trustOf({ answer, study, displayModel, unitSystem: project.unitSystem, summary: summaryOf(estimate.run, estimate.change) });
+      expect(trust).toMatchObject({ status: "concern", headline: "1 concern, 1 item to check", lines: [{ id: "source", value: label, status: "concern" }, { id: "partly_solved", status: "check", detail: warned.message }] });
+      expect(trust.lines).toHaveLength(2);
+      expect([...html.matchAll(/data-check="([^"]+)"/g)].map(([, id]) => id)).toEqual(["source", "partly_solved"]);
+      expect(text).toContain(trust.lines[0]!.detail);
+      expect(text).not.toMatch(/checks? passed|Nothing open/);
+    }
+  });
+
+  test("a step that is too long is named with the same number and unit in the text and on the button, and the text keeps them on one line", () => {
+    const { answer, html } = panelOf({ run: "dynamic5", other: "dynamic", goal: { maxDisplacementMm: 20 }, change: (summary) => { summary.transient.timeStep = 0.25 / summary.solveRecord.fundamentalFrequencyHz; } });
+    expect(answer.buttons[0]!.label).toBe("Run with steps of 0.0016 s");
+    expect(html).toContain("Use a step of 0.0016\u00a0s or less.");
+    expect(html).toMatch(/<small>At [\d.]+\u00a0s<\/small>/);
+  });
+
   test("with nothing asked it says so, and offers to ask", () => {
     const { text } = panelOf({ run: "modal5", other: "modal" });
     expect(text).toContain("Nothing is asked of the part, so there is no yes or no.");

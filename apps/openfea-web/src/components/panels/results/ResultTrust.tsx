@@ -2,7 +2,7 @@ import { AlertTriangle, ChevronDown, CircleAlert, CircleCheck, Contrast, Info } 
 import type { AnswerButton } from "../../../state/answerActions";
 import { TRUST_LABELS, TRUST_ORDER, type Trust, type TrustLine, type TrustStatus } from "../../../state/trust";
 import type { SheetTab } from "../../../state/workspaceState";
-import { displayUnitText } from "../../../unitDisplay";
+import { unbrokenText } from "../../../unitDisplay";
 import { SectionTitle } from "../PanelChrome";
 
 /** The checks that a table under the part tells more about. */
@@ -60,11 +60,11 @@ function TrustList({ lines, onAction, onOpenSheet }: { lines: readonly TrustLine
               <summary>
                 <Icon size={15} role="img" aria-label={TRUST_LABELS[line.status]} />
                 <span>{line.label}</span>
-                <strong>{displayUnitText(line.value)}</strong>
+                <strong>{unbrokenText(line.value)}</strong>
                 <ChevronDown size={15} aria-hidden="true" />
               </summary>
-              <p>{displayUnitText(line.detail)}</p>
-              {line.button && onAction ? <button className="text-button" type="button" onClick={() => onAction(line.button!.action)}>{line.button.label}</button> : null}
+              <p>{unbrokenText(line.detail)}</p>
+              {line.button && onAction ? <button className="text-button" type="button" onClick={() => onAction(line.button!.action)}>{unbrokenText(line.button.label)}</button> : null}
               {table && onOpenSheet ? <button className="text-button" type="button" onClick={() => onOpenSheet(table.tab)}>{table.label}</button> : null}
             </details>
           </li>

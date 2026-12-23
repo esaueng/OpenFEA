@@ -441,3 +441,6 @@ export function densityForUnits(value: number, units: string, unitSystem: UnitSy
 export function displayUnitText(text: string): string {
   return text.replace(/\^(-?)([0-9])/g, (_, sign: string, digit: string) => `${sign ? "⁻" : ""}${"⁰¹²³⁴⁵⁶⁷⁸⁹"[Number(digit)]}`);
 }
+
+/** The same for running text, where a number keeps its unit when the line breaks. */
+export const unbrokenText = (text: string) => displayUnitText(text).replace(/(\d) (?=\S)/g, "$1\u00a0");

@@ -4,7 +4,7 @@ import type { GoalState, OpenPoint } from "../../../state/answer";
 import { ACCEPT_FORM_ID } from "../../../state/answerActions";
 import { isAnalysisAnswer, staticAnswerOf, type StudyAnswer } from "../../../state/answerRule";
 import { GOAL_STATE_WORDS, POINT_TITLES, goalLinesOf, pointDetails, pointStateText, reasonsOf, type GoalLine } from "../../../state/answerWords";
-import { displayUnitText } from "../../../unitDisplay";
+import { unbrokenText } from "../../../unitDisplay";
 import { SectionTitle } from "../PanelChrome";
 import type { RightPanelProps } from "../RightPanelProps";
 
@@ -37,7 +37,7 @@ export function GoalFindings({ answer, onStepSelect, onShowPlace, onAcceptPoint,
           </table>
         ) : <SectionTitle>Goal</SectionTitle>}
         {children}
-        {(failsFirst ? [`${answer.sentence} ${answer.line}`] : reasonsOf(answer)).filter((reason) => reason !== meshes).map((reason) => <p className="muted" key={reason}>{displayUnitText(reason)}</p>)}
+        {(failsFirst ? [`${answer.sentence} ${answer.line}`] : reasonsOf(answer)).filter((reason) => reason !== meshes).map((reason) => <p className="muted" key={reason}>{unbrokenText(reason)}</p>)}
         {isUnasked ? <p className="muted">Nothing is asked of the part, so there is no yes or no.</p> : null}
         <button className="text-button" type="button" onClick={() => onStepSelect("goal")}>{Object.keys(answer.goal).length === 0 ? "Set a goal" : answer.isStartingGoal ? "Set your own goal" : "Change the goal"}</button>
       </section>
@@ -69,11 +69,11 @@ function GoalRow({ goal: { asked, found, state, place, where }, onShowPlace }: {
   return (
     <tr data-state={state}>
       <th scope="row">
-        {displayUnitText(asked)}
-        {where || inCase ? <small>{[where, inCase].filter(Boolean).join(", ")}</small> : null}
+        {unbrokenText(asked)}
+        {where || inCase ? <small>{unbrokenText([where, inCase].filter(Boolean).join(", "))}</small> : null}
         {place.pointMm ? <button className="text-button" type="button" onClick={() => onShowPlace?.(place)}>Show where</button> : null}
       </th>
-      <td>{displayUnitText(found)}</td>
+      <td>{unbrokenText(found)}</td>
       <td><GoalMark state={state} /></td>
     </tr>
   );
@@ -98,8 +98,8 @@ function OpenPointBlock({ point, decides, state, canAccept, onOpenCheck, onRepla
         <SectionTitle>{POINT_TITLES[id]}</SectionTitle>
         <span data-status={decides ? "check" : undefined}>{state}</span>
       </div>
-      <p>{displayUnitText(note)}</p>
-      {pointDetails(point).map((detail) => <p className="muted" key={detail}>{displayUnitText(detail)}</p>)}
+      <p>{unbrokenText(note)}</p>
+      {pointDetails(point).map((detail) => <p className="muted" key={detail}>{unbrokenText(detail)}</p>)}
       <div className="open-point-actions">
         {onOpenCheck ? <button className="text-button" type="button" onClick={onOpenCheck}>See how far it reaches</button> : null}
         {blocks && id === "corner" ? <button className="text-button" type="button" onClick={onReplacePart}>Use a part with fillets</button> : null}

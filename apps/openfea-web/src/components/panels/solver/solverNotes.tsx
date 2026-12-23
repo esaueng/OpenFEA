@@ -2,7 +2,7 @@ import type { ComponentType } from "react";
 import type { DisplayModel, DynamicSolverSettings, HarmonicSolverSettings, MeshConnection, Project, Study, StudyType, SupportedStudyType } from "@openfea/schema";
 import { isNonlinearStudy, openingContacts, solverSettingsDefinition, storedFrames, yields, type NumberSetting, type SolverSettingKey } from "@openfea/study-core";
 import { scaledLoads } from "../../../resultAssessment";
-import { SLOW_LOAD_PERIODS, STEPS_PER_PERIOD } from "../../../resultQuality";
+import { SLOW_LOAD_PERIODS, STEPS_PER_PERIOD, timeStepFollowing } from "../../../resultQuality";
 import { effectiveAssignedMaterial } from "../../../safetyFactorBasis";
 import type { NaturalFrequencies } from "../../../state/naturalFrequencies";
 import type { SolverSettingsPatch } from "../../../state/solverSettings";
@@ -46,13 +46,6 @@ function DampingNote({ study, onChange }: SolverNoteProps) {
       This damping was measured on the part
     </label>
   );
-}
-
-/** The longest step that follows a vibration at this frequency, rounded down to two digits. */
-export function timeStepFollowing(frequencyHz: number): number {
-  const longest = 1 / (frequencyHz * STEPS_PER_PERIOD.pass);
-  const digit = 10 ** (Math.floor(Math.log10(longest)) - 1);
-  return Number((Math.floor(longest / digit + 1e-9) * digit).toPrecision(2));
 }
 
 function TimeStepNote({ study, project, naturalFrequencies, onChange, onOpenStudyOfType }: SolverNoteProps) {
@@ -165,7 +158,7 @@ function ModalStudyButton({ project, onOpenStudyOfType }: Pick<SolverNoteProps, 
 function LoadFactorNote({ study }: SolverNoteProps) {
   return (
     <div className="solver-note">
-      <p>Each mode has a load factor: how many times larger {scaledLoads(study)} would have to be, all at the same time, for the part to buckle in that shape. At 3 it buckles under three times your loads, below 1 before they are reached. The lowest factor decides.</p>
+      <p>Each shape has a load factor: how many times larger {scaledLoads(study)} would have to be, all at the same time, for the part to buckle in it. At 3 it buckles under three times your loads, below 1 before they are reached. The lowest factor decides.</p>
       <p>The calculation assumes that the part is perfectly shaped and stays elastic until then. Real parts are slightly bent and may yield first, so they buckle at a lower load. Keep a margin.</p>
     </div>
   );
