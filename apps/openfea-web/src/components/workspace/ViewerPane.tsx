@@ -87,6 +87,7 @@ function viewerData({ select, playback: player }: Workspace) {
       resultPeaks: select.resultPeaks(state),
       resultPeakLocations: data && isStructuralResultSummary(data.summary) ? data.summary.peakLocations : undefined,
       resultMarks: exports.marks,
+      notJudgedWithin: select.notJudgedWithin(state),
       safetyFactorBasis: isStructuralStudy(studyOf(state)) ? select.safetyFactorBasis(state) : undefined,
       assignedFaceTints: select.assignedFaceTints(state),
       resultPlaybackBufferCache: packed,

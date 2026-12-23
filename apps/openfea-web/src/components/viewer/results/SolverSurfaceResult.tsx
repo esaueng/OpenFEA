@@ -4,18 +4,20 @@ import { type RefObject, useContext, useEffect, useLayoutEffect, useMemo } from 
 import type { SolverSurfaceMesh } from "../../../projectFile";
 import type { SurfaceDeformation } from "../../../resultDeformation";
 import type { PackedPreparedPlaybackCache } from "../../../resultPlaybackCache";
+import type { LeftOutWithin } from "../../../state/answer";
 import type { ResultMode, ResultPlaybackFrameController } from "../../../workspaceViewTypes";
 import { resultColorScaleForField } from "../legend/legendMath";
 import { type FaceMark, FaceMarks, shapesOnResult } from "../FaceMarks";
 import { ResultColorScaleContext, StressComponentContext, useSceneColors } from "../viewerContexts";
 import type { ModelPickHandlers } from "../viewerTypes";
-import { applyResultColorScale } from "./resultMaterials";
+import { applyResultColorScale, HATCH_SPACING } from "./resultMaterials";
 import type { ResultSurfaceMesh } from "./ResultSurfaceMesh";
 import { packedSurfaceScalarSlot, ResultSurfaceView } from "./resultSurfaceView";
 import type { SolvedFaces } from "./solvedFaces";
 
 const ignoreRaycast = () => null;
 const NO_MARKS: readonly FaceMark[] = [];
+const NOTHING_LEFT_OUT: LeftOutWithin = {};
 
 /**
  * Contours on the solver surface mesh. Paused and playing draw through the same buffers and
@@ -36,7 +38,8 @@ export function SolverSurfaceResult({
   followsPointer = false,
   solved = null,
   marks = NO_MARKS,
-  through = NO_MARKS
+  through = NO_MARKS,
+  notJudgedWithin = NOTHING_LEFT_OUT
 }: {
   surfaceMesh: SolverSurfaceMesh;
   scalarField: ResultField;
@@ -57,8 +60,10 @@ export function SolverSurfaceResult({
   marks?: readonly FaceMark[];
   /** Faces to show through the part. */
   through?: readonly FaceMark[];
+  notJudgedWithin?: LeftOutWithin;
 }) {
   const invalidate = useThree((state) => state.invalidate);
+  const pixelRatio = useThree((state) => state.viewport.dpr);
   const stressComponent = useContext(StressComponentContext);
   const contextColorScale = useContext(ResultColorScaleContext);
   const colorScale = useMemo(
@@ -86,6 +91,12 @@ export function SolverSurfaceResult({
     applyResultColorScale(view.uniforms, colorScale);
     invalidate();
   }, [colorScale, invalidate, view]);
+
+  useLayoutEffect(() => {
+    view.hatchWithin(notJudgedWithin);
+    view.uniforms.hatchSpacing.value = HATCH_SPACING * pixelRatio;
+    invalidate();
+  }, [invalidate, notJudgedWithin, pixelRatio, view]);
 
   useLayoutEffect(() => {
     if (packedController) return;

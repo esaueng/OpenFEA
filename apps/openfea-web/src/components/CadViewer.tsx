@@ -35,6 +35,7 @@ import type { ResultSurfaceMesh } from "./viewer/results/ResultSurfaceMesh";
 import { SolverSurfaceResult } from "./viewer/results/SolverSurfaceResult";
 import { solverSurfaceDisplayFootprint } from "./viewer/results/surfaceFootprint";
 import { partFaces, solvedFaces } from "./viewer/results/solvedFaces";
+import { NotJudgedLabels, placesNotJudged } from "./viewer/results/notJudged";
 import { HeldRim } from "./viewer/results/surfaceMarks";
 import { VolumeSectionCap } from "./viewer/results/VolumeSectionCap";
 import { ResultPeakCallout, resultPeakLocationForMode, SurfaceResultProbeMarkers } from "./viewer/results/surfaceProbes";
@@ -223,6 +224,7 @@ export function CadViewer(props: CadViewerProps) {
     return [{ faceIds, kind: "through" }];
   }, [highlightedObjectId, meshViewSurface, resultShown, shownFaceId, stepFaces]);
   const peakLocation = resultPeakLocationForMode(props.resultPeakLocations, props.resultMode, stressComponent);
+  const notJudged = props.surfaceMesh ? placesNotJudged(props.notJudgedWithin, props.surfaceMesh) : [];
   const resultMarks = (props.resultMarks ?? []).filter(({ resultMode }) => resultMode === props.resultMode);
   const peakCallouts = [
     { id: "peak", location: peakLocation, label: resultMarks.some(({ location }) => location.surfaceNodeIndex === peakLocation?.surfaceNodeIndex) ? undefined : props.resultPeaks?.[props.resultMode] },
@@ -329,7 +331,9 @@ export function CadViewer(props: CadViewerProps) {
                   solved={facesOnSurface}
                   marks={marks}
                   through={through}
+                  notJudgedWithin={props.notJudgedWithin}
                 />
+                <NotJudgedLabels places={notJudged} surface={resultSurface} surfaceMesh={props.surfaceMesh!} />
                 {props.supportMarkers.map((marker) => (
                   <HeldRim key={marker.id} marker={marker} faces={props.displayModel.faces} solved={facesOnSurface} surface={resultSurface} surfaceMesh={props.surfaceMesh!} displayToSurface={displayToSurface} scale={markerScale} compact={compactViewer} onOpen={() => props.onOpenEntry("support", marker.id)} />
                 ))}
@@ -488,6 +492,7 @@ export function CadViewer(props: CadViewerProps) {
           deformationLabel={legendDeformationLabel(deformation, props.resultMode, props.stressExaggeration)}
           peakLabel={props.resultPeaks?.[props.resultMode]}
           safetyFactorBasis={props.safetyFactorBasis}
+          notJudged={notJudged}
           scaleControls={props.colorScaleControl && props.onColorScaleChange && props.onScaleEnd ? {
             control: props.colorScaleControl,
             busy: props.captureBusy === true,
