@@ -166,18 +166,24 @@ function isCornerGizmoViewRequest(viewRequest: GizmoViewRequest): viewRequest is
 }
 
 export function applyViewerCameraPose(camera: THREE.Camera, controls: ViewerOrbitControls | null, pose: ViewerCameraResetPose) {
+  // What is left of a turn that still runs out would be added to the new pose.
+  if (controls) updateAtOnce(controls);
   camera.position.copy(pose.position);
   camera.up.copy(pose.up);
   camera.lookAt(pose.target);
   camera.updateMatrixWorld();
   if (camera instanceof THREE.PerspectiveCamera || camera instanceof THREE.OrthographicCamera) camera.updateProjectionMatrix();
   if (controls) {
-    const previousDamping = controls.enableDamping;
-    controls.enableDamping = false;
     controls.target.copy(pose.target);
-    controls.update();
-    controls.enableDamping = previousDamping;
+    updateAtOnce(controls);
   }
+}
+
+function updateAtOnce(controls: ViewerOrbitControls): void {
+  const previousDamping = controls.enableDamping;
+  controls.enableDamping = false;
+  controls.update();
+  controls.enableDamping = previousDamping;
 }
 
 export function gizmoViewTargetToRequest(target: GizmoViewTarget): GizmoViewRequest {
