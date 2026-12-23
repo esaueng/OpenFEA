@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { validateStudy } from "@openfea/study-core";
 import { StudySchema, type DisplayModel, type Project, type Study } from "@openfea/schema";
-import { MESH_BUILT_ON_RUN_NOTE, blockingReadinessItems, geometryBlockers, readinessForStudy, readinessItemText, studyHasGeneratedMesh } from "./runReadiness";
+import { MESH_BUILT_ON_RUN_NOTE, blockingReadinessItems, geometryBlockers, readinessForStudy, readinessItemText, studyDiagnostics, studyHasGeneratedMesh } from "./runReadiness";
 
 const readyStaticStudy: Study = {
   id: "study-1",
@@ -141,6 +141,15 @@ describe("run readiness", () => {
       const study: Study = { ...readyStaticStudy, loads: [{ ...readyStaticStudy.loads[0]!, parameters: { ...readyStaticStudy.loads[0]!.parameters, value } }] };
       expect(itemFor(study, "Load added")?.done).toBe(false);
     }
+  });
+
+  test("each gap says what is missing, where it is closed and for which load", () => {
+    const [load] = readyStaticStudy.loads;
+    const { value: _value, ...parameters } = load!.parameters;
+    expect(studyDiagnostics({ ...readyStaticStudy, materialAssignments: [], loads: [{ ...load!, parameters }] } as Study)).toMatchObject([
+      { step: "material", missing: "material" },
+      { step: "loads", missing: "size", entryId: load!.id, message: "Load load-1 has no force yet." }
+    ]);
   });
 
   test("nothing is ready without an open study", () => {
