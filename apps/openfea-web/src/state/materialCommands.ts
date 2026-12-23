@@ -1,7 +1,21 @@
-import { assertCompatibleManufacturingProcess, bodyIdFromElementBlockName, bodyLabelForId, resolveMaterial } from "@openfea/materials";
+import { assertCompatibleManufacturingProcess, bodyIdFromElementBlockName, bodyLabelForId, manufacturingParametersForAssignment, materialAssignmentForBody, resolveMaterial } from "@openfea/materials";
 import type { CustomMaterial, Study } from "@openfea/schema";
 import { meshSettingsWithoutMesh } from "../meshLocalSizing";
 import type { StudyEdit } from "./studyEdit";
+
+/** What most parts are made of: three metals and a printed plastic. */
+export const USUAL_MATERIALS = ["mat-steel", "mat-aluminum-6061", "mat-stainless-304", "mat-pla"] as const;
+
+/** Assigns a material, made the usual way, to every body that has none. */
+export function giveMaterialInStudy(study: Study, materialId: string, bodyIds: readonly string[] = []): StudyEdit | null {
+  const parameters = { ...manufacturingParametersForAssignment(resolveMaterial(materialId, [])) };
+  if (!study.materialAssignments.length) return assignMaterialInStudy(study, { materialId, parameters });
+  const bare = bodyIds.filter((bodyId) => !materialAssignmentForBody(study.materialAssignments, bodyId));
+  return bare.reduce<StudyEdit | null>((done, bodyId) => {
+    const next = assignMaterialInStudy(done?.study ?? study, { materialId, parameters, bodyId });
+    return { ...next, message: done ? `${done.message} ${next.message}` : next.message };
+  }, null);
+}
 
 /** Assigns a material to the whole model, or to one body of a multi-body model. */
 export function assignMaterialInStudy(

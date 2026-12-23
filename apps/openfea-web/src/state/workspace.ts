@@ -22,6 +22,7 @@ import type { WorkspaceRuntime } from "./runtime";
 import { createSelectionActions } from "./selectionActions";
 import { defaultWorkspaceServices, type WorkspaceServices } from "./services";
 import { listenForShortcuts, readOutlineDocked, readSingleKeyShortcuts, rememberOutlineDocked, rememberSingleKeyShortcuts } from "./shortcuts";
+import { watchSetup } from "./setupCheck";
 import { watchStepModel } from "./stepModel";
 import { createStorageRecovery, defaultRecoveryServices, type RecoveryServices } from "./storageRecovery";
 import { useStore } from "./store";
@@ -129,6 +130,7 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
       const stops = [
         persistence.start(),
         watchStepModel(runtime),
+        watchSetup(runtime),
         results.start(),
         playback.start(),
         exports.start(),

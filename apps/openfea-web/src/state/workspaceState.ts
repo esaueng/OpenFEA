@@ -8,6 +8,7 @@ import type { SampleAnalysisType, SampleModelId } from "../lib/api";
 import type { WasmMeshPhaseProgress } from "../lib/wasmMeshing";
 import type { LoadDirectionChoice, LoadType, PayloadLoadMetadata } from "../loadPreview";
 import type { ModelBody } from "../modelBodies";
+import type { SetupFindings } from "../setupFindings";
 import type { RotationAxis } from "../modelOrientation";
 import { faceSelectionLookup, selectionFaceIds } from "../namedSelections";
 import type { SelectedResultExportFormat } from "../report/selectedResultExport";
@@ -118,6 +119,14 @@ export interface StudyFailure {
   message: string;
   /** The section where it can be put right. */
   step?: StepId;
+  /** The run stopped because something was free to move. */
+  isFreeToMove?: boolean;
+}
+
+/** What the faces of the part say about the setup of the open study. */
+export interface SetupState {
+  isChecking: boolean;
+  findings: SetupFindings | null;
 }
 
 export interface RunState {
@@ -172,6 +181,8 @@ export interface ImportState {
   /** The file that is being read on the start page: a part for a new project, or a project. */
   startingFrom: { kind: "part" | "project"; name: string } | null;
   repairing: boolean;
+  /** Whether a part that was just read has its real size. Asked until it is answered or something is set up. */
+  sizeQuestion: "asked" | "wrong" | null;
   /** A change that waits for confirmation because work would be lost. */
   pendingReplacement: PendingReplacement | null;
 }
@@ -220,6 +231,7 @@ export interface WorkspaceState {
   playback: PlaybackState;
   run: RunState;
   mesh: MeshState;
+  setup: SetupState;
   exports: ExportState;
   imports: ImportState;
   messages: MessageState;
@@ -284,6 +296,7 @@ export function initialWorkspaceState(seed: WorkspaceSeed = {}): WorkspaceState 
     playback: slice({ frameIndex: 0, framePosition: 0, ordinalPosition: 0, playing: false, fps: 12, reverseLoop: false, cache: { status: "idle" } }, seed.playback),
     run: slice(IDLE_RUN, seed.run),
     mesh: slice(IDLE_MESH, seed.mesh),
+    setup: slice({ isChecking: false, findings: null }, seed.setup),
     exports: slice({
       capturing: false,
       marks: [],
@@ -292,7 +305,7 @@ export function initialWorkspaceState(seed: WorkspaceSeed = {}): WorkspaceState 
       html: { busy: false, error: null },
       data: { busy: null, error: null }
     }, seed.exports),
-    imports: slice({ active: null, startingFrom: null, repairing: false, pendingReplacement: null }, seed.imports),
+    imports: slice({ active: null, startingFrom: null, repairing: false, sizeQuestion: null, pendingReplacement: null }, seed.imports),
     messages: slice({ status: "Ready", logs: [{ message: "Ready | Local Mode", at: Date.now() }] }, seed.messages),
     notices: slice({ importError: null, failed: null, openNote: null, startError: null, readyRunId: null, dismissedKey: null }, seed.notices),
     storage: slice({ preference: null, recoveryNeeded: false, backupBusy: false, saveFailed: false }, seed.storage),
@@ -335,6 +348,7 @@ export function settleWorkspace(previous: WorkspaceState, next: WorkspaceState):
     state = settleResultCurrency(state);
   }
   state = settleFailures(previous, state);
+  if (state.imports.sizeQuestion && isSetUp(state)) state = patchSlice(state, "imports", { sizeQuestion: null });
   const study = studyOf(state);
   const previousStudy = studyOf(previous);
   const switchedStudy = study?.id !== previousStudy?.id;
@@ -352,6 +366,11 @@ export function settleWorkspace(previous: WorkspaceState, next: WorkspaceState):
   if (state.navigation.activeStep === "results" && state.notices.readyRunId) state = { ...state, notices: { ...state.notices, readyRunId: null } };
   if (state.navigation.activeStep !== "results" && state.playback.playing) state = { ...state, playback: { ...state.playback, playing: false } };
   return state;
+}
+
+/** Whoever goes on with a part takes its size for right. */
+function isSetUp({ document: { project } }: WorkspaceState): boolean {
+  return !project || project.studies.some(({ materialAssignments, constraints, loads }) => materialAssignments.length || constraints.length || loads.length);
 }
 
 /** Why a run or mesh failed is about the study as it was. An edit may have put it right. */

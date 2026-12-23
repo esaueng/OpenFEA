@@ -1,13 +1,25 @@
+import { resolveMaterial } from "@openfea/materials";
 import type { Study } from "@openfea/schema";
 import { nearestSurfacePoint } from "../meshConvergence";
+import { loadDisplayLabels, supportDisplayLabels } from "../supportLabels";
 import { formatLength, type UnitSystem } from "../unitDisplay";
 import type { AnswerAction, AnswerPlace } from "./answer";
 import { finerMeshSizing } from "./meshCommands";
+import type { EntryKind } from "./outline";
 import { stepLabel, type StepId } from "./steps";
 import type { Workspace } from "./workspace";
-import { sessionOf, studyOf, withMessage } from "./workspaceState";
+import { patchSlice, sessionOf, studyOf, withMessage } from "./workspaceState";
 
-export type StripAction = AnswerAction | { id: "stop" };
+export type StripAction =
+  | AnswerAction
+  | { id: "stop" }
+  | { id: "size_is_right"; label: string }
+  | { id: "size_is_wrong" }
+  | { id: "give_material"; materialId: string }
+  | { id: "all_materials" }
+  | { id: "take_over"; study: Study }
+  | { id: "open_entry"; kind: EntryKind; entryId: string }
+  | { id: "hold_too" };
 
 export interface AnswerButton {
   action: StripAction;
@@ -18,34 +30,40 @@ export interface AnswerButton {
 export interface AnswerButtonContext {
   study: Study;
   activeStep: StepId;
+  openEntry?: { kind: EntryKind; id: string } | null;
   canRun: boolean;
   unitSystem: UnitSystem;
   report: { busy: boolean; disabled: boolean };
 }
 
-/** The buttons for what an answer offers, without the ones that would lead to where the user already is. */
+/** The buttons for what an answer offers, without a run that something is missing for, and without the ones that would lead to where the user already is. */
 export function answerButtons(actions: readonly StripAction[], context: AnswerButtonContext): AnswerButton[] {
   return actions.flatMap((action) => {
+    if (!context.canRun && NEEDS_RUN.has(action.id)) return [];
+    if (action.id === "open_entry" && context.openEntry?.id === action.entryId) return [];
     const step = sectionOf(action, context);
     if (step === context.activeStep) return [];
     return [{ action, ...buttonText(action, step, context) }];
   });
 }
 
+const NEEDS_RUN: ReadonlySet<StripAction["id"]> = new Set(["run", "run_again", "check_finer_meshes"]);
+
 /** The section an action opens, for the ones that only do that. */
 function sectionOf(action: StripAction, { study, canRun }: AnswerButtonContext): StepId | null {
   switch (action.id) {
     case "go_to": return action.step;
+    case "all_materials": return "material";
     case "use_part_with_fillets": return "model";
     case "use_finer_mesh": return canRun && finerMeshSizing(study.meshSettings, action.beyondCheck) ? null : "mesh";
     default: return null;
   }
 }
 
-function buttonText(action: StripAction, step: StepId | null, { study, canRun, unitSystem, report }: AnswerButtonContext): Omit<AnswerButton, "action"> {
+function buttonText(action: StripAction, step: StepId | null, { study, unitSystem, report }: AnswerButtonContext): Omit<AnswerButton, "action"> {
   switch (action.id) {
-    case "run": return { label: "Run simulation", disabled: !canRun };
-    case "run_again": return { label: "Run again", disabled: !canRun };
+    case "run": return { label: "Run simulation" };
+    case "run_again": return { label: "Run again" };
     case "stop": return { label: "Stop" };
     case "go_to": return { label: `Go to ${stepLabel(action.step, study)}` };
     case "use_part_with_fillets": return { label: "Use a part with fillets" };
@@ -54,9 +72,16 @@ function buttonText(action: StripAction, step: StepId | null, { study, canRun, u
       if (!finer) return { label: "Refine the mesh" };
       return { label: finer.targetSizeMm === undefined ? `Run with the ${finer.preset} mesh` : `Run with ${formatLength(finer.targetSizeMm, "mm", unitSystem)} elements` };
     }
-    case "check_finer_meshes": return { label: "Check with finer meshes", disabled: !canRun };
+    case "check_finer_meshes": return { label: "Check with finer meshes" };
     case "accept": return { label: "Accept…" };
     case "report": return { label: report.busy ? "Generating…" : "Download report", disabled: report.busy || report.disabled };
+    case "size_is_right": return { label: action.label };
+    case "size_is_wrong": return { label: "No" };
+    case "give_material": return { label: resolveMaterial(action.materialId, []).name };
+    case "all_materials": return { label: "All materials" };
+    case "take_over": return { label: `Take over from ${action.study.name}` };
+    case "open_entry": return { label: `Open ${(action.kind === "load" ? loadDisplayLabels(study.loads) : supportDisplayLabels(study.constraints)).get(action.entryId)}` };
+    case "hold_too": return { label: "Hold it there too" };
   }
 }
 
@@ -82,6 +107,15 @@ export function doAnswerAction({ store, select, documents, selection, runs, mesh
       documents.setMeshSizing(finer);
       return void runs.start();
     }
+    case "size_is_right": return store.update((current) => patchSlice(current, "imports", { sizeQuestion: null }));
+    case "size_is_wrong":
+      store.update((current) => patchSlice(current, "imports", { sizeQuestion: "wrong" }));
+      return open("model");
+    case "give_material": return documents.giveMaterial(action.materialId);
+    case "all_materials": return open("material");
+    case "take_over": return documents.takeOver(action.study.id);
+    case "open_entry": return selection.openEntry(action.kind, action.entryId);
+    case "hold_too": return documents.holdThePart();
     case "check_finer_meshes": return void meshes.runConvergence(action.caseId);
     case "accept":
       selection.goToStep("results");

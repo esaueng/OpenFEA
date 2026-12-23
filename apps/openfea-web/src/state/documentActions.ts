@@ -9,11 +9,12 @@ import { studyHasGeneratedMesh } from "../runReadiness";
 import { isStructuralStudy } from "../safetyFactorBasis";
 import { notCopied } from "../studyTypeSwitch";
 import type { SupportOptions } from "../supportEntries";
+import { capitalize } from "../textCase";
 import type { UnitSystem } from "../unitDisplay";
 import { connectTouchingFacesInStudy } from "./connectionCommands";
 import { deleteCustomMaterialFromProject, saveCustomMaterialInProject } from "./customMaterials";
 import { addLoadToStudy, removeLoadFromStudy, updateLoadInStudy } from "./loadCommands";
-import { assignMaterialInStudy } from "./materialCommands";
+import { assignMaterialInStudy, giveMaterialInStudy } from "./materialCommands";
 import { setMeshSizingInStudy, type MeshSizing } from "./meshCommands";
 import { withDefaultView, withoutPicks } from "./navigation";
 import { activeStudy, commitProject, redoDocument, replaceStudy, studyById, undoDocument } from "./projectDocument";
@@ -21,7 +22,7 @@ import { meshInputsSignature, setupFingerprint } from "./runInputs";
 import { say, stateOf, type WorkspaceRuntime } from "./runtime";
 import { updateSolverSettingsInStudy, type SolverSettingsPatch } from "./solverSettings";
 import { stepRegistryOf } from "./stepRegistry";
-import { addStudyToDocument, deleteStudyFromDocument, deriveStudyForType, duplicateOfStudy, newStudy, newStudyId, renameStudyInDocument, studyNameError, uniqueStudyName } from "./studyCommands";
+import { addStudyToDocument, deleteStudyFromDocument, deriveStudyForType, duplicateOfStudy, newStudy, newStudyId, renameStudyInDocument, studyNameError, uniqueStudyName, withBoundariesOf } from "./studyCommands";
 import { patchedStudy, selectionPatchForFace, type StudyEdit } from "./studyEdit";
 import { addSupportToStudy, removeSupportFromStudy, updateSupportInStudy } from "./supportCommands";
 import { isSolverRunning, patchSlice, studyOf, withMessage, type WorkspaceState } from "./workspaceState";
@@ -147,6 +148,27 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
       editStudy("Assign material", (study, state) => assignMaterialInStudy(study, { materialId, parameters, bodyId: options?.bodyId, customMaterials: state.document.project?.customMaterials }));
     },
 
+    /** To every body that has none. */
+    giveMaterial(materialId: string): void {
+      editStudy("Assign material", (study, state) => giveMaterialInStudy(study, materialId, runtime.select.modelBodyIds(state)));
+    },
+
+    /** Uses the supports, loads and load cases of another study of this part. */
+    takeOver(studyId: string): void {
+      edits.finishStep(() => editBoundary("Take over supports and loads", (study, state) => {
+        const source = studyById(state.document.project, studyId);
+        return source && study.type !== "unsupported" ? { study: withBoundariesOf(study, source, study.type), message: `Supports and loads taken over from ${source.name}.${notCopiedText(source, study.type)}` } : null;
+      }));
+    },
+
+    /** Holds what is still free to move, with the smallest addition to a support that is there. */
+    holdThePart(): void {
+      edits.finishStep(() => editBoundary("Hold the part", (study, { setup }) => {
+        const constraints = setup.findings?.movement?.supportsThatHold;
+        return constraints ? { study: patchedStudy(study, { constraints }), message: "The support holds the part there too." } : null;
+      }));
+    },
+
     addSupport(selectionRef: string | undefined, options?: SupportOptions, extras?: { selectionRefs?: string[] }): void {
       editBoundary("Add support", (study, state) => addSupportToStudy(study, {
         selectionRef,
@@ -252,11 +274,10 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
         const from = activeStudy(state.document);
         if (!project || !from) return state;
         const study = deriveStudyForType(from, type, { id: newStudyId(), name: uniqueStudyName(project, STUDY_TYPES[type].fullLabel) });
-        const dropped = notCopied(from, type);
         const remesh = studyHasGeneratedMesh(from) && !studyHasGeneratedMesh(study);
         return withMessage(
           { ...state, document: addStudyToDocument(state.document, study, "Add study") },
-          `${study.name} study added from ${from.name}.${dropped ? ` ${dropped.charAt(0).toUpperCase()}${dropped.slice(1)} were not copied because they do not apply to this analysis.` : ""}${remesh ? " The next run builds a new mesh." : ""}`
+          `${study.name} study added from ${from.name}.${notCopiedText(from, type)}${remesh ? " The next run builds a new mesh." : ""}`
         );
       }));
     },
@@ -329,4 +350,9 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
       return withMessage({ ...current, document }, document.lastChange);
     });
   }
+}
+
+function notCopiedText(source: Study, type: SupportedStudyType): string {
+  const dropped = notCopied(source, type);
+  return dropped ? ` ${capitalize(dropped)} were not copied because they do not apply to this analysis.` : "";
 }

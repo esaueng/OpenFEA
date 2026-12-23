@@ -18,10 +18,10 @@ const labels = (actions: StripAction[], patch: Partial<AnswerButtonContext> = {}
   answerButtons(actions, { study, activeStep: "results", canRun: true, unitSystem: "SI", report: { busy: false, disabled: false }, ...patch }).map(({ label, disabled }) => (disabled ? `(${label})` : label));
 
 describe("the buttons of an answer", () => {
-  test("say what they do, and hold back what can not start", () => {
+  test("say what they do, and leave out what can not start", () => {
     const actions: StripAction[] = [{ id: "run" }, { id: "check_finer_meshes", caseId: "down" }, { id: "accept", point: "corner" }, { id: "report" }];
     expect(labels(actions)).toEqual(["Run simulation", "Check with finer meshes", "Accept…", "Download report"]);
-    expect(labels(actions, { canRun: false, report: { busy: true, disabled: false } })).toEqual(["(Run simulation)", "(Check with finer meshes)", "Accept…", "(Generating…)"]);
+    expect(labels(actions, { canRun: false, report: { busy: true, disabled: false } })).toEqual(["Accept…", "(Generating…)"]);
   });
 
   test("leave out what leads to where the user already is", () => {

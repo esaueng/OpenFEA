@@ -1,5 +1,6 @@
 import { durationBucket, isAnalyticsEnabled, trackDetail, trackUsage } from "../analytics";
 import type { ConvergenceProbe } from "../meshConvergence";
+import { meshGaps, missingText } from "./gaps";
 import { amendProject, replaceStudy, studyById } from "./projectDocument";
 import { meshInputsSignature, runInputsSignature } from "./runInputs";
 import { isAbortError, say, type WorkspaceRuntime } from "./runtime";
@@ -32,8 +33,8 @@ export function createMeshController(runtime: WorkspaceRuntime, services: MeshSe
       store.update((current) => patchSlice(patchSlice(current, "mesh", { failure: null }), "notices", { openNote: null }));
       // The mesh stage builds the whole solver model, so it needs the same
       // setup a run does. Say what is missing instead of letting it fail.
-      const blockers = select.readiness(state).filter((item) => !item.done && item.label !== "Mesh generated").flatMap((item) => item.blockers);
-      if (blockers.length) return fail(study.id, `Complete the study before meshing: ${blockers.join(" ")}`);
+      const missing = meshGaps(select.gaps(state));
+      if (missing.length) return fail(study.id, `Missing before it can be meshed: ${missingText(missing)}`);
 
       const startedAt = isAnalyticsEnabled() ? performance.now() : null;
       trackDetail("feature_category", "mesh");

@@ -1,6 +1,7 @@
 import { STUDY_ANALYSIS_TYPES, type Study } from "@openfea/schema";
 import { LOAD_DEFINITIONS, STUDY_TYPES } from "@openfea/study-core";
 import { doAnswerAction } from "./answerActions";
+import { meshGaps } from "./gaps";
 import type { EntryKind, OutlineRow } from "./outline";
 import { REPORT_CAPTURE_BUSY_TITLE, type ResultCase } from "./resultView";
 import type { StepId } from "./steps";
@@ -84,7 +85,7 @@ function studyCommands(workspace: Workspace, state: WorkspaceState, study: Study
 
 function runCommand({ runs, select }: Workspace, state: WorkspaceState): WorkspaceCommand {
   if (isSolverRunning(state)) return { id: "stop", label: "Stop simulation", group: "Study", keywords: "cancel", run: () => void runs.stop() };
-  const missing = select.missingRunItems(state);
+  const missing = select.gaps(state).map(({ task }) => task);
   return {
     id: "run",
     label: "Run simulation",
@@ -98,7 +99,7 @@ function runCommand({ runs, select }: Workspace, state: WorkspaceState): Workspa
 
 function meshCommand({ meshes, select }: Workspace, state: WorkspaceState): WorkspaceCommand {
   const busy = isSolverRunning(state) || state.mesh.active || state.mesh.convergence;
-  const blocked = select.readiness(state).some((item) => !item.done && item.blockers.length);
+  const blocked = meshGaps(select.gaps(state)).length > 0;
   return {
     id: "mesh",
     label: "Generate mesh",

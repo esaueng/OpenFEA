@@ -69,7 +69,8 @@ function viewerData({ select, playback: player }: Workspace) {
       resultPlaybackPlaying: playback.playing,
       // The boundary figure hides the dimension overlay: its lines and labels
       // sit outside the model and would make the report camera zoom far out.
-      showDimensions: viewer.captureViewMode === "model" ? false : viewer.showDimensions,
+      // They answer whether the part has its real size.
+      showDimensions: viewer.captureViewMode === "model" ? false : viewer.showDimensions || state.imports.sizeQuestion !== null,
       stressExaggeration: viewer.stressExaggeration,
       deformationScaleMode: viewer.deformationScaleMode,
       showElementEdges: viewer.showElementEdges,
@@ -101,6 +102,8 @@ function viewerData({ select, playback: player }: Workspace) {
       // The loads of the shown case. Where loads are set up, and in the report's figure of the set-up, all of them.
       loadMarkers: data?.fields.length && navigation.activeStep !== "loads" && viewer.captureViewMode !== "model" ? select.resultLoadMarkers(state) : select.loadMarkers(state),
       supportMarkers: select.supportMarkers(state),
+      // Older results are of a part that was held in another way.
+      freeBodies: exports.capturing || (select.drawnView(state) === "results" && select.resultsOutdatedBy(state)) ? undefined : select.movement(state)?.bodies,
       printLayerOrientation: select.printLayerOrientation(state)
     } satisfies Partial<ViewerProps>;
   };

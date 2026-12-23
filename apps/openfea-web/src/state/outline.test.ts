@@ -4,7 +4,7 @@ import { newConnection } from "../connections";
 import { studyDiagnostics } from "../runReadiness";
 import type { Answer } from "./answer";
 import { createDocumentActions } from "./documentActions";
-import { firstMissing, nextSection, outlineRows, type OutlineRow } from "./outline";
+import { nextSection, outlineRows, type OutlineRow } from "./outline";
 import { resultSessionReducer } from "./resultSession";
 import { createSelectionActions } from "./selectionActions";
 import { runInputsSignature } from "./runInputs";
@@ -60,7 +60,7 @@ describe("the outline", () => {
     expect(row("step:loads")).toMatchObject({ status: "todo", detail: "Add a load" });
     expect(row("step:material")).toMatchObject({ status: "todo", detail: "Choose a material" });
     expect(row("step:loads").note).toBeTruthy();
-    expect(rows()[1]).toMatchObject({ status: "todo", note: "2 to complete" });
+    expect(rows()[1]).toMatchObject({ status: "todo", note: "2 missing" });
   });
 
   test("marks the one entry that is wrong", async () => {
@@ -70,7 +70,8 @@ describe("the outline", () => {
     expect(row("load:bad").note).toMatch(/positive/i);
     expect(row(`load:${study().loads[0]!.id}`).status).toBe("none");
     expect(row("step:loads").status).toBe("problem");
-    expect(rows().find((item) => item.target.kind === "study")).toMatchObject({ status: "problem", note: "1 to complete" });
+    // It is in no load case either.
+    expect(rows().find((item) => item.target.kind === "study")).toMatchObject({ status: "problem", note: "2 missing" });
   });
 
   test("reads the size of a load in the unit its file stores it in", async () => {
@@ -83,14 +84,13 @@ describe("the outline", () => {
   test("marks a bearing load that its face cannot take, before a run stops on it", async () => {
     const { row, edit, study, store, select } = await outlined();
     const [load] = study().loads;
-    const missing = () => select.missingRunItems(store.getState());
+    const missing = () => select.gaps(store.getState()).map(({ task, detail }) => [task, detail]);
     expect(missing()).toEqual([]);
     edit(({ loads }) => ({ loads: [{ ...loads[0]!, type: "bearing_load", parameters: { ...loads[0]!.parameters, label: "L1" } }] }));
     const note = "Bearing load L1: A bearing load needs a round hole or a round pin. Pick the inside of a hole or the outside of a pin.";
     expect(row(`load:${load!.id}`)).toMatchObject({ status: "problem", note });
     expect(row("step:loads")).toMatchObject({ status: "problem", note });
-    expect(select.readiness(store.getState()).find(({ label }) => label === "Load added")).toMatchObject({ done: false, blockers: [note] });
-    expect(missing()).toEqual(["Load added"]);
+    expect(missing()).toEqual([["Check L1", note]]);
     expect(select.canRun(store.getState())).toBe(false);
     // A study that takes no loads is not held up by one it does not use.
     expect(studyDiagnostics({ ...study(), type: "modal_analysis" } as Study, [], { displayModel: store.getState().document.displayModel }).filter(({ id }) => id.startsWith("bearing-load"))).toEqual([]);
@@ -152,17 +152,17 @@ describe("connections in the outline", () => {
 
 describe("what to do next", () => {
   test("is the first thing the study lacks, wherever the user is", async () => {
-    const { rows, edit, study } = await outlined();
-    const first = () => firstMissing(rows(), study());
+    const { select, store, edit, study } = await outlined();
+    const gaps = () => select.gaps(store.getState());
     const { constraints, loads } = study();
-    expect(first()).toBeNull();
+    expect(gaps()).toEqual([]);
     edit(() => ({ loads: [] }));
-    expect(first()).toEqual({ step: "loads", phrase: "add a load", others: 0 });
+    expect(gaps()).toMatchObject([{ step: "loads", task: "Add a load" }]);
     edit(() => ({ constraints: [] }));
-    expect(first()).toEqual({ step: "supports", phrase: "add a support", others: 1 });
+    expect(gaps()).toMatchObject([{ step: "supports", task: "Hold the part" }, { step: "loads" }]);
     // What is there but wrong says why.
     edit(() => ({ constraints, loads: loads.map((load) => ({ ...load, parameters: { ...load.parameters, value: -1 } })) }));
-    expect(first()).toMatchObject({ step: "loads", phrase: "check the loads", problem: expect.stringContaining("positive finite magnitude") });
+    expect(gaps()).toMatchObject([{ step: "loads", task: "Check L1", detail: expect.stringContaining("positive finite magnitude") }]);
   });
 
   test("the sections follow each other in the order of the outline", async () => {

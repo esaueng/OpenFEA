@@ -401,11 +401,30 @@ describe("the picked faces", () => {
 });
 
 describe("running", () => {
+  test("a question is answered in the strip, which goes on to the next with the keyboard still in it", async () => {
+    await openSample();
+    addStudy(/^Modal/, { copy: false });
+    const status = strip().getByRole("status");
+    const steel = strip().getByRole("button", { name: "Steel" });
+    steel.focus();
+    fireEvent.click(steel);
+    // The same element is read out again, once, and nothing of it is a button.
+    expect(strip().getByRole("status")).toBe(status);
+    expect(status.textContent).toBe("What holds it? Click that face.");
+    expect(status.querySelector("button")).toBeNull();
+    // The sample is held in another study.
+    expect(document.activeElement?.textContent).toMatch(/^Take over from /);
+    fireEvent.click(document.activeElement!);
+    expect(status.textContent).toMatch(/^Ready to run\./);
+    fireEvent.click(screen.getByRole("button", { name: /^Undo/ }));
+    expect(status.textContent).toBe("What holds it? Click that face.");
+  });
+
   test("a blocked run says what is missing, also to assistive technology", async () => {
     await openSample();
     removeLoad();
     goTo("Material");
-    expect(strip().getByRole("status").textContent).toMatch(/^Not ready to run\. .*load/i);
+    expect(strip().getByRole("status").textContent).toBe("What pushes or pulls on it? Click that face.");
     expect(strip().queryByRole("button", { name: /^Run/ })).toBeNull();
     fireEvent.keyDown(document.body, { key: "Enter", ctrlKey: true });
     expect(statusBar()).toMatch(/load/i);
@@ -646,18 +665,19 @@ describe("an edit that is still open in its form", () => {
       expect(statusBar()).toContain("Correct the open edit first. Support FS 1 must hold at least one of x, y and z.");
     }
     expect(solver.calls).toHaveLength(0);
-    fireEvent.click(direction("X"));
+    // The load pushes along X and would tip the part about Y. The sample's Z is the solver's y.
+    for (const name of ["X", "Z"]) fireEvent.click(direction(name));
     await startRun();
-    expect(solvedStudy().constraints[0]!.parameters.components).toEqual(["x"]);
+    expect(solvedStudy().constraints[0]!.parameters.components).toEqual(["x", "y"]);
   });
 
   test("covers supports, materials, mesh sizes and solver settings", async () => {
     await openSample();
     goTo("FS 1");
     fireEvent.click(screen.getByRole("radio", { name: "Chosen components" }));
-    fireEvent.click(screen.getByRole("checkbox", { name: "X" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Y" }));
     await startRun();
-    expect(solvedStudy().constraints[0]!.parameters.components).toEqual(["y", "z"]);
+    expect(solvedStudy().constraints[0]!.parameters.components).toEqual(["x", "y"]);
     await finishRun();
 
     goTo("Mesh");
@@ -1301,12 +1321,12 @@ describe("studies", () => {
     await openSample();
     addStudy(/^Modal/, { copy: false });
     expect(openItem()).toBe("Material");
-    expect(item("Modal Analysis").getAttribute("aria-label")).toContain("2 to complete");
+    expect(item("Modal Analysis").getAttribute("aria-label")).toContain("2 missing");
     // Its place is open already, so the strip has no button that goes there.
-    expect(strip().getByRole("status").textContent).toBe("Not ready to run. Choose a material.");
-    expect(strip().getByText("1 more to complete.")).toBeTruthy();
-    expect(strip().queryByRole("button")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /^Next: supports/ }));
+    expect(strip().getByRole("status").textContent).toBe("What is it made of?");
+    expect(strip().queryByRole("button", { name: "All materials" })).toBeNull();
+    fireEvent.click(strip().getByRole("button", { name: "2 missing" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Hold the part" }));
     expect(openItem()).toBe("Supports");
   });
 });

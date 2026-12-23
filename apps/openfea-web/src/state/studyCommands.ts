@@ -49,14 +49,9 @@ export function normalizedStudyName(name: string): string {
  * settings start at the type's defaults.
  */
 export function deriveStudyForType(source: Study, type: SupportedStudyType, { id, name }: { id: string; name: string }): Study {
-  const { usesLoadCases, usesLoadCombinations, physics } = STUDY_TYPES[type];
+  const { physics } = STUDY_TYPES[type];
   const created = createStudy(type, { id, projectId: source.projectId, name, geometryScope: source.geometryScope, namedSelections: source.namedSelections });
   const { backend, fidelity } = source.solverSettings as { backend?: unknown; fidelity?: unknown };
-  const loads = loadsFor(source, type);
-  const loadIds = new Set(loads.map((load) => load.id));
-  const loadCases = source.loadCases?.length
-    ? source.loadCases.map((loadCase) => ({ ...loadCase, loadIds: loadCase.loadIds.filter((loadId) => loadIds.has(loadId)) }))
-    : [{ id: "case-default", name: "Default", enabled: true, loadIds: [...loadIds] }];
   const safetyFactorBasis = physics === "structural" && "safetyFactorBasis" in source && source.safetyFactorBasis ? { safetyFactorBasis: source.safetyFactorBasis } : {};
   const goal = type === "static_stress" && source.type === "static_stress" && source.goal ? { goal: source.goal } : {};
   const derived = {
@@ -66,9 +61,7 @@ export function deriveStudyForType(source: Study, type: SupportedStudyType, { id
     materialAssignments: source.materialAssignments,
     contacts: source.contacts,
     meshSettings: source.meshSettings,
-    constraints: supportsFor(source, type),
-    loads,
-    ...(usesLoadCases ? { loadCases, loadCombinations: usesLoadCombinations && loads.length === source.loads.length ? source.loadCombinations ?? [] : [] } : {}),
+    ...boundariesFor(source, type),
     solverSettings: { ...created.solverSettings, ...(backend ? { backend } : {}), ...(fidelity ? { fidelity } : {}) }
   } as Study;
   // Both studies are of the same model, so only what they ask of it can differ.
@@ -76,6 +69,38 @@ export function deriveStudyForType(source: Study, type: SupportedStudyType, { id
   return meshInputsSignature(sameModel, derived) === meshInputsSignature(sameModel, source)
     ? derived
     : { ...derived, meshSettings: meshSettingsWithoutMesh(source.meshSettings) };
+}
+
+/** The supports, loads and load cases of a study that an analysis of `type` can use. */
+function boundariesFor(source: Study, type: SupportedStudyType) {
+  const { usesLoadCases, usesLoadCombinations } = STUDY_TYPES[type];
+  const loads = loadsFor(source, type);
+  const loadIds = new Set(loads.map((load) => load.id));
+  const loadCases = source.loadCases?.length
+    ? source.loadCases.map((loadCase) => ({ ...loadCase, loadIds: loadCase.loadIds.filter((loadId) => loadIds.has(loadId)) }))
+    : [{ id: "case-default", name: "Default", enabled: true, loadIds: [...loadIds] }];
+  return {
+    constraints: supportsFor(source, type),
+    loads,
+    ...(usesLoadCases ? { loadCases, loadCombinations: usesLoadCombinations && loads.length === source.loads.length ? source.loadCombinations ?? [] : [] } : {})
+  };
+}
+
+/** Whose supports and loads a study without any could take over: the first that has some this analysis can use. */
+export function studyToTakeOver({ studies }: Pick<Project, "studies">, study: Study): Study | null {
+  const { type } = study;
+  if (type === "unsupported" || study.constraints.length || study.loads.length) return null;
+  return studies.find((other) => other !== study && (supportsFor(other, type).length || loadsFor(other, type).length)) ?? null;
+}
+
+/** A study with the supports, loads and load cases of another one of the same part. */
+export function withBoundariesOf(study: Study, source: Study, type: SupportedStudyType): Study {
+  const known = new Set(source.namedSelections.map(({ id }) => id));
+  return {
+    ...study,
+    namedSelections: [...study.namedSelections.filter(({ id }) => !known.has(id)), ...source.namedSelections],
+    ...boundariesFor(source, type)
+  } as Study;
 }
 
 export function duplicateOfStudy(project: Pick<Project, "studies">, source: Study, id: string): Study {

@@ -50,6 +50,14 @@ describe("the card of a face", () => {
     expect((await picked(["face-web-front"], { step })).card().main?.label).toBe(label);
   });
 
+  test("answers what the strip asks, in a section that has no use of its own for a face", async () => {
+    const { card, study, documents } = await picked(["face-web-front"], { step: "material" });
+    documents.removeLoad(study().loads[0]!.id);
+    expect(card().main?.label).toBe("Force");
+    documents.removeSupport(study().constraints[0]!.id);
+    expect(card().main?.label).toBe("Hold");
+  });
+
   test("in Results reads the value at the click", async () => {
     const { pick, card, state } = await picked([], { step: "results" });
     pick("face-web-front", { probe: { kind: "surface", surfaceMeshRef: "surface", nodes: [0, 1, 2], weights: [1, 0, 0] } as never });

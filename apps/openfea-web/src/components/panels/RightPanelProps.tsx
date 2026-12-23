@@ -11,7 +11,7 @@ import type { ModelBody } from "../../modelBodies";
 
 import type { OpenEdits } from "../../state/openEdits";
 import type { StepId } from "../../state/steps";
-import type { DraftState } from "../../state/workspaceState";
+import type { DraftState, SetupState } from "../../state/workspaceState";
 import type { EntryKind, NextSection } from "../../state/outline";
 import type { SupportOptions } from "../../supportEntries";
 import { type LoadApplicationPoint, type LoadDirectionChoice, type LoadType, type PayloadLoadMetadata } from "../../loadPreview";
@@ -22,6 +22,7 @@ import type { WasmMeshPhaseProgress } from "../../lib/wasmMeshing";
 import { type ConvergenceProbe } from "../../meshConvergence";
 import type { Answer, AnswerPlace, OpenPointId } from "../../state/answer";
 import type { AnswerButton } from "../../state/answerActions";
+import type { Gap } from "../../state/gaps";
 import type { MeshSizing } from "../../state/meshCommands";
 import type { NamedSelectionManagerActions } from "./NamedSelectionsDialog";
 import type { NaturalFrequencies } from "../../state/naturalFrequencies";
@@ -53,6 +54,9 @@ export interface RightPanelProps {
   answer?: Answer | null;
   /** What the answer offers and the strip has no room for. */
   answerActions?: readonly AnswerButton[];
+  /** What keeps the study from running, and what the faces of the part say about its setup. */
+  gaps?: readonly Gap[];
+  setup?: SetupState;
   onAnswerAction?: (action: AnswerButton["action"]) => void;
   onGoalChange?: (goal: StudyGoal) => void;
   onShowPlace?: (place: AnswerPlace) => void;

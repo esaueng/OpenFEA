@@ -1774,13 +1774,25 @@ describe("RightPanel payload mass controls", () => {
   test("shows an empty results state instead of fabricated numbers when no run has completed", () => {
     const html = renderPanel("results", { resultSummary: null });
 
-    expect(html).toContain("Run a simulation to see results.");
+    // What the run will use stands there instead.
+    expect(html).toContain("What the run uses");
+    expect(html).toContain("Total load");
     expect(renderPanel("results", { resultSummary: null, canCancelSimulation: true, resultsPending: true })).toContain("The simulation is running.");
     // The results of another study's run do not open here.
-    expect(renderPanel("results", { resultSummary: null, canCancelSimulation: true })).toContain("Run a simulation to see results.");
+    expect(renderPanel("results", { resultSummary: null, canCancelSimulation: true })).toContain("What the run uses");
     expect(html).not.toContain("Max stress");
     expect(html).not.toContain("Safety factor");
     expect(html).not.toContain("Result mode");
+  });
+
+  test("lists all that is missing before a run, each with the click that closes it", () => {
+    const gaps = [
+      { id: "support", missing: "support" as const, task: "Hold the part", question: "", detail: "Where it is bolted.", step: "supports" as const },
+      { id: "check:l", task: "Check L1", question: "", detail: "L1 needs a positive finite magnitude.", step: "loads" as const, entry: { kind: "load" as const, id: "l" } }
+    ];
+    const html = renderPanel("results", { resultSummary: null, gaps, study: { ...study, loads: [{ id: "l", type: "force", selectionRef: "selection-top", parameters: {}, status: "complete" }] }, setup: { isChecking: false, findings: { isHeld: false, movement: null, totalForce: 1500 } } });
+    expect(html).toMatch(/<button[^>]*>.*?Hold the part<.*?<button[^>]*>.*?Check L1<small>L1 needs a positive finite magnitude\.<\/small>/);
+    expect(html.slice(html.indexOf("What the run uses</h3>"))).toContain("1,500 N");
   });
 
   test("reads from the goal to the checks, the figures, the details and last the downloads", () => {

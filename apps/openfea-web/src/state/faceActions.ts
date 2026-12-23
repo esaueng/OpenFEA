@@ -73,7 +73,9 @@ export function faceCardContent(workspace: FaceWorkspace, state: WorkspaceState)
     }
   });
   const usual = { supports: constraintTypes[0], loads: state.drafts.loadType, mesh: "local_size" }[activeStep as string];
-  const main = first ?? offered.find(({ id }) => id === usual);
+  // Elsewhere, Enter answers what the strip asks.
+  const asked = { support: constraintTypes[0], load: state.drafts.loadType }[select.gaps(state)[0]?.missing as string];
+  const main = first ?? offered.find(({ id }) => id === (usual ?? asked));
   const isOnCard = ({ id }: FaceAction) => id in ON_CARD || id === main?.id;
   return {
     faces,

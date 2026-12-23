@@ -58,7 +58,7 @@ describe("a run", () => {
     documents.removeSupport(activeStudyOf({ store }).constraints[0]!.id);
     await runs.start();
     expect(solver.calls).toHaveLength(0);
-    expect(logOf({ store })[0]).toBe("Add a support before you run the simulation.");
+    expect(logOf({ store })[0]).toBe("Missing before it can run: hold the part.");
   });
 
   test("says that the check with finer meshes is what it waits for", async () => {

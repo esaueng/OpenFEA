@@ -56,6 +56,8 @@ function panelData({ select }: Workspace): (state: WorkspaceState) => Omit<Panel
       resultControlsBusy: exports.capturing,
       answer: select.answer(state),
       answerActions: select.panelActions(state),
+      gaps: select.gaps(state),
+      setup: state.setup,
       safetyFactorBasis: isStructuralStudy(studyOf(state)) ? select.safetyFactorBasis(state) : undefined,
       resultVariants: data?.variantRefs,
       activeResultVariantId: data?.activeVariantId,
