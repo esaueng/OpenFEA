@@ -387,10 +387,12 @@ the load has in it:
   can be typed in its cell too, with a unit.
 - One load can be in several cases with different factors, such as 1.35 × weight
   with 1.5 × wind. The supports stay as they are in every case.
+- The factor of a temperature multiplies its difference from the stress-free one:
+  80 °C with a factor of 2 is 140 °C where the part is free of stress at 20 °C.
 - In a dynamic study a load acts in one case, without a factor. A click moves it.
 - Click the name of a case to see its loads on the part, each with its factor.
-  Loads that are not in it are grey and say so. New loads go into the case that is
-  shown; the Loads section names it.
+  Loads that are not in it are grey and say so. A new load goes into the case that
+  is shown and no other; the Loads section names it.
 - Right-click a name, or use its **⋯**, to rename, duplicate or delete the case,
   or to leave it out of runs without deleting it.
 - Click a load to open its form.
@@ -399,11 +401,13 @@ the load has in it:
   load out of a case, and on a name it deletes the case; F2 renames it. Tab leaves
   the table.
 
-After a run the lowest safety factor, the highest stress that is judged, the
-largest movement and the force at the supports stand under each case, with what
-the goal asks. The case that decides is marked **worst**, and a figure that misses
-the goal has a cross. Click a figure to see it on the part. After a change the
-figures are in italics and marked **Outdated** until the next run.
+After a run, the lowest safety factor, the highest stress that is judged, the largest
+movement and the force at the supports stand under each case, with what the goal asks.
+The case the answer hangs on is marked **worst**, without a goal the one with the lowest
+safety factor, and a figure that misses the goal has a cross. Click a figure to see it
+on the part, with a pin where it was judged. When a run ends, the part shows the case you
+looked at before, or else the worst. After a change the figures are in italics and
+marked **Outdated** until the next run.
 
 ### Connections
 
@@ -494,10 +498,10 @@ the elements. It follows the line while you drag it. The cut face of a section i
 not hatched. A result of an earlier version has neither the chart nor the hatching
 until you run the study again.
 
-The table is about the load case or combination that the part shows, and for the
-envelope about the one with the highest stress that is judged. Another can be
-chosen there. After a change of the setup the meshes of the last check stay in
-the table, but are no longer compared with the run until you check again.
+The table is about the load case that the part shows, and for the envelope about the one
+with the highest stress that is judged. Another can be chosen there. After a change of
+the setup the meshes of the last check stay in the table, but are no longer compared
+with the run until you check again.
 
 For the whole part the check follows the largest movement and stress, and the
 movement at a point if you give one. For each it says whether the value
@@ -507,7 +511,7 @@ at a support edge or a sharp inside corner cannot settle, and the check says so.
 When the three meshes are too alike to judge, as on a part with engraved text,
 it says so and what to do instead.
 It uses the presets without your typed or local sizes, and does not change the
-study's mesh or results. The check counts for that load case or combination only,
+study's mesh or results. The check counts for that load case only,
 and it is out of date once anything but the mesh changes: a load or its factor, a
 support, a material and its properties, the geometry, a
 connection or a solver setting. The [answer](#the-answer) goes by the last two
@@ -533,7 +537,7 @@ The defaults suit most studies. What can be changed:
   fewer are stored; the run is not cut short.
 
 A nonlinear study takes longer, and its results cannot be scaled: twice the load
-no longer gives twice the result. A combination is always solved with its own
+no longer gives twice the result. Each load case is always solved with its own
 loads times their factors, never added up from other results.
 
 ### Goal
@@ -564,8 +568,7 @@ strip says which edit it was. Undo it and they are current again.
 
 ### The answer
 
-For a static study the strip answers the goal, over all load cases and
-combinations:
+For a static study the strip answers the goal, over all load cases:
 
 | Answer | Means |
 | - | - |
@@ -623,12 +626,11 @@ The bar over the part says what you see and changes it:
   **Part** and **Mesh** at its end show the plain part or its element mesh
   instead. The result stays on the part in every section until you choose one of
   them, also while you change a load or a support.
-- **Load cases.** With several cases, each has a tab, and so has each
-  combination and the **Envelope**: the highest stress at each node over all of
-  them, and the case it came from. A tab shows the lowest safety factor of its
-  case where there is room, and the lowest of all is marked **worst**. A case
-  that misses the goal is red with a cross. The panel names the case its figures
-  belong to.
+- **Load cases.** With several cases, each has a tab, and so has the
+  **Envelope**: the highest stress at each node over all of them, and the case it
+  came from. A tab shows the lowest safety factor of its case where there is room,
+  and the same case as in the table is marked **worst**. A case that misses the
+  goal is red with a cross. The panel names the case its figures belong to.
 - **Bent** draws the part as it moves, enlarged by the factor beside it. Click
   the factor to change it. **Automatic** makes the movement visible, **True
   scale** draws it as far as it really moves, **Factor** takes your own number.
@@ -654,8 +656,8 @@ At the view you also find:
   scale lists both. The **⋯** menu switches between continuous colours and 8
   bands. On a phone, or in a low view as over an open table, the scale is a band
   above the part, and that menu also has the ends. A report names the limit its colours end at.
-- **Loads and supports.** An arrow shows each load of the case you see, in a
-  combination with its factor, such as **L1 1,000 N × 1.35**. A negative factor
+- **Loads and supports.** An arrow shows each load of the case you see, with
+  its factor, such as **L1 1,000 N × 1.35**. A negative factor
   turns the arrow round, and the label says **reversed**. The envelope shows
   the loads of every case it covers, without factors. Loads of a case that is
   switched off are left out. On an **outdated** result the arrows show the loads
