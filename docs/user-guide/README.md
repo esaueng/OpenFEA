@@ -505,6 +505,9 @@ The defaults suit most studies. What can be changed:
   largest deformation are stored as well, so a longer output interval saves
   memory without losing peaks. When the frames of a run do not fit in memory,
   fewer are stored; the run is not cut short.
+- **This damping was measured on the part** says that the damping ratio of a
+  frequency response or dynamic study is no guess. Until then an answer that
+  hangs on it calls it an assumption. No run changes with it.
 
 A nonlinear study takes longer, solves every case and combination on its own,
 and its results cannot be scaled: twice the load no longer gives twice the
@@ -512,12 +515,20 @@ result.
 
 ### Goal
 
-A static study is held against what you ask of the part:
+A study is held against what you ask of the part. Each field of the goal says
+what the last run found and whether that meets it:
 
-- **Safety factor**, the least you accept anywhere. A study starts with 2.
-- **Largest movement**, if there is a limit.
-- **Measured against**, the strength the factor divides: see
-  [safety factor](#safety-factor).
+| Analysis | What you can ask | A study starts with |
+| - | - | - |
+| Static | **Safety factor**, the least you accept anywhere, and **Largest movement**. With **Material can yield** also **Permanent strain** | Safety factor 2 |
+| Buckling | **Times the load before it buckles** | 3, because real parts buckle earlier than the perfect shape that is computed |
+| Modal | **Lowest natural frequency**, and **No natural frequency between** two frequencies, such as those of a motor | Nothing |
+| Frequency response | **Largest movement** at any frequency of the range | Nothing |
+| Dynamic | **Safety factor** and **Largest movement** at any saved moment | Safety factor 2 |
+| Thermal | **Warmest place** and **Coldest place** | Nothing |
+
+An empty field asks for nothing. **Measured against**, below a safety factor, is
+the strength it divides: see [safety factor](#safety-factor).
 
 **Ask for nothing** gives the figures without a yes or no. The goal can change
 at any time: it is one undo step, and the results stay current.
@@ -528,8 +539,8 @@ at any time: it is one undo step, and the results stay current.
 Before that the strip asks for [what is missing](#what-is-missing), and Ctrl/⌘
 Enter names it. While a run is going it
 shows the phase and the progress, and **Stop** ends it. A run that is stopped or
-fails leaves the last results in place, and the strip says why it failed and
-where to look.
+fails leaves the last results in place. The strip says which result is still
+shown after a stop, or why a run failed and where to look.
 
 Edits after a run mark its results **outdated** instead of removing them. The
 strip says which edit it was. Undo it and they are current again.
@@ -538,20 +549,22 @@ strip says which edit it was. Undo it and they are current again.
 
 ### The answer
 
-For a static study the strip answers the goal, over all load cases and
-combinations:
+The strip answers the goal, over all load cases and combinations:
 
 | Answer | Means |
 | - | - |
 | **Yes** | Every goal is met, the forces balance, the equations are solved, finer meshes agree, and no place is open |
-| **Probably** | Every goal is met on this mesh and nothing speaks against it, but one thing is not shown yet. The strip names it and offers it, for example **Check with finer meshes** |
+| **Probably** | Every goal is met on this mesh and nothing speaks against it, but one thing is not shown yet. The strip names it and offers it, for example **Check with finer meshes** or **Run with the fine mesh** |
 | **No** | A goal is missed. The strip names the value and the load case |
-| **Undecided** | The run cannot tell: one place has no settled stress, the mesh is too coarse, the forces do not balance, or an earlier version saved the result |
+| **Undecided** | The run cannot tell: one place has no settled stress, the mesh is too coarse, the forces do not balance, the value is too close to the goal, or an earlier version saved the result |
 
-Two places can stay open. Stress at a **sharp inside corner** grows without
-limit with finer meshes, so its value says nothing about the real part. Stress at
-the **edge of a held face** can do the same. The stress near an open place is
-left out, the answer says how much room the rest has, and the panel offers:
+With nothing asked, the strip gives the figures without a word in front.
+
+In a static study two places can stay open. Stress at a **sharp inside corner**
+grows without limit with finer meshes, so its value says nothing about the real
+part. Stress at the **edge of a held face** can do the same. The stress near an
+open place is left out, the answer says how much room the rest has, and the
+panel offers:
 
 - **See how far it reaches** opens the [mesh check](#mesh), with the stress
   by distance from the place.
@@ -563,8 +576,23 @@ left out, the answer says how much room the rest has, and the panel offers:
   change of the setup.
 
 With ten times the safety factor you ask for, an open place no longer stands in
-the way. An estimate or a preview says **about** how much, never yes or no. The
-other analyses state their result in the strip without a goal.
+the way. An estimate or a preview says **about** how much, never yes or no.
+
+The other analyses, and a static run in which the material yields, are answered
+from their own checks:
+
+- Two runs of the same setup on different meshes are compared by themselves. The
+  strip offers the finer mesh while the value is too close to the goal to tell.
+- **Buckling** is computed for a perfect shape. When the material yields first,
+  the part does not reach the buckling load, and the strip says so.
+- **Frequency response and dynamic** depend on the damping, and say when a usual
+  other damping would change the word.
+- **A part that gives way** before the full load is a **No** with the share it
+  carries at the latest. It is then shown without colours, and the panel, the
+  report and the exports leave its figures out, because past that load they are
+  those of no real state.
+- **Thermal** results saved before the heat through the air was kept stay
+  **Probably** at best where that heat counts. Run them again.
 
 In the panel, the table under **Goal** has what is asked against what was found,
 where, and in which load case. **Show where** pins that place in the view.
@@ -581,14 +609,14 @@ scaled from the result, so confirm it with a run.
 | Analysis | Shows |
 | - | - |
 | Static | Stress (von Mises, principal and tensor components), displacement, safety factor. Contact pressure and plastic strain where they apply |
-| Buckling | The load factor of each mode. The lowest decides: at 3 the part buckles under three times your loads, below 1 before they are reached. Of a temperature it multiplies the difference from the stress-free temperature. Real parts are never perfectly straight and buckle earlier. A part that yields first is judged by its margin against yield |
+| Buckling | The load factor of each mode. The lowest decides: at 3 the part buckles under three times your loads, below 1 before they are reached. Of a temperature it multiplies the difference from the stress-free temperature. Real parts are never perfectly straight and buckle earlier |
 | Modal | Frequencies, mode shapes and how much of the mass each mode moves. The size of a mode shape has no physical meaning |
 | Frequency response | Amplitude against frequency, with the peaks marked, and the stress and displacement at the frequency you choose |
 | Dynamic | Frames over time, opened at the highest stress, with velocity and acceleration |
 | Thermal | Temperature, heat flow, and how well heat in and heat out balance |
 
-If a nonlinear run cannot carry the full load, the result is the last state that
-was in balance. The panel says how much of the load that is.
+If a run with contact cannot carry the full load, the result is the last state
+that was in balance. The panel says how much of the load that is.
 
 The bar over the part says what you see and changes it:
 
@@ -659,11 +687,12 @@ meshes and element shapes lead to their tables. It also compares the largest
 displacement with the size of the part: every solve assumes small displacements,
 so past 5% of the longest side take the numbers as approximate, and past 10% do
 not rely on them. When the solver had to assume something about a load, such as
-half of a symmetric part under a bearing load, it says what. Dynamic runs add
-time steps per period; modal runs add the share of the mass the modes cover.
-Analyses without a goal also say whether the peak sits at a support edge or a
-sharp inside corner, and withdraw their safety-factor statement while one of the
-checks is a concern.
+half of a symmetric part under a bearing load, it says what. The word in the
+strip rests on this list: a check that keeps it from **Yes** stands in it as
+open, with a button where a new run or setting helps. **Assumed** marks what no
+run can show, such as a perfect shape or a damping that was not measured, and
+**Good to know** what does not touch the goal. Dynamic runs add the steps in one
+swing; modal runs add the share of the mass the shapes move.
 
 A finer mesh does not help a peak at a support edge or a sharp inside corner:
 model the real fillet, or judge the part by the stress a few elements away.
@@ -676,8 +705,9 @@ the reference, the tolerance and the measured error.
 
 The safety factor is a strength divided by the highest von Mises stress in any
 element. **Measured against** chooses the strength: the yield strength (the
-default), the ultimate strength, or an allowable stress you type. A static study
-has it under **Goal**, the others in their results. Changing it rescales the
+default), the ultimate strength, or an allowable stress you type. Static and
+dynamic studies have it under **Goal**, a frequency response in its results.
+Changing it rescales the
 stored result and never solves again. Every report and export names the basis.
 
 - No library material lists an ultimate strength, so that choice needs a
@@ -710,8 +740,8 @@ list is saved in the project file, and undo does not remove it.
     you look at it.
   - With several load cases a table compares all of them. Where you have another
     case open than the one in the figures, the caption says so. A case whose
-    results are no longer stored has no values. A dynamic study has no goal, so
-    its figures show the case you have open, and page one names the one with the
+    results are no longer stored has no values. While nothing is asked, the
+    figures show the case you have open, and the table names the one with the
     lowest safety factor.
   - The pages after it hold the results, how the part is held and loaded, part
     and material, the checks with finer meshes of all load cases in one table,
