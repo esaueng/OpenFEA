@@ -276,12 +276,13 @@ export function figureForUnits({ id, value, units }: RunFigure, unitSystem: Unit
 /** Relative changes smaller than this are solver round-off, not an answer to what was changed. */
 export const SAME_WITHIN = 0.0005;
 
-export function figureChange(before: number, after: number, kind: RunFigureDefinition["change"]): string | null {
-  if (Math.abs(after - before) <= SAME_WITHIN * Math.abs(before)) return "same";
+/** A share is one of the value before, or of `base`. */
+export function figureChange(before: number, after: number, kind: RunFigureDefinition["change"], base = before): string | null {
+  if (Math.abs(after - before) <= SAME_WITHIN * Math.abs(base)) return "same";
   const sign = after > before ? "+" : "−";
   if (kind === "difference") return `${sign}${formatResultNumber(Math.abs(after - before))}°`;
-  if (before === 0) return null;
-  const percent = Math.abs((after - before) / before) * 100;
+  if (base === 0) return null;
+  const percent = Math.abs((after - before) / base) * 100;
   return `${sign}${percent.toLocaleString(undefined, { maximumFractionDigits: percent < 10 ? 1 : 0 })}%`;
 }
 

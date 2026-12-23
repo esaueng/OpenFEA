@@ -11,8 +11,12 @@ type Quantity = { resultMode: ResultMode; stressComponent: StressComponent };
 type SurfaceMesh = Parameters<typeof selectActiveResultField>[0]["surfaceMesh"];
 
 export interface OverTime {
+  /** "Stress, max shear", and with what is read of it "Highest stress, max shear". */
+  name: string;
   label: string;
   units: string;
+  /** Only the values of the surface are kept, which are averaged there. */
+  isAveraged: boolean;
   /** The value of each saved moment that says most: the lowest of a safety factor. */
   values: number[];
   /** For each pin its value at each saved moment. */
@@ -21,6 +25,7 @@ export interface OverTime {
 
 /** One quantity at every saved moment, over the whole part and at the pinned points. */
 export function overTime(fields: ResultField[], frameIndexes: Positions["frameIndexes"], { resultMode, stressComponent }: Quantity, surfaceMesh: SurfaceMesh, pins: readonly ResultProbePin[] = []): OverTime | null {
+  const isFactor = resultMode === "safety_factor";
   const isLowest = RESULT_FIELDS[resultMode].governing === "min" || (resultMode === "stress" && stressComponent === "principal_min");
   const moments = frameIndexes.map((frameIndex) => {
     const onSurface = selectActiveResultField({ fields, resultMode, stressComponent, surfaceMesh, frameIndex }).scalarField;
@@ -30,14 +35,19 @@ export function overTime(fields: ResultField[], frameIndexes: Positions["frameIn
   });
   const [first] = moments;
   if (!first?.whole) return null;
+  const name = resultQuantityLabel(resultMode, stressComponent);
+  const values = moments.map(({ whole }) => {
+    // An element without stress has a factor of zero.
+    const range = whole && finiteExtrema(whole.values, (value) => (isFactor && value === 0 ? Number.NaN : value));
+    return (isLowest ? range?.min : range?.max) ?? (isFactor ? Infinity : 0);
+  });
   return {
-    label: resultMode === "displacement" ? "Largest movement" : `${isLowest ? "Lowest" : "Highest"} ${lowerFirst(resultQuantityLabel(resultMode, stressComponent))}`,
-    units: resultMode === "safety_factor" ? "" : first.whole.units,
-    values: moments.map(({ whole }) => {
-      // An element without stress has a factor of zero.
-      const range = whole && finiteExtrema(whole.values, (value) => (resultMode === "safety_factor" && value === 0 ? Number.NaN : value));
-      return (isLowest ? range?.min : range?.max) ?? (resultMode === "safety_factor" ? Infinity : 0);
-    }),
-    atPins: pins.map((pin) => moments.map(({ onSurface }) => resolveResultProbe(pin, onSurface, surfaceMesh)?.value ?? Number.NaN))
+    name,
+    label: resultMode === "displacement" ? "Largest movement" : `${isLowest ? "Lowest" : "Highest"} ${lowerFirst(name)}`,
+    units: isFactor ? "" : first.whole.units,
+    isAveraged: (isFactor || resultMode === "stress") && first.whole.location === "node",
+    values,
+    // While nothing is loaded the surface has a very high factor in place of none.
+    atPins: pins.map((pin) => moments.map(({ onSurface }, index) => (values[index] === Infinity ? Infinity : resolveResultProbe(pin, onSurface, surfaceMesh)?.value ?? Number.NaN)))
   };
 }

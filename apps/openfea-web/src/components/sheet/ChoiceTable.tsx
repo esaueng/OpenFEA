@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
+import { memo, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
 
 export interface ChoiceRow {
   id: number | string;
@@ -8,13 +8,18 @@ export interface ChoiceRow {
   isFixed?: boolean;
 }
 
+/** Numbers, unless said otherwise. */
+export interface ChoiceColumn {
+  head: ReactNode;
+  isText?: boolean;
+}
+
 /** Rows of which one is shown on the part. The table is one stop for the Tab key, and the arrow keys show as they go. */
 export function ChoiceTable({ label, head, columns, rows, foot, shownId, onShow }: {
   label: string;
   /** Stands over the names. */
   head: ReactNode;
-  /** Numbers, unless said otherwise. */
-  columns: ReadonlyArray<{ head: ReactNode; isText?: boolean }>;
+  columns: readonly ChoiceColumn[];
   rows: readonly ChoiceRow[];
   foot?: ReactNode;
   /** Null while the part shows none of them. */
@@ -32,8 +37,10 @@ export function ChoiceTable({ label, head, columns, rows, foot, shownId, onShow 
     if (!row) return;
     const [frame, place] = [box.getBoundingClientRect(), row.getBoundingClientRect()];
     const top = frame.top + (table.current!.tHead?.offsetHeight ?? 0);
+    // Without the bar that scrolls it sideways.
+    const bottom = frame.top + box.clientHeight;
     if (place.top < top) box.scrollTop -= top - place.top;
-    else if (place.bottom > frame.bottom) box.scrollTop += place.bottom - frame.bottom;
+    else if (place.bottom > bottom) box.scrollTop += place.bottom - bottom;
   }, [shownId]);
 
   function goByKey(event: KeyboardEvent<HTMLElement>): void {
@@ -53,17 +60,22 @@ export function ChoiceTable({ label, head, columns, rows, foot, shownId, onShow 
     <table ref={table} className="sheet-table choice-table" aria-label={label} onKeyDown={goByKey}>
       <thead><tr><th scope="col">{head}</th>{columns.map((column, index) => <th key={index} scope="col" className={column.isText ? undefined : "is-number"}>{column.head}</th>)}</tr></thead>
       <tbody>
-        {rows.map(({ id, name, cells, isFixed }) => (
-          <tr key={id} data-fixed={isFixed || undefined}>
-            <th scope="row">{isFixed ? name : <button type="button" className="text-button" data-row="" tabIndex={id === stop ? 0 : -1} aria-pressed={id === shownId} onClick={() => onShow(id)}>{name}</button>}</th>
-            {cells.map((cell, index) => <td key={index} className={columns[index]!.isText ? undefined : "is-number"}>{cell}</td>)}
-          </tr>
-        ))}
+        {rows.map((row) => <Row key={row.id} row={row} columns={columns} isShown={row.id === shownId} isStop={row.id === stop} onShow={onShow} />)}
       </tbody>
       {foot ? <tfoot>{foot}</tfoot> : null}
     </table>
   );
 }
 
+/** Drawn again only when it is shown or left, as a run over time can have a thousand of them. */
+const Row = memo(function Row({ row: { id, name, cells, isFixed }, columns, isShown, isStop, onShow }: { row: ChoiceRow; columns: readonly ChoiceColumn[]; isShown: boolean; isStop: boolean; onShow: (id: ChoiceRow["id"]) => void }) {
+  return (
+    <tr data-fixed={isFixed || undefined} data-shown={isShown || undefined}>
+      <th scope="row">{isFixed ? <span>{name}</span> : <button type="button" className="text-button" data-row="" tabIndex={isStop ? 0 : -1} aria-pressed={isShown} onClick={() => onShow(id)}>{name}</button>}</th>
+      {cells.map((cell, index) => <td key={index} className={columns[index]!.isText ? undefined : "is-number"}>{cell}</td>)}
+    </tr>
+  );
+});
+
 /** What a column is measured in stands under its name. */
-export const headIn = (label: string, units: string): ReactNode => <>{label}{units ? <small>{units}</small> : null}</>;
+export const headIn = (label: ReactNode, units: string): ReactNode => <>{label}{units ? <small>{units}</small> : null}</>;

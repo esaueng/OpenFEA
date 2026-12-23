@@ -1,14 +1,15 @@
-import { Check, X } from "lucide-react";
 import type { BucklingResultSummary, Load, Study } from "@openfea/schema";
 import { drivenByImposedMotion } from "@openfea/study-core";
 import { scaledLoads } from "../../resultAssessment";
 import { showShape } from "../../state/answerActions";
+import { isAnalysisAnswer } from "../../state/answerRule";
 import { entryName, quantityAtArrow, storedQuantity } from "../../state/entryCommands";
-import { goalOf, valueText } from "../../state/goals";
+import { valueText } from "../../state/goals";
 import { isOnePlainCase } from "../../state/loadTable";
 import { useWorkspace, useWorkspaceState } from "../../state/workspace";
 import { formatResultNumber, type UnitSystem } from "../../unitDisplay";
 import { temperatureTimes } from "../panels/boundary/entryText";
+import { GoalMark } from "../panels/results/GoalFindings";
 import { ChoiceTable, type ChoiceRow } from "./ChoiceTable";
 
 /** The shapes a part can buckle in, in the order in which more load would bring them, with where its material yields. */
@@ -18,21 +19,23 @@ export function BucklingShapesTab({ study, summary: { modes, reference: { yieldL
   const shownId = useWorkspaceState((state) => (state.comparison ? null : state.viewer.modeIndex));
   // The loads of a changed study are not those of the run.
   const load = isOutdated ? undefined : onlyLoad(study);
-  const asked = isOutdated ? undefined : goalOf(study).minLoadFactor;
+  const answer = useWorkspaceState(workspace.select.answer);
+  const goal = answer && isAnalysisAnswer(answer) && answer.kind !== "outdated" && answer.kind !== "about" ? answer.goals.find(({ key }) => key === "minLoadFactor") : undefined;
+  const yieldsFirst = yieldsAt !== undefined && modes.every(({ loadFactor }) => yieldsAt < loadFactor);
 
   const cells = (factor: number, meaning: string, isJudged = false) => [
     `${formatResultNumber(factor)}×`,
+    ...(goal ? [isJudged ? <span key="goal" className="asked" data-state={goal.state}><GoalMark state={goal.state} /></span> : "–"] : []),
     ...(load ? [timesLoad(load, factor, unitSystem)] : []),
-    meaning,
-    ...(asked === undefined ? [] : [isJudged ? <Asked key="asked" isReached={factor >= asked} /> : "–"])
+    meaning
   ];
   const shapes = modes.map(({ modeIndex, loadFactor }, index): ChoiceRow & { factor: number } => ({
     id: modeIndex,
     name: `Shape ${index + 1}`,
     factor: loadFactor,
-    cells: cells(loadFactor, yieldsAt !== undefined && loadFactor > yieldsAt ? "After the material yields" : index ? "Only if shape 1 is held back" : loadFactor < 1 ? "Buckles under this load" : "Comes first, so it counts", index === 0)
+    cells: cells(loadFactor, yieldsAt !== undefined && loadFactor > yieldsAt ? "After the material yields" : index ? "Only if shape 1 is held back" : loadFactor < 1 ? "Buckles under this load" : "Comes first, so it counts", index === 0 && !yieldsFirst)
   }));
-  const material = yieldsAt === undefined ? [] : [{ id: "yields", name: "Material yields", isFixed: true, factor: yieldsAt, cells: cells(yieldsAt, "Factors past this do not hold") }];
+  const material = yieldsAt === undefined ? [] : [{ id: "yields", name: "Material yields", isFixed: true, factor: yieldsAt, cells: cells(yieldsAt, "Factors past this do not hold", yieldsFirst) }];
   const weight = study.loads.some(({ type }) => type === "gravity");
   const pull = study.loads.some(({ type }) => type === "bolt_preload");
   return (
@@ -43,9 +46,9 @@ export function BucklingShapesTab({ study, summary: { modes, reference: { yieldL
           head="Shape"
           columns={[
             { head: "Buckles at" },
+            ...(goal ? [{ head: `Asked ${goal.asked}` }] : []),
             ...(load ? [{ head: `${entryName(study, { kind: "load", id: load.id })} is then` }] : []),
-            { head: "What it means", isText: true },
-            ...(asked === undefined ? [] : [{ head: `Asked ${formatResultNumber(asked)}`, isText: true }])
+            { head: "What it means", isText: true }
           ]}
           rows={[...shapes, ...material].sort((left, right) => left.factor - right.factor)}
           shownId={shownId}
@@ -69,9 +72,4 @@ function onlyLoad(study: Study): Load | undefined {
 function timesLoad(load: Load, factor: number, unitSystem: UnitSystem): string {
   const quantity = quantityAtArrow(load)!;
   return temperatureTimes(load, factor, unitSystem)?.split(",")[0] ?? valueText(Number((storedQuantity(load, quantity.key)! * factor).toPrecision(4)), quantity.kind, unitSystem);
-}
-
-function Asked({ isReached }: { isReached: boolean }) {
-  const Icon = isReached ? Check : X;
-  return <span className={isReached ? "asked" : "asked missed"}><Icon size={14} aria-hidden="true" />{isReached ? "Reached" : "Not reached"}</span>;
 }

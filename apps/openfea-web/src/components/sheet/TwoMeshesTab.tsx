@@ -37,20 +37,20 @@ export function TwoMeshesTab({ study, answer }: { study: Study; answer: StudyAns
               <tr>
                 <th scope="col">Of the whole part</th>
                 {[coarse, fine].map((record) => <th key={record.runId} scope="col" className="is-number">{headIn(runName(project, record, study.id), `${record.mesh!.nodes.toLocaleString()} nodes`)}</th>)}
-                <th scope="col" className="is-number">Change</th>
+                <th scope="col" className="is-number">{headIn("Change", `of ${runName(project, own!, study.id)}`)}</th>
               </tr>
             </thead>
-            <tbody>{figuresOf(coarse, fine, project.unitSystem).map(({ label, before, after, change }) => <tr key={label}><th scope="row">{label}</th><td className="is-number">{before}</td><td className="is-number">{after}</td><td className="is-number">{change ?? "–"}</td></tr>)}</tbody>
+            <tbody>{figuresOf(coarse, fine, own === coarse, project.unitSystem).map(({ label, before, after, change }) => <tr key={label}><th scope="row">{label}</th><td className="is-number">{before}</td><td className="is-number">{after}</td><td className="is-number">{change ?? "–"}</td></tr>)}</tbody>
           </table>
-          {coarse.figures.some(({ id }) => id === "stress") ? <p className="muted">Right at a sharp corner or the edge of a support the stress grows with every finer mesh.</p> : null}
+          {coarse.figures.some(({ id }) => id === "stress" || id === "yield_load_factor") ? <p className="muted">Right at a sharp corner or the edge of a support the stress grows with every finer mesh, and the material yields earlier.</p> : null}
         </>
       ) : null}
     </div>
   );
 }
 
-/** Every figure that both runs have. Of a vibration that is each natural frequency. */
-function figuresOf(coarse: RunHistoryRecord, fine: RunHistoryRecord, unitSystem: UnitSystem) {
+/** Every figure that both runs have. Of a vibration that is each natural frequency. A change is a share of the run that is judged, as in the answer. */
+function figuresOf(coarse: RunHistoryRecord, fine: RunHistoryRecord, isCoarseJudged: boolean, unitSystem: UnitSystem) {
   const listed = ({ figures, frequenciesHz }: RunHistoryRecord): Array<RunFigure & { label: string }> => (frequenciesHz
     ? frequenciesHz.map((value, index) => ({ id: "frequency", value, units: "Hz", label: `Shape ${index + 1}` }))
     : figures.map((figure) => ({ ...figure, label: definitionOf(figure.id).label })));
@@ -62,6 +62,8 @@ function figuresOf(coarse: RunHistoryRecord, fine: RunHistoryRecord, unitSystem:
   const before = new Map(listed(coarse).map((figure) => [figure.label, figure]));
   return listed(fine).flatMap((after) => {
     const same = before.get(after.label);
-    return same ? [{ label: after.label, before: text(same), after: text(after), change: figureChange(figureForUnits(same, unitSystem).value, figureForUnits(after, unitSystem).value, definitionOf(after.id).change) }] : [];
+    if (!same) return [];
+    const [from, to] = [same, after].map((figure) => figureForUnits(figure, unitSystem).value) as [number, number];
+    return [{ label: after.label, before: text(same), after: text(after), change: figureChange(from, to, definitionOf(after.id).change, isCoarseJudged ? from : to) }];
   });
 }

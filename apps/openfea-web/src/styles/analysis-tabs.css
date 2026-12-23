@@ -35,22 +35,47 @@
   display: none;
 }
 
-/* The way out of the sheet stands at the top right. */
+/* As high as the curve, however many moments it lists. */
+.numbers-side {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  contain: size;
+}
+
+/* The way out of the sheet stands beside it, at the top right. */
+.numbers-note {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-1) 50px var(--sp-1) var(--sp-3);
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+.numbers-note > button {
+  flex: none;
+}
+
 .numbers {
   min-width: 0;
   min-height: 0;
   flex: 1;
-  margin-right: 50px;
   padding-bottom: var(--sp-2);
   overflow: auto;
 }
 
-.numbers-and-text > .numbers {
-  margin-right: var(--sp-3);
+.analysis-tab > .numbers .choice-table tr > :last-child {
+  padding-right: 50px;
 }
 
 .numbers > :not(table) {
   margin: var(--sp-2) 0 0 var(--sp-3);
+}
+
+.numbers > .frequency-line {
+  margin-right: 50px;
 }
 
 .numbers > p,
@@ -83,17 +108,40 @@
   z-index: 2;
 }
 
+.choice-table thead .is-number {
+  white-space: normal;
+}
+
+.analysis-tab > .numbers thead .is-number {
+  min-width: 84px;
+}
+
 .choice-table :is(tbody, tfoot) :is(th, td) {
   padding-block: 3px;
   vertical-align: middle;
   white-space: nowrap;
 }
 
+.numbers-and-text .choice-table td:not(.is-number) {
+  min-width: 120px;
+  white-space: normal;
+}
+
+/* The names stay in view sideways, so a long one leaves room for the numbers. */
+.choice-table tbody th > * {
+  display: inline-block;
+  width: max-content;
+  max-width: min(45cqi, 340px);
+  overflow-wrap: anywhere;
+  text-align: left;
+  white-space: normal;
+}
+
 .choice-table .text-button {
   min-width: 24px;
 }
 
-.choice-table tr:has([aria-pressed="true"]) > * {
+.choice-table tbody [data-shown] > * {
   background: var(--color-selected);
 }
 
@@ -101,23 +149,16 @@
   color: var(--color-text-muted);
 }
 
-.choice-table .missed {
+.choice-table :is(.missed, [data-state="missed"]) {
   color: var(--color-error);
 }
 
 .choice-table .asked,
-.pin-head,
-.pins-note {
+.pin-head {
   display: inline-flex;
   align-items: center;
   gap: var(--sp-1);
   white-space: nowrap;
-}
-
-.pins-note {
-  gap: var(--sp-3);
-  color: var(--color-text-muted);
-  font-size: var(--fs-sm);
 }
 
 .value-curve {
@@ -126,13 +167,26 @@
 }
 
 .curve-and-numbers > .value-curve {
+  display: flex;
+  flex-direction: column;
   padding: var(--sp-2) var(--sp-3);
-  overflow: hidden auto;
+}
+
+/* The curve takes the height that is left. */
+.curve-frame {
+  min-height: 100px;
+  flex: 1 1 200px;
+  overflow: hidden;
+}
+
+.value-curve svg {
+  display: block;
 }
 
 .value-curve [role="slider"] {
   cursor: crosshair;
   touch-action: pan-y;
+  user-select: none;
 }
 
 .curve-dot {
@@ -168,33 +222,54 @@
 }
 
 @container (max-width: 640px) {
-  .curve-and-numbers,
   .numbers-and-text {
     grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
   }
 
-  .curve-and-numbers > .segmented {
-    display: grid;
-    margin: var(--sp-2) 50px 0 var(--sp-3);
+  /* One line for the choice and what is read, and under it one of the two. */
+  .curve-and-numbers {
+    grid-template: auto minmax(0, 1fr) / auto minmax(0, 1fr);
   }
 
-  .curve-and-numbers[data-shown="curve"] > .numbers,
+  .curve-and-numbers > .segmented {
+    align-self: start;
+    display: grid;
+    grid-template-columns: auto auto;
+    margin: var(--sp-1) 0 0 var(--sp-3);
+  }
+
+  .curve-and-numbers > .segmented button {
+    padding-inline: var(--sp-25);
+  }
+
+  .curve-and-numbers > .value-curve,
+  .numbers-side {
+    display: contents;
+  }
+
+  .value-curve > figcaption,
+  .numbers-note {
+    min-height: 48px;
+    align-content: center;
+    padding: var(--sp-1) 56px var(--sp-1) var(--sp-3);
+  }
+
+  .curve-frame,
+  .curve-and-numbers .numbers {
+    grid-column: 1 / -1;
+  }
+
+  .curve-frame {
+    margin: 0 var(--sp-3);
+  }
+
+  .curve-and-numbers[data-shown="curve"] > .numbers-side,
   .curve-and-numbers[data-shown="numbers"] > .value-curve {
     display: none;
   }
 
-  .curve-and-numbers > .numbers {
-    margin-right: 0;
-  }
-
-  .numbers-and-text > .numbers {
-    margin-right: 50px;
-  }
-
-  /* It stays in view sideways, so a long name leaves room for the numbers. */
-  .choice-table tbody th > * {
-    width: max-content;
-    max-width: 45cqi;
+  .choice-table tbody td:not(.is-number) {
+    min-width: 120px;
     white-space: normal;
   }
 }

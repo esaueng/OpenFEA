@@ -9,6 +9,9 @@ import { ChoiceTable, headIn } from "./ChoiceTable";
 /** Results of an earlier version have the two parts of the force only as one. */
 type Contact = NonNullable<NonlinearSummary["contacts"]>[number] & { normalForce?: readonly number[]; frictionForce?: readonly number[] };
 
+/** In mm. What is left between faces that touch is rounding of the solver. */
+const SMALLEST_GAP = 1e-5;
+
 /** What each contact of a static study carries and how it touches. Forces are stored in N, pressures in MPa and gaps in mm. */
 export function ContactsTab({ study, contacts }: { study: Study; contacts: readonly Contact[] }) {
   const workspace = useWorkspace();
@@ -28,7 +31,7 @@ export function ContactsTab({ study, contacts }: { study: Study; contacts: reado
     ...(contacts.some(({ frictionForce }) => frictionForce) ? [{ head: headIn("Sideways", force), cell: ({ frictionForce }: Contact) => (frictionForce ? size(frictionForce) : "–") }] : []),
     { head: "Touching", cell: ({ areaInContact, totalArea }) => (totalArea > 0 ? formatPercent(areaInContact / totalArea) : "–") },
     { head: headIn("Highest pressure", `${stress}, not judged`), cell: ({ maximumPressure }) => formatResultNumber(stressForUnits(maximumPressure, "MPa", unitSystem).value) },
-    { head: headIn("Largest gap", length), cell: ({ maximumGap }) => formatResultNumber(lengthForUnits(maximumGap, "mm", unitSystem).value) },
+    { head: headIn("Largest gap", length), cell: ({ maximumGap }) => (maximumGap < SMALLEST_GAP ? "none" : formatResultNumber(lengthForUnits(maximumGap, "mm", unitSystem).value)) },
     ...(contacts.some(({ slidingFraction }) => slidingFraction !== undefined) ? [{ head: "Sliding", cell: ({ slidingFraction }: Contact) => (slidingFraction === undefined ? "–" : formatPercent(slidingFraction)) }] : [])
   ];
   return (

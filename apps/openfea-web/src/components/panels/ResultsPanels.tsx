@@ -93,7 +93,8 @@ function StructuralFigures(props: StructuralProps) {
     resultProbeLimitReached = false,
     study,
     onRemoveResultProbe,
-    onClearResultProbes
+    onClearResultProbes,
+    onOpenSheet
   } = props;
   const activeVariant = resultVariants.find((variant) => variant.id === activeResultVariantId);
   const staticAnswer = staticAnswerOf(answer);
@@ -102,6 +103,7 @@ function StructuralFigures(props: StructuralProps) {
   const unitsMissing = resultContractHasMissingUnits(resultSummary, resultFields);
   // A dynamic summary holds peaks over time, not the frame being scrubbed.
   const headlineLabels = structuralHeadlineLabels(resultSummary, safetyFactorBasis.shortLabel, activeVariant?.kind);
+  const hasMoments = (resultSummary.transient?.frameCount ?? 0) > 1;
   const legacyResultWarning = legacyResultWarningForProvenance(resultSummary.provenance);
 
   return (
@@ -119,7 +121,8 @@ function StructuralFigures(props: StructuralProps) {
       {legacyResultWarning && <p className="panel-warning">{legacyResultWarning}</p>}
       {unitsMissing && <p className="panel-warning">Unit missing</p>}
       {/* Those of a load over time stand in its table, with a value for every moment. */}
-      {(resultSummary.transient?.frameCount ?? 0) < 2 && (resultProbes.length > 0 || resultProbeLimitReached) && (
+      {hasMoments && resultProbes.length > 0 && onOpenSheet ? <button className="text-button" type="button" onClick={() => onOpenSheet("analysis")}>{`Show the ${resultProbes.length === 1 ? "pinned point" : `${resultProbes.length} pinned points`} over time`}</button> : null}
+      {!hasMoments && (resultProbes.length > 0 || resultProbeLimitReached) && (
         <section className="result-part result-probe-list" aria-label="Pinned result probes">
           <div className="result-probe-list-header">
             <SectionTitle helpId="pinnedProbes">Pinned probes</SectionTitle>

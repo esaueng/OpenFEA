@@ -1,6 +1,8 @@
 import { isBucklingResultSummary, isModalResultSummary, isStructuralResultSummary, type Study } from "@openfea/schema";
+import { runName } from "../../runHistory";
 import { analysisTabOf } from "../../state/sheetTabs";
 import { useWorkspace, useWorkspaceState } from "../../state/workspace";
+import { sessionOf } from "../../state/workspaceState";
 import { lowerFirst } from "../../textCase";
 import { olderRunNote } from "../workspace/InspectorPane";
 import { BucklingShapesTab } from "./BucklingShapesTab";
@@ -15,7 +17,16 @@ export function AnalysisTab({ study }: { study: Study }) {
   const summary = useWorkspaceState(select.resultSummaryForUi);
   const isUnreal = useWorkspaceState(select.figuresAreUnreal);
   const isOutdated = useWorkspaceState((state) => select.resultsOutdatedBy(state) !== null);
-  const note = useWorkspaceState((state) => olderRunNote(state, isOutdated));
+  const caseName = useWorkspaceState((state) => {
+    const data = select.resultData(state);
+    return data && data.variantRefs.length > 1 ? data.variantRefs.find(({ id }) => id === data.activeVariantId)?.name : undefined;
+  });
+  const note = useWorkspaceState((state) => [
+    state.comparison && `These are the figures of ${[caseName, runName(state.document.project!, { studyId: study.id, runId: sessionOf(state)!.runId }, study.id)].filter(Boolean).join(", ")}.`,
+    // The curve over the frequencies has no picture to go to.
+    state.comparison && study.type !== "harmonic_response" && "Choosing a row closes the comparison.",
+    olderRunNote(state, isOutdated)
+  ].filter(Boolean).join(" "));
   if (!summary) return <p className="sheet-empty">{`Run the study. What it finds stands here under ${lowerFirst(analysisTabOf(study)!.label)}.`}</p>;
   if (isUnreal) return <p className="sheet-empty">The part gives way before the whole load, so there are no figures to show.</p>;
   return (
@@ -24,10 +35,10 @@ export function AnalysisTab({ study }: { study: Study }) {
       {isBucklingResultSummary(summary) ? <BucklingShapesTab study={study} summary={summary} isOutdated={isOutdated} />
         : isModalResultSummary(summary) ? <NaturalFrequenciesTab study={study} summary={summary} isOutdated={isOutdated} />
           : !isStructuralResultSummary(summary) ? null
-            : summary.frequencyResponse ? <FrequenciesTab study={study} response={summary.frequencyResponse} isOutdated={isOutdated} />
+            : summary.frequencyResponse ? <FrequenciesTab study={study} response={summary.frequencyResponse} caseName={caseName} isOutdated={isOutdated} />
               : summary.nonlinear?.contacts ? <ContactsTab study={study} contacts={summary.nonlinear.contacts} />
                 : study.type === "static_stress" ? <p className="sheet-empty">This result does not say what happens at the contacts. Run it again.</p>
-                  : <OverTimeTab study={study} isOutdated={isOutdated} />}
+                  : <OverTimeTab study={study} caseName={caseName} isOutdated={isOutdated} />}
     </div>
   );
 }

@@ -1,6 +1,5 @@
 import type { ModalMassParticipation, ModalResultSummary, Study, StudyGoal } from "@openfea/schema";
-import { formatPercent } from "../../meshConvergenceAnalysis";
-import { MODAL_DIRECTIONS, PROJECTED_PARTICIPATION_NOTE, formatModalMass } from "../../modalMassParticipation";
+import { MODAL_DIRECTIONS, PROJECTED_PARTICIPATION_NOTE, formatModalMass, massShareText } from "../../modalMassParticipation";
 import { distanceFromBand } from "../../state/analysisDefinitions";
 import { showShape } from "../../state/answerActions";
 import { goalOf } from "../../state/goals";
@@ -66,7 +65,7 @@ function massFreeToMove({ unconstrainedMass, massUnits }: ModalMassParticipation
   return new Set(masses).size === 1 ? masses[0]! : joinWords(masses);
 }
 
-const percent = (share: number | undefined) => (share === undefined ? "–" : share > 0 && share < 0.0005 ? "<0.1%" : formatPercent(share));
+const percent = (share: number | undefined) => (share === undefined ? "–" : massShareText(share));
 
 function howItMoves(shares: readonly number[]): string {
   const along = MODAL_DIRECTIONS.map((direction, index) => ({ direction, share: shares[index] ?? 0 })).filter(({ share }) => share >= MOVES_MASS).sort((left, right) => Math.round((right.share - left.share) * 20));

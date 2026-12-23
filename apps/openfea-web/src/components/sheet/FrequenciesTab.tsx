@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import type { FrequencyResponseSummary, Study } from "@openfea/schema";
+import { forCase } from "../../state/answer";
 import { goalOf, valueText } from "../../state/goals";
 import { useWorkspace, useWorkspaceState } from "../../state/workspace";
 import { formatResultMetric, formatResultNumber, lengthForUnits } from "../../unitDisplay";
@@ -9,7 +10,7 @@ import { headIn } from "./ChoiceTable";
 import { ValueCurve } from "./ValueCurve";
 
 /** How far a frequency response moves the part at each frequency, read from its peak until another one is pointed at. */
-export function FrequenciesTab({ study, response, isOutdated }: { study: Study; response: FrequencyResponseSummary; isOutdated: boolean }) {
+export function FrequenciesTab({ study, response, caseName, isOutdated }: { study: Study; response: FrequencyResponseSummary; caseName?: string; isOutdated: boolean }) {
   const { select } = useWorkspace();
   const unitSystem = useWorkspaceState(select.unitSystem);
   const limit = isOutdated ? undefined : goalOf(study).maxDisplacementMm;
@@ -22,7 +23,7 @@ export function FrequenciesTab({ study, response, isOutdated }: { study: Study; 
     <CurveAndNumbers
       curve={(
         <ValueCurve
-          title="Largest movement of the part"
+          title={`Largest movement of the part${forCase(caseName)}`}
           curve={curve}
           xs={frequenciesHz}
           xLabel="Frequency, Hz"
@@ -34,6 +35,7 @@ export function FrequenciesTab({ study, response, isOutdated }: { study: Study; 
           onLeave={() => setPointed(null)}
         />
       )}
+      note={<span>{`The part is shown at ${formatResultMetric(response.peakFrequencyHz, "Hz")} only, where it moves most.`}</span>}
     >
       {response.modeFrequenciesHz.length > 0 ? (
         <table className="sheet-table choice-table" aria-label="Movement at the natural frequencies">
@@ -45,7 +47,7 @@ export function FrequenciesTab({ study, response, isOutdated }: { study: Study; 
           </tbody>
         </table>
       ) : null}
-      <p className="muted">{`The part is shown at ${formatResultMetric(response.peakFrequencyHz, "Hz")} only, where it moves most: colors for another frequency are not kept. Stress from steady loads, and fatigue, are not included.`}</p>
+      <p className="muted">Colors for another frequency are not kept. Stress from steady loads, and fatigue, are not included.</p>
     </CurveAndNumbers>
   );
 }

@@ -60,7 +60,9 @@ describe("a value over time", () => {
     const pressed = valueCurve(seconds, [0, -4, -2, -3]);
     expect(pressed.points.map(({ y }) => y)).toEqual([1, expect.closeTo(1 - 4 / 4.32), expect.closeTo(1 - 2 / 4.32), expect.closeTo(1 - 3 / 4.32)]);
     const factor = valueCurve(seconds, [Infinity, 8, 3, 6], { top: 12 });
-    expect(factor.points[0]!.y).toBeCloseTo(12 / 12.96);
+    expect(factor.points.map(({ isCut }) => isCut ?? false)).toEqual([true, false, false, false]);
+    expect(factor.cutAbove).toBe(12);
+    expect(asked(6).cutAbove).toBeUndefined();
     expect(factor.logarithmic).toBe(false);
   });
 });

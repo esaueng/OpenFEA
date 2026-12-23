@@ -9,7 +9,7 @@ export interface CurveTick {
 
 /** Values over a frequency or a time, laid out in the unit square for the table under the part and the report to draw. */
 export interface ValueCurve {
-  points: Array<{ x: number; y: number }>;
+  points: Array<{ x: number; y: number; /** Higher than the scale goes. */ isCut?: boolean }>;
   /** Index of the largest value in `points`. */
   peak: number;
   xTicks: CurveTick[];
@@ -17,6 +17,8 @@ export interface ValueCurve {
   logarithmic: boolean;
   /** Where the asked value lies; absent where it is off the scale. */
   asked?: number;
+  /** Where the scale ends, if values go past it. */
+  cutAbove?: number;
 }
 
 /** Amplitudes spread wider than this need a logarithmic axis to stay readable away from the peaks. */
@@ -25,7 +27,7 @@ const TARGET_TICKS = 5;
 /** An asked value farther over the largest one would press the curve flat. */
 const ASKED_REACH = 3;
 
-/** `top` is where the scale ends at the latest; higher values are drawn at its edge. */
+/** `top` is where the scale ends at the latest; higher values are marked as cut. */
 export function valueCurve(xs: readonly number[], values: readonly number[], { asked, top: limit = Infinity, mayBeLogarithmic = false }: { asked?: number; top?: number; mayBeLogarithmic?: boolean } = {}): ValueCurve {
   const [start, end] = [xs[0]!, xs.at(-1)!];
   const span = end - start || 1;
@@ -38,14 +40,15 @@ export function valueCurve(xs: readonly number[], values: readonly number[], { a
   const top = logarithmic ? Math.ceil(Math.log10(highest) + 0.02) : Math.max(0, highest * 1.08) || (bottom < 0 ? 0 : 1);
   const height = (value: number) => ((logarithmic ? Math.log10(value) : value) - bottom) / (top - bottom);
   return {
-    points: xs.map((x, index) => ({ x: (x - start) / span, y: height(drawn[index]!) })),
+    points: xs.map((x, index) => ({ x: (x - start) / span, y: height(drawn[index]!), ...(values[index]! > limit ? { isCut: true } : {}) })),
     peak: values.indexOf(Math.max(...values)),
     xTicks: linearTicks(start, end).map((x) => ({ at: (x - start) / span, label: formatDisplayNumber(x) })),
     yTicks: logarithmic
       ? decadeTicks(bottom, top).map((decade) => ({ at: (decade - bottom) / (top - bottom), label: decadeLabel(decade) }))
       : linearTicks(bottom, top).map((value) => ({ at: height(value), label: formatDisplayNumber(value) })),
     logarithmic,
-    ...(isOnScale ? { asked: height(asked) } : {})
+    ...(isOnScale ? { asked: height(asked) } : {}),
+    ...(values.some((value) => value > limit) ? { cutAbove: limit } : {})
   };
 }
 

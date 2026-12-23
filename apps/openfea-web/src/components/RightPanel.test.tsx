@@ -236,6 +236,16 @@ describe("RightPanel advanced loads", () => {
   });
 });
 describe("RightPanel result probes", () => {
+  test("leads to the table of a load over time, which has the pinned points at every moment", () => {
+    const pin = { id: "probe-1", anchor: { kind: "sample" as const, point: [1, 2, 3] as [number, number, number] }, point: [1, 2, 3] as [number, number, number], value: 4, units: "MPa" };
+    const moving = { ...resultSummary, transient: { analysisType: "dynamic_structural" as const, integrationMethod: "newmark_average_acceleration" as const, startTime: 0, endTime: 0.1, timeStep: 0.005, outputInterval: 0.005, dampingRatio: 0.02, frameCount: 21, peakDisplacementTimeSeconds: 0.045, peakDisplacement: 4.25 } };
+    const html = renderPanel("results", { resultSummary: moving, resultProbes: [pin, { ...pin, id: "probe-2" }], onOpenSheet: vi.fn() });
+    expect(html).toContain("Show the 2 pinned points over time");
+    // They stand in one place, not in both.
+    expect(html).not.toContain("Pinned probes");
+    expect(renderPanel("results", { resultSummary: moving, onOpenSheet: vi.fn() })).not.toContain("over time</button>");
+  });
+
   test("lists raw engineering readings with removal, clear, and cap feedback", () => {
     const html = renderPanel("results", {
       resultProbes: [{
