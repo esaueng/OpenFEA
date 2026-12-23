@@ -271,7 +271,7 @@ export function loadTable(project: Project, study: Study, displayModel: DisplayM
   const columns = loadColumns(study);
   const showCase = columns.length > 1 || study.loads.some(({ id }) => columns[0]?.factors.get(id) !== 1);
   const casesOf = ({ id }: Load) => columns.filter(({ factors }) => factors.has(id)).map(({ name, enabled, factors }) =>
-    `${factors.get(id) === 1 ? "" : `${factors.get(id)} × `}${name}${enabled ? "" : " (not solved)"}`).join(", ");
+    `${name}${factors.get(id) === 1 ? "" : ` (× ${factors.get(id)})`}${enabled ? "" : " (not solved)"}`).join(", ");
   return {
     headers: ["Label", "Load", "Magnitude", "Direction", "Target", ...(showCase ? ["Load case"] : [])],
     rows: study.loads.map((load, index) => [

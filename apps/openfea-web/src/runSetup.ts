@@ -1,6 +1,6 @@
 import { bodyLabelForId, manufacturingProcessForId, normalizeManufacturingParameters, resolveMaterial } from "@openfea/materials";
-import type { DisplayModel, Load, LoadCombination, Project, RunHistoryRecord, RunSetupItem, Study } from "@openfea/schema";
-import { holdsOneLoad, LOAD_DEFINITIONS, loadColumns, loadProfileLabel, selectionRefsFor, STUDY_TYPES, type LoadColumn } from "@openfea/study-core";
+import type { DisplayModel, Load, Project, RunHistoryRecord, RunSetupItem, Study } from "@openfea/schema";
+import { LOAD_DEFINITIONS, loadColumns, loadProfileLabel, selectionRefsFor, STUDY_TYPES, type LoadColumn } from "@openfea/study-core";
 import { storedDirectionText, unitsForLoadType } from "./loadPreview";
 import { manufacturingSettingsLabel } from "./manufacturingText";
 import { geometryInputs, inputsDigest, solvedInputsDigest, thermalStudiesRead } from "./state/runInputs";
@@ -144,8 +144,7 @@ function loadCaseTexts(study: Study): SetupText[] {
   const columns = loadColumns(study);
   const allLoadsTogether = columns.length === 1 && columns[0]!.enabled && study.loads.every(({ id }) => columns[0]!.factors.get(id) === 1);
   if (allLoadsTogether) return [];
-  // Earlier records tell the two ways to store one apart.
-  return columns.map((column) => wordsOnly(`${combinationOf(study, column) ? "combination" : "case"}:${column.id}`, `Load case "${column.name}"`, [loadsInColumn(study, column), column.enabled ? "" : "not solved"]));
+  return columns.map((column) => wordsOnly(`case:${column.id}`, `Load case "${column.name}"`, [loadsInColumn(study, column), column.enabled ? "" : "not solved"]));
 }
 
 /** An entry whose words say all there is to it. Its ids differ from study to study and are no change. */
@@ -153,20 +152,16 @@ function wordsOnly(key: string, label: string, parts: string[]): SetupText {
   return { key, label, parts, source: parts };
 }
 
-/** Such as "L1, 1.5 × L2". A combination of load cases names those, as earlier records of a run do. */
-export function loadsInColumn(study: Study, column: LoadColumn): string {
-  const { factors } = column;
-  if (!factors.size) return "no loads";
-  const parts = combinationOf(study, column)?.factors.map(({ caseId, factor }) => ({ factor, loadCase: study.loadCases!.find(({ id }) => id === caseId) }));
-  if (parts?.every(({ loadCase }) => loadCase && !holdsOneLoad(loadCase))) return parts.map(({ factor, loadCase }) => `${factor} × ${loadCase!.name}`).join(" + ");
+/** Such as "L1, 1.5 × L2". */
+export function loadsInColumn(study: Study, { factors }: LoadColumn): string {
   const labels = loadDisplayLabels(study.loads);
-  return study.loads.filter((load) => factors.has(load.id)).map(({ id }) => `${factors.get(id) === 1 ? "" : `${factors.get(id)} × `}${labels.get(id)}`).join(", ");
+  return loadsText(study.loads.map(({ id }) => [labels.get(id)!, factors.get(id) ?? 0]));
 }
 
-/** What a load case is stored as, where that is not one of its own. */
-function combinationOf({ loadCases, loadCombinations }: Study, { id }: LoadColumn): LoadCombination | undefined {
-  return loadCases?.some((loadCase) => loadCase.id === id) ? undefined : loadCombinations?.find((combination) => combination.id === id || `combination:${combination.id}` === id);
-}
+const NO_LOADS = "no loads";
+
+const loadsText = (loads: ReadonlyArray<readonly [label: string, factor: number]>) =>
+  loads.filter(([, factor]) => factor).map(([label, factor]) => `${factor === 1 ? "" : `${factor} × `}${label}`).join(", ") || NO_LOADS;
 
 const CONNECTION_LABELS: Record<Study["contacts"][number]["type"], string> = { tie: "tied", contact: "contact", fuse: "fused" };
 
@@ -253,13 +248,14 @@ function selectionName(study: Study, ref: string): string {
 
 /** What a run's setup did differently from an earlier one, in plain words. */
 export function runSetupChanges(before: RunSetup, after: RunSetup, unitSystem: UnitSystem): string[] {
-  const remaining = [...before.setup];
+  const remaining = withLoadsNamed(before.setup);
   const take = (match: (item: RunSetupItem) => boolean) => {
     const index = remaining.findIndex(match);
     return index < 0 ? undefined : remaining.splice(index, 1)[0];
   };
-  const byKey = after.setup.map((item) => take((candidate) => candidate.key === item.key));
-  const changes = after.setup.flatMap((item, index) => {
+  const later = withLoadsNamed(after.setup);
+  const byKey = later.map((item) => take((candidate) => candidate.key === item.key));
+  const changes = later.flatMap((item, index) => {
     // Studies set up separately give the same support or load another id.
     const earlier = byKey[index] ?? take((candidate) => candidate.label === item.label);
     if (!earlier) return [withDetail(`${item.label} added`, item, unitSystem)];
@@ -270,7 +266,29 @@ export function runSetupChanges(before: RunSetup, after: RunSetup, unitSystem: U
   const listed = [...changes, ...removed];
   // The digest covers entry ids, which differ between studies whatever they hold.
   if (listed.length || before.setupDigest === after.setupDigest || before.studyId !== after.studyId) return listed;
+  // It covers the names of load cases and how they are stored too, which change no result.
+  if (loadCasesAsRecorded(before) !== loadCasesAsRecorded(after)) return listed;
   return ["A setting that is not listed here changed"];
+}
+
+const loadCasesAsRecorded = ({ setup }: RunSetup) => JSON.stringify(setup.filter(({ key }) => /^(case|combination):/u.test(key)).map(({ key, label, parts }) => [key, label, ...parts]));
+
+/** A record of an earlier version names the load cases in a combination, such as "1.35 × Dead + 1.5 × Wind". Here it names their loads, as records do now. */
+function withLoadsNamed(setup: readonly RunSetupItem[]): RunSetupItem[] {
+  return setup.map((item) => {
+    if (!item.key.startsWith("combination:")) return item;
+    const named = { ...item, key: item.key.replace("combination:", "case:"), label: item.label.replace("Combination", "Load case") };
+    const factors = new Map<string, number>();
+    for (const part of item.parts[0]!.split(" + ")) {
+      const [, factor, name] = /^(\S+) × (.+)$/u.exec(part) ?? [];
+      const loads = setup.find(({ key, label }) => key.startsWith("case:") && label === `Load case "${name}"`)?.parts[0];
+      if (loads === undefined) return named;
+      for (const load of loads === NO_LOADS ? [] : loads.split(", ")) factors.set(load, (factors.get(load) ?? 0) + Number(factor));
+    }
+    const loads = setup.filter(({ key }) => key.startsWith("load:")).map(({ label }) => [label, factors.get(label) ?? 0] as const);
+    const parts = [loadsText(loads), ...item.parts.slice(1)];
+    return { ...named, parts, digest: inputsDigest(parts) };
+  });
 }
 
 function itemChange(before: RunSetupItem, after: RunSetupItem, unitSystem: UnitSystem): string | null {

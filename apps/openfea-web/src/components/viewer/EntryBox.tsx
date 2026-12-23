@@ -5,8 +5,10 @@ import { LOAD_DEFINITIONS, missingQuantity } from "@openfea/study-core";
 import { isInEmptyNumber } from "../../state/entryActions";
 import { entryName, entryOf, quantityAtArrow, quantityProblem, storedQuantity, type EntryRef } from "../../state/entryCommands";
 import { numberTask } from "../../state/gaps";
+import { isOnePlainCase } from "../../state/loadTable";
 import { type Store, useStore } from "../../state/store";
 import { useWorkspace, useWorkspaceState } from "../../state/workspace";
+import { formatDisplayNumber } from "../../unitDisplay";
 import { DirectionSelect } from "../panels/boundary/DirectionSelect";
 import { sizeMeaning, withTyped } from "../panels/boundary/entryText";
 import { StoredQuantityField } from "../panels/StoredField";
@@ -20,6 +22,7 @@ export function EntryBox({ entryRef, element, labels }: { entryRef: EntryRef; el
   const study = useWorkspaceState(select.study);
   const displayModel = useWorkspaceState(select.displayModelForUi);
   const unitSystem = useWorkspaceState(select.unitSystem);
+  const shownCase = useWorkspaceState(select.shownCase);
   const wantsCursor = useWorkspaceState((state) => state.drafts.cursor === "box");
   const place = useStore(labels, ({ box }) => box);
   const notice = useWorkspaceState(select.notice);
@@ -44,6 +47,8 @@ export function EntryBox({ entryRef, element, labels }: { entryRef: EntryRef; el
   const shown = typed === null ? entry : withTyped(entry, quantity.key, typed);
   const missing = missingQuantity(shown);
   const meaning = load && sizeMeaning(shown as Load, { study, displayModel, unitSystem });
+  const factor = shownCase?.factors.get(entryRef.id) ?? 0;
+  const inCase = load && shownCase && factor !== 1 && !isOnePlainCase(study) ? `${factor ? `× ${formatDisplayNumber(factor)}` : "not"} in ${shownCase.name}` : null;
   return (
     <OpenEditsContext value={edits}>
       <div
@@ -80,6 +85,7 @@ export function EntryBox({ entryRef, element, labels }: { entryRef: EntryRef; el
           onCursorTaken={() => viewer.setDraft({ cursor: null })}
         />
         {load && LOAD_DEFINITIONS[load.type].controls.includes("direction") ? <DirectionSelect load={load} study={study} displayModel={displayModel} typed={false} onChange={(direction) => entries.setDirection(entryRef, direction)} /> : null}
+        {inCase ? <span className="entry-box-meaning">{inCase}</span> : null}
         {meaning || missing ? <span className="entry-box-meaning">{meaning ?? numberTask(missing!)}</span> : null}
       </div>
     </OpenEditsContext>

@@ -45,7 +45,7 @@ export function EntryForm({ entry, entryRef, project, context, entries, takesCur
   const name = entryName(study, entryRef);
   const load = entryRef.kind === "load" ? entry as Load : null;
   const types = entryTypeOptions(study, entryRef, displayModel);
-  const inCases = load && casesText(study, load.id);
+  const inCases = load && casesText(study, load, unitSystem);
   const shown = typed ? withTyped(entry, typed.key, typed.value) : entry;
   const weight = load && forceAsWeight(shown as Load, unitSystem);
   const effect = [weight && capitalize(weight), entryEffect(entryRef, shown, context) ?? unknownEffect(shown, context)].filter(Boolean).join(". ");

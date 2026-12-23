@@ -38,7 +38,7 @@ function EntryRow({ kind, entry, context, onOpen, onRemove }: { kind: EntryKind;
     <>
       <span className={load ? "item-icon load-type-icon" : "item-icon"}><EntryIcon kind={kind} type={entry.type} /></span>
       <strong><span className={load ? "load-mark" : undefined}>{name}</span>{` · ${title}`}</strong>
-      <small>{supported ? [detail, load && casesText(study, entry.id)].filter(Boolean).join(" · ") : "Kept in the project file. Remove it to solve this study here."}</small>
+      <small>{supported ? [detail, load && casesText(study, load, context.unitSystem)].filter(Boolean).join(" · ") : "Kept in the project file. Remove it to solve this study here."}</small>
     </>
   );
   return (

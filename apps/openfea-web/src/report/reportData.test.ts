@@ -896,7 +896,7 @@ describe("a run with several load cases", () => {
     expect(cases!.rows).toEqual([
       ["Down", "L1", "4.6", "60 MPa", "0.06 mm", "Met"],
       ["Wind", "L2", "3", "92 MPa", "0.092 mm", "Met"],
-      ["Down and wind\nDecides the answer", "1.35 × Down + 1.5 × Wind", "1.26", "219 MPa", "0.219 mm", "Missed"]
+      ["Down and wind\nDecides the answer", "1.35 × L1, 1.5 × L2", "1.26", "219 MPa", "0.219 mm", "Missed"]
     ]);
     expect(cases!.mainRow).toBe(2);
     expect(goals!.rows[0]!.slice(0, 3)).toEqual(["Safety factor, at least 2", "1.26", "Down and wind"]);
@@ -908,9 +908,9 @@ describe("a run with several load cases", () => {
     const table = { ...study, ...storedColumns(study.loads, [{ id: "down", name: "Down", enabled: true, factors: new Map([[load.id, 1]]) }, { id: "both", name: "Down and wind", enabled: true, factors: new Map([[load.id, 1.35], ["side", 1.5]]) }]) } as Study;
     const { cases, loads } = report({ ...ofBoth, study: table, cases: [solved[0]!, solved[2]!] });
     expect(cases!.rows.map((row) => row[1])).toEqual(["L1", "1.35 × L1, 1.5 × L2"]);
-    expect(loads.rows.map((row) => row.at(-1))).toEqual(["Down, 1.35 × Down and wind", "1.5 × Down and wind"]);
+    expect(loads.rows.map((row) => row.at(-1))).toEqual(["Down, Down and wind (× 1.35)", "Down and wind (× 1.5)"]);
     const alone = { ...study, ...storedColumns(study.loads, [{ id: "down", name: "Down", enabled: true, factors: new Map([[load.id, 1.35]]) }]) } as Study;
-    expect(report({ study: alone }).loads.rows.map((row) => row.at(-1))).toEqual(["1.35 × Down", "None"]);
+    expect(report({ study: alone }).loads.rows.map((row) => row.at(-1))).toEqual(["Down (× 1.35)", "None"]);
   });
 
   test("claims nothing for a case the project no longer has the results of", () => {

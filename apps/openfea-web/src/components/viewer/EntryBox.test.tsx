@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
+import { loadColumns } from "@openfea/study-core";
 import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, test } from "vitest";
 import type { EntryType } from "../../state/entryCommands";
+import { patchSlice } from "../../state/workspaceState";
 import { bore, field, FS1, L1, load, showPart, studyWith, support, top } from "../panels/boundary/testPart";
 
 afterEach(cleanup);
@@ -32,6 +34,19 @@ describe("the box at the arrow", () => {
     expect(app.study().loads[0]!.parameters.value).toBe(1500);
     // The form has the same field on the same value.
     expect([force.value, field("Force").value]).toEqual(["1500", "1500"]);
+  });
+
+  test("says the factor that the load has in the shown load case", () => {
+    const app = fromCard("force");
+    fireEvent.change(number("L1 force"), { target: { value: "1000" } });
+    fireEvent.blur(number("L1 force"));
+    expect(box()!.textContent).not.toMatch(/ in /);
+    act(() => void app.documents.loadTable.add());
+    const [, added] = loadColumns(app.study());
+    act(() => app.store.update((state) => patchSlice(state, "viewer", { shownCaseId: added!.id })));
+    expect(box()!.textContent).toContain("not in Case 2");
+    act(() => void app.documents.loadTable.setFactor(added!.id, app.study().loads[0]!.id, -1.35));
+    expect(box()!.textContent).toContain("× -1.35 in Case 2");
   });
 
   test("goes on to the next number with Enter", () => {

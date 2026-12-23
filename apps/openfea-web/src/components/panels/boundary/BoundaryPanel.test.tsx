@@ -335,7 +335,7 @@ describe("load cases", () => {
   test("are named with their factors, also where a load is in none", () => {
     const app = showPart(withCases(["L1"], []), { openEntry: L1 });
     act(() => void expect(app.documents.loadTable.setFactor("case-1", "L1", 1.5)).toBeNull());
-    expect(screen.getByText("Load cases: Case 1 × 1.5")).toBeTruthy();
+    expect(screen.getByText("Load cases: Case 1 (× 1.5)")).toBeTruthy();
     act(() => void expect(app.documents.loadTable.setFactor("case-1", "L1", 0)).toBeNull());
     expect(screen.getByText("Load cases: In no load case, so no run solves it")).toBeTruthy();
   });

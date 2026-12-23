@@ -15,7 +15,7 @@ import { isOnePlainCase, loadTableRules } from "../../../state/loadTable";
 import { inStoredUnit } from "../../../state/outline";
 import { stepFaceLabelForUnits } from "../../../stepFaceLabels";
 import { displayFacesForEntry, supportDescriptionInGlobalAxes } from "../../../supportDescriptions";
-import { formatDisplayNumber, formatMass, type UnitSystem } from "../../../unitDisplay";
+import { formatDisplayNumber, formatMass, temperatureForUnits, type UnitSystem } from "../../../unitDisplay";
 import { formatEquivalentForce } from "../PanelChrome";
 
 export interface EntryContext { study: Study; displayModel: DisplayModel; unitSystem: UnitSystem }
@@ -109,12 +109,26 @@ export function entryLines({ kind }: Pick<EntryRef, "kind">, entry: Entry, conte
   };
 }
 
-/** The load cases a load is in, such as "Pull, Wind × 1.5". Empty while there is nothing to say of load cases. */
-export function casesText(study: Study, loadId: string): string {
+/** What a factor makes of a temperature, which is not the factor times its number: 140 °C for × 2 of 80 °C over 20 °C. Null for other loads. */
+export function temperatureTimes({ type, parameters }: Load, factor: number, unitSystem: UnitSystem): string | null {
+  if (type !== "temperature" || factor === 0 || factor === 1) return null;
+  const reference = Number(parameters.referenceTemperature);
+  const text = (celsius: number) => {
+    const { value, units } = temperatureForUnits(celsius, "°C", unitSystem);
+    return `${formatDisplayNumber(value)} ${units}`;
+  };
+  const times = `${formatDisplayNumber(factor)} times the difference from ${text(reference)}`;
+  return typeof parameters.sourceStudyId === "string" || typeof parameters.value !== "number" ? times : `${text(reference + factor * (parameters.value - reference))}, ${times}`;
+}
+
+/** The load cases a load is in, such as "Pull, Wind (× 1.5)". Empty while there is nothing to say of load cases. */
+export function casesText(study: Study, load: Load, unitSystem: UnitSystem): string {
   if (!loadTableRules(study).hasColumns || isOnePlainCase(study)) return "";
   const cases = loadColumns(study).flatMap(({ name, factors }) => {
-    const factor = factors.get(loadId);
-    return factor === undefined ? [] : [factor === 1 ? name : `${name} × ${formatDisplayNumber(factor)}`];
+    const factor = factors.get(load.id);
+    if (factor === undefined) return [];
+    const temperature = temperatureTimes(load, factor, unitSystem);
+    return [factor === 1 ? name : `${name} (× ${formatDisplayNumber(factor)}${temperature ? `: ${temperature}` : ""})`];
   });
   return cases.join(", ") || "In no load case, so no run solves it";
 }

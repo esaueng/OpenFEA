@@ -54,6 +54,17 @@ describe("what a run changed in the setup", () => {
     expect(runSetupChanges(factored(1.5), factored(2), "SI")).toEqual(['Load case "One": L1, 1.5 × L2 → L1, 2 × L2']);
   });
 
+  test("a load case that combines others changes with their loads only, also against an earlier record", () => {
+    const loads = [load!, { ...load!, id: "second", parameters: { ...load!.parameters, label: "L2" } }];
+    const combined = (name: string, side: string[], factor = 1.35) => describeSetup({ ...study, loads, loadCases: [{ id: "down", name, enabled: true, loadIds: [load!.id, "second"] }, { id: "side", name: "Side", enabled: true, loadIds: side }], loadCombinations: [{ id: "combo", name: "Combo", enabled: true, factors: [{ caseId: "down", factor }] }] } as unknown as Study);
+    const now = combined("Down", []);
+    expect(runSetupChanges(now, combined("Weight", []), "SI")).toEqual([]);
+    // It named the load cases.
+    const earlier = { ...now, setupDigest: "earlier", setup: now.setup.map((item) => (item.key === "case:combo" ? { ...item, key: "combination:combo", parts: ["1.35 × Down", ""], digest: "earlier" } : item)) };
+    expect(runSetupChanges(earlier, now, "SI")).toEqual([]);
+    expect(runSetupChanges(earlier, combined("Down", [], 1.5), "SI")).toEqual(['Load case "Combo": 1.35 × L1, 1.35 × L2 → 1.5 × L1, 1.5 × L2']);
+  });
+
   test("shows a new model by its file and size", () => {
     const next = describeSetup(study, { ...project, geometryFiles: [{ ...project.geometryFiles[0]!, filename: "rib-2mm.step" }] }, { ...displayModel, dimensions: { ...displayModel.dimensions!, x: displayModel.dimensions!.x + 2 } });
     expect(runSetupChanges(base, next, "SI")).toEqual([expect.stringMatching(/^Geometry: .+, .+ mm × .+ mm × .+ mm → rib-2mm\.step, .+ mm × .+ mm × .+ mm$/)]);

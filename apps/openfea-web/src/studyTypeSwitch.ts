@@ -48,7 +48,7 @@ export function boundariesFor(source: Study, target: SupportedStudyType): { boun
       ...switchedOff.map(({ name }) => `The loads of ${name} were not copied because that load case is switched off.`),
       ...(unused.length ? [`${joinWords(unused.map(({ id }) => names.get(id)!))} ${unused.length > 1 ? "were" : "was"} not copied because no load case has ${unused.length > 1 ? "them" : "it"}.`] : []),
       ...(!usesLoadCases && together > 1 ? [`The ${together} load cases act together here.`] : []),
-      ...(lost.length ? [`${joinWords(lost.map(({ name }) => name))} ${lost.length > 1 ? "were" : "was"} not copied because this analysis has no combinations.`] : []),
+      ...(lost.length ? [`${joinWords(lost.map(({ name }) => name))} ${lost.length > 1 ? "were" : "was"} not copied because this analysis takes each load once and in full.`] : []),
       ...(changed.length ? [`${joinWords(changed)} ${changed.length > 1 ? "are" : "is"} not the same here, because this analysis takes each load once and in full.`] : [])
     ]
   };

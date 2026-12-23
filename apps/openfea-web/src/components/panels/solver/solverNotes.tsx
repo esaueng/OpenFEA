@@ -200,7 +200,7 @@ function NonlinearNote({ study, onStepSelect }: SolverNoteProps) {
         {yields(study) && <li>the material can yield</li>}
         {opening.map((contact) => <li key={contact.id}>{contactName(study, contact)} can open{contact.frictionCoefficient ? `, with friction ${numberText(contact.frictionCoefficient)}` : ""}</li>)}
       </ul>
-      <p>The solver finds the answer in steps, which takes longer. Twice the load no longer gives twice the result, so every load case and combination is solved on its own and results cannot be added or scaled afterwards. Deformations are taken to be small.</p>
+      <p>The solver finds the answer in steps, which takes longer. Twice the load no longer gives twice the result, so every load case is solved on its own and results cannot be added or scaled afterwards. Deformations are taken to be small.</p>
     </section>
   );
 }
