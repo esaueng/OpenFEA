@@ -106,9 +106,10 @@ by name.
 | Arrow keys, Enter | In the view: go through the faces, pick one, then do the filled action of its card |
 | 1, 2 | On a result: show stress, displacement |
 | , and . | On a result: load case before and after |
-| B | On a result: bent shape on or off |
+| B | On a result: bent shape on or off. A shape of a vibration or buckling study is always drawn bent |
 | E | On a result: mesh on or off |
 | R | On a result: end the colour scale at the limit or at this result |
+| Tab, then Left and Right | In the row under the part: go through its buttons, or on its slider to the position before and after. Shift moves by ten, Home and End go to the first and last |
 | Esc | Take back what is typed or picked, else close the open form, else the table under the part |
 
 **Keyboard shortcuts** in the Project menu, or in the search, lists these keys.
@@ -615,14 +616,18 @@ scaled from the result, so confirm it with a run.
 | Analysis | Shows |
 | - | - |
 | Static stress | Stress (von Mises, principal and tensor components), displacement, safety factor. Contact pressure and plastic strain where they apply |
-| Buckling | The load factor of each mode. The lowest decides: at 3 the part buckles under three times your loads, below 1 before they are reached. Of a temperature it multiplies the difference from the stress-free temperature. Real parts are never perfectly straight and buckle earlier |
-| Vibration | Frequencies, mode shapes and how much of the mass each mode moves. The size of a mode shape has no physical meaning |
+| Buckling | The load factor of each shape. The lowest decides: at 3 the part buckles under three times your loads, below 1 before they are reached. Of a temperature it multiplies the difference from the stress-free temperature. Real parts are never perfectly straight and buckle earlier |
+| Vibration | Frequencies, shapes and how much of the mass each shape moves. The size of a shape has no physical meaning |
 | Frequency response | Amplitude against frequency, with the peaks marked, and the stress and displacement at the frequency you choose |
-| Load over time | Frames over time, opened at the highest stress, with velocity and acceleration |
+| Load over time | The saved moments, with velocity and acceleration |
 | Heat | Temperature, heat flow, and how well heat in and heat out balance |
 
 If a run with contact cannot carry the full load, the result is the last state
 that was in balance. The panel says how much of the load that is.
+
+A new run opens on what decides its goal: the quantity asked for, in the load
+case, shape or moment that decides. Where nothing is asked, a load over time
+opens at its highest stress. A project you open shows what it was saved with.
 
 The bar over the part says what you see and changes it:
 
@@ -640,12 +645,29 @@ The bar over the part says what you see and changes it:
 - **Bent** draws the part as it moves, enlarged by the factor beside it. Click
   the factor to change it. **Automatic** makes the movement visible, **True
   scale** draws it as far as it really moves, **Factor** takes your own number.
-  A mode shape has an amplitude instead, which changes only the picture.
+- **Shapes.** A vibration or buckling study has a tab for each shape, with its
+  frequency or its load factor. More than six share one menu. A shape that
+  misses the goal is red with a cross. Shapes are always drawn bent: **Drawn**
+  sets how far, and changes only the picture, because only the shape is known
+  and not how far it moves.
 - **Mesh** draws the solved mesh over the result, so you can see how many
   elements carry a peak.
 
-In a narrow window the last two move into **View**, and load cases into a menu.
+In a narrow window **Bent**, **Drawn** and **Mesh** move into **View**, and load
+cases and shapes into a menu.
 The shown case and the worst one stay in the bar the longest.
+
+The row under the part is there when the result has more than one position:
+
+- **Load over time.** Play the run, go to the moment before or after, or drag the
+  slider. The row says the time and which saved moment it is. The mark under the
+  slider is at the largest movement. **Largest swing** goes there and **Last** to
+  the end of the run.
+- **A shape.** Play it or drag the slider through one full swing, from one end
+  through the middle to the other end and back.
+- The menu at the right sets how many pictures a second are played, and for a
+  load over time whether it plays **Back and forth**. Nothing plays until you
+  press **Play**. Going to another section stops it.
 
 At the view you also find:
 
