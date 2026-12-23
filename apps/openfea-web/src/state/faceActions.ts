@@ -58,7 +58,7 @@ export function faceCardContent(workspace: FaceWorkspace, state: WorkspaceState)
     ...loadTypes
       .filter((type) => LOAD_DEFINITIONS[type].selection === "face" && (!LOAD_DEFINITIONS[type].acrossCylinder || bearingAxis(faces) !== null))
       .map((type) => action(type, LOAD_DEFINITIONS[type].label)),
-    ...(faces.length === 1 && isLocalSizableFace(faces[0]) ? [{ id: "local_size", label: "Finer mesh here", run: () => refineHere(workspace) }] : [])
+    ...(faces.length === 1 && isLocalSizableFace(faces[0]) ? [{ id: "local_size", label: "Finer mesh here", unavailable: state.mesh.active || state.mesh.convergence ? "The part is being meshed. Wait until that has ended, or stop it." : undefined, run: () => refineHere(workspace, faces[0]!.id) }] : [])
   ];
   const probe = activeStep === "results" ? state.selection.card?.probe : undefined;
   const first = moveAction(workspace, state, study, faces[0]!) ?? (probe && {
@@ -130,7 +130,7 @@ function moveAction({ entries, select }: FaceWorkspace, state: WorkspaceState, s
   };
 }
 
-/** Opens the mesh section with the cursor in the size for the picked face. */
-function refineHere({ store, edits }: FaceWorkspace): void {
-  edits.leave(() => store.update((state) => patchSlice({ ...navigateToStep(state, "mesh"), selection: { ...state.selection, card: null } }, "drafts", { cursor: "local_size" })));
+/** Opens the mesh section, where the picked face gets a size with the cursor in it. */
+function refineHere({ store, edits }: FaceWorkspace, finerFaceId: string): void {
+  edits.leave(() => store.update((state) => patchSlice({ ...navigateToStep(state, "mesh"), selection: { ...state.selection, card: null } }, "drafts", { finerFaceId })));
 }

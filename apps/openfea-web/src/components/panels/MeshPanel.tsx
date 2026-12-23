@@ -25,7 +25,7 @@ import { useOpenEdit } from "./useOpenEdit";
 import { Collapsible, Info, Panel } from "./PanelChrome";
 import { loadCasesOf } from "./boundary/entryText";
 
-export function MeshPanel({ project, displayModel, study, selectedFace, meshShown, onShowMesh, onGenerateMesh, onMeshSizingChange, onMeshLocalSizingChange, onCancelMesh, meshPhaseProgress, showWorstMeshElements = false, onShowWorstMeshElementsChange, meshError, onRepairModel, isRepairingModel = false, onRunMeshConvergence, onCancelMeshConvergence, convergenceBusy = false, convergenceProgress = "", entryCursor, onEntryCursorTaken }: RightPanelProps) {
+export function MeshPanel({ project, displayModel, study, selectedFace, meshShown, onShowMesh, onGenerateMesh, onMeshSizingChange, onMeshLocalSizingChange, onCancelMesh, meshPhaseProgress, showWorstMeshElements = false, onShowWorstMeshElementsChange, meshError, onRepairModel, isRepairingModel = false, onRunMeshConvergence, onCancelMeshConvergence, convergenceBusy = false, convergenceProgress = "", finerMeshAsked, onFinerMeshMade }: RightPanelProps) {
   const unitSystem = project.unitSystem;
   const sizeForm = useMeshSizeForm(study, displayModel, unitSystem);
   const meshing = Boolean(meshPhaseProgress);
@@ -62,8 +62,8 @@ export function MeshPanel({ project, displayModel, study, selectedFace, meshShow
         meshPlan={sizeForm.stepPlan}
         disabled={meshing || convergenceBusy}
         onChange={onMeshLocalSizingChange}
-        asked={entryCursor === "local_size"}
-        onAskTaken={onEntryCursorTaken}
+        asked={finerMeshAsked}
+        onAskTaken={onFinerMeshMade}
       />
       {previewOnlyGeometry && <p className="panel-warning" role="alert">{PREVIEW_ONLY_GEOMETRY_NOTICE}</p>}
       <button

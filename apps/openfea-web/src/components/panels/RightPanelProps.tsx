@@ -93,6 +93,9 @@ export interface RightPanelProps {
   /** The field that asks for the cursor, once. */
   entryCursor: DraftState["cursor"];
   onEntryCursorTaken: () => void;
+  /** The picked face was chosen for a finer mesh in the view. */
+  finerMeshAsked: boolean;
+  onFinerMeshMade: () => void;
   /** The faces picked for something new, and the name they were marked by. */
   pickedFaces: readonly DisplayFace[];
   pickedNameId: string | null;

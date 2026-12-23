@@ -73,6 +73,8 @@ function renderRun(study: Study, displayModel: DisplayModel, overrides: Partial<
       entries={{} as EntryActions}
       nextType={null}
       entryCursor={null}
+      finerMeshAsked={false}
+      onFinerMeshMade={vi.fn()}
       onEntryCursorTaken={vi.fn()}
       pickedFaces={[]}
       pickedNameId={null}

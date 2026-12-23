@@ -46,6 +46,23 @@ describe("the card of a face", () => {
     expect(labels(card().others)).toEqual(expect.arrayContaining(["Bearing load", "Finer mesh here"]));
   });
 
+  test("a finer mesh has to wait while the part is meshed, and is forgotten once another face is picked", async () => {
+    const { pick, card, state, store } = await picked([], { step: "supports" });
+    store.update((state) => patchSlice(state, "document", {
+      displayModel: { ...state.document.displayModel!, faces: ["step-face-1", "step-face-2"].map((id) => ({ id, label: id, color: "#ffffff", center: at, normal: at, stressValue: 0 })) }
+    }));
+    pick("step-face-1");
+    const finer = () => card().others.find(({ label }) => label === "Finer mesh here")!;
+    store.update((state) => patchSlice(state, "mesh", { convergence: { studyId: "s", progress: "Solving." } }));
+    expect(finer().unavailable).toBe("The part is being meshed. Wait until that has ended, or stop it.");
+    store.update((state) => patchSlice(state, "mesh", { convergence: null }));
+    expect(finer().unavailable).toBeUndefined();
+    finer().run();
+    expect(state().drafts.finerFaceId).toBe("step-face-1");
+    pick("step-face-2");
+    expect(state().drafts.finerFaceId).toBeNull();
+  });
+
   test.each([["supports", "Hold"], ["loads", "Force"], ["material", undefined]] as const)("fills the usual action of %s, which Enter does", async (step, label) => {
     expect((await picked(["face-web-front"], { step })).card().main?.label).toBe(label);
   });

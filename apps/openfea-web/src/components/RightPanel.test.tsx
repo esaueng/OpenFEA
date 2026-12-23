@@ -128,6 +128,8 @@ function renderPanel(activeStep: StepId, overrides: Partial<Parameters<typeof Ri
       entries={{} as EntryActions}
       nextType={null}
       entryCursor={null}
+      finerMeshAsked={false}
+      onFinerMeshMade={vi.fn()}
       onEntryCursorTaken={vi.fn()}
       pickedFaces={[]}
       pickedNameId={null}

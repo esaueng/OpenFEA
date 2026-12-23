@@ -37,7 +37,7 @@ type Props = {
   meshPlan: StepMeshPlanState | null;
   disabled: boolean;
   onChange?: (rules: MeshLocalSize[]) => void;
-  /** The picked face was chosen for a finer mesh in the view: it gets one, and the cursor is wanted in its size. */
+  /** The picked face was chosen for a finer mesh in the view: it gets one, with the cursor in its size. */
   asked: boolean;
   onAskTaken: () => void;
 };
@@ -59,7 +59,7 @@ export function MeshLocalSizingSection({ study, displayModel, selectedFace, unit
 
   useEffect(() => {
     // The faces of the part may still be being read.
-    if (!asked || !meshPlan || disabled) return;
+    if (!asked || !meshPlan) return;
     onAskTaken();
     if (sizableFace) refine(sizableFace);
   });

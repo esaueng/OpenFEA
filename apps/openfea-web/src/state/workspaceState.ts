@@ -44,8 +44,10 @@ export interface SelectionState extends WorkingFaceSelection {
 export interface DraftState {
   /** The support or load that the next picked face is offered first. */
   nextType: EntryType | null;
-  /** Where the cursor is wanted, until the field there has it: at the arrow of the open entry, in its form, or in the mesh size of the picked face. */
-  cursor: "box" | "form" | "local_size" | null;
+  /** Where the cursor is wanted, until the field there has it: at the arrow of the open entry, or in its form. */
+  cursor: "box" | "form" | null;
+  /** The face that was chosen for a finer mesh, until it has its size. */
+  finerFaceId: string | null;
   /** The open entry, when it was made by opening it. Escape in its empty size takes it back. */
   madeEntryId: string | null;
   /** The two sides of the connection being set up. */
@@ -234,6 +236,7 @@ export function initialWorkspaceState(seed: WorkspaceSeed = {}): WorkspaceState 
     drafts: slice({
       nextType: null,
       cursor: null,
+      finerFaceId: null,
       madeEntryId: null,
       connectionPair: EMPTY_CONNECTION_PAIR,
       connectionType: "tie",
@@ -377,10 +380,11 @@ function settleResultCurrency(state: WorkspaceState): WorkspaceState {
 function settleEntryDrafts(state: WorkspaceState, switchedStudy: boolean): WorkspaceState {
   const { navigation: { activeStep, openEntry }, drafts } = state;
   const nextType = switchedStudy || (drafts.nextType && STEP_OF[kindOfType(drafts.nextType)] !== activeStep) ? null : drafts.nextType;
-  const cursor = drafts.cursor === "local_size" ? (activeStep === "mesh" ? drafts.cursor : null) : openEntry ? drafts.cursor : null;
+  const cursor = openEntry ? drafts.cursor : null;
+  const finerFaceId = activeStep === "mesh" && !state.mesh.active && !state.mesh.convergence && state.selection.primaryFaceId === drafts.finerFaceId ? drafts.finerFaceId : null;
   const madeEntryId = openEntry?.id === drafts.madeEntryId ? drafts.madeEntryId : null;
-  if (nextType === drafts.nextType && cursor === drafts.cursor && madeEntryId === drafts.madeEntryId) return state;
-  return { ...state, drafts: { ...drafts, nextType, cursor, madeEntryId } };
+  if (nextType === drafts.nextType && cursor === drafts.cursor && finerFaceId === drafts.finerFaceId && madeEntryId === drafts.madeEntryId) return state;
+  return { ...state, drafts: { ...drafts, nextType, cursor, finerFaceId, madeEntryId } };
 }
 
 /** Not every study has loads, and only an assembly has connections. */
