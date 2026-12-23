@@ -14,7 +14,9 @@ import { acceptedNumber, numberText, refusedNumberMessage } from "./numberSettin
  * stored stays on screen with the reason, and no run starts until it is
  * corrected or given up.
  */
-export function SettingNumberField({ label, helpId, className = "field", unit, value, automatic, limits, integer, step, viewOnly = false, onCommit }: {
+export function SettingNumberField({ name, label, helpId, className = "field", unit, value, automatic, limits, integer, step, viewOnly = false, onCommit }: {
+  /** Finds the field from elsewhere. */
+  name?: string;
   label: string;
   /** Absent where the section around the field already explains it. */
   helpId?: SettingHelpId;
@@ -83,6 +85,7 @@ export function SettingNumberField({ label, helpId, className = "field", unit, v
     <label className={className} ref={field}>
       {helpId ? <HelpLabel helpId={helpId}>{label}</HelpLabel> : <span>{label}</span>}
       <NumberInput
+        name={name}
         // The label around the field also holds the help button and the error.
         aria-label={unit ? `${label} (${unit})` : label}
         text={text}

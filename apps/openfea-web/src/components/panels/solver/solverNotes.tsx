@@ -26,6 +26,7 @@ const formatHz = (value: number) => formatResultMetric(value, "Hz");
 /** What a setting means for this part, shown under it. */
 export const SETTING_NOTES: Partial<Record<SolverSettingKey, ComponentType<SolverNoteProps>>> = {
   timeStep: TimeStepNote,
+  dampingRatio: DampingNote,
   maximumFrequency: SweepRangeNote,
   yielding: YieldStrengthNote
 };
@@ -36,6 +37,16 @@ export const STUDY_NOTES: Partial<Record<StudyType, ComponentType<SolverNoteProp
   linear_buckling: LoadFactorNote,
   dynamic_structural: StoredFramesNote
 };
+
+/** Whether an answer that hangs on the damping has to call it an assumption. No run changes with it. */
+function DampingNote({ study, onChange }: SolverNoteProps) {
+  return (
+    <label className="toggle">
+      <input type="checkbox" checked={(study.solverSettings as HarmonicSolverSettings).dampingMeasured === true} onChange={(event) => onChange?.({ dampingMeasured: event.currentTarget.checked || undefined })} />
+      This damping was measured on the part
+    </label>
+  );
+}
 
 /** The longest step that follows a vibration at this frequency, rounded down to two digits. */
 export function timeStepFollowing(frequencyHz: number): number {
