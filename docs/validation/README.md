@@ -310,6 +310,17 @@ The validation mesh is intentionally coarse Tet4 geometry, so displacement and s
 - Result budgets compact visualization fields and frame payloads only. Engineering summary values such as max stress, max displacement, safety factor, and reaction force must remain full computed values.
 - The local solver must fail with diagnostics when the model cannot be solved exactly. No local estimate fallback or CalculiX rerun path is permitted.
 
+## How Hot a Part Can Be
+
+The material library holds no temperature limits, and a linear heat study has none either: enough heat into a small acrylic part gives thousands of degrees. The answer of a heat study is therefore never a Yes once the warmest place passes the melting point of the last solid of its kind in the library. This is an upper bound for a result that cannot be real, not a service temperature, which lies far below it for most plastics.
+
+| Bodies | Limit | Source |
+| --- | --- | --- |
+| All of plastic, composite or resin | 343 °C, where PEEK melts | Victrex PEEK 450G data sheet (ISO 11357) |
+| Any of metal, or of a kind that is not known | 1,670 °C, where titanium grade 5 (Ti-6Al-4V) melts: 1,943 K | A. Cezairliyan, J. L. McClure, R. Taylor, *Thermophysical measurements on 90Ti-6Al-4V alloy above 1450 K using a transient (subsecond) technique*, J. Res. Natl. Bur. Stand. 81A (1977) |
+
+Below the limit the list of checks says that the material data does not tell how hot the part may get.
+
 ## Hard Failure Rules
 
 Validation fails if any of these conditions are found:

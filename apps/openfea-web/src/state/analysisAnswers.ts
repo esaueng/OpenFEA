@@ -1,4 +1,5 @@
 import { geometrySourceForStudy, structuredBlockGrid } from "@openfea/core-adapter";
+import { materialCatalog } from "@openfea/materials";
 import { classifyResultProvenance, isStructuralResultSummary } from "@openfea/schema";
 import type { DisplayModel, Project, ResultSummary, RunHistoryRecord, RunVariantRef, Study, StudyGoal } from "@openfea/schema";
 import { formatPercent } from "../meshConvergenceAnalysis";
@@ -454,9 +455,11 @@ function solvedRuns({ project, study, displayModel, result }: AnalysisAnswerInpu
   const basis = resolveSafetyFactorBasis({ study, customMaterials: project.customMaterials, displayModel, unitSystem });
   const bucklingStudies = new Set(project.studies.filter(({ type }) => type === "linear_buckling").map(({ id }) => id));
   const bucklingWasRun = project.runHistory?.some(({ studyId }) => bucklingStudies.has(studyId)) ?? false;
+  const assigned = new Set(study.materialAssignments.map(({ materialId }) => materialId));
+  const materials = materialCatalog(project.customMaterials).filter(({ id }) => assigned.has(id));
   const entries: Array<{ summary: ResultSummary; variant?: RunVariantRef }> = solved.length ? solved : [{ summary: shown }];
   return entries.map(({ summary, variant }): SolvedRun => ({
-    summary, study, displayModel, unitSystem, goal, bucklingWasRun,
+    summary, study, displayModel, unitSystem, goal, materials, bucklingWasRun,
     quality: assessResultQuality({ summary, study, displayModel, unitSystem }).lines,
     factorBasis: basis.factor,
     isCurrent: outdatedBy === null,

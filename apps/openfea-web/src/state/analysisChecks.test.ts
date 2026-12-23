@@ -1,5 +1,5 @@
 // What each check and each chosen limit does to the word, one value on either side.
-import type { ResultField, RunVariantResult, Study, StudyGoal } from "@openfea/schema";
+import type { Project, ResultField, RunVariantResult, Study, StudyGoal } from "@openfea/schema";
 import { describe, expect, test } from "vitest";
 import { withRunRecord } from "../runHistory";
 import { analysisAnswerFor } from "./analysisAnswers";
@@ -276,6 +276,40 @@ describe("heat and the air", () => {
     expect(cold.line).toBe("All of the heat leaves to the air. How much depends on the 30 W/(m²·K) that were typed in. A higher value would cool the coldest place further.");
     // Hotter air can pass it.
     expect(asked({ study: supported([held(100), air(30, 120)], false), change, goal: { maxTemperatureC: 130 } }).line).toMatch(/^All of the heat/);
+  });
+
+  describe("a warmest place that no solid of the material library stands", () => {
+    const made = (...materialIds: string[]) => (study: Study) => ({ ...study, materialAssignments: materialIds.map((materialId, index) => ({ ...study.materialAssignments[0]!, id: `made-${index}`, materialId })) }) as Study;
+    const hot = (maxTemperature: number) => (summary: Changeable) => { summary.maxTemperature = maxTemperature; };
+    const melting = (maxTemperature: number, rest: Partial<AskedRun>) => check(askRun({ ...HEAT, change: hot(maxTemperature), ...rest }), "melting");
+
+    test("is never a yes, whichever end is asked for, and a miss stays one", () => {
+      const plastic = { ...HEAT, study: made("mat-acrylic"), change: hot(16079) };
+      const line = "No plastic of the material library stays solid there: the last one melts at 343 °C.";
+      const button = { action: { id: "go_to", step: "loads" }, label: "Go to Loads" };
+      expect(askRun({ ...plastic, goal: { maxTemperatureC: 20000 } })).toMatchObject({ kind: "undecided", line, buttons: [button] });
+      expect(askRun({ ...plastic, goal: { minTemperatureC: 0 } })).toMatchObject({ kind: "undecided", line });
+      expect(askRun({ ...plastic, goal: { maxTemperatureC: 100 } })).toMatchObject({ kind: "no", line });
+      const unasked = askRun({ ...plastic, goal: {} });
+      expect(unasked).toMatchObject({ kind: "figures", line });
+      expect(check(unasked, "melting")).toMatchObject({ state: "open", value: "Too hot", button });
+    });
+
+    test("depends on what the part is made of", () => {
+      expect(melting(343, { study: made("mat-acrylic") })).toMatchObject({ state: "info", value: "Not known", detail: "The material data does not say how hot Acrylic PMMA may get. Compare the warmest place with a data sheet." });
+      for (const material of ["mat-acrylic", "mat-nylon-cf", "mat-sla-standard-resin"]) expect(melting(344, { study: made(material) }).state, material).toBe("open");
+      // The metal body can be the hot one.
+      for (const bodies of [["mat-steel"], ["mat-acrylic", "mat-steel"]]) {
+        expect(melting(1670, { study: made(...bodies) }).state, bodies.join()).toBe("info");
+        expect(melting(1671, { study: made(...bodies) }).state, bodies.join()).toBe("open");
+      }
+    });
+
+    test("is found for a material of your own and said in the units of the project", () => {
+      const own = { id: "00000000-0000-4000-8000-000000000001", verification: "user_supplied_unverified", name: "Own plastic", category: "plastic", youngsModulus: 1e9, poissonRatio: 0.3, density: 1000, yieldStrength: 1e7, thermalConductivity: 0.2 };
+      const project = (sample: Project) => ({ ...sample, unitSystem: "US", customMaterials: [own] }) as Project;
+      expect(melting(400, { study: made(own.id), project }).detail).toBe("No plastic of the material library stays solid there: the last one melts at 649.4 °F.");
+    });
   });
 
   test("a part without heat flow is neither out of balance nor doubtful", () => {

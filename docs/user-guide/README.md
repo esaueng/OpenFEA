@@ -667,6 +667,10 @@ answered from their own checks:
   those of no real state.
 - **Heat** results saved before the heat through the air was kept stay
   **Probably** at best where that heat counts. Run them again.
+- **Heat** that would melt every plastic, or every metal, of the
+  [material library](../validation/README.md#how-hot-a-part-can-be) is never a
+  **Yes**: the part could not be solid. Below that the material data does not
+  say how hot a part may get, so compare the warmest place with a data sheet.
 
 In the panel, the table under **Goal** has what is asked against what was found,
 where, and in which load case. **Show where** pins that place in the view.

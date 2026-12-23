@@ -1,5 +1,5 @@
 import { MAX_LOAD_STEPS, MAX_MODE_COUNT, isBucklingResultSummary, isModalResultSummary, isStructuralResultSummary, isThermalResultSummary } from "@openfea/schema";
-import type { BucklingResultSummary, DisplayModel, MeshQuality, ModalResultSummary, ResultSummary, RunHistoryRecord, StressRegion, StructuralResultSummary, Study, StudyGoal, ThermalResultSummary } from "@openfea/schema";
+import type { BucklingResultSummary, DisplayModel, Material, MeshQuality, ModalResultSummary, ResultSummary, RunHistoryRecord, StressRegion, StructuralResultSummary, Study, StudyGoal, ThermalResultSummary } from "@openfea/schema";
 import { BROWSER_SOLVE_LIMITS, shortestOutputInterval, transientFrameBudget } from "@openfea/solve-pipeline/limits";
 import { STUDY_TYPES, STUDY_TYPE_LABELS, type SolverSettingKey } from "@openfea/study-core";
 import { displayUnit, toDisplayUnit } from "@openfea/units";
@@ -40,6 +40,8 @@ const ALL_HEAT = 0.99;
 /** Differences and heat below these are rounding. */
 const SAME_TEMPERATURE = 0.01;
 const NO_HEAT_W = 1e-6;
+/** Where the last solids of the material library melt, in °C: Titanium Grade 5 of its metals, PEEK of its plastics. The sources are in docs/validation. */
+const LAST_MELTS = { metal: 1670, plastic: 343 } as const;
 /** Two natural frequencies closer than this share are one place of the range. */
 const SAME_FREQUENCY = 0.01;
 
@@ -70,6 +72,8 @@ export interface SolvedRun<Summary extends ResultSummary = ResultSummary> {
   displayModel: DisplayModel;
   unitSystem: UnitSystem;
   goal: StudyGoal;
+  /** What its bodies are made of. */
+  materials: readonly Material[];
   quality: readonly QualityLine[];
   /** From the solver's safety factor against yield to the one the study asks for. */
   factorBasis: number;
@@ -1203,6 +1207,13 @@ function neededCoefficient(run: SolvedRun<ThermalResultSummary>, { fluid: air, s
   return inside <= SMALL_INSIDE * Math.min(rise, left) ? air.coefficient * rise / left : undefined;
 }
 
+/** Said where the warmest place is hotter than any solid of its kind can be. */
+function meltsText(run: SolvedRun<ThermalResultSummary>): string | null {
+  const kind = run.materials.length && run.materials.every(({ category }) => category !== undefined && category !== "metal") ? "plastic" : "metal";
+  const last = LAST_MELTS[kind];
+  return hottest(run) > last ? `No ${kind} of the material library stays solid there: the last one melts at ${temperatureText(last, run.unitSystem)}.` : null;
+}
+
 const WARMED_UP = "This is after it has warmed up fully.";
 
 const heat: AnalysisDefinition<ThermalResultSummary> = {
@@ -1254,7 +1265,14 @@ const heat: AnalysisDefinition<ThermalResultSummary> = {
         }
       };
     };
+    const melts = meltsText(run);
     return [
+      melts ? {
+        id: "melting", state: "open", label: "Heat the material takes", value: "Too hot", detail: melts,
+        button: { action: { id: "go_to", step: run.study.loads.length ? "loads" : "supports" }, label: run.study.loads.length ? "Go to Loads" : "Go to Supports" }, lowers: whenMet("undecided")
+      } : {
+        id: "melting", state: "info", label: "Heat the material takes", value: "Not known", detail: `The material data does not say how hot ${joinWords(run.materials.map(({ name }) => name)) || "it"} may get. Compare the warmest place with a data sheet.`
+      },
       ...(air ? [airCheck(air)] : []),
       {
         id: "radiation", state: "info", loweredState: "assumed", label: "Radiation", value: "Not included", detail: "A hot, bare part also loses heat by radiation, so it would stay cooler than shown.", touches: ["minTemperatureC"],
@@ -1266,6 +1284,8 @@ const heat: AnalysisDefinition<ThermalResultSummary> = {
     ];
   },
   line: (run, { key, verdict }) => {
+    const melts = meltsText(run);
+    if (melts) return melts;
     if (hasNoHeatFlow(run)) return "No heat flows through this part.";
     const held = heldThatDecides(run, key);
     if (held !== undefined) return `The held temperature of ${temperatureText(held, run.unitSystem)} decides.`;
@@ -1274,7 +1294,7 @@ const heat: AnalysisDefinition<ThermalResultSummary> = {
     if (needed !== undefined) return `It would take about ${formatResultNumber(roundedUp(inShownUnits(needed, run.unitSystem), 3))} ${coefficientUnit(run.unitSystem)} to the air. ${typedIn(formatResultNumber(inShownUnits(air!.fluid!.coefficient, run.unitSystem)))}`;
     return `${WARMED_UP} How long that takes is not computed.`;
   },
-  plain: (run) => [`From ${temperatureText(coldest(run), run.unitSystem)} to ${temperatureText(hottest(run), run.unitSystem)}.`, WARMED_UP]
+  plain: (run) => [`From ${temperatureText(coldest(run), run.unitSystem)} to ${temperatureText(hottest(run), run.unitSystem)}.`, meltsText(run) ?? WARMED_UP]
 };
 
 /** One entry per analysis. Of static only a run in which the material yields is judged here; `answerFor` judges the rest. */
