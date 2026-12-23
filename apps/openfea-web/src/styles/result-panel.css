@@ -136,6 +136,7 @@
 }
 
 .goal-findings table .text-button {
+  display: flex;
   padding-inline: 0;
   font-size: var(--fs-sm);
 }
