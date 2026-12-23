@@ -517,7 +517,7 @@ describe("without a yes or no", () => {
     // Its load cases keep their figures, and miss nothing any more.
     const two = resultOf(variant("down", { stress: { rest: 300 } }), variant("side", { stress: { rest: 40 } }));
     expect(ask({ result: two })!.cases.map(({ state }) => state)).toEqual(["missed", "met"]);
-    expect(ask({ result: { ...two!, outdatedBy: "Load updated." } })!.cases).toEqual([{ variantId: "case:down", safetyFactor: 0.92, state: "open" }, { variantId: "case:side", safetyFactor: 6.9, state: "open" }]);
+    expect(ask({ result: { ...two!, outdatedBy: "Load updated." } })!.cases).toEqual([{ variantId: "case:down", stress: "300 MPa", safetyFactor: 0.92, state: "open" }, { variantId: "case:side", stress: "40 MPa", safetyFactor: 6.9, state: "open" }]);
   });
 
   test.each<[string, Partial<ResultProvenance>, string]>([
@@ -545,17 +545,29 @@ describe("what the answer hangs on", () => {
     expect(decides(100, 0.2)).toMatchObject({ quantity: "movement", value: "0.2 mm" });
   });
 
-  test("is the stress away from a corner that is left out, and the corner itself where no more is known", () => {
-    expect(down({ stress: { corner: 150, rest: 60 } }).decides).toMatchObject({ value: "60 MPa, safety factor 4.6", place: { region: "rest" } });
-    const unknown = down({ stress: { corner: 150 } }).decides!;
-    expect(unknown).toMatchObject({ quantity: "safety_factor", place: { region: "corner" } });
-    expect(unknown.value).toBeUndefined();
+  test("is the corner that keeps it open, beside the stress that is judged, and that one once the corner is accepted", () => {
+    const open = down({ stress: { corner: 110, rest: 60 } });
+    expect(open).toMatchObject({ kind: "undecided", decides: { value: "110 MPa, safety factor 2.509", place: { region: "corner" } }, judgedStress: { value: "60 MPa, safety factor 4.6", place: { region: "rest" } } });
+    const accepted = down({ stress: { corner: 110, rest: 60 } }, [], accept("corner"));
+    expect(accepted).toMatchObject({ kind: "probably", decides: { value: "60 MPa, safety factor 4.6", place: { region: "rest" } } });
+    // No more than the corner is known.
+    const unknown = down({ stress: { corner: 150 } });
+    expect(unknown.decides).toMatchObject({ value: "150 MPa, safety factor 1.84", place: { region: "corner" } });
+    expect(unknown.judgedStress).toBeUndefined();
+  });
+
+  test("is what finer meshes contradict, in the load case where they do", () => {
+    const study = studyWith({ goal: { safetyFactor: 3, maxDisplacementMm: 0.11 } });
+    const records = [check("side", [SETTLED], ["rest"], [0.049, 0.05, 0.2])];
+    const answer = ask({ result: resultOf(variant("down", { stress: { rest: 60 }, movement: 0.1 }), variant("side", { stress: { rest: 40 }, movement: 0.05 })), study, project: projectWith(records, study) });
+    expect(answer!.reasons[0]).toBe("Side: Movement meets the goal on this mesh and misses it on the finest mesh of the check.");
+    expect(answer).toMatchObject({ kind: "undecided", decides: { quantity: "movement", value: "0.05 mm", place: { caseName: "Side" } } });
   });
 
   test("is the load case the sentence names, where the part gives way or is not in balance", () => {
     const nonlinear = { loadFraction: 0.6, loadSteps: 8, plasticity: { maxPlasticStrain: 0.05, yieldedElements: 40, elementCount: 90 } } as StructuralResultSummary["nonlinear"];
     const gaveWay = ask({ result: resultOf(variant("down", { stress: { rest: 60 } }), variant("side", { stress: { rest: 40 }, summary: { nonlinear } })) });
-    expect(gaveWay).toMatchObject({ sentence: "Gives way before the full load for Side.", decides: { place: { caseName: "Side" } } });
+    expect(gaveWay).toMatchObject({ sentence: "Gives way before the full load for Side.", decides: { value: "40 MPa, safety factor 6.9 at 60% of the load", place: { caseName: "Side" } } });
     expect(gaveWay.cases.map(({ state }) => state)).toEqual(["open", "missed"]);
     const unbalanced = ask({ result: resultOf(variant("down", { stress: { rest: 60 } }), variant("side", { stress: { rest: 40 }, record: { equations: { residual: 6e-11, residualKind: "relative_residual", equilibriumError: 0.2 } } })) });
     expect(unbalanced).toMatchObject({ sentence: "The forces are not in balance for Side.", decides: { place: { caseName: "Side" } } });
@@ -590,7 +602,7 @@ describe("results of earlier versions", () => {
       expect(answer).toMatchObject({ kind: "undecided", sentence: "The highest stress is at the sharp corner for Both, where it has no settled value.", goals: [], next: [{ id: "run_again" }, ...(study === baseStudy ? [{ id: "use_part_with_fillets" }, { id: "accept" }] : []), { id: "report" }] });
       expect(answer.reasons[0]).toBe("This result was saved by an earlier version, which did not keep the highest stress of the rest of the part.");
       expect(answer.loadMultiplier).toBeUndefined();
-      expect(answer.cases).toEqual([{ variantId: "case:down", state: "open" }, { variantId: "case:side", safetyFactor: 18.4, state: "open" }, { variantId: "combination:both", state: "open" }]);
+      expect(answer.cases).toEqual([{ variantId: "case:down", state: "open" }, { variantId: "case:side", stress: "15 MPa", safetyFactor: 18.4, state: "open" }, { variantId: "combination:both", state: "open" }]);
     }
     const figures = ask({ result, study: studyWith({ goal: {} }) });
     expect(figures).toMatchObject({ kind: "figures", sentence: "Moves 0.05 mm for Down.", next: [{ id: "run_again" }, { id: "report" }] });
