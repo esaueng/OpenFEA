@@ -1,7 +1,7 @@
 import { readAutosavedWorkspace } from "../appPersistence";
 import { AUTOSAVE_STORAGE_KEY, AUTOSAVE_UI_STORAGE_KEY, autosavedProjectId, getEditableStorage, readStorageItem, readWorkspacePointer, type EditableStorage } from "../autosaveStorage";
 import { loadLocalRunResults, saveUnlistedRunResults } from "../lib/localResultsStore";
-import { createProjectLibrary, type LibraryEntry, type ProjectLibrary } from "../lib/projectLibrary";
+import { createProjectLibrary, type LibraryEntry, type LibraryStudy, type ProjectLibrary } from "../lib/projectLibrary";
 import { projectJournalKey } from "../lib/projectShelf";
 import { meshSettingsWithoutMesh } from "../meshLocalSizing";
 import type { LocalResultBundle } from "../projectFile";
@@ -157,7 +157,7 @@ export function createProjectStorage({
   }
 
   /** Writes a record and takes over the revision it got. */
-  async function write(slot: ProjectSlot, record: ProjectRecord, untouched: boolean, viewOnly = false): Promise<"saved" | "conflict"> {
+  async function write(slot: ProjectSlot, record: ProjectRecord, untouched: boolean, openStudy?: LibraryStudy, viewOnly = false): Promise<"saved" | "conflict"> {
     const { setup, parts } = registry.split(record);
     const leavesParts = [...slot.storedParts].some((partId) => !parts.has(partId));
     const keepParts = leavesParts && await isOlderVersionInUse(slot);
@@ -169,6 +169,7 @@ export function createProjectStorage({
         savedBy: writer,
         lastOpenedAt: slot.openedAt,
         studyCount: record.project.studies.length,
+        openStudy,
         resultKeys: Object.values(record.results).map((ref) => ref.storedAs ?? ref.runId),
         untouched
       },
@@ -191,7 +192,7 @@ export function createProjectStorage({
    * the same journal and saved it first. While the library still holds just
    * that, both tabs are on one version, as if they had opened it from there.
    */
-  async function writeOverSameJournal(slot: ProjectSlot, record: ProjectRecord, untouched: boolean): Promise<"saved" | "conflict"> {
+  async function writeOverSameJournal(slot: ProjectSlot, record: ProjectRecord, untouched: boolean, openStudy?: LibraryStudy): Promise<"saved" | "conflict"> {
     const { continued } = slot;
     const stored = continued && await library.load(slot.id);
     if (!stored) return "conflict";
@@ -201,7 +202,7 @@ export function createProjectStorage({
     if (!inLibrary || !isInLibrary(continued)) return "conflict";
     slot.revision = stored.entry.revision;
     slot.storedParts = new Set(stored.parts.keys());
-    return write(slot, record, untouched, isInLibrary(record));
+    return write(slot, record, untouched, openStudy, isInLibrary(record));
   }
 
   async function openStored(id: string, stored: StoredProject | null): Promise<OpenedProject | null> {
@@ -346,12 +347,12 @@ export function createProjectStorage({
     },
 
     /** Saves the record. With `changed` false only the look of the workspace differs from what the library got last. */
-    async save(slot: ProjectSlot, record: ProjectRecord, untouched: boolean, changed = true): Promise<SaveOutcome> {
+    async save(slot: ProjectSlot, record: ProjectRecord, untouched: boolean, changed = true, openStudy?: LibraryStudy): Promise<SaveOutcome> {
       const { id } = slot;
       let stored = record;
-      let outcome = await write(slot, record, untouched, !changed);
+      let outcome = await write(slot, record, untouched, openStudy, !changed);
       if (outcome === "conflict" && !changed) return "outdated";
-      if (outcome === "conflict") outcome = await writeOverSameJournal(slot, record, untouched);
+      if (outcome === "conflict") outcome = await writeOverSameJournal(slot, record, untouched, openStudy);
       if (outcome === "conflict") {
         // Another tab saved this project since it was opened here. Neither
         // version may be lost, so this tab continues with a project of its own.
@@ -360,7 +361,7 @@ export function createProjectStorage({
         const exists = entries.some((entry) => entry.id === id);
         const own = newSlot(exists ? undefined : id);
         if (exists) stored = withProjectName(record, freeName(record.project.name, entries));
-        if (await write(own, stored, untouched) === "conflict") throw new Error("The project could not be saved in this browser.");
+        if (await write(own, stored, untouched, openStudy) === "conflict") throw new Error("The project could not be saved in this browser.");
         // Only now: until the copy is stored, a journal has to stay with the project it is looked for under.
         delete slot.continued;
         Object.assign(slot, own);

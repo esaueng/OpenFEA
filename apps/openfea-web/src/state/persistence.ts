@@ -3,6 +3,7 @@ import { deleteLocalRunResults, UNLISTED_RESULTS_KEPT_MS } from "../lib/localRes
 import { isStorageFull } from "../lib/projectLibrary";
 import type { ProjectShelf } from "../lib/projectShelf";
 import { resultBundleForSession, resultsCameWithFile } from "./resultSession";
+import { libraryStudyOf } from "./libraryStudy";
 import { studyById, withProjectName } from "./projectDocument";
 import { projectRecordOf } from "./projectRecord";
 import type { OpenedProject, ProjectSlot, ProjectStorage, SaveOutcome } from "./projectStorage";
@@ -18,7 +19,7 @@ export type PersistenceController = ReturnType<typeof createPersistence>;
 
 interface OpenSlot {
   slot: ProjectSlot;
-  /** The project as a sample or New created it, or null once it was edited. */
+  /** The sample as it was opened, or null once it was edited. */
   untouchedProject: WorkspaceState["document"]["project"];
   /** What the library holds of it; null before the first save. */
   stored: ProjectContent | null;
@@ -91,7 +92,7 @@ export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectSto
     const changed = isChanged(target, state);
     try {
       // The project goes first: results that do not fit must not keep the setup from being saved.
-      const outcome = await saveProject(target, state, () => storage.save(target.slot, record, isUntouched(target, state), changed));
+      const outcome = await saveProject(target, state, () => storage.save(target.slot, record, isUntouched(target, state), changed, libraryStudyOf(state)));
       if (typeof outcome === "object") continueWithCopy(target, record.project.name, outcome.copy);
       target.stored = projectContent(state);
       try {
@@ -234,7 +235,7 @@ export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectSto
 
     /**
      * Another project is about to replace the open one. The open one is saved
-     * as it is now; a sample or new project nobody touched is dropped instead.
+     * as it is now; a sample nobody touched is dropped instead.
      */
     leaveProject(): Promise<void> {
       // A form that was filled in while the next project was still being read.
