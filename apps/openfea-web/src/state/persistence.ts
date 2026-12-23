@@ -350,6 +350,8 @@ function persistedParts(state: WorkspaceState) {
   return {
     document,
     results,
+    // Without the rule the list of projects gets no word for a result.
+    answerRule: state.answerRule.judge,
     navigation,
     selection,
     logs: messages.logs,

@@ -283,6 +283,19 @@ describe("opening another project", () => {
     expect(await listed()).toEqual({ type: "modal_analysis", answer: { word: "Not run yet", tone: "plain" } });
   });
 
+  test("the list gets the word of a result once the rule that judges it is there", async () => {
+    const { workspace } = start();
+    const listed = async () => { await workspace.persistence.flush(); return (await shelf.list())[0]!.openStudy; };
+    await workspace.projects.loadSample("cantilever", "modal_analysis");
+    const { id } = activeStudyOf(workspace);
+    const summary = { analysisType: "modal_analysis", requestedModeCount: 1, convergedModeCount: 1, modes: [{ modeIndex: 1, frequencyHz: 80, eigenvalue: 1, scaledResidual: 1e-9, fieldId: "shape-1" }], provenance: computedResults("run").summary.provenance };
+    const bundle = { ...computedResults("run"), summary } as unknown as LocalResultBundle;
+    workspace.store.update((state) => ({ ...state, results: resultSessionReducer({}, { type: "completed", studyId: id, runId: "run", bundle, inputsSignature: "s", currentSignature: "s", elapsedMs: null }) }));
+    expect(await listed()).toEqual({ type: "modal_analysis", answer: undefined });
+    await vi.waitFor(() => expect(workspace.store.getState().answerRule.judge).not.toBeNull());
+    expect(await listed()).toMatchObject({ type: "modal_analysis", answer: { word: "Values", sentence: "Lowest natural frequency 80 Hz." } });
+  });
+
   test("results that make no sense keep the project from being answered, not from being saved", async () => {
     // It was said to be larger than this browser can keep.
     const { workspace, solver } = start();
