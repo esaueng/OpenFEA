@@ -782,8 +782,8 @@ describe("a project file", () => {
     const runRecord = createRunRecord({ runId: "run-elsewhere", ...sample, study: sample.project.studies[0]!, bundle: elsewhere })!;
     const file = buildLocalProjectFile(withRunRecord(sample.project, runRecord), sample.displayModel, undefined, elsewhere);
     await workspace.projects.openFile(new File([JSON.stringify(file)], "shared.json"));
-    expect(studyNote(workspace)).toBe("Results from file");
-    expect(resultsRow(workspace)).toMatchObject({ status: "done", detail: "From file" });
+    expect(studyNote(workspace)).toBe("Goal probably met, from file");
+    expect(resultsRow(workspace)).toMatchObject({ status: "probable", detail: "Probably, from file" });
     await workspace.persistence.flush();
     const { workspace: reloaded, solver } = await reload();
     expect(studyNote(reloaded)).toBe("Results from file");
@@ -1225,7 +1225,7 @@ describe("when the browser cannot store the project", () => {
       await workspace.projects.openFile(file);
       await workspace.persistence.flush();
       const { workspace: reloaded } = await reload();
-      await vi.waitFor(() => expect(reloaded.store.getState().run.failure?.message).toBe("The results that came with the project file are not in browser storage. Open the file again, or run the simulation again."));
+      await vi.waitFor(() => expect(sessionFor(reloaded)?.readError).toBe("The results that came with the project file are not in browser storage. Open the file again, or run the simulation again."));
     });
 
     test("a project that does not fit leaves the room to the next one", async () => {

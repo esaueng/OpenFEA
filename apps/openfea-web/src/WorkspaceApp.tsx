@@ -201,6 +201,7 @@ function StatusBar({ study }: { study: Study | null }) {
 
 function solverStatusOf(state: WorkspaceState, select: Workspace["select"]): string {
   if (isSolverRunning(state)) return "Running";
+  if (state.mesh.active) return "Meshing";
   if (select.runError(state)) return "Error";
   if (select.resultsOutdatedBy(state)) return "Outdated";
   return select.resultDisplayEligible(state) ? "Complete" : "Idle";

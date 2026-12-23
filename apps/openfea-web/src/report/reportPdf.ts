@@ -223,6 +223,10 @@ class PdfReport {
     this.doc.setDrawColor(REPORT_THEME.ink);
     this.doc.setLineWidth(0.5);
     this.doc.line(REPORT_LAYOUT.margin, this.y, this.pageWidth - REPORT_LAYOUT.margin, this.y);
+    if (this.data.keyResultsOf) {
+      this.y += 5;
+      this.text(this.splitText(this.data.keyResultsOf, this.contentWidth, REPORT_TYPE.body, "bold")[0]!, REPORT_LAYOUT.margin, this.y, REPORT_TYPE.body, REPORT_THEME.ink, "bold");
+    }
     for (let start = 0; start < rows.length; start += perRow) {
       const top = this.y;
       const cells = rows.slice(start, start + perRow).map((row) => ({ ...row, lines: this.splitText(row.label.toUpperCase(), cellWidth - 4, labelSize) }));

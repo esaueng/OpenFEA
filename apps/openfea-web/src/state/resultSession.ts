@@ -44,12 +44,12 @@ export function resultsCameWithFile({ storedAs }: Pick<ResultSessionRef, "stored
 export interface ResultSession extends ResultSessionRef {
   /** The study state the current-or-outdated answer was last worked out for. */
   comparedSignature: string;
-  /** Counts outdating edits, so repeating a dismissed one raises the notice again. */
-  outdatedSequence: number;
   /** This browser could not store the finished run: only this page has its fields. */
   unstored: boolean;
   /** Null until the stored fields are read back. */
   data: ResultData | null;
+  /** Why they could not be. */
+  readError?: string;
 }
 
 export type ResultSessions = Readonly<Record<string, ResultSession>>;
@@ -62,6 +62,7 @@ export type ResultSessionAction =
   /** A stored run of a reopened project, whose fields may still be on disk. */
   | { type: "referenced"; studyId: string; session: ResultSessionRef; currentSignature: string }
   | { type: "loaded"; studyId: string; runId: string; bundle: LocalResultBundle }
+  | { type: "readFailed"; studyId: string; runId: string; message: string }
   /** The project changed: each study's results are current exactly while its inputs match the run's. */
   | { type: "inputsChanged"; signatures: Readonly<Record<string, string>>; reason: string }
   | { type: "variantShown"; studyId: string; runId: string; variant: RunVariantResult }
@@ -79,7 +80,6 @@ export function resultSessionReducer(sessions: ResultSessions, action: ResultSes
           inputsSignature: action.inputsSignature,
           comparedSignature: action.currentSignature,
           outdatedBy: action.inputsSignature === action.currentSignature ? null : EDITED_DURING_RUN_REASON,
-          outdatedSequence: (sessions[action.studyId]?.outdatedSequence ?? 0) + 1,
           unstored: isUnstoredRun(action.bundle),
           ...withData(resultDataFromBundle(action.bundle))
         }
@@ -94,13 +94,14 @@ export function resultSessionReducer(sessions: ResultSessions, action: ResultSes
           // version of the app may compute it differently.
           inputsSignature: action.session.outdatedBy === null ? action.currentSignature : action.session.inputsSignature,
           comparedSignature: action.currentSignature,
-          outdatedSequence: 0,
           unstored: false,
           data: null
         }
       };
     case "loaded":
-      return updateSession(sessions, action, (session) => ({ ...session, ...withData(resultDataFromBundle(action.bundle)) }));
+      return updateSession(sessions, action, (session) => ({ ...session, readError: undefined, ...withData(resultDataFromBundle(action.bundle)) }));
+    case "readFailed":
+      return updateSession(sessions, action, (session) => ({ ...session, readError: action.message }));
     case "inputsChanged": {
       let next: Record<string, ResultSession> | null = null;
       for (const [studyId, session] of Object.entries(sessions)) {
@@ -150,7 +151,7 @@ function reconcileSession(session: ResultSession, signature: string, reason: str
   if (session.comparedSignature === signature) return session;
   return session.inputsSignature === signature
     ? { ...session, comparedSignature: signature, outdatedBy: null }
-    : { ...session, comparedSignature: signature, outdatedBy: reason, outdatedSequence: session.outdatedSequence + 1 };
+    : { ...session, comparedSignature: signature, outdatedBy: reason };
 }
 
 function updateSession(sessions: ResultSessions, target: { studyId: string; runId: string }, update: (session: ResultSession) => ResultSession): ResultSessions {

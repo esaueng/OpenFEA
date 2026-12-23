@@ -7,13 +7,15 @@ import { hasDynamicPlaybackFrames, resultModesForSummary } from "../resultFields
 import { createRunRecord, withRunRecord } from "../runHistory";
 import { resolveSolverBackend } from "@openfea/core-adapter";
 import { describeRunFailure } from "../runFailure";
+import { capitalize } from "../textCase";
 import { openStep } from "./navigation";
+import { firstMissing } from "./outline";
 import { amendProject, replaceStudy, studyById } from "./projectDocument";
 import { firstModeIndex, isUnstoredRun, resultsCameWithFile, resultSessionReducer, type ResultData } from "./resultSession";
 import { meshInputsSignature, runInputsSignature } from "./runInputs";
 import { errorMessage, say, type WorkspaceRuntime } from "./runtime";
 import type { WorkspaceServices } from "./services";
-import { IDLE_RUN, patchSlice, sessionOf, studyOf, withMessage, type WorkspaceState } from "./workspaceState";
+import { IDLE_RUN, patchSlice, reasonAfterMeshing, sessionOf, studyOf, withMessage, type WorkspaceState } from "./workspaceState";
 
 export type RunController = ReturnType<typeof createRunController>;
 
@@ -49,17 +51,20 @@ export function createRunController(runtime: WorkspaceRuntime, services: RunServ
     });
   }
 
+  function whyNotReady(state: WorkspaceState, study: Study): string {
+    const missing = select.missingRunItems(state);
+    if (!missing.length) return state.mesh.convergence ? "The check with finer meshes is still running. Stop it first." : "Simulation is already running.";
+    const first = firstMissing(select.outline(state), study);
+    return first ? `${capitalize(first.phrase)} before you run the simulation.` : `Complete before running: ${missing.join(", ")}.`;
+  }
+
   async function start(): Promise<void> {
     if (!edits.commit()) return;
     const state = store.getState();
     const { project, displayModel } = state.document;
     const study = studyOf(state);
     if (!project || !displayModel || !study) return;
-    if (!select.canRun(state)) {
-      const missing = select.missingRunItems(state);
-      say(runtime, missing.length ? `Complete before running: ${missing.join(", ")}.` : "Simulation is already running.");
-      return;
-    }
+    if (!select.canRun(state)) return say(runtime, whyNotReady(state, study));
     // Solver eligibility reads the display dimensions, which the viewer
     // measures after its first frame.
     if (!displayModel.dimensions) {
@@ -77,7 +82,7 @@ export function createRunController(runtime: WorkspaceRuntime, services: RunServ
       ...current,
       playback: { ...current.playback, playing: false },
       // Dismissing the notice for an earlier run was not about this one.
-      notices: { ...current.notices, failed: null, ...(leftOut ? { dismissedKey: null } : {}) },
+      notices: { ...current.notices, failed: null, openNote: null, ...(leftOut ? { dismissedKey: null } : {}) },
       run: { ...IDLE_RUN, active: { studyId: study.id, runId: null }, phase: "Starting simulation run.", leftOut }
     }, "Starting simulation run."), runDiagnosticsMessage(study, displayModel)));
 
@@ -120,7 +125,7 @@ export function createRunController(runtime: WorkspaceRuntime, services: RunServ
     inputs.study = { ...before, meshSettings: meshed.meshSettings };
     store.update((state) => ({
       ...state,
-      document: amendProject(state.document, "Mesh generated for the run.", (project) => {
+      document: amendProject(state.document, reasonAfterMeshing(state, before.id), (project) => {
         const current = studyById(project, before.id);
         return current && meshInputsSignature(project, current) === meshInputsSignature(inputs.project, before)
           ? replaceStudy(project, { ...current, meshSettings: meshed.meshSettings })

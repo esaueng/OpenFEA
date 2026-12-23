@@ -6,8 +6,9 @@ import { assessBuckling, assessStructuralResult } from "../resultAssessment";
 import { resultTierChip } from "../resultProvenance";
 import { assessResultQuality, conditionalAssessment } from "../resultQuality";
 import type { ResolvedSafetyFactorBasis } from "../safetyFactorBasis";
+import { capitalize, lowerFirst } from "../textCase";
 import { formatResultMetric, formatResultNumber, type UnitSystem } from "../unitDisplay";
-import type { Answer, AnswerKind } from "./answer";
+import { outdatedSentence, type Answer, type AnswerKind } from "./answer";
 import type { StripAction } from "./answerActions";
 import { firstMissing, goalText, type OutlineRow } from "./outline";
 import { studyById } from "./projectDocument";
@@ -45,7 +46,7 @@ export interface StripInput {
   answer: Answer | null;
 }
 
-const SIGNS: Partial<Record<AnswerKind, StripSign>> = { yes: "met", probably: "probable", undecided: "undecided", no: "missed" };
+const SIGNS: Partial<Record<AnswerKind, StripSign>> = { yes: "met", probably: "probable", undecided: "undecided", no: "missed", outdated: "outdated" };
 
 const STOP: StripAction[] = [{ id: "stop" }];
 
@@ -55,32 +56,35 @@ export function answerStrip(input: StripInput): Strip {
   const beforeAnswer = workInProgress(input) ?? failureStrip(input);
   if (beforeAnswer) return beforeAnswer;
   // Results that are not read yet say nothing any more once the study has changed.
-  if (session && !session.data && !session.outdatedBy) return { sentence: "Opening the stored results.", actions: [] };
+  if (session && !session.data && !session.outdatedBy) {
+    return session.readError === undefined
+      ? { sentence: "Opening the stored results.", actions: [] }
+      : { sign: "problem", word: "The stored results could not be opened", reason: session.readError, actions: [{ id: "run_again" }] };
+  }
   const isShown = Boolean(session?.data);
   if (missing.length && (!isShown || session?.outdatedBy)) return missingStrip(input, isShown);
   if (!isShown) return readyStrip(input);
-  if (session?.outdatedBy) return { sign: "outdated", word: "Outdated", sentence: `${session.outdatedBy} The part still shows the last run.`, actions: [{ id: "run_again" }] };
   if (!answer) return analysisStrip(input);
   const { kind, word, sentence, reasons, next } = answer;
   return { sign: SIGNS[kind], word: kind === "figures" ? undefined : word, sentence, reason: reasons[0], actions: next };
 }
 
 function workInProgress({ project, study, run, mesh }: StripInput): Strip | null {
+  const { studyId } = run.active ?? mesh.convergence ?? mesh.active ?? {};
+  const elsewhere = studyId === undefined || studyId === study.id ? "" : `${studyById(project, studyId)?.name}: `;
   if (run.active) {
-    const { studyId } = run.active;
-    const elsewhere = studyId === study.id ? "" : `${studyById(project, studyId)?.name}: `;
     const percent = Math.max(0, Math.min(100, Math.round(run.progress)));
     return {
       word: "Running",
-      sentence: `${elsewhere}${solvePhaseText(run.phase)}`,
+      sentence: `${elsewhere}${phaseText(run.phase)}`,
       progress: { text: [`${percent}%`, remainingTime(run.timing?.estimatedRemainingMs)].filter(Boolean).join(", "), share: percent / 100 },
       actions: STOP
     };
   }
-  if (mesh.convergence) return { word: "Checking with finer meshes", sentence: mesh.convergence.progress, reason: "One load case is solved on a coarse, a medium and a fine mesh. The results stay as they are.", actions: STOP };
+  if (mesh.convergence) return { word: "Checking with finer meshes", sentence: `${elsewhere}${mesh.convergence.progress}`, reason: "One load case is solved on a coarse, a medium and a fine mesh. The results stay as they are.", actions: STOP };
   if (mesh.active) {
     const { message, phaseIndex, phaseCount } = mesh.active.progress;
-    return { word: "Meshing", sentence: message, progress: { text: `Step ${phaseIndex + 1} of ${phaseCount}`, share: (phaseIndex + 1) / phaseCount }, actions: STOP };
+    return { word: "Meshing", sentence: `${elsewhere}${phaseText(message)}`, progress: { text: `Step ${phaseIndex + 1} of ${phaseCount}`, share: (phaseIndex + 1) / phaseCount }, actions: STOP };
   }
   return null;
 }
@@ -91,8 +95,8 @@ function failureStrip({ study, run, mesh }: StripInput): Strip | null {
   if (meshFailure) return { sign: "problem", word: "Meshing failed", reason: meshFailure.message, actions: [{ id: "go_to", step: "mesh" }, { id: "run" }] };
   const runFailure = ofStudy(run.failure);
   if (!runFailure) return null;
-  const { title = "The run failed", message, step } = runFailure;
-  return { sign: "problem", word: title, reason: message, actions: [...(step ? [{ id: "go_to" as const, step }] : []), { id: "run_again" }] };
+  const { message, step } = runFailure;
+  return { sign: "problem", word: "The run failed", reason: message, actions: [...(step ? [{ id: "go_to" as const, step }] : []), { id: "run_again" }] };
 }
 
 function missingStrip({ rows, study, missing }: StripInput, isShown: boolean): Strip {
@@ -126,6 +130,7 @@ function goalReason({ goal, isStartingGoal }: Answer, unitSystem: UnitSystem): s
 /** What the analyses without a goal say. */
 function analysisStrip(input: StripInput): Strip {
   const { summary, session } = input;
+  if (session?.outdatedBy) return { sign: "outdated", word: "Outdated", sentence: outdatedSentence(session.outdatedBy), actions: [{ id: "run_again" }] };
   if (!summary) return { sentence: "This result has no figures.", actions: [{ id: "run_again" }] };
   const { variantRefs = [], activeVariantId } = session?.data ?? {};
   const variant = variantRefs.length > 1 ? variantRefs.find(({ id }) => id === activeVariantId) : undefined;
@@ -160,10 +165,10 @@ function analysisAnswer({ project, study, displayModel, basis }: StripInput, sum
 }
 
 /**
- * The phase alone, without iteration counts, "n / m" counters or the time left,
- * so that a screen reader hears each phase once.
+ * The phase alone, without iteration counts, attempts, "n / m" counters or the
+ * time left, so that a screen reader hears each phase once.
  */
-export function solvePhaseText(message: string): string {
+export function phaseText(message: string): string {
   const phase = message
     .replace(/\s*(?:About .* remaining|Almost done)\.?$/u, "")
     .replace(/\s*\([^)]*\)/gu, "")
@@ -179,6 +184,3 @@ function remainingTime(remainingMs: number | undefined): string {
   const seconds = Math.round(remainingMs / 1000);
   return `about ${seconds < 60 ? `${seconds} s` : `${Math.round(seconds / 60)} min`} left`;
 }
-
-const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
-const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);

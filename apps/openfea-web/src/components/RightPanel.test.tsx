@@ -415,25 +415,7 @@ describe("RightPanel payload mass controls", () => {
   });
 
   test("says how far the applied load may go until it just meets the goal", () => {
-    const html = renderPanel("results", {
-      resultSummary: {
-        maxStress: 142,
-        maxStressUnits: "MPa",
-        maxDisplacement: 0.184,
-        maxDisplacementUnits: "mm",
-        safetyFactor: 1.8,
-        reactionForce: 500,
-        loadSummary: { appliedLoadMagnitude: 500 },
-        reactionForceUnits: "N",
-        provenance: {
-          kind: "opencae_core_fea",
-          solver: "opencae-core-sparse-tet",
-          meshSource: "actual_volume_mesh",
-          resultSource: "computed",
-          units: "mm-N-s-MPa"
-        }
-      }
-    });
+    const html = renderPanel("results", { resultSummary: solvedSummary({ rest: 276 / 1.8 }) });
 
     // 1.8 of the 2 that are asked.
     expect(html).toMatch(/Load multiplier to the goal<\/span><strong>0\.9×, 450\sN<\/strong>/);
@@ -671,7 +653,7 @@ describe("RightPanel payload mass controls", () => {
       }
     });
 
-    expect(html).toContain("<h2>Results</h2>");
+    expect(html).toContain('<h2 tabindex="-1">Results</h2>');
     expect(html).toContain("24.83 °C");
     expect(html).toContain("19,208 W/m²");
     expect(html).toMatch(/Heat balance error<\/span><strong>less than 0\.1%/);
@@ -721,12 +703,12 @@ describe("RightPanel payload mass controls", () => {
     ];
 
     for (const item of steps) {
-      expect(renderPanel(item.id)).toContain(`<div class="panel-header"><h2>${item.title}</h2>`);
+      expect(renderPanel(item.id)).toContain(`<div class="panel-header"><h2 tabindex="-1">${item.title}</h2>`);
     }
     // Thermal studies talk about temperature and heat, not supports and force.
     const thermalStudy: Study = { ...study, name: "Steady Thermal", type: "steady_state_thermal" };
-    expect(renderPanel("supports", { study: thermalStudy })).toContain("<h2>Temperatures</h2>");
-    expect(renderPanel("loads", { study: thermalStudy })).toContain("<h2>Heat loads</h2>");
+    expect(renderPanel("supports", { study: thermalStudy })).toContain('<h2 tabindex="-1">Temperatures</h2>');
+    expect(renderPanel("loads", { study: thermalStudy })).toContain('<h2 tabindex="-1">Heat loads</h2>');
   });
 
   test("does not expose report generation from the results panel", () => {
@@ -2226,9 +2208,10 @@ describe("run readiness, tier labels and result capture locks", () => {
 
   test("holds the goal of a static study against what was found, and names the place that is still open", () => {
     const html = renderPanel("results", { resultSummary: solvedSummary({ corner: 150, rest: 60 }) });
-    expect(html).toMatch(/<tr data-state="open"><th scope="row">Safety factor, at least 2<small>Away from the sharp inside corner<\/small><\/th><td>4\.6<\/td><td><svg[^>]*>.*?<\/svg>Open<\/td><\/tr>/);
-    // 4.6 of the 2 that are asked.
-    expect(html).toMatch(/Load multiplier to the goal<\/span><strong>2\.3×, 1,150\sN<\/strong>/);
+    expect(html).toMatch(/<tr data-state="open"><th scope="row">Safety factor, at least 2<small>Away from the sharp inside corner<\/small><button class="text-button" type="button">Show where<\/button><\/th><td>4\.6<\/td><td><svg[^>]*>.*?<\/svg>Open<\/td><\/tr>/);
+    // The corner decides before the loads are 2.3 times larger.
+    expect(html).not.toContain("Load multiplier");
+    expect(renderPanel("results", { resultSummary: solvedSummary({ rest: 60 }) })).toMatch(/Load multiplier to the goal<\/span><strong>2\.3×, 1,150\sN<\/strong>/);
     expect(html).toContain("Set your own goal");
     const point = html.match(/aria-label="Sharp inside corner">[\s\S]*?<\/section>/)![0];
     expect(point).toMatch(/On this mesh it is 150\sMPa, a safety factor of 1\.84\./);
@@ -2244,6 +2227,24 @@ describe("run readiness, tier labels and result capture locks", () => {
     const nothingAsked = renderPanel("results", { study: { ...study, goal: {} } as Study, resultSummary: solvedSummary({ rest: 200 }) });
     expect(nothingAsked).not.toContain("<table>");
     expect(nothingAsked).toContain("Change the goal");
+    // With nothing asked there is nothing the corner could be in the way of.
+    const cornerWithoutGoal = renderPanel("results", { study: { ...study, goal: {} } as Study, resultSummary: solvedSummary({ corner: 300, rest: 60 }) });
+    expect(cornerWithoutGoal).toContain("<span>Left out</span>");
+    expect(cornerWithoutGoal).not.toContain("Not in the way");
+  });
+
+  test("lists the safety factor with the figures wherever no goal above has it", () => {
+    const factorRow = (overrides: object) => renderPanel("results", { resultSummary: solvedSummary({ rest: 60 }), ...overrides }).includes("<span>Min safety factor");
+    expect(factorRow({})).toBe(false);
+    expect(factorRow({ resultsOutdated: true })).toBe(true);
+    expect(factorRow({ resultSummary: { ...solvedSummary({ rest: 60 }), provenance: estimateProvenance } })).toBe(true);
+    expect(factorRow({ study: { ...study, goal: { maxDisplacementMm: 1 } } as Study })).toBe(true);
+  });
+
+  test("the part says how fillets get into it while its sharp corner is open", () => {
+    const model = (stress: { corner?: number; rest: number }) => renderPanel("model", { resultSummary: solvedSummary(stress) });
+    expect(model({ corner: 150, rest: 60 })).toContain("add them in your CAD program and load its STEP file here. Supports and loads have to be placed again.");
+    expect(model({ rest: 60 })).not.toContain("CAD program");
   });
 
   test("shows the reason an open point was accepted for, and the one that lapsed", () => {
@@ -2262,7 +2263,7 @@ describe("run readiness, tier labels and result capture locks", () => {
     expect(trust).toContain('<span data-status="check">');
     expect(trust).toContain("2,880 quadratic tetrahedra (Tet10)");
     // Each open line says what to do about it, and each line carries its verdict as text.
-    expect(trust).toContain("Only one mesh has been solved, and one mesh cannot show its own error.");
+    expect(trust).toContain("It has not been checked yet how much the result changes with finer meshes.");
     expect(trust).toContain(">Check with finer meshes</button>");
     expect(trust.match(/<li /g)).toHaveLength(trust.match(/role="img" aria-label="(Pass|Check|Concern)"/g)!.length);
     // 1.17e-10 against a 1e-10 target is not worth a warning.
@@ -2287,7 +2288,7 @@ describe("run readiness, tier labels and result capture locks", () => {
 
   test("shows a visible tier chip in the head of the panel, mapped from the provenance tier", () => {
     const computed = renderPanel("results", { resultSummary: { ...resultSummary, provenance: computedProvenance } });
-    expect(computed).toMatch(/<div class="panel-header"><h2>Results<\/h2>.*?<span class="result-tier-chip computed" title="[^"]+">Computed FEA<\/span>/);
+    expect(computed).toMatch(/<div class="panel-header"><h2 tabindex="-1">Results<\/h2>.*?<span class="result-tier-chip computed" title="[^"]+">Computed FEA<\/span>/);
 
     const estimate = renderPanel("results", { resultSummary: { ...resultSummary, provenance: estimateProvenance } });
     expect(estimate).toMatch(/<span class="result-tier-chip approximation" title="[^"]+">Estimate, not FEA<\/span>/);

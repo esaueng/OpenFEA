@@ -324,6 +324,7 @@ changes: a load, a support, a material and its properties, the geometry, a
 connection or a solver setting. The [answer](#the-answer) goes by the last two
 meshes: they agree when the largest movement differs by no more than 2% and the
 stress it judges by no more than 5%, and the run is that close to the finest one.
+A run on a still finer mesh counts as one more mesh of the check.
 
 ### Solver settings
 
@@ -381,7 +382,7 @@ combinations:
 | **Yes** | Every goal is met, the forces balance, the equations are solved, finer meshes agree, and no place is open |
 | **Probably** | Every goal is met on this mesh and nothing speaks against it, but one thing is not shown yet. The strip names it and offers it, for example **Check with finer meshes** |
 | **No** | A goal is missed. The strip names the value and the load case |
-| **Undecided** | The goal is met elsewhere, but one place has no settled stress, or the mesh is too coarse to tell |
+| **Undecided** | The run cannot tell: one place has no settled stress, the mesh is too coarse, the forces do not balance, or an earlier version saved the result |
 
 Two places can stay open. Stress at a **sharp inside corner** grows without
 limit with finer meshes, so its value says nothing about the real part. Stress at
@@ -400,12 +401,14 @@ the way. An estimate or a preview says **about** how much, never yes or no. The
 other analyses state their result in the strip without a goal.
 
 In the panel, the table under **Goal** has what is asked against what was found,
-where, and in which load case. **Load multiplier to the goal** says how many
-times larger the loads can be until the goal is only just met. It is also given
-as a force when all forces push the same way. Of a temperature, multiply the
-difference from the stress-free temperature, not the temperature itself: with
-20 °C stress-free, 30 °C and a factor of 3 become 50 °C. It is scaled from the
-result, so confirm it with a run.
+where, and in which load case. **Show where** pins that place in the view.
+**Load multiplier to the goal** says how many times larger the loads can be
+until the goal is only just met. It is left out while something else would
+decide first, such as an open place or the material beginning to yield. It is
+also given as a force when all forces push the same way. Of a temperature,
+multiply the difference from the stress-free temperature, not the temperature
+itself: with 20 °C stress-free, 30 °C and a factor of 3 become 50 °C. It is
+scaled from the result, so confirm it with a run.
 
 ### What each analysis shows
 
@@ -482,15 +485,17 @@ At the view you also find:
 **Can it be trusted?** in the panel gives a measured value for each check, and
 opens to what it means and what to do about it: element type and count, badly
 shaped elements, balance of forces or heat, the solver's residual, how much
-neighbouring elements disagree at the stress peak, and finer meshes. The checks
-that passed are folded away. It also compares the largest displacement with the
-size of the part: every solve assumes small displacements, so past 5% of the
-longest side take the numbers as approximate, and past 10% do not rely on them.
-When the solver had to assume something about a load, such as half of a symmetric
-part under a bearing load, it says what. Dynamic runs add time steps per period;
-modal runs add the share of the mass the modes cover. Analyses without a goal
-also say whether the peak sits at a support edge or a sharp inside corner, and
-withdraw their safety-factor statement while one of the checks is a concern.
+neighbouring elements disagree at the stress peak, and finer meshes. Once finer
+meshes agree, the checks that only estimate what the mesh misses count as
+passed. The checks that passed are folded away. It also compares the largest
+displacement with the size of the part: every solve assumes small displacements,
+so past 5% of the longest side take the numbers as approximate, and past 10% do
+not rely on them. When the solver had to assume something about a load, such as
+half of a symmetric part under a bearing load, it says what. Dynamic runs add
+time steps per period; modal runs add the share of the mass the modes cover.
+Analyses without a goal also say whether the peak sits at a support edge or a
+sharp inside corner, and withdraw their safety-factor statement while one of the
+checks is a concern.
 
 A finer mesh does not help a peak at a support edge or a sharp inside corner:
 model the real fillet, or judge the part by the stress a few elements away.

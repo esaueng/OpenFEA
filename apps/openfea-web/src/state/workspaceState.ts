@@ -106,8 +106,6 @@ export interface PlaybackState {
 
 export interface StudyFailure {
   studyId: string;
-  /** What failed, when it is not the run or the mesh itself. */
-  title?: string;
   message: string;
   /** The section where it can be put right. */
   step?: StepId;
@@ -354,6 +352,9 @@ function settleFailures(previous: WorkspaceState, state: WorkspaceState): Worksp
   const [run, mesh] = [settled(previous.run, state.run), settled(previous.mesh, state.mesh)];
   return run === state.run && mesh === state.mesh ? state : { ...state, run, mesh };
 }
+
+/** Why results are outdated once their study has a new mesh: the edit before it, where there was one. */
+export const reasonAfterMeshing = ({ results }: WorkspaceState, studyId: string) => results[studyId]?.outdatedBy ?? "The part has a new mesh.";
 
 /**
  * Results stay as they are when the project changes; they are only marked

@@ -59,14 +59,14 @@ function throwIfMeshingCancelled(generation: number): void {
 }
 
 const MESH_PHASE_MESSAGES: Record<string, string> = {
-  load: "Loading gmsh WebAssembly module...",
-  init: "Starting in-browser mesher...",
-  import: "Importing geometry into gmsh...",
-  mesh2d: "Meshing surfaces...",
-  mesh3d: "Meshing volume...",
-  order2: "Elevating mesh to quadratic (Tet10) elements...",
-  write: "Writing mesh...",
-  parse: "Building Core volume mesh artifact..."
+  load: "Loading the mesher (Gmsh).",
+  init: "Starting the mesher.",
+  import: "Reading the geometry.",
+  mesh2d: "Meshing the surfaces.",
+  mesh3d: "Meshing the volume.",
+  order2: "Making the elements quadratic.",
+  write: "Writing the mesh.",
+  parse: "Preparing the mesh for the solver."
 };
 
 /** Worker phase order; drives the mesh step's phase-progress display. */
@@ -87,12 +87,12 @@ export type WasmMeshPhaseProgress = {
   attempt?: { attempt: number; stage: "size" | "repair"; sizeMm?: number };
 };
 
-/** "Meshing volume... — retry 3 at 8 mm" instead of a silently repeating phase stream. */
+/** "Meshing the volume (attempt 3 at 8 mm)." instead of a silently repeating phase stream. */
 function messageWithAttempt(message: string, attempt: WasmMeshPhaseProgress["attempt"]): string {
   if (!attempt || attempt.attempt <= 1) return message;
   const size = attempt.sizeMm !== undefined ? ` at ${Number(attempt.sizeMm.toFixed(1))} mm` : "";
   const stage = attempt.stage === "repair" ? ", geometry repair" : "";
-  return `${message} — retry ${attempt.attempt}${size}${stage}`;
+  return `${message.slice(0, -1)} (attempt ${attempt.attempt}${size}${stage}).`;
 }
 
 export type WasmMeshStudyResult = { study: Study; message: string } | null;

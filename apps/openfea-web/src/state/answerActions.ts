@@ -1,10 +1,11 @@
 import type { Study } from "@openfea/schema";
+import { nearestSurfacePoint } from "../meshConvergence";
 import { formatLength, type UnitSystem } from "../unitDisplay";
-import type { AnswerAction } from "./answer";
+import type { AnswerAction, AnswerPlace } from "./answer";
 import { finerMeshSizing } from "./meshCommands";
 import { stepLabel, type StepId } from "./steps";
 import type { Workspace } from "./workspace";
-import { studyOf } from "./workspaceState";
+import { sessionOf, studyOf, withMessage } from "./workspaceState";
 
 export type StripAction = AnswerAction | { id: "stop" };
 
@@ -36,7 +37,7 @@ function sectionOf(action: StripAction, { study, canRun }: AnswerButtonContext):
   switch (action.id) {
     case "go_to": return action.step;
     case "use_part_with_fillets": return "model";
-    case "use_finer_mesh": return canRun && finerMeshSizing(study.meshSettings) ? null : "mesh";
+    case "use_finer_mesh": return canRun && finerMeshSizing(study.meshSettings, action.beyondCheck) ? null : "mesh";
     default: return null;
   }
 }
@@ -49,7 +50,7 @@ function buttonText(action: StripAction, step: StepId | null, { study, canRun, u
     case "go_to": return { label: `Go to ${stepLabel(action.step, study)}` };
     case "use_part_with_fillets": return { label: "Use a part with fillets" };
     case "use_finer_mesh": {
-      const finer = step ? null : finerMeshSizing(study.meshSettings);
+      const finer = step ? null : finerMeshSizing(study.meshSettings, action.beyondCheck);
       if (!finer) return { label: "Refine the mesh" };
       return { label: finer.targetSizeMm === undefined ? `Run with the ${finer.preset} mesh` : `Run with ${formatLength(finer.targetSizeMm, "mm", unitSystem)} elements` };
     }
@@ -61,6 +62,10 @@ function buttonText(action: StripAction, step: StepId | null, { study, canRun, u
 
 export function doAnswerAction({ store, select, documents, selection, runs, meshes, exports }: Pick<Workspace, "store" | "select" | "documents" | "selection" | "runs" | "meshes" | "exports">, action: StripAction): void {
   const state = store.getState();
+  // The button that was pressed goes, so the keyboard follows to the section it opened.
+  const open = (step: StepId) => {
+    if (selection.goToStep(step)) requestAnimationFrame(() => document.querySelector<HTMLElement>(".side-panel h2")?.focus());
+  };
   switch (action.id) {
     case "run":
     case "run_again":
@@ -68,12 +73,12 @@ export function doAnswerAction({ store, select, documents, selection, runs, mesh
     case "stop":
       if (state.run.active) return void runs.stop();
       return state.mesh.convergence ? meshes.cancelConvergence() : meshes.cancel();
-    case "go_to": return void selection.goToStep(action.step);
-    case "use_part_with_fillets": return void selection.goToStep("model");
+    case "go_to": return open(action.step);
+    case "use_part_with_fillets": return open("model");
     case "use_finer_mesh": {
-      const finer = finerMeshSizing(studyOf(state)!.meshSettings);
+      const finer = finerMeshSizing(studyOf(state)!.meshSettings, action.beyondCheck);
       // Without a run the new size would only take the mesh and the current results away.
-      if (!finer || !select.canRun(state)) return void selection.goToStep("mesh");
+      if (!finer || !select.canRun(state)) return open("mesh");
       documents.setMeshSizing(finer);
       return void runs.start();
     }
@@ -81,8 +86,25 @@ export function doAnswerAction({ store, select, documents, selection, runs, mesh
     case "accept":
       selection.goToStep("results");
       return void requestAnimationFrame(openAcceptForm);
-    case "report": return void exports.generateReport();
+    case "report":
+      // The report takes its pictures from the view of the results.
+      if (selection.goToStep("results")) void exports.generateReport();
   }
+}
+
+/** Shows the stress in the load case of the place, with a pin on it. */
+export async function showPlace({ store, runs, viewer }: Pick<Workspace, "store" | "runs" | "viewer">, { variantId, pointMm }: AnswerPlace): Promise<void> {
+  if (variantId) await runs.showVariant(variantId);
+  const data = sessionOf(store.getState())?.data;
+  if (!pointMm || !data?.surfaceMesh || (variantId && data.activeVariantId !== variantId)) return;
+  viewer.showQuantity({ resultMode: "stress", stressComponent: "von_mises" });
+  // Solver surfaces are in metres.
+  const nearest = nearestSurfacePoint(pointMm, data.surfaceMesh, data.surfaceMesh.coordinateSpace === "solver" ? 1000 : 1);
+  if (!nearest) return;
+  const { surfaceMeshId, triangle, barycentric } = nearest;
+  const isPinned = store.getState().viewer.probes.some(({ anchor }) => anchor.kind === "surface" && anchor.surfaceMeshId === surfaceMeshId && String([anchor.triangle, anchor.barycentric]) === String([triangle, barycentric]));
+  if (!isPinned) viewer.addProbe({ kind: "surface", surfaceMeshId, triangle, barycentric });
+  store.update((state) => withMessage(state, "Pinned. Pins read the averaged stress, below the highest value."));
 }
 
 export const ACCEPT_FORM_ID = "accept-point";

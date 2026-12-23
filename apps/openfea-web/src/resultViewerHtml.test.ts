@@ -2,7 +2,7 @@ import { Buffer } from "node:buffer";
 import { Window } from "happy-dom";
 import { describe, expect, test } from "vitest";
 import { bracketDemoProject, bracketDisplayModel } from "@openfea/samples";
-import type { ResultField, StructuralResultSummary } from "@openfea/schema";
+import type { ResultField, StructuralResultSummary, Study } from "@openfea/schema";
 import { buildReportData } from "./report/reportData";
 import { buildResultViewerHtml, resultViewerPayloadFromHtml, suggestedResultHtmlFilename } from "./resultViewerHtml";
 import { answerFor } from "./state/answer";
@@ -106,6 +106,16 @@ describe("self-contained result viewer", () => {
   test("states the answer of a static study in the words of the app and the report", () => {
     const { word, sentence } = answer!;
     expect(resultViewerPayloadFromHtml(viewerHtml())!.statement.verdict.title).toBe(`${word}. ${sentence}`);
+  });
+
+  test("names the load case its figures belong to", () => {
+    const [study] = bracketDemoProject.studies;
+    const cases = { ...study!, loadCases: [{ id: "down", name: "Down", enabled: true, loadIds: [] }, { id: "side", name: "Side", enabled: true, loadIds: [] }] } as Study;
+    const statement = buildReportData({ project: bracketDemoProject, study: cases, displayModel: bracketDisplayModel, answer, resultSummary: summary, resultFields: fields, variant: { name: "Down", kind: "case", caseId: "down" }, solverMeshSummary: null, runTiming: null, unitSystem: "SI", captures: {}, generatedAt: new Date() });
+    const html = viewerHtml({ statement });
+    expect(resultViewerPayloadFromHtml(html)!.statement.headlineOf).toBe("Figures of Down");
+    expect(resultViewerPayloadFromHtml(viewerHtml())!.statement.headlineOf).toBeUndefined();
+    expect(html).toContain("document.getElementById('metricsOf').textContent=said.headlineOf");
   });
 
   test("states the same labels, verdict and checks as the report", () => {

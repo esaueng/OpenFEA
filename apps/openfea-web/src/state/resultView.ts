@@ -81,11 +81,12 @@ export function resultCases({ variants, variantRefs }: Pick<ResultData, "variant
     // Where the study has a goal, its answer leaves out the places whose stress has no value.
     const answered = judged.find((item) => item.variantId === id);
     const factor = answered ? answered.safetyFactor ?? Number.POSITIVE_INFINITY : own;
-    return { id, missed: answered?.missed ?? false, name: kind === "envelope" && !/envelope/i.test(name) ? `${name} · envelope` : name, isEnvelope: kind === "envelope", held: Boolean(held), factor };
+    const isKnown = Boolean(held) && !(answered && answered.safetyFactor === undefined);
+    return { id, missed: answered?.missed ?? false, name: kind === "envelope" && !/envelope/i.test(name) ? `${name} · envelope` : name, isEnvelope: kind === "envelope", isKnown, factor };
   });
-  // A case that is not in memory could be lower still.
+  // A case whose factor is not known, or that is not in memory, could be lower still.
   const compared = cases.filter(({ isEnvelope }) => !isEnvelope);
-  const lowest = compared.every(({ held }) => held) ? Math.min(...compared.map(({ factor }) => factor)) : Number.POSITIVE_INFINITY;
+  const lowest = compared.every(({ isKnown }) => isKnown) ? Math.min(...compared.map(({ factor }) => factor)) : Number.POSITIVE_INFINITY;
   const worst = compared.find(({ factor }) => Number.isFinite(factor) && factor === lowest);
   return cases.map(({ id, name, factor, isEnvelope, missed }) => ({
     id,

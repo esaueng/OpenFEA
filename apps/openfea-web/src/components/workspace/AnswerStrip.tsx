@@ -1,11 +1,11 @@
-import { AlertTriangle, Check, Circle, Clock, Contrast, X, type LucideIcon } from "lucide-react";
+import { AlertTriangle, Check, Circle, Clock, Contrast, EqualApproximately, X, type LucideIcon } from "lucide-react";
 import { doAnswerAction } from "../../state/answerActions";
 import type { StripSign } from "../../state/answerStrip";
 import { useWorkspace, useWorkspaceState } from "../../state/workspace";
 import { displayUnitText } from "../../unitDisplay";
 import "../../styles/answer.css";
 
-const SIGN_ICONS: Record<StripSign, LucideIcon> = { met: Check, probable: Contrast, undecided: Contrast, missed: X, problem: AlertTriangle, missing: Circle, outdated: Clock };
+const SIGN_ICONS: Record<StripSign, LucideIcon> = { met: Check, probable: EqualApproximately, undecided: Contrast, missed: X, problem: AlertTriangle, missing: Circle, outdated: Clock };
 
 /** The answer of the open study, or the way to one, above the part and the panel. It never scrolls away. */
 export function AnswerStrip() {

@@ -5,6 +5,7 @@ import { isPreviewOnlyGeometry, PREVIEW_ONLY_GEOMETRY_NOTICE } from "./geometryF
 import { storedLoadDirectionVector } from "./loadPreview";
 import { stepGeometryMetadataForProject, stepGeometryNeedsRepair } from "./stepGeometryState";
 import { displayFacesForEntry } from "./supportDescriptions";
+import { capitalize } from "./textCase";
 
 export interface RunReadinessItem {
   /** Stable row key (the stepper maps rows to steps by it); not always the copy shown. */
@@ -133,9 +134,6 @@ function rowText(row: ReadinessRow, study: Study, terms: StudyTerms, done: boole
   return done && !study.loads.length ? `No ${terms.load} needed` : `${capitalize(terms.load)} added`;
 }
 
-function capitalize(text: string): string {
-  return text.charAt(0).toUpperCase() + text.slice(1);
-}
 
 const CLOSED_SOLID_ROW = "Closed STEP solid";
 const MESHABLE_GEOMETRY_ROW = "Meshable geometry (STEP)";

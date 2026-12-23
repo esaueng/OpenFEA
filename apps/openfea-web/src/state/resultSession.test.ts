@@ -25,11 +25,17 @@ describe("resultSessionReducer", () => {
     expect(changed(sessions, "A")).toBe(sessions);
   });
 
-  test("each further outdating edit counts, so a dismissed notice comes back", () => {
-    const first = changed(completed(), "B");
-    const second = changed(first, "C", "Support removed.");
-    expect(second.s?.outdatedSequence).toBe((first.s?.outdatedSequence ?? 0) + 1);
-    expect(second.s?.outdatedBy).toBe("Support removed.");
+  test("the last of several edits is the one that is named", () => {
+    expect(changed(changed(completed(), "B"), "C", "Support removed.").s?.outdatedBy).toBe("Support removed.");
+  });
+
+  test("results that could not be read say why, until they are read or replaced", () => {
+    const stored = resultSessionReducer({}, { type: "referenced", studyId: "s", session: sessionRef(completed().s!), currentSignature: "A" });
+    const failed = resultSessionReducer(stored, { type: "readFailed", studyId: "s", runId: "r", message: "Gone." });
+    expect(failed.s).toMatchObject({ readError: "Gone.", data: null });
+    expect(changed(failed, "B").s?.readError).toBe("Gone.");
+    expect(resultSessionReducer(failed, { type: "loaded", studyId: "s", runId: "r", bundle: staticResults("r") }).s?.readError).toBeUndefined();
+    expect(completed(failed).s?.readError).toBeUndefined();
   });
 
   test("results of a study edited during its run arrive outdated", () => {

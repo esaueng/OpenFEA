@@ -40,7 +40,22 @@ describe("a run", () => {
     documents.removeSupport(activeStudyOf({ store }).constraints[0]!.id);
     await runs.start();
     expect(solver.calls).toHaveLength(0);
-    expect(logOf({ store })[0]).toMatch(/^Complete before running: .*Support/);
+    expect(logOf({ store })[0]).toBe("Add a support before you run the simulation.");
+  });
+
+  test("says that the check with finer meshes is what it waits for", async () => {
+    const { store, runs, solver } = await workspace();
+    store.update((state) => patchSlice(state, "mesh", { convergence: { studyId: activeStudyOf({ store }).id, progress: "Mesh 2 of 3: solving." } }));
+    await runs.start();
+    expect(solver.calls).toHaveLength(0);
+    expect(logOf({ store })[0]).toBe("The check with finer meshes is still running. Stop it first.");
+  });
+
+  test("ends the note that the mesh of a file was not restored: the run makes it", async () => {
+    const { store, runs } = await workspace();
+    store.update((state) => patchSlice(state, "notices", { openNote: "The saved mesh was not restored." }));
+    await runs.start();
+    expect(store.getState().notices.openNote).toBeNull();
   });
 
   test("waits for the viewer to have measured the model", async () => {
@@ -227,6 +242,20 @@ describe("undo after a run that built the mesh", () => {
 });
 
 describe("edits while a run is running", () => {
+  test("a stopped run that had built the mesh leaves the edit before it as what outdated the results", async () => {
+    const { store, runs, solver, documents } = await workspace();
+    await runs.start();
+    await solver.emit({ type: "complete" });
+    documents.setMeshSizing({ preset: "ultra" });
+    const edited = sessionFor({ store })?.outdatedBy;
+    expect(edited).toBeTruthy();
+    await runs.start();
+    solver.calls[1]!.options?.onStudyMeshed?.(withGeneratedMesh(solver.calls[1]!.study, 9999));
+    expect(activeStudyOf({ store }).meshSettings.summary?.nodes).toBe(9999);
+    await runs.stop();
+    expect(sessionFor({ store })?.outdatedBy).toBe(edited);
+  });
+
   test("results of the old setup arrive outdated", async () => {
     // They used to be shown as the current answer.
     const { store, runs, solver, documents } = await workspace();

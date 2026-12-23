@@ -1,11 +1,18 @@
 import type { Study } from "@openfea/schema";
-import { beforeEach, describe, expect, test } from "vitest";
-import { answerButtons, doAnswerAction, type AnswerButtonContext, type StripAction } from "./answerActions";
-import { activeStudyOf, fakeSolver, sampleProject, sampleWorkspace, settled } from "./testSupport";
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import { answerButtons, doAnswerAction, showPlace, type AnswerButtonContext, type StripAction } from "./answerActions";
+import { resultSessionReducer } from "./resultSession";
+import { activeStudyOf, computedResults, fakeSolver, sampleProject, sampleWorkspace, sessionFor, settled } from "./testSupport";
 import { createWorkspace, type Workspace } from "./workspace";
 import { patchSlice } from "./workspaceState";
 
 const { study } = await sampleProject();
+
+beforeEach(() => {
+  vi.stubGlobal("requestAnimationFrame", (callback: () => void) => { callback(); return 0; });
+  vi.stubGlobal("document", { querySelector: () => null });
+  return () => vi.unstubAllGlobals();
+});
 
 const labels = (actions: StripAction[], patch: Partial<AnswerButtonContext> = {}) =>
   answerButtons(actions, { study, activeStep: "results", canRun: true, unitSystem: "SI", report: { busy: false, disabled: false }, ...patch }).map(({ label, disabled }) => (disabled ? `(${label})` : label));
@@ -30,7 +37,52 @@ describe("the buttons of an answer", () => {
     expect(labels([{ id: "use_finer_mesh" }], { study: sized({ targetSizeMm: 8 }) })[0]).toMatch(/^Run with \d.* mm elements$/);
     expect(labels([{ id: "use_finer_mesh" }], { study: sized({ preset: "ultra" }) })).toEqual(["Refine the mesh"]);
     expect(labels([{ id: "use_finer_mesh" }], { canRun: false })).toEqual(["Refine the mesh"]);
+    // The check has solved the fine mesh already.
+    expect(labels([{ id: "use_finer_mesh", beyondCheck: true }])).toEqual(["Run with the ultra mesh"]);
     expect(labels([{ id: "use_finer_mesh" }], { canRun: false, activeStep: "mesh" })).toEqual([]);
+  });
+});
+
+describe("the report", () => {
+  test("is made from the results, wherever it is asked for", async () => {
+    const workspace = createWorkspace({ services: fakeSolver().services });
+    const ready = await sampleWorkspace("static_stress", { navigation: { activeStep: "goal" } });
+    workspace.store.update(() => ready);
+    const generateReport = vi.spyOn(workspace.exports, "generateReport").mockResolvedValue(undefined);
+    doAnswerAction(workspace, { id: "report" });
+    expect(workspace.store.getState().navigation.activeStep).toBe("results");
+    expect(generateReport).toHaveBeenCalledOnce();
+  });
+});
+
+describe("a section to open", () => {
+  test("takes the keyboard to its heading, for the button that opened it is gone", async () => {
+    const workspace = createWorkspace({ services: fakeSolver().services });
+    const ready = await sampleWorkspace();
+    workspace.store.update(() => ready);
+    const focus = vi.fn();
+    vi.stubGlobal("document", { querySelector: (selector: string) => (selector === ".side-panel h2" ? { focus } : null) });
+    for (const action of [{ id: "go_to", step: "loads" }, { id: "use_part_with_fillets" }] as const) doAnswerAction(workspace, action);
+    expect(workspace.store.getState().navigation.activeStep).toBe("model");
+    expect(focus).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("the place of a goal", () => {
+  test("is shown in its load case, as stress, with one pin", async () => {
+    const workspace = createWorkspace({ services: fakeSolver().services });
+    const ready = await sampleWorkspace();
+    const variants = ["down", "side"].map((id) => ({ ...computedResults("run"), id, name: id, kind: "case" as const }));
+    const bundle = { ...computedResults("run"), variants, variantRefs: variants.map(({ id, name, kind }) => ({ id, name, kind })), activeVariantId: "down" };
+    workspace.store.update(() => ({ ...ready, results: resultSessionReducer(ready.results, { type: "completed", studyId: study.id, runId: "run", bundle, inputsSignature: "s", currentSignature: "s", elapsedMs: null }) }));
+    workspace.viewer.setViewer({ viewMode: "model", resultMode: "displacement" });
+    for (let press = 0; press < 2; press += 1) await showPlace(workspace, { variantId: "side", pointMm: [250, 250, 5] });
+    expect(sessionFor(workspace)!.data!.activeVariantId).toBe("side");
+    const { viewMode, resultMode, stressComponent, probes } = workspace.store.getState().viewer;
+    expect({ viewMode, resultMode, stressComponent }).toEqual({ viewMode: "results", resultMode: "stress", stressComponent: "von_mises" });
+    expect(workspace.store.getState().messages.status).toMatch(/^Pinned\./);
+    // The surface is in metres.
+    expect(probes.map(({ anchor }) => anchor)).toEqual([{ kind: "surface", surfaceMeshId: "surface", triangle: [0, 1, 2], barycentric: [0.5, 0.25, 0.25] }]);
   });
 });
 
@@ -48,6 +100,13 @@ describe("a finer mesh as the next step", () => {
     doAnswerAction(workspace, { id: "use_finer_mesh" });
     await settled();
     expect(activeStudyOf(workspace).meshSettings.preset).toBe("fine");
+    expect(solver.calls).toHaveLength(1);
+  });
+
+  test("goes past the finest mesh of a check that did not settle", async () => {
+    doAnswerAction(workspace, { id: "use_finer_mesh", beyondCheck: true });
+    await settled();
+    expect(activeStudyOf(workspace).meshSettings.preset).toBe("ultra");
     expect(solver.calls).toHaveLength(1);
   });
 

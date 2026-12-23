@@ -16,10 +16,11 @@ export interface MeshSizing {
 /** A typed size shrinks by this, which gives about three times as many nodes; a preset step does about the same. */
 const FINER_SIZE_RATIO = 0.7;
 
-/** The next finer mesh, or null past the finest preset, where only a typed or local size goes further. */
-export function finerMeshSizing({ preset, targetSizeMm }: Study["meshSettings"]): MeshSizing | null {
+/** The next finer mesh, or null past the finest preset, where only a typed or local size goes further. A preset that a check with finer meshes solves shows nothing new after it. */
+export function finerMeshSizing({ preset, targetSizeMm }: Study["meshSettings"], beyondCheck = false): MeshSizing | null {
   if (targetSizeMm !== undefined) return { preset, targetSizeMm: Number((FINER_SIZE_RATIO * targetSizeMm).toPrecision(2)) };
-  const finer = MESH_PRESETS[MESH_PRESETS.indexOf(preset) + 1];
+  const last = Math.max(MESH_PRESETS.indexOf(preset), beyondCheck ? MESH_PRESETS.indexOf("fine") : 0);
+  const finer = MESH_PRESETS[last + 1];
   return finer ? { preset: finer } : null;
 }
 

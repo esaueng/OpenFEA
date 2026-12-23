@@ -202,7 +202,7 @@ function markRecordsFromFile(project: Project): Project {
 
 /** Surfaced as a workspace notice on open (2026-09 review F13); it used to be silent. */
 export const IMPORTED_MESH_DISCARDED_NOTE =
-  "The saved mesh was not restored: meshes from files are regenerated here so results are always solved from this browser's mesher. Generate the mesh again before running.";
+  "The saved mesh was not restored: meshes from files are made again here, so results are always solved on this browser's own mesh. The next run makes it.";
 
 function discardImportedCoreMeshArtifacts(project: Project): Project {
   const studies = project.studies.map((study) => {

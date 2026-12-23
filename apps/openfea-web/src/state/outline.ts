@@ -6,6 +6,7 @@ import type { SampleModelId } from "../lib/api";
 import { isSampleProject } from "../modelPanelState";
 import { studyDiagnostics, studyHasGeneratedMesh } from "../runReadiness";
 import { loadDisplayLabels, supportDisplayLabels } from "../supportLabels";
+import { capitalize } from "../textCase";
 import { formatDisplayNumber, formatLength, storedLoadValue, type UnitSystem } from "../unitDisplay";
 import { goalOf, type Answer, type AnswerKind } from "./answer";
 import { resultsCameWithFile, type ResultSession, type ResultSessions } from "./resultSession";
@@ -14,9 +15,9 @@ import { stepLabel, visibleSteps, type StepId } from "./steps";
 /**
  * `todo` is something still to add, `problem` something present but wrong.
  * `probable`, `missed` and `undecided` are answers to the goal, so they leave nothing to complete.
- * `none` carries no mark: nothing is wrong and nothing is expected yet.
+ * `current` is a result nothing is asked of. `none` carries no mark either: nothing is wrong and nothing is expected yet.
  */
-export type OutlineStatus = "done" | "todo" | "problem" | "probable" | "missed" | "undecided" | "outdated" | "busy" | "none";
+export type OutlineStatus = "done" | "todo" | "problem" | "probable" | "missed" | "undecided" | "current" | "outdated" | "busy" | "none";
 export type EntryKind = "support" | "load";
 
 export type OutlineTarget =
@@ -49,8 +50,8 @@ export interface OutlineInput {
   meshing: { studyId: string } | null;
   runFailure: { studyId: string; message: string } | null;
   meshFailure: { studyId: string; message: string } | null;
-  /** What the open study says of its goal. */
-  answer: Answer | null;
+  /** What each static study says of its goal. */
+  answers: ReadonlyMap<string, Answer>;
 }
 
 type SectionRow = OutlineRow & { level: 2 };
@@ -82,7 +83,7 @@ function geometryRow({ displayModel, bodyIds, geometryProblems = [], project }: 
   };
 }
 
-function studyRow({ results, running, meshing }: OutlineInput, study: Study, sections: Array<{ row: SectionRow }>): OutlineRow {
+function studyRow({ results, running, meshing, answers }: OutlineInput, study: Study, sections: Array<{ row: SectionRow }>): OutlineRow {
   const session = results[study.id];
   const open = sections.filter(({ row }) => row.status === "todo" || row.status === "problem").length;
   const [status, note] = ((): [OutlineStatus, string] => {
@@ -90,7 +91,9 @@ function studyRow({ results, running, meshing }: OutlineInput, study: Study, sec
     if (meshing?.studyId === study.id) return ["busy", "Meshing"];
     if (open) return [sections.some(({ row }) => row.status === "problem") ? "problem" : "todo", `${open} to complete`];
     if (session?.outdatedBy) return ["outdated", "Results outdated"];
-    if (session) return ["done", resultsCameWithFile(session) ? "Results from file" : "Results current"];
+    const goal = goalState(answers.get(study.id));
+    if (session && goal) return [goal.status, `Goal ${goal.note.toLowerCase()}${resultsCameWithFile(session) ? ", from file" : ""}`];
+    if (session) return ["current", resultsCameWithFile(session) ? "Results from file" : "Results current"];
     return ["none", "Ready to run"];
   })();
   const { label } = STUDY_TYPES[study.type];
@@ -149,7 +152,7 @@ function connectionsDetail({ contacts }: Study): string {
 function meshRow({ meshing, meshFailure }: OutlineInput, study: Study): SectionRow {
   if (meshing?.studyId === study.id) return section(study, "mesh", { status: "busy", note: "Meshing" }, "Building…");
   const preset = study.meshSettings.preset;
-  const name = preset.charAt(0).toUpperCase() + preset.slice(1);
+  const name = capitalize(preset);
   if (meshFailure?.studyId === study.id) return section(study, "mesh", { status: "problem", note: meshFailure.message }, name);
   if (!studyHasGeneratedMesh(study)) return section(study, "mesh", { status: "none", note: "Built when you run." }, name);
   const nodes = study.meshSettings.summary?.nodes;
@@ -172,25 +175,32 @@ function solverDetail(study: Study): string | undefined {
   }
 }
 
-function resultsRow({ results, running, runFailure }: OutlineInput, study: Study): SectionRow {
+function resultsRow({ results, running, runFailure, answers }: OutlineInput, study: Study): SectionRow {
   const session: ResultSession | undefined = results[study.id];
   if (running?.studyId === study.id) return section(study, "results", { status: "busy", note: "Running" }, "Solving…");
   if (runFailure?.studyId === study.id) return section(study, "results", { status: "problem", note: runFailure.message }, "Run failed");
   if (!session) return section(study, "results", { status: "none" }, "None yet");
   if (session.outdatedBy) return section(study, "results", { status: "outdated", note: `Outdated: ${session.outdatedBy}` }, "Outdated");
-  return section(study, "results", { status: "done" }, resultsCameWithFile(session) ? "From file" : "Current");
+  if (session.readError !== undefined) return section(study, "results", { status: "problem", note: session.readError }, "Not opened");
+  const answer = answers.get(study.id);
+  const goal = goalState(answer);
+  const isFromFile = resultsCameWithFile(session);
+  if (answer && goal) return section(study, "results", { status: goal.status, note: answer.sentence }, `${answer.word}${isFromFile ? ", from file" : ""}`);
+  return section(study, "results", { status: "current" }, isFromFile ? "From file" : "Current");
 }
 
-const GOAL_STATES: Partial<Record<AnswerKind, RowState>> = {
+const GOAL_STATES: Partial<Record<AnswerKind, { status: OutlineStatus; note: string }>> = {
   yes: { status: "done", note: "Met" },
   probably: { status: "probable", note: "Probably met" },
   undecided: { status: "undecided", note: "Undecided" },
   no: { status: "missed", note: "Missed" }
 };
 
-function goalRow({ answer, unitSystem }: OutlineInput, study: Study): SectionRow {
+const goalState = (answer: Answer | undefined) => answer && GOAL_STATES[answer.kind];
+
+function goalRow({ answers, unitSystem }: OutlineInput, study: Study): SectionRow {
   const asked = goalText(goalOf(study), unitSystem, true);
-  return section(study, "goal", (asked && answer && GOAL_STATES[answer.kind]) || { status: "none", note: asked ? "Open" : "The results give figures only." }, asked ?? "Nothing asked");
+  return section(study, "goal", goalState(answers.get(study.id)) ?? { status: "none", note: asked ? "Open" : "The results give figures only." }, asked ?? "Nothing asked");
 }
 
 /** What is asked, as a value; null when nothing is. `short` fits both in a row of the outline. */

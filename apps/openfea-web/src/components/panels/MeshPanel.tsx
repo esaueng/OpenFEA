@@ -12,6 +12,7 @@ import { PREVIEW_ONLY_GEOMETRY_NOTICE, isPreviewOnlyGeometry } from "../../geome
 import { CHECK_FROM_FILE_NOTE, convergenceRecordForCase, solverFrameExtentsMm, type SolverFrameExtents } from "../../meshConvergence";
 import { EXTRAPOLATION_NOTE, analyzeConvergence, convergenceHeadline, describeConvergence, formatConvergenceValue, formatPercent, inconclusiveAdvice, statedEstimate, type ConvergenceAnalysis } from "../../meshConvergenceAnalysis";
 import { stepGeometryMetadataForProject } from "../../stepGeometryState";
+import { capitalize } from "../../textCase";
 
 import { formatDisplayNumber, formatLength, lengthForUnits, stressForUnits, type UnitSystem } from "../../unitDisplay";
 
@@ -22,7 +23,7 @@ import { MeshSizeSection, useMeshSizeForm } from "./MeshSizeSection";
 import { QuantityField } from "./QuantityField";
 import { useOpenEdit } from "./useOpenEdit";
 import { Panel, structuralLoadCasesForPanel } from "./PanelChrome";
-import { Collapsible, Info, capitalize } from "./PanelChrome";
+import { Collapsible, Info } from "./PanelChrome";
 export function MeshPanel({ project, displayModel, study, selectedFace, viewMode, onViewModeChange, onGenerateMesh, onMeshSizingChange, onMeshLocalSizingChange, onCancelMesh, meshPhaseProgress, showWorstMeshElements = false, onShowWorstMeshElementsChange, meshError, onRepairModel, isRepairingModel = false, onRunMeshConvergence, onCancelMeshConvergence, convergenceBusy = false, convergenceProgress = "" }: RightPanelProps) {
   const unitSystem = project.unitSystem;
   const sizeForm = useMeshSizeForm(study, displayModel, unitSystem);
@@ -110,7 +111,7 @@ export function MeshPanel({ project, displayModel, study, selectedFace, viewMode
             <span style={{ width: `${Math.round(((meshPhaseProgress.phaseIndex + 1) / meshPhaseProgress.phaseCount) * 100)}%` }} />
             <strong className="progress-label">{meshPhaseProgress.phaseIndex + 1} / {meshPhaseProgress.phaseCount}</strong>
           </div>
-          <p className="panel-copy mesh-progress-message" aria-live="polite">{meshPhaseProgress.message}</p>
+          <p className="panel-copy mesh-progress-message">{meshPhaseProgress.message}</p>
         </>
       )}
       {meshSummary && (

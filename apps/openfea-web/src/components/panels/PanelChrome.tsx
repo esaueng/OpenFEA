@@ -73,7 +73,7 @@ export function Panel({ title, helper, aside, children }: { title: string; helpe
   return (
     <div className="panel-section">
       <div className="panel-header">
-        <h2>{title}</h2>
+        <h2 tabIndex={-1}>{title}</h2>
         {aside}
         {helper ? <p className="helper">{helper}</p> : null}
       </div>
@@ -386,8 +386,4 @@ export function directionPhrase(direction: LoadDirectionChoice) {
   if (direction === "Opposite normal") return "into the face";
   if (typeof direction !== "string") return `along ${directionChoiceText(direction)}`;
   return `along global ${direction}`;
-}
-
-export function capitalize(value: string) {
-  return value.charAt(0).toUpperCase() + value.slice(1);
 }

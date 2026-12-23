@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import type { DisplayModel, Project, Study } from "@openfea/schema";
 import { bodyIdForFace } from "../../modelBodies";
 import { isStructuralStudy } from "../../safetyFactorBasis";
-import { doAnswerAction } from "../../state/answerActions";
+import { doAnswerAction, showPlace } from "../../state/answerActions";
 import { playbackCacheLabel } from "../../state/playbackController";
 import { namedSelectionManager } from "../../state/selectionActions";
 import { shallowEqual } from "../../state/store";
@@ -121,6 +121,7 @@ function panelHandlers(workspace: Workspace): Omit<PanelHandlers, "onSampleModel
     onAcceptPoint: documents.acceptPoint,
     onWithdrawAcceptance: documents.withdrawAcceptance,
     onAnswerAction: (action) => doAnswerAction(workspace, action),
+    onShowPlace: (place) => void showPlace(workspace, place),
     onAddSupport: documents.addSupport,
     onUpdateSupport: documents.updateSupport,
     onRemoveSupport: documents.removeSupport,

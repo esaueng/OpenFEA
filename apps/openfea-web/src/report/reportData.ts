@@ -7,10 +7,10 @@ import {
   isThermalResultSummary,
   studyTypeOfResult
 } from "@openfea/schema";
-import type { BucklingResultSummary, DisplayModel, FrequencyResponseSummary, ModalMassParticipation, ModalResultSummary, NonlinearSummary, Project, ResultField, ResultSummary, RunTimingEstimate, RunVariantRef, StructuralResultSummary, Study, ThermalResultSummary } from "@openfea/schema";
+import type { BucklingResultSummary, DisplayModel, FrequencyResponseSummary, MeshConvergenceRung, ModalMassParticipation, ModalResultSummary, NonlinearSummary, Project, ResultField, ResultSummary, RunTimingEstimate, RunVariantRef, StructuralResultSummary, Study, ThermalResultSummary } from "@openfea/schema";
 import { STUDY_TYPES, inferGlobalCriticalPrintAxis, loadProfileLabel } from "@openfea/study-core";
 import { responseAtModes, responseCurve } from "../frequencyResponseCurve";
-import { convergenceRecordForCase, solvedLoadCaseId } from "../meshConvergence";
+import { convergenceRecordForCase, runAsFinerMesh, solvedLoadCaseId } from "../meshConvergence";
 import { EXTRAPOLATION_NOTE, analyzeConvergence, formatConvergenceValue, formatPercent, statedEstimate } from "../meshConvergenceAnalysis";
 import { meshQualityElementLabel, meshQualityReportRows } from "../meshQualityDisplay";
 import { MODAL_DIRECTIONS, PROJECTED_PARTICIPATION_NOTE, cumulativeParticipation, formatMassPercent, formatModalMass, formatModalMassTriple } from "../modalMassParticipation";
@@ -27,11 +27,13 @@ import {
   solverMethodLabel
 } from "../resultProvenance";
 import { QUALITY_STATUS_LABEL, assessResultQuality, conditionalAssessment, elementTypeLabel, openCheckNames, type ConditionalAssessment, type ResultQuality } from "../resultQuality";
+import { moreLoaded } from "../peakStressSite";
 import { fieldWithOwnValueRange, formatResultValue, type SolverMeshSummary } from "../resultFields";
 import { TET4_BENDING_LOCKING_NOTE, tet4BendingLockingApplies } from "../runAdvisories";
 import { YIELD_SAFETY_FACTOR_BASIS, safetyFactorLimitPhrase, type ResolvedSafetyFactorBasis } from "../safetyFactorBasis";
-import type { Answer, AnswerKind } from "../state/answer";
+import { STRESS_REGIONS, leftOutText, type Answer, type AnswerKind } from "../state/answer";
 import { goalText } from "../state/outline";
+import { capitalize, lowerFirst } from "../textCase";
 import { boundingBoxAspectRatio, elementOrderForStudy, estimateAnalysisForStudy, type EstimateElementOrder } from "../lib/runTimeEstimate";
 import {
   displayModelForUnits,
@@ -170,6 +172,8 @@ function structuralReportData(input: BuildReportDataInput, summary: StructuralRe
   const assessment = answer ? answerAssessment(answer) : conditionalAssessment(assessStructuralResult(summary, basis.strength), quality);
   // The answer leaves these places out, the highest and lowest values do not.
   const everywhere = answer?.openPoints.length ? ", everywhere" : "";
+  const [shownCase] = caseRow(input);
+  const caseName = shownCase && input.variant?.name;
   const keyResults: ReportRow[] = [
     { label: `${labels.stress.replace("stress", "von Mises stress")}${everywhere}`, value: formatResultMetric(summary.maxStress, summary.maxStressUnits) },
     { label: labels.displacement, value: formatResultMetric(summary.maxDisplacement, summary.maxDisplacementUnits) },
@@ -179,12 +183,14 @@ function structuralReportData(input: BuildReportDataInput, summary: StructuralRe
   return {
     title: STRUCTURAL_REPORT_TITLES[studyTypeOfResult(summary) as keyof typeof STRUCTURAL_REPORT_TITLES] ?? "Structural Simulation Report",
     keyResults,
+    ...(caseName ? { keyResultsOf: `Figures of ${caseName}` } : {}),
     failureAssessment: assessment,
     figures: [
       figureData("Von Mises stress", "stress", input.captures.stress, fields, {
+        caseName,
         note: `Contours show nodal averages. The ${labels.stress.toLowerCase()} is the highest unaveraged element value, ${formatResultMetric(summary.maxStress, summary.maxStressUnits)}.`
       }),
-      figureData("Displacement magnitude", "displacement", input.captures.displacement, fields)
+      figureData("Displacement magnitude", "displacement", input.captures.displacement, fields, { caseName })
     ],
     ...(summary.frequencyResponse ? { charts: [frequencyResponseChart(summary.frequencyResponse)] } : {}),
     analysisTables: [
@@ -192,7 +198,7 @@ function structuralReportData(input: BuildReportDataInput, summary: StructuralRe
       ...(summary.nonlinear ? nonlinearTables(summary.nonlinear, input.unitSystem) : [])
     ],
     results: [
-      ...caseRow(input),
+      ...(shownCase ? [shownCase] : []),
       ...keyResults,
       ...(summary.frequencyResponse ? [
         { label: "Frequency of the largest response", value: formatFrequency(summary.frequencyResponse.peakFrequencyHz) },
@@ -205,7 +211,7 @@ function structuralReportData(input: BuildReportDataInput, summary: StructuralRe
     loadCapacity: loadCapacityRows(input, summary, fields),
     loadCapacityNote: [
       `Estimated by linearly scaling the current result ${answer ? "to the goal" : `against ${safetyFactorLimitPhrase(basis.strength)}`}; verify with a run at that load.`,
-      quality.status === "concern" ? "The safety factor behind this estimate is not reliable yet: see Result quality." : ""
+      !answer && quality.status === "concern" ? "The safety factor behind this estimate is not reliable yet: see Result quality." : ""
     ].filter(Boolean).join(" "),
     transientResults: transientRows(summary)
   };
@@ -421,9 +427,9 @@ function answerAssessment({ kind, word, sentence, reasons }: Answer): Conditiona
 function goalRows({ goal, isStartingGoal, goals, openPoints }: Answer, unitSystem: UnitSystem): ReportRow[] {
   return [
     { label: "Goal", value: `${goalText(goal, unitSystem) ?? "Nothing asked"}${isStartingGoal ? " (the starting goal)" : ""}` },
-    ...goals.map(({ quantity, found, asked, met }) => ({
+    ...goals.map(({ quantity, found, asked, state }) => ({
       label: `Against the goal: ${quantity === "movement" ? "movement" : `safety factor${openPoints.length ? ", open points left out" : ""}`}`,
-      value: `${found}, asked ${quantity === "movement" ? "at most" : "at least"} ${asked}: ${met ? "met" : "missed"}`
+      value: `${found}, asked ${quantity === "movement" ? "at most" : "at least"} ${asked}: ${state}`
     })),
     ...openPoints.map(({ note, acceptedReason }) => ({ label: acceptedReason ? "Accepted point" : "Open point", value: note }))
   ];
@@ -574,7 +580,7 @@ function analysisAssumptions(type: Study["type"], summary: ResultSummary): strin
 function loadCapacityRows(input: BuildReportDataInput, summary: StructuralResultSummary, fields: ResultField[]): ReportRow[] {
   const { answer, displayModel, study } = input;
   if (hasMissingUnits(summary, fields) || !displayModel) return [];
-  const multiplier = loadMultiplier({ summary, displayModel, fields, study, goals: answer?.goals });
+  const multiplier = loadMultiplier({ summary, displayModel, fields, study, answer });
   if (multiplier === null) return [];
   const limit = answer ? "to the goal" : `to FoS 1.0, ${(input.safetyFactorBasis ?? YIELD_SAFETY_FACTOR_BASIS).shortLabel}`;
   // The goal is held against the worst case, whose load is not always the shown one.
@@ -608,11 +614,11 @@ function figureData(
   type: ResultMode,
   capture: CapturedResultView | undefined,
   fields: ResultField[],
-  options: { undeformed?: boolean; note?: string } = {}
+  options: { caseName?: string; undeformed?: boolean; note?: string } = {}
 ): ReportFigure {
   const field = fieldForReport(fields, type, capture);
   const frameCaption = capture?.selection === "peak" && capture.frameIndex !== undefined
-    ? `Automatically selected peak ${lowercaseFirst(title)} frame (${framePositionLabel(fields, capture.frameIndex)}${capture.timeSeconds === undefined ? "" : `, ${capture.timeSeconds.toFixed(4)} s`}).`
+    ? `Automatically selected peak ${lowerFirst(title)} frame (${framePositionLabel(fields, capture.frameIndex)}${capture.timeSeconds === undefined ? "" : `, ${capture.timeSeconds.toFixed(4)} s`}).`
     : "";
   const scale = capture?.view?.colorScale;
   const limitName = capture?.view?.limitName;
@@ -622,7 +628,7 @@ function figureData(
     unavailableLabel: "The 3D view did not provide this image.",
     legend: legendData(type, field, scale, limitName),
     caption: [
-      `${title}${field?.units ? ` (${field.units})` : ""}.`,
+      `${title}${field?.units ? ` (${field.units})` : ""}${options.caseName ? ` for ${options.caseName}` : ""}.`,
       frameCaption,
       options.undeformed ? "Undeformed geometry." : capture ? deformationCaption(capture) : "",
       field && scale ? outOfRangeCaption(field, scale, limitName) : "",
@@ -649,7 +655,7 @@ function legendData(type: ResultMode, field: ResultField | undefined, scale: Res
 function outOfRangeCaption(field: ResultField, scale: ResolvedResultColorScale, limitName: string | undefined): string {
   const { min, max } = scale;
   if (limitName) {
-    const limit = `${lowercaseFirst(limitName)}, ${legendValueWithUnits(max, field.units)}`;
+    const limit = `${lowerFirst(limitName)}, ${legendValueWithUnits(max, field.units)}`;
     return outOfRangeSide(field.max, scale) === "above" ? `Magenta is over the ${limit}.` : `The colors end at the ${limit}. No averaged value is over it.`;
   }
   if (scale.markOutOfRange) {
@@ -810,7 +816,7 @@ function massParticipationTable(summary: ModalResultSummary, participation: Moda
 }
 
 /** The convergence ladder that covers the solved case, or else its newest one, with what it shows. Null when none has run, and for a combination or envelope, which no ladder covers. */
-function meshConvergenceTable({ project, study, displayModel, variant, unitSystem, answer }: BuildReportDataInput): ReportTable | null {
+function meshConvergenceTable({ project, study, displayModel, variant, unitSystem, answer, resultSummary }: BuildReportDataInput): ReportTable | null {
   if (study.type !== "static_stress") return null;
   const caseId = solvedLoadCaseId(study, variant);
   const found = caseId === undefined ? null : convergenceRecordForCase({ project, study, caseId, displayModel });
@@ -827,14 +833,20 @@ function meshConvergenceTable({ project, study, displayModel, variant, unitSyste
     const converted = convert(stored, units, unitSystem);
     return `${Number(converted.value.toPrecision(4))} ${converted.units}`;
   };
+  // The answer goes on from a run that is finer than the check, and by the stress outside what it leaves out.
+  const run = current && isStructuralResultSummary(resultSummary) ? runAsFinerMesh(record, resultSummary) : undefined;
+  const openPoints = current ? answer?.openPoints ?? [] : [];
+  const judgedStress = ({ regions = {} }: MeshConvergenceRung) => STRESS_REGIONS.filter((region) => openPoints.every(({ id }) => id !== region)).map((region) => regions[region]).reduce(moreLoaded, undefined)?.stress;
+  const leftOut = record.rungs.some(({ regions }) => regions) ? leftOutText(openPoints) : "";
   return {
-    headers: ["Mesh", "Elements", "DOFs", displacement.label, stress.label, "Status"],
-    rows: record.rungs.map((rung) => [
-      humanize(rung.requestedPreset),
+    headers: ["Mesh", "Elements", "DOFs", displacement.label, stress.label, ...(leftOut ? [`Stress away from ${leftOut}`] : []), "Status"],
+    rows: [...record.rungs, ...(run ? [run] : [])].map((rung) => [
+      rung === run ? "This run" : humanize(rung.requestedPreset),
       rung.actualElementCount?.toLocaleString() ?? MISSING,
       rung.totalDofs?.toLocaleString() ?? MISSING,
       value(rung.maxDisplacement ?? rung.probeDisplacement, rung.displacementUnits, lengthForUnits),
       value(rung.rawElementPeakVonMises, rung.stressUnits, stressForUnits),
+      ...(leftOut ? [value(judgedStress(rung), rung.stressUnits, stressForUnits)] : []),
       rung.status === "complete" ? "Solved" : `${humanize(rung.status)}${rung.skipReason ? `: ${rung.skipReason}` : ""}`
     ]),
     footnote: [
@@ -861,15 +873,7 @@ function formatDuration(elapsedMs: number): string {
   return `${minutes}m ${seconds}s`;
 }
 
-function lowercaseFirst(value: string): string {
-  return value ? `${value[0]!.toLowerCase()}${value.slice(1)}` : value;
-}
-
 /** "Steady-State Thermal" as running text: "Steady-state thermal". */
 function sentenceCase(value: string): string {
   return capitalize(value.toLowerCase());
-}
-
-function capitalize(value: string): string {
-  return value ? `${value[0]!.toUpperCase()}${value.slice(1)}` : value;
 }

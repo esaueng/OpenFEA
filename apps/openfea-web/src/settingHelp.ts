@@ -80,7 +80,7 @@ export const SETTING_HELP: Record<SettingHelpId, SettingHelp> = {
   },
   pinnedProbes: {
     title: "Pinned probes",
-    body: "Click the result surface to pin a reading at that spot; up to 20 pins. Each pin re-reads whatever the panel is currently showing, so switching result mode, stress component, or frame updates every pinned number. Readings are interpolated between the nearest solved values rather than copied from a single node. You cannot place a pin while playback is running, and pins are cleared when the run, model, mesh, or variant changes.",
+    body: "Click the result surface to pin a reading at that spot; up to 20 pins. Each pin re-reads whatever the panel is currently showing, so switching result mode, stress component, or frame updates every pinned number. Readings are interpolated between the nearest solved values rather than copied from a single node. Stress is averaged over the elements around the spot, so it can read below the highest element value. You cannot place a pin while playback is running, and pins are cleared when the run, model, mesh, or variant changes.",
     visual: "results"
   },
   viewTools: {

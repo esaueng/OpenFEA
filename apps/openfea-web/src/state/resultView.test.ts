@@ -47,6 +47,9 @@ describe("the load cases of a result", () => {
     const judged = [{ variantId: "Dead", safetyFactor: 92, missed: false }, { variantId: "Wind", safetyFactor: 1.2, missed: true }, { variantId: "Both", safetyFactor: 46, missed: false }];
     const shown = resultCases({ variants: all, variantRefs: all.map(({ id, name, kind }) => ({ id, name, kind })) } as unknown as Pick<ResultData, "variants" | "variantRefs">, 1, judged);
     expect(shown.map(({ safetyFactor, missed }) => [safetyFactor, missed])).toEqual([["92", false], ["1.2", true], ["46", false], [undefined, false]]);
+    // One whose stress outside the places left out is not known could be lower.
+    const unknown = judged.map((item) => (item.variantId === "Both" ? { variantId: "Both", missed: false } : item));
+    expect(resultCases({ variants: all, variantRefs: all.map(({ id, name, kind }) => ({ id, name, kind })) } as unknown as Pick<ResultData, "variants" | "variantRefs">, 1, unknown).some(({ worst }) => worst)).toBe(false);
   });
 
   test("are none for a single one", () => {

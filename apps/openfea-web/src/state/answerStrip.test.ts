@@ -1,10 +1,10 @@
 import { describe, expect, test } from "vitest";
-import { solvePhaseText } from "./answerStrip";
+import { phaseText } from "./answerStrip";
 import { createDocumentActions } from "./documentActions";
 import { resultSessionReducer } from "./resultSession";
 import { runInputsSignature } from "./runInputs";
 import { computedResults, dynamicResults, runtimeFor, sampleWorkspace, staticResults } from "./testSupport";
-import { patchSlice, studyOf } from "./workspaceState";
+import { IDLE_RUN, patchSlice, studyOf } from "./workspaceState";
 
 type StudyType = "static_stress" | "dynamic_structural";
 
@@ -53,17 +53,27 @@ describe("before there are results", () => {
 describe("while something is being worked out", () => {
   test("a run says its phase once, and how far it is beside it", async () => {
     const { store, studyId, strip, buttons } = await open("static_stress", staticResults("run-1"));
-    store.update((state) => patchSlice(state, "run", { active: { studyId, runId: "run-2" } as never, progress: 42.4, phase: "Solving OpenFEA Core sparse system (CG iteration 120, residual 1.0e-4).", timing: { estimatedRemainingMs: 8000 } }));
-    expect(strip()).toEqual({ word: "Running", sentence: "Solving OpenFEA Core sparse system.", progress: { text: "42%, about 8 s left", share: 0.42 }, actions: [{ id: "stop" }] });
+    store.update((state) => patchSlice(state, "run", { active: { studyId, runId: "run-2" } as never, progress: 42.4, phase: "Solving the equations (CG iteration 120, residual 1.0e-4).", timing: { estimatedRemainingMs: 8000 } }));
+    expect(strip()).toEqual({ word: "Running", sentence: "Solving the equations.", progress: { text: "42%, about 8 s left", share: 0.42 }, actions: [{ id: "stop" }] });
     expect(buttons()).toEqual(["Stop"]);
   });
 
-  test("a run of another study is named, so that it can be stopped from here", async () => {
+  test("work on another study is named, so that it can be stopped from here", async () => {
     const { store, studyId, strip, documents } = await open();
     documents.duplicateStudy(studyId);
     expect(store.getState().document.activeStudyId).not.toBe(studyId);
     store.update((state) => patchSlice(state, "run", { active: { studyId, runId: "run-2" } as never, progress: 5, phase: "" }));
     expect(strip().sentence).toBe("Static Stress: Starting simulation.");
+    store.update((state) => patchSlice(patchSlice(state, "run", { active: null }), "mesh", { convergence: { studyId, progress: "Mesh 2 of 3: solving." } }));
+    expect(strip().sentence).toBe("Static Stress: Mesh 2 of 3: solving.");
+    store.update((state) => patchSlice(state, "mesh", { convergence: null, active: { studyId, progress: { phase: "mesh3d", phaseIndex: 4, phaseCount: 8, message: "Meshing the volume." } } }));
+    expect(strip().sentence).toBe("Static Stress: Meshing the volume.");
+  });
+
+  test("the mesher says its phase without the attempt it is at", async () => {
+    const { store, studyId, strip } = await open();
+    store.update((state) => patchSlice(state, "mesh", { active: { studyId, progress: { phase: "mesh3d", phaseIndex: 4, phaseCount: 8, message: "Meshing the volume (attempt 3 at 8 mm)." } } }));
+    expect(strip()).toMatchObject({ word: "Meshing", sentence: "Meshing the volume.", progress: { text: "Step 5 of 8" } });
   });
 
   test("the check with finer meshes says which mesh it is at", async () => {
@@ -74,10 +84,10 @@ describe("while something is being worked out", () => {
   });
 
   test("the phase has no counters, so a screen reader hears each phase once", () => {
-    expect(solvePhaseText("Solving OpenFEA Core sparse system (CG iteration 12, residual 1.0e-3).")).toBe(solvePhaseText("Solving OpenFEA Core sparse system (CG iteration 13, residual 9.0e-4)."));
-    expect(solvePhaseText("Writing dynamic result frames 3 / 40.")).toBe("Writing dynamic result frames.");
-    expect(solvePhaseText("Recovering OpenFEA Core element stresses. About 4s remaining.")).toBe("Recovering OpenFEA Core element stresses.");
-    expect(solvePhaseText("")).toBe("Starting simulation.");
+    expect(phaseText("Solving the equations (CG iteration 12, residual 1.0e-3).")).toBe(phaseText("Solving the equations (CG iteration 13, residual 9.0e-4)."));
+    expect(phaseText("Writing dynamic result frames 3 / 40.")).toBe("Writing dynamic result frames.");
+    expect(phaseText("Calculating the stresses. About 4s remaining.")).toBe("Calculating the stresses.");
+    expect(phaseText("")).toBe("Starting simulation.");
   });
 });
 
@@ -87,6 +97,22 @@ describe("after a run", () => {
     store.update((state) => patchSlice(state, "run", { failure: { studyId, message: "The part can still move.", step: "supports" } }));
     expect(strip()).toMatchObject({ sign: "problem", word: "The run failed", reason: "The part can still move." });
     expect(buttons()).toEqual(["Go to Supports", "Run again"]);
+  });
+
+  test("results that could not be read say why, and another run is offered until there is one", async () => {
+    const { store, studyId, strip, buttons, documents } = await open();
+    const session = { runId: "run-1", elapsedMs: null, inputsSignature: null, outdatedBy: null };
+    const put = (action: Parameters<typeof resultSessionReducer>[1]) => store.update((state) => ({ ...state, results: resultSessionReducer(state.results, action) }));
+    put({ type: "referenced", studyId, session, currentSignature: runInputsSignature(store.getState().document.project!, studyOf(store.getState())!, store.getState().document.displayModel) });
+    expect([strip().sentence, buttons()]).toEqual(["Opening the stored results.", []]);
+    put({ type: "readFailed", studyId, runId: "run-1", message: "Storage is gone." });
+    const unread = { sign: "problem", word: "The stored results could not be opened", reason: "Storage is gone.", actions: [{ id: "run_again" }] };
+    expect(strip()).toEqual(unread);
+    // A run that is stopped and another goal bring nothing back.
+    store.update((state) => patchSlice(state, "run", { active: { studyId, runId: "run-2" } as never, progress: 5, phase: "" }));
+    store.update((state) => ({ ...state, run: IDLE_RUN }));
+    documents.setGoal({ safetyFactor: 3 });
+    expect(strip()).toEqual(unread);
   });
 
   test("an edit makes the result outdated and says which one", async () => {
@@ -108,6 +134,12 @@ describe("after a run", () => {
     const answer = runtimeAnswer(store.getState());
     expect(strip()).toMatchObject({ word: answer.word, sentence: answer.sentence, reason: answer.reasons[0], actions: answer.next });
     expect([...buttons().slice(0, 2), ...rest()].every((label) => buttons().includes(label))).toBe(true);
+  });
+
+  test("an outdated result of an analysis without a goal says so in the same words", async () => {
+    const { store, strip, documents } = await open("dynamic_structural", dynamicResults("run-1"));
+    documents.updateLoad({ ...studyOf(store.getState())!.loads[0]!, parameters: { ...studyOf(store.getState())!.loads[0]!.parameters, value: 750 } });
+    expect(strip()).toEqual({ sign: "outdated", word: "Outdated", sentence: "L1 changed. The part still shows the last run.", actions: [{ id: "run_again" }] });
   });
 
   test("an estimate never answers yes or no", async () => {

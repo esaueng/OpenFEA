@@ -53,7 +53,7 @@ describe("the answer to a solved sample", { timeout: 120_000 }, () => {
     const bar = await openSample("cantilever");
     const result = await bar.run("medium");
     const onOneMesh = bar.answer(result);
-    expect(onOneMesh).toMatchObject({ kind: "probably", sentence: "Safety factor 5.85, asked 2.", openPoints: [], goals: [{ met: true, place: { region: "held_edge" } }] });
+    expect(onOneMesh).toMatchObject({ kind: "probably", sentence: "Safety factor 5.85, asked 2.", openPoints: [], goals: [{ state: "met", place: { region: "held_edge" } }] });
     expect(onOneMesh.next[0]).toEqual({ id: "check_finer_meshes", caseId: "case-default" });
     // The last step raises the stress at its clamp by 2.5%, less than the accepted 5%.
     expect(bar.answer(result, [await bar.check()])).toMatchObject({ kind: "yes", openPoints: [] });
@@ -63,7 +63,7 @@ describe("the answer to a solved sample", { timeout: 120_000 }, () => {
     const bracket = await openSample("bracket");
     const result = await bracket.run("medium");
     const onOneMesh = bracket.answer(result);
-    expect(onOneMesh).toMatchObject({ kind: "undecided", goals: [{ met: true, place: { region: "rest" } }], openPoints: [{ id: "corner", blocks: true }] });
+    expect(onOneMesh).toMatchObject({ kind: "undecided", goals: [{ state: "open", place: { region: "rest" } }], openPoints: [{ id: "corner", blocks: true }] });
     expect(onOneMesh.sentence).toMatch(/^Safety factor 7\.\d+ away from the sharp corner, asked 2\.$/);
 
     // Between the corner and the hole behind it 6 mm of wall are left. The last mesh changes the stress there by 7%, that at the corner by more.
@@ -73,6 +73,9 @@ describe("the answer to a solved sample", { timeout: 120_000 }, () => {
     expect(lastChange).toBeLessThan(0.1);
     expect(analyzeRegionStress(record, ["corner"])!.lastChange).toBeGreaterThan(0.1);
     expect(bracket.answer(result, [record])).toMatchObject({ kind: "undecided", openPoints: [{ id: "corner", blocks: true }] });
-    expect(bracket.answer(result, [record], bracket.accepting("The casting has a fillet there"))).toMatchObject({ kind: "probably", next: [{ id: "use_finer_mesh" }, { id: "report" }], openPoints: [{ blocks: false, acceptedReason: "The casting has a fillet there" }] });
+    const accepted = bracket.accepting("The casting has a fillet there");
+    expect(bracket.answer(result, [record], accepted)).toMatchObject({ kind: "probably", next: [{ id: "use_finer_mesh", beyondCheck: true }, { id: "report" }], openPoints: [{ blocks: false, acceptedReason: "The casting has a fillet there" }] });
+    // The run it asks for is one more mesh of the check, and settles it.
+    expect(bracket.answer(await bracket.run("ultra"), [record], accepted)).toMatchObject({ kind: "yes" });
   });
 });

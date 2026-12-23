@@ -268,6 +268,8 @@ describe("BottomPanel", () => {
       <BottomPanel status="Solving 42% · about 8 s remaining" logs={[]} solverStatus="Running" onClearLogs={() => undefined} />
     );
     expect(running).toContain(">Simulation running.</span>");
+    expect(liveStatusMessage("Meshing the volume.", "Meshing", null)).toBe("Generating the mesh.");
+    expect(statusForDisplay("Meshing the volume.", "Meshing")).toBe("Meshing");
   });
 
   test("announces solve completion and failure when a run settles", () => {

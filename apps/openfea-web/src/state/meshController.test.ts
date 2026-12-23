@@ -144,14 +144,14 @@ describe("mesh convergence", () => {
     });
     await meshes.runConvergence("case-default", {} as never);
     expect(store.getState().document.project?.convergenceRecords ?? []).toHaveLength(0);
-    expect(logOf({ store })[0]).toContain("the stale record was not attached");
+    expect(logOf({ store })[0]).toContain("is not stored, because the study changed while it ran");
   });
 
   test("a check that fails says so over the view until the next one starts", async () => {
     const { store, meshes, services, select } = await workspace();
     services.runMeshConvergence.mockRejectedValueOnce(new Error("The fine mesh has no volume."));
     await meshes.runConvergence("case-default", {} as never);
-    expect(select.notice(store.getState())).toMatchObject({ tone: "error", title: "The check with finer meshes failed", message: "The fine mesh has no volume." });
+    expect(select.notice(store.getState())).toMatchObject({ tone: "error", title: "The check with finer meshes failed for Static Stress", message: "The fine mesh has no volume." });
     services.runMeshConvergence.mockReturnValue(new Promise(() => {}));
     void meshes.runConvergence("case-default", {} as never);
     expect(select.notice(store.getState())).toBeNull();

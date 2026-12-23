@@ -78,6 +78,11 @@
   font-variant-numeric: tabular-nums;
 }
 
+.goal-findings table .text-button {
+  padding-inline: 0;
+  font-size: var(--fs-sm);
+}
+
 .goal-findings :is(th, td) {
   padding: var(--sp-15) 0;
   font-weight: var(--fw-regular);
@@ -183,7 +188,7 @@
   padding-top: var(--sp-2);
 }
 
-.open-point .field {
+.open-point :is(.field, .field + .field-error) {
   margin: 0;
 }
 

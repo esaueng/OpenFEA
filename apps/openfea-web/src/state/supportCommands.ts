@@ -1,6 +1,7 @@
 import type { Constraint, DisplayFace, Study } from "@openfea/schema";
 import { namedSelectionAssignmentTarget } from "../namedSelections";
 import { newSupport, type SupportOptions } from "../supportEntries";
+import { supportDisplayLabels } from "../supportLabels";
 import { patchedStudy, selectionPatchForFace, type StudyEdit } from "./studyEdit";
 
 /**
@@ -38,10 +39,10 @@ export function updateSupportInStudy(study: Study, support: Constraint, targetFa
       ...(retarget ? { namedSelections: retarget.namedSelections } : {}),
       constraints: study.constraints.map((item) => (item.id === support.id ? nextSupport : item))
     }),
-    message: retarget && targetFace ? `Support moved to ${targetFace.label}.` : "Support updated."
+    message: retarget && targetFace ? `Support moved to ${targetFace.label}.` : `${supportDisplayLabels(study.constraints).get(support.id)} changed.`
   };
 }
 
 export function removeSupportFromStudy(study: Study, supportId: string): StudyEdit {
-  return { study: patchedStudy(study, { constraints: study.constraints.filter((item) => item.id !== supportId) }), message: "Support removed." };
+  return { study: patchedStudy(study, { constraints: study.constraints.filter((item) => item.id !== supportId) }), message: `${supportDisplayLabels(study.constraints).get(supportId)} removed.` };
 }

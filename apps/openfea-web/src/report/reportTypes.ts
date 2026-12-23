@@ -72,6 +72,8 @@ export interface ReportData {
   provenanceLabel: string;
   coverMeta: ReportRow[];
   keyResults: ReportRow[];
+  /** The load case they belong to, where there are several. */
+  keyResultsOf?: string;
   /** The one-line verdict, conditional on the result quality below. */
   failureAssessment: ConditionalAssessment;
   geometry: ReportRow[];
