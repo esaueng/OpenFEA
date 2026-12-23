@@ -115,6 +115,10 @@
   color: var(--color-error);
 }
 
+.result-bar-note {
+  align-self: center;
+}
+
 /* "× 200" with its arrow. */
 .result-bar-room {
   width: 66px;

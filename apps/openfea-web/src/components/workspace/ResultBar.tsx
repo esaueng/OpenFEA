@@ -28,7 +28,7 @@ const SHAPES_IN_BAR = 6;
 function ResultControls() {
   const workspace = useWorkspace();
   const { runs, viewer } = workspace;
-  const { quantities, cases, activeCaseId, shapes, modeIndex, bentShape, drawnBent, drawnFactor, resultMode, stressComponent, showElementEdges, viewMode, busy, singleKeys } = useWorkspaceState(useMemo(() => barData(workspace), [workspace]), shallowEqual);
+  const { quantities, cases, activeCaseId, shapes, modeIndex, bentShape, drawnBent, drawnFactor, resultMode, stressComponent, showElementEdges, viewMode, frequency, busy, singleKeys } = useWorkspaceState(useMemo(() => barData(workspace), [workspace]), shallowEqual);
   const [scaleOpen, setScaleOpen] = useState(false);
 
   const quantity = quantities.find((item) => item.resultMode === resultMode && (item.stressComponent ?? stressComponent) === stressComponent) ?? quantities[0];
@@ -51,7 +51,7 @@ function ResultControls() {
   };
   const key = (letter: string) => (singleKeys ? letter : undefined);
   const titled = (title: string, letter: string) => (singleKeys ? `${title} (${letter})` : title);
-  const figures = (item: ResultCase) => [step < TWO_FIGURES || (step < NO_FIGURES && (item === activeCase || item.worst)) ? item.safetyFactor : null, item.worst ? "worst" : null].filter(Boolean).join(" ");
+  const figures = (item: ResultCase) => [step < TWO_FIGURES || (step < NO_FIGURES && (item === activeCase || item.worst)) ? item.found ?? item.safetyFactor : null, item.worst ? "worst" : null].filter(Boolean).join(" ");
 
   const shownItems = (): PopupMenuItem[] => [
     ...quantities.map((item): PopupMenuItem => ({
@@ -101,6 +101,7 @@ function ResultControls() {
           <span>{shown}</span>
           <ChevronDown size={14} aria-hidden="true" />
         </MenuButton>
+        {colored && frequency && step < SHORT_NAMES ? <span className="result-bar-note">{frequency}</span> : null}
         {activeCase ? (
           <div className="result-bar-cases" role="group" aria-label="Load case">
             {inBar.map((item) => {
@@ -186,6 +187,7 @@ function barData({ select }: Workspace) {
     modeIndex: state.viewer.modeIndex,
     bentShape: select.bentShape(state),
     viewMode: select.viewMode(state),
+    frequency: select.shownState(state).frequency,
     busy: state.exports.capturing,
     singleKeys: state.preferences.singleKeyShortcuts,
     drawnFactor: drawnFactorOf(state, select),
@@ -204,8 +206,8 @@ function drawnFactorOf(state: WorkspaceState, select: Workspace["select"]): numb
   return mode === "true_scale" ? 1 : mode.factor;
 }
 
-function caseWords({ safetyFactor, worst, missed }: ResultCase): string {
-  return [safetyFactor && `Safety factor ${safetyFactor}`, worst && "the worst", missed && "misses the goal"].filter(Boolean).join(", ");
+function caseWords({ safetyFactor, found, worst, missed }: ResultCase): string {
+  return [found, safetyFactor && `Safety factor ${safetyFactor}`, worst && "the worst", missed && "misses the goal"].filter(Boolean).join(", ");
 }
 
 function worstNote(cases: readonly ResultCase[], { worst }: ResultCase): string | null {

@@ -501,6 +501,7 @@ export function CadViewer(props: CadViewerProps) {
           surfaceMesh={props.surfaceMesh}
           deformationLabel={legendDeformationLabel(deformation, props.resultMode, props.stressExaggeration)}
           peakLabel={props.resultPeaks?.[props.resultMode]}
+          shownState={props.shownState}
           safetyFactorBasis={props.safetyFactorBasis}
           notJudged={notJudged}
           scaleControls={props.colorScaleControl && props.onColorScaleChange && props.onScaleEnd ? {
