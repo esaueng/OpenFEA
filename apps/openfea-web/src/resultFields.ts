@@ -1,28 +1,9 @@
 import { finiteExtrema, type FiniteExtrema } from "@openfea/core";
-import { isStructuralResultSummary, studyTypeOfResult } from "@openfea/schema/resultKinds";
-import { STUDY_TYPES } from "@openfea/study-core";
+import { isStructuralResultSummary } from "@openfea/schema/resultKinds";
 import type { ResultField, ResultSummary, StructuralResultSummary } from "@openfea/schema";
 import { averagingFor, DIRECT_AVERAGING, type ResultAveraging } from "./resultAveraging";
 import { semanticResultFieldKey, stressComponentForField } from "./resultSelection";
 import { formatDisplayNumber } from "./formatDisplayNumber";
-import type { ResultMode } from "./workspaceViewTypes";
-
-export function compatibleResultModeForSummary(summary: ResultSummary | null | undefined, currentMode: ResultMode): ResultMode {
-  if (!summary) return currentMode;
-  const modes = resultModesForSummary(summary);
-  return modes.includes(currentMode) ? currentMode : modes[0]!;
-}
-
-/** The plots a result has, the one a finished run opens on first. */
-export function resultModesForSummary(summary: ResultSummary): readonly ResultMode[] {
-  const modes: readonly ResultMode[] = STUDY_TYPES[studyTypeOfResult(summary)].resultFields;
-  if (!isStructuralResultSummary(summary)) return modes;
-  return modes.filter((mode) => {
-    if (mode === "contact_pressure") return Boolean(summary.nonlinear?.contacts?.length);
-    if (mode === "plastic_strain") return Boolean(summary.nonlinear?.plasticity);
-    return true;
-  });
-}
 
 export function resultFrameIndexes(fields: ResultField[]): number[] {
   return [...new Set(fields.map((field) => field.frameIndex ?? 0))].sort((left, right) => left - right);

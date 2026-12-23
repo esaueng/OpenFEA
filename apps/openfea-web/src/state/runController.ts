@@ -3,7 +3,8 @@ import type { DisplayModel, Project, RunEvent, RunTimingEstimate, Study } from "
 import { durationBucket, isAnalyticsEnabled, trackDetail, trackUsage } from "../analytics";
 import type { RunSubscription } from "../lib/api";
 import type { LocalResultBundle } from "../projectFile";
-import { hasDynamicPlaybackFrames, resultModesForSummary } from "../resultFields";
+import { hasDynamicPlaybackFrames } from "../resultFields";
+import { resultModesForSummary } from "../resultModes";
 import { createRunRecord, withRunRecord } from "../runHistory";
 import { resolveSolverBackend } from "@openfea/core-adapter";
 import { describeRunFailure } from "../runFailure";

@@ -1,7 +1,5 @@
 import { createResultFrameCache } from "../resultFields";
 import { preparePlaybackFrames } from "../resultPlaybackCache";
-import { normalizedStlGeometryFromBuffer } from "../stlPreview";
-import { stepPreviewFromBase64 } from "../stepPreview";
 import {
   normalizePerformanceWorkerError,
   transferablesForPerformanceWorkerResult,
@@ -41,6 +39,7 @@ async function handleRequest(request: PerformanceWorkerRequest): Promise<void> {
   }
 }
 
+// The previews need three.js; playback starts without it.
 async function runOperation(request: PerformanceWorkerRequest) {
   if (request.operation === "prepareResultFrame") {
     return {
@@ -51,6 +50,7 @@ async function runOperation(request: PerformanceWorkerRequest) {
     return preparePlaybackFrames(request.payload);
   }
   if (request.operation === "decodeStl") {
+    const { normalizedStlGeometryFromBuffer } = await import("../stlPreview");
     const geometry = normalizedStlGeometryFromBuffer(request.payload.buffer);
     const positions = geometry.getAttribute("position");
     const normals = geometry.getAttribute("normal");
@@ -63,6 +63,7 @@ async function runOperation(request: PerformanceWorkerRequest) {
     geometry.dispose();
     return decoded;
   }
+  const { stepPreviewFromBase64 } = await import("../stepPreview");
   const preview = await stepPreviewFromBase64(request.payload.contentBase64, request.payload.color, {
     includeEdges: false,
     shareMaterials: true,

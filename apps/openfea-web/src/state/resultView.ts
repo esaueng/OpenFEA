@@ -1,7 +1,7 @@
 import { isStructuralResultSummary } from "@openfea/schema";
 import type { ResultField, ResultSummary } from "@openfea/schema";
 import { RESULT_FIELDS } from "@openfea/study-core";
-import { resultModesForSummary } from "../resultFields";
+import { resultModesForSummary } from "../resultModes";
 import { availableStressComponents } from "../resultSelection";
 import { rebaseSafetyFactorSummary } from "../safetyFactorBasis";
 import { formatResultNumber } from "../unitDisplay";
