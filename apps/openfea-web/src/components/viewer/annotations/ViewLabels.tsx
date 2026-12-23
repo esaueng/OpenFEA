@@ -19,8 +19,8 @@ export interface LabelView {
 export const NO_LABELS: LabelView = { frame: { x: 0, y: 0, width: 0, height: 0 }, labels: [] };
 
 const WIDEST_LABEL = 250;
-/** How long the view rests before the labels are asked again whether the part hides their place. */
-const REST_MS = 150;
+/** How often the labels are asked whether the part hides their place while something moves. After one such time without a move the view rests. */
+const LOOK_MS = 200;
 const TURN_MS = 420;
 
 /** Lays the labels out after each frame in which the camera or the scene has changed. */
@@ -41,14 +41,15 @@ export function ViewLabelTracker({ store, compact, playing, interacting, reduced
     let sight: LabelSight = new Map();
     let inputs = "";
     let view = "";
+    let shown = "";
     /** Where the part has been since it began to play. */
     let swept: ScreenPoint[] = [];
-    let rest: number | undefined;
+    let state: "moved" | "still" | "settled" = "settled";
+    let timer: number | undefined;
     const canvas = gl.domElement;
     const shell = canvas.closest<HTMLElement>(".viewer-shell");
 
-    const update = () => {
-      window.clearTimeout(rest);
+    const update = (motion: "turning" | "resting") => {
       const found = labelsOf(scene);
       if ([...found.keys()].some((id) => !sight.has(id))) sight = sightOf(found, scene, camera, sight);
       const bounds = canvas.getBoundingClientRect();
@@ -57,27 +58,37 @@ export function ViewLabelTracker({ store, compact, playing, interacting, reduced
       const obstacles = [...(shell ? obstaclesIn(shell, bounds) : []), viewCubeBox(viewport, compact)];
       // Rounded, because the controls let the camera drift by less than anyone sees.
       const cameraPose = [...camera.matrixWorld.elements, ...camera.projectionMatrix.elements].map((value) => Number(value.toFixed(6)));
-      const nextView = JSON.stringify([cameraPose, obstacles, labels.map(({ id }) => id)]);
+      const nextView = JSON.stringify([cameraPose, obstacles]);
+      const nextShown = JSON.stringify(labels.map(({ id, behind }) => [id, behind]));
       const outline = drawnOutline(scene, camera, viewport);
       const nextInputs = JSON.stringify([nextView, outline.map(({ x, y }) => [Math.round(x), Math.round(y)]), labels]);
-      if (nextInputs !== inputs) {
-        const { labels: before } = store.getState();
-        const still = playing && nextView === view;
-        swept = still ? convexOutline([...swept, ...outline]) : outline;
-        const placed = still && !before.some((label) => isRunOver(label, swept))
-          ? before.map((label) => ({ ...label, ...labels.find(({ id }) => id === label.id)! }))
-          : layoutLabels(labels, { ...viewport, outline: swept, obstacles }, before);
-        const origin = shell?.getBoundingClientRect() ?? bounds;
-        store.update((state) => ({ ...state, labels: placed, frame: { x: bounds.left - origin.left, y: bounds.top - origin.top, ...viewport } }));
-        inputs = nextInputs;
-        view = nextView;
-      }
-      if (!playing) rest = window.setTimeout(() => {
-        const seen = sightOf(labelsOf(scene), scene, camera, sight);
-        if ([...seen].every(([id, { end, behind }]) => sight.get(id)?.end === end && sight.get(id)?.behind === behind)) return;
-        sight = seen;
-        update();
-      }, REST_MS);
+      if (nextInputs === inputs && motion === "turning") return;
+      const { labels: before } = store.getState();
+      const still = playing && nextView === view;
+      swept = still ? convexOutline([...swept, ...outline]) : outline;
+      const placed = still && nextShown === shown && !before.some((label) => isRunOver(label, swept))
+        ? before.map((label) => ({ ...label, ...labels.find(({ id }) => id === label.id)! }))
+        : layoutLabels(labels, { ...viewport, outline: swept, obstacles }, before, motion);
+      const origin = shell?.getBoundingClientRect() ?? bounds;
+      store.update((current) => ({ ...current, labels: placed, frame: { x: bounds.left - origin.left, y: bounds.top - origin.top, ...viewport } }));
+      [inputs, view, shown, state] = [nextInputs, nextView, nextShown, motion === "turning" ? "moved" : "settled"];
+    };
+
+    const look = () => {
+      timer = undefined;
+      const seen = sightOf(labelsOf(scene), scene, camera, sight);
+      const changed = [...seen].some(([id, { end, behind }]) => sight.get(id)?.end !== end || sight.get(id)?.behind !== behind);
+      sight = seen;
+      if (state === "still") update("resting");
+      else if (changed) update("turning");
+      if (state === "settled") return;
+      state = "still";
+      timer = window.setTimeout(look, LOOK_MS);
+    };
+
+    const afterFrame = () => {
+      update("turning");
+      timer ??= window.setTimeout(look, LOOK_MS);
     };
 
     const turnTo = (id: string) => {
@@ -89,10 +100,10 @@ export function ViewLabelTracker({ store, compact, playing, interacting, reduced
       invalidate();
     };
     store.update((state) => ({ ...state, turnTo }));
-    const unsubscribe = addAfterEffect(update);
+    const unsubscribe = addAfterEffect(afterFrame);
     invalidate();
     return () => {
-      window.clearTimeout(rest);
+      window.clearTimeout(timer);
       unsubscribe();
     };
   }, [camera, compact, controlsRef, gl, invalidate, playing, scene, store]);
