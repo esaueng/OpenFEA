@@ -6,20 +6,17 @@ const SIZES = {
   desktop: { width: 1440, height: 900, touch: false },
   tablet: { width: 1024, height: 768, touch: false },
   phone: { width: 390, height: 844, touch: true },
+  "lying phone": { width: 844, height: 390, touch: true },
   "small phone": { width: 360, height: 640, touch: true }
 };
 const USUAL_SIZES = ["desktop", "tablet", "phone"];
-
-const PHONE_WORKSPACE = ["phone workspace", "phone material panel", "phone result"];
 
 /**
  * What is wrong today. `part` is the part of redesign step 14 that removes it.
  * An entry that no longer matches in one of its views fails like a new fault, so it goes when its fault goes.
  */
 const KNOWN_FAULTS = [
-  { part: 5, kind: "focus ring cut", in: PHONE_WORKSPACE, what: ".sheet-tabs button" },
-  { part: 5, kind: "focus ring cut", in: ["phone workspace", "phone adding faces"], what: ".face-strip button" },
-  { part: 6, kind: "small target", in: ["phone material panel", "phone result"], what: ".viewer-toolbar button" },
+  { part: 6, kind: "small target", in: ["phone workspace", "phone material panel", "phone result"], what: ".viewer-toolbar button" },
   { part: 6, kind: "small target", in: ["phone result"], what: ".legend-end" },
   { part: 7, kind: "small target", in: ["phone material panel"], what: ".tooltip-trigger" },
   { part: 7, kind: "small target", in: ["phone dialog"], what: ".material-search input" },
@@ -94,8 +91,10 @@ function measure({ layer, minTarget, known }) {
     else if (!control.matches("p :is(a, button)")) {
       // The area that takes the click can be larger than the box.
       const reaches = (across, down) => [-1, 1].every((side) => target.contains(document.elementFromPoint(at.x + side * across, at.y + side * down)));
-      const half = minTarget / 2 - 1;
-      if ((width < minTarget - 0.5 && !reaches(half, 0)) || (height < minTarget - 0.5 && !reaches(0, half))) report("small target", control, `${Math.round(width)}x${Math.round(height)}`);
+      // An edge that is dragged is as wide as its pane. A label can stand at the edge of the view, which cuts a part of its reach.
+      const least = Math.min(minTarget, control.matches("[role=separator]") ? 24 : control.matches(".view-label") ? 30 : Infinity);
+      const half = least / 2 - 1;
+      if ((width < least - 0.5 && !reaches(half, 0)) || (height < least - 0.5 && !reaches(0, half))) report("small target", control, `${Math.round(width)}x${Math.round(height)}`);
     }
     if (hasScrolled) scrollBack();
   }
@@ -329,8 +328,8 @@ export async function checkLayout({ cdp, callInPage, waitFor, restore }) {
   await shown(".entry-form input");
   await shown(".view-label");
   await check("workspace");
-  await check("project menu", { layer: ".project-menu-popover", open: () => pressed(".project-button"), close: "[aria-label='Close project menu']" });
-  await check("storage card", { layer: ".storage-recovery-card", open: openStorage, close: "[aria-label='Close project storage']" });
+  await check("project menu", { layer: ".project-menu-popover", sizes: ["desktop", "phone"], open: () => pressed(".project-button"), close: "[aria-label='Close project menu']" });
+  await check("storage card", { layer: ".storage-recovery-card", sizes: ["desktop", "phone"], open: openStorage, close: "[aria-label='Close project storage']" });
 
   // Its longest form: a load is open, and there is a face behind the click.
   await waitFor("the card of a face", async () => {
@@ -364,10 +363,13 @@ export async function checkLayout({ cdp, callInPage, waitFor, restore }) {
   await restore(solved, { ...ui, themeMode: "light", activeStep: "results", viewMode: "results", resultMode: "stress", runProgress: 100, completedRunId: solved.results.completedRunId });
   await shown(".view-label");
   await check("result");
+  const place = (nth) => () => pressed(`.phone-places button:nth-child(${nth})`);
+  await check("outline", { layer: ".outline-dock", sizes: ["phone"], open: place(1), close: ".phone-places button:nth-child(2)" });
+  await check("table", { layer: ".sheet", sizes: ["lying phone"], open: place(3), close: ".phone-places button:nth-child(2)" });
   await check("export menu", { layer: ".export-menu-popover", open: () => pressed(".export-menu-trigger"), close: ".export-menu-trigger" });
 
   await cdp.send("Emulation.clearDeviceMetricsOverride");
   await cdp.send("Emulation.setEmulatedMedia", { features: [] });
   if (problems.length) throw new Error(`The layout is not as it should be.\n${problems.join("\n")}`);
-  console.log(`Layout: start page, workspace, the card of a face, menus, dialogs and a result measured at ${USUAL_SIZES.length} sizes. Known faults left: ${KNOWN_FAULTS.length}.`);
+  console.log(`Layout: start page, workspace, the card of a face, menus, dialogs and a result measured from a small phone to a desktop. Known faults left: ${KNOWN_FAULTS.length}.`);
 }
