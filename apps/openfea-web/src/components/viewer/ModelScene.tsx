@@ -9,7 +9,7 @@ import type { SnapResult } from "../../snapping/types";
 import { SnapVisualization } from "../../snapping/Visualization";
 import type { StepFaceRegistry } from "../../stepFaces";
 import { isPointCutAwayBySection, SectionCulled, SectionPlaneContext } from "../sectionView";
-import { LoadGlyph, loadMarkerAnchor, PickedLoadLocationMarker } from "./annotations/loadGlyphs";
+import { LoadGlyph, loadMarkerAnchor } from "./annotations/loadGlyphs";
 import { MarkButton } from "./annotations/marks";
 import { PrintLayerOverlay } from "./annotations/printLayers";
 import { SUPPORT_GLYPH_EMPHASIS, SupportGlyph } from "./annotations/supportGlyphs";
@@ -72,6 +72,8 @@ type ModelSceneProps = Pick<CadViewerProps,
   markerScale: number;
   /** Shows where a click would snap to. */
   followsPointer: boolean;
+  /** Then there is nothing to place, and where a click would snap to is not shown. */
+  isEntryOpen?: boolean;
   onUploadedPreviewBounds: (bounds: THREE.Box3) => void;
   /** Where the card of the picked faces stands. */
   cardAt?: readonly [number, number, number];
@@ -105,6 +107,7 @@ export function ModelScene({
   bounds,
   markerScale,
   followsPointer,
+  isEntryOpen = false,
   onUploadedPreviewBounds,
   cardAt,
   cardAnchor
@@ -220,7 +223,7 @@ export function ModelScene({
     onSelectFace(face, point, payloadObject, {
       intent: !menu ? pickIntentForModifiers(event.nativeEvent) : pickedFaceIds.includes(face.id) ? "keep" : "replace",
       // A side of a connection is chosen by the click itself.
-      card: menu || activeStep !== "connections" ? { at, behind, probe, payloadObject } : null
+      card: menu || activeStep !== "connections" ? { at, behind, probe } : null
     });
   }
 
@@ -292,13 +295,14 @@ export function ModelScene({
         />
       )}
       {cardAt && carried("card", cardAt, cardAnchor)}
-      {placementMode && snapResult && carried("snap", snapResult.rawSnapPoint, <SnapVisualization result={snapResult} mode={activeStep === "supports" ? "supports" : "loads"} />)}
+      {placementMode && !isEntryOpen && snapResult && carried("snap", snapResult.rawSnapPoint, <SnapVisualization result={snapResult} mode={activeStep === "supports" ? "supports" : "loads"} />)}
       {loads.map(({ marker, face }) => {
         const anchor = loadMarkerAnchor(marker, face);
-        const glyph = marker.preview
-          ? <PickedLoadLocationMarker marker={marker} face={face} scale={markerScale} />
-          : <MarkButton onOpen={() => onOpenEntry("load", marker.id)}><LoadGlyph marker={marker} face={face} scale={markerScale} /></MarkButton>;
-        return carried(marker.id, anchor, <SectionCulled key={marker.id} anchor={anchor}>{glyph}</SectionCulled>);
+        return carried(marker.id, anchor, (
+          <SectionCulled key={marker.id} anchor={anchor}>
+            <MarkButton onOpen={() => onOpenEntry("load", marker.id)}><LoadGlyph marker={marker} face={face} scale={markerScale} /></MarkButton>
+          </SectionCulled>
+        ));
       })}
       {/* On a result the rim of the held faces is marked instead, see HeldRim. */}
       {!result && supportMarkers.map((marker) => {

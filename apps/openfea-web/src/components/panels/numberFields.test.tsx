@@ -7,9 +7,9 @@ import { resolveSafetyFactorBasis } from "../../safetyFactorBasis";
 import { sampleProject } from "../../state/testSupport";
 import { GoalPanel } from "./GoalPanel";
 import { MaterialPanel } from "./MaterialPanel";
+import { LoadCasesEditor } from "./boundary/LoadCasesEditor";
 import type { RightPanelProps } from "./RightPanelProps";
 import { SafetyFactorBasisControl } from "./SafetyFactorBasisControl";
-import { LoadsPanel } from "./SupportsLoadsPanels";
 
 afterEach(cleanup);
 
@@ -37,17 +37,16 @@ test("infill and walls take their own unit and refuse another one", () => {
   enter(/^Infill density/, "35 %");
   enter(/^Wall count/, "4 mm");
   expect(screen.getByRole("alert", { hidden: true }).textContent).toContain("mm measures length");
+  expect(onAssignMaterial).toHaveBeenCalledTimes(1);
   enter(/^Wall count/, "4 walls");
-  fireEvent.click(screen.getByRole("button", { name: /^Apply material/ }));
-  expect(onAssignMaterial.mock.calls[0]![1]).toMatchObject({ infillDensity: 35, wallCount: 4 });
+  expect(onAssignMaterial.mock.calls.map(([, parameters]) => parameters)).toEqual([expect.objectContaining({ infillDensity: 35, wallCount: 3 }), expect.objectContaining({ infillDensity: 80, wallCount: 4 })]);
 });
 
 test("the factor of a load case in a combination is one step, and no unit is dropped from it", () => {
   const onLoadCasesChange = vi.fn();
-  const loads = study.loads;
-  const loadCases = [{ id: "a", name: "Dead load", enabled: true, loadIds: loads.map(({ id }) => id) }];
+  const loadCases = [{ id: "a", name: "Dead load", enabled: true, loadIds: study.loads.map(({ id }) => id) }];
   const loadCombinations = [{ id: "c", name: "Service", enabled: true, factors: [{ caseId: "a", factor: 1 }] }];
-  render(<LoadsPanel {...panelProps({ study: { ...study, loadCases, loadCombinations } as typeof study, draftLoadType: "force", draftLoadValue: 500, draftLoadDirection: "-Z", onLoadCasesChange })} />);
+  render(<LoadCasesEditor studyType="static_stress" loadCases={loadCases} loadCombinations={loadCombinations} onChange={onLoadCasesChange} />);
   enter("Dead load", "1.5 kN");
   expect(onLoadCasesChange).not.toHaveBeenCalled();
   expect(screen.getByRole("alert", { hidden: true }).textContent).toContain("kN measures force");
@@ -59,13 +58,18 @@ test("an allowable stress is converted from the unit that was typed", () => {
   const onChange = vi.fn();
   const basis = resolveSafetyFactorBasis({ study: { ...study, safetyFactorBasis: { strength: "allowable", allowableStress: 1e8 } } as typeof study, displayModel, unitSystem: "SI" });
   render(<SafetyFactorBasisControl basis={basis} unitSystem="SI" onChange={onChange} />);
-  expect(number("Allowable stress").value).toBe("100");
-  enter("Allowable stress", "20 mm");
+  const field = () => screen.getByRole<HTMLInputElement>("textbox", { name: "Allowable stress" });
+  const enterStress = (text: string) => {
+    fireEvent.change(field(), { target: { value: text } });
+    fireEvent.blur(field());
+  };
+  expect(field().value).toBe("100");
+  enterStress("20 mm");
   expect(screen.getByRole("alert", { hidden: true }).textContent).toContain("mm measures length");
-  enter("Allowable stress", "-5");
-  expect(screen.getByRole("alert", { hidden: true }).textContent).toBe("Enter a positive allowable stress in MPa.");
+  enterStress("-5");
+  expect(screen.getByRole("alert", { hidden: true }).textContent).toBe("Enter a stress above zero.");
   expect(onChange).not.toHaveBeenCalled();
-  enter("Allowable stress", "20 ksi");
+  enterStress("20 ksi");
   expect(onChange).toHaveBeenCalledTimes(1);
   expect(onChange.mock.calls[0]![0].allowableStress / 1e6).toBeCloseTo(137.895, 3);
 });

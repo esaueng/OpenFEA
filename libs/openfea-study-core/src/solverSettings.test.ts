@@ -17,8 +17,8 @@ function readyStudy(type: SupportedStudyType, solverSettings: Record<string, unk
   return {
     ...study,
     materialAssignments: [{ id: "assign", materialId: "mat-aluminum-6061", selectionRef: "face-a", status: "complete" }],
-    constraints: [createConstraint(definition.constraintTypes[0]!, { id: "support", selectionRef: "face-a" })],
-    loads: definition.loadTypes.length ? [createLoad(definition.loadTypes[0]!, { id: "load", selectionRef: "face-b" })] : [],
+    constraints: [createConstraint(definition.constraintTypes[0]!, { id: "support", selectionRef: "face-a", parameters: definition.physics === "thermal" ? { value: 20 } : {} })],
+    loads: definition.loadTypes.length ? [createLoad(definition.loadTypes[0]!, { id: "load", selectionRef: "face-b", parameters: { value: 500 } })] : [],
     loadCases: undefined,
     meshSettings: { preset: "medium", status: "complete" },
     solverSettings: { ...study.solverSettings, ...solverSettings },

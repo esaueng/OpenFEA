@@ -161,7 +161,7 @@ function materialActions(study: Study, { studies, customMaterials }: Project): S
 export function closingAction({ missing, entry, step }: Gap, { findings }: Pick<SetupState, "findings">): StripAction {
   const hold = missing === "hold" && findings?.movement?.hold;
   if (hold) return { id: "hold_too", does: hold.does };
-  return entry ? { id: "open_entry", kind: entry.kind, entryId: entry.id } : { id: "go_to", step };
+  return entry ? { id: "open_entry", entry, lacksFace: missing === "face" } : { id: "go_to", step };
 }
 
 function readyStrip({ study, displayModel, project, answer, setup: { isChecking, findings } }: StripInput): Strip {

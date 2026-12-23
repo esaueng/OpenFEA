@@ -85,8 +85,8 @@ export const LOAD_PARAMETER_SCHEMAS = {
    * stress. With a `sourceStudyId` the temperatures come from that thermal
    * study instead, solved on the same mesh, and `value` is not used.
    */
-  temperature: z.looseObject({ value: temperature, referenceTemperature: temperature, sourceStudyId: z.string().min(1).optional(), units })
-    .refine((parameters) => parameters.sourceStudyId !== undefined || parameters.value !== parameters.referenceTemperature, { path: ["value"], message: "The temperature must differ from the stress-free temperature." }),
+  temperature: z.looseObject({ value: temperature.optional(), referenceTemperature: temperature, sourceStudyId: z.string().min(1).optional(), units })
+    .refine((parameters) => parameters.sourceStudyId !== undefined || (parameters.value !== undefined && parameters.value !== parameters.referenceTemperature), { path: ["value"], message: "The temperature must differ from the stress-free temperature." }),
   heat_flux: heatLoad,
   heat_generation: heatLoad
 } as const satisfies Record<SupportedLoadType, z.ZodType>;

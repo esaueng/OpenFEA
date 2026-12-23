@@ -1,11 +1,10 @@
 import { resolveMaterial } from "@openfea/materials";
 import type { Study } from "@openfea/schema";
 import { nearestSurfacePoint } from "../meshConvergence";
-import { loadDisplayLabels, supportDisplayLabels } from "../supportLabels";
 import { formatLength, type UnitSystem } from "../unitDisplay";
 import type { AnswerAction, AnswerPlace } from "./answer";
+import { entryName, type EntryRef } from "./entryCommands";
 import { finerMeshSizing } from "./meshCommands";
-import type { EntryKind } from "./outline";
 import { stepLabel, type StepId } from "./steps";
 import type { Workspace } from "./workspace";
 import { patchSlice, sessionOf, studyOf, withMessage } from "./workspaceState";
@@ -19,7 +18,7 @@ export type StripAction =
   | { id: "all_materials" }
   | { id: "take_material"; study: Study; label: string }
   | { id: "take_over"; study: Study }
-  | { id: "open_entry"; kind: EntryKind; entryId: string }
+  | { id: "open_entry"; entry: EntryRef; lacksFace: boolean }
   | { id: "hold_too"; does: string };
 
 export interface AnswerButton {
@@ -31,7 +30,7 @@ export interface AnswerButton {
 export interface AnswerButtonContext {
   study: Study;
   activeStep: StepId;
-  openEntry?: { kind: EntryKind; id: string } | null;
+  openEntry?: EntryRef | null;
   canRun: boolean;
   unitSystem: UnitSystem;
   report: { busy: boolean; disabled: boolean };
@@ -41,7 +40,7 @@ export interface AnswerButtonContext {
 export function answerButtons(actions: readonly StripAction[], context: AnswerButtonContext): AnswerButton[] {
   return actions.flatMap((action) => {
     if (!context.canRun && NEEDS_RUN.has(action.id)) return [];
-    if (action.id === "open_entry" && context.openEntry?.id === action.entryId) return [];
+    if (action.id === "open_entry" && context.openEntry?.id === action.entry.id) return [];
     const step = sectionOf(action, context);
     if (step === context.activeStep) return [];
     return [{ action, ...buttonText(action, step, context) }];
@@ -84,12 +83,12 @@ function buttonText(action: StripAction, step: StepId | null, { study, unitSyste
     case "give_material": return { label: resolveMaterial(action.materialId, []).name };
     case "all_materials": return { label: "All materials" };
     case "take_over": return { label: `Take over from ${action.study.name}` };
-    case "open_entry": return { label: `Open ${(action.kind === "load" ? loadDisplayLabels(study.loads) : supportDisplayLabels(study.constraints)).get(action.entryId)}` };
+    case "open_entry": return { label: `Open ${entryName(study, action.entry)}` };
     case "hold_too": return { label: HOLD_TOO };
   }
 }
 
-type ActionWorkspace = Pick<Workspace, "store" | "select" | "documents" | "selection" | "runs" | "meshes" | "exports">;
+type ActionWorkspace = Pick<Workspace, "store" | "select" | "edits" | "documents" | "entries" | "selection" | "runs" | "meshes" | "exports">;
 
 const focusNext = (selector: string) => void requestAnimationFrame(() => document.querySelector<HTMLElement>(selector)?.focus());
 
@@ -103,11 +102,12 @@ export function doAnswerAction(workspace: ActionWorkspace, action: StripAction):
   });
 }
 
-function act({ store, select, documents, selection, runs, meshes, exports }: ActionWorkspace, action: StripAction): void {
+function act({ store, select, edits, documents, entries, selection, runs, meshes, exports }: ActionWorkspace, action: StripAction): void {
   const state = store.getState();
   // The button that was pressed goes, so the keyboard follows to the section it opened.
   const open = (step: StepId) => {
-    if (selection.goToStep(step)) focusNext(".side-panel h2");
+    selection.goToStep(step);
+    focusNext(".side-panel h2");
   };
   switch (action.id) {
     case "run":
@@ -122,6 +122,7 @@ function act({ store, select, documents, selection, runs, meshes, exports }: Act
       const finer = finerMeshSizing(studyOf(state)!.meshSettings, action.beyondCheck);
       // Without a run the new size would only take the mesh and the current results away.
       if (!finer || !select.canRun(state)) return open("mesh");
+      if (!edits.commit()) return;
       documents.setMeshSizing(finer);
       return void runs.start();
     }
@@ -134,9 +135,8 @@ function act({ store, select, documents, selection, runs, meshes, exports }: Act
     case "take_material": return documents.takeMaterial(action.study.id);
     case "take_over": return documents.takeOver(action.study.id);
     case "open_entry":
-      selection.openEntry(action.kind, action.entryId);
-      // What it lacks is typed next.
-      return focusNext(".edit-form .input-with-unit input");
+      entries.open(action.entry, !action.lacksFace);
+      return action.lacksFace ? focusNext(".opposing-face button") : undefined;
     case "hold_too": return documents.holdThePart();
     case "check_finer_meshes": return void meshes.runConvergence(action.caseId);
     case "accept":
@@ -144,7 +144,8 @@ function act({ store, select, documents, selection, runs, meshes, exports }: Act
       return void requestAnimationFrame(openAcceptForm);
     case "report":
       // The report takes its pictures from the view of the results.
-      if (selection.goToStep("results")) void exports.generateReport().then(() => {
+      selection.goToStep("results");
+      void exports.generateReport().then(() => {
         const { exports: { report }, navigation } = store.getState();
         // What went wrong is read beside the results.
         if (!report.error && navigation.activeStep === "results") selection.goToStep(state.navigation.activeStep);

@@ -43,6 +43,26 @@ describe("the buttons of an answer", () => {
   });
 });
 
+describe("a load or support that lacks something", () => {
+  const number = { id: "open_entry", entry: { kind: "load", id: study.loads[0]!.id }, lacksFace: false } as const;
+
+  test("is opened by its name, and not offered while it is open", () => {
+    expect(labels([number])).toEqual(["Open L1"]);
+    expect(labels([number], { openEntry: number.entry })).toEqual([]);
+  });
+
+  test("gets the cursor in its number, also from the list while it is open already", async () => {
+    const workspace = createWorkspace({ services: fakeSolver().services });
+    const ready = await sampleWorkspace();
+    workspace.store.update(() => ready);
+    doAnswerAction(workspace, number);
+    expect(workspace.store.getState()).toMatchObject({ navigation: { activeStep: "loads", openEntry: number.entry }, drafts: { cursor: "form" } });
+    workspace.viewer.setDraft({ cursor: null });
+    doAnswerAction(workspace, number);
+    expect(workspace.store.getState().drafts.cursor).toBe("form");
+  });
+});
+
 describe("the report", () => {
   test("is made from the results, wherever it is asked for", async () => {
     const workspace = createWorkspace({ services: fakeSolver().services });
@@ -123,6 +143,16 @@ describe("a finer mesh as the next step", () => {
     await settled();
     expect(activeStudyOf(workspace).meshSettings.preset).toBe("ultra");
     expect(solver.calls).toHaveLength(1);
+  });
+
+  test("changes nothing while a field shows what cannot be used", async () => {
+    workspace.edits.register({ commit: vi.fn(), problem: "The force is not a number." });
+    const before = workspace.store.getState().document;
+    doAnswerAction(workspace, { id: "use_finer_mesh" });
+    await settled();
+    expect(workspace.store.getState().document).toBe(before);
+    expect(workspace.store.getState().messages.status).toBe("Correct what is typed first. The force is not a number.");
+    expect(solver.calls).toHaveLength(0);
   });
 
   test("changes nothing while a run cannot start, and opens the mesh", async () => {

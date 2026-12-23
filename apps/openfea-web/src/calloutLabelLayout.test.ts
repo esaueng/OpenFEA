@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { convexOutline, isRunOver, layoutLabels, type LabelRoom, type LabelToPlace, type PlacedLabel, type ScreenBox } from "./calloutLabelLayout";
+import { convexOutline, isRunOver, layoutLabels, placeBox, type LabelRoom, type LabelToPlace, type PlacedLabel, type ScreenBox } from "./calloutLabelLayout";
 
 const part = [{ x: 300, y: 200 }, { x: 600, y: 150 }, { x: 650, y: 400 }, { x: 350, y: 480 }];
 const room: LabelRoom = { width: 960, height: 640, outline: part, obstacles: [] };
@@ -125,4 +125,46 @@ test("the outline of points is their convex hull", () => {
   const hull = convexOutline([{ x: 0, y: 0 }, { x: 4, y: 0 }, { x: 2, y: 1 }, { x: 4, y: 4 }, { x: 0, y: 4 }, { x: 2, y: 2 }]);
   expect(hull).toHaveLength(4);
   expect(hull).toEqual(expect.arrayContaining([{ x: 0, y: 0 }, { x: 4, y: 0 }, { x: 4, y: 4 }, { x: 0, y: 4 }]));
+});
+
+describe("the box of the open entry", () => {
+  const size = { width: 365, height: 42 };
+  const place = { x: 440, y: 180 };
+  const bare = { ...room, marks: [place, { x: 440, y: 120 }], places: [] };
+  const hits = (box: ScreenBox, other: ScreenBox) => box.x < other.x + other.width && other.x < box.x + box.width && box.y < other.y + other.height && other.y < box.y + box.height;
+  const at = ({ x, y }: { x: number; y: number }) => ({ x, y, width: 0, height: 0 });
+
+  test("stands near its place, in the view and clear of the panels and of every mark", () => {
+    const panels = [{ x: 12, y: 12, width: 360, height: 205 }, { x: 0, y: 580, width: 960, height: 60 }];
+    const marks = [...bare.marks, { x: 500, y: 60 }, { x: 460, y: 260 }];
+    const box = placeBox({ place, ...size }, { ...bare, obstacles: panels, marks }, undefined, "resting");
+    for (const other of [...panels, ...marks.map(at)]) expect(hits(box, other)).toBe(false);
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(room.width);
+    expect(Math.hypot(box.lineStart.x - place.x, box.lineStart.y - place.y)).toBeLessThan(250);
+  });
+
+  test("is not crossed by the line of a label", () => {
+    const support = { id: "FS 1", place: { x: 480, y: 420 }, width: 40, height: 22 };
+    const [free] = layoutLabels([support], bare);
+    // Where the line ran, a box now stands.
+    const middle = { x: (free!.lineStart.x + support.place.x) / 2, y: (free!.lineStart.y + support.place.y) / 2 };
+    const spot = { x: middle.x - 20, y: middle.y - 4, width: 365, height: 8, lineStart: middle, side: "over" as const, shift: 0 };
+    const [label] = layoutLabels([support], { ...bare, obstacles: [spot], box: { id: "L1", place, ...spot } });
+    expect(label!.side === free!.side && label!.shift === free!.shift).toBe(false);
+  });
+
+  test("covers a mark before it covers a panel, where the view is too full for both", () => {
+    const panel = { x: 0, y: 60, width: 400, height: 100 };
+    const small = { ...bare, width: 400, height: 160, outline: [], obstacles: [panel], marks: [{ x: 200, y: 25 }] };
+    expect(hits(placeBox({ place: { x: 200, y: 25 }, ...size }, small, undefined, "resting"), panel)).toBe(false);
+  });
+
+  test("stays where it is while that is as good as any other place, and leaves a panel that opens over it", () => {
+    const first = placeBox({ place, ...size }, bare, undefined, "resting");
+    const moved = { x: first.x - 20, y: first.y };
+    expect(placeBox({ place, ...size }, bare, moved, "resting")).toMatchObject(moved);
+    const panel = { x: first.x, y: first.y, width: 100, height: 40 };
+    expect(hits(placeBox({ place, ...size }, { ...bare, obstacles: [panel] }, first, "resting"), panel)).toBe(false);
+  });
 });

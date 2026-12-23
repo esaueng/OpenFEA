@@ -2,7 +2,7 @@ import { RigidResistance } from "@openfea/core";
 import { displayComponentToSolverFrame } from "@openfea/core-adapter";
 import { bodyLabelForId } from "@openfea/materials";
 import { elasticSupportStiffness, fixedSupportComponents, SUPPORT_COMPONENTS, type Constraint, type DisplayModel, type Load, type Study, type SupportComponent } from "@openfea/schema";
-import { drivenByImposedMotion, elasticRestraintDiagnostics, selectionRefsFor } from "@openfea/study-core";
+import { drivenByImposedMotion, elasticRestraintDiagnostics, missingQuantity, selectionRefsFor } from "@openfea/study-core";
 import { freeMovementsOf, type FreeMovement, type HoleAxis } from "./freeMovements";
 import { pushesOf, summed, type Push } from "./loadPushes";
 import { selectionFaceIds } from "./namedSelections";
@@ -213,6 +213,7 @@ function heldBy(support: Constraint, study: Study, displayModel: DisplayModel): 
       return check?.ok ? along([check.component]) : null;
     }
     case "elastic_support": {
+      if (missingQuantity(support)) return null;
       const { normal, tangential } = elasticSupportStiffness(support);
       if (normal > 0 && tangential > 0) return along(SUPPORT_COMPONENTS);
       if (!normal && !tangential) return along([]);

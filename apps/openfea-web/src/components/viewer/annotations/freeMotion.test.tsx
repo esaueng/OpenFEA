@@ -3,7 +3,7 @@ import { afterEach, expect, test } from "vitest";
 import type { FreeMovement } from "../../../freeMovements";
 import { mountScene, type TestScene } from "../sceneTestHarness";
 import { FreeMotion } from "./freeMotion";
-import { labelsOf } from "./sceneLabels";
+import { arrowsOnScreen, labelsOf } from "./sceneLabels";
 
 let scene: TestScene | undefined;
 afterEach(async () => {
@@ -46,4 +46,15 @@ test("a turn is an arc about its axis, beside the middle of the body", async () 
 test("a body that is free in every way shows its slides only", async () => {
   const all = [slide(1, 0, 0), slide(0, 1, 0), slide(0, 0, 1), turn(1, 0, 0), turn(0, 1, 0), turn(0, 0, 1)];
   expect((await tipsOf(...all)).tips).toHaveLength(6);
+});
+
+test("what stands in the view can keep clear of the whole arrow, also of an arc", async () => {
+  await tipsOf(turn(0, 0, 1));
+  const { camera, scene: root } = scene!.state;
+  camera.position.set(0, 0, 10);
+  camera.lookAt(0, 0, 0);
+  camera.updateMatrixWorld(true);
+  const points = arrowsOnScreen(root, camera, { width: 100, height: 100 });
+  // Above and below the axis, and on both sides of it.
+  for (const side of ["x", "y"] as const) expect(points.map((point) => Math.sign(point[side] - 50))).toEqual(expect.arrayContaining([-1, 1]));
 });

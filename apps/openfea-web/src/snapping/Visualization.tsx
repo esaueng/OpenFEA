@@ -1,7 +1,7 @@
 import { Billboard } from "@react-three/drei";
-import { SceneLabelText } from "../components/SceneLabelText";
 import * as THREE from "three";
 import { ignoreRays, MarkLine, MarkRing } from "../components/viewer/annotations/marks";
+import { LabelPlace } from "../components/viewer/annotations/sceneLabels";
 import { useSceneColors } from "../components/viewer/viewerContexts";
 import type { HoveredEntity, SnapMeasurement, SnapResult, Vec3 } from "./types";
 
@@ -29,9 +29,6 @@ export interface SnapMeasurementRuler {
   label: string;
   lineWidth: number;
   opacity: number;
-  fontSize: number;
-  outlineWidth: number;
-  maxWidth: number;
 }
 
 export interface SnapConstructionGuide {
@@ -77,41 +74,21 @@ function SnapMeasurementGuides({ result }: { result: SnapResult }) {
   return (
     <group>
       {snapMeasurementGuides(result).map((measurement, index) => (
-        <EdgeDistanceGuide key={`${measurement.kind}-${index}`} measurement={measurement} normal={result.hovered.normal ?? result.direction} />
+        <EdgeDistanceGuide key={`${measurement.kind}-${index}`} id={`snap:${index}`} measurement={measurement} normal={result.hovered.normal ?? result.direction} />
       ))}
     </group>
   );
 }
 
-function EdgeDistanceGuide({ measurement, normal }: { measurement: SnapMeasurement; normal: Vec3 }) {
+function EdgeDistanceGuide({ id, measurement, normal }: { id: string; measurement: SnapMeasurement; normal: Vec3 }) {
   const ruler = snapMeasurementRuler(measurement, normal);
-  const { ground, text } = useSceneColors();
   return (
     <group>
       <MarkLine points={ruler.line} lineWidth={ruler.lineWidth} opacity={ruler.opacity} />
       {ruler.ticks.map((tick, index) => (
         <MarkLine key={`tick-${index}`} points={tick} lineWidth={ruler.lineWidth} opacity={ruler.opacity} />
       ))}
-      <Billboard position={ruler.labelPosition}>
-        <SceneLabelText
-          renderOrder={52}
-          anchorX="center"
-          anchorY="middle"
-          color={text}
-          material-depthTest={false}
-          material-depthWrite={false}
-          material-toneMapped={false}
-          fontSize={ruler.fontSize}
-          letterSpacing={0}
-          maxWidth={ruler.maxWidth}
-          outlineColor={ground}
-          outlineOpacity={1}
-          outlineWidth={ruler.outlineWidth}
-          raycast={ignoreRays}
-        >
-          {ruler.label}
-        </SceneLabelText>
-      </Billboard>
+      <LabelPlace position={ruler.labelPosition} label={{ id, text: ruler.label, inside: true }} />
     </group>
   );
 }
@@ -123,7 +100,6 @@ export function snapMeasurementRuler(measurement: SnapMeasurement, normal: Vec3)
   const lineDirection = end.clone().sub(start).normalize();
   const tickDirection = rulerTickDirection(faceNormal, lineDirection);
   const lift = faceNormal.clone().multiplyScalar(0.014);
-  const labelOffset = tickDirection.clone().multiplyScalar(0.066).add(faceNormal.clone().multiplyScalar(0.022));
   const liftedStart = start.clone().add(lift);
   const liftedEnd = end.clone().add(lift);
   const midpoint = liftedStart.clone().add(liftedEnd).multiplyScalar(0.5);
@@ -134,13 +110,10 @@ export function snapMeasurementRuler(measurement: SnapMeasurement, normal: Vec3)
       rulerTick(midpoint, tickDirection, 0.026),
       rulerTick(liftedEnd, tickDirection, 0.04)
     ],
-    labelPosition: midpoint.add(labelOffset).toArray() as Vec3,
+    labelPosition: midpoint.toArray(),
     label: measurement.label,
     lineWidth: 1.15,
-    opacity: 0.62,
-    fontSize: 0.052,
-    outlineWidth: 0.01,
-    maxWidth: 0.8
+    opacity: 0.62
   };
 }
 

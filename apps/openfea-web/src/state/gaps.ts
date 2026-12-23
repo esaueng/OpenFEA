@@ -1,10 +1,9 @@
 import type { DisplayModel, Study } from "@openfea/schema";
-import { STUDY_TYPES, type StudyDiagnostic, type StudyGap } from "@openfea/study-core";
+import { missingQuantity, STUDY_TYPES, type QuantityInput, type StudyDiagnostic, type StudyGap } from "@openfea/study-core";
 import { studyDiagnostics } from "../runReadiness";
 import type { MovementNote } from "../setupFindings";
-import { loadDisplayLabels, supportDisplayLabels } from "../supportLabels";
 import { lowerFirst } from "../textCase";
-import type { EntryKind } from "./outline";
+import { entryName, entryOf, STEP_OF, type EntryRef } from "./entryCommands";
 import type { StepId } from "./steps";
 
 /** Something the study needs before it can run. */
@@ -14,12 +13,14 @@ export interface Gap {
   missing?: StudyGap | "hold" | "part";
   /** What to do, for lists: "Choose a material". */
   task: string;
+  /** The same beside the name of the support or load it is about. */
+  taskOfEntry?: string;
   /** The same as the app asks for it. */
   question: string;
   detail: string;
   /** Where it is closed. */
   step: StepId;
-  entry?: { kind: EntryKind; id: string };
+  entry?: EntryRef;
 }
 
 interface GapInput {
@@ -32,12 +33,18 @@ interface GapInput {
   movement?: MovementNote | null;
 }
 
-const ASKED_IN_ORDER: readonly StudyGap[] = ["material", "support", "load", "size"];
+/** What a support or load lacks when it has no number of this kind yet. */
+export const numberTask = ({ label }: Pick<QuantityInput, "label">) => `Type the ${lowerFirst(label)}`;
+export const OPPOSING_FACE_TASK = "Choose the face it pulls against";
+
+const ASKED_IN_ORDER: readonly StudyGap[] = ["material", "support", "load", "size", "face"];
 const SETUP_ORDER: readonly StepId[] = ["material", "supports", "loads", "connections", "mesh", "run"];
 
 /** All that keeps the study from running, in the order the app asks for it. */
 export function gapsOf({ study, displayModel, diagnostics, geometryProblems = [], movement }: GapInput): Gap[] {
-  const missing = ASKED_IN_ORDER.flatMap((kind) => missingGaps(study, kind, diagnostics.filter((item) => item.missing === kind)));
+  // A support that lacks its number comes before the question what loads the part.
+  const missing = ASKED_IN_ORDER.flatMap((kind) => missingGaps(study, kind, diagnostics.filter((item) => item.missing === kind)))
+    .sort((left, right) => SETUP_ORDER.indexOf(left.step) - SETUP_ORDER.indexOf(right.step));
   // An empty load case is no second gap while there is no load at all.
   const isEmpty = (step: StepId) => missing.some((gap) => gap.step === step && !gap.entry);
   const gaps = [
@@ -82,10 +89,16 @@ function missingGaps(study: Study, missing: StudyGap, found: readonly StudyDiagn
       const { question, hint, task } = missing === "support" ? terms.askSupport : terms.askLoad;
       return [{ id: missing, missing, task, question, detail: hint, step: missing === "support" ? "supports" : "loads" }];
     }
-    case "size": return [...new Set(found.map(({ entryId }) => entryId))].map((entryId) => {
-      const entry = entryOf(study, entryId!);
-      const task = `Give ${entry.name} a ${entry.kind === "load" ? "size" : "value"}`;
-      return { id: `size:${entryId}`, missing, task, question: `${task}.`, detail: `Type it with its unit${entry.isForce ? ", such as 1.5 kN or 300 lbf" : ""}.`, step: entry.step, entry: { kind: entry.kind, id: entryId! } };
+    case "size": return [...new Set(found.map(({ entryId }) => entryId!))].map((id) => {
+      const { ref, name, step } = entryPlace(study, id);
+      const quantity = missingQuantity(entryOf(study, ref)!)!;
+      const task = `${numberTask(quantity)} of ${name}`;
+      return { id: `size:${id}`, missing, task, taskOfEntry: numberTask(quantity), question: `${task}.`, detail: `With its unit, such as ${quantity.example.SI} or ${quantity.example.US}.`, step, entry: ref };
+    });
+    case "face": return found.map(({ entryId }) => {
+      const { ref, name, step } = entryPlace(study, entryId!);
+      const task = `Choose the face ${name} pulls against`;
+      return { id: `face:${entryId}`, missing, task, taskOfEntry: OPPOSING_FACE_TASK, question: `${task}.`, detail: `Open ${name} and Ctrl/Cmd-click that face, or choose it in the form.`, step, entry: ref };
     });
   }
 }
@@ -95,20 +108,18 @@ function wrongGaps(study: Study, step: StepId, found: readonly StudyDiagnostic[]
   const messages = new Map<string | undefined, string[]>();
   for (const { entryId, message } of found) messages.set(entryId, [...(messages.get(entryId) ?? []), message]);
   return [...messages].map(([entryId, texts]) => {
-    const entry = entryId === undefined ? undefined : entryOf(study, entryId);
+    const entry = entryId === undefined ? undefined : entryPlace(study, entryId);
     const task = `Check ${entry?.name ?? sectionName(step, study)}`;
-    return { id: `check:${entryId ?? step}`, task, question: `${task}.`, detail: texts.join(" "), step, ...(entry ? { entry: { kind: entry.kind, id: entryId! } } : {}) };
+    return { id: `check:${entryId ?? step}`, task, question: `${task}.`, detail: texts.join(" "), step, ...(entry ? { entry: entry.ref } : {}) };
   });
 }
 
 /** What a study of an unknown type needs is no section of its own. */
 const stepOf = ({ step }: StudyDiagnostic): StepId => (SETUP_ORDER.includes(step) ? step : "run");
 
-function entryOf(study: Study, id: string): { kind: EntryKind; name: string; step: StepId; isForce?: boolean } {
-  const load = study.loads.find((item) => item.id === id);
-  return load
-    ? { kind: "load", name: loadDisplayLabels(study.loads).get(id)!, step: "loads", isForce: load.type === "force" }
-    : { kind: "support", name: supportDisplayLabels(study.constraints).get(id) ?? id, step: "supports" };
+function entryPlace(study: Study, id: string): { ref: EntryRef; name: string; step: StepId } {
+  const ref: EntryRef = { kind: study.loads.some((load) => load.id === id) ? "load" : "support", id };
+  return { ref, name: entryName(study, ref), step: STEP_OF[ref.kind] };
 }
 
 function sectionName(step: StepId, study: Study): string {

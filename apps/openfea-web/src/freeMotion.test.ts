@@ -152,6 +152,12 @@ describe("it says nothing", () => {
     expect(motion(box, studyOf(box, { supports: [elastic(face(6), 1e12), symmetry(face(4))], loads: [force(face(5), X)] }))).toBeNull();
   });
 
+  test("of an elastic support whose stiffness is not typed yet", () => {
+    const { parameters, ...support } = elastic(face(0), 1e12, 1e12);
+    expect(motion(box, studyOf(box, { supports: [{ ...support, parameters }], loads: [force(face(5), X)] }))).toMatchObject({ outcome: "held" });
+    expect(motion(box, studyOf(box, { supports: [{ ...support, parameters: { units: "N/m^3" } }], loads: [force(face(5), X)] }))).toBeNull();
+  });
+
   test("where the load is on the edge of pushing", () => {
     expect(motion(box, studyOf(box, { supports: [fixed(face(1), "y", "z")], loads: [force(face(5), [0.001, 1, 0])] }))).toBeNull();
   });

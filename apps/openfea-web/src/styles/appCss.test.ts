@@ -477,7 +477,7 @@ describe("app CSS", () => {
 
     // Card interiors resolve through the shared tokens.
     for (const selector of [".result-probe-list",
-      ".placement-chip", ".load-combination-row", ".shortcut-toggle"]) {
+      ".load-combination-row", ".shortcut-toggle"]) {
       expect(cssRule(selector), selector).toMatch(/padding:\s*var\(--card-pad\)/);
     }
     // --card-radius resolves to the primitive rather than repeating its value.
@@ -598,9 +598,6 @@ describe("app CSS", () => {
     for (const selector of [".panel-section h2", ".section-title", ".editable-list h3"]) {
       expect(eyebrowGroup, selector).not.toContain(selector);
     }
-
-    // The next step is the panel's way on and gets the touch-size floor.
-    expect(shellRule(".panel-next")).toMatch(/min-height:\s*var\(--control-h-touch\);/);
   });
 });
 

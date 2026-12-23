@@ -1,5 +1,6 @@
 import { isModeShapeResultSummary, isStructuralResultSummary } from "@openfea/schema";
 import type { DisplayModel, Project, RunEvent, RunTimingEstimate, Study } from "@openfea/schema";
+import { missingQuantity } from "@openfea/study-core";
 import { durationBucket, isAnalyticsEnabled, trackDetail, trackUsage } from "../analytics";
 import type { RunSubscription } from "../lib/api";
 import type { LocalResultBundle } from "../projectFile";
@@ -8,6 +9,7 @@ import { resultModesForSummary } from "../resultModes";
 import { createRunRecord, withRunRecord } from "../runHistory";
 import { resolveSolverBackend } from "@openfea/core-adapter";
 import { describeRunFailure } from "../runFailure";
+import { entryOf } from "./entryCommands";
 import { missingText } from "./gaps";
 import { navigateToStep, withPlainView } from "./navigation";
 import { amendProject, replaceStudy, studyById } from "./projectDocument";
@@ -74,15 +76,14 @@ export function createRunController(runtime: WorkspaceRuntime, services: RunServ
     detach();
     const run = generation;
     const inputs: RunInputs = { project, study, displayModel };
-    const leftOut = edits.newEntry();
     const startedAt = isAnalyticsEnabled() ? performance.now() : null;
     trackDetail("feature_category", "solve");
     store.update((current) => withMessage(withMessage({
       ...current,
       playback: { ...current.playback, playing: false },
       // Dismissing the notice for an earlier run was not about this one.
-      notices: { ...current.notices, failed: null, openNote: null, ...(leftOut ? { dismissedKey: null } : {}) },
-      run: { ...IDLE_RUN, active: { studyId: study.id, runId: null }, phase: "Starting simulation run.", leftOut }
+      notices: { ...current.notices, failed: null, openNote: null },
+      run: { ...IDLE_RUN, active: { studyId: study.id, runId: null }, phase: "Starting simulation run." }
     }, "Starting simulation run."), runDiagnosticsMessage(study, displayModel)));
 
     let runId: string;
@@ -169,7 +170,7 @@ export function createRunController(runtime: WorkspaceRuntime, services: RunServ
       fail(studyId, "Dynamic results did not include animation frames.");
       return;
     }
-    const stay = edits.any();
+    const stay = edits.any() || asksForNumber(store.getState());
     store.update((state) => completeRun(state, { runId, inputs, bundle, elapsedMs: timing?.elapsedMs ?? null, stay }));
     if (isUnstoredRun(bundle)) {
       trackDetail("error_storage");
@@ -241,6 +242,14 @@ export function createRunController(runtime: WorkspaceRuntime, services: RunServ
       }
     }
   };
+}
+
+/** Whether the open support or load still waits for a number. */
+function asksForNumber(state: WorkspaceState): boolean {
+  const { openEntry } = state.navigation;
+  const study = studyOf(state);
+  const entry = openEntry && study && entryOf(study, openEntry);
+  return Boolean(entry && missingQuantity(entry));
 }
 
 /** With `stay`, a form is in use in the open step, so the results are only announced. */

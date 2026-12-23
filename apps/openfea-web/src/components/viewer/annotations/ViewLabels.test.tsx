@@ -4,7 +4,7 @@ import * as THREE from "three";
 import { afterEach, expect, test, vi } from "vitest";
 import { createStore } from "../../../state/store";
 import type { PlacedSceneLabel } from "./sceneLabels";
-import { type LabelView, NO_LABELS, ViewLabels, ViewLabelTracker } from "./ViewLabels";
+import { type LabelView, NO_LABELS, obstaclesIn, ViewLabels, ViewLabelTracker } from "./ViewLabels";
 
 const fiber = vi.hoisted(() => ({ view: {} as Record<string, unknown>, afterFrame: () => {} }));
 vi.mock("@react-three/fiber", () => ({
@@ -61,7 +61,7 @@ test.each([false, true])("a label says that it is behind while the view still tu
   const camera = new THREE.PerspectiveCamera(50, 4 / 3, 0.1, 100);
   fiber.view = { camera, gl: { domElement: canvas }, invalidate: () => {}, scene };
   const store = createStore<LabelView>(NO_LABELS);
-  render(<ViewLabelTracker store={store} compact={false} playing={playing} interacting={false} reducedMotion={false} controlsRef={{ current: null }} />);
+  render(<ViewLabelTracker store={store} compact={false} playing={playing} interacting={false} reducedMotion={false} controlsRef={{ current: null }} box={{ current: null }} />);
 
   /** Half a turn, one frame each 16 ms without a rest. */
   const behindAt: number[] = [];
@@ -78,4 +78,51 @@ test.each([false, true])("a label says that it is behind while the view still tu
   // The face with the load goes out of sight a little before a quarter turn, at frame 28.
   expect(behindAt[0]).toBeGreaterThanOrEqual(27);
   expect(behindAt[0]).toBeLessThanOrEqual(28 + 14);
+});
+
+test.each([false, true])("the box takes the place of its label, off the arrow, and on a phone it leaves the label: %s", (compact) => {
+  const canvas = document.createElement("canvas");
+  canvas.getBoundingClientRect = () => new DOMRect(0, 0, 900, 600);
+  const part = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2));
+  part.userData.openfeaSectionClippable = true;
+  const [label, arrow] = [new THREE.Object3D(), new THREE.Group()];
+  label.position.set(0, 1, 1);
+  label.userData.openfeaLabel = { id: "load:a", name: "L1", text: "1,000 N", tone: "load" };
+  const ends = [new THREE.Vector3(0, 1, 1), new THREE.Vector3(0, 2.5, 1)];
+  arrow.userData.openfeaArrow = ends;
+  const scene = new THREE.Scene().add(part, label, arrow);
+  const camera = new THREE.PerspectiveCamera(50, 1.5, 0.1, 100);
+  camera.position.set(0, 0, 10);
+  scene.updateMatrixWorld(true);
+  camera.updateMatrixWorld(true);
+  fiber.view = { camera, gl: { domElement: canvas }, invalidate: () => {}, scene };
+  const box = document.createElement("div");
+  box.dataset.label = "load:a";
+  Object.defineProperties(box, { offsetWidth: { value: 365 }, offsetHeight: { value: 42 } });
+  const store = createStore<LabelView>(NO_LABELS);
+  render(<ViewLabelTracker store={store} compact={compact} playing={false} interacting={false} reducedMotion controlsRef={{ current: null }} box={{ current: box }} />);
+  fiber.afterFrame();
+
+  const { labels, box: spot } = store.getState();
+  expect(labels.map(({ id }) => id)).toEqual(["load:a"]);
+  if (compact) {
+    expect(spot).toBeUndefined();
+    expect(labels[0]!.width).toBeLessThan(365);
+    return;
+  }
+  expect(labels[0]).toMatchObject({ width: 365, height: 42, x: spot!.x, y: spot!.y });
+  for (const end of ends) {
+    const seen = end.clone().project(camera);
+    const [x, y] = [(seen.x + 1) * 450, (1 - seen.y) * 300];
+    expect(x > spot!.x && x < spot!.x + 365 && y > spot!.y && y < spot!.y + 42).toBe(false);
+  }
+});
+
+test("a notice over the viewer is in the way of the labels too", () => {
+  const [area, shell, notice] = [document.createElement("div"), document.createElement("div"), document.createElement("div")];
+  notice.className = "workspace-notice";
+  notice.getBoundingClientRect = () => new DOMRect(110, 220, 300, 60);
+  area.appendChild(shell);
+  area.appendChild(notice);
+  expect(obstaclesIn(shell, new DOMRect(100, 200, 900, 600))).toEqual([{ x: 10, y: 20, width: 300, height: 60 }]);
 });

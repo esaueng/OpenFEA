@@ -2,18 +2,25 @@
 // walk the registries, so an entry that misses a piece fails here by name.
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
-import { STUDY_ANALYSIS_TYPES, type DisplayModel, type Project, type Study, type SupportedConstraintType, type SupportedLoadType, type SupportedStudyType } from "@openfea/schema";
-import { createConstraint, createLoad, createStudy, CONSTRAINT_DEFINITIONS, LOAD_DEFINITIONS, MATERIAL_PROPERTIES, missingMaterialProperties, parameterProblems, RESULT_FIELDS, STUDY_TYPES, validateStudy, type BoundaryDefinition, type DescribeContext } from "@openfea/study-core";
+import { STUDY_ANALYSIS_TYPES, type Constraint, type DisplayModel, type Load, type Project, type Study, type SupportedConstraintType, type SupportedLoadType, type SupportedStudyType } from "@openfea/schema";
+import { boundaryDefinition, createConstraint, createLoad, createStudy, CONSTRAINT_DEFINITIONS, LOAD_DEFINITIONS, MATERIAL_PROPERTIES, missingMaterialProperties, parameterProblems, RESULT_FIELDS, STUDY_TYPES, validateStudy, type BoundaryDefinition, type DescribeContext } from "@openfea/study-core";
 import { starterMaterials } from "@openfea/materials";
 import { displayUnit, UNIT_KINDS, type UnitKind } from "@openfea/units";
 import { sampleAnalysisOptionFor } from "./components/sampleAnalysisOptions";
 import { quantityFromText, quantityText } from "./components/panels/QuantityField";
 import { openLocalProjectPayload } from "./localProjectFactory";
 import { buildLocalProjectFile } from "./projectFile";
+import { loadTable, supportTable } from "./report/reportModelSections";
 import { studyDiagnostics } from "./runReadiness";
+import { createWorkspaceSelectors } from "./state/derived";
 import { gapsOf } from "./state/gaps";
+import { openDocument } from "./state/projectDocument";
+import { runInputsSignature } from "./state/runInputs";
 import { deriveStudyForType } from "./state/studyCommands";
+import { loadMarkersFor } from "./state/viewerMarkers";
+import { initialWorkspaceState } from "./state/workspaceState";
 import { newSupport } from "./supportEntries";
+import type { UnitSystem } from "./unitDisplay";
 
 const face = (id: string): Study["namedSelections"][number] => ({
   id: `selection-${id}`,
@@ -47,13 +54,22 @@ const LOAD_CONTROL_PARAMETERS: Record<BoundaryDefinition["controls"][number], Re
   temperature_source: {}
 };
 
+/** The examples of the empty fields, as if they had been typed. */
+function typedParameters({ quantities }: BoundaryDefinition, unitSystem: UnitSystem = "SI"): Record<string, number> {
+  return Object.fromEntries(quantities.map(({ key, kind, example }) => [key, quantityFromText(example[unitSystem], kind, unitSystem)]));
+}
+
+function supportOf(type: SupportedConstraintType) {
+  return newSupport([], { type, ...typedParameters(CONSTRAINT_DEFINITIONS[type]) }, "selection-a").constraint;
+}
+
 function loadOf(type: SupportedLoadType, id = `load-${type}`) {
   const definition = LOAD_DEFINITIONS[type];
   return createLoad(type, {
     id,
     selectionRef: definition.selection === "body" ? body.id : "selection-b",
     label: "L1",
-    parameters: Object.assign({}, ...definition.controls.map((control) => LOAD_CONTROL_PARAMETERS[control]))
+    parameters: Object.assign(typedParameters(definition), ...definition.controls.map((control) => LOAD_CONTROL_PARAMETERS[control]))
   });
 }
 
@@ -66,15 +82,15 @@ function readyStudy(type: SupportedStudyType, support?: SupportedConstraintType,
   return {
     ...createStudy(type, { id: "study-1", projectId: "project-1", namedSelections: [face("a"), face("b"), body] }),
     materialAssignments: [{ id: "assign-1", materialId: material!.id, selectionRef: body.id, parameters: {}, status: "complete" }],
-    constraints: [newSupport([], { type: support ?? definition.constraintTypes[0]! }, "selection-a").constraint],
+    constraints: [supportOf(support ?? definition.constraintTypes[0]!)],
     loads,
     ...(definition.usesLoadCases ? { loadCases: [{ id: "case-default", name: "Default", enabled: true, loadIds: loads.map((entry) => entry.id) }] } : {}),
     meshSettings: { preset: "medium", status: "complete" }
   } as Study;
 }
 
-function reopened(study: Study): Study {
-  const project: Project = {
+function projectOf(study: Study): Project {
+  return {
     id: "project-1",
     name: "Contract",
     schemaVersion: "0.4.0",
@@ -84,11 +100,21 @@ function reopened(study: Study): Study {
     createdAt: "2026-01-01T00:00:00.000Z",
     updatedAt: "2026-01-01T00:00:00.000Z"
   };
-  const file = JSON.parse(JSON.stringify(buildLocalProjectFile(project, displayModel)));
+}
+
+function reopened(study: Study): Study {
+  const file = JSON.parse(JSON.stringify(buildLocalProjectFile(projectOf(study), displayModel)));
   return openLocalProjectPayload(file).project.studies[0]!;
 }
 
 const gapsFor = (study: Study) => gapsOf({ study, displayModel, diagnostics: studyDiagnostics(study) });
+
+/** The study with one number of its first support or load not typed yet. */
+function withoutNumber(study: Study, kind: "constraints" | "loads", key: string): Study {
+  const [{ parameters: { [key]: _missing, ...parameters }, ...entry }] = study[kind] as [Constraint | Load];
+  return { ...study, [kind]: [{ ...entry, parameters }] } as Study;
+}
+
 const isText = (text: string) => text.trim().length > 0 && !/undefined|NaN|_/.test(text);
 const expectText = (texts: Record<string, string>) => {
   for (const [name, text] of Object.entries(texts)) expect(isText(text), `${name}: "${text}"`).toBe(true);
@@ -97,7 +123,7 @@ const expectText = (texts: Record<string, string>) => {
 describe.each(STUDY_ANALYSIS_TYPES)("study type %s", (type) => {
   const definition = STUDY_TYPES[type];
 
-  test("a study set up with its defaults is ready to run", () => {
+  test("a study set up with its first support and load is ready to run", () => {
     const study = readyStudy(type);
     expect(validateStudy(study)).toEqual([]);
     expect(gapsFor(study)).toEqual([]);
@@ -118,7 +144,7 @@ describe.each(STUDY_ANALYSIS_TYPES)("study type %s", (type) => {
     const loads = definition.usesLoads ? definition.loadTypes.map((loadType) => loadOf(loadType)) : [];
     const study = {
       ...base,
-      constraints: definition.constraintTypes.map((constraintType) => newSupport([], { type: constraintType }, "selection-a").constraint),
+      constraints: definition.constraintTypes.map(supportOf),
       loads,
       ...(definition.usesLoadCases ? { loadCases: [{ id: "case-default", name: "Default", enabled: true, loadIds: loads.map((load) => load.id) }] } : {})
     } as Study;
@@ -129,6 +155,35 @@ describe.each(STUDY_ANALYSIS_TYPES)("study type %s", (type) => {
   test("each support and load it offers can carry the study alone", () => {
     for (const support of definition.constraintTypes) expect(validateStudy(readyStudy(type, support)), support).toEqual([]);
     for (const load of definition.loadTypes) expect(validateStudy(readyStudy(type, undefined, load)), load).toEqual([]);
+  });
+
+  test("a number that is not typed yet is missing everywhere, and never something else", () => {
+    const entries = [
+      ...definition.constraintTypes.map((support) => ["constraints", support, readyStudy(type, support)] as const),
+      ...definition.loadTypes.map((load) => ["loads", load, readyStudy(type, undefined, load)] as const)
+    ];
+    for (const [kind, entryType, ready] of entries) {
+      for (const { key, label } of boundaryDefinition(entryType).quantities.filter(({ defaultValue }) => defaultValue === undefined)) {
+        const what = `${entryType} ${key}`;
+        const study = withoutNumber(ready, kind, key);
+        const project = projectOf(study);
+        const [{ id }] = study[kind] as [Constraint | Load];
+        expect(validateStudy(study), what).toEqual([expect.objectContaining({ entryId: id, missing: "size" })]);
+        expect(gapsFor(study), what).toMatchObject([{ missing: "size", task: expect.stringMatching(new RegExp(`^Type the ${label.toLowerCase()} of `)), entry: { id } }]);
+        expect(reopened(study), what).toEqual(study);
+        expect(runInputsSignature(project, study), what).not.toBe(runInputsSignature(project, ready));
+        const rows = createWorkspaceSelectors().outline(initialWorkspaceState({ document: openDocument(project, displayModel) }));
+        expect(rows.find(({ target }) => "entryId" in target && target.entryId === id), what).toMatchObject({ detail: `Type the ${label.toLowerCase()}`, status: "todo" });
+        const copy = deriveStudyForType(study, type, { id: "study-2", name: "Copy" });
+        expect(copy[kind].map(({ parameters }) => parameters), what).toEqual(study[kind].map(({ parameters }) => parameters));
+        for (const unitSystem of ["SI", "US"] as const) {
+          if (kind === "loads") expect(loadMarkersFor(study, displayModel, unitSystem, undefined).map(({ value }) => value).filter((value) => value !== undefined), what).toEqual([]);
+          const { rows: [cells] } = kind === "loads" ? loadTable(project, study, displayModel, unitSystem) : supportTable(study, displayModel, unitSystem);
+          expect(cells!.join(" | "), what).not.toMatch(/undefined|NaN|null/);
+          expect(cells!.join(" | "), what).toMatch(/not (given|set|typed)|–|-/i);
+        }
+      }
+    }
   });
 
   test("one can be made from any other study", () => {
@@ -171,15 +226,14 @@ describe.each([
 ])("%s type %s", (_group, type, definition) => {
   test("reads completely in both unit systems", () => {
     expectText({ label: definition.label, noun: definition.noun, help: definition.help, prefix: definition.labelPrefix });
-    const parameters = { ...definition.defaultParameters(), ...Object.assign({}, ...definition.controls.map((control) => LOAD_CONTROL_PARAMETERS[control])) };
-    expect(parameterProblems(definition, parameters)).toEqual([]);
     for (const unitSystem of ["SI", "US"] as const) {
+      const parameters = { ...definition.defaultParameters(), ...typedParameters(definition, unitSystem), ...Object.assign({}, ...definition.controls.map((control) => LOAD_CONTROL_PARAMETERS[control])) };
+      expect(parameterProblems(definition, parameters)).toEqual([]);
       const context: DescribeContext = { unitSystem, formatNumber: String };
       expectText({ describe: definition.describe({ type, parameters }, context) });
       for (const quantity of definition.quantities) {
         // A bare number is only ever a true ratio.
         expect(displayUnit(quantity.kind, unitSystem).symbol !== "" || quantity.kind === "ratio", quantity.label).toBe(true);
-        expect(parameters[quantity.key]).toBe(quantity.defaultValue);
       }
     }
   });

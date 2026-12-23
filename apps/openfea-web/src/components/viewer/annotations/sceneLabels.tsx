@@ -58,6 +58,29 @@ export function labelsOf(scene: THREE.Object3D): Map<string, LabelEnds> {
 interface Viewport { width: number; height: number }
 
 const scratch = new THREE.Vector3();
+/** Close enough that no box fits between two of them. */
+const POINTS_ON_ARROW = [0, 0.2, 0.4, 0.6, 0.8, 1];
+
+/** Points along every arrow, as seen on screen. */
+export function arrowsOnScreen(scene: THREE.Object3D, camera: THREE.Camera, viewport: Viewport): ScreenPoint[] {
+  const points: ScreenPoint[] = [];
+  scene.traverseVisible((object) => {
+    const arrow = object.userData.openfeaArrow as [THREE.Vector3, THREE.Vector3] | undefined;
+    if (!arrow) return;
+    for (const along of POINTS_ON_ARROW) {
+      object.localToWorld(scratch.lerpVectors(...arrow, along));
+      const point = onScreen(camera, viewport);
+      if (point) points.push(point);
+    }
+  });
+  return points;
+}
+
+/** Where an object is seen, which may be beside the picture; null when it is behind the camera. */
+export function placeOnScreen(object: THREE.Object3D, camera: THREE.Camera, viewport: Viewport): ScreenPoint | null {
+  object.getWorldPosition(scratch);
+  return onScreen(camera, viewport);
+}
 
 function onScreen(camera: THREE.Camera, { width, height }: Viewport): ScreenPoint | null {
   scratch.project(camera);
@@ -73,8 +96,7 @@ export function labelsOnScreen(labels: ReturnType<typeof labelsOf>, sight: Label
   return [...labels.values()].flatMap(({ label: full, ends }): Array<LabelToPlace & LabelText> => {
     const label = crowded && full.name ? { ...full, text: undefined } : full;
     const seen = sight.get(label.id);
-    (ends[seen?.end ?? 0] ?? ends[0]!).getWorldPosition(scratch);
-    const place = onScreen(camera, viewport);
+    const place = placeOnScreen(ends[seen?.end ?? 0] ?? ends[0]!, camera, viewport);
     if (!place || place.x < 0 || place.y < 0 || place.x > viewport.width || place.y > viewport.height) return [];
     const behind = seen?.behind === true;
     const width = labelWidth(label, behind);

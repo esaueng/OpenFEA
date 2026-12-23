@@ -58,20 +58,26 @@ everything in the open study with its value and state. Click a row to open it on
 the right. A row that needs something says what to do, such as "Hold the part",
 and the study above it counts what is missing.
 Clicking a load or support, here or its arrow, mark or label in the view, opens
-it for editing and marks its faces in the model.
+its form and marks its faces in the model.
 
-An edit is saved by **Save** or Enter, and also when you go on to something
-else: another row, another study, **Next** or a run. It is one undo step. While
-its form is still open, Undo takes the edit back first, and Redo waits until you
-cancel it. A value that cannot be used keeps its form open and says why.
-**Cancel** gives the edit up.
+What you type is stored when you leave its field or press Enter, and also when
+you go on to something else: another row, another study, a run or a save. What
+you choose from a list is stored at once. Each stored change is one undo step.
+
+- A field that is left as it was changes nothing, also when you typed the same
+  number in another unit.
+- Text that cannot be used stays in its field with the reason under it, and the
+  old value goes on. When you leave the form, the status bar says that it was not
+  taken. A run does not start until it is put right.
+- Escape in a field takes back what you typed there. Otherwise it closes the
+  form.
+
+In the outline:
 
 - Right-click a row, or use its ⋯ button, for what you can do with it.
-- Arrow keys walk through the outline, Enter opens, F2 renames a study, Delete
+- Arrow keys walk through the rows, Enter opens, F2 renames a study, Delete
   removes.
-- **Next: …** at the bottom of the right panel opens the section below, from the
-  top of the outline to the bottom.
-- On narrow screens the outline opens as a drawer.
+- On narrow screens it opens as a drawer.
 
 **Search** (Ctrl K, ⌘K on macOS) finds every command, section, load and support
 by name.
@@ -83,7 +89,6 @@ by name.
 | Ctrl/⌘ S | Save the project to a file |
 | Ctrl/⌘ Z, Shift Ctrl/⌘ Z | Undo, redo |
 | H | Fit the part in the view |
-| N | Next section |
 | S, F, P | Hold the picked faces, or put a force or a pressure on them. In a thermal study S is a temperature and F a heat flux |
 | Arrow keys, Enter | In the view: go through the faces, pick one, then do the filled action of its card |
 | 1, 2 | On a result: show stress, displacement |
@@ -91,7 +96,7 @@ by name.
 | B | On a result: bent shape on or off |
 | E | On a result: mesh on or off |
 | R | On a result: end the colour scale at the limit or at this result |
-| Esc | Clear the picked faces |
+| Esc | Clear the picked faces, or close the open form |
 
 The keys without Ctrl can be turned off under **Keyboard shortcuts** in the
 Project menu; the hints for them then go too. They do nothing while you type in
@@ -143,7 +148,9 @@ The answer strip asks for one thing at a time and has the button that answers it
    another study of the part has supports and loads already, **Take over from …**
    copies those this analysis can use, with the connections if this study has
    none, and says what it left out or changed.
-4. **Give L1 a size.** For a load without one.
+4. **Type the force of L1.** For a load or support without its number, such as a
+   spring support without its stiffness. The button opens its form with the cursor
+   in that field. A bolt preload also asks for the face it pulls against.
 5. **The part can slide along X.** See [a part that can move](#a-part-that-can-move).
 
 The questions are an offer. You can do everything in any order, and a question
@@ -162,7 +169,8 @@ long press opens the card. **Results** opens it with a click too until there is 
 result.
 
 - **Hold** fixes the face at once. **Force**, **Pressure** and the types under
-  **⋯** open their form for this face with the cursor in its size. A thermal
+  **⋯** act on it at once too, and the cursor stands in a box at the arrow for
+  their size. A thermal
   study offers **Temperature**, **Convection** and **Heat flux** instead. On a
   STEP part **Finer mesh here** opens the local size. Enter does the filled one.
 - **Here:** lists the supports and loads the face already has. Click one to open
@@ -172,7 +180,7 @@ result.
 - **Behind it:** lists the faces a straight line through your click meets
   further back. Point at one to see it through the part, click it to pick it.
 - **Name this face…** under **⋯** keeps the face, or all picked faces, under a
-  name.
+  name. The names are listed in [Geometry](#geometry).
 
 Ctrl-click (⌘-click on macOS) adds a face to the picked ones or takes it out.
 Escape or a click on empty space clears them. A drag turns the view, Shift and a
@@ -205,6 +213,10 @@ pointed out.
   not solved, because they hold only the triangles of the surface; export STEP
   from your CAD program instead.
 - A STEP file with open surfaces offers **Fix open surfaces**.
+- **Named faces** lists the names you gave. Click one to mark its faces on the
+  part; the next support or load you add then acts on them. Rename or delete a
+  name beside it. One that a support, load or connection uses cannot be deleted,
+  and its row says what uses it.
 - Show dimensions, aim the camera down an axis, switch between model and mesh,
   or cut the part open along X, Y or Z.
 - The bracket sample is a simplified shape made for the solver, not a STEP file.
@@ -214,8 +226,7 @@ pointed out.
 
 Pick a material from the library. A 3D-printing material also has print
 settings; layer orientation changes the effective properties the solver uses.
-The material shown before you pick one is a suggestion: it is assigned by
-**Apply material & process** or by choosing it in the library.
+A material and its settings are stored as soon as you choose them.
 
 - **Duplicate & edit** makes a material for this project only. Ultimate
   strength, thermal conductivity and thermal expansion are optional: leave a
@@ -226,16 +237,33 @@ The material shown before you pick one is a suggestion: it is assigned by
   Hovering a row marks that body in the model. A body without its own material
   uses the material of the part. Bodies with different materials stay separate
   volumes, and the safety factor uses the strength of each.
-  A material chosen for one body waits there, marked "Not applied", while you
-  look at another. **Apply**, a run or going on to another section assigns it.
 - Thermal expansion is not set for PLA, PLA+, PETG, CF nylon and the tough and
   standard resins, because published values differ too much. Enter a measured
   value to use them with a temperature load.
 
 ### Supports
 
-Pick a face and press **Hold**, or choose a type in the form or under **⋯** and
-add it. The form says beforehand which directions the support holds.
+Pick a face and press **Hold**, or choose another type under **⋯** or in the
+panel. You can also choose the type first and click the face after it, or take the
+face from the list under **Choose a face**. Supports and loads work the same way:
+
+- The support or load is there at once and opens in its form: size, direction,
+  faces, what else its type needs, its type, and its load case when there are
+  several. **Remove** is in the **⋯** menu.
+- A size is never filled in for you. Until you type it, the arrow is dashed and
+  the study does not run. Escape in the empty field takes
+  the new support or load back, as long as you changed nothing else about it.
+- While its form is open, a box with the same size and direction stands at its
+  arrow. Beside it you read what the size means, such as **about 153 kg**. On a
+  phone it stands below the part, in place of the view buttons.
+- To add a face, Ctrl-click it (⌘-click on macOS) or use **Add a face**. The same
+  click or the × at its name takes it off; one face has to stay. A plain click
+  opens the card of the face, with **Move … here**.
+- Another **Type** keeps the size only where the number means the same. A force
+  becomes a remote force with its size; as a pressure it asks for a new one. A
+  type that acts on one face takes the other faces off, and says so.
+
+A support says in its form which directions it holds.
 
 | Type | What it does |
 | - | - |
@@ -292,22 +320,21 @@ because something is free to move. Then the strip says so in general words.
 
 - The form and every row say what the solver does with the value: a pressure
   shows the total force it makes, a force shows its average pressure.
-- After you add a load, the form keeps its type and size for one more like it. It
-  starts again from a force of 500 N once you leave the section or the study,
-  unless a face was already picked for the next one: OpenFEA then says that this
-  load was not added, and the form keeps its type, size and direction. Pick the
-  face again and check the other fields.
+- Two loads that are the same, on the same faces and in the same load case, both
+  count. The form and the list say so.
+- A payload mass asks for the body the part carries: click it. A body force, a
+  temperature and heat generation act on the whole part.
 - A direction is a side of the face, a global axis, or any direction you give as
-  X, Y and Z along the global axes. Its length does not matter, so an editor shows
+  X, Y and Z along the global axes. Its length does not matter, so the form shows
   the largest of the three as 1. When you move the load to another face, a side
   of the face turns with it, and an axis or a direction you typed stays.
 - A bearing load has to point across the axis of its hole or pin. The form
   offers only directions that do, and can turn one you typed to the nearest of
   them. Many CAD programs split a hole into two halves; the form finds the other
-  half and adds it with one click, also when you edit a load. A load along the
+  half and adds it with one click. A load along the
   split needs both halves. When you move the load to another hole, it leaves all
   faces of the first one. A hole further along the same axis counts as another
-  hole; choose it under **Additional faces** if one pin runs through both. The
+  hole; add its faces if one pin runs through both. The
   shape of the pressure is assumed: for a tight fit, a loose pin or friction,
   model the pin and use contact instead. Beside a keyway or in an open seat the
   pressure turns a little, so that it adds up to exactly the force you gave. The
@@ -326,16 +353,17 @@ because something is free to move. Then the strip says so in general words.
   sample.
 - An older study may hold a pressure with a fixed direction that is not at right
   angles to its face. It still solves as it did, as a traction, and its row says
-  so. Choosing a side in its editor makes it an ordinary pressure.
+  so. Choosing a side in its form makes it an ordinary pressure.
 
 **Load cases.** A static or dynamic study starts with one enabled **Default**
-case. Add cases, rename or disable them, and give each load to one case: the form
-asks for it once there are several. Static studies can also combine cases with
+case. Add cases, rename or disable them, and give each load to one case: its form
+has the choice once there are several. A new load goes to the first case, or to
+one that has no load yet. Static studies can also combine cases with
 signed factors.
 
-**Several faces.** Ctrl-click (⌘-click on macOS) the others, or tick them under
-**Additional faces**. **Named selections…** keeps a set of faces under a name so
-that several supports and loads can use it.
+**Several faces.** Pick them with Ctrl-click (⌘-click on macOS) before you choose
+the type, or add them in the form. A name keeps a set of faces so that several
+supports and loads can use it.
 
 ### Connections
 
@@ -350,8 +378,9 @@ every body needs one.
 | Fused | The bodies are joined into one before meshing. They must share one material |
 
 - **Add wherever bodies touch** finds the touching faces and connects each pair.
-- To connect two faces yourself, click them in the model or choose them in the
-  form.
+- To connect two faces yourself, choose the type and click one face and then the
+  other, or take them from the lists under **Choose**. The second one connects
+  them.
 - In a static study, **Can open** under a contact lets the faces separate, and
   you can add friction. The study is then nonlinear. Each body must be held on
   its own or be pressed together by the loads. Sliding is taken to be small.
@@ -385,8 +414,8 @@ to choose how fine the mesh is.
 - Changing the preset or the size discards the old mesh. Undo brings it back.
 
 **Local sizing** (STEP parts) gives one face a finer mesh that grows back to the
-overall size away from it. Click a face, press **Finer mesh here**, type a size
-of at least 0.05 mm, and choose **Add to selected face**. Sizes belong to the
+overall size away from it. Click a face and press **Finer mesh here**: it gets a
+quarter of the element size, which you can change to any size from 0.05 mm. Sizes belong to the
 CAD face; if a new version of the part changed that face, the mesh warns you and
 leaves it at the overall size. Edges cannot be sized.
 

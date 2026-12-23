@@ -31,7 +31,7 @@ import {
   type Study
 } from "@openfea/schema";
 import { structuralDofBudget } from "@openfea/solve-pipeline/limits";
-import { STUDY_TYPES, inferGlobalCriticalPrintAxis, outputIntervalFor, reversedBearingLoads } from "@openfea/study-core";
+import { STUDY_TYPES, drivenByImposedMotion, inferGlobalCriticalPrintAxis, outputIntervalFor, reversedBearingLoads } from "@openfea/study-core";
 import type { SelectionMappingDiagnostic } from "./faceMapping";
 import { dimensionMeters, displayModelUsesUprightSolverFrame, vector3, type DisplayFrameTransform } from "./frames";
 import { displayFaceSurfaceSets, loadActs, studyConditionsOnMesh, type PayloadContact } from "./studyConditions";
@@ -239,9 +239,8 @@ export function openFeaCoreEligibility(
   // A prescribed displacement IS a load driver: imposed motion stresses the
   // part with no applied force. Studies driven only by imposed motion skip
   // the applied-load gate but keep the load-case gate below.
-  const drivenByImposedMotion = study.loads.length === 0 &&
-    study.constraints.some((constraint) => constraint.type === "prescribed_displacement" && Number(constraint.parameters.value) !== 0);
-  if (!study.loads.length && !drivenByImposedMotion) return { ok: false, reason: "OpenFEA Core requires at least one load." };
+  const isDriven = study.loads.length === 0 && drivenByImposedMotion(study);
+  if (!study.loads.length && !isDriven) return { ok: false, reason: "OpenFEA Core requires at least one load." };
   const reversed = reversedBearingLoads(study)[0];
   if (reversed) return { ok: false, reason: reversed.message };
   const combinations = structuralLoadCombinations(study).filter((combination) => combination.enabled);
@@ -252,7 +251,7 @@ export function openFeaCoreEligibility(
   const requiredLoadIds = new Set(structuralLoadCases(study).filter((loadCase) => requiredCaseIds.has(loadCase.id)).flatMap((loadCase) => loadCase.loadIds));
   if (!requiredCaseIds.size) return { ok: false, reason: "OpenFEA Core requires at least one enabled load case or combination." };
   const hasNonzeroLoad = study.loads.some((load) => requiredLoadIds.has(load.id) && loadActs(load));
-  if (!hasNonzeroLoad && !drivenByImposedMotion) {
+  if (!hasNonzeroLoad && !isDriven) {
     return { ok: false, reason: "OpenFEA Core requires a load with a finite positive value and direction." };
   }
   return { ok: true };
@@ -381,10 +380,7 @@ export function buildOpenFeaCoreModelForStudy(
   });
   const { boundaryConditions, loads, coreLoadNameByStudyLoadId } = conditions;
   if (!boundaryConditions.length) throw new Error(study.type === "steady_state_thermal" ? "OpenFEA Core requires a fixed temperature or convection." : "OpenFEA Core requires at least one support.");
-  const drivenByImposedMotion = study.constraints.some(
-    (constraint) => constraint.type === "prescribed_displacement" && Number(constraint.parameters.value) !== 0
-  );
-  if (STUDY_TYPES[study.type].usesLoads && study.type !== "steady_state_thermal" && !loads.length && !drivenByImposedMotion) throw new Error("OpenFEA Core requires at least one load.");
+  if (STUDY_TYPES[study.type].usesLoads && study.type !== "steady_state_thermal" && !loads.length && !drivenByImposedMotion(study)) throw new Error("OpenFEA Core requires at least one load.");
 
   model = {
     ...model,

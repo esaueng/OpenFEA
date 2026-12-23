@@ -35,14 +35,15 @@ export function queryHoveredEntity(cursorRay: CursorRay, context: SnapQueryConte
       };
     }
 
-    const edges = triangleEdges(triangleHit.vertices)
+    const nearestEdge = triangleEdges(triangleHit.vertices)
       .map((endpoints) => {
         const point = closestPointOnSegment(hitPoint, endpoints[0], endpoints[1]);
         return { endpoints, point, distance: distanceVec3(hitPoint, point) };
       })
-      .sort((left, right) => left.distance - right.distance);
-    const nearestEdge = edges[0];
-    if (nearestEdge && nearestEdge.distance <= thresholdWorld) {
+      .filter(({ distance }) => distance <= thresholdWorld)
+      .sort((left, right) => left.distance - right.distance)
+      .find(({ endpoints, point }) => isPartEdge(endpoints, point, triangleHit, context.objects, thresholdWorld * 0.02));
+    if (nearestEdge) {
       return {
         type: "edge",
         id: `${faceId}:edge:${nearestEdge.endpoints.flat().map((value) => value.toFixed(3)).join(",")}`,
@@ -83,19 +84,21 @@ function triangleHitFromIntersection(hit: THREE.Intersection): TriangleHit | nul
   };
 }
 
-function triangleEdges(vertices: [Vec3, Vec3, Vec3]): Array<[Vec3, Vec3]> {
-  const edges: Array<[Vec3, Vec3]> = [
-    [vertices[0], vertices[1]],
-    [vertices[1], vertices[2]],
-    [vertices[2], vertices[0]]
-  ];
-  const lengths = edges.map(([start, end]) => distanceVec3(start, end));
-  const longest = Math.max(...lengths);
-  const shortest = Math.min(...lengths);
-  if (longest > shortest * 1.1) {
-    return edges.filter((_, index) => (lengths[index] ?? Number.POSITIVE_INFINITY) < longest);
-  }
-  return edges;
+function triangleEdges([a, b, c]: [Vec3, Vec3, Vec3]): Array<[Vec3, Vec3]> {
+  return [[a, b], [b, c], [c, a]];
+}
+
+/** A curved face turns by less than this from one of its triangles to the next. */
+const SMOOTH_TURN = Math.cos(THREE.MathUtils.degToRad(30));
+
+/** Whether the part has an edge there. Most sides of the triangles it is drawn with lie inside a face, where the surface goes on beyond them. */
+function isPartEdge([start, end]: [Vec3, Vec3], point: Vec3, { hitPoint, normal: normalOfHit }: TriangleHit, objects: THREE.Object3D[], step: number): boolean {
+  const normal = vectorFromVec3(normalOfHit);
+  const beyond = vectorFromVec3(end).sub(vectorFromVec3(start)).cross(normal).normalize();
+  if (beyond.dot(vectorFromVec3(point).sub(vectorFromVec3(hitPoint))) < 0) beyond.negate();
+  const above = vectorFromVec3(point).addScaledVector(beyond, step).addScaledVector(normal, step);
+  const [next] = new THREE.Raycaster(above, normal.clone().negate(), 0, 3 * step).intersectObjects(objects, true);
+  return !next?.face || next.face.normal.clone().transformDirection(next.object.matrixWorld).dot(normal) < SMOOTH_TURN;
 }
 
 function faceIdForHit(hit: TriangleHit | null) {

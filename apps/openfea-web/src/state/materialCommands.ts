@@ -1,5 +1,5 @@
 import { assertCompatibleManufacturingProcess, bodyIdFromElementBlockName, bodyLabelForId, manufacturingParametersForAssignment, materialAssignmentForBody, resolveMaterial } from "@openfea/materials";
-import type { CustomMaterial, Study } from "@openfea/schema";
+import type { CustomMaterial, Material, Study } from "@openfea/schema";
 import { meshSettingsWithoutMesh } from "../meshLocalSizing";
 import type { StudyEdit } from "./studyEdit";
 
@@ -13,7 +13,7 @@ export function giveMaterialInStudy(study: Study, materialId: string, bodyIds: r
   const bare = bodyIds.filter((bodyId) => !materialAssignmentForBody(study.materialAssignments, bodyId));
   return bare.reduce<StudyEdit | null>((done, bodyId) => {
     const next = assignMaterialInStudy(done?.study ?? study, { materialId, parameters, bodyId });
-    return { ...next, message: done ? `${done.message} ${next.message}` : next.message };
+    return next && { ...next, message: [done?.message, next.message].filter(Boolean).join(" ") };
   }, null);
 }
 
@@ -23,7 +23,7 @@ export function takeMaterialsFrom(study: Study, { name, materialAssignments }: S
   return withMaterials(study, materialAssignments.map((assignment) => ({ ...assignment, selectionRef })), `Material taken over from ${name}.`);
 }
 
-/** Assigns a material to the whole model, or to one body of a multi-body model. */
+/** Assigns a material to the whole model, or to one body of a multi-body model. Null when it has it already. */
 export function assignMaterialInStudy(
   study: Study,
   { materialId, parameters = {}, bodyId, customMaterials = [] }: {
@@ -32,12 +32,16 @@ export function assignMaterialInStudy(
     bodyId?: string;
     customMaterials?: readonly CustomMaterial[];
   }
-): StudyEdit {
-  const { name } = resolveMaterial(materialId, customMaterials);
+): StudyEdit | null {
+  const material = resolveMaterial(materialId, customMaterials);
+  const { name } = material;
   if (parameters.manufacturingProcessId !== undefined) {
     assertCompatibleManufacturingProcess(materialId, parameters.manufacturingProcessId, customMaterials);
   }
   const { selectionRef, label: part } = bodySelectionOf(study);
+  const [first, ...others] = study.materialAssignments;
+  const assigned = bodyId ? study.materialAssignments.find((assignment) => assignment.bodyId === bodyId) : others.length ? undefined : first;
+  if (assigned?.materialId === materialId && assigned.bodyId === bodyId && sameProcess(material, assigned.parameters, parameters)) return null;
   if (!bodyId) {
     return {
       study: { ...study, materialAssignments: [{ id: "assign-material-current", materialId, selectionRef, parameters, status: "complete" }] },
@@ -66,6 +70,11 @@ function withMaterials(study: Study, materialAssignments: Study["materialAssignm
     study: { ...study, materialAssignments, ...(remesh ? { meshSettings: meshSettingsWithoutMesh(study.meshSettings) } : {}) },
     message: `${message}${remesh ? " Regenerate the mesh so each body keeps its own material." : ""}`
   };
+}
+
+/** Whether two sets of parameters make the part the same way; one that is not stored has its default. */
+function sameProcess(material: Material, left: Record<string, unknown> | undefined, right: Record<string, unknown>): boolean {
+  return JSON.stringify(manufacturingParametersForAssignment(material, left)) === JSON.stringify(manufacturingParametersForAssignment(material, right));
 }
 
 function meshCarriesBodyIdentity(study: Study): boolean {

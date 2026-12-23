@@ -1,9 +1,10 @@
-import type { Constraint } from "@openfea/schema";
+import type { SupportComponent } from "@openfea/schema";
 import { describe, expect, test } from "vitest";
 import { selectionFaceIds } from "../namedSelections";
 import { setupFindings } from "../setupFindings";
 import { closingAction } from "./answerStrip";
 import { createDocumentActions } from "./documentActions";
+import { createEntryActions } from "./entryActions";
 import { resultSessionReducer } from "./resultSession";
 import { runInputsSignature } from "./runInputs";
 import { watchSetup } from "./setupCheck";
@@ -11,16 +12,17 @@ import { activeStudyOf, computedResults, logOf, runtimeFor, sampleWorkspace, set
 import { patchSlice, studyOf } from "./workspaceState";
 
 /** The bracket, held along only some axes. */
-async function bracketHeld(...components: string[]) {
+async function bracketHeld(...components: SupportComponent[]) {
   const runtime = runtimeFor(await sampleWorkspace());
   const documents = createDocumentActions(runtime);
+  const entries = createEntryActions(runtime, documents);
   const { store, select } = runtime;
-  const hold = (held: string[]) => {
+  const hold = (held: SupportComponent[]) => {
     const [support] = activeStudyOf(runtime).constraints;
-    documents.updateSupport({ ...support!, parameters: { ...support!.parameters, components: held } } as Constraint);
+    entries.setHeld({ kind: "support", id: support!.id }, held, held.join(", "));
   };
   hold(components);
-  return { ...runtime, documents, hold, strip: () => select.strip(store.getState())!, row: (id: string) => select.outline(store.getState()).find((item) => item.id === id)!, study: () => activeStudyOf(runtime) };
+  return { ...runtime, documents, entries, hold, strip: () => select.strip(store.getState())!, row: (id: string) => select.outline(store.getState()).find((item) => item.id === id)!, study: () => activeStudyOf(runtime) };
 }
 
 const rule = async () => setupFindings;
@@ -168,7 +170,7 @@ describe("what closes a gap with one click", () => {
   });
 
   test("supports and loads come over from another study, without those this analysis has no use for", async () => {
-    const { store, select, documents, strip, study } = await bracketHeld("x", "y", "z");
+    const { store, select, documents, entries, strip, study } = await bracketHeld("x", "y", "z");
     const source = study();
     documents.createStudy("static_stress");
     documents.giveMaterial("mat-steel");
@@ -180,7 +182,7 @@ describe("what closes a gap with one click", () => {
     expect(store.getState().document.undo).toHaveLength(steps + 1);
     expect(select.gaps(store.getState())).toEqual([]);
     // Each study keeps its own.
-    documents.removeLoad(study().loads[0]!.id);
+    entries.remove({ kind: "load", id: study().loads[0]!.id });
     expect(store.getState().document.project!.studies.find(({ id }) => id === source.id)).toEqual(source);
 
     documents.createStudy("modal_analysis");

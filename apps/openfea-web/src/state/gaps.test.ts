@@ -43,12 +43,27 @@ describe("what is asked for", () => {
     expect(gapsFor(readyStaticStudy)).toEqual([]);
   });
 
-  test("comes in the order of the questions: material, what holds it, what pushes it, a size, a part that can move", () => {
+  test("comes in the order of the questions: material, what holds it, what pushes it, a part that can move", () => {
     expect(gapsFor(blank).map(({ question }) => question)).toEqual(["What is it made of?", "What holds it? Click that face.", "What pushes or pulls on it? Click that face."]);
     const { value: _value, ...parameters } = load!.parameters;
     const unsized = gapsFor({ ...readyStaticStudy, materialAssignments: [], loads: [{ ...load!, parameters }] } as Study, { movement });
-    expect(unsized.map(({ question }) => question)).toEqual(["What is it made of?", "Give L1 a size.", "The part can slide along X."]);
-    expect(unsized[1]).toMatchObject({ step: "loads", entry: { kind: "load", id: "load-1" }, detail: "Type it with its unit, such as 1.5 kN or 300 lbf." });
+    expect(unsized.map(({ question }) => question)).toEqual(["What is it made of?", "Type the force of L1.", "The part can slide along X."]);
+    expect(unsized[1]).toMatchObject({ step: "loads", entry: { kind: "load", id: "load-1" }, detail: "With its unit, such as 1.5 kN or 300 lbf." });
+  });
+
+  test("what a support lacks comes before the question what pushes the part", () => {
+    const [support] = readyStaticStudy.constraints;
+    const elastic = { ...support!, type: "elastic_support", parameters: { tangentialStiffness: 5e7, units: "N/m^3" } };
+    expect(gapsFor({ ...readyStaticStudy, constraints: [elastic], loads: [] } as Study)).toMatchObject([
+      { step: "supports", missing: "size", task: "Type the normal stiffness of ES 1", taskOfEntry: "Type the normal stiffness" },
+      { step: "loads", missing: "load" }
+    ]);
+  });
+
+  test("a bolt preload asks for its force, and for its other face", () => {
+    const preload = (value?: number) => ({ ...readyStaticStudy, loads: [{ ...load!, type: "bolt_preload", parameters: { ...load!.parameters, value } }] }) as Study;
+    expect(gapsFor(preload())).toMatchObject([{ missing: "size", taskOfEntry: "Type the preload" }, { missing: "face" }]);
+    expect(gapsFor(preload(500))).toMatchObject([{ step: "loads", missing: "face", task: "Choose the face L1 pulls against", taskOfEntry: "Choose the face it pulls against" }]);
   });
 
   test("a part comes before all else, and so does one that cannot be meshed", () => {
@@ -137,7 +152,7 @@ describe("the run gate", () => {
       expect(new Set(gapsFor(study).map(({ step }) => step))).toEqual(new Set(found.map(({ step }) => step)));
     }
     const said = gapsFor(broken[1]!).map(({ detail }) => detail).join(" ");
-    for (const { message } of validateStudy(broken[1]!)) expect(said).toContain(message);
+    for (const { message } of studyDiagnostics(broken[1]!)) expect(said).toContain(message);
   });
 
   test("modal analysis asks for no load and gates on mode count", () => {

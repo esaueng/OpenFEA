@@ -68,6 +68,7 @@ function wholeUnitCandidate(projectedPoint: Vec3, axis: FaceSnapAxis): SnapCandi
   };
 }
 
+/** The axis spans the whole part, which can reach past the edge of this face. */
 function edgeDistanceMeasurement(axis: FaceSnapAxis, point: Vec3, fromMin: number, spanUnits: number): SnapMeasurement {
   const direction = new THREE.Vector3(...axis.direction).normalize();
   const pointVector = new THREE.Vector3(...point);
@@ -82,7 +83,7 @@ function edgeDistanceMeasurement(axis: FaceSnapAxis, point: Vec3, fromMin: numbe
     kind: "edge-distance",
     start: edgePoint,
     end: point,
-    label: `${formatMeasurementValue(value)} ${axis.units} from edge`,
+    label: `${formatMeasurementValue(value)} ${axis.units} from the end of the part`,
     value: Number(value.toFixed(3)),
     units: axis.units
   };

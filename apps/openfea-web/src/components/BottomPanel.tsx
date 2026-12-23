@@ -21,7 +21,6 @@ interface BottomPanelProps {
 export const WORKSPACE_SHORTCUT_GUIDE: Array<{ keys: string[]; label: string }> = [
   { keys: ["Ctrl/Cmd", "K"], label: "Search commands" },
   { keys: ["Ctrl/Cmd", "Enter"], label: "Run simulation" },
-  { keys: ["N"], label: "Next section" },
   { keys: ["H"], label: "Fit view / home view" },
   { keys: ["S"], label: "Picked face: hold it, or set its temperature" },
   { keys: ["F"], label: "Picked face: add a force or a heat flux" },

@@ -29,7 +29,7 @@ describe("the command list", () => {
   test("keeps an action that cannot be done now, with the reason", async () => {
     const { command, workspace, study } = await opened();
     expect(command("run").unavailable).toBeUndefined();
-    workspace.documents.removeLoad(study().loads[0]!.id);
+    workspace.entries.remove({ kind: "load", id: study().loads[0]!.id });
     expect(command("run").unavailable).toMatch(/^Still to do: .*load/i);
     expect(command("redo").unavailable).toBe("Nothing to redo");
     expect(command("undo")).toMatchObject({ label: "Undo: Remove load", unavailable: undefined });
@@ -42,20 +42,30 @@ describe("the command list", () => {
     }
   });
 
-  test("adding a load opens the Loads section with that type chosen and its usual value", async () => {
-    const { command, store, workspace } = await opened();
-    workspace.viewer.setDraft({ loadType: "remote_force", loadValue: 3, loadDirection: "+X" });
-    command("add-load:pressure").run();
-    expect(store.getState().navigation.activeStep).toBe("loads");
-    expect(store.getState().drafts.loadType).toBe("pressure");
-    expect(store.getState().drafts.loadValue).toBeGreaterThan(3);
-    expect(store.getState().drafts.loadDirection).toBe("-Z");
+  test("adding a load opens the Loads section, which offers that type first for the next picked face", async () => {
+    const { command, store, study } = await opened();
+    const { loads } = study();
+    command("add:pressure").run();
+    expect(store.getState().navigation).toMatchObject({ activeStep: "loads", openEntry: null });
+    expect(store.getState().drafts.nextType).toBe("pressure");
+    expect(store.getState().messages.status).toBe("Click the face the pressure acts on.");
+    expect(study().loads).toBe(loads);
+  });
+
+  test("adding a load to picked faces makes it and opens its form, without a number", async () => {
+    const { command, store, study, workspace } = await opened();
+    workspace.selection.pickFace(store.getState().document.displayModel!.faces[1]!);
+    command("add:pressure").run();
+    const load = study().loads.at(-1)!;
+    expect(load).toMatchObject({ type: "pressure", parameters: { label: "L2" } });
+    expect(load.parameters).not.toHaveProperty("value");
+    expect(store.getState().navigation.openEntry).toEqual({ kind: "load", id: load.id });
   });
 
   test("offers only what the analysis can use", async () => {
     const { commands, workspace } = await opened();
     workspace.documents.createStudyFromActive("modal_analysis");
-    expect(commands().filter((command) => command.id.startsWith("add-load:"))).toEqual([]);
+    expect(commands().map(({ id }) => id).filter((id) => id.startsWith("add:"))).toEqual(["add:fixed", "add:symmetry", "add:elastic_support"]);
     expect(commands().some((command) => command.id.startsWith("open-study:"))).toBe(true);
   });
 
@@ -102,7 +112,7 @@ describe("searching", () => {
     expect(found(all, "")).toHaveLength(all.length);
     expect(found(all, "mesh")[0]).toBe("go:step:mesh");
     expect(found(all, "mesh generate")).toContain("mesh");
-    expect(found(all, "pressure")[0]).toBe("add-load:pressure");
+    expect(found(all, "pressure")[0]).toBe("add:pressure");
     expect(found(all, "inside")).toEqual(["section"]);
     expect(found(all, "zzz")).toEqual([]);
   });

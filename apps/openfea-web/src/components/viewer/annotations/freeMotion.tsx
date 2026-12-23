@@ -43,6 +43,8 @@ function turnPoints({ direction, point = [0, 0, 0] }: FreeMovement, center: THRE
 }
 
 function DoubleArrow({ points, headLength, label }: { points: THREE.Vector3[]; headLength: number; label?: SceneLabel }) {
+  // What stands in the view keeps clear of the line between these.
+  const corners = points.length > 2 ? points.filter((_, step) => step % 6 === 0) : points;
   const ends = [[points[0]!, points[1]!], [points.at(-1)!, points.at(-2)!]] as const;
   return (
     <>
@@ -50,6 +52,7 @@ function DoubleArrow({ points, headLength, label }: { points: THREE.Vector3[]; h
       {ends.map(([tip, before], end) => (
         <ArrowHead key={end} tip={tip} direction={tip.clone().sub(before).normalize()} length={headLength} />
       ))}
+      {corners.slice(1).map((corner, index) => <group key={index} userData={{ openfeaArrow: [corners[index]!, corner] }} />)}
       {label ? ends.map(([tip], end) => <LabelPlace key={end} position={tip.toArray()} label={label} />) : null}
     </>
   );
