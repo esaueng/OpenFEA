@@ -1,6 +1,6 @@
 import type { ThermalResultSummary } from "@openfea/schema";
 import { formatPercent } from "../../../meshConvergenceAnalysis";
-import { boundaryHeatReadout } from "../../../resultHeadlineLabels";
+import { boundaryHeatReadout, convectedHeatReadouts } from "../../../resultHeadlineLabels";
 import { formatResultMetric } from "../../../unitDisplay";
 import { Info } from "../PanelChrome";
 import type { RightPanelProps } from "../RightPanelProps";
@@ -19,6 +19,7 @@ export function ThermalFigures({ project, study, displayModel, resultSummary, re
         <Info label="Applied surface heat" value={formatResultMetric(resultSummary.appliedHeat, "W")} />
         <Info label="Generated heat" value={formatResultMetric(resultSummary.generatedHeat, "W")} />
         <Info label={boundaryHeat.label} value={formatResultMetric(boundaryHeat.value, "W")} />
+        {convectedHeatReadouts(resultSummary).map(({ label, value }) => <Info key={label} label={label} value={formatResultMetric(value, "W")} />)}
         <Info label="Heat balance error" value={formatPercent(resultSummary.energyBalanceRelativeError)} />
         {project.unitSystem === "US" && <p className="muted">Heat rates are shown in W.</p>}
       </ResultPart>

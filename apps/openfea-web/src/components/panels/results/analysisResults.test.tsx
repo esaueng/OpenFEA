@@ -56,6 +56,24 @@ describe("the Results panel of the other analyses", () => {
     expect(text).not.toMatch(/ Figures |Max displacement|3,510|15,072/);
   });
 
+  test("a part that fails before its goal says why in whole sentences, and the goal is missed", () => {
+    const { answer, text } = panelOf({ run: "buckling5", goal: { minLoadFactor: 2 }, change: (summary) => { summary.reference.yieldLoadFactor = 0.6; } });
+    expect(text).toMatch(/Yields Missed/);
+    expect(text).toContain(`${answer.sentence} ${answer.line}`);
+    expect(text).not.toContain("Undecided");
+  });
+
+  test("a part that yields has no factor against yield among its figures", () => {
+    const { text } = panelOf({ run: "yieldFine", goal: { maxDisplacementMm: 2 }, study: yielding });
+    expect(text).toContain("Largest permanent strain");
+    expect(text).not.toContain("Safety factor");
+  });
+
+  test("heat that the air takes has a row", () => {
+    const { text } = panelOf({ run: "heatAir10", goal: { maxTemperatureC: 100 } });
+    expect(text).toMatch(/Heat out to the air [\d.]+ W/);
+  });
+
   test("outdated figures are held against no goal", () => {
     const { text } = panelOf({ run: "buckling5", other: "buckling", result: { outdatedBy: "Load updated." } }, { resultsOutdated: true, resultsNote: "These are the figures of the run before the change." });
     expect(text).toContain("These are the figures of the run before the change.");

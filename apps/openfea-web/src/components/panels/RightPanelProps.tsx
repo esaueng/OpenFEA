@@ -52,6 +52,8 @@ export interface RightPanelProps {
   answer?: StudyAnswer | null;
   /** What the answer offers and the strip has no room for. */
   answerActions?: readonly AnswerButton[];
+  /** Whether the movement that is entered next takes the place of the strain. */
+  judgesByMovement?: boolean;
   /** What keeps the study from running, and what the faces of the part say about its setup. */
   gaps?: readonly Gap[];
   setup?: Pick<SetupState, "isChecking" | "findings">;

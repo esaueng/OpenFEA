@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, test } from "vitest";
-import { boundaryHeatReadout, structuralHeadlineLabels } from "./resultHeadlineLabels";
+import { boundaryHeatReadout, convectedHeatReadouts, structuralHeadlineLabels } from "./resultHeadlineLabels";
 
 describe("structural headline labels", () => {
   test("static runs keep their plain labels", () => {
@@ -57,6 +57,12 @@ describe("structural headline labels", () => {
   test("boundary heat states its direction instead of a signed reaction", () => {
     expect(boundaryHeatReadout({ reactionHeat: -6.12 })).toEqual({ label: "Heat out at fixed temperatures", value: 6.12 });
     expect(boundaryHeatReadout({ reactionHeat: 3 })).toEqual({ label: "Heat in at fixed temperatures", value: 3 });
+  });
+
+  test("heat that passes through the air has its own rows", () => {
+    expect(convectedHeatReadouts({})).toEqual([]);
+    expect(convectedHeatReadouts({ convectedHeat: { gained: 0, lost: 12, share: 1 } })).toEqual([{ label: "Heat out to the air", value: 12 }]);
+    expect(convectedHeatReadouts({ convectedHeat: { gained: 3, lost: 12, share: 1 } })).toEqual([{ label: "Heat out to the air", value: 12 }, { label: "Heat in from the air", value: 3 }]);
   });
 
   // The legend's peak is pinned in state/derived.test.ts.

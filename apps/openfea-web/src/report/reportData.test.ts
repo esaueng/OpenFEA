@@ -1133,6 +1133,8 @@ describe("report sections of the newer analyses", () => {
     const [solution, contact] = data.analysisTables!;
     expect(solution!.table.rows).toEqual([["Load steps", "8"], ["Largest permanent strain", "1.2%"], ["Yielded elements", "14 of 9,000"]]);
     expect(data.results).toContainEqual({ label: "Load carried", value: "100%" });
+    // A factor against yield says nothing of a part that yields.
+    expect(rows(data).some((row) => /^Safety factor/.test(row))).toBe(false);
     expect(contact!.table.rows[0]).toEqual(["Pin surface on selection-bore", "480 N", "25%", "42 MPa", "0.05 mm", "20%"]);
     expect(rows(data).some((row) => /allowable|capacity/i.test(row) && /\d N/.test(row))).toBe(false);
   });
@@ -1152,7 +1154,7 @@ describe("report sections of the newer analyses", () => {
     expect(data.statement).toMatchObject({ word: "No", sentence: expect.stringMatching(/^Gives way before the full load/) });
     expect(data.figures).toEqual([]);
     expect(rows(data)).toEqual(["Load carried: 90.9%", "Load carried: 90.9%", expect.stringMatching(/^Load steps: \d+$/)]);
-    expect(data.goals!.rows).toEqual([["Largest movement, at most 2 mm", "Not judged", "--", "Open"]]);
+    expect(data.goals!.rows).toEqual([["Largest movement, at most 2 mm", "Gives way", "--", "Missed"]]);
     expect(data.loadCapacity).toEqual([]);
   });
 });

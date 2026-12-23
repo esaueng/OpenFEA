@@ -1723,7 +1723,7 @@ describe("run readiness, tier labels and result capture locks", () => {
     expect(missed).not.toContain("everywhere");
     const nothingAsked = renderPanel("results", { study: { ...study, goal: {} } as Study, resultSummary: solvedSummary({ rest: 200 }) });
     expect(nothingAsked).not.toContain("<table>");
-    expect(nothingAsked).toContain("Change the goal");
+    expect(nothingAsked).toContain("Set a goal");
     // With nothing asked there is nothing the corner could be in the way of.
     const cornerWithoutGoal = renderPanel("results", { study: { ...study, goal: {} } as Study, resultSummary: solvedSummary({ corner: 300, rest: 60 }) });
     expect(cornerWithoutGoal).toContain("<span>Left out</span>");

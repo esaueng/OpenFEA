@@ -2,7 +2,7 @@ import { Check, Contrast, X, type LucideIcon } from "lucide-react";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { GoalState, OpenPoint } from "../../../state/answer";
 import { ACCEPT_FORM_ID } from "../../../state/answerActions";
-import { staticAnswerOf, type StudyAnswer } from "../../../state/answerRule";
+import { isAnalysisAnswer, staticAnswerOf, type StudyAnswer } from "../../../state/answerRule";
 import { GOAL_STATE_WORDS, POINT_TITLES, goalLinesOf, pointDetails, pointStateText, reasonsOf, type GoalLine } from "../../../state/answerWords";
 import { displayUnitText } from "../../../unitDisplay";
 import { SectionTitle } from "../PanelChrome";
@@ -17,6 +17,8 @@ export function GoalFindings({ answer, onStepSelect, onShowPlace, onAcceptPoint,
   const meshes = staticAnswer?.meshes?.detail;
   // A plain static answer has this among its reasons.
   const isUnasked = !staticAnswer && answer.kind === "figures";
+  // The strip says the first half of what comes before any goal.
+  const failsFirst = isAnalysisAnswer(answer) && (answer.kind === "no" || answer.kind === "undecided") && answer.goals.every(({ decides }) => !decides);
   return (
     <>
       <section className="result-part goal-findings" aria-label="Goal">
@@ -35,9 +37,9 @@ export function GoalFindings({ answer, onStepSelect, onShowPlace, onAcceptPoint,
           </table>
         ) : <SectionTitle>Goal</SectionTitle>}
         {children}
-        {reasonsOf(answer).filter((reason) => reason !== meshes).map((reason) => <p className="muted" key={reason}>{displayUnitText(reason)}</p>)}
+        {(failsFirst ? [`${answer.sentence} ${answer.line}`] : reasonsOf(answer)).filter((reason) => reason !== meshes).map((reason) => <p className="muted" key={reason}>{displayUnitText(reason)}</p>)}
         {isUnasked ? <p className="muted">Nothing is asked of the part, so there is no yes or no.</p> : null}
-        <button className="text-button" type="button" onClick={() => onStepSelect("goal")}>{isUnasked ? "Set a goal" : answer.isStartingGoal ? "Set your own goal" : "Change the goal"}</button>
+        <button className="text-button" type="button" onClick={() => onStepSelect("goal")}>{Object.keys(answer.goal).length === 0 ? "Set a goal" : answer.isStartingGoal ? "Set your own goal" : "Change the goal"}</button>
       </section>
       {staticAnswer?.openPoints.map((point) => (
         <OpenPointBlock
