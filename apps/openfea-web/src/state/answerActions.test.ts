@@ -2,7 +2,7 @@ import type { Study } from "@openfea/schema";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { answerButtons, doAnswerAction, showPlace, type AnswerButtonContext, type StripAction } from "./answerActions";
 import { resultSessionReducer } from "./resultSession";
-import { activeStudyOf, computedResults, fakeSolver, sampleProject, sampleWorkspace, sessionFor, settled } from "./testSupport";
+import { activeStudyOf, computedResults, dynamicResults, fakeSolver, sampleProject, sampleWorkspace, sessionFor, settled } from "./testSupport";
 import { createWorkspace, type Workspace } from "./workspace";
 import { patchSlice } from "./workspaceState";
 
@@ -164,6 +164,16 @@ describe("the place of a goal", () => {
     expect(workspace.store.getState().messages.status).toMatch(/^Pinned\./);
     // The surface is in metres.
     expect(probes.map(({ anchor }) => anchor)).toEqual([{ kind: "surface", surfaceMeshId: "surface", triangle: [0, 1, 2], barycentric: [0.5, 0.25, 0.25] }]);
+  });
+
+  test("of a load over time is shown at the moment of the highest stress", async () => {
+    const opened = await sampleWorkspace("dynamic_structural", { navigation: { activeStep: "results" } });
+    const workspace = createWorkspace();
+    const { id } = opened.document.project!.studies[0]!;
+    workspace.store.update(() => ({ ...opened, results: resultSessionReducer({}, { type: "completed", studyId: id, runId: "run-1", bundle: dynamicResults("run-1"), inputsSignature: "s", currentSignature: "s", elapsedMs: 1 }) }));
+    workspace.playback.showFrame(1);
+    await showPlace(workspace, { pointMm: [250, 250, 5] });
+    expect(workspace.store.getState()).toMatchObject({ playback: { frameIndex: 3, playing: false }, viewer: { resultMode: "stress" } });
   });
 });
 

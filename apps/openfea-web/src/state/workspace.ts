@@ -13,6 +13,7 @@ import { runFaceKey } from "./faceActions";
 import { createMeshController } from "./meshController";
 import { withDefaultView } from "./navigation";
 import { createOpenEdits, IN_SHEET } from "./openEdits";
+import { watchOpeningView } from "./openingView";
 import { createPersistence } from "./persistence";
 import { createPlaybackController, type AnimationClock } from "./playbackController";
 import { createProjectActions } from "./projectActions";
@@ -148,6 +149,7 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
         watchStepModel(runtime),
         watchSetup(runtime),
         loadAnswerRule(runtime),
+        watchOpeningView(runtime),
         results.start(),
         playback.start(),
         exports.start(),

@@ -1,7 +1,9 @@
 import { resolveMaterial } from "@openfea/materials";
+import { isStructuralResultSummary } from "@openfea/schema";
 import type { Study } from "@openfea/schema";
 import { ONE_COLUMN_QUERY, matchesMedia } from "../hooks/useMediaQuery";
 import { nearestSurfacePoint } from "../meshConvergence";
+import { openingResultFrameIndex } from "../resultFields";
 import type { UnitSystem } from "../unitDisplay";
 import type { AnalysisAction } from "./analysisDefinitions";
 import type { AnswerPlace } from "./answer";
@@ -90,7 +92,7 @@ function buttonText(action: StripAction, step: StepId | null, { study, unitSyste
   }
 }
 
-type ActionWorkspace = Pick<Workspace, "store" | "select" | "edits" | "documents" | "entries" | "selection" | "viewer" | "runs" | "meshes" | "exports" | "openSheet">;
+type ActionWorkspace = Pick<Workspace, "store" | "select" | "edits" | "documents" | "entries" | "selection" | "viewer" | "runs" | "meshes" | "playback" | "exports" | "openSheet">;
 
 const focusNext = (selector: string) => void requestAnimationFrame(() => document.querySelector<HTMLElement>(selector)?.focus());
 
@@ -176,12 +178,16 @@ function act(workspace: ActionWorkspace, action: StripAction): void {
   }
 }
 
-/** Shows the stress in the load case of the place, with a pin on it. */
-export async function showPlace({ store, runs, viewer }: Pick<Workspace, "store" | "runs" | "viewer">, { variantId, pointMm }: AnswerPlace): Promise<void> {
+/** Shows the stress in the load case of the place, at its highest moment, with a pin on it. */
+export async function showPlace({ store, runs, viewer, playback }: Pick<Workspace, "store" | "runs" | "viewer" | "playback">, { variantId, pointMm }: AnswerPlace): Promise<void> {
   if (variantId) await runs.showVariant(variantId);
   const data = sessionOf(store.getState())?.data;
   if (!pointMm || !data?.surfaceMesh || (variantId && data.activeVariantId !== variantId)) return;
   viewer.showQuantity({ resultMode: "stress", stressComponent: "von_mises" });
+  if (isStructuralResultSummary(data.summary) && data.summary.transient) {
+    playback.pause();
+    playback.showFrame(openingResultFrameIndex(data.summary, data.fields));
+  }
   // Solver surfaces are in metres.
   const nearest = nearestSurfacePoint(pointMm, data.surfaceMesh, data.surfaceMesh.coordinateSpace === "solver" ? 1000 : 1);
   if (!nearest) return;

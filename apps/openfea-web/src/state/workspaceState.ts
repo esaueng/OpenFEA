@@ -73,6 +73,8 @@ export interface ViewerState {
   projectionMode: ProjectionMode;
   resultMode: ResultMode;
   modeIndex: number;
+  /** The result is new, and the view still has to turn to what decides its goal. */
+  opensOnGoal: boolean;
   stressComponent: StressComponent;
   colorScaleSettings: ResultColorScaleSettings;
   /** Von Mises stress is colored up to what the material can take, for every run and load case. */
@@ -286,6 +288,7 @@ export function initialWorkspaceState(seed: WorkspaceSeed = {}): WorkspaceState 
       projectionMode: "perspective",
       resultMode: "stress",
       modeIndex: 1,
+      opensOnGoal: false,
       stressComponent: "von_mises",
       colorScaleSettings: {},
       scaleToLimit: false,
@@ -464,7 +467,7 @@ function settleStudySwitch(state: WorkspaceState): WorkspaceState {
     // A copied study has entries with the same ids.
     navigation: { ...state.navigation, openEntry: null },
     selection: EMPTY_SELECTION,
-    viewer: { ...state.viewer, judgeLine: null, markedElements: null, highlightedBodyId: null, captureViewMode: null },
+    viewer: { ...state.viewer, judgeLine: null, markedElements: null, highlightedBodyId: null, captureViewMode: null, opensOnGoal: false },
     playback: { ...state.playback, frameIndex: 0, framePosition: 0, ordinalPosition: 0, playing: false }
   };
 }

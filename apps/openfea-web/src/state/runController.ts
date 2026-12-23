@@ -278,7 +278,7 @@ function completeRun(state: WorkspaceState, { runId, inputs, bundle, elapsedMs, 
   const data = results[study.id]?.data ?? null;
   const shown: WorkspaceState = {
     ...finished,
-    viewer: { ...finished.viewer, ...resultViewAfterRun(data) },
+    viewer: { ...finished.viewer, ...resultViewAfterRun(data), opensOnGoal: true },
     playback: { ...finished.playback, frameIndex: 0, framePosition: 0, ordinalPosition: 0, playing: false }
   };
   if (!stay || state.navigation.activeStep === "results") return navigateToStep(shown, "results");
@@ -291,7 +291,7 @@ function resultViewAfterRun(data: ResultData | null): Partial<WorkspaceState["vi
   const [resultMode] = resultModesForSummary(data.summary);
   return {
     ...(resultMode ? { resultMode } : {}),
-    ...(isModeShapeResultSummary(data.summary) ? { modeIndex: firstModeIndex(data), showDeformed: true } : {})
+    ...(isModeShapeResultSummary(data.summary) ? { modeIndex: firstModeIndex(data) } : {})
   };
 }
 
