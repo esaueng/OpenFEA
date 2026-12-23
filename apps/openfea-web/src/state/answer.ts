@@ -17,6 +17,8 @@ export type OpenPointId = AcceptedPoint["point"];
 /** What a study asks for until its user says otherwise. */
 export const STARTING_GOAL: StudyGoal = Object.freeze({ safetyFactor: 2 });
 
+export const goalOf = (study: Study): StudyGoal => (study.type === "static_stress" && study.goal) || STARTING_GOAL;
+
 /** With this many times the asked factor, a stress that keeps rising with the mesh cannot take the margin away. */
 const AMPLE_ROOM = 10;
 
@@ -54,7 +56,8 @@ export interface GoalResult {
 /** A place where the stress belongs to the mesh, so that it cannot be held against the goal. */
 export interface OpenPoint {
   id: OpenPointId;
-  text: string;
+  /** What the reasons say about it. */
+  note: string;
   /** Highest stress there on this mesh, and the safety factor it gives. */
   stress: string;
   safetyFactor: string;
@@ -69,6 +72,14 @@ export interface OpenPoint {
   lapsedReason?: string;
 }
 
+/** One load case or combination of several, on the stress that is held against the goal. */
+export interface JudgedCase {
+  variantId: string;
+  /** Absent where no strength is known. */
+  safetyFactor?: number;
+  missed: boolean;
+}
+
 export interface Answer {
   kind: AnswerKind;
   /** Stands in front of the sentence: "Yes", "Undecided", or the label of a result that is no solve of this part. */
@@ -81,6 +92,9 @@ export interface Answer {
   isStartingGoal: boolean;
   goals: GoalResult[];
   openPoints: OpenPoint[];
+  cases: JudgedCase[];
+  /** What finer meshes say, as one of the checks of the result. Only a solve of this part has it. */
+  meshes?: QualityLine;
   /** What to offer next, the most useful first. */
   next: AnswerAction[];
 }
@@ -150,9 +164,9 @@ const POINT_NAMES: Record<OpenPointId, string> = { corner: "the sharp corner", h
 export function answerFor({ project, study, displayModel, result }: AnswerInput): Answer | null {
   if (study.type !== "static_stress") return null;
   const { unitSystem } = project;
-  const goal = study.goal ?? STARTING_GOAL;
+  const goal = goalOf(study);
   const answer = (kind: AnswerKind, word: string, sentence: string, rest: Partial<Answer>): Answer => ({
-    kind, word, sentence, reasons: [], goal, isStartingGoal: !study.goal, goals: [], openPoints: [], next: [], ...rest
+    kind, word, sentence, reasons: [], goal, isStartingGoal: !study.goal, goals: [], openPoints: [], cases: [], next: [], ...rest
   });
   if (!result) return answer("not_run", "Not run yet", "", { next: [{ id: "run" }] });
   if (result.outdatedBy) return answer("outdated", "Outdated", `${result.outdatedBy} The part still shows the last run.`, { next: [{ id: "run_again" }] });
@@ -190,15 +204,20 @@ export function answerFor({ project, study, displayModel, result }: AnswerInput)
     const found = worstOf(cases, [id])!;
     const own = factorOf(found.peak);
     const reason = acceptedPoint?.point === id ? acceptedPoint.reason : undefined;
+    // Room in the rest says little where the point itself already misses the goal.
+    const blocks = asked !== undefined && !(reason && isAccepted) && !hasRoom(own) && !(hasRoom(factor) && (own ?? 0) >= asked);
     return {
       id,
-      text,
+      note: reason && isAccepted
+        ? `You accepted ${POINT_NAMES[id]}: ${reason}`
+        : blocks || asked === undefined
+          ? `${text} On this mesh it is ${stressText(found)}, a safety factor of ${factorText(own)}.`
+          : `Stress at ${POINT_NAMES[id]} has no settled value, but with at least ${AMPLE_ROOM} times the asked safety factor it does not stand in the way.`,
       stress: stressText(found),
       safetyFactor: factorText(own),
       ...(found.peak.bandMm !== undefined ? { leftOutWithin: lengthText(found.peak.bandMm) } : {}),
       place: placeOf(found.solved, found),
-      // Room in the rest says little where the point itself already misses the goal.
-      blocks: asked !== undefined && !(reason && isAccepted) && !hasRoom(own) && !(hasRoom(factor) && (own ?? 0) >= asked),
+      blocks,
       ...(reason ? { [isAccepted ? "acceptedReason" : "lapsedReason"]: reason } : {})
     };
   });
@@ -214,34 +233,13 @@ export function answerFor({ project, study, displayModel, result }: AnswerInput)
     : `Moves ${found}${inCase(place.caseName)}, allowed ${limit}.`);
   const accepted = openPoints.filter((point) => point.acceptedReason);
   const notes = [
-    ...accepted.map(({ id, acceptedReason }) => `You accepted ${POINT_NAMES[id]}: ${acceptedReason}`),
-    ...openPoints.filter((point) => !point.blocks && !point.acceptedReason && asked !== undefined).map(({ id }) => `Stress at ${POINT_NAMES[id]} has no settled value, but with at least ${AMPLE_ROOM} times the asked safety factor it does not stand in the way.`),
+    ...(asked === undefined ? [] : openPoints.filter((point) => !point.blocks).map(({ note }) => note)),
     ...(basis.fallbackReason ? [basis.fallbackReason] : [])
   ];
   const highest = strength && asked !== undefined && factor !== undefined && Number.isFinite(factor)
     ? [`Highest stress ${stressText(strength)}${away}, ${stressText(strength, factor / asked)} allowed.`]
     : [];
 
-  const gaveWay = cases.find(({ summary }) => summary.nonlinear && summary.nonlinear.loadFraction < 1);
-  if (asked === undefined && limitMm === undefined) {
-    const trouble = gaveWay ? assessStructuralResult(gaveWay.summary, basis.strength).message : obstacleOf(cases, ["equilibrium", "residual", "load", "displacement_size"])?.detail;
-    const stress = strength ? `Highest stress ${stressText(strength)}${away}${inCase(strength.solved.name)}, safety factor ${factorText(factor)}. ` : "";
-    return answer("figures", "Values", `${stress}Moves ${lengthText(movement.movementMm)}${inCase(movement.name)}.`, {
-      reasons: [...(trouble ? [trouble] : []), "Nothing is asked of the part, so nothing is judged.", ...notes], openPoints, next: [{ id: "report" }]
-    });
-  }
-
-  if (gaveWay) {
-    const { title, message } = assessStructuralResult(gaveWay.summary, basis.strength);
-    return answer("no", "No", `${title}${inCase(gaveWay.name)}.`, {
-      reasons: [message, ...notes], goals: goals.map((item) => ({ ...item, met: false })), openPoints, next: [{ id: "go_to", step: "loads" }, { id: "report" }]
-    });
-  }
-  const undecided = (words: string, reasons: string[], next: AnswerAction[]) => answer("undecided", "Undecided", words, { reasons: [...reasons, ...notes], goals, openPoints, next });
-  const blockedBy = ({ sentence: words, detail, step }: Obstacle) => undecided(words, [detail], [{ id: "go_to", step }]);
-  // Without balance or a solution the figures mean nothing, not even a shortfall.
-  const unsolved = obstacleOf(cases, ["equilibrium", "residual", "load"]);
-  if (unsolved) return blockedBy(unsolved);
   const meets = ({ quantity, limit }: GoalResult, { regions, movementMm: moves }: Reading, growth = 1) => {
     if (quantity === "movement") return moves * growth <= limit;
     const peak = judgedRegions.map((region) => regions[region]).reduce(moreLoaded, undefined);
@@ -249,7 +247,50 @@ export function answerFor({ project, study, displayModel, result }: AnswerInput)
   };
   const finestOf = new Map(cases.map((solved) => [solved, finestReading(solved.check, judgedRegions)]));
   // A finer mesh knows better than this run, so a goal only one of them meets is neither met nor missed.
-  const missed = goals.filter((item) => cases.some((solved) => !meets(item, solved) && !(finestOf.get(solved) && meets(item, finestOf.get(solved)!))));
+  const misses = (item: GoalResult, solved: SolvedCase) => !meets(item, solved) && !(finestOf.get(solved) && meets(item, finestOf.get(solved)!));
+  const gaveWayIn = ({ summary }: SolvedCase) => summary.nonlinear !== undefined && summary.nonlinear.loadFraction < 1;
+  const meshGap = firstGap(cases, (solved) => meshGapsOf(solved, judgesStress ? judgedRegions : []));
+  const isCompared = cases.some(({ check }) => check.record);
+  const judged = (kind: AnswerKind, word: string, sentence: string, rest: Partial<Answer>) => answer(kind, word, sentence, {
+    goals,
+    openPoints,
+    cases: cases.flatMap((solved) => {
+      const found = worstOf([solved], judgedRegions);
+      // A shortfall whose place is not known may be one at a corner.
+      const missed = gaveWayIn(solved) || goals.some((item) => misses(item, solved) && (item.quantity === "movement" || solved.known !== "peak"));
+      return solved.variantId ? [{ variantId: solved.variantId, ...(found ? { safetyFactor: factorOf(found.peak) } : {}), missed }] : [];
+    }),
+    meshes: {
+      id: "convergence",
+      label: "Finer meshes",
+      ...(isCompared && !meshGap
+        ? { value: "Agree", status: "pass", detail: `The last two meshes of the check agree within ${formatPercent(CONVERGED_WITHIN.displacement)} on movement and ${formatPercent(CONVERGED_WITHIN.peak_stress)} on stress.` }
+        : { value: isCompared ? "Still open" : "Not compared", status: "check", detail: meshGap?.text ?? "Only the load cases can be compared, not a combination of them." })
+    },
+    ...rest
+  });
+
+  const gaveWay = cases.find(gaveWayIn);
+  if (asked === undefined && limitMm === undefined) {
+    const trouble = gaveWay ? assessStructuralResult(gaveWay.summary, basis.strength).message : obstacleOf(cases, ["equilibrium", "residual", "load", "displacement_size"])?.detail;
+    const stress = strength ? `Highest stress ${stressText(strength)}${away}${inCase(strength.solved.name)}, safety factor ${factorText(factor)}. ` : "";
+    return judged("figures", "Values", `${stress}Moves ${lengthText(movement.movementMm)}${inCase(movement.name)}.`, {
+      reasons: [...(trouble ? [trouble] : []), "Nothing is asked of the part, so nothing is judged.", ...notes], next: [{ id: "report" }]
+    });
+  }
+
+  if (gaveWay) {
+    const { title, message } = assessStructuralResult(gaveWay.summary, basis.strength);
+    return judged("no", "No", `${title}${inCase(gaveWay.name)}.`, {
+      reasons: [message, ...notes], goals: goals.map((item) => ({ ...item, met: false })), next: [{ id: "go_to", step: "loads" }, { id: "report" }]
+    });
+  }
+  const undecided = (words: string, reasons: string[], next: AnswerAction[]) => judged("undecided", "Undecided", words, { reasons: [...reasons, ...notes], next });
+  const blockedBy = ({ sentence: words, detail, step }: Obstacle) => undecided(words, [detail], [{ id: "go_to", step }]);
+  // Without balance or a solution the figures mean nothing, not even a shortfall.
+  const unsolved = obstacleOf(cases, ["equilibrium", "residual", "load"]);
+  if (unsolved) return blockedBy(unsolved);
+  const missed = goals.filter((item) => cases.some((solved) => misses(item, solved)));
   const disputes = goals.flatMap((item) => cases.flatMap((solved) => {
     const finest = finestOf.get(solved);
     if (!finest) return [];
@@ -263,9 +304,9 @@ export function answerFor({ project, study, displayModel, result }: AnswerInput)
   const placeUnknown = strength?.solved.known === "peak";
   if (missed.some(({ quantity }) => quantity === "movement" || !placeUnknown)) {
     const missesStrength = missed.some(({ quantity }) => quantity === "safety_factor");
-    return answer("no", "No", missed.map(sentenceOf).join(" "), {
+    return judged("no", "No", missed.map(sentenceOf).join(" "), {
       reasons: [...(missesStrength ? [...highest, ...(open.length ? [`That does not even count ${leftOut}.`] : [])] : []), ...notes],
-      goals, openPoints, next: [{ id: "report" }]
+      next: [{ id: "report" }]
     });
   }
 
@@ -292,7 +333,7 @@ export function answerFor({ project, study, displayModel, result }: AnswerInput)
     const needsFinerMesh = isCoarse || restUnknown || disputes.length > 0 || (linear !== undefined && !unchecked);
     return undecided(restUnknown ? `The highest stress is at ${POINT_NAMES[open[0]!.id]}, where it has no settled value.` : sentence, [
       ...disputes,
-      ...blocking.map(({ text, stress, safetyFactor }) => `${text} On this mesh it is ${stress}, a safety factor of ${safetyFactor}.`),
+      ...blocking.map(({ note }) => note),
       ...(restUnknown && isEarlier ? ["This result was saved by an earlier version, which did not keep the highest stress of the rest of the part."] : []),
       ...(isCoarse || (restUnknown && !isEarlier) ? ["The elements there are larger than the wall is thick, so the stress beside it can be higher than it reads."] : []),
       ...(linear ? [linear.detail] : []),
@@ -309,11 +350,11 @@ export function answerFor({ project, study, displayModel, result }: AnswerInput)
 
   const gap = firstGap(cases, (solved) => gapsOf(solved, { isFromFile: tier === "imported_file", judgedRegions: judgesStress ? judgedRegions : [] }));
   const lead = accepted.length ? "With 1 point you accepted. " : "";
-  if (!gap) return answer("yes", "Yes", `${lead}${sentence}`, { reasons: [...highest, ...notes], goals, openPoints, next: [{ id: "report" }] });
+  if (!gap) return judged("yes", "Yes", `${lead}${sentence}`, { reasons: [...highest, ...notes], next: [{ id: "report" }] });
   const risesAtHeldEdge = strength?.region === "held_edge" && !strength.solved.check.record;
-  return answer("probably", "Probably", `${lead}${sentence}`, {
+  return judged("probably", "Probably", `${lead}${sentence}`, {
     reasons: [gap.text, ...(risesAtHeldEdge ? ["The highest stress is at the edge of a held face, where it rises with finer meshes."] : []), ...highest, ...notes],
-    goals, openPoints, next: [...(gap.action ? [gap.action] : []), { id: "report" }]
+    next: [...(gap.action ? [gap.action] : []), { id: "report" }]
   });
 }
 

@@ -2,6 +2,7 @@ import type { Study } from "@openfea/schema";
 import { describe, expect, test } from "vitest";
 import { newConnection } from "../connections";
 import { studyDiagnostics } from "../runReadiness";
+import type { Answer } from "./answer";
 import { createDocumentActions } from "./documentActions";
 import { nextSection, outlineRows, type OutlineRow } from "./outline";
 import { resultSessionReducer } from "./resultSession";
@@ -35,6 +36,7 @@ describe("the outline", () => {
       [3, "L1", "Force 1,000 N", "none"],
       [2, "Mesh", "Medium · 557 nodes", "done"],
       [2, "Solver settings", undefined, "none"],
+      [2, "Goal", "Safety factor 2", "none"],
       [2, "Results", "None yet", "none"]
     ]);
     expect(rows()[1]!.note).toBe("Ready to run");
@@ -151,11 +153,40 @@ describe("what to do next", () => {
     expect(next("loads")).toEqual({ step: "mesh", label: "mesh", missing: false });
   });
 
-  test("ends at the solver settings until there are results to see", async () => {
+  test("ends at the goal until there are results to see", async () => {
     const { rows, study, store } = await outlined();
-    expect(nextSection(rows(), study(), "run")).toBeNull();
+    expect(nextSection(rows(), study(), "run")).toEqual({ step: "goal", label: "goal", missing: false });
+    expect(nextSection(rows(), study(), "goal")).toBeNull();
     store.update((state) => ({ ...state, results: resultSessionReducer({}, { type: "completed", studyId: study().id, runId: "run-1", bundle: staticResults("run-1"), inputsSignature: "a", currentSignature: "a", elapsedMs: 1 }) }));
-    expect(nextSection(rows(), study(), "run")).toEqual({ step: "results", label: "results", missing: false });
+    expect(nextSection(rows(), study(), "goal")).toEqual({ step: "results", label: "results", missing: false });
+  });
+});
+
+describe("the goal of a static study", () => {
+  test("shows what is asked, in the units of the project, and that nothing is", async () => {
+    const { row, documents } = await outlined();
+    const shown = () => shape([row("step:goal")])[0];
+    documents.setGoal({ safetyFactor: 1.5, maxDisplacementMm: 0.254 });
+    expect(shown()).toEqual([2, "Goal", "Safety factor 1.5, 0.254 mm", "none"]);
+    documents.setUnitSystem("US");
+    expect(shown()).toEqual([2, "Goal", "Safety factor 1.5, 0.01 in", "none"]);
+    documents.setGoal({ maxDisplacementMm: 0.254 });
+    expect(shown()![2]).toBe("Movement 0.01 in");
+    documents.setGoal({});
+    expect(row("step:goal")).toMatchObject({ detail: "Nothing asked", status: "none", note: "The results give figures only." });
+  });
+
+  test("says how the last run answers it, and leaves nothing to complete", async () => {
+    const { store, rows } = await outlined();
+    const { document, results } = store.getState();
+    const answered = (kind: Answer["kind"]) => outlineRows({ project: document.project!, displayModel: document.displayModel!, activeStudyId: document.activeStudyId, unitSystem: "SI", results, running: null, meshing: null, runFailure: null, meshFailure: null, answer: { kind } as Answer });
+    const goal = (kind: Answer["kind"]) => answered(kind).find(({ id }) => id === "step:goal")!;
+    expect((["not_run", "outdated", "about"] as const).map((kind) => goal(kind).note)).toEqual(["Open", "Open", "Open"]);
+    expect(goal("yes")).toMatchObject({ status: "done", note: "Met" });
+    expect(goal("probably")).toMatchObject({ status: "done", note: "Probably met" });
+    expect(goal("undecided")).toMatchObject({ status: "undecided", note: "Undecided" });
+    expect(goal("no")).toMatchObject({ status: "missed", note: "Missed" });
+    expect(answered("no")[1]!.note).toBe(rows()[1]!.note);
   });
 });
 
@@ -209,6 +240,6 @@ describe("opening a row", () => {
 test("a project without a study outlines its geometry alone", async () => {
   const state = await sampleWorkspace();
   const project = { ...state.document.project!, studies: [] };
-  const rows = outlineRows({ project, displayModel: state.document.displayModel!, activeStudyId: null, unitSystem: "SI", results: {}, running: null, meshing: null, runFailure: null, meshFailure: null });
+  const rows = outlineRows({ project, displayModel: state.document.displayModel!, activeStudyId: null, unitSystem: "SI", results: {}, running: null, meshing: null, runFailure: null, meshFailure: null, answer: null });
   expect(rows.map((row) => row.id)).toEqual(["geometry"]);
 });

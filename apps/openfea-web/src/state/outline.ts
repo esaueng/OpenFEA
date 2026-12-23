@@ -1,4 +1,4 @@
-import type { Constraint, CustomMaterial, DisplayModel, Load, Project, Study } from "@openfea/schema";
+import type { Constraint, CustomMaterial, DisplayModel, Load, Project, Study, StudyGoal } from "@openfea/schema";
 import { CONNECTION_DEFINITIONS, CONNECTION_TYPES, CONSTRAINT_DEFINITIONS, LOAD_DEFINITIONS, STUDY_TYPES, type StudyDiagnostic, type StudyTerms } from "@openfea/study-core";
 import { materialCatalog } from "@openfea/materials";
 import { sampleOptionFor } from "../components/sampleOptions";
@@ -6,15 +6,17 @@ import type { SampleModelId } from "../lib/api";
 import { isSampleProject } from "../modelPanelState";
 import { studyDiagnostics, studyHasGeneratedMesh } from "../runReadiness";
 import { loadDisplayLabels, supportDisplayLabels } from "../supportLabels";
-import { formatDisplayNumber, type UnitSystem } from "../unitDisplay";
+import { formatDisplayNumber, formatLength, type UnitSystem } from "../unitDisplay";
+import { goalOf, type Answer, type AnswerKind } from "./answer";
 import { resultsCameWithFile, type ResultSession, type ResultSessions } from "./resultSession";
 import { stepLabel, visibleSteps, type StepId } from "./steps";
 
 /**
  * `todo` is something still to add, `problem` something present but wrong.
+ * `missed` and `undecided` are answers to the goal, so they leave nothing to complete.
  * `none` carries no mark: nothing is wrong and nothing is expected yet.
  */
-export type OutlineStatus = "done" | "todo" | "problem" | "outdated" | "busy" | "none";
+export type OutlineStatus = "done" | "todo" | "problem" | "missed" | "undecided" | "outdated" | "busy" | "none";
 export type EntryKind = "support" | "load";
 
 export type OutlineTarget =
@@ -47,6 +49,8 @@ export interface OutlineInput {
   meshing: { studyId: string } | null;
   runFailure: { studyId: string; message: string } | null;
   meshFailure: { studyId: string; message: string } | null;
+  /** What the open study says of its goal. */
+  answer: Answer | null;
 }
 
 type SectionRow = OutlineRow & { level: 2 };
@@ -110,6 +114,7 @@ function studySections(input: OutlineInput, study: Study): Array<{ row: SectionR
     connections: () => ({ row: section(study, "connections", problemStatus(messages("connections"), study.contacts.length ? "done" : "none"), connectionsDetail(study)), entries: [] }),
     mesh: () => ({ row: meshRow(input, study), entries: [] }),
     run: () => ({ row: section(study, "run", problemStatus([...messages("run"), ...messages("model")], "none"), solverDetail(study)), entries: [] }),
+    goal: () => ({ row: goalRow(input, study), entries: [] }),
     results: () => ({ row: resultsRow(input, study), entries: [] })
   };
   return visibleSteps(study, input.bodyIds?.length ?? 1).flatMap((step) => builders[step]() ?? []);
@@ -176,6 +181,25 @@ function resultsRow({ results, running, runFailure }: OutlineInput, study: Study
   return section(study, "results", { status: "done" }, resultsCameWithFile(session) ? "From file" : "Current");
 }
 
+const GOAL_STATES: Partial<Record<AnswerKind, RowState>> = {
+  yes: { status: "done", note: "Met" },
+  probably: { status: "done", note: "Probably met" },
+  undecided: { status: "undecided", note: "Undecided" },
+  no: { status: "missed", note: "Missed" }
+};
+
+function goalRow({ answer, unitSystem }: OutlineInput, study: Study): SectionRow {
+  const asked = goalText(goalOf(study), unitSystem);
+  return section(study, "goal", (asked && answer && GOAL_STATES[answer.kind]) || { status: "none", note: asked ? "Open" : "The results give figures only." }, asked ?? "Nothing asked");
+}
+
+/** What is asked, as a value; null when nothing is. */
+function goalText({ safetyFactor, maxDisplacementMm }: StudyGoal, unitSystem: UnitSystem): string | null {
+  const factor = safetyFactor === undefined ? null : `Safety factor ${formatDisplayNumber(safetyFactor)}`;
+  const movement = maxDisplacementMm === undefined ? null : formatLength(maxDisplacementMm, "mm", unitSystem);
+  return factor && movement ? `${factor}, ${movement}` : factor ?? (movement && `Movement ${movement}`);
+}
+
 function entryRows(kind: EntryKind, study: Study, unitSystem: UnitSystem, diagnostics: readonly StudyDiagnostic[]): OutlineRow[] {
   const context = { unitSystem, formatNumber: formatDisplayNumber };
   const row = (entry: Constraint | Load, name: string, value: string): OutlineRow => ({
@@ -225,6 +249,7 @@ function missingPhrase(step: StepId, status: OutlineStatus, terms: StudyTerms): 
     case "connections": return "check the connections";
     case "mesh": return "check the mesh";
     case "run": return "check the solver settings";
+    case "goal": return "goal";
     case "results": return "results";
   }
 }

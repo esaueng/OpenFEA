@@ -21,6 +21,7 @@ import { sectionContours as sectionContoursFor } from "../sectionContours";
 import { displayModelForUnits, formatResultMetric, resultFieldForUnits, resultSummaryForUnits, type UnitSystem } from "../unitDisplay";
 import { workspaceNoticeFor } from "../workspaceNotice";
 import type { PrintLayerOrientation, ResultMode } from "../workspaceViewTypes";
+import { answerFor } from "./answer";
 import { resultColorScaleFor } from "./colorScale";
 import { knownNaturalFrequencies } from "./naturalFrequencies";
 import type { ResultData } from "./resultSession";
@@ -267,12 +268,17 @@ export function createWorkspaceSelectors() {
     (state: WorkspaceState) => [study(state), project(state)?.customMaterials, modelBodyIds(state), displayModel(state)],
     (current, customMaterials, bodyIds, model) => readinessForStudy(current, customMaterials, { bodyIds, displayModel: model })
   );
+  /** What the last run says of the goal; null for an analysis without one. It reads the results as stored, not re-based. */
+  const answer = createSelector(
+    (state: WorkspaceState) => [project(state), study(state), displayModel(state), resultData(state), sessionOf(state)?.outdatedBy ?? null],
+    (current, active, model, data, outdatedBy) => (current && active && model ? answerFor({ project: current, study: active, displayModel: model, result: data && { ...data, outdatedBy } }) : null)
+  );
   const runningStudy = createSelector((state: WorkspaceState) => [state.run.active?.studyId], (studyId) => (studyId ? { studyId } : null));
   const meshingStudy = createSelector((state: WorkspaceState) => [state.mesh.active?.studyId], (studyId) => (studyId ? { studyId } : null));
   const outline = createSelector(
-    (state: WorkspaceState) => [project(state), displayModel(state), state.document.activeStudyId, modelBodyIds(state), study(state), unitSystem(state), state.results, runningStudy(state), meshingStudy(state), state.run.failure, state.mesh.failure],
-    (current, model, activeStudyId, bodyIds, active, units, results, running, meshing, runFailure, meshFailure) => (current && model
-      ? outlineRows({ project: current, displayModel: model, activeStudyId, bodyIds, geometryProblems: geometryBlockers(current, model, active).flatMap(({ blockers }) => blockers), unitSystem: units, results, running, meshing, runFailure, meshFailure })
+    (state: WorkspaceState) => [project(state), displayModel(state), state.document.activeStudyId, modelBodyIds(state), study(state), unitSystem(state), state.results, runningStudy(state), meshingStudy(state), state.run.failure, state.mesh.failure, answer(state)],
+    (current, model, activeStudyId, bodyIds, active, units, results, running, meshing, runFailure, meshFailure, currentAnswer) => (current && model
+      ? outlineRows({ project: current, displayModel: model, activeStudyId, bodyIds, geometryProblems: geometryBlockers(current, model, active).flatMap(({ blockers }) => blockers), unitSystem: units, results, running, meshing, runFailure, meshFailure, answer: currentAnswer })
       : NO_ROWS)
   );
   const next = createSelector(
@@ -359,7 +365,7 @@ export function createWorkspaceSelectors() {
     frameIndexes, visualFramePosition, visualOrdinalPosition, visibleFields, playbackCacheKey,
     activeResultSelection, resultDisplayEligible, canonicalField, colorScaleKey, colorScale, resolvedProbes, sectionContours, automaticDeformationFactor,
     resultOnPart, quantities, cases, bentShape, showsModes,
-    modelBodyIds, readiness, outline, next, missingRunItems, naturalFrequencies, canRun, canUndo, canRedo, runError, meshError, runProgress, notice,
+    modelBodyIds, readiness, answer, outline, next, missingRunItems, naturalFrequencies, canRun, canUndo, canRedo, runError, meshError, runProgress, notice,
     assignedFaceTints, loadMarkers, holeWallPicking, supportMarkers, printLayerOrientation, meshPreviewSurface
   };
 }

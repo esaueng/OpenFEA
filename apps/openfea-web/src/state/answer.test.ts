@@ -208,7 +208,7 @@ describe("undecided", () => {
   test("a sharp corner with no settled value, with the room the rest has", () => {
     const answer = down({ stress: { corner: 110, rest: 62 } });
     expect(answer).toMatchObject({ kind: "undecided", word: "Undecided", sentence: "Safety factor 4.452 away from the sharp corner, asked 2." });
-    expect(answer.openPoints).toEqual([{ id: "corner", text: expect.stringContaining("grows without limit"), stress: "110 MPa", safetyFactor: "2.509", leftOutWithin: "4 mm", place: { region: "corner", pointMm: [1, 2, 3] }, blocks: true }]);
+    expect(answer.openPoints).toEqual([{ id: "corner", note: expect.stringContaining("grows without limit"), stress: "110 MPa", safetyFactor: "2.509", leftOutWithin: "4 mm", place: { region: "corner", pointMm: [1, 2, 3] }, blocks: true }]);
     expect(answer.reasons[1]).toBe("It misses the goal only above 2.226 times the highest stress of the rest.");
     expect(answer.next).toEqual([{ id: "use_part_with_fillets" }, { id: "accept", point: "corner" }, { id: "check_finer_meshes", caseId: "down" }, { id: "report" }]);
   });
@@ -228,7 +228,7 @@ describe("undecided", () => {
   test("a held edge is open while it rises over 5% and is the highest, and judged when it is not", () => {
     const rising: [number, number, number] = [70, 80, 90];
     const highest = down({ stress: { held_edge: 90, rest: 60 } }, [check("down", [rising, SETTLED], ["held_edge", "rest"])]);
-    expect(highest).toMatchObject({ kind: "undecided", openPoints: [{ id: "held_edge", text: expect.stringContaining("by 11% in the last step") }] });
+    expect(highest).toMatchObject({ kind: "undecided", openPoints: [{ id: "held_edge", note: expect.stringContaining("by 11% in the last step") }] });
     const lower = down({ stress: { held_edge: 29.5, rest: 60 } }, [check("down", [[24, 26.9, 29.5], SETTLED], ["held_edge", "rest"])]);
     expect(lower).toMatchObject({ kind: "yes", openPoints: [] });
     const agreeing = down({ stress: { held_edge: 67.5, rest: 55 } }, [check("down", [[65.4, 66.7, 67.5], [54, 56, 55]], ["held_edge", "rest"])]);

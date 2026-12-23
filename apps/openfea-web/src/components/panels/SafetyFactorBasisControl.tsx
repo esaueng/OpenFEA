@@ -52,7 +52,7 @@ export function SafetyFactorBasisControl({ basis, unitSystem, onChange }: {
   return (
     <>
       <label className="field">
-        <span>Divide by</span>
+        <span>Measured against</span>
         <select
           aria-label="Safety factor basis"
           value={draftStrength}

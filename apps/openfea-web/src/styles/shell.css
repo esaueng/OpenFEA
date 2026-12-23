@@ -177,6 +177,7 @@
 
 .outline-row.todo .outline-row-status,
 .outline-row.problem .outline-row-status,
+.outline-row.undecided .outline-row-status,
 .outline-row.outdated .outline-row-status {
   color: var(--color-warning);
 }

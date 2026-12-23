@@ -30,6 +30,7 @@ const SECTION_KEYWORDS: Record<StepId, string> = {
   connections: "contact tie tied bond glue weld bolt screw friction gap assembly bodies",
   mesh: "element size refine finer local sizing convergence accuracy quality nodes",
   run: "yield yielding plastic nonlinear load steps time step damping modes frequency range",
+  goal: "safety factor allowable requirement limit deflection yield ultimate strength acceptance criteria target",
   results: "stress displacement safety factor probe peak report"
 };
 

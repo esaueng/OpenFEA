@@ -2,7 +2,7 @@
    Panels import from here; they never import each other. */
 import { useEffect, useLayoutEffect } from "react";
 
-import type { Constraint, CustomMaterial, DisplayFace, DisplayModel, Load, LoadCase, LoadCombination, MeshConnection, MeshLocalSize, Project, ResultField, ResultSummary, RunTimingEstimate, RunVariantRef, SafetyFactorBasis, Study, SupportedLoadType, SupportedStudyType } from "@openfea/schema";
+import type { Constraint, CustomMaterial, DisplayFace, DisplayModel, Load, LoadCase, LoadCombination, MeshConnection, MeshLocalSize, Project, ResultField, ResultSummary, RunTimingEstimate, RunVariantRef, SafetyFactorBasis, Study, StudyGoal, SupportedLoadType, SupportedStudyType } from "@openfea/schema";
 import type { ResolvedSafetyFactorBasis } from "../../safetyFactorBasis";
 
 import type { ConnectionType } from "@openfea/study-core";
@@ -22,6 +22,7 @@ import { type SampleAnalysisType, type SampleModelId } from "../../lib/api";
 import type { WasmMeshPhaseProgress } from "../../lib/wasmMeshing";
 import { type ConvergenceProbe } from "../../meshConvergence";
 import type { QualityRemedy } from "../../resultQuality";
+import type { Answer, OpenPointId } from "../../state/answer";
 import type { MeshSizing } from "../../state/meshCommands";
 import type { NamedSelectionManagerActions } from "./NamedSelectionsDialog";
 import type { NaturalFrequencies } from "../../state/naturalFrequencies";
@@ -49,6 +50,11 @@ export interface RightPanelProps {
   safetyFactorBasis?: ResolvedSafetyFactorBasis;
   /** Stores a new basis on the study; results re-base without a re-run. */
   onSafetyFactorBasisChange?: (basis: SafetyFactorBasis) => void;
+  /** What the last run says of the goal of a static stress study; null for the other analyses. */
+  answer?: Answer | null;
+  onGoalChange?: (goal: StudyGoal) => void;
+  onAcceptPoint?: (point: OpenPointId, reason: string) => void;
+  onWithdrawAcceptance?: () => void;
   resultProbes?: ResolvedResultProbe[];
   resultProbeLimitReached?: boolean;
   onRemoveResultProbe?: (probeId: string) => void;
