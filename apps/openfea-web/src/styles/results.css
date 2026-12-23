@@ -470,6 +470,7 @@
   z-index: 1;
   overflow: hidden;
   pointer-events: none;
+  user-select: none;
 }
 
 .view-label {
@@ -489,14 +490,17 @@
   white-space: nowrap;
 }
 
-/* The full text of a shortened label is in its title. */
-.view-label[title] {
-  pointer-events: auto;
+/* The full text of a shortened label is in its title, which touch cannot read: there a drag on the label turns the view. */
+@media (hover: hover) {
+  .view-label[title] {
+    pointer-events: auto;
+  }
 }
 
 /* A label whose place is on the far side. */
 button.view-label {
   cursor: pointer;
+  pointer-events: auto;
 }
 
 button.view-label:hover {
