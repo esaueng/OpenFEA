@@ -1,17 +1,14 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent, type SyntheticEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type SyntheticEvent } from "react";
 import { flushSync } from "react-dom";
 import { ChevronDown, X } from "lucide-react";
-import type { NumberLimits } from "@openfea/study-core";
-import { useFocusTrap } from "../../hooks/useFocusTrap";
-import { formatDeformationFactor, isDeformationFactor, type DeformationScaleMode } from "../../resultDeformation";
+import { formatDeformationFactor } from "../../resultDeformation";
 import { PREVIEW_GEOMETRY_WARNING } from "../../resultProvenance";
-import { REPORT_CAPTURE_BUSY_TITLE, type ResultCase } from "../../state/resultView";
+import { REPORT_CAPTURE_BUSY_TITLE, type ResultCase, type ResultShape } from "../../state/resultView";
 import { shallowEqual } from "../../state/store";
 import { useWorkspace, useWorkspaceState, type Workspace } from "../../state/workspace";
 import type { WorkspaceState } from "../../state/workspaceState";
-import { rangeProgressPercent } from "../panels/results/ResultPanelParts";
-import { SettingNumberField } from "../panels/solver/SettingNumberField";
 import { MenuButton, type PopupMenuItem } from "../ui/PopupMenu";
+import { BentScale } from "./BentScale";
 import "../../styles/results.css";
 
 /** The bar over the part of a study with a result. It says what the colors show, for which load case and how. */
@@ -20,26 +17,30 @@ export function ResultBar() {
   return useWorkspaceState((state) => select.resultFields(state).length > 0) ? <ResultControls /> : null;
 }
 
-/** What gives way in a narrow bar, one step after the other. From the last one on, each step takes a load case out of the bar. */
+/** What gives way in a narrow bar, one step after the other. From the last one on, each step takes a load case out of the bar. Of shapes the first step leaves the number, the second makes one menu. */
 const SHORT_NAMES = 1;
 const TWO_FIGURES = 2;
 const NO_FIGURES = 3;
 const VIEW_MENU = 4;
+/** More shapes than these are always in the menu. */
+const SHAPES_IN_BAR = 6;
 
 function ResultControls() {
   const workspace = useWorkspace();
   const { runs, viewer } = workspace;
-  const { quantities, cases, activeCaseId, unsolvedCase, bentShape, drawnFactor, resultMode, stressComponent, showDeformed, showElementEdges, viewMode, busy, singleKeys } = useWorkspaceState(useMemo(() => barData(workspace), [workspace]), shallowEqual);
+  const { quantities, cases, activeCaseId, unsolvedCase, shapes, modeIndex, bentShape, drawnBent, drawnFactor, resultMode, stressComponent, showElementEdges, viewMode, busy, singleKeys } = useWorkspaceState(useMemo(() => barData(workspace), [workspace]), shallowEqual);
   const [scaleOpen, setScaleOpen] = useState(false);
 
   const quantity = quantities.find((item) => item.resultMode === resultMode && (item.stressComponent ?? stressComponent) === stressComponent) ?? quantities[0];
   const colored = viewMode === "results";
   const shown = colored && quantity ? quantity.label : viewMode === "mesh" ? "Mesh" : "Part";
   const activeCase = unsolvedCase === undefined ? cases.find(({ id }) => id === activeCaseId) ?? cases[0] : undefined;
-  const bent = bentShape === "available" && showDeformed;
-  const scaleLabel = drawnFactor === null ? "Scale" : `× ${formatDeformationFactor(drawnFactor)}`;
+  const activeShape = shapes.find((shape) => shape.modeIndex === modeIndex) ?? shapes[0];
+  const bent = bentShape === "available" && drawnBent;
+  const scaleLabel = `${activeShape ? "Drawn " : ""}${drawnFactor === null ? "Scale" : `× ${formatDeformationFactor(drawnFactor)}`}`;
+  const scaleName = activeShape ? "How far the shape is drawn" : "Scale of the bent shape";
   const lastStep = VIEW_MENU + Math.max(0, cases.length - 1);
-  const { ref, step, keepFocus } = useFittingStep(lastStep, JSON.stringify([shown, cases, activeCaseId, unsolvedCase, bent && scaleLabel]));
+  const { ref, step, keepFocus } = useFittingStep(lastStep, JSON.stringify([shown, cases, activeCaseId, unsolvedCase, shapes, modeIndex, bent && scaleLabel]));
   const { inBar, inMenu } = placedCases(cases, activeCase, cases.length - Math.max(0, step - VIEW_MENU));
   // The scale of the bent shape can outlast the button that opened it.
   useEffect(() => { if (!scaleOpen) keepFocus.restore(); }, [keepFocus, scaleOpen]);
@@ -74,8 +75,8 @@ function ResultControls() {
     run: () => showCase(item.id)
   }));
   const viewItems = (): PopupMenuItem[] => [
-    ...(bentShape ? [{ id: "bent", label: "Bent shape", role: "menuitemcheckbox", checked: bent, shortcut: key("B"), unavailable: bentShape === "blocked" ? PREVIEW_GEOMETRY_WARNING : undefined, run: viewer.toggleDeformed } as const] : []),
-    ...(bent ? [{ id: "scale", label: "Scale of the bent shape", detail: scaleLabel, run: () => setScaleOpen(true) }] : []),
+    ...(bentShape && !activeShape ? [{ id: "bent", label: "Bent shape", role: "menuitemcheckbox", checked: bent, shortcut: key("B"), unavailable: bentShape === "blocked" ? PREVIEW_GEOMETRY_WARNING : undefined, run: viewer.toggleDeformed } as const] : []),
+    ...(bent ? [{ id: "scale", label: scaleName, detail: scaleLabel, run: () => setScaleOpen(true) }] : []),
     { id: "mesh", label: "Mesh", role: "menuitemcheckbox", checked: showElementEdges, shortcut: key("E"), run: viewer.toggleElementEdges }
   ];
   const caseMenu = () => {
@@ -116,9 +117,10 @@ function ResultControls() {
             {inMenu.length ? caseMenu() : null}
           </div>
         ) : null}
+        {activeShape ? <Shapes shapes={shapes} active={activeShape} inMenu={shapes.length > SHAPES_IN_BAR || step >= TWO_FIGURES} short={step >= SHORT_NAMES} disabled={busy} /> : null}
         {colored ? <div className="result-bar-end" role="group" aria-label="How the part is drawn">
           {step >= VIEW_MENU ? (
-            <MenuButton className="result-bar-menu" label="View: bent shape, mesh" menuLabel="View" items={viewItems} disabled={busy}>
+            <MenuButton className="result-bar-menu" label={activeShape ? "View: scale, mesh" : "View: bent shape, mesh"} menuLabel="View" items={viewItems} disabled={busy}>
               <span>View</span>
               <ChevronDown size={14} aria-hidden="true" />
             </MenuButton>
@@ -126,9 +128,9 @@ function ResultControls() {
             <>
               {/* Room for the scale, so that Bent does not fold the switches away when it is pressed. */}
               {bentShape === "available" && !bent ? <span className="result-bar-room" /> : null}
-              {bentShape ? <button type="button" aria-pressed={bent} aria-keyshortcuts={key("B")} title={bentShape === "blocked" ? PREVIEW_GEOMETRY_WARNING : titled("Draw the part as it moves", "B")} disabled={busy || bentShape === "blocked"} onClick={viewer.toggleDeformed}>Bent</button> : null}
+              {bentShape && !activeShape ? <button type="button" aria-pressed={bent} aria-keyshortcuts={key("B")} title={bentShape === "blocked" ? PREVIEW_GEOMETRY_WARNING : titled("Draw the part as it moves", "B")} disabled={busy || bentShape === "blocked"} onClick={viewer.toggleDeformed}>Bent</button> : null}
               {bent ? (
-                <button type="button" className="result-bar-menu" aria-label={`Scale of the bent shape: ${scaleLabel}`} aria-haspopup="dialog" aria-expanded={scaleOpen} title="Scale of the bent shape" disabled={busy} onClick={() => setScaleOpen(true)}>
+                <button type="button" className="result-bar-menu" aria-label={`${scaleName}: ${scaleLabel}`} aria-haspopup="dialog" aria-expanded={scaleOpen} title={scaleName} disabled={busy} onClick={() => setScaleOpen(true)}>
                   <span>{scaleLabel}</span>
                   <ChevronDown size={14} aria-hidden="true" />
                 </button>
@@ -143,6 +145,39 @@ function ResultControls() {
   );
 }
 
+/** What a vibrating or buckling part can be drawn in, each with its frequency or load factor. */
+function Shapes({ shapes, active, inMenu, short, disabled }: { shapes: readonly ResultShape[]; active: ResultShape; inMenu: boolean; short: boolean; disabled: boolean }) {
+  const { viewer } = useWorkspace();
+  const words = ({ number, figure, missed }: ResultShape) => `Shape ${number}, ${figure}${missed ? ", misses the goal" : ""}`;
+  const items = () => shapes.map((shape): PopupMenuItem => ({
+    id: `${shape.modeIndex}`,
+    label: `Shape ${shape.number}`,
+    detail: `${shape.figure}${shape.missed ? ", misses the goal" : ""}`,
+    role: "menuitemradio",
+    checked: shape === active,
+    run: () => viewer.selectMode(shape.modeIndex)
+  }));
+  const cross = (shape: ResultShape) => (shape.missed ? <X className="missed" size={13} aria-hidden="true" /> : null);
+  return (
+    <div className="result-bar-cases" role="group" aria-label="Shape">
+      {inMenu ? (
+        <MenuButton className="result-bar-menu" label={`${words(active)}, ${shapes.length} in all`} menuLabel="Shape" items={items} disabled={disabled}>
+          {cross(active)}
+          <span>Shape {active.number} of {shapes.length}</span>
+          <small>{active.figure}</small>
+          <ChevronDown size={14} aria-hidden="true" />
+        </MenuButton>
+      ) : shapes.map((shape) => (
+        <button key={shape.modeIndex} className={shape.missed ? "missed" : undefined} type="button" aria-pressed={shape === active} aria-label={words(shape)} title={words(shape)} disabled={disabled} onClick={() => viewer.selectMode(shape.modeIndex)}>
+          {cross(shape)}
+          <span>{shape.number}</span>
+          {short && shape !== active ? null : <small>{shape.figure}</small>}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function barData({ select }: Workspace) {
   return (state: WorkspaceState) => ({
     quantities: select.quantities(state),
@@ -150,6 +185,8 @@ function barData({ select }: Workspace) {
     activeCaseId: select.resultData(state)?.activeVariantId,
     /** Its loads stand on the plain part, since the last run has no result for it. */
     unsolvedCase: state.viewer.shownCaseId === null ? undefined : select.shownCase(state)?.name,
+    shapes: select.shapes(state),
+    modeIndex: state.viewer.modeIndex,
     bentShape: select.bentShape(state),
     viewMode: select.viewMode(state),
     busy: state.exports.capturing,
@@ -157,7 +194,7 @@ function barData({ select }: Workspace) {
     drawnFactor: drawnFactorOf(state, select),
     resultMode: state.viewer.resultMode,
     stressComponent: state.viewer.stressComponent,
-    showDeformed: state.viewer.showDeformed,
+    drawnBent: select.drawnBent(state),
     showElementEdges: state.viewer.showElementEdges
   });
 }
@@ -232,62 +269,4 @@ function focusKeeper() {
       (group?.querySelector<HTMLElement>('[aria-pressed="true"]') ?? group?.querySelector("button"))?.focus();
     }
   };
-}
-
-const FACTOR_LIMITS: NumberLimits = { lower: { value: 0, exclusive: true, because: "The view keeps the last valid factor." } };
-
-/** Used until the run's own automatic factor is known. */
-const STARTING_FACTOR = 10;
-
-function BentScale({ onClose }: { onClose: () => void }) {
-  const { select } = useWorkspace();
-  const modeShape = useWorkspaceState(select.showsModes);
-  const ref = useFocusTrap<HTMLDivElement>(true, onClose);
-  return (
-    <>
-      <div className="popup-menu-backdrop" aria-hidden="true" onMouseDown={onClose} />
-      <div ref={ref} className="bent-scale" role="dialog" aria-label="Scale of the bent shape">
-        {modeShape ? <ModeShapeAmplitude /> : <DeformationScale />}
-      </div>
-    </>
-  );
-}
-
-function ModeShapeAmplitude() {
-  const { viewer } = useWorkspace();
-  const amplitude = useWorkspaceState((state) => state.viewer.stressExaggeration);
-  return (
-    <>
-      <label className="field range-field">
-        <span className="range-label"><span>Visualization amplitude</span><strong>× {amplitude.toFixed(1)}</strong></span>
-        <input type="range" min="0.5" max="4" step="0.1" value={amplitude} style={{ "--range-progress": `${rangeProgressPercent(amplitude, 0.5, 4)}%` } as CSSProperties} onChange={(event) => viewer.setViewer({ stressExaggeration: Number(event.currentTarget.value) })} />
-      </label>
-      <p className="panel-copy">Changes the picture only. A mode shape has no size of its own.</p>
-    </>
-  );
-}
-
-function DeformationScale() {
-  const { select, viewer } = useWorkspace();
-  const mode = useWorkspaceState((state) => state.viewer.deformationScaleMode);
-  const automaticFactor = useWorkspaceState(select.automaticDeformationFactor);
-  const choice = typeof mode === "object" ? "factor" : mode;
-  const choose = (deformationScaleMode: DeformationScaleMode) => viewer.setViewer({ deformationScaleMode });
-  const button = (label: string, active: boolean, next: () => DeformationScaleMode) => (
-    <button type="button" className={active ? "active" : ""} aria-pressed={active} onClick={() => { if (!active) choose(next()); }}>{label}</button>
-  );
-  return (
-    <>
-      <div className="segmented">
-        {button("Automatic", choice === "fit", () => "fit")}
-        {button("True scale", choice === "true_scale", () => "true_scale")}
-        {button("Factor", choice === "factor", () => ({ factor: isDeformationFactor(automaticFactor) ? Number(automaticFactor.toPrecision(2)) : STARTING_FACTOR }))}
-      </div>
-      {typeof mode === "object" && (
-        <SettingNumberField label="Times the real movement" unit="×" viewOnly value={mode.factor} limits={FACTOR_LIMITS} step={1} onCommit={(factor = STARTING_FACTOR) => choose({ factor })} />
-      )}
-      {choice === "fit" && <p className="panel-copy">Enlarged until the shape is easy to see. The view shows by how much.</p>}
-      {choice === "true_scale" && <p className="panel-copy">Drawn as far as it really moves, which is often too little to see.</p>}
-    </>
-  );
 }

@@ -3,8 +3,9 @@ import { advancePlaybackTimeline, frameIndexForPlaybackOrdinal, PLAYBACK_ENDPOIN
 import type { ResultPlaybackFrameController, ResultPlaybackFrameSnapshot } from "../workspaceViewTypes";
 import type { WorkspaceRuntime } from "./runtime";
 import type { WorkspaceServices } from "./services";
+import { withPlainView } from "./navigation";
 import { shallowEqual, watch } from "./store";
-import { patchSlice, type PlaybackState } from "./workspaceState";
+import { patchSlice, WORKSPACE_LOG_LIMIT, type PlaybackState } from "./workspaceState";
 
 /** How often the timeline readout moves during playback. The viewer itself is fed every frame. */
 const UI_COMMIT_INTERVAL_MS = 250;
@@ -95,6 +96,16 @@ export function createPlaybackController(runtime: WorkspaceRuntime, services: Pi
     return () => clock.cancel(handle);
   }
 
+  /** How smooth it will play goes to the log, once. */
+  function settleCache(cache: PlaybackState["cache"]): void {
+    const message = playbackCacheLabel(cache);
+    store.update((state) => {
+      const { logs } = state.messages;
+      const settled = patchSlice(state, "playback", { cache });
+      return logs.some((line) => line.message === message) ? settled : patchSlice(settled, "messages", { logs: [{ message, at: Date.now() }, ...logs].slice(0, WORKSPACE_LOG_LIMIT) });
+    });
+  }
+
   function prepareFrames(cacheKey: string): () => void {
     const state = store.getState();
     let cancelled = false;
@@ -110,13 +121,11 @@ export function createPlaybackController(runtime: WorkspaceRuntime, services: Pi
       cacheKey
     }).then((cache) => {
       if (cancelled || cache.cacheKey !== cacheKey) return;
-      patchPlayback({
-        cache: cache.mode === "fallback" || !cache.frames.length
-          ? { status: "fallback", cacheKey, message: "Using live playback for this result size" }
-          : { status: "ready", cacheKey, cache }
-      });
+      settleCache(cache.mode === "fallback" || !cache.frames.length
+        ? { status: "fallback", cacheKey, message: "Using live playback for this result size" }
+        : { status: "ready", cacheKey, cache });
     }).catch(() => {
-      if (!cancelled) patchPlayback({ cache: { status: "error", cacheKey, message: "Using live playback for this browser" } });
+      if (!cancelled) settleCache({ status: "error", cacheKey, message: "Using live playback for this browser" });
     });
     return () => {
       cancelled = true;
@@ -132,7 +141,7 @@ export function createPlaybackController(runtime: WorkspaceRuntime, services: Pi
       if (playing) return patchPlayback({ playing: false });
       restartFrom(position.ordinalPosition);
       // Undeformed, most animations would not visibly move.
-      store.update((state) => patchSlice(patchSlice(state, "viewer", { showDeformed: true }), "playback", { ...position, playing: true }));
+      store.update((state) => patchSlice(patchSlice(withPlainView(state, null), "viewer", { showDeformed: true }), "playback", { ...position, playing: true }));
     },
 
     pause(): void {
@@ -140,7 +149,7 @@ export function createPlaybackController(runtime: WorkspaceRuntime, services: Pi
     },
 
     setPlaying(playing: boolean): void {
-      patchPlayback({ playing });
+      patchPlayback({ playing: playing && select.positions(store.getState()) !== null });
     },
 
     showFrame(frameIndex: number): void {
@@ -186,7 +195,7 @@ export function createPlaybackController(runtime: WorkspaceRuntime, services: Pi
         }),
         watch(
           store,
-          (state) => (state.navigation.activeStep === "results" && select.frameIndexes(state).length > 1 && select.resultFieldsForUi(state).length ? select.playbackCacheKey(state) : null),
+          (state) => (select.positions(state) ? select.playbackCacheKey(state) : null),
           (cacheKey) => {
             if (cacheKey !== null) return prepareFrames(cacheKey);
             patchPlayback({ cache: { status: "idle" } });
@@ -194,7 +203,7 @@ export function createPlaybackController(runtime: WorkspaceRuntime, services: Pi
         ),
         watch(
           store,
-          (state) => (state.playback.playing && state.navigation.activeStep === "results" && select.frameIndexes(state).length > 1 ? state.playback.fps : null),
+          (state) => (state.playback.playing && select.positions(state) ? state.playback.fps : null),
           (fps) => (fps === null ? undefined : runLoop(fps))
         ),
         // While paused, the viewer shows the frame the timeline shows.
@@ -234,7 +243,7 @@ function createFrameChannel(): ResultPlaybackFrameController & { setPackedFrame:
   };
 }
 
-/** The line under the timeline that says how smooth playback can be. */
+/** The line of the log that says how smooth playback can be. */
 export function playbackCacheLabel(cache: PlaybackState["cache"]): string {
   switch (cache.status) {
     case "idle": return "";

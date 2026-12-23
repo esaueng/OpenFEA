@@ -1,26 +1,20 @@
-import { isBucklingResultSummary, isModalResultSummary, isThermalResultSummary } from "@openfea/schema";
-import type { DisplayModel, Project, ResultSummary, Study } from "@openfea/schema";
+import type { DisplayModel, Project, Study } from "@openfea/schema";
 import { resolveMaterial } from "@openfea/materials";
 import { solvedColumns } from "@openfea/study-core";
 import { convergenceRecordForCase } from "../meshConvergence";
-import { formatPercent } from "../meshConvergenceAnalysis";
 import { formatSolveTimeRange, solveTimeEstimateForStudy } from "../lib/runTimeEstimate";
-import { assessBuckling, assessStructuralResult } from "../resultAssessment";
 import { dimensionValuesForDisplayModel, sizeLabel, unusualSizeWarning } from "../modelDimensions";
-import { resultTierChip } from "../resultProvenance";
-import { assessResultQuality, conditionalAssessment } from "../resultQuality";
-import type { ResolvedSafetyFactorBasis } from "../safetyFactorBasis";
 import { lowerFirst } from "../textCase";
-import { formatResultMetric, formatResultNumber, type UnitSystem } from "../unitDisplay";
-import { outdatedSentence, type Answer, type AnswerKind } from "./answer";
+import type { UnitSystem } from "../unitDisplay";
+import { outdatedSentence, type AnswerKind } from "./answer";
 import type { StripAction } from "./answerActions";
+import { isAnalysisAnswer, type StudyAnswer } from "./answerRule";
 import type { Gap } from "./gaps";
-import { goalText } from "./outline";
+import { goalOf, goalText, isStartingGoal } from "./goals";
 import { USUAL_MATERIALS } from "./materialCommands";
 import { studyById } from "./projectDocument";
 import type { ResultSession } from "./resultSession";
-import type { StepId } from "./steps";
-import type { ImportState, MeshState, RunState, SetupState, StudyFailure } from "./workspaceState";
+import type { ImportState, MeshState, RunState, SetupState, StudyFailure, WorkspaceState } from "./workspaceState";
 
 export type StripSign = "met" | "probable" | "undecided" | "missed" | "problem" | "outdated" | "question";
 
@@ -48,13 +42,12 @@ export interface StripInput {
   setup: SetupState;
   /** Whose supports and loads this study could use. */
   takeOver: Study | null;
-  run: Pick<RunState, "active" | "progress" | "phase" | "timing" | "failure">;
+  run: Pick<RunState, "active" | "progress" | "phase" | "timing" | "failure" | "stoppedStudyId">;
   mesh: MeshState;
   session: ResultSession | null;
-  /** The shown summary in the project's units and on the study's safety factor basis. */
-  summary: ResultSummary | null;
-  basis: ResolvedSafetyFactorBasis;
-  answer: Answer | null;
+  answer: StudyAnswer | null;
+  /** While the rule for this result is not there yet. */
+  awaitedRule: WorkspaceState["answerRule"] | null;
   /** Whether the part shows its result, and not only itself. */
   isOnResult: boolean;
 }
@@ -65,27 +58,48 @@ const STOP: StripAction[] = [{ id: "stop" }];
 
 /** The one line about the open study: what is going on, what is missing, or what the last run says. */
 export function answerStrip(input: StripInput): Strip {
-  const { session, gaps } = input;
+  const { session, gaps, study, run, awaitedRule } = input;
   const beforeAnswer = workInProgress(input) ?? failureStrip(input) ?? sizeStrip(input);
   if (beforeAnswer) return beforeAnswer;
   // Results that are not read yet say nothing any more once the study has changed.
   if (session && !session.data && !session.outdatedBy) {
     return session.readError === undefined
-      ? { sentence: "Opening the stored results.", actions: [] }
+      ? OPENING
       : { sign: "problem", word: "The stored results could not be opened", reason: session.readError, actions: [{ id: "run_again" }] };
   }
   const isShown = Boolean(session?.data);
   if (gaps.length && (!isShown || session?.outdatedBy)) return gapStrip(input, isShown);
+  if (run.stoppedStudyId === study.id) return stoppedStrip(input);
   if (!isShown) return readyStrip(input);
+  if (awaitedRule) return awaitedRule.failed ? RULE_MISSING : OPENING;
   const statement = resultStatement(input);
   return session?.outdatedBy && !input.isOnResult ? { ...statement, sentence: session.outdatedBy } : statement;
 }
 
+const OPENING: Strip = { sentence: "Opening the stored results.", actions: [] };
+const RULE_MISSING: Strip = { sign: "problem", word: "The answer could not be loaded", reason: "Reload the page to try again. The results are kept.", actions: [] };
+
 /** What the shown result says. The strip, the report and the offline viewer all state it from here. */
-export function resultStatement(input: Pick<StripInput, "project" | "study" | "displayModel" | "session" | "summary" | "basis" | "answer">): Strip {
-  if (!input.answer) return analysisStatement(input);
-  const { kind, word, sentence, reasons, next } = input.answer;
-  return { sign: SIGNS[kind], word: kind === "figures" ? undefined : word, sentence, reason: reasons[0], actions: next };
+export function resultStatement({ answer }: Pick<StripInput, "answer">): Strip {
+  if (!answer) return { sentence: "This result does not belong to this analysis.", actions: [{ id: "run_again" }] };
+  const { kind, word, sentence } = answer;
+  const isUnasked = kind === "figures";
+  const said = { sign: SIGNS[kind], word: isUnasked ? undefined : word };
+  if (!isAnalysisAnswer(answer)) return { ...said, sentence, reason: answer.reasons[0], actions: answer.next };
+  const isOver = kind === "outdated" || kind === "about";
+  return {
+    ...said,
+    sentence: kind === "outdated" ? outdatedSentence(sentence) : sentence,
+    reason: (isUnasked ? [answer.line, "Nothing is asked of it yet."] : [answer.line]).filter(Boolean).join(" ") || undefined,
+    actions: [...answer.buttons.map(({ action, label }) => ({ ...action, label })), ...(isOver ? [] : [{ id: "report" as const }])]
+  };
+}
+
+/** The study keeps the results it had, so the stop says which those are. */
+function stoppedStrip({ session, answer }: StripInput): Strip {
+  const shown = !session?.data || !answer ? undefined
+    : answer.kind === "outdated" ? "Still shown is the run before the last change." : `Still shown is the run before it: ${statementText(resultStatement({ answer }))}`;
+  return { word: "Stopped", sentence: "Nothing of the stopped run was kept.", reason: shown, actions: [{ id: "run_again" }] };
 }
 
 /** Word and sentence in one line, where the two do not stand apart. */
@@ -182,7 +196,7 @@ export function closingAction({ missing, entry, caseId, step }: Gap, { findings 
   return entry ? { id: "open_entry", entry, lacksFace: missing === "face" } : { id: "go_to", step };
 }
 
-function readyStrip({ study, displayModel, project, answer, setup: { isChecking, findings } }: StripInput): Strip {
+function readyStrip({ study, displayModel, project, setup: { isChecking, findings } }: StripInput): Strip {
   const actions: StripAction[] = [{ id: "run" }];
   if (isChecking) return { sentence: "Checking what holds the part.", actions };
   const nodes = study.meshSettings.summary?.nodes;
@@ -191,52 +205,15 @@ function readyStrip({ study, displayModel, project, answer, setup: { isChecking,
   return {
     word: "Ready to run",
     sentence: nodes && estimate ? `${nodes.toLocaleString()} nodes, ${formatSolveTimeRange(estimate)}.` : "The mesh is made first.",
-    reason: movement ? `${movement.title} ${movement.detail}` : answer ? goalReason(answer, project.unitSystem) : undefined,
+    reason: movement ? `${movement.title} ${movement.detail}` : goalReason(study, project.unitSystem),
     actions
   };
 }
 
-function goalReason({ goal, isStartingGoal }: Answer, unitSystem: UnitSystem): string {
-  const asked = goalText(goal, unitSystem);
+function goalReason(study: Study, unitSystem: UnitSystem): string {
+  const asked = goalText(goalOf(study), unitSystem);
   if (!asked) return "Nothing is asked of the part, so the results give figures only.";
-  return `Goal: ${lowerFirst(asked)}${isStartingGoal ? ", until you set your own" : ""}.`;
-}
-
-/** What the analyses without a goal say. */
-function analysisStatement(input: Parameters<typeof resultStatement>[0]): Strip {
-  const { summary, session } = input;
-  if (session?.outdatedBy) return { sign: "outdated", word: "Outdated", sentence: outdatedSentence(session.outdatedBy), actions: [{ id: "run_again" }] };
-  if (!summary) return { sentence: "This result has no figures.", actions: [{ id: "run_again" }] };
-  const { variantRefs = [], activeVariantId } = session?.data ?? {};
-  const variant = variantRefs.length > 1 ? variantRefs.find(({ id }) => id === activeVariantId) : undefined;
-  const chip = resultTierChip(summary.provenance);
-  const { title, message } = analysisAnswer(input, summary);
-  return {
-    word: chip.tone === "computed" ? undefined : chip.label,
-    sentence: `${variant ? `${variant.name}: ` : ""}${title}.`,
-    reason: message,
-    actions: chip.tone === "approximation" ? [{ id: "run" }] : [{ id: "report" }, { id: "use_finer_mesh" }]
-  };
-}
-
-function analysisAnswer({ project, study, displayModel, basis }: Parameters<typeof resultStatement>[0], summary: ResultSummary): { title: string; message: string } {
-  if (isModalResultSummary(summary)) {
-    const { modes: [first], convergedModeCount, requestedModeCount } = summary;
-    return { title: first ? `First natural frequency ${formatResultMetric(first.frequencyHz, "Hz")}` : "No natural frequency found", message: `${convergedModeCount} of ${requestedModeCount} requested modes converged.` };
-  }
-  if (isThermalResultSummary(summary)) {
-    const { minTemperature, maxTemperature, temperatureUnits, maxHeatFlux, heatFluxUnits, energyBalanceRelativeError } = summary;
-    return {
-      title: `Temperature from ${formatResultMetric(minTemperature, temperatureUnits)} to ${formatResultMetric(maxTemperature, temperatureUnits)}`,
-      message: `Heat flux up to ${formatResultMetric(maxHeatFlux, heatFluxUnits)}. Heat in and heat out differ by ${formatPercent(energyBalanceRelativeError)}.`
-    };
-  }
-  const quality = assessResultQuality({ summary, study, displayModel, unitSystem: project.unitSystem });
-  if (isBucklingResultSummary(summary)) return conditionalAssessment(assessBuckling(summary), quality);
-  const { title } = conditionalAssessment(assessStructuralResult(summary, basis.strength), quality);
-  const { maxStress, maxStressUnits, maxDisplacement, maxDisplacementUnits, safetyFactor } = summary;
-  const figures = [`Stress up to ${formatResultMetric(maxStress, maxStressUnits)}`, `movement up to ${formatResultMetric(maxDisplacement, maxDisplacementUnits)}`, ...(safetyFactor > 0 ? [`safety factor ${formatResultNumber(safetyFactor)}`] : [])];
-  return { title, message: `${figures.join(", ")}.` };
+  return `Goal: ${lowerFirst(asked)}${isStartingGoal(study) ? ", until you set your own" : ""}.`;
 }
 
 /**

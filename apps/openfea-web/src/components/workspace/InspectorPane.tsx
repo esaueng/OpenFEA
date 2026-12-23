@@ -3,7 +3,6 @@ import type { DisplayModel, Project, Study } from "@openfea/schema";
 import { bodyIdForFace } from "../../modelBodies";
 import { isStructuralStudy } from "../../safetyFactorBasis";
 import { doAnswerAction, showPlace } from "../../state/answerActions";
-import { playbackCacheLabel } from "../../state/playbackController";
 import { shallowEqual } from "../../state/store";
 import { useWorkspace, useWorkspaceState, type Workspace } from "../../state/workspace";
 import { isSolverRunning, sessionOf, studyOf, type WorkspaceState } from "../../state/workspaceState";
@@ -25,7 +24,7 @@ export function InspectorPane({ project, displayModel, study }: { project: Proje
 
 function panelData({ select }: Workspace): (state: WorkspaceState) => Omit<PanelData, "project" | "displayModel" | "study"> {
   return (state) => {
-    const { navigation, viewer, drafts, exports, selection, playback, run, mesh } = state;
+    const { navigation, viewer, drafts, exports, selection, run, mesh } = state;
     const eligible = select.resultDisplayEligible(state);
     const outdated = Boolean(select.resultsOutdatedBy(state));
     const data = select.resultData(state);
@@ -40,7 +39,7 @@ function panelData({ select }: Workspace): (state: WorkspaceState) => Omit<Panel
       resultSummary: eligible ? select.resultSummaryForUi(state) : null,
       resultFields: eligible ? select.resultFieldsForUi(state) : NO_FIELDS,
       resultsOutdated: outdated,
-      resultControlsBusy: exports.capturing,
+      resultsNote: olderRunNote(state, outdated),
       answer: select.answer(state),
       answerActions: select.panelActions(state),
       gaps: select.gaps(state),
@@ -81,22 +80,21 @@ function panelData({ select }: Workspace): (state: WorkspaceState) => Omit<Panel
       convergenceProgress: mesh.convergence?.progress ?? "",
       canCancelSimulation: isSolverRunning(state),
       resultsPending: state.run.active?.studyId === state.document.activeStudyId,
-      naturalFrequencies: select.naturalFrequencies(state),
-      resultFrameIndex: playback.frameIndex,
-      resultFramePosition: select.visualFramePosition(state),
-      resultFrameOrdinalPosition: select.visualOrdinalPosition(state),
-      resultPlaybackPlaying: playback.playing,
-      resultPlaybackFps: playback.fps,
-      resultPlaybackReverseLoop: playback.reverseLoop,
-      resultPlaybackCacheLabel: playbackCacheLabel(playback.cache)
+      naturalFrequencies: select.naturalFrequencies(state)
     };
   };
+}
+
+function olderRunNote({ run, document: { activeStudyId } }: WorkspaceState, isOutdated: boolean): string | undefined {
+  if (run.active && run.active.studyId === activeStudyId) return "These are the figures of the run before. The new ones replace them when it is done.";
+  if (run.stoppedStudyId && run.stoppedStudyId === activeStudyId) return "These are the figures of the run before the stopped one.";
+  return isOutdated ? "These are the figures of the run before the change." : undefined;
 }
 
 const NO_FIELDS: NonNullable<RightPanelProps["resultFields"]> = [];
 
 function panelHandlers(workspace: Workspace): Omit<PanelHandlers, "onSampleModelChange" | "onSampleAnalysisTypeChange"> {
-  const { documents, selection, viewer, meshes, playback, exports, projects } = workspace;
+  const { documents, selection, viewer, meshes, exports, projects } = workspace;
   /** What was asked for first is made on the face that is chosen in its list. */
   function pickForNext(pick: () => void): void {
     pick();
@@ -140,7 +138,6 @@ function panelHandlers(workspace: Workspace): Omit<PanelHandlers, "onSampleModel
     onShowMesh: (show) => viewer.setPlainView(show ? "mesh" : null),
     onSectionPlaneChange: (sectionPlane) => viewer.setViewer({ sectionPlane }),
     onHighlightBody: (highlightedBodyId) => viewer.setViewer({ highlightedBodyId }),
-    onSelectedModeIndexChange: viewer.selectMode,
     onToggleDimensions: viewer.toggleDimensions,
     onRemoveResultProbe: viewer.removeProbe,
     onClearResultProbes: viewer.clearProbes,
@@ -149,11 +146,6 @@ function panelHandlers(workspace: Workspace): Omit<PanelHandlers, "onSampleModel
     onCancelMesh: meshes.cancel,
     onRunMeshConvergence: (caseId) => void meshes.runConvergence(caseId),
     onCancelMeshConvergence: meshes.cancelConvergence,
-
-    onResultFrameChange: playback.showFrame,
-    onResultPlaybackToggle: playback.toggle,
-    onResultPlaybackFpsChange: playback.setFps,
-    onResultPlaybackReverseLoopChange: playback.setReverseLoop,
 
     onGenerateReport: exports.generateReport,
     onExportResultPng: exports.exportPng,

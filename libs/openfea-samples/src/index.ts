@@ -39,7 +39,7 @@ export const bracketDemoProject: Project = {
     {
       id: "study-bracket-static",
       projectId: "project-bracket-demo",
-      name: "Static Stress",
+      name: "Static stress",
       type: "static_stress",
       geometryScope: [{ bodyId: "body-bracket", entityType: "body", entityId: "body-bracket", label: "Bracket" }],
       materialAssignments: [

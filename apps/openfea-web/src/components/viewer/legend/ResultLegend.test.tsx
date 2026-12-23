@@ -51,6 +51,14 @@ describe("result legend", () => {
     expect(html).not.toMatch(/class="legend-basis"/);
   });
 
+  test("says of a shape that only the shape is known, and of which analysis it is", () => {
+    const shape: ResultField = { ...stressField, type: "mode_shape", location: "node", values: [0, 1], min: 0, max: 1, units: "normalized" };
+    const html = markup({ resultMode: "mode_shape", resultFields: [{ ...shape, frequencyHz: 80 }], deformationLabel: "Drawn × 1.8" });
+    for (const words of ["Vibration shape", "share of the largest", "Drawn × 1.8", "Only the shape is known, not how far it moves."]) expect(html).toContain(words);
+    expect(markup({ resultMode: "mode_shape", resultFields: [{ ...shape, loadFactor: 2 }] })).toContain("Buckling shape");
+    expect(markup({ flat: true, resultMode: "mode_shape", resultFields: [shape] })).toContain("Shape only, no size");
+  });
+
   test("states the safety-factor basis beside the limit mark", () => {
     const field: ResultField = { ...stressField, type: "safety_factor", units: "", min: 0.5, max: 9 };
     const html = markup({ resultMode: "safety_factor", resultFields: [field], safetyFactorBasis: { shortLabel: "ultimate, von Mises", limitNote: "below it the part breaks" } });
@@ -76,7 +84,7 @@ describe("legend wording", () => {
     expect(legendDeformationLabel({ vectorScale: 0.2, factor: 200, capped: false }, "stress", 1)).toBe("Deformation: x200 (exaggerated)");
     expect(legendDeformationLabel({ vectorScale: 0.0005, factor: 0.5, capped: false }, "stress", 1)).toBe("Deformation: x0.5 (reduced)");
     expect(legendDeformationLabel({ vectorScale: 0.001, factor: 1, capped: false }, "stress", 1)).toBe("Deformation: true scale (1:1)");
-    expect(legendDeformationLabel({ vectorScale: 0.04, factor: null, capped: false }, "mode_shape", 1.5)).toBe("Mode shape: x1.5 emphasis (relative amplitude)");
+    expect(legendDeformationLabel({ vectorScale: 0.04, factor: null, capped: false }, "mode_shape", 1.5)).toBe("Drawn × 1.5");
     expect(legendDeformationLabel({ vectorScale: 0.04, factor: null, capped: false }, "stress", 1)).toBe("Deformed shape, scale unknown");
   });
 

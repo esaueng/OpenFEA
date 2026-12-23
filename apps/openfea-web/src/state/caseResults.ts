@@ -4,7 +4,9 @@ import { columnOfResult, loadColumns, solvedColumns } from "@openfea/study-core"
 import { isMovementRelative, structuralHeadlineLabels } from "../resultHeadlineLabels";
 import { resultTierChip } from "../resultProvenance";
 import { formatDisplayNumber, formatResultNumber, formatStress, forceForUnits, lengthForUnits, stressForUnits } from "../unitDisplay";
-import { answerFor, factorText, goalResult, judgedPlaceText, movementMm, type Answer, type AnswerPlace, type GoalResult } from "./answer";
+import { answerFor, factorText, goalResult, judgedPlaceText, movementMm, type AnswerPlace, type GoalResult } from "./answer";
+import { isAnalysisAnswer, judgedByRule, staticAnswerOf, type StudyAnswer } from "./answerRule";
+import type { GoalKey } from "./goals";
 import type { ResultData } from "./resultSession";
 import type { ResultCase, ResultQuantity } from "./resultView";
 
@@ -44,8 +46,8 @@ interface CaseResultsInput {
   displayModel: DisplayModel;
   data: ResultData;
   outdatedBy: string | null;
-  /** Of these results; null for an analysis that is held against no goal. */
-  answer: Answer | null;
+  /** Of these results; null where there is none. */
+  answer: StudyAnswer | null;
   basisFactor: number;
   cases: readonly ResultCase[];
 }
@@ -53,7 +55,12 @@ interface CaseResultsInput {
 /** What is left of loads that cancel, in proportion to the forces of the study, comes from rounding in the solver. */
 const ROUNDING = 1e-6;
 
+const GOAL_KEYS: Record<GoalResult["quantity"], GoalKey> = { safety_factor: "safetyFactor", movement: "maxDisplacementMm" };
+
 export function caseResultsFor({ project, study, displayModel, data, outdatedBy, answer, basisFactor, cases }: CaseResultsInput): CaseResults | null {
+  const analysis = answer && isAnalysisAnswer(answer) ? answer : null;
+  // Figures of a state the part cannot be in stand nowhere else either.
+  if (analysis?.figuresAreUnreal) return null;
   const { unitSystem } = project;
   const columns = loadColumns(study);
   const variants = data.variants.filter(({ kind }) => kind !== "envelope");
@@ -68,18 +75,23 @@ export function caseResultsFor({ project, study, displayModel, data, outdatedBy,
   if (!first) return null;
 
   // An outdated answer no longer says where the stress was judged.
-  const said = outdatedBy ? answerFor({ project, study, displayModel, result: { ...data, outdatedBy: null } }) : answer;
+  const said = judgedByRule(study, { data }) ? null : outdatedBy ? answerFor({ project, study, displayModel, result: { ...data, outdatedBy: null } }) : staticAnswerOf(answer);
+  const asked = (said ?? analysis)?.goal ?? {};
   const isSeveral = variants.length > 1;
   const judgedOf = ({ variantId }: { variantId?: string }) => said?.cases.find((item) => !isSeveral || item.variantId === variantId);
+  const isMissedBy = (item: (typeof solved)[number], quantity: GoalResult["quantity"]) => {
+    const goal = analysis?.goals.find(({ key }) => key === GOAL_KEYS[quantity]);
+    return (goal ? (goal.cases.find(({ variantId }) => variantId === item.variantId) ?? goal).state : judgedOf(item)?.goals[quantity]) === "missed";
+  };
   const lengthText = (mm: number) => formatDisplayNumber(lengthForUnits(mm, "mm", unitSystem).value);
   const goalText = (quantity: GoalResult["quantity"], value: number) => {
-    const limit = said && (quantity === "safety_factor" ? said.goal.safetyFactor : said.goal.maxDisplacementMm);
+    const limit = asked[GOAL_KEYS[quantity]];
     const textOf = quantity === "safety_factor" ? factorText : lengthText;
-    return limit === undefined || limit === null ? textOf(value) : goalResult(quantity, value, limit, textOf, {}).found;
+    return limit === undefined ? textOf(value) : goalResult(quantity, value, limit as number, textOf, {}).found;
   };
   const figures = (of: (item: (typeof solved)[number]) => { text: string | undefined; goal?: GoalResult["quantity"]; place?: AnswerPlace }) => new Map(solved.map((item): [string, CaseFigure] => {
     const { text, goal, place } = of(item);
-    const isMissed = !outdatedBy && goal !== undefined && judgedOf(item)?.goals[goal] === "missed";
+    const isMissed = !outdatedBy && goal !== undefined && isMissedBy(item, goal);
     return [item.columnId, { text, isMissed, ...(text !== undefined && place ? { place: { ...place, variantId: item.variantId } } : {}) }];
   }));
 
@@ -90,7 +102,7 @@ export function caseResultsFor({ project, study, displayModel, data, outdatedBy,
     ? { safety_factor: headlines.safetyFactor, stress: headlines.stress, movement: headlines.displacement, reaction: headlines.reactionForce }
     : { safety_factor: "Safety factor", stress: said?.cases.length ? "Highest judged stress" : headlines.stress, movement: "Largest movement", reaction: "Force at the supports" };
   const away = said ? judgedPlaceText(said.openPoints) : "";
-  const { safetyFactor: askedFactor, maxDisplacementMm } = said?.goal ?? {};
+  const { safetyFactor: askedFactor, maxDisplacementMm } = asked;
   const note = (...parts: Array<string | false | undefined>) => parts.filter(Boolean).join(", ");
   const largestForce = Math.max(...solved.map(({ summary: { reactionForce, loadSummary } }) => Math.max(reactionForce, loadSummary?.appliedLoadMagnitude ?? 0)));
   const factorOf = ({ safetyFactor }: StructuralResultSummary) => (safetyFactor > 0 ? safetyFactor * basisFactor : undefined);

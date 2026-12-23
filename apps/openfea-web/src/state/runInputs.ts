@@ -133,7 +133,7 @@ function loadInputs(load: Load): Load {
 }
 
 function solverInputs(study: Study): Record<string, unknown> {
-  const { createdAt: _createdAt, ...settings } = study.solverSettings as Record<string, unknown>;
+  const { createdAt: _createdAt, dampingMeasured: _dampingMeasured, ...settings } = study.solverSettings as Record<string, unknown>;
   return settings;
 }
 

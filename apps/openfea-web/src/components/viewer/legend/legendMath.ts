@@ -89,13 +89,16 @@ export function resultLegendBasis(surfaceAveraged: boolean, field: Pick<ResultFi
   return `${basis}: ${formatResultValue(field.min)} to ${formatResultValue(field.max)}`;
 }
 
+/** What the solver calls the unit of a shape, whose largest value is 1. */
+export const NORMALIZED = "normalized";
+
 export function resultLegendFallbackUnit(resultMode: ResultMode, unitSystem: UnitSystem): string {
   if (resultMode === "stress" || resultMode === "contact_pressure") return stressForUnits(0, "MPa", unitSystem).units;
   if (resultMode === "displacement") return lengthForUnits(0, "mm", unitSystem).units;
   if (resultMode === "velocity") return lengthForUnits(0, "mm/s", unitSystem).units;
   if (resultMode === "acceleration") return lengthForUnits(0, "mm/s^2", unitSystem).units;
   if (resultMode === "plastic_strain") return "%";
-  if (resultMode === "mode_shape") return "normalized";
+  if (resultMode === "mode_shape") return NORMALIZED;
   if (resultMode === "temperature") return unitSystem === "US" ? "°F" : "°C";
   if (resultMode === "heat_flux") return unitSystem === "US" ? "BTU/(h·ft²)" : "W/m²";
   return "";
@@ -151,7 +154,7 @@ export function legendMeshStats(meshSummary: MeshSummary | undefined) {
 /** What the drawn shape is multiplied by, or null when it is undeformed. */
 export function legendDeformationLabel(deformation: SurfaceDeformation, resultMode: ResultMode, emphasis: number): string | null {
   if (deformation.vectorScale <= 0) return null;
-  if (resultMode === "mode_shape") return `Mode shape: x${formatDeformationFactor(emphasis)} emphasis (relative amplitude)`;
+  if (resultMode === "mode_shape") return `Drawn × ${formatDeformationFactor(emphasis)}`;
   const { factor } = deformation;
   if (factor === null) return "Deformed shape, scale unknown";
   if (factor === 1) return "Deformation: true scale (1:1)";

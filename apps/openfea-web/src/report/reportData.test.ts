@@ -11,9 +11,11 @@ import { bucklingSummary, harmonicSummary, nonlinearSummary } from "../newAnalys
 import { resolveResultColorScale } from "../resultColorScale";
 import { formatDeformationFactor, resolvedDeformation } from "../resultDeformation";
 import { TET4_BENDING_LOCKING_NOTE } from "../runAdvisories";
-import { YIELD_SAFETY_FACTOR_BASIS, rebaseSafetyFactorSummary, resolveSafetyFactorBasis } from "../safetyFactorBasis";
+import { rebaseSafetyFactorSummary, resolveSafetyFactorBasis } from "../safetyFactorBasis";
 import { answerFor } from "../state/answer";
 import { resultStatement } from "../state/answerStrip";
+import { askRun, setupOf, summaryOf } from "../state/analysisAnswers.testSupport";
+import { studyAnswerOf } from "../state/testSupport";
 import { setupFingerprint } from "../state/runInputs";
 import { resultSummaryForUnits } from "../unitDisplay";
 
@@ -48,14 +50,14 @@ function report(overrides: Partial<Parameters<typeof buildReportData>[0]> = {}) 
   const project: Project = { ...bracketDemoProject, studies: bracketDemoProject.studies.map((study) => ({ ...study })) };
   const study = project.studies[0]!;
   const solved = { project, study, displayModel: bracketDisplayModel, resultSummary: productionSummary, ...overrides };
-  const answer = overrides.answer ?? (solved.displayModel && answerFor({ ...solved, displayModel: solved.displayModel, result: { summary: solved.resultSummary, variants: [], outdatedBy: null } }));
+  const answer = overrides.answer ?? (solved.displayModel && studyAnswerOf({ ...solved, displayModel: solved.displayModel, result: { summary: solved.resultSummary, runId: "run", fields: [], variants: [], variantRefs: [], activeVariantId: "", outdatedBy: null } }));
   return buildReportData({
     project,
     study,
     displayModel: bracketDisplayModel,
     resultSummary: productionSummary,
     answer,
-    statement: resultStatement({ ...solved, displayModel: solved.displayModel ?? bracketDisplayModel, session: null, summary: solved.resultSummary, basis: overrides.safetyFactorBasis ?? YIELD_SAFETY_FACTOR_BASIS, answer }),
+    statement: resultStatement({ answer: answer || null }),
     resultFields: fields,
     solverMeshSummary: null,
     runTiming: { elapsedMs: 1234 },
@@ -693,7 +695,7 @@ describe("buildReportData", () => {
       }
     });
 
-    expect(data.title).toBe("Dynamic structural simulation report");
+    expect(data.title).toBe("Load over time report");
     expect(data.solver).toContainEqual({ label: "Time step", value: "0.005 s" });
     expect(data.keyResults[0]).toEqual({ label: "Peak von Mises stress over time", value: "142 MPa" });
     expect(data.keyResults.at(-1)?.label).toBe("Reaction force, final frame");
@@ -942,10 +944,9 @@ describe("a run with several load cases", () => {
     expect(trustOf).toBe("The values are those of Down and wind.");
   });
 
-  test("names the case with the lowest safety factor where an analysis has no goal", () => {
-    const { cases, statement } = report({ ...ofBoth, study: { ...study, type: "dynamic_structural", solverSettings: { startTime: 0, endTime: 0.1, timeStep: 0.005, outputInterval: 0.01, dampingRatio: 0.02, integrationMethod: "newmark_average_acceleration" } } as Study, answer: null, variant: down, resultSummary: solved[0]!.summary, cases: solved });
+  test("names the case with the lowest safety factor where nothing is held against a goal", () => {
+    const { cases } = report({ ...ofBoth, study: { ...study, type: "dynamic_structural", solverSettings: { startTime: 0, endTime: 0.1, timeStep: 0.005, outputInterval: 0.01, dampingRatio: 0.02, integrationMethod: "newmark_average_acceleration" } } as Study, answer: null, variant: down, resultSummary: solved[0]!.summary, cases: solved });
     expect(cases!.rows.map(([name]) => name)).toEqual(["Down\nShown in the figures", "Wind", "Down and wind\nLowest safety factor"]);
-    expect(statement.reasons).toContain("Down and wind has a lower safety factor, 1.26. See the load cases compared.");
   });
 
   test("a combination has the checks with finer meshes of all its cases in one table", () => {
@@ -1095,10 +1096,7 @@ describe("safety factor basis in the report (plan 036 R3.4)", () => {
     // The answer reads the stored summary, which is on the solver's yield basis.
     const answer = answerFor({ project: bracketDemoProject, study, displayModel: bracketDisplayModel, result: { summary: productionSummary, variants: [], outdatedBy: null } });
     expect(report({ study, answer }).statement).toMatchObject({ word: "Undecided", sentence: "Safety factor 0.9, asked 2." });
-    // The other analyses are held against the strength alone.
     const response = report({ study: { ...study, type: "harmonic_response", solverSettings: { minimumFrequency: 0, maximumFrequency: 600, dampingRatio: 0.02, frequencyCount: 120 } } as Study, resultSummary: rebaseSafetyFactorSummary(productionSummary, basis.factor), safetyFactorBasis: basis });
-    expect(response.statement.sentence).toBe("Exceeds allowable stress.");
-    expect(response.statement.reasons[0]).toContain("safety factor 0.9");
     expect(response.loadCapacityNote).toContain("against the allowable stress");
   });
 
@@ -1117,8 +1115,9 @@ describe("report sections of the newer analyses", () => {
   test("buckling reports load factors, the solution they multiply and what the method leaves out", () => {
     const study: Study = { ...base, type: "linear_buckling", solverSettings: { modeCount: 2 } };
     const data = report({ study, resultSummary: bucklingSummary, resultFields: [], captures: {} });
-    expect(data.title).toBe("Linear buckling report");
-    expect(data.statement.reasons[0]).toContain("buckles at 4.2 times");
+    expect(data.title).toBe("Buckling report");
+    expect(data.statement.reasons[0]).toContain("yields at 3.5 times the load");
+    expect(data.statement).toMatchObject({ word: "Undecided", sentence: "Buckles at 4.2 times the load, asked 3." });
     expect(rows(data)).toEqual(expect.arrayContaining([
       "Lowest buckling load factor: 4.2",
       "Load factor at yield: 3.5",
@@ -1127,13 +1126,13 @@ describe("report sections of the newer analyses", () => {
     // A page has them, not only the key results of the file for the browser.
     expect(data.results).toContainEqual({ label: "Load factor at yield", value: "3.5" });
     expect(data.analysisTables?.[0]?.table.rows).toEqual([["1", "4.2", "2.0e-9"], ["2", "9.6", "4.0e-9"]]);
-    expect(data.footerDisclaimer).toContain("real parts buckle at a lower load");
+    expect(data.resultQuality.rows).toContainEqual(["Perfect shape", "Assumed", "Assumed", expect.stringContaining("it buckles earlier")]);
   });
 
   test("a frequency response is drawn, tabulated at its resonances and gives no load capacity", () => {
     const study: Study = { ...base, type: "harmonic_response", solverSettings: { minimumFrequency: 0, maximumFrequency: 600, dampingRatio: 0.02, frequencyCount: 120 } };
     const data = report({ study, resultSummary: harmonicSummary });
-    expect(data.title).toBe("Frequency response simulation report");
+    expect(data.title).toBe("Frequency response report");
     expect(data.charts).toHaveLength(1);
     expect(data.charts![0]!.peakLabel).toContain("at 120 Hz");
     expect(data.analysisTables?.[0]?.table.rows.at(-1)).toEqual(["900 Hz", "Outside the sweep"]);
@@ -1146,7 +1145,7 @@ describe("report sections of the newer analyses", () => {
     const pin = { ...base.namedSelections[0]!, id: "selection-pin", name: "Pin surface" };
     const data = report({ study: { ...base, namedSelections: [...base.namedSelections, pin] }, resultSummary: nonlinearSummary });
     expect(data.statement.word).toMatch(/^(Probably|Undecided|No)$/);
-    expect(data.statement.sentence).toMatch(/^Safety factor /);
+    expect(data.statement.sentence).toBe("The material yields under this load, asked a safety factor of 2.");
     const [solution, contact] = data.analysisTables!;
     expect(solution!.table.rows).toEqual([["Load steps", "8"], ["Largest plastic strain", "1.2%"], ["Yielded elements", "14 of 9,000"]]);
     expect(data.results).toContainEqual({ label: "Load carried", value: "100%" });
@@ -1155,10 +1154,21 @@ describe("report sections of the newer analyses", () => {
   });
 
   test("a part that gave way has the figures of the last state that held, and says so", () => {
-    const resultSummary = { ...nonlinearSummary, nonlinear: { ...nonlinearSummary.nonlinear!, loadFraction: 0.39 } };
+    const resultSummary = { ...nonlinearSummary, nonlinear: { ...nonlinearSummary.nonlinear!, plasticity: undefined, loadFraction: 0.39 } };
     const data = report({ study: { ...base, namedSelections: [...base.namedSelections] }, resultSummary });
     expect(data.statement).toMatchObject({ word: "No", sentence: "Gives way before the full load." });
     expect(data.results).toContainEqual({ label: "Load carried", value: "39%, the last state that held" });
     for (const { caption } of data.figures) expect(caption).toContain(" at 39% of the load.");
+  });
+
+  test("a part that gives way has no figures: past that load they are those of no real state", () => {
+    const asked = { run: "yield20000", goal: { maxDisplacementMm: 2 } } as const;
+    const { study, displayModel } = setupOf(asked);
+    const data = report({ study, displayModel, answer: askRun(asked), resultSummary: summaryOf("yield20000") as StructuralResultSummary });
+    expect(data.statement).toMatchObject({ word: "No", sentence: expect.stringMatching(/^Gives way before the full load/) });
+    expect(data.figures).toEqual([]);
+    expect(rows(data)).toEqual(["Load carried: 90.9%", "Load carried: 90.9%", expect.stringMatching(/^Load steps: \d+$/)]);
+    expect(data.goals!.rows).toEqual([["Largest movement, at most 2 mm", "Not judged", "--", "Open"]]);
+    expect(data.loadCapacity).toEqual([]);
   });
 });

@@ -31,12 +31,12 @@ describe("what a table may do", () => {
     expect(loadTableRules({ type })).toEqual({ hasColumns: ["static_stress", "dynamic_structural"].includes(type), takesFactors: type === "static_stress" });
   });
 
-  test("a dynamic study moves a load instead of sharing it, and takes no factor", () => {
+  test("a load over time moves a load instead of sharing it, and takes no factor", () => {
     const moved = done(setLoadFactor(dynamic, "side", "L1", 1));
     expect(table(moved.study)).toEqual({ Down: { L2: 1 }, Side: { L1: 1, L3: 1 } });
     expect(moved.study.loadCombinations).toEqual([]);
-    expect(setLoadFactor(dynamic, "side", "L1", 2)).toEqual({ rejected: "L1 can only act in full here, because a dynamic study takes no factors." });
-    expect(duplicateLoadColumn(dynamic, "down")).toEqual({ rejected: "In a dynamic study a load is in one load case only, so a load case cannot be copied." });
+    expect(setLoadFactor(dynamic, "side", "L1", 2)).toEqual({ rejected: "L1 can only act in full here, because a load over time study takes no factors." });
+    expect(duplicateLoadColumn(dynamic, "down")).toEqual({ rejected: "In a load over time study a load is in one load case only, so a load case cannot be copied." });
     expect(done(setLoadFactor(dynamic, "down", "L1", 0)).study.loadCombinations).toEqual([]);
   });
 });

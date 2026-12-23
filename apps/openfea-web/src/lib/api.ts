@@ -165,7 +165,7 @@ function handleLocalSolveProgress(record: LocalRunRecord, progress: SolveProgres
     message = `Preparing the equations (${progress.completed.toLocaleString()} / ${progress.total.toLocaleString()} elements).`;
   } else if (progress.phase === "frames") {
     percent = 30 + 60 * fraction;
-    message = `Writing dynamic result frames ${progress.completed.toLocaleString()} / ${progress.total.toLocaleString()}.`;
+    message = `Writing result frames ${progress.completed.toLocaleString()} / ${progress.total.toLocaleString()}.`;
     const elapsedMs = Date.now() - record.startedAtMs;
     if (progress.completed > 0 && progress.total > progress.completed) {
       estimatedRemainingMs = (elapsedMs / progress.completed) * (progress.total - progress.completed);
@@ -836,7 +836,6 @@ function runSimulationLocally(study: Study, displayModel?: DisplayModel, options
   // Single-flight: one in-browser solve at a time (same UX as the run button).
   if (activeLocalRun()) throw new Error("Simulation is already running.");
 
-  const dynamic = study.type === "dynamic_structural";
   const record = createLocalRunRecord(runId);
   emitLocalRunEvent(record, {
     type: "state",
@@ -895,7 +894,7 @@ function runSimulationLocally(study: Study, displayModel?: DisplayModel, options
               id: "dynamic-case-persistence",
               severity: "warning",
               source: "local_job",
-              message: `Dynamic cases completed, but not every case could be saved separately: ${variantPersistenceWarning}`,
+              message: `The load cases completed, but not every case could be saved separately: ${variantPersistenceWarning}`,
               suggestedActions: []
             }
           ]
@@ -909,7 +908,7 @@ function runSimulationLocally(study: Study, displayModel?: DisplayModel, options
       type: "complete",
       progress: 100,
       estimatedRemainingMs: 0,
-      message: dynamic ? "OpenFEA Core dynamic simulation complete." : "OpenFEA Core simulation complete."
+      message: "OpenFEA Core simulation complete."
     });
   })().catch(async (error) => {
     await Promise.allSettled(variantWrites);

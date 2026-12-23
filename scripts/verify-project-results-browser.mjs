@@ -239,7 +239,7 @@ async function run() {
     return buildLocalProjectFile(project, displayModel, new Date().toISOString(), { ...results, completedRunId: run.id });
   });
   const modalUi = { ...ui, undoStack: [], redoStack: [], sampleModel: 'cantilever', sampleAnalysisType: 'modal_analysis', resultMode: 'mode_shape', showDeformed: true, selectedModeIndex: 1, completedRunId: modalFile.results.completedRunId };
-  await restore(modalFile, modalUi, '.modal-mode-table');
+  await restore(modalFile, modalUi, '[aria-label^="Shape 1,"]');
   const modalBaseline = await save();
   const canonicalModes = fields => fields.map(({ id, modeIndex, frequencyHz, eigenvalue, scaledResidual, values, vectors, units, surfaceMeshRef, location }) => ({ id, modeIndex, frequencyHz, eigenvalue, scaledResidual, values, vectors, units, surfaceMeshRef, location }));
   // Import deliberately reclassifies provenance; numerical modal data must survive intact.
@@ -271,12 +271,12 @@ async function run() {
   }
   const renderedModes = new Set();
   for (const mode of modalFile.results.summary.modes) {
-    // Mode buttons are disabled while report figures are captured after a restore.
-    await waitFor(`mode ${mode.modeIndex} enabled`, () => callInPage(cdp, modeIndex => document.querySelector(`[aria-label^="Mode ${modeIndex},"]`)?.disabled === false, mode.modeIndex));
-    await callInPage(cdp, modeIndex => document.querySelector(`[aria-label^="Mode ${modeIndex},"]`).click(), mode.modeIndex);
-    await waitFor(`mode ${mode.modeIndex}`, () => callInPage(cdp, modeIndex => document.querySelector(`[aria-label^="Mode ${modeIndex},"]`)?.getAttribute('aria-pressed') === 'true', mode.modeIndex));
+    // Shape buttons are disabled while report figures are captured after a restore.
+    await waitFor(`mode ${mode.modeIndex} enabled`, () => callInPage(cdp, modeIndex => document.querySelector(`[aria-label^="Shape ${modeIndex},"]`)?.disabled === false, mode.modeIndex));
+    await callInPage(cdp, modeIndex => document.querySelector(`[aria-label^="Shape ${modeIndex},"]`).click(), mode.modeIndex);
+    await waitFor(`mode ${mode.modeIndex}`, () => callInPage(cdp, modeIndex => document.querySelector(`[aria-label^="Shape ${modeIndex},"]`)?.getAttribute('aria-pressed') === 'true', mode.modeIndex));
     const phase = await evaluate(cdp, `(() => {
-      const range = document.querySelector('[aria-label="Mode phase"]');
+      const range = document.querySelector('[aria-label="Swing"]');
       const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
       setter.call(range, '12');
       range.dispatchEvent(new Event('input', { bubbles: true }));
@@ -284,7 +284,7 @@ async function run() {
       return Number(range.max);
     })()`);
     if (phase !== 23) throw new Error('Modal phase frames were lost');
-    await waitFor('half-cycle phase', () => evaluate(cdp, `document.querySelector('[aria-label="Mode phase"]').value === '12'`));
+    await waitFor('half-cycle phase', () => evaluate(cdp, `document.querySelector('[aria-label="Swing"]').value === '12'`));
     const renderedHash = await waitFor(`rendered mode ${mode.modeIndex}`, async () => {
       const hash = await renderedModeHash();
       return hash !== null && !renderedModes.has(hash) ? hash : null;
@@ -294,7 +294,7 @@ async function run() {
     assert.deepEqual(modalSaved.results.fields, modalBaseline.results.fields, 'Mode selection or phase altered canonical saved fields');
   }
   const modalSaved = await save();
-  await restore(modalSaved, { ...modalUi, selectedModeIndex: 6 }, '.modal-mode-table');
+  await restore(modalSaved, { ...modalUi, selectedModeIndex: 6 }, '[aria-label^="Shape 1,"]');
   const reopenedModal = await save();
   if (reopenedModal.results.fields.length !== 6 || reopenedModal.results.summary.convergedModeCount !== 6) throw new Error('Reopen lost modal modes');
   assert.deepEqual(canonicalModes(reopenedModal.results.fields), canonicalModes(modalFile.results.fields));

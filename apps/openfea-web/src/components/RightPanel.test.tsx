@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { describe, expect, test, vi } from "vitest";
 import { bracketDisplayModel } from "@openfea/samples";
 import type { DisplayModel, Load, Project, ResultField, ResultProvenance, ResultSummary, SolveRecord, StructuralResultSummary, Study } from "@openfea/schema";
-import { dynamicSettingConstraintMessage, editableNumberCommitValue, playbackPeakMarkerPercent, RightPanel, rangeProgressPercent } from "./RightPanel";
+import { dynamicSettingConstraintMessage, editableNumberCommitValue, RightPanel, rangeProgressPercent } from "./RightPanel";
 import type { EntryActions } from "../state/entryActions";
 import type { StepId } from "../state/steps";
 import { bucklingSummary, harmonicSummary, nonlinearSummary } from "../newAnalysisFixtures";
@@ -12,6 +12,7 @@ import { exportMenuFocusIndex, resultExportMenuItems } from "./panels/results/Re
 import { WorkspaceNoticeBanner } from "./panels/PanelChrome";
 import type { WorkspaceNotice } from "../workspaceNotice";
 import { answerFor } from "../state/answer";
+import { studyAnswerOf } from "../state/testSupport";
 import { StudySchema } from "@openfea/schema";
 import { SUPPORTED_GEOMETRY_FORMAT_LABEL } from "../geometryFormats";
 import type { StepGeometryMetadata } from "../lib/api";
@@ -113,7 +114,7 @@ function renderPanel(activeStep: StepId, overrides: Partial<Parameters<typeof Ri
   return renderToStaticMarkup(
     <RightPanel
       activeStep={activeStep}
-      answer={shown.resultSummary && answerFor({ ...shown, result: { summary: shown.resultSummary, variants: [], outdatedBy: shown.resultsOutdated ? "Load updated." : null } })}
+      answer={shown.resultSummary && studyAnswerOf({ ...shown, result: { summary: shown.resultSummary, runId: "run", fields: [], variants: [], variantRefs: [], activeVariantId: "", outdatedBy: shown.resultsOutdated ? "Load updated." : null } })}
       project={project}
       displayModel={displayModel}
       study={study}
@@ -150,12 +151,6 @@ function renderPanel(activeStep: StepId, overrides: Partial<Parameters<typeof Ri
       onAssignMaterial={vi.fn()}
       onGenerateMesh={vi.fn()}
       onCancelMesh={vi.fn()}
-      resultPlaybackPlaying={false}
-      resultPlaybackFps={12}
-      resultPlaybackReverseLoop={false}
-      onResultPlaybackToggle={vi.fn()}
-      onResultPlaybackFpsChange={vi.fn()}
-      onResultPlaybackReverseLoopChange={vi.fn()}
       onStepSelect={vi.fn()}
       {...overrides}
     />
@@ -188,14 +183,13 @@ function uploadedStepProject(status: StepGeometryMetadata["status"], message?: s
   };
 }
 
-test("shows a partial convergence warning alongside structural results", () => {
+test("lists a solve that converged only in part under what can be trusted", () => {
   const message = "Static sparse CG partially converged.";
   const html = renderPanel("results", { resultSummary: {
     ...resultSummary,
     diagnostics: [{ id: "partial-convergence", severity: "warning", source: "solver", message, suggestedActions: [] }]
   } });
-  expect(html).toContain(message);
-  expect(html).toContain('class="panel-warning" role="status"');
+  expect(html).toMatch(new RegExp(`Solution found.*Only partly.*${message}`));
 });
 
 describe("RightPanel advanced loads", () => {
@@ -537,7 +531,7 @@ describe("RightPanel payload mass controls", () => {
     expect(markup).toContain("<span>Method</span><strong>Block shift-invert eigensolver</strong>");
   });
 
-  test("renders a selectable modal table and phase playback", () => {
+  test("renders the figures of a vibration run and leaves shapes and swing to the view", () => {
     const modalStudy: Study = { ...study, name: "Modal Analysis", type: "modal_analysis", solverSettings: { modeCount: 2 } };
     const modalSummary: ResultSummary = {
       analysisType: "modal_analysis",
@@ -566,13 +560,10 @@ describe("RightPanel payload mass controls", () => {
       timeSeconds: frameIndex / 2
     }));
     const markup = renderPanel("results", { study: modalStudy, resultSummary: modalSummary, resultFields: modalFields, selectedModeIndex: 1, onExportResultData: vi.fn() });
-    expect(markup).toContain("Mode 1");
+    expect(markup).toContain("Shape 1");
     expect(markup).toContain("81.5 Hz");
-    expect(markup).toContain("Phase");
-    expect(markup).toContain("visualization-only");
-    expect(markup).toContain('role="group" aria-label="Converged modes"');
-    expect(markup).toContain('aria-pressed="true"');
-    expect(markup).not.toContain('role="listitem"');
+    expect(markup).not.toContain("aria-pressed");
+    expect(markup).not.toContain('type="range"');
     expect(markup).toContain("Block shift-invert");
     // Modal exports share the Results panel's Export menu; its items render only
     // while open, so the labels are checked on the builder that feeds it.
@@ -587,6 +578,7 @@ describe("RightPanel payload mass controls", () => {
       analysisType: "modal_analysis",
       requestedModeCount: 2,
       convergedModeCount: 2,
+      provenance: { kind: "opencae_core_fea", solver: "opencae-core-modal", solverVersion: "0.1.4", meshSource: "actual_volume_mesh", resultSource: "computed", units: "mm-N-s-MPa" },
       modes: [
         { modeIndex: 1, frequencyHz: 59.66, eigenvalue: 140_520, scaledResidual: 3e-7, fieldId: "mode-1" },
         { modeIndex: 2, frequencyHz: 96.76, eigenvalue: 369_610, scaledResidual: 4e-7, fieldId: "mode-2" }
@@ -608,7 +600,8 @@ describe("RightPanel payload mass controls", () => {
     expect(markup).toContain("Cumulative");
     expect(markup).toContain("61.0%");
     expect(markup).toContain("60.9%");
-    expect(markup).toContain("These modes carry less than 90% of the mass free to move in X, Y, Z.");
+    expect(markup).toContain("Mass the shapes move");
+    expect(markup).toContain("A later frequency response along X, Y and Z needs more shapes.");
     expect(markup).toContain("First natural frequency");
     // Solver tonnes (mm-N-s-MPa) display as kilograms.
     expect(markup).toContain("Percent of total mass 10.8 kg");
@@ -744,7 +737,7 @@ describe("RightPanel payload mass controls", () => {
     const samples = [...html.matchAll(/<button type="button" aria-label="(\w+), ([\w ]+)" aria-describedby/g)].map(([, part, analysis]) => `${part} ${analysis}`);
     expect(samples).toHaveLength(12);
     // Each part only with the analyses it teaches something about.
-    expect(samples.filter((sample) => sample.endsWith("Dynamic"))).toEqual(["Column Dynamic", "Cantilever Dynamic"]);
+    expect(samples.filter((sample) => sample.endsWith("Load over time"))).toEqual(["Column Load over time", "Cantilever Load over time"]);
   });
 
   test("renders dynamic run settings only for dynamic structural studies", () => {
@@ -1071,155 +1064,7 @@ describe("RightPanel payload mass controls", () => {
     expect(at(0.1, 0.005, 0.001)).toContain("<span>Stored frames</span><strong>21, every 0.005 s</strong>");
   });
 
-  test("renders playback controls for dynamic result frames", () => {
-    const dynamicStudy: Study = {
-      ...study,
-      name: "Dynamic",
-      type: "dynamic_structural",
-      solverSettings: {
-        startTime: 0,
-        endTime: 0.1,
-        timeStep: 0.005,
-        outputInterval: 0.005,
-        dampingRatio: 0.02,
-        integrationMethod: "newmark_average_acceleration",
-        loadProfile: "ramp"
-      }
-    };
-    const html = renderPanel("results", {
-      study: dynamicStudy,
-      resultFields: [
-        { id: "field-stress-0", runId: "run-1", type: "stress", location: "face", values: [1], min: 1, max: 1, units: "MPa", frameIndex: 0, timeSeconds: 0 },
-        { id: "field-stress-1", runId: "run-1", type: "stress", location: "face", values: [2], min: 2, max: 2, units: "MPa", frameIndex: 1, timeSeconds: 0.005 },
-        { id: "field-velocity-1", runId: "run-1", type: "velocity", location: "face", values: [3], min: 3, max: 3, units: "mm/s", frameIndex: 1, timeSeconds: 0.005 }
-      ]
-    });
-
-    expect(html).toContain("Frame");
-    expect(html).toContain("Play");
-    expect(html).toContain("Animation speed");
-    expect(html).toContain("12 fps");
-    expect(html).toContain("Reverse loop");
-    expect(html.indexOf("Animation speed")).toBeLessThan(html.indexOf(">Play</button>"));
-    expect(html).toContain("Peak displacement");
-    // The legend title must not leak into the panel (it is a viewer overlay label).
-    expect(html).not.toContain("Von Mises stress");
-  });
-
-  test("shows interpolated playback time instead of jumping between integer frames", () => {
-    const dynamicStudy: Study = {
-      ...study,
-      name: "Dynamic",
-      type: "dynamic_structural",
-      solverSettings: {
-        startTime: 0,
-        endTime: 0.01,
-        timeStep: 0.005,
-        outputInterval: 0.005,
-        dampingRatio: 0.02,
-        integrationMethod: "newmark_average_acceleration",
-        loadProfile: "ramp"
-      }
-    };
-    const html = renderPanel("results", {
-      study: dynamicStudy,
-      resultFrameIndex: 0,
-      resultFramePosition: 0.5,
-      resultPlaybackPlaying: true,
-      resultFields: [
-        { id: "field-stress-0", runId: "run-1", type: "stress", location: "face", values: [1], min: 1, max: 1, units: "MPa", frameIndex: 0, timeSeconds: 0 },
-        { id: "field-stress-1", runId: "run-1", type: "stress", location: "face", values: [2], min: 2, max: 2, units: "MPa", frameIndex: 1, timeSeconds: 0.005 }
-      ]
-    });
-
-    expect(html).toContain("0.0025 s");
-  });
-
-  test("marks peak displacement on the playback time slider", () => {
-    const html = renderPanel("results", {
-      resultFields: [
-        { id: "field-stress-0", runId: "run-1", type: "stress", location: "face", values: [1], min: 0, max: 3, units: "MPa", frameIndex: 0, timeSeconds: 0 },
-        { id: "field-stress-1", runId: "run-1", type: "stress", location: "face", values: [2], min: 0, max: 3, units: "MPa", frameIndex: 1, timeSeconds: 0.005 },
-        { id: "field-stress-2", runId: "run-1", type: "stress", location: "face", values: [3], min: 0, max: 3, units: "MPa", frameIndex: 2, timeSeconds: 0.01 },
-        { id: "field-displacement-1", runId: "run-1", type: "displacement", location: "face", values: [4.25], min: 0, max: 4.25, units: "mm", frameIndex: 1, timeSeconds: 0.005 }
-      ]
-    });
-
-    expect(html).toContain('class="playback-time-track"');
-    expect(html).toContain('class="playback-peak-marker"');
-    expect(html).toContain("--playback-peak-position:50%");
-    expect(html).toContain('aria-label="Peak displacement at 0.0050 s"');
-  });
-
-  test("maps peak displacement time to the playback slider position", () => {
-    expect(playbackPeakMarkerPercent([
-      { frameIndex: 0, timeSeconds: 0 },
-      { frameIndex: 7, timeSeconds: 0.005 },
-      { frameIndex: 12, timeSeconds: 0.015 }
-    ], 0.01)).toBeCloseTo(75);
-  });
-
-  test("shows the current playback frame count next to the dynamic time", () => {
-    const dynamicStudy: Study = {
-      ...study,
-      name: "Dynamic",
-      type: "dynamic_structural",
-      solverSettings: {
-        startTime: 0,
-        endTime: 0.01,
-        timeStep: 0.005,
-        outputInterval: 0.005,
-        dampingRatio: 0.02,
-        integrationMethod: "newmark_average_acceleration",
-        loadProfile: "ramp"
-      }
-    };
-    const html = renderPanel("results", {
-      study: dynamicStudy,
-      resultFrameIndex: 1,
-      resultFramePosition: 1,
-      resultPlaybackPlaying: true,
-      resultFields: [
-        { id: "field-stress-0", runId: "run-1", type: "stress", location: "face", values: [1], min: 0, max: 2, units: "MPa", frameIndex: 0, timeSeconds: 0 },
-        { id: "field-stress-1", runId: "run-1", type: "stress", location: "face", values: [2], min: 0, max: 2, units: "MPa", frameIndex: 1, timeSeconds: 0.005 }
-      ]
-    });
-
-    expect(html).toContain("Frame 2 / 2");
-  });
-
-  test("shows sparse solver frame indexes as sequential playback frame numbers", () => {
-    const dynamicStudy: Study = {
-      ...study,
-      name: "Dynamic",
-      type: "dynamic_structural",
-      solverSettings: {
-        startTime: 0,
-        endTime: 0.02,
-        timeStep: 0.005,
-        outputInterval: 0.005,
-        dampingRatio: 0.02,
-        integrationMethod: "newmark_average_acceleration",
-        loadProfile: "ramp"
-      }
-    };
-    const html = renderPanel("results", {
-      study: dynamicStudy,
-      resultFrameIndex: 7,
-      resultFramePosition: 7,
-      resultPlaybackPlaying: true,
-      resultFields: [
-        { id: "field-stress-0", runId: "run-1", type: "stress", location: "face", values: [1], min: 0, max: 3, units: "MPa", frameIndex: 0, timeSeconds: 0 },
-        { id: "field-stress-7", runId: "run-1", type: "stress", location: "face", values: [2], min: 0, max: 3, units: "MPa", frameIndex: 7, timeSeconds: 0.005 },
-        { id: "field-stress-12", runId: "run-1", type: "stress", location: "face", values: [3], min: 0, max: 3, units: "MPa", frameIndex: 12, timeSeconds: 0.01 }
-      ]
-    });
-
-    expect(html).toContain("Frame 2 / 3");
-    expect(html).not.toContain("Frame 3 / 3");
-  });
-
-  test("uses transient summary time for peak displacement when displacement frames are not visible", () => {
+  test("says when the largest displacement of a load over time occurs", () => {
     const html = renderPanel("results", {
       resultSummary: {
         ...resultSummary,
@@ -1244,56 +1089,7 @@ describe("RightPanel payload mass controls", () => {
       ]
     });
 
-    expect(html).toContain("4.25 mm at 0.0450 s");
-  });
-
-  test("uses active displacement frame values rather than global dynamic ranges for peak displacement time", () => {
-    const html = renderPanel("results", {
-      resultFields: [
-        { id: "field-displacement-0", runId: "run-1", type: "displacement", location: "face", values: [0], min: 0, max: 4.25, units: "mm", frameIndex: 0, timeSeconds: 0 },
-        { id: "field-displacement-1", runId: "run-1", type: "displacement", location: "face", values: [4.25], min: 0, max: 4.25, units: "mm", frameIndex: 1, timeSeconds: 0.045 }
-      ]
-    });
-
-    expect(html).toContain("4.25 mm at 0.0450 s");
-  });
-
-  test("shows pause when dynamic result playback is active", () => {
-    const html = renderPanel("results", {
-      resultPlaybackPlaying: true,
-      resultFields: [
-        { id: "field-stress-0", runId: "run-1", type: "stress", location: "face", values: [1], min: 1, max: 1, units: "MPa", frameIndex: 0, timeSeconds: 0 },
-        { id: "field-stress-1", runId: "run-1", type: "stress", location: "face", values: [2], min: 2, max: 2, units: "MPa", frameIndex: 1, timeSeconds: 0.005 }
-      ]
-    });
-
-    expect(html).toContain("Pause");
-  });
-
-  test("shows reverse loop as checked when ping-pong playback is enabled", () => {
-    const html = renderPanel("results", {
-      resultPlaybackReverseLoop: true,
-      resultFields: [
-        { id: "field-stress-0", runId: "run-1", type: "stress", location: "face", values: [1], min: 1, max: 1, units: "MPa", frameIndex: 0, timeSeconds: 0 },
-        { id: "field-stress-1", runId: "run-1", type: "stress", location: "face", values: [2], min: 2, max: 2, units: "MPa", frameIndex: 1, timeSeconds: 0.005 }
-      ]
-    });
-
-    expect(html).toContain('class="toggle playback-loop-toggle"');
-    expect(html).toContain('<input type="checkbox" aria-label="Reverse loop" checked=""/>');
-    expect(html).toContain("Reverse loop");
-  });
-
-  test("marks the current time control as a playback playhead instead of a normal slider", () => {
-    const html = renderPanel("results", {
-      resultFields: [
-        { id: "field-stress-0", runId: "run-1", type: "stress", location: "face", values: [1], min: 1, max: 1, units: "MPa", frameIndex: 0, timeSeconds: 0 },
-        { id: "field-stress-1", runId: "run-1", type: "stress", location: "face", values: [2], min: 2, max: 2, units: "MPa", frameIndex: 1, timeSeconds: 0.005 }
-      ]
-    });
-
-    expect(html).toContain('class="playback-time-range"');
-    expect(html).toContain('aria-label="Playback time position"');
+    expect(html).toContain("<span>Time of the peak displacement</span><strong>0.045 s</strong>");
   });
 
   test("shows X as the bracket's weakest FDM build direction for an out-of-plane force", () => {
@@ -1848,13 +1644,6 @@ describe("workspace notice (2026-09 review F7)", () => {
   });
 });
 
-describe("playback (2026-09 review F3)", () => {
-  test("dynamic playback has frame step controls", () => {
-    expect(rightPanelSource).toContain('aria-label="Previous frame"');
-    expect(rightPanelSource).toContain('aria-label="Next frame"');
-  });
-});
-
 describe("mesh step shows the size it asks for and the mesh it made (2026-09 review D13, F5)", () => {
   test("states the target element size for the preset", () => {
     expect(renderPanel("mesh", { displayModel: bracketModel })).toContain("target element size 7.5 mm");
@@ -2108,15 +1897,23 @@ describe("safety factor basis in the panels (plan 036 R3.4)", () => {
     provenance: { kind: "opencae_core_fea", solver: "opencae-core-sparse-tet", meshSource: "actual_volume_mesh", resultSource: "computed", units: "mm-N-s-MPa" }
   };
   const dynamicStudy = StudySchema.parse({ ...study, ...inMaterial, type: "dynamic_structural", solverSettings: {} });
+  const overTime: ResultSummary = {
+    ...solved,
+    transient: { analysisType: "dynamic_structural", integrationMethod: "newmark_average_acceleration", startTime: 0, endTime: 0.1, timeStep: 0.005, outputInterval: 0.005, dampingRatio: 0.02, frameCount: 21, peakDisplacementTimeSeconds: 0.1, peakDisplacement: 0.184 }
+  };
+  const answerOverTime = (asked: Study) => studyAnswerOf({ project, displayModel, study: asked, result: { summary: overTime, runId: "run", fields: [], variants: [], variantRefs: [], activeVariantId: "", outdatedBy: null } });
 
   test("states the yield basis in the figures and explains why ultimate is unavailable", () => {
     const basis = resolveSafetyFactorBasis({ study: dynamicStudy, unitSystem: "SI" });
-    const html = renderPanel("results", { study: dynamicStudy, resultSummary: solved, safetyFactorBasis: basis, onSafetyFactorBasisChange: vi.fn() });
-    expect(html).toContain("Min safety factor (yield, von Mises)");
-    expect(html).toContain("Unlikely to yield");
-    expect(html).toContain("Safety factor basis");
-    expect(html).toMatch(/<option value="ultimate" disabled="">Ultimate strength \(unavailable\)<\/option>/);
-    expect(html).toContain("Aluminum 6061 has no ultimate strength on file");
+    const html = renderPanel("results", { study: dynamicStudy, resultSummary: overTime, safetyFactorBasis: basis, onSafetyFactorBasisChange: vi.fn() });
+    expect(html).toContain("(yield, von Mises)");
+    expect(html).toMatch(/Safety factor, at least 2<.*<td>1\.8<\/td>/);
+    // It is chosen where the factor is asked for.
+    expect(html).not.toContain("Safety factor basis");
+    const goal = renderPanel("goal", { study: dynamicStudy, resultSummary: overTime, safetyFactorBasis: basis, onSafetyFactorBasisChange: vi.fn() });
+    expect(goal).toContain("Safety factor basis");
+    expect(goal).toMatch(/<option value="ultimate" disabled="">Ultimate strength \(unavailable\)<\/option>/);
+    expect(goal).toContain("Aluminum 6061 has no ultimate strength on file");
   });
 
   test("a static study chooses it beside its goal, and its answer is on that basis", () => {
@@ -2131,26 +1928,28 @@ describe("safety factor basis in the panels (plan 036 R3.4)", () => {
     expect(html).not.toContain("Safety factor basis");
   });
 
-  test("an allowable basis shows its value in the project stress unit and re-words the assessment", () => {
+  test("an allowable basis shows its value in the project stress unit, and the goal is held against it", () => {
     for (const unitSystem of ["SI", "US"] as const) {
       const allowableStudy = { ...dynamicStudy, safetyFactorBasis: { strength: "allowable" as const, allowableStress: 138e6 } } as Study;
       const basis = resolveSafetyFactorBasis({ study: allowableStudy, unitSystem });
-      const html = renderPanel("results", {
+      const shown = {
         project: { ...project, unitSystem },
         study: allowableStudy,
-        resultSummary: rebaseSafetyFactorSummary(solved, basis.factor),
+        answer: answerOverTime(allowableStudy),
+        resultSummary: rebaseSafetyFactorSummary(overTime, basis.factor),
         safetyFactorBasis: basis,
         onSafetyFactorBasisChange: vi.fn()
-      });
-      expect(html).toContain("Exceeds allowable stress");
-      expect(html).toContain(unitSystem === "SI" ? "Min safety factor (allowable 138 MPa, von Mises)" : "Min safety factor (allowable 20.02 ksi, von Mises)");
-      expect(html).toMatch(unitSystem === "SI" ? /value="138"[^>]*\/><span[^>]*>MPa<\/span>/ : /value="20.0152"[^>]*\/><span[^>]*>ksi<\/span>/);
+      };
+      const html = renderPanel("results", shown);
+      expect(html).toMatch(/Safety factor, at least 2<.*<td>0\.9<\/td>/);
+      expect(html).toContain(unitSystem === "SI" ? "(allowable 138 MPa, von Mises)" : "(allowable 20.02 ksi, von Mises)");
+      expect(renderPanel("goal", shown)).toMatch(unitSystem === "SI" ? /value="138"[^>]*\/><span[^>]*>MPa<\/span>/ : /value="20.0152"[^>]*\/><span[^>]*>ksi<\/span>/);
     }
   });
 
   test("without a basis (older embeddings) the panel keeps the solver's yield wording", () => {
-    const html = renderPanel("results", { study: dynamicStudy, resultSummary: solved });
-    expect(html).toContain("Unlikely to yield");
+    const html = renderPanel("results", { study: dynamicStudy, resultSummary: overTime });
+    expect(html).toContain("(yield, von Mises)");
     expect(html).not.toContain("Divide by");
   });
 });
@@ -2162,8 +1961,7 @@ describe("results of the newer analyses", () => {
   test("buckling leads with its load factor and offers no strength verdict or load capacity", () => {
     const html = results("linear_buckling", bucklingSummary);
     expect(html).toContain("Lowest buckling load factor");
-    expect(html).toContain('aria-label="Mode 2, load factor 9.6"');
-    expect(html).toContain("real parts buckle at a lower load");
+    expect(html).toContain("so it buckles earlier");
     expect(html).not.toContain("Safety factor");
     expect(html).not.toMatch(/\bHz\b/);
     expect(html).toContain("A load factor multiplies every load at the same time.");

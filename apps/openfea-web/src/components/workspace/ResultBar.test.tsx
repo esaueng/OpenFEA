@@ -5,6 +5,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import type { StructuralResultSummary, Study, StudyGoal } from "@openfea/schema";
 import type { LocalResultBundle } from "../../projectFile";
 import { showLoadCase } from "../../state/answerActions";
+import { analysisAnswerFor } from "../../state/analysisAnswers";
 import { openDocument } from "../../state/projectDocument";
 import { resultSessionReducer } from "../../state/resultSession";
 import { runInputsSignature } from "../../state/runInputs";
@@ -31,8 +32,8 @@ function judged(summary: StructuralResultSummary, stress: number): StructuralRes
   return { ...summary, provenance, solveRecord: { version: 1, mesh: { elementType: "Tet10", nodes: 1, elements: 1, totalDofs: 3, freeDofs: 3 }, equations: { residual: 0, residualKind: "relative_residual", equilibriumError: 0 }, stress: { elementPeak: stress, regions: { rest: { stress, safetyFactor: 276 / stress, pointMm: [0, 0, 0] } } } } };
 }
 
-async function show(bundle = staticResults("run-1"), viewer: Partial<ViewerState> = {}, goal?: StudyGoal) {
-  const sample = await sampleProject();
+async function show(bundle = staticResults("run-1"), viewer: Partial<ViewerState> = {}, goal?: StudyGoal, type?: Parameters<typeof sampleProject>[0]) {
+  const sample = await sampleProject(type);
   const { displayModel } = sample;
   const project = { ...sample.project, studies: sample.project.studies.map((study) => ({ ...study, ...(goal ? { goal } : {}) }) as Study) };
   const workspace = createWorkspace();
@@ -305,6 +306,64 @@ describe("how the part is drawn", () => {
     expect(screen.getByRole("menuitemcheckbox", { name: /^Bent shape/ }).getAttribute("aria-checked")).toBe("true");
     fireEvent.click(screen.getByRole("menuitemcheckbox", { name: /^Mesh/ }));
     expect(viewer().showElementEdges).toBe(true);
+  });
+});
+
+/** Shapes of a vibration run. */
+function shapesOf(frequencies: readonly number[]): LocalResultBundle {
+  const modes = frequencies.map((frequencyHz, index) => ({ modeIndex: index + 1, frequencyHz, eigenvalue: 1, scaledResidual: 1e-8, fieldId: `mode-${index + 1}` }));
+  return {
+    ...computedResults("run-1"),
+    summary: { analysisType: "modal_analysis", requestedModeCount: modes.length, convergedModeCount: modes.length, modes, provenance: computedResults("run-1").summary.provenance },
+    fields: modes.map(({ modeIndex, frequencyHz }) => ({ id: `mode-${modeIndex}`, runId: "run-1", type: "mode_shape", location: "node", surfaceMeshRef: "surface-1", values: [0, 1, 1], vectors: [[0, 0, 0], [1, 0, 0], [1, 0, 0]], min: 0, max: 1, units: "normalized", modeIndex, frequencyHz }))
+  } as LocalResultBundle;
+}
+
+describe("shapes", () => {
+  const shapes = () => within(bar().getByRole("group", { name: "Shape" })).getAllByRole<HTMLButtonElement>("button");
+
+  test("are tabs with their frequency, and always drawn bent", async () => {
+    const { store, workspace, viewer } = await show(shapesOf([30.92, 61.47, 192.2]), { resultMode: "mode_shape", showDeformed: false });
+    expect(button("Colors show: Vibration shape")).toBeTruthy();
+    expect(shapes().map((item) => [item.getAttribute("aria-label"), item.textContent])).toEqual([["Shape 1, 30.92 Hz", "130.92 Hz"], ["Shape 2, 61.47 Hz", "261.47 Hz"], ["Shape 3, 192.2 Hz", "3192.2 Hz"]]);
+    act(() => workspace.viewer.setPlainView("mesh"));
+    fireEvent.click(shapes()[1]!);
+    expect(viewer().modeIndex).toBe(2);
+    expect(workspace.select.viewMode(store.getState())).toBe("results");
+    expect(shapes().map((item) => item.getAttribute("aria-pressed"))).toEqual(["false", "true", "false"]);
+    expect(bar().queryByRole("button", { name: "Bent" })).toBeNull();
+    expect(workspace.select.drawnBent(store.getState())).toBe(true);
+    expect(button("How far the shape is drawn: Drawn × 1.8")).toBeTruthy();
+  });
+
+  test("that miss the goal say so", async () => {
+    const { store } = await show(shapesOf([30.92, 61.47, 192.2]), { resultMode: "mode_shape" }, undefined, "modal_analysis");
+    act(() => store.update((state) => patchSlice(state, "answerRule", { judge: analysisAnswerFor })));
+    act(() => store.update((state) => patchSlice(state, "document", { project: { ...state.document.project!, studies: state.document.project!.studies.map((study) => ({ ...study, goal: { clearBandHz: [50, 70] } }) as Study) } })));
+    expect(shapes().map((item) => item.getAttribute("aria-label"))).toEqual(["Shape 1, 30.92 Hz", "Shape 2, 61.47 Hz, misses the goal", "Shape 3, 192.2 Hz"]);
+    expect(shapes()[1]!.querySelector("svg.missed, svg")).not.toBeNull();
+  });
+
+  test("leave their frequencies first in a narrow bar, then share one menu", async () => {
+    roomFor(740);
+    await show(shapesOf([1, 2, 3, 4]), { resultMode: "mode_shape" });
+    expect(shapes().map((item) => item.textContent)).toEqual(["11 Hz", "2", "3", "4"]);
+    cleanup();
+    roomFor(400);
+    const { viewer } = await show(shapesOf([1, 2, 3, 4]), { resultMode: "mode_shape" });
+    expect(shapes()).toHaveLength(1);
+    fireEvent.click(button("Shape 1, 1 Hz, 4 in all"));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /^Shape 3/ }));
+    expect(viewer().modeIndex).toBe(3);
+    expect(button("Shape 3, 3 Hz, 4 in all").textContent).toBe("Shape 3 of 43 Hz");
+  });
+
+  test("are one menu from seven on, however wide the bar is", async () => {
+    await show(shapesOf([1, 2, 3, 4, 5, 6]), { resultMode: "mode_shape" });
+    expect(shapes()).toHaveLength(6);
+    cleanup();
+    await show(shapesOf([1, 2, 3, 4, 5, 6, 7]), { resultMode: "mode_shape" });
+    expect(shapes()).toHaveLength(1);
   });
 });
 

@@ -19,7 +19,7 @@ export interface StudyValidationContext {
 
 /** What a study type accepts; the shared checks below read it instead of naming types. */
 export interface StudyEntryRules {
-  /** The study's name inside a sentence: "a thermal study". */
+  /** The study's name inside a sentence: "a heat study". */
   studyPhrase: string;
   constraintTypes: readonly SupportedConstraintType[];
   /** Kept when another study type is switched to this one: still applied, not offered for new supports. */
@@ -189,18 +189,18 @@ export function yieldingDiagnostics(study: Study): StudyDiagnostic[] {
 export function dynamicSettingsDiagnostics(settings: DynamicSolverSettings): StudyDiagnostic[] {
   const diagnostics: StudyDiagnostic[] = [];
   if (!(settings.endTime > settings.startTime)) {
-    diagnostics.push(diagnostic("run", "validation-dynamic-end-time", "Dynamic end time must be greater than start time."));
+    diagnostics.push(diagnostic("run", "validation-dynamic-end-time", "The end time must be greater than start time."));
   }
   if (!(settings.timeStep > 0)) {
-    diagnostics.push(diagnostic("run", "validation-dynamic-time-step", "Dynamic time step must be greater than zero."));
+    diagnostics.push(diagnostic("run", "validation-dynamic-time-step", "The time step must be greater than zero."));
   } else if (settings.endTime > settings.startTime && (settings.endTime - settings.startTime) / settings.timeStep > MAX_DYNAMIC_INTEGRATION_STEPS) {
-    diagnostics.push(diagnostic("run", "validation-dynamic-step-count", `Dynamic run would need more than ${MAX_DYNAMIC_INTEGRATION_STEPS.toLocaleString("en-US")} integration steps. Increase the time step or shorten the time range.`));
+    diagnostics.push(diagnostic("run", "validation-dynamic-step-count", `This run would need more than ${MAX_DYNAMIC_INTEGRATION_STEPS.toLocaleString("en-US")} integration steps. Increase the time step or shorten the time range.`));
   }
   if (!(settings.outputInterval > 0 && settings.outputInterval >= settings.timeStep)) {
-    diagnostics.push(diagnostic("run", "validation-dynamic-output-interval", "Dynamic output interval must be greater than zero and no smaller than the time step."));
+    diagnostics.push(diagnostic("run", "validation-dynamic-output-interval", "The output interval must be greater than zero and no smaller than the time step."));
   }
   if (!(settings.dampingRatio >= 0)) {
-    diagnostics.push(diagnostic("run", "validation-dynamic-damping", "Dynamic damping ratio cannot be negative."));
+    diagnostics.push(diagnostic("run", "validation-dynamic-damping", "The damping ratio cannot be negative."));
   }
   return diagnostics;
 }

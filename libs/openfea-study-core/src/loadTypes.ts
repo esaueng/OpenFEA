@@ -108,7 +108,7 @@ export const LOAD_DEFINITIONS: Record<LoadType, BoundaryDefinition> = {
     acrossCylinder: true,
     storedUnits: "N",
     quantity: { label: "Force", kind: "force", example: FORCE_EXAMPLE },
-    restriction: { id: "push-only", message: (name) => `Load ${name} is a bearing load, which can only push. It applies to static, dynamic and buckling studies only.` },
+    restriction: { id: "push-only", message: (name) => `Load ${name} is a bearing load, which can only push. It applies to static stress, load over time and buckling studies only.` },
     multiFace: "shared",
     multiFaceNote: {
       row: "one hole or pin, total force shared",
@@ -144,12 +144,12 @@ export const LOAD_DEFINITIONS: Record<LoadType, BoundaryDefinition> = {
       value: { id: "value", message: (name) => `Temperature ${name} needs a value above absolute zero that differs from the stress-free temperature.` },
       referenceTemperature: { id: "reference-temperature", message: (name) => `Temperature ${name} needs a stress-free temperature above absolute zero.` }
     },
-    restriction: { id: "steady-only", message: (name) => `Temperature ${name} is steady, so it applies to static and buckling studies only.` },
+    restriction: { id: "steady-only", message: (name) => `Temperature ${name} is steady, so it applies to static stress and buckling studies only.` },
     defaultParameters: () => defaultQuantities(bodyTemperature, "°C"),
     describe: (entry, context) => {
       const reference = describeQuantity(entry.parameters.referenceTemperature, "temperature", context);
       return typeof entry.parameters.sourceStudyId === "string"
-        ? `Temperature from a thermal study (stress-free at ${reference})`
+        ? `Temperature from a heat study (stress-free at ${reference})`
         : `Temperature ${describeQuantity(entry.parameters.value, "temperature", context)} (stress-free at ${reference})`;
     }
   },

@@ -66,11 +66,11 @@ describe("while something is being worked out", () => {
     documents.duplicateStudy(studyId);
     expect(store.getState().document.activeStudyId).not.toBe(studyId);
     store.update((state) => patchSlice(state, "run", { active: { studyId, runId: "run-2" } as never, progress: 5, phase: "" }));
-    expect(strip().sentence).toBe("Static Stress: Starting simulation.");
+    expect(strip().sentence).toBe("Static stress: Starting simulation.");
     store.update((state) => patchSlice(patchSlice(state, "run", { active: null }), "mesh", { convergence: { studyId, caseId: "case-default", progress: "Mesh 2 of 3: solving." } }));
-    expect(strip().sentence).toBe("Static Stress: Mesh 2 of 3: solving.");
+    expect(strip().sentence).toBe("Static stress: Mesh 2 of 3: solving.");
     store.update((state) => patchSlice(state, "mesh", { convergence: null, active: { studyId, progress: { phase: "mesh3d", phaseIndex: 4, phaseCount: 8, message: "Meshing the volume." } } }));
-    expect(strip().sentence).toBe("Static Stress: Meshing the volume.");
+    expect(strip().sentence).toBe("Static stress: Meshing the volume.");
   });
 
   test("the mesher says its phase without the attempt it is at", async () => {
@@ -154,10 +154,10 @@ describe("after a run", () => {
     expect([...buttons().slice(0, 2), ...rest()].every((label) => buttons().includes(label))).toBe(true);
   });
 
-  test("an outdated result of an analysis without a goal says so in the same words", async () => {
+  test("an outdated result of another analysis says so in the same words", async () => {
     const { store, strip, entries } = await open("dynamic_structural", dynamicResults("run-1"));
     entries.setQuantity({ kind: "load", id: studyOf(store.getState())!.loads[0]!.id }, "value", 750);
-    expect(strip()).toEqual({ sign: "outdated", word: "Outdated", sentence: "L1 force set to 750 N. The part still shows the last run.", actions: [{ id: "run_again" }] });
+    expect(strip()).toEqual({ sign: "outdated", word: "Outdated", sentence: "L1 force set to 750 N. The part still shows the last run.", actions: [{ id: "run_again", label: "Run again" }] });
   });
 
   test("an estimate never answers yes or no", async () => {
@@ -167,14 +167,13 @@ describe("after a run", () => {
     expect(strip().sentence).toMatch(/^Safety factor about /);
   });
 
-  test("the other analyses keep their own sentence, without a goal", async () => {
-    const { strip, buttons } = await open("dynamic_structural", dynamicResults("run-1"));
-    expect(strip().sign).toBeUndefined();
-    expect(strip().reason).toMatch(/^Stress up to 4 MPa, movement up to 0\.01 mm, safety factor \d+\.$/);
-    expect(buttons()[0]).toBe("Download report");
+  test("the other analyses answer with the shared rule", async () => {
+    const { summary, ...bundle } = dynamicResults("run-1");
+    const { strip } = await open("dynamic_structural", { ...bundle, summary: { ...summary, provenance: computedResults("run-1").summary.provenance } as typeof summary });
+    expect(strip()).toMatchObject({ sign: "undecided", word: "Undecided", sentence: "Safety factor 69 at the worst saved moment, asked 2." });
   });
 });
 
 function runtimeAnswer(state: Parameters<ReturnType<typeof runtimeFor>["select"]["answer"]>[0]) {
-  return runtimeFor(state).select.answer(state)!;
+  return runtimeFor(state).select.staticAnswer(state)!;
 }

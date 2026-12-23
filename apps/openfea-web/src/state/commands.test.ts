@@ -139,6 +139,27 @@ describe("searching", () => {
     expect(found(all, "inside")).toEqual(["section"]);
     expect(found(all, "zzz")).toEqual([]);
   });
+
+  test.each([
+    ["vibration", "modal_analysis"], ["modal analysis", "modal_analysis"], ["natural frequency", "modal_analysis"], ["eigenvalue", "modal_analysis"],
+    ["linear buckling", "linear_buckling"], ["harmonic", "harmonic_response"], ["transient", "dynamic_structural"], ["dynamic", "dynamic_structural"],
+    ["thermal", "steady_state_thermal"], ["steady-state", "steady_state_thermal"], ["static", "static_stress"]
+  ])("finds the analysis for %s and adds it", async (term, type) => {
+    const { workspace, store, commands } = await opened();
+    expect(found(commands(), term)).toContain(`new-study:${type}`);
+    commands().find(({ id }) => id === `new-study:${type}`)!.run();
+    expect(workspace.select.study(store.getState())!.type).toBe(type);
+    expect(store.getState().document.project!.studies).toHaveLength(2);
+  });
+
+  test("finds a study by what its analysis is called elsewhere", async () => {
+    const { workspace, store, commands } = await opened();
+    const first = store.getState().document.project!.studies[0]!.id;
+    workspace.documents.createStudyFromActive("modal_analysis");
+    const vibration = store.getState().document.project!.studies.at(-1)!.id;
+    workspace.documents.activateStudy(first);
+    expect(found(commands(), "modal")).toContain(`open-study:${vibration}`);
+  });
 });
 
 describe("the menu of an outline row", () => {
@@ -155,12 +176,12 @@ describe("the menu of an outline row", () => {
     const { workspace, store } = await opened();
     const rename = vi.fn();
     const menuOf = (name: string) => rowCommands(workspace, store.getState(), workspace.select.outline(store.getState()).find((item) => item.label === name)!, rename);
-    menuOf("Static Stress").find((item) => item.label === "Duplicate")!.run();
-    expect(menuOf("Static Stress copy").map((item) => item.label)).toEqual(["Rename", "Duplicate", "Delete"]);
-    expect(menuOf("Static Stress")[0]!.label).toBe("Open");
-    menuOf("Static Stress").find((item) => item.label === "Rename")!.run();
+    menuOf("Static stress").find((item) => item.label === "Duplicate")!.run();
+    expect(menuOf("Static stress copy").map((item) => item.label)).toEqual(["Rename", "Duplicate", "Delete"]);
+    expect(menuOf("Static stress")[0]!.label).toBe("Open");
+    menuOf("Static stress").find((item) => item.label === "Rename")!.run();
     expect(rename).toHaveBeenCalledOnce();
-    menuOf("Static Stress copy").at(-1)!.run();
+    menuOf("Static stress copy").at(-1)!.run();
     expect(store.getState().document.project!.studies).toHaveLength(1);
   });
 

@@ -94,6 +94,16 @@ describe("solver settings", () => {
     expect(settings({ dampingRatio: 0.05 })).toEqual({ ...dynamic.solverSettings, dampingRatio: 0.05 });
   });
 
+  test.each(["dynamic_structural", "harmonic_response"] as const)("another damping of a %s study is an assumption again until it is said to be measured", (type) => {
+    const source = deriveStudyForType(study, type, { id: "d", name: "D" });
+    const measured = updateSolverSettingsInStudy(source, { dampingRatio: 0.01, dampingMeasured: true } as never).study;
+    expect(measured.solverSettings).toMatchObject({ dampingRatio: 0.01, dampingMeasured: true });
+    expect(settings({ endTime: 0.2, maximumFrequency: 900 } as never, measured)).toMatchObject({ dampingMeasured: true });
+    expect(settings({ dampingRatio: 0.01 }, measured)).toMatchObject({ dampingMeasured: true });
+    const changed = settings({ dampingRatio: 0.03 }, measured) as { dampingMeasured?: boolean };
+    expect(changed.dampingMeasured).toBeUndefined();
+  });
+
   test("switching yielding off leaves the study as it was before, so its results are current again", () => {
     const on = updateSolverSettingsInStudy(study, { yielding: true, loadSteps: 20 }).study;
     expect(on.solverSettings).toMatchObject({ yielding: true, loadSteps: 20 });

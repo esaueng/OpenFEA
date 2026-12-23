@@ -147,7 +147,7 @@ export function createRunController(runtime: WorkspaceRuntime, services: RunServ
     if (event.type === "cancelled" || event.type === "error") {
       detach();
       if (event.type === "error") fail(studyId, event.message || "Simulation run failed.", event.code);
-      else store.update((state) => ({ ...state, run: IDLE_RUN }));
+      else store.update((state) => ({ ...state, run: { ...IDLE_RUN, stoppedStudyId: studyId } }));
       return;
     }
     if (event.type !== "complete") return;
@@ -169,7 +169,7 @@ export function createRunController(runtime: WorkspaceRuntime, services: RunServ
     if (run !== generation) return;
     generation += 1;
     if (inputs.study.type === "dynamic_structural" && (!isStructuralResultSummary(bundle.summary) || !hasDynamicPlaybackFrames(bundle.summary, bundle.fields))) {
-      fail(studyId, "Dynamic results did not include animation frames.");
+      fail(studyId, "The results over time did not include animation frames.");
       return;
     }
     // An open table stays beside the results, except in one column.
@@ -192,7 +192,7 @@ export function createRunController(runtime: WorkspaceRuntime, services: RunServ
       const { active } = store.getState().run;
       if (!active) return;
       detach();
-      store.update((state) => ({ ...state, run: IDLE_RUN, playback: { ...state.playback, playing: false } }));
+      store.update((state) => ({ ...state, run: { ...IDLE_RUN, stoppedStudyId: active.studyId }, playback: { ...state.playback, playing: false } }));
       if (!active.runId) {
         say(runtime, "Simulation stopped.");
         return;
@@ -281,7 +281,7 @@ function completeRun(state: WorkspaceState, { runId, inputs, bundle, elapsedMs, 
   const shown: WorkspaceState = {
     ...finished,
     ...(shownVariant ? { results: resultSessionReducer(results, { type: "variantShown", studyId: study.id, runId, variant: shownVariant }) } : {}),
-    viewer: { ...finished.viewer, ...resultViewAfterRun(data) },
+    viewer: { ...finished.viewer, ...resultViewAfterRun(data), opensOnGoal: true },
     playback: { ...finished.playback, frameIndex: 0, framePosition: 0, ordinalPosition: 0, playing: false }
   };
   if (!stay || state.navigation.activeStep === "results") return navigateToStep(shown, "results");
@@ -303,7 +303,7 @@ function resultViewAfterRun(data: ResultData | null): Partial<WorkspaceState["vi
   const [resultMode] = resultModesForSummary(data.summary);
   return {
     ...(resultMode ? { resultMode } : {}),
-    ...(isModeShapeResultSummary(data.summary) ? { modeIndex: firstModeIndex(data), showDeformed: true } : {})
+    ...(isModeShapeResultSummary(data.summary) ? { modeIndex: firstModeIndex(data) } : {})
   };
 }
 

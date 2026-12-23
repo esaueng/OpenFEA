@@ -25,6 +25,13 @@ import { isSolverRunning, patchSlice, studyOf, withMessage, type WorkspaceState 
 
 export type DocumentActions = ReturnType<typeof createDocumentActions>;
 
+/** What a goal has to be where it is not a number above zero. */
+const GOAL_LIMITS: Partial<Record<keyof StudyGoal, string>> = {
+  clearBandHz: "The band needs two frequencies, the lower one first.",
+  maxTemperatureC: "A temperature goal has to be above absolute zero.",
+  minTemperatureC: "A temperature goal has to be above absolute zero."
+};
+
 /** Every edit of the open project. Each is one labelled undo step. */
 export function createDocumentActions(runtime: WorkspaceRuntime) {
   const { store, edits } = runtime;
@@ -115,8 +122,13 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
     /** An empty goal asks for nothing. */
     setGoal(goal: StudyGoal): void {
       editStudy("Change goal", (study) => {
-        if (study.type !== "static_stress") return null;
-        if (!StudyGoalSchema.safeParse(goal).success) return { rejected: "A goal needs a number above zero." };
+        if (study.type === "unsupported") return null;
+        const unusable = StudyGoalSchema.safeParse(goal).error?.issues[0]?.path[0];
+        if (unusable) return { rejected: GOAL_LIMITS[unusable as keyof StudyGoal] ?? "A goal needs a number above zero." };
+        const asked = Object.keys(goal) as (keyof StudyGoal)[];
+        if (asked.some((key) => !STUDY_TYPES[study.type].goals.includes(key))) return { rejected: `This goal does not apply to ${STUDY_TYPES[study.type].studyPhrase}.` };
+        // One that was stored before does not stand in the way of the others.
+        if (goal.maxPlasticStrain !== undefined && goal.maxPlasticStrain !== study.goal?.maxPlasticStrain && study.type === "static_stress" && !study.solverSettings.yielding) return { rejected: 'Permanent strain is only known when the material can yield. Turn on "Material can yield" first.' };
         return { study: { ...study, goal }, message: "Goal changed. The results stay as they are." };
       });
     },
@@ -252,7 +264,7 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
         const { project } = state.document;
         const from = activeStudy(state.document);
         if (!project || !from) return state;
-        const study = deriveStudyForType(from, type, { id: newStudyId(), name: uniqueStudyName(project, STUDY_TYPES[type].fullLabel) });
+        const study = deriveStudyForType(from, type, { id: newStudyId(), name: uniqueStudyName(project, STUDY_TYPES[type].label) });
         const remesh = studyHasGeneratedMesh(from) && !studyHasGeneratedMesh(study);
         return withMessage(
           { ...state, document: addStudyToDocument(state.document, study, "Add study") },

@@ -1,7 +1,8 @@
 import { classifyResultProvenance, isBucklingResultSummary, isModalResultSummary, isThermalResultSummary, RUN_HISTORY_LIMIT } from "@openfea/schema";
-import type { DisplayModel, Project, ResultFieldType, ResultSummary, RunHistoryRecord, Study } from "@openfea/schema";
+import type { DisplayModel, Project, ResultFieldType, ResultSummary, RunHistoryRecord, SolveRecord, Study } from "@openfea/schema";
 import type { LocalResultBundle } from "./projectFile";
 import { describeRunSetup, runSetupChanges } from "./runSetup";
+import { setupFingerprint } from "./state/runInputs";
 import { formatResultNumber, resultValueForUnits, type UnitSystem } from "./unitDisplay";
 
 type RunFigure = RunHistoryRecord["figures"][number];
@@ -26,21 +27,29 @@ const RUN_FIGURES = {
   heat_flux: { label: "Max heat flux", field: "heat_flux" }
 } satisfies Record<string, RunFigureDefinition>;
 
+/** Kept to compare one mesh with another, and not a column of the table. */
+type ComparedFigureId = "coldest" | "plastic_strain";
+
 type RunFigureId = keyof typeof RUN_FIGURES;
 
 export function runFigures(summary: ResultSummary): RunFigure[] {
-  const figure = (id: RunFigureId, value: number | undefined, units = ""): RunFigure[] =>
+  const figure = (id: RunFigureId | ComparedFigureId, value: number | undefined, units = ""): RunFigure[] =>
     value === undefined || !Number.isFinite(value) ? [] : [{ id, value, units }];
   if (isModalResultSummary(summary)) return figure("frequency", summary.modes[0]?.frequencyHz, "Hz");
   if (isBucklingResultSummary(summary)) return figure("load_factor", summary.modes[0]?.loadFactor);
   if (isThermalResultSummary(summary)) {
-    return [...figure("temperature", summary.maxTemperature, summary.temperatureUnits), ...figure("heat_flux", summary.maxHeatFlux, summary.heatFluxUnits)];
+    return [
+      ...figure("temperature", summary.maxTemperature, summary.temperatureUnits),
+      ...figure("coldest", summary.minTemperature, summary.temperatureUnits),
+      ...figure("heat_flux", summary.maxHeatFlux, summary.heatFluxUnits)
+    ];
   }
   return [
     ...figure("stress", summary.maxStress, summary.maxStressUnits),
     ...figure("displacement", summary.maxDisplacement, summary.maxDisplacementUnits),
     ...figure("safety_factor", summary.safetyFactor > 0 ? summary.safetyFactor : undefined),
-    ...figure("resonance", summary.frequencyResponse?.peakFrequencyHz, "Hz")
+    ...figure("resonance", summary.frequencyResponse?.peakFrequencyHz, "Hz"),
+    ...figure("plastic_strain", summary.nonlinear?.plasticity?.maxPlasticStrain)
   ];
 }
 
@@ -51,18 +60,26 @@ export function createRunRecord(
   const { summary, caseName } = summaryOfRun(bundle);
   const figures = runFigures(summary);
   if (!figures.length || classifyResultProvenance(summary.provenance) !== "production_fea") return null;
-  const mesh = summary.solveRecord?.mesh ?? bundle.solverMeshSummary;
+  const mesh = recordedMesh(summary.solveRecord?.mesh ?? bundle.solverMeshSummary);
   const loadFraction = "nonlinear" in summary ? summary.nonlinear?.loadFraction : undefined;
   return {
     version: 1,
     runId,
     finishedAt: summary.solveRecord?.solvedAt ?? new Date().toISOString(),
     ...(caseName ? { caseName } : {}),
-    ...(mesh ? { mesh: { nodes: mesh.nodes, elements: mesh.elements } } : {}),
+    ...(mesh ? { mesh } : {}),
     ...(loadFraction !== undefined && loadFraction < 1 ? { loadFraction } : {}),
     figures,
-    ...describeRunSetup({ project, study, displayModel })
+    ...(isModalResultSummary(summary) ? { frequenciesHz: summary.modes.map((mode) => mode.frequencyHz) } : {}),
+    ...describeRunSetup({ project, study, displayModel }),
+    setupFingerprint: setupFingerprint(project, study, displayModel)
   };
+}
+
+function recordedMesh(solved: (Pick<SolveRecord["mesh"], "nodes" | "elements"> & Partial<SolveRecord["mesh"]>) | undefined): RunHistoryRecord["mesh"] {
+  if (!solved) return undefined;
+  const { nodes, elements, elementType, flaggedElements } = solved;
+  return { nodes, elements, ...(elementType ? { elementType } : {}), ...(flaggedElements !== undefined ? { flaggedElements } : {}) };
 }
 
 /** A run of several load cases is recorded by its envelope: the worst value of any of them. */

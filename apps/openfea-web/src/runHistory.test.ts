@@ -21,7 +21,7 @@ describe("the figures of a run", () => {
     expect(runFigures({ ...computed, analysisType: "modal_analysis", requestedModeCount: 1, convergedModeCount: 1, modes: [{ ...mode, frequencyHz: 81.5, eigenvalue: 1 }] })).toEqual([{ id: "frequency", value: 81.5, units: "Hz" }]);
     expect(runFigures({ ...computed, analysisType: "linear_buckling", requestedModeCount: 1, convergedModeCount: 1, modes: [{ ...mode, loadFactor: 4.2 }], reference: { maxStress: 1, maxStressUnits: "MPa", maxDisplacement: 1, maxDisplacementUnits: "mm" } })).toEqual([{ id: "load_factor", value: 4.2, units: "" }]);
     const thermal = { ...computed, analysisType: "steady_state_thermal", minTemperature: 20, maxTemperature: 85, temperatureUnits: "°C", maxHeatFlux: 1000, heatFluxUnits: "W/m^2", appliedHeat: 1, generatedHeat: 0, reactionHeat: -1, heatRateUnits: "W", energyBalanceRelativeError: 0 } as ResultSummary;
-    expect(runFigures(thermal).map(({ id, value }) => [id, value])).toEqual([["temperature", 85], ["heat_flux", 1000]]);
+    expect(runFigures(thermal).map(({ id, value }) => [id, value])).toEqual([["temperature", 85], ["coldest", 20], ["heat_flux", 1000]]);
   });
 
   test("leave out a safety factor that could not be computed", () => {
@@ -36,6 +36,26 @@ describe("a run record", () => {
     const envelope = { id: "envelope", name: "Envelope", kind: "envelope", summary: computedResults("run", 90).summary, fields: [] } as RunVariantResult;
     const record = createRunRecord({ runId: "run", project, study, displayModel, bundle: { ...bundle, variants: [{ ...envelope, id: "case-1", name: "Case 1", kind: "case", summary: bundle.summary }, envelope], activeVariantId: "case-1" } });
     expect(record).toMatchObject({ caseName: "Envelope", figures: [{ id: "stress", value: 90 }, {}, {}] });
+  });
+
+  test("names the setup without its mesh, and what the mesh was", () => {
+    const bundle = computedResults("run", 40);
+    const mesh = { elementType: "Tet10", nodes: 900, elements: 500, totalDofs: 2700, freeDofs: 2600, flaggedElements: 3 } as const;
+    const recordOn = (preset: "coarse" | "fine", nextStudy = study) => {
+      const meshed = { ...nextStudy, meshSettings: { ...nextStudy.meshSettings, preset } } as Study;
+      return createRunRecord({ runId: "run", project, study: meshed, displayModel, bundle: { ...bundle, summary: { ...bundle.summary, solveRecord: { version: 1, mesh, equations: {} } } as ResultSummary } })!;
+    };
+    expect(recordOn("fine").mesh).toEqual({ nodes: 900, elements: 500, elementType: "Tet10", flaggedElements: 3 });
+    expect(recordOn("fine").setupFingerprint).toBe(recordOn("coarse").setupFingerprint);
+    expect(recordOn("fine").setupDigest).not.toBe(recordOn("coarse").setupDigest);
+    const heavier = { ...study, loads: [{ ...study.loads[0]!, parameters: { ...study.loads[0]!.parameters, value: 501 } }] } as Study;
+    expect(recordOn("fine", heavier).setupFingerprint).not.toBe(recordOn("fine").setupFingerprint);
+  });
+
+  test("keeps every frequency of a vibration run beside the first", () => {
+    const mode = (modeIndex: number, frequencyHz: number) => ({ modeIndex, frequencyHz, eigenvalue: 1, scaledResidual: 0, fieldId: `mode-${modeIndex}` });
+    const summary = { analysisType: "modal_analysis", requestedModeCount: 2, convergedModeCount: 2, modes: [mode(1, 81.5), mode(2, 120)], diagnostics: [], provenance: computedResults("run").summary.provenance } as ResultSummary;
+    expect(createRunRecord({ runId: "run", project, study, displayModel, bundle: { summary, fields: [] } })).toMatchObject({ figures: [{ id: "frequency", value: 81.5 }], frequenciesHz: [81.5, 120] });
   });
 
   test("is not written for a result that no finite element solve computed", () => {
@@ -101,6 +121,11 @@ describe("the table", () => {
     const heated = withRecords(heat("run-1", 80), heat("run-2", 92.5));
     expect(runHistoryTable(heated, study.id).rows[0]!.cells).toEqual([{ value: "92.5", change: "+12.5°" }]);
     expect(runHistoryTable({ ...heated, unitSystem: "US" }, study.id).rows[0]!.cells).toEqual([{ value: "198.5", change: "+22.5°" }]);
+  });
+
+  test("has no column for a figure that is only kept to compare meshes", () => {
+    const heated = withRecords(recordOf("run-1", 1, { patch: { figures: [{ id: "temperature", value: 80, units: "°C" }, { id: "coldest", value: 20, units: "°C" }] } }));
+    expect(runHistoryTable(heated, study.id).columns.map(({ id }) => id)).toEqual(["temperature"]);
   });
 
   test("says which runs came with a project file, whatever the file says about them", () => {

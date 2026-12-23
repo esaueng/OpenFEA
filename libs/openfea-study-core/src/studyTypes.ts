@@ -1,6 +1,6 @@
-import type { BucklingSolverSettings, CustomMaterial, DynamicSolverSettings, GeometryReference, HarmonicSolverSettings, ModalSolverSettings, NamedSelection, ResultFieldType, Study, StudyType, SupportedStudyType } from "@openfea/schema";
+import type { BucklingSolverSettings, CustomMaterial, DynamicSolverSettings, GeometryReference, HarmonicSolverSettings, ModalSolverSettings, NamedSelection, ResultFieldType, Study, StudyGoal, StudyType, SupportedStudyType } from "@openfea/schema";
 import type { Physics } from "./boundaryDefinition";
-import { STEPS_WITHOUT_GOAL, STUDY_STEPS, type StudyStep } from "./studySteps";
+import { STUDY_STEPS, type StudyStep } from "./studySteps";
 import { STUDY_TYPE_LABELS } from "./studyTypeLabels";
 import {
   diagnostic,
@@ -55,10 +55,12 @@ type Validate = (study: Study, customMaterials: readonly CustomMaterial[], conte
 export interface StudyTypeDefinition<K extends StudyType> extends StudyEntryRules {
   type: K;
   label: string;
-  fullLabel: string;
+  term: string;
   description: string;
   physics: Physics | null;
   steps: readonly StudyStep[];
+  /** What it can be asked, the one to offer first in front. */
+  goals: readonly (keyof StudyGoal)[];
   usesLoads: boolean;
   usesLoadCases: boolean;
   usesLoadCombinations: boolean;
@@ -90,9 +92,10 @@ export const STUDY_TYPES: { [K in StudyType]: StudyTypeDefinition<K> } = {
   static_stress: {
     type: "static_stress",
     ...STUDY_TYPE_LABELS.static_stress,
-    studyPhrase: "a static study",
+    studyPhrase: "a static stress study",
     physics: "structural",
     steps: STUDY_STEPS,
+    goals: ["safetyFactor", "maxDisplacementMm", "maxPlasticStrain"],
     usesLoads: true,
     usesLoadCases: true,
     usesLoadCombinations: true,
@@ -110,7 +113,8 @@ export const STUDY_TYPES: { [K in StudyType]: StudyTypeDefinition<K> } = {
     ...STUDY_TYPE_LABELS.linear_buckling,
     studyPhrase: "a buckling study",
     physics: "structural",
-    steps: STEPS_WITHOUT_GOAL,
+    steps: STUDY_STEPS,
+    goals: ["minLoadFactor"],
     usesLoads: true,
     // One reference load: the answer is the factor on all of it.
     usesLoadCases: false,
@@ -129,7 +133,8 @@ export const STUDY_TYPES: { [K in StudyType]: StudyTypeDefinition<K> } = {
     ...STUDY_TYPE_LABELS.harmonic_response,
     studyPhrase: "a frequency response study",
     physics: "structural",
-    steps: STEPS_WITHOUT_GOAL,
+    steps: STUDY_STEPS,
+    goals: ["maxDisplacementMm"],
     usesLoads: true,
     // Every load swings together at the same frequency.
     usesLoadCases: false,
@@ -147,9 +152,10 @@ export const STUDY_TYPES: { [K in StudyType]: StudyTypeDefinition<K> } = {
   dynamic_structural: {
     type: "dynamic_structural",
     ...STUDY_TYPE_LABELS.dynamic_structural,
-    studyPhrase: "a dynamic study",
+    studyPhrase: "a load over time study",
     physics: "structural",
-    steps: STEPS_WITHOUT_GOAL,
+    steps: STUDY_STEPS,
+    goals: ["safetyFactor", "maxDisplacementMm"],
     usesLoads: true,
     usesLoadCases: true,
     usesLoadCombinations: false,
@@ -173,9 +179,10 @@ export const STUDY_TYPES: { [K in StudyType]: StudyTypeDefinition<K> } = {
   modal_analysis: {
     type: "modal_analysis",
     ...STUDY_TYPE_LABELS.modal_analysis,
-    studyPhrase: "a modal study",
+    studyPhrase: "a vibration study",
     physics: "structural",
-    steps: STEPS_WITHOUT_GOAL.filter((step) => step !== "loads"),
+    steps: STUDY_STEPS.filter((step) => step !== "loads"),
+    goals: ["minFrequencyHz", "clearBandHz"],
     // Frequencies depend on stiffness and mass alone. Loads kept from another
     // study type stay in the file and are ignored.
     usesLoads: false,
@@ -194,9 +201,10 @@ export const STUDY_TYPES: { [K in StudyType]: StudyTypeDefinition<K> } = {
   steady_state_thermal: {
     type: "steady_state_thermal",
     ...STUDY_TYPE_LABELS.steady_state_thermal,
-    studyPhrase: "a thermal study",
+    studyPhrase: "a heat study",
     physics: "thermal",
-    steps: STEPS_WITHOUT_GOAL,
+    steps: STUDY_STEPS,
+    goals: ["maxTemperatureC", "minTemperatureC"],
     usesLoads: true,
     usesLoadCases: false,
     usesLoadCombinations: false,
@@ -214,7 +222,8 @@ export const STUDY_TYPES: { [K in StudyType]: StudyTypeDefinition<K> } = {
     ...STUDY_TYPE_LABELS.unsupported,
     studyPhrase: "this study",
     physics: null,
-    steps: STEPS_WITHOUT_GOAL,
+    steps: STUDY_STEPS.filter((step) => step !== "goal"),
+    goals: [],
     usesLoads: true,
     usesLoadCases: false,
     usesLoadCombinations: false,
@@ -266,7 +275,7 @@ export function validateDynamicStructuralStudy(study: Study, customMaterials: re
     ...loadDiagnostics(study, rules),
     ...(study.loads.length ? [] : [missingDiagnostic("load", "validation-load", "Choose where force, pressure, or payload weight is applied.")]),
     ...loadCaseDiagnostics(study, rules),
-    ...(study.constraints.length ? [] : [missingDiagnostic("support", "validation-dynamic-support", "Add at least one support for the dynamic run.")]),
+    ...(study.constraints.length ? [] : [missingDiagnostic("support", "validation-dynamic-support", "Add at least one support for a load over time.")]),
     ...supportDiagnostics(study, rules),
     ...elasticRestraintDiagnostics(study),
     ...openingContactDiagnostics(study, rules),
@@ -278,11 +287,11 @@ export function validateModalStudy(study: Study, customMaterials: readonly Custo
   const rules = STUDY_TYPES.modal_analysis;
   return [
     ...materialDiagnostics(study, rules, customMaterials, context),
-    ...(study.constraints.length ? [] : [missingDiagnostic("support", "validation-modal-support", "Add at least one support for modal analysis.")]),
+    ...(study.constraints.length ? [] : [missingDiagnostic("support", "validation-modal-support", "Add at least one support for a vibration study.")]),
     ...supportDiagnostics(study, rules),
     ...elasticRestraintDiagnostics(study),
     ...openingContactDiagnostics(study, rules),
-    ...modeCountDiagnostics((study.solverSettings as ModalSolverSettings).modeCount, "validation-modal-mode-count", "Modal")
+    ...modeCountDiagnostics((study.solverSettings as ModalSolverSettings).modeCount, "validation-modal-mode-count", "Vibration")
   ];
 }
 
@@ -344,7 +353,7 @@ export function createStudy<K extends SupportedStudyType>(type: K, { id, project
   return {
     id,
     projectId,
-    name: name ?? definition.fullLabel,
+    name: name ?? definition.label,
     type,
     geometryScope,
     materialAssignments: [],

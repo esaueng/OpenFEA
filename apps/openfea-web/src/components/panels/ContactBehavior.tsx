@@ -24,7 +24,7 @@ export function ContactBehavior({ study, contact, onChange }: { study: Study; co
         </label>
         <SettingHelpTrigger helpId="contactOpening" />
       </div>
-      {!followed && <p className="panel-warning">Only a static study can follow a contact that opens. Turn this off to run.</p>}
+      {!followed && <p className="panel-warning">Only a static stress study can follow a contact that opens. Turn this off to run.</p>}
       {followed && contact.separation && (
         <SettingNumberField
           label="Friction coefficient"

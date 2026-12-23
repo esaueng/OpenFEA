@@ -337,7 +337,7 @@ describe("edits while a run is running", () => {
     expect(store.getState().navigation.activeStep).toBe("model");
     expect(sessionFor({ store }, solvedStudy)?.data).not.toBeNull();
     expect(sessionFor({ store })).toBeUndefined();
-    expect(logOf({ store })[0]).toBe("Results for Static Stress are ready.");
+    expect(logOf({ store })[0]).toBe("Results for Static stress are ready.");
   });
 
   test("results of a project that was closed are dropped and the solver is told to stop", async () => {
@@ -364,7 +364,7 @@ describe("what a finished run opens with", () => {
     const { store, runs, solver, select } = await workspace({ type: "dynamic_structural" });
     await runs.start();
     await solver.emit({ type: "complete" });
-    expect(select.runError(store.getState())).toBe("Dynamic results did not include animation frames.");
+    expect(select.runError(store.getState())).toBe("The results over time did not include animation frames.");
     expect(sessionFor({ store })).toBeUndefined();
   });
 

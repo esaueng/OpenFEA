@@ -26,6 +26,7 @@ const formatHz = (value: number) => formatResultMetric(value, "Hz");
 /** What a setting means for this part, shown under it. */
 export const SETTING_NOTES: Partial<Record<SolverSettingKey, ComponentType<SolverNoteProps>>> = {
   timeStep: TimeStepNote,
+  dampingRatio: DampingNote,
   maximumFrequency: SweepRangeNote,
   yielding: YieldStrengthNote
 };
@@ -36,6 +37,16 @@ export const STUDY_NOTES: Partial<Record<StudyType, ComponentType<SolverNoteProp
   linear_buckling: LoadFactorNote,
   dynamic_structural: StoredFramesNote
 };
+
+/** Whether an answer that hangs on the damping has to call it an assumption. No run changes with it. */
+function DampingNote({ study, onChange }: SolverNoteProps) {
+  return (
+    <label className="toggle">
+      <input type="checkbox" checked={(study.solverSettings as HarmonicSolverSettings).dampingMeasured === true} onChange={(event) => onChange?.({ dampingMeasured: event.currentTarget.checked || undefined })} />
+      This damping was measured on the part
+    </label>
+  );
+}
 
 /** The longest step that follows a vibration at this frequency, rounded down to two digits. */
 export function timeStepFollowing(frequencyHz: number): number {
@@ -51,7 +62,7 @@ function TimeStepNote({ study, project, naturalFrequencies, onChange, onOpenStud
     return (
       <div className="solver-note">
         <p>
-          A step of {formatSeconds(timeStep)} follows vibration up to about {formatHz(1 / (timeStep * STEPS_PER_PERIOD.pass))}. Small stiff parts often vibrate at hundreds of hertz, and a step that is too long gives wrong peaks. A modal study finds the lowest frequency of this part.
+          A step of {formatSeconds(timeStep)} follows vibration up to about {formatHz(1 / (timeStep * STEPS_PER_PERIOD.pass))}. Small stiff parts often vibrate at hundreds of hertz, and a step that is too long gives wrong peaks. A vibration study finds the lowest frequency of this part.
         </p>
         <ModalStudyButton project={project} onOpenStudyOfType={onOpenStudyOfType} />
       </div>
@@ -115,7 +126,7 @@ function SweepRangeNote({ study, project, naturalFrequencies, onOpenStudyOfType 
   if (!naturalFrequencies) {
     return (
       <div className="solver-note">
-        <p>The part shakes hardest at its natural frequencies, so the range should include the ones your load can reach. A modal study lists them.</p>
+        <p>The part shakes hardest at its natural frequencies, so the range should include the ones your load can reach. A vibration study lists them.</p>
         <ModalStudyButton project={project} onOpenStudyOfType={onOpenStudyOfType} />
       </div>
     );
@@ -148,7 +159,7 @@ function nearestTo(frequencies: readonly number[], low: number, high: number): n
 function ModalStudyButton({ project, onOpenStudyOfType }: Pick<SolverNoteProps, "project" | "onOpenStudyOfType">) {
   if (!onOpenStudyOfType) return null;
   const exists = project.studies.some((study) => study.type === "modal_analysis");
-  return <button className="text-button" type="button" onClick={() => onOpenStudyOfType("modal_analysis")}>{exists ? "Open the modal study" : "Add a modal study"}</button>;
+  return <button className="text-button" type="button" onClick={() => onOpenStudyOfType("modal_analysis")}>{exists ? "Open the vibration study" : "Add a vibration study"}</button>;
 }
 
 function LoadFactorNote({ study }: SolverNoteProps) {

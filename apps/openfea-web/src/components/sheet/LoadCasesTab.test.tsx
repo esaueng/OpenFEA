@@ -270,6 +270,33 @@ describe("after a run", () => {
     expect(cell("case:wind").textContent).toBe("Windworst");
   });
 
+  describe("of a load over time, which another rule judges", () => {
+    const overTime = { ...asked, type: "dynamic_structural", solverSettings: { startTime: 0, endTime: 0.1, timeStep: 0.005, outputInterval: 0.005, dampingRatio: 0.02 } } as unknown as Study;
+    const goals = [
+      { key: "safetyFactor", decides: false, state: "met", place: { variantId: "case:wind" }, cases: [{ variantId: "case:wind", state: "met" }, { variantId: "case:down", state: "met" }] },
+      { key: "maxDisplacementMm", decides: true, state: "missed", place: { variantId: "case:down" }, cases: [{ variantId: "case:down", state: "missed" }, { variantId: "case:wind", state: "met" }] }
+    ];
+    const answerWith = (figuresAreUnreal: boolean) => (app: ReturnType<typeof show>) => act(() => app.store.update((state) => ({
+      ...state, answerRule: { judge: () => ({ kind: "no", goal: { safetyFactor: 2, maxDisplacementMm: 0.1 }, goals, checks: [], buttons: [], reasons: [], figuresAreUnreal }) as never, failed: false }
+    })));
+
+    test("the case its answer hangs on is the worst in the table and in the bar", () => {
+      const app = show(overTime, solved);
+      answerWith(false)(app);
+      expect([cell("case:down").textContent, cell("case:wind").textContent]).toEqual(["Downworst", "Wind"]);
+      expect(app.select.cases(app.store.getState()).map(({ name, worst, missed }) => [name, worst, missed])).toEqual([["Down", true, true], ["Wind", false, false]]);
+      expect([figure("movement", "down"), figure("safety_factor", "wind")]).toEqual(["0.05, misses the goal", "1.38"]);
+      expect(cell("row:movement").textContent).toContain("goal 0.1 or less");
+    });
+
+    test("figures of a state the part cannot be in are left out", () => {
+      const app = show(overTime, solved);
+      answerWith(true)(app);
+      expect(app.select.caseResults(app.store.getState())).toBeNull();
+      expect(grid().textContent).not.toContain("0.05");
+    });
+  });
+
   test("none before one, and none for a case that was not solved", () => {
     show(asked);
     expect(grid().textContent).not.toContain("Safety factor");

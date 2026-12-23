@@ -13,6 +13,7 @@ import { regionsBeyond } from "../stressCurve";
 import { capitalize } from "../textCase";
 import { formatLength, formatResultNumber, formatStress, lengthForUnits, stressForUnits } from "../unitDisplay";
 import { inNoLoadCase } from "./loadTable";
+import { goalOf, isStartingGoal } from "./goals";
 import type { ResultData } from "./resultSession";
 import { setupFingerprint } from "./runInputs";
 import type { StepId } from "./steps";
@@ -22,13 +23,8 @@ export type OpenPointId = AcceptedPoint["point"];
 /** Millimetres, for each place whose stress is left out. */
 export type LeftOutWithin = Partial<Record<OpenPointId, number>>;
 
-/** What a study asks for until its user says otherwise. */
-export const STARTING_GOAL: StudyGoal = Object.freeze({ safetyFactor: 2 });
-
-export const goalOf = (study: Study): StudyGoal => (study.type === "static_stress" && study.goal) || STARTING_GOAL;
-
 /** With this many times the asked factor, a stress that keeps rising with the mesh cannot take the margin away. */
-const AMPLE_ROOM = 10;
+export const AMPLE_ROOM = 10;
 
 /** `figures` is a result nobody asks anything of, and `about` one that is no solve of this part. */
 export type AnswerKind = "not_run" | "outdated" | "about" | "figures" | "yes" | "probably" | "undecided" | "no";
@@ -213,6 +209,10 @@ const REST_NOT_KEPT = `${EARLIER_VERSION}which did not keep the highest stress o
 const YIELDS = "The material yields before this load, so the part moves more than calculated.";
 const MOVES_RELATIVELY = "Nothing holds the part in some direction, so how far it moves is not known.";
 
+export const CAME_WITH_FILE = "This result came with a project file. Run it again to confirm it.";
+export const nothingLoaded = (loadCount: number) => `Nothing in the part is stressed or moves. ${loadCount > 1 ? "The loads cancel each other, or are on faces that are held." : "A load on a face that is held goes straight into the support."}`;
+const NEEDS_YIELDING = "Permanent strain is only known when the material can yield.";
+
 export const outdatedSentence = (outdatedBy: string) => `${outdatedBy} The part still shows the last run.`;
 
 /** Where the stress that is held against the goal lies, as it follows "stress", or an empty text for everywhere. */
@@ -252,7 +252,7 @@ export function answerFor({ project, study, displayModel, result }: AnswerInput)
   const { unitSystem } = project;
   const goal = goalOf(study);
   const answer = (kind: AnswerKind, word: string, sentence: string, rest: Partial<Answer>): Answer => ({
-    kind, word, sentence, reasons: [], goal, isStartingGoal: !study.goal, goals: [], openPoints: [], cases: [], next: [], ...rest
+    kind, word, sentence, reasons: [], goal, isStartingGoal: isStartingGoal(study), goals: [], openPoints: [], cases: [], next: [], ...rest
   });
   if (!result) return answer("not_run", "Not run yet", "", { next: [{ id: "run" }] });
   if (result.outdatedBy) {
@@ -439,7 +439,8 @@ export function answerFor({ project, study, displayModel, result }: AnswerInput)
   });
 
   const gaveWay = cases.find(gaveWayIn);
-  if (asked === undefined && limitMm === undefined) {
+  const lacksYielding = goal.maxPlasticStrain !== undefined && cases.some(({ summary }) => !summary.nonlinear?.plasticity);
+  if (asked === undefined && limitMm === undefined && !lacksYielding) {
     const trouble = gaveWay ? assessStructuralResult(gaveWay.summary, basis.strength).message : obstacleOf(cases, ["equilibrium", "residual", "load", "displacement_size"])?.detail;
     const stress = strength ? `Highest stress ${stressText(strength)}${away}${forCase(strength.solved.name)}, safety factor ${factorText(factor)}. ` : "";
     return judged("figures", "Values", `${stress}Moves ${lengthText(movement.movementMm)}${forCase(movement.name)}.`, {
@@ -507,6 +508,8 @@ export function answerFor({ project, study, displayModel, result }: AnswerInput)
       next: [...(missesStrength && unresolved ? [{ id: "use_finer_mesh" as const }] : []), ...(missesStrength && isEndless && strength.region === "corner" ? [{ id: "use_part_with_fillets" as const }] : []), { id: "report" }]
     }, stateOf);
   }
+
+  if (lacksYielding) return undecided(NEEDS_YIELDING, ['Turn on "Material can yield" and run again.'], [{ id: "go_to", step: "run" }, { id: "report" }]);
 
   const lead = accepted.length ? "With 1 point you accepted. " : "";
   const sentence = `${lead}${goals.map((item) => sentenceOf(item, away)).join(" ")}`;
@@ -711,7 +714,7 @@ function obstacleOf(cases: readonly SolvedCase[], ids: ReadonlyArray<keyof typeo
       const isUnloaded = isAtRest(solved)
         && !cases.some((other) => !isAtRest(other) && other.loadIds.some((id) => loadIds.includes(id)));
       const detail = id === "load"
-        ? isUnloaded && `Nothing in the part is stressed or moves. ${loadIds.length > 1 ? "The loads cancel each other, or are on faces that are held." : "A load on a face that is held goes straight into the support."}`
+        ? isUnloaded && nothingLoaded(loadIds.length)
         : quality.find((line) => line.id === id && line.status === "concern")?.detail;
       if (detail) return { sentence: `${OBSTACLES[id].sentence}${forCase(name)}.`, detail, step: OBSTACLES[id].step, solved };
     }
@@ -728,7 +731,7 @@ function gapsOf(solved: SolvedCase, { isFromFile, unused, judgedRegions, away, e
   const has = (id: QualityLine["id"]) => quality.some((line) => line.id === id);
   const isSolved = has("residual") && (summary.nonlinear !== undefined || has("equilibrium"));
   return [
-    ...(isFromFile ? [{ rank: 0, text: "This result came with a project file. Run it again to confirm it.", action: { id: "run_again" as const } }] : []),
+    ...(isFromFile ? [{ rank: 0, text: CAME_WITH_FILE, action: { id: "run_again" as const } }] : []),
     ...(!isSolved || known !== "regions"
       ? [{ rank: 1, text: `${EARLIER_VERSION}without everything the answer needs. Run it again.`, action: { id: "run_again" as const } }]
       : []),
@@ -801,6 +804,6 @@ export function factorText(factor: number | undefined): string {
   return factor === Number.POSITIVE_INFINITY ? "without limit" : formatResultNumber(factor);
 }
 
-function forCase(name: string | undefined): string {
+export function forCase(name: string | undefined): string {
   return name ? ` for ${name}` : "";
 }

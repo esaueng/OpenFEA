@@ -78,7 +78,7 @@ async function show({ record, variants = false, solved = true, withCorner = true
   const cancelConvergence = vi.spyOn(meshes, "cancelConvergence");
   const Tab = () => <MeshCheckTab study={useWorkspaceState(studyOf) as StaticStudy} />;
   const { unmount } = render(<WorkspaceContext value={workspace}><OpenEditsContext value={sheetEdits}><Tab /></OpenEditsContext></WorkspaceContext>);
-  return { workspace, store, edits, documents: workspace.documents, runs: workspace.runs, unmount, notJudged: () => select.notJudgedWithin(store.getState()), caseId, runConvergence, cancelConvergence, answer: () => select.answer(store.getState())!, judged: () => studyOf(store.getState()) as StaticStudy };
+  return { workspace, store, edits, documents: workspace.documents, runs: workspace.runs, unmount, notJudged: () => select.notJudgedWithin(store.getState()), caseId, runConvergence, cancelConvergence, answer: () => select.staticAnswer(store.getState())!, judged: () => studyOf(store.getState()) as StaticStudy };
 }
 
 const line = () => screen.getByRole("slider", { name: "Judge the stress from" });

@@ -52,6 +52,7 @@ function SettingControl({ setting, study, onChange }: { setting: SolverSetting<S
       return (
         <>
           <SettingNumberField
+            name={setting.key}
             label={setting.label}
             helpId={helpId}
             unit={setting.unit}

@@ -212,9 +212,9 @@ export function openFeaCoreEligibility(
   const perBodyMeshReason = storedModel ? perBodyMaterialMeshMismatch(study, storedModel) : undefined;
   if (perBodyMeshReason) return { ok: false, reason: perBodyMeshReason };
   if (study.type === "steady_state_thermal") {
-    if (assignedMaterials.some((assigned) => !assigned.material.thermalConductivity)) return { ok: false, reason: "Steady thermal analysis requires material thermal conductivity." };
-    if (!study.constraints.some((constraint) => constraint.type === "prescribed_temperature" || constraint.type === "convection")) return { ok: false, reason: "Steady thermal analysis requires a fixed temperature or convection on at least one face." };
-    if (study.loads.some((load) => load.type !== "heat_flux" && load.type !== "heat_generation")) return { ok: false, reason: "Steady thermal studies accept heat flux and heat generation only." };
+    if (assignedMaterials.some((assigned) => !assigned.material.thermalConductivity)) return { ok: false, reason: "A heat study requires material thermal conductivity." };
+    if (!study.constraints.some((constraint) => constraint.type === "prescribed_temperature" || constraint.type === "convection")) return { ok: false, reason: "A heat study requires a fixed temperature or convection on at least one face." };
+    if (study.loads.some((load) => load.type !== "heat_flux" && load.type !== "heat_generation")) return { ok: false, reason: "Heat studies accept heat flux and heat generation only." };
     return { ok: true };
   }
   if (!study.constraints.some((constraint) => constraint.type === "fixed" || constraint.type === "prescribed_displacement" || constraint.type === "symmetry" || constraint.type === "elastic_support")) {
@@ -229,8 +229,8 @@ export function openFeaCoreEligibility(
   }
   if (!usesLoads) return { ok: true };
   if (study.type === "dynamic_structural" || study.type === "harmonic_response") {
-    if (study.loads.some((load) => load.type === "bolt_preload")) return { ok: false, reason: "Equivalent bolt preload is supported for static and buckling studies only." };
-    if (study.loads.some((load) => load.type === "temperature")) return { ok: false, reason: "A temperature load is steady, so it applies to static and buckling studies only." };
+    if (study.loads.some((load) => load.type === "bolt_preload")) return { ok: false, reason: "Equivalent bolt preload is supported for static stress and buckling studies only." };
+    if (study.loads.some((load) => load.type === "temperature")) return { ok: false, reason: "A temperature load is steady, so it applies to static stress and buckling studies only." };
     if (study.type === "harmonic_response" && study.loads.some((load) => load.type === "bearing_load")) return { ok: false, reason: "A bearing load can only push, so it cannot swing in a frequency response study. Use a force instead." };
   }
   if (study.loads.some((load) => load.type === "temperature") && assignedMaterials.some(({ material }) => material.thermalExpansionCoefficient === undefined)) {

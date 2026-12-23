@@ -1,8 +1,9 @@
 import { Check, Contrast, X, type LucideIcon } from "lucide-react";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
-import type { Answer, GoalResult, GoalState, OpenPoint } from "../../../state/answer";
+import type { GoalState, OpenPoint } from "../../../state/answer";
 import { ACCEPT_FORM_ID } from "../../../state/answerActions";
-import { GOAL_STATE_WORDS, POINT_TITLES, askedText, placeText, pointDetails, pointStateText, reasonsOf } from "../../../state/answerWords";
+import { staticAnswerOf, type StudyAnswer } from "../../../state/answerRule";
+import { GOAL_STATE_WORDS, POINT_TITLES, goalLinesOf, pointDetails, pointStateText, reasonsOf, type GoalLine } from "../../../state/answerWords";
 import { displayUnitText } from "../../../unitDisplay";
 import { SectionTitle } from "../PanelChrome";
 import type { RightPanelProps } from "../RightPanelProps";
@@ -10,8 +11,12 @@ import type { RightPanelProps } from "../RightPanelProps";
 const STATE_ICONS: Record<GoalState, LucideIcon> = { met: Check, missed: X, open: Contrast };
 
 /** What the goal asks against what the run found, and the places that stand between the two. `children` follow the table. */
-export function GoalFindings({ answer, onStepSelect, onShowPlace, onAcceptPoint, onWithdrawAcceptance, onAnswerAction, onOpenSheet, children }: { answer: Answer; children?: ReactNode } & Pick<RightPanelProps, "onStepSelect" | "onShowPlace" | "onAcceptPoint" | "onWithdrawAcceptance" | "onAnswerAction" | "onOpenSheet">) {
-  const { goals, openPoints } = answer;
+export function GoalFindings({ answer, onStepSelect, onShowPlace, onAcceptPoint, onWithdrawAcceptance, onAnswerAction, onOpenSheet, children }: { answer: StudyAnswer; children?: ReactNode } & Pick<RightPanelProps, "onStepSelect" | "onShowPlace" | "onAcceptPoint" | "onWithdrawAcceptance" | "onAnswerAction" | "onOpenSheet">) {
+  const goals = goalLinesOf(answer);
+  const staticAnswer = staticAnswerOf(answer);
+  const meshes = staticAnswer?.meshes?.detail;
+  // A plain static answer has this among its reasons.
+  const isUnasked = !staticAnswer && answer.kind === "figures";
   return (
     <>
       <section className="result-part goal-findings" aria-label="Goal">
@@ -25,21 +30,22 @@ export function GoalFindings({ answer, onStepSelect, onShowPlace, onAcceptPoint,
               </tr>
             </thead>
             <tbody>
-              {goals.map((goal) => <GoalRow key={goal.quantity} goal={goal} answer={answer} onShowPlace={onShowPlace} />)}
+              {goals.map((goal) => <GoalRow key={goal.key} goal={goal} onShowPlace={onShowPlace} />)}
             </tbody>
           </table>
         ) : <SectionTitle>Goal</SectionTitle>}
         {children}
-        {reasonsOf(answer).filter((reason) => reason !== answer.meshes?.detail).map((reason) => <p className="muted" key={reason}>{displayUnitText(reason)}</p>)}
-        <button className="text-button" type="button" onClick={() => onStepSelect("goal")}>{answer.isStartingGoal ? "Set your own goal" : "Change the goal"}</button>
+        {reasonsOf(answer).filter((reason) => reason !== meshes).map((reason) => <p className="muted" key={reason}>{displayUnitText(reason)}</p>)}
+        {isUnasked ? <p className="muted">Nothing is asked of the part, so there is no yes or no.</p> : null}
+        <button className="text-button" type="button" onClick={() => onStepSelect("goal")}>{isUnasked ? "Set a goal" : answer.isStartingGoal ? "Set your own goal" : "Change the goal"}</button>
       </section>
-      {openPoints.map((point) => (
+      {staticAnswer?.openPoints.map((point) => (
         <OpenPointBlock
           key={point.id}
           point={point}
-          decides={point.blocks && answer.kind === "undecided"}
-          state={pointStateText(point, answer)}
-          canAccept={answer.next.some((action) => action.id === "accept" && action.point === point.id)}
+          decides={point.blocks && staticAnswer.kind === "undecided"}
+          state={pointStateText(point, staticAnswer)}
+          canAccept={staticAnswer.next.some((action) => action.id === "accept" && action.point === point.id)}
           onOpenCheck={onOpenSheet && (() => onOpenSheet("mesh_check"))}
           onReplacePart={() => onAnswerAction?.({ id: "use_part_with_fillets" })}
           onAccept={(reason) => onAcceptPoint?.(point.id, reason, point.judgedFrom?.mm) ?? false}
@@ -50,20 +56,23 @@ export function GoalFindings({ answer, onStepSelect, onShowPlace, onAcceptPoint,
   );
 }
 
-function GoalRow({ goal, answer, onShowPlace }: { goal: GoalResult; answer: Answer } & Pick<RightPanelProps, "onShowPlace">) {
-  const { found, state, place } = goal;
+/** Whether it holds, never by colour alone. */
+export const GoalMark = ({ state }: { state: GoalState }) => {
   const Icon = STATE_ICONS[state];
-  const where = placeText(place, answer.openPoints);
+  return <><Icon size={15} aria-hidden="true" />{GOAL_STATE_WORDS[state]}</>;
+};
+
+function GoalRow({ goal: { asked, found, state, place, where }, onShowPlace }: { goal: GoalLine } & Pick<RightPanelProps, "onShowPlace">) {
   const inCase = place.caseName ? `${where ? "in" : "In"} ${place.caseName}` : "";
   return (
     <tr data-state={state}>
       <th scope="row">
-        {displayUnitText(askedText(goal))}
+        {displayUnitText(asked)}
         {where || inCase ? <small>{[where, inCase].filter(Boolean).join(", ")}</small> : null}
         {place.pointMm ? <button className="text-button" type="button" onClick={() => onShowPlace?.(place)}>Show where</button> : null}
       </th>
       <td>{displayUnitText(found)}</td>
-      <td><Icon size={15} aria-hidden="true" />{GOAL_STATE_WORDS[state]}</td>
+      <td><GoalMark state={state} /></td>
     </tr>
   );
 }

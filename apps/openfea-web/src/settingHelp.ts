@@ -33,12 +33,9 @@ export type SettingHelpId =
   | "dynamicOutputInterval"
   | "dynamicLoadProfile"
   | "runHistory"
-  | "modalModes"
   | "modalMassParticipation"
-  | "modePhase"
   | "pinnedProbes"
   | "sectionPlane"
-  | "resultFrame"
   | "simulationProperties"
   | "modeCount"
   | "sweepRange"
@@ -58,19 +55,9 @@ export interface SettingHelp {
 }
 
 export const SETTING_HELP: Record<SettingHelpId, SettingHelp> = {
-  modalModes: {
-    title: "Modes",
-    body: "Lists the modes that converged, each with its natural frequency in Hz. Selecting one shows that shape in the viewer. Mode shapes are normalized: every shape is scaled so the largest nodal motion is exactly 1, so the amplitudes and colours show relative motion (where the part moves most and least) and are not physical displacements. Only the frequencies are physical quantities. Scaled residual reports how well each mode satisfies the eigenproblem; smaller is better.",
-    visual: "results"
-  },
   modalMassParticipation: {
     title: "Effective mass",
     body: "Shows how much of the part's mass each mode moves along global X, Y and Z, as a percent of the total model mass, with a cumulative row for all listed modes. A mode with a large share in a direction responds strongly to shaking or base acceleration in that direction; a common check is that the listed modes together reach about 80-90% in each direction you care about. Mass at supported points never moves, so the cumulative value can only approach the unconstrained mass, not 100%. Values use the same lumped mass the frequency solve used, and are computed on the linear Tet4 model when the solve projected a large quadratic mesh.",
-    visual: "results"
-  },
-  modePhase: {
-    title: "Mode phase",
-    body: "Sweeps the selected mode shape through one full cycle; the phase readout steps in equal increments from 0 degrees up to just under 360, never reaching it. These frames are generated in the browser by scaling the one solved mode shape by a cosine: the solver returns a single static shape per mode, not a time history. So playback does not run at the mode's real frequency, and the timeline is not physical time. The part only moves when Animate mode shape is on; with it off, changing phase just rescales the contour magnitudes.",
     visual: "results"
   },
   pinnedProbes: {
@@ -82,11 +69,6 @@ export const SETTING_HELP: Record<SettingHelpId, SettingHelp> = {
     title: "Open section",
     body: "Clips the rendered view with a flat plane so you can see inside the part. The axis buttons choose which axis the cut plane is perpendicular to, the offset slides it from 0% at the low end of the model's bounding box to 100% at the high end, and Flip cut side keeps the opposite half. This is display-only: it changes nothing about the mesh, the loads, or the solved result. In Results the cut face shows the result inside the material, in the same colors as the surface. Where the inside values are not available, the face is hatched and a note says why.",
     visual: "axis"
-  },
-  resultFrame: {
-    title: "Frame",
-    body: "Scrubs through the result frames saved by a dynamic run. The readout shows the solved time in seconds alongside the frame number, and the marker on the track is the frame where peak displacement occurs. Frames are saved at the run's output interval and at the moments of largest deformation, so this steps between stored snapshots rather than continuous time.",
-    visual: "results"
   },
   simulationProperties: {
     title: "Simulation properties",
@@ -110,7 +92,7 @@ export const SETTING_HELP: Record<SettingHelpId, SettingHelp> = {
   },
   dampingRatio: {
     title: "Damping ratio",
-    body: "How quickly vibration dies out, as a share of critical damping, at which a part returns to rest without swinging. 0.02 means 2%. It sets how high the peaks are at the natural frequencies, so measure it when they matter. A frequency response study uses the same ratio at every frequency and needs a value above zero. A dynamic study matches it at the first natural frequency and at four times that; vibration in between dies out a little more slowly, and faster vibration more quickly.",
+    body: "How quickly vibration dies out, as a share of critical damping, at which a part returns to rest without swinging. 0.02 means 2%. It sets how high the peaks are at the natural frequencies, so measure it when they matter. A frequency response study uses the same ratio at every frequency and needs a value above zero. A load over time study matches it at the first natural frequency and at four times that; vibration in between dies out a little more slowly, and faster vibration more quickly.",
     visual: "results"
   },
   yielding: {
@@ -125,7 +107,7 @@ export const SETTING_HELP: Record<SettingHelpId, SettingHelp> = {
   },
   contactOpening: {
     title: "Contact that can open",
-    body: "Off, the two faces stay together: they slide along each other without friction but cannot lift off, even where the loads pull them apart. On, they separate where they are pulled and press only where they touch, which is how loose parts behave. This works in static studies and makes them nonlinear, so runs take longer. The parts must be held without the contact, or be pressed together by the loads. Movement along the contact is taken to be small.",
+    body: "Off, the two faces stay together: they slide along each other without friction but cannot lift off, even where the loads pull them apart. On, they separate where they are pulled and press only where they touch, which is how loose parts behave. This works in static stress studies and makes them nonlinear, so runs take longer. The parts must be held without the contact, or be pressed together by the loads. Movement along the contact is taken to be small.",
     visual: "support"
   },
   contactFriction: {
@@ -185,12 +167,12 @@ export const SETTING_HELP: Record<SettingHelpId, SettingHelp> = {
   },
   supportPlacement: {
     title: "Support placement",
-    body: "Click the face to hold and choose what holds it, or choose that first and click the face after it. While the form of a support is open, a click with Ctrl or Cmd adds one more face or takes one off. In a thermal study it is the face kept at a set temperature. A support acts on the whole face, not on the point you click.",
+    body: "Click the face to hold and choose what holds it, or choose that first and click the face after it. While the form of a support is open, a click with Ctrl or Cmd adds one more face or takes one off. In a heat study it is the face kept at a set temperature. A support acts on the whole face, not on the point you click.",
     visual: "support"
   },
   supportType: {
     title: "Support type",
-    body: `Fixed holds the face still in the X, Y and Z directions you choose. Displacement moves it a set distance along one axis. Symmetry holds only the direction normal to a flat face within ${SUPPORT_GEOMETRY_POLICY.symmetryAxisToleranceDegrees}° of a global axis, like a roller or a symmetry plane. Elastic rests it on springs with a normal and a tangential stiffness per unit area (a Winkler foundation: they pull as well as push, and do not spread load). In a thermal study, a fixed temperature takes the place of a support.`,
+    body: `Fixed holds the face still in the X, Y and Z directions you choose. Displacement moves it a set distance along one axis. Symmetry holds only the direction normal to a flat face within ${SUPPORT_GEOMETRY_POLICY.symmetryAxisToleranceDegrees}° of a global axis, like a roller or a symmetry plane. Elastic rests it on springs with a normal and a tangential stiffness per unit area (a Winkler foundation: they pull as well as push, and do not spread load). In a heat study, a fixed temperature takes the place of a support.`,
     visual: "support"
   },
   loadPlacement: {
@@ -220,12 +202,12 @@ export const SETTING_HELP: Record<SettingHelpId, SettingHelp> = {
   },
   dynamicStartTime: {
     title: "Start time",
-    body: "Sets when the dynamic simulation begins. It is usually zero unless you need the result timeline to start at a later physical time.",
+    body: "Sets when the load over time begins. It is usually zero unless you need the result timeline to start at a later physical time.",
     visual: "results"
   },
   dynamicEndTime: {
     title: "End time",
-    body: "Sets how long the dynamic simulation runs. A longer duration captures more of the response but requires more solver steps.",
+    body: "Sets how much time the study covers. A longer duration captures more of the response but requires more solver steps.",
     visual: "results"
   },
   dynamicTimeStep: {

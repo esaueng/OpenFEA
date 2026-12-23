@@ -31,7 +31,7 @@ export function MeshCheckTab({ study }: { study: StaticStudy }) {
   const project = useWorkspaceState((state) => state.document.project)!;
   const displayModel = useWorkspaceState((state) => state.document.displayModel)!;
   const data = useWorkspaceState((state) => (select.resultsOutdatedBy(state) ? null : select.resultData(state)));
-  const answer = useWorkspaceState(select.answer);
+  const answer = useWorkspaceState(select.staticAnswer);
   const basisFactor = useWorkspaceState((state) => select.safetyFactorBasis(state)?.factor ?? 1);
   const live = useWorkspaceState((state) => state.viewer.judgeLine);
   useEffect(() => () => viewer.setViewer({ judgeLine: null }), [viewer]);

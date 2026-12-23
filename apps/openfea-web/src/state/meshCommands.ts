@@ -24,6 +24,11 @@ export function finerMeshSizing({ preset, targetSizeMm }: Study["meshSettings"],
   return finer ? { preset: finer } : null;
 }
 
+export function finerMeshLabel(finer: MeshSizing | null, unitSystem: UnitSystem): string {
+  if (!finer) return "Refine the mesh";
+  return finer.targetSizeMm === undefined ? `Run with the ${finer.preset} mesh` : `Run with ${formatLength(finer.targetSizeMm, "mm", unitSystem)} elements`;
+}
+
 /** Discards a mesh made at another size. A sample that was never meshed keeps its status: its run builds the mesh. */
 export function setMeshSizingInStudy(study: Study, { preset, targetSizeMm }: MeshSizing, unitSystem: UnitSystem): StudyEdit | null {
   const { meshSettings } = study;

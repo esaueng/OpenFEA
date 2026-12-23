@@ -3,6 +3,7 @@ import { readAutosavedThemeMode } from "../autosaveStorage";
 import { readCloudBackupPreference, restoreEncryptedCloudBackup } from "../cloudBackup";
 import { createProjectShelf, type ProjectShelf } from "../lib/projectShelf";
 import type { ThemeMode } from "../workspaceViewTypes";
+import { loadAnswerRule } from "./answerRule";
 import { resultViewCommands } from "./commands";
 import { createWorkspaceSelectors } from "./derived";
 import { createDocumentActions } from "./documentActions";
@@ -12,6 +13,7 @@ import { runFaceKey } from "./faceActions";
 import { createMeshController } from "./meshController";
 import { withDefaultView } from "./navigation";
 import { createOpenEdits, IN_SHEET } from "./openEdits";
+import { watchOpeningView } from "./openingView";
 import { createPersistence } from "./persistence";
 import { createPlaybackController, type AnimationClock } from "./playbackController";
 import { createProjectActions } from "./projectActions";
@@ -146,6 +148,8 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
         persistence.start(),
         watchStepModel(runtime),
         watchSetup(runtime),
+        loadAnswerRule(runtime),
+        watchOpeningView(runtime),
         results.start(),
         playback.start(),
         exports.start(),

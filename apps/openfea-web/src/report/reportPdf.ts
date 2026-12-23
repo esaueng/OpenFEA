@@ -2,8 +2,8 @@ import { jsPDF } from "jspdf";
 import { __createTable, __drawTable, type UserOptions } from "jspdf-autotable";
 import regularFontUrl from "./fonts/IBMPlexSans-Regular.ttf?url";
 import semiBoldFontUrl from "./fonts/IBMPlexSans-SemiBold.ttf?url";
-import { QUALITY_STATUS_LABEL } from "../resultQuality";
 import { statementText } from "../state/answerStrip";
+import { TRUST_LABELS } from "../state/trust";
 import { GOAL_STATE_WORDS } from "../state/answerWords";
 import { lowerFirst } from "../textCase";
 import { displayUnitText } from "../unitDisplay";
@@ -40,8 +40,9 @@ const STATE_COLORS: Record<string, string> = {
   [GOAL_STATE_WORDS.met]: REPORT_THEME.success,
   [GOAL_STATE_WORDS.open]: REPORT_THEME.warning,
   [GOAL_STATE_WORDS.missed]: REPORT_THEME.error,
-  [QUALITY_STATUS_LABEL.check]: REPORT_THEME.warning,
-  [QUALITY_STATUS_LABEL.concern]: REPORT_THEME.error
+  [TRUST_LABELS.check]: REPORT_THEME.warning,
+  [TRUST_LABELS.assumed]: REPORT_THEME.warning,
+  [TRUST_LABELS.concern]: REPORT_THEME.error
 };
 
 /** The line under the first picture has these. */

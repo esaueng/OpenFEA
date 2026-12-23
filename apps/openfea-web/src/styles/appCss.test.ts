@@ -16,6 +16,7 @@ const rightPanel = [
   "panels/RightPanelProps.tsx"
 ].map((relative) => readFileSync(resolve(__dirname, "../components", relative), "utf8")).join("\n");
 const sheetCss = readFileSync(resolve(__dirname, "sheet.css"), "utf8");
+const playCss = readFileSync(resolve(__dirname, "play.css"), "utf8");
 const keysCss = readFileSync(resolve(__dirname, "keys-dialog.css"), "utf8");
 
 function cssRule(selector: string) {
@@ -184,7 +185,7 @@ describe("app CSS", () => {
     expect(shellRule(".outline-row.selected")).toMatch(bar);
     expect(baseRule('.command-palette-list li[aria-selected="true"]', paletteCss)).toMatch(bar);
     expect(baseRule(".material-list button.active")).toMatch(bar);
-    expect(baseRule('.modal-mode-table button[aria-pressed="true"]')).toMatch(bar);
+    expect(baseRule('.play-jumps [aria-pressed="true"]', playCss)).toMatch(/box-shadow:\s*inset 0 -2px 0 var\(--color-text\);/);
     expect(shellRule(".study-type-option:has(input:checked)")).toMatch(ring);
     expect(baseRule(".material-process-option.active")).toMatch(ring);
     // High contrast drops grounds and shadows, so there the choice is an outline.
@@ -292,22 +293,14 @@ describe("app CSS", () => {
     expect(mozFocusThumb).toMatch(/0 0 0 5px var\(--color-text\)/);
   });
 
-  test("styles playback time as a passive playhead instead of a draggable slider", () => {
-    const playbackRange = cssRule(".range-field input.playback-time-range");
-    const playbackTrack = cssRule(".playback-time-track");
-    const peakMarker = cssRule(".playback-peak-marker");
-    const playbackWebkitThumb = cssRule(".range-field input.playback-time-range::-webkit-slider-thumb");
-    const playbackMozThumb = cssRule(".range-field input.playback-time-range::-moz-range-thumb");
-
-    expect(playbackRange).toMatch(/cursor:\s*default/);
-    expect(playbackTrack).toMatch(/position:\s*relative/);
-    expect(peakMarker).toMatch(/left:\s*var\(--playback-peak-position\)/);
-    expect(peakMarker).toMatch(/border-bottom:\s*6px\s+solid\s+var\(--color-warning\)/);
-    expect(playbackWebkitThumb).toMatch(/width:\s*6px/);
-    expect(playbackWebkitThumb).toMatch(/border-radius:\s*3px/);
-    expect(playbackMozThumb).toMatch(/width:\s*4px/);
-    expect(playbackMozThumb).toMatch(/border-radius:\s*3px/);
+  test("marks the largest movement under the slider, where its thumb stands at that moment", () => {
+    const mark = baseRule(".play-slider > i", playCss);
+    // The thumb is 18 px wide.
+    expect(mark).toMatch(/left:\s*calc\(9px \+ \(100% - 18px\) \* var\(--play-mark\)\)/);
+    expect(mark).toMatch(/border-bottom:\s*6px\s+solid\s+var\(--color-warning\)/);
+    expect(cssRule('.range-field input[type="range"]::-webkit-slider-thumb')).toMatch(/width:\s*18px/);
   });
+
   test("gives compact controls a 24px minimum target", () => {
     // WCAG 2.5.8. Measured before this: camera presets ~22px, the brand
     // control 18px.
@@ -526,7 +519,7 @@ describe("app CSS", () => {
     // time, so `padding: var(--typo) 6px` silently becomes `padding: 0` — a class of bug
     // the literal-declaration assertions above are structurally blind to.
     // Only properties written by component code at runtime may go unresolved here.
-    const runtimeAssigned = new Set(["--analysis-legend-scale", "--sheet-h", "--playback-peak-position"]);
+    const runtimeAssigned = new Set(["--analysis-legend-scale", "--sheet-h", "--play-mark"]);
     const names = (source: string, pattern: RegExp) =>
       [...source.matchAll(pattern)].flatMap((match) => (match[1] ? [match[1]] : []));
     const styles = readdirSync(__dirname).filter((name) => name.endsWith(".css")).map((name) => readFileSync(resolve(__dirname, name), "utf8")).join("\n");

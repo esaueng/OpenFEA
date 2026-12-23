@@ -174,7 +174,7 @@ function TemperatureSource({ project, sourceStudyId, onChange }: { project: Proj
           {sourceStudyId && !studies.some(({ id }) => id === sourceStudyId) ? <option value={sourceStudyId}>Deleted study</option> : null}
         </select>
       </label>
-      {studies.length ? null : <p className="field-note">Add a thermal study to this project to use the temperatures it finds.</p>}
+      {studies.length ? null : <p className="field-note">Add a heat study to this project to use the temperatures it finds.</p>}
     </>
   );
 }

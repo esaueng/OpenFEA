@@ -8,6 +8,7 @@ import { shallowEqual } from "../../state/store";
 import { useWorkspace, useWorkspaceState, type Workspace } from "../../state/workspace";
 import { dimensionsShown, studyOf, type WorkspaceState } from "../../state/workspaceState";
 import { WorkspaceNoticeBanner } from "../panels/PanelChrome";
+import { PlayRow } from "./PlayRow";
 import { ResultBar } from "./ResultBar";
 
 const lazyCadViewerImport = () => import("../CadViewer").then((module) => ({ default: module.CadViewer }));
@@ -42,6 +43,7 @@ export function ViewerPane({ displayModel, study }: { displayModel: DisplayModel
           <CadViewer {...data} {...handlers} displayModel={displayModel} meshSummary={data.meshSummary ?? study.meshSettings.summary} meshPreviewOverlay={useMarkedElementsOverlay(study)} />
         </Suspense>
       </div>
+      <PlayRow />
     </div>
   );
 }
@@ -68,7 +70,7 @@ function viewerData({ select, playback: player }: Workspace) {
       resultsEligible: select.resultDisplayEligible(state),
       resultMode: viewer.resultMode,
       stressComponent: viewer.stressComponent,
-      showDeformed: viewer.showDeformed,
+      showDeformed: select.drawnBent(state),
       resultPlaybackPlaying: playback.playing,
       // The boundary figure hides the dimension overlay: its lines and labels
       // sit outside the model and would make the report camera zoom far out.

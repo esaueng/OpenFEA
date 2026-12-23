@@ -270,6 +270,7 @@ describe("convection", () => {
     expect(Math.abs(solved.result.temperature[target] - 18.3)).toBeLessThan(0.1);
     expect(solved.diagnostics.energyBalanceRelativeError).toBeLessThan(1e-9);
     expect(solved.diagnostics.convectionHeatW).toBeLessThan(0);
+    expect(solved.diagnostics.convectionExchange!.share).toBeGreaterThan(0.99);
   });
 
   test.each(["Tet4", "Tet10"] as const)("holds a %s wall between two fluids without a prescribed temperature", (order) => {
@@ -288,6 +289,11 @@ describe("convection", () => {
       expect(solved.result.temperature[node]).toBeCloseTo(80 - flux / 100 - (flux * 0.6 * u) / 52, 8);
       expect(solved.result.heatFluxMagnitude[node]).toBeCloseTo(flux, 6);
     });
+    // One fluid gives what the other takes, so the net is zero although all heat passes through them.
+    const { gainedW, lostW, share } = solved.diagnostics.convectionExchange!;
+    expect(gainedW).toBeCloseTo(flux * 0.05, 8);
+    expect(lostW).toBeCloseTo(flux * 0.05, 8);
+    expect(share).toBeCloseTo(1, 8);
     expect(solved.diagnostics.energyBalanceRelativeError).toBeLessThan(1e-9);
   });
 });

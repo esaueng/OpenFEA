@@ -183,6 +183,14 @@ describe("probably", () => {
     expect(answer.reasons[0]).toBe("L2 is in no load case, so this run did not solve it.");
   });
 
+  test("a permanent strain, for which the material has to yield", () => {
+    const needsYielding = { kind: "undecided", sentence: "Permanent strain is only known when the material can yield.", next: [{ id: "go_to", step: "run" }, { id: "report" }] };
+    expect(down({ stress: { rest: 60 } }, [], studyWith({ goal: { maxPlasticStrain: 0.02 } }))).toMatchObject(needsYielding);
+    // A sure miss of something else is still told.
+    expect(down({ stress: { rest: 60 } }, [], studyWith({ goal: { maxPlasticStrain: 0.02, safetyFactor: 20 } })).kind).toBe("no");
+    expect(down({ stress: { rest: 60 } }, [], studyWith({ goal: { maxPlasticStrain: 0.02, safetyFactor: 2 } }))).toMatchObject(needsYielding);
+  });
+
   test("a held edge that meets the goal on one mesh, with the hint that it rises", () => {
     const answer = down({ stress: { held_edge: 100, rest: 60 } });
     expect(answer).toMatchObject({ kind: "probably", sentence: "Safety factor 2.76, asked 2.", openPoints: [] });

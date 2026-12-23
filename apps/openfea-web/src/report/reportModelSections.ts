@@ -284,7 +284,7 @@ export function loadTable(project: Project, study: Study, displayModel: DisplayM
         : selectionLabels(study, load.selectionRef, load.selectionRefs),
       ...(showCase ? [casesOf(load) || "None"] : [])
     ]),
-    emptyMessage: STUDY_TYPES[study.type].usesLoads ? "No loads recorded." : "Loads are not used in modal analysis."
+    emptyMessage: STUDY_TYPES[study.type].usesLoads ? "No loads recorded." : "Loads are not used in a vibration study."
   };
 }
 

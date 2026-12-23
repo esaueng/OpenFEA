@@ -153,7 +153,7 @@ describe("mesh convergence", () => {
     const { store, meshes, services, select } = await workspace();
     services.runMeshConvergence.mockRejectedValueOnce(new Error("The fine mesh has no volume."));
     await meshes.runConvergence("case-default", {} as never);
-    expect(select.notice(store.getState())).toMatchObject({ tone: "error", title: "The check with finer meshes failed for Static Stress", message: "The fine mesh has no volume." });
+    expect(select.notice(store.getState())).toMatchObject({ tone: "error", title: "The check with finer meshes failed for Static stress", message: "The fine mesh has no volume." });
     services.runMeshConvergence.mockReturnValue(new Promise(() => {}));
     void meshes.runConvergence("case-default", {} as never);
     expect(select.notice(store.getState())).toBeNull();

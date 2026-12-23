@@ -125,6 +125,75 @@
   align-items: center;
 }
 
+/* ---- Goals ---- */
+
+.goal-field > .muted:last-child {
+  margin-bottom: 14px;
+}
+
+.goal-field ~ .wide + .wide {
+  margin-top: var(--sp-2);
+}
+
+.goal-band {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-1) var(--sp-2);
+  margin-bottom: 14px;
+}
+
+.goal-band > :is(.goal-band-name, .field-error) {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.goal-band-name {
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+}
+
+.goal-band .field {
+  margin: 0;
+}
+
+.goal-band .input-with-unit:has(.quantity-converted) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* It belongs to the field above it. */
+.goal-found {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  margin: calc(var(--sp-2) - 14px) 0 14px;
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+.goal-found strong {
+  color: var(--color-text);
+  font-weight: var(--fw-medium);
+}
+
+.goal-found > :last-child {
+  color: var(--color-warning);
+}
+
+.goal-found[data-state="met"] > :last-child {
+  color: var(--color-success);
+}
+
+.goal-found[data-state="missed"] > :last-child {
+  color: var(--color-error);
+}
+
+.goal-found svg {
+  display: inline;
+  margin-right: var(--sp-1);
+  vertical-align: -2px;
+}
+
 /* ---- The faces of a support or load ---- */
 
 .entry-faces {

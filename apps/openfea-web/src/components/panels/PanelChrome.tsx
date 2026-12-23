@@ -3,9 +3,8 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { AlertTriangle, Check, ChevronDown, CircleHelp, X } from "lucide-react";
-import { finiteExtrema } from "@openfea/core";
 
-import type { Material, MeshQuality, ResultField, StructuralResultSummary, Study } from "@openfea/schema";
+import type { Material, MeshQuality, Study } from "@openfea/schema";
 
 import type { WorkspaceNotice } from "../../workspaceNotice";
 
@@ -259,43 +258,6 @@ export function formatDimension(value: number) {
 export function formatEquivalentForce(valueNewtons: number, unitSystem: UnitSystem) {
   const converted = forceForUnits(valueNewtons, "N", unitSystem);
   return `${formatNumber(converted.value)} ${converted.units}`;
-}
-
-export function interpolatedFrameTimeSeconds(frames: Array<{ frameIndex: number; timeSeconds: number }>, framePosition: number): number {
-  if (!frames.length) return 0;
-  const first = frames[0]!;
-  const last = frames[frames.length - 1]!;
-  if (framePosition <= first.frameIndex) return first.timeSeconds;
-  if (framePosition >= last.frameIndex) return last.timeSeconds;
-  const lower = [...frames].reverse().find((frame) => frame.frameIndex <= framePosition) ?? first;
-  const upper = frames.find((frame) => frame.frameIndex >= framePosition) ?? last;
-  if (lower.frameIndex === upper.frameIndex) return lower.timeSeconds;
-  const blend = (framePosition - lower.frameIndex) / (upper.frameIndex - lower.frameIndex);
-  return lower.timeSeconds + (upper.timeSeconds - lower.timeSeconds) * Math.max(0, Math.min(1, blend));
-}
-
-export function peakDisplacementFrame(fields: ResultField[], summary: StructuralResultSummary): { value: number; units: string; timeSeconds: number } | null {
-  const displacementFields = fields.filter((field) => field.type === "displacement");
-  if (!displacementFields.length) {
-    if (!summary.transient || !Number.isFinite(summary.maxDisplacement)) return null;
-    return {
-      value: summary.maxDisplacement,
-      units: summary.maxDisplacementUnits,
-      timeSeconds: summary.transient.peakDisplacementTimeSeconds
-    };
-  }
-  const peak = displacementFields
-    .map((field) => ({ field, value: activeFieldAbsMax(field) }))
-    .reduce((best, item) => item.value > best.value ? item : best, { field: displacementFields[0]!, value: activeFieldAbsMax(displacementFields[0]!) });
-  return { value: peak.value, units: peak.field.units, timeSeconds: peak.field.timeSeconds ?? summary.transient?.peakDisplacementTimeSeconds ?? 0 };
-}
-
-export function activeFieldAbsMax(field: ResultField): number {
-  const valueExtent = finiteExtrema(field.values, (value) => Math.abs(value));
-  const sampleExtent = finiteExtrema(field.samples ?? [], (sample) => Math.abs(sample.value));
-  const maximum = Math.max(valueExtent?.max ?? 0, sampleExtent?.max ?? 0);
-  if (valueExtent || sampleExtent) return maximum;
-  return Math.max(Math.abs(Number(field.min) || 0), Math.abs(Number(field.max) || 0));
 }
 
 export function formatNumber(value: number) {

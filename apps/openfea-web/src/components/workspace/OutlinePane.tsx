@@ -242,7 +242,7 @@ function rowName({ label, detail, status, note }: OutlineRow): string {
   return [label, detail, note ?? STATUS_ICONS[status]?.words].filter(Boolean).join(", ");
 }
 
-/** Where the user is, in words: "Static study · Loads". */
+/** Where the user is, in words: "Static stress · Loads". */
 export function currentPlace({ select }: Workspace): (state: WorkspaceState) => string {
   return (state) => {
     const study = select.study(state);

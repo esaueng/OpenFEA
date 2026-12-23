@@ -1,4 +1,4 @@
-import type { DisplayFace, Load, Study, SupportedStudyType } from "@openfea/schema";
+import type { DisplayFace, Load, Study, StudyGoal, SupportedStudyType } from "@openfea/schema";
 import { loadColumns } from "@openfea/study-core";
 import type { OcctMesh } from "occt-import-js";
 import { describe, expect, test, vi } from "vitest";
@@ -25,8 +25,8 @@ describe("analysis types are studies of their own", () => {
     const original = activeStudyOf(runtime);
     documents.createStudyFromActive("steady_state_thermal");
     expect(studies()[0]).toBe(original);
-    expect(activeStudyOf(runtime)).toMatchObject({ type: "steady_state_thermal", name: "Steady-State Thermal", constraints: [], loads: [] });
-    expect(logOf(runtime)[0]).toBe("Steady-State Thermal study added from Static Stress. Supports and loads were not copied because they do not apply to this analysis.");
+    expect(activeStudyOf(runtime)).toMatchObject({ type: "steady_state_thermal", name: "Heat", constraints: [], loads: [] });
+    expect(logOf(runtime)[0]).toBe("Heat study added from Static stress. Supports and loads were not copied because they do not apply to this analysis.");
   });
 
   test("a second study of a type gets a name of its own", async () => {
@@ -34,7 +34,7 @@ describe("analysis types are studies of their own", () => {
     documents.createStudyFromActive("modal_analysis");
     documents.activateStudy(studies()[0]!.id);
     documents.createStudyFromActive("modal_analysis");
-    expect(studies().map((study) => study.name)).toEqual(["Static Stress", "Modal Analysis", "Modal Analysis 2"]);
+    expect(studies().map((study) => study.name)).toEqual(["Static stress", "Vibration", "Vibration 2"]);
   });
 });
 
@@ -44,7 +44,7 @@ describe("study actions", () => {
     const [source] = studies();
     documents.duplicateStudy(source!.id);
     const copy = activeStudyOf(runtime);
-    expect(copy).toMatchObject({ name: "Static Stress copy", constraints: source!.constraints, loads: source!.loads });
+    expect(copy).toMatchObject({ name: "Static stress copy", constraints: source!.constraints, loads: source!.loads });
     entries.remove({ kind: "load", id: copy.loads[0]!.id });
     expect(studies()[0]).toBe(source);
   });
@@ -52,7 +52,7 @@ describe("study actions", () => {
   test("an added study is empty and opens where its setup starts", async () => {
     const { documents, store, ...rest } = await workspace();
     documents.createStudy("static_stress");
-    expect(activeStudyOf({ store })).toMatchObject({ name: "Static Stress 2", constraints: [], loads: [], materialAssignments: [] });
+    expect(activeStudyOf({ store })).toMatchObject({ name: "Static stress 2", constraints: [], loads: [], materialAssignments: [] });
     expect(store.getState().navigation.activeStep).toBe("material");
     expect(rest.studies()).toHaveLength(2);
   });
@@ -63,7 +63,7 @@ describe("study actions", () => {
     store.update((state) => patchSlice(state, "run", { active: { studyId: study!.id, runId: "run-1" } }));
     documents.deleteStudy(study!.id);
     expect(studies()).toHaveLength(1);
-    expect(logOf({ store })[0]).toBe("Stop the running work on Static Stress before deleting it.");
+    expect(logOf({ store })[0]).toBe("Stop the running work on Static stress before deleting it.");
   });
 
   test("undo brings a deleted study back and names what it undid", async () => {
@@ -202,6 +202,61 @@ describe("the goal of a static study", () => {
     documents.acceptPoint("corner", "The casting has a fillet there");
     documents.judgeStressFrom("corner", 8);
     expect(activeStudyOf(runtime)).toBe(before);
+  });
+});
+
+describe("the goal of the other studies", () => {
+  test.each<[SupportedStudyType, StudyGoal]>([
+    ["linear_buckling", { minLoadFactor: 2.5 }],
+    ["modal_analysis", { minFrequencyHz: 50, clearBandHz: [45, 55] }],
+    ["harmonic_response", { maxDisplacementMm: 1 }],
+    ["dynamic_structural", { safetyFactor: 3, maxDisplacementMm: 12 }],
+    ["static_stress", { maxPlasticStrain: 0.02 }],
+    ["steady_state_thermal", { maxTemperatureC: -10, minTemperatureC: -40 }]
+  ])("%s takes one in one undo step, which leaves its run current and goes with a copy", async (type, goal) => {
+    const { documents, ...runtime } = await workspace();
+    documents.createStudyFromActive(type);
+    if (goal.maxPlasticStrain) documents.updateSolverSettings({ yielding: true });
+    const goalOfActive = () => (activeStudyOf(runtime) as { goal?: StudyGoal }).goal;
+    const signatureNow = () => runInputsSignature(runtime.store.getState().document.project!, activeStudyOf(runtime), runtime.store.getState().document.displayModel);
+    const [before, solved, steps] = [activeStudyOf(runtime), signatureNow(), runtime.store.getState().document.undo.length];
+    documents.setGoal(goal);
+    expect(goalOfActive()).toEqual(goal);
+    expect(logOf(runtime)[0]).toBe("Goal changed. The results stay as they are.");
+    expect(runtime.store.getState().document.undo).toHaveLength(steps + 1);
+    expect(signatureNow()).toBe(solved);
+    documents.undo();
+    expect(activeStudyOf(runtime)).toEqual(before);
+    documents.redo();
+    expect(goalOfActive()).toEqual(goal);
+    documents.duplicateStudy(activeStudyOf(runtime).id);
+    expect(goalOfActive()).toEqual(goal);
+  });
+
+  test("a strain that was asked while the material could yield does not stand in the way of the other goals", async () => {
+    const { documents, ...runtime } = await workspace();
+    documents.updateSolverSettings({ yielding: true });
+    documents.setGoal({ maxPlasticStrain: 0.02 });
+    documents.updateSolverSettings({ yielding: false });
+    documents.setGoal({ maxPlasticStrain: 0.02, safetyFactor: 3 });
+    expect(activeStudyOf(runtime)).toMatchObject({ goal: { maxPlasticStrain: 0.02, safetyFactor: 3 } });
+    documents.setGoal({ maxPlasticStrain: 0.03, safetyFactor: 3 });
+    expect(activeStudyOf(runtime)).toMatchObject({ goal: { maxPlasticStrain: 0.02 } });
+  });
+
+  test.each<[SupportedStudyType, StudyGoal, string]>([
+    ["modal_analysis", { clearBandHz: [55, 45] }, "The band needs two frequencies, the lower one first."],
+    ["steady_state_thermal", { maxTemperatureC: -300 }, "A temperature goal has to be above absolute zero."],
+    ["linear_buckling", { minLoadFactor: 0 }, "A goal needs a number above zero."],
+    ["linear_buckling", { safetyFactor: 2 }, "This goal does not apply to a buckling study."],
+    ["static_stress", { maxPlasticStrain: 0.02 }, 'Permanent strain is only known when the material can yield. Turn on "Material can yield" first.']
+  ])("%s refuses one it cannot be judged by", async (type, goal, message) => {
+    const { documents, ...runtime } = await workspace();
+    documents.createStudyFromActive(type);
+    const before = activeStudyOf(runtime);
+    documents.setGoal(goal);
+    expect(activeStudyOf(runtime)).toBe(before);
+    expect(logOf(runtime)[0]).toBe(message);
   });
 });
 

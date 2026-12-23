@@ -237,7 +237,7 @@ function loadMarkerOrdinalLabel(marker: ViewerLoadMarker) {
 
 function loadMarkerText(marker: ViewerLoadMarker) {
   const { controls, label: kindLabel } = LOAD_DEFINITIONS[marker.type];
-  if (marker.fromStudy) return withFactor(`${kindLabel} from a thermal study`, marker.factor);
+  if (marker.fromStudy) return withFactor(`${kindLabel} from a heat study`, marker.factor);
   if (marker.value === undefined) return `${kindLabel}, no size yet`;
   const size = `${formatLoadMarkerValue(marker.value)} ${marker.units}`;
   if (marker.isOutOfCase) return `${size}, not in this case`;

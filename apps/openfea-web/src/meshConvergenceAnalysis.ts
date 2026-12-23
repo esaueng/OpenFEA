@@ -40,7 +40,7 @@ const MINIMUM_USEFUL_ORDER = 0.5;
 /** A last step this small is settled whatever the trend; the order is then fitted to noise. */
 const SETTLED_CHANGE = 0.002;
 /** Refinement below 10% per step cannot separate the trend from mesh-to-mesh scatter. */
-const MINIMUM_REFINEMENT_RATIO = 1.1;
+export const MINIMUM_REFINEMENT_RATIO = 1.1;
 
 /**
  * Highest order each element can reach for the quantity. The extrapolation is

@@ -2012,45 +2012,6 @@ img {
     0 0 0 5px var(--color-text);
 }
 
-.range-field input.playback-time-range {
-  cursor: default;
-}
-
-.playback-time-track {
-  position: relative;
-  display: block;
-}
-
-.playback-time-track .playback-time-range {
-  display: block;
-}
-
-.playback-peak-marker {
-  position: absolute;
-  top: 1px;
-  left: var(--playback-peak-position);
-  width: 0;
-  height: 0;
-  border-right: 4px solid transparent;
-  border-bottom: 6px solid var(--color-warning);
-  border-left: 4px solid transparent;
-  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.45));
-  pointer-events: none;
-  transform: translateX(-50%);
-}
-
-.range-field input.playback-time-range::-webkit-slider-thumb {
-  width: 6px;
-  height: 18px;
-  border-radius: 3px;
-}
-
-.range-field input.playback-time-range::-moz-range-thumb {
-  width: 4px;
-  height: 16px;
-  border-radius: 3px;
-}
-
 .range-field input[type="range"]:focus,
 .range-field input[type="range"]:focus-visible {
   outline: none;
@@ -2067,13 +2028,6 @@ img {
   color: var(--color-text);
   font-family: var(--font-mono);
   font-size: var(--fs-xs);
-}
-
-.playback-cache-status {
-  display: block;
-  color: var(--color-text-muted);
-  font-size: var(--fs-xs);
-  line-height: 1.4;
 }
 
 .result-probe-list {
@@ -2138,38 +2092,6 @@ img {
    its width. */
 .segmented:has(> button:nth-child(2):last-child) {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.modal-mode-table {
-  display: grid;
-  gap: var(--sp-2);
-  margin: var(--sp-25) 0 14px;
-}
-
-.modal-mode-table button {
-  display: grid;
-  grid-template-columns: minmax(72px, auto) 1fr;
-  align-items: baseline;
-  gap: 2px var(--sp-25);
-  text-align: left;
-}
-
-/* The selected mode used the primary fill, so the list read as six buttons with one
-   call to action. Selection matches every other list: its ground and a bar at the left. */
-.modal-mode-table button[aria-pressed="true"] {
-  background: var(--color-selected);
-  box-shadow: inset 3px 0 0 var(--color-text);
-}
-
-.modal-mode-table button > span {
-  justify-self: end;
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-}
-
-.modal-mode-table button > small {
-  grid-column: 1 / -1;
-  opacity: 0.78;
 }
 
 .modal-participation-table {
@@ -3896,19 +3818,6 @@ button:disabled,
 .geometry-replace-body .panel-warning > svg {
   flex: none;
   margin-top: 2px;
-}
-
-/* 2026-09 review F11: frame stepping beside Play. */
-.playback-transport {
-  display: grid;
-  grid-template-columns: auto 1fr auto;
-  gap: var(--sp-2);
-  align-items: stretch;
-}
-
-.playback-transport > .secondary:not(.wide) {
-  padding-inline: var(--sp-2);
-  min-width: 36px;
 }
 
 /* 2026-09 review D15: report-figure capture drives the live viewer; say so. */

@@ -4,7 +4,6 @@ import type { SampleAnalysisType } from "../lib/api";
 
 export interface SampleAnalysisOption {
   id: SampleAnalysisType;
-  /** The registry's label, spelled out where the short form says little on its own. */
   name: string;
   /** What the analysis answers, for someone who does not know its name. */
   question: string;
@@ -20,7 +19,7 @@ const QUESTIONS: Record<SampleAnalysisType, string> = {
 };
 
 export function sampleAnalysisOptionFor(id: SampleAnalysisType): SampleAnalysisOption {
-  return { id, name: id === "static_stress" ? "Static stress" : STUDY_TYPE_LABELS[id].label, question: QUESTIONS[id] };
+  return { id, name: STUDY_TYPE_LABELS[id].label, question: QUESTIONS[id] };
 }
 
 export const SAMPLE_ANALYSIS_OPTIONS: readonly SampleAnalysisOption[] = STUDY_ANALYSIS_TYPES.map(sampleAnalysisOptionFor);

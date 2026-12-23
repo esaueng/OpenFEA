@@ -2,21 +2,34 @@ import { isStructuralResultSummary } from "@openfea/schema";
 import type { ResultPeakLocation, StructuralResultSummary } from "@openfea/schema";
 import { nearestSurfacePoint } from "../meshConvergence";
 import type { SolverSurfaceMesh } from "../projectFile";
-import type { Answer, Deciding } from "../state/answer";
+import type { Deciding } from "../state/answer";
+import { isAnalysisAnswer, type StudyAnswer } from "../state/answerRule";
+import { GOALS } from "../state/goals";
 import { dataOfVariant, type ResultData } from "../state/resultSession";
 import type { ResultMark } from "../workspaceViewTypes";
 
 /** The run with the load case that decides the answer, or as it is where that one is shown already or none decides. */
-export function decidingData(data: ResultData, answer: Answer | null): ResultData {
-  const id = answer?.decides?.place.variantId;
+export function decidingData(data: ResultData, answer: StudyAnswer | null): ResultData {
+  const id = decidingOf(answer)?.place.variantId;
   const variant = id === data.activeVariantId ? undefined : data.variants.find((candidate) => candidate.id === id);
   return variant ? dataOfVariant(data, variant) : data;
 }
 
+/** What the answer rests on; undefined where that is no value of one place. */
+export function decidingOf(answer: StudyAnswer | null): Deciding | undefined {
+  if (!answer || !isAnalysisAnswer(answer)) return answer?.decides;
+  const goal = answer.goals.find(({ decides }) => decides);
+  if (goal?.key !== "safetyFactor" && goal?.key !== "maxDisplacementMm") return undefined;
+  const isMovement = goal.key === "maxDisplacementMm";
+  return { quantity: isMovement ? "movement" : "safety_factor", place: goal.place, ...(goal.value === undefined ? {} : { value: isMovement ? goal.found : `${GOALS.safetyFactor.label} ${goal.found}` }) };
+}
+
 /** The place the answer hangs on, and the one of the judged stress where that is another. None where the run cannot tell its value. */
-export function decidingMarks({ summary, surfaceMesh }: ResultData, answer: Answer | null): ResultMark[] {
-  if (!answer?.decides || !surfaceMesh || !isStructuralResultSummary(summary)) return [];
-  const { kind, decides, judgedStress } = answer;
+export function decidingMarks({ summary, surfaceMesh }: ResultData, answer: StudyAnswer | null): ResultMark[] {
+  const decides = decidingOf(answer);
+  if (!answer || !decides || !surfaceMesh || !isStructuralResultSummary(summary)) return [];
+  const { kind } = answer;
+  const judgedStress = isAnalysisAnswer(answer) ? undefined : answer.judgedStress;
   const isJudgedPlace = decides.quantity === "safety_factor" && decides.place.region === judgedStress?.place.region;
   const isSameCase = decides.place.variantId === judgedStress?.place.variantId;
   return [

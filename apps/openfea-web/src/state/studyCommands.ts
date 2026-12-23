@@ -15,7 +15,7 @@ export function newStudyId(): string {
   return `study-${crypto.randomUUID()}`;
 }
 
-/** `Modal Analysis`, then `Modal Analysis 2`, for names already taken in the project. */
+/** `Vibration`, then `Vibration 2`, for names already taken in the project. */
 export function uniqueStudyName(project: Pick<Project, "studies">, base: string, exceptId?: string): string {
   const taken = new Set(project.studies.filter((study) => study.id !== exceptId).map((study) => study.name.toLowerCase()));
   if (!taken.has(base.toLowerCase())) return base;
@@ -27,7 +27,7 @@ export function uniqueStudyName(project: Pick<Project, "studies">, base: string,
 
 /** An empty study of `type`, under a name the project does not have yet. */
 export function newStudy(type: SupportedStudyType, project: Project, displayModel: DisplayModel): Study {
-  return { ...createLocalStudy(type, project, displayModel, newStudyId()), name: uniqueStudyName(project, STUDY_TYPES[type].fullLabel) };
+  return { ...createLocalStudy(type, project, displayModel, newStudyId()), name: uniqueStudyName(project, STUDY_TYPES[type].label) };
 }
 
 /** Why a study cannot take this name, or null when it can. */
@@ -56,13 +56,13 @@ export function deriveStudyForType(source: Study, type: SupportedStudyType, { id
   const created = createStudy(type, { id, projectId: source.projectId, name, geometryScope: source.geometryScope, namedSelections: source.namedSelections });
   const { backend, fidelity } = source.solverSettings as { backend?: unknown; fidelity?: unknown };
   const safetyFactorBasis = physics === "structural" && "safetyFactorBasis" in source && source.safetyFactorBasis ? { safetyFactorBasis: source.safetyFactorBasis } : {};
-  const goal = type === "static_stress" && source.type === "static_stress"
-    ? { ...(source.goal ? { goal: source.goal } : {}), ...(source.judgedFromMm ? { judgedFromMm: source.judgedFromMm } : {}) }
-    : {};
+  const goal = type === source.type && source.goal ? { goal: source.goal } : {};
+  const judgedFromMm = type === "static_stress" && source.type === "static_stress" && source.judgedFromMm ? { judgedFromMm: source.judgedFromMm } : {};
   const derived = {
     ...created,
     ...safetyFactorBasis,
     ...goal,
+    ...judgedFromMm,
     materialAssignments: source.materialAssignments,
     contacts: source.contacts,
     meshSettings: source.meshSettings,

@@ -1,6 +1,7 @@
-import { STUDY_ANALYSIS_TYPES, type Study } from "@openfea/schema";
+import { STUDY_ANALYSIS_TYPES, type Study, type StudyType } from "@openfea/schema";
 import { boundaryDefinition, loadColumns, STUDY_TYPES } from "@openfea/study-core";
 import { FEEDBACK_URL, GUIDE_URL } from "../links";
+import { lowerFirst } from "../textCase";
 import { addLoadCase, doAnswerAction, showLoadCase } from "./answerActions";
 import { meshGaps, type Gap } from "./gaps";
 import type { EntryKind, OutlineRow } from "./outline";
@@ -37,6 +38,17 @@ const SECTION_KEYWORDS: Record<StepId, string> = {
   run: "yield yielding plastic nonlinear load steps time step damping modes frequency range",
   goal: "safety factor allowable requirement limit deflection yield ultimate strength acceptance criteria target",
   results: "stress displacement safety factor probe peak report"
+};
+
+/** Beside the name and the term of an analysis, what else it is called. */
+const ANALYSIS_KEYWORDS: Record<StudyType, string> = {
+  static_stress: "strength linear nonlinear deflection",
+  linear_buckling: "stability critical load factor column",
+  modal_analysis: "natural frequency frequencies eigenvalue eigenfrequency modes resonance",
+  harmonic_response: "forced vibration resonance sweep frf",
+  dynamic_structural: "transient structural dynamics shock impulse time history",
+  steady_state_thermal: "temperature conduction convection heat transfer steady state",
+  unsupported: ""
 };
 
 const DESTRUCTIVE = ["remove", "delete"];
@@ -83,8 +95,15 @@ function studyCommands(workspace: Workspace, state: WorkspaceState, study: Study
   return [
     runCommand(workspace, state),
     meshCommand(workspace, state),
-    ...others.map((item): WorkspaceCommand => ({ id: `open-study:${item.id}`, label: `Open study: ${item.name}`, group: "Study", keywords: `switch ${STUDY_TYPES[item.type].label}`, run: () => workspace.documents.activateStudy(item.id) })),
-    { id: "new-study", label: "New study…", group: "Study", keywords: `add analysis ${STUDY_ANALYSIS_TYPES.map((type) => STUDY_TYPES[type].label).join(" ")}`, run: () => workspace.openPopover("newStudy") },
+    ...others.map((item): WorkspaceCommand => ({ id: `open-study:${item.id}`, label: `Open study: ${item.name}`, group: "Study", keywords: `switch ${STUDY_TYPES[item.type].label} ${STUDY_TYPES[item.type].term} ${ANALYSIS_KEYWORDS[item.type]}`, run: () => workspace.documents.activateStudy(item.id) })),
+    { id: "new-study", label: "New study…", group: "Study", keywords: "add analysis fea finite element", run: () => workspace.openPopover("newStudy") },
+    ...STUDY_ANALYSIS_TYPES.map((type): WorkspaceCommand => ({
+      id: `new-study:${type}`,
+      label: `New study: ${STUDY_TYPES[type].label} (${lowerFirst(STUDY_TYPES[type].term)})`,
+      group: "Study",
+      keywords: `add analysis ${ANALYSIS_KEYWORDS[type]}`,
+      run: () => (type === study.type ? workspace.documents.duplicateStudy(study.id) : workspace.documents.createStudyFromActive(type))
+    })),
     ...singleStudyCommands(workspace, state, study)
   ];
 }
@@ -205,16 +224,20 @@ export function resultViewCommands({ runs, select, viewer }: Pick<Workspace, "ru
   const scaleSettled = !toLimit && control?.range === "result" ? "The colors already span this result" : undefined;
   const fixedScale = resultMode === "safety_factor";
   const shown = select.viewMode(state) === "results";
+  const quantities = select.quantities(state);
+  const caseCommands = cases.length ? [
+    caseBeside("previous-case", "Previous load case", ",", cases[active - 1], "This is the first load case"),
+    caseBeside("next-case", "Next load case", ".", cases[active + 1], "This is the last load case")
+  ] : [];
+  // A part that gives way has a result, but no colors that mean anything.
+  if (!quantities.length) return caseCommands;
   return [
-    ...select.quantities(state).map((quantity) => {
+    ...quantities.map((quantity) => {
       const { id, label, shortcut } = quantity;
       return command({ id: `show:${id}`, label: `Show ${label.charAt(0).toLowerCase()}${label.slice(1)}`, keywords: "plot contour field", shortcut, run: () => viewer.showQuantity(quantity) });
     }),
-    ...(cases.length ? [
-      caseBeside("previous-case", "Previous load case", ",", cases[active - 1], "This is the first load case"),
-      caseBeside("next-case", "Next load case", ".", cases[active + 1], "This is the last load case")
-    ] : []),
-    ...(select.bentShape(state) === "available" ? [command({ id: "deformed", label: showDeformed ? "Hide the bent shape" : "Show the bent shape", keywords: "deformed deformation displacement", shortcut: "B", run: viewer.toggleDeformed })] : []),
+    ...caseCommands,
+    ...(select.bentShape(state) === "available" && !select.showsModes(state) ? [command({ id: "deformed", label: showDeformed ? "Hide the bent shape" : "Show the bent shape", keywords: "deformed deformation displacement", shortcut: "B", run: viewer.toggleDeformed })] : []),
     command({ id: "result-mesh", label: showElementEdges ? "Hide the mesh on the result" : "Show the mesh on the result", keywords: "element edges wireframe", shortcut: "E", run: viewer.toggleElementEdges }),
     ...(fixedScale && scaleSettled ? [] : [command({ id: "scale-end", label: toLimit ? `Color up to the ${control!.limit!.name.toLowerCase()}` : fixedScale ? "Use the fixed scale" : "Color the range of this result", keywords: "scale legend strength yield goal limit", shortcut: "R", unavailable: unavailable ?? scaleSettled, run: () => viewer.setScaleEnd(toLimit ? "limit" : "result") })]),
     command({ id: "plain-part", label: shown ? "Show the part without its result" : "Show the result", keywords: "hide plain", run: () => viewer.setPlainView(shown ? "model" : null) })
@@ -230,7 +253,7 @@ function resultCommands(workspace: Workspace, state: WorkspaceState): WorkspaceC
   };
   const outdated = select.resultsOutdatedBy(state) ? "The results are outdated. Run the simulation again" : undefined;
   return [
-    ...(select.frameIndexes(state).length > 1 ? [{ id: "play", label: state.playback.playing ? "Pause animation" : "Play animation", group: "Results", run: show(playback.toggle) } as const] : []),
+    ...(select.positions(state) ? [{ id: "play", label: state.playback.playing ? "Pause animation" : "Play animation", group: "Results", run: playback.toggle } as const] : []),
     { id: "report", label: "Download report (PDF)", group: "Results", keywords: "export document", unavailable: outdated, run: () => doAnswerAction(workspace, { id: "report" }) },
     { id: "export-png", label: "Export picture (PNG)", group: "Results", keywords: "image screenshot", run: show(() => void exports.exportPng()) },
     { id: "export-csv", label: "Export values (CSV)", group: "Results", keywords: "data table spreadsheet excel", run: show(() => void exports.exportData("csv")) }
