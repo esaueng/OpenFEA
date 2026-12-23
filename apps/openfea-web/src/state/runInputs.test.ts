@@ -57,6 +57,13 @@ describe("runInputsSignature", () => {
   });
 });
 
+test("that the damping was measured never reaches the solver, its value does", async () => {
+  const { project: shaken, study: harmonic, displayModel: shown } = await sampleProject("harmonic_response");
+  const withSettings = (settings: object) => runInputsSignature(shaken, { ...harmonic, solverSettings: { ...harmonic.solverSettings, ...settings } } as Study, shown);
+  expect(withSettings({ dampingMeasured: true })).toBe(withSettings({}));
+  expect(withSettings({ dampingRatio: 0.03 })).not.toBe(withSettings({}));
+});
+
 describe("how a direction was chosen", () => {
   const withMode = (type: Study["loads"][number]["type"], directionMode: string | undefined) => patched({ loads: [{ ...study.loads[0]!, type, parameters: { ...study.loads[0]!.parameters, directionMode } }] } as Partial<Study>);
 

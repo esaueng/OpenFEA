@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { ConstraintSchema, DynamicSolverSettingsSchema, LoadSchema, MeshConvergenceRungSchema, SolveRecordSchema, StressRegionsSchema, StudySchema } from "./index";
+import { ConstraintSchema, DynamicSolverSettingsSchema, HarmonicSolverSettingsSchema, LoadSchema, MeshConvergenceRungSchema, RunHistoryRecordSchema, SolveRecordSchema, StressRegionsSchema, StudySchema } from "./index";
 
 test("boundary schemas preserve arbitrary parameter records and strip unknown envelope fields", () => {
   const parameters = { value: 500, units: "N", direction: [0, 0, -1], enabled: false, metadata: { source: "user", optional: null } };
@@ -50,6 +50,52 @@ describe("what a static study asks of the part", () => {
     expect(read.goal).toBeUndefined();
     expect(read.acceptedPoint).toBeUndefined();
   });
+});
+
+describe("what the other studies ask", () => {
+  const study = (type: string) => ({
+    id: "study-1", projectId: "project-1", name: "Study", type, geometryScope: [], materialAssignments: [], namedSelections: [],
+    contacts: [], constraints: [], loads: [], meshSettings: { preset: "medium", status: "not_started" }, solverSettings: {}, validation: [], runs: []
+  });
+
+  test.each([
+    ["linear_buckling", { minLoadFactor: 3 }],
+    ["modal_analysis", { minFrequencyHz: 50, clearBandHz: [0, 55] }],
+    ["harmonic_response", { maxDisplacementMm: 1 }],
+    ["dynamic_structural", { safetyFactor: 2, maxDisplacementMm: 12 }],
+    ["static_stress", { maxPlasticStrain: 0.02 }],
+    ["steady_state_thermal", { maxTemperatureC: 80, minTemperatureC: -40 }]
+  ])("%s keeps its goal, and has none where a file has none", (type, goal) => {
+    expect(StudySchema.parse({ ...study(type), goal })).toMatchObject({ goal });
+    expect(StudySchema.parse(study(type))).not.toHaveProperty("goal");
+  });
+
+  test.each([
+    ["linear_buckling", { minLoadFactor: 0 }],
+    ["modal_analysis", { clearBandHz: [55, 45] }],
+    ["modal_analysis", { clearBandHz: [45] }],
+    ["harmonic_response", { maxDisplacementMm: null }],
+    ["dynamic_structural", "nonsense"],
+    ["steady_state_thermal", { maxTemperatureC: -300 }]
+  ])("an unreadable goal of %s reads as absent instead of losing the study", (type, goal) => {
+    expect((StudySchema.parse({ ...study(type), goal }) as { goal?: unknown }).goal).toBeUndefined();
+  });
+
+  test("damping counts as measured only where the file says so", () => {
+    for (const schema of [DynamicSolverSettingsSchema, HarmonicSolverSettingsSchema]) {
+      expect(schema.parse({ dampingMeasured: true })).toMatchObject({ dampingMeasured: true, dampingRatio: 0.02 });
+      expect(schema.parse({ dampingMeasured: "yes" }).dampingMeasured).toBeUndefined();
+      expect(schema.parse({})).not.toHaveProperty("dampingMeasured");
+    }
+  });
+});
+
+test("a run record keeps what another mesh is compared by, and an unreadable part costs only itself", () => {
+  const older = { version: 1, runId: "run-1", studyId: "study-1", finishedAt: "2026-09-01T10:00:00.000Z", mesh: { nodes: 10, elements: 4 }, figures: [{ id: "frequency", value: 81.5, units: "Hz" }], setup: [], setupDigest: "12:ab" };
+  expect(RunHistoryRecordSchema.parse(older)).toEqual(older);
+  const record = { ...older, mesh: { ...older.mesh, elementType: "Tet10", flaggedElements: 1 }, frequenciesHz: [81.5, 120], setupFingerprint: "9:cd" };
+  expect(RunHistoryRecordSchema.parse(record)).toEqual(record);
+  expect(RunHistoryRecordSchema.parse({ ...record, mesh: { ...older.mesh, elementType: "Hex8", flaggedElements: -1 }, frequenciesHz: ["low"], setupFingerprint: 7 })).toEqual(older);
 });
 
 test("the stress regions of a solve and of a checked mesh are kept, and an unreadable one costs only itself", () => {

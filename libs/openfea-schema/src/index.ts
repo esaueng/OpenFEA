@@ -226,6 +226,9 @@ export const SolverBackendSchema = z.preprocess(
 );
 export const SimulationFidelitySchema = z.enum(["standard", "detailed", "ultra"]);
 
+/** The user's word that the damping was measured on this part. The solver does not read it; absent, the damping is an assumption. */
+const DampingMeasuredSchema = z.boolean().optional().catch(undefined);
+
 export const DynamicSolverSettingsSchema = z.object({
   backend: SolverBackendSchema.optional(),
   fidelity: SimulationFidelitySchema.optional(),
@@ -238,7 +241,8 @@ export const DynamicSolverSettingsSchema = z.object({
   loadProfile: z.enum(["ramp", "step", "sinusoidal", "quasi_static"]).default("ramp"),
   rayleighAlpha: z.number().nonnegative().optional(),
   rayleighBeta: z.number().nonnegative().optional(),
-  allowFreeMotion: z.boolean().optional()
+  allowFreeMotion: z.boolean().optional(),
+  dampingMeasured: DampingMeasuredSchema
 });
 
 export const ModalSolverSettingsSchema = z.object({
@@ -261,6 +265,7 @@ export const HarmonicSolverSettingsSchema = z.object({
   maximumFrequency: z.number().default(2_000),
   /** Share of critical damping, the same in every mode. */
   dampingRatio: z.number().default(0.02),
+  dampingMeasured: DampingMeasuredSchema,
   /** Evenly spaced frequencies; the solver adds the resonances between them. */
   frequencyCount: z.number().int().min(2).max(MAX_SWEEP_FREQUENCIES).default(120)
 });
@@ -601,15 +606,26 @@ const StructuralResultSettingsSchema = z.object({
   safetyFactorBasis: SafetyFactorBasisSchema.optional().catch(undefined)
 });
 
+const temperatureC = z.number().gt(-273.15);
+
 /**
- * What a static study asks of the part. A quantity that is absent is not asked
- * for, so an empty goal asks for nothing. The safety factor is on the study's
- * `safetyFactorBasis`.
+ * What a study asks of the part. A quantity that is absent is not asked for, so
+ * an empty goal asks for nothing. The safety factor is on the study's
+ * `safetyFactorBasis`. Which of them a study can be asked depends on its type.
  */
 export const StudyGoalSchema = z.object({
   safetyFactor: z.number().positive().optional(),
-  maxDisplacementMm: z.number().positive().optional()
+  maxDisplacementMm: z.number().positive().optional(),
+  /** As a ratio: 0.02 is 2%. */
+  maxPlasticStrain: z.number().positive().optional(),
+  minLoadFactor: z.number().positive().optional(),
+  minFrequencyHz: z.number().positive().optional(),
+  /** No natural frequency from the first to the second. */
+  clearBandHz: z.tuple([z.number().nonnegative(), z.number()]).refine(([from, to]) => from < to).optional(),
+  maxTemperatureC: temperatureC.optional(),
+  minTemperatureC: temperatureC.optional()
 });
+const StoredGoalSchema = StudyGoalSchema.optional().catch(undefined);
 
 /**
  * The one open point the user accepts, and why. It holds for the setup with
@@ -629,7 +645,7 @@ const StructuralVariantSchema = z.object({
 const StaticStudyBaseSchema = StudyBaseSchema.merge(StructuralVariantSchema).merge(StructuralResultSettingsSchema).extend({
   type: z.literal("static_stress"),
   /** Absent in every project saved before it existed; the app then asks for its starting goal and says so. */
-  goal: StudyGoalSchema.optional().catch(undefined),
+  goal: StoredGoalSchema,
   acceptedPoint: AcceptedPointSchema.optional().catch(undefined),
   solverSettings: StaticSolverSettingsSchema
 });
@@ -637,27 +653,32 @@ export const StaticStudySchema = StaticStudyBaseSchema.superRefine((study, conte
 
 const DynamicStudyBaseSchema = StudyBaseSchema.merge(StructuralVariantSchema).merge(StructuralResultSettingsSchema).extend({
   type: z.literal("dynamic_structural"),
+  goal: StoredGoalSchema,
   solverSettings: DynamicSolverSettingsSchema
 });
 export const DynamicStudySchema = DynamicStudyBaseSchema.superRefine((study, context) => validateStructuralVariants(study, context, false));
 
 export const ModalStudySchema = StudyBaseSchema.extend({
   type: z.literal("modal_analysis"),
+  goal: StoredGoalSchema,
   solverSettings: ModalSolverSettingsSchema
 });
 
 export const BucklingStudySchema = StudyBaseSchema.extend({
   type: z.literal("linear_buckling"),
+  goal: StoredGoalSchema,
   solverSettings: BucklingSolverSettingsSchema
 });
 
 export const HarmonicStudySchema = StudyBaseSchema.merge(StructuralResultSettingsSchema).extend({
   type: z.literal("harmonic_response"),
+  goal: StoredGoalSchema,
   solverSettings: HarmonicSolverSettingsSchema
 });
 
 export const ThermalStudySchema = StudyBaseSchema.extend({
   type: z.literal("steady_state_thermal"),
+  goal: StoredGoalSchema,
   solverSettings: z.object({
     backend: SolverBackendSchema.optional(),
     fidelity: SimulationFidelitySchema.optional()
@@ -1014,6 +1035,7 @@ export const MeshConvergenceRecordSchema = z.object({
 });
 
 const shortText = z.string().max(300);
+const SolvedElementTypeSchema = z.enum(["Tet4", "Tet10", "mixed"]);
 
 /** One part of a run's setup in plain words, so that two runs can be compared. */
 export const RunSetupItemSchema = z.object({
@@ -1034,13 +1056,23 @@ export const RunHistoryRecordSchema = z.object({
   finishedAt: shortText,
   /** The load case, combination or envelope that the figures belong to, when the run solved several. */
   caseName: shortText.optional(),
-  mesh: z.object({ nodes: z.number().int().positive(), elements: z.number().int().positive() }).optional(),
+  mesh: z.object({
+    nodes: z.number().int().positive(),
+    elements: z.number().int().positive(),
+    elementType: SolvedElementTypeSchema.optional().catch(undefined),
+    /** Elements outside the shape limits. */
+    flaggedElements: z.number().int().nonnegative().optional().catch(undefined)
+  }).optional(),
   /** Share of the load carried, when the part could not take all of it. */
   loadFraction: z.number().min(0).max(1).optional(),
   figures: z.array(z.object({ id: shortText, value: z.number(), units: shortText })).max(12),
+  /** Every natural frequency found, lowest first. */
+  frequenciesHz: z.array(z.number()).max(MAX_MODE_COUNT).optional().catch(undefined),
   setup: z.array(RunSetupItemSchema).max(200),
   /** Covers everything the solver read, also what `setup` has no words for. */
   setupDigest: shortText,
+  /** The same without the mesh: two runs that share it solved one question on two meshes. */
+  setupFingerprint: z.string().max(64).optional().catch(undefined),
   /** Set when a project file is opened, whatever the file says: the record is then the file's own claim. */
   importedFromFile: z.boolean().optional()
 });
@@ -1117,7 +1149,7 @@ export const SolveRecordSchema = z.object({
   /** Wall time of the solve, without meshing. */
   solveMs: z.number().nonnegative().optional(),
   mesh: z.object({
-    elementType: z.enum(["Tet4", "Tet10", "mixed"]),
+    elementType: SolvedElementTypeSchema,
     nodes: z.number().int().positive(),
     elements: z.number().int().positive(),
     totalDofs: z.number().int().positive(),

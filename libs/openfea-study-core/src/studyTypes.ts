@@ -1,4 +1,4 @@
-import type { BucklingSolverSettings, CustomMaterial, DynamicSolverSettings, GeometryReference, HarmonicSolverSettings, ModalSolverSettings, NamedSelection, ResultFieldType, Study, StudyType, SupportedStudyType } from "@openfea/schema";
+import type { BucklingSolverSettings, CustomMaterial, DynamicSolverSettings, GeometryReference, HarmonicSolverSettings, ModalSolverSettings, NamedSelection, ResultFieldType, Study, StudyGoal, StudyType, SupportedStudyType } from "@openfea/schema";
 import type { Physics } from "./boundaryDefinition";
 import { STEPS_WITHOUT_GOAL, STUDY_STEPS, type StudyStep } from "./studySteps";
 import { STUDY_TYPE_LABELS } from "./studyTypeLabels";
@@ -49,6 +49,8 @@ export interface StudyTypeDefinition<K extends StudyType> extends StudyEntryRule
   description: string;
   physics: Physics | null;
   steps: readonly StudyStep[];
+  /** What it can be asked, the one to offer first in front. */
+  goals: readonly (keyof StudyGoal)[];
   usesLoads: boolean;
   usesLoadCases: boolean;
   usesLoadCombinations: boolean;
@@ -75,6 +77,7 @@ export const STUDY_TYPES: { [K in StudyType]: StudyTypeDefinition<K> } = {
     studyPhrase: "a static study",
     physics: "structural",
     steps: STUDY_STEPS,
+    goals: ["safetyFactor", "maxDisplacementMm", "maxPlasticStrain"],
     usesLoads: true,
     usesLoadCases: true,
     usesLoadCombinations: true,
@@ -93,6 +96,7 @@ export const STUDY_TYPES: { [K in StudyType]: StudyTypeDefinition<K> } = {
     studyPhrase: "a buckling study",
     physics: "structural",
     steps: STEPS_WITHOUT_GOAL,
+    goals: ["minLoadFactor"],
     usesLoads: true,
     // One reference load: the answer is the factor on all of it.
     usesLoadCases: false,
@@ -112,6 +116,7 @@ export const STUDY_TYPES: { [K in StudyType]: StudyTypeDefinition<K> } = {
     studyPhrase: "a frequency response study",
     physics: "structural",
     steps: STEPS_WITHOUT_GOAL,
+    goals: ["maxDisplacementMm"],
     usesLoads: true,
     // Every load swings together at the same frequency.
     usesLoadCases: false,
@@ -132,6 +137,7 @@ export const STUDY_TYPES: { [K in StudyType]: StudyTypeDefinition<K> } = {
     studyPhrase: "a dynamic study",
     physics: "structural",
     steps: STEPS_WITHOUT_GOAL,
+    goals: ["safetyFactor", "maxDisplacementMm"],
     usesLoads: true,
     usesLoadCases: true,
     usesLoadCombinations: false,
@@ -158,6 +164,7 @@ export const STUDY_TYPES: { [K in StudyType]: StudyTypeDefinition<K> } = {
     studyPhrase: "a modal study",
     physics: "structural",
     steps: STEPS_WITHOUT_GOAL.filter((step) => step !== "loads"),
+    goals: ["minFrequencyHz", "clearBandHz"],
     // Frequencies depend on stiffness and mass alone. Loads kept from another
     // study type stay in the file and are ignored.
     usesLoads: false,
@@ -179,6 +186,7 @@ export const STUDY_TYPES: { [K in StudyType]: StudyTypeDefinition<K> } = {
     studyPhrase: "a thermal study",
     physics: "thermal",
     steps: STEPS_WITHOUT_GOAL,
+    goals: ["maxTemperatureC", "minTemperatureC"],
     usesLoads: true,
     usesLoadCases: false,
     usesLoadCombinations: false,
@@ -197,6 +205,7 @@ export const STUDY_TYPES: { [K in StudyType]: StudyTypeDefinition<K> } = {
     studyPhrase: "this study",
     physics: null,
     steps: STEPS_WITHOUT_GOAL,
+    goals: [],
     usesLoads: true,
     usesLoadCases: false,
     usesLoadCombinations: false,

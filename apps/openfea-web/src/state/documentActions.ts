@@ -23,6 +23,13 @@ import { isSolverRunning, patchSlice, studyOf, withMessage, type WorkspaceState 
 
 export type DocumentActions = ReturnType<typeof createDocumentActions>;
 
+/** What a goal has to be where it is not a number above zero. */
+const GOAL_LIMITS: Partial<Record<keyof StudyGoal, string>> = {
+  clearBandHz: "The band needs two frequencies, the lower one first.",
+  maxTemperatureC: "A temperature goal has to be above absolute zero.",
+  minTemperatureC: "A temperature goal has to be above absolute zero."
+};
+
 /** Every edit of the open project. Each is one labelled undo step. */
 export function createDocumentActions(runtime: WorkspaceRuntime) {
   const { store, edits } = runtime;
@@ -113,8 +120,11 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
     /** An empty goal asks for nothing. */
     setGoal(goal: StudyGoal): void {
       editStudy("Change goal", (study) => {
-        if (study.type !== "static_stress") return null;
-        if (!StudyGoalSchema.safeParse(goal).success) return { rejected: "A goal needs a number above zero." };
+        if (study.type === "unsupported") return null;
+        const unusable = StudyGoalSchema.safeParse(goal).error?.issues[0]?.path[0];
+        if (unusable) return { rejected: GOAL_LIMITS[unusable as keyof StudyGoal] ?? "A goal needs a number above zero." };
+        const asked = Object.keys(goal) as (keyof StudyGoal)[];
+        if (asked.some((key) => !STUDY_TYPES[study.type].goals.includes(key))) return { rejected: `This goal does not apply to ${STUDY_TYPES[study.type].studyPhrase}.` };
         return { study: { ...study, goal }, message: "Goal changed. The results stay as they are." };
       });
     },

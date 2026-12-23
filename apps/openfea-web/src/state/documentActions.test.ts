@@ -1,11 +1,11 @@
-import type { DisplayFace, Load, Study, SupportedStudyType } from "@openfea/schema";
+import type { DisplayFace, Load, Study, StudyGoal, SupportedStudyType } from "@openfea/schema";
 import type { OcctMesh } from "occt-import-js";
 import { describe, expect, test } from "vitest";
 import { buildStepFaceRegistry } from "../stepFaces";
 import { planStepStructuralBodies } from "../stepStructuralBodies";
 import { createDocumentActions } from "./documentActions";
 import { createEntryActions } from "./entryActions";
-import { setupFingerprint } from "./runInputs";
+import { runInputsSignature, setupFingerprint } from "./runInputs";
 import { activeStudyOf, logOf, runtimeFor, sampleWorkspace } from "./testSupport";
 import { patchSlice } from "./workspaceState";
 
@@ -144,6 +144,48 @@ describe("the goal of a static study", () => {
     documents.setGoal({ safetyFactor: 3 });
     documents.acceptPoint("corner", "The casting has a fillet there");
     expect(activeStudyOf(runtime)).toBe(before);
+  });
+});
+
+describe("the goal of the other studies", () => {
+  test.each<[SupportedStudyType, StudyGoal]>([
+    ["linear_buckling", { minLoadFactor: 2.5 }],
+    ["modal_analysis", { minFrequencyHz: 50, clearBandHz: [45, 55] }],
+    ["harmonic_response", { maxDisplacementMm: 1 }],
+    ["dynamic_structural", { safetyFactor: 3, maxDisplacementMm: 12 }],
+    ["static_stress", { maxPlasticStrain: 0.02 }],
+    ["steady_state_thermal", { maxTemperatureC: -10, minTemperatureC: -40 }]
+  ])("%s takes one in one undo step, which leaves its run current and goes with a copy", async (type, goal) => {
+    const { documents, ...runtime } = await workspace();
+    documents.createStudyFromActive(type);
+    const goalOfActive = () => (activeStudyOf(runtime) as { goal?: StudyGoal }).goal;
+    const signatureNow = () => runInputsSignature(runtime.store.getState().document.project!, activeStudyOf(runtime), runtime.store.getState().document.displayModel);
+    const [before, solved, steps] = [activeStudyOf(runtime), signatureNow(), runtime.store.getState().document.undo.length];
+    documents.setGoal(goal);
+    expect(goalOfActive()).toEqual(goal);
+    expect(logOf(runtime)[0]).toBe("Goal changed. The results stay as they are.");
+    expect(runtime.store.getState().document.undo).toHaveLength(steps + 1);
+    expect(signatureNow()).toBe(solved);
+    documents.undo();
+    expect(activeStudyOf(runtime)).toEqual(before);
+    documents.redo();
+    expect(goalOfActive()).toEqual(goal);
+    documents.duplicateStudy(activeStudyOf(runtime).id);
+    expect(goalOfActive()).toEqual(goal);
+  });
+
+  test.each<[SupportedStudyType, StudyGoal, string]>([
+    ["modal_analysis", { clearBandHz: [55, 45] }, "The band needs two frequencies, the lower one first."],
+    ["steady_state_thermal", { maxTemperatureC: -300 }, "A temperature goal has to be above absolute zero."],
+    ["linear_buckling", { minLoadFactor: 0 }, "A goal needs a number above zero."],
+    ["linear_buckling", { safetyFactor: 2 }, "This goal does not apply to a buckling study."]
+  ])("%s refuses one it cannot be judged by", async (type, goal, message) => {
+    const { documents, ...runtime } = await workspace();
+    documents.createStudyFromActive(type);
+    const before = activeStudyOf(runtime);
+    documents.setGoal(goal);
+    expect(activeStudyOf(runtime)).toBe(before);
+    expect(logOf(runtime)[0]).toBe(message);
   });
 });
 

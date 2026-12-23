@@ -9,7 +9,10 @@ export function updateSolverSettingsInStudy(study: Study, settings: SolverSettin
   return { study: patchedStudy(study, { solverSettings: nextSolverSettings(study, settings) } as Partial<Study>), message: "Solver settings updated." };
 }
 
-function nextSolverSettings(study: Study, settings: SolverSettingsPatch): Study["solverSettings"] {
+function nextSolverSettings(study: Study, patch: SolverSettingsPatch): Study["solverSettings"] {
+  // Another damping was not measured until someone says so.
+  const changesDamping = "dampingRatio" in patch && "dampingRatio" in study.solverSettings && patch.dampingRatio !== study.solverSettings.dampingRatio;
+  const settings = changesDamping ? { dampingMeasured: undefined, ...patch } : patch;
   switch (study.type) {
     case "dynamic_structural": return normalizedDynamicSolverSettings(study.solverSettings, settings);
     case "modal_analysis": return ModalSolverSettingsSchema.parse({ ...study.solverSettings, ...settings });
