@@ -264,7 +264,7 @@ describe("loads and supports that decide which bodies are meshed", () => {
     const { meshSettings } = tray.study();
     for (const id of ["push", "payload"]) tray.documents.updateLoad({ ...tray.load(id), parameters: { ...tray.load(id).parameters, value: 7 } });
     expect(tray.study().meshSettings).toBe(meshSettings);
-    expect(logOf(tray)[0]).toBe("Load updated.");
+    expect(logOf(tray)[0]).toBe("L1 changed.");
 
     // The payload of the beam sample is drawn, but it is no body of a STEP part: the beam's mesh never depends on it.
     const beam = await meshedTray("payload-display-plate");
