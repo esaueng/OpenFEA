@@ -20,8 +20,8 @@ The start page asks what you want to know about your part.
 - **Your part**: choose a STEP file, or drop it anywhere on the page. **Build a
   simple part from sizes** makes a plate, a ring, a cylinder or a coat hook
   instead.
-- **Your questions**: tick one or more before you choose the part. Each becomes a
-  study of it, and the first one opens. The studies are separate: supports and
+- **Your questions**: tick one or more before you choose the part, which opens at
+  once. Each becomes a study of it, and the first one opens. The studies are separate: supports and
   loads set in one do not appear in the others. Parts that slide or lift off,
   and material that yields, are settings of a static study.
 - **Samples** opens a part that is already set up. Press **Run simulation** to
@@ -37,7 +37,11 @@ Every project you open or create is a project of its own. Earlier ones stay
 under **Your projects**, with the question of the study that was open last and
 its answer when the project was last saved. The ⋯ button of a row renames or
 deletes the project. A dash means that the answer is not known, for example for
-a project saved by an earlier version.
+a project saved by an earlier version. When this browser cannot store projects,
+the page says so. Save the project to a file then.
+
+A run goes on while you are on this page, and the page says when it is done.
+Choosing a new part stops it, and also a mesh that is being made.
 
 On this page, N chooses a part, O opens a project file, and Enter goes on with
 the project that is still open.
