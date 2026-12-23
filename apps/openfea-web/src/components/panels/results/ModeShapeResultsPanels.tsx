@@ -13,7 +13,6 @@ import { Collapsible, Info, Panel, SectionTitle } from "../PanelChrome";
 import type { RightPanelProps } from "../RightPanelProps";
 import { AssessmentText, ResultActions, ResultPart, ResultTier, rangeProgressPercent, resultSourceLabelForPanel } from "./ResultPanelParts";
 import { ResultTrust } from "./ResultTrust";
-import { RunHistory } from "./RunHistory";
 
 export function ModalResultsPanelContent({
   project,
@@ -24,6 +23,7 @@ export function ModalResultsPanelContent({
   resultsOutdated = false,
   selectedModeIndex = resultSummary.modes[0]?.modeIndex ?? 1,
   onSelectedModeIndexChange,
+  onOpenSheet,
   ...shared
 }: RightPanelProps & { resultSummary: ModalResultSummary }) {
   const activeMode = resultSummary.modes.find((mode) => mode.modeIndex === selectedModeIndex) ?? resultSummary.modes[0];
@@ -35,7 +35,7 @@ export function ModalResultsPanelContent({
   return (
     <Panel title="Results" aside={<ResultTier summary={resultSummary} />}>
       {resultSummary.warning && <p className="panel-warning" role="status"><AlertTriangle size={16} />{resultSummary.warning}</p>}
-      <ResultTrust quality={quality} />
+      <ResultTrust quality={quality} onOpenSheet={onOpenSheet} />
       <ResultPart title="Figures" outdated={resultsOutdated}>
         {resultSummary.modes[0] && <Info label="First natural frequency" value={`${formatDisplayNumber(resultSummary.modes[0].frequencyHz)} Hz`} />}
         <Info label="Converged modes" value={`${resultSummary.convergedModeCount} / ${resultSummary.requestedModeCount}`} />
@@ -96,7 +96,6 @@ export function ModalResultsPanelContent({
             </p>
           </Collapsible>
         )}
-        <RunHistory key={study.id} project={project} study={study} />
         <Collapsible title="Run details" subtitle={solverMethodLabel(solverMethodForResult(resultSummary, study))}>
           <Info label="Solver method" value={solverMethodLabel(solverMethodForResult(resultSummary, study))} />
           <Info label="Result source" value={resultSourceLabelForPanel(resultSummary)} />
@@ -129,6 +128,7 @@ export function BucklingResultsPanelContent({
   resultsOutdated = false,
   selectedModeIndex = resultSummary.modes[0]?.modeIndex ?? 1,
   onSelectedModeIndexChange,
+  onOpenSheet,
   ...shared
 }: RightPanelProps & { resultSummary: BucklingResultSummary }) {
   const { modes, reference } = resultSummary;
@@ -137,7 +137,7 @@ export function BucklingResultsPanelContent({
     <Panel title="Results" aside={<ResultTier summary={resultSummary} />}>
       {resultSummary.warning && <p className="panel-warning" role="status"><AlertTriangle size={16} />{resultSummary.warning}</p>}
       <AssessmentText assessment={conditionalAssessment(assessBuckling(resultSummary), quality)} />
-      <ResultTrust quality={quality} />
+      <ResultTrust quality={quality} onOpenSheet={onOpenSheet} />
       <ResultPart title="Figures" outdated={resultsOutdated}>
         {modes[0] && <Info label="Lowest buckling load factor" value={formatResultNumber(modes[0].loadFactor)} />}
         {reference.yieldLoadFactor !== undefined && <Info label="Load factor at yield" value={formatResultNumber(reference.yieldLoadFactor)} />}
@@ -165,7 +165,6 @@ export function BucklingResultsPanelContent({
       </ResultPart>
       <ModeShapePlayback {...shared} />
       <div className="result-folds">
-        <RunHistory key={study.id} project={project} study={study} />
         <Collapsible title="Run details" subtitle={solverMethodLabel(solverMethodForResult(resultSummary, study))}>
           <Info label="Solver method" value={solverMethodLabel(solverMethodForResult(resultSummary, study))} />
           <Info label="Result source" value={resultSourceLabelForPanel(resultSummary)} />

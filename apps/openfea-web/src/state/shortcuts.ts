@@ -15,7 +15,8 @@ export interface ShortcutActions {
   usePickedFaces: (key: string) => boolean;
   /** Changes how the result on the part is shown; false when the key does not. */
   changeResultView: (key: string) => boolean;
-  clearPicks: () => void;
+  /** Clears the picked faces, or else closes the sheet. */
+  escape: () => void;
 }
 
 /** Boxes and sliders, which have no use for Escape or Undo of their own, as a field with text has. */
@@ -53,7 +54,7 @@ export function listenForShortcuts({ store }: WorkspaceRuntime, actions: Shortcu
     }
     if (key === "escape") {
       const needsKey = editing && !(event.target as HTMLElement).matches(WITHOUT_TEXT);
-      if (!needsKey && !state.navigation.homeRequested && !state.popover && !target.document.querySelector(CLOSED_BY_ESCAPE)) actions.clearPicks();
+      if (!needsKey && !state.navigation.homeRequested && !state.popover && !target.document.querySelector(CLOSED_BY_ESCAPE)) actions.escape();
       return;
     }
     // Single keys can be switched off (WCAG 2.1.4) and never reach behind a dialog.

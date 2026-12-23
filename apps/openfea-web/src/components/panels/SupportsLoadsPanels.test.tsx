@@ -187,20 +187,6 @@ describe("imperial project walk-through: supports, loads and mesh read in projec
     const meshedHtml = renderPanel("mesh", { study: meshed });
     expect(meshedHtml).toContain("1 in");
     expect(meshedHtml).toContain("0.5 in");
-
-    const convergenceHtml = renderPanel("mesh", { project: { ...imperialProject, convergenceRecords: [convergenceRecord()] }, study: convergenceStudy() });
-    expect(convergenceHtml).toContain("elements · 1.000 in");
-    expect(convergenceHtml).toContain("1.000 in · 1.000 ksi");
-    expect(convergenceHtml).not.toContain(" mm<");
-  });
-
-  test("a rung missing counts shows the app's -- placeholder, not an em dash", () => {
-    const record = convergenceRecord();
-    const sparse: MeshConvergenceRecord = { ...record, rungs: [{ ...record.rungs[0]!, totalDofs: undefined, freeDofs: undefined, actualNodeCount: undefined, actualMeshSizeMm: undefined }, record.rungs[1]!] };
-    const html = renderPanel("mesh", { project: { ...imperialProject, convergenceRecords: [sparse] }, study: convergenceStudy() });
-    expect(html).toContain("-- total · -- free DOF");
-    expect(html).toContain("-- nodes · 300 elements · --");
-    expect(html).not.toContain("—");
   });
 });
 
@@ -309,62 +295,6 @@ describe("multi-face supports and loads stay visible after creation", () => {
     expect(additionalFacesReducer(drafted, { type: "entries", count: 0 }).refs).toEqual(["d"]);
   });
 });
-
-describe("mesh convergence controls", () => {
-  test("offers a stop action while the ladder runs", () => {
-    const html = renderPanel("mesh", { project: metricProject, study: convergenceStudy(), onRunMeshConvergence: vi.fn(), onCancelMeshConvergence: vi.fn(), convergenceBusy: true });
-    expect(html).toMatch(/<button class="secondary wide" type="button" aria-label="Stop mesh-convergence study">[\s\S]*?Stop convergence<\/button>/);
-    expect(html).not.toContain("Running convergence…");
-    // Without a cancel handler the busy state stays a disabled label, as before.
-    expect(renderPanel("mesh", { project: metricProject, study: convergenceStudy(), onRunMeshConvergence: vi.fn(), convergenceBusy: true })).toContain("Running convergence…");
-  });
-
-  test("draws the two chart series with distinct dash and marker shapes plus a legend", () => {
-    const html = renderPanel("mesh", { project: { ...metricProject, convergenceRecords: [convergenceRecord()] }, study: convergenceStudy() });
-    expect(html).toMatch(/<polyline[^>]*class="chart-stress"[^>]*stroke-dasharray="5 3"/);
-    expect(html).not.toMatch(/<polyline[^>]*class="chart-displacement"[^>]*stroke-dasharray/);
-    expect(html.match(/data-marker="circle"/g)).toHaveLength(3); // two rungs + legend
-    expect(html.match(/data-marker="square"/g)).toHaveLength(3);
-    expect(html).toContain('class="chart-legend"');
-    expect(html).toContain("Displacement: solid line, round markers. Stress: dashed line, square markers.");
-  });
-});
-
-function convergenceStudy(): Study {
-  return {
-    ...study,
-    loads: [{ id: "load-1", type: "force", selectionRef: namedSelections[0]!.id, parameters: { value: 10, units: "N", direction: [0, 0, -1], applicationPoint: [0, 0, 0] }, status: "complete" }],
-    loadCases: [{ id: "case-default", name: "Default", enabled: true, loadIds: ["load-1"] }],
-    loadCombinations: []
-  } satisfies Study;
-}
-
-function convergenceRecord(): MeshConvergenceRecord {
-  const rung = {
-    status: "complete" as const,
-    actualNodeCount: 100,
-    actualElementCount: 300,
-    freeDofs: 270,
-    actualMeshSizeMm: 25.4,
-    rawElementPeakVonMises: 6.894757293168361,
-    stressUnits: "MPa",
-    probeDisplacement: 25.4,
-    displacementUnits: "mm"
-  };
-  return {
-    id: "convergence-1",
-    studyId: study.id,
-    caseId: "case-default",
-    createdAt: "2026-07-14T12:00:00.000Z",
-    completedAt: "2026-07-14T12:01:00.000Z",
-    probe: { point: [0, 0, 0], source: "primary_load" },
-    classification: "inconclusive",
-    rungs: [
-      { ...rung, requestedPreset: "coarse", totalDofs: 300 },
-      { ...rung, requestedPreset: "medium", totalDofs: 600 }
-    ]
-  };
-}
 
 describe("load rows and the add flow agree with the form that created them (live review)", () => {
   const topFace = bracketDisplayModel.faces.find((face) => face.id === "face-load-top")!;

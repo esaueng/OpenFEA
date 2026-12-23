@@ -12,6 +12,7 @@ export function AnswerStrip() {
   const workspace = useWorkspace();
   const strip = useWorkspaceState(workspace.select.strip);
   const buttons = useWorkspaceState(workspace.select.answerActions);
+  const hasOpenPlace = useWorkspaceState((state) => Boolean(workspace.select.answer(state)?.openPoints.some(({ blocks }) => blocks)));
   if (!strip) return null;
   const { sign, word, sentence, reason, progress } = strip;
   const Icon = sign && SIGN_ICONS[sign];
@@ -25,7 +26,12 @@ export function AnswerStrip() {
           {sentence ? <span>{displayUnitText(sentence)}</span> : null}
         </p>
         {progress ? <p className="answer-reason is-progress">{progress.text}</p> : null}
-        {reason ? <p className="answer-reason" title={displayUnitText(reason)}>{displayUnitText(reason)}</p> : null}
+        {reason ? (
+          <div className="answer-why">
+            <p className="answer-reason" title={displayUnitText(reason)}>{displayUnitText(reason)}</p>
+            {hasOpenPlace ? <button className="text-button" type="button" onClick={() => workspace.openSheet("mesh_check")}>See how far it reaches</button> : null}
+          </div>
+        ) : null}
       </div>
       {buttons.length ? (
         <div className="answer-actions">

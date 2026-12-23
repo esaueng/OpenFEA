@@ -10,7 +10,7 @@ import type { WorkspaceRuntime } from "./runtime";
 import { patchSlice, withMessage, type DraftState, type PlainView, type ViewerState } from "./workspaceState";
 
 /** Fields a control sets directly, with nothing else to keep in step. */
-type ViewerSettings = Partial<Pick<ViewerState, "projectionMode" | "resultMode" | "stressComponent" | "sectionPlane" | "stressExaggeration" | "deformationScaleMode" | "showWorstMeshElements" | "highlightedBodyId" | "renderBounds">>;
+type ViewerSettings = Partial<Pick<ViewerState, "projectionMode" | "resultMode" | "stressComponent" | "sectionPlane" | "stressExaggeration" | "deformationScaleMode" | "highlightedBodyId" | "renderBounds" | "judgeLine">>;
 
 export function createViewerActions({ store, select }: WorkspaceRuntime) {
   return {
@@ -25,6 +25,11 @@ export function createViewerActions({ store, select }: WorkspaceRuntime) {
     /** Holds in every section of the open study until its next run; null shows the result again. */
     setPlainView(view: PlainView | null): void {
       store.update((state) => withPlainView(state, view));
+    },
+
+    /** Draws elements over the mesh, the only view that shows them. */
+    markElements(markedElements: ViewerState["markedElements"]): void {
+      store.update((state) => patchSlice(markedElements ? withPlainView(state, "mesh") : state, "viewer", { markedElements }));
     },
 
     /** A stress measure stays chosen while another quantity is shown. */

@@ -1,5 +1,5 @@
 import { convergenceDisplacements, isStructuralResultSummary } from "@openfea/schema";
-import type { DisplayModel, MeshConvergenceRecord, MeshConvergenceRung, Project, ResultField, ResultSummary, RunVariantRef, RunVariantResult, StructuralResultSummary, Study } from "@openfea/schema";
+import type { DisplayModel, LoadCase, MeshConvergenceRecord, MeshConvergenceRung, Project, ResultField, ResultSummary, RunVariantRef, RunVariantResult, StructuralResultSummary, Study } from "@openfea/schema";
 import { displayDirectionToSolverFrame } from "@openfea/core-adapter";
 import { BROWSER_SOLVE_LIMITS } from "@openfea/solve-pipeline/limits";
 import { isRefined } from "./meshConvergenceAnalysis";
@@ -145,11 +145,13 @@ export async function runStaticMeshConvergence(input: MeshConvergenceRunInput): 
   };
 }
 
+/** The load cases of a study. One without any has all its loads in one. */
+export function staticCasesOf(study: StaticStudy): LoadCase[] {
+  return study.loadCases?.length ? study.loadCases : [{ id: "case-default", name: "Default", enabled: true, loadIds: study.loads.map((load) => load.id) }];
+}
+
 export function convergenceStudyForCase(study: StaticStudy, caseId: string): StaticStudy {
-  const loadCases = study.loadCases?.length
-    ? study.loadCases
-    : [{ id: "case-default", name: "Default", enabled: true, loadIds: study.loads.map((load) => load.id) }];
-  const selected = loadCases.find((loadCase) => loadCase.id === caseId);
+  const selected = staticCasesOf(study).find((loadCase) => loadCase.id === caseId);
   if (!selected) throw new Error(`Static load case ${caseId} does not exist.`);
   const loadIds = new Set(selected.loadIds);
   const loads = study.loads.filter((load) => loadIds.has(load.id));

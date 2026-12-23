@@ -17,7 +17,7 @@
   position: fixed;
   z-index: var(--z-popover);
   top: calc(var(--topbar-h) + var(--sp-2));
-  bottom: calc(var(--statusbar-h) + var(--sp-2));
+  bottom: calc(var(--sheet-row-h) + var(--sp-2));
   left: var(--sp-2);
   width: min(320px, calc(100vw - 16px));
   overflow: hidden;

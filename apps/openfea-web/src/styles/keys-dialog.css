@@ -1,0 +1,85 @@
+/* The list of keys. */
+
+.keys-dialog {
+  width: min(640px, calc(100vw - 32px));
+}
+
+.keys-dialog dl {
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: var(--sp-2) var(--sp-5);
+  margin: 0;
+  padding: var(--sp-4);
+  overflow: auto;
+}
+
+.keys-dialog dl > div {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--sp-2);
+  font-size: var(--fs-sm);
+}
+
+.keys-dialog dt {
+  display: flex;
+  gap: var(--sp-1);
+}
+
+.keys-dialog dd {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+
+.keys-dialog kbd {
+  padding: 1px 5px;
+  color: var(--color-text);
+  background: var(--color-surface-2);
+  border: var(--border-thin);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+}
+
+.keys-dialog .workflow-modal-footer {
+  flex-wrap: wrap;
+  border-top: var(--border-thin);
+  border-bottom: 0;
+}
+
+.keys-toggle {
+  flex: 1 1 280px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: var(--sp-2);
+  cursor: pointer;
+}
+
+.keys-toggle input {
+  margin-top: 2px;
+}
+
+.keys-toggle :is(strong, small) {
+  display: block;
+}
+
+.keys-toggle small {
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+}
+
+.keys-dialog footer > a {
+  min-height: var(--control-h-sm);
+  display: inline-flex;
+  align-items: center;
+  color: var(--color-text);
+}
+
+@media (max-width: 640px), (pointer: coarse) {
+  .keys-toggle,
+  .keys-dialog footer > a {
+    min-height: var(--control-h-touch);
+  }
+}

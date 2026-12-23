@@ -1,12 +1,12 @@
-/* Highlight of the mesh summary's worst elements (plan 036 R2.1). Rendered
+/* The elements picked out in the table of element shapes. Rendered
    through CadViewer's meshPreviewOverlay hook, in solver space. */
 import { useEffect, useMemo } from "react";
 import * as THREE from "three";
 
-import type { WorstElementOverlayGeometry } from "../../meshQualityOverlay";
+import type { ElementOverlayGeometry } from "../../meshQualityOverlay";
 import { useSceneColors } from "./viewerContexts";
 
-export default function WorstElementsOverlay({ geometry }: { geometry: WorstElementOverlayGeometry }) {
+export default function MarkedElementsOverlay({ geometry }: { geometry: ElementOverlayGeometry }) {
   const { warning } = useSceneColors();
   const built = useMemo(() => {
     const triangles = new THREE.BufferGeometry();
@@ -25,7 +25,7 @@ export default function WorstElementsOverlay({ geometry }: { geometry: WorstElem
   }, [built]);
   // Drawn over the translucent mesh preview so interior elements stay visible.
   return (
-    <group userData={{ openfeaSectionClippable: true, openfeaWorstElements: true }}>
+    <group userData={{ openfeaSectionClippable: true, openfeaMarkedElements: true }}>
       <mesh geometry={built.triangles} renderOrder={7}>
         <meshBasicMaterial color={warning} transparent opacity={0.75} depthTest={false} depthWrite={false} side={THREE.DoubleSide} toneMapped={false} />
       </mesh>

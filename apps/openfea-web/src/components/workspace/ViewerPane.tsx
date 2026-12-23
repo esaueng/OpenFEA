@@ -1,7 +1,7 @@
 import { lazy, Suspense, useMemo, type ReactNode } from "react";
 import { isStructuralResultSummary } from "@openfea/schema";
 import type { DisplayModel, Study } from "@openfea/schema";
-import { worstElementOverlayGeometry } from "../../meshQualityOverlay";
+import { elementOverlayGeometry } from "../../meshQualityOverlay";
 import { isStructuralStudy } from "../../safetyFactorBasis";
 import { meshArtifacts } from "../../state/derived";
 import { shallowEqual } from "../../state/store";
@@ -13,7 +13,7 @@ import { ResultBar } from "./ResultBar";
 const lazyCadViewerImport = () => import("../CadViewer").then((module) => ({ default: module.CadViewer }));
 const CadViewer = lazy(lazyCadViewerImport);
 // Viewer-only (three.js); loaded with the first "Show worst elements" toggle.
-const WorstElementsOverlay = lazy(() => import("../viewer/WorstElementsOverlay"));
+const MarkedElementsOverlay = lazy(() => import("../viewer/MarkedElementsOverlay"));
 
 type ViewerProps = Parameters<typeof CadViewer>[0];
 
@@ -39,7 +39,7 @@ export function ViewerPane({ displayModel, study }: { displayModel: DisplayModel
             </div>
           </section>
         )}>
-          <CadViewer {...data} {...handlers} displayModel={displayModel} meshSummary={data.meshSummary ?? study.meshSettings.summary} meshPreviewOverlay={useWorstElementsOverlay(study)} />
+          <CadViewer {...data} {...handlers} displayModel={displayModel} meshSummary={data.meshSummary ?? study.meshSettings.summary} meshPreviewOverlay={useMarkedElementsOverlay(study)} />
         </Suspense>
       </div>
     </div>
@@ -131,19 +131,13 @@ function viewerHandlers({ viewer, selection, playback, exports }: Workspace) {
   } satisfies Partial<ViewerProps>;
 }
 
-function useWorstElementsOverlay(study: Study): ReactNode {
-  const shown = useWorkspaceState((state) => state.viewer.showWorstMeshElements);
+function useMarkedElementsOverlay(study: Study): ReactNode {
+  const marked = useWorkspaceState((state) => state.viewer.markedElements);
   const model = meshArtifacts(study)?.actualCoreModel?.model;
-  const worstElements = study.meshSettings.summary?.qualityMetrics?.worstElements;
   return useMemo(() => {
-    if (!shown || !model || !worstElements?.length) return null;
-    try {
-      const geometry = worstElementOverlayGeometry(model, worstElements);
-      return geometry ? <Suspense fallback={null}><WorstElementsOverlay geometry={geometry} /></Suspense> : null;
-    } catch {
-      return null;
-    }
-  }, [model, shown, worstElements]);
+    const geometry = marked && model ? elementOverlayGeometry(model, marked.indices) : null;
+    return geometry ? <Suspense fallback={null}><MarkedElementsOverlay geometry={geometry} /></Suspense> : null;
+  }, [marked, model]);
 }
 
 function WorkspaceNoticeOverlay() {

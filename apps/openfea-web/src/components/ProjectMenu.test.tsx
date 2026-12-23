@@ -5,7 +5,8 @@ import { resolve } from "node:path";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { LibraryEntry } from "../lib/projectLibrary";
-import { GITHUB_URL, KOFI_URL } from "./KofiLink";
+import { BUILDER_URL, FEEDBACK_URL, GITHUB_URL, GUIDE_URL } from "../links";
+import { KOFI_URL } from "./KofiLink";
 import { ProjectMenu } from "./ProjectMenu";
 
 afterEach(() => {
@@ -74,10 +75,12 @@ describe("ProjectMenu", () => {
     expect(calls).toEqual(["theme light", "units US"]);
   });
 
-  test("links to Ko-fi and GitHub in new tabs", () => {
+  test("links to the guide, feedback, GitHub, Ko-fi and the maker in new tabs", () => {
     renderMenu();
     const links = screen.getAllByRole<HTMLAnchorElement>("link");
-    expect(links.map((link) => link.getAttribute("href"))).toEqual([KOFI_URL, GITHUB_URL]);
+    expect(links.map((link) => link.getAttribute("href"))).toEqual([GUIDE_URL, FEEDBACK_URL, GITHUB_URL, KOFI_URL, BUILDER_URL]);
+    expect(screen.getByRole("link", { name: "Built by Esau Engineering" })).toBeTruthy();
+    expect(FEEDBACK_URL).toBe("https://form.esauengineering.com/opencae-feedback");
     expect([KOFI_URL, GITHUB_URL]).toEqual(["https://ko-fi.com/esau", "https://github.com/esaueng/OpenFEA"]);
     for (const link of links) expect([link.target, link.rel]).toEqual(["_blank", "noreferrer"]);
   });
@@ -94,6 +97,6 @@ describe("ProjectMenu", () => {
   test("pins to the viewport on a phone, where its button no longer reaches the bar's edge", () => {
     const css = readFileSync(resolve(__dirname, "../styles/app.css"), "utf8");
     const phone = css.slice(css.indexOf("@media (max-width: 640px) {"));
-    expect(phone).toMatch(/\.topbar-tools > \.shortcut-popover,\s*\.project-menu-popover \{\s*position: fixed;/);
+    expect(phone).toMatch(/\.project-menu-popover \{\s*position: fixed;/);
   });
 });

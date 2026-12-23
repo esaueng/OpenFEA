@@ -1,11 +1,9 @@
 import { useMemo } from "react";
-import { CloudUpload, HardDrive, PanelLeft, RotateCcw, Search, X } from "lucide-react";
+import { CloudUpload, HardDrive, PanelLeft, RotateCcw, Search } from "lucide-react";
 import type { Project } from "@openfea/schema";
 import type { CloudBackupPreference } from "../../cloudBackup";
-import { useFocusTrap } from "../../hooks/useFocusTrap";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { useWorkspace, useWorkspaceState } from "../../state/workspace";
-import { KeyboardShortcutGuide } from "../BottomPanel";
 import { OpenFeaLogoMark } from "../OpenFeaLogoMark";
 import { ProjectMenu } from "../ProjectMenu";
 import { currentPlace } from "./OutlinePane";
@@ -47,7 +45,6 @@ export function TopBar({ project, hasStudy }: { project: Project; hasStudy: bool
             <RotateCcw className="redo-icon" size={18} aria-hidden="true" />
           </button>
         </div>
-        {popover === "shortcuts" ? <ShortcutPopover /> : null}
       </div>
       <div className="project-menu-anchor">
         <ProjectMenu
@@ -92,31 +89,6 @@ function OutlineButton() {
       <PanelLeft size={18} aria-hidden="true" />
       {drawer ? <span>{place}</span> : null}
     </button>
-  );
-}
-
-function ShortcutPopover() {
-  const { openPopover, toggleSingleKeyShortcuts } = useWorkspace();
-  const singleKeyShortcuts = useWorkspaceState((state) => state.preferences.singleKeyShortcuts);
-  const close = () => openPopover(null);
-  const popoverRef = useFocusTrap<HTMLDivElement>(true, close);
-  return (
-    <>
-      <div className="shortcut-popover-backdrop" aria-hidden="true" onMouseDown={close} />
-      <div ref={popoverRef} className="shortcut-popover" id="workspace-shortcut-guide" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts">
-        <button className="shortcut-popover-close" type="button" aria-label="Close keyboard shortcuts" onClick={close}>
-          <X size={16} aria-hidden="true" />
-        </button>
-        <KeyboardShortcutGuide />
-        <label className="shortcut-toggle">
-          <input type="checkbox" aria-label="Single-key shortcuts" checked={singleKeyShortcuts} onChange={toggleSingleKeyShortcuts} />
-          <span>
-            <strong>Single-key shortcuts</strong>
-            <small>Enable the keys without Ctrl or Cmd, such as N and H, when you are not typing in a field.</small>
-          </span>
-        </label>
-      </div>
-    </>
   );
 }
 

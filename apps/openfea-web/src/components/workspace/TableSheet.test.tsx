@@ -1,0 +1,98 @@
+// @vitest-environment happy-dom
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, test } from "vitest";
+import { openDocument } from "../../state/projectDocument";
+import { sampleProject } from "../../state/testSupport";
+import { createWorkspace, useWorkspaceState, WorkspaceContext, type Workspace } from "../../state/workspace";
+import { patchSlice, studyOf } from "../../state/workspaceState";
+import { SheetRow, TableSheet } from "./TableSheet";
+
+afterEach(cleanup);
+
+function Sheet() {
+  const study = useWorkspaceState(studyOf);
+  return <><TableSheet study={study} /><SheetRow study={study} /></>;
+}
+
+async function show({ withProject = true } = {}) {
+  const workspace = createWorkspace();
+  const { project, displayModel } = await sampleProject();
+  if (withProject) workspace.store.update((state) => ({ ...state, document: openDocument(project, displayModel), navigation: { homeRequested: false, activeStep: "mesh", openEntry: null } }));
+  render(<WorkspaceContext value={workspace}><Sheet /></WorkspaceContext>);
+  return workspace;
+}
+
+function say({ store }: Workspace, status: string) {
+  act(() => store.update((state) => patchSlice(state, "messages", { status, logs: [{ message: status, at: 0 }, ...state.messages.logs] })));
+}
+
+const tabs = () => within(screen.getByRole("group", { name: "Tables" })).getAllByRole("button");
+const tab = (name: RegExp) => within(screen.getByRole("group", { name: "Tables" })).getByRole("button", { name });
+const openTab = ({ store }: Workspace) => store.getState().sheet.tab;
+
+describe("the sheet under the part", () => {
+  test("has one tab for each table, and only the log without a study", async () => {
+    await show();
+    expect(tabs().map((item) => item.firstChild!.textContent)).toEqual(["Mesh check", "Runs", "Element shapes", "Log"]);
+    cleanup();
+    await show({ withProject: false });
+    expect(tabs().map((item) => item.firstChild!.textContent)).toEqual(["Log"]);
+  });
+
+  test("says how many entries stand behind a tab", async () => {
+    const workspace = await show();
+    say(workspace, "Support added.");
+    expect(tab(/^Log/).textContent).toBe("Log2 lines");
+    say(workspace, "Load added.");
+    expect(tab(/^Log/).textContent).toBe("Log3 lines");
+  });
+
+  test("opens with a click, closes with a second one or with Escape, and gives the keyboard back to its tab", async () => {
+    const workspace = await show();
+    fireEvent.click(tab(/^Runs/));
+    expect(tab(/^Runs/).getAttribute("aria-expanded")).toBe("true");
+    const sheet = screen.getByRole("region", { name: "Runs" });
+    expect(await within(sheet).findByText(/^No finished run yet/)).toBeTruthy();
+    fireEvent.click(tab(/^Log/));
+    expect(screen.queryByRole("region", { name: "Runs" })).toBeNull();
+    fireEvent.click(tab(/^Log/));
+    expect(openTab(workspace)).toBeNull();
+    fireEvent.click(tab(/^Log/));
+    const edge = screen.getByRole("separator", { name: "Height of the table" });
+    edge.focus();
+    fireEvent.keyDown(edge, { key: "Escape" });
+    expect(openTab(workspace)).toBeNull();
+    expect(document.activeElement).toBe(tab(/^Log/));
+  });
+
+  test("takes the keyboard where a link elsewhere opened it", async () => {
+    const workspace = await show();
+    act(() => workspace.openSheet("log"));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("region", { name: "Log" })));
+  });
+
+  test("changes its height with the arrow keys and leaves room for the part", async () => {
+    const workspace = await show();
+    act(() => workspace.openSheet("log"));
+    const edge = screen.getByRole("separator");
+    const height = () => workspace.store.getState().sheet.height;
+    const before = height();
+    fireEvent.keyDown(edge, { key: "ArrowUp" });
+    expect(height()).toBe(before + 24);
+    fireEvent.keyDown(edge, { key: "End" });
+    expect(height()).toBeLessThan(window.innerHeight - 300);
+    fireEvent.keyDown(edge, { key: "Home" });
+    fireEvent.keyDown(edge, { key: "ArrowDown" });
+    expect(height()).toBe(Number(edge.getAttribute("aria-valuemin")));
+  });
+
+  test("keeps the status and announces it politely", async () => {
+    const workspace = await show();
+    say(workspace, "Support added.");
+    const live = within(screen.getByRole("group", { name: "Status" })).getByRole("status");
+    expect(live.textContent).toBe("Support added.");
+    expect(live.getAttribute("aria-live")).toBe("polite");
+    say(workspace, "Could not open local project.");
+    expect(screen.getByRole("group", { name: "Status" }).textContent).toContain("Needs attention");
+  });
+});

@@ -7,10 +7,11 @@ import type { SampleAnalysisType, SampleModelId } from "../lib/api";
 import { getOfflineReadiness, offlineReadinessLabel, subscribeOfflineReadiness } from "../lib/offlineStatus";
 import { createProjectShelf, type ProjectShelf } from "../lib/projectShelf";
 import { holdUpdates } from "../lib/updateHold";
+import { BUILDER_URL, GITHUB_URL } from "../links";
 import { OPENABLE_FILE_ACCEPT, PROJECT_FILE_ACCEPT, openableFile } from "../openableFiles";
 import { recentProjectFiles, requestRecentProjectFile, type RecentProjectEntry, type RecentProjectFiles } from "../recentProjects";
 import type { ThemeMode } from "../workspaceViewTypes";
-import { GITHUB_URL, KofiLink } from "./KofiLink";
+import { KofiLink } from "./KofiLink";
 import { OpenFeaLogoMark } from "./OpenFeaLogoMark";
 import type { PartDraft } from "./ParametricPartBuilder";
 import { ProjectTable } from "./ProjectTable";
@@ -244,7 +245,7 @@ function StartFooter() {
         {offlineLabel ? <span className="offline-readiness" role="status">{` · ${offlineLabel}`}</span> : null}
       </span>
       <span className="start-footer-links">
-        <a href="https://esauengineering.com/" target="_blank" rel="noreferrer">Built by Esau Engineering</a>
+        <a href={BUILDER_URL} target="_blank" rel="noreferrer">Built by Esau Engineering</a>
         <span aria-hidden="true"> · </span>
         <KofiLink />
         <span aria-hidden="true"> · </span>

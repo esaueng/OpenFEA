@@ -109,7 +109,8 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
       viewer: { ...restored.viewer, fitSignal: state.viewer.fitSignal, viewAxisSignal: state.viewer.viewAxisSignal },
       exports: state.exports,
       storage: state.storage,
-      preferences: state.preferences
+      preferences: state.preferences,
+      sheet: state.sheet
     }), `${opened.record.project.name} opened.`));
     persistence.adopt(opened);
   }
@@ -427,7 +428,7 @@ function workspaceForProject(state: WorkspaceState, response: SampleProjectRespo
       loadEdit: null,
       printLayerOrientation: undefined
     },
-    viewer: { ...state.viewer, plainViews: {}, captureViewMode: null, renderBounds: null, sectionPlane: fresh.viewer.sectionPlane, probes: [], probeLimitReached: false, showWorstMeshElements: false, highlightedBodyId: null, modeIndex: firstModeIndex(data) },
+    viewer: { ...state.viewer, plainViews: {}, captureViewMode: null, renderBounds: null, sectionPlane: fresh.viewer.sectionPlane, probes: [], probeLimitReached: false, judgeLine: null, markedElements: null, highlightedBodyId: null, modeIndex: firstModeIndex(data) },
     playback: { ...fresh.playback, fps: state.playback.fps, reverseLoop: state.playback.reverseLoop },
     mesh: IDLE_MESH,
     notices: { ...fresh.notices, openNote: response.notice ?? null },

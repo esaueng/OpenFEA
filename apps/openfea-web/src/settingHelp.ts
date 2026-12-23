@@ -17,7 +17,6 @@ export type SettingHelpId =
   | "bodyMaterials"
   | "manufacturingProcess"
   | "printSettings"
-  | "printedPart"
   | "infillDensity"
   | "wallCount"
   | "layerDirection"
@@ -40,11 +39,9 @@ export type SettingHelpId =
   | "modePhase"
   | "pinnedProbes"
   | "sectionPlane"
-  | "viewTools"
   | "resultFrame"
   | "loadCombinations"
   | "simulationProperties"
-  | "assignedMaterial"
   | "modeCount"
   | "sweepRange"
   | "sweepPoints"
@@ -83,11 +80,6 @@ export const SETTING_HELP: Record<SettingHelpId, SettingHelp> = {
     body: "Click the result surface to pin a reading at that spot; up to 20 pins. Each pin re-reads whatever the panel is currently showing, so switching result mode, stress component, or frame updates every pinned number. Readings are interpolated between the nearest solved values rather than copied from a single node. Stress is averaged over the elements around the spot, so it can read below the highest element value. You cannot place a pin while playback is running, and pins are cleared when the run, model, mesh, or variant changes.",
     visual: "results"
   },
-  viewTools: {
-    title: "View tools",
-    body: "Display aids for inspecting the part. Show dimensions draws the overall bounding size in the viewer and lists it here, Open section clips the view with a movable plane, Fit view frames the whole model (shortcut H), and Show mesh draws the generated mesh once one exists. None of them change the model, the mesh, or any result.",
-    visual: "dimensions"
-  },
   sectionPlane: {
     title: "Open section",
     body: "Clips the rendered view with a flat plane so you can see inside the part. The axis buttons choose which axis the cut plane is perpendicular to, the offset slides it from 0% at the low end of the model's bounding box to 100% at the high end, and Flip cut side keeps the opposite half. This is display-only: it changes nothing about the mesh, the loads, or the solved result. In Results the cut face shows the result inside the material, in the same colors as the surface. Where the inside values are not available, the face is hatched and a note says why.",
@@ -106,11 +98,6 @@ export const SETTING_HELP: Record<SettingHelpId, SettingHelp> = {
   simulationProperties: {
     title: "Simulation properties",
     body: "The as-analyzed values the solver will use, after the manufacturing process is applied to the base material. Machined, moulded, SLA and MJF parts pass through unchanged, so those match the base material card exactly. FDM is the only process that lowers stiffness, density and yield together: infill and wall count set the effective density and fill factors, while the build direction relative to the governing load path decides whether layers are loaded across (weakest) or within. SLS and metal additive lower yield strength only. Poisson ratio is taken from the base material and is never modified by the process. These values preview the selection above. Press Apply material and process to make them the assigned ones.",
-    visual: "results"
-  },
-  assignedMaterial: {
-    title: "Assigned material",
-    body: "The material and process actually attached to this study. The solver reads this, not the selection above. It stays empty until you press Apply material and process, and only the first assignment is used. If it points at a material that no longer exists, such as a deleted custom material, it is called out here and the run is blocked until you choose a valid one.",
     visual: "results"
   },
   modeCount: {
@@ -186,11 +173,6 @@ export const SETTING_HELP: Record<SettingHelpId, SettingHelp> = {
   printSettings: {
     title: "Process settings",
     body: "Adjusts only the settings relevant to the selected additive process. FDM uses infill, walls, and build direction to estimate density, stiffness, and load-path strength.",
-    visual: "layers"
-  },
-  printedPart: {
-    title: "3D printed part",
-    body: "Turns on print-specific material reduction factors. Enable this for FDM printed parts instead of assuming solid molded or machined stock.",
     visual: "layers"
   },
   infillDensity: {
@@ -274,7 +256,7 @@ export const SETTING_HELP: Record<SettingHelpId, SettingHelp> = {
     visual: "load"
   },
   runHistory: {
-    title: "Run history",
+    title: "Runs",
     body: "Each finished run leaves its main figures, its mesh size and its setup in the project, for the last 20 runs of a study. Every run is compared with the one before it: how much each figure changed, and which settings differ. The colored fields are kept for the latest run only, so an earlier one cannot be shown on the model. Runs marked “from file” came with a project file, which can be changed outside OpenFEA. The mesh changes results too: when both the setup and the mesh changed, part of the difference can come from the mesh.",
     visual: "results"
   },
@@ -289,7 +271,5 @@ export const SETTING_HELP: Record<SettingHelpId, SettingHelp> = {
     visual: "results"
   }
 };
-
-export const REQUIRED_SETTING_HELP_IDS: SettingHelpId[] = Object.keys(SETTING_HELP) as SettingHelpId[];
 
 export const LAYER_DIRECTION_HELP_TEXT = SETTING_HELP.layerDirection.body;

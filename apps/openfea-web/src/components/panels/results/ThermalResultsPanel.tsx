@@ -8,16 +8,15 @@ import { Collapsible, Info, Panel } from "../PanelChrome";
 import type { RightPanelProps } from "../RightPanelProps";
 import { PartialConvergenceWarnings, ResultActions, ResultPart, ResultTier, resultSourceLabelForPanel } from "./ResultPanelParts";
 import { ResultTrust } from "./ResultTrust";
-import { RunHistory } from "./RunHistory";
 
 export function ThermalResultsPanelContent(props: RightPanelProps & { resultSummary: ThermalResultSummary }) {
-  const { project, study, displayModel, resultSummary, resultsOutdated = false } = props;
+  const { project, study, displayModel, resultSummary, resultsOutdated = false, onOpenSheet } = props;
   const quality = assessResultQuality({ summary: resultSummary, study, displayModel, unitSystem: project.unitSystem });
   const boundaryHeat = boundaryHeatReadout(resultSummary);
   return (
     <Panel title="Results" aside={<ResultTier summary={resultSummary} />}>
       <PartialConvergenceWarnings summary={resultSummary} />
-      <ResultTrust quality={quality} />
+      <ResultTrust quality={quality} onOpenSheet={onOpenSheet} />
       <ResultPart title="Figures" outdated={resultsOutdated}>
         <Info label="Min temperature" value={formatResultMetric(resultSummary.minTemperature, resultSummary.temperatureUnits)} />
         <Info label="Max temperature" value={formatResultMetric(resultSummary.maxTemperature, resultSummary.temperatureUnits)} />
@@ -31,7 +30,6 @@ export function ThermalResultsPanelContent(props: RightPanelProps & { resultSumm
         {project.unitSystem === "US" && <p className="muted">Heat rates are shown in W.</p>}
       </ResultPart>
       <div className="result-folds">
-        <RunHistory key={study.id} project={project} study={study} />
         <Collapsible title="Run details" subtitle={solverMethodLabel(solverMethodForResult(resultSummary, study))}>
           <Info label="Solver method" value={solverMethodLabel(solverMethodForResult(resultSummary, study))} />
           <Info label="Result source" value={resultSourceLabelForPanel(resultSummary)} />

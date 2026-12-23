@@ -4,9 +4,10 @@ import { useFocusTrap } from "../hooks/useFocusTrap";
 import { useProjectLibrary } from "../hooks/useProjectLibrary";
 import type { LibraryEntry } from "../lib/projectLibrary";
 import type { ProjectShelf } from "../lib/projectShelf";
+import { BUILDER_URL, FEEDBACK_URL, GITHUB_URL, GUIDE_URL } from "../links";
 import { PROJECT_FILE_ACCEPT } from "../openableFiles";
 import { handleRadioGroupKeyDown, radioTabIndex } from "./radioGroupKeyboard";
-import { GITHUB_URL, KofiLink } from "./KofiLink";
+import { KofiLink } from "./KofiLink";
 import type { UnitSystem } from "../unitDisplay";
 import type { ThemeMode } from "../workspaceViewTypes";
 
@@ -146,14 +147,15 @@ export function ProjectMenuTools({ onOpenValidationGallery, onOpenShortcutGuide 
   );
 }
 
-/** Support and source links, under Theme and Units. */
+/** The guide, the ways to reach and support the makers, and who they are. */
 export function ProjectMenuLinks() {
   return (
     <div className="project-menu-links">
+      <a href={GUIDE_URL} target="_blank" rel="noreferrer">User guide</a>
+      <a href={FEEDBACK_URL} target="_blank" rel="noreferrer">Feedback</a>
+      <a href={GITHUB_URL} target="_blank" rel="noreferrer">GitHub</a>
       <KofiLink />
-      <a className="project-menu-github" href={GITHUB_URL} target="_blank" rel="noreferrer">
-        GitHub
-      </a>
+      <a href={BUILDER_URL} target="_blank" rel="noreferrer">Built by Esau Engineering</a>
     </div>
   );
 }

@@ -7,6 +7,7 @@ import { CommandPalette } from "./CommandPalette";
 import { OutlineDrawer } from "./OutlinePane";
 import { NewStudyDialog } from "./StudyTypePicker";
 
+const KeysDialog = lazy(() => import("../KeysDialog").then((module) => ({ default: module.KeysDialog })));
 const ValidationGallery = lazy(() => import("../ValidationGallery").then((module) => ({ default: module.ValidationGallery })));
 
 /** What opens over the workspace from more than one place. */
@@ -23,7 +24,10 @@ export function WorkspaceDialogs() {
       <ReplacementQuestion />
       {/* Loaded with the workspace: anything typed while it loads would reach the page's shortcuts. */}
       {popover === "commands" ? <CommandPalette onClose={close} /> : null}
-      <Suspense fallback={null}>{popover === "gallery" ? <ValidationGallery onClose={close} /> : null}</Suspense>
+      <Suspense fallback={null}>
+        {popover === "gallery" ? <ValidationGallery onClose={close} /> : null}
+        {popover === "shortcuts" ? <KeysDialog onClose={close} /> : null}
+      </Suspense>
     </>
   );
 }

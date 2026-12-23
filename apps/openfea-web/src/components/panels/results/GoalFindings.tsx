@@ -10,7 +10,7 @@ import type { RightPanelProps } from "../RightPanelProps";
 const STATE_ICONS: Record<GoalState, LucideIcon> = { met: Check, missed: X, open: Contrast };
 
 /** What the goal asks against what the run found, and the places that stand between the two. `children` follow the table. */
-export function GoalFindings({ answer, onStepSelect, onShowPlace, onAcceptPoint, onWithdrawAcceptance, children }: { answer: Answer; children?: ReactNode } & Pick<RightPanelProps, "onStepSelect" | "onShowPlace" | "onAcceptPoint" | "onWithdrawAcceptance">) {
+export function GoalFindings({ answer, onStepSelect, onShowPlace, onAcceptPoint, onWithdrawAcceptance, onOpenSheet, children }: { answer: Answer; children?: ReactNode } & Pick<RightPanelProps, "onStepSelect" | "onShowPlace" | "onAcceptPoint" | "onWithdrawAcceptance" | "onOpenSheet">) {
   const { goals, openPoints } = answer;
   return (
     <>
@@ -40,6 +40,7 @@ export function GoalFindings({ answer, onStepSelect, onShowPlace, onAcceptPoint,
           decides={point.blocks && answer.kind === "undecided"}
           state={pointStateText(point, answer)}
           canAccept={answer.next.some((action) => action.id === "accept" && action.point === point.id)}
+          onOpenCheck={onOpenSheet && (() => onOpenSheet("mesh_check"))}
           onReplacePart={() => onStepSelect("model")}
           onAccept={(reason) => onAcceptPoint?.(point.id, reason, point.judgedFrom?.mm)}
           onWithdraw={() => onWithdrawAcceptance?.()}
@@ -67,7 +68,7 @@ function GoalRow({ goal, answer, onShowPlace }: { goal: GoalResult; answer: Answ
   );
 }
 
-function OpenPointBlock({ point, decides, state, canAccept, onReplacePart, onAccept, onWithdraw }: { point: OpenPoint; decides: boolean; state: string; canAccept: boolean; onReplacePart: () => void; onAccept: (reason: string) => void; onWithdraw: () => void }) {
+function OpenPointBlock({ point, decides, state, canAccept, onOpenCheck, onReplacePart, onAccept, onWithdraw }: { point: OpenPoint; decides: boolean; state: string; canAccept: boolean; onOpenCheck?: () => void; onReplacePart: () => void; onAccept: (reason: string) => void; onWithdraw: () => void }) {
   const { id, note, blocks, acceptedReason, lapsedReason } = point;
   const ref = useRef<HTMLElement>(null);
   const [isBlank, setBlank] = useState(false);
@@ -90,6 +91,7 @@ function OpenPointBlock({ point, decides, state, canAccept, onReplacePart, onAcc
       <p>{displayUnitText(note)}</p>
       {pointDetails(point).map((detail) => <p className="muted" key={detail}>{displayUnitText(detail)}</p>)}
       <div className="open-point-actions">
+        {onOpenCheck ? <button className="text-button" type="button" onClick={onOpenCheck}>See how far it reaches</button> : null}
         {blocks && id === "corner" ? <button className="text-button" type="button" onClick={onReplacePart}>Use a part with fillets</button> : null}
         {acceptedReason ? <button className="text-button take-back" type="button" onClick={() => { onWithdraw(); moveFocus(); }}>Take it back</button> : null}
         {canAccept ? (

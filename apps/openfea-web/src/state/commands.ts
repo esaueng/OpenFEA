@@ -1,8 +1,10 @@
 import { STUDY_ANALYSIS_TYPES, type Study } from "@openfea/schema";
 import { LOAD_DEFINITIONS, STUDY_TYPES } from "@openfea/study-core";
+import { FEEDBACK_URL, GUIDE_URL } from "../links";
 import { doAnswerAction } from "./answerActions";
 import type { EntryKind, OutlineRow } from "./outline";
 import { REPORT_CAPTURE_BUSY_TITLE, type ResultCase } from "./resultView";
+import { sheetTabsFor } from "./sheetTabs";
 import type { StepId } from "./steps";
 import { isSolverRunning, NEW_LOAD, studyOf, type WorkspaceState } from "./workspaceState";
 import type { Workspace } from "./workspace";
@@ -47,6 +49,7 @@ export function workspaceCommands(workspace: Workspace, state: WorkspaceState): 
   return [
     ...(study ? studyCommands(workspace, state, study) : []),
     ...(study ? navigationCommands(workspace, state) : []),
+    ...sheetTabsFor(study !== null).map(({ id, label, keywords }): WorkspaceCommand => ({ id: `table:${id}`, label: `Open ${label.toLowerCase()}`, group: "Go to", keywords: `table ${keywords}`, run: () => workspace.openSheet(id) })),
     ...(study ? additionCommands(workspace, study) : []),
     ...resultViewCommands(workspace, state),
     ...resultCommands(workspace, state),
@@ -251,9 +254,13 @@ function projectCommands(workspace: Workspace, state: WorkspaceState): Workspace
     { id: "units", label: unitSystem === "SI" ? "Switch to imperial units" : "Switch to metric units", group: "Project", keywords: "inch mm psi MPa", run: () => documents.setUnitSystem(unitSystem === "SI" ? "US" : "SI") },
     { id: "theme", label: light ? "Use the dark theme" : "Use the light theme", group: "Project", keywords: "appearance color", run: () => setTheme(light ? "dark" : "light") },
     { id: "gallery", label: "Compare the solver with known answers", group: "Project", keywords: "validation gallery benchmark verify accuracy", run: () => openPopover("gallery") },
-    { id: "shortcuts", label: "Keyboard shortcuts", group: "Project", keywords: "keys help", run: () => openPopover("shortcuts") }
+    { id: "shortcuts", label: "Keyboard shortcuts", group: "Project", keywords: "keys help", run: () => openPopover("shortcuts") },
+    { id: "guide", label: "Read the user guide", group: "Project", keywords: "help documentation manual tips", run: () => openPage(GUIDE_URL) },
+    { id: "feedback", label: "Send feedback", group: "Project", keywords: "bug report contact", run: () => openPage(FEEDBACK_URL) }
   ];
 }
+
+const openPage = (url: string) => void window.open(url, "_blank", "noreferrer");
 
 /** The commands whose words contain every word typed. A match in the label comes before one in the keywords. */
 export function searchCommands(commands: readonly WorkspaceCommand[], query: string): WorkspaceCommand[] {

@@ -11,7 +11,7 @@ import type { ModelBody } from "../../modelBodies";
 
 import type { OpenEdits } from "../../state/openEdits";
 import type { StepId } from "../../state/steps";
-import type { DraftState } from "../../state/workspaceState";
+import type { DraftState, SheetTab } from "../../state/workspaceState";
 import type { EntryKind, NextSection } from "../../state/outline";
 import type { SupportOptions } from "../../supportEntries";
 import { type LoadApplicationPoint, type LoadDirectionChoice, type LoadType, type PayloadLoadMetadata } from "../../loadPreview";
@@ -19,9 +19,9 @@ import { type PayloadObjectSelection, type SectionPlaneState } from "../../works
 import { type ResolvedResultProbe } from "../../resultSelection";
 import { type SampleAnalysisType, type SampleModelId } from "../../lib/api";
 import type { WasmMeshPhaseProgress } from "../../lib/wasmMeshing";
-import { type ConvergenceProbe } from "../../meshConvergence";
 import type { Answer, AnswerPlace, OpenPointId } from "../../state/answer";
 import type { AnswerButton } from "../../state/answerActions";
+import type { MeshCheck } from "../../state/meshCheck";
 import type { MeshSizing } from "../../state/meshCommands";
 import type { NamedSelectionManagerActions } from "./NamedSelectionsDialog";
 import type { NaturalFrequencies } from "../../state/naturalFrequencies";
@@ -166,10 +166,8 @@ export interface RightPanelProps {
   onMeshLocalSizingChange?: (localSizing: MeshLocalSize[]) => void;
   onCancelMesh?: () => void;
   meshPhaseProgress?: WasmMeshPhaseProgress | null;
-  /** Mesh view highlights the summary's worst elements (plan 036 R2.1). */
-  showWorstMeshElements?: boolean;
-  onShowWorstMeshElementsChange?: (show: boolean) => void;
-  onRunMeshConvergence?: (caseId: string, probe?: ConvergenceProbe) => void;
+  meshCheck?: MeshCheck | null;
+  onRunMeshConvergence?: (caseId: string) => void;
   /** Stops a running convergence ladder (its in-flight mesh or solve worker); no record is saved. */
   onCancelMeshConvergence?: () => void;
   convergenceBusy?: boolean;
@@ -199,6 +197,8 @@ export interface RightPanelProps {
   onResultPlaybackFpsChange?: (fps: number) => void;
   onResultPlaybackReverseLoopChange?: (enabled: boolean) => void;
   onStepSelect: (step: StepId) => void;
+  /** Opens a table of the sheet under the part. */
+  onOpenSheet?: (tab: SheetTab) => void;
 }
 
 export const EMPTY_PARAMETERS: Record<string, unknown> = {};

@@ -1152,7 +1152,8 @@ describe("a new entry that is still being set up", () => {
     fireEvent.click(screen.getByRole("button", { name: "Remove L1 force load" }));
     act(() => viewerProps().onSelectFace(face("face-web-front")));
     fireEvent.click(screen.getByRole("button", { name: "Undo last change" }));
-    expect(statusBar()).toContain("1 load");
+    expect(statusBar()).toContain("Undid: Remove load.");
+    expect(viewerProps().loadMarkers.map(({ id }) => id)).toContain("load-force");
     expect(viewerProps().selectedFaceId).toBe("face-web-front");
     fireEvent.click(screen.getByRole("button", { name: /^Next:/ }));
     expect(statusBar()).toContain("The new load was not added.");
@@ -1421,9 +1422,13 @@ describe("the top bar", () => {
     const dialogs = () => screen.queryAllByRole("dialog").map((dialog) => dialog.getAttribute("aria-label") ?? dialog.id);
     fireEvent.click(screen.getByRole("button", { name: "Project" }));
     fireEvent.click(screen.getByRole("button", { name: "Keyboard shortcuts" }));
+    await screen.findByRole("dialog", { name: "Keyboard shortcuts" });
     expect(dialogs()).toEqual(["Keyboard shortcuts"]);
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(dialogs()).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Project" }));
     fireEvent.click(screen.getByRole("button", { name: /^Project storage/ }));
-    expect(screen.queryByRole("dialog", { name: "Keyboard shortcuts" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Project" })).toBeNull();
     expect(document.getElementById("project-storage-notice")).not.toBeNull();
     fireEvent.keyDown(window, { key: "Escape" });
     expect(document.getElementById("project-storage-notice")).toBeNull();

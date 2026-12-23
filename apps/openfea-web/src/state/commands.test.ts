@@ -42,6 +42,15 @@ describe("the command list", () => {
     }
   });
 
+  test("opens each table of the sheet, by what it is about too", async () => {
+    const { commands, command, store } = await opened();
+    for (const [word, tab] of [["convergence", "mesh_check"], ["history", "runs"], ["jacobian", "element_shapes"], ["errors", "log"]]) {
+      expect(found(commands(), word!), word).toContain(`table:${tab}`);
+    }
+    command("table:runs").run();
+    expect(store.getState().sheet.tab).toBe("runs");
+  });
+
   test("adding a load opens the Loads section with that type chosen and its usual value", async () => {
     const { command, store, workspace } = await opened();
     workspace.viewer.setDraft({ loadType: "remote_force", loadValue: 3, loadDirection: "+X" });

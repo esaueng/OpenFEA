@@ -249,7 +249,7 @@ describe("undecided", () => {
   test("a sharp corner with no settled value, with the room the rest has", () => {
     const answer = down({ stress: { corner: 110, rest: 62 } });
     expect(answer).toMatchObject({ kind: "undecided", word: "Undecided", sentence: "Safety factor 4.452 away from the sharp corner, asked 2." });
-    expect(answer.openPoints).toEqual([{ id: "corner", note: expect.stringContaining("grows without limit"), stress: "110 MPa", safetyFactor: "2.509", leftOutWithin: "4 mm", place: { region: "corner", pointMm: [1, 2, 3] }, blocks: true }]);
+    expect(answer.openPoints).toEqual([{ id: "corner", note: expect.stringContaining("grows without limit"), stress: "110 MPa", safetyFactor: "2.509", leftOutWithin: { mm: 4, text: "4 mm" }, place: { region: "corner", pointMm: [1, 2, 3] }, blocks: true }]);
     expect(answer.reasons.slice(1)).toEqual(["The sharp corner would miss the goal only above 2.226 times the highest stress of the rest.", "Highest stress 62 MPa away from the sharp corner, 138 MPa allowed."]);
     expect(answer.goals).toMatchObject([{ state: "open" }]);
     expect(answer.next).toEqual([{ id: "use_part_with_fillets" }, { id: "accept", point: "corner" }, { id: "check_finer_meshes", caseId: "down" }, { id: "report" }]);
@@ -656,7 +656,7 @@ describe("the distance from which the stress is judged", () => {
     const answer = onCorner(from({ corner: 8 }));
     expect(answer).toMatchObject({
       kind: "undecided", sentence: "Safety factor 9.2 from 8 mm beyond the sharp corner, asked 2.",
-      openPoints: [{ id: "corner", blocks: true, judgedFrom: { mm: 8, text: "8 mm" }, leftOutWithin: "8 mm" }],
+      openPoints: [{ id: "corner", blocks: true, judgedFrom: { mm: 8, text: "8 mm" }, leftOutWithin: { mm: 8, text: "8 mm" } }],
       goals: [{ found: "9.2", place: { region: "rest", pointMm: [30, 2, 3] } }],
       judgedStress: { value: "30 MPa, safety factor 9.2" }
     });
@@ -754,7 +754,7 @@ describe("the distance from which the stress is judged", () => {
 
   test("a result without the curve keeps the usual distance and says that a new run is needed", () => {
     const answer = down({ stress: { corner: 240, rest: 60 } }, [], from({ corner: 8 }));
-    expect(answer).toMatchObject({ kind: "undecided", sentence: "Safety factor 4.6 away from the sharp corner, asked 2.", openPoints: [{ leftOutWithin: "4 mm" }] });
+    expect(answer).toMatchObject({ kind: "undecided", sentence: "Safety factor 4.6 away from the sharp corner, asked 2.", openPoints: [{ leftOutWithin: { mm: 4, text: "4 mm" } }] });
     expect(answer.openPoints[0]).not.toHaveProperty("judgedFrom");
     expect(answer.reasons).toContain("This result was saved by an earlier version, so its stress is judged from the usual distance. Run it again to judge it from the one you chose.");
   });

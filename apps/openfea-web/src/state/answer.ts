@@ -16,6 +16,9 @@ import type { StepId } from "./steps";
 
 export type OpenPointId = AcceptedPoint["point"];
 
+/** Millimetres, for each place whose stress is left out. */
+export type LeftOutWithin = Partial<Record<OpenPointId, number>>;
+
 /** What a study asks for until its user says otherwise. */
 export const STARTING_GOAL: StudyGoal = Object.freeze({ safetyFactor: 2 });
 
@@ -71,8 +74,8 @@ export interface OpenPoint {
   /** Highest stress there on this mesh, and the safety factor it gives. */
   stress: string;
   safetyFactor: string;
-  /** How far from it the stress is left out. Absent for a result of an earlier version. */
-  leftOutWithin?: string;
+  /** How far from it the stress is left out, on the scale of the stress curve. Absent for a result of an earlier version. */
+  leftOutWithin?: { mm: number; text: string };
   /** The distance the study chose instead of the usual one. */
   judgedFrom?: { mm: number; text: string };
   place: AnswerPlace;
@@ -292,7 +295,7 @@ export function answerFor({ project, study, displayModel, result }: AnswerInput)
           : `Stress at ${PLACE_NAMES[id]} has no settled value, but with at least ${AMPLE_ROOM} times the asked safety factor it does not stand in the way.`,
       stress: stressText(found),
       safetyFactor: factorText(own),
-      ...(found.peak.bandMm !== undefined ? { leftOutWithin: judgedFrom?.text ?? lengthText(found.peak.bandMm) } : {}),
+      ...(found.peak.bandMm !== undefined ? { leftOutWithin: { mm: chosenMm, text: lengthText(chosenMm) } } : {}),
       ...(judgedFrom ? { judgedFrom } : {}),
       place: placeOf(found.solved, found),
       blocks,

@@ -31,7 +31,7 @@ describe("Worker UI performance rewrite boundaries", () => {
 
     expect(workspace).toContain("components/workspace/ViewerPane.tsx");
     expect(workspace).not.toContain("components/CadViewer.tsx");
-    expect(workspace).not.toContain("components/viewer/WorstElementsOverlay.tsx");
+    expect(workspace).not.toContain("components/viewer/MarkedElementsOverlay.tsx");
     expect(workspace.filter((name) => name.startsWith("@react-three/"))).toEqual([]);
     // The report and export builders have a chunk of their own too.
     expect(workspace.filter((name) => ["report/reportData.ts", "report/reportPdf.ts", "report/selectedResultExport.ts", "resultViewerHtml.ts"].includes(name))).toEqual([]);

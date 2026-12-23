@@ -183,7 +183,7 @@ function shapeLine(flagged: number, elements: number, affected: MeshAffects): Qu
     status,
     detail: status === "pass"
       ? "Every element is inside the shape limits."
-      : `Long or flat elements read ${affected.quantity} badly. Under Mesh, use Show worst elements, and refine if any sit where the result matters.`
+      : `Long or flat elements read ${affected.quantity} badly. Look where they are, and refine if any sit where the result matters.`
   };
 }
 

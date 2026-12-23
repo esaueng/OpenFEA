@@ -15,7 +15,8 @@ const rightPanel = [
   "panels/PanelChrome.tsx",
   "panels/RightPanelProps.tsx"
 ].map((relative) => readFileSync(resolve(__dirname, "../components", relative), "utf8")).join("\n");
-const bottomPanel = readFileSync(resolve(__dirname, "../components/BottomPanel.tsx"), "utf8");
+const sheetCss = readFileSync(resolve(__dirname, "sheet.css"), "utf8");
+const keysCss = readFileSync(resolve(__dirname, "keys-dialog.css"), "utf8");
 
 function cssRule(selector: string) {
   return css.match(new RegExp(`${selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\{(?<body>[\\s\\S]*?)\\n\\}`))?.groups?.body ?? "";
@@ -65,7 +66,7 @@ describe("app CSS", () => {
     // Every app-level layer resolves through a token so the stacking order is
     // readable in one place. Bare z-index values are still allowed for ordering
     // siblings inside a single component's stacking context.
-    const scale = ["--z-base", "--z-viewer-overlay", "--z-sticky-topbar", "--z-log-drawer", "--z-viewer-import-overlay",
+    const scale = ["--z-base", "--z-viewer-overlay", "--z-sticky-topbar", "--z-viewer-import-overlay",
       "--z-popover-backdrop", "--z-popover", "--z-modal-backdrop", "--z-gallery-backdrop",
       "--z-tooltip", "--z-skip-link"];
     const depths = scale.map((name) => {
@@ -143,19 +144,11 @@ describe("app CSS", () => {
   });
 
   test("styles workspace keyboard shortcut hints", () => {
-    const shortcutGuide = cssRule(".shortcut-guide");
-    const shortcutList = cssRule(".shortcut-list");
-    const shortcutItem = cssRule(".shortcut-item");
-    const shortcutKey = cssRule(".shortcut-key");
-    const shortcutPopover = cssRule(".shortcut-popover");
     const shortcutBackdrop = cssRule(".shortcut-popover-backdrop");
 
-    expect(shortcutGuide).toMatch(/border:\s*var\(--border-thin\)/);
-    expect(shortcutList).toMatch(/grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/);
-    expect(shortcutItem).toMatch(/grid-template-columns:\s*auto\s+minmax\(0,\s*1fr\)/);
-    expect(shortcutKey).toMatch(/font-family:\s*var\(--font-mono\)/);
-    expect(shortcutPopover).toMatch(/position:\s*absolute/);
-    expect(shortcutPopover).toMatch(/box-shadow:\s*var\(--shadow-panel\)/);
+    expect(baseRule(".keys-dialog dl > div", keysCss)).toMatch(/grid-template-columns:\s*auto\s+minmax\(0,\s*1fr\)/);
+    expect(baseRule(".keys-dialog dl", keysCss)).toMatch(/overflow:\s*auto/);
+    expect(baseRule(".keys-dialog kbd", keysCss)).toMatch(/font-family:\s*var\(--font-mono\)/);
     expect(shortcutBackdrop).toMatch(/position:\s*fixed/);
     expect(shortcutBackdrop).toMatch(/inset:\s*0/);
     expect(shortcutBackdrop).toMatch(/z-index:\s*var\(--z-popover-backdrop\)/);
@@ -168,7 +161,7 @@ describe("app CSS", () => {
     expect(resolvedControlPx(shellRule(".outline-row-menu"), "height")).toBeGreaterThanOrEqual(24);
     expect(resolvedControlPx(baseRule(".tooltip-trigger"), "width")).toBeGreaterThanOrEqual(24);
     expect(resolvedControlPx(baseRule(".tooltip-trigger"), "height")).toBeGreaterThanOrEqual(24);
-    expect(resolvedControlPx(baseRule(".status-tabs button"), "min-height")).toBeGreaterThanOrEqual(24);
+    expect(resolvedControlPx(baseRule(".sheet-tabs button", sheetCss), "min-height")).toBeGreaterThanOrEqual(24);
   });
 
   test("keeps the Results export menu in the viewport instead of clipping it inside the mobile panel", () => {
@@ -315,15 +308,10 @@ describe("app CSS", () => {
     expect(playbackMozThumb).toMatch(/width:\s*4px/);
     expect(playbackMozThumb).toMatch(/border-radius:\s*3px/);
   });
-  test("sets status bar links in sentence case", () => {
-    // They were forced lowercase ("feedback", "github") next to a capitalised donate link.
-    expect(baseRule(".status-link")).not.toMatch(/text-transform:\s*lowercase/);
-  });
-
   test("gives compact controls a 24px minimum target", () => {
     // WCAG 2.5.8. Measured before this: camera presets ~22px, the brand
-    // control 18px, footer links 16-17px.
-    for (const selector of [".brand-button", ".viewer-toolbar button,\n.viewer-toolbar-icon", ".status-link", ".status-attribution"]) {
+    // control 18px.
+    for (const selector of [".brand-button", ".viewer-toolbar button,\n.viewer-toolbar-icon"]) {
       expect(resolvedControlPx(baseRule(selector), "min-height"), selector).toBeGreaterThanOrEqual(24);
     }
     // The resolver itself: the tier's small step is the WCAG 2.5.8 floor.
@@ -336,26 +324,18 @@ describe("app CSS", () => {
   });
 
   test("keeps the status strip from overprinting itself when it runs out of room", () => {
-    // The tab controls are fixed-size and .status-groups is the sibling built to give
-    // way (min-width: 0, overflow: hidden, white-space: nowrap). With the default
-    // flex-shrink the tabs were squeezed below their 121px min-content instead and the
-    // "Logs" pill painted over the status text and then over the Ko-fi link.
-    expect(cssRule(".status-tabs")).toMatch(/flex-shrink:\s*0/);
-    expect(cssRule(".status-primary")).toMatch(/min-width:\s*0/);
-    expect(cssRule(".status-primary")).toMatch(/overflow:\s*hidden/);
-    expect(cssRule(".status-groups")).toMatch(/overflow:\s*hidden/);
+    // The tabs and the state word keep their size, and the message gives way.
+    const rule = (selector: string) => baseRule(selector, sheetCss);
+    expect(rule(".sheet-tabs button")).toMatch(/flex:\s*none/);
+    expect(rule(".status-state")).toMatch(/flex:\s*none/);
+    expect(rule(".sheet-status")).toMatch(/min-width:\s*0/);
+    expect(rule(".sheet-status")).toMatch(/overflow:\s*hidden/);
+    expect(rule(".status-message")).toMatch(/text-overflow:\s*ellipsis/);
 
-    // Below the narrow tier the word no longer fits beside the controls. The dot still
-    // carries the state, so the word is clipped rather than removed — same treatment the
-    // collapsed rail gives its step labels — and stays in the accessibility tree.
-    const narrowTier = css.match(/@media \(max-width: 640px\) \{(?<body>[\s\S]*?)\n\}/)?.groups?.body ?? "";
-    const narrowRule = (selector: string) =>
-      narrowTier.match(new RegExp(`${selector.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&")}\\s*\\{(?<body>[^}]*)\\}`))
-        ?.groups?.body ?? "";
-
-    expect(narrowRule(".status-state-label")).toMatch(/clip:\s*rect\(0, 0, 0, 0\)/);
-    // display: none would drop the state from the accessibility tree entirely.
-    expect(narrowRule(".status-state-label")).not.toMatch(/display:\s*none/);
+    // On a phone the state has a line of its own, over the tabs, which scroll.
+    const phone = sheetCss.slice(sheetCss.indexOf("@media (max-width: 640px)"));
+    expect(phone).toMatch(/\.sheet-status \{\s*order: -1;/);
+    expect(phone).toMatch(/\.sheet-tabs \{\s*overflow-x: auto;/);
     // The base rule keeps the Ko-fi wordmark laid out at full width.
     expect(cssRule(".coffee-label")).toMatch(/display:\s*inline-flex/);
   });
@@ -426,11 +406,11 @@ describe("app CSS", () => {
       [".icon-button", "height"], [".icon-button", "width"],
       [".storage-status-button", "min-height"], [".storage-recovery-close", "height"], [".shortcut-popover-close", "height"],
       [".tooltip-trigger", "height"], [".segmented button", "min-height"], [".text-button", "min-height"],
-      [".remove-glyph", "height"], [".status-tabs button", "min-height"], [".status-link", "min-height"],
-      [".log-copy-button,\n.log-clear-button", "min-height"], [".viewer-toolbar button,\n.viewer-toolbar-icon", "min-height"]
+      [".remove-glyph", "height"], [".sheet-tabs button", "min-height"],
+      [".viewer-toolbar button,\n.viewer-toolbar-icon", "min-height"]
     ];
     for (const [selector, property] of controls) {
-      expect(baseRule(selector), `${selector} ${property}`).toMatch(new RegExp(`(?:^|\\s)${property}:\\s*var\\(--control-h-(sm|md|lg|xl|touch)\\);`));
+      expect(baseRule(selector, css + sheetCss), `${selector} ${property}`).toMatch(new RegExp(`(?:^|\\s)${property}:\\s*var\\(--control-h-(sm|md|lg|xl|touch)\\);`));
     }
     const primaryGroup = css.match(/\.primary,\n\.secondary,\n\.outline-action \{[^}]*\}/)?.[0] ?? "";
     expect(primaryGroup).toMatch(/min-height:\s*var\(--control-h-lg\)/);
@@ -477,7 +457,7 @@ describe("app CSS", () => {
 
     // Card interiors resolve through the shared tokens.
     for (const selector of [".result-probe-list",
-      ".placement-chip", ".load-combination-row", ".shortcut-toggle"]) {
+      ".placement-chip", ".load-combination-row"]) {
       expect(cssRule(selector), selector).toMatch(/padding:\s*var\(--card-pad\)/);
     }
     // --card-radius resolves to the primitive rather than repeating its value.
@@ -528,21 +508,6 @@ describe("app CSS", () => {
     expect(rightPanel).toContain("aria-describedby={isTooltipOpen ? tooltipId : undefined}");
   });
 
-  test("makes the settings tips drawer readable", () => {
-    // min-height pinned every grid row to 96px while the guide bodies run 250-400px, so
-    // all 43 cards overflowed and painted over each other. Cards size to their content.
-    expect(cssRule(".tip-card")).not.toMatch(/min-height/);
-    expect(cssRule(".tips-grid")).toMatch(/overflow:\s*auto/);
-    // Two rows, not three: the drawer used to repeat the top bar's Keys popover verbatim.
-    expect(cssRule(".tips-content")).toMatch(/grid-template-rows:\s*auto minmax\(0, 1fr\)/);
-    expect(bottomPanel).not.toContain("<KeyboardShortcutGuide />");
-    // 43 guides is more than anyone scans.
-    expect(bottomPanel).toContain('className="tips-filter"');
-    expect(bottomPanel).toContain("matchingTipIds");
-    // And the card ground is themed rather than a fixed dark tint.
-    expect(cssRule(".tip-card")).toMatch(/background:\s*var\(--color-surface-2\)/);
-  });
-
   test("keeps the CSS ramp tokens in step with the one TypeScript definition", () => {
     // The ramp is hand-maintained in four places in three formats. The three TypeScript
     // consumers import STRESS_RAMP; CSS cannot, so this is the guard that stops tokens.css
@@ -562,7 +527,7 @@ describe("app CSS", () => {
     // time, so `padding: var(--typo) 6px` silently becomes `padding: 0` — a class of bug
     // the literal-declaration assertions above are structurally blind to.
     // Only properties written by component code at runtime may go unresolved here.
-    const runtimeAssigned = new Set(["--analysis-legend-scale", "--playback-peak-position"]);
+    const runtimeAssigned = new Set(["--analysis-legend-scale", "--sheet-h", "--playback-peak-position"]);
     const names = (source: string, pattern: RegExp) =>
       [...source.matchAll(pattern)].flatMap((match) => (match[1] ? [match[1]] : []));
     const styles = readdirSync(__dirname).filter((name) => name.endsWith(".css")).map((name) => readFileSync(resolve(__dirname, name), "utf8")).join("\n");

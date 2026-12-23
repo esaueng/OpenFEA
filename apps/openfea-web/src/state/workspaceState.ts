@@ -1,6 +1,6 @@
 import type { Load, ResultRenderBounds, RunTimingEstimate, Study, SupportedConstraintType, SupportedLoadType } from "@openfea/schema";
 import { LOAD_DEFINITIONS, selectionRefsFor } from "@openfea/study-core";
-import type { WorkspaceLogEntry } from "../components/BottomPanel";
+import type { WorkspaceLogEntry } from "../runLog";
 import { workingSelectionFaceIds, type WorkingFaceSelection } from "../components/viewer/selection";
 import type { CloudBackupPreference } from "../cloudBackup";
 import { EMPTY_CONNECTION_PAIR, type ConnectionPair } from "../connections";
@@ -19,6 +19,7 @@ import type { PreparedPlaybackFrameCache } from "../resultPlaybackCache";
 import { availableStressComponents, resultProbeTopologySignature, type ResultProbePin } from "../resultSelection";
 import { DEFAULT_SECTION_PLANE, type FaceCardPlace, type PayloadObjectSelection, type PrintLayerOrientation, type ProjectionMode, type ResultMark, type ResultMode, type SectionPlaneState, type StressComponent, type ThemeMode, type ViewMode } from "../workspaceViewTypes";
 import { activeStudy, EMPTY_DOCUMENT, studyById, type DocumentState } from "./projectDocument";
+import type { OpenPointId } from "./answer";
 import type { NewEntry } from "./openEdits";
 import type { EntryKind } from "./outline";
 import { resultSessionReducer, type ResultSession, type ResultSessions } from "./resultSession";
@@ -92,7 +93,10 @@ export interface ViewerState {
   renderBounds: ResultRenderBounds | null;
   probes: readonly ResultProbePin[];
   probeLimitReached: boolean;
-  showWorstMeshElements: boolean;
+  /** The line of the mesh check while it is dragged, before the study has it. */
+  judgeLine: { place: OpenPointId; mm: number } | null;
+  /** Elements drawn over the mesh, and what they were chosen by. */
+  markedElements: { by: string; indices: readonly number[] } | null;
   modelBodies: ModelBody[];
   highlightedBodyId: string | null;
 }
@@ -202,6 +206,14 @@ export interface StorageState {
   saveFailed: boolean;
 }
 
+export type SheetTab = "mesh_check" | "runs" | "element_shapes" | "log";
+
+/** The sheet with the tables under the part. Kept while the page is open, never in the file. */
+export interface SheetState {
+  tab: SheetTab | null;
+  height: number;
+}
+
 export interface PreferenceState {
   themeMode: ThemeMode;
   singleKeyShortcuts: boolean;
@@ -226,6 +238,7 @@ export interface WorkspaceState {
   notices: NoticeState;
   storage: StorageState;
   preferences: PreferenceState;
+  sheet: SheetState;
   /** What is open over the workspace. One value, so two can never be open together. */
   popover: "project" | "outline" | "commands" | "newStudy" | "shortcuts" | "storage" | "gallery" | null;
 }
@@ -276,7 +289,8 @@ export function initialWorkspaceState(seed: WorkspaceSeed = {}): WorkspaceState 
       renderBounds: null,
       probes: [],
       probeLimitReached: false,
-      showWorstMeshElements: false,
+      judgeLine: null,
+      markedElements: null,
       modelBodies: [],
       highlightedBodyId: null
     }, seed.viewer),
@@ -297,6 +311,7 @@ export function initialWorkspaceState(seed: WorkspaceSeed = {}): WorkspaceState 
     notices: slice({ importError: null, failed: null, openNote: null, startError: null, readyRunId: null, dismissedKey: null }, seed.notices),
     storage: slice({ preference: null, recoveryNeeded: false, backupBusy: false, saveFailed: false }, seed.storage),
     preferences: slice({ themeMode: "dark", singleKeyShortcuts: true, outlineDocked: true }, seed.preferences),
+    sheet: slice({ tab: null, height: 320 }, seed.sheet),
     popover: null
   };
 }
@@ -342,6 +357,8 @@ export function settleWorkspace(previous: WorkspaceState, next: WorkspaceState):
   if (study) state = settleStep(state, study);
   if (state.drafts.connectionPair !== EMPTY_CONNECTION_PAIR) state = settleConnectionPair(state, study, previousStudy);
   if (switchedStudy || sessionOf(state)?.data !== sessionOf(previous)?.data) state = settleOpeningFrame(settleResultView(state));
+  // The elements are known by their place in the mesh.
+  if (state.viewer.markedElements && study?.meshSettings.summary !== previousStudy?.meshSettings.summary) state = { ...state, viewer: { ...state.viewer, markedElements: null } };
   if (state.navigation.openEntry) state = settleOpenEntry(state, study);
   if (state.selection !== EMPTY_SELECTION) state = settleSelection(previous, state, study, previousStudy);
   if (state.navigation.activeStep !== "loads" && state.drafts.loadEdit) state = { ...state, drafts: { ...state.drafts, loadEdit: null } };
@@ -422,7 +439,7 @@ function settleStudySwitch(state: WorkspaceState): WorkspaceState {
     // A copied study has entries with the same ids.
     navigation: { ...state.navigation, openEntry: null },
     selection: EMPTY_SELECTION,
-    viewer: { ...state.viewer, showWorstMeshElements: false, highlightedBodyId: null, captureViewMode: null },
+    viewer: { ...state.viewer, judgeLine: null, markedElements: null, highlightedBodyId: null, captureViewMode: null },
     playback: { ...state.playback, frameIndex: 0, framePosition: 0, ordinalPosition: 0, playing: false }
   };
 }

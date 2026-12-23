@@ -87,7 +87,7 @@ function panelData({ select }: Workspace): (state: WorkspaceState) => Omit<Panel
       modelBodies: viewer.modelBodies,
       selectedBodyId: bodyIdForFace(viewer.modelBodies, selection.primaryFaceId) ?? null,
       meshPhaseProgress: mesh.active?.progress ?? null,
-      showWorstMeshElements: viewer.showWorstMeshElements,
+      meshCheck: select.meshCheck(state),
       meshError: select.meshError(state),
       convergenceBusy: mesh.convergence !== null,
       convergenceProgress: mesh.convergence?.progress ?? "",
@@ -111,6 +111,7 @@ function panelHandlers(workspace: Workspace): Omit<PanelHandlers, "onSampleModel
   const { documents, selection, viewer, meshes, playback, exports, projects } = workspace;
   return {
     onStepSelect: selection.goToStep,
+    onOpenSheet: workspace.openSheet,
     onOpenEntry: selection.openEntry,
     onEntryClosed: selection.closeEntry,
     onAskedFormOpened: () => viewer.setDraft({ askedForm: null }),
@@ -154,7 +155,6 @@ function panelHandlers(workspace: Workspace): Omit<PanelHandlers, "onSampleModel
     onShowMesh: (show) => viewer.setPlainView(show ? "mesh" : null),
     onSectionPlaneChange: (sectionPlane) => viewer.setViewer({ sectionPlane }),
     onHighlightBody: (highlightedBodyId) => viewer.setViewer({ highlightedBodyId }),
-    onShowWorstMeshElementsChange: (showWorstMeshElements) => viewer.setViewer({ showWorstMeshElements }),
     onSelectedModeIndexChange: viewer.selectMode,
     onToggleDimensions: viewer.toggleDimensions,
     onRemoveResultProbe: viewer.removeProbe,
@@ -162,7 +162,7 @@ function panelHandlers(workspace: Workspace): Omit<PanelHandlers, "onSampleModel
 
     onGenerateMesh: () => void meshes.generate(),
     onCancelMesh: meshes.cancel,
-    onRunMeshConvergence: (caseId, probe) => void meshes.runConvergence(caseId, probe),
+    onRunMeshConvergence: (caseId) => void meshes.runConvergence(caseId),
     onCancelMeshConvergence: meshes.cancelConvergence,
 
     onResultFrameChange: playback.showFrame,

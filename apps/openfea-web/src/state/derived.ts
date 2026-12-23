@@ -21,10 +21,11 @@ import { sectionContours as sectionContoursFor } from "../sectionContours";
 import { displayModelForUnits, formatResultMetric, resultFieldForUnits, resultSummaryForUnits, type UnitSystem } from "../unitDisplay";
 import { workspaceNoticeFor } from "../workspaceNotice";
 import type { PrintLayerOrientation, ResultMode, ViewMode } from "../workspaceViewTypes";
-import { answerFor, goalOf, type Answer } from "./answer";
+import { answerFor, goalOf, type Answer, type LeftOutWithin } from "./answer";
 import { answerButtons, type AnswerButton } from "./answerActions";
 import { answerStrip } from "./answerStrip";
 import { resultColorScaleFor } from "./colorScale";
+import { meshCheckOf } from "./meshCheck";
 import { knownNaturalFrequencies } from "./naturalFrequencies";
 import type { ResultData } from "./resultSession";
 import { resultCases, resultQuantities, type ResultCase, type ResultQuantity } from "./resultView";
@@ -297,6 +298,20 @@ export function createWorkspaceSelectors() {
   const answer = (state: WorkspaceState) => answers(state).get(state.document.activeStudyId ?? "") ?? null;
   const runningStudy = createSelector((state: WorkspaceState) => [state.run.active?.studyId], (studyId) => (studyId ? { studyId } : null));
   const meshingStudy = createSelector((state: WorkspaceState) => [state.mesh.active?.studyId], (studyId) => (studyId ? { studyId } : null));
+  /** What finer meshes say of the load case the part shows; null for an analysis that cannot be checked. */
+  const meshCheck = createSelector(
+    (state: WorkspaceState) => [project(state), study(state), displayModel(state), resultData(state)?.variantRefs, resultData(state)?.activeVariantId],
+    (current, active, model, variants, shownId) => (current && model && active?.type === "static_stress"
+      ? meshCheckOf({ project: current, study: active, displayModel: model, shown: variants?.find(({ id }) => id === shownId) })
+      : null)
+  );
+  /** From how far on the stress is judged around each place it is left out of. It follows the line while that is dragged. */
+  const leftOutWithin = createSelector(
+    (state: WorkspaceState) => [answer(state)?.openPoints, state.viewer.judgeLine],
+    (openPoints, line): LeftOutWithin => Object.fromEntries((openPoints ?? []).flatMap(({ id, leftOutWithin: within }) => (within ? [[id, line?.place === id ? line.mm : within.mm]] : [])))
+  );
+  /** The same for the part, which is hatched there where it shows the stress or the safety factor. */
+  const notJudgedWithin = (state: WorkspaceState) => (state.viewer.resultMode === "stress" || state.viewer.resultMode === "safety_factor" ? leftOutWithin(state) : undefined);
   const outline = createSelector(
     (state: WorkspaceState) => [project(state), displayModel(state), state.document.activeStudyId, modelBodyIds(state), study(state), unitSystem(state), state.results, runningStudy(state), meshingStudy(state), state.run.failure, state.mesh.failure, answers(state)],
     (current, model, activeStudyId, bodyIds, active, units, results, running, meshing, runFailure, meshFailure, currentAnswers) => (current && model
@@ -410,7 +425,7 @@ export function createWorkspaceSelectors() {
     frameIndexes, visualFramePosition, visualOrdinalPosition, visibleFields, playbackCacheKey,
     activeResultSelection, resultDisplayEligible, canonicalField, colorScaleKey, colorScale, resolvedProbes, sectionContours, automaticDeformationFactor,
     viewMode, drawnView, quantities, cases, bentShape, showsModes,
-    modelBodyIds, readiness, answer, outline, openRow, next, missingRunItems, naturalFrequencies, canRun, canUndo, canRedo, runError, meshError, runProgress, notice, strip, answerActions, panelActions, reportDisabled,
+    modelBodyIds, readiness, answer, meshCheck, notJudgedWithin, outline, openRow, next, missingRunItems, naturalFrequencies, canRun, canUndo, canRedo, runError, meshError, runProgress, notice, strip, answerActions, panelActions, reportDisabled,
     assignedFaceTints, loadMarkers, resultLoadMarkers, holeWallPicking, supportMarkers, printLayerOrientation, meshPreviewSurface
   };
 }

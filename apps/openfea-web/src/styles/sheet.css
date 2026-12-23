@@ -1,0 +1,227 @@
+/* The row of tabs at the bottom, and the frame of the sheet it opens over itself.
+   What stands in the sheet is styled in sheet-tables.css. */
+
+.sheet-row {
+  min-width: 0;
+  min-height: var(--sheet-row-h);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--sp-4);
+  padding: 0 var(--sp-3) 0 var(--sp-2);
+  color: var(--color-text-muted);
+  background: var(--color-surface);
+  border-top: var(--border-thin);
+  font-size: var(--fs-sm);
+}
+
+.sheet-tabs {
+  align-self: stretch;
+  display: flex;
+}
+
+.sheet-tabs button {
+  position: relative;
+  flex: none;
+  min-height: var(--control-h-sm);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-15);
+  padding: 0 var(--sp-25);
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+.sheet-tabs button:hover {
+  color: var(--color-text);
+  background: var(--color-surface-2);
+}
+
+.sheet-tabs button[aria-expanded="true"] {
+  color: var(--color-text);
+  background: var(--color-selected);
+  box-shadow: inset 0 2px 0 var(--color-text);
+}
+
+.count-pill {
+  position: relative;
+  color: var(--color-text-subtle);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The state word stays whole, the message gives way. */
+.sheet-status {
+  min-width: 0;
+  max-width: 100%;
+  display: flex;
+  align-items: center;
+  justify-self: end;
+  gap: var(--sp-3);
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: var(--fs-xs);
+}
+
+.status-state {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-15);
+}
+
+.status-state i {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--color-text-subtle);
+}
+
+.status-state.warning i {
+  background: var(--color-warning);
+}
+
+.status-state.error i {
+  background: var(--color-error);
+}
+
+.status-state.running i {
+  background: var(--color-text);
+}
+
+.status-message {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Under the part only: the panel beside it keeps its height. */
+.sheet {
+  position: relative;
+  grid-area: 3 / -3 / 4 / -2;
+  min-width: 0;
+  height: min(var(--sheet-h), calc(100vh - 340px));
+  min-height: 0;
+  display: flex;
+  color: var(--color-text);
+  background: var(--color-surface);
+  border-top: var(--border-thin);
+  font-size: var(--fs-base);
+}
+
+.workspace > .viewer-column {
+  grid-area: 2 / -3 / 3 / -2;
+}
+
+.workspace > .side-panel {
+  grid-area: 2 / -2 / -1 / -1;
+}
+
+.workspace.without-study {
+  grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
+}
+
+.workspace.without-study > .sheet {
+  grid-area: 2 / 1;
+}
+
+.sheet:focus-visible {
+  outline-offset: -2px;
+}
+
+.sheet-edge {
+  position: absolute;
+  z-index: 1;
+  top: -5px;
+  right: 0;
+  left: 0;
+  height: 10px;
+  cursor: ns-resize;
+  touch-action: none;
+}
+
+.sheet-edge::before {
+  position: absolute;
+  top: 4px;
+  left: 50%;
+  width: 64px;
+  height: 3px;
+  content: "";
+  background: var(--color-border-strong);
+  border-radius: 999px;
+  transform: translateX(-50%);
+}
+
+.sheet-edge:is(:hover, :focus-visible)::before {
+  background: var(--color-text);
+}
+
+.sheet-close {
+  position: absolute;
+  z-index: 1;
+  top: var(--sp-2);
+  right: var(--sp-2);
+  background: var(--color-surface);
+}
+
+.sheet-body {
+  min-width: 0;
+  flex: 1;
+  overflow: auto;
+}
+
+/* One column: the sheet takes the place of the panel. */
+@media (max-width: 980px) {
+  .workspace > .viewer-column {
+    grid-area: 2 / 1;
+  }
+
+  .sheet {
+    grid-area: 3 / 1;
+    height: auto;
+    min-height: 240px;
+  }
+
+  .sheet-edge {
+    display: none;
+  }
+
+  .workspace > .side-panel {
+    grid-area: 3 / 1;
+  }
+
+  .workspace:has(> .sheet) > .side-panel {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  /* What is going on stands over the tabs, which scroll sideways where they do not fit. */
+  .sheet-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+    padding: 0;
+  }
+
+  .sheet-status {
+    order: -1;
+    justify-self: stretch;
+    min-height: var(--control-h-sm);
+    padding: 0 var(--sp-3);
+  }
+
+  .sheet-tabs {
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .sheet-tabs button {
+    min-height: var(--control-h-touch);
+    padding: 0 var(--sp-3);
+  }
+
+  .sheet-close {
+    width: var(--control-h-touch);
+    height: var(--control-h-touch);
+  }
+}

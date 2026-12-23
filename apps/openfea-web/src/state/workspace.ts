@@ -116,6 +116,15 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
       store.update((state) => (state.popover === popover ? state : { ...state, popover }));
     },
 
+    /** Opens a table under the part, or closes the sheet. */
+    openSheet(tab: WorkspaceState["sheet"]["tab"]): void {
+      store.update((state) => (state.sheet.tab === tab ? state : patchSlice(state, "sheet", { tab })));
+    },
+
+    resizeSheet(height: number): void {
+      store.update((state) => patchSlice(state, "sheet", { height }));
+    },
+
     dismissNotice(dismissedKey: string): void {
       store.update((state) => patchSlice(state, "notices", { dismissedKey }));
     },
@@ -147,7 +156,11 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
             if (command && !command.unavailable) command.run();
             return Boolean(command);
           },
-          clearPicks: selection.clearPicks
+          escape() {
+            const before = store.getState();
+            selection.clearPicks();
+            if (store.getState() === before && before.sheet.tab) store.update((state) => patchSlice(state, "sheet", { tab: null }));
+          }
         })
       ];
       return () => stops.reverse().forEach((stop) => stop());

@@ -75,6 +75,19 @@
   -webkit-line-clamp: 2;
 }
 
+.answer-why {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--sp-2);
+}
+
+.answer-why .text-button {
+  min-height: 24px;
+  padding: 0;
+  font-size: var(--fs-sm);
+}
+
 .answer-actions {
   flex: none;
   display: flex;
@@ -134,7 +147,7 @@
   }
 
   /* The result panel leaves out what the answer still asks for. */
-  .answer-strip:not([data-sign="problem"], [data-sign="missing"], [data-sign="probable"]) .answer-reason:not(.is-progress) {
+  .answer-strip:not([data-sign="problem"], [data-sign="missing"], [data-sign="probable"]) :is(.answer-why, .answer-reason:not(.is-progress)) {
     display: none;
   }
 

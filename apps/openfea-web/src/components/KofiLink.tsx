@@ -2,7 +2,6 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Coffee } from "lucide-react";
 
 export const KOFI_URL = "https://ko-fi.com/esau";
-export const GITHUB_URL = "https://github.com/esaueng/OpenFEA";
 export const COFFEE_ANIMATION_DURATION_MS = 1800;
 export const COFFEE_ANIMATION_REPLAY_DELAY_MS = { min: 18000, max: 45000 } as const;
 const COFFEE_LINK_TEXT = "Buy me a coffee";
