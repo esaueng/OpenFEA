@@ -77,7 +77,7 @@ export function createRunController(runtime: WorkspaceRuntime, services: RunServ
       ...current,
       playback: { ...current.playback, playing: false },
       // Dismissing the notice for an earlier run was not about this one.
-      notices: { ...current.notices, caseError: null, ...(leftOut ? { dismissedKey: null } : {}) },
+      notices: { ...current.notices, failed: null, ...(leftOut ? { dismissedKey: null } : {}) },
       run: { ...IDLE_RUN, active: { studyId: study.id, runId: null }, phase: "Starting simulation run.", leftOut }
     }, "Starting simulation run."), runDiagnosticsMessage(study, displayModel)));
 
@@ -225,7 +225,7 @@ export function createRunController(runtime: WorkspaceRuntime, services: RunServ
             ...current,
             results: resultSessionReducer(current.results, { type: "variantShown", studyId, runId, variant }),
             run: { ...current.run, failure: null },
-            notices: { ...current.notices, caseError: null },
+            notices: { ...current.notices, failed: null },
             playback: { ...current.playback, frameIndex: 0, framePosition: 0, ordinalPosition: 0, playing: false }
           };
           return withMessage(next, `Showing ${variant.name}.`);
@@ -233,7 +233,7 @@ export function createRunController(runtime: WorkspaceRuntime, services: RunServ
       } catch (error) {
         if (request !== variantGeneration) return;
         const message = errorMessage(error, "Could not load the selected result variant.");
-        store.update((current) => withMessage(patchSlice(current, "notices", { caseError: message, dismissedKey: null }), message));
+        store.update((current) => withMessage(patchSlice(current, "notices", { failed: { title: "Load case not shown", message }, dismissedKey: null }), message));
       }
     }
   };

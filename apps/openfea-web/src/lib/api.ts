@@ -846,9 +846,7 @@ function runSimulationLocally(study: Study, displayModel?: DisplayModel, options
   emitLocalRunEvent(record, {
     type: "state",
     progress: 0,
-    message: meshFirst
-      ? "OpenFEA Core run queued in browser: meshing geometry, then solving."
-      : dynamic ? "OpenFEA Core dynamic solve queued in browser." : "OpenFEA Core solve queued in browser."
+    message: meshFirst ? "The mesher is starting." : "The solver is starting."
   });
 
   const solveProgressOffset = meshFirst ? MESH_FIRST_SOLVE_PROGRESS_OFFSET : 0;

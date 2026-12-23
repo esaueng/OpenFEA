@@ -6,7 +6,7 @@ import { assessBuckling, assessStructuralResult } from "../resultAssessment";
 import { resultTierChip } from "../resultProvenance";
 import { assessResultQuality, conditionalAssessment } from "../resultQuality";
 import type { ResolvedSafetyFactorBasis } from "../safetyFactorBasis";
-import { formatResultMetric, type UnitSystem } from "../unitDisplay";
+import { formatResultMetric, formatResultNumber, type UnitSystem } from "../unitDisplay";
 import type { Answer, AnswerKind } from "./answer";
 import type { StripAction } from "./answerActions";
 import { firstMissing, goalText, type OutlineRow } from "./outline";
@@ -130,12 +130,11 @@ function analysisStrip(input: StripInput): Strip {
   const { variantRefs = [], activeVariantId } = session?.data ?? {};
   const variant = variantRefs.length > 1 ? variantRefs.find(({ id }) => id === activeVariantId) : undefined;
   const chip = resultTierChip(summary.provenance);
-  const isComputed = chip.tone === "computed";
   const { title, message } = analysisAnswer(input, summary);
   return {
-    word: isComputed ? undefined : chip.label,
+    word: chip.tone === "computed" ? undefined : chip.label,
     sentence: `${variant ? `${variant.name}: ` : ""}${title}.`,
-    reason: isComputed ? message : `${chip.description} ${message}`,
+    reason: message,
     actions: [{ id: "report" }, { id: "use_finer_mesh" }]
   };
 }
@@ -154,8 +153,10 @@ function analysisAnswer({ project, study, displayModel, basis }: StripInput, sum
   }
   const quality = assessResultQuality({ summary, study, displayModel, unitSystem: project.unitSystem });
   if (isBucklingResultSummary(summary)) return conditionalAssessment(assessBuckling(summary), quality);
-  const { title, message } = conditionalAssessment(assessStructuralResult(summary, basis.strength), quality);
-  return { title, message: `Stress up to ${formatResultMetric(summary.maxStress, summary.maxStressUnits)}, movement up to ${formatResultMetric(summary.maxDisplacement, summary.maxDisplacementUnits)}. ${message}` };
+  const { title } = conditionalAssessment(assessStructuralResult(summary, basis.strength), quality);
+  const { maxStress, maxStressUnits, maxDisplacement, maxDisplacementUnits, safetyFactor } = summary;
+  const figures = [`Stress up to ${formatResultMetric(maxStress, maxStressUnits)}`, `movement up to ${formatResultMetric(maxDisplacement, maxDisplacementUnits)}`, ...(safetyFactor > 0 ? [`safety factor ${formatResultNumber(safetyFactor)}`] : [])];
+  return { title, message: `${figures.join(", ")}.` };
 }
 
 /**

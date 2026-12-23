@@ -150,8 +150,8 @@ export interface NoticeState {
   openNote: string | null;
   /** Why the last project picked on the start screen did not open. */
   startError: string | null;
-  /** Why the last load case picked in the result bar is not shown. */
-  caseError: string | null;
+  /** Why the picked load case is not shown, or the check with finer meshes did not finish. */
+  failed: { title: string; message: string } | null;
   /** A run that finished while a form was in use, until its results are opened. */
   readyRunId: string | null;
   dismissedKey: string | null;
@@ -280,7 +280,7 @@ export function initialWorkspaceState(seed: WorkspaceSeed = {}): WorkspaceState 
     }, seed.exports),
     imports: slice({ active: null, repairing: false, pendingReplacement: null }, seed.imports),
     messages: slice({ status: "Ready", logs: [{ message: "Ready | Local Mode", at: Date.now() }] }, seed.messages),
-    notices: slice({ importError: null, caseError: null, openNote: null, startError: null, readyRunId: null, dismissedKey: null }, seed.notices),
+    notices: slice({ importError: null, failed: null, openNote: null, startError: null, readyRunId: null, dismissedKey: null }, seed.notices),
     storage: slice({ preference: null, recoveryNeeded: false, backupBusy: false, saveFailed: false }, seed.storage),
     preferences: slice({ themeMode: "dark", singleKeyShortcuts: true, outlineDocked: true }, seed.preferences),
     popover: null

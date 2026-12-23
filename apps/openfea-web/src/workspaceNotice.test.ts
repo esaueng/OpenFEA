@@ -20,13 +20,13 @@ describe("workspaceNoticeFor", () => {
   });
 
   test("says why a load case is not shown, above the note of an opened file", () => {
-    const notice = workspaceNoticeFor({ ...quiet, openNote: "x", caseError: "The stored fields of Wind cannot be read." });
+    const notice = workspaceNoticeFor({ ...quiet, openNote: "x", failed: { title: "Load case not shown", message: "The stored fields of Wind cannot be read." } });
     expect(notice).toMatchObject({ tone: "error", title: "Load case not shown", message: "The stored fields of Wind cannot be read." });
   });
 
   test("stays dismissed for the same event and returns for a new one", () => {
-    const first = workspaceNoticeFor({ ...quiet, caseError: "Wind cannot be read." })!;
-    expect(workspaceNoticeFor({ ...quiet, caseError: "Wind cannot be read.", dismissedKey: first.key })).toBeNull();
-    expect(workspaceNoticeFor({ ...quiet, caseError: "Snow cannot be read.", dismissedKey: first.key })).not.toBeNull();
+    const first = workspaceNoticeFor({ ...quiet, failed: { title: "Load case not shown", message: "Wind cannot be read." } })!;
+    expect(workspaceNoticeFor({ ...quiet, failed: { title: "Load case not shown", message: "Wind cannot be read." }, dismissedKey: first.key })).toBeNull();
+    expect(workspaceNoticeFor({ ...quiet, failed: { title: "Load case not shown", message: "Snow cannot be read." }, dismissedKey: first.key })).not.toBeNull();
   });
 });

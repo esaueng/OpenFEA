@@ -341,7 +341,7 @@ export function answerFor({ project, study, displayModel, result }: AnswerInput)
     const needsFinerMesh = isCoarse || restUnknown || disputes.length > 0 || (linear !== undefined && !unchecked);
     return undecided(restUnknown ? `The highest stress is at ${POINT_NAMES[open[0]!.id]}, where it has no settled value.` : sentence, [
       ...disputes,
-      ...blocking.map(({ note }) => note),
+      ...open.filter(({ id }) => blocking.some((point) => point.id === id)).map(({ text }) => text),
       ...(restUnknown && isEarlier ? ["This result was saved by an earlier version, which did not keep the highest stress of the rest of the part."] : []),
       ...(isCoarse || (restUnknown && !isEarlier) ? [`The elements at ${POINT_NAMES[open[0]!.id]} are larger than the wall is thick, so the stress beside it can be higher than it reads.`] : []),
       ...(linear ? [linear.detail] : []),

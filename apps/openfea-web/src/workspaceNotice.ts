@@ -17,8 +17,8 @@ export interface WorkspaceNotice {
 
 export interface WorkspaceNoticeInputs {
   importError?: string | null;
-  /** Why the load case that was picked is not shown. */
-  caseError?: string | null;
+  /** What was asked for and did not happen, apart from a run or a mesh: the answer strip has those. */
+  failed?: { title: string; message: string } | null;
   solverRunning: boolean;
   /** What was still being set up when the active run started. */
   leftOut?: NewEntry | null;
@@ -37,12 +37,12 @@ export function workspaceNoticeFor(inputs: WorkspaceNoticeInputs): WorkspaceNoti
   return notice;
 }
 
-function rawNoticeFor({ importError, caseError, solverRunning, leftOut, openNote, storageWarning, readyRunId }: WorkspaceNoticeInputs): WorkspaceNotice | null {
+function rawNoticeFor({ importError, failed, solverRunning, leftOut, openNote, storageWarning, readyRunId }: WorkspaceNoticeInputs): WorkspaceNotice | null {
   if (importError) {
     return { key: `import:${importError}`, tone: "error", title: "Model import failed", message: importError, step: "model", stepLabel: "Geometry" };
   }
-  if (caseError) {
-    return { key: `case:${caseError}`, tone: "error", title: "Load case not shown", message: caseError };
+  if (failed) {
+    return { key: `failed:${failed.message}`, tone: "error", ...failed };
   }
   if (leftOut && solverRunning) {
     return {

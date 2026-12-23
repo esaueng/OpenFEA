@@ -1,5 +1,5 @@
 import { Check, Contrast, X, type LucideIcon } from "lucide-react";
-import type { FormEvent, ReactNode } from "react";
+import { useRef, type FormEvent, type ReactNode } from "react";
 import type { StressRegion } from "@openfea/schema";
 import type { Answer, GoalResult, OpenPoint, OpenPointId } from "../../../state/answer";
 import { ACCEPT_FORM_ID } from "../../../state/answerActions";
@@ -21,8 +21,7 @@ const PLACES: Record<StressRegion, string> = { corner: "At the inside corner", h
 /** What the goal asks against what the run found, and the places that stand between the two. `children` follow the table. */
 export function GoalFindings({ answer, onStepSelect, onAcceptPoint, onWithdrawAcceptance, children }: { answer: Answer; children?: ReactNode } & Pick<RightPanelProps, "onStepSelect" | "onAcceptPoint" | "onWithdrawAcceptance">) {
   const { goals, openPoints, meshes } = answer;
-  const saidBelow = [...openPoints.map(({ note }) => note), meshes?.detail];
-  const reasons = answer.reasons.filter((reason) => !saidBelow.includes(reason));
+  const reasons = answer.reasons.filter((reason) => reason !== meshes?.detail && !openPoints.some(({ note }) => note.startsWith(reason)));
   return (
     <>
       <section className="result-part goal-findings" aria-label="Goal">
@@ -48,6 +47,7 @@ export function GoalFindings({ answer, onStepSelect, onAcceptPoint, onWithdrawAc
         <OpenPointBlock
           key={point.id}
           point={point}
+          decides={point.blocks && answer.kind === "undecided"}
           canAccept={answer.next.some((action) => action.id === "accept" && action.point === point.id)}
           onReplacePart={() => onStepSelect("model")}
           onAccept={(reason) => onAcceptPoint?.(point.id, reason)}
@@ -83,24 +83,28 @@ function stateOf({ quantity, met }: GoalResult, { kind, openPoints }: Answer): G
   return met && quantity === "movement" && openPoints.some(({ blocks }) => blocks) ? "met" : "open";
 }
 
-function OpenPointBlock({ point, canAccept, onReplacePart, onAccept, onWithdraw }: { point: OpenPoint; canAccept: boolean; onReplacePart: () => void; onAccept: (reason: string) => void; onWithdraw: () => void }) {
+function OpenPointBlock({ point, decides, canAccept, onReplacePart, onAccept, onWithdraw }: { point: OpenPoint; decides: boolean; canAccept: boolean; onReplacePart: () => void; onAccept: (reason: string) => void; onWithdraw: () => void }) {
   const { id, note, blocks, leftOutWithin, acceptedReason, lapsedReason } = point;
+  const ref = useRef<HTMLElement>(null);
+  /** The control that was pressed goes, so the focus moves on to the one that undoes it. */
+  const moveFocus = () => requestAnimationFrame(() => ref.current?.querySelector<HTMLElement>("summary, .take-back")?.focus());
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     onAccept(String(new FormData(event.currentTarget).get("reason")));
+    moveFocus();
   };
   return (
-    <section className={blocks ? "result-part open-point blocks" : "result-part open-point"} aria-label={POINT_TITLES[id]}>
+    <section ref={ref} className={decides ? "result-part open-point decides" : "result-part open-point"} aria-label={POINT_TITLES[id]}>
       <div className="result-part-heading">
         <SectionTitle>{POINT_TITLES[id]}</SectionTitle>
-        <span data-status={blocks ? "check" : "pass"}>{acceptedReason ? "Accepted" : blocks ? "Open" : "Not in the way"}</span>
+        <span data-status={decides ? "check" : undefined}>{acceptedReason ? "Accepted" : blocks ? "Open" : "Not in the way"}</span>
       </div>
       <p>{displayUnitText(note)}</p>
       {leftOutWithin ? <p className="muted">Stress within {displayUnitText(leftOutWithin)} of it is left out.</p> : null}
       {lapsedReason ? <p className="muted">You accepted it for a setup that has changed since: {lapsedReason}</p> : null}
       <div className="open-point-actions">
         {blocks && id === "corner" ? <button className="text-button" type="button" onClick={onReplacePart}>Use a part with fillets</button> : null}
-        {acceptedReason ? <button className="text-button" type="button" onClick={onWithdraw}>Take it back</button> : null}
+        {acceptedReason ? <button className="text-button take-back" type="button" onClick={() => { onWithdraw(); moveFocus(); }}>Take it back</button> : null}
         {canAccept ? (
           <details id={ACCEPT_FORM_ID}>
             <summary className="text-button">Accept…</summary>

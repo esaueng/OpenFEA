@@ -77,10 +77,10 @@ function ResultControls() {
   const caseMenu = () => {
     // Without a tab beside it, the button stands for the shown case. With one, the worst has a tab too.
     const alone = !inBar.length;
-    const note = alone ? [worstNote(cases, activeCase!), activeCase!.missed && "misses the goal"].filter(Boolean).join(", ") : null;
-    const label = alone ? `Load case: ${activeCase!.name}` : `${inMenu.length} more load cases`;
+    const note = alone ? worstNote(cases, activeCase!) : null;
+    const label = alone ? [`Load case: ${activeCase!.name}`, note, activeCase!.missed && "misses the goal"].filter(Boolean).join(", ") : `${inMenu.length} more load cases`;
     return (
-      <MenuButton className="result-bar-menu" label={note ? `${label}, ${note}` : label} menuLabel="Load case" items={caseItems} disabled={busy}>
+      <MenuButton className="result-bar-menu" label={label} menuLabel="Load case" items={caseItems} disabled={busy}>
         {alone && activeCase!.missed ? <X className="missed" size={13} aria-hidden="true" /> : null}
         {alone ? <CaseName name={activeCase!.name} /> : <span>+{inMenu.length}</span>}
         {note ? <small>{note}</small> : null}

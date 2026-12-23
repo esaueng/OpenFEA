@@ -1149,8 +1149,10 @@ describe("the next step of the answer", () => {
     fireEvent.click(within(accept).getByRole("button", { name: "Accept this point" }));
     expect(strip().getByRole("status").textContent).toMatch(/^Probably\. With 1 point you accepted\. /);
     expect(screen.getByText(/The real part has a radius of 3 mm\./)).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Take it back" })));
     fireEvent.click(screen.getByRole("button", { name: "Take it back" }));
     expect(strip().getByRole("status").textContent).toMatch(/^Undecided\./);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByText("Accept…", { selector: "summary" })));
   });
 });
 

@@ -82,6 +82,12 @@ describe("what the colors show", () => {
   });
 });
 
+/** Three cases with the stress of each part of the part, of which Side carries the most. */
+function judgedCases(): LocalResultBundle {
+  const solved = threeCases();
+  return { ...computedResults("run-1"), ...solved, summary: computedResults("run-1").summary, variants: solved.variants!.map((variant, index) => ({ ...variant, summary: judged(variant.summary as StructuralResultSummary, [3, 69, 6, 69][index]!) })) } as LocalResultBundle;
+}
+
 describe("load cases", () => {
   test("are tabs with their safety factor, the lowest marked as the worst", async () => {
     const { workspace } = await show(threeCases());
@@ -94,9 +100,7 @@ describe("load cases", () => {
   });
 
   test("a case that misses the goal has the sign of a miss and says so", async () => {
-    const solved = threeCases();
-    const computed = { ...computedResults("run-1"), ...solved, summary: computedResults("run-1").summary, variants: solved.variants!.map((variant, index) => ({ ...variant, summary: judged(variant.summary as StructuralResultSummary, [3, 69, 6, 69][index]!) })) } as LocalResultBundle;
-    await show(computed, {}, { safetyFactor: 5 });
+    await show(judgedCases(), {}, { safetyFactor: 5 });
     expect(cases().map((tab) => tab.className)).toEqual(["", "missed", "", ""]);
     expect(cases()[1]!.querySelector("svg")).toBeTruthy();
     expect(cases()[1]!.getAttribute("aria-label")).toBe("Side: Safety factor 4, the worst, misses the goal");
@@ -134,6 +138,12 @@ describe("load cases", () => {
     fireEvent.click(button(/^Load case/));
     await act(async () => { fireEvent.click(screen.getByRole("menuitemradio", { name: /^Side/ })); });
     expect(button("Load case: Side, the worst").textContent).toBe("Sidethe worst");
+  });
+
+  test("where only the shown one fits, a miss leaves room for its name", async () => {
+    roomFor(300);
+    await show(judgedCases(), {}, { safetyFactor: 100 });
+    expect(button("Load case: Down, not the worst, misses the goal").textContent).toBe("Downnot the worst");
   });
 
   test("keep the end of a name they shorten: it is what tells them apart", async () => {

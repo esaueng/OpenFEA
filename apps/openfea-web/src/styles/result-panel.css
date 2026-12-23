@@ -130,7 +130,7 @@
 
 /* ---- Open point ---- */
 
-.open-point.blocks {
+.open-point.decides {
   margin: 0 calc(-1 * var(--sp-4));
   padding-inline: calc(var(--sp-4) - 3px) var(--sp-4);
   background: var(--color-warning-tint);
@@ -142,7 +142,7 @@
   line-height: var(--lh-normal);
 }
 
-.open-point.blocks + .result-part {
+.open-point.decides + .result-part {
   border-top: 0;
 }
 
@@ -171,6 +171,10 @@
 
 .open-point summary::-webkit-details-marker {
   display: none;
+}
+
+.open-point textarea {
+  height: auto;
 }
 
 .open-point form {
@@ -272,4 +276,10 @@
 
 .result-folds > .collapsible-section :is(.collapsible-summary, .collapsible-body) {
   padding-right: 0;
+}
+
+@media (max-width: 640px), (pointer: coarse) {
+  .result-part :is(.text-button, summary) {
+    min-height: var(--control-h-touch);
+  }
 }

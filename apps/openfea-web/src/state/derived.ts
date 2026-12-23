@@ -320,7 +320,7 @@ export function createWorkspaceSelectors() {
     (state: WorkspaceState) => [state.notices, isSolverRunning(state), state.run.leftOut, state.storage, runId(state)],
     (notices, solverRunning, leftOut, storage, shownRunId) => workspaceNoticeFor({
       importError: notices.importError,
-      caseError: notices.caseError,
+      failed: notices.failed,
       solverRunning,
       leftOut,
       openNote: notices.openNote,

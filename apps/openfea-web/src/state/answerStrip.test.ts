@@ -120,7 +120,7 @@ describe("after a run", () => {
   test("the other analyses keep their own sentence, without a goal", async () => {
     const { strip, buttons } = await open("dynamic_structural", dynamicResults("run-1"));
     expect(strip().sign).toBeUndefined();
-    expect(strip().reason).toMatch(/Stress up to 4 MPa, movement up to 0\.01 mm\./);
+    expect(strip().reason).toMatch(/^Stress up to 4 MPa, movement up to 0\.01 mm, safety factor \d+\.$/);
     expect(buttons()[0]).toBe("Download report");
   });
 });
