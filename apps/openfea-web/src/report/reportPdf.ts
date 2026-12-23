@@ -3,6 +3,7 @@ import { __createTable, __drawTable, type UserOptions } from "jspdf-autotable";
 import regularFontUrl from "./fonts/IBMPlexSans-Regular.ttf?url";
 import semiBoldFontUrl from "./fonts/IBMPlexSans-SemiBold.ttf?url";
 import { QUALITY_STATUS_LABEL } from "../resultQuality";
+import { statementText } from "../state/answerStrip";
 import { GOAL_STATE_WORDS } from "../state/answerWords";
 import { lowerFirst } from "../textCase";
 import { displayUnitText } from "../unitDisplay";
@@ -15,11 +16,15 @@ const BUILTIN_FONT = "helvetica";
 const LINE_HEIGHT = 0.43;
 const LEGEND_WIDTH = 32;
 const UNAVAILABLE_HEIGHT = 20;
-/** A picture takes the room that is left on its page, between these two. The first one has no upper limit. */
-const PICTURE_MIN_HEIGHT = 60;
-const PICTURE_MAX_HEIGHT = 82;
+/** The first picture takes all the room that is left on page one, from this height on. */
+const FIRST_PICTURE_MIN_HEIGHT = 65;
+/** The others take the room that is left on their page, between these two: smaller, their labels cannot be read. */
+const PICTURE_MIN_HEIGHT = 80;
+const PICTURE_MAX_HEIGHT = 85;
+const PICTURE_DPI = 165;
 /** Tables up to this height stay on one page. */
 const SHORT_TABLE = 60;
+const CELL_GAP = 3;
 const HEADING_HEIGHT = 9;
 const SUBHEADING_HEIGHT = 6;
 /** Plot area of a curve, the room its value labels take on the left and its frequency labels below. */
@@ -40,7 +45,7 @@ const STATE_COLORS: Record<string, string> = {
 };
 
 /** The line under the first picture has these. */
-const COUNTED_ON_PAGE_ONE = ["Nodes", "Elements", "Element type"];
+const ON_PAGE_ONE = ["Nodes", "Elements", "Element type", "Solver", "Solved on"];
 
 let fontAssetsPromise: Promise<{ regular: string; semiBold: string } | null> | null = null;
 
@@ -70,12 +75,16 @@ interface TableOptions {
   columns?: readonly number[];
   /** The column with a state, printed bold and in its color. */
   stateColumn?: number;
+  hasHead?: boolean;
 }
 
 /** Rows of a label and its value, without a head. */
 function keyValues(rows: readonly ReportRow[], footnote?: string): ReportTable {
   return { headers: [], rows: rows.map(({ label, value }) => [label, value]), footnote };
 }
+
+/** A value keeps its unit on its line. */
+const cellText = (text: string) => displayUnitText(text).replace(/^(\S*\d) (\S+)$/, "$1\u00a0$2");
 
 class PdfReport {
   private y: number = REPORT_LAYOUT.margin;
@@ -99,7 +108,9 @@ class PdfReport {
     const { projectName, studyName, title, reportDate, statement, provenanceTier, provenanceLabel, goals, points, figures, computed } = this.data;
     this.y += 4;
     this.paragraph(projectName, { size: REPORT_TYPE.title, weight: "bold" });
-    this.paragraph(`${studyName} · ${title} · ${reportDate}`, { color: REPORT_THEME.muted });
+    // A study that nobody named has the name of its analysis, which the title says as well.
+    const isNamed = !title.toLowerCase().startsWith(studyName.toLowerCase());
+    this.paragraph([...(isNamed ? [studyName] : []), title, reportDate].join(" · "), { color: REPORT_THEME.muted });
     this.y += 5;
     this.sentence();
     if (provenanceTier !== "production_fea") this.paragraph(provenanceLabel, { weight: "bold" });
@@ -113,13 +124,13 @@ class PdfReport {
     }
     this.y += 1.5;
     const line = this.lines(computed, this.contentWidth, REPORT_TYPE.caption);
-    if (figures[0]) this.figure(figures[0], Infinity, this.heightOf(line, REPORT_TYPE.caption));
+    if (figures[0]) this.figure(figures[0], [FIRST_PICTURE_MIN_HEIGHT, Infinity], this.heightOf(line, REPORT_TYPE.caption));
     this.paragraph(computed, { size: REPORT_TYPE.caption });
   }
 
   results(): void {
     const { cases, figures, charts = [], results, loadCapacity, loadCapacityNote, transientResults, analysisTables = [], naturalFrequencies, massParticipation } = this.data;
-    if (cases) this.section("Load cases compared", cases, { columns: cases.headers.length === 6 ? [0.21, 0.24, 0.17, 0.12, 0.16, 0.1] : [0.26, 0.28, 0.17, 0.13, 0.16], stateColumn: cases.headers.length === 6 ? 5 : undefined });
+    if (cases) this.section("Load cases compared", cases, { columns: cases.headers.length === 6 ? [0.24, 0.22, 0.17, 0.13, 0.15, 0.09] : [0.26, 0.28, 0.17, 0.13, 0.16], stateColumn: cases.headers.length === 6 ? 5 : undefined });
     this.section("Results", keyValues([...results, ...transientResults]));
     for (const figure of figures.slice(1)) this.figure(figure);
     for (const chart of charts) this.chart(chart);
@@ -134,12 +145,12 @@ class PdfReport {
     const picture = { ...boundaryFigure, caption: `${boundaryFigure.title}. ${boundaryFigure.caption}` };
     const height = this.captionHeight(picture) + pictureHeight(picture.png, this.contentWidth, PICTURE_MIN_HEIGHT);
     // Without room for the picture, the tables fill the page and it follows them.
-    const tableHeight = this.keepTogether(this.createTable(supports)) + SUBHEADING_HEIGHT;
+    const tableHeight = this.keepTogether(supports) + SUBHEADING_HEIGHT;
     const isPictureFirst = this.fits(HEADING_HEIGHT + height) || !this.fits(HEADING_HEIGHT + tableHeight);
     this.heading("How it is held and loaded", isPictureFirst ? height : tableHeight);
     if (isPictureFirst) this.figure(picture);
     this.subsection("Supports", supports);
-    this.subsection("Loads", loads);
+    this.subsection("Loads", loads, { columns: loads.headers.length === 6 ? [0.07, 0.25, 0.12, 0.14, 0.19, 0.23] : [0.08, 0.24, 0.16, 0.22, 0.3] });
     if (!isPictureFirst) this.figure(picture);
     this.section("Part and material", keyValues(geometry));
     this.subsection("Geometry files", geometryFiles);
@@ -148,12 +159,11 @@ class PdfReport {
   }
 
   checks(): void {
-    const { meshConvergence, trust, resultQuality, solver, mesh, meshQuality, diagnostics } = this.data;
-    for (const { title, table } of meshConvergence) this.section(title, table);
-    this.section(`Can it be trusted? ${trust}`, resultQuality, { columns: [0.19, 0.2, 0.1, 0.51], stateColumn: 2 });
+    const { meshConvergence, trust, trustOf, resultQuality, solver, mesh, meshQuality, diagnostics } = this.data;
+    if (meshConvergence) this.section("Check with finer meshes", meshConvergence);
+    this.section(`Can it be trusted? ${trust}`, resultQuality, { columns: [0.19, 0.2, 0.1, 0.51], stateColumn: 2 }, trustOf);
     this.section("How it was computed", keyValues([
-      ...solver,
-      ...mesh.filter(({ label }) => !COUNTED_ON_PAGE_ONE.includes(label)),
+      ...[...solver, ...mesh].filter(({ label }) => !ON_PAGE_ONE.includes(label)),
       ...(diagnostics.length ? [] : [{ label: "Solver warnings", value: "None for this result" }])
     ]));
     if (meshQuality) this.subsection("Mesh quality", keyValues(meshQuality));
@@ -177,11 +187,11 @@ class PdfReport {
 
   /** The sentence of the strip above the part, behind its sign. */
   private sentence(): void {
-    const { sign, word, sentence = "" } = this.data.statement;
+    const { sign } = this.data.statement;
     const color = sign && SIGN_COLORS[sign];
     const indent = color ? 6 : 0;
     if (color) this.sign(sign, REPORT_LAYOUT.margin, this.y + 0.8, color);
-    const text = `${word ? `${word}. ` : ""}${sentence}`;
+    const text = statementText(this.data.statement);
     const linesAt = (width: number) => this.lines(text, width - indent, REPORT_TYPE.heading, "bold").length;
     // Lines of about equal length, so no number stands alone on the last one.
     let width = this.contentWidth;
@@ -208,13 +218,15 @@ class PdfReport {
     }
   }
 
-  private section(title: string, table: ReportTable, options?: TableOptions): void {
-    this.heading(title, this.keepTogether(this.createTable(table, options)));
+  private section(title: string, table: ReportTable, options?: TableOptions, lead?: string): void {
+    const leadHeight = lead ? this.heightOf(this.lines(lead), REPORT_TYPE.body) : 0;
+    this.heading(title, leadHeight + this.keepTogether(table, options));
+    if (lead) this.paragraph(lead, { color: REPORT_THEME.muted });
     this.table(table, options);
   }
 
   private subsection(title: string, table: ReportTable, options?: TableOptions): void {
-    this.ensureSpace(this.keepTogether(this.createTable(table, options)) + SUBHEADING_HEIGHT);
+    this.ensureSpace(this.keepTogether(table, options) + SUBHEADING_HEIGHT);
     this.text(title, REPORT_LAYOUT.margin, this.y + 3, REPORT_TYPE.body, REPORT_THEME.ink, "bold");
     this.y += 4.5;
     this.table(table, options);
@@ -229,25 +241,30 @@ class PdfReport {
   }
 
   /** What of a table has to stay on one page: all of a short one, or its head and first rows. */
-  private keepTogether({ head, body, foot }: ReturnType<typeof __createTable>): number {
+  private keepTogether(table: ReportTable, options?: TableOptions): number {
+    const { head, body, foot } = this.createTable(table, options);
     const height = (rows: ReadonlyArray<{ height: number }>) => rows.reduce((sum, row) => sum + row.height, 0);
     const whole = height([...head, ...body, ...foot]);
-    return whole <= SHORT_TABLE ? whole : height([...head, ...body.slice(0, 3)]);
+    return whole <= SHORT_TABLE ? whole : height([...head, ...body.slice(0, table.groups?.[0] ?? 3)]);
   }
 
-  private createTable({ headers, rows, emptyMessage, mainRow, footnote }: ReportTable, { columns, stateColumn }: TableOptions = {}) {
+  private createTable(table: ReportTable, { columns, stateColumn, hasHead = true }: TableOptions = {}) {
+    const { headers, rows, emptyMessage, mainRow, footnote } = table;
     const isKeyValue = headers.length === 0;
     const shares = columns ?? (isKeyValue ? [0.42, 0.58] : undefined);
+    const columnStyles = shares
+      ? shares.map((share) => ({ cellWidth: this.contentWidth * share }))
+      : this.wordWidths(table).map((minCellWidth) => ({ minCellWidth }));
     const options: UserOptions = {
       startY: this.y,
       margin: { left: REPORT_LAYOUT.margin, right: REPORT_LAYOUT.margin, top: REPORT_LAYOUT.margin, bottom: this.doc.internal.pageSize.getHeight() - this.pageBottom },
       tableWidth: this.contentWidth,
       theme: "plain",
       ...(isKeyValue ? {} : { head: [headers.map(displayUnitText)] }),
-      body: rows.length ? rows.map((row) => row.map(displayUnitText)) : [[{ content: emptyMessage ?? "Not available (--)", colSpan: headers.length || 2 }]],
+      body: rows.length ? rows.map((row) => row.map(cellText)) : [[{ content: emptyMessage ?? "Not available (--)", colSpan: headers.length || 2 }]],
       // As a part of the table, the note stays with its last row.
       ...(footnote ? { foot: [[{ content: displayUnitText(footnote), colSpan: headers.length || 2 }]] } : {}),
-      showHead: "everyPage",
+      showHead: hasHead ? "everyPage" : "never",
       showFoot: "lastPage",
       rowPageBreak: "avoid",
       styles: {
@@ -255,7 +272,7 @@ class PdfReport {
         fontStyle: "normal",
         fontSize: REPORT_TYPE.body,
         textColor: REPORT_THEME.ink,
-        cellPadding: { top: 1, bottom: 1, left: 0, right: 3 },
+        cellPadding: { top: 1, bottom: 1, left: 0, right: CELL_GAP },
         lineColor: REPORT_THEME.line,
         lineWidth: { bottom: 0.1 },
         valign: "top",
@@ -271,15 +288,34 @@ class PdfReport {
         cell.styles.textColor = STATE_COLORS[cell.text.join(" ")] ?? REPORT_THEME.ink;
         cell.styles.fontStyle = "bold";
       },
-      ...(shares ? { columnStyles: Object.fromEntries(shares.map((share, index) => [index, { cellWidth: this.contentWidth * share }])) } : {})
+      columnStyles: Object.fromEntries(columnStyles.entries())
     };
     return __createTable(this.doc, options);
   }
 
+  /** What each column needs so that no word is broken, except one in a row that is wider than an equal share of the page. */
+  private wordWidths({ headers, rows }: ReportTable): number[] {
+    this.doc.setFont(this.fontFamily, "bold");
+    this.doc.setFontSize(REPORT_TYPE.body);
+    const longest = (text = "") => Math.max(...cellText(text).split(/[^\S\u00a0]+/).map((word) => this.doc.getTextWidth(word))) + CELL_GAP + 0.1;
+    const share = this.contentWidth / headers.length;
+    return headers.map((head, column) => Math.max(longest(head), Math.min(share, Math.max(0, ...rows.map((row) => longest(row[column]))))));
+  }
+
   private table(table: ReportTable, options?: TableOptions): void {
-    const created = this.createTable(table, options);
-    __drawTable(this.doc, created);
-    this.y = created.finalY! + 4;
+    const { rows, groups = [rows.length], footnote } = table;
+    // All groups in the columns that fit the whole table.
+    const shares = groups.length > 1 ? { columns: this.createTable(table, options).columns.map(({ width }) => width / this.contentWidth) } : {};
+    let start = 0;
+    for (const [index, length] of groups.entries()) {
+      const isLast = index === groups.length - 1;
+      const part = { ...table, rows: rows.slice(start, start + length), footnote: isLast ? footnote : undefined };
+      if (index > 0) this.ensureSpace(this.keepTogether(part, { ...options, ...shares, hasHead: false }));
+      const created = this.createTable(part, { ...options, ...shares, hasHead: index === 0 || this.y === REPORT_LAYOUT.margin });
+      __drawTable(this.doc, created);
+      this.y = created.finalY! + (isLast ? 4 : 0);
+      start += length;
+    }
   }
 
   /** With the gaps around it. */
@@ -288,12 +324,12 @@ class PdfReport {
   }
 
   /** A picture with its color scale and a numbered caption, all on one page with the `below` millimetres under them. */
-  private figure({ png, unavailableLabel, legend, caption }: Omit<ReportFigure, "title" | "legend"> & Partial<Pick<ReportFigure, "legend">>, maxHeight = PICTURE_MAX_HEIGHT, below = 0): void {
+  private figure({ png, unavailableLabel, legend, caption }: Omit<ReportFigure, "title" | "legend"> & Partial<Pick<ReportFigure, "legend">>, [minHeight, maxHeight] = [PICTURE_MIN_HEIGHT, PICTURE_MAX_HEIGHT], below = 0): void {
     this.figures += 1;
     const width = this.contentWidth - (legend?.colors.length ? LEGEND_WIDTH : 0);
     const label = `Figure ${this.figures}. ${caption}`;
     const around = this.captionHeight({ caption }) + below;
-    this.ensureSpace(around + Math.min(PICTURE_MIN_HEIGHT, pictureHeight(png, width, maxHeight)));
+    this.ensureSpace(around + Math.min(minHeight, pictureHeight(png, width, maxHeight)));
     const height = pictureHeight(png, width, Math.min(maxHeight, this.pageBottom - this.y - around));
     if (png) {
       const pixels = pngDimensions(png);
@@ -482,8 +518,8 @@ export function pictureHeight(png: string | undefined, width: number, maxHeight:
 }
 
 function fitImage(pixelWidth: number, pixelHeight: number, maxWidth: number, maxHeight: number): { width: number; height: number } {
-  const naturalWidth = pixelWidth / 150 * 25.4;
-  const naturalHeight = pixelHeight / 150 * 25.4;
+  const naturalWidth = pixelWidth / PICTURE_DPI * 25.4;
+  const naturalHeight = pixelHeight / PICTURE_DPI * 25.4;
   const scale = Math.min(1, maxWidth / naturalWidth, maxHeight / naturalHeight);
   return {
     width: Math.max(0.2, naturalWidth * scale),

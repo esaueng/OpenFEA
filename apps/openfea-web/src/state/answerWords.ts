@@ -7,7 +7,8 @@ export const GOAL_STATE_WORDS: Record<GoalState, string> = { met: "Met", missed:
 export const POINT_TITLES: Record<OpenPointId, string> = { corner: "Sharp inside corner", held_edge: "Edge of the held face" };
 const PLACES: Record<StressRegion, string> = { corner: "At the inside corner", held_edge: "At the edge of the held face", rest: "" };
 
-export const goalText = ({ quantity, asked }: GoalResult) => `${quantity === "safety_factor" ? "Safety factor, at least" : "Movement, at most"} ${asked}`;
+/** One goal as a row names it. The number keeps its unit where the line breaks. */
+export const askedText = ({ quantity, asked }: Pick<GoalResult, "quantity" | "asked">) => `${quantity === "safety_factor" ? "Safety factor, at least" : "Movement, at most"} ${asked.replace(" ", "\u00a0")}`;
 
 export function placeText({ region }: AnswerPlace, openPoints: readonly OpenPoint[]): string {
   if (!region) return "";
@@ -20,7 +21,7 @@ export const pointStateText = ({ acceptedReason, blocks }: OpenPoint, { goals }:
 /** What there is to know of an open point beside its note. */
 export const pointDetails = ({ leftOutWithin, lapsedReason }: OpenPoint): string[] => [
   ...(leftOutWithin ? [`Stress within ${leftOutWithin} of it is left out.`] : []),
-  ...(lapsedReason ? [`You accepted it for a setup that has changed since: ${lapsedReason}`] : [])
+  ...(lapsedReason ? [`It was accepted for a setup that has changed since: ${lapsedReason}`] : [])
 ];
 
 /** The reasons that the open points do not repeat. */

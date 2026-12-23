@@ -75,7 +75,7 @@ export interface CadViewerProps extends Partial<LegendScaleActions> {
   /** Where the solver located those peaks on the result surface mesh, when it did. */
   resultPeakLocations?: Partial<Record<"stress" | "displacement", ResultPeakLocation>>;
   /** What a report figure marks beside the peak, or in its place where both are the same. */
-  resultMark?: ResultMark | null;
+  resultMarks?: readonly ResultMark[];
   resultPlaybackBufferCache?: PackedPreparedPlaybackCache | null;
   resultPlaybackFrameController?: ResultPlaybackFrameController;
   meshSummary?: MeshSummary;

@@ -2,7 +2,7 @@ import { Check, Contrast, X, type LucideIcon } from "lucide-react";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { Answer, GoalResult, GoalState, OpenPoint } from "../../../state/answer";
 import { ACCEPT_FORM_ID } from "../../../state/answerActions";
-import { GOAL_STATE_WORDS, POINT_TITLES, goalText, placeText, pointDetails, pointStateText, reasonsOf } from "../../../state/answerWords";
+import { GOAL_STATE_WORDS, POINT_TITLES, askedText, placeText, pointDetails, pointStateText, reasonsOf } from "../../../state/answerWords";
 import { displayUnitText } from "../../../unitDisplay";
 import { SectionTitle } from "../PanelChrome";
 import type { RightPanelProps } from "../RightPanelProps";
@@ -57,7 +57,7 @@ function GoalRow({ goal, answer, onShowPlace }: { goal: GoalResult; answer: Answ
   return (
     <tr data-state={state}>
       <th scope="row">
-        {displayUnitText(goalText(goal))}
+        {displayUnitText(askedText(goal))}
         {where || inCase ? <small>{[where, inCase].filter(Boolean).join(", ")}</small> : null}
         {place.pointMm ? <button className="text-button" type="button" onClick={() => onShowPlace?.(place)}>Show where</button> : null}
       </th>

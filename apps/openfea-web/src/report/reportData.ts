@@ -12,7 +12,7 @@ import { STUDY_TYPES, inferGlobalCriticalPrintAxis, loadProfileLabel } from "@op
 import { responseAtModes, responseCurve } from "../frequencyResponseCurve";
 import { convergenceRecordForCase, runAsFinerMesh, solvedLoadCaseId } from "../meshConvergence";
 import { EXTRAPOLATION_NOTE, analyzeConvergence, formatConvergenceValue, formatPercent, statedEstimate } from "../meshConvergenceAnalysis";
-import { meshQualityElementLabel, meshQualityReportRows } from "../meshQualityDisplay";
+import { meshQualityReportRows } from "../meshQualityDisplay";
 import { MODAL_DIRECTIONS, PROJECTED_PARTICIPATION_NOTE, cumulativeParticipation, formatMassPercent, formatModalMass, formatModalMassTriple } from "../modalMassParticipation";
 import { outOfRangeSide, resultColorForValue, type ResolvedResultColorScale } from "../resultColorScale";
 import { formatDeformationFactor } from "../resultDeformation";
@@ -34,7 +34,7 @@ import { TET4_BENDING_LOCKING_NOTE, tet4BendingLockingApplies } from "../runAdvi
 import { YIELD_SAFETY_FACTOR_BASIS, rebaseSafetyFactorSummary, safetyFactorLimitPhrase, type ResolvedSafetyFactorBasis } from "../safetyFactorBasis";
 import { STRESS_REGIONS, factorText, leftOutText, type Answer, type GoalResult } from "../state/answer";
 import type { Strip } from "../state/answerStrip";
-import { GOAL_STATE_WORDS, POINT_TITLES, goalText, placeText, pointDetails, pointStateText, reasonsOf } from "../state/answerWords";
+import { GOAL_STATE_WORDS, POINT_TITLES, askedText, placeText, pointDetails, pointStateText, reasonsOf } from "../state/answerWords";
 import { capitalize, lowerFirst } from "../textCase";
 import { boundingBoxAspectRatio, elementOrderForStudy, estimateAnalysisForStudy, type EstimateElementOrder } from "../lib/runTimeEstimate";
 import {
@@ -96,8 +96,8 @@ export interface BuildReportDataInput {
   answer: Answer | null;
   /** What the strip above the part says. */
   statement: Strip;
-  /** What the first figure marks. */
-  mark?: ResultMark | null;
+  /** What the figures mark. */
+  marks?: readonly ResultMark[];
   /**
    * What `resultSummary.safetyFactor` divides by (plan 036 R3.4). The caller
    * passes the summary already re-based to it; absent means the solver's yield basis.
@@ -118,11 +118,15 @@ export function buildReportData(input: BuildReportDataInput): ReportData {
     meshes: input.answer?.meshes
   });
   const shared = sharedReportData(input, summary, fields, quality);
-  if (isModalResultSummary(summary)) return { ...shared, ...modalReportData(input, summary, fields) };
-  if (isThermalResultSummary(summary)) return { ...shared, ...thermalReportData(input, summary, fields) };
-  if (isBucklingResultSummary(summary)) return { ...shared, ...bucklingReportData(input, summary, fields) };
-  return { ...shared, ...structuralReportData(input, summary, fields, quality) };
+  const analysis = isModalResultSummary(summary) ? modalReportData(input, summary, fields)
+    : isThermalResultSummary(summary) ? thermalReportData(input, summary, fields)
+      : isBucklingResultSummary(summary) ? bucklingReportData(input, summary, fields)
+        : structuralReportData(input, summary, fields, quality);
+  const [first, ...others] = analysis.figures;
+  return { ...shared, ...analysis, figures: [...(first ? [{ ...first, caption: `${first.caption} ${BLACK_AND_WHITE_NOTE}` }] : []), ...others] };
 }
+
+const BLACK_AND_WHITE_NOTE = "Printed in black and white, high and low values look alike, so go by the numbers.";
 
 type AnalysisReportData = Pick<ReportData, "title" | "keyResults" | "figures" | "results">
   & Partial<Pick<ReportData, "loadCapacity" | "loadCapacityNote" | "transientResults" | "naturalFrequencies" | "massParticipation" | "charts" | "analysisTables" | "footerDisclaimer">>;
@@ -164,10 +168,11 @@ function sharedReportData(input: BuildReportDataInput, summary: ResultSummary, f
     loads: isModalResultSummary(summary) ? { ...loadTable(project, study, displayModel, unitSystem), rows: [] } : loadTable(project, study, displayModel, unitSystem),
     boundaryFigure: boundaryFigureData(study, input.captures.boundary?.png),
     mesh,
-    meshConvergence: meshConvergenceTables(input),
+    meshConvergence: meshConvergenceTable(input),
     meshQuality: meshQualityRowsForReport(study),
     solver,
     trust: quality.headline,
+    ...(input.variant && (input.cases?.length ?? 0) > 1 ? { trustOf: `The values are those of ${input.variant.name}.` } : {}),
     resultQuality: resultQualityTable(quality),
     loadCapacity: [],
     transientResults: [],
@@ -187,7 +192,8 @@ function structuralReportData(input: BuildReportDataInput, summary: StructuralRe
   const isOneOfSeveral = (input.cases?.length ?? 0) > 1;
   const about = {
     caseName,
-    isDeciding: isOneOfSeveral && Boolean(answer?.goals.length) && answer?.decides?.place.variantId === input.variant?.id,
+    state: shownStateText(summary),
+    role: isOneOfSeveral && isJudged(answer) && answer.decides?.place.variantId === input.variant?.id ? `the load case that ${answer.kind === "undecided" ? "keeps the answer open" : "decides"}` : undefined,
     openInApp: input.openCase && input.openCase.id !== input.variant?.id ? input.openCase.name : undefined
   };
   const stress = figureData("Von Mises stress", "stress", input.captures.stress, fields, {
@@ -202,7 +208,7 @@ function structuralReportData(input: BuildReportDataInput, summary: StructuralRe
     { label: labels.reactionForce, value: formatResultMetric(summary.reactionForce, summary.reactionForceUnits) }
   ];
   return {
-    title: STRUCTURAL_REPORT_TITLES[studyTypeOfResult(summary) as keyof typeof STRUCTURAL_REPORT_TITLES] ?? "Structural simulation report",
+    title: STRUCTURAL_REPORT_TITLES[studyTypeOfResult(summary) as keyof typeof STRUCTURAL_REPORT_TITLES] ?? "Static stress simulation report",
     keyResults,
     ...(caseName ? { keyResultsOf: `Figures of ${caseName}` } : {}),
     figures: answer?.decides?.quantity === "movement" ? [displacement, stress] : [stress, displacement],
@@ -213,8 +219,9 @@ function structuralReportData(input: BuildReportDataInput, summary: StructuralRe
     ],
     results: [
       ...(shownCase ? [shownCase] : []),
+      ...(summary.nonlinear ? [{ label: "Load carried", value: `${formatPercent(summary.nonlinear.loadFraction)}${gaveWay(summary) ? ", the last state that held" : ""}` }] : []),
       // The table of the load cases has the others.
-      ...keyResults.filter((_row, index) => !isOneOfSeveral || index === REACTION_FORCE || (index === SAFETY_FACTOR && everywhere)),
+      ...keyResults.filter((_row, index) => !isOneOfSeveral || index === REACTION_FORCE || (index !== DISPLACEMENT && everywhere)),
       ...(summary.frequencyResponse ? [
         { label: "Frequency of the largest response", value: formatFrequency(summary.frequencyResponse.peakFrequencyHz) },
         { label: "Not included", value: "Stress from steady loads, and fatigue" }
@@ -232,8 +239,16 @@ function structuralReportData(input: BuildReportDataInput, summary: StructuralRe
 }
 
 /** Where they stand among the key results. */
-const SAFETY_FACTOR = 2;
+const DISPLACEMENT = 1;
 const REACTION_FORCE = 3;
+
+const gaveWay = ({ nonlinear }: StructuralResultSummary) => nonlinear !== undefined && nonlinear.loadFraction < 1;
+
+/** What a figure shows of a run that has more than one state. */
+function shownStateText(summary: StructuralResultSummary): string {
+  if (gaveWay(summary)) return ` at ${formatPercent(summary.nonlinear!.loadFraction)} of the load`;
+  return summary.frequencyResponse ? `, amplitudes at ${formatFrequency(summary.frequencyResponse.peakFrequencyHz)}` : "";
+}
 
 const STRUCTURAL_REPORT_TITLES = {
   dynamic_structural: "Dynamic structural simulation report",
@@ -268,14 +283,13 @@ function frequencyResponseTable(response: FrequencyResponseSummary): ReportAnaly
 }
 
 /** Contact forces and yielding of a nonlinear static result, whose quantities are stored in N, mm and MPa. */
-function nonlinearTables({ loadSteps, loadFraction, contacts, plasticity }: NonlinearSummary, study: Study, unitSystem: UnitSystem): ReportAnalysisTable[] {
+function nonlinearTables({ loadSteps, contacts, plasticity }: NonlinearSummary, study: Study, unitSystem: UnitSystem): ReportAnalysisTable[] {
   const inUnits = ({ value, units }: { value: number; units: string }) => formatResultMetric(value, units);
   const tables: ReportAnalysisTable[] = [{
     title: "Nonlinear solution",
     table: {
       headers: ["Item", "Value"],
       rows: [
-        ["Load carried", formatPercent(loadFraction)],
         ["Load steps", String(loadSteps)],
         ...(plasticity ? [
           ["Largest plastic strain", formatPlasticStrain(plasticity.maxPlasticStrain)],
@@ -323,6 +337,7 @@ function bucklingReportData(input: BuildReportDataInput, summary: BucklingResult
       })
     ],
     results: [
+      { label: "Load factor at yield", value: reference.yieldLoadFactor === undefined ? MISSING : formatResultNumber(reference.yieldLoadFactor) },
       { label: "Load factor", value: `Multiplies ${scaledLoads(input.study)} at the same time` },
       { label: "Max stress under the applied load", value: formatResultMetric(reference.maxStress, reference.maxStressUnits) },
       { label: "Max displacement under the applied load", value: formatResultMetric(reference.maxDisplacement, reference.maxDisplacementUnits) },
@@ -391,7 +406,6 @@ function modalReportData(input: BuildReportDataInput, summary: ModalResultSummar
       })
     ],
     results: [
-      { label: "Modes converged", value: `${summary.convergedModeCount} of ${summary.requestedModeCount} requested` },
       { label: "Mode shape scaling", value: "Largest nodal motion = 1" }
     ],
     naturalFrequencies: {
@@ -399,7 +413,7 @@ function modalReportData(input: BuildReportDataInput, summary: ModalResultSummar
       rows: summary.modes.map((mode) => [String(mode.modeIndex), formatFrequency(mode.frequencyHz), mode.scaledResidual.toExponential(1)]),
       emptyMessage: "No converged modes."
     },
-    ...(summary.massParticipation ? { massParticipation: massParticipationTable(summary, summary.massParticipation, input.unitSystem) } : {}),
+    ...(summary.massParticipation ? { massParticipation: massParticipationTable(summary.massParticipation, input.unitSystem) } : {}),
     footerDisclaimer: `${FOOTER_DISCLAIMER} Mode-shape amplitude and phase are visualization-only.`
   };
 }
@@ -428,38 +442,51 @@ function thermalReportData(input: BuildReportDataInput, summary: ThermalResultSu
   };
 }
 
-function reportStatement({ statement: { sign, word, sentence, reason }, answer }: BuildReportDataInput, quality: ResultQuality): ReportStatement {
+function reportStatement(input: BuildReportDataInput, quality: ResultQuality): ReportStatement {
+  const { statement: { sign, word, sentence, reason }, answer, resultSummary } = input;
   const open = openCheckNames(quality);
+  // Without a goal the app speaks of the load case that is open, which need not be the worst.
+  const weakest = answer ? undefined : weakestCase(input);
+  const isWeaker = weakest && isStructuralResultSummary(resultSummary) && weakest.safetyFactor < resultSummary.safetyFactor;
   const reasons = answer ? reasonsOf(answer) : [
     ...(reason ? [reason] : []),
+    ...(isWeaker ? [`${weakest.name} has a lower safety factor, ${factorText(weakest.safetyFactor)}. See the load cases compared.`] : []),
     ...(quality.status === "pass" || reason?.includes(open) ? [] : [`${quality.status === "concern" ? "Resolve first" : "Still to check"}: ${open}.`])
   ];
   return { sign, word, sentence, reasons };
 }
 
-function goalsTable({ mark, captures, resultSummary }: BuildReportDataInput, answer: Answer): ReportTable | null {
-  const { goals, openPoints, cases, decides, isStartingGoal } = answer;
-  if (!goals.length) return null;
+/** Whether something is held against a goal. */
+const isJudged = (answer: Answer | null): answer is Answer => Boolean(answer && answer.kind !== "figures" && answer.kind !== "about");
+
+function goalsTable({ marks = [], captures, resultSummary }: BuildReportDataInput, answer: Answer): ReportTable | null {
+  const { goal, goals, openPoints, cases, decides, isStartingGoal } = answer;
+  if (!isJudged(answer)) return null;
   const figureWith = ({ quantity, place }: GoalResult) => {
-    if (!mark || place.variantId !== decides?.place.variantId) return "";
-    if (quantity === decides?.quantity) return "Marked in figure 1";
-    return quantity === "movement" && captures.displacement && isStructuralResultSummary(resultSummary) && resultSummary.peakLocations?.displacement ? "Marked in figure 2" : "";
+    const mode = quantity === "movement" ? "displacement" : "stress";
+    const isMarked = marks.some(({ resultMode }) => resultMode === mode)
+      || (mode === "displacement" && captures.displacement && isStructuralResultSummary(resultSummary) && resultSummary.peakLocations?.displacement);
+    return isMarked && place.variantId === decides?.place.variantId ? `Marked in figure ${quantity === decides?.quantity ? 1 : 2}` : "";
   };
+  const isFactorUnknown = goal.safetyFactor !== undefined && goals.every(({ quantity }) => quantity !== "safety_factor");
   return {
     headers: ["Asked", "Found", ...(cases.length ? ["Load case"] : []), "Where", "Result"],
-    rows: goals.map((goal) => [
-      goalText(goal),
-      goal.found,
-      ...(cases.length ? [goal.place.caseName ?? MISSING] : []),
-      [placeText(goal.place, openPoints), figureWith(goal)].filter(Boolean).join(". ") || MISSING,
-      GOAL_STATE_WORDS[goal.state]
-    ]),
+    rows: [
+      ...(isFactorUnknown ? [[askedText({ quantity: "safety_factor", asked: factorText(goal.safetyFactor) }), MISSING, ...(cases.length ? [MISSING] : []), MISSING, GOAL_STATE_WORDS.open]] : []),
+      ...goals.map((item) => [
+        askedText(item),
+        item.found,
+        ...(cases.length ? [item.place.caseName ?? MISSING] : []),
+        [placeText(item.place, openPoints), figureWith(item)].filter(Boolean).join(". ") || MISSING,
+        GOAL_STATE_WORDS[item.state]
+      ])
+    ],
     ...(isStartingGoal ? { footnote: "This is the starting goal. The study has none of its own." } : {})
   };
 }
 
 function pointsOf(answer: Answer): ReportPoint[] {
-  return answer.openPoints.map((point) => ({ title: POINT_TITLES[point.id], state: pointStateText(point, answer), notes: [point.note, ...pointDetails(point)] }));
+  return answer.openPoints.map((point) => ({ title: POINT_TITLES[point.id], state: pointStateText(point, answer), notes: [point.acceptedReason ? `Reason: ${point.acceptedReason}` : point.note, ...pointDetails(point)] }));
 }
 
 function computedLine(mesh: readonly ReportRow[], solver: readonly ReportRow[], summary: ResultSummary): string {
@@ -471,7 +498,7 @@ function computedLine(mesh: readonly ReportRow[], solver: readonly ReportRow[], 
     elements && `${elements} elements`,
     elementType && lowerFirst(elementType),
     // The label of any other result stands under the sentence.
-    classifyResultProvenance(summary.provenance) === "production_fea" ? valueOf(solver, "Solver") : solverVersion(summary) !== MISSING && `solver version ${solverVersion(summary)}`,
+    classifyResultProvenance(summary.provenance) === "production_fea" ? valueOf(solver, "Solver")?.replace(" (in-browser)", "") : solverVersion(summary) !== MISSING && `solver version ${solverVersion(summary)}`,
     solvedOn && `computed on ${solvedOn.replace(" ", "\u00a0")}`
   ].filter(Boolean).join(" · ");
 }
@@ -489,16 +516,21 @@ function casesTable(input: BuildReportDataInput): ReportTable | null {
   };
   const basis = input.safetyFactorBasis ?? YIELD_SAFETY_FACTOR_BASIS;
   const leftOut = leftOutText(answer?.openPoints ?? []);
-  const isJudged = Boolean(answer?.goals.length);
+  const hasGoal = isJudged(answer);
   const unread = cases.filter(({ summary }) => !summary).map(({ name }) => name);
   const labels = isStructuralResultSummary(input.resultSummary) ? structuralHeadlineLabels(input.resultSummary) : null;
   if (!labels) return null;
   const main = cases.findIndex(({ id }) => id === variant?.id);
+  const weakest = hasGoal ? undefined : weakestCase(input);
+  const roleOf = (id: string) => {
+    if (hasGoal) return id === variant?.id ? answer.kind === "undecided" ? "Keeps the answer open" : "Decides the answer" : "";
+    return capitalize([id === weakest?.id ? "lowest safety factor" : "", id === variant?.id ? "shown in the figures" : ""].filter(Boolean).join(", "));
+  };
   return {
-    headers: ["Load case", "What acts", `Safety factor${leftOut ? ` away from ${leftOut}` : ""}`, labels.stress, labels.displacement, ...(isJudged ? ["Goal"] : [])],
-    rows: cases.map(({ summary, ...reference }, index) => {
-      const name = `${reference.name}${index === main ? `\n${isJudged ? "Decides the answer" : "Shown in the figures"}` : ""}`;
-      if (!summary || !isStructuralResultSummary(summary)) return [name, contentOf(reference), MISSING, MISSING, MISSING, ...(isJudged ? [MISSING] : [])];
+    headers: ["Load case", "What acts", `Safety factor${leftOut ? ` away from ${leftOut}` : ""}`, leftOut ? `Stress away from ${leftOut}` : labels.stress, labels.displacement, ...(hasGoal ? ["Goal"] : [])],
+    rows: cases.map(({ summary, ...reference }) => {
+      const name = [reference.name, roleOf(reference.id)].filter(Boolean).join("\n");
+      if (!summary || !isStructuralResultSummary(summary)) return [name, contentOf(reference), MISSING, MISSING, MISSING, ...(hasGoal ? [MISSING] : [])];
       const { maxStress, maxStressUnits, maxDisplacement, maxDisplacementUnits, safetyFactor } = resultSummaryForUnits(rebaseSafetyFactorSummary(summary, basis.factor), unitSystem) as StructuralResultSummary;
       const judged = answer?.cases.find(({ variantId }) => variantId === reference.id);
       const factor = judged ? judged.safetyFactor : safetyFactor > 0 ? safetyFactor : undefined;
@@ -506,14 +538,22 @@ function casesTable(input: BuildReportDataInput): ReportTable | null {
         name,
         contentOf(reference),
         factor === undefined ? MISSING : factorText(factor),
-        formatResultMetric(maxStress, maxStressUnits),
+        leftOut ? judged?.stress ?? MISSING : formatResultMetric(maxStress, maxStressUnits),
         formatResultMetric(maxDisplacement, maxDisplacementUnits),
-        ...(isJudged ? [judged ? GOAL_STATE_WORDS[judged.state] : MISSING] : [])
+        ...(hasGoal ? [judged ? GOAL_STATE_WORDS[judged.state] : MISSING] : [])
       ];
     }),
     ...(main >= 0 ? { mainRow: main } : {}),
     ...(unread.length ? { footnote: `The project no longer has the results of ${unread.join(" and ")}, so nothing is said of ${unread.length === 1 ? "it" : "them"}.` } : {})
   };
+}
+
+/** The load case with the lowest safety factor, on the study's basis. */
+function weakestCase({ cases = [], safetyFactorBasis = YIELD_SAFETY_FACTOR_BASIS }: BuildReportDataInput): { id: string; name: string; safetyFactor: number } | undefined {
+  return cases
+    .filter(({ kind }) => kind !== "envelope")
+    .flatMap(({ id, name, summary }) => (summary && isStructuralResultSummary(summary) && summary.safetyFactor > 0 ? [{ id, name, safetyFactor: summary.safetyFactor * safetyFactorBasis.factor }] : []))
+    .sort((left, right) => left.safetyFactor - right.safetyFactor)[0];
 }
 
 const QUALITY_ORDER = ["concern", "check", "pass"] as const;
@@ -590,7 +630,7 @@ function savedElementType(study: Study, summary: ResultSummary): string {
 function meshQualityRowsForReport(study: Study): ReportRow[] | null {
   const quality = study.meshSettings.summary?.qualityMetrics;
   if (!quality) return null;
-  return [{ label: "Elements checked", value: meshQualityElementLabel(quality) }, ...meshQualityReportRows(quality)];
+  return meshQualityReportRows(quality);
 }
 
 function solverRows(input: BuildReportDataInput, summary: ResultSummary): ReportRow[] {
@@ -684,11 +724,11 @@ function figureData(
   type: ResultMode,
   capture: CapturedResultView | undefined,
   fields: ResultField[],
-  options: { caseName?: string; isDeciding?: boolean; openInApp?: string; undeformed?: boolean; note?: string } = {}
+  options: { caseName?: string; state?: string; role?: string; openInApp?: string; undeformed?: boolean; note?: string } = {}
 ): ReportFigure {
   const field = fieldForReport(fields, type, capture);
   const frameCaption = capture?.selection === "peak" && capture.frameIndex !== undefined
-    ? `Automatically selected peak ${lowerFirst(title)} frame (${framePositionLabel(fields, capture.frameIndex)}${capture.timeSeconds === undefined ? "" : `, ${capture.timeSeconds.toFixed(4)} s`}).`
+    ? `Automatically selected peak ${lowerFirst(title)} frame (${framePositionLabel(fields, capture.frameIndex)}${capture.timeSeconds === undefined ? "" : `, ${formatSeconds(capture.timeSeconds)}`}).`
     : "";
   const scale = capture?.view?.colorScale;
   const limitName = capture?.view?.limitName;
@@ -698,7 +738,7 @@ function figureData(
     unavailableLabel: "The 3D view did not provide this image.",
     legend: legendData(type, field, scale, limitName),
     caption: [
-      `${title}${field?.units ? ` (${field.units})` : ""}${options.caseName ? ` for ${options.caseName}${options.isDeciding ? ", the load case that decides" : ""}` : ""}.${options.openInApp ? ` The app showed ${options.openInApp} when this report was made.` : ""}`,
+      `${title}${field?.units ? ` (${field.units})` : ""}${options.state ?? ""}${options.caseName ? ` for ${options.caseName}` : ""}${options.role ? `, ${options.role}` : ""}.${options.openInApp ? ` The app showed ${options.openInApp} when this report was made.` : ""}`,
       frameCaption,
       options.undeformed ? "Undeformed geometry." : capture ? deformationCaption(capture) : "",
       field && scale ? outOfRangeCaption(field, scale, limitName) : "",
@@ -740,9 +780,7 @@ function outOfRangeCaption(field: ResultField, scale: ResolvedResultColorScale, 
 }
 
 function legendValueWithUnits(value: number, units: string): string {
-  // The legend sits in a narrow margin; a tiny minimum would run off the page as a plain decimal.
-  const formatted = value !== 0 && Math.abs(value) < 1e-3 ? value.toExponential(1) : formatResultValue(value);
-  return hasResultUnit(units) ? `${formatted} ${units}` : formatted;
+  return hasResultUnit(units) ? formatResultMetric(value, units) : formatResultValue(value);
 }
 
 /** How the shape in the image was drawn, from the settings recorded with it. */
@@ -859,22 +897,17 @@ function solvedElementOrderForReport(study: Study, summary: ResultSummary): Esti
   return elementOrderForStudy(study);
 }
 
-function massParticipationTable(summary: ModalResultSummary, participation: ModalMassParticipation, unitSystem: UnitSystem): ReportTable {
+function massParticipationTable(participation: ModalMassParticipation, unitSystem: UnitSystem): ReportTable {
   const units = participation.massUnits;
-  const frequencyByMode = new Map(summary.modes.map((mode) => [mode.modeIndex, mode.frequencyHz]));
   const directionCells = (masses: readonly number[], ratios: readonly number[]) =>
     MODAL_DIRECTIONS.flatMap((_direction, index) => [formatModalMass(masses[index]!, units, unitSystem), formatMassPercent(ratios[index]!)]);
   const cumulativeRatio = cumulativeParticipation(participation);
   const cumulativeMass = cumulativeRatio.map((ratio) => ratio * participation.totalMass);
-  const frequency = (modeIndex: number) => {
-    const value = frequencyByMode.get(modeIndex);
-    return value === undefined ? MISSING : `${Number(value.toPrecision(6))} Hz`;
-  };
   return {
-    headers: ["Mode", "Frequency", ...MODAL_DIRECTIONS.flatMap((direction) => [`${direction} mass`, `${direction} %`])],
+    headers: ["Mode", ...MODAL_DIRECTIONS.flatMap((direction) => [`${direction} mass`, `${direction} %`])],
     rows: [
-      ...participation.modes.map((mode) => [String(mode.modeIndex), frequency(mode.modeIndex), ...directionCells(mode.effectiveMass, mode.effectiveMassRatio)]),
-      ["Cumulative", "", ...directionCells(cumulativeMass, cumulativeRatio)]
+      ...participation.modes.map((mode) => [String(mode.modeIndex), ...directionCells(mode.effectiveMass, mode.effectiveMassRatio)]),
+      ["Cumulative", ...directionCells(cumulativeMass, cumulativeRatio)]
     ],
     emptyMessage: "No converged modes.",
     footnote: [
@@ -885,57 +918,58 @@ function massParticipationTable(summary: ModalResultSummary, participation: Moda
   };
 }
 
-/** The convergence ladder that covers the solved case, or else its newest one, with what it shows. Null when none has run, and for a combination or envelope, which no ladder covers. */
-function meshConvergenceTables(input: BuildReportDataInput): ReportAnalysisTable[] {
-  const { study, variant, answer, cases, resultSummary } = input;
-  if (study.type !== "static_stress") return [];
-  const title = "Check with finer meshes";
-  const caseId = solvedLoadCaseId(study, variant);
-  if (caseId !== undefined) {
-    const table = meshConvergenceTable(input, study, caseId, resultSummary, answer?.meshes?.detail);
-    return table ? [{ title, table }] : [];
-  }
-  // A check covers a load case, so a combination has those of its cases.
-  const combination = study.loadCombinations?.find(({ id }) => id === variant?.combinationId);
-  return (combination?.factors ?? []).flatMap(({ caseId }) => {
-    const table = meshConvergenceTable(input, study, caseId, cases?.find((candidate) => candidate.caseId === caseId)?.summary);
-    return table ? [{ title: `${title}: ${study.loadCases?.find(({ id }) => id === caseId)?.name ?? caseId}`, table }] : [];
+/** The meshes of every load case that has been checked, with what they show. A combination has no check of its own. */
+function meshConvergenceTable(input: BuildReportDataInput): ReportTable | null {
+  const { project, displayModel, unitSystem, study, variant, answer, cases = [], resultSummary } = input;
+  if (study.type !== "static_stress") return null;
+  const isSeveral = cases.length > 1;
+  const shownId = solvedLoadCaseId(study, variant);
+  const caseIds = isSeveral ? cases.flatMap((reference) => solvedLoadCaseId(study, reference) ?? []) : shownId === undefined ? [] : [shownId];
+  const checks = caseIds.flatMap((caseId) => {
+    const found = convergenceRecordForCase({ project, study, caseId, displayModel });
+    if (!found) return [];
+    const solved = caseId === shownId ? resultSummary : cases.find((candidate) => candidate.caseId === caseId)?.summary;
+    // The answer goes on from a run that is finer than the check.
+    const run = found.current && solved && isStructuralResultSummary(solved) ? runAsFinerMesh(found.record, solved) : undefined;
+    return [{ ...found, run, name: study.loadCases?.find(({ id }) => id === caseId)?.name ?? caseId }];
   });
-}
-
-function meshConvergenceTable({ project, displayModel, unitSystem, answer }: BuildReportDataInput, study: Extract<Study, { type: "static_stress" }>, caseId: string, solved: ResultSummary | undefined, verdict?: string): ReportTable | null {
-  const found = convergenceRecordForCase({ project, study, caseId, displayModel });
-  if (!found) return null;
-  const { record, current } = found;
-  const { displacement, peak_stress: stress } = analyzeConvergence(record);
-  const estimates = [displacement, stress].flatMap((analysis) => {
-    const estimate = statedEstimate(analysis);
-    return estimate === undefined ? [] : [`${analysis.label} is heading to ${formatConvergenceValue(analysis, estimate, unitSystem)}.`];
-  });
+  if (!checks.length) return null;
   // Four digits: the meshes often differ by less than a readout elsewhere would show.
   const value = (stored: number | undefined, units: string | undefined, convert: typeof lengthForUnits) => {
     if (stored === undefined || units === undefined) return MISSING;
     const converted = convert(stored, units, unitSystem);
     return `${Number(converted.value.toPrecision(4))} ${converted.units}`;
   };
-  // The answer goes on from a run that is finer than the check, and by the stress outside what it leaves out.
-  const run = current && solved && isStructuralResultSummary(solved) ? runAsFinerMesh(record, solved) : undefined;
-  const openPoints = current ? answer?.openPoints ?? [] : [];
+  // It goes by the stress outside what it leaves out as well.
+  const openPoints = answer?.openPoints ?? [];
   const judgedStress = ({ regions = {} }: MeshConvergenceRung) => STRESS_REGIONS.filter((region) => openPoints.every(({ id }) => id !== region)).map((region) => regions[region]).reduce(moreLoaded, undefined)?.stress;
-  const leftOut = record.rungs.some(({ regions }) => regions) ? leftOutText(openPoints) : "";
+  const leftOut = checks.some(({ current, record }) => current && record.rungs.some(({ regions }) => regions)) ? leftOutText(openPoints) : "";
+  const { displacement, peak_stress: stress } = analyzeConvergence(checks[0]!.record);
+  const estimates = checks.flatMap(({ name, record }) => {
+    const analyses = analyzeConvergence(record);
+    return [analyses.displacement, analyses.peak_stress].flatMap((analysis) => {
+      const estimate = statedEstimate(analysis);
+      return estimate === undefined ? [] : [`${isSeveral ? `${name}: ` : ""}${analysis.label} is heading to ${formatConvergenceValue(analysis, estimate, unitSystem)}.`];
+    });
+  });
+  const outdated = checks.filter(({ current }) => !current).map(({ name }) => name);
+  const meshes = checks.map(({ record, run }) => [...record.rungs, ...(run ? [run] : [])]);
   return {
-    headers: ["Mesh", "Elements", "DOFs", displacement.label, stress.label, ...(leftOut ? [`Stress away from ${leftOut}`] : []), "Status"],
-    rows: [...record.rungs, ...(run ? [run] : [])].map((rung) => [
+    headers: [...(isSeveral ? ["Load case"] : []), "Mesh", "Elements", "DOFs", displacement.label, stress.label, ...(leftOut ? [`Stress away from ${leftOut}`] : []), "Status"],
+    groups: meshes.map(({ length }) => length),
+    rows: checks.flatMap(({ name, run, current }, check) => meshes[check]!.map((rung, index) => [
+      ...(isSeveral ? [index === 0 ? name : ""] : []),
       rung === run ? "This run" : humanize(rung.requestedPreset),
       rung.actualElementCount?.toLocaleString() ?? MISSING,
       rung.totalDofs?.toLocaleString() ?? MISSING,
       value(rung.maxDisplacement ?? rung.probeDisplacement, rung.displacementUnits, lengthForUnits),
       value(rung.rawElementPeakVonMises, rung.stressUnits, stressForUnits),
-      ...(leftOut ? [value(judgedStress(rung), rung.stressUnits, stressForUnits)] : []),
+      ...(leftOut ? [current ? value(judgedStress(rung), rung.stressUnits, stressForUnits) : MISSING] : []),
       rung.status === "complete" ? "Solved" : `${humanize(rung.status)}${rung.skipReason ? `: ${rung.skipReason}` : ""}`
-    ]),
+    ])),
     footnote: [
-      current ? verdict : "This check was made for another setup or by an earlier version, so it does not cover this result.",
+      outdated.length < checks.length ? answer?.meshes?.detail : "",
+      outdated.length ? `${isSeveral ? `The check of ${outdated.join(" and ")}` : "This check"} was made for another setup or by an earlier version, so it does not cover this result.` : "",
       ...estimates,
       estimates.length ? EXTRAPOLATION_NOTE : ""
     ].filter(Boolean).join(" ")
@@ -943,7 +977,7 @@ function meshConvergenceTable({ project, displayModel, unitSystem, answer }: Bui
 }
 
 function formatFrequency(frequencyHz: number): string {
-  return `${Number(frequencyHz.toPrecision(6)).toLocaleString()} Hz`;
+  return formatResultMetric(frequencyHz, "Hz");
 }
 
 function formatSeconds(seconds: number): string {

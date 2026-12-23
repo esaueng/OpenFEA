@@ -133,7 +133,7 @@ export interface ExportState {
   /** Report figures are being captured through the viewer. */
   capturing: boolean;
   /** What those figures mark on the part. */
-  mark: ResultMark | null;
+  marks: readonly ResultMark[];
   report: { busy: boolean; error: string | null };
   png: { busy: boolean; error: string | null };
   html: { busy: boolean; error: string | null };
@@ -276,7 +276,7 @@ export function initialWorkspaceState(seed: WorkspaceSeed = {}): WorkspaceState 
     mesh: slice(IDLE_MESH, seed.mesh),
     exports: slice({
       capturing: false,
-      mark: null,
+      marks: [],
       report: { busy: false, error: null },
       png: { busy: false, error: null },
       html: { busy: false, error: null },

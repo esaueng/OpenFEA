@@ -74,6 +74,9 @@ export function resultStatement(input: Omit<StripInput, "rows" | "missing" | "ru
   return { sign: SIGNS[kind], word: kind === "figures" ? undefined : word, sentence, reason: reasons[0], actions: next };
 }
 
+/** Word and sentence in one line, where the two do not stand apart. */
+export const statementText = ({ word, sentence }: Pick<Strip, "word" | "sentence">) => [word && `${word}.`, sentence].filter(Boolean).join(" ");
+
 function workInProgress({ project, study, run, mesh }: StripInput): Strip | null {
   const { studyId } = run.active ?? mesh.convergence ?? mesh.active ?? {};
   const elsewhere = studyId === undefined || studyId === study.id ? "" : `${studyById(project, studyId)?.name}: `;

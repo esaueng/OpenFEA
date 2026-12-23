@@ -2,6 +2,7 @@ import type { DisplayModel, Project, ResultField, ResultSummary, StressComponent
 import type { SolverSurfaceMesh } from "./projectFile";
 import type { ReportData } from "./report/reportTypes";
 import { resolvedDeformation } from "./resultDeformation";
+import { statementText } from "./state/answerStrip";
 import { displayUnitText, lengthForUnits, resultFieldForUnits, type UnitSystem } from "./unitDisplay";
 import { RESULT_COLOR_LOOKUP_SIZE, resultRampFloatStops, resultScaleCssGradient, SAFETY_FACTOR_BANDS, SAFETY_FACTOR_SCALE_MAX } from "./resultColorScale";
 
@@ -88,11 +89,11 @@ export function buildResultViewerHtml(input: {
 <script id="openfea-result-data" type="application/octet-stream">${encodedPayload}</script><script>${RESULT_VIEWER_SCRIPT}</script></body></html>`;
 }
 
-function viewerStatement({ keyResults, keyResultsOf, statement: { sign, word, sentence = "", reasons }, points, resultQuality, provenanceLabel }: Parameters<typeof buildResultViewerHtml>[0]["statement"]): ViewerStatement {
+function viewerStatement({ keyResults, keyResultsOf, statement, points, resultQuality, provenanceLabel }: Parameters<typeof buildResultViewerHtml>[0]["statement"]): ViewerStatement {
   return {
     ...(keyResultsOf ? { headlineOf: keyResultsOf } : {}),
     headline: keyResults.map(({ label, value }) => ({ label, value: displayUnitText(value) })),
-    verdict: { status: sign, title: displayUnitText(`${word ? `${word}. ` : ""}${sentence}`), message: displayUnitText([...reasons, ...points.map(({ notes }) => notes.join(" "))].join(" ")) },
+    verdict: { status: statement.sign, title: displayUnitText(statementText(statement)), message: displayUnitText([...statement.reasons, ...points.map(({ notes }) => notes.join(" "))].join(" ")) },
     quality: resultQuality.rows.map(([label = "", value = "", status = "", detail = ""]) => ({ label, value: displayUnitText(value), status, detail })),
     provenance: provenanceLabel
   };

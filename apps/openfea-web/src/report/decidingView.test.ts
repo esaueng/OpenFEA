@@ -2,12 +2,16 @@ import { describe, expect, test } from "vitest";
 import type { Answer, Deciding } from "../state/answer";
 import type { ResultData } from "../state/resultSession";
 import { computedResults } from "../state/testSupport";
-import { decidingData, decidingMark } from "./decidingView";
+import { decidingData, decidingMarks } from "./decidingView";
 
-const answerWith = (decides: Deciding | undefined, goals: unknown[] = [{}]) => ({ goals, decides }) as Answer;
+const answerWith = (decides: Deciding | undefined, rest: Partial<Answer> = {}) => ({ kind: "yes", decides, ...rest }) as Answer;
 const peakLocations = { stress: { surfaceMeshId: "surface", surfaceNodeIndex: 1 }, displacement: { surfaceMeshId: "surface", surfaceNodeIndex: 2 } };
 const bundle = computedResults("run-1");
 const run = { ...bundle, summary: { ...bundle.summary, peakLocations } } as unknown as ResultData;
+const withRegions = (regions: Record<string, number>) => ({
+  ...run,
+  summary: { ...run.summary, maxStress: Math.max(...Object.values(regions)), solveRecord: { stress: { regions: Object.fromEntries(Object.entries(regions).map(([region, stress]) => [region, { stress }])) } } }
+}) as unknown as ResultData;
 
 describe("the picture of what decides", () => {
   test("is of the load case that decides, and else of the one that is open", () => {
@@ -19,20 +23,31 @@ describe("the picture of what decides", () => {
   });
 
   test("marks the highest value of the quantity that decides", () => {
-    expect(decidingMark(run, answerWith({ quantity: "safety_factor", value: "60 MPa, safety factor 4.6", place: {} }))).toEqual({ resultMode: "stress", label: "Decides: 60 MPa, safety factor 4.6", location: peakLocations.stress });
-    expect(decidingMark(run, answerWith({ quantity: "movement", value: "0.2 mm", place: {} }))).toMatchObject({ resultMode: "displacement", location: peakLocations.displacement });
+    expect(decidingMarks(run, answerWith({ quantity: "safety_factor", value: "60 MPa, safety factor 4.6", place: {} }))).toEqual([{ resultMode: "stress", label: "Decides: 60 MPa, safety factor 4.6", location: peakLocations.stress }]);
+    expect(decidingMarks(run, answerWith({ quantity: "movement", value: "0.2 mm", place: {} }))).toMatchObject([{ resultMode: "displacement", location: peakLocations.displacement }]);
     // Without a goal nothing is decided.
-    expect(decidingMark(run, answerWith({ quantity: "movement", value: "0.2 mm", place: {} }, []))?.label).toBe("0.2 mm");
+    expect(decidingMarks(run, answerWith({ quantity: "movement", value: "0.2 mm", place: {} }, { kind: "figures" }))[0]!.label).toBe("0.2 mm");
   });
 
   test("marks the place away from the open one at the node next to it", () => {
     // The surface is in metres, the place in millimetres.
-    const pointMm: [number, number, number] = [900, 0, 0];
-    expect(decidingMark(run, answerWith({ quantity: "safety_factor", value: "40 MPa", place: { pointMm } }))?.location).toEqual({ surfaceMeshId: "surface", surfaceNodeIndex: 1 });
+    const pointMm: [number, number, number] = [100, 0, 0];
+    expect(decidingMarks(withRegions({ rest: 40, corner: 60 }), answerWith({ quantity: "safety_factor", value: "40 MPa", place: { region: "rest", pointMm } }))[0]!.location).toEqual({ surfaceMeshId: "surface", surfaceNodeIndex: 0 });
+  });
+
+  test("marks the highest stress once, although its element and its region name two places for it", () => {
+    const corner = { quantity: "safety_factor", value: "60 MPa, safety factor 4.6", place: { region: "corner", pointMm: [0, 0, 0] } } satisfies Deciding;
+    const shown = withRegions({ corner: 60, rest: 40 });
+    expect(decidingMarks(shown, answerWith(corner))).toEqual([{ resultMode: "stress", label: "Decides: 60 MPa, safety factor 4.6", location: peakLocations.stress }]);
+    // The place with the judged stress stands beside the open one, unless it is in another load case.
+    const judgedStress = { quantity: "safety_factor", value: "40 MPa, safety factor 6.9", place: { region: "rest", pointMm: [0, 0, 0] } } satisfies Deciding;
+    expect(decidingMarks(shown, answerWith(corner, { kind: "undecided", judgedStress })).map(({ label }) => label)).toEqual(["Open: 60 MPa, safety factor 4.6", "Judged: 40 MPa, safety factor 6.9"]);
+    expect(decidingMarks(shown, answerWith(corner, { kind: "undecided", judgedStress: { ...judgedStress, place: { ...judgedStress.place, variantId: "side" } } }))).toHaveLength(1);
+    expect(decidingMarks(shown, answerWith(judgedStress, { judgedStress }))).toHaveLength(1);
   });
 
   test("marks nothing where the run cannot tell the value", () => {
-    expect(decidingMark(run, answerWith({ quantity: "safety_factor", place: {} }))).toBeNull();
-    expect(decidingMark(run, answerWith(undefined))).toBeNull();
+    expect(decidingMarks(run, answerWith({ quantity: "safety_factor", place: {} }))).toEqual([]);
+    expect(decidingMarks(run, answerWith(undefined))).toEqual([]);
   });
 });

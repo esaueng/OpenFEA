@@ -253,8 +253,8 @@ describe("the report", () => {
       vi.stubGlobal("requestAnimationFrame", (callback: () => void) => setTimeout(callback));
       services.captureResultViews.mockImplementation(captureResultViews as never);
       const view = () => {
-        const { viewer: { resultMode, stressComponent, viewMode, captureViewMode }, exports: { mark, capturing } } = store.getState();
-        return { variant: Object.values(store.getState().results)[0]!.data!.activeVariantId, resultMode, stressComponent, viewMode, captureViewMode, mark, capturing };
+        const { viewer: { resultMode, stressComponent, viewMode, captureViewMode }, exports: { marks, capturing } } = store.getState();
+        return { variant: Object.values(store.getState().results)[0]!.data!.activeVariantId, resultMode, stressComponent, viewMode, captureViewMode, marks, capturing };
       };
       return { ...context, view, before: view() };
     }

@@ -17,6 +17,8 @@ export interface ReportTable {
   footnote?: string;
   /** The row the report is about. */
   mainRow?: number;
+  /** How many rows belong together, one after the other. A page ends between two groups. */
+  groups?: number[];
 }
 
 /** What the report says first, in the words of the strip above the part. */
@@ -99,16 +101,17 @@ export interface ReportData {
   loads: ReportTable;
   boundaryFigure: ReportBoundaryFigure;
   mesh: ReportRow[];
-  /** One for a load case, and one for each case of a combination that has been checked. */
-  meshConvergence: ReportAnalysisTable[];
+  /** The meshes of every load case that has been checked; null when none has. */
+  meshConvergence: ReportTable | null;
   /** Element-quality block (plan 036 R2.1); null when the mesh carries no quality summary. */
   meshQuality: ReportRow[] | null;
   solver: ReportRow[];
   /** The one that shows the answer comes first. */
   figures: ReportFigure[];
   results: ReportRow[];
-  /** What the checks below come to. */
+  /** What the checks below come to, and the load case they are of where there are several. */
   trust: string;
+  trustOf?: string;
   resultQuality: ReportTable;
   loadCapacity: ReportRow[];
   /** The reverse-check caveat, naming the safety-factor basis it scales against. */

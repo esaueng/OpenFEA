@@ -165,10 +165,10 @@ export function CadViewer(props: CadViewerProps) {
     return faces ? solvedFaces(solvedSurface, faces, displayToSurface) : null;
   }, [displayToSurface, props.displayModel, solvedSurface, stepFaces]);
   const peakLocation = resultPeakLocationForMode(props.resultPeakLocations, props.resultMode, stressComponent);
-  const mark = props.resultMark?.resultMode === props.resultMode ? props.resultMark : null;
+  const marks = (props.resultMarks ?? []).filter(({ resultMode }) => resultMode === props.resultMode);
   const peakCallouts = [
-    { id: "peak", location: peakLocation, label: mark?.location.surfaceNodeIndex === peakLocation?.surfaceNodeIndex ? undefined : props.resultPeaks?.[props.resultMode] },
-    ...(mark ? [{ id: "mark", location: mark.location, label: mark.label }] : [])
+    { id: "peak", location: peakLocation, label: marks.some(({ location }) => location.surfaceNodeIndex === peakLocation?.surfaceNodeIndex) ? undefined : props.resultPeaks?.[props.resultMode] },
+    ...marks.map(({ label, location }) => ({ id: label, location, label }))
   ];
   const deformation = useMemo(() => surfaceDeformation({
     surfaceMesh: props.surfaceMesh ?? NO_SURFACE,

@@ -77,10 +77,10 @@ describe("renderReportPdf", () => {
     const data = fixtureReport();
     const without = new Uint8Array(await (await renderReportPdf(data)).arrayBuffer());
     data.massParticipation = {
-      headers: ["Mode", "Frequency", "X mass", "X %", "Y mass", "Y %", "Z mass", "Z %"],
+      headers: ["Mode", "X mass", "X %", "Y mass", "Y %", "Z mass", "Z %"],
       rows: [
-        ["1", "59.66 Hz", "0 kg", "0.0%", "0 kg", "0.0%", "6.588 kg", "61.0%"],
-        ["Cumulative", "", "0 kg", "0.0%", "0 kg", "0.0%", "6.588 kg", "61.0%"]
+        ["1", "0 kg", "0.0%", "0 kg", "0.0%", "6.588 kg", "61.0%"],
+        ["Cumulative", "0 kg", "0.0%", "0 kg", "0.0%", "6.588 kg", "61.0%"]
       ],
       footnote: "Effective mass per global direction as a percent of the total model mass 10.8 kg."
     };
@@ -174,6 +174,79 @@ describe("renderReportPdf", () => {
     expect(usedPages.size).toBeGreaterThan(1);
   });
 
+  test("prints every picture large enough for its labels, however much stands above it", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline fixture")));
+    const capture = syntheticStressCapture(700, 700);
+    for (let extra = 0; extra < 24; extra += 4) {
+      const data = fixtureReport();
+      data.results = Array.from({ length: 4 + extra }, (_, index) => ({ label: `Result ${index}`, value: `${index}` }));
+      for (const figure of [...data.figures, data.boundaryFigure]) figure.png = capture;
+      const heights = (await streamsOf(await renderReportPdf(data))).flatMap((content) => [...content.matchAll(/([\d.]+) 0 0 ([\d.]+) [\d.]+ [\d.]+ cm\s+\/I\d+ Do/g)].map((match) => Number(match[2]) / 72 * 25.4));
+      expect(heights).toHaveLength(3);
+      // A label is 12 px of the 360 px that the canvas counts for, so 7.5 pt at this height.
+      for (const height of heights) expect(height).toBeGreaterThanOrEqual(79.9);
+    }
+  });
+
+  test("breaks no word of a table beside a long name of a load case", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline fixture")));
+    const name = "Full load downwards with the safety margin for dynamic effects when the conveyor starts";
+    const data = fixtureReport();
+    data.loads = { headers: ["Label", "Load", "Magnitude", "Direction", "Target", "Load case"], rows: [["L1", "Force (total over the face)", "13,488.5 lbf", "Global -Z, into the face", "Free end", name]] };
+    data.meshConvergence = {
+      headers: ["Load case", "Mesh", "Elements", "DOFs", "Max displacement", "Peak von Mises stress", "Stress away from the sharp corner", "Status"],
+      groups: [1],
+      rows: [[name, "Medium", "120,613", "20,988", "0.0009755 in", "6.757 ksi", "3.922 ksi", "Solved"]]
+    };
+    const texts = (await placedText(await renderReportPdf(data))).flat().map(({ text }) => text);
+    const words = new Set(texts.flatMap((text) => text.split(/\s+/)));
+    for (const table of [data.loads, data.meshConvergence]) {
+      for (const word of [...table.headers, ...table.rows.flat()].flatMap((text) => text.split(" "))) expect(words).toContain(word);
+    }
+    // A value keeps its unit beside it.
+    for (const value of ["13,488.5 lbf", "0.0009755 in", "6.757 ksi"]) expect(texts.map((text) => text.replace(/\s/g, " "))).toContain(value);
+  });
+
+  test("ends a page between the checks of two load cases, not inside one", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline fixture")));
+    const pagesOfChecks = new Set<string>();
+    for (let extra = 0; extra < 30; extra += 3) {
+      const data = fixtureReport();
+      data.geometry = Array.from({ length: 1 + extra }, (_, index) => ({ label: `Row ${index}`, value: `${index}` }));
+      data.meshConvergence = {
+        headers: ["Load case", "Mesh", "Status"],
+        groups: [3, 3, 3],
+        rows: ["A", "B", "C"].flatMap((name) => ["Coarse", "Medium", "Fine"].map((mesh, index) => [index ? "" : `Case ${name}`, `${mesh} ${name}`, "Solved"])),
+        footnote: "What the checks say."
+      };
+      const pages = await placedText(await renderReportPdf(data));
+      const pageOf = (text: string) => pages.findIndex((page) => page.some((entry) => entry.text === text));
+      for (const name of ["A", "B", "C"]) expect([pageOf(`Coarse ${name}`), pageOf(`Medium ${name}`), pageOf(`Fine ${name}`)]).toEqual(Array(3).fill(pageOf(`Case ${name}`)));
+      expect(pageOf("What the checks say.")).toBe(pageOf("Case C"));
+      // Each page with a part of the table has its head once.
+      for (const page of new Set(["A", "B", "C"].map((name) => pageOf(`Case ${name}`)))) expect(pages[page]!.filter(({ text }) => text === "Mesh")).toHaveLength(1);
+      pagesOfChecks.add(["A", "B", "C"].map((name) => pageOf(`Case ${name}`) - pageOf("Case A")).join());
+    }
+    expect(pagesOfChecks.size).toBeGreaterThan(1);
+  });
+
+  test("says on page one what a named study is, and with which solver, and neither again", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline fixture")));
+    const data = fixtureReport();
+    data.solver = [{ label: "Analysis type", value: "Dynamic structural" }, { label: "Solver", value: "OpenFEA Core Local, version 0.2.0" }, { label: "Solved on", value: "2026-07-10 11:58" }];
+    data.trustOf = "The values are those of Lift.";
+    const pages = await placedText(await renderReportPdf(data));
+    const texts = pages.flat().map(({ text }) => text);
+    expect(pages[0]!.map(({ text }) => text.replace("\xb7", "·"))).toContain("Dynamic structural simulation report · 2026-07-10");
+    expect(texts).toContain("Analysis type");
+    expect(texts.filter((text) => text === "Solver" || text === "Solved on")).toEqual([]);
+    const [heading, lead, head] = ["Can it be trusted?", "The values are those of Lift.", "What it means"].map((start) => pages.flatMap((page, number) => page.filter(({ text }) => text.startsWith(start)).map(({ y }) => ({ number, y })))[0]!);
+    expect([lead!.number, head!.number]).toEqual([heading!.number, heading!.number]);
+    expect(heading!.y > lead!.y && lead!.y > head!.y).toBe(true);
+    const named = await placedText(await renderReportPdf({ ...data, studyName: "Lifting" }));
+    expect(named[0]!.some(({ text }) => text.startsWith("Lifting"))).toBe(true);
+  });
+
   test("renders an empty-data report with explicit unavailable values", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline fixture")));
     const empty = fixtureReport();
@@ -214,20 +287,27 @@ describe("pictureHeight", () => {
   });
 });
 
-/** Every string on each page with its size and its baseline position in points. */
-async function placedText(blob: Blob): Promise<Array<Array<{ text: string; x: number; y: number; size: number }>>> {
+/** The readable streams of the file, among them what each page draws. */
+async function streamsOf(blob: Blob): Promise<string[]> {
   const bytes = Buffer.from(await blob.arrayBuffer());
   const source = bytes.toString("latin1");
-  const pages: Array<Array<{ text: string; x: number; y: number; size: number }>> = [];
+  const streams: string[] = [];
   for (const match of source.matchAll(/stream\r?\n/g)) {
     if (source.slice(match.index - 3, match.index) === "end") continue;
     const start = match.index + match[0].length;
-    let content: string;
     try {
-      content = inflateSync(bytes.subarray(start, source.indexOf("endstream", start))).toString("latin1");
+      streams.push(inflateSync(bytes.subarray(start, source.indexOf("endstream", start))).toString("latin1"));
     } catch {
       continue;
     }
+  }
+  return streams;
+}
+
+/** Every string on each page with its size and its baseline position in points. */
+async function placedText(blob: Blob): Promise<Array<Array<{ text: string; x: number; y: number; size: number }>>> {
+  const pages: Array<Array<{ text: string; x: number; y: number; size: number }>> = [];
+  for (const content of await streamsOf(blob)) {
     const placed: Array<{ text: string; x: number; y: number; size: number }> = [];
     for (const block of content.matchAll(/BT\n([\s\S]*?)\nET/g)) {
       const [, x, y] = block[1]!.match(/(-?[\d.]+) (-?[\d.]+) Td/) ?? [];
@@ -330,9 +410,8 @@ function fixtureReport(): ReportData {
       caption: "Undeformed model. Labels match the Supports and Loads tables. Arrows show the direction of each load."
     },
     mesh: [{ label: "Nodes", value: "42,381" }, { label: "Elements", value: "26,944" }, { label: "Element type", value: "Tet10" }],
-    meshConvergence: [],
+    meshConvergence: null,
     meshQuality: [
-      { label: "Elements checked", value: "26,944 Tet10 elements" },
       { label: "Scaled Jacobian: worst, worst 5%, median", value: "0.214 / 0.512 / 0.803 (0 elements < 0.2)" },
       { label: "Tet10 det J ≤ 0 at a Gauss point", value: "0" },
       { label: "Elements past any limit", value: "12 of 26,944 (the limits are warning levels and do not block solving)" }

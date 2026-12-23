@@ -242,16 +242,16 @@ export function createExportController(runtime: WorkspaceRuntime, services: Expo
       showResult();
       const generatedAt = new Date();
       await runExport("report", true, false, "Could not generate the simulation report.", async () => {
-        const { buildReportData, decidingData, decidingMark, suggestedReportFilename } = await exportTools();
+        const { buildReportData, decidingData, decidingMarks, suggestedReportFilename } = await exportTools();
         const suggestedName = suggestedReportFilename(shown.project.name, generatedAt);
         const target = await services.prepareBlobSaveToDisk(suggestedName, { description: "PDF report", accept: { "application/pdf": [".pdf"] } });
         if (target === "cancelled") return null;
         const answer = select.answer(state);
         const reported = { ...shown, data: decidingData(shown.data, answer) };
         const cases = await casesOf(shown);
-        const mark = decidingMark(reported.data, answer);
-        const captures = await captureFigures(shown, reported.data, mark);
-        const reportData = buildReportData({ ...reportInput(reported, state, captures, generatedAt), cases, openCase: shownCaseOf(shown), openMode: state.viewer.modeIndex, mark });
+        const marks = decidingMarks(reported.data, answer);
+        const captures = await captureFigures(shown, reported.data, marks);
+        const reportData = buildReportData({ ...reportInput(reported, state, captures, generatedAt), cases, openCase: shownCaseOf(shown), openMode: state.viewer.modeIndex, marks });
         const { renderReportPdf } = await import("../report/reportPdf");
         await target.save(await renderReportPdf(reportData));
         return `Exported ${suggestedName}.`;
@@ -311,12 +311,12 @@ export function createExportController(runtime: WorkspaceRuntime, services: Expo
   }
 
   /** The figures a report shows, photographed from the load case it is about. The view returns to what the user had. */
-  async function captureFigures(shown: ShownResult, data: ResultData, mark: ResultMark | null): Promise<ResultViewCaptures> {
+  async function captureFigures(shown: ShownResult, data: ResultData, marks: readonly ResultMark[]): Promise<ResultViewCaptures> {
     const { study, displayModel, session: { runId } } = shown;
     const setViewer = (patch: Partial<WorkspaceState["viewer"]>) => store.update((state) => patchSlice(state, "viewer", patch));
     // Set in its turn: a PNG export still ahead in the queue shows the view as the user has it, section cut included.
     const inReportView = <T>(photograph: () => Promise<T>) => captureQueue.enqueue(async () => {
-      store.update((state) => patchSlice(state, "exports", { capturing: true, mark }));
+      store.update((state) => patchSlice(state, "exports", { capturing: true, marks }));
       if (viewerCapture) await resultInScene();
       return photograph();
     });
@@ -363,7 +363,7 @@ export function createExportController(runtime: WorkspaceRuntime, services: Expo
         ...(displayModel.nativeCad ? { waitForBoundaryViewReady } : {})
       }));
     } finally {
-      store.update((state) => patchSlice(patchSlice(state, "exports", { capturing: false, mark: null }), "viewer", { captureViewMode: null }));
+      store.update((state) => patchSlice(patchSlice(state, "exports", { capturing: false, marks: [] }), "viewer", { captureViewMode: null }));
     }
   }
 
