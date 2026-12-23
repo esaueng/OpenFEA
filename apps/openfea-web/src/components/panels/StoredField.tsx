@@ -47,6 +47,8 @@ export function useStoredText({ name, stored, shown, read }: { name: string; sto
     setText: (index: number, text: string) => setTyped({ over, left: current?.left ?? false, texts: (current?.texts ?? shown).map((other, position) => (position === index ? text : other)) }),
     group: {
       ref: group,
+      // Without typed text of its own a field leaves undo and redo to the project.
+      "data-stored": current ? undefined : "",
       onBlur(event: FocusEvent) {
         if (!event.currentTarget.contains(event.relatedTarget)) leave();
       },
@@ -162,10 +164,10 @@ export function StoredVectorField({ name, kind, value, round = (component) => co
       const wrong = parsed[at];
       if (wrong && !wrong.ok) return { at, problem: wrong.empty ? "Type X, Y and Z." : wrong.error };
       const numbers = parsed.map((item) => (item.ok ? item.stored : 0)) as [number, number, number];
-      const texts6 = numbers.map((component) => quantityText(component, kind, unitSystem));
-      if (texts6.join() === shown.join()) return null;
+      const nextTexts = numbers.map((component) => quantityText(component, kind, unitSystem));
+      if (nextTexts.join() === shown.join()) return null;
       // A component that was not typed keeps its exact value.
-      const next = numbers.map((component, index) => (texts6[index] === shown[index] ? value[index]! : component)) as [number, number, number];
+      const next = numbers.map((component, index) => (nextTexts[index] === shown[index] ? value[index]! : component)) as [number, number, number];
       const problem = problemOf?.(next);
       return problem ? { problem } : { store: () => onStore(next) };
     }

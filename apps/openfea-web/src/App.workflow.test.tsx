@@ -313,12 +313,13 @@ describe("setting up a study", () => {
     expect(screen.getByRole("button", { name: "Undo last change" }).title).toBe("Undo: Remove load");
   });
 
-  test("Ctrl+Z takes a change back from a list or a box too, but not from a field with text, which has its own", async () => {
+  test("Ctrl+Z takes a change back from a list or a box too, but not from a field with typed text, which has its own", async () => {
     await openSample();
     const undoFrom = (target: Element) => fireEvent.keyDown(target, { key: "z", ctrlKey: true });
     const loads = () => entriesIn(/^L\d/);
     for (const [section, target, left] of [
-      ["Mesh", () => field("Element size"), 0],
+      ["Mesh", () => { type(field("Element size"), "7 mm"); return field("Element size"); }, 0],
+      ["Mesh", () => { fireEvent.keyDown(field("Element size"), { key: "Escape" }); return field("Element size"); }, 1],
       ["Goal", () => screen.getByRole("combobox", { name: "Safety factor basis" }), 1],
       ["Solver settings", () => screen.getByRole("checkbox", { name: "Material can yield" }), 1]
     ] as const) {
@@ -640,6 +641,18 @@ describe("what is typed in a form", () => {
     expect(field("Force").value).toBe("1000");
     await startRun();
     expect(solvedLoad()).toBe(1000);
+  });
+
+  test("undo and redo work from its field once it is stored", async () => {
+    await openSample();
+    typeLoad("2500");
+    fireEvent.keyDown(field("Force"), { key: "z", ctrlKey: true });
+    expect(field("Force").value).toBe("2500");
+    fireEvent.keyDown(field("Force"), { key: "Enter" });
+    fireEvent.keyDown(field("Force"), { key: "z", ctrlKey: true });
+    expect(field("Force").value).toBe("1000");
+    fireEvent.keyDown(field("Force"), { key: "y", ctrlKey: true });
+    expect(field("Force").value).toBe("2500");
   });
 
   test("is what Undo takes back first, not the load it is made to", async () => {

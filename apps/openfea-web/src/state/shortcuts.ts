@@ -30,7 +30,7 @@ export function listenForShortcuts({ store }: WorkspaceRuntime, actions: Shortcu
     const key = event.key.toLowerCase();
     const editing = isEditableShortcutTarget(event.target as HTMLElement | null);
     const inDialog = target.document.querySelector('[role="dialog"]') !== null;
-    const hasOwnUndo = editing && !(event.target as HTMLElement).matches(`select, ${WITHOUT_TEXT}`);
+    const hasOwnUndo = editing && !(event.target as HTMLElement).matches(`select, ${WITHOUT_TEXT}, [data-stored] *`);
     if (event.metaKey || event.ctrlKey) {
       // Saving works even while typing, so the request is never silently dropped.
       if (key === "s") {

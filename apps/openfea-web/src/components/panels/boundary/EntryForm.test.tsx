@@ -111,6 +111,15 @@ describe("Escape", () => {
     await waitFor(() => expect(document.activeElement).toBe(button(/^L1 · Force/)));
   });
 
+  test("in the view closes the form too and leads to its row", async () => {
+    const app = open(studyWith({ loads: [force] }));
+    const view = document.body.appendChild(Object.assign(document.createElement("div"), { className: "viewer-canvas", tabIndex: 0 }));
+    view.focus();
+    act(() => app.selection.escape());
+    await waitFor(() => expect(document.activeElement).toBe(button(/^L1 · Force/)));
+    view.remove();
+  });
+
   test("takes an entry back that was just made and has no number, also after other text was typed", () => {
     const app = showPart(studyWith());
     act(() => app.pick(top));

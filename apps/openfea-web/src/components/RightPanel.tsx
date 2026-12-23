@@ -55,8 +55,11 @@ function useKeyboardPlace(openEntryId: string | undefined) {
     const before = shownId.current;
     shownId.current = openEntryId;
     const removed = focused.current !== null && !focused.current.isConnected;
-    if ((before === openEntryId && !removed) || document.activeElement !== document.body) return;
+    const { activeElement } = document;
     const row = before && !openEntryId ? panel.current?.querySelector<HTMLElement>(`[data-entry="${CSS.escape(before)}"]`) : null;
+    // Escape in the view leads to the row too.
+    if (row && activeElement?.closest(".viewer-canvas")) return row.focus();
+    if ((before === openEntryId && !removed) || activeElement !== document.body) return;
     (row ?? panel.current?.querySelector("h2"))?.focus();
   });
   return {
