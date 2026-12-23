@@ -27,7 +27,7 @@ const LOOK_MS = 200;
 const TURN_MS = 420;
 
 /** Lays the labels out after each frame in which the camera or the scene has changed. */
-export function ViewLabelTracker({ store, compact, playing, interacting, reducedMotion, controlsRef, box, boxFixed }: {
+export function ViewLabelTracker({ store, compact, playing, interacting, reducedMotion, controlsRef, box, isPhone }: {
   store: Store<LabelView>;
   compact: boolean;
   /** While the part moves by itself the labels stand still where it does not reach them, and only their lines follow. */
@@ -38,8 +38,8 @@ export function ViewLabelTracker({ store, compact, playing, interacting, reduced
   controlsRef: RefObject<ViewerOrbitControls | null>;
   /** The box of the open entry. It takes the room of the label that it names. */
   box: RefObject<HTMLElement | null>;
-  /** On a phone the box has a fixed place, and its label stays. */
-  boxFixed: boolean;
+  /** There the box has a fixed place, its label stays, and there is no view cube. */
+  isPhone: boolean;
 }) {
   const { camera, gl, invalidate, scene } = useThree();
   const turn = useRef<OrbitTurn & { start: number | null } | null>(null);
@@ -61,13 +61,13 @@ export function ViewLabelTracker({ store, compact, playing, interacting, reduced
       if ([...found.keys()].some((id) => !sight.has(id))) sight = sightOf(found, scene, camera, sight);
       const bounds = canvas.getBoundingClientRect();
       const viewport = { width: bounds.width, height: bounds.height };
-      const floating = boxFixed ? null : box.current;
+      const floating = isPhone ? null : box.current;
       const boxId = floating?.dataset.label;
       const boxSize = { width: floating?.offsetWidth ?? 0, height: floating?.offsetHeight ?? 0 };
       const all = labelsOnScreen(found, sight, camera, viewport, Math.min(WIDEST_LABEL, viewport.width * 0.6));
       const boxed = all.find(({ id }) => id === boxId);
       const labels = all.filter((label) => label !== boxed);
-      const obstacles = [...(shell ? obstaclesIn(shell, bounds, floating) : []), viewCubeBox(viewport, compact)];
+      const obstacles = [...(shell ? obstaclesIn(shell, bounds, floating) : []), ...(isPhone ? [] : [viewCubeBox(viewport, compact)])];
       // Rounded, because the controls let the camera drift by less than anyone sees.
       const cameraPose = [...camera.matrixWorld.elements, ...camera.projectionMatrix.elements].map((value) => Number(value.toFixed(6)));
       const nextView = JSON.stringify([cameraPose, obstacles]);
@@ -141,7 +141,7 @@ export function ViewLabelTracker({ store, compact, playing, interacting, reduced
       window.clearTimeout(timer);
       unsubscribe();
     };
-  }, [box, boxFixed, camera, compact, controlsRef, gl, invalidate, playing, scene, store]);
+  }, [box, camera, compact, controlsRef, gl, invalidate, isPhone, playing, scene, store]);
 
   useEffect(() => {
     if (interacting) turn.current = null;

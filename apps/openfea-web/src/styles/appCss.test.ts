@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, test } from "vitest";
+import { PHONE_QUERY } from "../hooks/useMediaQuery";
 import { STRESS_RAMP } from "../resultColorScale";
 
 const css = readFileSync(resolve(__dirname, "app.css"), "utf8").replace(/\r\n/g, "\n");
@@ -19,6 +20,8 @@ const sheetCss = readFileSync(resolve(__dirname, "sheet.css"), "utf8");
 const dialogsCss = readFileSync(resolve(__dirname, "dialogs.css"), "utf8");
 const noticeCss = readFileSync(resolve(__dirname, "notice.css"), "utf8");
 const storageCss = readFileSync(resolve(__dirname, "storage.css"), "utf8");
+const faceCardCss = readFileSync(resolve(__dirname, "face-card.css"), "utf8");
+const entryBoxCss = readFileSync(resolve(__dirname, "entry-box.css"), "utf8");
 const keysCss = readFileSync(resolve(__dirname, "keys-dialog.css"), "utf8");
 
 function cssRule(selector: string) {
@@ -576,4 +579,8 @@ test("a converted value leaves the typed text of a half-width field in sight", (
   const halfWidth = ":is(.legend-end-field, .parametric-part-fields) .input-with-unit";
   expect(baseRule(`${halfWidth}:has(.quantity-converted)`, formsCss)).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\);/);
   expect(baseRule(`${halfWidth} > .quantity-converted`, formsCss)).toMatch(/white-space:\s*normal;/);
+});
+
+test("the card of a face and the box at an arrow take their phone layout where the view takes it", () => {
+  for (const sheet of [faceCardCss, entryBoxCss]) expect(sheet).toContain(`@media ${PHONE_QUERY} {`);
 });

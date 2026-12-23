@@ -63,7 +63,7 @@
 }
 
 /* A phone has no room beside the part, so the box takes the place of the toolbar. */
-@media (max-width: 640px) {
+@media (max-width: 640px), (max-width: 980px) and (max-height: 500px) {
   .entry-box {
     top: auto;
     right: var(--sp-2);

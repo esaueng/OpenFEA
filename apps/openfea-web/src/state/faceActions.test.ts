@@ -81,7 +81,8 @@ describe("the card of a face", () => {
     card().main!.run();
     pick("face-load-top");
     expect(card().main?.label).toBe("Force");
-    expect(labels(card().actions)).toEqual(["Force", "Move FS 2 here", "Hold", "Pressure"]);
+    expect(labels(card().actions)).toEqual(["Force", "Hold", "Pressure"]);
+    expect(labels(card().extras)).toEqual(["Move FS 2 here", "Add to FS 2"]);
     // One that was opened to be changed is moved.
     selection.openEntry("support", study().constraints[0]!.id);
     pick("face-load-top");
@@ -213,7 +214,9 @@ describe("while an entry is open", () => {
     const { selection, pick, card, state, study } = await picked([], { step: "loads" });
     selection.openEntry("load", study().loads[0]!.id);
     pick("face-web-front");
-    expect(labels(card().actions)).toEqual(["Move L1 here", "Hold", "Force", "Pressure"]);
+    expect(labels(card().extras)).toEqual(["Move L1 here", "Add to L1"]);
+    expect(card().main?.label).toBe("Move L1 here");
+    expect(labels(card().actions)).toEqual(["Hold", "Force", "Pressure"]);
     card().main!.run();
     expect(study().loads[0]).toMatchObject({ selectionRef: "selection-web-face" });
     expect(state().document.undo.map(({ label }) => label)).toEqual(["Move load"]);
@@ -239,6 +242,22 @@ describe("while an entry is open", () => {
     const { selection, pick, card, study } = await picked([], { step: "loads" });
     selection.openEntry("load", study().loads[0]!.id);
     pick("face-load-top");
+    expect(card().extras).toEqual([]);
     expect(labels(card().actions)).toEqual(["Hold", "Force", "Pressure"]);
+  });
+
+  test("says why a face cannot be added, and offers it only for one that takes several", async () => {
+    const { selection, pick, card, study, entries } = await picked(["face-web-front"]);
+    card().actions[0]!.run();
+    selection.openEntry("support", study().constraints[0]!.id);
+    pick("face-web-front");
+    expect(card().extras[1]).toMatchObject({ label: "Add to FS 1", unavailable: "FS 2 already acts here. Click it to change it." });
+    pick("face-load-top");
+    entries.add("remote_force");
+    pick("face-base-bottom");
+    expect(labels(card().extras)).toEqual(["Move L2 here", "Add to L2"]);
+    expect(entries.changeType({ kind: "load", id: study().loads.at(-1)!.id }, "bolt_preload")).toBeNull();
+    pick("face-base-bottom");
+    expect(labels(card().extras)).toEqual(["Move L2 here"]);
   });
 });

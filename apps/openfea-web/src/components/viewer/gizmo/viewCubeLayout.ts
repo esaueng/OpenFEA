@@ -7,11 +7,8 @@ import { type GizmoViewTarget, type ViewCubeCornerDirection, type ViewCubeFaceLa
 export const VIEWER_GIZMO_ALIGNMENT = "bottom-right";
 export const VIEWER_GIZMO_MARGIN: [number, number] = [112, 112];
 export const VIEWER_GIZMO_SCALE = 40;
-/* On a phone the full-size cube and axes took ~200px of a ~390px-wide viewer. The compact
-   gizmo keeps the same proportions (margin/scale) at about two-thirds the size, and stands
-   above the toolbar, which takes most of the width there. */
-export const VIEWER_COMPACT_QUERY = "(max-width: 640px)";
-/** Lower than this, as over an open table, the view is laid out as on a phone. */
+/** Lower than this, as over an open table, the view is laid out as on a phone, with a cube of
+ *  two-thirds the size. A phone itself has no room for one. */
 export const VIEWER_COMPACT_HEIGHT = 405;
 export const VIEWER_GIZMO_COMPACT_SCALE = 26;
 export const VIEWER_GIZMO_COMPACT_MARGIN: [number, number] = [74, 112];
