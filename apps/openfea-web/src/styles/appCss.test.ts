@@ -16,6 +16,7 @@ const rightPanel = [
   "panels/RightPanelProps.tsx"
 ].map((relative) => readFileSync(resolve(__dirname, "../components", relative), "utf8")).join("\n");
 const sheetCss = readFileSync(resolve(__dirname, "sheet.css"), "utf8");
+const storageCss = readFileSync(resolve(__dirname, "storage.css"), "utf8");
 const keysCss = readFileSync(resolve(__dirname, "keys-dialog.css"), "utf8");
 
 function cssRule(selector: string) {
@@ -83,7 +84,7 @@ describe("app CSS", () => {
 
   test("modal dialogs cover every popover, the storage card included", () => {
     const depth = (name: string) => Number(tokens.match(new RegExp(`${name}:\\s*(\\d+);`))?.[1]);
-    expect(baseRule(".storage-recovery-card")).toMatch(/z-index:\s*var\(--z-popover\)/);
+    expect(baseRule(".storage-recovery-card", storageCss)).toMatch(/z-index:\s*var\(--z-popover\)/);
     expect(baseRule(".workflow-modal-backdrop")).toMatch(/z-index:\s*var\(--z-modal-backdrop\)/);
     expect(depth("--z-modal-backdrop")).toBeGreaterThan(depth("--z-popover"));
     expect(depth("--z-popover")).toBeGreaterThan(depth("--z-popover-backdrop"));
@@ -404,7 +405,7 @@ describe("app CSS", () => {
     const controls: Array<[string, "min-height" | "height" | "width"]> = [
       [".brand-button", "min-height"], [".breadcrumb-button", "min-height"], [".breadcrumb-input", "min-height"],
       [".icon-button", "height"], [".icon-button", "width"],
-      [".storage-status-button", "min-height"], [".storage-recovery-close", "height"], [".shortcut-popover-close", "height"],
+      [".storage-status-button", "min-height"], [".shortcut-popover-close", "height"],
       [".tooltip-trigger", "height"], [".segmented button", "min-height"], [".text-button", "min-height"],
       [".remove-glyph", "height"], [".sheet-tabs button", "min-height"],
       [".viewer-toolbar button,\n.viewer-toolbar-icon", "min-height"]

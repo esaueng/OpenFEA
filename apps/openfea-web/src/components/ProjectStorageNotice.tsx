@@ -1,6 +1,7 @@
 import { downloadDiagnosticReport } from '../analytics';
-import { CloudUpload, Download, HardDrive, ShieldCheck, X } from "lucide-react";
+import { CloudUpload, Download, HardDrive, X } from "lucide-react";
 import type { CloudBackupPreference } from "../cloudBackup";
+import "../styles/storage.css";
 
 interface ProjectStorageNoticeProps {
   preference: CloudBackupPreference | null;
@@ -36,19 +37,18 @@ export function ProjectStorageNotice({ preference, busy, recoveryNeeded, analyti
   return (
     <aside className="storage-recovery-card" id="project-storage-notice" aria-labelledby="project-storage-title">
       <header className="storage-recovery-header">
-        <span className="storage-recovery-mark" aria-hidden="true"><ShieldCheck size={18} /></span>
-        <span className="storage-recovery-heading">
+        <span>
           <small>Project storage</small>
           <strong id="project-storage-title">{title}</strong>
         </span>
-        <button className="storage-recovery-close" type="button" aria-label="Close project storage" onClick={onDismiss}>
-          <X size={15} aria-hidden="true" />
+        <button className="remove-glyph" type="button" aria-label="Close project storage" onClick={onDismiss}>
+          <X size={16} aria-hidden="true" />
         </button>
       </header>
       <p>{description}</p>
-      <div className="storage-recovery-facts" aria-label="Storage choice details">
-        {recoveryFacts.map((fact) => <span key={fact}>{fact}</span>)}
-      </div>
+      <ul className="storage-recovery-facts" aria-label="Storage choice details">
+        {recoveryFacts.map((fact) => <li key={fact}>{fact}</li>)}
+      </ul>
       <div className="storage-recovery-actions">
         <button
           className={`storage-choice cloud ${preference === "cloud" ? "selected" : ""}`}
@@ -79,14 +79,14 @@ export function ProjectStorageNotice({ preference, busy, recoveryNeeded, analyti
       </div>
       {onDownloadProject && (
         <button className="secondary storage-recovery-download" type="button" onClick={onDownloadProject}>
-          <Download size={16} aria-hidden="true" />
+          <Download size={17} aria-hidden="true" />
           <span>
             <strong>Download project file</strong>
             <small>Complete project, saved to your disk</small>
           </span>
         </button>
       )}
-      <label className="shortcut-toggle storage-analytics-toggle">
+      <label className="storage-analytics-toggle">
         <input
           type="checkbox"
           checked={analyticsEnabled}
@@ -99,7 +99,7 @@ export function ProjectStorageNotice({ preference, busy, recoveryNeeded, analyti
       </label>
       <button className="secondary" type="button" disabled={!analyticsEnabled} onClick={downloadDiagnosticReport}>Download diagnostic report</button>
       <small>Report contains only allowlisted counts from this page since opt-in. Review the JSON before sharing it yourself. No automatic upload.</small>
-      <small className="storage-recovery-footnote">Remembered in this browser. Change it anytime from Storage in the toolbar. Basic server counters measure API reliability separately; local operations require the optional choice above.</small>
+      <small>Remembered in this browser. Change it anytime from Storage in the toolbar. Basic server counters measure API reliability separately; local operations require the optional choice above.</small>
     </aside>
   );
 }
