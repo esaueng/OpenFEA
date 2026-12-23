@@ -215,7 +215,10 @@ async function run() {
       if (JSON.stringify(multiPick?.namedSelection?.faceFingerprints) !== JSON.stringify(fingerprints)) {
         gates.push(`${scale.diameterMm} mm ${lod} named selection fingerprints did not match the picked faces`);
       }
-      const { wall, top, bottom, otherPicks } = scale[lod] ?? {};
+      const { wall, top, bottom, otherPicks, besideRim } = scale[lod] ?? {};
+      if (!besideRim || besideRim.wall !== wall?.faceId || besideRim.flat !== top?.faceId) {
+        gates.push(`${scale.diameterMm} mm ${lod} clicks beside the rim picked ${JSON.stringify(besideRim)}, expected the wall ${wall?.faceId} and the top ${top?.faceId}`);
+      }
       for (const [way, plain] of Object.entries({ wallOnResult: wall, topOnResult: top, behindTop: bottom, behindTopOnResult: bottom, notInSight: bottom })) {
         if (!plain?.faceId || JSON.stringify(otherPicks?.[way]) !== JSON.stringify(plain)) {
           gates.push(`${scale.diameterMm} mm ${lod} ${way} picked ${JSON.stringify(otherPicks?.[way])}, a plain click picks ${JSON.stringify(plain)}`);
@@ -224,6 +227,12 @@ async function run() {
     }
     if (JSON.stringify(scale.detailed?.multiPick) !== JSON.stringify(scale.balanced?.multiPick)) {
       gates.push(`${scale.diameterMm} mm multi-pick differed between detailed and playback LODs`);
+    }
+  }
+  const { hole } = result;
+  for (const lod of ["detailed", "balanced"]) {
+    if (!hole || hole[lod].wall !== hole.wallId || !hole.flatIds.includes(hole[lod].flat) || hole[lod].flat !== hole.detailed.flat) {
+      gates.push(`${lod} clicks beside the rim of a hole picked ${JSON.stringify(hole?.[lod])}, expected the wall ${hole?.wallId} and the face around the hole`);
     }
   }
   if (!page.title.startsWith("STEPSELECTION OK")) gates.push(`unexpected page title: ${page.title}`);
@@ -238,7 +247,7 @@ async function run() {
 
 try {
   await run();
-  console.log("STEPSELECTION OK: wall support and top-face load remained mapped across 1, 25, and 500 mm detailed/playback meshes; Ctrl/Cmd multi-pick of wall + top kept both B-rep identities and fingerprints at both LODs; picks on a bent result, behind another face and out of sight gave the same faces as plain clicks.");
+  console.log("STEPSELECTION OK: wall support and top-face load remained mapped across 1, 25, and 500 mm detailed/playback meshes; Ctrl/Cmd multi-pick of wall + top kept both B-rep identities and fingerprints at both LODs; picks on a bent result, behind another face and out of sight gave the same faces as plain clicks; clicks beside the rim of a cylinder and of a hole took the face seen there.");
   process.exit(0);
 } catch (error) {
   console.error(`STEPSELECTION FAIL: ${error instanceof Error ? error.message : String(error)}`);

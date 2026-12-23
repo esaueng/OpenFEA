@@ -17,9 +17,13 @@
 // Other ways to pick: the wall and the top are clicked on a bent result over a
 // surface of its own, and the bottom is reached as the face behind the top and
 // as the one that is not in sight. Each gives the face a plain click gives.
+//
+// Beside an edge: at the rim of each cylinder and of the hole of a STEP file, a
+// click on either side takes the face that is seen there.
 import type { ThreeEvent } from "@react-three/fiber";
 import * as THREE from "three";
 import type { Study } from "@openfea/schema";
+import boxWithBoreStep from "../../../../libs/openfea-mesh-intake/fixtures/box-with-bore.step?raw";
 import { buildParametricPartStep } from "@openfea/step";
 import {
   buildStepFaceRegistry,
@@ -74,6 +78,9 @@ type OtherPicksProof = {
   notInSight: PickedFace;
 };
 
+/** The faces picked a little to either side of the rim where a cylinder meets a flat face. */
+type RimPicks = { wall: string; flat: string };
+
 type LodProof = {
   triangleCount: number;
   edgeSegmentCount: number;
@@ -82,6 +89,7 @@ type LodProof = {
   bottom: PickedFace;
   multiPick: MultiPickProof;
   otherPicks: OtherPicksProof;
+  besideRim: RimPicks;
 };
 
 export type StepSelectionScaleProof = {
@@ -95,6 +103,7 @@ export type StepSelectionScaleProof = {
 export type StepSelectionProofResult = {
   ok: boolean;
   scales: StepSelectionScaleProof[];
+  hole: { wallId: string; flatIds: string[]; detailed: RimPicks; balanced: RimPicks } | null;
   failures: string[];
 };
 
@@ -168,11 +177,32 @@ export async function runStepSelectionProof(): Promise<StepSelectionProofResult>
     }
   }
 
+  const hole = await holeProof(importer).catch((error: unknown) => {
+    failures.push(`hole: ${error instanceof Error ? error.message : String(error)}`);
+    return null;
+  });
+
   return {
     ok: failures.length === 0 && scales.length === CYLINDER_DIAMETERS_MM.length,
     scales,
+    hole,
     failures
   };
+}
+
+async function holeProof(importer: Awaited<ReturnType<typeof getOcctImporter>>): Promise<StepSelectionProofResult["hole"]> {
+  const picksAt = async (lod: StepDisplayLod) => {
+    const { object, registry } = await displayedPart(importer, btoa(boxWithBoreStep), boxWithBoreStep, lod);
+    const wall = requireFace(registry.faces.find(({ cylinder }) => cylinder?.interior), `${lod} hole wall`);
+    try {
+      return { registry, wall, picks: picksBesideRim(object, registry, wall) };
+    } finally {
+      disposeObjectTree(object);
+    }
+  };
+  const { registry, wall, picks: detailed } = await picksAt("detailed");
+  const flatIds = registry.faces.filter(({ surfaceType }) => surfaceType === "planar").map(({ faceId }) => faceId);
+  return { wallId: wall.faceId, flatIds, detailed, balanced: (await picksAt("balanced")).picks };
 }
 
 const STEP_PICK_API: StepPickApi = { stepFaceIdForMeshTriangle, resolvePickedStepFace, stepSupportFaceIdForPickedFace };
@@ -185,7 +215,24 @@ type InspectedLod = {
   topPick: PickedFace;
   bottomPick: PickedFace;
   otherPicks: OtherPicksProof;
+  besideRim: RimPicks;
 };
+
+async function displayedPart(
+  importer: Awaited<ReturnType<typeof getOcctImporter>>,
+  contentBase64: string,
+  stepText: string,
+  lod: StepDisplayLod
+): Promise<{ object: THREE.Group; registry: StepFaceRegistry }> {
+  const imported = readStepFileForDisplay(importer, new TextEncoder().encode(stepText), lod);
+  requireCondition(imported.success, `${lod} OCCT import failed${imported.errorCode ? ` (${imported.errorCode})` : ""}`);
+  const { object } = await stepPreviewFromBase64(contentBase64, "#63a9e5", {
+    includeEdges: lod === "detailed",
+    shareMaterials: lod === "balanced",
+    lod
+  });
+  return { object, registry: buildStepFaceRegistry(imported.meshes ?? []) };
+}
 
 async function inspectLod(
   importer: Awaited<ReturnType<typeof getOcctImporter>>,
@@ -193,28 +240,34 @@ async function inspectLod(
   stepText: string,
   lod: StepDisplayLod
 ): Promise<InspectedLod> {
-  const imported = readStepFileForDisplay(importer, new TextEncoder().encode(stepText), lod);
-  requireCondition(imported.success, `${lod} OCCT import failed${imported.errorCode ? ` (${imported.errorCode})` : ""}`);
-  const registry = buildStepFaceRegistry(imported.meshes ?? []);
-  const preview = await stepPreviewFromBase64(contentBase64, "#63a9e5", {
-    includeEdges: lod === "detailed",
-    shareMaterials: lod === "balanced",
-    lod
-  });
-
+  const { object, registry } = await displayedPart(importer, contentBase64, stepText, lod);
   try {
     return {
       registry,
-      triangleCount: previewTriangleCount(preview.object),
-      edgeSegmentCount: previewEdgeSegmentCount(preview.object),
-      wallPick: raycastFace(preview.object, registry, new THREE.Vector3(4, 0.17, 0.13), new THREE.Vector3(-1, 0, 0)),
-      topPick: raycastFace(preview.object, registry, new THREE.Vector3(0.23, 0.17, 4), new THREE.Vector3(0, 0, -1)),
-      bottomPick: raycastFace(preview.object, registry, new THREE.Vector3(0.23, 0.17, -4), new THREE.Vector3(0, 0, 1)),
-      otherPicks: pickInOtherWays(preview.object, registry)
+      triangleCount: previewTriangleCount(object),
+      edgeSegmentCount: previewEdgeSegmentCount(object),
+      wallPick: raycastFace(object, registry, new THREE.Vector3(4, 0.17, 0.13), new THREE.Vector3(-1, 0, 0)),
+      topPick: raycastFace(object, registry, new THREE.Vector3(0.23, 0.17, 4), new THREE.Vector3(0, 0, -1)),
+      bottomPick: raycastFace(object, registry, new THREE.Vector3(0.23, 0.17, -4), new THREE.Vector3(0, 0, 1)),
+      otherPicks: pickInOtherWays(object, registry),
+      besideRim: picksBesideRim(object, registry, requireFace(registry.faces.find(({ cylinder }) => cylinder), `${lod} cylindrical wall`))
     };
   } finally {
-    disposeObjectTree(preview.object);
+    disposeObjectTree(object);
   }
+}
+
+/** Clicks at an angle of 45 degrees to the wall and to the flat face at the upper end of a cylinder, a fiftieth of its radius from their edge. */
+function picksBesideRim(object: THREE.Group, registry: StepFaceRegistry, { centroid, cylinder }: StepFaceRecord): RimPicks {
+  const { scale, offset } = registry.normalization;
+  const { axis, radius, length, interior } = cylinder!;
+  const up = new THREE.Vector3(...axis);
+  const out = new THREE.Vector3(up.z, up.x, up.y).cross(up).normalize();
+  const rim = new THREE.Vector3(...centroid).addScaledVector(up, length / 2).addScaledVector(out, radius).multiplyScalar(scale).add(new THREE.Vector3(...offset));
+  const alongFlat = interior ? out : out.clone().negate();
+  const way = alongFlat.clone().sub(up).normalize();
+  const click = (direction: THREE.Vector3) => raycastFace(object, registry, rim.clone().addScaledVector(direction, 0.02 * radius * scale).addScaledVector(way, -4), way).faceId;
+  return { wall: click(up.clone().negate()), flat: click(alongFlat) };
 }
 
 function pickedLodProof(
@@ -232,7 +285,8 @@ function pickedLodProof(
     top: inspected.topPick,
     bottom: inspected.bottomPick,
     multiPick: multiPickProof(inspected, study),
-    otherPicks: inspected.otherPicks
+    otherPicks: inspected.otherPicks,
+    besideRim: inspected.besideRim
   };
 }
 
@@ -353,14 +407,11 @@ function raycastFace(
   direction: THREE.Vector3
 ): PickedFace {
   object.updateMatrixWorld(true);
-  const intersections = new THREE.Raycaster(origin, direction.normalize()).intersectObject(object, true);
-  for (const intersection of intersections) {
-    if (!(intersection.object instanceof THREE.Mesh) || typeof intersection.faceIndex !== "number") continue;
-    const faceId = resolveStepPickFaceId(STEP_PICK_API, registry, { object: intersection.object, faceIndex: intersection.faceIndex }, { preferHoleWall: false, allowExactFallback: false });
-    const record = faceId ? registry.faces.find((face) => face.faceId === faceId) : undefined;
-    if (record) return { faceId: record.faceId, fingerprint: record.fingerprint };
-  }
-  throw new Error(`raycast from ${origin.toArray().join(",")} did not resolve a STEP face`);
+  const [hit] = new THREE.Raycaster(origin, direction.normalize()).intersectObject(object, true);
+  const faceId = hit && resolveStepPickFaceId(STEP_PICK_API, registry, { object: hit.object, faceIndex: hit.faceIndex }, { preferHoleWall: false, allowExactFallback: false });
+  const record = registry.faces.find((face) => face.faceId === faceId);
+  if (!record) throw new Error(`raycast from ${origin.toArray().join(",")} did not resolve a STEP face`);
+  return { faceId: record.faceId, fingerprint: record.fingerprint };
 }
 
 function assignedCylinderStudy(wall: StepFaceRecord, top: StepFaceRecord): Study {
@@ -540,6 +591,7 @@ if (new URLSearchParams(window.location.search).has("stepSelectionProof")) {
     const result: StepSelectionProofResult = {
       ok: false,
       scales: [],
+      hole: null,
       failures: [error instanceof Error ? `${error.message}\n${error.stack ?? ""}` : String(error)]
     };
     window.__openfeaStepSelectionProof!.lastResult = result;

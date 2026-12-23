@@ -4,7 +4,6 @@ import { useMemo } from "react";
 import type * as THREE from "three";
 import type { BlockSampleId } from "../../../blockSampleGeometry";
 import type { SampleModelKind } from "../../../modelSelection";
-import { ignoreRays } from "../annotations/marks";
 import { PART_COLOR, PART_EDGE_COLOR } from "../sceneColors";
 import type { ModelPickHandlers } from "../viewerTypes";
 import { BEAM_PAYLOAD_LABEL, BEAM_PAYLOAD_OBJECT_ID, createBeamPayloadGeometry, createBlockGeometry, createBracketGeometry } from "./sampleGeometry";
@@ -62,7 +61,7 @@ export function BeamPayload() {
   return (
     <mesh geometry={geometry} userData={{ openfeaObjectId: BEAM_PAYLOAD_OBJECT_ID, openfeaObjectLabel: BEAM_PAYLOAD_LABEL }}>
       <meshStandardMaterial color={PART_COLOR} metalness={0.12} roughness={0.58} />
-      <Edges color={PART_EDGE_COLOR} threshold={15} raycast={ignoreRays} />
+      <Edges color={PART_EDGE_COLOR} threshold={15} />
     </mesh>
   );
 }

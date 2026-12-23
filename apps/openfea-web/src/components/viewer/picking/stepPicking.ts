@@ -4,6 +4,7 @@ import * as THREE from "three";
 import { viewerNormalToModelSpace, viewerPointToModelSpace } from "../../../modelOrientation";
 import { resolveStepPickFaceId, stepFaceIdFromPickObject, stepPreviewMeshIndexFor } from "../selection";
 import type { ModelSelectionHit } from "../viewerTypes";
+import { isInHole } from "./holeOpenings";
 
 // --- STEP B-rep face picking (plan A-M3, gated behind VITE_WASM_MESHING) ---
 // The stepFaces module (and, through it, the occt-import-js WASM) loads
@@ -60,20 +61,18 @@ export function stepFaceHitFromEvent(
 
 /**
  * The target over the opening of a hole lies in front of all there is in the
- * hole. Where the wall of a hole is seen through it, that wall was hit.
+ * hole. A wall, seat or floor that is seen in there was hit instead.
  */
 export function eventThroughHoleOpening(
   event: ThreeEvent<PointerEvent> | ThreeEvent<MouseEvent>,
   displayModel: DisplayModel
 ): ThreeEvent<PointerEvent> | ThreeEvent<MouseEvent> {
-  const api = stepFacesApi;
-  const registry = api?.peekStepFaceRegistryForBase64(displayModel.nativeCad?.contentBase64 ?? "");
-  if (!api || !registry || !stepFaceIdFromPickObject(event.object)) return event;
-  // An edge line is hit up to a millimetre beside it, in front of the face that is seen there, and has no triangle.
-  const seen = event.intersections.find(({ object, faceIndex }) => typeof faceIndex === "number" && stepPreviewMeshIndexFor(object) !== null);
-  if (!seen) return event;
-  const faceId = api.stepFaceIdForMeshTriangle(registry, stepPreviewMeshIndexFor(seen.object)!, seen.faceIndex!);
-  return faceId && api.stepFaceRecordForId(registry, faceId)?.cylinder?.interior ? { ...event, ...seen } : event;
+  const registry = stepFacesApi?.peekStepFaceRegistryForBase64(displayModel.nativeCad?.contentBase64 ?? "");
+  if (!registry || !stepFaceIdFromPickObject(event.object)) return event;
+  const seen = event.intersections.find(({ object }) => stepPreviewMeshIndexFor(object) !== null);
+  // The cut face of a section has no triangle.
+  if (typeof seen?.faceIndex !== "number") return event;
+  return isInHole(viewerPointToModelSpace(seen.point, displayModel).toArray(), registry) ? { ...event, ...seen } : event;
 }
 
 export function hasLiveStepFaceRegistry(displayModel: DisplayModel): boolean {
@@ -111,10 +110,10 @@ function uploadedFaceId(point: [number, number, number], normal: THREE.Vector3) 
 
 function labelForNormal(normal: THREE.Vector3) {
   const axis = [
-    { label: "Right face", value: normal.x },
-    { label: "Left face", value: -normal.x },
-    { label: "Back face", value: normal.y },
-    { label: "Front face", value: -normal.y },
+    { label: "Left face", value: normal.x },
+    { label: "Right face", value: -normal.x },
+    { label: "Front face", value: normal.y },
+    { label: "Back face", value: -normal.y },
     { label: "Top face", value: normal.z },
     { label: "Bottom face", value: -normal.z }
   ].sort((left, right) => right.value - left.value)[0];

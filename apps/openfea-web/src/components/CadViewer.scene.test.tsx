@@ -311,6 +311,13 @@ describe("viewer scene", () => {
     const throughBore: [Point, Point] = [[0, -0.05, 0.4], [0, 0.3, 5]];
     expect(await clicked(...throughBore)).toBe(counterbore.faceId);
     expect(await clicked(...throughBore, alongY)).toBe("miss");
+    // A pixel or two beside an edge of the block and beside the rim of the bore, on either side of each.
+    const side = faces.find(({ surfaceType, avgNormal }) => surfaceType === "planar" && avgNormal[0] > 0.99)!.faceId;
+    const onRim = 0.24 * Math.SQRT1_2;
+    expect(await clicked([1.2, 0.3, 0.395], home)).toBe(side);
+    expect(await clicked([1.195, 0.3, 0.4], home)).toBe(top);
+    expect(await clicked([-onRim, -onRim, 0.395], home)).toBe(bore.faceId);
+    expect(await clicked([onRim + 0.004, onRim + 0.004, 0.4], home)).toBe(top);
     // An edge of the half that is cut away, with nothing behind it.
     expect(await clicked([0.9, 0.8, 0.4], home)).toBe(top);
     expect(await clicked([0.9, 0.8, 0.4], home, alongY)).toBe("miss");
