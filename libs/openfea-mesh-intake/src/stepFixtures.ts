@@ -311,14 +311,62 @@ export async function generateStripOnPlateStep(): Promise<string> {
   });
 }
 
-/** Two UNFUSED bodies: a pin of 10 mm diameter, less twice the clearance, through a 40x40x20 mm block. */
-export async function generatePinInBlockStep(clearanceMm = 0): Promise<string> {
+/** Two UNFUSED bodies: a pin through a 40x40x20 mm block, thinner than its bore by twice the clearance. */
+export async function generatePinInBlockStep(clearanceMm = 0, boreRadiusMm = 5): Promise<string> {
   return withOccSession((gmsh) => {
     const { occ } = gmsh.model;
     const block = occ.addBox(0, 0, 0, 40, 40, 20);
-    occ.cut([3, block], [3, occ.addCylinder(20, 20, -1, 0, 0, 22, 5)]);
-    occ.addCylinder(20, 20, -10, 0, 0, 40, 5 - clearanceMm);
+    occ.cut([3, block], [3, occ.addCylinder(20, 20, -1, 0, 0, 22, boreRadiusMm)]);
+    occ.addCylinder(20, 20, -10, 0, 0, 40, boreRadiusMm - clearanceMm);
     occ.synchronize();
+  });
+}
+
+/** Two UNFUSED bodies: a pin of 12 mm diameter through a 40x40x20 mm block, with a head that stays 0.4 mm above it. */
+export async function generateHeadedPinStep(): Promise<string> {
+  return withOccSession((gmsh) => {
+    const { occ } = gmsh.model;
+    const block = occ.addBox(0, 0, 0, 40, 40, 20);
+    occ.cut([3, block], [3, occ.addCylinder(20, 20, -1, 0, 0, 22, 6)]);
+    const pin = occ.addCylinder(20, 20, -5, 0, 0, 26, 6);
+    occ.fuse([3, pin], [3, occ.addCylinder(20, 20, 20.4, 0, 0, 5, 10)]);
+    occ.synchronize();
+  });
+}
+
+/** Two UNFUSED 40x40x10 mm plates, one on the edge of the other, where they overlap by `lapMm`. */
+export async function generateLappedPlatesStep(lapMm: number): Promise<string> {
+  return withOccSession((gmsh) => {
+    gmsh.model.occ.addBox(0, 0, 0, 40, 40, 10);
+    gmsh.model.occ.addBox(40 - lapMm, 0, 10, 40, 40, 10);
+    gmsh.model.occ.synchronize();
+  });
+}
+
+/** Two UNFUSED bodies that touch along a line: a roller of 12 mm diameter on a 40x40x10 mm plate. */
+export async function generateRollerOnPlateStep(): Promise<string> {
+  return withOccSession((gmsh) => {
+    gmsh.model.occ.addBox(0, 0, 0, 40, 40, 10);
+    gmsh.model.occ.addCylinder(0, 20, 16, 40, 0, 0, 6);
+    gmsh.model.occ.synchronize();
+  });
+}
+
+/** 300x3x3 mm bar with a hole of 1.6 mm across it near its end, which a mesh of the bar goes around in few facets. */
+export async function generateLongBarStep(): Promise<string> {
+  return withOccSession((gmsh) => {
+    const bar = gmsh.model.occ.addBox(0, 0, 0, 300, 3, 3);
+    gmsh.model.occ.cut([3, bar], [3, gmsh.model.occ.addCylinder(290, 1.5, -1, 0, 0, 5, 0.8)]);
+    gmsh.model.occ.synchronize();
+  });
+}
+
+/** 60x40x20 mm block with a slot of 0.01 mm that goes in 40 mm from its side, so that two of its own faces lie on each other. */
+export async function generateSlottedBlockStep(): Promise<string> {
+  return withOccSession((gmsh) => {
+    const block = gmsh.model.occ.addBox(0, 0, 0, 60, 40, 20);
+    gmsh.model.occ.cut([3, block], [3, gmsh.model.occ.addBox(-1, 10, 9, 41, 20, 0.01)]);
+    gmsh.model.occ.synchronize();
   });
 }
 
