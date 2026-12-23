@@ -1,18 +1,17 @@
 /* The Supports and the Loads section: the form of the open entry, or the list and what can be added. */
-import { holdsOneLoad, STUDY_TYPES } from "@openfea/study-core";
+import { loadColumns, STUDY_TYPES } from "@openfea/study-core";
 import { managedNamedSelections } from "../../../namedSelections";
 import { entryOf } from "../../../state/entryCommands";
+import { isOnePlainCase, loadTableRules } from "../../../state/loadTable";
 import type { EntryKind } from "../../../state/outline";
-import { Collapsible, Panel } from "../PanelChrome";
+import { Panel } from "../PanelChrome";
 import type { RightPanelProps } from "../RightPanelProps";
 import { AddEntry } from "./AddEntry";
 import { EntryForm } from "./EntryForm";
 import { EntryList } from "./EntryList";
-import { loadCasesOf } from "./entryText";
-import { LoadCasesEditor } from "./LoadCasesEditor";
 import "../../../styles/forms.css";
 
-export function BoundaryPanel({ kind, project, study, displayModel, openEntry, entries, entryCursor, onEntryCursorTaken, nextType, pickedFaces, pickedNameId, onPickFace, onPickNamedSelection, onOpenEntry, onStepSelect, onLoadCasesChange }: RightPanelProps & { kind: EntryKind }) {
+export function BoundaryPanel({ kind, project, study, displayModel, openEntry, entries, entryCursor, onEntryCursorTaken, nextType, pickedFaces, pickedNameId, onPickFace, onPickNamedSelection, onOpenEntry, onStepSelect, newLoadCase, onOpenSheet }: RightPanelProps & { kind: EntryKind }) {
   const context = { study, displayModel, unitSystem: project.unitSystem };
   const ref = openEntry?.kind === kind ? openEntry : null;
   const entry = ref && entryOf(study, ref);
@@ -20,17 +19,21 @@ export function BoundaryPanel({ kind, project, study, displayModel, openEntry, e
 
   if (ref && entry && openId) {
     return (
-      <EntryForm key={openId} entry={entry} entryRef={ref} project={project} context={context} entries={entries} takesCursor={entryCursor === "form"} onCursorTaken={onEntryCursorTaken} onBack={() => onStepSelect(kind === "support" ? "supports" : "loads")} />
+      <EntryForm key={openId} entry={entry} entryRef={ref} project={project} context={context} entries={entries} takesCursor={entryCursor === "form"} onCursorTaken={onEntryCursorTaken} onOpenSheet={onOpenSheet} onBack={() => onStepSelect(kind === "support" ? "supports" : "loads")} />
     );
   }
 
   const { terms, physics, description, constraintTypes, loadTypes } = STUDY_TYPES[study.type];
   const offers = kind === "support" ? constraintTypes.length : loadTypes.length;
-  const cases = kind === "load" ? loadCasesOf(study) : [];
-  const shownCases = cases.filter((loadCase) => !holdsOneLoad(loadCase));
-  const combinations = study.type === "static_stress" ? study.loadCombinations ?? [] : [];
+  const cases = loadColumns(study);
   return (
     <Panel title={kind === "support" ? terms.supportsTitle : terms.loadsTitle} helper={offers ? HELPERS[kind][physics === "thermal" ? "thermal" : "structural"] : description}>
+      {kind === "load" && loadTableRules(study).hasColumns && (cases.length > 1 || study.loads.length > 1) ? (
+        <p className="load-cases-line">
+          <span>{isOnePlainCase(study) ? "All loads act together." : `${cases.length} load case${cases.length > 1 ? "s" : ""}. New loads go into ${newLoadCase}.`}</span>
+          <button className="text-button" type="button" onClick={() => onOpenSheet?.("loads_and_cases")}>Open the table</button>
+        </p>
+      ) : null}
       <EntryList kind={kind} context={context} entries={entries} onOpen={onOpenEntry} />
       <AddEntry
         kind={kind}
@@ -42,16 +45,6 @@ export function BoundaryPanel({ kind, project, study, displayModel, openEntry, e
         onPickFace={onPickFace}
         onPickName={onPickNamedSelection}
       />
-      {cases.length && (study.type === "static_stress" || study.type === "dynamic_structural") ? (
-        <Collapsible
-          title="Load cases"
-          subtitle={`${shownCases.length} case${shownCases.length === 1 ? "" : "s"}${combinations.length ? ` · ${combinations.length} combination${combinations.length === 1 ? "" : "s"}` : ""}`}
-          helpId="loadCases"
-          defaultOpen={shownCases.length > 1 || combinations.length > 0}
-        >
-          <LoadCasesEditor studyType={study.type} loadCases={cases} loadCombinations={combinations} onChange={(nextCases, nextCombinations) => onLoadCasesChange?.(nextCases, nextCombinations)} />
-        </Collapsible>
-      ) : null}
     </Panel>
   );
 }

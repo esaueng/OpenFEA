@@ -44,11 +44,25 @@ describe("the command list", () => {
 
   test("opens each table of the sheet, by what it is about too", async () => {
     const { commands, command, store } = await opened();
-    for (const [word, tab] of [["convergence", "mesh_check"], ["history", "runs"], ["jacobian", "element_shapes"], ["errors", "log"]]) {
+    for (const [word, tab] of [["combination", "loads_and_cases"], ["convergence", "mesh_check"], ["history", "runs"], ["jacobian", "element_shapes"], ["errors", "log"]]) {
       expect(found(commands(), word!), word).toContain(`table:${tab}`);
     }
     command("table:runs").run();
     expect(store.getState().sheet.tab).toBe("runs");
+  });
+
+  test("names the load cases like the table once there are several, and adds one", async () => {
+    const { workspace, commands, command, store } = await opened();
+    const cases = () => commands().filter(({ id }) => id.startsWith("case:")).map(({ label }) => label);
+    expect(cases()).toEqual([]);
+    command("add-case").run();
+    workspace.documents.loadTable.rename(workspace.select.shownCase(store.getState())!.id, "Wind");
+    expect(store.getState().sheet.tab).toBe("loads_and_cases");
+    expect(cases()).toEqual(["Show load case Default", "Show load case Wind"]);
+    commands().find(({ label }) => label === "Show load case Default")!.run();
+    expect(workspace.select.shownCase(store.getState())?.name).toBe("Default");
+    workspace.documents.createStudyFromActive("modal_analysis");
+    expect(command("add-case")).toBeUndefined();
   });
 
   test("adding a load opens the Loads section, which offers that type first for the next picked face", async () => {

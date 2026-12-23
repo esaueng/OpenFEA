@@ -67,6 +67,8 @@ export type PlainView = Exclude<ViewMode, "results">;
 export interface ViewerState {
   /** What the user looks at instead of the result, by study id. Without a choice a study shows its result. */
   plainViews: Readonly<Record<string, PlainView>>;
+  /** The load case whose loads the part shows without a result; null for the one of the result. */
+  shownCaseId: string | null;
   /** Overrides what is shown while report figures are captured. */
   captureViewMode: ViewMode | null;
   projectionMode: ProjectionMode;
@@ -214,7 +216,7 @@ export interface StorageState {
   saveFailed: boolean;
 }
 
-export type SheetTab = "mesh_check" | "runs" | "element_shapes" | "log";
+export type SheetTab = "loads_and_cases" | "mesh_check" | "runs" | "element_shapes" | "log";
 
 /** The sheet with the tables under the part. Kept while the page is open, never in the file. */
 export interface SheetState {
@@ -277,6 +279,7 @@ export function initialWorkspaceState(seed: WorkspaceSeed = {}): WorkspaceState 
     }, seed.drafts),
     viewer: slice({
       plainViews: {},
+      shownCaseId: null,
       captureViewMode: null,
       projectionMode: "perspective",
       resultMode: "stress",
@@ -379,6 +382,7 @@ export function settleWorkspace(previous: WorkspaceState, next: WorkspaceState):
     state = { ...state, viewer: { ...state.viewer, probes: [], probeLimitReached: false } };
   }
   if (state.navigation.activeStep === "results" && state.notices.readyRunId) state = { ...state, notices: { ...state.notices, readyRunId: null } };
+  if (state.document.project !== previous.document.project || state.results !== previous.results) state = settleCaseNames(state);
   if (state.navigation.activeStep !== "results" && state.playback.playing) state = { ...state, playback: { ...state.playback, playing: false } };
   return state;
 }
@@ -423,6 +427,12 @@ function settleResultCurrency(state: WorkspaceState): WorkspaceState {
   return { ...state, results, messages: { ...state.messages, logs } };
 }
 
+/** A load case keeps its results under another name, and everything reads the name there. */
+function settleCaseNames(state: WorkspaceState): WorkspaceState {
+  const results = resultSessionReducer(state.results, { type: "casesNamed", studies: state.document.project?.studies ?? [] });
+  return results === state.results ? state : { ...state, results };
+}
+
 /** What is asked for next ends with its section, and a cursor with its form. */
 function settleEntryDrafts(state: WorkspaceState, switchedStudy: boolean): WorkspaceState {
   const { navigation: { activeStep, openEntry }, drafts } = state;
@@ -455,7 +465,7 @@ function settleStudySwitch(state: WorkspaceState): WorkspaceState {
     // A copied study has entries with the same ids.
     navigation: { ...state.navigation, openEntry: null },
     selection: EMPTY_SELECTION,
-    viewer: { ...state.viewer, judgeLine: null, markedElements: null, highlightedBodyId: null, captureViewMode: null },
+    viewer: { ...state.viewer, shownCaseId: null, judgeLine: null, markedElements: null, highlightedBodyId: null, captureViewMode: null },
     playback: { ...state.playback, frameIndex: 0, framePosition: 0, ordinalPosition: 0, playing: false }
   };
 }

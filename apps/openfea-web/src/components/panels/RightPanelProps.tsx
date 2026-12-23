@@ -2,7 +2,7 @@
    Panels import from here; they never import each other. */
 import { useEffect, useLayoutEffect } from "react";
 
-import type { CustomMaterial, DisplayFace, DisplayModel, LoadCase, LoadCombination, MeshConnection, MeshLocalSize, Project, ResultField, ResultSummary, RunVariantRef, SafetyFactorBasis, Study, StudyGoal, SupportedStudyType } from "@openfea/schema";
+import type { CustomMaterial, DisplayFace, DisplayModel, MeshConnection, MeshLocalSize, Project, ResultField, ResultSummary, RunVariantRef, SafetyFactorBasis, Study, StudyGoal, SupportedStudyType } from "@openfea/schema";
 import type { ResolvedSafetyFactorBasis } from "../../safetyFactorBasis";
 
 import type { ConnectionType } from "@openfea/study-core";
@@ -92,6 +92,8 @@ export interface RightPanelProps {
   onOpenEntry: (kind: EntryKind, entryId: string) => void;
   /** Every change of a support or load. */
   entries: EntryActions;
+  /** The load case that a new load goes into. */
+  newLoadCase?: string;
   /** The type that waits for a face. */
   nextType: EntryType | null;
   /** The field that asks for the cursor, once. */
@@ -131,7 +133,6 @@ export interface RightPanelProps {
   onDeleteCustomMaterial?: (materialId: string) => void;
   /** null suppresses the preview while editing; undefined clears the preview so the assigned orientation shows again. */
   onPreviewPrintLayerOrientation?: (orientation: "x" | "y" | "z" | null | undefined) => void;
-  onLoadCasesChange?: (loadCases: LoadCase[], loadCombinations: LoadCombination[]) => void;
   onGenerateMesh: () => void;
   /** Sets the preset or a typed element size of the study (a mesh made at another size is discarded). */
   onMeshSizingChange?: (sizing: MeshSizing) => void;

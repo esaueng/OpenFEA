@@ -1,7 +1,7 @@
 /* What the list, the form and the box at the arrow say of a support or load. */
 import { payloadMaterialForId } from "@openfea/materials";
-import type { Constraint, DisplayFace, DisplayModel, Load, LoadCase, Study } from "@openfea/schema";
-import { boundaryDefinition, CONSTRAINT_DEFINITIONS, LOAD_DEFINITIONS, missingQuantity, selectionRefsFor, storedLoadCases, STUDY_TYPES } from "@openfea/study-core";
+import type { Constraint, DisplayFace, DisplayModel, Load, Study } from "@openfea/schema";
+import { boundaryDefinition, CONSTRAINT_DEFINITIONS, LOAD_DEFINITIONS, loadColumns, missingQuantity, selectionRefsFor } from "@openfea/study-core";
 import { displayUnit, toDisplayUnit } from "@openfea/units";
 import { otherFacesOfCylinder } from "../../../bearingFaces";
 import { facesAreaMm2, loadEffect, pressureActionOnFaces, pressureDirectionText, pressureForce, supportEffect } from "../../../boundaryEffects";
@@ -11,6 +11,7 @@ import { sampleSolidVolumeMm3 } from "../../../modelPanelState";
 import { isManagedNamedSelection } from "../../../namedSelections";
 import { entryName, sameLoadAs, storedQuantity, type Entry, type EntryRef } from "../../../state/entryCommands";
 import { OPPOSING_FACE_TASK } from "../../../state/gaps";
+import { isOnePlainCase, loadTableRules } from "../../../state/loadTable";
 import { inStoredUnit } from "../../../state/outline";
 import { stepFaceLabelForUnits } from "../../../stepFaceLabels";
 import { displayFacesForEntry, supportDescriptionInGlobalAxes } from "../../../supportDescriptions";
@@ -108,8 +109,15 @@ export function entryLines({ kind }: Pick<EntryRef, "kind">, entry: Entry, conte
   };
 }
 
-/** The stored load cases of a study that has them. */
-export const loadCasesOf = (study: Study): LoadCase[] => (STUDY_TYPES[study.type].usesLoadCases ? storedLoadCases(study) : []);
+/** The load cases a load is in, such as "Pull, Wind × 1.5". Empty while there is nothing to say of load cases. */
+export function casesText(study: Study, loadId: string): string {
+  if (!loadTableRules(study).hasColumns || isOnePlainCase(study)) return "";
+  const cases = loadColumns(study).flatMap(({ name, factors }) => {
+    const factor = factors.get(loadId);
+    return factor === undefined ? [] : [factor === 1 ? name : `${name} × ${formatDisplayNumber(factor)}`];
+  });
+  return cases.join(", ") || "In no load case, so no run solves it";
+}
 
 export function entryTitle(type: Entry["type"]): string {
   return type in LOAD_DEFINITIONS ? LOAD_DEFINITIONS[type as Load["type"]].label : CONSTRAINT_DEFINITIONS[type as Constraint["type"]].label;

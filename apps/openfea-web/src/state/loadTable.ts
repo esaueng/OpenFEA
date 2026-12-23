@@ -85,11 +85,16 @@ export function inNoLoadCase(study: Study, loads: readonly Load[]): string {
   return `${joinWords(loads.map(({ id }) => labels.get(id)!))} ${loads.length > 1 ? "are" : "is"} in no load case`;
 }
 
-/** Puts a new load in the first load case that waits for one, or else in the first that is on. */
-export function withNewLoad(study: Study, load: Load): Study | { rejected: string } {
+/** Whether there is nothing to say of load cases yet: all loads act together, each in full. */
+export function isOnePlainCase(study: Study): boolean {
+  const [first, second] = loadColumns(study);
+  return !second && study.loads.every(({ id }) => first?.factors.get(id) === 1);
+}
+
+export function withNewLoad(study: Study, load: Load, shownCaseId?: string): Study | { rejected: string } {
   const next = patchedStudy(study, { loads: [...study.loads, load] });
   if (!loadTableRules(study).hasColumns) return next;
-  const target = columnForNewLoad(study);
+  const target = columnForNewLoad(study, shownCaseId);
   const loadCases = storedLoadCases(study);
   // A combination of load cases takes over what is added to them.
   if (loadCases.some(({ id }) => id === target.id)) return patchedStudy(next, { loadCases: loadCases.map((loadCase) => (loadCase.id === target.id ? { ...loadCase, loadIds: [...loadCase.loadIds, load.id] } : loadCase)) });
@@ -97,9 +102,10 @@ export function withNewLoad(study: Study, load: Load): Study | { rejected: strin
   return "rejected" in edit ? edit : edit.study;
 }
 
-export function columnForNewLoad(study: Study): LoadColumn {
+/** The one that is shown. Without one, the first that waits for a load, or else the first that is on. */
+export function columnForNewLoad(study: Study, shownCaseId?: string): LoadColumn {
   const columns = loadColumns(study);
-  return columns.find(({ enabled, factors }) => enabled && !factors.size) ?? columns.find(({ enabled }) => enabled) ?? columns[0]!;
+  return columns.find(({ id }) => id === shownCaseId) ?? columns.find(({ enabled, factors }) => enabled && !factors.size) ?? columns.find(({ enabled }) => enabled) ?? columns[0]!;
 }
 
 export function withoutLoad(study: Study, loadId: string): Study {

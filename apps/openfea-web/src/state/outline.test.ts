@@ -44,6 +44,14 @@ describe("the outline", () => {
     expect(rows()[1]!.note).toBe("Ready to run");
   });
 
+  test("has a row for the load cases only once there is more than one", async () => {
+    const { documents, rows, row } = await outlined();
+    expect(row("load_cases")).toBeUndefined();
+    documents.loadTable.add();
+    const at = rows().findIndex(({ id }) => id === "load_cases");
+    expect(shape(rows().slice(at - 1, at + 1))).toEqual([[3, "L1", "Force 1,000 N", "none"], [3, "Load cases", "2", "none"]]);
+  });
+
   test("follows the analysis type: a modal study has no loads, and a thermal one has heat", async () => {
     const { documents, rows } = await outlined();
     documents.createStudyFromActive("modal_analysis");

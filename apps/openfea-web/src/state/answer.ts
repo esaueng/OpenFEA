@@ -92,13 +92,18 @@ export interface OpenPoint {
   lapsedFrom?: string;
 }
 
-/** One load case or combination of several, on the stress that is held against the goal. */
+/** One load case or combination, on the stress that is held against the goal. */
 export interface JudgedCase {
-  variantId: string;
+  /** Absent when there is only one. */
+  variantId?: string;
   /** Both absent where the stress outside the places left out is not known, the factor also without a strength. */
   stress?: string;
   safetyFactor?: number;
+  place: AnswerPlace;
+  movementMm: number;
   state: GoalState;
+  /** The state of each goal by itself. */
+  goals: Partial<Record<GoalResult["quantity"], GoalState>>;
 }
 
 /** A value an answer rests on, and where it is. */
@@ -251,7 +256,7 @@ export function answerFor({ project, study, displayModel, result }: AnswerInput)
   if (result.outdatedBy) {
     // The load case tabs keep the factors of the last run, held against nothing any more.
     const lastCases = answerFor({ project, study, displayModel, result: { ...result, outdatedBy: null } })?.cases ?? [];
-    return answer("outdated", "Outdated", outdatedSentence(result.outdatedBy), { cases: lastCases.map((item) => ({ ...item, state: "open" as const })), next: [{ id: "run_again" }] });
+    return answer("outdated", "Outdated", outdatedSentence(result.outdatedBy), { cases: lastCases.map((item) => ({ ...item, state: "open" as const, goals: {} })), next: [{ id: "run_again" }] });
   }
   if (!isStructuralResultSummary(result.summary)) return null;
 
@@ -399,12 +404,22 @@ export function answerFor({ project, study, displayModel, result }: AnswerInput)
   const judged = (kind: AnswerKind, word: string, sentence: string, rest: Partial<Answer>, stateOf: StateOf = () => "open") => answer(kind, word, sentence, {
     goals: goals.map((item) => ({ ...item, state: stateOf(item) })),
     openPoints,
-    cases: cases.flatMap((solved): JudgedCase[] => {
+    cases: cases.map((solved): JudgedCase => {
       const found = worstOf([solved], judgedRegions);
-      // A shortfall whose place is not known may be one at a corner.
-      const missed = gaveWayIn(solved) || goals.some((item) => misses(item, solved) && (item.quantity === "movement" || solved.known !== "peak"));
-      const state = missed ? "missed" : goals.length && goals.every((item) => stateOf(item, solved) === "met") ? "met" : "open";
-      return solved.variantId ? [{ variantId: solved.variantId, ...(found ? { stress: stressText(found), safetyFactor: factorOf(found.peak) } : {}), state }] : [];
+      const stateHere = (item: Measured): GoalState => {
+        // A shortfall whose place is not known may be one at a corner.
+        if (gaveWayIn(solved) || (misses(item, solved) && (item.quantity === "movement" || solved.known !== "peak"))) return "missed";
+        return stateOf(item, solved) === "met" ? "met" : "open";
+      };
+      const states = goals.map(stateHere);
+      return {
+        ...(solved.variantId ? { variantId: solved.variantId } : {}),
+        ...(found ? { stress: stressText(found), safetyFactor: factorOf(found.peak) } : {}),
+        place: placeOf(solved, found),
+        movementMm: solved.movementMm,
+        state: gaveWayIn(solved) || states.includes("missed") ? "missed" : states.length && states.every((state) => state === "met") ? "met" : "open",
+        goals: Object.fromEntries(goals.map(({ quantity }, index) => [quantity, states[index]]))
+      };
     }),
     ...(endless.length ? { judgedAtPlace: endless } : {}),
     decides: decidingOf(stateOf),
@@ -758,7 +773,7 @@ function firstGap(cases: readonly SolvedCase[], of: (solved: SolvedCase) => Gap[
   return sharing.length < cases.length ? { ...first, text: `${sharing.map(({ name }) => name).join(", ")}: ${first.text}` } : first;
 }
 
-function goalResult(quantity: GoalResult["quantity"], value: number, limit: number, textOf: (value: number) => string, place: AnswerPlace): Measured {
+export function goalResult(quantity: GoalResult["quantity"], value: number, limit: number, textOf: (value: number) => string, place: AnswerPlace): Measured {
   const isFactor = quantity === "safety_factor";
   const met = isFactor ? value >= limit : value <= limit;
   const [found, asked] = [textOf(value), textOf(limit)];
@@ -773,7 +788,7 @@ function placeOf({ variantId, name }: SolvedCase, found?: Found): AnswerPlace {
   };
 }
 
-function movementMm({ maxDisplacement, maxDisplacementUnits }: Pick<StructuralResultSummary, "maxDisplacement" | "maxDisplacementUnits">): number {
+export function movementMm({ maxDisplacement, maxDisplacementUnits }: Pick<StructuralResultSummary, "maxDisplacement" | "maxDisplacementUnits">): number {
   const { value, units } = lengthForUnits(maxDisplacement, maxDisplacementUnits, "SI");
   return units === "m" ? value * 1000 : value;
 }

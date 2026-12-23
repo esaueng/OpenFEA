@@ -102,13 +102,20 @@ function viewerData({ select, playback: player }: Workspace) {
       fitSignal: viewer.fitSignal,
       viewAxis: viewer.viewAxis,
       viewAxisSignal: viewer.viewAxisSignal,
-      // The loads of the shown case. Where loads are set up, and in the report's figure of the set-up, all of them.
-      loadMarkers: data?.fields.length && navigation.activeStep !== "loads" && viewer.captureViewMode !== "model" ? select.resultLoadMarkers(state) : select.loadMarkers(state),
+      loadMarkers: shownLoadMarkers(select, state),
       supportMarkers: select.supportMarkers(state),
       freeBodies: exports.capturing ? undefined : select.movement(state)?.bodies,
       printLayerOrientation: select.printLayerOrientation(state)
     } satisfies Partial<ViewerProps>;
   };
+}
+
+/** On a result the loads behind it. Where loads are set up all of them, set back where the shown case does not have them, and in the report's figure of the set-up each in full. */
+function shownLoadMarkers(select: Workspace["select"], state: WorkspaceState) {
+  const { viewer, navigation } = state;
+  if (viewer.captureViewMode === "model") return select.loadMarkers(state);
+  const isOnResult = Boolean(select.resultData(state)?.fields.length) && navigation.activeStep !== "loads" && !viewer.shownCaseId;
+  return isOnResult ? select.resultLoadMarkers(state) : select.caseLoadMarkers(state);
 }
 
 function viewerHandlers({ viewer, selection, playback, exports }: Workspace) {

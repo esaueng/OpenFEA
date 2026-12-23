@@ -3,6 +3,7 @@ import type { Study } from "@openfea/schema";
 import { sessionOf, type SheetTab } from "../../state/workspaceState";
 import { useWorkspaceState } from "../../state/workspace";
 import { ElementShapesTab } from "./ElementShapesTab";
+import { LoadCasesTab } from "./LoadCasesTab";
 import { LogTab } from "./LogTab";
 import { MeshCheckTab } from "./MeshCheckTab";
 import { RunsTab } from "./RunsTab";
@@ -11,6 +12,7 @@ import "../../styles/sheet-tables.css";
 /** What a tab of the sheet shows. Only the log is about no study. */
 export const SheetContents = memo(function SheetContents({ tab, study }: { tab: SheetTab; study: Study | null }) {
   if (tab === "log" || !study) return <LogTab />;
+  if (tab === "loads_and_cases") return <LoadCasesTab key={study.id} study={study} />;
   if (tab === "runs") return <RunsOfStudy key={study.id} study={study} />;
   if (tab === "element_shapes") return <ElementShapesTab study={study} />;
   if (study.type === "static_stress") return <MeshCheckTab key={study.id} study={study} />;

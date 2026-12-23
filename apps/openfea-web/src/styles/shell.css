@@ -234,14 +234,14 @@
   }
 }
 
-.outline-rename {
+.rename-field {
   min-width: 0;
   flex: 1;
   display: grid;
   gap: 2px;
 }
 
-.outline-rename input {
+.rename-field input {
   width: 100%;
   min-height: var(--control-h-sm);
   padding: 0 var(--sp-15);
@@ -252,7 +252,7 @@
   font: inherit;
 }
 
-.outline-rename .field-error {
+.rename-field .field-error {
   color: var(--color-error);
   white-space: normal;
 }

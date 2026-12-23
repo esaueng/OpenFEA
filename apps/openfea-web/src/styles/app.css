@@ -2303,12 +2303,6 @@ input {
   font-family: var(--font-mono);
 }
 
-/* Section boundaries measure --gap-section (28px) everywhere else. This title sits
-   inside a grid container, where the block above's margin cannot collapse into its own. */
-.load-case-editor > .section-title {
-  margin-top: calc(var(--gap-section) - var(--sp-2));
-}
-
 .panel-body > .section-title:first-child {
   margin-top: 0;
 }
@@ -3056,51 +3050,6 @@ button:disabled,
   flex: none;
 }
 
-.load-case-editor {
-  display: grid;
-  gap: var(--sp-2);
-  margin-bottom: var(--sp-3);
-}
-
-.load-case-row,
-.load-combination-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto var(--control-h-sm);
-  align-items: center;
-  gap: 7px;
-  padding: var(--card-pad);
-  background: var(--color-surface-2);
-  border: var(--border-thin);
-  border-radius: var(--card-radius);
-}
-
-/* One row per case: name, load count, Enabled, delete. The count used to sit alone
-   on a second row with the delete glyph centred across both. */
-.load-case-row > small {
-  color: var(--color-text-muted);
-  font-size: var(--fs-xs);
-  white-space: nowrap;
-}
-
-/* A toggle and a remove glyph elsewhere stand in taller, three-column rows. */
-.load-case-row .compact-toggle,
-.load-combination-row .compact-toggle {
-  margin: 0;
-}
-
-.load-case-row > .remove-glyph {
-  grid-column: 4;
-  grid-row: 1;
-}
-
-.load-case-row > small.load-case-empty {
-  color: var(--color-warning);
-}
-
-.load-combination-row {
-  grid-template-columns: minmax(0, 1fr) auto;
-}
-
 /* Local mesh sizing (plan 036 R2.2): face label, size input with its unit, remove. */
 .local-sizing-card {
   display: grid;
@@ -3116,8 +3065,13 @@ button:disabled,
 }
 
 .local-sizing-row {
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  display: grid;
   align-items: center;
+  gap: 7px;
+  padding: var(--card-pad);
+  background: var(--color-surface-2);
+  border: var(--border-thin);
+  border-radius: var(--card-radius);
 }
 
 .local-sizing-row > span {
@@ -3135,28 +3089,6 @@ button:disabled,
 
 .local-sizing-value input {
   width: 6.5em;
-}
-
-.load-combination-row > .load-combination-delete,
-.combination-factor {
-  grid-column: 1 / -1;
-}
-
-.load-combination-delete {
-  justify-self: end;
-}
-
-.combination-factor {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 84px;
-  align-items: center;
-  gap: var(--sp-2);
-  color: var(--color-text-muted);
-  font-size: var(--fs-xs);
-}
-
-.combination-factor > .field-error {
-  grid-column: 1 / -1;
 }
 
 .mesh-shapes-line {

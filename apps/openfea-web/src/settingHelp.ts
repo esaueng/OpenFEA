@@ -26,7 +26,6 @@ export type SettingHelpId =
   | "loadType"
   | "loadMagnitude"
   | "loadDirection"
-  | "loadCases"
   | "meshQuality"
   | "dynamicStartTime"
   | "dynamicEndTime"
@@ -40,7 +39,6 @@ export type SettingHelpId =
   | "pinnedProbes"
   | "sectionPlane"
   | "resultFrame"
-  | "loadCombinations"
   | "simulationProperties"
   | "modeCount"
   | "sweepRange"
@@ -89,11 +87,6 @@ export const SETTING_HELP: Record<SettingHelpId, SettingHelp> = {
     title: "Frame",
     body: "Scrubs through the result frames saved by a dynamic run. The readout shows the solved time in seconds alongside the frame number, and the marker on the track is the frame where peak displacement occurs. Frames are saved at the run's output interval and at the moments of largest deformation, so this steps between stored snapshots rather than continuous time.",
     visual: "results"
-  },
-  loadCombinations: {
-    title: "Load combinations",
-    body: "Applies the loads of several load cases together, each times a factor, for example 1.0 x Down together with -0.5 x Side, and adds each enabled combination as its own result. Factors may be negative. The combined loads are solved like those of a load case, so contacts that open and yielding count too, and the check with finer meshes works the same way. In a linear study the cases and combinations share the costly part of the solve. The cases in a combination may be disabled; they are then no results of their own. The factor of a temperature applies to its difference from the stress-free temperature. Supports keep the movement they impose. Static studies only. When a run produces more than one variant, a governing envelope variant is added alongside them.",
-    visual: "load"
   },
   simulationProperties: {
     title: "Simulation properties",
@@ -219,11 +212,6 @@ export const SETTING_HELP: Record<SettingHelpId, SettingHelp> = {
     title: "Direction",
     body: "Into face pushes on the face and Out of face pulls on it. The others follow a global axis, where -Z is down with Z up, or any direction you give as X, Y and Z. A pressure is always square to the face, so it only goes into or out of it.",
     visual: "axis"
-  },
-  loadCases: {
-    title: "Load cases",
-    body: "Groups loads into named scenarios that share the same geometry, supports, material, and mesh, so only the loads differ between them. Every load belongs to one case: add a second case and the form of each load offers a Load case to move it to. Only enabled cases are solved. The loads of a disabled case still act in the enabled combinations that refer to it. A case cannot be deleted while it still holds loads, or while a combination refers to it.",
-    visual: "load"
   },
   meshQuality: {
     title: "Mesh quality",

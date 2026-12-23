@@ -2,6 +2,7 @@ import { solverSurfaceMeshFromModel } from "@openfea/core";
 import { manufacturingProcessForId, normalizeManufacturingParameters, resolveMaterial } from "@openfea/materials";
 import { isModeShapeResultSummary, isStructuralResultSummary, isThermalResultSummary } from "@openfea/schema";
 import type { Project, ResultField, Study } from "@openfea/schema";
+import { columnOfResult, loadColumns, type LoadColumn } from "@openfea/study-core";
 import { printLayerOrientationForViewer } from "../appShellState";
 import { assignedFaceTintsForStudy } from "../assignedFaceTints";
 import { workingSelectionFaceIds } from "../components/viewer/selection";
@@ -30,11 +31,13 @@ import { entryOf, quantityAtArrow } from "./entryCommands";
 import { meshCheckOf } from "./meshCheck";
 import { knownNaturalFrequencies } from "./naturalFrequencies";
 import type { ResultData } from "./resultSession";
+import { caseResultsFor, type CaseResults } from "./caseResults";
 import { resultCases, resultQuantities, type ResultCase, type ResultQuantity } from "./resultView";
 import { outlineRows, type OutlineRow } from "./outline";
+import { columnForNewLoad, isOnePlainCase, loadTableRules } from "./loadTable";
 import { createSelector } from "./store";
 import { studyToTakeOver } from "./studyCommands";
-import { loadMarkersFor, resultLoadMarkersFor, supportMarkersFor } from "./viewerMarkers";
+import { loadMarkersFor, loadMarkersInCase, resultLoadMarkersFor, supportMarkersFor } from "./viewerMarkers";
 import { isSolverRunning, sessionOf, studyOf, type WorkspaceState } from "./workspaceState";
 
 export type WorkspaceSelectors = ReturnType<typeof createWorkspaceSelectors>;
@@ -274,6 +277,28 @@ export function createWorkspaceSelectors() {
     (state: WorkspaceState) => [resultData(state), safetyFactorBasis(state).factor, answer(state)?.cases],
     (data, factor, judged) => (data ? resultCases(data, factor, judged) : NO_CASES)
   );
+  /** The load case the part shows; null for an envelope and for a study without load cases. */
+  const shownCase = createSelector(
+    (state: WorkspaceState) => [study(state), state.viewer.shownCaseId, resultData(state)?.variantRefs, resultData(state)?.activeVariantId],
+    (current, chosenId, variants, shownId): LoadColumn | null => {
+      if (!current || !loadTableRules(current).hasColumns) return null;
+      const columns = loadColumns(current);
+      const variant = variants?.find(({ id }) => id === shownId);
+      const chosen = columns.find(({ id }) => id === chosenId);
+      return chosen ?? (variant ? columnOfResult(columns, variant) : undefined) ?? (variant?.kind === "envelope" ? null : columnForNewLoad(current));
+    }
+  );
+  const newLoadCase = createSelector(
+    (state: WorkspaceState) => [study(state), shownCase(state)],
+    (current, shown) => shown ?? (current && loadTableRules(current).hasColumns ? columnForNewLoad(current) : null)
+  );
+  /** The figures of each load case for the table. A result that is outdated keeps those of its run. */
+  const caseResults = createSelector(
+    (state: WorkspaceState) => [project(state), study(state), displayModel(state), sessionOf(state), answer(state), safetyFactorBasis(state).factor, cases(state)],
+    (current, active, model, session, said, basisFactor, shownCases): CaseResults | null => (current && active && model && session?.data && loadTableRules(active).hasColumns
+      ? caseResultsFor({ project: current, study: active, displayModel: model, data: session.data, outdatedBy: session.outdatedBy, answer: said, basisFactor, cases: shownCases })
+      : null)
+  );
   /** Whether the part can be drawn as it moves; null where nothing moves. A preview does not say how a complex part moves. */
   const bentShape = createSelector(
     (state: WorkspaceState) => [displayModel(state), resultData(state)?.summary ?? null, resultFields(state), study(state)],
@@ -409,6 +434,11 @@ export function createWorkspaceSelectors() {
     (state: WorkspaceState) => [study(state), displayModel(state), unitSystem(state), state.navigation.openEntry?.id],
     loadMarkersFor
   );
+  /** The same for one load case, once there is more to say than that all loads act. */
+  const caseLoadMarkers = createSelector(
+    (state: WorkspaceState) => [loadMarkers(state), study(state), shownCase(state)],
+    (markers, current, shown) => (current && shown && !isOnePlainCase(current) ? loadMarkersInCase(markers, shown) : markers)
+  );
   const resultLoadMarkers = createSelector(
     (state: WorkspaceState) => [loadMarkers(state), study(state), resultData(state)?.variantRefs, resultData(state)?.activeVariantId],
     (markers, current, variants, shownId) => resultLoadMarkersFor(markers, current, variants?.find(({ id }) => id === shownId))
@@ -450,9 +480,9 @@ export function createWorkspaceSelectors() {
     safetyFactorBasis, basisSummary, basisFields, resultSummaryForUi, resultFieldsForUi, resultPeaks,
     frameIndexes, visualFramePosition, visualOrdinalPosition, visibleFields, playbackCacheKey,
     activeResultSelection, resultDisplayEligible, canonicalField, colorScaleKey, colorScale, resolvedProbes, sectionContours, automaticDeformationFactor,
-    viewMode, drawnView, quantities, cases, bentShape, showsModes,
+    viewMode, drawnView, quantities, cases, shownCase, newLoadCase, caseResults, bentShape, showsModes,
     modelBodyIds, gaps, movement, takeOver, answer, meshCheck, notJudgedWithin, outline, openRow, naturalFrequencies, canRun, canUndo, canRedo, runError, meshError, runProgress, notice, strip, answerActions, panelActions, reportDisabled,
-    assignedFaceTints, loadMarkers, resultLoadMarkers, holeWallPicking, boxedEntry, supportMarkers, printLayerOrientation, meshPreviewSurface
+    assignedFaceTints, loadMarkers, caseLoadMarkers, resultLoadMarkers, holeWallPicking, boxedEntry, supportMarkers, printLayerOrientation, meshPreviewSurface
   };
 }
 

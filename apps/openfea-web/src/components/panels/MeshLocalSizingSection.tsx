@@ -120,7 +120,7 @@ function LocalSizeRow({ rule, unitSystem, disabled, unresolved, notFiner, takesC
 }) {
   const label = rule.label ?? rule.faceId;
   return (
-    <li className="load-case-row local-sizing-row">
+    <li className="local-sizing-row">
       <span>
         <strong>{label}</strong>
         {unresolved && <small className="panel-warning"><AlertTriangle size={14} aria-hidden="true" />Face changed or missing; pick it again.</small>}

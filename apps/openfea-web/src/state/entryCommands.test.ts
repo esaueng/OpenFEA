@@ -1,7 +1,7 @@
 import { ProjectSchema, type DisplayFace, type Load, type Study, type StudyAnalysisType } from "@openfea/schema";
 import { boundaryDefinition, loadColumns, missingQuantity, STUDY_TYPES } from "@openfea/study-core";
 import { describe, expect, test } from "vitest";
-import { addEntryToStudy, addFacesToEntry, changeEntryType, entryName, entryOf, entryTypeOptions, moveEntryToFace, moveLoadToCase, quantityAtArrow, removeEntryFromStudy, setDisplacementComponent, setEntryQuantity, setHeldComponents, setLoadDirection, setOpposingFace, setPayloadMass, toggleEntryFace, type EntryPlace, type EntryRef, type EntryType } from "./entryCommands";
+import { addEntryToStudy, addFacesToEntry, changeEntryType, entryName, entryOf, entryTypeOptions, moveEntryToFace, quantityAtArrow, removeEntryFromStudy, setDisplacementComponent, setEntryQuantity, setHeldComponents, setLoadDirection, setOpposingFace, setPayloadMass, toggleEntryFace, type EntryPlace, type EntryRef, type EntryType } from "./entryCommands";
 import { setLoadFactor } from "./loadTable";
 import { deriveStudyForType } from "./studyCommands";
 import { sampleProject } from "./testSupport";
@@ -187,7 +187,6 @@ describe("a choice that is made already changes nothing", () => {
     ["the direction", () => setLoadDirection(loaded.study, loaded.ref, "-Z", displayModel)],
     ["the held directions", () => setHeldComponents(held.study, held.ref, ["x", "y", "z"], "all directions")],
     ["the type", () => changeEntryType(loaded.study, loaded.ref, "force", displayModel)],
-    ["the load case", () => moveLoadToCase(loaded.study, loaded.ref.id, loaded.study.loadCases![0]!.id)],
     ["the face", () => moveEntryToFace(loaded.study, loaded.ref, web, displayModel)],
     ["a face it has", () => addFacesToEntry(loaded.study, loaded.ref, [web], displayModel)]
   ])("%s", (_what, change) => expect(change()).toBeNull());

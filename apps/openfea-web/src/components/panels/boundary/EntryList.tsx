@@ -1,13 +1,13 @@
 import type { ReactNode } from "react";
 import { Anchor, Gauge, ScanLine, Thermometer, Weight, X } from "lucide-react";
 import type { Load } from "@openfea/schema";
-import { boundaryDefinition, loadColumns, missingQuantity, STUDY_TYPES } from "@openfea/study-core";
+import { boundaryDefinition, missingQuantity, STUDY_TYPES } from "@openfea/study-core";
 import type { EntryActions } from "../../../state/entryActions";
 import { entryName, type Entry } from "../../../state/entryCommands";
 import { numberTask } from "../../../state/gaps";
 import type { EntryKind } from "../../../state/outline";
 import { displayFacesForEntry } from "../../../supportDescriptions";
-import { entryEffect, entryLines, faceText, loadWarnings, restOfHole, type EntryContext } from "./entryText";
+import { casesText, entryEffect, entryLines, faceText, loadWarnings, restOfHole, type EntryContext } from "./entryText";
 
 /** The supports or loads of the study. A click opens the form of one. */
 export function EntryList({ kind, context, entries, onOpen }: { kind: EntryKind; context: EntryContext; entries: EntryActions; onOpen: (kind: EntryKind, id: string) => void }) {
@@ -32,15 +32,13 @@ function EntryRow({ kind, entry, context, onOpen, onRemove }: { kind: EntryKind;
   const { title, detail } = entryLines({ kind }, entry, context);
   const missing = missingQuantity(entry);
   const faces = displayFacesForEntry(study, displayModel, entry);
-  const columns = load ? loadColumns(study) : [];
-  const caseNames = columns.length > 1 ? columns.filter(({ factors }) => factors.has(entry.id)).map(({ name: caseName }) => caseName) : [];
   const effect = supported ? entryEffect({ kind }, entry, context) : null;
   const rest = load ? restOfHole(load, context).length : 0;
   const text = (
     <>
       <span className={load ? "item-icon load-type-icon" : "item-icon"}><EntryIcon kind={kind} type={entry.type} /></span>
       <strong><span className={load ? "load-mark" : undefined}>{name}</span>{` · ${title}`}</strong>
-      <small>{supported ? [detail, caseNames.join(", ")].filter(Boolean).join(" · ") : "Kept in the project file. Remove it to solve this study here."}</small>
+      <small>{supported ? [detail, load && casesText(study, entry.id)].filter(Boolean).join(" · ") : "Kept in the project file. Remove it to solve this study here."}</small>
     </>
   );
   return (

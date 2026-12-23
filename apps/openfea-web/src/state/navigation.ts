@@ -9,7 +9,9 @@ import { EMPTY_SELECTION, patchSlice, studyOf, type PlainView, type SelectionSta
 
 /** Shows the part or its mesh in every section of a study; null shows the result again, or the part while there is none. */
 export function withPlainView(state: WorkspaceState, view: PlainView | null, studyId = state.document.activeStudyId): WorkspaceState {
-  if (!studyId || (state.viewer.plainViews[studyId] ?? null) === view) return state;
+  if (!studyId) return state;
+  if (!view && state.viewer.shownCaseId && studyId === state.document.activeStudyId) state = patchSlice(state, "viewer", { shownCaseId: null });
+  if ((state.viewer.plainViews[studyId] ?? null) === view) return state;
   const { [studyId]: _left, ...others } = state.viewer.plainViews;
   return patchSlice(state, "viewer", { plainViews: view ? { ...others, [studyId]: view } : others });
 }

@@ -318,17 +318,34 @@ describe("load cases", () => {
     expect(screen.queryByLabelText("Load case")).toBeNull();
   });
 
-  test("a new load goes to the case that has none yet, and its form moves it", () => {
+  test("a new load goes to the case that has none yet, and its form names it and leads to the table", () => {
     const app = showPart(withCases(["L1"], []));
+    expect(screen.getByText("2 load cases. New loads go into Case 2.")).toBeTruthy();
     act(() => app.pick(side));
     fireEvent.click(button("Force"));
     const [, added] = app.study().loads;
-    expect(select("Load case").value).toBe("case-2");
-    choose("Load case", "case-1");
-    expect(caseOf(app, added!.id)).toBe("case-1");
-    expect(app.status()).toBe("L2 moved to Case 1.");
+    expect(screen.getByText("Load cases: Case 2")).toBeTruthy();
+    expect(caseOf(app, added!.id)).toBe("case-2");
+    fireEvent.click(button("Open the table"));
+    expect(app.store.getState().sheet.tab).toBe("loads_and_cases");
     act(() => app.selection.goToStep("loads"));
-    expect(list().map((row) => row.includes("· Case 1"))).toEqual([true, true]);
+    expect(list().map((row) => /· (Case \d)/.exec(row)?.[1])).toEqual(["Case 1", "Case 2"]);
+  });
+
+  test("are named with their factors, also where a load is in none", () => {
+    const app = showPart(withCases(["L1"], []), { openEntry: L1 });
+    act(() => void expect(app.documents.loadTable.setFactor("case-1", "L1", 1.5)).toBeNull());
+    expect(screen.getByText("Load cases: Case 1 × 1.5")).toBeTruthy();
+    act(() => void expect(app.documents.loadTable.setFactor("case-1", "L1", 0)).toBeNull());
+    expect(screen.getByText("Load cases: In no load case, so no run solves it")).toBeTruthy();
+  });
+
+  test("lead to their table once there are two loads, and not with a single one", () => {
+    showPart(studyWith({ loads: [load("L1", "force", down)] }));
+    expect(screen.queryByRole("button", { name: "Open the table" })).toBeNull();
+    cleanup();
+    showPart(studyWith({ loads: [load("L1", "force", down), load("L2", "force", down, "s-side")] }));
+    expect(screen.getByText("All loads act together.")).toBeTruthy();
   });
 
   test("the same load may stand in two cases", () => {
@@ -338,38 +355,6 @@ describe("load cases", () => {
     enter("Force", "500");
     expect(app.study().loads.map(({ parameters }) => parameters.value)).toEqual([500, 500]);
     expect(app.study().loads.map(({ id }) => caseOf(app, id))).toEqual(["case-1", "case-2"]);
-  });
-
-  describe("the factors of a combination", () => {
-    const summed = () => showPart(studyWith({
-      loads: [load("L1", "force", down), load("L2", "force", down, "s-side")],
-      loadCases: ["L1", "L2"].map((id) => ({ id: `case-${id}`, name: id === "L1" ? "dead" : "wind", enabled: true, loadIds: [id] })),
-      loadCombinations: [{ id: "sum", name: "Sum", enabled: true, factors: [{ caseId: "case-L1", factor: 1 }, { caseId: "case-L2", factor: 1 }] }]
-    }));
-    const factors = (app: ReturnType<typeof showPart>) => (app.study() as Extract<Study, { type: "static_stress" }>).loadCombinations![0]!.factors.map(({ factor }) => factor);
-    const wind = () => screen.getByRole<HTMLInputElement>("spinbutton", { name: "wind" });
-
-    test("a minus sign typed first is not replaced by a zero", () => {
-      const app = summed();
-      // It was stored as 0 and the field rewritten to "0", so the digits typed next became a positive factor.
-      fireEvent.change(wind(), { target: { value: "-" } });
-      expect(wind().value).toBe("-");
-      expect(app.steps()).toBe(0);
-      fireEvent.change(wind(), { target: { value: "-1.5" } });
-      fireEvent.blur(wind());
-      expect(factors(app)).toEqual([1, -1.5]);
-      expect(wind().value).toBe("-1.5");
-    });
-
-    test("no run starts with a factor that is only half typed", () => {
-      const app = summed();
-      fireEvent.change(wind(), { target: { value: "-" } });
-      act(() => void expect(app.edits.commit()).toBe(false));
-      expect(factors(app)).toEqual([1, 1]);
-      fireEvent.change(wind(), { target: { value: "-0.5" } });
-      act(() => void expect(app.edits.commit()).toBe(true));
-      expect(factors(app)).toEqual([1, -0.5]);
-    });
   });
 });
 

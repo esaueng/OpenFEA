@@ -1,9 +1,10 @@
 import { STUDY_ANALYSIS_TYPES, type Study } from "@openfea/schema";
-import { boundaryDefinition, STUDY_TYPES } from "@openfea/study-core";
+import { boundaryDefinition, loadColumns, STUDY_TYPES } from "@openfea/study-core";
 import { FEEDBACK_URL, GUIDE_URL } from "../links";
-import { doAnswerAction } from "./answerActions";
+import { addLoadCase, doAnswerAction, showLoadCase } from "./answerActions";
 import { meshGaps, type Gap } from "./gaps";
 import type { EntryKind, OutlineRow } from "./outline";
+import { loadTableRules } from "./loadTable";
 import { REPORT_CAPTURE_BUSY_TITLE, type ResultCase } from "./resultView";
 import { sheetTabsFor } from "./sheetTabs";
 import type { StepId } from "./steps";
@@ -50,7 +51,8 @@ export function workspaceCommands(workspace: Workspace, state: WorkspaceState): 
   return [
     ...(study ? studyCommands(workspace, state, study) : []),
     ...(study ? navigationCommands(workspace, state) : []),
-    ...sheetTabsFor(study !== null).map(({ id, label, keywords }): WorkspaceCommand => ({ id: `table:${id}`, label: `Open ${label.toLowerCase()}`, group: "Go to", keywords: `table ${keywords}`, run: () => workspace.openSheet(id) })),
+    ...sheetTabsFor(study).map(({ id, label, keywords }): WorkspaceCommand => ({ id: `table:${id}`, label: `Open ${label.toLowerCase()}`, group: "Go to", keywords: `table ${keywords}`, run: () => workspace.openSheet(id) })),
+    ...(study ? loadCaseCommands(workspace, study) : []),
     ...(study ? additionCommands(workspace, study) : []),
     ...resultViewCommands(workspace, state),
     ...resultCommands(workspace, state),
@@ -72,6 +74,7 @@ export function rowCommands(workspace: Workspace, state: WorkspaceState, row: Ou
       return entryCommands(workspace, target.kind, target.entryId, row.label);
     case "step":
       return target.step === "mesh" ? [meshCommand(workspace, state)] : [];
+    case "load_cases": return [];
   }
 }
 
@@ -135,7 +138,8 @@ function entryCommands({ entries, selection }: Workspace, kind: EntryKind, entry
 function navigationCommands(workspace: Workspace, state: WorkspaceState): WorkspaceCommand[] {
   return workspace.select.outline(state).flatMap((row): WorkspaceCommand[] => {
     const { target } = row;
-    if (target.kind === "study") return [];
+    // The table has a command of its own.
+    if (target.kind === "study" || target.kind === "load_cases") return [];
     const label = [row.label, target.kind === "step" ? undefined : row.detail].filter(Boolean).join(" ");
     return [{
       id: `go:${row.id}`,
@@ -149,14 +153,25 @@ function navigationCommands(workspace: Workspace, state: WorkspaceState): Worksp
 }
 
 /** Opens what an outline row stands for. */
-export function openRow({ documents, selection }: Workspace, { target }: Pick<OutlineRow, "target">): void {
+export function openRow({ documents, selection, openSheet }: Workspace, { target }: Pick<OutlineRow, "target">): void {
   switch (target.kind) {
     case "step": return selection.goToStep(target.step);
     case "study": return documents.activateStudy(target.studyId);
+    case "load_cases": return openSheet("loads_and_cases");
     case "support":
     case "load":
       return selection.openEntry(target.kind, target.entryId);
   }
+}
+
+/** In the order of the table and of the tabs over the part. */
+function loadCaseCommands(workspace: Workspace, study: Study): WorkspaceCommand[] {
+  if (!loadTableRules(study).hasColumns) return [];
+  const columns = loadColumns(study);
+  return [
+    ...(columns.length > 1 ? columns.map(({ id, name }): WorkspaceCommand => ({ id: `case:${id}`, label: `Show load case ${name}`, group: "Go to", keywords: "combination", run: () => showLoadCase(workspace, id) })) : []),
+    { id: "add-case", label: "Add load case", group: "Add", keywords: "combination envelope factor", run: () => addLoadCase(workspace) }
+  ];
 }
 
 function additionCommands({ entries }: Workspace, study: Study): WorkspaceCommand[] {

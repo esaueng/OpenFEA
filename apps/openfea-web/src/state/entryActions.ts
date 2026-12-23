@@ -2,7 +2,7 @@ import type { DisplayFace, Study, SupportComponent } from "@openfea/schema";
 import { boundaryDefinition } from "@openfea/study-core";
 import type { LoadDirectionChoice } from "../loadPreview";
 import type { DocumentActions } from "./documentActions";
-import { addEntryToStudy, addFacesToEntry, changeEntryType, entryOf, kindOfType, moveEntryToFace, moveLoadToCase, quantityAtArrow, removeEntryFromStudy, setDisplacementComponent, setEntryParameters, setEntryQuantity, setHeldComponents, setLoadDirection, setOpposingFace, setPayloadMass, STEP_OF, toggleEntryFace, weighsItsMaterial, type EntryRef, type EntryType } from "./entryCommands";
+import { addEntryToStudy, addFacesToEntry, changeEntryType, entryOf, kindOfType, moveEntryToFace, quantityAtArrow, removeEntryFromStudy, setDisplacementComponent, setEntryParameters, setEntryQuantity, setHeldComponents, setLoadDirection, setOpposingFace, setPayloadMass, STEP_OF, toggleEntryFace, weighsItsMaterial, type EntryRef, type EntryType } from "./entryCommands";
 import { navigateToEntry, navigateToStep, trackStep, withoutPicks } from "./navigation";
 import { say, type WorkspaceRuntime } from "./runtime";
 import { patchSlice, studyOf, type DraftState, type WorkspaceState } from "./workspaceState";
@@ -60,7 +60,7 @@ export function createEntryActions(runtime: WorkspaceRuntime, documents: Pick<Do
         let id = "";
         documents.editBoundary(`Add ${kind}`, (study, { document: { displayModel } }) => {
           if (!displayModel) return null;
-          const added = addEntryToStudy(study, type, { faces, namedSelectionId: selection.namedSelectionId, point: selection.loadPoint, payloadObject: selection.payloadObject }, displayModel);
+          const added = addEntryToStudy(study, type, { faces, namedSelectionId: selection.namedSelectionId, point: selection.loadPoint, payloadObject: selection.payloadObject }, displayModel, select.newLoadCase(state)?.id);
           if (!("opens" in added)) {
             if ("id" in added) id = added.id;
             return added;
@@ -101,7 +101,6 @@ export function createEntryActions(runtime: WorkspaceRuntime, documents: Pick<Do
     addFaces: (ref: EntryRef, faces: readonly DisplayFace[]) => changeFaces(ref, (study, displayModel) => addFacesToEntry(study, ref, faces, displayModel)),
     toggleFace: (ref: EntryRef, face: DisplayFace) => changeFaces(ref, (study, displayModel) => toggleEntryFace(study, ref, face, displayModel)),
     setOpposingFace: (ref: EntryRef, face: DisplayFace) => change("Edit", ref, (study) => setOpposingFace(study, ref, face)),
-    setLoadCase: (loadId: string, caseId: string) => change("Edit", { kind: "load" }, (study) => moveLoadToCase(study, loadId, caseId)),
 
     setPayloadMass: (ref: EntryRef, materialId: string, mode: "material" | "manual") => change("Edit", ref, (study) => setPayloadMass(study, ref, materialId, mode)),
 

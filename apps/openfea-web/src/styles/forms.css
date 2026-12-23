@@ -42,10 +42,6 @@
   margin: 0 0 14px;
 }
 
-.combination-factor > .field-error {
-  grid-column: 1 / -1;
-}
-
 /* A line is kept free, so the form below moves little when the text appears. */
 .boundary-effect {
   min-height: calc(var(--lh-loose) * var(--fs-xs));
@@ -101,6 +97,11 @@
 
 .local-sizing-row {
   grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.local-sizing-row > .remove-glyph {
+  grid-column: 2;
+  grid-row: 1;
 }
 
 .local-sizing-value {
@@ -302,4 +303,18 @@
   .entry-face-actions .field-note {
     display: none;
   }
+}
+
+.load-cases-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-1) var(--sp-2);
+  margin: var(--sp-3) 0 0;
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+.load-cases-line > .text-button {
+  padding-inline: 0;
 }

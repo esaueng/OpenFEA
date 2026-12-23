@@ -43,7 +43,7 @@ export function MarkButton({ onOpen, children }: { onOpen: () => void; children:
 }
 
 interface MarkStyle {
-  tone?: "load" | "text" | "warning";
+  tone?: "load" | "muted" | "text" | "warning";
   opacity?: number;
   depthTest?: boolean;
 }

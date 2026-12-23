@@ -72,7 +72,7 @@ export interface ResultCase {
 }
 
 /** `basisFactor` re-bases the stored safety factors to the study's choice. */
-export function resultCases({ variants, variantRefs }: Pick<ResultData, "variants" | "variantRefs">, basisFactor: number, judged: readonly JudgedCase[] = []): ResultCase[] {
+export function resultCases({ variants, variantRefs }: Pick<ResultData, "variants" | "variantRefs">, basisFactor: number, judged: ReadonlyArray<Pick<JudgedCase, "variantId" | "safetyFactor" | "state">> = []): ResultCase[] {
   if (variantRefs.length < 2) return [];
   const cases = variantRefs.map(({ id, name, kind }) => {
     const held = variants.find((variant) => variant.id === id);

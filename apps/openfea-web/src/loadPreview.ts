@@ -240,6 +240,7 @@ function loadMarkerText(marker: ViewerLoadMarker) {
   if (marker.fromStudy) return withFactor(`${kindLabel} from a thermal study`, marker.factor);
   if (marker.value === undefined) return `${kindLabel}, no size yet`;
   const size = `${formatLoadMarkerValue(marker.value)} ${marker.units}`;
+  if (marker.isOutOfCase) return `${size}, not in this case`;
   // On a result the arrow says the rest, and the label leaves the part in sight. The arrow of a
   // load with a negative factor is turned round, and a minus here would turn it back.
   if (marker.factor !== undefined) return marker.factor < 0 && hasArrow(marker) ? `${withFactor(size, -marker.factor)}, reversed` : withFactor(size, marker.factor);

@@ -456,8 +456,7 @@ describe("app CSS", () => {
     expect(css).not.toMatch(/\.panel-eyebrow,\n\.section-title \{/);
 
     // Card interiors resolve through the shared tokens.
-    for (const selector of [".result-probe-list",
-      ".load-combination-row"]) {
+    for (const selector of [".result-probe-list", ".local-sizing-row"]) {
       expect(cssRule(selector), selector).toMatch(/padding:\s*var\(--card-pad\)/);
     }
     // --card-radius resolves to the primitive rather than repeating its value.

@@ -1,5 +1,5 @@
 import type { DisplayModel, RunVariantRef, Study } from "@openfea/schema";
-import { columnOfResult, loadColumns, selectionRefsFor, solvedColumns, STUDY_TYPES } from "@openfea/study-core";
+import { columnOfResult, loadColumns, selectionRefsFor, solvedColumns, STUDY_TYPES, type LoadColumn } from "@openfea/study-core";
 import { createViewerLoadMarkers } from "../loadPreview";
 import { isManagedNamedSelection } from "../namedSelections";
 import { supportDisplayLabels } from "../supportLabels";
@@ -13,6 +13,15 @@ export function loadMarkersFor(study: Study | null, displayModel: DisplayModel |
     if (marker.value === undefined) return marker;
     const converted = loadValueForUnits(marker.value, marker.units, unitSystem);
     return { ...marker, value: converted.value, units: converted.units };
+  });
+}
+
+/** All loads, those of the load case times their factor, the others set back. */
+export function loadMarkersInCase(markers: ViewerLoadMarker[], { factors }: LoadColumn): ViewerLoadMarker[] {
+  return markers.map((marker) => {
+    const factor = factors.get(marker.id);
+    if (factor === undefined) return { ...marker, isOutOfCase: true };
+    return factor === 1 ? marker : { ...marker, factor };
   });
 }
 

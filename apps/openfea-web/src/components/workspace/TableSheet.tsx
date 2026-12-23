@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
 import { X } from "lucide-react";
 import type { Study } from "@openfea/schema";
+import { loadColumns } from "@openfea/study-core";
 import { ONE_COLUMN_QUERY, useMediaQuery } from "../../hooks/useMediaQuery";
 import { runRecordsOf } from "../../runHistory";
 import { liveStatusMessage, solveOutcomeAnnouncement, statusForDisplay } from "../../state/statusText";
@@ -21,6 +22,11 @@ type Count = { value: number; of: string } | null;
 
 /** Shown behind the name of a tab. */
 const COUNTS: Record<SheetTab, (state: WorkspaceState, select: Workspace["select"]) => Count> = {
+  loads_and_cases: (state, select) => {
+    const study = select.study(state);
+    const count = study ? loadColumns(study).length : 0;
+    return count > 1 ? counted(count, "load case", "load cases") : null;
+  },
   mesh_check: (state, select) => counted(select.meshCheck(state)?.record?.rungs.filter(({ status }) => status === "complete").length, "mesh", "meshes"),
   runs: ({ document: { project, activeStudyId } }) => counted(project && activeStudyId ? runRecordsOf(project, activeStudyId).length : 0, "run", "runs"),
   element_shapes: (state, select) => counted(select.study(state)?.meshSettings.summary?.qualityMetrics?.flagged.any, "poor element", "poor elements"),
@@ -38,7 +44,7 @@ export function SheetRow({ study }: { study: Study | null }) {
   return (
     <footer className="sheet-row" onKeyDown={(event) => closeOnEscape(event, openTab, workspace)}>
       <div className="sheet-tabs" role="group" aria-label="Tables">
-        {sheetTabsFor(study !== null).map(({ id, label }) => <SheetTabButton key={id} id={id} label={label} open={openTab === id} />)}
+        {sheetTabsFor(study).map(({ id, label }) => <SheetTabButton key={id} id={id} label={label} open={openTab === id} />)}
       </div>
       <WorkspaceStatus />
     </footer>
@@ -75,7 +81,7 @@ export function TableSheet({ study }: { study: Study | null }) {
   const workspace = useWorkspace();
   const { edits, openSheet } = workspace;
   const { tab: openTab, height } = useWorkspaceState((state) => state.sheet);
-  const tab = sheetTabsFor(study !== null).find(({ id }) => id === openTab);
+  const tab = sheetTabsFor(study).find(({ id }) => id === openTab);
   useCloseForPanel();
   const ref = useRef<HTMLElement>(null);
   // Opened from anywhere but its own tab, the keyboard goes on in it.

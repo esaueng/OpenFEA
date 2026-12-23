@@ -2,20 +2,21 @@ import { useRef, useState } from "react";
 import { ArrowLeft, MoreHorizontal } from "lucide-react";
 import type { Constraint, Load, Project, SupportComponent } from "@openfea/schema";
 import { SUPPORT_COMPONENTS } from "@openfea/schema";
-import { boundaryDefinition, holdsOneLoad, LOAD_DEFINITIONS, missingQuantity, STUDY_TYPES, type BoundaryControl } from "@openfea/study-core";
+import { boundaryDefinition, LOAD_DEFINITIONS, missingQuantity, STUDY_TYPES, type BoundaryControl } from "@openfea/study-core";
 import { bearingAxis, nearestDirectionAcross, runsAlongAxis } from "../../../bearingFaces";
 import { directionChoiceForVector, storedLoadDirectionVector, type LoadApplicationPoint } from "../../../loadPreview";
 import { isInEmptyNumber, type EntryActions } from "../../../state/entryActions";
 import { entryName, entryTypeOptions, quantityProblem, storedQuantity, type Entry, type EntryRef, type EntryType } from "../../../state/entryCommands";
-import { displayFacesForEntry, ELASTIC_SUPPORT_DEVELOPMENT_NOTE, isPartialFixedSupport, SUPPORT_COMPONENT_DEVELOPMENT_NOTE, SYMMETRY_MODAL_NOTE, SYMMETRY_SUPPORT_TOLERANCE_NOTE } from "../../../supportDescriptions";
+import { displayFacesForEntry, SYMMETRY_MODAL_NOTE, SYMMETRY_SUPPORT_TOLERANCE_NOTE } from "../../../supportDescriptions";
 import { capitalize } from "../../../textCase";
 import { MenuButton } from "../../ui/PopupMenu";
 import { Callout, Panel } from "../PanelChrome";
 import { RemotePointField } from "../RemotePointField";
+import type { RightPanelProps } from "../RightPanelProps";
 import { StoredQuantityField } from "../StoredField";
 import { DirectionSelect } from "./DirectionSelect";
 import { EntryFaces } from "./EntryFaces";
-import { entryEffect, entryTitle, forceAsWeight, loadCasesOf, loadWarnings, restOfHole, unknownEffect, withTyped, type EntryContext } from "./entryText";
+import { casesText, entryEffect, entryTitle, forceAsWeight, loadWarnings, restOfHole, unknownEffect, withTyped, type EntryContext } from "./entryText";
 import { HeldDirections } from "./HeldDirections";
 import { PayloadFields } from "./PayloadFields";
 
@@ -28,11 +29,12 @@ interface EntryFormProps {
   /** Puts the cursor in the first number, once. */
   takesCursor: boolean;
   onCursorTaken: () => void;
+  onOpenSheet: RightPanelProps["onOpenSheet"];
   onBack: () => void;
 }
 
 /** The one form of a support or load. What is chosen in it is stored at once, and what is typed when its field is left. */
-export function EntryForm({ entry, entryRef, project, context, entries, takesCursor, onCursorTaken, onBack }: EntryFormProps) {
+export function EntryForm({ entry, entryRef, project, context, entries, takesCursor, onCursorTaken, onOpenSheet, onBack }: EntryFormProps) {
   const { study, displayModel, unitSystem } = context;
   const { terms } = STUDY_TYPES[study.type];
   const [typed, setTyped] = useState<{ key: string; value: number | undefined } | null>(null);
@@ -43,9 +45,7 @@ export function EntryForm({ entry, entryRef, project, context, entries, takesCur
   const name = entryName(study, entryRef);
   const load = entryRef.kind === "load" ? entry as Load : null;
   const types = entryTypeOptions(study, entryRef, displayModel);
-  // Where its load case is one of a table with factors, it has no other to go to.
-  const cases = loadCasesOf(study).filter((loadCase) => !holdsOneLoad(loadCase));
-  const loadCase = cases.find(({ loadIds }) => loadIds.includes(entryRef.id));
+  const inCases = load && casesText(study, load.id);
   const shown = typed ? withTyped(entry, typed.key, typed.value) : entry;
   const weight = load && forceAsWeight(shown as Load, unitSystem);
   const effect = [weight && capitalize(weight), entryEffect(entryRef, shown, context) ?? unknownEffect(shown, context)].filter(Boolean).join(". ");
@@ -134,7 +134,7 @@ export function EntryForm({ entry, entryRef, project, context, entries, takesCur
         {refused?.entry === entry ? <p className="field-error" role="alert">{refused.reason}</p> : null}
         {load ? loadWarnings(load, context).map((warning) => <p key={warning} className="entry-warning">{warning}</p>) : null}
         {definition.caution ? <Callout>{definition.caution}</Callout> : null}
-        {supportNotes(entry, study.type === "modal_analysis").map((note) => <p key={note} className="field-note">{note}</p>)}
+        {entry.type === "symmetry" ? <p className="field-note">{SYMMETRY_SUPPORT_TOLERANCE_NOTE}{study.type === "modal_analysis" ? ` ${SYMMETRY_MODAL_NOTE}` : ""}</p> : null}
         {definition.selection === "face" && entry.type !== "gravity" ? <EntryFaces entry={entry} entryRef={entryRef} name={name} context={context} rest={load ? restOfHole(load, context) : []} entries={entries} onResult={onResult} /> : null}
         {types.length > 1 ? (
           <label className="field">
@@ -144,13 +144,11 @@ export function EntryForm({ entry, entryRef, project, context, entries, takesCur
             </select>
           </label>
         ) : null}
-        {loadCase && cases.length > 1 ? (
-          <label className="field">
-            <span>Load case</span>
-            <select value={loadCase.id} onChange={(event) => onResult(entries.setLoadCase(entryRef.id, event.currentTarget.value))}>
-              {cases.map(({ id, name: caseName }) => <option key={id} value={id}>{caseName}</option>)}
-            </select>
-          </label>
+        {inCases ? (
+          <p className="load-cases-line">
+            <span>{`Load cases: ${inCases}`}</span>
+            <button className="text-button" type="button" onClick={() => onOpenSheet?.("loads_and_cases")}>Open the table</button>
+          </p>
         ) : null}
       </Panel>
     </div>
@@ -187,10 +185,4 @@ function NearestDirection({ load, context: { study, displayModel }, onChange }: 
   const direction = storedLoadDirectionVector(load);
   const nearest = axis && direction && runsAlongAxis(direction, axis) ? nearestDirectionAcross(direction, axis) : null;
   return nearest ? <button className="text-button" type="button" onClick={() => onChange(directionChoiceForVector(nearest, displayModel))}>Use the nearest direction across the axis</button> : null;
-}
-
-function supportNotes(entry: Entry, modal: boolean): string[] {
-  if (entry.type === "symmetry") return [`${SYMMETRY_SUPPORT_TOLERANCE_NOTE}${modal ? ` ${SYMMETRY_MODAL_NOTE}` : ""}`, SUPPORT_COMPONENT_DEVELOPMENT_NOTE];
-  if (entry.type === "elastic_support") return [ELASTIC_SUPPORT_DEVELOPMENT_NOTE];
-  return isPartialFixedSupport(entry as Constraint) ? [SUPPORT_COMPONENT_DEVELOPMENT_NOTE] : [];
 }

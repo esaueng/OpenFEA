@@ -29,10 +29,4 @@ describe("setting help content", () => {
     expect(SETTING_HELP.loadPlacement.body).not.toMatch(/applied from that object center/i);
     expect(SETTING_HELP.loadPlacement.body).toMatch(/does not change the solve/i);
   });
-
-  test("tells the reader what the load case Enabled toggle actually does", () => {
-    // The solver filters on loadCase.enabled (libs/openfea-core-adapter), and
-    // only enabled cases become result variants.
-    expect(SETTING_HELP.loadCases.body).toMatch(/enabled/i);
-  });
 });

@@ -12,7 +12,7 @@ export interface SceneLabel {
   /** Written in bold before the text: "L1". */
   name?: string;
   text?: string;
-  tone?: "load" | "over" | "warning";
+  tone?: "load" | "muted" | "over" | "warning";
   /** The highest value of the result. It is placed first, and a ring marks its place, which has no other mark. */
   peak?: boolean;
   /** Its place is inside a body, with a mark that shows through it, so it is never behind. */

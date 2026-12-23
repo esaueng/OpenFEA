@@ -7,6 +7,7 @@ import { useWorkspace, useWorkspaceState, type Workspace } from "../../state/wor
 import type { WorkspaceState } from "../../state/workspaceState";
 import type { StepId } from "../../state/steps";
 import { PopupMenu } from "../ui/PopupMenu";
+import { RenameField } from "../ui/RenameField";
 
 const SECTION_ICONS: Record<StepId, LucideIcon> = {
   model: Box,
@@ -187,12 +188,13 @@ interface RowProps {
 }
 
 function Row({ row, selected, tabStop, renaming, onOpen, onFocus, onKeyDown, onMenu, onRenamed }: RowProps) {
+  const { documents } = useWorkspace();
   const { target } = row;
   const isStudy = target.kind === "study";
   const expanded = useWorkspaceState((state) => isStudy && state.document.activeStudyId === target.studyId);
   const status = STATUS_ICONS[row.status];
   const Icon = target.kind === "step" ? SECTION_ICONS[target.step] : null;
-  const hasMenu = target.kind !== "step" || target.step === "mesh";
+  const hasMenu = target.kind === "step" ? target.step === "mesh" : target.kind !== "load_cases";
   const openMenuAt = (event: MouseEvent) => {
     event.preventDefault();
     event.stopPropagation();
@@ -219,7 +221,7 @@ function Row({ row, selected, tabStop, renaming, onOpen, onFocus, onKeyDown, onM
       {isStudy ? (expanded ? <ChevronDown className="outline-row-icon" aria-hidden="true" /> : <ChevronRight className="outline-row-icon" aria-hidden="true" />) : null}
       {Icon ? <Icon className="outline-row-icon" aria-hidden="true" /> : null}
       {renaming && isStudy
-        ? <RenameField studyId={target.studyId} name={row.label} onDone={onRenamed} />
+        ? <RenameField label="Study name" name={row.label} onRename={(name) => documents.renameStudy(target.studyId, name)} onDone={onRenamed} />
         : (
           <span className="outline-row-text">
             <span className={target.kind === "load" ? "outline-row-label load-mark" : "outline-row-label"}>{row.label}</span>
@@ -238,38 +240,6 @@ function Row({ row, selected, tabStop, renaming, onOpen, onFocus, onKeyDown, onM
 
 function rowName({ label, detail, status, note }: OutlineRow): string {
   return [label, detail, note ?? STATUS_ICONS[status]?.words].filter(Boolean).join(", ");
-}
-
-function RenameField({ studyId, name, onDone }: { studyId: string; name: string; onDone: () => void }) {
-  const { documents } = useWorkspace();
-  const [draft, setDraft] = useState(name);
-  const [error, setError] = useState<string | null>(null);
-  const commit = () => {
-    const refused = draft.trim() === name ? null : documents.renameStudy(studyId, draft);
-    if (refused) setError(refused);
-    else onDone();
-  };
-  return (
-    <span className="outline-rename">
-      <input
-        aria-label="Study name"
-        aria-invalid={error !== null}
-        aria-describedby={error ? "outline-rename-error" : undefined}
-        value={draft}
-        autoFocus
-        onFocus={(event) => event.currentTarget.select()}
-        onClick={(event) => event.stopPropagation()}
-        onChange={(event) => { setDraft(event.currentTarget.value); setError(null); }}
-        onBlur={() => { if (!error) commit(); else onDone(); }}
-        onKeyDown={(event) => {
-          event.stopPropagation();
-          if (event.key === "Enter") commit();
-          if (event.key === "Escape") onDone();
-        }}
-      />
-      {error ? <small className="field-error" id="outline-rename-error" role="alert">{error}</small> : null}
-    </span>
-  );
 }
 
 /** Where the user is, in words: "Static study · Loads". */

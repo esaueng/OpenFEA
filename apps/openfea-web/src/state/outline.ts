@@ -1,5 +1,5 @@
 import type { Constraint, CustomMaterial, DisplayModel, Load, Project, Study, StudyGoal } from "@openfea/schema";
-import { CONNECTION_DEFINITIONS, CONNECTION_TYPES, CONSTRAINT_DEFINITIONS, LOAD_DEFINITIONS, loadsInNoColumn, STUDY_TYPES } from "@openfea/study-core";
+import { CONNECTION_DEFINITIONS, CONNECTION_TYPES, CONSTRAINT_DEFINITIONS, LOAD_DEFINITIONS, loadColumns, loadsInNoColumn, STUDY_TYPES } from "@openfea/study-core";
 import { materialCatalog } from "@openfea/materials";
 import { sampleOptionFor } from "../components/sampleOptions";
 import type { SampleModelId } from "../lib/api";
@@ -12,6 +12,7 @@ import { capitalize } from "../textCase";
 import { formatDisplayNumber, formatLength, storedLoadValue, type UnitSystem } from "../unitDisplay";
 import { goalOf, type Answer, type AnswerKind } from "./answer";
 import { gapsOf, type Gap } from "./gaps";
+import { loadTableRules } from "./loadTable";
 import { resultsCameWithFile, type ResultSession, type ResultSessions } from "./resultSession";
 import { stepLabel, visibleSteps, type StepId } from "./steps";
 
@@ -26,6 +27,7 @@ export type EntryKind = "support" | "load";
 export type OutlineTarget =
   | { kind: "step"; step: StepId }
   | { kind: "study"; studyId: string }
+  | { kind: "load_cases" }
   | { kind: EntryKind; entryId: string };
 
 export interface OutlineRow {
@@ -124,7 +126,7 @@ function studySections(input: OutlineInput, study: Study, gaps: readonly Gap[]):
     model: () => null,
     material: () => ({ row: row("material", "done", materialDetail(study, project.customMaterials)), entries: [] }),
     supports: () => ({ row: row("supports", study.constraints.length ? "done" : "none"), entries: entryRows("support", study, input, gaps) }),
-    loads: () => ({ row: row("loads", study.loads.length ? "done" : "none"), entries: entryRows("load", study, input, gaps) }),
+    loads: () => ({ row: row("loads", study.loads.length ? "done" : "none"), entries: [...entryRows("load", study, input, gaps), ...loadCasesRow(study)] }),
     connections: () => ({ row: row("connections", study.contacts.length ? "done" : "none", connectionsDetail(study)), entries: [] }),
     mesh: () => ({ row: meshRow(input, study), entries: [] }),
     run: () => ({ row: row("run", "none", solverDetail(study)), entries: [] }),
@@ -237,6 +239,12 @@ function entryRows(kind: EntryKind, study: Study, { unitSystem, displayModel }: 
   }
   const labels = loadDisplayLabels(study.loads);
   return study.loads.map((load) => row(load, labels.get(load.id) ?? load.id, LOAD_DEFINITIONS[load.type].describe(inStoredUnit(load), context)));
+}
+
+/** They matter once there are several. */
+function loadCasesRow(study: Study): OutlineRow[] {
+  const count = loadTableRules(study).hasColumns ? loadColumns(study).length : 0;
+  return count > 1 ? [{ id: "load_cases", level: 3, label: "Load cases", detail: String(count), status: "none", target: { kind: "load_cases" } }] : [];
 }
 
 /** Its magnitude in the unit new loads have, which its description takes for granted; older files hold several. */

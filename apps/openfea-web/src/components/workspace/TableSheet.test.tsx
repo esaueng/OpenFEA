@@ -36,7 +36,7 @@ const openTab = ({ store }: Workspace) => store.getState().sheet.tab;
 describe("the sheet under the part", () => {
   test("has one tab for each table, and only the log without a study", async () => {
     await show();
-    expect(tabs().map((item) => item.firstChild!.textContent)).toEqual(["Mesh check", "Runs", "Element shapes", "Log"]);
+    expect(tabs().map((item) => item.firstChild!.textContent)).toEqual(["Loads and cases", "Mesh check", "Runs", "Element shapes", "Log"]);
     cleanup();
     await show({ withProject: false });
     expect(tabs().map((item) => item.firstChild!.textContent)).toEqual(["Log"]);

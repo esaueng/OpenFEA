@@ -82,12 +82,12 @@ In the outline:
 - On narrow screens it opens as a drawer.
 
 **The tables** open from the row of tabs at the bottom, above that row and under
-the part: [Mesh check](#mesh), [Runs](#runs), [Element shapes](#mesh)
-and **Log**. A second click or Esc closes one. Drag its upper edge, or move the
+the part: [Loads and cases](#load-cases), [Mesh check](#mesh), [Runs](#runs),
+[Element shapes](#mesh) and **Log**. A second click or Esc closes one. Drag its upper edge, or move the
 edge with the arrow keys, for more or less room. In a narrow window the table
 takes the place of the panel, and closes when you open a section, a load or a
 support; what you typed in a form is still there after it. The number behind a
-name says how many meshes, runs, poor elements or lines it holds. The rest of
+name says how many load cases, meshes, runs, poor elements or lines it holds. The rest of
 the row says what is going on. **Log** keeps those messages; it can be copied
 and cleared.
 
@@ -262,8 +262,8 @@ panel. You can also choose the type first and click the face after it, or take t
 face from the list under **Choose a face**. Supports and loads work the same way:
 
 - The support or load is there at once and opens in its form: size, direction,
-  faces, what else its type needs, its type, and its load case when there are
-  several. **Remove** is in the **⋯** menu.
+  faces, what else its type needs, and its type. With several load cases it says
+  which ones a load is in. **Remove** is in the **⋯** menu.
 - A size is never filled in for you. Until you type it, the arrow is dashed and
   the study does not run. Escape in the empty field takes
   the new support or load back, as long as you changed nothing else about it.
@@ -290,8 +290,6 @@ A support says in its form which directions it holds.
   modal or buckling study then finds only the symmetric modes.
 - An elastic support with a normal and a tangential stiffness can hold a part on
   its own. With only one of them it needs another support.
-- Symmetry, single-direction and elastic supports are marked as new until an
-  automated browser run covers them.
 
 In a thermal study this section is called **Temperatures**. A **Temperature**
 keeps a face at a set value. **Convection** exchanges heat with air or water:
@@ -369,15 +367,43 @@ because something is free to move. Then the strip says so in general words.
   angles to its face. It still solves as it did, as a traction, and its row says
   so. Choosing a side in its form makes it an ordinary pressure.
 
-**Load cases.** A static or dynamic study starts with one enabled **Default**
-case. Add cases, rename or disable them, and give each load to one case: its form
-has the choice once there are several. A new load goes to the first case, or to
-one that has no load yet. Static studies can also combine cases with
-signed factors.
-
 **Several faces.** Pick them with Ctrl-click (⌘-click on macOS) before you choose
 the type, or add them in the form. A name keeps a set of faces so that several
 supports and loads can use it.
+
+### Load cases
+
+A load case is a set of loads that act together. A static or dynamic study starts
+with one, in which every load acts, and as long as there is no second one nothing
+else is said about it. **Loads and cases**, the first table under the part, lists
+the loads with their size, direction and face. **+ Case** adds a load case, which
+is solved on its own in the same run.
+
+Each load case is a column, and each cell of a static study is the factor that
+the load has in it:
+
+- Type a factor as **1.5**, **x 1.5** or **150 %**. A negative one turns the load
+  round. An empty cell or **-** takes the load out of the case. The size of a load
+  can be typed in its cell too, with a unit.
+- One load can be in several cases with different factors, such as 1.35 × weight
+  with 1.5 × wind. The supports stay as they are in every case.
+- In a dynamic study a load acts in one case, without a factor. A click moves it.
+- Click the name of a case to see its loads on the part, each with its factor.
+  Loads that are not in it are grey and say so. New loads go into the case that is
+  shown; the Loads section names it.
+- Right-click a name, or use its **⋯**, to rename, duplicate or delete the case,
+  or to leave it out of runs without deleting it.
+- Click a load to open its form.
+- Arrow keys walk through the table, Home and End go to the ends of a row. Enter
+  or a digit starts typing, Enter stores, Escape takes it back. Delete takes a
+  load out of a case, and on a name it deletes the case; F2 renames it. Tab leaves
+  the table.
+
+After a run the lowest safety factor, the highest stress that is judged, the
+largest movement and the force at the supports stand under each case, with what
+the goal asks. The case that decides is marked **worst**, and a figure that misses
+the goal has a cross. Click a figure to see it on the part. After a change the
+figures are in italics and marked **Outdated** until the next run.
 
 ### Connections
 

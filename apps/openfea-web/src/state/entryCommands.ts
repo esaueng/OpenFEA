@@ -71,13 +71,13 @@ export interface EntryPlace {
   payloadObject: PayloadObjectSelection | null;
 }
 
-/** Adds a support or load that has everything but the numbers only the user knows. `opens` names the one that waits there for its number already. */
-export function addEntryToStudy(study: Study, type: EntryType, place: EntryPlace, displayModel: DisplayModel): (StudyEdit & { id: string }) | { opens: string } | { rejected: string } {
+/** Adds a support or load that has everything but the numbers only the user knows, a load in the shown load case. `opens` names the one that waits there for its number already. */
+export function addEntryToStudy(study: Study, type: EntryType, place: EntryPlace, displayModel: DisplayModel, shownCaseId?: string): (StudyEdit & { id: string }) | { opens: string } | { rejected: string } {
   const kind = kindOfType(type);
   const { controls, multiFace, noun, selection } = boundaryDefinition(type);
   const { payloadObject } = place;
   const faces = selection === "body" ? [] : type === "gravity" ? [place.faces[0] ?? faceForPayloadObject(payloadObject!)] : multiFace ? place.faces : place.faces.slice(0, 1);
-  const targetColumn = columnForNewLoad(study);
+  const targetColumn = columnForNewLoad(study, shownCaseId);
   // Its size, or for a carried object its weight, would count twice.
   const there = (kind === "support" ? study.constraints : study.loads).find((entry) => entry.type === type && (type === "gravity"
     ? payloadObjectForLoad(entry as Load)?.id === payloadObject?.id && targetColumn.factors.has(entry.id)
@@ -120,7 +120,7 @@ export function addEntryToStudy(study: Study, type: EntryType, place: EntryPlace
       ...(opposing ? { secondarySelectionRef: faceSelectionForFace(placed, opposing.id)!.id } : {})
     }
   });
-  const loaded = withNewLoad(withFaces, load);
+  const loaded = withNewLoad(withFaces, load, shownCaseId);
   return "rejected" in loaded ? loaded : {
     study: loaded,
     message: `${label} ${noun} added${faces.length > 1 ? ` on ${faces.length} faces` : ""}.`,
@@ -328,17 +328,6 @@ export function removeEntryFromStudy(study: Study, ref: EntryRef): Edit {
   const message = `${entryName(study, ref)} removed.`;
   if (ref.kind === "support") return { study: patchedStudy(study, { constraints: study.constraints.filter(({ id }) => id !== ref.id) }), message };
   return { study: withoutLoad(study, ref.id), message };
-}
-
-/** From one stored load case to another. */
-export function moveLoadToCase(study: Study, loadId: string, caseId: string): Edit {
-  const loadCases = study.loadCases ?? [];
-  const target = loadCases.find(({ id }) => id === caseId);
-  if (!target || target.loadIds.includes(loadId)) return null;
-  return {
-    study: patchedStudy(study, { loadCases: loadCases.map((loadCase) => ({ ...loadCase, loadIds: [...loadCase.loadIds.filter((id) => id !== loadId), ...(loadCase === target ? [loadId] : [])] })) }),
-    message: `${entryName(study, { kind: "load", id: loadId })} moved to ${target.name}.`
-  };
 }
 
 /** The face that stands for a carried object which was picked as a whole. */

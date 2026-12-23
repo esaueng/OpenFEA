@@ -81,7 +81,7 @@ function askFor(name: string, example: string): string {
 }
 
 /** One number with its unit. It takes other units too, such as "5 kN" or "2 in". */
-export function StoredQuantityField({ name, label = name, kind, value, unitSystem, example, placeholder = example, optional = false, check, onStore, onTyped, takesCursor = false, onCursorTaken, ...box }: {
+export function StoredQuantityField({ name, label = name, kind, value, unitSystem, example, placeholder = example, plain = (text) => text, optional = false, check, onStore, onTyped, takesCursor = false, onCursorTaken, ...box }: {
   /** Names the field in messages, and on screen where no `label` does. */
   name: string;
   label?: ReactNode;
@@ -94,6 +94,8 @@ export function StoredQuantityField({ name, label = name, kind, value, unitSyste
   unitSystem: UnitSystem;
   example: string;
   placeholder?: string;
+  /** Turns another way to write the number into one that can be read, such as "150 %" into "1.5". */
+  plain?: (text: string) => string;
   /** An emptied field stores that there is no value. */
   optional?: boolean;
   /** Why a number that can be read cannot be stored, or null. */
@@ -106,12 +108,13 @@ export function StoredQuantityField({ name, label = name, kind, value, unitSyste
   onCursorTaken?: () => void;
 }) {
   const shown = quantityText(value, kind, unitSystem);
+  const parse = (text: string) => parseQuantity(plain(text), kind, unitSystem);
   const field = useStoredText({
     name,
     stored: value,
     shown: [shown],
     read([text = ""]) {
-      const parsed = parseQuantity(text, kind, unitSystem);
+      const parsed = parse(text);
       if (!parsed.ok) {
         if (!parsed.empty) return { problem: /\d/.test(text) ? parsed.error : askFor(name, example) };
         if (value === undefined) return null;
@@ -124,7 +127,7 @@ export function StoredQuantityField({ name, label = name, kind, value, unitSyste
     }
   });
   const [text = ""] = field.texts;
-  const parsed = field.typed ? parseQuantity(text, kind, unitSystem) : null;
+  const parsed = field.typed ? parse(text) : null;
   const typedValue = parsed && (parsed.ok ? parsed.stored : parsed.empty ? undefined : Number.NaN);
   const reported = useRef<number | undefined | null>(null);
   useEffect(() => {

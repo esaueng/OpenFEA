@@ -464,13 +464,13 @@ function goalsTable({ marks = [], captures, resultSummary }: BuildReportDataInpu
   };
   const isFactorUnknown = goal.safetyFactor !== undefined && goals.every(({ quantity }) => quantity !== "safety_factor");
   return {
-    headers: ["Asked", "Found", ...(cases.length ? ["Load case"] : []), "Where", "Result"],
+    headers: ["Asked", "Found", ...(cases.length > 1 ? ["Load case"] : []), "Where", "Result"],
     rows: [
-      ...(isFactorUnknown ? [[askedText({ quantity: "safety_factor", asked: factorText(goal.safetyFactor) }), MISSING, ...(cases.length ? [MISSING] : []), MISSING, GOAL_STATE_WORDS.open]] : []),
+      ...(isFactorUnknown ? [[askedText({ quantity: "safety_factor", asked: factorText(goal.safetyFactor) }), MISSING, ...(cases.length > 1 ? [MISSING] : []), MISSING, GOAL_STATE_WORDS.open]] : []),
       ...goals.map((item) => [
         askedText(item),
         item.found,
-        ...(cases.length ? [item.place.caseName ?? MISSING] : []),
+        ...(cases.length > 1 ? [item.place.caseName ?? MISSING] : []),
         [placeText(item.place, openPoints), figureWith(item)].filter(Boolean).join(". ") || MISSING,
         GOAL_STATE_WORDS[item.state]
       ])
@@ -688,7 +688,7 @@ function loadCapacityRows(input: BuildReportDataInput, summary: StructuralResult
   if (multiplier === null) return [];
   const limit = answer ? "to the goal" : `to FoS 1.0, ${(input.safetyFactorBasis ?? YIELD_SAFETY_FACTOR_BASIS).shortLabel}`;
   // The goal is held against the worst case, whose load is not always the shown one.
-  const isShownLoad = reactionIsAppliedLoad(summary) && !answer?.cases.length;
+  const isShownLoad = reactionIsAppliedLoad(summary) && (answer?.cases.length ?? 0) < 2;
   return [
     { label: `Load multiplier ${limit}`, value: `${formatResultNumber(multiplier)}x ${scaledLoads(study)}` },
     ...(isShownLoad ? [

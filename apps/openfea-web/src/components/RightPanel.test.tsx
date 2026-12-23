@@ -290,7 +290,7 @@ describe("RightPanel view tools", () => {
 });
 
 describe("RightPanel run variants and load cases", () => {
-  test("renders case assignment, static combinations, and enabled controls", () => {
+  test("names the cases of a load and leads to their table", () => {
     const caseStudy: Study = {
       ...study,
       loads: [{ id: "load-1", type: "force", selectionRef: "selection-top", parameters: { value: 100, units: "N", direction: [0, 0, -1] }, status: "complete" }],
@@ -306,18 +306,11 @@ describe("RightPanel run variants and load cases", () => {
       }]
     };
 
-    const html = renderPanel("loads", { study: caseStudy, onLoadCasesChange: vi.fn() });
+    const html = renderPanel("loads", { study: caseStudy, newLoadCase: "Service" });
 
-    expect(html).toContain("Load cases");
-    // The section explains itself like every other configuration option.
-    expect(html).toContain("Load cases help");
-    expect(html).toContain("Service");
-    expect(html).toContain("Reverse");
-    expect(html).toContain("Net signed");
-    expect(html).toContain("Add load case");
-    expect(html).toContain("Add combination");
-    // The case of a load is chosen in its form.
-    expect(html).toContain("Top face · into the face (along global -Z) · Service");
+    expect(html).toContain("3 load cases. New loads go into Service.");
+    expect(html).toContain("Open the table");
+    expect(html).toContain("Top face · into the face (along global -Z) · Service, Net signed");
   });
 });
 describe("RightPanel payload mass controls", () => {
@@ -722,13 +715,13 @@ describe("RightPanel payload mass controls", () => {
         }]
       }
     });
-    const loadsHtml = renderPanel("loads");
+    const materialHtml = renderPanel("material");
 
     expect(modelHtml).not.toContain("<strong>Overall dimensions</strong>");
     expect(modelHtml).not.toContain("Shows the model bounding size");
-    expect(loadsHtml).toContain('aria-label="Load cases help"');
-    expect(loadsHtml).not.toContain("<strong>Load cases</strong>");
-    expect(loadsHtml).not.toContain("Groups loads into named scenarios");
+    expect(materialHtml).toContain('aria-label="Base material help"');
+    expect(materialHtml).not.toContain("<strong>Base material</strong>");
+    expect(materialHtml).not.toContain("Selects the material family and its nominal");
   });
 
   test("offers every sample in a sample project", () => {
@@ -1815,18 +1808,6 @@ describe("2026-09 interaction review stage 0 guards", () => {
     expect(html).toContain("OpenFEA cannot build a volume mesh from a triangle mesh");
     expect(html).toMatch(/<button class="outline-action wide" type="button" disabled="" aria-label="Generate mesh"/);
     expect(renderPanel("mesh")).not.toContain("triangle mesh");
-  });
-
-  test("names load-case and combination toggles for assistive technology (D22)", () => {
-    const caseStudy: Study = {
-      ...loadedStudy,
-      loadCases: [{ id: "case-default", name: "Default", enabled: true, loadIds: ["load-1"] }],
-      loadCombinations: [{ id: "combo-1", name: "Service", enabled: true, factors: [{ caseId: "case-default", factor: 1 }] }]
-    };
-    const html = renderPanel("loads", { study: caseStudy, onLoadCasesChange: vi.fn() });
-
-    expect(html).toContain('aria-label="Enable load case Default"');
-    expect(html).toContain('aria-label="Enable combination Service"');
   });
 
   test("drops the direction phrase for thermal loads, which have none (D21)", () => {

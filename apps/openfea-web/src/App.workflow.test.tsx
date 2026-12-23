@@ -376,9 +376,9 @@ describe("the picked faces", () => {
 
   test("stay while Escape closes something else or is pressed in a field", async () => {
     await openSample();
-    goTo("Loads");
+    goTo("Material");
     pick();
-    const help = screen.getByRole("button", { name: "Load cases help" });
+    const help = screen.getByRole("button", { name: "Base material help" });
     fireEvent.focus(help);
     expect(screen.getByRole("tooltip")).toBeTruthy();
     escape(help);
@@ -936,17 +936,18 @@ describe("a load without its size", () => {
     }
   });
 
-  test("goes to the load case that has none yet, and its form moves it", async () => {
+  test("goes to the load case that is shown, a new one at first", async () => {
     await openSample();
     goTo("Loads");
-    click("Add load case");
+    fireEvent.click(screen.getByRole("button", { name: "Loads and cases" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Add a load case" }));
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Name of the load case" }), { key: "Enter" });
     addForce();
-    const loadCase = screen.getByRole("combobox", { name: "Load case" }) as HTMLElement & { value: string; options: ArrayLike<{ value: string; textContent: string | null }> };
-    const chosen = () => Array.from(loadCase.options).find(({ value }) => value === loadCase.value)!.textContent;
-    expect(chosen()).toBe("Case 2");
-    fireEvent.change(loadCase, { target: { value: loadCase.options[0]!.value } });
-    expect(chosen()).toBe("Default");
-    expect(statusBar()).toContain("L2 moved to Default.");
+    expect(screen.getByText("Load cases: Case 2")).toBeTruthy();
+    fireEvent.keyDown(field("Force"), { key: "Escape" });
+    fireEvent.click(screen.getByRole("button", { name: "Default" }));
+    addForce();
+    expect(screen.getByText("Load cases: Default")).toBeTruthy();
   });
 });
 

@@ -1,11 +1,13 @@
 import { resolveMaterial } from "@openfea/materials";
 import type { Study } from "@openfea/schema";
+import { columnOfResult, loadColumns } from "@openfea/study-core";
 import { ONE_COLUMN_QUERY, matchesMedia } from "../hooks/useMediaQuery";
 import { nearestSurfacePoint } from "../meshConvergence";
 import { formatLength, type UnitSystem } from "../unitDisplay";
 import type { AnswerAction, AnswerPlace } from "./answer";
 import { entryName, type EntryRef } from "./entryCommands";
 import { finerMeshSizing } from "./meshCommands";
+import type { ResultQuantity } from "./resultView";
 import { stepLabel, type StepId } from "./steps";
 import type { Workspace } from "./workspace";
 import { patchSlice, sessionOf, studyOf, withMessage } from "./workspaceState";
@@ -157,12 +159,36 @@ function act({ store, select, edits, documents, entries, selection, runs, meshes
   }
 }
 
-/** Shows the stress in the load case of the place, with a pin on it. */
-export async function showPlace({ store, runs, viewer }: Pick<Workspace, "store" | "runs" | "viewer">, { variantId, pointMm }: AnswerPlace): Promise<void> {
+const STRESS: Pick<ResultQuantity, "resultMode" | "stressComponent"> = { resultMode: "stress", stressComponent: "von_mises" };
+
+/** Shows a load case on the part: its result, or its loads on the plain part while the last run did not solve it. */
+export function showLoadCase({ store, select, runs, viewer }: Pick<Workspace, "store" | "select" | "runs" | "viewer">, columnId: string): void {
+  const state = store.getState();
+  const variants = select.resultData(state)?.variantRefs ?? [];
+  const columns = loadColumns(studyOf(state)!);
+  const solved = variants.find((variant) => columnOfResult(columns, variant)?.id === columnId);
+  viewer.setPlainView(solved ? null : "model");
+  if (solved) void runs.showVariant(solved.id);
+  else store.update((current) => patchSlice(current, "viewer", { shownCaseId: columnId }));
+}
+
+/** Adds an empty load case and shows it in the table and on the part, where its loads can be made. Returns its id, or null when it was refused. */
+export function addLoadCase(workspace: Pick<Workspace, "store" | "select" | "runs" | "viewer" | "documents" | "openSheet">, copyOf?: string): string | null {
+  const { store, documents, openSheet } = workspace;
+  openSheet("loads_and_cases");
+  if ((copyOf === undefined ? documents.loadTable.add() : documents.loadTable.duplicate(copyOf)) !== null) return null;
+  const { id } = loadColumns(studyOf(store.getState())!).at(-1)!;
+  showLoadCase(workspace, id);
+  return id;
+}
+
+/** Shows the stress, or what else is asked for, in the load case of the place, with a pin where the point is known. */
+export async function showPlace({ store, runs, viewer }: Pick<Workspace, "store" | "runs" | "viewer">, { variantId, pointMm }: AnswerPlace, quantity = STRESS): Promise<void> {
   if (variantId) await runs.showVariant(variantId);
   const data = sessionOf(store.getState())?.data;
-  if (!pointMm || !data?.surfaceMesh || (variantId && data.activeVariantId !== variantId)) return;
-  viewer.showQuantity({ resultMode: "stress", stressComponent: "von_mises" });
+  if (!data?.surfaceMesh || (variantId && data.activeVariantId !== variantId)) return;
+  viewer.showQuantity(quantity);
+  if (!pointMm) return;
   // Solver surfaces are in metres.
   const nearest = nearestSurfacePoint(pointMm, data.surfaceMesh, data.surfaceMesh.coordinateSpace === "solver" ? 1000 : 1);
   if (!nearest) return;

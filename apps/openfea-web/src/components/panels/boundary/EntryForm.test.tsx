@@ -598,7 +598,7 @@ describe("a support", () => {
     const held = () => within(screen.getByRole("group", { name: "Held directions" })).getAllByRole("button").map((axis) => [axis.textContent, axis.getAttribute("aria-pressed"), axis.getAttribute("aria-disabled")]);
     expect(held()).toEqual([["X", "false", null], ["Y", "false", null], ["Z", "true", "true"]]);
     expect(screen.getByText("Holds Z. X and Y stay free.")).toBeTruthy();
-    expect(screen.getByText(/Symmetry and partly fixed supports are new/)).toBeTruthy();
+    expect(screen.queryByText(/automated|browser/)).toBeNull();
     fireEvent.click(button("Z"));
     expect(app.steps()).toBe(0);
     fireEvent.click(button("X"));

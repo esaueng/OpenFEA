@@ -83,25 +83,26 @@ function markerDirectionInModelSpace(marker: ViewerLoadMarker) {
 
 export function LoadGlyph({ marker, face, scale = 1 }: { marker: ViewerLoadMarker; face: DisplayFace; scale?: number }) {
   const { name, text, showArrow, showRing } = loadMarkerViewportPresentation(marker);
+  const tone = marker.isOutOfCase ? "muted" : "load";
   const bearing = bearingLoadArrow(marker, face, scale);
   const normal = bearing?.outward ?? holeMouth(marker, face)?.outward ?? new THREE.Vector3(...face.normal).normalize();
   const center = new THREE.Vector3(...loadMarkerAnchor(marker, face));
   const { start, end } = bearing ?? arrowPointsOutsideSurface(loadGlyphSurfacePoint(marker, face, scale), normal, loadArrowDirection(marker, face), ARROW_LENGTH * scale, 0.12 * scale);
   return (
     <group>
-      {showArrow && <ArrowGlyph start={start} end={end} edited={marker.edited} dashed={marker.value === undefined && !marker.fromStudy} scale={scale} />}
-      {showRing && <AnchorRing anchor={center} inner={0.045} outer={0.072} scale={scale} />}
-      {marker.edited && !showArrow && <AnchorRing anchor={center} inner={0.1} outer={0.13} scale={scale} />}
-      <LabelPlace position={(showArrow ? start : center).toArray()} label={{ id: `load:${marker.id}`, name, text, tone: "load", inside: showRing }} />
+      {showArrow && <ArrowGlyph start={start} end={end} edited={marker.edited} isSetBack={marker.isOutOfCase} dashed={marker.value === undefined && !marker.fromStudy} scale={scale} />}
+      {showRing && <AnchorRing tone={tone} anchor={center} inner={0.045} outer={0.072} scale={scale} />}
+      {marker.edited && !showArrow && <AnchorRing tone={tone} anchor={center} inner={0.1} outer={0.13} scale={scale} />}
+      <LabelPlace position={(showArrow ? start : center).toArray()} label={{ id: `load:${marker.id}`, name, text, tone, inside: showRing }} />
     </group>
   );
 }
 
-function AnchorRing({ anchor, inner, outer, scale }: { anchor: THREE.Vector3; inner: number; outer: number; scale: number }) {
+function AnchorRing({ tone, anchor, inner, outer, scale }: { tone: "load" | "muted"; anchor: THREE.Vector3; inner: number; outer: number; scale: number }) {
   return (
     <Billboard position={anchor.toArray()}>
       <group scale={scale}>
-        <MarkRing tone="load" inner={inner} outer={outer} />
+        <MarkRing tone={tone} inner={inner} outer={outer} />
       </group>
     </Billboard>
   );
@@ -128,7 +129,7 @@ const SOLID = [{ middle: 0.5, share: 1 }];
 const DASHES = [{ middle: 0.13, share: 0.26 }, { middle: 0.65, share: 0.26 }];
 
 /** An arrow without a size is dashed. Drawn twice: the second arrow, a little larger and inside out, is the outline that sets the first off from the part. */
-function ArrowGlyph({ start, end, edited = false, dashed, scale }: { start: THREE.Vector3; end: THREE.Vector3; edited?: boolean; dashed: boolean; scale: number }) {
+function ArrowGlyph({ start, end, edited = false, isSetBack = false, dashed, scale }: { start: THREE.Vector3; end: THREE.Vector3; edited?: boolean; isSetBack?: boolean; dashed: boolean; scale: number }) {
   const colors = useSceneColors();
   const direction = end.clone().sub(start);
   if (direction.length() < 0.001) return null;
@@ -140,7 +141,7 @@ function ArrowGlyph({ start, end, edited = false, dashed, scale }: { start: THRE
   const shaftLength = Math.max(0.001, shaftEnd.distanceTo(start));
   const quaternion = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), unitDirection);
   const coneCenter = end.clone().addScaledVector(unitDirection, -headLength * 0.5);
-  const drawn = [{ grow: 0, color: colors.load, side: THREE.FrontSide }, { grow: 0.012 * scale, color: colors.ground, side: THREE.BackSide }].map(({ grow, color, side }) => (
+  const drawn = [{ grow: 0, color: isSetBack ? colors.muted : colors.load, side: THREE.FrontSide }, { grow: 0.012 * scale, color: colors.ground, side: THREE.BackSide }].map(({ grow, color, side }) => (
     <group key={side}>
       {(dashed ? DASHES : SOLID).map(({ middle, share }) => (
         <mesh key={middle} position={start.clone().lerp(shaftEnd, middle).toArray()} quaternion={quaternion}>

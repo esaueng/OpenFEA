@@ -60,8 +60,10 @@ export interface ViewerLoadMarker {
   stackIndex: number;
   /** Its form is open. */
   edited?: boolean;
-  /** Over a result: what the shown load case or combination multiplies the load by. */
+  /** What the shown load case multiplies the load by. Over a result always, else where it is not 1. */
   factor?: number;
+  /** The shown load case does not have it. */
+  isOutOfCase?: boolean;
 }
 
 /** Where the card of the picked faces stands, and what else the click there met. */
