@@ -156,7 +156,7 @@ export const SETTING_HELP: Record<SettingHelpId, SettingHelp> = {
   },
   sampleModel: {
     title: "Samples",
-    body: "Opens a part that is already set up for the analysis you pick, as a new project. Each part is offered only for the analyses it teaches something about. Your current project stays in Recent projects on the start screen.",
+    body: "Opens a part that is already set up for the analysis named beside it, as a new project. Your current project stays listed under Your projects on the start page.",
     visual: "axis"
   },
   dimensions: {

@@ -271,7 +271,7 @@ export function createLocalUploadResponse(project: Project, embeddedModel: Embed
   return {
     project: nextProject,
     displayModel,
-    message: `${embeddedModel.filename} uploaded. ${previewMessage}`
+    message: `${embeddedModel.filename} opened. ${previewMessage}`
   };
 }
 

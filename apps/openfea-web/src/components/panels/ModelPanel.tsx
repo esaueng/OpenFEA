@@ -9,10 +9,10 @@ import { massGramsForVolume, sampleSolidVolumeMm3, isSampleProject } from "../..
 import { stepGeometryMetadataForProject } from "../../stepGeometryState";
 import { formatMass, formatVolume } from "../../unitDisplay";
 import { ParametricPartBuilder } from "../ParametricPartBuilder";
+import { SampleRows } from "../SampleRows";
 import { sampleOptionFor, sampleStudiesFor } from "../sampleOptions";
 import { Callout, Collapsible, HelpLabel, Info, Panel, SectionTitle, materialForId } from "./PanelChrome";
 import type { RightPanelProps } from "./RightPanelProps";
-import { SampleChooser } from "./SampleChooser";
 import { useNewEntryEdit } from "./useOpenEdit";
 
 /** The part itself: what was loaded, how big it is, and how to replace it. Samples and built parts come after. */
@@ -77,7 +77,7 @@ export function ModelPanel({ project, displayModel, study, sampleModel, sampleAn
 
       {(isSample || !hasPart) && (
         <Collapsible title={isSample ? "Open another sample" : "Open a sample"} subtitle="Ready to run" helpId="sampleModel">
-          <SampleChooser sampleModel={sampleModel} analysisType={sampleAnalysisType} onLoadSample={onLoadSample} />
+          <SampleRows onOpen={onLoadSample} />
         </Collapsible>
       )}
       <Collapsible title="Build a simple part" subtitle="From a few dimensions">

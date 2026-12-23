@@ -157,6 +157,8 @@ export interface NoticeState {
 
 export interface ImportState {
   active: { id: number; filename: string } | null;
+  /** The file a new project is made from, while it is read on the start page. */
+  startingFrom: string | null;
   repairing: boolean;
   /** A change that waits for confirmation because work would be lost. */
   pendingReplacement: PendingReplacement | null;
@@ -276,7 +278,7 @@ export function initialWorkspaceState(seed: WorkspaceSeed = {}): WorkspaceState 
       html: { busy: false, error: null },
       data: { busy: null, error: null }
     }, seed.exports),
-    imports: slice({ active: null, repairing: false, pendingReplacement: null }, seed.imports),
+    imports: slice({ active: null, startingFrom: null, repairing: false, pendingReplacement: null }, seed.imports),
     messages: slice({ status: "Ready", logs: [{ message: "Ready | Local Mode", at: Date.now() }] }, seed.messages),
     notices: slice({ importError: null, openNote: null, startError: null, readyRunId: null, dismissedKey: null }, seed.notices),
     storage: slice({ preference: null, recoveryNeeded: false, backupBusy: false, saveFailed: false }, seed.storage),

@@ -54,9 +54,14 @@ export function writeWorkspacePointer(pointer: WorkspacePointer, storage = getBr
     try {
       target?.setItem(POINTER_STORAGE_KEY, JSON.stringify({ version: 1, ...pointer }));
     } catch {
-      // The project itself is saved elsewhere; it is still listed under Recent.
+      // The project itself is saved elsewhere; it is still listed on the start page.
     }
   }
+}
+
+/** The theme chosen on the start page, for the workspace that opens from it. */
+export function rememberThemeMode(themeMode: WorkspacePointer["themeMode"]): void {
+  writeWorkspacePointer({ projectId: readWorkspacePointer()?.projectId ?? null, themeMode });
 }
 
 /** What the library calls the project that an earlier version autosaved at this time. */

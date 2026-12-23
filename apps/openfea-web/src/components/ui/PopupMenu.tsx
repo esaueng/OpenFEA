@@ -22,7 +22,7 @@ interface PopupMenuProps {
   items: readonly PopupMenuItem[];
   /** The corner to open from, in viewport coordinates. */
   at: { x: number; y: number };
-  /** An element of the themed app shell, which the menu opens inside of. */
+  /** An element of the themed screen, which the menu opens inside of. */
   anchor: Element;
   onClose: () => void;
 }
@@ -93,7 +93,7 @@ export function PopupMenu({ label, items, at, anchor, onClose }: PopupMenuProps)
         ))}
       </div>
     </>,
-    anchor.closest(".app-shell") ?? document.body
+    anchor.closest(".app-shell, .theme-scope") ?? document.body
   );
 }
 

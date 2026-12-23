@@ -1,0 +1,475 @@
+/* The start page and the rows it shares with the inspector. */
+.start-page {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden auto;
+  color: var(--color-text);
+  background: var(--color-bg);
+}
+
+.start-bar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  flex: none;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: 0 var(--sp-3);
+  background: var(--color-bg);
+  border-bottom: var(--border-thin);
+}
+
+.start-bar img {
+  width: 18px;
+  height: 18px;
+}
+
+.start-bar strong {
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semibold);
+}
+
+.start-bar > span {
+  flex: 1;
+  padding-left: var(--sp-3);
+}
+
+.start-bar .icon-button {
+  height: var(--control-h-md);
+}
+
+/* Under the bar, so that it is seen wherever the page is scrolled to. */
+.start-problem {
+  position: sticky;
+  top: 40px;
+  z-index: 1;
+  flex: none;
+  margin: 0;
+  padding: var(--sp-2) max(var(--sp-4), calc((100% - 1160px) / 2));
+  color: var(--color-text);
+  background: var(--color-error-tint);
+  border-bottom: 1px solid var(--color-error);
+  overflow-wrap: anywhere;
+}
+
+.start-page > main,
+.start-footer {
+  width: min(1160px, 100% - 48px);
+  margin: 0 auto;
+}
+
+.start-page > main {
+  flex: 1 0 auto;
+  padding: var(--sp-6) 0;
+}
+
+/* It only holds the focus so that the keys named on its buttons work; it is not a control. */
+.start-page > main:focus {
+  outline: none;
+}
+
+.start-page h1 {
+  margin: 0 0 var(--sp-5);
+  font-size: var(--fs-display);
+  font-weight: var(--fw-medium);
+  line-height: 1.25;
+}
+
+.start-page h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: var(--fw-semibold);
+}
+
+.start-page > main > section {
+  margin-top: 44px;
+}
+
+.start-page .text-button {
+  padding-inline: 0;
+  font-size: var(--fs-base);
+}
+
+.start-note,
+.start-heading p,
+.start-continue {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+.start-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--sp-3);
+  margin-bottom: var(--sp-2);
+}
+
+.start-heading > .text-button + p,
+#start-samples-title + p {
+  margin-left: auto;
+}
+
+.start-continue {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-3);
+  margin-bottom: var(--sp-5);
+}
+
+.start-continue button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.start-new {
+  display: grid;
+  grid-template-columns: 380px minmax(0, 1fr);
+  gap: 48px;
+}
+
+.start-new > section {
+  display: flex;
+  flex-direction: column;
+}
+
+.start-new > section > h2 {
+  margin-bottom: var(--sp-2);
+}
+
+.start-part {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: var(--sp-3);
+  padding: var(--sp-5) 28px;
+  border: 1px dashed var(--color-border-input);
+  border-radius: var(--radius-md);
+}
+
+.start-part > p {
+  max-width: 100%;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.start-part .parametric-part-builder {
+  width: 100%;
+}
+
+.start-question-list label {
+  min-height: 36px;
+  display: grid;
+  grid-template-columns: auto 52px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 14px;
+  padding: 3px var(--sp-2);
+  border-top: var(--border-thin);
+  cursor: pointer;
+}
+
+.start-question-list label:last-child {
+  border-bottom: var(--border-thin);
+}
+
+.start-question-list label:hover {
+  background: var(--color-surface-hover);
+}
+
+.start-question-list input {
+  margin: 0;
+}
+
+.start-question-list label:has(:checked) > span {
+  font-weight: var(--fw-semibold);
+}
+
+.start-question-list small {
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-regular);
+}
+
+.start-question-list span small {
+  display: block;
+}
+
+.start-questions-kept {
+  min-height: var(--sp-5);
+  margin: var(--sp-1) 0 0;
+  font-size: var(--fs-sm);
+}
+
+.analysis-drawing {
+  fill: none;
+  stroke: var(--color-text-muted);
+  stroke-width: 1.4;
+}
+
+.analysis-drawing .load {
+  stroke: var(--color-load);
+}
+
+.project-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.project-table th,
+.project-table td {
+  padding: var(--sp-2) var(--sp-3) var(--sp-2) 0;
+  text-align: left;
+  font-weight: var(--fw-regular);
+  overflow-wrap: anywhere;
+}
+
+.project-table thead {
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+.project-table thead th:nth-child(1) { width: 22%; }
+.project-table thead th:nth-child(3) { width: 30%; }
+.project-table thead th:nth-child(4) { width: 170px; }
+
+.project-table td:last-child {
+  width: var(--control-h-lg);
+  padding: 0;
+}
+
+.project-table tr {
+  border-bottom: var(--border-thin);
+}
+
+.project-table tbody tr:not(:has([colspan])) {
+  cursor: pointer;
+}
+
+.project-table tbody tr:not(:has([colspan])):hover {
+  background: var(--color-surface-hover);
+}
+
+.project-table th button {
+  min-width: var(--control-h-sm);
+  min-height: var(--control-h-sm);
+  font-weight: var(--fw-semibold);
+  text-align: left;
+}
+
+.project-table tr:hover th button {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.project-table td:nth-child(4) {
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+.project-table small {
+  display: block;
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+.project-table strong {
+  font-weight: var(--fw-medium);
+}
+
+.project-table .good { color: var(--color-success); }
+.project-table .caution { color: var(--color-warning); }
+.project-table .bad { color: var(--color-error); }
+
+.project-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.project-form p {
+  margin: 0;
+}
+
+.project-form input {
+  flex: 0 1 320px;
+  min-width: 0;
+}
+
+.sample-rows {
+  container-type: inline-size;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sample-rows button {
+  width: 100%;
+  min-height: 44px;
+  display: grid;
+  grid-template-columns: 52px 110px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px var(--sp-4);
+  padding: var(--sp-15) var(--sp-2) var(--sp-15) 0;
+  text-align: left;
+  border-top: var(--border-thin);
+}
+
+.sample-rows li:last-child button {
+  border-bottom: var(--border-thin);
+}
+
+.sample-rows button:hover {
+  background: var(--color-surface-hover);
+}
+
+.sample-rows button:focus-visible {
+  outline-offset: -2px;
+}
+
+.sample-rows strong {
+  font-weight: var(--fw-semibold);
+}
+
+.sample-rows small {
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+/* A phone and the inspector: the names above, the lesson under them. */
+@container (max-width: 640px) {
+  .sample-rows button {
+    grid-template-columns: 1fr auto;
+  }
+
+  .sample-rows .analysis-drawing {
+    display: none;
+  }
+
+  .sample-rows button > span {
+    grid-area: 2 / 1 / auto / span 2;
+  }
+}
+
+.start-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--sp-2) var(--sp-4);
+  padding: var(--sp-3) 0;
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+.start-footer a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--control-h-sm);
+  color: inherit;
+  text-underline-offset: 3px;
+}
+
+.start-footer a:not(:hover, :focus-visible) {
+  text-decoration: none;
+}
+
+/* Lets the drop through to the page behind it. */
+.start-drop {
+  position: fixed;
+  inset: var(--sp-2);
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  font-size: var(--fs-xl);
+  background: color-mix(in srgb, var(--color-bg) 82%, transparent);
+  border: 2px dashed var(--color-text);
+  border-radius: var(--radius-md);
+  pointer-events: none;
+}
+
+@media (max-width: 900px) {
+  .start-new {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--sp-5);
+  }
+}
+
+@media (max-width: 640px) {
+  .start-page > main,
+  .start-footer {
+    width: calc(100% - 28px);
+  }
+
+  .start-page > main {
+    padding-top: var(--sp-4);
+  }
+
+  .start-page h1 {
+    margin-bottom: var(--sp-4);
+    font-size: 21px;
+  }
+
+  .start-page > main > section {
+    margin-top: var(--sp-6);
+  }
+
+  .start-question-list label {
+    min-height: 46px;
+    padding-inline: 0;
+  }
+
+  /* The question says it in plain words already. */
+  .start-question-list label > small {
+    display: none;
+  }
+
+  .project-table thead {
+    display: none;
+  }
+
+  .project-table tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: var(--sp-1) 0;
+  }
+
+  .project-table tbody th,
+  .project-table tbody td {
+    grid-column: 1;
+    width: auto;
+    padding: 2px var(--sp-2) 2px 0;
+  }
+
+  .project-table tbody td:last-child {
+    grid-area: 1 / 2 / span 4;
+    padding: 0;
+  }
+}
+
+@media (pointer: coarse) {
+  .start-footer a,
+  .project-table th button {
+    min-width: var(--control-h-touch);
+  }
+
+  .start-page .text-button,
+  .start-page .primary,
+  .start-page .secondary,
+  .start-footer a,
+  .project-table th button {
+    min-height: var(--control-h-touch);
+  }
+
+  .project-table .icon-button,
+  .start-bar .icon-button {
+    height: var(--control-h-touch);
+  }
+}

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type MouseEvent } from "react";
-import type { DisplayModel, Project, Study } from "@openfea/schema";
+import type { DisplayModel, Project, Study, SupportedStudyType } from "@openfea/schema";
 import type { WorkspaceInitialAction } from "./App";
 import { shouldShowStartScreen } from "./appShellState";
 import { readAutosavedThemeMode } from "./autosaveStorage";
@@ -28,7 +28,7 @@ export function WorkspaceApp({ initialAction = null }: WorkspaceAppProps) {
   if (!workspace) return <WorkspaceRestoringShell themeMode={readAutosavedThemeMode()} />;
   return (
     <WorkspaceContext value={workspace}>
-      <WorkspaceScreen />
+      <WorkspaceScreen initialAction={initialAction} />
     </WorkspaceContext>
   );
 }
@@ -70,13 +70,13 @@ function useOpenedWorkspace(initialAction: WorkspaceInitialAction | null): Works
 function runInitialAction({ projects }: Workspace, action: WorkspaceInitialAction): void {
   switch (action.type) {
     case "loadSample": return void projects.loadSample(action.sample, action.analysisType);
-    case "createProject": return void projects.create();
+    case "createProject": return void projects.create(action.file, action.analysisTypes);
     case "openProject": return void projects.openFile(action.file);
     case "openStored": return void projects.openStored(action.id);
   }
 }
 
-function WorkspaceScreen() {
+function WorkspaceScreen({ initialAction }: Pick<WorkspaceAppProps, "initialAction">) {
   const { select } = useWorkspace();
   const project = useWorkspaceState((state) => state.document.project);
   const displayModel = useWorkspaceState((state) => state.document.displayModel);
@@ -87,23 +87,27 @@ function WorkspaceScreen() {
     hasProject: Boolean(state.document.project),
     hasDisplayModel: Boolean(state.document.displayModel)
   }));
-  if (showStart || !project || !displayModel || !viewerModel) return <WorkspaceStart />;
+  if (showStart || !project || !displayModel || !viewerModel) return <WorkspaceStart questionsAtFirst={initialAction?.type === "createProject" ? initialAction.analysisTypes : undefined} />;
   return study ? <StudyWorkspace project={project} displayModel={displayModel} viewerModel={viewerModel} study={study} /> : <NoStudyWorkspace project={project} />;
 }
 
-function WorkspaceStart() {
-  const { projects, library } = useWorkspace();
+function WorkspaceStart({ questionsAtFirst }: { questionsAtFirst?: readonly SupportedStudyType[] }) {
+  const { projects, library, setTheme } = useWorkspace();
   const themeMode = useWorkspaceState((state) => state.preferences.themeMode);
   const error = useWorkspaceState((state) => state.notices.startError);
-  // "Back to start" keeps the project open; without a way back, New and Open
-  // read as the only options.
+  const reading = useWorkspaceState((state) => state.imports.startingFrom);
+  // "Back to start" keeps the project open, and this is the way back to it.
   const openProjectName = useWorkspaceState((state) => (state.document.displayModel ? state.document.project?.name : undefined));
   return (
     // display: contents scope, so the start screen takes the chosen theme's tokens too.
     <div className={`theme-scope theme-${themeMode}`}>
       <StartScreen
+        themeMode={themeMode}
+        onThemeModeChange={setTheme}
+        questionsAtFirst={openProjectName === undefined ? questionsAtFirst : undefined}
+        reading={reading}
+        onCreateProject={(file, analysisTypes) => void projects.create(file, analysisTypes)}
         onLoadSample={(sample, analysisType) => void projects.loadSample(sample, analysisType)}
-        onCreateProject={() => void projects.create()}
         onOpenProject={(file) => void projects.openFile(file)}
         onOpenStored={(id) => void projects.openStored(id)}
         library={library}

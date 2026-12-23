@@ -4,8 +4,6 @@ export interface SampleOption {
   id: SampleModelId;
   title: string;
   shortTitle: string;
-  description: string;
-  thumbnail: "bracket" | "beam" | "cantilever" | "column";
 }
 
 /** One part set up for one analysis. The setup itself is in sampleStudies.ts. */
@@ -23,30 +21,22 @@ export const SAMPLE_OPTIONS: SampleOption[] = [
   {
     id: "bracket",
     title: "Bracket Demo",
-    shortTitle: "Bracket",
-    description: "Mounting bracket with a stiffening rib.",
-    thumbnail: "bracket"
+    shortTitle: "Bracket"
   },
   {
     id: "plate",
     title: "Beam Demo",
-    shortTitle: "Beam",
-    description: "Thin plastic beam with a steel block on its free end.",
-    thumbnail: "beam"
+    shortTitle: "Beam"
   },
   {
     id: "cantilever",
     title: "Cantilever Demo",
-    shortTitle: "Cantilever",
-    description: "Square bar held at one end, the textbook bending case.",
-    thumbnail: "cantilever"
+    shortTitle: "Cantilever"
   },
   {
     id: "column",
     title: "Column Demo",
-    shortTitle: "Column",
-    description: "Thin, tall post standing on its base.",
-    thumbnail: "column"
+    shortTitle: "Column"
   }
 ];
 
@@ -93,10 +83,4 @@ export function sampleOptionFor(id: SampleModelId): SampleOption {
 export function sampleStudiesFor(analysisType: SampleAnalysisType): SampleStudyOption[] {
   return (Object.entries(SAMPLE_STUDIES[analysisType]) as Array<[SampleModelId, SampleStudyWords]>)
     .map(([id, words]) => ({ ...sampleOptionFor(id), ...words, analysisType }));
-}
-
-/** The sample of `id` for this analysis, or the one to try first when that part is not offered for it. */
-export function sampleStudyFor(id: SampleModelId, analysisType: SampleAnalysisType): SampleStudyOption {
-  const studies = sampleStudiesFor(analysisType);
-  return studies.find((option) => option.id === id) ?? studies[0]!;
 }

@@ -1,143 +1,242 @@
-import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, describe, expect, test, vi } from "vitest";
-import { SAMPLE_ANALYSIS_OPTIONS } from "./sampleAnalysisOptions";
-import { StartSamplesSection, StartScreen } from "./StartScreen";
-import type { SampleAnalysisType } from "../lib/api";
+// @vitest-environment happy-dom
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, test, vi, type MockInstance } from "vitest";
 import { advanceOfflineReadiness, resetOfflineReadinessForTests } from "../lib/offlineStatus";
+import { SAMPLE_ANALYSIS_OPTIONS } from "./sampleAnalysisOptions";
+import { StartScreen } from "./StartScreen";
 
 afterEach(() => {
+  cleanup();
   resetOfflineReadinessForTests();
+  vi.restoreAllMocks();
 });
 
-describe("StartScreen", () => {
-  test("links the Esau Engineering credit to the company website", () => {
-    const html = renderToStaticMarkup(
-      <StartScreen onLoadSample={vi.fn()} onCreateProject={vi.fn()} onOpenProject={vi.fn()} onOpenStored={vi.fn()} />
-    );
+function start(patch: Partial<Parameters<typeof StartScreen>[0]> = {}) {
+  const actions = { onThemeModeChange: vi.fn(), onLoadSample: vi.fn(), onCreateProject: vi.fn(), onOpenProject: vi.fn(), onOpenStored: vi.fn() };
+  const page = (next: typeof patch) => (
+    <StartScreen
+      themeMode="dark"
+      {...actions}
+      library={{ list: () => Promise.resolve([]), rename: () => Promise.resolve(), remove: () => Promise.resolve() }}
+      files={{ list: () => Promise.resolve([]), remove: () => Promise.resolve() }}
+      {...next}
+    />
+  );
+  const { rerender } = render(page(patch));
+  return { ...actions, update: (next: typeof patch) => rerender(page(next)) };
+}
 
-    expect(html).toContain('href="https://esauengineering.com/"');
-    expect(html).toContain("Built by Esau Engineering");
-    expect(html).toContain('href="https://github.com/esaueng/OpenFEA"');
+const part = new File(["ISO-10303-21;"], "Arm.STEP");
+const projectFile = new File(["{}"], "arm.openfea.json");
+const question = (name: RegExp) => screen.getByRole<HTMLInputElement>("checkbox", { name });
+const drop = (...files: File[]) => fireEvent.drop(screen.getByRole("contentinfo"), { dataTransfer: { types: ["Files"], files } });
+const alertText = () => screen.getByRole("alert").textContent;
+
+describe("the part", () => {
+  test("starts a project with a study for each ticked question, in the order of the list", () => {
+    const { onCreateProject } = start();
+    fireEvent.click(question(/How warm/));
+    fireEvent.click(question(/At which frequencies/));
+    fireEvent.change(screen.getByLabelText("Part file"), { target: { files: [part] } });
+    expect(onCreateProject).toHaveBeenCalledExactlyOnceWith(part, ["static_stress", "modal_analysis", "steady_state_thermal"]);
+  });
+
+  test("counts wherever it is dropped, and a project file opens its project", () => {
+    const { onCreateProject, onOpenProject } = start();
+    drop(part);
+    expect(onCreateProject).toHaveBeenCalledExactlyOnceWith(part, ["static_stress"]);
+    drop(projectFile);
+    expect(onOpenProject).toHaveBeenCalledExactlyOnceWith(projectFile);
+    fireEvent.change(screen.getByLabelText("Part file"), { target: { files: [projectFile] } });
+    expect(onOpenProject).toHaveBeenCalledTimes(2);
+  });
+
+  test("a file it cannot read is refused with what it does read, and so are two at once", () => {
+    const { onCreateProject, onOpenProject } = start();
+    drop(new File(["x"], "arm.sldprt"));
+    expect(alertText()).toBe("arm.sldprt is neither a part nor a project. A part is a STEP, STP, STL, or OBJ file, a project is an .openfea.json file. Only STEP (or STP) files can be simulated; STL and OBJ files can only be viewed.");
+    drop(part, projectFile);
+    expect(alertText()).toBe("These are 2 files. Open one part or one project at a time.");
+    expect(onCreateProject).not.toHaveBeenCalled();
+    expect(onOpenProject).not.toHaveBeenCalled();
+    drop(part);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  test("a drag of a file shows that the page takes it, a drag of text does not", () => {
+    start();
+    const page = screen.getByRole("contentinfo");
+    const target = "Drop a STEP file or a project file";
+    expect(fireEvent.dragOver(page, { dataTransfer: { types: ["text/plain"] } })).toBe(true);
+    expect(screen.queryByText(target)).toBeNull();
+    // Without this the browser would leave the app to show the file.
+    expect(fireEvent.dragOver(page, { dataTransfer: { types: ["Files"] } })).toBe(false);
+    expect(screen.getByText(target)).toBeTruthy();
+    fireEvent.dragLeave(page.parentElement!);
+    expect(screen.queryByText(target)).toBeNull();
+  });
+
+  test("can be built from sizes on the page and goes the same way", async () => {
+    const { onCreateProject } = start();
+    const build = screen.getByRole("button", { name: "Build a simple part from sizes" });
+    expect(build.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(build);
+    fireEvent.click(question(/At which frequencies/));
+    const use = await screen.findByRole("button", { name: "Use this part" }, { timeout: 15_000 });
+    // One filled button at a time.
+    expect(screen.getByRole("button", { name: "Choose a STEP file" }).className).toBe("secondary");
+    fireEvent.click(use);
+    expect(onCreateProject).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ name: expect.stringMatching(/\.step$/) }), ["static_stress", "modal_analysis"]);
+  }, 20_000);
+
+  test("says what is being read, and a later failure takes the place of an earlier word", () => {
+    const { update } = start();
+    drop(new File(["x"], "notes.txt"));
+    update({ reading: "Arm.STEP", opening: true });
+    expect(screen.getByText("Reading Arm.STEP…").getAttribute("role")).toBe("status");
+    expect(screen.getByText("Opening the workspace…").getAttribute("role")).toBe("status");
+    update({ error: "The STEP file contains invalid geometry." });
+    expect(alertText()).toBe("The STEP file contains invalid geometry.");
+  });
+});
+
+describe("the questions", () => {
+  test("are the six analyses by what they answer, the first ticked", () => {
+    start();
+    const rows = within(screen.getByRole("group", { name: "2. Your questions" })).getAllByRole<HTMLInputElement>("checkbox");
+    expect(rows.map((row) => row.checked)).toEqual([true, false, false, false, false, false]);
+    for (const [index, { name, question: words }] of SAMPLE_ANALYSIS_OPTIONS.entries()) {
+      const text = rows[index]!.closest("label")!.textContent!;
+      expect(text.startsWith(words) && text.endsWith(name), text).toBe(true);
+    }
+    expect(rows[0]!.closest("label")!.textContent).toContain("also: parts that slide or lift off, material that yields");
+  });
+
+  test("the last one stays ticked, and that is said", () => {
+    start();
+    fireEvent.click(question(/Does it hold/));
+    expect(question(/Does it hold/).checked).toBe(true);
+    expect(screen.getByText("One question stays ticked. Tick another one first.")).toBeTruthy();
+    fireEvent.click(question(/slender part/));
+    fireEvent.click(question(/Does it hold/));
+    expect(question(/Does it hold/).checked).toBe(false);
+    expect(screen.queryByText(/stays ticked/)).toBeNull();
+  });
+});
+
+describe("the samples", () => {
+  test("every part is offered for every analysis it teaches something about, whatever is ticked, and opens with one click", () => {
+    const { onLoadSample } = start();
+    const rows = within(screen.getByRole("region", { name: "Samples" })).getAllByRole("button");
+    expect(rows.map((row) => row.getAttribute("aria-label"))).toEqual([
+      "Bracket, Static stress", "Beam, Static stress", "Cantilever, Static stress",
+      "Column, Buckling",
+      "Bracket, Modal", "Cantilever, Modal",
+      "Cantilever, Frequency response", "Bracket, Frequency response",
+      "Column, Dynamic", "Cantilever, Dynamic",
+      "Bracket, Thermal", "Cantilever, Thermal"
+    ]);
+    fireEvent.click(rows[1]!);
+    fireEvent.click(rows[3]!);
+    expect(onLoadSample.mock.calls).toEqual([["plate", "static_stress"], ["column", "linear_buckling"]]);
+    expect(document.getElementById(rows[3]!.getAttribute("aria-describedby")!)!.textContent).toBe("A slender post folds sideways long before its material is overstressed. Base held, 4,000 N down on the top.");
+  });
+});
+
+describe("the project that is still open", () => {
+  test("comes first and takes the one filled button", () => {
+    const onContinue = vi.fn();
+    start({ continueProject: { name: "Bracket Demo", onContinue } });
+    const [first] = within(screen.getByRole("main")).getAllByRole("button");
+    expect(first!.textContent).toBe("Continue Bracket Demo");
+    expect(document.querySelectorAll(".primary")).toHaveLength(1);
+    fireEvent.click(first!);
+    expect(onContinue).toHaveBeenCalledOnce();
+  });
+});
+
+test("the light theme is a switch in the bar", () => {
+  const { onThemeModeChange, update } = start();
+  const light = within(screen.getByRole("banner")).getByRole("button", { name: "Light theme" });
+  expect(light.getAttribute("aria-pressed")).toBe("false");
+  fireEvent.click(light);
+  expect(onThemeModeChange).toHaveBeenLastCalledWith("light");
+  update({ themeMode: "light" });
+  expect(light.getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(light);
+  expect(onThemeModeChange).toHaveBeenLastCalledWith("dark");
+});
+
+describe("the keys", () => {
+  const press = (key: string, options: object = {}) => fireEvent.keyDown(document.activeElement!, { key, ...options });
+  let chooser: MockInstance<HTMLInputElement["click"]>;
+  const chosen = () => chooser.mock.contexts.map((input) => (input as HTMLInputElement).getAttribute("aria-label"));
+  beforeEach(() => { chooser = vi.spyOn(HTMLInputElement.prototype, "click").mockImplementation(() => undefined); });
+
+  test("work before anything is clicked, and Enter alone does nothing", () => {
+    const { onLoadSample } = start();
+    press("n");
+    press("O");
+    expect(chosen()).toEqual(["Part file", "Project file"]);
+    press("Enter");
+    press("n", { ctrlKey: true });
+    expect(chooser).toHaveBeenCalledTimes(2);
+    expect(onLoadSample).not.toHaveBeenCalled();
+  });
+
+  test("Enter goes on with a project that is still open, and a key held down from the page before does nothing", () => {
+    const onContinue = vi.fn();
+    start({ continueProject: { name: "Bracket", onContinue } });
+    press("Enter", { repeat: true });
+    expect(onContinue).not.toHaveBeenCalled();
+    press("Enter");
+    expect(onContinue).toHaveBeenCalledOnce();
+  });
+
+  // WCAG 2.1.4: a single key must not act on someone who is using a control.
+  test("do nothing while a control has the focus", () => {
+    const onContinue = vi.fn();
+    start({ continueProject: { name: "Bracket", onContinue } });
+    screen.getByRole("button", { name: "Choose a STEP file" }).focus();
+    for (const key of ["n", "o", "Enter"]) press(key);
+    expect(chooser).not.toHaveBeenCalled();
+    expect(onContinue).not.toHaveBeenCalled();
+  });
+});
+
+describe("the footer", () => {
+  const footer = () => screen.getByRole("contentinfo").textContent;
+
+  test("links the credits and the source", () => {
+    start();
+    const links = within(screen.getByRole("contentinfo")).getAllByRole<HTMLAnchorElement>("link");
+    expect(links.map((link) => link.getAttribute("href"))).toEqual(["https://esauengineering.com/", "https://ko-fi.com/esau", "https://github.com/esaueng/OpenFEA"]);
+    expect(links[0]!.textContent).toBe("Built by Esau Engineering");
     // Same casing as the workspace status bar's GitHub link.
-    expect(html).toContain(">GitHub</a>");
-    // Ko-fi moved here from the workspace status bar (plan 035 increment 6), beside GitHub.
-    expect(html).toContain('href="https://ko-fi.com/esau"');
-    expect(html.indexOf('href="https://ko-fi.com/esau"')).toBeLessThan(html.indexOf('href="https://github.com/esaueng/OpenFEA"'));
-    expect(html).toContain('class="start-footer-links"');
-    expect(html).toContain("Runs locally in your browser");
-    expect(html).not.toContain("v0.1.0-mvp");
-    expect(html).not.toContain("local mode");
+    expect(links[2]!.textContent).toBe("GitHub");
   });
 
   test("claims nothing about offline readiness before the service worker reports it", () => {
-    const html = renderToStaticMarkup(
-      <StartScreen onLoadSample={vi.fn()} onCreateProject={vi.fn()} onOpenProject={vi.fn()} onOpenStored={vi.fn()} />
-    );
-
-    expect(html).toContain("Runs locally");
-    expect(html).not.toContain("Offline-ready");
-    expect(html).not.toContain("Preparing offline assets");
+    start();
+    expect(footer()).toContain("Runs locally in your browser");
+    expect(footer()).not.toMatch(/offline/i);
   });
 
-  test("shows the caching progress, then Offline-ready, as text in the footer", () => {
-    advanceOfflineReadiness("preparing");
-    const preparing = renderToStaticMarkup(
-      <StartScreen onLoadSample={vi.fn()} onCreateProject={vi.fn()} onOpenProject={vi.fn()} onOpenStored={vi.fn()} />
-    );
-    expect(preparing).toContain("Preparing offline assets…");
-    expect(preparing).not.toContain("Offline-ready");
-
-    advanceOfflineReadiness("ready");
-    const ready = renderToStaticMarkup(
-      <StartScreen onLoadSample={vi.fn()} onCreateProject={vi.fn()} onOpenProject={vi.fn()} onOpenStored={vi.fn()} />
-    );
-    expect(ready).toContain("Offline-ready");
-    expect(ready).not.toContain("Preparing offline assets");
+  test("shows the caching progress, then Offline-ready, as text", () => {
+    start();
+    act(() => advanceOfflineReadiness("preparing"));
+    expect(footer()).toContain("Preparing offline assets…");
+    expect(footer()).not.toContain("Offline-ready");
+    act(() => advanceOfflineReadiness("ready"));
     // A11y: the state is conveyed as text (role=status), never color-only.
-    expect(ready).toContain('role="status"');
+    expect(screen.getByText(/Offline-ready/).getAttribute("role")).toBe("status");
+    expect(footer()).not.toContain("Preparing offline assets");
   });
 
   test("says nothing misleading when the service worker is unsupported or failed", () => {
-    advanceOfflineReadiness("unsupported");
-    const html = renderToStaticMarkup(
-      <StartScreen onLoadSample={vi.fn()} onCreateProject={vi.fn()} onOpenProject={vi.fn()} onOpenStored={vi.fn()} />
-    );
-    expect(html).toContain("Runs locally");
-    expect(html).not.toContain("Offline");
-  });
-
-  test("leads with the Guided header, three action cards and an inline sample gallery (plan 035, 5)", () => {
-    const html = renderToStaticMarkup(
-      <StartScreen onLoadSample={vi.fn()} onCreateProject={vi.fn()} onOpenProject={vi.fn()} onOpenStored={vi.fn()} />
-    );
-
-    expect(html).toContain("Check a part before you make it");
-    expect(html).toContain("your files stay on this device");
-    expect(html).toMatch(/<button class="start-action primary sample-action"[^>]*><span><strong>Try a sample<\/strong>/);
-    expect(html).toContain("<strong>New study</strong>");
-    expect(html).toContain("<strong>Open a project file</strong>");
-    expect(html).toContain("<kbd>N</kbd>");
-    expect(html).toContain("<kbd>O</kbd>");
-    // The second "sample menu" page is gone: the gallery is on the first screen.
-    expect(html).not.toContain("Open sample menu");
-    expect(html).not.toContain("Load sample project");
-    expect(html).toContain("Bracket Demo");
-    expect(html).toContain("Beam Demo");
-    expect(html).toContain("Cantilever Demo");
-    expect(html).toContain("Static stress");
-    expect(html).toContain("<small>Bracket · static stress</small>");
-    expect(html).not.toContain("start-tagline");
-  });
-});
-
-describe("StartSamplesSection", () => {
-  test("lists every analysis with the question it answers, and one-click sample cards", () => {
-    const html = renderToStaticMarkup(
-      <StartSamplesSection analysisType="modal_analysis" onSelectAnalysisType={vi.fn()} onLoadSample={vi.fn()} />
-    );
-
-    expect(html).toContain(">Samples</h2>");
-    expect(html).toContain('role="group" aria-label="Analysis type"');
-    for (const option of SAMPLE_ANALYSIS_OPTIONS) expect(html).toContain(`<strong>${option.name}</strong><small>${option.question}</small>`);
-    expect(html.match(/<button type="button" aria-pressed=/g)).toHaveLength(6);
-    expect(html).toMatch(/aria-pressed="true"><strong>Modal</);
-    expect(html).toContain('aria-label="Open Bracket Demo sample"');
-    expect(html).toContain('aria-label="Open Cantilever Demo sample"');
-    // Cards open, they do not select, so they carry no pressed state.
-    expect(html).not.toMatch(/sample-option-card[^>]*aria-pressed/);
-    expect(html).toContain("6 natural modes");
-  });
-
-  test("offers only the parts that teach something about the chosen analysis", () => {
-    const cards = (analysisType: SampleAnalysisType) => [...renderToStaticMarkup(
-      <StartSamplesSection analysisType={analysisType} onSelectAnalysisType={vi.fn()} onLoadSample={vi.fn()} />
-    ).matchAll(/aria-label="Open (\w+) Demo sample"/g)].map((match) => match[1]);
-
-    expect(cards("static_stress")).toEqual(["Bracket", "Beam", "Cantilever"]);
-    expect(cards("linear_buckling")).toEqual(["Column"]);
-    expect(cards("modal_analysis")).toEqual(["Bracket", "Cantilever"]);
-    expect(cards("harmonic_response")).toEqual(["Cantilever", "Bracket"]);
-    expect(cards("dynamic_structural")).toEqual(["Column", "Cantilever"]);
-    expect(cards("steady_state_thermal")).toEqual(["Bracket", "Cantilever"]);
-  });
-});
-
-describe("start screen busy and continue states (2026-09 review D23)", () => {
-  test("reads as busy while the workspace chunk loads", () => {
-    const html = renderToStaticMarkup(<StartScreen busy onLoadSample={vi.fn()} onCreateProject={vi.fn()} onOpenProject={vi.fn()} onOpenStored={vi.fn()} />);
-    expect(html).toContain("Opening the workspace…");
-    expect(html).toContain('aria-busy="true"');
-    expect(html).toMatch(/<button class="start-action secondary" type="button" disabled=""[^>]*><span><strong>New study<\/strong>/);
-    expect(html).toMatch(/aria-label="Open Bracket Demo sample"/);
-    expect(html).toMatch(/<button class="sample-option-card[^"]*" type="button" disabled=""/);
-  });
-
-  test("offers to continue the project still held after Back to start", () => {
-    const html = renderToStaticMarkup(<StartScreen continueProject={{ name: "Bracket Demo", onContinue: vi.fn() }} onLoadSample={vi.fn()} onCreateProject={vi.fn()} onOpenProject={vi.fn()} onOpenStored={vi.fn()} />);
-    expect(html).toContain("Continue Bracket Demo");
-    expect(html).toContain("This project is still open");
-    // Continue takes the one primary fill; Try a sample steps down.
-    expect(html).toMatch(/<button class="start-action secondary sample-action"[^>]*><span><strong>Try a sample/);
-    expect(renderToStaticMarkup(<StartScreen onLoadSample={vi.fn()} onCreateProject={vi.fn()} onOpenProject={vi.fn()} onOpenStored={vi.fn()} />)).not.toContain("Continue ");
+    act(() => advanceOfflineReadiness("unsupported"));
+    start();
+    expect(footer()).toContain("Runs locally");
+    expect(footer()).not.toMatch(/offline/i);
   });
 });

@@ -22,80 +22,31 @@ img {
   background: var(--color-bg);
 }
 
-/* `height`, not `min-height`: under min-height the box grows to its content, so
-   scrollHeight === clientHeight and the `overflow: auto` below never engages —
-   and html/body are `overflow: hidden`, so nothing else can scroll it either.
-   At 1280x600 (a 1920x900 window at 150% zoom) that put the sample menu's Load
-   button permanently off-screen. Constraining the height is only half the fix:
-   plain `center` then overflows equally in both directions and clips the
-   masthead above the scroll origin, so centring has to yield to `safe`, which
-   falls back to start-alignment exactly when the content no longer fits. The
-   unprefixed `center` stays as the fallback for engines without `safe`. */
-.start-screen {
-  position: relative;
-  height: 100%;
-  min-height: 0;
-  display: flex;
-  align-items: center;
-  align-items: safe center;
-  justify-content: center;
-  overflow: auto;
-  background: var(--color-bg);
-  color: var(--color-text);
-  padding: var(--sp-5);
-}
-
 /* Carries a theme class to a screen rendered outside .app-shell (the start screen)
    without adding a box: custom properties still inherit through display: contents. */
 .theme-scope {
   display: contents;
 }
 
-/* It only holds the focus so that the keys named on its buttons work; it is not a control. */
-.start-screen:focus {
-  outline: none;
-}
-
-.start-brand {
+.app-not-found {
+  min-height: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
-  text-align: center;
+  justify-content: center;
+  gap: var(--sp-4);
+  padding: var(--sp-5);
 }
 
-.app-not-found-code {
-  margin: 0 0 var(--sp-2);
+.app-not-found p {
+  margin: 0;
   color: var(--color-text-muted);
-  font-family: var(--font-mono);
-  font-size: var(--fs-lg);
-  font-weight: var(--fw-semibold);
 }
 
-.app-not-found-copy {
-  margin: var(--sp-3) 0 var(--sp-5);
-  color: var(--color-text-muted);
-  font-size: var(--fs-sm);
-  line-height: var(--lh-loose);
-  text-align: center;
-}
-
-.app-not-found-home {
-  max-width: 260px;
-  text-decoration: none;
-}
-
-.start-mark {
-  width: 48px;
-  height: 48px;
-  margin-bottom: var(--sp-4);
-}
-
-.start-brand h1 {
+.app-not-found h1 {
   margin: 0;
   font-size: var(--fs-display);
   font-weight: var(--fw-medium);
-  line-height: 1;
-  letter-spacing: 0;
 }
 
 /* One eyebrow. This recipe was retyped across twelve rules; each of them still owns its
@@ -108,490 +59,6 @@ img {
   font-size: var(--fs-mini);
   letter-spacing: var(--ls-eyebrow);
   text-transform: uppercase;
-}
-
-.start-actions {
-  display: grid;
-  gap: var(--sp-3);
-}
-
-.recent-projects {
-  width: 100%;
-  color: var(--color-text-muted);
-}
-
-.recent-projects-header,
-.recent-projects li {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-}
-
-.recent-projects-header {
-  justify-content: space-between;
-}
-
-.recent-projects h2 {
-  margin: 0;
-}
-
-.recent-projects ul {
-  display: grid;
-  margin: 0;
-  padding: 0 var(--sp-3);
-  list-style: none;
-  background: var(--color-surface);
-  border: var(--border-thin);
-  border-radius: var(--radius-md);
-}
-
-.recent-projects li {
-  padding: var(--sp-25) 0;
-  border-top: var(--border-thin);
-}
-
-.recent-projects li > span,
-.recent-project-delete > span {
-  min-width: 0;
-  flex: 1;
-}
-
-.recent-projects strong,
-.recent-projects small {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.recent-projects strong {
-  color: var(--color-text);
-  font-size: var(--fs-sm);
-  font-weight: var(--fw-medium);
-}
-
-.recent-projects small {
-  margin-top: 2px;
-  color: var(--color-text-subtle);
-  font-size: var(--fs-mini);
-}
-
-.recent-projects button {
-  flex: 0 0 auto;
-  padding: var(--sp-1) 7px;
-  color: var(--color-text-muted);
-  background: transparent;
-  border: var(--border-thin);
-  border-radius: var(--radius-sm);
-  font-size: var(--fs-mini);
-}
-
-.recent-projects button:hover,
-.recent-projects button:focus-visible {
-  color: var(--color-text);
-  border-color: var(--color-border-strong);
-}
-
-.recent-project-rename,
-.recent-project-delete {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: var(--sp-2);
-}
-
-.recent-project-rename input {
-  min-width: 0;
-  flex: 1;
-}
-
-.start-inline-error {
-  margin: 0;
-  color: var(--color-error);
-  font-size: var(--fs-sm);
-  line-height: var(--lh-loose);
-  text-align: center;
-}
-
-/* Plan 035, increment 5: one column — header, three action cards, the inline
-   sample gallery, Recent and the footer. The column scrolls inside .start-screen. */
-.start-column {
-  position: relative;
-  z-index: 1;
-  width: min(880px, 100%);
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-6);
-}
-
-.start-lede {
-  max-width: 46ch;
-  margin: var(--sp-3) 0 0;
-  color: var(--color-text-muted);
-  font-size: var(--fs-lg);
-  line-height: var(--lh-loose);
-}
-
-.start-action-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--sp-3);
-}
-
-.start-action-grid .start-action {
-  align-items: flex-start;
-}
-
-.start-action strong {
-  font-size: var(--fs-md);
-}
-
-/* The label takes the free width, so it stays left-aligned when the phone tier
-   centres .primary/.secondary content and hides the shortcut. */
-.start-action > span:first-child {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-/* Sentence-case section labels, not mono eyebrows (plan 035 deviation table). */
-.start-section-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-3);
-  margin-bottom: var(--sp-3);
-}
-
-.start-section-header h2 {
-  margin: 0;
-  color: var(--color-text);
-  font-size: var(--fs-md);
-  font-weight: var(--fw-medium);
-}
-
-.recent-projects li:first-child {
-  border-top: 0;
-}
-
-.recent-projects-empty {
-  margin: 0;
-  padding: var(--sp-4);
-  color: var(--color-text-subtle);
-  font-size: var(--fs-sm);
-  text-align: center;
-  border: 1px dashed var(--color-border-strong);
-  border-radius: var(--radius-md);
-}
-
-.start-action {
-  width: 100%;
-  min-height: var(--control-h-xl);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-3);
-  padding: var(--sp-3) var(--sp-4);
-  border-radius: var(--radius-md);
-  border: var(--border-thin);
-  text-align: left;
-  transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
-}
-
-.start-action.primary {
-  color: var(--color-on-action);
-  background: var(--color-action);
-  border-color: var(--color-action);
-}
-
-.start-action.secondary {
-  color: var(--color-text);
-  background: var(--color-surface);
-}
-
-.start-action:hover {
-  background: var(--color-surface-hover);
-  border-color: var(--color-border-strong);
-}
-
-.start-action.primary:hover {
-  background: var(--color-action-hover);
-}
-
-.start-action strong,
-.start-action small {
-  display: block;
-  font-weight: var(--fw-medium);
-}
-
-.start-action small {
-  margin-top: var(--sp-1);
-  color: inherit;
-  font-size: var(--fs-sm);
-  line-height: var(--lh-snug);
-}
-
-.start-action > span:last-child {
-  transition: transform var(--dur-fast) var(--ease-out);
-}
-
-.start-action:hover > span:last-child {
-  transform: translateX(3px);
-}
-
-.start-action kbd {
-  min-width: 40px;
-  color: var(--color-text-subtle);
-  font-family: var(--font-mono);
-  font-size: var(--fs-xs);
-  text-align: right;
-}
-
-.sample-option-grid {
-  display: grid;
-  gap: var(--sp-25);
-}
-
-.panel-sample-grid {
-  grid-template-columns: 1fr;
-}
-
-.sample-option-card {
-  min-width: 0;
-  min-height: 178px;
-  display: grid;
-  grid-template-rows: 82px auto auto;
-  gap: 9px;
-  padding: var(--sp-25);
-  color: var(--color-text);
-  text-align: left;
-  background: var(--color-surface);
-  border: var(--border-thin);
-  border-radius: var(--radius-md);
-  transition:
-    transform var(--dur-fast) var(--ease-out),
-    background var(--dur-fast) var(--ease-out),
-    border-color var(--dur-fast) var(--ease-out),
-    box-shadow var(--dur-fast) var(--ease-out);
-}
-
-.sample-option-card:hover,
-.sample-option-card:focus-visible {
-  transform: translateY(-1px);
-  background: var(--color-surface-hover);
-  border-color: var(--color-border-strong);
-}
-
-.sample-option-card.selected {
-  background: var(--color-selected);
-  border-color: var(--color-text);
-  box-shadow: inset 0 0 0 1px var(--color-text);
-}
-
-.sample-option-card.compact {
-  min-height: 118px;
-  grid-template-columns: 94px minmax(0, 1fr);
-  grid-template-rows: auto auto;
-  align-items: center;
-  gap: var(--sp-2) var(--sp-25);
-}
-
-.sample-option-card.compact .sample-thumbnail {
-  grid-row: 1 / span 2;
-  height: 78px;
-}
-
-.sample-option-card.compact .sample-option-copy {
-  align-self: end;
-}
-
-.sample-option-card.compact .sample-option-copy small {
-  display: none;
-}
-
-.sample-option-card.compact .sample-option-meta {
-  align-self: start;
-}
-
-.sample-thumbnail {
-  position: relative;
-  height: 82px;
-  overflow: hidden;
-  background: var(--color-viewport-bg);
-  border: var(--border-thin);
-  border-radius: var(--radius-sm);
-
-  /* Shading for the sample art. Kept local to the thumbnail rather than in tokens.css:
-     these are presentation values for one drawing, not tokens the rest of the app uses. */
-  --sample-top-a: #d8dcdf;
-  --sample-top-b: #9aa2aa;
-  --sample-side-a: #a7aeb5;
-  --sample-side-b: #646c74;
-  --sample-end-a: #7d868f;
-  --sample-end-b: #4a5157;
-  --sample-pay-top-a: color-mix(in srgb, var(--color-load) 78%, #fff);
-  --sample-pay-top-b: var(--color-load);
-  --sample-pay-side-a: var(--color-load);
-  --sample-pay-side-b: color-mix(in srgb, var(--color-load) 66%, #000);
-  --sample-pay-end-a: color-mix(in srgb, var(--color-load) 80%, #000);
-  --sample-pay-end-b: color-mix(in srgb, var(--color-load) 50%, #000);
-  --sample-edge: color-mix(in srgb, var(--color-text) 30%, transparent);
-}
-
-.sample-thumbnail img,
-.sample-thumbnail svg {
-  width: 100%;
-  height: 100%;
-}
-
-.sample-face {
-  stroke: var(--sample-edge);
-  stroke-width: 1;
-  stroke-linejoin: round;
-}
-
-.sample-fixed-face {
-  fill: color-mix(in srgb, var(--color-text) 16%, transparent);
-  stroke: color-mix(in srgb, var(--color-text) 62%, transparent);
-  stroke-width: 1;
-  stroke-linejoin: round;
-}
-
-.sample-hatch path {
-  fill: none;
-  stroke: color-mix(in srgb, var(--color-text) 62%, transparent);
-  stroke-width: 1.2;
-  stroke-linecap: round;
-}
-
-/* The bracket's fixed support is its base underside, so it reads as a fixture
-   run along the bottom edges rather than rings on the bolt holes. */
-.sample-ground path {
-  fill: none;
-  stroke: color-mix(in srgb, var(--color-text) 70%, transparent);
-  stroke-width: 1;
-  stroke-linecap: round;
-}
-
-.sample-ground .sample-ground-edge {
-  stroke: var(--color-text);
-  stroke-width: 1.6;
-  stroke-linejoin: round;
-}
-
-.sample-load line {
-  stroke: var(--color-load);
-  stroke-width: 3.2;
-  stroke-linecap: round;
-}
-
-.sample-load path {
-  fill: var(--color-load);
-}
-
-/* Steady-state thermal takes a heat flux and a reference temperature, not a
-   force — so it gets a source and a sink glyph rather than a load arrow. */
-.sample-heat path {
-  fill: none;
-  stroke: var(--color-load);
-  stroke-width: 1.8;
-  stroke-linecap: round;
-}
-
-.sample-cold path {
-  fill: none;
-  stroke: var(--color-ramp-1);
-  stroke-width: 1.8;
-  stroke-linecap: round;
-}
-
-.sample-ghost {
-  fill: color-mix(in srgb, var(--color-text) 6%, transparent);
-  stroke: var(--color-text-subtle);
-  stroke-width: 1;
-  stroke-linejoin: round;
-  stroke-dasharray: 3 2.5;
-}
-
-.sample-option-copy,
-.sample-option-copy strong,
-.sample-option-copy small,
-.sample-option-meta {
-  display: block;
-  min-width: 0;
-}
-
-.sample-option-copy strong {
-  color: var(--color-text);
-  font-size: var(--fs-sm);
-  font-weight: var(--fw-medium);
-  line-height: 1.2;
-}
-
-.sample-option-copy small {
-  margin-top: 3px;
-  color: var(--color-text-muted);
-  font-size: var(--fs-xs);
-  line-height: var(--lh-tight);
-}
-
-.sample-option-meta {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 3px;
-  color: var(--color-text-subtle);
-  font-size: var(--fs-xs);
-  line-height: 1.25;
-}
-
-.start-credit {
-  color: var(--color-text-muted);
-  text-decoration: none;
-  text-underline-offset: 3px;
-  transition: color var(--dur-fast) var(--ease-out);
-}
-
-.start-credit:hover,
-.start-credit:focus-visible {
-  color: var(--color-text);
-  text-decoration: underline;
-}
-
-.start-footer {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--sp-2) var(--sp-4);
-  padding-top: var(--sp-4);
-  color: var(--color-text-subtle);
-  border-top: var(--border-thin);
-  font-family: var(--font-mono);
-  font-size: var(--fs-mini);
-  line-height: 1;
-}
-
-.local-runtime {
-  color: inherit;
-}
-
-.start-footer > * {
-  color: inherit;
-  font: inherit;
-  line-height: inherit;
-}
-
-.start-footer a {
-  color: inherit;
-  text-decoration: none;
-  text-decoration-color: currentColor;
-  text-underline-offset: 3px;
-}
-
-.start-footer a:hover,
-.start-footer a:focus-visible {
-  color: var(--color-text);
-  text-decoration: underline;
 }
 
 .workflow-modal-backdrop {
@@ -1567,9 +1034,7 @@ img {
 }
 
 .donate-link:hover,
-.donate-link:focus-visible,
-.start-footer a.donate-link:hover,
-.start-footer a.donate-link:focus-visible {
+.donate-link:focus-visible {
   color: var(--color-text);
   text-decoration: none;
 }
@@ -3512,7 +2977,10 @@ button:disabled,
 }
 
 .button-grid {
-  grid-template-columns: 1fr;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin-top: var(--sp-3);
 }
 
 .orientation-controls {
@@ -3755,6 +3223,35 @@ button:disabled,
   margin-top: 0;
   padding-top: 0;
   border-top: 0;
+}
+
+/* The size leads the part's facts, because a wrong unit shows there first. */
+.summary-box.part-facts {
+  margin: 0 0 var(--gap-block);
+}
+
+.orientation-controls + .panel-copy {
+  margin-top: var(--sp-2);
+}
+
+.part-size {
+  display: grid;
+  gap: 2px;
+  margin-bottom: var(--sp-2);
+}
+
+.part-size strong {
+  color: var(--color-text);
+  font-family: var(--font-mono);
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-medium);
+  overflow-wrap: anywhere;
+}
+
+.part-size small {
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-snug);
 }
 
 .parametric-part-summary {
@@ -5059,26 +4556,6 @@ button:disabled,
   .shortcut-list {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-
-  .start-action-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .start-action-grid .start-action {
-    align-items: center;
-  }
-
-  .sample-option-card:not(.compact) {
-    min-height: 0;
-    grid-template-columns: 112px minmax(0, 1fr);
-    grid-template-rows: auto auto;
-    align-items: center;
-  }
-
-  .sample-option-card:not(.compact) .sample-thumbnail {
-    grid-row: 1 / span 2;
-    height: 72px;
-  }
 }
 
 @media (max-width: 640px) {
@@ -5105,11 +4582,6 @@ button:disabled,
      two lines. One column, full width, keeps each figure on one line. */
   .result-headline {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  /* The mug alone still reads as the donate action on a phone-width start footer. */
-  .coffee-label {
-    display: none;
   }
 
   /* Below this width the tab controls plus the status word no longer fit the strip.
@@ -5179,25 +4651,6 @@ button:disabled,
     display: none;
   }
 
-  .start-action kbd {
-    display: none;
-  }
-
-  .start-screen {
-    padding: var(--sp-5) var(--sp-4);
-    overflow: auto;
-  }
-
-  .start-column {
-    gap: var(--sp-5);
-  }
-
-  .start-footer {
-    flex-direction: column;
-    align-items: center;
-    line-height: var(--lh-loose);
-  }
-
   .breadcrumb-chip {
     max-width: 130px;
   }
@@ -5222,11 +4675,9 @@ button:disabled,
     grid-template-columns: minmax(0, 1fr) auto;
   }
 
-  /* Touch targets: the top bar, start screen and sample menu controls ran 24-34px tall
-     on a phone. 40px is the floor here; desktop keeps its compact sizes. */
+  /* Touch targets: 40px is the floor here; desktop keeps its compact sizes. */
   .topbar-action,
-  .storage-status-button,
-  .start-action {
+  .storage-status-button {
     min-height: var(--control-h-touch);
   }
 
@@ -5844,24 +5295,6 @@ button:disabled,
 
 .named-selection-rename input {
   flex: 1 1 160px;
-}
-
-/* 2026-09 review D23: the start screen shows the workspace loading. */
-.start-busy {
-  margin: 0 0 var(--sp-2);
-  font-size: var(--fs-sm);
-  color: var(--color-text-muted);
-  text-align: center;
-}
-
-.start-actions[aria-busy="true"] .start-action {
-  opacity: 0.6;
-  cursor: progress;
-}
-
-/* The Continue action takes the primary slot, so Try a sample turns secondary; its subtitle needs readable ink there. */
-.start-action.secondary small {
-  color: var(--color-text-muted);
 }
 
 /* 2026-09 review F11: frame stepping beside Play. */

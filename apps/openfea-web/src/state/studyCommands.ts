@@ -1,5 +1,6 @@
-import type { Project, Study, SupportedStudyType } from "@openfea/schema";
+import type { DisplayModel, Project, Study, SupportedStudyType } from "@openfea/schema";
 import { createStudy, STUDY_TYPES } from "@openfea/study-core";
+import { createLocalStudy } from "../localProjectFactory";
 import { meshSettingsWithoutMesh } from "../meshLocalSizing";
 import { loadsFor, supportsFor } from "../studyTypeSwitch";
 import { commitProject, type DocumentState } from "./projectDocument";
@@ -19,6 +20,11 @@ export function uniqueStudyName(project: Pick<Project, "studies">, base: string,
     const candidate = `${base} ${index}`;
     if (!taken.has(candidate.toLowerCase())) return candidate;
   }
+}
+
+/** An empty study of `type`, under a name the project does not have yet. */
+export function newStudy(type: SupportedStudyType, project: Project, displayModel: DisplayModel): Study {
+  return { ...createLocalStudy(type, project, displayModel, newStudyId()), name: uniqueStudyName(project, STUDY_TYPES[type].fullLabel) };
 }
 
 /** Why a study cannot take this name, or null when it can. */

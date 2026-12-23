@@ -22,7 +22,6 @@ import { rebaseSafetyFactorSummary, resolveSafetyFactorBasis } from "../safetyFa
 const rightPanelSource = [
   "RightPanel.tsx",
   "panels/ModelPanel.tsx",
-  "panels/SampleChooser.tsx",
   "panels/MaterialPanel.tsx",
   "panels/SupportsLoadsPanels.tsx",
   "panels/MeshPanel.tsx",
@@ -154,18 +153,6 @@ test.each(["static_stress", "dynamic_structural", "steady_state_thermal"] as con
   expect(loadTypeField).toBeDefined();
   expect(loadTypeField).toContain("<select");
   expect(loadTypeField).toContain(type === "steady_state_thermal" ? ">Heat flux<" : ">Force<");
-});
-
-test("keeps sample model and analysis choices as drafts until confirmation", () => {
-  expect(rightPanelSource).toContain("const [pendingAnalysisType, setPendingAnalysisType]");
-  expect(rightPanelSource).toContain("onLoadSample(pending.id, pendingAnalysisType)");
-  expect(rightPanelSource).toContain("onSelect={setPendingAnalysisType}");
-  expect(rightPanelSource).not.toContain("onLoadSample(sample, sampleAnalysisType)");
-  // A second click on the same button is not a confirmation: a double-click
-  // would pass it. The open project stays in the library, so loading asks only
-  // when it could not be stored (state/workspace.test.ts).
-  expect(rightPanelSource).not.toContain("Click again to load sample");
-  expect(rightPanelSource).not.toContain("setConfirmSampleLoad");
 });
 
 function uploadedStepProject(status: StepGeometryMetadata["status"], message?: string): Project {
@@ -774,7 +761,7 @@ describe("RightPanel payload mass controls", () => {
     expect(`${modelHtml}${supportsHtml}${loadsHtml}`).toContain('aria-label="Load placement help"');
   });
 
-  test("renders sample analysis selection for sample projects", () => {
+  test("offers every sample in a sample project", () => {
     const html = renderPanel("model", {
       project: {
         ...project,
@@ -791,13 +778,10 @@ describe("RightPanel payload mass controls", () => {
       sampleAnalysisType: "dynamic_structural"
     });
 
-    expect(html).toContain("Analysis type");
-    for (const name of ["Static stress", "Buckling", "Modal", "Frequency response", "Dynamic", "Thermal"]) expect(html).toContain(`<strong>${name}</strong>`);
-    // Only the parts that teach something about a changing load.
-    expect(html).toContain("Column Demo");
-    expect(html).toContain("Cantilever Demo");
-    expect(html).not.toContain("Beam Demo");
-    expect(html).toContain("Open column sample");
+    const samples = [...html.matchAll(/<button type="button" aria-label="(\w+), ([\w ]+)" aria-describedby/g)].map(([, part, analysis]) => `${part} ${analysis}`);
+    expect(samples).toHaveLength(12);
+    // Each part only with the analyses it teaches something about.
+    expect(samples.filter((sample) => sample.endsWith("Dynamic"))).toEqual(["Column Dynamic", "Cantilever Dynamic"]);
   });
 
   test("renders dynamic run settings only for dynamic structural studies", () => {
@@ -2113,7 +2097,7 @@ describe("RightPanel payload mass controls", () => {
   test("offers the parametric part builder in the model panel", () => {
     const html = renderPanel("model");
     expect(html).toContain("Build a simple part");
-    expect(html).toContain("Add to project");
+    expect(html).toContain("Use this part");
     expect(html).toContain("Download .step");
   });
   test("names every importable geometry format from one source", () => {

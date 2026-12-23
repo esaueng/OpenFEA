@@ -57,7 +57,7 @@ export function TopBar({ project, hasStudy }: { project: Project; hasStudy: bool
           onClose={() => openPopover(null)}
           library={library}
           openProjectId={persistence.openProjectId()}
-          onNewProject={() => void projects.create()}
+          onNewProject={projects.showStart}
           onOpenProjectFile={(file) => void projects.openFile(file)}
           onOpenStored={(id) => void projects.openStored(id)}
           onSaveToFile={() => void projects.saveToFile()}

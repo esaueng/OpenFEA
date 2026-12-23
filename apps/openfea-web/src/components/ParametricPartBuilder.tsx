@@ -47,7 +47,7 @@ export function ParametricPartBuilder({ unitSystem, onCreatePart }: ParametricPa
     return new File([stepText], filename, { type: "model/step" });
   }
 
-  function handleAddToProject() {
+  function handleUsePart() {
     const file = buildFile();
     if (file) onCreatePart(file);
   }
@@ -97,9 +97,9 @@ export function ParametricPartBuilder({ unitSystem, onCreatePart }: ParametricPa
         </ul>
       )}
       <div className="button-grid">
-        <button className="primary" type="button" onClick={handleAddToProject} disabled={!isValid}>
+        <button className="primary" type="button" onClick={handleUsePart} disabled={!isValid}>
           <Plus size={16} />
-          Add to project
+          Use this part
         </button>
         <button className="secondary" type="button" onClick={handleDownload} disabled={!isValid}>
           <Download size={16} />

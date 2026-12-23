@@ -2,10 +2,11 @@ import { useRef } from "react";
 import { FilePlus2, FlaskConical, FolderOpen, Keyboard, Menu, Moon, Save, Sun, X } from "lucide-react";
 import { useFocusTrap } from "../hooks/useFocusTrap";
 import { useProjectLibrary } from "../hooks/useProjectLibrary";
+import type { LibraryEntry } from "../lib/projectLibrary";
 import type { ProjectShelf } from "../lib/projectShelf";
+import { PROJECT_FILE_ACCEPT } from "../openableFiles";
 import { handleRadioGroupKeyDown, radioTabIndex } from "./radioGroupKeyboard";
 import { GITHUB_URL, KofiLink } from "./KofiLink";
-import { PROJECT_FILE_ACCEPT, projectSummary } from "./RecentProjects";
 import type { UnitSystem } from "../unitDisplay";
 import type { ThemeMode } from "../workspaceViewTypes";
 
@@ -29,6 +30,7 @@ interface ProjectMenuProps {
 }
 
 const MAX_MENU_RECENTS = 5;
+const SAVED_AT = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
 /** New, open, save and recent projects, then theme, units and project links. */
 export function ProjectMenu({ open, onToggle, onClose, ...menu }: ProjectMenuProps) {
@@ -120,6 +122,10 @@ function ProjectMenuPopover({ onClose, library, openProjectId, onNewProject, onO
       </div>
     </>
   );
+}
+
+function projectSummary({ studyCount, savedAt }: LibraryEntry): string {
+  return `${studyCount === 1 ? "1 study" : `${studyCount} studies`} · saved ${SAVED_AT.format(savedAt)}`;
 }
 
 /**

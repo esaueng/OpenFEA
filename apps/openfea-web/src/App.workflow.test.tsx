@@ -51,10 +51,13 @@ afterEach(cleanup);
 
 async function openSample() {
   const view = render(<App />);
-  fireEvent.click(await screen.findByRole("button", { name: /Try a sample/ }));
+  fireEvent.click(await screen.findByRole("button", { name: "Bracket, Static stress" }));
   await screen.findByRole("region", { name: "3D view" });
   return view;
 }
+
+/** Chooses a part on the start page, which makes a project of it. */
+const newProject = () => fireEvent.change(screen.getByLabelText("Part file"), { target: { files: [new File(["solid a\nendsolid a"], "New part.stl")] } });
 
 const outline = () => within(screen.getByRole("tree", { name: "Project outline" }));
 const item = (name: string) => outline().getByRole("treeitem", { name: new RegExp(`^${name}\\b`) });
@@ -121,9 +124,9 @@ describe("opening the workspace", () => {
     // StrictMode's simulated unmount used to abort the sample load that the
     // start screen had just asked for, so the click did nothing.
     render(<StrictMode><App /></StrictMode>);
-    fireEvent.click(await screen.findByRole("button", { name: /Try a sample/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Bracket, Static stress" }));
     await screen.findByRole("region", { name: "3D view" });
-    expect(screen.queryByRole("button", { name: /Try a sample/ })).toBeNull();
+    expect(screen.queryByLabelText("Part file")).toBeNull();
   });
 
   test("a reload brings back the project, the step and the results", async () => {
@@ -140,9 +143,9 @@ describe("opening the workspace", () => {
 
   test("a project without a study asks for the analysis type and then starts its setup", async () => {
     const file = buildLocalProjectFile({ ...sample.project, name: "Empty", studies: [] }, sample.displayModel);
-    const { container } = render(<App />);
-    await screen.findByRole("button", { name: /Try a sample/ });
-    fireEvent.change(container.querySelector("input[type=file]")!, { target: { files: [new File([JSON.stringify(file)], "empty.json")] } });
+    render(<App />);
+    await screen.findByRole("button", { name: "Bracket, Static stress" });
+    fireEvent.change(screen.getByLabelText("Part file"), { target: { files: [new File([JSON.stringify(file)], "empty.json")] } });
     const add = await screen.findByRole("button", { name: "Add study" });
     fireEvent.click(screen.getByRole("radio", { name: /^Modal/ }));
     fireEvent.click(add);
@@ -152,9 +155,9 @@ describe("opening the workspace", () => {
   });
 
   test("a file that cannot be read says why on the start screen", async () => {
-    const { container } = render(<App />);
-    await screen.findByRole("button", { name: /Try a sample/ });
-    fireEvent.change(container.querySelector("input[type=file]")!, { target: { files: [new File(["not a project"], "broken.json")] } });
+    render(<App />);
+    await screen.findByRole("button", { name: "Bracket, Static stress" });
+    fireEvent.change(screen.getByLabelText("Part file"), { target: { files: [new File(["not a project"], "broken.json")] } });
     expect((await screen.findByRole("alert")).textContent).toBeTruthy();
   });
 });
@@ -167,7 +170,6 @@ describe("a project this browser cannot store", () => {
     vi.spyOn(indexedDB, "open").mockImplementation(() => { throw new Error("Browser storage is full."); });
     removeLoad();
     fireEvent.click(screen.getByRole("button", { name: "Back to start menu" }));
-    const newProject = () => fireEvent.click(screen.getByRole("button", { name: /^New study/ }));
     newProject();
     const question = await screen.findByRole("dialog", { name: "Save this project first?" });
     expect(question.textContent).toContain("Starting a new project closes “Bracket Demo”.");
@@ -175,7 +177,7 @@ describe("a project this browser cannot store", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     newProject();
     fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Save to file" }));
-    await screen.findByRole("button", { name: "Untitled Project" });
+    await screen.findByRole("button", { name: "New part" });
     expect(save).toHaveBeenCalledOnce();
   });
 
@@ -187,7 +189,7 @@ describe("a project this browser cannot store", () => {
     removeLoad();
     vi.spyOn(indexedDB, "open").mockImplementation(() => { throw new Error("Browser storage is full."); });
     fireEvent.click(screen.getByRole("button", { name: "Back to start menu" }));
-    fireEvent.click(screen.getByRole("button", { name: /^New study/ }));
+    newProject();
     const question = await screen.findByRole("dialog", { name: "Save this project first?" });
     expect(question.textContent).toContain("This browser could not store its latest changes, so they are lost unless you save the project to a file.");
     fireEvent.click(within(question).getByRole("button", { name: "Save to file" }));
@@ -195,7 +197,7 @@ describe("a project this browser cannot store", () => {
     expect(second.textContent).toMatch(/The results of .* are not in the file because they are outdated\..* What neither the file nor this browser holds is lost when the project closes\./);
     expect(within(second).queryByRole("button", { name: "Save to file" })).toBeNull();
     fireEvent.click(within(second).getByRole("button", { name: "Close anyway" }));
-    await screen.findByRole("button", { name: "Untitled Project" });
+    await screen.findByRole("button", { name: "New part" });
   });
 
   test("can be saved again when a run finished while its file was written", async () => {
@@ -212,7 +214,7 @@ describe("a project this browser cannot store", () => {
     await startRun();
     vi.spyOn(indexedDB, "open").mockImplementation(() => { throw new Error("Browser storage is full."); });
     fireEvent.click(screen.getByRole("button", { name: "Back to start menu" }));
-    fireEvent.click(screen.getByRole("button", { name: /^New study/ }));
+    newProject();
     fireEvent.click(within(await screen.findByRole("dialog", { name: "Save this project first?" })).getByRole("button", { name: "Save to file" }));
     await act(async () => { await solver.emit({ type: "complete", message: "Simulation complete.", elapsedMs: 900 }); });
     choosePlace();
@@ -220,7 +222,7 @@ describe("a project this browser cannot store", () => {
     expect(second.textContent).toContain("The project changed while the file was being written. What neither the file nor this browser holds is lost when the project closes.");
     fireEvent.click(within(second).getByRole("button", { name: "Save to file" }));
     choosePlace();
-    await screen.findByRole("button", { name: "Untitled Project" });
+    await screen.findByRole("button", { name: "New part" });
     expect(save).toHaveBeenCalledTimes(2);
   });
 });
@@ -1375,10 +1377,11 @@ describe("the top bar", () => {
     const openMenu = () => fireEvent.click(screen.getByRole("button", { name: "Project" }));
     openMenu();
     fireEvent.click(screen.getByRole("button", { name: /^New project/ }));
-    await screen.findByRole("button", { name: "Untitled Project" });
+    newProject();
+    await screen.findByRole("button", { name: "New part" });
     openMenu();
     fireEvent.click(await screen.findByRole("button", { name: /^First/ }));
     expect(await screen.findByRole("button", { name: "First" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Untitled Project" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "New part" })).toBeNull();
   });
 });

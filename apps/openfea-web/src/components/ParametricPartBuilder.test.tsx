@@ -10,7 +10,7 @@ describe("ParametricPartBuilder", () => {
     expect(html).toContain("Support-free coat hook");
     expect(html).toContain("Ring outer diameter");
     expect(html).toContain("Boss diameter");
-    expect(html).toContain("Add to project");
+    expect(html).toContain("Use this part");
     expect(html).toContain("Download .step");
     expect(html).toContain("analytic STEP solid");
   });

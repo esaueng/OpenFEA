@@ -1,4 +1,5 @@
 import { createContext, useContext } from "react";
+import { readAutosavedThemeMode } from "../autosaveStorage";
 import { readCloudBackupPreference, restoreEncryptedCloudBackup } from "../cloudBackup";
 import { createProjectShelf, type ProjectShelf } from "../lib/projectShelf";
 import type { ThemeMode } from "../workspaceViewTypes";
@@ -153,7 +154,7 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
 
 function startingState(opened: OpenedProject | null): WorkspaceState {
   const preferences = { singleKeyShortcuts: readSingleKeyShortcuts(), outlineDocked: readOutlineDocked() };
-  const state = opened ? withDefaultView(restoredWorkspaceState(opened.record, opened.bundles)) : initialWorkspaceState();
+  const state = opened ? withDefaultView(restoredWorkspaceState(opened.record, opened.bundles)) : initialWorkspaceState({ preferences: { themeMode: readAutosavedThemeMode() } });
   return {
     ...state,
     storage: { ...state.storage, preference: readCloudBackupPreference() },

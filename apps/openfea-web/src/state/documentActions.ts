@@ -2,7 +2,6 @@ import { AcceptedPointSchema, StudyGoalSchema } from "@openfea/schema";
 import type { AcceptedPoint, Constraint, CustomMaterial, DisplayFace, Load, LoadCase, LoadCombination, MeshConnection, MeshLocalSize, Project, SafetyFactorBasis, Study, StudyGoal, SupportedLoadType, SupportedStudyType } from "@openfea/schema";
 import { STUDY_TYPES, type ConnectionType } from "@openfea/study-core";
 import type { LoadDirectionChoice, PayloadLoadMetadata } from "../loadPreview";
-import { createLocalStudy } from "../localProjectFactory";
 import { meshSettingsWithoutMesh } from "../meshLocalSizing";
 import { resetDisplayModelOrientation } from "../modelOrientation";
 import { studyHasGeneratedMesh } from "../runReadiness";
@@ -21,7 +20,7 @@ import { meshInputsSignature, setupFingerprint } from "./runInputs";
 import { say, stateOf, type WorkspaceRuntime } from "./runtime";
 import { updateSolverSettingsInStudy, type SolverSettingsPatch } from "./solverSettings";
 import { stepRegistryOf } from "./stepRegistry";
-import { addStudyToDocument, deleteStudyFromDocument, deriveStudyForType, duplicateOfStudy, newStudyId, renameStudyInDocument, studyNameError, uniqueStudyName } from "./studyCommands";
+import { addStudyToDocument, deleteStudyFromDocument, deriveStudyForType, duplicateOfStudy, newStudy, newStudyId, renameStudyInDocument, studyNameError, uniqueStudyName } from "./studyCommands";
 import { patchedStudy, type StudyEdit } from "./studyEdit";
 import { addSupportToStudy, removeSupportFromStudy, updateSupportInStudy } from "./supportCommands";
 import { isSolverRunning, patchSlice, studyOf, withMessage, type WorkspaceState } from "./workspaceState";
@@ -68,8 +67,7 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
     edits.finishStep(() => store.update((state) => {
       const { project, displayModel } = state.document;
       if (!project || !displayModel) return state;
-      const id = newStudyId();
-      const study = { ...createLocalStudy(type, project, displayModel, id), name: uniqueStudyName(project, STUDY_TYPES[type].fullLabel) };
+      const study = newStudy(type, project, displayModel);
       const next = { ...state, document: addStudyToDocument(state.document, study, "Add study") };
       return withMessage(openStep(next, displayModel.bodyCount > 0 ? "material" : "model"), `${study.name} study added.`);
     }));

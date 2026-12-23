@@ -1,4 +1,4 @@
-import type { Project } from "@openfea/schema";
+import type { Project, SupportedStudyType } from "@openfea/schema";
 import { durationBucket, isAnalyticsEnabled, trackDetail, trackParts, trackSize, trackUsage } from "../analytics";
 import type { StepId } from "./steps";
 import { sampleOptionFor } from "../components/sampleOptions";
@@ -19,6 +19,7 @@ import type { RunController } from "./runController";
 import { errorMessage, isAbortError, say, type WorkspaceRuntime } from "./runtime";
 import type { WorkspaceServices } from "./services";
 import { watch } from "./store";
+import { newStudy } from "./studyCommands";
 import { EMPTY_SELECTION, IDLE_MESH, initialWorkspaceState, patchSlice, withMessage, type PendingReplacement, type WorkspaceState } from "./workspaceState";
 
 /** Long enough to read, so a small file does not flash the import card. */
@@ -53,9 +54,9 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
    * the project before it finishes, so late work never overwrites newer work.
    * What a run or the mesher writes into the project meanwhile goes with it.
    */
-  async function replace<Loaded>(load: (signal: AbortSignal, isCurrent: () => boolean) => Promise<Loaded>, show: (loaded: Loaded) => void): Promise<ReplacementOutcome> {
+  async function replace<Loaded>(load: (signal: AbortSignal, isCurrent: () => boolean) => Promise<Loaded>, show: (loaded: Loaded) => void, startingFrom: string | null = null): Promise<ReplacementOutcome> {
     current?.abort();
-    if (store.getState().notices.startError) store.update((state) => patchSlice(state, "notices", { startError: null }));
+    store.update((state) => patchSlice(patchSlice(state, "notices", { startError: null }), "imports", { startingFrom }));
     const controller = new AbortController();
     current = controller;
     const edits = (state: WorkspaceState) => state.document.undo;
@@ -76,8 +77,13 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
       return dropped();
     } finally {
       stopWatching();
-      if (current === controller) current = null;
+      if (current === controller) endReplacement();
     }
+  }
+
+  function endReplacement(): void {
+    current = null;
+    store.update((state) => patchSlice(state, "imports", { startingFrom: null }));
   }
 
   function show(response: SampleProjectResponse, { replaces, step, untouched = false }: { replaces: Replacement; step?: StepId; untouched?: boolean }): void {
@@ -140,6 +146,22 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
     }
   }
 
+  /** The studies are made before the part is read, which then goes into each of them. */
+  async function createFrom(file: File, analysisTypes: readonly SupportedStudyType[]): Promise<void> {
+    trackDetail("feature_category", "create");
+    try {
+      const outcome = await replace(async (signal, isCurrent) => {
+        const { project: blank, displayModel } = await services.createProject();
+        const project = analysisTypes.reduce((next, type) => ({ ...next, studies: [...next.studies, newStudy(type, next, displayModel)] }), blank);
+        return services.uploadModel(project.id, file, project, { signal, isCurrent });
+      }, (response) => show(response, { replaces: "new project", step: "model" }), file.name);
+      if (outcome === "edited") failToOpen(notOpened(file.name));
+    } catch (error) {
+      trackDetail("error_import");
+      failToOpen(errorMessage(error, `Could not open ${file.name}.`));
+    }
+  }
+
   async function openFileNow(file: File): Promise<void> {
     trackDetail("feature_category", "import");
     try {
@@ -178,7 +200,7 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
     const extension = file.name.trim().split(".").pop()?.toLowerCase();
     store.update((state) => withMessage(
       patchSlice(patchSlice(state, "notices", { importError: null, dismissedKey: null }), "imports", { active: { id, filename: file.name } }),
-      extension === "step" || extension === "stp" ? "Uploading model and checking STEP topology..." : "Uploading model..."
+      extension === "step" || extension === "stp" ? "Reading the model and checking its STEP topology..." : "Reading the model..."
     ));
     const stopped = run.active ? " The simulation that was running was stopped." : "";
     const fail = (message: string, kept = "") => store.update((state) => withMessage(patchSlice(state, "notices", { importError: `${message}${kept}${stopped}` }), message));
@@ -188,7 +210,7 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
       if (outcome === "overtaken") say(runtime, `${file.name} was not loaded because its project was closed or given another model.`);
     } catch (error) {
       trackDetail("error_import");
-      fail(errorMessage(error, "Could not upload model."), " The current model, study, and results were kept.");
+      fail(errorMessage(error, "Could not read the model."), " The current model, study, and results were kept.");
     } finally {
       setTimeout(() => {
         store.update((state) => (state.imports.active?.id === id ? patchSlice(state, "imports", { active: null }) : state));
@@ -280,7 +302,7 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
     const { active, repairing } = store.getState().imports;
     if (!active && !repairing) {
       current?.abort();
-      current = null;
+      endReplacement();
     }
     store.update((state) => patchSlice(state, "navigation", { homeRequested: false }));
   }
@@ -291,10 +313,8 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
     loadSample: (sample = store.getState().drafts.sampleModel, analysisType = store.getState().drafts.sampleAnalysisType): Promise<void> =>
       leaveFor(`Loading the ${sampleOptionFor(sample).title} sample`, () => openSample(sample, analysisType)),
 
-    create: (): Promise<void> => leaveFor("Starting a new project", async () => {
-      trackDetail("feature_category", "create");
-      await replace(() => services.createProject(), (response) => show(response, { replaces: "new project", untouched: true }));
-    }),
+    /** A new project of the part in this file, with one study for each analysis, of which the first is open. */
+    create: (file: File, analysisTypes: readonly SupportedStudyType[]): Promise<void> => leaveFor("Starting a new project", () => createFrom(file, analysisTypes)),
 
     openFile: (file: File): Promise<void> => leaveFor(`Opening ${file.name}`, () => openFileNow(file)),
 

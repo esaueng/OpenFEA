@@ -1,14 +1,15 @@
 import { trackUsage } from "./analytics";
 import { lazy, Suspense, useEffect, useState } from "react";
-import { hasAutosavedWorkspace, readAutosavedThemeMode } from "./autosaveStorage";
+import { hasAutosavedWorkspace, readAutosavedThemeMode, rememberThemeMode } from "./autosaveStorage";
 import { StartScreen } from "./components/StartScreen";
-import type { StudyAnalysisType } from "@openfea/schema";
-import type { SampleModelId } from "./lib/api";
+import type { SupportedStudyType } from "@openfea/schema";
+import type { SampleAnalysisType, SampleModelId } from "./lib/api";
 import { WorkspaceRestoringShell } from "./components/WorkspaceRestoringShell";
+import type { ThemeMode } from "./workspaceViewTypes";
 
 export type WorkspaceInitialAction =
-  | { type: "loadSample"; sample?: SampleModelId; analysisType?: StudyAnalysisType }
-  | { type: "createProject" }
+  | { type: "loadSample"; sample: SampleModelId; analysisType: SampleAnalysisType }
+  | { type: "createProject"; file: File; analysisTypes: readonly SupportedStudyType[] }
   | { type: "openProject"; file: File }
   | { type: "openStored"; id: string };
 
@@ -21,16 +22,11 @@ export function isSupportedAppPath(pathname: string): boolean {
 
 function NotFoundScreen() {
   return (
-    <main className="start-screen app-not-found">
-      <section className="start-brand" aria-labelledby="not-found-title">
-        <p className="app-not-found-code">404</p>
-        <h1 id="not-found-title">Page not found</h1>
-        <p className="app-not-found-copy">OpenFEA currently has one local workspace route.</p>
-        <a className="start-action primary app-not-found-home" href="/">
-          <strong>Return to OpenFEA</strong>
-          <span aria-hidden="true">→</span>
-        </a>
-      </section>
+    <main className="app-not-found">
+      <p>404</p>
+      <h1>Page not found</h1>
+      <p>OpenFEA has only one page.</p>
+      <a className="primary" href="/">Return to OpenFEA</a>
     </main>
   );
 }
@@ -44,37 +40,33 @@ export function App() {
 
 function WorkspaceRoute() {
   useEffect(() => { trackUsage("workspace_opened"); }, []);
-  const [{ hasRestoredWorkspace, restoredThemeMode }] = useState(() => {
-    const hasWorkspace = hasAutosavedWorkspace();
-    return {
-      hasRestoredWorkspace: hasWorkspace,
-      restoredThemeMode: hasWorkspace ? readAutosavedThemeMode() : "dark"
-    } as const;
-  });
+  const [restoresWorkspace] = useState(hasAutosavedWorkspace);
+  const [themeMode, setThemeMode] = useState<ThemeMode>(readAutosavedThemeMode);
+  // While the workspace chunk loads, the last thing asked for is what it opens with.
   const [initialAction, setInitialAction] = useState<WorkspaceInitialAction | null>(null);
-  const [workspaceRequested, setWorkspaceRequested] = useState(hasRestoredWorkspace);
 
-  function openWorkspace(action: WorkspaceInitialAction) {
-    setInitialAction(action);
-    setWorkspaceRequested(true);
-  }
-
-  // While the workspace chunk loads this same element is the Suspense
-  // fallback, so the click must read as busy rather than dead (2026-09 review D23).
   const startScreen = (
-    <StartScreen
-      busy={initialAction !== null}
-      onLoadSample={(sample, analysisType) => openWorkspace({ type: "loadSample", sample, analysisType })}
-      onCreateProject={() => openWorkspace({ type: "createProject" })}
-      onOpenProject={(file) => openWorkspace({ type: "openProject", file })}
-      onOpenStored={(id) => openWorkspace({ type: "openStored", id })}
-    />
+    <div className={`theme-scope theme-${themeMode}`}>
+      <StartScreen
+        themeMode={themeMode}
+        onThemeModeChange={(next) => {
+          rememberThemeMode(next);
+          setThemeMode(next);
+        }}
+        reading={initialAction?.type === "createProject" ? initialAction.file.name : null}
+        opening={initialAction !== null}
+        onCreateProject={(file, analysisTypes) => setInitialAction({ type: "createProject", file, analysisTypes })}
+        onLoadSample={(sample, analysisType) => setInitialAction({ type: "loadSample", sample, analysisType })}
+        onOpenProject={(file) => setInitialAction({ type: "openProject", file })}
+        onOpenStored={(id) => setInitialAction({ type: "openStored", id })}
+      />
+    </div>
   );
 
-  if (!workspaceRequested) return startScreen;
+  if (!restoresWorkspace && !initialAction) return startScreen;
 
   return (
-    <Suspense fallback={initialAction ? startScreen : <WorkspaceRestoringShell themeMode={restoredThemeMode} />}>
+    <Suspense fallback={initialAction ? startScreen : <WorkspaceRestoringShell themeMode={themeMode} />}>
       <WorkspaceApp initialAction={initialAction} />
     </Suspense>
   );

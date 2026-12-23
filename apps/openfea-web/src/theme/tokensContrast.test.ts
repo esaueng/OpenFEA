@@ -128,7 +128,7 @@ describe("design token contrast", () => {
     // Both take their label from .primary and change only the fill.
     const fills = new Map(rules.map(({ selector, body }) => [selector, body.match(/background:\s*var\((--color-[\w-]+)\)/)?.[1]]));
     expect(fills.get(".primary.danger")).toBe("--color-error");
-    for (const selector of [".primary:hover", ".primary.danger", ".start-action.primary:hover"]) {
+    for (const selector of [".primary:hover", ".primary.danger"]) {
       for (const theme of THEMES) {
         expect(contrastRatio(token(theme, "--color-on-action"), token(theme, fills.get(selector)!)), `${theme} ${selector}`).toBeGreaterThanOrEqual(4.5);
       }

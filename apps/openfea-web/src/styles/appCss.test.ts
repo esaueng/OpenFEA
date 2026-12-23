@@ -6,6 +6,7 @@ import { STRESS_RAMP } from "../resultColorScale";
 const css = readFileSync(resolve(__dirname, "app.css"), "utf8").replace(/\r\n/g, "\n");
 const shellCss = readFileSync(resolve(__dirname, "shell.css"), "utf8");
 const formsCss = readFileSync(resolve(__dirname, "forms.css"), "utf8");
+const startCss = readFileSync(resolve(__dirname, "start.css"), "utf8");
 const tokens = readFileSync(resolve(__dirname, "../theme/tokens.css"), "utf8");
 const viewerPane = readFileSync(resolve(__dirname, "../components/workspace/ViewerPane.tsx"), "utf8");
 const rightPanel = [
@@ -191,13 +192,7 @@ describe("app CSS", () => {
     expect(baseRule(".material-list button.active")).toMatch(bar);
     expect(baseRule('.modal-mode-table button[aria-pressed="true"]')).toMatch(bar);
     expect(shellRule(".study-type-option:has(input:checked)")).toMatch(ring);
-    expect(baseRule(".sample-option-card.selected")).toMatch(ring);
     expect(baseRule(".material-process-option.active")).toMatch(ring);
-    // The narrow and the compact picker draw their own borders; the ring has to come after them.
-    const samplesCss = readFileSync(resolve(__dirname, "samples.css"), "utf8");
-    const chosenAnalysis = '.sample-analysis-picker button[aria-pressed="true"]';
-    expect(baseRule(chosenAnalysis, samplesCss)).toMatch(ring);
-    expect(samplesCss.lastIndexOf("border-color: var(--color-border)")).toBeLessThan(samplesCss.indexOf(chosenAnalysis));
     // High contrast drops grounds and shadows, so there the choice is an outline.
     expect(tokens).toMatch(/@media \(forced-colors: active\) \{\s*\[aria-pressed="true"\],\s*\[aria-selected="true"\],\s*\[aria-checked="true"\],\s*\.study-type-option:has\(input:checked\) \{\s*outline:\s*2px solid Highlight;/);
   });
@@ -234,64 +229,20 @@ describe("app CSS", () => {
     expect(css).not.toMatch(/\.load-type-icon\.\w/);
   });
 
-  test("keeps the start screen scrollable when it outgrows a short viewport", () => {
-    const startScreen = cssRule(".start-screen");
-
-    // The sample menu is taller than a 600px viewport, and html/body are
-    // overflow:hidden, so .start-screen is the only box that can scroll it.
-    // It can only do that while its own height is constrained: under
-    // `min-height: 100%` it grows to fit its content instead, overflow:auto
-    // finds nothing to scroll, and the Load button becomes unreachable.
-    expect(startScreen).toMatch(/\n\s*height:\s*100%/);
-    expect(startScreen).not.toMatch(/min-height:\s*100%/);
-    expect(startScreen).toMatch(/overflow:\s*auto/);
-
-    // Constraining the height alone clips the top: a centred flex item that
-    // overflows does so in both directions, and the part above the scroll
-    // origin cannot be reached. `safe` degrades to start-alignment exactly
-    // then. The bare `center` before it is the fallback for engines that drop
-    // the `safe` keyword, so both must be present and in that order.
-    const alignments = [...startScreen.matchAll(/align-items:\s*([^;]+);/g)].map((match) => (match[1] ?? "").trim());
-    expect(alignments).toEqual(["center", "safe center"]);
+  test("scrolls the start page, which html and body do not", () => {
+    const page = baseRule(".start-page", startCss);
+    // With `min-height: 100%` it would grow with its content and never scroll.
+    expect(page).toMatch(/\n\s*height:\s*100%/);
+    expect(page).not.toMatch(/min-height/);
+    expect(page).toMatch(/overflow:\s*hidden auto/);
   });
 
-  test("lays the start screen out as one column with three-up actions (plan 035, 5)", () => {
-    const startColumn = cssRule(".start-column");
-    const actionGrid = cssRule(".start-action-grid");
-    const recentEmpty = cssRule(".recent-projects-empty");
-    // Every 980px block, not the first: the top-bar stepper has its own one earlier in the file.
-    const narrowTier = [...css.matchAll(/@media \(max-width: 980px\) \{(?<body>[\s\S]*?)\n\}/g)].map((match) => match.groups?.body ?? "").join("\n");
-
-    expect(startColumn).toMatch(/width:\s*min\(880px,\s*100%\)/);
-    expect(startColumn).toMatch(/z-index:\s*1/);
-    expect(actionGrid).toMatch(/grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/);
-    expect(narrowTier).toMatch(/\.start-action-grid \{\n\s*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
-    expect(recentEmpty).toMatch(/border:\s*1px dashed var\(--color-border-strong\)/);
-    // The sample-menu page and its Back/Load controls are gone.
-    expect(css).not.toContain(".start-brand.sample-menu-open");
-    expect(css).not.toContain(".start-menu-back");
-    expect(css).not.toContain(".start-menu-load");
-  });
-
-  test("uses sentence-case section labels on the start screen, not mono eyebrows", () => {
-    const sectionTitle = cssRule(".start-section-header h2");
-    expect(sectionTitle).toMatch(/font-size:\s*var\(--fs-md\)/);
-    expect(sectionTitle).not.toMatch(/text-transform/);
-    expect(baseRule(".recent-projects h2")).not.toMatch(/text-transform:\s*uppercase/);
-  });
-
-  test("keeps the start screen footer in the column, local status left and credits right", () => {
-    const startFooter = cssRule(".start-footer");
-    const startFooterLinks = cssRule(".start-footer a");
-    const localRuntime = cssRule(".local-runtime");
-
-    // In flow, not absolutely positioned: the taller column would run under it.
-    expect(startFooter).not.toMatch(/position:\s*absolute/);
-    expect(startFooter).toMatch(/display:\s*flex/);
-    expect(startFooter).toMatch(/justify-content:\s*space-between/);
-    expect(startFooter).toMatch(/align-items:\s*baseline/);
-    expect(startFooterLinks).toMatch(/color:\s*inherit/);
-    expect(localRuntime).toMatch(/color:\s*inherit/);
+  test("puts the part, the questions and the lists of the start page in one column on a phone", () => {
+    expect(baseRule(".start-new", startCss)).toMatch(/grid-template-columns:\s*380px minmax\(0,\s*1fr\)/);
+    expect(startCss).toMatch(/@media \(max-width: 900px\) \{\s*\.start-new \{\s*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+    // In flow, not absolutely positioned: the column would run under it.
+    expect(startCss).not.toMatch(/\.start-footer \{[^}]*position:/);
+    expect(startCss).toMatch(/\n\.start-footer \{\s*display:\s*flex;\s*flex-wrap:\s*wrap;/);
   });
 
   test("styles the Ko-fi action as a quiet donate link", () => {
@@ -320,12 +271,8 @@ describe("app CSS", () => {
     expect(css).toContain("@keyframes coffee-letter-wave");
   });
 
-  test("only underlines start screen footer links on hover", () => {
-    const startFooterLinks = cssRule(".start-footer a");
-    const startFooterLinkHover = cssRule(".start-footer a:hover,\n.start-footer a:focus-visible");
-
-    expect(startFooterLinks).toMatch(/text-decoration:\s*none/);
-    expect(startFooterLinkHover).toMatch(/text-decoration:\s*underline/);
+  test("only underlines start page footer links on hover", () => {
+    expect(baseRule(".start-footer a:not(:hover, :focus-visible)", startCss)).toMatch(/text-decoration:\s*none/);
   });
 
   test("does not draw a focus outline around range sliders", () => {
@@ -402,7 +349,6 @@ describe("app CSS", () => {
         ?.groups?.body ?? "";
 
     expect(narrowRule(".status-state-label")).toMatch(/clip:\s*rect\(0, 0, 0, 0\)/);
-    expect(narrowRule(".coffee-label")).toMatch(/display:\s*none/);
     // display: none would drop the state from the accessibility tree entirely.
     expect(narrowRule(".status-state-label")).not.toMatch(/display:\s*none/);
     // The base rule keeps the Ko-fi wordmark laid out at full width.
@@ -483,8 +429,7 @@ describe("app CSS", () => {
       [".storage-status-button", "min-height"], [".storage-recovery-close", "height"], [".shortcut-popover-close", "height"],
       [".tooltip-trigger", "height"], [".segmented button", "min-height"], [".text-button", "min-height"],
       [".remove-glyph", "height"], [".status-tabs button", "min-height"], [".status-link", "min-height"],
-      [".log-copy-button,\n.log-clear-button", "min-height"], [".viewer-toolbar button,\n.viewer-toolbar-icon", "min-height"],
-      [".start-action", "min-height"]
+      [".log-copy-button,\n.log-clear-button", "min-height"], [".viewer-toolbar button,\n.viewer-toolbar-icon", "min-height"]
     ];
     for (const [selector, property] of controls) {
       expect(baseRule(selector), `${selector} ${property}`).toMatch(new RegExp(`(?:^|\\s)${property}:\\s*var\\(--control-h-(sm|md|lg|xl|touch)\\);`));

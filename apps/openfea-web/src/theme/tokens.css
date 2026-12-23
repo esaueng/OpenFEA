@@ -68,7 +68,7 @@
   --fs-md: 14px;
   --fs-lg: 16px;
   --fs-xl: 22px;
-  --fs-display: 38px;
+  --fs-display: 26px;
 
   /* Panel type tier. The side panel is read more than it is operated, so it runs one
      step above the chrome's 13px. .side-panel remaps --fs-mini..--fs-base onto these;
@@ -112,7 +112,7 @@
        sm    compact chrome: tabs, links, chips, close/remove glyphs
        md    fields, selects, segmented controls, rail links
        lg    action and icon buttons
-       xl    start-screen calls to action
+       xl    the toolbar over the view
        touch the floor for primary controls at phone width */
   --control-h-sm: 24px;
   --control-h-md: 30px;
