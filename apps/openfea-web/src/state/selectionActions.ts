@@ -6,7 +6,7 @@ import { stepFaceRecordForId } from "../stepFaces";
 import type { PayloadObjectSelection } from "../workspaceViewTypes";
 import type { DocumentActions } from "./documentActions";
 import type { EntryActions } from "./entryActions";
-import { navigateToEntry, navigateToStep, selectionOfRefs, trackStep, withoutPicks } from "./navigation";
+import { loadPointFor, navigateToEntry, navigateToStep, selectionOfRefs, trackStep, withoutPicks } from "./navigation";
 import type { EntryKind } from "./outline";
 import { say, type WorkspaceRuntime } from "./runtime";
 import { stepRegistryOf } from "./stepRegistry";
@@ -150,7 +150,7 @@ export function createSelectionActions(runtime: WorkspaceRuntime, documentAction
         if (!study || !next) return state;
         const name = managedNamedSelections(study).find((item) => item.id === selectionId)?.name ?? "Named selection";
         return withMessage(
-          patchSelection(state, { ...next, loadPoint: loadPointFor(state, next.primaryFaceId) }),
+          patchSelection(state, { ...next, loadPoint: loadPointFor(state, state.navigation.activeStep, next.primaryFaceId) }),
           `${name} selected. ${selectionCountLabel(selectionFaceIds(study, selectionId).length)}.`
         );
       });
@@ -200,7 +200,7 @@ function toggledFace(state: WorkspaceState, face: DisplayFace, point: Point | un
   const lookup = faceSelectionLookup(study);
   const { selection: next, outcome } = applyFacePick(state.selection, face.id, "toggle", lookup);
   const primaryChanged = next.primaryFaceId !== state.selection.primaryFaceId;
-  const loadPoint = state.navigation.activeStep === "loads" && next.primaryFaceId === face.id ? point ?? face.center : loadPointFor(state, next.primaryFaceId);
+  const loadPoint = state.navigation.activeStep === "loads" && next.primaryFaceId === face.id ? point ?? face.center : loadPointFor(state, state.navigation.activeStep, next.primaryFaceId);
   const toggled = patchSelection(withDisplayFace(state, face), {
     primaryFaceId: next.primaryFaceId,
     extraRefs: next.extraRefs,
@@ -223,11 +223,6 @@ function withDisplayFace(state: WorkspaceState, face: DisplayFace): WorkspaceSta
   const { displayModel } = state.document;
   if (!displayModel || displayModel.faces.some((item) => item.id === face.id)) return state;
   return patchSlice(state, "document", { displayModel: { ...displayModel, faces: [...displayModel.faces, face] } });
-}
-
-function loadPointFor(state: WorkspaceState, faceId: string | null): Point | null {
-  if (state.navigation.activeStep !== "loads") return null;
-  return state.document.displayModel?.faces.find((face) => face.id === faceId)?.center ?? null;
 }
 
 /** A STEP face's B-rep fingerprint, the identity named selections persist. */

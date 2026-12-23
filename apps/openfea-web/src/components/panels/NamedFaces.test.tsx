@@ -36,6 +36,15 @@ describe("the faces that have a name", () => {
     expect(pick().getAttribute("aria-pressed")).toBe("false");
   });
 
+  test("stay marked on the way to the loads, where the next one acts on the name", () => {
+    const app = show();
+    fireEvent.click(button(/^Bolt holes/));
+    act(() => app.selection.goToStep("loads"));
+    fireEvent.click(button("Force"));
+    expect(app.study().loads).toMatchObject([{ selectionRef: used.id }]);
+    expect(app.study().loads[0]).not.toHaveProperty("selectionRefs");
+  });
+
   test("get another name in place, stored when the field is left or by Enter", async () => {
     const app = show();
     const nameOf = () => app.study().namedSelections.find(({ id }) => id === spare.id)!.name;

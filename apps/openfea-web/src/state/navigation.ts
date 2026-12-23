@@ -14,11 +14,22 @@ export function withPlainView(state: WorkspaceState, view: PlainView | null, stu
   return patchSlice(state, "viewer", { plainViews: view ? { ...others, [studyId]: view } : others });
 }
 
-/** Leaves the current step, or the entry open in it. A face picked for one step is not a target for the next. */
+/** Leaves the current step, or the entry open in it. A face picked for one step is not a target for the next; faces marked by their name are, for a support or load. */
 export function navigateToStep(state: WorkspaceState, step: StepId): WorkspaceState {
   const { activeStep, openEntry } = state.navigation;
   if (step === activeStep && !openEntry) return state;
-  return { ...state, navigation: { ...state.navigation, activeStep: step, openEntry: null }, selection: EMPTY_SELECTION };
+  const { namedSelectionId, primaryFaceId, extraRefs } = state.selection;
+  const named = !openEntry && namedSelectionId && (step === "supports" || step === "loads");
+  return {
+    ...state,
+    navigation: { ...state.navigation, activeStep: step, openEntry: null },
+    selection: named ? { ...EMPTY_SELECTION, namedSelectionId, primaryFaceId, extraRefs, loadPoint: loadPointFor(state, step, primaryFaceId) } : EMPTY_SELECTION
+  };
+}
+
+/** Where a load acts on a face that was not clicked at a point. */
+export function loadPointFor({ document: { displayModel } }: WorkspaceState, step: StepId, faceId: string | null): SelectionState["loadPoint"] {
+  return step === "loads" ? displayModel?.faces.find((face) => face.id === faceId)?.center ?? null : null;
 }
 
 /** Opens the editor of a support or load and marks its faces in the viewer. */
