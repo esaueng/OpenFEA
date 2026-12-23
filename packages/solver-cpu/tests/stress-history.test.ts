@@ -115,6 +115,20 @@ describe("stress followed over every step", () => {
     expect(few.diagnostics.peakSupportForce).toBeGreaterThan(18);
   });
 
+  test("an elastic support counts among the supports", () => {
+    const bar = barModel({ size: [100, 10, 6], cells: [6, 1, 1] });
+    const model: OpenFEAModelJson = {
+      ...bar,
+      boundaryConditions: [...bar.boundaryConditions, { name: "bedding", type: "elasticSupport", surfaceSet: "right", normalStiffness: 2, tangentialStiffness: 2 }],
+      loads: [{ name: "tip", type: "surfaceForce", surfaceSet: "right", totalForce: [0, 0, 10] }],
+      steps: [{ name: "step", type: "dynamicLinear", boundaryConditions: ["clamp", "bedding"], loads: ["tip"], startTime: 0, endTime: 0.002, timeStep: 2e-5, outputInterval: 2e-5, loadProfile: "step", dampingRatio: 0.02 }]
+    };
+    const solved = solveDynamicLinearTetMDOF(model);
+    if (!solved.ok) throw new Error("solve");
+    const forces = solved.result.frames.map(({ reactionForce }) => Math.hypot(...[0, 1, 2].map((axis) => reactionForce!.reduce((sum, force, dof) => (dof % 3 === axis ? sum + force : sum), 0))));
+    expect(solved.diagnostics.peakSupportForce! / Math.max(...forces)).toBeCloseTo(1, 6);
+  });
+
   test("where bodies differ in strength, the moment of the lowest safety factor is saved too", () => {
     const bar = barModel({ size: [100, 10, 6], cells: [6, 1, 1] });
     const [block] = bar.elementBlocks;
