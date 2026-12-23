@@ -15,7 +15,7 @@ import {
   solverFrameExtentsMm,
   type ConvergenceMeshStatistics
 } from "./meshConvergence";
-import { analyzeConvergence, convergenceHeadline, describeConvergence } from "./meshConvergenceAnalysis";
+import { analyzeConvergence, analyzeRegionStress, convergenceHeadline, describeConvergence, lastMeshesAgree } from "./meshConvergenceAnalysis";
 import { buildLocalProjectFile } from "./projectFile";
 import { amendProject, commitProject, openDocument, redoDocument, undoDocument } from "./state/projectDocument";
 
@@ -289,12 +289,13 @@ describe("static mesh convergence", () => {
     expect(fingerprint(reordered)).toBe(original);
     const heavier = { ...study, loads: study.loads.map((load) => ({ ...load, parameters: { ...load.parameters, value: 11 } })) };
     expect(fingerprint(heavier)).not.toBe(original);
-    // Loads of another case, the name of this one, the combinations and the working mesh do not enter it.
+    // Loads of another case, the name of this one, the combinations, the goal and the working mesh do not enter it.
     const elsewhere = {
       ...study,
       loads: study.loads.map((load) => load.id === "load-b" ? { ...load, parameters: { ...load.parameters, value: 99 } } : load),
       loadCases: study.loadCases!.map((loadCase) => ({ ...loadCase, name: `${loadCase.name} renamed` })),
       loadCombinations: [],
+      goal: { safetyFactor: 3 },
       meshSettings: { preset: "coarse" as const, status: "not_started" as const }
     };
     expect(fingerprint(elsewhere)).toBe(original);
@@ -393,6 +394,11 @@ describe("static mesh convergence", () => {
     expect(stress.verdict).toBe("singular_suspected");
     expect(record.rungs[2]!.peakStressSite).toBe("support_edge");
     expect(convergenceHeadline(record)).toBe("Displacement converged, peak stress not converging");
+    // Away from the clamp the meshes agree on the stress. The bar has no inside corner.
+    expect(lastMeshesAgree(analyzeRegionStress(record, ["rest"])!)).toBe(true);
+    expect(record.rungs.map(({ regions }) => regions?.held_edge?.stress)).toEqual(record.rungs.map((rung) => rung.rawElementPeakVonMises));
+    expect(record.rungs[2]!.regions).toMatchObject({ rest: { stress: expect.closeTo(36.5, 0) }, held_edge: { bandMm: expect.closeTo(9.6, 6) } });
+    expect(record.rungs[2]!.regions!.corner).toBeUndefined();
     expect(describeConvergence(stress, "SI", record.rungs[2]!.peakStressSite)).toContain("edge of a rigid support");
     expect(MeshConvergenceRecordSchema.parse(record)).toEqual(record);
   });

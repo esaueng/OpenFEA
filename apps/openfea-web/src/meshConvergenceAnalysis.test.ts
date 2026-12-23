@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { MeshConvergenceRung } from "@openfea/schema";
-import { analyzeConvergence, convergenceHeadline, describeConvergence, inconclusiveAdvice, observedOrder, richardsonExtrapolation, statedEstimate } from "./meshConvergenceAnalysis";
+import { analyzeConvergence, analyzeRegionStress, convergenceHeadline, describeConvergence, distanceFromFinest, inconclusiveAdvice, lastMeshesAgree, observedOrder, richardsonExtrapolation, statedEstimate } from "./meshConvergenceAnalysis";
 
 const ELEMENTS = [360, 1242, 2880] as const;
 const SIZES = ELEMENTS.map((count) => count ** (-1 / 3)) as [number, number, number];
@@ -148,5 +148,22 @@ describe("mesh convergence analysis", () => {
   test("prints values in the project's units", () => {
     const { displacement } = analyzeConvergence(ladder((h) => 25.4 - 5 * h ** 2, () => 10));
     expect(describeConvergence(displacement, "US")).toContain("1 in");
+  });
+
+  test("the rest of a part settles while its corner keeps rising", () => {
+    const { rungs } = ladder(() => 1, () => 60);
+    const regions = [[46.6, 27], [52.9, 29.8], [62.6, 29]].map(([corner, rest]) => ({ corner: { stress: corner!, pointMm: [0, 0, 0] as [number, number, number], bandMm: 4 }, rest: { stress: rest!, pointMm: [9, 0, 0] as [number, number, number] } }));
+    const record = { rungs: rungs.map((rung, mesh) => ({ ...rung, regions: regions[mesh]! })) };
+    const rest = analyzeRegionStress(record, ["rest"])!;
+    expect(rest.values).toEqual([27, 29.8, 29]);
+    expect(lastMeshesAgree(rest)).toBe(true);
+    expect(distanceFromFinest(rest, 29.8)).toBeCloseTo(0.0276, 4);
+    const corner = analyzeRegionStress(record, ["corner"])!;
+    expect(corner.verdict).toBe("singular_suspected");
+    expect(lastMeshesAgree(corner)).toBe(false);
+    // Together the higher one stands for both.
+    expect(analyzeRegionStress(record, ["corner", "rest"])!.values).toEqual(corner.values);
+    expect(analyzeRegionStress(record, ["held_edge"])!.verdict).toBe("inconclusive");
+    expect(analyzeRegionStress({ rungs }, ["rest"])).toBeNull();
   });
 });
