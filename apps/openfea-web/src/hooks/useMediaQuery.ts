@@ -2,11 +2,15 @@ import { useCallback, useSyncExternalStore } from "react";
 
 export const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
 export const COARSE_POINTER_QUERY = "(pointer: coarse)";
+/** Up to this width the workspace is one column, and an open table stands in the place of the panel. Matches sheet.css. */
+export const ONE_COLUMN_QUERY = "(max-width: 980px)";
 
 function mediaQueryList(query: string): MediaQueryList | null {
   if (typeof window === "undefined" || typeof window.matchMedia !== "function") return null;
   return window.matchMedia(query);
 }
+
+export const matchesMedia = (query: string): boolean => mediaQueryList(query)?.matches === true;
 
 /** Live match state of a CSS media query; false where matchMedia is unavailable (SSR, tests). */
 export function useMediaQuery(query: string): boolean {
@@ -16,5 +20,5 @@ export function useMediaQuery(query: string): boolean {
     list.addEventListener("change", onChange);
     return () => list.removeEventListener("change", onChange);
   }, [query]);
-  return useSyncExternalStore(subscribe, () => mediaQueryList(query)?.matches === true, () => false);
+  return useSyncExternalStore(subscribe, () => matchesMedia(query), () => false);
 }

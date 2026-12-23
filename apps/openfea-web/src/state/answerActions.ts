@@ -1,4 +1,5 @@
 import type { Study } from "@openfea/schema";
+import { ONE_COLUMN_QUERY, matchesMedia } from "../hooks/useMediaQuery";
 import { nearestSurfacePoint } from "../meshConvergence";
 import { formatLength, type UnitSystem } from "../unitDisplay";
 import type { AnswerAction, AnswerPlace } from "./answer";
@@ -60,11 +61,13 @@ function buttonText(action: StripAction, step: StepId | null, { study, canRun, u
   }
 }
 
-export function doAnswerAction({ store, select, documents, selection, runs, meshes, exports }: Pick<Workspace, "store" | "select" | "documents" | "selection" | "runs" | "meshes" | "exports">, action: StripAction): void {
+export function doAnswerAction({ store, select, documents, selection, runs, meshes, exports, openSheet }: Pick<Workspace, "store" | "select" | "documents" | "selection" | "runs" | "meshes" | "exports" | "openSheet">, action: StripAction): void {
   const state = store.getState();
-  // The button that was pressed goes, so the keyboard follows to the section it opened.
-  const open = (step: StepId) => {
-    if (selection.goToStep(step)) requestAnimationFrame(() => document.querySelector<HTMLElement>(".side-panel h2")?.focus());
+  // The button that was pressed goes, so the keyboard follows to what it opened in the panel.
+  const open = (step: StepId, takeKeyboard = () => document.querySelector<HTMLElement>(".side-panel h2")?.focus()) => {
+    if (!selection.goToStep(step)) return;
+    if (matchesMedia(ONE_COLUMN_QUERY)) openSheet(null);
+    requestAnimationFrame(takeKeyboard);
   };
   switch (action.id) {
     case "run":
@@ -83,9 +86,7 @@ export function doAnswerAction({ store, select, documents, selection, runs, mesh
       return void runs.start();
     }
     case "check_finer_meshes": return void meshes.runConvergence(action.caseId);
-    case "accept":
-      selection.goToStep("results");
-      return void requestAnimationFrame(openAcceptForm);
+    case "accept": return open("results", openAcceptForm);
     case "report":
       // The report takes its pictures from the view of the results.
       if (selection.goToStep("results")) void exports.generateReport().then(() => {

@@ -1,7 +1,7 @@
-import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
 import { X } from "lucide-react";
 import type { Study } from "@openfea/schema";
-import { useMediaQuery } from "../../hooks/useMediaQuery";
+import { ONE_COLUMN_QUERY, useMediaQuery } from "../../hooks/useMediaQuery";
 import { runRecordsOf } from "../../runHistory";
 import { liveStatusMessage, solveOutcomeAnnouncement, statusForDisplay } from "../../state/statusText";
 import { sheetTabsFor } from "../../state/sheetTabs";
@@ -12,12 +12,9 @@ import "../../styles/sheet.css";
 
 const SheetContents = lazy(() => import("../sheet/SheetContents").then((module) => ({ default: module.SheetContents })));
 
-/** The sheet covers the panel up to this width, where the workspace is one column. Matches sheet.css. */
-const ONE_COLUMN_QUERY = "(max-width: 980px)";
 const MIN_HEIGHT = 180;
-/** Of the window, for the bars, the answer and the part. */
-const KEPT_ABOVE = 340;
-const maxHeight = () => Math.max(MIN_HEIGHT, window.innerHeight - KEPT_ABOVE);
+/** What the part keeps of the window, less on a very low one. Matches sheet.css. */
+const viewHeight = () => Math.min(300, Math.max(120, window.innerHeight - 400));
 
 type Count = { value: number; of: string } | null;
 
@@ -61,6 +58,11 @@ function SheetTabButton({ id, label, open }: { id: SheetTab; label: string; open
 function closeOnEscape(event: KeyboardEvent, tab: SheetTab | null, openSheet: Workspace["openSheet"]): void {
   if (event.key !== "Escape" || !tab || event.defaultPrevented) return;
   event.stopPropagation();
+  close(tab, openSheet);
+}
+
+/** The keyboard goes back to the tab. */
+function close(tab: SheetTab, openSheet: Workspace["openSheet"]): void {
   document.querySelector<HTMLElement>(`[data-sheet-tab="${tab}"]`)?.focus();
   openSheet(null);
 }
@@ -79,8 +81,8 @@ export function TableSheet({ study }: { study: Study | null }) {
   if (!tab) return null;
   return (
     <section ref={ref} className="sheet" id="table-sheet" aria-label={tab.label} tabIndex={-1} style={{ "--sheet-h": `${height}px` } as CSSProperties} onKeyDown={(event) => closeOnEscape(event, tab.id, openSheet)}>
-      <SheetEdge height={height} />
-      <button className="icon-button sheet-close" type="button" aria-label={`Close ${tab.label.toLowerCase()}`} title="Close (Esc)" onClick={() => openSheet(null)}><X size={16} aria-hidden="true" /></button>
+      <SheetEdge sheet={ref} height={height} />
+      <button className="icon-button sheet-close" type="button" aria-label={`Close ${tab.label.toLowerCase()}`} title="Close (Esc)" onClick={() => close(tab.id, openSheet)}><X size={16} aria-hidden="true" /></button>
       <div className="sheet-body">
         <Suspense fallback={null}><SheetContents tab={tab.id} study={study} /></Suspense>
       </div>
@@ -101,13 +103,30 @@ function useCloseForPanel(): void {
   }, [oneColumn, openSheet, place]);
 }
 
-function SheetEdge({ height }: { height: number }) {
+/** How high the sheet can be: what the answer and the part leave of the workspace. */
+function useMaxHeight(sheet: RefObject<HTMLElement | null>): number {
+  const [maxHeight, setMaxHeight] = useState(Infinity);
+  useEffect(() => {
+    const workspace = sheet.current!.parentElement!;
+    const strip = workspace.querySelector(".answer-strip");
+    const measure = () => setMaxHeight(Math.max(MIN_HEIGHT, workspace.clientHeight - (strip?.clientHeight ?? 0) - viewHeight()));
+    measure();
+    const observer = new ResizeObserver(measure);
+    for (const element of [workspace, strip]) if (element) observer.observe(element);
+    return () => observer.disconnect();
+  }, [sheet]);
+  return maxHeight;
+}
+
+function SheetEdge({ sheet, height: wanted }: { sheet: RefObject<HTMLElement | null>; height: number }) {
   const { resizeSheet } = useWorkspace();
   const drag = useRef<{ y: number; height: number } | null>(null);
-  const resize = (next: number) => resizeSheet(Math.min(maxHeight(), Math.max(MIN_HEIGHT, next)));
+  const maxHeight = useMaxHeight(sheet);
+  const height = Math.min(wanted, maxHeight);
+  const resize = (next: number) => resizeSheet(Math.min(maxHeight, Math.max(MIN_HEIGHT, next)));
 
   function resizeByKey(event: KeyboardEvent): void {
-    const next = { ArrowUp: height + 24, ArrowDown: height - 24, Home: MIN_HEIGHT, End: maxHeight() }[event.key];
+    const next = { ArrowUp: height + 24, ArrowDown: height - 24, Home: MIN_HEIGHT, End: maxHeight }[event.key];
     if (next === undefined) return;
     event.preventDefault();
     resize(next);
@@ -127,7 +146,7 @@ function SheetEdge({ height }: { height: number }) {
       aria-label="Height of the table"
       aria-valuenow={height}
       aria-valuemin={MIN_HEIGHT}
-      aria-valuemax={maxHeight()}
+      aria-valuemax={Number.isFinite(maxHeight) ? maxHeight : undefined}
       title="Drag, or use the arrow keys"
       onPointerDown={(event) => {
         event.preventDefault();

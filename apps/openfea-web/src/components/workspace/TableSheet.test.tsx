@@ -1,13 +1,16 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { openDocument } from "../../state/projectDocument";
 import { sampleProject } from "../../state/testSupport";
 import { createWorkspace, useWorkspaceState, WorkspaceContext, type Workspace } from "../../state/workspace";
 import { patchSlice, studyOf } from "../../state/workspaceState";
 import { SheetRow, TableSheet } from "./TableSheet";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 function Sheet() {
   const study = useWorkspaceState(studyOf);
@@ -63,6 +66,10 @@ describe("the sheet under the part", () => {
     fireEvent.keyDown(edge, { key: "Escape" });
     expect(openTab(workspace)).toBeNull();
     expect(document.activeElement).toBe(tab(/^Log/));
+    fireEvent.click(tab(/^Log/));
+    fireEvent.click(screen.getByRole("button", { name: "Close log" }));
+    expect(openTab(workspace)).toBeNull();
+    expect(document.activeElement).toBe(tab(/^Log/));
   });
 
   test("takes the keyboard where a link elsewhere opened it", async () => {
@@ -72,6 +79,8 @@ describe("the sheet under the part", () => {
   });
 
   test("changes its height with the arrow keys and leaves room for the part", async () => {
+    // The workspace, here without an answer above the part, on a window 768 high.
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(700);
     const workspace = await show();
     act(() => workspace.openSheet("log"));
     const edge = screen.getByRole("separator");
@@ -80,7 +89,12 @@ describe("the sheet under the part", () => {
     fireEvent.keyDown(edge, { key: "ArrowUp" });
     expect(height()).toBe(before + 24);
     fireEvent.keyDown(edge, { key: "End" });
-    expect(height()).toBeLessThan(window.innerHeight - 300);
+    expect(height()).toBe(400);
+    expect(edge.getAttribute("aria-valuemax")).toBe("400");
+    // Set higher on a larger window, it starts from the height it has.
+    act(() => workspace.resizeSheet(650));
+    fireEvent.keyDown(edge, { key: "ArrowDown" });
+    expect(height()).toBe(376);
     fireEvent.keyDown(edge, { key: "Home" });
     fireEvent.keyDown(edge, { key: "ArrowDown" });
     expect(height()).toBe(Number(edge.getAttribute("aria-valuemin")));

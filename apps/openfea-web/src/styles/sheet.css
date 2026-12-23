@@ -95,12 +95,26 @@
   text-overflow: ellipsis;
 }
 
+/* The sheet is as high as it is set to while the part keeps enough to be looked at. Matches TableSheet.tsx. */
+@media (min-width: 981px) {
+  .workspace:has(> .sheet) {
+    --rows-of-part-and-sheet: minmax(clamp(120px, 100vh - 400px, 300px), 1fr) minmax(180px, max-content);
+
+    grid-template-rows: auto var(--rows-of-part-and-sheet);
+  }
+
+  .workspace.without-study:has(> .sheet) {
+    grid-template-rows: var(--rows-of-part-and-sheet);
+  }
+}
+
 /* Under the part only: the panel beside it keeps its height. */
 .sheet {
   position: relative;
   grid-area: 3 / -3 / 4 / -2;
   min-width: 0;
-  height: min(var(--sheet-h), calc(100vh - 340px));
+  height: var(--sheet-h);
+  max-height: 100%;
   min-height: 0;
   display: flex;
   color: var(--color-text);
@@ -109,7 +123,7 @@
   font-size: var(--fs-base);
 }
 
-.workspace > .viewer-column {
+.workspace > .viewer-pane {
   grid-area: 2 / -3 / 3 / -2;
 }
 
@@ -172,13 +186,14 @@
 
 /* One column: the sheet takes the place of the panel. */
 @media (max-width: 980px) {
-  .workspace > .viewer-column {
+  .workspace > .viewer-pane {
     grid-area: 2 / 1;
   }
 
   .sheet {
     grid-area: 3 / 1;
     height: auto;
+    max-height: none;
     min-height: 240px;
   }
 

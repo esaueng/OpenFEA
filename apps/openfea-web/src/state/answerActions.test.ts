@@ -82,6 +82,26 @@ describe("a section to open", () => {
   });
 });
 
+describe("a form in the panel while a table is open", () => {
+  test("is reached, for in one column the table stands in its place", async () => {
+    const workspace = createWorkspace({ services: fakeSolver().services });
+    const ready = await sampleWorkspace("static_stress", { navigation: { activeStep: "results" } });
+    workspace.store.update(() => ready);
+    let isOneColumn = false;
+    vi.stubGlobal("window", { matchMedia: (query: string) => ({ matches: isOneColumn && query === "(max-width: 980px)" }) });
+    const form = Object.assign(new (class HTMLDetailsElement {})(), { open: false, querySelector: () => null });
+    vi.stubGlobal("HTMLDetailsElement", form.constructor);
+    vi.stubGlobal("document", { querySelector: () => null, getElementById: () => form });
+    workspace.openSheet("mesh_check");
+    doAnswerAction(workspace, { id: "accept", point: "corner" });
+    expect(form.open).toBe(true);
+    expect(workspace.store.getState().sheet.tab).toBe("mesh_check");
+    isOneColumn = true;
+    doAnswerAction(workspace, { id: "accept", point: "corner" });
+    expect(workspace.store.getState().sheet.tab).toBeNull();
+  });
+});
+
 describe("the place of a goal", () => {
   test("is shown in its load case, as stress, with one pin", async () => {
     const workspace = createWorkspace({ services: fakeSolver().services });
