@@ -127,6 +127,11 @@
   grid-area: 2 / -3 / 3 / -2;
 }
 
+/* It would lie over the little that is left of the part. */
+.workspace:has(> .sheet) .viewer-orbit-hint {
+  display: none;
+}
+
 .workspace > .side-panel {
   grid-area: 2 / -2 / -1 / -1;
 }
