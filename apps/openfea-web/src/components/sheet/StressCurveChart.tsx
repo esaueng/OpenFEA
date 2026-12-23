@@ -6,18 +6,19 @@ import { spreadLabels, ticksUpTo, type StressLine } from "./stressLines";
 const HEIGHT = 200;
 const [TOP, BOTTOM, LEFT, LABEL_GAP] = [16, 34, 46, 15];
 /** From coarse to fine, so that the lines are told apart without a color. */
-const DASHES = ["1 4", "6 4", undefined];
+const DASHES = ["1 8", "1 4", "6 4", undefined];
 
 /**
  * The highest stress that lies at least so far from a place, one line for each
  * mesh. The line where judging starts can be dragged and moved with the arrow
- * keys: `onMove` follows it, `onMoved` says that it was let go.
+ * keys: `onMove` follows it, `onMoved` says that it was let go, `onCancel`
+ * that it goes back to where it was.
  */
 export function StressCurveChart({ lines, endMm, line, placeName, unitSystem }: {
   lines: readonly StressLine[];
   /** Where the scale ends. */
   endMm: number;
-  line?: { mm: number; onMove: (mm: number) => void; onMoved: (mm: number) => void };
+  line?: { mm: number; onMove: (mm: number) => void; onMoved: (mm: number) => void; onCancel: () => void };
   /** As it follows "from". */
   placeName: string;
   unitSystem: UnitSystem;
@@ -38,8 +39,8 @@ export function StressCurveChart({ lines, endMm, line, placeName, unitSystem }: 
   const labelAt = spreadLabels(lines.map((one) => y(stressAt(one, endMm))), LABEL_GAP, HEIGHT - BOTTOM);
   // A round step of about a hundredth of the scale.
   const step = ticksUpTo(endMm * lengthUnit.value, 100)[1]!;
-  const rounded = (mm: number) => Number((Math.round((mm * lengthUnit.value) / step) * step / lengthUnit.value).toPrecision(9));
-  const clamped = (mm: number) => rounded(Math.min(endMm, Math.max(0, mm)));
+  const rounded = (mm: number) => Math.round((mm * lengthUnit.value) / step) * step / lengthUnit.value;
+  const clamped = (mm: number) => Number(Math.min(endMm, rounded(Math.max(0, mm))).toPrecision(9));
 
   function pointed(event: PointerEvent): number {
     const plot = plotRef.current!.getBoundingClientRect();
@@ -53,6 +54,12 @@ export function StressCurveChart({ lines, endMm, line, placeName, unitSystem }: 
 
   function moveByKey(event: KeyboardEvent): void {
     if (!line) return;
+    if (event.key === "Escape" && (isDragged.current || isMoved.current)) {
+      // It takes the move back, and only the next one closes the table.
+      event.stopPropagation();
+      cancel();
+      return;
+    }
     const by = step / lengthUnit.value;
     const next = { ArrowLeft: line.mm - by, ArrowDown: line.mm - by, ArrowRight: line.mm + by, ArrowUp: line.mm + by, PageDown: line.mm - 10 * by, PageUp: line.mm + 10 * by, Home: 0, End: endMm }[event.key];
     if (next === undefined) return;
@@ -64,6 +71,12 @@ export function StressCurveChart({ lines, endMm, line, placeName, unitSystem }: 
   function letGo(): void {
     isDragged.current = false;
     if (isMoved.current) line!.onMoved(line!.mm);
+    isMoved.current = false;
+  }
+
+  function cancel(): void {
+    isDragged.current = false;
+    if (isMoved.current) line!.onCancel();
     isMoved.current = false;
   }
 
@@ -120,10 +133,10 @@ export function StressCurveChart({ lines, endMm, line, placeName, unitSystem }: 
             aria-valuenow={formatNumber(line.mm * lengthUnit.value)}
             aria-valuetext={formatLength(line.mm, "mm", unitSystem)}
             transform={`translate(${x(line.mm)} 0)`}
-            onPointerDown={(event) => { isDragged.current = true; event.currentTarget.setPointerCapture(event.pointerId); }}
+            onPointerDown={(event) => { isDragged.current = true; event.currentTarget.focus(); event.currentTarget.setPointerCapture(event.pointerId); }}
             onPointerMove={(event) => { if (isDragged.current) moveTo(pointed(event)); }}
             onPointerUp={letGo}
-            onPointerCancel={letGo}
+            onPointerCancel={cancel}
             onKeyDown={moveByKey}
             onKeyUp={letGo}
             onBlur={letGo}

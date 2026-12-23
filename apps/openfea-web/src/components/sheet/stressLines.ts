@@ -6,20 +6,22 @@ import type { OpenPointId } from "../../state/answer";
 export interface StressLine {
   nodes: number;
   curve: StressCurve;
+  /** The highest stress of the place itself. The curve starts at that of the whole part where it is higher. */
+  own: number;
   units: string;
   /** The mesh of the result on the part. */
   isShown: boolean;
 }
 
-/** One line for each mesh of the check and for the run, the finest last. A mesh of an earlier version kept no line. */
+/** One line for each mesh of a check of the study as it is and for the run, the finest last. A mesh of an earlier version kept no line. */
 export function stressLines(place: OpenPointId, record: MeshConvergenceRecord | undefined, run: StructuralResultSummary | undefined): StressLine[] {
   const shownNodes = run?.solveRecord?.mesh.nodes;
   const lines = (record?.rungs ?? []).flatMap(({ actualNodeCount: nodes, regions, stressUnits: units }): StressLine[] => {
-    const curve = regions?.[place]?.curve;
-    return curve && nodes && units ? [{ nodes, curve, units, isShown: nodes === shownNodes }] : [];
+    const { curve, stress: own } = regions?.[place] ?? {};
+    return curve && own !== undefined && nodes && units ? [{ nodes, curve, own, units, isShown: nodes === shownNodes }] : [];
   });
-  const curve = run?.solveRecord?.stress?.regions?.[place]?.curve;
-  if (curve && shownNodes && !lines.some(({ isShown }) => isShown)) lines.push({ nodes: shownNodes, curve, units: run.maxStressUnits, isShown: true });
+  const { curve, stress: own } = run?.solveRecord?.stress?.regions?.[place] ?? {};
+  if (run && curve && own !== undefined && shownNodes && !lines.some(({ isShown }) => isShown)) lines.push({ nodes: shownNodes, curve, own, units: run.maxStressUnits, isShown: true });
   return lines.sort((left, right) => left.nodes - right.nodes);
 }
 

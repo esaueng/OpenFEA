@@ -355,7 +355,8 @@ it, which has the worst, worst-5% and median values and how many elements are
 past the limit. Click a bar to see its elements on the part, or **Show worst
 elements** for the 20 worst. The limits are for review and never block a run.
 The elements can be shown while the mesh is in this browser, not in a project
-opened from a file; make the mesh again then.
+opened from a file; run it again then. An element that is folded over is the
+exception to the limits: the solver rejects it, and the mesh needs another size.
 
 **Mesh check** (static studies) solves one load case on the coarse, medium and
 fine presets: press **Check with finer meshes** there or under **Mesh**. The
@@ -367,16 +368,26 @@ that lies at least so far from the place. Near it every finer mesh shows a
 higher stress. Farther away the lines come together, and the text beside the
 chart says from which distance on. The run judges the stress from the marked
 distance on, usually 0.4 of the wall behind the corner. Drag that line, move it
-with the arrow keys or type a distance to judge from elsewhere. It is saved in
-the study and can be undone. The answer says from where it judges, and goes by
-the highest stress beyond. Where the wall is thinner, the band around that part
-of the corner is narrower in the same proportion.
+with the arrow keys or type a distance, up to five times the usual one, to judge
+from elsewhere. Esc takes a move back that is not finished. The distance is saved
+in the study and can be undone. The answer says from where it judges, and goes by
+the highest stress beyond. An open place stays open however far out you judge
+from. At 0 the stress of the place itself is judged, which rises with every finer
+mesh. Where the wall is thinner, the band around that part of the corner is
+narrower in the same proportion.
 
-The part shows the same band **hatched** over its stress and safety factor, with
-the label **Not judged, sharp corner**, also in pictures and reports. It follows
-the line while you drag it. The cut face of a section is not hatched. A result
-of an earlier version has neither the chart nor the hatching until you run the
-study again.
+The part shows what is left out **hatched** over its stress and safety factor,
+with the label **Not judged, sharp corner**, also in pictures and reports. An
+element that reaches into the band is left out as a whole, so the hatching follows
+the elements. It follows the line while you drag it. The cut face of a section is
+not hatched. A result of an earlier version has neither the chart nor the hatching
+until you run the study again.
+
+The table is about the load case or combination that the part shows, and for the
+envelope about the one with the highest stress that is judged. Another can be
+chosen there. A combination has only the line of its own run. After a change of
+the setup the meshes of the last check stay in the table, but are no longer
+compared with the run until you check again.
 
 For the whole part the check follows the largest movement and stress, and the
 movement at a point if you give one. For each it says whether the value

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import type { MeshConvergenceRecord, MeshConvergenceRung, StressCurve, StructuralResultSummary, StressRegions } from "@openfea/schema";
+import type { MeshConvergenceRecord, MeshConvergenceRung, RunVariantResult, StressCurve, StructuralResultSummary, StressRegions } from "@openfea/schema";
 import { convergenceSetupFingerprint } from "../../meshConvergence";
 import type { StaticStudy } from "../../state/meshCheck";
 import { openDocument } from "../../state/projectDocument";
@@ -9,7 +9,7 @@ import { resultSessionReducer } from "../../state/resultSession";
 import { runInputsSignature } from "../../state/runInputs";
 import { computedResults, sampleProject } from "../../state/testSupport";
 import { createWorkspace, useWorkspaceState, WorkspaceContext } from "../../state/workspace";
-import { patchSlice, studyOf } from "../../state/workspaceState";
+import { patchSlice, sessionOf, studyOf } from "../../state/workspaceState";
 import type { UnitSystem } from "../../unitDisplay";
 import { MeshCheckTab } from "./MeshCheckTab";
 
@@ -34,11 +34,12 @@ const rungsOf = ({ withCorner = true } = {}): MeshConvergenceRung[] => MESHES.ma
   ...(withCorner ? { regions: regionsOf(values) } : {})
 }));
 
-async function show({ record, solved = true, withCorner = true, unitSystem = "SI" }: { record?: Partial<MeshConvergenceRecord>; solved?: boolean; withCorner?: boolean; unitSystem?: UnitSystem } = {}) {
+async function show({ record, variants = false, solved = true, withCorner = true, unitSystem = "SI" }: { record?: Partial<MeshConvergenceRecord>; /** Two load cases, their sum with more stress, and the envelope. */ variants?: boolean; solved?: boolean; withCorner?: boolean; unitSystem?: UnitSystem } = {}) {
   const sample = await sampleProject();
-  const study = sample.study as StaticStudy;
-  const caseId = study.loadCases![0]!.id;
-  const project = { ...sample.project, unitSystem };
+  const { loadCases: [first] = [], ...rest } = sample.study as StaticStudy;
+  const study: StaticStudy = { ...rest, loadCases: [first!, ...(variants ? [{ ...first!, id: "side", name: "Side" }] : [])] };
+  const caseId = first!.id;
+  const project = { ...sample.project, unitSystem, studies: [study] };
   const checked = record ? {
     ...project,
     convergenceRecords: [{
@@ -52,18 +53,25 @@ async function show({ record, solved = true, withCorner = true, unitSystem = "SI
   store.update((state) => ({ ...state, document: openDocument(checked, sample.displayModel), navigation: { homeRequested: false, activeStep: "results", openEntry: null } }));
   if (solved) {
     const bundle = computedResults("run-1", 110);
-    const summary = {
+    const summaryOf = (values: readonly [number, number, number]) => ({
       ...bundle.summary,
-      solveRecord: { version: 1, mesh: { elementType: "Tet10", nodes: 2300, elements: 1150, totalDofs: 6900, freeDofs: 6825 }, equations: { residual: 0, residualKind: "relative_residual", equilibriumError: 0 }, stress: { elementPeak: 110, peakSite: withCorner ? "inside_corner" : "elsewhere", regions: withCorner ? regionsOf(RUN) : { rest: { stress: 110, safetyFactor: 2.5, pointMm: [0, 0, 0] } } } }
-    } as StructuralResultSummary;
+      solveRecord: { version: 1, mesh: { elementType: "Tet10", nodes: 2300, elements: 1150, totalDofs: 6900, freeDofs: 6825 }, equations: { residual: 0, residualKind: "relative_residual", equilibriumError: 0 }, stress: { elementPeak: 110, peakSite: withCorner ? "inside_corner" : "elsewhere", regions: withCorner ? regionsOf(values) : { rest: { stress: 110, safetyFactor: 2.5, pointMm: [0, 0, 0] } } } }
+    } as StructuralResultSummary);
+    const summary = summaryOf(RUN);
+    const solvedCases: RunVariantResult[] = variants ? [
+      { id: "one", name: first!.name, kind: "case", caseId, summary, fields: bundle.fields },
+      { id: "two", name: "Side", kind: "case", caseId: "side", summary: summaryOf([60, 30, 20]), fields: bundle.fields },
+      { id: "both", name: "Both", kind: "combination", summary: summaryOf([170, 90, 60]), fields: bundle.fields },
+      { id: "worst", name: "Worst of all", kind: "envelope", summary: summaryOf([170, 90, 60]), fields: bundle.fields }
+    ] : [];
     const signature = runInputsSignature(checked, study, sample.displayModel);
-    store.update((state) => ({ ...state, results: resultSessionReducer({}, { type: "completed", studyId: study.id, runId: "run-1", bundle: { ...bundle, summary }, inputsSignature: signature, currentSignature: signature, elapsedMs: 1 }) }));
+    store.update((state) => ({ ...state, results: resultSessionReducer({}, { type: "completed", studyId: study.id, runId: "run-1", bundle: { ...bundle, summary, ...(variants ? { variants: solvedCases, variantRefs: solvedCases, activeVariantId: "one" } : {}) }, inputsSignature: signature, currentSignature: signature, elapsedMs: 1 }) }));
   }
   const runConvergence = vi.spyOn(meshes, "runConvergence").mockResolvedValue(undefined);
   const cancelConvergence = vi.spyOn(meshes, "cancelConvergence");
   const Tab = () => <MeshCheckTab study={useWorkspaceState(studyOf) as StaticStudy} />;
-  render(<WorkspaceContext value={workspace}><Tab /></WorkspaceContext>);
-  return { store, notJudged: () => select.notJudgedWithin(store.getState()), caseId, runConvergence, cancelConvergence, answer: () => select.answer(store.getState())!, judged: () => studyOf(store.getState()) as StaticStudy };
+  const { unmount } = render(<WorkspaceContext value={workspace}><Tab /></WorkspaceContext>);
+  return { store, runs: workspace.runs, unmount, notJudged: () => select.notJudgedWithin(store.getState()), caseId, runConvergence, cancelConvergence, answer: () => select.answer(store.getState())!, judged: () => studyOf(store.getState()) as StaticStudy };
 }
 
 const line = () => screen.getByRole("slider", { name: "Judge the stress from" });
@@ -85,9 +93,9 @@ describe("around a sharp corner", () => {
     expect(medium!.textContent).toContain("shown on the part");
   });
 
-  test("says in plain words from where the meshes agree, that nearer they never will, and what to do", async () => {
+  test("says in plain words from where the meshes agree, that at the corner they do not settle, and what to do", async () => {
     await show({ record: {} });
-    expect(text()).toContain("From 8 mm on the two finest meshes agree. Nearer to the sharp inside corner they never will.");
+    expect(text()).toContain("From 8 mm on the two finest meshes agree. Nearer they differ, and right at the corner they do not settle.");
     expect(text()).toContain("Give the part its real fillets to know the stress there, or accept the corner if it does not matter.");
     expect(screen.getByRole("button", { name: "Use a part with fillets" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Accept the corner…" })).toBeTruthy();
@@ -131,6 +139,86 @@ describe("around a sharp corner", () => {
     fireEvent.blur(field);
     expect(judged().judgedFromMm?.corner).toBeCloseTo(10.16, 6);
     expect(document.querySelector(".curve-axes")!.textContent).toContain("Distance, in");
+  });
+
+  test("at zero the corner itself is judged, and the line stays to be moved back", async () => {
+    const { judged, answer } = await show({ record: {} });
+    line().focus();
+    fireEvent.keyDown(line(), { key: "Home" });
+    fireEvent.keyUp(line(), { key: "Home" });
+    expect(judged().judgedFromMm).toEqual({ corner: 0 });
+    expect(answer().openPoints).toEqual([]);
+    expect(document.activeElement).toBe(line());
+    expect(line().getAttribute("aria-valuenow")).toBe("0");
+    expect(text()).toContain("Nothing is left out: the stress of the sharp inside corner itself is judged. It rises with every finer mesh.");
+    expect(text()).toContain("Highest110 MPa, safety factor");
+    // No second column with the same values.
+    expect(within(table("Meshes of the check")).queryByRole("columnheader", { name: /^From/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Back to the usual 4 mm" }));
+    expect(judged().judgedFromMm).toBeUndefined();
+  });
+
+  test("the first Escape takes a moved line back, only the next one closes the table", async () => {
+    const { store, judged } = await show({ record: {} });
+    // What the sheet and the shortcuts of the workspace get to hear.
+    const outside = vi.fn();
+    document.addEventListener("keydown", outside);
+    const escapes = (element: HTMLElement) => {
+      outside.mockClear();
+      fireEvent.keyDown(element, { key: "Escape" });
+      return outside.mock.calls.length;
+    };
+    line().focus();
+    fireEvent.keyDown(line(), { key: "PageUp" });
+    expect(escapes(line())).toBe(0);
+    fireEvent.keyUp(line(), { key: "PageUp" });
+    act(() => line().blur());
+    expect(store.getState().viewer.judgeLine).toBeNull();
+    expect(judged().judgedFromMm).toBeUndefined();
+    expect(escapes(line())).toBe(1);
+    const field = screen.getByRole<HTMLInputElement>("textbox", { name: "Judge the stress from" });
+    for (const typed of ["9", "abc"]) {
+      fireEvent.change(field, { target: { value: typed } });
+      expect(escapes(field)).toBe(0);
+      expect(field.value).toBe("4");
+      expect(escapes(field)).toBe(1);
+    }
+    document.removeEventListener("keydown", outside);
+    fireEvent.blur(field);
+    expect(judged().judgedFromMm).toBeUndefined();
+  });
+
+  test("a touch that the browser takes over stores nothing, and neither does a table that is closed", async () => {
+    const { store, judged, unmount } = await show({ record: {} });
+    line().setPointerCapture = vi.fn();
+    vi.spyOn(document.querySelector(".curve-hit")!, "getBoundingClientRect").mockReturnValue({ left: 0, width: 120 } as DOMRect);
+    fireEvent.pointerDown(line(), { pointerId: 1, clientX: 40 });
+    fireEvent.pointerMove(line(), { pointerId: 1, clientX: 80 });
+    expect(store.getState().viewer.judgeLine).toEqual({ place: "corner", mm: 8 });
+    fireEvent.pointerCancel(line(), { pointerId: 1 });
+    expect(store.getState().viewer.judgeLine).toBeNull();
+    fireEvent.pointerDown(line(), { pointerId: 1, clientX: 40 });
+    fireEvent.pointerMove(line(), { pointerId: 1, clientX: 80 });
+    unmount();
+    expect(store.getState().viewer.judgeLine).toBeNull();
+    expect(judged().judgedFromMm).toBeUndefined();
+  });
+
+  test("a combination has its own line and no check, and another case that decides is named", async () => {
+    const { runs, store } = await show({ record: {}, variants: true });
+    // The part shows the first case, and the combination of both has more stress.
+    expect(text()).toContain("Both has the highest stress that is judged.");
+    const showVariant = vi.spyOn(runs, "showVariant");
+    fireEvent.click(screen.getByRole("button", { name: "Look at it" }));
+    expect(showVariant).toHaveBeenCalledWith("both");
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Load case" })).toHaveProperty("value", "both"));
+    expect(document.querySelectorAll(".curve-lines > g")).toHaveLength(1);
+    expect(text()).toContain("Finer meshes solve one load case at a time");
+    expect(screen.queryByRole("button", { name: /Check again|Check with finer meshes/ })).toBeNull();
+    // The envelope is of no case of its own, so the one that decides stands for it.
+    act(() => store.update((state) => ({ ...state, results: resultSessionReducer(state.results, { type: "variantShown", studyId: state.document.activeStudyId!, runId: "run-1", variant: sessionOf(state)!.data!.variants.find(({ kind }) => kind === "envelope")! }) })));
+    expect(screen.getByRole("combobox", { name: "Load case" })).toHaveProperty("value", "both");
+    expect(text()).toContain("The part shows Worst of all. This is about Both, which has the highest stress that is judged.");
   });
 
   test("one mesh has one line, and the check stands before the distance", async () => {
@@ -194,7 +282,8 @@ describe("the check itself", () => {
   test("shows how far it is and can be stopped", async () => {
     const { store, cancelConvergence } = await show();
     act(() => store.update((state) => patchSlice(state, "mesh", { convergence: { ...({} as NonNullable<typeof state.mesh.convergence>), progress: "Solving the medium mesh." } })));
-    expect(screen.getByText("Solving the medium mesh.").getAttribute("role")).toBe("status");
+    // The strip above the part says it aloud.
+    expect(screen.getByText("Solving the medium mesh.").closest("[role=status]")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Stop the check" }));
     expect(cancelConvergence).toHaveBeenCalled();
   });
@@ -216,6 +305,11 @@ describe("the check itself", () => {
   test("says when it is of another setup or came with a file", async () => {
     await show({ record: { setupFingerprint: "other" } });
     expect(text()).toContain("Run it again for the study as it is now.");
+    // The run alone is drawn, and nothing is said of how the other meshes agree.
+    expect([...document.querySelectorAll(".curve-lines > g text")].map((one) => one.textContent)).toEqual(["2,300 nodes"]);
+    expect(text()).toContain("One mesh cannot tell from where on");
+    expect(text()).not.toMatch(/two finest meshes|shown on the part|mesh independent/);
+    expect(within(table("Meshes of the check")).getAllByRole("row")).toHaveLength(4);
     cleanup();
     await show({ record: { importedFromFile: true } });
     expect(text()).toContain("This convergence check came with a project file. Run it again to confirm it.");

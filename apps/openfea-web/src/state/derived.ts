@@ -308,7 +308,10 @@ export function createWorkspaceSelectors() {
   /** From how far on the stress is judged around each place it is left out of. It follows the line while that is dragged. */
   const leftOutWithin = createSelector(
     (state: WorkspaceState) => [answer(state)?.openPoints, state.viewer.judgeLine],
-    (openPoints, line): LeftOutWithin => Object.fromEntries((openPoints ?? []).flatMap(({ id, leftOutWithin: within }) => (within ? [[id, line?.place === id ? line.mm : within.mm]] : [])))
+    (openPoints, line): LeftOutWithin => Object.fromEntries([
+      ...(openPoints ?? []).flatMap(({ id, leftOutWithin: within }) => (within ? [[id, within.mm]] : [])),
+      ...(line ? [[line.place, line.mm]] : [])
+    ])
   );
   /** The same for the part, which is hatched there where it shows the stress or the safety factor. */
   const notJudgedWithin = (state: WorkspaceState) => (state.viewer.resultMode === "stress" || state.viewer.resultMode === "safety_factor" ? leftOutWithin(state) : undefined);

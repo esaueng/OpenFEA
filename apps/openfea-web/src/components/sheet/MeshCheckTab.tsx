@@ -1,20 +1,22 @@
 import { AlertTriangle, ScanLine, X } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { isStructuralResultSummary, type MeshConvergenceRecord, type StructuralResultSummary } from "@openfea/schema";
 import { CHECK_FROM_FILE_NOTE, solvedLoadCaseId, solverFrameExtentsMm } from "../../meshConvergence";
-import { convergenceHeadline, inconclusiveAdvice } from "../../meshConvergenceAnalysis";
-import { factorText, type OpenPointId } from "../../state/answer";
-import { doAnswerAction } from "../../state/answerActions";
+import { analyzeRegionStress, convergenceHeadline, formatPercent, inconclusiveAdvice } from "../../meshConvergenceAnalysis";
+import { CURVE_REACH } from "../../peakStressSite";
+import { factorText, judgedPeakOf, type OpenPointId } from "../../state/answer";
+import { answerButtons, doAnswerAction, type StripAction } from "../../state/answerActions";
 import { NAMES_IN_TEXT, POINT_TITLES } from "../../state/answerWords";
 import { meshCheckOf, type StaticStudy } from "../../state/meshCheck";
 import { useWorkspace, useWorkspaceState } from "../../state/workspace";
 import { isSolverRunning } from "../../state/workspaceState";
-import { meshesAgreeFromMm, regionsBeyond } from "../../stressCurve";
+import { meshesAgreeFromMm } from "../../stressCurve";
 import { formatDisplayNumber, formatLength, formatStress, lengthForUnits, type UnitSystem } from "../../unitDisplay";
 import { QuantityField } from "../panels/QuantityField";
 import { ConvergenceChart, ConvergenceFigures, MeshTable } from "./ConvergenceFigures";
+import { JudgeField } from "./JudgeField";
 import { StressCurveChart } from "./StressCurveChart";
-import { comparedMeshes, stressLines } from "./stressLines";
+import { comparedMeshes, stressLines, type StressLine } from "./stressLines";
 
 const PLACES: readonly OpenPointId[] = ["corner", "held_edge"];
 
@@ -28,57 +30,72 @@ export function MeshCheckTab({ study }: { study: StaticStudy }) {
   const answer = useWorkspaceState(select.answer);
   const basisFactor = useWorkspaceState((state) => select.safetyFactorBasis(state)?.factor ?? 1);
   const live = useWorkspaceState((state) => state.viewer.judgeLine);
+  useEffect(() => () => viewer.setViewer({ judgeLine: null }), [viewer]);
   const { unitSystem } = project;
 
   // A case chosen here holds until the part shows another one.
   const shownId = data?.activeVariantId ?? "";
-  const [chosen, setChosen] = useState<{ caseId: string; shownId: string }>();
+  const [chosen, setChosen] = useState<{ id: string; shownId: string }>();
   const variants = data?.variants ?? [];
-  const { cases, caseId, record, current } = meshCheckOf({
-    project, study, displayModel, shown: variants.find(({ id }) => id === shownId), chosenId: chosen?.shownId === shownId ? chosen.caseId : undefined
-  });
-  const variant = variants.find((item) => solvedLoadCaseId(study, item) === caseId);
+  const shown = variants.find(({ id }) => id === shownId);
+  const deciding = variants.find(({ id }) => id === answer?.judgedStress?.place.variantId);
+  const followed = shown?.kind === "envelope" ? deciding : shown;
+  const optionId = chosen?.shownId === shownId ? chosen.id : followed?.kind === "combination" ? followed.id : solvedLoadCaseId(study, followed);
+  const combinations = variants.filter(({ kind }) => kind === "combination");
+  const combination = combinations.find(({ id }) => id === optionId);
+  const { cases, caseId, ...found } = meshCheckOf({ project, study, displayModel, chosenId: optionId });
+  const variant = combination ?? variants.find((item) => solvedLoadCaseId(study, item) === caseId);
+  // A combination is solved on no mesh but that of the run.
+  const record = combination ? undefined : found.record;
+  // What a check found for another setup says nothing about the study as it is.
+  const check = found.current ? record : undefined;
   const summary = variants.length ? variant?.summary : solvedLoadCaseId(study, undefined) === caseId ? data?.summary : undefined;
   const run = summary && isStructuralResultSummary(summary) ? summary : undefined;
+  const options = [...cases, ...combinations];
 
-  const linesOf = useMemo(() => Object.fromEntries(PLACES.map((place) => [place, stressLines(place, record, run)])) as Record<OpenPointId, ReturnType<typeof stressLines>>, [record, run]);
+  const linesOf = useMemo(() => Object.fromEntries(PLACES.map((place) => [place, stressLines(place, check, run)])) as Record<OpenPointId, StressLine[]>, [check, run]);
   const places = PLACES.filter((place) => linesOf[place].length);
   const [view, setView] = useState<OpenPointId | "part">();
-  const openPlace = answer?.openPoints.find(({ id }) => places.includes(id))?.id;
-  const views = record ? [...places, "part" as const] : places;
-  const shownView = views.find((item) => item === view) ?? openPlace ?? (record ? "part" : places[0]);
+  const isMovable = (place: OpenPointId) => run !== undefined && Boolean(answer?.openPoints.some(({ id }) => id === place) || answer?.judgedAtPlace?.includes(place));
+  const views = check ? [...places, "part" as const] : places;
+  const shownView = views.find((item) => item === view) ?? places.find(isMovable) ?? (check ? "part" : places[0]);
 
-  function chooseCase(nextId: string): void {
-    const target = variants.find((item) => solvedLoadCaseId(study, item) === nextId);
-    setChosen({ caseId: nextId, shownId: target?.id ?? shownId });
+  function choose(nextId: string): void {
+    const target = variants.find((item) => item.id === nextId || solvedLoadCaseId(study, item) === nextId);
+    setChosen({ id: nextId, shownId: target?.id ?? shownId });
     if (target) void runs.showVariant(target.id);
-  }
-
-  function judgeFrom(place: OpenPointId, mm: number | undefined): void {
-    viewer.setViewer({ judgeLine: null });
-    documents.judgeStressFrom(place, mm);
   }
 
   const place = shownView === "part" ? undefined : shownView;
   const lines = place ? linesOf[place] : [];
-  const openPoint = place && answer?.openPoints.find(({ id }) => id === place);
   const usualMm = lines.at(-1)?.curve.usualMm ?? 0;
-  const storedMm = openPoint?.judgedFrom?.mm ?? usualMm;
-  const lineMm = live && live.place === place ? live.mm : storedMm;
-  const beyond = place && openPoint && run ? regionsBeyond(run.solveRecord?.stress?.regions ?? {}, {
-    ...Object.fromEntries(answer!.openPoints.map(({ id, judgedFrom }) => [id, judgedFrom?.mm])),
-    ...(openPoint.judgedFrom || live ? { [place]: lineMm } : {})
-  })?.rest : undefined;
+  const openPoint = place && answer?.openPoints.find(({ id }) => id === place);
+  const storedMm = openPoint ? openPoint.judgedFrom?.mm ?? usualMm : 0;
+  const isLive = live !== null && live.place === place;
+  const lineMm = isLive ? live.mm : storedMm;
 
-  const checkRun = <CheckRun study={study} caseId={caseId} hasRecord={Boolean(record)} unitSystem={unitSystem} onRun={(probe) => void meshes.runConvergence(caseId!, probe)} onStop={meshes.cancelConvergence} />;
+  const judge = place && isMovable(place) ? {
+    mm: lineMm,
+    move: (mm: number | null) => {
+      // At zero it is no open place any more, and would lose its chart to another one.
+      setView(place);
+      viewer.setViewer({ judgeLine: mm === null ? null : { place, mm } });
+    },
+    store: (mm: number | undefined) => {
+      viewer.setViewer({ judgeLine: null });
+      documents.judgeStressFrom(place, mm);
+    }
+  } : undefined;
+
+  const checkRun = combination ? null : <CheckRun study={study} caseId={caseId} hasRecord={Boolean(record)} unitSystem={unitSystem} onRun={(probe) => void meshes.runConvergence(caseId!, probe)} onStop={meshes.cancelConvergence} />;
 
   return (
     <div className="check-tab">
-      {cases.length > 1 || views.length > 1 ? (
+      {options.length > 1 || views.length > 1 ? (
         <div className="check-choices">
-          {cases.length > 1 ? (
+          {options.length > 1 ? (
             <label className="sheet-choice"><span>Load case</span>
-              <select value={caseId} onChange={(event) => chooseCase(event.currentTarget.value)}>{cases.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}</select>
+              <select value={combination?.id ?? caseId} onChange={(event) => choose(event.currentTarget.value)}>{options.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}</select>
             </label>
           ) : null}
           {views.length > 1 ? (
@@ -88,33 +105,38 @@ export function MeshCheckTab({ study }: { study: StaticStudy }) {
               </select>
             </label>
           ) : null}
+          {deciding && variant && deciding !== variant ? <p>{`${deciding.name} has the highest stress that is judged. `}<button className="text-button" type="button" onClick={() => choose(deciding.id)}>Look at it</button></p> : null}
+          {shown?.kind === "envelope" && variant ? <p>{`The part shows ${shown.name}. This is about ${variant.name}${deciding === variant ? ", which has the highest stress that is judged" : ""}.`}</p> : null}
         </div>
       ) : null}
+      {record && !found.current ? <p className="panel-warning"><AlertTriangle size={16} />This check was made for another setup or by an earlier version, so its meshes are not compared here. Run it again for the study as it is now.</p> : null}
+      {check?.importedFromFile ? <p className="panel-warning"><AlertTriangle size={16} />{CHECK_FROM_FILE_NOTE}</p> : null}
       {place ? (
         <StressCurveChart
           key={place}
           lines={lines}
-          endMm={scaleEnd(usualMm, storedMm)}
-          line={openPoint ? { mm: lineMm, onMove: (mm) => viewer.setViewer({ judgeLine: { place, mm } }), onMoved: (mm) => judgeFrom(place, mm) } : undefined}
+          // Far enough to see the meshes come together. It only grows when a dragged line has been let go.
+          endMm={(storedMm > 2.4 * usualMm || lineMm > 3 * usualMm ? CURVE_REACH : 3) * usualMm}
+          line={judge && { mm: lineMm, onMove: judge.move, onMoved: judge.store, onCancel: () => judge.move(null) }}
           placeName={NAMES_IN_TEXT[place]}
           unitSystem={unitSystem}
         />
-      ) : record ? <ConvergenceChart record={record} unitSystem={unitSystem} /> : null}
+      ) : check ? <ConvergenceChart record={check} unitSystem={unitSystem} /> : null}
       <div className="check-side">
-        {!record && !places.length ? <p><strong>{run ? "One mesh cannot tell how close its result is." : "No check yet."}</strong></p> : null}
-        {record && !place ? <p><strong>{`${convergenceHeadline(record)}.`}</strong></p> : null}
+        {!check && !places.length ? <p><strong>{run ? "One mesh cannot tell how close its result is." : "No check yet."}</strong></p> : null}
+        {check && !place ? <p><strong>{`${convergenceHeadline(check)}.`}</strong></p> : null}
         {run && !places.length && answer?.openPoints.length ? <p>{`This result was saved by an earlier version, which did not keep the stress by its distance from ${answer.openPoints.map(({ id }) => NAMES_IN_TEXT[id]).join(" and ")}. Run it again to see how far that reaches.`}</p> : null}
-        {place ? <PlaceReading place={place} record={record} run={run} lines={lines.length} unitSystem={unitSystem} /> : null}
-        {record ? null : checkRun}
-        {place && openPoint ? (
+        {place ? <PlaceReading place={place} study={study} check={check} run={run} lines={lines} isCombination={combination !== undefined} isLeftOut={openPoint !== undefined} isMovable={judge !== undefined} blocks={openPoint?.blocks ?? false} unitSystem={unitSystem} /> : null}
+        {combination && !place ? <p>{ONE_CASE_AT_A_TIME}</p> : null}
+        {check ? null : checkRun}
+        {judge && place && run ? (
           <>
-            <div className="judge-field">
-              <QuantityField label="Judge the stress from" kind="length" value={lineMm} unitSystem={unitSystem} onChange={(mm) => { if (mm >= 0) viewer.setViewer({ judgeLine: { place, mm } }); }} onCommit={(mm) => { if (live || mm === null) judgeFrom(place, mm ?? undefined); }} />
-              {openPoint.judgedFrom ? <button className="text-button" type="button" onClick={() => judgeFrom(place, undefined)}>{`Back to the usual ${formatLength(usualMm, "mm", unitSystem)}`}</button> : null}
-            </div>
-            <dl className="check-figure"><dt>Highest beyond it</dt><dd>{beyond ? `${formatStress(beyond.stress, run!.maxStressUnits, unitSystem)}${beyond.safetyFactor ? `, safety factor ${factorText(beyond.safetyFactor * basisFactor)}` : ""}` : "--"}</dd></dl>
-            <p className="muted">Or drag the line. The hatched band on the part follows. Where a wall is thinner the band is narrower, in the same proportion.</p>
-            {openPoint.blocks ? (
+            <JudgeField mm={lineMm} storedMm={storedMm} usualMm={usualMm} isLive={isLive} onMove={judge.move} onStore={judge.store} unitSystem={unitSystem} />
+            <JudgedStress place={place} mm={lineMm} run={run} openPoints={answer!.openPoints} basisFactor={basisFactor} unitSystem={unitSystem} />
+            {lineMm > 0
+              ? <p className="muted">Or drag the line. The hatched elements on the part follow. Where a wall is thinner they reach less far, in the same proportion.</p>
+              : <p>{`Nothing is left out: the stress of ${NAMES_IN_TEXT[place]} itself is judged. It rises with every finer mesh.`}</p>}
+            {openPoint?.blocks ? (
               <div className="check-actions">
                 {place === "corner" ? <button className="text-button" type="button" onClick={() => doAnswerAction(workspace, { id: "use_part_with_fillets" })}>Use a part with fillets</button> : null}
                 <button className="text-button" type="button" onClick={() => doAnswerAction(workspace, { id: "accept", point: place })}>{place === "corner" ? "Accept the corner…" : "Accept the edge…"}</button>
@@ -122,51 +144,96 @@ export function MeshCheckTab({ study }: { study: StaticStudy }) {
             ) : null}
           </>
         ) : null}
-        {record ? checkRun : null}
+        {check ? checkRun : null}
       </div>
       {record ? (
         <div className="check-figures">
-          {!current ? <p className="panel-warning"><AlertTriangle size={16} />This check was made for another setup or by an earlier version. Run it again for the study as it is now.</p> : null}
-          {current && record.importedFromFile ? <p className="panel-warning"><AlertTriangle size={16} />{CHECK_FROM_FILE_NOTE}</p> : null}
-          <MeshTable record={record} lines={lines} distances={openPoint ? [0, lineMm] : place ? [0, usualMm] : []} unitSystem={unitSystem} />
-          {place ? <p><strong>{convergenceHeadline(record)}</strong></p> : null}
-          <ConvergenceFigures record={record} unitSystem={unitSystem} />
+          <MeshTable record={record} shownNodes={check && run?.solveRecord?.mesh.nodes} around={check && place ? { place, lines, fromMm: judge ? lineMm : usualMm } : undefined} unitSystem={unitSystem} />
+          {check && place ? <p><strong>{convergenceHeadline(check)}</strong></p> : null}
+          {check ? <ConvergenceFigures record={check} unitSystem={unitSystem} /> : null}
         </div>
       ) : null}
     </div>
   );
 }
 
-/** Far enough to see the meshes come together. It only moves when the line has been let go. */
-function scaleEnd(usualMm: number, lineMm: number): number {
-  return Math.max((lineMm > 2.4 * usualMm ? 5 : 3) * usualMm, 1.1 * lineMm);
+/** What is held against the goal while the line stands where it is. */
+function JudgedStress({ place, mm, run, openPoints, basisFactor, unitSystem }: { place: OpenPointId; mm: number; run: StructuralResultSummary; openPoints: Parameters<typeof judgedPeakOf>[1]; basisFactor: number; unitSystem: UnitSystem }) {
+  const others = openPoints.filter(({ id }) => id !== place);
+  const judged = judgedPeakOf(run.solveRecord?.stress?.regions ?? {}, mm > 0 ? [...others, { id: place, judgedFrom: { mm } }] : others);
+  const elsewhere = judged && judged.region !== "rest" && judged.region !== place ? judged.region : undefined;
+  return (
+    <dl className="check-figure">
+      <dt>{mm > 0 ? "Highest beyond it" : "Highest"}</dt>
+      <dd>{judged ? `${formatStress(judged.peak.stress, run.maxStressUnits, unitSystem)}${judged.peak.safetyFactor ? `, safety factor ${factorText(judged.peak.safetyFactor * basisFactor)}` : ""}` : "--"}</dd>
+      {elsewhere ? <dd className="muted">{`At ${NAMES_IN_TEXT[elsewhere]}, which the curve leaves out.`}</dd> : null}
+    </dl>
+  );
 }
 
-function PlaceReading({ place, record, run, lines, unitSystem }: { place: OpenPointId; record?: MeshConvergenceRecord; run?: StructuralResultSummary; lines: number; unitSystem: UnitSystem }) {
+const ONE_CASE_AT_A_TIME = "Finer meshes solve one load case at a time, so a combination has only the stress of its own run. Look at its load cases to see from where on the meshes agree.";
+const USE_FINER_MESH: StripAction = { id: "use_finer_mesh", beyondCheck: true };
+
+/** What the meshes say of the stress near a place, in words. */
+function PlaceReading({ place, study, check, run, lines, isCombination, isLeftOut, isMovable, blocks, unitSystem }: {
+  place: OpenPointId;
+  study: StaticStudy;
+  check?: MeshConvergenceRecord;
+  run?: StructuralResultSummary;
+  lines: readonly StressLine[];
+  isCombination: boolean;
+  /** Whether the answer leaves the stress there out, and whether that can be chosen. */
+  isLeftOut: boolean;
+  isMovable: boolean;
+  blocks: boolean;
+  unitSystem: UnitSystem;
+}) {
+  const workspace = useWorkspace();
+  const activeStep = useWorkspaceState((state) => state.navigation.activeStep);
+  const canRun = useWorkspaceState(workspace.select.canRun);
   const name = NAMES_IN_TEXT[place];
-  const why = place === "corner"
-    ? "A sharp inside corner has no true stress: every finer mesh shows a higher one."
-    : "A face held rigidly has no true stress at its edge: every finer mesh shows a higher one.";
-  const remedy = place === "corner"
-    ? "Give the part its real fillets to know the stress there, or accept the corner if it does not matter."
-    : "Hold the part the way it is really mounted to know the stress there, or accept the edge if it does not matter.";
-  if (!record || lines < 2) {
+  const atPlace = place === "corner" ? "at the corner" : "at the edge";
+  const why = !isMovable ? "" : place === "corner"
+    ? "A sharp inside corner has no true stress: right at it every finer mesh shows a higher one. "
+    : "A face held rigidly has no true stress at its edge: right at it every finer mesh shows a higher one. ";
+  const { curve, own, units } = lines.at(-1)!;
+  const highest = curve.steps[0]!.stress;
+  const farther = highest > own ? <p>{`The highest stress is not ${atPlace} here, where it is ${formatStress(own, units, unitSystem)}, but farther from it: ${formatStress(highest, units, unitSystem)}.`}</p> : null;
+  if (!check || lines.length < 2) {
     return (
       <>
         <p><strong>{`One mesh cannot tell from where on its stress near ${name} holds.`}</strong></p>
-        <p>{why} Farther away the meshes agree. Finer meshes show from where.</p>
+        <p>{why}{isCombination ? ONE_CASE_AT_A_TIME : "Farther away the meshes agree. Finer meshes show from where."}</p>
+        {farther}
       </>
     );
   }
-  const compared = comparedMeshes(record, run);
-  const agreeFrom = meshesAgreeFromMm(compared, place);
+  const compared = comparedMeshes(check, run);
   const obstacle = inconclusiveAdvice(compared)?.message;
+  if (obstacle) return <><p><strong>The meshes cannot be compared.</strong></p><p>{obstacle}</p></>;
+  const agreeFrom = meshesAgreeFromMm(compared, place);
+  if (agreeFrom === undefined) {
+    const [finer] = answerButtons([USE_FINER_MESH], { study, activeStep, canRun, unitSystem, report: { busy: false, disabled: false } });
+    return (
+      <>
+        <p><strong>{`The two finest meshes do not agree yet, not even away from ${name}.`}</strong></p>
+        <p>{why}Farther away they agree once the elements are small enough. Run the study with a finer mesh: its result goes on where this check ended.</p>
+        {finer ? <button className="secondary" type="button" disabled={finer.disabled} onClick={() => doAnswerAction(workspace, finer.action)}>{finer.label}</button> : null}
+      </>
+    );
+  }
+  const change = analyzeRegionStress(compared, [place])?.lastChange;
+  const remedy = place === "corner"
+    ? "Give the part its real fillets to know the stress there, or accept the corner if it does not matter."
+    : "Hold the part the way it is really mounted to know the stress there, or accept the edge if it does not matter.";
   return (
     <>
-      <p><strong>{agreeFrom !== undefined
-        ? `From ${formatLength(agreeFrom, "mm", unitSystem)} on the two finest meshes agree. Nearer to ${name} they never will.`
-        : obstacle ? "The meshes cannot be compared." : `The two finest meshes do not agree yet, not even away from ${name}.`}</strong></p>
-      <p>{obstacle ?? (agreeFrom === undefined ? `${why} Farther away they agree once the elements are small enough. Use a finer mesh, then check again.` : `${why} ${remedy}`)}</p>
+      <p><strong>{agreeFrom === 0
+        ? `The two finest meshes agree right up to ${name}.`
+        : `From ${formatLength(agreeFrom, "mm", unitSystem)} on the two finest meshes agree.${isMovable ? ` Nearer they differ, and right ${atPlace} they do not settle.` : ""}`}</strong></p>
+      {isMovable ? <p>{why}{blocks ? remedy : ""}</p> : null}
+      {!isLeftOut && !isMovable && agreeFrom > 0 && change !== undefined ? <p>{`Right ${atPlace} they differ by ${formatPercent(change)}. Its stress is judged as it is.`}</p> : null}
+      {farther}
     </>
   );
 }
@@ -184,7 +251,7 @@ function CheckRun({ study, caseId, hasRecord, unitSystem, onRun, onStop }: { stu
   if (convergence) {
     return (
       <div className="check-run">
-        <p role="status" aria-live="polite">{convergence.progress || "Checking with finer meshes."}</p>
+        <p>{convergence.progress || "Checking with finer meshes."}</p>
         <button className="secondary" type="button" onClick={onStop}><X size={16} aria-hidden="true" />Stop the check</button>
       </div>
     );

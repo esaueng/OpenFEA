@@ -60,6 +60,10 @@
   color: var(--color-text-muted);
 }
 
+.sheet-empty > p {
+  margin: 0 0 var(--sp-3);
+}
+
 .sheet-table {
   width: 100%;
   border-collapse: collapse;
@@ -166,6 +170,7 @@
 
 .check-choices,
 .check-figures,
+.check-tab > .panel-warning,
 .shapes-tab > .sheet-table {
   grid-column: 1 / -1;
 }
@@ -173,7 +178,13 @@
 .check-choices {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--sp-2) var(--sp-4);
+  font-size: var(--fs-sm);
+}
+
+/* The way out of the sheet stands at its top right. */
+.check-tab > :is(.check-choices, .panel-warning) {
   margin-right: 40px;
 }
 
@@ -185,7 +196,6 @@
   font-size: var(--fs-sm);
 }
 
-/* The way out of the sheet stands at its top right. */
 .check-tab > .check-side:nth-child(-n + 2),
 .shapes-side {
   padding-right: 32px;
@@ -207,7 +217,7 @@
   color: var(--color-warning);
 }
 
-.check-side .text-button {
+:is(.check-side, .check-choices) .text-button {
   min-height: 24px;
   padding: 0;
   font-size: var(--fs-sm);
@@ -239,6 +249,9 @@
 
 .check-figure dd {
   margin: 0;
+}
+
+.check-figure dd:not(.muted) {
   font-weight: var(--fw-medium);
   font-variant-numeric: tabular-nums;
 }
@@ -330,6 +343,11 @@
   overflow: visible;
 }
 
+/* A finger moves the line sideways and scrolls the table up and down. On the line alone browsers ignore this. */
+.stress-curve svg:has(.curve-judged) {
+  touch-action: pan-y;
+}
+
 .stress-curve text {
   fill: var(--color-text-muted);
   font-size: 11px;
@@ -385,7 +403,6 @@
 
 .curve-judged {
   cursor: ew-resize;
-  touch-action: none;
 }
 
 .curve-judged line {
@@ -507,6 +524,11 @@
 }
 
 @media (max-width: 640px), (pointer: coarse) {
+  .curve-grip {
+    x: -20px;
+    width: 40px;
+  }
+
   :is(.check-tab, .shapes-tab, .log-tab, .runs-tab) :is(button, select):not([data-bar]) {
     min-height: var(--control-h-touch);
   }

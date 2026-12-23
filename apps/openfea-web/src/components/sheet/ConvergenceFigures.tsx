@@ -1,13 +1,18 @@
 import { convergenceDisplacements, type MeshConvergenceRecord, type MeshConvergenceRung } from "@openfea/schema";
 import { EXTRAPOLATION_NOTE, analyzeConvergence, describeConvergence, formatConvergenceValue, formatPercent, inconclusiveAdvice, statedEstimate } from "../../meshConvergenceAnalysis";
+import type { OpenPointId } from "../../state/answer";
 import { stressBeyond } from "../../stressCurve";
 import { capitalize } from "../../textCase";
 import { formatDisplayNumber, formatLength, formatStress, lengthForUnits, stressForUnits, type UnitSystem } from "../../unitDisplay";
 import { spreadLabels, ticksUpTo, type StressLine } from "./stressLines";
 
-/** What each mesh of a check found. `distances` adds the stress around a place, the same values as the lines of the chart. */
-export function MeshTable({ record, lines, distances, unitSystem }: { record: MeshConvergenceRecord; lines: readonly StressLine[]; distances: readonly number[]; unitSystem: UnitSystem }) {
+/** What each mesh of a check found. `around` adds the stress at a place and from the distance on, the same values as the lines of the chart. */
+export function MeshTable({ record, shownNodes, around, unitSystem }: { record: MeshConvergenceRecord; /** Of the mesh of the result on the part. */ shownNodes?: number; around?: { place: OpenPointId; lines: readonly StressLine[]; fromMm: number }; unitSystem: UnitSystem }) {
   const count = (value: number | undefined) => value?.toLocaleString() ?? "--";
+  const stresses = around ? [
+    { name: around.place === "corner" ? "At the corner" : "At the edge", of: ({ own }: StressLine) => own },
+    ...(around.fromMm > 0 ? [{ name: `From ${formatLength(around.fromMm, "mm", unitSystem)} on`, of: ({ curve }: StressLine) => stressBeyond(curve, around.fromMm).stress }] : [])
+  ] : [];
   return (
     <div className="table-scroll" tabIndex={0} role="group" aria-label="Meshes of the check">
       <table className="sheet-table" aria-label="Meshes of the check">
@@ -15,15 +20,15 @@ export function MeshTable({ record, lines, distances, unitSystem }: { record: Me
           <tr>
             <th scope="col">Mesh</th>
             {["Nodes", "Elements", "Element size", "DOF", "Free DOF", "Movement", "Highest stress"].map((name) => <th key={name} scope="col" className="is-number">{name}</th>)}
-            {distances.map((mm) => <th key={mm} scope="col" className="is-number">{mm === 0 ? "At the place" : `From ${formatLength(mm, "mm", unitSystem)} on`}</th>)}
+            {stresses.map(({ name }) => <th key={name} scope="col" className="is-number">{name}</th>)}
           </tr>
         </thead>
         <tbody>
           {record.rungs.map((rung) => {
-            const line = lines.find(({ nodes }) => nodes === rung.actualNodeCount);
+            const line = around?.lines.find(({ nodes }) => nodes === rung.actualNodeCount);
             return (
               <tr key={rung.requestedPreset}>
-                <th scope="row">{capitalize(rung.requestedPreset)}{line?.isShown ? <small>shown on the part</small> : null}</th>
+                <th scope="row">{capitalize(rung.requestedPreset)}{shownNodes !== undefined && rung.actualNodeCount === shownNodes ? <small>shown on the part</small> : null}</th>
                 <td className="is-number">{count(rung.actualNodeCount)}</td>
                 <td className="is-number">{count(rung.actualElementCount)}{rung.elementType ? <small>{rung.elementType}</small> : null}</td>
                 <td className="is-number">{figure(rung.actualMeshSizeMm, "mm", unitSystem)}</td>
@@ -33,9 +38,9 @@ export function MeshTable({ record, lines, distances, unitSystem }: { record: Me
                   <>
                     <td className="is-number">{figure(rung.maxDisplacement ?? rung.probeDisplacement, rung.displacementUnits, unitSystem)}</td>
                     <td className="is-number">{figure(rung.rawElementPeakVonMises, rung.stressUnits, unitSystem, stressForUnits)}</td>
-                    {distances.map((mm) => <td key={mm} className="is-number">{line ? formatStress(stressBeyond(line.curve, mm).stress, line.units, unitSystem) : "--"}</td>)}
+                    {stresses.map(({ name, of }) => <td key={name} className="is-number">{line ? formatStress(of(line), line.units, unitSystem) : "--"}</td>)}
                   </>
-                ) : <td colSpan={2 + distances.length}>{rung.skipReason ?? capitalize(rung.status)}</td>}
+                ) : <td colSpan={2 + stresses.length}>{rung.skipReason ?? capitalize(rung.status)}</td>}
               </tr>
             );
           })}
