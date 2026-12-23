@@ -7,6 +7,7 @@ import type { ResolvedResultColorScale } from "../../resultColorScale";
 import type { DeformationScaleMode } from "../../resultDeformation";
 import type { PackedPreparedPlaybackCache } from "../../resultPlaybackCache";
 import type { ResultProbeAnchor, ResultProbePin } from "../../resultSelection";
+import type { FreeBody } from "../../setupFindings";
 import type { SnapResult } from "../../snapping/types";
 import type { UnitSystem } from "../../unitDisplay";
 import type { FaceCardPlace, PayloadObjectSelection, PrintLayerOrientation, ProjectionMode, ResultMark, ResultMode, ResultPlaybackFrameController, SectionPlaneState, StressComponent, ThemeMode, ViewerLoadMarker, ViewerSupportMarker, ViewMode } from "../../workspaceViewTypes";
@@ -96,6 +97,8 @@ export interface CadViewerProps extends Partial<LegendScaleActions> {
   viewAxisSignal: number;
   loadMarkers: ViewerLoadMarker[];
   supportMarkers: ViewerSupportMarker[];
+  /** What nothing holds yet. */
+  freeBodies?: readonly FreeBody[];
   printLayerOrientation: PrintLayerOrientation | null;
   onMeasureDisplayModelDimensions?: (dimensions: NonNullable<DisplayModel["dimensions"]>) => void;
   onResultRenderBoundsChange?: (bounds: ResultRenderBounds | null) => void;

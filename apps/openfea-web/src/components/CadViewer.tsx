@@ -14,6 +14,7 @@ import { DEFAULT_SECTION_PLANE, type FaceCardPlace, type ViewMode } from "../wor
 import { useStepFaceRegistry } from "./panels/useStepFaceRegistry";
 import { SectionCap, SectionPlaneContext } from "./sectionView";
 import { ModelDimensionOverlay, shouldShowDimensionOverlay } from "./viewer/annotations/dimensions";
+import { FreeMotion } from "./viewer/annotations/freeMotion";
 import { type LabelView, NO_LABELS, ViewLabels, ViewLabelTracker } from "./viewer/annotations/ViewLabels";
 import { BoundsCameraReset, DemandOrbitControls, GizmoCameraReset, ProjectionCameraController, ShiftPanControls } from "./viewer/camera/CameraControllers";
 import { DEFAULT_CAMERA_FOV, type GizmoViewRequest, ISO_CAMERA_UP, VIEWER_FIT_MARGIN, VIEWER_ISOMETRIC_GIZMO_VIEW, viewerContentFitKey, type ViewerOrbitControls } from "./viewer/camera/cameraPoses";
@@ -395,6 +396,7 @@ export function CadViewer(props: CadViewerProps) {
                 cardAt={faceCard?.at}
                 cardAnchor={faceCard && <FaceCardAnchor at={faceCard.at} element={card} compact={compactViewer} />}
               />
+              {props.freeBodies?.map((body, index) => <FreeMotion key={index} id={String(index)} body={body} />)}
               {showDimensionOverlay && <ModelDimensionOverlay displayModel={props.displayModel} uploadedPreviewBounds={uploadedPreviewBounds} />}
             </group>
           </group>

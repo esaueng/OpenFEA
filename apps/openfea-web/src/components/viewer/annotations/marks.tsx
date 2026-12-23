@@ -43,7 +43,7 @@ export function MarkButton({ onOpen, children }: { onOpen: () => void; children:
 }
 
 interface MarkStyle {
-  tone?: "load" | "text";
+  tone?: "load" | "text" | "warning";
   opacity?: number;
   depthTest?: boolean;
 }
@@ -54,7 +54,7 @@ export function MarkLine({ points, lineWidth, tone = "text", opacity = 1, depthT
   return (
     <>
       <Line points={points} color={colors.ground} lineWidth={lineWidth + 2} transparent opacity={opacity} depthTest={depthTest} renderOrder={20} raycast={ignoreRays} />
-      <Line points={points} color={colors[tone]} lineWidth={lineWidth} transparent opacity={opacity} depthTest={depthTest} renderOrder={21} raycast={ignoreRays} />
+      <Line points={points} color={colors[tone]} toneMapped={false} lineWidth={lineWidth} transparent opacity={opacity} depthTest={depthTest} renderOrder={21} raycast={ignoreRays} />
     </>
   );
 }

@@ -12,7 +12,7 @@ export interface SceneLabel {
   /** Written in bold before the text: "L1". */
   name?: string;
   text?: string;
-  tone?: "load" | "over";
+  tone?: "load" | "over" | "warning";
   /** The highest value of the result. It is placed first, and a ring marks its place, which has no other mark. */
   peak?: boolean;
   /** Its place is inside a body, with a mark that shows through it, so it is never behind. */
@@ -203,7 +203,7 @@ function labelWidth(label: SceneLabel, behind: boolean): number {
 }
 
 export function labelColor({ tone }: SceneLabel, colors: SceneColors): string {
-  return tone === "load" ? colors.load : tone === "over" ? RESULT_ABOVE_RANGE_COLOR : colors.text;
+  return tone === "over" ? RESULT_ABOVE_RANGE_COLOR : colors[tone ?? "text"];
 }
 
 const RING_RADIUS = 5;
