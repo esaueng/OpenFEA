@@ -224,7 +224,8 @@ export interface StorageState {
   saveFailed: boolean;
 }
 
-export type SheetTab = "comparison" | "analysis" | "loads_and_cases" | "mesh_check" | "runs" | "element_shapes" | "log";
+/** `load_steps` is the second table of an analysis; where it is the only one, `analysis` shows it. */
+export type SheetTab = "comparison" | "analysis" | "load_steps" | "loads_and_cases" | "mesh_check" | "runs" | "element_shapes" | "log";
 
 /** The sheet with the tables under the part. Kept while the page is open, never in the file. */
 export interface SheetState {

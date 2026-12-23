@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
 import { X } from "lucide-react";
-import { isModeShapeResultSummary, isThermalResultSummary, type Study } from "@openfea/schema";
+import { isModeShapeResultSummary, isStructuralResultSummary, isThermalResultSummary, type ResultSummary, type Study } from "@openfea/schema";
 import { loadColumns } from "@openfea/study-core";
 import { ONE_COLUMN_QUERY, useMediaQuery } from "../../hooks/useMediaQuery";
 import { runRecordsOf } from "../../runHistory";
@@ -28,8 +28,9 @@ const COUNTS: Record<Exclude<SheetTab, "comparison">, (state: WorkspaceState, se
     if (isModeShapeResultSummary(summary)) return counted(summary.modes.length, "shape", "shapes");
     if (summary.frequencyResponse) return counted(summary.frequencyResponse.modeFrequenciesHz.length, "natural frequency", "natural frequencies");
     const positions = select.resultPositions(state);
-    return positions ? counted(positions.frameIndexes.length, "moment", "moments") : counted(summary.nonlinear?.contacts?.length, "contact", "contacts");
+    return positions ? counted(positions.frameIndexes.length, "moment", "moments") : summary.nonlinear?.contacts ? counted(summary.nonlinear.contacts.length, "contact", "contacts") : loadStepsIn(summary);
   },
+  load_steps: (state, select) => loadStepsIn(select.figuresAreUnreal(state) ? undefined : select.resultData(state)?.summary),
   loads_and_cases: (state, select) => {
     const study = select.study(state);
     const count = study ? loadColumns(study).length : 0;
@@ -40,6 +41,8 @@ const COUNTS: Record<Exclude<SheetTab, "comparison">, (state: WorkspaceState, se
   element_shapes: (state, select) => counted(select.study(state)?.meshSettings.summary?.qualityMetrics?.flagged.any, "poor element", "poor elements"),
   log: ({ messages }) => counted(messages.logs.length, "line", "lines")
 };
+
+const loadStepsIn = (summary?: ResultSummary) => counted(summary && isStructuralResultSummary(summary) ? summary.nonlinear?.loadStepHistory?.length : 0, "load step", "load steps");
 
 function counted(value: number | undefined, one: string, many: string): Count {
   return value ? { value, of: value === 1 ? one : many } : null;

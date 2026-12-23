@@ -65,4 +65,17 @@ describe("a value over time", () => {
     expect(asked(6).cutAbove).toBeUndefined();
     expect(factor.logarithmic).toBe(false);
   });
+
+  test("can have what is asked along the other axis, and a scale up to a whole", () => {
+    const load = (askedAlong: number) => valueCurve([0, 1, 2], [0, 40, 80], { askedAlong, upTo: 100 });
+    expect(load(1)).toMatchObject({ asked: 0.5, isAskedAlong: true, points: [{ x: 0, y: 0 }, { x: 0.5, y: 0.4 }, { x: 1, y: 0.8 }] });
+    expect(load(4).asked).toBeCloseTo(1 / 1.08);
+    expect(load(40).asked).toBeUndefined();
+    expect(load(40).points[2]!.x).toBe(1);
+  });
+
+  test("is read at the height that is pointed at where several values stand over one place", () => {
+    const upright = valueCurve([0, 0, 0, 1], [0, 1, 2, 4]);
+    expect([0, 0.3, 0.6].map((y) => nearestCurvePoint(upright, 0, y))).toEqual([0, 1, 2]);
+  });
 });

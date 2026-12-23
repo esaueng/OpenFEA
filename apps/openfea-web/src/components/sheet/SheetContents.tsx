@@ -25,7 +25,7 @@ export const SheetContents = memo(function SheetContents({ tab, study }: { tab: 
   if (tab === "loads_and_cases") return <LoadCasesTab key={study.id} study={study} />;
   if (tab === "runs") return <RunsOfStudy key={study.id} study={study} />;
   if (tab === "element_shapes") return <ElementShapesTab study={study} />;
-  if (tab === "analysis") return <AnalysisTab key={study.id} study={study} />;
+  if (tab === "analysis" || tab === "load_steps") return <AnalysisTab key={`${study.id} ${tab}`} study={study} isSecond={tab === "load_steps"} />;
   return <MeshCheckOfStudy key={study.id} study={study} />;
 });
 

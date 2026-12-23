@@ -17,6 +17,8 @@ export interface ValueCurve {
   logarithmic: boolean;
   /** Where the asked value lies; absent where it is off the scale. */
   asked?: number;
+  /** The asked value is one of what runs to the right. */
+  isAskedAlong?: boolean;
   /** Where the scale ends, if values go past it. */
   cutAbove?: number;
 }
@@ -27,9 +29,11 @@ const TARGET_TICKS = 5;
 /** An asked value farther over the largest one would press the curve flat. */
 const ASKED_REACH = 3;
 
-/** `top` is where the scale ends at the latest; higher values are marked as cut. */
-export function valueCurve(xs: readonly number[], values: readonly number[], { asked, top: limit = Infinity, mayBeLogarithmic = false }: { asked?: number; top?: number; mayBeLogarithmic?: boolean } = {}): ValueCurve {
-  const [start, end] = [xs[0]!, xs.at(-1)!];
+/** `top` is where the scale ends at the latest; higher values are marked as cut. `upTo` is where it ends unless a value goes past it. */
+export function valueCurve(xs: readonly number[], values: readonly number[], { asked, askedAlong, top: limit = Infinity, upTo = -Infinity, mayBeLogarithmic = false }: { asked?: number; askedAlong?: number; top?: number; upTo?: number; mayBeLogarithmic?: boolean } = {}): ValueCurve {
+  const [start, last] = [xs[0]!, xs.at(-1)!];
+  const isAlongOnScale = askedAlong !== undefined && askedAlong <= last * ASKED_REACH;
+  const end = isAlongOnScale ? Math.max(last, askedAlong * 1.08) : last;
   const span = end - start || 1;
   const drawn = values.map((value) => Math.min(value, limit));
   const [least, most] = [Math.min(...drawn), Math.max(...drawn)];
@@ -37,7 +41,7 @@ export function valueCurve(xs: readonly number[], values: readonly number[], { a
   const [lowest, highest] = isOnScale ? [Math.min(least, asked), Math.max(most, asked)] : [least, most];
   const logarithmic = mayBeLogarithmic && least > 0 && most / least > LOG_AXIS_SPREAD;
   const bottom = logarithmic ? Math.floor(Math.log10(lowest)) : Math.min(0, lowest * 1.08);
-  const top = logarithmic ? Math.ceil(Math.log10(highest) + 0.02) : Math.max(0, highest * 1.08) || (bottom < 0 ? 0 : 1);
+  const top = logarithmic ? Math.ceil(Math.log10(highest) + 0.02) : highest <= upTo ? upTo : Math.max(0, highest * 1.08) || (bottom < 0 ? 0 : 1);
   const height = (value: number) => ((logarithmic ? Math.log10(value) : value) - bottom) / (top - bottom);
   return {
     points: xs.map((x, index) => ({ x: (x - start) / span, y: height(drawn[index]!), ...(values[index]! > limit ? { isCut: true } : {}) })),
@@ -47,7 +51,7 @@ export function valueCurve(xs: readonly number[], values: readonly number[], { a
       ? decadeTicks(bottom, top).map((decade) => ({ at: (decade - bottom) / (top - bottom), label: decadeLabel(decade) }))
       : linearTicks(bottom, top).map((value) => ({ at: height(value), label: formatDisplayNumber(value) })),
     logarithmic,
-    ...(isOnScale ? { asked: height(asked) } : {}),
+    ...(isOnScale ? { asked: height(asked) } : isAlongOnScale ? { asked: (askedAlong - start) / span, isAskedAlong: true } : {}),
     ...(values.some((value) => value > limit) ? { cutAbove: limit } : {})
   };
 }
@@ -75,11 +79,13 @@ function decadeLabel(decade: number): string {
   return decade >= -3 && decade <= 4 ? String(Number((10 ** decade).toPrecision(1))) : `1e${decade}`;
 }
 
-/** The point of the curve nearest `x`, a fraction of its range. */
-export function nearestCurvePoint(curve: Pick<ValueCurve, "points">, x: number): number {
+/** The point of the curve nearest `x`, a fraction of its range; of several there the one nearest `y`. */
+export function nearestCurvePoint(curve: Pick<ValueCurve, "points">, x: number, y = 0): number {
+  const away = (index: number) => [Math.abs(curve.points[index]!.x - x), Math.abs(curve.points[index]!.y - y)] as const;
   let nearest = 0;
   for (let index = 1; index < curve.points.length; index += 1) {
-    if (Math.abs(curve.points[index]!.x - x) < Math.abs(curve.points[nearest]!.x - x)) nearest = index;
+    const [[along, up], [leastAlong, leastUp]] = [away(index), away(nearest)];
+    if (along < leastAlong || (along === leastAlong && up < leastUp)) nearest = index;
   }
   return nearest;
 }

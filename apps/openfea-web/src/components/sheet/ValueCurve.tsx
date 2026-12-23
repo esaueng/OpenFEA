@@ -21,7 +21,7 @@ interface Drawing {
 }
 
 /**
- * One value over a frequency or a time, and a slider along it. `reading` says what
+ * One value over a frequency, a time or a movement, and a slider along it. `reading` says what
  * a point holds, `onRead` moves to one. With `onLeave` the pointer reads without
  * being pressed, until it goes.
  */
@@ -44,9 +44,10 @@ export function ValueCurve({ title, xs, index, reading, onRead, onLeave, ...draw
   const at = index ?? 0;
   const point = index === null ? undefined : curve.points[index]!;
 
-  function readPointer({ currentTarget, clientX }: PointerEvent<SVGSVGElement>): void {
-    const { left: start, width: drawn } = currentTarget.getBoundingClientRect();
-    onRead(nearestCurvePoint(curve, (((clientX - start) / drawn) * width - left) / (width - left - RIGHT)));
+  function readPointer({ currentTarget, clientX, clientY }: PointerEvent<SVGSVGElement>): void {
+    const { left: start, top, width: drawn } = currentTarget.getBoundingClientRect();
+    const scale = width / drawn;
+    onRead(nearestCurvePoint(curve, ((clientX - start) * scale - left) / (width - left - RIGHT), 1 - ((clientY - top) * scale - TOP) / (height - TOP - BOTTOM)));
   }
 
   function readKey(event: KeyboardEvent): void {
@@ -116,7 +117,13 @@ const CurveDrawing = memo(function CurveDrawing({ curve, xLabel, units, asked, h
         <text x={right} y={height - 5} textAnchor="end">{xLabel}</text>
         <text x={0} y={height - 5}>{notes.filter(Boolean).join(", ")}</text>
       </g>
-      {curve.asked !== undefined ? (
+      {curve.asked !== undefined && curve.isAskedAlong ? (
+        <g className="curve-asked">
+          <line x1={x(curve.asked)} x2={x(curve.asked)} y1={TOP} y2={height - BOTTOM} />
+          {/* Under the curve, which rises to the right. */}
+          <text x={x(curve.asked) + (curve.asked < 0.6 ? 5 : -5)} y={height - BOTTOM - 7} textAnchor={curve.asked < 0.6 ? "start" : "end"}>{`Asked: ${asked}`}</text>
+        </g>
+      ) : curve.asked !== undefined ? (
         <g className="curve-asked">
           <line x1={left} x2={right} y1={y(curve.asked)} y2={y(curve.asked)} />
           <text x={isFreeAtStart(curve) ? left + 4 : right} y={y(curve.asked) + (curve.asked > 0.9 ? 13 : -5)} textAnchor={isFreeAtStart(curve) ? "start" : "end"}>{`Asked: ${asked}`}</text>

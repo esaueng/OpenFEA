@@ -22,7 +22,7 @@ const USUAL_DAMPING = { least: 0.002, most: 0.04 } as const;
 /** Between two saved moments the stress can be higher. In the one run compared with every step saved it was 5.7% higher; this leaves about twice that. */
 const UNSAVED_STRESS_MARGIN = 0.1;
 /** Permanent strain past which equations for small changes of shape no longer describe the part. */
-const LARGEST_FOLLOWED_STRAIN = 0.05;
+export const LARGEST_FOLLOWED_STRAIN = 0.05;
 /** Below this share of the heat, the typed value for the air changes the temperatures less than the mesh or the material data may. */
 const AIR_COUNTS_FROM = 0.1;
 /** The value for the air that would just do is only named while the difference inside the part is below this share of the rise over the air: up to there it was right within 1% when solved again, for a part that conducts badly it is not. */
@@ -958,7 +958,7 @@ const loadOverTime: AnalysisDefinition<StructuralResultSummary> = {
 const AT_YIELD = 0.9999;
 
 /** The permanent strain that is held against the goal: the largest one, or that of the rest of the part where it misses the goal too. */
-function judgedStrain(run: SolvedRun<StructuralResultSummary>) {
+export function judgedStrain(run: Pick<SolvedRun<StructuralResultSummary>, "summary" | "goal" | "variantId" | "caseName">) {
   const { summary, goal } = run;
   const { plasticity, loadStepHistory } = summary.nonlinear!;
   const peaks = summary.solveRecord?.plasticStrain;
@@ -979,6 +979,14 @@ function judgedStrain(run: SolvedRun<StructuralResultSummary>) {
   };
 }
 
+/** At which share of the load a value that grows with it passes a limit, or an empty text where the run does not say. */
+export function passesBetween(steps: readonly { loadFraction: number }[] | undefined, values: readonly number[] | undefined, limit: number, limitText: string): string {
+  const step = steps && values ? values.findIndex((value) => value > limit) : -1;
+  if (step < 0 || (step === 0 && steps![0]!.loadFraction >= 1)) return "";
+  const upTo = percent(steps![step]!.loadFraction);
+  return `It passes ${limitText} ${step ? `between ${percent(steps![step - 1]!.loadFraction)} and ${upTo}` : `within the first ${upTo}`} of the load.`;
+}
+
 function plasticityOf(run: SolvedRun<StructuralResultSummary>) {
   const { summary } = run;
   const { loadFraction, loadSteps, loadStepHistory, plasticity } = summary.nonlinear!;
@@ -997,13 +1005,8 @@ function plasticityOf(run: SolvedRun<StructuralResultSummary>) {
     restYields: regions ? reaches("rest", 2 - AT_YIELD) : undefined,
     isStretched: maxPlasticStrain > LARGEST_FOLLOWED_STRAIN,
     strain,
-    /** At which share of the load the judged strain passes a limit, or an empty text where the run does not say. */
-    passes: (limit: number) => {
-      const step = loadStepHistory ? strain.steps?.findIndex((value) => value > limit) ?? -1 : -1;
-      if (step < 0 || (step === 0 && loadStepHistory![0]!.loadFraction >= 1)) return "";
-      const upTo = percent(loadStepHistory![step]!.loadFraction);
-      return `It passes ${percent(limit)} ${step ? `between ${percent(loadStepHistory![step - 1]!.loadFraction)} and ${upTo}` : `within the first ${upTo}`} of the load.`;
-    }
+    /** Where the judged strain passes a limit. */
+    passes: (limit: number) => passesBetween(loadStepHistory, strain.steps, limit, percent(limit))
   };
 }
 
@@ -1118,6 +1121,8 @@ const yielding: AnalysisDefinition<StructuralResultSummary> = {
     if (verdict !== "no") return null;
     if (key === "maxPlasticStrain") return sentences(passes(run.goal.maxPlasticStrain!), strain.isRest ? notCounted(strain.at) : "", isStretched ? `${STRETCHED}.` : "") || null;
     if (isStretched) return sentences(`${STRETCHED}.`, passes(LARGEST_FOLLOWED_STRAIN));
+    const { loadStepHistory: steps } = run.summary.nonlinear!;
+    if (key === "maxDisplacementMm") return passesBetween(steps, steps?.map(({ maxDisplacement }) => maxDisplacement), run.goal.maxDisplacementMm!, formatLength(run.goal.maxDisplacementMm!, "mm", run.unitSystem)) || null;
     return key === "safetyFactor" && yields ? `${yieldedText} yield${openPlaces.length ? `, not only ${placeNames(openPlaces, "or")}` : ""}. A goal for the movement says how much yielding is allowed.` : null;
   },
   plain: (run, runs = [run]) => {

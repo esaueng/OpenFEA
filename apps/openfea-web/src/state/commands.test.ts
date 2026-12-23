@@ -51,6 +51,17 @@ describe("the command list", () => {
     expect(store.getState().sheet.tab).toBe("runs");
   });
 
+  test("a study that yields has a table of its load steps, beside the one of its contacts", async () => {
+    const { commands, store, study } = await opened();
+    const ownTables = () => found(commands(), "table").filter((id) => /^table:(analysis|load_steps)$/.test(id)).map((id) => commands().find((command) => command.id === id)!.label);
+    const change = (patch: object) => store.update((state) => ({ ...state, document: { ...state.document, project: { ...state.document.project!, studies: [{ ...study(), ...patch }] } } }) as typeof state);
+    expect(ownTables()).toEqual([]);
+    change({ solverSettings: { ...study().solverSettings, yielding: true } });
+    expect(ownTables()).toEqual(["Open the table Load steps"]);
+    change({ contacts: [{ id: "contact-1", type: "contact", separation: true, source: study().namedSelections[0]!.id, target: study().namedSelections[1]!.id }] });
+    expect(ownTables()).toEqual(["Open the table Contacts", "Open the table Load steps"]);
+  });
+
   test("names the load cases like the table once there are several, and adds one", async () => {
     const { workspace, commands, command, store } = await opened();
     const cases = () => commands().filter(({ id }) => id.startsWith("case:")).map(({ label }) => label);

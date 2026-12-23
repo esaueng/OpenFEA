@@ -11,7 +11,7 @@ import type { GoalKey } from "./goals";
 import { positionAt } from "./positions";
 import { resultSessionReducer } from "./resultSession";
 import type { WorkspaceRuntime } from "./runtime";
-import { analysisTabOf } from "./sheetTabs";
+import { analysisTabsOf } from "./sheetTabs";
 import { watch } from "./store";
 import { patchSlice, sessionOf, studyOf, type WorkspaceState } from "./workspaceState";
 
@@ -40,7 +40,7 @@ export function watchOpeningView({ store, select }: WorkspaceRuntime, showVarian
 function withAnalysisTable(state: WorkspaceState): WorkspaceState {
   const { sheet, document: { project } } = state;
   const study = studyOf(state);
-  const opens = study && project && analysisTabOf(study) && !sheet.isChosen && sheet.tab === null && runRecordsOf(project, study.id).length <= 1 && !matchesMedia(ONE_COLUMN_QUERY);
+  const opens = study && project && analysisTabsOf(study).length > 0 && !sheet.isChosen && sheet.tab === null && runRecordsOf(project, study.id).length <= 1 && !matchesMedia(ONE_COLUMN_QUERY);
   return opens ? patchSlice(state, "sheet", { tab: "analysis" }) : state;
 }
 

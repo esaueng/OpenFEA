@@ -7,7 +7,7 @@ import { nonlinearDetails, nonlinearSummary } from "../../newAnalysisFixtures";
 import type { LocalResultBundle } from "../../projectFile";
 import { createRunRecord, withRunRecord } from "../../runHistory";
 import { analysisAnswerFor, type AnalysisAnswer } from "../../state/analysisAnswers";
-import { recordOf, setupOf, summaryOf, type AskedRun } from "../../state/analysisAnswers.testSupport";
+import { recordOf, setupOf, summaryOf, type AskedRun, type Changeable } from "../../state/analysisAnswers.testSupport";
 import { openDocument } from "../../state/projectDocument";
 import { resultSessionReducer } from "../../state/resultSession";
 import { runInputsSignature } from "../../state/runInputs";
@@ -355,6 +355,117 @@ describe("contacts", () => {
   });
 });
 
+describe("load steps", () => {
+  const yielding = (study: Study) => ({ ...study, solverSettings: { ...study.solverSettings, yielding: true } }) as Study;
+  /** Load, movement in mm and the largest permanent strain of each step. */
+  const STEPS = [[0.5, 0.5, 0], [0.8, 0.9, 0.002], [0.9, 1.3, 0.008], [1, 2, 0.02]];
+  const stepped = (steps = STEPS, more: (summary: Changeable) => void = () => undefined) => (summary: Changeable) => {
+    summary.nonlinear.loadStepHistory = steps.map(([loadFraction, maxDisplacement, maxPlasticStrain]) => ({ loadFraction, maxDisplacement, maxPlasticStrain }));
+    summary.nonlinear.loadFraction = steps.at(-1)![0];
+    summary.nonlinear.plasticity.maxPlasticStrain = steps.at(-1)![2];
+    more(summary);
+  };
+  /** The largest strain sits at the sharp corner, and the rest of the part has half of it. */
+  const atCorner = (summary: Changeable) => {
+    const [whole, half] = [1, 0.5].map((share) => STEPS.map(([, , strain]) => share * strain!));
+    summary.solveRecord.plasticStrain = { corner: { strain: whole!.at(-1), pointMm: [0, 0, 0] }, rest: { strain: half!.at(-1), pointMm: [1, 0, 0] }, restSteps: half };
+  };
+  const steps = (patch: Partial<Shown> = {}) => show({ run: "yieldFine", study: yielding, fields: computedResults("run-now").fields, change: stepped(), ...patch });
+  const region = () => screen.getByRole("region").textContent;
+
+  test("draw the load over the movement from no load on, with the goal as a line and where it is passed in the words of the answer", async () => {
+    const { select, state } = await steps({ goal: { maxDisplacementMm: 1 } });
+    expect(rowsOf("Load steps")).toEqual(["Load% | Movementmm | Permanent strain%", "50 | 0.5 | 0", "80 | 0.9 | 0.2", "90 | 1.3 | 0.8", "100 | 2 | 2"]);
+    expect([curve().getAttribute("aria-label"), reading()]).toEqual(["Load against the largest movement", "100% of the load: 2 mm"]);
+    expect(curve().querySelectorAll(".curve-dot")).toHaveLength(5);
+    const line = curve().querySelector(".curve-asked line")!;
+    expect(line.getAttribute("x1")).toBe(line.getAttribute("x2"));
+    expect(curve().textContent).toContain("Asked: at most 1 mm");
+    const passes = "It passes 1 mm between 80% and 90% of the load.";
+    expect(region()).toContain(passes);
+    expect(select.strip(state())!.reason).toBe(passes);
+  });
+
+  test("are read along the curve, whose step is marked in the table, and are no buttons", async () => {
+    await steps();
+    const marked = () => table("Load steps").querySelector("[data-shown]")?.firstChild?.textContent;
+    expect(marked()).toBe("100");
+    fireEvent.keyDown(curve(), { key: "ArrowLeft" });
+    expect([reading(), marked()]).toEqual(["90% of the load: 1.3 mm", "90"]);
+    fireEvent.keyDown(curve(), { key: "Home" });
+    expect([reading(), marked()]).toEqual(["None of the load: 0 mm", undefined]);
+    fireEvent.blur(curve());
+    expect(marked()).toBe("100");
+    expect(within(table("Load steps")).queryAllByRole("button")).toEqual([]);
+    expect(region()!.split("No other has a picture.")).toHaveLength(2);
+  });
+
+  test("follow the strain where the part shows it, and that of the rest where the answer judges it", async () => {
+    const { store, select, state } = await steps({ goal: { maxPlasticStrain: 0.005 }, change: stepped(STEPS, atCorner) });
+    act(() => store.update((now) => patchSlice(now, "viewer", { resultMode: "plastic_strain" })));
+    expect([curve().getAttribute("aria-label"), reading()]).toEqual(["Load against the permanent strain in the rest", "100% of the load: 1%"]);
+    expect(rowsOf("Load steps")[0]).toBe("Load% | Movementmm | Permanent strain% | In the rest%");
+    expect(rowsOf("Load steps")[3]).toBe("90 | 1.3 | 0.8 | 0.4");
+    const passes = "It passes 0.5% between 90% and 100% of the load.";
+    expect(region()).toContain(passes);
+    expect(select.strip(state())!.reason).toContain(passes);
+    act(() => store.update((now) => patchSlice(now, "viewer", { resultMode: "displacement" })));
+    expect(curve().getAttribute("aria-label")).toBe("Load against the largest movement");
+  });
+
+  test("have the goal and the movement in the units of the project, and no goal of a changed study", async () => {
+    await steps({ goal: { maxDisplacementMm: 1 }, project: (project) => ({ ...project, unitSystem: "US" }) });
+    expect([rowsOf("Load steps")[4], reading()]).toEqual(["100 | 0.07874 | 2", "100% of the load: 0.07874 in"]);
+    expect(region()).toContain("It passes 0.03937 in between 80% and 90% of the load.");
+    cleanup();
+    await steps({ goal: { maxDisplacementMm: 1 }, isOutdated: true });
+    expect(region()).not.toMatch(/Asked|It passes/);
+  });
+
+  test("of a part that gives way end where they stop to be real", async () => {
+    await steps({ goal: { maxDisplacementMm: 1 }, change: stepped([...STEPS.slice(0, 3), [0.95, 167, 6.1]]) });
+    expect(rowsOf("Load steps").slice(1).map((text) => text.split(" | ")[0])).toEqual(["50", "80", "90"]);
+    expect(region()).toContain("Gives way at 95% of the load at the latest.");
+    expect(region()).not.toMatch(/167|picture/);
+    // The scale still goes to the whole load.
+    expect(curve().textContent).toMatch(/^020406080100/);
+    cleanup();
+    await steps({ change: stepped([[0.95, 167, 6.1]]) });
+    expect(region()).toBe("Gives way at 95% of the load at the latest. Steps with more than 5% permanent strain are left out, because they are not real.");
+  });
+
+  test("of a run that only stopped early are all drawn", async () => {
+    await steps({ change: stepped(STEPS.slice(0, 3)) });
+    expect(rowsOf("Load steps")).toHaveLength(4);
+    expect(region()).toContain("Solved up to 90% of the load only.");
+  });
+
+  test("past what the calculation can follow say so under the whole load", async () => {
+    await steps({ change: stepped([...STEPS.slice(0, 3), [1, 20, 0.6]]) });
+    expect(rowsOf("Load steps")).toHaveLength(5);
+    expect(region()).toContain("It passes 5% between 90% and 100% of the load. Past that the part stretches more than this calculation can follow");
+  });
+
+  test("of an earlier version or of an envelope say what is missing", async () => {
+    const { store } = await steps({ change: undefined });
+    expect(region()).toBe("This result does not say what each load step gave. Run it again.");
+    act(() => store.update((state) => {
+      const [id, session] = Object.entries(state.results)[0]!;
+      return { ...state, results: { ...state.results, [id]: { ...session, data: { ...session.data!, activeVariantId: "all", variantRefs: [{ id: "case-1", name: "Down", kind: "case" }, { id: "all", name: "Envelope", kind: "envelope" }] } } } } as unknown as WorkspaceState;
+    }));
+    expect(region()).toBe("Each load case has load steps of its own. Choose one over the part to see them.");
+  });
+
+  test("stand beside the contacts of a study that has both", async () => {
+    const contacts = (study: Study) => ({ ...yielding(study), contacts: [{ id: "contact-1", type: "contact", separation: true, source: study.namedSelections[1]!.id, target: study.namedSelections[2]!.id }] }) as unknown as Study;
+    await steps({ study: contacts, change: stepped(STEPS, (summary) => { summary.nonlinear.contacts = nonlinearDetails.contacts; }) });
+    expect(table("Contacts")).toBeTruthy();
+    cleanup();
+    await steps({ study: contacts, tab: "load_steps" });
+    expect(table("Load steps")).toBeTruthy();
+  });
+});
+
 describe("the mesh check", () => {
   test("of a vibration sets each natural frequency of two meshes side by side, in the words of the answer", async () => {
     await show({ run: "modal5", other: "modal", goal: { minFrequencyHz: 20 }, tab: "mesh_check" });
@@ -410,7 +521,7 @@ test("before the first run each table says what comes there", async () => {
 
 test("of a part that gave way shows no figures", async () => {
   await show({ run: "yield20000", study: (study) => ({ ...study, contacts: [{ id: "contact-1", type: "contact", separation: true, primarySelectionRef: study.namedSelections[1]!.id, secondarySelectionRef: study.namedSelections[2]!.id }] }) as unknown as Study });
-  expect(screen.getByRole("region").textContent).toBe("The part gives way before the whole load, so there are no figures to show.");
+  expect(screen.getByRole("region").textContent).toBe("The run did not reach the whole load, so there are no figures to show.");
 });
 
 test("goes to the row that another control shows", async () => {

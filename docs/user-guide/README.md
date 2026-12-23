@@ -783,11 +783,14 @@ After that it stays as you leave it. On a phone it stays closed until you open i
 | **Frequencies** | The largest movement at each frequency as a curve, with the goal as a dashed line and the natural frequencies beside it |
 | **Over time** | A curve of the quantity on the part, with a dot for each saved moment, and the moments beside it. Every point you pin on the part has a column. A stress that is kept on the surface only is marked as averaged there |
 | **Contacts** | For static stress with contacts that can open: what each carries, how much of it touches, the highest pressure, the largest gap and how much slides |
+| **Load steps** | For static stress where the [material can yield](#solver-settings): the load as a curve over the largest movement, or over the permanent strain where the part shows that, and the numbers of each step. The goal is a dashed line, and the text beside it says between which steps it is passed. Of a part that gives way, steps that are not real are left out |
 
 Click a shape or a moment, or go through them with the arrow keys, and the part
 shows it. The bar and the row under the part follow, and the table follows them.
 Point at the curve of the frequencies to read it, press on the one over time to go to
 a moment, or use the arrow keys on either. A contact marks its two faces on the part.
+Load steps can only be read: the part keeps the last one. A study with contacts
+that also yields has both tables.
 While you [compare](#compare-two-runs-or-load-cases) two runs, a shape or a moment
 takes you back to the open result.
 

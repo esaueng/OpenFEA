@@ -65,7 +65,7 @@ export function workspaceCommands(workspace: Workspace, state: WorkspaceState): 
   return [
     ...(study ? studyCommands(workspace, state, study) : []),
     ...(study ? navigationCommands(workspace, state) : []),
-    ...sheetTabsFor(study, state.comparison !== null).map(({ id, label, keywords }): WorkspaceCommand => ({ id: `table:${id}`, label: id === "analysis" ? `Open the table ${label}` : `Open ${label.toLowerCase()}`, group: "Go to", keywords: `table ${keywords}`, run: () => workspace.openSheet(id) })),
+    ...sheetTabsFor(study, state.comparison !== null).map(({ id, label, keywords }): WorkspaceCommand => ({ id: `table:${id}`, label: id === "analysis" || id === "load_steps" ? `Open the table ${label}` : `Open ${label.toLowerCase()}`, group: "Go to", keywords: `table ${keywords}`, run: () => workspace.openSheet(id) })),
     ...(study ? loadCaseCommands(workspace, study) : []),
     ...(study ? additionCommands(workspace, study) : []),
     ...(state.comparison ? comparisonCommands(workspace, state) : [...resultViewCommands(workspace, state), ...resultCommands(workspace, state)]),

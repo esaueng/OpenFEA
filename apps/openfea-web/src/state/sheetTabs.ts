@@ -1,5 +1,5 @@
 import type { Study } from "@openfea/schema";
-import { openingContacts } from "@openfea/study-core";
+import { openingContacts, yields } from "@openfea/study-core";
 import { loadTableRules } from "./loadTable";
 import type { SheetTab } from "./workspaceState";
 
@@ -14,7 +14,7 @@ const SHEET_TABS: readonly SheetTabWords[] = [
   { id: "log", label: "Log", needsStudy: false, keywords: "messages output errors" }
 ];
 
-type AnalysisTabWords = Pick<SheetTabWords, "label" | "keywords">;
+interface AnalysisTabWords { label: string; keywords: string; shows?: "contacts" | "load_steps" }
 
 const ANALYSIS_TABS: Partial<Record<Study["type"], AnalysisTabWords>> = {
   linear_buckling: { label: "Buckling shapes", keywords: "buckling load factor yield mode" },
@@ -22,20 +22,25 @@ const ANALYSIS_TABS: Partial<Record<Study["type"], AnalysisTabWords>> = {
   harmonic_response: { label: "Frequencies", keywords: "frequency response curve amplitude peak resonance" },
   dynamic_structural: { label: "Over time", keywords: "moments history curve time pinned points probes" }
 };
-const CONTACTS_TAB: AnalysisTabWords = { label: "Contacts", keywords: "contact pressure gap sliding friction touching" };
+const CONTACTS_TAB: AnalysisTabWords = { label: "Contacts", keywords: "contact pressure gap sliding friction touching", shows: "contacts" };
+const LOAD_STEPS_TAB: AnalysisTabWords = { label: "Load steps", keywords: "yielding plastic permanent strain load displacement curve nonlinear", shows: "load_steps" };
 
-/** The table that an analysis has of its own, which stands first. */
-export const analysisTabOf = (study: Study): AnalysisTabWords | undefined => ANALYSIS_TABS[study.type] ?? (study.type === "static_stress" && openingContacts(study).length ? CONTACTS_TAB : undefined);
+/** The tables that an analysis has of its own, which stand first. Only a static study with contacts that also yields has two. */
+export function analysisTabsOf(study: Study): AnalysisTabWords[] {
+  const own = ANALYSIS_TABS[study.type];
+  if (own) return [own];
+  return study.type === "static_stress" ? [...(openingContacts(study).length ? [CONTACTS_TAB] : []), ...(yields(study) ? [LOAD_STEPS_TAB] : [])] : [];
+}
 
 /** Only while two results are compared. */
 const COMPARISON_TAB: SheetTabWords = { id: "comparison", label: "Comparison", needsStudy: true, keywords: "difference" };
 
 /** Not every analysis has a table of its own, or load cases. */
 export function sheetTabsFor(study: Study | null, isComparing: boolean): SheetTabWords[] {
-  const own = study && analysisTabOf(study);
+  const own = study ? analysisTabsOf(study) : [];
   return [
     ...(isComparing ? [COMPARISON_TAB] : []),
-    ...(own ? [{ id: "analysis" as const, needsStudy: true, ...own }] : []),
+    ...own.map((words, index) => ({ id: index ? "load_steps" as const : "analysis" as const, needsStudy: true, ...words })),
     ...SHEET_TABS.filter(({ id, needsStudy }) => (id === "loads_and_cases" ? study !== null && loadTableRules(study).hasColumns : study !== null || !needsStudy))
   ];
 }
