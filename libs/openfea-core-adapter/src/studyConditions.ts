@@ -527,7 +527,7 @@ function perVolumeInSolverUnits(value: number, units: unknown, perM3: string, pe
   return isPerMm3 ? value * 1e9 : value;
 }
 
-function forceDensityNewtonsPerCubicMeter(value: number, units: unknown): number {
+export function forceDensityNewtonsPerCubicMeter(value: number, units: unknown): number {
   switch (normalizedUnits(units, "n/m^3")) {
     case "kn/m^3": return value * 1_000;
     case "n/mm^3": return value * 1_000_000_000;
