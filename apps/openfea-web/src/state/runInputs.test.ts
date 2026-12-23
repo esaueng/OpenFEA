@@ -29,6 +29,8 @@ describe("runInputsSignature", () => {
     ["the study's name", { name: "Renamed" }],
     ["an entry's label", { loads: [{ ...study.loads[0]!, parameters: { ...study.loads[0]!.parameters, label: "L9" } }] }],
     ["the safety factor basis", { safetyFactorBasis: { strength: "ultimate" } } as Partial<Study>],
+    ["the goal", { goal: { safetyFactor: 3, maxDisplacementMm: 0.1 } } as Partial<Study>],
+    ["an accepted point", { acceptedPoint: { point: "corner", reason: "Filleted", setupFingerprint: "1:a" } } as Partial<Study>],
     ["a selection nothing uses", { namedSelections: study.namedSelections.filter((selection) => selection.id !== "selection-face-rib-side") }],
     ["the key order of an entry", { loads: [JSON.parse(JSON.stringify(study.loads[0], Object.keys(study.loads[0]!).reverse().concat("value", "units", "direction")))] }]
   ])("does not change with %s, which never reaches the solver", (_name, patch) => {

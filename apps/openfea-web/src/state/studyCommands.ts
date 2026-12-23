@@ -48,9 +48,11 @@ export function deriveStudyForType(source: Study, type: SupportedStudyType, { id
     ? source.loadCases.map((loadCase) => ({ ...loadCase, loadIds: loadCase.loadIds.filter((loadId) => loadIds.has(loadId)) }))
     : [{ id: "case-default", name: "Default", enabled: true, loadIds: [...loadIds] }];
   const safetyFactorBasis = physics === "structural" && "safetyFactorBasis" in source && source.safetyFactorBasis ? { safetyFactorBasis: source.safetyFactorBasis } : {};
+  const goal = type === "static_stress" && source.type === "static_stress" && source.goal ? { goal: source.goal } : {};
   return {
     ...created,
     ...safetyFactorBasis,
+    ...goal,
     materialAssignments: source.materialAssignments,
     contacts: source.contacts,
     meshSettings: source.meshSettings,
