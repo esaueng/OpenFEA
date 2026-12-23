@@ -382,6 +382,16 @@ At the view you also find:
   scale lists both. The **⋯** menu switches between continuous colours and 8
   bands. On a phone the scale is a band above the part, and that menu also has
   the ends. A report names the limit its colours end at.
+- **Loads and supports.** An arrow shows each load of the case you see, in a
+  combination with its factor, such as **L1 1,000 N × 1.35**. The envelope shows
+  the loads of every case it covers, without factors. Loads of a case that is
+  switched off are left out. Hatching runs along the edge of what is held, so the
+  colours on the held face stay in sight. In **Bent** the marks move with the
+  part.
+- **Labels** of loads, supports, the peak and probes stand beside the part, with
+  a line to their place, or above it where there is no room. **behind** says that
+  the part hides the place: click the label and the view turns to it. In a small
+  view with many loads the labels show only their names.
 - **Section** cuts the part open and shows the result inside the material on the
   same colours. Its stress is averaged at the nodes, like the surface colours,
   so it stays below the peak in the headline. A hatched cut has no result to
@@ -445,7 +455,8 @@ history is saved in the project file, and undo does not remove it.
 
 - **Download report** builds a PDF with the setup, mesh, solver record, figures,
   result-quality checks and the mesh-convergence check of the load case. The
-  figures show the whole part, even while **Section** cuts it open on screen.
+  figures show the whole part with the loads and supports of that case, even
+  while **Section** cuts it open on screen.
 - **Offline HTML** is one file with the solved surface and its values that a
   colleague can open without OpenFEA.
 - **CSV and VTU** hold the raw values of the state you are looking at (one case,
@@ -453,7 +464,7 @@ history is saved in the project file, and undo does not remove it.
   ParaView; its displacement vectors are in the unit of the points, so **Warp By
   Vector** with a factor of 1 is the true shape. Values that exist only on the surface are `NaN` inside the part. A
   file that would need more than 128 MB of memory is refused, not shortened.
-- **PNG** is a picture of the view.
+- **PNG** is a picture of the view, with its loads, supports and labels.
 
 ## Size limits
 
