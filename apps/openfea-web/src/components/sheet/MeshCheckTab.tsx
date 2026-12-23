@@ -1,12 +1,14 @@
 import { AlertTriangle, ScanLine, X } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { isStructuralResultSummary, type MeshConvergenceRecord, type StructuralResultSummary } from "@openfea/schema";
 import { CHECK_FROM_FILE_NOTE, solvedLoadCaseId, solverFrameExtentsMm } from "../../meshConvergence";
 import { analyzeRegionStress, convergenceHeadline, formatPercent, inconclusiveAdvice } from "../../meshConvergenceAnalysis";
 import { CURVE_REACH } from "../../peakStressSite";
 import { factorText, judgedPeakOf, type OpenPointId } from "../../state/answer";
 import { answerButtons, doAnswerAction, type StripAction } from "../../state/answerActions";
+import { closingAction } from "../../state/answerStrip";
 import { NAMES_IN_TEXT, POINT_TITLES } from "../../state/answerWords";
+import { missingText } from "../../state/gaps";
 import { meshCheckOf, type StaticStudy } from "../../state/meshCheck";
 import { IN_SHEET } from "../../state/openEdits";
 import { useWorkspace, useWorkspaceState } from "../../state/workspace";
@@ -233,10 +235,19 @@ function PlaceReading({ place, study, check, run, lines, isLeftOut, isMovable, b
 
 /** The button that solves the case on three meshes, and how far it is. */
 function CheckRun({ study, caseId, hasRecord, unitSystem, onRun, onStop }: { study: StaticStudy; caseId?: string; hasRecord: boolean; unitSystem: UnitSystem; onRun: (probe?: { point: [number, number, number] }) => void; onStop: () => void }) {
-  const { select } = useWorkspace();
+  const workspace = useWorkspace();
+  const { select } = workspace;
   const displayModel = useWorkspaceState((state) => state.document.displayModel)!;
   const convergence = useWorkspaceState((state) => state.mesh.convergence);
-  const canRun = useWorkspaceState((state) => select.canRun(state) && !state.mesh.active && !isSolverRunning(state));
+  const gaps = useWorkspaceState(select.gaps);
+  const setup = useWorkspaceState((state) => state.setup);
+  const activeStep = useWorkspaceState((state) => state.navigation.activeStep);
+  const isBusy = useWorkspaceState((state) => state.mesh.active !== null || isSolverRunning(state));
+  const [closing] = gaps[0] ? answerButtons([closingAction(gaps[0], setup)], { study, activeStep, canRun: false, unitSystem, report: { busy: false, disabled: false } }) : [];
+  const obstacle = gaps.length ? `Missing for the check: ${missingText(gaps)}`
+    : isBusy ? "It can start once the calculation that is running has ended."
+      : caseId ? null : "Switch a load case on to check it.";
+  const obstacleId = useId();
   const [tracks, setTracks] = useState(false);
   const [point, setPoint] = useState<[number, number, number]>([Number.NaN, Number.NaN, Number.NaN]);
   const extents = useMemo(() => (tracks ? solverFrameExtentsMm(study, displayModel) : null), [tracks, study, displayModel]);
@@ -254,7 +265,9 @@ function CheckRun({ study, caseId, hasRecord, unitSystem, onRun, onStop }: { stu
   const bound = (mm: number) => formatDisplayNumber(mm * lengthUnit.value);
   return (
     <div className="check-run">
-      <button className="secondary" type="button" disabled={!caseId || !canRun || lacksPoint} onClick={() => onRun(tracks ? { point } : undefined)}><ScanLine size={16} aria-hidden="true" />{hasRecord ? "Check again" : "Check with finer meshes"}</button>
+      <button className="secondary" type="button" disabled={obstacle !== null || lacksPoint} aria-describedby={obstacle ? obstacleId : undefined} onClick={() => onRun(tracks ? { point } : undefined)}><ScanLine size={16} aria-hidden="true" />{hasRecord ? "Check again" : "Check with finer meshes"}</button>
+      {obstacle ? <small id={obstacleId} className="check-obstacle">{obstacle}</small> : null}
+      {closing ? <button className="secondary" type="button" onClick={() => doAnswerAction(workspace, closing.action)}>{closing.label}</button> : null}
       <small>Solves this load case on a coarse, a medium and a fine mesh. Your mesh and results stay as they are.</small>
       <label className="toggle"><input type="checkbox" checked={tracks} onChange={(event) => setTracks(event.currentTarget.checked)} /><span>Also track movement at a point</span></label>
       {tracks ? (

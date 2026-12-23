@@ -78,7 +78,7 @@ async function show({ record, variants = false, solved = true, withCorner = true
   const cancelConvergence = vi.spyOn(meshes, "cancelConvergence");
   const Tab = () => <MeshCheckTab study={useWorkspaceState(studyOf) as StaticStudy} />;
   const { unmount } = render(<WorkspaceContext value={workspace}><OpenEditsContext value={sheetEdits}><Tab /></OpenEditsContext></WorkspaceContext>);
-  return { store, edits, runs: workspace.runs, unmount, notJudged: () => select.notJudgedWithin(store.getState()), caseId, runConvergence, cancelConvergence, answer: () => select.answer(store.getState())!, judged: () => studyOf(store.getState()) as StaticStudy };
+  return { store, edits, documents: workspace.documents, runs: workspace.runs, unmount, notJudged: () => select.notJudgedWithin(store.getState()), caseId, runConvergence, cancelConvergence, answer: () => select.answer(store.getState())!, judged: () => studyOf(store.getState()) as StaticStudy };
 }
 
 const line = () => screen.getByRole("slider", { name: "Judge the stress from" });
@@ -317,6 +317,19 @@ describe("the check itself", () => {
     expect(screen.getByText("Solving the medium mesh.").closest("[role=status]")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Stop the check" }));
     expect(cancelConvergence).toHaveBeenCalled();
+  });
+
+  test("says why it cannot start, with the button that closes the gap", async () => {
+    const { documents, store } = await show();
+    act(() => { documents.editStudy("Edit", (study) => ({ study: { ...study, constraints: [] }, message: "Support removed." })); });
+    const button = screen.getByRole<HTMLButtonElement>("button", { name: "Check with finer meshes" });
+    expect(button.disabled).toBe(true);
+    expect(document.getElementById(button.getAttribute("aria-describedby")!)!.textContent).toMatch(/^Missing for the check: .*hold/i);
+    fireEvent.click(screen.getByRole("button", { name: "Go to Supports" }));
+    expect(store.getState().navigation.activeStep).toBe("supports");
+    // There the way is no longer needed, but the reason is.
+    expect(screen.queryByRole("button", { name: "Go to Supports" })).toBeNull();
+    expect(screen.getByText(/^Missing for the check/)).toBeTruthy();
   });
 
   test("tracks the movement of a point only when asked, with the point given", async () => {

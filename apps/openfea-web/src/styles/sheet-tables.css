@@ -542,6 +542,10 @@
   line-height: var(--lh-normal);
 }
 
+.check-run .check-obstacle {
+  color: var(--color-text);
+}
+
 .check-point {
   min-width: 0;
   display: grid;
