@@ -48,11 +48,11 @@ export function createProjectShelf(library = createProjectLibrary(), storage: Ed
       const others = entries.filter((entry) => entry !== removed);
       const shownElsewhere = new Set(others.flatMap((entry) => entry.resultKeys));
       const listedElsewhere = new Set(others.flatMap(({ runIds = [] }) => runIds));
-      // One that is left goes later, like any that no project lists.
-      await deleteRunCopies((removed?.runIds ?? []).filter((runId) => !listedElsewhere.has(runId))).catch(() => undefined);
       // A copy of the project may still take results from there.
       if (![...shownElsewhere].some((key) => key.startsWith(`${id}:`))) clearAutosave(id, storage);
       await deleteLocalRunResults((removed?.resultKeys ?? []).filter((key) => !shownElsewhere.has(key)));
+      // One that is left goes later, like any that no project lists.
+      await deleteRunCopies((removed?.runIds ?? []).filter((runId) => !listedElsewhere.has(runId))).catch(() => undefined);
     }
   };
 }

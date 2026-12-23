@@ -6,7 +6,7 @@ import { limitStorage } from "../state/testSupport";
 import { loadLocalRunResults, saveLocalRunResults } from "./localResultsStore";
 import { createProjectLibrary, type LibrarySave } from "./projectLibrary";
 import { createProjectShelf } from "./projectShelf";
-import { deleteRunCopies, keptRuns, loadRunCopy, loadRunPicture, PICTURE_BUDGET_BYTES, saveRunCopy, type RunPicture } from "./runCopyStore";
+import { deleteRunCopies, keptRuns, loadRunCopy, loadRunPicture, PICTURE_BUDGET_BYTES, saveRunCopy, withPictureRoom, type RunPicture } from "./runCopyStore";
 
 const HOUR = 60 * 60 * 1000;
 const HALF = PICTURE_BUDGET_BYTES / 2;
@@ -38,8 +38,8 @@ async function saveRuns(bytes: number, ...runIds: string[]) {
   }
 }
 
-async function saveProject(id: string, runIds: string[] | undefined, resultKeys: string[] = []) {
-  const save: LibrarySave = { entry: { id, name: id, savedAt: 1, lastOpenedAt: 1, studyCount: 1, resultKeys, ...(runIds ? { runIds } : {}), untouched: false }, setup: {}, parts: new Map(), partIds: [], baseRevision: 0 };
+async function saveProject(id: string, runIds: string[] | undefined, resultKeys: string[] = [], savedAt = 1) {
+  const save: LibrarySave = { entry: { id, name: id, savedAt, lastOpenedAt: 1, studyCount: 1, resultKeys, ...(runIds ? { runIds } : {}), untouched: false }, setup: {}, parts: new Map(), partIds: [], baseRevision: 0 };
   await createProjectLibrary().save(save);
 }
 
@@ -111,6 +111,20 @@ describe("when the storage is full", () => {
     expect(await withFigures()).toEqual(["a", "b", "c"]);
   });
 
+  test("results of any size try only a few times, because each try writes them all again", async () => {
+    for (let project = 0; project < 10; project += 1) await saveRuns(HALF, `b${project}`, `c${project}`);
+    let tries = 0;
+    // Needs the room of 8 of the 20 pictures.
+    const save = async () => {
+      tries += 1;
+      if ((await withPicture()).length > 12) throw new Error("full", { cause: new DOMException("full", "QuotaExceededError") });
+      return "saved";
+    };
+    expect(await withPictureRoom(save)).toBe("saved");
+    expect(tries).toBe(5);
+    expect(await withPicture()).toHaveLength(5);
+  });
+
   test("a copy takes no room from full results", async () => {
     const results = { summary: "p".repeat(1000) };
     await saveLocalRunResults("full", results);
@@ -137,6 +151,15 @@ describe("copies of runs that no project lists", () => {
     vi.setSystemTime(Date.now() + 2 * HOUR);
     await saveRuns(100, "latest");
     expect(await withFigures()).toEqual(["listed", "later", "latest"]);
+  });
+
+  test("stay when an earlier version of the app has saved a project since, which does not say what runs it has", async () => {
+    await saveRuns(100, "before", "after");
+    // Between the two.
+    await saveProject("project-1", undefined, [], 1.5 * HOUR);
+    vi.setSystemTime(Date.now() + 48 * HOUR);
+    await saveRuns(100, "later");
+    expect(await withFigures()).toEqual(["before", "later"]);
   });
 
   test("stay while the library cannot be read", async () => {
@@ -180,4 +203,10 @@ test("two tabs that save at the same time both keep their run", async () => {
   await Promise.all([saveRunCopy(copyOf("tab-1", "a", "b"), pictures(100, "a", "b"), ["tab-1"]), saveRunCopy(copyOf("tab-2", "a", "b"), pictures(100, "a", "b"), ["tab-2"])]);
   expect((await loadRunCopy("tab-1"))?.picturedCases).toEqual(["a", "b"]);
   expect((await loadRunCopy("tab-2"))?.picturedCases).toEqual(["a", "b"]);
+});
+
+test("a surface that was stored before the page closed is no picture yet", async () => {
+  await saveRunCopy(copyOf("run-1"), pictures().slice(0, 1), []);
+  expect((await keptRuns()).get("run-1")).toEqual({ hasPicture: false });
+  expect((await loadRunCopy("run-1"))?.picturedCases).toEqual([]);
 });

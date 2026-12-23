@@ -2,6 +2,7 @@ import { classifyResultProvenance, isBucklingResultSummary, isModalResultSummary
 import type { DisplayModel, Project, ResultFieldType, ResultSummary, RunHistoryRecord, Study } from "@openfea/schema";
 import type { LocalResultBundle } from "./projectFile";
 import { describeRunSetup, runSetupChanges } from "./runSetup";
+import type { DocumentState } from "./state/projectDocument";
 import { formatResultNumber, resultValueForUnits, type UnitSystem } from "./unitDisplay";
 
 export type RunFigure = RunHistoryRecord["figures"][number];
@@ -91,9 +92,13 @@ export function withRunHistory(project: Project, records: readonly RunHistoryRec
   return { ...project, runHistory: newestFirst.reverse() };
 }
 
-/** The runs this browser made. A file can name any run, so the ones it lists are only its claim. */
-export function ownRunIds({ runHistory = [] }: Pick<Project, "runHistory">): string[] {
-  return runHistory.filter(({ importedFromFile }) => !importedFromFile).map(({ runId }) => runId);
+/**
+ * The runs this browser made, with those that undo brings back with their study.
+ * A file can name any run, so the ones it lists are only its claim.
+ */
+export function ownRunIds({ project, undo, redo }: Pick<DocumentState, "project" | "undo" | "redo">): string[] {
+  const records = [project, ...[...undo, ...redo].map((entry) => entry.project)].flatMap((item) => item?.runHistory ?? []);
+  return [...new Set(records.filter(({ importedFromFile }) => !importedFromFile).map(({ runId }) => runId))];
 }
 
 export function runRecordsOf(project: Pick<Project, "runHistory">, studyId: string): RunHistoryRecord[] {

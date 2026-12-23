@@ -1,5 +1,5 @@
 import type { PackedCasePicture, PackedSurface, RunCopy } from "../runCopy";
-import { createProjectLibrary, isStorageFull, requestResult, settleTransaction } from "./projectLibrary";
+import { createProjectLibrary, isStorageFull, requestResult, settleTransaction, type LibraryEntry } from "./projectLibrary";
 
 /**
  * Light copies of finished runs, for comparing them once their full results are gone.
@@ -24,7 +24,7 @@ const ROOM_INDEX = "room";
  * part the browser solves takes up to 10 MB, and 2.7 MB for each further case.
  */
 export const PICTURE_BUDGET_BYTES = 64 * 1024 * 1024;
-/** Freed at a time when a save finds the storage full. */
+/** Freed when a save finds the storage full, and twice as much each time it still is: a save of large results takes seconds. */
 const ROOM_STEP_BYTES = 32 * 1024 * 1024;
 /** How long a copy waits for its project to list the run. Saving that takes seconds, unless the browser refuses. */
 const UNLISTED_COPY_KEPT_MS = 24 * 60 * 60 * 1000;
@@ -100,7 +100,9 @@ export async function loadRunPicture(runId: string, caseId: string): Promise<{ s
 
 /** Whether a picture is left, for each run that has a copy. */
 export async function keptRuns(): Promise<Map<string, { hasPicture: boolean }>> {
-  const pictured = new Set((await roomTaken()).map(({ runId }) => runId));
+  const keys = await withDatabase((db) => requestResult(db.transaction(PICTURE_STORE, "readonly").objectStore(PICTURE_STORE).getAllKeys()));
+  // A surface alone, of a page that closed while it saved, is no picture.
+  const pictured = new Set(keys.flatMap((key) => (String(key).includes("\u0000") ? String(key).split("\u0000")[0]! : [])));
   return new Map((await agesOfCopies()).map(({ runId }) => [runId, { hasPicture: pictured.has(runId) }]));
 }
 
@@ -113,21 +115,21 @@ export function deleteRunCopies(runIds: readonly string[]): Promise<void> {
  * until it fits. `savedRunId` is the run being saved, which must not make room for itself.
  */
 export async function withPictureRoom<Result>(save: () => Promise<Result>, savedRunId?: string): Promise<Result> {
-  for (;;) {
+  for (let bytes = ROOM_STEP_BYTES; ; bytes *= 2) {
     try {
       return await save();
     } catch (error) {
-      if (!isStorageFull(error) || !(await dropOldestPictures(savedRunId).catch(() => false))) throw error;
+      if (!isStorageFull(error) || !(await dropOldestPictures(bytes, savedRunId).catch(() => false))) throw error;
     }
   }
 }
 
 /** Returns whether there was one to drop. */
-async function dropOldestPictures(savedRunId: string | undefined): Promise<boolean> {
+async function dropOldestPictures(needed: number, savedRunId: string | undefined): Promise<boolean> {
   const dropped: string[] = [];
   let freed = 0;
   for (const { runId, bytes } of await roomTaken()) {
-    if (freed >= ROOM_STEP_BYTES) break;
+    if (freed >= needed) break;
     if (runId === savedRunId) continue;
     dropped.push(runId);
     freed += bytes;
@@ -147,13 +149,16 @@ function beyondBudget(taken: ReadonlyArray<{ runId: string; bytes: number }>, pr
 
 /** Copies go once no project in the library lists their run. Without the library nothing is removed. */
 async function removeOrphans(): Promise<void> {
-  let listed: Set<string>;
+  let entries: LibraryEntry[];
   try {
-    listed = new Set((await createProjectLibrary().list()).flatMap(({ runIds = [] }) => runIds));
+    entries = await createProjectLibrary().list();
   } catch {
     return;
   }
-  const orphans = (await agesOfCopies()).filter(({ runId, savedAt }) => !listed.has(runId)
+  const listed = new Set(entries.flatMap(({ runIds = [] }) => runIds));
+  // A project that an earlier version of the app saved does not say which runs it has. It can have any from before that.
+  const unnamedUntil = Math.max(...entries.map((entry) => (entry.runIds ? -Infinity : entry.savedAt)));
+  const orphans = (await agesOfCopies()).filter(({ runId, savedAt }) => !listed.has(runId) && savedAt > unnamedUntil
     // Either way, so a clock that was set back does not keep them for good.
     && Math.abs(Date.now() - savedAt) >= UNLISTED_COPY_KEPT_MS);
   await deleteRunCopies(orphans.map(({ runId }) => runId));

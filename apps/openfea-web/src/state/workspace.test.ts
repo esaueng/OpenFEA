@@ -125,6 +125,20 @@ describe("light copies of runs", () => {
     expect((await keptRuns()).size).toBe(0);
   });
 
+  test("stay while undo can bring their study back", async () => {
+    const { workspace, solver } = start();
+    await workspace.projects.loadSample();
+    const runId = await solveAndKeep(workspace, solver);
+    const { id } = activeStudyOf(workspace);
+    workspace.documents.duplicateStudy(id);
+    workspace.documents.deleteStudy(id);
+    expect(project(workspace).runHistory).toEqual([]);
+    await workspace.persistence.flush();
+    expect((await shelf.list())[0]!.runIds).toEqual([runId]);
+    workspace.documents.undo();
+    expect(project(workspace).runHistory!.map((record) => record.runId)).toEqual([runId]);
+  });
+
   test("are neither in a project file nor asked for by one", async () => {
     const { workspace, solver } = start();
     await workspace.projects.loadSample();
@@ -1388,7 +1402,7 @@ describe("when the browser cannot store the project", () => {
       const { workspace, solver } = start({ recovery });
       await workspace.projects.loadSample();
       const large = { id: "surface", nodes: new Float32Array(100_000), triangles: new Uint32Array(3) };
-      await saveRunCopy({ runId: "earlier", savedAt: Date.now() - 1000, cases: [] } as unknown as RunCopy, [{ content: large, bytes: 40 * 1024 * 1024 }], []);
+      await saveRunCopy({ runId: "earlier", savedAt: Date.now() - 1000, cases: [] } as unknown as RunCopy, [{ content: large, bytes: 40 * 1024 * 1024 }, { caseId: "", content: { fields: [] }, bytes: 0 }], []);
       const latest = await solveAndKeep(workspace, solver, 3);
       await workspace.persistence.flush();
       expect(await pictured()).toEqual(["earlier", latest]);

@@ -59,7 +59,10 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
   const runs = createRunController(runtime, services, {
     onResultsNotStored: () => void recovery.offer(),
     // The figures of a run stay in the history of the project, whether or not its copy can be kept.
-    onFinished: (run) => void import("./keepRunCopy").then(({ keepRunCopy }) => keepRunCopy(run, store.getState().document.project, services.getRunVariant)).catch(() => undefined)
+    onFinished: (run) => {
+      const { document } = store.getState();
+      void import("./keepRunCopy").then(({ keepRunCopy }) => keepRunCopy(run, document, services.getRunVariant)).catch(() => undefined);
+    }
   });
   const meshes = createMeshController(runtime, services);
   const playback = createPlaybackController(runtime, services, clock);

@@ -11,7 +11,7 @@ beforeEach(() => vi.stubGlobal("indexedDB", new IDBFactory()));
 
 const inputs = await sampleProject();
 const noCaseToLoad = async () => { throw new Error("Nothing is stored separately."); };
-const keep = (bundle: LocalResultBundle, loadCase: Parameters<typeof keepRunCopy>[2] = noCaseToLoad) => keepRunCopy({ ...inputs, runId: bundle.completedRunId!, bundle }, inputs.project, loadCase);
+const keep = (bundle: LocalResultBundle, loadCase: Parameters<typeof keepRunCopy>[2] = noCaseToLoad) => keepRunCopy({ ...inputs, runId: bundle.completedRunId!, bundle }, { project: inputs.project, undo: [], redo: [] }, loadCase);
 
 const caseOf = (id: string, kind: RunVariantResult["kind"], stress: number): RunVariantResult => {
   const { summary, fields } = computedResults("run-1", stress);
@@ -50,7 +50,7 @@ test("reads the cases of a run over time that are stored one by one", async () =
 
 test("keeps nothing of an estimate, and nothing once the project is closed", async () => {
   await keep(staticResults("run-1"));
-  await keepRunCopy({ ...inputs, runId: "run-2", bundle: computedResults("run-2") }, null, noCaseToLoad);
+  await keepRunCopy({ ...inputs, runId: "run-2", bundle: computedResults("run-2") }, { project: null, undo: [], redo: [] }, noCaseToLoad);
   expect((await keptRuns()).size).toBe(0);
 });
 

@@ -173,7 +173,7 @@ export function createProjectStorage({
         studyCount: record.project.studies.length,
         openStudy,
         resultKeys: Object.values(record.results).map((ref) => ref.storedAs ?? ref.runId),
-        runIds: ownRunIds(record.project),
+        runIds: ownRunIds(record),
         untouched
       },
       setup,
