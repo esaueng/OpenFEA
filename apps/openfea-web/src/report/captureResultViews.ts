@@ -28,6 +28,8 @@ export interface CapturedFigureView {
   deformation: ResolvedDeformation | null;
   /** The scale the colors were taken from, in the units on screen. */
   colorScale: ResolvedResultColorScale;
+  /** What the material takes, "Yield strength", where the scale ends at it. */
+  limitName?: string;
 }
 
 export interface CapturedBoundaryView {
@@ -43,6 +45,7 @@ export interface FigureSettings {
   emphasis: number;
   deformationScaleMode?: DeformationScaleMode;
   colorScale: ResolvedResultColorScale;
+  limitName?: string;
 }
 
 export interface CaptureQueue {
@@ -240,6 +243,7 @@ function figureView(options: CaptureResultViewsOptions, mode: CaptureMode): Capt
   return {
     showDeformed: settings.showDeformed,
     colorScale: settings.colorScale,
+    ...(settings.limitName ? { limitName: settings.limitName } : {}),
     deformation: resolvedDeformation({
       surfaceMesh: options.surfaceMesh,
       resultFields: options.resultFields,

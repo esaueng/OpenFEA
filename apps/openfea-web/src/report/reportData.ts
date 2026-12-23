@@ -605,16 +605,17 @@ function figureData(
     ? `Automatically selected peak ${lowercaseFirst(title)} frame (${framePositionLabel(fields, capture.frameIndex)}${capture.timeSeconds === undefined ? "" : `, ${capture.timeSeconds.toFixed(4)} s`}).`
     : "";
   const scale = capture?.view?.colorScale;
+  const limitName = capture?.view?.limitName;
   return {
     title,
     ...(capture?.png ? { png: capture.png } : {}),
     unavailableLabel: "The 3D view did not provide this image.",
-    legend: legendData(type, field, scale),
+    legend: legendData(type, field, scale, limitName),
     caption: [
       `${title}${field?.units ? ` (${field.units})` : ""}.`,
       frameCaption,
       options.undeformed ? "Undeformed geometry." : capture ? deformationCaption(capture) : "",
-      field && scale ? outOfRangeCaption(field, scale) : "",
+      field && scale ? outOfRangeCaption(field, scale, limitName) : "",
       options.note ?? ""
     ].filter(Boolean).join(" ")
   };
@@ -622,20 +623,25 @@ function figureData(
 
 const LEGEND_STEPS = 32;
 
-function legendData(type: ResultMode, field: ResultField | undefined, scale: NonNullable<CapturedResultView["view"]>["colorScale"] | undefined): ReportLegend {
+function legendData(type: ResultMode, field: ResultField | undefined, scale: ResolvedResultColorScale | undefined, limitName: string | undefined): ReportLegend {
   if (!field) return { min: MISSING, max: MISSING, colors: [] };
   const range = scale ?? { type, min: field.min, max: field.max, bands: "continuous" as const };
   const steps = range.bands === "bands8" ? 8 : LEGEND_STEPS;
   return {
     min: legendValueWithUnits(range.min, field.units),
     max: legendValueWithUnits(range.max, field.units),
+    ...(limitName ? { maxName: limitName } : scale?.markOutOfRange ? {} : { minName: "Min", maxName: "Max" }),
     colors: Array.from({ length: steps }, (_, step) => resultColorForValue(range.min + (range.max - range.min) * (step + 0.5) / steps, range))
   };
 }
 
 /** What the figure paints where the field leaves the scale, or nothing where it does not. */
-function outOfRangeCaption(field: ResultField, scale: ResolvedResultColorScale): string {
+function outOfRangeCaption(field: ResultField, scale: ResolvedResultColorScale, limitName: string | undefined): string {
   const { min, max } = scale;
+  if (limitName) {
+    const limit = `${lowercaseFirst(limitName)}, ${legendValueWithUnits(max, field.units)}`;
+    return outOfRangeSide(field.max, scale) === "above" ? `Magenta is over the ${limit}.` : `The colors end at the ${limit}. No averaged value is over it.`;
+  }
   if (scale.markOutOfRange) {
     const sides = [
       ...(outOfRangeSide(field.min, scale) === "below" ? [`grey is below ${legendValueWithUnits(min, field.units)}`] : []),

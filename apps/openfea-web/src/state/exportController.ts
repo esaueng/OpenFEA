@@ -299,7 +299,14 @@ export function createExportController(runtime: WorkspaceRuntime, services: Expo
         setPlaybackPlaying: playback.setPlaying,
         getFigureSettings: () => {
           const state = store.getState();
-          return { showDeformed: state.viewer.showDeformed, emphasis: state.viewer.stressExaggeration, deformationScaleMode: state.viewer.deformationScaleMode, colorScale: select.colorScale(state).scale };
+          const { scale, control } = select.colorScale(state);
+          return {
+            showDeformed: state.viewer.showDeformed,
+            emphasis: state.viewer.stressExaggeration,
+            deformationScaleMode: state.viewer.deformationScaleMode,
+            colorScale: scale,
+            ...(control?.limit && control.range === "limit" ? { limitName: control.limit.name } : {})
+          };
         },
         resultFields: data.fields,
         surfaceMesh: data.surfaceMesh,

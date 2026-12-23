@@ -303,6 +303,27 @@ describe("buildReportData", () => {
     expect(figure!.caption).toContain("Contours show nodal averages. The max stress is the highest unaveraged element value, 142 MPa.");
   });
 
+  test("calls the end of a scale what it is: the largest value, the limit of the material, or neither", () => {
+    const figure = (highest: number, view: Partial<CapturedFigureView>) => {
+      const stress = { ...fields[0]!, values: [0, highest], min: 0, max: highest };
+      return report({ resultFields: [stress, fields[1]!], captures: drawnAs(view) }).figures[0]!;
+    };
+    const range = { type: "stress" as const, automaticRange: { min: 0, max: 142 } };
+    expect(figure(142, { colorScale: resolveResultColorScale(range) }).legend).toMatchObject({ minName: "Min", maxName: "Max", max: "142 MPa" });
+
+    const atLimit = { colorScale: resolveResultColorScale({ ...range, limit: 276 }), limitName: "Yield strength" };
+    const below = figure(142, atLimit);
+    expect(below.legend).toMatchObject({ min: "0 MPa", max: "276 MPa", maxName: "Yield strength" });
+    expect(below.legend.minName).toBeUndefined();
+    expect(below.caption).toContain("The colors end at the yield strength, 276 MPa. No averaged value is over it.");
+    expect(below.caption).not.toMatch(/magenta/i);
+    expect(figure(300, atLimit).caption).toContain("Magenta is over the yield strength, 276 MPa.");
+
+    const typed = figure(142, { colorScale: resolveResultColorScale({ ...range, setting: { rangeMode: "manual", manualMin: 10, manualMax: 20, bands: "continuous" } }) }).legend;
+    expect(typed).toMatchObject({ min: "10 MPa", max: "20 MPa" });
+    expect([typed.minName, typed.maxName]).toEqual([undefined, undefined]);
+  });
+
   test("explains the colors of values outside a typed range as the figure paints them", () => {
     const caption = (min: number, max: number) => {
       const stress = { ...fields[0]!, values: [min, max], min, max };

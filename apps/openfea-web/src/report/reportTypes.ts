@@ -20,6 +20,9 @@ export interface ReportTable {
 export interface ReportLegend {
   min: string;
   max: string;
+  /** What the ends stand for. Missing where the user typed them. */
+  minName?: string;
+  maxName?: string;
   /** Colors from the low end of the scale to the high end, as the figure uses them. */
   colors: string[];
 }

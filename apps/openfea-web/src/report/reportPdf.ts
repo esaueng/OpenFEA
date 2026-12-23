@@ -501,7 +501,7 @@ class PdfReport {
     this.y += captionLines.length * 3.5 + 7;
   }
 
-  private legend(x: number, y: number, height: number, { colors, min, max }: ReportFigure["legend"]): void {
+  private legend(x: number, y: number, height: number, { colors, min, max, minName, maxName }: ReportFigure["legend"]): void {
     if (!colors.length) return;
     const barWidth = 5;
     const barHeight = Math.max(18, height - 18);
@@ -516,8 +516,8 @@ class PdfReport {
     this.doc.rect(x, barY, barWidth, barHeight);
     this.text(max, x + barWidth + 2, barY + 2, 7.2, REPORT_THEME.ink, "bold");
     this.text(min, x + barWidth + 2, barY + barHeight, 7.2, REPORT_THEME.ink, "bold");
-    this.text("Max", x, y + 4, 6.8, REPORT_THEME.inkMuted);
-    this.text("Min", x, Math.min(y + height, barY + barHeight + 4), 6.8, REPORT_THEME.inkMuted);
+    if (maxName) this.text(maxName, x, y + 4, 6.8, REPORT_THEME.inkMuted);
+    if (minName) this.text(minName, x, Math.min(y + height, barY + barHeight + 4), 6.8, REPORT_THEME.inkMuted);
   }
 
   private bullet(message: string): void {

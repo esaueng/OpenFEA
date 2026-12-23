@@ -209,6 +209,21 @@ describe("the report", () => {
     stop();
   });
 
+  test("knows the limit a figure's colors end at by name", async () => {
+    const { store, exports, services } = await workspace();
+    exports.registerViewerCapture(async () => PNG);
+    const settings: unknown[] = [];
+    services.captureResultViews.mockImplementation((async ({ getFigureSettings, setResultMode }: { getFigureSettings: () => unknown; setResultMode: (mode: string) => void }) => {
+      settings.push(getFigureSettings());
+      setResultMode("displacement");
+      settings.push(getFigureSettings());
+      return {};
+    }) as never);
+    store.update((state) => patchSlice(state, "viewer", { scaleToLimit: true }));
+    await exports.generateReport();
+    expect(settings).toEqual([expect.objectContaining({ limitName: "Yield strength", colorScale: expect.objectContaining({ max: 276 }) }), expect.not.objectContaining({ limitName: expect.anything() })]);
+  });
+
   test("states the safety factor as it was asked for, also when another strength is chosen while it is made", async () => {
     // The new strength was applied to the results, next to the setup the report was asked for.
     const { store, select, exports, services, documents } = await workspace();

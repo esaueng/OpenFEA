@@ -92,6 +92,23 @@ describe("renderReportPdf", () => {
     expect(withTable.byteLength).toBeGreaterThan(without.byteLength);
   });
 
+  test("prints beside the colors what their ends stand for, and nothing where they were typed", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline fixture")));
+    const cover = async (names: Pick<ReportData["figures"][number]["legend"], "minName" | "maxName">) => {
+      const data = fixtureReport();
+      data.figures = data.figures.map((figure) => ({ ...figure, legend: { ...figure.legend, max: "276 MPa", ...names } }));
+      return (await placedText(await renderReportPdf(data)))[0]!.map(({ text }) => text);
+    };
+    expect(await cover({ minName: "Min", maxName: "Max" })).toEqual(expect.arrayContaining(["Max", "Min", "276 MPa"]));
+    const limit = await cover({ maxName: "Yield strength" });
+    expect(limit).toEqual(expect.arrayContaining(["Yield strength", "276 MPa"]));
+    expect(limit).not.toEqual(expect.arrayContaining(["Max"]));
+    expect(limit).not.toContain("Min");
+    const typed = await cover({});
+    expect(typed).toContain("276 MPa");
+    expect(typed.filter((text) => text === "Max" || text === "Min")).toEqual([]);
+  });
+
   test("sets a wrapped headline label clear of the value under it", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline fixture")));
     const cover = (await placedText(await renderReportPdf(fixtureReport())))[0]!;
