@@ -504,6 +504,12 @@ button.view-label::after {
   font-weight: var(--fw-semibold);
 }
 
+.view-label-name:only-child {
+  flex: initial;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .view-label-note {
   flex: none;
   color: var(--color-text-muted);
