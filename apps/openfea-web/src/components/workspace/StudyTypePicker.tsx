@@ -59,8 +59,7 @@ function StudyTypeForm({ source, onDone }: { source: Study | null; onDone?: () =
 
   return (
     <form onSubmit={(event) => { event.preventDefault(); add(); }}>
-      <fieldset className="study-type-list">
-        <legend className="visually-hidden">Analysis type</legend>
+      <div className="study-type-list" role="radiogroup" aria-label="Analysis type">
         {STUDY_ANALYSIS_TYPES.map((candidate) => {
           const Icon = TYPE_ICONS[candidate];
           const { fullLabel, description } = STUDY_TYPES[candidate];
@@ -75,7 +74,7 @@ function StudyTypeForm({ source, onDone }: { source: Study | null; onDone?: () =
             </label>
           );
         })}
-      </fieldset>
+      </div>
       <footer className="workflow-modal-footer">
         {source ? (
           <label className="study-type-copy">

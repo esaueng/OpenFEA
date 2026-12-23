@@ -85,7 +85,13 @@
 
 /* ---- A list at the left, what is chosen in it at the right ---- */
 
+/* As high whatever it shows, so that nothing moves while a search is typed. */
+.workflow-modal:has(> .dialog-columns) {
+  height: min(720px, calc(100dvh - 32px));
+}
+
 .dialog-columns {
+  flex: 1;
   min-height: 0;
   display: grid;
   grid-template-columns: minmax(220px, 32%) minmax(0, 1fr);
@@ -213,8 +219,9 @@
 }
 
 /* The field inside has no box of its own, so the row carries the ring. */
-.material-search:focus-within {
-  box-shadow: inset 0 0 0 2px var(--color-text);
+.material-search:has(input:focus-visible) {
+  outline: 2px solid var(--color-text);
+  outline-offset: -2px;
 }
 
 .dialog-detail .material-unverified {
@@ -288,6 +295,11 @@
 
   .dialog-detail {
     padding-inline: var(--sp-4);
+  }
+
+  .geometry-replace-dialog .workflow-modal-footer {
+    flex-direction: column;
+    align-items: stretch;
   }
 }
 

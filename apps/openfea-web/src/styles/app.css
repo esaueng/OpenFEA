@@ -2733,7 +2733,7 @@ button:disabled,
 }
 
 .app-crash-card summary {
-  min-height: var(--control-h-sm);
+  line-height: var(--control-h-sm);
 }
 
 .app-crash-card code {
@@ -2743,8 +2743,12 @@ button:disabled,
 }
 
 @media (max-width: 640px), (pointer: coarse) {
-  .app-crash-card :is(button, summary) {
+  .app-crash-card button {
     min-height: var(--control-h-touch);
+  }
+
+  .app-crash-card summary {
+    line-height: var(--control-h-touch);
   }
 }
 

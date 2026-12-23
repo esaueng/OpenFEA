@@ -95,7 +95,7 @@
   box-shadow: inset 0 0 0 1px var(--color-text);
 }
 
-.storage-analytics-toggle {
+.storage-recovery-card .storage-analytics-toggle {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: start;
@@ -125,5 +125,11 @@
 
   .storage-recovery-actions {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 640px), (pointer: coarse) {
+  .storage-recovery-card > .secondary {
+    min-height: var(--control-h-touch);
   }
 }
