@@ -400,6 +400,7 @@ export function CadViewer(props: CadViewerProps) {
                 view={props}
                 isNarrow={isNarrow}
                 isCompact={compactViewer}
+                hasViewCube={!isPhone}
                 isTurning={viewerInteracting}
                 reducedMotion={prefersReducedMotion}
                 onInteractionChange={handleViewerInteractionChange}

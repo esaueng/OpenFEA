@@ -218,6 +218,11 @@
     width: calc(100% - 40px);
   }
 
+  /* The close button stands beside the first line. */
+  .compare-table > p {
+    margin-right: 40px;
+  }
+
   .compare-table > .sheet-table thead th {
     white-space: normal;
   }

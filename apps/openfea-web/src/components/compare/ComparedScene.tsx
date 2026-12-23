@@ -33,6 +33,7 @@ interface ComparedSceneProps {
   view: Pick<CadViewerProps, "deformationScaleMode" | "stressExaggeration" | "showDeformed" | "showElementEdges">;
   isNarrow: boolean;
   isCompact: boolean;
+  hasViewCube: boolean;
   isTurning: boolean;
   reducedMotion: boolean;
   onInteractionChange: (interacting: boolean) => void;
@@ -43,7 +44,7 @@ interface ComparedSceneProps {
  * the scene shows the one, and a frame of the other is copied beside it: a second WebGL context would hold
  * every surface twice.
  */
-export function ComparedScene({ compared, own, copy, labels, pictures, controlsRef, footprintOf, view, isNarrow, isCompact, isTurning, reducedMotion, onInteractionChange }: ComparedSceneProps) {
+export function ComparedScene({ compared, own, copy, labels, pictures, controlsRef, footprintOf, view, isNarrow, isCompact, hasViewCube, isTurning, reducedMotion, onInteractionChange }: ComparedSceneProps) {
   const { gl, scene, camera, invalidate } = useThree();
   const { shown, own: ownSide } = compared;
   const { inScene, isSplit } = placesOf(compared, isNarrow);
@@ -90,13 +91,15 @@ export function ComparedScene({ compared, own, copy, labels, pictures, controlsR
     if (beside.current && controlsRef.current) beside.current.target = controlsRef.current.target;
   }, -2);
 
-  // Before the view cube, which draws the scene once more under itself.
+  // Before the view cube, which draws the scene under itself. With a priority the scene is not drawn by itself.
   useFrame(() => {
-    if (!copy || !isCopied) return;
-    withinRight(() => gl.render(scene, camera));
-    const { width, height } = gl.domElement;
-    if (copy.width !== width || copy.height !== height) Object.assign(copy, { width, height });
-    copy.getContext("2d")!.drawImage(gl.domElement, 0, 0);
+    if (copy && isCopied) {
+      withinRight(() => gl.render(scene, camera));
+      const { width, height } = gl.domElement;
+      if (copy.width !== width || copy.height !== height) Object.assign(copy, { width, height });
+      copy.getContext("2d")!.drawImage(gl.domElement, 0, 0);
+    }
+    if (!hasViewCube) gl.render(scene, camera);
   }, 0.5);
 
   useCameraOfHalves(controlsRef);
