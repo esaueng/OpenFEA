@@ -1,5 +1,6 @@
 import { isModeShapeResultSummary, isStructuralResultSummary } from "@openfea/schema";
 import type { DisplayModel, Project, RunEvent, RunTimingEstimate, Study } from "@openfea/schema";
+import { missingQuantity } from "@openfea/study-core";
 import { durationBucket, isAnalyticsEnabled, trackDetail, trackUsage } from "../analytics";
 import type { RunSubscription } from "../lib/api";
 import type { LocalResultBundle } from "../projectFile";
@@ -9,6 +10,7 @@ import { createRunRecord, withRunRecord } from "../runHistory";
 import { resolveSolverBackend } from "@openfea/core-adapter";
 import { describeRunFailure } from "../runFailure";
 import { capitalize } from "../textCase";
+import { entryOf } from "./entryCommands";
 import { navigateToStep, withPlainView } from "./navigation";
 import { firstMissing } from "./outline";
 import { amendProject, replaceStudy, studyById } from "./projectDocument";
@@ -170,8 +172,7 @@ export function createRunController(runtime: WorkspaceRuntime, services: RunServ
       fail(studyId, "Dynamic results did not include animation frames.");
       return;
     }
-    // Something typed, or just made and still without its number.
-    const stay = edits.any() || store.getState().drafts.madeEntryId !== null;
+    const stay = edits.any() || asksForNumber(store.getState());
     store.update((state) => completeRun(state, { runId, inputs, bundle, elapsedMs: timing?.elapsedMs ?? null, stay }));
     if (isUnstoredRun(bundle)) {
       trackDetail("error_storage");
@@ -243,6 +244,14 @@ export function createRunController(runtime: WorkspaceRuntime, services: RunServ
       }
     }
   };
+}
+
+/** Whether the open support or load still waits for a number. */
+function asksForNumber(state: WorkspaceState): boolean {
+  const { openEntry } = state.navigation;
+  const study = studyOf(state);
+  const entry = openEntry && study && entryOf(study, openEntry);
+  return Boolean(entry && missingQuantity(entry));
 }
 
 /** With `stay`, a form is in use in the open step, so the results are only announced. */

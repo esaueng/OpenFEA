@@ -1,7 +1,8 @@
 import { invalidate } from "@react-three/fiber";
-import { type RefObject, useLayoutEffect, useState } from "react";
+import { type RefObject, useEffect, useLayoutEffect, useState } from "react";
 import type { Load } from "@openfea/schema";
 import { LOAD_DEFINITIONS, missingQuantity } from "@openfea/study-core";
+import { isInEmptyNumber } from "../../state/entryActions";
 import { entryName, entryOf, quantityAtArrow, quantityProblem, storedQuantity, type EntryRef } from "../../state/entryCommands";
 import { type Store, useStore } from "../../state/store";
 import { useWorkspace, useWorkspaceState } from "../../state/workspace";
@@ -20,6 +21,7 @@ export function EntryBox({ entryRef, element, labels }: { entryRef: EntryRef; el
   const unitSystem = useWorkspaceState(select.unitSystem);
   const wantsCursor = useWorkspaceState((state) => state.drafts.cursor === "box");
   const place = useStore(labels, ({ box }) => box);
+  const notice = useWorkspaceState(select.notice);
   const [typed, setTyped] = useState<number | undefined | null>(null);
   useLayoutEffect(() => {
     const resized = new ResizeObserver(() => invalidate());
@@ -30,6 +32,8 @@ export function EntryBox({ entryRef, element, labels }: { entryRef: EntryRef; el
       invalidate();
     };
   }, [element]);
+  // It makes way for a notice, and takes its place again.
+  useEffect(() => invalidate(), [notice]);
 
   const entry = study && entryOf(study, entryRef);
   const quantity = entry && quantityAtArrow(entry);
@@ -51,7 +55,7 @@ export function EntryBox({ entryRef, element, labels }: { entryRef: EntryRef; el
         onKeyDown={(event) => {
           if (event.key !== "Escape") return;
           event.stopPropagation();
-          entries.escape(entryRef);
+          entries.escape(entryRef, isInEmptyNumber(event));
         }}
       >
         <strong className={load ? "load-mark" : undefined}>{name}</strong>

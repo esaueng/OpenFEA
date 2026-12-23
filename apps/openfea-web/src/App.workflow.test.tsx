@@ -828,6 +828,19 @@ describe("a load without its size", () => {
     expect(solver.calls[0]!.study.loads.map(({ parameters }) => parameters.value)).toEqual([1000, expect.closeTo(1334.466, 3)]);
   });
 
+  test("once it has one, its open form does not hold the results back", async () => {
+    await openSample();
+    addForce();
+    type(field("Force"), "300 lbf");
+    fireEvent.keyDown(field("Force"), { key: "Enter", ctrlKey: true });
+    await waitFor(() => expect(solver.isListening()).toBe(true));
+    expect(openItem()).toBe("L2");
+    await saveLocalRunResults("run-local-1", staticResults("run-local-1", 3));
+    await act(async () => { await solver.emit({ type: "complete", message: "Simulation complete.", elapsedMs: 900 }); });
+    await waitFor(() => expect(openItem()).toBe("Results"));
+    expect(screen.queryByText("Results are ready")).toBeNull();
+  });
+
   test("goes again with Escape or Undo, with the face still picked", async () => {
     await openSample();
     for (const takeBack of [() => fireEvent.keyDown(field("Force"), { key: "Escape" }), undo]) {
@@ -889,8 +902,10 @@ describe("the next step of the answer", () => {
     fireEvent.click(mainButton());
     await waitFor(() => expect(solver.calls).toHaveLength(2));
     expect(solver.calls[1]!.study.meshSettings.preset).toBe("fine");
+    await waitFor(() => expect(solver.isListening()).toBe(true));
     await finishRun(3, coarsely);
-    expect(mainButton().textContent).toBe("Run with the ultra mesh");
+    // Results is open from the first run, so it does not tell that the second has ended.
+    await waitFor(() => expect(mainButton()?.textContent).toBe("Run with the ultra mesh"));
     // Results that no longer belong to the study offer nothing but a new run.
     goTo("L1");
     fireEvent.change(screen.getByRole("textbox", { name: "Force" }), { target: { value: "2500" } });

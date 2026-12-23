@@ -5,7 +5,7 @@ import { SUPPORT_COMPONENTS } from "@openfea/schema";
 import { boundaryDefinition, LOAD_DEFINITIONS, missingQuantity, STUDY_TYPES, type BoundaryControl } from "@openfea/study-core";
 import { bearingAxis, nearestDirectionAcross, runsAlongAxis } from "../../../bearingFaces";
 import { directionChoiceForVector, storedLoadDirectionVector, type LoadApplicationPoint } from "../../../loadPreview";
-import type { EntryActions } from "../../../state/entryActions";
+import { isInEmptyNumber, type EntryActions } from "../../../state/entryActions";
 import { entryName, entryTypeOptions, quantityProblem, storedQuantity, type Entry, type EntryRef, type EntryType } from "../../../state/entryCommands";
 import { displayFacesForEntry, ELASTIC_SUPPORT_DEVELOPMENT_NOTE, isPartialFixedSupport, SUPPORT_COMPONENT_DEVELOPMENT_NOTE, SYMMETRY_MODAL_NOTE, SYMMETRY_SUPPORT_TOLERANCE_NOTE } from "../../../supportDescriptions";
 import { capitalize } from "../../../textCase";
@@ -100,7 +100,7 @@ export function EntryForm({ entry, entryRef, project, context, entries, takesCur
         // An open help text closes first.
         if (event.key !== "Escape" || (event.target as Element).matches(".tooltip-trigger[aria-describedby]")) return;
         event.stopPropagation();
-        entries.escape(entryRef);
+        entries.escape(entryRef, isInEmptyNumber(event));
       }}
     >
       <Panel

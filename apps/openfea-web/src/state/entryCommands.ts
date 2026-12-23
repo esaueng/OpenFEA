@@ -47,9 +47,20 @@ export function storedQuantity({ parameters }: Pick<Entry, "parameters">, key: s
 }
 
 /** The number of an entry that is typed at its arrow: the first that it has none for. A body has no arrow, and the mass of a carried object may come from its material. */
-export function quantityAtArrow(entry: Pick<Entry, "type" | "parameters">): QuantityInput | undefined {
+export function quantityAtArrow(entry: Entry): QuantityInput | undefined {
   const { quantities, selection } = boundaryDefinition(entry.type);
-  return selection === "body" || entry.parameters.payloadMassMode === "material" ? undefined : missingQuantity(entry) ?? quantities[0];
+  return selection === "body" || weighsItsMaterial(entry) ? undefined : missingQuantity(entry) ?? quantities[0];
+}
+
+/** The volume of a carried object. Some files hold it only with the object. */
+export function payloadVolumeM3(load: Pick<Load, "parameters">): number | undefined {
+  const { payloadVolumeM3: stored } = load.parameters;
+  return typeof stored === "number" ? stored : payloadObjectForLoad(load as Load)?.volumeM3;
+}
+
+/** Whether a carried object gets its mass from its volume and material, which it does until someone types one. */
+export function weighsItsMaterial(entry: Entry): boolean {
+  return entry.type === "gravity" && Boolean(payloadVolumeM3(entry)) && entry.parameters.payloadMassMode !== "manual";
 }
 
 /** What is picked in the view when an entry is made. */
@@ -167,6 +178,15 @@ export function setEntryQuantity(study: Study, ref: EntryRef, key: string, store
   if (problem) return { rejected: problem };
   const shown = `${formatDisplayNumber(toDisplayUnit(stored, quantity.kind, unitSystem))} ${displayUnit(quantity.kind, unitSystem).symbol}`;
   return editedEntry(study, ref, entry, { [key]: stored, ...(definition?.storedUnits ? { units: definition.storedUnits } : {}) }, `${name} ${quantity.label.toLowerCase()} set to ${shown}.`);
+}
+
+/** The mass of a carried object follows from its material, or is typed. */
+export function setPayloadMass(study: Study, ref: EntryRef, payloadMaterialId: string, payloadMassMode: "material" | "manual"): Edit {
+  const load = entryOf(study, ref) as Load | undefined;
+  if (!load) return null;
+  if (payloadMassMode === "manual") return setEntryParameters(study, ref, { payloadMaterialId, payloadMassMode }, "has a typed mass");
+  const volume = payloadVolumeM3(load);
+  return volume ? setEntryParameters(study, ref, { payloadMaterialId, payloadMassMode, value: massKgForPayloadMaterial(payloadMaterialId, volume) }, "weighs what its material does") : null;
 }
 
 /** Changes what an entry holds besides its numbers. Undefined takes a parameter away. */
@@ -303,7 +323,9 @@ export function changeEntryType(study: Study, ref: EntryRef, type: EntryType, di
   const changed = { ...entry, type, parameters } as Entry;
   const placed = is.multiFace || !faces.length ? { study, entry: changed } : { study: patchedStudy(study, { namedSelections: selectionPatchForFace(study, face).namedSelections }), entry: withSelections(changed, [selectionPatchForFace(study, face).selection.id]) };
   const missing = missingQuantity(changed);
-  return replacedEntry(placed.study, ref, entry, placed.entry, `${entryName(study, ref)} changed to ${is.noun}.${missing ? ` Type its ${missing.label.toLowerCase()}.` : ""}`);
+  const takenOff = is.multiFace ? [] : faces.slice(1);
+  const loss = takenOff.length ? ` It acts on one face, so ${takenOff.length === 1 ? `${takenOff[0]!.label} was` : `${takenOff.length} others were`} taken off.` : "";
+  return replacedEntry(placed.study, ref, entry, placed.entry, `${entryName(study, ref)} changed to ${is.noun}.${loss}${missing ? ` Type its ${missing.label.toLowerCase()}.` : ""}`);
 }
 
 export function removeEntryFromStudy(study: Study, ref: EntryRef): Edit {
@@ -357,6 +379,18 @@ function facesOf(study: Study, { selectionRef, selectionRefs = [] }: Entry): str
 function sameFaces(left: readonly string[], right: readonly DisplayFace[]): boolean {
   const ids = new Set(left);
   return ids.size === right.length && right.every(({ id }) => ids.has(id));
+}
+
+/** Another load that puts the same on the same faces in the same case, so that all of it counts twice. */
+export function sameLoadAs(study: Study, load: Load): Load | undefined {
+  if (missingQuantity(load)) return undefined;
+  const caseOf = ({ id }: Load) => ("loadCases" in study ? study.loadCases?.find(({ loadIds }) => loadIds.includes(id)) : undefined);
+  const said = (other: Load) => {
+    // How the direction was chosen and where the arrow stands change nothing about it.
+    const { label: _label, directionMode: _mode, applicationPoint: _point, units: _units, value: _value, ...parameters } = other.parameters;
+    return JSON.stringify([other.type, facesOf(study, other).sort(), storedQuantity(other, "value"), Object.entries(parameters).sort(([left], [right]) => left.localeCompare(right))]);
+  };
+  return study.loads.find((other) => other.id !== load.id && other.type === load.type && caseOf(other) === caseOf(load) && said(other) === said(load));
 }
 
 function withSelections({ selectionRefs: _before, ...entry }: Entry, [selectionRef = "", ...others]: readonly string[]): Entry {

@@ -139,6 +139,23 @@ describe("Escape", () => {
   });
 });
 
+test("Escape never takes back what was stored, though a number is still missing", () => {
+  const app = showPart(studyWith(), { step: "supports" });
+  act(() => app.pick(top));
+  fireEvent.click(button("Elastic"));
+  enter("Normal stiffness", "5");
+  fireEvent.keyDown(field("Tangential stiffness"), { key: "Escape" });
+  expect(app.openEntry()).toBeNull();
+  expect(app.study().constraints).toMatchObject([{ parameters: { normalStiffness: 5e9 } }]);
+  // Nor from another control of an entry that has nothing stored.
+  act(() => app.selection.goToStep("loads"));
+  act(() => app.pick(top));
+  fireEvent.click(button("Force"));
+  fireEvent.keyDown(select("Direction"), { key: "Escape" });
+  expect(app.openEntry()).toBeNull();
+  expect(app.study().loads).toHaveLength(1);
+});
+
 describe("what a size means stands beside it", () => {
   test("while it is typed: the total of a pressure", () => {
     open(studyWith({ loads: [load("L1", "pressure", intoTop)] }));
@@ -147,6 +164,14 @@ describe("what a size means stands beside it", () => {
     expect(screen.getByText(/Total force 200 N over 1,000 mm²\./)).toBeTruthy();
     type("Pressure", "2 bars");
     expect(screen.queryByText(/Total force/)).toBeNull();
+  });
+
+  test("is the same force in the box and in the form", () => {
+    const half = face("half", "Half bore", [0, 0, 2 / Math.PI], { surfaceType: "cylindrical" });
+    const displayModel = { ...part, faces: [half] };
+    open(studyWith({ loads: [load("L1", "pressure", intoTop, "s-half")] }, displayModel), { displayModel, box: true });
+    expect(screen.getByText("net force 63.66 N")).toBeTruthy();
+    expect(screen.getByText("Net force 63.66 N over 1,000 mm², because the face is curved.")).toBeTruthy();
   });
 
   test("the weight and the average pressure of a force", () => {
@@ -468,6 +493,13 @@ describe("another type", () => {
     expect(app.status()).toBe("L1 changed to pressure. Type its pressure.");
     act(() => app.undo());
     expect(field("Force").value).toBe("500");
+  });
+
+  test("says that a text it cannot use was not taken", () => {
+    const app = open(studyWith({ loads: [force] }));
+    type("Force", "abc");
+    choose("Type", "pressure");
+    expect(app.status()).toMatch(/^What you typed was not taken\. .+ L1 changed to pressure\. Type its pressure\.$/);
   });
 
   test("a heat load has no direction and only becomes another heat load on a face", () => {

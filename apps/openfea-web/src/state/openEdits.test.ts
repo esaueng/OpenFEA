@@ -1,9 +1,11 @@
 import { describe, expect, test, vi } from "vitest";
+import { selectionFaceIds } from "../namedSelections";
 import { createDocumentActions } from "./documentActions";
 import { createEntryActions } from "./entryActions";
 import type { EntryRef } from "./entryCommands";
 import { createSelectionActions } from "./selectionActions";
 import { activeStudyOf, logOf, runtimeFor, sampleWorkspace } from "./testSupport";
+import { patchSlice } from "./workspaceState";
 
 /** The workspace with the form of its load open and another force typed in it. */
 async function editing(value = 2500, problem: string | null = null) {
@@ -86,6 +88,20 @@ test("a text is stored once, though its field is still on screen", async () => {
   edits.leave(goOn);
   expect(commit).toHaveBeenCalledOnce();
   expect(goOn).toHaveBeenCalledOnce();
+});
+
+test("a way that turns out to be closed leaves the text in its field, so no run starts without it", async () => {
+  const open = await editing(-1, "Type a force, such as 1.5 kN.");
+  open.edits.leave(() => false);
+  expect(open.edits.any()).toBe(true);
+  expect(logOf(open).some((message) => message.startsWith("What you typed was not taken."))).toBe(false);
+  // From the card of a face that is held already, so the form of the load stays open.
+  const { faces } = open.state().document.displayModel!;
+  const held = selectionFaceIds(open.study, open.study.constraints[0]!.selectionRef).find((id) => faces.some((face) => face.id === id))!;
+  open.store.update((state) => patchSlice(state, "selection", { primaryFaceId: held, card: { at: [0, 0, 0], behind: [] } }));
+  open.entries.add("fixed");
+  expect(open.state().navigation.openEntry).toEqual(open.load);
+  expect(open.edits.commit()).toBe(false);
 });
 
 test("a page that closes stores what can be used, and says nothing about the rest", async () => {

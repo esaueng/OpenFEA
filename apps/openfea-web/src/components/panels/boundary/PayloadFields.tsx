@@ -2,7 +2,7 @@ import { massKgForPayloadMaterial, payloadMaterialForId, payloadMaterials, type 
 import type { Load } from "@openfea/schema";
 import type { ReactNode } from "react";
 import { equivalentForceForLoad, payloadObjectForLoad } from "../../../loadPreview";
-import { DEFAULT_PAYLOAD_MATERIAL } from "../../../state/entryCommands";
+import { DEFAULT_PAYLOAD_MATERIAL, payloadVolumeM3, weighsItsMaterial } from "../../../state/entryCommands";
 import { capitalize } from "../../../textCase";
 import { formatDensity, formatMass, formatVolume, type UnitSystem } from "../../../unitDisplay";
 import { Callout, formatEquivalentForce, Info } from "../PanelChrome";
@@ -19,21 +19,21 @@ export function PayloadFields({ load, unitSystem, massField, onChange }: {
 }) {
   const payload = payloadObjectForLoad(load);
   const material = payloadMaterialForId(String(load.parameters.payloadMaterialId ?? DEFAULT_PAYLOAD_MATERIAL));
-  const volume = typeof load.parameters.payloadVolumeM3 === "number" ? load.parameters.payloadVolumeM3 : payload?.volumeM3;
-  const typed = !volume || load.parameters.payloadMassMode === "manual";
+  const volume = payloadVolumeM3(load);
+  const typed = !weighsItsMaterial(load);
   const source = payload?.volumeStatus === "estimated" ? "estimated from bounds" : payload?.volumeSource ?? "from the part";
   return (
     <>
       <Info label="Carried object" value={payload?.label ?? "Not known"} />
       <Info label="Volume" value={volume ? `${formatVolume(volume, "m^3", unitSystem)} · ${source}` : "Not known, so its mass has to be typed"} />
       {volume ? (
-        <label className="toggle material-print-toggle">
-          <input type="checkbox" checked={typed} onChange={(event) => onChange(material.id, event.currentTarget.checked ? "manual" : "material")} />
-          <span>
+        <>
+          <label className="toggle material-print-toggle">
+            <input type="checkbox" checked={typed} aria-describedby="payload-mass-note" onChange={(event) => onChange(material.id, event.currentTarget.checked ? "manual" : "material")} />
             <strong>Type the mass</strong>
-            <small>Use a measured mass instead of material density times model volume.</small>
-          </span>
-        </label>
+          </label>
+          <p id="payload-mass-note" className="field-note">Use a measured mass instead of material density times model volume.</p>
+        </>
       ) : null}
       {typed ? massField : (
         <>

@@ -46,9 +46,9 @@
   grid-column: 1 / -1;
 }
 
-/* Two lines are kept free, so the form below stays where it is when a face is picked. */
+/* A line is kept free, so the form below moves little when the text appears. */
 .boundary-effect {
-  min-height: calc(2 * var(--lh-loose) * var(--fs-xs));
+  min-height: calc(var(--lh-loose) * var(--fs-xs));
   margin: 0 0 14px;
   color: var(--color-text);
   font-size: var(--fs-xs);
@@ -72,6 +72,11 @@
 
 .entry-warning {
   color: var(--color-warning);
+}
+
+.entry-form .entry-warning {
+  margin-bottom: 14px;
+  padding-left: 0;
 }
 
 /* Three lines, kept while an error replaces them. */

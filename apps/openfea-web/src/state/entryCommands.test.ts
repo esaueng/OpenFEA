@@ -1,7 +1,7 @@
 import { ProjectSchema, type DisplayFace, type Load, type Study, type StudyAnalysisType } from "@openfea/schema";
 import { boundaryDefinition, missingQuantity, STUDY_TYPES } from "@openfea/study-core";
 import { describe, expect, test } from "vitest";
-import { addEntryToStudy, addFacesToEntry, changeEntryType, entryName, entryOf, entryTypeOptions, moveEntryToFace, moveLoadToCase, quantityAtArrow, removeEntryFromStudy, setDisplacementComponent, setEntryQuantity, setHeldComponents, setLoadDirection, setOpposingFace, toggleEntryFace, type EntryPlace, type EntryRef, type EntryType } from "./entryCommands";
+import { addEntryToStudy, addFacesToEntry, changeEntryType, entryName, entryOf, entryTypeOptions, moveEntryToFace, moveLoadToCase, quantityAtArrow, removeEntryFromStudy, setDisplacementComponent, setEntryQuantity, setHeldComponents, setLoadDirection, setOpposingFace, setPayloadMass, toggleEntryFace, type EntryPlace, type EntryRef, type EntryType } from "./entryCommands";
 import { deriveStudyForType } from "./studyCommands";
 import { sampleProject } from "./testSupport";
 
@@ -117,6 +117,15 @@ describe("a new support or load", () => {
     const { entry: unknown } = added("gravity", { ...on(), payloadObject: { ...payload, volumeM3: undefined } });
     expect(unknown.parameters).toMatchObject({ payloadMassMode: "manual" });
     expect(missingQuantity(unknown)?.label).toBe("Payload mass");
+  });
+
+  test("a payload of an older file, which holds the volume only with its object, keeps its mass", () => {
+    const { study: carrying, entry, ref } = added("gravity", { ...on(), payloadObject: { id: "payload-1", label: "Payload part", center: [1, 2, 3], volumeM3: 0.001, volumeSource: "mesh", volumeStatus: "available" } });
+    const { payloadVolumeM3: _volume, payloadMassMode: _mode, ...parameters } = entry.parameters;
+    const older = { ...carrying, loads: carrying.loads.map((load) => (load.id === ref.id ? { ...load, parameters } : load)) } as Study;
+    expect(quantityAtArrow(entryOf(older, ref)!)).toBeUndefined();
+    // It used to weigh nothing.
+    expect(entryAfter(setPayloadMass(older, ref, "payload-aluminum-6061", "material"), ref).parameters.value).toBeCloseTo(2.7, 6);
   });
 
   test("a remote force acts at the picked point, in the solver's units", () => {
@@ -273,8 +282,12 @@ describe("another type", () => {
     const force = typed("force", "value", 500, on(web, base));
     const pressure = entryAfter(changeEntryType(force.study, force.ref, "pressure", displayModel), force.ref);
     expect(pressure).toMatchObject({ selectionRef: "selection-web-face", selectionRefs: ["selection-base-face"], parameters: { label: "L2", directionMode: "Opposite normal" } });
-    // A preload has one face.
-    expect(entryAfter(changeEntryType(force.study, force.ref, "bolt_preload", displayModel), force.ref)).not.toHaveProperty("selectionRefs");
+    // A preload has one face, and what is taken off is said.
+    const preload = done(changeEntryType(force.study, force.ref, "bolt_preload", displayModel));
+    expect(entryOf(preload.study, force.ref)).not.toHaveProperty("selectionRefs");
+    expect(preload.message).toBe(`L2 changed to bolt preload. It acts on one face, so ${base.label} was taken off.`);
+    const three = typed("force", "value", 500, on(web, base, top));
+    expect(done(changeEntryType(three.study, three.ref, "bolt_preload", displayModel)).message).toBe("L2 changed to bolt preload. It acts on one face, so 2 others were taken off.");
   });
 
   test("a convection made of a temperature asks for its coefficient", () => {

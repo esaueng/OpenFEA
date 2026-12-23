@@ -1,9 +1,8 @@
-import type { DisplayFace, Load, Study, SupportComponent } from "@openfea/schema";
-import { boundaryDefinition, missingQuantity } from "@openfea/study-core";
-import { massKgForPayloadMaterial } from "@openfea/materials";
+import type { DisplayFace, Study, SupportComponent } from "@openfea/schema";
+import { boundaryDefinition } from "@openfea/study-core";
 import type { LoadDirectionChoice } from "../loadPreview";
 import type { DocumentActions } from "./documentActions";
-import { addEntryToStudy, addFacesToEntry, changeEntryType, entryOf, kindOfType, moveEntryToFace, moveLoadToCase, quantityAtArrow, removeEntryFromStudy, setDisplacementComponent, setEntryParameters, setEntryQuantity, setHeldComponents, setLoadDirection, setOpposingFace, STEP_OF, toggleEntryFace, type EntryRef, type EntryType } from "./entryCommands";
+import { addEntryToStudy, addFacesToEntry, changeEntryType, entryOf, kindOfType, moveEntryToFace, moveLoadToCase, quantityAtArrow, removeEntryFromStudy, setDisplacementComponent, setEntryParameters, setEntryQuantity, setHeldComponents, setLoadDirection, setOpposingFace, setPayloadMass, STEP_OF, toggleEntryFace, weighsItsMaterial, type EntryRef, type EntryType } from "./entryCommands";
 import { navigateToEntry, navigateToStep, trackStep, withoutPicks } from "./navigation";
 import { say, type WorkspaceRuntime } from "./runtime";
 import { patchSlice, studyOf, type DraftState, type WorkspaceState } from "./workspaceState";
@@ -33,11 +32,10 @@ export function createEntryActions(runtime: WorkspaceRuntime, documents: Pick<Do
     return select.workingFaceIds(state).flatMap((id) => displayModel?.faces.find((face) => face.id === id) ?? []);
   }
 
-  function takeBack(ref: EntryRef): void {
-    const state = store.getState();
+  /** Whether nothing was stored since the entry was made. */
+  function isJustMade(state: WorkspaceState, ref: EntryRef): boolean {
     const before = state.document.undo.at(-1)?.project.studies.find(({ id }) => id === state.document.activeStudyId);
-    if (before && !entryOf(before, ref) && select.canUndo(state)) documents.undo();
-    else change("Remove", ref, (study) => removeEntryFromStudy(study, ref));
+    return state.drafts.madeEntryId === ref.id && before !== undefined && !entryOf(before, ref);
   }
 
   return {
@@ -70,7 +68,8 @@ export function createEntryActions(runtime: WorkspaceRuntime, documents: Pick<Do
           id = added.opens;
           return null;
         });
-        if (id) store.update((current) => opened(current, { kind, id }, cursor, state));
+        if (!id) return false;
+        store.update((current) => opened(current, { kind, id }, cursor, state));
       });
     },
 
@@ -81,33 +80,38 @@ export function createEntryActions(runtime: WorkspaceRuntime, documents: Pick<Do
     setComponent: (ref: EntryRef, component: SupportComponent) => change("Edit", ref, (study, displayModel) => setDisplacementComponent(study, ref, component, displayModel)),
     /** Without a source study the temperature is typed. */
     setTemperatureSource: (ref: EntryRef, sourceStudyId: string | undefined, name: string) => change("Edit", ref, (study) => setEntryParameters(study, ref, { sourceStudyId }, `takes its temperature from ${name}`)),
-    changeType: (ref: EntryRef, type: EntryType) => changeFaces(ref, (study, displayModel) => changeEntryType(study, ref, type, displayModel)),
+    /** The fields of the old type go, and with them a text that cannot be used. */
+    changeType(ref: EntryRef, type: EntryType): string | null {
+      let refused: string | null = null;
+      edits.leave(() => {
+        refused = changeFaces(ref, (study, displayModel) => changeEntryType(study, ref, type, displayModel));
+        return refused === null;
+      });
+      return refused;
+    },
     move: (ref: EntryRef, face: DisplayFace) => changeFaces(ref, (study, displayModel) => moveEntryToFace(study, ref, face, displayModel), "Move"),
     addFaces: (ref: EntryRef, faces: readonly DisplayFace[]) => changeFaces(ref, (study, displayModel) => addFacesToEntry(study, ref, faces, displayModel)),
     toggleFace: (ref: EntryRef, face: DisplayFace) => changeFaces(ref, (study, displayModel) => toggleEntryFace(study, ref, face, displayModel)),
     setOpposingFace: (ref: EntryRef, face: DisplayFace) => change("Edit", ref, (study) => setOpposingFace(study, ref, face)),
     setLoadCase: (loadId: string, caseId: string) => change("Edit", { kind: "load" }, (study) => moveLoadToCase(study, loadId, caseId)),
 
-    /** The mass follows from the material, or is typed. */
-    setPayloadMass(ref: EntryRef, payloadMaterialId: string, payloadMassMode: "material" | "manual"): string | null {
-      return change("Edit", ref, (study) => {
-        const volume = Number((entryOf(study, ref) as Load | undefined)?.parameters.payloadVolumeM3);
-        const value = payloadMassMode === "material" ? { value: massKgForPayloadMaterial(payloadMaterialId, volume) } : {};
-        return setEntryParameters(study, ref, { payloadMaterialId, payloadMassMode, ...value }, payloadMassMode === "material" ? "weighs what its material does" : "has a typed mass");
-      });
-    },
+    setPayloadMass: (ref: EntryRef, materialId: string, mode: "material" | "manual") => change("Edit", ref, (study) => setPayloadMass(study, ref, materialId, mode)),
 
     remove: (ref: EntryRef) => change("Remove", ref, (study) => removeEntryFromStudy(study, ref)),
 
-    /** Escape in the form or in the box. An entry just made that was never given its number goes again. */
-    escape(ref: EntryRef): void {
+    /** Escape in the form or in the box. In the still empty number of an entry just made it takes the entry back. */
+    escape(ref: EntryRef, inEmptyNumber = false): void {
       const state = store.getState();
-      const study = studyOf(state);
-      const entry = study && entryOf(study, ref);
-      if (entry && state.drafts.madeEntryId === ref.id && missingQuantity(entry)) takeBack(ref);
-      else edits.leave(() => store.update((state) => navigateToStep(state, state.navigation.activeStep)));
+      if (!inEmptyNumber || !isJustMade(state, ref)) edits.leave(() => store.update((current) => navigateToStep(current, current.navigation.activeStep)));
+      else if (select.canUndo(state)) documents.undo();
+      else change("Remove", ref, (study) => removeEntryFromStudy(study, ref));
     }
   };
+}
+
+/** Whether a key was pressed in a number that an entry still lacks, with nothing typed in it. */
+export function isInEmptyNumber({ target }: { target: EventTarget }): boolean {
+  return target instanceof HTMLInputElement && target.value === "" && target.closest(".stored-field") !== null;
 }
 
 /** The form of an entry, with the cursor where its number is typed. */
@@ -116,7 +120,7 @@ function opened(state: WorkspaceState, ref: EntryRef, wanted: "box" | "form", be
   const entry = study && entryOf(study, ref);
   if (!study || !entry) return state;
   const made = !entryOf(studyOf(before)!, ref);
-  const typed = boundaryDefinition(entry.type).quantities.length > 0 && entry.parameters.payloadMassMode !== "material";
+  const typed = boundaryDefinition(entry.type).quantities.length > 0 && !weighsItsMaterial(entry);
   const cursor: DraftState["cursor"] = typed ? wanted === "box" && !quantityAtArrow(entry) ? "form" : wanted : null;
   return patchSlice(navigateToEntry(state, study, ref.kind, ref.id), "drafts", { nextType: null, cursor, madeEntryId: made || state.drafts.madeEntryId === ref.id ? ref.id : null });
 }

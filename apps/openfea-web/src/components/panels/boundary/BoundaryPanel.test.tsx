@@ -82,6 +82,22 @@ describe("adding a load", () => {
     expect(app.study().loads).toHaveLength(2);
   });
 
+  test("the same load twice on a face counts twice, which its form and the list say", () => {
+    const app = showPart(studyWith());
+    for (const size of ["5", "5"]) {
+      act(() => app.selection.goToStep("loads"));
+      act(() => app.pick(top));
+      fireEvent.click(button("Force"));
+      enter("Force", size);
+    }
+    expect(screen.getByText("L1 is the same load on the same face. Both count.")).toBeTruthy();
+    enter("Force", "6");
+    expect(screen.queryByText(/is the same load/)).toBeNull();
+    act(() => app.undo());
+    act(() => app.selection.goToStep("loads"));
+    expect(screen.getByText("L2 is the same load on the same face. Both count.")).toBeTruthy();
+  });
+
   test("a load of the whole part needs no face; a carried object asks for its body", () => {
     const app = showPart(studyWith());
     fireEvent.click(button(entryTitle("volume_force")));

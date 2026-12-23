@@ -2,13 +2,14 @@
 import { payloadMaterialForId } from "@openfea/materials";
 import type { Constraint, DisplayFace, DisplayModel, Load, LoadCase, Study } from "@openfea/schema";
 import { boundaryDefinition, CONSTRAINT_DEFINITIONS, LOAD_DEFINITIONS, missingQuantity, selectionRefsFor, STUDY_TYPES } from "@openfea/study-core";
+import { displayUnit, toDisplayUnit } from "@openfea/units";
 import { otherFacesOfCylinder } from "../../../bearingFaces";
-import { facesAreaMm2, loadEffect, pressureActionOnFaces, pressureDirectionText, supportEffect } from "../../../boundaryEffects";
+import { facesAreaMm2, loadEffect, pressureActionOnFaces, pressureDirectionText, pressureForce, supportEffect } from "../../../boundaryEffects";
 import { loadDirectionDescription, loadPlaceProblem } from "../../../loadDirection";
 import { equivalentForceForLoad, payloadObjectForLoad, STANDARD_GRAVITY } from "../../../loadPreview";
 import { sampleSolidVolumeMm3 } from "../../../modelPanelState";
 import { isManagedNamedSelection } from "../../../namedSelections";
-import { storedQuantity, type Entry, type EntryRef } from "../../../state/entryCommands";
+import { entryName, sameLoadAs, storedQuantity, type Entry, type EntryRef } from "../../../state/entryCommands";
 import { inStoredUnit } from "../../../state/outline";
 import { stepFaceLabelForUnits } from "../../../stepFaceLabels";
 import { displayFacesForEntry, supportDescriptionInGlobalAxes } from "../../../supportDescriptions";
@@ -45,9 +46,8 @@ export function forceAsWeight(load: Load, unitSystem: UnitSystem): string | null
 export function sizeMeaning(load: Load, { study, displayModel, unitSystem }: EntryContext): string | null {
   const value = storedQuantity(load, "value");
   if (value === undefined || value <= 0 || LOAD_DEFINITIONS[load.type].quantities[0]?.kind !== "pressure") return forceAsWeight(load, unitSystem);
-  const area = facesAreaMm2(displayFacesForEntry(study, displayModel, load));
-  // Not "in total": what pushes on opposite sides cancels.
-  return area === undefined ? null : `adds up to ${formatEquivalentForce(value * area / 1000, unitSystem)}`;
+  const force = pressureForce(load, value, displayFacesForEntry(study, displayModel, load));
+  return force && `${force.kind === "net" ? "net force" : "adds up to"} ${formatDisplayNumber(toDisplayUnit(force.newtons, "force", unitSystem))} ${displayUnit("force", unitSystem).symbol}`;
 }
 
 /** What the solver does with an entry, in one line, when it can be known. */
@@ -67,11 +67,14 @@ export function unknownEffect(entry: Entry, { study, displayModel }: EntryContex
 
 /** What is not right about where a load acts, though it can be stored so. */
 export function loadWarnings(load: Load, { study, displayModel }: EntryContext): string[] {
+  const twin = sameLoadAs(study, load);
   const place = loadPlaceProblem(load, study, displayModel);
   const fixed = LOAD_DEFINITIONS[load.type].alongFaceNormal && pressureActionOnFaces(load, displayFacesForEntry(study, displayModel, load)).kind === "traction";
   return [
     ...(fixed ? [`This pressure acts ${pressureDirectionText(load, displayFacesForEntry(study, displayModel, load), displayModel)}, which is not square to its face, so the solver applies it as a traction. Choose a side to make it act square to the face.`] : []),
-    ...(place ? [place] : [])
+    ...(place ? [place] : []),
+    ...(load.type === "bolt_preload" && !load.parameters.secondarySelectionRef ? ["Choose the face it pulls against."] : []),
+    ...(twin ? [`${entryName(study, { kind: "load", id: twin.id })} is the same load on the same ${displayFacesForEntry(study, displayModel, load).length > 1 ? "faces" : "face"}. Both count.`] : [])
   ];
 }
 
