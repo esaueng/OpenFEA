@@ -24,7 +24,6 @@ import {
   type OpenFEAModelJson
 } from "@openfea/core";
 import {
-  combineStaticLinearTetResults,
   needsNonlinearSolve,
   solveDynamicLinearTetLoadCases,
   solveCoreBuckling,
@@ -37,6 +36,7 @@ import {
   stageHooks,
   structuralDofLimitError,
   type CpuSolverOptions,
+  type LoadTerm,
   type SolverHooks
 } from "@openfea/solver-cpu";
 import { BROWSER_SOLVE_LIMITS, CLOUD_SOLVER_LIMITS, type SolveLimits } from "./limits";
@@ -129,7 +129,8 @@ export type CorePipelineOutcome =
       artifacts?: Record<string, unknown>;
     };
 
-export type StaticPipelineCase = { id: string; stepIndex: number };
+/** `isPart`: not solved by itself, its loads are only named by combinations. */
+export type StaticPipelineCase = { id: string; stepIndex: number; isPart?: boolean };
 export type StaticPipelineCombination = {
   id: string;
   factors: Array<{ caseId: string; factor: number }>;
@@ -304,8 +305,10 @@ function solveAnalysis(analysisType: CorePipelineAnalysisType, model: OpenFEAMod
 }
 
 /**
- * Static multi-case pipeline. All cases share one prepared and factored
- * stiffness matrix; combinations are formed from raw vectors/tensors before any derived stress scalar is rebuilt.
+ * Static multi-case pipeline. Every case and every combination is a solve of
+ * its own with its loads scaled: contact that opens and materials that yield do
+ * not superpose, a load may be in balance only together with others, and in a
+ * linear model a solve costs little once the stiffness is factored.
  */
 export function solveStaticVariantsWithCorePipeline(input: {
   model: OpenFEAModelJson;
@@ -341,93 +344,76 @@ export function solveStaticVariantsWithCorePipeline(input: {
     resourceLimitsDiagnostic("static_stress", settings),
     ...(limitsDeviation ? [limitsDeviation] : [])
   ];
-  if (needsNonlinearSolve(input.model)) return solveNonlinearVariants(input, staticSteps.map(({ loadCase, step }) => ({ ...loadCase, loads: step.loads })), settings, diagnostics);
-  const batch = solveStaticLinearTetLoadCases(
-    input.model,
-    boundaryConditions,
-    staticSteps.map(({ loadCase, step }) => ({ id: loadCase.id, loadNames: step.loads })),
-    {
-      method: "sparse",
-      solverMode: "sparse",
-      maxDofs: settings.maxDofs,
-      maxIterations: settings.maxIterations,
-      tolerance: settings.tolerance,
-      hooks: input.hooks,
-      kernel: input.kernel
+  const loadsByCase = new Map(staticSteps.map(({ loadCase, step }) => [loadCase.id, step.loads]));
+  const variants: StaticVariant[] = staticSteps.filter(({ loadCase }) => !loadCase.isPart).map(({ loadCase: { id }, step }) => ({ id, owner: { caseId: id }, loads: step.loads }));
+  const caseCount = variants.length;
+  for (const { id, factors } of input.combinations ?? []) {
+    if (factors.some(({ caseId }) => !loadsByCase.has(caseId))) {
+      return { ok: false, status: 422, combinationId: id, error: { code: "unknown-combination-case", message: `Load combination ${id} references an unsolved or disabled case.` } };
     }
-  );
-  if (!batch.ok) {
-    return {
-      ok: false,
-      status: solveFailureStatus(batch.error),
-      error: batch.error,
-      diagnostics: [...diagnostics, ...(batch.diagnostics ? [batch.diagnostics] : [])],
-      ...(batch.caseId ? { caseId: batch.caseId } : {})
-    };
+    variants.push({ id, owner: { combinationId: id }, loads: factoredLoads(input.model, factors, loadsByCase) });
+  }
+  if (!variants.length) {
+    return { ok: false, status: 422, error: { code: "missing-load-cases", message: "At least one enabled static load case or combination is required." } };
+  }
+  const solved = needsNonlinearSolve(input.model)
+    ? solveNonlinearVariants(input, variants, staticSteps[0]!.loadCase.stepIndex, settings)
+    : solveLinearVariants(input, variants, boundaryConditions, settings);
+  if (!solved.ok) {
+    return { ok: false, status: solveFailureStatus(solved.error), error: solved.error, diagnostics: [...diagnostics, ...(solved.diagnostics ? [solved.diagnostics] : [])], ...solved.owner };
   }
   const runnerVersion = input.runnerVersion ?? BROWSER_RUNNER_VERSION;
-  const cases = batch.cases.map((solvedCase) => ({
-    id: solvedCase.id,
-    result: stampAndValidateStaticVariant(solvedCase.result.coreResult!, runnerVersion, diagnostics)
-  }));
-  const rawByCaseId = new Map(batch.cases.map((solvedCase) => [solvedCase.id, solvedCase.result]));
-  const combinations: Array<{ id: string; result: CoreStructuralSolveResult }> = [];
-  for (const combination of input.combinations ?? []) {
-    const terms = combination.factors.flatMap((factor) => {
-      const result = rawByCaseId.get(factor.caseId);
-      return result ? [{ factor: factor.factor, result }] : [];
-    });
-    if (terms.length !== combination.factors.length) {
-      return { ok: false, status: 422, combinationId: combination.id, error: { code: "unknown-combination-case", message: `Load combination ${combination.id} references an unsolved or disabled case.` } };
-    }
-    const combined = combineStaticLinearTetResults(batch.prepared, terms, { visualizationSmoothing: settings.visualizationSmoothing as { iterations?: number; alpha?: number } | undefined });
-    if (!combined.ok) {
-      return { ok: false, status: 500, combinationId: combination.id, error: combined.error, diagnostics: combined.diagnostics ? [combined.diagnostics] : undefined };
-    }
-    combinations.push({
-      id: combination.id,
-      result: stampAndValidateStaticVariant(combined.result.coreResult!, runnerVersion, diagnostics)
-    });
-  }
-  return { ok: true, cases, combinations };
+  const results = solved.results.map((result, index) => ({ id: variants[index]!.id, result: stampAndValidateStaticVariant(result, runnerVersion, diagnostics) }));
+  return { ok: true, cases: results.slice(0, caseCount), combinations: results.slice(caseCount) };
 }
 
-/**
- * Contact that opens and materials that yield do not superpose, so every case
- * and every combination is a solve of its own with its loads scaled.
- */
-function solveNonlinearVariants(
-  input: Pick<Parameters<typeof solveStaticVariantsWithCorePipeline>[0], "model" | "combinations" | "hooks" | "kernel" | "runnerVersion">,
-  cases: Array<StaticPipelineCase & { loads: string[] }>,
-  settings: CorePipelineSolverSettings,
-  diagnostics: unknown[]
-): StaticVariantPipelineOutcome {
-  const caseById = new Map(cases.map((loadCase) => [loadCase.id, loadCase]));
-  const runnerVersion = input.runnerVersion ?? BROWSER_RUNNER_VERSION;
-  const variants = [
-    ...cases.map(({ id }) => ({ id, owner: { caseId: id }, factors: [{ caseId: id, factor: 1 }] })),
-    ...(input.combinations ?? []).map(({ id, factors }) => ({ id, owner: { combinationId: id }, factors }))
-  ];
-  const solved: Array<{ id: string; result: CoreStructuralSolveResult }> = [];
-  for (const { id, owner, factors } of variants) {
-    if (factors.some((factor) => !caseById.has(factor.caseId))) {
-      return { ok: false, status: 422, ...owner, error: { code: "unknown-combination-case", message: `Load combination ${id} references an unsolved or disabled case.` } };
-    }
-    const outcome = solveCoreNonlinear(input.model, {
-      stepIndex: cases[0]!.stepIndex,
-      loads: factors.flatMap(({ caseId, factor }) => caseById.get(caseId)!.loads.map((name) => ({ name, factor }))),
+type StaticVariant = { id: string; owner: { caseId: string } | { combinationId: string }; loads: LoadTerm[] };
+type StaticVariantResults =
+  | { ok: true; results: CoreStructuralSolveResult[] }
+  | { ok: false; error: CorePipelineError; diagnostics?: unknown; owner?: StaticVariant["owner"] };
+type StaticSolveInput = Pick<Parameters<typeof solveStaticVariantsWithCorePipeline>[0], "model" | "hooks" | "kernel">;
+
+/** The loads of the cases times their factors, in the order of the model, so that equal sums are equal to the last digit. */
+function factoredLoads(model: OpenFEAModelJson, factors: StaticPipelineCombination["factors"], loadsByCase: ReadonlyMap<string, readonly string[]>): LoadTerm[] {
+  return model.loads.flatMap(({ name }) => {
+    const factor = factors.reduce((sum, { caseId, factor }) => (loadsByCase.get(caseId)!.includes(name) ? sum + factor : sum), 0);
+    return factor === 0 ? [] : [{ name, factor }];
+  });
+}
+
+/** All on one factored stiffness matrix. */
+function solveLinearVariants({ model, hooks, kernel }: StaticSolveInput, variants: StaticVariant[], boundaryConditions: string[], settings: CorePipelineSolverSettings): StaticVariantResults {
+  const batch = solveStaticLinearTetLoadCases(model, boundaryConditions, variants.map(({ loads }, index) => ({ id: String(index), loadNames: loads })), {
+    method: "sparse",
+    solverMode: "sparse",
+    maxDofs: settings.maxDofs,
+    maxIterations: settings.maxIterations,
+    tolerance: settings.tolerance,
+    visualizationSmoothing: settings.visualizationSmoothing as CpuSolverOptions["visualizationSmoothing"],
+    hooks,
+    kernel
+  });
+  return batch.ok
+    ? { ok: true, results: batch.cases.map(({ result }) => result.coreResult!) }
+    : { ok: false, error: batch.error, diagnostics: batch.diagnostics, owner: variants[Number(batch.caseId)]?.owner };
+}
+
+function solveNonlinearVariants({ model, hooks, kernel }: StaticSolveInput, variants: StaticVariant[], stepIndex: number, settings: CorePipelineSolverSettings): StaticVariantResults {
+  const results: CoreStructuralSolveResult[] = [];
+  for (const { owner, loads } of variants) {
+    const outcome = solveCoreNonlinear(model, {
+      stepIndex,
+      loads,
       loadSteps: positiveInteger(settings.loadSteps),
       maxDofs: settings.maxDofs,
       visualizationSmoothing: settings.visualizationSmoothing as CpuSolverOptions["visualizationSmoothing"],
-      kernel: input.kernel,
-      hooks: stageHooks(input.hooks, solved.length / variants.length, (solved.length + 1) / variants.length)
+      kernel,
+      hooks: stageHooks(hooks, results.length / variants.length, (results.length + 1) / variants.length)
     });
-    if (!outcome.ok) {
-      return { ok: false, status: solveFailureStatus(outcome.error), ...owner, error: outcome.error, diagnostics };
-    }
-    solved.push({ id, result: stampAndValidateStaticVariant(outcome.result, runnerVersion, diagnostics) });
+    if (!outcome.ok) return { ok: false, error: outcome.error, owner };
+    results.push(outcome.result);
   }
-  return { ok: true, cases: solved.slice(0, cases.length), combinations: solved.slice(cases.length) };
+  return { ok: true, results };
 }
 
 /** Dynamic cases share K/M and stream each completed case without retaining the aggregate transient payload. */

@@ -58,6 +58,21 @@ describe("contact that can separate", () => {
     expect(diagnostics.reactionBalance!.relativeError).toBeLessThan(1e-6);
   });
 
+  test("solves loads with factors as one load, never as a sum of results", () => {
+    // Pulling alone lifts the block off; pressed harder than it is pulled, it stays.
+    const stacked = { ...stack(), boundaryConditions: [...stack().boundaryConditions, { name: "guide", type: "fixed", nodeSet: "top.rightNodes", components: ["y", "z"] }] } as OpenFEAModelJson;
+    const load = (name: string, force: number) => ({ name, type: "surfaceForce" as const, surfaceSet: "top.right", totalForce: [force, 0, 0] as [number, number, number] });
+    const run = (model: OpenFEAModelJson, loads: Array<{ name: string; factor: number }>) => {
+      const result = solveStaticNonlinear(model, { boundaryConditions: ["clamp", "guide"], loads });
+      if (!result.ok) throw new Error(result.error.message);
+      return result.result;
+    };
+    const combined = run({ ...stacked, loads: [load("press", -10_000), load("pull", 4_000)] }, [{ name: "press", factor: 1.5 }, { name: "pull", factor: 2 }]);
+    const byHand = run({ ...stacked, loads: [load("both", -7_000)] }, [{ name: "both", factor: 1 }]);
+    const highest = Math.max(...byHand.displacement.map(Math.abs));
+    combined.displacement.forEach((value, dof) => expect(Math.abs(value - byHand.displacement[dof])).toBeLessThan(1e-6 * highest));
+  });
+
   test("closes a gap before it carries load", () => {
     const model = push(stack({ gap: 0.05 }), [-10_000, 0, 0]);
     const { result, diagnostics } = solved(model);

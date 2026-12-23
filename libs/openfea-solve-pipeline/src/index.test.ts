@@ -239,7 +239,7 @@ describe("analyses of a static load step", () => {
 });
 
 describe("run variant pipelines", () => {
-  test("solves static cases once and derives signed combinations from tensor fields", () => {
+  test("solves each static case and each signed combination of them", () => {
     const model = fixtureModel("beam-static");
     const baseStep = model.steps[0];
     const baseLoad = model.loads[0];
@@ -264,6 +264,17 @@ describe("run variant pipelines", () => {
     expect(outcome.combinations).toHaveLength(1);
     expect(outcome.cases[0]?.result.diagnostics.some((entry) => (entry as { id?: unknown }).id === "browser-solve-limits")).toBe(true);
     expect(outcome.combinations[0]?.result.fields.map((field) => field.component)).toEqual(expect.arrayContaining(["von_mises", "principal_max", "principal_min", "max_shear"]));
+
+    // A case that is only a part is not solved, so nothing has to hold it by itself.
+    const parts = solveStaticVariantsWithCorePipeline({
+      model,
+      cases: [{ id: "a", stepIndex: 0, isPart: true }, { id: "b", stepIndex: 1, isPart: true }],
+      combinations: [{ id: "signed", factors: [{ caseId: "b", factor: -0.5 }, { caseId: "a", factor: 1 }] }],
+      limits: BROWSER_SOLVE_LIMITS
+    });
+    if (!parts.ok) throw new Error(parts.error.message);
+    expect(parts.cases).toEqual([]);
+    expect(parts.combinations).toEqual(outcome.combinations);
   });
 
   test("solves every case and combination on its own when the material can yield", () => {

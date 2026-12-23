@@ -8,7 +8,7 @@ import { hasVanishingPivot, nodesOfFreeDofs, sharedKernel } from "./linear-syste
 import { DEFAULT_LOAD_STEPS } from "./limits";
 import { interruptionError, isMemoryShortage, memoryShortage, shortageError } from "./memory";
 import { averageAtNodes } from "./recovery";
-import { assembleNodalForcesWithDiagnostics, finishStaticSolve, freeMotionWarning, getNormalizedModel, prepareStaticLinearTetSystem, type AppliedLoads, type PreparedStaticLinearTetSystem } from "./solver";
+import { assembleLoadTerms, finishStaticSolve, freeMotionWarning, getNormalizedModel, prepareStaticLinearTetSystem, type AppliedLoads, type LoadTerm, type PreparedStaticLinearTetSystem } from "./solver";
 import { csrMatVec } from "./sparse";
 import { solidMeshForKernel } from "./stiffness-assembly";
 import { TangentAssembly } from "./tangent-assembly";
@@ -31,8 +31,7 @@ import type { CpuSolverDiagnostics, CpuSolverError, CpuSolverInput, CpuSolverOpt
  */
 export type NonlinearRequest = {
   boundaryConditions: string[];
-  /** Loads by name, in full or multiplied by a factor. */
-  loads: Array<string | { name: string; factor: number }>;
+  loads: LoadTerm[];
   /** Equal parts the load is applied in. Friction and yielding depend on the path; the default is 10 when a material yields and 1 otherwise. */
   loadSteps?: number;
 };
@@ -114,7 +113,7 @@ export function solveStaticNonlinear(input: CpuSolverInput, request: NonlinearRe
     solvedApart: found && { points: found.points, holdsSliding: (pair) => (pairs[pair].friction ?? 0) > 0 }
   });
   if (!prepared.ok) return prepared;
-  const loads = combinedLoads(model, request.loads, options.kernel);
+  const loads = assembleLoadTerms(model, request.loads, options.kernel);
   if (!loads.ok) return loads;
   if (drivesFreeMotion(prepared.system.freeMotions, loads.forces)) return { ok: false, error: UNCONSTRAINED };
   const steps = request.loadSteps ?? (yields ? DEFAULT_LOAD_STEPS.yielding : DEFAULT_LOAD_STEPS.contactOnly);
@@ -130,26 +129,6 @@ export function solveStaticNonlinear(input: CpuSolverInput, request: NonlinearRe
   } finally {
     problem.dispose();
   }
-}
-
-/** Assembles the loads that share a factor together. */
-function combinedLoads(model: NormalizedOpenFEAModel, loads: NonlinearRequest["loads"], kernel: Kernel | undefined): ({ ok: true } & AppliedLoads) | { ok: false; error: CpuSolverError } {
-  const namesByFactor = new Map<number, string[]>();
-  for (const load of loads) {
-    const { name, factor } = typeof load === "string" ? { name: load, factor: 1 } : load;
-    namesByFactor.set(factor, [...(namesByFactor.get(factor) ?? []), name]);
-  }
-  const forces = new Float64Array(model.counts.nodes * 3);
-  let temperatureChange: Float64Array | undefined;
-  for (const [factor, names] of namesByFactor) {
-    const part = assembleNodalForcesWithDiagnostics(model, names, kernel);
-    if (!part.ok) return part;
-    for (let dof = 0; dof < forces.length; dof += 1) forces[dof] += factor * part.forces[dof];
-    if (!part.temperatureChange) continue;
-    temperatureChange ??= new Float64Array(model.counts.nodes);
-    for (let node = 0; node < temperatureChange.length; node += 1) temperatureChange[node] += factor * part.temperatureChange[node];
-  }
-  return { ok: true, forces, temperatureChange };
 }
 
 /** Plastic strain in the kernel, and how it softens the tangent. */

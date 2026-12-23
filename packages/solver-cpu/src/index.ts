@@ -121,7 +121,6 @@ export { modalMassParticipation, solverMassUnits } from "./modal-participation";
 export {
   assembleNodalForcesWithDiagnostics,
   collectConstraints,
-  combineStaticLinearTetResults,
   prepareStaticLinearTetSystem,
   solvePreparedStaticLoadCase,
   solveStaticLinearTet,
@@ -130,6 +129,7 @@ export {
 } from "./solver";
 export { staticCoreResultFromSolve, staticPeakSurfaceLocations } from "./results";
 export type {
+  LoadTerm,
   PreparedStaticLinearTetResult,
   PreparedStaticLinearTetSystem,
   PreparedStaticLoadCaseSolveResult,
