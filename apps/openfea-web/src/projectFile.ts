@@ -1,3 +1,4 @@
+import { projectForStorage } from "@openfea/schema";
 import type { DisplayModel, Project, ResultField, ResultSummary, ResultVolumeMesh, ResultVolumeState, RunVariantRef, RunVariantResult } from "@openfea/schema";
 import { withoutVolume } from "./resultVolume";
 import { withFileVolume, type FileResultVolume } from "./resultVolumeFile";
@@ -115,7 +116,7 @@ export function buildLocalProjectFile(
     format: "openfea-local-project",
     version: 2,
     savedAt,
-    project: { ...projectWithEmbeddedModel, updatedAt: savedAt },
+    project: { ...projectForStorage(projectWithEmbeddedModel), updatedAt: savedAt },
     displayModel,
     ...(activeStudyId ? { activeStudyId } : {}),
     ...(results ? { results: asJson(results) } : {}),

@@ -1,4 +1,4 @@
-import { safeParseLocalProject } from "@openfea/schema";
+import { projectForStorage, safeParseLocalProject } from "@openfea/schema";
 import type { DisplayModel, Project } from "@openfea/schema";
 import { parseDisplayModel, parseUiSnapshot, type AutosavedWorkspace, type WorkspaceUiSnapshot } from "../appPersistence";
 import { resultBundlesByStudy, type LocalResultBundle } from "../projectFile";
@@ -29,7 +29,7 @@ export function projectRecordOf(state: WorkspaceState, savedAt = new Date().toIS
   return {
     version: 1,
     savedAt,
-    project,
+    project: projectForStorage(project),
     displayModel,
     activeStudyId,
     undo,

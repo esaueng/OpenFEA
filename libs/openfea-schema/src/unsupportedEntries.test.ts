@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   ConstraintSchema,
   LoadSchema,
+  projectForStorage,
   ProjectSchema,
   safeParseLocalProject,
   StudySchema
@@ -66,6 +67,29 @@ function project(studies: unknown[]) {
     updatedAt: "2026-05-02T00:00:00.000Z"
   };
 }
+
+describe("an elastic support that waits for its stiffness", () => {
+  const spring = (parameters: Record<string, unknown>) => ({ id: "spring", type: "elastic_support", selectionRef: "selection-face", parameters: { label: "ES 1", ...parameters }, status: "complete" });
+  const withSpring = (parameters: Record<string, unknown>) => ProjectSchema.parse(project([{ ...staticStudy, constraints: [...staticStudy.constraints, spring(parameters)] }]));
+  const saved = (value: unknown) => JSON.parse(JSON.stringify(value));
+
+  it.each([{}, { normalStiffness: 5e7 }, { tangentialStiffness: 0 }])("with %j opens again as it was", (parameters) => {
+    const open = withSpring(parameters);
+    expect(ProjectSchema.parse(saved(projectForStorage(open)))).toEqual(open);
+  });
+
+  it("is stored under a type that a version demanding both numbers carries along, through a save there", () => {
+    const stored = saved(projectForStorage(withSpring({}))).studies[0].constraints[1];
+    expect(stored).toEqual({ ...spring({}), type: "elastic_support_without_stiffness" });
+    const { type, ...rest } = stored;
+    expect(ConstraintSchema.parse({ ...rest, type: "unsupported", unsupportedType: type })).toEqual(spring({}));
+  });
+
+  it("does not change a project whose supports have their numbers", () => {
+    const whole = withSpring({ normalStiffness: 5e7, tangentialStiffness: 0 });
+    expect(projectForStorage(whole)).toBe(whole);
+  });
+});
 
 describe("entries written by a newer version", () => {
   it.each([

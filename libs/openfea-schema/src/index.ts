@@ -6,6 +6,7 @@ import { CONSTRAINT_TYPES, LOAD_TYPES, RESULT_FIELD_TYPES, STUDY_ANALYSIS_TYPES,
 export { CONSTRAINT_TYPES, LOAD_TYPES, RESULT_FIELD_TYPES, STUDY_ANALYSIS_TYPES, UNSUPPORTED_TYPE, assertNever, isResultFieldType, isSupportedConstraintType, isSupportedLoadType, isSupportedStudyType } from "./analysisTypes";
 export type { ResultFieldType, SupportedConstraintType, SupportedLoadType, SupportedStudyType } from "./analysisTypes";
 import { carryUnsupportedEntry, keepingUnknownFields } from "./unsupportedEntries";
+export { projectForStorage } from "./unsupportedEntries";
 import { CONSTRAINT_PARAMETER_SCHEMAS } from "./boundaryParameters";
 export { ABSOLUTE_ZERO_CELSIUS, CONSTRAINT_PARAMETER_SCHEMAS, LOAD_PARAMETER_SCHEMAS, constraintParameters, loadParameters } from "./boundaryParameters";
 export type { ConstraintParameters, LoadParameters } from "./boundaryParameters";
@@ -173,10 +174,11 @@ export const ConstraintSchema = z.preprocess(carryUnsupportedEntry(CONSTRAINT_TY
 }).superRefine((constraint, context) => {
   // Only the shapes that shipped with a storage rule are refused here. Every
   // other type was once saved unchecked, so an incomplete entry still opens
-  // and `validateStudy` reports it.
+  // and `validateStudy` reports it. So does a stiffness not typed yet.
   if (constraint.type !== "fixed" && constraint.type !== "elastic_support") return;
   const parameters = CONSTRAINT_PARAMETER_SCHEMAS[constraint.type].safeParse(constraint.parameters);
   for (const issue of parameters.error?.issues ?? []) {
+    if (constraint.parameters[String(issue.path[0])] === undefined) continue;
     context.addIssue({ code: z.ZodIssueCode.custom, path: ["parameters", ...issue.path], message: issue.message });
   }
 }));
