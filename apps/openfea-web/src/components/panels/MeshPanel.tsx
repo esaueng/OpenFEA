@@ -140,7 +140,7 @@ export function MeshPanel({ project, displayModel, study, selectedFace, viewMode
       {meshSummary && stepGeometryResolvedByMesh && (
         <button
           type="button"
-          className={`${viewMode === "mesh" ? "primary" : "secondary"} wide mesh-view-toggle`}
+          className="secondary wide mesh-view-toggle"
           aria-pressed={viewMode === "mesh"}
           onClick={() => onViewModeChange(viewMode === "mesh" ? "model" : "mesh")}
         >
@@ -321,10 +321,10 @@ function ConvergenceChart({ record }: { record: MeshConvergenceRecord }) {
       <g className="chart-legend" aria-hidden="true">
         <line x1="18" y1="101" x2="34" y2="101" className="chart-displacement" strokeWidth="2" />
         <ConvergenceMarker series="displacement" cx={26} cy={101} />
-        <text x="38" y="104" className="chart-displacement-label">Displacement</text>
+        <text x="38" y="104">Displacement</text>
         <line x1="100" y1="101" x2="116" y2="101" className="chart-stress" strokeWidth="2" strokeDasharray={STRESS_DASH} />
         <ConvergenceMarker series="stress" cx={108} cy={101} />
-        <text x="120" y="104" className="chart-stress-label">Stress</text>
+        <text x="120" y="104">Stress</text>
       </g>
       <text x="190" y="104" className="chart-axis-label">DOF</text>
     </svg>

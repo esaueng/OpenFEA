@@ -2438,7 +2438,7 @@ describe("mesh step shows the size it asks for and the mesh it made (2026-09 rev
       meshSettings: { preset: "medium", status: "complete", summary: { nodes: 1030, elements: 489, warnings: [], source: "wasm_gmsh", artifacts: { actualCoreModel: { model: {} } } } as Study["meshSettings"]["summary"] }
     };
     expect(renderPanel("mesh", { study: meshed, onViewModeChange: vi.fn() })).toContain("Show mesh in viewer");
-    expect(renderPanel("mesh", { study: meshed, viewMode: "mesh", onViewModeChange: vi.fn() })).toContain("Hide mesh");
+    expect(renderPanel("mesh", { study: meshed, viewMode: "mesh", onViewModeChange: vi.fn() })).toMatch(/class="secondary wide mesh-view-toggle" aria-pressed="true">.*?Hide mesh/);
     const estimated: Study = { ...study, meshSettings: { preset: "medium", status: "complete", summary: { nodes: 10, elements: 4, warnings: [] } } };
     expect(renderPanel("mesh", { study: estimated })).not.toContain("Show mesh in viewer");
   });

@@ -12,7 +12,6 @@ export interface WorkspaceLogEntry {
 interface BottomPanelProps {
   status: string;
   logs: WorkspaceLogEntry[];
-  meshStatus: string;
   solverStatus: string;
   /** One-line study summary shown beside the status, e.g. "1 support, 1 load". */
   studySummary?: string;
@@ -43,7 +42,7 @@ export async function writeWorkspaceLogsToClipboard(text: string, clipboard?: Pi
   }
 }
 
-export function BottomPanel({ status, logs, meshStatus, solverStatus, studySummary, onClearLogs }: BottomPanelProps) {
+export function BottomPanel({ status, logs, solverStatus, studySummary, onClearLogs }: BottomPanelProps) {
   const [tab, setTab] = useState<"help" | "logs" | null>(null);
   const [drawerHeight, setDrawerHeight] = useState(320);
   // Clearing asks once, inline, like the geometry-replace and analysis-type confirms. The
@@ -70,7 +69,8 @@ export function BottomPanel({ status, logs, meshStatus, solverStatus, studySumma
     setSolveOutcome(text ? { text, status } : null);
   }
   const liveStatus = liveStatusMessage(status, solverStatus, solveOutcome);
-  const healthy = solverStatus === "Running" ? "running" : displayStatus === "Solve failed" || displayStatus === "Needs attention" || displayStatus === "Results outdated" ? "warning" : meshStatus === "Ready" ? "ready" : "warning";
+  // "Ready" says only that nothing is going on. What the study still lacks stands in the outline.
+  const tone = solverStatus === "Running" ? "running" : displayStatus === "Solve failed" ? "error" : displayStatus === "Needs attention" || displayStatus === "Results outdated" ? "warning" : "ready";
   const formattedLogs = logs.map(formatLogEntry);
   // 43 guides is more than anyone scans. Filter across title and body so a user who knows
   // roughly what they are looking for can get to it.
@@ -286,7 +286,7 @@ export function BottomPanel({ status, logs, meshStatus, solverStatus, studySumma
       <div className="status-strip">
         <div className="status-primary">
           <div className="status-groups" aria-label="Simulation status">
-            <span className={`status-state ${healthy}`}><i /><span className="status-state-label">{displayStatus}</span></span>
+            <span className={`status-state ${tone}`}><i /><span className="status-state-label">{displayStatus}</span></span>
             {/* The latest message, not just the derived state word beside it. A polite live
                 region; during a solve it holds one line instead of reading every ETA tick. */}
             <span className="status-message" role="status" aria-live="polite" aria-atomic="true" title={liveStatus || undefined}>{liveStatus}</span>

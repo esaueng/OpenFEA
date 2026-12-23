@@ -202,6 +202,10 @@ describe("app CSS", () => {
     expect(tokens).toMatch(/@media \(forced-colors: active\) \{\s*\[aria-pressed="true"\],\s*\[aria-selected="true"\],\s*\[aria-checked="true"\],\s*\.study-type-option:has\(input:checked\) \{\s*outline:\s*2px solid Highlight;/);
   });
 
+  test("shows a switch that is on by a bar, not by the fill of the main action", () => {
+    expect(baseRule('.secondary[aria-pressed="true"]')).toMatch(/background:\s*var\(--color-selected\);\s*box-shadow:\s*inset 0 -2px 0 var\(--color-text\);/);
+  });
+
   test("draws the focus ring inside a control whose box would clip it", () => {
     // Beside a chosen segment, which has the ring's own colour, a ring outside cannot be seen at all.
     expect(baseRule(".segmented")).toMatch(/overflow:\s*hidden;/);

@@ -41,7 +41,7 @@ export function MeshQualityCard({
         {onShowWorstChange && quality.worstElements.length > 0 && (
           <button
             type="button"
-            className={showWorst ? "primary wide" : "secondary wide"}
+            className="secondary wide"
             aria-pressed={showWorst}
             onClick={() => onShowWorstChange(!showWorst)}
           >

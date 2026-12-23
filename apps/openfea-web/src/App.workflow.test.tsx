@@ -345,6 +345,18 @@ describe("running", () => {
     expect(viewerProps()).toMatchObject({ viewMode: "results", resultsEligible: true, resultsStale: false });
     expect(viewerProps().surfaceMesh?.id).toBe("surface");
   });
+
+  test("Run gives the main place to the report until the study changes", async () => {
+    await openSample();
+    expect(runButton().className).toContain("primary");
+    await generateMesh();
+    await startRun();
+    await finishRun();
+    expect(runButton().className).toContain("secondary");
+    expect(screen.getByRole("button", { name: "Download report" }).className).toContain("primary");
+    removeLoad();
+    expect(runButton().className).toContain("primary");
+  });
 });
 
 describe("an edit that is still open in its form", () => {
