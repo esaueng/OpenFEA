@@ -58,6 +58,23 @@ export function labelsOf(scene: THREE.Object3D): Map<string, LabelEnds> {
 interface Viewport { width: number; height: number }
 
 const scratch = new THREE.Vector3();
+/** Close enough that no box fits between two of them. */
+const POINTS_ON_ARROW = [0, 0.2, 0.4, 0.6, 0.8, 1];
+
+/** Points along every arrow, as seen on screen. */
+export function arrowsOnScreen(scene: THREE.Object3D, camera: THREE.Camera, viewport: Viewport): ScreenPoint[] {
+  const points: ScreenPoint[] = [];
+  scene.traverseVisible((object) => {
+    const arrow = object.userData.openfeaArrow as [THREE.Vector3, THREE.Vector3] | undefined;
+    if (!arrow) return;
+    for (const along of POINTS_ON_ARROW) {
+      object.localToWorld(scratch.lerpVectors(...arrow, along));
+      const point = onScreen(camera, viewport);
+      if (point) points.push(point);
+    }
+  });
+  return points;
+}
 
 /** Where an object is seen, which may be beside the picture; null when it is behind the camera. */
 export function placeOnScreen(object: THREE.Object3D, camera: THREE.Camera, viewport: Viewport): ScreenPoint | null {

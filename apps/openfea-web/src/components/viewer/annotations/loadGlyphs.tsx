@@ -155,12 +155,12 @@ function ArrowGlyph({ start, end, edited = false, dashed, scale }: { start: THRE
     </group>
   ));
   return (
-    <>
+    <group userData={{ openfeaArrow: [start, end] }}>
       {drawn}
       {/* The shaft alone is too thin to hit. */}
       <mesh position={start.clone().lerp(end, 0.5).toArray()} quaternion={quaternion} visible={false}>
         <cylinderGeometry args={[ARROW_TARGET * scale, ARROW_TARGET * scale, start.distanceTo(end), 8]} />
       </mesh>
-    </>
+    </group>
   );
 }
