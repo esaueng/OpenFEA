@@ -699,6 +699,8 @@ describe("buildReportData", () => {
     expect(data.solver).toContainEqual({ label: "Time step", value: "0.005 s" });
     expect(data.keyResults[0]).toEqual({ label: "Peak von Mises stress over time", value: "142 MPa" });
     expect(data.keyResults.at(-1)?.label).toBe("Reaction force, final frame");
+    const largest = report({ study: dynamicStudy, resultSummary: { ...dynamicSummary, transient: { ...dynamicSummary.transient!, peakReactionForce: 720 } }, resultFields: dynamicFields });
+    expect(largest.keyResults.at(-1)).toEqual({ label: "Largest reaction force over time", value: "720 N" });
     expect(data.loadCapacity.map((row) => row.label).join()).not.toContain("applied load");
     expect(data.transientResults).toContainEqual({ label: "Frames", value: "11" });
     expect(data.transientResults).toContainEqual({ label: "Time of the peak displacement", value: "0.08 s" });

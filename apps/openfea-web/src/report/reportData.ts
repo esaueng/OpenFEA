@@ -17,7 +17,7 @@ import { MODAL_DIRECTIONS, PROJECTED_PARTICIPATION_NOTE, cumulativeParticipation
 import { outOfRangeSide, resultColorForValue, type ResolvedResultColorScale } from "../resultColorScale";
 import { formatDeformationFactor } from "../resultDeformation";
 import { formatPlasticStrain, loadMultiplier, reactionIsAppliedLoad, scaledLoads, yieldsAnywhere } from "../resultAssessment";
-import { boundaryHeatReadout, convectedHeatReadouts, structuralHeadlineLabels } from "../resultHeadlineLabels";
+import { boundaryHeatReadout, convectedHeatReadouts, headlineReaction, structuralHeadlineLabels } from "../resultHeadlineLabels";
 import {
   INVALID_REACTION_WARNING,
   PREVIEW_GEOMETRY_WARNING,
@@ -202,7 +202,7 @@ function structuralReportData(input: BuildReportDataInput, summary: StructuralRe
   const displacement = figureData("Displacement magnitude", "displacement", input.captures.displacement, fields, about);
   const stressRow: ReportRow = { label: `${labels.stress.replace("stress", "von Mises stress")}${everywhere}`, value: formatResultMetric(summary.maxStress, summary.maxStressUnits) };
   const factorRows: ReportRow[] = yieldsAnywhere(summary) ? [] : [{ label: `${labels.safetyFactor}${everywhere}`, value: formatResultNumber(summary.safetyFactor > 0 ? summary.safetyFactor : undefined) }];
-  const reactionRow: ReportRow = { label: labels.reactionForce, value: formatResultMetric(summary.reactionForce, summary.reactionForceUnits) };
+  const reactionRow: ReportRow = { label: labels.reactionForce, value: formatResultMetric(headlineReaction(summary), summary.reactionForceUnits) };
   const keyResults = [stressRow, { label: labels.displacement, value: formatResultMetric(summary.maxDisplacement, summary.maxDisplacementUnits) }, ...factorRows, reactionRow];
   if (hasUnrealFigures(answer)) {
     // Past the load it carries the other numbers are those of no state the part can be in.

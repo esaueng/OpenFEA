@@ -2,7 +2,7 @@ import { isStructuralResultSummary } from "@openfea/schema";
 import type { DisplayModel, Project, RunVariantRef, StructuralResultSummary, Study } from "@openfea/schema";
 import { columnOfResult, loadColumns, solvedColumns } from "@openfea/study-core";
 import { yieldsAnywhere } from "../resultAssessment";
-import { isMovementRelative, structuralHeadlineLabels } from "../resultHeadlineLabels";
+import { headlineReaction, isMovementRelative, structuralHeadlineLabels } from "../resultHeadlineLabels";
 import { resultTierChip } from "../resultProvenance";
 import { formatDisplayNumber, formatResultNumber, formatStress, forceForUnits, lengthForUnits, stressForUnits } from "../unitDisplay";
 import { answerFor, factorText, goalResult, judgedPlaceText, movementMm, type AnswerPlace, type GoalResult } from "./answer";
@@ -107,7 +107,7 @@ export function caseResultsFor({ project, study, displayModel, data, outdatedBy,
   const away = said ? judgedPlaceText(said.openPoints) : "";
   const { safetyFactor: askedFactor, maxDisplacementMm } = asked;
   const note = (...parts: Array<string | false | undefined>) => parts.filter(Boolean).join(", ");
-  const largestForce = Math.max(...solved.map(({ summary: { reactionForce, loadSummary } }) => Math.max(reactionForce, loadSummary?.appliedLoadMagnitude ?? 0)));
+  const largestForce = Math.max(...solved.map(({ summary }) => Math.max(headlineReaction(summary), summary.loadSummary?.appliedLoadMagnitude ?? 0)));
   // Against yield it says nothing once the material yields.
   const factorOf = (summary: StructuralResultSummary) => (summary.safetyFactor > 0 && !yieldsAnywhere(summary) ? summary.safetyFactor * basisFactor : undefined);
   const rows: CaseResultRow[] = [
@@ -145,7 +145,7 @@ export function caseResultsFor({ project, study, displayModel, data, outdatedBy,
       id: "reaction",
       label: labels.reaction,
       note: forceForUnits(0, reactionForceUnits, unitSystem).units,
-      figures: figures(({ summary: { reactionForce, reactionForceUnits: units } }) => ({ text: formatDisplayNumber(forceForUnits(reactionForce > ROUNDING * largestForce ? reactionForce : 0, units, unitSystem).value) }))
+      figures: figures(({ summary }) => ({ text: formatDisplayNumber(forceForUnits(headlineReaction(summary) > ROUNDING * largestForce ? headlineReaction(summary) : 0, summary.reactionForceUnits, unitSystem).value) }))
     }
   ];
   const chip = resultTierChip(first.summary.provenance);

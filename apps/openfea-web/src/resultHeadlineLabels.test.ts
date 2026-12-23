@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, test } from "vitest";
-import { boundaryHeatReadout, convectedHeatReadouts, structuralHeadlineLabels } from "./resultHeadlineLabels";
+import { boundaryHeatReadout, convectedHeatReadouts, headlineReaction, structuralHeadlineLabels } from "./resultHeadlineLabels";
 
 describe("structural headline labels", () => {
   test("static runs keep their plain labels", () => {
@@ -28,6 +28,13 @@ describe("structural headline labels", () => {
     expect(labels.safetyFactor).toBe("Min safety factor over time");
     expect(labels.reactionForce).toBe("Reaction force, final frame");
     expect(labels.peak).toBe("Peak over time");
+  });
+
+  test("the reaction force is the largest over time where the run kept it", () => {
+    const transient = { frameCount: 21, analysisType: "dynamic_structural" as const, startTime: 0, endTime: 0.1, timeStep: 0.005, outputInterval: 0.005, peakDisplacement: 0.001433, peakDisplacementTimeSeconds: 0.1 };
+    expect(structuralHeadlineLabels({ transient: { ...transient, peakReactionForce: 720 } }).reactionForce).toBe("Largest reaction force over time");
+    expect(headlineReaction({ reactionForce: 500, transient: { ...transient, peakReactionForce: 720 } })).toBe(720);
+    expect(headlineReaction({ reactionForce: 500, transient })).toBe(500);
   });
 
   test("with a safety-factor basis the label names it and that it is the model minimum (plan 036 R3.4)", () => {

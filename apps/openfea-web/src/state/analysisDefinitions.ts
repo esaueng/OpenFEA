@@ -75,7 +75,7 @@ export interface SolvedRun<Summary extends ResultSummary = ResultSummary> {
   /** Both absent when there is only one load case. */
   variantId?: string;
   caseName?: string;
-  /** When the lowest safety factor of the saved moments occurs, if the fields are in memory. */
+  /** When the lowest safety factor of a run over time occurs, if the run says so or its fields are in memory. */
   worstMomentSeconds?: number;
   /** A buckling study of the project has been run. */
   bucklingWasRun: boolean;
@@ -488,7 +488,7 @@ interface StressPlace {
   /** The place where the stress belongs to the mesh; absent where the highest stress is away from any, or where nobody knows. */
   at?: SingularPlace;
   /** Of the rest of the part, against yield; absent when the run does not tell it apart. */
-  rest?: { stress: number; safetyFactor: number; place: AnswerPlace };
+  rest?: { stress: number; safetyFactor: number; place: AnswerPlace; timeSeconds?: number };
   place: AnswerPlace;
 }
 
@@ -507,17 +507,17 @@ function stressPlace({ summary: { maxStress, safetyFactor, solveRecord }, varian
   return {
     ...(at ? { at } : {}),
     ...(regions?.rest?.safetyFactor !== undefined
-      ? { rest: { stress: regions.rest.stress, safetyFactor: regions.rest.safetyFactor, place: { ...inCase, region: "rest", pointMm: regions.rest.pointMm } } }
+      ? { rest: { stress: regions.rest.stress, safetyFactor: regions.rest.safetyFactor, timeSeconds: regions.rest.timeSeconds, place: { ...inCase, region: "rest", pointMm: regions.rest.pointMm } } }
       : peakSite === "elsewhere" ? { rest: { stress: Math.abs(maxStress), safetyFactor, place } } : {}),
     place
   };
 }
 
 /** What a limit of strength is read from: `factor` is the one against yield there. */
-function strengthSource({ factorBasis, worstMomentSeconds, summary }: SolvedRun<StructuralResultSummary>, place: AnswerPlace, factor: number): LimitSource {
+function strengthSource({ factorBasis, worstMomentSeconds, summary }: SolvedRun<StructuralResultSummary>, place: AnswerPlace, factor: number, timeSeconds = worstMomentSeconds): LimitSource {
   const value = factor * factorBasis;
   const { frequencyResponse } = summary;
-  return { key: "safetyFactor", value, found: factorText(value), place, ...(frequencyResponse ? { frequencyHz: frequencyResponse.peakFrequencyHz } : worstMomentSeconds === undefined ? {} : { timeSeconds: worstMomentSeconds }) };
+  return { key: "safetyFactor", value, found: factorText(value), place, ...(frequencyResponse ? { frequencyHz: frequencyResponse.peakFrequencyHz } : timeSeconds === undefined ? {} : { timeSeconds }) };
 }
 
 /** Yielding of an elastic run at a place whose stress has no value of its own, or at one that is not known. */
@@ -725,7 +725,7 @@ function motionOf({ summary, study, isCurrent, worstMomentSeconds }: SolvedRun<S
   return {
     ...transient,
     damping: dampingRatio === undefined ? undefined : usedDamping(study, dampingRatio),
-    /** Natural swings up to the largest movement, and up to the worst saved moment for the strength. */
+    /** Natural swings up to the largest movement, and up to the worst moment for the strength. */
     swings: { maxDisplacementMm: swingsUntil(peakDisplacementTimeSeconds), safetyFactor: swingsUntil(worstMomentSeconds) },
     calculatedSwings,
     frequency,
@@ -735,7 +735,7 @@ function motionOf({ summary, study, isCurrent, worstMomentSeconds }: SolvedRun<S
     /** Spread over so many swings that the part follows it almost as it would a load that stays. */
     isSlow: profile !== undefined && profile !== "step" && (calculatedSwings ?? 0) >= SLOW_LOAD_PERIODS,
     isStillGrowing: peakDisplacementTimeSeconds >= endTime - Math.max(outputInterval, timeStep) - 1e-9,
-    keepsEveryStep: outputInterval <= timeStep * (1 + 1e-9),
+    knowsEveryStep: transient.peakStressTimeSeconds !== undefined || outputInterval <= timeStep * (1 + 1e-9),
     /** The shortest interval between saved moments that fits in memory. */
     finest: Math.max(finest, timeStep)
   };
@@ -838,6 +838,9 @@ function timeStepCheck({ startTime, endTime, timeStep, frequency = 0, isSlow }: 
   };
 }
 
+/** Runs of earlier versions looked at the stress of the saved moments only. */
+const atWorst = ({ transient }: StructuralResultSummary) => (transient?.peakStressTimeSeconds === undefined ? "at the worst saved moment" : "at the worst moment");
+
 const loadOverTime: AnalysisDefinition<StructuralResultSummary> = {
   reads: (summary) => isStructuralResultSummary(summary) && summary.transient !== undefined,
   goals: {
@@ -849,7 +852,7 @@ const loadOverTime: AnalysisDefinition<StructuralResultSummary> = {
       place: (run) => stressPlace(run).place,
       moment: ({ worstMomentSeconds }) => (worstMomentSeconds === undefined ? {} : { timeSeconds: worstMomentSeconds }),
       text: factorText,
-      say: ({ found, asked }, { worstMomentSeconds, caseName }) => `Safety factor ${found}${forCase(caseName)} at the worst saved moment, ${worstMomentSeconds === undefined ? "" : `${seconds(worstMomentSeconds)}, `}asked ${asked}.`
+      say: ({ found, asked }, { summary, worstMomentSeconds, caseName }) => `Safety factor ${found}${forCase(caseName)} ${atWorst(summary)}, ${worstMomentSeconds === undefined ? "" : `${seconds(worstMomentSeconds)}, `}asked ${asked}.`
     },
     maxDisplacementMm: movementGoal(({ found, asked }, run) => `Moves ${found}${forCase(run.caseName)} at ${seconds(motionOf(run).peakDisplacementTimeSeconds)}, asked at most ${asked}.`, ({ summary }) => ({ timeSeconds: summary.transient!.peakDisplacementTimeSeconds }))
   },
@@ -858,18 +861,18 @@ const loadOverTime: AnalysisDefinition<StructuralResultSummary> = {
     const place = stressPlace(run);
     if (!place.rest || place.rest.safetyFactor >= 1) return yieldsAtOpenPlace(run, place, forCase(run.caseName));
     const motion = motionOf(run);
-    const { at, rest: { safetyFactor, place: point } } = place;
-    const source = strengthSource(run, point, safetyFactor);
+    const { at, rest: { safetyFactor, place: point, timeSeconds } } = place;
+    const source = strengthSource(run, point, safetyFactor, timeSeconds);
     const yields = `The material yields under this load${forCase(run.caseName)}, at ${ofTheLoad(safetyFactor)} of it.`;
     if (!motion.damping?.isMeasured && safetyFactor / dampingRange(motion, "safetyFactor").least >= 1) return { kind: "undecided", source, sentence: yields, line: `Damping can change this. ${assumedDamping(motion)}`, button: dampingButton(motion.damping?.ratio) };
-    return { kind: "no", fails: "Yields", source, sentence: yields, line: `This is away from ${at ? SINGULAR_PLACES[at].name : "sharp corners and the edge of the support"}, at the worst saved moment.`, ...show(point) };
+    return { kind: "no", fails: "Yields", source, sentence: yields, line: `This is away from ${at ? SINGULAR_PLACES[at].name : "sharp corners and the edge of the support"}, ${atWorst(run.summary)}.`, ...show(point) };
   },
   checks: (run) => {
     const motion = motionOf(run);
     const { startTime, endTime, timeStep, outputInterval, frameCount, finest } = motion;
     const save = finest < outputInterval * (1 - 1e-9) ? { button: runWith({ outputInterval: finest }, `Save every ${seconds(finest)} and run`) } : {};
     return [
-      ...(motion.keepsEveryStep ? [] : [{
+      ...(motion.knowsEveryStep ? [] : [{
         id: "between", state: "open" as const, label: "Stress between saved moments", value: "Not looked at", ...save, touches: ["safetyFactor"] as const,
         detail: `Stress is kept at ${counted(frameCount, "saved moment")}; the calculation took ${count(Math.round((endTime - startTime) / timeStep))} steps.${save.button ? "" : " More moments do not fit in memory with this mesh."}`,
         lowers: ({ met, value, limit }: HeldValue): Lowering | null => (met ? {
@@ -889,7 +892,7 @@ const loadOverTime: AnalysisDefinition<StructuralResultSummary> = {
     const furthest = furthestOf(runs);
     return [
       `Moves up to ${movementText(furthest)}${forCase(furthest.caseName)}, at ${seconds(motionOf(furthest).peakDisplacementTimeSeconds)}.`,
-      `Stress up to ${formatStress(Math.abs(run.summary.maxStress), run.summary.maxStressUnits, run.unitSystem)} and safety factor ${factorText(yieldFactorOf(run.summary) * run.factorBasis)}${forCase(run.caseName)} at the worst saved moment.`
+      `Stress up to ${formatStress(Math.abs(run.summary.maxStress), run.summary.maxStressUnits, run.unitSystem)} and safety factor ${factorText(yieldFactorOf(run.summary) * run.factorBasis)}${forCase(run.caseName)} ${atWorst(run.summary)}.`
     ];
   }
 };
@@ -899,9 +902,10 @@ const loadOverTime: AnalysisDefinition<StructuralResultSummary> = {
 /** A stress this close to the strength counts as yielding: rounding leaves it a little to either side. */
 const AT_YIELD = 0.9999;
 
-function plasticityOf({ summary }: SolvedRun<StructuralResultSummary>) {
-  const { loadFraction, loadSteps, plasticity } = summary.nonlinear!;
-  const { maxPlasticStrain, yieldedElements, elementCount } = plasticity!;
+function plasticityOf({ summary, variantId, caseName }: SolvedRun<StructuralResultSummary>) {
+  const { loadFraction, loadSteps, loadStepHistory, plasticity } = summary.nonlinear!;
+  const { maxPlasticStrain, maxPlasticStrainAt, yieldedElements, elementCount } = plasticity!;
+  const strainRegion = summary.solveRecord?.largestStrainRegion;
   const regions = summary.solveRecord?.stress?.regions;
   const reaches = (region: StressRegion, limit: number) => (regions?.[region]?.safetyFactor ?? Number.POSITIVE_INFINITY) < limit;
   return {
@@ -913,11 +917,24 @@ function plasticityOf({ summary }: SolvedRun<StructuralResultSummary>) {
     /** The places, whose stress belongs to the mesh, that yield; the rest of the part is told apart from them. */
     openPlaces: (["corner", "held_edge"] as const).filter((region) => reaches(region, 2 - AT_YIELD)),
     restYields: regions ? reaches("rest", 2 - AT_YIELD) : undefined,
-    isStretched: maxPlasticStrain > LARGEST_FOLLOWED_STRAIN
+    isStretched: maxPlasticStrain > LARGEST_FOLLOWED_STRAIN,
+    /** Where the largest permanent strain is; runs of earlier versions do not say. */
+    strainRegion,
+    strainPlace: {
+      ...(variantId ? { variantId, caseName } : {}),
+      ...(strainRegion ? { region: strainRegion } : {}),
+      ...(maxPlasticStrainAt ? { pointMm: maxPlasticStrainAt.pointMm } : {})
+    } satisfies AnswerPlace,
+    /** At which share of the load the strain passes a limit, as a sentence that follows another; empty where the run does not say. */
+    passes: (limit: number) => {
+      const step = loadStepHistory?.findIndex(({ maxPlasticStrain: strain = 0 }) => strain > limit) ?? -1;
+      if (step < 0) return "";
+      const upTo = percent(loadStepHistory![step]!.loadFraction);
+      return ` It passes ${percent(limit)} ${step ? `between ${percent(loadStepHistory![step - 1]!.loadFraction)} and ${upTo}` : `within the first ${upTo}`} of the load.`;
+    }
   };
 }
 
-/** What it has carried when it is not all of the load. Never reads as all of it. */
 const placeNames = (places: readonly SingularPlace[], conjunction?: "or") => joinWords(places.map((place) => SINGULAR_PLACES[place].name), conjunction);
 
 const STRETCHED = "It stretches more than this calculation can follow";
@@ -954,7 +971,8 @@ const yielding: AnalysisDefinition<StructuralResultSummary> = {
       tolerance: CONVERGED_WITHIN.peak_stress,
       values: (run) => [plasticityOf(run).maxPlasticStrain],
       recorded: (record) => figureOf(record, "plastic_strain"),
-      isUnsettled: (run) => plasticityOf(run).yields,
+      place: (run) => plasticityOf(run).strainPlace,
+      isUnsettled: (run) => plasticityOf(run).yields && plasticityOf(run).strainRegion !== "rest",
       text: percent,
       say: ({ found, asked }, run) => (plasticityOf(run).isStretched
         ? `Permanent strain ${found}${forCase(run.caseName)}, asked at most ${asked}.`
@@ -988,21 +1006,26 @@ const yielding: AnalysisDefinition<StructuralResultSummary> = {
   },
   checks: (run) => {
     const state = plasticityOf(run);
-    const { loadFraction, yields, restYields, openPlaces, yieldedText, isStretched, loadSteps } = state;
+    const { loadFraction, yields, restYields, openPlaces, yieldedText, isStretched, loadSteps, strainRegion, strainPlace, passes } = state;
     if (loadFraction < 1) return [{ id: "load_carried", state: "open", label: "Load carried", value: formatLoadReached(state.loadFraction), detail: "The calculation found no balance under more of the load than this." }];
     const isNearYield = yields ? null : nearYield(run);
     const where = yieldsWhere(state);
-    const strainButtons = [JUDGE_BY_MOVEMENT, ...(openPlaces.includes("corner") && !(isStretched && restYields) ? [USE_FILLETS] : [])];
+    const strainButtons = [JUDGE_BY_MOVEMENT, ...((strainRegion ? strainRegion === "corner" : openPlaces.includes("corner")) && !(isStretched && restYields) ? [USE_FILLETS] : [])];
+    const spot = { id: "spot", label: "Place of the largest strain", touches: ["maxPlasticStrain"] as const, ...show(strainPlace) };
+    const at = strainRegion === "rest" || !strainRegion ? undefined : SINGULAR_PLACES[strainRegion];
     return [
-      ...(yields ? [{
-        id: "spot", state: "open" as const, label: "Place of the largest strain", value: "Not kept", button: JUDGE_BY_MOVEMENT, touches: ["maxPlasticStrain"] as const,
-        detail: "At a sharp inside corner the strain grows with every finer mesh and has no true value. The run does not say yet whether the largest one sits there.",
+      ...(yields && strainRegion === "rest" ? [{ ...spot, state: "ok" as const, value: "Away from sharp corners", detail: "Not at a support edge or a sharp inside corner, so it can settle as the mesh is refined." }] : []),
+      ...(yields && strainRegion !== "rest" ? [{
+        ...(at
+          ? { ...spot, value: at.within, detail: `It sits at ${at.name}, where every finer mesh reads more, so it has no true value.` }
+          : { ...spot, value: "Not kept", button: JUDGE_BY_MOVEMENT, detail: "At a sharp inside corner the strain grows with every finer mesh and has no true value. This run does not say whether the largest one sits there." }),
+        state: "open" as const,
         lowers: ({ met, other, agrees }: HeldValue): Lowering | null => {
           if (!met && isStretched && restYields) return null;
-          if (agrees) return { to: "probably", text: "The strain sits at one spot, and the run does not say where.", buttons: strainButtons };
+          if (agrees) return { to: "probably", text: at ? `The strain sits at ${at.name}, where a finer mesh can still read more.` : "The strain sits at one spot, and the run does not say where.", buttons: strainButtons };
           const text = other
             ? `It was ${percent(other.value)} on the ${other.isFiner ? "finer" : "coarser"} mesh. It ${other.isFiner === other.value > run.summary.nonlinear!.plasticity!.maxPlasticStrain ? "grows with" : "changes with"} the mesh, so it has no settled value.`
-            : "The highest strain of one mesh says little: at a sharp corner it grows with every finer mesh.";
+            : `The highest strain of one mesh says little: ${at ? `it sits at ${at.name}, where it` : "at a sharp corner it"} grows with every finer mesh.`;
           return { to: "undecided", text, buttons: strainButtons };
         }
       }] : []),
@@ -1015,20 +1038,21 @@ const yielding: AnalysisDefinition<StructuralResultSummary> = {
         } : {}),
         ...(isNearYield ? { touches: ["maxPlasticStrain"] as const, lowers: whenMet("probably", isNearYield) } : {})
       },
-      ...(isStretched ? [{ id: "stretch", state: "open" as const, label: "Size of the strain", value: `Over ${percent(LARGEST_FOLLOWED_STRAIN)}`, detail: PAST_YIELDING, touches: ["maxDisplacementMm"] as const, lowers: (): Lowering => ({ to: "undecided" }) }] : []),
+      ...(isStretched ? [{ id: "stretch", state: "open" as const, label: "Size of the strain", value: `Over ${percent(LARGEST_FOLLOWED_STRAIN)}`, detail: `${PAST_YIELDING}${passes(LARGEST_FOLLOWED_STRAIN)}`, touches: ["maxDisplacementMm"] as const, lowers: (): Lowering => ({ to: "undecided" }) }] : []),
       ...(yields ? [] : [placeCheck(run, "undecided")]),
       { id: "load_carried", state: "ok", label: "Load carried", value: percent(1), detail: `The part reached balance under the full load, in ${counted(loadSteps, "step")}.` }
     ];
   },
   line: (run, { key, verdict }) => {
-    const { isStretched, yields, yieldedText, openPlaces } = plasticityOf(run);
+    const { isStretched, yields, yieldedText, openPlaces, passes } = plasticityOf(run);
     if (verdict !== "no") return null;
-    if (isStretched) return `${STRETCHED}.`;
+    if (isStretched) return `${STRETCHED}.${passes(LARGEST_FOLLOWED_STRAIN)}`;
+    if (key === "maxPlasticStrain") return passes(run.goal.maxPlasticStrain!).trim() || null;
     return key === "safetyFactor" && yields ? `${yieldedText} yield${openPlaces.length ? `, not only ${placeNames(openPlaces, "or")}` : ""}. A goal for the movement says how much yielding is allowed.` : null;
   },
   plain: (run, runs = [run]) => {
-    const { isStretched, yields, yieldedText } = plasticityOf(run);
-    if (isStretched) return [`The material yields${forCase(run.caseName)}, with permanent strain over ${percent(LARGEST_FOLLOWED_STRAIN)}.`, PAST_YIELDING];
+    const { isStretched, yields, yieldedText, passes } = plasticityOf(run);
+    if (isStretched) return [`The material yields${forCase(run.caseName)}, with permanent strain over ${percent(LARGEST_FOLLOWED_STRAIN)}.`, `${PAST_YIELDING}${passes(LARGEST_FOLLOWED_STRAIN)}`];
     const furthest = furthestOf(runs);
     const moves = `Moves ${movementText(furthest)}${furthest === run ? "" : forCase(furthest.caseName)}.`;
     return yields

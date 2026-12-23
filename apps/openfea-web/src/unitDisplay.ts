@@ -165,7 +165,8 @@ export function resultSummaryForUnits(summary: ResultSummary, unitSystem: UnitSy
   const transient = summary.transient
     ? {
       ...summary.transient,
-      peakDisplacement: lengthForUnits(summary.transient.peakDisplacement, summary.maxDisplacementUnits, unitSystem).value
+      peakDisplacement: lengthForUnits(summary.transient.peakDisplacement, summary.maxDisplacementUnits, unitSystem).value,
+      ...(summary.transient.peakReactionForce !== undefined ? { peakReactionForce: forceForUnits(summary.transient.peakReactionForce, summary.reactionForceUnits, unitSystem).value } : {})
     }
     : undefined;
   const response = summary.frequencyResponse;

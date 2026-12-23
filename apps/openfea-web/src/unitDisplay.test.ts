@@ -158,7 +158,8 @@ describe("unit display formatting", () => {
         outputInterval: 0.01,
         frameCount: 11,
         peakDisplacementTimeSeconds: 0.08,
-        peakDisplacement: 0.184
+        peakDisplacement: 0.184,
+        peakReactionForce: 1000
       }
     }, "US");
 

@@ -14,10 +14,10 @@ export const isMovementRelative = ({ diagnostics }: Pick<StructuralResultSummary
 
 /**
  * What each structural headline number is. A dynamic run's summary holds the
- * peak over every output frame (stress, displacement), the minimum safety
- * factor over time and the last frame's reaction; the legend and frame scrubber
- * show one frame. Under the default ramp load on a stiff part (the Bracket
- * Demo) the peak is the end-of-ramp, full-load frame, so it legitimately
+ * peak over time (stress, displacement), the minimum safety factor over
+ * time and the largest reaction, or in an older result the last frame's; the
+ * legend and frame scrubber show one frame. Under the default ramp load on a
+ * stiff part (the Bracket Demo) the peak is the end-of-ramp, full-load frame, so it legitimately
  * matches the static answer to display precision; the label has to say it is a
  * peak over time so it is not read as the static result shown for a dynamic run.
  * A frequency response reports amplitudes at the frequency with the largest one.
@@ -57,10 +57,13 @@ export function structuralHeadlineLabels(
     stress: "Peak stress over time",
     displacement: "Peak displacement over time",
     safetyFactor: `Min safety factor over time${basis}`,
-    reactionForce: "Reaction force, final frame",
+    reactionForce: summary.transient.peakReactionForce === undefined ? "Reaction force, final frame" : "Largest reaction force over time",
     peak: "Peak over time"
   };
 }
+
+/** The force that `structuralHeadlineLabels` names, in `reactionForceUnits`. */
+export const headlineReaction = ({ reactionForce, transient }: Pick<StructuralResultSummary, "reactionForce" | "transient">) => transient?.peakReactionForce ?? reactionForce;
 
 export function convectedHeatReadouts({ convectedHeat }: Pick<ThermalResultSummary, "convectedHeat">): Array<{ label: string; value: number }> {
   if (!convectedHeat) return [];

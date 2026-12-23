@@ -7,7 +7,7 @@ import { STUDY_TYPES } from "@openfea/study-core";
 
 import { formatResultMetric, formatResultNumber, hasResultUnit, legacyResultWarningForProvenance } from "../../unitDisplay";
 import { loadMultiplier, reactionIsAppliedLoad, scaledLoads, yieldsAnywhere } from "../../resultAssessment";
-import { structuralHeadlineLabels } from "../../resultHeadlineLabels";
+import { headlineReaction, structuralHeadlineLabels } from "../../resultHeadlineLabels";
 import { PREVIEW_GEOMETRY_WARNING, shouldBlockPreviewResultsForDisplayModel } from "../../resultProvenance";
 import { YIELD_SAFETY_FACTOR_BASIS, safetyFactorLimitPhrase } from "../../safetyFactorBasis";
 import { isAnalysisAnswer, staticAnswerOf } from "../../state/answerRule";
@@ -114,7 +114,7 @@ function StructuralFigures(props: StructuralProps) {
         {resultSummary.transient && <Info label="Time of the peak displacement" value={formatSeconds(resultSummary.transient.peakDisplacementTimeSeconds)} />}
         {/* A goal above has the one that leaves out what has no settled value. */}
         {!staticAnswer?.goals.some(({ quantity }) => quantity === "safety_factor") && !yieldsAnywhere(resultSummary) && <Info label={`${headlineLabels.safetyFactor}${everywhere}`} value={formatResultNumber(resultSummary.safetyFactor)} />}
-        <Info label={headlineLabels.reactionForce} value={formatResultMetric(resultSummary.reactionForce, resultSummary.reactionForceUnits)} />
+        <Info label={headlineLabels.reactionForce} value={formatResultMetric(headlineReaction(resultSummary), resultSummary.reactionForceUnits)} />
         {study.type !== "static_stress" && <LoadCapacity {...props} />}
       </ResultPart>
       {blockPreviewResults && <p className="panel-warning">{PREVIEW_GEOMETRY_WARNING}</p>}
