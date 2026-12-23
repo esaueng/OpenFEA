@@ -88,7 +88,11 @@ export function doAnswerAction({ store, select, documents, selection, runs, mesh
       return void requestAnimationFrame(openAcceptForm);
     case "report":
       // The report takes its pictures from the view of the results.
-      if (selection.goToStep("results")) void exports.generateReport();
+      if (selection.goToStep("results")) void exports.generateReport().then(() => {
+        const { exports: { report }, navigation } = store.getState();
+        // What went wrong is read beside the results.
+        if (!report.error && navigation.activeStep === "results") selection.goToStep(state.navigation.activeStep);
+      });
   }
 }
 
