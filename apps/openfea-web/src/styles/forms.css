@@ -278,6 +278,15 @@
 }
 
 @media (pointer: coarse) {
+  .field :is(input:not([type="checkbox"], [type="radio"]), select),
+  .add-entry .outline-action,
+  .entry-faces .outline-action,
+  .add-entry-types button,
+  .editable-summary-trigger,
+  .named-faces .remove-glyph {
+    min-height: var(--control-h-touch);
+  }
+
   .face-chips li,
   .face-chips button {
     min-width: var(--control-h-touch);
