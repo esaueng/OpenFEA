@@ -1,7 +1,8 @@
+import { AlertTriangle } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { Study } from "@openfea/schema";
 import { elementMeasures, elementsOfBar } from "../../elementShapes";
-import { formatMeshQualityValue, meshQualityElementLabel, meshQualityMetricRows, type MeshQualityMetricRow } from "../../meshQualityDisplay";
+import { foldedElementsText, formatMeshQualityValue, meshQualityElementLabel, meshQualityMetricRows, type MeshQualityMetricRow } from "../../meshQualityDisplay";
 import { meshArtifacts } from "../../state/derived";
 import { useWorkspace, useWorkspaceState } from "../../state/workspace";
 
@@ -21,19 +22,18 @@ export function ElementShapesTab({ study }: { study: Study }) {
     const measure = row?.key;
     return () => (measures ??= model && measure ? elementMeasures(model, measure) : []);
   }, [model, row?.key]);
-  if (!quality || !row) return <p className="sheet-empty">{summary?.source === "wasm_gmsh" || summary?.source === "core_solver" ? "The shapes of this mesh were not measured. Make the mesh again to see them." : "This study has no mesh here yet. The shapes of its elements are measured when it is made."}</p>;
+  if (!quality || !row) return summary?.source === "wasm_gmsh" || summary?.source === "core_solver" ? <p className="sheet-empty">The shapes of this mesh were not measured. Make the mesh again to see them.</p> : <NoMesh />;
 
   const worst = quality.worstElements;
   const poor = quality.flagged.any;
-  const invalid = quality.flagged.tet10NonPositiveDetJ ?? 0;
+  const folded = foldedElementsText(quality);
   const mark = (by: string, indices: readonly number[]) => markElements(markedBy === by ? null : { by, indices });
   return (
     <div className="shapes-tab">
       <ShapeHistogram row={row} markedBy={markedBy} onMark={model ? (bar) => mark(barName(row.key, bar), elementsOfBar(measuresOf(), row.stats.histogram, bar)) : undefined} />
       <div className="shapes-side">
         <p><strong>{meshQualityElementLabel(quality)}, {poor ? `${poor.toLocaleString()} of them ${poor === 1 ? "is" : "are"} poor.` : "none of them poor."}</strong></p>
-        <p>The limits are warning levels. They do not stop a run, but stress is least reliable where elements are poor.</p>
-        {invalid > 0 ? <p data-status="check">{`${invalid.toLocaleString()} Tet10 ${invalid === 1 ? "element has" : "elements have"} det J ≤ 0 at a solver Gauss point.`}</p> : null}
+        {folded ? <p className="panel-warning"><AlertTriangle size={16} />{folded}</p> : <p>The limits are warning levels. They do not stop a run, but stress is least reliable where elements are poor.</p>}
         {model && worst.length ? (
           <button className="secondary" type="button" aria-pressed={markedBy === "worst"} onClick={() => mark("worst", worst)}>
             {worst.length === 1 ? "Show worst element" : `Show worst ${worst.length} elements`}
@@ -56,6 +56,20 @@ export function ElementShapesTab({ study }: { study: Study }) {
           ))}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+/** A result that came with a file knows how many of its elements are poor, but not where. */
+function NoMesh() {
+  const { runs, select } = useWorkspace();
+  const solved = useWorkspaceState((state) => select.resultData(state)?.summary.solveRecord?.mesh);
+  const canRun = useWorkspaceState(select.canRun);
+  if (!solved?.flaggedElements) return <p className="sheet-empty">This study has no mesh here yet. The shapes of its elements are measured when it is made.</p>;
+  return (
+    <div className="sheet-empty">
+      <p>{`${solved.flaggedElements.toLocaleString()} of the ${solved.elements.toLocaleString()} elements behind this result are poorly shaped. The mesh is not kept in the project file. Run again to see where they are.`}</p>
+      <button className="secondary" type="button" disabled={!canRun} onClick={() => void runs.start()}>Run again</button>
     </div>
   );
 }

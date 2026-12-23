@@ -9,6 +9,7 @@ import { stepGeometryMetadataForProject } from "../../stepGeometryState";
 
 import { formatLength } from "../../unitDisplay";
 
+import { foldedElementsText } from "../../meshQualityDisplay";
 import type { RightPanelProps } from "./RightPanelProps";
 import { MeshLocalSizingSection } from "./MeshLocalSizingSection";
 import { MeshSizeSection, useMeshSizeForm } from "./MeshSizeSection";
@@ -23,6 +24,7 @@ export function MeshPanel({ project, displayModel, study, selectedFace, meshShow
   const hasVerifiedMeshSummary = meshSummary?.source === "core_solver" || meshSummary?.source === "wasm_gmsh";
   const stepGeometry = stepGeometryMetadataForProject(project);
   const stepGeometryResolvedByMesh = Boolean(study.meshSettings.summary?.artifacts?.actualCoreModel);
+  const folded = hasVerifiedMeshSummary && meshSummary?.qualityMetrics ? foldedElementsText(meshSummary.qualityMetrics) : null;
   const previewOnlyGeometry = isPreviewOnlyGeometry(displayModel) && !stepGeometryResolvedByMesh;
 
   return (
@@ -130,6 +132,7 @@ export function MeshPanel({ project, displayModel, study, selectedFace, meshShow
           <button className="text-button" type="button" onClick={() => onOpenSheet?.("element_shapes")}>Element shapes</button>
         </p>
       )}
+      {folded && <p className="panel-warning" role="alert"><AlertTriangle size={16} />{folded}</p>}
       {meshSummary && meshSummary.warnings.length > 0 && (
         <ul className="mesh-warning-list" aria-label="Mesh warnings">
           {meshSummary.warnings.map((warning) => <li key={warning}><AlertTriangle size={14} aria-hidden="true" />{warning}</li>)}
@@ -139,7 +142,7 @@ export function MeshPanel({ project, displayModel, study, selectedFace, meshShow
       {meshCheck && (
         <section className="mesh-check-line" aria-label="Mesh check">
           <SectionTitle>Mesh check</SectionTitle>
-          <p className="panel-copy" role="status">{convergenceBusy ? convergenceProgress || "Checking with finer meshes." : meshCheck.record ? `${convergenceHeadline(meshCheck.record)}${meshCheck.current ? "." : ", for another setup."}` : "Finer meshes show how far the result still depends on the mesh."}</p>
+          <p className="panel-copy">{convergenceBusy ? convergenceProgress || "Checking with finer meshes." : meshCheck.record ? `${convergenceHeadline(meshCheck.record)}${meshCheck.current ? "." : ", for another setup."}` : "Finer meshes show how far the result still depends on the mesh."}</p>
           <button className="secondary wide" type="button" disabled={!convergenceBusy && (meshing || previewOnlyGeometry || !meshCheck.caseId)} onClick={() => (convergenceBusy ? onCancelMeshConvergence?.() : onRunMeshConvergence?.(meshCheck.caseId!))}>
             {convergenceBusy ? <X size={16} aria-hidden="true" /> : <ScanLine size={16} aria-hidden="true" />}{convergenceBusy ? "Stop the check" : "Check with finer meshes"}
           </button>

@@ -109,6 +109,12 @@ export function meshQualityElementLabel(quality: MeshQualityMetrics): string {
   return `${quality.elementCount.toLocaleString()} ${quality.elementType} elements`;
 }
 
+/** What folded elements do to a run, or null where there is none. */
+export function foldedElementsText({ flagged: { tet10NonPositiveDetJ: count = 0 } }: MeshQualityMetrics): string | null {
+  const [has, is, it] = count === 1 ? ["element has", "it is", "it"] : ["elements have", "they are", "them"];
+  return count ? `${count.toLocaleString()} Tet10 ${has} det J ≤ 0 at a solver Gauss point: ${is} folded over, and the solver will reject ${it}. Generate the mesh at another element size.` : null;
+}
+
 /** Key/value rows for the report's mesh section. */
 export function meshQualityReportRows(quality: MeshQualityMetrics): Array<{ label: string; value: string }> {
   const rows = meshQualityMetricRows(quality).map((row) => ({

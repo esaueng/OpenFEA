@@ -2095,6 +2095,15 @@ describe("mesh step shows the size it asks for and the mesh it made (2026-09 rev
     expect(renderPanel("mesh")).not.toContain("element size 7.5 mm");
   });
 
+  test("says at the mesh when elements are folded over, for the solver will reject them", () => {
+    const withFolded = (tet10NonPositiveDetJ: number): Study => ({
+      ...study,
+      meshSettings: { preset: "medium", status: "complete", summary: { nodes: 1030, elements: 489, warnings: [], source: "wasm_gmsh", qualityMetrics: { elementType: "Tet10", elementCount: 489, metrics: {}, worstElements: [], flagged: { any: 1, tet10NonPositiveDetJ } } } as unknown as Study["meshSettings"]["summary"] }
+    });
+    expect(renderPanel("mesh", { study: withFolded(1) })).toMatch(/<p class="panel-warning" role="alert">.*?1 Tet10 element has det J ≤ 0 at a solver Gauss point: it is folded over, and the solver will reject it\. Generate the mesh at another element size\./);
+    expect(renderPanel("mesh", { study: withFolded(0) })).not.toContain("det J");
+  });
+
   test("offers to show the generated mesh only when a real volume mesh exists", () => {
     const meshed: Study = {
       ...study,

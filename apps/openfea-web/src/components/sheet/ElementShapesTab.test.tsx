@@ -1,11 +1,12 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { computeTetMeshQuality } from "@openfea/core";
-import type { MeshQualityMetrics, Study } from "@openfea/schema";
+import type { MeshQualityMetrics, StructuralResultSummary, Study } from "@openfea/schema";
 import { elementMeasures, elementsOfBar } from "../../elementShapes";
 import { openDocument } from "../../state/projectDocument";
-import { sampleProject } from "../../state/testSupport";
+import { resultSessionReducer } from "../../state/resultSession";
+import { computedResults, sampleProject } from "../../state/testSupport";
 import { createWorkspace, WorkspaceContext } from "../../state/workspace";
 import { ElementShapesTab } from "./ElementShapesTab";
 
@@ -17,14 +18,14 @@ const CONNECTIVITY = [0, 1, 2, 3, 4, 5, 6, 7, 1, 0, 2, 3];
 const QUALITY = computeTetMeshQuality({ coordinates: COORDINATES, connectivity: CONNECTIVITY, elementType: "Tet4" })!;
 const MODEL = { nodes: { coordinates: COORDINATES }, elementBlocks: [{ type: "Tet4", connectivity: CONNECTIVITY }] };
 
-async function show(qualityMetrics?: MeshQualityMetrics, { withMesh = true } = {}) {
+async function show(qualityMetrics?: MeshQualityMetrics, { withMesh = true, source = "wasm_gmsh" } = {}) {
   const { project, displayModel, study: bare } = await sampleProject();
-  const summary = { ...bare.meshSettings.summary, source: "wasm_gmsh", qualityMetrics, ...(withMesh ? { artifacts: { actualCoreModel: { model: MODEL } } } : {}) };
+  const summary = { ...bare.meshSettings.summary, source, qualityMetrics, ...(withMesh ? { artifacts: { actualCoreModel: { model: MODEL } } } : {}) };
   const study = { ...bare, meshSettings: { ...bare.meshSettings, summary } } as unknown as Study;
   const workspace = createWorkspace();
   workspace.store.update((state) => ({ ...state, document: openDocument({ ...project, studies: [study] }, displayModel) }));
   render(<WorkspaceContext value={workspace}><ElementShapesTab study={study} /></WorkspaceContext>);
-  return { marked: () => workspace.store.getState().viewer.markedElements, viewMode: () => workspace.select.viewMode(workspace.store.getState()) };
+  return { workspace, marked: () => workspace.store.getState().viewer.markedElements, viewMode: () => workspace.select.viewMode(workspace.store.getState()) };
 }
 
 const bars = () => within(screen.getByRole("group", { name: /elements in each step$/ })).getAllByRole<HTMLButtonElement>("button");
@@ -84,7 +85,21 @@ describe("the shapes of the elements", () => {
 
   test("warn when a Tet10 element has a det J that is not positive", async () => {
     await show({ ...QUALITY, elementType: "Tet10", flagged: { ...QUALITY.flagged, tet10NonPositiveDetJ: 3, tet10DetJRatio: 3 } });
-    expect(screen.getByText("3 Tet10 elements have det J ≤ 0 at a solver Gauss point.")).toBeTruthy();
+    expect(screen.getByText("3 Tet10 elements have det J ≤ 0 at a solver Gauss point: they are folded over, and the solver will reject them. Generate the mesh at another element size.")).toBeTruthy();
+    expect(document.body.textContent).not.toContain("do not stop a run");
+  });
+
+  test("without a mesh say how many poor elements the result has, and offer the run that makes the mesh", async () => {
+    const { workspace } = await show(undefined, { withMesh: false, source: "estimate" });
+    expect(screen.getByText(/has no mesh here yet/)).toBeTruthy();
+    expect(screen.queryByRole("button")).toBeNull();
+    const start = vi.spyOn(workspace.runs, "start").mockResolvedValue(undefined);
+    const bundle = computedResults("run-1");
+    const summary = { ...bundle.summary, solveRecord: { mesh: { flaggedElements: 3, elements: 1200 } } } as StructuralResultSummary;
+    act(() => workspace.store.update((state) => ({ ...state, results: resultSessionReducer({}, { type: "completed", studyId: state.document.activeStudyId!, runId: "run-1", bundle: { ...bundle, summary }, inputsSignature: "s", currentSignature: "s", elapsedMs: 1 }) })));
+    expect(screen.getByText(/^3 of the 1,200 elements behind this result are poorly shaped\./)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Run again" }));
+    expect(start).toHaveBeenCalled();
   });
 
   test("say what to do for a mesh that was not measured", async () => {
