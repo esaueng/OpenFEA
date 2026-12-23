@@ -1,11 +1,37 @@
 import { Line } from "@react-three/drei";
+import { useThree } from "@react-three/fiber";
+import { type ReactNode, useEffect } from "react";
 import * as THREE from "three";
+import { isPickClick } from "../selection";
 import { useSceneColors } from "../viewerContexts";
 
 const RIM = 0.01;
 
 /** A mark is only seen. The part behind it stays what a click picks. */
 export const ignoreRays = () => undefined;
+
+/** The marks of a load or support, which open it. What lies behind them is not picked. */
+export function MarkButton({ onOpen, children }: { onOpen: () => void; children: ReactNode }) {
+  const canvas = useThree((state) => state.gl.domElement);
+  const point = (cursor: string) => { canvas.style.cursor = cursor; };
+  useEffect(() => () => point(""), []);
+  return (
+    <group
+      onClick={(event) => {
+        if (!isPickClick(event.delta)) return;
+        event.stopPropagation();
+        onOpen();
+      }}
+      onPointerOver={(event) => {
+        event.stopPropagation();
+        point("pointer");
+      }}
+      onPointerOut={() => point("")}
+    >
+      {children}
+    </group>
+  );
+}
 
 interface MarkStyle {
   tone?: "load" | "text";

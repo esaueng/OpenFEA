@@ -3,7 +3,7 @@ import * as THREE from "three";
 import type { SampleModelKind } from "../../../modelSelection";
 import type { SolverSurfaceMesh } from "../../../projectFile";
 import type { StepFaceRegistry } from "../../../stepFaces";
-import { createBlockGeometry, createBracketGeometry, sampleFaceIds } from "../model/sampleGeometry";
+import { createBeamPayloadGeometry, createBlockGeometry, createBracketGeometry, sampleFaceIds } from "../model/sampleGeometry";
 
 /** The part as drawn, each triangle with its face, in display coordinates less the offset. */
 export interface PartFaces { tessellation: StepAttributionTessellation; offset: readonly [number, number, number] }
@@ -17,13 +17,28 @@ export function partFaces(kind: SampleModelKind, registry: StepFaceRegistry | nu
     };
   }
   if (kind === "blank") return null;
-  const geometry = kind === "bracket" ? createBracketGeometry() : createBlockGeometry(kind);
-  const positions = geometry.getAttribute("position").array;
-  const faceIds = [...sampleFaceIds(geometry)];
-  return {
-    tessellation: buildStepAttributionTessellation([{ positions, indices: geometry.index?.array ?? faceIds.flatMap((_, triangle) => [3 * triangle, 3 * triangle + 1, 3 * triangle + 2]), brepFaces: faceIds.map((_, triangle) => ({ first: triangle, last: triangle })) }], { unitScale: 1, faceIds }),
-    offset: [0, 0, 0]
-  };
+  const geometries = kind === "bracket" ? [createBracketGeometry()] : [createBlockGeometry(kind), ...(kind === "plate" ? [createBeamPayloadGeometry()] : [])];
+  const meshes = geometries.map((geometry) => {
+    const faceIds = sampleFaceIds(geometry);
+    return {
+      positions: geometry.getAttribute("position").array,
+      indices: geometry.index?.array ?? faceIds.flatMap((_, triangle) => [3 * triangle, 3 * triangle + 1, 3 * triangle + 2]),
+      brepFaces: faceIds.map((_, triangle) => ({ first: triangle, last: triangle }))
+    };
+  });
+  return { tessellation: buildStepAttributionTessellation(meshes, { unitScale: 1, faceIds: geometries.flatMap(sampleFaceIds) }), offset: [0, 0, 0] };
+}
+
+/** The given faces of the part, in display coordinates. Null when it has none of them. */
+export function faceTriangles({ tessellation: { positions, indices, triangleFaceIndex, faceIds, unitScale }, offset }: PartFaces, wanted: readonly string[]): THREE.BufferGeometry | null {
+  const isWanted = faceIds.map((faceId) => wanted.includes(faceId));
+  const corners: number[] = [];
+  triangleFaceIndex.forEach((face, triangle) => {
+    if (isWanted[face]) corners.push(...indices.subarray(3 * triangle, 3 * triangle + 3));
+  });
+  if (!corners.length) return null;
+  const vertices = Float32Array.from({ length: 3 * corners.length }, (_, index) => positions[3 * corners[Math.floor(index / 3)]! + index % 3]! * unitScale + offset[index % 3]!);
+  return new THREE.BufferGeometry().setAttribute("position", new THREE.BufferAttribute(vertices, 3));
 }
 
 /** A triangle of the solved surface and the way that leads out of the part there, in the coordinates of the surface. */
@@ -35,6 +50,8 @@ export interface RimEdge { from: number; to: number; out: THREE.Vector3 }
 export interface SolvedFaces {
   /** The triangles of the solved surface that came from a face of the part. None for a face the surface does not hold. */
   facetsOf: (faceId: string) => readonly Facet[];
+  /** The face a triangle of the solved surface came from. */
+  faceOf: (triangle: number) => string | undefined;
   /** The given point of a face, or the nearest free one where the part covers it. In display coordinates. */
   freePoint: (faceId: string, point: readonly [number, number, number], room: number) => [number, number, number];
 }
@@ -50,14 +67,15 @@ export function solvedFaces({ nodes, triangles }: Pick<SolverSurfaceMesh, "nodes
   const facets = triangles.map((triangle): Facet => ({ triangle, middle: shapeOf(triangle).getMidpoint(new THREE.Vector3()), out: shape.getNormal(new THREE.Vector3()) }));
   const known = new Map<string, readonly Facet[]>();
 
+  const point = new THREE.Vector3();
+  const normal = new THREE.Vector3();
+  const onPart = ({ middle }: Facet) => point.copy(middle).applyMatrix4(surfaceToPart);
+  const faceAtFacet = (facet: Facet) => faceAt({ point: onPart(facet).toArray(), normal: normal.copy(facet.out).transformDirection(surfaceToPart).toArray() });
   const facetsOf = (faceId: string) => {
     const found = known.get(faceId);
     if (found) return found;
     const bounds = faceBounds(tessellation, faceId);
-    const point = new THREE.Vector3();
-    const normal = new THREE.Vector3();
-    const facetsOfFace = facets.filter(({ middle, out }) => bounds.containsPoint(point.copy(middle).applyMatrix4(surfaceToPart))
-      && faceAt({ point: point.toArray(), normal: normal.copy(out).transformDirection(surfaceToPart).toArray() }) === faceId);
+    const facetsOfFace = facets.filter((facet) => bounds.containsPoint(onPart(facet)) && faceAtFacet(facet) === faceId);
     known.set(faceId, facetsOfFace);
     return facetsOfFace;
   };
@@ -73,7 +91,7 @@ export function solvedFaces({ nodes, triangles }: Pick<SolverSurfaceMesh, "nodes
     const { middle } = byDistance.find(({ middle }) => rim.every((corner) => corner.distanceTo(middle) > free)) ?? byDistance[0]!;
     return middle.clone().applyMatrix4(surfaceToDisplay).toArray();
   };
-  return { facetsOf, freePoint };
+  return { facetsOf, faceOf: (triangle) => faceAtFacet(facets[triangle]!), freePoint };
 }
 
 function faceBounds({ positions, indices, triangleFaceIndex, faceIds, unitScale }: StepAttributionTessellation, faceId: string): THREE.Box3 {

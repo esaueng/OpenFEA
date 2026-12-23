@@ -25,8 +25,8 @@ export interface TestScene {
   render(element: ReactNode): Promise<void>;
   /** Runs one frame, with every `useFrame` callback. */
   frame(): Promise<void>;
-  /** Clicks where the camera sees a point of the scene. */
-  click(point: THREE.Vector3, modifiers?: { ctrlKey?: boolean }): Promise<void>;
+  /** Clicks where the camera sees a point of the scene, with button 2 for a right click. */
+  click(point: THREE.Vector3, modifiers?: { ctrlKey?: boolean; button?: 2 }): Promise<void>;
   unmount(): Promise<void>;
 }
 
@@ -82,7 +82,7 @@ export async function mountScene(element: ReactNode, size = { width: 1200, heigh
       state.camera.updateMatrixWorld();
       const { x, y } = point.clone().project(state.camera);
       const at = { offsetX: ((x + 1) / 2) * size.width, offsetY: ((1 - y) / 2) * size.height };
-      for (const type of ["pointerdown", "pointerup", "click"]) target.dispatchEvent(Object.assign(new Event(type), at, { clientX: at.offsetX, clientY: at.offsetY, ...modifiers }));
+      for (const type of ["pointerdown", "pointerup", modifiers?.button === 2 ? "contextmenu" : "click"]) target.dispatchEvent(Object.assign(new Event(type), at, { clientX: at.offsetX, clientY: at.offsetY, ...modifiers }));
     }),
     unmount: () => act(async () => root.unmount())
   };

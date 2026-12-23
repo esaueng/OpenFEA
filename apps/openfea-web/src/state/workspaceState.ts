@@ -16,7 +16,7 @@ import type { DeformationScaleMode } from "../resultDeformation";
 import { compatibleResultModeForSummary, openingResultFrameIndex } from "../resultFields";
 import type { PreparedPlaybackFrameCache } from "../resultPlaybackCache";
 import { availableStressComponents, resultProbeTopologySignature, type ResultProbePin } from "../resultSelection";
-import { DEFAULT_SECTION_PLANE, type PayloadObjectSelection, type PrintLayerOrientation, type ProjectionMode, type ResultMode, type SectionPlaneState, type StressComponent, type ThemeMode, type ViewMode } from "../workspaceViewTypes";
+import { DEFAULT_SECTION_PLANE, type FaceCardPlace, type PayloadObjectSelection, type PrintLayerOrientation, type ProjectionMode, type ResultMode, type SectionPlaneState, type StressComponent, type ThemeMode, type ViewMode } from "../workspaceViewTypes";
 import { activeStudy, EMPTY_DOCUMENT, studyById, type DocumentState } from "./projectDocument";
 import type { NewEntry } from "./openEdits";
 import type { EntryKind } from "./outline";
@@ -38,6 +38,8 @@ export interface NavigationState {
 export interface SelectionState extends WorkingFaceSelection {
   loadPoint: [number, number, number] | null;
   payloadObject: PayloadObjectSelection | null;
+  /** Where the card of the picked faces is open. Every other change of the selection or of the project closes it. */
+  card: FaceCardPlace | null;
 }
 
 export interface DraftState {
@@ -227,7 +229,7 @@ export interface WorkspaceState {
 
 /** What the form for a new load starts with. */
 export const NEW_LOAD: Pick<DraftState, "loadType" | "loadValue" | "loadDirection" | "loadAdded"> = { loadType: "force", loadValue: 500, loadDirection: "-Z", loadAdded: false };
-export const EMPTY_SELECTION: SelectionState = { primaryFaceId: null, extraRefs: [], namedSelectionId: null, loadPoint: null, payloadObject: null };
+export const EMPTY_SELECTION: SelectionState = { primaryFaceId: null, extraRefs: [], namedSelectionId: null, loadPoint: null, payloadObject: null, card: null };
 export const IDLE_RUN: RunState = { active: null, progress: 0, phase: "", timing: null, failure: null, leftOut: null };
 export const IDLE_MESH: MeshState = { active: null, failure: null, convergence: null };
 
@@ -453,12 +455,12 @@ function settleSelection(previous: WorkspaceState, state: WorkspaceState, study:
   const { activeStep } = state.navigation;
   // A bearing load acts on its hole as a whole. Half of one, left behind by an Add, would be refused in the form.
   const wholeHole = activeStep === "loads" && LOAD_DEFINITIONS[state.drafts.loadType].acrossCylinder;
-  // An Add used the additional faces, and another step starts its own list. The rest of a hole goes once the type changes.
-  const listSpent = (activeStep !== previous.navigation.activeStep && !state.navigation.openEntry)
-    || (!wholeHole && study?.id === previousStudy?.id && entryCount(study) > entryCount(previousStudy))
+  // An Add used the additional faces. The rest of a hole goes once the type changes.
+  const listSpent = (!wholeHole && study?.id === previousStudy?.id && entryCount(study) > entryCount(previousStudy))
     || (!wholeHole && LOAD_DEFINITIONS[previous.drafts.loadType].acrossCylinder && study !== null && carriesBearingLoad(study, selection));
   if (listSpent && (selection.extraRefs.length || selection.namedSelectionId)) selection = { ...selection, extraRefs: [], namedSelectionId: null };
   if (state.drafts.loadType !== "gravity" && selection.payloadObject) selection = { ...selection, payloadObject: null };
+  if (state.document.project !== previous.document.project && selection.card) selection = { ...selection, card: null };
   return selection === state.selection ? state : { ...state, selection };
 }
 

@@ -4,7 +4,8 @@ import { type BracketGeometryDescriptor, bracketSolidVolumeMm3 } from "@openfea/
 import { BRACKET_DISPLAY, BRACKET_DISPLAY_FACES, bracketDisplayPoint, bracketFaceIdAt } from "../../../bracketDisplayGeometry";
 import { BRACKET_CORE_CLOUD_GEOMETRY } from "../../../bracketGeometryMigration";
 import { BLOCK_SAMPLE_BOXES, BLOCK_SAMPLE_FACES } from "../../../blockSampleGeometry";
-import { createBeamPayloadGeometry, createBlockGeometry, createBracketGeometry, sampleFaceGeometry, sampleFaceIds } from "./sampleGeometry";
+import { faceTriangles, partFaces } from "../results/solvedFaces";
+import { createBeamPayloadGeometry, createBlockGeometry, createBracketGeometry, sampleFaceIds } from "./sampleGeometry";
 
 const { descriptor } = BRACKET_CORE_CLOUD_GEOMETRY;
 const solidVolumeMm3 = bracketSolidVolumeMm3(descriptor as unknown as BracketGeometryDescriptor);
@@ -79,11 +80,12 @@ describe("sample faces", () => {
   test("cover the bracket, each with the area it is listed with", () => {
     const geometry = createBracketGeometry();
     expect(new Set(sampleFaceIds(geometry))).toEqual(new Set(BRACKET_DISPLAY_FACES.map((face) => face.id)));
+    const part = partFaces("bracket", null)!;
     for (const face of BRACKET_DISPLAY_FACES) {
       // The holes are drawn with 64 sides.
-      expect(area(sampleFaceGeometry(geometry, face.id)!) / BRACKET_DISPLAY.unitsPerMm ** 2 / face.area!, face.id).toBeCloseTo(1, 2);
+      expect(area(faceTriangles(part, [face.id])!) / BRACKET_DISPLAY.unitsPerMm ** 2 / face.area!, face.id).toBeCloseTo(1, 2);
     }
-    expect(sampleFaceGeometry(geometry, "face-elsewhere")).toBeNull();
+    expect(faceTriangles(part, ["face-elsewhere"])).toBeNull();
   });
 
   test.each(["plate", "cantilever", "column"] as const)("cover the %s bar, one side each", (sample) => {
@@ -91,7 +93,8 @@ describe("sample faces", () => {
     const { size: [x, y, z] } = BLOCK_SAMPLE_BOXES[sample];
     const sides = BLOCK_SAMPLE_FACES[sample].filter((face) => sample !== "plate" || face.id !== "face-load-top");
     expect(new Set(sampleFaceIds(geometry))).toEqual(new Set(sides.map((face) => face.id)));
-    const total = sides.reduce((sum, face) => sum + area(sampleFaceGeometry(geometry, face.id)!), 0);
+    const part = partFaces(sample, null)!;
+    const total = sides.reduce((sum, face) => sum + area(faceTriangles(part, [face.id])!), 0);
     expect(total).toBeCloseTo(2 * (x * y + y * z + z * x), 5);
   });
 

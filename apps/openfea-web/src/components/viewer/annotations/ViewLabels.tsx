@@ -2,6 +2,7 @@ import { addAfterEffect, useFrame, useThree } from "@react-three/fiber";
 import { Fragment, type RefObject, useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { convexOutline, isRunOver, layoutLabels, type ScreenBox, type ScreenPoint } from "../../../calloutLabelLayout";
+import type { EntryKind } from "../../../state/outline";
 import { type Store, useStore } from "../../../state/store";
 import type { ThemeMode } from "../../../workspaceViewTypes";
 import { orbitTurn, type OrbitTurn, type ViewerOrbitControls } from "../camera/cameraPoses";
@@ -127,8 +128,7 @@ export function ViewLabelTracker({ store, compact, playing, interacting, reduced
 /** What stands over the canvas in the viewer, apart from notes that cover all of it. */
 function obstaclesIn(shell: HTMLElement, canvas: DOMRect): ScreenBox[] {
   return [...shell.children].flatMap((element) => {
-    // The list of faces for the keyboard is transparent until it has the focus.
-    if (element.classList.contains("view-labels") || element.querySelector("canvas") || getComputedStyle(element).opacity === "0") return [];
+    if (element.classList.contains("view-labels") || element.querySelector("canvas")) return [];
     const { left, top, width, height } = element.getBoundingClientRect();
     return width * height > 0 && width * height < canvas.width * canvas.height / 2
       ? [{ x: left - canvas.left, y: top - canvas.top, width, height }]
@@ -136,7 +136,13 @@ function obstaclesIn(shell: HTMLElement, canvas: DOMRect): ScreenBox[] {
   });
 }
 
-export function ViewLabels({ store, themeMode }: { store: Store<LabelView>; themeMode: ThemeMode }) {
+/** The load or support a label belongs to. */
+function entryOf(labelId: string): { kind: EntryKind; id: string } | null {
+  const [, kind, id] = /^(load|support):(.+)$/.exec(labelId) ?? [];
+  return kind && id ? { kind: kind as EntryKind, id } : null;
+}
+
+export function ViewLabels({ store, themeMode, onOpenEntry }: { store: Store<LabelView>; themeMode: ThemeMode; onOpenEntry: (kind: EntryKind, id: string) => void }) {
   const { frame, labels, turnTo } = useStore(store, (view) => view);
   // A label that was pressed stays a button while it has the focus, also when it is in sight again.
   const [pressed, setPressed] = useState<string | null>(null);
@@ -163,15 +169,21 @@ export function ViewLabels({ store, themeMode }: { store: Store<LabelView>; them
         const text = labelRuns(label, behind).map((run) => (
           <Fragment key={run.part}>{" "}<span className={`view-label-${run.part}`} style={run.part === "name" ? { color: labelColor(label, colors) } : undefined}>{run.text}</span></Fragment>
         ));
-        if (!behind && pressed !== id) return <span key={id} className="view-label" style={box} title={title}>{text}</span>;
+        const entry = entryOf(id);
+        if (!entry && !behind && pressed !== id) return <span key={id} className="view-label" style={box} title={title}>{text}</span>;
+        const full = title ?? labelTitle(label);
         return (
           <button
             key={id}
             type="button"
             className="view-label"
             style={box}
-            title={behind ? `${title ?? labelTitle(label)}. It is on the far side: press to turn the part to it` : title}
-            onClick={() => { setPressed(id); turnTo?.(id); }}
+            title={entry ? `Open ${full}` : behind ? `${full}. It is on the far side: press to turn the part to it` : title}
+            onClick={() => {
+              if (entry) return onOpenEntry(entry.kind, entry.id);
+              setPressed(id);
+              turnTo?.(id);
+            }}
             onBlur={() => setPressed(null)}
           >
             {text}

@@ -18,7 +18,7 @@ type Props = ComponentProps<typeof CadViewer>;
 const noop = () => {};
 const props: Props = {
   displayModel: bracketDisplayModel, activeStep: "model", selectedFaceId: null, payloadObjectSelectionMode: false, selectedPayloadObject: null,
-  onViewerMiss: noop, onSelectFace: noop, viewMode: "model", resultMode: "stress", showDeformed: false, resultPlaybackPlaying: false, showDimensions: false,
+  onViewerMiss: noop, onSelectFace: noop, onOpenEntry: noop, viewMode: "model", resultMode: "stress", showDeformed: false, resultPlaybackPlaying: false, showDimensions: false,
   sectionPlane: { enabled: false, axis: "x", offset: 0.5, flipped: false }, stressExaggeration: 1, resultFields: [], unitSystem: "SI", themeMode: "dark",
   fitSignal: 0, viewAxis: null, viewAxisSignal: 0, loadMarkers: [], supportMarkers: [], printLayerOrientation: null
 };

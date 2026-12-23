@@ -13,6 +13,7 @@
 //   `selectionRef` + `selectionRefs`.
 import type { Object3D } from "three";
 import type { StepFaceRegistry } from "../../stepFaces";
+import type { FaceCardPlace } from "../../workspaceViewTypes";
 
 /** Pointer travel (CSS px) above which a click is an orbit/pan drag, not a pick (2026-09 review D26). */
 export const VIEWER_CLICK_DRAG_THRESHOLD_PX = 4;
@@ -22,8 +23,14 @@ export function isPickClick(delta: number): boolean {
   return delta <= VIEWER_CLICK_DRAG_THRESHOLD_PX;
 }
 
-/** `replace` sets the primary face; `toggle` adds or removes a face from the working selection. */
-export type PickIntent = "replace" | "toggle";
+/** `replace` picks the face alone; `toggle` adds it to the picked faces or takes it out; `keep` acts on the faces that are picked. */
+export type PickIntent = "replace" | "toggle" | "keep";
+
+/** How a face was picked, and where its card opens, if it gets one. */
+export interface FacePick {
+  intent: PickIntent;
+  card?: FaceCardPlace | null;
+}
 
 export type PickModifiers = { ctrlKey?: boolean; metaKey?: boolean };
 
@@ -148,9 +155,8 @@ export type FacePickResult = { selection: WorkingFaceSelection; outcome: FacePic
 /**
  * Apply one viewer (or keyboard face-button) pick.
  *
- * - `replace` makes the face the primary pick. Additional faces stay checked,
- *   so a face can be chosen in the viewer after ticking extras in the panel
- *   (the existing checklist workflow); the face itself leaves the extras.
+ * - `replace` picks the face alone. Only faces ticked in the panel before the
+ *   first pick stay; the face itself leaves them.
  * - `toggle` (Ctrl/Cmd-click) adds the face when it is not selected and removes
  *   it when it is. With no primary face it becomes the primary. Removing the
  *   primary promotes the first additional face. A face without a per-face
@@ -158,8 +164,9 @@ export type FacePickResult = { selection: WorkingFaceSelection; outcome: FacePic
  */
 export function applyFacePick(state: WorkingFaceSelection, faceId: string, intent: PickIntent, lookup: FaceSelectionLookup): FacePickResult {
   const ref = lookup.refForFace(faceId);
+  if (intent === "keep") return { selection: state, outcome: "unchanged" };
   if (intent === "replace") {
-    const extraRefs = ref ? state.extraRefs.filter((candidate) => candidate !== ref) : state.extraRefs;
+    const extraRefs = state.primaryFaceId ? [] : state.extraRefs.filter((candidate) => candidate !== ref);
     if (state.primaryFaceId === faceId && extraRefs.length === state.extraRefs.length) {
       return { selection: state, outcome: "unchanged" };
     }

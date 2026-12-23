@@ -10,6 +10,9 @@ export const StressComponentContext = createContext<StressComponent>("von_mises"
    ground measured about 1.7:1 in light mode, and the report's boundary figure inherits it. */
 export const SceneThemeContext = createContext<ThemeMode>("dark");
 
+/** Whether the solid is drawn, or only there for picks on what stands for it. */
+export const SolidShownContext = createContext(true);
+
 export function useSceneColors() {
   return SCENE_COLORS[useContext(SceneThemeContext)];
 }

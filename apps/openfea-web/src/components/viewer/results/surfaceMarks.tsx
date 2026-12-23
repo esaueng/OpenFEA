@@ -6,7 +6,7 @@ import * as THREE from "three";
 import type { SolverSurfaceMesh } from "../../../projectFile";
 import type { ViewerSupportMarker } from "../../../workspaceViewTypes";
 import { SectionCulled } from "../../sectionView";
-import { ignoreRays } from "../annotations/marks";
+import { ignoreRays, MarkButton } from "../annotations/marks";
 import { LabelPlace } from "../annotations/sceneLabels";
 import { useSceneColors } from "../viewerContexts";
 import type { ResultSurfaceMesh } from "./ResultSurfaceMesh";
@@ -72,7 +72,7 @@ const HERE: [number, number, number] = [0, 0, 0];
 interface RimPoint { from: number; to: number; share: number; offset: THREE.Vector3 }
 
 /** Hatching along the rim of the faces a support holds. The faces stay free, for the result on them. Drawn in the coordinates of the surface. */
-export function HeldRim({ marker, faces, solved, surface, surfaceMesh, displayToSurface, scale, compact }: {
+export function HeldRim({ marker, faces, solved, surface, surfaceMesh, displayToSurface, scale, compact, onOpen }: {
   marker: ViewerSupportMarker;
   faces: readonly DisplayFace[];
   /** Null while the faces of the part are not known: then there is only the label. */
@@ -83,21 +83,25 @@ export function HeldRim({ marker, faces, solved, surface, surfaceMesh, displayTo
   scale: number;
   /** The view is small: fewer and thinner ticks, or they would cover a small face. */
   compact: boolean;
+  onOpen: () => void;
 }) {
   const { ground, text } = useSceneColors();
   const lines = useRef<Array<ComponentRef<typeof Line> | null>>([]);
   const ends = useRef<THREE.Group>(null);
-  const { hatching, labelled, fallback } = useMemo(() => {
+  const { hatching, band, labelled, fallback } = useMemo(() => {
     const held = faces.filter(({ id }) => marker.faceIds.includes(id));
     const marks = solved ? held.map((face) => rimMarks(surfaceMesh, solved, face, displayToSurface, scale, compact ? 2 : 1)) : [];
     const ticks = marks.flatMap((mark) => mark.ticks);
     return {
       hatching: marks.flatMap((mark) => mark.hatching),
+      band: marks.flatMap((mark) => mark.band),
       labelled: ticks.filter((_, index) => index % Math.ceil(ticks.length / LABEL_ENDS) === 0),
       fallback: held[0] && new THREE.Vector3(...held[0].center).applyMatrix4(displayToSurface)
     };
   }, [compact, displayToSurface, faces, marker.faceIds, scale, solved, surfaceMesh]);
   const rest = useMemo(() => hatching.map((point) => placeOf(point, surfaceMesh)), [hatching, surfaceMesh]);
+  /** What a click on the hatching hits. */
+  const target = useMemo(() => new THREE.BufferGeometry().setFromPoints(band.map((point) => placeOf(point, surfaceMesh))), [band, surfaceMesh]);
 
   const follow = useMemo(() => {
     const vertexOf = new Uint32Array(surfaceMesh.nodes.length);
@@ -114,9 +118,11 @@ export function HeldRim({ marker, faces, solved, surface, surfaceMesh, displayTo
         data.needsUpdate = true;
         line.geometry.boundingBox = null;
       }
+      target.setFromPoints(band.map((point) => placeOf(point, surfaceMesh, shift)));
+      [target.boundingBox, target.boundingSphere] = [null, null];
       labelled.forEach((point, index) => ends.current!.children[index]!.position.copy(placeOf(point, surfaceMesh, shift)));
     };
-  }, [hatching, labelled, surfaceMesh]);
+  }, [band, hatching, labelled, surfaceMesh, target]);
   useDrawnShape(surface, follow);
 
   const label = { id: `support:${marker.id}`, name: marker.displayLabel };
@@ -126,6 +132,11 @@ export function HeldRim({ marker, faces, solved, surface, surfaceMesh, displayTo
       {[{ color: ground, lineWidth: compact ? 2 : 3.5 }, { color: text, lineWidth: compact ? 1 : 1.5 }].map((style, index) => (
         <Line key={index} ref={(line) => { lines.current[index] = line; }} segments points={rest} {...style} transparent depthWrite={false} renderOrder={20 + index} frustumCulled={false} raycast={ignoreRays} />
       ))}
+      <MarkButton onOpen={onOpen}>
+        <mesh visible={false} geometry={target}>
+          <meshBasicMaterial side={THREE.DoubleSide} />
+        </mesh>
+      </MarkButton>
       <group ref={ends}>
         {labelled.map((point, index) => (
           <group key={index} position={placeOf(point, surfaceMesh).toArray()}>
@@ -147,12 +158,13 @@ function placeOf({ from, to, share, offset }: RimPoint, { nodes }: SolverSurface
   return start.lerp(end, share).add(offset);
 }
 
-/** The rim as pairs of line ends: its edges, and ticks that slant away from the part. */
-function rimMarks(surfaceMesh: SolverSurfaceMesh, solved: SolvedFaces, face: DisplayFace, displayToSurface: THREE.Matrix4, scale: number, apart: number): { hatching: RimPoint[]; ticks: RimPoint[] } {
+/** The rim as pairs of line ends: its edges, and ticks that slant away from the part. The band is what the ticks stand on, as triangles. */
+function rimMarks(surfaceMesh: SolverSurfaceMesh, solved: SolvedFaces, face: DisplayFace, displayToSurface: THREE.Matrix4, scale: number, apart: number): { hatching: RimPoint[]; ticks: RimPoint[]; band: RimPoint[] } {
   const unit = displayToSurface.getMaxScaleOnAxis();
   const tick = Math.min(TICK_LENGTH * scale, face.interiorSurface && face.surfaceRadius ? face.surfaceRadius * 0.4 : Infinity) * unit;
   const hatching: RimPoint[] = [];
   const ticks: RimPoint[] = [];
+  const band: RimPoint[] = [];
   for (const run of faceRim(solved.facetsOf(face.id))) {
     const edges = run.map((edge) => {
       const along = new THREE.Vector3(...surfaceMesh.nodes[edge.to]!).sub(new THREE.Vector3(...surfaceMesh.nodes[edge.from]!));
@@ -163,14 +175,17 @@ function rimMarks(surfaceMesh: SolverSurfaceMesh, solved: SolvedFaces, face: Dis
     let next = spacing / 2;
     for (const { from, to, out, length, along } of edges) {
       const lift = out.clone().multiplyScalar(LIFT * scale * unit);
-      hatching.push({ from, to, share: 0, offset: lift }, { from, to, share: 1, offset: lift });
+      const [start, end] = [{ from, to, share: 0, offset: lift }, { from, to, share: 1, offset: lift }];
+      const reach = lift.clone().addScaledVector(out, tick * 0.8);
+      hatching.push(start, end);
+      band.push(start, end, { ...end, offset: reach }, start, { ...end, offset: reach }, { ...start, offset: reach });
       for (; next <= length; next += spacing) {
         const foot = { from, to, share: next / length, offset: lift };
         ticks.push(foot);
-        hatching.push(foot, { ...foot, offset: lift.clone().addScaledVector(out, tick * 0.8).addScaledVector(along, -tick * 0.6) });
+        hatching.push(foot, { ...foot, offset: reach.clone().addScaledVector(along, -tick * 0.6) });
       }
       next -= length;
     }
   }
-  return { hatching, ticks };
+  return { hatching, ticks, band };
 }

@@ -40,6 +40,7 @@ export function loadGlyphSurfacePoint(marker: ViewerLoadMarker, face: DisplayFac
 }
 
 const ARROW_LENGTH = 0.54;
+const ARROW_TARGET = 0.09;
 
 /**
  * The arrow of a bearing load, and the direction that leads out of the part
@@ -152,7 +153,7 @@ function ArrowGlyph({ start, end, edited = false, scale }: { start: THREE.Vector
   const midpoint = start.clone().add(shaftEnd).multiplyScalar(0.5);
   const quaternion = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), unitDirection);
   const coneCenter = end.clone().addScaledVector(unitDirection, -headLength * 0.5);
-  return [{ grow: 0, color: colors.load, side: THREE.FrontSide }, { grow: 0.012 * scale, color: colors.ground, side: THREE.BackSide }].map(({ grow, color, side }) => (
+  const drawn = [{ grow: 0, color: colors.load, side: THREE.FrontSide }, { grow: 0.012 * scale, color: colors.ground, side: THREE.BackSide }].map(({ grow, color, side }) => (
     <group key={side}>
       <mesh position={midpoint.toArray()} quaternion={quaternion}>
         <cylinderGeometry args={[shaftRadius + grow, shaftRadius + grow, shaftLength + 2 * grow, 16]} />
@@ -164,4 +165,13 @@ function ArrowGlyph({ start, end, edited = false, scale }: { start: THREE.Vector
       </mesh>
     </group>
   ));
+  return (
+    <>
+      {drawn}
+      {/* The shaft alone is too thin to hit. */}
+      <mesh position={start.clone().lerp(end, 0.5).toArray()} quaternion={quaternion} visible={false}>
+        <cylinderGeometry args={[ARROW_TARGET * scale, ARROW_TARGET * scale, start.distanceTo(end), 8]} />
+      </mesh>
+    </>
+  );
 }

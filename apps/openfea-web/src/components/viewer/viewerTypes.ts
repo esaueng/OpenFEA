@@ -9,13 +9,14 @@ import type { PackedPreparedPlaybackCache } from "../../resultPlaybackCache";
 import type { ResultProbeAnchor, ResultProbePin } from "../../resultSelection";
 import type { SnapResult } from "../../snapping/types";
 import type { UnitSystem } from "../../unitDisplay";
-import type { PayloadObjectSelection, PrintLayerOrientation, ProjectionMode, ResultMode, ResultPlaybackFrameController, SectionPlaneState, StressComponent, ThemeMode, ViewerLoadMarker, ViewerSupportMarker, ViewMode } from "../../workspaceViewTypes";
+import type { FaceCardPlace, PayloadObjectSelection, PrintLayerOrientation, ProjectionMode, ResultMode, ResultPlaybackFrameController, SectionPlaneState, StressComponent, ThemeMode, ViewerLoadMarker, ViewerSupportMarker, ViewMode } from "../../workspaceViewTypes";
 import type { ResultColorScaleControl } from "../../state/colorScale";
+import type { EntryKind } from "../../state/outline";
 import type { StepId } from "../../state/steps";
 import type { LegendScaleActions } from "./legend/LegendScaleControls";
 import type { SafetyFactorLegendBasis } from "./legend/legendMath";
 import type { ResultVolumeField } from "./results/volumeSection";
-import type { PickIntent } from "./selection";
+import type { FacePick } from "./selection";
 
 export interface CadViewerProps extends Partial<LegendScaleActions> {
   displayModel: DisplayModel;
@@ -32,8 +33,11 @@ export interface CadViewerProps extends Partial<LegendScaleActions> {
   /** STEP body (`step-object-<n>`) to highlight, e.g. while its material row is hovered. */
   highlightedBodyId?: string | null;
   onViewerMiss: () => void;
-  /** `pick.intent` is `toggle` for Ctrl/Cmd-click (add or remove the face) and `replace` for a plain pick. */
-  onSelectFace: (face: DisplayFace, point?: [number, number, number], payloadObject?: PayloadObjectSelection, pick?: { intent: PickIntent }) => void;
+  onSelectFace: (face: DisplayFace, point?: [number, number, number], payloadObject?: PayloadObjectSelection, pick?: FacePick) => void;
+  /** What can be done with the picked faces, and where. */
+  faceCard?: FaceCardPlace | null;
+  /** Opens the row of a load or support. */
+  onOpenEntry: (kind: EntryKind, id: string) => void;
   viewMode: ViewMode;
   resultsEligible?: boolean;
   resultMode: ResultMode;
@@ -100,11 +104,13 @@ export interface CadViewerProps extends Partial<LegendScaleActions> {
   onViewReady?: (viewMode: ViewMode) => void;
 }
 
-export type ModelSelectionHit = { face: DisplayFace; point: [number, number, number]; payloadObject?: PayloadObjectSelection; snapResult?: SnapResult | null };
+/** `at` is where the face was hit; `point` may have snapped to a place near it. */
+export type ModelSelectionHit = { face: DisplayFace; point: [number, number, number]; at: [number, number, number]; payloadObject?: PayloadObjectSelection; snapResult?: SnapResult | null };
 export type ModelPickHandlers = {
   onPointerMove?: (event: ThreeEvent<PointerEvent>) => void;
   onPointerOut?: () => void;
   onClick?: (event: ThreeEvent<MouseEvent>) => void;
+  onContextMenu?: (event: ThreeEvent<MouseEvent>) => void;
 };
 
 /** A face that carries a support or load (2026-09 review F2). */

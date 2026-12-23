@@ -6,7 +6,7 @@ import { queryHoveredEntity } from "./geometryQuery";
 import { generateSnapCandidates } from "./snapGenerator";
 import { getSnapSuggestion, smoothSnapPoint } from "./snapController";
 import { selectBestSnapCandidate } from "./snapScoring";
-import { SNAP_INDICATOR, SNAP_PREVIEW_ARROW, isSnapOverlayObject, snapConstructionGuides, snapMeasurementGuides, snapMeasurementRuler, snapOverlayUserData } from "./Visualization";
+import { SNAP_INDICATOR, SNAP_PREVIEW_ARROW, snapConstructionGuides, snapMeasurementGuides, snapMeasurementRuler } from "./Visualization";
 import type { CursorRay, HoveredEntity, SnapCandidate } from "./types";
 
 function rayToward(point: [number, number, number]): CursorRay {
@@ -200,19 +200,6 @@ describe("snap visualization guides", () => {
     expect(ray.intersectObject(mark)).toHaveLength(1);
     mark.raycast = ignoreRays;
     expect(ray.intersectObject(mark)).toHaveLength(0);
-  });
-
-  test("marks snap overlay descendants for placement click fallback", () => {
-    const root = new THREE.Group();
-    const child = new THREE.Mesh(new THREE.SphereGeometry(1));
-    const unrelated = new THREE.Group();
-    root.userData = snapOverlayUserData();
-    root.add(child);
-
-    expect(isSnapOverlayObject(child)).toBe(true);
-    expect(isSnapOverlayObject(root)).toBe(true);
-    expect(isSnapOverlayObject(unrelated)).toBe(false);
-    expect(isSnapOverlayObject(null)).toBe(false);
   });
 
   test("keeps the cursor placement marker visually compact", () => {

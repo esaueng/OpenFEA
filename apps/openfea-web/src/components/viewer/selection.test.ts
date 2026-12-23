@@ -18,6 +18,7 @@ import {
   VIEWER_CLICK_DRAG_THRESHOLD_PX,
   workingSelectionFaceIds,
   type FaceSelectionLookup,
+  type PickIntent,
   type StepPickApi,
   type WorkingFaceSelection
 } from "./selection";
@@ -29,7 +30,7 @@ const lookup: FaceSelectionLookup = {
   faceIdsForRef: (ref) => (ref === "group" ? ["A", "B"] : ref.startsWith("sel-") ? [ref.slice(4)] : [])
 };
 
-function pick(state: WorkingFaceSelection, faceId: string, intent: "replace" | "toggle") {
+function pick(state: WorkingFaceSelection, faceId: string, intent: PickIntent) {
   return applyFacePick(state, faceId, intent, lookup);
 }
 
@@ -159,16 +160,18 @@ describe("working face selection", () => {
     expect(pick(state, "P", "replace").selection.primaryFaceId).toBe("P");
   });
 
-  test("a plain pick moves the primary face and keeps the checked additional faces (checklist-first workflow)", () => {
+  test("a plain pick picks the face alone; faces ticked before the first pick stay with it", () => {
     const state: WorkingFaceSelection = { primaryFaceId: "A", extraRefs: ["sel-B", "sel-C"], namedSelectionId: null };
-    const result = pick(state, "B", "replace");
-    expect(result.outcome).toBe("primary");
-    expect(result.selection).toEqual({ primaryFaceId: "B", extraRefs: ["sel-C"], namedSelectionId: null });
+    expect(pick(state, "B", "replace")).toEqual({ selection: { primaryFaceId: "B", extraRefs: [], namedSelectionId: null }, outcome: "primary" });
+    expect(pick({ ...state, primaryFaceId: null }, "B", "replace").selection).toEqual({ primaryFaceId: "B", extraRefs: ["sel-C"], namedSelectionId: null });
+    expect(pick(state, "B", "keep")).toEqual({ selection: state, outcome: "unchanged" });
   });
 
-  test("any change unbinds a reused named selection; re-picking the same primary does not", () => {
+  test("any change unbinds a reused named selection; re-picking its only face does not", () => {
     const bound: WorkingFaceSelection = { primaryFaceId: "A", extraRefs: ["sel-B"], namedSelectionId: "group" };
-    expect(pick(bound, "A", "replace")).toEqual({ selection: bound, outcome: "unchanged" });
+    const boundToOne: WorkingFaceSelection = { ...bound, extraRefs: [] };
+    expect(pick(boundToOne, "A", "replace")).toEqual({ selection: boundToOne, outcome: "unchanged" });
+    expect(pick(bound, "A", "replace").selection).toEqual({ primaryFaceId: "A", extraRefs: [], namedSelectionId: null });
     expect(pick(bound, "C", "toggle").selection.namedSelectionId).toBeNull();
     expect(pick(bound, "C", "replace").selection.namedSelectionId).toBeNull();
     expect(toggleAdditionalRef(bound, "sel-D").namedSelectionId).toBeNull();

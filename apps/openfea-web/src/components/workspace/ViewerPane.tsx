@@ -109,6 +109,7 @@ function viewerHandlers({ viewer, selection, playback, exports }: Workspace) {
   return {
     onViewerMiss: selection.clearPicks,
     onSelectFace: selection.pickFace,
+    onOpenEntry: selection.openEntry,
     onAddResultProbe: viewer.addProbe,
     onFitView: viewer.fitDefaultView,
     onToggleDimensions: viewer.toggleDimensions,

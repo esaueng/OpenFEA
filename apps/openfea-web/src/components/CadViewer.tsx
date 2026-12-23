@@ -24,16 +24,15 @@ import { VIEWER_COMPACT_QUERY, VIEWER_GIZMO_ALIGNMENT, VIEWER_GIZMO_COMPACT_MARG
 import { legendDeformationLabel, resultColorScaleForField, selectedResultField } from "./viewer/legend/legendMath";
 import { ResultLegend } from "./viewer/legend/ResultLegend";
 import { boundaryMarkerScale, dimensionBoundsForDisplayModel, modelKindForDisplayModel, resultRenderBoundsForBox, solverSurfaceDisplayBoundsForDisplayModel } from "./viewer/model/displayModelBounds";
-import { BEAM_PAYLOAD_CENTER } from "./viewer/model/sampleGeometry";
-import { SolverSurfacePayloadMass } from "./viewer/model/SampleSolids";
+import type { FaceMark } from "./viewer/FaceMarks";
 import { ModelScene } from "./viewer/ModelScene";
-import { isEmptyClick } from "./viewer/selection";
+import { highlightedSelectionFaceIds, isEmptyClick } from "./viewer/selection";
 import { MeshPreviewSurface } from "./viewer/results/MeshPreviewSurface";
 import type { ResultSurfaceMesh } from "./viewer/results/ResultSurfaceMesh";
 import { SolverSurfaceResult } from "./viewer/results/SolverSurfaceResult";
 import { solverSurfaceDisplayFootprint } from "./viewer/results/surfaceFootprint";
 import { partFaces, solvedFaces } from "./viewer/results/solvedFaces";
-import { HeldRim, SurfaceFollower } from "./viewer/results/surfaceMarks";
+import { HeldRim } from "./viewer/results/surfaceMarks";
 import { VolumeSectionCap } from "./viewer/results/VolumeSectionCap";
 import { ResultPeakCallout, resultPeakLocationForMode, SurfaceResultProbeMarkers } from "./viewer/results/surfaceProbes";
 import { OpenSectionLabel, SECTION_CAP_COLOR_DARK, SECTION_CAP_COLOR_LIGHT, SectionClippingController, sectionPlaneForBounds } from "./viewer/section/sectionClipping";
@@ -41,7 +40,7 @@ import { SCENE_COLORS } from "./viewer/sceneColors";
 import { ResultColorScaleContext, SceneThemeContext, StressComponentContext } from "./viewer/viewerContexts";
 import { isViewerRendererStatsEnabled, SCENE_LOADING_REVEAL_MS, SCENE_LOADING_TIMEOUT_MS, SceneFirstFrameSignal, VIEWER_ACTIVE_DPR_RANGE, VIEWER_IDLE_DPR_RANGE, ViewerInvalidator, ViewerRendererStatsProbe } from "./viewer/viewerRuntime";
 import { MISSING_RESULT_SURFACE_NOTE, viewerFaceLabel, viewerOrbitHint } from "./viewer/viewerText";
-import type { CadViewerProps } from "./viewer/viewerTypes";
+import type { CadViewerProps, ModelPickHandlers } from "./viewer/viewerTypes";
 import { installThreeConsoleFilter } from "./threeConsoleFilter";
 import { ViewerToolbar } from "./ViewerToolbar";
 
@@ -58,6 +57,7 @@ const LIGHT_THEME_LIGHTS: SceneLights = { ambient: 1.4, directional: 1.45, posit
 // three faces seen in the home view each get their own shade.
 const RESULT_LIGHTS: SceneLights = { ambient: 0.62 * Math.PI, directional: 0.38 * Math.PI, position: [1.2, 4, 7] };
 const NO_SURFACE = { nodes: [] };
+const NO_MARKS: FaceMark[] = [];
 const ORBIT_HINT_STORAGE_KEY = "openfea.viewer.orbitHintDismissed";
 
 export type { ViewerFaceTint } from "./viewer/viewerTypes";
@@ -65,6 +65,7 @@ export type { ViewerFaceTint } from "./viewer/viewerTypes";
 export function CadViewer(props: CadViewerProps) {
   const controlsRef = useRef<ViewerOrbitControls | null>(null);
   const resultSurface = useRef<ResultSurfaceMesh | null>(null);
+  const surfaceHandlers = useRef<ModelPickHandlers | null>(null);
   const [labels] = useState(() => createStore<LabelView>(NO_LABELS));
   const [uploadedPreviewBounds, setUploadedPreviewBounds] = useState<THREE.Box3 | null>(null);
   const [gizmoViewRequest, setGizmoViewRequest] = useState<{ view: GizmoViewRequest | null; signal: number }>({ view: null, signal: 0 });
@@ -157,11 +158,24 @@ export function CadViewer(props: CadViewerProps) {
     return new THREE.Matrix4().compose(new THREE.Vector3(...position), new THREE.Quaternion(), new THREE.Vector3(scale, scale, scale)).invert()
       .multiply(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(...baseModelRotation)));
   }, [baseModelRotation, solverSurfaceFootprint]);
+  const modelKind = modelKindForDisplayModel(props.displayModel);
   const stepFaces = useStepFaceRegistry(props.displayModel);
-  const facesOnSurface = useMemo(() => {
-    const faces = solvedSurface && partFaces(modelKindForDisplayModel(props.displayModel), stepFaces);
-    return faces ? solvedFaces(solvedSurface, faces, displayToSurface) : null;
-  }, [displayToSurface, props.displayModel, solvedSurface, stepFaces]);
+  const part = useMemo(() => partFaces(modelKind, stepFaces), [modelKind, stepFaces]);
+  const facesOnSurface = useMemo(() => (solvedSurface && part ? solvedFaces(solvedSurface, part, displayToSurface) : null), [displayToSurface, part, solvedSurface]);
+  const resultShown = effectiveViewMode === "results" && solverSurfaceResult !== null;
+  const pickedFaceIds = useMemo(() => highlightedSelectionFaceIds(props.selectedFaceId, props.additionalSelectedFaceIds), [props.selectedFaceId, props.additionalSelectedFaceIds]);
+  const marks = useMemo((): FaceMark[] => [
+    ...(pickedFaceIds.length ? [{ faceIds: pickedFaceIds, kind: "picked" as const }] : []),
+    // A result keeps its colours: there the arrows and the rims of the held faces mark them.
+    ...(resultShown ? [] : (props.assignedFaceTints ?? []).filter(({ faceId }) => !pickedFaceIds.includes(faceId)).map(({ faceId, kind }) => ({ faceIds: [faceId], kind })))
+  ], [pickedFaceIds, props.assignedFaceTints, resultShown]);
+  // The solid lights up a body by itself. What is drawn in its place shows it through.
+  const highlightedObjectId = props.selectedPayloadObject?.id ?? props.highlightedBodyId;
+  const through = useMemo((): FaceMark[] => {
+    if (!highlightedObjectId || !(resultShown || meshViewSurface)) return NO_MARKS;
+    const faceIds = (stepFaces?.faces ?? []).filter(({ meshIndex }) => `step-object-${meshIndex + 1}` === highlightedObjectId).map(({ faceId }) => faceId);
+    return [{ faceIds, kind: "through" }];
+  }, [highlightedObjectId, meshViewSurface, resultShown, stepFaces]);
   const deformation = useMemo(() => surfaceDeformation({
     surfaceMesh: props.surfaceMesh ?? NO_SURFACE,
     displacementField: solverSurfaceResult?.displacementField,
@@ -255,14 +269,17 @@ export function CadViewer(props: CadViewerProps) {
                   deformation={deformation}
                   showElementEdges={props.showElementEdges ?? false}
                   sectionCapSupplied={Boolean(props.resultVolumeField)}
-                  resultPlaybackPlaying={props.resultPlaybackPlaying}
                   playbackController={props.resultPlaybackFrameController}
                   playbackCache={props.resultPlaybackBufferCache}
-                  onAddResultProbe={props.onAddResultProbe}
                   surface={resultSurface}
+                  handlers={surfaceHandlers}
+                  followsPointer={props.activeStep === "supports" || props.activeStep === "loads"}
+                  solved={facesOnSurface}
+                  marks={marks}
+                  through={through}
                 />
                 {props.supportMarkers.map((marker) => (
-                  <HeldRim key={marker.id} marker={marker} faces={props.displayModel.faces} solved={facesOnSurface} surface={resultSurface} surfaceMesh={props.surfaceMesh!} displayToSurface={displayToSurface} scale={markerScale} compact={compactViewer} />
+                  <HeldRim key={marker.id} marker={marker} faces={props.displayModel.faces} solved={facesOnSurface} surface={resultSurface} surfaceMesh={props.surfaceMesh!} displayToSurface={displayToSurface} scale={markerScale} compact={compactViewer} onOpen={() => props.onOpenEntry("support", marker.id)} />
                 ))}
                 {props.resultVolumeField && (
                   <VolumeSectionCap field={props.resultVolumeField} vectorScale={deformation.vectorScale} colorScale={resultColorScale} meshToWorld={surfaceToWorld} />
@@ -293,31 +310,28 @@ export function CadViewer(props: CadViewerProps) {
               />
             )}
             <group rotation={baseModelRotation}>
-              {effectiveViewMode === "results" && solverSurfaceResult && (
-                <group userData={{ openfeaSectionClippable: true }}>
-                  <SurfaceFollower surface={resultSurface} at={BEAM_PAYLOAD_CENTER} displayToSurface={displayToSurface}>
-                    <SolverSurfacePayloadMass kind={modelKindForDisplayModel(props.displayModel)} loadMarkers={props.loadMarkers} />
-                  </SurfaceFollower>
-                </group>
-              )}
               <ModelScene
                 displayModel={props.displayModel}
                 activeStep={props.activeStep}
-                selectedFaceId={props.selectedFaceId}
-                additionalSelectedFaceIds={props.additionalSelectedFaceIds}
-                assignedFaceTints={props.assignedFaceTints}
                 payloadObjectSelectionMode={props.payloadObjectSelectionMode}
                 holeWallPicking={props.holeWallPicking}
                 selectedPayloadObject={props.selectedPayloadObject}
                 highlightedBodyId={props.highlightedBodyId}
                 onSelectFace={props.onSelectFace}
-                viewMode={effectiveViewMode}
+                onOpenEntry={props.onOpenEntry}
+                // The values of a moving result change under the pointer.
+                onAddResultProbe={props.resultPlaybackPlaying ? undefined : props.onAddResultProbe}
                 loadMarkers={props.loadMarkers}
                 supportMarkers={props.supportMarkers}
                 onMeasureDisplayModelDimensions={props.onMeasureDisplayModelDimensions}
                 printLayerOrientation={props.printLayerOrientation}
-                result={effectiveViewMode === "results" && solverSurfaceResult ? { surface: resultSurface, solved: facesOnSurface, displayToSurface } : null}
+                result={resultShown && props.surfaceMesh ? { surface: resultSurface, surfaceMesh: props.surfaceMesh, handlers: surfaceHandlers, solved: facesOnSurface, displayToSurface } : null}
                 bodyHidden={Boolean(meshViewSurface)}
+                part={part}
+                stepFaces={stepFaces}
+                marks={marks}
+                through={through}
+                pickedFaceIds={pickedFaceIds}
                 bounds={displayBounds}
                 markerScale={markerScale}
                 onUploadedPreviewBounds={setUploadedPreviewBounds}
@@ -341,7 +355,7 @@ export function CadViewer(props: CadViewerProps) {
         </GizmoHelper>
         {viewerStatsEnabled && <ViewerRendererStatsProbe />}
       </Canvas>
-      <ViewLabels store={labels} themeMode={props.themeMode} />
+      <ViewLabels store={labels} themeMode={props.themeMode} onOpenEntry={props.onOpenEntry} />
       {!props.importingModelFilename && !scenePainted && sceneLoadingPhase === "visible" ? (
         <div className="viewer-import-overlay" role="status" aria-live="polite" aria-atomic="true">
           <div className="viewer-import-card">

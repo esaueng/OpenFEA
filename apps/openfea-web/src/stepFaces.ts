@@ -80,13 +80,6 @@ export type StepFaceRegistry = {
   displayFaces: DisplayFace[];
 };
 
-export type StepHoleWallPickDisk = {
-  faceId: string;
-  center: [number, number, number];
-  normal: [number, number, number];
-  radius: number;
-};
-
 const STEP_FACE_ID_PREFIX = "step-face-";
 const GEOMETRY_EPSILON = 1e-9;
 const PLANAR_NORMAL_DOT_TOLERANCE = 1e-6;
@@ -95,7 +88,6 @@ const CYLINDER_RADIUS_RELATIVE_TOLERANCE = 0.02;
 const CYLINDER_MIN_NORMAL_VARIATION = 0.05;
 /** Largest distance of a corner from the circle of a split hole or a rounded side, relative to its radius. */
 const PARTIAL_CYLINDER_TOLERANCE = 0.01;
-const HOLE_WALL_PICK_RADIUS_FACTOR = 0.82;
 const HOLE_CAP_NORMAL_ALIGNMENT_MIN = 0.95;
 const HOLE_CAP_AREA_RELATIVE_TOLERANCE = 0.25;
 const HOLE_CAP_CENTER_RADIUS_TOLERANCE = 0.08;
@@ -257,38 +249,6 @@ export function stepSupportFaceIdForPickedFace(registry: StepFaceRegistry, picke
   }
 
   return bestMatch?.faceId ?? pickedFaceId;
-}
-
-/**
- * Invisible support-step targets that span the openings of recognized
- * cylindrical holes. The disk stays inside the rim so ordinary planar-face
- * clicks remain available while the much narrower barrel becomes easy to pick.
- */
-export function stepHoleWallPickDisks(registry: StepFaceRegistry): StepHoleWallPickDisk[] {
-  const { scale, offset } = registry.normalization;
-  if (!(scale > GEOMETRY_EPSILON)) return [];
-  return registry.faces.flatMap((face): StepHoleWallPickDisk[] => {
-    const cylinder = face.cylinder;
-    if (!cylinder?.interior || !(cylinder.radius > GEOMETRY_EPSILON) || !(cylinder.length > GEOMETRY_EPSILON)) return [];
-    const halfLength = cylinder.length / 2;
-    return [-1, 1].map((direction): StepHoleWallPickDisk => {
-      const modelCenter: [number, number, number] = [
-        face.centroid[0] + cylinder.axis[0] * halfLength * direction,
-        face.centroid[1] + cylinder.axis[1] * halfLength * direction,
-        face.centroid[2] + cylinder.axis[2] * halfLength * direction
-      ];
-      return {
-        faceId: face.faceId,
-        center: [
-          modelCenter[0] * scale + offset[0],
-          modelCenter[1] * scale + offset[1],
-          modelCenter[2] * scale + offset[2]
-        ],
-        normal: [...cylinder.axis],
-        radius: cylinder.radius * scale * HOLE_WALL_PICK_RADIUS_FACTOR
-      };
-    });
-  });
 }
 
 /** Viewer STEP object ids are one-based (`step-object-1`); registry mesh indices are zero-based. */

@@ -1,87 +1,112 @@
 import type { ThreeEvent } from "@react-three/fiber";
-import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
-import type * as THREE from "three";
+import { type ReactNode, type RefObject, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import * as THREE from "three";
 import { PAYLOAD_FACE_ID } from "../../blockSampleGeometry";
-import { viewerPointToModelSpace } from "../../modelOrientation";
+import { modelToViewerMatrix, viewerPointToModelSpace } from "../../modelOrientation";
 import { faceForModelHit } from "../../modelSelection";
+import type { SolverSurfaceMesh } from "../../projectFile";
 import type { SnapResult } from "../../snapping/types";
-import { isSnapOverlayObject, SnapVisualization } from "../../snapping/Visualization";
-import { takesPickedFaces } from "../../state/steps";
-import { SectionCulled } from "../sectionView";
+import { SnapVisualization } from "../../snapping/Visualization";
+import type { StepFaceRegistry } from "../../stepFaces";
+import { isPointCutAwayBySection, SectionCulled, SectionPlaneContext } from "../sectionView";
 import { LoadGlyph, loadMarkerAnchor, PickedLoadLocationMarker } from "./annotations/loadGlyphs";
+import { MarkButton } from "./annotations/marks";
 import { PrintLayerOverlay } from "./annotations/printLayers";
 import { SUPPORT_GLYPH_EMPHASIS, SupportGlyph } from "./annotations/supportGlyphs";
+import { type FaceMark, FaceMarks, shapesOnPart } from "./FaceMarks";
 import { modelKindForDisplayModel } from "./model/displayModelBounds";
-import { BEAM_UNDER_PAYLOAD } from "./model/sampleGeometry";
-import { SampleSolid } from "./model/SampleSolids";
-import { SolidBodyVisibility } from "./model/SolidBodyVisibility";
+import { BEAM_PAYLOAD_CENTER, BEAM_UNDER_PAYLOAD } from "./model/sampleGeometry";
+import { BeamPayload, SampleSolid } from "./model/SampleSolids";
+import { HoleOpening } from "./picking/HoleOpening";
+import { holeOpenings } from "./picking/holeOpenings";
+import { facesOnLine } from "./picking/partSight";
 import { payloadHighlightObjectId, payloadObjectFromEvent } from "./picking/payloadPicking";
+import { eventOnPart } from "./picking/pickOnResult";
 import { pointForPlacementSnap, snapResultFromEvent } from "./picking/snapToModel";
 import type { ResultSurfaceMesh } from "./results/ResultSurfaceMesh";
-import type { SolvedFaces } from "./results/solvedFaces";
+import type { PartFaces, SolvedFaces } from "./results/solvedFaces";
 import { SurfaceFollower } from "./results/surfaceMarks";
+import { surfaceProbeAnchorFromEvent } from "./results/surfaceProbes";
 import { eventThroughHoleOpening, hasLiveStepFaceRegistry, stepFaceHitFromEvent, uploadedFaceHitFromEvent } from "./picking/stepPicking";
 import { isSectionCutHit } from "./section/sectionClipping";
-import { isPickClick, type PickIntent, pickIntentForModifiers, shouldCreateUploadedFacePlaceholder } from "./selection";
-import { useSceneColors } from "./viewerContexts";
+import { isPickClick, pickIntentForModifiers, shouldCreateUploadedFacePlaceholder } from "./selection";
+import { SolidShownContext, useSceneColors } from "./viewerContexts";
 import type { CadViewerProps, ModelPickHandlers, ModelSelectionHit } from "./viewerTypes";
 
 type ModelSceneProps = Pick<CadViewerProps,
   | "displayModel"
   | "activeStep"
-  | "selectedFaceId"
-  | "additionalSelectedFaceIds"
-  | "assignedFaceTints"
   | "payloadObjectSelectionMode"
   | "holeWallPicking"
   | "selectedPayloadObject"
   | "highlightedBodyId"
   | "onSelectFace"
-  | "viewMode"
+  | "onOpenEntry"
+  | "onAddResultProbe"
   | "loadMarkers"
   | "supportMarkers"
   | "onMeasureDisplayModelDimensions"
   | "printLayerOrientation"
 > & {
-  /** The solver surface while it is on screen in place of the display solid, the faces found on it, and the way into its coordinates. */
-  result: { surface: RefObject<ResultSurfaceMesh | null>; solved: SolvedFaces | null; displayToSurface: THREE.Matrix4 } | null;
+  /** The solver surface while it is on screen in place of the display solid. */
+  result: {
+    surface: RefObject<ResultSurfaceMesh | null>;
+    surfaceMesh: SolverSurfaceMesh;
+    /** What a click on it does, for the surface to call. */
+    handlers: RefObject<ModelPickHandlers | null>;
+    /** The faces found on it. */
+    solved: SolvedFaces | null;
+    /** The way into its coordinates. */
+    displayToSurface: THREE.Matrix4;
+  } | null;
   /** The element mesh is on screen in place of the display solid, which stays pickable. */
   bodyHidden: boolean;
+  /** Null while the faces of the part are not known. */
+  part: PartFaces | null;
+  stepFaces: StepFaceRegistry | null;
+  marks: readonly FaceMark[];
+  /** Faces to show through the part. */
+  through: readonly FaceMark[];
+  pickedFaceIds: readonly string[];
   bounds: THREE.Box3 | null;
   markerScale: number;
   onUploadedPreviewBounds: (bounds: THREE.Box3) => void;
 };
 
+const PAYLOAD_PICKED: FaceMark[] = [{ faceIds: [PAYLOAD_FACE_ID], kind: "picked" }];
+
 /** The display solid with its boundary-condition glyphs, face picking and snapping. */
 export function ModelScene({
   displayModel,
   activeStep,
-  selectedFaceId,
-  additionalSelectedFaceIds,
-  assignedFaceTints,
   payloadObjectSelectionMode,
   holeWallPicking = false,
   selectedPayloadObject,
   highlightedBodyId,
   onSelectFace,
-  viewMode,
+  onOpenEntry,
+  onAddResultProbe,
   loadMarkers,
   supportMarkers,
   onMeasureDisplayModelDimensions,
   printLayerOrientation,
   result,
   bodyHidden,
+  part,
+  stepFaces,
+  marks,
+  through,
+  pickedFaceIds,
   bounds,
   markerScale,
   onUploadedPreviewBounds
 }: ModelSceneProps) {
   const [hoveredHit, setHoveredHit] = useState<ModelSelectionHit | null>(null);
-  const [selectedHit, setSelectedHit] = useState<ModelSelectionHit | null>(null);
   const [snapResult, setSnapResult] = useState<SnapResult | null>(null);
-  const bodyRef = useRef<THREE.Group>(null);
+  const solid = useRef<THREE.Group>(null);
+  const sectionPlane = useContext(SectionPlaneContext);
   const modelKind = modelKindForDisplayModel(displayModel);
-  const isResultView = viewMode === "results";
-  const canPickFaces = !isResultView && takesPickedFaces(activeStep, displayModel);
+  const solidShown = !result && !bodyHidden;
   // Only a support or load has a place on its face to snap to.
   const placementMode = activeStep === "loads" || activeStep === "supports";
   const { solved = null, displayToSurface } = result ?? {};
@@ -98,23 +123,20 @@ export function ModelScene({
   const colors = useSceneColors();
   const payloadObjectId = payloadHighlightObjectId(payloadObjectSelectionMode, selectedPayloadObject ?? hoveredHit?.payloadObject ?? null);
 
-  useEffect(() => {
-    if (!selectedFaceId) {
-      setSelectedHit(null);
-      return;
-    }
-    if (selectedHit?.face.id === selectedFaceId) return;
-    const face = displayModel.faces.find((candidate) => candidate.id === selectedFaceId);
-    setSelectedHit(face ? { face, point: face.center } : null);
-  }, [displayModel.faces, selectedFaceId, selectedHit?.face.id]);
+  const partShapes = useMemo(() => part && shapesOnPart(part), [part]);
+  const openings = useMemo(() => (holeWallPicking && stepFaces ? holeOpenings(stepFaces) : []), [holeWallPicking, stepFaces]);
 
   function hitFromEvent(pickEvent: ThreeEvent<PointerEvent> | ThreeEvent<MouseEvent>, allowExactFallback: boolean): ModelSelectionHit | null {
-    if (!canPickFaces) return null;
     if (isSectionCutHit(pickEvent)) {
       pickEvent.stopPropagation();
       return null;
     }
-    const event = eventThroughHoleOpening(pickEvent, displayModel);
+    const surface = result?.surface.current;
+    const eventOnSolid = surface ? solid.current && eventOnPart(pickEvent, surface, solid.current) : pickEvent;
+    if (!eventOnSolid) return null;
+    // What the bent shape carries along is not where the snapping looks for it.
+    const snaps = placementMode && (!surface || pickEvent.object === surface);
+    const event = eventThroughHoleOpening(eventOnSolid, displayModel);
     if (modelKind === "uploaded") {
       // Real B-rep face picking for STEP imports (A-M3); ad-hoc point/normal
       // faces remain the fallback for other uploads or a cold registry.
@@ -129,7 +151,7 @@ export function ModelScene({
         ? uploadedFaceHitFromEvent(event, displayModel)
         : null);
       if (!hit) return null;
-      const snap = placementMode ? snapResultFromEvent(event, displayModel, hit.face, activeStep) : null;
+      const snap = snaps ? snapResultFromEvent(event, displayModel, hit.face, activeStep) : null;
       return {
         ...hit,
         point: pointForPlacementSnap(hit.point, snap, event.nativeEvent.altKey),
@@ -138,101 +160,145 @@ export function ModelScene({
       };
     }
     const modelPoint = viewerPointToModelSpace(event.point, displayModel);
+    const at = modelPoint.toArray();
     const face = faceForModelHit(modelKind, displayModel.faces, modelPoint);
     if (!face) return null;
-    const snap = placementMode ? snapResultFromEvent(event, displayModel, face, activeStep) : null;
+    const snap = snaps ? snapResultFromEvent(event, displayModel, face, activeStep) : null;
     return {
       face,
-      point: pointForPlacementSnap(modelPoint.toArray() as [number, number, number], snap, event.nativeEvent.altKey),
+      at,
+      point: pointForPlacementSnap(at, snap, event.nativeEvent.altKey),
       snapResult: snap,
       payloadObject: payloadObjectSelectionMode ? payloadObjectFromEvent(event, displayModel, modelKind, face) : undefined
     };
   }
 
-  // A plain pick moves the primary selection (and its snapped point); a
-  // Ctrl/Cmd toggle only adds or removes a face, so the primary hit stays.
-  function commitPick(hit: ModelSelectionHit, intent: PickIntent) {
-    if (intent === "replace") setSelectedHit(hit);
-    onSelectFace(hit.face, hit.point, hit.payloadObject, { intent });
+  /** What a straight line through the click meets, from the front to the back. */
+  function facesAlong({ ray }: ThreeEvent<MouseEvent>): Array<string | undefined> {
+    const surface = result?.surface.current;
+    if (surface) {
+      const hits: THREE.Intersection[] = [];
+      surface.raycast(new THREE.Raycaster(ray.origin, ray.direction), hits);
+      return hits.sort((left, right) => left.distance - right.distance).map(({ faceIndex }) => (typeof faceIndex === "number" ? result.solved?.faceOf(faceIndex) : undefined));
+    }
+    const toView = modelToViewerMatrix(displayModel);
+    const isSeen = (point: THREE.Vector3) => !isPointCutAwayBySection(sectionPlane, point.applyMatrix4(toView));
+    return part ? facesOnLine(part, ray.clone().applyMatrix4(toView.clone().invert()), isSeen) : [];
+  }
+
+  function valueAt(event: ThreeEvent<MouseEvent>) {
+    const surface = result?.surface.current;
+    return surface && event.object === surface ? surfaceProbeAnchorFromEvent(event, result.surfaceMesh, surface.drawnGeometry()) : null;
+  }
+
+  function pick(event: ThreeEvent<MouseEvent>, menu: boolean) {
+    // R3F calls this for any object hit at both pointer-down and pointer-up regardless of
+    // travel, so a drag that starts and ends on the same face would pick it.
+    if (!isPickClick(event.delta)) return;
+    const inResults = activeStep === "results";
+    const probe = (inResults && onAddResultProbe && valueAt(event)) || undefined;
+    if (inResults && !menu) {
+      if (!probe) return;
+      event.stopPropagation();
+      onAddResultProbe?.(probe);
+      return;
+    }
+    const hit = hitFromEvent(event, true);
+    if (!hit) return;
+    event.stopPropagation();
+    const { face, point, payloadObject, at } = hit;
+    const behind = [...new Set(facesAlong(event))].filter((faceId): faceId is string => faceId !== undefined && faceId !== face.id);
+    onSelectFace(face, point, payloadObject, {
+      intent: !menu ? pickIntentForModifiers(event.nativeEvent) : pickedFaceIds.includes(face.id) ? "keep" : "replace",
+      // A side of a connection is chosen by the click itself.
+      card: menu || activeStep !== "connections" ? { at, behind, probe } : null
+    });
   }
 
   const pickHandlers: ModelPickHandlers = {
-    onPointerMove: (event) => {
-      const hit = hitFromEvent(event, false);
-      setHoveredHit(hit);
-      setSnapResult(hit?.snapResult ?? null);
-    },
-    onPointerOut: () => {
+    ...(placementMode ? {
+      onPointerMove: (event) => {
+        const hit = hitFromEvent(event, false);
+        setHoveredHit(hit);
+        setSnapResult(hit?.snapResult ?? null);
+      },
+      onPointerOut: () => {
+        setHoveredHit(null);
+        setSnapResult(null);
+      }
+    } : {}),
+    onClick: (event) => pick(event, false),
+    onContextMenu: (event) => pick(event, true)
+  };
+  const surfaceHandlers = result?.handlers;
+  useLayoutEffect(() => {
+    if (surfaceHandlers) surfaceHandlers.current = pickHandlers;
+  });
+  useEffect(() => {
+    if (!placementMode) {
       setHoveredHit(null);
       setSnapResult(null);
-    },
-    onClick: (event) => {
-      // R3F dispatches onClick to any object hit at both pointer-down and
-      // pointer-up regardless of travel, so an orbit drag that starts and ends
-      // on the same face would place a support. Treat travel as a drag.
-      if (!isPickClick(event.delta)) return;
-      const hit = hitFromEvent(event, true);
-      if (!hit) return;
-      event.stopPropagation();
-      commitPick(hit, pickIntentForModifiers(event.nativeEvent));
     }
-  };
-  const overlayFallbackPickHandlers: ModelPickHandlers = {
-    onPointerMove: (event) => {
-      if (!isSnapOverlayObject(event.object)) return;
-      event.stopPropagation();
-    },
-    onClick: (event) => {
-      if (!isSnapOverlayObject(event.object)) return;
-      if (!isPickClick(event.delta)) return;
-      const hit = hoveredHit ?? selectedHit;
-      if (!hit) return;
-      event.stopPropagation();
-      commitPick(hit, pickIntentForModifiers(event.nativeEvent));
-    }
-  };
+  }, [placementMode]);
+
+  /** Moves what stands on the part with the result. */
+  const carried = (key: string, at: readonly [number, number, number], content: ReactNode) => (
+    result ? <SurfaceFollower key={key} surface={result.surface} displayToSurface={result.displayToSurface} at={at}>{content}</SurfaceFollower> : content
+  );
   return (
-    <group {...(isResultView ? {} : overlayFallbackPickHandlers)}>
-      {!result && (
-        <group ref={bodyRef} userData={{ openfeaSectionClippable: true }}>
-          <SolidBodyVisibility root={bodyRef} hidden={bodyHidden} />
+    <>
+      <SolidShownContext.Provider value={solidShown}>
+        {/* Kept behind what stands for it, which is picked through it. */}
+        <group ref={solid} visible={solidShown} userData={{ openfeaSectionClippable: !result }}>
           <SampleSolid
             kind={modelKind}
             displayModel={displayModel}
-            pickHandlers={canPickFaces ? pickHandlers : undefined}
-            enableHoleWallPicking={holeWallPicking}
+            pickHandlers={result ? undefined : pickHandlers}
             highlightedObjectId={payloadObjectId ?? highlightedBodyId ?? undefined}
             // The full text colour would hide the shape of a whole body.
             highlightColor={payloadObjectId ? colors.load : colors.muted}
-            selectedFaceId={selectedFaceId}
-            additionalSelectedFaceIds={additionalSelectedFaceIds}
-            assignedFaceTints={assignedFaceTints}
             onMeasureDisplayModelDimensions={onMeasureDisplayModelDimensions}
             onUploadedPreviewBounds={onUploadedPreviewBounds}
           />
         </group>
-      )}
-      {printLayerOrientation && !isResultView && (
+      </SolidShownContext.Provider>
+      <group userData={{ openfeaSectionClippable: true }}>
+        <group {...pickHandlers}>
+          {openings.map((disk, index) => carried(`${disk.faceId}-${index}`, disk.center, <HoleOpening key={`${disk.faceId}-${index}`} disk={disk} />))}
+          {result && modelKind === "plate" && (payloadObjectSelectionMode || loadMarkers.some((marker) => marker.type === "gravity" && marker.payloadObject)) && carried("payload", BEAM_PAYLOAD_CENTER, (
+            <>
+              <BeamPayload />
+              {partShapes && pickedFaceIds.includes(PAYLOAD_FACE_ID) && <FaceMarks marks={PAYLOAD_PICKED} shapeOf={partShapes} />}
+            </>
+          ))}
+        </group>
+        {partShapes && !result && <FaceMarks marks={marks} shapeOf={partShapes} />}
+        {partShapes && !result && <FaceMarks marks={through} shapeOf={partShapes} />}
+      </group>
+      {printLayerOrientation && !result && (
         <PrintLayerOverlay
           bounds={bounds}
           orientation={printLayerOrientation}
           displayModel={displayModel}
         />
       )}
-      {placementMode && !isResultView && <SnapVisualization result={snapResult} mode={activeStep === "supports" ? "supports" : "loads"} />}
+      {placementMode && snapResult && carried("snap", snapResult.rawSnapPoint, <SnapVisualization result={snapResult} mode={activeStep === "supports" ? "supports" : "loads"} />)}
       {loads.map(({ marker, face }) => {
         const anchor = loadMarkerAnchor(marker, face);
         const glyph = marker.preview
           ? <PickedLoadLocationMarker marker={marker} face={face} scale={markerScale} />
-          : <LoadGlyph marker={marker} face={face} scale={markerScale} />;
-        const culled = <SectionCulled key={marker.id} anchor={anchor}>{glyph}</SectionCulled>;
-        return result ? <SurfaceFollower key={marker.id} surface={result.surface} displayToSurface={result.displayToSurface} at={anchor}>{culled}</SurfaceFollower> : culled;
+          : <MarkButton onOpen={() => onOpenEntry("load", marker.id)}><LoadGlyph marker={marker} face={face} scale={markerScale} /></MarkButton>;
+        return carried(marker.id, anchor, <SectionCulled key={marker.id} anchor={anchor}>{glyph}</SectionCulled>);
       })}
       {/* On a result the rim of the held faces is marked instead, see HeldRim. */}
       {!result && supportMarkers.map((marker) => {
         const face = displayModel.faces.find((item) => item.id === marker.faceId);
-        return face ? <SectionCulled key={marker.id} anchor={face.center}><SupportGlyph kind={modelKind} marker={marker} face={face} scale={markerScale * SUPPORT_GLYPH_EMPHASIS} /></SectionCulled> : null;
+        return face ? (
+          <SectionCulled key={marker.id} anchor={face.center}>
+            <MarkButton onOpen={() => onOpenEntry("support", marker.id)}><SupportGlyph kind={modelKind} marker={marker} face={face} scale={markerScale * SUPPORT_GLYPH_EMPHASIS} /></MarkButton>
+          </SectionCulled>
+        ) : null;
       })}
-    </group>
+    </>
   );
 }
