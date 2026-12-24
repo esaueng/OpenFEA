@@ -266,6 +266,8 @@ async function solveBracket(type) {
 function press(selector) {
   const control = document.querySelector(selector);
   if (!control || control.disabled) return false;
+  // Nobody presses what is not in sight, and a menu opens beside its button.
+  control.scrollIntoView({ block: "nearest", behavior: "instant" });
   control.click();
   return true;
 }

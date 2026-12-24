@@ -239,10 +239,6 @@ export function materialForId(materialId: string, materials: readonly Material[]
   return materials.find((material) => material.id === materialId);
 }
 
-export function formatDimension(value: number) {
-  return Number.isInteger(value) ? value.toLocaleString() : value.toLocaleString(undefined, { maximumFractionDigits: 2 });
-}
-
 export function formatEquivalentForce(valueNewtons: number, unitSystem: UnitSystem) {
   const converted = forceForUnits(valueNewtons, "N", unitSystem);
   return `${formatNumber(converted.value)} ${converted.units}`;
