@@ -48,6 +48,12 @@ function cubeWith(places: Array<{ at: [number, number, number]; label: SceneLabe
   return { scene, camera, shown };
 }
 
+test("a crowded view keeps the value that was asked for, and shortens the other labels", () => {
+  const places = Array.from({ length: 40 }, (_, index) => ({ at: [0, 0, 1] as [number, number, number], label: { id: `load:${index}`, name: `L${index + 1}`, text: "500 N" } as SceneLabel }));
+  const { shown } = cubeWith([...places, { at: [0, 0, 1], label: { id: "probe:1", name: "P1", text: "0.239 MPa", asked: true } }]);
+  expect(shown().filter(({ label }) => label.text).map(({ id }) => id)).toEqual(["probe:1"]);
+});
+
 describe("the place of a label", () => {
   test("is where the camera sees it, and behind when the part hides it", () => {
     const { shown } = cubeWith([

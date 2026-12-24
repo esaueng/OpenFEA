@@ -17,6 +17,8 @@ export interface SceneLabel {
   peak?: boolean;
   /** Its place is inside a body, with a mark that shows through it, so it is never behind. */
   inside?: boolean;
+  /** Someone asked for the value at this place, so it is never left out. */
+  asked?: boolean;
   /** Is about the view as a whole, so no line leads to its place. */
   caption?: boolean;
 }
@@ -94,7 +96,7 @@ const AREA_FOR_TEXT = 14_000;
 export function labelsOnScreen(labels: ReturnType<typeof labelsOf>, sight: LabelSight, camera: THREE.Camera, viewport: Viewport, widest = Infinity) {
   const crowded = viewport.width * viewport.height < labels.size * AREA_FOR_TEXT;
   return [...labels.values()].flatMap(({ label: full, ends }): Array<LabelToPlace & LabelText> => {
-    const label = crowded && full.name ? { ...full, text: undefined } : full;
+    const label = crowded && full.name && !full.asked ? { ...full, text: undefined } : full;
     const seen = sight.get(label.id);
     const place = placeOnScreen(ends[seen?.end ?? 0] ?? ends[0]!, camera, viewport);
     if (!place || place.x < 0 || place.y < 0 || place.x > viewport.width || place.y > viewport.height) return [];

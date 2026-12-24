@@ -98,7 +98,9 @@
 /* The sheet is as high as it is set to while the part keeps enough to be looked at. Matches TableSheet.tsx. */
 @media (min-width: 981px) {
   .workspace:has(> .sheet) {
-    --rows-of-part-and-sheet: minmax(clamp(120px, 100vh - 440px, 300px), 1fr) minmax(180px, max-content);
+    /* With a keyboard on the screen both give way, first the sheet. */
+    --least-part: clamp(60px, 100vh - 288px, 120px);
+    --rows-of-part-and-sheet: minmax(clamp(var(--least-part), 100vh - 440px, 300px), 1fr) minmax(clamp(88px, 100vh - 320px, 180px), max-content);
 
     /* The answer is never cut. */
     grid-template-rows: max-content var(--rows-of-part-and-sheet);
@@ -182,6 +184,29 @@
 
 .sheet-edge:is(:hover, :focus-visible)::before {
   background: var(--color-text);
+}
+
+/* A finger needs more to hold. The play row above it and the table below keep their own. */
+@media (pointer: coarse) {
+  .sheet:has(> .sheet-edge) {
+    padding-top: 20px;
+  }
+
+  .sheet > .sheet-edge {
+    top: -4px;
+    height: 24px;
+  }
+
+  .sheet > .sheet-edge::before {
+    top: 10px;
+  }
+}
+
+@media (forced-colors: active) {
+  .sheet-edge::before {
+    background: CanvasText;
+    forced-color-adjust: none;
+  }
 }
 
 .sheet-close {

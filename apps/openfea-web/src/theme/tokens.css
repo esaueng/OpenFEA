@@ -48,15 +48,6 @@
   --color-success: #7ddb95;
   --color-success-tint: #1c2f22;
 
-  /* ── General-purpose result accents. The actual WebGL and HTML contour
-     ramps are generated together by resultColorScale.ts. ── */
-  --color-ramp-0: #0759d6;
-  --color-ramp-1: #0ea5e9;
-  --color-ramp-2: #22c55e;
-  --color-ramp-3: #facc15;
-  --color-ramp-4: #f97316;
-  --color-ramp-5: #ef4444;
-
   /* ── Typography ───────────────────────────────────────── */
   --font-ui: 'IBM Plex Sans', system-ui, -apple-system, sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace;
@@ -151,7 +142,6 @@
      popover's own click-away backdrop sits just under the popover. Bare
      `z-index: 1` inside a component stays bare: it orders siblings within one
      stacking context and is not an app layer. */
-  --z-base: 0;
   --z-viewer-overlay: 2;
   /* The card of a face over the other things in the view. */
   --z-face-card: 3;

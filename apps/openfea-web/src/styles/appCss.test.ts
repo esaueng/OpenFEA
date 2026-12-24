@@ -2,7 +2,6 @@ import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, test } from "vitest";
 import { ONE_COLUMN_QUERY, PHONE_QUERY } from "../hooks/useMediaQuery";
-import { STRESS_RAMP } from "../resultColorScale";
 
 const css = readFileSync(resolve(__dirname, "app.css"), "utf8").replace(/\r\n/g, "\n");
 const shellCss = readFileSync(resolve(__dirname, "shell.css"), "utf8");
@@ -70,7 +69,7 @@ describe("app CSS", () => {
     // Every app-level layer resolves through a token so the stacking order is
     // readable in one place. Bare z-index values are still allowed for ordering
     // siblings inside a single component's stacking context.
-    const scale = ["--z-base", "--z-viewer-overlay", "--z-face-card", "--z-viewer-import-overlay",
+    const scale = ["--z-viewer-overlay", "--z-face-card", "--z-viewer-import-overlay",
       "--z-popover-backdrop", "--z-popover", "--z-modal-backdrop",
       "--z-tooltip", "--z-skip-link"];
     const depths = scale.map((name) => {
@@ -222,6 +221,12 @@ describe("app CSS", () => {
 
     expect(webkitFocusThumb).toMatch(/0 0 0 5px var\(--color-text\)/);
     expect(mozFocusThumb).toMatch(/0 0 0 5px var\(--color-text\)/);
+  });
+
+  test("cuts the answer short for the keyboard of an upright phone only, and never the reason of a failure", () => {
+    const [, media, block] = answerCss.match(/With the keyboard of the phone open[^@]*@media ([^{]+)\{([\s\S]*)$/)!;
+    expect(media).toContain("(orientation: portrait)");
+    expect(block).toMatch(/\.answer-strip:not\(\[data-sign="problem"\]\) :is\(\.answer-reason, \.answer-why\) \{\s*display: none/);
   });
 
   test("marks the largest movement under the slider, where its thumb stands at that moment", () => {
@@ -394,20 +399,6 @@ describe("app CSS", () => {
     expect(rightPanel).toContain('if (event.key !== "Escape") return;');
     // describedby stops pointing at a node that is not in the document.
     expect(rightPanel).toContain("aria-describedby={isTooltipOpen ? tooltipId : undefined}");
-  });
-
-  test("keeps the CSS ramp tokens in step with the one TypeScript definition", () => {
-    // The ramp is hand-maintained in four places in three formats. The three TypeScript
-    // consumers import STRESS_RAMP; CSS cannot, so this is the guard that stops tokens.css
-    // drifting and splitting what a colour means between the screen and the PDF.
-    STRESS_RAMP.forEach((hex, index) => {
-      expect(tokens, `--color-ramp-${index} should be ${hex}`).toMatch(
-        new RegExp(`--color-ramp-${index}:\\s*${hex};`, "i"),
-      );
-    });
-    // And no sixth stop has appeared in CSS without one in the source.
-    const cssStops = [...tokens.matchAll(/--color-ramp-(\d+):/g)].map((match) => Number(match[1]));
-    expect(Math.max(...cssStops) + 1).toBe(STRESS_RAMP.length);
   });
 
   test("resolves every custom property it references", () => {

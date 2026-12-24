@@ -187,16 +187,16 @@
   }
 }
 
-/* With the keyboard of the phone open. */
-@media (max-width: 640px) and (max-height: 560px) {
+/* With the keyboard of the phone open. A lying phone keeps its two columns. */
+@media (max-width: 640px) and (max-height: 560px) and (orientation: portrait) {
   .answer-sentence {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  .answer-strip .answer-reason,
-  .answer-why {
+  /* Why nothing came of a run stands nowhere else. */
+  .answer-strip:not([data-sign="problem"]) :is(.answer-reason, .answer-why) {
     display: none;
   }
 }

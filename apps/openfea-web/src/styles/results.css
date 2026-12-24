@@ -303,6 +303,11 @@
     0 0 4px var(--color-viewport-bg);
 }
 
+/* The faces that are not in sight stand under it. */
+.viewer-shell:not(.compact):has(> .face-strip) > .analysis-legend {
+  max-height: calc(100% - 3 * var(--sp-3) - 46px);
+}
+
 .analysis-legend > :not(.legend-scale) {
   flex: none;
 }

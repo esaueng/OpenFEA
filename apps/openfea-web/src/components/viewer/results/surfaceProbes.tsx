@@ -220,7 +220,7 @@ function UserResultProbeMarker({ reading, point, index, clickPins }: { reading: 
         <sphereGeometry args={[0.04, 18, 18]} />
         <meshBasicMaterial color={markerColor} depthTest={false} toneMapped={false} />
       </mesh>
-      <LabelPlace position={point} label={{ id: `probe:${reading.id}`, name: `P${index + 1}`, text }} />
+      <LabelPlace position={point} label={{ id: `probe:${reading.id}`, name: `P${index + 1}`, text, asked: true }} />
     </group>
   );
 }

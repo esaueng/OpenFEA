@@ -796,6 +796,16 @@ img {
   box-shadow: 0 0 0 1px var(--color-border-input);
 }
 
+@media (forced-colors: active) {
+  .range-field input[type="range"] {
+    --range-track-bg: GrayText;
+    --range-track-fill: CanvasText;
+    --range-thumb-color: Canvas;
+
+    forced-color-adjust: none;
+  }
+}
+
 /* The focus ring lives on the thumb, not the input. The input's own outline is
    suppressed above — deliberately, since a rectangle around the whole track reads as the
    track being focused rather than the handle — but nothing ever replaced it, so six

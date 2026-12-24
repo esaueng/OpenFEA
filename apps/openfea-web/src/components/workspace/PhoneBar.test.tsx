@@ -115,4 +115,6 @@ test("the sheet leaves room for the answer and the part, and is large enough to 
   expect(phoneSheetHeights(844, 2000)).toEqual({ min: 88, max: 450, height: 450 });
   // With the keyboard open.
   expect(phoneSheetHeights(352, 400)).toEqual({ min: 88, max: 160, height: 160 });
+  // At four times the size of a desktop window the bars, with Run in them, stay in it.
+  expect(phoneSheetHeights(256, null)).toEqual({ min: 88, max: 88, height: 88 });
 });

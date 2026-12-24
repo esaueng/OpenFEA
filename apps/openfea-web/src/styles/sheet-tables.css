@@ -385,6 +385,13 @@
   white-space: normal;
 }
 
+/* Its letters are larger there, and what it comes to in the stored unit stands beside them. */
+@media (pointer: coarse) {
+  .cell-field {
+    min-width: 170px;
+  }
+}
+
 .cell-field .field {
   margin: 0;
 }
@@ -439,13 +446,11 @@
 
 /* The runs */
 
+/* A table that is wider than the sheet moves beside the way out, not under it. */
 .runs-tab {
+  margin-right: var(--close-room);
   padding: var(--sp-2) var(--sp-3) var(--sp-3);
-}
-
-.runs-tab > table {
-  /* The way out of the sheet stands at its top right. */
-  width: calc(100% - var(--close-room));
+  overflow-x: auto;
 }
 
 .run-tick {
@@ -870,8 +875,7 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .shapes-tab,
-  .runs-tab {
+  .shapes-tab {
     overflow-x: auto;
   }
 }

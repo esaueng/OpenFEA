@@ -146,6 +146,20 @@
   }
 }
 
+/* The slider says how many there are. */
+@container (max-width: 350px) {
+  .play-text.moment > span {
+    display: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .play-slider > i {
+    border-bottom-color: CanvasText;
+    forced-color-adjust: none;
+  }
+}
+
 /* Beside so many buttons the slider gets a line of its own. A shape has only one. */
 @container (max-width: 440px) {
   .play-row > [role="toolbar"]:has(.play-jumps) {

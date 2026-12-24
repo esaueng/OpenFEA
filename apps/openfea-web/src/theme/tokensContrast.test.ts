@@ -160,7 +160,7 @@ describe("design token contrast", () => {
   });
 
   test("the frame holds no blue, which is left to the low end of the result scale", () => {
-    const frame = sheets.join("\n").replace(/--color-ramp-\d+:[^;]*;/g, "");
+    const frame = sheets.join("\n");
     const colors = [...frame.matchAll(/#([0-9a-fA-F]{6})\b|#([0-9a-fA-F]{3})\b|rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)/g)].map((match) => {
       const [text, long, short] = match;
       const hex = long ?? (short ? [...short].map((digit) => digit + digit).join("") : undefined);

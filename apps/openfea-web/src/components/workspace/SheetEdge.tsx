@@ -57,9 +57,10 @@ const PHONE_MIN_HEIGHT = 88;
  * How high the sheet of a phone is, which holds the outline, the panel or a table. The bars take
  * 124 px of the window. The answer and the part have the next 460 px until the edge is dragged,
  * and 270 px at least. What the answer says makes no difference, so that nothing moves in the sheet.
+ * A window with the keyboard open keeps 160 px for it, and a very low one what the bars leave.
  */
 export function phoneSheetHeights(windowHeight: number, wanted: number | null): SheetHeights {
-  const max = Math.max(160, windowHeight - 394);
+  const max = Math.max(PHONE_MIN_HEIGHT, Math.min(160, windowHeight - 168), windowHeight - 394);
   return { min: PHONE_MIN_HEIGHT, max, height: Math.min(max, Math.max(PHONE_MIN_HEIGHT, wanted ?? Math.max(160, Math.min(360, windowHeight - 584)))) };
 }
 
@@ -75,12 +76,16 @@ function onResize(changed: () => void): () => void {
   return () => window.removeEventListener("resize", changed);
 }
 
-export function PhoneSheetEdge() {
-  const heights = usePhoneSheetHeights();
+/** The keyboard of a touch screen takes its room from the window. The field that is typed in stays in sight. */
+export function useTypedFieldInSight(): void {
   const windowHeight = useWindowHeight();
-  // The keyboard of a phone takes its room from the window. The field that is typed in stays in sight.
   useEffect(() => {
     if (document.activeElement?.matches("input, textarea, select")) document.activeElement.scrollIntoView({ block: "nearest" });
   }, [windowHeight]);
+}
+
+export function PhoneSheetEdge() {
+  const heights = usePhoneSheetHeights();
+  useTypedFieldInSight();
   return <SheetEdge {...heights} label="Height of the lower part" />;
 }
