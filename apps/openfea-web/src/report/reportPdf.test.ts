@@ -214,7 +214,7 @@ describe("renderReportPdf", () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline fixture")));
     const name = "Full load downwards with the safety margin for dynamic effects when the conveyor starts";
     const data = fixtureReport();
-    data.loads = { headers: ["Label", "Load", "Magnitude", "Direction", "Target", "Load case"], rows: [["L1", "Force (total over the face)", "13,488.5 lbf", "Global -Z, into the face", "Free end", name]] };
+    data.loads = { title: "Loads", headers: ["Label", "Load", "Magnitude", "Direction", "Target", "Load case"], rows: [["L1", "Force (total over the face)", "13,488.5 lbf", "Global -Z, into the face", "Free end", name]] };
     data.meshConvergence = {
       headers: ["Load case", "Mesh", "Elements", "DOFs", "Largest displacement", "Highest von Mises stress", "Stress away from the sharp corner", "Status"],
       groups: [1],
@@ -418,12 +418,12 @@ function fixtureReport(): ReportData {
       { label: "Lowest safety factor over time (yield, von Mises)", value: "1.8" },
       { label: "Reaction force", value: "500 N" }
     ],
-    geometry: [{ label: "Source", value: "Sample: Cantilever (procedural)" }],
+    geometry: [{ label: "Source", value: "Sample: Cantilever" }],
     geometryFiles: { headers: ["File", "Format", "Size"], rows: [["cantilever.step", "STEP", "12.0 KB"]] },
     materials: { headers: ["Material / target", "Young's modulus", "Poisson ratio", "Density", "Yield strength"], rows: [["Aluminum 6061 / Body", "68,900 MPa", "0.33", "2,700 kg/m^3", "276 MPa"]] },
     manufacturing: { headers: ["Material / target", "Process", "Process settings"], rows: [["Aluminum 6061 / Body", "CNC machining", "Solid stock · Isotropic"]] },
-    supports: { headers: ["Label", "Support", "Target"], rows: [["FS 1", "Fixed support (X, Y, Z)", "Fixed end"]] },
-    loads: { headers: ["Label", "Load", "Magnitude", "Direction", "Target"], rows: [["L1", "Force (total over the face)", "500 N", "Global -Z", "Free end"]] },
+    supports: { title: "Supports", headers: ["Label", "Support", "Target"], rows: [["FS 1", "Fixed support (X, Y, Z)", "Fixed end"]] },
+    loads: { title: "Loads", headers: ["Label", "Load", "Magnitude", "Direction", "Target"], rows: [["L1", "Force (total over the face)", "500 N", "Global -Z", "Free end"]] },
     boundaryFigure: {
       title: "Supports and loads on the part",
       png: ONE_PIXEL_PNG,

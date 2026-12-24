@@ -113,11 +113,12 @@ describe("buildReportData", () => {
     // A fixed temperature and convection carry heat away too, so not "conduction only".
     expect(data.solver.find((row) => row.label === "Assumptions")?.value).toContain("no radiation");
     expect(data.boundaryFigure.title).toBe("Temperatures and heat loads on the part");
-    expect(data.boundaryFigure.caption).toBe("Undeformed part. Labels match the Supports and Loads tables.");
+    expect(data.boundaryFigure.caption).toBe("Undeformed part. Labels match the Temperatures and Heat loads tables.");
+    expect([data.supports.title, data.supports.headers[1], data.loads.title, data.loads.headers[1]]).toEqual(["Temperatures", "Temperature", "Heat loads", "Heat load"]);
     expect(data.supports.rows[0]?.slice(0, 2)).toEqual(["T 1", unitSystem === "US" ? "Fixed temperature (68\u00a0°F)" : "Fixed temperature (20\u00a0°C)"]);
     expect(data.loads.rows[0]?.slice(1, 2)).toEqual(["Heat flux"]);
     expect(data.loads.rows[0]?.[3]).toBe("Into the part");
-    expect(data.figures[0]!.caption).toContain("Undeformed geometry");
+    expect(data.figures[0]!.caption).toContain("Undeformed shape");
     expect(data.figures[1]!.caption).not.toContain("Deformed shape");
     expect(data.resultParts[0]!.title).toBe("Heat balance");
     expect(data.resultParts[0]!.rows).toContainEqual({ label: "Heat out at fixed temperatures", value: "8 W" });
@@ -518,7 +519,7 @@ describe("buildReportData", () => {
       }
     });
 
-    expect(data.geometry).toContainEqual({ label: "Source", value: "Sample: Cantilever (procedural)" });
+    expect(data.geometry).toContainEqual({ label: "Source", value: "Sample: Cantilever" });
     expect(data.geometryFiles).toMatchObject({ rows: [], emptyMessage: "Built-in sample, no CAD file." });
     expect(data.mesh).toContainEqual({ label: "Mesher warnings", value: "None recorded" });
   });

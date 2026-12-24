@@ -20,6 +20,7 @@ import { manufacturingSettingsLabel } from "../manufacturingText";
 import { modelDirectionToViewerSpace } from "../modelOrientation";
 import { displayFacesForEntry, supportDescriptionInGlobalAxes } from "../supportDescriptions";
 import { storedEntryLabel, supportDisplayLabel } from "../supportLabels";
+import { capitalize } from "../textCase";
 import {
   formatDensity,
   formatDisplayNumber,
@@ -31,7 +32,7 @@ import {
   type UnitSystem
 } from "../unitDisplay";
 import { displayUnit, toDisplayUnit } from "@openfea/units";
-import { MISSING, type ReportBoundaryFigure, type ReportRow, type ReportTable } from "./reportTypes";
+import { MISSING, type ReportBoundaryFigure, type ReportRow, type ReportTable, type TitledReportTable } from "./reportTypes";
 
 const AXES = ["X", "Y", "Z"] as const;
 
@@ -74,26 +75,26 @@ export function geometryRows(project: Project, displayModel: DisplayModel | null
   const geometry = displayModel?.coreCloudGeometry;
   let source = "No geometry available";
   if (geometry?.kind === "sample_procedural") {
-    source = `Sample: ${humanize(geometry.sampleId ?? displayModel?.name ?? "procedural")} (procedural)`;
+    source = `Sample: ${humanize(geometry.sampleId ?? displayModel?.name ?? "part")}`;
   } else if (geometry?.kind === "uploaded_cad") {
     source = `Uploaded CAD: ${geometry.filename ?? displayModel?.nativeCad?.filename ?? displayModel?.name ?? MISSING}`;
   } else if (geometry?.kind === "uploaded_mesh") {
     source = `Uploaded mesh: ${geometry.filename ?? displayModel?.visualMesh?.filename ?? displayModel?.name ?? MISSING}`;
   } else if (geometry?.kind === "structured_block") {
     source = geometry.sampleId
-      ? `Sample: ${humanize(geometry.sampleId)} (procedural)`
-      : "Structured block (procedural proxy)";
+      ? `Sample: ${humanize(geometry.sampleId)}`
+      : "Simplified block";
   } else if (displayModel?.nativeCad) {
     source = `Uploaded CAD: ${displayModel.nativeCad.filename}`;
   } else if (displayModel?.visualMesh) {
     source = `Uploaded mesh: ${displayModel.visualMesh.filename}`;
   } else if (project.geometryFiles[0]?.metadata.source === "sample") {
-    source = `Sample: ${humanize(String(project.geometryFiles[0].metadata.sampleModel ?? displayModel?.name ?? "procedural"))} (procedural)`;
+    source = `Sample: ${humanize(String(project.geometryFiles[0].metadata.sampleModel ?? displayModel?.name ?? "part"))}`;
   }
 
   return [
     { label: "Source", value: source },
-    { label: "Model", value: displayModel?.name ?? MISSING },
+    { label: "Name", value: displayModel?.name ?? MISSING },
     { label: "Bodies", value: bodyIds && bodyIds.length > 1 ? String(bodyIds.length) : displayModel ? String(displayModel.bodyCount) : MISSING },
     { label: "Dimensions (X × Y × Z)", value: displayModel?.dimensions ? globalDimensions(displayModel, displayModel.dimensions) : MISSING }
   ];
@@ -249,15 +250,17 @@ export function humanize(value: string): string {
   return value.replaceAll("_", " ").replace(/\b\w/g, (character) => character.toUpperCase());
 }
 
-export function supportTable(study: Study, displayModel: DisplayModel | null, unitSystem: UnitSystem): ReportTable {
+export function supportTable(study: Study, displayModel: DisplayModel | null, unitSystem: UnitSystem): TitledReportTable {
+  const { support, supports, supportsTitle } = STUDY_TYPES[study.type].terms;
   return {
-    headers: ["Label", "Support", "Target"],
-    rows: study.constraints.map((support, index) => [
-      supportDisplayLabel(support, supportOrdinal(study.constraints, index)),
-      supportDescriptionInGlobalAxes(support, displayFacesForEntry(study, displayModel ?? undefined, support), displayModel ?? undefined, unitSystem),
-      selectionLabels(study, support.selectionRef, support.selectionRefs)
+    title: supportsTitle,
+    headers: ["Label", capitalize(support), "Target"],
+    rows: study.constraints.map((held, index) => [
+      supportDisplayLabel(held, supportOrdinal(study.constraints, index)),
+      supportDescriptionInGlobalAxes(held, displayFacesForEntry(study, displayModel ?? undefined, held), displayModel ?? undefined, unitSystem),
+      selectionLabels(study, held.selectionRef, held.selectionRefs)
     ]),
-    emptyMessage: "No supports recorded."
+    emptyMessage: `No ${supports} recorded.`
   };
 }
 
@@ -267,13 +270,15 @@ function supportOrdinal(constraints: readonly Constraint[], index: number): numb
   return constraints.slice(0, index + 1).filter((support) => prefix(support) === prefix(constraints[index]!)).length;
 }
 
-export function loadTable(project: Project, study: Study, displayModel: DisplayModel | null, unitSystem: UnitSystem): ReportTable {
+export function loadTable(project: Project, study: Study, displayModel: DisplayModel | null, unitSystem: UnitSystem): TitledReportTable {
   const columns = loadColumns(study);
   const showCase = columns.length > 1 || study.loads.some(({ id }) => columns[0]?.factors.get(id) !== 1);
   const casesOf = ({ id }: Load) => columns.filter(({ factors }) => factors.has(id)).map(({ name, enabled, factors }) =>
     `${name}${factors.get(id) === 1 ? "" : ` (× ${factors.get(id)})`}${enabled ? "" : " (not solved)"}`).join(", ");
+  const { usesLoads, terms } = STUDY_TYPES[study.type];
   return {
-    headers: ["Label", "Load", "Magnitude", "Direction", "Target", ...(showCase ? ["Load case"] : [])],
+    title: terms.loadsTitle,
+    headers: ["Label", capitalize(terms.load), "Magnitude", "Direction", "Target", ...(showCase ? ["Load case"] : [])],
     rows: study.loads.map((load, index) => [
       storedEntryLabel(load) ?? `L${index + 1}`,
       loadTypeLabel(load.type),
@@ -284,7 +289,7 @@ export function loadTable(project: Project, study: Study, displayModel: DisplayM
         : selectionLabels(study, load.selectionRef, load.selectionRefs),
       ...(showCase ? [casesOf(load) || "None"] : [])
     ]),
-    emptyMessage: STUDY_TYPES[study.type].usesLoads ? "No loads recorded." : "Loads are not used in a vibration study."
+    emptyMessage: usesLoads ? `No ${terms.loads} recorded.` : "Loads are not used in a vibration study."
   };
 }
 
@@ -353,13 +358,13 @@ function isVector3(value: unknown): value is Vector3 {
 }
 
 export function boundaryFigureData(study: Study, png: string | undefined): ReportBoundaryFigure {
-  const { physics, usesLoads } = STUDY_TYPES[study.type];
+  const { usesLoads, terms } = STUDY_TYPES[study.type];
   const loads = usesLoads ? study.loads : [];
-  const names = [study.constraints.length ? "Supports" : "", loads.length ? "Loads" : ""].filter(Boolean);
+  const names = [study.constraints.length ? terms.supportsTitle : "", loads.length ? terms.loadsTitle : ""].filter(Boolean);
   const showsArrows = loads.some((load) => load.type !== "gravity" && LOAD_DEFINITIONS[load.type].controls.includes("direction"));
   const hasPayload = loads.some((load) => load.type === "gravity");
   return {
-    title: physics === "thermal" ? "Temperatures and heat loads on the part" : "Supports and loads on the part",
+    title: `${terms.supportsTitle} and ${terms.loads} on the part`,
     ...(png ? { png } : {}),
     unavailableLabel: "The 3D view did not provide this image.",
     caption: [

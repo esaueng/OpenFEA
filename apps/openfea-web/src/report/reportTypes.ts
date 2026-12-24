@@ -21,6 +21,11 @@ export interface ReportTable {
   groups?: number[];
 }
 
+/** A table that is called after what the study has. */
+export interface TitledReportTable extends ReportTable {
+  title: string;
+}
+
 /** What the report says first, in the words of the strip above the part. */
 export interface ReportStatement extends Pick<Strip, "sign" | "word" | "sentence"> {
   reasons: string[];
@@ -112,8 +117,8 @@ export interface ReportData {
   geometryFiles: ReportTable;
   materials: ReportTable;
   manufacturing: ReportTable;
-  supports: ReportTable;
-  loads: ReportTable;
+  supports: TitledReportTable;
+  loads: TitledReportTable;
   boundaryFigure: ReportBoundaryFigure;
   mesh: ReportRow[];
   /** The meshes of every load case that has been checked; null when none has. */

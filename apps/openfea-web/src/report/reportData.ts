@@ -556,7 +556,7 @@ function figureData(
     caption: [
       `${title}${field?.units && type !== "mode_shape" ? ` (${field.units})` : ""}${options.state ?? ""}${options.caseName ? ` for ${options.caseName}` : ""}${options.role ? `, ${options.role}` : ""}.${options.openInApp ? ` The app showed ${options.openInApp} when this report was made.` : ""}`,
       frameCaption,
-      options.undeformed ? "Undeformed geometry." : capture ? deformationCaption(capture) : "",
+      options.undeformed ? "Undeformed shape." : capture ? deformationCaption(capture) : "",
       field && scale ? outOfRangeCaption(field, scale, limitName) : "",
       options.note ?? ""
     ].filter(Boolean).join(" ")
