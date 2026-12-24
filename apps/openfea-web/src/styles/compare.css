@@ -23,12 +23,6 @@
   font: var(--fs-xs) var(--font-mono);
 }
 
-@media (max-width: 640px), (pointer: coarse) {
-  :is(.answer-strip, .result-bar).comparing kbd {
-    display: none;
-  }
-}
-
 /* The table has all of it. What to beware of keeps its own lines. */
 .answer-strip.comparing .answer-reason {
   display: -webkit-box;
@@ -54,7 +48,7 @@
 
 .result-bar.comparing.tight .result-bar-end > button {
   flex: 0 1 auto;
-  min-width: 0;
+  min-width: var(--control-h-sm);
 }
 
 /* The view: names in one row, the pictures under them. */
@@ -160,6 +154,11 @@
 
 .compared-empty[data-half="left"] {
   grid-column: 1;
+}
+
+/* Beside the scale, which stands over that half. */
+.viewer-shell.comparing:not(.compact) > .compared-empty:is([data-half="left"], :not([data-half])) {
+  padding-left: calc(160px + var(--sp-3));
 }
 
 .compared-empty[data-half="right"] {

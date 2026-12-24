@@ -154,6 +154,11 @@ describe("load cases", () => {
     expect(button("Load case: Down, not the worst, misses the goal").textContent).toBe("Downnot the worst");
   });
 
+  test("show the start of a short name where even that does not fit", async () => {
+    await show(threeCases());
+    expect(cases()[0]!.querySelector(".result-bar-case")!.firstElementChild!.textContent).toBe("Down");
+  });
+
   test("keep the end of a name they shorten: it is what tells them apart", async () => {
     const bundle = threeCases();
     const names = ["Operating load, valve closed, hot", "Operating load, valve open, cold"];

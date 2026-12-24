@@ -98,9 +98,10 @@
 /* The sheet is as high as it is set to while the part keeps enough to be looked at. Matches TableSheet.tsx. */
 @media (min-width: 981px) {
   .workspace:has(> .sheet) {
-    --rows-of-part-and-sheet: minmax(clamp(120px, 100vh - 400px, 300px), 1fr) minmax(180px, max-content);
+    --rows-of-part-and-sheet: minmax(clamp(120px, 100vh - 440px, 300px), 1fr) minmax(180px, max-content);
 
-    grid-template-rows: auto var(--rows-of-part-and-sheet);
+    /* The answer is never cut. */
+    grid-template-rows: max-content var(--rows-of-part-and-sheet);
   }
 
   .workspace.without-study:has(> .sheet) {

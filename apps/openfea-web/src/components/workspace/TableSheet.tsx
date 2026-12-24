@@ -17,7 +17,7 @@ const SheetContents = lazy(() => import("../sheet/SheetContents").then((module) 
 const MIN_HEIGHT = 180;
 const STARTING_HEIGHT = 320;
 /** What the part keeps of the window, less on a very low one. Matches sheet.css. */
-const viewHeight = () => Math.min(300, Math.max(120, window.innerHeight - 400));
+const viewHeight = () => Math.min(300, Math.max(120, window.innerHeight - 440));
 
 type Count = { value: number; of: string } | null;
 

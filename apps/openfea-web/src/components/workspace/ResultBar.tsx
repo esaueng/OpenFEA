@@ -275,10 +275,10 @@ function worstNote(cases: readonly ResultCase[], { worst }: ResultCase): string 
   return cases.some((item) => item.worst) ? "not the worst" : null;
 }
 
-/** Names of cases often differ only at their end, so what does not fit is left out before it. */
+/** Names of cases often differ only at their end, so what does not fit is left out before it. A short one shows its start. */
 function CaseName({ name }: { name: string }) {
-  const end = name.match(/\s.{1,12}$/)?.[0] ?? name.slice(-6);
-  return <span className="result-bar-case"><span>{name.slice(0, -end.length)}</span><span>{end}</span></span>;
+  const end = name.length > 12 ? name.match(/\s.{1,12}$/)?.[0] ?? name.slice(-6) : "";
+  return <span className="result-bar-case"><span>{name.slice(0, name.length - end.length)}</span><span>{end}</span></span>;
 }
 
 /** The shown case and the worst one stand in the bar before the others. With room for one, all are in the menu. */
