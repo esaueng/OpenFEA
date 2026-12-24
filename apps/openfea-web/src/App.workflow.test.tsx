@@ -1289,7 +1289,7 @@ describe("on a phone", () => {
     const runId = `run-local-${solver.calls.length}`;
     await saveLocalRunResults(runId, computedResults(runId, maxStress));
     await act(async () => { await solver.emit({ type: "complete", message: "Simulation complete.", elapsedMs: 900 }); });
-    await screen.findByRole("group", { name: "What the part shows" });
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Stop" })).toBeNull());
   };
 
   test("a row of the outline leads to its form, with the keyboard in the panel", async () => {
@@ -1377,6 +1377,11 @@ describe("on a phone", () => {
     // The words over the part, and the table under it.
     expect(screen.getAllByRole("region", { name: "Comparison" })).toHaveLength(2);
     close.focus();
+    // Something changed just before, so the page already looks after the focus in the next frame.
+    await new Promise((resolve) => {
+      new MutationObserver(resolve).observe(close, { childList: true });
+      close.appendChild(document.createElement("i"));
+    });
     fireEvent.click(close);
     expect(screen.queryByRole("region", { name: "Comparison" })).toBeNull();
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Compare/ })));

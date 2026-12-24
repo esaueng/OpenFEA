@@ -210,10 +210,12 @@ function enter(state: WorkspaceState, read: ComparedPair & { shown: ShownCompari
   };
 }
 
-/** A control that was pressed can go with what it changed. */
+/** A control that was pressed can go with what it changed. The page may by then have put the focus on the one that took its place. */
 function focusIfLost(selector: string): void {
+  const pressed = document.activeElement;
   requestAnimationFrame(() => {
-    if (document.activeElement === document.body || document.activeElement === document.getElementById("workspace-main")) document.querySelector<HTMLElement>(selector)?.focus();
+    const isLost = !pressed?.isConnected || [document.body, document.getElementById("workspace-main")].includes(document.activeElement as HTMLElement);
+    if (isLost) document.querySelector<HTMLElement>(selector)?.focus();
   });
 }
 
