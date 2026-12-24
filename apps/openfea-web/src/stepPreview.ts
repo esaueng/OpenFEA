@@ -40,7 +40,7 @@ export function geometryFromOcctMesh(mesh: OcctMesh): THREE.BufferGeometry {
     throw new Error("STEP mesh does not contain positions.");
   }
   if (positions.length > 3_000_000 || (mesh.index?.array?.length ?? 0) > 3_000_000) {
-    throw new Error("STEP display tessellation exceeds the browser preview limit.");
+    throw new Error("The part has too many details to be shown.");
   }
 
   const geometry = new THREE.BufferGeometry();
@@ -107,7 +107,7 @@ export function normalizedStepPreviewFromMeshes(meshes: OcctMesh[], color: strin
   }
 
   if (!group.children.some((child) => child instanceof THREE.Mesh)) {
-    throw new Error("STEP file did not produce renderable meshes.");
+    throw new Error("The STEP file holds no faces that can be shown.");
   }
 
   const box = new THREE.Box3().setFromObject(group);
@@ -171,8 +171,8 @@ export async function stepPreviewFromBase64(contentBase64: string, color: string
     return normalizedStepPreviewFromMeshes(occtMeshesFromStepSurfacePreview(fallback.surfacePreview), color, options);
   } catch (fallbackError) {
     const primary = result.success
-      ? "STEP import succeeded but did not produce a surface tessellation."
-      : `STEP import failed${result.errorCode ? ` (${result.errorCode})` : ""}.`;
+      ? "The STEP file holds no faces that can be shown."
+      : `The STEP file could not be read${result.errorCode ? ` (${result.errorCode})` : ""}.`;
     const fallbackMessage = fallbackError instanceof Error ? fallbackError.message : "The part could not be shown.";
     throw new Error(`${primary} ${fallbackMessage}`);
   }

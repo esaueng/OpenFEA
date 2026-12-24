@@ -8,6 +8,7 @@ import { createLocalBlankProject, createLocalSampleProject, createLocalUploadRes
 import { peekStepSurfacePreview } from "../stepSurfacePreviewFallback";
 import type { SolveProgressEvent } from "@openfea/solve-pipeline";
 import { isCancelledSolveError, LocalSolveError, startLocalSolve } from "../workers/solveWorkerClient";
+import { StepReaderStopped } from "../workers/stepDisplayWorkerClient";
 import { deleteLocalRunVariantResults, loadLocalRunResults, loadLocalRunVariantResult, saveLocalRunResults, saveLocalRunVariantResult } from "./localResultsStore";
 import { cancelWasmMeshing, canMeshStudyOnDemand, formatBudgetCoarseningNote, generateWasmMeshForStudy, type WasmMeshPhaseProgress } from "./wasmMeshing";
 import { coreMeshStatisticsForStudy, structuredBlockGrid, geometrySourceForStudy, hasActualCoreVolumeMesh, isComplexGeometry, openFeaCoreEligibility, thermalSourceOf, OPENFEA_CORE_MESH_REQUIRED_REASON } from "@openfea/core-adapter";
@@ -423,7 +424,9 @@ async function stepDisplayFacesForUpload(filename: string, contentBase64: string
         // 3D view has painted (2026-09 review D27).
         dimensions: stepFaces.stepRegistryDimensions(registry)
       };
-    } catch {
+    } catch (error) {
+      // The part in the project stays, as nothing is known of the new one.
+      if (error instanceof StepReaderStopped) throw error;
       return {};
     }
   }

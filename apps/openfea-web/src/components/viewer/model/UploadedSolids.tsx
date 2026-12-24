@@ -7,6 +7,7 @@ import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
 import { SUPPORTED_GEOMETRY_FORMAT_LABEL } from "../../../geometryFormats";
 import { highlightPayloadObjectMeshes } from "../../../payloadObjectHighlight";
 import { stepPreviewFromBase64 } from "../../../stepPreview";
+import { StepReaderStopped } from "../../../workers/stepDisplayWorkerClient";
 import { warmStepFaceRegistry } from "../picking/stepPicking";
 import { PART_COLOR, PART_EDGE_COLOR } from "../sceneColors";
 import { SolidShownContext } from "../viewerContexts";
@@ -61,7 +62,7 @@ function UploadedNativeCadModel({
   onUploadedPreviewBounds?: (bounds: THREE.Box3) => void;
 }) {
   const filename = displayModel.nativeCad?.filename ?? displayModel.name;
-  const [preview, setPreview] = useState<{ status: "loading" | "ready" | "error"; object?: THREE.Group; message?: string }>({ status: "loading" });
+  const [preview, setPreview] = useState<{ status: "loading" | "ready" | "error"; object?: THREE.Group; reason?: string; isOfFile?: boolean }>({ status: "loading" });
 
   // Picking reads the faces at once, so they have to be there before the first click.
   useEffect(() => void warmStepFaceRegistry(displayModel.nativeCad?.contentBase64), [displayModel.nativeCad?.contentBase64]);
@@ -77,8 +78,7 @@ function UploadedNativeCadModel({
         onUploadedPreviewBounds?.(nextPreview.normalizedBounds);
       })
       .catch((error: unknown) => {
-        const message = error instanceof Error ? error.message : "The part could not be shown.";
-        if (!cancelled) setPreview({ status: "error", message });
+        if (!cancelled) setPreview({ status: "error", reason: error instanceof Error ? error.message : undefined, isOfFile: !(error instanceof StepReaderStopped) });
       });
     return () => {
       cancelled = true;
@@ -105,7 +105,7 @@ function UploadedNativeCadModel({
   }
 
   if (preview.status === "error" || !preview.object) {
-    return <UnsupportedUploadedModelNotice filename={`${filename} ${preview.message ?? ""}`.trim()} />;
+    return <UnsupportedUploadedModelNotice filename={filename} reason={preview.reason} isOfFile={preview.isOfFile} />;
   }
 
   return <primitive object={preview.object} {...pickHandlers} />;
@@ -196,7 +196,8 @@ function UploadedObjModel({ displayModel, pickHandlers, highlightedObjectId, hig
   return <primitive object={object} {...pickHandlers} />;
 }
 
-function UnsupportedUploadedModelNotice({ filename }: { filename: string }) {
+/** `isOfFile`: another file could help. */
+function UnsupportedUploadedModelNotice({ filename, reason, isOfFile = true }: { filename: string; reason?: string; isOfFile?: boolean }) {
   return (
     <group>
       <mesh visible={false}>
@@ -206,7 +207,8 @@ function UnsupportedUploadedModelNotice({ filename }: { filename: string }) {
       <ModelNotice>
         <strong>The part cannot be shown</strong>
         <span>{filename.replace(" uploaded model", "")}</span>
-        <small>Replace it with a file of the kind {SUPPORTED_GEOMETRY_FORMAT_LABEL}.</small>
+        {reason ? <small>{reason}</small> : null}
+        {isOfFile ? <small>Replace it with a file of the kind {SUPPORTED_GEOMETRY_FORMAT_LABEL}.</small> : null}
       </ModelNotice>
     </group>
   );

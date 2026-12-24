@@ -13,8 +13,9 @@ type Request = { id: number; content: ArrayBuffer; lod: StepDisplayLod };
 
 self.onmessage = async (event: MessageEvent<Request>) => {
   const { id, content, lod } = event.data;
+  const importer = await occtimportjs({ locateFile: (path) => path.endsWith(".wasm") ? occtWasmUrl : path }).catch(() => null);
+  if (!importer) return self.postMessage({ id, ok: false, notStarted: true });
   try {
-    const importer = await occtimportjs({ locateFile: (path) => path.endsWith(".wasm") ? occtWasmUrl : path });
     const result = readStepFileForDisplay(importer, new Uint8Array(content), lod);
     const meshes = result.meshes ?? [];
     if (meshes.length > MAX_STEP_DISPLAY_MESHES) throw new Error("The part has too many details to be shown.");

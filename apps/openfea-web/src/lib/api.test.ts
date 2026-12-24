@@ -258,6 +258,17 @@ describe("api", () => {
     expect(response.message).toBe("seed-tray.step opened.");
   });
 
+  test("does not take the place of a part with one that nothing here could read", async () => {
+    class SilentWorker {
+      onerror?: () => void;
+      postMessage() { queueMicrotask(() => this.onerror?.()); }
+      terminate() {}
+    }
+    vi.stubGlobal("Worker", SilentWorker);
+    const file = new TestFile(["ISO-10303-21; offline"], "seed-tray.step", { type: "model/step" });
+    await expect(uploadModel("project-1", file, project)).rejects.toThrow("The part of the app that reads STEP files did not start.");
+  });
+
   test("loads the sample project locally when the API is unavailable", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("missing", { status: 404 })));
 
