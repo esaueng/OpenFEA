@@ -175,7 +175,7 @@ export function ProjectMenuTools({ onOpenValidationGallery, onOpenShortcutGuide 
     <div className="project-menu-row project-menu-tools" role="group" aria-labelledby="project-menu-tools">
       <span id="project-menu-tools">Tools</span>
       <button type="button" className="secondary" onClick={onOpenValidationGallery}>
-        <FlaskConical size={14} aria-hidden="true" />Validation gallery
+        <FlaskConical size={14} aria-hidden="true" />Compare the solver with known answers
       </button>
       <button type="button" className="secondary" onClick={onOpenShortcutGuide}>
         <Keyboard size={14} aria-hidden="true" />Keyboard shortcuts

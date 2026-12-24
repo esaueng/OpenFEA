@@ -2,7 +2,7 @@ import { STUDY_ANALYSIS_TYPES, type Study, type StudyType } from "@openfea/schem
 import { boundaryDefinition, loadColumns, STUDY_TYPES } from "@openfea/study-core";
 import { FEEDBACK_URL, GUIDE_URL } from "../links";
 import { lowerFirst } from "../textCase";
-import { addLoadCase, doAnswerAction, showLoadCase } from "./answerActions";
+import { addLoadCase, doAnswerAction, focusNext, showLoadCase } from "./answerActions";
 import { caseVerdicts } from "./answerRule";
 import { comparisonCommands, offeredCases, offeredPair } from "./comparison";
 import { meshGaps, type Gap } from "./gaps";
@@ -167,7 +167,10 @@ function navigationCommands(workspace: Workspace, state: WorkspaceState): Worksp
       group: "Go to",
       keywords: target.kind === "step" ? [row.detail, SECTION_KEYWORDS[target.step]].filter(Boolean).join(" ") : undefined,
       unavailable: undefined,
-      run: () => openRow(workspace, row)
+      run() {
+        openRow(workspace, row);
+        focusNext(".side-panel h2");
+      }
     }];
   });
 }

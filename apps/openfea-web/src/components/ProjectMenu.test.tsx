@@ -138,7 +138,7 @@ describe("ProjectMenu", () => {
   test("opens the validation gallery and the keyboard guide in its place", () => {
     const calls = renderMenu();
     const tools = within(screen.getByRole("group", { name: "Tools" }));
-    fireEvent.click(tools.getByRole("button", { name: "Validation gallery" }));
+    fireEvent.click(tools.getByRole("button", { name: "Compare the solver with known answers" }));
     fireEvent.click(tools.getByRole("button", { name: "Keyboard shortcuts" }));
     // One panel is open at a time, so opening these replaces the menu.
     expect(calls).toEqual(["gallery", "shortcuts"]);

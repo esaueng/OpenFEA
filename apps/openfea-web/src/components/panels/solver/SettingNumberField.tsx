@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { NumberLimits } from "@openfea/study-core";
 import type { SettingHelpId } from "../../../settingHelp";
 import { NumberInput } from "../NumberInput";
@@ -72,6 +72,10 @@ export function SettingNumberField({ name, label, helpId, className = "field", u
   }
 
   const field = useRef<HTMLLabelElement>(null);
+  // Another setting can make a refused number fit, such as the time step an end time.
+  useEffect(() => {
+    if (refused && !problem && !field.current!.contains(document.activeElement)) commit();
+  });
   useOpenEdit(draft !== null && !viewOnly && (problem !== null || next !== value) ? {
     commit,
     problem: problem && `${label}: ${problem}`,

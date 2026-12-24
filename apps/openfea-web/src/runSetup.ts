@@ -257,21 +257,21 @@ export interface SetupChange {
 }
 
 export function setupChangesBetween(before: RunSetup, after: RunSetup, unitSystem: UnitSystem): SetupChange[] {
-  const remaining = withLoadsNamed(before.setup);
+  const remaining = itemsForUnits(before.setup, unitSystem);
   const take = (match: (item: RunSetupItem) => boolean) => {
     const index = remaining.findIndex(match);
     return index < 0 ? undefined : remaining.splice(index, 1)[0];
   };
-  const later = withLoadsNamed(after.setup);
+  const later = itemsForUnits(after.setup, unitSystem);
   const byKey = later.map((item) => take((candidate) => candidate.key === item.key));
   const changes = later.flatMap((item, index) => {
     // Studies set up separately give the same support or load another id.
     const earlier = byKey[index] ?? take((candidate) => candidate.label === item.label);
-    if (!earlier) return [{ text: withDetail(`${item.label} added`, item, unitSystem), before: `without ${item.label}`, after: `with ${item.label}` }];
-    const change = itemChange(earlier, item, unitSystem);
+    if (!earlier) return [{ text: withDetail(`${item.label} added`, item), before: `without ${item.label}`, after: `with ${item.label}` }];
+    const change = itemChange(earlier, item);
     return change ? [change] : [];
   });
-  const removed = remaining.map((item) => ({ text: withDetail(`${item.label} removed`, item, unitSystem), before: `with ${item.label}`, after: `without ${item.label}` }));
+  const removed = remaining.map((item) => ({ text: withDetail(`${item.label} removed`, item), before: `with ${item.label}`, after: `without ${item.label}` }));
   const listed = [...changes, ...removed];
   // The digest covers entry ids, which differ between studies whatever they hold.
   if (listed.length || before.setupDigest === after.setupDigest || before.studyId !== after.studyId) return listed;
@@ -300,9 +300,16 @@ function withLoadsNamed(setup: readonly RunSetupItem[]): RunSetupItem[] {
   });
 }
 
-function itemChange(before: RunSetupItem, after: RunSetupItem, unitSystem: UnitSystem): SetupChange | null {
-  const earlier = partsFor(before, unitSystem);
-  const later = partsFor(after, unitSystem);
+/** In the words of the project's units. The name of a face holds its area in mm², which is left out beside inches. */
+function itemsForUnits(setup: readonly RunSetupItem[], unitSystem: UnitSystem): RunSetupItem[] {
+  const items = withLoadsNamed(setup);
+  if (unitSystem === "SI") return items;
+  const withoutArea = (text: string) => text.replace(/ \([^()]* mm²\)/gu, "");
+  return items.map((item) => ({ ...item, label: withoutArea(item.label), parts: (item.partsUS ?? item.parts).map(withoutArea) }));
+}
+
+function itemChange(before: RunSetupItem, after: RunSetupItem): SetupChange | null {
+  const [earlier, later] = [before.parts, after.parts];
   // Records keep the label they were saved with.
   const name = after.key === "geometry" ? "Part" : after.label;
   const changed = later.map((_part, index) => index).filter((index) => later[index] !== earlier[index]);
@@ -316,11 +323,7 @@ function itemChange(before: RunSetupItem, after: RunSetupItem, unitSystem: UnitS
   return before.digest === after.digest ? null : { text: `${name} changed` };
 }
 
-function partsFor(item: RunSetupItem, unitSystem: UnitSystem): readonly string[] {
-  return (unitSystem === "US" && item.partsUS) || item.parts;
-}
-
-function withDetail(text: string, item: RunSetupItem, unitSystem: UnitSystem): string {
-  const detail = partsFor(item, unitSystem).filter(Boolean).join(", ");
+function withDetail(text: string, item: RunSetupItem): string {
+  const detail = item.parts.filter(Boolean).join(", ");
   return detail ? `${text} (${detail})` : text;
 }

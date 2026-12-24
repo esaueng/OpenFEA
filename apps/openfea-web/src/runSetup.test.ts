@@ -29,6 +29,15 @@ describe("what a run changed in the setup", () => {
     expect(changesTo({ loads: [{ ...load!, parameters: { ...load!.parameters, direction: [1, 0, 0] } }] })[0]).toBe("L1: into the face → +X");
   });
 
+  test("leaves the area in mm² out of the name of a face beside inches", () => {
+    const [selection] = study.namedSelections;
+    const onFace = (name: string, entityId: string) => describeSetup({ ...study, constraints: [support!], namedSelections: [{ ...selection!, id: support!.selectionRef, name, geometryRefs: [{ ...selection!.geometryRefs[0]!, entityId }] }] } as Study);
+    const change = (unitSystem: "SI" | "US") => runSetupChanges(onFace("+X planar face F7 (3,480 mm²)", "f7"), onFace("-X planar face F0 (4,800 mm²)", "f0"), unitSystem).join();
+    expect(change("SI")).toContain("+X planar face F7 (3,480 mm²) → -X planar face F0 (4,800 mm²)");
+    expect(change("US")).toContain("+X planar face F7 → -X planar face F0");
+    expect(change("US")).not.toContain("mm²");
+  });
+
   test("lists what was added and removed", () => {
     expect(changesTo({ loads: [] })).toEqual([expect.stringMatching(/^L1 removed \(Force 500 N, into the face, .+\)$/)]);
     expect(changesTo({ constraints: [support!, { ...support!, id: "second", parameters: { label: "FS 2" } }] })[0]).toMatch(/^FS 2 added \(.+\)$/);

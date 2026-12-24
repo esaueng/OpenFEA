@@ -1188,6 +1188,12 @@ describe("searching for a command", () => {
     fireEvent.keyDown(field, { key: "Enter" });
     expect(screen.queryByRole("combobox", { name: "Search commands" })).toBeNull();
     expect(openItem()).toBe("Loads");
+    // The keyboard goes on in what was opened.
+    screen.getByRole("button", { name: "Search commands" }).focus();
+    fireEvent.keyDown(document.body, { key: "k", ctrlKey: true });
+    fireEvent.change(await screen.findByRole("combobox", { name: "Search commands" }), { target: { value: "goal" } });
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Search commands" }), { key: "Enter" });
+    await waitFor(() => expect(document.activeElement?.closest(".side-panel h2")).toBeTruthy());
   });
 
   test("a command that cannot run now stays open and says why", async () => {

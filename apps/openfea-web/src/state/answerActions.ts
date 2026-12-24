@@ -100,7 +100,7 @@ function buttonText(action: StripAction, step: StepId | null, { study, unitSyste
 
 type ActionWorkspace = Pick<Workspace, "store" | "select" | "edits" | "documents" | "entries" | "selection" | "viewer" | "runs" | "meshes" | "playback" | "exports" | "openSheet" | "showDetails">;
 
-const focusNext = (selector: string) => void requestAnimationFrame(() => document.querySelector<HTMLElement>(selector)?.focus());
+export const focusNext = (selector: string) => void requestAnimationFrame(() => document.querySelector<HTMLElement>(selector)?.focus());
 
 /** Does it, and keeps the keyboard at the next question when the control that was pressed goes with this one. */
 export function doAnswerAction(workspace: ActionWorkspace, action: StripAction): void {

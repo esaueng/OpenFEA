@@ -645,7 +645,7 @@ the panel offers:
   way to a clear answer.
 - **Accept…** with your reason, when you know that the place does not matter.
   The answer then says that it holds with 1 point you accepted, and the report
-  states the reason. **Take it back** opens the place again, and so does any
+  states the reason. A study holds one accepted place. **Take it back** opens the place again, and so does any
   change of the setup.
 
 With ten times the safety factor you ask for, an open place no longer stands in
@@ -856,8 +856,8 @@ A finer mesh does not help a peak at a support edge or a sharp inside corner:
 add the real fillet to the part, or judge it by the stress a few elements away.
 
 **Compare the solver with known answers** in the Project menu lists published
-and closed-form cases. **Run live** solves one of them on your computer and shows
-the reference, the tolerance and the measured error.
+and closed-form cases. **Run on this device** solves one of them on your computer
+and shows the reference, the tolerance and the measured error.
 
 ### Safety factor
 
@@ -935,8 +935,8 @@ run.
   builds a PDF, usually of three or four pages, on A4 or, in a project with US
   units, on Letter paper.
   - Page one answers: the sentence of the strip in the same words, what you asked
-    against what was found, the open places and the reasons you accepted them
-    for, and one picture of the load case that decides, with the place marked.
+    against what was found, the open places, the reason for the one you accepted,
+    and one picture of the load case that decides, with the place marked.
     While the answer is undecided, it is the case and the place that keep it
     open, and a second mark names the stress that is held against the goal.
     Turn the part before you make the report: the picture is taken from where

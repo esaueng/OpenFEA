@@ -62,6 +62,15 @@ describe("a solver number", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  test("that was refused is stored once another setting makes it fit", () => {
+    const { input, onCommit, rerender } = field();
+    type(input, "0.00005");
+    fireEvent.blur(input);
+    expect(onCommit).not.toHaveBeenCalled();
+    rerender({ limits: { lower: { value: 0.00001 } } });
+    expect(onCommit.mock.calls).toEqual([[0.00005]]);
+  });
+
   test("returns to the stored value on Escape and when it changes elsewhere", () => {
     const { input, onCommit, rerender } = field();
     type(input, "7");

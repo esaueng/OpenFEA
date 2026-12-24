@@ -1,5 +1,5 @@
 import { createRef } from "react";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { StudySchema, type Constraint, type DisplayFace, type DisplayModel, type Load, type Project, type Study } from "@openfea/schema";
 import { STUDY_TYPES } from "@openfea/study-core";
 import { faceSelectionForFace } from "../../../namedSelections";
@@ -102,4 +102,3 @@ export function takeFrom(menu: string, item: string | RegExp): void {
   fireEvent.click(button(menu));
   fireEvent.click(screen.getByRole("menuitem", { name: item }));
 }
-export const addButtons = () => within(screen.getByRole("region", { name: /^Add a / })).getAllByRole<HTMLButtonElement>("button").filter(({ title }) => !title.startsWith("Choose"));

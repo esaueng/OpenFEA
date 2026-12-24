@@ -33,6 +33,9 @@ describe("KofiLink", () => {
     expect(html).toContain("--coffee-letter-index:0");
     expect(html).toContain("--coffee-letter-index:14");
     expect(textContent(html)).toContain("Buy me a coffee");
+    // Not letter by letter.
+    expect(html).toContain('aria-label="Buy me a coffee"');
+    expect(html).toContain('class="coffee-label" aria-hidden="true"');
   });
 
   test("moves only while someone points at it", () => {
