@@ -13,6 +13,8 @@ import { SCENE_COLORS } from "../sceneColors";
 // tighter fit than the interactive viewer before reading pixels.
 export const REPORT_CAPTURE_BACKGROUND = "#ffffff";
 export const REPORT_CAPTURE_FIT_MARGIN = 1.12;
+/** Every picture is drawn at one size, whatever the window and the rows around the view leave the part. */
+const CAPTURE_SIZE = { width: 1200, height: 1000 };
 
 /** Takes several pictures of the scene for one image. */
 export interface PictureSet {
@@ -41,8 +43,9 @@ export function CaptureBridge({ register, viewMode, onViewReady, pictures }: {
         const take = () => renderReportCapture(gl, scene, camera);
         const set = pictures?.current;
         try {
-          return set ? { set, pictures: set.photograph(take) } : take();
+          return atCaptureSize(gl, () => (set ? { set, pictures: set.photograph(take) } : take()));
         } finally {
+          gl.render(scene, camera);
           // The report pass repaints the live frame itself, but overlay passes
           // (view gizmo) render outside it — schedule a full frame to redraw them.
           invalidate();
@@ -60,6 +63,17 @@ export function CaptureBridge({ register, viewMode, onViewReady, pictures }: {
     };
   }, [camera, gl, invalidate, pictures, register, scene]);
   return null;
+}
+
+export function atCaptureSize<Result>(gl: Pick<THREE.WebGLRenderer, "getSize" | "getPixelRatio" | "setDrawingBufferSize">, draw: () => Result): Result {
+  const { x: width, y: height } = gl.getSize(new THREE.Vector2());
+  const pixelRatio = gl.getPixelRatio();
+  gl.setDrawingBufferSize(CAPTURE_SIZE.width, CAPTURE_SIZE.height, 1);
+  try {
+    return draw();
+  } finally {
+    gl.setDrawingBufferSize(width, height, pixelRatio);
+  }
 }
 
 export interface ReportCaptureRenderer {
@@ -129,7 +143,7 @@ export function opaqueContentCropRect(
 
 /** Room beside the drawn part for its labels, in the pixels of the labels. */
 const LABEL_MARGIN = { x: 250, y: 70 };
-/** A picture is this many of those pixels high at most: a report makes it small, and its labels have to stay readable. */
+/** A picture is this many of those pixels high: a report makes it small, and its labels have to stay readable. */
 const PICTURE_HEIGHT = 360;
 
 // Best-effort crop of the just-rendered frame, with the labels of the view beside the part.
@@ -141,7 +155,7 @@ function croppedReportCapturePng(domElement: ReportCaptureRenderer["domElement"]
   if (typeof document === "undefined" || typeof source.width !== "number" || typeof source.height !== "number" || !source.width || !source.height) return null;
   try {
     const labels = labelsOf(scene);
-    const scale = Math.max(source.width / (source.clientWidth || source.width), source.height / PICTURE_HEIGHT);
+    const scale = source.height / PICTURE_HEIGHT;
     const margin = labels.size ? LABEL_MARGIN : { x: 0, y: 0 };
     const width = Math.round(source.width + 2 * margin.x * scale);
     const height = Math.round(source.height + 2 * margin.y * scale);
@@ -197,12 +211,17 @@ export function renderReportCapture(gl: ReportCaptureRenderer, scene: THREE.Scen
     top: orthographicCamera.top,
     zoom: orthographicCamera.zoom
   } : null;
+  const canvas = gl.domElement as { width?: number; height?: number };
   const excludedObjects = captureExcludedObjects(scene);
   const restoreColors = paintForPaper(scene);
   const restoreHatching = hatchForPaper(scene, gl.domElement);
   try {
     for (const object of excludedObjects) object.visible = false;
     scene.background = new THREE.Color(REPORT_CAPTURE_BACKGROUND);
+    if (perspectiveCamera && canvas.width && canvas.height) {
+      perspectiveCamera.aspect = canvas.width / canvas.height;
+      perspectiveCamera.updateProjectionMatrix();
+    }
     const bounds = reportCaptureBounds(scene);
     if (bounds && perspectiveCamera) {
       const center = bounds.getCenter(new THREE.Vector3());
@@ -229,7 +248,6 @@ export function renderReportCapture(gl: ReportCaptureRenderer, scene: THREE.Scen
       const up = new THREE.Vector3().crossVectors(viewDirection, camera.up).lengthSq() > CAMERA_EPSILON * CAMERA_EPSILON
         ? camera.up
         : ISO_CAMERA_UP;
-      const canvas = gl.domElement as { width?: number; height?: number };
       const aspect = typeof canvas.width === "number" && typeof canvas.height === "number" && canvas.height > 0
         ? canvas.width / canvas.height
         : Math.abs(orthographicCamera.right - orthographicCamera.left) / Math.max(Math.abs(orthographicCamera.top - orthographicCamera.bottom), CAMERA_EPSILON);
