@@ -235,6 +235,11 @@ describe("no", () => {
     expect(down({ stress: { corner: 110, rest: 60 }, movement: 0.2 }, [], study)).toMatchObject({ kind: "no", goals: [{ state: "open" }, { state: "missed" }], openPoints: [{ blocks: true }] });
   });
 
+  test("but not a goal that is met but for the rounding of the solver", () => {
+    const exact = down({ stress: { rest: 60 }, movement: 0.05 * (1 + 1e-12) }, [check("down", [SETTLED], ["rest"])], studyWith({ goal: { safetyFactor: 4.6 * (1 + 1e-12), maxDisplacementMm: 0.05 } }));
+    expect(exact.goals.map(({ state, found, asked }) => [state, found, asked])).toEqual([["met", "4.6", "4.6"], ["met", "0.05 mm", "0.05 mm"]]);
+  });
+
   test("a shortfall that rounding would hide reads as one", () => {
     expect(down({ stress: { rest: 138.002 } }).sentence).toBe("Safety factor just under 2, asked 2.");
     expect(down({ stress: { rest: 60 }, movement: 0.100001 }, [], studyWith({ goal: { maxDisplacementMm: 0.1 } })).sentence).toBe("Moves just over 0.1 mm, allowed 0.1 mm.");
@@ -408,6 +413,16 @@ describe("a run on a finer mesh than the check had", () => {
     expect(rising.reasons[0]).toBe("Stress still changes with the mesh, by 11% in the last step.");
   });
 
+  test("is compared with the coarse mesh where the medium and the fine one are nearly alike", () => {
+    const withElements = (...counts: number[]) => {
+      const found = check("down", [SETTLED], ["rest"]);
+      return [{ ...found, rungs: found.rungs.map((rung, mesh) => ({ ...rung, actualElementCount: counts[mesh]! })) }];
+    };
+    const kindOf = (elements: number, records: MeshConvergenceRecord[]) => down({ stress: { rest: 60 }, record: finer(elements) }, records).kind;
+    expect([3654, 7680, 14_400].map((elements) => kindOf(elements, withElements(960, 3240, 3654)))).toEqual(["probably", "yes", "yes"]);
+    expect(kindOf(14_400, withElements(960, 1000, 3654))).toBe("yes");
+  });
+
   test("is none where the mesh is hardly finer or of other elements", () => {
     const records = [check("down", [RISING_REST], ["rest"])];
     expect(down({ stress: { rest: 66.5 }, record: finer(3000) }, records).reasons[0]).toContain("by 9.1% in the last step");
@@ -479,6 +494,10 @@ test("a load that goes straight into a support answers nothing", () => {
   expect(ask({ result: resultOf(variant("down", { stress: { rest: 60 } }), cancelled), study: withBoth }).kind).toBe("probably");
   // What rounding leaves of loads that cancel is no stress with a safety factor of its own.
   const rounded = variant("both", { stress: { rest: 3e-16 }, movement: 5e-19 });
+  // Its rounding differs from mesh to mesh, which is no doubt about the other cases.
+  const noise = check("both", [[3e-16, 9e-16, 2e-16]], ["rest"], [5e-19, 1e-19, 4e-19]);
+  const beside = ask({ result: resultOf(variant("down", { stress: { rest: 60 } }), variant("side", { stress: { rest: 50 } }), rounded), study: withBoth, project: projectWith([check("down", [SETTLED], ["rest"]), check("side", [[48, 49, 50]], ["rest"]), noise], withBoth) });
+  expect(beside).toMatchObject({ kind: "yes" });
   expect(ask({ result: resultOf(rounded), study: withBoth })).toMatchObject({ kind: "undecided", sentence: "No load reaches the part.", reasons: ["Nothing in the part is stressed or moves. The loads cancel each other, or are on faces that are held."] });
 });
 
@@ -615,6 +634,13 @@ describe("what the answer hangs on", () => {
     const unknown = down({ stress: { corner: 150 } });
     expect(unknown.decides).toMatchObject({ value: "150 MPa, safety factor 1.84", place: { region: "corner" } });
     expect(unknown.judgedStress).toBeUndefined();
+  });
+
+  test("marks the load case the sentence names, not the one of a corner that is left out of it", () => {
+    const { sentence, decides, cases } = ask({ result: resultOf(variant("down", { stress: { corner: 150, rest: 40 } }), variant("side", { stress: { rest: 60 } })) });
+    expect(sentence).toContain("for Side");
+    expect(decides!.place).toMatchObject({ caseName: "Down", region: "corner" });
+    expect(cases.map((item) => [item.variantId, item.decides])).toEqual([["case:down", false], ["case:side", true]]);
   });
 
   test("is what finer meshes contradict, in the load case where they do", () => {

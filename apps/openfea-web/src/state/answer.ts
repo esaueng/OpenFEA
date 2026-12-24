@@ -1,19 +1,19 @@
 import { classifyResultProvenance, isStructuralResultSummary } from "@openfea/schema";
 import type { AcceptedPoint, DisplayModel, JudgedFromMm, MeshConvergenceRecord, MeshConvergenceRung, Project, RunVariantRef, StressCurve, StressRegion, StructuralResultSummary, Study, StudyGoal } from "@openfea/schema";
 import { loadColumns, loadsInNoColumn } from "@openfea/study-core";
-import { CHECK_FROM_FILE_NOTE, convergenceRecordForCase, runAsFinerMesh, solvedLoadCaseId, type ConvergenceSetup } from "../meshConvergence";
+import { CHECK_FROM_FILE_NOTE, comparedMeshes, convergenceRecordForCase, solvedLoadCaseId, type ConvergenceSetup } from "../meshConvergence";
 import { CONVERGED_WITHIN, analyzeConvergence, analyzeRegionStress, distanceFromFinest, formatPercent, inconclusiveAdvice, lastMeshesAgree, type ConvergenceAnalysis } from "../meshConvergenceAnalysis";
 import { moreLoaded } from "../peakStressSite";
 import { assessStructuralResult } from "../resultAssessment";
 import { isMovementRelative } from "../resultHeadlineLabels";
 import { resultTierChip } from "../resultProvenance";
-import { assessResultQuality, type QualityLine } from "../resultQuality";
+import { assessResultQuality, contactStep, type QualityLine } from "../resultQuality";
 import { resolveSafetyFactorBasis } from "../safetyFactorBasis";
 import { regionsBeyond } from "../stressCurve";
 import { capitalize } from "../textCase";
 import { formatLength, formatResultNumber, formatStress, lengthForUnits, stressForUnits } from "../unitDisplay";
 import { inNoLoadCase } from "./loadTable";
-import { goalOf, isStartingGoal } from "./goals";
+import { goalOf, isAtLeast, isAtMost, isStartingGoal } from "./goals";
 import type { ResultData } from "./resultSession";
 import type { ResultQuantity } from "./resultView";
 import { setupFingerprint } from "./runInputs";
@@ -284,7 +284,7 @@ export function answerFor({ project, study, displayModel, result }: AnswerInput)
   const asked = goal.safetyFactor;
   const limitMm = goal.maxDisplacementMm;
   const judgesStress = asked !== undefined || limitMm === undefined;
-  const missesFactor = (peak: Peak) => asked !== undefined && (factorOf(peak) ?? 0) < asked;
+  const missesFactor = (peak: Peak) => asked !== undefined && !isAtLeast(factorOf(peak) ?? 0, asked);
   const chosen = (judgesStress && study.judgedFromMm) || {};
   const canChoose = solved.every(({ regions }) => regionsBeyond(regions, chosen));
   const judgedFromMm = canChoose ? chosen : {};
@@ -307,7 +307,7 @@ export function answerFor({ project, study, displayModel, result }: AnswerInput)
   const restHasRoom = hasRoom(factor) && (!usualWorst || hasRoom(factorOf(usualWorst.peak)));
   const mostMoved = (among: SolvedCase[]) => among.reduce((most, next) => (next.movementMm > most.movementMm ? next : most));
   const loose = cases.filter(({ summary }) => isMovementRelative(summary));
-  const tooFar = cases.filter((solved) => limitMm !== undefined && solved.movementMm > limitMm && !loose.includes(solved));
+  const tooFar = cases.filter((solved) => limitMm !== undefined && !isAtMost(solved.movementMm, limitMm) && !loose.includes(solved));
   const movement = mostMoved(tooFar.length ? tooFar : cases);
 
   const { acceptedPoint } = study;
@@ -322,7 +322,7 @@ export function answerFor({ project, study, displayModel, result }: AnswerInput)
     const own = factorOf(found.peak);
     const reason = acceptedPoint?.point === id ? acceptedPoint.reason : undefined;
     // Room in the rest says little where the point itself already misses the goal.
-    const blocks = asked !== undefined && !(reason && isAccepted) && !hasRoom(own) && !(restHasRoom && (own ?? 0) >= asked);
+    const blocks = asked !== undefined && !(reason && isAccepted) && !hasRoom(own) && !(restHasRoom && isAtLeast(own ?? 0, asked));
     return {
       id,
       note: reason && isAccepted
@@ -376,9 +376,9 @@ export function answerFor({ project, study, displayModel, result }: AnswerInput)
     : []);
 
   const meets = ({ quantity, limit }: Measured, { regions, movementMm: moves }: Reading, growth = 1) => {
-    if (quantity === "movement") return moves * growth <= limit;
+    if (quantity === "movement") return isAtMost(moves * growth, limit);
     const peak = judgedRegions.map((region) => regions[region]).reduce(moreLoaded, undefined);
-    return !peak || (factorOf(peak) ?? 0) >= limit * growth;
+    return !peak || isAtLeast(factorOf(peak) ?? 0, limit * growth);
   };
   const finestOf = new Map(cases.map((solved) => [solved, finestReading(solved.check, judgedRegions)]));
   // A finer mesh knows better than this run, so a goal only one of them meets is neither met nor missed.
@@ -406,6 +406,8 @@ export function answerFor({ project, study, displayModel, result }: AnswerInput)
     if (first?.quantity === "movement" || !(strength ?? hidden)) return movementOf(movement);
     return judgedStress ?? { quantity: "safety_factor", place: placeOf(hidden!.solved, hidden) };
   };
+  /** Of a place that is left out the sentence names the case that is worst without it, whose figures are shown. */
+  const decidingCaseId = ({ place: { region, variantId } }: Deciding) => (region && strength && !judgedRegions.includes(region) ? strength.solved.variantId : variantId);
   const judged = (kind: AnswerKind, word: string, sentence: string, rest: Partial<Answer>, stateOf: StateOf = () => "open", decides = rest.decides ?? decidingOf(stateOf)) => answer(kind, word, sentence, {
     goals: goals.map((item) => ({ ...item, state: stateOf(item) })),
     openPoints,
@@ -424,7 +426,7 @@ export function answerFor({ project, study, displayModel, result }: AnswerInput)
         movementMm: solved.movementMm,
         state: gaveWayIn(solved) || states.includes("missed") ? "missed" : states.length && states.every((state) => state === "met") ? "met" : "open",
         goals: Object.fromEntries(goals.map(({ quantity }, index) => [quantity, states[index]])),
-        decides: solved.variantId !== undefined && solved.variantId === decides.place.variantId
+        decides: solved.variantId !== undefined && solved.variantId === decidingCaseId(decides)
       };
     }),
     ...(endless.length ? { judgedAtPlace: endless } : {}),
@@ -614,9 +616,7 @@ export function meshCheckOf(setup: ConvergenceSetup & { project: AnswerInput["pr
   if (!found) return { gap: { rank: MESH_RANK, text: NOT_CHECKED, action } };
   if (!found.current) return { gap: { rank: MESH_RANK, text: "The mesh check was made for another setup.", action } };
   if (found.record.importedFromFile) return { record: found.record, gap: { rank: MESH_RANK, text: CHECK_FROM_FILE_NOTE, action } };
-  // A run on a finer mesh goes on where the check ended.
-  const run = runAsFinerMesh(found.record, summary);
-  const record = run ? { ...found.record, rungs: [...found.record.rungs.slice(1), run] } : found.record;
+  const record = comparedMeshes(found.record, summary);
   const advice = inconclusiveAdvice(record);
   if (advice) return { gap: { rank: MESH_RANK, text: advice.message, action: advice.remedy === "finer_mesh" ? { id: "use_finer_mesh", beyondCheck: true } : action } };
   return { record };
@@ -711,8 +711,9 @@ const OBSTACLES = {
   displacement_size: { sentence: "The part moves too far for this analysis", step: "loads" }
 } as const satisfies Partial<Record<QualityLine["id"] | "load", Omit<Obstacle, "detail" | "solved">>>;
 
-/** Loads that cancel leave rounding errors, which are neither a stress nor a movement. */
-const isAtRest = ({ summary: { maxStress, safetyFactor = 0 }, movementMm }: SolvedCase) => (maxStress === 0 || safetyFactor > 1e12) && movementMm < 1e-12;
+/** A factor this large, and a movement this small, are only what rounding leaves of loads that cancel. */
+export const NO_STRESS_FROM = 1e12;
+export const isAtRest = (summary: StructuralResultSummary) => (summary.maxStress === 0 || summary.safetyFactor > NO_STRESS_FROM) && movementMm(summary) < 1e-12;
 
 /** The first of these measurements that is too far off to answer anything. */
 function obstacleOf(cases: readonly SolvedCase[], ids: ReadonlyArray<keyof typeof OBSTACLES>): Obstacle | undefined {
@@ -720,8 +721,8 @@ function obstacleOf(cases: readonly SolvedCase[], ids: ReadonlyArray<keyof typeo
     for (const solved of cases) {
       const { quality, name, loadIds } = solved;
       // Loads that reach the part in another case cancel out in this one.
-      const isUnloaded = isAtRest(solved)
-        && !cases.some((other) => !isAtRest(other) && other.loadIds.some((id) => loadIds.includes(id)));
+      const isUnloaded = isAtRest(solved.summary)
+        && !cases.some((other) => !isAtRest(other.summary) && other.loadIds.some((id) => loadIds.includes(id)));
       const detail = id === "load"
         ? isUnloaded && nothingLoaded(loadIds.length)
         : quality.find((line) => line.id === id && line.status === "concern")?.detail;
@@ -734,9 +735,9 @@ function obstacleOf(cases: readonly SolvedCase[], ids: ReadonlyArray<keyof typeo
 /** What is not shown yet of one case whose figures meet the goal. */
 function gapsOf(solved: SolvedCase, { isFromFile, unused, judgedRegions, away, endless }: { isFromFile: boolean; unused: string; judgedRegions: readonly StressRegion[]; away: string; endless: readonly OpenPointId[] }): Gap[] {
   const { summary, known, quality } = solved;
-  const toCheck = (id: QualityLine["id"], rank: number, step?: StepId): Gap[] => quality
+  const toCheck = (id: QualityLine["id"], rank: number, step?: StepId | ((line: QualityLine) => StepId)): Gap[] => quality
     .filter((line) => line.id === id && line.status === "check")
-    .map(({ detail }) => ({ rank, text: detail, ...(step ? { action: { id: "go_to", step } } : {}) }));
+    .map((line) => ({ rank, text: line.detail, ...(step ? { action: { id: "go_to", step: typeof step === "function" ? step(line) : step } } : {}) }));
   const has = (id: QualityLine["id"]) => quality.some((line) => line.id === id);
   const isSolved = has("residual") && (summary.nonlinear !== undefined || has("equilibrium"));
   return [
@@ -747,7 +748,7 @@ function gapsOf(solved: SolvedCase, { isFromFile, unused, judgedRegions, away, e
     ...(unused ? [{ rank: 2, text: unused, action: { id: "go_to" as const, step: "loads" as const } }] : []),
     ...toCheck("equilibrium", 2, "supports"),
     ...toCheck("residual", 2, "mesh"),
-    ...toCheck("contact_settled", 2, "connections"),
+    ...toCheck("contact_settled", 2, contactStep),
     ...meshGapsOf(solved, judgedRegions, away, endless),
     ...toCheck("displacement_size", MESH_RANK + 1)
   ];
@@ -755,6 +756,7 @@ function gapsOf(solved: SolvedCase, { isFromFile, unused, judgedRegions, away, e
 
 function meshGapsOf(solved: SolvedCase, judgedRegions: readonly StressRegion[], away: string, endless: readonly OpenPointId[]): Gap[] {
   const { check: { gap, record }, summary } = solved;
+  if (isAtRest(summary)) return [];
   if (gap || !record) return gap ? [gap] : [];
   const found = worstOf([solved], judgedRegions);
   const isEndless = endless.some((id) => id === found?.region);
@@ -791,7 +793,7 @@ function firstGap(cases: readonly SolvedCase[], of: (solved: SolvedCase) => Gap[
 
 export function goalResult(quantity: GoalResult["quantity"], value: number, limit: number, textOf: (value: number) => string, place: AnswerPlace): Measured {
   const isFactor = quantity === "safety_factor";
-  const met = isFactor ? value >= limit : value <= limit;
+  const met = isFactor ? isAtLeast(value, limit) : isAtMost(value, limit);
   const [found, asked] = [textOf(value), textOf(limit)];
   // Rounding must not make a shortfall read as met.
   return { quantity, value, limit, found: !met && found === asked ? `just ${isFactor ? "under" : "over"} ${asked}` : found, asked, place };

@@ -1,7 +1,7 @@
 import { classifyResultProvenance, isStructuralResultSummary } from "@openfea/schema";
 import type { DisplayModel, Project, RunVariantRef, StructuralResultSummary, Study } from "@openfea/schema";
 import { columnOfResult, loadColumns, solvedColumns } from "@openfea/study-core";
-import { AWAY_FROM_OPEN_PLACES, formatPlasticStrain, restBehindPeak, yieldsAnywhere } from "../resultAssessment";
+import { AWAY_FROM_OPEN_PLACES, formatPlasticStrain, restBehindPeak, supportForcesCancel, yieldsAnywhere } from "../resultAssessment";
 import { headlineReaction, isMovementRelative, structuralHeadlineLabels } from "../resultHeadlineLabels";
 import { resultTierChip } from "../resultProvenance";
 import { formatDisplayNumber, formatResultNumber, formatStress, forceForUnits, lengthForUnits, stressForUnits } from "../unitDisplay";
@@ -162,12 +162,12 @@ export function caseResultsFor({ project, study, displayModel, data, outdatedBy,
       quantity: { resultMode: "displacement" },
       figures: figures(({ summary }) => ({ text: goalText("movement", movementMm(summary)), goal: "movement", place: {} }))
     },
-    {
-      id: "reaction",
+    ...(supportForcesCancel(study) ? [] : [{
+      id: "reaction" as const,
       label: labels.reaction,
       note: forceForUnits(0, reactionForceUnits, unitSystem).units,
       figures: figures(({ summary }) => ({ text: formatDisplayNumber(forceForUnits(headlineReaction(summary) > ROUNDING * largestForce ? headlineReaction(summary) : 0, summary.reactionForceUnits, unitSystem).value) }))
-    }
+    }])
   ];
   const chip = resultTierChip(first.summary.provenance);
   const worst = cases.find((item) => item.worst);

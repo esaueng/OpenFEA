@@ -99,6 +99,9 @@ export function reactionIsAppliedLoad({ reactionForce, loadSummary, transient, f
   return applied !== undefined && !transient && !frequencyResponse && Math.abs(reactionForce - applied) <= applied * SAME_DIRECTION_TOLERANCE;
 }
 
+/** Only the movement of faces drives the part, so the forces at all its supports, the moved ones included, add up to nothing. */
+export const supportForcesCancel = (study: Study) => !study.loads.length && drivenByImposedMotion(study);
+
 export const AWAY_FROM_OPEN_PLACES = "away from sharp corners and the edges of supports";
 
 /** The rest of the part, where a sharp corner or the edge of a support has the lowest safety factor: what those read belongs to the mesh. */

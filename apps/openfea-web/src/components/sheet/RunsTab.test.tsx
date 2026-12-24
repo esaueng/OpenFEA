@@ -62,6 +62,21 @@ describe("the runs of a study", () => {
     expect(partly([{ id: "plastic_strain", value: 0.1, units: "" }])).not.toContain("250");
   });
 
+  test("of a part that was replaced say so", () => {
+    const [file] = project.geometryFiles;
+    const own = withRun(project, "run-1", 100);
+    expect(render(own)).not.toContain("the part before");
+    const replaced = { ...own, geometryFiles: [{ ...file!, filename: "fillet.step" }] };
+    expect(render(replaced)).toContain(`<p class="muted">Runs of ${file!.filename}, the part before fillet.step.</p>`);
+  });
+
+  test("do not call the oldest listed one the first when earlier ones are gone", () => {
+    const own = withRun(project, "run-6", 100);
+    const html = render({ ...own, runHistory: own.runHistory!.map((record) => ({ ...record, number: 6 })) });
+    expect(html).toContain("<p>The run before it is no longer listed</p>");
+    expect(html).not.toContain("First run");
+  });
+
   test("are all listed", () => {
     const many = Array.from({ length: 7 }, (_, index) => index).reduce((target, index) => withRun(target, `run-${index}`, 50 + index), project);
     expect(rows(render(many))).toHaveLength(7);

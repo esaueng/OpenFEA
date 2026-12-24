@@ -204,6 +204,7 @@ export interface RunHistoryRow {
   strength?: string;
   /** One cell for each column; null where the run has no such figure. `wholePart` where a judged one is not known. */
   cells: Array<{ value: string; change: string | null; wholePart?: boolean } | null>;
+  number?: number;
   /** What the setup did differently from the run it is compared with; null when there is none. */
   setupChanges: string[] | null;
 }
@@ -241,6 +242,12 @@ export const isUnreal = ({ loadFraction, figures }: Pick<RunHistoryRecord, "figu
 /** Whether a run without figures ended because the part let go, and not only the calculation. */
 export const hasLetGo = ({ figures }: Pick<RunHistoryRecord, "figures">) => figures.some(({ id, value }) => id === "plastic_strain" && value > LARGEST_FOLLOWED_STRAIN);
 
+/** What a run did differently, in words. Of many runs only the latest are listed. */
+export function setupChangesText({ number = 1, setupChanges }: Pick<RunHistoryRow, "number" | "setupChanges">): string[] {
+  if (!setupChanges) return [number > 1 ? "The run before it is no longer listed" : "First run"];
+  return setupChanges.length ? setupChanges : ["Same setup as the run before"];
+}
+
 /** `judged` has the runs whose judged figures are known, by run id; none where the answers leave nothing out. */
 export function runHistoryTable(project: Pick<Project, "runHistory" | "unitSystem">, studyId: string, judged?: ReadonlyMap<string, JudgedFigures>): RunHistoryTable {
   const records = runRecordsOf(project, studyId);
@@ -271,9 +278,10 @@ export function runHistoryTable(project: Pick<Project, "runHistory" | "unitSyste
       return {
         value: formatResultNumber(value),
         change: compared ? compared[id] ?? null : before && isAlike ? figureChange(figureForUnits(before, project.unitSystem).value, value, definitionOf(id).change) : null,
-        ...(judged && isJudgedFigure(id) && !judged.has(record.runId) && !record.figures.some((figure) => figure.id === "plastic_strain") ? { wholePart: true } : {})
+        ...(judged && isJudgedFigure(id) && !judged.has(record.runId) && !record.figures.some((figure) => figure.id === "plastic_strain" && figure.value > 0) ? { wholePart: true } : {})
       };
     }),
+    ...(record.number !== undefined ? { number: record.number } : {}),
     setupChanges: earlier ? runSetupChanges(earlier, record, project.unitSystem) : null
   });
   return { columns, rows: records.map((record, index) => rowOf(record, records[index - 1])).reverse() };

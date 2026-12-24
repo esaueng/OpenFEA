@@ -1,6 +1,6 @@
 import { ChevronDown, Ellipsis } from "lucide-react";
 import { ONE_COLUMN_QUERY, ONE_PICTURE_QUERY, PHONE_QUERY, useMediaQuery } from "../../hooks/useMediaQuery";
-import { comparableStudies, runHistoryTable, runName, runRecordsOf } from "../../runHistory";
+import { comparableStudies, runHistoryTable, runName, runRecordsOf, setupChangesText } from "../../runHistory";
 import { otherSide, type ComparedSideId, type ComparisonState } from "../../state/comparison";
 import { studyById } from "../../state/projectDocument";
 import type { ShownComparison } from "../../state/readComparison";
@@ -169,7 +169,7 @@ function sideItems(state: WorkspaceState, side: ComparedSideId, choose: (side: C
       unavailable: other.runId === chosen.runId && shown[otherSide(side)].caseId === id ? "It is the other side already" : undefined,
       run: () => choose(side, { ...chosen, caseId: id })
     })) : []),
-    ...runHistoryTable(project, study.id).rows.map(({ runId, setupChanges }) => item(study.id, runId, setupChanges === null ? "First run" : setupChanges.join("; ") || "Same setup as the run before")),
+    ...runHistoryTable(project, study.id).rows.map((row) => item(study.id, row.runId, setupChangesText(row).join("; "))),
     ...comparableStudies(project, study).map(({ id }) => item(id, runRecordsOf(project, id).at(-1)!.runId, `The latest run of ${studyById(project, id)!.name}`))
   ];
 }

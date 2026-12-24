@@ -1,6 +1,6 @@
 import type { Project, Study } from "@openfea/schema";
 import { describe, expect, test } from "vitest";
-import { meshInputsSignature, runInputsSignature, setupFingerprint, withoutFileContents } from "./runInputs";
+import { meshInputsSignature, runInputsSignature, setupFingerprint, solvedInputsDigest, withoutFileContents } from "./runInputs";
 import { sampleProject } from "./testSupport";
 
 const { project, displayModel, study } = await sampleProject();
@@ -36,6 +36,13 @@ describe("runInputsSignature", () => {
     ["the key order of an entry", { loads: [JSON.parse(JSON.stringify(study.loads[0], Object.keys(study.loads[0]!).reverse().concat("value", "units", "direction")))] }]
   ])("does not change with %s, which never reaches the solver", (_name, patch) => {
     expect(signature(patched(patch))).toBe(base);
+  });
+
+  test("of a run's record reads how a direction was chosen, as the records of earlier versions do", () => {
+    const [load] = study.loads;
+    const chosen = patched({ loads: [{ ...load!, parameters: { ...load!.parameters, directionMode: "-Z" } }] } as Partial<Study>);
+    expect(signature(chosen)).toBe(base);
+    expect(solvedInputsDigest(project, chosen, displayModel)).not.toBe(solvedInputsDigest(project, study, displayModel));
   });
 
   test("changes with an assigned custom material's properties, not with another one's", () => {

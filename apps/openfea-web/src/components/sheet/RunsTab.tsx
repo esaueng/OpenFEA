@@ -2,7 +2,7 @@ import { useState } from "react";
 import { RUN_HISTORY_LIMIT, type Project, type Study } from "@openfea/schema";
 import { PHONE_QUERY, useMediaQuery } from "../../hooks/useMediaQuery";
 import { formatLoadReached } from "../../resultAssessment";
-import { runHistoryTable, runName, type JudgedFigures, type RunHistoryRow } from "../../runHistory";
+import { runHistoryTable, runName, runRecordsOf, setupChangesText, type JudgedFigures, type RunHistoryRow } from "../../runHistory";
 import { SettingHelpTrigger } from "../panels/PanelChrome";
 
 interface RunsTabProps {
@@ -31,6 +31,8 @@ export function RunsTab({ project, study, shownRunId, judged, pictured, compared
   if (!table.rows.length) return <p className="sheet-empty">No finished run yet. Each run leaves its figures here, with what changed since the one before it.</p>;
   const ticked = compared ?? chosen ?? (shownRunId ? [shownRunId] : []);
   const isComparable = table.rows.length > 1;
+  const part = project.geometryFiles.map(({ filename }) => filename).join(", ");
+  const ranPart = runRecordsOf(project, study.id).at(-1)!.setup.find(({ key }) => key === "geometry")?.parts[0];
   const hasWholePart = table.rows.some(({ cells }) => cells.some((cell) => cell?.wholePart));
 
   function tick(runId: string): void {
@@ -50,6 +52,7 @@ export function RunsTab({ project, study, shownRunId, judged, pictured, compared
 
   return (
     <div className="runs-tab">
+      {part && ranPart && part !== ranPart ? <p className="muted">{`Runs of ${ranPart}, the part before ${part}.`}</p> : null}
       <table className="sheet-table" aria-label="Runs of this study, newest first">
         <thead>
           <tr>
@@ -108,7 +111,7 @@ function RunRow({ row, isPhone, name, shown, withoutPicture, ticked, onTick }: {
 
 function runNotes(row: RunHistoryRow): string[] {
   return [
-    ...(row.setupChanges === null ? ["First run"] : row.setupChanges.length ? row.setupChanges : ["Same setup as the run before"]),
+    ...setupChangesText(row),
     ...(row.caseName ? [`Figures of ${row.caseName}`] : []),
     ...(row.strength ? [`Safety factor against ${row.strength}`] : []),
     ...(row.loadFraction !== undefined ? [`${row.gaveWay ? "Gives way before" : "Solved up to"} ${row.loadFraction < 1 ? `${formatLoadReached(row.loadFraction)} of the load` : "the whole load"}, ${row.isUnreal ? "so it has no figures" : "and the figures are from the last state that held"}`] : [])

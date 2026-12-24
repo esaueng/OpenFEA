@@ -387,6 +387,9 @@ function nonlinearLines({ loadFraction, contacts, warning }: NonlinearSummary): 
   return lines;
 }
 
+/** Where to put contact forces right that did not settle. The solver says what it takes. */
+export const contactStep = ({ detail }: QualityLine) => (detail.includes("finer mesh") ? "mesh" : "connections");
+
 /** Share of the swept range within which a peak counts as sitting on its edge. */
 const SWEEP_EDGE_SHARE = 0.01;
 

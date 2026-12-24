@@ -331,6 +331,8 @@ export function plainFactor(text: string): string {
 function CellField({ onClose, children }: { onClose: () => void; children: (onTyped: (value: number | undefined | null) => void) => ReactNode }) {
   const field = useRef<HTMLDivElement>(null);
   const isTyped = useRef(false);
+  /** The text can be the stored one again in the middle of typing, such as "400" on the way to "4005". */
+  const isTyping = useRef(false);
   const isMounted = useRef(false);
   useLayoutEffect(() => {
     const input = field.current!.querySelector("input")!;
@@ -345,6 +347,9 @@ function CellField({ onClose, children }: { onClose: () => void; children: (onTy
     <div
       ref={field}
       className="cell-field"
+      onInputCapture={() => { isTyping.current = true; }}
+      onKeyDownCapture={() => { isTyping.current = false; }}
+      onBlurCapture={() => { isTyping.current = false; }}
       onBlur={(event) => { if (!isTyped.current && !event.currentTarget.contains(event.relatedTarget)) onClose(); }}
       onKeyDown={(event) => {
         if ((event.key !== "Enter" && event.key !== "Escape") || isTyped.current) return;
@@ -356,7 +361,7 @@ function CellField({ onClose, children }: { onClose: () => void; children: (onTy
       {children((value) => {
         const wasTyped = isTyped.current;
         isTyped.current = value !== null;
-        if (wasTyped && value === null && isMounted.current) onClose();
+        if (wasTyped && value === null && !isTyping.current && isMounted.current) onClose();
       })}
     </div>
   );

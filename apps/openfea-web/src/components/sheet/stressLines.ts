@@ -1,5 +1,4 @@
 import type { MeshConvergenceRecord, StressCurve, StructuralResultSummary } from "@openfea/schema";
-import { runAsFinerMesh } from "../../meshConvergence";
 import type { OpenPointId } from "../../state/answer";
 
 /** The stress around one place, as one mesh has it. */
@@ -23,12 +22,6 @@ export function stressLines(place: OpenPointId, record: MeshConvergenceRecord | 
   const { curve, stress: own } = run?.solveRecord?.stress?.regions?.[place] ?? {};
   if (run && curve && own !== undefined && shownNodes && !lines.some(({ isShown }) => isShown)) lines.push({ nodes: shownNodes, curve, own, units: run.maxStressUnits, isShown: true });
   return lines.sort((left, right) => left.nodes - right.nodes);
-}
-
-/** The meshes a trend is read from. A run finer than all of them goes on where the check ended. */
-export function comparedMeshes(record: MeshConvergenceRecord, run: StructuralResultSummary | undefined): Pick<MeshConvergenceRecord, "rungs"> {
-  const finer = run && runAsFinerMesh(record, run);
-  return finer ? { rungs: [...record.rungs.slice(1), finer] } : record;
 }
 
 /** Round numbers from zero up to `end`, about `count` of them. */

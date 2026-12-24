@@ -59,9 +59,9 @@ export function setupFingerprint(project: Pick<Project, "customMaterials" | "geo
   return inputsDigest(solveInputs(project, { ...study, meshSettings: { preset: "coarse", status: "not_started" } }, displayModel, withoutLabel));
 }
 
-/** Digest of what a run solved, for its record. Records of earlier runs are compared with it, so it goes on reading the names of load cases too. */
+/** Digest of what a run solved, for its record. Records of earlier runs are compared with it, so it goes on reading the names of load cases and how a direction was chosen too. */
 export function solvedInputsDigest(project: Parameters<typeof runInputsSignature>[0], study: Study, displayModel?: Parameters<typeof runInputsSignature>[2]): string {
-  return inputsDigest(solveInputs(project, study, displayModel, loadInputs));
+  return inputsDigest(solveInputs(project, study, displayModel, withoutLabel));
 }
 
 /** Everything the mesher reads from the project, as one comparable string: a mesh fits its study while this stays the same. */

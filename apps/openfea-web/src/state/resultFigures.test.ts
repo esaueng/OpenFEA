@@ -104,6 +104,14 @@ test("heat says which way it goes, and what the air takes has its own rows", () 
   expect(heatOf({ reactionHeat: 3, solveRecord: undefined })).toEqual(["Heat in at fixed temperatures: 3 W", expect.stringMatching(/^Heat balance error: /)]);
 });
 
+test("a part that only moved faces drive has no figure for forces that cancel out", () => {
+  const constraints = [{ id: "moved", type: "prescribed_displacement", selectionRef: "f", parameters: { value: 0.5, direction: [0, 0, 1] }, status: "complete" }];
+  const [figures] = figuresOf({ run: "yieldFine", study: (study) => ({ ...study, loads: [], constraints: [...study.constraints, ...constraints] }) as Study }).all;
+  expect(figures!.rows.map(({ label }) => label).join()).not.toMatch(/supports|reaction/i);
+  expect(figures!.note).toBe("Only moved faces load the part, so the forces at its supports cancel out and no sum of them is shown.");
+  expect(figuresOf({ run: "yieldFine" }).all[0]!.rows.map(({ label }) => label).join()).toMatch(/supports|reaction/i);
+});
+
 test("a load capacity needs units, and names what grows", () => {
   const asked = { run: "dynamic5", goal: { safetyFactor: 12 } } as const;
   const { study, displayModel } = setupOf(asked);

@@ -1,7 +1,7 @@
 import { convergenceDisplacements, isStructuralResultSummary } from "@openfea/schema";
 import type { DisplayModel, MeshConvergenceRecord, MeshConvergenceRung, Project, ResultField, ResultSummary, RunVariantRef, RunVariantResult, StructuralResultSummary, Study } from "@openfea/schema";
 import { displayDirectionToSolverFrame } from "@openfea/core-adapter";
-import { columnOfResult, loadColumns, storedColumns } from "@openfea/study-core";
+import { columnOfResult, drivenByImposedMotion, loadColumns, storedColumns } from "@openfea/study-core";
 import { BROWSER_SOLVE_LIMITS } from "@openfea/solve-pipeline/limits";
 import { isRefined } from "./meshConvergenceAnalysis";
 import { solverUnitsToMm } from "./peakStressSite";
@@ -150,7 +150,7 @@ export function convergenceStudyForCase(study: StaticStudy, caseId: string): Sta
   const selected = loadColumns(study).find(({ id }) => id === caseId);
   if (!selected) throw new Error(`The load case ${caseId} is not in this study.`);
   const loads = study.loads.filter(({ id }) => selected.factors.has(id));
-  if (!loads.length) throw new Error(`${selected.name} has no loads, so there is nothing to check.`);
+  if (!loads.length && !drivenByImposedMotion(study)) throw new Error(`${selected.name} has no loads, so there is nothing to check.`);
   return {
     ...study,
     loads,
@@ -342,6 +342,14 @@ function peakMetrics({ maxStress, maxStressUnits, maxDisplacement, maxDisplaceme
     ...(peakStressSite ? { peakStressSite } : {}),
     ...(regions ? { regions } : {})
   };
+}
+
+/** The three meshes a trend is read from. A run of the case finer than all of them goes on where the check ended, and takes the place of one that shows no trend beside the next. */
+export function comparedMeshes(record: MeshConvergenceRecord, summary: StructuralResultSummary | undefined): MeshConvergenceRecord {
+  const run = summary && runAsFinerMesh(record, summary);
+  if (!run) return record;
+  const [coarse, medium, fine] = record.rungs as [MeshConvergenceRung, MeshConvergenceRung, MeshConvergenceRung];
+  return { ...record, rungs: [isRefined(medium, fine) ? medium : coarse, fine, run] };
 }
 
 /** A run of the case the check solved, as one more mesh after its finest. Undefined where the run is not finer. */

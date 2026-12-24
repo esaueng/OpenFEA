@@ -30,6 +30,7 @@ test.each<[string, AskedRun, string, string, string, string | undefined]>([
   ["10 steps in one swing", { ...OVER_TIME, change: (summary) => { summary.transient.timeStep = 0.1 / 30.922767; } }, "time_step", "open", "probably", "Run with steps of 0.0016 s"],
   ["4 steps in one swing", { ...OVER_TIME, change: (summary) => { summary.transient.timeStep = 0.25 / 30.922767; } }, "time_step", "open", "undecided", "Run with steps of 0.0016 s"],
   ["contact that is only roughly settled", { ...YIELDING, other: "yieldMedium", change: (summary) => { summary.nonlinear.warning = "Contact forces are approximate."; } }, "contact_settled", "open", "probably", "Go to Connections"],
+  ["contact on elements that are too large", { ...YIELDING, other: "yieldMedium", change: (summary) => { summary.nonlinear.warning = "The faces in contact still overlap a little. Use a finer mesh there."; } }, "contact_settled", "open", "probably", "Go to Mesh"],
   ["natural frequencies that may be missing", { run: "harmonicFine", other: "harmonic", study: MEASURED, change: (summary) => { summary.frequencyResponse.warning = "Not every natural frequency was used."; } }, "range", "open", "probably", "Change the range"],
   ["a strength that is not known", { run: "buckling5", other: "buckling", goal: { minLoadFactor: 1 }, change: (summary) => { delete summary.reference.yieldLoadFactor; } }, "yield", "open", "probably", undefined]
 ])("%s", (_name, asked, id, state, kind, button) => {
@@ -53,6 +54,21 @@ function movesOfLength(share: number) {
     summary.maxDisplacement = share * Math.max(x, y, z);
   };
 }
+
+test("loads that cancel each other answer nothing in any analysis", () => {
+  const atRest = (summary: Changeable) => { Object.assign(summary, { maxStress: 3e-16, maxDisplacement: 5e-19, safetyFactor: 9e17 }); };
+  const runs: AskedRun[] = [
+    { run: "dynamic5", other: "dynamic", goal: { safetyFactor: 2 }, change: atRest },
+    { run: "harmonicFine", other: "harmonic", goal: { safetyFactor: 2 }, change: atRest },
+    { run: "buckling5", other: "buckling", goal: { minLoadFactor: 3 }, change: (summary) => { for (const mode of summary.modes) mode.loadFactor = 3e16; } }
+  ];
+  for (const asked of runs) expect(askRun(asked)).toMatchObject({ kind: "undecided", sentence: "No load reaches the part.", buttons: [{ label: "Go to Loads" }] });
+});
+
+test("a goal that is met but for the rounding of the solver is met", () => {
+  const goals = askRun({ run: "buckling5", other: "buckling", goal: { minLoadFactor: 2.5 }, change: (summary) => { summary.modes[0].loadFactor = 2.5 * (1 - 1e-12); } }).goals;
+  expect(goals[0]!.state).not.toBe("missed");
+});
 
 test("what is balanced has the name of what flows, and is off by the error", () => {
   const off = (error: number) => (summary: Changeable) => { summary.solveRecord.equations.equilibriumError = error; };

@@ -296,6 +296,13 @@ describe("static mesh convergence", () => {
     expect(fingerprint(table)).toBe(fingerprint(study));
   });
 
+  test("a case in which only a moved face drives the part is solved without loads", () => {
+    const moved = { ...study, loads: [], loadCases: study.loadCases!.map((loadCase) => ({ ...loadCase, loadIds: [] })) };
+    expect(() => convergenceStudyForCase(moved, "case-a")).toThrow("has no loads, so there is nothing to check");
+    const constraints = [...study.constraints, { id: "moved", type: "prescribed_displacement" as const, selectionRef: "face-c", parameters: { value: 0.5, direction: [0, 0, 1] }, status: "complete" as const }];
+    expect(convergenceStudyForCase({ ...moved, constraints }, "case-a").loads).toEqual([]);
+  });
+
   test("isolates one case and notices when the setup it solved has changed", () => {
     expect(convergenceStudyForCase(study, "case-b").loads.map((load) => load.id)).toEqual(["load-b"]);
     const fingerprint = (changed: typeof study, caseId = "case-a") => convergenceSetupFingerprint({ project, study: changed, caseId });

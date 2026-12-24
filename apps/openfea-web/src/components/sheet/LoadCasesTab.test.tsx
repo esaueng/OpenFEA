@@ -136,6 +136,30 @@ test("the size of a load is typed with its unit, in one step", () => {
   expect(screen.getByRole("alert").textContent).toContain("mm");
 });
 
+test("a number that begins with the stored one is typed to its end", () => {
+  const typeByKey = (text: string) => {
+    for (let length = 1; length <= text.length; length += 1) {
+      fireEvent.keyDown(box(), { key: text[length - 1] });
+      fireEvent.input(box(), { target: { value: text.slice(0, length) } });
+    }
+    fireEvent.keyDown(box(), { key: "Enter" });
+  };
+  const app = show(withCases);
+  fireEvent.click(cell("size|l2"));
+  typeByKey("4005");
+  expect(app.study().loads[1]!.parameters.value).toBe(4005);
+  fireEvent.click(cell("factor|down|l1"));
+  type("1.35");
+  fireEvent.click(cell("factor|down|l1"));
+  typeByKey("1.355");
+  expect(app.columns()[0]).toEqual(["Down", true, { l1: 1.355 }]);
+  // What is stored already closes the field too.
+  fireEvent.click(cell("size|l2"));
+  typeByKey("4005");
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(app.steps()).toBe(3);
+});
+
 describe("by keyboard", () => {
   const stops = () => [...grid().querySelectorAll<HTMLElement>("*")].filter((item) => item.tabIndex === 0 && (item.hasAttribute("tabindex") || item.tagName === "INPUT"));
 
@@ -287,6 +311,13 @@ describe("after a run", () => {
       expect(app.select.cases(app.store.getState()).map(({ name, worst, missed }) => [name, worst, missed])).toEqual([["Down", true, true], ["Wind", false, false]]);
       expect([figure("movement", "down"), figure("safety_factor", "wind")]).toEqual(["0.05, misses the goal", "1.38"]);
       expect(cell("row:movement").textContent).toContain("goal 0.1 or less");
+    });
+
+    test("the force at the supports has no row where only moved faces drive the part", () => {
+      const moved = { ...sample, loads: [], loadCases: [{ id: "down", name: "Down", enabled: true, loadIds: [] }], constraints: [...sample.constraints, { ...sample.constraints[0]!, id: "moved", type: "prescribed_displacement", parameters: { value: 0.5, direction: [0, 0, 1] } }] } as Study;
+      show(moved, solved.slice(0, 1));
+      expect(grid().querySelector('[data-cell="row:movement"]')).not.toBeNull();
+      expect(grid().querySelector('[data-cell="row:reaction"]')).toBeNull();
     });
 
     test("the force at the supports is the largest of all moments", () => {

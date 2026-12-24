@@ -26,6 +26,11 @@ export const GOALS: Record<GoalKey, GoalWords> = {
   minTemperatureC: { label: "Coldest place", sense: "at_least", kind: "temperature", name: "at least" }
 };
 
+/** What the solver rounds must not make a miss of a goal that is met exactly. */
+const ROUNDING = 1e-9;
+export const isAtLeast = (value: number, limit: number) => value >= limit - ROUNDING * Math.abs(limit);
+export const isAtMost = (value: number, limit: number) => isAtLeast(-value, -limit);
+
 const SENSES = { at_least: ", at least", at_most: ", at most", outside: "" } as const;
 
 /** What stands before the number that is asked for. */

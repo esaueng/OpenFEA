@@ -1,9 +1,8 @@
 import { isStructuralResultSummary } from "@openfea/schema";
-import type { StructuralResultSummary, Study } from "@openfea/schema";
+import type { ResultSummary, StructuralResultSummary, Study } from "@openfea/schema";
 import { restBehindPeak } from "../resultAssessment";
 import type { AnalysisAnswer, analysisAnswerFor } from "./analysisAnswers";
 import type { Answer, JudgedCase } from "./answer";
-import type { ResultData } from "./resultSession";
 import type { WorkspaceRuntime } from "./runtime";
 import { watch } from "./store";
 import { patchSlice, type WorkspaceState } from "./workspaceState";
@@ -43,13 +42,27 @@ export function caseVerdicts(answer: StudyAnswer | null): readonly CaseVerdict[]
 }
 
 /** Whether the rule of the other analyses judges this result, so that nothing can be said before it is there. */
-export function judgedByRule(study: Pick<Study, "type">, session: { data: Pick<ResultData, "summary"> | null } | null | undefined): boolean {
+export function judgedByRule(study: Study, session: { data: Solved | null } | null | undefined): boolean {
   if (study.type !== "static_stress") return study.type !== "unsupported";
-  const summary = session?.data?.summary;
-  return summary !== undefined && isStructuralResultSummary(summary) && summary.nonlinear?.plasticity !== undefined;
+  return Boolean(session?.data) && yieldingDecides(study, session!.data!);
 }
 
-/** Loads the rule with the first run or result it is for, so that the first screen does not wait for it. */
+interface Solved {
+  summary: ResultSummary;
+  variants?: ReadonlyArray<{ summary?: ResultSummary }> | null;
+  variantRefs?: ReadonlyArray<{ summary?: ResultSummary }> | null;
+}
+
+/** While nothing yields in any load case, a run with yielding is the elastic one, whose strength `answerFor` judges with all its open places. */
+function yieldingDecides(study: Study, { summary: shown, variants, variantRefs }: Solved): boolean {
+  const asksForStrain = study.type === "static_stress" && study.goal?.maxPlasticStrain !== undefined;
+  return [{ summary: shown }, ...(variants ?? []), ...(variantRefs ?? [])].some(({ summary }) => {
+    const { loadFraction = 1, plasticity } = (summary && isStructuralResultSummary(summary) && summary.nonlinear) || {};
+    return plasticity !== undefined && (plasticity.yieldedElements > 0 || loadFraction < 1 || asksForStrain);
+  });
+}
+
+/** Loads the rule with the first run or result it is for, so that the first screen does not wait for it. The next run asks again for one that did not come. */
 export function loadAnswerRule({ store }: WorkspaceRuntime): () => void {
   return watch(store, isNeeded, (needed) => {
     if (!needed) return;
@@ -58,7 +71,7 @@ export function loadAnswerRule({ store }: WorkspaceRuntime): () => void {
   });
 }
 
-const isNeeded = ({ answerRule, document: { project }, results, run }: WorkspaceState): boolean => !answerRule.judge && Boolean(project?.studies.some((study) => {
+const isNeeded = ({ answerRule, document: { project }, results, run }: WorkspaceState): boolean => !answerRule.judge && !answerRule.failed && Boolean(project?.studies.some((study) => {
   const isRunning = run.active?.studyId === study.id;
   return (isRunning || results[study.id]) && (judgedByRule(study, results[study.id]) || (isRunning && study.type === "static_stress" && study.solverSettings.yielding));
 }));

@@ -2,7 +2,7 @@ import { isBucklingResultSummary, isModalResultSummary, isThermalResultSummary }
 import type { DisplayModel, ResultField, ResultSummary, RunVariantRef, StructuralResultSummary, Study, ThermalResultSummary } from "@openfea/schema";
 import { formatModalMass, massFreeToMove } from "../modalMassParticipation";
 import { formatPercent } from "../meshConvergenceAnalysis";
-import { AWAY_FROM_OPEN_PLACES, formatPlasticStrain, largestStrainLabel, loadMultiplier, reactionIsAppliedLoad, restBehindPeak, scaledLoads, yieldsAnywhere } from "../resultAssessment";
+import { AWAY_FROM_OPEN_PLACES, formatPlasticStrain, largestStrainLabel, loadMultiplier, reactionIsAppliedLoad, restBehindPeak, scaledLoads, supportForcesCancel, yieldsAnywhere } from "../resultAssessment";
 import { headlineReaction, structuralHeadlineLabels } from "../resultHeadlineLabels";
 import { YIELD_SAFETY_FACTOR_BASIS, safetyFactorLimitPhrase, type ResolvedSafetyFactorBasis } from "../safetyFactorBasis";
 import { capitalize } from "../textCase";
@@ -110,11 +110,12 @@ function thermalFigures(summary: ThermalResultSummary, unitSystem: UnitSystem): 
   ];
 }
 
-function structuralFigures({ answer, safetyFactorBasis = YIELD_SAFETY_FACTOR_BASIS, variantKind }: FigureInput, summary: StructuralResultSummary): FigurePart[] {
+function structuralFigures({ study, answer, safetyFactorBasis = YIELD_SAFETY_FACTOR_BASIS, variantKind }: FigureInput, summary: StructuralResultSummary): FigurePart[] {
   const { transient, frequencyResponse, nonlinear } = summary;
   // The answer leaves some places out, the highest and lowest values do not.
   const wholePart = wholePartText(answer, summary);
   const labels = structuralHeadlineLabels(summary, safetyFactorBasis.shortLabel, variantKind);
+  const supportsCancel = supportForcesCancel(study);
   const parts: FigurePart[] = [{
     title: "Figures",
     rows: [
@@ -123,8 +124,9 @@ function structuralFigures({ answer, safetyFactorBasis = YIELD_SAFETY_FACTOR_BAS
       ...(transient ? [{ label: "Time of the largest movement", value: formatResultMetric(transient.peakDisplacementTimeSeconds, "s"), goal: "maxDisplacementMm" as const }] : []),
       ...(frequencyResponse ? [{ label: "Frequency of the largest movement", value: formatResultMetric(frequencyResponse.peakFrequencyHz, "Hz"), isInTable: true }] : []),
       ...(yieldsAnywhere(summary) ? [] : [{ label: `${labels.safetyFactor}${wholePart}`, value: formatResultNumber(summary.safetyFactor > 0 ? summary.safetyFactor : undefined), goal: "safetyFactor" as const, isInCases: !wholePart }]),
-      { label: labels.reactionForce, value: formatResultMetric(headlineReaction(summary), summary.reactionForceUnits) }
-    ]
+      ...(supportsCancel ? [] : [{ label: labels.reactionForce, value: formatResultMetric(headlineReaction(summary), summary.reactionForceUnits) }])
+    ],
+    ...(supportsCancel ? { note: "Only moved faces load the part, so the forces at its supports cancel out and no sum of them is shown." } : {})
   }];
   if (nonlinear?.plasticity) {
     const { maxPlasticStrain, yieldedElements, elementCount } = nonlinear.plasticity;

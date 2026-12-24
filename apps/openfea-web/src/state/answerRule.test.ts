@@ -1,9 +1,9 @@
-import type { ResultSummary, Study, SupportedStudyType } from "@openfea/schema";
+import type { ResultSummary, Study, StudyGoal, SupportedStudyType } from "@openfea/schema";
 import { describe, expect, test, vi } from "vitest";
 import { resultStatement } from "./answerStrip";
 import { askRun, setupOf, summaryOf, type AskedRun } from "./analysisAnswers.testSupport";
 import type { AnalysisAnswer } from "./analysisAnswers";
-import { caseVerdicts, loadAnswerRule } from "./answerRule";
+import { caseVerdicts, judgedByRule, loadAnswerRule } from "./answerRule";
 import { openDocument } from "./projectDocument";
 import { patchSlice, type WorkspaceState } from "./workspaceState";
 import { resultSessionReducer } from "./resultSession";
@@ -42,12 +42,28 @@ describe("the rule of the other analyses", () => {
     stop();
   });
 
+  test("judges a run with yielding only where something yields, whichever load case is shown", async () => {
+    const study = activeStudyOf(runtimeFor(await sampleWorkspace("static_stress")));
+    const solved = (yieldedElements: number, loadFraction = 1) => ({ summary: { ...computedResults("run").summary, nonlinear: { loadSteps: 10, loadFraction, plasticity: { maxPlasticStrain: 0, yieldedElements, elementCount: 500 } } } as ResultSummary });
+    const asks = (data: ReturnType<typeof solved> & { variants?: Array<ReturnType<typeof solved>> }, goal?: StudyGoal) => judgedByRule({ ...study, ...(goal ? { goal } : {}) } as Study, { data });
+    expect([asks(solved(0)), asks(solved(3)), asks(solved(0, 0.8)), asks(solved(0), { maxPlasticStrain: 0.002 })]).toEqual([false, true, true, true]);
+    const cases = [solved(0), solved(3)];
+    expect(cases.map((shown) => asks({ ...shown, variants: cases }))).toEqual([true, true]);
+  });
+
   test("says when it cannot be loaded, and gives no word", async () => {
     const { store, strip, show, stop } = await opened("dynamic_structural");
     stop();
     show({ ...dynamicResults("run").summary, provenance } as ResultSummary);
     store.update((state) => patchSlice(state, "answerRule", { failed: true }));
     expect(strip()).toEqual({ sign: "problem", word: "The answer could not be loaded", reason: "Reload the page to try again. The results are kept.", actions: [] });
+    // It is not asked for again by itself, but with the next run.
+    const watching = loadAnswerRule({ store } as never);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(store.getState().answerRule).toEqual({ judge: null, failed: true });
+    store.update((state) => patchSlice(state, "answerRule", { failed: false }));
+    await vi.waitFor(() => expect(store.getState().answerRule.judge).not.toBeNull());
+    watching();
   });
 });
 

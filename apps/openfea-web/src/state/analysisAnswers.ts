@@ -11,11 +11,12 @@ import { ENVELOPE_NAME, runRecordsOf } from "../runHistory";
 import { resolveSafetyFactorBasis } from "../safetyFactorBasis";
 import { formatResultNumber } from "../unitDisplay";
 import {
-  definitionFor, distanceFromBand, roundedUp, sharedChecks,
+  definitionFor, distanceFromBand, roundedUp, sharedChecks, unloadedLimit,
   type AnalysisButton, type AnalysisCheck, type CheckState, type DefinedCheck, type GoalMoment, type HardLimit, type HeldValue, type LimitSource, type SolvedRun, type SpokenGoal, type Verdict
 } from "./analysisDefinitions";
+import { judgedByRule } from "./answerRule";
 import { forCase, type AnswerKind, type AnswerPlace, type GoalState } from "./answer";
-import { GOALS, goalOf, isStartingGoal, type GoalKey } from "./goals";
+import { GOALS, goalOf, isAtLeast, isAtMost, isStartingGoal, type GoalKey } from "./goals";
 import { MESH_PRESETS, finerMeshLabel, finerMeshSizing } from "./meshCommands";
 import { meshRoom, secondMesh } from "./meshRoom";
 import { caseSummaries, type ResultData } from "./resultSession";
@@ -109,7 +110,7 @@ export function analysisAnswerFor(input: AnalysisAnswerInput): AnalysisAnswer | 
   });
   if (!result) return study.type === "static_stress" || study.type === "unsupported" ? null : answer("not_run", "Not run yet", { buttons: [{ action: { id: "run" }, label: "Run simulation" }] });
   const definition = definitionFor(study, result.summary);
-  if (!definition) return null;
+  if (!definition || !judgedByRule(study, { data: result })) return null;
 
   const compare = comparisonFor(input);
   const runs = solvedRuns(input, goal).map((run): SolvedRun => ({ ...run, elsewhere: compare(run, true).record }));
@@ -173,15 +174,16 @@ const unjudged = (definition: AnalysisDefinition, key: GoalKey, run: SolvedRun):
 });
 
 function judge(definition: AnalysisDefinition, runs: readonly SolvedRun[], compare: Comparison, unopened: readonly DefinedCheck[]): Judged {
+  const limitOf = (run: SolvedRun) => unloadedLimit(run) ?? definition.hardLimit?.(run);
   const cases = runs.map((run): JudgedRun => {
     const own = definition.checks(run);
-    const checks = [...own, ...sharedChecks(run, definition.hardLimit?.(run)?.isUnreal).filter(({ id }) => own.every((check) => check.id !== id)), ...unopened];
+    const checks = [...own, ...sharedChecks(run, limitOf(run)?.isUnreal).filter(({ id }) => own.every((check) => check.id !== id)), ...unopened];
     return { run, checks, concern: checks.find(({ state }) => state === "concern") };
   });
-  const givesWay = cases.filter(({ run }) => definition.hardLimit?.(run)?.isUnreal);
+  const givesWay = cases.filter(({ run }) => limitOf(run)?.isUnreal);
   const keys = askedOf(definition, runs[0]!.goal);
   const stop = cases.flatMap(({ run, concern }) => {
-    const limit = definition.hardLimit?.(run);
+    const limit = limitOf(run);
     return limit ? [{ ...limit, concern }] : [];
   }).sort((left, right) => RANK[right.kind] - RANK[left.kind])[0];
   // Every case is asked, and the one that does worst answers.
@@ -191,7 +193,7 @@ function judge(definition: AnalysisDefinition, runs: readonly SolvedRun[], compa
     .flatMap((solved) => {
       const { run } = solved;
       const onBoth = judgeGoal(definition, key, solved, compare(run, true), true);
-      if (!definition.hardLimit?.(run)) return onBoth;
+      if (!limitOf(run)) return onBoth;
       if (!definition.goals[key]!.staysMissed?.(run)) return [];
       const alone = judgeGoal(definition, key, solved, {}, true);
       // The run of the other mesh carried the whole load, so only a lower value there speaks against this one.
@@ -328,7 +330,7 @@ function judgeGoal(definition: AnalysisDefinition, key: GoalKey, { run, checks, 
   const readings = isWorstCase && !isExact?.(run) ? readingsOf(definition, key, run, record) : null;
   const weighed = (readings ?? values(run).map((value): Reading => ({ value, room: 0, settles: true }))).map((reading) => {
     const slack = slackOf(sense, reading.value, limit);
-    const met = typeof limit === "number" ? slack >= 0 : slack > 0;
+    const met = typeof limit !== "number" ? slack > 0 : sense === "at_least" ? isAtLeast(reading.value, limit) : isAtMost(reading.value, limit);
     return { ...reading, slack, met, turns: met ? slack < reading.room : -slack <= reading.room };
   });
   // Of several values the one that decides: the first sure miss, then what a finer mesh could turn, then the nearest.

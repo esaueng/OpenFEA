@@ -1,7 +1,7 @@
 import { ScanLine, X } from "lucide-react";
 import { useEffect, useId, useMemo, useState } from "react";
 import { isStructuralResultSummary, type MeshConvergenceRecord, type StructuralResultSummary } from "@openfea/schema";
-import { CHECK_FROM_FILE_NOTE, solvedLoadCaseId, solverFrameExtentsMm } from "../../meshConvergence";
+import { CHECK_FROM_FILE_NOTE, comparedMeshes, solvedLoadCaseId, solverFrameExtentsMm } from "../../meshConvergence";
 import { analyzeRegionStress, convergenceHeadline, formatPercent, inconclusiveAdvice } from "../../meshConvergenceAnalysis";
 import { CURVE_REACH } from "../../peakStressSite";
 import { factorText, judgedPeakOf, type OpenPointId } from "../../state/answer";
@@ -21,7 +21,7 @@ import { useOpenEdit } from "../panels/useOpenEdit";
 import { ConvergenceChart, ConvergenceFigures, MeshTable } from "./ConvergenceFigures";
 import { JudgeField } from "./JudgeField";
 import { StressCurveChart } from "./StressCurveChart";
-import { comparedMeshes, stressLines, type StressLine } from "./stressLines";
+import { stressLines, type StressLine } from "./stressLines";
 
 const PLACES: readonly OpenPointId[] = ["corner", "held_edge"];
 

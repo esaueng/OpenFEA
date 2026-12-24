@@ -149,7 +149,7 @@ export function comparedRun({ runId, name, cases, judging, record, setup = recor
   const variants = cases.flatMap(({ kind, ...item }) => (kind ? [{ ...item, kind, fields: [] }] : []));
   const { summary: worst } = envelope ?? cases[0]!;
   // Yielding is judged by another rule, which leaves no stress out.
-  const answer = judgedByRule(study, { data: { summary: worst } }) ? null : answerFor({ project, study, displayModel, result: { summary: worst, variants, outdatedBy: null } });
+  const answer = judgedByRule(study, { data: { summary: worst, variants } }) ? null : answerFor({ project, study, displayModel, result: { summary: worst, variants, outdatedBy: null } });
   return {
     runId,
     name,
@@ -198,8 +198,8 @@ function decidingCase<Case extends Pick<ComparedCase, "id" | "kind">>(cases: rea
 }
 
 /** Whether its highest stress and lowest factor count a corner or support edge that the answer of the other analyses leaves out. */
-export const countsOpenPlaces = (run: ComparedRun, { summary }: ComparedCase): boolean =>
-  summary !== undefined && isStructuralResultSummary(summary) && judgedByRule(run, { data: { summary } }) && restBehindPeak(summary) !== undefined;
+export const countsOpenPlaces = ({ judging, cases }: ComparedRun, { summary }: ComparedCase): boolean =>
+  judging !== undefined && summary !== undefined && isStructuralResultSummary(summary) && judgedByRule(judging.study, { data: { summary, variants: cases } }) && restBehindPeak(summary) !== undefined;
 
 /** A load case is stored in another way once a load in it has a factor, but keeps its id. */
 const columnIdOf = ({ id, caseId, combinationId }: ComparedCase) => caseId ?? combinationId ?? id;
@@ -361,7 +361,7 @@ function doubts(sides: Sides, gaveWayAt: string | undefined, unitSystem: UnitSys
     const { project, study, displayModel } = judging;
     const summaries = (solved.kind === "envelope" ? cases.filter(({ kind }) => kind !== "envelope") : [solved]).flatMap(({ summary }) => summary ?? []);
     return [...new Set(summaries.flatMap((summary) => {
-      const own = judgedByRule(study, { data: { summary } }) ? null : answerFor({ project, study, displayModel, result: { summary, variants: [], outdatedBy: null } });
+      const own = judgedByRule(study, { data: { summary, variants: cases } }) ? null : answerFor({ project, study, displayModel, result: { summary, variants: [], outdatedBy: null } });
       const { lines } = assessResultQuality({ summary, study, displayModel, unitSystem });
       const isSweepTooShort = ({ id, status }: QualityLine) => id === "peak_in_sweep" && status !== "pass";
       return [

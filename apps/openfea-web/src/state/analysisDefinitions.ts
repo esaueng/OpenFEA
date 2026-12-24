@@ -5,11 +5,11 @@ import { DEFAULT_LOAD_STEPS, STUDY_TYPES, STUDY_TYPE_LABELS, drivenByImposedMoti
 import { displayUnit, toDisplayUnit } from "@openfea/units";
 import { CONVERGED_WITHIN, formatPercent } from "../meshConvergenceAnalysis";
 import { LARGEST_FOLLOWED_STRAIN, formatLoadReached, formatPlasticStrain as percent, givesWayAt, givesWayWhere, runsAway } from "../resultAssessment";
-import { SLOW_LOAD_PERIODS, STEPS_PER_PERIOD, lowEffectiveMassDirections, movesAsWhole, type QualityLine } from "../resultQuality";
+import { SLOW_LOAD_PERIODS, STEPS_PER_PERIOD, contactStep, lowEffectiveMassDirections, movesAsWhole, type QualityLine } from "../resultQuality";
 import type { ComparedFigureId, RunFigureId } from "../runHistory";
 import { capitalize, joinWords, lowerFirst } from "../textCase";
 import { formatLength, formatResultMetric, formatResultNumber, formatStress, temperatureForUnits, type UnitSystem } from "../unitDisplay";
-import { AMPLE_ROOM, CAME_WITH_FILE, factorText, forCase, movementMm, nothingLoaded, type AnswerAction, type AnswerPlace } from "./answer";
+import { AMPLE_ROOM, CAME_WITH_FILE, NO_STRESS_FROM, factorText, forCase, isAtRest, movementMm, nothingLoaded, type AnswerAction, type AnswerPlace } from "./answer";
 import type { GoalKey } from "./goals";
 import type { SolverSettingsPatch } from "./solverSettings";
 import { stepLabel, type StepId } from "./steps";
@@ -196,7 +196,7 @@ export interface LimitSource extends GoalMoment {
 
 interface AnalysisDefinition<Summary extends ResultSummary = ResultSummary> {
   /** Whether a result is one of this analysis. */
-  reads(summary: ResultSummary, study: Study): boolean;
+  reads(summary: ResultSummary): boolean;
   goals: Partial<Record<GoalKey, GoalDefinition<Summary>>>;
   hardLimit?(run: SolvedRun<Summary>): HardLimit | null;
   /** By which share something that is not asked, but can decide, changes from mesh to mesh, where that is too much. */
@@ -279,7 +279,7 @@ const QUALITY_CHECKS: Partial<Record<QualityLine["id"], { touches?: readonly Goa
     touches: ["maxDisplacementMm", "safetyFactor"],
     lowers: ({ status }, study) => whenMet(status === "concern" ? "undecided" : "probably", movesAsWhole(study) ? undefined : "It moves so far that the equations for small movement no longer hold well.")
   },
-  contact_settled: { lowers: () => whenMet("probably", undefined, { action: { id: "go_to", step: "connections" }, label: "Go to Connections" }) }
+  contact_settled: { lowers: (line, study) => whenMet("probably", undefined, goTo(contactStep(line), study)) }
 };
 
 /** What is balanced, and by how much it is off where it is not. */
@@ -293,17 +293,20 @@ function balanceLine(summary: ResultSummary, line: QualityLine): QualityLine {
 /** Lines read from the figures, which say nothing where those are not real. */
 const FROM_FIGURES = new Set<QualityLine["id"]>(["displacement_size", "stress_jump", "energy_error", "peak_location"]);
 
-/** The measured lines as checks. The comparison of meshes is the one of the answer. */
-export function sharedChecks({ quality, summary, variantId, study }: SolvedRun, isUnreal = false): DefinedCheck[] {
+/** Speaks where nothing in the part is stressed: its figures are rounding. */
+export function unloadedLimit({ summary, variantId, caseName, study }: SolvedRun): HardLimit | null {
   // Loads of a combination may well cancel out.
   const isCase = variantId === undefined || study.loadCases?.some(({ id }) => variantId === `case:${id}`);
-  const isUnloaded = isStructuralResultSummary(summary) && isCase && summary.maxStress === 0 && summary.maxDisplacement === 0;
+  const isUnloaded = isStructuralResultSummary(summary) ? isAtRest(summary) : isBucklingResultSummary(summary) && (summary.modes[0]?.loadFactor ?? 0) > NO_STRESS_FROM;
+  return isCase && isUnloaded ? { kind: "undecided", sentence: `No load reaches the part${forCase(caseName)}.`, line: nothingLoaded(study.loads.length), button: GO_TO_LOADS } : null;
+}
+
+/** The measured lines as checks. The comparison of meshes is the one of the answer. */
+export function sharedChecks(run: SolvedRun, isUnreal = false): DefinedCheck[] {
+  const { quality, summary, study } = run;
+  const unloaded = unloadedLimit(run);
   return [
-    ...(isUnloaded ? [{
-      id: "load", state: "concern" as const, label: "Load on the part", value: "None",
-      detail: nothingLoaded(study.loads.length),
-      button: GO_TO_LOADS
-    }] : []),
+    ...(unloaded ? [{ id: "load", state: "concern" as const, label: "Load on the part", value: "None", detail: unloaded.line, button: GO_TO_LOADS }] : []),
     ...quality.filter(({ id }) => id !== "convergence" && !(isUnreal && FROM_FIGURES.has(id))).map((line) => (line.id === "equilibrium" ? balanceLine(summary, line) : line)).map((line): DefinedCheck => {
       const { id, label, status, detail, value } = line;
       const { touches, lowers } = QUALITY_CHECKS[id] ?? {};
@@ -1068,11 +1071,7 @@ const stoppedAt = ({ summary }: SolvedRun<StructuralResultSummary>) => (summary.
 const PROBABLY_GIVES_WAY = "The part probably gives way there: at the end it moved many times as far for the same added load as at the start.";
 
 const yielding: AnalysisDefinition<StructuralResultSummary> = {
-  // While nothing yields, the run is the elastic one, whose strength `answerFor` judges with all its open places.
-  reads: (summary, study) => {
-    const { loadFraction = 1, plasticity } = (isStructuralResultSummary(summary) && summary.nonlinear) || {};
-    return plasticity !== undefined && (plasticity.yieldedElements > 0 || loadFraction < 1 || (study.type === "static_stress" && study.goal?.maxPlasticStrain !== undefined));
-  },
+  reads: (summary) => isStructuralResultSummary(summary) && summary.nonlinear?.plasticity !== undefined,
   goals: {
     maxDisplacementMm: {
       ...movementGoal(({ found, asked }, { caseName, summary }) => {
@@ -1365,5 +1364,5 @@ const ANALYSES: Partial<Record<Study["type"], AnalysisDefinition>> = {
 /** The entry a result is judged by. */
 export function definitionFor(study: Study, summary: ResultSummary): AnalysisDefinition | null {
   const definition = ANALYSES[study.type];
-  return definition?.reads(summary, study) ? definition : null;
+  return definition?.reads(summary) ? definition : null;
 }
