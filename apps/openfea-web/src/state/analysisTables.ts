@@ -3,7 +3,7 @@ import type { BucklingResultSummary, Load, NonlinearSummary, StructuralResultSum
 import { drivenByImposedMotion } from "@openfea/study-core";
 import { displayUnit, toDisplayUnit } from "@openfea/units";
 import { formatPercent } from "../meshConvergenceAnalysis";
-import { LARGEST_FOLLOWED_STRAIN, formatLoadReached, formatPlasticStrain, givesWayAt, givesWayWhere, scaledLoads } from "../resultAssessment";
+import { LARGEST_FOLLOWED_STRAIN, formatLoadReached, formatPlasticStrain, givesWayAt, givesWayWhere, realLoadSteps, scaledLoads } from "../resultAssessment";
 import { forceForUnits, formatResultNumber, lengthForUnits, stressForUnits, type UnitSystem } from "../unitDisplay";
 import { valueCurve } from "../valueCurve";
 import { judgedStrain, passesBetween } from "./analysisDefinitions";
@@ -18,7 +18,7 @@ export interface BucklingRow {
   modeIndex: number | null;
   name: string;
   factor: number;
-  /** The one that is held against the goal. */
+  /** The shape that is held against the goal. */
   isJudged: boolean;
   /** What the only load is then. */
   load?: string;
@@ -30,9 +30,9 @@ export function bucklingRows(study: Study | null, { modes, reference: { yieldLoa
   const load = study && onlyLoad(study);
   const yieldsFirst = yieldsAt !== undefined && modes.every(({ loadFactor }) => yieldsAt < loadFactor);
   const row = (modeIndex: number | null, name: string, factor: number, isJudged: boolean, meaning: string): BucklingRow => ({ modeIndex, name, factor, isJudged, meaning, ...(load ? { load: timesLoad(load, factor, unitSystem) } : {}) });
-  const shapes = modes.map(({ modeIndex, loadFactor }, index) => row(modeIndex, `Shape ${index + 1}`, loadFactor, index === 0 && !yieldsFirst,
+  const shapes = modes.map(({ modeIndex, loadFactor }, index) => row(modeIndex, `Shape ${index + 1}`, loadFactor, index === 0,
     yieldsAt !== undefined && loadFactor > yieldsAt ? "After the material yields" : index ? "Only if shape 1 is held back" : loadFactor < 1 ? "Buckles under this load" : "Comes first, so it counts"));
-  const material = yieldsAt === undefined ? [] : [row(null, "Material yields", yieldsAt, yieldsFirst, "Factors past this do not hold")];
+  const material = yieldsAt === undefined ? [] : [row(null, "Material yields", yieldsAt, false, yieldsFirst ? "Comes first. Factors past this do not hold" : "Factors past this do not hold")];
   return {
     rows: [...shapes, ...material].sort((left, right) => left.factor - right.factor),
     ...(load ? { loadHead: `${entryName(study, { kind: "load", id: load.id })} is then` } : {})
@@ -105,8 +105,7 @@ export function loadStepsOf({ nonlinear, solveRecord, ...summary }: StructuralRe
   const { loadStepHistory, loadFraction, plasticity: { maxPlasticStrain } } = nonlinear;
   const givesWay = givesWayAt({ nonlinear, solveRecord });
   const isWhole = loadFraction >= 1 && !givesWay;
-  // Past where a part gives way, the steps are no state it can be in.
-  const steps = loadStepHistory.filter((step) => !givesWay || step.loadFraction < givesWay.at);
+  const steps = realLoadSteps({ nonlinear, solveRecord });
   const strain = judgedStrain({ summary: { ...summary, nonlinear, solveRecord }, goal });
   const isAgainstStrain = prefersStrain && strain.steps !== undefined && maxPlasticStrain > 0;
   const [kind, name, limit] = isAgainstStrain

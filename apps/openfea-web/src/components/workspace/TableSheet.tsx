@@ -1,11 +1,12 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
 import { X } from "lucide-react";
-import { isModeShapeResultSummary, isStructuralResultSummary, isThermalResultSummary, type ResultSummary, type Study } from "@openfea/schema";
+import { isModeShapeResultSummary, isStructuralResultSummary, isThermalResultSummary, type Study } from "@openfea/schema";
 import { loadColumns } from "@openfea/study-core";
 import { ONE_COLUMN_QUERY, useMediaQuery } from "../../hooks/useMediaQuery";
+import { realLoadSteps } from "../../resultAssessment";
 import { runRecordsOf } from "../../runHistory";
 import { liveStatusMessage, solveOutcomeAnnouncement, statusForDisplay } from "../../state/statusText";
-import { sheetTabsFor } from "../../state/sheetTabs";
+import { analysisTabsOf, sheetTabsFor } from "../../state/sheetTabs";
 import { shallowEqual } from "../../state/store";
 import { useWorkspace, useWorkspaceState, type Workspace } from "../../state/workspace";
 import { isSolverRunning, type SheetTab, type WorkspaceState } from "../../state/workspaceState";
@@ -28,9 +29,12 @@ const COUNTS: Record<Exclude<SheetTab, "comparison">, (state: WorkspaceState, se
     if (isModeShapeResultSummary(summary)) return counted(summary.modes.length, "shape", "shapes");
     if (summary.frequencyResponse) return counted(summary.frequencyResponse.modeFrequenciesHz.length, "natural frequency", "natural frequencies");
     const positions = select.resultPositions(state);
-    return positions ? counted(positions.frameIndexes.length, "moment", "moments") : summary.nonlinear?.contacts ? counted(summary.nonlinear.contacts.length, "contact", "contacts") : loadStepsIn(summary);
+    return positions ? counted(positions.frameIndexes.length, "moment", "moments") : summary.nonlinear?.contacts ? counted(summary.nonlinear.contacts.length, "contact", "contacts") : null;
   },
-  load_steps: (state, select) => loadStepsIn(select.figuresAreUnreal(state) ? undefined : select.resultData(state)?.summary),
+  load_steps: (state, select) => {
+    const summary = select.resultData(state)?.summary;
+    return counted(summary && isStructuralResultSummary(summary) ? realLoadSteps(summary).length : 0, "load step", "load steps");
+  },
   loads_and_cases: (state, select) => {
     const study = select.study(state);
     const count = study ? loadColumns(study).length : 0;
@@ -42,14 +46,19 @@ const COUNTS: Record<Exclude<SheetTab, "comparison">, (state: WorkspaceState, se
   log: ({ messages }) => counted(messages.logs.length, "line", "lines")
 };
 
-const loadStepsIn = (summary?: ResultSummary) => counted(summary && isStructuralResultSummary(summary) ? summary.nonlinear?.loadStepHistory?.length : 0, "load step", "load steps");
-
 function counted(value: number | undefined, one: string, many: string): Count {
   return value ? { value, of: value === 1 ? one : many } : null;
 }
 
-/** A table that opened by itself waits for the first result of the open study. */
-const openTableOf = (select: Workspace["select"]) => (state: WorkspaceState): SheetTab | null => (state.sheet.tab === "analysis" && !state.sheet.isChosen && !select.resultData(state) ? null : state.sheet.tab);
+/** The open table. That of an analysis goes over to the next study that has one. One that opened by itself waits for the first result there. */
+const openTableOf = (select: Workspace["select"]) => (state: WorkspaceState): SheetTab | null => {
+  const { tab, isChosen } = state.sheet;
+  if (tab !== "analysis" && tab !== "load_steps") return tab;
+  if (!isChosen && !select.resultData(state)) return null;
+  const study = select.study(state);
+  const own = study ? analysisTabsOf(study) : [];
+  return (own.find(({ id }) => id === tab) ?? own[0])?.id ?? null;
+};
 
 /** The row at the bottom: the tabs of the sheet, and what the workspace is doing. */
 export function SheetRow({ study }: { study: Study | null }) {

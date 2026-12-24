@@ -16,7 +16,7 @@ import { createWorkspace, WorkspaceContext } from "../../state/workspace";
 import { patchSlice, type SheetTab, type WorkspaceState } from "../../state/workspaceState";
 import { PlayRow } from "../workspace/PlayRow";
 import { ResultBar } from "../workspace/ResultBar";
-import { TableSheet } from "../workspace/TableSheet";
+import { SheetRow, TableSheet } from "../workspace/TableSheet";
 
 afterEach(() => {
   cleanup();
@@ -86,7 +86,7 @@ describe("buckling shapes", () => {
       return [word, ...rows.slice(0, 2)];
     };
     expect(await judged({ goal: { minLoadFactor: 2.77 } })).toEqual(["Undecided", "Shape 1: Open", "Shape 2: –"]);
-    expect(await judged({ goal: { minLoadFactor: 2 }, change: (summary) => { summary.reference.yieldLoadFactor = 1.5; } })).toEqual(["Undecided", "Material yields: Open", "Shape 1: –"]);
+    expect(await judged({ goal: { minLoadFactor: 2 }, change: (summary) => { summary.reference.yieldLoadFactor = 1.5; } })).toEqual(["Undecided", "Material yields: –", "Shape 1: Open"]);
   });
 
   test("say so where the first comes before the whole load", async () => {
@@ -451,10 +451,12 @@ describe("load steps", () => {
   });
 
   test("end where the part gave way, though the calculation went on to the whole load", async () => {
-    await steps({ change: stepped([...STEPS.slice(0, 2), [0.9, 1.3, 0.06], [1, 173, 9]]) });
+    const context = await steps({ change: stepped([...STEPS.slice(0, 2), [0.9, 1.3, 0.06], [1, 173, 9]]) });
     expect(rowsOf("Load steps").slice(1).map((text) => text.split(" | ")[0])).toEqual(["50", "80"]);
     expect(region()).toContain("Gives way at 90% of the load at the latest. Steps with more than 5%");
     expect(region()).not.toMatch(/173|picture/);
+    render(<WorkspaceContext value={context}><SheetRow study={context.select.study(context.state())} /></WorkspaceContext>);
+    expect(document.querySelector('[data-sheet-tab="load_steps"]')!.textContent).toBe("Load steps2 load steps");
   });
 
   test("of an earlier version or of an envelope say what is missing", async () => {

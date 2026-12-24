@@ -28,7 +28,7 @@ export function watchOpeningView({ store, select }: WorkspaceRuntime, showVarian
     if (!isReady) return;
     const answer = select.answer(store.getState());
     const data = sessionOf(store.getState())?.data;
-    store.update((state) => withAnalysisTable(patchSlice(shownAtGoal(state, answer), "viewer", { opensOnGoal: false })));
+    store.update((state) => withAnalysisTable(patchSlice(shownAtGoal(state, answer), "viewer", { opensOnGoal: false }), select.figuresAreUnreal(state)));
     // The cases of a run over time are read one at a time.
     const id = answer && decidingOf(answer)?.place.variantId;
     if (!data || !id || data.variants.some((variant) => variant.id === id)) return;
@@ -36,12 +36,13 @@ export function watchOpeningView({ store, select }: WorkspaceRuntime, showVarian
   });
 }
 
-/** The table of an analysis opens by itself once, after the first run that fills it. In one column it would take the place of the panel. */
-function withAnalysisTable(state: WorkspaceState): WorkspaceState {
+/** The table of an analysis opens by itself once, after the first run that fills it. In one column it would take the place of the panel. Of a run that stopped short only the load steps have numbers. */
+function withAnalysisTable(state: WorkspaceState, isUnreal: boolean): WorkspaceState {
   const { sheet, document: { project } } = state;
   const study = studyOf(state);
-  const opens = study && project && analysisTabsOf(study).length > 0 && !sheet.isChosen && sheet.tab === null && runRecordsOf(project, study.id).length <= 1 && !matchesMedia(ONE_COLUMN_QUERY);
-  return opens ? patchSlice(state, "sheet", { tab: "analysis" }) : state;
+  const tabs = study ? analysisTabsOf(study) : [];
+  const opens = study && project && tabs.length > 0 && !sheet.isChosen && sheet.tab === null && runRecordsOf(project, study.id).length <= 1 && !matchesMedia(ONE_COLUMN_QUERY);
+  return opens ? patchSlice(state, "sheet", { tab: (tabs.find(({ id }) => isUnreal && id === "load_steps") ?? tabs[0]!).id }) : state;
 }
 
 /** The load case, quantity, shape and moment that decide the goal; what is shown already where no goal decides. */

@@ -1130,8 +1130,9 @@ describe("report sections of the newer analyses", () => {
     const { table, stateColumn } = data.analysisTables[0]!;
     expect(table.rows.map(([name, factor]) => [name, factor])).toEqual([["Material yields", "3.5×"], ["Shape 1", "4.2×"], ["Shape 2", "9.6×"]]);
     expect(table.headers[stateColumn!]).toBe("Asked 3");
-    // The material yields first, so the factor there is held against the goal.
-    expect(table.rows.map((row) => row[stateColumn!])).toEqual(["Open", "–", "–"]);
+    // The goal asks when the part buckles, also where the material yields first.
+    expect(table.rows.map((row) => row[stateColumn!])).toEqual(["–", "Open", "–"]);
+    expect(table.rows[0]!.at(-1)).toBe("Comes first. Factors past this do not hold");
     expect(data.resultQuality.rows).toContainEqual(["Perfect shape", "Assumed", "Assumed", expect.stringContaining("it buckles earlier")]);
   });
 

@@ -513,6 +513,20 @@ describe("cases, a combination and the envelope", () => {
     expect(said(asked({}))).toBe("Moves up to 10.92 mm for Lift, at 0.016 s. | Stress up to 6.291 MPa and safety factor 5.167 away from the edge of the support for Push at the worst saved moment.");
   });
 
+  test("a check of one case alone names it, and one that does not weigh on the word is not open", () => {
+    const { displayModel, project, study } = setupOf({ run: "yield17000", goal: { maxPlasticStrain: 0.01 } });
+    const regions = { rest: { stress: 270, safetyFactor: 1.02, pointMm: [0, 0, 0] } };
+    const elastic = structuredClone(summaryOf("yieldFine")) as Changeable;
+    Object.assign(elastic, { safetyFactor: 1.02 });
+    Object.assign(elastic.nonlinear.plasticity, { maxPlasticStrain: 0, yieldedElements: 0 });
+    elastic.solveRecord.stress = { ...elastic.solveRecord.stress, regions };
+    const [push, side] = [["Push", summaryOf("yield17000")], ["Side", elastic]].map(([name, summary]) => ({ id: `case:${name}`, name, kind: "case", caseId: name, fields: [], summary })) as unknown as [RunVariantResult, RunVariantResult];
+    const { checks, kind } = analysisAnswerFor({ project, study, displayModel, result: { runId: "run-now", summary: push.summary, fields: [], variants: [push, side], variantRefs: [push, side].map(ref), activeVariantId: push.id, outdatedBy: null } })!;
+    expect(kind).toBe("no");
+    expect(checks.find(({ id }) => id === "stretch")!.label).toBe("Size of the strain for Push");
+    expect(checks.find(({ id }) => id === "yields")).toMatchObject({ state: "info" });
+  });
+
   test("a part that gives way names its case", () => {
     const { displayModel, project, study } = setupOf({ run: "yield20000", goal: {} });
     const gaveWay = { id: "case:Push", name: "Push", kind: "case", caseId: "Push", fields: [], summary: summaryOf("yield20000") } as RunVariantResult;

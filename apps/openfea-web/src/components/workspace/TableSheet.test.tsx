@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import type { Study } from "@openfea/schema";
 import { openDocument } from "../../state/projectDocument";
 import { sampleProject } from "../../state/testSupport";
 import { createWorkspace, useWorkspaceState, WorkspaceContext, type Workspace } from "../../state/workspace";
@@ -115,6 +116,19 @@ describe("the sheet under the part", () => {
     field.focus();
     type("Stress");
     expect(document.activeElement).toBe(field);
+  });
+
+  test("the load steps stay open where the contacts beside them are removed, and go over to the next study", async () => {
+    const workspace = await show();
+    const change = (patch: (study: Study) => object) => act(() => workspace.store.update((state) => patchSlice(state, "document", { project: { ...state.document.project!, studies: state.document.project!.studies.map((study) => ({ ...study, ...patch(study) }) as Study) } })));
+    change((study) => ({ contacts: [{ id: "contact-1", type: "contact", separation: true, source: study.namedSelections[0]!.id, target: study.namedSelections[1]!.id }], solverSettings: { ...study.solverSettings, yielding: true } }));
+    expect(tabs().slice(0, 2).map((item) => item.firstChild!.textContent)).toEqual(["Contacts", "Load steps"]);
+    act(() => workspace.openSheet("load_steps"));
+    change(() => ({ contacts: [] }));
+    expect(screen.getByRole("region", { name: "Load steps" })).toBeTruthy();
+    expect(tab(/^Load steps/).getAttribute("aria-expanded")).toBe("true");
+    act(() => workspace.documents.createStudy("modal_analysis"));
+    expect(screen.getByRole("region", { name: "Natural frequencies" })).toBeTruthy();
   });
 
   test("the table of an analysis that opened by itself waits for a result of the next study, one that was chosen does not", async () => {

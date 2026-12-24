@@ -14,16 +14,16 @@ const SHEET_TABS: readonly SheetTabWords[] = [
   { id: "log", label: "Log", needsStudy: false, keywords: "messages output errors" }
 ];
 
-interface AnalysisTabWords { label: string; keywords: string; shows?: "contacts" | "load_steps" }
+interface AnalysisTabWords { id: Extract<SheetTab, "analysis" | "load_steps">; label: string; keywords: string }
 
 const ANALYSIS_TABS: Partial<Record<Study["type"], AnalysisTabWords>> = {
-  linear_buckling: { label: "Buckling shapes", keywords: "buckling load factor yield mode" },
-  modal_analysis: { label: "Natural frequencies", keywords: "vibration shape mode effective mass participation band resonance" },
-  harmonic_response: { label: "Frequencies", keywords: "frequency response curve amplitude peak resonance" },
-  dynamic_structural: { label: "Over time", keywords: "moments history curve time pinned points probes" }
+  linear_buckling: { id: "analysis", label: "Buckling shapes", keywords: "buckling load factor yield mode" },
+  modal_analysis: { id: "analysis", label: "Natural frequencies", keywords: "vibration shape mode effective mass participation band resonance" },
+  harmonic_response: { id: "analysis", label: "Frequencies", keywords: "frequency response curve amplitude peak resonance" },
+  dynamic_structural: { id: "analysis", label: "Over time", keywords: "moments history curve time pinned points probes" }
 };
-const CONTACTS_TAB: AnalysisTabWords = { label: "Contacts", keywords: "contact pressure gap sliding friction touching", shows: "contacts" };
-const LOAD_STEPS_TAB: AnalysisTabWords = { label: "Load steps", keywords: "yielding plastic permanent strain load displacement curve nonlinear", shows: "load_steps" };
+const CONTACTS_TAB: AnalysisTabWords = { id: "analysis", label: "Contacts", keywords: "contact pressure gap sliding friction touching" };
+const LOAD_STEPS_TAB: AnalysisTabWords = { id: "load_steps", label: "Load steps", keywords: "yielding plastic permanent strain load displacement curve nonlinear" };
 
 /** The tables that an analysis has of its own, which stand first. Only a static study with contacts that also yields has two. */
 export function analysisTabsOf(study: Study): AnalysisTabWords[] {
@@ -40,7 +40,7 @@ export function sheetTabsFor(study: Study | null, isComparing: boolean): SheetTa
   const own = study ? analysisTabsOf(study) : [];
   return [
     ...(isComparing ? [COMPARISON_TAB] : []),
-    ...own.map((words, index) => ({ id: index ? "load_steps" as const : "analysis" as const, needsStudy: true, ...words })),
+    ...own.map((words) => ({ ...words, needsStudy: true })),
     ...SHEET_TABS.filter(({ id, needsStudy }) => (id === "loads_and_cases" ? study !== null && loadTableRules(study).hasColumns : study !== null || !needsStudy))
   ];
 }

@@ -13,8 +13,8 @@ import { NaturalFrequenciesTab } from "./NaturalFrequenciesTab";
 import { OverTimeTab } from "./OverTimeTab";
 
 /** The table that an analysis has of its own: all that its last run found, with what the part shows marked in it. */
-export function AnalysisTab({ study, isSecond }: { study: Study; isSecond: boolean }) {
-  const { label, shows } = analysisTabsOf(study)[isSecond ? 1 : 0]!;
+export function AnalysisTab({ study, tab }: { study: Study; tab: "analysis" | "load_steps" }) {
+  const { label } = analysisTabsOf(study).find(({ id }) => id === tab)!;
   const { select } = useWorkspace();
   const summary = useWorkspaceState(select.resultSummaryForUi);
   const isUnreal = useWorkspaceState(select.figuresAreUnreal);
@@ -26,11 +26,11 @@ export function AnalysisTab({ study, isSecond }: { study: Study; isSecond: boole
   const note = useWorkspaceState((state) => [
     state.comparison && `These are the figures of ${[caseName, runName(state.document.project!, { studyId: study.id, runId: sessionOf(state)!.runId }, study.id)].filter(Boolean).join(", ")}.`,
     // The frequencies and the load steps have no picture to go to.
-    state.comparison && study.type !== "harmonic_response" && shows !== "load_steps" && "Choosing a row closes the comparison.",
+    state.comparison && study.type !== "harmonic_response" && tab !== "load_steps" && "Choosing a row closes the comparison.",
     olderRunNote(state, isOutdated)
   ].filter(Boolean).join(" "));
   if (!summary) return <p className="sheet-empty">{`Run the study. What it finds stands here under ${lowerFirst(label)}.`}</p>;
-  if (isUnreal && shows !== "load_steps") return <p className="sheet-empty">The run did not carry the whole load, so there are no figures to show.</p>;
+  if (isUnreal && tab !== "load_steps") return <p className="sheet-empty">The run did not carry the whole load, so there are no figures to show.</p>;
   return (
     <div className="analysis-tab">
       {note ? <p className="analysis-note">{note}</p> : null}
@@ -38,9 +38,10 @@ export function AnalysisTab({ study, isSecond }: { study: Study; isSecond: boole
         : isModalResultSummary(summary) ? <NaturalFrequenciesTab study={study} summary={summary} isOutdated={isOutdated} />
           : !isStructuralResultSummary(summary) ? null
             : summary.frequencyResponse ? <FrequenciesTab study={study} response={summary.frequencyResponse} caseName={caseName} isOutdated={isOutdated} />
-              : shows === "load_steps" ? <LoadStepsTab study={study} summary={summary} caseName={caseName} isOutdated={isOutdated} />
-                : shows === "contacts" ? summary.nonlinear?.contacts ? <ContactsTab study={study} contacts={summary.nonlinear.contacts} /> : <p className="sheet-empty">This result does not say what happens at the contacts. Run it again.</p>
-                  : <OverTimeTab study={study} summary={summary} caseName={caseName} isOutdated={isOutdated} />}
+              : tab === "load_steps" ? <LoadStepsTab study={study} summary={summary} caseName={caseName} isOutdated={isOutdated} />
+                : study.type === "dynamic_structural" ? <OverTimeTab study={study} summary={summary} caseName={caseName} isOutdated={isOutdated} />
+                  : summary.nonlinear?.contacts ? <ContactsTab study={study} contacts={summary.nonlinear.contacts} />
+                    : <p className="sheet-empty">This result does not say what happens at the contacts. Run it again.</p>}
     </div>
   );
 }

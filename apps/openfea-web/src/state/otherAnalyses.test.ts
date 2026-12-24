@@ -125,6 +125,18 @@ describe("the table of an analysis", () => {
     expect(sheet(workspace).tab).toBeNull();
   });
 
+  test("is that of the load steps where the run stopped short, as the contacts have no numbers then", async () => {
+    const both = (study: Study) => ({ ...study, contacts: [{ id: "contact-1", type: "contact", separation: true, source: study.namedSelections[0]!.id, target: study.namedSelections[1]!.id }], solverSettings: { ...study.solverSettings, yielding: true } }) as unknown as Study;
+    const opensOn = async (run: "yieldFine" | "yield20000") => {
+      const context = await opened(["static_stress"], () => onlySummary(summaryOf(run)), { maxDisplacementMm: 5 });
+      context.workspace.store.update((state) => patchSlice(state, "document", { project: { ...state.document.project!, studies: state.document.project!.studies.map(both) } }));
+      await context.run();
+      await vi.waitFor(() => expect(sheet(context.workspace).tab).not.toBeNull());
+      return sheet(context.workspace).tab;
+    };
+    expect([await opensOn("yieldFine"), await opensOn("yield20000")]).toEqual(["analysis", "load_steps"]);
+  });
+
   test("leaves another table that is open", async () => {
     const { workspace, run } = await opened(["modal_analysis"], () => shapes(3));
     workspace.openSheet("log");

@@ -58,6 +58,12 @@ export function givesWayAt({ nonlinear, solveRecord }: Pick<StructuralResultSumm
   return { at: steps![past]!.loadFraction, after: steps![past - 1]?.loadFraction };
 }
 
+/** The load steps that are a state the part can be in: those before it gives way. */
+export function realLoadSteps(summary: Pick<StructuralResultSummary, "nonlinear" | "solveRecord">) {
+  const way = givesWayAt(summary);
+  return (summary.nonlinear?.loadStepHistory ?? []).filter(({ loadFraction }) => !way || loadFraction < way.at);
+}
+
 /** "at 90% of the load at the latest", or where only the whole load is too much "past 90% of the load". */
 export const givesWayWhere = ({ at, after }: NonNullable<ReturnType<typeof givesWayAt>>, load: string) =>
   at < 1 ? `at ${formatLoadReached(at)} of ${load} at the latest` : `past ${formatLoadReached(after!)} of ${load}`;

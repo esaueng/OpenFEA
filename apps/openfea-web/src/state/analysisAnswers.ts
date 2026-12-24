@@ -200,7 +200,7 @@ function judge(definition: AnalysisDefinition, runs: readonly SolvedRun[], compa
       const { run: _run, met: _met, spoken: _spoken, compared: _compared, otherMesh: _otherMesh, ...item } = solved[0]!;
       return { ...item, decides: solved[0] === top && !stops, cases: casesOf(solved) };
     })).map((item) => (stop?.fails && item.verdict !== "no" ? missedBy(stop.fails, stop.source, item) : item)),
-    checks: [meshCheck(definition, runs[0]!, compare, goals, keys.length > 0 || figuresAreUnreal), ...mergedChecks(figuresAreUnreal ? givesWay : cases, inAllCases.flat())]
+    checks: [meshCheck(definition, runs[0]!, compare, goals, keys.length > 0 || figuresAreUnreal), ...mergedChecks(figuresAreUnreal ? givesWay : cases, inAllCases.flatMap((solved) => solved.filter(({ verdict }) => verdict === solved[0]!.verdict)))]
   };
 
   if (stops) return { ...result, ...stoppedBy(stop!) };
@@ -429,7 +429,7 @@ function meshCheck(definition: AnalysisDefinition, first: SolvedRun, compare: Co
   };
 }
 
-/** One list for all load cases, each line from the case where it counts most. */
+/** One list for all load cases, each line from the case where it counts most. `judged` has what the word of each goal hangs on. */
 function mergedChecks(cases: readonly JudgedRun[], judged: readonly JudgedGoal[]): AnalysisCheck[] {
   const stated = cases.map(({ run, checks }) => checks.map(({ touches: _touches, lowers: _lowers, loweredState, ...check }): AnalysisCheck => {
     const isLowering = judged.some((item) => item.run === run && item.reasons.some(({ checkId }) => checkId === check.id));
@@ -439,7 +439,7 @@ function mergedChecks(cases: readonly JudgedRun[], judged: readonly JudgedGoal[]
   return ids.map((id) => {
     const lines = stated.flatMap((checks, index) => checks.filter((check) => check.id === id).map((check) => ({ check, caseName: cases[index]!.run.caseName })));
     const { check, caseName } = lines.reduce((worst, line) => (CHECK_STATES.indexOf(line.check.state) < CHECK_STATES.indexOf(worst.check.state) ? line : worst));
-    const isSameEverywhere = lines.every((line) => line.check.state === check.state && line.check.value === check.value);
+    const isSameEverywhere = lines.length === cases.length && lines.every((line) => line.check.state === check.state && line.check.value === check.value);
     return isSameEverywhere ? check : { ...check, label: `${check.label}${forCase(caseName)}` };
   });
 }
