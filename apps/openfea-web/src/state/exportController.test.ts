@@ -1,13 +1,14 @@
 import { describe, expect, test, vi } from "vitest";
 import { createDocumentActions } from "./documentActions";
 import { bucklingSummary, harmonicSummary, nonlinearSummary } from "../newAnalysisFixtures";
-import type { ResultSummary, StudyAnalysisType } from "@openfea/schema";
+import type { ResultSummary, Study, StudyAnalysisType, StudyGoal } from "@openfea/schema";
 import type { LocalResultBundle } from "../projectFile";
 import { captureResultViews } from "../report/captureResultViews";
 import { selectedCanonicalResultFields, selectedResultExportFilename } from "../report/selectedResultExport";
 import { createExportController, STALE_RESULTS_EXPORT_MESSAGE, nearestFrameIndex, selectedStateForExport } from "./exportController";
 import { buildReportData } from "./exportTools";
 import { withPlainView } from "./navigation";
+import { replaceStudy } from "./projectDocument";
 import { resultSessionReducer } from "./resultSession";
 import { runInputsSignature } from "./runInputs";
 import { activeStudyOf, computedResults, dynamicResults, logOf, runtimeFor, sampleWorkspace, settled, staticResults } from "./testSupport";
@@ -20,8 +21,9 @@ vi.mock("./exportTools", async (importOriginal) => {
 
 const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4XmOQz7/wHwAEbQJe8AlDgQAAAABJRU5ErkJggg==";
 
-async function workspace({ dynamic = false, type = dynamic ? "dynamic_structural" : "static_stress", bundle = dynamic ? dynamicResults("run-1") : staticResults("run-1") }: { dynamic?: boolean; type?: StudyAnalysisType; bundle?: LocalResultBundle } = {}) {
-  const opened = await sampleWorkspace(type, { navigation: { activeStep: "results" } });
+async function workspace({ dynamic = false, type = dynamic ? "dynamic_structural" : "static_stress", bundle = dynamic ? dynamicResults("run-1") : staticResults("run-1"), goal }: { dynamic?: boolean; type?: StudyAnalysisType; bundle?: LocalResultBundle; goal?: StudyGoal } = {}) {
+  const sample = await sampleWorkspace(type, { navigation: { activeStep: "results" } });
+  const opened = goal ? patchSlice(sample, "document", { project: replaceStudy(sample.document.project!, { ...studyOf(sample)!, goal } as Study) }) : sample;
   const study = studyOf(opened)!;
   const signature = runInputsSignature(opened.document.project!, study, opened.document.displayModel);
   const session = { runId: "run-1", elapsedMs: 900, inputsSignature: signature, outdatedBy: null };
@@ -352,6 +354,22 @@ describe("the report", () => {
     const { statement } = vi.mocked(buildReportData).mock.results.at(-1)!.value as ReturnType<typeof buildReportData>;
     expect(statement).toMatchObject({ sign: strip.sign, word: strip.word, sentence: strip.sentence });
     expect(strip.sign).toBe(sign);
+  });
+
+  test("pictures the shape that decides, whichever one is shown", async () => {
+    const modes = [40, 60].map((frequencyHz, index) => ({ modeIndex: index + 1, frequencyHz, eigenvalue: (2 * Math.PI * frequencyHz) ** 2, scaledResidual: 1e-9, fieldId: `mode-${index + 1}` }));
+    const { exports, services, store, select } = await workspace({ type: "modal_analysis", goal: { clearBandHz: [55, 65] }, bundle: { ...bundle, summary: { analysisType: "modal_analysis", requestedModeCount: 2, convergedModeCount: 2, modes, provenance } as ResultSummary } });
+    expect(select.strip(store.getState())!.sentence).toContain("60 Hz");
+    await exports.generateReport();
+    expect(services.captureResultViews).toHaveBeenCalledWith(expect.objectContaining({ decidingMode: 2 }));
+  });
+
+  test("has the surface that a load over time draws its curve from", async () => {
+    const results = dynamicResults("run-1");
+    const { exports } = await workspace({ dynamic: true, bundle: results });
+    await exports.generateReport();
+    expect(results.surfaceMesh).toBeDefined();
+    expect(vi.mocked(buildReportData).mock.lastCall![0].surfaceMesh).toBe(results.surfaceMesh);
   });
 
   test("tells the capture when another study or run has taken the view, and gives the view back", async () => {
