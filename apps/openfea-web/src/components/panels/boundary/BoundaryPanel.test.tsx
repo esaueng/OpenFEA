@@ -13,7 +13,7 @@ afterEach(cleanup);
 const down = { value: 500, units: "N", direction: [0, 0, -1], directionMode: "-Z" };
 const intoTop = { value: 100, units: "kPa", direction: [0, 0, -1], directionMode: "Opposite normal" };
 /** The rows of the list, with plain spaces between numbers and units. */
-const list = () => [...document.querySelectorAll(".editable-item")].map((row) => row.textContent!.replaceAll("\u00a0", " "));
+const list = () => [...document.querySelectorAll(".entry-rows > li")].map((row) => row.textContent!.replaceAll("\u00a0", " "));
 const typesOffered = (what: string) => [...screen.getByRole("region", { name: `Add a ${what}` }).querySelectorAll(".add-entry-types button")].map(({ textContent }) => textContent);
 const asks = (what = "load") => within(screen.getByRole("region", { name: `Add a ${what}` })).getByRole("status").textContent;
 

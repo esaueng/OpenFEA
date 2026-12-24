@@ -56,15 +56,11 @@ export const REQUIRED_EFFECTIVE_MASS = 0.9;
 export function assessResultQuality(input: ResultQualityInput): ResultQuality {
   const { summary } = input;
   const tier = classifyResultProvenance(summary.provenance);
-  const sourceLine = (status: QualityStatus): QualityLine => {
-    const chip = resultTierChip(summary.provenance);
-    return { id: "source", label: "Result source", value: chip.label, status, detail: chip.description };
-  };
   // Mesh and solver checks say nothing about a result that is not a solve of this part.
-  if (tier !== "production_fea" && tier !== "imported_file") return finish([sourceLine("concern"), ...warningLines(summary, input.study)]);
+  if (tier !== "production_fea" && tier !== "imported_file") return finish([sourceLine(summary, "concern"), ...warningLines(summary, input.study)]);
   const record = summary.solveRecord;
   const lines = [
-    ...(tier === "imported_file" ? [sourceLine("check")] : []),
+    ...(tier === "imported_file" ? [sourceLine(summary, "check")] : []),
     ...(record ? recordLines(record, summary, input.study, input.unitSystem) : [missingRecordLine()]),
     ...(isModeShapeResultSummary(summary) ? [modesLine(summary.requestedModeCount, summary.convergedModeCount)] : []),
     ...(isModalResultSummary(summary) && summary.massParticipation?.modes.length ? [effectiveMassLine(summary.massParticipation)] : []),
@@ -76,6 +72,11 @@ export function assessResultQuality(input: ResultQualityInput): ResultQuality {
     ...(input.study.type === "static_stress" ? (input.meshes ? [input.meshes] : []) : [notCompared(summary)])
   ];
   return finish(input.meshes?.status === "pass" ? lines.map(settledByMeshes) : lines);
+}
+
+export function sourceLine({ provenance }: ResultSummary, status: QualityStatus): QualityLine {
+  const { label, description } = resultTierChip(provenance);
+  return { id: "source", label: "Result source", value: label, status, detail: description };
 }
 
 /** What one mesh can only guess about itself is known once finer ones agree with it. */

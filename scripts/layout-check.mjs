@@ -14,7 +14,7 @@ const SIZES = {
 const USUAL_SIZES = ["desktop", "tablet", "phone"];
 
 /**
- * What is wrong today and has to stay for now, such as { kind: "small target", in: ["phone result"], what: ".export-menu-trigger" }.
+ * What is wrong today and has to stay for now, such as { kind: "small target", in: ["phone result"], what: ".tooltip-trigger" }.
  * An entry that no longer matches in one of its views fails like a new fault, so it goes when its fault goes.
  */
 const KNOWN_FAULTS = [];
@@ -324,6 +324,10 @@ export async function checkLayout({ cdp, callInPage, waitFor, restore }) {
     await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   }
 
+  const escape = async () => {
+    for (const type of ["rawKeyDown", "keyUp"]) await cdp.send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+  };
+
   const openStorage = async () => {
     await pressed(".project-button");
     await pressed(".project-menu-storage");
@@ -335,7 +339,7 @@ export async function checkLayout({ cdp, callInPage, waitFor, restore }) {
       if (open) await open();
       if (layer) await shown(layer);
       problems.push(...await problemsOf(`${size} ${place}`, layer, SIZES[size].touch ? 40 : 24));
-      if (close) await pressed(close);
+      if (close) await (typeof close === "string" ? pressed(close) : close());
     }
     await setSize("desktop");
   }
@@ -346,8 +350,8 @@ export async function checkLayout({ cdp, callInPage, waitFor, restore }) {
 
   const { setup, solved } = await callInPage(cdp, solveBracket, "static_stress");
   const ui = { homeRequested: false, logs: [], undoStack: [], redoStack: [] };
-  await restore(setup, { ...ui, activeStep: "loads", viewMode: "model" }, ".editable-summary-trigger");
-  await pressed(".editable-summary-trigger");
+  await restore(setup, { ...ui, activeStep: "loads", viewMode: "model" }, ".entry-rows .row-main");
+  await pressed(".entry-rows .row-main");
   await shown(".entry-form input");
   await shown(".view-label");
   await check("workspace");
@@ -396,7 +400,7 @@ export async function checkLayout({ cdp, callInPage, waitFor, restore }) {
   };
   await check("outline", { layer: ".outline-dock", sizes: ["phone"], open: place(1), close: ".phone-places button:nth-child(2)" });
   await check("table", { layer: ".sheet", sizes: ["lying phone", "phone", "small phone"], open: openTable, close: ".phone-places button:nth-child(2)" });
-  await check("export menu", { layer: ".export-menu-popover", open: () => pressed(".export-menu-trigger"), close: ".export-menu-trigger" });
+  await check("export menu", { layer: ".popup-menu", open: () => pressed(".panel-footer [aria-haspopup=menu]"), close: escape });
 
   await pressed(".result-bar [aria-keyshortcuts=C]");
   await shown(".answer-strip.comparing");
@@ -405,7 +409,7 @@ export async function checkLayout({ cdp, callInPage, waitFor, restore }) {
 
   // The first load case of a table: no cell may move from under the finger that ends the naming.
   const [study] = setup.project.studies;
-  await restore({ ...setup, project: { ...setup.project, studies: [{ ...study, loadCases: undefined }] } }, { ...ui, themeMode: "light", activeStep: "loads", viewMode: "model" }, ".editable-summary-trigger");
+  await restore({ ...setup, project: { ...setup.project, studies: [{ ...study, loadCases: undefined }] } }, { ...ui, themeMode: "light", activeStep: "loads", viewMode: "model" }, ".entry-rows .row-main");
   await setSize("phone");
   await openTable();
   await pressed(".cases-add > button");

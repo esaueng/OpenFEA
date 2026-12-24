@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import { effectiveMaterialProperties, materialCatalog } from "@openfea/materials";
 import type { DisplayModel, Project, Study } from "@openfea/schema";
-import { AlertTriangle, Eye, RotateCcw, Upload, Wrench } from "lucide-react";
+import { RotateCcw, Upload } from "lucide-react";
 import { GEOMETRY_FILE_ACCEPT, PREVIEW_ONLY_GEOMETRY_NOTICE, STL_PREVIEW_SCOPE_NOTE, SUPPORTED_GEOMETRY_FORMAT_LABEL, isPreviewOnlyGeometry } from "../../geometryFormats";
 import { dimensionValuesForDisplayModel, sizeLabel, unusualSizeWarning } from "../../modelDimensions";
 import { formatModelOrientation, getModelOrientation } from "../../modelOrientation";
@@ -12,7 +12,8 @@ import { formatMass, formatVolume } from "../../unitDisplay";
 import { ParametricPartBuilder } from "../ParametricPartBuilder";
 import { SampleRows } from "../SampleRows";
 import { sampleOptionFor, sampleStudiesFor } from "../sampleOptions";
-import { Callout, Collapsible, HelpLabel, Info, Panel, SectionTitle, materialForId } from "./PanelChrome";
+import { Collapsible, HelpLabel, Info, Panel, PanelWarning, materialForId } from "./PanelChrome";
+import { OpenGaps } from "./OpenGaps";
 import type { RightPanelProps } from "./RightPanelProps";
 import { NamedFaces } from "./NamedFaces";
 import { useOpenEdit } from "./useOpenEdit";
@@ -23,7 +24,7 @@ const offersFillets = (answer: StudyAnswer) => (isAnalysisAnswer(answer)
   : answer.openPoints.some(({ id, blocks }) => id === "corner" && blocks));
 
 /** The part itself: what was loaded, how big it is, and how to replace it. Samples and built parts come after. */
-export function ModelPanel({ project, displayModel, study, sampleModel, sampleAnalysisType = "static_stress", onRotateModel, onResetModelOrientation, onLoadSample, onUploadModel, onRepairModel, isRepairingModel = false, modelBodies = [], answer, pickedNameId, onPickNamedSelection, onRenameNamedSelection, onDeleteNamedSelection }: RightPanelProps) {
+export function ModelPanel({ project, displayModel, study, sampleModel, sampleAnalysisType = "static_stress", onResetModelOrientation, onLoadSample, onUploadModel, onRepairModel, isRepairingModel = false, modelBodies = [], answer, pickedNameId, onPickNamedSelection, onRenameNamedSelection, onDeleteNamedSelection }: RightPanelProps) {
   const uploadInputRef = useRef<HTMLInputElement | null>(null);
   /** The part the dimensions typed below are for. A new one ends that. */
   const [buildsInsteadOf, setBuildsInsteadOf] = useState<Project["geometryFiles"] | null>(null);
@@ -40,28 +41,29 @@ export function ModelPanel({ project, displayModel, study, sampleModel, sampleAn
 
   return (
     <Panel
-      title="Geometry"
+      title="Part"
       helper={lesson
         ? "What this sample shows, and the part it uses."
         : hasPart ? "Check that this is the right part: compare its size and shape with the real one before you go on." : "Which part do you want to check? Upload your own, build a simple one, or open a sample."}
     >
-      <StepGeometryNotice project={project} study={study} onRepairModel={onRepairModel} isRepairingModel={isRepairingModel} />
-      {lesson && <Callout>{lesson} Press Run simulation to see it, or go through the steps first to see how it is set up.</Callout>}
+      <OpenGaps project={project} study={study} onRepairModel={onRepairModel} isRepairingModel={isRepairingModel} />
+      {stepGeometryMetadataForProject(project)?.status === "repaired" && <p className="panel-copy">The gaps of this part were closed here. Compare its shape with the real one before you rely on the results.</p>}
+      {lesson && <p className="panel-copy">{lesson} Press Run simulation to see it. The outline shows how it is set up.</p>}
       {hasPart && (
-        <div className="summary-box part-facts">
+        <>
           <PartSize displayModel={displayModel} unitSystem={project.unitSystem} fromFile={geometry?.metadata.source === "local-upload"} />
           {isSample ? <Info label="Sample" value={sampleOptionFor(sampleModel).title} /> : geometry && <Info label="File" value={geometry.filename} />}
           <Info label="Bodies" value={String(bodyCount)} />
           {/* A sample names only the faces its setup needs, not every side. */}
           <Info label={isSample ? "Selectable faces" : "Faces"} value={String(displayModel.faces.length)} />
           {isSample && <SampleSolidInfo project={project} displayModel={displayModel} study={study} />}
-        </div>
+        </>
       )}
       {displayModel.coreCloudGeometry?.kind === "sample_procedural" && (
         <p className="panel-copy">The solver meshes a simplified bracket (base plate, upright, rib and drilled holes), not a STEP file. Volume, mass and results describe that shape.</p>
       )}
-      {modelBodies.length > 1 && <Callout>Each body can have its own material. Set it in the Material step.</Callout>}
-      {isPreviewOnlyGeometry(displayModel) && <p className="panel-warning"><AlertTriangle size={16} />{PREVIEW_ONLY_GEOMETRY_NOTICE}</p>}
+      {modelBodies.length > 1 && <p className="panel-copy">Each body can have its own material. Open Material in the outline to choose it.</p>}
+      {isPreviewOnlyGeometry(displayModel) && <PanelWarning>{PREVIEW_ONLY_GEOMETRY_NOTICE}</PanelWarning>}
 
       <input
         ref={uploadInputRef}
@@ -80,10 +82,14 @@ export function ModelPanel({ project, displayModel, study, sampleModel, sampleAn
         <Upload size={16} />
         {hasPart ? "Replace part" : "Upload part"}
       </button>
-      {answer && offersFillets(answer) && <Callout>For fillets at the sharp corner, add them in your CAD program and load its STEP file here. Supports and loads have to be placed again.</Callout>}
-      {!hasPart && <Callout>Reads {SUPPORTED_GEOMETRY_FORMAT_LABEL} files. {STL_PREVIEW_SCOPE_NOTE}</Callout>}
-
-      {hasPart && <OrientationControls displayModel={displayModel} onRotateModel={onRotateModel} onResetModelOrientation={onResetModelOrientation} />}
+      {answer && offersFillets(answer) && <p className="field-note">For fillets at the sharp corner, add them in your CAD program and load its STEP file here. Supports and loads have to be placed again.</p>}
+      {!hasPart && <p className="field-note">Reads {SUPPORTED_GEOMETRY_FORMAT_LABEL} files. {STL_PREVIEW_SCOPE_NOTE}</p>}
+      {hasPart && isTurned(displayModel) && (
+        <>
+          <button className="secondary wide" type="button" onClick={onResetModelOrientation}><RotateCcw size={16} aria-hidden="true" />Turn the part back</button>
+          <p className="field-note">It was saved turned by {formatModelOrientation(displayModel)}.</p>
+        </>
+      )}
 
       {hasPart && <NamedFaces study={study} pickedNameId={pickedNameId} onPick={onPickNamedSelection} onRename={onRenameNamedSelection} onDelete={onDeleteNamedSelection} />}
 
@@ -99,6 +105,11 @@ export function ModelPanel({ project, displayModel, study, sampleModel, sampleAn
       </Collapsible>
     </Panel>
   );
+}
+
+function isTurned(displayModel: DisplayModel) {
+  const { x, y, z } = getModelOrientation(displayModel);
+  return x !== 0 || y !== 0 || z !== 0;
 }
 
 /** The size in the project's unit with the other unit beside it, so a wrong unit stands out before anything is solved. */
@@ -118,7 +129,7 @@ function PartSize({ displayModel, unitSystem, fromFile }: { displayModel: Displa
             : " If this is not the size of the real part, the file was exported in the wrong unit.")}
         </small>
       </div>
-      {warning && <p className="panel-warning" role="alert"><AlertTriangle size={16} />{warning} If it is wrong, export the part again from your CAD program in the right unit and replace it here.</p>}
+      {warning && <PanelWarning role="alert">{warning} If it is wrong, export the part again from your CAD program in the right unit and replace it here.</PanelWarning>}
     </>
   );
 }
@@ -137,61 +148,6 @@ function SampleSolidInfo({ project, displayModel, study }: { project: Project; d
     <>
       {volumeMm3 !== undefined && <Info label="Volume" value={formatVolume(volumeMm3, "mm^3", project.unitSystem)} />}
       {massG !== undefined && <Info label="Mass" value={formatMass(massG, "g", project.unitSystem)} />}
-    </>
-  );
-}
-
-function StepGeometryNotice({ project, study, onRepairModel, isRepairingModel }: { project: Project; study: Study; onRepairModel?: () => void; isRepairingModel: boolean }) {
-  const stepGeometry = stepGeometryMetadataForProject(project);
-  const resolvedByMesh = Boolean(study.meshSettings.summary?.artifacts?.actualCoreModel);
-  if (!stepGeometry) return null;
-  if (stepGeometry.status === "repaired" || (resolvedByMesh && stepGeometry.status === "repairable")) {
-    return <Callout>Geometry repair complete. Open boundaries were converted into a closed solid for simulation; review the shape before relying on results.</Callout>;
-  }
-  if (resolvedByMesh) return null;
-  if (stepGeometry.status === "repairable") {
-    return (
-      <div className="step-repair-card" role="alert" aria-label="Open STEP surfaces detected">
-        <p className="panel-warning"><AlertTriangle size={16} />{stepGeometry.message ?? "This STEP model has open or invalid surfaces and is not a closed simulation solid."}</p>
-        <button className="outline-action wide" type="button" onClick={onRepairModel} disabled={isRepairingModel || !onRepairModel}>
-          <Wrench size={16} />
-          {isRepairingModel ? "Fixing model..." : "Fix open surfaces"}
-        </button>
-        <p className="panel-copy">This closes small gaps and may patch open edges. Review the repaired shape; everything placed on its faces is reset.</p>
-      </div>
-    );
-  }
-  if (stepGeometry.status === "unrepairable" || stepGeometry.status === "invalid") {
-    return <p className="panel-warning" role="alert"><AlertTriangle size={16} />{stepGeometry.message ?? "This STEP model is not a closed solid and automatic repair could not produce one. Repair it in CAD and upload it again."}</p>;
-  }
-  return null;
-}
-
-function OrientationControls({ displayModel, onRotateModel, onResetModelOrientation }: Pick<RightPanelProps, "displayModel" | "onRotateModel" | "onResetModelOrientation">) {
-  const orientation = getModelOrientation(displayModel);
-  // The axis buttons only move the camera, so the model angles stay at zero.
-  // Reset appears only for a project saved with a rotated model.
-  const isRotated = orientation.x !== 0 || orientation.y !== 0 || orientation.z !== 0;
-  return (
-    <>
-      <SectionTitle helpId="orientation">Orientation</SectionTitle>
-      <div className="orientation-controls" role="group" aria-label="Axis view">
-        {(["x", "y", "z"] as const).map((axis) => (
-          <button key={axis} className="secondary" type="button" onClick={() => onRotateModel(axis)} title={`View perpendicular to ${axis.toUpperCase()} axis`}>
-            <Eye size={15} />
-            {axis.toUpperCase()}
-          </button>
-        ))}
-        {isRotated && (
-          <button className="secondary" type="button" onClick={onResetModelOrientation} title="Reset model orientation">
-            <RotateCcw size={15} />
-            Reset
-          </button>
-        )}
-      </div>
-      {isRotated
-        ? <p className="orientation-readout">{formatModelOrientation(displayModel)}</p>
-        : <p className="panel-copy">Turns the view, not the part. Z points up.</p>}
     </>
   );
 }

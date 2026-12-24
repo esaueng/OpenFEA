@@ -43,7 +43,7 @@ function StudyAnswer() {
           </p>
           {gaps && !inPhoneFrame ? <MissingButton className="answer-gaps" gaps={gaps} /> : null}
         </div>
-        {progress ? <p className="answer-reason is-progress">{progress.text}</p> : null}
+        {progress ? <p className="answer-reason">{progress.text}</p> : null}
         {reason ? (
           <div className="answer-why">
             <p className="answer-reason" title={displayUnitText(reason)}>{displayUnitText(reason)}</p>

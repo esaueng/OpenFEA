@@ -81,7 +81,6 @@ function renderRun(study: Study, displayModel: DisplayModel, overrides: Partial<
       onPickNamedSelection={vi.fn()}
       onRenameNamedSelection={vi.fn(() => null)}
       onDeleteNamedSelection={vi.fn()}
-      onRotateModel={vi.fn()}
       onResetModelOrientation={vi.fn()}
       onLoadSample={vi.fn()}
       onUploadModel={vi.fn()}
@@ -133,17 +132,17 @@ describe("Solver settings: warnings", () => {
   test("warns about a long solve", () => {
     const study = meshedStudy("modal_analysis", 90_000, 2);
     const html = renderRun({ ...study, solverSettings: { ...study.solverSettings, modeCount: 30 } } as Study, blockModel);
-    expect(html).toContain('class="panel-warning run-advisory" data-advisory="long-run"');
+    expect(html).toContain('class="panel-warning" data-advisory="long-run"');
     expect(html).toMatch(/This run is estimated to take about \d+–\d+ min\. For a first look, try a coarser mesh or fewer shapes\./);
   });
 
   test.each([["compact", blockModel], ["slender", slenderModel]])("shows no warning for an ordinary static study of a %s part", (_name, model) => {
-    expect(renderRun(meshedStudy("static_stress", 50_000, 2), model)).not.toContain("run-advisory");
+    expect(renderRun(meshedStudy("static_stress", 50_000, 2), model)).not.toContain("data-advisory");
   });
 
   test("adds the Tet4 bending note for a slender static Tet4 part", () => {
     const html = renderRun(meshedStudy("static_stress", 2_000, 1), slenderModel);
-    expect(html).toContain('class="callout run-advisory" data-advisory="tet4-bending-locking"');
+    expect(html).toContain('class="panel-copy" data-advisory="tet4-bending-locking"');
     expect(html).toContain("<strong>Tet4 bending stiffness.</strong>");
     expect(html).toContain("5–14% less deflection than beam theory");
     expect(html).toContain("Tet10 is recommended for bending-dominated parts");

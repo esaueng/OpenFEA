@@ -52,27 +52,13 @@
   text-wrap: pretty;
 }
 
-.entry-effect,
-.entry-warning {
-  display: block;
+.boundary-effect:empty {
   margin: 0;
-  /* Under the title, past the icon column. */
-  padding-left: calc(20px + var(--sp-2));
+}
+
+/* What a row says below its two lines. */
+.panel-rows > li > p {
   font-size: var(--fs-xs);
-  line-height: var(--lh-loose);
-}
-
-.entry-effect {
-  color: var(--color-text-muted);
-}
-
-.entry-warning {
-  color: var(--color-warning);
-}
-
-.entry-form .entry-warning {
-  margin-bottom: 14px;
-  padding-left: 0;
 }
 
 /* Three lines, kept while an error replaces them. */
@@ -86,22 +72,8 @@
   margin: 0;
 }
 
-.mesh-view-toggle,
-.mesh-not-made {
+.mesh-view-toggle {
   margin-top: var(--sp-2);
-}
-
-.collapsible-section:has(> .collapsible-body > .local-sizing-card) {
-  margin-bottom: 14px;
-}
-
-.local-sizing-row {
-  grid-template-columns: minmax(0, 1fr) auto;
-}
-
-.local-sizing-row > .remove-glyph {
-  grid-column: 2;
-  grid-row: 1;
 }
 
 .local-sizing-value {
@@ -129,10 +101,6 @@
 
 .goal-field > .muted:last-child {
   margin-bottom: 14px;
-}
-
-.goal-field ~ .wide + .wide {
-  margin-top: var(--sp-2);
 }
 
 .goal-band {
@@ -264,7 +232,7 @@
 }
 
 .add-entry > .outline-action {
-  margin-bottom: var(--sp-2);
+  margin-block: var(--sp-2);
 }
 
 .add-entry-asks {
@@ -287,69 +255,9 @@
 
 /* ---- Faces with a name ---- */
 
-.named-faces {
-  display: grid;
-  gap: var(--sp-1);
-  margin: 0 0 var(--sp-3);
-  padding: 0;
-  list-style: none;
-}
-
-.named-faces > li {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  align-items: center;
-  background: var(--color-surface-2);
-  border: var(--border-thin);
-  border-radius: var(--radius-sm);
-}
-
-.named-faces .remove-glyph {
-  grid-area: auto;
-}
-
 .named-faces .remove-glyph[aria-disabled="true"] {
   opacity: 0.45;
   cursor: not-allowed;
-}
-
-.named-faces-pick {
-  display: grid;
-  gap: 2px;
-  padding: var(--sp-15) var(--sp-2);
-  color: var(--color-text);
-  text-align: left;
-}
-
-.named-faces-pick:hover {
-  background: var(--color-surface-hover);
-}
-
-.named-faces-pick[aria-pressed="true"] {
-  background: var(--color-selected);
-  box-shadow: inset 2px 0 0 var(--color-text);
-}
-
-.named-faces-pick > * {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.named-faces-pick strong {
-  font-weight: var(--fw-medium);
-}
-
-.named-faces-pick small {
-  color: var(--color-text-muted);
-  font-size: var(--fs-xs);
-}
-
-.named-faces-rename {
-  padding: var(--sp-1);
-}
-
-.named-faces-rename input {
-  width: 100%;
 }
 
 .load-cases-line {
@@ -357,7 +265,7 @@
   flex-wrap: wrap;
   align-items: baseline;
   gap: var(--sp-1) var(--sp-2);
-  margin: var(--sp-3) 0 0;
+  margin: 0 0 var(--sp-2);
   color: var(--color-text-muted);
   font-size: var(--fs-sm);
 }

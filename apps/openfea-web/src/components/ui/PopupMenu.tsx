@@ -43,9 +43,11 @@ export function PopupMenu({ label, items, at, anchor, onClose }: PopupMenuProps)
       const { width, height } = menuRef.current!.getBoundingClientRect();
       // Turning a phone moves what the menu belongs to.
       const { left, top } = anchor.getBoundingClientRect();
+      // Below a button there may be no room, but above it.
+      const opensAbove = at.y === before.bottom && at.y + top - before.top + height > window.innerHeight - VIEWPORT_MARGIN && top - height >= VIEWPORT_MARGIN;
       setPosition({
         x: Math.max(VIEWPORT_MARGIN, Math.min(at.x + left - before.left, window.innerWidth - width - VIEWPORT_MARGIN)),
-        y: Math.max(VIEWPORT_MARGIN, Math.min(at.y + top - before.top, window.innerHeight - height - VIEWPORT_MARGIN))
+        y: opensAbove ? top - height : Math.max(VIEWPORT_MARGIN, Math.min(at.y + top - before.top, window.innerHeight - height - VIEWPORT_MARGIN))
       });
     };
     place();

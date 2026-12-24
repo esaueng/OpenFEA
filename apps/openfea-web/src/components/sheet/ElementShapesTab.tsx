@@ -1,10 +1,10 @@
-import { AlertTriangle } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { Study } from "@openfea/schema";
 import { elementMeasures, elementsOfBar } from "../../elementShapes";
 import { foldedElementsText, formatMeshQualityValue, meshQualityElementLabel, meshQualityMetricRows, type MeshQualityMetricRow } from "../../meshQualityDisplay";
 import { meshArtifacts } from "../../state/derived";
 import { useWorkspace, useWorkspaceState } from "../../state/workspace";
+import { PanelWarning } from "../panels/PanelChrome";
 
 /** How well the elements of the mesh are shaped, and where the others are. */
 export function ElementShapesTab({ study }: { study: Study }) {
@@ -33,7 +33,7 @@ export function ElementShapesTab({ study }: { study: Study }) {
       <ShapeHistogram row={row} markedBy={markedBy} onMark={model ? (bar) => mark(barName(row.key, bar), elementsOfBar(measuresOf(), row.stats.histogram, bar)) : undefined} />
       <div className="shapes-side">
         <p><strong>{meshQualityElementLabel(quality)}, {poor ? `${poor.toLocaleString()} of them ${poor === 1 ? "is" : "are"} poor.` : "none of them poor."}</strong></p>
-        {folded ? <p className="panel-warning"><AlertTriangle size={16} />{folded}</p> : <p>The limits are warning levels. They do not stop a run, but stress is least reliable where elements are poor.</p>}
+        {folded ? <PanelWarning>{folded}</PanelWarning> : <p>The limits are warning levels. They do not stop a run, but stress is least reliable where elements are poor.</p>}
         {model && worst.length ? (
           <button className="secondary" type="button" aria-pressed={markedBy === "worst"} onClick={() => mark("worst", worst)}>
             {worst.length === 1 ? "Show worst element" : `Show worst ${worst.length} elements`}

@@ -1,4 +1,4 @@
-import { AlertTriangle, ScanLine, X } from "lucide-react";
+import { ScanLine, X } from "lucide-react";
 import { useEffect, useId, useMemo, useState } from "react";
 import { isStructuralResultSummary, type MeshConvergenceRecord, type StructuralResultSummary } from "@openfea/schema";
 import { CHECK_FROM_FILE_NOTE, solvedLoadCaseId, solverFrameExtentsMm } from "../../meshConvergence";
@@ -15,6 +15,7 @@ import { useWorkspace, useWorkspaceState } from "../../state/workspace";
 import { isSolverRunning } from "../../state/workspaceState";
 import { meshesAgreeFromMm } from "../../stressCurve";
 import { formatDisplayNumber, formatLength, formatStress, lengthForUnits, type UnitSystem } from "../../unitDisplay";
+import { PanelWarning } from "../panels/PanelChrome";
 import { QuantityField } from "../panels/QuantityField";
 import { useOpenEdit } from "../panels/useOpenEdit";
 import { ConvergenceChart, ConvergenceFigures, MeshTable } from "./ConvergenceFigures";
@@ -107,8 +108,8 @@ export function MeshCheckTab({ study }: { study: StaticStudy }) {
           {shown?.kind === "envelope" && variant ? <p>{`The part shows ${shown.name}. This is about ${variant.name}${deciding === variant ? ", which has the highest stress that is judged" : ""}.`}</p> : null}
         </div>
       ) : null}
-      {record && !current ? <p className="panel-warning"><AlertTriangle size={16} />This check was made for another setup or by an earlier version, so its meshes are not compared here. Run it again for the study as it is now.</p> : null}
-      {check?.importedFromFile ? <p className="panel-warning"><AlertTriangle size={16} />{CHECK_FROM_FILE_NOTE}</p> : null}
+      {record && !current ? <PanelWarning>This check was made for another setup or by an earlier version, so its meshes are not compared here. Run it again for the study as it is now.</PanelWarning> : null}
+      {check?.importedFromFile ? <PanelWarning>{CHECK_FROM_FILE_NOTE}</PanelWarning> : null}
       {place ? (
         <StressCurveChart
           key={place}

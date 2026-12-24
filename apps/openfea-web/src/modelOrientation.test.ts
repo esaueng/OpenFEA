@@ -4,12 +4,12 @@ import * as THREE from "three";
 import {
   baseModelRotationRadians,
   formatModelOrientation,
+  getModelOrientation,
   modelAxisToGlobalCadFrame,
   modelDirectionToGlobalCadFrame,
   modelDirectionToViewerSpace,
   modelRotationRadians,
   modelToViewerMatrix,
-  rotateDisplayModel,
   viewerDirectionToModelSpace,
   viewerNormalToModelSpace,
   viewerPointToModelSpace
@@ -32,27 +32,15 @@ const uploadedModel: DisplayModel = {
 };
 
 describe("model orientation", () => {
-  test("rotates a display model by quarter turns without mutating the source", () => {
-    const rotatedX = rotateDisplayModel(baseModel, "x");
-    const rotatedY = rotateDisplayModel(rotatedX, "y");
-
-    expect(baseModel.orientation).toBeUndefined();
-    expect(rotatedX.orientation).toEqual({ x: 90, y: 0, z: 0 });
-    expect(rotatedY.orientation).toEqual({ x: 90, y: 90, z: 0 });
-  });
-
-  test("wraps model orientation at full turns", () => {
-    const model = { ...baseModel, orientation: { x: 270, y: 0, z: 0 } } satisfies DisplayModel;
-
-    expect(rotateDisplayModel(model, "x").orientation).toEqual({ x: 0, y: 0, z: 0 });
-    expect(rotateDisplayModel(model, "z", -90).orientation).toEqual({ x: 270, y: 0, z: 270 });
+  test("wraps a saved orientation at full turns", () => {
+    expect(getModelOrientation({ ...baseModel, orientation: { x: 360, y: -90, z: 450 } })).toEqual({ x: 0, y: 270, z: 90 });
   });
 
   test("converts saved orientation to radians for the 3D viewer", () => {
     const model = { ...baseModel, orientation: { x: 90, y: 180, z: 270 } } satisfies DisplayModel;
 
     expect(modelRotationRadians(model)).toEqual([Math.PI / 2, Math.PI, (Math.PI * 3) / 2]);
-    expect(formatModelOrientation(model)).toBe("X 90 deg / Y 180 deg / Z 270 deg");
+    expect(formatModelOrientation(model)).toBe("X 90°, Y 180°, Z 270°");
   });
 
   test("applies legacy base rotation only to sample models", () => {

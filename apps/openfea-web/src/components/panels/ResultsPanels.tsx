@@ -15,11 +15,11 @@ import { figuresBesides, hasMissingUnits, loadCapacity, resultFigures } from "..
 import { trustOf } from "../../state/trust";
 
 import type { RightPanelProps } from "./RightPanelProps";
-import { Callout, Collapsible, Info, Panel, SectionTitle, formatProbeReading } from "./PanelChrome";
+import { Collapsible, Info, Panel, PanelWarning, SectionTitle, formatProbeReading } from "./PanelChrome";
 import { SafetyFactorBasisControl } from "./SafetyFactorBasisControl";
 import { BeforeRun } from "./results/BeforeRun";
 import { GoalFindings } from "./results/GoalFindings";
-import { ResultActions, ResultPart, ResultTier, RunDetails } from "./results/ResultPanelParts";
+import { ResultActions, ResultPart, ResultSource, RunDetails } from "./results/ResultPanelParts";
 import { ResultTrust } from "./results/ResultTrust";
 
 type ShownResultProps = RightPanelProps & { resultSummary: ResultSummary };
@@ -30,7 +30,7 @@ export function ResultsPanel(props: RightPanelProps) {
   return (
     <Panel title="Results">
       {props.resultsPending
-        ? <Callout>The simulation is running. Its results open here when it is done.</Callout>
+        ? <p className="panel-copy">The simulation is running. Its results open here when it is done.</p>
         : <BeforeRun study={study} unitSystem={project.unitSystem} gaps={props.gaps ?? []} setup={props.setup ?? { isChecking: false, findings: null }} onAnswerAction={props.onAnswerAction} />}
     </Panel>
   );
@@ -64,7 +64,7 @@ function ShownResult(props: ShownResultProps) {
   const capacity = structural ? loadCapacity({ ...input, summary: structural, displayModel, fields: resultFields, caseCount: resultVariants.length }) : null;
   const capacityLines = capacity && <><Info label={capacity.label} value={capacity.value} /><p className="muted">{capacity.note}</p></>;
   return (
-    <Panel title="Results" aside={<ResultTier summary={summary} />}>
+    <Panel title="Results" aside={<ResultSource summary={summary} isOutdated={Boolean(props.resultsOutdated)} />}>
       {resultsNote ? <p className="muted">{resultsNote}</p> : null}
       {isHeld && <GoalFindings {...props} answer={answer}>{isStatic ? capacityLines : null}</GoalFindings>}
       <ResultTrust trust={trustOf({ summary, study, displayModel, unitSystem: project.unitSystem, answer })} buttons={props.answerActions} onAction={props.onAnswerAction} onOpenSheet={props.onOpenSheet} />
@@ -82,24 +82,22 @@ function ShownResult(props: ShownResultProps) {
       ))}
       {structural ? (
         <>
-          {shouldBlockPreviewResultsForDisplayModel(displayModel, summary, resultFields, study) && <p className="panel-warning">{PREVIEW_GEOMETRY_WARNING}</p>}
-          {legacyResultWarningForProvenance(summary.provenance) && <p className="panel-warning">{legacyResultWarningForProvenance(summary.provenance)}</p>}
-          {hasMissingUnits(structural, resultFields) && <p className="panel-warning">Unit missing</p>}
+          {shouldBlockPreviewResultsForDisplayModel(displayModel, summary, resultFields, study) && <PanelWarning>{PREVIEW_GEOMETRY_WARNING}</PanelWarning>}
+          {legacyResultWarningForProvenance(summary.provenance) && <PanelWarning>{legacyResultWarningForProvenance(summary.provenance)}</PanelWarning>}
+          {hasMissingUnits(structural, resultFields) && <PanelWarning>Unit missing</PanelWarning>}
           <PinnedPoints {...props} hasMoments={(structural.transient?.frameCount ?? 0) > 1} />
         </>
       ) : null}
-      <div className="result-folds">
-        {/* Beside the goal where a study can ask for one. */}
-        {structural && !asksForSafety && (
-          <Collapsible title="Safety factor" subtitle={safetyFactorBasis.shortLabel}>
-            <SafetyFactorBasisControl basis={safetyFactorBasis} unitSystem={project.unitSystem} onChange={props.onSafetyFactorBasisChange} />
-          </Collapsible>
-        )}
-        <RunDetails summary={summary} study={study} displayModel={displayModel} solverMeshSummary={props.solverMeshSummary}>
-          {structural && asksForSafety && !yieldsAnywhere(structural) && <Info label="Safety factor" value={safetyFactorBasis.description} />}
-          <ShapeDetails summary={summary} shownIndex={props.selectedModeIndex} />
-        </RunDetails>
-      </div>
+      {/* Beside the goal where a study can ask for one. */}
+      {structural && !asksForSafety && (
+        <Collapsible title="Safety factor" subtitle={safetyFactorBasis.shortLabel}>
+          <SafetyFactorBasisControl basis={safetyFactorBasis} unitSystem={project.unitSystem} onChange={props.onSafetyFactorBasisChange} />
+        </Collapsible>
+      )}
+      <RunDetails summary={summary} study={study} displayModel={displayModel} solverMeshSummary={props.solverMeshSummary}>
+        {structural && asksForSafety && !yieldsAnywhere(structural) && <Info label="Safety factor" value={safetyFactorBasis.description} />}
+        <ShapeDetails summary={summary} shownIndex={props.selectedModeIndex} />
+      </RunDetails>
       <ResultActions {...props} scope={isModeShapeResultSummary(summary) ? "mode" : "state"} />
     </Panel>
   );
@@ -125,26 +123,26 @@ function PinnedPoints({ resultProbes: pins = [], resultProbeLimitReached = false
   if (hasMoments) return pins.length && onOpenSheet ? <button className="text-button" type="button" onClick={() => onOpenSheet("analysis")}>{`Show the ${pins.length === 1 ? "pinned point" : `${pins.length} pinned points`} over time`}</button> : null;
   if (!pins.length && !resultProbeLimitReached) return null;
   return (
-    <section className="result-part result-probe-list" aria-label="Pinned result probes">
-      <div className="result-probe-list-header">
-        <SectionTitle helpId="pinnedProbes">Pinned probes</SectionTitle>
+    <section className="result-part" aria-label="Pinned points">
+      <div className="result-part-heading">
+        <SectionTitle helpId="pinnedProbes">Pinned points</SectionTitle>
         {pins.length > 0 && onClearResultProbes && <button className="text-button" type="button" onClick={onClearResultProbes}>Clear all</button>}
       </div>
-      {resultProbeLimitReached && <p className="panel-warning" role="status">Probe limit reached. Remove a pin to place another.</p>}
+      {resultProbeLimitReached && <PanelWarning role="status">No more points can be pinned. Remove one to pin another.</PanelWarning>}
       {pins.length > 0 && (
-        <ol>
+        <ul className="panel-rows">
           {pins.map((probe, index) => (
             <li key={probe.id}>
-              <span>
+              <div className="row-main">
                 <strong>{`P${index + 1}`}</strong>
                 {probe.judged && <small>{probe.judged}</small>}
                 <small>{probe.judged ? `${formatProbeReading(probe)} in the colors, averaged over the elements around it` : formatProbeReading(probe)}</small>
-                {probe.governingVariantName && <small>{`Governed near probe by ${probe.governingVariantName}`}</small>}
-              </span>
-              {onRemoveResultProbe && <button className="icon-button" type="button" aria-label={`Remove probe ${index + 1}`} onClick={() => onRemoveResultProbe(probe.id)}><X size={14} /></button>}
+                {probe.governingVariantName && <small>{`Highest here in ${probe.governingVariantName}`}</small>}
+              </div>
+              {onRemoveResultProbe && <button className="remove-glyph" type="button" aria-label={`Remove point ${index + 1}`} onClick={() => onRemoveResultProbe(probe.id)}><X size={15} aria-hidden="true" /></button>}
             </li>
           ))}
-        </ol>
+        </ul>
       )}
     </section>
   );

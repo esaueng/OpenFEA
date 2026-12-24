@@ -18,7 +18,6 @@ function render({ project, displayModel }: Opened, overrides: Partial<RightPanel
     study: project.studies[0]!,
     sampleModel: "bracket",
     sampleAnalysisType: "static_stress",
-    onRotateModel: vi.fn(),
     onResetModelOrientation: vi.fn(),
     onLoadSample: vi.fn(),
     onUploadModel: vi.fn(),

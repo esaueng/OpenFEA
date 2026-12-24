@@ -8,7 +8,7 @@ import { dynamicSettingConstraintMessage, editableNumberCommitValue, RightPanel,
 import type { EntryActions } from "../state/entryActions";
 import type { StepId } from "../state/steps";
 import { bucklingSummary, nonlinearSummary } from "../newAnalysisFixtures";
-import { exportMenuFocusIndex, resultExportMenuItems } from "./panels/results/ResultExportMenu";
+import { exportAtWork, resultExportItems } from "./panels/results/ResultExportMenu";
 import { WorkspaceNoticeBanner } from "./panels/PanelChrome";
 import type { WorkspaceNotice } from "../workspaceNotice";
 import { answerFor } from "../state/answer";
@@ -136,7 +136,6 @@ function renderPanel(activeStep: StepId, overrides: Partial<Parameters<typeof Ri
       onPickNamedSelection={vi.fn()}
       onRenameNamedSelection={vi.fn(() => null)}
       onDeleteNamedSelection={vi.fn()}
-      onRotateModel={vi.fn()}
       onResetModelOrientation={vi.fn()}
       onLoadSample={vi.fn()}
       onUploadModel={vi.fn()}
@@ -237,7 +236,7 @@ describe("RightPanel result probes", () => {
     const html = renderPanel("results", { resultSummary: moving, resultProbes: [pin, { ...pin, id: "probe-2" }], onOpenSheet: vi.fn() });
     expect(html).toContain("Show the 2 pinned points over time");
     // They stand in one place, not in both.
-    expect(html).not.toContain("Pinned probes");
+    expect(html).not.toContain("Pinned points");
     expect(renderPanel("results", { resultSummary: moving, onOpenSheet: vi.fn() })).not.toContain("over time</button>");
   });
 
@@ -256,12 +255,12 @@ describe("RightPanel result probes", () => {
       onClearResultProbes: vi.fn()
     });
 
-    expect(html).toContain("Pinned probes");
+    expect(html).toContain("Pinned points");
     expect(html).toContain("0.0004568 MPa");
-    expect(html).toContain("Governed near probe by Service");
+    expect(html).toContain("Highest here in Service");
     expect(html).toContain("Clear all");
-    expect(html).toContain('aria-label="Remove probe 1"');
-    expect(html).toContain("Probe limit reached. Remove a pin to place another.");
+    expect(html).toContain('aria-label="Remove point 1"');
+    expect(html).toContain("No more points can be pinned. Remove one to pin another.");
   });
 });
 
@@ -271,14 +270,11 @@ describe("RightPanel view tools", () => {
     expect(html).not.toContain("view-tool-grid");
     expect(html).not.toContain("Open section");
     expect(html).not.toContain("Section plane axis");
-    // Orientation stays in the panel.
-    expect(html).toContain('aria-label="Axis view"');
-    // The axis buttons only move the camera, so an unrotated model gets no
-    // permanently disabled Reset; a project saved rotated still can reset.
-    expect(html).not.toContain("Reset model orientation");
+    // So does looking along an axis. Only a part that was saved turned can be turned back.
+    expect(html).not.toContain("Axis view");
+    expect(html).not.toContain("Turn the part back");
     const rotatedHtml = renderPanel("model", { displayModel: { ...displayModel, orientation: { x: 0, y: 0, z: 90 } } });
-    expect(rotatedHtml).toContain('title="Reset model orientation"');
-    expect(rotatedHtml).not.toContain('title="Reset model orientation" disabled=""');
+    expect(rotatedHtml).toMatch(/<button class="secondary wide" type="button">.*?Turn the part back<\/button><p class="field-note">It was saved turned by X 0°, Y 0°, Z 90°\.<\/p>/);
     // The size always reads in the panel, whatever the viewer shows.
     const measured = { ...displayModel, dimensions: { x: 120, y: 34, z: 88, units: "mm" } };
     expect(renderPanel("model", { displayModel: measured })).toContain("120 × 34 × 88 mm");
@@ -339,11 +335,11 @@ describe("RightPanel payload mass controls", () => {
       loads: [{ id: "load-1", type: "force", selectionRef: "selection-top", parameters: { value: 500, units: "N", direction: [0, 0, -1] }, status: "complete" }]
     };
     const supports = renderPanel("supports", { study: populated });
-    expect(supports.indexOf("<h3>1 support</h3>")).toBeGreaterThan(-1);
-    expect(supports.indexOf("<h3>1 support</h3>")).toBeLessThan(supports.indexOf("Add a support"));
+    expect(supports.indexOf(">1 support</h3>")).toBeGreaterThan(-1);
+    expect(supports.indexOf(">1 support</h3>")).toBeLessThan(supports.indexOf("Add a support"));
     const loads = renderPanel("loads", { study: populated });
-    expect(loads.indexOf("<h3>1 load</h3>")).toBeGreaterThan(-1);
-    expect(loads.indexOf("<h3>1 load</h3>")).toBeLessThan(loads.indexOf("Add a load"));
+    expect(loads.indexOf(">1 load</h3>")).toBeGreaterThan(-1);
+    expect(loads.indexOf(">1 load</h3>")).toBeLessThan(loads.indexOf("Add a load"));
   });
 
   test("maps range slider values to a full visual fill at the maximum", () => {
@@ -503,7 +499,7 @@ describe("RightPanel payload mass controls", () => {
     expect(html).toContain('aria-label="Body materials"');
     expect(html).toContain('aria-label="Material for Body 1"');
     expect(html).toContain('aria-label="Material for Body 2"');
-    expect(html).toContain("Steel · model material");
+    expect(html).toMatch(/Body 1<\/strong><small>Steel<\/small>.*?>As the part<\/option>/);
     expect(html).toContain("Body 1 material");
     expect(html).toContain("Use Steel for all bodies");
 
@@ -569,10 +565,9 @@ describe("RightPanel payload mass controls", () => {
     expect(markup).not.toContain("aria-pressed");
     expect(markup).not.toContain('type="range"');
     expect(markup).toContain("Block shift-invert");
-    // Modal exports share the Results panel's Export menu; its items render only
-    // while open, so the labels are checked on the builder that feeds it.
-    expect(markup).toContain("export-menu-trigger");
-    expect(resultExportMenuItems({ onExportResultData: vi.fn() }, "mode").map((item) => item.label)).toEqual(["Selected-shape CSV", "Selected-shape VTU"]);
+    // The menu renders only while it is open, so its items are checked where they are made.
+    expect(markup).toContain('aria-label="Export" aria-haspopup="menu"');
+    expect(resultExportItems({ onExportResultData: vi.fn() }, "mode").map(({ label, detail }) => [label, detail])).toEqual([["Table of values (CSV)", "Of the shape on the part"], ["ParaView (VTU)", "Of the shape on the part"]]);
     expect(markup).not.toContain("Effective mass");
   });
 
@@ -635,20 +630,18 @@ describe("RightPanel payload mass controls", () => {
     expect(html).not.toContain("-6.12");
   });
 
-  test("states a mesh failure beside the control that produced it", () => {
-    // The reason used to survive only as a status-bar string and one line in a collapsed
-    // drawer: the progress card vanished and the Mesh panel returned to its idle state.
+  test("offers to try again where the mesh failed, and leaves the reason to the answer strip", () => {
     const failed = renderPanel("mesh", { meshError: "Element quality gate failed: min Jacobian 0.01." });
 
-    expect(failed).toContain('role="alert"');
-    expect(failed).toContain("Element quality gate failed: min Jacobian 0.01.");
-    expect(failed).toContain("Try meshing again");
+    expect(failed).toMatch(/Try again<\/button>/);
+    expect(failed).not.toContain("Generate mesh");
+    expect(failed).not.toContain("Element quality gate failed");
     // Not shown while a mesh is actually running, and not shown when nothing failed.
-    expect(renderPanel("mesh")).not.toContain("Try meshing again");
+    expect(renderPanel("mesh")).not.toContain("Try again");
     expect(renderPanel("mesh", {
       meshError: "Element quality gate failed.",
       meshPhaseProgress: { phase: "mesh", phaseIndex: 3, phaseCount: 8, message: "Meshing volume..." }
-    })).not.toContain("Try meshing again");
+    })).not.toContain("Try again");
   });
 
   test("shows the canonical thermal solver method on the run step", () => {
@@ -665,7 +658,7 @@ describe("RightPanel payload mass controls", () => {
 
   test("heads every step with the name it has in the outline", () => {
     const steps: Array<{ id: StepId; title: string }> = [
-      { id: "model", title: "Geometry" },
+      { id: "model", title: "Part" },
       { id: "material", title: "Material" },
       { id: "supports", title: "Supports" },
       { id: "loads", title: "Loads" },
@@ -1191,10 +1184,8 @@ describe("RightPanel payload mass controls", () => {
     expect(html).toContain("Effective density");
     expect(html).toContain("Effective yield");
     expect(html).toContain("Poisson&#x27;s ratio");
-    // The selection matches the stored assignment, so there is nothing to apply;
-    // the card says so instead of offering a no-op action.
-    expect(html).toContain("Assigned to");
-    expect(html).toContain('class="base-material-status"');
+    // The selection matches the stored assignment, so there is nothing to apply.
+    expect(html).toMatch(/aria-checked="true"[^>]*>.*?FDM printing/);
     expect(html).not.toContain("Apply material &amp; process");
     expect(html).not.toContain("3D printed part");
   });
@@ -1256,9 +1247,7 @@ describe("RightPanel payload mass controls", () => {
       }
     });
 
-    expect(html).toContain('aria-label="Stop mesh generation"');
-    expect(html).toContain("Stop meshing");
-    expect(html).not.toContain('aria-label="Stop mesh generation" disabled');
+    expect(html).toMatch(/<button class="outline-action wide" type="button">(?:(?!<\/button>).)*Stop meshing<\/button>/);
   });
 
   test("says in a few lines how the finer meshes compare, and leads to the table that has it all", () => {
@@ -1332,7 +1321,7 @@ describe("RightPanel payload mass controls", () => {
       onExportResultHtml: vi.fn(),
       onExportResultData: vi.fn()
     });
-    const order = ['aria-label="Goal"', 'aria-label="Sharp inside corner"', 'aria-label="Can it be trusted?"', 'aria-label="Figures"', "Run details", "export-menu-trigger"].map((part) => markup.indexOf(part));
+    const order = ['aria-label="Goal"', 'aria-label="Sharp inside corner"', 'aria-label="Can it be trusted?"', 'aria-label="Figures"', "Run details", 'aria-label="Export"'].map((part) => markup.indexOf(part));
 
     expect(order.every((position) => position > -1)).toBe(true);
     expect(order).toEqual([...order].sort((a, b) => a - b));
@@ -1362,15 +1351,15 @@ describe("RightPanel payload mass controls", () => {
     // the actions stay inline, so neither copy is ever lost.
     const html = renderPanel("results", { onGenerateReport: vi.fn() });
     expect(html).toContain('<div class="panel-footer"></div>');
-    expect(html).toContain("export-menu-trigger");
+    expect(html).toContain('aria-label="Export" aria-haspopup="menu"');
   });
 
   test("offers the report among the downloads, with its busy and error states", () => {
     const busy = renderPanel("results", { onGenerateReport: vi.fn(), reportBusy: true });
     const failed = renderPanel("results", { onGenerateReport: vi.fn(), reportError: "Capture failed." });
 
-    expect(resultExportMenuItems({ onGenerateReport: async () => {} }, "state").map(({ label }) => label)).toEqual(["PDF report"]);
-    expect(busy).toContain("Generating");
+    expect(resultExportItems({ onGenerateReport: async () => {} }, "state").map(({ label }) => label)).toEqual(["Report (PDF)"]);
+    expect(busy).toContain("Making the report…");
     expect(failed).toContain('role="alert"');
     expect(failed).toContain("Capture failed.");
   });
@@ -1387,16 +1376,7 @@ describe("RightPanel payload mass controls", () => {
     expect(idle).toContain('aria-expanded="false"');
     expect(idle).toContain(">Export<");
     // The formats live in the popover, so nothing but the trigger renders closed.
-    expect(idle).not.toContain("PNG image");
-    expect(idle).not.toContain("Selected-state CSV");
-    expect(idle).not.toContain("Full project file");
-  });
-
-  test("ports the open export menu to viewport coordinates so panel overflow cannot clip mobile actions", () => {
-    expect(rightPanelSource).toContain('className="export-menu-popover"');
-    expect(rightPanelSource).toContain("getViewportTooltipPosition({");
-    expect(rightPanelSource).toContain("setMenuStyle({ top: position.top, left: position.left, width: menuWidth });");
-    expect(rightPanelSource).toContain("!menuRef.current?.contains(target)");
+    expect(idle).not.toMatch(/PNG|HTML|CSV|VTU|Project file/);
   });
 
   test("surfaces each export's busy state on the collapsed trigger", () => {
@@ -1405,10 +1385,10 @@ describe("RightPanel payload mass controls", () => {
     const csvBusy = renderPanel("results", { onExportResultData: vi.fn(), dataExportBusy: "csv" });
     const vtuBusy = renderPanel("results", { onExportResultData: vi.fn(), dataExportBusy: "vtu" });
 
-    expect(pngBusy).toContain("Exporting PNG…");
-    expect(htmlBusy).toContain("Packaging HTML…");
-    expect(csvBusy).toContain("Exporting CSV…");
-    expect(vtuBusy).toContain("Exporting VTU…");
+    expect(pngBusy).toContain("Making the picture…");
+    expect(htmlBusy).toContain("Making the page…");
+    expect(csvBusy).toContain("Making the table…");
+    expect(vtuBusy).toContain("Making the ParaView file…");
   });
 
   test("keeps export error alerts outside the menu so failures stay visible when it closes", () => {
@@ -1434,9 +1414,16 @@ describe("RightPanel payload mass controls", () => {
       reportDisabled: true
     });
 
-    expect(running).toContain('aria-haspopup="menu" aria-expanded="false" disabled=""');
-    expect(runningWithProject).toContain('aria-haspopup="menu" aria-expanded="false"');
-    expect(runningWithProject).not.toContain('aria-haspopup="menu" aria-expanded="false" disabled=""');
+    expect(running).toContain('disabled="" aria-label="Export"');
+    expect(runningWithProject).toContain('aria-label="Export" aria-haspopup="menu"');
+    expect(runningWithProject).not.toContain('disabled="" aria-label="Export"');
+    // Then the menu itself says which wait and why.
+    const items = resultExportItems({ onExportResultPng: vi.fn(), onSaveProject: vi.fn(), reportDisabled: true }, "state");
+    expect(items.map(({ id, unavailable }) => [id, Boolean(unavailable)])).toEqual([["png", true], ["project", false]]);
+    // One file at a time.
+    const busy = { onExportResultPng: vi.fn(), onSaveProject: vi.fn(), pngExportBusy: true };
+    expect(exportAtWork(busy)).toBe("Making the picture…");
+    expect(resultExportItems(busy, "state").every(({ unavailable }) => unavailable)).toBe(true);
   });
 
   test("hides the sample Volume and Mass rows for blank and uploaded projects", () => {
@@ -1511,9 +1498,9 @@ describe("RightPanel payload mass controls", () => {
       onRepairModel: vi.fn()
     });
 
-    expect(html).toContain('<div class="step-repair-card" role="alert" aria-label="Open STEP surfaces detected">');
+    expect(html).toContain('<p class="panel-warning" role="alert">');
     expect(html).toContain("Open boundary loops were detected in this STEP model.");
-    expect(html).toContain("Fix open surfaces");
+    expect(html).toContain("Close the gaps");
     expect(html).not.toContain('<button class="outline-action wide" type="button" disabled="">');
   });
 
@@ -1524,8 +1511,8 @@ describe("RightPanel payload mass controls", () => {
       isRepairingModel: true
     });
 
-    expect(html).toMatch(/<button class="outline-action wide" type="button" disabled="">[\s\S]*Fixing model\.\.\.<\/button>/);
-    expect(html).not.toContain("Fix open surfaces");
+    expect(html).toMatch(/<button class="outline-action wide" type="button" disabled="">[\s\S]*Closing the gaps…<\/button>/);
+    expect(html).not.toContain("Close the gaps");
   });
 
   test("confirms when uploaded STEP geometry was repaired", () => {
@@ -1533,9 +1520,8 @@ describe("RightPanel payload mass controls", () => {
       project: uploadedStepProject("repaired")
     });
 
-    expect(html).toContain("Geometry repair complete.");
-    expect(html).toContain("Open boundaries were converted into a closed solid");
-    expect(html).not.toContain("Fix open surfaces");
+    expect(html).toContain("The gaps of this part were closed here. Compare its shape with the real one");
+    expect(html).not.toContain("Close the gaps");
   });
 
   test("shows an unrepairable STEP warning without offering an automatic fix", () => {
@@ -1545,8 +1531,7 @@ describe("RightPanel payload mass controls", () => {
 
     expect(html).toContain('<p class="panel-warning" role="alert">');
     expect(html).toContain("Automatic repair could not close every surface.");
-    expect(html).not.toContain("Fix open surfaces");
-    expect(html).not.toContain('aria-label="Open STEP surfaces detected"');
+    expect(html).not.toContain("Close the gaps");
   });
 
   test("surfaces a post-failure repair action on both the Model and Mesh steps", () => {
@@ -1561,7 +1546,7 @@ describe("RightPanel payload mass controls", () => {
         onRepairModel: vi.fn()
       });
       expect(html).toContain("Automatic repair can re-close this model&#x27;s faces.");
-      expect(html).toContain("Fix open surfaces");
+      expect(html).toContain("Close the gaps");
     }
   });
 
@@ -1574,7 +1559,7 @@ describe("RightPanel payload mass controls", () => {
     for (const activeStep of ["model", "mesh"] as const) {
       const html = renderPanel(activeStep, { project: unrepairableProject });
       expect(html).toContain("Automatic repair cannot close this model. Re-export it from CAD as a solid body.");
-      expect(html).not.toContain("Fix open surfaces");
+      expect(html).not.toContain("Close the gaps");
     }
   });
 
@@ -1613,7 +1598,7 @@ describe("2026-09 interaction review stage 0 guards", () => {
     const html = renderPanel("mesh", { displayModel: stlModel });
 
     expect(html).toContain("OpenFEA cannot build a volume mesh from a triangle mesh");
-    expect(html).toMatch(/<button class="outline-action wide" type="button" disabled="" aria-label="Generate mesh"/);
+    expect(html).toMatch(/<button class="outline-action wide" type="button" disabled=""[^>]*>(?:(?!<\/button>).)*Generate mesh/);
     expect(renderPanel("mesh")).not.toContain("triangle mesh");
   });
 
@@ -1775,28 +1760,32 @@ describe("run readiness, tier labels and result capture locks", () => {
     expect(html).toContain("<span>Load multiplier to the goal</span><strong>3×</strong>");
   });
 
-  test("shows a visible tier chip in the head of the panel, mapped from the provenance tier", () => {
+  test("names the source beside the title where it is not a computed result of the study as it is", () => {
     const computed = renderPanel("results", { resultSummary: { ...resultSummary, provenance: computedProvenance } });
-    expect(computed).toMatch(/<div class="panel-header"><h2 tabindex="-1">Results<\/h2>.*?<span class="result-tier-chip computed" title="[^"]+">Computed FEA<\/span>/);
+    expect(computed).not.toContain("result-source");
+    // There it is one of the checks that passed.
+    expect(computed).toMatch(/data-check="source".*?<strong>Computed FEA<\/strong>/);
+    const outdated = renderPanel("results", { resultSummary: { ...resultSummary, provenance: computedProvenance }, resultsOutdated: true });
+    expect(outdated).toMatch(/<div class="panel-header"><h2 tabindex="-1">Results<\/h2>.*?<span class="result-source" title="[^"]+">Outdated<\/span>/);
 
     const estimate = renderPanel("results", { resultSummary: { ...resultSummary, provenance: estimateProvenance } });
-    expect(estimate).toMatch(/<span class="result-tier-chip approximation" title="[^"]+">Estimate, not FEA<\/span>/);
+    expect(estimate).toMatch(/<span class="result-source approximation" title="[^"]+">Estimate, not FEA<\/span>/);
     expect(estimate).not.toContain("Computed FEA");
     // An estimate is not held against the goal.
     expect(estimate).not.toContain('aria-label="Goal"');
 
     const preview = renderPanel("results", { resultSummary: { ...resultSummary, provenance: previewProvenance } });
-    expect(preview).toMatch(/<span class="result-tier-chip approximation" title="[^"]+">Preview \(coarse proxy\)<\/span>/);
+    expect(preview).toMatch(/<span class="result-source approximation" title="[^"]+">Preview \(coarse proxy\)<\/span>/);
     expect(preview).not.toContain("Computed FEA");
 
     const imported = renderPanel("results", { resultSummary: { ...resultSummary, provenance: { ...computedProvenance, importedFromFile: true } } });
-    expect(imported).toMatch(/<span class="result-tier-chip unknown" title="[^"]*Run the study again to confirm them\.[^"]*">From project file<\/span>/);
+    expect(imported).toMatch(/<span class="result-source unknown" title="[^"]*Run the study again to confirm them\.[^"]*">From project file<\/span>/);
     expect(imported).toContain("Run the study again to confirm them.");
     expect(imported).not.toContain("Computed FEA");
     expect(imported).not.toMatch(/estimate, not/i);
 
     const unlabeled = renderPanel("results");
-    expect(unlabeled).toMatch(/<span class="result-tier-chip unknown" title="[^"]+">Unverified source<\/span>/);
+    expect(unlabeled).toMatch(/<span class="result-source unknown" title="[^"]+">Unverified source<\/span>/);
   });
 
   test("labels thermal and modal results with their tier too", () => {
@@ -1807,12 +1796,13 @@ describe("run readiness, tier labels and result capture locks", () => {
         appliedHeat: 1, generatedHeat: 0, reactionHeat: -1, heatRateUnits: "W", energyBalanceRelativeError: 0, provenance: computedProvenance
       } as ResultSummary
     });
-    expect(thermal).toContain(">Computed FEA</span>");
+    expect(thermal).not.toContain("result-source");
+    expect(thermal).toMatch(/data-check="source".*?<strong>Computed FEA<\/strong>/);
     const modal = renderPanel("results", {
       study: { ...study, type: "modal_analysis", solverSettings: { modeCount: 1 } } as Study,
       resultSummary: { analysisType: "modal_analysis", requestedModeCount: 1, convergedModeCount: 1, modes: [{ modeIndex: 1, frequencyHz: 80, eigenvalue: 1, scaledResidual: 1e-8, fieldId: "mode-1" }] } as ResultSummary
     });
-    expect(modal).toMatch(/<span class="result-tier-chip unknown" title="[^"]+">Unverified source<\/span>/);
+    expect(modal).toMatch(/<span class="result-source unknown" title="[^"]+">Unverified source<\/span>/);
   });
 
   test("announces the errors of the report and the exports for modal and thermal results", () => {
@@ -1822,7 +1812,7 @@ describe("run readiness, tier labels and result capture locks", () => {
       reportError: "Report images are still being saved.",
       resultSummary: { analysisType: "modal_analysis", requestedModeCount: 1, convergedModeCount: 1, modes: [{ modeIndex: 1, frequencyHz: 80, eigenvalue: 1, scaledResidual: 1e-8, fieldId: "mode-1" }] } as ResultSummary
     });
-    expect(modal).toMatch(/<p class="panel-warning" role="alert">[\s\S]*?Report images are still being saved\.<\/p>/);
+    expect(modal).toMatch(/<p class="panel-warning" role="alert">[\s\S]*?Report images are still being saved\.<\/span><\/p>/);
 
     const thermal = renderPanel("results", {
       study: { ...study, type: "steady_state_thermal" },
@@ -1835,22 +1825,9 @@ describe("run readiness, tier labels and result capture locks", () => {
         appliedHeat: 1, generatedHeat: 0, reactionHeat: -1, heatRateUnits: "W", energyBalanceRelativeError: 0
       } as ResultSummary
     });
-    expect(thermal).toMatch(/role="alert">[\s\S]*?Could not generate the simulation report\.<\/p>/);
-    expect(thermal).toMatch(/role="alert">[\s\S]*?PNG failed\.<\/p>/);
-    expect(thermal).toMatch(/role="alert">[\s\S]*?HTML failed\.<\/p>/);
-  });
-
-  test("moves focus through the Export menu with Up, Down, Home and End", () => {
-    expect(exportMenuFocusIndex("ArrowDown", 0, 3)).toBe(1);
-    expect(exportMenuFocusIndex("ArrowDown", 2, 3)).toBe(0);
-    expect(exportMenuFocusIndex("ArrowUp", 0, 3)).toBe(2);
-    expect(exportMenuFocusIndex("ArrowUp", -1, 3)).toBe(2);
-    expect(exportMenuFocusIndex("ArrowDown", -1, 3)).toBe(0);
-    expect(exportMenuFocusIndex("Home", 2, 3)).toBe(0);
-    expect(exportMenuFocusIndex("End", 0, 3)).toBe(2);
-    expect(exportMenuFocusIndex("Tab", 0, 3)).toBeNull();
-    expect(exportMenuFocusIndex("ArrowDown", 0, 0)).toBeNull();
-    expect(rightPanelSource).toContain("onKeyDown={handleMenuKeyDown}");
+    expect(thermal).toMatch(/role="alert">[\s\S]*?Could not generate the simulation report\.<\/span><\/p>/);
+    expect(thermal).toMatch(/role="alert">[\s\S]*?PNG failed\.<\/span><\/p>/);
+    expect(thermal).toMatch(/role="alert">[\s\S]*?HTML failed\.<\/span><\/p>/);
   });
 
   test("labels FDM effective properties as a homogenized approximation in view", () => {

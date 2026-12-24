@@ -6,7 +6,7 @@ import { goalLinesOf, type GoalLine } from "../../state/answerWords";
 import { GOALS, STARTING_GOALS, askedLabel, goalOf, isStartingGoal, type GoalKey } from "../../state/goals";
 import { displayUnitText, type UnitSystem } from "../../unitDisplay";
 import { sampleAnalysisOptionFor } from "../sampleAnalysisOptions";
-import { Callout, HelpLabel, Panel } from "./PanelChrome";
+import { HelpLabel, Panel } from "./PanelChrome";
 import { QuantityBox, quantityText } from "./QuantityField";
 import type { RightPanelProps } from "./RightPanelProps";
 import { SafetyFactorBasisControl } from "./SafetyFactorBasisControl";
@@ -67,7 +67,7 @@ export function GoalPanel({ project, study, answer = null, judgesByMovement = fa
       {study.type === "harmonic_response" ? <p className="muted">A safety factor cannot be asked here yet: stress is worked out at one frequency only.</p> : null}
       {asksNothing ? (
         <>
-          <Callout>Nothing is asked of the part. The results give the figures, without a yes or no.</Callout>
+          <p className="muted">Nothing is asked of the part. The results give the figures, without a yes or no.</p>
           {start ? <button className="secondary wide" type="button" onClick={() => onGoalChange?.({ ...start })}>Ask for {startText}</button> : null}
         </>
       ) : (

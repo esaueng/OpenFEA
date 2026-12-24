@@ -8,7 +8,7 @@ import type { NaturalFrequencies } from "../../../state/naturalFrequencies";
 import type { SolverSettingsPatch } from "../../../state/solverSettings";
 import { formatMaterialStress, formatResultMetric } from "../../../unitDisplay";
 import type { StepId } from "../../../state/steps";
-import { formatSeconds, Info, selectionLabelForPanel } from "../PanelChrome";
+import { formatSeconds, Info, PanelWarning, selectionLabelForPanel } from "../PanelChrome";
 import { numberText } from "./numberSetting";
 
 export interface SolverNoteProps {
@@ -69,9 +69,10 @@ function TimeStepNote({ study, project, naturalFrequencies, onChange, onOpenStud
   const slowLoad = spreadsLoad(settings, first);
   const needed = timeStepFollowing(first);
   const limit = numberSetting(study, "timeStep").limits(study).lower!;
+  const tooLong = `This step is too long to follow the first natural frequency of the part, ${source}. That takes ${formatSeconds(needed)} or less, a twentieth of one vibration.`;
   return (
-    <div className={slowLoad ? "solver-note" : "solver-note warning"}>
-      <p>This step is too long to follow the first natural frequency of the part, {source}. That takes {formatSeconds(needed)} or less, a twentieth of one vibration.</p>
+    <div className="solver-note">
+      {slowLoad ? <p>{tooLong}</p> : <PanelWarning>{tooLong}</PanelWarning>}
       {slowLoad && <p>Your load changes slowly compared with this vibration, so the part follows it almost as it would a static load and little is missed.</p>}
       {needed >= limit.value && <button className="text-button" type="button" onClick={() => onChange?.({ timeStep: needed })}>Use {formatSeconds(needed)}</button>}
       {needed < limit.value && !slowLoad && <p>The shortest step this run allows is {formatSeconds(limit.value)}. {limit.because ? `${limit.because} A shorter run allows shorter steps.` : "Peaks of this vibration cannot be followed here."}</p>}
@@ -99,10 +100,8 @@ function StoredFramesNote({ study, naturalFrequencies }: SolverNoteProps) {
   const first = naturalFrequencies?.hz[0];
   return (
     <>
-      <div className="summary-box">
-        <Info label="Time steps" value={Math.ceil((endTime - startTime) / timeStep - 1e-9).toLocaleString()} />
-        <Info label="Stored frames" value={`${frames.count.toLocaleString()}, every ${formatSeconds(frames.interval)}`} />
-      </div>
+      <Info label="Time steps" value={Math.ceil((endTime - startTime) / timeStep - 1e-9).toLocaleString()} />
+      <Info label="Stored frames" value={`${frames.count.toLocaleString()}, every ${formatSeconds(frames.interval)}`} />
       {frames.count > 1000 && <p className="panel-copy">Many frames can make results slow to load and play.</p>}
       {frames.hasShortLastInterval && <p className="panel-copy">The last frame is stored at the end time, sooner after the one before it.</p>}
       {first !== undefined && follows(timeStep, first) && 1 / (first * frames.interval) < STEPS_PER_PERIOD.check && (
@@ -175,11 +174,7 @@ function YieldStrengthNote({ study, project, displayModel, onStepSelect }: Solve
   }));
   return (
     <div className="solver-note">
-      {strengths.size > 0 && (
-        <div className="summary-box">
-          {[...strengths].map(([key, { label, strength }]) => <Info key={key} label={label} value={strength} />)}
-        </div>
-      )}
+      {strengths.size > 0 && <div>{[...strengths].map(([key, { label, strength }]) => <Info key={key} label={label} value={strength} />)}</div>}
       <p>The material carries no more than this. Most metals harden as they stretch and carry somewhat more, so real parts usually deform less than calculated.</p>
       <button className="text-button" type="button" onClick={() => onStepSelect("material")}>{strengths.size ? "Change the strength in Material" : "Choose a material"}</button>
     </div>

@@ -137,8 +137,8 @@ describe("time step", () => {
   test("warns only where vibration is missed, not where the load is spread over many periods", () => {
     const at = (loadProfile: string) => {
       form(studyOf("dynamic_structural", { endTime: 0.1, timeStep: 0.005, loadProfile }), { naturalFrequencies: { hz: [400], studyName: "Modal" } });
-      const note = screen.getByText(/too long to follow/).parentElement!;
-      const shown = { warns: note.classList.contains("warning"), text: note.textContent! };
+      const note = screen.getByText(/too long to follow/).closest("p")!;
+      const shown = { warns: note.classList.contains("panel-warning"), text: note.parentElement!.textContent! };
       cleanup();
       return shown;
     };

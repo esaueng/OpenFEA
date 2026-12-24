@@ -33,21 +33,20 @@ export function ConnectionsPanel({ project, study, displayModel, modelBodies = [
   return (
     <Panel title="Connections" helper="How the bodies hold together. Without connections, bodies that touch are joined into one part. Once a study has a tie or contact, every body needs one.">
       {study.contacts.length > 0 && (
-        <ul className="connection-list" aria-label="Connections in this study">
+        <ul className="panel-rows connection-list" aria-label="Connections in this study">
           {study.contacts.map((connection) => {
+            const isShown = connectionPair[0] === connection.source && connectionPair[1] === connection.target;
             const pair = `${describe(connection.source)} and ${describe(connection.target)}`;
             return (
-              <li className="connection-card" key={connection.id}>
-                <div className="connection-card-heading">
-                  <select aria-label={`Connection type between ${pair}`} value={connection.type} disabled={!onConnectionsChange} onChange={(event) => replace(withConnectionType(connection, event.currentTarget.value as ConnectionType))}>
-                    <TypeOptions />
-                  </select>
-                  <button className="remove-glyph" type="button" title="Show these faces in the model" aria-label={`Show the faces between ${pair}`} onClick={() => onConnectionPairChange?.([connection.source, connection.target])}><Eye size={15} /></button>
-                  <button className="remove-glyph" type="button" title="Remove" aria-label={`Remove the connection between ${pair}`} onClick={() => onConnectionsChange?.(study.contacts.filter((candidate) => candidate.id !== connection.id))}><X size={15} /></button>
-                </div>
+              <li key={connection.id}>
+                <select aria-label={`Connection type between ${pair}`} value={connection.type} disabled={!onConnectionsChange} onChange={(event) => replace(withConnectionType(connection, event.currentTarget.value as ConnectionType))}>
+                  <TypeOptions />
+                </select>
+                <button className="remove-glyph" type="button" title="Show these faces on the part" aria-label={`Show the faces between ${pair}`} aria-pressed={isShown} onClick={() => onConnectionPairChange?.(isShown ? EMPTY_CONNECTION_PAIR : [connection.source, connection.target])}><Eye size={15} aria-hidden="true" /></button>
+                <button className="remove-glyph" type="button" title="Remove" aria-label={`Remove the connection between ${pair}`} onClick={() => onConnectionsChange?.(study.contacts.filter((candidate) => candidate.id !== connection.id))}><X size={15} aria-hidden="true" /></button>
                 <small>{describe(connection.source)}</small>
                 <small>{describe(connection.target)}</small>
-                {connection.type === "contact" && !connection.separation && !thermal && <span className="result-tier-chip approximation" title="A stiff layer holds the faces together, so they can overlap very slightly. Small sliding only.">Penalty contact (approximation)</span>}
+                {connection.type === "contact" && !connection.separation && !thermal && <small title="A stiff layer holds the faces together, so they can overlap very slightly. Small sliding only.">Penalty contact (approximation)</small>}
                 {connection.type === "contact" && <ContactBehavior study={study} contact={connection} onChange={onConnectionsChange && replace} />}
               </li>
             );
@@ -59,7 +58,7 @@ export function ConnectionsPanel({ project, study, displayModel, modelBodies = [
         Type
         <select value={type} aria-describedby={helpId} onChange={(event) => onConnectionTypeChange?.(event.currentTarget.value as ConnectionType)}><TypeOptions /></select>
       </label>
-      <p className="field-note connection-help" id={helpId}>{helpFor(type)}</p>
+      <p className="field-note" id={helpId}>{helpFor(type)}</p>
       <button className="secondary wide" type="button" disabled={!onConnectTouchingFaces} onClick={() => onConnectTouchingFaces?.(type)}><ScanSearch size={16} />Add wherever bodies touch</button>
       <p className="connection-or">or between two faces</p>
       {SIDES.map((label, side) => (

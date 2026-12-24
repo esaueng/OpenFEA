@@ -105,7 +105,7 @@ export function ParametricPartBuilder({ unitSystem, draftAtFirst, onDraftChange,
       {!isValid && (
         <ul className="parametric-part-problems" aria-live="polite">
           {problems.map((problem) => (
-            <li key={problem}>{problem}</li>
+            <li key={problem} className="field-error">{problem}</li>
           ))}
         </ul>
       )}

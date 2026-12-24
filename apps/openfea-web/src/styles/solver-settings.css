@@ -5,6 +5,10 @@
   margin-top: var(--gap-block);
 }
 
+.panel-body > .solver-switch:first-child {
+  margin-top: 0;
+}
+
 .solver-switch .toggle {
   margin: 0;
   color: var(--color-text);
@@ -22,14 +26,6 @@
   color: var(--color-text-muted);
   font-size: var(--fs-sm);
   line-height: var(--lh-snug);
-}
-
-.solver-note.warning {
-  padding: var(--sp-2) var(--sp-25);
-  color: var(--color-text);
-  background: var(--color-warning-tint);
-  border: 1px solid color-mix(in srgb, var(--color-warning) 35%, transparent);
-  border-radius: var(--radius-sm);
 }
 
 .solver-note > * {

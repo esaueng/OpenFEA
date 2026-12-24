@@ -139,7 +139,6 @@ function panelHandlers(workspace: Workspace): Omit<PanelHandlers, "onSampleModel
 
     onPreviewPrintLayerOrientation: (printLayerOrientation) => viewer.setDraft({ printLayerOrientation }),
 
-    onRotateModel: viewer.viewAlong,
     onShowMesh: (show) => viewer.setPlainView(show ? "mesh" : null),
     onHighlightBody: (highlightedBodyId) => viewer.setViewer({ highlightedBodyId }),
     onRemoveResultProbe: viewer.removeProbe,

@@ -32,9 +32,9 @@ describe("the Results panel of the other analyses", () => {
     expect(places.every((place) => place > 0)).toBe(true);
     expect([...places].sort((left, right) => left - right)).toEqual(places);
     for (const { asked: limit, found } of answer.goals) expect(text).toContain(found.replace(/\s+/g, " ") || limit);
-    // Every check of the answer stands in the list, once.
+    // Every check of the answer stands in the list, once, and last where the numbers come from.
     const trust = trustOf({ answer, study, displayModel, unitSystem: project.unitSystem, summary: summaryOf(asked.run) });
-    expect(trust.lines.map(({ id }) => id)).toEqual(answer.checks.map(({ id }) => id));
+    expect(trust.lines.map(({ id }) => id)).toEqual([...answer.checks.map(({ id }) => id), "source"]);
     expect(text).toContain(trust.headline);
     for (const { detail } of trust.lines) expect(text.split(detail.replace(/\s+/g, " ")).length - 1).toBeGreaterThan(0);
   });

@@ -2,7 +2,7 @@
    Sizes are stored in STEP model millimetres and shown in project units. */
 import { useEffect, useState } from "react";
 
-import { AlertTriangle, Plus, X } from "lucide-react";
+import { Plus, X } from "lucide-react";
 
 import type { DisplayFace, DisplayModel, MeshLocalSize, Study } from "@openfea/schema";
 
@@ -16,18 +16,10 @@ import { inPointerWords } from "../../hooks/useMediaQuery";
 import { stepFaceLabelForUnits } from "../../stepFaceLabels";
 import { formatLength, type UnitSystem } from "../../unitDisplay";
 
-import { Callout, Collapsible } from "./PanelChrome";
+import { Collapsible, PanelWarning } from "./PanelChrome";
 import type { RightPanelProps } from "./RightPanelProps";
 import { StoredQuantityField } from "./StoredField";
 import type { StepMeshPlanState } from "./useStepMeshPlan";
-
-/**
- * Validation scope shown with the controls. Plan 036 kept local sizing
- * development-grade until the plate-with-hole Kt gate, the mm vs m test and
- * the in-browser mesh proof passed (docs/validation/README.md); the note
- * now states what was verified and that the element sizes are gmsh targets.
- */
-export const LOCAL_SIZING_MATURITY_NOTE = "Verified on the plate-with-hole Kt benchmark and the in-browser mesh proof. Sizes are mesher targets, not exact element sizes.";
 
 type Props = {
   study: Study;
@@ -66,7 +58,7 @@ export function MeshLocalSizingSection({ study, displayModel, selectedFace, unit
   });
 
   if (displayModel.nativeCad?.format !== "step") {
-    return rules.length ? <p className="panel-copy">Local mesh sizes apply to STEP models only; they are ignored for this geometry.</p> : null;
+    return rules.length ? <p className="panel-copy">Local sizes work on STEP parts only; they are left out for this part.</p> : null;
   }
 
   const globalSizeMm = meshPlan?.plan.sizing.size;
@@ -77,9 +69,9 @@ export function MeshLocalSizingSection({ study, displayModel, selectedFace, unit
     <Collapsible title="Local sizing" subtitle={rules.length ? `${rules.length} ${rules.length === 1 ? "face" : "faces"}` : "Per face"} defaultOpen={rules.length > 0}>
       <section className="local-sizing-card" aria-label="Local mesh sizing">
         <p className="panel-copy">Smaller elements on chosen faces, such as a hole wall. They grow back to the part's element size away from the face.</p>
-        <p className="field-note">{LOCAL_SIZING_MATURITY_NOTE}</p>
+        <p className="field-note">The elements come close to these sizes, not exactly to them.</p>
         {rules.length > 0 && (
-          <ul className="local-sizing-list" aria-label="Faces with a local size">
+          <ul className="panel-rows local-sizing-list" aria-label="Faces with a local size">
             {rules.map((rule) => (
               <LocalSizeRow
                 key={rule.id}
@@ -101,8 +93,8 @@ export function MeshLocalSizingSection({ study, displayModel, selectedFace, unit
             <Plus size={16} aria-hidden="true" />Finer mesh on {stepFaceLabelForUnits(sizableFace.label, sizableFace.area, unitSystem)}
           </button>
         ) : <p className="panel-copy">{inPointerWords("Click a face on the part to give it a size of its own.")}</p>}
-        {plan?.preflight.message && <p className="panel-warning" role="alert"><AlertTriangle size={16} />{plan.preflight.message}</p>}
-        <Callout>If a face changes shape in a new version of the model, its local size is left out and listed as a warning.</Callout>
+        {plan?.preflight.message && <PanelWarning role="alert">{plan.preflight.message}</PanelWarning>}
+        <p className="panel-copy">If a face changes shape in a new version of the part, its size is left out and a warning says so.</p>
       </section>
     </Collapsible>
   );
@@ -121,12 +113,12 @@ function LocalSizeRow({ rule, unitSystem, disabled, unresolved, notFiner, takesC
 }) {
   const label = rule.label ?? rule.faceId;
   return (
-    <li className="local-sizing-row">
-      <span>
+    <li>
+      <div>
         <strong>{label}</strong>
-        {unresolved && <small className="panel-warning"><AlertTriangle size={14} aria-hidden="true" />Face changed or missing; pick it again.</small>}
+        {unresolved && <PanelWarning>This face changed or is gone. Pick it again.</PanelWarning>}
         {!unresolved && notFiner && <small>Not finer than the part's element size; no refinement.</small>}
-      </span>
+      </div>
       <button className="remove-glyph" type="button" disabled={disabled} aria-label={`Remove local size from ${label}`} onClick={onRemove}><X size={15} /></button>
       <div className="local-sizing-value">
         <StoredQuantityField

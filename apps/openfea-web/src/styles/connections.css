@@ -1,43 +1,12 @@
-.connection-list {
+.connection-list > li {
   display: grid;
-  gap: var(--sp-2);
-  margin: 0 0 var(--sp-3);
-  padding: 0;
-  list-style: none;
-}
-
-.connection-card {
-  display: grid;
-  gap: var(--sp-1);
-  padding: var(--card-pad);
-  background: var(--color-surface-2);
-  border: var(--border-thin);
-  border-radius: var(--card-radius);
-}
-
-.connection-card-heading {
-  display: flex;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
   gap: var(--sp-1);
 }
 
-.connection-card-heading select {
-  flex: 1;
-  min-width: 0;
-}
-
-.connection-card small {
-  min-width: 0;
-  color: var(--color-text-muted);
-  overflow-wrap: anywhere;
-}
-
-.connection-card .result-tier-chip {
-  justify-self: start;
-}
-
-.connection-help {
-  margin: 0 0 var(--sp-3);
+.connection-list > li > :not(select, button) {
+  grid-column: 1 / -1;
 }
 
 .connection-method {

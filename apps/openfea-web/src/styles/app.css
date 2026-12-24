@@ -527,14 +527,6 @@ img {
   overflow: hidden;
 }
 
-.panel-body .collapsible-section + .outline-action,
-.panel-body .collapsible-section + .field-error,
-.panel-body .collapsible-section + .field,
-.panel-body .collapsible-help-anchor + .outline-action,
-.panel-body .collapsible-help-anchor + .field-error {
-  margin-top: var(--gap-block);
-}
-
 /* The name it has in the outline, then one helper sentence. */
 .panel-header {
   display: grid;
@@ -564,59 +556,98 @@ img {
   line-height: 1.55;
 }
 
-/* Prose, callouts and warnings sat flush on the control below them (measured 0px in
-   Dynamic Run, Results and Beam Model). In the panel's block flow this margin
-   collapses into a following section title's larger one, so only the flush cases move. */
-.panel-body > :is(.panel-copy, .muted, .callout, .panel-warning) {
+.panel-body > :is(.panel-copy, .muted, .panel-warning, .info-row:not(:has(+ :is(.info-row, .muted)))) {
   margin-bottom: var(--gap-block);
 }
 
 .panel-warning {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: var(--sp-2);
   margin: 0;
-  padding: var(--sp-2) var(--sp-25);
-  color: var(--color-warning);
-  background: var(--color-warning-tint);
-  border: 1px solid color-mix(in srgb, var(--color-warning) 35%, transparent);
-  border-radius: var(--radius-sm);
+  color: var(--color-text);
   font-size: var(--fs-sm);
   line-height: var(--lh-snug);
 }
 
 .panel-warning > svg {
-  display: inline-block;
-  margin-right: 7px;
-  vertical-align: -3px;
+  margin-top: 1px;
+  color: var(--color-warning);
 }
 
-/* A failed mesh states itself where the failure happened, directly under the control that
-   produced it, rather than only as a status-bar string and a line in a collapsed drawer.
-   Same shape as .step-repair-card, which already does this for STEP geometry. */
-.mesh-failure {
+.panel-warning > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The rows of a panel, from edge to edge. The chosen one has the bar of the outline. */
+.panel-rows {
+  margin: 0 calc(-1 * var(--sp-4)) var(--sp-3);
+  padding: 0;
+  list-style: none;
+}
+
+.panel-rows > * {
+  position: relative;
+  padding: var(--sp-2) var(--sp-4);
+}
+
+.panel-rows > button {
+  width: 100%;
+  text-align: left;
+}
+
+.panel-rows > * + *::before {
+  content: "";
+  position: absolute;
+  inset: 0 var(--sp-4) auto;
+  border-top: var(--border-thin);
+}
+
+/* What the row is for fills it; what else can be done with it stands at its end. */
+.panel-rows > :has(> .row-main) {
   display: grid;
-  gap: var(--sp-2);
-  margin-top: var(--sp-3);
-  padding: var(--sp-3);
-  background: var(--color-surface-2);
-  border: var(--border-thin);
-  border-left: 3px solid var(--color-error);
-  border-radius: var(--card-radius);
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  padding: 0 var(--sp-3) 0 0;
 }
 
-/* The rail and the icon carry the severity; a solver error of several lines is read in
-   normal ink. */
-.mesh-failure .panel-warning {
-  margin: 0;
+.row-main {
+  min-width: 0;
+  padding: var(--sp-2) var(--sp-4);
+  text-align: left;
+}
+
+.panel-rows > :has(> .row-main) > p {
+  grid-column: 1 / -1;
+  padding: 0 0 var(--sp-2) var(--sp-4);
+}
+
+.panel-rows > :is(button, :has(> button.row-main)):hover {
+  background: var(--color-surface-hover);
+}
+
+.panel-rows > :is([aria-checked="true"], :has(> [aria-pressed="true"])) {
+  background: var(--color-selected);
+  box-shadow: inset 3px 0 0 var(--color-text);
+}
+
+.panel-rows :is(strong, small) {
+  display: block;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.panel-rows strong {
   color: var(--color-text);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
 }
 
-.mesh-failure .panel-warning svg {
-  color: var(--color-error);
-  flex: none;
-}
-
-.step-repair-card {
-  display: grid;
-  gap: var(--sp-2);
+.panel-rows small {
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-snug);
 }
 
 .panel-body {
@@ -677,11 +708,8 @@ img {
 .field-tooltip {
   position: fixed;
   z-index: var(--z-tooltip);
-  display: grid;
-  grid-template-columns: 58px minmax(0, 1fr);
-  gap: var(--sp-25);
-  width: min(440px, calc(100vw - 24px));
-  padding: 11px;
+  width: min(360px, calc(100vw - 24px));
+  padding: var(--sp-3);
   color: var(--color-text);
   background: color-mix(in srgb, var(--color-surface) 96%, transparent);
   border: var(--border-strong);
@@ -697,169 +725,13 @@ img {
   overscroll-behavior: contain;
 }
 
-.field-tooltip strong,
-.field-tooltip > span:last-child {
-  display: block;
-}
-
-.field-tooltip .help-visual {
-  grid-row: 1 / span 2;
-}
-
 .field-tooltip strong {
-  grid-column: 2;
+  display: block;
   margin-bottom: 3px;
-  color: var(--color-text);
 }
 
-.field-tooltip > span:last-child {
-  grid-column: 2;
+.field-tooltip > span {
   color: var(--color-text-muted);
-}
-
-.help-visual {
-  position: relative;
-  display: block;
-  width: 52px;
-  height: 42px;
-  overflow: hidden;
-  background: var(--color-viewport-bg);
-  border: var(--border-thin);
-  border-radius: var(--radius-sm);
-}
-
-.help-visual .help-part,
-.help-visual .help-force,
-.help-visual .help-grid {
-  position: absolute;
-  display: block;
-}
-
-.help-visual .help-part {
-  left: 15px;
-  top: 12px;
-  width: 24px;
-  height: 16px;
-  background: var(--color-border-input);
-  border: 1px solid var(--color-text-muted);
-  transform: skewY(-18deg);
-}
-
-.help-visual .help-force {
-  left: 25px;
-  top: 3px;
-  width: 4px;
-  height: 22px;
-  background: var(--color-text);
-  border-radius: 999px;
-}
-
-.help-visual .help-force::after {
-  content: "";
-  position: absolute;
-  left: -5px;
-  bottom: -6px;
-  border-left: 7px solid transparent;
-  border-right: 7px solid transparent;
-  border-top: 10px solid var(--color-text);
-}
-
-.help-visual .help-grid {
-  inset: 7px;
-  opacity: 0.55;
-  background-image:
-    linear-gradient(var(--color-text-subtle) 1px, transparent 1px),
-    linear-gradient(90deg, var(--color-text-subtle) 1px, transparent 1px);
-  background-size: 9px 9px;
-}
-
-.help-visual.axis .help-part {
-  width: 18px;
-  height: 18px;
-}
-
-.help-visual.axis .help-force {
-  left: 25px;
-  top: 7px;
-  height: 24px;
-  transform: rotate(-42deg);
-  transform-origin: bottom center;
-}
-
-.help-visual.dimensions .help-force {
-  left: 8px;
-  top: 30px;
-  width: 36px;
-  height: 2px;
-}
-
-.help-visual.dimensions .help-force::before,
-.help-visual.dimensions .help-force::after {
-  content: "";
-  position: absolute;
-  top: -3px;
-  width: 8px;
-  height: 8px;
-  border-top: 2px solid var(--color-text);
-  border-left: 2px solid var(--color-text);
-}
-
-.help-visual.dimensions .help-force::before {
-  left: 0;
-  transform: rotate(-45deg);
-}
-
-.help-visual.dimensions .help-force::after {
-  right: 0;
-  transform: rotate(135deg);
-}
-
-.help-visual.layers .help-part {
-  left: 11px;
-  top: 9px;
-  width: 31px;
-  height: 22px;
-  background:
-    repeating-linear-gradient(0deg, var(--color-text-muted) 0 2px, var(--color-border-input) 2px 5px);
-  transform: skewY(-12deg);
-}
-
-.help-visual.layers .help-force {
-  left: 8px;
-  top: 31px;
-  width: 36px;
-  height: 2px;
-}
-
-.help-visual.layers .help-force::after {
-  display: none;
-}
-
-.help-visual.load .help-force {
-  background: var(--color-load);
-}
-
-.help-visual.load .help-force::after {
-  border-top-color: var(--color-load);
-}
-
-.help-visual.support .help-force {
-  left: 8px;
-  top: 24px;
-  width: 36px;
-  height: 4px;
-}
-
-.help-visual.support .help-force::after {
-  display: none;
-}
-
-.help-visual.mesh .help-part {
-  opacity: 0.5;
-}
-
-.help-visual.results .help-part {
-  background: linear-gradient(90deg, var(--color-ramp-0), var(--color-ramp-2), var(--color-ramp-4), var(--color-ramp-5));
 }
 
 .range-field input[type="range"] {
@@ -958,57 +830,8 @@ img {
 
 .range-label strong {
   color: var(--color-text);
-  font-family: var(--font-mono);
   font-size: var(--fs-xs);
-}
-
-.result-probe-list {
-  display: grid;
-  gap: var(--sp-2);
-  padding: var(--card-pad);
-  border: var(--border-thin);
-  border-radius: var(--card-radius);
-  background: var(--color-surface-2);
-}
-
-.result-probe-list-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-2);
-}
-
-.result-probe-list-header .section-title {
-  margin: 0;
-}
-
-.result-probe-list ol {
-  display: grid;
-  gap: var(--sp-15);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.result-probe-list li {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-2);
-  padding: var(--sp-15) var(--sp-2);
-  border-radius: var(--radius-sm);
-  background: var(--color-surface);
-}
-
-.result-probe-list li > span {
-  display: flex;
-  align-items: baseline;
-  gap: var(--sp-2);
-  min-width: 0;
-}
-
-.result-probe-list small {
-  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
 }
 
 .segmented {
@@ -1115,295 +938,6 @@ input {
   color: var(--color-text-muted);
   background: color-mix(in srgb, var(--color-border) 45%, transparent);
   border-left: var(--border-thin);
-  font-family: var(--font-mono);
-}
-
-.panel-body > .section-title:first-child {
-  margin-top: 0;
-}
-
-.base-material-card {
-  overflow: hidden;
-  background: var(--color-surface-2);
-  border: var(--border-thin);
-  border-radius: var(--radius-md);
-}
-
-.base-material-selector {
-  width: 100%;
-  min-height: 62px;
-  display: grid;
-  grid-template-columns: 36px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--sp-25);
-  padding: var(--sp-25);
-  color: var(--color-text);
-  background: transparent;
-  border: 0;
-  border-bottom: var(--border-thin);
-  text-align: left;
-}
-
-.base-material-selector:hover,
-.base-material-selector:focus-visible {
-  background: var(--color-surface-hover);
-}
-
-.base-material-icon {
-  width: 34px;
-  height: 34px;
-  display: grid;
-  place-items: center;
-  color: var(--color-text-muted);
-  border: var(--border-thin);
-  border-radius: var(--radius-sm);
-}
-
-.base-material-name,
-.base-material-name strong,
-.base-material-name small {
-  min-width: 0;
-  display: block;
-}
-
-.base-material-name strong {
-  overflow: hidden;
-  color: var(--color-text);
-  font-size: var(--fs-md);
-  font-weight: var(--fw-medium);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.base-material-name small {
-  margin-top: 3px;
-  color: var(--color-text-muted);
-  font-size: var(--fs-xs);
-}
-
-.base-material-change {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  color: var(--color-link);
-  text-decoration: underline;
-  text-decoration-color: var(--color-border-input);
-  text-underline-offset: 3px;
-  font-size: var(--fs-xs);
-}
-
-.base-material-properties {
-  padding: 0 var(--sp-25);
-}
-
-.base-material-properties .info-row:last-child,
-.material-simulation-properties .info-row:last-child {
-  border-bottom: 0;
-}
-
-/* Where the material on the card is assigned. */
-.base-material-status {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-15);
-  margin: 0;
-  padding: var(--sp-15) var(--sp-3);
-  border-top: var(--border-thin);
-  color: var(--color-success);
-  font-size: var(--fs-xs);
-  line-height: var(--lh-snug);
-}
-
-/* Per-body materials: one row per body, the row opens that body in the
-   editor below and the select assigns a material in one step. */
-.material-body-list {
-  display: grid;
-  gap: var(--sp-15);
-  margin: 0 0 var(--sp-3);
-  padding: 0;
-  list-style: none;
-}
-
-.material-body-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 11rem);
-  align-items: center;
-  gap: var(--sp-2);
-  padding: var(--sp-15) var(--sp-2);
-  background: var(--color-surface-2);
-  border: var(--border-thin);
-  border-radius: var(--radius-md);
-}
-
-.material-body-row:hover {
-  background: var(--color-surface-hover);
-}
-
-.material-body-row.active {
-  border-color: var(--color-text);
-  box-shadow: inset 0 0 0 1px var(--color-text);
-}
-
-.material-body-row.missing small {
-  color: var(--color-warning);
-}
-
-.material-body-select {
-  min-width: 0;
-  display: grid;
-  gap: 2px;
-  padding: 0;
-  color: var(--color-text);
-  background: transparent;
-  border: 0;
-  text-align: left;
-}
-
-.material-body-select strong,
-.material-body-select small {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.material-body-select small {
-  color: var(--color-text-muted);
-  font-size: var(--fs-xs);
-}
-
-.material-body-row select {
-  min-width: 0;
-  width: 100%;
-}
-
-.material-apply-all-button {
-  margin-top: var(--sp-2);
-}
-
-.material-process-helper {
-  margin: 0 0 var(--sp-2);
-  color: var(--color-text-muted);
-  font-size: var(--fs-xs);
-  line-height: var(--lh-snug);
-}
-
-.material-process-list {
-  display: grid;
-  gap: 7px;
-}
-
-.material-process-option {
-  width: 100%;
-  min-height: 58px;
-  display: grid;
-  grid-template-columns: 22px 26px minmax(0, 1fr);
-  align-items: center;
-  gap: 9px;
-  padding: 9px var(--sp-25);
-  color: var(--color-text);
-  background: var(--color-surface-2);
-  border: var(--border-thin);
-  border-radius: var(--radius-md);
-  text-align: left;
-}
-
-.material-process-option:hover,
-.material-process-option:focus-visible {
-  border-color: var(--color-border-strong);
-  background: var(--color-surface-hover);
-}
-
-.material-process-option.active {
-  background: var(--color-selected);
-  border-color: var(--color-text);
-  box-shadow: inset 0 0 0 1px var(--color-text);
-}
-
-.material-process-radio {
-  width: 20px;
-  height: 20px;
-  display: grid;
-  place-items: center;
-  color: var(--color-on-action);
-  border: 1px solid var(--color-text-subtle);
-  border-radius: 50%;
-}
-
-.material-process-option.active .material-process-radio {
-  background: var(--color-action);
-  border-color: var(--color-action);
-}
-
-.material-process-icon {
-  display: grid;
-  place-items: center;
-  color: var(--color-text-muted);
-}
-
-.material-process-copy,
-.material-process-copy strong,
-.material-process-copy small {
-  min-width: 0;
-  display: block;
-}
-
-.material-process-copy strong {
-  color: var(--color-text);
-  font-size: var(--fs-sm);
-  font-weight: var(--fw-medium);
-}
-
-.material-process-copy small {
-  margin-top: 3px;
-  overflow: hidden;
-  color: var(--color-text-muted);
-  font-size: var(--fs-xs);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.material-compatibility-note {
-  margin: var(--sp-2) 0 0;
-  padding: var(--sp-2) 9px;
-  color: var(--color-text-muted);
-  background: var(--color-surface-2);
-  border-left: 2px solid var(--color-border-strong);
-  border-radius: var(--radius-sm);
-  font-size: var(--fs-xs);
-  line-height: var(--lh-snug);
-}
-
-.print-settings {
-  display: grid;
-  gap: var(--sp-2);
-  margin: var(--sp-25) 0 var(--sp-3);
-  padding: var(--card-pad-tight);
-  background: var(--color-surface-2);
-  border: var(--border-thin);
-  border-radius: var(--card-radius);
-}
-
-.print-settings-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--sp-2);
-}
-
-.print-settings-grid .field {
-  margin: 0;
-}
-
-.print-settings-grid .field:last-child {
-  grid-column: 1 / -1;
-}
-
-.print-settings-grid.build-direction-only {
-  grid-template-columns: 1fr;
-}
-
-.material-print-toggle {
-  margin: 0;
 }
 
 .primary,
@@ -1503,7 +1037,8 @@ button:disabled,
 
 /* These fill a box that clips what is drawn outside them. */
 .outline-row:focus-visible,
-.base-material-selector:focus-visible {
+.panel-rows > button:focus-visible,
+button.row-main:focus-visible {
   outline-offset: -2px;
 }
 
@@ -1522,71 +1057,6 @@ button:disabled,
   margin: 0;
 }
 
-/* One button for every download, with the list of formats in a popover anchored to it. */
-.export-menu {
-  position: relative;
-}
-
-.export-menu-trigger {
-  width: 100%;
-}
-
-.export-menu-trigger .export-menu-caret {
-  width: 16px;
-  height: 16px;
-  margin-left: auto;
-}
-
-.export-menu-trigger[aria-expanded="true"] .export-menu-caret {
-  transform: rotate(180deg);
-}
-
-.export-menu-popover {
-  position: fixed;
-  z-index: var(--z-popover);
-  display: grid;
-  gap: 2px;
-  max-height: calc(100vh - 24px);
-  padding: var(--sp-1);
-  overflow-y: auto;
-  background: var(--color-surface-2);
-  border: var(--border-thin);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-panel);
-}
-
-.export-menu-item {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-25);
-  width: 100%;
-  padding: 7px 9px;
-  background: none;
-  border: none;
-  border-radius: var(--radius-sm);
-  color: var(--color-text);
-  font: var(--fw-regular) var(--fs-base) / var(--lh-normal) var(--font-ui);
-  text-align: left;
-  cursor: pointer;
-}
-
-.export-menu-item svg {
-  width: 16px;
-  height: 16px;
-  flex: none;
-  color: var(--color-text-muted);
-}
-
-.export-menu-item:hover:not(:disabled),
-.export-menu-item:focus-visible {
-  background: var(--color-surface-hover);
-}
-
-.export-menu-item:disabled {
-  color: var(--color-text-subtle);
-  cursor: not-allowed;
-}
-
 .button-grid {
   display: flex;
   flex-wrap: wrap;
@@ -1594,29 +1064,6 @@ button:disabled,
   margin-top: var(--sp-3);
 }
 
-.orientation-controls {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--sp-2);
-  margin-top: var(--sp-2);
-}
-
-.orientation-controls button {
-  min-width: 0;
-  padding-inline: 8px;
-}
-
-.orientation-readout {
-  margin: var(--sp-2) 0 14px;
-  color: var(--color-text-muted);
-  font-family: var(--font-mono);
-  font-size: var(--fs-xs);
-}
-
-/* The app's most-repeated data atom — 64 instances. At 8px padding plus a 19.5px line
-   plus a rule each row was ~36.5px, so chrome was tool-tight while the actual engineering
-   data was spread out. The font size is left alone: dropping these mono values to 12px is
-   a separate decision on a panel already dense with small type. */
 .info-row {
   display: flex;
   align-items: baseline;
@@ -1624,75 +1071,100 @@ button:disabled,
   gap: var(--sp-3);
   padding: var(--sp-1) 0;
   line-height: var(--lh-tight);
-  border-bottom: 1px dotted var(--color-border);
+}
+
+.info-row + .info-row,
+.info-row + .muted + .info-row {
+  border-top: var(--border-thin);
 }
 
 .info-row span {
   color: var(--color-text-muted);
 }
 
+/* A long label wraps, its value does not. */
 .info-row strong {
+  flex: none;
+  max-width: 70%;
   color: var(--color-text);
-  font-family: var(--font-mono);
   font-weight: var(--fw-regular);
+  font-variant-numeric: tabular-nums;
   text-align: right;
-  min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.summary-box {
-  margin-top: 14px;
-  padding: var(--card-pad);
-  background: var(--color-surface-2);
-  border: var(--border-thin);
-  border-radius: var(--card-radius);
-}
-
-.editable-list {
-  margin-top: 14px;
-}
-
-.editable-list h3,
-.section-title {
+/* It belongs to the row above it. */
+.panel-body .info-row + .muted {
   margin: 0 0 var(--sp-2);
+}
+
+/* Each section has a line above it, as the parts of the results do. */
+.section-title {
+  margin: var(--gap-block) 0 var(--sp-15);
+  padding-top: var(--sp-3);
   color: var(--color-text);
+  border-top: var(--border-thin);
   font-size: var(--fs-base);
   font-weight: var(--fw-medium);
 }
 
-/* The section boundary was 22px against a 14px block gap — a 1.57x ratio, too close for
-   space alone to group anything, which is why every section also needed a rule under it.
-   --gap-section makes it 2.0x. Deliberately NOT achieved by shrinking the block gap:
-   .field carries it and sits on every form field on all seven steps. */
-.section-title {
-  margin: var(--gap-section) 0 var(--sp-2);
-  padding-bottom: 7px;
-  border-bottom: var(--border-thin);
+.panel-body > :first-child:is(.section-title),
+.panel-body > :first-child > .section-title:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
 }
 
-.callout {
-  margin: 14px 0 0;
-  padding: var(--sp-25) var(--sp-3);
-  color: var(--color-text-muted);
-  background: var(--color-surface-2);
-  border-left: 2px solid var(--color-border-strong);
-  border-radius: var(--radius-sm);
-  font-size: var(--fs-sm);
-  line-height: var(--lh-loose);
+/* The material, which opens the library, and the one of each body. */
+.base-material-selector {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
 }
 
-.collapsible-section {
-  margin: 14px 0 0;
-  border: var(--border-thin);
-  border-radius: var(--radius-md);
-  background: var(--color-surface-2);
+.base-material-selector strong {
+  font-size: var(--fs-md);
+}
+
+.base-material-change {
+  flex: none;
+  color: var(--color-link);
+  font-size: var(--fs-xs);
+  text-decoration: underline;
+  text-decoration-color: var(--color-border-input);
+  text-underline-offset: 3px;
+}
+
+.panel-rows.material-bodies > li {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 11rem);
+  padding-right: var(--sp-4);
+}
+
+.panel-body > .wide + :is(p, .info-row, .wide) {
+  margin-top: var(--sp-2);
+}
+
+.panel-body > .wide + .field-note {
+  margin-bottom: var(--gap-block);
+}
+
+/* What folds away: a row between two lines. */
+.collapsible-section,
+.collapsible-help-anchor {
+  margin: var(--gap-block) 0;
+  border-block: var(--border-thin);
+}
+
+:is(.collapsible-section, .collapsible-help-anchor) + :is(.collapsible-section, .collapsible-help-anchor) {
+  margin-top: calc(-1 * var(--gap-block) - 1px);
 }
 
 .collapsible-summary {
   display: flex;
   align-items: center;
   gap: var(--sp-2);
-  padding: var(--sp-25) var(--sp-3);
+  padding: var(--sp-25) 0;
   color: var(--color-text);
   font-size: var(--fs-sm);
   font-weight: var(--fw-medium);
@@ -1741,22 +1213,22 @@ button:disabled,
    pin to the row with top: 0. */
 .collapsible-help-anchor {
   position: relative;
-  margin: 14px 0 0;
 }
 
 .collapsible-help-anchor > .collapsible-section {
   margin: 0;
+  border: 0;
 }
 
 .collapsible-help-anchor .collapsible-summary {
   min-height: 40px;
-  padding-right: calc(var(--sp-2) + var(--control-h-sm) + var(--sp-1));
+  padding-right: calc(var(--control-h-sm) + var(--sp-1));
 }
 
 .collapsible-help {
   position: absolute;
   top: 0;
-  right: var(--sp-2);
+  right: 0;
   height: 40px;
   display: flex;
   align-items: center;
@@ -1767,16 +1239,7 @@ button:disabled,
 }
 
 .collapsible-body {
-  padding: 0 var(--sp-3) var(--sp-3);
-}
-
-/* The size leads the part's facts, because a wrong unit shows there first. */
-.summary-box.part-facts {
-  margin: 0 0 var(--gap-block);
-}
-
-.orientation-controls + .panel-copy {
-  margin-top: var(--sp-2);
+  padding-bottom: var(--sp-3);
 }
 
 .part-size {
@@ -1787,7 +1250,6 @@ button:disabled,
 
 .part-size strong {
   color: var(--color-text);
-  font-family: var(--font-mono);
   font-size: var(--fs-lg);
   font-weight: var(--fw-medium);
   overflow-wrap: anywhere;
@@ -1815,14 +1277,9 @@ button:disabled,
 }
 
 .parametric-part-problems {
-  margin: var(--sp-25) 0 0;
-  padding: var(--sp-2) var(--sp-3) var(--sp-2) 26px;
-  color: var(--color-text);
-  background: var(--color-error-tint);
-  border-left: 2px solid var(--color-error);
-  border-radius: var(--radius-sm);
-  font-size: var(--fs-sm);
-  line-height: var(--lh-loose);
+  margin: var(--sp-25) 0;
+  padding: 0;
+  list-style: none;
 }
 
 .parametric-part-note {
@@ -1838,45 +1295,20 @@ button:disabled,
   flex: none;
 }
 
-/* Local mesh sizing (plan 036 R2.2): face label, size input with its unit, remove. */
 .local-sizing-card {
   display: grid;
   gap: var(--sp-3);
 }
 
 .local-sizing-list {
-  display: grid;
-  gap: var(--sp-2);
-  margin: 0;
-  padding: 0;
-  list-style: none;
+  margin-bottom: 0;
 }
 
-.local-sizing-row {
+.local-sizing-list > li {
   display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 7px;
-  padding: var(--card-pad);
-  background: var(--color-surface-2);
-  border: var(--border-thin);
-  border-radius: var(--card-radius);
-}
-
-.local-sizing-row > span {
-  display: grid;
-  gap: var(--sp-1);
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.local-sizing-value {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-1);
-}
-
-.local-sizing-value input {
-  width: 6.5em;
+  gap: var(--sp-15);
 }
 
 .mesh-shapes-line {
@@ -1893,6 +1325,10 @@ button:disabled,
   width: 100%;
 }
 
+.mesh-check-line > .section-title {
+  margin-bottom: 0;
+}
+
 :is(.mesh-shapes-line, .mesh-check-line) .text-button {
   padding: 0;
   font-size: var(--fs-sm);
@@ -1901,134 +1337,12 @@ button:disabled,
 .mesh-warning-list {
   display: grid;
   gap: var(--sp-1);
-  margin: var(--sp-2) 0 0;
+  margin: var(--sp-2) 0;
   padding: 0;
   list-style: none;
 }
 
-.mesh-warning-list li {
-  display: grid;
-  grid-template-columns: 14px 1fr;
-  gap: var(--sp-2);
-  align-items: start;
-  padding: var(--sp-15) var(--sp-25);
-  color: var(--color-warning);
-  background: var(--color-warning-tint);
-  border: 1px solid color-mix(in srgb, var(--color-warning) 35%, transparent);
-  border-radius: var(--radius-sm);
-  font-size: var(--fs-sm);
-  line-height: var(--lh-snug);
-}
-
-.mesh-warning-list li > svg {
-  margin-top: 2px;
-}
-
-.editable-list {
-  display: grid;
-  gap: var(--sp-2);
-}
-
-.editable-item {
-  display: grid;
-  gap: var(--sp-2);
-  padding: var(--sp-3);
-  background: var(--color-surface-2);
-  border: var(--border-thin);
-  border-radius: var(--card-radius);
-}
-
-.editable-item.load-item {
-  gap: var(--sp-15);
-  padding: var(--sp-2) var(--sp-25);
-}
-
-/* The load row's summary is a real button spanning the icon and text columns,
-   so Remove stays a sibling rather than nested inside an interactive control. It carries the row's own grid so the visual layout
-   is unchanged. */
-.editable-summary-trigger {
-  grid-column: 1 / 3;
-  grid-row: 1 / span 2;
-  display: grid;
-  grid-template-columns: 24px minmax(0, 1fr);
-  align-items: baseline;
-  gap: 3px var(--sp-25);
-  padding: 0;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  background: transparent;
-  border: 0;
-  cursor: pointer;
-}
-
-.editable-item:has(.editable-summary-trigger:hover),
-.editable-item:has(.editable-summary-trigger:focus-visible) {
-  border-color: var(--color-border-strong);
-  background: var(--color-surface-hover);
-}
-
-.editable-summary {
-  display: grid;
-  grid-template-columns: 24px minmax(0, 1fr) 18px;
-  align-items: baseline;
-  gap: 3px var(--sp-25);
-}
-
-.editable-summary .item-icon {
-  width: 20px;
-  height: 20px;
-  display: inline-grid;
-  place-items: center;
-  color: var(--color-text-muted);
-}
-
-.editable-summary .load-type-icon {
-  width: 18px;
-  height: 18px;
-  align-self: center;
-  color: var(--color-load);
-}
-
-.editable-summary strong {
-  min-width: 0;
-  color: var(--color-text);
-  font-weight: var(--fw-medium);
-  overflow-wrap: anywhere;
-}
-
-.editable-summary small {
-  grid-column: 2;
-  min-width: 0;
-  color: var(--color-text-muted);
-  font-size: var(--fs-xs);
-  overflow-wrap: anywhere;
-}
-
-.load-item .editable-summary {
-  grid-template-columns: 20px minmax(0, 1fr) 18px;
-  gap: 2px var(--sp-2);
-}
-
-.load-item .editable-summary-trigger {
-  grid-template-columns: 20px minmax(0, 1fr);
-  gap: 2px var(--sp-2);
-}
-
-.load-item .editable-summary strong {
-  font-size: var(--fs-sm);
-}
-
-.load-item .editable-summary small {
-  font-size: var(--fs-xs);
-  line-height: var(--lh-tight);
-}
-
 .remove-glyph {
-  grid-column: 3;
-  grid-row: 1 / span 2;
-  align-self: center;
-  justify-self: center;
   width: var(--control-h-sm);
   height: var(--control-h-sm);
   display: inline-grid;
@@ -2068,46 +1382,6 @@ button:disabled,
 :is(input, select, .segmented)[aria-invalid="true"],
 .input-with-unit:has([aria-invalid="true"]) {
   border-color: var(--color-error);
-}
-
-.progress {
-  position: relative;
-  height: 22px;
-  margin: 14px 0 var(--sp-2);
-  overflow: hidden;
-  background: var(--color-field);
-  border: var(--border-input);
-  border-radius: var(--radius-md);
-}
-
-.progress span {
-  display: block;
-  height: 100%;
-  background: var(--color-text);
-  transition: width var(--dur-base) var(--ease-out);
-}
-
-/* The label is centred over a bar whose ground changes as the fill passes under it, so
-   no single ink contrasts with both. Its own opaque plate makes it legible at every
-   fill level in both themes without moving the readout out of the bar. */
-.progress-label {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0 var(--sp-2);
-  color: var(--color-text);
-  background: var(--color-surface);
-  border-radius: var(--radius-sm);
-  font-family: var(--font-mono);
-  font-size: var(--fs-xs);
-  font-weight: var(--fw-semibold);
-  line-height: 16px;
-  font-variant-numeric: tabular-nums;
-  pointer-events: none;
 }
 
 .toggle {
@@ -2202,36 +1476,6 @@ button:disabled,
   overflow-wrap: anywhere;
 }
 
-/* The homogenization caveat beside effective material properties. */
-.material-approximation-note {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--sp-15) var(--sp-2);
-  margin: 0 0 var(--sp-2);
-  color: var(--color-text-muted);
-  font-size: var(--fs-xs);
-  line-height: var(--lh-snug);
-}
-
-.result-tier-chip {
-  flex: none;
-  padding: 1px var(--sp-2);
-  color: var(--color-text);
-  background: var(--color-surface-2);
-  border: var(--border-thin);
-  border-radius: 999px;
-  font-size: var(--fs-xs);
-  font-weight: var(--fw-medium);
-  white-space: nowrap;
-}
-
-.result-tier-chip.approximation,
-.result-tier-chip.historical,
-.result-tier-chip.unknown {
-  border-color: var(--color-warning);
-}
-
 /* 2026-09 review D15: report-figure capture drives the live viewer; say so. */
 .viewer-capture-overlay {
   position: absolute;
@@ -2249,15 +1493,4 @@ button:disabled,
   font-size: var(--fs-sm);
   pointer-events: none;
   z-index: var(--z-viewer-overlay);
-}
-
-/* The remove glyph sits in a fixed third column of the summary rows. */
-@media (max-width: 640px), (pointer: coarse) {
-  .editable-summary {
-    grid-template-columns: 24px minmax(0, 1fr) var(--control-h-touch);
-  }
-
-  .load-item .editable-summary {
-    grid-template-columns: 20px minmax(0, 1fr) var(--control-h-touch);
-  }
 }

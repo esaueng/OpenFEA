@@ -115,14 +115,10 @@
   --control-h-xl: 44px;
   --control-h-touch: 40px;
 
-  /* Card interiors. */
-  --card-pad: 10px;
-  --card-pad-tight: 8px;
   --card-radius: var(--radius-md);
 
-  /* Grouping. One value was doing both jobs, which is why nothing grouped. */
+  /* Between the blocks of a panel. */
   --gap-block: 12px;
-  --gap-section: 28px;
 
   --fw-semibold: 600;
   --lh-snug: 1.45;
@@ -147,7 +143,6 @@
 
   /* ── Motion ───────────────────────────────────────────── */
   --dur-fast: 100ms;
-  --dur-base: 200ms;
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
 
@@ -319,6 +314,11 @@ input, select, textarea {
   padding: 6px 8px;
   height: var(--control-h-md);
   accent-color: var(--color-action);
+}
+
+/* It centres its text itself, and would cut the letters where a line is high. */
+select {
+  padding-block: 0;
 }
 
 input:focus, select:focus, textarea:focus {

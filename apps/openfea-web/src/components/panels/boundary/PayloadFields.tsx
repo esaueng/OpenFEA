@@ -5,7 +5,7 @@ import { equivalentForceForLoad, payloadObjectForLoad } from "../../../loadPrevi
 import { DEFAULT_PAYLOAD_MATERIAL, payloadVolumeM3, weighsItsMaterial } from "../../../state/entryCommands";
 import { capitalize } from "../../../textCase";
 import { formatDensity, formatMass, formatVolume, type UnitSystem } from "../../../unitDisplay";
-import { Callout, formatEquivalentForce, Info } from "../PanelChrome";
+import { formatEquivalentForce, Info } from "../PanelChrome";
 
 const CATEGORIES: readonly PayloadMaterialCategory[] = ["metal", "plastic", "composite", "resin", "ceramic-glass", "semiconductor", "rubber", "wood", "concrete-stone", "liquid", "misc"];
 
@@ -28,7 +28,7 @@ export function PayloadFields({ load, unitSystem, massField, onChange }: {
       <Info label="Volume" value={volume ? `${formatVolume(volume, "m^3", unitSystem)} · ${source}` : "Not known, so its mass has to be typed"} />
       {volume ? (
         <>
-          <label className="toggle material-print-toggle">
+          <label className="toggle">
             <input type="checkbox" checked={typed} aria-describedby="payload-mass-note" onChange={(event) => onChange(material.id, event.currentTarget.checked ? "manual" : "material")} />
             <strong>Type the mass</strong>
           </label>
@@ -52,7 +52,7 @@ export function PayloadFields({ load, unitSystem, massField, onChange }: {
         </>
       )}
       {Number(load.parameters.value) > 0 ? <p className="boundary-effect">It weighs {formatEquivalentForce(equivalentForceForLoad(load), unitSystem)}.</p> : null}
-      <Callout>A carried object is weight, not bonded structure. Add each one as a load of its own; objects without a load add no weight.</Callout>
+      <p className="panel-copy">A carried object is only weight: it does not stiffen the part. Add each one as a load of its own. Objects without a load add no weight.</p>
     </>
   );
 }

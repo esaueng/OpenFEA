@@ -131,14 +131,6 @@ describe("app CSS", () => {
     expect(shortcutBackdrop).toMatch(/z-index:\s*var\(--z-popover-backdrop\)/);
   });
 
-  test("keeps the Results export menu in the viewport instead of clipping it inside the mobile panel", () => {
-    const floatingExportMenu = cssRule(".export-menu-popover");
-
-    expect(floatingExportMenu).toMatch(/position:\s*fixed/);
-    expect(floatingExportMenu).toMatch(/max-height:\s*calc\(100vh\s*-\s*24px\)/);
-    expect(floatingExportMenu).toMatch(/overflow-y:\s*auto/);
-  });
-
   test("uses primary text for panel titles", () => {
     expect(cssRule(".panel-section h2")).toMatch(/color:\s*var\(--color-text\)/);
   });
@@ -152,7 +144,8 @@ describe("app CSS", () => {
     expect(baseRule('.dialog-list button[aria-pressed="true"]', dialogsCss)).toMatch(bar);
     expect(baseRule('.play-jumps [aria-pressed="true"]', playCss)).toMatch(/box-shadow:\s*inset 0 -2px 0 var\(--color-text\);/);
     expect(shellRule(".study-type-option:has(input:checked)")).toMatch(ring);
-    expect(baseRule(".material-process-option.active")).toMatch(ring);
+    // The rows of the panels: a radio, or a switch on its row.
+    expect(baseRule('.panel-rows > :is([aria-checked="true"], :has(> [aria-pressed="true"]))')).toMatch(bar);
     // High contrast drops grounds and shadows, so there the choice is an outline.
     expect(tokens).toMatch(/@media \(forced-colors: active\) \{\s*\[aria-pressed="true"\],\s*\[aria-selected="true"\],\s*\[aria-checked="true"\],\s*\.study-type-option:has\(input:checked\) \{\s*outline:\s*2px solid Highlight;/);
   });
@@ -176,9 +169,6 @@ describe("app CSS", () => {
 
   test("writes the number of a load in the colour of its arrow", () => {
     expect(shellRule(".load-mark")).toMatch(/color:\s*var\(--color-load\);/);
-    // One colour for every kind of load.
-    expect(baseRule(".editable-summary .load-type-icon")).toMatch(/color:\s*var\(--color-load\);/);
-    expect(css).not.toMatch(/\.load-type-icon\.\w/);
   });
 
   test("keeps the bars of the start page out of the part that scrolls", () => {
@@ -241,11 +231,6 @@ describe("app CSS", () => {
     expect(mark).toMatch(/left:\s*calc\(9px \+ \(100% - 18px\) \* var\(--play-mark\)\)/);
     expect(mark).toMatch(/border-bottom:\s*6px\s+solid\s+var\(--color-warning\)/);
     expect(cssRule('.range-field input[type="range"]::-webkit-slider-thumb')).toMatch(/width:\s*18px/);
-  });
-
-  test("styles the load row summary as a real button rather than a clickable row", () => {
-    expect(css).toContain(".editable-summary-trigger {");
-    expect(css).not.toContain(".editable-item.clickable");
   });
 
   test("keeps the status strip from overprinting itself when it runs out of room", () => {
@@ -337,7 +322,7 @@ describe("app CSS", () => {
     // tokens.css had primitives and app.css had components with nothing in between, so
     // every rule re-derived its own box and the UI could express value but not rank.
     for (const name of ["--sp-15", "--sp-25", "--control-h-sm", "--control-h-md", "--control-h-lg", "--control-h-xl", "--control-h-touch",
-      "--card-pad", "--card-pad-tight", "--card-radius", "--gap-block", "--gap-section",
+      "--card-radius", "--gap-block",
       "--fw-semibold", "--lh-snug"]) {
       expect(tokens, `missing component token ${name}`).toMatch(new RegExp(`${name}:\\s*[^;]+;`));
     }
@@ -358,7 +343,7 @@ describe("app CSS", () => {
     expect(css).toMatch(/border-radius:\s*999px/);
   });
 
-  test("sets headings in sentence case and keeps one card recipe rather than a copy per component", () => {
+  test("sets headings in sentence case and lays the panels out without cards", () => {
     // The mono, tracked, uppercase line above a title was retyped across twelve rules.
     for (const sheet of [css, dialogsCss, storageCss, topBarCss]) expect(sheet).not.toMatch(/letter-spacing:(?!\s*0;)|text-transform:\s*uppercase/);
 
@@ -367,25 +352,21 @@ describe("app CSS", () => {
     // in the file, so the first was dead.
     expect(css).not.toMatch(/\.panel-eyebrow,\n\.section-title \{/);
 
-    // Card interiors resolve through the shared tokens.
-    for (const selector of [".result-probe-list", ".local-sizing-row"]) {
-      expect(cssRule(selector), selector).toMatch(/padding:\s*var\(--card-pad\)/);
+    // Rows, warnings and values lie on the ground of the panel.
+    for (const selector of [".panel-rows > *", ".panel-warning", ".info-row", ".collapsible-section"]) {
+      expect(baseRule(selector), selector).not.toMatch(/background|border(-color)?:|border-radius/);
     }
     // --card-radius resolves to the primitive rather than repeating its value.
     expect(tokens).toMatch(/--card-radius:\s*var\(--radius-md\)/);
   });
 
-  test("separates the section boundary from the block gap enough to group", () => {
-    // 22px above a 14px block gap is a 1.57x ratio — too close for space to group anything,
-    // which is why every section also needed a rule under it. --gap-section makes it 2.0x.
-    // Identified by its border, not by name: cssRule() substring-matches, so
-    // ".section-title" resolves to `.result-probe-list-header .section-title` (margin: 0),
-    // and there is a second standalone rule carrying the shared type treatment.
-    const sectionBoundary = css.match(/^\.section-title \{[^}]*border-bottom[^}]*\}/m)?.[0] ?? "";
-    expect(sectionBoundary).toMatch(/margin:\s*var\(--gap-section\)/);
-    expect(tokens).toMatch(/--gap-section:\s*28px/);
-    // Not achieved by shrinking the block gap: .field carries it and sits on every form
-    // field on all seven steps, so retuning it is a global reflow rather than a panel change.
+  test("starts a section with a line and more space than stands between blocks", () => {
+    const heading = baseRule(".section-title");
+    expect(heading).toMatch(/margin:\s*var\(--gap-block\) 0/);
+    expect(heading).toMatch(/padding-top:\s*var\(--sp-3\)/);
+    expect(heading).toMatch(/border-top:\s*var\(--border-thin\)/);
+    // The first one has the edge of the panel above it.
+    expect(baseRule(".panel-body > :first-child:is(.section-title),\n.panel-body > :first-child > .section-title:first-child")).toMatch(/border-top:\s*0/);
     expect(cssRule(".field")).toMatch(/margin:\s*0 0 14px/);
 
     // .info-row is the app's most-repeated data atom (64 instances). At 8px padding plus a

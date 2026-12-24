@@ -29,7 +29,7 @@ export function NamedFaces({ study, pickedNameId, onPick, onRename, onDelete }: 
     <section ref={section} aria-label="Named faces">
       <SectionTitle>Named faces</SectionTitle>
       {named.length ? (
-        <ul className="named-faces">
+        <ul className="panel-rows named-faces">
           {named.map(({ id, name }) => {
             const count = selectionFaceIds(study, id).length;
             const usage = namedSelectionUsage(study, id);
@@ -37,7 +37,7 @@ export function NamedFaces({ study, pickedNameId, onPick, onRename, onDelete }: 
             return (
               <li key={id}>
                 {id === renamingId ? <NameField id={id} name={name} study={study} onRename={onRename} onDone={(byKey) => endRename(id, byKey)} /> : (
-                  <button className="named-faces-pick" type="button" data-name={id} aria-pressed={id === pickedNameId} title="Mark these faces on the part" onClick={() => onPick(id)}>
+                  <button className="row-main" type="button" data-name={id} aria-pressed={id === pickedNameId} title="Mark these faces on the part" onClick={() => onPick(id)}>
                     <strong>{name}</strong>
                     <small>{detail}</small>
                   </button>
@@ -78,7 +78,7 @@ function NameField({ id, name, study, onRename, onDone }: { id: string; name: st
   const close = useStoreAfterPress(() => onDone(false));
   return (
     <div
-      className="named-faces-rename"
+      className="row-main"
       {...group}
       onBlur={(event) => {
         group.onBlur(event);

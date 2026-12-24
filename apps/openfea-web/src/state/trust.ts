@@ -1,4 +1,4 @@
-import { assessResultQuality, type QualityStatus, type ResultQualityInput } from "../resultQuality";
+import { assessResultQuality, sourceLine, type QualityStatus, type ResultQualityInput } from "../resultQuality";
 import type { AnalysisButton, CheckState } from "./analysisDefinitions";
 import { isAnalysisAnswer, type StudyAnswer } from "./answerRule";
 
@@ -29,7 +29,15 @@ export const TRUST_ORDER: readonly TrustStatus[] = ["concern", "check", "assumed
 const STATUSES: Record<CheckState, TrustStatus> = { ok: "pass", info: "info", assumed: "assumed", open: "check", concern: "concern" };
 
 /** What the word of the answer rests on; where the answer keeps no checks of its own, what the solve recorded. */
-export function trustOf({ answer, ...input }: Omit<ResultQualityInput, "meshes"> & { answer: StudyAnswer | null }): Trust {
+export function trustOf(input: TrustInput): Trust {
+  const trust = judgedTrust(input);
+  // Last of those that passed: a computed result is what everybody expects.
+  return trust.lines.some(({ id }) => id === "source") ? trust : { ...trust, lines: [...trust.lines, sourceLine(input.summary, "pass")] };
+}
+
+type TrustInput = Omit<ResultQualityInput, "meshes"> & { answer: StudyAnswer | null };
+
+function judgedTrust({ answer, ...input }: TrustInput): Trust {
   if (!answer || !isAnalysisAnswer(answer)) return assessResultQuality({ ...input, meshes: answer?.meshes });
   if (!answer.checks.length) return assessResultQuality(input);
   const lines: TrustLine[] = [

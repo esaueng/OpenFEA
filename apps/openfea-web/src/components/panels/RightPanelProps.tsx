@@ -27,7 +27,6 @@ import type { MeshSizing } from "../../state/meshCommands";
 import type { NaturalFrequencies } from "../../state/naturalFrequencies";
 import type { SolverSettingsPatch } from "../../state/solverSettings";
 
-import { type RotationAxis } from "../../modelOrientation";
 
 export const useIsomorphicLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
@@ -111,7 +110,6 @@ export interface RightPanelProps {
   onPickNamedSelection: (selectionId: string) => void;
   onRenameNamedSelection: (selectionId: string, name: string) => string | null;
   onDeleteNamedSelection: (selectionId: string) => void;
-  onRotateModel: (axis: RotationAxis) => void;
   onResetModelOrientation: () => void;
   onLoadSample: (sample?: SampleModelId, analysisType?: SampleAnalysisType) => void;
   onUploadModel: (file: File) => void;

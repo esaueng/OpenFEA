@@ -1,11 +1,10 @@
-import { AlertTriangle } from "lucide-react";
 import { isNonlinearStudy, solverSettingsDefinition } from "@openfea/study-core";
 import "../../styles/solver-settings.css";
 import { formatSolveTimeRange, isShortRun, solveTimeEstimateForStudy } from "../../lib/runTimeEstimate";
 import { solverMethodLabel } from "../../resultProvenance";
 import { runAdvisoriesForStudy } from "../../runAdvisories";
 import { defaultSolverMethodForStudy } from "../../unitDisplay";
-import { Info, Panel, SectionTitle } from "./PanelChrome";
+import { Info, Panel, PanelWarning, SectionTitle } from "./PanelChrome";
 import type { RightPanelProps } from "./RightPanelProps";
 import { SolverSettingsForm } from "./solver/SolverSettingsForm";
 
@@ -29,18 +28,14 @@ export function RunPanel({ project, study, displayModel, runProgress, solveElaps
         onStepSelect={onStepSelect}
         onOpenStudyOfType={onChangeStudyType}
       />
-      {runAdvisoriesForStudy(study, displayModel, estimate).map((advisory) => (
-        <p key={advisory.id} className={`${advisory.tone === "warning" ? "panel-warning" : "callout"} run-advisory`} data-advisory={advisory.id}>
-          {advisory.tone === "warning" && <AlertTriangle size={16} aria-hidden="true" />}
-          <strong>{advisory.title}.</strong> {advisory.text}
-        </p>
-      ))}
+      {runAdvisoriesForStudy(study, displayModel, estimate).map(({ id, tone, title, text }) => {
+        const words = <><strong>{title}.</strong> {text}</>;
+        return tone === "warning" ? <PanelWarning key={id} data-advisory={id}>{words}</PanelWarning> : <p key={id} className="panel-copy" data-advisory={id}>{words}</p>;
+      })}
       <SectionTitle>Solver</SectionTitle>
-      <div className="summary-box">
-        <Info label="Method" value={solverMethodLabel(nonlinear ? "nonlinear_static" : defaultSolverMethodForStudy(study))} />
-        {typeof solveElapsedMs === "number" && !running && <Info label="Last solved in" value={formatDurationSeconds(solveElapsedMs)} />}
-        {!running && <Info label="Estimated solve time" value={estimate ? formatSolveTimeRange(estimate) : nonlinear ? "Not known in advance" : "After meshing"} />}
-      </div>
+      <Info label="Method" value={solverMethodLabel(nonlinear ? "nonlinear_static" : defaultSolverMethodForStudy(study))} />
+      {typeof solveElapsedMs === "number" && !running && <Info label="Last solved in" value={formatDurationSeconds(solveElapsedMs)} />}
+      {!running && <Info label="Estimated solve time" value={estimate ? formatSolveTimeRange(estimate) : nonlinear ? "Not known in advance" : "After meshing"} />}
       {!running && estimate && (
         <p className="panel-copy">
           Approximate, for {estimate.dofs.toLocaleString()} unknowns, the shape of this part and {estimate.threads === 1 ? "1 solver thread" : `${estimate.threads} solver threads`}. Your browser and device change it a lot. Meshing is not included.

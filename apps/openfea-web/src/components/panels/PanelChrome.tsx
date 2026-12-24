@@ -1,6 +1,6 @@
 /* Step panel extracted from RightPanel.tsx: file move only, no behavior change.
    Shared contracts live in ./RightPanelProps; panels never import each other. */
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { AlertTriangle, Check, ChevronDown, CircleHelp, X } from "lucide-react";
 
@@ -14,7 +14,7 @@ import { type ResolvedResultProbe } from "../../resultSelection";
 
 
 import { inPointerWords } from "../../hooks/useMediaQuery";
-import { SETTING_HELP, type SettingHelpId, type SettingHelpVisual } from "../../settingHelp";
+import { SETTING_HELP, type SettingHelpId } from "../../settingHelp";
 
 import { getViewportTooltipPosition } from "../../tooltipPosition";
 import { displayUnitText, forceForUnits, formatDisplayNumber, type UnitSystem } from "../../unitDisplay";
@@ -187,22 +187,11 @@ export function SettingHelpTrigger({ helpId }: { helpId: SettingHelpId }) {
             onMouseEnter={cancelClose}
             onMouseLeave={closeSoon}
           >
-            <HelpVisual kind={help.visual} />
             <strong>{help.title}</strong>
             <span>{inPointerWords(help.body)}</span>
           </span>,
           themedPortalRoot(triggerRef.current)
         )}
-    </span>
-  );
-}
-
-export function HelpVisual({ kind }: { kind: SettingHelpVisual }) {
-  return (
-    <span className={`help-visual ${kind}`} aria-hidden="true">
-      <span className="help-part" />
-      <span className="help-force" />
-      <span className="help-grid" />
     </span>
   );
 }
@@ -215,8 +204,9 @@ export function SectionTitle({ children, helpId }: { children: ReactNode; helpId
   return <h3 className="section-title">{helpId ? <HelpLabel helpId={helpId}>{children}</HelpLabel> : children}</h3>;
 }
 
-export function Callout({ children }: { children: ReactNode }) {
-  return <p className="callout">{children}</p>;
+/** What is wrong or needs care, behind the sign of it. */
+export function PanelWarning({ children, ...paragraph }: Omit<ComponentProps<"p">, "className">) {
+  return <p className="panel-warning" {...paragraph}><AlertTriangle size={16} aria-hidden="true" /><span>{children}</span></p>;
 }
 
 export function Collapsible({ title, subtitle, helpId, defaultOpen = false, children }: { title: string; subtitle?: string; helpId?: SettingHelpId; defaultOpen?: boolean; children: ReactNode }) {

@@ -2,9 +2,7 @@
    Shared contracts live in ./RightPanelProps; panels never import each other. */
 import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 
-import { Atom, Check, ChevronRight, Factory, Layers3, Wrench } from "lucide-react";
-
-import { compatibleManufacturingProcessesFor, defaultManufacturingParametersFor, defaultManufacturingProcessIdFor, effectiveMaterialProperties, fdmPropertyFactorsFor, isManufacturingProcessCompatible, manufacturingParametersForAssignment, manufacturingProcessForId, materialAssignmentForBody, materialCatalog, materialCategoryLabel, normalizeManufacturingParameters, type ManufacturingParameters, type ManufacturingProcessId } from "@openfea/materials";
+import { compatibleManufacturingProcessesFor, defaultManufacturingParametersFor, defaultManufacturingProcessIdFor, effectiveMaterialProperties, fdmPropertyFactorsFor, isManufacturingProcessCompatible, manufacturingParametersForAssignment, manufacturingProcessForId, materialAssignmentForBody, materialCatalog, materialCategoryLabel, normalizeManufacturingParameters, type ManufacturingParameters } from "@openfea/materials";
 
 import type { DisplayModel, Material, Study } from "@openfea/schema";
 
@@ -20,7 +18,7 @@ import { OpenEditsContext, useOpenEdit } from "./useOpenEdit";
 import { Panel } from "./PanelChrome";
 import { SettingNumberField } from "./solver/SettingNumberField";
 import { EMPTY_PARAMETERS } from "./RightPanelProps";
-import { Callout, HelpLabel, Info, SectionTitle, materialForId } from "./PanelChrome";
+import { HelpLabel, Info, PanelWarning, SectionTitle, materialForId } from "./PanelChrome";
 
 /** What the card shows: the properties each kind of analysis reads, then the ones that help choose. */
 const THERMAL_CARD: readonly MaterialProperty[] = ["thermalConductivity", "density", "thermalExpansionCoefficient"];
@@ -59,7 +57,7 @@ export function MaterialPanel({ project, displayModel, study, onAssignMaterial, 
   const process = material && manufacturingProcessForId(parameters?.manufacturingProcessId ?? defaultManufacturingProcessIdFor(material));
   const usesBuildDirection = process?.settingsKind === "fdm" || process?.settingsKind === "build_direction";
   const assignedTo = activeBody
-    ? `${activeBody.label}${inheritsModelMaterial ? " (model material)" : ""}`
+    ? `${activeBody.label}${inheritsModelMaterial ? " (as the part)" : ""}`
     : study.geometryScope[0]?.label ?? displayModel.name;
   const layerOrientation = usesBuildDirection ? parameters?.layerOrientation ?? "z" : null;
   const [showLibrary, setShowLibrary] = useState(false);
@@ -99,22 +97,21 @@ export function MaterialPanel({ project, displayModel, study, onAssignMaterial, 
       {multiBody ? (
         <>
           <SectionTitle helpId="bodyMaterials">Bodies</SectionTitle>
-          <ul className="material-body-list" aria-label="Body materials" onMouseLeave={() => setHoveredBodyId(null)}>
+          <ul className="panel-rows material-bodies" aria-label="Body materials" onMouseLeave={() => setHoveredBodyId(null)}>
             {modelBodies.map((body) => {
               const assignment = materialAssignmentForBody(study.materialAssignments, body.id);
               const assigned = assignment ? materialForId(assignment.materialId, materials) : undefined;
               const active = body.id === activeBody?.id;
               const summary = !assignment
                 ? "No material"
-                : `${assigned?.name ?? `Unknown “${assignment.materialId}”`}${assignment.bodyId ? "" : " · model material"}`;
+                : assigned?.name ?? `Unknown “${assignment.materialId}”`;
               return (
                 <li
                   key={body.id}
-                  className={`material-body-row${active ? " active" : ""}${assignment ? "" : " missing"}`}
                   onMouseEnter={() => setHoveredBodyId(body.id)}
                 >
                   <button
-                    className="material-body-select"
+                    className="row-main"
                     type="button"
                     aria-pressed={active}
                     aria-label={`Edit ${body.label} material. Current: ${summary}`}
@@ -133,7 +130,7 @@ export function MaterialPanel({ project, displayModel, study, onAssignMaterial, 
                       if (!active) openBody(body.id);
                     }}
                   >
-                    <option value="" disabled>{assigned && !assignment?.bodyId ? `Model (${assigned.name})` : "Choose…"}</option>
+                    <option value="" disabled>{assigned && !assignment?.bodyId ? "As the part" : "Choose…"}</option>
                     {materials.map((material) => <option key={material.id} value={material.id}>{material.name}</option>)}
                   </select>
                 </li>
@@ -143,42 +140,30 @@ export function MaterialPanel({ project, displayModel, study, onAssignMaterial, 
         </>
       ) : null}
       <SectionTitle helpId="materialLibrary">{activeBody ? `${activeBody.label} material` : "Base material"}</SectionTitle>
-      <div className="base-material-card">
+      <div className="panel-rows">
         <button className="base-material-selector" type="button" onClick={() => setShowLibrary(true)} aria-label={material ? `Change base material. Current material: ${material.name}` : "Choose a material"}>
-          <span className="base-material-icon"><Atom size={20} aria-hidden="true" /></span>
-          <span className="base-material-name">
+          <span>
             <strong>{material?.name ?? (currentAssignment ? "Unknown material" : "No material yet")}</strong>
             <small>{material ? materialCategoryLabel(material) : "Nothing is assigned until you choose."}</small>
           </span>
-          <span className="base-material-change">{material ? "Change" : "Choose"} <ChevronRight size={15} aria-hidden="true" /></span>
+          <span className="base-material-change">{material ? "Change" : "Choose"}</span>
         </button>
-        {material && process ? (
-          <>
-            <div className="base-material-properties">
-              {(STUDY_TYPES[study.type].physics === "thermal" ? THERMAL_CARD : STRUCTURAL_CARD).map((property) => (
-                <Info key={property} label={MATERIAL_PROPERTIES[property].label} value={displayUnitText(formatMaterialProperty(material, property, project.unitSystem))} />
-              ))}
-            </div>
-            <p className="base-material-status" role="status">
-              <Check size={14} aria-hidden="true" />
-              {`Assigned to ${assignedTo} · ${process.label}${process.id === "fdm" ? ` · ${parameters?.infillDensity}% infill` : ""}`}
-            </p>
-          </>
-        ) : null}
       </div>
-      {currentAssignment && !material ? <Callout>Unknown material “{currentAssignment.materialId}”. Choose a valid material before solving.</Callout> : null}
+      {material ? (STUDY_TYPES[study.type].physics === "thermal" ? THERMAL_CARD : STRUCTURAL_CARD).map((property) => (
+        <Info key={property} label={MATERIAL_PROPERTIES[property].label} value={displayUnitText(formatMaterialProperty(material, property, project.unitSystem))} />
+      )) : null}
+      {currentAssignment && !material ? <PanelWarning>The project names a material that this app does not know: “{currentAssignment.materialId}”. Choose another one.</PanelWarning> : null}
 
       {material && parameters && process ? (
         <>
           <SectionTitle helpId="manufacturingProcess">Manufacturing process</SectionTitle>
-          <p className="material-process-helper">Compatible with {material.name}. Only validated options are shown.</p>
-          <div className="material-process-list" role="radiogroup" aria-label="Manufacturing process" onKeyDown={handleRadioGroupKeyDown}>
+          <p className="panel-copy">Compatible with {material.name}. Only validated options are shown.</p>
+          <div className="panel-rows" role="radiogroup" aria-label="Manufacturing process" onKeyDown={handleRadioGroupKeyDown}>
             {compatibleManufacturingProcessesFor(material).map((option) => {
               const active = option.id === process.id;
               return (
                 <button
                   key={option.id}
-                  className={`material-process-option ${active ? "active" : ""}`}
                   type="button"
                   role="radio"
                   aria-checked={active}
@@ -190,42 +175,34 @@ export function MaterialPanel({ project, displayModel, study, onAssignMaterial, 
                     assign(material, defaultManufacturingParametersFor(material, option.id));
                   }}
                 >
-                  <span className="material-process-radio" aria-hidden="true">{active ? <Check size={14} /> : null}</span>
-                  <span className="material-process-icon"><ManufacturingProcessIcon processId={option.id} /></span>
-                  <span className="material-process-copy">
-                    <strong>{option.label}</strong>
-                    <small>{option.description}</small>
-                  </span>
+                  <strong>{option.label}</strong>
+                  <small>{option.description}</small>
                 </button>
               );
             })}
           </div>
-          {switchedNote ? <p className="material-compatibility-note" role="status">{switchedNote}</p> : null}
+          {switchedNote ? <p className="panel-copy" role="status">{switchedNote}</p> : null}
 
           {usesBuildDirection ? (
             <>
               <SectionTitle helpId="printSettings">{process.shortLabel} settings</SectionTitle>
-              <div className="print-settings">
-                <div className={`print-settings-grid ${process.settingsKind === "fdm" ? "" : "build-direction-only"}`}>
-                  {process.settingsKind === "fdm" ? (
-                    <>
-                      <SettingNumberField key={`infill-${activeBody?.id}`} label="Infill density" helpId="infillDensity" unit="%" value={parameters.infillDensity ?? 100} limits={INFILL_LIMITS} step={1} onCommit={(infillDensity) => assign(material, { ...parameters, infillDensity })} />
-                      <SettingNumberField key={`walls-${activeBody?.id}`} label="Wall count" helpId="wallCount" unit="walls" integer value={parameters.wallCount ?? 1} limits={WALL_LIMITS} step={1} onCommit={(wallCount) => assign(material, { ...parameters, wallCount })} />
-                    </>
-                  ) : null}
-                  <label className="field">
-                    <HelpLabel helpId="layerDirection">Build direction</HelpLabel>
-                    <select
-                      value={parameters.layerOrientation ?? "z"}
-                      onChange={(event) => assign(material, { ...parameters, layerOrientation: event.currentTarget.value as ManufacturingParameters["layerOrientation"] })}
-                    >
-                      <option value="z">Z build direction</option>
-                      <option value="x">X build direction</option>
-                      <option value="y">Y build direction</option>
-                    </select>
-                  </label>
-                </div>
-              </div>
+              {process.settingsKind === "fdm" ? (
+                <>
+                  <SettingNumberField key={`infill-${activeBody?.id}`} label="Infill density" helpId="infillDensity" unit="%" value={parameters.infillDensity ?? 100} limits={INFILL_LIMITS} step={1} onCommit={(infillDensity) => assign(material, { ...parameters, infillDensity })} />
+                  <SettingNumberField key={`walls-${activeBody?.id}`} label="Wall count" helpId="wallCount" unit="walls" integer value={parameters.wallCount ?? 1} limits={WALL_LIMITS} step={1} onCommit={(wallCount) => assign(material, { ...parameters, wallCount })} />
+                </>
+              ) : null}
+              <label className="field">
+                <HelpLabel helpId="layerDirection">Build direction</HelpLabel>
+                <select
+                  value={parameters.layerOrientation ?? "z"}
+                  onChange={(event) => assign(material, { ...parameters, layerOrientation: event.currentTarget.value as ManufacturingParameters["layerOrientation"] })}
+                >
+                  <option value="z">Z build direction</option>
+                  <option value="x">X build direction</option>
+                  <option value="y">Y build direction</option>
+                </select>
+              </label>
             </>
           ) : null}
           <SimulationProperties material={material} parameters={parameters} study={study} displayModel={displayModel} unitSystem={project.unitSystem} />
@@ -233,7 +210,7 @@ export function MaterialPanel({ project, displayModel, study, onAssignMaterial, 
       ) : null}
 
       {multiBody && material && parameters && study.materialAssignments.some((assignment) => assignment.bodyId) ? (
-        <button className="secondary wide material-apply-all-button" type="button" onClick={() => onAssignMaterial(material.id, manufacturingParametersForAssignment(material, parameters))}>
+        <button className="secondary wide" type="button" onClick={() => onAssignMaterial(material.id, manufacturingParametersForAssignment(material, parameters))}>
           Use {material.name} for all bodies
         </button>
       ) : null}
@@ -274,21 +251,15 @@ function SimulationProperties({ material, parameters, study, displayModel, unitS
   return (
     <>
       <SectionTitle helpId="simulationProperties">Simulation properties</SectionTitle>
-      <div className="summary-box material-simulation-properties">
         {fdmFactors ? <Info label="Governing load path" value={fdmFactors.criticalAxis ? `${fdmFactors.criticalAxis.toUpperCase()} axis` : "Conservative"} /> : null}
         {fdmFactors ? <Info label="Layer response" value={fdmLayerResponseLabel(fdmFactors.loadPathRelation)} /> : null}
         <Info label="Effective modulus" value={formatMaterialStress(effective.youngsModulus, unitSystem)} />
         <Info label="Effective density" value={formatDensity(effective.density, "kg/m^3", unitSystem)} />
         <Info label="Effective yield" value={formatMaterialStress(effective.yieldStrength, unitSystem)} />
-      </div>
-      {/* The homogenization caveat used to live only in the help tooltip. */}
-      <p className="material-approximation-note">
-        <span className="result-tier-chip approximation">Homogenized (approximation)</span>
-        <span>
-          {fdmFactors
-            ? "Infill, walls and build direction are averaged into one uniform solid. Individual layers, infill cells and bond lines are not modelled."
-            : "The process adjustment is applied uniformly to the whole part. Local porosity, layers and surface effects are not modelled."}
-        </span>
+      <p className="muted">
+        Homogenized (approximation). {fdmFactors
+          ? "Infill, walls and build direction are averaged into one uniform solid. Individual layers, infill cells and bond lines are not modelled."
+          : "The process adjustment is applied uniformly to the whole part. Local porosity, layers and surface effects are not modelled."}
       </p>
     </>
   );
@@ -302,10 +273,4 @@ function fdmLayerResponseLabel(relation: "within_layers" | "across_layers" | "co
   if (relation === "within_layers") return "Within layers";
   if (relation === "across_layers") return "Across layers · weakest";
   return "Across layers · conservative";
-}
-
-function ManufacturingProcessIcon({ processId }: { processId: ManufacturingProcessId }) {
-  if (processId === "cnc_machining") return <Wrench size={18} aria-hidden="true" />;
-  if (processId === "injection_molding") return <Factory size={18} aria-hidden="true" />;
-  return <Layers3 size={18} aria-hidden="true" />;
 }

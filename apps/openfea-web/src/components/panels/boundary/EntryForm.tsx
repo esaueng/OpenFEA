@@ -10,7 +10,7 @@ import { entryName, entryTypeOptions, quantityProblem, storedQuantity, type Entr
 import { displayFacesForEntry, SYMMETRY_MODAL_NOTE, SYMMETRY_SUPPORT_TOLERANCE_NOTE } from "../../../supportDescriptions";
 import { capitalize } from "../../../textCase";
 import { MenuButton } from "../../ui/PopupMenu";
-import { Callout, Panel } from "../PanelChrome";
+import { Panel, PanelWarning } from "../PanelChrome";
 import { RemotePointField } from "../RemotePointField";
 import type { RightPanelProps } from "../RightPanelProps";
 import { StoredQuantityField } from "../StoredField";
@@ -132,8 +132,8 @@ export function EntryForm({ entry, entryRef, project, context, entries, takesCur
         {load && <NearestDirection load={load} context={context} onChange={(direction) => onResult(entries.setDirection(entryRef, direction))} />}
         {definition.quantities.length || effect ? <p className="boundary-effect" aria-live="polite">{effect}</p> : null}
         {refused?.entry === entry ? <p className="field-error" role="alert">{refused.reason}</p> : null}
-        {load ? loadWarnings(load, context).map((warning) => <p key={warning} className="entry-warning">{warning}</p>) : null}
-        {definition.caution ? <Callout>{definition.caution}</Callout> : null}
+        {load ? loadWarnings(load, context).map((warning) => <PanelWarning key={warning}>{warning}</PanelWarning>) : null}
+        {definition.caution ? <p className="panel-copy">{definition.caution}</p> : null}
         {entry.type === "symmetry" ? <p className="field-note">{SYMMETRY_SUPPORT_TOLERANCE_NOTE}{study.type === "modal_analysis" ? ` ${SYMMETRY_MODAL_NOTE}` : ""}</p> : null}
         {definition.selection === "face" && entry.type !== "gravity" ? <EntryFaces entry={entry} entryRef={entryRef} name={name} context={context} rest={load ? restOfHole(load, context) : []} entries={entries} onResult={onResult} /> : null}
         {types.length > 1 ? (

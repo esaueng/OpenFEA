@@ -29,5 +29,9 @@ test("a menu stays at its button, and in the window, when a phone is turned", ()
   expect(place()).toEqual(["300px", "200px"]);
   button = { left: 300, top: 300 };
   turnTo(844, 390);
-  expect(place()).toEqual(["300px", "202px"]);
+  // With no room below it opens above the button, and only without room there over it.
+  expect(place()).toEqual(["300px", "120px"]);
+  button = { left: 300, top: 100 };
+  turnTo(844, 300);
+  expect(place()).toEqual(["300px", "112px"]);
 });

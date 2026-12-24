@@ -1,13 +1,12 @@
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { AlertTriangle } from "lucide-react";
 import type { DisplayModel, MeshSummary, ResultSummary, Study } from "@openfea/schema";
 import { resultTierChip, solverMethodLabel } from "../../../resultProvenance";
 import type { SettingHelpId } from "../../../settingHelp";
 import { formatMeshSourceLabel, formatResultProvenanceLabel, solverMethodForResult, solverRunnerLabelForResult } from "../../../unitDisplay";
-import { Collapsible, Info, SectionTitle } from "../PanelChrome";
+import { Collapsible, Info, PanelWarning, SectionTitle } from "../PanelChrome";
 import type { RightPanelProps } from "../RightPanelProps";
-import { ResultExportMenu, resultExportMenuItems, type ResultExportMenuSource } from "./ResultExportMenu";
+import { ResultExportMenu, type ResultExportMenuSource } from "./ResultExportMenu";
 import "../../../styles/result-panel.css";
 
 type ResultActionsProps = ResultExportMenuSource & Pick<RightPanelProps, "footerSlot" | "reportError" | "pngExportError" | "htmlExportError" | "dataExportError">;
@@ -16,9 +15,9 @@ type ResultActionsProps = ResultExportMenuSource & Pick<RightPanelProps, "footer
 export function ResultActions({ footerSlot, scope = "state", reportError, pngExportError, htmlExportError, dataExportError, ...source }: ResultActionsProps & { scope?: "state" | "mode" }) {
   const actions = (
     <>
-      <ResultExportMenu items={resultExportMenuItems(source, scope)} />
+      <ResultExportMenu {...source} scope={scope} />
       {[reportError, pngExportError, htmlExportError, dataExportError].filter(Boolean).map((error) => (
-        <p key={error} ref={bringIntoView} className="panel-warning" role="alert"><AlertTriangle size={16} />{error}</p>
+        <PanelWarning key={error} ref={bringIntoView} role="alert">{error}</PanelWarning>
       ))}
     </>
   );
@@ -28,10 +27,11 @@ export function ResultActions({ footerSlot, scope = "state", reportError, pngExp
 /** A message can come below what a low sheet shows. */
 const bringIntoView = (message: Element | null) => message?.scrollIntoView?.({ block: "nearest" });
 
-/** Where the numbers come from; the checks of the result say what that is good for. */
-export function ResultTier({ summary }: { summary: ResultSummary }) {
-  const chip = resultTierChip(summary.provenance);
-  return <span className={`result-tier-chip ${chip.tone}`} title={chip.description}>{chip.label}</span>;
+/** Stands beside the title only where the numbers are not simply those of the study as it is. The checks of the result say what that means. */
+export function ResultSource({ summary, isOutdated }: { summary: ResultSummary; isOutdated: boolean }) {
+  const { tone, label, description } = resultTierChip(summary.provenance);
+  if (tone !== "computed") return <span className={`result-source ${tone}`} title={description}>{label}</span>;
+  return isOutdated ? <span className="result-source" title="The study was changed after this run.">Outdated</span> : null;
 }
 
 /** One part of a result panel, with a line above it. */

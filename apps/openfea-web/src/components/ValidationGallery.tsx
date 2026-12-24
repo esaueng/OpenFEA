@@ -9,6 +9,7 @@ import {
   type ValidationBenchmarkResult
 } from "../validation/benchmarkRegistry";
 import { cancelValidationBenchmark, runValidationBenchmarkInWorker } from "../workers/validationWorkerClient";
+import { PanelWarning } from "./panels/PanelChrome";
 import "../styles/dialogs.css";
 
 export function ValidationGallery({ onClose }: { onClose: () => void }) {
@@ -115,7 +116,7 @@ export function ValidationGallery({ onClose }: { onClose: () => void }) {
             <ul className="validation-detail-list">
               {displayedResult.details.map((detail) => <li key={detail}>{detail}</li>)}
             </ul>
-            {error ? <p className="panel-warning" role="alert">{error}</p> : null}
+            {error ? <PanelWarning role="alert">{error}</PanelWarning> : null}
           </div>
         </div>
 

@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { SafetyFactorBasis, SafetyFactorStrength } from "@openfea/schema";
 import type { ResolvedSafetyFactorBasis } from "../../safetyFactorBasis";
 import type { UnitSystem } from "../../unitDisplay";
+import { PanelWarning } from "./PanelChrome";
 import { StoredQuantityField } from "./StoredField";
 
 /**
@@ -58,7 +59,7 @@ export function SafetyFactorBasisControl({ basis, unitSystem, onChange }: {
           }}
         />
       )}
-      {basis.fallbackReason && <p className="panel-warning" role="status">{basis.fallbackReason}</p>}
+      {basis.fallbackReason && <PanelWarning role="status">{basis.fallbackReason}</PanelWarning>}
       {unavailable.map((option) => (
         <p key={option.strength} className="muted">{`${option.label}: ${option.reason}`}</p>
       ))}

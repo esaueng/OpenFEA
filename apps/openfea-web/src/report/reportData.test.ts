@@ -238,7 +238,9 @@ describe("buildReportData", () => {
     // The label stands under the sentence, so the line below the figure does not say it again.
     expect(data.computed).toBe("42,381 (est.) nodes · 26,944 (est.) elements · solver version 0.2.0");
     expect(data.resultQuality.rows[0]).toEqual(["Result source", "From project file", expect.anything(), expect.stringContaining("Run the study again")]);
-    expect(data.resultQuality.rows.slice(1)).toEqual(own.resultQuality.rows);
+    // A result computed here says so last, among what passed.
+    expect(own.resultQuality.rows.at(-1)!.slice(0, 2)).toEqual(["Result source", "Computed FEA"]);
+    expect(data.resultQuality.rows.slice(1)).toEqual(own.resultQuality.rows.slice(0, -1));
   });
 
   test("preserves honest panel formatting and estimated mesh labels", () => {
