@@ -477,22 +477,8 @@
   }
 }
 
-@media (pointer: coarse) {
-  .start-footer a,
-  .project-table th button {
+@media (max-width: 640px), (pointer: coarse) {
+  .start-footer a {
     min-width: var(--control-h-touch);
-  }
-
-  .start-page :is(select, input:not([type="checkbox"], [type="file"])),
-  .start-page .text-button,
-  .start-page .primary,
-  .start-page .secondary,
-  .start-footer a,
-  .project-table th button {
-    min-height: var(--control-h-touch);
-  }
-
-  .start-bar .icon-button {
-    height: var(--control-h-touch);
   }
 }

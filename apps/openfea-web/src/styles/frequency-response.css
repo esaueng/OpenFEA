@@ -26,7 +26,7 @@
 
 .frequency-response text {
   fill: var(--color-text-muted);
-  font-size: 10px;
+  font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
 }
 
@@ -57,5 +57,5 @@
 .frequency-response-axis {
   margin: 2px 0 var(--sp-2);
   color: var(--color-text-muted);
-  font-size: var(--fs-mini);
+  font-size: var(--fs-xs);
 }

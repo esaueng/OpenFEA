@@ -457,9 +457,8 @@ describe("app CSS", () => {
     // viewer overlays stay at 13px. The panel remaps the scale rather than retyping rules.
     expect(tokens).toMatch(/--fs-base:\s*13px;/);
     expect(tokens).toMatch(/--panel-fs-base:\s*14px;/);
-    expect(tokens).toMatch(/--panel-fs-mini:\s*11px;/);
     const sidePanel = baseRule(".side-panel");
-    for (const step of ["mini", "xs", "sm", "base"]) {
+    for (const step of ["sm", "base"]) {
       expect(sidePanel, step).toMatch(new RegExp(`--fs-${step}:\\s*var\\(--panel-fs-${step}\\);`));
     }
     // Inherited font-size is computed at body, so the panel must restate it.
@@ -479,4 +478,12 @@ test("a converted value leaves the typed text of a half-width field in sight", (
 test("the card of a face and the frame of a phone take their layout where the code takes it", () => {
   expect(faceCardCss).toContain(`@media ${PHONE_QUERY} {`);
   expect(phoneFrameCss).toContain(`@media ${ONE_COLUMN_QUERY} {`);
+});
+
+test("a finger and a phone get their sizes from one rule", () => {
+  const touch = tokens.slice(tokens.indexOf("@media (max-width: 640px), (pointer: coarse) {"));
+  for (const size of ["sm", "md", "lg"]) expect(touch, size).toContain(`--control-h-${size}: var(--control-h-touch);`);
+  expect(touch).toMatch(/button,\s*summary \{\s*min-height: var\(--control-h-touch\);/);
+  // Safari zooms in on a field with smaller text.
+  expect(touch).toMatch(/input,\s*select,\s*textarea \{\s*font-size: 16px;/);
 });

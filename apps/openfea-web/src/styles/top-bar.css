@@ -332,9 +332,4 @@
     min-width: var(--control-h-touch);
     justify-content: center;
   }
-
-  .topbar :is(.brand-button, .project-button, .outline-button, .command-search),
-  .project-menu-popover :is(button, input, a) {
-    min-height: var(--control-h-touch);
-  }
 }

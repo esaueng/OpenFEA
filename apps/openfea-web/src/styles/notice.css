@@ -75,10 +75,3 @@
 .workspace-notice ~ .viewer-shell {
   flex: 1;
 }
-
-@media (max-width: 640px), (pointer: coarse) {
-  .workspace-notice > button {
-    min-width: var(--control-h-touch);
-    min-height: var(--control-h-touch);
-  }
-}

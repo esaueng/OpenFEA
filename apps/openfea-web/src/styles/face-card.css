@@ -260,16 +260,3 @@
     display: none;
   }
 }
-
-@media (pointer: coarse) {
-  .face-card button,
-  .face-card input,
-  .face-strip button {
-    min-width: var(--control-h-touch);
-    min-height: var(--control-h-touch);
-  }
-
-  .face-card kbd {
-    display: none;
-  }
-}

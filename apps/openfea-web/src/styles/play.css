@@ -112,14 +112,14 @@
   box-shadow: inset 0 -2px 0 var(--color-text);
 }
 
-@media (pointer: coarse), (max-width: 640px) {
+@media (max-width: 640px), (pointer: coarse) {
   .play-row > [role="toolbar"] {
     min-height: calc(var(--control-h-touch) + 2px);
   }
 
-  .play-row :is(button, .play-jumps button, .play-slider input[type="range"]) {
+  .play-row :is(button, .play-jumps button) {
     min-width: var(--control-h-touch);
-    height: var(--control-h-touch);
+    min-height: var(--control-h-touch);
   }
 
   .play-slider > i {

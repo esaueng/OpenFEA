@@ -61,10 +61,3 @@
   color: var(--color-text-muted);
   white-space: nowrap;
 }
-
-@media (pointer: coarse) {
-  .entry-box input,
-  .entry-box select {
-    min-height: var(--control-h-touch);
-  }
-}

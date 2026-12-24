@@ -234,7 +234,7 @@
   background: var(--color-field);
   border: 1px solid var(--color-text);
   border-radius: var(--radius-sm);
-  font: inherit;
+  font-weight: inherit;
 }
 
 .rename-field .field-error {
@@ -392,7 +392,7 @@
 
 .popup-menu button {
   width: 100%;
-  min-height: 30px;
+  min-height: var(--control-h-md);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -471,20 +471,8 @@
 }
 
 @media (max-width: 640px), (pointer: coarse) {
-  .popup-menu button {
-    min-height: var(--control-h-touch);
-  }
-}
-
-@media (pointer: coarse) {
   .outline-row,
-  .outline-row.level-3,
-  .outline-header .text-button {
-    min-height: var(--control-h-touch);
-  }
-
-  .outline-row-menu {
-    width: var(--control-h-touch);
-    height: var(--control-h-touch);
+  .outline-row.level-3 {
+    min-height: 44px;
   }
 }

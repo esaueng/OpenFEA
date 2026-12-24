@@ -169,16 +169,8 @@
     gap: var(--sp-1);
   }
 
-  .result-bar button {
-    min-width: var(--control-h-touch);
-  }
-
   .bent-scale {
     top: calc(var(--control-h-touch) + 1px);
-  }
-
-  .bent-scale button {
-    min-height: var(--control-h-touch);
   }
 }
 
@@ -275,11 +267,6 @@
 @media (max-width: 640px), (pointer: coarse) {
   .section-controls button {
     min-width: var(--control-h-touch);
-    min-height: var(--control-h-touch);
-  }
-
-  .section-controls input {
-    height: var(--control-h-touch);
   }
 }
 
@@ -362,6 +349,7 @@
   align-items: center;
   min-width: var(--control-h-sm);
   padding: 0 var(--sp-1);
+  min-height: 0;
   color: var(--color-text);
   border-radius: var(--radius-sm);
   font: inherit;
@@ -548,15 +536,6 @@
 }
 
 @media (max-width: 640px), (pointer: coarse) {
-  .legend-choice button {
-    min-height: var(--control-h-touch);
-  }
-
-  .legend-menu {
-    width: var(--control-h-touch);
-    height: var(--control-h-touch);
-  }
-
   .legend-heading:has(> .legend-menu) {
     margin: calc(-1 * var(--sp-2)) 0;
   }
@@ -579,6 +558,13 @@
 
 .viewer-shell.compact .viewer-orbit-hint {
   display: none;
+}
+
+/* The scale has the larger buttons there, and leaves no room beside it. */
+@media (pointer: coarse) and (min-width: 981px) and (max-width: 1240px) {
+  .viewer-shell:has(> .analysis-legend) > .viewer-orbit-hint {
+    display: none;
+  }
 }
 
 .legend-band {
@@ -682,6 +668,7 @@
   top: 0;
   left: 0;
   box-sizing: border-box;
+  min-height: 0;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -690,7 +677,7 @@
   background: color-mix(in srgb, var(--color-viewport-bg) 90%, transparent);
   border: 1px solid;
   border-radius: var(--radius-md);
-  font: var(--fw-regular) var(--fs-sm) var(--font-ui);
+  font: var(--fw-regular) var(--fs-xs) var(--font-ui);
   white-space: nowrap;
 }
 

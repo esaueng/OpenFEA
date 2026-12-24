@@ -12,15 +12,10 @@ const SIZES = {
 const USUAL_SIZES = ["desktop", "tablet", "phone"];
 
 /**
- * What is wrong today. `part` is the part of redesign step 14 that removes it.
+ * What is wrong today and has to stay for now, such as { kind: "small target", in: ["phone result"], what: ".export-menu-trigger" }.
  * An entry that no longer matches in one of its views fails like a new fault, so it goes when its fault goes.
  */
-const KNOWN_FAULTS = [
-  { part: 7, kind: "small target", in: ["phone material panel"], what: ".tooltip-trigger" },
-  { part: 7, kind: "small target", in: ["phone dialog"], what: ".material-search input" },
-  { part: 7, kind: "small target", in: ["phone result"], what: ".export-menu-trigger" },
-  { part: 7, kind: "small target", in: ["phone export menu"], what: ".export-menu-item" }
-];
+const KNOWN_FAULTS = [];
 
 /** Runs in the page. Returns the faults in `layer`, or in the whole page without one, each with the entries of `known` that name it. */
 function measure({ layer, minTarget, known }) {
@@ -159,6 +154,11 @@ function measure({ layer, minTarget, known }) {
     if (over.length) report("text over text", second.element, `over ${nameOf(first.element)}`);
     if (after.length) report("text without a gap", second.element, `after ${nameOf(first.element)}`);
   }
+
+  // Only the names of keys are smaller, and a phone zooms in on a field with less than 16 px.
+  const sizeOf = (element) => Number.parseFloat(style(element).fontSize);
+  for (const { element } of texts) if (sizeOf(element) < 12 && !element.matches("kbd")) report("small text", element, style(element).fontSize);
+  if (minTarget === 40) for (const field of root.querySelectorAll("input, select, textarea")) if (isShown(field) && sizeOf(field) < 16) report("small text", field, style(field).fontSize);
 
   const pixel = new OffscreenCanvas(1, 1).getContext("2d", { willReadFrequently: true });
   const colours = new Map();

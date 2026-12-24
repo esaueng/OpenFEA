@@ -360,10 +360,9 @@ img {
   right: 74px;
 }
 
-@media (pointer: coarse) {
+@media (max-width: 640px), (pointer: coarse) {
   .viewer-fit {
     bottom: 2px;
-    min-height: var(--control-h-touch);
   }
 }
 
@@ -501,8 +500,6 @@ img {
   /* Every panel rule sizes text through --fs-*, so remapping the scale here moves the
      whole panel one step up without touching a component rule. font-size is restated
      because the inherited value was already computed at body. */
-  --fs-mini: var(--panel-fs-mini);
-  --fs-xs: var(--panel-fs-xs);
   --fs-sm: var(--panel-fs-sm);
   --fs-base: var(--panel-fs-base);
   min-width: 0;
@@ -661,6 +658,20 @@ img {
 .tooltip-trigger:hover,
 .tooltip-trigger:focus-visible {
   color: var(--color-text);
+}
+
+/* A finger gets its room around the mark, and the line stays as high as its words. */
+@media (max-width: 640px), (pointer: coarse) {
+  .tooltip-trigger {
+    width: 24px;
+    height: 24px;
+  }
+
+  .tooltip-trigger::after {
+    content: "";
+    position: absolute;
+    inset: -8px;
+  }
 }
 
 .field-tooltip {
@@ -1050,7 +1061,7 @@ img {
 
 .modal-participation-note {
   margin: 0 0 14px;
-  font-size: var(--fs-mini);
+  font-size: var(--fs-xs);
   opacity: 0.78;
 }
 
@@ -2048,7 +2059,7 @@ button:disabled,
 }
 
 .load-item .editable-summary small {
-  font-size: var(--fs-mini);
+  font-size: var(--fs-xs);
   line-height: var(--lh-tight);
 }
 
@@ -2131,7 +2142,7 @@ button:disabled,
   background: var(--color-surface);
   border-radius: var(--radius-sm);
   font-family: var(--font-mono);
-  font-size: var(--fs-mini);
+  font-size: var(--fs-xs);
   font-weight: var(--fw-semibold);
   line-height: 16px;
   font-variant-numeric: tabular-nums;
@@ -2230,16 +2241,6 @@ button:disabled,
   overflow-wrap: anywhere;
 }
 
-@media (max-width: 640px), (pointer: coarse) {
-  .app-crash-card button {
-    min-height: var(--control-h-touch);
-  }
-
-  .app-crash-card summary {
-    line-height: var(--control-h-touch);
-  }
-}
-
 /* The homogenization caveat beside effective material properties. */
 .material-approximation-note {
   display: flex;
@@ -2289,36 +2290,13 @@ button:disabled,
   z-index: var(--z-viewer-overlay);
 }
 
-/* Touch: a finger needs ~40px where a mouse needs 24px (WCAG 2.5.5 / platform guidance).
-   Keyed on the primary pointer, not the width, so a phone in landscape and a tablet get
-   it and a narrow desktop window does not. */
-@media (pointer: coarse) {
-  .icon-button,
-  .shortcut-popover-close,
-  .remove-glyph {
-    width: var(--control-h-touch);
-    height: var(--control-h-touch);
-  }
-
-  /* The remove glyph sits in a fixed third column of the summary rows. */
+/* The remove glyph sits in a fixed third column of the summary rows. */
+@media (max-width: 640px), (pointer: coarse) {
   .editable-summary {
     grid-template-columns: 24px minmax(0, 1fr) var(--control-h-touch);
   }
 
   .load-item .editable-summary {
     grid-template-columns: 20px minmax(0, 1fr) var(--control-h-touch);
-  }
-
-  /* The box itself grows a little; the label that wraps it carries the full target. */
-  input[type="checkbox"],
-  input[type="radio"] {
-    width: 20px;
-    height: 20px;
-  }
-
-  label:has(> input[type="checkbox"]),
-  label:has(> input[type="radio"]) {
-    min-height: var(--control-h-touch);
-    align-items: center;
   }
 }

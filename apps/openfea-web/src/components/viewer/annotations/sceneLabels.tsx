@@ -196,7 +196,7 @@ export function sightOf(labels: ReturnType<typeof labelsOf>, scene: THREE.Object
   }));
 }
 
-/** 12px, like --fs-sm. The width is measured here, so the text is laid out before it is drawn. */
+/** 12px, like --fs-xs. The width is measured here, so the text is laid out before it is drawn. */
 const LABEL_FONT_SIZE = 12;
 const LABEL_HEIGHT = 22;
 const LABEL_PADDING = 8;

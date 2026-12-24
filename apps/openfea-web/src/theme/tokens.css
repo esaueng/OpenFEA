@@ -61,8 +61,9 @@
   --font-ui: 'IBM Plex Sans', system-ui, -apple-system, sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace;
 
-  --fs-mini: 10.5px;
-  --fs-xs: 11.5px;
+  /* Only for the names of keys. */
+  --fs-mini: 11px;
+  --fs-xs: 12px;
   --fs-sm: 12px;
   --fs-base: 13px;
   --fs-md: 14px;
@@ -71,11 +72,8 @@
   --fs-display: 26px;
 
   /* Panel type tier. The side panel is read more than it is operated, so it runs one
-     step above the chrome's 13px. .side-panel remaps --fs-mini..--fs-base onto these;
-     the top bar, status bar, viewer overlays and portalled popovers keep the base scale.
-     11px is the readability floor. */
-  --panel-fs-mini: 11px;
-  --panel-fs-xs: 12px;
+     step above the chrome's 13px. .side-panel remaps --fs-sm and --fs-base onto these, and
+     on touch the whole app does. */
   --panel-fs-sm: 13px;
   --panel-fs-base: 14px;
 
@@ -339,6 +337,45 @@ input[type="radio"] {
   border: 0;
   background: none;
   cursor: pointer;
+}
+
+/* A finger needs 40px where a mouse needs 24px, and a phone zooms into a field with text under 16px.
+   A window as narrow as a phone gets the same. The heights of the controls follow from here: only what
+   has no height of its own, or a target larger than its box, needs a word in its own file. */
+@media (max-width: 640px), (pointer: coarse) {
+  :root {
+    --fs-sm: var(--panel-fs-sm);
+    --fs-base: var(--panel-fs-base);
+    --control-h-sm: var(--control-h-touch);
+    --control-h-md: var(--control-h-touch);
+    --control-h-lg: var(--control-h-touch);
+  }
+
+  button,
+  summary {
+    min-height: var(--control-h-touch);
+  }
+
+  input, select, textarea {
+    font-size: 16px;
+  }
+
+  /* The box itself grows a little; the label that wraps it carries the full target. */
+  input[type="checkbox"],
+  input[type="radio"] {
+    width: 20px;
+    height: 20px;
+  }
+
+  :where(label:has(> :is([type="checkbox"], [type="radio"]))) {
+    min-height: var(--control-h-touch);
+    align-items: center;
+  }
+
+  /* Only the list of keys still names them. */
+  :not(dt) > kbd {
+    display: none;
+  }
 }
 
 /* ─────────────────────────────────────────────────────────────
