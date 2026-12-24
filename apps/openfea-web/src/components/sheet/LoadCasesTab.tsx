@@ -4,6 +4,7 @@ import { Ellipsis, Plus, X } from "lucide-react";
 import type { Load, Study } from "@openfea/schema";
 import { loadColumns, type LoadColumn } from "@openfea/study-core";
 import { parseQuantity } from "@openfea/units";
+import { inPointerWords } from "../../hooks/useMediaQuery";
 import { addLoadCase, showLoadCase, showPlace } from "../../state/answerActions";
 import type { CaseFigure, CaseResultRow } from "../../state/caseResults";
 import { entryName, quantityAtArrow, quantityProblem, storedQuantity } from "../../state/entryCommands";
@@ -173,7 +174,7 @@ export function LoadCasesTab({ study }: { study: Study }) {
               })}
             </tr>
           ))}
-          {study.loads.length ? null : <tr><td colSpan={4 + (isPlain ? 0 : columns.length)}><span data-cell="empty">No loads yet. Click a face on the part, then choose what acts on it.</span></td></tr>}
+          {study.loads.length ? null : <tr><td colSpan={4 + (isPlain ? 0 : columns.length)}><span data-cell="empty">{inPointerWords("No loads yet. Click a face on the part, then choose what acts on it.")}</span></td></tr>}
         </tbody>
         {results ? (
           <tbody className={results.isOutdated ? "cases-results is-outdated" : "cases-results"}>

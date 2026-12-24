@@ -1,5 +1,6 @@
 import type { DisplayFace } from "@openfea/schema";
 import { boundaryDefinition, STUDY_TYPES } from "@openfea/study-core";
+import { inPointerWords } from "../../../hooks/useMediaQuery";
 import type { EntryActions } from "../../../state/entryActions";
 import { placeProblem, type EntryType } from "../../../state/entryCommands";
 import type { EntryKind } from "../../../state/outline";
@@ -25,13 +26,13 @@ export function AddEntry({ kind, context, pickedFaces, pickedName, nextType, ent
   const types: readonly EntryType[] = kind === "support" ? constraintTypes : loadTypes;
   if (!types.length) return null;
   const waiting = nextType && types.includes(nextType) ? nextType : null;
-  const asks = waiting && (waiting === "gravity" ? "Click the body the part carries." : `Click the face the ${boundaryDefinition(waiting).noun} acts on.`);
+  const asks = waiting && inPointerWords(waiting === "gravity" ? "Click the body the part carries." : `Click the face the ${boundaryDefinition(waiting).noun} acts on.`);
   const [first] = pickedFaces;
   const picked = pickedName ?? (pickedFaces.length > 1 ? `${pickedFaces.length} faces` : first && faceText(first, unitSystem));
   return (
     <section className="add-entry" aria-label={`Add a ${kind === "support" ? terms.support : terms.load}`}>
       <SectionTitle>Add a {kind === "support" ? terms.support : terms.load}</SectionTitle>
-      <p className={asks ? "add-entry-asks" : "field-note"} role="status">{asks ?? (picked ? `On ${picked}.` : "Click a face on the part, then choose what acts on it.")}</p>
+      <p className={asks ? "add-entry-asks" : "field-note"} role="status">{asks ?? (picked ? `On ${picked}.` : inPointerWords("Click a face on the part, then choose what acts on it."))}</p>
       {waiting === "gravity" ? null : <FaceMenu label={picked ? "Choose another face" : "Choose a face"} context={context} onFace={onPickFace} onName={onPickName} />}
       <div className="add-entry-types">
         {types.map((type) => {

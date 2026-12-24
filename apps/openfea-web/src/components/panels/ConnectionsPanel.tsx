@@ -4,6 +4,7 @@ import { Eye, ScanSearch, X } from "lucide-react";
 import type { MeshConnection } from "@openfea/schema";
 import { CONNECTION_DEFINITIONS, CONNECTION_TYPES, STUDY_TYPES, type ConnectionType } from "@openfea/study-core";
 import { bodyOfSelection, connectionProblem, EMPTY_CONNECTION_PAIR, isConnected, withConnectionType, type ConnectionPair } from "../../connections";
+import { inPointerWords } from "../../hooks/useMediaQuery";
 import { selectionDisplayName } from "../../selectionLabels";
 import { MenuButton } from "../ui/PopupMenu";
 import { ContactBehavior } from "./ContactBehavior";
@@ -68,7 +69,7 @@ export function ConnectionsPanel({ project, study, displayModel, modelBodies = [
           <MenuButton className="outline-action" label={`Choose the ${label.toLowerCase()}`} items={() => faces.map(({ id }) => ({ id, label: describe(id), run: () => onConnectionPairChange?.(withSide(connectionPair, side, id)) }))}>Choose</MenuButton>
         </div>
       ))}
-      <p className="field-note">Click the two faces on the part, or choose them here. They are connected with the second one.</p>
+      <p className="field-note">{inPointerWords("Click the two faces on the part, or choose them here. They are connected with the second one.")}</p>
       {problem && <p className="field-error" role="alert">{problem}</p>}
       {connected && <p className="field-note">These faces are already connected.</p>}
       {!thermal && <p className="field-note connection-method">Ties and contacts are held by very stiff springs between the faces, so a tiny gap or overlap remains. The two meshes do not have to match.</p>}

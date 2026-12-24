@@ -1,5 +1,6 @@
 import type { DisplayFace, Study, SupportComponent } from "@openfea/schema";
 import { boundaryDefinition } from "@openfea/study-core";
+import { inPointerWords } from "../hooks/useMediaQuery";
 import type { LoadDirectionChoice } from "../loadPreview";
 import type { DocumentActions } from "./documentActions";
 import { addEntryToStudy, addFacesToEntry, changeEntryType, entryOf, kindOfType, moveEntryToFace, quantityAtArrow, removeEntryFromStudy, setDisplacementComponent, setEntryParameters, setEntryQuantity, setHeldComponents, setLoadDirection, setOpposingFace, setPayloadMass, STEP_OF, toggleEntryFace, weighsItsMaterial, type EntryRef, type EntryType } from "./entryCommands";
@@ -55,7 +56,7 @@ export function createEntryActions(runtime: WorkspaceRuntime, documents: Pick<Do
         const needsObject = controls.includes("payload_object");
         if (needsObject ? !selection.payloadObject : actsOn === "face" && !faces.length) {
           store.update((current) => patchSlice(navigateToStep(current, step), "drafts", { nextType: type }));
-          return say(runtime, `Click ${needsObject ? "the body the part carries" : `the face the ${noun} acts on`}.`);
+          return say(runtime, inPointerWords(`Click ${needsObject ? "the body the part carries" : `the face the ${noun} acts on`}.`));
         }
         let id = "";
         documents.editBoundary(`Add ${kind}`, (study, { document: { displayModel } }) => {

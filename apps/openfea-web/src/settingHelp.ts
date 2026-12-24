@@ -167,7 +167,7 @@ export const SETTING_HELP: Record<SettingHelpId, SettingHelp> = {
   },
   supportPlacement: {
     title: "Support placement",
-    body: "Click the face to hold and choose what holds it, or choose that first and click the face after it. While the form of a support is open, a click with Ctrl or Cmd adds one more face or takes one off. In a heat study it is the face kept at a set temperature. A support acts on the whole face, not on the point you click.",
+    body: "Click the face to hold and choose what holds it, or choose that first and click the face after it. While the form of a support is open, the card of another face can add that face to it. In a heat study it is the face kept at a set temperature. A support acts on the whole face, not on the point you click.",
     visual: "support"
   },
   supportType: {

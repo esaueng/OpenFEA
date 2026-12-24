@@ -352,28 +352,6 @@
   width: 100%;
 }
 
-@media (pointer: coarse) {
-  .field :is(input:not([type="checkbox"], [type="radio"]), select),
-  .add-entry .outline-action,
-  .entry-faces .outline-action,
-  .add-entry-types button,
-  .editable-summary-trigger,
-  .named-faces .remove-glyph {
-    min-height: var(--control-h-touch);
-  }
-
-  .face-chips li,
-  .face-chips button {
-    min-width: var(--control-h-touch);
-    min-height: var(--control-h-touch);
-  }
-
-  /* It is about a mouse and a key. */
-  .entry-face-actions .field-note {
-    display: none;
-  }
-}
-
 .load-cases-line {
   display: flex;
   flex-wrap: wrap;

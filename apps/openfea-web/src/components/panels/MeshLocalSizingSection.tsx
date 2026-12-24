@@ -12,6 +12,7 @@ import {
   isValidLocalMeshSizeMm,
   upsertMeshLocalSizes
 } from "../../meshLocalSizing";
+import { inPointerWords } from "../../hooks/useMediaQuery";
 import { stepFaceLabelForUnits } from "../../stepFaceLabels";
 import { formatLength, type UnitSystem } from "../../unitDisplay";
 
@@ -99,7 +100,7 @@ export function MeshLocalSizingSection({ study, displayModel, selectedFace, unit
           <button className="secondary wide" type="button" disabled={disabled || !onChange || !meshPlan} onClick={() => refine(sizableFace)}>
             <Plus size={16} aria-hidden="true" />Finer mesh on {stepFaceLabelForUnits(sizableFace.label, sizableFace.area, unitSystem)}
           </button>
-        ) : <p className="panel-copy">Click a face on the part to give it a size of its own.</p>}
+        ) : <p className="panel-copy">{inPointerWords("Click a face on the part to give it a size of its own.")}</p>}
         {plan?.preflight.message && <p className="panel-warning" role="alert"><AlertTriangle size={16} />{plan.preflight.message}</p>}
         <Callout>If a face changes shape in a new version of the model, its local size is left out and listed as a warning.</Callout>
       </section>

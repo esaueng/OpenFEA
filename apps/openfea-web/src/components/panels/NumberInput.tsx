@@ -29,7 +29,8 @@ export function NumberInput({ text, onText, unit, unitSystem, integer, limits = 
         {...input}
         type="text"
         role="spinbutton"
-        inputMode={integer ? "numeric" : "decimal"}
+        // The digits of a phone have no letters for a unit.
+        inputMode={integer ? "numeric" : unit ? undefined : "decimal"}
         autoComplete="off"
         spellCheck={false}
         aria-valuemin={limits.lower?.value}

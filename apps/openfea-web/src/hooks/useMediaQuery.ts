@@ -6,7 +6,7 @@ export const COARSE_POINTER_QUERY = "(pointer: coarse)";
 export const ONE_COLUMN_QUERY = "(max-width: 980px)";
 /** Up to this width two compared pictures share one place. Matches compare.css. */
 export const ONE_PICTURE_QUERY = "(max-width: 640px)";
-/** A phone, upright or lying. Matches face-card.css and entry-box.css. */
+/** A phone, upright or lying. Matches face-card.css, entry-box.css and sheet-tables.css. */
 export const PHONE_QUERY = "(max-width: 640px), (max-width: 980px) and (max-height: 500px)";
 
 function mediaQueryList(query: string): MediaQueryList | null {
@@ -15,6 +15,9 @@ function mediaQueryList(query: string): MediaQueryList | null {
 }
 
 export const matchesMedia = (query: string): boolean => mediaQueryList(query)?.matches === true;
+
+/** A text that says what to click, for the pointer in hand: a finger taps. */
+export const inPointerWords = (text: string): string => (matchesMedia(COARSE_POINTER_QUERY) ? text.replace(/\bclick/gu, "tap").replace(/\bClick/gu, "Tap") : text);
 
 /** Live match state of a CSS media query; false where matchMedia is unavailable (SSR, tests). */
 export function useMediaQuery(query: string): boolean {
