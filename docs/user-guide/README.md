@@ -142,7 +142,7 @@ that the other analysis cannot use are not copied, and OpenFEA says so.
 | - | - | - | - |
 | Static stress | Static structural | Stress and deflection under steady loads | Supports or springs, loads, yield strength |
 | Buckling | Linear eigenvalue buckling | How many times larger the loads can grow before a slender part buckles | Supports, loads |
-| Vibration | Modal analysis | Natural frequencies and mode shapes | Density. Loads play no part |
+| Vibration | Modal analysis | Natural frequencies and vibration shapes | Density. Loads play no part |
 | Frequency response | Harmonic response | How strongly the part vibrates under a repeating load, at each frequency | Density, loads, a damping ratio |
 | Load over time | Transient dynamic | Motion and stress over time | Density, loads, a time range |
 | Heat | Steady-state thermal | Temperature and heat flow once the part has settled | Conductivity, and a fixed temperature or convection |
@@ -693,6 +693,13 @@ scaled from the result, so confirm it with a run.
 | Load over time | The saved moments, each value over time, with velocity and acceleration, and the largest force at the supports over all steps. A support that is moved from the first moment on has no largest one, because setting off at once takes a force without a limit. The force of the last moment is shown instead |
 | Heat | Temperature, heat flow, and how well heat in and heat out balance |
 
+Under **Goal** and **Can it be trusted?** the panel has the other **Figures** of
+the run, such as the highest stress and the force at the supports, then
+**Yielding** or the **Heat balance** where they apply. A figure that a goal has,
+or the table under the part, is not repeated there. With nothing asked, those in
+the answer strip are left out too. **Run details** says how the run was solved and
+which strength the safety factor is measured against.
+
 If a run with contact cannot carry the full load, the result is the last state
 that was in balance. The panel says how much of the load that is.
 
@@ -913,11 +920,21 @@ run.
     results are no longer stored has no values. While nothing is asked, the
     figures show the case you have open, and the table names the one with the
     lowest safety factor.
-  - The pages after it hold the results, how the part is held and loaded, part
+  - The results follow with the figures of the panel and the curve and table that
+    the analysis has under the part, in the same words: the buckling shapes, the
+    natural frequencies with the mass they move, the movement at each frequency,
+    the contacts, the load steps or the heat balance. What you asked is a dashed
+    line in a curve. Of a load over time, two curves have the largest movement
+    and the highest stress of every saved moment, or the lowest safety factor
+    where you asked for one, each with its worst moment marked. The moments are
+    not listed: take them from the table or the CSV. Load steps are listed
+    from the last one before anything yields.
+  - The pages after that hold how the part is held and loaded, part
     and material, the checks with finer meshes of all load cases in one table,
     **Can it be trusted?** as in the panel, and how it was computed.
   - The figures show the whole part, even while **Section** cuts it open on
-    screen. For natural frequencies and buckling they show the lowest mode.
+    screen. For natural frequencies and buckling there is one, of the shape that
+    decides, or of the lowest while nothing is asked.
     Printed in black and white, high and low values look alike, so go by the
     numbers beside the marks.
   - No report is made of an estimate, a preview or a result that no longer
@@ -926,7 +943,7 @@ run.
 - **Offline HTML** is one file with the solved surface and its values that a
   colleague can open without OpenFEA.
 - **CSV and VTU** hold the raw values of the state you are looking at (one case,
-  frame or mode), with units, coordinate system and origin. VTU opens in
+  moment or shape), with units, coordinate system and origin. VTU opens in
   ParaView; its displacement vectors are in the unit of the points, so **Warp By
   Vector** with a factor of 1 is the true shape. Values that exist only on the surface are `NaN` inside the part. A
   file that would need more than 128 MB of memory is refused, not shortened.
