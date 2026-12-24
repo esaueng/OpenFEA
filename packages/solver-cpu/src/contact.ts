@@ -292,6 +292,7 @@ export class ContactForces {
       ...(pair.friction ? { frictionForce: [0, 0, 0], slidingFraction: 0 } : {})
     }));
     const contactPressure = new Float64Array(this.nodeCount);
+    const meanPressure = this.meanPressure();
     for (let point = 0; point < points.count; point += 1) {
       const offset = point * 3;
       const result = results[points.pair[point]];
@@ -309,18 +310,41 @@ export class ContactForces {
       }
       if (pressure > 0) {
         result.areaInContact += area;
-        result.maximumPressure = Math.max(result.maximumPressure, pressure);
+        result.maximumPressure = Math.max(result.maximumPressure, meanPressure[point]);
         result.maximumPenetration = Math.max(result.maximumPenetration, -gap);
         if (result.slidingFraction !== undefined && this.sliding[point]) result.slidingFraction += area;
       }
-      contactPressure[points.owner[point]] = Math.max(contactPressure[points.owner[point]], pressure);
+      contactPressure[points.owner[point]] = Math.max(contactPressure[points.owner[point]], meanPressure[point]);
     }
     for (const result of results) {
       if (result.slidingFraction !== undefined && result.areaInContact > 0) result.slidingFraction /= result.areaInContact;
     }
-    for (const { node, point, share } of points.targetPressure) contactPressure[node] += share * this.pressure[point];
+    for (const { node, point, share } of points.targetPressure) contactPressure[node] += share * meanPressure[point];
     for (const { node, ends } of points.midsides) contactPressure[node] = (contactPressure[ends[0]] + contactPressure[ends[1]]) / 2;
     return { pairs: results, nodalPressure: contactPressure };
+  }
+
+  /**
+   * Pressure at each constraint. Where the rim of the target cuts off more than half of its surroundings,
+   * a small force on a sliver would pass for a high pressure, so the constraints around it fill that half up.
+   */
+  private meanPressure(): Float64Array {
+    const { pair, owner, nodes, area, coverage } = this.points;
+    const pointAt = this.pairs.map(() => new Map<number, number>());
+    owner.forEach((node, point) => pointAt[pair[point]].set(node, point));
+    return this.pressure.map((pressure, point) => {
+      const own = Math.min(1, 2 * coverage[point]);
+      if (own === 1) return pressure;
+      let force = 0;
+      let total = 0;
+      for (const node of nodes[point]) {
+        const near = pointAt[pair[point]].get(node);
+        if (near === undefined) continue;
+        force += area[near] * this.pressure[near];
+        total += area[near];
+      }
+      return own * pressure + (1 - own) * (force / total);
+    });
   }
 }
 

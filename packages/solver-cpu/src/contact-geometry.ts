@@ -35,6 +35,8 @@ export type ContactPoints = {
   normal: Float64Array;
   /** Share of the surface that belongs to the constraint. */
   area: Float64Array;
+  /** How much of the surface around the owner faces the target, 0 to 1. */
+  coverage: Float64Array;
   gap: Float64Array;
   facetSize: Float64Array;
   /** How far the curved facets stray from the true surface. */
@@ -49,7 +51,7 @@ export type ContactPoints = {
   uncoveredNodes: number;
 };
 
-type Constraint = { pair: number; owner: number; area: number; gap: number; size: number; stray: number; normal: Vec3; weights: Map<number, number> };
+type Constraint = { pair: number; owner: number; area: number; surroundings: number; gap: number; size: number; stray: number; normal: Vec3; weights: Map<number, number> };
 
 type Facet = Triangle & { nodes: number[]; normal: Vec3; size: number; stray: number };
 
@@ -101,6 +103,8 @@ export function findContactPoints(model: NormalizedOpenFEAModel, pairs: ContactP
     const constraintOf = new Map<number, number>();
     const shares = new Map<number, Map<number, number>>();
     targetShares.push(shares);
+    const surroundings = new Map<number, number>();
+    for (const { nodes, size } of source) for (const node of nodes.slice(0, 3)) addTo(surroundings, node, size ** 2 / 3);
     for (const { nodes } of [...source, ...target]) {
       for (let side = 3; side < nodes.length; side += 1) midsides.set(nodes[side], [nodes[side - 3], nodes[(side - 2) % 3]]);
     }
@@ -126,7 +130,7 @@ export function findContactPoints(model: NormalizedOpenFEAModel, pairs: ContactP
             let index = constraintOf.get(owner);
             if (index === undefined) {
               constraintOf.set(owner, (index = constraints.length));
-              constraints.push({ pair: pairIndex, owner, area: 0, gap: 0, size: 0, stray: 0, normal: [0, 0, 0], weights: new Map() });
+              constraints.push({ pair: pairIndex, owner, area: 0, surroundings: surroundings.get(owner)!, gap: 0, size: 0, stray: 0, normal: [0, 0, 0], weights: new Map() });
             }
             const constraint = constraints[index];
             constraint.area += share;
@@ -174,6 +178,7 @@ export function findContactPoints(model: NormalizedOpenFEAModel, pairs: ContactP
       weights: used.map((constraint) => Float64Array.from(constraint.weights.values(), (weight) => weight / constraint.area)),
       normal: Float64Array.from(used.flatMap((constraint) => unit(constraint.normal))),
       area: Float64Array.from(used, (constraint) => constraint.area),
+      coverage: Float64Array.from(used, (constraint) => Math.min(1, constraint.area / constraint.surroundings)),
       gap: Float64Array.from(used, (constraint) => constraint.gap / constraint.area),
       facetSize: Float64Array.from(used, (constraint) => constraint.size / constraint.area),
       stray: Float64Array.from(used, (constraint) => constraint.stray / constraint.area),

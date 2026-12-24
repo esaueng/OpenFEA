@@ -165,6 +165,26 @@ describe("contact that can separate", () => {
     expect(failed.ok ? "solved" : failed.error.message).toMatch(/holds? (every part|it)/);
   });
 
+  test("does not take the force on a sliver at the rim for a high pressure", () => {
+    const highest = (size: number) => {
+      const model = assembly([
+        { prefix: "base.", offset: [0, 0, 0], model: barModel({ size: [20, 12, 12], cells: [2, 6, 6] }) },
+        { prefix: "top.", offset: [20, 0, 0], model: barModel({ size: [20, size, size], cells: [2, 3, 3] }) }
+      ]);
+      const { result, diagnostics } = solved(push({
+        ...model,
+        boundaryConditions: [{ name: "clamp", type: "fixed", nodeSet: "base.leftNodes", components: ["x", "y", "z"] }],
+        meshConnections: [{ type: "contact", source: "top.left", target: "base.right", separation: true }]
+      }, [-10_000, 0, 0]));
+      const { maximumPressure, force } = diagnostics.nonlinear.contact!.pairs[0];
+      expect(force[0]).toBeCloseTo(-10_000, 0);
+      expect(Math.max(...result.contactPressure!)).toBeCloseTo(maximumPressure, 6);
+      return maximumPressure;
+    };
+    // The rim of the smaller block ends right behind a row of nodes of the larger one.
+    expect(highest(10.06) / highest(10)).toBeLessThan(1.5);
+  });
+
   test("matches Hertz pressure under a crowned punch", () => {
     // Plane strain, half of the width by symmetry at y = 0.
     const [radius, force, poissonRatio] = [100, 400, 0.3];
