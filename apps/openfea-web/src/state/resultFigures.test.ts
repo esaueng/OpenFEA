@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { StructuralResultSummary, Study } from "@openfea/schema";
 import { nonlinearSummary } from "../newAnalysisFixtures";
-import { askRun, setupOf, summaryOf, type AskedRun } from "./analysisAnswers.testSupport";
+import { askRun, setupOf, summaryOf, type AskedRun, type Changeable } from "./analysisAnswers.testSupport";
 import { answerFor } from "./answer";
 import { wholePartText } from "./answerRule";
 import { goalLinesOf } from "./answerWords";
@@ -104,12 +104,34 @@ test("heat says which way it goes, and what the air takes has its own rows", () 
   expect(heatOf({ reactionHeat: 3, solveRecord: undefined })).toEqual(["Heat in at fixed temperatures: 3 W", expect.stringMatching(/^Heat balance error: /)]);
 });
 
-test("a part that only moved faces drive has no figure for forces that cancel out", () => {
+describe("the force at the supports of a part that only moved faces drive", () => {
+  const NOTE = "No force from outside acts on the part, so the forces at its supports cancel out and no sum of them is shown.";
   const constraints = [{ id: "moved", type: "prescribed_displacement", selectionRef: "f", parameters: { value: 0.5, direction: [0, 0, 1] }, status: "complete" }];
-  const [figures] = figuresOf({ run: "yieldFine", study: (study) => ({ ...study, loads: [], constraints: [...study.constraints, ...constraints] }) as Study }).all;
-  expect(figures!.rows.map(({ label }) => label).join()).not.toMatch(/supports|reaction/i);
-  expect(figures!.note).toBe("Only moved faces load the part, so the forces at its supports cancel out and no sum of them is shown.");
-  expect(figuresOf({ run: "yieldFine" }).all[0]!.rows.map(({ label }) => label).join()).toMatch(/supports|reaction/i);
+  const moved = (study: Study) => ({ ...study, loads: [], constraints: [...study.constraints, ...constraints] }) as Study;
+  /** What the solver gives for it. */
+  const cancelled = (summary: Changeable) => { delete summary.loadSummary; summary.reactionForce = 1.2e-9; };
+  const shown = (asked: AskedRun) => {
+    const { rows, note } = figuresOf(asked).all[0]!;
+    return [rows.some(({ label }) => /at the supports/.test(label)), note];
+  };
+
+  test("is no figure, because it cancels out", () => {
+    expect(shown({ run: "yieldFine", study: moved, change: cancelled })).toEqual([false, NOTE]);
+    expect(shown({ run: "yieldFine" })).toEqual([true, undefined]);
+  });
+
+  test("goes by what was solved once the study has changed", () => {
+    const result = { outdatedBy: "Load removed." };
+    const withLoad = (summary: Changeable) => { summary.loadSummary = { appliedLoadMagnitude: 3000 }; summary.reactionForce = 3000; };
+    // An envelope and earlier versions do not have the load.
+    const withoutRecord = (summary: Changeable) => { delete summary.loadSummary; summary.reactionForce = 3000; };
+    expect([withLoad, withoutRecord].map((change) => shown({ run: "yieldFine", study: moved, change, result }))).toEqual([[true, undefined], [true, undefined]]);
+    expect(shown({ run: "yieldFine", change: cancelled, result })).toEqual([false, NOTE]);
+  });
+
+  test("is one over time, where the part speeds up", () => {
+    expect(shown({ run: "dynamic5", study: moved })).toEqual([true, undefined]);
+  });
 });
 
 test("a load capacity needs units, and names what grows", () => {

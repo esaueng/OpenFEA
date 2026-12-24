@@ -2,7 +2,7 @@ import { classifyResultProvenance, isBucklingResultSummary, isModalResultSummary
 import type { DisplayModel, ResultSummary, RunHistoryRecord, RunVariantRef, Study } from "@openfea/schema";
 import { solvedLoadCaseId } from "../meshConvergence";
 import { analyzeConvergence, analyzeRegionStress, formatPercent, type ConvergenceAnalysis } from "../meshConvergenceAnalysis";
-import { carriedShare, givesWayAt, restBehindPeak, yieldsAnywhere } from "../resultAssessment";
+import { carriedShare, formatPlasticStrain, givesWayAt, restBehindPeak, yieldsAnywhere } from "../resultAssessment";
 import { resultTierChip } from "../resultProvenance";
 import { isMovementRelative } from "../resultHeadlineLabels";
 import { hasLetGo, isUnreal, definitionOf, factorLabel, figureChange, figureForUnits, JUDGED_FIGURES as STRESSES, runFigures, SAME_WITHIN, strengthText, type RunFigure, type RunFigureId } from "../runHistory";
@@ -134,6 +134,16 @@ const WORDS: Record<RunFigureId, FigureWords> = {
 /** The figure that a picture is about, or none. */
 export const figureOfMode = ({ figures }: ComparedCase, mode: ResultMode) => figures.find(({ id }) => WORDS[id as RunFigureId]?.mode === mode);
 
+/** Where nothing but a strain is asked, the stress is judged by the goal a study starts with. */
+function withoutStrainGoal(study: Study): Study {
+  if (study.type !== "static_stress" || study.goal?.maxPlasticStrain === undefined) return study;
+  const { maxPlasticStrain: _strain, ...others } = study.goal;
+  return { ...study, goal: Object.keys(others).length ? others : undefined };
+}
+
+/** A run in which nothing yields has the stress of an elastic one, whatever strain is allowed. */
+const isJudgedByRule = (study: Study, summary: ResultSummary, variants: ReadonlyArray<{ summary?: ResultSummary }>) => judgedByRule(withoutStrainGoal(study), { data: { summary, variants } });
+
 /** Prepares a run from what is kept of it. `cases` are as they were solved. */
 export function comparedRun({ runId, name, cases, judging, record, setup = record }: {
   runId: string;
@@ -149,7 +159,7 @@ export function comparedRun({ runId, name, cases, judging, record, setup = recor
   const variants = cases.flatMap(({ kind, ...item }) => (kind ? [{ ...item, kind, fields: [] }] : []));
   const { summary: worst } = envelope ?? cases[0]!;
   // Yielding is judged by another rule, which leaves no stress out.
-  const answer = judgedByRule(study, { data: { summary: worst, variants } }) ? null : answerFor({ project, study, displayModel, result: { summary: worst, variants, outdatedBy: null } });
+  const answer = isJudgedByRule(study, worst, variants) ? null : answerFor({ project, study: withoutStrainGoal(study), displayModel, result: { summary: worst, variants, outdatedBy: null } });
   return {
     runId,
     name,
@@ -199,7 +209,7 @@ function decidingCase<Case extends Pick<ComparedCase, "id" | "kind">>(cases: rea
 
 /** Whether its highest stress and lowest factor count a corner or support edge that the answer of the other analyses leaves out. */
 export const countsOpenPlaces = ({ judging, cases }: ComparedRun, { summary }: ComparedCase): boolean =>
-  judging !== undefined && summary !== undefined && isStructuralResultSummary(summary) && judgedByRule(judging.study, { data: { summary, variants: cases } }) && restBehindPeak(summary) !== undefined;
+  judging !== undefined && summary !== undefined && isStructuralResultSummary(summary) && isJudgedByRule(judging.study, summary, cases) && restBehindPeak(summary) !== undefined;
 
 /** A load case is stored in another way once a load in it has a factor, but keeps its id. */
 const columnIdOf = ({ id, caseId, combinationId }: ComparedCase) => caseId ?? combinationId ?? id;
@@ -361,7 +371,7 @@ function doubts(sides: Sides, gaveWayAt: string | undefined, unitSystem: UnitSys
     const { project, study, displayModel } = judging;
     const summaries = (solved.kind === "envelope" ? cases.filter(({ kind }) => kind !== "envelope") : [solved]).flatMap(({ summary }) => summary ?? []);
     return [...new Set(summaries.flatMap((summary) => {
-      const own = judgedByRule(study, { data: { summary, variants: cases } }) ? null : answerFor({ project, study, displayModel, result: { summary, variants: [], outdatedBy: null } });
+      const own = isJudgedByRule(study, summary, cases) ? null : answerFor({ project, study, displayModel, result: { summary, variants: [], outdatedBy: null } });
       const { lines } = assessResultQuality({ summary, study, displayModel, unitSystem });
       const isSweepTooShort = ({ id, status }: QualityLine) => id === "peak_in_sweep" && status !== "pass";
       return [
@@ -475,10 +485,11 @@ function goalLimit(sides: Sides, unitSystem: UnitSystem): ComparisonLimit[] {
 }
 
 function goalText(study: Study, unitSystem: UnitSystem): string {
-  const { safetyFactor, maxDisplacementMm } = goalOf(study);
+  const { safetyFactor, maxDisplacementMm, maxPlasticStrain } = goalOf(study);
   return [
     ...(safetyFactor === undefined ? [] : [`a safety factor of ${formatResultNumber(safetyFactor)}`]),
-    ...(maxDisplacementMm === undefined ? [] : [`at most ${formatLength(maxDisplacementMm, "mm", unitSystem)} of movement`])
+    ...(maxDisplacementMm === undefined ? [] : [`at most ${formatLength(maxDisplacementMm, "mm", unitSystem)} of movement`]),
+    ...(maxPlasticStrain === undefined ? [] : [`at most ${formatPlasticStrain(maxPlasticStrain)} of permanent strain`])
   ].join(" and ") || "nothing";
 }
 

@@ -1,6 +1,5 @@
 import type { DisplayModel, Project, Study } from "@openfea/schema";
 import { resolveMaterial } from "@openfea/materials";
-import { solvedColumns } from "@openfea/study-core";
 import { convergenceRecordForCase } from "../meshConvergence";
 import { formatSolveTimeRange, solveTimeEstimateForStudy } from "../lib/runTimeEstimate";
 import { dimensionValuesForDisplayModel, sizeLabel, unusualSizeWarning } from "../modelDimensions";
@@ -12,6 +11,7 @@ import { isAnalysisAnswer, type StudyAnswer } from "./answerRule";
 import type { Gap } from "./gaps";
 import { goalOf, goalText, isStartingGoal } from "./goals";
 import { USUAL_MATERIALS } from "./materialCommands";
+import { checkableCases } from "./meshCheck";
 import { studyById } from "./projectDocument";
 import type { ResultSession } from "./resultSession";
 import type { ImportState, MeshState, RunState, SetupState, StudyFailure, WorkspaceState } from "./workspaceState";
@@ -145,7 +145,7 @@ function workInProgress({ project, study, displayModel, run, mesh }: StripInput)
 /** Which load case is checked, and how many the check leaves open. */
 function checkedCaseText(project: Project, displayModel: DisplayModel, { studyId, caseId }: NonNullable<MeshState["convergence"]>): string {
   const study = studyById(project, studyId);
-  const columns = study?.type === "static_stress" ? solvedColumns(study) : [];
+  const columns = study?.type === "static_stress" ? checkableCases(study) : [];
   const checked = columns.length > 1 ? columns.find(({ id }) => id === caseId) : undefined;
   const open = checked && study?.type === "static_stress" ? columns.filter(({ id }) => id !== caseId && !convergenceRecordForCase({ project, study, caseId: id, displayModel })?.current).length : 0;
   return [

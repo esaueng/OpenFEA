@@ -99,8 +99,18 @@ export function reactionIsAppliedLoad({ reactionForce, loadSummary, transient, f
   return applied !== undefined && !transient && !frequencyResponse && Math.abs(reactionForce - applied) <= applied * SAME_DIRECTION_TOLERANCE;
 }
 
-/** Only the movement of faces drives the part, so the forces at all its supports, the moved ones included, add up to nothing. */
-export const supportForcesCancel = (study: Study) => !study.loads.length && drivenByImposedMotion(study);
+/** What the solver leaves of forces that cancel, in the unit of the reaction. */
+const CANCELLED_FORCE = 1e-6;
+
+/**
+ * Whether no force but those of the supports, the moved ones included, acts on the part, so that they add up to
+ * nothing. The study does not say what an outdated result was solved with, so there the result has to.
+ */
+export function supportForcesCancel(study: Study, { loadSummary, transient, reactionForce }: Pick<StructuralResultSummary, "loadSummary" | "transient" | "reactionForce">, isOutdated: boolean): boolean {
+  // A part that speeds up needs a force.
+  if (transient || loadSummary?.appliedLoadMagnitude !== undefined) return false;
+  return isOutdated ? reactionForce < CANCELLED_FORCE : !study.loads.length && drivenByImposedMotion(study);
+}
 
 export const AWAY_FROM_OPEN_PLACES = "away from sharp corners and the edges of supports";
 

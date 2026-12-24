@@ -115,7 +115,7 @@ function structuralFigures({ study, answer, safetyFactorBasis = YIELD_SAFETY_FAC
   // The answer leaves some places out, the highest and lowest values do not.
   const wholePart = wholePartText(answer, summary);
   const labels = structuralHeadlineLabels(summary, safetyFactorBasis.shortLabel, variantKind);
-  const supportsCancel = supportForcesCancel(study);
+  const supportsCancel = supportForcesCancel(study, summary, answer?.kind === "outdated");
   const parts: FigurePart[] = [{
     title: "Figures",
     rows: [
@@ -126,7 +126,7 @@ function structuralFigures({ study, answer, safetyFactorBasis = YIELD_SAFETY_FAC
       ...(yieldsAnywhere(summary) ? [] : [{ label: `${labels.safetyFactor}${wholePart}`, value: formatResultNumber(summary.safetyFactor > 0 ? summary.safetyFactor : undefined), goal: "safetyFactor" as const, isInCases: !wholePart }]),
       ...(supportsCancel ? [] : [{ label: labels.reactionForce, value: formatResultMetric(headlineReaction(summary), summary.reactionForceUnits) }])
     ],
-    ...(supportsCancel ? { note: "Only moved faces load the part, so the forces at its supports cancel out and no sum of them is shown." } : {})
+    ...(supportsCancel ? { note: "No force from outside acts on the part, so the forces at its supports cancel out and no sum of them is shown." } : {})
   }];
   if (nonlinear?.plasticity) {
     const { maxPlasticStrain, yieldedElements, elementCount } = nonlinear.plasticity;

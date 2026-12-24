@@ -369,6 +369,16 @@ describe("yielding", () => {
     expect(compareRuns({ run: run(1), caseId: run(1).cases[0]!.id }, { run: comparedRunOfRecord("Run 2", "static_stress", record), caseId: "" }, "SI").refused).toBe("Run 2 gave way before the whole load, so it has no figures to compare.");
   });
 
+  test("a run in which nothing yields keeps its judged stress when a permanent strain is asked", () => {
+    // The edge misses the usual safety factor of 2, so its stress is left out.
+    const stress = { rest: 60, held_edge: 200 };
+    const summary = structural({ stress, summary: { nonlinear: { loadFraction: 1, plasticity: { yieldedElements: 0, maxPlasticStrain: 0 } } as never } });
+    const asksStrain = { ...study, goal: { maxPlasticStrain: 0.01 } } as Study;
+    const comparison = compare(run(1, structural({ stress })), run(2, summary, { study: asksStrain }));
+    expect(comparison.quantities.map(({ label, left, right }) => [label, left, right])[0]).toEqual(["Highest stress, judged", "60 MPa", "60 MPa"]);
+    expect(texts(comparison)).toContain("They answer different goals: Run 1 asks for a safety factor of 2, Run 2 for at most 1% of permanent strain.");
+  });
+
   test("a part that yields and holds is compared without a factor against yield, and with no stress left out", () => {
     const comparison = compare(run(1, yields(1)), run(2, yields(1)));
     expect(comparison.refused).toBeUndefined();

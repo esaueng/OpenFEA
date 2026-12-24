@@ -162,7 +162,7 @@ export function caseResultsFor({ project, study, displayModel, data, outdatedBy,
       quantity: { resultMode: "displacement" },
       figures: figures(({ summary }) => ({ text: goalText("movement", movementMm(summary)), goal: "movement", place: {} }))
     },
-    ...(supportForcesCancel(study) ? [] : [{
+    ...(solved.every(({ summary }) => supportForcesCancel(study, summary, outdatedBy !== null)) ? [] : [{
       id: "reaction" as const,
       label: labels.reaction,
       note: forceForUnits(0, reactionForceUnits, unitSystem).units,

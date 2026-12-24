@@ -36,9 +36,11 @@ const rungsOf = ({ withCorner = true } = {}): MeshConvergenceRung[] => MESHES.ma
   ...(withCorner ? { regions: regionsOf(values) } : {})
 }));
 
-async function show({ record, variants = false, solved = true, withCorner = true, knowsRest = true, unitSystem = "SI" }: { record?: Partial<MeshConvergenceRecord>; /** Two load cases, their sum with more stress, and the envelope. */ variants?: boolean; solved?: boolean; withCorner?: boolean; /** Whether the mesh of the run is fine enough to tell the rest from the corner. */ knowsRest?: boolean; unitSystem?: UnitSystem } = {}) {
+async function show({ record, variants = false, solved = true, withCorner = true, knowsRest = true, isMoved = false, unitSystem = "SI" }: { record?: Partial<MeshConvergenceRecord>; /** Two load cases, their sum with more stress, and the envelope. */ variants?: boolean; solved?: boolean; withCorner?: boolean; /** Whether the mesh of the run is fine enough to tell the rest from the corner. */ knowsRest?: boolean; /** A moved face in the place of the loads. */ isMoved?: boolean; unitSystem?: UnitSystem } = {}) {
   const sample = await sampleProject();
-  const { loadCases: [first] = [], ...rest } = sample.study as StaticStudy;
+  const { loadCases: [loaded] = [], ...others } = sample.study as StaticStudy;
+  const first = isMoved ? { ...loaded!, loadIds: [] } : loaded;
+  const rest = isMoved ? { ...others, loads: [], constraints: [...others.constraints, { ...others.constraints[0]!, id: "moved", type: "prescribed_displacement" as const, parameters: { value: 0.5, component: "z" } }] } : others;
   const study: StaticStudy = {
     ...rest,
     loadCases: [first!, ...(variants ? [{ ...first!, id: "side", name: "Side", loadIds: ["side"] }] : [])],
@@ -375,6 +377,14 @@ describe("the check itself", () => {
     cleanup();
     await show({ record: { importedFromFile: true } });
     expect(text()).toContain("This mesh check came with a project file. Run it again to confirm it.");
+  });
+
+  test("shows and repeats the check of a part that only a moved face drives", async () => {
+    const { runConvergence, caseId } = await show({ record: {}, isMoved: true });
+    expect(within(table("Meshes of the check")).getAllByRole("row")).toHaveLength(4);
+    expect(text()).not.toMatch(/No check yet|Switch a load case on/);
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    expect(runConvergence).toHaveBeenCalledWith(caseId, undefined);
   });
 
   test("works before the first run, too", async () => {
