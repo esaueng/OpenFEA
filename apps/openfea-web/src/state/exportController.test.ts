@@ -54,6 +54,13 @@ describe("exports", () => {
     expect(services.prepareBlobSaveToDisk).not.toHaveBeenCalled();
   });
 
+  test("values without the mesh they belong to, which a project file does not keep, take a new run", async () => {
+    const { store, exports, services } = await workspace();
+    await exports.exportData("csv");
+    expect(store.getState().exports.data.error).toBe("The mesh of this result is not here, because a project file does not keep it. Run the simulation again, then download the values.");
+    expect(services.prepareBlobSaveToDisk).not.toHaveBeenCalled();
+  });
+
   test("a PNG is the viewer's own picture under a name that says what it shows", async () => {
     const { store, exports, saved } = await workspace();
     exports.registerViewerCapture(async () => PNG);

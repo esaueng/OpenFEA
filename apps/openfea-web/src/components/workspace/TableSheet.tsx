@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type RefObject } from "react";
 import { X } from "lucide-react";
 import { isModeShapeResultSummary, isStructuralResultSummary, isThermalResultSummary, type Study } from "@openfea/schema";
 import { loadColumns } from "@openfea/study-core";
@@ -9,11 +9,18 @@ import { COMPARISON_TAB, openTable, sheetTabsFor } from "../../state/sheetTabs";
 import { shallowEqual } from "../../state/store";
 import { useWorkspace, useWorkspaceState, type Workspace } from "../../state/workspace";
 import { isSolverRunning, type SheetTab, type WorkspaceState } from "../../state/workspaceState";
+import { lazyPart } from "../LazyPart";
 import { OpenEditsContext } from "../panels/useOpenEdit";
-import { SheetEdge } from "./SheetEdge";
+import { SheetEdge, useTypedFieldInSight } from "./SheetEdge";
 import "../../styles/sheet.css";
 
-const SheetContents = lazy(() => import("../sheet/SheetContents").then((module) => ({ default: module.SheetContents })));
+const loadSheetContents = () => import("../sheet/SheetContents").then((module) => module.SheetContents);
+const SheetContents = lazyPart(loadSheetContents, (retry) => (
+  <div className="sheet-empty" role="alert">
+    <p>This table could not be loaded. The part and its results are still here.</p>
+    <button className="secondary" type="button" onClick={retry}>Try again</button>
+  </div>
+));
 
 const MIN_HEIGHT = 180;
 const STARTING_HEIGHT = 320;
@@ -120,6 +127,9 @@ export function TableSheet({ study, onPhone = false }: { study: Study | null; on
   useEffect(() => {
     if (openId && isChosen && !document.activeElement?.closest(".sheet-tabs, .sheet, .phone-bar")) ref.current?.focus();
   }, [openId, isChosen]);
+  // A run can open a table by itself, so its file is asked for ahead.
+  const isRunning = useWorkspaceState(isSolverRunning);
+  useEffect(() => { if (isRunning) void loadSheetContents().catch(() => undefined); }, [isRunning]);
   const sheetEdits = useMemo((): typeof edits => ({ ...edits, register: (edit) => edits.register({ ...edit, inSheet: true }) }), [edits]);
   if (!tab) return null;
   return (
@@ -132,7 +142,7 @@ export function TableSheet({ study, onPhone = false }: { study: Study | null; on
       ) : tab === COMPARISON_TAB ? null : <SheetTabs tabs={sheetTabsFor(study, false)} openTab={tab.id} staysOpen />}
       <div className="sheet-body">
         <OpenEditsContext value={sheetEdits}>
-          <Suspense fallback={null}><SheetContents tab={tab.id} study={study} /></Suspense>
+          <SheetContents tab={tab.id} study={study} />
         </OpenEditsContext>
       </div>
     </section>
@@ -157,6 +167,7 @@ function useHeights(sheet: RefObject<HTMLElement | null>): { own: number; most: 
 /** `wanted` is null while the sheet is as high as what is in it. */
 function WideSheetEdge({ sheet, wanted }: { sheet: RefObject<HTMLElement | null>; wanted: number | null }) {
   const { own, most } = useHeights(sheet);
+  useTypedFieldInSight();
   return <SheetEdge height={Math.min(wanted ?? own, most)} min={MIN_HEIGHT} max={most} label="Height of the table" />;
 }
 

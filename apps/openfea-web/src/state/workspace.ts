@@ -70,7 +70,7 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
         // The older one first, so that it is also the first to go when room is needed.
         if (replaced) await keepReplacedCopy(replaced, before.document, run.study.id, document, services.getRunVariant).catch(() => undefined);
         await keepRunCopy(run, document, services.getRunVariant);
-      }).catch(() => undefined);
+      }).catch(() => undefined).then(() => store.update((state) => ({ ...state, copiesWritten: state.copiesWritten + 1 })));
     }
   });
   const meshes = createMeshController(runtime, services);

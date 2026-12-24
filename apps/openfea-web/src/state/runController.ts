@@ -91,6 +91,7 @@ export function createRunController(runtime: WorkspaceRuntime, services: RunServ
       playback: { ...current.playback, playing: false },
       // Dismissing the notice for an earlier run was not about this one.
       notices: { ...current.notices, failed: null },
+      answerRule: { ...current.answerRule, failed: false },
       run: { ...IDLE_RUN, active: { studyId: study.id, runId: null }, phase: "The run is starting." }
     }, "The run is starting."), runSetupMessage(study)));
 

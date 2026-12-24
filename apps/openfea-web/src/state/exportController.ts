@@ -7,7 +7,7 @@ import { pngDataUrlToBlob, suggestedComparisonPngFilename, suggestedResultPngFil
 import type { SelectedResultExportFormat, SelectedResultExportInput, SelectedResultState } from "../report/selectedResultExport";
 import { resultTierChip } from "../resultProvenance";
 import { rebaseSafetyFactorFields, rebaseSafetyFactorSummary } from "../safetyFactorBasis";
-import { buildOpenFeaCoreModelForStudy } from "@openfea/core-adapter";
+import { buildOpenFeaCoreModelForStudy, hasActualCoreVolumeMesh, isComplexGeometry } from "@openfea/core-adapter";
 import type { ResultMark, ViewMode } from "../workspaceViewTypes";
 import { resultStatement } from "./answerStrip";
 import type { PlaybackController } from "./playbackController";
@@ -78,7 +78,7 @@ export function createExportController(runtime: WorkspaceRuntime, services: Expo
       return null;
     }
     if (select.awaitsRule(state)) {
-      patchExport(kind, { error: "The answer of this result is not there yet. Try again in a moment." });
+      patchExport(kind, { error: state.answerRule.failed ? "The answer could not be loaded. Reload the page to try again. The results are kept." : "The answer of this result is not there yet. Try again in a moment." });
       return null;
     }
     if (kind !== "report" && select.figuresAreUnreal(state)) {
@@ -250,6 +250,10 @@ export function createExportController(runtime: WorkspaceRuntime, services: Expo
       if (!shown) return;
       const { surfaceMesh } = shown.data;
       if (!surfaceMesh) return patchExport("data", { error: missingMessage });
+      // Making the mesh anew would only make the result outdated.
+      if (isComplexGeometry(shown.displayModel, shown.study) && !hasActualCoreVolumeMesh(shown.study, shown.displayModel)) {
+        return patchExport("data", { error: "The mesh of this result is not here, because a project file does not keep it. Run the simulation again, then download the values." });
+      }
       const state = store.getState();
       await runExport("data", format, null, `The ${format.toUpperCase()} file could not be made.`, async () => {
         const variant = shown.data.variantRefs.find((reference) => reference.id === shown.data.activeVariantId);

@@ -257,6 +257,8 @@ export interface WorkspaceState {
   run: RunState;
   /** Judges every analysis but the plain static one; null until it is loaded. */
   answerRule: { judge: AnswerRule | null; failed: boolean };
+  /** Rises when the copies that a run leaves are written, for what reads them. */
+  copiesWritten: number;
   mesh: MeshState;
   setup: SetupState;
   exports: ExportState;
@@ -344,6 +346,7 @@ export function initialWorkspaceState(seed: WorkspaceSeed = {}): WorkspaceState 
     storage: slice({ preference: null, recoveryNeeded: false, backupBusy: false, saveFailed: false }, seed.storage),
     preferences: slice({ themeMode: "dark", singleKeyShortcuts: true, outlineDocked: true }, seed.preferences),
     sheet: slice({ tab: null, height: null, isChosen: false }, seed.sheet),
+    copiesWritten: 0,
     comparison: null,
     popover: null
   };

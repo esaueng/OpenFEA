@@ -64,9 +64,9 @@ function RunsOfStudy({ study }: { study: Study }) {
   );
 }
 
-/** What the figures of the runs are judged by. A name that is typed is none of it. */
-function runsReadFrom({ document: { project, displayModel }, results }: WorkspaceState, studyId: string) {
+/** What the figures of the runs are judged by, and their pictures. A name that is typed is none of it. */
+function runsReadFrom({ document: { project, displayModel }, results, copiesWritten }: WorkspaceState, studyId: string) {
   const { runHistory, convergenceRecords, customMaterials, unitSystem, studies } = project!;
   const { name: _name, runs: _runs, ...setup } = studies.find(({ id }) => id === studyId) ?? {} as Study;
-  return { ...setup, runHistory, convergenceRecords, customMaterials, unitSystem, displayModel, session: results[studyId] };
+  return { ...setup, runHistory, convergenceRecords, customMaterials, unitSystem, displayModel, copiesWritten, session: results[studyId] };
 }

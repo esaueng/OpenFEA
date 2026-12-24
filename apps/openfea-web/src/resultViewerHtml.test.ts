@@ -170,6 +170,9 @@ describe("self-contained result viewer", () => {
     const shape: ResultField = { ...fields[1]!, id: "mode-1", type: "mode_shape", units: "normalized", modeIndex: 1, surfaceMeshRef: "surface" };
     expect(resultViewerPayloadFromHtml(viewerHtml({ fields: [shape] }))!.deformation).toEqual({ kind: "mode_shape", shareOfPart: 0.1 });
     expect(resultViewerPayloadFromHtml(viewerHtml({ fields: [fields[0]!] }))!.deformation).toBeNull();
+    // It is chosen among shapes, not among moments.
+    expect(viewerHtml()).toContain('<label id="frameLabel">Moment<');
+    expect(viewerHtml({ summary: summaryOf("modal"), fields: [shape] })).toContain('<label id="frameLabel">Shape<');
   });
 
   test("names every field, and shows it in the units of the headline values", () => {

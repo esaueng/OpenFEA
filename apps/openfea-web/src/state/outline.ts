@@ -105,6 +105,7 @@ function studyRow({ activeStudyId, movements, results, running, meshing, answers
     if (meshing?.studyId === study.id) return ["busy", "Meshing"];
     if (gaps.length) return [statusOf(gaps), `${gaps.length} missing`];
     if (session?.outdatedBy) return ["outdated", "Results outdated"];
+    if (session?.readError !== undefined) return ["problem", "Results not opened"];
     const answer = answers.get(study.id);
     const said = goalState(answer);
     if (session && answer && said) return [said.status, `${goalDecides(answer) ? `Goal ${said.note.toLowerCase()}` : `Answer: ${answer.word.toLowerCase()}`}`];

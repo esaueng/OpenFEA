@@ -12,6 +12,7 @@ import { showLoadCase, showPlace } from "../../state/answerActions";
 import { offeredCases, offeredPair, type ComparisonState } from "../../state/comparison";
 import { activeStudyOf, computedResults, fakeSolver, sessionFor, withGeneratedMesh } from "../../state/testSupport";
 import { workspaceCommands } from "../../state/commands";
+import { keepRunCopy } from "../../state/keepRunCopy";
 import { workspaceUiSnapshot } from "../../state/projectRecord";
 import { resultBundleForSession } from "../../state/resultSession";
 import { createWorkspace, WorkspaceContext, type Workspace } from "../../state/workspace";
@@ -57,7 +58,7 @@ async function start(page = 1) {
     if (bundle.variants?.length) await workspace.runs.showVariant(bundle.activeVariantId!);
     return runId;
   }
-  return { workspace, solve };
+  return { workspace, solve, solved };
 }
 
 /** A tip that moves, by as much as the results say. */
@@ -212,6 +213,30 @@ describe("a comparison", () => {
     workspace.comparison.close();
     await new Promise((resolve) => { setTimeout(resolve, 50); });
     expect(comparisonOf(workspace)).toBeNull();
+  });
+
+  test("is not opened over a step that was gone to while it was read", async () => {
+    const { workspace } = await twoRuns();
+    workspace.comparison.open();
+    workspace.selection.goToStep("mesh");
+    await new Promise((resolve) => { setTimeout(resolve, 50); });
+    expect(comparisonOf(workspace)).toBeNull();
+    expect(workspace.store.getState().navigation.activeStep).toBe("mesh");
+  });
+
+  test("is read again when the project changes, and when a run has left its copies", async () => {
+    const { workspace, first, solved } = await twoRuns();
+    const { store, documents } = workspace;
+    // Once for each run, when its copy can be read.
+    expect(store.getState().copiesWritten).toBe(2);
+    await deleteRunCopies([first]);
+    expect((await opened(workspace)).shown.left.picture).toBeNull();
+    const { project, displayModel } = store.getState().document;
+    await keepRunCopy({ runId: first, bundle: solved.get(first)!, project: project!, study: activeStudyOf(workspace), displayModel: displayModel! }, store.getState().document, () => Promise.reject(new Error("There is one case.")));
+    act(() => store.update((state) => ({ ...state, copiesWritten: 3 })));
+    await vi.waitFor(() => expect(comparisonOf(workspace)!.shown.left.picture).not.toBeNull());
+    act(() => documents.setUnitSystem("US"));
+    await vi.waitFor(() => expect(comparisonOf(workspace)!.shown.comparison.quantities[0]!.left).toBe("2.901 ksi"));
   });
 
   test("keeps figures and words of a run whose picture is gone, and offers to run it again only where that gives it back", async () => {

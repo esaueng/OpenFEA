@@ -1,3 +1,4 @@
+import { isModeShapeResultSummary } from "@openfea/schema";
 import type { DisplayModel, Project, ResultField, ResultSummary, StressComponent, Study } from "@openfea/schema";
 import type { SolverSurfaceMesh } from "./projectFile";
 import type { ReportData } from "./report/reportTypes";
@@ -80,7 +81,7 @@ export function buildResultViewerHtml(input: {
 <title>OpenFEA result viewer</title><style>${RESULT_VIEWER_CSS}</style></head>
 <body><header><span class="mark">O</span><span><strong id="projectName">OpenFEA result</strong><small id="studyName"></small></span><span class="offline">Works offline</span></header>
 <main><section class="viewport"><canvas id="canvas" aria-label="Result on the part. Drag to turn it."></canvas><div id="error" class="error" hidden></div><div class="hint">Drag to turn · Scroll to zoom</div></section>
-<aside><label>Result<select id="field"></select></label><label id="frameLabel">Moment<input id="frame" type="range" min="0" max="0" value="0"><span id="frameValue"></span></label>
+<aside><label>Result<select id="field"></select></label><label id="frameLabel">${isModeShapeResultSummary(input.summary) ? "Shape" : "Moment"}<input id="frame" type="range" min="0" max="0" value="0"><span id="frameValue"></span></label>
 <label id="deformationLabel">Bent shape<input id="deformation" type="range" min="0" max="2" step="0.1" value="1"><span id="deformationValue"></span></label>
 <button id="fit" type="button">Fit view</button><div class="legend"><div class="legend-bar" id="legendBar"></div><span id="legendMin">0</span><span id="legendMax">1</span></div>
 <div id="verdict" class="verdict"><strong id="verdictTitle"></strong><span id="verdictMessage"></span></div><p id="metricsOf"></p><div id="metrics" class="metrics"></div>

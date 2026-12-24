@@ -179,7 +179,7 @@ export function createComparisonActions(runtime: WorkspaceRuntime) {
       store.update((state) => (state.comparison ? { ...state, comparison: { ...state.comparison, alone } } : state));
     },
 
-    /** Reads the two again when the project they are judged by changes, and lets go of them when the comparison ends by itself. */
+    /** Reads the two again when the project they are judged by changes or a run has left its copies, and lets go of them when the comparison ends by itself. */
     start(): () => void {
       let project = store.getState().document.project;
       const stopReading = watch(store, (state) => state.document.project, (current) => {
@@ -187,7 +187,13 @@ export function createComparisonActions(runtime: WorkspaceRuntime) {
         project = current;
       });
       const stopKeeping = watch(store, (state) => state.comparison !== null, (isOpen) => { if (!isOpen) forget(); });
+      const stopWaiting = watch(store, (state) => state.copiesWritten, () => {
+        reader = null;
+        if (wanted) void show(wanted.pair, wanted.mode);
+        else change({});
+      });
       return () => {
+        stopWaiting();
         stopReading();
         stopKeeping();
       };

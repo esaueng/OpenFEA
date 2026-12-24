@@ -144,6 +144,10 @@ describe("the outline", () => {
     // An estimate is held against no goal, so it gets no mark.
     expect(row(`study:${id}`)).toMatchObject({ status: "current", note: "Results current" });
     expect(row("step:results")).toMatchObject({ status: "current", detail: "Current" });
+    const { results } = store.getState();
+    store.update((state) => ({ ...state, results: { ...results, [id]: { ...results[id]!, data: null, readError: "It is not in this browser any more." } } }));
+    expect(row(`study:${id}`)).toMatchObject({ status: "problem", note: "Results not opened" });
+    store.update((state) => ({ ...state, results }));
     entries.setQuantity({ kind: "load", id: study().loads[0]!.id }, "value", 750);
     expect(row("step:results")).toMatchObject({ status: "outdated", detail: "Outdated" });
     expect(row(`study:${id}`).note).toBe("Results outdated");

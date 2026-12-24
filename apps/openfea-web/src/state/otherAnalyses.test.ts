@@ -220,6 +220,10 @@ describe("why a file could not be made", () => {
     workspace.store.update((state) => patchSlice(state, "answerRule", { judge: null }));
     await workspace.exports.exportPng();
     expect(now().exports.png.error).toMatch(/^The answer of this result is not there yet/);
+    // Another moment would not bring it.
+    workspace.store.update((state) => patchSlice(state, "answerRule", { failed: true }));
+    await workspace.exports.exportPng();
+    expect(now().exports.png.error).toBe("The answer could not be loaded. Reload the page to try again. The results are kept.");
   });
 });
 

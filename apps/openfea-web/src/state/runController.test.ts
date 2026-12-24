@@ -109,6 +109,25 @@ describe("a run", () => {
     expect(select.runError(store.getState())).toBe("The part is still being measured. Wait until it appears, then run again.");
   });
 
+  test("stopped while its results are read shows none of them", async () => {
+    let hand = (_bundle: ReturnType<typeof computedResults>) => {};
+    const { store, runs, solver } = await workspace({ results: () => new Promise((resolve) => { hand = resolve; }) as never });
+    await runs.start();
+    await solver.emit({ type: "complete", message: "Simulation complete." });
+    await runs.stop();
+    hand(computedResults("run-local-1"));
+    await new Promise((resolve) => { setTimeout(resolve); });
+    expect(sessionFor({ store })).toBeUndefined();
+    expect(store.getState().run).toMatchObject({ active: null, stoppedStudyId: activeStudyOf({ store }).id });
+  });
+
+  test("asks again for the rule of its answer where that did not come", async () => {
+    const { store, runs } = await workspace();
+    store.update((state) => patchSlice(state, "answerRule", { failed: true }));
+    await runs.start();
+    expect(store.getState().answerRule.failed).toBe(false);
+  });
+
   test("a second start while one runs is ignored", async () => {
     const { runs, solver } = await workspace();
     await runs.start();
