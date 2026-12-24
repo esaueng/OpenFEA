@@ -35,11 +35,11 @@ What was ruled out, each with the old build:
 
 Three things are not known:
 
-- The line in Chromium that cancels the requests. A page of a few modules and a ten-line service worker, without any OpenFEA code, did not reproduce it in 320 navigations, so there is no small case to report upstream yet.
+- The line in Chromium that cancels the requests. A page of a few modules and a ten-line service worker, without any OpenFEA code, did not reproduce it in 917 navigations, so there is no small case to report upstream yet.
 - Whether the service worker is needed. Every failure was on a page that it controls, but 100 rounds that bypassed it without a failure do not prove much: the rounds with it that ran at the same time failed twice in 114.
 - Why `localsizing` stands out. `run` and `/` were hit too.
 
-The rate depends on the load. The old build failed in 2 of 50 rounds of the four proofs with the offline proof beside them. With Chrome pinned to one core as well, Chrome cancelled requests in 11 of 210 rounds.
+The rate depends on the load. With the old build, Chrome cancelled requests in 2 of 50 rounds of the four proofs with the offline proof beside them. One of the two pages stayed blank; the other recovered by itself, because the parser requested the entry again. With Chrome pinned to one core as well, it was 11 of 210 rounds, some of them with a lighter load because the offline proof beside them stopped early.
 
 ## What a user loses without a retry
 
