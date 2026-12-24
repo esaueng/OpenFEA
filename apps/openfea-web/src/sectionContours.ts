@@ -1,9 +1,10 @@
-import { isModeShapeResultSummary, isStructuralResultSummary, type ResultField, type ResultVolumeMesh, type ResultVolumeState } from "@openfea/schema";
+import { isBucklingResultSummary, isModeShapeResultSummary, isStructuralResultSummary, type ResultField, type ResultVolumeMesh, type ResultVolumeState } from "@openfea/schema";
 import { RESULT_FIELDS } from "@openfea/study-core";
 import { pressureToPascals } from "@openfea/units";
 import type { ResultVolumeField } from "./components/viewer/results/volumeSection";
 import { modalPhaseFactor, SAFETY_FACTOR_DISPLAY_CAP, SAFETY_FACTOR_DISPLAY_FLOOR } from "./resultFields";
 import type { ResultData } from "./state/resultSession";
+import { shapeQuantityLabel } from "./state/resultView";
 import { resultValueForUnits, type UnitSystem } from "./unitDisplay";
 import type { ResultMode, StressComponent } from "./workspaceViewTypes";
 
@@ -85,7 +86,8 @@ function shownPhase({ resultMode, frameIndex }: SectionContoursInput, scalar: Fl
 }
 
 function missingFieldNote({ data: { summary }, resultMode }: SectionContoursInput): string {
-  const quantity = RESULT_FIELDS[resultMode].label.toLowerCase();
+  const label = resultMode === "mode_shape" ? shapeQuantityLabel(isBucklingResultSummary(summary)) : RESULT_FIELDS[resultMode].label;
+  const quantity = label.toLowerCase();
   if (isStructuralResultSummary(summary) && summary.transient) return `Inside the part, a run over time keeps von Mises stress and displacement only, so the cut face has no contours of ${resultMode === "stress" ? "this stress measure" : quantity}.`;
   return `This result has no ${resultMode === "stress" ? "values of this stress measure" : quantity} inside the part, so the cut face has no contours.`;
 }

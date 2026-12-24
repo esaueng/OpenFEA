@@ -87,6 +87,8 @@ test("heat says which way it goes, and what the air takes has its own rows", () 
   expect(heatOf({ reactionHeat: 3 })).toEqual(["Heat in at fixed temperatures: 3 W"]);
   expect(heatOf({ reactionHeat: 0, convectedHeat: { gained: 0, lost: 12, share: 1 } }).slice(1)).toEqual(["Heat out to the air: 12 W"]);
   expect(heatOf({ reactionHeat: 0, convectedHeat: { gained: 3, lost: 12, share: 1 } }).slice(1)).toEqual(["Heat out to the air: 12 W", "Heat in from the air: 3 W"]);
+  // What is left of rounding is no flow.
+  expect(heatOf({ reactionHeat: 2e-15, convectedHeat: { gained: 1.58e-16, lost: 3.789, share: 1 } })).toEqual(["Heat in at fixed temperatures: 0 W", "Heat out to the air: 3.789 W"]);
   // Without the record of the run no check has the balance.
   expect(heatOf({ reactionHeat: 3, solveRecord: undefined })).toEqual(["Heat in at fixed temperatures: 3 W", expect.stringMatching(/^Heat balance error: /)]);
 });

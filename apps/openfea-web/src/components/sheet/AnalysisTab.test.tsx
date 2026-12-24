@@ -426,6 +426,40 @@ describe("load steps", () => {
     expect(region()).not.toMatch(/Asked|It passes/);
   });
 
+  test("of an estimate are not held against the goal, as in the panel", async () => {
+    const estimate = (summary: Changeable) => { summary.provenance = { ...summary.provenance, kind: "local_estimate", solver: "opencae-local-heuristic" }; };
+    const { select, state } = await steps({ goal: { maxDisplacementMm: 1 }, change: stepped(STEPS, estimate) });
+    expect(select.answer(state())!.kind).toBe("about");
+    expect(rowsOf("Load steps")).toHaveLength(5);
+    expect(region()).not.toMatch(/Asked|It passes/);
+    cleanup();
+    await show({ run: "harmonicFine", goal: { maxDisplacementMm: 1 }, fields: computedResults("run-now").fields, change: estimate });
+    expect(region()).not.toContain("Asked");
+  });
+
+  test("say over the numbers what the rest is, and with the curve where the goal is passed", async () => {
+    await steps({ goal: { maxPlasticStrain: 0.005 }, change: stepped(STEPS, atCorner) });
+    expect(document.querySelector(".numbers-note")!.textContent).toContain("The rest is the part away from sharp corners and the edges of supports.");
+    expect(screen.getByRole("figure").querySelector(".curve-note")!.textContent).toBe("It passes 0.5% between 90% and 100% of the load.");
+  });
+
+  test("keep what a finger read until the next tap, and let go of what a mouse did", async () => {
+    await steps();
+    const drawing = curve();
+    vi.spyOn(drawing, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, width: Number(drawing.getAttribute("width")) } as DOMRect);
+    drawing.setPointerCapture = () => undefined;
+    const read = (pointerType: string) => {
+      fireEvent.pointerDown(drawing, { pointerId: 1, pointerType, clientX: 0, clientY: 0 });
+      const before = reading();
+      fireEvent.pointerLeave(drawing, { pointerId: 1, pointerType });
+      return [before !== "100% of the load: 2 mm", reading() === before];
+    };
+    expect(read("touch")).toEqual([true, true]);
+    fireEvent.blur(drawing);
+    expect(reading()).toBe("100% of the load: 2 mm");
+    expect(read("mouse")).toEqual([true, false]);
+  });
+
   test("of a part that gives way end where they stop to be real", async () => {
     await steps({ goal: { maxDisplacementMm: 1 }, change: stepped([...STEPS.slice(0, 3), [0.95, 167, 6.1]]) });
     expect(rowsOf("Load steps").slice(1).map((text) => text.split(" | ")[0])).toEqual(["50", "80", "90"]);

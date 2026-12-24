@@ -61,6 +61,14 @@ describe("the Results panel of the other analyses", () => {
     }
   });
 
+  test("an estimate that is hotter than any such material stays solid says so too", () => {
+    const { answer, html, text } = panelOf({ run: "heatFine", goal: { maxTemperatureC: 100 }, change: (summary) => { summary.maxTemperature = 16_079; summary.provenance = { ...summary.provenance, kind: "local_estimate", solver: "opencae-local-heuristic" }; } });
+    expect(answer.kind).toBe("about");
+    expect([...html.matchAll(/data-check="([^"]+)"/g)].map(([, id]) => id)).toEqual(["source", "melting"]);
+    expect(text).toMatch(/2 to check.*Heat the material takes.*Too hot.*No metal of the material library stays solid there/);
+    expect(text).toContain("Go to Heat loads");
+  });
+
   test("a step that is too long is named with the same number and unit in the text and on the button, and the text keeps them on one line", () => {
     const { answer, html } = panelOf({ run: "dynamic5", other: "dynamic", goal: { maxDisplacementMm: 20 }, change: (summary) => { summary.transient.timeStep = 0.25 / summary.solveRecord.fundamentalFrequencyHz; } });
     expect(answer.buttons[0]!.label).toBe("Run with steps of 0.0016 s");

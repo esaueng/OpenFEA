@@ -1,8 +1,7 @@
-import type { ModalResultSummary, Study, StudyGoal } from "@openfea/schema";
+import type { ModalResultSummary, StudyGoal } from "@openfea/schema";
 import { MODAL_DIRECTIONS, PROJECTED_PARTICIPATION_NOTE, massFreeToMove, massRows } from "../../modalMassParticipation";
 import { awayFromBand, distanceFromBand } from "../../state/analysisDefinitions";
 import { showShape } from "../../state/answerActions";
-import { goalOf } from "../../state/goals";
 import { useWorkspace, useWorkspaceState } from "../../state/workspace";
 import { formatDisplayNumber } from "../../unitDisplay";
 import { valueCurve } from "../../valueCurve";
@@ -11,11 +10,10 @@ import { ChoiceTable, headIn } from "./ChoiceTable";
 import { useWidth } from "./useWidth";
 
 /** Where the natural frequencies of a part lie, how far from what is asked, and how much of its mass each shape moves. */
-export function NaturalFrequenciesTab({ study, summary: { modes, massParticipation: mass }, isOutdated }: { study: Study; summary: ModalResultSummary; isOutdated: boolean }) {
+export function NaturalFrequenciesTab({ goal, summary: { modes, massParticipation: mass } }: { goal: StudyGoal; summary: ModalResultSummary }) {
   const workspace = useWorkspace();
   const unitSystem = useWorkspaceState(workspace.select.unitSystem);
   const shownId = useWorkspaceState((state) => (state.comparison ? null : state.viewer.modeIndex));
-  const goal = isOutdated ? {} : goalOf(study);
   const { clearBandHz: band } = goal;
   const masses = mass && massRows(mass);
   const frequencies = modes.map(({ frequencyHz }) => frequencyHz);

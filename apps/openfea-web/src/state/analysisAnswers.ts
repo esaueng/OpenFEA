@@ -117,7 +117,8 @@ export function analysisAnswerFor(input: AnalysisAnswerInput): AnalysisAnswer | 
   if (tier !== "production_fea" && tier !== "imported_file") {
     if (result.outdatedBy) return answer("outdated", "Outdated", { sentence: result.outdatedBy, buttons: [{ action: { id: "run_again" }, label: "Run again" }] });
     const chip = resultTierChip(result.summary.provenance);
-    return answer("about", chip.label, { sentence: definition.plain(runs[0]!)[0], line: chip.description, reasons: [chip.description], goals: askedOf(definition, goal).map((key) => unjudged(definition, key, runs[0]!)), buttons: [{ action: { id: "run" }, label: "Run simulation" }] });
+    const impossible = definition.impossible?.(runs[0]!);
+    return answer("about", chip.label, { checks: impossible ? [impossible] : [], sentence: definition.plain(runs[0]!)[0], line: chip.description, reasons: [chip.description], goals: askedOf(definition, goal).map((key) => unjudged(definition, key, runs[0]!)), buttons: [{ action: { id: "run" }, label: "Run simulation" }] });
   }
   const judged = judge(definition, runs, compare, unopenedCases(result));
   if (!result.outdatedBy) return answer(judged.kind, judged.word, judged);

@@ -32,7 +32,11 @@ const STATUSES: Record<CheckState, TrustStatus> = { ok: "pass", info: "info", as
 export function trustOf({ answer, ...input }: Omit<ResultQualityInput, "meshes"> & { answer: StudyAnswer | null }): Trust {
   if (!answer || !isAnalysisAnswer(answer)) return assessResultQuality({ ...input, meshes: answer?.meshes });
   if (!answer.checks.length) return assessResultQuality(input);
-  const lines = answer.checks.map(({ state, ...check }): TrustLine => ({ ...check, status: STATUSES[state] }));
+  const lines: TrustLine[] = [
+    // An estimate has no word that rests on checks, so what it is stands first.
+    ...(answer.kind === "about" ? assessResultQuality(input).lines : []),
+    ...answer.checks.map(({ state, ...check }) => ({ ...check, status: STATUSES[state] }))
+  ];
   const count = (...statuses: TrustStatus[]) => lines.filter(({ status }) => statuses.includes(status)).length;
   const open = count("concern", "check");
   const assumed = count("assumed");

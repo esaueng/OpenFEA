@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
-import type { FrequencyResponseSummary, Study } from "@openfea/schema";
+import type { FrequencyResponseSummary, StudyGoal } from "@openfea/schema";
 import { forCase } from "../../state/answer";
-import { goalOf, valueText } from "../../state/goals";
+import { valueText } from "../../state/goals";
 import { useWorkspace, useWorkspaceState } from "../../state/workspace";
 import { formatResultMetric, formatResultNumber, lengthForUnits } from "../../unitDisplay";
 import { responseAtModes, responseCurve } from "../../valueCurve";
@@ -10,10 +10,9 @@ import { headIn } from "./ChoiceTable";
 import { ValueCurve } from "./ValueCurve";
 
 /** How far a frequency response moves the part at each frequency, read from its peak until another one is pointed at. */
-export function FrequenciesTab({ study, response, caseName, isOutdated }: { study: Study; response: FrequencyResponseSummary; caseName?: string; isOutdated: boolean }) {
+export function FrequenciesTab({ goal: { maxDisplacementMm: limit }, response, caseName }: { goal: StudyGoal; response: FrequencyResponseSummary; caseName?: string }) {
   const { select } = useWorkspace();
   const unitSystem = useWorkspaceState(select.unitSystem);
-  const limit = isOutdated ? undefined : goalOf(study).maxDisplacementMm;
   const { frequenciesHz, displacementAmplitudes: amplitudes, displacementUnits: units } = response;
   const curve = useMemo(() => responseCurve(response, limit === undefined ? undefined : lengthForUnits(limit, "mm", unitSystem).value), [response, limit, unitSystem]);
   const [pointed, setPointed] = useState<number | null>(null);

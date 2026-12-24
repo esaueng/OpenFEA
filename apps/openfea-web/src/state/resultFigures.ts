@@ -73,8 +73,14 @@ export function resultFigures(input: FigureInput): FigurePart[] {
   return isThermalResultSummary(summary) ? thermalFigures(summary, unitSystem) : structuralFigures(input, summary);
 }
 
+/** A flow smaller than this beside the largest one is what the solver rounds. */
+const ROUNDING_SHARE = 1e-9;
+
 function thermalFigures(summary: ThermalResultSummary, unitSystem: UnitSystem): FigurePart[] {
   const { appliedHeat, generatedHeat, reactionHeat, convectedHeat, heatRateUnits } = summary;
+  const flows = { appliedHeat, generatedHeat, reactionHeat, gained: convectedHeat?.gained ?? 0, lost: convectedHeat?.lost ?? 0 };
+  const largest = Math.max(...Object.values(flows).map(Math.abs));
+  const known = (flow: keyof typeof flows) => (Math.abs(flows[flow]) < ROUNDING_SHARE * largest ? 0 : flows[flow]);
   const heat = (label: string, value: number) => ({ label, value: formatResultMetric(value, heatRateUnits) });
   return [
     {
@@ -88,12 +94,12 @@ function thermalFigures(summary: ThermalResultSummary, unitSystem: UnitSystem): 
     {
       title: "Heat balance",
       rows: [
-        heat("Applied surface heat", appliedHeat),
-        heat("Generated heat", generatedHeat),
+        heat("Applied surface heat", known("appliedHeat")),
+        heat("Generated heat", known("generatedHeat")),
         // The solver counts heat that goes in, so a part that sheds heat has a negative value.
-        heat(`Heat ${reactionHeat <= 0 ? "out" : "in"} at fixed temperatures`, Math.abs(reactionHeat)),
-        ...(convectedHeat && (convectedHeat.lost || !convectedHeat.gained) ? [heat("Heat out to the air", convectedHeat.lost)] : []),
-        ...(convectedHeat?.gained ? [heat("Heat in from the air", convectedHeat.gained)] : []),
+        heat(`Heat ${reactionHeat <= 0 ? "out" : "in"} at fixed temperatures`, Math.abs(known("reactionHeat"))),
+        ...(convectedHeat && (known("lost") || !known("gained")) ? [heat("Heat out to the air", known("lost"))] : []),
+        ...(known("gained") ? [heat("Heat in from the air", known("gained"))] : []),
         // A check has it where the run kept its record.
         ...(summary.solveRecord ? [] : [{ label: "Heat balance error", value: formatPercent(summary.energyBalanceRelativeError) }])
       ],

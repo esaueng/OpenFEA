@@ -82,7 +82,7 @@ export const SETTING_HELP: Record<SettingHelpId, SettingHelp> = {
   },
   sweepRange: {
     title: "Frequency range",
-    body: "The lowest and highest frequency at which the loads repeat. Choose the range your machine or surroundings can produce: an unbalanced motor at 3000 revolutions per minute shakes at 50 Hz. The solver also uses natural frequencies up to twice the highest one, because modes just above the range still add to the movement inside it. Starting at 0 Hz includes the response to a steady load.",
+    body: "The lowest and highest frequency at which the loads repeat. Choose the range your machine or surroundings can produce: an unbalanced motor at 3000 revolutions per minute shakes at 50 Hz. The solver also uses natural frequencies up to twice the highest one, because shapes just above the range still add to the movement inside it. Starting at 0 Hz includes the response to a steady load.",
     visual: "load"
   },
   sweepPoints: {

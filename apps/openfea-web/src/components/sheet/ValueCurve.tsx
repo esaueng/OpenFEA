@@ -23,14 +23,16 @@ interface Drawing {
 /**
  * One value over a frequency, a time or a movement, and a slider along it. `reading` says what
  * a point holds, `onRead` moves to one. With `onLeave` the pointer reads without
- * being pressed, until it goes.
+ * being pressed, until it goes; a finger leaves its reading until the next tap.
  */
-export function ValueCurve({ title, xs, index, reading, onRead, onLeave, ...drawing }: Drawing & {
+export function ValueCurve({ title, xs, index, reading, note, onRead, onLeave, ...drawing }: Drawing & {
   title: string;
   xs: readonly number[];
   /** The point that is read; null while two results are compared. */
   index: number | null;
   reading: (index: number) => string;
+  /** What stands over the numbers and is not in sight beside the curve on a narrow screen. */
+  note?: string;
   onRead: (index: number) => void;
   onLeave?: () => void;
 }) {
@@ -65,6 +67,7 @@ export function ValueCurve({ title, xs, index, reading, onRead, onLeave, ...draw
         <strong>{title}</strong>
         <span>{index === null ? "" : reading(index)}</span>
         {asked && curve.asked === undefined ? <span>{`Asked: ${asked}, off this scale`}</span> : null}
+        {note ? <span className="curve-note">{note}</span> : null}
       </figcaption>
       <div ref={frameRef} className="curve-frame">
         <svg
@@ -82,7 +85,7 @@ export function ValueCurve({ title, xs, index, reading, onRead, onLeave, ...draw
             readPointer(event);
           }}
           onPointerMove={(event) => { if (onLeave || event.buttons) readPointer(event); }}
-          onPointerLeave={onLeave}
+          onPointerLeave={({ pointerType }) => { if (pointerType === "mouse") onLeave?.(); }}
           onBlur={onLeave}
           onKeyDown={readKey}
         >

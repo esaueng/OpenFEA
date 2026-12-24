@@ -198,6 +198,8 @@ interface AnalysisDefinition<Summary extends ResultSummary = ResultSummary> {
   unsettledShare?(run: SolvedRun<Summary>): number | null;
   /** The checks of this analysis. The shared ones follow, except those with the same id. */
   checks(run: SolvedRun<Summary>): DefinedCheck[];
+  /** What no part can be, whoever says it: also said of an estimate, which has no other checks. */
+  impossible?(run: SolvedRun<Summary>): AnalysisCheck | null;
   /** The second line where no check speaks. */
   line(run: SolvedRun<Summary>, goal: SpokenGoal): string | null;
   /** What it says when nothing is asked, of the load case that is worst for the strength and all of them. */
@@ -1233,10 +1235,20 @@ function meltsText(run: SolvedRun<ThermalResultSummary>): string | null {
   return hottest(run) > last ? `No ${kind} of the material library stays solid there: the last one melts at ${temperatureText(last, run.unitSystem)}.` : null;
 }
 
+function tooHot(run: SolvedRun<ThermalResultSummary>): AnalysisCheck | null {
+  const melts = meltsText(run);
+  const hasLoads = run.study.loads.length > 0;
+  return melts ? {
+    id: "melting", state: "open", label: "Heat the material takes", value: "Too hot", detail: melts,
+    button: { action: { id: "go_to", step: hasLoads ? "loads" : "supports" }, label: hasLoads ? "Go to Heat loads" : "Go to Temperatures" }
+  } : null;
+}
+
 const WARMED_UP = "This is after it has warmed up fully.";
 
 const heat: AnalysisDefinition<ThermalResultSummary> = {
   reads: isThermalResultSummary,
+  impossible: tooHot,
   goals: {
     maxTemperatureC: {
       tolerance: CONVERGED_WITHIN.displacement,
@@ -1284,12 +1296,9 @@ const heat: AnalysisDefinition<ThermalResultSummary> = {
         }
       };
     };
-    const melts = meltsText(run);
+    const melting = tooHot(run);
     return [
-      melts ? {
-        id: "melting", state: "open", label: "Heat the material takes", value: "Too hot", detail: melts,
-        button: { action: { id: "go_to", step: run.study.loads.length ? "loads" : "supports" }, label: run.study.loads.length ? "Go to Heat loads" : "Go to Temperatures" }, lowers: whenMet("undecided")
-      } : {
+      melting ? { ...melting, lowers: whenMet("undecided") } : {
         id: "melting", state: "info", label: "Heat the material takes", value: "Not known", detail: `The material data does not say how hot ${joinWords(run.materials.map(({ name }) => name)) || "it"} may get. Compare the warmest place with a data sheet.`
       },
       ...(air ? [airCheck(air)] : []),

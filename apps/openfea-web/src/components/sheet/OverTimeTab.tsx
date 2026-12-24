@@ -1,10 +1,9 @@
 import { X } from "lucide-react";
 import { useCallback, useMemo, type ComponentProps } from "react";
-import type { StructuralResultSummary, Study } from "@openfea/schema";
+import type { StructuralResultSummary, StudyGoal } from "@openfea/schema";
 import { MAX_RESULT_PROBES } from "../../resultSelection";
 import { forCase } from "../../state/answer";
 import { showFrame } from "../../state/answerActions";
-import { goalOf } from "../../state/goals";
 import { axisLabel, curveOverTime, overTime, wordsOverTime, type OverTime } from "../../state/overTime";
 import { positionShown, type Positions } from "../../state/positions";
 import { useWorkspace, useWorkspaceState } from "../../state/workspace";
@@ -14,12 +13,10 @@ import { CurveAndNumbers } from "./CurveAndNumbers";
 import { ChoiceTable, headIn } from "./ChoiceTable";
 import { ValueCurve } from "./ValueCurve";
 
-const NOTHING_ASKED = {};
-
 const unitsOf = ({ units, isAveraged }: OverTime) => [units, isAveraged && "averaged on the surface"].filter(Boolean).join(", ");
 
 /** A load over time at its saved moments: the quantity on the part as a curve, and the numbers of each moment. */
-export function OverTimeTab({ study, summary, caseName, isOutdated }: { study: Study; summary: StructuralResultSummary; caseName?: string; isOutdated: boolean }) {
+export function OverTimeTab({ goal, isHeld, summary, caseName }: { goal: StudyGoal; isHeld: boolean; summary: StructuralResultSummary; caseName?: string }) {
   const workspace = useWorkspace();
   const { select, viewer } = workspace;
   const positions = useWorkspaceState(select.resultPositions);
@@ -37,7 +34,6 @@ export function OverTimeTab({ study, summary, caseName, isOutdated }: { study: S
     return { movement: quantity("displacement"), stress: quantity("stress") };
   }, [positions, fields, surfaceMesh]);
   const shown = useMemo(() => (positions ? overTime(fields, positions.frameIndexes, { resultMode, stressComponent }, surfaceMesh, pins) : null), [positions, fields, resultMode, stressComponent, surfaceMesh, pins]);
-  const goal = isOutdated ? NOTHING_ASKED : goalOf(study);
   const drawn = useMemo(() => (shown && positions?.kind === "moments" ? curveOverTime(positions.seconds, shown.values, resultMode, goal, unitSystem) : null), [positions, shown, resultMode, goal, unitSystem]);
   const table = useMemo(() => {
     if (positions?.kind !== "moments" || !read || !shown) return null;
@@ -60,7 +56,7 @@ export function OverTimeTab({ study, summary, caseName, isOutdated }: { study: S
   if (positions?.kind !== "moments" || !shown || !drawn || !table) return <p className="sheet-empty">This result keeps one moment only, which the part shows.</p>;
 
   const { seconds } = positions;
-  const { title, note } = wordsOverTime(shown, { resultMode, stressComponent }, summary, isOutdated ? null : answer);
+  const { title, note } = wordsOverTime(shown, { resultMode, stressComponent }, summary, isHeld ? answer : null);
   return (
     <CurveAndNumbers
       curve={(

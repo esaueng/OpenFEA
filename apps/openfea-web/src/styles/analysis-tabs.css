@@ -183,6 +183,10 @@
   display: block;
 }
 
+.value-curve .curve-note {
+  display: none;
+}
+
 .value-curve [role="slider"] {
   cursor: crosshair;
   touch-action: pan-y;
@@ -261,6 +265,10 @@
 
   .curve-frame {
     margin: 0 var(--sp-3);
+  }
+
+  .value-curve .curve-note {
+    display: inline;
   }
 
   .curve-and-numbers[data-shown="curve"] > .numbers-side,
