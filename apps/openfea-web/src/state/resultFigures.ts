@@ -1,4 +1,4 @@
-import { isBucklingResultSummary, isModalResultSummary, isStructuralResultSummary, isThermalResultSummary } from "@openfea/schema";
+import { isBucklingResultSummary, isModalResultSummary, isThermalResultSummary } from "@openfea/schema";
 import type { DisplayModel, ResultField, ResultSummary, RunVariantRef, StructuralResultSummary, Study, ThermalResultSummary } from "@openfea/schema";
 import { formatModalMass, massFreeToMove } from "../modalMassParticipation";
 import { formatPercent } from "../meshConvergenceAnalysis";
@@ -102,7 +102,7 @@ function thermalFigures(summary: ThermalResultSummary, unitSystem: UnitSystem): 
   ];
 }
 
-function structuralFigures({ study, answer, safetyFactorBasis = YIELD_SAFETY_FACTOR_BASIS, variantKind }: FigureInput, summary: StructuralResultSummary): FigurePart[] {
+function structuralFigures({ answer, safetyFactorBasis = YIELD_SAFETY_FACTOR_BASIS, variantKind }: FigureInput, summary: StructuralResultSummary): FigurePart[] {
   const { transient, frequencyResponse, nonlinear } = summary;
   // The answer leaves some places out, the highest and lowest values do not.
   const everywhere = everywhereText(answer, summary);

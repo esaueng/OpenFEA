@@ -7,7 +7,7 @@ import {
   isThermalResultSummary,
   studyTypeOfResult
 } from "@openfea/schema";
-import type { BucklingResultSummary, DisplayModel, FrequencyResponseSummary, MeshConvergenceRung, ModalMassParticipation, ModalResultSummary, NonlinearSummary, Project, ResultField, ResultSummary, RunTimingEstimate, RunVariantRef, StructuralResultSummary, Study, ThermalResultSummary } from "@openfea/schema";
+import type { BucklingResultSummary, DisplayModel, MeshConvergenceRung, ModalResultSummary, Project, ResultField, ResultSummary, RunTimingEstimate, RunVariantRef, StructuralResultSummary, Study } from "@openfea/schema";
 import { columnOfResult, STUDY_TYPES, inferGlobalCriticalPrintAxis, loadColumns, loadProfileLabel } from "@openfea/study-core";
 import { convergenceRecordForCase, runAsFinerMesh, solvedLoadCaseId } from "../meshConvergence";
 import { EXTRAPOLATION_NOTE, analyzeConvergence, formatConvergenceValue, formatPercent, statedEstimate } from "../meshConvergenceAnalysis";
@@ -42,7 +42,6 @@ import { capitalize, lowerFirst } from "../textCase";
 import { boundingBoxAspectRatio, elementOrderForStudy, estimateAnalysisForStudy, type EstimateElementOrder } from "../lib/runTimeEstimate";
 import {
   displayModelForUnits,
-  forceForUnits,
   formatDisplayNumber,
   formatMeshSourceLabel,
   formatResultMetric,
@@ -64,7 +63,6 @@ import {
   geometryFilesTable,
   geometryRows,
   humanize,
-  selectionLabel,
   loadTable,
   manufacturingTable,
   materialTable,
