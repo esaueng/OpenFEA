@@ -15,7 +15,6 @@ import type { DraftState, SetupState, SheetTab } from "../../state/workspaceStat
 import type { EntryActions } from "../../state/entryActions";
 import type { EntryRef, EntryType } from "../../state/entryCommands";
 import type { EntryKind } from "../../state/outline";
-import { type SectionPlaneState } from "../../workspaceViewTypes";
 import { type ResolvedResultProbe } from "../../resultSelection";
 import { type SampleAnalysisType, type SampleModelId } from "../../lib/api";
 import type { WasmMeshPhaseProgress } from "../../lib/wasmMeshing";
@@ -40,8 +39,6 @@ export interface RightPanelProps {
   selectedFace: DisplayFace | null;
   meshShown: boolean;
   selectedModeIndex?: number;
-  showDimensions: boolean;
-  sectionPlane?: SectionPlaneState;
   resultSummary: ResultSummary | null;
   resultFields?: ResultField[];
   /** The mesh that the shown result was solved on. */
@@ -114,7 +111,6 @@ export interface RightPanelProps {
   onPickNamedSelection: (selectionId: string) => void;
   onRenameNamedSelection: (selectionId: string, name: string) => string | null;
   onDeleteNamedSelection: (selectionId: string) => void;
-  onFitView: () => void;
   onRotateModel: (axis: RotationAxis) => void;
   onResetModelOrientation: () => void;
   onLoadSample: (sample?: SampleModelId, analysisType?: SampleAnalysisType) => void;
@@ -124,8 +120,6 @@ export interface RightPanelProps {
   onSampleModelChange?: (sample: SampleModelId) => void;
   onSampleAnalysisTypeChange?: (analysisType: SampleAnalysisType) => void;
   onShowMesh: (show: boolean) => void;
-  onToggleDimensions: () => void;
-  onSectionPlaneChange?: (state: SectionPlaneState) => void;
   /** `bodyId` scopes the assignment to one body of a multi-body model; omitted means the whole model. */
   onAssignMaterial: (materialId: string, parameters?: Record<string, unknown>, options?: { bodyId?: string }) => void;
   /** Solid bodies of a multi-body model; empty or one body keeps the single-material panel. */

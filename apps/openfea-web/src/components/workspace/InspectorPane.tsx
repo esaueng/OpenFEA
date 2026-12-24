@@ -39,8 +39,6 @@ function panelData({ select }: Workspace, inPhoneFrame: boolean, isPhone: boolea
       selectedFace: select.selectedFace(state),
       meshShown: select.viewMode(state) === "mesh",
       selectedModeIndex: viewer.modeIndex,
-      showDimensions: viewer.showDimensions,
-      sectionPlane: viewer.sectionPlane,
       resultSummary: eligible ? select.resultSummaryForUi(state) : null,
       solverMeshSummary: data?.solverMeshSummary ?? undefined,
       resultFields: eligible ? select.resultFieldsForUi(state) : NO_FIELDS,
@@ -141,12 +139,9 @@ function panelHandlers(workspace: Workspace): Omit<PanelHandlers, "onSampleModel
 
     onPreviewPrintLayerOrientation: (printLayerOrientation) => viewer.setDraft({ printLayerOrientation }),
 
-    onFitView: viewer.fitDefaultView,
     onRotateModel: viewer.viewAlong,
     onShowMesh: (show) => viewer.setPlainView(show ? "mesh" : null),
-    onSectionPlaneChange: (sectionPlane) => viewer.setViewer({ sectionPlane }),
     onHighlightBody: (highlightedBodyId) => viewer.setViewer({ highlightedBodyId }),
-    onToggleDimensions: viewer.toggleDimensions,
     onRemoveResultProbe: viewer.removeProbe,
     onClearResultProbes: viewer.clearProbes,
 
