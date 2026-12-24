@@ -188,8 +188,15 @@ function judge(definition: AnalysisDefinition, runs: readonly SolvedRun[], compa
   const figuresAreUnreal = stop?.isUnreal === true;
   // Of a run that stopped early nothing is known but the misses that more load cannot undo.
   const missedAlready = (key: GoalKey) => (stop?.kind === "undecided" ? cases : [])
-    .filter(({ run }) => !definition.hardLimit?.(run) || definition.goals[key]!.staysMissed?.(run))
-    .map((solved) => judgeGoal(definition, key, solved, {}, true))
+    .flatMap((solved) => {
+      const { run } = solved;
+      const onBoth = judgeGoal(definition, key, solved, compare(run, true), true);
+      if (!definition.hardLimit?.(run)) return onBoth;
+      if (!definition.goals[key]!.staysMissed?.(run)) return [];
+      const alone = judgeGoal(definition, key, solved, {}, true);
+      // The run of the other mesh carried the whole load, so only a lower value there speaks against this one.
+      return onBoth.verdict !== "no" && onBoth.compared && onBoth.compared.other! < onBoth.compared.value ? [] : alone;
+    })
     .filter(({ verdict }) => verdict === "no")
     .sort((left, right) => right.value! - left.value!);
   const inAllCases = figuresAreUnreal ? keys.map(missedAlready).filter(({ length }) => length > 0) : keys.map((key) => {
@@ -421,7 +428,7 @@ function meshCheck(definition: AnalysisDefinition, first: SolvedRun, compare: Co
   const base = { id: "meshes", label: "Mesh check" };
   if (asked.length && asked.every(({ key, run: solved }) => definition.goals[key]!.isExact?.(solved))) return { ...base, state: "ok", value: "Not needed", detail: "What is asked for follows from the temperatures that were typed in, whatever the mesh." };
   if (!compared.length) {
-    const detail = comparison.refused ? notCompared(comparison) : "Two runs that differ only in the mesh are compared by themselves.";
+    const detail = comparison.refused ? notCompared(comparison) : "Run the study again with a finer mesh. The two runs are then compared automatically.";
     return { ...base, state: lowers || !isAsked ? "open" : "info", value: "Not compared", detail, button: otherMeshButton(comparison, run) };
   }
   const change = Math.max(...compared.map(({ reading }) => reading.change!));

@@ -424,7 +424,7 @@ describe("shapes", () => {
 
   test("one is one", () => {
     const only = askRun({ run: "modal5", goal: { clearBandHz: [45, 55] }, change: (summary) => { summary.modes.length = 1; summary.requestedModeCount = 1; summary.convergedModeCount = 1; } });
-    expect(only.line).toBe("The one shape found is at 30.92 Hz. One further up can still lie in the band.");
+    expect(only.line).toBe("The one shape found is at 30.92 Hz. One further up can still lie in the range.");
     expect(askRun({ run: "modal5", goal: { minFrequencyHz: 1 }, change: (summary) => { summary.modes.length = 1; summary.requestedModeCount = 2; summary.convergedModeCount = 1; } }).line).toBe("Only 1 of 2 shapes was found, so a lower one can be missing.");
   });
 

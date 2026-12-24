@@ -268,15 +268,14 @@ const FAILED_SOLVE: Partial<Record<QualityLine["id"], StepId>> = { equilibrium: 
 
 const goTo = (step: StepId, study: Study): AnalysisButton => ({ action: { id: "go_to", step }, label: `Go to ${stepLabel(step, study)}` });
 
-/** What the measured lines of the result are called, and what they do to a goal while they are not settled. Without an entry a line only informs. */
-const QUALITY_CHECKS: Partial<Record<QualityLine["id"], { label?: string; touches?: readonly GoalKey[]; lowers?: (line: QualityLine, study: Study) => DefinedCheck["lowers"] }>> = {
+/** What the measured lines of the result do to a goal while they are not settled. Without an entry a line only informs. */
+const QUALITY_CHECKS: Partial<Record<QualityLine["id"], { touches?: readonly GoalKey[]; lowers?: (line: QualityLine, study: Study) => DefinedCheck["lowers"] }>> = {
   source: { lowers: () => whenMet("probably", CAME_WITH_FILE, RUN_AGAIN) },
   record: { lowers: () => whenMet("probably", undefined, RUN_AGAIN) },
   equilibrium: { lowers: (_line, study) => whenMet("probably", undefined, goTo("supports", study)) },
   partly_solved: { lowers: () => whenMet("probably") },
   residual: { lowers: (_line, study) => whenMet("probably", undefined, goTo("mesh", study)) },
   displacement_size: {
-    label: "Size of the movement",
     touches: ["maxDisplacementMm", "safetyFactor"],
     lowers: ({ status }, study) => whenMet(status === "concern" ? "undecided" : "probably", movesAsWhole(study) ? undefined : "It moves so far that the equations for small movement no longer hold well.")
   },
@@ -306,8 +305,8 @@ export function sharedChecks({ quality, summary, variantId, study }: SolvedRun, 
       button: GO_TO_LOADS
     }] : []),
     ...quality.filter(({ id }) => id !== "convergence" && !(isUnreal && FROM_FIGURES.has(id))).map((line) => (line.id === "equilibrium" ? balanceLine(summary, line) : line)).map((line): DefinedCheck => {
-      const { id, status, detail, value } = line;
-      const { label = line.label, touches, lowers } = QUALITY_CHECKS[id] ?? {};
+      const { id, label, status, detail, value } = line;
+      const { touches, lowers } = QUALITY_CHECKS[id] ?? {};
       const step = status === "pass" ? undefined : FAILED_SOLVE[id];
       return {
         id, label, value, detail,
@@ -405,7 +404,7 @@ const buckling: AnalysisDefinition<BucklingResultSummary> = {
           detail: change ? change.text : yields < factor ? `Strength is the limit of this part, not buckling. Ask it in a ${lowerFirst(STUDY_TYPE_LABELS.static_stress.label)} study.` : "The material still holds where the part buckles.",
           lowers: ({ met, limit }) => (met && (change || together < limit) ? {
             to: "undecided",
-            text: change ? change.text : yields < limit ? `${yieldsFirst(run)} Strength is the limit here.` : `The material yields at ${times(yields)}. Buckling and yielding together can let go at ${formatResultNumber(Number(together.toPrecision(3)))} times.`
+            text: change ? change.text : yields < limit ? `${yieldsFirst(run)} Strength is the limit here.` : `The material yields at ${times(yields)}. Buckling and yielding together can make it give way at ${formatResultNumber(Number(together.toPrecision(3)))} times.`
           } : null)
         },
       { id: "perfect", state: "assumed", label: "Perfect shape", value: "Assumed", detail: "A real part is a little bent and its load a little off the line, so it buckles earlier. Thin curved shells can buckle at a third of this number or less.", lowers: whenMet("probably", PERFECT_SHAPE) },
@@ -459,7 +458,7 @@ const vibration: AnalysisDefinition<ModalResultSummary> = {
     const found = shapesCheck(summary);
     const last = summary.modes.at(-1)?.frequencyHz ?? 0;
     const endsInBand = found.state === "ok" && goal.clearBandHz !== undefined && last < goal.clearBandHz[1];
-    const ending = `${summary.modes.length === 1 ? "The one shape found is" : `The ${summary.modes.length} shapes found end`} at ${hertz(last)}. One further up can still lie in the band.`;
+    const ending = `${summary.modes.length === 1 ? "The one shape found is" : `The ${summary.modes.length} shapes found end`} at ${hertz(last)}. One further up can still lie in the range.`;
     const loads = "Pressing on a part lowers these frequencies, pulling on it raises them. Near the load at which it buckles, the lowest one goes to zero.";
     const mass = quality.find(({ id }) => id === "effective_mass");
     const directions = summary.massParticipation ? lowEffectiveMassDirections(summary.massParticipation) : [];
@@ -482,7 +481,7 @@ const vibration: AnalysisDefinition<ModalResultSummary> = {
     const shares = run.summary.massParticipation?.modes[index]?.effectiveMassRatio;
     return shares && Math.max(...shares) < 0.01
       ? `Shape ${index + 1} moves almost none of the mass as a whole: shaking the support hardly stirs it, a force on the part still can.`
-      : `Shape ${index + 1}. Something that shakes the part in this band can make it ring.`;
+      : `Shape ${index + 1}. Something that shakes the part in this range can make it ring.`;
   },
   plain: (run) => {
     const [first] = frequenciesOf(run);
@@ -1066,6 +1065,8 @@ function keepsMoving({ summary, study }: SolvedRun<StructuralResultSummary>): bo
 /** Of a run that stopped early, the share of the load its values are from. */
 const stoppedAt = ({ summary }: SolvedRun<StructuralResultSummary>) => (summary.nonlinear!.loadFraction < 1 ? { loadFraction: summary.nonlinear!.loadFraction } : {});
 
+const PROBABLY_GIVES_WAY = "The part probably gives way there: at the end it moved many times as far for the same added load as at the start.";
+
 const yielding: AnalysisDefinition<StructuralResultSummary> = {
   // While nothing yields, the run is the elastic one, whose strength `answerFor` judges with all its open places.
   reads: (summary, study) => {
@@ -1119,7 +1120,7 @@ const yielding: AnalysisDefinition<StructuralResultSummary> = {
     return {
       kind: "undecided", isUnreal: true, source,
       sentence: `Solved up to ${formatLoadReached(loadFraction)} of the load only${forCase(run.caseName)}.`,
-      line: isLettingGo ? "The part probably gives way there: at the end it moved many times as far for the same added load as at the start." : "Whether the part gives way there is not known.",
+      line: isLettingGo ? PROBABLY_GIVES_WAY : "Whether the part gives way there is not known.",
       // The solver cuts a step that fails into smaller ones by itself, so more of them are worth one try.
       button: isLettingGo || loadSteps > DEFAULT_LOAD_STEPS.yielding ? GO_TO_LOADS : runWith({ loadSteps: 4 * loadSteps }, `Run in ${4 * loadSteps} load steps`)
     };
@@ -1128,7 +1129,7 @@ const yielding: AnalysisDefinition<StructuralResultSummary> = {
     const state = plasticityOf(run);
     const { loadFraction, givesWay, yields, restYields, openPlaces, yieldedText, isStretched, loadSteps, maxPlasticStrain, strain: { region, at: singular, isRest, ofRest, largestPlace }, passes } = state;
     if (loadFraction < 1 || givesWay) {
-      const detail = givesWay ? `Past that the permanent strain goes over ${percent(LARGEST_FOLLOWED_STRAIN)}, and the part lets go.` : "The calculation found no balance under more of the load than this.";
+      const detail = givesWay ? `Past that the permanent strain goes over ${percent(LARGEST_FOLLOWED_STRAIN)}, and the part gives way.` : `The calculation found no balance under more of the load than this.${runsAway(run.summary) ? ` ${PROBABLY_GIVES_WAY}` : ""}`;
       return [{ id: "load_carried", state: "open", label: "Load carried", value: carriedText(state), detail }];
     }
     const isNearYield = yields ? null : nearYield(run);

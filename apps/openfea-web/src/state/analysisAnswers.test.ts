@@ -1,6 +1,6 @@
 import { structuredBlockGrid } from "@openfea/core-adapter";
 import { STUDY_TYPES } from "@openfea/study-core";
-import type { ResultField, RunVariantResult, StructuralResultSummary, Study, StudyGoal } from "@openfea/schema";
+import type { Project, ResultField, RunVariantResult, StructuralResultSummary, Study, StudyGoal } from "@openfea/schema";
 import { describe, expect, test } from "vitest";
 import { withRunRecord } from "../runHistory";
 import { analysisAnswerFor, type AnalysisAnswer } from "./analysisAnswers";
@@ -41,14 +41,14 @@ const WARMED = "This is after it has warmed up fully. How long that takes is not
 /** The cases of the design, in its order: solved runs, some with a number changed by hand. */
 const CASES: Array<[AskedRun, string]> = [
   [{ ...BUCKLING, goal: { minLoadFactor: 3 } }, `No. Buckles at 2.778 times the load, asked 3. | ${PERFECT}`],
-  [{ ...BUCKLING, goal: { minLoadFactor: 2.5 } }, "Undecided. Buckles at 2.778 times the load, asked 2.5. | The material yields at 20.13 times the load. Buckling and yielding together can let go at 2.44 times."],
+  [{ ...BUCKLING, goal: { minLoadFactor: 2.5 } }, "Undecided. Buckles at 2.778 times the load, asked 2.5. | The material yields at 20.13 times the load. Buckling and yielding together can make it give way at 2.44 times."],
   [{ ...BUCKLING, goal: { minLoadFactor: 2.4 } }, `Probably. Buckles at 2.778 times the load, asked 2.4. | ${PERFECT}`],
   [{ ...BUCKLING, goal: { minLoadFactor: 2.77 } }, "Undecided. Buckles at 2.778 times the load, asked 2.77. | It is too close to the goal: a finer mesh could still change the word. [Run with 3.5 mm elements]"],
   [{ run: "buckling5", goal: { minLoadFactor: 2.4 } }, "Probably. Buckles at 2.778 times the load, asked 2.4. | It was solved on one mesh only. [Run with 3.5 mm elements]"],
   [{ ...BUCKLING, goal: {} }, `Buckles at 2.778 times the load. | ${PERFECT}`],
   [{ run: "buckling2000" }, "Probably. Buckles at 5.563 times the load, asked 3. | It was solved on one mesh only. [Run with 3.5 mm elements]"],
   [{ run: "buckling", change: buckles(5, 1.8) }, "Undecided. Buckles at 5 times the load, asked 3. | The material yields before that, at 1.8 times the load. Strength is the limit here."],
-  [{ run: "buckling", change: buckles(5.5, 5), goal: { minLoadFactor: 4 } }, "Undecided. Buckles at 5.5 times the load, asked 4. | The material yields at 5 times the load. Buckling and yielding together can let go at 2.62 times."],
+  [{ run: "buckling", change: buckles(5.5, 5), goal: { minLoadFactor: 4 } }, "Undecided. Buckles at 5.5 times the load, asked 4. | The material yields at 5 times the load. Buckling and yielding together can make it give way at 2.62 times."],
   [{ run: "buckling", change: buckles(0.7, 5) }, `No. Buckles under this load, at 0.7 of it. | ${PERFECT}`],
   [{ run: "buckling", change: buckles(5, 0.6) }, `No. The material yields under this load, at 0.6 of it. | That is before it buckles, at 5 times the load. ${AT_YIELD_PLACE}`],
   [{ run: "buckling", change: buckles(5, 0.6), goal: {} }, `No. The material yields under this load, at 0.6 of it. | That is before it buckles, at 5 times the load. ${AT_YIELD_PLACE}`],
@@ -56,9 +56,9 @@ const CASES: Array<[AskedRun, string]> = [
   [{ run: "buckling5", change: buckles(12, 8) }, "Probably. Buckles at 12 times the load, asked 3. | It was solved on one mesh only. [Run with 3.5 mm elements]"],
 
   [{ ...VIBRATION, goal: { clearBandHz: [45, 55] } }, "Yes. No natural frequency between 45 and 55 Hz. | The nearest is 61.47 Hz, 6.47 Hz away. Two meshes agree within 0.14%."],
-  [{ ...VIBRATION, goal: { clearBandHz: [30, 32] } }, "No. A natural frequency at 30.92 Hz lies between 30 and 32 Hz. | Shape 1. Something that shakes the part in this band can make it ring."],
+  [{ ...VIBRATION, goal: { clearBandHz: [30, 32] } }, "No. A natural frequency at 30.92 Hz lies between 30 and 32 Hz. | Shape 1. Something that shakes the part in this range can make it ring."],
   [{ ...VIBRATION, goal: { clearBandHz: [500, 600] } }, "No. A natural frequency at 515.4 Hz lies between 500 and 600 Hz. | Shape 5 moves almost none of the mass as a whole: shaking the support hardly stirs it, a force on the part still can."],
-  [{ ...VIBRATION, goal: { clearBandHz: [540, 600] } }, "Undecided. None found between 540 and 600 Hz so far. | The 6 shapes found end at 531.2 Hz. One further up can still lie in the band. [Run with 12 shapes]"],
+  [{ ...VIBRATION, goal: { clearBandHz: [540, 600] } }, "Undecided. None found between 540 and 600 Hz so far. | The 6 shapes found end at 531.2 Hz. One further up can still lie in the range. [Run with 12 shapes]"],
   [{ ...VIBRATION, goal: { clearBandHz: [61.6, 70] } }, "Undecided. The nearest natural frequency is 61.47 Hz, asked none between 61.6 and 70 Hz. | It is too close to the goal: a finer mesh could still change the word. [Run with 3.5 mm elements]"],
   [{ ...VIBRATION, goal: { clearBandHz: [0, 30] } }, "Yes. No natural frequency between 0 and 30 Hz. | The nearest is 30.92 Hz, 0.923 Hz away. Two meshes agree within 0.16%."],
   [{ ...VIBRATION, goal: { minFrequencyHz: 50 } }, "No. Lowest natural frequency 30.92 Hz, asked at least 50 Hz. | To raise it, stiffen the part where shape 1 moves."],
@@ -610,6 +610,9 @@ describe("what a run says of every step", () => {
     expect(labels(stopped(0.6))).toEqual(["Run in 40 load steps"]);
     expect(labels(stopped(0.6, 40))).toEqual(["Go to Loads"]);
     expect(stopped(3)).toMatchObject({ kind: "undecided", line: expect.stringMatching(/^The part probably gives way there/), buttons: [{ label: "Go to Loads" }] });
+    // A no by the goal takes that line, and the check says it still.
+    const carried = (last: number) => stopped(last).checks.find(({ id }) => id === "load_carried")!.detail;
+    expect([carried(0.6), carried(3)].map((detail) => detail.includes("The part probably gives way there"))).toEqual([false, true]);
   });
 
   describe("a run that stopped after it had passed its goal", () => {
@@ -665,7 +668,7 @@ describe("what a run says of every step", () => {
       expect(stopped({ maxDisplacementMm: 1.5 }, { more: (summary) => { summary.solveRecord.equations.equilibriumError = 0.4; } })).toMatchObject({ kind: "undecided", goals: [{ found: "Not judged" }] });
     });
 
-    test("speaks for the study where one of two load cases has passed the goal", () => {
+    describe("of two load cases", () => {
       const summary = (loadFraction: number, maxDisplacement: number, steps: Steps) => {
         const own = summaryOf("yieldFine") as Changeable;
         own.maxDisplacement = maxDisplacement;
@@ -673,13 +676,38 @@ describe("what a run says of every step", () => {
         own.nonlinear.loadStepHistory = steps.map(([share, moved, strain]) => ({ loadFraction: share, maxDisplacement: moved, maxPlasticStrain: strain }));
         return own as unknown as StructuralResultSummary;
       };
-      const asked = (light: number) => {
-        const variants = [["light", summary(1, light, [[0.5, light / 2, 0], [1, light, 0.002]])], ["heavy", summary(0.5, 0.5, GROWS.slice(0, 2))]] as const;
+      /** `onOtherMesh` moved there under the whole load in one of the cases. */
+      const asked = (light: number, { heavy = 0.5, onOtherMesh }: { heavy?: number; onOtherMesh?: { caseName: string; moved: number } } = {}) => {
+        const variants = [["light", summary(1, light, [[0.5, light / 2, 0], [1, light, 0.002]])], ["heavy", summary(0.5, heavy, [[0.25, heavy / 2, 0], [0.5, heavy, 0.002]])]] as const;
         const listed = variants.map(([id, own]) => ({ id, name: id === "light" ? "Light" : "Heavy", kind: "case" as const, summary: own, fields: [] }));
-        return askRun({ run: "yieldFine", goal: { maxDisplacementMm: 1.5 }, result: { variants: listed, variantRefs: listed.map(({ id, name, kind }) => ({ id, name, kind })), activeVariantId: "light", summary: listed[0]!.summary } });
+        const withOther = (project: Project) => {
+          const other = recordOf("yieldMedium", setupOf({ run: "yieldMedium" }), "run-other", (own) => { own.maxDisplacement = onOtherMesh!.moved; });
+          return withRunRecord(project, { ...other, caseName: onOtherMesh!.caseName });
+        };
+        return askRun({ run: "yieldFine", goal: { maxDisplacementMm: 1.5 }, ...(onOtherMesh ? { project: withOther } : {}), result: { variants: listed, variantRefs: listed.map(({ id, name, kind }) => ({ id, name, kind })), activeVariantId: "light", summary: listed[0]!.summary } });
       };
-      expect(asked(1.1)).toMatchObject({ kind: "undecided", sentence: "Solved up to 50% of the load only for Heavy." });
-      expect(asked(3)).toMatchObject({ kind: "no", sentence: expect.stringContaining("for Light and moves 3 mm, asked at most 1.5 mm."), goals: [{ place: { variantId: "light" }, decides: true }] });
+      const open = { kind: "undecided", sentence: "Solved up to 50% of the load only for Heavy." };
+      const missedBy = (variantId: string) => ({ kind: "no", goals: [{ place: { variantId }, decides: true }] });
+
+      test("speaks for the study where one has passed the goal", () => {
+        expect(asked(1.1)).toMatchObject(open);
+        expect(asked(3)).toMatchObject({ ...missedBy("light"), sentence: expect.stringContaining("for Light and moves 3 mm, asked at most 1.5 mm.") });
+      });
+
+      test("speaks by the worse one where both have passed it", () => {
+        expect(asked(3, { heavy: 2.4 })).toMatchObject(missedBy("light"));
+        expect(asked(2, { heavy: 2.4 })).toMatchObject({ ...missedBy("heavy"), sentence: "Moves 2.4 mm for Heavy at 50% of the load already, asked at most 1.5 mm." });
+      });
+
+      test("is only sure of a miss that another mesh does not speak against", () => {
+        const light = (moved: number) => asked(1.7, { onOtherMesh: { caseName: "Light", moved } });
+        expect(light(1.72)).toMatchObject(missedBy("light"));
+        // Two meshes this far apart leave room on both sides.
+        for (const moved of [1.35, 2.2]) expect(light(moved)).toMatchObject(open);
+        // Under the whole load it moved less there than here under half of it.
+        expect(asked(1.1, { heavy: 1.7, onOtherMesh: { caseName: "Heavy", moved: 1.35 } })).toMatchObject(open);
+        expect(asked(1.1, { heavy: 1.7, onOtherMesh: { caseName: "Heavy", moved: 9 } })).toMatchObject(missedBy("heavy"));
+      });
     });
   });
 

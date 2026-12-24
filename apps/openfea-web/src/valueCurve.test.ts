@@ -90,5 +90,8 @@ describe("a value over time", () => {
     const along = (values: number[]) => placeOfAsked(valueCurve([0, 1, 2], values, { askedAlong: 1 }), 0.3, 0.1);
     expect(along([0, 40, 80])).toEqual({ startsHere: false, isAbove: true });
     expect(along([80, 79, 0])).toEqual({ startsHere: false, isAbove: false });
+    // Near an end of the axis only the side toward the middle has room for them.
+    const startsAt = (askedAlong: number) => placeOfAsked(valueCurve([0, 1, 2], [40, 40, 40], { askedAlong }), 0.3, 0.1).startsHere;
+    expect([startsAt(0.2), startsAt(1.9)]).toEqual([true, false]);
   });
 });
