@@ -137,9 +137,15 @@
 }
 
 .result-bar.tight button > span {
-  min-width: 0;
+  /* About eight letters stay. */
+  min-width: 8ch;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.result-bar.tight button > .whole {
+  flex: none;
+  min-width: auto;
 }
 
 .bent-scale {
@@ -317,7 +323,9 @@
   font-weight: var(--fw-semibold);
 }
 
+/* High contrast would drop the colors that the part keeps. */
 .legend-colors {
+  forced-color-adjust: none;
   position: relative;
   border: var(--border-strong);
 }
@@ -437,7 +445,7 @@
 }
 
 .analysis-legend .legend-end-field.highest {
-  top: -14px;
+  top: -8px;
 }
 
 .legend-band .legend-end-field {

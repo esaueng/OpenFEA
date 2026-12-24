@@ -8,7 +8,7 @@ import { useWorkspace, useWorkspaceState } from "../../state/workspace";
 import { studyOf, type WorkspaceState } from "../../state/workspaceState";
 import { displayUnitText } from "../../unitDisplay";
 import { MenuButton, type PopupMenuItem } from "../ui/PopupMenu";
-import { useFittingStep } from "../workspace/ResultBar";
+import { nameSize, useFittingStep } from "../workspace/ResultBar";
 import { viewItems } from "../workspace/viewItems";
 import "../../styles/compare.css";
 
@@ -92,9 +92,10 @@ export function CompareBar() {
     const { runName: name, cases: own } = shown[side];
     const ownCase = own.length > 1 && cases.length < 2 ? own.find(({ id }) => id === shown[side].caseId)?.name : undefined;
     const label = [name, ownCase].filter(Boolean).join(", ");
+    const shortLabel = ownCase && name === shown[otherSide(side)].runName ? ownCase : label;
     return (
       <MenuButton className="result-bar-menu" label={`${side === "left" ? "First" : "Second"}: ${label}`} menuLabel={`Compare ${side === "left" ? "from" : "with"}`} items={() => sideItems(store.getState(), side, actions.choose)}>
-        <span>{ownCase && name === shown[otherSide(side)].runName ? ownCase : label}</span>
+        <span className={nameSize(shortLabel)}>{shortLabel}</span>
         <ChevronDown size={14} aria-hidden="true" />
       </MenuButton>
     );
@@ -103,7 +104,7 @@ export function CompareBar() {
   return (
     <div className={["result-bar comparing", step === SHORT ? "tight" : ""].filter(Boolean).join(" ")} ref={ref} role="group" aria-label="What is compared" onFocus={keepFocus.remember} onClickCapture={keepFocus.remember} onBlur={keepFocus.forget}>
       <MenuButton className="result-bar-menu" label={`Colors show: ${quantity}`} menuLabel="Colors show" items={quantities} disabled={!pictured.length}>
-        <span>{step === SHORT ? quantity.split(",")[0] : quantity}</span>
+        <span className="whole">{step === SHORT ? quantity.split(",")[0] : quantity}</span>
         <ChevronDown size={14} aria-hidden="true" />
       </MenuButton>
       {cases.length > 1 ? (
@@ -122,7 +123,7 @@ export function CompareBar() {
         {isNarrow ? (
           <>
             {sideMenu(alone ?? "left")}
-            <button type="button" onClick={() => actions.showAlone(otherSide(alone))}>Show {next}</button>
+            <button type="button" className="compare-next" onClick={() => actions.showAlone(otherSide(alone))}><span>Show {next}</span></button>
           </>
         ) : (
           <>
@@ -134,7 +135,7 @@ export function CompareBar() {
           </>
         )}
         <MenuButton className="result-bar-menu" label="View" title="Camera, picture and how the parts are drawn" items={viewMenuItems}>
-          {isPhone ? <Ellipsis size={16} aria-hidden="true" /> : <><span>View</span><ChevronDown size={14} aria-hidden="true" /></>}
+          {isPhone ? <Ellipsis size={16} aria-hidden="true" /> : <><span className="whole">View</span><ChevronDown size={14} aria-hidden="true" /></>}
         </MenuButton>
       </div>
     </div>

@@ -120,8 +120,9 @@ describe("load cases", () => {
   test.each([
     [1170, "whole names", ["Down92", "Side4 worst", "Wind46", "All cases · envelope"], false],
     [1090, "every figure", ["Down92", "Side4 worst", "Wind46", "All cases · envelope"], false],
-    [1060, "the figures of the shown one and the worst", ["Down92", "Side4 worst", "Wind", "All cases · envelope"], false],
-    [1000, "the switches", ["Down", "Sideworst", "Wind", "All cases · envelope"], false],
+    [990, "every figure, without the scale of the bent shape", ["Down92", "Side4 worst", "Wind46", "All cases · envelope"], false],
+    [960, "the figures of the shown one and the worst", ["Down92", "Side4 worst", "Wind", "All cases · envelope"], false],
+    [900, "the switches", ["Down", "Sideworst", "Wind", "All cases · envelope"], false],
     [600, "all cases", ["Down", "Sideworst", "Wind", "All cases · envelope"], true],
     [500, "the shown one and the worst", ["Down", "Sideworst", "+2"], true],
     [300, "the shown one", ["Downnot the worst"], true]
@@ -131,7 +132,10 @@ describe("load cases", () => {
     expect(cases().map((tab) => tab.textContent)).toEqual(words);
     expect(screen.getByRole("group", { name: "What the part shows" }).classList.contains("short")).toBe(room < 1170);
     expect(bar().queryByRole("button", { name: "Mesh" }) === null).toBe(switchesInMenu);
+    const scale = { name: /^Scale of the bent shape/ };
+    expect(bar().queryByRole("button", scale) !== null).toBe(room >= 1090);
     fireEvent.click(button("View"));
+    expect(screen.queryByRole("menuitem", scale) !== null).toBe(room < 1090);
     expect(screen.queryByRole("menuitemcheckbox", { name: /^Mesh/ }) !== null).toBe(switchesInMenu);
     fireEvent.keyDown(document.activeElement!, { key: "Escape" });
     if (words.length === 4) return;
@@ -146,6 +150,14 @@ describe("load cases", () => {
     fireEvent.click(button(/^Load case/));
     await act(async () => { fireEvent.click(screen.getByRole("menuitemradio", { name: /^Side/ })); });
     expect(button("Load case: Side, the worst").textContent).toBe("Sidethe worst");
+  });
+
+  test("in the narrowest bar the words beside the name go, and the name stays", async () => {
+    roomFor(290);
+    await show(threeCases());
+    const menu = button("Load case: Down, not the worst");
+    expect(menu.textContent).toBe("Down");
+    expect(menu.querySelector(".result-bar-case")!.classList.contains("whole")).toBe(true);
   });
 
   test("where only the shown one fits, a miss leaves room for its name", async () => {
@@ -365,7 +377,7 @@ describe("shapes", () => {
   });
 
   test("leave their frequencies first in a narrow bar, then share one menu", async () => {
-    roomFor(940);
+    roomFor(840);
     await show(shapesOf([1, 2, 3, 4]), { resultMode: "mode_shape" });
     expect(shapes().map((item) => item.textContent)).toEqual(["11 Hz", "2", "3", "4"]);
     cleanup();

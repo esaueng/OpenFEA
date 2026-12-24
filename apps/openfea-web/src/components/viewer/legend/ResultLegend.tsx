@@ -15,9 +15,9 @@ import { legendTickExponent, legendTickMultiplier, NORMALIZED, RESULT_LEGEND_NO_
 import { type LegendScaleProps, type ScaleEnd, ScaleEndChoice, ScaleEndField, ScaleMenu } from "./LegendScaleControls";
 
 const RANGE_KEY_STYLE: CSSProperties = { display: "flex", flexWrap: "wrap", gap: "2px 12px" };
-const RANGE_SWATCH_STYLE: CSSProperties = { display: "inline-block", width: "1.4em", height: "0.7em", marginRight: "0.4em", borderRadius: 2 };
+const RANGE_SWATCH_STYLE: CSSProperties = { display: "inline-block", width: "1.4em", height: "0.7em", marginRight: "0.4em", borderRadius: 2, forcedColorAdjust: "none" };
 /** The strokes the part has there. */
-const HATCH_STYLE: CSSProperties = { background: `repeating-linear-gradient(135deg, ${SCENE_COLORS.light.text} 0 2px, ${SCENE_COLORS.light.ground} 2px 4px, ${PART_COLOR} 4px 7px)` };
+const HATCH_STYLE: CSSProperties = { forcedColorAdjust: "none", background: `repeating-linear-gradient(135deg, ${SCENE_COLORS.light.text} 0 2px, ${SCENE_COLORS.light.ground} 2px 4px, ${PART_COLOR} 4px 7px)` };
 /** Above this many characters the values at the quarters run into the ends. */
 const ROOMY_TICK_LENGTH = 7;
 
@@ -80,7 +80,8 @@ export function ResultLegend({
   const gradient = resultScaleCssGradient(colorScale);
   const unitText = `${tickMultiplier ? `${tickMultiplier} ` : ""}${unit === NORMALIZED ? "share of the largest" : unit || "ratio"}`;
   const scaleProps = scaleControls && { ...scaleControls, fixedScale: resultMode === "safety_factor" };
-  const deformationNote = deformationLabel ? <span>{flat ? deformationLabel.replace("Deformation: ", "") : deformationLabel}</span> : null;
+  // How far a shape is drawn is only for the eye. A small view leaves it to the bar.
+  const deformationNote = deformationLabel && !(flat && isShape) ? <span>{flat ? deformationLabel.replace("Deformation: ", "") : deformationLabel}</span> : null;
   const scale = (
     <div className="legend-scale">
       <div className="legend-colors" style={{ background: flat ? gradient : gradient.replace("90deg", "0deg") }}>
