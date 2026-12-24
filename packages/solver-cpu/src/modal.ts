@@ -106,7 +106,7 @@ export function solveModalLinearTet(input: CpuSolverInput, options: ModalCpuOpti
   if (!Array.isArray(step.boundaryConditions) || step.boundaryConditions.length === 0) {
     return failure(
       "insufficient-modal-constraints",
-      "Model is insufficiently constrained for modal analysis. Add or revise supports in the Supports step."
+      "The part can still move as a whole. A vibration study needs supports that hold it in every direction."
     );
   }
   const requestedModeCount = clampModeCount(options.modeCount ?? step.modeCount);
@@ -337,8 +337,8 @@ function iterateSubspace(
         linearSolver,
         ...(modeCountCheck ? { modeCountCheck } : {}),
         ...(modeCountCheck && modeCountCheck.counted > modeCountCheck.reported ? {
-          warning: `The model has ${modeCountCheck.counted} natural frequencies below ${modeCountCheck.belowHz.toPrecision(4)} Hz, ` +
-            `but only ${modeCountCheck.reported} were found. Request more modes to see the rest.`
+          warning: `The part has ${modeCountCheck.counted} natural frequencies below ${modeCountCheck.belowHz.toPrecision(4)} Hz, ` +
+            `but only ${modeCountCheck.reported} were found. Ask for more shapes to see the rest.`
         } : {})
       };
     }
@@ -347,10 +347,10 @@ function iterateSubspace(
 
   const converged = latestConverged;
   const residualSummary = latestModes
-    .map((mode) => `mode ${mode.modeIndex}: ${mode.scaledResidual.toExponential(3)}`)
+    .map((mode) => `shape ${mode.modeIndex}: ${mode.scaledResidual.toExponential(3)}`)
     .join(", ");
-  const warning = `Modal analysis requested ${target} modes but only ${converged.length} converged to the scaled residual tolerance ${tolerance}.` +
-    (residualSummary ? ` Latest scaled residuals: ${residualSummary}.` : "");
+  const warning = `Only ${converged.length} of the ${target} shapes asked for were solved closely enough. Ask for fewer shapes, or use a finer mesh.` +
+    (residualSummary ? ` Relative error left, at most ${tolerance} allowed: ${residualSummary}.` : "");
   return {
     ok: true,
     modes: converged,
@@ -414,13 +414,12 @@ function precisionLimitReport(
     .map((mode) => ({ modeIndex: mode.modeIndex, scaledResidual: mode.scaledResidual, residualFloor: mode.residualFloor }));
   if (limited.length === 0) return {};
   const detail = limited
-    .map((mode) => `mode ${mode.modeIndex}: ${mode.scaledResidual.toExponential(3)} (floor ${mode.residualFloor.toExponential(3)})`)
+    .map((mode) => `shape ${mode.modeIndex}: ${mode.scaledResidual.toExponential(3)} (at best ${mode.residualFloor.toExponential(3)})`)
     .join(", ");
   return {
     precisionLimitedModes: limited,
-    precisionLimitWarning: `Modal analysis accepted ${limited.length === 1 ? "mode" : "modes"} ` +
-      `${limited.map((mode) => mode.modeIndex).join(", ")} at the double-precision residual floor of this stiffness ` +
-      `matrix, which lies above the requested scaled residual tolerance ${tolerance}. Scaled residuals: ${detail}.`
+    precisionLimitWarning: `${limited.length === 1 ? "Shape" : "Shapes"} ${limited.map((mode) => mode.modeIndex).join(", ")} ` +
+      `could be solved only as closely as the numbers of a computer allow. Relative error left, where ${tolerance} was asked for: ${detail}.`
   };
 }
 
@@ -802,7 +801,7 @@ function finitePositive(value: unknown): number | undefined {
 function insufficientConstraints(): ModalSubspaceResult {
   return failureResult(
     "insufficient-modal-constraints",
-    "Model is insufficiently constrained for modal analysis. Add or revise supports in the Supports step."
+    "The part can still move as a whole. A vibration study needs supports that hold it in every direction."
   );
 }
 

@@ -97,7 +97,7 @@ export function solveHarmonicResponse(input: CpuSolverInput, request: HarmonicRe
   const { model } = normalized;
   const pushing = model.loads.find((load) => load.type === "bearingLoad" && request.loads.includes(load.name));
   if (pushing) {
-    return failure("unsupported-model", `Harmonic analysis does not support bearing loads: ${pushing.name} can only push, and a load that swings pulls half of the time.`);
+    return failure("unsupported-model", `${pushing.name} is a bearing load, which can only push. A load that swings pulls half of the time. Use a force instead.`);
   }
   const dofs = structuralDofCount(model);
   const limitError = structuralDofLimitError(dofs, boundedStructuralMaxDofs(options.maxDofs));
@@ -106,7 +106,7 @@ export function solveHarmonicResponse(input: CpuSolverInput, request: HarmonicRe
   if (!prepared.ok) return prepared;
   const { system } = prepared;
   if ([...system.constraints.values()].some((value) => value !== 0)) {
-    return failure("unsupported-model", "Harmonic analysis does not support prescribed displacements. Use fixed supports or base acceleration.");
+    return failure("unsupported-model", "A frequency response study cannot move a support by a set distance. Set the distance to zero, or use a fixed support.");
   }
   try {
     return respond(model, system, request, options);
@@ -135,7 +135,7 @@ function respond(model: NormalizedOpenFEAModel, system: PreparedStructuralSystem
   const linearSystem = created.system;
   try {
     if (linearSystem.singular) {
-      return failure("insufficient-modal-constraints", "The supports leave part of the model free to move. Harmonic analysis needs a fully supported part.");
+      return failure("insufficient-modal-constraints", "The part can still move as a whole. A frequency response study needs supports that hold it in every direction.");
     }
     const solved = count > 0
       ? linearSystem.sparseFactor!.eigen({
@@ -195,7 +195,7 @@ function respond(model: NormalizedOpenFEAModel, system: PreparedStructuralSystem
         modesCompleteToHz: complete ? completeToHz : highest,
         linearSolver: linearSystem.diagnostics(),
         ...(complete ? {} : {
-          warning: `Only the lowest ${modes.length} modes, up to ${highest.toPrecision(4)} Hz, respond dynamically. ` +
+          warning: `Only the ${modes.length} lowest vibration shapes, up to ${highest.toPrecision(4)} Hz, were followed. ` +
             `Results above ${(highest / MODE_RANGE).toPrecision(4)} Hz are approximate. Lower the highest frequency.`
         })
       }

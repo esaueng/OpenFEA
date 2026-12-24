@@ -113,7 +113,7 @@ describe("pin-loaded ring (exact plane-strain series)", () => {
     });
     const swinging = (load: string) => solveHarmonicResponse(model, { boundaryConditions: model.steps[0]!.boundaryConditions, loads: [load], minimumHz: 0, maximumHz: 100, dampingRatio: 0.02, pointCount: 3 });
 
-    expect(swinging("pin")).toMatchObject({ ok: false, error: { code: "unsupported-model", message: expect.stringContaining("bearing loads: pin can only push") } });
+    expect(swinging("pin")).toMatchObject({ ok: false, error: { code: "unsupported-model", message: expect.stringContaining("pin is a bearing load, which can only push") } });
     expect(swinging("end")).toMatchObject({ ok: true });
   });
 });

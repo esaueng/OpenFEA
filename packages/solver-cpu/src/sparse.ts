@@ -388,7 +388,7 @@ export function solveConjugateGradient(
         ok: false,
         error: {
           code: "singular-system",
-          message: "Sparse CG encountered a singular or indefinite system."
+          message: "The equations have no single answer, because something is free to move."
         },
         iterations: iteration,
         residualNorm,
@@ -451,7 +451,7 @@ export function solveConjugateGradient(
     ok: false,
     error: {
       code: "cg-not-converged",
-      message: "Sparse CG did not converge within maxIterations."
+      message: "The equations could not be solved closely enough. Look for places that are hardly held, or use a coarser mesh."
     },
     iterations: maxIterations,
     residualNorm,
@@ -487,8 +487,7 @@ export type ConjugateGradientConvergenceSample = Pick<
  * reported as converged), but it is labelled as partially converged.
  */
 export function conjugateGradientConvergenceDiagnostics(
-  solves: readonly ConjugateGradientConvergenceSample[],
-  context = "Sparse CG"
+  solves: readonly ConjugateGradientConvergenceSample[]
 ): ConjugateGradientConvergenceDiagnostics {
   let trueRelativeResidual = 0;
   let recursiveRelativeResidual = 0;
@@ -511,13 +510,10 @@ export function conjugateGradientConvergenceDiagnostics(
     trueResidualRestarts
   };
   if (worst) {
-    const trueResidual = solves.length > 1
-      ? `${unconverged} of ${solves.length} linear solves stopped with a recomputed true relative residual ‖b − Ax‖/‖b‖ of up to ${formatResidual(worst.trueRelativeResidual)}`
-      : `the recomputed true relative residual ‖b − Ax‖/‖b‖ stayed at ${formatResidual(worst.trueRelativeResidual)}`;
+    const where = solves.length > 1 ? ` in ${unconverged} of ${solves.length} solves` : "";
     diagnostics.partialConvergenceWarning =
-      `${context} partially converged: its recursively updated residual met the requested tolerance ${formatResidual(worst.tolerance)}, ` +
-      `but ${trueResidual} after ${trueResidualRestarts} true-residual restart cycle${trueResidualRestarts === 1 ? "" : "s"}. ` +
-      "Results are usable but less accurate than requested.";
+      `The equations are solved only partly: an error of ${formatResidual(worst.trueRelativeResidual)} of the load is left${where}, ` +
+      `where at most ${formatResidual(worst.tolerance)} was asked for. The results can be used, but are less accurate.`;
   }
   return diagnostics;
 }

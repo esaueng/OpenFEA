@@ -86,11 +86,11 @@ export function solveDynamicMdofTet4Cpu(
   if (limitError) return { ok: false, error: limitError, diagnostics: { dofs } };
   const settings = dynamicSettings(model, options);
   if (settings.endTime <= settings.startTime) {
-    return failure("invalid-time-range", "Dynamic solve endTime must be greater than startTime.");
+    return failure("invalid-time-range", "The end time must be after the start time.");
   }
   const expectedFrameCount = estimateFrameCount(settings);
   if (expectedFrameCount > settings.maxFrames) {
-    return failure("too-many-frames", `Dynamic solve would produce ${expectedFrameCount} frames, exceeding maxFrames ${settings.maxFrames}.`);
+    return failure("too-many-frames", `This run would save ${expectedFrameCount} moments, more than the ${settings.maxFrames} allowed. Use a longer output interval.`);
   }
 
   const step = model.steps[options.stepIndex ?? 0];
@@ -175,10 +175,10 @@ function solveDynamicPreparedSystem(
   effectiveSystems: EffectiveSystems,
   sharedDamping?: RayleighResolution
 ): DynamicTet4CpuSolveResult {
-  if (settings.endTime <= settings.startTime) return failure("invalid-time-range", "Dynamic solve endTime must be greater than startTime.");
+  if (settings.endTime <= settings.startTime) return failure("invalid-time-range", "The end time must be after the start time.");
   const expectedFrameCount = estimateFrameCount(settings);
   if (expectedFrameCount > settings.maxFrames) {
-    return failure("too-many-frames", `Dynamic solve would produce ${expectedFrameCount} frames, exceeding maxFrames ${settings.maxFrames}.`);
+    return failure("too-many-frames", `This run would save ${expectedFrameCount} moments, more than the ${settings.maxFrames} allowed. Use a longer output interval.`);
   }
   const hooks = options.hooks;
   const free = system.free;
@@ -271,7 +271,7 @@ function solveDynamicPreparedSystem(
     maxDisplacement: peakDisplacement,
     maxVonMisesStress: Math.max(...frames.map((frame) => maxAbs((frame.vonMisesPeak ?? frame.vonMises).values)), 0),
     solverMode: "sparse",
-    ...effectiveSystems.current?.convergence(cgConvergence, "Dynamic Newmark"),
+    ...effectiveSystems.current?.convergence(cgConvergence),
     ...(effectiveSystems.current ? { linearSolver: effectiveSystems.current.diagnostics() } : {}),
     ...(system.loadAssembly ? { loadAssembly: system.loadAssembly } : {}),
     ...(system.connections ? { connections: system.connections } : {}),

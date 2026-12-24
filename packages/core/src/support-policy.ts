@@ -119,7 +119,7 @@ export function symmetrySupportAxisForFacets(
     return {
       ok: false,
       code: "empty-symmetry-surface",
-      message: "A symmetry/roller support did not map to any solver surface facets."
+      message: "A symmetry support has no face in the mesh. Pick the face again, then generate the mesh."
     };
   }
   // Curved or tilted faces are reported by angle first: "split per axis" is
@@ -128,7 +128,7 @@ export function symmetrySupportAxisForFacets(
     return {
       ok: false,
       code: "symmetry-face-not-axis-aligned",
-      message: `A symmetry/roller support needs a flat face within ${formatDegrees(toleranceDegrees)}° of a global axis; the selected face is ${formatDegrees(worst.deviationDegrees)}° from the ${worst.component.toUpperCase()} axis. Use a fixed support with chosen components instead.`,
+      message: `A symmetry support needs a flat face within ${formatDegrees(toleranceDegrees)}° of a global axis; the selected face is ${formatDegrees(worst.deviationDegrees)}° from the ${worst.component.toUpperCase()} axis. Use a fixed support with chosen components instead.`,
       component: worst.component,
       maxDeviationDegrees: worst.deviationDegrees
     };
@@ -141,7 +141,7 @@ export function symmetrySupportAxisForFacets(
     return {
       ok: false,
       code: "mixed-symmetry-axes",
-      message: "A symmetry/roller support needs faces normal to one global axis, but the selected faces point along more than one axis. Add one support per axis.",
+      message: "A symmetry support needs faces that point along one global axis, but these point along more than one. Add one support for each axis.",
       component
     };
   }

@@ -30,12 +30,12 @@ export type Joint = {
   holdsSliding: (pair: number) => boolean;
 };
 
-export const FREE_MOTION_WARNING = "The supports and contacts leave part of the model free to move. The load does not push it that way, " +
+export const FREE_MOTION_WARNING = "The supports and contacts leave something free to move. The load does not push it that way, " +
   "so stresses are valid, but displacements are only relative.";
 
 export const FREE_MOTION_ERROR: CpuSolverError = {
   code: "singular-system",
-  message: "The stiffness matrix is singular: the supports leave part of the model free to move under this load."
+  message: "The supports leave something free to move under this load, so the run has no single answer."
 };
 
 /** Motion at a support, relative to the largest motion of the part, below which the support does not resist it. */

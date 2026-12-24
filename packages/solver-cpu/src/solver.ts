@@ -122,7 +122,7 @@ export function solveStaticLinearTet4Cpu(
   const constrainedDofs = constraints.values.size;
   const freeDofs = dofs - constrainedDofs;
   if (freeDofs <= 0) {
-    return failure("no-free-dofs", "Model has no free DOFs to solve.", {
+    return failure("no-free-dofs", "The supports hold the whole part, so nothing in it can move.", {
       dofs,
       constrainedDofs,
       freeDofs
@@ -209,7 +209,7 @@ export function prepareStaticLinearTetSystem(
   const constraints = collectConstraints(model, boundaryConditionNames);
   if (!constraints.ok) return preparedFailure(constraints.error.code, constraints.error.message, { dofs });
   if (constraints.values.size === dofs) {
-    return preparedFailure("no-free-dofs", "Model has no free DOFs to solve.", {
+    return preparedFailure("no-free-dofs", "The supports hold the whole part, so nothing in it can move.", {
       dofs,
       constrainedDofs: dofs,
       freeDofs: 0
@@ -376,10 +376,10 @@ export function getNormalizedModel(input: CpuSolverInput):
       error: {
         code: modalSupportError ? "insufficient-modal-constraints" : "validation-failed",
         message: modalSupportError
-          ? "Model is insufficiently constrained for modal analysis. Add or revise supports in the Supports step."
+          ? "The part can still move as a whole. A vibration study needs supports that hold it in every direction."
           : densityError
-            ? hasModalStep ? "Modal solve requires material density." : "Dynamic solve requires material density."
-            : "Input model failed OpenFEA Core validation.",
+            ? "This study needs the density of every material."
+            : "The setup did not pass the checks of the solver.",
         report: result.report
       }
     };
@@ -695,7 +695,7 @@ function staticLinearSystemOptions(options: CpuSolverOptions): LinearSystemOptio
 function linearSolveDiagnostics(system: LinearSystem, solve: Extract<LinearSolveResult, { ok: true }>, options: CpuSolverOptions) {
   return {
     iterations: solve.iterations,
-    ...system.convergence([solve], "Static sparse"),
+    ...system.convergence([solve]),
     linearSolver: system.diagnostics(),
     ...(system.method === "iterative" ? { preconditioner: resolvePreconditioner(options) } : {})
   };
@@ -925,7 +925,7 @@ function setConstraint(
       ok: false,
       error: {
         code: "conflicting-prescribed-displacement",
-        message: "A constrained DOF has conflicting prescribed displacement values."
+        message: "Two supports move the same place by different distances."
       }
     };
   }

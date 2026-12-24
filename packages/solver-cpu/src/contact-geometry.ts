@@ -90,7 +90,7 @@ export function findContactPoints(model: NormalizedOpenFEAModel, pairs: ContactP
     let source = readFacets(definition.source);
     let target = readFacets(definition.target);
     if (!source.length || !target.length) {
-      return failure("missing-contact-surface", `${definition.source} to ${definition.target}: a surface is missing or empty.`);
+      return failure("missing-contact-surface", `${definition.source} to ${definition.target}: one of the two is not in the mesh. Pick the faces again.`);
     }
     // The finer surface integrates the pressure; a coarse one would let the
     // finer mesh pass through between its points.
@@ -148,7 +148,7 @@ export function findContactPoints(model: NormalizedOpenFEAModel, pairs: ContactP
     }
     uncoveredNodes += new Set(source.flatMap(({ nodes }) => nodes.slice(0, 3))).size - (constraints.length - before);
     if (constraints.length === before) {
-      return failure("contact-surfaces-apart", `${definition.source} and ${definition.target} do not face each other within ${search.toPrecision(3)} solver units.`);
+      return failure("contact-surfaces-apart", `${definition.source} and ${definition.target} are too far apart, or do not face each other.`);
     }
   }
   // A sliver at the rim holds too little of the surface to average over.

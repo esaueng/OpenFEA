@@ -72,12 +72,12 @@ export function solveSteadyStateThermal(
   options: CpuSolverOptions = {}
 ): SteadyStateThermalSolveResult {
   const normalized = isNormalized(input) ? { ok: true as const, model: input } : normalizeModelJson(input);
-  if (!normalized.ok) return { ok: false, error: { code: "validation-failed", message: "Thermal model failed OpenFEA Core validation.", report: normalized.report } };
+  if (!normalized.ok) return { ok: false, error: { code: "validation-failed", message: "The setup did not pass the checks of the solver.", report: normalized.report } };
   const model = normalized.model;
   const nodeCount = model.counts.nodes;
   const maxDofs = boundedThermalMaxDofs(options.maxDofs);
   if (nodeCount > maxDofs) {
-    return fail("max-dofs-exceeded", `The thermal model has ${nodeCount.toLocaleString("en-US")} nodes, more than the ${maxDofs.toLocaleString("en-US")} allowed here. Use a coarser mesh.`);
+    return fail("max-dofs-exceeded", `The mesh has ${nodeCount.toLocaleString("en-US")} nodes, more than the ${maxDofs.toLocaleString("en-US")} that can be solved here. Use a coarser mesh.`);
   }
   const step = model.steps[options.stepIndex ?? 0];
   if (!step || step.type !== "steadyStateThermal") return fail("invalid-step", "Selected step must have type steadyStateThermal.");
@@ -87,7 +87,7 @@ export function solveSteadyStateThermal(
   const constraints = collectTemperatureConstraints(model, step.boundaryConditions);
   if (!constraints.ok) return constraints;
   if (constraints.values.size === 0 && !convections(model, step.boundaryConditions).length) {
-    return fail("missing-thermal-temperature", "Steady thermal analysis requires a prescribed temperature or convection.");
+    return fail("missing-thermal-temperature", "A heat study needs a temperature or convection on at least one face.");
   }
   const loads = assembleThermalLoads(model, step.loads);
   if (!loads.ok) return loads;
@@ -111,7 +111,7 @@ export function solveSteadyStateThermal(
   const linearSystem = created.system;
   const solved = linearSystem.solve(reduced.rhs);
   const linearSolver = linearSystem.diagnostics();
-  const convergence = solved.ok ? linearSystem.convergence([solved], "Steady thermal") : undefined;
+  const convergence = solved.ok ? linearSystem.convergence([solved]) : undefined;
   linearSystem.dispose();
   if (!solved.ok) return fail(solved.error.code, solved.error.message, {
     dofs: nodeCount,
@@ -259,7 +259,7 @@ function collectTemperatureConstraints(model: NormalizedOpenFEAModel, names: str
       : nodesForSurface(surfaceSetName ? surfaceSets.get(surfaceSetName) : undefined, facets);
     for (const node of nodes) {
       const previous = values.get(node);
-      if (previous !== undefined && Math.abs(previous - boundary.value) > 1e-9) return fail("conflicting-temperature", `Node ${node} has conflicting prescribed temperatures.`);
+      if (previous !== undefined && Math.abs(previous - boundary.value) > 1e-9) return fail("conflicting-temperature", `Two different temperatures act on the same place (node ${node}).`);
       values.set(node, boundary.value);
     }
   }

@@ -47,7 +47,7 @@ OpenFEA Core requires an actual volume mesh for this solve. No estimate fallback
 Dynamic solves require density on every solved material. Missing density fails with:
 
 ```text
-Dynamic solve requires material density.
+This study needs the density of every material.
 ```
 
 ## Static Benchmarks

@@ -101,7 +101,7 @@ export function solveStaticNonlinear(input: CpuSolverInput, request: NonlinearRe
   const { model } = normalized;
   const yields = model.elementBlocks.some((block) => model.materials[block.materialIndex].hardening);
   if (yields && model.elementBlocks.some((block) => block.type !== "Tet10")) {
-    return failure("plasticity-needs-tet10", "Yielding needs quadratic (Tet10) elements. Linear tetrahedra lock when a material flows.");
+    return failure("plasticity-needs-tet10", "Yielding needs quadratic elements (Tet10). Linear ones are far too stiff once a material yields.");
   }
   const pairs = separableContacts(model).map((connection): ContactPair => ({
     source: connection.source,
@@ -274,7 +274,7 @@ class NonlinearProblem {
       if (pass >= MAX_AUGMENTATIONS) {
         this.warning = boundChange > FRICTION_TOLERANCE
           ? "The friction forces did not settle. Treat the contact results as approximate."
-          : "Some penetration remains between the contact surfaces. Refine the mesh there.";
+          : "The faces in contact still overlap a little. Use a finer mesh there.";
         return undefined;
       }
     }
@@ -328,8 +328,8 @@ class NonlinearProblem {
     return {
       code: "not-converged",
       message: this.contact
-        ? "The solution did not converge. Check that something holds every part where a contact opens or slides, that parts do not only touch at an edge, and refine the mesh at the contact."
-        : "The solution did not converge. Check that the supports hold the part, and that the load is not far beyond what it can carry."
+        ? "No balance was found. Check that something holds every body where a contact opens or slides, and that the bodies touch at more than an edge. A finer mesh at the contact can help too."
+        : "No balance was found. Check that the supports hold the part, and that the load is not far beyond what it can carry."
     };
   }
 
@@ -359,7 +359,7 @@ class NonlinearProblem {
       }
       const info = this.factor.factorize(matrix.values, stop);
       if (!hasVanishingPivot(info)) return { solution: this.factor.solveRefined(residual).solution };
-      if (this.proximal) return { code: "singular-system", message: "The supports and contacts leave part of the model free to move." };
+      if (this.proximal) return { code: "singular-system", message: "The supports and contacts leave something free to move." };
       this.proximal = true;
     }
   }
@@ -472,7 +472,7 @@ function largestLength(vectors: Float64Array): number {
 
 const UNCONSTRAINED: CpuSolverError = {
   code: "unconstrained",
-  message: "A part can move away without limit: contact does not hold it in the direction of the load. Add a support, or friction if the parts really stick."
+  message: "A body can move away: contact does not hold it in the direction of the load. Add a support, or friction if the bodies really stick."
 };
 
 function failure(code: string, message: string): { ok: false; error: CpuSolverError } {

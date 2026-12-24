@@ -23,7 +23,7 @@ function eigensolverBytes(unknowns: number, modeCount: number): number {
 export function shortageError({ requiredBytes, availableBytes }: MemoryShortage): CpuSolverError {
   return {
     code: "factor-exceeds-memory",
-    message: `This model needs about ${gigabytes(requiredBytes)} of memory to solve, and this browser can use ${gigabytes(availableBytes)} for it. Use ${SMALLER_MESH}.`
+    message: `This run needs about ${gigabytes(requiredBytes)} of memory, and this browser can use ${gigabytes(availableBytes)} for it. Use ${SMALLER_MESH}.`
   };
 }
 
