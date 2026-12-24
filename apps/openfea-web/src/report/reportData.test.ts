@@ -112,8 +112,8 @@ describe("buildReportData", () => {
     expect(Number(data.materials.rows[0]?.[1])).toBeCloseTo(unitSystem === "US" ? 167 / 1.730735 : 167, 1);
     // A fixed temperature and convection carry heat away too, so not "conduction only".
     expect(data.solver.find((row) => row.label === "Assumptions")?.value).toContain("no radiation");
-    expect(data.boundaryFigure.title).toBe("Thermal boundary conditions on the model");
-    expect(data.boundaryFigure.caption).toBe("Undeformed model. Labels match the Supports and Loads tables.");
+    expect(data.boundaryFigure.title).toBe("Temperatures and heat loads on the part");
+    expect(data.boundaryFigure.caption).toBe("Undeformed part. Labels match the Supports and Loads tables.");
     expect(data.supports.rows[0]?.slice(0, 2)).toEqual(["T 1", unitSystem === "US" ? "Fixed temperature (68\u00a0°F)" : "Fixed temperature (20\u00a0°C)"]);
     expect(data.loads.rows[0]?.slice(1, 2)).toEqual(["Heat flux"]);
     expect(data.loads.rows[0]?.[3]).toBe("Into the part");
@@ -248,7 +248,7 @@ describe("buildReportData", () => {
 
     expect(data.provenanceLabel).toBe("OpenFEA Core Local (in-browser)");
     expect(data.solver).toContainEqual({ label: "Solver", value: "OpenFEA Core Local (in-browser), version 0.2.0" });
-    expect(data.keyResults).toContainEqual({ label: "Max stress", value: "142 MPa" });
+    expect(data.keyResults).toContainEqual({ label: "Highest stress", value: "142 MPa" });
     expect(data.keyResults.map((row) => row.label)).not.toContain("Failure check");
     expect(data.mesh).toContainEqual({ label: "Nodes", value: "42,381 (est.)" });
     // Nothing in this saved result says which elements it used.
@@ -270,7 +270,7 @@ describe("buildReportData", () => {
     expect(data.resultQuality.rows.find(([label]) => label === "Solver residual")?.[1]).toBe("7.0e-11");
     expect(data.computed).toMatch(/^557 nodes · 1,605 elements · linear tetrahedra \(Tet4\) · OpenFEA Core Local, version 0\.2\.0 · computed on 2026-07-\d\d\s\d\d:\d\d$/);
     expect(data.results).toContainEqual({ label: "Averaged stress at the same node", value: "120 MPa" });
-    expect(data.results).toContainEqual({ label: "Peak stress location (solver axes)", value: "X 12.5, Y 17, Z 8 mm" });
+    expect(data.results).toContainEqual({ label: "Place of the highest stress (solver axes)", value: "X 12.5, Y 17, Z 8 mm" });
     // A record replaces the mesh saved with the study, which may have been regenerated since.
     expect(report({ resultSummary: { ...productionSummary, solveRecord: bracketRecord }, solverMeshSummary: { nodes: 9, elements: 9, warnings: [], source: "core_solver" } }).mesh).toContainEqual({ label: "Nodes", value: "557" });
     expect(report({ runTiming: null }).solver).toContainEqual({ label: "Solve time", value: "Not recorded" });
@@ -279,7 +279,7 @@ describe("buildReportData", () => {
   test("carries the quality checks, and the verdict is the sentence of the answer", () => {
     const data = report({ resultSummary: { ...productionSummary, solveRecord: bracketRecord } });
     const status = Object.fromEntries(data.resultQuality.rows.map(([label, , grade]) => [label, grade]));
-    expect(status).toMatchObject({ Elements: "Check", "Poorly shaped elements": "Check", "Finer meshes": "Check" });
+    expect(status).toMatchObject({ Elements: "Check", "Poorly shaped elements": "Check", "Mesh check": "Check" });
     expect(data.statement).toMatchObject({ sign: "undecided", word: "Undecided", sentence: "The highest stress is at the edge of the held face, where it has no settled value." });
     // No factor stands for a stress without a settled value, but what was asked is said.
     expect(data.goals!.rows).toEqual([["Safety factor, at least 2", "--", "--", "Open"]]);
@@ -303,7 +303,7 @@ describe("buildReportData", () => {
     const study = { ...bracketDemoProject.studies[0]!, goal } as Study;
     const open = report({ study, resultSummary });
     expect(open.statement).toMatchObject({ word: "Undecided", sentence: "Safety factor 4.6 away from the sharp corner, asked 3. Moves 0.184 mm, allowed 0.2 mm." });
-    expect(open.keyResults[0]).toEqual({ label: "Max stress, everywhere", value: "150 MPa" });
+    expect(open.keyResults[0]).toEqual({ label: "Highest stress, everywhere", value: "150 MPa" });
     expect(open.goals!.rows.map((row) => [row[0], row[1], row.at(-1)])).toEqual([["Safety factor, at least 3", "4.6", "Open"], ["Movement, at most 0.2\u00a0mm", "0.184 mm", "Met"]]);
     expect(open.goals!.rows[0]![2]).toBe("Away from the sharp inside corner");
     expect(open.goals!.footnote).toBeUndefined();
@@ -336,7 +336,7 @@ describe("buildReportData", () => {
     expect(data.statement.word).toBe("Yes");
     const grades = ({ resultQuality }: typeof data) => Object.fromEntries(resultQuality.rows.map(([label, , grade]) => [label, grade]));
     expect(grades(alone)).toMatchObject({ "Stress jump at the peak": "Concern", "Estimated mesh error (energy norm)": "Concern" });
-    expect(grades(data)).toMatchObject({ "Stress jump at the peak": "Pass", "Estimated mesh error (energy norm)": "Pass", "Finer meshes": "Pass" });
+    expect(grades(data)).toMatchObject({ "Stress jump at the peak": "Pass", "Estimated mesh error (energy norm)": "Pass", "Mesh check": "Pass" });
     for (const made of [alone, data]) expect(capacityOf(made)!.note).not.toContain("not reliable");
   });
 
@@ -380,7 +380,7 @@ describe("buildReportData", () => {
     expect(figure!.caption).toContain("Magenta is above 60 MPa.");
     expect(figure!.caption).not.toMatch(/end colors|grey/i);
     expect(figure!.caption).toContain("Undeformed shape.");
-    expect(figure!.caption).toContain("Contours show nodal averages. The max stress is the highest unaveraged element value, 142 MPa.");
+    expect(figure!.caption).toContain("Contours show nodal averages. The highest stress is the largest value in one element, not averaged, 142 MPa.");
   });
 
   test("calls the end of a scale what it is: the largest value, the limit of the material, or neither", () => {
@@ -428,20 +428,20 @@ describe("buildReportData", () => {
     expect(lift.loads.headers.at(-1)).toBe("Load case");
     expect(lift.loads.rows[0]?.at(-1)).toBe("Lift");
     const envelope = report({ study: cases, variant: { id: "envelope", name: "Envelope", kind: "envelope" }, resultSummary: { ...placedSummary, loadSummary: undefined } });
-    expect(envelope.keyResults[0]).toEqual({ label: "Max stress, any case", value: "142 MPa" });
+    expect(envelope.keyResults[0]).toEqual({ label: "Highest stress, any case", value: "142 MPa" });
     expect(capacityOf(envelope)!.rows).toEqual([{ label: "Load multiplier to the goal", value: "0.9×" }]);
   });
 
   test("states no safety factor for loads that cancel", () => {
-    expect(report({ resultSummary: { ...productionSummary, maxStress: 0, safetyFactor: 0 } }).keyResults).toContainEqual({ label: "Min safety factor (yield, von Mises)", value: "–" });
+    expect(report({ resultSummary: { ...productionSummary, maxStress: 0, safetyFactor: 0 } }).keyResults).toContainEqual({ label: "Lowest safety factor (yield, von Mises)", value: "–" });
   });
 
   test("uses the same US conversion pipeline as the results panel", () => {
     const data = report({ unitSystem: "US" });
 
     expect(data.pageFormat).toBe("letter");
-    expect(data.keyResults).toContainEqual({ label: "Max stress", value: "20.6 ksi" });
-    expect(data.keyResults).toContainEqual({ label: "Max displacement", value: "0.007244 in" });
+    expect(data.keyResults).toContainEqual({ label: "Highest stress", value: "20.6 ksi" });
+    expect(data.keyResults).toContainEqual({ label: "Largest displacement", value: "0.007244 in" });
     expect(data.keyResults).toContainEqual({ label: "Reaction force", value: "112.4 lbf" });
     expect(data.materials.rows[0]?.[1]).toContain("ksi");
     expect(data.materials.rows[0]?.[3]).toContain("lb/in^3");
@@ -454,7 +454,7 @@ describe("buildReportData", () => {
     const small = 0.0000254;
     const study = { ...bracketDemoProject.studies[0]!, goal: { maxDisplacementMm: 0.1 } } as Study;
     const data = report({ project: { ...bracketDemoProject, unitSystem: "US" }, unitSystem: "US", study, resultSummary: { ...productionSummary, maxDisplacement: small }, resultFields: [fields[0]!, { ...fields[1]!, values: [0, small], max: small }] });
-    const { value } = data.keyResults.find(({ label }) => label === "Max displacement")!;
+    const { value } = data.keyResults.find(({ label }) => label === "Largest displacement")!;
     expect(data.figures[0]!.legend.max).toBe(value);
     expect(data.goals!.rows[0]![1]).toBe(value);
   });
@@ -518,8 +518,8 @@ describe("buildReportData", () => {
       }
     });
 
-    expect(data.geometry).toContainEqual({ label: "Source", value: "Sample model: Cantilever (procedural)" });
-    expect(data.geometryFiles).toMatchObject({ rows: [], emptyMessage: "Built-in sample model, no CAD file." });
+    expect(data.geometry).toContainEqual({ label: "Source", value: "Sample: Cantilever (procedural)" });
+    expect(data.geometryFiles).toMatchObject({ rows: [], emptyMessage: "Built-in sample, no CAD file." });
     expect(data.mesh).toContainEqual({ label: "Mesher warnings", value: "None recorded" });
   });
 
@@ -703,16 +703,16 @@ describe("buildReportData", () => {
 
     expect(data.title).toBe("Load over time report");
     expect(data.solver).toContainEqual({ label: "Time step", value: "0.005 s" });
-    expect(data.keyResults[0]).toEqual({ label: "Peak stress over time", value: "142 MPa" });
+    expect(data.keyResults[0]).toEqual({ label: "Highest stress over time", value: "142 MPa" });
     expect(data.keyResults.map(({ value }) => value)).toContain("0.08 s");
     expect(data.keyResults.at(-1)?.label).toBe("Reaction force, final frame");
     const largest = report({ study: dynamicStudy, resultSummary: { ...dynamicSummary, transient: { ...dynamicSummary.transient!, peakReactionForce: 720 } }, resultFields: dynamicFields });
     expect(largest.keyResults.at(-1)).toEqual({ label: "Largest reaction force over time", value: "720 N" });
     expect(data.results).toContainEqual({ label: "Saved moments", value: "11" });
-    expect(data.results).toContainEqual({ label: "Time of the peak displacement", value: "0.08 s" });
+    expect(data.results).toContainEqual({ label: "Time of the largest displacement", value: "0.08 s" });
     const us = report({ study: dynamicStudy, resultSummary: dynamicSummary, resultFields: dynamicFields, unitSystem: "US" });
-    expect(data.keyResults).toContainEqual({ label: "Peak displacement over time", value: "0.184 mm" });
-    expect(us.keyResults).toContainEqual({ label: "Peak displacement over time", value: "0.007244 in" });
+    expect(data.keyResults).toContainEqual({ label: "Largest displacement over time", value: "0.184 mm" });
+    expect(us.keyResults).toContainEqual({ label: "Largest displacement over time", value: "0.007244 in" });
     expect(data.figures[0]!.legend.max).toBe("142 MPa");
     expect(data.figures[0]!.caption).toContain("Automatically selected peak von Mises stress frame (frame 2 of 3, 0.04 s)");
     expect(data.figures[1]!.caption).toContain("Automatically selected peak displacement magnitude frame (frame 3 of 3, 0.08 s)");
@@ -793,7 +793,7 @@ describe("buildReportData", () => {
     };
     const withRecord = (stored: MeshConvergenceRecord) => ({ ...bracketDemoProject, convergenceRecords: [stored] });
     const table = report({ project: withRecord(record) }).meshConvergence!;
-    expect(table.headers).toEqual(["Mesh", "Elements", "DOFs", "Max displacement", "Peak von Mises stress", "Status"]);
+    expect(table.headers).toEqual(["Mesh", "Elements", "DOFs", "Largest displacement", "Highest von Mises stress", "Status"]);
     expect(table.rows[2]).toEqual(["Fine", "64,000", "150,000", "0.4938 mm", "190 MPa", "Solved"]);
     // Second-order: 0.4, 0.475, 0.49375 halve the element size each time and head to 0.5.
     expect(table.footnote).toContain("0.5 mm");
@@ -807,17 +807,17 @@ describe("buildReportData", () => {
     const covering = report({ project: withRecord({ ...record, setupFingerprint }) }).meshConvergence!;
     expect(covering.footnote).not.toMatch(/does not cover this result|project file/);
     // What the table shows is said by the answer, so the report can not say something else.
-    const answered = report({ project: withRecord({ ...record, setupFingerprint }) }).resultQuality.rows.find(([label]) => label === "Finer meshes")!;
+    const answered = report({ project: withRecord({ ...record, setupFingerprint }) }).resultQuality.rows.find(([label]) => label === "Mesh check")!;
     expect(covering.footnote).toContain(answered[3]);
     const fromFile = report({ project: withRecord({ ...record, setupFingerprint, importedFromFile: true }) });
     expect(fromFile.meshConvergence!.footnote).toContain(note);
-    expect(fromFile.resultQuality.rows.find(([label]) => label === "Finer meshes")![3]).toContain(note);
+    expect(fromFile.resultQuality.rows.find(([label]) => label === "Mesh check")![3]).toContain(note);
 
     // With a place left out, the table also has the stress that is judged, and a finer run after the check.
     const inRegions = rungs.map((rung, index) => ({ ...rung, regions: { corner: { stress: [100, 140, 190][index]!, safetyFactor: 1.4, pointMm: [0, 0, 0] as [number, number, number], bandMm: 5 }, rest: { stress: [60, 64, 66][index]!, safetyFactor: 4, pointMm: [0, 0, 0] as [number, number, number] } } }));
     const finer = { ...productionSummary, maxStress: 250, safetyFactor: 1.1, solveRecord: { ...bracketRecord, mesh: { ...bracketRecord.mesh, elementType: "Tet10", nodes: 900_000, elements: 500_000, totalDofs: 2_700_000, freeDofs: 2_600_000 }, stress: { elementPeak: 250, regions: { corner: { stress: 250, safetyFactor: 1.1, pointMm: [0, 0, 0], bandMm: 5 }, rest: { stress: 66.5, safetyFactor: 4, pointMm: [0, 0, 0] } } } } } as StructuralResultSummary;
     const withRun = report({ project: withRecord({ ...record, setupFingerprint, rungs: inRegions }), resultSummary: finer }).meshConvergence!;
-    expect(withRun.headers).toEqual(["Mesh", "Elements", "DOFs", "Max displacement", "Peak von Mises stress", "Stress away from the sharp corner", "Status"]);
+    expect(withRun.headers).toEqual(["Mesh", "Elements", "DOFs", "Largest displacement", "Highest von Mises stress", "Stress away from the sharp corner", "Status"]);
     expect(withRun.rows.map((row) => [row[0], row[4], row[5]])).toEqual([["Coarse", "100 MPa", "60 MPa"], ["Medium", "140 MPa", "64 MPa"], ["Fine", "190 MPa", "66 MPa"], ["This run", "250 MPa", "66.5 MPa"]]);
 
     // Judged from another distance, the meshes are read from that one as well.
@@ -903,7 +903,7 @@ describe("a run with several load cases", () => {
 
   test("is compared in one table, with what is in each case and the deciding one marked", () => {
     const { cases, goals, results } = report({ ...ofBoth, cases: solved });
-    expect(cases!.headers).toEqual(["Load case", "What acts", "Safety factor", "Max stress", "Max displacement", "Goal"]);
+    expect(cases!.headers).toEqual(["Load case", "What acts", "Safety factor", "Highest stress", "Largest displacement", "Goal"]);
     expect(cases!.rows).toEqual([
       ["Down", "L1", "4.6", "60 MPa", "0.06 mm", "Met"],
       ["Wind", "L2", "3", "92 MPa", "0.092 mm", "Met"],
@@ -949,7 +949,7 @@ describe("a run with several load cases", () => {
     expect(cases!.rows.map((row) => [row[0], ...row.slice(2, 4)])).toEqual([["Down", "6.9", "40 MPa"], ["Wind", "4", "69 MPa"], ["Down and wind\nKeeps the answer open", "5.52", "50 MPa"]]);
     expect(figures[0]!.caption).toContain("the load case that keeps the answer open");
     // The highest stress of all stands in no column of the table.
-    expect(results).toContainEqual({ label: "Max stress, everywhere", value: "219 MPa" });
+    expect(results).toContainEqual({ label: "Highest stress, everywhere", value: "219 MPa" });
     expect(trustOf).toBe("The values are those of Down and wind.");
   });
 
@@ -1087,8 +1087,8 @@ describe("solver diagnostic payloads in Diagnostics & limitations", () => {
 describe("safety factor basis in the report (plan 036 R3.4)", () => {
   test("the default report states the yield basis without changing the number or verdict", () => {
     const data = report();
-    expect(data.keyResults).toContainEqual({ label: "Min safety factor (yield, von Mises)", value: "1.8" });
-    expect(data.results).toContainEqual({ label: "Min safety factor (yield, von Mises)", value: "1.8" });
+    expect(data.keyResults).toContainEqual({ label: "Lowest safety factor (yield, von Mises)", value: "1.8" });
+    expect(data.results).toContainEqual({ label: "Lowest safety factor (yield, von Mises)", value: "1.8" });
     expect(data.results).toContainEqual({ label: "Safety factor basis", value: "Yield strength over von Mises stress" });
     expect(data.statement).toMatchObject({ word: "Undecided", sentence: "Safety factor 1.8, asked 2." });
       });
@@ -1099,7 +1099,7 @@ describe("safety factor basis in the report (plan 036 R3.4)", () => {
     // Aluminum 6061 yields at 276 MPa, so 138 MPa halves every safety factor.
     expect(basis.factor).toBe(0.5);
     const data = report({ study, resultSummary: rebaseSafetyFactorSummary(productionSummary, basis.factor), safetyFactorBasis: basis });
-    expect(data.keyResults).toContainEqual({ label: "Min safety factor (allowable 138 MPa, von Mises)", value: "0.9" });
+    expect(data.keyResults).toContainEqual({ label: "Lowest safety factor (allowable 138 MPa, von Mises)", value: "0.9" });
     expect(data.results).toContainEqual({ label: "Safety factor basis", value: "Allowable stress (138 MPa) over von Mises stress" });
     // The answer reads the stored summary, which is on the solver's yield basis.
     const answer = answerFor({ project: bracketDemoProject, study, displayModel: bracketDisplayModel, result: { summary: productionSummary, variants: [], outdatedBy: null } });
@@ -1127,8 +1127,8 @@ describe("report sections of the newer analyses", () => {
     expect(data.statement.reasons[0]).toContain("yields at 3.5 times the load");
     expect(data.statement).toMatchObject({ word: "Undecided", sentence: "Buckles at 4.2 times the load, asked 3." });
     // Every figure is a key result of the file for the browser; a page has those of the table only there.
-    expect(data.keyResults.map(({ label, value }) => `${label}: ${value}`)).toEqual(["Buckles at: 4.2×", "Material yields at: 3.5×", "Max stress under the applied load: 60 MPa", "Max displacement under the applied load: 0.2 mm"]);
-    expect(data.results.map(({ label }) => label)).toEqual(["Max stress under the applied load", "Max displacement under the applied load"]);
+    expect(data.keyResults.map(({ label, value }) => `${label}: ${value}`)).toEqual(["Buckles at: 4.2×", "Material yields at: 3.5×", "Highest stress under the applied load: 60 MPa", "Largest displacement under the applied load: 0.2 mm"]);
+    expect(data.results.map(({ label }) => label)).toEqual(["Highest stress under the applied load", "Largest displacement under the applied load"]);
     const { table, stateColumn } = data.analysisTables[0]!;
     expect(table.rows.map(([name, factor]) => [name, factor])).toEqual([["Material yields", "3.5×"], ["Shape 1", "4.2×"], ["Shape 2", "9.6×"]]);
     expect(table.headers[stateColumn!]).toBe("Asked 3");
@@ -1200,7 +1200,7 @@ describe("report sections of the newer analyses", () => {
     const data = report({ study, displayModel, answer, resultSummary: summaryOf("dynamic5") as StructuralResultSummary });
     expect(answer.goals[0]).toMatchObject({ found: "10.33", place: { region: "rest" } });
     expect(data.goals!.rows[0]!.slice(0, 3)).toEqual(["Safety factor, at least 12", "10.33", "Away from sharp corners and the edges of supports"]);
-    expect(rows(data)).toEqual(expect.arrayContaining(["Peak stress over time, everywhere: 8.106 MPa", expect.stringMatching(/^Min safety factor over time .*, everywhere: 8\.018$/)]));
+    expect(rows(data)).toEqual(expect.arrayContaining(["Highest stress over time, everywhere: 8.106 MPa", expect.stringMatching(/^Lowest safety factor over time .*, everywhere: 8\.018$/)]));
     expect(capacityOf(data)!.rows[0]!.value).toMatch(/^10\.33×/);
     expect(capacityOf(data)!.note).toContain("just reaches the material yield limit away from sharp corners and the edges of supports.");
 
@@ -1208,7 +1208,7 @@ describe("report sections of the newer analyses", () => {
     const cases = ["Lift", "Push"].map((name) => ({ id: `case:${name}`, name, kind: "case" as const, caseId: name, fields: [], summary: summaryOf("dynamic5") as StructuralResultSummary }));
     const judged = askRun({ ...asked, result: { variants: cases, variantRefs: cases.map(({ id, name, kind }) => ({ id, name, kind })), activeVariantId: "case:Lift" } });
     const table = report({ study, displayModel, answer: judged, resultSummary: cases[0]!.summary, variant: cases[0], cases }).cases!;
-    expect(table.headers.slice(2, 4)).toEqual(["Safety factor", "Peak stress over time, everywhere"]);
+    expect(table.headers.slice(2, 4)).toEqual(["Safety factor", "Highest stress over time, everywhere"]);
     expect(table.rows.map((row) => row.slice(2, 4))).toEqual([["10.33", "8.106 MPa"], ["10.33", "8.106 MPa"]]);
   });
 

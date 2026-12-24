@@ -83,7 +83,7 @@ function singleAssignedMaterial(
     Object.entries(assignment.parameters ?? {}).filter(([, value]) => value !== undefined).sort(([a], [b]) => a.localeCompare(b))
   ])));
   if (distinct.size > 1) {
-    return { reason: "The bodies have different materials or process settings. Re-basing the safety factor needs one material strength for the whole model." };
+    return { reason: "The bodies have different materials or process settings. Another basis needs one strength for the whole part." };
   }
   return effectiveAssignedMaterial(study, assignments[0]!, customMaterials, displayModel) ?? { reason: "The assigned material is not in this project." };
 }

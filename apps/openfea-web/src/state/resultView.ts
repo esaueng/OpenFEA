@@ -25,7 +25,7 @@ export interface ResultQuantity {
 }
 
 const STRESS_MEASURES: Record<StressComponent, { label: string; detail: string }> = {
-  von_mises: { label: "von Mises", detail: "For metals that yield. Averaged on the surface, so it can stay below Max stress" },
+  von_mises: { label: "von Mises", detail: "For metals that yield. Averaged on the surface, so it can stay below the highest stress in the figures" },
   principal_max: { label: "σ₁", detail: "Largest principal stress, above 0 in tension. For brittle parts" },
   principal_min: { label: "σ₃", detail: "Smallest principal stress, below 0 in compression" },
   max_shear: { label: "max shear", detail: "Half of σ₁ minus σ₃" }

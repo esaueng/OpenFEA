@@ -58,8 +58,8 @@ export function analyzeConvergence(record: Pick<MeshConvergenceRecord, "rungs">)
   const usesMaximum = complete.length > 0 && complete.every((rung) => rung.maxDisplacement !== undefined);
   const stresses = complete.map((rung) => rung.rawElementPeakVonMises).filter((value): value is number => value !== undefined);
   return {
-    displacement: analyzeQuantity("displacement", usesMaximum ? "Max displacement" : "Probe displacement", complete[0]?.displacementUnits ?? "mm", complete, displacements ?? []),
-    peak_stress: analyzeQuantity("peak_stress", "Peak von Mises stress", complete[0]?.stressUnits ?? "MPa", complete, stresses)
+    displacement: analyzeQuantity("displacement", usesMaximum ? "Largest displacement" : "Probe displacement", complete[0]?.displacementUnits ?? "mm", complete, displacements ?? []),
+    peak_stress: analyzeQuantity("peak_stress", "Highest von Mises stress", complete[0]?.stressUnits ?? "MPa", complete, stresses)
   };
 }
 
@@ -185,7 +185,7 @@ export const EXTRAPOLATION_NOTE =
 export function convergenceHeadline(record: Pick<MeshConvergenceRecord, "rungs">): string {
   const { displacement, peak_stress: stress } = analyzeConvergence(record);
   if (displacement.verdict === "inconclusive" && stress.verdict === "inconclusive") return "Inconclusive";
-  return `Displacement ${VERDICT_PHRASE[displacement.verdict]}, peak stress ${VERDICT_PHRASE[stress.verdict]}`;
+  return `Movement ${VERDICT_PHRASE[displacement.verdict]}, highest stress ${VERDICT_PHRASE[stress.verdict]}`;
 }
 
 const VERDICT_PHRASE: Record<ConvergenceVerdict, string> = {

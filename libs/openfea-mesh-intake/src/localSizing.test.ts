@@ -120,11 +120,11 @@ describe("pre-mesh estimate and preflight", () => {
     expect(localSizingPreflight(estimate, { elementOrder: 2, maxDofs: 150_000 }).status).toBe("ok");
     const warn = localSizingPreflight(estimate, { elementOrder: 2, maxDofs: Math.floor((estimate.tet4Dofs + estimate.tet10Dofs) / 2) });
     expect(warn.status).toBe("warn");
-    expect(warn.message).toMatch(/will use larger elements, local sizes included/);
+    expect(warn.message).toMatch(/All elements are made larger until the mesh fits/);
     expect(localSizingPreflight(estimate, { elementOrder: 1, maxDofs: estimate.tet4Dofs + 1 }).status).toBe("ok");
     const block = localSizingPreflight(estimate, { elementOrder: 2, maxDofs: estimate.tet4Dofs - 1 });
     expect(block.status).toBe("block");
-    expect(block.message).toMatch(/Increase the local size/);
+    expect(block.message).toMatch(/Make them larger/);
   });
 
   it("converts millimetres to the model length unit", () => {

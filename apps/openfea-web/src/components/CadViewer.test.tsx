@@ -46,7 +46,7 @@ describe("viewer shell", () => {
     expect(html).toContain('aria-busy="true"');
     expect(html).toContain('class="viewer-import-overlay" role="status"');
     expect(html).toContain("housing.step");
-    expect(html).toContain("Large files may take a while.");
+    expect(html).toContain("A large one can take a while.");
     expect(markup()).not.toContain("aria-busy");
   });
 

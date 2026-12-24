@@ -2,8 +2,8 @@ import { IMPORTED_PROJECT_SOLVER, classifyResultProvenance, isPreviewResultProve
 import type { DisplayModel, ResultField, ResultProvenance, ResultSummary, Study } from "@openfea/schema";
 import { isComplexGeometry } from "@openfea/core-adapter";
 
-export const PREVIEW_GEOMETRY_WARNING = "OpenFEA Core Preview mesh does not match this geometry; deformed shape disabled.";
-export const INVALID_REACTION_WARNING = "Reaction force unavailable or invalid for this result.";
+export const PREVIEW_GEOMETRY_WARNING = "This rough preview was not solved on the real shape of the part, so its bent shape is not shown.";
+export const INVALID_REACTION_WARNING = "The force at the supports is not known for this result.";
 
 export interface ResultTierChip {
   label: string;

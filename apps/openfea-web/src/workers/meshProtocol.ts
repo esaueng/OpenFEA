@@ -231,13 +231,13 @@ export function normalizeMeshWorkerError(error: unknown): MeshWorkerError {
   if (error instanceof Error) {
     return {
       name: error.name || "Error",
-      message: error.message || "Mesh worker operation failed.",
+      message: error.message || "The mesher stopped. Try again.",
       ...(error.stack ? { stack: error.stack } : {})
     };
   }
   return {
     name: "Error",
-    message: typeof error === "string" ? error : "Mesh worker operation failed."
+    message: typeof error === "string" ? error : "The mesher stopped. Try again."
   };
 }
 

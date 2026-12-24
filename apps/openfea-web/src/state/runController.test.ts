@@ -106,7 +106,7 @@ describe("a run", () => {
     store.update((state) => patchSlice(state, "document", { displayModel: { ...state.document.displayModel!, dimensions: undefined } }));
     await runs.start();
     expect(solver.calls).toHaveLength(0);
-    expect(select.runError(store.getState())).toBe("The 3D view has not finished measuring the model yet. Wait for the model to appear in the viewer, then run again.");
+    expect(select.runError(store.getState())).toBe("The part is still being measured. Wait until it appears, then run again.");
   });
 
   test("a second start while one runs is ignored", async () => {

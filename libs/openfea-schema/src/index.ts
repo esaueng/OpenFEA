@@ -1720,7 +1720,7 @@ export function assessResultFailure(
   return {
     status: "pass",
     title: wording.passTitle,
-    message: `${factorText} Peak stress is below ${wording.limit}.`
+    message: `${factorText} The highest stress is below ${wording.limit}.`
   };
 }
 

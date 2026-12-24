@@ -48,10 +48,10 @@ describe("mesh convergence analysis", () => {
     expect(describeConvergence(slow, "SI")).toContain("Refine further");
 
     const good = analyzeConvergence(ladder((h) => 1 - 0.5 * h ** 2, (h) => 100 - 80 * h ** 1.5));
-    expect(good.displacement).toMatchObject({ label: "Max displacement", verdict: "converged" });
+    expect(good.displacement).toMatchObject({ label: "Largest displacement", verdict: "converged" });
     expect(good.displacement.extrapolated!).toBeCloseTo(1, 9);
     expect(good.peak_stress.verdict).toBe("converged");
-    expect(convergenceHeadline(ladder((h) => 1 - 0.5 * h ** 2, (h) => 100 - 80 * h ** 1.5))).toBe("Displacement converged, peak stress converged");
+    expect(convergenceHeadline(ladder((h) => 1 - 0.5 * h ** 2, (h) => 100 - 80 * h ** 1.5))).toBe("Movement converged, highest stress converged");
   });
 
   test("words an error too small to name as a limit, not as an estimate", () => {
@@ -75,9 +75,9 @@ describe("mesh convergence analysis", () => {
     expect(displacement.observedOrder!).toBeGreaterThan(7);
     expect(displacement.verdict).toBe("converged");
     expect(statedEstimate(displacement)).toBeUndefined();
-    expect(describeConvergence(displacement, "SI")).toBe("Max displacement passes this check: the last step changed it by 0.2%. The steps shrink too unevenly to say how close it is to the value on an infinitely fine mesh.");
+    expect(describeConvergence(displacement, "SI")).toBe("Largest displacement passes this check: the last step changed it by 0.2%. The steps shrink too unevenly to say how close it is to the value on an infinitely fine mesh.");
     expect(stress).toMatchObject({ verdict: "converged", uneven: true });
-    expect(describeConvergence(stress, "SI")).toMatch(/^Peak von Mises stress passes this check: the last step changed it by 3\.3%\./);
+    expect(describeConvergence(stress, "SI")).toMatch(/^Highest von Mises stress passes this check: the last step changed it by 3\.3%\./);
     // An order at the limit but for rounding is steady.
     const atLimit = analyzeConvergence(ladder((h) => 1 - 0.5 * h ** 2, () => 10, { elementType: "Tet4" }));
     expect(statedEstimate(atLimit.displacement)).toBeCloseTo(1, 6);
@@ -130,14 +130,14 @@ describe("mesh convergence analysis", () => {
   test("does not blame the meshes for a value that falls to zero", () => {
     const { displacement } = analyzeConvergence(ladder((h) => (h === SIZES[2] ? 0 : h), () => 10));
     expect(displacement.verdict).toBe("inconclusive");
-    expect(describeConvergence(displacement, "SI")).toBe("Max displacement cannot be judged: it is zero on the fine mesh but not on a coarser one.");
+    expect(describeConvergence(displacement, "SI")).toBe("Largest displacement cannot be judged: it is zero on the fine mesh but not on a coarser one.");
   });
 
   test("blames the meshes when they cannot be compared, also for a value that is zero", () => {
     const mixed = ladder((h) => h, () => 0).rungs.map((rung, index) => ({ ...rung, elementType: index ? "Tet10" as const : "Tet4" as const }));
     const { peak_stress: stress } = analyzeConvergence({ rungs: mixed });
     expect(stress.verdict).toBe("inconclusive");
-    expect(describeConvergence(stress, "SI")).toBe("Peak von Mises stress cannot be judged: it needs three completed meshes of the same element type, each clearly finer than the last.");
+    expect(describeConvergence(stress, "SI")).toBe("Highest von Mises stress cannot be judged: it needs three completed meshes of the same element type, each clearly finer than the last.");
   });
 
   test("says which meshes are too alike, why, and what to do", () => {

@@ -408,7 +408,7 @@ describe("static mesh convergence", () => {
     expect(displacement.extrapolated!).toBeLessThan(0.516);
     expect(stress.verdict).toBe("singular_suspected");
     expect(record.rungs[2]!.peakStressSite).toBe("support_edge");
-    expect(convergenceHeadline(record)).toBe("Displacement converged, peak stress not converging");
+    expect(convergenceHeadline(record)).toBe("Movement converged, highest stress not converging");
     // Away from the clamp the meshes agree on the stress. The bar has no inside corner.
     expect(lastMeshesAgree(analyzeRegionStress(record, ["rest"])!)).toBe(true);
     expect(record.rungs.map(({ regions }) => regions?.held_edge?.stress)).toEqual(record.rungs.map((rung) => rung.rawElementPeakVonMises));

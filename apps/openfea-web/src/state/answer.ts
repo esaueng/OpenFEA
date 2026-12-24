@@ -433,7 +433,7 @@ export function answerFor({ project, study, displayModel, result }: AnswerInput)
     ...(kind !== "undecided" && canScale ? { loadMultiplier: multiplier } : {}),
     meshes: {
       id: "convergence",
-      label: "Finer meshes",
+      label: "Mesh check",
       ...(isCompared && !meshGap
         ? { value: "Agree", status: "pass", detail: `The two finest meshes agree within ${formatPercent(CONVERGED_WITHIN.displacement)} on movement and ${formatPercent(CONVERGED_WITHIN.peak_stress)} on stress.` }
         : { value: isCompared ? "Still open" : "Not compared", status: "check", detail: meshGap?.text ?? NOT_CHECKED })

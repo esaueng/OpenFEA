@@ -242,7 +242,7 @@ describe("api", () => {
     });
     expect(response.displayModel.visualMesh?.filename).toBe("seed-tray.stl");
     expect(response.displayModel.dimensions).toEqual({ x: 268.8, y: 246.1, z: 289.9, units: "mm" });
-    expect(response.message).toContain("Previewing the uploaded mesh");
+    expect(response.message).toBe("seed-tray.stl opened.");
   });
 
   test("uploads STEP locally without placeholder dimensions before browser measurement", async () => {
@@ -255,7 +255,7 @@ describe("api", () => {
     expect(response.project.geometryFiles[0]?.metadata.previewFormat).toBe("step");
     expect(response.displayModel.nativeCad?.filename).toBe("seed-tray.step");
     expect(response.displayModel.dimensions).toBeUndefined();
-    expect(response.message).toContain("Previewing a selectable STEP import body");
+    expect(response.message).toBe("seed-tray.step opened.");
   });
 
   test("loads the sample project locally when the API is unavailable", async () => {
@@ -395,7 +395,7 @@ describe("api", () => {
     });
     expect(actual.nodes).toBeGreaterThan(0);
     expect(actual.elements).toBeGreaterThan(0);
-    expect(response.message).toContain("Tet10");
+    expect(response.message).toBe(`Meshed with ${actual.nodes.toLocaleString()} nodes and ${actual.elements.toLocaleString()} elements.`);
     expect(sample.project.studies[0]).toEqual(original);
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -413,7 +413,7 @@ describe("api", () => {
     const maxNodes = meshNodeBudget({ volume: x * y * z, surfaceArea: 2 * (x * y + y * z + x * z), diagonal: Math.hypot(x, y, z) });
     expect(tooFine.nodes).toBeLessThanOrEqual(maxNodes);
     expect(tooFine.nodes).toBeGreaterThan(0.8 * maxNodes);
-    expect(tooFine.warnings).toEqual([expect.stringMatching(/^A mesh at 1 mm would need about 2,600,283 DOF, above the [\d,]+ DOF limit, so the element size was increased to [\d.]+ mm\./)]);
+    expect(tooFine.warnings).toEqual([expect.stringMatching(/^A mesh at 1 mm would need about 866,761 nodes, more than the [\d,]+ that can be solved here, so the elements were made [\d.]+ mm large\./)]);
   });
 
   test("regenerates structured counts when the mesh preset changes", async () => {
@@ -476,7 +476,7 @@ describe("api", () => {
 
   test("refuses estimate fallback for production STEP meshing without opt-in", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("NetworkError when attempting to fetch resource."); }));
-    await expect(generateMesh("study-1", "coarse", study)).rejects.toThrow(/unavailable for this geometry/);
+    await expect(generateMesh("study-1", "coarse", study)).rejects.toThrow(/^This part cannot be meshed here/);
   });
 
   test.each([
@@ -563,7 +563,7 @@ describe("api", () => {
     });
     const results = await getResults(response.run.id);
 
-    expect(response.message).toContain("OpenFEA Core Local");
+    expect(response.message).toBe("The simulation is running.");
     expect((response.run as { solverBackend?: string }).solverBackend).toBe("opencae-core-sparse-tet");
     expect(completed.progress).toBe(100);
     // Structural contract: displacement, von Mises, three tensor-derived
@@ -697,7 +697,7 @@ describe("api", () => {
     expect(response.run.id).toMatch(/^run-local-/);
     expect(response).not.toHaveProperty("streamUrl");
     expect((response.run as { solverBackend?: string }).solverBackend).toBe("opencae-core-sparse-tet");
-    expect(seen.map((event) => event.message).join(" ")).toContain("OpenFEA Core");
+    expect(seen.at(-1)!.message).toBe("Results ready");
     expect(results.summary.provenance?.solver).toBe("opencae-core-sparse-tet");
     expect((results.summary.provenance as { runnerVersion?: string })?.runnerVersion).toBe("browser-0.1.0");
     expect(fetchMock.mock.calls.every(([input]) => !String(input).includes("/api/cloud-fea"))).toBe(true);
@@ -823,8 +823,8 @@ describe("api", () => {
     const results = await getResults(response.run.id);
 
     expect((response.run as { solverBackend?: string }).solverBackend).toBe("opencae-core-mdof-tet");
-    expect(response.message).toContain("OpenFEA Core Local simulation running");
-    expect(seen.map((event) => event.message).join(" ")).toContain("OpenFEA Core simulation complete.");
+    expect(response.message).toBe("The simulation is running.");
+    expect(seen.map((event) => event.message).join(" ")).toContain("Results ready");
     if (!isStructuralResultSummary(results.summary)) throw new Error("Expected dynamic structural results.");
     expect(results.summary.transient?.frameCount).toBe(21);
     expect(results.fields.some((field) => field.type === "stress" && field.frameIndex === 20)).toBe(true);

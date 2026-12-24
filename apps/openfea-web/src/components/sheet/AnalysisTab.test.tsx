@@ -526,8 +526,8 @@ describe("the mesh check", () => {
     await show({ run: "dynamic5", other: "dynamic", goal: { safetyFactor: 2 }, tab: "mesh_check" });
     expect(rowsOf("The same setup on two meshes").map((text) => text.split(" | ").slice(0, 3).join(" | "))).toEqual([
       expect.stringMatching(/^Figure \| Run 1/),
-      "Peak stress | 8.155 MPa | 8.106 MPa",
-      "Peak displacement | 10.9 mm | 10.92 mm",
+      "Highest stress | 8.155 MPa | 8.106 MPa",
+      "Largest displacement | 10.9 mm | 10.92 mm",
       "Safety factor, yield, everywhere | 7.971 | 8.018",
       "Safety factor away from corners and support edges | 10.17 | 10.33"
     ]);
@@ -535,7 +535,7 @@ describe("the mesh check", () => {
 
   test("of heat has the figures that are kept to compare too", async () => {
     await show({ run: "heatFine", other: "heatMedium", goal: { maxTemperatureC: 100 }, tab: "mesh_check" });
-    expect(rowsOf("The same setup on two meshes").map((text) => text.split(" | ")[0])).toEqual(["Of the whole part", "Max temperature", "Min temperature", "Max heat flux"]);
+    expect(rowsOf("The same setup on two meshes").map((text) => text.split(" | ")[0])).toEqual(["Of the whole part", "Highest temperature", "Lowest temperature", "Largest heat flux"]);
   });
 
   test.each([["yieldFine", "yieldMedium", "34%"], ["yieldMedium", "yieldFine", "51%"]] as const)("counts a change from the run that is judged, as the answer does: %s after %s", async (run, other, share) => {

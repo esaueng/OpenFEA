@@ -73,7 +73,7 @@ export function isConvergenceCancelled(error: unknown): boolean {
 
 function throwIfConvergenceCancelled(signal: AbortSignal | undefined): void {
   if (!signal?.aborted) return;
-  const error = new Error("Mesh-convergence study cancelled.");
+  const error = new Error("The mesh check was stopped.");
   error.name = "AbortError";
   throw error;
 }

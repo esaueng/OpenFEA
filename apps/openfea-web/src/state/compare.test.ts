@@ -271,7 +271,7 @@ describe("what the stress is judged by", () => {
     const withCorner = run(1, structural({ stress: { corner: 200, rest: 56.1 } }));
     const comparison = compare(withCorner, run(2, structural({ stress: { rest: 146 } })));
     expect(sentence(comparison)).toBe("Run 2 is stressed 2.6 times as high as Run 1: 146 against 56.1 MPa.");
-    expect(comparison.quantities[0]!.label).toBe("Peak stress, judged");
+    expect(comparison.quantities[0]!.label).toBe("Highest stress, judged");
     expect(comparison.limits).toEqual([{ id: "left_out", about: ["stress", "safety_factor"], text: "Run 1 leaves the stress at its sharp corner out within 4 mm, Run 2 has none." }]);
   });
 
@@ -471,7 +471,7 @@ describe("a run of which only the figures are left", () => {
   test("still gives the sentence and the table, and says what they are", () => {
     const comparison = compare(comparedRunOfRecord("Run 1", "static_stress", record), run(2, structural({ stress: { rest: 100 } })));
     expect(sentence(comparison)).toBe("Run 1 is stressed 3 times as high as Run 2 on this mesh: 300 against 100 MPa.");
-    expect(comparison.quantities.map(({ id, label }) => [id, label])).toEqual([["stress", "Peak stress"], ["displacement", "Peak displacement"]]);
+    expect(comparison.quantities.map(({ id, label }) => [id, label])).toEqual([["stress", "Highest stress"], ["displacement", "Largest displacement"]]);
     expect(texts(comparison)).toEqual([WHOLE_PART, expect.stringContaining("has not been checked")]);
   });
 
@@ -480,7 +480,7 @@ describe("a run of which only the figures are left", () => {
     const comparison = compare(comparedRunOfRecord("Run 1", "static_stress", { ...record, figures: [...record.figures, { id: "safety_factor", value: YIELD / 300, units: "" }] }), run(2, structural({ stress: { corner: 600, rest: 100 } }), { study: allowable }));
     expect(sentence(comparison)).toBe("Run 2 is stressed 2 times as high as Run 1 on this mesh: 600 against 300 MPa.");
     expect(sentence(comparison, "safety_factor")).toBe("Run 1 has 2 times the safety factor of Run 2 on this mesh: 0.92 against 0.46.");
-    expect(comparison.quantities.map(({ label }) => label)).toEqual(["Peak stress", "Peak displacement", "Safety factor, yield"]);
+    expect(comparison.quantities.map(({ label }) => label)).toEqual(["Highest stress", "Largest displacement", "Safety factor, yield"]);
     expect(texts(comparison)).toEqual([WHOLE_PART, expect.stringContaining("has not been checked")]);
   });
 

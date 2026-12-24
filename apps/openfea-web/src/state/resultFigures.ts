@@ -66,9 +66,9 @@ export function resultFigures(input: FigureInput): FigurePart[] {
       rows: [
         ...(first ? [{ label: "Buckles at", value: `${formatResultNumber(first.loadFactor)}×`, isInTable: true }] : []),
         ...(yieldsAt === undefined ? [] : [{ label: "Material yields at", value: `${formatResultNumber(yieldsAt)}×`, isInTable: true }]),
-        { label: "Max stress under the applied load", value: formatResultMetric(applied.maxStress, applied.maxStressUnits) },
-        { label: "Max displacement under the applied load", value: formatResultMetric(applied.maxDisplacement, applied.maxDisplacementUnits) },
-        ...(isElastic ? [{ label: "Max stress when it buckles", value: formatResultMetric(applied.maxStress * first.loadFactor, applied.maxStressUnits) }] : [])
+        { label: "Highest stress under the applied load", value: formatResultMetric(applied.maxStress, applied.maxStressUnits) },
+        { label: "Largest displacement under the applied load", value: formatResultMetric(applied.maxDisplacement, applied.maxDisplacementUnits) },
+        ...(isElastic ? [{ label: "Highest stress when it buckles", value: formatResultMetric(applied.maxStress * first.loadFactor, applied.maxStressUnits) }] : [])
       ]
     }];
   }
@@ -90,7 +90,7 @@ function thermalFigures(summary: ThermalResultSummary, unitSystem: UnitSystem): 
       rows: [
         { label: "Warmest place", value: formatResultMetric(summary.maxTemperature, summary.temperatureUnits), goal: "maxTemperatureC" },
         { label: "Coldest place", value: formatResultMetric(summary.minTemperature, summary.temperatureUnits), goal: "minTemperatureC" },
-        { label: "Peak heat flux", value: formatResultMetric(summary.maxHeatFlux, summary.heatFluxUnits) }
+        { label: "Largest heat flux", value: formatResultMetric(summary.maxHeatFlux, summary.heatFluxUnits) }
       ]
     },
     {
@@ -120,8 +120,8 @@ function structuralFigures({ answer, safetyFactorBasis = YIELD_SAFETY_FACTOR_BAS
     rows: [
       { label: `${labels.stress}${everywhere}`, value: formatResultMetric(summary.maxStress, summary.maxStressUnits), isInCases: !everywhere, isUnaveraged: true },
       { label: labels.displacement, value: formatResultMetric(summary.maxDisplacement, summary.maxDisplacementUnits), goal: "maxDisplacementMm", isInCases: true },
-      ...(transient ? [{ label: "Time of the peak displacement", value: formatResultMetric(transient.peakDisplacementTimeSeconds, "s"), goal: "maxDisplacementMm" as const }] : []),
-      ...(frequencyResponse ? [{ label: "Frequency of the peak displacement", value: formatResultMetric(frequencyResponse.peakFrequencyHz, "Hz"), isInTable: true }] : []),
+      ...(transient ? [{ label: "Time of the largest displacement", value: formatResultMetric(transient.peakDisplacementTimeSeconds, "s"), goal: "maxDisplacementMm" as const }] : []),
+      ...(frequencyResponse ? [{ label: "Frequency of the largest displacement", value: formatResultMetric(frequencyResponse.peakFrequencyHz, "Hz"), isInTable: true }] : []),
       ...(yieldsAnywhere(summary) ? [] : [{ label: `${labels.safetyFactor}${everywhere}`, value: formatResultNumber(summary.safetyFactor > 0 ? summary.safetyFactor : undefined), goal: "safetyFactor" as const, isInCases: !everywhere }]),
       { label: labels.reactionForce, value: formatResultMetric(headlineReaction(summary), summary.reactionForceUnits) }
     ]

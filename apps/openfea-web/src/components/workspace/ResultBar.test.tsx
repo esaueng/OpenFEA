@@ -299,7 +299,7 @@ describe("how the part is drawn", () => {
     const provenance = { kind: "local_estimate", solver: "opencae-core-preview-sdof", solverVersion: "0.1.0", meshSource: "structured_block_proxy", resultSource: "computed_preview", units: "mm-N-s-MPa" };
     await show({ ...bundle, summary: { ...bundle.summary, provenance } as LocalResultBundle["summary"] }, { showDeformed: true });
     expect(button("Bent").disabled).toBe(true);
-    expect(button("Bent").title).toContain("mesh does not match this geometry");
+    expect(button("Bent").title).toContain("not solved on the real shape of the part");
     expect(bar().queryByRole("button", { name: /^Scale/ })).toBeNull();
   });
 

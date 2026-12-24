@@ -94,13 +94,13 @@ export function normalizeSolveWorkerError(error: unknown, code?: string): SolveW
   if (error instanceof Error) {
     return {
       name: error.name || "Error",
-      message: error.message || "Solve worker operation failed.",
+      message: error.message || "The solver stopped. Run it again.",
       ...(code ? { code } : {})
     };
   }
   return {
     name: "Error",
-    message: typeof error === "string" ? error : "Solve worker operation failed.",
+    message: typeof error === "string" ? error : "The solver stopped. Run it again.",
     ...(code ? { code } : {})
   };
 }

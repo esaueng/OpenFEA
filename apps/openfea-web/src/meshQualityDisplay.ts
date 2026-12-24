@@ -76,7 +76,7 @@ export function meshQualityMetricRows(quality: MeshQualityMetrics): MeshQualityM
   if (metrics.tet10DetJRatio) {
     rows.push({
       key: "tet10DetJRatio",
-      label: "Tet10 det J ratio (Gauss points)",
+      label: "Distortion of curved elements (det J ratio)",
       ideal: "1 = straight-sided, ≤ 0 invalid",
       unit: "",
       stats: metrics.tet10DetJRatio,
@@ -111,8 +111,8 @@ export function meshQualityElementLabel(quality: MeshQualityMetrics): string {
 
 /** What folded elements do to a run, or null where there is none. */
 export function foldedElementsText({ flagged: { tet10NonPositiveDetJ: count = 0 } }: MeshQualityMetrics): string | null {
-  const [has, is, it] = count === 1 ? ["element has", "it is", "it"] : ["elements have", "they are", "them"];
-  return count ? `${count.toLocaleString()} Tet10 ${has} det J ≤ 0 at a solver Gauss point: ${is} folded over, and the solver will reject ${it}. Generate the mesh at another element size.` : null;
+  const [noun, it] = count === 1 ? ["element is", "it"] : ["elements are", "them"];
+  return count ? `${count.toLocaleString()} ${noun} folded over, and the solver will not take ${it}. Generate the mesh at another element size.` : null;
 }
 
 /** Key/value rows for the report's mesh section. */
@@ -122,7 +122,7 @@ export function meshQualityReportRows(quality: MeshQualityMetrics): Array<{ labe
     value: `${formatMeshQualityStats(row)} (${row.flagged.toLocaleString()} ${row.flagged === 1 ? "element" : "elements"} ${row.thresholdLabel})`
   }));
   if (quality.flagged.tet10NonPositiveDetJ !== undefined) {
-    rows.push({ label: "Tet10 det J ≤ 0 at a Gauss point", value: quality.flagged.tet10NonPositiveDetJ.toLocaleString() });
+    rows.push({ label: "Folded elements (det J ≤ 0)", value: quality.flagged.tet10NonPositiveDetJ.toLocaleString() });
   }
   if (quality.degenerateCount) {
     rows.push({ label: "Zero-volume elements", value: quality.degenerateCount.toLocaleString() });

@@ -6,8 +6,8 @@ import { headlineReaction, structuralHeadlineLabels } from "./resultHeadlineLabe
 describe("structural headline labels", () => {
   test("static runs keep their plain labels", () => {
     expect(structuralHeadlineLabels({})).toEqual({
-      stress: "Max stress",
-      displacement: "Max displacement",
+      stress: "Highest stress",
+      displacement: "Largest displacement",
       safetyFactor: "Safety factor",
       reactionForce: "Reaction force",
       peak: "Peak"
@@ -23,9 +23,9 @@ describe("structural headline labels", () => {
     const labels = structuralHeadlineLabels({
       transient: { frameCount: 21, analysisType: "dynamic_structural", startTime: 0, endTime: 0.1, timeStep: 0.005, outputInterval: 0.005, peakDisplacement: 0.001433, peakDisplacementTimeSeconds: 0.1 }
     });
-    expect(labels.stress).toBe("Peak stress over time");
-    expect(labels.displacement).toBe("Peak displacement over time");
-    expect(labels.safetyFactor).toBe("Min safety factor over time");
+    expect(labels.stress).toBe("Highest stress over time");
+    expect(labels.displacement).toBe("Largest displacement over time");
+    expect(labels.safetyFactor).toBe("Lowest safety factor over time");
     expect(labels.reactionForce).toBe("Reaction force, final frame");
     expect(labels.peak).toBe("Peak over time");
   });
@@ -38,33 +38,33 @@ describe("structural headline labels", () => {
   });
 
   test("with a safety-factor basis the label names it and that it is the model minimum (plan 036 R3.4)", () => {
-    expect(structuralHeadlineLabels({}, "yield, von Mises").safetyFactor).toBe("Min safety factor (yield, von Mises)");
-    expect(structuralHeadlineLabels({}, "allowable 138 MPa, von Mises").safetyFactor).toBe("Min safety factor (allowable 138 MPa, von Mises)");
+    expect(structuralHeadlineLabels({}, "yield, von Mises").safetyFactor).toBe("Lowest safety factor (yield, von Mises)");
+    expect(structuralHeadlineLabels({}, "allowable 138 MPa, von Mises").safetyFactor).toBe("Lowest safety factor (allowable 138 MPa, von Mises)");
     const dynamic = structuralHeadlineLabels({
       transient: { frameCount: 21, analysisType: "dynamic_structural", startTime: 0, endTime: 0.1, timeStep: 0.005, outputInterval: 0.005, peakDisplacement: 0.001433, peakDisplacementTimeSeconds: 0.1 }
     }, "ultimate, von Mises");
-    expect(dynamic.safetyFactor).toBe("Min safety factor over time (ultimate, von Mises)");
+    expect(dynamic.safetyFactor).toBe("Lowest safety factor over time (ultimate, von Mises)");
   });
 
   test("an envelope says each peak may come from a different case", () => {
     expect(structuralHeadlineLabels({}, "yield, von Mises", "envelope")).toEqual({
-      stress: "Max stress, any case",
-      displacement: "Max displacement, any case",
-      safetyFactor: "Min safety factor, any case (yield, von Mises)",
+      stress: "Highest stress, any case",
+      displacement: "Largest displacement, any case",
+      safetyFactor: "Lowest safety factor, any case (yield, von Mises)",
       reactionForce: "Largest reaction force",
       peak: "Peak, any case"
     });
-    expect(structuralHeadlineLabels({}, undefined, "case").stress).toBe("Max stress");
+    expect(structuralHeadlineLabels({}, undefined, "case").stress).toBe("Highest stress");
   });
 
   test("a part that nothing holds in some direction has only a relative displacement", () => {
-    expect(structuralHeadlineLabels({ diagnostics: [{ id: "unconstrained-motion", severity: "warning", source: "solver", message: "", suggestedActions: [] }] }).displacement).toBe("Max displacement, relative only");
+    expect(structuralHeadlineLabels({ diagnostics: [{ id: "unconstrained-motion", severity: "warning", source: "solver", message: "", suggestedActions: [] }] }).displacement).toBe("Largest displacement, relative only");
   });
 
   // The legend's peak is pinned in state/derived.test.ts.
   test("the results headline uses these labels", () => {
     const figures = readFileSync(resolve(__dirname, "state/resultFigures.ts"), "utf8");
     expect(figures).toContain("structuralHeadlineLabels(summary, safetyFactorBasis.shortLabel, variantKind)");
-    expect(figures).not.toMatch(/label: "Max stress", value: formatResultMetric\(summary\.maxStress,/);
+    expect(figures).not.toMatch(/label: "Highest stress", value: formatResultMetric\(summary\.maxStress,/);
   });
 });

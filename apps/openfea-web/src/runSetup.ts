@@ -303,15 +303,17 @@ function withLoadsNamed(setup: readonly RunSetupItem[]): RunSetupItem[] {
 function itemChange(before: RunSetupItem, after: RunSetupItem, unitSystem: UnitSystem): SetupChange | null {
   const earlier = partsFor(before, unitSystem);
   const later = partsFor(after, unitSystem);
+  // Records keep the label they were saved with.
+  const name = after.key === "geometry" ? "Part" : after.label;
   const changed = later.map((_part, index) => index).filter((index) => later[index] !== earlier[index]);
   if (changed.length) {
     const words = (parts: readonly string[]) => changed.map((index) => parts[index]).filter(Boolean).join(", ") || "none";
     // A part and a material are known by their names alone.
-    const label = ["Geometry", "Material"].includes(after.label) ? "" : `${after.label} `;
+    const label = after.key === "geometry" || after.label === "Material" ? "" : `${name} `;
     const own = (parts: readonly string[]) => `${label}${parts[changed[0]!] || "none"}`;
-    return { text: `${after.label}: ${words(earlier)} → ${words(later)}`, before: own(earlier), after: own(later) };
+    return { text: `${name}: ${words(earlier)} → ${words(later)}`, before: own(earlier), after: own(later) };
   }
-  return before.digest === after.digest ? null : { text: `${after.label} changed` };
+  return before.digest === after.digest ? null : { text: `${name} changed` };
 }
 
 function partsFor(item: RunSetupItem, unitSystem: UnitSystem): readonly string[] {

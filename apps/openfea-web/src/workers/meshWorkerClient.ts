@@ -80,11 +80,11 @@ export async function postMeshWorkerRequest<Operation extends MeshWorkerOperatio
   onProgress?: MeshProgressListener
 ): Promise<MeshWorkerResults[Operation]> {
   if (!wasmMeshingEnabled()) {
-    throw new Error("In-browser wasm meshing is disabled in this build (VITE_WASM_MESHING=0 opt-out).");
+    throw new Error("Parts cannot be meshed here.");
   }
   const worker = getMeshWorker();
   if (!worker) {
-    throw new Error("Browser workers are not available for wasm meshing.");
+    throw new Error("This browser cannot mesh parts.");
   }
   const request = createMeshWorkerRequest(operation, payload);
   return new Promise((resolve, reject) => {
@@ -97,7 +97,7 @@ export async function postMeshWorkerRequest<Operation extends MeshWorkerOperatio
       pendingRequests.delete(request.id);
       globalThis.clearTimeout(timeoutId);
       releaseMeshWorkerIfIdle();
-      reject(workerClientError(error, "Could not send work to the mesh worker."));
+      reject(workerClientError(error, "The mesher could not start. Reload the page and try again."));
     }
   });
 }
@@ -170,7 +170,7 @@ function releaseMeshWorkerIfIdle(): void {
 function handleMeshWorkerError(event: ErrorEvent) {
   // Fixed code only: the event's message, filename and line never leave the page.
   reportFailureDiagnostic("error_worker");
-  const error = new Error(event.message ? userFacingMeshWorkerMessage(event.message) : "Mesh worker failed.");
+  const error = new Error(event.message ? userFacingMeshWorkerMessage(event.message) : "The mesher stopped. Try again.");
   for (const pending of pendingRequests.values()) {
     globalThis.clearTimeout(pending.timeoutId);
     pending.reject(error);

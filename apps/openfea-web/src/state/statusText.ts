@@ -1,3 +1,6 @@
+/** The last message of a run that worked. The word of the status bar is the same, so it is not written twice. */
+export const RESULTS_READY = "Results ready";
+
 /**
  * Run health comes from the run's own state. The words of the message are only a
  * fallback for a status restored from an earlier session: they cannot tell every
@@ -11,7 +14,7 @@ export function statusForDisplay(status: string, solverStatus: string) {
   if (solverStatus === "Running") return "Simulating";
   if (solverStatus === "Meshing") return "Meshing";
   if (solverStatus === "Outdated") return "Results outdated";
-  if (solverStatus === "Complete") return "Results ready";
+  if (solverStatus === "Complete") return RESULTS_READY;
   return "Ready";
 }
 
@@ -21,20 +24,19 @@ export function statusForDisplay(status: string, solverStatus: string) {
  */
 export function solveOutcomeAnnouncement(previousSolverStatus: string, solverStatus: string): string | null {
   if (previousSolverStatus !== "Running" || solverStatus === "Running") return null;
-  if (solverStatus === "Complete") return "Simulation complete. Results are ready.";
+  if (solverStatus === "Complete") return `${RESULTS_READY}.`;
   if (solverStatus === "Error") return "Simulation failed.";
   return "Simulation stopped.";
 }
 
 /**
- * The text of the live region: the latest message, held at one line
- * while a solve or the mesher runs (the answer strip reads their phases out), and
- * prefixed with the solve outcome while the message that was current when the
- * solve ended is still the latest one.
+ * The live region: the latest message, held at one line while a solve or the
+ * mesher runs (the answer strip reads their phases out). While the message that was
+ * current when a solve ended is still the latest one, the outcome is read out before
+ * it. On the screen the word of the status bar says it.
  */
-export function liveStatusMessage(status: string, solverStatus: string, solveOutcome: { text: string; status: string } | null): string {
-  if (solverStatus === "Running") return "Simulation running.";
-  if (solverStatus === "Meshing") return "Generating the mesh.";
-  if (solveOutcome && solveOutcome.status === status) return status ? `${solveOutcome.text} ${status}` : solveOutcome.text;
-  return status;
+export function liveStatus(status: string, solverStatus: string, solveOutcome: { text: string; status: string } | null): { outcome: string; message: string } {
+  if (solverStatus === "Running") return { outcome: "", message: "Simulation running." };
+  if (solverStatus === "Meshing") return { outcome: "", message: "Generating the mesh." };
+  return { outcome: solveOutcome?.status === status ? solveOutcome.text : "", message: status === RESULTS_READY ? "" : status };
 }

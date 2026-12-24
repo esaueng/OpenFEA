@@ -67,7 +67,7 @@ describe("what a run changed in the setup", () => {
 
   test("shows a new model by its file and size", () => {
     const next = describeSetup(study, { ...project, geometryFiles: [{ ...project.geometryFiles[0]!, filename: "rib-2mm.step" }] }, { ...displayModel, dimensions: { ...displayModel.dimensions!, x: displayModel.dimensions!.x + 2 } });
-    expect(runSetupChanges(base, next, "SI")).toEqual([expect.stringMatching(/^Geometry: .+, .+ mm × .+ mm × .+ mm → rib-2mm\.step, .+ mm × .+ mm × .+ mm$/)]);
+    expect(runSetupChanges(base, next, "SI")).toEqual([expect.stringMatching(/^Part: .+, .+ mm × .+ mm × .+ mm → rib-2mm\.step, .+ mm × .+ mm × .+ mm$/)]);
   });
 
   test("says that something changed when the words cannot tell what", () => {

@@ -4,7 +4,7 @@ import { isModeShapeResultSummary, isStructuralResultSummary, isThermalResultSum
 import { loadColumns } from "@openfea/study-core";
 import { realLoadSteps } from "../../resultAssessment";
 import { runRecordsOf } from "../../runHistory";
-import { liveStatusMessage, solveOutcomeAnnouncement, statusForDisplay } from "../../state/statusText";
+import { liveStatus, solveOutcomeAnnouncement, statusForDisplay } from "../../state/statusText";
 import { COMPARISON_TAB, openTable, sheetTabsFor } from "../../state/sheetTabs";
 import { shallowEqual } from "../../state/store";
 import { useWorkspace, useWorkspaceState, type Workspace } from "../../state/workspace";
@@ -165,9 +165,8 @@ export function WorkspaceStatus() {
   const status = useWorkspaceState((state) => state.messages.status);
   const solverStatus = useWorkspaceState((state) => solverStatusOf(state, select));
   const word = statusForDisplay(status, solverStatus);
-  // The outcome of a run is put before the message that was current when it ended,
-  // until a newer one replaces it. Derived while rendering, so that the bare message
-  // is never announced first.
+  // The outcome of a run is read out before the message that was current when it ended.
+  // Derived while rendering, so that the bare message is never announced first.
   const [trackedSolverStatus, setTrackedSolverStatus] = useState(solverStatus);
   const [solveOutcome, setSolveOutcome] = useState<{ text: string; status: string } | null>(null);
   if (trackedSolverStatus !== solverStatus) {
@@ -175,12 +174,12 @@ export function WorkspaceStatus() {
     const text = solveOutcomeAnnouncement(trackedSolverStatus, solverStatus);
     setSolveOutcome(text ? { text, status } : null);
   }
-  const message = liveStatusMessage(status, solverStatus, solveOutcome);
+  const { outcome, message } = liveStatus(status, solverStatus, solveOutcome);
   return (
     <div className="sheet-status" role="group" aria-label="Status">
       <span className={`status-state ${toneOf(word, solverStatus)}`}><i /><span className="status-state-label">{word}</span></span>
       {/* A polite live region. During a solve it holds one line instead of reading every tick. */}
-      <span className="status-message" role="status" aria-live="polite" aria-atomic="true" title={message || undefined}>{message}</span>
+      <span className="status-message" role="status" aria-live="polite" aria-atomic="true" title={message || undefined}>{outcome && <span className="visually-hidden">{outcome} </span>}{message}</span>
     </div>
   );
 }

@@ -107,7 +107,7 @@ export function createMeshController(runtime: WorkspaceRuntime, services: MeshSe
           if (!current.document.project || !latest || runInputsSignature(current.document.project, latest, current.document.displayModel) !== solved) {
             return withNews(current, "The check with finer meshes is not stored, because the study changed while it ran.");
           }
-          const document = amendProject(current.document, "Mesh convergence recorded.", (latestProject) => ({
+          const document = amendProject(current.document, "Mesh check recorded.", (latestProject) => ({
             ...latestProject,
             convergenceRecords: [...(latestProject.convergenceRecords ?? []), record],
             updatedAt: new Date().toISOString()

@@ -105,7 +105,7 @@ export function legacyStepFaceHealMessage(heal: LegacyStepFaceHeal): string | nu
   }
   if (heal.unresolved.length) {
     const names = selectionNameSummary(heal.unresolved);
-    parts.push(`Re-select on the model (no confident match): ${names}. Remove the affected support or load first; its stale selection will be cleaned up automatically.`);
+    parts.push(`Pick again on the part, because no face matches well enough: ${names}. Take the support or load off first; its old faces then go by themselves.`);
   }
   if (heal.removed.length) {
     parts.push(`Removed stale selections no longer used by a support or load: ${selectionNameSummary(heal.removed)}.`);

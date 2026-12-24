@@ -167,7 +167,7 @@ describe("diagnoseStepMeshFailure", () => {
     expect(diagnosed.message).toContain("surfaces pass through each other");
     expect(diagnosed.message).toContain("overlapping solid bodies or a self-intersecting boolean");
     // Sewing advice is wrong for a closed-but-self-intersecting shell.
-    expect(diagnosed.message).not.toContain("Fix open surfaces");
+    expect(diagnosed.message).not.toContain("Close the gaps");
     // The raw mesher wording stays available for diagnosis.
     expect(diagnosed.message).toContain("PLC Error");
   });
@@ -175,7 +175,7 @@ describe("diagnoseStepMeshFailure", () => {
   it("keeps the existing open-surfaces action for non-intersection failures", () => {
     const raw = new StepGeometryError("The STEP import contains surfaces but no closed solid volume.");
     const diagnosed = diagnoseStepMeshFailure(raw);
-    expect(diagnosed.message).toContain("Fix open surfaces");
+    expect(diagnosed.message).toContain("Close the gaps");
   });
 
   it("passes unrelated errors through unchanged", () => {

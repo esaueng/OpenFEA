@@ -30,33 +30,33 @@ export function structuralHeadlineLabels(
   variantKind?: RunVariantRef["kind"]
 ): StructuralHeadlineLabels {
   // With a basis (plan 036 R3.4) the label says what the factor divides by and
-  // that it is the model minimum: "Min safety factor (yield, von Mises)".
+  // that it is the model minimum: "Lowest safety factor (yield, von Mises)".
   const basis = safetyFactorBasis ? ` (${safetyFactorBasis})` : "";
   if (variantKind === "envelope") {
     return {
-      stress: "Max stress, any case",
-      displacement: "Max displacement, any case",
-      safetyFactor: `Min safety factor, any case${basis}`,
+      stress: "Highest stress, any case",
+      displacement: "Largest displacement, any case",
+      safetyFactor: `Lowest safety factor, any case${basis}`,
       reactionForce: "Largest reaction force",
       peak: "Peak, any case"
     };
   }
   if (summary.frequencyResponse) {
     return {
-      stress: "Peak stress amplitude",
-      displacement: "Peak displacement amplitude",
-      safetyFactor: `Min safety factor on the amplitude${basis}`,
+      stress: "Highest stress amplitude",
+      displacement: "Largest displacement amplitude",
+      safetyFactor: `Lowest safety factor on the amplitude${basis}`,
       reactionForce: "Reaction force amplitude",
       peak: "Peak amplitude"
     };
   }
   if (!summary.transient) {
-    return { stress: "Max stress", displacement: `Max displacement${isMovementRelative(summary) ? ", relative only" : ""}`, safetyFactor: basis ? `Min safety factor${basis}` : "Safety factor", reactionForce: "Reaction force", peak: "Peak" };
+    return { stress: "Highest stress", displacement: `Largest displacement${isMovementRelative(summary) ? ", relative only" : ""}`, safetyFactor: basis ? `Lowest safety factor${basis}` : "Safety factor", reactionForce: "Reaction force", peak: "Peak" };
   }
   return {
-    stress: "Peak stress over time",
-    displacement: "Peak displacement over time",
-    safetyFactor: `Min safety factor over time${basis}`,
+    stress: "Highest stress over time",
+    displacement: "Largest displacement over time",
+    safetyFactor: `Lowest safety factor over time${basis}`,
     reactionForce: summary.transient.peakReactionForce === undefined ? "Reaction force, final frame" : "Largest reaction force over time",
     peak: "Peak over time"
   };

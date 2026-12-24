@@ -40,7 +40,7 @@ function structural(patch: Partial<StructuralResultSummary> = {}, record: SolveR
 const dynamic = { ...study, type: "dynamic_structural" } as unknown as Study;
 
 /** What the answer of a static study says of its meshes. */
-const settled: QualityLine = { id: "convergence", label: "Finer meshes", value: "Agree", status: "pass", detail: "The last two meshes agree." };
+const settled: QualityLine = { id: "convergence", label: "Mesh check", value: "Agree", status: "pass", detail: "The last two meshes agree." };
 const uncompared: QualityLine = { ...settled, value: "Not compared", status: "check", detail: "Only one mesh has been solved." };
 
 function line(quality: ResultQuality, id: QualityLine["id"]): QualityLine {
@@ -90,7 +90,7 @@ describe("result quality", () => {
     for (const id of ["mesh", "stress_jump", "energy_error"] as const) expect(line(quality, id).detail).toMatch(/refine|finer mesh/i);
     // Meshes that agree have shown what these only guess at. Bad shapes stay to be looked at.
     const compared = assess(summary, settled);
-    for (const id of ["mesh", "stress_jump", "energy_error"] as const) expect(line(compared, id)).toMatchObject({ status: "pass", value: line(quality, id).value, detail: expect.stringContaining("See Finer meshes") });
+    for (const id of ["mesh", "stress_jump", "energy_error"] as const) expect(line(compared, id)).toMatchObject({ status: "pass", value: line(quality, id).value, detail: expect.stringContaining("See Mesh check") });
     expect(line(compared, "shape").status).toBe("check");
   });
 
@@ -175,7 +175,7 @@ describe("result quality", () => {
     // The solver keeps the peaks between two output times, so few frames do not lose them.
     expect(line(at(1 / 80000, 0.005, 4000), "time_step").status).toBe("pass");
     expect(at(0.005, 0.005).lines.some((entry) => entry.id === "time_step")).toBe(false);
-    expect(line(at(0.005, 0.005, 4000), "convergence").detail).toContain("Peak stress changes with the mesh.");
+    expect(line(at(0.005, 0.005, 4000), "convergence").detail).toContain("Highest stress changes with the mesh.");
   });
 
   test("modal results are judged on modes found and effective mass, never on stress", () => {

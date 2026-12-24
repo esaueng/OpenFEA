@@ -463,8 +463,8 @@ describe("RightPanel payload mass controls", () => {
     });
 
     expect(html).toContain("OpenFEA Core Preview");
-    expect(html).toContain("OpenFEA Core Preview mesh does not match this geometry; deformed shape disabled.");
-    expect(html).toContain("Reaction force unavailable or invalid for this result.");
+    expect(html).toContain("This rough preview was not solved on the real shape of the part, so its bent shape is not shown.");
+    expect(html).toContain("The force at the supports is not known for this result.");
     expect(html).not.toContain("Max total load");
   });
 
@@ -1079,7 +1079,7 @@ describe("RightPanel payload mass controls", () => {
       ]
     });
 
-    expect(html).toContain("<span>Time of the peak displacement</span><strong>0.045 s</strong>");
+    expect(html).toContain("<span>Time of the largest displacement</span><strong>0.045 s</strong>");
   });
 
   test("shows X as the bracket's weakest FDM build direction for an out-of-plane force", () => {
@@ -1272,7 +1272,7 @@ describe("RightPanel payload mass controls", () => {
     expect(renderPanel("results", { resultSummary: null, canCancelSimulation: true, resultsPending: true })).toContain("The simulation is running.");
     // The results of another study's run do not open here.
     expect(renderPanel("results", { resultSummary: null, canCancelSimulation: true })).toContain("What the run uses");
-    expect(html).not.toContain("Max stress");
+    expect(html).not.toContain("Highest stress");
     expect(html).not.toContain("Safety factor");
     expect(html).not.toContain("Result mode");
   });
@@ -1597,7 +1597,7 @@ describe("2026-09 interaction review stage 0 guards", () => {
     const stlModel: DisplayModel = { ...displayModel, visualMesh: { format: "stl", filename: "cube.stl", contentBase64: "" } };
     const html = renderPanel("mesh", { displayModel: stlModel });
 
-    expect(html).toContain("OpenFEA cannot build a volume mesh from a triangle mesh");
+    expect(html).toContain("it holds triangles and no solid");
     expect(html).toMatch(/<button class="outline-action wide" type="button" disabled=""[^>]*>(?:(?!<\/button>).)*Generate mesh/);
     expect(renderPanel("mesh")).not.toContain("triangle mesh");
   });
@@ -1652,8 +1652,8 @@ describe("mesh step shows the size it asks for and the mesh it made (2026-09 rev
       ...study,
       meshSettings: { preset: "medium", status: "complete", summary: { nodes: 1030, elements: 489, warnings: [], source: "wasm_gmsh", qualityMetrics: { elementType: "Tet10", elementCount: 489, metrics: {}, worstElements: [], flagged: { any: 1, tet10NonPositiveDetJ } } } as unknown as Study["meshSettings"]["summary"] }
     });
-    expect(renderPanel("mesh", { study: withFolded(1) })).toMatch(/<p class="panel-warning" role="alert">.*?1 Tet10 element has det J ≤ 0 at a solver Gauss point: it is folded over, and the solver will reject it\. Generate the mesh at another element size\./);
-    expect(renderPanel("mesh", { study: withFolded(0) })).not.toContain("det J");
+    expect(renderPanel("mesh", { study: withFolded(1) })).toMatch(/<p class="panel-warning" role="alert">.*?1 element is folded over, and the solver will not take it\. Generate the mesh at another element size\./);
+    expect(renderPanel("mesh", { study: withFolded(0) })).not.toContain("folded");
   });
 
   test("offers to show the generated mesh only when a real volume mesh exists", () => {
@@ -1693,7 +1693,7 @@ describe("run readiness, tier labels and result capture locks", () => {
     expect(point).toContain("Use a part with fillets");
     expect(point).toContain("Accept…");
     // The highest stress of the whole part is not the one the goal is held against.
-    expect(html).toContain("<span>Max stress, everywhere</span>");
+    expect(html).toContain("<span>Highest stress, everywhere</span>");
 
     const missed = renderPanel("results", { resultSummary: solvedSummary({ rest: 200 }) });
     expect(missed).toMatch(/<tr data-state="missed">.*?<td>1\.38<\/td><td><svg[^>]*>.*?<\/svg>Missed<\/td>/);
@@ -1708,7 +1708,7 @@ describe("run readiness, tier labels and result capture locks", () => {
   });
 
   test("lists the safety factor with the figures wherever no goal above has it", () => {
-    const factorRow = (overrides: object) => renderPanel("results", { resultSummary: solvedSummary({ rest: 60 }), ...overrides }).includes("<span>Min safety factor");
+    const factorRow = (overrides: object) => renderPanel("results", { resultSummary: solvedSummary({ rest: 60 }), ...overrides }).includes("<span>Lowest safety factor");
     expect(factorRow({})).toBe(false);
     expect(factorRow({ resultsOutdated: true })).toBe(true);
     expect(factorRow({ resultSummary: { ...solvedSummary({ rest: 60 }), provenance: estimateProvenance } })).toBe(true);
@@ -1948,7 +1948,7 @@ describe("results of the newer analyses", () => {
 
   test("buckling has the figures under the applied load beside its table, and no strength verdict or load capacity", () => {
     const html = results("linear_buckling", bucklingSummary);
-    expect(html).toMatch(/Max stress under the applied load<\/span><strong>60 MPa/);
+    expect(html).toMatch(/Highest stress under the applied load<\/span><strong>60 MPa/);
     expect(html).toContain("so it buckles earlier");
     expect(html).not.toContain("Safety factor");
     expect(html).not.toMatch(/\bHz\b/);

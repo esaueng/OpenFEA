@@ -296,8 +296,8 @@ describe("a part without a corner or held edge", () => {
       return { ...rung, actualNodeCount, totalDofs: actualNodeCount * 3, freeDofs: actualNodeCount * 3 - 75, peakStressSite: "support_edge" as const, maxDisplacement, rawElementPeakVonMises };
     });
     await show({ record: { rungs }, withCorner: false });
-    expect(text()).toContain("Displacement converged, peak stress not converging");
-    expect(text()).toContain("Max displacement is mesh independent to about 0.2%. It is heading to 0.514 mm.");
+    expect(text()).toContain("Movement converged, highest stress not converging");
+    expect(text()).toContain("Largest displacement is mesh independent to about 0.2%. It is heading to 0.514 mm.");
     expect(text()).toContain("It sits at the edge of a rigid support, where linear elasticity has no finite stress.");
     expect(text()).toContain("not a solved result");
     expect(text()).not.toContain("Run it again");

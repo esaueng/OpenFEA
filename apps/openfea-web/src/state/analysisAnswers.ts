@@ -411,7 +411,7 @@ function meshCheck(definition: AnalysisDefinition, first: SolvedRun, compare: Co
     : (Object.keys(definition.goals) as GoalKey[]).filter((key) => !definition.goals[key]!.isUnsettled?.(first)).flatMap((key) => (readingsOf(definition, key, first, compare(first, true).record) ?? []).flatMap((reading) => (reading.other === undefined ? [] : [{ run: first, reading }])));
   const run = compared[0]?.run ?? asked.find(({ reasons }) => reasons.some(({ checkId }) => checkId === "meshes"))?.run ?? first;
   const comparison = compare(run, true);
-  const base = { id: "meshes", label: "Finer mesh" };
+  const base = { id: "meshes", label: "Mesh check" };
   if (asked.length && asked.every(({ key, run: solved }) => definition.goals[key]!.isExact?.(solved))) return { ...base, state: "ok", value: "Not needed", detail: "What is asked for follows from the temperatures that were typed in, whatever the mesh." };
   if (!compared.length) {
     const detail = comparison.refused ? notCompared(comparison) : "Two runs that differ only in the mesh are compared by themselves.";

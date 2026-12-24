@@ -42,7 +42,7 @@ export const COMPLEX_CORE_MESH_REQUIRED_REASON =
   "This geometry needs a volume mesh before it can solve, and in-browser meshing is unavailable here " +
   "(opt-out build, unsupported browser, or no meshable geometry source). Generate a mesh under Mesh, " +
   "or rebuild with in-browser meshing enabled. Results are never estimated.";
-export const OPENFEA_CORE_MESH_REQUIRED_REASON = "OpenFEA Core requires a procedural or uploaded geometry source to generate a volume mesh for this study.";
+export const OPENFEA_CORE_MESH_REQUIRED_REASON = "A mesh needs a part that was built here or uploaded.";
 
 export function normalizeSolverBackend(value: { solverSettings?: { backend?: unknown } } | Study | undefined): NormalizedBrowserSolverBackend {
   void value;

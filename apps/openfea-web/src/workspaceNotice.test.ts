@@ -7,7 +7,7 @@ describe("workspaceNoticeFor", () => {
   test("shows a rejected import without mislabeling the retained simulation as failed", () => {
     const message = "Bracket Rev. B Fa. Müller.step has 900 MiB. A file of this kind can have up to 32 MiB. Your project is unchanged.";
     const notice = workspaceNoticeFor({ ...quiet, importError: message });
-    expect(notice).toMatchObject({ tone: "error", title: "Model import failed", step: "model", message });
+    expect(notice).toMatchObject({ tone: "error", title: "The part could not be read", step: "model", message });
     expect(workspaceNoticeFor({ ...quiet, importError: message, dismissedKey: notice!.key })).toBeNull();
   });
   test("is silent when nothing needs attention", () => {

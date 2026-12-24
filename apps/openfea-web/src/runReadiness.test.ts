@@ -69,7 +69,7 @@ describe("geometry that cannot be meshed", () => {
 
   test("says why", () => {
     expect(geometryProblems(step("invalid", "The file has 3 open edges."), part, unmeshed)).toEqual(["The file has 3 open edges."]);
-    expect(geometryProblems(step("solid"), preview, unmeshed)).toEqual([expect.stringContaining("Import STEP to simulate.")]);
+    expect(geometryProblems(step("solid"), preview, unmeshed)).toEqual([expect.stringContaining("Upload a STEP file to mesh and run.")]);
   });
 
   test("is neither a sound solid nor a part that has a mesh", () => {

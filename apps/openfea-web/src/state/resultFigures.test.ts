@@ -19,14 +19,14 @@ describe("the panel has each figure once", () => {
   test("buckling leaves the factors to its table", () => {
     const { all, besides } = figuresOf({ run: "buckling5", goal: { minLoadFactor: 3 } });
     expect(all[0]!.rows.map(({ label, value }) => `${label}: ${value}`)).toEqual([
-      "Buckles at: 2.778×", expect.stringMatching(/^Material yields at: [\d.]+×$/), expect.stringMatching(/^Max stress under the applied load: /), expect.stringMatching(/^Max displacement under the applied load: /), expect.stringMatching(/^Max stress when it buckles: /)
+      "Buckles at: 2.778×", expect.stringMatching(/^Material yields at: [\d.]+×$/), expect.stringMatching(/^Highest stress under the applied load: /), expect.stringMatching(/^Largest displacement under the applied load: /), expect.stringMatching(/^Highest stress when it buckles: /)
     ]);
-    expect(namesOf(besides)).toEqual([["Figures", "Max stress under the applied load", "Max displacement under the applied load", "Max stress when it buckles"]]);
+    expect(namesOf(besides)).toEqual([["Figures", "Highest stress under the applied load", "Largest displacement under the applied load", "Highest stress when it buckles"]]);
   });
 
   test("stress no longer grows with the load once the material has yielded", () => {
     const { all } = figuresOf({ run: "buckling5", change: (summary) => { summary.reference.yieldLoadFactor = 1.5; } });
-    expect(all[0]!.rows.map(({ label }) => label)).not.toContain("Max stress when it buckles");
+    expect(all[0]!.rows.map(({ label }) => label)).not.toContain("Highest stress when it buckles");
   });
 
   test("vibration leaves the frequencies and the mass that moves to its table", () => {
@@ -37,23 +37,23 @@ describe("the panel has each figure once", () => {
 
   test("heat leaves the warmest place to its goal, or both ends to the strip when nothing is asked", () => {
     const asked = figuresOf({ run: "heatMedium", goal: { maxTemperatureC: 90 } });
-    expect(namesOf(asked.all)[0]).toEqual(["Figures", "Warmest place", "Coldest place", "Peak heat flux"]);
-    expect(namesOf(asked.besides)[0]).toEqual(["Figures", "Coldest place", "Peak heat flux"]);
+    expect(namesOf(asked.all)[0]).toEqual(["Figures", "Warmest place", "Coldest place", "Largest heat flux"]);
+    expect(namesOf(asked.besides)[0]).toEqual(["Figures", "Coldest place", "Largest heat flux"]);
     expect(namesOf(asked.besides)[1]!.slice(0, 3)).toEqual(["Heat balance", "Applied surface heat", "Generated heat"]);
     const open = figuresOf({ run: "heatMedium", goal: {} });
     expect(open.answer.sentence).toMatch(/^From .* to /);
-    expect(namesOf(open.besides)[0]).toEqual(["Figures", "Peak heat flux"]);
+    expect(namesOf(open.besides)[0]).toEqual(["Figures", "Largest heat flux"]);
   });
 
   test("a load over time leaves out the movement that its goal has, with its moment, and keeps the rest", () => {
     const { all, besides, answer } = figuresOf({ run: "dynamic5", goal: { maxDisplacementMm: 20 } });
     const names = namesOf(besides)[0]!;
-    expect(namesOf(all)[0]).toEqual(expect.arrayContaining(["Peak displacement over time", "Time of the peak displacement"]));
-    expect(names).not.toContain("Peak displacement over time");
-    expect(names).toContain("Peak stress over time, everywhere");
-    const time = all[0]!.rows.find(({ label }) => label === "Time of the peak displacement")!.value;
+    expect(namesOf(all)[0]).toEqual(expect.arrayContaining(["Largest displacement over time", "Time of the largest displacement"]));
+    expect(names).not.toContain("Largest displacement over time");
+    expect(names).toContain("Highest stress over time, everywhere");
+    const time = all[0]!.rows.find(({ label }) => label === "Time of the largest displacement")!.value;
     // Only the row of the goal can have said the moment.
-    expect([goalLinesOf(answer)[0]!.where.includes(time), names.includes("Time of the peak displacement")]).toEqual([true, false]);
+    expect([goalLinesOf(answer)[0]!.where.includes(time), names.includes("Time of the largest displacement")]).toEqual([true, false]);
   });
 
   test("a safety factor stays where the goal holds another one", () => {
@@ -64,7 +64,7 @@ describe("the panel has each figure once", () => {
 
   test("a frequency response leaves its frequency to the curve, and a value is only left out as a whole", () => {
     const { besides, answer } = figuresOf({ run: "harmonicFine", goal: { maxDisplacementMm: 1 } });
-    expect(besides[0]!.rows.map(({ label }) => label)).not.toEqual(expect.arrayContaining(["Frequency of the peak displacement"]));
+    expect(besides[0]!.rows.map(({ label }) => label)).not.toEqual(expect.arrayContaining(["Frequency of the largest displacement"]));
     const kept = (value: string) => figuresBesides([{ title: "Figures", rows: [{ label: "Movement", value, goal: "maxDisplacementMm" }] }], answer).length > 0;
     const { found } = goalLinesOf(answer)[0]!;
     expect([kept(found), kept(found.slice(1)), kept(`1${found}`), kept(`${found}²`)]).toEqual([false, true, true, true]);
@@ -73,7 +73,7 @@ describe("the panel has each figure once", () => {
   test("yielding has its own part, without a safety factor", () => {
     const { study, project } = setupOf({ run: "yieldFine" });
     const parts = resultFigures({ study, answer: null, unitSystem: project.unitSystem, summary: nonlinearSummary });
-    expect(namesOf(parts)).toEqual([["Figures", "Max stress", "Max displacement", "Reaction force"], ["Yielding", "Largest permanent strain", "Yielded elements"]]);
+    expect(namesOf(parts)).toEqual([["Figures", "Highest stress", "Largest displacement", "Reaction force"], ["Yielding", "Largest permanent strain", "Yielded elements"]]);
   });
 });
 

@@ -28,7 +28,7 @@ describe("the runs of a study", () => {
   test("have one row each, the newest first, with what changed and how far the figures moved", () => {
     const finer = { ...study, meshSettings: { ...study.meshSettings, preset: "ultra" } } as Study;
     const html = render(withRun(withRun(project, "run-1", 100), "run-2", 82, finer), "run-2");
-    expect(html).toContain('<th scope="col" class="is-number">Peak stress<small>MPa</small></th>');
+    expect(html).toContain('<th scope="col" class="is-number">Highest stress<small>MPa</small></th>');
     const [latest, first] = rows(html);
     expect(rows(html)).toHaveLength(2);
     expect(latest).toContain('<td class="is-number">82<small>−18%</small></td>');
@@ -71,7 +71,7 @@ describe("the runs of a study", () => {
     const twice = withRun(withRun(project, "run-1", 100), "run-2", 82);
     const figures = [{ id: "stress", value: 40, units: "MPa" }, { id: "safety_factor", value: 6.9, units: "" }];
     const html = render(twice, "run-2", new Map([["run-2", { figures, strength: "yield" }]]));
-    expect(html).toContain("Peak stress, judged<small>MPa</small>");
+    expect(html).toContain("Highest stress, judged<small>MPa</small>");
     const [latest, first] = rows(html);
     expect(latest).toContain('<td class="is-number">40</td>');
     expect(first).toContain('<td class="is-number">100<small>whole part</small></td>');

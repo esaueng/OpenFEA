@@ -84,7 +84,7 @@ const SHOWN_BY_MESHES: ReadonlySet<QualityLine["id"]> = new Set(["mesh", "stress
 
 function settledByMeshes(line: QualityLine): QualityLine {
   if (line.status === "pass" || !SHOWN_BY_MESHES.has(line.id)) return line;
-  return { ...line, status: "pass", detail: "On its own this would be something to check, but finer meshes agree on the stress and the movement. See Finer meshes." };
+  return { ...line, status: "pass", detail: "On its own this would be something to check, but finer meshes agree on the stress and the movement. See Mesh check." };
 }
 
 function finish(lines: QualityLine[]): ResultQuality {
@@ -150,7 +150,7 @@ function meshAffects(summary: ResultSummary): MeshAffects {
     quantity: "stiffness"
   };
   if (isThermalResultSummary(summary)) return {
-    linearElements: "Linear elements hold one heat flux value each, so peak heat flux reads low on a coarse mesh.",
+    linearElements: "Linear elements hold one heat flux value each, so the largest heat flux reads low on a coarse mesh.",
     quadraticElements: "Quadratic elements follow temperature and heat flux gradients well.",
     quantity: "heat flux"
   };
@@ -205,7 +205,7 @@ function equilibriumLine(error: number, thermal: boolean): QualityLine {
     detail: status === "pass"
       ? thermal ? "Heat in equals heat out." : "Reactions balance the applied loads."
       : thermal
-        ? "Heat in and out differ. Check the thermal boundary conditions and run again."
+        ? "Heat in and out differ. Check the temperatures and heat loads and run again."
         : "Reactions do not balance the applied loads. Check that the part is fully supported and run again."
   };
 }
@@ -259,7 +259,7 @@ function timeStepLine(transient: NonNullable<StructuralResultSummary["transient"
   return {
     ...line,
     status: steps >= STEPS_PER_PERIOD.check ? "check" : "concern",
-    detail: `The lowest natural frequency is ${frequency}. Steps longer than ${needed}, a twentieth of one vibration, do not follow the vibration, so peak stress and displacement can be wrong. Use a step of ${needed} or less.`
+    detail: `The lowest natural frequency is ${frequency}. Steps longer than ${needed}, a twentieth of one vibration, do not follow the vibration, so the highest stress and movement can be wrong. Use a step of ${needed} or less.`
   };
 }
 
@@ -281,10 +281,10 @@ function stressLines(stress: NonNullable<SolveRecord["stress"]>): QualityLine[] 
       value: formatPercent(jump),
       status,
       detail: status === "pass"
-        ? "Neighbouring elements agree on the peak stress."
+        ? "Neighbouring elements agree on the highest stress."
         : settles
-          ? "Neighbouring elements disagree on the peak stress, so the mesh is too coarse there to pin it down. Refine around the peak."
-          : "Neighbouring elements disagree on the peak stress. A finer mesh does not settle that here, because the peak sits at a sharp corner or at the edge of a support, where stress grows without limit."
+          ? "Neighbouring elements disagree on the highest stress, so the mesh is too coarse there to pin it down. Refine around the peak."
+          : "Neighbouring elements disagree on the highest stress. A finer mesh does not settle that here, because the peak sits at a sharp corner or at the edge of a support, where stress grows without limit."
     });
   }
   if (stress.energyNormError !== undefined) {
@@ -302,7 +302,7 @@ function stressLines(stress: NonNullable<SolveRecord["stress"]>): QualityLine[] 
 
 function peakLocationLine(stress: NonNullable<SolveRecord["stress"]>, unitSystem: UnitSystem): QualityLine {
   const distance = stress.distanceToSupportMm === undefined ? null : lengthForUnits(stress.distanceToSupportMm, "mm", unitSystem);
-  const label = "Peak stress location";
+  const label = "Place of the highest stress";
   const status = grade(stressJump(stress) ?? 0, LIMITS.stressJump) === "concern" ? "concern" : "check";
   switch (stress.peakSite) {
     case "support_edge":
@@ -435,8 +435,8 @@ function notCompared(summary: ResultSummary): QualityLine {
     ? "Frequencies change with the mesh, usually falling as it is refined. Solve again with a finer mesh and compare before relying on them."
     : isBucklingResultSummary(summary)
       ? "Buckling factors change with the mesh, usually falling as it is refined. Solve again with a finer mesh and compare before relying on them."
-      : `Peak ${isThermalResultSummary(summary) ? "heat flux" : "stress"} changes with the mesh. Solve again with a finer mesh and compare before relying on it.`;
-  return { id: "convergence", label: "Mesh convergence", value: "Not checked", status: "check", detail: consequence };
+      : `${isThermalResultSummary(summary) ? "Largest heat flux" : "Highest stress"} changes with the mesh. Solve again with a finer mesh and compare before relying on it.`;
+  return { id: "convergence", label: "Mesh check", value: "Not checked", status: "check", detail: consequence };
 }
 
 function grade(value: number, [pass, check]: readonly [number, number]): QualityStatus {

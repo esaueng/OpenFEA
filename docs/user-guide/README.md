@@ -3,7 +3,7 @@
 - [Start](#start)
 - [The workspace](#the-workspace)
 - [Choose an analysis](#choose-an-analysis)
-- [Set up a study](#set-up-a-study): [geometry](#geometry), [material](#material), [supports](#supports), [loads](#loads), [connections](#connections), [mesh](#mesh), [solver settings](#solver-settings), [goal](#goal)
+- [Set up a study](#set-up-a-study): [part](#part), [material](#material), [supports](#supports), [loads](#loads), [connections](#connections), [mesh](#mesh), [solver settings](#solver-settings), [goal](#goal)
 - [Run](#run)
 - [Results](#results): [the answer](#the-answer), [how far to trust them](#how-far-to-trust-them), [safety factor](#safety-factor), [runs](#runs), [comparing two of them](#compare-two-runs-or-load-cases)
 - [Reports and exports](#reports-and-exports)
@@ -27,10 +27,10 @@ The start page asks what you want to know about your part.
   stress study.
 - **Samples** opens a part that is already set up. Press **Run simulation** to
   solve it. Each sample says what it teaches.
-- **Open a project file** loads a saved `.openfea.json` file with its geometry
+- **Open a project file** loads a saved `.openfea.json` file with its part
   and results. The results are labeled **From project file**, because a file can
   be changed outside OpenFEA. Run the study again to confirm them. The same goes
-  for the mesh-convergence checks in the file: until you run a check again, it
+  for the mesh checks in the file: until you run a check again, it
   stays an open item. The runs it brings are marked **from file** under **Runs**.
 
 Every project you open or create is a project of its own. Earlier ones stay
@@ -58,7 +58,7 @@ everything in the open study with its value and state. Click a row to open it on
 the right. A row that needs something says what to do, such as "Hold the part",
 and the study above it counts what is missing.
 Clicking a load or support, here or its arrow, mark or label in the view, opens
-its form and marks its faces in the model.
+its form and marks its faces on the part.
 
 What you type is stored when you leave its field or press Enter, and also when
 you go on to something else: another row, another study, a run or a save. What
@@ -168,7 +168,7 @@ The answer strip asks for one thing at a time and has the button that answers it
 
 1. **Is this its real size?** Only for a STEP file you just loaded, with its
    dimensions in the view. **Yes** ends the question, and so does going on with
-   the setup. **No** leads to **Geometry**: export the part again in the right
+   the setup. **No** leads to **Part**: export the part again in the right
    unit and choose **Replace part**. OpenFEA does not scale a STEP file.
 2. **What is it made of?** Four usual materials, or **All materials**. A click
    gives the material to every body that has none. If another study of the part
@@ -215,7 +215,7 @@ result.
 - **Add faces** under **⋯** is for several faces without a key, as on a phone. Each
   next click or tap adds a face or takes it away. **Done** opens the card of them all.
 - **Name this face…** under **⋯** keeps the face, or all picked faces, under a
-  name. The names are listed in [Geometry](#geometry).
+  name. The names are listed in [Part](#part).
 
 Ctrl-click (⌘-click on macOS) adds a face to the picked ones or takes it out.
 Escape or a click on empty space clears them. A drag turns the view, Shift and a
@@ -240,7 +240,7 @@ their names are read out. Enter picks the face and opens its card, Space adds it
 to the picked ones or takes it out, and Escape closes the card and goes back to
 the view.
 
-### Geometry
+### Part
 
 Check first that the part is the right one. Its size leads the panel, in the
 project's unit with the other unit beside it, because a file exported in the
@@ -251,7 +251,9 @@ pointed out.
   dimensions, or open a sample. STL and OBJ files can be viewed and measured but
   not solved, because they hold only the triangles of the surface; export STEP
   from your CAD program instead.
-- A STEP file with open surfaces offers **Fix open surfaces**.
+- A STEP file whose faces have gaps between them is not a closed solid yet.
+  **Close the gaps** joins them here, where that can be done. Compare the shape
+  with the real one afterwards.
 - **Named faces** lists the names you gave. Click one to mark its faces on the
   part; the next support or load you add then acts on them. Rename or delete a
   name beside it. One that a support, load or connection uses cannot be deleted,
@@ -274,7 +276,7 @@ A material and its settings are stored as soon as you choose them.
   labelled user-supplied and unverified.
 - A material that is assigned cannot be deleted; assign another one first.
 - A part with several solid bodies lists them, each with its own material.
-  Hovering a row marks that body in the model. A body without its own material
+  Hovering a row marks that body on the part. A body without its own material
   uses the material of the part. Bodies with different materials stay separate
   volumes, and the safety factor uses the strength of each.
 - Thermal expansion is not set for PLA, PLA+, PETG, CF nylon and the tough and
@@ -832,10 +834,10 @@ In a narrow window **Curve** and **Numbers** take turns.
 **Can it be trusted?** in the panel gives a measured value for each check, and
 opens to what it means and what to do about it: element type and count, badly
 shaped elements, balance of forces or heat, the solver's residual, how much
-neighbouring elements disagree at the stress peak, and finer meshes. Once finer
-meshes agree, the checks that only estimate what the mesh misses count as
-passed. The checks that passed are folded away. The rows for the mesh, finer
-meshes and element shapes lead to their tables. It also compares the largest
+neighbouring elements disagree at the highest stress, and the mesh check. Once
+finer meshes agree, the checks that only estimate what the mesh misses count as
+passed. The checks that passed are folded away. The rows for the mesh check
+and the element shapes lead to their tables. It also compares the largest
 displacement with the size of the part: every solve assumes small displacements,
 so past 5% of the longest side take the numbers as approximate, and past 10% do
 not rely on them. When the solver had to assume something about a load, such as
@@ -925,7 +927,7 @@ run.
 
 ## Reports and exports
 
-- **Download report** in the answer strip, or **PDF report** under **Export**,
+- **Download report** in the answer strip, or **Report (PDF)** under **Export**,
   builds a PDF, usually of three or four pages, on A4 or, in a project with US
   units, on Letter paper.
   - Page one answers: the sentence of the strip in the same words, what you asked
@@ -960,14 +962,14 @@ run.
   - No report is made of an estimate, a preview or a result that no longer
     matches the setup. Run the simulation first. Results from a file and
     benchmarks keep their label under the answer.
-- **Offline HTML** is one file with the solved surface and its values that a
+- **Page to open offline (HTML)** is one file with the solved surface and its values that a
   colleague can open without OpenFEA.
-- **CSV and VTU** hold the raw values of the state you are looking at (one case,
+- **Table of values (CSV)** and **ParaView (VTU)** hold the raw values of the state you are looking at (one case,
   moment or shape), with units, coordinate system and origin. VTU opens in
   ParaView; its displacement vectors are in the unit of the points, so **Warp By
   Vector** with a factor of 1 is the true shape. Values that exist only on the surface are `NaN` inside the part. A
   file that would need more than 128 MB of memory is refused, not shortened.
-- **PNG** is a picture of the view, with its loads, supports and labels. It has
+- **Picture (PNG)** is a picture of the view, with its loads, supports and labels. It has
   the same size whatever the size of your window, as have those of the report.
   While you compare, it has both pictures with their names and the scale.
   Like the figures of a report it shows the result, also while you look at

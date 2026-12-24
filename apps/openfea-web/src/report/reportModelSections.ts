@@ -66,7 +66,7 @@ export function geometryFilesTable(project: Project): ReportTable {
   return {
     headers: ["File", "Format", "Size"],
     rows: files.map((geometry) => [geometry.filename, geometryFormat(geometry.filename), geometryFileSize(geometry.metadata)]),
-    emptyMessage: project.geometryFiles.length ? "Built-in sample model, no CAD file." : "No geometry file recorded."
+    emptyMessage: project.geometryFiles.length ? "Built-in sample, no CAD file." : "No part file recorded."
   };
 }
 
@@ -74,21 +74,21 @@ export function geometryRows(project: Project, displayModel: DisplayModel | null
   const geometry = displayModel?.coreCloudGeometry;
   let source = "No geometry available";
   if (geometry?.kind === "sample_procedural") {
-    source = `Sample model: ${humanize(geometry.sampleId ?? displayModel?.name ?? "procedural")} (procedural)`;
+    source = `Sample: ${humanize(geometry.sampleId ?? displayModel?.name ?? "procedural")} (procedural)`;
   } else if (geometry?.kind === "uploaded_cad") {
     source = `Uploaded CAD: ${geometry.filename ?? displayModel?.nativeCad?.filename ?? displayModel?.name ?? MISSING}`;
   } else if (geometry?.kind === "uploaded_mesh") {
     source = `Uploaded mesh: ${geometry.filename ?? displayModel?.visualMesh?.filename ?? displayModel?.name ?? MISSING}`;
   } else if (geometry?.kind === "structured_block") {
     source = geometry.sampleId
-      ? `Sample model: ${humanize(geometry.sampleId)} (procedural)`
+      ? `Sample: ${humanize(geometry.sampleId)} (procedural)`
       : "Structured block (procedural proxy)";
   } else if (displayModel?.nativeCad) {
     source = `Uploaded CAD: ${displayModel.nativeCad.filename}`;
   } else if (displayModel?.visualMesh) {
     source = `Uploaded mesh: ${displayModel.visualMesh.filename}`;
   } else if (project.geometryFiles[0]?.metadata.source === "sample") {
-    source = `Sample model: ${humanize(String(project.geometryFiles[0].metadata.sampleModel ?? displayModel?.name ?? "procedural"))} (procedural)`;
+    source = `Sample: ${humanize(String(project.geometryFiles[0].metadata.sampleModel ?? displayModel?.name ?? "procedural"))} (procedural)`;
   }
 
   return [
@@ -359,11 +359,11 @@ export function boundaryFigureData(study: Study, png: string | undefined): Repor
   const showsArrows = loads.some((load) => load.type !== "gravity" && LOAD_DEFINITIONS[load.type].controls.includes("direction"));
   const hasPayload = loads.some((load) => load.type === "gravity");
   return {
-    title: physics === "thermal" ? "Thermal boundary conditions on the model" : "Boundary conditions on the model",
+    title: physics === "thermal" ? "Temperatures and heat loads on the part" : "Supports and loads on the part",
     ...(png ? { png } : {}),
     unavailableLabel: "The 3D view did not provide this image.",
     caption: [
-      "Undeformed model.",
+      "Undeformed part.",
       names.length ? `Labels match the ${names.join(" and ")} table${names.length > 1 ? "s" : ""}.` : "",
       showsArrows ? "Arrows show the direction of each load." : "",
       hasPayload ? "Payload masses are marked at the payload body." : ""

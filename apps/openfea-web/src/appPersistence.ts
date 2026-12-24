@@ -41,7 +41,7 @@ export const WORKSPACE_LOG_LIMIT = 100;
 const MAX_IMPORTED_RESULT_NUMBERS = 8_000_000;
 const MAX_IMPORTED_SURFACE_NODES = 500_000;
 const MAX_IMPORTED_SURFACE_TRIANGLES = 1_000_000;
-const IMPORTED_RESULT_DIAGNOSTIC_ID = "imported-result-provenance-unverified";
+export const IMPORTED_RESULT_DIAGNOSTIC_ID = "imported-result-provenance-unverified";
 
 export interface WorkspaceUiSnapshot {
   activeStep: StepId;
@@ -383,8 +383,8 @@ function normalizeImportedResultSummary(summary: ResultSummary): ResultSummary {
         id: IMPORTED_RESULT_DIAGNOSTIC_ID,
         severity: "warning" as const,
         source: "validation" as const,
-        message: "Imported result provenance is unverified. Re-run the study before using it for engineering decisions.",
-        suggestedActions: ["Re-run the study locally"]
+        message: "These results came with a project file. Run the study again to confirm them.",
+        suggestedActions: ["Run the study again"]
       }];
   const normalized = {
     ...summary,

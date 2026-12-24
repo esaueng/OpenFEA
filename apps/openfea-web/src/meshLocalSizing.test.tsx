@@ -241,7 +241,6 @@ describe("Mesh panel local sizing controls", () => {
     expect(html).toMatch(/value="0\.1"[^>]*\/><span[^>]*>in<\/span>/);
     expect(html).toContain('aria-label="Remove local size from +X face"');
     expect(html).toContain("Finer mesh on +X face");
-    expect(html).toContain("Verified on the plate-with-hole Kt benchmark");
   });
 
   test("asks for a face selection when none is picked, and hides for non-STEP models", () => {

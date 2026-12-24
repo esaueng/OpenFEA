@@ -31,10 +31,10 @@ export function isPreviewOnlyGeometry(displayModel: { nativeCad?: unknown; visua
   return Boolean(displayModel.visualMesh) && !displayModel.nativeCad;
 }
 
-export const PREVIEW_ONLY_GEOMETRY_NOTICE = "STL and OBJ files are viewport previews only: OpenFEA cannot build a volume mesh from a triangle mesh, so this model cannot be meshed or solved. Import STEP to simulate.";
+export const PREVIEW_ONLY_GEOMETRY_NOTICE = "An STL or OBJ file can only be looked at here, because it holds triangles and no solid. Upload a STEP file to mesh and run.";
 
 /** Decision 3 outcome (plans/031, option B): STL/OBJ are a declared
- * preview scope, not a deferred feature. The Model step states the limit
+ * preview scope, not a deferred feature. The Part panel states the limit
  * at upload time so no STL user reaches Mesh or Run with a runnable
  * button; the Mesh panel and run gate enforce the same rule. */
 export const STL_PREVIEW_SCOPE_NOTE = "Only STEP (or STP) files can be simulated; STL and OBJ files can only be viewed.";

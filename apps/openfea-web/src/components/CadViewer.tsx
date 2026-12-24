@@ -477,7 +477,7 @@ export function CadViewer(props: CadViewerProps) {
           <div className="viewer-import-card">
             <span className="viewer-import-spinner" aria-hidden="true" />
             <strong>Preparing the 3D view…</strong>
-            <small>Building the scene. The model appears as soon as it is ready.</small>
+            <small>The part appears as soon as it is ready.</small>
           </div>
         </div>
       ) : null}
@@ -487,7 +487,7 @@ export function CadViewer(props: CadViewerProps) {
             <span className="viewer-import-spinner" aria-hidden="true" />
             <strong>Importing model…</strong>
             <span className="viewer-import-filename">{props.importingModelFilename}</span>
-            <small>Reading geometry and preparing the model. Large files may take a while.</small>
+            <small>Reading the file. A large one can take a while.</small>
           </div>
         </div>
       ) : null}

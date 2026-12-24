@@ -19,19 +19,19 @@ interface RunFigureDefinition {
 
 /** The figures a run record can hold, in the order the table shows them. */
 const RUN_FIGURES = {
-  stress: { label: "Peak stress", field: "stress" },
-  displacement: { label: "Peak displacement", field: "displacement" },
+  stress: { label: "Highest stress", field: "stress" },
+  displacement: { label: "Largest displacement", field: "displacement" },
   safety_factor: { label: "Safety factor, yield" },
   resonance: { label: "Worst frequency" },
   frequency: { label: "First frequency" },
   load_factor: { label: "Buckling load factor" },
-  temperature: { label: "Max temperature", field: "temperature", change: "difference" },
-  heat_flux: { label: "Max heat flux", field: "heat_flux" }
+  temperature: { label: "Highest temperature", field: "temperature", change: "difference" },
+  heat_flux: { label: "Largest heat flux", field: "heat_flux" }
 } satisfies Record<string, RunFigureDefinition>;
 
 /** Kept to compare one mesh with another, and not a column of the table of runs. The rest is the part away from corners and support edges. */
 const COMPARED_FIGURES = {
-  coldest: { label: "Min temperature", field: "temperature", change: "difference" },
+  coldest: { label: "Lowest temperature", field: "temperature", change: "difference" },
   plastic_strain: { label: "Permanent strain" },
   rest_plastic_strain: { label: "Permanent strain away from corners and support edges" },
   rest_safety_factor: { label: "Safety factor away from corners and support edges" },

@@ -35,11 +35,11 @@ describe("assessResultFailure", () => {
     expect(assessResultFailure(passing)).toEqual({
       status: "pass",
       title: "Unlikely to yield",
-      message: "Safety factor is 1.8. Peak stress is below the assigned material yield limit."
+      message: "Safety factor is 1.8. The highest stress is below the assigned material yield limit."
     });
     // The highest stress can sit in a stronger body than the one that yields, so the sentence is about the lowest factor.
     expect(assessResultFailure(failing).message).toBe("Safety factor is 0.82. Where it is lowest, the stress exceeds the assigned material yield limit.");
-    expect(assessResultFailure(passing, "ultimate")).toMatchObject({ status: "pass", title: "Below ultimate strength", message: "Safety factor is 1.8. Peak stress is below the assigned material ultimate strength." });
+    expect(assessResultFailure(passing, "ultimate")).toMatchObject({ status: "pass", title: "Below ultimate strength", message: "Safety factor is 1.8. The highest stress is below the assigned material ultimate strength." });
     expect(assessResultFailure(failing, "ultimate")).toMatchObject({ status: "fail", title: "Likely to fail", message: "Safety factor is 0.82. Where it is lowest, the stress exceeds the assigned material ultimate strength." });
     expect(assessResultFailure(passing, "allowable")).toMatchObject({ status: "pass", title: "Within allowable stress" });
     expect(assessResultFailure(failing, "allowable")).toMatchObject({ status: "fail", title: "Exceeds allowable stress", message: "Safety factor is 0.82. Where it is lowest, the stress exceeds the allowable stress." });
@@ -50,6 +50,6 @@ describe("assessResultFailure", () => {
     const verdict = (safetyFactor: number) => assessResultFailure({ safetyFactor, maxStress: 339, maxStressUnits: "MPa", solveRecord }).message;
     expect(verdict(0.579)).toBe("Safety factor is 0.579, lowest in Body 2 (Copper). The stress there exceeds the assigned material yield limit.");
     expect(verdict(1.2)).toBe("Safety factor is 1.2, lowest in Body 2 (Copper). Increase material strength, section size, or reduce load.");
-    expect(verdict(2)).toBe("Safety factor is 2, lowest in Body 2 (Copper). Peak stress is below the assigned material yield limit.");
+    expect(verdict(2)).toBe("Safety factor is 2, lowest in Body 2 (Copper). The highest stress is below the assigned material yield limit.");
   });
 });

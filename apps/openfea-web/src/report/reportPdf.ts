@@ -165,7 +165,7 @@ class PdfReport {
     this.subsection("Loads", loads, { columns: loads.headers.length === 6 ? [0.07, 0.25, 0.12, 0.14, 0.19, 0.23] : [0.08, 0.24, 0.16, 0.22, 0.3] });
     if (!isPictureFirst) this.figure(picture);
     this.section("Part and material", keyValues(geometry));
-    this.subsection("Geometry files", geometryFiles);
+    this.subsection("Part files", geometryFiles);
     this.subsection("Material", materials);
     this.subsection("Manufacturing", manufacturing);
   }

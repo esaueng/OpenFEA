@@ -214,8 +214,8 @@ export const STEP_GEOMETRY_REPAIR_LOST_VOLUME_ERROR_NAME = "StepGeometryRepairLo
 
 /** Per-body identity failures are not open-surface problems; their own action replaces that advice. */
 const ONE_MATERIAL_ACTION = "use one material for the whole model.";
-const FIX_OPEN_SURFACES_ACTION =
-  "Use Fix open surfaces under Geometry, or re-export the part from CAD as a solid body.";
+const CLOSE_THE_GAPS_ACTION =
+  "Use Close the gaps under Part, or export the part again from your CAD program as a solid body.";
 
 /**
  * Extra Emscripten Module options passed to the gmsh-wasm factory on every
@@ -564,7 +564,7 @@ export function stepMeshFailureAfterRepairAttempt(standardError: unknown, repair
   if (!isRepairLostVolumeError(repairError)) return repairError;
   if (!(standardError instanceof Error)) return repairError;
   return new StepGeometryError(
-    `${messageOf(standardError)} Automatic geometry repair was also tried, but it could not re-close the model's faces within the bounded 0.05 mm sew tolerance and was discarded. ${FIX_OPEN_SURFACES_ACTION}`
+    `${messageOf(standardError)} Automatic geometry repair was also tried, but it could not re-close the model's faces within the bounded 0.05 mm sew tolerance and was discarded. ${CLOSE_THE_GAPS_ACTION}`
   );
 }
 
@@ -583,7 +583,7 @@ export function stepGeometryNoRepairedVolumeError(originalVolumeCount: number, t
  * Gmsh's 3D boundary recovery reports self-intersecting surface meshes with
  * TetGen's raw "PLC Error: A segment and a facet intersect at point" wording,
  * which gives the user nothing actionable. Translate that failure class into
- * an honest geometry diagnosis. The "Fix open surfaces" action is deliberately
+ * an honest geometry diagnosis. The "Close the gaps" action is deliberately
  * not appended: the shell is closed — its faces cross each other — so sewing
  * advice would be wrong.
  */
@@ -600,8 +600,8 @@ export function diagnoseStepMeshFailure(error: Error): Error {
 
 function withStepGeometryAction(error: Error): Error {
   if (error.name !== "StepGeometryError" && !isRepairLostVolumeError(error)) return error;
-  if (error.message.includes("Fix open surfaces") || error.message.includes(ONE_MATERIAL_ACTION)) return error;
-  return new StepGeometryError(`${error.message} ${FIX_OPEN_SURFACES_ACTION}`);
+  if (error.message.includes("Close the gaps") || error.message.includes(ONE_MATERIAL_ACTION)) return error;
+  return new StepGeometryError(`${error.message} ${CLOSE_THE_GAPS_ACTION}`);
 }
 
 async function meshStepWithAlgorithmFallback(
@@ -629,7 +629,7 @@ async function meshStepWithAlgorithmFallback(
   if (repaired.best !== undefined) return repaired.best;
   throw new StepGeometryError(
     "STEP geometry has open or invalid surfaces, and automatic healing could not create a closed solid. " +
-      `${FIX_OPEN_SURFACES_ACTION} ` +
+      `${CLOSE_THE_GAPS_ACTION} ` +
       `(Original Delaunay: ${messageOf(original.delaunayError)}; original Frontal: ${messageOf(original.frontalError)}; ` +
       `healed Delaunay: ${messageOf(repaired.delaunayError)}; healed Frontal: ${messageOf(repaired.frontalError)})`
   );
@@ -1189,7 +1189,7 @@ async function inspectStepGeometrySession(
         surfaceMeshValid,
         repairable: false,
         issue: "no_solid_volume",
-        message: "The STEP file contains an open surface shell instead of a closed solid volume."
+        message: "The part has gaps between its faces, so it is not a closed solid yet."
       }, ...(surfacePreview ? { surfacePreview } : {}) };
     }
     if (hasDegenerateVolumes(gmsh)) {
@@ -1215,7 +1215,7 @@ async function inspectStepGeometrySession(
         surfaceMeshValid,
         repairable: false,
         issue: "orphan_surfaces",
-        message: `The STEP file contains ${orphanSurfaceCount.toLocaleString()} open surface ${orphanSurfaceCount === 1 ? "sheet" : "sheets"} that do not belong to a solid volume.`
+        message: `The STEP file has ${orphanSurfaceCount.toLocaleString()} open ${orphanSurfaceCount === 1 ? "surface that belongs" : "surfaces that belong"} to no solid body.`
       }, ...(surfacePreview ? { surfacePreview } : {}) };
     }
     return { inspection: {
@@ -1390,7 +1390,7 @@ function repairImportedStepGeometry(
 
   let cappedSurfaceCount = 0;
   // Surface filling invents geometry, so it is never part of the automatic
-  // meshing fallback. It is reserved for the explicit Fix model action, whose
+  // meshing fallback. It is reserved for the explicit "Close the gaps" action, whose
   // UI warns that the repaired shape must be reviewed and resets setup tied to
   // the old face ids.
   if (allowSurfacePatches && entityTags(gmsh, 3).length === 0) {

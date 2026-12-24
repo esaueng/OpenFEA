@@ -100,14 +100,14 @@ describe("the table", () => {
 
   test("compares every run with the one before it, newest first", () => {
     const { columns, rows } = runHistoryTable(history, study.id);
-    expect(columns.map(({ label, units }) => `${label} ${units}`.trim())).toEqual(["Peak stress MPa", "Peak displacement mm", "Safety factor, yield"]);
+    expect(columns.map(({ label, units }) => `${label} ${units}`.trim())).toEqual(["Highest stress MPa", "Largest displacement mm", "Safety factor, yield"]);
     expect(rows.map((row) => [row.runId, row.cells[0], row.setupChanges?.length ?? null])).toEqual([
       ["run-3", { value: "82", change: "same" }, 0],
       ["run-2", { value: "82", change: "−18%" }, 1],
       ["run-1", { value: "100", change: null }, null]
     ]);
     expect(rows[1]!.cells[2]!.change).toBe("+22%");
-    expect(rows[1]!.setupChanges![0]).toMatch(/^Geometry: .+ → thicker\.step$/);
+    expect(rows[1]!.setupChanges![0]).toMatch(/^Part: .+ → thicker\.step$/);
   });
 
   test("shows figures in the project's units with the same relative change", () => {
@@ -147,7 +147,7 @@ describe("the table", () => {
   test("takes the judged figures where they are known, with the change that their comparison gives", () => {
     const judged = (stress: number, stressChange?: string | null, strength = "yield") => ({ strength, ...(stressChange === undefined ? {} : { changes: { stress: stressChange, displacement: "+100%" } }), figures: [{ id: "stress", value: stress, units: "MPa" }, { id: "displacement", value: 0.02, units: "mm" }] });
     const { columns, rows } = runHistoryTable(history, study.id, new Map([["run-3", judged(30, "−25%")], ["run-2", judged(40)]]));
-    expect(columns.map(({ label }) => label)).toEqual(["Peak stress, judged", "Peak displacement"]);
+    expect(columns.map(({ label }) => label)).toEqual(["Highest stress, judged", "Largest displacement"]);
     expect(rows.map(({ cells }) => cells[0])).toEqual([
       { value: "30", change: "−25%" },
       { value: "40", change: null },

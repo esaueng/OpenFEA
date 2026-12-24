@@ -255,7 +255,7 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
     }
     const fuseBodyGroups = structuralBodies.stepFuseBodyGroups(meshedStudy, registry);
     if (localSizingPlan?.preflight.status === "block") {
-      throw new MeshLocalSizingPreflightError(localSizingPlan.preflight.message ?? "Local sizing exceeds the browser solver DOF limit.");
+      throw new MeshLocalSizingPreflightError(localSizingPlan.preflight.message ?? "The local sizes need more nodes than can be solved here.");
     }
     if (localSizingPlan?.preflight.message) localSizingNotes.push(localSizingPlan.preflight.message);
     if (sizing.size > THIN_WALL_NOTE_RATIO * stepPlan.part.thinnestSection) {
@@ -304,8 +304,8 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
     if (stepResult.geometryRepair) {
       const { profile, toleranceMm } = stepResult.geometryRepair;
       geometryRepairNote = profile === "quality"
-        ? `Tiny or sliver STEP features were automatically healed before meshing (repair tolerance ${formatMeshSizeMm(toleranceMm)} mm); the original quality floor remained enforced. Review the repaired geometry before relying on results.`
-        : `Open or invalid STEP boundaries were automatically sewn before meshing (repair tolerance ${formatMeshSizeMm(toleranceMm)} mm). Review the repaired geometry before relying on results.`;
+        ? `Tiny edges and narrow faces were joined to their neighbours before meshing, within ${formatMeshSizeMm(toleranceMm)} mm. Check the shape before you rely on the results.`
+        : `Small gaps between the faces were closed before meshing, within ${formatMeshSizeMm(toleranceMm)} mm. Check the shape before you rely on the results.`;
     }
     if (stepResult.budgetCoarsening) {
       budgetNote = formatBudgetCoarseningNote(stepResult.budgetCoarsening, { elementOrder, localSizes: Boolean(localSizingPlan?.targets.length) });
@@ -378,7 +378,7 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
         summary
       }
     },
-    message: `Mesh generated in browser (gmsh-wasm): ${nodes.toLocaleString()} nodes, ${elements.toLocaleString()} ${elementType} elements.`
+    message: `Meshed with ${nodes.toLocaleString()} nodes and ${elements.toLocaleString()} elements.`
   };
 }
 
@@ -396,19 +396,19 @@ export function actualElementOrderForArtifact(artifact: Pick<CoreVolumeMeshArtif
 
 export function formatElevationNote(result: Pick<import("../workers/meshProtocol").MeshWorkerResults["meshGeoScript"], "elevation" | "straightenedEdgeCount">): string | undefined {
   if (result.elevation === "partly_straight") {
-    return `Curving the element edges turned some elements inside out on this geometry, so ${(result.straightenedEdgeCount ?? 0).toLocaleString()} edges were kept straight (slightly less accurate there).`;
+    return `${(result.straightenedEdgeCount ?? 0).toLocaleString()} element edges on curved faces were kept straight, which is slightly less accurate there.`;
   }
   if (result.elevation === "straight_edge") {
-    return "Curving the element edges turned elements inside out on this geometry, so every edge was kept straight (slightly less accurate on curved boundaries).";
+    return "All element edges were kept straight, which is slightly less accurate on curved faces.";
   }
   return undefined;
 }
 
 export function formatBudgetCoarseningNote(coarsening: MeshBudgetCoarsening, mesh: { elementOrder: 1 | 2; localSizes: boolean }): string {
-  const dofs = (nodes: number) => (nodes * 3).toLocaleString("en-US");
-  const quadratic = mesh.elementOrder === 2 ? " Elements stay quadratic (Tet10)." : "";
+  const count = (nodes: number) => nodes.toLocaleString("en-US");
+  const quadratic = mesh.elementOrder === 2 ? " The elements stay quadratic." : "";
   const local = mesh.localSizes ? ` Local sizes were increased by the same factor (${coarsening.sizeFactor.toFixed(2)}).` : "";
-  return `A mesh at ${formatMeshSizeMm(coarsening.requestedMeshSizeMm)} mm would need about ${dofs(coarsening.requestedNodeCount)} DOF, above the ${dofs(coarsening.maxNodeCount)} DOF limit, so the element size was increased to ${formatMeshSizeMm(coarsening.usedMeshSizeMm)} mm.${local}${quadratic}`;
+  return `A mesh at ${formatMeshSizeMm(coarsening.requestedMeshSizeMm)} mm would need about ${count(coarsening.requestedNodeCount)} nodes, more than the ${count(coarsening.maxNodeCount)} that can be solved here, so the elements were made ${formatMeshSizeMm(coarsening.usedMeshSizeMm)} mm large.${local}${quadratic}`;
 }
 
 /** Above this size-to-wall ratio a wall gets a single, stretched layer of elements. */

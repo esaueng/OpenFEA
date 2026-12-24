@@ -13,7 +13,7 @@ export function visibleSteps(study: Study, bodyCount: number): StepId[] {
 export function stepLabel(step: StepId, study: Pick<Study, "type">): string {
   const { terms } = STUDY_TYPES[study.type];
   const labels: Record<StepId, string> = {
-    model: "Geometry", material: "Material", supports: terms.supportsTitle, loads: terms.loadsTitle, connections: "Connections", mesh: "Mesh", run: "Solver settings", goal: "Goal", results: "Results"
+    model: "Part", material: "Material", supports: terms.supportsTitle, loads: terms.loadsTitle, connections: "Connections", mesh: "Mesh", run: "Solver settings", goal: "Goal", results: "Results"
   };
   return labels[step];
 }

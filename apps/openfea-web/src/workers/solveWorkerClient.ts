@@ -82,7 +82,7 @@ export function startLocalSolve(
   try {
     worker = getSolveWorker();
   } catch (error) {
-    return rejectedSolveHandle(workerClientError(error, "Could not start the solve worker."));
+    return rejectedSolveHandle(workerClientError(error, "The solver could not start. Reload the page and try again."));
   }
   const completion = new Promise<LocalSolveCompletion>((resolve, reject) => {
     pendingSolves.set(id, { id, worker, resolve, reject, onProgress, onVariantComplete });
@@ -91,7 +91,7 @@ export function startLocalSolve(
   try {
     worker.postMessage(request);
   } catch (error) {
-    rejectPending(id, workerClientError(error, "Could not send work to the solve worker."));
+    rejectPending(id, workerClientError(error, "The solver could not start. Reload the page and try again."));
   }
 
   return {
@@ -218,7 +218,7 @@ function handleSolveWorkerMessage(worker: Worker, event: MessageEvent<SolveWorke
 function handleSolveWorkerError(worker: Worker, event: ErrorEvent): void {
   if (worker !== workerInstance && !retiringWorkers.has(worker)) return;
   reportFailureDiagnostic("error_worker");
-  terminateSolveWorker(worker, new LocalSolveError(event.message || "Solve worker failed."));
+  terminateSolveWorker(worker, new LocalSolveError(event.message || "The solver stopped. Run it again."));
 }
 
 function terminateSolveWorker(worker: Worker, error: Error): void {

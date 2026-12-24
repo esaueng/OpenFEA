@@ -77,7 +77,7 @@ export function createRunController(runtime: WorkspaceRuntime, services: RunServ
     // Solver eligibility reads the display dimensions, which the viewer
     // measures after its first frame.
     if (!displayModel.dimensions) {
-      const message = "The 3D view has not finished measuring the model yet. Wait for the model to appear in the viewer, then run again.";
+      const message = "The part is still being measured. Wait until it appears, then run again.";
       store.update((current) => withMessage(patchSlice(current, "run", { failure: { studyId: study.id, message } }), message));
       return;
     }

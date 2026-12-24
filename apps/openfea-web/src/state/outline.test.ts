@@ -29,7 +29,7 @@ describe("the outline", () => {
   test("lists the geometry and what the open study holds, with values and what is complete", async () => {
     const { rows } = await outlined();
     expect(shape(rows())).toEqual([
-      [1, "Geometry", "Bracket sample", "done"],
+      [1, "Part", "Bracket sample", "done"],
       [1, "Static stress", undefined, "none"],
       [2, "Material", "Aluminum 6061", "done"],
       [2, "Supports", undefined, "done"],

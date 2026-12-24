@@ -86,7 +86,7 @@ describe("the Results panel of the other analyses", () => {
     const { answer, text } = panelOf({ run: "yield20000", goal: { maxDisplacementMm: 2 }, study: yielding });
     expect(answer.word).toBe("No");
     expect(text).toContain("Run details");
-    expect(text).not.toMatch(/ Figures |Max displacement|3,510|15,072/);
+    expect(text).not.toMatch(/ Figures |Largest displacement|3,510|15,072/);
   });
 
   test("a part that fails before its goal says why in whole sentences, and the goal is missed", () => {
@@ -111,8 +111,8 @@ describe("the Results panel of the other analyses", () => {
     const { answer, text } = panelOf({ run: "dynamic5", goal: { safetyFactor: 12 }, change: (summary) => { Object.assign(summary.transient, { peakReactionForce: 17.5 }); summary.solveRecord.stress.regions.rest.timeSeconds = 0.018; } });
     expect(answer.goals[0]).toMatchObject({ found: "10.33", place: { region: "rest" } });
     expect(text).toMatch(/Safety factor, at least 12 Away from sharp corners and the edges of supports, at 0\.018 s Show where 10\.33 Missed/);
-    expect(text).toContain("Peak stress over time, everywhere 8.106 MPa");
-    expect(text).toMatch(/Min safety factor over time \([^)]*\), everywhere 8\.018/);
+    expect(text).toContain("Highest stress over time, everywhere 8.106 MPa");
+    expect(text).toMatch(/Lowest safety factor over time \([^)]*\), everywhere 8\.018/);
     // One limit, one number: the one the answer has.
     expect(text).toContain("Load multiplier to the limit 10.33×");
     expect(text).toContain("reaches the material yield limit away from sharp corners and the edges of supports.");

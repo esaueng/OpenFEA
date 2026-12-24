@@ -216,7 +216,7 @@ describe("renderReportPdf", () => {
     const data = fixtureReport();
     data.loads = { headers: ["Label", "Load", "Magnitude", "Direction", "Target", "Load case"], rows: [["L1", "Force (total over the face)", "13,488.5 lbf", "Global -Z, into the face", "Free end", name]] };
     data.meshConvergence = {
-      headers: ["Load case", "Mesh", "Elements", "DOFs", "Max displacement", "Peak von Mises stress", "Stress away from the sharp corner", "Status"],
+      headers: ["Load case", "Mesh", "Elements", "DOFs", "Largest displacement", "Highest von Mises stress", "Stress away from the sharp corner", "Status"],
       groups: [1],
       rows: [[name, "Medium", "120,613", "20,988", "0.0009755 in", "6.757 ksi", "3.922 ksi", "Solved"]]
     };
@@ -395,8 +395,8 @@ function pngFixture(width: number, height: number): string {
 function fixtureReport(): ReportData {
   const rows = [
     { label: "Result source", value: "OpenFEA Core Local (in-browser)" },
-    { label: "Max stress", value: "142 MPa" },
-    { label: "Max displacement", value: "0.184 mm" }
+    { label: "Highest stress", value: "142 MPa" },
+    { label: "Largest displacement", value: "0.184 mm" }
   ];
   return {
     pageFormat: "a4",
@@ -413,22 +413,22 @@ function fixtureReport(): ReportData {
     computed: "42,381 nodes · 26,944 elements · quadratic tetrahedra (Tet10) · OpenFEA Core Local (in-browser), version 0.2.0 · computed on 2026-07-10 11:58",
     cases: null,
     keyResults: [
-      { label: "Max stress", value: "142 MPa" },
-      { label: "Max displacement", value: "0.184 mm" },
-      { label: "Min safety factor over time (yield, von Mises)", value: "1.8" },
+      { label: "Highest stress", value: "142 MPa" },
+      { label: "Largest displacement", value: "0.184 mm" },
+      { label: "Lowest safety factor over time (yield, von Mises)", value: "1.8" },
       { label: "Reaction force", value: "500 N" }
     ],
-    geometry: [{ label: "Source", value: "Sample model: Cantilever (procedural)" }],
+    geometry: [{ label: "Source", value: "Sample: Cantilever (procedural)" }],
     geometryFiles: { headers: ["File", "Format", "Size"], rows: [["cantilever.step", "STEP", "12.0 KB"]] },
     materials: { headers: ["Material / target", "Young's modulus", "Poisson ratio", "Density", "Yield strength"], rows: [["Aluminum 6061 / Body", "68,900 MPa", "0.33", "2,700 kg/m^3", "276 MPa"]] },
     manufacturing: { headers: ["Material / target", "Process", "Process settings"], rows: [["Aluminum 6061 / Body", "CNC machining", "Solid stock · Isotropic"]] },
     supports: { headers: ["Label", "Support", "Target"], rows: [["FS 1", "Fixed support (X, Y, Z)", "Fixed end"]] },
     loads: { headers: ["Label", "Load", "Magnitude", "Direction", "Target"], rows: [["L1", "Force (total over the face)", "500 N", "Global -Z", "Free end"]] },
     boundaryFigure: {
-      title: "Boundary conditions on model",
+      title: "Supports and loads on the part",
       png: ONE_PIXEL_PNG,
       unavailableLabel: "The 3D view did not provide this image.",
-      caption: "Undeformed model. Labels match the Supports and Loads tables. Arrows show the direction of each load."
+      caption: "Undeformed part. Labels match the Supports and Loads tables. Arrows show the direction of each load."
     },
     mesh: [{ label: "Nodes", value: "42,381" }, { label: "Elements", value: "26,944" }, { label: "Element type", value: "Tet10" }],
     meshConvergence: null,

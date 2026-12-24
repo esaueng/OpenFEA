@@ -91,7 +91,7 @@ function geometryRow({ displayModel, bodyIds, geometryProblems = [], project }: 
   return {
     id: "geometry",
     level: 1,
-    label: "Geometry",
+    label: "Part",
     detail: present ? [name, bodies].filter(Boolean).join(" · ") : undefined,
     ...(present ? problemStatus(geometryProblems, "done") : { status: "todo", note: "Add a part." }),
     target: { kind: "step", step: "model" }
@@ -107,7 +107,7 @@ function studyRow({ activeStudyId, movements, results, running, meshing, answers
     if (session?.outdatedBy) return ["outdated", "Results outdated"];
     const answer = answers.get(study.id);
     const said = goalState(answer);
-    if (session && answer && said) return [said.status, `${goalDecides(answer) ? `Goal ${said.note.toLowerCase()}` : `Answer: ${answer.word.toLowerCase()}`}${resultsCameWithFile(session) ? ", from file" : ""}`];
+    if (session && answer && said) return [said.status, `${goalDecides(answer) ? `Goal ${said.note.toLowerCase()}` : `Answer: ${answer.word.toLowerCase()}`}`];
     if (session) return ["current", resultsCameWithFile(session) ? "Results from file" : "Results current"];
     return ["none", study.id === activeStudyId || movements?.has(study.id) ? "Ready to run" : "Not run yet"];
   })();
@@ -206,7 +206,7 @@ function resultsRow({ results, running, runFailure, answers, isComparing }: Outl
   const answer = answers.get(study.id);
   const goal = goalState(answer);
   const isFromFile = resultsCameWithFile(session);
-  if (answer && goal) return section(study, "results", { status: goal.status, note: answer.sentence }, `${answer.word}${isFromFile ? ", from file" : ""}`);
+  if (answer && goal) return section(study, "results", { status: goal.status, note: answer.sentence }, answer.word);
   return section(study, "results", { status: "current" }, isFromFile ? "From file" : "Current");
 }
 

@@ -139,7 +139,7 @@ function removeLoad() {
 describe("opening the workspace", () => {
   test("a sample opens on its geometry with the outline beside the viewer", async () => {
     await openSample();
-    expect(openItem()).toBe("Geometry");
+    expect(openItem()).toBe("Part");
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("OpenFEA: Bracket Demo");
     expect(within(screen.getByRole("banner")).getByRole("button", { name: "Back to start page" }).textContent).toContain("Beta");
   });
@@ -861,7 +861,7 @@ describe("what is typed in a form", () => {
     const notice = await screen.findByText("Results are ready");
     expect(field("Force").value).toBe("2500");
     expect(openItem()).toBe("L1");
-    expect(statusBar()).toContain("Results are ready. Go to Results to see the finished run.");
+    expect(statusBar()).toContain("Results ready. Go to Results to see the finished run.");
     expect(notice.parentElement!.textContent).toBe("Results are ready. You were typing, so they were not opened over your work.");
     fireEvent.click(within(notice.closest<HTMLElement>(".workspace-notice")!).getByRole("button", { name: "Go to Results" }));
     expect(openItem()).toBe("Results");
@@ -962,12 +962,12 @@ describe("a finished run", () => {
   test("a part being built is not lost to a finished run", async () => {
     await openSample();
     await startRun();
-    goTo("Geometry");
+    goTo("Part");
     const lengths = () => within(screen.getByText("Build a simple part").closest("details")!).getAllByRole<HTMLInputElement>("textbox");
     fireEvent.change(lengths()[0]!, { target: { value: "77" } });
     await complete();
     expect(await screen.findByText("Results are ready")).toBeTruthy();
-    expect(openItem()).toBe("Geometry");
+    expect(openItem()).toBe("Part");
     expect(lengths()[0]!.value).toBe("77");
   });
 });

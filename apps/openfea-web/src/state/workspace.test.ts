@@ -866,8 +866,8 @@ describe("a project file", () => {
     const runRecord = createRunRecord({ runId: "run-elsewhere", ...sample, study: sample.project.studies[0]!, bundle: elsewhere })!;
     const file = buildLocalProjectFile(withRunRecord(sample.project, runRecord), sample.displayModel, undefined, elsewhere);
     await workspace.projects.openFile(new File([JSON.stringify(file)], "shared.json"));
-    expect(studyNote(workspace)).toBe("Goal probably met, from file");
-    expect(resultsRow(workspace)).toMatchObject({ status: "probable", detail: "Probably, from file" });
+    expect(studyNote(workspace)).toBe("Goal probably met");
+    expect(resultsRow(workspace)).toMatchObject({ status: "probable", detail: "Probably" });
     await workspace.persistence.flush();
     const { workspace: reloaded, solver } = await reload();
     expect(studyNote(reloaded)).toBe("Results from file");
@@ -922,7 +922,7 @@ describe("replacing the model", () => {
     expect(uploadModel).not.toHaveBeenCalled();
     expect(workspace.store.getState().imports.pendingReplacement?.losses.length).toBeGreaterThan(0);
     workspace.projects.cancelPending();
-    expect(logOf(workspace)[0]).toBe("Kept the current model.");
+    expect(logOf(workspace)[0]).toBe("Kept the part.");
     workspace.projects.uploadModel(upload());
     workspace.projects.confirmPending();
     await vi.waitFor(() => expect(project(workspace).name).toBe("Replaced"));

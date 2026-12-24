@@ -79,7 +79,7 @@ const STRUCTURAL_TERMS: StudyTerms = {
   askLoad: { question: "What pushes or pulls on it? Click that face.", hint: "Add a force or a pressure. More can follow.", task: "Add a load" }
 };
 const THERMAL_TERMS: StudyTerms = {
-  support: "thermal boundary", supports: "thermal boundaries", load: "heat load", loads: "heat loads", supportsTitle: "Temperatures", loadsTitle: "Heat loads",
+  support: "temperature", supports: "temperatures", load: "heat load", loads: "heat loads", supportsTitle: "Temperatures", loadsTitle: "Heat loads",
   askSupport: { question: "Where does the heat go out? Click that face.", hint: "A face that is kept at a temperature, or that air or water cools.", task: "Add a temperature" },
   askLoad: { question: "Where does the heat go in? Click that face.", hint: "Such as a heater or a chip. A second, different temperature also makes heat flow.", task: "Add a heat load" }
 };

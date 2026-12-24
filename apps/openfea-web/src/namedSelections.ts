@@ -122,7 +122,7 @@ export function createNamedFaceSelection(study: Pick<Study, "namedSelections">, 
   if (nameError) return { ok: false, error: nameError };
   if (!faces.length) return { ok: false, error: "Select at least one face first." };
   if (faces.some((face) => face.faceId.startsWith(PICKED_PLACEHOLDER_FACE_PREFIX))) {
-    return { ok: false, error: "A face was picked before the model's faces finished loading. Pick it again, then save the selection." };
+    return { ok: false, error: "A face was picked before the faces of the part were loaded. Pick it again, then save the selection." };
   }
   const selectionId = id.startsWith(NAMED_SELECTION_ID_PREFIX) ? id : `${NAMED_SELECTION_ID_PREFIX}${id}`;
   if (study.namedSelections.some((selection) => selection.id === selectionId)) return { ok: false, error: "That named selection already exists." };

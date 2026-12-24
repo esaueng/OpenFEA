@@ -20,7 +20,7 @@ describe("the setup another analysis has no use for", () => {
 
   test("everything between structural and thermal, in the words of the study it stays in", () => {
     expect(notCopied(study("static_stress", { constraints: 2, loads: 1 }), "steady_state_thermal")).toBe("supports and loads");
-    expect(notCopied(study("steady_state_thermal", { constraints: 1 }), "static_stress")).toBe("thermal boundaries");
+    expect(notCopied(study("steady_state_thermal", { constraints: 1 }), "static_stress")).toBe("temperatures");
   });
 
   test("a load the other analysis cannot take, even within one physics", () => {

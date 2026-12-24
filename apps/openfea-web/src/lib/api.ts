@@ -14,6 +14,7 @@ import { coreMeshStatisticsForStudy, structuredBlockGrid, geometrySourceForStudy
 import { CONVERGENCE_PRESETS, runStaticMeshConvergence, type ConvergenceProbe, type ConvergenceSetup } from "../meshConvergence";
 import { meshSettingsWithoutMesh } from "../meshLocalSizing";
 import { SUPPORTED_GEOMETRY_FORMAT_LABEL, isSupportedGeometryExtension } from "../geometryFormats";
+import { RESULTS_READY } from "../state/statusText";
 import {
   meshSummaryForPreset,
   bracketDescriptorForMesh
@@ -277,7 +278,7 @@ async function uploadModelWithGeometry(
   const stepGeometry = knownStepGeometry ?? await inspectStepGeometryForUpload(file.name, contentBase64);
   assertCurrentModelMutation(mutationOptions);
   if (stepGeometry?.status === "invalid") {
-    throw new Error(stepGeometry.message ?? "The STEP file contains invalid geometry.");
+    throw new Error(stepGeometry.message ?? "The STEP file holds no valid solid body.");
   }
   void projectId;
   if (!currentProject) throw new Error("Could not upload model without an open project.");
@@ -304,9 +305,9 @@ export async function repairUploadedStepModel(
 ): Promise<SampleProjectResponse> {
   assertCurrentModelMutation(mutationOptions);
   const embeddedModel = embeddedStepModel(currentProject);
-  if (!embeddedModel) throw new Error("The uploaded STEP bytes are unavailable. Re-upload the model before repairing it.");
+  if (!embeddedModel) throw new Error("The STEP file is not in this project any more. Upload the part again, then close its gaps.");
   if (import.meta.env.VITE_WASM_MESHING === "0" || typeof Worker === "undefined") {
-    throw new Error("STEP repair is unavailable in this browser build.");
+    throw new Error("This browser cannot close the gaps. Export the part again from your CAD program as a solid body.");
   }
   const client = await import("../workers/meshWorkerClient");
   const repaired = await client.repairStepFileInWorker({
@@ -322,11 +323,11 @@ export async function repairUploadedStepModel(
     status: "repaired",
     inspection: repaired.inspection,
     repair: repaired.repair,
-    message: "Open surfaces were healed into a closed solid. Review the repaired shape before simulation."
+    message: "The gaps of this part were closed here. Compare its shape with the real one before you rely on the results."
   }, mutationOptions);
   return {
     ...response,
-    message: `Open surfaces fixed (${repaired.repair.method === "heal_and_cap" ? `${repaired.repair.cappedSurfaceCount} boundary patch${repaired.repair.cappedSurfaceCount === 1 ? "" : "es"} added` : "faces sewn"}). Material, supports, loads, mesh, and prior runs were reset because repaired face IDs can change.`
+    message: `The gaps are closed${repaired.repair.method === "heal_and_cap" ? `, with ${repaired.repair.cappedSurfaceCount} new face${repaired.repair.cappedSurfaceCount === 1 ? "" : "s"}` : ""}. Material, supports, loads, the mesh and earlier runs were taken off, because the faces can have changed.`
   };
 }
 
@@ -334,7 +335,7 @@ async function inspectStepGeometryForUpload(filename: string, contentBase64: str
   const extension = filename.trim().split(".").pop()?.toLowerCase();
   if (extension !== "step" && extension !== "stp") return undefined;
   if (import.meta.env.VITE_WASM_MESHING === "0" || typeof Worker === "undefined") {
-    return { status: "unchecked", message: "STEP topology could not be checked in this browser build." };
+    return { status: "unchecked", message: "This browser cannot check whether the part is a closed solid." };
   }
   try {
     const cached = peekStepSurfacePreview(contentBase64);
@@ -345,7 +346,7 @@ async function inspectStepGeometryForUpload(filename: string, contentBase64: str
   } catch (error) {
     return {
       status: "unchecked",
-      message: `STEP topology check was unavailable: ${messageFromUnknownError(error) || "unknown error"}`
+      message: `Whether the part is a closed solid could not be checked: ${messageFromUnknownError(error) || "unknown error"}`
     };
   }
 }
@@ -379,9 +380,9 @@ function attachStepGeometryMetadata(project: Project, filename: string, stepGeom
 }
 
 function stepGeometryUploadNotice(stepGeometry: StepGeometryMetadata | undefined): string {
-  if (stepGeometry?.status === "repairable") return "Open STEP surfaces were detected. Use Fix model before simulation.";
-  if (stepGeometry?.status === "unrepairable") return "Open STEP surfaces were detected, but automatic repair could not create a safe solid.";
-  if (stepGeometry?.status === "invalid") return stepGeometry.message ?? "The STEP topology is invalid.";
+  if (stepGeometry?.status === "repairable") return "It has gaps between its faces. Close the gaps before you run.";
+  if (stepGeometry?.status === "unrepairable") return "It has gaps between its faces that cannot be closed here. Export it again from your CAD program as a solid body.";
+  if (stepGeometry?.status === "invalid") return stepGeometry.message ?? "The STEP file holds no valid solid body.";
   return "";
 }
 
@@ -462,7 +463,7 @@ export async function generateMesh(studyId: string, preset: MeshQuality, current
           }
         }
       },
-      message: `Mesh generated in browser (structured grid): ${nodes.toLocaleString()} nodes, ${elements.toLocaleString()} Tet10 elements.`
+      message: `Meshed with ${nodes.toLocaleString()} nodes and ${elements.toLocaleString()} elements.`
     };
   }
   // In-browser gmsh-wasm meshing (production default since A-M4). Returns
@@ -495,7 +496,7 @@ export async function generateMesh(studyId: string, preset: MeshQuality, current
   }
   if (!options.allowEstimateFallback && !currentStudy) throw new Error("Could not generate mesh without an open study.");
   if (!options.allowEstimateFallback) {
-    throw new Error("In-browser meshing is unavailable for this geometry (opt-out build or preview-only format).");
+    throw new Error("This part cannot be meshed here. Upload it as a STEP file.");
   }
   const localFallback = () => {
     if (!currentStudy) throw new Error("Could not generate mesh without an open study.");
@@ -528,7 +529,7 @@ export async function runMeshConvergence(
   displayModel: DisplayModel,
   options: RunMeshConvergenceOptions
 ): Promise<MeshConvergenceRecord> {
-  if (currentStudy.type !== "static_stress") throw new Error("Mesh convergence is available for static load cases only.");
+  if (currentStudy.type !== "static_stress") throw new Error("The mesh check with three meshes is for static stress only.");
   const { project } = options;
   return runStaticMeshConvergence({
     project,
@@ -544,7 +545,7 @@ export async function runMeshConvergence(
     prepareMesh: async (preset, isolatedStudy) => {
       // Convergence meshing is the only meshing allowed while the ladder runs,
       // so the global mesher cancel stops exactly this rung's mesh.
-      const stopMeshing = () => cancelWasmMeshing("Mesh-convergence study cancelled.");
+      const stopMeshing = () => cancelWasmMeshing("The mesh check was stopped.");
       options.signal?.addEventListener("abort", stopMeshing, { once: true });
       const generated = await generateMesh(
         isolatedStudy.id,
@@ -616,7 +617,7 @@ export async function getResults(runId: string, expectedOwner?: ResultsResponse[
   // Historical cloud runs (pre-B4a autosaves): the client cloud path is gone,
   // so never fetch the dead endpoints — fail with an honest explanation.
   if (runId.startsWith(HISTORICAL_CLOUD_RUN_ID_PREFIX)) throw new Error(HISTORICAL_CLOUD_RUN_MESSAGE);
-  throw new Error("Results for this run are not available in browser storage. Re-run the simulation locally.");
+  throw new Error("The results of this run are not in this browser any more. Run the simulation again.");
 }
 
 async function restoreLocalRunResults(runId: string, expectedOwner?: ResultsResponse["owner"]): Promise<ResultsResponse> {
@@ -626,7 +627,7 @@ async function restoreLocalRunResults(runId: string, expectedOwner?: ResultsResp
   } catch (error) {
     throw new Error(`Local results for this run could not be restored: ${messageFromUnknownError(error) || "browser storage unavailable."}`);
   }
-  if (!stored) throw new Error("Results for this local run are no longer available in this browser (storage cleared or run pruned). Re-run the simulation.");
+  if (!stored) throw new Error("The results of this run are not in this browser any more. Run the simulation again.");
   const results = resultsForOwner(withFieldRunIds(runId, stored), expectedOwner);
   setCappedRunEntry(localResultsByRunId, runId, results);
   return results;
@@ -635,7 +636,7 @@ async function restoreLocalRunResults(runId: string, expectedOwner?: ResultsResp
 function resultsForOwner(results: ResultsResponse, expectedOwner?: ResultsResponse["owner"]): ResultsResponse {
   if (!expectedOwner) return results;
   if (results.owner?.projectId !== expectedOwner.projectId || results.owner.studyId !== expectedOwner.studyId) {
-    throw new Error("Stored results belong to a different project or analysis. Re-run the simulation for the current project.");
+    throw new Error("The stored results belong to another project or study. Run the simulation again.");
   }
   return results;
 }
@@ -805,7 +806,7 @@ function runSimulationLocally(study: Study, displayModel?: DisplayModel, options
   if (!coreEligibility.ok) {
     const record = createLocalRunRecord(runId, "failed");
     record.events.push(
-      { runId, type: "state", progress: 0, message: "OpenFEA Core Local solve blocked.", elapsedMs: 0, timestamp: now },
+      { runId, type: "state", progress: 0, message: "The run did not start.", elapsedMs: 0, timestamp: now },
       { runId, type: "error", progress: 100, message: coreEligibility.reason, elapsedMs: 0, timestamp: now }
     );
     return {
@@ -906,7 +907,7 @@ function runSimulationLocally(study: Study, displayModel?: DisplayModel, options
       type: "complete",
       progress: 100,
       estimatedRemainingMs: 0,
-      message: "OpenFEA Core simulation complete."
+      message: RESULTS_READY
     });
   })().catch(async (error) => {
     await Promise.allSettled(variantWrites);
@@ -936,7 +937,7 @@ function runSimulationLocally(study: Study, displayModel?: DisplayModel, options
       startedAt: now,
       diagnostics: []
     },
-    message: "OpenFEA Core Local simulation running."
+    message: "The simulation is running."
   };
 }
 
@@ -971,7 +972,7 @@ async function meshStudyForLocalRun(record: LocalRunRecord, study: Study, displa
     }
   });
   if (!meshed) {
-    throw new Error(`In-browser meshing could not run for this geometry, so the simulation was stopped. ${OPENFEA_CORE_MESH_REQUIRED_REASON}`);
+    throw new Error(`This part could not be meshed, so the run was stopped. ${OPENFEA_CORE_MESH_REQUIRED_REASON}`);
   }
   emitLocalRunEvent(record, {
     type: "progress",

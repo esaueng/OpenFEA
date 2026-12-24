@@ -261,15 +261,11 @@ export function createLocalUploadResponse(project: Project, embeddedModel: Embed
       contentType: embeddedModel.contentType
     };
   }
-  const previewMessage = displayModel.visualMesh
-    ? "Previewing the uploaded mesh in the viewport."
-    : displayModel.nativeCad
-      ? "Previewing a selectable STEP import body in the viewport."
-      : "Preview is not available for this file.";
+  const isDrawn = displayModel.visualMesh || displayModel.nativeCad;
   return {
     project: nextProject,
     displayModel,
-    message: `${embeddedModel.filename} opened. ${previewMessage}`
+    message: `${embeddedModel.filename} opened.${isDrawn ? "" : " It cannot be drawn here."}`
   };
 }
 

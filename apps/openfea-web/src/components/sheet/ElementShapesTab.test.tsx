@@ -85,7 +85,7 @@ describe("the shapes of the elements", () => {
 
   test("warn when a Tet10 element has a det J that is not positive", async () => {
     await show({ ...QUALITY, elementType: "Tet10", flagged: { ...QUALITY.flagged, tet10NonPositiveDetJ: 3, tet10DetJRatio: 3 } });
-    expect(screen.getByText("3 Tet10 elements have det J ≤ 0 at a solver Gauss point: they are folded over, and the solver will reject them. Generate the mesh at another element size.")).toBeTruthy();
+    expect(screen.getByText("3 elements are folded over, and the solver will not take them. Generate the mesh at another element size.")).toBeTruthy();
     expect(document.body.textContent).not.toContain("do not stop a run");
   });
 

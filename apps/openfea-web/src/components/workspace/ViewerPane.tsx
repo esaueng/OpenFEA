@@ -42,7 +42,7 @@ export function ViewerPane({ displayModel, study }: { displayModel: DisplayModel
             <div className="viewer-import-card" role="status" aria-live="polite">
               <span className="viewer-import-spinner" aria-hidden="true" />
               <strong>Preparing the 3D view…</strong>
-              <small>Loading the viewer. The model appears as soon as it is ready.</small>
+              <small>Loading the viewer. The part appears as soon as it is ready.</small>
             </div>
           </section>
         )}>

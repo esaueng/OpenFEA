@@ -215,13 +215,12 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
     if (!project) return;
     // Both work on the model that goes, and a solve would only slow the import down.
     runs.abandon();
-    meshes.abandon("Mesh generation stopped: the model is being replaced.");
+    meshes.abandon("Mesh generation stopped: the part is being replaced.");
     const id = ++importSequence;
     const startedAt = Date.now();
-    const extension = file.name.trim().split(".").pop()?.toLowerCase();
     store.update((state) => withMessage(
       patchSlice(patchSlice(state, "notices", { importError: null, dismissedKey: null }), "imports", { active: { id, filename: file.name } }),
-      extension === "step" || extension === "stp" ? "Reading the model and checking its STEP topology..." : "Reading the model..."
+      "Reading the part…"
     ));
     const stopped = run.active ? " The simulation that was running was stopped." : "";
     const fail = (message: string, kept = "") => store.update((state) => withMessage(patchSlice(state, "notices", { importError: `${message}${kept}${stopped}` }), `${message}${kept}${stopped}`));
@@ -230,10 +229,10 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
       const outcome = await replace((signal, isCurrent) => services.uploadModel(project.id, file, project, { signal, isCurrent }), (response) => show(response, { replaces: "geometry" }));
       if (outcome === "shown" && await isForeign) askSize();
       if (outcome === "edited") fail(`${file.name} was not loaded because the project was edited while the file was being read. Import the file again.`);
-      if (outcome === "overtaken") say(runtime, `${file.name} was not loaded because its project was closed or given another model.`);
+      if (outcome === "overtaken") say(runtime, `${file.name} was not loaded because its project was closed or given another part.`);
     } catch (error) {
       trackDetail("error_import");
-      fail(errorMessage(error, "Could not read the model."), " Your project is unchanged.");
+      fail(errorMessage(error, "Could not read the part."), " Your project is unchanged.");
     } finally {
       setTimeout(() => {
         store.update((state) => (state.imports.active?.id === id ? patchSlice(state, "imports", { active: null }) : state));
@@ -352,20 +351,20 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
     },
 
     uploadModel(file: File): void {
-      confirmReplacement(`Replacing the model with ${file.name}`, () => void importModel(file));
+      confirmReplacement(`Replacing the part with ${file.name}`, () => void importModel(file));
     },
 
     async repairModel(): Promise<void> {
       const { document, imports } = store.getState();
       const { project } = document;
       if (!project || imports.repairing) return;
-      store.update((state) => withMessage(patchSlice(state, "imports", { repairing: true }), "Repairing open STEP surfaces..."));
+      store.update((state) => withMessage(patchSlice(state, "imports", { repairing: true }), "Closing the gaps…"));
       try {
         const outcome = await replace((signal, isCurrent) => services.repairUploadedStepModel(project.id, project, { signal, isCurrent }), (response) => show(response, { replaces: "geometry", step: "model" }));
-        if (outcome === "edited") say(runtime, "The repaired model was not applied because the project was edited during the repair. Repair the model again.");
-        if (outcome === "overtaken") say(runtime, "The repaired model was not applied because its project was closed or given another model.");
+        if (outcome === "edited") say(runtime, "The gaps were not closed because the project was edited meanwhile. Close them again.");
+        if (outcome === "overtaken") say(runtime, "The gaps were not closed because the project was closed or given another part.");
       } catch (error) {
-        say(runtime, `Model repair failed: ${errorMessage(error, "Unknown error.")}`);
+        say(runtime, `The gaps could not be closed: ${errorMessage(error, "Unknown error.")}`);
       } finally {
         store.update((state) => patchSlice(state, "imports", { repairing: false }));
       }
@@ -389,7 +388,7 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
 
     cancelPending(): void {
       const { pendingReplacement } = store.getState().imports;
-      store.update((state) => withMessage(patchSlice(state, "imports", { pendingReplacement: null }), pendingReplacement?.unsavedProject === undefined ? "Kept the current model." : "Kept the open project."));
+      store.update((state) => withMessage(patchSlice(state, "imports", { pendingReplacement: null }), pendingReplacement?.unsavedProject === undefined ? "Kept the part." : "Kept the open project."));
     },
 
     async saveToFile(): Promise<void> {
@@ -425,7 +424,7 @@ async function isStepOfAnotherProgram(file: File): Promise<boolean> {
   return /\.ste?p$/iu.test(file.name.trim()) && !(await file.slice(0, 2000).text()).includes("OpenFEA STEP writer");
 }
 
-/** The workspace as it opens on a project that was just created, read from a file or given another model. */
+/** The workspace as it opens on a project that was just created, read from a file or given another part. */
 function workspaceForProject(state: WorkspaceState, response: SampleProjectResponse, replaces: Replacement, step?: StepId): WorkspaceState {
   const { project, displayModel } = response;
   const document = openDocument(project, displayModel, response.activeStudyId);

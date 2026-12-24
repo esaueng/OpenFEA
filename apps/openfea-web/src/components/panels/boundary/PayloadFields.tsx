@@ -32,7 +32,7 @@ export function PayloadFields({ load, unitSystem, massField, onChange }: {
             <input type="checkbox" checked={typed} aria-describedby="payload-mass-note" onChange={(event) => onChange(material.id, event.currentTarget.checked ? "manual" : "material")} />
             <strong>Type the mass</strong>
           </label>
-          <p id="payload-mass-note" className="field-note">Use a measured mass instead of material density times model volume.</p>
+          <p id="payload-mass-note" className="field-note">Use a measured mass instead of density times volume.</p>
         </>
       ) : null}
       {typed ? massField : (

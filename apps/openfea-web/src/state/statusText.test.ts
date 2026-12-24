@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { liveStatusMessage, solveOutcomeAnnouncement, statusForDisplay } from "./statusText";
+import { RESULTS_READY, liveStatus, solveOutcomeAnnouncement, statusForDisplay } from "./statusText";
 
 describe("the status in the bottom row", () => {
   test("reports run health from the run state, not from words in the log message", () => {
@@ -39,20 +39,26 @@ describe("the status in the bottom row", () => {
   });
 
   test("announces solve completion and failure when a run settles", () => {
-    expect(solveOutcomeAnnouncement("Running", "Complete")).toBe("Simulation complete. Results are ready.");
+    expect(solveOutcomeAnnouncement("Running", "Complete")).toBe("Results ready.");
     expect(solveOutcomeAnnouncement("Running", "Error")).toBe("Simulation failed.");
     expect(solveOutcomeAnnouncement("Running", "Idle")).toBe("Simulation stopped.");
     expect(solveOutcomeAnnouncement("Idle", "Complete")).toBeNull();
     expect(solveOutcomeAnnouncement("Running", "Running")).toBeNull();
     const outcome = { text: "Simulation failed.", status: "Singular matrix." };
-    expect(liveStatusMessage("Singular matrix.", "Error", outcome)).toBe("Simulation failed. Singular matrix.");
-    // A newer message replaces the outcome prefix.
-    expect(liveStatusMessage("Load updated.", "Error", outcome)).toBe("Load updated.");
+    expect(liveStatus("Singular matrix.", "Error", outcome)).toEqual({ outcome: "Simulation failed.", message: "Singular matrix." });
+    // A newer message takes the outcome away.
+    expect(liveStatus("Load updated.", "Error", outcome)).toEqual({ outcome: "", message: "Load updated." });
+  });
+
+  test("reads out once that results are ready, and writes nothing beside the word", () => {
+    expect(liveStatus(RESULTS_READY, "Complete", { text: "Results ready.", status: RESULTS_READY })).toEqual({ outcome: "Results ready.", message: "" });
+    expect(liveStatus(RESULTS_READY, "Outdated", null)).toEqual({ outcome: "", message: "" });
+    expect(liveStatus("Go to Results to see the finished run.", "Complete", { text: "Results ready.", status: "Go to Results to see the finished run." })).toEqual({ outcome: "Results ready.", message: "Go to Results to see the finished run." });
   });
 
   test("holds one line while a solve or the mesher runs instead of reading every tick", () => {
-    expect(liveStatusMessage("Solving 42% · about 8 s remaining", "Running", null)).toBe("Simulation running.");
-    expect(liveStatusMessage("Meshing the volume.", "Meshing", null)).toBe("Generating the mesh.");
-    expect(liveStatusMessage("Support added.", "Idle", null)).toBe("Support added.");
+    expect(liveStatus("Solving 42% · about 8 s remaining", "Running", null).message).toBe("Simulation running.");
+    expect(liveStatus("Meshing the volume.", "Meshing", null).message).toBe("Generating the mesh.");
+    expect(liveStatus("Support added.", "Idle", null).message).toBe("Support added.");
   });
 });

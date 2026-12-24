@@ -9,6 +9,7 @@ import {
 } from "@openfea/schema";
 import type { BucklingResultSummary, DisplayModel, MeshConvergenceRung, ModalResultSummary, Project, ResultField, ResultSummary, RunTimingEstimate, RunVariantRef, StructuralResultSummary, Study } from "@openfea/schema";
 import { columnOfResult, STUDY_TYPES, inferGlobalCriticalPrintAxis, loadColumns, loadProfileLabel } from "@openfea/study-core";
+import { IMPORTED_RESULT_DIAGNOSTIC_ID } from "../appPersistence";
 import { convergenceRecordForCase, runAsFinerMesh, solvedLoadCaseId } from "../meshConvergence";
 import { EXTRAPOLATION_NOTE, analyzeConvergence, formatConvergenceValue, formatPercent, statedEstimate } from "../meshConvergenceAnalysis";
 import { meshQualityReportRows } from "../meshQualityDisplay";
@@ -231,7 +232,7 @@ function structuralPictures(input: BuildReportDataInput, summary: StructuralResu
   };
   const stress = figureData("Von Mises stress", "stress", captures.stress, fields, {
     ...about,
-    note: `Contours show nodal averages. The ${lowerFirst(structuralHeadlineLabels(summary, basis.shortLabel, variant?.kind).stress)} is the highest unaveraged element value, ${formatResultMetric(summary.maxStress, summary.maxStressUnits)}.`
+    note: `Contours show nodal averages. The ${lowerFirst(structuralHeadlineLabels(summary, basis.shortLabel, variant?.kind).stress)} is the largest value in one element, not averaged, ${formatResultMetric(summary.maxStress, summary.maxStressUnits)}.`
   });
   const displacement = figureData("Displacement magnitude", "displacement", captures.displacement, fields, about);
   return decidingOf(answer)?.quantity === "movement" ? [displacement, stress] : [stress, displacement];
@@ -262,7 +263,7 @@ function peakStressRows({ resultSummary, unitSystem }: BuildReportDataInput): Re
   }
   if (stress.peakPointMm) {
     const [x, y, z] = stress.peakPointMm.map((coordinate) => formatDisplayNumber(lengthForUnits(coordinate, "mm", unitSystem).value));
-    rows.push({ label: "Peak stress location (solver axes)", value: `X ${x}, Y ${y}, Z ${z} ${lengthForUnits(0, "mm", unitSystem).units}` });
+    rows.push({ label: "Place of the highest stress (solver axes)", value: `X ${x}, Y ${y}, Z ${z} ${lengthForUnits(0, "mm", unitSystem).units}` });
   }
   return rows;
 }
@@ -530,7 +531,7 @@ function analysisAssumptions(type: Study["type"], summary: ResultSummary): strin
     case "unsupported": return MISSING;
     case "dynamic_structural": return "Linear elastic material, small displacements";
     case "modal_analysis": return "Linear elastic material, no damping, loads not used";
-    case "steady_state_thermal": return "Settled temperatures, constant conductivity, no radiation, no heat through faces without a thermal boundary";
+    case "steady_state_thermal": return "Settled temperatures, constant conductivity, no radiation, no heat through faces without a temperature or a heat load";
   }
 }
 
@@ -651,6 +652,8 @@ function framePositionLabel(fields: ResultField[], frameIndex: number): string {
  */
 function addSolverDiagnosticEntries(entries: Set<string>, storedSummary: ResultSummary): void {
   for (const diagnostic of storedSummary.diagnostics ?? []) {
+    // The list of what can be trusted says it.
+    if (diagnostic.id === IMPORTED_RESULT_DIAGNOSTIC_ID) continue;
     entries.add(diagnostic.message);
     const detail = diagnostic as { approximationWarning?: unknown; meshProjection?: unknown; partialConvergenceWarning?: unknown; precisionLimitWarning?: unknown };
     if (typeof detail.approximationWarning === "string" && detail.approximationWarning) entries.add(detail.approximationWarning);

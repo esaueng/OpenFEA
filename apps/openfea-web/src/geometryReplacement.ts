@@ -18,7 +18,7 @@ export function geometryReplacementLosses(studies: readonly Study[], studiesWith
   add(total((study) => study.materialAssignments.length), "material assignment");
   add(total((study) => study.contacts.length), "connection");
   add(total((study) => study.constraints.length, (study) => !isThermal(study)), "support");
-  add(total((study) => study.constraints.length, isThermal), "temperature boundary", "temperature boundaries");
+  add(total((study) => study.constraints.length, isThermal), "temperature");
   add(total((study) => study.loads.length), "load");
   const meshes = studies.filter((study) => study.meshSettings.status === "complete").length;
   if (meshes) losses.push(meshes === 1 ? "the generated mesh" : `${meshes} generated meshes`);

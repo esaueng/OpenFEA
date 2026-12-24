@@ -261,7 +261,7 @@ describe("app persistence", () => {
     expect(restored?.summary.resultTier).toBeUndefined();
     expect(restored?.summary.diagnostics?.some((item) => item.id === "imported-result-provenance-unverified")).toBeFalsy();
     expect(imported?.summary.resultTier).toBeUndefined();
-    expect(imported?.summary.diagnostics?.some((item) => /Imported result provenance is unverified/.test(item.message))).toBe(true);
+    expect(imported?.summary.diagnostics?.some((item) => /came with a project file/.test(item.message))).toBe(true);
   });
 
   test("a project file cannot vouch for its own results, but what it says stays readable", async () => {

@@ -32,7 +32,7 @@ export function workspaceNoticeFor(inputs: WorkspaceNoticeInputs): WorkspaceNoti
 
 function rawNoticeFor({ importError, failed, storageWarning, readyRunId }: WorkspaceNoticeInputs): WorkspaceNotice | null {
   if (importError) {
-    return { key: `import:${importError}`, tone: "error", title: "Model import failed", message: importError, step: "model", stepLabel: "Geometry" };
+    return { key: `import:${importError}`, tone: "error", title: "The part could not be read", message: importError, step: "model", stepLabel: "Part" };
   }
   if (failed) {
     return { key: `failed:${failed.message}`, tone: "error", ...failed };
