@@ -99,7 +99,7 @@
 @media (min-width: 981px) {
   .workspace:has(> .sheet) {
     /* With a keyboard on the screen both give way, first the sheet. */
-    --least-part: clamp(60px, 100vh - 288px, 120px);
+    --least-part: clamp(90px, 100vh - 408px, 120px);
     --rows-of-part-and-sheet: minmax(clamp(var(--least-part), 100vh - 440px, 300px), 1fr) minmax(clamp(88px, 100vh - 320px, 180px), max-content);
 
     /* The answer is never cut. */
@@ -226,4 +226,15 @@
   min-width: 0;
   flex: 1;
   overflow: auto;
+}
+
+/* Also where the file of the table did not come. */
+.sheet-empty {
+  margin: 0;
+  padding: var(--sp-4) calc(var(--sp-2) + var(--close-room)) var(--sp-4) var(--sp-3);
+  color: var(--color-text-muted);
+}
+
+.sheet-empty > p {
+  margin: 0 0 var(--sp-3);
 }

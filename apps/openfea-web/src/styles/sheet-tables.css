@@ -54,16 +54,6 @@
 
 /* The tables */
 
-.sheet-empty {
-  margin: 0;
-  padding: var(--sp-4) calc(var(--sp-2) + var(--close-room)) var(--sp-4) var(--sp-3);
-  color: var(--color-text-muted);
-}
-
-.sheet-empty > p {
-  margin: 0 0 var(--sp-3);
-}
-
 .sheet-table {
   width: 100%;
   border-collapse: collapse;

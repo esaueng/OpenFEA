@@ -146,13 +146,6 @@
   }
 }
 
-/* The slider says how many there are. */
-@container (max-width: 350px) {
-  .play-text.moment > span {
-    display: none;
-  }
-}
-
 @media (forced-colors: active) {
   .play-slider > i {
     border-bottom-color: CanvasText;
@@ -173,5 +166,16 @@
 
   .play-text.moment {
     flex: 1;
+  }
+}
+
+/* The moment needs the room of the speed, which goes beside the slider. */
+@container (max-width: 350px) {
+  .play-slider:has(~ .play-jumps) {
+    flex: 1 0 60%;
+  }
+
+  .play-jumps ~ .play-speed {
+    order: 1;
   }
 }
