@@ -273,7 +273,7 @@ describe("over time", () => {
     act(() => viewer.showQuantity({ resultMode: "safety_factor" }));
     act(() => viewer.addProbe({ kind: "surface", surfaceMeshId: "surface", triangle: [0, 1, 2], barycentric: [0, 1, 0] }));
     // The scale ends at four times the lowest, 4.444.
-    expect(curve().textContent).toContain("Higher than 17.78 is not drawn");
+    expect(curve().textContent).toContain("higher than 17.78 is not drawn");
     expect(curve().querySelectorAll(".curve-dot")).toHaveLength(2);
     expect(document.querySelector(".curve-lines path")!.getAttribute("d")!.match(/[ML]/g)).toEqual(["M", "L"]);
     expect(rowsOf("Saved moments")[1]).toMatch(/^0 \| – \| – \|/);

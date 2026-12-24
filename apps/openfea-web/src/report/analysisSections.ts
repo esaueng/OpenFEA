@@ -150,7 +150,7 @@ function chartsOverTime(input: SectionInput, summary: StructuralResultSummary): 
       title: `${title}${forCase(caseName)}`,
       curve,
       xLabel: "Time, s",
-      yLabel: [axisLabel(read), curve.cutAbove !== undefined && `Higher than ${formatResultNumber(curve.cutAbove)} is not drawn`].filter(Boolean).join(", "),
+      yLabel: [axisLabel(read), curve.cutAbove !== undefined && `higher than ${formatResultNumber(curve.cutAbove)} is not drawn`].filter(Boolean).join(", "),
       point: { index: worst, label },
       asked,
       hasDots: true,

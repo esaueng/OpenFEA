@@ -109,7 +109,7 @@ const CurveDrawing = memo(function CurveDrawing({ curve, xLabel, yLabel, asked, 
   const right = width - RIGHT;
   const { points } = curve;
   const showsDots = hasDots && (right - left) / (points.length - 1) >= DOT_GAP;
-  const notes = [yLabel, curve.logarithmic && "logarithmic scale", curve.cutAbove !== undefined && `Higher than ${formatResultNumber(curve.cutAbove)} is not drawn`];
+  const notes = [yLabel, curve.logarithmic && "logarithmic scale", curve.cutAbove !== undefined && `higher than ${formatResultNumber(curve.cutAbove)} is not drawn`];
   return (
     <>
       <g className="curve-axes">

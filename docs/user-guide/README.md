@@ -807,7 +807,8 @@ shows it. The bar and the row under the part follow, and the table follows them.
 Point at the curve of the frequencies to read it, press on the one over time to go to
 a moment, or use the arrow keys on either. A contact marks its two faces on the part.
 Load steps can only be read: the part keeps the last one. A study with contacts
-that also yields has both tables.
+that also yields has both tables. After a run that stopped before the whole load,
+the load steps are the one that opens, as only they have numbers then.
 While you [compare](#compare-two-runs-or-load-cases) two runs, a shape or a moment
 takes you back to the open result.
 

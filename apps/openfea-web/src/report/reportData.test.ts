@@ -1229,5 +1229,7 @@ describe("report sections of the newer analyses", () => {
     // The one that carries its load yields too, so a factor against yield says nothing.
     expect([light![2], light![4]]).toEqual(["--", expect.stringMatching(/ mm$/)]);
     expect(heavy!.slice(2, 5)).toEqual(["--", "--", "--"]);
+    const asks = report({ study: { ...study, goal: {} } as Study, displayModel, answer: askRun({ ...asked, goal: {} }), resultSummary: cases[1]!.summary, variant: cases[1], cases });
+    expect(asks.cases!.rows.map(([name]) => name)).toEqual(["yieldFine", "yield20000\nGives way, shown in the figures"]);
   });
 });

@@ -533,6 +533,8 @@ describe("cases, a combination and the envelope", () => {
     const holds = { id: "case:Lift", name: "Lift", kind: "case", caseId: "Lift", fields: [], summary: summaryOf("yieldMedium") } as RunVariantResult;
     const answer = analysisAnswerFor({ project, study, displayModel, result: { runId: "run-now", summary: holds.summary, fields: [], variants: [holds, gaveWay], variantRefs: [holds, gaveWay].map(ref), activeVariantId: holds.id, outdatedBy: null } })!;
     expect(answer.sentence).toMatch(/^Gives way before the full load for Push, at 90\.9%/);
+    // The other case carries the whole load.
+    expect(answer.checks.find(({ id }) => id === "load_carried")!.label).toBe("Load carried for Push");
     // Also before the movement of the other case, which misses its goal.
     const missed = analysisAnswerFor({ project, study: { ...study, goal: { maxDisplacementMm: 0.1 } } as Study, displayModel, result: { runId: "run-now", summary: holds.summary, fields: [], variants: [holds, gaveWay], variantRefs: [holds, gaveWay].map(ref), activeVariantId: holds.id, outdatedBy: null } })!;
     expect(missed).toMatchObject({ kind: "no", sentence: answer.sentence, limit: { place: { variantId: gaveWay.id } } });

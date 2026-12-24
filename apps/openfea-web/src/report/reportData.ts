@@ -14,7 +14,7 @@ import { EXTRAPOLATION_NOTE, analyzeConvergence, formatConvergenceValue, formatP
 import { meshQualityReportRows } from "../meshQualityDisplay";
 import { outOfRangeSide, resultColorForValue, type ResolvedResultColorScale } from "../resultColorScale";
 import { formatDeformationFactor } from "../resultDeformation";
-import { carriedShare, yieldsAnywhere } from "../resultAssessment";
+import { carriedShare, givesWayAt, yieldsAnywhere } from "../resultAssessment";
 import { structuralHeadlineLabels } from "../resultHeadlineLabels";
 import {
   INVALID_REACTION_WARNING,
@@ -401,7 +401,8 @@ function weakestCase({ cases = [] }: BuildReportDataInput): { id: string; role: 
   const solved = cases.flatMap(({ id, kind, summary }) => (kind !== "envelope" && summary && isStructuralResultSummary(summary) ? [{ id, summary }] : []));
   const strainOf = ({ summary }: (typeof solved)[number]) => summary.nonlinear?.plasticity?.maxPlasticStrain ?? 0;
   const yielding = solved.filter(({ summary }) => yieldsAnywhere(summary)).sort((left, right) => strainOf(right) - strainOf(left));
-  if (yielding.length) return { id: yielding[0]!.id, role: yielding.length > 1 ? "largest permanent strain" : "yields" };
+  const [most] = yielding;
+  if (most) return { id: most.id, role: givesWayAt(most.summary) ? "gives way" : yielding.length > 1 ? "largest permanent strain" : "yields" };
   const [weakest] = solved.filter(({ summary }) => summary.safetyFactor > 0).sort((left, right) => left.summary.safetyFactor - right.summary.safetyFactor);
   return weakest && { id: weakest.id, role: "lowest safety factor" };
 }

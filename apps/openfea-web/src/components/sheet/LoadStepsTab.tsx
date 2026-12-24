@@ -24,7 +24,6 @@ export function LoadStepsTab({ goal, summary, caseName }: { goal: StudyGoal; sum
   if (!read) return <p className="sheet-empty">This result does not say what each load step gave. Run it again.</p>;
   const { steps, columns, isWhole, xs, reached, leftOut, tooFar } = read;
   if (!steps.length) return <p className="sheet-empty">{`${reached} ${leftOut}`}</p>;
-  const where = [reached, read.passes].filter(Boolean).join(" ");
   const last = xs.length - 1;
   // A new run can take fewer steps while the pointer still rests on the curve.
   const at = pointed !== null && pointed <= last ? pointed : last;
@@ -41,14 +40,14 @@ export function LoadStepsTab({ goal, summary, caseName }: { goal: StudyGoal; sum
           reading={read.reading}
           asked={read.asked}
           hasDots
-          note={where}
+          note={read.passes}
           onRead={setPointed}
           onLeave={() => setPointed(null)}
         />
       )}
       note={(
         <span>
-          {[where, tooFar || (isWhole ? "The part shows the last step. No other has a picture." : leftOut), read.hasRest && `The rest is the part ${AWAY_FROM_OPEN_PLACES}.`].filter(Boolean).join(" ")}
+          {[reached, read.passes, tooFar || (isWhole ? "The part shows the last step. No other has a picture." : leftOut), read.hasRest && `The rest is the part ${AWAY_FROM_OPEN_PLACES}.`].filter(Boolean).join(" ")}
         </span>
       )}
     >
