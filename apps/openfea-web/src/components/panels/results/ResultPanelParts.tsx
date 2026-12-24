@@ -18,12 +18,15 @@ export function ResultActions({ footerSlot, scope = "state", reportError, pngExp
     <>
       <ResultExportMenu items={resultExportMenuItems(source, scope)} />
       {[reportError, pngExportError, htmlExportError, dataExportError].filter(Boolean).map((error) => (
-        <p key={error} className="panel-warning" role="alert"><AlertTriangle size={16} />{error}</p>
+        <p key={error} ref={bringIntoView} className="panel-warning" role="alert"><AlertTriangle size={16} />{error}</p>
       ))}
     </>
   );
   return footerSlot ? createPortal(<div className="result-actions-footer">{actions}</div>, footerSlot) : actions;
 }
+
+/** A message can come below what a low sheet shows. */
+const bringIntoView = (message: Element | null) => message?.scrollIntoView?.({ block: "nearest" });
 
 /** Where the numbers come from; the checks of the result say what that is good for. */
 export function ResultTier({ summary }: { summary: ResultSummary }) {

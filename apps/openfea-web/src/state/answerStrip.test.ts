@@ -175,7 +175,7 @@ describe("after a run", () => {
 });
 
 describe("on a phone", () => {
-  test("every action of every answer has a place, and the main one is in the bar", async () => {
+  test("every action of every answer has one place, and the main one is in the bar", async () => {
     const seen = new Map<string, { bar?: string; missing: boolean; strip: string[] }>();
     const look = (name: string, { store, select }: Awaited<ReturnType<typeof open>>) => {
       const state = store.getState();
@@ -184,8 +184,9 @@ describe("on a phone", () => {
       const elsewhere = new Set(["accept", "use_part_with_fillets", "report"]);
       const panel = select.phonePanelActions(state);
       for (const button of buttons) {
-        const inList = placed.listsGaps && button === buttons[0];
-        expect([name, button.label, inList || placed.bar === button || placed.strip.includes(button) || panel.includes(button) || elsewhere.has(button.action.id)]).toEqual([name, button.label, true]);
+        const places = [placed.bar === button, placed.strip.includes(button), panel.includes(button)].filter(Boolean).length;
+        const isElsewhere = elsewhere.has(button.action.id) || (placed.listsGaps && button === buttons[0]);
+        expect([name, button.label, places || Number(isElsewhere)]).toEqual([name, button.label, 1]);
       }
       seen.set(name, { bar: placed.bar?.label, missing: placed.listsGaps, strip: placed.strip.map(({ label }) => label) });
     };
@@ -208,6 +209,9 @@ describe("on a phone", () => {
     const outdated = await open("static_stress", computedResults("run-1"));
     outdated.documents.setMeshSizing({ preset: "coarse" });
     look("outdated", outdated);
+    const failed = await open("static_stress", computedResults("run-1"));
+    failed.store.update((state) => patchSlice(state, "run", { failure: { studyId: failed.studyId, message: "The part can still move.", step: "supports" } }));
+    look("failed again", failed);
 
     expect(Object.fromEntries(seen)).toMatchObject({
       ready: { bar: "Run simulation", missing: false, strip: [] },
@@ -215,7 +219,8 @@ describe("on a phone", () => {
       failed: { bar: "Go to Supports", missing: false, strip: ["Run again"] },
       "no load": { bar: undefined, missing: true, strip: [] },
       "no material": { bar: undefined, missing: true, strip: expect.arrayContaining(["All materials"]) },
-      outdated: { bar: "Run again", missing: false, strip: [] }
+      outdated: { bar: "Run again", missing: false, strip: [] },
+      "failed again": { bar: "Go to Supports", missing: false, strip: ["Run again"] }
     });
     expect(["estimate", "computed", "dynamic"].every((name) => seen.get(name)!.bar && !seen.get(name)!.strip.length)).toBe(true);
   });

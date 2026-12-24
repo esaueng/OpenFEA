@@ -67,7 +67,7 @@ function StudyAnswer() {
   );
 }
 
-export function ActionButton({ button: { action, label, disabled }, isMain, className = "" }: { button: AnswerButton; isMain: boolean; className?: string }) {
+export function ActionButton({ button: { action, label, disabled }, words = label, isMain, className = "" }: { button: AnswerButton; /** For a small place. */ words?: string; isMain: boolean; className?: string }) {
   const workspace = useWorkspace();
   // Of several materials none is the one to choose.
   const isPrimary = isMain && action.id !== "stop" && action.id !== "give_material";
@@ -76,10 +76,10 @@ export function ActionButton({ button: { action, label, disabled }, isMain, clas
       className={`${isPrimary ? "primary" : "secondary"} ${className}`.trim()}
       type="button"
       disabled={disabled}
-      title={action.id === "run" || action.id === "run_again" ? `${label} (Ctrl/Cmd Enter)` : action.id === "hold_too" ? action.does : undefined}
+      title={action.id === "run" || action.id === "run_again" ? `${label} (Ctrl/Cmd Enter)` : action.id === "hold_too" ? action.does : words === label ? undefined : label}
       onClick={() => doAnswerAction(workspace, action)}
     >
-      {label}
+      {words}
     </button>
   );
 }
@@ -98,7 +98,7 @@ export function MissingButton({ gaps, className }: { gaps: readonly Gap[]; class
         return { id: gap.id, label: gap.task, detail: action.id === "hold_too" ? HOLD_TOO : gap.missing ? undefined : gap.detail, run: () => doAnswerAction(workspace, action) };
       })}
     >
-      {gaps.length} missing<ChevronDown size={14} aria-hidden="true" />
+      {`${gaps.length}\u00a0missing`}<ChevronDown size={14} aria-hidden="true" />
     </MenuButton>
   );
 }

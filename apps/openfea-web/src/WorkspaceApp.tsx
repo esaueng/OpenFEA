@@ -7,7 +7,7 @@ import { NEW_START, StartScreen, type StartInput } from "./components/StartScree
 import { AnswerStrip } from "./components/workspace/AnswerStrip";
 import { InspectorPane } from "./components/workspace/InspectorPane";
 import { OutlinePane } from "./components/workspace/OutlinePane";
-import { PhoneBar } from "./components/workspace/PhoneBar";
+import { PhoneBar, PhoneOverlay } from "./components/workspace/PhoneBar";
 import { PhoneSheetEdge, usePhoneSheetHeights } from "./components/workspace/SheetEdge";
 import { FirstStudyScreen } from "./components/workspace/StudyTypePicker";
 import { SheetRow, TableSheet } from "./components/workspace/TableSheet";
@@ -181,7 +181,9 @@ function StudyWorkspace({ project, displayModel, viewerModel, study }: { project
   }
 
   function leaveOutlineByKey(event: KeyboardEvent): void {
-    if (event.key === "Escape" && inPhoneFrame && !(event.target as Element).matches("input")) leaveOutline();
+    if (event.key !== "Escape" || !inPhoneFrame || (event.target as Element).matches("input")) return;
+    event.stopPropagation();
+    leaveOutline();
   }
 
   return (
@@ -196,6 +198,7 @@ function StudyWorkspace({ project, displayModel, viewerModel, study }: { project
         {inPhoneFrame ? <PhoneSheetEdge /> : null}
         <InspectorPane project={project} displayModel={displayModel} study={study} />
         <TableSheet study={study} onPhone={inPhoneFrame} />
+        <PhoneOverlay />
         {inPhoneFrame ? <PhoneBar study={study} /> : null}
       </WorkspaceMain>
       {inPhoneFrame ? null : <SheetRow study={study} />}

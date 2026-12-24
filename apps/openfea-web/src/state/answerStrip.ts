@@ -102,14 +102,14 @@ export const saysResult = ({ sign, word }: Strip) => (sign ? sign !== "question"
  * Where a phone has the buttons: the main one in the bar at its lower edge, or the list of what is missing,
  * and in the strip what is chosen between. The others of a result are in its panel.
  */
-export function phoneButtons(strip: Strip, buttons: readonly AnswerButton[]): { bar?: AnswerButton; listsGaps: boolean; strip: readonly AnswerButton[] } {
+export function phoneButtons(strip: Strip, buttons: readonly AnswerButton[]): { bar?: AnswerButton; listsGaps: boolean; strip: readonly AnswerButton[]; panel: readonly AnswerButton[] } {
   const { sign, gaps } = strip;
   const asksToChoose = sign === "question" && (!gaps || gaps[0]!.missing === "material");
-  if (asksToChoose) return { listsGaps: Boolean(gaps), strip: buttons };
+  if (asksToChoose) return { listsGaps: Boolean(gaps), strip: buttons, panel: [] };
   const [bar, ...others] = buttons;
   // One that closes a gap at once is worth more there than the list.
   const listsGaps = Boolean(gaps) && bar?.action.id !== "hold_too" && bar?.action.id !== "take_over";
-  return { bar: listsGaps ? undefined : bar, listsGaps, strip: saysResult(strip) ? [] : others };
+  return { bar: listsGaps ? undefined : bar, listsGaps, ...(saysResult(strip) ? { strip: [], panel: others } : { strip: others, panel: [] }) };
 }
 
 /** The study keeps the results it had, so the stop says which those are. */

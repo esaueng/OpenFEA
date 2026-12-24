@@ -100,11 +100,13 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
     edits.leave(() => store.update((state) => patchSlice(state, "sheet", { tab })), IN_SHEET);
   }
 
-  /** On a phone the outline and the tables are in the place of the panel, and make way for it. */
-  function showDetails(): void {
-    if (!matchesMedia(ONE_COLUMN_QUERY)) return;
-    if (store.getState().popover === "outline") store.update((state) => ({ ...state, popover: null }));
+  /** On a phone the outline and the tables are in the place of the panel, and make way for it. Returns whether one did. */
+  function showDetails(): boolean {
+    const { popover, sheet } = store.getState();
+    if (!matchesMedia(ONE_COLUMN_QUERY) || (popover !== "outline" && !sheet.tab)) return false;
+    if (popover === "outline") store.update((state) => ({ ...state, popover: null }));
     openSheet(null);
+    return true;
   }
 
   return {
@@ -204,7 +206,7 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
           escape() {
             if (store.getState().comparison) comparison.close();
             else if (comparison.cancel()) return;
-            else if (!selection.escape()) openSheet(null);
+            else if (!showDetails() && !selection.escape()) openSheet(null);
           }
         })
       ];

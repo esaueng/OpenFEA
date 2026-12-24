@@ -1,12 +1,12 @@
 // @vitest-environment happy-dom
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { ONE_COLUMN_QUERY } from "../../hooks/useMediaQuery";
 import { openDocument } from "../../state/projectDocument";
 import { sampleProject } from "../../state/testSupport";
 import { createWorkspace, useWorkspaceState, WorkspaceContext } from "../../state/workspace";
-import { studyOf } from "../../state/workspaceState";
-import { PhoneBar } from "./PhoneBar";
+import { studyOf, withMessage, withNews } from "../../state/workspaceState";
+import { PhoneBar, PhoneOverlay } from "./PhoneBar";
 import { phoneSheetHeights } from "./SheetEdge";
 import { TableSheet } from "./TableSheet";
 
@@ -21,7 +21,7 @@ afterEach(() => {
 
 function Phone() {
   const study = useWorkspaceState(studyOf)!;
-  return <><TableSheet study={study} onPhone /><PhoneBar study={study} /></>;
+  return <><TableSheet study={study} onPhone /><PhoneOverlay /><PhoneBar study={study} /></>;
 }
 
 async function show() {
@@ -70,6 +70,36 @@ describe("the bar of a phone", () => {
     act(() => openPopover("outline"));
     act(() => void selection.goToStep("material"));
     expect(shown()).toEqual(["Details"]);
+  });
+
+  test("shows for a while what nothing else on the screen shows, and reads every message out", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { store } = await show();
+    const shownNews = () => document.querySelector(".phone-news > p")?.textContent;
+    act(() => store.update((state) => withMessage(state, "Mesh size stored.")));
+    expect(shownNews()).toBeUndefined();
+    act(() => store.update((state) => withNews(state, "What you typed was not taken.")));
+    expect(shownNews()).toBe("What you typed was not taken.");
+    act(() => store.update((state) => withMessage(state, "Saved.")));
+    expect(shownNews()).toBe("What you typed was not taken.");
+    act(() => void vi.advanceTimersByTime(11_000));
+    expect(shownNews()).toBeUndefined();
+    act(() => store.update((state) => withNews(state, "These faces cannot be joined.")));
+    press("Close the message");
+    expect(shownNews()).toBeUndefined();
+    expect(within(screen.getByRole("contentinfo")).getByRole("status").textContent).toContain("These faces cannot be joined.");
+    vi.useRealTimers();
+  });
+
+  test("puts the card of a face away with the place under it", async () => {
+    const { store, selection } = await show();
+    const face = store.getState().document.displayModel!.faces[0]!;
+    for (const name of ["Outline", "Details", "Tables"]) {
+      act(() => selection.pickFace(face, undefined, undefined, { intent: "replace", card: { at: [0, 0, 0], behind: [] } }));
+      expect(store.getState().selection.card).not.toBeNull();
+      press(name);
+      expect(store.getState().selection.card).toBeNull();
+    }
   });
 
   test("has the main button of the answer", async () => {

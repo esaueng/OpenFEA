@@ -213,11 +213,25 @@
   outline-offset: -2px;
 }
 
-@media (max-width: 640px), (max-width: 980px) and (max-height: 500px) {
-  /* What is here and what is behind share a line where they fit. */
+@media (max-width: 640px), (max-width: 980px) and (max-height: 640px) and (orientation: landscape) {
+  /* Over the sheet. What is here and what is behind share a line where they fit. */
   .face-card {
+    position: static;
+    width: auto;
+    max-width: none;
     display: flex;
     flex-wrap: wrap;
+    border-width: 1px 0 0;
+    opacity: 1;
+  }
+
+  .face-card > .face-card-actions > .face-card-close {
+    min-width: var(--control-h-touch);
+    background: var(--color-surface);
+  }
+
+  .face-card-actions > .face-card-buttons {
+    flex-basis: 100%;
   }
 
   .face-card-actions,
@@ -230,11 +244,12 @@
     padding-block: 2px;
   }
 
-  /* A long name takes a second line beside the buttons. Where it has a line of its own, its size is on it too. */
   .face-card-actions > p {
     display: flex;
-    flex-basis: min-content;
+    flex-basis: 0;
     flex-wrap: wrap;
+    align-items: baseline;
+    align-content: center;
     gap: 0 var(--sp-2);
   }
 
@@ -253,10 +268,5 @@
   /* A long name wraps before its button leaves the card. */
   .face-card-row button {
     white-space: normal;
-  }
-
-  /* There is room for one of them. */
-  .face-strip:has(~ .face-card) {
-    display: none;
   }
 }

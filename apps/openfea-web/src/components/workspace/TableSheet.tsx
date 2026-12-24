@@ -75,13 +75,13 @@ function SheetTabButton({ id, label, open, staysOpen }: { id: SheetTab; label: s
   );
 }
 
-/** Escape closes the sheet last, also from within it. A comparison is over whatever is open in it. */
-function closeOnEscape(event: KeyboardEvent, tab: SheetTab | null, { store, comparison, selection, openSheet }: Workspace): void {
+/** Escape closes the sheet last, also from within it. On a phone it covers what is open in the panel, and goes first. A comparison is over whatever is open in it. */
+function closeOnEscape(event: KeyboardEvent, tab: SheetTab | null, { store, comparison, selection, openSheet }: Workspace, onPhone = false): void {
   // An open help text closes first.
   if (event.key !== "Escape" || !tab || event.defaultPrevented || (event.target as Element).matches(".tooltip-trigger[aria-describedby]")) return;
   event.stopPropagation();
   if (store.getState().comparison) comparison.close();
-  else if (!selection.escape()) close(tab, openSheet);
+  else if (onPhone || !selection.escape()) close(tab, openSheet);
 }
 
 /** The keyboard goes back to the tab, or to the bar of a phone, which has the tabs in the sheet. */
@@ -95,7 +95,8 @@ export function TableSheet({ study, onPhone = false }: { study: Study | null; on
   const workspace = useWorkspace();
   const { edits, openSheet } = workspace;
   const open = useWorkspaceState((state) => openTable(state, study));
-  const height = useWorkspaceState((state) => state.sheet.height) ?? STARTING_HEIGHT;
+  // An upright tablet can have made it lower than this frame allows.
+  const height = Math.max(MIN_HEIGHT, useWorkspaceState((state) => state.sheet.height) ?? STARTING_HEIGHT);
   const isComparing = useWorkspaceState((state) => state.comparison !== null);
   // A comparison leaves the panel nothing to show there.
   const tab = open ?? (onPhone && isComparing ? COMPARISON_TAB : undefined);
@@ -107,7 +108,7 @@ export function TableSheet({ study, onPhone = false }: { study: Study | null; on
   const sheetEdits = useMemo((): typeof edits => ({ ...edits, register: (edit) => edits.register({ ...edit, inSheet: true }) }), [edits]);
   if (!tab) return null;
   return (
-    <section ref={ref} className="sheet" id="table-sheet" aria-label={tab.label} tabIndex={-1} style={onPhone ? undefined : { "--sheet-h": `${height}px` } as CSSProperties} onKeyDown={(event) => closeOnEscape(event, tab.id, workspace)}>
+    <section ref={ref} className="sheet" id="table-sheet" aria-label={tab.label} tabIndex={-1} style={onPhone ? undefined : { "--sheet-h": `${height}px` } as CSSProperties} onKeyDown={(event) => closeOnEscape(event, tab.id, workspace, onPhone)}>
       {!onPhone ? (
         <>
           <WideSheetEdge sheet={ref} wanted={height} />

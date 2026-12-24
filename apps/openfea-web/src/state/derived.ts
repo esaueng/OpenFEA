@@ -26,7 +26,7 @@ import type { PrintLayerOrientation, ResultMode, ViewMode } from "../workspaceVi
 import { answerFor, type LeftOutWithin } from "./answer";
 import { answerButtons, type AnswerButton } from "./answerActions";
 import { isAnalysisAnswer, judgedByRule, staticAnswerOf, type StudyAnswer } from "./answerRule";
-import { answerStrip } from "./answerStrip";
+import { answerStrip, phoneButtons, type Strip } from "./answerStrip";
 import { resultColorScaleFor } from "./colorScale";
 import { gapsOf, type Gap } from "./gaps";
 import { goalOf } from "./goals";
@@ -481,13 +481,12 @@ export function createWorkspaceSelectors() {
       : NO_BUTTONS)
   );
   /** The others, for the result panel, which has the open points and the report in places of their own. */
-  const actionsAfter = (shown: number) => createSelector(
-    (state: WorkspaceState) => [answerActions(state), strip(state)?.sign === "question"],
-    (buttons, isQuestion) => (isQuestion ? [] : buttons).slice(shown).filter(({ action }) => action.id !== "accept" && action.id !== "use_part_with_fillets" && action.id !== "report")
+  const actionsLeftBy = (left: (current: Strip, buttons: readonly AnswerButton[]) => readonly AnswerButton[]) => createSelector(
+    (state: WorkspaceState) => [strip(state), answerActions(state)],
+    (current, buttons) => (current ? left(current, buttons) : []).filter(({ action }) => action.id !== "accept" && action.id !== "use_part_with_fillets" && action.id !== "report")
   );
-  const panelActions = actionsAfter(2);
-  /** On a phone only the main one stands outside the panel. */
-  const phonePanelActions = actionsAfter(1);
+  const panelActions = actionsLeftBy(({ sign }, buttons) => (sign === "question" ? [] : buttons.slice(2)));
+  const phonePanelActions = actionsLeftBy((current, buttons) => phoneButtons(current, buttons).panel);
 
   const assignedFaceTints = createSelector((state: WorkspaceState) => [study(state)], (current) => assignedFaceTintsForStudy(current));
   const loadMarkers = createSelector(

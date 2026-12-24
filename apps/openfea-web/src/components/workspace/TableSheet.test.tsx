@@ -120,6 +120,15 @@ describe("the sheet under the part", () => {
     expect(height()).toBe(Number(edge.getAttribute("aria-valuemin")));
   });
 
+  test("is never lower than its least height, also after a phone made it so", async () => {
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(700);
+    const workspace = await show();
+    act(() => { workspace.openSheet("log"); workspace.resizeSheet(88); });
+    const edge = screen.getByRole("separator");
+    expect(edge.getAttribute("aria-valuenow")).toBe(edge.getAttribute("aria-valuemin"));
+    expect(screen.getByRole("region", { name: "Log" }).style.getPropertyValue("--sheet-h")).toBe("180px");
+  });
+
   test("keeps the status and announces it politely", async () => {
     const workspace = await show();
     say(workspace, "Support added.");

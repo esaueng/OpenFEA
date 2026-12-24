@@ -13,6 +13,8 @@ export const VIEWER_GIZMO_SCALE = 40;
 export const VIEWER_COMPACT_HEIGHT = 405;
 /** Below this width the scale beside the part would cover most of it. */
 export const VIEWER_COMPACT_WIDTH = 480;
+/** Below this height the scale, a notice and the cube do not fit over each other. */
+export const VIEWER_CUBE_HEIGHT = 240;
 export const VIEWER_GIZMO_COMPACT_SCALE = 26;
 export const VIEWER_GIZMO_COMPACT_MARGIN: [number, number] = [74, 96];
 /** The corner of the view the cube and its axis letters take at any turn. */
