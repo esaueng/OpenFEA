@@ -175,6 +175,7 @@ describe("renderReportPdf", () => {
       expect(withRows.length).toBeGreaterThan(1);
       expect(withRows.every((page) => has(page, /^How it moves$/))).toBe(true);
       expect(has(withRows.at(-1)!, /^The note of the table\.$/)).toBe(true);
+      expect(withRows.at(-1)!.filter(({ text }) => /^Shape \d+$/.test(text)).length).toBeGreaterThanOrEqual(3);
     }
   });
 

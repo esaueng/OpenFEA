@@ -357,7 +357,8 @@ export function CadViewer(props: CadViewerProps) {
                     through={through}
                     notJudgedWithin={props.notJudgedWithin}
                   />
-                  <NotJudgedLabels places={notJudged} surface={resultSurface} surfaceMesh={props.surfaceMesh!} />
+                  {/* In two small pictures beside each other it would cover the part; the scale says what the hatching is. */}
+                  <NotJudgedLabels places={places && compactViewer && !isNarrow ? [] : notJudged} surface={resultSurface} surfaceMesh={props.surfaceMesh!} />
                   {props.supportMarkers.map((marker) => (
                     <HeldRim key={marker.id} marker={marker} faces={props.displayModel.faces} solved={facesOnSurface} surface={resultSurface} surfaceMesh={props.surfaceMesh!} displayToSurface={displayToSurface} scale={markerScale} compact={compactViewer} onOpen={() => props.onOpenEntry("support", marker.id)} />
                   ))}

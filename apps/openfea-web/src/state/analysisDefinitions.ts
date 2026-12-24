@@ -12,6 +12,7 @@ import { formatLength, formatResultMetric, formatResultNumber, formatStress, tem
 import { AMPLE_ROOM, CAME_WITH_FILE, factorText, forCase, movementMm, nothingLoaded, type AnswerAction, type AnswerPlace } from "./answer";
 import type { GoalKey } from "./goals";
 import type { SolverSettingsPatch } from "./solverSettings";
+import { stepLabel, type StepId } from "./steps";
 
 /*
  * Chosen limits. None of them is computed, and no text presents one as if it were.
@@ -258,19 +259,18 @@ function moreShapes(requested: number): { button?: AnalysisButton } {
 const whenMet = (to: Lowering["to"], text?: string, button?: AnalysisButton) => ({ met }: HeldValue): Lowering | null =>
   (met ? { to, ...(text ? { text } : {}), ...(button ? { buttons: [button] } : {}) } : null);
 
-/** Their failure says that the solve did not answer the question. */
-const FAILED_SOLVE: Partial<Record<QualityLine["id"], AnalysisButton>> = {
-  equilibrium: { action: { id: "go_to", step: "supports" }, label: "Go to Supports" },
-  residual: { action: { id: "go_to", step: "mesh" }, label: "Go to Mesh" }
-};
+/** Their failure says that the solve did not answer the question. The sections to look at then. */
+const FAILED_SOLVE: Partial<Record<QualityLine["id"], StepId>> = { equilibrium: "supports", residual: "mesh" };
+
+const goTo = (step: StepId, study: Study): AnalysisButton => ({ action: { id: "go_to", step }, label: `Go to ${stepLabel(step, study)}` });
 
 /** What the measured lines of the result are called, and what they do to a goal while they are not settled. Without an entry a line only informs. */
 const QUALITY_CHECKS: Partial<Record<QualityLine["id"], { label?: string; touches?: readonly GoalKey[]; lowers?: (line: QualityLine, study: Study) => DefinedCheck["lowers"] }>> = {
   source: { lowers: () => whenMet("probably", CAME_WITH_FILE, RUN_AGAIN) },
   record: { lowers: () => whenMet("probably", undefined, RUN_AGAIN) },
-  equilibrium: { lowers: () => whenMet("probably", undefined, FAILED_SOLVE.equilibrium) },
+  equilibrium: { lowers: (_line, study) => whenMet("probably", undefined, goTo("supports", study)) },
   partly_solved: { lowers: () => whenMet("probably") },
-  residual: { label: "Remainder in the equations", lowers: () => whenMet("probably", undefined, FAILED_SOLVE.residual) },
+  residual: { label: "Remainder in the equations", lowers: (_line, study) => whenMet("probably", undefined, goTo("mesh", study)) },
   displacement_size: {
     label: "Size of the movement",
     touches: ["maxDisplacementMm", "safetyFactor"],
@@ -305,11 +305,11 @@ export function sharedChecks({ quality, summary, variantId, study }: SolvedRun, 
     ...quality.filter(({ id }) => id !== "convergence" && !(isUnreal && FROM_FIGURES.has(id))).map((line) => (line.id === "equilibrium" ? balanceLine(summary, line) : line)).map((line): DefinedCheck => {
       const { id, status, detail, value } = line;
       const { label = line.label, touches, lowers } = QUALITY_CHECKS[id] ?? {};
-      const button = status === "pass" ? undefined : FAILED_SOLVE[id];
+      const step = status === "pass" ? undefined : FAILED_SOLVE[id];
       return {
         id, label, value, detail,
-        state: status === "pass" ? "ok" : status === "concern" && button ? "concern" : "open",
-        ...(button ? { button } : {}),
+        state: status === "pass" ? "ok" : status === "concern" && step ? "concern" : "open",
+        ...(step ? { button: goTo(step, study) } : {}),
         ...(touches || !lowers ? { touches: touches ?? [] } : {}),
         ...(lowers && status !== "pass" ? { lowers: lowers(line, study) } : {})
       };

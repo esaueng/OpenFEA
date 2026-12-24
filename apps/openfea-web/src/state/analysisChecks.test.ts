@@ -21,8 +21,8 @@ test("the runs that the checks are tried on have the best word without them", ()
 /** For each: the run, the check, its state, the word, and what is offered. */
 test.each<[string, AskedRun, string, string, string, string | undefined]>([
   ["no record of the solve", { ...HEAT, change: (summary) => { delete summary.solveRecord; } }, "record", "open", "probably", "Run again"],
-  ["a small remainder in the balance", { ...HEAT, change: (summary) => { summary.solveRecord.equations.equilibriumError = 0.005; } }, "equilibrium", "open", "probably", "Go to Supports"],
-  ["no balance", { ...HEAT, change: (summary) => { summary.solveRecord.equations.equilibriumError = 0.02; } }, "equilibrium", "concern", "undecided", "Go to Supports"],
+  ["a small remainder in the balance", { ...HEAT, change: (summary) => { summary.solveRecord.equations.equilibriumError = 0.005; } }, "equilibrium", "open", "probably", "Go to Temperatures"],
+  ["no balance", { ...HEAT, change: (summary) => { summary.solveRecord.equations.equilibriumError = 0.02; } }, "equilibrium", "concern", "undecided", "Go to Temperatures"],
   ["a small remainder in the equations", { ...HEAT, change: (summary) => { summary.solveRecord.equations.residual = 1e-5; } }, "residual", "open", "probably", "Go to Mesh"],
   ["equations that are not solved", { ...HEAT, change: (summary) => { summary.solveRecord.equations.residual = 0.5; } }, "residual", "concern", "undecided", "Go to Mesh"],
   ["a movement of 7% of the part", { ...OVER_TIME, change: movesOfLength(0.07) }, "displacement_size", "open", "probably", undefined],

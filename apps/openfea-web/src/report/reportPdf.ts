@@ -7,7 +7,7 @@ import { TRUST_LABELS } from "../state/trust";
 import { GOAL_STATE_WORDS } from "../state/answerWords";
 import { lowerFirst } from "../textCase";
 import { displayUnitText } from "../unitDisplay";
-import { isFreeAtStart } from "../valueCurve";
+import { placeOfAsked } from "../valueCurve";
 import type { ReportChart, ReportData, ReportFigure, ReportRow, ReportTable } from "./reportTypes";
 import { REPORT_LAYOUT, REPORT_THEME, REPORT_TYPE } from "./reportTheme";
 
@@ -25,6 +25,8 @@ const PICTURE_MAX_HEIGHT = 85;
 const PICTURE_DPI = 165;
 /** Tables up to this height stay on one page. */
 const SHORT_TABLE = 60;
+/** This many rows of a table that goes on on the next page stand there at least. */
+const LAST_ROWS = 3;
 const CELL_GAP = 3;
 const HEADING_HEIGHT = 9;
 const SUBHEADING_HEIGHT = 6;
@@ -34,6 +36,8 @@ const CHART_LABEL_WIDTH = 14;
 const CHART_AXIS_SPACE = 11;
 /** Closer together than this, dots hide the line. */
 const DOT_GAP = 2;
+
+const heightOfRows = (rows: ReadonlyArray<{ height: number }>) => rows.reduce((sum, row) => sum + row.height, 0);
 
 type SignName = NonNullable<ReportData["statement"]["sign"]>;
 
@@ -251,10 +255,9 @@ class PdfReport {
   /** What of a table has to stay on one page: all of a short one, or its head and first rows. */
   private keepTogether(table: ReportTable, options?: TableOptions): number {
     const { head, body, foot } = this.createTable(table, options);
-    const height = (rows: ReadonlyArray<{ height: number }>) => rows.reduce((sum, row) => sum + row.height, 0);
-    const whole = height([...head, ...body, ...foot]);
+    const whole = heightOfRows([...head, ...body, ...foot]);
     const longest = options?.isWhole ? this.pageBottom - REPORT_LAYOUT.margin - SUBHEADING_HEIGHT : SHORT_TABLE;
-    return whole <= longest ? whole : height([...head, ...body.slice(0, table.groups?.[0] ?? 3)]);
+    return whole <= longest ? whole : heightOfRows([...head, ...body.slice(0, table.groups?.[0] ?? 3)]);
   }
 
   private createTable(table: ReportTable, { columns, stateColumn, hasHead = true }: TableOptions = {}) {
@@ -312,13 +315,16 @@ class PdfReport {
   }
 
   private table(table: ReportTable, options?: TableOptions): void {
-    const { rows, groups = [rows.length], footnote } = table;
+    const { rows, footnote, mainRow } = table;
+    const { head, body, foot, columns } = this.createTable(table, options);
+    const goesOn = rows.length > 2 * LAST_ROWS && !this.fits(heightOfRows([...head, ...body, ...foot]));
+    const groups = table.groups ?? (goesOn ? [rows.length - LAST_ROWS, LAST_ROWS] : [rows.length]);
     // All groups in the columns that fit the whole table.
-    const shares = groups.length > 1 ? { columns: this.createTable(table, options).columns.map(({ width }) => width / this.contentWidth) } : {};
+    const shares = groups.length > 1 ? { columns: columns.map(({ width }) => width / this.contentWidth) } : {};
     let start = 0;
     for (const [index, length] of groups.entries()) {
       const isLast = index === groups.length - 1;
-      const part = { ...table, rows: rows.slice(start, start + length), footnote: isLast ? footnote : undefined };
+      const part = { ...table, rows: rows.slice(start, start + length), mainRow: mainRow === undefined ? undefined : mainRow - start, footnote: isLast ? footnote : undefined };
       if (index > 0) this.ensureSpace(this.keepTogether(part, { ...options, ...shares, hasHead: false }));
       const created = this.createTable(part, { ...options, ...shares, hasHead: index === 0 || this.y === REPORT_LAYOUT.margin });
       __drawTable(this.doc, created);
@@ -397,7 +403,20 @@ class PdfReport {
     }
     for (const { at, label: value } of curve.xTicks) this.text(value, left + at * width, bottom + 4.5, REPORT_TYPE.caption, REPORT_THEME.muted, "normal", "center");
     this.text(xLabel, left + width, bottom + 9, REPORT_TYPE.caption, REPORT_THEME.muted, "normal", "right");
-    if (asked) this.askedLine(curve, asked, left, width, bottom);
+
+    const marked = curve.points[point.index]!;
+    // Over the point it is clear of a curve that rises to it, under it of one that falls.
+    const isLow = curve.points.some((item) => item.y > marked.y + 0.02) && !curve.points.some((item) => item.y < marked.y - 0.02);
+    // Past the dashed line, where that would run through it.
+    const line = curve.asked !== undefined && !curve.isAskedAlong ? bottom - curve.asked * CHART_HEIGHT : undefined;
+    const own = place(marked)[1] + (isLow ? 4.2 : -2);
+    const labelY = line !== undefined && line > own - 3.4 && line < own + 1.2 ? line + (isLow ? 3.6 : -1.6) : own;
+    const labelX = place(marked)[0] + (marked.x > 0.5 ? 0 : -1);
+    if (asked) {
+      const y = (bottom - labelY + 1) / CHART_HEIGHT;
+      const wide = this.widthOf(point.label, REPORT_TYPE.caption, "bold") / width;
+      this.askedLine(curve, asked, left, width, bottom, [{ x: marked.x, y }, { x: marked.x + (marked.x > 0.5 ? -wide : wide), y }]);
+    }
 
     this.doc.setDrawColor(REPORT_THEME.ink);
     this.doc.setFillColor(REPORT_THEME.ink);
@@ -408,23 +427,16 @@ class PdfReport {
       if (before && !before.isCut) this.doc.line(...place(before), ...place(item));
       if (hasDots && curve.points.length * DOT_GAP <= width) this.doc.circle(...place(item), 0.6, "F");
     }
-    const marked = curve.points[point.index]!;
     const [x, y] = place(marked);
     this.doc.circle(x, y, 1, "F");
-    // Over the point it is clear of a curve that rises to it, under it of one that falls.
-    const isLow = curve.points.some((item) => item.y > marked.y + 0.02) && !curve.points.some((item) => item.y < marked.y - 0.02);
-    // Past the dashed line, where that would run through it.
-    const line = curve.asked !== undefined && !curve.isAskedAlong ? bottom - curve.asked * CHART_HEIGHT : undefined;
-    const own = y + (isLow ? 4.2 : -2);
-    const at = line !== undefined && line > own - 3.4 && line < own + 1.2 ? line + (isLow ? 3.6 : -1.6) : own;
-    this.text(point.label, x + (marked.x > 0.5 ? 0 : -1), at, REPORT_TYPE.caption, REPORT_THEME.ink, "bold", marked.x > 0.5 ? "right" : "left");
+    this.text(point.label, labelX, labelY, REPORT_TYPE.caption, REPORT_THEME.ink, "bold", marked.x > 0.5 ? "right" : "left");
 
     this.y = bottom + CHART_AXIS_SPACE;
     this.paragraph(label, { size: REPORT_TYPE.caption, color: REPORT_THEME.muted });
     this.y += 3;
   }
 
-  private askedLine(curve: ReportChart["curve"], asked: string, left: number, width: number, bottom: number): void {
+  private askedLine(curve: ReportChart["curve"], asked: string, left: number, width: number, bottom: number, label: ReportChart["curve"]["points"]): void {
     const { asked: at, isAskedAlong } = curve;
     if (at === undefined) return;
     this.doc.setDrawColor(REPORT_THEME.muted);
@@ -434,9 +446,12 @@ class PdfReport {
     if (isAskedAlong) this.doc.line(x, bottom - CHART_HEIGHT, x, bottom);
     else this.doc.line(left, y, left + width, y);
     this.doc.setLineDashPattern([], 0);
-    const isAtStart = isAskedAlong ? at < 0.6 : isFreeAtStart(curve);
-    const [textX, textY] = isAskedAlong ? [x + (isAtStart ? 1.5 : -1.5), bottom - 2] : [isAtStart ? left + 1.5 : left + width, y + (at > 0.9 ? 3.6 : -1.4)];
-    this.text(`Asked: ${asked}`, textX, textY, REPORT_TYPE.caption, REPORT_THEME.muted, "normal", isAtStart ? "left" : "right");
+    const words = `Asked: ${asked}`;
+    const { startsHere, isAbove } = placeOfAsked(curve, (this.widthOf(words, REPORT_TYPE.caption) + 3) / width, 5 / CHART_HEIGHT, label);
+    const [textX, textY] = isAskedAlong
+      ? [x + (startsHere ? 1.5 : -1.5), isAbove ? bottom - CHART_HEIGHT + 3.6 : bottom - 2]
+      : [startsHere ? left + 1.5 : left + width, y + (isAbove ? -1.4 : 3.6)];
+    this.text(words, textX, textY, REPORT_TYPE.caption, REPORT_THEME.muted, "normal", startsHere ? "left" : "right");
   }
 
   /** Lines of text from `y` on. It moves to the next page whole. */
@@ -445,6 +460,12 @@ class PdfReport {
     this.ensureSpace(this.heightOf(lines, size));
     this.text(lines, REPORT_LAYOUT.margin + indent, this.y + size * 0.36, size, color, weight);
     this.y += this.heightOf(lines, size);
+  }
+
+  private widthOf(text: string, size: number, weight: "normal" | "bold" = "normal"): number {
+    this.doc.setFont(this.fontFamily, weight);
+    this.doc.setFontSize(size);
+    return this.doc.getTextWidth(text);
   }
 
   private heightOf(lines: readonly string[], size: number): number {

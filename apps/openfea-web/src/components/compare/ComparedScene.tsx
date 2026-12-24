@@ -106,7 +106,7 @@ export function ComparedScene({ compared, own, copy, labels, pictures, controlsR
   const otherPicture = shown[otherSide(ownSide)].picture;
   return (
     <>
-      {otherPicture ? <OtherPicture key={otherPicture.data.surfaceMesh!.id} picture={otherPicture} mode={shown.mode} group={other} footprintOf={footprintOf} view={view} /> : null}
+      {otherPicture ? <OtherPicture key={otherPicture.data.surfaceMesh!.id} picture={otherPicture} mode={shown.mode} group={other} footprintOf={footprintOf} view={view} isSmall={isCompact && !isNarrow} /> : null}
       {copy && isCopied ? (
         <>
           <OrbitControls ref={beside} domElement={copy} enableDamping={!reducedMotion} dampingFactor={0.08} zoomToCursor onChange={() => invalidate()} onStart={() => onInteractionChange(true)} onEnd={() => onInteractionChange(false)} />
@@ -120,7 +120,7 @@ export function ComparedScene({ compared, own, copy, labels, pictures, controlsR
 
 const NO_BOX: RefObject<HTMLDivElement | null> = { current: null };
 
-function OtherPicture({ picture, mode, group, footprintOf, view }: Pick<ComparedSceneProps, "footprintOf" | "view"> & { picture: ComparedPicture; mode: ComparedView["shown"]["mode"]; group: RefObject<THREE.Group | null> }) {
+function OtherPicture({ picture, mode, group, footprintOf, view, isSmall }: Pick<ComparedSceneProps, "footprintOf" | "view"> & { picture: ComparedPicture; mode: ComparedView["shown"]["mode"]; group: RefObject<THREE.Group | null>; isSmall: boolean }) {
   const { fields, mark, notJudgedWithin, data } = picture;
   const surfaceMesh = data.surfaceMesh!;
   const stressComponent = useContext(StressComponentContext);
@@ -141,7 +141,7 @@ function OtherPicture({ picture, mode, group, footprintOf, view }: Pick<Compared
     <group ref={group} visible={false}>
       <group scale={footprint.scale} position={footprint.position}>
         <SolverSurfaceResult surfaceMesh={surfaceMesh} scalarField={drawn.scalarField} displacementField={drawn.displacementField} resultMode={mode} deformation={deformation} showElementEdges={showElementEdges} sectionCapSupplied={false} surface={surface} notJudgedWithin={notJudgedWithin} />
-        <NotJudgedLabels places={placesNotJudged(notJudgedWithin, surfaceMesh)} surface={surface} surfaceMesh={surfaceMesh} />
+        {isSmall ? null : <NotJudgedLabels places={placesNotJudged(notJudgedWithin, surfaceMesh)} surface={surface} surfaceMesh={surfaceMesh} />}
       </group>
       {mark ? <ResultPeakCallout id={mark.label} label={mark.label} location={mark.location} surfaceMesh={surfaceMesh} overLimit={false} footprint={footprint} displacementField={drawn.displacementField} vectorScale={deformation.vectorScale} /> : null}
     </group>

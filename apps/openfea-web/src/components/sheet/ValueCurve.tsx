@@ -1,5 +1,5 @@
 import { memo, type KeyboardEvent, type PointerEvent } from "react";
-import { isFreeAtStart, nearestCurvePoint, type ValueCurve as Curve } from "../../valueCurve";
+import { nearestCurvePoint, placeOfAsked, type ValueCurve as Curve } from "../../valueCurve";
 import { formatResultNumber } from "../../unitDisplay";
 import { useWidth } from "./useWidth";
 
@@ -8,6 +8,8 @@ const MIN_HEIGHT = 100;
 const LARGE_STEP = 10;
 /** Closer together than this in pixels, dots hide the line. */
 const DOT_GAP = 8;
+/** About how much the words of what is asked take, for each letter and in height. */
+const [LETTER, WORDS_HEIGHT] = [7, 18];
 
 interface Drawing {
   curve: Curve;
@@ -109,6 +111,9 @@ const CurveDrawing = memo(function CurveDrawing({ curve, xLabel, yLabel, asked, 
   const right = width - RIGHT;
   const { points } = curve;
   const showsDots = hasDots && (right - left) / (points.length - 1) >= DOT_GAP;
+  const words = `Asked: ${asked}`;
+  const { startsHere, isAbove } = placeOfAsked(curve, (words.length * LETTER) / (right - left), WORDS_HEIGHT / (height - TOP - BOTTOM));
+  const anchor = startsHere ? "start" : "end";
   const notes = [yLabel, curve.logarithmic && "logarithmic scale", curve.cutAbove !== undefined && `higher than ${formatResultNumber(curve.cutAbove)} is not drawn`];
   return (
     <>
@@ -123,13 +128,12 @@ const CurveDrawing = memo(function CurveDrawing({ curve, xLabel, yLabel, asked, 
       {curve.asked !== undefined && curve.isAskedAlong ? (
         <g className="curve-asked">
           <line x1={x(curve.asked)} x2={x(curve.asked)} y1={TOP} y2={height - BOTTOM} />
-          {/* Under the curve, which rises to the right. */}
-          <text x={x(curve.asked) + (curve.asked < 0.6 ? 5 : -5)} y={height - BOTTOM - 7} textAnchor={curve.asked < 0.6 ? "start" : "end"}>{`Asked: ${asked}`}</text>
+          <text x={x(curve.asked) + (startsHere ? 5 : -5)} y={isAbove ? TOP + 11 : height - BOTTOM - 7} textAnchor={anchor}>{words}</text>
         </g>
       ) : curve.asked !== undefined ? (
         <g className="curve-asked">
           <line x1={left} x2={right} y1={y(curve.asked)} y2={y(curve.asked)} />
-          <text x={isFreeAtStart(curve) ? left + 4 : right} y={y(curve.asked) + (curve.asked > 0.9 ? 13 : -5)} textAnchor={isFreeAtStart(curve) ? "start" : "end"}>{`Asked: ${asked}`}</text>
+          <text x={startsHere ? left + 4 : right} y={y(curve.asked) + (isAbove ? -5 : 13)} textAnchor={anchor}>{words}</text>
         </g>
       ) : null}
       <g className="curve-lines">

@@ -90,10 +90,30 @@ export function nearestCurvePoint(curve: Pick<ValueCurve, "points">, x: number, 
   return nearest;
 }
 
-/** Whether the curve keeps farther from what is asked at its start than at its end, so that the words go there. */
-export function isFreeAtStart({ points, asked }: ValueCurve): boolean {
-  const roomAt = (isThere: (x: number) => boolean) => Math.min(...points.filter(({ x }) => isThere(x)).map(({ y }) => Math.abs(y - asked!)));
-  return roomAt((x) => x < 0.4) > roomAt((x) => x > 0.6);
+/** How finely the curve is followed under the words, as a share of the axes. */
+const FOLLOWED = 0.01;
+
+/**
+ * Where the words beside the line of what is asked keep clear of the curve, or hide the least of it.
+ * They are `wide` and `high` as shares of the axes, start at the left end or end at the right one,
+ * and stand over the line or under it. Beside an upright line they stand at its right or left, at the top or at the bottom.
+ * `taken` is a line through other words.
+ */
+export function placeOfAsked({ points, asked = 0, isAskedAlong }: ValueCurve, wide: number, high: number, taken: ValueCurve["points"] = []): { startsHere: boolean; isAbove: boolean } {
+  const drawn = [points, taken].flatMap((line) => line.flatMap((to, index) => {
+    const from = line[index - 1];
+    if (!from || from.isCut || to.isCut) return [];
+    const count = Math.ceil(Math.max(Math.abs(to.x - from.x), Math.abs(to.y - from.y)) / FOLLOWED);
+    return Array.from({ length: count + 1 }, (_, step) => ({ x: from.x + (to.x - from.x) * (step / (count || 1)), y: from.y + (to.y - from.y) * (step / (count || 1)) }));
+  }));
+  const places = [[false, true], [true, true], [false, false], [true, false]].map(([startsHere, isAbove]) => {
+    const left = isAskedAlong ? (startsHere ? asked : asked - wide) : startsHere ? 0 : 1 - wide;
+    const bottom = isAskedAlong ? (isAbove ? 1 - high : 0) : isAbove ? asked : asked - high;
+    const isInside = left >= 0 && left + wide <= 1 && bottom >= 0 && bottom + high <= 1;
+    return { startsHere: startsHere!, isAbove: isAbove!, hides: isInside ? drawn.filter(({ x, y }) => x >= left && x <= left + wide && y >= bottom && y <= bottom + high).length : Infinity };
+  });
+  const { startsHere, isAbove } = places.reduce((best, place) => (place.hides < best.hides ? place : best));
+  return { startsHere, isAbove };
 }
 
 export interface ResponseModeReading {

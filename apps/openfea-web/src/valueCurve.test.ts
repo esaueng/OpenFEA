@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { nearestCurvePoint, responseAtModes, responseCurve, valueCurve } from "./valueCurve";
+import { nearestCurvePoint, placeOfAsked, responseAtModes, responseCurve, valueCurve } from "./valueCurve";
 import { frequencyResponse } from "./newAnalysisFixtures";
 
 describe("frequency response curve", () => {
@@ -77,5 +77,18 @@ describe("a value over time", () => {
   test("is read at the height that is pointed at where several values stand over one place", () => {
     const upright = valueCurve([0, 0, 0, 1], [0, 1, 2, 4]);
     expect([0, 0.3, 0.6].map((y) => nearestCurvePoint(upright, 0, y))).toEqual([0, 1, 2]);
+  });
+
+  test("puts the words of what is asked where they hide none of the curve", () => {
+    const at = (values: number[], asked: number) => placeOfAsked(valueCurve(values.map((_, index) => index), values, { asked }), 0.3, 0.1);
+    // Clear on every side: over the line, at its right end.
+    expect(at([3, 3, 3, 3], 2)).toEqual({ startsHere: false, isAbove: true });
+    // It ends just over what is asked, so the words go to the start, and under the line where it also starts there.
+    expect(at([20, 9, 8, 7.4], 7)).toEqual({ startsHere: true, isAbove: true });
+    expect(at([7.3, 20, 9, 7.4], 7)).toEqual({ startsHere: false, isAbove: false });
+    // What is asked along the other axis has its words beside an upright line.
+    const along = (values: number[]) => placeOfAsked(valueCurve([0, 1, 2], values, { askedAlong: 1 }), 0.3, 0.1);
+    expect(along([0, 40, 80])).toEqual({ startsHere: false, isAbove: true });
+    expect(along([80, 79, 0])).toEqual({ startsHere: false, isAbove: false });
   });
 });
