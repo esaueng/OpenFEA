@@ -11,11 +11,11 @@ import { sampleSolidVolumeMm3 } from "../../../modelPanelState";
 import { isManagedNamedSelection } from "../../../namedSelections";
 import { entryName, sameLoadAs, storedQuantity, type Entry, type EntryRef } from "../../../state/entryCommands";
 import { OPPOSING_FACE_TASK } from "../../../state/gaps";
-import { isOnePlainCase, loadTableRules } from "../../../state/loadTable";
+import { isOnePlainCase, loadTableRules, temperatureTimes } from "../../../state/loadTable";
 import { inStoredUnit } from "../../../state/outline";
 import { stepFaceLabelForUnits } from "../../../stepFaceLabels";
 import { displayFacesForEntry, supportDescriptionInGlobalAxes } from "../../../supportDescriptions";
-import { formatDisplayNumber, formatMass, temperatureForUnits, type UnitSystem } from "../../../unitDisplay";
+import { formatDisplayNumber, formatMass, type UnitSystem } from "../../../unitDisplay";
 import { formatEquivalentForce } from "../PanelChrome";
 
 export interface EntryContext { study: Study; displayModel: DisplayModel; unitSystem: UnitSystem }
@@ -107,18 +107,6 @@ export function entryLines({ kind }: Pick<EntryRef, "kind">, entry: Entry, conte
       ...(payload && !waits ? [`${formatEquivalentForce(equivalentForceForLoad(load), unitSystem)} weight`] : [])
     ].filter(Boolean).join(" · ")
   };
-}
-
-/** What a factor makes of a temperature, which is not the factor times its number: 140 °C for × 2 of 80 °C over 20 °C. Null for other loads. */
-export function temperatureTimes({ type, parameters }: Load, factor: number, unitSystem: UnitSystem): string | null {
-  if (type !== "temperature" || factor === 0 || factor === 1) return null;
-  const reference = Number(parameters.referenceTemperature);
-  const text = (celsius: number) => {
-    const { value, units } = temperatureForUnits(celsius, "°C", unitSystem);
-    return `${formatDisplayNumber(value)} ${units}`;
-  };
-  const times = `${formatDisplayNumber(factor)} times the difference from ${text(reference)}`;
-  return typeof parameters.sourceStudyId === "string" || typeof parameters.value !== "number" ? times : `${text(reference + factor * (parameters.value - reference))}, ${times}`;
 }
 
 /** The load cases a load is in, such as "Pull, Wind (× 1.5)". Empty while there is nothing to say of load cases. */

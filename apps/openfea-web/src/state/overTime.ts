@@ -1,11 +1,14 @@
 import { finiteExtrema } from "@openfea/core";
-import type { ResultField } from "@openfea/schema";
+import type { ResultField, StudyGoal } from "@openfea/schema";
 import { RESULT_FIELDS } from "@openfea/study-core";
-import type { Positions } from "../../state/positions";
-import { resultQuantityLabel } from "../../state/resultView";
-import { resolveResultProbe, selectActiveResultField, stressComponentForField, type ResultProbePin } from "../../resultSelection";
-import { lowerFirst } from "../../textCase";
-import type { ResultMode, StressComponent } from "../../workspaceViewTypes";
+import { valueText } from "./goals";
+import type { Positions } from "./positions";
+import { resultQuantityLabel } from "./resultView";
+import { resolveResultProbe, selectActiveResultField, stressComponentForField, type ResultProbePin } from "../resultSelection";
+import { lowerFirst } from "../textCase";
+import { lengthForUnits, type UnitSystem } from "../unitDisplay";
+import { valueCurve, type ValueCurve } from "../valueCurve";
+import type { ResultMode, StressComponent } from "../workspaceViewTypes";
 
 type Quantity = { resultMode: ResultMode; stressComponent: StressComponent };
 type SurfaceMesh = Parameters<typeof selectActiveResultField>[0]["surfaceMesh"];
@@ -50,4 +53,18 @@ export function overTime(fields: ResultField[], frameIndexes: Positions["frameIn
     // While nothing is loaded the surface has a very high factor in place of none.
     atPins: pins.map((pin) => moments.map(({ onSurface }, index) => (values[index] === Infinity ? Infinity : resolveResultProbe(pin, onSurface, surfaceMesh)?.value ?? Number.NaN)))
   };
+}
+
+/** Safety factors go to infinity while nothing is loaded. The scale ends where they stop to matter. */
+const FACTOR_REACH = 4;
+
+/** The curve through the saved moments, with what is asked of its values. */
+export function curveOverTime(seconds: readonly number[], values: readonly number[], resultMode: ResultMode, { maxDisplacementMm, safetyFactor }: StudyGoal, unitSystem: UnitSystem): { curve: ValueCurve; asked?: string } {
+  const isFactor = resultMode === "safety_factor";
+  const asked = resultMode === "displacement" && maxDisplacementMm !== undefined ? { value: lengthForUnits(maxDisplacementMm, "mm", unitSystem).value, text: `at most ${valueText(maxDisplacementMm, "length", unitSystem)}` }
+    : isFactor && safetyFactor !== undefined ? { value: safetyFactor, text: `at least ${valueText(safetyFactor, "ratio", unitSystem)}` }
+      : undefined;
+  const lowest = Math.min(...values);
+  const top = isFactor ? FACTOR_REACH * Math.max(Number.isFinite(lowest) ? lowest : 1, asked?.value ?? 1) : undefined;
+  return { curve: valueCurve(seconds, values, { asked: asked?.value, top }), asked: asked?.text };
 }

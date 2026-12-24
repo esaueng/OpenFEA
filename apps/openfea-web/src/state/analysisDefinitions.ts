@@ -421,6 +421,12 @@ const frequenciesOf = ({ summary }: SolvedRun<ModalResultSummary>) => summary.mo
 /** How far a frequency lies from a band. Inside it, how far from its nearer end, below zero. */
 export const distanceFromBand = (frequency: number, [from, to]: readonly [number, number]) => Math.max(from - frequency, frequency - to);
 
+/** That distance in Hz, as the tables have it. */
+export function awayFromBand(frequency: number, band: readonly [number, number]): string {
+  const away = distanceFromBand(frequency, band);
+  return away <= 0 ? "Inside" : formatResultNumber(Number(away.toPrecision(3)));
+}
+
 const vibration: AnalysisDefinition<ModalResultSummary> = {
   reads: isModalResultSummary,
   goals: {

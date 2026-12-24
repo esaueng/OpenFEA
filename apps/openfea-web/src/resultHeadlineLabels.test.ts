@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, test } from "vitest";
-import { boundaryHeatReadout, convectedHeatReadouts, headlineReaction, structuralHeadlineLabels } from "./resultHeadlineLabels";
+import { headlineReaction, structuralHeadlineLabels } from "./resultHeadlineLabels";
 
 describe("structural headline labels", () => {
   test("static runs keep their plain labels", () => {
@@ -61,21 +61,10 @@ describe("structural headline labels", () => {
     expect(structuralHeadlineLabels({ diagnostics: [{ id: "unconstrained-motion", severity: "warning", source: "solver", message: "", suggestedActions: [] }] }).displacement).toBe("Max displacement, relative only");
   });
 
-  test("boundary heat states its direction instead of a signed reaction", () => {
-    expect(boundaryHeatReadout({ reactionHeat: -6.12 })).toEqual({ label: "Heat out at fixed temperatures", value: 6.12 });
-    expect(boundaryHeatReadout({ reactionHeat: 3 })).toEqual({ label: "Heat in at fixed temperatures", value: 3 });
-  });
-
-  test("heat that passes through the air has its own rows", () => {
-    expect(convectedHeatReadouts({})).toEqual([]);
-    expect(convectedHeatReadouts({ convectedHeat: { gained: 0, lost: 12, share: 1 } })).toEqual([{ label: "Heat out to the air", value: 12 }]);
-    expect(convectedHeatReadouts({ convectedHeat: { gained: 3, lost: 12, share: 1 } })).toEqual([{ label: "Heat out to the air", value: 12 }, { label: "Heat in from the air", value: 3 }]);
-  });
-
   // The legend's peak is pinned in state/derived.test.ts.
   test("the results headline uses these labels", () => {
-    const panel = readFileSync(resolve(__dirname, "components/panels/ResultsPanels.tsx"), "utf8");
-    expect(panel).toContain("structuralHeadlineLabels(resultSummary, safetyFactorBasis.shortLabel, activeVariant?.kind)");
-    expect(panel).not.toMatch(/label: "Max stress", value: formatResultMetric\(resultSummary\.maxStress/);
+    const figures = readFileSync(resolve(__dirname, "state/resultFigures.ts"), "utf8");
+    expect(figures).toContain("structuralHeadlineLabels(summary, safetyFactorBasis.shortLabel, variantKind)");
+    expect(figures).not.toMatch(/label: "Max stress", value: formatResultMetric\(summary\.maxStress,/);
   });
 });

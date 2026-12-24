@@ -1,5 +1,5 @@
 import { memo, type KeyboardEvent, type PointerEvent } from "react";
-import { nearestCurvePoint, type ValueCurve as Curve } from "../../valueCurve";
+import { isFreeAtStart, nearestCurvePoint, type ValueCurve as Curve } from "../../valueCurve";
 import { formatResultNumber } from "../../unitDisplay";
 import { useWidth } from "./useWidth";
 
@@ -136,9 +136,3 @@ const CurveDrawing = memo(function CurveDrawing({ curve, xLabel, units, asked, h
     </>
   );
 });
-
-/** Whether the curve keeps farther from what is asked at its start than at its end, so that the words go there. */
-function isFreeAtStart({ points, asked }: Curve): boolean {
-  const roomAt = (isThere: (x: number) => boolean) => Math.min(...points.filter(({ x }) => isThere(x)).map(({ y }) => Math.abs(y - asked!)));
-  return roomAt((x) => x < 0.4) > roomAt((x) => x > 0.6);
-}

@@ -34,8 +34,6 @@ const rightPanelSource = [
   "panels/ResultsPanels.tsx",
   "panels/results/ResultPanelParts.tsx",
   "panels/results/ResultExportMenu.tsx",
-  "panels/results/ModeShapeResultsPanels.tsx",
-  "panels/results/ThermalResultsPanel.tsx",
   "panels/PanelChrome.tsx",
   "panels/RightPanelProps.tsx"
 ].map((relative) => readFileSync(resolve(__dirname, relative), "utf8")).join("\n");
@@ -571,7 +569,9 @@ describe("RightPanel payload mass controls", () => {
     }));
     const markup = renderPanel("results", { study: modalStudy, resultSummary: modalSummary, resultFields: modalFields, selectedModeIndex: 1, onExportResultData: vi.fn() });
     expect(markup).toContain("Shape 1");
-    expect(markup).toContain("81.5 Hz");
+    // The strip and the table under the part have the frequencies.
+    expect(markup).not.toContain("81.5 Hz");
+    expect(markup).toMatch(/Eigenvalue<\/span><strong>2\.622e\+5/);
     expect(markup).not.toContain("aria-pressed");
     expect(markup).not.toContain('type="range"');
     expect(markup).toContain("Block shift-invert");
@@ -608,7 +608,7 @@ describe("RightPanel payload mass controls", () => {
     const markup = renderPanel("results", { study: modalStudy, resultSummary: modalSummary, resultFields: [], selectedModeIndex: 1 });
     expect(markup).toContain("Mass the shapes move");
     expect(markup).toContain("A later frequency response along X, Y and Z needs more shapes.");
-    expect(markup).toContain("First natural frequency");
+    expect(markup).toMatch(/Mass of the part<\/span><strong>10\.8 kg/);
     expect(markup).not.toContain("<table");
   });
 
@@ -1909,7 +1909,7 @@ describe("safety factor basis in the panels (plan 036 R3.4)", () => {
   test("states the yield basis in the figures and explains why ultimate is unavailable", () => {
     const basis = resolveSafetyFactorBasis({ study: dynamicStudy, unitSystem: "SI" });
     const html = renderPanel("results", { study: dynamicStudy, resultSummary: overTime, safetyFactorBasis: basis, onSafetyFactorBasisChange: vi.fn() });
-    expect(html).toContain("(yield, von Mises)");
+    expect(html).toContain("Yield strength over von Mises stress");
     expect(html).toMatch(/Safety factor, at least 2<.*<td>1\.8<\/td>/);
     // It is chosen where the factor is asked for.
     expect(html).not.toContain("Safety factor basis");
@@ -1945,14 +1945,14 @@ describe("safety factor basis in the panels (plan 036 R3.4)", () => {
       };
       const html = renderPanel("results", shown);
       expect(html).toMatch(/Safety factor, at least 2<.*<td>0\.9<\/td>/);
-      expect(html).toContain(unitSystem === "SI" ? "(allowable 138 MPa, von Mises)" : "(allowable 20.02 ksi, von Mises)");
+      expect(html).toContain(unitSystem === "SI" ? "Allowable stress (138 MPa) over von Mises stress" : "Allowable stress (20.02 ksi) over von Mises stress");
       expect(renderPanel("goal", shown)).toMatch(unitSystem === "SI" ? /value="138"[^>]*\/><span[^>]*>MPa<\/span>/ : /value="20.0152"[^>]*\/><span[^>]*>ksi<\/span>/);
     }
   });
 
   test("without a basis (older embeddings) the panel keeps the solver's yield wording", () => {
     const html = renderPanel("results", { study: dynamicStudy, resultSummary: overTime });
-    expect(html).toContain("(yield, von Mises)");
+    expect(html).toContain("Yield strength over von Mises stress");
     expect(html).not.toContain("Divide by");
   });
 });
@@ -1961,16 +1961,13 @@ describe("results of the newer analyses", () => {
   const results = (type: Study["type"], resultSummary: ResultSummary) =>
     renderPanel("results", { study: StudySchema.parse({ ...study, type, solverSettings: {} }), resultSummary, resultFields: [] });
 
-  test("buckling leads with its load factor and offers no strength verdict or load capacity", () => {
+  test("buckling has the figures under the applied load beside its table, and no strength verdict or load capacity", () => {
     const html = results("linear_buckling", bucklingSummary);
-    expect(html).toContain("Lowest buckling load factor");
+    expect(html).toMatch(/Max stress under the applied load<\/span><strong>60 MPa/);
     expect(html).toContain("so it buckles earlier");
     expect(html).not.toContain("Safety factor");
     expect(html).not.toMatch(/\bHz\b/);
-    expect(html).toContain("A load factor multiplies every load at the same time.");
-    const heat = { id: "heat", type: "temperature", selectionRef: "selection-top", parameters: { value: 80, referenceTemperature: 20, units: "°C" }, status: "complete" };
-    const heated = renderPanel("results", { study: StudySchema.parse({ ...study, type: "linear_buckling", solverSettings: {}, loads: [heat] }), resultSummary: bucklingSummary, resultFields: [] });
-    expect(heated).toContain("A load factor multiplies every load (for a temperature, its difference from the stress-free temperature) at the same time.");
+    expect(html).not.toContain("Load multiplier");
   });
 
   test("a nonlinear static result shows its yielding, and leaves the contacts to their table", () => {

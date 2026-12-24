@@ -2,7 +2,7 @@ import { MAX_LOAD_CASES, MAX_RESULT_VARIANTS, type Load, type Study } from "@ope
 import { loadColumns, loadsInNoColumn, storedColumns, STUDY_TYPES, type LoadColumn } from "@openfea/study-core";
 import { loadDisplayLabels } from "../supportLabels";
 import { joinWords } from "../textCase";
-import { formatDisplayNumber } from "../unitDisplay";
+import { formatDisplayNumber, temperatureForUnits, type UnitSystem } from "../unitDisplay";
 import { patchedStudy, type Edit, type StudyEdit } from "./studyEdit";
 
 /* The loads of a study by its load cases, each cell a factor. How that is stored is in loadColumns of study-core. */
@@ -131,4 +131,16 @@ function changed(study: Study, columns: readonly LoadColumn[], message: string):
   const stored = storedColumns(study.loads, columns);
   if (stored.loadCases.length > MAX_LOAD_CASES) return { rejected: `Factors, and a load in several load cases, are possible with ${MAX_LOAD_CASES} loads at most.` };
   return { study: patchedStudy(study, stored), message };
+}
+
+/** What a factor makes of a temperature, which is not the factor times its number: 140 °C for × 2 of 80 °C over 20 °C. Null for other loads. */
+export function temperatureTimes({ type, parameters }: Load, factor: number, unitSystem: UnitSystem): string | null {
+  if (type !== "temperature" || factor === 0 || factor === 1) return null;
+  const reference = Number(parameters.referenceTemperature);
+  const text = (celsius: number) => {
+    const { value, units } = temperatureForUnits(celsius, "°C", unitSystem);
+    return `${formatDisplayNumber(value)} ${units}`;
+  };
+  const times = `${formatDisplayNumber(factor)} times the difference from ${text(reference)}`;
+  return typeof parameters.sourceStudyId === "string" || typeof parameters.value !== "number" ? times : `${text(reference + factor * (parameters.value - reference))}, ${times}`;
 }

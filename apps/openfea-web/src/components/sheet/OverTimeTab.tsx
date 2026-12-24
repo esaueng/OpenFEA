@@ -6,19 +6,17 @@ import { MAX_RESULT_PROBES } from "../../resultSelection";
 import { forCase } from "../../state/answer";
 import { showFrame } from "../../state/answerActions";
 import { isAnalysisAnswer } from "../../state/answerRule";
-import { goalOf, valueText } from "../../state/goals";
+import { goalOf } from "../../state/goals";
+import { curveOverTime, overTime, type OverTime } from "../../state/overTime";
 import { positionShown, type Positions } from "../../state/positions";
 import { useWorkspace, useWorkspaceState } from "../../state/workspace";
-import { formatResultMetric, formatResultNumber, lengthForUnits } from "../../unitDisplay";
-import { valueCurve } from "../../valueCurve";
+import { formatResultMetric, formatResultNumber } from "../../unitDisplay";
 import { formatSeconds, secondsText, SettingHelpTrigger } from "../panels/PanelChrome";
 import { CurveAndNumbers } from "./CurveAndNumbers";
 import { ChoiceTable, headIn } from "./ChoiceTable";
-import { overTime, type OverTime } from "./overTime";
 import { ValueCurve } from "./ValueCurve";
 
-/** Safety factors go to infinity while nothing is loaded. The scale ends where they stop to matter. */
-const FACTOR_REACH = 4;
+const NOTHING_ASKED = {};
 
 const unitsOf = ({ units, isAveraged }: OverTime) => [units, isAveraged && "averaged on the surface"].filter(Boolean).join(", ");
 
@@ -45,16 +43,8 @@ export function OverTimeTab({ study, summary, caseName, isOutdated }: { study: S
     return { movement: quantity("displacement"), stress: quantity("stress") };
   }, [positions, fields, surfaceMesh]);
   const shown = useMemo(() => (positions ? overTime(fields, positions.frameIndexes, { resultMode, stressComponent }, surfaceMesh, pins) : null), [positions, fields, resultMode, stressComponent, surfaceMesh, pins]);
-  const { maxDisplacementMm, safetyFactor } = isOutdated ? {} : goalOf(study);
-  const asked = resultMode === "displacement" && maxDisplacementMm !== undefined ? { value: lengthForUnits(maxDisplacementMm, "mm", unitSystem).value, text: `at most ${valueText(maxDisplacementMm, "length", unitSystem)}` }
-    : resultMode === "safety_factor" && safetyFactor !== undefined ? { value: safetyFactor, text: `at least ${valueText(safetyFactor, "ratio", unitSystem)}` }
-      : undefined;
-  const curve = useMemo(() => {
-    if (!shown || positions?.kind !== "moments") return null;
-    const lowest = Math.min(...shown.values);
-    const top = resultMode === "safety_factor" ? FACTOR_REACH * Math.max(Number.isFinite(lowest) ? lowest : 1, asked?.value ?? 1) : undefined;
-    return valueCurve(positions.seconds, shown.values, { asked: asked?.value, top });
-  }, [positions, shown, resultMode, asked?.value]);
+  const goal = isOutdated ? NOTHING_ASKED : goalOf(study);
+  const drawn = useMemo(() => (shown && positions?.kind === "moments" ? curveOverTime(positions.seconds, shown.values, resultMode, goal, unitSystem) : null), [positions, shown, resultMode, goal, unitSystem]);
   const table = useMemo(() => {
     if (positions?.kind !== "moments" || !read || !shown) return null;
     // The curve stands in the table too: where it is neither of the two that are always there, in a column of its own.
@@ -73,7 +63,7 @@ export function OverTimeTab({ study, summary, caseName, isOutdated }: { study: S
   const show = useCallback((id: number | string) => {
     if (positions) showFrame(workspace, positions.frameIndexes[Number(id)]!);
   }, [workspace, positions]);
-  if (positions?.kind !== "moments" || !shown || !curve || !table) return <p className="sheet-empty">This result keeps one moment only, which the part shows.</p>;
+  if (positions?.kind !== "moments" || !shown || !drawn || !table) return <p className="sheet-empty">This result keeps one moment only, which the part shows.</p>;
 
   const { seconds } = positions;
   const isFactor = resultMode === "safety_factor";
@@ -83,12 +73,12 @@ export function OverTimeTab({ study, summary, caseName, isOutdated }: { study: S
         <CurveOfMoments
           positions={positions}
           title={shown.label + (isFactor && restBehindPeak(summary) ? ", everywhere" : "") + forCase(caseName)}
-          curve={curve}
+          curve={drawn.curve}
           xs={seconds}
           xLabel="Time, s"
           units={unitsOf(shown)}
           reading={(index) => `${shown.units ? formatResultMetric(shown.values[index]!, shown.units) : formatResultNumber(shown.values[index])} at ${formatSeconds(seconds[index]!)}`}
-          asked={asked?.text}
+          asked={drawn.asked}
           hasDots
           onRead={show}
         />

@@ -90,6 +90,12 @@ export function nearestCurvePoint(curve: Pick<ValueCurve, "points">, x: number, 
   return nearest;
 }
 
+/** Whether the curve keeps farther from what is asked at its start than at its end, so that the words go there. */
+export function isFreeAtStart({ points, asked }: ValueCurve): boolean {
+  const roomAt = (isThere: (x: number) => boolean) => Math.min(...points.filter(({ x }) => isThere(x)).map(({ y }) => Math.abs(y - asked!)));
+  return roomAt((x) => x < 0.4) > roomAt((x) => x > 0.6);
+}
+
 export interface ResponseModeReading {
   frequencyHz: number;
   /** Amplitude at the mode's own frequency; absent for a mode outside the sweep. */
