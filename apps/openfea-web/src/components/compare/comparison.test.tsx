@@ -408,7 +408,7 @@ describe("the screen of a comparison", () => {
     const bar = within(screen.getByRole("group", { name: "What is compared" }));
     fireEvent.click(bar.getByRole("button", { name: "First: Run 2" }));
     const items = screen.getAllByRole("menuitemradio");
-    expect(items.map((item) => item.textContent)).toEqual(["Run 3L1: Force 1,500 N → Force 2,500 N", "Run 2L1: Force 1,000 N → Force 1,500 N", "Run 1First run"]);
+    expect(items.map((item) => item.textContent)).toEqual(["Run 3L1: Force 1,500 N → Force 2,500 NIt is the other side already", "Run 2L1: Force 1,000 N → Force 1,500 N", "Run 1First run"]);
     expect(items.map((item) => [item.getAttribute("aria-checked"), item.getAttribute("aria-disabled")])).toEqual([["false", "true"], ["true", null], ["false", null]]);
     await act(async () => {
       fireEvent.click(items[2]!);

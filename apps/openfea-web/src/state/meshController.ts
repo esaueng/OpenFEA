@@ -1,6 +1,5 @@
 import { durationBucket, isAnalyticsEnabled, trackDetail, trackUsage } from "../analytics";
 import type { ConvergenceProbe } from "../meshConvergence";
-import { meshGaps, missingText } from "./gaps";
 import { amendProject, replaceStudy, studyById } from "./projectDocument";
 import { meshInputsSignature, runInputsSignature } from "./runInputs";
 import { isAbortError, log, say, type WorkspaceRuntime } from "./runtime";
@@ -29,16 +28,14 @@ export function createMeshController(runtime: WorkspaceRuntime, services: MeshSe
       const { project, displayModel } = state.document;
       const study = studyOf(state);
       if (!project || !study || state.mesh.active) return;
-      if (isSolverRunning(state)) return fail(study.id, "Wait for the running simulation to finish before generating a mesh.");
-      store.update((current) => patchSlice(current, "mesh", { failure: null }));
-      // The mesh stage builds the whole solver model, so it needs the same
-      // setup a run does. Say what is missing instead of letting it fail.
-      const missing = meshGaps(select.gaps(state));
-      if (missing.length) return fail(study.id, `Missing before it can be meshed: ${missingText(missing)}`);
+      // Nothing has failed where the mesher never started.
+      const obstacle = select.meshObstacle(state);
+      if (obstacle) return say(runtime, obstacle);
 
       const startedAt = isAnalyticsEnabled() ? performance.now() : null;
       trackDetail("feature_category", "mesh");
       store.update((current) => patchSlice(current, "mesh", {
+        failure: null,
         active: { studyId: study.id, progress: { phase: "load", phaseIndex: 0, phaseCount: 8, message: "Loading the mesher (Gmsh)." } }
       }));
       try {

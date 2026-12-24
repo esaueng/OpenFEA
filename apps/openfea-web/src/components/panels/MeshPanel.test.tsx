@@ -65,3 +65,10 @@ describe("in the units of the project", () => {
     expect(meshedHtml).toContain("0.5 in");
   });
 });
+
+test("a mesh that cannot be made yet is no mistake: the button waits, and says for what", () => {
+  const html = renderMesh({ meshObstacle: "Missing before it can be meshed: hold the part." });
+  expect(html).toMatch(/<button class="outline-action wide" type="button" disabled="" aria-describedby="([^"]+)">(?:(?!<\/button>).)*Generate mesh<\/button><p id="\1"[^>]*>Missing before it can be meshed: hold the part\.<\/p>/);
+  expect(html).not.toContain("role=\"alert\"");
+  expect(renderMesh()).toMatch(/<button class="outline-action wide" type="button">/);
+});

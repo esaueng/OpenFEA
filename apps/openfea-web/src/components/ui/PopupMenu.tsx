@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type KeyboardEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Check } from "lucide-react";
 
@@ -36,6 +36,10 @@ export function PopupMenu({ label, items, at, anchor, onClose }: PopupMenuProps)
   const menuRef = useRef<HTMLDivElement>(null);
   const [previous] = useState(() => document.activeElement);
   const [position, setPosition] = useState(at);
+  const reasons = items.map(({ unavailable }) => unavailable);
+  // What holds several back is said once, above them all.
+  const sharedReason = reasons.find((reason, index) => reason !== undefined && reasons.indexOf(reason) !== index);
+  const reasonId = useId();
 
   useLayoutEffect(() => {
     const before = anchor.getBoundingClientRect();
@@ -82,29 +86,33 @@ export function PopupMenu({ label, items, at, anchor, onClose }: PopupMenuProps)
     <>
       <div className="popup-menu-backdrop" aria-hidden="true" onMouseDown={onClose} onContextMenu={(event) => { event.preventDefault(); onClose(); }} />
       <div ref={menuRef} className="popup-menu" role="menu" aria-label={label} style={{ left: position.x, top: position.y }} onKeyDown={handleKeyDown}>
-        {items.map((item, index) => (
-          <Fragment key={item.id}>
-            {item.startsGroup && index > 0 ? <div role="separator" /> : null}
-            <button
-              type="button"
-              role={item.role ?? "menuitem"}
-              aria-checked={item.role ? item.checked === true : undefined}
-              tabIndex={-1}
-              className={item.destructive ? "destructive" : undefined}
-              aria-disabled={item.unavailable ? true : undefined}
-              title={item.unavailable}
-              onClick={(event) => {
-                if (item.unavailable) return;
-                onClose();
-                item.run(event.detail === 0);
-              }}
-            >
-              {item.role ? <Check className="popup-menu-check" size={14} aria-hidden="true" /> : null}
-              <span>{item.label}{item.detail ? <small>{item.detail}</small> : null}</span>
-              {item.shortcut ? <kbd>{item.shortcut}</kbd> : null}
-            </button>
-          </Fragment>
-        ))}
+        {sharedReason ? <p id={reasonId} role="presentation">{sharedReason}</p> : null}
+        {items.map((item, index) => {
+          const isShared = item.unavailable !== undefined && item.unavailable === sharedReason;
+          return (
+            <Fragment key={item.id}>
+              {item.startsGroup && index > 0 ? <div role="separator" /> : null}
+              <button
+                type="button"
+                role={item.role ?? "menuitem"}
+                aria-checked={item.role ? item.checked === true : undefined}
+                tabIndex={-1}
+                className={item.destructive ? "destructive" : undefined}
+                aria-disabled={item.unavailable ? true : undefined}
+                aria-describedby={isShared ? reasonId : undefined}
+                onClick={(event) => {
+                  if (item.unavailable) return;
+                  onClose();
+                  item.run(event.detail === 0);
+                }}
+              >
+                {item.role ? <Check className="popup-menu-check" size={14} aria-hidden="true" /> : null}
+                <span>{item.label}{item.detail ? <small>{item.detail}</small> : null}{item.unavailable && !isShared ? <small>{item.unavailable}</small> : null}</span>
+                {item.shortcut ? <kbd>{item.shortcut}</kbd> : null}
+              </button>
+            </Fragment>
+          );
+        })}
       </div>
     </>,
     anchor.closest(".app-shell, .theme-scope") ?? document.body

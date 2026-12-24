@@ -84,12 +84,15 @@ describe("meshing", () => {
     expect(activeStudyOf({ store }).id).toBe(copy?.id);
   });
 
-  test("an incomplete setup is named before the mesher starts", async () => {
+  test("an incomplete setup is named before the mesher starts, and is no failure of the mesh", async () => {
     const { store, select, meshes, entries, services } = await workspace();
     entries.remove({ kind: "support", id: activeStudyOf({ store }).constraints[0]!.id });
     await meshes.generate();
     expect(services.generateMesh).not.toHaveBeenCalled();
-    expect(select.meshError(store.getState())).toBe("Missing before it can be meshed: hold the part.");
+    expect(select.meshObstacle(store.getState())).toBe("Missing before it can be meshed: hold the part.");
+    expect(store.getState().messages.news?.message).toBe("Missing before it can be meshed: hold the part.");
+    expect(select.meshError(store.getState())).toBeNull();
+    expect(select.strip(store.getState())).toMatchObject({ sign: "question" });
   });
 
   test("a failure is shown; a cancelled mesh is not a failure", async () => {

@@ -17,7 +17,7 @@ export function exportAtWork({ reportBusy, pngExportBusy, htmlExportBusy, dataEx
 export function resultExportItems(source: ResultExportMenuSource, scope: "state" | "mode"): PopupMenuItem[] {
   const { onGenerateReport, onExportResultPng, onExportResultHtml, onExportResultData, onSaveProject, reportDisabled } = source;
   const isBusy = exportAtWork(source) !== undefined;
-  const unavailable = isBusy ? "Another file is being made." : reportDisabled ? "Only with the results of a finished run of the study as it is now." : undefined;
+  const unavailable = isBusy ? "Another file is being made." : reportDisabled ? "Run again first. These need a result of the study as it is now." : undefined;
   const values = scope === "mode" ? "Of the shape on the part" : "Of the result on the part";
   return [
     ...(onGenerateReport ? [{ id: "report", label: "Report (PDF)", unavailable, run: () => void onGenerateReport() }] : []),

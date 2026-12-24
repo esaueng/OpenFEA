@@ -1,5 +1,6 @@
 /* Step panel extracted from RightPanel.tsx: file move only, no behavior change.
    Shared contracts live in ./RightPanelProps; panels never import each other. */
+import { useId } from "react";
 import { Eye, Grid3X3, ScanLine, X } from "lucide-react";
 
 import { PREVIEW_ONLY_GEOMETRY_NOTICE, isPreviewOnlyGeometry } from "../../geometryFormats";
@@ -15,7 +16,7 @@ import { MeshSizeSection, useMeshSizeForm } from "./MeshSizeSection";
 import { OpenGaps } from "./OpenGaps";
 import { Info, Panel, PanelWarning, SectionTitle } from "./PanelChrome";
 
-export function MeshPanel({ project, displayModel, study, selectedFace, meshShown, onShowMesh, onGenerateMesh, onMeshSizingChange, onMeshLocalSizingChange, onCancelMesh, meshPhaseProgress, meshError, onRepairModel, isRepairingModel = false, meshCheck, onOpenSheet, onRunMeshConvergence, onCancelMeshConvergence, convergenceBusy = false, convergenceProgress = "", finerMeshAsked, onFinerMeshMade }: RightPanelProps) {
+export function MeshPanel({ project, displayModel, study, selectedFace, meshShown, onShowMesh, onGenerateMesh, onMeshSizingChange, onMeshLocalSizingChange, onCancelMesh, meshPhaseProgress, meshError, meshObstacle, onRepairModel, isRepairingModel = false, meshCheck, onOpenSheet, onRunMeshConvergence, onCancelMeshConvergence, convergenceBusy = false, convergenceProgress = "", finerMeshAsked, onFinerMeshMade }: RightPanelProps) {
   const unitSystem = project.unitSystem;
   const sizeForm = useMeshSizeForm(study, displayModel, unitSystem);
   const meshing = Boolean(meshPhaseProgress);
@@ -24,6 +25,8 @@ export function MeshPanel({ project, displayModel, study, selectedFace, meshShow
   const hasVerifiedMeshSummary = meshSummary?.source === "core_solver" || meshSummary?.source === "wasm_gmsh";
   const isMeshed = Boolean(meshSummary?.artifacts?.actualCoreModel);
   const folded = hasVerifiedMeshSummary && meshSummary?.qualityMetrics ? foldedElementsText(meshSummary.qualityMetrics) : null;
+  const obstacle = meshing ? null : meshObstacle;
+  const obstacleId = useId();
   const previewOnlyGeometry = isPreviewOnlyGeometry(displayModel) && !isMeshed;
 
   return (
@@ -45,13 +48,15 @@ export function MeshPanel({ project, displayModel, study, selectedFace, meshShow
       <button
         className="outline-action wide"
         type="button"
-        disabled={convergenceBusy || previewOnlyGeometry || sizeForm.blocked || (meshing && !onCancelMesh)}
+        disabled={convergenceBusy || previewOnlyGeometry || Boolean(obstacle) || sizeForm.blocked || (meshing && !onCancelMesh)}
         title={previewOnlyGeometry ? PREVIEW_ONLY_GEOMETRY_NOTICE : undefined}
+        aria-describedby={obstacle ? obstacleId : undefined}
         onClick={() => meshing ? onCancelMesh?.() : onGenerateMesh()}
       >
         {meshing ? <X size={16} aria-hidden="true" /> : <Grid3X3 size={16} aria-hidden="true" />}
         {meshing ? "Stop meshing" : meshError ? "Try again" : "Generate mesh"}
       </button>
+      {obstacle ? <p id={obstacleId} className="panel-copy">{obstacle}</p> : null}
       {meshSummary && (
         <>
           {hasVerifiedMeshSummary ? (

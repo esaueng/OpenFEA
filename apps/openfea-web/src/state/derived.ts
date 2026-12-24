@@ -28,7 +28,7 @@ import { answerButtons, type AnswerButton } from "./answerActions";
 import { isAnalysisAnswer, judgedByRule, staticAnswerOf, type StudyAnswer } from "./answerRule";
 import { answerStrip, phoneButtons, type Strip } from "./answerStrip";
 import { resultColorScaleFor } from "./colorScale";
-import { gapsOf, type Gap } from "./gaps";
+import { gapsOf, meshGaps, missingText, type Gap } from "./gaps";
 import { goalOf } from "./goals";
 import { entryOf, quantityAtArrow } from "./entryCommands";
 import { meshCheckOf } from "./meshCheck";
@@ -454,6 +454,12 @@ export function createWorkspaceSelectors() {
       : null)
   );
   const canRun = (state: WorkspaceState) => Boolean(study(state)) && gaps(state).length === 0 && !isSolverRunning(state) && !state.mesh.convergence;
+  /** Why the part cannot be meshed yet. The mesher builds the whole solver model, so it needs the setup of a run. */
+  const meshObstacle = (state: WorkspaceState) => {
+    if (isSolverRunning(state)) return "Wait for the running simulation to finish before generating a mesh.";
+    const missing = meshGaps(gaps(state));
+    return missing.length ? `Missing before it can be meshed: ${missingText(missing)}` : null;
+  };
   const canUndo = (state: WorkspaceState) => state.document.undo.length > 0 && !isSolverRunning(state) && !state.mesh.convergence;
   const canRedo = (state: WorkspaceState) => state.document.redo.length > 0 && !isSolverRunning(state) && !state.mesh.convergence;
 
@@ -548,7 +554,7 @@ export function createWorkspaceSelectors() {
     frameIndexes, visualFramePosition, visualOrdinalPosition, visibleFields, playbackCacheKey,
     activeResultSelection, resultDisplayEligible, canonicalField, colorScaleKey, colorScale, pins, resolvedProbes, sectionContours, automaticDeformationFactor,
     viewMode, drawnView, quantities, cases, shownCase, newLoadCase, caseResults, shapes, positions, resultPositions, bentShape, drawnBent, showsModes,
-    modelBodyIds, gaps, movement, takeOver, answer, staticAnswer, awaitsRule, figuresAreUnreal, meshCheck, comparesTwoMeshes, notJudgedWithin, outline, openRow, naturalFrequencies, canRun, canUndo, canRedo, runError, meshError, runProgress, notice, strip, answerActions, panelActions, phonePanelActions, reportDisabled,
+    modelBodyIds, gaps, movement, takeOver, answer, staticAnswer, awaitsRule, figuresAreUnreal, meshCheck, comparesTwoMeshes, notJudgedWithin, outline, openRow, naturalFrequencies, canRun, canUndo, canRedo, runError, meshError, meshObstacle, runProgress, notice, strip, answerActions, panelActions, phonePanelActions, reportDisabled,
     assignedFaceTints, loadMarkers, caseLoadMarkers, resultLoadMarkers, holeWallPicking, boxedEntry, supportMarkers, printLayerOrientation, meshPreviewSurface
   };
 }

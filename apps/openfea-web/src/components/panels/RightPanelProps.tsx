@@ -68,6 +68,8 @@ export interface RightPanelProps {
   activeResultVariantId?: string;
   runProgress: number;
   meshError?: string | null;
+  /** Why the part cannot be meshed yet. */
+  meshObstacle?: string | null;
   /** Wall time of the run that produced the current results, once it is no longer an estimate. */
   solveElapsedMs?: number | null;
   onGenerateReport?: () => Promise<void>;

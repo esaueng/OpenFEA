@@ -426,6 +426,14 @@
   font-size: var(--fs-xs);
 }
 
+.popup-menu > p {
+  margin: 0;
+  max-width: 296px;
+  padding: var(--sp-2);
+  color: var(--color-text);
+  font-size: var(--fs-xs);
+}
+
 .popup-menu button:has(small) {
   padding-top: var(--sp-1);
 }
@@ -452,7 +460,8 @@
   color: var(--color-error);
 }
 
-.popup-menu button[aria-disabled="true"] {
+.popup-menu button[aria-disabled="true"],
+.popup-menu button[aria-disabled="true"] small {
   color: var(--color-text-subtle);
   cursor: not-allowed;
 }
