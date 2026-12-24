@@ -38,12 +38,20 @@ export function PopupMenu({ label, items, at, anchor, onClose }: PopupMenuProps)
   const [position, setPosition] = useState(at);
 
   useLayoutEffect(() => {
-    const { width, height } = menuRef.current!.getBoundingClientRect();
-    setPosition({
-      x: Math.max(VIEWPORT_MARGIN, Math.min(at.x, window.innerWidth - width - VIEWPORT_MARGIN)),
-      y: Math.max(VIEWPORT_MARGIN, Math.min(at.y, window.innerHeight - height - VIEWPORT_MARGIN))
-    });
-  }, [at]);
+    const before = anchor.getBoundingClientRect();
+    const place = () => {
+      const { width, height } = menuRef.current!.getBoundingClientRect();
+      // Turning a phone moves what the menu belongs to.
+      const { left, top } = anchor.getBoundingClientRect();
+      setPosition({
+        x: Math.max(VIEWPORT_MARGIN, Math.min(at.x + left - before.left, window.innerWidth - width - VIEWPORT_MARGIN)),
+        y: Math.max(VIEWPORT_MARGIN, Math.min(at.y + top - before.top, window.innerHeight - height - VIEWPORT_MARGIN))
+      });
+    };
+    place();
+    window.addEventListener("resize", place);
+    return () => window.removeEventListener("resize", place);
+  }, [at, anchor]);
 
   useEffect(() => {
     const buttons = menuItems(menuRef.current);
