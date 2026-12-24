@@ -488,7 +488,7 @@ const vibration: AnalysisDefinition<ModalResultSummary> = {
 
 /* ---- Where the stress is ---- */
 
-const SINGULAR_PLACES = {
+export const SINGULAR_PLACES = {
   corner: { name: "the sharp corner", rise: "What that corner reads grows with every finer mesh.", within: "Sharp inside corner" },
   held_edge: { name: "the edge of the support", rise: "What that edge reads grows with every finer mesh.", within: "Edge of the support" }
 } as const;

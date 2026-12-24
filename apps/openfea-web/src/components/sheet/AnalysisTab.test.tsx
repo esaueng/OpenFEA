@@ -261,7 +261,11 @@ describe("over time", () => {
     const { viewer } = await overTime({ summary: undefined, goal: { safetyFactor } });
     act(() => viewer.showQuantity({ resultMode: "safety_factor" }));
     expect(curve().getAttribute("aria-label")).toBe("Lowest safety factor, everywhere");
-    expect(screen.queryAllByText("The answer counts the safety factor away from sharp corners and the edges of supports, which is higher than the lowest here.")).toHaveLength(notes);
+    expect(screen.getByRole("region").textContent).toContain("The lowest value sits at the edge of the support. Away from sharp corners and the edges of supports it is 10.33");
+    expect(screen.getByRole("region").textContent!.split("which is what the answer counts")).toHaveLength(1 + notes);
+    act(() => viewer.showQuantity({ resultMode: "stress" }));
+    expect(curve().getAttribute("aria-label")).toBe("Highest stress, von Mises, everywhere");
+    expect(screen.getByRole("region").textContent).toContain("it is 6.291 MPa");
   });
 
   test("a safety factor past the scale is left out of the line, which says so, and a pin has none where the part has none", async () => {
@@ -288,7 +292,7 @@ describe("over time", () => {
     const { viewer } = await overTime({ fields: [...moments(), ...shear] });
     act(() => viewer.showQuantity({ resultMode: "stress", stressComponent: "max_shear" }));
     expect(rowsOf("Saved moments")[0]).toBe("Moments | Stress, max shearMPa, averaged on the surface | Movementmm | StressMPa");
-    expect(curve().textContent).toContain("In MPa, averaged on the surface");
+    expect(curve().textContent).toContain("Stress, max shear, MPa, averaged on the surface");
   });
 
   test("shows no dots where they would hide the line", async () => {

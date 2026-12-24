@@ -27,7 +27,7 @@ export function FrequenciesTab({ study, response, caseName, isOutdated }: { stud
           curve={curve}
           xs={frequenciesHz}
           xLabel="Frequency, Hz"
-          units={units}
+          yLabel={`Movement, ${units}`}
           index={read}
           reading={(index) => `${index === curve.peak ? "Peak " : ""}${formatResultMetric(amplitudes[index]!, units)} at ${formatResultMetric(frequenciesHz[index]!, "Hz")}`}
           asked={limit === undefined ? undefined : `at most ${valueText(limit, "length", unitSystem)}`}

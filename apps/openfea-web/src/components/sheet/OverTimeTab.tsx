@@ -1,13 +1,11 @@
 import { X } from "lucide-react";
 import { useCallback, useMemo, type ComponentProps } from "react";
 import type { StructuralResultSummary, Study } from "@openfea/schema";
-import { AWAY_FROM_OPEN_PLACES, restBehindPeak } from "../../resultAssessment";
 import { MAX_RESULT_PROBES } from "../../resultSelection";
 import { forCase } from "../../state/answer";
 import { showFrame } from "../../state/answerActions";
-import { isAnalysisAnswer } from "../../state/answerRule";
 import { goalOf } from "../../state/goals";
-import { curveOverTime, overTime, type OverTime } from "../../state/overTime";
+import { axisLabel, curveOverTime, overTime, wordsOverTime, type OverTime } from "../../state/overTime";
 import { positionShown, type Positions } from "../../state/positions";
 import { useWorkspace, useWorkspaceState } from "../../state/workspace";
 import { formatResultMetric, formatResultNumber } from "../../unitDisplay";
@@ -31,11 +29,7 @@ export function OverTimeTab({ study, summary, caseName, isOutdated }: { study: S
   const stressComponent = useWorkspaceState((state) => state.viewer.stressComponent);
   const unitSystem = useWorkspaceState(select.unitSystem);
   const pins = useWorkspaceState(select.pins);
-  // Where even a corner or the edge of a support meets the goal, the answer counts all of the part.
-  const isJudgedAway = useWorkspaceState((state) => {
-    const answer = select.answer(state);
-    return answer !== null && isAnalysisAnswer(answer) && answer.goals.some(({ key, place }) => key === "safetyFactor" && place.region === "rest");
-  });
+  const answer = useWorkspaceState(select.answer);
 
   const read = useMemo(() => {
     if (positions?.kind !== "moments") return null;
@@ -55,7 +49,7 @@ export function OverTimeTab({ study, summary, caseName, isOutdated }: { study: S
         head: headIn(<span className="pin-head">{`P${index + 1}`}<button className="icon-button" type="button" aria-label={`Remove P${index + 1}`} title={`Remove P${index + 1}`} onClick={() => viewer.removeProbe(pin.id)}><X size={14} aria-hidden="true" /></button></span>, shown.units),
         values: shown.atPins[index]!
       })),
-      ...(read.movement ? [{ head: headIn("Movement", read.movement.units), values: read.movement.values }] : []),
+      ...(read.movement ? [{ head: headIn(read.movement.name, read.movement.units), values: read.movement.values }] : []),
       ...(read.stress ? [{ head: headIn("Stress", unitsOf(read.stress)), values: read.stress.values }] : [])
     ];
     return { columns, rows: positions.seconds.map((second, index) => ({ id: index, name: secondsText(second), cells: columns.map(({ values }) => formatResultNumber(values[index])) })) };
@@ -66,17 +60,17 @@ export function OverTimeTab({ study, summary, caseName, isOutdated }: { study: S
   if (positions?.kind !== "moments" || !shown || !drawn || !table) return <p className="sheet-empty">This result keeps one moment only, which the part shows.</p>;
 
   const { seconds } = positions;
-  const isFactor = resultMode === "safety_factor";
+  const { title, note } = wordsOverTime(shown, { resultMode, stressComponent }, summary, isOutdated ? null : answer);
   return (
     <CurveAndNumbers
       curve={(
         <CurveOfMoments
           positions={positions}
-          title={shown.label + (isFactor && restBehindPeak(summary) ? ", everywhere" : "") + forCase(caseName)}
+          title={title + forCase(caseName)}
           curve={drawn.curve}
           xs={seconds}
           xLabel="Time, s"
-          units={unitsOf(shown)}
+          yLabel={axisLabel(shown)}
           reading={(index) => `${shown.units ? formatResultMetric(shown.values[index]!, shown.units) : formatResultNumber(shown.values[index])} at ${formatSeconds(seconds[index]!)}`}
           asked={drawn.asked}
           hasDots
@@ -91,7 +85,7 @@ export function OverTimeTab({ study, summary, caseName, isOutdated }: { study: S
       )}
     >
       <TableOfMoments positions={positions} label="Saved moments" head={headIn("Moment", "s")} {...table} onShow={show} />
-      {isFactor && isJudgedAway ? <p className="muted">{`The answer counts the safety factor ${AWAY_FROM_OPEN_PLACES}, which is higher than the lowest here.`}</p> : null}
+      {note ? <p className="muted">{note}</p> : null}
       {pins.map(({ id, judged }, index) => (judged ? <p key={id} className="muted">{`P${index + 1}: ${judged}. Its column is averaged over the elements around it, as the colors are.`}</p> : null))}
     </CurveAndNumbers>
   );

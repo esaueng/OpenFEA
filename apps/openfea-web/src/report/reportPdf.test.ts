@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { deflateSync, inflateSync } from "node:zlib";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { responseCurve } from "../valueCurve";
+import { responseCurve, valueCurve } from "../valueCurve";
 import { frequencyResponse } from "../newAnalysisFixtures";
 import type { ReportChart, ReportData } from "./reportTypes";
 import { pictureHeight, renderReportPdf } from "./reportPdf";
@@ -13,7 +13,7 @@ const responseChart: ReportChart = {
   title: "Largest movement of the part",
   curve: responseCurve(frequencyResponse, 0.4),
   xLabel: "Frequency, Hz",
-  yLabel: "In mm, logarithmic scale",
+  yLabel: "Movement, mm, logarithmic scale",
   point: { index: responseCurve(frequencyResponse).peak, label: "0.505 mm at 120 Hz" },
   asked: "at most 0.4 mm",
   caption: "Every load swings as a sine wave at the same frequency."
@@ -69,7 +69,7 @@ describe("renderReportPdf", () => {
     const page = pages.find((entries) => entries.some(({ text }) => text === "0.505 mm at 120 Hz"))!;
     const at = (start: string) => page.find(({ text }) => text.startsWith(start))!;
     // PDF y runs up the page: value axis, peak, frequency labels, caption.
-    const heights = [at("In mm, logarithmic scale"), at("0.505 mm at 120 Hz"), at("Asked: at most 0.4 mm"), at("600"), at("Figure 3. Largest movement of the part. Every load swings")].map(({ y }) => y);
+    const heights = [at("Movement, mm, logarithmic scale"), at("0.505 mm at 120 Hz"), at("Asked: at most 0.4 mm"), at("600"), at("Figure 3. Largest movement of the part. Every load swings")].map(({ y }) => y);
     expect(heights).toEqual([...heights].sort((a, b) => b - a));
   });
 
@@ -80,6 +80,34 @@ describe("renderReportPdf", () => {
     const page = pages.find((entries) => entries.some(({ text }) => text === "Buckling shapes"))!;
     // The column of text has room for its words.
     expect(page.map(({ text }) => text)).toEqual(expect.arrayContaining(["Missed", "Comes first, so it counts", "Only if shape 1 is held back", "2× means every load twice as large."]));
+  });
+
+  test("keeps the name of the lowest point clear of the line of what is asked just under it", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline fixture")));
+    const values = [40, 5, 2.779, 6, 9];
+    const curve = valueCurve([0, 1, 2, 3, 4], values, { asked: 2.5, top: 11 });
+    const chart: ReportChart = { title: "Lowest safety factor", curve, xLabel: "Time, s", yLabel: "Safety factor", point: { index: 2, label: "2.779 at 2 s" }, asked: "at least 2.5", caption: "" };
+    const pages = await placedText(await renderReportPdf({ ...fixtureReport(), charts: [chart] }));
+    const page = pages.find((entries) => entries.some(({ text }) => text === "2.779 at 2 s"))!;
+    const at = (label: string) => page.find(({ text }) => text === label)!.y;
+    // From the numbers beside the axis, whose text stands 1 mm under their line.
+    const [none, five] = [at("0"), at("5")];
+    const asked = none + (five - none) / 2 + 72 / 25.4;
+    const label = at("2.779 at 2 s");
+    expect(label + 8 * 0.75).toBeLessThan(asked);
+    expect(label).toBeGreaterThan(none);
+  });
+
+  test("keeps a table of the analysis on one page where one can hold it", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline fixture")));
+    const rowsOf = (count: number) => Array.from({ length: count }, (_, index) => [`Step ${index + 1}`, "1", "0"]);
+    const pagesOf = async (count: number) => {
+      const table = { headers: ["Load (%)", "Movement (mm)", "Permanent strain (%)"], rows: rowsOf(count) };
+      const pages = await placedText(await renderReportPdf({ ...fixtureReport(), charts: [responseChart, responseChart], analysisTables: [{ title: "Load steps", table }] }));
+      return pages.filter((entries) => entries.some(({ text }) => /^Step \d+$/.test(text))).length;
+    };
+    expect([await pagesOf(13), await pagesOf(30)]).toEqual([1, 1]);
+    expect(await pagesOf(80)).toBeGreaterThan(1);
   });
 
   test("prints beside the colors what their ends stand for, and nothing where they were typed", async () => {

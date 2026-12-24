@@ -80,6 +80,8 @@ interface TableOptions {
   /** The column with a state, printed bold and in its color. */
   stateColumn?: number;
   hasHead?: boolean;
+  /** It starts a page rather than being split, as long as one page can hold it. */
+  isWhole?: boolean;
 }
 
 /** Rows of a label and its value, without a head. */
@@ -134,7 +136,7 @@ class PdfReport {
 
   results(): void {
     const { cases, figures, charts, results, resultParts, analysisTables } = this.data;
-    if (cases) this.section("Load cases compared", cases, { columns: cases.headers.length === 6 ? [0.24, 0.22, 0.17, 0.13, 0.15, 0.09] : [0.26, 0.28, 0.17, 0.13, 0.16], stateColumn: cases.headers.length === 6 ? 5 : undefined });
+    if (cases) this.section("Load cases compared", cases, { columns: cases.headers.length === 6 ? [0.24, 0.2, 0.15, 0.16, 0.16, 0.09] : [0.26, 0.25, 0.17, 0.16, 0.16], stateColumn: cases.headers.length === 6 ? 5 : undefined });
     if (results.length) this.section("Results", keyValues(results));
     else this.heading("Results", SHORT_TABLE);
     for (const { title, rows, note } of resultParts) this.subsection(title, keyValues(rows, note));
@@ -142,7 +144,7 @@ class PdfReport {
     for (const chart of charts) this.chart(chart);
     for (const { title, table, stateColumn, wide } of analysisTables) {
       const columns = wide && table.headers.map((_, column) => (column === wide.column ? wide.share : (1 - wide.share) / (table.headers.length - 1)));
-      this.subsection(title, table, { stateColumn, columns });
+      this.subsection(title, table, { stateColumn, columns, isWhole: true });
     }
   }
 
@@ -251,7 +253,8 @@ class PdfReport {
     const { head, body, foot } = this.createTable(table, options);
     const height = (rows: ReadonlyArray<{ height: number }>) => rows.reduce((sum, row) => sum + row.height, 0);
     const whole = height([...head, ...body, ...foot]);
-    return whole <= SHORT_TABLE ? whole : height([...head, ...body.slice(0, table.groups?.[0] ?? 3)]);
+    const longest = options?.isWhole ? this.pageBottom - REPORT_LAYOUT.margin - SUBHEADING_HEIGHT : SHORT_TABLE;
+    return whole <= longest ? whole : height([...head, ...body.slice(0, table.groups?.[0] ?? 3)]);
   }
 
   private createTable(table: ReportTable, { columns, stateColumn, hasHead = true }: TableOptions = {}) {
@@ -410,7 +413,11 @@ class PdfReport {
     this.doc.circle(x, y, 1, "F");
     // Over the point it is clear of a curve that rises to it, under it of one that falls.
     const isLow = curve.points.some((item) => item.y > marked.y + 0.02) && !curve.points.some((item) => item.y < marked.y - 0.02);
-    this.text(point.label, x + (marked.x > 0.5 ? 0 : -1), y + (isLow ? 4.2 : -2), REPORT_TYPE.caption, REPORT_THEME.ink, "bold", marked.x > 0.5 ? "right" : "left");
+    // Past the dashed line, where that would run through it.
+    const line = curve.asked !== undefined && !curve.isAskedAlong ? bottom - curve.asked * CHART_HEIGHT : undefined;
+    const own = y + (isLow ? 4.2 : -2);
+    const at = line !== undefined && line > own - 3.4 && line < own + 1.2 ? line + (isLow ? 3.6 : -1.6) : own;
+    this.text(point.label, x + (marked.x > 0.5 ? 0 : -1), at, REPORT_TYPE.caption, REPORT_THEME.ink, "bold", marked.x > 0.5 ? "right" : "left");
 
     this.y = bottom + CHART_AXIS_SPACE;
     this.paragraph(label, { size: REPORT_TYPE.caption, color: REPORT_THEME.muted });

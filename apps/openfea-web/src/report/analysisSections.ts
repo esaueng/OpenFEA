@@ -10,7 +10,7 @@ import { forCase } from "../state/answer";
 import { isAnalysisAnswer, type StudyAnswer } from "../state/answerRule";
 import { GOAL_STATE_WORDS } from "../state/answerWords";
 import { valueText } from "../state/goals";
-import { curveOverTime, overTime } from "../state/overTime";
+import { axisLabel, curveOverTime, overTime, wordsOverTime } from "../state/overTime";
 import { positionsOf } from "../state/positions";
 import { formatDisplayNumber, formatResultMetric, formatResultNumber, lengthForUnits, type UnitSystem } from "../unitDisplay";
 import { responseAtModes, responseCurve } from "../valueCurve";
@@ -107,7 +107,7 @@ function responseSections(input: SectionInput, response: FrequencyResponseSummar
       title: `Largest movement of the part${forCase(input.caseName)}`,
       curve,
       xLabel: "Frequency, Hz",
-      yLabel: `In ${units}${curve.logarithmic ? ", logarithmic scale" : ""}`,
+      yLabel: `Movement, ${units}${curve.logarithmic ? ", logarithmic scale" : ""}`,
       point: { index: curve.peak, label: `${formatResultMetric(amplitudes[curve.peak]!, units)} at ${formatResultMetric(frequenciesHz[curve.peak]!, "Hz")}` },
       asked: limit === undefined ? undefined : `at most ${valueText(limit, "length", input.unitSystem)}`,
       caption: "Every load swings as a sine wave at the same frequency."
@@ -131,24 +131,34 @@ function chartsOverTime(input: SectionInput, summary: StructuralResultSummary): 
   const { seconds, frameIndexes } = positions;
   const goal = goalIn(input);
   return (["displacement", goal.safetyFactor === undefined ? "stress" : "safety_factor"] satisfies ResultMode[]).flatMap((resultMode): ReportChart[] => {
-    const read = overTime(fields, frameIndexes, { resultMode, stressComponent: "von_mises" }, surfaceMesh);
+    const quantity = { resultMode, stressComponent: "von_mises" } as const;
+    const read = overTime(fields, frameIndexes, quantity, surfaceMesh);
     if (!read) return [];
-    const { values, units, isAveraged } = read;
+    const { values, units } = read;
+    const { title, note } = wordsOverTime(read, quantity, summary, input.answer);
     const { curve, asked } = curveOverTime(seconds, values, resultMode, goal, unitSystem);
     const worst = resultMode === "safety_factor" ? values.indexOf(Math.min(...values)) : curve.peak;
     const textOf = (value: number, time: number) => `${units ? formatResultMetric(value, units) : formatResultNumber(value)} at ${formatResultMetric(time, "s")}`;
     const label = textOf(values[worst]!, seconds[worst]!);
-    // The solver follows the movement at every step, of which only some are saved.
-    const largest = resultMode === "displacement" ? textOf(summary.maxDisplacement, summary.transient!.peakDisplacementTimeSeconds) : label;
+    // The solver follows every step, of which only some are saved. Earlier versions kept only the movement of the others.
+    const { peakDisplacementTimeSeconds, peakStressTimeSeconds } = summary.transient!;
+    const [peak, peakTime] = resultMode === "displacement" ? [summary.maxDisplacement, peakDisplacementTimeSeconds]
+      : resultMode === "stress" ? [summary.maxStress, peakStressTimeSeconds]
+        : [summary.safetyFactor, peakStressTimeSeconds === undefined ? undefined : summary.solveRecord?.stress?.worstMomentSeconds];
+    const ofAll = peakTime === undefined ? undefined : textOf(peak, peakTime);
     return [{
-      title: `${read.label}${forCase(caseName)}`,
+      title: `${title}${forCase(caseName)}`,
       curve,
       xLabel: "Time, s",
-      yLabel: [units && `In ${units}`, isAveraged && "averaged on the surface", curve.cutAbove !== undefined && `Higher than ${formatResultNumber(curve.cutAbove)} is not drawn`].filter(Boolean).join(", "),
+      yLabel: [axisLabel(read), curve.cutAbove !== undefined && `Higher than ${formatResultNumber(curve.cutAbove)} is not drawn`].filter(Boolean).join(", "),
       point: { index: worst, label },
       asked,
       hasDots: true,
-      caption: `${resultMode === "safety_factor" ? "The lowest" : "The highest"} value of the part at each of the ${seconds.length} saved moments.${largest === label ? "" : ` Between them it reaches ${largest}.`}`
+      caption: [
+        `${resultMode === "safety_factor" ? "The lowest" : "The highest"} value of the part at each of the ${seconds.length} saved moments.`,
+        ofAll === undefined ? "What it was between them is not kept." : ofAll === label ? "" : `Between them it reaches ${ofAll}.`,
+        note
+      ].filter(Boolean).join(" ")
     }];
   });
 }
@@ -174,7 +184,7 @@ function loadStepSections(input: SectionInput, summary: StructuralResultSummary)
       title: `Load against ${read.name}${forCase(input.caseName)}`,
       curve,
       xLabel,
-      yLabel: "% of the load",
+      yLabel: "Load, %",
       point: { index: steps.length, label: read.reading(steps.length) },
       asked,
       hasDots: true,

@@ -1209,6 +1209,16 @@ describe("report sections of the newer analyses", () => {
     expect(table.rows.map((row) => row.slice(2, 4))).toEqual([["10.33", "8.106 MPa"], ["10.33", "8.106 MPa"]]);
   });
 
+  test("the table of load cases names the one that yields for that, as it has no safety factor", () => {
+    const asked = { run: "yieldFine", goal: {} } as const;
+    const { study, displayModel } = setupOf(asked);
+    const cases = (["yieldFine", "yield8000"] as const).map((run) => ({ id: run, name: run, kind: "case" as const, summary: summaryOf(run) as StructuralResultSummary }));
+    const elastic = { ...cases[0]!, id: "elastic", name: "elastic", summary: { ...cases[0]!.summary, safetyFactor: 3, nonlinear: undefined } };
+    const names = (list: typeof cases) => report({ study, displayModel, answer: askRun(asked), resultSummary: list[0]!.summary, variant: list[0], cases: list }).cases!.rows.map(([name]) => name);
+    expect(names(cases)).toEqual(["yieldFine\nLargest permanent strain, shown in the figures", "yield8000"]);
+    expect(names([elastic, cases[0]!] as typeof cases)).toEqual(["elastic\nShown in the figures", "yieldFine\nYields"]);
+  });
+
   test("the table of load cases has no figures of the one that gives way", () => {
     const asked = { run: "yield20000", goal: { maxDisplacementMm: 2 } } as const;
     const { study, displayModel } = setupOf(asked);

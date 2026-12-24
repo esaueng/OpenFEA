@@ -12,8 +12,8 @@ const DOT_GAP = 8;
 interface Drawing {
   curve: Curve;
   xLabel: string;
-  /** What the values are measured in, and how they were read. */
-  units: string;
+  /** What the values are, in which unit, and how they were read. */
+  yLabel: string;
   /** What is asked of the value, in words. */
   asked?: string;
   /** A dot for each point, where only those are known. */
@@ -101,12 +101,12 @@ const placesIn = (width: number, height: number, left: number) => ({
 });
 
 /** All but the point that is read. It stays as it is while a run is played. */
-const CurveDrawing = memo(function CurveDrawing({ curve, xLabel, units, asked, hasDots = false, width, height, left }: Drawing & { width: number; height: number; left: number }) {
+const CurveDrawing = memo(function CurveDrawing({ curve, xLabel, yLabel, asked, hasDots = false, width, height, left }: Drawing & { width: number; height: number; left: number }) {
   const { x, y } = placesIn(width, height, left);
   const right = width - RIGHT;
   const { points } = curve;
   const showsDots = hasDots && (right - left) / (points.length - 1) >= DOT_GAP;
-  const notes = [units && `In ${units}`, curve.logarithmic && "logarithmic scale", curve.cutAbove !== undefined && `Higher than ${formatResultNumber(curve.cutAbove)} is not drawn`];
+  const notes = [yLabel, curve.logarithmic && "logarithmic scale", curve.cutAbove !== undefined && `Higher than ${formatResultNumber(curve.cutAbove)} is not drawn`];
   return (
     <>
       <g className="curve-axes">

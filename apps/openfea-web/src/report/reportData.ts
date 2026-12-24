@@ -371,7 +371,7 @@ function casesTable(input: BuildReportDataInput): ReportTable | null {
   const weakest = hasGoal ? undefined : weakestCase(input);
   const roleOf = (id: string) => {
     if (hasGoal) return id === variant?.id ? answer.kind === "undecided" ? "Keeps the answer open" : "Decides the answer" : "";
-    return capitalize([id === weakest?.id ? "lowest safety factor" : "", id === variant?.id ? "shown in the figures" : ""].filter(Boolean).join(", "));
+    return capitalize([id === weakest?.id ? weakest.role : "", id === variant?.id ? "shown in the figures" : ""].filter(Boolean).join(", "));
   };
   return {
     headers: ["Load case", "What acts", `Safety factor${leftOut ? ` ${leftOut}` : isFactorJudged ? "" : everywhere}`, leftOut ? `Stress ${leftOut}` : `${labels.stress}${everywhere}`, labels.displacement, ...(hasGoal ? ["Goal"] : [])],
@@ -396,12 +396,14 @@ function casesTable(input: BuildReportDataInput): ReportTable | null {
   };
 }
 
-/** The load case with the lowest safety factor, on the study's basis. */
-function weakestCase({ cases = [], safetyFactorBasis = YIELD_SAFETY_FACTOR_BASIS }: BuildReportDataInput): { id: string; name: string; safetyFactor: number } | undefined {
-  return cases
-    .filter(({ kind }) => kind !== "envelope")
-    .flatMap(({ id, name, summary }) => (summary && isStructuralResultSummary(summary) && summary.safetyFactor > 0 ? [{ id, name, safetyFactor: summary.safetyFactor * safetyFactorBasis.factor }] : []))
-    .sort((left, right) => left.safetyFactor - right.safetyFactor)[0];
+/** The load case that comes nearest to its strength, or stretches the most where the material yields and has no safety factor. */
+function weakestCase({ cases = [] }: BuildReportDataInput): { id: string; role: string } | undefined {
+  const solved = cases.flatMap(({ id, kind, summary }) => (kind !== "envelope" && summary && isStructuralResultSummary(summary) ? [{ id, summary }] : []));
+  const strainOf = ({ summary }: (typeof solved)[number]) => summary.nonlinear?.plasticity?.maxPlasticStrain ?? 0;
+  const yielding = solved.filter(({ summary }) => yieldsAnywhere(summary)).sort((left, right) => strainOf(right) - strainOf(left));
+  if (yielding.length) return { id: yielding[0]!.id, role: yielding.length > 1 ? "largest permanent strain" : "yields" };
+  const [weakest] = solved.filter(({ summary }) => summary.safetyFactor > 0).sort((left, right) => left.summary.safetyFactor - right.summary.safetyFactor);
+  return weakest && { id: weakest.id, role: "lowest safety factor" };
 }
 
 function trustTable({ lines }: Trust): ReportTable {

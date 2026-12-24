@@ -37,7 +37,7 @@ export function LoadStepsTab({ study, summary, caseName, isOutdated }: { study: 
           curve={read.curve}
           xs={xs}
           xLabel={read.xLabel}
-          units="% of the load"
+          yLabel="Load, %"
           index={at}
           reading={read.reading}
           asked={read.asked}
