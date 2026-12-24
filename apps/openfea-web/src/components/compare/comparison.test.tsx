@@ -222,6 +222,13 @@ describe("a comparison", () => {
     await new Promise((resolve) => { setTimeout(resolve, 50); });
     expect(comparisonOf(workspace)).toBeNull();
     expect(workspace.store.getState().navigation.activeStep).toBe("mesh");
+    // Nor when a run leaves its copies at that moment, and it is read again.
+    act(() => workspace.selection.goToStep("results"));
+    workspace.comparison.open();
+    act(() => workspace.selection.goToStep("mesh"));
+    act(() => workspace.store.update((state) => ({ ...state, copiesWritten: state.copiesWritten + 1 })));
+    await new Promise((resolve) => { setTimeout(resolve, 80); });
+    expect(comparisonOf(workspace)).toBeNull();
   });
 
   test("is read again when the project changes, and when a run has left its copies", async () => {

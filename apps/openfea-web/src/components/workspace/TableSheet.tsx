@@ -142,7 +142,7 @@ export function TableSheet({ study, onPhone = false }: { study: Study | null; on
       ) : tab === COMPARISON_TAB ? null : <SheetTabs tabs={sheetTabsFor(study, false)} openTab={tab.id} staysOpen />}
       <div className="sheet-body">
         <OpenEditsContext value={sheetEdits}>
-          <SheetContents tab={tab.id} study={study} />
+          <SheetContents key={tab.id} tab={tab.id} study={study} />
         </OpenEditsContext>
       </div>
     </section>

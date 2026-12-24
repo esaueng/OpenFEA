@@ -225,7 +225,9 @@ describe("app CSS", () => {
 
   test("cuts the answer short for the keyboard of an upright phone only, and never the reason of a failure", () => {
     const [, media, block] = answerCss.match(/With the keyboard of the phone open[^@]*@media ([^{]+)\{([\s\S]*)$/)!;
-    expect(media).toContain("(orientation: portrait)");
+    // With the keyboard open its window can be wider than high.
+    expect(media!.trim()).toBe("(max-width: 560px) and (max-height: 560px)");
+    expect(phoneFrameCss).toContain("@media (min-width: 561px) and (max-width: 980px)");
     expect(block).toMatch(/\.answer-strip:not\(\[data-sign="problem"\]\) :is\(\.answer-reason, \.answer-why\) \{\s*display: none/);
   });
 

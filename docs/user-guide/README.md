@@ -645,8 +645,10 @@ the panel offers:
   way to a clear answer.
 - **Accept…** with your reason, when you know that the place does not matter.
   The answer then says that it holds with 1 point you accepted, and the report
-  states the reason. A study holds one accepted place. **Take it back** opens the place again, and so does any
-  change of the setup.
+  states the reason. A study holds one accepted place, so while both places are
+  open neither can be accepted: settle one of them first, for example with
+  fillets. **Take it back** opens the place again, and so does any change of the
+  setup.
 
 With ten times the safety factor you ask for, an open place no longer stands in
 the way. An estimate or a preview says **about** how much, never yes or no.

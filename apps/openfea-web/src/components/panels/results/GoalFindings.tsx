@@ -48,7 +48,7 @@ export function GoalFindings({ answer, onStepSelect, onShowPlace, onAcceptPoint,
           decides={point.blocks && staticAnswer.kind === "undecided"}
           state={pointStateText(point, staticAnswer)}
           canAccept={staticAnswer.next.some((action) => action.id === "accept" && action.point === point.id)}
-          otherIsAccepted={staticAnswer.openPoints.some(({ id, acceptedReason }) => id !== point.id && acceptedReason)}
+          other={staticAnswer.openPoints.find(({ id }) => id !== point.id)}
           onOpenCheck={onOpenSheet && (() => onOpenSheet("mesh_check"))}
           onReplacePart={() => onAnswerAction?.({ id: "use_part_with_fillets" })}
           onAccept={(reason) => onAcceptPoint?.(point.id, reason, point.judgedFrom?.mm) ?? false}
@@ -80,7 +80,7 @@ function GoalRow({ goal: { asked, found, state, place, where }, onShowPlace }: {
   );
 }
 
-function OpenPointBlock({ point, decides, state, canAccept, otherIsAccepted, onOpenCheck, onReplacePart, onAccept, onWithdraw }: { point: OpenPoint; decides: boolean; state: string; canAccept: boolean; otherIsAccepted: boolean; onOpenCheck?: () => void; onReplacePart: () => void; onAccept: (reason: string) => boolean; onWithdraw: () => void }) {
+function OpenPointBlock({ point, decides, state, canAccept, other, onOpenCheck, onReplacePart, onAccept, onWithdraw }: { point: OpenPoint; decides: boolean; state: string; canAccept: boolean; other?: OpenPoint; onOpenCheck?: () => void; onReplacePart: () => void; onAccept: (reason: string) => boolean; onWithdraw: () => void }) {
   const { id, note, blocks, acceptedReason, lapsedReason } = point;
   const ref = useRef<HTMLElement>(null);
   const [isBlank, setBlank] = useState(false);
@@ -101,7 +101,8 @@ function OpenPointBlock({ point, decides, state, canAccept, otherIsAccepted, onO
       </div>
       <p>{unbrokenText(note)}</p>
       {pointDetails(point).map((detail) => <p className="muted" key={detail}>{unbrokenText(detail)}</p>)}
-      {decides && otherIsAccepted ? <p className="muted">A study holds one accepted place. Take the other one back to accept this one.</p> : null}
+      {decides && other?.acceptedReason ? <p className="muted">A study holds one accepted place. Take the other one back to accept this one.</p> : null}
+      {decides && other?.blocks ? <p className="muted">Both places are open, and a study holds one accepted place. This one can be accepted once the other one is settled.</p> : null}
       <div className="open-point-actions">
         {onOpenCheck ? <button className="text-button" type="button" onClick={onOpenCheck}>See how far it reaches</button> : null}
         {blocks && id === "corner" ? <button className="text-button" type="button" onClick={onReplacePart}>Use a part with fillets</button> : null}

@@ -94,19 +94,19 @@ export function createComparisonActions(runtime: WorkspaceRuntime) {
   const { store, select, edits } = runtime;
   let latest = 0;
   /** What was asked for last, for as long as it is read. */
-  let wanted: { pair: ComparedPair; mode: ResultMode } | null = null;
+  let wanted: { pair: ComparedPair; mode: ResultMode; asked: WorkspaceState } | null = null;
   let reader: ReturnType<typeof createComparisonReader> | null = null;
 
-  /** Shows it once all of it is there, so that what is on screen stays until then. */
-  async function show(pair: ComparedPair, mode: ResultMode): Promise<void> {
+  /** Shows it once all of it is there, so that what is on screen stays until then. `asked` is the state in which it was asked for. */
+  async function show(pair: ComparedPair, mode: ResultMode, asked = store.getState()): Promise<void> {
     const request = ++latest;
-    const asked = store.getState();
-    wanted = { pair, mode };
+    const from = store.getState();
+    wanted = { pair, mode, asked };
     const slow = asked.comparison ? undefined : window.setTimeout(() => { if (request === latest) say(runtime, READING); }, SLOW_MS);
     try {
       const [{ createComparisonReader }] = await Promise.all([import("./readComparison"), loadCompareParts()]);
       reader ??= createComparisonReader();
-      const read = await reader.read(asked, pair, mode);
+      const read = await reader.read(from, pair, mode);
       if (request !== latest) return;
       wanted = null;
       const now = store.getState();
@@ -189,7 +189,7 @@ export function createComparisonActions(runtime: WorkspaceRuntime) {
       const stopKeeping = watch(store, (state) => state.comparison !== null, (isOpen) => { if (!isOpen) forget(); });
       const stopWaiting = watch(store, (state) => state.copiesWritten, () => {
         reader = null;
-        if (wanted) void show(wanted.pair, wanted.mode);
+        if (wanted) void show(wanted.pair, wanted.mode, wanted.asked);
         else change({});
       });
       return () => {
