@@ -10,12 +10,13 @@ import { pictureHeight, renderReportPdf } from "./reportPdf";
 const ONE_PIXEL_PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4XmOQz7/wHwAEbQJe8AlDgQAAAABJRU5ErkJggg==";
 
 const responseChart: ReportChart = {
-  title: "Frequency response",
-  curve: responseCurve(frequencyResponse),
-  xLabel: "Frequency (Hz)",
-  yLabel: "Displacement amplitude (mm)",
-  peakLabel: "0.505 mm at 120 Hz",
-  caption: "Largest displacement amplitude anywhere on the part when every load varies as a sine wave at the same frequency; the vertical scale is logarithmic."
+  title: "Largest movement of the part",
+  curve: responseCurve(frequencyResponse, 0.4),
+  xLabel: "Frequency, Hz",
+  yLabel: "In mm, logarithmic scale",
+  point: { index: responseCurve(frequencyResponse).peak, label: "0.505 mm at 120 Hz" },
+  asked: "at most 0.4 mm",
+  caption: "Every load swings as a sine wave at the same frequency."
 };
 
 afterEach(() => {
@@ -62,31 +63,23 @@ describe("renderReportPdf", () => {
     writeFileSync(qaOutput.replace(/\.pdf$/, "") + "-variant.pdf", new Uint8Array(await (await render(variant)).arrayBuffer()));
   });
 
-  test("draws a response curve with its peak named, on the page of its caption", async () => {
+  test("draws a response curve with its peak and what is asked, on the page of its caption", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline fixture")));
     const pages = await placedText(await renderReportPdf({ ...fixtureReport(), charts: [responseChart] }));
     const page = pages.find((entries) => entries.some(({ text }) => text === "0.505 mm at 120 Hz"))!;
     const at = (start: string) => page.find(({ text }) => text.startsWith(start))!;
     // PDF y runs up the page: value axis, peak, frequency labels, caption.
-    const heights = [at("Displacement amplitude (mm)"), at("0.505 mm at 120 Hz"), at("600"), at("Figure 3. Frequency response. Largest displacement amplitude")].map(({ y }) => y);
+    const heights = [at("In mm, logarithmic scale"), at("0.505 mm at 120 Hz"), at("Asked: at most 0.4 mm"), at("600"), at("Figure 3. Largest movement of the part. Every load swings")].map(({ y }) => y);
     expect(heights).toEqual([...heights].sort((a, b) => b - a));
   });
 
-  test("renders the modal mass participation table when present", async () => {
+  test("prints the tables of the analysis, with the state of a goal as a word", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline fixture")));
-    const data = fixtureReport();
-    const without = new Uint8Array(await (await renderReportPdf(data)).arrayBuffer());
-    data.massParticipation = {
-      headers: ["Mode", "X mass", "X %", "Y mass", "Y %", "Z mass", "Z %"],
-      rows: [
-        ["1", "0 kg", "0.0%", "0 kg", "0.0%", "6.588 kg", "61.0%"],
-        ["Cumulative", "0 kg", "0.0%", "0 kg", "0.0%", "6.588 kg", "61.0%"]
-      ],
-      footnote: "Effective mass per global direction as a percent of the total model mass 10.8 kg."
-    };
-    const withTable = new Uint8Array(await (await renderReportPdf(data)).arrayBuffer());
-    expect(new TextDecoder().decode(withTable.slice(0, 4))).toBe("%PDF");
-    expect(withTable.byteLength).toBeGreaterThan(without.byteLength);
+    const table = { headers: ["Shape", "Buckles at", "Asked 3", "What it means"], rows: [["Shape 1", "2.782×", "Missed", "Comes first, so it counts"], ["Shape 2", "11.05×", "–", "Only if shape 1 is held back"]], footnote: "2× means every load twice as large." };
+    const pages = await placedText(await renderReportPdf({ ...fixtureReport(), analysisTables: [{ title: "Buckling shapes", table, stateColumn: 2, wide: { column: 3, share: 0.36 } }] }));
+    const page = pages.find((entries) => entries.some(({ text }) => text === "Buckling shapes"))!;
+    // The column of text has room for its words.
+    expect(page.map(({ text }) => text)).toEqual(expect.arrayContaining(["Missed", "Comes first, so it counts", "Only if shape 1 is held back", "2× means every load twice as large."]));
   });
 
   test("prints beside the colors what their ends stand for, and nothing where they were typed", async () => {
@@ -147,12 +140,12 @@ describe("renderReportPdf", () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline fixture")));
     for (const count of [60, 61, 62, 63, 64]) {
       const data = fixtureReport();
-      data.naturalFrequencies = { headers: ["Mode", "Natural frequency", "Relative residual"], rows: Array.from({ length: count }, (_, index) => [`Mode ${index + 1}`, `${index} Hz`, "1.0e-9"]), footnote: "The note of the table." };
+      data.analysisTables = [{ title: "Natural frequencies", table: { headers: ["Shape", "Frequency (Hz)", "How it moves"], rows: Array.from({ length: count }, (_, index) => [`Shape ${index + 1}`, `${index}`, "Sways along Y"]), footnote: "The note of the table." } }];
       const pages = await placedText(await renderReportPdf(data));
       const has = (page: typeof pages[number], wanted: RegExp) => page.some(({ text }) => wanted.test(text));
-      const withRows = pages.filter((page) => has(page, /^Mode \d+$/));
+      const withRows = pages.filter((page) => has(page, /^Shape \d+$/));
       expect(withRows.length).toBeGreaterThan(1);
-      expect(withRows.every((page) => has(page, /^Relative residual$/))).toBe(true);
+      expect(withRows.every((page) => has(page, /^How it moves$/))).toBe(true);
       expect(has(withRows.at(-1)!, /^The note of the table\.$/)).toBe(true);
     }
   });
@@ -163,12 +156,12 @@ describe("renderReportPdf", () => {
     for (let extra = 0; extra < 24; extra += 3) {
       const data = fixtureReport();
       data.results = Array.from({ length: 4 + extra }, (_, index) => ({ label: `Result ${index}`, value: `${index}` }));
-      data.naturalFrequencies = { headers: ["Mode", "Natural frequency", "Relative residual"], rows: Array.from({ length: 6 }, (_, index) => [`Mode ${index + 1}`, `${index} Hz`, "1.0e-9"]) };
+      data.analysisTables = [{ title: "Natural frequencies", table: { headers: ["Shape", "Frequency (Hz)", "How it moves"], rows: Array.from({ length: 6 }, (_, index) => [`Shape ${index + 1}`, `${index}`, "Sways along Y"]) } }];
       const pages = await placedText(await renderReportPdf(data));
       const pageOf = (text: string) => pages.findIndex((page) => page.some((entry) => entry.text === text));
-      expect(pageOf("Mode 6")).toBeGreaterThanOrEqual(0);
-      usedPages.add(pageOf("Mode 6"));
-      expect([pageOf("Natural frequencies"), pageOf("Mode 1")]).toEqual([pageOf("Mode 6"), pageOf("Mode 6")]);
+      expect(pageOf("Shape 6")).toBeGreaterThanOrEqual(0);
+      usedPages.add(pageOf("Shape 6"));
+      expect([pageOf("Natural frequencies"), pageOf("Shape 1")]).toEqual([pageOf("Shape 6"), pageOf("Shape 6")]);
     }
     // The table moved over the foot of a page on the way.
     expect(usedPages.size).toBeGreaterThan(1);
@@ -259,7 +252,6 @@ describe("renderReportPdf", () => {
     empty.mesh = [];
     empty.solver = [];
     empty.results = [];
-    empty.loadCapacity = [];
     empty.diagnostics = [];
     empty.figures = [];
     empty.boundaryFigure.png = undefined;
@@ -392,7 +384,7 @@ function fixtureReport(): ReportData {
     computed: "42,381 nodes · 26,944 elements · quadratic tetrahedra (Tet10) · OpenFEA Core Local (in-browser), version 0.2.0 · computed on 2026-07-10 11:58",
     cases: null,
     keyResults: [
-      { label: "Max von Mises stress", value: "142 MPa" },
+      { label: "Max stress", value: "142 MPa" },
       { label: "Max displacement", value: "0.184 mm" },
       { label: "Min safety factor over time (yield, von Mises)", value: "1.8" },
       { label: "Reaction force", value: "500 N" }
@@ -430,13 +422,9 @@ function fixtureReport(): ReportData {
       ]
     },
     results: rows,
-    loadCapacity: [
-      { label: "Current applied load", value: "500 N" },
-      { label: "Max theoretical load (at FoS 1.0)", value: "900 N" },
-      { label: "Target factor of safety", value: "1.5" },
-      { label: "Max load at target FoS", value: "600 N (1.2x current)" }
-    ],
-    transientResults: [],
+    resultParts: [{ title: "Load capacity", rows: [{ label: "Load multiplier to the goal", value: "1.2×, 600 N" }], note: "Every load times this just meets the goal." }],
+    charts: [],
+    analysisTables: [],
     diagnostics: ["Fixture diagnostic."],
     footerDisclaimer: "Development-grade analysis. Not a substitute for professional engineering review."
   };

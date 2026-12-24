@@ -7,6 +7,7 @@ import { TRUST_LABELS } from "../state/trust";
 import { GOAL_STATE_WORDS } from "../state/answerWords";
 import { lowerFirst } from "../textCase";
 import { displayUnitText } from "../unitDisplay";
+import { isFreeAtStart } from "../valueCurve";
 import type { ReportChart, ReportData, ReportFigure, ReportRow, ReportTable } from "./reportTypes";
 import { REPORT_LAYOUT, REPORT_THEME, REPORT_TYPE } from "./reportTheme";
 
@@ -31,6 +32,8 @@ const SUBHEADING_HEIGHT = 6;
 const CHART_HEIGHT = 52;
 const CHART_LABEL_WIDTH = 14;
 const CHART_AXIS_SPACE = 11;
+/** Closer together than this, dots hide the line. */
+const DOT_GAP = 2;
 
 type SignName = NonNullable<ReportData["statement"]["sign"]>;
 
@@ -130,15 +133,17 @@ class PdfReport {
   }
 
   results(): void {
-    const { cases, figures, charts = [], results, loadCapacity, loadCapacityNote, transientResults, analysisTables = [], naturalFrequencies, massParticipation } = this.data;
+    const { cases, figures, charts, results, resultParts, analysisTables } = this.data;
     if (cases) this.section("Load cases compared", cases, { columns: cases.headers.length === 6 ? [0.24, 0.22, 0.17, 0.13, 0.15, 0.09] : [0.26, 0.28, 0.17, 0.13, 0.16], stateColumn: cases.headers.length === 6 ? 5 : undefined });
-    this.section("Results", keyValues([...results, ...transientResults]));
+    if (results.length) this.section("Results", keyValues(results));
+    else this.heading("Results", SHORT_TABLE);
+    for (const { title, rows, note } of resultParts) this.subsection(title, keyValues(rows, note));
     for (const figure of figures.slice(1)) this.figure(figure);
     for (const chart of charts) this.chart(chart);
-    if (loadCapacity.length) this.subsection("Load capacity (reverse check)", keyValues(loadCapacity, loadCapacityNote));
-    for (const { title, table } of analysisTables) this.subsection(title, table, { columns: table.headers.length === 6 ? [0.31, 0.14, 0.12, 0.17, 0.15, 0.11] : undefined });
-    if (naturalFrequencies) this.subsection("Natural frequencies", naturalFrequencies);
-    if (massParticipation) this.subsection("Modal mass participation", massParticipation);
+    for (const { title, table, stateColumn, wide } of analysisTables) {
+      const columns = wide && table.headers.map((_, column) => (column === wide.column ? wide.share : (1 - wide.share) / (table.headers.length - 1)));
+      this.subsection(title, table, { stateColumn, columns });
+    }
   }
 
   setup(): void {
@@ -368,10 +373,10 @@ class PdfReport {
     if (minName) this.text(minName, x, top + barHeight + 3.5, REPORT_TYPE.caption, REPORT_THEME.muted);
   }
 
-  /** One curve on plain axes: grid lines at the value ticks, and the peak named at its point. */
-  private chart({ title, curve, xLabel, yLabel, peakLabel, caption }: ReportChart): void {
+  /** One curve on plain axes: grid lines at the value ticks, what is asked as a dashed line, and the point that matters named. */
+  private chart({ title, curve, xLabel, yLabel, point, asked, hasDots = false, caption }: ReportChart): void {
     this.figures += 1;
-    const label = `Figure ${this.figures}. ${title}. ${caption}`;
+    const label = `Figure ${this.figures}. ${title}. ${caption}${asked && curve.asked === undefined ? ` Asked: ${asked}, off this scale.` : ""}`;
     this.ensureSpace(CHART_HEIGHT + CHART_AXIS_SPACE + this.heightOf(this.lines(label, this.contentWidth, REPORT_TYPE.caption), REPORT_TYPE.caption) + 10);
     this.text(yLabel, REPORT_LAYOUT.margin, this.y + 3, REPORT_TYPE.caption, REPORT_THEME.muted);
     this.y += 6;
@@ -379,7 +384,7 @@ class PdfReport {
     const left = REPORT_LAYOUT.margin + CHART_LABEL_WIDTH;
     const width = this.contentWidth - CHART_LABEL_WIDTH;
     const bottom = this.y + CHART_HEIGHT;
-    const place = (point: { x: number; y: number }) => [left + point.x * width, bottom - point.y * CHART_HEIGHT] as const;
+    const place = (at: { x: number; y: number }) => [left + at.x * width, bottom - at.y * CHART_HEIGHT] as const;
     this.doc.setDrawColor(REPORT_THEME.line);
     this.doc.setLineWidth(0.1);
     for (const { at, label: value } of curve.yTicks) {
@@ -389,23 +394,42 @@ class PdfReport {
     }
     for (const { at, label: value } of curve.xTicks) this.text(value, left + at * width, bottom + 4.5, REPORT_TYPE.caption, REPORT_THEME.muted, "normal", "center");
     this.text(xLabel, left + width, bottom + 9, REPORT_TYPE.caption, REPORT_THEME.muted, "normal", "right");
+    if (asked) this.askedLine(curve, asked, left, width, bottom);
 
     this.doc.setDrawColor(REPORT_THEME.ink);
-    this.doc.setLineWidth(0.4);
-    for (let index = 1; index < curve.points.length; index += 1) {
-      const [x1, y1] = place(curve.points[index - 1]!);
-      const [x2, y2] = place(curve.points[index]!);
-      this.doc.line(x1, y1, x2, y2);
-    }
-    const peak = curve.points[curve.peak]!;
-    const [peakX, peakY] = place(peak);
     this.doc.setFillColor(REPORT_THEME.ink);
-    this.doc.circle(peakX, peakY, 1, "F");
-    this.text(peakLabel, peakX + (peak.x > 0.5 ? -2.5 : 2.5), peakY + 1, REPORT_TYPE.caption, REPORT_THEME.ink, "bold", peak.x > 0.5 ? "right" : "left");
+    this.doc.setLineWidth(0.4);
+    for (const [index, item] of curve.points.entries()) {
+      if (item.isCut) continue;
+      const before = curve.points[index - 1];
+      if (before && !before.isCut) this.doc.line(...place(before), ...place(item));
+      if (hasDots && curve.points.length * DOT_GAP <= width) this.doc.circle(...place(item), 0.6, "F");
+    }
+    const marked = curve.points[point.index]!;
+    const [x, y] = place(marked);
+    this.doc.circle(x, y, 1, "F");
+    // Over the point it is clear of a curve that rises to it, under it of one that falls.
+    const isLow = curve.points.some((item) => item.y > marked.y + 0.02) && !curve.points.some((item) => item.y < marked.y - 0.02);
+    this.text(point.label, x + (marked.x > 0.5 ? 0 : -1), y + (isLow ? 4.2 : -2), REPORT_TYPE.caption, REPORT_THEME.ink, "bold", marked.x > 0.5 ? "right" : "left");
 
     this.y = bottom + CHART_AXIS_SPACE;
     this.paragraph(label, { size: REPORT_TYPE.caption, color: REPORT_THEME.muted });
     this.y += 3;
+  }
+
+  private askedLine(curve: ReportChart["curve"], asked: string, left: number, width: number, bottom: number): void {
+    const { asked: at, isAskedAlong } = curve;
+    if (at === undefined) return;
+    this.doc.setDrawColor(REPORT_THEME.muted);
+    this.doc.setLineWidth(0.3);
+    this.doc.setLineDashPattern([1.5, 1], 0);
+    const [x, y] = [left + at * width, bottom - at * CHART_HEIGHT];
+    if (isAskedAlong) this.doc.line(x, bottom - CHART_HEIGHT, x, bottom);
+    else this.doc.line(left, y, left + width, y);
+    this.doc.setLineDashPattern([], 0);
+    const isAtStart = isAskedAlong ? at < 0.6 : isFreeAtStart(curve);
+    const [textX, textY] = isAskedAlong ? [x + (isAtStart ? 1.5 : -1.5), bottom - 2] : [isAtStart ? left + 1.5 : left + width, y + (at > 0.9 ? 3.6 : -1.4)];
+    this.text(`Asked: ${asked}`, textX, textY, REPORT_TYPE.caption, REPORT_THEME.muted, "normal", isAtStart ? "left" : "right");
   }
 
   /** Lines of text from `y` on. It moves to the next page whole. */

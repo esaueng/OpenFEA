@@ -1,4 +1,4 @@
-import type { RunVariantRef, StructuralResultSummary, ThermalResultSummary } from "@openfea/schema";
+import type { RunVariantRef, StructuralResultSummary } from "@openfea/schema";
 
 export type StructuralHeadlineLabels = {
   stress: string;
@@ -64,19 +64,3 @@ export function structuralHeadlineLabels(
 
 /** The force that `structuralHeadlineLabels` names, in `reactionForceUnits`. */
 export const headlineReaction = ({ reactionForce, transient }: Pick<StructuralResultSummary, "reactionForce" | "transient">) => transient?.peakReactionForce ?? reactionForce;
-
-export function convectedHeatReadouts({ convectedHeat }: Pick<ThermalResultSummary, "convectedHeat">): Array<{ label: string; value: number }> {
-  if (!convectedHeat) return [];
-  const { gained, lost } = convectedHeat;
-  return [...(lost || !gained ? [{ label: "Heat out to the air", value: lost }] : []), ...(gained ? [{ label: "Heat in from the air", value: gained }] : [])];
-}
-
-/**
- * Heat the fixed-temperature faces exchange. The solver reports it as heat put
- * in, so a part that sheds its applied heat has a negative value.
- */
-export function boundaryHeatReadout(summary: Pick<ThermalResultSummary, "reactionHeat">): { label: string; value: number } {
-  return summary.reactionHeat <= 0
-    ? { label: "Heat out at fixed temperatures", value: Math.abs(summary.reactionHeat) }
-    : { label: "Heat in at fixed temperatures", value: summary.reactionHeat };
-}

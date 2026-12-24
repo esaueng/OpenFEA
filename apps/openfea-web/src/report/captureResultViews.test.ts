@@ -224,7 +224,7 @@ describe("captureResultViews", () => {
     expect((await capture(false)).displacement?.view?.deformation).toBeNull();
   });
 
-  test("captures the lowest mode shape at full amplitude and returns to the mode and phase on screen", async () => {
+  test.each([[undefined, 1], [3, 3], [9, 1]])("captures the shape that decides (%s), else the lowest, at full amplitude and returns to the one on screen", async (decidingMode, pictured) => {
     const modeShape = (modeIndex: number): ResultField => ({
       id: `mode-${modeIndex}`, runId: "run-modal", type: "mode_shape", location: "node", surfaceMeshRef: "surface",
       values: [1, 1], vectors: [[1, 0, 0], [0, 1, 0]], min: 0, max: 1, units: "normalized",
@@ -240,11 +240,11 @@ describe("captureResultViews", () => {
       getResultFrameIndex: () => frameIndex, setResultFrameIndex: (next) => { frameIndex = next; },
       getPlaybackPlaying: () => playing, setPlaybackPlaying: (next) => { playing = next; },
       getFigureSettings: () => ({ showDeformed: true, emphasis: 1.8, colorScale: resolveResultColorScale({ type: mode, automaticRange: { min: 0, max: 1 } }) }),
-      resultFields: [modeShape(2), modeShape(1)], surfaceMesh, openMode: { get: () => openMode, set: (next) => { openMode = next; } },
+      resultFields: [modeShape(2), modeShape(3), modeShape(1)], surfaceMesh, decidingMode, openMode: { get: () => openMode, set: (next) => { openMode = next; } },
       capture: () => `${mode}-${openMode}-${frameIndex}-${playing}`, isCurrent: () => true, waitForAnimationFrame: async () => undefined
     });
 
-    expect(result.displacement).toMatchObject({ png: "mode_shape-1-0-false", fieldId: "mode-1", selection: "static", view: { deformation: { kind: "mode_shape", factor: 1.8 } } });
+    expect(result.displacement).toMatchObject({ png: `mode_shape-${pictured}-0-false`, fieldId: `mode-${pictured}`, selection: "static", view: { deformation: { kind: "mode_shape", factor: 1.8 } } });
     expect({ mode, openMode, frameIndex, playing }).toEqual({ mode: "mode_shape", openMode: 2, frameIndex: 6, playing: true });
   });
 

@@ -4,6 +4,7 @@ import { bracketDemoProject, bracketDisplayModel } from "@openfea/samples";
 import type { MeshConvergenceRecord, Project, ResultField, ResultSummary, SolveRecord, StructuralResultSummary, Study } from "@openfea/schema";
 import { fromDisplayUnit } from "@openfea/units";
 import { buildReportData, suggestedReportFilename } from "./reportData";
+import type { ReportData } from "./reportTypes";
 import type { CapturedFigureView, ResultViewCaptures } from "./captureResultViews";
 import { createLocalSampleProject } from "../localProjectFactory";
 import { convergenceSetupFingerprint } from "../meshConvergence";
@@ -92,6 +93,8 @@ const placedSummary: StructuralResultSummary = {
   solveRecord: { ...bracketRecord, mesh: { ...bracketRecord.mesh, elementType: "Tet10", flaggedElements: 0 }, stress: { elementPeak: 142, regions: { rest: { stress: 142, safetyFactor: 1.8, pointMm: [0, 0, 0] } } } }
 };
 
+const capacityOf = ({ resultParts }: ReportData) => resultParts.find(({ title }) => title === "Load capacity");
+
 describe("buildReportData", () => {
   test.each(["SI", "US"] as const)("reports thermal material and boundary physics in %s reports", (unitSystem) => {
     const baseStudy = bracketDemoProject.studies[0]!;
@@ -116,7 +119,8 @@ describe("buildReportData", () => {
     expect(data.loads.rows[0]?.[3]).toBe("Into the part");
     expect(data.figures[0]!.caption).toContain("Undeformed geometry");
     expect(data.figures[1]!.caption).not.toContain("Deformed shape");
-    expect(data.results).toContainEqual({ label: "Heat out at fixed temperatures", value: "8 W" });
+    expect(data.resultParts[0]!.title).toBe("Heat balance");
+    expect(data.resultParts[0]!.rows).toContainEqual({ label: "Heat out at fixed temperatures", value: "8 W" });
   });
   test("captions the figure with the exaggeration applied, not the emphasis slider", () => {
     // The reported defect: the caption printed the panel's slider value (1-4) and called it
@@ -242,7 +246,7 @@ describe("buildReportData", () => {
 
     expect(data.provenanceLabel).toBe("OpenFEA Core Local (in-browser)");
     expect(data.solver).toContainEqual({ label: "Solver", value: "OpenFEA Core Local (in-browser), version 0.2.0" });
-    expect(data.keyResults).toContainEqual({ label: "Max von Mises stress", value: "142 MPa" });
+    expect(data.keyResults).toContainEqual({ label: "Max stress", value: "142 MPa" });
     expect(data.keyResults.map((row) => row.label)).not.toContain("Failure check");
     expect(data.mesh).toContainEqual({ label: "Nodes", value: "42,381 (est.)" });
     // Nothing in this saved result says which elements it used.
@@ -297,12 +301,12 @@ describe("buildReportData", () => {
     const study = { ...bracketDemoProject.studies[0]!, goal } as Study;
     const open = report({ study, resultSummary });
     expect(open.statement).toMatchObject({ word: "Undecided", sentence: "Safety factor 4.6 away from the sharp corner, asked 3. Moves 0.184 mm, allowed 0.2 mm." });
-    expect(open.keyResults[0]).toEqual({ label: "Max von Mises stress, everywhere", value: "150 MPa" });
+    expect(open.keyResults[0]).toEqual({ label: "Max stress, everywhere", value: "150 MPa" });
     expect(open.goals!.rows.map((row) => [row[0], row[1], row.at(-1)])).toEqual([["Safety factor, at least 3", "4.6", "Open"], ["Movement, at most 0.2\u00a0mm", "0.184 mm", "Met"]]);
     expect(open.goals!.rows[0]![2]).toBe("Away from the sharp inside corner");
     expect(open.goals!.footnote).toBeUndefined();
     // The corner, which that factor leaves out, decides before the loads are that much larger.
-    expect(open.loadCapacity).toEqual([]);
+    expect(capacityOf(open)).toBeUndefined();
     expect(open.points).toEqual([{ title: "Sharp inside corner", state: "Open", notes: [expect.stringContaining("grows without limit"), expect.stringContaining("left out")] }]);
 
     const accepted = { ...study, acceptedPoint: { point: "corner", reason: "The real part has a 4 mm fillet.", setupFingerprint: setupFingerprint(bracketDemoProject, study, bracketDisplayModel) } } as Study;
@@ -331,7 +335,7 @@ describe("buildReportData", () => {
     const grades = ({ resultQuality }: typeof data) => Object.fromEntries(resultQuality.rows.map(([label, , grade]) => [label, grade]));
     expect(grades(alone)).toMatchObject({ "Stress jump at the peak": "Concern", "Estimated mesh error (energy norm)": "Concern" });
     expect(grades(data)).toMatchObject({ "Stress jump at the peak": "Pass", "Estimated mesh error (energy norm)": "Pass", "Finer meshes": "Pass" });
-    for (const { loadCapacityNote } of [alone, data]) expect(loadCapacityNote).not.toContain("not reliable");
+    for (const made of [alone, data]) expect(capacityOf(made)!.note).not.toContain("not reliable");
   });
 
   test("gives load directions and dimensions in the global axes of the figures", () => {
@@ -422,8 +426,8 @@ describe("buildReportData", () => {
     expect(lift.loads.headers.at(-1)).toBe("Load case");
     expect(lift.loads.rows[0]?.at(-1)).toBe("Lift");
     const envelope = report({ study: cases, variant: { id: "envelope", name: "Envelope", kind: "envelope" }, resultSummary: { ...placedSummary, loadSummary: undefined } });
-    expect(envelope.keyResults[0]).toEqual({ label: "Max von Mises stress, any case", value: "142 MPa" });
-    expect(envelope.loadCapacity).toEqual([{ label: "Load multiplier to the goal", value: "0.9x every load" }]);
+    expect(envelope.keyResults[0]).toEqual({ label: "Max stress, any case", value: "142 MPa" });
+    expect(capacityOf(envelope)!.rows).toEqual([{ label: "Load multiplier to the goal", value: "0.9×" }]);
   });
 
   test("states no safety factor for loads that cancel", () => {
@@ -434,7 +438,7 @@ describe("buildReportData", () => {
     const data = report({ unitSystem: "US" });
 
     expect(data.pageFormat).toBe("letter");
-    expect(data.keyResults).toContainEqual({ label: "Max von Mises stress", value: "20.6 ksi" });
+    expect(data.keyResults).toContainEqual({ label: "Max stress", value: "20.6 ksi" });
     expect(data.keyResults).toContainEqual({ label: "Max displacement", value: "0.007244 in" });
     expect(data.keyResults).toContainEqual({ label: "Reaction force", value: "112.4 lbf" });
     expect(data.materials.rows[0]?.[1]).toContain("ksi");
@@ -587,47 +591,47 @@ describe("buildReportData", () => {
   });
 
   test("reports how far the applied load can go until it just meets the goal", () => {
-    expect(report({ resultSummary: placedSummary }).loadCapacity).toEqual([
-      { label: "Load multiplier to the goal", value: "0.9x every load" },
-      { label: "Current applied load", value: "500 N" },
-      { label: "Applied load at that multiplier", value: "450 N" }
-    ]);
+    expect(capacityOf(report({ resultSummary: placedSummary }))).toEqual({
+      title: "Load capacity",
+      rows: [{ label: "Load multiplier to the goal", value: "0.9×, 450 N" }],
+      note: "Every load times this just meets the goal. It is scaled from this result, so confirm it with a run."
+    });
     const askingLess = { ...bracketDemoProject.studies[0]!, goal: { safetyFactor: 1.5, maxDisplacementMm: 0.184 } } as Study;
-    expect(report({ study: askingLess, resultSummary: placedSummary }).loadCapacity[0]).toEqual({ label: "Load multiplier to the goal", value: "1x every load" });
-    expect(report({ study: { ...askingLess, goal: {} } as Study, resultSummary: placedSummary }).loadCapacity).toEqual([]);
+    expect(capacityOf(report({ study: askingLess, resultSummary: placedSummary }))!.rows[0]!.value).toBe("1×, 500 N");
+    expect(capacityOf(report({ study: { ...askingLess, goal: {} } as Study, resultSummary: placedSummary }))).toBeUndefined();
     // Undecided, so nothing says that the goal is just met there.
-    expect(report().loadCapacity).toEqual([]);
+    expect(capacityOf(report())).toBeUndefined();
   });
 
   test("states a multiplier where the reaction is not the applied load", () => {
     // 1000 N against 950 N: the supports carry 50 N of the 1950 N on the part.
     const balanced = { ...placedSummary, reactionForce: 50, loadSummary: { appliedLoadMagnitude: 1950 } };
-    expect(report({ resultSummary: balanced }).loadCapacity).toEqual([{ label: "Load multiplier to the goal", value: "0.9x every load" }]);
+    expect(capacityOf(report({ resultSummary: balanced }))!.rows[0]!.value).toBe("0.9×");
     // A result of an earlier version does not say what was applied.
     const { loadSummary: _applied, ...earlier } = balanced;
-    expect(report({ resultSummary: earlier }).loadCapacity).toHaveLength(1);
+    expect(capacityOf(report({ resultSummary: earlier }))!.rows[0]!.value).toBe("0.9×");
     // The comparison holds in either unit system.
     const inPounds = resultSummaryForUnits(placedSummary, "US");
-    expect(report({ unitSystem: "US", resultSummary: inPounds }).loadCapacity[1]).toEqual({ label: "Current applied load", value: "112.4 lbf" });
+    expect(capacityOf(report({ unitSystem: "US", resultSummary: inPounds }))!.rows[0]!.value).toBe("0.9×, 101.2 lbf");
   });
 
   test("an imposed displacement has to grow with the loads", () => {
     const study = bracketDemoProject.studies[0]!;
     const moved = { ...study, constraints: [...study.constraints, { ...study.constraints[0]!, id: "pd", type: "prescribed_displacement", parameters: { value: 0.5, units: "mm", component: "x" } }] } as Study;
-    expect(report({ study: moved, resultSummary: { ...placedSummary, loadSummary: undefined } }).loadCapacity[0]!.value).toBe("0.9x every load and imposed displacement");
+    expect(capacityOf(report({ study: moved, resultSummary: placedSummary }))!.note).toMatch(/^Every load and imposed displacement times this just meets the goal\./);
   });
 
-  test("a temperature grows by its difference from the stress-free one, also in a buckling load factor", () => {
+  test("a temperature grows by its difference from the stress-free one, also in the factors of buckling", () => {
     const study = bracketDemoProject.studies[0]!;
     const heated = { ...study, loads: [...study.loads, { ...study.loads[0]!, id: "heat", type: "temperature", parameters: { value: 80, referenceTemperature: 20, units: "°C" } }] } as Study;
     const scaled = "every load (for a temperature, its difference from the stress-free temperature)";
-    expect(report({ study: heated, resultSummary: { ...placedSummary, loadSummary: undefined } }).loadCapacity[0]!.value).toBe(`0.9x ${scaled}`);
+    expect(capacityOf(report({ study: heated, resultSummary: placedSummary }))!.note).toContain(`${scaled.replace("every", "Every")} times this`);
     const buckling = report({ study: { ...heated, type: "linear_buckling", solverSettings: { modeCount: 2 } } as Study, resultSummary: bucklingSummary, resultFields: [], captures: {} });
-    expect(buckling.results).toContainEqual({ label: "Load factor", value: `Multiplies ${scaled} at the same time` });
+    expect(buckling.analysisTables[0]!.table.footnote).toContain(`2× means ${scaled}`);
   });
 
   test("omits the load multiplier when the reaction force is invalid", () => {
-    expect(report({ resultSummary: { ...placedSummary, reactionForce: 0 } }).loadCapacity).toEqual([]);
+    expect(capacityOf(report({ resultSummary: { ...placedSummary, reactionForce: 0 } }))).toBeUndefined();
   });
 
   test("does not print the solver-inert fidelity setting", () => {
@@ -697,13 +701,13 @@ describe("buildReportData", () => {
 
     expect(data.title).toBe("Load over time report");
     expect(data.solver).toContainEqual({ label: "Time step", value: "0.005 s" });
-    expect(data.keyResults[0]).toEqual({ label: "Peak von Mises stress over time", value: "142 MPa" });
+    expect(data.keyResults[0]).toEqual({ label: "Peak stress over time", value: "142 MPa" });
+    expect(data.keyResults.map(({ value }) => value)).toContain("0.08 s");
     expect(data.keyResults.at(-1)?.label).toBe("Reaction force, final frame");
     const largest = report({ study: dynamicStudy, resultSummary: { ...dynamicSummary, transient: { ...dynamicSummary.transient!, peakReactionForce: 720 } }, resultFields: dynamicFields });
     expect(largest.keyResults.at(-1)).toEqual({ label: "Largest reaction force over time", value: "720 N" });
-    expect(data.loadCapacity.map((row) => row.label).join()).not.toContain("applied load");
-    expect(data.transientResults).toContainEqual({ label: "Frames", value: "11" });
-    expect(data.transientResults).toContainEqual({ label: "Time of the peak displacement", value: "0.08 s" });
+    expect(data.results).toContainEqual({ label: "Saved moments", value: "11" });
+    expect(data.results).toContainEqual({ label: "Time of the peak displacement", value: "0.08 s" });
     const us = report({ study: dynamicStudy, resultSummary: dynamicSummary, resultFields: dynamicFields, unitSystem: "US" });
     expect(data.keyResults).toContainEqual({ label: "Peak displacement over time", value: "0.184 mm" });
     expect(us.keyResults).toContainEqual({ label: "Peak displacement over time", value: "0.007244 in" });
@@ -712,7 +716,7 @@ describe("buildReportData", () => {
     expect(data.figures[1]!.caption).toContain("Automatically selected peak displacement magnitude frame (frame 3 of 3, 0.08 s)");
   });
 
-  test("tabulates modal effective mass in kilograms with a cumulative row", () => {
+  test("tabulates the shapes with the share of the free mass that each moves, and all together", () => {
     const baseStudy = bracketDemoProject.studies[0]!;
     const study: Study = { ...baseStudy, type: "modal_analysis", loads: [], solverSettings: { ...baseStudy.solverSettings, modeCount: 2 } };
     const modalSummary: ResultSummary = {
@@ -738,24 +742,25 @@ describe("buildReportData", () => {
     };
     const modeFields: ResultField[] = [];
 
-    expect(report({ study, resultSummary: modalSummary, resultFields: modeFields }).massParticipation).toBeUndefined();
+    const [plain] = report({ study, resultSummary: modalSummary, resultFields: modeFields }).analysisTables;
+    expect(plain!.table).toMatchObject({ headers: ["Shape", "Frequency (Hz)"], rows: [["Shape 1", "59.66"], ["Shape 2", "96.76"]] });
 
     const modal = report({ study, resultSummary: { ...modalSummary, massParticipation }, resultFields: modeFields });
-    expect(modal.naturalFrequencies?.rows).toEqual([["1", "59.66 Hz", "3.0e-7"], ["2", "96.76 Hz", "4.0e-7"]]);
-    expect(modal.transientResults).toEqual([]);
     expect(modal.figures).toHaveLength(1);
-    const table = modal.massParticipation!;
-    expect(table.headers).toEqual(["Mode", "X mass", "X %", "Y mass", "Y %", "Z mass", "Z %"]);
-    expect(table.rows[0]).toEqual(["1", "0 kg", "0.0%", "0 kg", "0.0%", "6.588 kg", "61.0%"]);
-    expect(table.rows.at(-1)).toEqual(["Cumulative", "0 kg", "0.0%", "6.577 kg", "60.9%", "6.588 kg", "61.0%"]);
-    expect(table.footnote).toContain("total model mass 10.8 kg");
-    const inPounds = report({ unitSystem: "US", study, resultSummary: { ...modalSummary, massParticipation }, resultFields: modeFields }).massParticipation!;
-    expect(inPounds.rows[0]?.[5]).toBe("14.52 lb");
-    expect(inPounds.footnote).toContain("total model mass 23.81 lb");
+    expect(modal.results).toContainEqual({ label: "Mass of the part", value: "10.8 kg" });
+    const { table } = modal.analysisTables[0]!;
+    expect(table.headers).toEqual(["Shape", "Frequency (Hz)", "How it moves", "Mass along X", "Mass along Y", "Mass along Z"]);
+    expect(table.rows[0]).toEqual(["Shape 1", "59.66", "Sways along Z", "0%", "0%", "62%"]);
+    expect(table.rows.at(-1)).toEqual(["Together", "", "", "0%", "62%", "62%"]);
+    expect(table.footnote).toContain("10.58 kg of the 10.8 kg of the part");
     expect(table.footnote).not.toContain("projected");
+    const inPounds = report({ unitSystem: "US", study, resultSummary: { ...modalSummary, massParticipation }, resultFields: modeFields }).analysisTables[0]!.table;
+    expect(inPounds.footnote).toContain("of the 23.81 lb of the part");
+    const banded = report({ study: { ...study, goal: { clearBandHz: [80, 90] } } as Study, resultSummary: modalSummary, resultFields: modeFields }).analysisTables[0]!.table;
+    expect(banded.headers).toContain("Away from the band (Hz)");
 
     const projected = report({ study, resultSummary: { ...modalSummary, massParticipation: { ...massParticipation, computedOnProjectedModel: true } }, resultFields: modeFields });
-    expect(projected.massParticipation?.footnote).toContain("projected linear Tet4 model");
+    expect(projected.analysisTables[0]!.table.footnote).toContain("projected linear Tet4 model");
   });
 
   test("omits the convergence section when no ladder has run", () => {
@@ -942,7 +947,7 @@ describe("a run with several load cases", () => {
     expect(cases!.rows.map((row) => [row[0], ...row.slice(2, 4)])).toEqual([["Down", "6.9", "40 MPa"], ["Wind", "4", "69 MPa"], ["Down and wind\nKeeps the answer open", "5.52", "50 MPa"]]);
     expect(figures[0]!.caption).toContain("the load case that keeps the answer open");
     // The highest stress of all stands in no column of the table.
-    expect(results).toContainEqual({ label: "Max von Mises stress, everywhere", value: "219 MPa" });
+    expect(results).toContainEqual({ label: "Max stress, everywhere", value: "219 MPa" });
     expect(trustOf).toBe("The values are those of Down and wind.");
   });
 
@@ -969,13 +974,13 @@ describe("a run with several load cases", () => {
   });
 });
 
-test("the figure of a mode shape says when another mode was open", () => {
+test("the figure of a shape says when another one was open", () => {
   const study: Study = { ...bracketDemoProject.studies[0]!, type: "linear_buckling", solverSettings: { modeCount: 2 } };
   const shape = { id: "mode-1", runId: "run", type: "mode_shape", location: "node", values: [1], min: 0, max: 1, units: "normalized", modeIndex: 1 } as ResultField;
   const captures: ResultViewCaptures = { displacement: { png: "data:image/png;base64,mode", fieldId: "mode-1", selection: "static" } };
   const caption = (openMode: number) => report({ study, resultSummary: bucklingSummary, resultFields: [shape], captures, openMode }).figures[0]!.caption;
   expect(caption(1)).not.toContain("The app showed");
-  expect(caption(2)).toMatch(/^Buckling mode 1, load factor 4\.2 .*The app showed mode 2 when this report was made\./);
+  expect(caption(2)).toMatch(/^Buckling shape 1, buckles at 4\.2×\. .*The app showed shape 2 when this report was made\./);
 });
 
 describe("suggestedReportFilename", () => {
@@ -1084,8 +1089,7 @@ describe("safety factor basis in the report (plan 036 R3.4)", () => {
     expect(data.results).toContainEqual({ label: "Min safety factor (yield, von Mises)", value: "1.8" });
     expect(data.results).toContainEqual({ label: "Safety factor basis", value: "Yield strength over von Mises stress" });
     expect(data.statement).toMatchObject({ word: "Undecided", sentence: "Safety factor 1.8, asked 2." });
-    expect(data.loadCapacityNote).toBe("Estimated by linearly scaling the current result to the goal; verify with a run at that load.");
-  });
+      });
 
   test("an allowable basis re-bases the summary and says so in every safety-factor line", () => {
     const study = { ...bracketDemoProject.studies[0]!, safetyFactorBasis: { strength: "allowable" as const, allowableStress: 138e6 } } as Study;
@@ -1099,7 +1103,7 @@ describe("safety factor basis in the report (plan 036 R3.4)", () => {
     const answer = answerFor({ project: bracketDemoProject, study, displayModel: bracketDisplayModel, result: { summary: productionSummary, variants: [], outdatedBy: null } });
     expect(report({ study, answer }).statement).toMatchObject({ word: "Undecided", sentence: "Safety factor 0.9, asked 2." });
     const response = report({ study: { ...study, type: "harmonic_response", solverSettings: { minimumFrequency: 0, maximumFrequency: 600, dampingRatio: 0.02, frequencyCount: 120 } } as Study, resultSummary: rebaseSafetyFactorSummary(productionSummary, basis.factor), safetyFactorBasis: basis });
-    expect(response.loadCapacityNote).toContain("against the allowable stress");
+    expect(capacityOf(response)!.note).toContain("just reaches the allowable stress");
   });
 
   test("a US report quotes the allowable in ksi", () => {
@@ -1120,14 +1124,14 @@ describe("report sections of the newer analyses", () => {
     expect(data.title).toBe("Buckling report");
     expect(data.statement.reasons[0]).toContain("yields at 3.5 times the load");
     expect(data.statement).toMatchObject({ word: "Undecided", sentence: "Buckles at 4.2 times the load, asked 3." });
-    expect(rows(data)).toEqual(expect.arrayContaining([
-      "Lowest buckling load factor: 4.2",
-      "Load factor at yield: 3.5",
-      "Max stress at the lowest buckling load: 252 MPa"
-    ]));
-    // A page has them, not only the key results of the file for the browser.
-    expect(data.results).toContainEqual({ label: "Load factor at yield", value: "3.5" });
-    expect(data.analysisTables?.[0]?.table.rows).toEqual([["1", "4.2", "2.0e-9"], ["2", "9.6", "4.0e-9"]]);
+    // Every figure is a key result of the file for the browser; a page has those of the table only there.
+    expect(data.keyResults.map(({ label, value }) => `${label}: ${value}`)).toEqual(["Buckles at: 4.2×", "Material yields at: 3.5×", "Max stress under the applied load: 60 MPa", "Max displacement under the applied load: 0.2 mm"]);
+    expect(data.results.map(({ label }) => label)).toEqual(["Max stress under the applied load", "Max displacement under the applied load"]);
+    const { table, stateColumn } = data.analysisTables[0]!;
+    expect(table.rows.map(([name, factor]) => [name, factor])).toEqual([["Material yields", "3.5×"], ["Shape 1", "4.2×"], ["Shape 2", "9.6×"]]);
+    expect(table.headers[stateColumn!]).toBe("Asked 3");
+    // The material yields first, so the factor there is held against the goal.
+    expect(table.rows.map((row) => row[stateColumn!])).toEqual(["Open", "–", "–"]);
     expect(data.resultQuality.rows).toContainEqual(["Perfect shape", "Assumed", "Assumed", expect.stringContaining("it buckles earlier")]);
   });
 
@@ -1136,10 +1140,14 @@ describe("report sections of the newer analyses", () => {
     const data = report({ study, resultSummary: harmonicSummary });
     expect(data.title).toBe("Frequency response report");
     expect(data.charts).toHaveLength(1);
-    expect(data.charts![0]!.peakLabel).toContain("at 120 Hz");
-    expect(data.analysisTables?.[0]?.table.rows.at(-1)).toEqual(["900 Hz", "Outside the sweep"]);
+    expect(data.charts[0]!.point.label).toContain("at 120 Hz");
+    expect(data.charts[0]!.asked).toBeUndefined();
+    const asking = report({ study: { ...study, goal: { maxDisplacementMm: 1 } } as Study, resultSummary: harmonicSummary });
+    expect(asking.charts[0]!.asked).toBe("at most 1 mm");
+    expect(asking.charts[0]!.curve.asked).toBeDefined();
+    expect(data.analysisTables[0]!.table.rows.at(-1)).toEqual(["900", "Outside the range"]);
     for (const { caption } of data.figures) expect(caption).toContain(", amplitudes at 120 Hz.");
-    expect(rows(data)).toContain("Not included: Stress from steady loads, and fatigue");
+    expect(data.analysisTables[0]!.table.footnote).toBe("Stress from steady loads, and fatigue, are not included.");
     expect(rows(data).join("\n")).not.toMatch(/Load capacity|Allowable load:.* N/);
   });
 
@@ -1148,15 +1156,16 @@ describe("report sections of the newer analyses", () => {
     const data = report({ study: { ...base, namedSelections: [...base.namedSelections, pin] }, resultSummary: nonlinearSummary });
     expect(data.statement.word).toMatch(/^(Probably|Undecided|No)$/);
     expect(data.statement.sentence).toBe("The material yields under this load, asked a safety factor of 2.");
-    const [solution, contact] = data.analysisTables!;
-    expect(solution!.table.rows).toEqual([["Load steps", "8"], ["Largest permanent strain", "1.2%"], ["Yielded elements", "14 of 9,000"]]);
+    const [contact] = data.analysisTables;
+    expect(data.results).toContainEqual({ label: "Load steps", value: "8" });
+    expect(data.resultParts).toEqual([{ title: "Yielding", rows: [{ label: "Largest permanent strain", value: "1.2%" }, { label: "Yielded elements", value: "14 of 9,000" }], note: undefined }]);
     const strain = (share: number) => ({ strain: share, pointMm: [0, 0, 0] as [number, number, number] });
     const cornered = report({ study: base, resultSummary: { ...nonlinearSummary, solveRecord: { version: 1, mesh: { elementType: "Tet10", nodes: 9, elements: 9, totalDofs: 27, freeDofs: 20 }, equations: { residual: 0, residualKind: "relative_residual", equilibriumError: 0 }, plasticStrain: { corner: strain(0.012), rest: strain(0.004) } } as StructuralResultSummary["solveRecord"] } });
-    expect(cornered.analysisTables![0]!.table.rows[1]).toEqual(["Largest permanent strain, everywhere", "1.2%"]);
+    expect(cornered.resultParts[0]!.rows[0]).toEqual({ label: "Largest permanent strain, everywhere", value: "1.2%" });
     expect(data.results).toContainEqual({ label: "Load carried", value: "100%" });
     // A factor against yield says nothing of a part that yields.
     expect(rows(data).some((row) => /^Safety factor/.test(row))).toBe(false);
-    expect(contact!.table.rows[0]).toEqual(["Pin surface on selection-bore", "480 N", "25%", "42 MPa", "0.05 mm", "20%"]);
+    expect(contact!.table.rows[0]).toEqual(["Pin surface on selection-bore", "480", "25%", "42", "0.05", "20%"]);
     expect(rows(data).some((row) => /allowable|capacity/i.test(row) && /\d N/.test(row))).toBe(false);
   });
 
@@ -1176,7 +1185,9 @@ describe("report sections of the newer analyses", () => {
     expect(data.figures).toEqual([]);
     expect(rows(data)).toEqual(["Load carried: 90.9%", "Load carried: 90.9%", expect.stringMatching(/^Load steps: \d+$/)]);
     expect(data.goals!.rows).toEqual([["Largest movement, at most 2 mm", "Gives way", "--", "Missed"]]);
-    expect(data.loadCapacity).toEqual([]);
+    // The answer has said so.
+    expect(data.diagnostics.join()).not.toContain("gives way");
+    expect(data.resultParts).toEqual([]);
   });
 
   test("a load over time has one number for its limit, and says what counts the edge of the support", () => {
@@ -1186,9 +1197,9 @@ describe("report sections of the newer analyses", () => {
     const data = report({ study, displayModel, answer, resultSummary: summaryOf("dynamic5") as StructuralResultSummary });
     expect(answer.goals[0]).toMatchObject({ found: "10.33", place: { region: "rest" } });
     expect(data.goals!.rows[0]!.slice(0, 3)).toEqual(["Safety factor, at least 12", "10.33", "Away from sharp corners and the edges of supports"]);
-    expect(rows(data)).toEqual(expect.arrayContaining(["Peak von Mises stress over time, everywhere: 8.106 MPa", expect.stringMatching(/^Min safety factor over time .*, everywhere: 8\.018$/)]));
-    expect(data.loadCapacity[0]!.value).toMatch(/^10\.33x every load/);
-    expect(data.loadCapacityNote).toContain("against the material yield limit away from sharp corners and the edges of supports;");
+    expect(rows(data)).toEqual(expect.arrayContaining(["Peak stress over time, everywhere: 8.106 MPa", expect.stringMatching(/^Min safety factor over time .*, everywhere: 8\.018$/)]));
+    expect(capacityOf(data)!.rows[0]!.value).toMatch(/^10\.33×/);
+    expect(capacityOf(data)!.note).toContain("just reaches the material yield limit away from sharp corners and the edges of supports.");
 
     // The table of the load cases holds the factor that was judged, too.
     const cases = ["Lift", "Push"].map((name) => ({ id: `case:${name}`, name, kind: "case" as const, caseId: name, fields: [], summary: summaryOf("dynamic5") as StructuralResultSummary }));

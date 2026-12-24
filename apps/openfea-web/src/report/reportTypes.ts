@@ -56,14 +56,29 @@ export interface ReportChart {
   curve: ValueCurve;
   xLabel: string;
   yLabel: string;
-  /** Printed beside the highest point. */
-  peakLabel: string;
+  /** The one that matters, marked and named. */
+  point: { index: number; label: string };
+  /** What is asked of the value, in words. */
+  asked?: string;
+  /** A dot for each point, where only those are known. */
+  hasDots?: boolean;
   caption: string;
 }
 
 export interface ReportAnalysisTable {
   title: string;
   table: ReportTable;
+  /** The column that says whether the goal is met. */
+  stateColumn?: number;
+  /** A column of text, which takes this share of the page. The others share the rest. */
+  wide?: { column: number; share: number };
+}
+
+/** Figures that belong together, under a name of their own. */
+export interface ReportPart {
+  title: string;
+  rows: ReportRow[];
+  note?: string;
 }
 
 export interface ReportBoundaryFigure {
@@ -109,22 +124,15 @@ export interface ReportData {
   /** The one that shows the answer comes first. */
   figures: ReportFigure[];
   results: ReportRow[];
+  resultParts: ReportPart[];
   /** What the checks below come to, and the load case they are of where there are several. */
   trust: string;
   trustOf?: string;
   resultQuality: ReportTable;
-  loadCapacity: ReportRow[];
-  /** The reverse-check caveat, naming the safety-factor basis it scales against. */
-  loadCapacityNote?: string;
-  transientResults: ReportRow[];
-  /** Natural frequencies; absent for other analyses. */
-  naturalFrequencies?: ReportTable;
-  /** Modal effective mass per global direction; absent for other analyses and older modal results. */
-  massParticipation?: ReportTable;
   /** Curves drawn above the results tables. */
-  charts?: ReportChart[];
+  charts: ReportChart[];
   /** Tables only this kind of analysis has, in print order. */
-  analysisTables?: ReportAnalysisTable[];
+  analysisTables: ReportAnalysisTable[];
   diagnostics: string[];
   footerDisclaimer: string;
 }

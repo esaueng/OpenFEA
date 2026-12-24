@@ -284,7 +284,7 @@ export function createExportController(runtime: WorkspaceRuntime, services: Expo
       if (!shown) return;
       const generatedAt = new Date();
       await runExport("report", true, false, "Could not generate the simulation report.", async () => {
-        const { buildReportData, decidingData, decidingMarks, suggestedReportFilename } = await exportTools();
+        const { buildReportData, decidingData, decidingMarks, decidingMode, suggestedReportFilename } = await exportTools();
         const suggestedName = suggestedReportFilename(shown.project.name, generatedAt);
         const target = await services.prepareBlobSaveToDisk(suggestedName, { description: "PDF report", accept: { "application/pdf": [".pdf"] } });
         if (target === "cancelled") return null;
@@ -292,7 +292,7 @@ export function createExportController(runtime: WorkspaceRuntime, services: Expo
         const reported = { ...shown, data: await decidingData(shown.data, answer, (id) => services.getRunVariant(shown.session.runId, id)) };
         const cases = await casesOf(shown);
         const marks = decidingMarks(reported.data, answer);
-        const captures = await captureFigures(shown, reported.data, marks);
+        const captures = await captureFigures(shown, reported.data, marks, decidingMode(reported.data.summary, answer));
         const reportData = buildReportData({ ...reportInput(reported, state, captures, generatedAt), cases, openCase: shownCaseOf(shown), openMode: state.viewer.modeIndex, marks });
         const { renderReportPdf } = await import("../report/reportPdf");
         await target.save(await renderReportPdf(reportData));
@@ -339,6 +339,7 @@ export function createExportController(runtime: WorkspaceRuntime, services: Expo
       answer,
       statement: resultStatement({ answer }),
       solverMeshSummary: data.solverMeshSummary,
+      surfaceMesh: data.surfaceMesh,
       runTiming: session.elapsedMs === null ? null : { elapsedMs: session.elapsedMs },
       unitSystem: select.unitSystem(state),
       captures,
@@ -352,7 +353,7 @@ export function createExportController(runtime: WorkspaceRuntime, services: Expo
   }
 
   /** The figures a report shows, photographed from the load case it is about. The view returns to what the user had. */
-  async function captureFigures(shown: ShownResult, data: ResultData, marks: readonly ResultMark[]): Promise<ResultViewCaptures> {
+  async function captureFigures(shown: ShownResult, data: ResultData, marks: readonly ResultMark[], decidingMode: number | undefined): Promise<ResultViewCaptures> {
     const { study, displayModel, session: { runId } } = shown;
     const setViewer = (patch: Partial<WorkspaceState["viewer"]>) => store.update((state) => patchSlice(state, "viewer", patch));
     return photographResult(() => services.captureResultViews({
@@ -386,6 +387,7 @@ export function createExportController(runtime: WorkspaceRuntime, services: Expo
       },
       resultFields: data.fields,
       surfaceMesh: data.surfaceMesh,
+      decidingMode,
       openMode: { get: () => store.getState().viewer.modeIndex, set: (modeIndex) => setViewer({ modeIndex }) },
       capture: viewerCapture,
       isCurrent: () => isOpenRun(shown) && isSameView(shown),
@@ -411,12 +413,12 @@ export function createExportController(runtime: WorkspaceRuntime, services: Expo
 export function selectedStateForExport(summary: ResultSummary, fields: readonly ResultField[], modeIndex: number, frameIndex: number): SelectedResultState {
   if (isModalResultSummary(summary)) {
     const mode = summary.modes.find((candidate) => candidate.modeIndex === modeIndex) ?? summary.modes[0];
-    if (!mode) throw new Error("The selected vibration result has no converged mode to export.");
+    if (!mode) throw new Error("The selected vibration result has no shape to export.");
     return { kind: "modal_mode", modeIndex: mode.modeIndex, frequencyHz: mode.frequencyHz };
   }
   if (isBucklingResultSummary(summary)) {
     const mode = summary.modes.find((candidate) => candidate.modeIndex === modeIndex) ?? summary.modes[0];
-    if (!mode) throw new Error("The selected buckling result has no converged mode to export.");
+    if (!mode) throw new Error("The selected buckling result has no shape to export.");
     return { kind: "buckling_mode", modeIndex: mode.modeIndex, loadFactor: mode.loadFactor };
   }
   if (isStructuralResultSummary(summary) && summary.transient) {

@@ -65,7 +65,9 @@ export interface CaptureResultViewsOptions {
   loadCase?: { wanted: ResultData; get: () => ResultData | null; set: (data: ResultData | null) => void };
   resultFields: ResultField[];
   surfaceMesh?: SolverSurfaceMesh;
-  /** The mode shape that is open. The figure shows the lowest one, which the answer is about, at full amplitude. */
+  /** The mode index of the shape the answer is about; without it the figure shows the lowest one. */
+  decidingMode?: number;
+  /** The shape that is open. The figure shows one at full amplitude. */
   openMode?: { get: () => number; set: (modeIndex: number) => void };
   capture: (() => string | Promise<string>) | null;
   isCurrent: () => boolean;
@@ -199,7 +201,7 @@ export async function captureResultViews(options: CaptureResultViewsOptions): Pr
     for (const { mode, slot } of availableCaptures) {
       assertCurrent(options);
       const shown = mode === "mode_shape"
-        ? lowestMode(options.resultFields)
+        ? decidingShape(options)
         : peakResultField(options.resultFields, mode, options.surfaceMesh?.id);
       if (!shown) continue;
       resultMode.borrow(mode);
@@ -276,8 +278,9 @@ async function captureBoundaryView(options: CaptureResultViewsOptions, waitForFr
   }
 }
 
-function lowestMode(fields: ResultField[]): ResultField | undefined {
-  return fields.filter(({ type }) => type === "mode_shape").sort((a, b) => (a.modeIndex ?? 0) - (b.modeIndex ?? 0))[0];
+function decidingShape({ resultFields, decidingMode }: CaptureResultViewsOptions): ResultField | undefined {
+  const shapes = resultFields.filter(({ type }) => type === "mode_shape").sort((a, b) => (a.modeIndex ?? 0) - (b.modeIndex ?? 0));
+  return shapes.find(({ modeIndex }) => modeIndex !== undefined && modeIndex === decidingMode) ?? shapes[0];
 }
 
 export function peakResultField(fields: ResultField[], mode: "stress" | "displacement" | "temperature" | "heat_flux", surfaceMeshRef?: string): ResultField | undefined {

@@ -51,11 +51,3 @@ export function massRows(participation: ModalMassParticipation): { shapes: Array
     together: MODAL_DIRECTIONS.map((_, direction) => massShareText(shares.reduce((sum, share) => sum + share[direction]!, 0)))
   };
 }
-
-export function formatMassPercent(ratio: number): string {
-  return `${(ratio * 100).toFixed(1)}%`;
-}
-
-export function formatModalMassTriple(values: readonly number[], units: ModalMassParticipation["massUnits"], unitSystem: UnitSystem): string {
-  return values.map((value) => formatModalMass(value, units, unitSystem)).join(" / ");
-}

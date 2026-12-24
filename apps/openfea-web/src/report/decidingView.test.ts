@@ -1,10 +1,11 @@
 import { describe, expect, test } from "vitest";
 import type { RunVariantResult } from "@openfea/schema";
 import type { AnalysisAnswer } from "../state/analysisAnswers";
+import { askRun, summaryOf } from "../state/analysisAnswers.testSupport";
 import type { Answer, Deciding } from "../state/answer";
 import type { ResultData } from "../state/resultSession";
 import { computedResults } from "../state/testSupport";
-import { decidingData, decidingMarks } from "./decidingView";
+import { decidingData, decidingMarks, decidingMode } from "./decidingView";
 
 const answerWith = (decides: Deciding | undefined, rest: Partial<Answer> = {}) => ({ kind: "yes", decides, ...rest }) as Answer;
 const peakLocations = { stress: { surfaceMeshId: "surface", surfaceNodeIndex: 1 }, displacement: { surfaceMeshId: "surface", surfaceNodeIndex: 2 } };
@@ -63,4 +64,12 @@ describe("the picture of what decides", () => {
     expect(decidingMarks(run, answerWith({ quantity: "safety_factor", place: {} }))).toEqual([]);
     expect(decidingMarks(run, answerWith(undefined))).toEqual([]);
   });
+});
+
+test("the shape in the picture is the one the answer rests on, and the lowest where nothing is asked", () => {
+  const summary = summaryOf("modal5");
+  // The second one lies in the band.
+  expect(decidingMode(summary, askRun({ run: "modal5", goal: { clearBandHz: [45, 65] } }))).toBe(2);
+  expect(decidingMode(summary, askRun({ run: "modal5", goal: {} }))).toBeUndefined();
+  expect(decidingMode(summary, null)).toBeUndefined();
 });

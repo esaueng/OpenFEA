@@ -1,5 +1,5 @@
-import { isStructuralResultSummary } from "@openfea/schema";
-import type { ResultPeakLocation, RunVariantResult, StructuralResultSummary } from "@openfea/schema";
+import { isModeShapeResultSummary, isStructuralResultSummary } from "@openfea/schema";
+import type { ResultPeakLocation, ResultSummary, RunVariantResult, StructuralResultSummary } from "@openfea/schema";
 import { nearestSurfacePoint } from "../meshConvergence";
 import type { SolverSurfaceMesh } from "../projectFile";
 import type { Deciding } from "../state/answer";
@@ -23,6 +23,12 @@ export function decidingOf(answer: StudyAnswer | null): Deciding | undefined {
   if (part?.key !== "safetyFactor" && part?.key !== "maxDisplacementMm") return undefined;
   const isMovement = part.key === "maxDisplacementMm";
   return { quantity: isMovement ? "movement" : "safety_factor", place: part.place, ...(part.value === undefined ? {} : { value: isMovement ? part.found : `${GOALS.safetyFactor.label} ${part.found}` }) };
+}
+
+/** The mode index of the shape the answer rests on. */
+export function decidingMode(summary: ResultSummary, answer: StudyAnswer | null): number | undefined {
+  const shape = answer && isAnalysisAnswer(answer) ? decidingPart(answer)?.shape : undefined;
+  return shape && isModeShapeResultSummary(summary) ? summary.modes[shape - 1]?.modeIndex : undefined;
 }
 
 /** The place the answer hangs on, and the one of the judged stress where that is another. None where the run cannot tell its value. */
