@@ -41,7 +41,7 @@ describe("before there are results", () => {
     const [load] = studyOf(store.getState())!.loads;
     documents.editStudy("Edit", (study) => ({ study: { ...study, loads: [{ ...load!, parameters: { ...load!.parameters, value: -1 } }] }, message: "Edited." }));
     expect(strip().sentence).toMatch(/^Check L1\.$/);
-    expect(strip().reason).toContain("positive finite magnitude");
+    expect(strip().reason).toContain("size above zero");
   });
 
   test("a study that is ready says how large the run is and what is asked", async () => {

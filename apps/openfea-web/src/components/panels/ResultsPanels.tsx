@@ -112,7 +112,7 @@ function ShapeDetails({ summary, shownIndex }: { summary: ResultSummary; shownIn
     <>
       <SectionTitle>{`Shape ${place + 1}`}</SectionTitle>
       <Info label="Eigenvalue" value={shape.eigenvalue.toExponential(3)} />
-      <Info label="Scaled residual" value={shape.scaledResidual.toExponential(2)} />
+      <Info label="Error left" value={shape.scaledResidual.toExponential(2)} />
       <Info label="Shape units" value="normalized" />
     </>
   ) : null;

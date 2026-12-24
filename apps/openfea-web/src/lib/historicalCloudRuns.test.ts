@@ -89,7 +89,7 @@ describe("historical cloud runs from pre-B4a project files", () => {
     const fetchMock = vi.fn(async (_input?: RequestInfo | URL) => Promise.reject(new TypeError("historical cloud runs must not fetch")));
     vi.stubGlobal("fetch", fetchMock);
 
-    await expect(getResults(HISTORICAL_CLOUD_RUN_ID)).rejects.toThrow(/retired OpenCAE Core Cloud/i);
+    await expect(getResults(HISTORICAL_CLOUD_RUN_ID)).rejects.toThrow(/old OpenCAE cloud, which is switched off/);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -108,6 +108,6 @@ describe("historical cloud runs from pre-B4a project files", () => {
 
     expect(seen).toHaveLength(1);
     expect(seen[0]?.type).toBe("error");
-    expect(seen[0]?.message).toMatch(/retired OpenCAE Core Cloud/i);
+    expect(seen[0]?.message).toMatch(/old OpenCAE cloud, which is switched off/);
   });
 });

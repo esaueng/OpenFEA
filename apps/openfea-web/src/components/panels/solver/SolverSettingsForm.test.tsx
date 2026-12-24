@@ -149,7 +149,7 @@ describe("time step", () => {
 
   test("says that playback jumps when few frames are stored during a vibration, and that peaks are kept", () => {
     const { text } = form(studyOf("dynamic_structural", { endTime: 0.1, timeStep: 0.0005, outputInterval: 0.005 }), { naturalFrequencies: { hz: [80], studyName: "Modal" } });
-    expect(text()).toContain("Fewer than 5 frames are stored during one vibration at 80 Hz, so playback jumps. The moments of largest deformation are stored as well.");
+    expect(text()).toContain("Fewer than 5 moments are saved during one vibration at 80 Hz, so playback jumps. The moments of largest deformation are saved as well.");
   });
 
   test("confirms a step that is short enough", () => {

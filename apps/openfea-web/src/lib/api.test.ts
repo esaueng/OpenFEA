@@ -174,7 +174,7 @@ describe("api", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     const file = new TestFile([new Uint8Array([1, 2, 3])], "payload.exe", { type: "application/octet-stream" });
-    await expect(uploadModel("project-1", file, project)).rejects.toThrow(/unsupported geometry format/i);
+    await expect(uploadModel("project-1", file, project)).rejects.toThrow(/A file of this kind cannot be opened as a part/);
 
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -456,8 +456,8 @@ describe("api", () => {
         quality: "fine",
         source: "preset_estimate",
         warnings: [
-          "Node and element counts are preset planning estimates, not a generated finite-element mesh. Surface analysis samples are heuristic; the solver reports actual mesh statistics with computed FEA results.",
-          "Fine heuristic surface-sample density selected."
+          "The counts of nodes and elements are estimates for this preset, not a mesh. A run reports the real ones.",
+          "Fine preset chosen."
         ]
       }
     });
@@ -481,7 +481,7 @@ describe("api", () => {
 
   test.each([
     ["the mesher rejects the solid", true, { name: "StepGeometryError", message: "STEP geometry has open surfaces." }],
-    ["its faces cannot be read", false, { message: "The faces of this STEP file could not be read, so materials, supports and loads cannot be placed on a mesh: STEP display import failed." }]
+    ["its faces cannot be read", false, { message: "The faces of this STEP file could not be read, so materials, supports and loads cannot be placed on a mesh: The STEP file could not be read." }]
   ])("does not mask a STEP failure with a completed preset estimate when %s", async (_case, facesReadable, expected) => {
     const occt = await (await import("occt-import-js")).default();
     const stepText = readFileSync(resolve(__dirname, "../../../../libs/openfea-mesh-intake/fixtures/box-with-bore.step"), "utf8");
@@ -500,7 +500,7 @@ describe("api", () => {
         queueMicrotask(() => {
           const event = {
             data: typeof request.id === "number"
-              ? facesReadable ? displayWorkerReply(request.id, request.content!) : { id: request.id, ok: false, message: "STEP display import failed." }
+              ? facesReadable ? displayWorkerReply(request.id, request.content!) : { id: request.id, ok: false, message: "The STEP file could not be read." }
               : {
                   id: request.id,
                   operation: request.operation,
@@ -716,7 +716,7 @@ describe("api", () => {
     const response = await runSimulation(bracketStudy.id, bracketStudy, sample.displayModel);
 
     expect((response.run as { status?: string }).status).toBe("failed");
-    expect(response.message).toMatch(/needs a volume mesh|in-browser meshing is unavailable/i);
+    expect(response.message).toMatch(/needs a mesh before it can be solved, and no mesh can be made here/i);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -783,8 +783,8 @@ describe("api", () => {
     source.close();
 
     expect((response.run as { status?: string }).status).toBe("failed");
-    expect(response.message).toMatch(/needs a volume mesh|in-browser meshing is unavailable/i);
-    expect(seen.map((event) => event.message).join(" ")).toMatch(/needs a volume mesh|in-browser meshing is unavailable/i);
+    expect(response.message).toMatch(/needs a mesh before it can be solved, and no mesh can be made here/i);
+    expect(seen.map((event) => event.message).join(" ")).toMatch(/needs a mesh before it can be solved, and no mesh can be made here/i);
   });
 
   test("routes explicit local dynamic studies to OpenFEA Core dynamic locally", { timeout: 60000 }, async () => {
@@ -884,11 +884,11 @@ describe("api", () => {
     await vi.waitFor(() => expect(seen.some((event) => event.type === "complete")).toBe(true), { timeout: 45000 });
     source.close();
 
-    const writeEvents = seen.filter((event) => event.message.includes("Writing result frames"));
+    const writeEvents = seen.filter((event) => event.message.includes("Saving moment"));
     expect(writeEvents.length).toBeGreaterThan(1);
     // Real frame counter from the solver's frames-phase hook (21 output frames
     // at endTime 0.1 s / 0.005 s output interval).
-    expect(writeEvents.at(-1)?.message).toMatch(/Writing result frames 21 \/ \d+\./);
+    expect(writeEvents.at(-1)?.message).toMatch(/Saving moment 21 of \d+\./);
     // Frame progress lives in the 30-90% band; postprocess owns 90-100%.
     expect(writeEvents.every((event) => (event.progress ?? 0) <= 90)).toBe(true);
     expect(Math.max(...writeEvents.map((event) => event.progress ?? 0))).toBeGreaterThanOrEqual(80);
@@ -927,7 +927,7 @@ describe("api", () => {
     source.close();
 
     expect(cancelled.run.status).toBe("cancelled");
-    expect(cancelled.message).toBe("Simulation cancelled.");
+    expect(cancelled.message).toBe("Simulation stopped.");
     // Exactly one terminal event, and it is the cancellation.
     const terminalEvents = seen.filter((event) => event.type === "cancelled" || event.type === "complete" || event.type === "error");
     expect(terminalEvents).toHaveLength(1);
@@ -954,7 +954,7 @@ describe("api", () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("missing", { status: 404 })));
     const file = new TestFile(["this is not json"], "broken.openfea.json", { type: "application/json" });
 
-    await expect(importLocalProject(file)).rejects.toThrow("The selected file is not a valid OpenFEA project file.");
+    await expect(importLocalProject(file)).rejects.toThrow("This file is not an OpenFEA project, or it is damaged.");
   });
 
   test("carries no client cloud-solve plumbing (retired in B4a)", () => {

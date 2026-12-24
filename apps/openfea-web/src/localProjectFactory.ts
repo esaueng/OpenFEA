@@ -215,7 +215,7 @@ function discardImportedCoreMeshArtifacts(project: Project): Project {
 }
 
 export const RETIRED_CLOUD_BACKEND_MIGRATION_NOTE =
-  "Note: this project was saved with the retired OpenCAE Core Cloud backend; simulations now run locally in your browser.";
+  "Note: this project was saved for the old OpenCAE cloud, which is switched off. Runs are solved in your browser now.";
 
 /** True when any study in the raw (pre-parse) payload pinned the retired cloud backend. */
 function carriesRetiredCloudBackend(candidate: unknown): boolean {

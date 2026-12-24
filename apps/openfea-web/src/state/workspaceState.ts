@@ -339,7 +339,7 @@ export function initialWorkspaceState(seed: WorkspaceSeed = {}): WorkspaceState 
       data: { busy: null, error: null }
     }, seed.exports),
     imports: slice({ active: null, startingFrom: null, repairing: false, sizeQuestion: null, drawsSize: true, pendingReplacement: null }, seed.imports),
-    messages: slice({ status: "Ready", logs: [{ message: "Ready | Local Mode", at: Date.now() }], news: null }, seed.messages),
+    messages: slice({ status: "Ready", logs: [{ message: "Ready", at: Date.now() }], news: null }, seed.messages),
     notices: slice({ importError: null, failed: null, startError: null, readyRunId: null, dismissedKey: null }, seed.notices),
     storage: slice({ preference: null, recoveryNeeded: false, backupBusy: false, saveFailed: false }, seed.storage),
     preferences: slice({ themeMode: "dark", singleKeyShortcuts: true, outlineDocked: true }, seed.preferences),

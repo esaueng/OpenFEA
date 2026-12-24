@@ -54,7 +54,7 @@ async function runOperation(request: PerformanceWorkerRequest) {
     const geometry = normalizedStlGeometryFromBuffer(request.payload.buffer);
     const positions = geometry.getAttribute("position");
     const normals = geometry.getAttribute("normal");
-    if (!positions || !normals) throw new Error("STL file did not contain renderable geometry.");
+    if (!positions || !normals) throw new Error("The STL file has no triangles to show.");
     const decoded: DecodedStlGeometry = {
       positions: attributeToFloat32Array(positions),
       normals: attributeToFloat32Array(normals),

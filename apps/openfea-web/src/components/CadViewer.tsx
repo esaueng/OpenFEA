@@ -283,7 +283,7 @@ export function CadViewer(props: CadViewerProps) {
       className={`viewer-shell${effectiveViewMode === "results" ? " results-view" : ""}${compactViewer ? " compact" : ""}${isLow ? " low" : ""}${places ? " comparing" : ""}`}
       data-in-scene={places ? (places.isSplit ? places.inScene : "alone") : undefined}
       aria-busy={props.importingModelFilename ? true : undefined}
-      aria-label="3D CAD viewer"
+      aria-label="3D view of the part"
       onPointerDown={orbitHintDismissed ? undefined : dismissOrbitHint}
     >
       <Canvas ref={canvas} className="viewer-canvas" {...(places && Compare ? { role: "img", "aria-labelledby": Compare.pictureTextId(places.inScene), "aria-hidden": !compared!.shown[places.inScene].picture } : { tabIndex: 0, role: "application", "aria-label": "The part. The arrow keys walk through its faces, Enter picks one.", onKeyDown: handleViewKey })} onBlur={() => setWalkedFaceId(null)} frameloop="demand" dpr={viewerDpr} gl={VIEWER_GL_OPTIONS} camera={{ position: [4.8, 4.8, 4.8], up: ISO_CAMERA_UP.toArray(), fov: DEFAULT_CAMERA_FOV }} onCreated={({ gl }) => { gl.localClippingEnabled = true; watchWebGlContextLoss(gl); }} onPointerMissed={(event) => { if (isEmptyClick(event) && !adding) props.onViewerMiss(); }}>
@@ -485,7 +485,7 @@ export function CadViewer(props: CadViewerProps) {
         <div className="viewer-import-overlay" role="status" aria-live="polite" aria-atomic="true">
           <div className="viewer-import-card">
             <span className="viewer-import-spinner" aria-hidden="true" />
-            <strong>Importing model…</strong>
+            <strong>Reading the part…</strong>
             <span className="viewer-import-filename">{props.importingModelFilename}</span>
             <small>Reading the file. A large one can take a while.</small>
           </div>

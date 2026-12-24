@@ -58,7 +58,7 @@ export function analyzeConvergence(record: Pick<MeshConvergenceRecord, "rungs">)
   const usesMaximum = complete.length > 0 && complete.every((rung) => rung.maxDisplacement !== undefined);
   const stresses = complete.map((rung) => rung.rawElementPeakVonMises).filter((value): value is number => value !== undefined);
   return {
-    displacement: analyzeQuantity("displacement", usesMaximum ? "Largest displacement" : "Probe displacement", complete[0]?.displacementUnits ?? "mm", complete, displacements ?? []),
+    displacement: analyzeQuantity("displacement", usesMaximum ? "Largest displacement" : "Displacement of the tracked point", complete[0]?.displacementUnits ?? "mm", complete, displacements ?? []),
     peak_stress: analyzeQuantity("peak_stress", "Highest von Mises stress", complete[0]?.stressUnits ?? "MPa", complete, stresses)
   };
 }
@@ -180,19 +180,19 @@ export function statedEstimate({ extrapolated, uneven }: ConvergenceAnalysis): n
 
 /** What the extrapolated value is, for anywhere it is printed. */
 export const EXTRAPOLATION_NOTE =
-  "Mesh-independent estimate: the value the three meshes are heading towards as elements shrink to zero size (Richardson extrapolation). It is an estimate from the trend, not a solved result.";
+  "Estimate for an endlessly fine mesh: the value the three meshes are heading to (Richardson extrapolation). It is an estimate from the trend, not a solved result.";
 
 export function convergenceHeadline(record: Pick<MeshConvergenceRecord, "rungs">): string {
   const { displacement, peak_stress: stress } = analyzeConvergence(record);
-  if (displacement.verdict === "inconclusive" && stress.verdict === "inconclusive") return "Inconclusive";
+  if (displacement.verdict === "inconclusive" && stress.verdict === "inconclusive") return "Not clear yet";
   return `Movement ${VERDICT_PHRASE[displacement.verdict]}, highest stress ${VERDICT_PHRASE[stress.verdict]}`;
 }
 
 const VERDICT_PHRASE: Record<ConvergenceVerdict, string> = {
-  converged: "converged",
-  not_converged: "not converged",
-  singular_suspected: "not converging",
-  inconclusive: "inconclusive"
+  converged: "settled",
+  not_converged: "not settled yet",
+  singular_suspected: "keeps rising",
+  inconclusive: "not clear"
 };
 
 export interface InconclusiveAdvice {
@@ -246,9 +246,9 @@ export function describeConvergence(
   const { label, verdict, lastChange, estimatedError, uneven } = analysis;
   const stated = statedEstimate(analysis);
   const estimate = stated !== undefined ? formatConvergenceValue(analysis, stated, unitSystem) : null;
-  const readBeside = `${singularityCause(peakStressSite)} Read the stress a few elements away from it, or model the real fillet or support stiffness.`;
+  const readBeside = `${singularityCause(peakStressSite)} Read the stress a few elements away from it, or give the part its real fillet and the support its real stiffness.`;
   // A finer mesh does not settle a stress that has no finite value.
-  const advice = analysis.quantity === "peak_stress" && (peakStressSite === "inside_corner" || peakStressSite === "support_edge") ? readBeside : "Refine further before using it.";
+  const advice = analysis.quantity === "peak_stress" && (peakStressSite === "inside_corner" || peakStressSite === "support_edge") ? readBeside : "Use a finer mesh before you rely on it.";
   switch (verdict) {
     case "inconclusive":
       // The last change is only taken between meshes that can be compared.
@@ -256,10 +256,10 @@ export function describeConvergence(
         ? `${label} cannot be judged: it is zero on the fine mesh but not on a coarser one.`
         : `${label} cannot be judged: it needs three completed meshes of the same element type, each clearly finer than the last.`;
     case "converged":
-      if (estimate && estimatedError !== undefined) return `${label} is mesh independent to ${estimatedError < 0.001 ? "" : "about "}${formatPercent(estimatedError)}. It is heading to ${estimate}.`;
+      if (estimate && estimatedError !== undefined) return `${label} has settled to within ${estimatedError < 0.001 ? "" : "about "}${formatPercent(estimatedError)}. It is heading to ${estimate}.`;
       return uneven
-        ? `${label} passes this check: the last step changed it by ${formatPercent(lastChange ?? 0)}. The steps shrink too unevenly to say how close it is to the value on an infinitely fine mesh.`
-        : `${label} is mesh independent: the last step changed it by ${formatPercent(lastChange ?? 0)}.`;
+        ? `${label} passes this check: the last step changed it by ${formatPercent(lastChange ?? 0)}. The steps shrink too unevenly to say how close it is to the value on an endlessly fine mesh.`
+        : `${label} has settled: the last step changed it by ${formatPercent(lastChange ?? 0)}.`;
     case "not_converged":
       return estimate && estimatedError !== undefined
         ? `${label} still changes with the mesh. The fine mesh is about ${formatPercent(estimatedError)} from the estimate of ${estimate}. ${advice}`
@@ -271,10 +271,10 @@ export function describeConvergence(
 
 function singularityCause(site: MeshConvergenceRung["peakStressSite"]): string {
   switch (site) {
-    case "support_edge": return "It sits at the edge of a rigid support, where linear elasticity has no finite stress.";
-    case "inside_corner": return "It sits on a sharp inside corner, where linear elasticity has no finite stress.";
+    case "support_edge": return "It sits at the edge of a rigid support, where the calculated stress grows without limit.";
+    case "inside_corner": return "It sits on a sharp inside corner, where the calculated stress grows without limit.";
     case "elsewhere":
-    case undefined: return "That is typical of a sharp inside corner, a support edge or a point load, where linear elasticity has no finite stress.";
+    case undefined: return "That is typical of a sharp inside corner, a support edge or a point load, where the calculated stress grows without limit.";
   }
 }
 

@@ -107,7 +107,7 @@ describe("what is asked for", () => {
   });
 
   test("is said in one sentence, with why something is wrong", () => {
-    expect(missingText(gapsFor({ ...withLoadValue(-1), materialAssignments: [] } as Study))).toMatch(/^choose a material, check L1 \(.*positive finite magnitude\)\.$/);
+    expect(missingText(gapsFor({ ...withLoadValue(-1), materialAssignments: [] } as Study))).toMatch(/^choose a material, check L1 \(.*size above zero\)\.$/);
   });
 
   test("a thermal study is asked in thermal terms", () => {
@@ -165,7 +165,7 @@ describe("the run gate", () => {
     // The reported defect: readiness checked that a load *existed*, so a -1 N
     // load read as "Load added" and Run started, only for the solver to refuse it.
     for (const value of [-1, 0, Number.NaN, Number.POSITIVE_INFINITY]) {
-      expect(gapsFor(withLoadValue(value)), String(value)).toMatchObject([{ step: "loads", task: "Check L1", detail: expect.stringContaining("positive finite magnitude") }]);
+      expect(gapsFor(withLoadValue(value)), String(value)).toMatchObject([{ step: "loads", task: "Check L1", detail: expect.stringContaining("size above zero") }]);
     }
   });
 

@@ -117,5 +117,5 @@ function labelForNormal(normal: THREE.Vector3) {
     { label: "Top face", value: normal.z },
     { label: "Bottom face", value: -normal.z }
   ].sort((left, right) => right.value - left.value)[0];
-  return axis?.value && axis.value > 0.72 ? axis.label : "Selected model face";
+  return axis?.value && axis.value > 0.72 ? axis.label : "Picked face";
 }

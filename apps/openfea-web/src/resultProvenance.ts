@@ -24,18 +24,18 @@ export function resultTierChip(provenance: ResultProvenance | undefined): Result
       label: "Computed FEA",
       tone: "computed",
       description: provenance?.meshSource === "structured_block_core"
-        ? "Solved by the finite-element solver on a structured tetrahedral mesh of the block."
-        : "Solved by the finite-element solver on the generated volume mesh."
+        ? "Solved by the finite-element solver on a regular mesh of the block."
+        : "Solved by the finite-element solver on the mesh of the part."
     };
   }
-  if (tier === "core_preview") return { label: "Preview (coarse proxy)", tone: "approximation", description: "Solved on a coarse block proxy of the geometry, not on a volume mesh of the real part. Use it for orientation only." };
-  if (tier === "local_estimate") return { label: "Estimate, not FEA", tone: "approximation", description: "Approximate estimate, not a finite-element solve. Do not use it for design decisions." };
-  if (tier === "analytical_benchmark") return { label: "Analytical benchmark", tone: "reference", description: "Closed-form reference solution used to check the solver, not a solve of this part." };
+  if (tier === "core_preview") return { label: "Preview (coarse proxy)", tone: "approximation", description: "Solved on a coarse block instead of the real shape of the part. Use it for orientation only." };
+  if (tier === "local_estimate") return { label: "Estimate, not FEA", tone: "approximation", description: "A rough estimate, not a finite-element run. Do not use it for design decisions." };
+  if (tier === "analytical_benchmark") return { label: "Analytical benchmark", tone: "reference", description: "A known answer used to check the solver, not a run of this part." };
   if (tier === "imported_file") {
     const origin = provenance?.solver === IMPORTED_PROJECT_SOLVER ? "and how they were computed is not recorded" : "which says that the finite-element solver computed them";
     return { label: "From project file", tone: "unknown", description: `These results came with a project file, ${origin}. Run the study again to confirm them.` };
   }
-  if (tier === "imported_legacy") return { label: "Legacy result", tone: "historical", description: "Historical result from a retired backend. Re-run to get a current result." };
+  if (tier === "imported_legacy") return { label: "Legacy result", tone: "historical", description: "An old result from a solver that is switched off. Run the study again to get a current one." };
   return { label: "Unverified source", tone: "unknown", description: "The result does not state how it was produced." };
 }
 

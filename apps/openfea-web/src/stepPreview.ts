@@ -173,7 +173,7 @@ export async function stepPreviewFromBase64(contentBase64: string, color: string
     const primary = result.success
       ? "STEP import succeeded but did not produce a surface tessellation."
       : `STEP import failed${result.errorCode ? ` (${result.errorCode})` : ""}.`;
-    const fallbackMessage = fallbackError instanceof Error ? fallbackError.message : "Gmsh preview fallback failed.";
+    const fallbackMessage = fallbackError instanceof Error ? fallbackError.message : "The part could not be shown.";
     throw new Error(`${primary} ${fallbackMessage}`);
   }
 }

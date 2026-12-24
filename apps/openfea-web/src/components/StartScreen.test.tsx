@@ -318,15 +318,15 @@ describe("the footer", () => {
     expect(footer()).not.toMatch(/offline/i);
   });
 
-  test("shows the caching progress, then Offline-ready, as text", () => {
+  test("shows the caching progress, then Works offline, as text", () => {
     start();
     act(() => advanceOfflineReadiness("preparing"));
-    expect(footer()).toContain("Preparing offline assets…");
-    expect(footer()).not.toContain("Offline-ready");
+    expect(footer()).toContain("Getting ready to work offline…");
+    expect(footer()).not.toContain("Works offline");
     act(() => advanceOfflineReadiness("ready"));
     // A11y: the state is conveyed as text (role=status), never color-only.
-    expect(screen.getByText(/Offline-ready/).getAttribute("role")).toBe("status");
-    expect(footer()).not.toContain("Preparing offline assets");
+    expect(screen.getByText(/Works offline/).getAttribute("role")).toBe("status");
+    expect(footer()).not.toContain("Getting ready to work offline");
   });
 
   test("says nothing misleading when the service worker is unsupported or failed", () => {

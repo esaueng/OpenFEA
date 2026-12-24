@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import type { DisplayModel, MeshSummary, ResultSummary, Study } from "@openfea/schema";
 import { resultTierChip, solverMethodLabel } from "../../../resultProvenance";
 import type { SettingHelpId } from "../../../settingHelp";
-import { formatMeshSourceLabel, formatResultProvenanceLabel, solverMethodForResult, solverRunnerLabelForResult } from "../../../unitDisplay";
+import { formatMeshSourceLabel, formatResultProvenanceLabel, solverMethodForResult } from "../../../unitDisplay";
 import { Collapsible, Info, PanelWarning, SectionTitle } from "../PanelChrome";
 import type { RightPanelProps } from "../RightPanelProps";
 import { ResultExportMenu, type ResultExportMenuSource } from "./ResultExportMenu";
@@ -55,7 +55,6 @@ export function RunDetails({ summary, study, displayModel, solverMeshSummary, ch
       {mesh && <Info label="Nodes" value={meshCount(mesh.nodes, mesh)} />}
       {mesh && <Info label="Elements" value={meshCount(mesh.elements, mesh)} />}
       <Info label="Solver method" value={method} />
-      <Info label="Runner" value={solverRunnerLabelForResult(summary.provenance)} />
       {children}
     </Collapsible>
   );
@@ -70,7 +69,7 @@ function resultSourceLabel(resultSummary: ResultSummary): string {
   const label = formatResultProvenanceLabel(resultSummary.provenance);
   // Thermal provenance reads "OpenFEA Core Local" without the suffix; both are the
   // in-browser solver and read the same way the Run panel names it.
-  return label === "OpenFEA Core Local (in-browser)" || label === "OpenFEA Core Local" ? "Local (in-browser)" : label;
+  return label === "OpenFEA Core Local (in-browser)" || label === "OpenFEA Core Local" ? "Solved in this browser" : label;
 }
 
 export function rangeProgressPercent(value: number, min: number, max: number) {

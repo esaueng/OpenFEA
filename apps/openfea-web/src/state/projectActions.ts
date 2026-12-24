@@ -296,9 +296,9 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
       const volumesLeftOut = volumeCount < Object.values(bundles).filter((bundle) => bundle.volumeMesh).length;
       const [headline, ...leftOut] = [
         resultsIncluded
-          ? "Project saved to local disk."
-          : `Project setup saved to local disk without its results: with them the file would exceed the ${MAX_LOCAL_PROJECT_FILE_BYTES / 1024 / 1024} MiB that OpenFEA can open.`,
-        resultsIncluded && volumesLeftOut && "The values inside the parts were too large for the file. After opening it, run the simulation again to see contours on a section.",
+          ? "Project saved to a file."
+          : `Project saved to a file without its results. With them it would be larger than the ${MAX_LOCAL_PROJECT_FILE_BYTES / 1024 / 1024} MiB that OpenFEA can open.`,
+        resultsIncluded && volumesLeftOut && "The values inside the parts were too large for the file. After opening it, run the simulation again to see colors on a section.",
         outdated.length > 0 && resultsLeftOut(outdated, "they are outdated"),
         unreadable.length > 0 && resultsLeftOut(unreadable, "they could not be read from this browser")
       ].filter((sentence) => sentence !== false);
@@ -309,7 +309,7 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
     } catch (error) {
       if (isAbortError(error)) return null;
       trackDetail("error_storage");
-      return { saved: "nothing", message: errorMessage(error, "Could not save project.") };
+      return { saved: "nothing", message: errorMessage(error, "The project could not be saved.") };
     }
   }
 

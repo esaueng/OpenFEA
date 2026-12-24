@@ -64,7 +64,7 @@ export function entryEffect({ kind }: Pick<EntryRef, "kind">, entry: Entry, { st
 export function unknownEffect(entry: Entry, { study, displayModel }: EntryContext): string | null {
   if (missingQuantity(entry) || facesAreaMm2(displayFacesForEntry(study, displayModel, entry)) !== undefined) return null;
   const unknown = { force: "average pressure", bearing_load: "highest pressure", pressure: "total force", surface_traction: "total force", heat_flux: "total heat", elastic_support: "total stiffness", convection: "heat loss" }[entry.type as string];
-  return unknown ? `This model does not give the face area, so the ${unknown} is not shown.` : null;
+  return unknown ? `The area of this face is not known, so the ${unknown} is not shown.` : null;
 }
 
 /** What is not right about where a load acts, though it can be stored so. */
@@ -73,7 +73,7 @@ export function loadWarnings(load: Load, { study, displayModel }: EntryContext):
   const place = loadPlaceProblem(load, study, displayModel);
   const fixed = LOAD_DEFINITIONS[load.type].alongFaceNormal && pressureActionOnFaces(load, displayFacesForEntry(study, displayModel, load)).kind === "traction";
   return [
-    ...(fixed ? [`This pressure acts ${pressureDirectionText(load, displayFacesForEntry(study, displayModel, load), displayModel)}, which is not square to its face, so the solver applies it as a traction. Choose a side to make it act square to the face.`] : []),
+    ...(fixed ? [`This pressure acts ${pressureDirectionText(load, displayFacesForEntry(study, displayModel, load), displayModel)}, which is not square to its face, so the run applies it as a traction. Choose a side to make it act square to the face.`] : []),
     ...(place ? [place] : []),
     ...(load.type === "bolt_preload" && !load.parameters.secondarySelectionRef ? [`${OPPOSING_FACE_TASK}.`] : []),
     ...(twin ? [`${entryName(study, { kind: "load", id: twin.id })} is the same load on the same ${displayFacesForEntry(study, displayModel, load).length > 1 ? "faces" : "face"}. Both count.`] : [])

@@ -53,7 +53,7 @@ export function cancelWasmMeshing(reason?: string): void {
 
 function throwIfMeshingCancelled(generation: number): void {
   if (generation === meshCancellationGeneration) return;
-  const error = new Error("Mesh generation cancelled.");
+  const error = new Error("Mesh generation stopped.");
   error.name = "AbortError";
   throw error;
 }
@@ -61,7 +61,7 @@ function throwIfMeshingCancelled(generation: number): void {
 const MESH_PHASE_MESSAGES: Record<string, string> = {
   load: "Loading the mesher (Gmsh).",
   init: "Starting the mesher.",
-  import: "Reading the geometry.",
+  import: "Reading the part.",
   mesh2d: "Meshing the surfaces.",
   mesh3d: "Meshing the volume.",
   order2: "Making the elements quadratic.",
@@ -91,7 +91,7 @@ export type WasmMeshPhaseProgress = {
 function messageWithAttempt(message: string, attempt: WasmMeshPhaseProgress["attempt"]): string {
   if (!attempt || attempt.attempt <= 1) return message;
   const size = attempt.sizeMm !== undefined ? ` at ${Number(attempt.sizeMm.toFixed(1))} mm` : "";
-  const stage = attempt.stage === "repair" ? ", geometry repair" : "";
+  const stage = attempt.stage === "repair" ? ", closing gaps" : "";
   return `${message.slice(0, -1)} (attempt ${attempt.attempt}${size}${stage}).`;
 }
 
@@ -136,7 +136,7 @@ async function meshWorkerRun(options: WasmMeshOptions): Promise<WasmMeshStudyRes
   // mesh racing a manual one) stacked serial jobs on the worker — the phase
   // log churned for minutes and read as an infinite loop.
   if (activeMeshRuns > 0) {
-    cancelWasmMeshing("Superseded by a newer mesh request.");
+    cancelWasmMeshing("A newer mesh was asked for.");
   }
   const cancellationGeneration = meshCancellationGeneration;
   activeMeshRuns += 1;
@@ -286,20 +286,20 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
     actualMeshSizeMm = stepResult.qualityRefinement?.usedMeshSizeMm ?? stepResult.budgetCoarsening?.usedMeshSizeMm ?? requestedMeshSizeMm;
     meshedPacked = stepResult;
     if (stepResult.algorithm3D === "frontal") {
-      algorithmNote = "The Delaunay attempt could not produce an acceptable mesh; the Frontal 3D algorithm produced this mesh.";
+      algorithmNote = "The usual way of meshing gave no good mesh, so another one made it (Frontal instead of Delaunay).";
     }
     elevationNote = formatElevationNote(stepResult);
     if (stepResult.qualityRefinement) {
       const { requestedMeshSizeMm, usedMeshSizeMm, direction } = stepResult.qualityRefinement;
       refinementNote = direction === "finer"
-        ? `Mesh quality at the ${formatMeshSizeMm(requestedMeshSizeMm)} mm size missed the quality floor on this geometry; the mesh was automatically refined to ${formatMeshSizeMm(usedMeshSizeMm)} mm.`
-        : `Mesh quality at the ${formatMeshSizeMm(requestedMeshSizeMm)} mm size missed the quality floor on this geometry; the mesh was automatically adjusted to ${formatMeshSizeMm(usedMeshSizeMm)} mm (coarser) to remove near-degenerate elements. Local stress resolution may be lower than the selected preset.`;
+        ? `Elements of ${formatMeshSizeMm(requestedMeshSizeMm)} mm came out too flat on this part, so the mesh was made finer, with ${formatMeshSizeMm(usedMeshSizeMm)} mm.`
+        : `Elements of ${formatMeshSizeMm(requestedMeshSizeMm)} mm came out too flat on this part, so the mesh was made coarser, with ${formatMeshSizeMm(usedMeshSizeMm)} mm. It shows the stress in less detail than the preset you chose.`;
     }
     if (stepResult.multiBodyFusion) {
       const { inputVolumeCount, fusedVolumeCount } = stepResult.multiBodyFusion;
       multiBodyFusionNote = fusedVolumeCount === 1
-        ? `The STEP file contains ${inputVolumeCount} solid bodies that touch or overlap; they were fused into one part for meshing. Review the fused geometry before relying on results.`
-        : `The STEP file contains ${inputVolumeCount} solid bodies; touching or overlapping bodies were fused into ${fusedVolumeCount} parts for meshing. Review the fused geometry before relying on results.`;
+        ? `The STEP file contains ${inputVolumeCount} solid bodies that touch or overlap. They were fused into one for the mesh. Check the fused shape before you rely on the results.`
+        : `The STEP file contains ${inputVolumeCount} solid bodies. Those that touch or overlap were fused, which leaves ${fusedVolumeCount} for the mesh. Check the fused shape before you rely on the results.`;
     }
     if (stepResult.geometryRepair) {
       const { profile, toleranceMm } = stepResult.geometryRepair;

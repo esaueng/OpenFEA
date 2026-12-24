@@ -612,7 +612,7 @@ export function meshCheckOf(setup: ConvergenceSetup & { project: AnswerInput["pr
   const action: AnswerAction = { id: "check_finer_meshes", caseId: setup.caseId };
   const found = convergenceRecordForCase(setup);
   if (!found) return { gap: { rank: MESH_RANK, text: NOT_CHECKED, action } };
-  if (!found.current) return { gap: { rank: MESH_RANK, text: "The check with finer meshes was made for another setup.", action } };
+  if (!found.current) return { gap: { rank: MESH_RANK, text: "The mesh check was made for another setup.", action } };
   if (found.record.importedFromFile) return { record: found.record, gap: { rank: MESH_RANK, text: CHECK_FROM_FILE_NOTE, action } };
   // A run on a finer mesh goes on where the check ended.
   const run = runAsFinerMesh(found.record, summary);
@@ -772,7 +772,7 @@ function meshGaps({ maxDisplacement, maxDisplacementUnits, maxStressUnits }: Str
   };
   const stress = peak && analyzeRegionStress(record, judgedRegions);
   if (stress === null || record.rungs.some((rung) => rung.maxDisplacement === undefined)) {
-    return gap("The check with finer meshes was made by an earlier version, which did not keep everything the answer needs.", { action: { id: "check_finer_meshes", caseId: record.caseId } });
+    return gap("The mesh check was made by an earlier version, which did not keep everything the answer needs.", { action: { id: "check_finer_meshes", caseId: record.caseId } });
   }
   return [
     ...compare("Movement", analyzeConvergence(record).displacement, lengthForUnits(maxDisplacement, maxDisplacementUnits, "SI").value),

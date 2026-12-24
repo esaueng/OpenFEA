@@ -95,7 +95,7 @@ describe("named selections", () => {
   test("refuse empty, duplicate and over-long names and empty or placeholder face sets", () => {
     const { study } = withGroup(baseStudy());
     expect(namedSelectionNameError(study, "   ")).toBe("Enter a name.");
-    expect(namedSelectionNameError(study, "bolt HOLES")).toContain("already exists");
+    expect(namedSelectionNameError(study, "bolt HOLES")).toContain("The name Bolt holes is taken already.");
     expect(namedSelectionNameError(study, "x".repeat(81))).toContain("at most 80");
     expect(createNamedFaceSelection(study, "Empty", [], "id-2")).toEqual({ ok: false, error: "Select at least one face first." });
     const placeholder = namedSelectionFacesFor(study, ["face-upload-picked-9"], displayFaces);

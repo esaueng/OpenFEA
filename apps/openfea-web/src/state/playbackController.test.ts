@@ -107,7 +107,7 @@ describe("playback", () => {
 
   test("a failed preparation falls back to live playback in plain words", async () => {
     const { state, playback, clock } = await workspace(async () => { throw new Error("DataCloneError: ArrayBuffer at index 0 is already detached"); });
-    expect(playbackCacheLabel(state().playback.cache)).toBe("Using live playback for this browser");
+    expect(playbackCacheLabel(state().playback.cache)).toBe("Playback can be slow in this browser");
     playback.toggle();
     clock.advance(1500);
     expect(state().playback.framePosition).toBeGreaterThan(0);

@@ -168,7 +168,7 @@ export function LoadCasesTab({ study }: { study: Study }) {
                   <td key={column.id} className={cellClass(column.id)}>
                     {takesFactors
                       ? <FactorCell cell={cell} study={study} column={column} load={load} factor={factor} isEdited={editing === cell} onEdit={edit} onClose={close} onStore={(next) => setRefused(documents.loadTable.setFactor(column.id, load.id, next))} />
-                      : <button type="button" data-cell={cell} aria-pressed={factor !== 0} title={factor ? "Click to take it out" : "Click to move it here"} onClick={() => setRefused(documents.loadTable.setFactor(column.id, load.id, factor ? 0 : 1))}>{factor ? "acts" : <Nothing says="does not act" />}</button>}
+                      : <button type="button" data-cell={cell} aria-pressed={factor !== 0} title={inPointerWords(factor ? "Click to take it out" : "Click to move it here")} onClick={() => setRefused(documents.loadTable.setFactor(column.id, load.id, factor ? 0 : 1))}>{factor ? "acts" : <Nothing says="does not act" />}</button>}
                   </td>
                 );
               })}
@@ -260,7 +260,7 @@ function SizeCell({ load, context, isEdited, onEdit, onClose }: { load: Load; co
   const text = load.type === "unsupported" ? "" : entryLines({ kind: "load" }, load, context).title.replace(`${entryTitle(load.type)} `, "");
   if (!quantity) return <span data-cell={cell}>{text || "–"}</span>;
   const value = storedQuantity(load, quantity.key);
-  if (!isEdited) return <button type="button" data-cell={cell} data-typed="" title="Click or type to change it" onClick={() => onEdit(cell)}>{value === undefined ? <strong className="cases-missing">size missing</strong> : text}</button>;
+  if (!isEdited) return <button type="button" data-cell={cell} data-typed="" title={inPointerWords("Click or type to change it")} onClick={() => onEdit(cell)}>{value === undefined ? <strong className="cases-missing">size missing</strong> : text}</button>;
   return (
     <CellField onClose={() => onClose(cell)}>
       {(onTyped) => (
@@ -286,7 +286,7 @@ function FactorCell({ cell, study, column, load, factor, isEdited, onEdit, onClo
   const temperature = temperatureTimes(load, factor, useWorkspaceState(select.unitSystem));
   if (!isEdited) {
     return (
-      <button type="button" data-cell={cell} data-typed="" title={temperature ?? "Click or type to change the factor"} onClick={() => onEdit(cell)}>
+      <button type="button" data-cell={cell} data-typed="" title={temperature ?? inPointerWords("Click or type to change the factor")} onClick={() => onEdit(cell)}>
         {factor ? `× ${formatDisplayNumber(factor)}` : <Nothing says="not in this case" />}
         {temperature ? <span className="visually-hidden">: {temperature}</span> : null}
       </button>

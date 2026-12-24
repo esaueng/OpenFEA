@@ -119,7 +119,7 @@ const RUN_BOOKKEEPING_LIMIT = 4;
 /** Prefix of retired client-dispatched cloud runs; kept only to recognize historical run ids from old autosaves. */
 const HISTORICAL_CLOUD_RUN_ID_PREFIX = "run-cloud-core-";
 const HISTORICAL_CLOUD_RUN_MESSAGE =
-  "This run was solved on the retired OpenCAE Core Cloud. Its results are only available if they were saved with the project; re-run the simulation to solve locally in your browser.";
+  "This run was solved on the old OpenCAE cloud, which is switched off. Its results are here only if they were saved with the project. Run the simulation again to solve it in this browser.";
 const localRunStore = createLocalRunStore(RUN_BOOKKEEPING_LIMIT);
 const localRunsByRunId = localRunStore.records;
 const createLocalRunRecord = localRunStore.createRecord;
@@ -164,7 +164,7 @@ function handleLocalSolveProgress(record: LocalRunRecord, progress: SolveProgres
     message = `Preparing the equations (${progress.completed.toLocaleString()} / ${progress.total.toLocaleString()} elements).`;
   } else if (progress.phase === "frames") {
     percent = 30 + 60 * fraction;
-    message = `Writing result frames ${progress.completed.toLocaleString()} / ${progress.total.toLocaleString()}.`;
+    message = `Saving moment ${progress.completed.toLocaleString()} of ${progress.total.toLocaleString()}.`;
     const elapsedMs = Date.now() - record.startedAtMs;
     if (progress.completed > 0 && progress.total > progress.completed) {
       estimatedRemainingMs = (elapsedMs / progress.completed) * (progress.total - progress.completed);
@@ -177,9 +177,9 @@ function handleLocalSolveProgress(record: LocalRunRecord, progress: SolveProgres
   } else {
     percent = 30 + 55 * fraction;
     message = progress.iteration !== undefined
-      ? `Solving the equations (CG iteration ${progress.iteration.toLocaleString()}${
+      ? `Solving the equations (round ${progress.iteration.toLocaleString()}${
           progress.relativeResidual !== undefined && Number.isFinite(progress.relativeResidual)
-            ? `, residual ${progress.relativeResidual.toExponential(1)}`
+            ? `, error ${progress.relativeResidual.toExponential(1)}`
             : ""
         }).`
       : "Solving the equations.";
@@ -202,7 +202,7 @@ async function persistLocalRunResults(runId: string, results: ResultsResponse): 
     await saveLocalRunResults(runId, results);
     return results;
   } catch (error) {
-    const message = messageFromUnknownError(error) || "Browser storage is unavailable; these results will not survive a reload.";
+    const message = messageFromUnknownError(error) || "Browser storage is not available.";
     console.warn(`[OpenFEA] ${message}`);
     return {
       ...results,
@@ -214,7 +214,7 @@ async function persistLocalRunResults(runId: string, results: ResultsResponse): 
             id: "local-results-persistence",
             severity: "warning" as const,
             source: "local_job" as const,
-            message: `Results computed successfully but could not be saved for reload: ${message}`,
+            message: `The results are computed, but could not be stored for the next time you open the project: ${message}`,
             suggestedActions: []
           }
         ]
@@ -238,7 +238,7 @@ export async function importLocalProject(file: File): Promise<SampleProjectRespo
   try {
     payload = JSON.parse(text);
   } catch {
-    throw new Error("The selected file is not a valid OpenFEA project file.");
+    throw new Error("This file is not an OpenFEA project, or it is damaged.");
   }
   return openLocalProjectPayload(payload);
 }
@@ -262,7 +262,7 @@ async function uploadModelWithGeometry(
   assertCurrentModelMutation(mutationOptions);
   const extension = file.name.trim().split(".").pop()?.toLowerCase() ?? "";
   if (!isSupportedGeometryExtension(extension)) {
-    throw new Error(`Unsupported geometry format. Supported uploads: ${SUPPORTED_GEOMETRY_FORMAT_LABEL}.`);
+    throw new Error(`A file of this kind cannot be opened as a part. Use ${SUPPORTED_GEOMETRY_FORMAT_LABEL}.`);
   }
   assertFileSize(file, extension === "stl" || extension === "obj" ? MAX_VISUAL_MESH_BYTES : MAX_EMBEDDED_MODEL_BYTES);
   const contentBase64 = await fileToBase64(file);
@@ -281,7 +281,7 @@ async function uploadModelWithGeometry(
     throw new Error(stepGeometry.message ?? "The STEP file holds no valid solid body.");
   }
   void projectId;
-  if (!currentProject) throw new Error("Could not upload model without an open project.");
+  if (!currentProject) throw new Error("Open a project first, then upload the part.");
   const data = createLocalUploadResponse(currentProject, embeddedModel, undefined, { stepDisplayFaces, stepDimensions });
   let nextProject = embedUploadedModelFile(data.project, embeddedModel);
   if (stepGeometry) nextProject = attachStepGeometryMetadata(nextProject, embeddedModel.filename, stepGeometry);
@@ -491,15 +491,15 @@ export async function generateMesh(studyId: string, preset: MeshQuality, current
         (error instanceof Error && (error.name === "MeshQualityError" || error.name === "StepGeometryError"))
       ) throw error;
       if (!options.allowEstimateFallback) throw error;
-      onProgress?.(`In-browser meshing failed (${messageFromUnknownError(error) || "unknown error"}). Falling back to preset estimates.`);
+      onProgress?.(`The part could not be meshed (${messageFromUnknownError(error) || "unknown reason"}). The counts shown are estimates.`);
     }
   }
-  if (!options.allowEstimateFallback && !currentStudy) throw new Error("Could not generate mesh without an open study.");
+  if (!options.allowEstimateFallback && !currentStudy) throw new Error("Open a study first, then generate the mesh.");
   if (!options.allowEstimateFallback) {
     throw new Error("This part cannot be meshed here. Upload it as a STEP file.");
   }
   const localFallback = () => {
-    if (!currentStudy) throw new Error("Could not generate mesh without an open study.");
+    if (!currentStudy) throw new Error("Open a study first, then generate the mesh.");
     const analysisMesh = displayModel ? analysisMeshForDisplayModel(displayModel, preset) : undefined;
     const summary = meshSummaryForPreset(preset, analysisMesh);
     return {
@@ -556,7 +556,7 @@ export async function runMeshConvergence(
         undefined,
         { localOnly: true, allowEstimateFallback: true }
       ).finally(() => options.signal?.removeEventListener("abort", stopMeshing));
-      if (generated.study.type !== "static_stress") throw new Error("Convergence meshing changed the static study type unexpectedly.");
+      if (generated.study.type !== "static_stress") throw new Error("The mesh check needs a static stress study.");
       const coreStatistics = coreMeshStatisticsForStudy(generated.study, displayModel, project.customMaterials);
       const { density, source } = generated.study.meshSettings.summary ?? {};
       // Records of block grids compare mean edge lengths, not cell sizes.
@@ -666,7 +666,7 @@ export async function getRunVariant(runId: string, variantId: string): Promise<R
   const inMemory = localResultsByRunId.get(runId)?.variants?.find((variant) => variant.id === variantId);
   if (inMemory) return inMemory;
   const stored = await loadLocalRunVariantResult<RunVariantResult>(runId, variantId);
-  if (!stored) throw new Error(`Result variant ${variantId} is no longer available in browser storage. Re-run the simulation.`);
+  if (!stored) throw new Error(`The results of this load case are not in this browser any more. Run the simulation again.`);
   return {
     ...stored,
     fields: stored.fields.map((field) => ({ ...field, runId: field.runId || runId, variantId: field.variantId || variantId }))
@@ -720,17 +720,17 @@ export async function cancelRun(runId: string): Promise<{ run: StudyRun; message
       const cancelSolve = localRecord.cancelSolve;
       // Terminal transition first so the solve completion/rejection handlers
       // become no-ops: exactly one terminal event per run.
-      finishLocalRun(localRecord, "cancelled", { type: "cancelled", message: "Simulation cancelled." });
+      finishLocalRun(localRecord, "cancelled", { type: "cancelled", message: "Simulation stopped." });
       cancelSolve?.();
       void deleteLocalRunVariantResults(runId).catch(() => undefined);
     }
     localResultsByRunId.delete(runId);
     return {
       run: cancelledStudyRun(runId, "local"),
-      message: "Simulation cancelled."
+      message: "Simulation stopped."
     };
   }
-  throw new Error("This run is not active in the current browser session and cannot be cancelled.");
+  throw new Error("This run is not going on any more, so there is nothing to stop.");
 }
 
 function cancelledStudyRun(runId: string, solverBackend: string): StudyRun {
@@ -758,12 +758,12 @@ export function subscribeToRun(runId: string, onEvent: (event: RunEvent) => void
     const timer = globalThis.setTimeout(() => deliverFailure(
       runId.startsWith(HISTORICAL_CLOUD_RUN_ID_PREFIX)
         ? HISTORICAL_CLOUD_RUN_MESSAGE
-        : "This local run is no longer active in this browser session. Re-run the simulation."
+        : "This run ended when the page was closed or reloaded. Run the simulation again."
     ), 0);
     return { close: () => globalThis.clearTimeout(timer) };
   }
   const timer = globalThis.setTimeout(() => deliverFailure(
-    "This run is not active in the current browser session. Re-run the simulation locally."
+    "This run ended when the page was closed or reloaded. Run the simulation again."
   ), 0);
   return { close: () => globalThis.clearTimeout(timer) };
 }
@@ -848,7 +848,7 @@ function runSimulationLocally(study: Study, displayModel?: DisplayModel, options
     let solveStudy = study;
     if (meshFirst) {
       // Hard-cancel path during meshing: terminate the mesh worker.
-      record.cancelSolve = () => cancelWasmMeshing("Simulation cancelled.");
+      record.cancelSolve = () => cancelWasmMeshing("Simulation stopped.");
       solveStudy = await meshStudyForLocalRun(record, study, displayModel);
       if (record.status !== "running") return; // Cancelled while meshing.
       // Hand the freshly meshed study (with its stored artifact) back to the
@@ -862,14 +862,14 @@ function runSimulationLocally(study: Study, displayModel?: DisplayModel, options
       (variant) => {
         emitLocalRunEvent(record, {
           type: "message",
-          message: `Completed ${variant.name}; saving it separately.`
+          message: `${variant.name} is solved and is being stored.`
         });
         variantWrites.push(saveLocalRunVariantResult(runId, variant.id, variant)
           .then(() => {
             if (record.status === "running") emitLocalRunEvent(record, { type: "message", message: `Stored ${variant.name}.` });
           })
           .catch((error) => {
-            variantPersistenceWarning = messageFromUnknownError(error) || "A completed dynamic case could not be persisted.";
+            variantPersistenceWarning = messageFromUnknownError(error) || "a solved load case could not be stored.";
           }));
       }
     );
@@ -893,7 +893,7 @@ function runSimulationLocally(study: Study, displayModel?: DisplayModel, options
               id: "dynamic-case-persistence",
               severity: "warning",
               source: "local_job",
-              message: `The load cases completed, but not every case could be saved separately: ${variantPersistenceWarning}`,
+              message: `The load cases are solved, but not every one could be stored: ${variantPersistenceWarning}`,
               suggestedActions: []
             }
           ]
@@ -914,7 +914,7 @@ function runSimulationLocally(study: Study, displayModel?: DisplayModel, options
     await deleteLocalRunVariantResults(runId).catch(() => undefined);
     if (record.status !== "running") return;
     if (isCancelledSolveError(error)) {
-      finishLocalRun(record, "cancelled", { type: "cancelled", message: "Simulation cancelled." });
+      finishLocalRun(record, "cancelled", { type: "cancelled", message: "Simulation stopped." });
       return;
     }
     finishLocalRun(record, "failed", {
@@ -1060,7 +1060,7 @@ export { MESH_PRESET_ESTIMATE_WARNING } from "./meshEstimates";
 /** The Core solver a run of this study starts with; the finished summary's provenance names the one that solved it. */
 export function localSolverBackendForStudyType(studyType: Study["type"]): string {
   const solver = STUDY_TYPES[studyType].solver;
-  if (!solver) throw new Error(`No browser solver is registered for analysis type ${studyType}.`);
+  if (!solver) throw new Error(`This version cannot solve this study (${studyType}).`);
   return solver.id;
 }
 
@@ -1102,7 +1102,7 @@ function base64ToArrayBuffer(contentBase64: string): ArrayBuffer {
 
 function assertCurrentModelMutation(options: ModelMutationOptions): void {
   if (!options.signal?.aborted && options.isCurrent?.() !== false) return;
-  const error = new Error("This model action was superseded by a newer workspace change.");
+  const error = new Error("The part was not changed, because something else was changed after it.");
   error.name = "AbortError";
   throw error;
 }

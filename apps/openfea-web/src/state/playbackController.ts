@@ -122,10 +122,10 @@ export function createPlaybackController(runtime: WorkspaceRuntime, services: Pi
     }).then((cache) => {
       if (cancelled || cache.cacheKey !== cacheKey) return;
       settleCache(cache.mode === "fallback" || !cache.frames.length
-        ? { status: "fallback", cacheKey, message: "Using live playback for this result size" }
+        ? { status: "fallback", cacheKey, message: "Playback can be slow, because this result is large" }
         : { status: "ready", cacheKey, cache });
     }).catch(() => {
-      if (!cancelled) settleCache({ status: "error", cacheKey, message: "Using live playback for this browser" });
+      if (!cancelled) settleCache({ status: "error", cacheKey, message: "Playback can be slow in this browser" });
     });
     return () => {
       cancelled = true;
@@ -252,8 +252,8 @@ export function playbackCacheLabel(cache: PlaybackState["cache"]): string {
     case "error":
       return cache.message;
     case "ready":
-      if (cache.cache.mode === "full") return `Smooth playback ready · ${cache.cache.frameCount} interpolated frames`;
-      if (cache.cache.mode === "reducedFps") return `Smooth playback ready · ${cache.cache.presentationFps} fps cache`;
-      return "Playback cached at solver frames";
+      if (cache.cache.mode === "full") return `Smooth playback ready`;
+      if (cache.cache.mode === "reducedFps") return `Smooth playback ready, with ${cache.cache.presentationFps} pictures a second`;
+      return "Playback shows the saved moments only";
   }
 }

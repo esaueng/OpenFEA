@@ -303,27 +303,21 @@ export function defaultSolverMethodForStudy(study: Pick<Study, "type">): string 
   return STUDY_TYPES[study.type].solver?.method ?? "--";
 }
 
-export function solverRunnerLabelForResult(provenance: ResultProvenance | undefined): string {
-  if (provenance?.solver === IMPORTED_PROJECT_SOLVER) return "--";
-  if (provenance?.runnerVersion?.startsWith("browser-")) return "in-browser solve worker";
-  return provenance?.solver === "opencae-core-cloud" ? "cloud container" : "local core worker";
-}
-
 export function formatMeshSourceLabel(meshSource: ResultProvenance["meshSource"] | undefined, displayModel?: DisplayModel): string {
   if (meshSource === "actual_volume_mesh") {
-    if (displayModel?.coreCloudGeometry?.kind === "sample_procedural") return "Procedural sample mesh (simplified)";
-    return "Actual volume mesh";
+    if (displayModel?.coreCloudGeometry?.kind === "sample_procedural") return "Mesh of the simplified sample";
+    return "Mesh of the part";
   }
-  if (meshSource === "structured_block_core") return "Structured tetrahedral mesh of the block";
+  if (meshSource === "structured_block_core") return "Regular mesh of the block";
   if (meshSource === "opencae_core_tet4") return "OpenFEA Core Tet4";
-  if (meshSource === "structured_block_proxy" || meshSource === "display_bounds_proxy") return "OpenFEA Core Preview";
+  if (meshSource === "structured_block_proxy" || meshSource === "display_bounds_proxy") return "Coarse block, not the part";
   if (typeof meshSource === "string" && meshSource) return meshSource.replaceAll("_", " ");
   return "--";
 }
 
 export function legacyResultWarningForProvenance(provenance: ResultProvenance | undefined): string | null {
   return isLegacyBackendResult(provenance)
-    ? "This result is historical and read-only. Re-run locally in this browser for current production results."
+    ? "This is an old result, which can only be looked at. Run the study again to get a current one."
     : null;
 }
 

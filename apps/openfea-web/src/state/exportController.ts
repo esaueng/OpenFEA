@@ -20,7 +20,7 @@ import { watch } from "./store";
 import { isSolverRunning, patchSlice, sessionOf, studyOf, type ExportState, type WorkspaceState } from "./workspaceState";
 
 /** Outdated results stay viewable but never leave the app as a report or export. */
-export const STALE_RESULTS_EXPORT_MESSAGE = "These results are outdated: the study changed since the last run. Re-run the simulation before generating a report or export.";
+export const STALE_RESULTS_EXPORT_MESSAGE = "These results are outdated: the study changed since the last run. Run the simulation again, then download.";
 const LARGE_VIEWER_BYTES = 50 * 1024 * 1024;
 const BOUNDARY_VIEW_TIMEOUT_MS = 10_000;
 const MAX_FRAMES_TO_SHOW_RESULT = 120;
@@ -216,15 +216,15 @@ export function createExportController(runtime: WorkspaceRuntime, services: Expo
     },
 
     async exportHtml(): Promise<void> {
-      const shown = exportable("html", "Run a result with a solver surface mesh before exporting the offline viewer.");
+      const shown = exportable("html", "This result has no stored surface. Run the simulation, then export again.");
       if (!shown) return;
       const { surfaceMesh } = shown.data;
-      if (!surfaceMesh) return patchExport("html", { error: "Run a result with a solver surface mesh before exporting the offline viewer." });
+      if (!surfaceMesh) return patchExport("html", { error: "This result has no stored surface. Run the simulation, then export again." });
       const state = store.getState();
-      await runExport("html", true, false, "Could not export the offline result viewer.", async () => {
+      await runExport("html", true, false, "The offline file could not be made.", async () => {
         const { buildReportData, buildResultViewerHtml, suggestedResultHtmlFilename } = await exportTools();
         const suggestedName = suggestedResultHtmlFilename(shown.project.name);
-        const target = await services.prepareBlobSaveToDisk(suggestedName, { description: "Self-contained OpenFEA result viewer", accept: { "text/html": [".html"] } });
+        const target = await services.prepareBlobSaveToDisk(suggestedName, { description: "OpenFEA result, opens in any browser", accept: { "text/html": [".html"] } });
         if (target === "cancelled") return null;
         const html = buildResultViewerHtml({
           project: shown.project,
@@ -245,13 +245,13 @@ export function createExportController(runtime: WorkspaceRuntime, services: Expo
     },
 
     async exportData(format: SelectedResultExportFormat): Promise<void> {
-      const missingMessage = "Run an analysis with a canonical solver mesh before exporting raw result data.";
+      const missingMessage = "There are no values to export yet. Run the simulation first.";
       const shown = exportable("data", missingMessage);
       if (!shown) return;
       const { surfaceMesh } = shown.data;
       if (!surfaceMesh) return patchExport("data", { error: missingMessage });
       const state = store.getState();
-      await runExport("data", format, null, `Could not export the selected result as ${format.toUpperCase()}.`, async () => {
+      await runExport("data", format, null, `The ${format.toUpperCase()} file could not be made.`, async () => {
         const variant = shown.data.variantRefs.find((reference) => reference.id === shown.data.activeVariantId);
         const input: SelectedResultExportInput = {
           projectName: shown.project.name,
@@ -268,22 +268,22 @@ export function createExportController(runtime: WorkspaceRuntime, services: Expo
         const { buildSelectedResultExport, selectedResultExportFilename } = await exportTools();
         const suggestedName = selectedResultExportFilename(input, format);
         const target = await services.prepareBlobSaveToDisk(suggestedName, format === "csv"
-          ? { description: "OpenFEA selected-state result CSV", accept: { "text/csv": [".csv"] } }
-          : { description: "VTK XML unstructured-grid result", accept: { "application/vnd.vtk.vtu+xml": [".vtu"] } });
+          ? { description: "Values of the result shown", accept: { "text/csv": [".csv"] } }
+          : { description: "VTK result file", accept: { "application/vnd.vtk.vtu+xml": [".vtu"] } });
         if (target === "cancelled") return null;
         const exported = buildSelectedResultExport(input, format);
         await target.save(new Blob(exported.parts, { type: exported.mimeType }));
-        return `Exported ${suggestedName} (${exported.selectedFields.length} canonical fields, selected state only).`;
+        return `Exported ${suggestedName} (${exported.selectedFields.length} ${exported.selectedFields.length === 1 ? "quantity" : "quantities"} of the result shown).`;
       });
     },
 
     async generateReport(): Promise<void> {
       const state = store.getState();
-      if (isSolverRunning(state)) return patchExport("report", { error: "Wait for the active solve to finish before generating a report." });
-      const shown = exportable("report", "Run a simulation before generating a report.");
+      if (isSolverRunning(state)) return patchExport("report", { error: "Wait until the run is done, then download the report." });
+      const shown = exportable("report", "There is nothing to report yet. Run the simulation first.");
       if (!shown) return;
       const generatedAt = new Date();
-      await runExport("report", true, false, "Could not generate the simulation report.", async () => {
+      await runExport("report", true, false, "The report could not be made.", async () => {
         const { buildReportData, decidingData, decidingMarks, decidingMode, suggestedReportFilename } = await exportTools();
         const suggestedName = suggestedReportFilename(shown.project.name, generatedAt);
         const target = await services.prepareBlobSaveToDisk(suggestedName, { description: "PDF report", accept: { "application/pdf": [".pdf"] } });

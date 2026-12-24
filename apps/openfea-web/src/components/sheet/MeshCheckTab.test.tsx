@@ -296,9 +296,9 @@ describe("a part without a corner or held edge", () => {
       return { ...rung, actualNodeCount, totalDofs: actualNodeCount * 3, freeDofs: actualNodeCount * 3 - 75, peakStressSite: "support_edge" as const, maxDisplacement, rawElementPeakVonMises };
     });
     await show({ record: { rungs }, withCorner: false });
-    expect(text()).toContain("Movement converged, highest stress not converging");
-    expect(text()).toContain("Largest displacement is mesh independent to about 0.2%. It is heading to 0.514 mm.");
-    expect(text()).toContain("It sits at the edge of a rigid support, where linear elasticity has no finite stress.");
+    expect(text()).toContain("Movement settled, highest stress keeps rising");
+    expect(text()).toContain("Largest displacement has settled to within about 0.2%. It is heading to 0.514 mm.");
+    expect(text()).toContain("It sits at the edge of a rigid support, where the calculated stress grows without limit.");
     expect(text()).toContain("not a solved result");
     expect(text()).not.toContain("Run it again");
   });
@@ -374,7 +374,7 @@ describe("the check itself", () => {
     expect(text()).not.toContain("No check yet.");
     cleanup();
     await show({ record: { importedFromFile: true } });
-    expect(text()).toContain("This convergence check came with a project file. Run it again to confirm it.");
+    expect(text()).toContain("This mesh check came with a project file. Run it again to confirm it.");
   });
 
   test("works before the first run, too", async () => {

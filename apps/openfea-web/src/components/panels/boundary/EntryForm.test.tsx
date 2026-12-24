@@ -183,7 +183,7 @@ describe("what a size means stands beside it", () => {
   test("says why it is not known where the model gives no area", () => {
     const { area: _area, ...unmeasured } = top;
     open(studyWith({ loads: [load("L1", "pressure", intoTop)] }), { displayModel: { ...part, faces: [unmeasured, side, bore] } });
-    expect(screen.getByText("This model does not give the face area, so the total force is not shown.")).toBeTruthy();
+    expect(screen.getByText("The area of this face is not known, so the total force is not shown.")).toBeTruthy();
   });
 });
 
@@ -209,7 +209,7 @@ describe("a pressure", () => {
   test("with a fixed direction says that it is a traction, and keeps the direction with a new size", () => {
     const app = open(studyWith({ loads: [fixed] }));
     expect(select("Direction").selectedOptions[0]!.text).toBe("Fixed, not square to the face");
-    expect(screen.getByText(/acts in the fixed direction -Z, which is not square to its face, so the solver applies it as a traction\. Choose a side/)).toBeTruthy();
+    expect(screen.getByText(/acts in the fixed direction -Z, which is not square to its face, so the run applies it as a traction\. Choose a side/)).toBeTruthy();
     enter("Pressure", "250");
     expect(parameters(app)).toMatchObject({ value: 250, direction: [0, 0, -1], directionMode: "-Z" });
     choose("Direction", "Opposite normal");
@@ -620,7 +620,7 @@ describe("a support", () => {
   test("a symmetry support states how square to an axis its face has to be", () => {
     openSupport(["FS 1", "symmetry"]);
     expect(select("Type").value).toBe("symmetry");
-    expect(screen.getByText(/within 1° of the global X, Y or Z axis/)).toBeTruthy();
+    expect(screen.getByText(/along the global X, Y or Z axis, within 1°/)).toBeTruthy();
     expect(screen.queryByRole("group", { name: "Held directions" })).toBeNull();
   });
 

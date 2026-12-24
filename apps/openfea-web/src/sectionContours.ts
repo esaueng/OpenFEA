@@ -24,7 +24,7 @@ export interface SectionContoursInput {
   strengthPascals?: number;
 }
 
-const RUN_AGAIN = "This result has no values inside the part. Run the simulation again to see contours on the cut face.";
+const RUN_AGAIN = "This result has no values inside the part. Run the simulation again to see colors on the cut face.";
 const PLAYING = "Contours on the cut face show while the animation is paused.";
 
 export function sectionContours(input: SectionContoursInput): SectionContours {

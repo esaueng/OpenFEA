@@ -89,7 +89,7 @@ describe("self-contained result viewer", () => {
     const html = viewerHtml({ project });
 
     expect(html).toContain("Content-Security-Policy");
-    expect(html).toContain("Self-contained · offline");
+    expect(html).toContain("Works offline");
     expect(html).not.toContain("https://");
     expect(html).not.toContain(project.name);
     expect(resultViewerPayloadFromHtml(html)).toMatchObject({
@@ -140,7 +140,7 @@ describe("self-contained result viewer", () => {
     const dynamic = { ...summary, transient: { analysisType: "dynamic_structural" as const, integrationMethod: "newmark_average_acceleration" as const, startTime: 0, endTime: 0.1, timeStep: 0.005, outputInterval: 0.005, dampingRatio: 0.02, frameCount: 21, peakDisplacementTimeSeconds: 0.1, peakDisplacement: 0.184 } };
     const statement = buildReportData({ project: bracketDemoProject, study: bracketDemoProject.studies[0]!, displayModel: bracketDisplayModel, answer: null, statement: said(null), resultSummary: dynamic, resultFields: fields, solverMeshSummary: null, runTiming: null, unitSystem: "SI", captures: {}, generatedAt: new Date() });
     const payload = resultViewerPayloadFromHtml(viewerHtml({ summary: dynamic, statement }))!;
-    expect(payload.statement.headline.map(({ label }) => label)).toEqual(["Highest stress over time", "Largest displacement over time", "Time of the largest displacement", expect.stringMatching(/^Lowest safety factor over time/), "Reaction force, final frame"]);
+    expect(payload.statement.headline.map(({ label }) => label)).toEqual(["Highest stress over time", "Largest displacement over time", "Time of the largest displacement", expect.stringMatching(/^Lowest safety factor over time/), "Reaction force at the end"]);
     const { sentence } = said(null);
     expect(payload.statement.verdict).toEqual({ title: sentence, message: statement.statement.reasons.join(" ") });
     expect(payload.statement.quality).toHaveLength(statement.resultQuality.rows.length);
@@ -177,7 +177,7 @@ describe("self-contained result viewer", () => {
     const payload = resultViewerPayloadFromHtml(html)!;
     expect(payload.fields[0]!.units).toBe("ksi");
     expect(payload.statement.headline[0]!.value).toMatch(/ksi$/);
-    expect(html).toContain('"stress:principal_max":"Max principal stress, nodal average"');
+    expect(html).toContain('"stress:principal_max":"Largest principal stress σ₁, averaged at the nodes"');
   });
 
   test("emits the shared stress ramp rather than its own copy of the stops", () => {

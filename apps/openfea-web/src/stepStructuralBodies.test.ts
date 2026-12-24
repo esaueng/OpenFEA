@@ -28,7 +28,7 @@ describe("STEP structural body planning", () => {
       excludedBodyCount: 2,
       payloadContactFaceByLoadId: { "payload-rod-1": "step-face-0" }
     });
-    expect(stepStructuralBodyWarning(plan!)).toContain("2 disconnected bodies were treated as carried payload/visual geometry");
+    expect(stepStructuralBodyWarning(plan!)).toContain("2 other bodies are only shown");
     const structuralAttribution = stepAttributionForRegistry(registry, plan!.structuralMeshIndices);
     expect(structuralAttribution.faceIds).toEqual(["step-face-0"]);
     expect(structuralAttribution.indices).toHaveLength(3);
@@ -109,7 +109,7 @@ describe("STEP structural body planning", () => {
 
     study.namedSelections = [faceSelection("fuse-source", "step-face-0"), faceSelection("fuse-target", "step-face-1")];
     study.contacts = [{ id: "fuse-1", status: "ready", type: "fuse", source: "fuse-source", target: "fuse-target", kinematics: "small_sliding" }];
-    expect(() => stepMaterialBodyIdentities(study, registry)).toThrow(/Boolean fuse joins Body 1, Body 2 into one solid/);
+    expect(() => stepMaterialBodyIdentities(study, registry)).toThrow(/Body 1, Body 2 are fused into one solid/);
     study.materialAssignments = [assignment, { ...assignment, id: "b2", bodyId: "step-object-2" }];
     expect(stepMaterialBodyIdentities(study, registry)).toHaveLength(2);
   });

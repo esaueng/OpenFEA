@@ -60,7 +60,7 @@ export function ModelPanel({ project, displayModel, study, sampleModel, sampleAn
         </>
       )}
       {displayModel.coreCloudGeometry?.kind === "sample_procedural" && (
-        <p className="panel-copy">The solver meshes a simplified bracket (base plate, upright, rib and drilled holes), not a STEP file. Volume, mass and results describe that shape.</p>
+        <p className="panel-copy">The run uses a simplified bracket (base plate, upright, rib and drilled holes), not a STEP file. Volume, mass and results describe that shape.</p>
       )}
       {modelBodies.length > 1 && <p className="panel-copy">Each body can have its own material. Open Material in the outline to choose it.</p>}
       {isPreviewOnlyGeometry(displayModel) && <PanelWarning>{PREVIEW_ONLY_GEOMETRY_NOTICE}</PanelWarning>}

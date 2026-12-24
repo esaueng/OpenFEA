@@ -63,7 +63,7 @@ export function ConvergenceFigures({ record, unitSystem }: { record: MeshConverg
     <>
       <div className="table-scroll" tabIndex={0} role="group" aria-label="How the values settle">
         <table className="sheet-table" aria-label="How the values settle">
-          <thead><tr><th scope="col">Whole part</th>{["Fine mesh", "Change in last step", "Observed order", "Mesh-independent estimate"].map((name) => <th key={name} scope="col" className="is-number">{name}</th>)}</tr></thead>
+          <thead><tr><th scope="col">Whole part</th>{["Fine mesh", "Change in last step", "Observed order", "Estimate for an endlessly fine mesh"].map((name) => <th key={name} scope="col" className="is-number">{name}</th>)}</tr></thead>
           <tbody>
             {rows.map((row) => {
               const estimate = statedEstimate(row);
@@ -114,7 +114,7 @@ export function ConvergenceChart({ record, unitSystem }: { record: MeshConvergen
         <g className="curve-axes">
           {ticksUpTo(end, 4).map((tick) => <g key={tick}><line x1={LEFT} x2={RIGHT} y1={y(tick)} y2={y(tick)} /><text x={LEFT - 6} y={y(tick) + 4} textAnchor="end">{`${tick}%`}</text></g>)}
           {solved.map(({ totalDofs, requestedPreset }) => <text key={requestedPreset} x={x(totalDofs)} y={BOTTOM + 16} textAnchor="middle">{capitalize(requestedPreset)}</text>)}
-          <text x={RIGHT} y={HEIGHT - 3} textAnchor="end">Degrees of freedom</text>
+          <text x={RIGHT} y={HEIGHT - 3} textAnchor="end">Nodes</text>
         </g>
         <g className="curve-lines">
           {series.map(({ id, label, values, shares }, index) => (

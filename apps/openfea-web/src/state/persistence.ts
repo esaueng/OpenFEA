@@ -217,7 +217,7 @@ export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectSto
       if (project.unsaved || Object.keys(project.bundles).length) scheduleSave();
       writePointer();
       if (project.copies.length) say(runtime, `This project was changed in two tabs. Changes that were not saved when their tab closed are kept as a copy, ${project.copies.map((name) => `“${name}”`).join(", ")}, listed under Your projects.`);
-      if (project.unreadable) say(runtime, "This project was changed in two tabs. The last changes made in the tab that was closed could not be recovered, because this browser no longer holds the model they belong to.");
+      if (project.unreadable) say(runtime, "This project was changed in two tabs. The last changes made in the tab that was closed could not be recovered, because this browser no longer holds the part they belong to.");
     },
 
     /** Saves what is open, and names what only this page holds all the same: leaving the project now would lose it. */

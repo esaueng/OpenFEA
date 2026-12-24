@@ -69,7 +69,7 @@ export function createMeshController(runtime: WorkspaceRuntime, services: MeshSe
         if (bucket) trackDetail("mesh_latency", bucket);
       } catch (error) {
         if (isAbortError(error)) {
-          store.update((current) => withMessage(patchSlice(current, "mesh", { active: null }), error.message || "Mesh generation cancelled."));
+          store.update((current) => withMessage(patchSlice(current, "mesh", { active: null }), error.message || "Mesh generation stopped."));
           return;
         }
         trackDetail("error_mesh");
@@ -79,7 +79,7 @@ export function createMeshController(runtime: WorkspaceRuntime, services: MeshSe
     },
 
     cancel(): void {
-      services.cancelMeshing("Mesh generation cancelled.");
+      services.cancelMeshing("Mesh generation stopped.");
     },
 
     async runConvergence(caseId: string, probe?: ConvergenceProbe): Promise<void> {
@@ -93,7 +93,7 @@ export function createMeshController(runtime: WorkspaceRuntime, services: MeshSe
       const setProgress = (progress: string) => store.update((current) => (current.mesh.convergence ? patchSlice(current, "mesh", { convergence: { ...current.mesh.convergence, progress } }) : current));
       store.update((current) => withMessage(
         patchSlice(patchSlice(current, "notices", { failed: null }), "mesh", { convergence: { studyId: study.id, caseId, progress: "Mesh 1 of 3: meshing." } }),
-        "Checking with finer meshes: coarse, medium, then fine."
+        "Mesh check: coarse, medium, then fine."
       ));
       try {
         const record = await services.runMeshConvergence(study, caseId, probe, displayModel, {
@@ -105,21 +105,21 @@ export function createMeshController(runtime: WorkspaceRuntime, services: MeshSe
           const latest = studyById(current.document.project, study.id);
           const solved = runInputsSignature(project, study, displayModel);
           if (!current.document.project || !latest || runInputsSignature(current.document.project, latest, current.document.displayModel) !== solved) {
-            return withNews(current, "The check with finer meshes is not stored, because the study changed while it ran.");
+            return withNews(current, "The mesh check is not stored, because the study changed while it ran.");
           }
           const document = amendProject(current.document, "Mesh check recorded.", (latestProject) => ({
             ...latestProject,
             convergenceRecords: [...(latestProject.convergenceRecords ?? []), record],
             updatedAt: new Date().toISOString()
           }));
-          return withMessage({ ...current, document }, "The check with finer meshes is complete. The mesh and the results stay as they are.");
+          return withMessage({ ...current, document }, "The mesh check is complete. The mesh and the results stay as they are.");
         });
       } catch (error) {
         if (abort.signal.aborted) {
-          say(runtime, "The check with finer meshes was stopped. The mesh and the results stay as they are.");
+          say(runtime, "The mesh check was stopped. The mesh and the results stay as they are.");
         } else {
           const message = error instanceof Error ? error.message : String(error);
-          store.update((current) => withMessage(patchSlice(current, "notices", { failed: { title: `The check with finer meshes failed for ${study.name}`, message }, dismissedKey: null }), `The check with finer meshes failed: ${message}`));
+          store.update((current) => withMessage(patchSlice(current, "notices", { failed: { title: `The mesh check failed for ${study.name}`, message }, dismissedKey: null }), `The mesh check failed: ${message}`));
         }
       } finally {
         if (convergenceAbort === abort) convergenceAbort = null;

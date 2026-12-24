@@ -58,6 +58,6 @@ describe("viewer shell", () => {
   });
 
   test("says why a run without its surface shows no contours", () => {
-    expect(markup({ activeStep: "results", viewMode: "results", resultsEligible: true })).toContain("This run has no stored result surface.");
+    expect(markup({ activeStep: "results", viewMode: "results", resultsEligible: true })).toContain("This run has no stored surface.");
   });
 });

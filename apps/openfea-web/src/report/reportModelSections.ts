@@ -73,21 +73,21 @@ export function geometryFilesTable(project: Project): ReportTable {
 
 export function geometryRows(project: Project, displayModel: DisplayModel | null, bodyIds?: readonly string[]): ReportRow[] {
   const geometry = displayModel?.coreCloudGeometry;
-  let source = "No geometry available";
+  let source = "No part";
   if (geometry?.kind === "sample_procedural") {
     source = `Sample: ${humanize(geometry.sampleId ?? displayModel?.name ?? "part")}`;
   } else if (geometry?.kind === "uploaded_cad") {
-    source = `Uploaded CAD: ${geometry.filename ?? displayModel?.nativeCad?.filename ?? displayModel?.name ?? MISSING}`;
+    source = `Uploaded part: ${geometry.filename ?? displayModel?.nativeCad?.filename ?? displayModel?.name ?? MISSING}`;
   } else if (geometry?.kind === "uploaded_mesh") {
-    source = `Uploaded mesh: ${geometry.filename ?? displayModel?.visualMesh?.filename ?? displayModel?.name ?? MISSING}`;
+    source = `Uploaded surface: ${geometry.filename ?? displayModel?.visualMesh?.filename ?? displayModel?.name ?? MISSING}`;
   } else if (geometry?.kind === "structured_block") {
     source = geometry.sampleId
       ? `Sample: ${humanize(geometry.sampleId)}`
       : "Simplified block";
   } else if (displayModel?.nativeCad) {
-    source = `Uploaded CAD: ${displayModel.nativeCad.filename}`;
+    source = `Uploaded part: ${displayModel.nativeCad.filename}`;
   } else if (displayModel?.visualMesh) {
-    source = `Uploaded mesh: ${displayModel.visualMesh.filename}`;
+    source = `Uploaded surface: ${displayModel.visualMesh.filename}`;
   } else if (project.geometryFiles[0]?.metadata.source === "sample") {
     source = `Sample: ${humanize(String(project.geometryFiles[0].metadata.sampleModel ?? displayModel?.name ?? "part"))}`;
   }
@@ -131,7 +131,7 @@ export function thermalMaterialTable(study: Study, unitSystem: UnitSystem, custo
         typeof conductivity === "number" && Number.isFinite(conductivity) ? formatResultNumber(toDisplayUnit(conductivity, "thermal_conductivity", unitSystem)) : MISSING
       ];
     }),
-    emptyMessage: "No material assignments recorded."
+    emptyMessage: "No material."
   };
 }
 
@@ -169,7 +169,7 @@ export function materialTable(
         Number.isFinite(effective.yieldStrength) ? formatMaterialStress(effective.yieldStrength, unitSystem) : MISSING
       ]];
     }),
-    emptyMessage: "No material assignments recorded."
+    emptyMessage: "No material."
   };
 }
 
@@ -191,7 +191,7 @@ export function manufacturingTable(study: Study, customMaterials: Project["custo
         manufacturingSettingsLabel(process, parameters)
       ];
     }),
-    emptyMessage: "No material assignments recorded."
+    emptyMessage: "No material."
   };
 }
 

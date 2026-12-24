@@ -77,7 +77,7 @@ function UploadedNativeCadModel({
         onUploadedPreviewBounds?.(nextPreview.normalizedBounds);
       })
       .catch((error: unknown) => {
-        const message = error instanceof Error ? error.message : "STEP preview could not be generated.";
+        const message = error instanceof Error ? error.message : "The part could not be shown.";
         if (!cancelled) setPreview({ status: "error", message });
       });
     return () => {
@@ -98,7 +98,7 @@ function UploadedNativeCadModel({
   if (preview.status === "loading") {
     return (
       <ModelNotice>
-        <strong>Loading STEP preview</strong>
+        <strong>Reading the part</strong>
         <span>{filename}</span>
       </ModelNotice>
     );
@@ -204,9 +204,9 @@ function UnsupportedUploadedModelNotice({ filename }: { filename: string }) {
         <meshBasicMaterial transparent opacity={0} />
       </mesh>
       <ModelNotice>
-        <strong>Preview unavailable</strong>
+        <strong>The part cannot be shown</strong>
         <span>{filename.replace(" uploaded model", "")}</span>
-        <small>This local viewer can import {SUPPORTED_GEOMETRY_FORMAT_LABEL} files. Replace this model with a supported file.</small>
+        <small>Replace it with a file of the kind {SUPPORTED_GEOMETRY_FORMAT_LABEL}.</small>
       </ModelNotice>
     </group>
   );

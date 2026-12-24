@@ -32,7 +32,7 @@ export async function postPerformanceWorkerRequest<Operation extends Performance
 ): Promise<PerformanceWorkerResults[Operation]> {
   const worker = getPerformanceWorker();
   if (!worker) {
-    throw new Error("Browser performance workers are not available.");
+    throw new Error("This browser cannot work in the background.");
   }
   const request = createPerformanceWorkerRequest(operation, payload);
   return new Promise((resolve, reject) => {
@@ -41,7 +41,7 @@ export async function postPerformanceWorkerRequest<Operation extends Performance
       worker.postMessage(request, transfer.length ? transfer : transferablesForPerformanceWorkerRequest(request));
     } catch (error) {
       pendingRequests.delete(request.id);
-      reject(workerClientError(error, "Could not send work to the performance worker."));
+      reject(workerClientError(error, "The work could not be started. Reload the page and try again."));
     }
   });
 }
@@ -70,7 +70,7 @@ function handlePerformanceWorkerMessage(event: MessageEvent<PerformanceWorkerRes
 
 function handlePerformanceWorkerError(event: ErrorEvent) {
   reportFailureDiagnostic("error_worker");
-  const error = new Error(event.message || "Performance worker failed.");
+  const error = new Error(event.message || "The work stopped. Try again.");
   for (const pending of pendingRequests.values()) {
     pending.reject(error);
   }

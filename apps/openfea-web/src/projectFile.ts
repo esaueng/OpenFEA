@@ -92,7 +92,7 @@ export async function portableResultBundle(
   // Resolve sequentially to avoid concurrent IndexedDB copies of large transient cases.
   for (const reference of results.variantRefs) {
     if (variants.has(reference.id)) continue;
-    if (!runId) throw new Error(`Cannot save ${reference.name}: the result run is missing. Re-run the simulation.`);
+    if (!runId) throw new Error(`Cannot save ${reference.name}: its results are missing. Run the simulation again.`);
     const variant = await loadVariant(runId, reference.id);
     if (variant.id !== reference.id) throw new Error(`Cannot save ${reference.name}: the stored result belongs to a different case.`);
     variants.set(reference.id, variant);

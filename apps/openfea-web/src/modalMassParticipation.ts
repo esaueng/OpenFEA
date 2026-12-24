@@ -5,7 +5,7 @@ import { massForUnits, type UnitSystem } from "./unitDisplay";
 
 export const MODAL_DIRECTIONS = ["X", "Y", "Z"] as const;
 
-export const PROJECTED_PARTICIPATION_NOTE = "Mass participation is computed on the projected linear Tet4 model used for the frequency solve.";
+export const PROJECTED_PARTICIPATION_NOTE = "The shares belong to the simplified mesh with linear elements (Tet4) that the frequencies were solved on.";
 
 /** A share of the mass that is free to move. It never rounds up, so that 89.9% does not read as the 90% that is enough. */
 export function massShareText(share: number): string {

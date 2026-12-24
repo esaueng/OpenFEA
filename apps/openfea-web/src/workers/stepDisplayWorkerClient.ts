@@ -23,14 +23,14 @@ type WorkerResponse = {
 
 export async function readStepFileInDisplayWorker(content: Uint8Array, lod: StepDisplayLod = "detailed"): Promise<OcctImportResult> {
   if (content.byteLength <= 0 || content.byteLength > MAX_EMBEDDED_MODEL_BYTES) {
-    throw new Error("STEP display input exceeds the 32 MiB browser limit.");
+    throw new Error("The STEP file is larger than the 32 MiB that can be shown.");
   }
   const worker = new Worker(new URL("./stepDisplayWorker.ts", import.meta.url), { type: "module" });
   const id = ++requestId;
   return new Promise<OcctImportResult>((resolve, reject) => {
     const timer = globalThis.setTimeout(() => {
       worker.terminate();
-      reject(new Error("STEP display import exceeded the 20 second browser limit."));
+      reject(new Error("Reading the STEP file took longer than 20 seconds and was stopped."));
     }, STEP_DISPLAY_TIMEOUT_MS);
     const finish = () => {
       globalThis.clearTimeout(timer);
@@ -39,13 +39,13 @@ export async function readStepFileInDisplayWorker(content: Uint8Array, lod: Step
     worker.onerror = () => {
       reportFailureDiagnostic("error_worker");
       finish();
-      reject(new Error("STEP display worker failed."));
+      reject(new Error("The STEP file could not be read."));
     };
     worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
       if (event.data.id !== id) return;
       finish();
       if (!event.data.ok) {
-        reject(new Error(event.data.message ?? "STEP display import failed."));
+        reject(new Error(event.data.message ?? "The STEP file could not be read."));
         return;
       }
       const meshes: OcctMesh[] = (event.data.meshes ?? []).map((mesh) => ({

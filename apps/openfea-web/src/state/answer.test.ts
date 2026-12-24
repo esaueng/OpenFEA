@@ -160,7 +160,7 @@ describe("probably", () => {
     ["a run on a mesh coarser than the settled one", down({ stress: { rest: 54 } }, records), "Stress of this run is 10% from", ["use_finer_mesh", "report"]],
     ["a result from a file", down({ stress: { rest: 60 }, summary: { provenance: { ...FROM_SOLVER, importedFromFile: true } } }, records), "came with a project file", ["run_again", "report"]],
     ["movement too large for small-displacement theory", down({ stress: { rest: 60 }, movement: 7 }, [check("down", [SETTLED], ["rest"], [6.9, 7, 7])]), "Take stress and displacement as approximate", ["report"]],
-    ["forces only nearly in balance", down({ stress: { rest: 60 }, record: { equations: { residual: 1e-11, equilibriumError: 5e-3 } } }, records), "Reactions do not balance", ["go_to", "report"]],
+    ["forces only nearly in balance", down({ stress: { rest: 60 }, record: { equations: { residual: 1e-11, equilibriumError: 5e-3 } } }, records), "The supports do not push back as hard as the loads push", ["go_to", "report"]],
     ["equations nobody measured", down({ stress: { rest: 60 }, record: { equations: { equilibriumError: 1e-9 } } }, records), "without everything the answer needs", ["run_again", "report"]],
     ["contact forces that did not settle", down({ stress: { rest: 60 }, summary: { nonlinear: { loadFraction: 1, warning: "The contact forces are approximate." } as StructuralResultSummary["nonlinear"] } }, records), "contact forces are approximate", ["go_to", "report"]]
   ])("%s", (_name, answer, reason, next) => {
@@ -203,7 +203,7 @@ test("yes for a load case with factors, once each of them was checked with finer
   const records = [check("down", [SETTLED], ["rest"]), check("both", [[78, 79, 80]], ["rest"])];
   expect(ask({ result, project: projectWith(records), study: withBoth })).toMatchObject({ kind: "yes", sentence: "Safety factor 3.45 for Both, asked 2." });
   const stronger = studyWith({ loadCombinations: [{ ...withBoth.loadCombinations![0]!, factors: [{ caseId: "down", factor: 1.2 }, { caseId: "side", factor: 1 }] }] });
-  expect(ask({ result, project: projectWith(records), study: stronger }).reasons[0]).toBe("Both: The check with finer meshes was made for another setup.");
+  expect(ask({ result, project: projectWith(records), study: stronger }).reasons[0]).toBe("Both: The mesh check was made for another setup.");
 });
 
 describe("no", () => {
@@ -546,7 +546,7 @@ describe("without a yes or no", () => {
 
   test.each<[string, Partial<CaseValues>, string]>([
     ["gave way", { summary: { nonlinear: { loadFraction: 0.62 } as StructuralResultSummary["nonlinear"] } }, "carries 62% of the applied load"],
-    ["is not in balance", { record: { equations: { residual: 1e-11, equilibriumError: 0.05 } } }, "Reactions do not balance"],
+    ["is not in balance", { record: { equations: { residual: 1e-11, equilibriumError: 0.05 } } }, "The supports do not push back as hard as the loads push"],
     ["is not solved", { record: { equations: { residual: 1e-2, equilibriumError: 1e-9 } } }, "The equations are not fully solved"]
   ])("the figures say first that the part %s", (_name, values, reason) => {
     const answer = down({ stress: { rest: 60 }, ...values }, [], studyWith({ goal: {} }));

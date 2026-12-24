@@ -53,7 +53,7 @@ export function geometryProblems(project: Pick<Project, "geometryFiles">, displa
   if ((study?.meshSettings.summary?.artifacts as Record<string, unknown> | undefined)?.actualCoreModel) return [];
   return [
     ...(stepGeometryNeedsRepair(project)
-      ? [stepGeometryMetadataForProject(project)?.message ?? "The STEP file has open or invalid surfaces, so it does not enclose a solid."]
+      ? [stepGeometryMetadataForProject(project)?.message ?? "The STEP file has open or damaged faces, so it is not a solid body."]
       : []),
     ...(isPreviewOnlyGeometry(displayModel) ? [PREVIEW_ONLY_GEOMETRY_NOTICE] : [])
   ];

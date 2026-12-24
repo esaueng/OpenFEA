@@ -15,7 +15,7 @@ import type {
 
 export type MeshProgressListener = (progress: { phase: string; elapsedMs: number }) => void;
 
-const DISABLED_MESSAGE = "In-browser wasm meshing is disabled in this build (VITE_WASM_MESHING=0 opt-out). Rebuild without the opt-out to enable it.";
+const DISABLED_MESSAGE = "Parts cannot be meshed in this copy of OpenFEA.";
 
 export function wasmMeshingEnabled(): boolean {
   return false;

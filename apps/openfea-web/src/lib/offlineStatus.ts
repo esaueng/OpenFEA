@@ -1,12 +1,12 @@
 // Offline-readiness indicator state (plan Workstream C). The start-screen
 // footer already says "Runs locally"; this store extends it TRUTHFULLY:
 //
-// - "Offline-ready" may only be shown once the service worker is ACTIVE.
+// - "Works offline" may only be shown once the service worker is ACTIVE.
 //   The generated Workbox SW activates strictly after its install step has
 //   fetched and cached every precache-manifest entry (app shell, all JS/CSS
 //   chunks, gmsh .wasm.gz + manifest, occt wasm — see offlinePrecache.ts),
 //   so an active SW is an honest "everything needed is cached".
-// - "Preparing offline assets…" while the first install is still caching.
+// - "Getting ready to work offline…" while the first install is still caching.
 // - Nothing at all when there is no service worker (dev, vitest, unsupported
 //   browsers, or a failed registration) — no fake states.
 //
@@ -33,9 +33,9 @@ export function nextOfflineReadiness(current: OfflineReadiness, requested: Offli
 export function offlineReadinessLabel(status: OfflineReadiness): string | null {
   switch (status) {
     case "ready":
-      return "Offline-ready";
+      return "Works offline";
     case "preparing":
-      return "Preparing offline assets…";
+      return "Getting ready to work offline…";
     default:
       return null;
   }

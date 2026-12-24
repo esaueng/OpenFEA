@@ -47,7 +47,7 @@ function timeToken(seconds: number): string {
 
 export function pngDataUrlToBlob(dataUrl: string): Blob {
   const match = /^data:image\/png;base64,([A-Za-z0-9+/=\s]+)$/.exec(dataUrl);
-  if (!match) throw new Error("The result viewer returned an invalid PNG image.");
+  if (!match) throw new Error("The picture could not be made. Try again.");
   const binary = atob(match[1]!.replace(/\s/g, ""));
   const bytes = new Uint8Array(binary.length);
   for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);

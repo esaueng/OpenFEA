@@ -121,7 +121,7 @@ const CASES: Record<PartName, Case[]> = {
     ]),
     // A dynamic run follows the motion and says nothing of it.
     ["dynamic, free along Z", twoWays("dynamic_structural"), "accepted", "held"],
-    ["dynamic, no support", twoWays("dynamic_structural", []), "refused", "stops: OpenFEA Core requires at least one fixed"],
+    ["dynamic, no support", twoWays("dynamic_structural", []), "refused", "stops: Nothing holds the part"],
   ],
   holes: [
     ["one side fixed", { supports: [fixed(face(0))], loads: [force(face(5), DOWN)] }, "held"],

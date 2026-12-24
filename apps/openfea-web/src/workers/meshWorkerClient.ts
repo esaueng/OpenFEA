@@ -89,7 +89,7 @@ export async function postMeshWorkerRequest<Operation extends MeshWorkerOperatio
   const request = createMeshWorkerRequest(operation, payload);
   return new Promise((resolve, reject) => {
     const timeoutMs = operation === "inspectStepFile" ? 30_000 : operation === "repairStepFile" ? 120_000 : 180_000;
-    const timeoutId = globalThis.setTimeout(() => cancelMeshWork(`Mesh worker ${operation} exceeded its ${timeoutMs / 1000} second browser limit.`), timeoutMs);
+    const timeoutId = globalThis.setTimeout(() => cancelMeshWork(`The mesher took longer than ${timeoutMs / 1000} seconds and was stopped. Use a coarser mesh.`), timeoutMs);
     pendingRequests.set(request.id, { operation, resolve, reject, onProgress, timeoutId } as PendingRequest);
     try {
       worker.postMessage(request, transferablesForMeshWorkerRequest(request));
@@ -107,7 +107,7 @@ export async function postMeshWorkerRequest<Operation extends MeshWorkerOperatio
  * the worker, so the only reliable cancel is terminating the worker; the next
  * request spawns a fresh one (paying WASM init again, ~100 ms plus fetch).
  */
-export function cancelMeshWork(reason = "Meshing was cancelled."): void {
+export function cancelMeshWork(reason = "Meshing was stopped."): void {
   const error = new Error(reason);
   error.name = "AbortError";
   for (const pending of pendingRequests.values()) {

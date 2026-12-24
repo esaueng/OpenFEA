@@ -26,7 +26,7 @@ describe("structural headline labels", () => {
     expect(labels.stress).toBe("Highest stress over time");
     expect(labels.displacement).toBe("Largest displacement over time");
     expect(labels.safetyFactor).toBe("Lowest safety factor over time");
-    expect(labels.reactionForce).toBe("Reaction force, final frame");
+    expect(labels.reactionForce).toBe("Reaction force at the end");
     expect(labels.peak).toBe("Peak over time");
   });
 

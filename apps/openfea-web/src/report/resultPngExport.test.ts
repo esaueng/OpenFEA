@@ -24,6 +24,6 @@ describe("result PNG export", () => {
     expect(blob.type).toBe("image/png");
     expect(blob.size).toBe(8);
     await expect(blob.arrayBuffer()).resolves.toMatchObject({ byteLength: 8 });
-    expect(() => pngDataUrlToBlob("data:image/jpeg;base64,iVBORw0KGgo=")).toThrow("invalid PNG");
+    expect(() => pngDataUrlToBlob("data:image/jpeg;base64,iVBORw0KGgo=")).toThrow("The picture could not be made");
   });
 });

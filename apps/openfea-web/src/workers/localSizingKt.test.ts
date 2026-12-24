@@ -132,7 +132,7 @@ describe("plate-with-hole Kt: local hole-wall sizing vs uniform refinement at eq
     }
     const meshed = await meshStepToMshV2(stepText, { elementOrder: 2, meshSizeMm: globalSizeMm, ...(plan ? { localSizing: plan.targets } : {}) });
     const artifact = parseGmshMeshToCoreVolumeMesh(meshed.msh, { units: "mm", diagnostics: [`R2.2 Kt ${label}`] });
-    enforceWasmMeshQualityGate(artifact, meshed.qualityMinSICN, "R2.2 Kt benchmark");
+    enforceWasmMeshQualityGate(artifact, meshed.qualityMinSICN);
     attributeFacetsToStepFaces(artifact, stepAttributionForRegistry(registry));
     const elementOrder = artifact.elements[0]?.type === "Tet10" ? 2 : 1;
     const { model } = buildOpenFeaCoreModelForStudy(studyWithWasmMeshSummary({ study, artifact }), scenario.displayModel);

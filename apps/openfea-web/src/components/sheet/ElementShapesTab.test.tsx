@@ -34,12 +34,12 @@ const row = (name: RegExp) => screen.getByRole("row", { name });
 describe("the shapes of the elements", () => {
   test("start with the measure that has the most poor elements, and any other can be chosen", async () => {
     await show(QUALITY);
-    expect(screen.getByRole("figure").textContent).toContain("Scaled Jacobian2 past the limit");
+    expect(screen.getByRole("figure").textContent).toContain("Overall shape (scaled Jacobian)2 past the limit");
     expect(screen.getByRole("figure").textContent).toContain("Limit 0.2");
     expect(screen.getByText("3 Tet4 elements, 2 of them are poor.")).toBeTruthy();
     expect(screen.getAllByRole("row")).toHaveLength(5);
-    expect(within(row(/^Aspect ratio/)).getAllByRole("cell").map((cell) => cell.textContent)).toContain("> 3");
-    fireEvent.click(screen.getByRole("button", { name: /^Aspect ratio/ }));
+    expect(within(row(/^Length against width/)).getAllByRole("cell").map((cell) => cell.textContent)).toContain("> 3");
+    fireEvent.click(screen.getByRole("button", { name: /^Length against width/ }));
     expect(screen.getByRole("figure").textContent).toContain("Limit 3");
   });
 

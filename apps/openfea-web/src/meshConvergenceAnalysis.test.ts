@@ -45,19 +45,19 @@ describe("mesh convergence analysis", () => {
     expect(slow.lastChange!).toBeLessThan(0.05);
     expect(slow.estimatedError!).toBeCloseTo(1.5 * SIZES[2], 6);
     expect(slow.verdict).toBe("not_converged");
-    expect(describeConvergence(slow, "SI")).toContain("Refine further");
+    expect(describeConvergence(slow, "SI")).toContain("Use a finer mesh");
 
     const good = analyzeConvergence(ladder((h) => 1 - 0.5 * h ** 2, (h) => 100 - 80 * h ** 1.5));
     expect(good.displacement).toMatchObject({ label: "Largest displacement", verdict: "converged" });
     expect(good.displacement.extrapolated!).toBeCloseTo(1, 9);
     expect(good.peak_stress.verdict).toBe("converged");
-    expect(convergenceHeadline(ladder((h) => 1 - 0.5 * h ** 2, (h) => 100 - 80 * h ** 1.5))).toBe("Movement converged, highest stress converged");
+    expect(convergenceHeadline(ladder((h) => 1 - 0.5 * h ** 2, (h) => 100 - 80 * h ** 1.5))).toBe("Movement settled, highest stress settled");
   });
 
   test("words an error too small to name as a limit, not as an estimate", () => {
     const wording = (scale: number) => describeConvergence(analyzeConvergence(ladder((h) => 1 - scale * h ** 2, () => 10)).displacement, "SI");
-    expect(wording(0.5)).toMatch(/mesh independent to about \d/);
-    expect(wording(0.05)).toContain("mesh independent to less than 0.1%.");
+    expect(wording(0.5)).toMatch(/has settled to within about \d/);
+    expect(wording(0.05)).toContain("has settled to within less than 0.1%.");
   });
 
   test("limits the extrapolation to the element's own order", () => {
@@ -75,7 +75,7 @@ describe("mesh convergence analysis", () => {
     expect(displacement.observedOrder!).toBeGreaterThan(7);
     expect(displacement.verdict).toBe("converged");
     expect(statedEstimate(displacement)).toBeUndefined();
-    expect(describeConvergence(displacement, "SI")).toBe("Largest displacement passes this check: the last step changed it by 0.2%. The steps shrink too unevenly to say how close it is to the value on an infinitely fine mesh.");
+    expect(describeConvergence(displacement, "SI")).toBe("Largest displacement passes this check: the last step changed it by 0.2%. The steps shrink too unevenly to say how close it is to the value on an endlessly fine mesh.");
     expect(stress).toMatchObject({ verdict: "converged", uneven: true });
     expect(describeConvergence(stress, "SI")).toMatch(/^Highest von Mises stress passes this check: the last step changed it by 3\.3%\./);
     // An order at the limit but for rounding is steady.
@@ -99,11 +99,11 @@ describe("mesh convergence analysis", () => {
     // Order 0.8, still far from its estimate.
     const { displacement, peak_stress: stress } = analyzeConvergence(ladder((h) => 1 - 0.5 * h ** 0.8, (h) => 12 - 8 * h ** 0.8));
     expect(stress.verdict).toBe("not_converged");
-    expect(describeConvergence(stress, "SI", "elsewhere")).toContain("Refine further before using it.");
-    expect(describeConvergence(displacement, "SI", "inside_corner")).toContain("Refine further before using it.");
+    expect(describeConvergence(stress, "SI", "elsewhere")).toContain("Use a finer mesh before you rely on it.");
+    expect(describeConvergence(displacement, "SI", "inside_corner")).toContain("Use a finer mesh before you rely on it.");
     for (const site of ["inside_corner", "support_edge"] as const) {
-      expect(describeConvergence(stress, "SI", site)).toContain("has no finite stress. Read the stress a few elements away from it");
-      expect(describeConvergence(stress, "SI", site)).not.toContain("Refine");
+      expect(describeConvergence(stress, "SI", site)).toContain("the calculated stress grows without limit. Read the stress a few elements away from it");
+      expect(describeConvergence(stress, "SI", site)).not.toContain("finer mesh");
     }
   });
 
@@ -116,7 +116,7 @@ describe("mesh convergence analysis", () => {
   test("refuses to judge an incomplete ladder, a mixed element order or too little refinement", () => {
     const good = ladder((h) => 1 - h ** 2, () => 10);
     const skipped = { rungs: good.rungs.map((rung, index) => index === 2 ? { ...rung, status: "skipped" as const, skipReason: "too large" } : rung) };
-    expect(convergenceHeadline(skipped)).toBe("Inconclusive");
+    expect(convergenceHeadline(skipped)).toBe("Not clear yet");
     const mixed = { rungs: good.rungs.map((rung, index) => index === 2 ? { ...rung, elementType: "Tet4" as const } : rung) };
     expect(analyzeConvergence(mixed).displacement.verdict).toBe("inconclusive");
     const barely = { rungs: good.rungs.map((rung, index) => ({ ...rung, actualElementCount: 1000 + index * 50 })) };
@@ -144,7 +144,7 @@ describe("mesh convergence analysis", () => {
     // A part with engraved text: the small letters set the element count of the quick presets.
     const counts = [8104, 10_543, 17_137];
     const engraved = { rungs: ladder(() => 1, () => 10).rungs.map((rung, index) => ({ ...rung, actualElementCount: counts[index] })) };
-    expect(convergenceHeadline(engraved)).toBe("Inconclusive");
+    expect(convergenceHeadline(engraved)).toBe("Not clear yet");
     const advice = inconclusiveAdvice(engraved)!;
     expect(advice.message).toMatch(/^The medium mesh is hardly finer than the coarse one \(10,543 against 8,104 elements\)/);
     expect(advice.message).toContain("Remove details that carry no load and check again, or run the study with smaller elements and compare the results.");
@@ -154,7 +154,7 @@ describe("mesh convergence analysis", () => {
   test("reads a record from before peak displacement was tracked as a probe study", () => {
     const old = ladder(() => 1, () => 10);
     const rungs = old.rungs.map(({ maxDisplacement: _max, elementType: _type, ...rung }) => ({ ...rung, probeDisplacement: 0.4 }));
-    expect(analyzeConvergence({ rungs }).displacement).toMatchObject({ label: "Probe displacement", values: [0.4, 0.4, 0.4], verdict: "converged" });
+    expect(analyzeConvergence({ rungs }).displacement).toMatchObject({ label: "Displacement of the tracked point", values: [0.4, 0.4, 0.4], verdict: "converged" });
   });
 
   test("prints values in the project's units", () => {

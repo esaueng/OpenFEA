@@ -12,12 +12,12 @@ describe("setting help content", () => {
 
   test("explains layer direction in user-facing terms", () => {
     expect(SETTING_HELP.layerDirection.body).toContain("build plate");
-    expect(SETTING_HELP.layerDirection.body).toContain("weaker across layer lines");
+    expect(SETTING_HELP.layerDirection.body).toContain("pulls the layers apart, where the part is weaker");
   });
 
   test("does not tell the reader the picked load point changes the solve", () => {
     // A force becomes a surface load over the whole selected face; the picked point only places its arrow.
     expect(boundaryDefinition("force").help).not.toMatch(/exact point/i);
-    expect(boundaryDefinition("force").help).toMatch(/does not affect the solve/i);
+    expect(boundaryDefinition("force").help).toMatch(/Where its arrow stands does not matter/);
   });
 });

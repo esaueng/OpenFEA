@@ -36,8 +36,8 @@ export interface RunAdvisory {
  * within 0.21%. The same stiffening raised Tet4 natural frequencies.
  */
 export const TET4_BENDING_LOCKING_NOTE =
-  "Linear Tet4 elements are too stiff in bending: on a 50:1 benchmark cantilever they gave 5–14% less deflection than beam theory, where Tet10 was within 1%. " +
-  "On a slender or thin part, Tet4 displacements are likely low and natural frequencies high; Tet10 is recommended for bending-dominated parts.";
+  "Linear Tet4 elements are too stiff in bending: on a beam 50 times longer than thick they bent 5–14% less than beam theory says, where Tet10 was within 1%. " +
+  "On a slender or thin part, Tet4 displacements are likely too low and natural frequencies too high. Use Tet10 where the part bends.";
 
 /** What shortens a run most, by what its time goes into. */
 const SHORTER_RUN: Record<EstimateAnalysis, string> = {
@@ -71,7 +71,7 @@ export function runAdvisoriesForStudy(study: Study, displayModel: Pick<DisplayMo
     advisories.push({
       id: "long-run",
       tone: "warning",
-      title: "Long solve expected",
+      title: "This run takes long",
       text: `This run is estimated to take ${formatSolveTimeRange(estimate)}. For a first look, ${SHORTER_RUN[estimate.analysis]}.`
     });
   }

@@ -77,7 +77,7 @@ export function buildSelectedResultExport(
   const estimatedPeakBytes = estimateSelectedResultExportPeakBytes(context, format);
   if (estimatedPeakBytes > memoryBudgetBytes) {
     throw new Error(
-      `The selected-state ${format.toUpperCase()} export is estimated to need ${formatBytes(estimatedPeakBytes)} of browser memory, exceeding the ${formatBytes(memoryBudgetBytes)} export limit. Reduce mesh size or export from a desktop postprocessor.`
+      `This ${format.toUpperCase()} file would need about ${formatBytes(estimatedPeakBytes)} of memory, more than the ${formatBytes(memoryBudgetBytes)} an export can use here. Use a coarser mesh.`
     );
   }
   const parts = format === "csv" ? buildCsvParts(context) : buildVtuParts(context);
@@ -120,13 +120,13 @@ export function selectedCanonicalResultFields(input: Pick<SelectedResultExportIn
 function exportContext(input: SelectedResultExportInput): ExportContext {
   const coordinates = input.model.nodes.coordinates;
   if (coordinates.length === 0 || coordinates.length % 3 !== 0 || coordinates.some((value) => !Number.isFinite(value))) {
-    throw new Error("Result export requires finite canonical volume-node coordinates.");
+    throw new Error("The mesh of this result has no usable node positions. Run the simulation again.");
   }
   const nodeCount = coordinates.length / 3;
   const cells = volumeCells(input.model.elementBlocks, nodeCount);
-  if (!cells.length) throw new Error("Result export requires canonical volume-element connectivity.");
+  if (!cells.length) throw new Error("The mesh of this result has no elements. Run the simulation again.");
   const fields = selectedCanonicalResultFields(input).map((field) => ({ ...field, tensorValues: stressTensorOf(field) }));
-  if (!fields.length) throw new Error("No canonical result fields match the selected result state.");
+  if (!fields.length) throw new Error("The result shown has no values to export.");
   const surfaceNodeByVolumeNode = validateSurfaceTopology(input.surfaceMesh, coordinates, nodeCount);
   validateFields(fields, input.surfaceMesh, nodeCount, cells.length);
   return { input, fields, nodeCount, cells, lengthUnits: lengthUnitsForModel(input.model), surfaceNodeByVolumeNode };
@@ -161,24 +161,24 @@ function validateSurfaceTopology(
   coordinates: number[],
   nodeCount: number
 ): Map<number, number> {
-  if (!surfaceMesh.nodes.length || !surfaceMesh.triangles.length) throw new Error("Result export requires the solver surface mesh.");
+  if (!surfaceMesh.nodes.length || !surfaceMesh.triangles.length) throw new Error("This run has no stored surface. Run the simulation again.");
   if (!surfaceMesh.nodeMap || surfaceMesh.nodeMap.length !== surfaceMesh.nodes.length) {
-    throw new Error("The result surface lacks its canonical volume-node map; rerun the analysis before exporting raw data.");
+    throw new Error("This run does not hold what an export needs. Run the simulation again.");
   }
   if (surfaceMesh.volumeNodeCount !== undefined && surfaceMesh.volumeNodeCount !== nodeCount) {
-    throw new Error("The active result and canonical volume mesh have different node counts; rerun the analysis before exporting.");
+    throw new Error("The result does not fit the mesh of the study. Run the simulation again.");
   }
   const surfaceNodeByVolumeNode = new Map<number, number>();
   surfaceMesh.nodeMap.forEach((volumeNode, surfaceNode) => {
     if (!Number.isInteger(volumeNode) || volumeNode < 0 || volumeNode >= nodeCount) {
-      throw new Error("The result surface contains an invalid canonical volume-node map.");
+      throw new Error("The result does not fit its mesh. Run the simulation again.");
     }
     const point = surfaceMesh.nodes[surfaceNode];
     if (!point || point.some((value) => !Number.isFinite(value))) throw new Error("The result surface contains a non-finite node coordinate.");
     for (let axis = 0; axis < 3; axis += 1) {
       const canonical = coordinates[volumeNode * 3 + axis] ?? Number.NaN;
       if (!nearlyEqual(point[axis], canonical)) {
-        throw new Error("The active result surface does not match the canonical volume mesh; rerun the analysis before exporting.");
+        throw new Error("The result does not fit the mesh of the study. Run the simulation again.");
       }
     }
     // A node on a material interface has one surface node per material; the volume grid holds one value.
@@ -186,7 +186,7 @@ function validateSurfaceTopology(
   });
   for (const triangle of surfaceMesh.triangles) {
     if (triangle.some((node) => !Number.isInteger(node) || node < 0 || node >= surfaceMesh.nodes.length)) {
-      throw new Error("The result surface contains invalid triangle connectivity.");
+      throw new Error("The surface of this result is damaged. Run the simulation again.");
     }
   }
   return surfaceNodeByVolumeNode;
@@ -335,7 +335,7 @@ function csvRow(
 
 function buildVtuParts(context: ExportContext): BlobPart[] {
   if (context.fields.some((field) => field.location === "face")) {
-    throw new Error("VTU export cannot place face fields on the canonical volume grid without recomputing them. Export CSV for this selected state.");
+    throw new Error("This result has values on faces, which a VTU file cannot hold. Export it as CSV.");
   }
   const writer = new ChunkedTextWriter();
   writer.write('<?xml version="1.0"?>\n');
@@ -577,7 +577,7 @@ function csvCell(value: unknown): string {
 function numberText(value: number | undefined): string {
   if (value === undefined) return "";
   if (Number.isNaN(value)) return "NaN";
-  if (!Number.isFinite(value)) throw new Error("Result export encountered an infinite numeric value.");
+  if (!Number.isFinite(value)) throw new Error("This result has a value without limit, so it cannot be exported.");
   return Object.is(value, -0) ? "0" : value.toString();
 }
 

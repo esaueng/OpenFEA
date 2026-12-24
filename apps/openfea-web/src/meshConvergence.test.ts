@@ -159,7 +159,7 @@ describe("static mesh convergence", () => {
       solve
     });
 
-    expect(record.rungs[2]).toMatchObject({ status: "skipped", totalDofs: 510_000, skipReason: expect.stringContaining("500,000") });
+    expect(record.rungs[2]).toMatchObject({ status: "skipped", totalDofs: 510_000, skipReason: expect.stringContaining("170,000 nodes, more than the 166,666") });
     expect(solve).toHaveBeenCalledTimes(2);
     expect(record.classification).toBe("inconclusive");
   });
@@ -203,7 +203,7 @@ describe("static mesh convergence", () => {
         if (preset === "medium") {
           // The worker rejects once the caller's abort listener cancels it.
           controller.abort();
-          throw new Error("OpenFEA Core solve cancelled.");
+          throw new Error("The run was stopped.");
         }
         return solveResult(1, 10);
       }
@@ -408,7 +408,7 @@ describe("static mesh convergence", () => {
     expect(displacement.extrapolated!).toBeLessThan(0.516);
     expect(stress.verdict).toBe("singular_suspected");
     expect(record.rungs[2]!.peakStressSite).toBe("support_edge");
-    expect(convergenceHeadline(record)).toBe("Movement converged, highest stress not converging");
+    expect(convergenceHeadline(record)).toBe("Movement settled, highest stress keeps rising");
     // Away from the clamp the meshes agree on the stress. The bar has no inside corner.
     expect(lastMeshesAgree(analyzeRegionStress(record, ["rest"])!)).toBe(true);
     expect(record.rungs.map(({ regions }) => regions?.held_edge?.stress)).toEqual(record.rungs.map((rung) => rung.rawElementPeakVonMises));

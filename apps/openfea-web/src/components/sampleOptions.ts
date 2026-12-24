@@ -53,7 +53,7 @@ const SAMPLE_STUDIES: Record<SampleAnalysisType, Partial<Record<SampleModelId, S
   static_stress: {
     bracket: { support: BASE_HELD, load: "1,000 N sideways at the top", lesson: "Where the stress is highest, and why the value in a sharp inside corner needs a second look." },
     plate: { support: END_HELD, load: "1.4 kg block on the free end", lesson: "A part can be far from breaking and still sag too much." },
-    cantilever: { support: END_HELD, load: "500 N down on the free end", lesson: "Bending stress grows toward the held end. The deflection matches the beam formula." }
+    cantilever: { support: END_HELD, load: "500 N down on the free end", lesson: "Bending stress grows toward the held end. The movement matches the beam formula." }
   },
   linear_buckling: {
     column: { support: BASE_HELD, load: "4,000 N down on the top", lesson: "A slender post folds sideways long before its material is overstressed." }

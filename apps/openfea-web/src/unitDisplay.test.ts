@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { ThermalResultSummary } from "@openfea/schema";
-import { KG_PER_M3_PER_LB_PER_IN3, defaultSolverMethodForStudy, displayUnitText, densityForUnits, displayModelForUnits, formatDensity, formatDisplayNumber, formatForce, formatLength, formatMass, formatMaterialStress, formatResultMetric, formatResultNumber, formatResultProvenanceLabel, solverRunnerLabelForResult, formatStress, formatUnitSystemLabel, formatVolume, loadValueForUnits, massForUnits, resultFieldForUnits, resultSummaryForUnits, resultValueForUnits, resultValueFromDisplayUnits, storedLoadValue, volumeForUnits } from "./unitDisplay";
+import { KG_PER_M3_PER_LB_PER_IN3, defaultSolverMethodForStudy, displayUnitText, densityForUnits, displayModelForUnits, formatDensity, formatDisplayNumber, formatForce, formatLength, formatMass, formatMaterialStress, formatResultMetric, formatResultNumber, formatResultProvenanceLabel, formatStress, formatUnitSystemLabel, formatVolume, loadValueForUnits, massForUnits, resultFieldForUnits, resultSummaryForUnits, resultValueForUnits, resultValueFromDisplayUnits, storedLoadValue, volumeForUnits } from "./unitDisplay";
 
 describe("unit display formatting", () => {
   test("uses one canonical solver method for each study type", () => {
@@ -261,9 +261,6 @@ describe("unit display formatting", () => {
     expect(formatResultProvenanceLabel(undefined)).toBe("Unknown result source");
   });
 
-  test("names no runner for a result whose file does not say what computed it", () => {
-    expect(solverRunnerLabelForResult({ kind: "local_estimate", solver: "imported-project", meshSource: "unknown", resultSource: "generated", units: "mm-N-s-MPa" })).toBe("--");
-  });
 
   test("converts display model dimensions", () => {
     const displayModel = displayModelForUnits({

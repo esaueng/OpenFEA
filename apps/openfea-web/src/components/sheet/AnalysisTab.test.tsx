@@ -145,7 +145,7 @@ describe("natural frequencies", () => {
 
   test("say when the mass is that of a simpler model", async () => {
     await show({ run: "modal5", fields: shapeFields(6), change: (summary) => { summary.massParticipation.computedOnProjectedModel = true; } });
-    expect(screen.getByRole("region").textContent).toContain("projected linear Tet4 model");
+    expect(screen.getByRole("region").textContent).toContain("simplified mesh with linear elements (Tet4)");
   });
 
   test("without a record of the mass have only what is known", async () => {

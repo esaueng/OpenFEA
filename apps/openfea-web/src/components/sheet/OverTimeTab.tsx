@@ -1,6 +1,7 @@
 import { X } from "lucide-react";
 import { useCallback, useMemo, type ComponentProps } from "react";
 import type { StructuralResultSummary, StudyGoal } from "@openfea/schema";
+import { inPointerWords } from "../../hooks/useMediaQuery";
 import { MAX_RESULT_PROBES } from "../../resultSelection";
 import { forCase } from "../../state/answer";
 import { showFrame } from "../../state/answerActions";
@@ -75,7 +76,7 @@ export function OverTimeTab({ goal, isHeld, summary, caseName }: { goal: StudyGo
       )}
       note={(
         <>
-          <span>{pins.length ? `Pinned points: ${pins.length} of ${MAX_RESULT_PROBES}` : "Click the part to pin a point."} <SettingHelpTrigger helpId="pinnedProbes" /></span>
+          <span>{pins.length ? `Pinned points: ${pins.length} of ${MAX_RESULT_PROBES}` : inPointerWords("Click the part to pin a point.")} <SettingHelpTrigger helpId="pinnedProbes" /></span>
           {pins.length ? <button className="text-button" type="button" onClick={viewer.clearProbes}>Clear all</button> : null}
         </>
       )}

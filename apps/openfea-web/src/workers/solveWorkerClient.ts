@@ -109,14 +109,14 @@ export function startLocalSolve(
       try {
         worker.postMessage({ kind: "cancel", id } satisfies SolveWorkerRequest);
       } catch {
-        terminateSolveWorker(worker, new LocalSolveError("OpenFEA Core solve cancelled.", "cancelled"));
+        terminateSolveWorker(worker, new LocalSolveError("The run was stopped.", "cancelled"));
         return;
       }
       pending.cancelTimer = setTimeout(() => {
         if (!pendingSolves.has(id)) return;
         // Settle every request owned by this worker, without touching a
         // replacement worker that may already be serving a new solve.
-        terminateSolveWorker(worker, new LocalSolveError("OpenFEA Core solve cancelled.", "cancelled"));
+        terminateSolveWorker(worker, new LocalSolveError("The run was stopped.", "cancelled"));
       }, CANCEL_TERMINATE_TIMEOUT_MS);
     }
   };
@@ -150,7 +150,7 @@ function startInlineSolve(
     // solve blocks this thread.
     const solve = async () => {
       if (cancelled) {
-        reject(new LocalSolveError("OpenFEA Core solve cancelled.", "cancelled"));
+        reject(new LocalSolveError("The run was stopped.", "cancelled"));
         return;
       }
       try {

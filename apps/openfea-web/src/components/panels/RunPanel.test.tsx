@@ -144,8 +144,8 @@ describe("Solver settings: warnings", () => {
     const html = renderRun(meshedStudy("static_stress", 2_000, 1), slenderModel);
     expect(html).toContain('class="panel-copy" data-advisory="tet4-bending-locking"');
     expect(html).toContain("<strong>Tet4 bending stiffness.</strong>");
-    expect(html).toContain("5–14% less deflection than beam theory");
-    expect(html).toContain("Tet10 is recommended for bending-dominated parts");
+    expect(html).toContain("5–14% less than beam theory says");
+    expect(html).toContain("Use Tet10 where the part bends");
     expect(html).not.toContain("long-run");
   });
 

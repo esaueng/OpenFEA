@@ -57,7 +57,7 @@ export function structuralHeadlineLabels(
     stress: "Highest stress over time",
     displacement: "Largest displacement over time",
     safetyFactor: `Lowest safety factor over time${basis}`,
-    reactionForce: summary.transient.peakReactionForce === undefined ? "Reaction force, final frame" : "Largest reaction force over time",
+    reactionForce: summary.transient.peakReactionForce === undefined ? "Reaction force at the end" : "Largest reaction force over time",
     peak: "Peak over time"
   };
 }

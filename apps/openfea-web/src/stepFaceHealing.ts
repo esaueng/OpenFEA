@@ -101,17 +101,17 @@ export function legacyStepFaceHealMessage(heal: LegacyStepFaceHeal): string | nu
   const parts: string[] = [];
   if (heal.remapped.length) {
     const moves = heal.remapped.map((item) => `${item.selectionName} → ${item.toLabel}`).join(", ");
-    parts.push(`Remapped to real STEP faces: ${moves}. Review them before running.`);
+    parts.push(`Moved to the faces of the STEP file: ${moves}. Check them before you run.`);
   }
   if (heal.unresolved.length) {
     const names = selectionNameSummary(heal.unresolved);
     parts.push(`Pick again on the part, because no face matches well enough: ${names}. Take the support or load off first; its old faces then go by themselves.`);
   }
   if (heal.removed.length) {
-    parts.push(`Removed stale selections no longer used by a support or load: ${selectionNameSummary(heal.removed)}.`);
+    parts.push(`Removed, because no support or load uses them: ${selectionNameSummary(heal.removed)}.`);
   }
   if (!parts.length) return null;
-  return `This project was saved before STEP faces were available. ${parts.join(" ")}`;
+  return `This project was saved before the faces of a STEP file could be used. ${parts.join(" ")}`;
 }
 
 /**

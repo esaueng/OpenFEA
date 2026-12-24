@@ -26,8 +26,8 @@ export function meshQualityMetricRows(quality: MeshQualityMetrics): MeshQualityM
   const rows: MeshQualityMetricRow[] = [
     {
       key: "scaledJacobian",
-      label: "Scaled Jacobian",
-      ideal: "1 = regular tet, ≤ 0 inverted",
+      label: "Overall shape (scaled Jacobian)",
+      ideal: "1 = all sides alike, ≤ 0 folded over",
       unit: "",
       stats: metrics.scaledJacobian,
       lowerIsWorse: true,
@@ -39,8 +39,8 @@ export function meshQualityMetricRows(quality: MeshQualityMetrics): MeshQualityM
   if (metrics.aspectRatio) {
     rows.push({
       key: "aspectRatio",
-      label: "Aspect ratio (R/3r)",
-      ideal: "1 = regular tet",
+      label: "Length against width (aspect ratio R/3r)",
+      ideal: "1 = all sides alike",
       unit: "",
       stats: metrics.aspectRatio,
       lowerIsWorse: false,
@@ -52,8 +52,8 @@ export function meshQualityMetricRows(quality: MeshQualityMetrics): MeshQualityM
   rows.push(
     {
       key: "minDihedralDeg",
-      label: "Min dihedral angle",
-      ideal: "70.5° = regular tet",
+      label: "Smallest angle between two sides",
+      ideal: "70.5° = all sides alike",
       unit: "°",
       stats: metrics.minDihedralDeg,
       lowerIsWorse: true,
@@ -63,8 +63,8 @@ export function meshQualityMetricRows(quality: MeshQualityMetrics): MeshQualityM
     },
     {
       key: "maxDihedralDeg",
-      label: "Max dihedral angle",
-      ideal: "70.5° = regular tet",
+      label: "Largest angle between two sides",
+      ideal: "70.5° = all sides alike",
       unit: "°",
       stats: metrics.maxDihedralDeg,
       lowerIsWorse: false,
@@ -76,8 +76,8 @@ export function meshQualityMetricRows(quality: MeshQualityMetrics): MeshQualityM
   if (metrics.tet10DetJRatio) {
     rows.push({
       key: "tet10DetJRatio",
-      label: "Distortion of curved elements (det J ratio)",
-      ideal: "1 = straight-sided, ≤ 0 invalid",
+      label: "Bending of curved elements (det J ratio)",
+      ideal: "1 = straight edges, ≤ 0 folded over",
       unit: "",
       stats: metrics.tet10DetJRatio,
       lowerIsWorse: true,

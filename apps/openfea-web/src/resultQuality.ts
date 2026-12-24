@@ -203,10 +203,10 @@ function equilibriumLine(error: number, thermal: boolean): QualityLine {
     value: formatPercent(error),
     status,
     detail: status === "pass"
-      ? thermal ? "Heat in equals heat out." : "Reactions balance the applied loads."
+      ? thermal ? "Heat in equals heat out." : "The supports push back exactly as hard as the loads push."
       : thermal
         ? "Heat in and out differ. Check the temperatures and heat loads and run again."
-        : "Reactions do not balance the applied loads. Check that the part is fully supported and run again."
+        : "The supports do not push back as hard as the loads push. Check that the part is fully held and run again."
   };
 }
 
@@ -214,12 +214,12 @@ function residualLine(residual: number, kind: SolveRecord["equations"]["residual
   const status = grade(residual, LIMITS.residual);
   return {
     id: "residual",
-    label: modal ? "Largest residual of a shape" : kind === "backward_error" ? "Solver backward error" : "Solver residual",
+    label: modal ? "Largest residual of a shape" : kind === "backward_error" ? "Error of the equations" : "Error left in the equations",
     value: residual === 0 ? "0" : residual.toExponential(1),
     status,
     detail: status === "pass"
       ? "The equations are solved far more exactly than the mesh can represent the part."
-      : "The equations are not fully solved, so every value carries extra error. Look for thin or barely supported regions, improve the mesh and run again."
+      : "The equations are not fully solved, so every value carries extra error. Look for thin or hardly held places, improve the mesh and run again."
   };
 }
 
@@ -306,9 +306,9 @@ function peakLocationLine(stress: NonNullable<SolveRecord["stress"]>, unitSystem
   const status = grade(stressJump(stress) ?? 0, LIMITS.stressJump) === "concern" ? "concern" : "check";
   switch (stress.peakSite) {
     case "support_edge":
-      return { id: "peak_location", label, value: "Edge of a support", status, detail: "A rigid support makes the stress at its edge grow without limit as the mesh is refined. Judge the part by the stress a few elements away, or model the real support stiffness." };
+      return { id: "peak_location", label, value: "Edge of a support", status, detail: "A rigid support makes the stress at its edge grow without limit as the mesh is refined. Judge the part by the stress a few elements away, or give the support its real stiffness." };
     case "inside_corner":
-      return { id: "peak_location", label, value: "Sharp inside corner", status, detail: "Stress at a perfectly sharp inside corner grows without limit as the mesh is refined. Model the real fillet radius, or judge the part by the stress a few elements away." };
+      return { id: "peak_location", label, value: "Sharp inside corner", status, detail: "Stress at a perfectly sharp inside corner grows without limit as the mesh is refined. Add the real fillet to the part, or judge the part by the stress a few elements away." };
     default:
       return { id: "peak_location", label, value: distance ? `${formatResultMetric(distance.value, distance.units)} from the nearest support` : "Away from sharp corners", status: "pass", detail: "Not at a support edge or a sharp inside corner, so it can settle as the mesh is refined." };
   }
@@ -355,7 +355,7 @@ function modesLine(requested: number, converged: number): QualityLine {
     label: "Shapes found",
     value: `${converged} of ${requested}`,
     status: converged >= requested ? "pass" : "concern",
-    detail: converged >= requested ? "Every shape that was asked for was found." : "Some of the shapes that were asked for did not converge and are missing. Ask for fewer shapes or improve the mesh."
+    detail: converged >= requested ? "Every shape that was asked for was found." : "Some of the shapes that were asked for were not found. Ask for fewer shapes or improve the mesh."
   };
 }
 
@@ -394,9 +394,9 @@ function sweepLine({ peakFrequencyHz, minimumHz, maximumHz, modeFrequenciesHz }:
   const margin = SWEEP_EDGE_SHARE * (maximumHz - minimumHz);
   const value = formatResultMetric(peakFrequencyHz, "Hz");
   const base = { id: "peak_in_sweep" as const, label: "Largest response at", value };
-  if (peakFrequencyHz >= maximumHz - margin) return { ...base, status: "check", detail: "The response is still growing at the end of the sweep. Raise the highest frequency to see where it peaks." };
-  if (minimumHz > 0 && peakFrequencyHz <= minimumHz + margin) return { ...base, status: "check", detail: "The response is largest where the sweep starts. Lower the lowest frequency to see where it peaks." };
-  return { ...base, status: "pass", detail: modeFrequenciesHz.length ? "The peak lies inside the sweep, and the sweep has points at every natural frequency in it." : "The peak lies inside the sweep." };
+  if (peakFrequencyHz >= maximumHz - margin) return { ...base, status: "check", detail: "The response is still growing at the end of the range. Raise the highest frequency to see where it peaks." };
+  if (minimumHz > 0 && peakFrequencyHz <= minimumHz + margin) return { ...base, status: "check", detail: "The response is largest where the range starts. Lower the lowest frequency to see where it peaks." };
+  return { ...base, status: "pass", detail: modeFrequenciesHz.length ? "The peak lies inside the range, and there is a point at every natural frequency in it." : "The peak lies inside the range." };
 }
 
 /**

@@ -43,7 +43,7 @@ export function ValidationGallery({ onClose }: { onClose: () => void }) {
   function cancelRun() {
     cancelValidationBenchmark();
     setRunningId(null);
-    setError("Validation run cancelled.");
+    setError("The check was stopped.");
   }
 
   return (
@@ -121,9 +121,9 @@ export function ValidationGallery({ onClose }: { onClose: () => void }) {
         </div>
 
         <footer className="workflow-modal-footer">
-          <p>These cases validate specific behavior and do not certify arbitrary models.</p>
+          <p>These cases check single things the solver does. They do not prove that your part is calculated right.</p>
           {runningId ? (
-            <button className="secondary" type="button" onClick={cancelRun}><Square size={15} />Cancel run</button>
+            <button className="secondary" type="button" onClick={cancelRun}><Square size={15} />Stop</button>
           ) : (
             <button className="primary" type="button" onClick={() => void runSelected()}><Play size={15} />Run on this device</button>
           )}

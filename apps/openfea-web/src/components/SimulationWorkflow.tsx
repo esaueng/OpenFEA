@@ -142,7 +142,7 @@ export function MaterialLibraryModal({
                 <p>{materialCategoryLabel(selectedMaterial)}</p>
                 {selectedIsCustom ? <p className="material-unverified">User-supplied · unverified</p> : null}
                 <PreviewRow label="Material behavior" value="Linear elastic" />
-                <PreviewRow label="Directional dependency" value="Isotropic" />
+                <PreviewRow label="In every direction" value="The same (isotropic)" />
                 {PROPERTY_ORDER.map((property) => (
                   <PreviewRow key={property} label={MATERIAL_PROPERTIES[property].label} value={displayUnitText(formatMaterialProperty(selectedMaterial, property, unitSystem))} />
                 ))}
@@ -185,13 +185,13 @@ export function customMaterialFromDraft(draft: MaterialEditorDraft): { material:
   const [unreadable] = draft.unreadable ?? [];
   if (unreadable) return { error: `${MATERIAL_PROPERTIES[unreadable].label} cannot be read. Correct it${OPTIONAL_PROPERTIES.includes(unreadable) ? " or clear the field" : ""}.` };
   if (![youngsModulus, density, yieldStrength].every((value) => value > 0 && Number.isFinite(value))) {
-    return { error: "Modulus, density, and yield strength must be finite positive values." };
+    return { error: "Modulus, density and yield strength must be above zero." };
   }
   if (!(poissonRatio > -1 && poissonRatio < 0.5)) {
     return { error: "Poisson's ratio must be greater than -1 and less than 0.5." };
   }
   if (ultimateStrength <= 0 || thermalConductivity <= 0) {
-    return { error: "Ultimate strength and thermal conductivity must be positive. Leave a field empty if you do not know the value." };
+    return { error: "Ultimate strength and thermal conductivity must be above zero. Leave a field empty if you do not know the value." };
   }
   if (ultimateStrength < yieldStrength) {
     return { error: "Ultimate strength cannot be below the yield strength." };

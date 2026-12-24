@@ -98,7 +98,7 @@ describe("a run", () => {
     store.update((state) => patchSlice(state, "mesh", { convergence: { studyId: activeStudyOf({ store }).id, caseId: "case-default", progress: "Mesh 2 of 3: solving." } }));
     await runs.start();
     expect(solver.calls).toHaveLength(0);
-    expect(logOf({ store })[0]).toBe("The check with finer meshes is still running. Stop it first.");
+    expect(logOf({ store })[0]).toBe("The mesh check is still running. Stop it first.");
   });
 
   test("waits for the viewer to have measured the model", async () => {
@@ -137,7 +137,7 @@ describe("a run", () => {
     await solver.emit({ type: "error", message: "The stiffness matrix is singular.", code: "singular-system" });
     expect(select.strip(store.getState())).toMatchObject({ sign: "problem", word: "The run failed", reason: expect.stringContaining("free to move"), actions: [{ id: "go_to", step: "supports" }, { id: "run_again" }] });
     // The log keeps the solver's own words.
-    expect(logOf({ store })[0]).toBe("The stiffness matrix is singular.");
+    expect(logOf({ store })[0]).toBe("The run failed: The stiffness matrix is singular.");
   });
 
   test("results that cannot be read are an error, not an empty Results step", async () => {
@@ -357,7 +357,7 @@ describe("what a finished run opens with", () => {
     const { store, runs, solver, select } = await workspace({ type: "dynamic_structural" });
     await runs.start();
     await solver.emit({ type: "complete" });
-    expect(select.runError(store.getState())).toBe("The results over time did not include animation frames.");
+    expect(select.runError(store.getState())).toBe("The results over time hold no saved moments.");
     expect(sessionFor({ store })).toBeUndefined();
   });
 

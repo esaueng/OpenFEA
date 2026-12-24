@@ -368,13 +368,13 @@ export function createRenderedFrameCaptureController<Pixels>({
     try {
       request.resolve(readPixels());
     } catch (error) {
-      request.reject(error instanceof Error ? error : new Error("Could not capture the rendered result frame."));
+      request.reject(error instanceof Error ? error : new Error("The picture of the result could not be taken."));
     }
   });
 
   return {
     capture: () => {
-      if (pending) return Promise.reject(new Error("A result frame capture is already in progress."));
+      if (pending) return Promise.reject(new Error("Another picture is being taken. Try again in a moment."));
       return new Promise((resolve, reject) => {
         pending = { resolve, reject };
         invalidate();
@@ -382,7 +382,7 @@ export function createRenderedFrameCaptureController<Pixels>({
     },
     dispose: () => {
       unsubscribe();
-      pending?.reject(new Error("The result viewer closed before the frame capture completed."));
+      pending?.reject(new Error("The part was closed before the picture was taken."));
       pending = null;
     }
   };

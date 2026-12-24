@@ -718,7 +718,7 @@ describe("one project in two tabs", () => {
     const { first } = await twoTabs();
     const { workspace } = start({ opened: { ...(await createProjectStorage().openLast())!, unreadable: true } });
     expect(project(workspace).name).toBe(project(first).name);
-    expect(logOf(workspace)[0]).toBe("This project was changed in two tabs. The last changes made in the tab that was closed could not be recovered, because this browser no longer holds the model they belong to.");
+    expect(logOf(workspace)[0]).toBe("This project was changed in two tabs. The last changes made in the tab that was closed could not be recovered, because this browser no longer holds the part they belong to.");
   });
 
   test("a sample changed in one is not removed when the other leaves it", async () => {
@@ -799,11 +799,11 @@ describe("a project file", () => {
     await workspace.projects.loadSample();
     await solve(workspace, solver);
     await workspace.projects.saveToFile();
-    expect(logOf(workspace)[0]).toBe("Project saved to local disk.");
+    expect(logOf(workspace)[0]).toBe("Project saved to a file.");
     workspace.entries.remove({ kind: "load", id: activeStudyOf(workspace).loads[0]!.id });
     await workspace.projects.saveToFile();
     expect(await savedFile(saved[1]!.blob)).not.toHaveProperty("results");
-    expect(logOf(workspace)[0]).toBe("Project saved to local disk. The results of Static stress are not in the file because they are outdated. Run the simulation again, then save again to include them.");
+    expect(logOf(workspace)[0]).toBe("Project saved to a file. The results of Static stress are not in the file because they are outdated. Run the simulation again, then save again to include them.");
   });
 
   test("a form that is still open goes into the file, and what cannot be stored stays out and is said", async () => {
@@ -819,7 +819,7 @@ describe("a project file", () => {
     await workspace.projects.saveToFile();
     expect(saved).toHaveLength(2);
     expect((await savedFile(saved[1]!.blob)).project.studies[0]!.loads[0]!.parameters.value).toBe(750);
-    expect(workspace.store.getState().messages.status).toMatch(/^What you typed was not taken\. The force is not a number\. Project saved to local disk\./);
+    expect(workspace.store.getState().messages.status).toMatch(/^What you typed was not taken\. The force is not a number\. Project saved to a file\./);
   });
 
   test("names the studies whose results could not be read, and holds the rest", async () => {
@@ -835,7 +835,7 @@ describe("a project file", () => {
     const file = await savedFile(saved[0]!.blob);
     expect(file).not.toHaveProperty("results");
     expect(file.studyResults).toHaveLength(1);
-    expect(logOf(reloaded)[0]).toBe("Project saved to local disk. The results of Static stress are not in the file because they could not be read from this browser. Run the simulation again, then save again to include them.");
+    expect(logOf(reloaded)[0]).toBe("Project saved to a file. The results of Static stress are not in the file because they could not be read from this browser. Run the simulation again, then save again to include them.");
   });
 
   test("a mesh that is not taken from a file is in the log, not in a notice over the view", async () => {
@@ -887,7 +887,7 @@ describe("a project file", () => {
     };
     const { workspace } = start();
     await workspace.projects.openFile(new File([JSON.stringify(buildLocalProjectFile(old.project, old.displayModel, undefined, staticResults("run-old")))], "old.json"));
-    const reason = "The Bracket Demo geometry was corrected.";
+    const reason = "The shape of the sample bracket was corrected.";
     expect(sessionFor(workspace)).toMatchObject({ runId: "run-old", outdatedBy: reason });
     await closePage();
 

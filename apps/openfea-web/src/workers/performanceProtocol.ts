@@ -141,13 +141,13 @@ export function normalizePerformanceWorkerError(error: unknown): PerformanceWork
   if (error instanceof Error) {
     return {
       name: error.name || "Error",
-      message: error.message || "Worker operation failed.",
+      message: error.message || "The work stopped. Try again.",
       ...(error.stack ? { stack: error.stack } : {})
     };
   }
   return {
     name: "Error",
-    message: typeof error === "string" ? error : "Worker operation failed."
+    message: typeof error === "string" ? error : "The work stopped. Try again."
   };
 }
 

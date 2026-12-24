@@ -101,11 +101,11 @@ function StoredFramesNote({ study, naturalFrequencies }: SolverNoteProps) {
   return (
     <>
       <Info label="Time steps" value={Math.ceil((endTime - startTime) / timeStep - 1e-9).toLocaleString()} />
-      <Info label="Stored frames" value={`${frames.count.toLocaleString()}, every ${formatSeconds(frames.interval)}`} />
-      {frames.count > 1000 && <p className="panel-copy">Many frames can make results slow to load and play.</p>}
-      {frames.hasShortLastInterval && <p className="panel-copy">The last frame is stored at the end time, sooner after the one before it.</p>}
+      <Info label="Saved moments" value={`${frames.count.toLocaleString()}, every ${formatSeconds(frames.interval)}`} />
+      {frames.count > 1000 && <p className="panel-copy">Many moments can make results slow to load and play.</p>}
+      {frames.hasShortLastInterval && <p className="panel-copy">The last moment is saved at the end time, sooner after the one before it.</p>}
       {first !== undefined && follows(timeStep, first) && 1 / (first * frames.interval) < STEPS_PER_PERIOD.check && (
-        <p className="panel-copy">Fewer than {STEPS_PER_PERIOD.check} frames are stored during one vibration at {formatHz(first)}, so playback jumps. The moments of largest deformation are stored as well.</p>
+        <p className="panel-copy">Fewer than {STEPS_PER_PERIOD.check} moments are saved during one vibration at {formatHz(first)}, so playback jumps. The moments of largest deformation are saved as well.</p>
       )}
     </>
   );

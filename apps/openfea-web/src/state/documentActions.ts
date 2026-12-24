@@ -115,7 +115,7 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
       editStudy("Change safety factor basis", (study) => {
         if (!isStructuralStudy(study)) return null;
         const label = basis.strength === "yield" ? "yield strength" : basis.strength === "ultimate" ? "ultimate strength" : "allowable stress";
-        return { study: patchedStudy(study, { safetyFactorBasis: basis } as Partial<Study>), message: `Safety factor basis set to ${label}. Results re-based from the solved stress; no re-run needed.` };
+        return { study: patchedStudy(study, { safetyFactorBasis: basis } as Partial<Study>), message: `The safety factor is measured against ${label} now. No new run is needed.` };
       });
     },
 
@@ -322,7 +322,7 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
       store.update((state) => {
         const { displayModel } = state.document;
         const next = displayModel ? patchSlice(state, "document", { displayModel: resetDisplayModelOrientation(displayModel) }) : state;
-        return withMessage(withDefaultView(next), "Model orientation reset.");
+        return withMessage(withDefaultView(next), "The part is turned back.");
       });
     }
   };

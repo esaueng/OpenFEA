@@ -188,7 +188,7 @@ const SOLVER_SETTINGS: Record<string, { label: string; text: (value: never) => s
   modeCount: { label: "Shapes", text: String },
   minimumFrequency: { label: "Lowest frequency", text: hertz },
   maximumFrequency: { label: "Highest frequency", text: hertz },
-  frequencyCount: { label: "Frequencies in the sweep", text: String },
+  frequencyCount: { label: "Frequencies in the range", text: String },
   dampingRatio: { label: "Damping ratio", text: formatDisplayNumber },
   startTime: { label: "Start time", text: seconds },
   endTime: { label: "End time", text: seconds },

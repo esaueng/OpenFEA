@@ -36,7 +36,7 @@ describe("resultTierChip", () => {
     for (const solver of ["opencae-core-sparse-tet", "opencae-core-mdof-tet", "opencae-core-modal-tet", "opencae-core-steady-thermal"]) {
       const chip = resultTierChip({ kind: "opencae_core_fea", solver, meshSource: "structured_block_core", resultSource: "computed", units } as ResultProvenance);
       expect(chip).toMatchObject({ label: "Computed FEA", tone: "computed" });
-      expect(chip.description).toContain("structured tetrahedral mesh");
+      expect(chip.description).toContain("regular mesh of the block");
     }
   });
 

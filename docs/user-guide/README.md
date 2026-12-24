@@ -53,7 +53,7 @@ the project that is still open.
 gives the [answer](#the-answer). The button beside it is always the next thing to
 do.
 
-**The outline** on the left lists the project: its geometry, its studies, and
+**The outline** on the left lists the project: its part, its studies, and
 everything in the open study with its value and state. Click a row to open it on
 the right. A row that needs something says what to do, such as "Hold the part",
 and the study above it counts what is missing.
@@ -69,7 +69,7 @@ you choose from a list is stored at once. Each stored change is one undo step.
 - Text that cannot be used stays in its field with the reason under it, and the
   old value goes on. When you leave the form, the row at the bottom, or on a
   phone a message over the sheet, says that it was not taken. What needs the number waits until it is put right: a run, a mesh,
-  a check with finer meshes, accepting an open place, or moving where the stress
+  a mesh check, accepting an open place, or moving where the stress
   is judged from.
 - Escape does one thing at a time. It takes back what you typed in the field,
   then what is picked with its card, then it closes the open form, and last the
@@ -146,7 +146,7 @@ that the other analysis cannot use are not copied, and OpenFEA says so.
 
 | Analysis | Also called | It answers | Needs |
 | - | - | - | - |
-| Static stress | Static structural | Stress and deflection under steady loads | Supports or springs, loads, yield strength |
+| Static stress | Static structural | Stress and movement under steady loads | Supports or springs, loads, yield strength |
 | Buckling | Linear eigenvalue buckling | How many times larger the loads can grow before a slender part buckles | Supports, loads |
 | Vibration | Modal analysis | Natural frequencies and vibration shapes | Density. Loads play no part |
 | Frequency response | Harmonic response | How strongly the part vibrates under a repeating load, at each frequency | Density, loads, a damping ratio |
@@ -376,7 +376,7 @@ because something is free to move. Then the strip says so in general words.
   faces of the first one. A hole further along the same axis counts as another
   hole; add its faces if one pin runs through both. The
   shape of the pressure is assumed: for a tight fit, a loose pin or friction,
-  model the pin and use contact instead. Beside a keyway or in an open seat the
+  add the pin as a body and use contact instead. Beside a keyway or in an open seat the
   pressure turns a little, so that it adds up to exactly the force you gave. The
   highest pressure in the form is an estimate that takes the hole to be equally
   long all around. In a tapered plate or a cross hole in a shaft it can be 10 to
@@ -460,7 +460,7 @@ every body needs one.
   to be small.
 - Ties and contacts are held by very stiff springs, so a tiny gap or overlap
   remains.
-- Faces that touch in the CAD model touch in the mesh too, also where a pin and
+- Faces that touch in the CAD file touch in the mesh too, also where a pin and
   its hole are meshed differently. A gap or overlap smaller than the difference
   between a curved face and its flat mesh facets counts as touching.
 - Contact has no friction unless you give it some, so a pin can slide along or
@@ -500,7 +500,7 @@ past the limit. Click a bar to see its elements on the part, or **Show worst
 elements** for the 20 worst. The limits are for review and never block a run.
 The elements can be shown while the mesh is in this browser, not in a project
 opened from a file; run it again then. An element that is folded over is the
-exception to the limits: the solver rejects it, and the mesh needs another size.
+exception to the limits: the solver does not take it, and the mesh needs another size.
 
 **Mesh check** says whether the result still depends on the mesh. For static stress
 of a material that does not yield it solves one load case on the coarse, medium and
@@ -544,7 +544,7 @@ it says so and what to do instead.
 It uses the presets without your typed or local sizes, and does not change the
 study's mesh or results. The check counts for that load case only,
 and it is out of date once anything but the mesh changes: a load or its factor, a
-support, a material and its properties, the geometry, a
+support, a material and its properties, the part, a
 connection or a solver setting. The [answer](#the-answer) goes by the last two
 meshes: they agree when the largest movement differs by no more than 2% and the
 stress it judges by no more than 5%, and the run is that close to the finest one.
@@ -572,11 +572,11 @@ The defaults suit most studies. What can be changed:
   damping ratio, which sets how high the peaks are. If a vibration study of the
   same setup has been solved, its frequencies are offered to set the range.
 - **Load over time:** start and end time, time step (down to a microsecond), how
-  often a frame is stored, the load's course over time, and damping. The moments
+  often a moment is saved, the load's course over time, and damping. The moments
   of the largest movement, the highest stress and the lowest safety factor of all
-  steps are stored as well, so a longer output interval saves memory without
-  losing peaks. When the frames of a run do not fit in memory,
-  fewer are stored; the run is not cut short.
+  steps are saved as well, so a longer output interval saves memory without
+  losing peaks. When the moments of a run do not fit in memory,
+  fewer are saved; the run is not cut short.
 - **This damping was measured on the part** says that the damping ratio of a
   frequency response or load over time study is no guess. Until then an answer
   that hangs on it calls it an assumption. No run changes with it. Another
@@ -791,7 +791,7 @@ At the view you also find:
   switched off are left out. On an **outdated** result the arrows show the loads
   as they are now. Hatching runs along the edge of what is held, so the colours
   on the held face stay in sight. In **Bent** the marks move with the part.
-- **Labels** of loads, supports, the peak and probes stand beside the part, with
+- **Labels** of loads, supports, the peak and pinned points stand beside the part, with
   a line to their place, or above it where there is no room. **behind** says that
   the part hides the place: click the label and the view turns to it. In a small
   view with many loads the labels show only their names, and a label that finds
@@ -801,8 +801,8 @@ At the view you also find:
   panel, sets the axis, the side and the place of the cut. Its stress is averaged at the nodes, like the surface colours,
   so it stays below the highest stress in the panel. A hatched cut has no result to
   show: while an animation plays, for older results, and for very large runs
-  that keep only their peak frame.
-- **Probes.** Click the part to read a value, on its surface and not on a cut.
+  that keep only the moment of the highest stress.
+- **Pinned points.** Click the part to read a value, on its surface and not on a cut.
   With a finger, tap it and choose **Read the value here**.
 
 ### The table of the analysis
@@ -853,7 +853,7 @@ run can show, such as a perfect shape or a damping that was not measured, and
 steps in one swing; vibration runs add the share of the mass the shapes move.
 
 A finer mesh does not help a peak at a support edge or a sharp inside corner:
-model the real fillet, or judge the part by the stress a few elements away.
+add the real fillet to the part, or judge it by the stress a few elements away.
 
 **Compare the solver with known answers** in the Project menu lists published
 and closed-form cases. **Run live** solves one of them on your computer and shows
@@ -981,19 +981,19 @@ run.
 
 ## Size limits
 
-Everything runs on your computer, in one browser tab. A model is refused with
+Everything runs on your computer, in one browser tab. A run is refused with
 the reason when it does not fit; it is never solved in part.
 
 The solver keeps its working data in memory. How much it needs depends on the
-shape of the part as well as on the number of unknowns (degrees of freedom, DOF:
-three per node, one in a heat study). With the 4.3 GB a browser gives it, a
-solid block fits up to about 300,000 DOF and a slender bar up to the overall
-limit of 500,000. On a computer with less than 8 GB of memory both limits are
+shape of the part as well as on the number of nodes. With the 4.3 GB a browser
+gives it, a solid block fits up to about 100,000 nodes and a slender bar up to
+the overall limit of 166,666 (300,000 and 500,000 degrees of freedom, three for
+each node). On a computer with less than 8 GB of memory both limits are
 lower; Firefox and Safari do not say how much there is, so OpenFEA cannot adapt
 to it there.
 
 **Fine** and **Ultra** meshes stay inside what the part allows. If a small
-element size asks for more, OpenFEA says how much memory the model needs and how
+element size asks for more, OpenFEA says how much memory the run needs and how
 much there is. A static stress study with one load case and a heat study are
 then solved by a slower, iterative method, with a warning. Other studies are
 refused. Use a coarser mesh, or small elements only where they matter (local

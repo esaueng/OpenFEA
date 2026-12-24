@@ -21,11 +21,11 @@ describe("mesh worker cancellation", () => {
       elementOrder: 1,
       units: "mm"
     });
-    cancelMeshWork("Mesh generation cancelled.");
+    cancelMeshWork("Mesh generation stopped.");
 
     await expect(pending).rejects.toMatchObject({
       name: "AbortError",
-      message: "Mesh generation cancelled."
+      message: "Mesh generation stopped."
     });
     expect(terminate).toHaveBeenCalledOnce();
   });

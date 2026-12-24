@@ -28,4 +28,4 @@ export function addFaceHint(name: string, coarsePointer: boolean): string {
 
 /** Contours are only ever drawn on the mesh that was solved. Runs saved before surface
  *  meshes were stored have none, so the viewer shows the plain model and says so. */
-export const MISSING_RESULT_SURFACE_NOTE = "This run has no stored result surface. Run the simulation again to see contours.";
+export const MISSING_RESULT_SURFACE_NOTE = "This run has no stored surface. Run the simulation again to see colors.";

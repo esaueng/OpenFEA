@@ -57,13 +57,13 @@ export function createRunController(runtime: WorkspaceRuntime, services: RunServ
     store.update((state) => {
       const study = studyById(state.document.project, studyId);
       const failure = study ? describeRunFailure(study, reason, code) : { message: reason };
-      return withMessage({ ...state, run: { ...IDLE_RUN, failure: { studyId, ...failure } } }, reason);
+      return withMessage({ ...state, run: { ...IDLE_RUN, failure: { studyId, ...failure } } }, `The run failed: ${reason}`);
     });
   }
 
   function whyNotReady(state: WorkspaceState): string {
     const gaps = select.gaps(state);
-    if (!gaps.length) return state.mesh.convergence ? "The check with finer meshes is still running. Stop it first." : "Simulation is already running.";
+    if (!gaps.length) return state.mesh.convergence ? "The mesh check is still running. Stop it first." : "Simulation is already running.";
     return `Missing before it can run: ${missingText(gaps)}`;
   }
 
@@ -113,7 +113,7 @@ export function createRunController(runtime: WorkspaceRuntime, services: RunServ
       }
       store.update((current) => withMessage(patchSlice(current, "run", { active: { studyId: study.id, runId } }), response.message));
     } catch (error) {
-      if (run === generation) fail(study.id, errorMessage(error, "Could not start simulation."));
+      if (run === generation) fail(study.id, errorMessage(error, "The simulation could not start."));
       return;
     }
 
@@ -152,7 +152,7 @@ export function createRunController(runtime: WorkspaceRuntime, services: RunServ
     }), messageWithEta(event)));
     if (event.type === "cancelled" || event.type === "error") {
       detach();
-      if (event.type === "error") fail(studyId, event.message || "Simulation run failed.", event.code);
+      if (event.type === "error") fail(studyId, event.message || "The solver gave no reason.", event.code);
       else store.update((state) => ({ ...state, run: { ...IDLE_RUN, stoppedStudyId: studyId } }));
       return;
     }
@@ -169,13 +169,13 @@ export function createRunController(runtime: WorkspaceRuntime, services: RunServ
     try {
       bundle = await services.getResults(runId, { projectId: inputs.study.projectId, studyId });
     } catch (error) {
-      if (run === generation) fail(studyId, errorMessage(error, "Could not load simulation results."));
+      if (run === generation) fail(studyId, errorMessage(error, "The results could not be loaded."));
       return;
     }
     if (run !== generation) return;
     generation += 1;
     if (inputs.study.type === "dynamic_structural" && (!isStructuralResultSummary(bundle.summary) || !hasDynamicPlaybackFrames(bundle.summary, bundle.fields))) {
-      fail(studyId, "The results over time did not include animation frames.");
+      fail(studyId, "The results over time hold no saved moments.");
       return;
     }
     if (isBucklingResultSummary(bundle.summary) && !bundle.summary.modes.length) {
@@ -253,7 +253,7 @@ export function createRunController(runtime: WorkspaceRuntime, services: RunServ
         });
       } catch (error) {
         if (request !== variantGeneration) return;
-        const message = errorMessage(error, "Could not load the selected result variant.");
+        const message = errorMessage(error, "The results of this load case could not be loaded.");
         store.update((current) => withMessage(patchSlice(current, "notices", { failed: { title: "Load case not shown", message }, dismissedKey: null }), message));
       }
     }
@@ -273,7 +273,7 @@ function completeRun(state: WorkspaceState, { runId, inputs, bundle, elapsedMs, 
   const { project, displayModel, activeStudyId } = state.document;
   const study = studyById(project, inputs.study.id);
   if (!project || !study || study.type !== inputs.study.type) {
-    return withNews({ ...state, run: IDLE_RUN }, "Completed results were ignored because the study was deleted during the run.");
+    return withNews({ ...state, run: IDLE_RUN }, "The run is done, but its study was deleted meanwhile, so its results are not kept.");
   }
   const results = resultSessionReducer(state.results, {
     type: "completed",
@@ -329,7 +329,7 @@ function resultViewAfterRun(data: ResultData | null): Partial<WorkspaceState["vi
 function runDiagnosticsMessage(study: Study, displayModel: DisplayModel): string {
   const resolvedBackend = resolveSolverBackend(study, displayModel);
   return [
-    `Run diagnostics: backend=${resolvedBackend.backend}${resolvedBackend.source === "auto" ? " (auto)" : ""}`,
+    `Run diagnostics: solver=${resolvedBackend.backend}${resolvedBackend.source === "auto" ? " (automatic)" : ""}`,
     `analysis=${study.type}`,
     `materials=${study.materialAssignments.length}`,
     `supports=${study.constraints.length}`,
@@ -357,7 +357,7 @@ export function truncationMessageForDiagnostics(diagnostics: unknown): string | 
       parts.push(`${label} ${format(entry.applied)} instead of ${format(entry.requested)}`);
     };
     const seconds = (value: number) => `${Number(value.toPrecision(3))} s`;
-    describe("stored frames", "maxFrames", (value) => `${Math.round(value)}`);
+    describe("saved moments", "maxFrames", (value) => `${Math.round(value)}`);
     describe("end time", "endTime", seconds);
     describe("time step", "timeStep", seconds);
     describe("output interval", "outputInterval", seconds);

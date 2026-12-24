@@ -18,12 +18,12 @@ describe("support descriptions (plan 036 R1.4)", () => {
     expect(supportDescription(support("fixed"))).toBe("Fixed support (X, Y, Z)");
     expect(supportDescription(support("fixed", { components: ["x", "z"] }))).toBe("Fixed support (X, Z; Y free)");
     expect(supportDescription(support("fixed", { components: ["y"] }))).toBe("Fixed support (Y; X, Z free)");
-    expect(supportDescription(support("prescribed_displacement", { value: 1, component: "x" }))).toBe("Prescribed displacement (1\u00a0mm x)");
+    expect(supportDescription(support("prescribed_displacement", { value: 1, component: "x" }))).toBe("Displacement (1\u00a0mm x)");
   });
 
   test("symmetry rows name the face-normal axis when the faces are known", () => {
-    expect(supportDescription(support("symmetry"), [face("Top", [0, 0, 1])])).toBe("Symmetry / roller (holds Z, the face normal)");
-    expect(supportDescription(support("symmetry"))).toBe("Symmetry / roller (holds the face normal)");
+    expect(supportDescription(support("symmetry"), [face("Top", [0, 0, 1])])).toBe("Symmetry (holds Z, at right angles to the face)");
+    expect(supportDescription(support("symmetry"))).toBe("Symmetry (holds at right angles to the face)");
   });
 
   test("the panel pre-check accepts axis-aligned flat faces and refuses tilted or curved ones explicitly", () => {
@@ -32,7 +32,7 @@ describe("support descriptions (plan 036 R1.4)", () => {
     expect(symmetryCheckForDisplayFace(face("Almost", [0, Math.sin(tilt), Math.cos(tilt)]))).toEqual({ ok: true, component: "z" });
     const tilted = symmetryCheckForDisplayFace(face("Chamfer", [Math.SQRT1_2, 0, Math.SQRT1_2]));
     expect(tilted.ok).toBe(false);
-    if (!tilted.ok) expect(tilted.message).toBe("Chamfer is 45° from the X axis. A symmetry/roller face must be within 1° of a global axis; use a fixed support with chosen components instead.");
+    if (!tilted.ok) expect(tilted.message).toBe("Chamfer is 45° from the X axis. A face of a symmetry support must be within 1° of a global axis; use a fixed support with chosen components instead.");
     const curved = symmetryCheckForDisplayFace(face("Hole", [0, 0, 1], "cylindrical"));
     expect(curved.ok).toBe(false);
     if (!curved.ok) expect(curved.message).toMatch(/^Hole is curved\./);

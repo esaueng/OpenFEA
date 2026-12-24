@@ -141,7 +141,7 @@ export function createSelectionActions(runtime: WorkspaceRuntime, documentAction
       const faces = namedSelectionFacesFor(study, runtime.select.workingFaceIds(state), state.document.displayModel?.faces ?? [], (faceId) => stepFingerprint(state, faceId));
       const created = createNamedFaceSelection(study, name, faces, crypto.randomUUID());
       if (!created.ok) return created.error;
-      editNamedSelections("Save named selection", created.namedSelections, `Named selection ${created.selection.name} saved with ${faces.length} face${faces.length === 1 ? "" : "s"}.`);
+      editNamedSelections("Name faces", created.namedSelections, `${faces.length} ${faces.length === 1 ? "face is" : "faces are"} named ${created.selection.name} now.`);
       // The working selection is now exactly the saved one, so the next Add reuses it.
       store.update((current) => patchSlice(current, "selection", { namedSelectionId: created.selection.id }));
       return null;
@@ -152,7 +152,7 @@ export function createSelectionActions(runtime: WorkspaceRuntime, documentAction
       if (!study) return null;
       const renamed = renameNamedSelection(study, selectionId, name);
       if (!renamed.ok) return renamed.error;
-      editNamedSelections("Rename named selection", renamed.namedSelections, `Named selection renamed to ${renamed.selection.name}.`);
+      editNamedSelections("Rename faces", renamed.namedSelections, `The faces are named ${renamed.selection.name} now.`);
       return null;
     },
 
@@ -161,8 +161,8 @@ export function createSelectionActions(runtime: WorkspaceRuntime, documentAction
       if (!study) return;
       const deleted = deleteNamedSelection(study, selectionId);
       if (!deleted.ok) return say(runtime, deleted.error);
-      const name = managedNamedSelections(study).find((item) => item.id === selectionId)?.name ?? "Named selection";
-      editNamedSelections("Delete named selection", deleted.namedSelections, `Named selection ${name} deleted.`);
+      const name = managedNamedSelections(study).find((item) => item.id === selectionId)?.name ?? "Named faces";
+      editNamedSelections("Delete a name of faces", deleted.namedSelections, `The name ${name} is deleted. The faces stay.`);
       store.update((state) => (state.selection.namedSelectionId === selectionId ? patchSlice(state, "selection", { namedSelectionId: null }) : state));
     },
 
@@ -171,7 +171,7 @@ export function createSelectionActions(runtime: WorkspaceRuntime, documentAction
         const study = studyOf(state);
         const next = study && workingSelectionForNamedSelection(study, selectionId);
         if (!study || !next) return state;
-        const name = managedNamedSelections(study).find((item) => item.id === selectionId)?.name ?? "Named selection";
+        const name = managedNamedSelections(study).find((item) => item.id === selectionId)?.name ?? "Named faces";
         return withMessage(
           patchSelection(state, { ...next, loadPoint: loadPointFor(state, state.navigation.activeStep, next.primaryFaceId) }),
           `${name} selected. ${selectionCountLabel(selectionFaceIds(study, selectionId).length)}.`

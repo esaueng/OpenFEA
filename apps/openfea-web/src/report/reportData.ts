@@ -156,7 +156,7 @@ function analysisReportData(input: BuildReportDataInput, summary: ResultSummary,
     figures: isModeShapeResultSummary(summary) ? [shapeFigure(input, summary, fields)]
       : isThermalResultSummary(summary) ? [
         figureData("Temperature", "temperature", input.captures.stress, fields, { undeformed: true }),
-        figureData("Heat flux magnitude", "heat_flux", input.captures.displacement, fields, { undeformed: true, note: "Contours show nodal averages." })
+        figureData("Heat flux", "heat_flux", input.captures.displacement, fields, { undeformed: true, note: "The colors show averages at the nodes." })
       ] : structuralPictures(input, summary, fields, caseName),
     results: [
       ...(shownCase ? [shownCase] : []),
@@ -232,9 +232,9 @@ function structuralPictures(input: BuildReportDataInput, summary: StructuralResu
   };
   const stress = figureData("Von Mises stress", "stress", captures.stress, fields, {
     ...about,
-    note: `Contours show nodal averages. The ${lowerFirst(structuralHeadlineLabels(summary, basis.shortLabel, variant?.kind).stress)} is the largest value in one element, not averaged, ${formatResultMetric(summary.maxStress, summary.maxStressUnits)}.`
+    note: `The colors show averages at the nodes. The ${lowerFirst(structuralHeadlineLabels(summary, basis.shortLabel, variant?.kind).stress)} is the largest value in one element, not averaged, ${formatResultMetric(summary.maxStress, summary.maxStressUnits)}.`
   });
-  const displacement = figureData("Displacement magnitude", "displacement", captures.displacement, fields, about);
+  const displacement = figureData("Displacement", "displacement", captures.displacement, fields, about);
   return decidingOf(answer)?.quantity === "movement" ? [displacement, stress] : [stress, displacement];
 }
 
@@ -263,7 +263,7 @@ function peakStressRows({ resultSummary, unitSystem }: BuildReportDataInput): Re
   }
   if (stress.peakPointMm) {
     const [x, y, z] = stress.peakPointMm.map((coordinate) => formatDisplayNumber(lengthForUnits(coordinate, "mm", unitSystem).value));
-    rows.push({ label: "Place of the highest stress (solver axes)", value: `X ${x}, Y ${y}, Z ${z} ${lengthForUnits(0, "mm", unitSystem).units}` });
+    rows.push({ label: "Place of the highest stress", value: `X ${x}, Y ${y}, Z ${z} ${lengthForUnits(0, "mm", unitSystem).units}` });
   }
   return rows;
 }
@@ -544,7 +544,7 @@ function figureData(
 ): ReportFigure {
   const field = fieldForReport(fields, type, capture);
   const frameCaption = capture?.selection === "peak" && capture.frameIndex !== undefined
-    ? `Automatically selected peak ${lowerFirst(title)} frame (${framePositionLabel(fields, capture.frameIndex)}${capture.timeSeconds === undefined ? "" : `, ${formatSeconds(capture.timeSeconds)}`}).`
+    ? `The moment of the highest ${lowerFirst(title)} (${framePositionLabel(fields, capture.frameIndex)}${capture.timeSeconds === undefined ? "" : `, ${formatSeconds(capture.timeSeconds)}`}).`
     : "";
   const scale = capture?.view?.colorScale;
   const limitName = capture?.view?.limitName;
@@ -574,7 +574,7 @@ function legendData(type: ResultMode, field: ResultField | undefined, scale: Res
   return {
     min: valueText(range.min),
     max: valueText(range.max),
-    ...(limitName ? { maxName: limitName } : scale?.markOutOfRange ? {} : { minName: "Min", maxName: "Max" }),
+    ...(limitName ? { maxName: limitName } : scale?.markOutOfRange ? {} : { minName: "Lowest", maxName: "Highest" }),
     colors: Array.from({ length: steps }, (_, step) => resultColorForValue(range.min + (range.max - range.min) * (step + 0.5) / steps, range))
   };
 }
@@ -639,7 +639,7 @@ function framePositionLabel(fields: ResultField[], frameIndex: number): string {
     .filter((candidate): candidate is number => typeof candidate === "number" && Number.isFinite(candidate)))]
     .sort((left, right) => left - right);
   const ordinal = frameIndexes.indexOf(frameIndex);
-  return ordinal >= 0 ? `frame ${ordinal + 1} of ${frameIndexes.length}` : `solver frame ${frameIndex}`;
+  return ordinal >= 0 ? `moment ${ordinal + 1} of ${frameIndexes.length}` : `moment ${frameIndex}`;
 }
 
 /**
@@ -752,13 +752,13 @@ function meshConvergenceTable(input: BuildReportDataInput): ReportTable | null {
   const outdated = checks.filter(({ current }) => !current).map(({ name }) => name);
   const meshes = checks.map(({ record, run }) => [...record.rungs, ...(run ? [run] : [])]);
   return {
-    headers: [...(isSeveral ? ["Load case"] : []), "Mesh", "Elements", "DOFs", displacement.label, stress.label, ...(leftOut ? [`Stress ${leftOut}`] : []), "Status"],
+    headers: [...(isSeveral ? ["Load case"] : []), "Mesh", "Elements", "Nodes", displacement.label, stress.label, ...(leftOut ? [`Stress ${leftOut}`] : []), "Status"],
     groups: meshes.map(({ length }) => length),
     rows: checks.flatMap(({ name, run, current }, check) => meshes[check]!.map((rung, index) => [
       ...(isSeveral ? [index === 0 ? name : ""] : []),
       rung === run ? "This run" : humanize(rung.requestedPreset),
       rung.actualElementCount?.toLocaleString() ?? MISSING,
-      rung.totalDofs?.toLocaleString() ?? MISSING,
+      rung.actualNodeCount?.toLocaleString() ?? MISSING,
       value(rung.maxDisplacement ?? rung.probeDisplacement, rung.displacementUnits, lengthForUnits),
       value(rung.rawElementPeakVonMises, rung.stressUnits, stressForUnits),
       ...(leftOut ? [current ? value(judgedStress(rung), rung.stressUnits, stressForUnits) : MISSING] : []),

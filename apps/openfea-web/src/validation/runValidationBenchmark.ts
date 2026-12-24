@@ -119,7 +119,7 @@ async function runPlateWithHole(startedAt: number, measuredAt: string): Promise<
     },
     diagnostics: ["in-app plate-with-hole validation"]
   });
-  enforceWasmMeshQualityGate(tet4, meshed.qualityMinSICN, "Plate-with-hole validation");
+  enforceWasmMeshQualityGate(tet4, meshed.qualityMinSICN);
   const artifact = elevateVolumeMeshArtifactToTet10(tet4);
   const { model } = buildOpenFeaCoreModelForStudy(studyWithWasmMeshSummary({ study: plateStudy, artifact }), plateDisplayModel);
   const outcome = solveStudyModelWithCorePipeline({

@@ -57,7 +57,7 @@ export function createViewerActions({ store, select }: WorkspaceRuntime) {
     },
 
     viewAlong(axis: RotationAxis): void {
-      store.update((state) => withMessage(patchSlice(state, "viewer", { viewAxis: axis, viewAxisSignal: state.viewer.viewAxisSignal + 1 }), `View aligned perpendicular to ${axis.toUpperCase()} axis.`));
+      store.update((state) => withMessage(patchSlice(state, "viewer", { viewAxis: axis, viewAxisSignal: state.viewer.viewAxisSignal + 1 }), `Looking along the ${axis.toUpperCase()} axis.`));
     },
 
     selectMode(modeIndex: number): void {

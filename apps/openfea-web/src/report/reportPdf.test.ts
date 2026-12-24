@@ -117,14 +117,14 @@ describe("renderReportPdf", () => {
       data.figures = data.figures.map((figure) => ({ ...figure, legend: { ...figure.legend, max: "276 MPa", ...names } }));
       return (await placedText(await renderReportPdf(data)))[0]!.map(({ text }) => text);
     };
-    expect(await cover({ minName: "Min", maxName: "Max" })).toEqual(expect.arrayContaining(["Max", "Min", "276 MPa"]));
+    expect(await cover({ minName: "Lowest", maxName: "Highest" })).toEqual(expect.arrayContaining(["Highest", "Lowest", "276 MPa"]));
     const limit = await cover({ maxName: "Yield strength" });
     expect(limit).toEqual(expect.arrayContaining(["Yield strength", "276 MPa"]));
-    expect(limit).not.toEqual(expect.arrayContaining(["Max"]));
-    expect(limit).not.toContain("Min");
+    expect(limit).not.toEqual(expect.arrayContaining(["Highest"]));
+    expect(limit).not.toContain("Lowest");
     const typed = await cover({});
     expect(typed).toContain("276 MPa");
-    expect(typed.filter((text) => text === "Max" || text === "Min")).toEqual([]);
+    expect(typed.filter((text) => text === "Highest" || text === "Lowest")).toEqual([]);
   });
 
   test("answers on the first page: sentence, goal, points, picture and how it was computed, in this order", async () => {
@@ -440,7 +440,7 @@ function fixtureReport(): ReportData {
     solver: rows,
     figures: [
       { title: "Von Mises stress", png: ONE_PIXEL_PNG, unavailableLabel: "The 3D view did not provide this image.", legend: { min: "0 MPa", max: "142 MPa", colors: ["#0759d6", "#22c55e", "#ef4444"] }, caption: "Von Mises stress (MPa). Automatically selected peak von Mises stress frame (frame 17 of 21, 0.0800 s). Deformed shape, ×2,150 exaggeration (display only)." },
-      { title: "Displacement magnitude", png: ONE_PIXEL_PNG, unavailableLabel: "The 3D view did not provide this image.", legend: { min: "0 mm", max: "0.184 mm", colors: ["#440154", "#21918c", "#fde725"] }, caption: "Displacement magnitude (mm). Automatically selected peak displacement magnitude frame (frame 21 of 21, 0.1000 s). Deformed shape, ×2,150 exaggeration (display only)." }
+      { title: "Displacement", png: ONE_PIXEL_PNG, unavailableLabel: "The 3D view did not provide this image.", legend: { min: "0 mm", max: "0.184 mm", colors: ["#440154", "#21918c", "#fde725"] }, caption: "Displacement (mm). Automatically selected peak displacement magnitude frame (frame 21 of 21, 0.1000 s). Deformed shape, ×2,150 exaggeration (display only)." }
     ],
     trust: "1 item to check",
     resultQuality: {

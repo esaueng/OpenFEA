@@ -99,9 +99,9 @@ describe("meshing", () => {
     expect(select.meshError(store.getState())).toBe("Gmsh could not mesh face 3.");
     void meshes.generate();
     expect(select.meshError(store.getState())).toBeNull();
-    await requests[1]!.fail(Object.assign(new Error("Mesh generation cancelled."), { name: "AbortError" }));
+    await requests[1]!.fail(Object.assign(new Error("Mesh generation stopped."), { name: "AbortError" }));
     expect(select.meshError(store.getState())).toBeNull();
-    expect(logOf({ store })[0]).toBe("Mesh generation cancelled.");
+    expect(logOf({ store })[0]).toBe("Mesh generation stopped.");
   });
 });
 
@@ -153,7 +153,7 @@ describe("mesh convergence", () => {
     const { store, meshes, services, select } = await workspace();
     services.runMeshConvergence.mockRejectedValueOnce(new Error("The fine mesh has no volume."));
     await meshes.runConvergence("case-default", {} as never);
-    expect(select.notice(store.getState())).toMatchObject({ tone: "error", title: "The check with finer meshes failed for Static stress", message: "The fine mesh has no volume." });
+    expect(select.notice(store.getState())).toMatchObject({ tone: "error", title: "The mesh check failed for Static stress", message: "The fine mesh has no volume." });
     services.runMeshConvergence.mockReturnValue(new Promise(() => {}));
     void meshes.runConvergence("case-default", {} as never);
     expect(select.notice(store.getState())).toBeNull();

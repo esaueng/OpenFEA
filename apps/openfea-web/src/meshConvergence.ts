@@ -103,7 +103,7 @@ export async function runStaticMeshConvergence(input: MeshConvergenceRunInput): 
 
     const base = rungStatistics(preset, prepared.statistics);
     if (!base) {
-      rungs.push({ requestedPreset: preset, status: "failed", skipReason: "Mesh generation did not report finite actual mesh statistics." });
+      rungs.push({ requestedPreset: preset, status: "failed", skipReason: "The mesh has no usable counts of nodes and elements." });
       input.onProgress?.(preset, "failed");
       continue;
     }
@@ -111,7 +111,7 @@ export async function runStaticMeshConvergence(input: MeshConvergenceRunInput): 
       rungs.push({
         ...base,
         status: "skipped",
-        skipReason: `Generated mesh has ${base.totalDofs.toLocaleString()} DOF, above the ${maxDofs.toLocaleString()} browser pipeline limit.`
+        skipReason: `The mesh has ${(base.totalDofs / 3).toLocaleString()} nodes, more than the ${Math.floor(maxDofs / 3).toLocaleString()} that can be solved here.`
       });
       input.onProgress?.(preset, "skipped");
       continue;
@@ -125,7 +125,7 @@ export async function runStaticMeshConvergence(input: MeshConvergenceRunInput): 
       input.onProgress?.(preset, "complete");
     } catch (error) {
       throwIfConvergenceCancelled(input.signal);
-      rungs.push({ ...base, status: "failed", skipReason: errorMessage(error, "Solve failed.") });
+      rungs.push({ ...base, status: "failed", skipReason: errorMessage(error, "The mesh could not be solved.") });
       input.onProgress?.(preset, "failed");
     }
   }
@@ -148,9 +148,9 @@ export async function runStaticMeshConvergence(input: MeshConvergenceRunInput): 
 
 export function convergenceStudyForCase(study: StaticStudy, caseId: string): StaticStudy {
   const selected = loadColumns(study).find(({ id }) => id === caseId);
-  if (!selected) throw new Error(`Static load case ${caseId} does not exist.`);
+  if (!selected) throw new Error(`The load case ${caseId} is not in this study.`);
   const loads = study.loads.filter(({ id }) => selected.factors.has(id));
-  if (!loads.length) throw new Error(`Static load case ${selected.name} has no loads to converge.`);
+  if (!loads.length) throw new Error(`${selected.name} has no loads, so there is nothing to check.`);
   return {
     ...study,
     loads,
@@ -193,7 +193,7 @@ export function solvedLoadCaseId(study: StaticStudy, variant: Pick<RunVariantRef
 }
 
 /** Shown with a ladder that came with a project file. */
-export const CHECK_FROM_FILE_NOTE = "This convergence check came with a project file. Run it again to confirm it.";
+export const CHECK_FROM_FILE_NOTE = "This mesh check came with a project file. Run it again to confirm it.";
 
 /**
  * The newest ladder that solved the setup the case has now, or else its newest
@@ -321,11 +321,11 @@ type ConvergenceMetrics = Pick<MeshConvergenceRung, "rawElementPeakVonMises" | "
 function convergenceMetrics(result: ConvergenceSolveResult, probe: ConvergenceProbe | undefined): ConvergenceMetrics {
   const variant = result.variants?.[0];
   const summary = variant?.summary ?? result.summary;
-  if (!isStructuralResultSummary(summary)) throw new Error("Convergence solve returned no structural summary.");
+  if (!isStructuralResultSummary(summary)) throw new Error("The run gave no stress results.");
   // The same peaks the result panel and report print, so a ladder always answers
   // the question of whether those numbers can be trusted.
   if (!finiteNonnegative(summary.maxDisplacement) || !finiteNonnegative(summary.maxStress)) {
-    throw new Error("Convergence solve returned no finite peak displacement or stress.");
+    throw new Error("The run gave no usable movement or stress.");
   }
   return { ...peakMetrics(summary), ...(probe ? probeMetrics(result, variant?.fields ?? result.fields, summary, probe) : {}) };
 }
@@ -364,12 +364,12 @@ function probeMetrics(
   const surfaceMesh = solverSurfaceMesh(result.surfaceMesh);
   const units = result.artifacts?.rawUnits;
   if (!surfaceMesh || (units !== "m-N-s-Pa" && units !== "mm-N-s-MPa")) {
-    return { probeSkipReason: "The solve did not state its surface mesh and length unit, so the probe could not be placed." };
+    return { probeSkipReason: "The run did not store its surface and length unit, so the tracked point could not be read." };
   }
   const mapped = nearestSurfacePoint(probe.point, surfaceMesh, solverUnitsToMm(units));
-  if (!mapped) return { probeSkipReason: "The solver surface has no valid triangles to place the probe on." };
+  if (!mapped) return { probeSkipReason: "The surface of the mesh is not usable, so the tracked point could not be read." };
   if (mapped.distanceMm > mapped.toleranceMm) {
-    return { probeSkipReason: `The probe is ${mapped.distanceMm.toFixed(2)} mm from the surface of the part. Place it within ${mapped.toleranceMm.toFixed(2)} mm.` };
+    return { probeSkipReason: `The tracked point is ${mapped.distanceMm.toFixed(2)} mm from the surface of the part. Place it within ${mapped.toleranceMm.toFixed(2)} mm.` };
   }
   const displacement = fields.find((field) => field.type === "displacement"
     && field.location === "node"
@@ -377,7 +377,7 @@ function probeMetrics(
     && field.vectors?.length === surfaceMesh.nodes.length);
   const vector = displacement?.vectors ? barycentricVector(displacement.vectors, mapped.triangle, mapped.barycentric) : undefined;
   if (!vector || displacement?.units !== summary.maxDisplacementUnits) {
-    return { probeSkipReason: "The solve returned no displacement vectors on the solver surface." };
+    return { probeSkipReason: "The run gave no movement on the surface, so the tracked point could not be read." };
   }
   return { probeDisplacement: Math.hypot(vector[0], vector[1], vector[2]) };
 }

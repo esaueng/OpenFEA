@@ -215,7 +215,7 @@ describe("RightPanel advanced loads", () => {
     const html = formOf({ id: "load-1", type: "remote_force", selectionRef: "selection-top", parameters: { units: "N", direction: [0, 0, -1], remotePoint: [1, 2, 3] }, status: "complete" });
 
     expect(html).toContain("Point where the force acts");
-    expect(html).toContain("not a rigid link (MPC)");
+    expect(html).toContain("Nothing rigid connects the two.");
     const offered = renderPanel("loads", { study: advancedStudy });
     expect(offered).toContain("Surface traction");
     expect(offered).toContain("Body force");
@@ -322,7 +322,7 @@ describe("RightPanel payload mass controls", () => {
   test("leads a form with its name and one sentence on what the type does", () => {
     const html = formOf(force);
     expect(html).toContain('<h2 tabindex="-1"><span class="load-mark">L1</span> Force</h2>');
-    expect(html).toContain("A total force spread over the face by area.");
+    expect(html).toContain("A total force, spread evenly over the face.");
     expect(html.indexOf("A total force spread")).toBeLessThan(html.indexOf(">Force<span"));
     expect(formOf({ ...force, type: "pressure" })).toContain("Force per area on the face");
     expect(renderPanel("supports", { study: { ...study, constraints: [{ id: "fs-1", type: "fixed", selectionRef: "selection-top", parameters: {}, status: "complete" }] }, openEntry: { kind: "support", id: "fs-1" } })).toContain("Holds the face still in the chosen directions");
@@ -361,12 +361,10 @@ describe("RightPanel payload mass controls", () => {
     expect(coreHtml).not.toContain("Core solver version");
     expect(coreHtml).not.toContain("Core model schema version");
     expect(coreHtml).toContain("Mesh source");
-    expect(coreHtml).toContain("Actual volume mesh");
+    expect(coreHtml).toContain("Mesh of the part");
     expect(coreHtml).toContain("Solver method");
     expect(coreHtml).toContain("<strong>Linear static</strong>");
     expect(coreHtml).not.toContain("sparse_static");
-    expect(coreHtml).toContain("Runner");
-    expect(coreHtml).toContain("cloud container");
     expect(coreHtml).not.toContain("Local fallback");
   });
 
@@ -385,7 +383,7 @@ describe("RightPanel payload mass controls", () => {
       }
     });
 
-    expect(html).toContain("Local (in-browser)");
+    expect(html).toContain("Solved in this browser");
     expect(html).not.toContain("OpenFEA Core Local (in-browser)");
   });
 
@@ -434,7 +432,7 @@ describe("RightPanel payload mass controls", () => {
     });
 
     expect(html).toContain("Legacy backend result");
-    expect(html).toContain("This result is historical and read-only. Re-run locally in this browser for current production results.");
+    expect(html).toContain("This is an old result, which can only be looked at. Run the study again to get a current one.");
   });
 
   test("says why a preview is not bent, and blocks reverse-check capacity for complex geometry", () => {
@@ -756,7 +754,7 @@ describe("RightPanel payload mass controls", () => {
     expect(dynamicHtml).toContain("Quasi-static ramp");
     expect(dynamicHtml).toContain("Half-sine pulse");
     expect(dynamicHtml).toContain("The load grows evenly from zero and reaches its full value at the end time.");
-    expect(dynamicHtml).toContain("<span>Stored frames</span><strong>21, every 0.005 s</strong>");
+    expect(dynamicHtml).toContain("<span>Saved moments</span><strong>21, every 0.005 s</strong>");
     expect(dynamicHtml).toContain("<span>Time steps</span><strong>20</strong>");
     expect(renderPanel("run")).not.toContain("Start time");
   });
@@ -1017,7 +1015,7 @@ describe("RightPanel payload mass controls", () => {
       }
     };
 
-    expect(renderPanel("run", { study: dynamicStudy })).toContain("Many frames can make results slow to load and play.");
+    expect(renderPanel("run", { study: dynamicStudy })).toContain("Many moments can make results slow to load and play.");
   });
 
   test("estimates dynamic frames from output interval rather than integration time step", () => {
@@ -1036,7 +1034,7 @@ describe("RightPanel payload mass controls", () => {
       }
     };
 
-    expect(renderPanel("run", { study: dynamicStudy })).toContain("<span>Stored frames</span><strong>101, every 0.005 s</strong>");
+    expect(renderPanel("run", { study: dynamicStudy })).toContain("<span>Saved moments</span><strong>101, every 0.005 s</strong>");
   });
 
   test("stores a frame at every step when the output interval asks for it", () => {
@@ -1048,10 +1046,10 @@ describe("RightPanel payload mass controls", () => {
         solverSettings: { startTime: 0, endTime, timeStep, outputInterval, dampingRatio: 0.02, integrationMethod: "newmark_average_acceleration", loadProfile: "ramp" }
       }
     });
-    expect(at(0.1, 0.001, 0.001)).toContain("<span>Stored frames</span><strong>101, every 0.001 s</strong>");
-    expect(at(0.002, 0.00001, 0.00002)).toContain("<span>Stored frames</span><strong>101, every 0.00002 s</strong>");
+    expect(at(0.1, 0.001, 0.001)).toContain("<span>Saved moments</span><strong>101, every 0.001 s</strong>");
+    expect(at(0.002, 0.00001, 0.00002)).toContain("<span>Saved moments</span><strong>101, every 0.00002 s</strong>");
     // Never more often than the solver steps.
-    expect(at(0.1, 0.005, 0.001)).toContain("<span>Stored frames</span><strong>21, every 0.005 s</strong>");
+    expect(at(0.1, 0.005, 0.001)).toContain("<span>Saved moments</span><strong>21, every 0.005 s</strong>");
   });
 
   test("says when the largest displacement of a load over time occurs", () => {
@@ -1140,14 +1138,14 @@ describe("RightPanel payload mass controls", () => {
       }
     });
 
-    expect(xHtml).toContain('<span>Governing load path</span><strong>X axis</strong>');
+    expect(xHtml).toContain('<span>Direction of the load</span><strong>X axis</strong>');
     expect(xHtml).toContain('<span>Layer response</span><strong>Across layers · weakest</strong>');
     expect(xHtml).toContain('<span>Effective modulus</span><strong>743.4 MPa</strong>');
     expect(xHtml).toContain('<span>Effective yield</span><strong>8.316 MPa</strong>');
     expect(yHtml).toContain('<span>Layer response</span><strong>Within layers</strong>');
     expect(yHtml).toContain('<span>Effective modulus</span><strong>1,029.3 MPa</strong>');
     expect(yHtml).toContain('<span>Effective yield</span><strong>16.63 MPa</strong>');
-    expect(rotatedYHtml).toContain('<span>Governing load path</span><strong>Y axis</strong>');
+    expect(rotatedYHtml).toContain('<span>Direction of the load</span><strong>Y axis</strong>');
     expect(rotatedYHtml).toContain('<span>Layer response</span><strong>Across layers · weakest</strong>');
   });
 
@@ -1179,7 +1177,7 @@ describe("RightPanel payload mass controls", () => {
     expect(html).toContain("Infill density");
     expect(html).toContain("Wall count");
     expect(html).toContain("Build direction");
-    expect(html).toContain("Simulation properties");
+    expect(html).toContain("Material as calculated");
     expect(html).toContain("Effective modulus");
     expect(html).toContain("Effective density");
     expect(html).toContain("Effective yield");
@@ -1280,10 +1278,10 @@ describe("RightPanel payload mass controls", () => {
   test("lists all that is missing before a run, each with the click that closes it", () => {
     const gaps = [
       { id: "support", missing: "support" as const, task: "Hold the part", question: "", detail: "Where it is bolted.", step: "supports" as const },
-      { id: "check:l", task: "Check L1", question: "", detail: "L1 needs a positive finite magnitude.", step: "loads" as const, entry: { kind: "load" as const, id: "l" } }
+      { id: "check:l", task: "Check L1", question: "", detail: "L1 needs a size above zero.", step: "loads" as const, entry: { kind: "load" as const, id: "l" } }
     ];
     const html = renderPanel("results", { resultSummary: null, gaps, study: { ...study, loads: [{ id: "l", type: "force", selectionRef: "selection-top", parameters: {}, status: "complete" }] }, setup: { isChecking: false, findings: { isHeld: false, movement: null, totalForce: 1500 } } });
-    expect(html).toMatch(/<button[^>]*>.*?Hold the part<.*?<button[^>]*>.*?Check L1<small>L1 needs a positive finite magnitude\.<\/small>/);
+    expect(html).toMatch(/<button[^>]*>.*?Hold the part<.*?<button[^>]*>.*?Check L1<small>L1 needs a size above zero\.<\/small>/);
     expect(html.slice(html.indexOf("What the run uses</h3>"))).toContain("1,500 N");
   });
 
@@ -1817,7 +1815,7 @@ describe("run readiness, tier labels and result capture locks", () => {
     const thermal = renderPanel("results", {
       study: { ...study, type: "steady_state_thermal" },
       onGenerateReport: vi.fn(),
-      reportError: "Could not generate the simulation report.",
+      reportError: "The report could not be made.",
       pngExportError: "PNG failed.",
       htmlExportError: "HTML failed.",
       resultSummary: {
@@ -1825,7 +1823,7 @@ describe("run readiness, tier labels and result capture locks", () => {
         appliedHeat: 1, generatedHeat: 0, reactionHeat: -1, heatRateUnits: "W", energyBalanceRelativeError: 0
       } as ResultSummary
     });
-    expect(thermal).toMatch(/role="alert">[\s\S]*?Could not generate the simulation report\.<\/span><\/p>/);
+    expect(thermal).toMatch(/role="alert">[\s\S]*?The report could not be made\.<\/span><\/p>/);
     expect(thermal).toMatch(/role="alert">[\s\S]*?PNG failed\.<\/span><\/p>/);
     expect(thermal).toMatch(/role="alert">[\s\S]*?HTML failed\.<\/span><\/p>/);
   });

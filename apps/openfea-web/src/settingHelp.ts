@@ -36,15 +36,15 @@ export interface SettingHelp {
 export const SETTING_HELP: Record<SettingHelpId, SettingHelp> = {
   modalMassParticipation: {
     title: "Effective mass",
-    body: "How much of the mass that is free to move each shape shifts along X, Y and Z, and all listed shapes together. A shape with a large share along an axis responds strongly when the part is shaken along it. It is a common check that the shapes together reach about 80 to 90% along each axis that matters. Mass at the supports never moves and is not counted. The shares use the mass of the frequency solve, and the linear Tet4 model where a large quadratic mesh was simplified for it."
+    body: "How much of the mass that is free to move each shape shifts along X, Y and Z, and all listed shapes together. A shape with a large share along an axis responds strongly when the part is shaken along it. It is a common check that the shapes together reach about 80 to 90% along each axis that matters. Mass at the supports never moves and is not counted. The shares belong to the mesh that the frequencies were solved on, which has linear elements where a large quadratic mesh was simplified."
   },
   pinnedProbes: {
-    title: "Pinned probes",
-    body: "Keeps the reading at a spot of the result; up to 20 pins. With a mouse, press the spot. With a finger, tap it and choose Read the value here. Each pin re-reads whatever the panel is currently showing, so switching result mode, stress component, or frame updates every pinned number. Of a load over time each pin has a column in the table, with its reading at every saved moment. Readings are interpolated between the nearest solved values rather than copied from a single node. Stress is averaged over the elements around the spot, so it can read below the highest element value. You cannot place a pin while playback is running, and pins are cleared when the run, model, mesh, or variant changes."
+    title: "Pinned points",
+    body: "Keeps the reading at a spot of the result; up to 20 pins. With a mouse, press the spot. With a finger, tap it and choose Read the value here. Each pin reads what the part shows now, so another result, another stress or another moment changes every pinned number. Of a load over time each pin has a column in the table, with its reading at every saved moment. Readings are interpolated between the nearest solved values rather than copied from a single node. Stress is averaged over the elements around the spot, so it can read below the highest element value. You cannot place a pin while playback is running, and pins go when the run, the part, the mesh or the load case changes."
   },
   simulationProperties: {
-    title: "Simulation properties",
-    body: "The as-analyzed values the solver will use, after the manufacturing process is applied to the base material. Machined, moulded, SLA and MJF parts pass through unchanged, so nothing is listed for those. FDM is the only process that lowers stiffness, density and yield together: infill and wall count set the effective density and fill factors, while the build direction relative to the governing load path decides whether layers are loaded across (weakest) or within. SLS and metal additive lower yield strength only. Poisson ratio is taken from the base material and is never modified by the process."
+    title: "Material as calculated",
+    body: "The values the run uses, after the manufacturing process is applied to the base material. Machined, moulded, SLA and MJF parts pass through unchanged, so nothing is listed for those. FDM is the only process that lowers stiffness, density and yield together: infill and wall count set the effective density and fill factors, while the build direction, compared with the direction of the load, decides whether layers are loaded across (weakest) or within. SLS and metal additive lower yield strength only. Poisson ratio is taken from the base material and is never modified by the process."
   },
   modeCount: {
     title: "Number of shapes",
@@ -55,7 +55,7 @@ export const SETTING_HELP: Record<SettingHelpId, SettingHelp> = {
     body: "The lowest and highest frequency at which the loads repeat. Choose the range your machine or surroundings can produce: an unbalanced motor at 3000 revolutions per minute shakes at 50 Hz. The solver also uses natural frequencies up to twice the highest one, because shapes just above the range still add to the movement inside it. Starting at 0 Hz includes the response to a steady load."
   },
   sweepPoints: {
-    title: "Points in the sweep",
+    title: "Points in the range",
     body: "How many evenly spaced frequencies are calculated between the lowest and the highest. More points draw a smoother curve and take a little longer. Points are always added at the natural frequencies and next to them, so a narrow peak is not missed even with few points."
   },
   dampingRatio: {
@@ -88,7 +88,7 @@ export const SETTING_HELP: Record<SettingHelpId, SettingHelp> = {
   },
   materialLibrary: {
     title: "Base material",
-    body: "Selects the material family and its nominal solid properties. Manufacturing effects are applied separately after you choose a compatible process."
+    body: "The material and its values as a solid block. What the manufacturing process changes comes on top, once you choose one."
   },
   bodyMaterials: {
     title: "Bodies",
@@ -96,23 +96,23 @@ export const SETTING_HELP: Record<SettingHelpId, SettingHelp> = {
   },
   manufacturingProcess: {
     title: "Manufacturing process",
-    body: "Shows only processes with a validated profile for the selected material. The process controls whether solid properties or process-adjusted properties are used."
+    body: "Shows only the processes that this material has tested values for. The process decides whether the values of a solid block are used, or adjusted ones."
   },
   printSettings: {
     title: "Process settings",
-    body: "Adjusts only the settings relevant to the selected additive process. FDM uses infill, walls, and build direction to estimate density, stiffness, and load-path strength."
+    body: "The settings of the printing process you chose. For FDM, infill, walls and build direction give the density, the stiffness and the strength."
   },
   infillDensity: {
     title: "Infill density",
-    body: "Represents how full the interior is. Lower infill reduces effective density, stiffness, and strength, so the part bends more and fails sooner."
+    body: "How full the inside is. Less infill makes the part lighter, softer and weaker, so it bends more and gives way sooner."
   },
   wallCount: {
     title: "Wall count",
-    body: "Represents the number of solid outer perimeters. More walls improve shell stiffness and strength before the sparse infill starts carrying load."
+    body: "The number of solid outer walls. More walls make the part stiffer and stronger, because they carry the load before the infill does."
   },
   layerDirection: {
     title: "Layer direction",
-    body: "Choose which model axis points away from the build plate while printing. When the governing load path crosses that build axis, the part is weaker across layer lines, so the simulation reduces interlayer stiffness and strength."
+    body: "The axis of the part that points away from the build plate while printing. A load along that axis pulls the layers apart, where the part is weaker, so the run uses less stiffness and strength."
   },
   meshQuality: {
     title: "Mesh quality",
@@ -120,11 +120,11 @@ export const SETTING_HELP: Record<SettingHelpId, SettingHelp> = {
   },
   dynamicStartTime: {
     title: "Start time",
-    body: "Sets when the load over time begins. It is usually zero unless you need the result timeline to start at a later physical time."
+    body: "When the study begins. It is usually zero."
   },
   dynamicEndTime: {
     title: "End time",
-    body: "Sets how much time the study covers. A longer duration captures more of the response but requires more solver steps."
+    body: "How much time the study covers. A longer time shows more of the vibration, but takes more time steps."
   },
   dynamicTimeStep: {
     title: "Time step",
@@ -132,11 +132,11 @@ export const SETTING_HELP: Record<SettingHelpId, SettingHelp> = {
   },
   dynamicOutputInterval: {
     title: "Output interval",
-    body: "Sets how often a result frame is saved. Smaller intervals create smoother playback and more frames, which use more memory. The moments of largest deformation are saved as well, so peaks are not lost between frames."
+    body: "How often a moment is saved. More moments play more smoothly, but use more memory. The moments of largest deformation are saved as well, so no peak is lost between two of them."
   },
   dynamicLoadProfile: {
     title: "Load profile",
-    body: "Controls how the applied load changes over the simulated time, such as arriving gradually, immediately, slowly, or as one pulse."
+    body: "How the load changes over the time of the study: it can grow evenly, act at once, grow smoothly, or come as one pulse."
   },
   runHistory: {
     title: "Runs",

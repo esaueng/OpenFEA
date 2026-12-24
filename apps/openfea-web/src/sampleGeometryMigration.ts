@@ -6,7 +6,7 @@ import { isManagedNamedSelection } from "./namedSelections";
 import { selectionPatchForFace } from "./state/studyEdit";
 
 export const BEAM_LOAD_AREA_NOTE =
-  "Note: this Beam Demo project spread the weight of its payload over the whole beam. The weight now rests only under the payload, which bends the beam further: run its studies again.";
+  "Note: this sample beam had the weight of its payload spread over the whole beam. The weight now rests only under the payload, which bends the beam further: run its studies again.";
 
 export interface SampleGeometryRefresh {
   project: Project;

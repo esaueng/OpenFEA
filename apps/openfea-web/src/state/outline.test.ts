@@ -95,7 +95,7 @@ describe("the outline", () => {
     const { row, edit, study, rows } = await outlined();
     edit(({ loads }) => ({ loads: [...loads, { ...loads[0]!, id: "bad", parameters: { ...loads[0]!.parameters, value: -1 } }] }));
     expect(row("load:bad")).toMatchObject({ status: "problem" });
-    expect(row("load:bad").note).toMatch(/positive/i);
+    expect(row("load:bad").note).toMatch(/size above zero/);
     expect(row(`load:${study().loads[0]!.id}`).status).toBe("none");
     expect(row("step:loads").status).toBe("problem");
     // It is in no load case either.
@@ -190,7 +190,7 @@ describe("what to do next", () => {
     expect(gaps()).toMatchObject([{ step: "supports", task: "Hold the part" }, { step: "loads" }]);
     // What is there but wrong says why.
     edit(() => ({ constraints, loads: loads.map((load) => ({ ...load, parameters: { ...load.parameters, value: -1 } })) }));
-    expect(gaps()).toMatchObject([{ step: "loads", task: "Check L1", detail: expect.stringContaining("positive finite magnitude") }]);
+    expect(gaps()).toMatchObject([{ step: "loads", task: "Check L1", detail: expect.stringContaining("size above zero") }]);
   });
 });
 

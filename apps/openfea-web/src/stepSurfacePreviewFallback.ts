@@ -62,7 +62,7 @@ export async function loadStepSurfacePreviewFallback(contentBase64: string): Pro
   const inFlight = pending.get(contentBase64);
   if (inFlight) return inFlight;
   if (typeof Worker === "undefined") {
-    throw new Error("Gmsh STEP preview fallback requires browser workers.");
+    throw new Error("This browser cannot show the part.");
   }
 
   const next = import("./workers/meshWorkerClient")
@@ -73,7 +73,7 @@ export async function loadStepSurfacePreviewFallback(contentBase64: string): Pro
         includeSurfacePreview: true
       });
       if (!result.surfacePreview?.meshes.length) {
-        throw new Error("Gmsh STEP inspection did not return a surface preview.");
+        throw new Error("The STEP file has no faces to show.");
       }
       return rememberStepSurfacePreview(contentBase64, result.inspection, result.surfacePreview);
     })
@@ -102,12 +102,12 @@ export function validateStepSurfacePreview(surfacePreview: StepSurfacePreview): 
     indices += mesh.indices.length;
     faces += mesh.faceRanges.length;
     if (positions > MAX_STEP_SURFACE_POSITION_COMPONENTS || indices > MAX_STEP_SURFACE_INDICES || faces > MAX_STEP_SURFACE_FACES) {
-      throw new Error("STEP surface preview exceeds browser geometry limits.");
+      throw new Error("The part has too many details to be shown.");
     }
     if (mesh.positions.length % 3 !== 0 || mesh.indices.length % 3 !== 0) throw new Error("STEP surface preview arrays are malformed.");
     const vertexCount = mesh.positions.length / 3;
     for (const index of mesh.indices) {
-      if (!Number.isInteger(index) || index < 0 || index >= vertexCount) throw new Error("STEP surface preview contains an invalid triangle index.");
+      if (!Number.isInteger(index) || index < 0 || index >= vertexCount) throw new Error("The part could not be shown, because its surface is damaged.");
     }
   }
 }

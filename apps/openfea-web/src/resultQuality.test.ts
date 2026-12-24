@@ -72,7 +72,7 @@ describe("result quality", () => {
     expect(line(withEquations({ residual: 1.17e-10, residualKind: "relative_residual" }), "residual")).toMatchObject({ status: "pass", value: "1.2e-10" });
     expect(line(withEquations({ residual: 3e-5, residualKind: "relative_residual" }), "residual").status).toBe("check");
     expect(line(withEquations({ residual: 3e-3, residualKind: "relative_residual" }), "residual").status).toBe("concern");
-    expect(line(withEquations({ residual: 1e-14, residualKind: "backward_error" }), "residual").label).toBe("Solver backward error");
+    expect(line(withEquations({ residual: 1e-14, residualKind: "backward_error" }), "residual").label).toBe("Error of the equations");
     expect(line(withEquations({ equilibriumError: 5e-3 }), "equilibrium")).toMatchObject({ status: "check", value: "0.5%" });
     expect(line(withEquations({ equilibriumError: 0.05 }), "equilibrium").status).toBe("concern");
     // Unmeasured is not a pass: the line is absent.

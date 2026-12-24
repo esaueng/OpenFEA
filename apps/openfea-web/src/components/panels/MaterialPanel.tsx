@@ -250,16 +250,16 @@ function SimulationProperties({ material, parameters, study, displayModel, unitS
   if (!altered) return null;
   return (
     <>
-      <SectionTitle helpId="simulationProperties">Simulation properties</SectionTitle>
-        {fdmFactors ? <Info label="Governing load path" value={fdmFactors.criticalAxis ? `${fdmFactors.criticalAxis.toUpperCase()} axis` : "Conservative"} /> : null}
+      <SectionTitle helpId="simulationProperties">Material as calculated</SectionTitle>
+        {fdmFactors ? <Info label="Direction of the load" value={fdmFactors.criticalAxis ? `${fdmFactors.criticalAxis.toUpperCase()} axis` : "Conservative"} /> : null}
         {fdmFactors ? <Info label="Layer response" value={fdmLayerResponseLabel(fdmFactors.loadPathRelation)} /> : null}
         <Info label="Effective modulus" value={formatMaterialStress(effective.youngsModulus, unitSystem)} />
         <Info label="Effective density" value={formatDensity(effective.density, "kg/m^3", unitSystem)} />
         <Info label="Effective yield" value={formatMaterialStress(effective.yieldStrength, unitSystem)} />
       <p className="muted">
         Homogenized (approximation). {fdmFactors
-          ? "Infill, walls and build direction are averaged into one uniform solid. Individual layers, infill cells and bond lines are not modelled."
-          : "The process adjustment is applied uniformly to the whole part. Local porosity, layers and surface effects are not modelled."}
+          ? "Infill, walls and build direction are averaged into one uniform solid. Individual layers, infill cells and bond lines are not calculated."
+          : "The process adjustment is applied uniformly to the whole part. Local porosity, layers and surface effects are not calculated."}
       </p>
     </>
   );

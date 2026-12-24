@@ -8,7 +8,7 @@ export interface RunFailure {
   isFreeToMove?: boolean;
 }
 
-const FREE_TO_MOVE = "Part of the model is free to move, so it has no steady position.";
+const FREE_TO_MOVE = "Something is free to move, so there is no steady position.";
 
 /** Says a failed run in terms of the study, and where to put it right, when the solver's code tells. */
 export function describeRunFailure(study: Pick<Study, "contacts">, message: string, code?: string): RunFailure {

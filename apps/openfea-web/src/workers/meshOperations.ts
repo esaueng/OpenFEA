@@ -27,7 +27,7 @@ export async function runMeshOperation(
     });
     // First-class wasm-session quality gate (A-M4): reject near-degenerate
     // meshes, record marginal quality onto artifact metadata.
-    intake.enforceWasmMeshQualityGate(artifact, meshed.qualityMinSICN, "In-browser meshing");
+    intake.enforceWasmMeshQualityGate(artifact, meshed.qualityMinSICN);
     const packed = packCoreVolumeMeshArtifact(artifact);
     const qualityMetrics = meshQualityMetricsForPacked(packed);
     return {
@@ -70,7 +70,7 @@ export async function runMeshOperation(
     units: request.payload.units ?? "mm",
     diagnostics: [`gmsh-wasm worker meshStepFile (algorithm3D=${meshed.algorithm3D})`]
   });
-  intake.enforceWasmMeshQualityGate(artifact, meshed.qualityMinSICN, "In-browser STEP meshing");
+  intake.enforceWasmMeshQualityGate(artifact, meshed.qualityMinSICN);
   // Facet -> B-rep face attribution (plan A-M3): stamp sourceFaceIds from the
   // STEP display tessellation BEFORE packing, so the ids ride along inside the
   // packed artifact's surface facets.

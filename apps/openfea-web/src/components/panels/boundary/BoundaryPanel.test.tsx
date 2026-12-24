@@ -192,14 +192,14 @@ describe("the list", () => {
     expect(typed).toContain("Top face · along (0.71, 0, -0.71)");
     expect(remote).toContain("via remote point");
     expect(fixed).toContain("Side face · in the fixed direction -Z");
-    expect(fixed).toMatch(/the solver applies it as a traction\. Choose a side/);
+    expect(fixed).toMatch(/the run applies it as a traction\. Choose a side/);
     expect(older).toContain("L4 · Pressure 1,000 kPa");
   });
 
   test("a support says what it holds, and that partly holding is new", () => {
     showPart(studyWith({ constraints: [support("FS 1", "fixed", { components: ["x", "z"] }), support("SYM 1", "symmetry", {}, "s-side")] }), { step: "supports" });
     expect(list()[0]).toContain("FS 1 · Fixed support (X, Z; Y free)");
-    expect(list()[1]).toContain("SYM 1 · Symmetry / roller (holds X, the face normal)");
+    expect(list()[1]).toContain("SYM 1 · Symmetry (holds X, at right angles to the face)");
     cleanup();
     showPart(studyWith({ constraints: [support("FS 1", "fixed")] }), { step: "supports" });
     expect(list()[0]).toContain("FS 1 · Fixed support (X, Y, Z)");
@@ -225,10 +225,10 @@ describe("the list", () => {
     cleanup();
     const displaced = studyWith({ constraints: [support("PD 1", "prescribed_displacement", { value: 2.54, units: "mm", component: "x" })] });
     showPart(displaced, { step: "supports", unitSystem: "US" });
-    expect(list()[0]).toContain("Prescribed displacement (0.1 in x)");
+    expect(list()[0]).toContain("Displacement (0.1 in x)");
     cleanup();
     showPart(displaced, { step: "supports" });
-    expect(list()[0]).toContain("Prescribed displacement (2.54 mm x)");
+    expect(list()[0]).toContain("Displacement (2.54 mm x)");
   });
 });
 

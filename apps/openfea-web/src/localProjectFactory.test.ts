@@ -188,13 +188,13 @@ describe("local project factory workflow", () => {
     // Honest, not silent: the raw payload carried the retired cloud pin, the
     // parsed study is normalized to auto/local, and the run log says why.
     expect(response.message).toContain("opened from local file.");
-    expect(response.message).toContain("retired OpenCAE Core Cloud backend");
-    expect(response.message).toContain("run locally in your browser");
+    expect(response.message).toContain("saved for the old OpenCAE cloud, which is switched off");
+    expect(response.message).toContain("solved in your browser now");
     expect(response.project.studies[0]?.solverSettings.backend).not.toBe("opencae_core_cloud");
 
     // Projects without the retired pin stay note-free.
     const clean = openLocalProjectPayload({ project: sample.project });
-    expect(clean.message).not.toContain("retired OpenCAE Core Cloud backend");
+    expect(clean.message).not.toContain("saved for the old OpenCAE cloud, which is switched off");
   });
 
   test("refreshes an outdated bracket descriptor and clears the stale mesh when opening a saved project", async () => {
