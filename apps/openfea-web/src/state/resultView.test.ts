@@ -66,7 +66,7 @@ describe("the load cases of a result", () => {
   test("of a part that yields have what decides in place of a factor against yield", () => {
     const judge = (answer: object, yields = true) => judgedCases(cases(), { kind: "no", checks: [], goals: [], figuresAreUnreal: false, ...answer } as unknown as AnalysisAnswer, yields);
     const solved = [{ variantId: "Wind", found: "3 mm", value: 3, state: "missed" }, { variantId: "Dead", found: "1 mm", value: 1, state: "met" }];
-    const byMovement = judge({ goals: [{ key: "maxDisplacementMm", decides: true, cases: solved }] });
+    const byMovement = judge({ goals: [{ key: "maxDisplacementMm", decides: true, place: { variantId: "Wind" }, cases: solved }] });
     expect(byMovement.map(({ safetyFactor, found, worst, missed }) => [safetyFactor, found, worst, missed])).toEqual([[undefined, "1 mm", false, false], [undefined, "3 mm", true, true], [undefined, undefined, false, false], [undefined, undefined, false, false]]);
     const gaveWay = judge({ figuresAreUnreal: true, limit: { place: { variantId: "Wind" } } });
     expect(gaveWay.map(({ safetyFactor, missed }) => [safetyFactor, missed])).toEqual([[undefined, false], [undefined, true], [undefined, false], [undefined, false]]);

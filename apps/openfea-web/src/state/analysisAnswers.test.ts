@@ -1,6 +1,6 @@
 import { structuredBlockGrid } from "@openfea/core-adapter";
 import { STUDY_TYPES } from "@openfea/study-core";
-import type { ResultField, RunVariantResult, Study, StudyGoal } from "@openfea/schema";
+import type { ResultField, RunVariantResult, StructuralResultSummary, Study, StudyGoal } from "@openfea/schema";
 import { describe, expect, test } from "vitest";
 import { withRunRecord } from "../runHistory";
 import { analysisAnswerFor, type AnalysisAnswer } from "./analysisAnswers";
@@ -610,6 +610,77 @@ describe("what a run says of every step", () => {
     expect(labels(stopped(0.6))).toEqual(["Run in 40 load steps"]);
     expect(labels(stopped(0.6, 40))).toEqual(["Go to Loads"]);
     expect(stopped(3)).toMatchObject({ kind: "undecided", line: expect.stringMatching(/^The part probably gives way there/), buttons: [{ label: "Go to Loads" }] });
+  });
+
+  describe("a run that stopped after it had passed its goal", () => {
+    type Steps = Array<[loadFraction: number, maxDisplacement: number, maxPlasticStrain: number]>;
+    const GROWS: Steps = [[0.25, 0.5, 0], [0.5, 1, 0.002], [0.875, 2.4, 0.02]];
+    const stopped = (goal: StudyGoal, { steps = GROWS, region = "rest", study, more }: { steps?: Steps; region?: "corner" | "rest"; study?: (study: Study) => Study; more?: (summary: Changeable) => void } = {}) => askRun({
+      run: "yieldFine", goal, study,
+      change: (summary) => {
+        const [loadFraction, maxDisplacement, strain] = steps.at(-1)!;
+        summary.maxDisplacement = maxDisplacement;
+        summary.nonlinear.loadFraction = loadFraction;
+        summary.nonlinear.plasticity.maxPlasticStrain = strain;
+        strainAt(region, steps.map(([share, moved, strained]) => ({ loadFraction: share, maxDisplacement: moved, maxPlasticStrain: strained })), region === "rest" ? strain : 0.001)(summary);
+        more?.(summary);
+      }
+    });
+    const undecided = { kind: "undecided", sentence: "Solved up to 87.5% of the load only.", goals: [{ found: "Not judged", state: "open", decides: false }] };
+
+    test("misses a movement that only grows with the load", () => {
+      expect(stopped({ maxDisplacementMm: 1.5 })).toMatchObject({
+        kind: "no", figuresAreUnreal: true,
+        sentence: "Moves 2.4 mm at 87.5% of the load already, asked at most 1.5 mm.",
+        line: "It passes 1.5 mm between 50% and 87.5% of the load.",
+        goals: [{ found: "2.4 mm", state: "missed", decides: true, loadFraction: 0.875 }]
+      });
+    });
+
+    test("misses a permanent strain of the rest of the part, which never goes back", () => {
+      expect(stopped({ maxPlasticStrain: 0.01 })).toMatchObject({
+        kind: "no",
+        sentence: "Has 2% permanent strain at 87.5% of the load already, asked at most 1%.",
+        line: "It passes 1% between 50% and 87.5% of the load."
+      });
+    });
+
+    test("says nothing of a goal that it still meets", () => {
+      expect(stopped({ maxDisplacementMm: 5 })).toMatchObject(undecided);
+      expect(stopped({ maxDisplacementMm: 1.5, maxPlasticStrain: 0.05 }).goals).toMatchObject([{ key: "maxDisplacementMm", state: "missed" }, { key: "maxPlasticStrain", found: "Not judged", state: "open" }]);
+    });
+
+    test.each<[string, Parameters<typeof stopped>[0], Parameters<typeof stopped>[1]]>([
+      ["a miss that a finer mesh could turn", { maxDisplacementMm: 2.39 }, {}],
+      ["a movement that slowed down", { maxDisplacementMm: 1.5 }, { steps: [[0.25, 1, 0], [0.5, 1.9, 0.002], [0.875, 2.4, 0.02]] }],
+      ["one step, which has no direction", { maxDisplacementMm: 1.5 }, { steps: GROWS.slice(-1) }],
+      ["a support that moves the part", { maxDisplacementMm: 1.5 }, { study: (study) => ({ ...study, constraints: [...study.constraints, { ...study.constraints[0]!, id: "moved", type: "prescribed_displacement", parameters: { component: "z", value: 1 } }] }) as Study }],
+      ["a temperature, which can pull the part back", { maxDisplacementMm: 1.5 }, { study: (study) => ({ ...study, loads: [...study.loads, { ...study.loads[0]!, id: "warm", type: "temperature", parameters: { value: 80, units: "degC" } }] }) as Study }],
+      ["a strain at the corner alone", { maxPlasticStrain: 0.01 }, { region: "corner" }]
+    ])("stays undecided for %s", (_name, goal, how) => {
+      expect(stopped(goal, how)).toMatchObject(undecided);
+    });
+
+    test("stays undecided where the solve itself failed", () => {
+      expect(stopped({ maxDisplacementMm: 1.5 }, { more: (summary) => { summary.solveRecord.equations.equilibriumError = 0.4; } })).toMatchObject({ kind: "undecided", goals: [{ found: "Not judged" }] });
+    });
+
+    test("speaks for the study where one of two load cases has passed the goal", () => {
+      const summary = (loadFraction: number, maxDisplacement: number, steps: Steps) => {
+        const own = summaryOf("yieldFine") as Changeable;
+        own.maxDisplacement = maxDisplacement;
+        own.nonlinear.loadFraction = loadFraction;
+        own.nonlinear.loadStepHistory = steps.map(([share, moved, strain]) => ({ loadFraction: share, maxDisplacement: moved, maxPlasticStrain: strain }));
+        return own as unknown as StructuralResultSummary;
+      };
+      const asked = (light: number) => {
+        const variants = [["light", summary(1, light, [[0.5, light / 2, 0], [1, light, 0.002]])], ["heavy", summary(0.5, 0.5, GROWS.slice(0, 2))]] as const;
+        const listed = variants.map(([id, own]) => ({ id, name: id === "light" ? "Light" : "Heavy", kind: "case" as const, summary: own, fields: [] }));
+        return askRun({ run: "yieldFine", goal: { maxDisplacementMm: 1.5 }, result: { variants: listed, variantRefs: listed.map(({ id, name, kind }) => ({ id, name, kind })), activeVariantId: "light", summary: listed[0]!.summary } });
+      };
+      expect(asked(1.1)).toMatchObject({ kind: "undecided", sentence: "Solved up to 50% of the load only for Heavy." });
+      expect(asked(3)).toMatchObject({ kind: "no", sentence: expect.stringContaining("for Light and moves 3 mm, asked at most 1.5 mm."), goals: [{ place: { variantId: "light" }, decides: true }] });
+    });
   });
 
   const upTo80 = history.slice(0, 4);

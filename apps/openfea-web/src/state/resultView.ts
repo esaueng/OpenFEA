@@ -128,8 +128,9 @@ export function resultCases({ variants, variantRefs }: Pick<ResultData, "variant
  */
 export function judgedCases(cases: readonly ResultCase[], { kind, checks, goals, limit, figuresAreUnreal }: AnalysisAnswer, yields: boolean): ResultCase[] {
   const missed = new Set(goals.flatMap(({ cases: solved }) => solved.filter(({ state }) => state === "missed").map(({ variantId }) => variantId)));
-  if (kind === "no" && limit?.place.variantId) missed.add(limit.place.variantId);
   const deciding = goals.find(({ decides }) => decides);
+  const failing = kind === "no" ? (limit ?? deciding)?.place.variantId : undefined;
+  if (failing) missed.add(failing);
   const isEveryCaseKnown = checks.every(({ id }) => id !== "cases");
   return cases.map((item) => {
     const { id, name } = item;

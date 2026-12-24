@@ -186,7 +186,13 @@ function judge(definition: AnalysisDefinition, runs: readonly SolvedRun[], compa
   }).sort((left, right) => RANK[right.kind] - RANK[left.kind])[0];
   // Every case is asked, and the one that does worst answers.
   const figuresAreUnreal = stop?.isUnreal === true;
-  const inAllCases = figuresAreUnreal ? [] : keys.map((key) => {
+  // Of a run that stopped early nothing is known but the misses that more load cannot undo.
+  const missedAlready = (key: GoalKey) => (stop?.kind === "undecided" ? cases : [])
+    .filter(({ run }) => !definition.hardLimit?.(run) || definition.goals[key]!.staysMissed?.(run))
+    .map((solved) => judgeGoal(definition, key, solved, {}, true))
+    .filter(({ verdict }) => verdict === "no")
+    .sort((left, right) => right.value! - left.value!);
+  const inAllCases = figuresAreUnreal ? keys.map(missedAlready).filter(({ length }) => length > 0) : keys.map((key) => {
     const worst = worstRunFor(definition, key, runs);
     const worstFirst = [...cases].sort((left, right) => Number(right.run === worst) - Number(left.run === worst));
     return worstFirst.map((solved) => judgeGoal(definition, key, solved, compare(solved.run, solved.run === worst), solved.run === worst)).sort(byWeight);
@@ -195,12 +201,13 @@ function judge(definition: AnalysisDefinition, runs: readonly SolvedRun[], compa
   const [top] = [...goals].sort(byWeight);
   // What the numbers miss for certain is missed, whatever cannot be told about the limit.
   const stops = stop !== undefined && !(stop.kind === "undecided" && top?.verdict === "no");
+  const judged = inAllCases.map((solved): AnalysisGoal => {
+    const { run: _run, met: _met, spoken: _spoken, compared: _compared, otherMesh: _otherMesh, ...item } = solved[0]!;
+    return { ...item, decides: solved[0] === top && !stops, cases: casesOf(solved) };
+  });
   const result = {
     figuresAreUnreal,
-    goals: (figuresAreUnreal ? keys.map((key) => unjudged(definition, key, runs[0]!)) : inAllCases.map((solved): AnalysisGoal => {
-      const { run: _run, met: _met, spoken: _spoken, compared: _compared, otherMesh: _otherMesh, ...item } = solved[0]!;
-      return { ...item, decides: solved[0] === top && !stops, cases: casesOf(solved) };
-    })).map((item) => (stop?.fails && item.verdict !== "no" ? missedBy(stop.fails, stop.source, item) : item)),
+    goals: keys.map((asked) => judged.find(({ key }) => key === asked) ?? unjudged(definition, asked, runs[0]!)).map((item) => (stop?.fails && item.verdict !== "no" ? missedBy(stop.fails, stop.source, item) : item)),
     checks: [meshCheck(definition, runs[0]!, compare, goals, keys.length > 0 || figuresAreUnreal), ...mergedChecks(cases, figuresAreUnreal ? givesWay : cases, inAllCases.flatMap((solved) => solved.filter(({ verdict }) => verdict === solved[0]!.verdict)))]
   };
 

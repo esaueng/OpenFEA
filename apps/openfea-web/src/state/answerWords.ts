@@ -1,4 +1,4 @@
-import { AWAY_FROM_OPEN_PLACES } from "../resultAssessment";
+import { AWAY_FROM_OPEN_PLACES, formatLoadReached } from "../resultAssessment";
 import { capitalize } from "../textCase";
 import { formatResultMetric } from "../unitDisplay";
 import type { AnalysisGoal } from "./analysisAnswers";
@@ -39,9 +39,10 @@ export function goalLinesOf(answer: StudyAnswer): GoalLine[] {
   }));
 }
 
-function momentText({ timeSeconds, frequencyHz, shape }: AnalysisGoal): string {
+function momentText({ timeSeconds, frequencyHz, shape, loadFraction }: AnalysisGoal): string {
   if (timeSeconds !== undefined) return `at ${formatResultMetric(timeSeconds, "s")}`;
   if (frequencyHz !== undefined) return `at ${formatResultMetric(frequencyHz, "Hz")}`;
+  if (loadFraction !== undefined) return `at ${formatLoadReached(loadFraction)} of the load`;
   return shape === undefined ? "" : `shape ${shape}`;
 }
 

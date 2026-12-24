@@ -681,6 +681,10 @@ answered from their own checks:
 - **A run that stops** before the full load with less strain than that is
   **Undecided**, without figures. The strip says whether the last steps look
   like a part that gives way, and offers more load steps once.
+  It is a **No** where it had passed a goal already and more load cannot undo
+  that: a permanent strain away from corners and held edges, or a movement that
+  grew with every load step at least as fast as the load. With a temperature
+  or a support that moves the part, only the strain counts that way.
 - **Heat** results saved before the heat through the air was kept stay
   **Probably** at best where that heat counts. Run them again.
 - **Heat** that would melt every plastic, or every metal, of the

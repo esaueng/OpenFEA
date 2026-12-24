@@ -1,7 +1,7 @@
 import { MAX_MODE_COUNT, isBucklingResultSummary, isModalResultSummary, isStructuralResultSummary, isThermalResultSummary } from "@openfea/schema";
 import type { BucklingResultSummary, DisplayModel, Material, MeshQuality, ModalResultSummary, ResultSummary, RunHistoryRecord, StressRegion, StructuralResultSummary, Study, StudyGoal, ThermalResultSummary } from "@openfea/schema";
 import { BROWSER_SOLVE_LIMITS, shortestOutputInterval, transientFrameBudget } from "@openfea/solve-pipeline/limits";
-import { DEFAULT_LOAD_STEPS, STUDY_TYPES, STUDY_TYPE_LABELS, type SolverSettingKey } from "@openfea/study-core";
+import { DEFAULT_LOAD_STEPS, STUDY_TYPES, STUDY_TYPE_LABELS, drivenByImposedMotion, type SolverSettingKey } from "@openfea/study-core";
 import { displayUnit, toDisplayUnit } from "@openfea/units";
 import { CONVERGED_WITHIN, formatPercent } from "../meshConvergenceAnalysis";
 import { LARGEST_FOLLOWED_STRAIN, formatLoadReached, formatPlasticStrain as percent, givesWayAt, givesWayWhere, runsAway } from "../resultAssessment";
@@ -141,6 +141,8 @@ export interface GoalMoment {
   frequencyHz?: number;
   /** Counted from 1. */
   shape?: number;
+  /** Of a run that stopped early: the share of the load. */
+  loadFraction?: number;
 }
 
 /** One thing an analysis can be asked. Values are in the units of the stored goal. */
@@ -156,6 +158,8 @@ interface GoalDefinition<Summary extends ResultSummary> {
   scale?(run: SolvedRun<Summary>): number;
   /** No mesh settles it, so the checks speak instead of the meshes. */
   isUnsettled?(run: SolvedRun<Summary>): boolean;
+  /** Whether what a run that stopped early misses is missed under the whole load too. */
+  staysMissed?(run: SolvedRun<Summary>): boolean;
   /** Follows from what was typed in, so no mesh changes it. */
   isExact?(run: SolvedRun<Summary>): boolean;
   /** Stands for the value where the run has none that means anything. */
@@ -1052,6 +1056,17 @@ function nearYield(run: SolvedRun<StructuralResultSummary>): string | null {
     : "Nothing yields on this mesh, but one place is close to it, and where that is is not known. At a sharp corner or the edge of a support the stress grows with every finer mesh.";
 }
 
+/** Forces that grow in proportion go on moving a part that moved further for its load with every step. */
+function keepsMoving({ summary, study }: SolvedRun<StructuralResultSummary>): boolean {
+  const steps = summary.nonlinear!.loadStepHistory ?? [];
+  const perLoad = steps.map(({ maxDisplacement, loadFraction }) => maxDisplacement / loadFraction);
+  return steps.length > 1 && !drivenByImposedMotion(study) && study.loads.every(({ type }) => type !== "temperature")
+    && perLoad.every((value, index) => index === 0 || value >= perLoad[index - 1]! * (1 - 1e-3));
+}
+
+/** Of a run that stopped early, the share of the load its values are from. */
+const stoppedAt = ({ summary }: SolvedRun<StructuralResultSummary>) => (summary.nonlinear!.loadFraction < 1 ? { loadFraction: summary.nonlinear!.loadFraction } : {});
+
 const yielding: AnalysisDefinition<StructuralResultSummary> = {
   // While nothing yields, the run is the elastic one, whose strength `answerFor` judges with all its open places.
   reads: (summary, study) => {
@@ -1059,17 +1074,29 @@ const yielding: AnalysisDefinition<StructuralResultSummary> = {
     return plasticity !== undefined && (plasticity.yieldedElements > 0 || loadFraction < 1 || (study.type === "static_stress" && study.goal?.maxPlasticStrain !== undefined));
   },
   goals: {
-    maxDisplacementMm: movementGoal(({ found, asked }, { caseName }) => `Carries the whole load${forCase(caseName)} and moves ${found}, asked at most ${asked}.`),
+    maxDisplacementMm: {
+      ...movementGoal(({ found, asked }, { caseName, summary }) => {
+        const { loadFraction } = summary.nonlinear!;
+        return loadFraction < 1
+          ? `Moves ${found}${forCase(caseName)} at ${formatLoadReached(loadFraction)} of the load already, asked at most ${asked}.`
+          : `Carries the whole load${forCase(caseName)} and moves ${found}, asked at most ${asked}.`;
+      }, stoppedAt),
+      staysMissed: keepsMoving
+    },
     maxPlasticStrain: {
       tolerance: CONVERGED_WITHIN.peak_stress,
       values: (run) => [judgedStrain(run).value],
       recorded: (record, run) => figureOf(record, judgedStrain(run).isRest ? "rest_plastic_strain" : "plastic_strain"),
       place: (run) => judgedStrain(run).place,
       isUnsettled: (run) => plasticityOf(run).yields && judgedStrain(run).place.region !== "rest",
+      // Permanent strain adds up and never goes back. What a corner reads belongs to the mesh.
+      staysMissed: (run) => judgedStrain(run).place.region === "rest",
+      moment: stoppedAt,
       text: percent,
       say: ({ found, asked }, run) => {
-        const { isStretched, strain: { at, isRest } } = plasticityOf(run);
+        const { isStretched, loadFraction, strain: { at, isRest } } = plasticityOf(run);
         const away = isRest ? awayText(at) : "";
+        if (loadFraction < 1) return `Has ${found} permanent strain${away}${forCase(run.caseName)} at ${formatLoadReached(loadFraction)} of the load already, asked at most ${asked}.`;
         return isStretched
           ? `Permanent strain ${found}${away}${forCase(run.caseName)}, asked at most ${asked}.`
           : `Carries the whole load${forCase(run.caseName)}, with ${found} permanent strain${away}, asked at most ${asked}.`;
