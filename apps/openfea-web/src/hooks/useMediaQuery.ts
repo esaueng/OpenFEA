@@ -6,8 +6,8 @@ export const COARSE_POINTER_QUERY = "(pointer: coarse)";
 export const ONE_COLUMN_QUERY = "(max-width: 980px)";
 /** Up to this width two compared pictures share one place. Matches compare.css. */
 export const ONE_PICTURE_QUERY = "(max-width: 640px)";
-/** A phone, upright or lying. Matches face-card.css, entry-box.css and sheet-tables.css. */
-export const PHONE_QUERY = "(max-width: 640px), (max-width: 980px) and (max-height: 500px)";
+/** A phone, upright or lying, or a window as low. Matches phone-frame.css, answer.css, compare.css and sheet-tables.css. */
+export const PHONE_QUERY = "(max-width: 640px), (max-width: 980px) and (max-height: 640px) and (orientation: landscape)";
 
 function mediaQueryList(query: string): MediaQueryList | null {
   if (typeof window === "undefined" || typeof window.matchMedia !== "function") return null;

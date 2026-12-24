@@ -132,7 +132,6 @@
     gap: 0 var(--sp-1);
   }
 
-  .play-text,
   .play-text.moment {
     min-width: 0;
     flex-direction: column;
@@ -147,18 +146,17 @@
   }
 }
 
-/* The slider gets a line of its own. */
+/* Beside so many buttons the slider gets a line of its own. A shape has only one. */
 @container (max-width: 440px) {
-  .play-row > [role="toolbar"] {
+  .play-row > [role="toolbar"]:has(.play-jumps) {
     flex-wrap: wrap;
   }
 
-  .play-slider {
+  .play-slider:has(~ .play-jumps) {
     order: 1;
     flex: 1 0 100%;
   }
 
-  .play-text,
   .play-text.moment {
     flex: 1;
   }

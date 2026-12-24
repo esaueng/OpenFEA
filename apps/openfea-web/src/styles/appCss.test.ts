@@ -47,7 +47,7 @@ describe("app CSS", () => {
     expect(notice).toMatch(/bottom:\s*var\(--sp-3\);/);
     expect(notice).toMatch(/max-width:\s*calc\(100% - 192px - 2 \* var\(--sp-3\)\);/);
     // Under a small view it has a row of its own.
-    expect(baseRule(".workspace-notice:has(~ .viewer-shell.compact)", noticeCss)).toMatch(/position:\s*static;/);
+    expect(baseRule(".workspace-notice:has(~ .viewer-shell:is(.compact, .low))", noticeCss)).toMatch(/position:\s*static;/);
     expect(notice).not.toMatch(/margin:/);
     // It sits over the model, so its fill must be opaque.
     expect(notice).not.toMatch(/background:[^;]*transparent\)/);

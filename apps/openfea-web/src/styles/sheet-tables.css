@@ -156,10 +156,12 @@
   scroll-margin-left: 0;
 }
 
+/* As high as a name with a word under it, so that no cell moves away from the finger that ends the naming. */
 .cases-table thead th {
   position: sticky;
   z-index: 2;
   top: 0;
+  height: calc(2lh + 9px);
 }
 
 /* Under the way out of the sheet, which stands at its top right. */
@@ -307,6 +309,10 @@
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
+}
+
+.case-head small {
+  white-space: nowrap;
 }
 
 .case-head > [aria-pressed="true"] {
@@ -478,7 +484,7 @@
   box-shadow: inset 3px 0 0 var(--color-text);
 }
 
-@media (max-width: 640px), (max-width: 980px) and (max-height: 500px) {
+@media (max-width: 640px), (max-width: 980px) and (max-height: 640px) and (orientation: landscape) {
   .runs-tab tr > th:first-child {
     min-width: 0;
     white-space: nowrap;

@@ -6,7 +6,9 @@ const SIZES = {
   desktop: { width: 1440, height: 900, touch: false },
   tablet: { width: 1024, height: 768, touch: false },
   phone: { width: 390, height: 844, touch: true },
+  "low window": { width: 700, height: 560, touch: false },
   "lying phone": { width: 844, height: 390, touch: true },
+  "small lying phone": { width: 667, height: 375, touch: true },
   "small phone": { width: 360, height: 640, touch: true }
 };
 const USUAL_SIZES = ["desktop", "tablet", "phone"];
@@ -124,6 +126,11 @@ function measure({ layer, minTarget, known }) {
     }
     return null;
   }
+  const part = !layer && document.querySelector(".viewer-canvas");
+  if (part && box(part).height < 100) report("low view", part, `${Math.round(box(part).height)} px`);
+  // Only the table of the load cases is as wide as its cases.
+  const table = document.querySelector(".sheet-body");
+  if (table && !table.querySelector(".cases-table") && table.scrollWidth > table.clientWidth) report("sheet scrolls", table, `sideways, ${table.scrollWidth} in ${table.clientWidth}`);
   const projectName = root.querySelector(".project-button-text > span");
   if (projectName && projectName.scrollWidth > projectName.clientWidth) report("text cut", projectName, `${projectName.clientWidth} of ${projectName.scrollWidth} px of its width`);
 
@@ -225,15 +232,20 @@ function measure({ layer, minTarget, known }) {
   return faults;
 }
 
-/** Runs in the page: a bracket with two load cases, before and after a run. */
-async function solveBracket() {
+/** Runs in the page: a bracket before and after a run. Under a constant load it has two load cases. */
+async function solveBracket(type) {
   const api = await import("/src/lib/api.ts");
   const { buildLocalProjectFile } = await import("/src/projectFile.ts");
-  const { project, displayModel } = await api.loadSampleProject("bracket", "static_stress");
+  const { project, displayModel } = await api.loadSampleProject("bracket", type);
   const [study] = project.studies;
   const [load] = study.loads;
-  study.loads.push({ ...load, id: "load-half", parameters: { ...load.parameters, value: load.parameters.value / 2 } });
-  study.loadCases = [{ id: "case-full", name: "Full load", enabled: true, loadIds: [load.id] }, { id: "case-half", name: "Half load", enabled: true, loadIds: ["load-half"] }];
+  if (type === "static_stress") {
+    study.loads.push({ ...load, id: "load-half", parameters: { ...load.parameters, value: load.parameters.value / 2 } });
+    study.loadCases = [{ id: "case-full", name: "Full load", enabled: true, loadIds: [load.id] }, { id: "case-half", name: "Half load", enabled: true, loadIds: ["load-half"] }];
+  } else {
+    // Three moments: the page keeps a project of up to 5 MB.
+    study.solverSettings.outputInterval = study.solverSettings.endTime / 2;
+  }
   const now = new Date().toISOString();
   const setup = buildLocalProjectFile(project, displayModel, now);
   const { study: meshed } = await api.generateMesh(study.id, "coarse", study, displayModel);
@@ -291,13 +303,25 @@ export async function checkLayout({ cdp, callInPage, waitFor, restore }) {
     }, 30_000, 100);
   }
 
-  /** A click on the upright of the bracket, right of the middle and over it. */
-  async function pickFace() {
+  /** A click or a tap on the upright of the bracket, right of the middle and over it. */
+  async function pickFace(isTouch) {
     const [x, y] = await callInPage(cdp, () => {
       const { left, top, width, height } = document.querySelector(".viewer-canvas").getBoundingClientRect();
       return [left + width / 2 + height * 0.13, top + height * 0.3];
     });
+    if (isTouch) return tapAt(x, y);
     for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await cdp.send("Input.dispatchMouseEvent", { type, x, y, ...(type === "mouseMoved" ? {} : { button: "left", clickCount: 1 }) });
+  }
+
+  const openFaceCard = (selector, isTouch) => waitFor("the card of a face", async () => {
+    if (await callInPage(cdp, (selector) => Boolean(document.querySelector(selector)), selector)) return true;
+    await pickFace(isTouch);
+    return false;
+  });
+
+  async function tapAt(x, y) {
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   }
 
   const openStorage = async () => {
@@ -320,7 +344,7 @@ export async function checkLayout({ cdp, callInPage, waitFor, restore }) {
   await shown(".sample-rows button");
   await check("start page");
 
-  const { setup, solved } = await callInPage(cdp, solveBracket);
+  const { setup, solved } = await callInPage(cdp, solveBracket, "static_stress");
   const ui = { homeRequested: false, logs: [], undoStack: [], redoStack: [] };
   await restore(setup, { ...ui, activeStep: "loads", viewMode: "model" }, ".editable-summary-trigger");
   await pressed(".editable-summary-trigger");
@@ -331,11 +355,7 @@ export async function checkLayout({ cdp, callInPage, waitFor, restore }) {
   await check("storage card", { layer: ".storage-recovery-card", sizes: ["desktop", "phone"], open: openStorage, close: "[aria-label='Close project storage']" });
 
   // Its longest form: a load is open, and there is a face behind the click.
-  await waitFor("the card of a face", async () => {
-    if (await callInPage(cdp, () => Boolean(document.querySelector(".face-card.placed [aria-label='Behind it']")))) return true;
-    await pickFace();
-    return false;
-  });
+  await openFaceCard(".face-card.placed [aria-label='Behind it']");
   await check("face card", { layer: ".face-card" });
   await check("adding faces", {
     layer: ".face-strip",
@@ -361,7 +381,7 @@ export async function checkLayout({ cdp, callInPage, waitFor, restore }) {
 
   await restore(solved, { ...ui, themeMode: "light", activeStep: "results", viewMode: "results", resultMode: "stress", runProgress: 100, completedRunId: solved.results.completedRunId });
   await shown(".view-label");
-  await check("result");
+  await check("result", { sizes: [...USUAL_SIZES, "low window", "small lying phone"] });
   const viewMenu = () => pressed(".result-bar-end > .result-bar-menu:last-child");
   await check("view menu", { layer: ".popup-menu", sizes: ["phone"], open: viewMenu, close: ".popup-menu [role=menuitemcheckbox]:last-child" });
   // The menu went with the choice of its last item, the section.
@@ -377,6 +397,33 @@ export async function checkLayout({ cdp, callInPage, waitFor, restore }) {
   await check("outline", { layer: ".outline-dock", sizes: ["phone"], open: place(1), close: ".phone-places button:nth-child(2)" });
   await check("table", { layer: ".sheet", sizes: ["lying phone", "phone", "small phone"], open: openTable, close: ".phone-places button:nth-child(2)" });
   await check("export menu", { layer: ".export-menu-popover", open: () => pressed(".export-menu-trigger"), close: ".export-menu-trigger" });
+
+  await pressed(".result-bar [aria-keyshortcuts=C]");
+  await shown(".answer-strip.comparing");
+  await check("comparison", { sizes: ["phone", "small lying phone"], open: () => shown(".compare-table") });
+  await pressed(".answer-strip.comparing button:last-child");
+
+  // The first load case of a table: no cell may move from under the finger that ends the naming.
+  const [study] = setup.project.studies;
+  await restore({ ...setup, project: { ...setup.project, studies: [{ ...study, loadCases: undefined }] } }, { ...ui, themeMode: "light", activeStep: "loads", viewMode: "model" }, ".editable-summary-trigger");
+  await setSize("phone");
+  await openTable();
+  await pressed(".cases-add > button");
+  await shown(".rename-field input");
+  const cell = ".cases-table tbody td > button[data-cell]:not([data-cell^=size])";
+  await callInPage(cdp, (cell) => document.querySelector(cell).closest("td").scrollIntoView({ block: "nearest", inline: "nearest" }), cell);
+  await tapAt(...await callInPage(cdp, (cell) => {
+    const { left, top, width, height } = document.querySelector(cell).getBoundingClientRect();
+    return [left + width / 2, top + height / 4];
+  }, cell));
+  await shown(".cell-field input");
+  await setSize("desktop");
+
+  // The one with the most rows around the part, and the card of a face over it.
+  const { solved: dynamic } = await callInPage(cdp, solveBracket, "dynamic_structural");
+  await restore(dynamic, { ...ui, themeMode: "light", activeStep: "results", viewMode: "results", resultMode: "stress", runProgress: 100, completedRunId: dynamic.results.completedRunId }, ".play-row");
+  await check("face card at a moment", { layer: ".face-card", sizes: ["small lying phone", "small phone"], open: () => openFaceCard(".face-card", true), close: ".face-card-close" });
+  await check("moment", { sizes: ["small lying phone", "small phone"] });
 
   await cdp.send("Emulation.clearDeviceMetricsOverride");
   await cdp.send("Emulation.setEmulatedMedia", { features: [] });

@@ -67,13 +67,13 @@ you choose from a list is stored at once. Each stored change is one undo step.
 - A field that is left as it was changes nothing, also when you typed the same
   number in another unit.
 - Text that cannot be used stays in its field with the reason under it, and the
-  old value goes on. When you leave the form, the row at the bottom, or the
-  **Log** on a phone, says that it was not taken. What needs the number waits until it is put right: a run, a mesh,
+  old value goes on. When you leave the form, the row at the bottom, or on a
+  phone a message over the sheet, says that it was not taken. What needs the number waits until it is put right: a run, a mesh,
   a check with finer meshes, accepting an open place, or moving where the stress
   is judged from.
 - Escape does one thing at a time. It takes back what you typed in the field,
   then what is picked with its card, then it closes the open form, and last the
-  open table.
+  open table. On a phone a table or the outline closes before the form it covers.
 
 In the outline:
 
@@ -95,7 +95,8 @@ turns in one sheet under the part, or beside it when the phone lies. **Outline**
 what you typed in a form stays there. Opening a section, a load or a support
 shows Details. At the right of the bar is the next step: what is missing, run,
 stop, or what the answer asks for. Drag the upper edge of the sheet for more or
-less room.
+less room. What is refused or fails is said for a few seconds over the sheet;
+**Log** keeps it.
 
 **The Project menu** opens from the project's name in the top bar. There you
 rename the project, start, open or save one, and choose its storage, the units
@@ -230,7 +231,8 @@ turned away from you while you set up supports, loads or connections. They work
 like those behind a click, so you do not have to turn the part.
 
 **On a phone** there is no view cube; the views are in the menu **View** over the
-part. The card shows one face behind and one load or support, and the others in a menu beside it.
+part. The card stands over the sheet, so that the part stays in view. It shows
+one face behind and one load or support, and the others in a menu beside it.
 
 **From the keyboard**, Tab to the view. The arrow keys go through the faces and
 their names are read out. Enter picks the face and opens its card, Space adds it
@@ -890,7 +892,8 @@ run.
   ParaView; its displacement vectors are in the unit of the points, so **Warp By
   Vector** with a factor of 1 is the true shape. Values that exist only on the surface are `NaN` inside the part. A
   file that would need more than 128 MB of memory is refused, not shortened.
-- **PNG** is a picture of the view, with its loads, supports and labels.
+- **PNG** is a picture of the view, with its loads, supports and labels. It has
+  the same size whatever the size of your window, as have those of the report.
   While you compare, it has both pictures with their names and the scale.
   Like the figures of a report it shows the result, also while you look at
   **Part** or **Mesh**, and leaves that choice as it is.

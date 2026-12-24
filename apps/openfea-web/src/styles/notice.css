@@ -59,13 +59,13 @@
   display: none;
 }
 
-/* A small view has no room over the part, so the notice stands under it. */
-.viewer-column:has(> .workspace-notice ~ .viewer-shell.compact) {
+/* A small view, or one with the scale down to its lower edge, has no room over the part, so the notice stands under it. */
+.viewer-column:has(> .workspace-notice ~ .viewer-shell:is(.compact, .low)) {
   display: flex;
   flex-direction: column-reverse;
 }
 
-.workspace-notice:has(~ .viewer-shell.compact) {
+.workspace-notice:has(~ .viewer-shell:is(.compact, .low)) {
   position: static;
   max-width: none;
   border-width: 1px 0;

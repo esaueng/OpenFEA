@@ -481,4 +481,8 @@
   .start-footer a {
     min-width: var(--control-h-touch);
   }
+
+  .start-question-list label {
+    min-height: var(--control-h-touch);
+  }
 }
