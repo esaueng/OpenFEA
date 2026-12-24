@@ -125,7 +125,7 @@ describe("natural frequencies", () => {
   test("say how far they lie from the band and what share of the mass free to move they move", async () => {
     await show({ run: "modal5", goal: { clearBandHz: [45, 65] }, fields: shapeFields(6) });
     const [head, first, second, ...others] = rowsOf("Natural frequencies");
-    expect(head).toBe("Shape | FrequencyHz | Away from the bandHz | How it moves | Mass along X | Mass along Y | Mass along Z");
+    expect(head).toBe("Shape | FrequencyHz | Distance to the range to keep freeHz | How it moves | Mass along X | Mass along Y | Mass along Z");
     expect(first).toMatch(/^Shape 1 \| 30\.92 \| 14\.1 \| Sways along [XYZ]/);
     expect(second).toMatch(/^Shape 2 \| 61\.47 \| Inside \|/);
     expect(others.at(-1)).toMatch(/^Together \|.*Of 0\.1905 kg free to move \| 86% \| 80% \| <0\.1%$/);
@@ -134,7 +134,7 @@ describe("natural frequencies", () => {
 
   test("of a run before a change are not held against the band of now", async () => {
     await show({ run: "modal5", goal: { clearBandHz: [45, 65] }, fields: shapeFields(6), isOutdated: true });
-    expect(rowsOf("Natural frequencies")[0]).not.toContain("Away from the band");
+    expect(rowsOf("Natural frequencies")[0]).not.toContain("Distance to the range to keep free");
     expect(screen.queryByRole("img", { name: /Keep free/ })).toBeNull();
   });
 
@@ -157,17 +157,17 @@ describe("natural frequencies", () => {
 describe("frequencies", () => {
   test("start at the peak, read any other by key, and go back to it when they are left", async () => {
     await show({ run: "harmonicFine", goal: { maxDisplacementMm: 1 } });
-    expect(reading()).toMatch(/^Peak 1\.24\d* mm at 600\.\d Hz$/);
+    expect(reading()).toMatch(/^Highest 1\.24\d* mm at 600\.\d Hz$/);
     expect(curve().textContent).toContain("Asked: at most 1 mm");
     fireEvent.keyDown(curve(), { key: "End" });
     expect(reading()).toMatch(/ at 4,500 Hz$/);
     expect(screen.getByRole("figure").textContent).toContain(reading());
     fireEvent.keyDown(curve(), { key: "ArrowLeft" });
-    expect(reading()).toMatch(/^Peak/);
+    expect(reading()).toMatch(/^Highest/);
     fireEvent.keyDown(curve(), { key: "Home" });
     expect(reading()).toMatch(/ at 0 Hz$/);
     fireEvent.blur(curve());
-    expect(reading()).toMatch(/^Peak/);
+    expect(reading()).toMatch(/^Highest/);
     expect(rowsOf("Movement at the natural frequencies")).toEqual(expect.arrayContaining([expect.stringMatching(/^60\d[\d.]* \| 1\.2\d*$/), expect.stringMatching(/\| Outside the range$/)]));
   });
 
@@ -212,7 +212,7 @@ describe("frequencies", () => {
       for (const list of ["frequenciesHz", "displacementAmplitudes"]) summary.frequencyResponse[list].pop();
       return { ...state, results: { ...state.results, [id]: { ...session, data: { ...session.data!, summary } } } };
     }));
-    expect(reading()).toMatch(/^Peak/);
+    expect(reading()).toMatch(/^Highest/);
   });
 });
 
@@ -260,11 +260,11 @@ describe("over time", () => {
   test.each([[2, 0], [12, 1]])("a safety factor with the support edge in it says so, and where the answer counts another: asked %s", async (safetyFactor, notes) => {
     const { viewer } = await overTime({ summary: undefined, goal: { safetyFactor } });
     act(() => viewer.showQuantity({ resultMode: "safety_factor" }));
-    expect(curve().getAttribute("aria-label")).toBe("Lowest safety factor, everywhere");
+    expect(curve().getAttribute("aria-label")).toBe("Lowest safety factor, whole part");
     expect(screen.getByRole("region").textContent).toContain("The lowest value sits at the edge of the support. Away from sharp corners and the edges of supports it is 10.33");
     expect(screen.getByRole("region").textContent!.split("which is what the answer counts")).toHaveLength(1 + notes);
     act(() => viewer.showQuantity({ resultMode: "stress" }));
-    expect(curve().getAttribute("aria-label")).toBe("Highest stress, von Mises, everywhere");
+    expect(curve().getAttribute("aria-label")).toBe("Highest stress, von Mises, whole part");
     expect(screen.getByRole("region").textContent).toContain("it is 6.291 MPa");
   });
 
@@ -528,7 +528,7 @@ describe("the mesh check", () => {
       expect.stringMatching(/^Figure \| Run 1/),
       "Highest stress | 8.155 MPa | 8.106 MPa",
       "Largest movement | 10.9 mm | 10.92 mm",
-      "Safety factor, yield, everywhere | 7.971 | 8.018",
+      "Safety factor, yield, whole part | 7.971 | 8.018",
       "Safety factor away from corners and support edges | 10.17 | 10.33"
     ]);
   });
@@ -555,7 +555,7 @@ describe("the mesh check", () => {
 
   test("of one mesh offers the next run", async () => {
     await show({ run: "buckling5", tab: "mesh_check" });
-    expect(screen.getByRole("region").textContent).toContain("Two runs that differ only in the mesh are compared by themselves.");
+    expect(screen.getByRole("region").textContent).toContain("Run the study again with a finer mesh. The two runs are then compared automatically.");
     expect(screen.queryByRole("table")).toBeNull();
   });
 });

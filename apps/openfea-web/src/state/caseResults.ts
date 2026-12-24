@@ -108,7 +108,7 @@ export function caseResultsFor({ project, study, displayModel, data, outdatedBy,
     : { safety_factor: "Safety factor", stress: said?.cases.length ? "Highest judged stress" : headlines.stress, movement: "Largest movement", reaction: "Force at the supports" };
   const away = said ? judgedPlaceText(said.openPoints) : "";
   // Highest and lowest values count the places that the answer of another analysis leaves out.
-  const everywhere = !said && solved.some(({ summary }) => restBehindPeak(summary)) && "everywhere";
+  const wholePart = !said && solved.some(({ summary }) => restBehindPeak(summary)) && "whole part";
   /** Where the rule judged the goal in every case, if that leaves something out. */
   const judgedAway = (key: GoalKey) => {
     const regions = solved.map((item) => foundBy(item, key)?.place.region);
@@ -134,7 +134,7 @@ export function caseResultsFor({ project, study, displayModel, data, outdatedBy,
     } : {
       id: "safety_factor",
       label: labels.safety_factor,
-      note: note(askedFactor === undefined ? everywhere : `goal ${formatResultNumber(askedFactor)} or more`, judgedAway("safetyFactor")),
+      note: note(askedFactor === undefined ? wholePart : `goal ${formatResultNumber(askedFactor)} or more`, judgedAway("safetyFactor")),
       quantity: { resultMode: "safety_factor" },
       figures: figures((item) => {
         const judged = judgedOf(item);
@@ -147,7 +147,7 @@ export function caseResultsFor({ project, study, displayModel, data, outdatedBy,
       id: "stress",
       label: labels.stress,
       unit: stressUnit,
-      note: note(stressUnit, away, everywhere),
+      note: note(stressUnit, away, wholePart),
       quantity: { resultMode: "stress", stressComponent: "von_mises" },
       figures: figures((item) => {
         const judged = judgedOf(item);

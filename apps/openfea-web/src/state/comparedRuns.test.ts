@@ -158,11 +158,11 @@ describe("two runs of each analysis", () => {
     expect(Math.max(...stress.values) / stress.max).toBeCloseTo(1, 6);
     expect(scale.max).toBeLessThanOrEqual(stress.max * 1.2);
     // The highest of all is at the edge of the support, which the answer leaves out.
-    expect(compared(runs).quantities.filter(({ label }) => label.endsWith(", everywhere")).map(({ id }) => id)).toEqual(["stress", "safety_factor"]);
+    expect(compared(runs).quantities.filter(({ label }) => label.endsWith(", whole part")).map(({ id }) => id)).toEqual(["stress", "safety_factor"]);
     const side = ({ run }: ReadRun) => ({ studyId: activeStudyOf(workspace).id, runId: run.runId });
     const shown = await createComparisonReader().read(workspace.store.getState(), { left: side(runs.left), right: side(runs.right) }, "stress");
     if ("impossible" in shown) throw new Error(shown.impossible);
-    expect(shown.shown.left.figures.map(({ text }) => text)).toEqual([expect.stringMatching(/^factor [\d.]+ everywhere$/), expect.stringMatching(/^moves /), expect.stringMatching(/^stress up to [\d.]+ MPa everywhere$/)]);
+    expect(shown.shown.left.figures.map(({ text }) => text)).toEqual([expect.stringMatching(/^factor [\d.]+ in the whole part$/), expect.stringMatching(/^moves /), expect.stringMatching(/^stress up to [\d.]+ MPa in the whole part$/)]);
   });
 
   test("shaking: each at its own worst frequency", async () => {

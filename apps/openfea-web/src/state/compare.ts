@@ -380,7 +380,7 @@ function comparedQuantity(id: RunFigureId, sides: Sides, figures: [RunFigure, Ru
   const { mode } = WORDS[id];
   return {
     id,
-    label: `${id === "safety_factor" ? factorLabel(sides.map(({ run }) => strengthText(run.judging?.basis))) : label}${STRESSES.includes(id) ? sides.every(({ run }) => run.answer) ? ", judged" : sides.some(({ run, solved }) => countsOpenPlaces(run, solved)) ? ", everywhere" : "" : ""}`,
+    label: `${id === "safety_factor" ? factorLabel(sides.map(({ run }) => strengthText(run.judging?.basis))) : label}${STRESSES.includes(id) ? sides.every(({ run }) => run.answer) ? ", judged" : sides.some(({ run, solved }) => countsOpenPlaces(run, solved)) ? ", whole part" : "" : ""}`,
     ...(mode ? { mode } : {}),
     left: valueText(left),
     right: valueText(right),

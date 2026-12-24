@@ -28,7 +28,7 @@ export function FrequenciesTab({ goal: { maxDisplacementMm: limit }, response, c
           xLabel="Frequency, Hz"
           yLabel={`Movement, ${units}`}
           index={read}
-          reading={(index) => `${index === curve.peak ? "Peak " : ""}${formatResultMetric(amplitudes[index]!, units)} at ${formatResultMetric(frequenciesHz[index]!, "Hz")}`}
+          reading={(index) => `${index === curve.peak ? "Highest " : ""}${formatResultMetric(amplitudes[index]!, units)} at ${formatResultMetric(frequenciesHz[index]!, "Hz")}`}
           asked={limit === undefined ? undefined : `at most ${valueText(limit, "length", unitSystem)}`}
           onRead={setPointed}
           onLeave={() => setPointed(null)}

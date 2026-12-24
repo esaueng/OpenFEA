@@ -37,7 +37,7 @@ export interface RunAdvisory {
  */
 export const TET4_BENDING_LOCKING_NOTE =
   "Linear Tet4 elements are too stiff in bending: on a beam 50 times longer than thick they bent 5–14% less than beam theory says, where Tet10 was within 1%. " +
-  "On a slender or thin part, Tet4 displacements are likely too low and natural frequencies too high. Use Tet10 where the part bends.";
+  "On a slender or thin part, Tet4 movements are likely too low and natural frequencies too high. Use Tet10 where the part bends.";
 
 /** What shortens a run most, by what its time goes into. */
 const SHORTER_RUN: Record<EstimateAnalysis, string> = {

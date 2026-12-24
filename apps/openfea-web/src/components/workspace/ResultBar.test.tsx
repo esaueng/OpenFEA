@@ -69,14 +69,14 @@ describe("what the colors show", () => {
     const { viewer } = await show({ ...bundle, fields: [{ ...bundle.fields[0]!, tensorValues }, bundle.fields[1]!] });
     fireEvent.click(button("Colors show: Stress, von Mises"));
     const items = () => screen.getAllByRole("menuitemradio").map((item) => item.querySelector("span")!.firstChild!.textContent);
-    expect(items()).toEqual(["Stress, von Mises", "Stress, σ₁", "Stress, σ₃", "Stress, max shear", "Displacement", "Safety factor", "Part", "Mesh"]);
+    expect(items()).toEqual(["Stress, von Mises", "Stress, σ₁", "Stress, σ₃", "Stress, max shear", "Movement", "Safety factor", "Part", "Mesh"]);
     expect(document.activeElement?.getAttribute("aria-checked")).toBe("true");
     fireEvent.click(screen.getByRole("menuitemradio", { name: /^Stress, max shear/ }));
     expect(viewer()).toMatchObject({ resultMode: "stress", stressComponent: "max_shear" });
     fireEvent.click(button("Colors show: Stress, max shear"));
-    fireEvent.click(screen.getByRole("menuitemradio", { name: /^Displacement/ }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /^Movement/ }));
     expect(viewer()).toMatchObject({ resultMode: "displacement", stressComponent: "max_shear" });
-    expect(button("Colors show: Displacement")).toBeTruthy();
+    expect(button("Colors show: Movement")).toBeTruthy();
   });
 
   test("lists only von Mises stress where the result has no tensor", async () => {
@@ -316,7 +316,7 @@ describe("how the part is drawn", () => {
     expect(document.activeElement).toBe(button("Colors show: Part"));
     choose("Part", /^Mesh/);
     expect(viewMode()).toBe("mesh");
-    choose("Mesh", /^Displacement/);
+    choose("Mesh", /^Movement/);
     expect(viewMode()).toBe("results");
     expect(button("Bent")).toBeTruthy();
   });

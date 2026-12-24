@@ -77,7 +77,7 @@ export function carriedShare(summary: Pick<StructuralResultSummary, "nonlinear" 
 /** What the panel and the report call it, where the answer may be held against that of the rest of the part. */
 export function largestStrainLabel({ solveRecord }: StructuralResultSummary): string {
   const { corner, held_edge: edge, rest } = solveRecord?.plasticStrain ?? {};
-  return `Largest permanent strain${rest && Math.max(corner?.strain ?? 0, edge?.strain ?? 0) > rest.strain ? ", everywhere" : ""}`;
+  return `Largest permanent strain${rest && Math.max(corner?.strain ?? 0, edge?.strain ?? 0) > rest.strain ? ", whole part" : ""}`;
 }
 
 /** The part of the load that a run reached, which never reads as all of it. */

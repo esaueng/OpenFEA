@@ -293,7 +293,7 @@ describe("after a run", () => {
       const transient = { peakDisplacementTimeSeconds: 0.05, peakReactionForce: 1720 };
       const app = show(overTime, solved.map((item) => ({ ...item, summary: { ...item.summary, transient } as unknown as Partial<ResultSummary> })));
       answerWith(false)(app);
-      expect(cell("row:reaction").textContent).toContain("Largest reaction force over time");
+      expect(cell("row:reaction").textContent).toContain("Largest force at the supports over time");
       expect(figure("reaction", "down")).toBe("1,720");
     });
 
@@ -304,10 +304,10 @@ describe("after a run", () => {
       const app = show(overTime, [{ ...solved[0]!, summary: { ...solved[0]!.summary, safetyFactor: 1.2, solveRecord } as unknown as Partial<ResultSummary> }, solved[1]!]);
       act(() => app.store.update((state) => ({ ...state, answerRule: { judge: () => ({ kind: "no", goal: { safetyFactor: 2 }, goals: byRest, checks: [], buttons: [], reasons: [], figuresAreUnreal: false }) as never, failed: false } })));
       expect(figure("safety_factor", "down")).toBe("1.8, misses the goal");
-      expect(cell("row:safety_factor").textContent).not.toContain("everywhere");
+      expect(cell("row:safety_factor").textContent).not.toContain("whole part");
       expect(cell("row:safety_factor").textContent).toContain("goal 2 or more, away from sharp corners and the edges of supports");
       // The stress is still the highest of all.
-      expect(cell("row:stress").textContent).toContain("MPa, everywhere");
+      expect(cell("row:stress").textContent).toContain("MPa, whole part");
     });
 
     test("where the material yields the permanent strain stands for the factor", async () => {

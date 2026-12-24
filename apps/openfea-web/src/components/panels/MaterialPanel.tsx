@@ -251,13 +251,13 @@ function SimulationProperties({ material, parameters, study, displayModel, unitS
   return (
     <>
       <SectionTitle helpId="simulationProperties">Material as calculated</SectionTitle>
-        {fdmFactors ? <Info label="Direction of the load" value={fdmFactors.criticalAxis ? `${fdmFactors.criticalAxis.toUpperCase()} axis` : "Conservative"} /> : null}
-        {fdmFactors ? <Info label="Layer response" value={fdmLayerResponseLabel(fdmFactors.loadPathRelation)} /> : null}
+        {fdmFactors ? <Info label="Direction of the load" value={fdmFactors.criticalAxis ? `${fdmFactors.criticalAxis.toUpperCase()} axis` : "Not known, weakest direction used"} /> : null}
+        {fdmFactors ? <Info label="Layer response" value={fdmFactors.loadPathRelation === "within_layers" ? "Within the layers" : "Across the layers, the weakest direction"} /> : null}
         <Info label="Effective modulus" value={formatMaterialStress(effective.youngsModulus, unitSystem)} />
         <Info label="Effective density" value={formatDensity(effective.density, "kg/m^3", unitSystem)} />
         <Info label="Effective yield" value={formatMaterialStress(effective.yieldStrength, unitSystem)} />
       <p className="muted">
-        Homogenized (approximation). {fdmFactors
+        One average material for the whole {fdmFactors ? "print" : "part"} (approximation). {fdmFactors
           ? "Infill, walls and build direction are averaged into one uniform solid. Individual layers, infill cells and bond lines are not calculated."
           : "The process adjustment is applied uniformly to the whole part. Local porosity, layers and surface effects are not calculated."}
       </p>
@@ -267,10 +267,4 @@ function SimulationProperties({ material, parameters, study, displayModel, unitS
 
 function differs(a: number, b: number) {
   return Math.abs(a - b) > 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
-}
-
-function fdmLayerResponseLabel(relation: "within_layers" | "across_layers" | "conservative") {
-  if (relation === "within_layers") return "Within layers";
-  if (relation === "across_layers") return "Across layers · weakest";
-  return "Across layers · conservative";
 }

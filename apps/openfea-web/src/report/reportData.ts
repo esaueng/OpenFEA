@@ -33,7 +33,7 @@ import { TET4_BENDING_LOCKING_NOTE, tet4BendingLockingApplies } from "../runAdvi
 import { YIELD_SAFETY_FACTOR_BASIS, rebaseSafetyFactorSummary, type ResolvedSafetyFactorBasis } from "../safetyFactorBasis";
 import { factorText, judgedPeakOf, judgedPlaceText, type Answer, type GoalState } from "../state/answer";
 import type { AnalysisAnswer } from "../state/analysisAnswers";
-import { everywhereText, isAnalysisAnswer, staticAnswerOf, type StudyAnswer } from "../state/answerRule";
+import { wholePartText, isAnalysisAnswer, staticAnswerOf, type StudyAnswer } from "../state/answerRule";
 import type { Strip } from "../state/answerStrip";
 import { GOAL_STATE_WORDS, POINT_TITLES, askedText, goalLinesOf, pointDetails, pointStateText, reasonsOf, type GoalLine } from "../state/answerWords";
 import { hasMissingUnits, loadCapacity, resultFigures, type ResultFigure } from "../state/resultFigures";
@@ -234,7 +234,7 @@ function structuralPictures(input: BuildReportDataInput, summary: StructuralResu
     ...about,
     note: `The colors show averages at the nodes. The ${lowerFirst(structuralHeadlineLabels(summary, basis.shortLabel, variant?.kind).stress)} is the largest value in one element, not averaged, ${formatResultMetric(summary.maxStress, summary.maxStressUnits)}.`
   });
-  const displacement = figureData("Displacement", "displacement", captures.displacement, fields, about);
+  const displacement = figureData("Movement", "displacement", captures.displacement, fields, about);
   return decidingOf(answer)?.quantity === "movement" ? [displacement, stress] : [stress, displacement];
 }
 
@@ -366,7 +366,7 @@ function casesTable(input: BuildReportDataInput): ReportTable | null {
   const labels = isStructuralResultSummary(input.resultSummary) ? structuralHeadlineLabels(input.resultSummary) : null;
   if (!labels) return null;
   // Highest and lowest values count the places that the answer of another analysis leaves out.
-  const everywhere = cases.some(({ summary }) => summary && isStructuralResultSummary(summary) && everywhereText(answer, summary)) && !leftOut ? ", everywhere" : "";
+  const wholePart = cases.some(({ summary }) => summary && isStructuralResultSummary(summary) && wholePartText(answer, summary)) && !leftOut ? ", whole part" : "";
   const isFactorJudged = judgedCases.some(({ safetyFactor }) => safetyFactor !== undefined);
   const main = cases.findIndex(({ id }) => id === variant?.id);
   const weakest = hasGoal ? undefined : weakestCase(input);
@@ -375,7 +375,7 @@ function casesTable(input: BuildReportDataInput): ReportTable | null {
     return capitalize([id === weakest?.id ? weakest.role : "", id === variant?.id ? "shown in the figures" : ""].filter(Boolean).join(", "));
   };
   return {
-    headers: ["Load case", "What acts", `Safety factor${leftOut ? ` ${leftOut}` : isFactorJudged ? "" : everywhere}`, leftOut ? `Stress ${leftOut}` : `${labels.stress}${everywhere}`, labels.displacement, ...(hasGoal ? ["Goal"] : [])],
+    headers: ["Load case", "What acts", `Safety factor${leftOut ? ` ${leftOut}` : isFactorJudged ? "" : wholePart}`, leftOut ? `Stress ${leftOut}` : `${labels.stress}${wholePart}`, labels.displacement, ...(hasGoal ? ["Goal"] : [])],
     rows: cases.map(({ summary, ...reference }) => {
       const name = [reference.name, roleOf(reference.id)].filter(Boolean).join("\n");
       if (!summary || !isStructuralResultSummary(summary)) return [name, contentOf(reference), MISSING, MISSING, MISSING, ...(hasGoal ? [MISSING] : [])];
@@ -503,7 +503,7 @@ function solverRows(input: BuildReportDataInput, summary: ResultSummary): Report
       { label: "Output interval", value: formatSeconds(settings.outputInterval) },
       { label: "Damping ratio", value: String(settings.dampingRatio) }
     );
-    if (solveRecord?.fundamentalFrequencyHz) rows.push({ label: "First natural frequency", value: formatResultMetric(solveRecord.fundamentalFrequencyHz, "Hz") });
+    if (solveRecord?.fundamentalFrequencyHz) rows.push({ label: "Lowest natural frequency", value: formatResultMetric(solveRecord.fundamentalFrequencyHz, "Hz") });
   }
   const response = isStructuralResultSummary(summary) ? summary.frequencyResponse : undefined;
   if (response) {

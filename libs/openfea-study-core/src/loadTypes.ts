@@ -90,7 +90,7 @@ export const LOAD_DEFINITIONS: Record<LoadType, BoundaryDefinition> = {
   remote_force: loadDefinition("remote_force", "structural", {
     label: "Remote force",
     help: "A force acting at a point away from the face, applied as a force and a moment.",
-    caution: "The force and its moment are spread over the face, which can still bend. Nothing rigid connects the two.",
+    caution: "The force and its moment are spread over the face, which can still bend. Nothing rigid connects the point of the force to the face.",
     storedUnits: "N",
     quantity: { label: "Force", kind: "force", example: FORCE_EXAMPLE },
     controls: ["remote_point"],

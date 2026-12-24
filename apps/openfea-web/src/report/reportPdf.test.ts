@@ -416,7 +416,7 @@ function fixtureReport(): ReportData {
       { label: "Highest stress", value: "142 MPa" },
       { label: "Largest movement", value: "0.184 mm" },
       { label: "Lowest safety factor over time (yield, von Mises)", value: "1.8" },
-      { label: "Reaction force", value: "500 N" }
+      { label: "Force at the supports", value: "500 N" }
     ],
     geometry: [{ label: "Source", value: "Sample: Cantilever" }],
     geometryFiles: { headers: ["File", "Format", "Size"], rows: [["cantilever.step", "STEP", "12.0 KB"]] },

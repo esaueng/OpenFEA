@@ -22,16 +22,17 @@ export function AddEntry({ kind, context, pickedFaces, pickedName, nextType, ent
   onPickName: (selectionId: string) => void;
 }) {
   const { study, displayModel, unitSystem } = context;
-  const { constraintTypes, loadTypes, terms } = STUDY_TYPES[study.type];
+  const { constraintTypes, loadTypes, physics, terms } = STUDY_TYPES[study.type];
   const types: readonly EntryType[] = kind === "support" ? constraintTypes : loadTypes;
   if (!types.length) return null;
+  const title = `Add a ${kind === "load" ? terms.load : physics === "thermal" ? "temperature or convection" : terms.support}`;
   const waiting = nextType && types.includes(nextType) ? nextType : null;
   const asks = waiting && inPointerWords(waiting === "gravity" ? "Click the body the part carries." : `Click the face the ${boundaryDefinition(waiting).noun} acts on.`);
   const [first] = pickedFaces;
   const picked = pickedName ?? (pickedFaces.length > 1 ? `${pickedFaces.length} faces` : first && faceText(first, unitSystem));
   return (
-    <section className="add-entry" aria-label={`Add a ${kind === "support" ? terms.support : terms.load}`}>
-      <SectionTitle>Add a {kind === "support" ? terms.support : terms.load}</SectionTitle>
+    <section className="add-entry" aria-label={title}>
+      <SectionTitle>{title}</SectionTitle>
       <p className={asks ? "add-entry-asks" : "field-note"} role="status">{asks ?? (picked ? `On ${picked}.` : inPointerWords("Click a face on the part, then choose what acts on it."))}</p>
       {waiting === "gravity" ? null : <FaceMenu label={picked ? "Choose another face" : "Choose a face"} context={context} onFace={onPickFace} onName={onPickName} />}
       <div className="add-entry-types">

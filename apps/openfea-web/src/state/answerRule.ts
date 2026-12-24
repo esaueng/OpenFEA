@@ -22,9 +22,10 @@ export const decidingPart = ({ limit, goals }: AnalysisAnswer) => limit ?? goals
 export const staticAnswerOf = (answer: StudyAnswer | null): Answer | null => (answer && !isAnalysisAnswer(answer) ? answer : null);
 
 /** What follows the name of a highest or lowest value that counts the places the answer leaves out. */
-export function everywhereText(answer: StudyAnswer | null, summary: StructuralResultSummary): string {
-  const leavesOut = answer && (isAnalysisAnswer(answer) ? restBehindPeak(summary) : answer.openPoints.length);
-  return leavesOut ? ", everywhere" : "";
+export function wholePartText(answer: StudyAnswer | null, summary: StructuralResultSummary): string {
+  // An outdated answer no longer lists what it left out.
+  const leavesOut = answer && (isAnalysisAnswer(answer) || answer.kind === "outdated" ? restBehindPeak(summary) : answer.openPoints.length);
+  return leavesOut ? ", whole part" : "";
 }
 
 /** What an answer says of each of several load cases: how safe it is, and whether the answer hangs on it. */

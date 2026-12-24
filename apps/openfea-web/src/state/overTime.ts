@@ -41,7 +41,7 @@ export function overTime(fields: ResultField[], frameIndexes: Positions["frameIn
   });
   const [first] = moments;
   if (!first?.whole) return null;
-  const name = resultMode === "displacement" ? "Movement" : resultQuantityLabel(resultMode, stressComponent);
+  const name = resultQuantityLabel(resultMode, stressComponent);
   const values = moments.map(({ whole }) => {
     // An element without stress has a factor of zero.
     const range = whole && finiteExtrema(whole.values, (value) => (isFactor && value === 0 ? Number.NaN : value));
@@ -77,7 +77,7 @@ export function wordsOverTime({ label, units }: OverTime, { resultMode, stressCo
   // Where even a corner or the edge of a support meets the goal, the answer counts all of the part.
   const isJudgedAway = answer !== null && isAnalysisAnswer(answer) && (!answer.goals.length || answer.goals.some(({ key, place }) => key === "safetyFactor" && place.region === "rest"));
   return {
-    title: `${label}, everywhere`,
+    title: `${label}, whole part`,
     note: `The ${isFactor ? "lowest" : "highest"} value sits at ${SINGULAR_PLACES[at].name}. ${capitalize(AWAY_FROM_OPEN_PLACES)} it is ${ofRest}${isJudgedAway ? ", which is what the answer counts" : ""}.`
   };
 }

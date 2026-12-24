@@ -215,7 +215,7 @@ describe("RightPanel advanced loads", () => {
     const html = formOf({ id: "load-1", type: "remote_force", selectionRef: "selection-top", parameters: { units: "N", direction: [0, 0, -1], remotePoint: [1, 2, 3] }, status: "complete" });
 
     expect(html).toContain("Point where the force acts");
-    expect(html).toContain("Nothing rigid connects the two.");
+    expect(html).toContain("Nothing rigid connects the point of the force to the face.");
     const offered = renderPanel("loads", { study: advancedStudy });
     expect(offered).toContain("Surface traction");
     expect(offered).toContain("Body force");
@@ -1139,14 +1139,14 @@ describe("RightPanel payload mass controls", () => {
     });
 
     expect(xHtml).toContain('<span>Direction of the load</span><strong>X axis</strong>');
-    expect(xHtml).toContain('<span>Layer response</span><strong>Across layers · weakest</strong>');
+    expect(xHtml).toContain('<span>Layer response</span><strong>Across the layers, the weakest direction</strong>');
     expect(xHtml).toContain('<span>Effective modulus</span><strong>743.4 MPa</strong>');
     expect(xHtml).toContain('<span>Effective yield</span><strong>8.316 MPa</strong>');
-    expect(yHtml).toContain('<span>Layer response</span><strong>Within layers</strong>');
+    expect(yHtml).toContain('<span>Layer response</span><strong>Within the layers</strong>');
     expect(yHtml).toContain('<span>Effective modulus</span><strong>1,029.3 MPa</strong>');
     expect(yHtml).toContain('<span>Effective yield</span><strong>16.63 MPa</strong>');
     expect(rotatedYHtml).toContain('<span>Direction of the load</span><strong>Y axis</strong>');
-    expect(rotatedYHtml).toContain('<span>Layer response</span><strong>Across layers · weakest</strong>');
+    expect(rotatedYHtml).toContain('<span>Layer response</span><strong>Across the layers, the weakest direction</strong>');
   });
 
   test("separates the base material from its compatible manufacturing processes", () => {
@@ -1691,11 +1691,11 @@ describe("run readiness, tier labels and result capture locks", () => {
     expect(point).toContain("Use a part with fillets");
     expect(point).toContain("Accept…");
     // The highest stress of the whole part is not the one the goal is held against.
-    expect(html).toContain("<span>Highest stress, everywhere</span>");
+    expect(html).toContain("<span>Highest stress, whole part</span>");
 
     const missed = renderPanel("results", { resultSummary: solvedSummary({ rest: 200 }) });
     expect(missed).toMatch(/<tr data-state="missed">.*?<td>1\.38<\/td><td><svg[^>]*>.*?<\/svg>Missed<\/td>/);
-    expect(missed).not.toContain("everywhere");
+    expect(missed).not.toContain("whole part");
     const nothingAsked = renderPanel("results", { study: { ...study, goal: {} } as Study, resultSummary: solvedSummary({ rest: 200 }) });
     expect(nothingAsked).not.toContain("<table>");
     expect(nothingAsked).toContain("Set a goal");
@@ -1842,7 +1842,7 @@ describe("run readiness, tier labels and result capture locks", () => {
       }
     });
     const properties = html.indexOf("Effective yield");
-    const note = html.indexOf("Homogenized (approximation)");
+    const note = html.indexOf("One average material for the whole print (approximation)");
     expect(properties).toBeGreaterThan(-1);
     expect(note).toBeGreaterThan(properties);
     expect(html).toContain("averaged into one uniform solid");

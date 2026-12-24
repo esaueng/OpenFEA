@@ -155,7 +155,7 @@ function meshAffects(summary: ResultSummary): MeshAffects {
     quantity: "heat flux"
   };
   return {
-    linearElements: "Linear elements are too stiff in bending: displacement and stress read low on a coarse mesh.",
+    linearElements: "Linear elements are too stiff in bending: movement and stress read low on a coarse mesh.",
     quadraticElements: "Quadratic elements follow bending and stress gradients well.",
     quantity: "stress"
   };
@@ -203,7 +203,7 @@ function equilibriumLine(error: number, thermal: boolean): QualityLine {
     value: formatPercent(error),
     status,
     detail: status === "pass"
-      ? thermal ? "Heat in equals heat out." : "The supports push back exactly as hard as the loads push."
+      ? thermal ? "Heat in equals heat out." : "The supports push back exactly as hard as the loads push (their reaction force)."
       : thermal
         ? "Heat in and out differ. Check the temperatures and heat loads and run again."
         : "The supports do not push back as hard as the loads push. Check that the part is fully held and run again."
@@ -212,14 +212,15 @@ function equilibriumLine(error: number, thermal: boolean): QualityLine {
 
 function residualLine(residual: number, kind: SolveRecord["equations"]["residualKind"]): QualityLine {
   const status = grade(residual, LIMITS.residual);
+  const name = kind === "backward_error" ? "backward error" : "solver residual";
   return {
     id: "residual",
     label: kind === "backward_error" ? "Error of the equations" : "Error left in the equations",
     value: residual === 0 ? "0" : residual.toExponential(1),
     status,
     detail: status === "pass"
-      ? "The equations are solved far more exactly than the mesh can represent the part."
-      : "The equations are not fully solved, so every value carries extra error. Look for thin or hardly held places, improve the mesh and run again."
+      ? `The equations are solved far more exactly than the mesh can follow the part (${name}).`
+      : `The equations are not fully solved (${name}), so every value carries extra error. Look for thin or hardly held places, improve the mesh and run again.`
   };
 }
 
@@ -277,14 +278,14 @@ function stressLines(stress: NonNullable<SolveRecord["stress"]>): QualityLine[] 
     const status = settles || measured === "pass" ? measured : "check";
     lines.push({
       id: "stress_jump",
-      label: "Stress jump at the peak",
+      label: "Stress jump at the highest stress",
       value: formatPercent(jump),
       status,
       detail: status === "pass"
         ? "Neighbouring elements agree on the highest stress."
         : settles
-          ? "Neighbouring elements disagree on the highest stress, so the mesh is too coarse there to pin it down. Refine around the peak."
-          : "Neighbouring elements disagree on the highest stress. A finer mesh does not settle that here, because the peak sits at a sharp corner or at the edge of a support, where stress grows without limit."
+          ? "Neighbouring elements disagree on the highest stress, so the mesh is too coarse there to pin it down. Use a finer mesh around it."
+          : "Neighbouring elements disagree on the highest stress. A finer mesh does not settle that here, because it sits at a sharp corner or at the edge of a support, where stress grows without limit."
     });
   }
   if (stress.energyNormError !== undefined) {
@@ -294,7 +295,7 @@ function stressLines(stress: NonNullable<SolveRecord["stress"]>): QualityLine[] 
       label: "Estimated mesh error",
       value: formatPercent(stress.energyNormError),
       status,
-      detail: status === "pass" ? "The mesh captures the overall stress field." : "The mesh misses part of the stress field. Use a finer mesh."
+      detail: status === "pass" ? "The mesh follows the stress in the whole part (error in the energy norm)." : "The mesh misses part of the stress (error in the energy norm). Use a finer mesh."
     });
   }
   return lines;

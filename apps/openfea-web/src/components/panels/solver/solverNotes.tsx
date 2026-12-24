@@ -64,12 +64,12 @@ function TimeStepNote({ study, project, naturalFrequencies, onChange, onOpenStud
   const first = naturalFrequencies.hz[0]!;
   const source = `${formatHz(first)} (from “${naturalFrequencies.studyName}”)`;
   if (follows(timeStep, first)) {
-    return <p className="solver-note">Short enough to follow the first natural frequency of the part, {source}.</p>;
+    return <p className="solver-note">Short enough to follow the lowest natural frequency of the part, {source}.</p>;
   }
   const slowLoad = spreadsLoad(settings, first);
   const needed = timeStepFollowing(first);
   const limit = numberSetting(study, "timeStep").limits(study).lower!;
-  const tooLong = `This step is too long to follow the first natural frequency of the part, ${source}. That takes ${formatSeconds(needed)} or less, a twentieth of one vibration.`;
+  const tooLong = `This step is too long to follow the lowest natural frequency of the part, ${source}. That takes ${formatSeconds(needed)} or less, a twentieth of one vibration.`;
   return (
     <div className="solver-note">
       {slowLoad ? <p>{tooLong}</p> : <PanelWarning>{tooLong}</PanelWarning>}

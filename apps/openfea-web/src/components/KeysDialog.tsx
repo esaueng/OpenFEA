@@ -14,7 +14,7 @@ export const WORKSPACE_KEYS: ReadonlyArray<{ keys: string[]; label: string }> = 
   { keys: ["Arrows"], label: "In the view: go through the faces" },
   { keys: ["Enter"], label: "In the view: pick the face, then do the filled action of its card" },
   { keys: ["1"], label: "On a result: show stress" },
-  { keys: ["2"], label: "On a result: show displacement" },
+  { keys: ["2"], label: "On a result: show movement" },
   { keys: [","], label: "On a result: load case before" },
   { keys: ["."], label: "On a result: load case after" },
   { keys: ["B"], label: "On a result: bent shape" },

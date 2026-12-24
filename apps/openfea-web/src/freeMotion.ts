@@ -126,7 +126,7 @@ function phrasesOf(movements: readonly FreeMovement[], slide: string, turn: stri
 
 function meaningOf(outcome: "refused" | "accepted", type: Study["type"]): [joint: string, meaning: string] {
   if (type === "dynamic_structural" && outcome === "accepted") return ["so", "the run follows the free motion"];
-  if (outcome === "accepted") return ["but", "the load does not push that way: stresses are valid, displacements are only relative"];
+  if (outcome === "accepted") return ["but", "the load does not push that way: stresses are valid, movements are only relative"];
   return type === "static_stress" || type === "dynamic_structural" ? ["so", "a run has no single answer"] : ["and", "this analysis needs the whole part held"];
 }
 

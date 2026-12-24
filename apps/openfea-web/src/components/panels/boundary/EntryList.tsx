@@ -13,10 +13,11 @@ import { casesText, entryEffect, entryLines, faceText, loadWarnings, restOfHole,
 /** The supports or loads of the study. A click opens the form of one. */
 export function EntryList({ kind, context, entries, onOpen }: { kind: EntryKind; context: EntryContext; entries: EntryActions; onOpen: (kind: EntryKind, id: string) => void }) {
   const { study } = context;
-  const { terms } = STUDY_TYPES[study.type];
+  const { terms, physics } = STUDY_TYPES[study.type];
   const items: readonly Entry[] = kind === "support" ? study.constraints : study.loads;
   if (!items.length) return null;
-  const [one, many] = kind === "support" ? [terms.support, terms.supports] : [terms.load, terms.loads];
+  // Of a heat study they are temperatures and convections.
+  const [one, many] = kind === "load" ? [terms.load, terms.loads] : physics === "thermal" ? ["entry", "entries"] : [terms.support, terms.supports];
   return (
     <section>
       <SectionTitle>{items.length} {items.length === 1 ? one : many}</SectionTitle>

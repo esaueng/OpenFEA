@@ -1,7 +1,9 @@
 import { describe, expect, test } from "vitest";
-import type { StructuralResultSummary } from "@openfea/schema";
+import type { StructuralResultSummary, Study } from "@openfea/schema";
 import { nonlinearSummary } from "../newAnalysisFixtures";
 import { askRun, setupOf, summaryOf, type AskedRun } from "./analysisAnswers.testSupport";
+import { answerFor } from "./answer";
+import { wholePartText } from "./answerRule";
 import { goalLinesOf } from "./answerWords";
 import { figuresBesides, loadCapacity, resultFigures, type FigurePart } from "./resultFigures";
 
@@ -50,7 +52,7 @@ describe("the panel has each figure once", () => {
     const names = namesOf(besides)[0]!;
     expect(namesOf(all)[0]).toEqual(expect.arrayContaining(["Largest movement over time", "Time of the largest movement"]));
     expect(names).not.toContain("Largest movement over time");
-    expect(names).toContain("Highest stress over time, everywhere");
+    expect(names).toContain("Highest stress over time, whole part");
     const time = all[0]!.rows.find(({ label }) => label === "Time of the largest movement")!.value;
     // Only the row of the goal can have said the moment.
     expect([goalLinesOf(answer)[0]!.where.includes(time), names.includes("Time of the largest movement")]).toEqual([true, false]);
@@ -59,7 +61,16 @@ describe("the panel has each figure once", () => {
   test("a safety factor stays where the goal holds another one", () => {
     const { besides } = figuresOf({ run: "dynamic5", goal: { safetyFactor: 12 } });
     // 10.33 away from the edge of the support is judged, 8.018 is the lowest of all.
-    expect(besides[0]!.rows.find(({ goal }) => goal === "safetyFactor")).toMatchObject({ label: expect.stringMatching(/, everywhere$/), value: "8.018" });
+    expect(besides[0]!.rows.find(({ goal }) => goal === "safetyFactor")).toMatchObject({ label: expect.stringMatching(/, whole part$/), value: "8.018" });
+  });
+
+  test("figures of a held edge stay those of the whole part when the answer is outdated", () => {
+    const asked = { run: "dynamic5", goal: { safetyFactor: 12 } } as const;
+    const { study, project, displayModel } = setupOf(asked);
+    const summary = summaryOf("dynamic5") as StructuralResultSummary;
+    const old = answerFor({ project, study: { ...study, type: "static_stress" } as Study, displayModel, result: { summary, variants: [], outdatedBy: "A load was changed." } });
+    expect(old).toMatchObject({ kind: "outdated", openPoints: [] });
+    expect(wholePartText(old, summary)).toBe(", whole part");
   });
 
   test("a frequency response leaves its frequency to the curve, and a value is only left out as a whole", () => {
@@ -73,7 +84,7 @@ describe("the panel has each figure once", () => {
   test("yielding has its own part, without a safety factor", () => {
     const { study, project } = setupOf({ run: "yieldFine" });
     const parts = resultFigures({ study, answer: null, unitSystem: project.unitSystem, summary: nonlinearSummary });
-    expect(namesOf(parts)).toEqual([["Figures", "Highest stress", "Largest movement", "Reaction force"], ["Yielding", "Largest permanent strain", "Yielded elements"]]);
+    expect(namesOf(parts)).toEqual([["Figures", "Highest stress", "Largest movement", "Force at the supports"], ["Yielding", "Largest permanent strain", "Yielded elements"]]);
   });
 });
 

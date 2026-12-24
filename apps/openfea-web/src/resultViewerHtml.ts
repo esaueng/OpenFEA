@@ -162,7 +162,7 @@ const FIELD_LABELS: Record<`${ResultField["type"]}:` | `stress:${StressComponent
   "stress:principal_max": "Largest principal stress σ₁, averaged at the nodes",
   "stress:principal_min": "Smallest principal stress σ₃, averaged at the nodes",
   "stress:max_shear": "Highest shear stress, averaged at the nodes",
-  "displacement:": "Displacement",
+  "displacement:": "Movement",
   "safety_factor:": "Safety factor",
   "contact_pressure:": "Contact pressure",
   "plastic_strain:": "Permanent strain, averaged at the nodes",

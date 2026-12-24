@@ -103,20 +103,20 @@ describe("the Results panel of the other analyses", () => {
     // The rest of the part is judged by a strain of its own.
     const strain = (share: number) => ({ strain: share, pointMm: [0, 0, 0] });
     const told = (corner: number, rest: number) => panelOf({ run: "yieldFine", goal: { maxDisplacementMm: 2 }, study: yielding, change: (summary) => { summary.solveRecord.plasticStrain = { corner: strain(corner), rest: strain(rest) }; } }).text;
-    expect(told(0.0124, 0.006)).toContain("Largest permanent strain, everywhere");
-    expect(told(0.006, 0.0124)).not.toContain("everywhere");
+    expect(told(0.0124, 0.006)).toContain("Largest permanent strain, whole part");
+    expect(told(0.006, 0.0124)).not.toContain("whole part");
   });
 
   test("a load over time tells what counts the edge of the support, and scales the load by the rest of the part", () => {
     const { answer, text } = panelOf({ run: "dynamic5", goal: { safetyFactor: 12 }, change: (summary) => { Object.assign(summary.transient, { peakReactionForce: 17.5 }); summary.solveRecord.stress.regions.rest.timeSeconds = 0.018; } });
     expect(answer.goals[0]).toMatchObject({ found: "10.33", place: { region: "rest" } });
     expect(text).toMatch(/Safety factor, at least 12 Away from sharp corners and the edges of supports, at 0\.018 s Show where 10\.33 Missed/);
-    expect(text).toContain("Highest stress over time, everywhere 8.106 MPa");
-    expect(text).toMatch(/Lowest safety factor over time \([^)]*\), everywhere 8\.018/);
+    expect(text).toContain("Highest stress over time, whole part 8.106 MPa");
+    expect(text).toMatch(/Lowest safety factor over time \([^)]*\), whole part 8\.018/);
     // One limit, one number: the one the answer has.
     expect(text).toContain("Load multiplier to the limit 10.33×");
     expect(text).toContain("reaches the material yield limit away from sharp corners and the edges of supports.");
-    expect(text).toContain("Largest reaction force over time 17.5 N");
+    expect(text).toContain("Largest force at the supports over time 17.5 N");
     expect(text).not.toContain("final frame");
   });
 

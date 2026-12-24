@@ -47,7 +47,7 @@ export function resultQuantities(summary: ResultSummary, fields: ResultField[], 
         label: resultMode === "mode_shape" ? shapeQuantityLabel(isBucklingResultSummary(summary)) : resultQuantityLabel(resultMode, chosen),
         resultMode,
         ...(resultMode === "safety_factor" ? { detail: "Red below 1, orange and yellow up to 2, blue from 2" } : {}),
-        ...(resultMode === "displacement" ? { shortcut: "2" } : {})
+        ...(resultMode === "displacement" ? { detail: "Displacement: how far each point has moved", shortcut: "2" } : {})
       }];
     }
     const measures = availableStressComponents(fields);

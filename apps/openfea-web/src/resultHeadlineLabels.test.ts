@@ -9,8 +9,8 @@ describe("structural headline labels", () => {
       stress: "Highest stress",
       displacement: "Largest movement",
       safetyFactor: "Safety factor",
-      reactionForce: "Reaction force",
-      peak: "Peak"
+      reactionForce: "Force at the supports",
+      peak: "Highest"
     });
   });
 
@@ -26,13 +26,13 @@ describe("structural headline labels", () => {
     expect(labels.stress).toBe("Highest stress over time");
     expect(labels.displacement).toBe("Largest movement over time");
     expect(labels.safetyFactor).toBe("Lowest safety factor over time");
-    expect(labels.reactionForce).toBe("Reaction force at the end");
-    expect(labels.peak).toBe("Peak over time");
+    expect(labels.reactionForce).toBe("Force at the supports at the end");
+    expect(labels.peak).toBe("Highest over time");
   });
 
   test("the reaction force is the largest over time where the run kept it", () => {
     const transient = { frameCount: 21, analysisType: "dynamic_structural" as const, startTime: 0, endTime: 0.1, timeStep: 0.005, outputInterval: 0.005, peakDisplacement: 0.001433, peakDisplacementTimeSeconds: 0.1 };
-    expect(structuralHeadlineLabels({ transient: { ...transient, peakReactionForce: 720 } }).reactionForce).toBe("Largest reaction force over time");
+    expect(structuralHeadlineLabels({ transient: { ...transient, peakReactionForce: 720 } }).reactionForce).toBe("Largest force at the supports over time");
     expect(headlineReaction({ reactionForce: 500, transient: { ...transient, peakReactionForce: 720 } })).toBe(720);
     expect(headlineReaction({ reactionForce: 500, transient })).toBe(500);
   });
@@ -51,8 +51,8 @@ describe("structural headline labels", () => {
       stress: "Highest stress, any case",
       displacement: "Largest movement, any case",
       safetyFactor: "Lowest safety factor, any case (yield, von Mises)",
-      reactionForce: "Largest reaction force",
-      peak: "Peak, any case"
+      reactionForce: "Largest force at the supports",
+      peak: "Highest, any case"
     });
     expect(structuralHeadlineLabels({}, undefined, "case").stress).toBe("Highest stress");
   });

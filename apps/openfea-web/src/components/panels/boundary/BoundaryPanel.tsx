@@ -50,6 +50,6 @@ export function BoundaryPanel({ kind, project, study, displayModel, openEntry, e
 }
 
 const HELPERS: Record<EntryKind, Record<"structural" | "thermal", string>> = {
-  support: { structural: "Hold the part where it is fixed or guided.", thermal: "Keep faces at a set temperature. A steady study needs at least one." },
+  support: { structural: "Hold the part where it is fixed or guided.", thermal: "Keep a face at a set temperature, or let air or water cool it. The study needs at least one of the two." },
   load: { structural: "What pushes, pulls or weighs on the part.", thermal: "Heat going in or out of the part." }
 };

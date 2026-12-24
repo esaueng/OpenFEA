@@ -58,7 +58,7 @@ describe("what the viewer and the panels are given", () => {
       ...current,
       results: resultSessionReducer(current.results, { type: "loaded", studyId: id, runId: "run-1", bundle: { ...staticResults("run-1"), variantRefs: [{ id: "envelope", name: "Envelope", kind: "envelope" }], variants: [{ id: "envelope", name: "Envelope", kind: "envelope", summary, fields }], activeVariantId: "envelope" } as never })
     }));
-    expect(select.resultPeaks(state()).stress).toMatch(/^Peak, any case /);
+    expect(select.resultPeaks(state()).stress).toMatch(/^Highest, any case /);
   });
 
   test("a probe on an envelope names the case behind the shown stress, and only for the stress that case is known for", async () => {

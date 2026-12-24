@@ -363,7 +363,7 @@ describe("the panels follow the study, support and load registries", () => {
     for (const analysis of STUDY_ANALYSIS_TYPES) {
       const { constraintTypes, loadTypes, terms } = STUDY_TYPES[analysis];
       showPart(studyWith({ type: analysis }), { step: "supports" });
-      expect(typesOffered(terms.support)).toEqual(constraintTypes.map(entryTitle));
+      expect(typesOffered(analysis === "steady_state_thermal" ? "temperature or convection" : terms.support)).toEqual(constraintTypes.map(entryTitle));
       cleanup();
       if (loadTypes.length) {
         showPart(studyWith({ type: analysis }));

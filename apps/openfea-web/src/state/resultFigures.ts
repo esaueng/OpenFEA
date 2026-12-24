@@ -7,7 +7,7 @@ import { headlineReaction, structuralHeadlineLabels } from "../resultHeadlineLab
 import { YIELD_SAFETY_FACTOR_BASIS, safetyFactorLimitPhrase, type ResolvedSafetyFactorBasis } from "../safetyFactorBasis";
 import { capitalize } from "../textCase";
 import { formatResultMetric, formatResultNumber, hasResultUnit, type UnitSystem } from "../unitDisplay";
-import { everywhereText, isAnalysisAnswer, staticAnswerOf, type StudyAnswer } from "./answerRule";
+import { wholePartText, isAnalysisAnswer, staticAnswerOf, type StudyAnswer } from "./answerRule";
 import { goalLinesOf } from "./answerWords";
 import type { GoalKey } from "./goals";
 
@@ -113,16 +113,16 @@ function thermalFigures(summary: ThermalResultSummary, unitSystem: UnitSystem): 
 function structuralFigures({ answer, safetyFactorBasis = YIELD_SAFETY_FACTOR_BASIS, variantKind }: FigureInput, summary: StructuralResultSummary): FigurePart[] {
   const { transient, frequencyResponse, nonlinear } = summary;
   // The answer leaves some places out, the highest and lowest values do not.
-  const everywhere = everywhereText(answer, summary);
+  const wholePart = wholePartText(answer, summary);
   const labels = structuralHeadlineLabels(summary, safetyFactorBasis.shortLabel, variantKind);
   const parts: FigurePart[] = [{
     title: "Figures",
     rows: [
-      { label: `${labels.stress}${everywhere}`, value: formatResultMetric(summary.maxStress, summary.maxStressUnits), isInCases: !everywhere, isUnaveraged: true },
+      { label: `${labels.stress}${wholePart}`, value: formatResultMetric(summary.maxStress, summary.maxStressUnits), isInCases: !wholePart, isUnaveraged: true },
       { label: labels.displacement, value: formatResultMetric(summary.maxDisplacement, summary.maxDisplacementUnits), goal: "maxDisplacementMm", isInCases: true },
       ...(transient ? [{ label: "Time of the largest movement", value: formatResultMetric(transient.peakDisplacementTimeSeconds, "s"), goal: "maxDisplacementMm" as const }] : []),
       ...(frequencyResponse ? [{ label: "Frequency of the largest movement", value: formatResultMetric(frequencyResponse.peakFrequencyHz, "Hz"), isInTable: true }] : []),
-      ...(yieldsAnywhere(summary) ? [] : [{ label: `${labels.safetyFactor}${everywhere}`, value: formatResultNumber(summary.safetyFactor > 0 ? summary.safetyFactor : undefined), goal: "safetyFactor" as const, isInCases: !everywhere }]),
+      ...(yieldsAnywhere(summary) ? [] : [{ label: `${labels.safetyFactor}${wholePart}`, value: formatResultNumber(summary.safetyFactor > 0 ? summary.safetyFactor : undefined), goal: "safetyFactor" as const, isInCases: !wholePart }]),
       { label: labels.reactionForce, value: formatResultMetric(headlineReaction(summary), summary.reactionForceUnits) }
     ]
   }];

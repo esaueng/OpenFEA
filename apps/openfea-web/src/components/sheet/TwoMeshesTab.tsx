@@ -53,7 +53,7 @@ export function TwoMeshesTab({ study, answer }: { study: Study; answer: StudyAns
 function figuresOf(coarse: RunHistoryRecord, fine: RunHistoryRecord, isCoarseJudged: boolean, unitSystem: UnitSystem) {
   const listed = ({ figures, frequenciesHz }: RunHistoryRecord): Array<RunFigure & { label: string }> => (frequenciesHz
     ? frequenciesHz.map((value, index) => ({ id: "frequency", value, units: "Hz", label: `Shape ${index + 1}` }))
-    : figures.map((figure) => ({ ...figure, label: `${definitionOf(figure.id).label}${figures.some(({ id }) => id === `rest_${figure.id}`) ? ", everywhere" : ""}` })));
+    : figures.map((figure) => ({ ...figure, label: `${definitionOf(figure.id).label}${figures.some(({ id }) => id === `rest_${figure.id}`) ? ", whole part" : ""}` })));
   const text = (figure: RunFigure) => {
     if (figure.id.endsWith("plastic_strain")) return formatPlasticStrain(figure.value);
     const { value, units } = figureForUnits(figure, unitSystem);

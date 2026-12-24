@@ -75,7 +75,7 @@ function frequencyTable(input: SectionInput, { modes, massParticipation: mass }:
   return {
     title: "Natural frequencies",
     table: {
-      headers: ["Shape", "Frequency (Hz)", ...(band ? ["Away from the band (Hz)"] : []), ...(mass ? ["How it moves", ...MODAL_DIRECTIONS.map((direction) => `Mass along ${direction}`)] : [])],
+      headers: ["Shape", "Frequency (Hz)", ...(band ? ["Distance to the range to keep free (Hz)"] : []), ...(mass ? ["How it moves", ...MODAL_DIRECTIONS.map((direction) => `Mass along ${direction}`)] : [])],
       rows: [
         ...modes.map(({ frequencyHz }, index) => [
           `Shape ${index + 1}`,

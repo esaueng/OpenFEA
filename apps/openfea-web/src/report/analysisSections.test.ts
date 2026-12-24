@@ -59,10 +59,10 @@ test("a curve over time that counts the edge of the support says so, and what th
   const fields = [0, 0.004].flatMap((_, position) => [field("stress", position, position ? 8.1 : 0), field("safety_factor", position, position ? 8.02 : 0)]);
   const chart = (goal: AskedRun["goal"], run = summary) => sectionsOf({ run: "dynamic5", goal }, run, fields).charts.at(-1)!;
   expect(chart({ safetyFactor: 12 })).toMatchObject({
-    title: "Lowest safety factor, everywhere",
+    title: "Lowest safety factor, whole part",
     caption: expect.stringMatching(/The lowest value sits at the edge of the support\. Away from sharp corners and the edges of supports it is 10\.33, which is what the answer counts\.$/)
   });
-  expect(chart({})).toMatchObject({ title: "Highest stress, von Mises, everywhere", caption: expect.stringMatching(/it is 6\.291 MPa, which is what the answer counts\.$/) });
+  expect(chart({})).toMatchObject({ title: "Highest stress, von Mises, whole part", caption: expect.stringMatching(/it is 6\.291 MPa, which is what the answer counts\.$/) });
   // Here even the edge meets the goal, so the answer counts all of the part.
   expect(chart({ safetyFactor: 2 }).caption).toMatch(/it is 10\.33\.$/);
   const every = { ...summary, transient: { ...summary.transient!, peakStressTimeSeconds: 0.005 } };

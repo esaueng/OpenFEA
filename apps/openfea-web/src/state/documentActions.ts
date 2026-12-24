@@ -27,7 +27,7 @@ export type DocumentActions = ReturnType<typeof createDocumentActions>;
 
 /** What a goal has to be where it is not a number above zero. */
 const GOAL_LIMITS: Partial<Record<keyof StudyGoal, string>> = {
-  clearBandHz: "The band needs two frequencies, the lower one first.",
+  clearBandHz: "The range needs two frequencies, the lower one first.",
   maxTemperatureC: "A temperature goal has to be above absolute zero.",
   minTemperatureC: "A temperature goal has to be above absolute zero."
 };

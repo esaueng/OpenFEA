@@ -5,7 +5,7 @@ export type StructuralHeadlineLabels = {
   displacement: string;
   safetyFactor: string;
   reactionForce: string;
-  /** Prefix for the legend's run-wide peak ("Peak 1.83 MPa"). */
+  /** Stands before the value at its place on the part ("Highest 1.83 MPa"). */
   peak: string;
 };
 
@@ -37,8 +37,8 @@ export function structuralHeadlineLabels(
       stress: "Highest stress, any case",
       displacement: "Largest movement, any case",
       safetyFactor: `Lowest safety factor, any case${basis}`,
-      reactionForce: "Largest reaction force",
-      peak: "Peak, any case"
+      reactionForce: "Largest force at the supports",
+      peak: "Highest, any case"
     };
   }
   if (summary.frequencyResponse) {
@@ -46,19 +46,19 @@ export function structuralHeadlineLabels(
       stress: "Highest stress amplitude",
       displacement: "Largest movement amplitude",
       safetyFactor: `Lowest safety factor on the amplitude${basis}`,
-      reactionForce: "Reaction force amplitude",
-      peak: "Peak amplitude"
+      reactionForce: "Force at the supports, amplitude",
+      peak: "Highest amplitude"
     };
   }
   if (!summary.transient) {
-    return { stress: "Highest stress", displacement: `Largest movement${isMovementRelative(summary) ? ", relative only" : ""}`, safetyFactor: basis ? `Lowest safety factor${basis}` : "Safety factor", reactionForce: "Reaction force", peak: "Peak" };
+    return { stress: "Highest stress", displacement: `Largest movement${isMovementRelative(summary) ? ", relative only" : ""}`, safetyFactor: basis ? `Lowest safety factor${basis}` : "Safety factor", reactionForce: "Force at the supports", peak: "Highest" };
   }
   return {
     stress: "Highest stress over time",
     displacement: "Largest movement over time",
     safetyFactor: `Lowest safety factor over time${basis}`,
-    reactionForce: summary.transient.peakReactionForce === undefined ? "Reaction force at the end" : "Largest reaction force over time",
-    peak: "Peak over time"
+    reactionForce: summary.transient.peakReactionForce === undefined ? "Force at the supports at the end" : "Largest force at the supports over time",
+    peak: "Highest over time"
   };
 }
 

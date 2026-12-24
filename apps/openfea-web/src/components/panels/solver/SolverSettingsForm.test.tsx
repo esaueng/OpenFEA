@@ -112,7 +112,7 @@ describe("frequency response", () => {
 });
 
 describe("time step", () => {
-  test("a step that follows the first natural frequency is a twentieth of its period, rounded down", () => {
+  test("a step that follows the lowest natural frequency is a twentieth of its period, rounded down", () => {
     expect(timeStepFollowing(100)).toBe(0.0005);
     expect(timeStepFollowing(48)).toBe(0.001);
     for (const hz of [3.7, 48, 240, 333, 999]) {
@@ -121,9 +121,9 @@ describe("time step", () => {
     }
   });
 
-  test("suggests a shorter step when the stored one misses the first natural frequency", () => {
+  test("suggests a shorter step when the stored one misses the lowest natural frequency", () => {
     const { onChange, text } = form(studyOf("dynamic_structural", { endTime: 0.1, timeStep: 0.005 }), { naturalFrequencies: { hz: [100], studyName: "Modal" } });
-    expect(text()).toContain("too long to follow the first natural frequency of the part, 100 Hz (from “Modal”)");
+    expect(text()).toContain("too long to follow the lowest natural frequency of the part, 100 Hz (from “Modal”)");
     fireEvent.click(screen.getByRole("button", { name: "Use 0.0005 s" }));
     expect(onChange).toHaveBeenCalledWith({ timeStep: 0.0005 });
   });
@@ -154,7 +154,7 @@ describe("time step", () => {
 
   test("confirms a step that is short enough", () => {
     const { text } = form(studyOf("dynamic_structural", { timeStep: 0.0005 }), { naturalFrequencies: { hz: [100], studyName: "Modal" } });
-    expect(text()).toContain("Short enough to follow the first natural frequency of the part, 100 Hz");
+    expect(text()).toContain("Short enough to follow the lowest natural frequency of the part, 100 Hz");
   });
 
   test("says in words what a step can follow while nothing is known", () => {

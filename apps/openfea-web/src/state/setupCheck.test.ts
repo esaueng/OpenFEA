@@ -131,7 +131,7 @@ describe("what the faces say about the setup", () => {
   });
 });
 
-const FREE = { isRefused: false, title: "The part can slide along X.", detail: "Nothing holds it there, but the load does not push that way: stresses are valid, displacements are only relative.", short: "Free along X", step: "supports" as const, bodies: [], hold: null };
+const FREE = { isRefused: false, title: "The part can slide along X.", detail: "Nothing holds it there, but the load does not push that way: stresses are valid, movements are only relative.", short: "Free along X", step: "supports" as const, bodies: [], hold: null };
 
 test("without a proposal the strip leads to where the part is held", () => {
   const gap = { id: "hold", missing: "hold" as const, task: "", question: "", detail: "", step: "connections" as const };

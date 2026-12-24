@@ -115,7 +115,7 @@ by name.
 | H | Fit the part in the view |
 | S, F, P | Hold the picked faces, or put a force or a pressure on them. In a heat study S is a temperature and F a heat flux |
 | Arrow keys, Enter | In the view: go through the faces, pick one, then do the filled action of its card |
-| 1, 2 | On a result: show stress, displacement |
+| 1, 2 | On a result: show stress, movement |
 | , and . | On a result: load case before and after |
 | B | On a result: bent shape on or off. A shape of a vibration or buckling study is always drawn bent |
 | E | On a result: mesh on or off |
@@ -337,7 +337,7 @@ result.
   as well, such as "FS 1 also holds X". It is one undo step. Otherwise add a
   support, or tie the bodies that slide.
 - When the load does not push that way, you can run. The stresses are valid, and
-  the displacements are only relative. The answer then says so, and a goal for
+  the movements are only relative. The answer then says so, and a goal for
   the movement stays undecided.
 
 The check needs a load, and it does not see everything: a run can still stop
@@ -654,7 +654,7 @@ the way. An estimate or a preview says **about** how much, never yes or no.
 The other analyses, and a static stress run in which the material yields, are
 answered from their own checks:
 
-- Two runs of the same setup on different meshes are compared by themselves. The
+- Two runs of the same setup on different meshes are compared automatically. The
   strip offers the finer mesh while the value is too close to the goal to tell.
 - **Buckling** is computed for a perfect shape. When the material yields first,
   the part does not reach the buckling load, and the strip says so. Where that
@@ -706,10 +706,10 @@ scaled from the result, so confirm it with a run.
 
 | Analysis | Shows |
 | - | - |
-| Static stress | Stress (von Mises, principal and tensor components), displacement, safety factor. Contact pressure and permanent strain where they apply |
+| Static stress | Stress (von Mises, principal and tensor components), movement, safety factor. Contact pressure and permanent strain where they apply |
 | Buckling | The load factor of each shape. The lowest decides: at 3 the part buckles under three times your loads, below 1 before they are reached. Of a temperature it multiplies the difference from the stress-free temperature. Real parts are never perfectly straight and buckle earlier |
 | Vibration | Frequencies, shapes and how much of the free mass each shape moves. The size of a shape has no physical meaning |
-| Frequency response | Amplitude against frequency, with the peaks marked, and the stress and displacement at the frequency where the part moves most |
+| Frequency response | Amplitude against frequency, with the peaks marked, and the stress and movement at the frequency where the part moves most |
 | Load over time | The saved moments, each value over time, with velocity and acceleration, and the largest force at the supports over all steps. A support that is moved from the first moment on has no largest one, because setting off at once takes a force without a limit. The force of the last moment is shown instead |
 | Heat | Temperature, heat flow, and how well heat in and heat out balance |
 
@@ -730,7 +730,7 @@ opens at its highest stress. A project you open shows what it was saved with.
 The bar over the part says what you see and changes it:
 
 - **The first menu** chooses what the colours show, for example **Stress, von
-  Mises**, **Displacement** or **Safety factor**. It lists what this result has.
+  Mises**, **Movement** or **Safety factor**. It lists what this result has.
   **Part** and **Mesh** at its end show the plain part or its element mesh
   instead. The result stays on the part in every section until you choose one of
   them, also while you change a load or a support.
@@ -791,7 +791,7 @@ At the view you also find:
   switched off are left out. On an **outdated** result the arrows show the loads
   as they are now. Hatching runs along the edge of what is held, so the colours
   on the held face stay in sight. In **Bent** the marks move with the part.
-- **Labels** of loads, supports, the peak and pinned points stand beside the part, with
+- **Labels** of loads, supports, the highest value and pinned points stand beside the part, with
   a line to their place, or above it where there is no room. **behind** says that
   the part hides the place: click the label and the view turns to it. In a small
   view with many loads the labels show only their names, and a label that finds
@@ -815,7 +815,7 @@ After that it stays as you leave it. On a phone it stays closed until you open i
 | Table | Has |
 | - | - |
 | **Buckling shapes** | At how many times the load each shape buckles, the load then, and where the material yields between them. Shapes after that line do not count: the material gives way first |
-| **Natural frequencies** | Each frequency, how far it is from the band you want to keep free, how the part moves and what share of the mass moves along X, Y and Z |
+| **Natural frequencies** | Each frequency, how far it is from the range you want to keep free, how the part moves and what share of the mass moves along X, Y and Z |
 | **Frequencies** | The largest movement at each frequency as a curve, with the goal as a dashed line and the natural frequencies beside it |
 | **Over time** | A curve of the quantity on the part, with a dot for each saved moment, and the moments beside it. Every point you pin on the part has a column. A stress that is kept on the surface only is marked as averaged there |
 | **Contacts** | For static stress with contacts that can open: what each carries, how much of it touches, the highest pressure, the largest gap and how much slides |
@@ -837,12 +837,12 @@ In a narrow window **Curve** and **Numbers** take turns.
 
 **Can it be trusted?** in the panel gives a measured value for each check, and
 opens to what it means and what to do about it: element type and count, badly
-shaped elements, balance of forces or heat, the solver's residual, how much
+shaped elements, balance of forces or heat, the error left in the equations, how much
 neighbouring elements disagree at the highest stress, and the mesh check. Once
 finer meshes agree, the checks that only estimate what the mesh misses count as
 passed. The checks that passed are folded away. The rows for the mesh check
 and the element shapes lead to their tables. It also compares the largest
-displacement with the size of the part: every solve assumes small displacements,
+movement with the size of the part: every solve is written for small movements,
 so past 5% of the longest side take the numbers as approximate, and past 10% do
 not rely on them. When the solver had to assume something about a load, such as
 half of a symmetric part under a bearing load, it says what. The word in the

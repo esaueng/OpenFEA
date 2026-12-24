@@ -25,7 +25,7 @@ export function NaturalFrequenciesTab({ goal, summary: { modes, massParticipatio
         head="Shape"
         columns={[
           { head: headIn("Frequency", "Hz") },
-          ...(band ? [{ head: headIn("Away from the band", "Hz") }] : []),
+          ...(band ? [{ head: headIn("Distance to the range to keep free", "Hz") }] : []),
           ...(mass ? [{ head: "How it moves", isText: true }, ...MODAL_DIRECTIONS.map((direction) => ({ head: `Mass along ${direction}` }))] : [])
         ]}
         rows={modes.map(({ modeIndex, frequencyHz }, index) => ({

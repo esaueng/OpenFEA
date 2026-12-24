@@ -245,7 +245,7 @@ describe("the goal of the other studies", () => {
   });
 
   test.each<[SupportedStudyType, StudyGoal, string]>([
-    ["modal_analysis", { clearBandHz: [55, 45] }, "The band needs two frequencies, the lower one first."],
+    ["modal_analysis", { clearBandHz: [55, 45] }, "The range needs two frequencies, the lower one first."],
     ["steady_state_thermal", { maxTemperatureC: -300 }, "A temperature goal has to be above absolute zero."],
     ["linear_buckling", { minLoadFactor: 0 }, "A goal needs a number above zero."],
     ["linear_buckling", { safetyFactor: 2 }, "This goal does not apply to a buckling study."],

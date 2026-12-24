@@ -176,7 +176,7 @@ const figureText = (quantity: ComparedQuantity, side: ComparedSideId) => `${FIGU
 function placeText(quantity: ComparedQuantity["id"], run: ComparedRun, solved: ComparedRun["cases"][number], { limits }: Comparison): string {
   if (quantity !== "stress" && quantity !== "safety_factor") return "";
   if (quantity === "stress" && limits.some(({ id }) => id === "only_figures")) return " in the whole part";
-  if (countsOpenPlaces(run, solved)) return " everywhere";
+  if (countsOpenPlaces(run, solved)) return " in the whole part";
   return quantity === "stress" && run.answer?.openPoints.length ? ` ${judgedPlaceText(run.answer.openPoints)}` : "";
 }
 

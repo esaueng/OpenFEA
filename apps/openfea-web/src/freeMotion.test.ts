@@ -48,7 +48,7 @@ test("a load case is judged by the sum of its loads, each times its factor", () 
 describe("in words", () => {
   test.each<[string, Setup, string]>([
     ["a slide the load drives", { supports: [fixed(face(1), "y", "z")], loads: [force(face(5), X)] }, "The part can slide along X. Nothing holds it there, so a run has no single answer."],
-    ["a slide nothing drives", { supports: [fixed(face(1), "y", "z")], loads: [force(face(5), Y)] }, "The part can slide along X. Nothing holds it there, but the load does not push that way: stresses are valid, displacements are only relative."],
+    ["a slide nothing drives", { supports: [fixed(face(1), "y", "z")], loads: [force(face(5), Y)] }, "The part can slide along X. Nothing holds it there, but the load does not push that way: stresses are valid, movements are only relative."],
     ["a roller", { supports: [symmetry(face(4))], loads: [force(face(5), X)] }, "The part can slide along X and Y and turn about Z. Nothing holds it there, so a run has no single answer."],
     ["an analysis that needs it held", { type: "modal_analysis", supports: [fixed(face(1), "y", "z")] }, "The part can slide along X. Nothing holds it there, and this analysis needs the whole part held."],
     ["an analysis in time", { type: "dynamic_structural", supports: [fixed(face(1), "y", "z")], loads: [force(face(5), X)] }, "The part can slide along X. Nothing holds it there, so the run follows the free motion."],
