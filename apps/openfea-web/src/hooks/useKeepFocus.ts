@@ -25,7 +25,7 @@ export function useKeepFocus(rootRef: RefObject<HTMLElement | null>, mainRef: Re
     const isLost = () => !document.activeElement || document.activeElement === document.body;
     const remember = ({ target }: FocusEvent) => {
       if (!(target instanceof HTMLElement)) return;
-      const region = target.closest<HTMLElement>("aside, header, main, footer");
+      const region = target.closest<HTMLElement>("aside, header, main, footer, .answer-strip");
       last = { element: target, region, position: region ? controlsOf(region).indexOf(target) : -1 };
     };
     const restore = () => {

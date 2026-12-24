@@ -41,6 +41,8 @@ export interface ResolvedSafetyFactorBasis {
   factor: number;
   /** Applied strength in Pa, for reconstructing display-clamped nodal ratios from stress. */
   strengthPascals?: number;
+  /** Yield strength in Pa on the yield basis, when the whole model has one. */
+  yieldPascals?: number;
   /** Short qualifier for labels: "yield, von Mises". */
   shortLabel: string;
   /** One sentence for the report and exports: "Yield strength over von Mises stress". */
@@ -81,7 +83,7 @@ function singleAssignedMaterial(
     Object.entries(assignment.parameters ?? {}).filter(([, value]) => value !== undefined).sort(([a], [b]) => a.localeCompare(b))
   ])));
   if (distinct.size > 1) {
-    return { reason: "The bodies have different materials or process settings. Re-basing the safety factor needs one material strength for the whole model." };
+    return { reason: "The bodies have different materials or process settings. Another basis needs one strength for the whole part." };
   }
   return effectiveAssignedMaterial(study, assignments[0]!, customMaterials, displayModel) ?? { reason: "The assigned material is not in this project." };
 }
@@ -126,7 +128,7 @@ export function resolveSafetyFactorBasis(input: {
     ultimate,
     allowable
   ];
-  const yieldBasis = yieldResolution(stored, options);
+  const yieldBasis = yieldResolution(stored, options, "reason" in single ? undefined : single.effective.yieldStrength);
   if (stored.strength === "yield" || "reason" in single) {
     const unavailable = options.find((option) => option.strength === stored.strength && !option.available);
     return unavailable ? { ...yieldBasis, fallbackReason: fallbackReason(unavailable) } : yieldBasis;
@@ -169,11 +171,12 @@ export const YIELD_SAFETY_FACTOR_BASIS: ResolvedSafetyFactorBasis = Object.freez
   yieldResolution(DEFAULT_SAFETY_FACTOR_BASIS, [{ strength: "yield", label: "Yield strength", available: true }])
 );
 
-function yieldResolution(stored: SafetyFactorBasis, options: SafetyFactorBasisOption[]): ResolvedSafetyFactorBasis {
+function yieldResolution(stored: SafetyFactorBasis, options: SafetyFactorBasisOption[], yieldPascals?: number): ResolvedSafetyFactorBasis {
   return {
     stored,
     strength: "yield",
     factor: 1,
+    ...(yieldPascals === undefined ? {} : { yieldPascals }),
     shortLabel: "yield, von Mises",
     description: "Yield strength over von Mises stress",
     limitNote: "below it the part yields",
@@ -190,7 +193,7 @@ function ultimateOption(single: AssignedStrength | { reason: string }): SafetyFa
     return {
       ...base,
       available: false,
-      reason: `${material.name} has no ultimate strength on file. Built-in materials list yield strength only; duplicate the material as a custom material and enter its ultimate strength.`
+      reason: `${material.name} has no ultimate strength listed. To use one, duplicate the material and enter it.`
     };
   }
   if (ultimateStrength < effective.yieldStrength) {
@@ -200,7 +203,35 @@ function ultimateOption(single: AssignedStrength | { reason: string }): SafetyFa
 }
 
 function fallbackReason(option: SafetyFactorBasisOption): string {
-  return `${option.label} basis is unavailable: ${option.reason ?? "no strength on file."} Showing the yield basis.`;
+  return `${option.label} cannot be used: ${option.reason ?? "no strength is listed."} The yield strength is used instead.`;
+}
+
+export interface StressLimit {
+  /** "Goal", or "Yield strength" where no safety factor is asked. */
+  name: string;
+  pascals: number;
+  /** Whether the highest element value is over it. */
+  exceeded: boolean;
+}
+
+/** The project can have another material now than the one the run was solved with. */
+const LIMIT_TOLERANCE = 0.01;
+
+/**
+ * The von Mises stress the asked safety factor allows, or without one the
+ * strength itself, where the color scale can end, or why there is none.
+ * `summary` is re-based to `basis`.
+ */
+export function stressLimitOf(summary: ResultSummary | null, basis: ResolvedSafetyFactorBasis, asked?: number): StressLimit | { missing: string } | null {
+  if (!summary || !isStructuralResultSummary(summary)) return null;
+  const pascals = basis.strengthPascals ?? basis.yieldPascals;
+  if (pascals === undefined || !isUsableFactor(pascals)) return { missing: "no single strength is known for the whole part" };
+  const safetyFactor = Number(summary.safetyFactor);
+  if (!(safetyFactor > 0)) return { missing: "this result has no safety factor" };
+  const solvedWith = safetyFactor * pressureToPascals(summary.maxStress, summary.maxStressUnits);
+  if (!(Math.abs(solvedWith - pascals) <= LIMIT_TOLERANCE * pascals)) return { missing: "the run was solved with another strength" };
+  const name = asked === undefined ? basis.options.find((option) => option.strength === basis.strength)!.label : "Goal";
+  return { name, pascals: pascals / (asked ?? 1), exceeded: safetyFactor < (asked ?? 1) };
 }
 
 /** What a safety factor below 1 exceeds on each basis, for sentences. */

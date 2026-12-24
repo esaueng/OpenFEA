@@ -1,4 +1,5 @@
 // Regression: history must invalidate results; portable files must contain all dynamic cases.
+// First it measures the layout (layout-check.mjs); with --layout-only it stops there.
 // Run with: node scripts/verify-project-results-browser.mjs (Chrome; ports 5199 and 9337).
 import { spawn, spawnSync } from "node:child_process";
 import assert from "node:assert/strict";
@@ -7,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createCdpClient } from "./browser-cdp.mjs";
+import { checkLayout } from "./layout-check.mjs";
 
 const PORT = Number(process.env.PORT ?? 5199);
 const CDP_PORT = Number(process.env.CDP_PORT ?? 9337);
@@ -118,7 +120,7 @@ async function run() {
   // Vite's lock also counts a server that was just killed. The port is this script's own, so it may run beside others.
   spawnChild("pnpm", ["--filter", "@openfea/web", "exec", "vite", "--host", "127.0.0.1", "--port", String(PORT), "--strictPort", "--bypass-lock"], { cwd: repoRoot });
   await waitFor("Vite", async () => (await fetch(`http://127.0.0.1:${PORT}/`)).ok);
-  spawnChild(chromeBinary(), ["--headless=new", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--disable-dev-shm-usage", "--no-first-run", "--no-default-browser-check", `--user-data-dir=${profileDir}`, `--remote-debugging-port=${CDP_PORT}`, "about:blank"]);
+  spawnChild(chromeBinary(), ["--headless=new", "--window-size=1440,900", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--disable-dev-shm-usage", "--no-first-run", "--no-default-browser-check", `--user-data-dir=${profileDir}`, `--remote-debugging-port=${CDP_PORT}`, "about:blank"]);
   const cdp = await connectCdp();
   activeCdp = cdp;
   const errors = [];
@@ -126,12 +128,13 @@ async function run() {
   await cdp.send("Page.enable");
   cdp.on("Runtime.exceptionThrown", (params) => errors.push(params.exceptionDetails?.exception?.description ?? params.exceptionDetails?.text));
   await cdp.send("Page.navigate", { url: `http://127.0.0.1:${PORT}/` });
-  await waitFor("app", () => evaluate(cdp, 'document.title.includes("OpenFEA") && document.body.innerText.includes("New study")'));
+  await waitFor("app", () => evaluate(cdp, 'document.title.includes("OpenFEA") && document.body.innerText.includes("Choose a STEP file")'));
   const fixture = await waitFor("fixture imports", () => evaluate(cdp, `(async () => {
     const { loadSampleProject } = await import('/src/lib/api.ts');
     const { project, displayModel } = await loadSampleProject('cantilever', 'dynamic_structural');
+    const peak = { Down: { stress: 10, displacement: 0.1 }, Side: { stress: 20, displacement: 0.4 } };
     const summary = { maxStress: 10, maxStressUnits: 'MPa', maxDisplacement: 0.1, maxDisplacementUnits: 'mm', safetyFactor: 2, reactionForce: 100, reactionForceUnits: 'N', transient: { analysisType: 'dynamic_structural', frameCount: 2, startTime: 0, endTime: 1, timeStep: 1, outputInterval: 1, peakDisplacement: 0.1, peakDisplacementTimeSeconds: 1 } };
-    const variant = id => ({ id, name: id, kind: 'case', caseId: id, summary, fields: [0, 1].flatMap(frameIndex => ['stress', 'displacement'].map(type => ({ id: id + '-' + type + '-' + frameIndex, runId: 'run-local-history-proof', variantId: id, type, location: 'face', values: displayModel.faces.map(() => type === 'stress' ? 10 : 0.1), min: type === 'stress' ? 10 : 0.1, max: type === 'stress' ? 10 : 0.1, units: type === 'stress' ? 'MPa' : 'mm', frameIndex, timeSeconds: frameIndex }))) });
+    const variant = id => ({ id, name: id, kind: 'case', caseId: id, summary, fields: [0, 1].flatMap(frameIndex => ['stress', 'displacement'].map(type => ({ id: id + '-' + type + '-' + frameIndex, runId: 'run-local-history-proof', variantId: id, type, location: 'face', values: displayModel.faces.map((_, index) => index ? peak[id][type] : 0), min: 0, max: peak[id][type], units: type === 'stress' ? 'MPa' : 'mm', frameIndex, timeSeconds: frameIndex }))) });
     const active = variant('Down');
     const other = variant('Side');
     const previous = structuredClone(project);
@@ -139,7 +142,7 @@ async function run() {
     project.studies[0].loads[0].parameters.value = 500;
     return { project, previous, displayModel, active, other, results: { completedRunId: 'run-local-history-proof', summary, fields: active.fields, variants: [active], variantRefs: [active, other].map(({id,name,kind,caseId}) => ({id,name,kind,caseId,persistedSeparately:true})), activeVariantId: active.id } };
   })()`));
-  async function restore(projectFile, ui, readySelector = ".result-variant-selector select") {
+  async function restore(projectFile, ui, readySelector = ".result-bar-cases") {
     const token = `${Date.now()}-${Math.random()}`;
     await callInPage(cdp, (projectFile, ui, token) => {
       sessionStorage.setItem('openfea-test-fixture', JSON.stringify({ projectFile, ui, token }));
@@ -165,12 +168,14 @@ async function run() {
   }
   const projectFile = { format: "openfea-local-project", version: 2, savedAt: new Date().toISOString(), project: fixture.project, displayModel: fixture.displayModel, results: fixture.results };
   const ui = { activeStep: "results", viewMode: "results", homeRequested: false, resultMode: "stress", logs: [], undoStack: [fixture.previous], redoStack: [], runProgress: 100, completedRunId: "run-local-history-proof" };
+  await checkLayout({ cdp, callInPage, waitFor, restore });
+  if (process.argv.includes("--layout-only")) return;
   for (const direction of ["Undo", "Redo"]) {
     await restore(projectFile, { ...ui, undoStack: direction === "Undo" ? [fixture.previous] : [], redoStack: direction === "Redo" ? [fixture.previous] : [] });
     await evaluate(cdp, `document.querySelector('[aria-label="${direction} last change"]').click()`);
     // Undo/redo keep the previous results on screen but mark them outdated (they can't be
     // reported, exported or saved) instead of discarding them.
-    await waitFor("outdated results", () => evaluate(cdp, 'Boolean(document.querySelector(".result-variant-selector select")) && document.body.innerText.includes("Results outdated")'));
+    await waitFor("outdated results", () => evaluate(cdp, 'Boolean(document.querySelector(".result-bar-cases")) && document.querySelector(".answer-strip")?.textContent.startsWith("Outdated.") && document.body.innerText.includes("Results outdated")'));
     const saved = await save();
     if (saved.results || saved.project.studies[0].loads[0].parameters.value !== 250) throw new Error(`${direction} saved stale results or did not restore the load`);
     console.log(`${direction}: load restored; results marked outdated in the UI and absent from the saved file.`);
@@ -184,10 +189,24 @@ async function run() {
   if (saved.results.variants.length !== 2 || saved.results.variantRefs.some(ref => ref.persistedSeparately)) throw new Error('Save omitted a case or retained storage dependencies');
   await evaluate(cdp, `(async () => { const store = await import('/src/lib/localResultsStore.ts'); await store.deleteLocalRunVariantResults('run-local-history-proof'); })()`);
   await restore(saved, { ...ui, undoStack: [], redoStack: [] });
-  for (const id of ['Side', 'Down', 'Side']) {
-    await evaluate(cdp, `(() => { const select = document.querySelector('.result-variant-selector select'); select.value = '${id}'; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
-    await waitFor(`case ${id}`, () => evaluate(cdp, `document.querySelector('.result-variant-selector select')?.value === '${id}'`));
+  const clickText = (selector, text) => callInPage(cdp, (selector, text) => {
+    const button = [...document.querySelectorAll(selector)].find(candidate => candidate.textContent.startsWith(text));
+    if (!button || button.disabled) return false;
+    button.click();
+    return true;
+  }, selector, text);
+  const scaleEndsAt = (title, highest) => waitFor(`the scale of ${title} to end at ${highest}`, () => callInPage(cdp, (title, highest) =>
+    document.querySelector('.legend-title')?.textContent === title && document.querySelector('.legend-end.highest')?.textContent === highest, title, highest));
+  for (const [id, stress, displacement] of [['Side', '20', '0.4'], ['Down', '10', '0.1'], ['Side', '20', '0.4']]) {
+    await waitFor(`the tab of ${id}`, () => clickText('.result-bar-cases button', id));
+    await waitFor(`case ${id}`, () => evaluate(cdp, `document.querySelector('.result-bar-cases [aria-pressed="true"]')?.textContent.startsWith('${id}')`));
+    for (const [quantity, highest] of [['Movement', displacement], ['Stress, von Mises', stress]]) {
+      await waitFor('the menu of quantities', () => clickText('.result-bar > .result-bar-menu', ''));
+      await waitFor(`the entry ${quantity}`, () => clickText('.popup-menu button', quantity));
+      await scaleEndsAt(quantity, highest);
+    }
   }
+  console.log('Result bar: the color scale follows the load case and the quantity.');
   const resaved = await save();
   if (resaved.results.variants.length !== 2 || resaved.results.activeVariantId !== 'Side') throw new Error('Reopened cases were lost when switching');
   if (errors.length) throw new Error(errors.join('\n'));
@@ -224,7 +243,7 @@ async function run() {
     return buildLocalProjectFile(project, displayModel, new Date().toISOString(), { ...results, completedRunId: run.id });
   });
   const modalUi = { ...ui, undoStack: [], redoStack: [], sampleModel: 'cantilever', sampleAnalysisType: 'modal_analysis', resultMode: 'mode_shape', showDeformed: true, selectedModeIndex: 1, completedRunId: modalFile.results.completedRunId };
-  await restore(modalFile, modalUi, '.modal-mode-table');
+  await restore(modalFile, modalUi, '[aria-label^="Shape 1,"]');
   const modalBaseline = await save();
   const canonicalModes = fields => fields.map(({ id, modeIndex, frequencyHz, eigenvalue, scaledResidual, values, vectors, units, surfaceMeshRef, location }) => ({ id, modeIndex, frequencyHz, eigenvalue, scaledResidual, values, vectors, units, surfaceMeshRef, location }));
   // Import deliberately reclassifies provenance; numerical modal data must survive intact.
@@ -256,12 +275,12 @@ async function run() {
   }
   const renderedModes = new Set();
   for (const mode of modalFile.results.summary.modes) {
-    // Mode buttons are disabled while report figures are captured after a restore.
-    await waitFor(`mode ${mode.modeIndex} enabled`, () => callInPage(cdp, modeIndex => document.querySelector(`[aria-label^="Mode ${modeIndex},"]`)?.disabled === false, mode.modeIndex));
-    await callInPage(cdp, modeIndex => document.querySelector(`[aria-label^="Mode ${modeIndex},"]`).click(), mode.modeIndex);
-    await waitFor(`mode ${mode.modeIndex}`, () => callInPage(cdp, modeIndex => document.querySelector(`[aria-label^="Mode ${modeIndex},"]`)?.getAttribute('aria-pressed') === 'true', mode.modeIndex));
+    // Shape buttons are disabled while report figures are captured after a restore.
+    await waitFor(`mode ${mode.modeIndex} enabled`, () => callInPage(cdp, modeIndex => document.querySelector(`[aria-label^="Shape ${modeIndex},"]`)?.disabled === false, mode.modeIndex));
+    await callInPage(cdp, modeIndex => document.querySelector(`[aria-label^="Shape ${modeIndex},"]`).click(), mode.modeIndex);
+    await waitFor(`mode ${mode.modeIndex}`, () => callInPage(cdp, modeIndex => document.querySelector(`[aria-label^="Shape ${modeIndex},"]`)?.getAttribute('aria-pressed') === 'true', mode.modeIndex));
     const phase = await evaluate(cdp, `(() => {
-      const range = document.querySelector('[aria-label="Mode phase"]');
+      const range = document.querySelector('[aria-label="Swing"]');
       const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
       setter.call(range, '12');
       range.dispatchEvent(new Event('input', { bubbles: true }));
@@ -269,7 +288,7 @@ async function run() {
       return Number(range.max);
     })()`);
     if (phase !== 23) throw new Error('Modal phase frames were lost');
-    await waitFor('half-cycle phase', () => evaluate(cdp, `document.querySelector('[aria-label="Mode phase"]').value === '12'`));
+    await waitFor('half-cycle phase', () => evaluate(cdp, `document.querySelector('[aria-label="Swing"]').value === '12'`));
     const renderedHash = await waitFor(`rendered mode ${mode.modeIndex}`, async () => {
       const hash = await renderedModeHash();
       return hash !== null && !renderedModes.has(hash) ? hash : null;
@@ -279,7 +298,7 @@ async function run() {
     assert.deepEqual(modalSaved.results.fields, modalBaseline.results.fields, 'Mode selection or phase altered canonical saved fields');
   }
   const modalSaved = await save();
-  await restore(modalSaved, { ...modalUi, selectedModeIndex: 6 }, '.modal-mode-table');
+  await restore(modalSaved, { ...modalUi, selectedModeIndex: 6 }, '[aria-label^="Shape 1,"]');
   const reopenedModal = await save();
   if (reopenedModal.results.fields.length !== 6 || reopenedModal.results.summary.convergedModeCount !== 6) throw new Error('Reopen lost modal modes');
   assert.deepEqual(canonicalModes(reopenedModal.results.fields), canonicalModes(modalFile.results.fields));

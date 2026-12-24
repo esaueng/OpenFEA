@@ -82,7 +82,7 @@ function solveModes(
   const factor = linearSystem?.sparseFactor;
   if (!linearSystem || !factor) throw new Error("Buckling analysis needs a factorization.");
   if (linearSystem.singular || system.freeMotions.length) {
-    return failure("insufficient-buckling-constraints", "The supports leave part of the model free to move. Buckling analysis needs a fully supported part.");
+    return failure("insufficient-buckling-constraints", "The part can still move as a whole. A buckling study needs supports that hold it in every direction.");
   }
   const destabilizing = reducedDestabilizingStiffness(model, system, reference, options);
   const free = system.free.length;
@@ -118,11 +118,11 @@ function solveModes(
   const modes = found.slice(0, requestedModeCount);
   const modeCountCheck = checkCount(system, destabilizing, found, modes.length, options);
   const warning = modeCountCheck && modeCountCheck.counted > modeCountCheck.reported
-    ? `The part has ${modeCountCheck.counted} buckling modes below a load factor of ${modeCountCheck.belowFactor.toPrecision(4)}, but only ${modeCountCheck.reported} were found. Request more modes.`
+    ? `The part has ${modeCountCheck.counted} buckling shapes below ${modeCountCheck.belowFactor.toPrecision(4)} times the load, but only ${modeCountCheck.reported} were found. Ask for more shapes.`
     : modes.length === 0
       ? describeNoModes(model, system, destabilizing, reference, options)
       : modes.length < requestedModeCount
-        ? `Found only ${modes.length} of ${requestedModeCount} buckling modes.`
+        ? `Only ${modes.length} of ${requestedModeCount} buckling shapes were found.`
         : undefined;
   options.hooks?.onProgress?.({ phase: "solve", completed: 1, total: 1 });
   return {
@@ -203,7 +203,7 @@ function describeNoModes(
   const factor = (LARGEST_STRAIN * modulus) / peakStress;
   return countBelow(system, destabilizing, factor, options) === 0
     ? "This load does not buckle the part. Buckling needs compression."
-    : "The buckling search did not converge. Refine the mesh or check the load.";
+    : "No buckling shape could be found. Use a finer mesh, or check the load.";
 }
 
 /** Scales the largest nodal displacement to 1, with the largest component positive. */

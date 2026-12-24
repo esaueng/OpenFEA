@@ -13,11 +13,12 @@ type Request = { id: number; content: ArrayBuffer; lod: StepDisplayLod };
 
 self.onmessage = async (event: MessageEvent<Request>) => {
   const { id, content, lod } = event.data;
+  const importer = await occtimportjs({ locateFile: (path) => path.endsWith(".wasm") ? occtWasmUrl : path }).catch(() => null);
+  if (!importer) return self.postMessage({ id, ok: false, notStarted: true });
   try {
-    const importer = await occtimportjs({ locateFile: (path) => path.endsWith(".wasm") ? occtWasmUrl : path });
     const result = readStepFileForDisplay(importer, new Uint8Array(content), lod);
     const meshes = result.meshes ?? [];
-    if (meshes.length > MAX_STEP_DISPLAY_MESHES) throw new Error("STEP display mesh limit exceeded.");
+    if (meshes.length > MAX_STEP_DISPLAY_MESHES) throw new Error("The part has too many details to be shown.");
     let positionComponents = 0;
     let indexCount = 0;
     let faceCount = 0;
@@ -30,14 +31,14 @@ self.onmessage = async (event: MessageEvent<Request>) => {
       indexCount += indices.length;
       faceCount += faces.length;
       if (positionComponents > MAX_STEP_DISPLAY_POSITION_COMPONENTS || indexCount > MAX_STEP_DISPLAY_INDICES || faceCount > MAX_STEP_DISPLAY_FACES) {
-        throw new Error("STEP display tessellation exceeds the browser preview limit.");
+        throw new Error("The part has too many details to be shown.");
       }
       return { name: typeof (mesh as { name?: unknown }).name === "string" ? (mesh as { name: string }).name : undefined, positions, normals, indices, faces };
     });
     const transfer = serialized.flatMap((mesh) => [mesh.positions.buffer, mesh.normals.buffer, mesh.indices.buffer]);
     self.postMessage({ id, ok: true, success: result.success, errorCode: result.errorCode, meshes: serialized }, transfer);
   } catch (error) {
-    self.postMessage({ id, ok: false, message: error instanceof Error ? error.message : "STEP display import failed." });
+    self.postMessage({ id, ok: false, message: error instanceof Error ? error.message : "The STEP file could not be read." });
   }
 };
 

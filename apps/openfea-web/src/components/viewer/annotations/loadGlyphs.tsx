@@ -1,12 +1,13 @@
 import type { DisplayFace } from "@openfea/schema";
 import { LOAD_DEFINITIONS } from "@openfea/study-core";
-import { Billboard, Line } from "@react-three/drei";
+import { Billboard } from "@react-three/drei";
 import * as THREE from "three";
 import { pointOnAxis } from "../../../bearingFaces";
-import { payloadMassLabelOffset } from "../../../calloutLabelLayout";
 import { faceNormalIsUsable, loadMarkerViewportPresentation } from "../../../loadPreview";
 import type { ViewerLoadMarker } from "../../../workspaceViewTypes";
-import { BoundaryLabelLeader, SceneLabel } from "./sceneLabels";
+import { useSceneColors } from "../viewerContexts";
+import { MarkRing } from "./marks";
+import { LabelPlace } from "./sceneLabels";
 
 export function loadMarkerAnchor(marker: ViewerLoadMarker, face: DisplayFace): [number, number, number] {
   return marker.point ?? marker.payloadObject?.center ?? face.center;
@@ -39,6 +40,7 @@ export function loadGlyphSurfacePoint(marker: ViewerLoadMarker, face: DisplayFac
 }
 
 const ARROW_LENGTH = 0.54;
+const ARROW_TARGET = 0.09;
 
 /**
  * The arrow of a bearing load, and the direction that leads out of the part
@@ -62,135 +64,47 @@ export function bearingLoadArrow(marker: ViewerLoadMarker, face: DisplayFace, sc
   }
   const outward = length && picked < 0 ? axis.clone().negate() : axis;
   const mouth = center.addScaledVector(outward, (length ?? 0) / 2 + 0.08 * scale);
-  const end = mouth.addScaledVector(direction, Math.max(radius, ARROW_LENGTH * scale));
+  // On a result it ends at the wall, where the stress beyond it is what counts.
+  const end = mouth.addScaledVector(direction, marker.factor === undefined ? Math.max(radius, ARROW_LENGTH * scale) : radius);
   return { start: end.clone().sub(arrow), end, outward };
 }
 
 /** The way the arrow of a load points, unless it is a bearing load. A pressure all round a hole or pin has no single direction, so it has no arrow. */
 export function loadArrowDirection(marker: ViewerLoadMarker, face: DisplayFace): THREE.Vector3 {
   if (LOAD_DEFINITIONS[marker.type].alongFaceNormal && (face.surfaceType === "cylindrical" || !faceNormalIsUsable(face))) return new THREE.Vector3();
-  return marker.directionLabel === "Normal" ? new THREE.Vector3(...face.normal).normalize() : markerDirectionInModelSpace(marker);
+  const direction = marker.directionLabel === "Normal" ? new THREE.Vector3(...face.normal).normalize() : markerDirectionInModelSpace(marker);
+  // A combination with a negative factor turns the load round.
+  return (marker.factor ?? 1) < 0 ? direction.negate() : direction;
 }
 
 function markerDirectionInModelSpace(marker: ViewerLoadMarker) {
   return new THREE.Vector3(...marker.direction).normalize();
 }
 
-function labelLaneOffset(index: number) {
-  const safeIndex = Number.isFinite(index) && index >= 0 ? Math.floor(index) : 0;
-  const lane = (safeIndex % 3) - 1;
-  const row = Math.floor(safeIndex / 3);
-  return { lane, row };
-}
-
-export function LoadGlyph({ marker, face, active, labelPosition, scale = 1 }: { marker: ViewerLoadMarker; face: DisplayFace; active: boolean; labelPosition?: [number, number, number]; scale?: number }) {
-  const presentation = loadMarkerViewportPresentation(marker);
-  const markerColor = marker.type === "gravity" ? presentation.color : active ? "#4da3ff" : presentation.color;
-  const labelTone = marker.type === "gravity" ? presentation.tone : active ? "active-load" : presentation.tone;
-
+export function LoadGlyph({ marker, face, scale = 1 }: { marker: ViewerLoadMarker; face: DisplayFace; scale?: number }) {
+  const { name, text, showArrow, showRing } = loadMarkerViewportPresentation(marker);
+  const tone = marker.isOutOfCase ? "muted" : "load";
   const bearing = bearingLoadArrow(marker, face, scale);
   const normal = bearing?.outward ?? holeMouth(marker, face)?.outward ?? new THREE.Vector3(...face.normal).normalize();
   const center = new THREE.Vector3(...loadMarkerAnchor(marker, face));
-  const tangent = new THREE.Vector3().crossVectors(normal, new THREE.Vector3(0, 1, 0));
-  if (tangent.lengthSq() < 0.001) tangent.set(1, 0, 0);
-  tangent.normalize();
-  const arrowDirection = loadArrowDirection(marker, face);
-  const { start, end } = bearing ?? arrowPointsOutsideSurface(loadGlyphSurfacePoint(marker, face, scale), normal, arrowDirection, ARROW_LENGTH * scale, 0.12 * scale);
-  const payloadOffset = payloadMassLabelOffset(marker.labelIndex);
-  const massLabelPosition = labelPosition ? new THREE.Vector3(...labelPosition) : center
-    .clone()
-    .add(tangent.clone().multiplyScalar(payloadOffset.tangent * scale))
-    .add(normal.clone().multiplyScalar(0.24 * scale))
-    .add(new THREE.Vector3(0, payloadOffset.lift * scale, 0));
-  const forceLabelPosition = labelPosition ? new THREE.Vector3(...labelPosition) : loadGlyphLabelPosition(marker, face, start, normal, arrowDirection, scale);
-  const glyphAnchor = presentation.showArrow ? end.toArray() as [number, number, number] : center.toArray() as [number, number, number];
-
+  const { start, end } = bearing ?? arrowPointsOutsideSurface(loadGlyphSurfacePoint(marker, face, scale), normal, loadArrowDirection(marker, face), ARROW_LENGTH * scale, 0.12 * scale);
   return (
     <group>
-      {presentation.showArrow && <ArrowGlyph start={start} end={end} color={markerColor} scale={scale} />}
-      {presentation.showLeader && (
-        <PayloadMassLeader
-          anchor={center}
-          labelPosition={massLabelPosition}
-          color={markerColor}
-          scale={scale}
-        />
-      )}
-      {labelPosition && <BoundaryLabelLeader anchor={glyphAnchor} labelPosition={labelPosition} color={markerColor} scale={scale} />}
-      <SceneLabel
-        label={presentation.label}
-        position={(presentation.showArrow ? forceLabelPosition : massLabelPosition).toArray()}
-        tone={labelTone}
-        scale={scale}
-      />
+      {showArrow && <ArrowGlyph start={start} end={end} edited={marker.edited} isSetBack={marker.isOutOfCase} dashed={marker.value === undefined && !marker.fromStudy} scale={scale} />}
+      {showRing && <AnchorRing tone={tone} anchor={center} inner={0.045} outer={0.072} scale={scale} />}
+      {marker.edited && !showArrow && <AnchorRing tone={tone} anchor={center} inner={0.1} outer={0.13} scale={scale} />}
+      <LabelPlace position={(showArrow ? start : center).toArray()} label={{ id: `load:${marker.id}`, name, text, tone, inside: showRing }} />
     </group>
   );
 }
 
-export function loadGlyphLabelPosition(
-  marker: ViewerLoadMarker,
-  face: DisplayFace,
-  arrowStart?: THREE.Vector3,
-  faceNormal?: THREE.Vector3,
-  arrowDirection?: THREE.Vector3,
-  scale = 1
-) {
-  const normal = faceNormal?.clone().normalize() ?? new THREE.Vector3(...face.normal).normalize();
-  const direction = arrowDirection?.clone().normalize() ?? markerDirectionInModelSpace(marker);
-  const start = arrowStart?.clone() ?? arrowPointsOutsideSurface(
-    loadGlyphSurfacePoint(marker, face, scale),
-    normal,
-    marker.directionLabel === "Normal" ? normal : direction,
-    ARROW_LENGTH * scale,
-    0.12 * scale
-  ).start;
-  const side = new THREE.Vector3().crossVectors(direction, normal);
-  if (side.lengthSq() < 0.001) side.crossVectors(direction, new THREE.Vector3(0, 1, 0));
-  if (side.lengthSq() < 0.001) side.set(1, 0, 0);
-  side.normalize();
-  const { lane, row } = labelLaneOffset(marker.labelIndex);
-  return start
-    .add(direction.clone().multiplyScalar(-0.18 * scale))
-    .add(normal.clone().multiplyScalar((0.1 + row * 0.08) * scale))
-    .add(side.multiplyScalar(lane * 0.22 * scale));
-}
-
-export function PickedLoadLocationMarker({ marker, face, active, scale = 1 }: { marker: ViewerLoadMarker; face: DisplayFace; active: boolean; scale?: number }) {
-  const normal = new THREE.Vector3(...face.normal).normalize();
-  const anchor = loadGlyphSurfacePoint(marker, face, scale).clone().add(normal.multiplyScalar(0.035 * scale));
-  const color = active ? "#4da3ff" : "#93c5fd";
+function AnchorRing({ tone, anchor, inner, outer, scale }: { tone: "load" | "muted"; anchor: THREE.Vector3; inner: number; outer: number; scale: number }) {
   return (
-    <Billboard position={anchor.toArray()} renderOrder={24}>
+    <Billboard position={anchor.toArray()}>
       <group scale={scale}>
-        <mesh>
-          <ringGeometry args={[0.055, 0.075, 36]} />
-          <meshBasicMaterial color={color} depthTest={false} transparent opacity={0.96} toneMapped={false} />
-        </mesh>
-        <mesh>
-          <circleGeometry args={[0.026, 28]} />
-          <meshBasicMaterial color={color} depthTest={false} transparent opacity={0.72} toneMapped={false} />
-        </mesh>
-        <Line points={[[-0.105, 0, 0.002], [-0.078, 0, 0.002]]} color={color} transparent opacity={0.82} lineWidth={1.15} depthTest={false} />
-        <Line points={[[0.078, 0, 0.002], [0.105, 0, 0.002]]} color={color} transparent opacity={0.82} lineWidth={1.15} depthTest={false} />
-        <Line points={[[0, -0.105, 0.002], [0, -0.078, 0.002]]} color={color} transparent opacity={0.82} lineWidth={1.15} depthTest={false} />
-        <Line points={[[0, 0.078, 0.002], [0, 0.105, 0.002]]} color={color} transparent opacity={0.82} lineWidth={1.15} depthTest={false} />
+        <MarkRing tone={tone} inner={inner} outer={outer} />
       </group>
     </Billboard>
-  );
-}
-
-function PayloadMassLeader({ anchor, labelPosition, color, scale = 1 }: { anchor: THREE.Vector3; labelPosition: THREE.Vector3; color: string; scale?: number }) {
-  const labelAnchor = labelPosition.clone().add(anchor.clone().sub(labelPosition).normalize().multiplyScalar(0.16 * scale));
-  return (
-    <group>
-      <Line points={[anchor.toArray(), labelAnchor.toArray()]} color={color} transparent opacity={0.82} lineWidth={1.4} />
-      <Billboard position={anchor.toArray()}>
-        <mesh scale={scale}>
-          <ringGeometry args={[0.045, 0.072, 28]} />
-          <meshBasicMaterial color={color} depthTest={false} toneMapped={false} transparent opacity={0.92} />
-        </mesh>
-      </Billboard>
-    </group>
   );
 }
 
@@ -210,43 +124,44 @@ export function arrowPointsOutsideSurface(surfacePoint: THREE.Vector3, normal: T
   };
 }
 
-function ArrowGlyph({
-  start,
-  end,
-  color,
-  scale = 1,
-  shaftRadius = 0.02 * scale,
-  headRadius = 0.072 * scale,
-  headLength = 0.2 * scale
-}: {
-  start: THREE.Vector3;
-  end: THREE.Vector3;
-  color: string;
-  scale?: number;
-  shaftRadius?: number;
-  headRadius?: number;
-  headLength?: number;
-}) {
+/** The pieces of a shaft: where they stand along it, and how much of it they are. */
+const SOLID = [{ middle: 0.5, share: 1 }];
+const DASHES = [{ middle: 0.13, share: 0.26 }, { middle: 0.65, share: 0.26 }];
+
+/** An arrow without a size is dashed. Drawn twice: the second arrow, a little larger and inside out, is the outline that sets the first off from the part. */
+function ArrowGlyph({ start, end, edited = false, isSetBack = false, dashed, scale }: { start: THREE.Vector3; end: THREE.Vector3; edited?: boolean; isSetBack?: boolean; dashed: boolean; scale: number }) {
+  const colors = useSceneColors();
   const direction = end.clone().sub(start);
-  const directionLength = direction.length();
-  if (directionLength < 0.001) return null;
+  if (direction.length() < 0.001) return null;
   const unitDirection = direction.clone().normalize();
-  const shaftEnd = end.clone().add(unitDirection.clone().multiplyScalar(-headLength * 0.72));
-  const shaftDirection = shaftEnd.clone().sub(start);
-  const shaftLength = Math.max(0.001, shaftDirection.length());
-  const midpoint = start.clone().add(shaftDirection.clone().multiplyScalar(0.5));
+  const shaftRadius = (edited ? 0.036 : 0.02) * scale;
+  const headRadius = (edited ? 0.1 : 0.072) * scale;
+  const headLength = 0.2 * scale;
+  const shaftEnd = end.clone().addScaledVector(unitDirection, -headLength * 0.72);
+  const shaftLength = Math.max(0.001, shaftEnd.distanceTo(start));
   const quaternion = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), unitDirection);
-  const conePosition = end.clone().add(unitDirection.clone().multiplyScalar(-headLength * 0.5));
+  const coneCenter = end.clone().addScaledVector(unitDirection, -headLength * 0.5);
+  const drawn = [{ grow: 0, color: isSetBack ? colors.muted : colors.load, side: THREE.FrontSide }, { grow: 0.012 * scale, color: colors.ground, side: THREE.BackSide }].map(({ grow, color, side }) => (
+    <group key={side}>
+      {(dashed ? DASHES : SOLID).map(({ middle, share }) => (
+        <mesh key={middle} position={start.clone().lerp(shaftEnd, middle).toArray()} quaternion={quaternion}>
+          <cylinderGeometry args={[shaftRadius + grow, shaftRadius + grow, shaftLength * share + 2 * grow, 16]} />
+          <meshBasicMaterial color={color} side={side} toneMapped={false} />
+        </mesh>
+      ))}
+      <mesh position={coneCenter.clone().addScaledVector(unitDirection, grow).toArray()} quaternion={quaternion}>
+        <coneGeometry args={[headRadius + 1.4 * grow, headLength + 4 * grow, 24]} />
+        <meshBasicMaterial color={color} side={side} toneMapped={false} />
+      </mesh>
+    </group>
+  ));
   return (
-    <>
-      <mesh position={midpoint.toArray()} quaternion={quaternion}>
-        <cylinderGeometry args={[shaftRadius, shaftRadius, shaftLength, 16]} />
-        <meshBasicMaterial color={color} />
+    <group userData={{ openfeaArrow: [start, end] }}>
+      {drawn}
+      {/* The shaft alone is too thin to hit. */}
+      <mesh position={start.clone().lerp(end, 0.5).toArray()} quaternion={quaternion} visible={false}>
+        <cylinderGeometry args={[ARROW_TARGET * scale, ARROW_TARGET * scale, start.distanceTo(end), 8]} />
       </mesh>
-      <mesh position={conePosition.toArray()} quaternion={quaternion}>
-        <coneGeometry args={[headRadius, headLength, 24]} />
-        <meshBasicMaterial color={color} />
-      </mesh>
-    </>
+    </group>
   );
 }

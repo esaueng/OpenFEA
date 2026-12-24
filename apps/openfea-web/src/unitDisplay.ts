@@ -89,24 +89,6 @@ export function formatMaterialProperty(material: Material, property: MaterialPro
 }
 
 /**
- * The unit a project enters and reads stresses in: MPa for SI, ksi for US. It is
- * the unit material strengths and result stresses display in (`stressForUnits`).
- */
-export function projectStressUnit(unitSystem: UnitSystem): "MPa" | "ksi" {
-  return unitSystem === "US" ? "ksi" : "MPa";
-}
-
-/** A stored stress in Pa expressed in the project's stress unit. */
-export function stressPascalsToProjectUnits(valuePa: number, unitSystem: UnitSystem): number {
-  return stressForUnits(valuePa / 1_000_000, "MPa", unitSystem).value;
-}
-
-/** A stress typed in the project's stress unit, converted to Pa for storage. */
-export function stressPascalsFromProjectUnits(value: number, unitSystem: UnitSystem): number {
-  return (unitSystem === "US" ? value * MPA_PER_KSI : value) * 1_000_000;
-}
-
-/**
  * Every unit a stored load or heat result may name, with its size in the kind's
  * stored unit. New loads use the kind's own unit; older files and models meshed
  * in mm also hold the others, which the solver path reads by name.
@@ -183,7 +165,8 @@ export function resultSummaryForUnits(summary: ResultSummary, unitSystem: UnitSy
   const transient = summary.transient
     ? {
       ...summary.transient,
-      peakDisplacement: lengthForUnits(summary.transient.peakDisplacement, summary.maxDisplacementUnits, unitSystem).value
+      peakDisplacement: lengthForUnits(summary.transient.peakDisplacement, summary.maxDisplacementUnits, unitSystem).value,
+      ...(summary.transient.peakReactionForce !== undefined ? { peakReactionForce: forceForUnits(summary.transient.peakReactionForce, summary.reactionForceUnits, unitSystem).value } : {})
     }
     : undefined;
   const response = summary.frequencyResponse;
@@ -320,27 +303,21 @@ export function defaultSolverMethodForStudy(study: Pick<Study, "type">): string 
   return STUDY_TYPES[study.type].solver?.method ?? "--";
 }
 
-export function solverRunnerLabelForResult(provenance: ResultProvenance | undefined): string {
-  if (provenance?.solver === IMPORTED_PROJECT_SOLVER) return "--";
-  if (provenance?.runnerVersion?.startsWith("browser-")) return "in-browser solve worker";
-  return provenance?.solver === "opencae-core-cloud" ? "cloud container" : "local core worker";
-}
-
 export function formatMeshSourceLabel(meshSource: ResultProvenance["meshSource"] | undefined, displayModel?: DisplayModel): string {
   if (meshSource === "actual_volume_mesh") {
-    if (displayModel?.coreCloudGeometry?.kind === "sample_procedural") return "Procedural sample mesh (simplified)";
-    return "Actual volume mesh";
+    if (displayModel?.coreCloudGeometry?.kind === "sample_procedural") return "Mesh of the simplified sample";
+    return "Mesh of the part";
   }
-  if (meshSource === "structured_block_core") return "Structured tetrahedral mesh of the block";
+  if (meshSource === "structured_block_core") return "Regular mesh of the block";
   if (meshSource === "opencae_core_tet4") return "OpenFEA Core Tet4";
-  if (meshSource === "structured_block_proxy" || meshSource === "display_bounds_proxy") return "OpenFEA Core Preview";
+  if (meshSource === "structured_block_proxy" || meshSource === "display_bounds_proxy") return "Coarse block, not the part";
   if (typeof meshSource === "string" && meshSource) return meshSource.replaceAll("_", " ");
   return "--";
 }
 
 export function legacyResultWarningForProvenance(provenance: ResultProvenance | undefined): string | null {
   return isLegacyBackendResult(provenance)
-    ? "This result is historical and read-only. Re-run locally in this browser for current production results."
+    ? "This is an old result, which can only be looked at. Run the study again to get a current one."
     : null;
 }
 
@@ -458,3 +435,6 @@ export function densityForUnits(value: number, units: string, unitSystem: UnitSy
 export function displayUnitText(text: string): string {
   return text.replace(/\^(-?)([0-9])/g, (_, sign: string, digit: string) => `${sign ? "⁻" : ""}${"⁰¹²³⁴⁵⁶⁷⁸⁹"[Number(digit)]}`);
 }
+
+/** The same for running text, where a number keeps its unit when the line breaks. */
+export const unbrokenText = (text: string) => displayUnitText(text).replace(/(\d) (?=\S)/g, "$1\u00a0");

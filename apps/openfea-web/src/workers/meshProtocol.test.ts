@@ -56,7 +56,7 @@ describe("mesh worker protocol", () => {
 
     expect(normalizeMeshWorkerError(error)).toMatchObject({
       name: STEP_GEOMETRY_REPAIR_LOST_VOLUME_ERROR_NAME,
-      message: expect.stringContaining("repaired attempt was discarded")
+      message: expect.stringContaining("could not be joined within 0.05 mm")
     });
   });
 });

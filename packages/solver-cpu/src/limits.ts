@@ -61,7 +61,7 @@ export function boundedThermalMaxDofs(
 
 export function structuralDofLimitError(dofs: number, maxDofs: number): CpuSolverError | undefined {
   return dofs > maxDofs
-    ? { code: "max-dofs-exceeded", message: `The model has ${count(dofs)} degrees of freedom, more than the ${count(maxDofs)} allowed here. Use ${SMALLER_MESH}.` }
+    ? { code: "max-dofs-exceeded", message: `The mesh has ${count(dofs / 3)} nodes, more than the ${count(Math.floor(maxDofs / 3))} that can be solved here. Use ${SMALLER_MESH}.` }
     : undefined;
 }
 

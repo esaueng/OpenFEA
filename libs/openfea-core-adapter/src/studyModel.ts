@@ -31,7 +31,7 @@ import {
   type Study
 } from "@openfea/schema";
 import { structuralDofBudget } from "@openfea/solve-pipeline/limits";
-import { STUDY_TYPES, inferGlobalCriticalPrintAxis, outputIntervalFor, reversedBearingLoads } from "@openfea/study-core";
+import { STUDY_TYPES, drivenByImposedMotion, inferGlobalCriticalPrintAxis, loadColumns, outputIntervalFor, reversedOneWayLoads } from "@openfea/study-core";
 import type { SelectionMappingDiagnostic } from "./faceMapping";
 import { dimensionMeters, displayModelUsesUprightSolverFrame, vector3, type DisplayFrameTransform } from "./frames";
 import { displayFaceSurfaceSets, loadActs, studyConditionsOnMesh, type PayloadContact } from "./studyConditions";
@@ -186,13 +186,13 @@ export function openFeaCoreEligibility(
 ): OpenFeaCoreEligibility {
   const { usesLoads, solver } = STUDY_TYPES[study.type];
   if (!solver) {
-    return { ok: false, reason: "OpenFEA Core browser solve does not support this analysis type." };
+    return { ok: false, reason: "This version cannot solve the study." };
   }
   if (study.constraints.some((constraint) => constraint.type === "unsupported") || (usesLoads && study.loads.some((load) => load.type === "unsupported"))) {
     return { ok: false, reason: "This study has a support or load made by a newer version of OpenFEA. Remove it before solving here." };
   }
   if (!displayModel?.dimensions || !positiveDimensions(displayModel.dimensions)) {
-    return { ok: false, reason: "OpenFEA Core requires usable block-like display dimensions." };
+    return { ok: false, reason: "The size of this part is not known. Upload it again." };
   }
   if (isComplexGeometry(displayModel, study) && !hasActualCoreVolumeMesh(study, displayModel) && !capabilities?.canMeshOnDemand) {
     // Complex geometry without a stored volume mesh is only runnable when the
@@ -200,25 +200,25 @@ export function openFeaCoreEligibility(
     // otherwise fail honestly — never estimate.
     return { ok: false, reason: COMPLEX_CORE_MESH_REQUIRED_REASON };
   }
-  if (!study.materialAssignments.length) return { ok: false, reason: "OpenFEA Core requires an assigned material." };
+  if (!study.materialAssignments.length) return { ok: false, reason: "Choose what the part is made of." };
   let assignedMaterials: MaterialStudyResolution[];
   try {
     assignedMaterials = study.materialAssignments.map((assignment) => materialResolutionForAssignment(assignment, customMaterials));
   } catch (error) {
-    return { ok: false, reason: error instanceof Error ? error.message : "OpenFEA Core could not resolve the assigned material." };
+    return { ok: false, reason: error instanceof Error ? error.message : "The material of this part is not known here. Choose another one." };
   }
   // Without a stored mesh the run meshes first, with body identity.
   const storedModel = actualCoreVolumeMeshArtifact(study)?.model;
   const perBodyMeshReason = storedModel ? perBodyMaterialMeshMismatch(study, storedModel) : undefined;
   if (perBodyMeshReason) return { ok: false, reason: perBodyMeshReason };
   if (study.type === "steady_state_thermal") {
-    if (assignedMaterials.some((assigned) => !assigned.material.thermalConductivity)) return { ok: false, reason: "Steady thermal analysis requires material thermal conductivity." };
-    if (!study.constraints.some((constraint) => constraint.type === "prescribed_temperature" || constraint.type === "convection")) return { ok: false, reason: "Steady thermal analysis requires a fixed temperature or convection on at least one face." };
-    if (study.loads.some((load) => load.type !== "heat_flux" && load.type !== "heat_generation")) return { ok: false, reason: "Steady thermal studies accept heat flux and heat generation only." };
+    if (assignedMaterials.some((assigned) => !assigned.material.thermalConductivity)) return { ok: false, reason: "A heat study needs a material with a thermal conductivity." };
+    if (!study.constraints.some((constraint) => constraint.type === "prescribed_temperature" || constraint.type === "convection")) return { ok: false, reason: "A heat study needs a temperature or convection on at least one face." };
+    if (study.loads.some((load) => load.type !== "heat_flux" && load.type !== "heat_generation")) return { ok: false, reason: "A heat study takes heat flux and heat generation only." };
     return { ok: true };
   }
   if (!study.constraints.some((constraint) => constraint.type === "fixed" || constraint.type === "prescribed_displacement" || constraint.type === "symmetry" || constraint.type === "elastic_support")) {
-    return { ok: false, reason: "OpenFEA Core requires at least one fixed, symmetry, elastic or prescribed-displacement support." };
+    return { ok: false, reason: "Nothing holds the part. Add a support." };
   }
   const elasticOnly = !study.constraints.some((constraint) => constraint.type === "fixed" || constraint.type === "prescribed_displacement" || constraint.type === "symmetry");
   if (elasticOnly && !study.constraints.some((constraint) => {
@@ -229,8 +229,8 @@ export function openFeaCoreEligibility(
   }
   if (!usesLoads) return { ok: true };
   if (study.type === "dynamic_structural" || study.type === "harmonic_response") {
-    if (study.loads.some((load) => load.type === "bolt_preload")) return { ok: false, reason: "Equivalent bolt preload is supported for static and buckling studies only." };
-    if (study.loads.some((load) => load.type === "temperature")) return { ok: false, reason: "A temperature load is steady, so it applies to static and buckling studies only." };
+    if (study.loads.some((load) => load.type === "bolt_preload")) return { ok: false, reason: "A bolt preload applies to static stress and buckling studies only." };
+    if (study.loads.some((load) => load.type === "temperature")) return { ok: false, reason: "A temperature load is steady, so it applies to static stress and buckling studies only." };
     if (study.type === "harmonic_response" && study.loads.some((load) => load.type === "bearing_load")) return { ok: false, reason: "A bearing load can only push, so it cannot swing in a frequency response study. Use a force instead." };
   }
   if (study.loads.some((load) => load.type === "temperature") && assignedMaterials.some(({ material }) => material.thermalExpansionCoefficient === undefined)) {
@@ -239,21 +239,15 @@ export function openFeaCoreEligibility(
   // A prescribed displacement IS a load driver: imposed motion stresses the
   // part with no applied force. Studies driven only by imposed motion skip
   // the applied-load gate but keep the load-case gate below.
-  const drivenByImposedMotion = study.loads.length === 0 &&
-    study.constraints.some((constraint) => constraint.type === "prescribed_displacement" && Number(constraint.parameters.value) !== 0);
-  if (!study.loads.length && !drivenByImposedMotion) return { ok: false, reason: "OpenFEA Core requires at least one load." };
-  const reversed = reversedBearingLoads(study)[0];
+  const isDriven = study.loads.length === 0 && drivenByImposedMotion(study);
+  if (!study.loads.length && !isDriven) return { ok: false, reason: "Nothing acts on the part. Add a load." };
+  const reversed = reversedOneWayLoads(study)[0];
   if (reversed) return { ok: false, reason: reversed.message };
-  const combinations = structuralLoadCombinations(study).filter((combination) => combination.enabled);
-  const requiredCaseIds = new Set([
-    ...structuralLoadCases(study).filter((loadCase) => loadCase.enabled).map((loadCase) => loadCase.id),
-    ...combinations.flatMap((combination) => combination.factors.map((factor) => factor.caseId))
-  ]);
-  const requiredLoadIds = new Set(structuralLoadCases(study).filter((loadCase) => requiredCaseIds.has(loadCase.id)).flatMap((loadCase) => loadCase.loadIds));
-  if (!requiredCaseIds.size) return { ok: false, reason: "OpenFEA Core requires at least one enabled load case or combination." };
-  const hasNonzeroLoad = study.loads.some((load) => requiredLoadIds.has(load.id) && loadActs(load));
-  if (!hasNonzeroLoad && !drivenByImposedMotion) {
-    return { ok: false, reason: "OpenFEA Core requires a load with a finite positive value and direction." };
+  const columns = loadColumns(study).filter(({ enabled }) => enabled);
+  if (!columns.length) return { ok: false, reason: "Switch on a load case that has loads." };
+  const hasNonzeroLoad = study.loads.some((load) => loadActs(load) && columns.some(({ factors }) => factors.has(load.id)));
+  if (!hasNonzeroLoad && !isDriven) {
+    return { ok: false, reason: "No load has a size and a direction yet. Give one to at least one load." };
   }
   return { ok: true };
 }
@@ -269,7 +263,7 @@ export function buildOpenFeaCoreModelForStudy(
   customMaterials: readonly CustomMaterial[] = [],
   nodalTemperatures?: ReadonlyMap<string, readonly number[]>
 ): CoreStudyModel {
-  if (!displayModel?.dimensions) throw new Error("OpenFEA Core Local requires display dimensions before generating a Core model.");
+  if (!displayModel?.dimensions) throw new Error("The size of this part is not known. Upload it again.");
   const actualMesh = actualCoreVolumeMeshArtifact(study);
   const material = materialForStudy(study, customMaterials);
   const criticalLayerAxis = inferGlobalCriticalPrintAxis(study, displayModel.faces.map((face) => ({
@@ -303,7 +297,7 @@ export function buildOpenFeaCoreModelForStudy(
 
   if (actualMesh?.model) {
     if (!hasActualCoreVolumeMesh(study, displayModel)) {
-      throw new Error("OpenFEA Core Local requires an actual Core volume mesh with actual_volume_mesh provenance and a connected or explicitly joined assembly.");
+      throw new Error("The mesh does not fit this part, or its bodies are not joined. Generate the mesh again.");
     }
     model = cloneModelForLocalSolve(actualMesh.model);
     meshSource = "actual_volume_mesh";
@@ -314,7 +308,7 @@ export function buildOpenFeaCoreModelForStudy(
     if (isComplexGeometry(displayModel, study)) {
       if (hasMeshableGeometrySource(study, displayModel)) {
         throw new Error(
-          "This complex geometry must be meshed into a Core volume mesh before solving (the run flow meshes it in-browser first); no mesh artifact was stored."
+          "This part has no mesh yet. Generate the mesh first."
         );
       }
       throw new Error(OPENFEA_CORE_MESH_REQUIRED_REASON);
@@ -380,11 +374,8 @@ export function buildOpenFeaCoreModelForStudy(
     nodalTemperatures
   });
   const { boundaryConditions, loads, coreLoadNameByStudyLoadId } = conditions;
-  if (!boundaryConditions.length) throw new Error(study.type === "steady_state_thermal" ? "OpenFEA Core requires a fixed temperature or convection." : "OpenFEA Core requires at least one support.");
-  const drivenByImposedMotion = study.constraints.some(
-    (constraint) => constraint.type === "prescribed_displacement" && Number(constraint.parameters.value) !== 0
-  );
-  if (STUDY_TYPES[study.type].usesLoads && study.type !== "steady_state_thermal" && !loads.length && !drivenByImposedMotion) throw new Error("OpenFEA Core requires at least one load.");
+  if (!boundaryConditions.length) throw new Error(study.type === "steady_state_thermal" ? "A heat study needs a temperature or convection on at least one face." : "Nothing holds the part. Add a support.");
+  if (STUDY_TYPES[study.type].usesLoads && study.type !== "steady_state_thermal" && !loads.length && !drivenByImposedMotion(study)) throw new Error("Nothing acts on the part. Add a load.");
 
   model = {
     ...model,
@@ -399,7 +390,7 @@ export function buildOpenFeaCoreModelForStudy(
   const validation = validateModelJson(model);
   if (!validation.ok) {
     const first = validation.errors[0];
-    throw new Error(`OpenFEA Core Local generated an invalid Core model: ${first?.message ?? "validation failed"}`);
+    throw new Error(`The setup could not be turned into equations: ${first?.message ?? "unknown reason"}`);
   }
 
   return {
@@ -449,7 +440,7 @@ function localStepsForStudy(
   boundaryConditions: string[],
   coreLoadNameByStudyLoadId: ReadonlyMap<string, string>
 ): StepJson[] {
-  if (study.type === "unsupported") throw new Error("OpenFEA Core browser solve does not support this analysis type.");
+  if (study.type === "unsupported") throw new Error("This version cannot solve the study.");
   if (study.type === "modal_analysis") {
     return [{ name: "modalStep", type: "modal", boundaryConditions, modeCount: modalSettingsForStudy(study).modeCount }];
   }
@@ -558,7 +549,7 @@ function materialInModelUnits<T extends { youngModulus: number; yieldStrength?: 
 /** The whole-model material: the assignment without a body scope, else the first one. */
 function materialForStudy(study: Study, customMaterials: readonly CustomMaterial[] = []): MaterialStudyResolution {
   const assignment = materialAssignmentForBody(study.materialAssignments, undefined) ?? study.materialAssignments[0];
-  if (!assignment) throw new Error("OpenFEA Core requires an assigned material.");
+  if (!assignment) throw new Error("Choose what the part is made of.");
   return materialResolutionForAssignment(assignment, customMaterials);
 }
 
@@ -661,7 +652,7 @@ function representativeElementSizeMm(model: OpenFEAModelJson): number {
 
 function tetMeshForDisplayModel(displayModel: DisplayModel, meshSettings: BlockMeshSettings): CoreTetMesh {
   const dimensions = displayModel.dimensions;
-  if (!dimensions) throw new Error("OpenFEA Core requires display dimensions.");
+  if (!dimensions) throw new Error("The size of this part is not known. Upload it again.");
   const [physicalX, physicalY, physicalZ] = dimensionMeters(dimensions);
   const [cellsX, cellsY, cellsZ] = blockGridForDimensions([physicalX, physicalY, physicalZ], meshSettings).divisions;
   const solverCoordinates: number[] = [];

@@ -13,13 +13,14 @@ import {
   type ManufacturingProcess
 } from "@openfea/materials";
 import type { Constraint, DisplayFace, DisplayModel, Load, Material, Project, Study } from "@openfea/schema";
-import { LOAD_DEFINITIONS, STUDY_TYPES } from "@openfea/study-core";
+import { LOAD_DEFINITIONS, loadColumns, STUDY_TYPES } from "@openfea/study-core";
 import { pressureActionOnFaces } from "../boundaryEffects";
 import { equivalentForceForLoad, unitsForLoadType } from "../loadPreview";
 import { manufacturingSettingsLabel } from "../manufacturingText";
 import { modelDirectionToViewerSpace } from "../modelOrientation";
 import { displayFacesForEntry, supportDescriptionInGlobalAxes } from "../supportDescriptions";
 import { storedEntryLabel, supportDisplayLabel } from "../supportLabels";
+import { capitalize } from "../textCase";
 import {
   formatDensity,
   formatDisplayNumber,
@@ -31,7 +32,7 @@ import {
   type UnitSystem
 } from "../unitDisplay";
 import { displayUnit, toDisplayUnit } from "@openfea/units";
-import { MISSING, type ReportBoundaryFigure, type ReportRow, type ReportTable } from "./reportTypes";
+import { MISSING, type ReportBoundaryFigure, type ReportRow, type ReportTable, type TitledReportTable } from "./reportTypes";
 
 const AXES = ["X", "Y", "Z"] as const;
 
@@ -66,34 +67,34 @@ export function geometryFilesTable(project: Project): ReportTable {
   return {
     headers: ["File", "Format", "Size"],
     rows: files.map((geometry) => [geometry.filename, geometryFormat(geometry.filename), geometryFileSize(geometry.metadata)]),
-    emptyMessage: project.geometryFiles.length ? "Built-in sample model, no CAD file." : "No geometry file recorded."
+    emptyMessage: project.geometryFiles.length ? "Built-in sample, no CAD file." : "No part file recorded."
   };
 }
 
 export function geometryRows(project: Project, displayModel: DisplayModel | null, bodyIds?: readonly string[]): ReportRow[] {
   const geometry = displayModel?.coreCloudGeometry;
-  let source = "No geometry available";
+  let source = "No part";
   if (geometry?.kind === "sample_procedural") {
-    source = `Sample model: ${humanize(geometry.sampleId ?? displayModel?.name ?? "procedural")} (procedural)`;
+    source = `Sample: ${humanize(geometry.sampleId ?? displayModel?.name ?? "part")}`;
   } else if (geometry?.kind === "uploaded_cad") {
-    source = `Uploaded CAD: ${geometry.filename ?? displayModel?.nativeCad?.filename ?? displayModel?.name ?? MISSING}`;
+    source = `Uploaded part: ${geometry.filename ?? displayModel?.nativeCad?.filename ?? displayModel?.name ?? MISSING}`;
   } else if (geometry?.kind === "uploaded_mesh") {
-    source = `Uploaded mesh: ${geometry.filename ?? displayModel?.visualMesh?.filename ?? displayModel?.name ?? MISSING}`;
+    source = `Uploaded surface: ${geometry.filename ?? displayModel?.visualMesh?.filename ?? displayModel?.name ?? MISSING}`;
   } else if (geometry?.kind === "structured_block") {
     source = geometry.sampleId
-      ? `Sample model: ${humanize(geometry.sampleId)} (procedural)`
-      : "Structured block (procedural proxy)";
+      ? `Sample: ${humanize(geometry.sampleId)}`
+      : "Simplified block";
   } else if (displayModel?.nativeCad) {
-    source = `Uploaded CAD: ${displayModel.nativeCad.filename}`;
+    source = `Uploaded part: ${displayModel.nativeCad.filename}`;
   } else if (displayModel?.visualMesh) {
-    source = `Uploaded mesh: ${displayModel.visualMesh.filename}`;
+    source = `Uploaded surface: ${displayModel.visualMesh.filename}`;
   } else if (project.geometryFiles[0]?.metadata.source === "sample") {
-    source = `Sample model: ${humanize(String(project.geometryFiles[0].metadata.sampleModel ?? displayModel?.name ?? "procedural"))} (procedural)`;
+    source = `Sample: ${humanize(String(project.geometryFiles[0].metadata.sampleModel ?? displayModel?.name ?? "part"))}`;
   }
 
   return [
     { label: "Source", value: source },
-    { label: "Model", value: displayModel?.name ?? MISSING },
+    { label: "Name", value: displayModel?.name ?? MISSING },
     { label: "Bodies", value: bodyIds && bodyIds.length > 1 ? String(bodyIds.length) : displayModel ? String(displayModel.bodyCount) : MISSING },
     { label: "Dimensions (X × Y × Z)", value: displayModel?.dimensions ? globalDimensions(displayModel, displayModel.dimensions) : MISSING }
   ];
@@ -130,7 +131,7 @@ export function thermalMaterialTable(study: Study, unitSystem: UnitSystem, custo
         typeof conductivity === "number" && Number.isFinite(conductivity) ? formatResultNumber(toDisplayUnit(conductivity, "thermal_conductivity", unitSystem)) : MISSING
       ];
     }),
-    emptyMessage: "No material assignments recorded."
+    emptyMessage: "No material."
   };
 }
 
@@ -168,7 +169,7 @@ export function materialTable(
         Number.isFinite(effective.yieldStrength) ? formatMaterialStress(effective.yieldStrength, unitSystem) : MISSING
       ]];
     }),
-    emptyMessage: "No material assignments recorded."
+    emptyMessage: "No material."
   };
 }
 
@@ -190,7 +191,7 @@ export function manufacturingTable(study: Study, customMaterials: Project["custo
         manufacturingSettingsLabel(process, parameters)
       ];
     }),
-    emptyMessage: "No material assignments recorded."
+    emptyMessage: "No material."
   };
 }
 
@@ -213,7 +214,7 @@ function assignmentProcess(material: Material, parameters: Record<string, unknow
   return processId ? manufacturingProcessForId(processId) : undefined;
 }
 
-function selectionLabel(study: Study, selectionRef: string): string {
+export function selectionLabel(study: Study, selectionRef: string): string {
   return study.namedSelections.find((selection) => selection.id === selectionRef)?.name ?? selectionRef ?? MISSING;
 }
 
@@ -249,15 +250,17 @@ export function humanize(value: string): string {
   return value.replaceAll("_", " ").replace(/\b\w/g, (character) => character.toUpperCase());
 }
 
-export function supportTable(study: Study, displayModel: DisplayModel | null, unitSystem: UnitSystem): ReportTable {
+export function supportTable(study: Study, displayModel: DisplayModel | null, unitSystem: UnitSystem): TitledReportTable {
+  const { support, supports, supportsTitle } = STUDY_TYPES[study.type].terms;
   return {
-    headers: ["Label", "Support", "Target"],
-    rows: study.constraints.map((support, index) => [
-      supportDisplayLabel(support, supportOrdinal(study.constraints, index)),
-      supportDescriptionInGlobalAxes(support, displayFacesForEntry(study, displayModel ?? undefined, support), displayModel ?? undefined, unitSystem),
-      selectionLabels(study, support.selectionRef, support.selectionRefs)
+    title: supportsTitle,
+    headers: ["Label", capitalize(support), "Target"],
+    rows: study.constraints.map((held, index) => [
+      supportDisplayLabel(held, supportOrdinal(study.constraints, index)),
+      supportDescriptionInGlobalAxes(held, displayFacesForEntry(study, displayModel ?? undefined, held), displayModel ?? undefined, unitSystem),
+      selectionLabels(study, held.selectionRef, held.selectionRefs)
     ]),
-    emptyMessage: "No supports recorded."
+    emptyMessage: `No ${supports} recorded.`
   };
 }
 
@@ -267,11 +270,15 @@ function supportOrdinal(constraints: readonly Constraint[], index: number): numb
   return constraints.slice(0, index + 1).filter((support) => prefix(support) === prefix(constraints[index]!)).length;
 }
 
-export function loadTable(project: Project, study: Study, displayModel: DisplayModel | null, unitSystem: UnitSystem): ReportTable {
-  const cases = "loadCases" in study ? study.loadCases ?? [] : [];
-  const showCase = cases.length > 1;
+export function loadTable(project: Project, study: Study, displayModel: DisplayModel | null, unitSystem: UnitSystem): TitledReportTable {
+  const columns = loadColumns(study);
+  const showCase = columns.length > 1 || study.loads.some(({ id }) => columns[0]?.factors.get(id) !== 1);
+  const casesOf = ({ id }: Load) => columns.filter(({ factors }) => factors.has(id)).map(({ name, enabled, factors }) =>
+    `${name}${factors.get(id) === 1 ? "" : ` (× ${factors.get(id)})`}${enabled ? "" : " (not solved)"}`).join(", ");
+  const { usesLoads, terms } = STUDY_TYPES[study.type];
   return {
-    headers: ["Label", "Load", "Magnitude", "Direction", "Target", ...(showCase ? ["Load case"] : [])],
+    title: terms.loadsTitle,
+    headers: ["Label", capitalize(terms.load), "Magnitude", "Direction", "Target", ...(showCase ? ["Load case"] : [])],
     rows: study.loads.map((load, index) => [
       storedEntryLabel(load) ?? `L${index + 1}`,
       loadTypeLabel(load.type),
@@ -280,9 +287,9 @@ export function loadTable(project: Project, study: Study, displayModel: DisplayM
       load.type === "bolt_preload" && typeof load.parameters.secondarySelectionRef === "string"
         ? `${selectionLabels(study, load.selectionRef, load.selectionRefs)} and ${selectionLabel(study, load.parameters.secondarySelectionRef)}`
         : selectionLabels(study, load.selectionRef, load.selectionRefs),
-      ...(showCase ? [cases.filter((loadCase) => loadCase.loadIds.includes(load.id)).map((loadCase) => loadCase.enabled ? loadCase.name : `${loadCase.name} (not solved)`).join(", ") || "None"] : [])
+      ...(showCase ? [casesOf(load) || "None"] : [])
     ]),
-    emptyMessage: STUDY_TYPES[study.type].usesLoads ? "No loads recorded." : "Loads are not used in modal analysis."
+    emptyMessage: usesLoads ? `No ${terms.loads} recorded.` : "Loads are not used in a vibration study."
   };
 }
 
@@ -318,7 +325,7 @@ function loadDirection(load: Load, faces: readonly DisplayFace[], displayModel: 
     return `Whole volume, stress-free at ${formatDisplayNumber(reference.value)} ${reference.units}`;
   }
   if (load.type === "heat_generation") return "Whole volume";
-  if (load.type === "heat_flux") return Number(load.parameters.value) < 0 ? "Out of the part" : "Into the part";
+  if (load.type === "heat_flux") return load.parameters.value === undefined ? MISSING : Number(load.parameters.value) < 0 ? "Out of the part" : "Into the part";
   const stored = load.parameters.direction;
   const face = faces[0];
   if (load.type === "pressure" && face) {
@@ -351,38 +358,20 @@ function isVector3(value: unknown): value is Vector3 {
 }
 
 export function boundaryFigureData(study: Study, png: string | undefined): ReportBoundaryFigure {
-  const { physics, usesLoads } = STUDY_TYPES[study.type];
+  const { usesLoads, terms } = STUDY_TYPES[study.type];
   const loads = usesLoads ? study.loads : [];
-  const names = [study.constraints.length ? "Supports" : "", loads.length ? "Loads" : ""].filter(Boolean);
+  const names = [study.constraints.length ? terms.supportsTitle : "", loads.length ? terms.loadsTitle : ""].filter(Boolean);
   const showsArrows = loads.some((load) => load.type !== "gravity" && LOAD_DEFINITIONS[load.type].controls.includes("direction"));
   const hasPayload = loads.some((load) => load.type === "gravity");
   return {
-    title: physics === "thermal" ? "Thermal boundary conditions on the model" : "Boundary conditions on the model",
+    title: `${terms.supportsTitle} and ${terms.loads} on the part`,
     ...(png ? { png } : {}),
     unavailableLabel: "The 3D view did not provide this image.",
     caption: [
-      "Undeformed model.",
-      names.length ? `Labels match the ${names.join(" and ")} table${names.length > 1 ? "s" : ""} below.` : "",
+      "The part as drawn.",
+      names.length ? `Labels match the ${names.join(" and ")} table${names.length > 1 ? "s" : ""}.` : "",
       showsArrows ? "Arrows show the direction of each load." : "",
       hasPayload ? "Payload masses are marked at the payload body." : ""
     ].filter(Boolean).join(" ")
   };
-}
-
-/** One line under the cover title: model, material and load. More than one of each is counted, not listed. */
-export function coverContextLine(input: { project: Project; study: Study; displayModel: DisplayModel | null; unitSystem: UnitSystem }): string {
-  const { study } = input;
-  const more = (count: number) => (count > 1 ? ` (+${count - 1} more)` : "");
-  const assignments = study.materialAssignments;
-  const firstMaterial = assignments[0] ? tryResolveReportMaterial(assignments[0].materialId, input.project.customMaterials) : undefined;
-  const material = assignments[0]
-    ? `${firstMaterial ? reportMaterialName(firstMaterial) : assignments[0].materialId}${more(assignments.length)}`
-    : "No material";
-  const [firstLoad] = study.loads;
-  const load = !STUDY_TYPES[study.type].usesLoads
-    ? "Free vibration"
-    : firstLoad
-      ? `${[loadMagnitude(firstLoad, input.project, input.unitSystem), loadTypeLabel(firstLoad.type).toLowerCase()].filter((part) => part !== MISSING).join(" ")}${more(study.loads.length)}`
-      : "No loads";
-  return [input.displayModel?.name || input.project.name, material, load].join(" · ");
 }

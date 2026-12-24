@@ -70,7 +70,7 @@ describe("CG true-residual verification", () => {
     const diagnostics = conjugateGradientConvergenceDiagnostics([result]);
     expect(diagnostics.converged).toBe(false);
     expect(diagnostics.trueRelativeResidual).toBe(result.trueRelativeResidual);
-    expect(diagnostics.partialConvergenceWarning).toMatch(/partially converged/);
+    expect(diagnostics.partialConvergenceWarning).toMatch(/solved only partly/);
     expect(diagnostics.partialConvergenceWarning).toContain(result.trueRelativeResidual.toExponential(2));
   });
 
@@ -142,7 +142,7 @@ describe("CG true-residual verification", () => {
     expect(summary.converged).toBe(false);
     expect(summary.trueRelativeResidual).toBe(3e-7);
     expect(summary.trueResidualRestarts).toBe(3);
-    expect(summary.partialConvergenceWarning).toContain("2 of 3 linear solves");
+    expect(summary.partialConvergenceWarning).toContain("2 of 3 solves");
     expect(summary.partialConvergenceWarning).toContain("3.00e-7");
     expect(conjugateGradientConvergenceDiagnostics([])).toEqual({
       converged: true,
@@ -172,7 +172,7 @@ describe("static solve convergence diagnostics", () => {
     // No prescribed displacements, so the full-model and reduced-system true residuals agree.
     expect(diagnostics.relativeResidual).toBeCloseTo(diagnostics.trueRelativeResidual ?? Number.NaN, 15);
     expect(diagnostics.converged).toBe(false);
-    expect(diagnostics.partialConvergenceWarning).toMatch(/^Static sparse CG partially converged/);
+    expect(diagnostics.partialConvergenceWarning).toMatch(/^The equations are solved only partly/);
     // The warning travels with the solver diagnostics in the Core result, where reports read it.
     const coreDiagnostics = result.result.coreResult?.diagnostics as Array<{ partialConvergenceWarning?: string }>;
     expect(coreDiagnostics.some((entry) => entry.partialConvergenceWarning === diagnostics.partialConvergenceWarning)).toBe(true);

@@ -297,8 +297,8 @@ describe("selected-state raw result export", () => {
   test("refuses stale topology and requests that exceed the browser-memory budget", () => {
     const staleSurface = { ...surfaceMesh, nodes: surfaceMesh.nodes.map((node) => [...node] as [number, number, number]) };
     staleSurface.nodes[1]![0] = 11;
-    expect(() => buildSelectedResultExport(input({ surfaceMesh: staleSurface }), "csv")).toThrow(/does not match the canonical volume mesh/i);
-    expect(() => buildSelectedResultExport(input(), "vtu", 1)).toThrow(/exceeding the 0.0 MB export limit/i);
+    expect(() => buildSelectedResultExport(input({ surfaceMesh: staleSurface }), "csv")).toThrow(/does not fit the mesh of the study/);
+    expect(() => buildSelectedResultExport(input(), "vtu", 1)).toThrow(/more than the 0.0 MB an export can use/);
   });
 
   test("keeps generated output in bounded chunks", () => {

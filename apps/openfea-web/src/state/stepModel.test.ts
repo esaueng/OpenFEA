@@ -32,7 +32,7 @@ describe("watchStepModel", () => {
     expect(document.displayModel?.faces.map((face) => face.id)).toEqual(["step-face-0", "step-face-1"]);
     expect(document.project?.studies[0]?.namedSelections.map((selection) => selection.geometryRefs[0]?.entityId)).toEqual(["step-face-0", "step-face-1"]);
     expect(document.undo).toHaveLength(0);
-    expect(logOf(runtime).filter((message) => message.startsWith("This project was saved before STEP faces were available."))).toHaveLength(1);
+    expect(logOf(runtime).filter((message) => message.startsWith("This project was saved before the faces of a STEP file could be used."))).toHaveLength(1);
     stop();
   });
 

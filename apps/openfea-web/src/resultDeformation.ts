@@ -16,7 +16,7 @@ import type { ResultField } from "@openfea/schema";
 import type { SolverSurfaceMesh } from "./projectFile";
 import type { ResultMode } from "./workspaceViewTypes";
 
-/** Peak displacement is fitted to this fraction of the model's diagonal before the slider applies. */
+/** Largest displacement is fitted to this fraction of the model's diagonal before the slider applies. */
 export const RESULT_DEFORMATION_TARGET_FRACTION = 0.08;
 /** Ceiling on visual displacement, as a fraction of the model's diagonal. */
 export const RESULT_DEFORMATION_CAP_FRACTION = 0.25;

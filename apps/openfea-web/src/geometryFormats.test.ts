@@ -12,6 +12,6 @@ describe("isPreviewOnlyGeometry", () => {
   });
 
   test("tells the user what to do instead", () => {
-    expect(PREVIEW_ONLY_GEOMETRY_NOTICE).toContain("Import STEP to simulate.");
+    expect(PREVIEW_ONLY_GEOMETRY_NOTICE).toContain("Upload a STEP file to mesh and run.");
   });
 });

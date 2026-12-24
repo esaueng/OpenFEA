@@ -15,8 +15,9 @@ import {
   solverFrameExtentsMm,
   type ConvergenceMeshStatistics
 } from "./meshConvergence";
-import { analyzeConvergence, convergenceHeadline, describeConvergence } from "./meshConvergenceAnalysis";
+import { analyzeConvergence, analyzeRegionStress, convergenceHeadline, describeConvergence, lastMeshesAgree } from "./meshConvergenceAnalysis";
 import { buildLocalProjectFile } from "./projectFile";
+import { loadColumns, storedColumns } from "@openfea/study-core";
 import { amendProject, commitProject, openDocument, redoDocument, undoDocument } from "./state/projectDocument";
 
 const study: Extract<Study, { type: "static_stress" }> = {
@@ -158,7 +159,7 @@ describe("static mesh convergence", () => {
       solve
     });
 
-    expect(record.rungs[2]).toMatchObject({ status: "skipped", totalDofs: 510_000, skipReason: expect.stringContaining("500,000") });
+    expect(record.rungs[2]).toMatchObject({ status: "skipped", totalDofs: 510_000, skipReason: expect.stringContaining("170,000 nodes, more than the 166,666") });
     expect(solve).toHaveBeenCalledTimes(2);
     expect(record.classification).toBe("inconclusive");
   });
@@ -202,7 +203,7 @@ describe("static mesh convergence", () => {
         if (preset === "medium") {
           // The worker rejects once the caller's abort listener cancels it.
           controller.abort();
-          throw new Error("OpenFEA Core solve cancelled.");
+          throw new Error("The run was stopped.");
         }
         return solveResult(1, 10);
       }
@@ -281,6 +282,27 @@ describe("static mesh convergence", () => {
     expect(undeclared.rungs[0]?.probeSkipReason).toContain("length unit");
   });
 
+  test("solves the loads of a load case times their factors, and notices when a factor changes", () => {
+    const { loads, loadCases, loadCombinations } = convergenceStudyForCase(study, "combo");
+    expect(loads.map(({ id }) => id)).toEqual(["load-a", "load-b"]);
+    expect(loadColumns({ loads, loadCases, loadCombinations })).toEqual([{ id: "combo", name: "Combo", enabled: true, factors: new Map([["load-a", 1], ["load-b", -1]]) }]);
+    const fingerprint = (changed: typeof study, caseId = "combo") => convergenceSetupFingerprint({ project, study: changed, caseId });
+    const doubled = { ...study, loadCombinations: [{ ...study.loadCombinations![0]!, factors: [{ caseId: "case-a", factor: 1 }, { caseId: "case-b", factor: -2 }] }] };
+    expect(fingerprint(doubled)).not.toBe(fingerprint(study));
+    expect(fingerprint(doubled, "case-a")).toBe(fingerprint(study, "case-a"));
+    // The same factors stored another way are the same setup.
+    const table = { ...study, ...storedColumns(study.loads, loadColumns(study).filter(({ id }) => id === "combo")) };
+    expect(table.loadCases!.map(({ id }) => id)).toEqual(["load:load-a", "load:load-b"]);
+    expect(fingerprint(table)).toBe(fingerprint(study));
+  });
+
+  test("a case in which only a moved face drives the part is solved without loads", () => {
+    const moved = { ...study, loads: [], loadCases: study.loadCases!.map((loadCase) => ({ ...loadCase, loadIds: [] })) };
+    expect(() => convergenceStudyForCase(moved, "case-a")).toThrow("has no loads, so there is nothing to check");
+    const constraints = [...study.constraints, { id: "moved", type: "prescribed_displacement" as const, selectionRef: "face-c", parameters: { value: 0.5, direction: [0, 0, 1] }, status: "complete" as const }];
+    expect(convergenceStudyForCase({ ...moved, constraints }, "case-a").loads).toEqual([]);
+  });
+
   test("isolates one case and notices when the setup it solved has changed", () => {
     expect(convergenceStudyForCase(study, "case-b").loads.map((load) => load.id)).toEqual(["load-b"]);
     const fingerprint = (changed: typeof study, caseId = "case-a") => convergenceSetupFingerprint({ project, study: changed, caseId });
@@ -289,12 +311,13 @@ describe("static mesh convergence", () => {
     expect(fingerprint(reordered)).toBe(original);
     const heavier = { ...study, loads: study.loads.map((load) => ({ ...load, parameters: { ...load.parameters, value: 11 } })) };
     expect(fingerprint(heavier)).not.toBe(original);
-    // Loads of another case, the name of this one, the combinations and the working mesh do not enter it.
+    // Loads of another case, the name of this one, the combinations, the goal and the working mesh do not enter it.
     const elsewhere = {
       ...study,
       loads: study.loads.map((load) => load.id === "load-b" ? { ...load, parameters: { ...load.parameters, value: 99 } } : load),
       loadCases: study.loadCases!.map((loadCase) => ({ ...loadCase, name: `${loadCase.name} renamed` })),
       loadCombinations: [],
+      goal: { safetyFactor: 3 },
       meshSettings: { preset: "coarse" as const, status: "not_started" as const }
     };
     expect(fingerprint(elsewhere)).toBe(original);
@@ -392,7 +415,12 @@ describe("static mesh convergence", () => {
     expect(displacement.extrapolated!).toBeLessThan(0.516);
     expect(stress.verdict).toBe("singular_suspected");
     expect(record.rungs[2]!.peakStressSite).toBe("support_edge");
-    expect(convergenceHeadline(record)).toBe("Displacement converged, peak stress not converging");
+    expect(convergenceHeadline(record)).toBe("Movement settled, highest stress keeps rising");
+    // Away from the clamp the meshes agree on the stress. The bar has no inside corner.
+    expect(lastMeshesAgree(analyzeRegionStress(record, ["rest"])!)).toBe(true);
+    expect(record.rungs.map(({ regions }) => regions?.held_edge?.stress)).toEqual(record.rungs.map((rung) => rung.rawElementPeakVonMises));
+    expect(record.rungs[2]!.regions).toMatchObject({ rest: { stress: expect.closeTo(36.5, 0) }, held_edge: { bandMm: expect.closeTo(9.6, 6) } });
+    expect(record.rungs[2]!.regions!.corner).toBeUndefined();
     expect(describeConvergence(stress, "SI", record.rungs[2]!.peakStressSite)).toContain("edge of a rigid support");
     expect(MeshConvergenceRecordSchema.parse(record)).toEqual(record);
   });

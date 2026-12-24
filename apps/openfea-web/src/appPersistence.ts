@@ -11,7 +11,6 @@ import {
   ResultSummarySchema,
   assessResultFailure,
   isStructuralResultSummary,
-  LOAD_TYPES,
   MAX_MODE_COUNT,
   RESULT_FIELD_TYPES,
   STUDY_ANALYSIS_TYPES,
@@ -22,15 +21,16 @@ import {
   type ResultSummary,
   type RunVariantResult
 } from "@openfea/schema";
+import { STUDY_STEPS } from "@openfea/study-core";
 import { refreshSampleGeometry } from "./sampleGeometryMigration";
-import { buildLocalProjectFile, type EmbeddedModelFile, type LocalProjectFile, type LocalResultBundle, type StudyResultBundle } from "./projectFile";
+import { buildLocalProjectFile, type EmbeddedModelFile, type LocalProjectFile, type LocalResultBundle, type SolverSurfaceMesh, type StudyResultBundle } from "./projectFile";
 import { withReadVolume } from "./resultVolumeFile";
-import { LOAD_DIRECTION_LABELS, type LoadApplicationPoint, type LoadDirectionChoice, type LoadType } from "./loadPreview";
+import type { LoadApplicationPoint } from "./loadPreview";
 import { AUTOSAVE_STORAGE_KEY, AUTOSAVE_UI_STORAGE_KEY, getBrowserStorage, readStorageItem } from "./autosaveStorage";
-import type { WorkspaceLogEntry } from "./components/BottomPanel";
+import type { WorkspaceLogEntry } from "./runLog";
 import type { StepId } from "./state/steps";
 import type { SampleAnalysisType, SampleModelId } from "./lib/api";
-import type { PayloadObjectSelection, ProjectionMode, ResultMode, StressComponent, ThemeMode, ViewMode } from "./workspaceViewTypes";
+import type { PayloadObjectSelection, ProjectionMode, ResultMode, StressComponent, ThemeMode } from "./workspaceViewTypes";
 import type { ResultColorScaleSettings } from "./resultColorScale";
 import { isDeformationFactor, type DeformationScaleMode } from "./resultDeformation";
 import type { SectionPlaneState } from "./workspaceViewTypes";
@@ -41,7 +41,7 @@ export const WORKSPACE_LOG_LIMIT = 100;
 const MAX_IMPORTED_RESULT_NUMBERS = 8_000_000;
 const MAX_IMPORTED_SURFACE_NODES = 500_000;
 const MAX_IMPORTED_SURFACE_TRIANGLES = 1_000_000;
-const IMPORTED_RESULT_DIAGNOSTIC_ID = "imported-result-provenance-unverified";
+export const IMPORTED_RESULT_DIAGNOSTIC_ID = "imported-result-provenance-unverified";
 
 export interface WorkspaceUiSnapshot {
   activeStep: StepId;
@@ -49,12 +49,12 @@ export interface WorkspaceUiSnapshot {
   selectedFaceId: string | null;
   selectedLoadPoint: LoadApplicationPoint | null;
   selectedPayloadObject: PayloadObjectSelection | null;
-  viewMode: ViewMode;
   themeMode: ThemeMode;
   projectionMode?: ProjectionMode;
   resultMode: ResultMode;
   stressComponent?: StressComponent;
   resultColorScaleSettings?: ResultColorScaleSettings;
+  scaleToLimit?: boolean;
   selectedModeIndex?: number;
   showDeformed: boolean;
   showDimensions: boolean;
@@ -65,9 +65,6 @@ export interface WorkspaceUiSnapshot {
   resultFrameIndex?: number;
   resultPlaybackFps?: number;
   resultPlaybackReverseLoop?: boolean;
-  draftLoadType: LoadType;
-  draftLoadValue: number;
-  draftLoadDirection: LoadDirectionChoice;
   sampleModel: SampleModelId;
   sampleAnalysisType: SampleAnalysisType;
   activeRunId: string;
@@ -94,8 +91,6 @@ export interface AutosavedWorkspaceUiSnapshot {
   ui: WorkspaceUiSnapshot;
 }
 
-const STEPS: StepId[] = ["model", "material", "supports", "loads", "mesh", "run", "results"];
-const VIEW_MODES: ViewMode[] = ["model", "mesh", "results"];
 const RESULT_MODES: readonly ResultMode[] = RESULT_FIELD_TYPES;
 const STRESS_COMPONENTS: StressComponent[] = ["von_mises", "principal_max", "principal_min", "max_shear"];
 const THEMES: ThemeMode[] = ["dark", "light"];
@@ -388,8 +383,8 @@ function normalizeImportedResultSummary(summary: ResultSummary): ResultSummary {
         id: IMPORTED_RESULT_DIAGNOSTIC_ID,
         severity: "warning" as const,
         source: "validation" as const,
-        message: "Imported result provenance is unverified. Re-run the study before using it for engineering decisions.",
-        suggestedActions: ["Re-run the study locally"]
+        message: "These results came with a project file. Run the study again to confirm them.",
+        suggestedActions: ["Run the study again"]
       }];
   const normalized = {
     ...summary,
@@ -450,6 +445,15 @@ function parseSolverMeshSummary(value: unknown): LocalResultBundle["solverMeshSu
   };
 }
 
+function parseSurfaceDistances(value: unknown, nodes: number): { distancesMm?: SolverSurfaceMesh["distancesMm"] } {
+  if (!isRecord(value)) return {};
+  const kept = (["corner", "held_edge"] as const).flatMap((place) => {
+    const distances = value[place];
+    return Array.isArray(distances) && distances.length === nodes && distances.every((distance) => typeof distance === "number" && distance >= 0) ? [[place, distances]] : [];
+  });
+  return kept.length ? { distancesMm: Object.fromEntries(kept) } : {};
+}
+
 function parseSolverSurfaceMesh(value: unknown): LocalResultBundle["surfaceMesh"] | undefined {
   if (!isRecord(value)) return undefined;
   if (typeof value.id !== "string") return undefined;
@@ -485,7 +489,8 @@ function parseSolverSurfaceMesh(value: unknown): LocalResultBundle["surfaceMesh"
       : undefined,
     volumeNodeCount: typeof volumeNodeCount === "number"
       ? volumeNodeCount
-      : undefined
+      : undefined,
+    ...parseSurfaceDistances(value.distancesMm, nodes.length)
   };
 }
 
@@ -497,18 +502,18 @@ function parseDeformationScaleMode(value: unknown): DeformationScaleMode {
 export function parseUiSnapshot(value: unknown): WorkspaceUiSnapshot | null {
   if (!isRecord(value)) return null;
   return normalizeUiRunState({
-    activeStep: readEnum(value.activeStep, STEPS, "model"),
+    activeStep: readEnum(value.activeStep, STUDY_STEPS, "model"),
     homeRequested: value.homeRequested === true,
     selectedFaceId: typeof value.selectedFaceId === "string" ? value.selectedFaceId : null,
     selectedLoadPoint: isVector3(value.selectedLoadPoint) ? value.selectedLoadPoint : null,
     selectedPayloadObject: parsePayloadObject(value.selectedPayloadObject),
-    viewMode: readEnum(value.viewMode, VIEW_MODES, "model"),
     themeMode: readEnum(value.themeMode, THEMES, "dark"),
     projectionMode: readEnum(value.projectionMode, PROJECTION_MODES, "perspective"),
     resultMode: readEnum(value.resultMode, RESULT_MODES, "stress"),
     selectedModeIndex: Math.max(1, Math.min(MAX_MODE_COUNT, Math.trunc(readFiniteNumber(value.selectedModeIndex, 1)))),
     stressComponent: readEnum(value.stressComponent, STRESS_COMPONENTS, "von_mises"),
     resultColorScaleSettings: parseResultColorScaleSettings(value.resultColorScaleSettings),
+    scaleToLimit: value.scaleToLimit === true,
     showDeformed: value.showDeformed === true,
     showDimensions: value.showDimensions === true,
     sectionPlane: parseSectionPlane(value.sectionPlane),
@@ -518,9 +523,6 @@ export function parseUiSnapshot(value: unknown): WorkspaceUiSnapshot | null {
     resultFrameIndex: Math.max(0, Math.trunc(readFiniteNumber(value.resultFrameIndex, 0))),
     resultPlaybackFps: clamp(readFiniteNumber(value.resultPlaybackFps, 12), 1, 60),
     resultPlaybackReverseLoop: value.resultPlaybackReverseLoop === true,
-    draftLoadType: readEnum(value.draftLoadType, LOAD_TYPES, "force"),
-    draftLoadValue: readFiniteNumber(value.draftLoadValue, 500),
-    draftLoadDirection: isVector3(value.draftLoadDirection) ? value.draftLoadDirection : readEnum(value.draftLoadDirection, LOAD_DIRECTION_LABELS, "-Z"),
     sampleModel: readEnum(value.sampleModel, SAMPLE_MODELS, "bracket"),
     sampleAnalysisType: readEnum(value.sampleAnalysisType, STUDY_ANALYSIS_TYPES, "static_stress"),
     activeRunId: typeof value.activeRunId === "string" ? value.activeRunId : "",

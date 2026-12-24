@@ -91,7 +91,7 @@ describe("error_worker", () => {
     const { readStepFileInDisplayWorker } = await import("./stepDisplayWorkerClient");
     const step = readStepFileInDisplayWorker(new Uint8Array([1]));
     FakeWorker.instances.at(-1)!.emitError();
-    await expect(step).rejects.toThrow();
+    await expect(step).rejects.toThrow("The part of the app that reads STEP files did not start. Check the connection");
 
     const { runValidationBenchmarkInWorker } = await import("./validationWorkerClient");
     const validation = runValidationBenchmarkInWorker("x" as never);
@@ -99,6 +99,20 @@ describe("error_worker", () => {
     await expect(validation).rejects.toThrow();
 
     expect(onlyFixedCodes()).toEqual(["error_worker", "error_worker", "error_worker"]);
+  });
+
+  test("a STEP file is only blamed where it was read", async () => {
+    const { readStepFileInDisplayWorker, StepReaderStopped } = await import("./stepDisplayWorkerClient");
+    const answered = (reply: object) => {
+      const reading = readStepFileInDisplayWorker(new Uint8Array([1])).catch((error: unknown) => error as Error);
+      const worker = FakeWorker.instances.at(-1)!;
+      worker.emitMessage({ id: worker.lastRequest().id, ok: false, ...reply });
+      return reading;
+    };
+    const unreachable = await answered({ notStarted: true });
+    expect(unreachable).toBeInstanceOf(StepReaderStopped);
+    expect((unreachable as Error).message).toContain("Check the connection");
+    expect(await answered({ message: "The STEP file holds no faces that can be shown." })).not.toBeInstanceOf(StepReaderStopped);
   });
 
   test("an ordinary failure reply is not a worker failure", async () => {

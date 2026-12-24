@@ -91,12 +91,12 @@ describe("browser solve limits", () => {
     const model = fixtureModel("beam-dynamic");
     const limits = { ...BROWSER_SOLVE_LIMITS, transientFieldBytes: 1 };
     const requested = { startTime: 0, endTime: 0.05, timeStep: 0.001, outputInterval: 0.001 };
-    const settings = boundedSolverSettings("dynamic_structural", requested, model, { ...limits, maxFrames: 14 });
-    // Even no memory at all leaves the start, the end, the two peaks and one interval.
-    expect(settings).toMatchObject({ endTime: 0.05, timeStep: 0.001, maxFrames: 5, outputInterval: 0.05 });
+    const settings = boundedSolverSettings("dynamic_structural", requested, model, { ...limits, maxFrames: 15 });
+    // Even no memory at all leaves the start, the end, the three peaks and one interval.
+    expect(settings).toMatchObject({ endTime: 0.05, timeStep: 0.001, maxFrames: 6, outputInterval: 0.05 });
     expect(settings.truncation).toEqual({ outputInterval: { requested: 0.001, applied: 0.05 } });
 
-    const outcome = solveStudyModelWithCorePipeline({ model, analysisType: "dynamic_structural", solverSettings: requested, limits: { ...BROWSER_SOLVE_LIMITS, maxFrames: 14 } });
+    const outcome = solveStudyModelWithCorePipeline({ model, analysisType: "dynamic_structural", solverSettings: requested, limits: { ...BROWSER_SOLVE_LIMITS, maxFrames: 15 } });
     expect(outcome.ok, outcome.ok ? undefined : outcome.error.message).toBe(true);
     if (!outcome.ok) return;
     const { transient } = outcome.result.summary as { transient: { endTime: number; outputInterval: number; frameCount: number } };
@@ -151,8 +151,7 @@ describe("browser solve limits", () => {
     expect(outcome.ok).toBe(false);
     if (outcome.ok) return;
     expect(outcome.error.code).toBe("max-dofs-exceeded");
-    expect(outcome.error.message).toContain("555,579");
-    expect(outcome.error.message).toContain("500,000");
+    expect(outcome.error.message).toContain("185,193 nodes, more than the 166,666");
   });
 
   test("running at cloud limits emits no deviation diagnostic (parity mode)", () => {
@@ -196,8 +195,8 @@ describe("dynamic runtime guards", () => {
     expect(outcome.ok).toBe(false);
     if (outcome.ok) return;
     expect(outcome.error.code).toBe("dynamic-step-budget-exceeded");
-    expect(outcome.error.message).toContain("integration steps");
-    expect(outcome.error.message).toContain("Increase the time step");
+    expect(outcome.error.message).toContain("time steps, more than the");
+    expect(outcome.error.message).toContain("Use a longer time step");
     // The cloud runner is retired; guard messages must not point users at it.
     expect(outcome.error.message).not.toContain("Cloud");
   });
@@ -239,7 +238,7 @@ describe("analyses of a static load step", () => {
 });
 
 describe("run variant pipelines", () => {
-  test("solves static cases once and derives signed combinations from tensor fields", () => {
+  test("solves each static case and each signed combination of them", () => {
     const model = fixtureModel("beam-static");
     const baseStep = model.steps[0];
     const baseLoad = model.loads[0];
@@ -264,6 +263,17 @@ describe("run variant pipelines", () => {
     expect(outcome.combinations).toHaveLength(1);
     expect(outcome.cases[0]?.result.diagnostics.some((entry) => (entry as { id?: unknown }).id === "browser-solve-limits")).toBe(true);
     expect(outcome.combinations[0]?.result.fields.map((field) => field.component)).toEqual(expect.arrayContaining(["von_mises", "principal_max", "principal_min", "max_shear"]));
+
+    // A case that is only a part is not solved, so nothing has to hold it by itself.
+    const parts = solveStaticVariantsWithCorePipeline({
+      model,
+      cases: [{ id: "a", stepIndex: 0, isPart: true }, { id: "b", stepIndex: 1, isPart: true }],
+      combinations: [{ id: "signed", factors: [{ caseId: "b", factor: -0.5 }, { caseId: "a", factor: 1 }] }],
+      limits: BROWSER_SOLVE_LIMITS
+    });
+    if (!parts.ok) throw new Error(parts.error.message);
+    expect(parts.cases).toEqual([]);
+    expect(parts.combinations).toEqual(outcome.combinations);
   });
 
   test("solves every case and combination on its own when the material can yield", () => {

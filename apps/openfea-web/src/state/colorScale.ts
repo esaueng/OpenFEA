@@ -1,12 +1,20 @@
 import type { ResultField } from "@openfea/schema";
-import { resolveResultColorScale, type ResolvedResultColorScale, type ResultColorScaleSetting } from "../resultColorScale";
-import { resultValueForUnits, resultValueFromDisplayUnits, type UnitSystem } from "../unitDisplay";
+import { pressureToPascals } from "@openfea/units";
+import { outOfRangeSide, resolveResultColorScale, validManualResultRange, type ResolvedResultColorScale, type ResultColorScaleSetting } from "../resultColorScale";
+import type { StressLimit } from "../safetyFactorBasis";
+import { formatMaterialStress, resultValueForUnits, resultValueFromDisplayUnits, type UnitSystem } from "../unitDisplay";
 import type { ResultMode, StressComponent } from "../workspaceViewTypes";
 
 export interface ResultColorScaleControl {
   setting: ResultColorScaleSetting;
-  automaticMin: number;
-  automaticMax: number;
+  /** What the ends of the scale follow. */
+  range: "typed" | "limit" | "result";
+  /** Where the scale can end at what is allowed. The label has its value: "Goal 138 MPa". */
+  limit: { name: string; label: string } | null;
+  /** Why the scale does not end at the limit, although that was chosen. */
+  limitMissing: string | null;
+  /** What is over the limit the scale ends at: colors, or only the highest element value, which is not averaged. */
+  overLimit: "colors" | "peak" | null;
   displayMin: number;
   displayMax: number;
   units: string;
@@ -35,6 +43,9 @@ export function resultColorScaleFor(input: {
   /** The automatic range of `field` in the solver's units. */
   automaticRange: { min: number; max: number };
   setting: ResultColorScaleSetting;
+  /** The stress that is allowed, or why that is not known; it only applies to von Mises stress. */
+  limit: StressLimit | { missing: string } | null;
+  scaleToLimit: boolean;
   /** Units of the converted field on screen. */
   displayUnits: string | undefined;
   unitSystem: UnitSystem;
@@ -57,13 +68,24 @@ export function resultColorScaleFor(input: {
     max: resultValueForUnits(field, input.automaticRange.max, unitSystem).value
   };
   const setting = colorScaleSettingForDisplay(field, input.setting, unitSystem);
-  const scale = resolveResultColorScale({ type: field.type, component: field.component, automaticRange, setting });
+  const known = field.type === "stress" && (field.component ?? "von_mises") === "von_mises" ? input.limit : null;
+  const limit = known && "pascals" in known ? known : null;
+  const range = setting.rangeMode === "manual" && validManualResultRange(setting.manualMin, setting.manualMax) ? "typed" : limit && input.scaleToLimit ? "limit" : "result";
+  const scale = resolveResultColorScale({
+    type: field.type,
+    component: field.component,
+    automaticRange,
+    limit: limit && range === "limit" ? resultValueForUnits(field, limit.pascals / pressureToPascals(1, field.units), unitSystem).value : undefined,
+    setting
+  });
   return {
     scale,
     control: {
       setting,
-      automaticMin: automaticRange.min,
-      automaticMax: automaticRange.max,
+      range,
+      limit: limit && { name: limit.name, label: `${limit.name} ${formatMaterialStress(limit.pascals, unitSystem)}` },
+      limitMissing: known && "missing" in known && input.scaleToLimit && range === "result" ? known.missing : null,
+      overLimit: range !== "limit" ? null : outOfRangeSide(automaticRange.max, scale) === "above" ? "colors" : limit?.exceeded ? "peak" : null,
       displayMin: scale.min,
       displayMax: scale.max,
       units: input.displayUnits ?? field.units

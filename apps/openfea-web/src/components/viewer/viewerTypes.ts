@@ -1,26 +1,35 @@
-import type { DisplayFace, DisplayModel, MeshSummary, ResultField, ResultPeakLocation, ResultRenderBounds } from "@openfea/schema";
+import type { DisplayFace, DisplayModel, ResultField, ResultPeakLocation, ResultRenderBounds } from "@openfea/schema";
 import type { ThreeEvent } from "@react-three/fiber";
 import type { ReactNode } from "react";
 import type { RotationAxis } from "../../modelOrientation";
 import type { SolverSurfaceMesh } from "../../projectFile";
+import type { LeftOutWithin } from "../../state/answer";
 import type { ResolvedResultColorScale } from "../../resultColorScale";
 import type { DeformationScaleMode } from "../../resultDeformation";
 import type { PackedPreparedPlaybackCache } from "../../resultPlaybackCache";
 import type { ResultProbeAnchor, ResultProbePin } from "../../resultSelection";
+import type { FreeBody } from "../../setupFindings";
 import type { SnapResult } from "../../snapping/types";
 import type { UnitSystem } from "../../unitDisplay";
-import type { PayloadObjectSelection, PrintLayerOrientation, ProjectionMode, ResultMode, ResultPlaybackFrameController, SectionPlaneState, StressComponent, ThemeMode, ViewerLoadMarker, ViewerSupportMarker, ViewMode } from "../../workspaceViewTypes";
+import type { FaceCardPlace, PayloadObjectSelection, PrintLayerOrientation, ProjectionMode, ResultMark, ResultMode, ResultPlaybackFrameController, SectionPlaneState, StressComponent, ThemeMode, ViewerLoadMarker, ViewerSupportMarker, ViewMode } from "../../workspaceViewTypes";
+import type { ResultColorScaleControl } from "../../state/colorScale";
+import type { EntryRef } from "../../state/entryCommands";
+import type { EntryKind } from "../../state/outline";
 import type { StepId } from "../../state/steps";
+import type { ComparedView } from "../compare/comparedView";
+import type { LegendScaleActions } from "./legend/LegendScaleControls";
 import type { SafetyFactorLegendBasis } from "./legend/legendMath";
 import type { ResultVolumeField } from "./results/volumeSection";
-import type { PickIntent } from "./selection";
+import type { FacePick } from "./selection";
 
-export interface CadViewerProps {
+export interface CadViewerProps extends Partial<LegendScaleActions> {
+  /** Two results, one of which is given as the result of the viewer. */
+  compared?: ComparedView;
   displayModel: DisplayModel;
   importingModelFilename?: string;
   activeStep: StepId;
   selectedFaceId: string | null;
-  /** Faces in the working selection besides the primary pick (Ctrl/Cmd-click or the Additional faces checklist). */
+  /** Faces in the working selection besides the primary pick (Ctrl/Cmd-click). */
   additionalSelectedFaceIds?: readonly string[];
   assignedFaceTints?: ViewerFaceTint[];
   payloadObjectSelectionMode: boolean;
@@ -30,8 +39,18 @@ export interface CadViewerProps {
   /** STEP body (`step-object-<n>`) to highlight, e.g. while its material row is hovered. */
   highlightedBodyId?: string | null;
   onViewerMiss: () => void;
-  /** `pick.intent` is `toggle` for Ctrl/Cmd-click (add or remove the face) and `replace` for a plain pick. */
-  onSelectFace: (face: DisplayFace, point?: [number, number, number], payloadObject?: PayloadObjectSelection, pick?: { intent: PickIntent }) => void;
+  onSelectFace: (face: DisplayFace, point?: [number, number, number], payloadObject?: PayloadObjectSelection, pick?: FacePick) => void;
+  /** Where the card of the picked faces stands. */
+  faceCard?: FaceCardPlace | null;
+  onCloseFaceCard?: () => void;
+  /** The faces that were added are all: their card opens. */
+  onFacesAdded?: () => void;
+  /** The open support or load, when its number is typed at its arrow. */
+  boxedEntry?: EntryRef | null;
+  /** The form of a support or load is open: the pointer places nothing new. */
+  isEntryOpen?: boolean;
+  /** Opens the row of a load or support. */
+  onOpenEntry: (kind: EntryKind, id: string) => void;
   viewMode: ViewMode;
   resultsEligible?: boolean;
   resultMode: ResultMode;
@@ -47,8 +66,6 @@ export interface CadViewerProps {
   showElementEdges?: boolean;
   /** Nodal values on the solid mesh for the frame on screen; colours the section's cut face. */
   resultVolumeField?: ResultVolumeField;
-  /** Why the cut face of a result has no contours. */
-  sectionNote?: string;
   resultFields: ResultField[];
   resultColorScale?: ResolvedResultColorScale;
   resultProbes?: ResultProbePin[];
@@ -60,47 +77,55 @@ export interface CadViewerProps {
   meshPreviewOverlay?: ReactNode;
   /** True while report figures are captured through this viewer (2026-09 review D15). */
   captureBusy?: boolean;
-  /** Results are from before a study edit; drawn read-only with an outdated note (2026-09 review D4). */
-  resultsStale?: boolean;
-  /** Headline peak per result mode for the legend, e.g. `Peak 2.147 MPa` (2026-09 review F8). */
+  /** Headline peak per result mode for its label on the part, e.g. `Peak 2.147 MPa` (2026-09 review F8). */
   resultPeaks?: Partial<Record<ResultMode, string>>;
+  /** The name of the shown shape, or the frequency that a frequency response is drawn at. */
+  shownState?: { shape?: string; frequency?: string };
   /** What the safety factor divides by (plan 036 R3.4); the legend names it. Yield when absent. */
   safetyFactorBasis?: SafetyFactorLegendBasis;
+  /** What the scale of the shown result can end at, and what it ends at now. */
+  colorScaleControl?: ResultColorScaleControl;
+  /** Whether keys without Ctrl are on, for the hints. */
+  singleKeys?: boolean;
   /** Where the solver located those peaks on the result surface mesh, when it did. */
   resultPeakLocations?: Partial<Record<"stress" | "displacement", ResultPeakLocation>>;
+  /** What a report figure marks beside the peak, or in its place where both are the same. */
+  resultMarks?: readonly ResultMark[];
+  /** From how far on the stress around each of these places is judged. Nearer than that the part is hatched. */
+  notJudgedWithin?: LeftOutWithin;
   resultPlaybackBufferCache?: PackedPreparedPlaybackCache | null;
   resultPlaybackFrameController?: ResultPlaybackFrameController;
-  meshSummary?: MeshSummary;
   unitSystem: UnitSystem;
   themeMode: ThemeMode;
   projectionMode?: ProjectionMode;
-  onProjectionModeChange?: (mode: ProjectionMode) => void;
-  /** View toolbar actions (plan 035, increment 3). */
   onFitView?: () => void;
-  onToggleDimensions?: () => void;
-  onViewModeChange?: (mode: ViewMode) => void;
-  onSectionPlaneChange?: (plane: SectionPlaneState) => void;
   fitSignal: number;
   viewAxis: RotationAxis | null;
   viewAxisSignal: number;
   loadMarkers: ViewerLoadMarker[];
   supportMarkers: ViewerSupportMarker[];
+  /** What nothing holds yet. */
+  freeBodies?: readonly FreeBody[];
   printLayerOrientation: PrintLayerOrientation | null;
   onMeasureDisplayModelDimensions?: (dimensions: NonNullable<DisplayModel["dimensions"]>) => void;
   onResultRenderBoundsChange?: (bounds: ResultRenderBounds | null) => void;
   onViewerInteractionChange?: (interacting: boolean) => void;
   onRegisterCapture?: (capture: (() => Promise<string>) | null) => void;
+  /** The scene holds what this view shows, so a capture has it. */
+  onViewReady?: (viewMode: ViewMode) => void;
 }
 
-export type ModelSelectionHit = { face: DisplayFace; point: [number, number, number]; payloadObject?: PayloadObjectSelection; snapResult?: SnapResult | null };
+/** `at` is where the face was hit; `point` may have snapped to a place near it. */
+export type ModelSelectionHit = { face: DisplayFace; point: [number, number, number]; at: [number, number, number]; payloadObject?: PayloadObjectSelection; snapResult?: SnapResult | null };
 export type ModelPickHandlers = {
   onPointerMove?: (event: ThreeEvent<PointerEvent>) => void;
   onPointerOut?: () => void;
   onClick?: (event: ThreeEvent<MouseEvent>) => void;
+  onContextMenu?: (event: ThreeEvent<MouseEvent>) => void;
 };
 
-/** A face that carries a support or load, tinted in its marker colour (2026-09 review F2). */
+/** A face that carries a support or load (2026-09 review F2). */
 export interface ViewerFaceTint {
   faceId: string;
-  color: string;
+  kind: "load" | "support";
 }

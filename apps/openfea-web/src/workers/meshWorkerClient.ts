@@ -80,16 +80,16 @@ export async function postMeshWorkerRequest<Operation extends MeshWorkerOperatio
   onProgress?: MeshProgressListener
 ): Promise<MeshWorkerResults[Operation]> {
   if (!wasmMeshingEnabled()) {
-    throw new Error("In-browser wasm meshing is disabled in this build (VITE_WASM_MESHING=0 opt-out).");
+    throw new Error("Parts cannot be meshed here.");
   }
   const worker = getMeshWorker();
   if (!worker) {
-    throw new Error("Browser workers are not available for wasm meshing.");
+    throw new Error("This browser cannot mesh parts.");
   }
   const request = createMeshWorkerRequest(operation, payload);
   return new Promise((resolve, reject) => {
     const timeoutMs = operation === "inspectStepFile" ? 30_000 : operation === "repairStepFile" ? 120_000 : 180_000;
-    const timeoutId = globalThis.setTimeout(() => cancelMeshWork(`Mesh worker ${operation} exceeded its ${timeoutMs / 1000} second browser limit.`), timeoutMs);
+    const timeoutId = globalThis.setTimeout(() => cancelMeshWork(`The mesher took longer than ${timeoutMs / 1000} seconds and was stopped. Use a coarser mesh.`), timeoutMs);
     pendingRequests.set(request.id, { operation, resolve, reject, onProgress, timeoutId } as PendingRequest);
     try {
       worker.postMessage(request, transferablesForMeshWorkerRequest(request));
@@ -97,7 +97,7 @@ export async function postMeshWorkerRequest<Operation extends MeshWorkerOperatio
       pendingRequests.delete(request.id);
       globalThis.clearTimeout(timeoutId);
       releaseMeshWorkerIfIdle();
-      reject(workerClientError(error, "Could not send work to the mesh worker."));
+      reject(workerClientError(error, "The mesher could not start. Reload the page and try again."));
     }
   });
 }
@@ -107,7 +107,7 @@ export async function postMeshWorkerRequest<Operation extends MeshWorkerOperatio
  * the worker, so the only reliable cancel is terminating the worker; the next
  * request spawns a fresh one (paying WASM init again, ~100 ms plus fetch).
  */
-export function cancelMeshWork(reason = "Meshing was cancelled."): void {
+export function cancelMeshWork(reason = "Meshing was stopped."): void {
   const error = new Error(reason);
   error.name = "AbortError";
   for (const pending of pendingRequests.values()) {
@@ -170,7 +170,7 @@ function releaseMeshWorkerIfIdle(): void {
 function handleMeshWorkerError(event: ErrorEvent) {
   // Fixed code only: the event's message, filename and line never leave the page.
   reportFailureDiagnostic("error_worker");
-  const error = new Error(event.message ? userFacingMeshWorkerMessage(event.message) : "Mesh worker failed.");
+  const error = new Error(event.message ? userFacingMeshWorkerMessage(event.message) : "The mesher stopped. Try again.");
   for (const pending of pendingRequests.values()) {
     globalThis.clearTimeout(pending.timeoutId);
     pending.reject(error);

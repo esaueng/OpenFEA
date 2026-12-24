@@ -244,7 +244,7 @@ export function meshLocalSizingWarnings(
   for (const entry of unresolved) {
     warnings.push(entry.reason === "face_changed"
       ? `Local size on ${entry.rule.label ?? entry.rule.faceId} was not applied: the face no longer matches the one it was set on. Pick the face again.`
-      : `Local size on ${entry.rule.label ?? entry.rule.faceId} was not applied: the face is not in this model. Pick the face again.`);
+      : `Local size on ${entry.rule.label ?? entry.rule.faceId} was not applied: the face is not on this part. Pick the face again.`);
   }
   for (const entry of report?.unmatched ?? []) {
     warnings.push(entry.reason === "not_finer_than_global"

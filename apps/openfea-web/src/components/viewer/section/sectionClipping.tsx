@@ -3,8 +3,7 @@ import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import type { SectionPlaneState } from "../../../workspaceViewTypes";
 import { hasSectionClippableAncestor, isClosedTriangleMesh, isPointCutAwayBySection } from "../../sectionView";
-import { SceneLabel } from "../annotations/sceneLabels";
-import { boundaryMarkerScale } from "../model/displayModelBounds";
+import { LabelPlace } from "../annotations/sceneLabels";
 import { stepFaceIdFromPickObject } from "../selection";
 
 type SectionClippingMaterialState = {
@@ -47,10 +46,9 @@ function applySectionClipping(
 ) {
   root.traverse((object) => {
     if (!hasSectionClippableAncestor(object)) return;
-    const { isMesh, isLine } = object as THREE.Object3D & { isMesh?: boolean; isLine?: boolean };
-    if ((isMesh || isLine) && !raycasts.has(object)) {
+    if ((object as THREE.Mesh).isMesh && !raycasts.has(object)) {
       raycasts.set(object, object.raycast);
-      object.raycast = isMesh ? raycastOfSection(object as THREE.Mesh, plane) : raycastOfKeptEdges(object, plane);
+      object.raycast = raycastOfSection(object as THREE.Mesh, plane);
     }
     const materialValue = (object as THREE.Mesh | THREE.LineSegments).material;
     const materials = Array.isArray(materialValue) ? materialValue : materialValue ? [materialValue] : [];
@@ -79,16 +77,6 @@ function restoreSectionClipping({ materials, raycasts }: Unclipped) {
   materials.clear();
   for (const [object, raycast] of raycasts) object.raycast = raycast;
   raycasts.clear();
-}
-
-/** An edge is picked as the face beside it. */
-function raycastOfKeptEdges(edges: THREE.Object3D, plane: THREE.Plane): THREE.Object3D["raycast"] {
-  const { raycast } = edges;
-  return (raycaster, hits) => {
-    const found: THREE.Intersection[] = [];
-    raycast.call(edges, raycaster, found);
-    hits.push(...found.filter(({ point }) => !isPointCutAwayBySection(plane, point)));
-  };
 }
 
 /** Whether this is the invisible target over the opening of a hole, and the section cuts that hole open. */
@@ -147,8 +135,8 @@ export function SectionClippingController({ state, bounds }: { state: SectionPla
   return null;
 }
 
-export const SECTION_CAP_COLOR_DARK = "#5b6878";
-export const SECTION_CAP_COLOR_LIGHT = "#9aa6b4";
+export const SECTION_CAP_COLOR_DARK = "#5a6168";
+export const SECTION_CAP_COLOR_LIGHT = "#a7aeb5";
 
 /**
  * On the section plane, above the model along world up (Z), or past the far Y edge for a Z
@@ -167,5 +155,5 @@ export function openSectionLabelPosition(state: SectionPlaneState, bounds: THREE
 
 export function OpenSectionLabel({ bounds, state }: { bounds: THREE.Box3; state: SectionPlaneState }) {
   const position = openSectionLabelPosition(state, bounds);
-  return position && <SceneLabel label="Open section" position={position.toArray()} tone="section" scale={boundaryMarkerScale(bounds)} />;
+  return position && <LabelPlace position={position.toArray()} label={{ id: "section", text: "Open section", caption: true }} />;
 }

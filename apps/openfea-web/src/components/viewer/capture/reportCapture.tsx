@@ -1,15 +1,36 @@
 import { addAfterEffect, useThree } from "@react-three/fiber";
-import { useEffect } from "react";
+import { type RefObject, useEffect, useLayoutEffect } from "react";
 import * as THREE from "three";
+import { layoutLabels } from "../../../calloutLabelLayout";
+import type { ViewMode } from "../../../workspaceViewTypes";
+import { drawnOutline, labelsOf, labelsOnScreen, paintLabels, type SceneColors, sightOf } from "../annotations/sceneLabels";
 import { CAMERA_EPSILON, cameraDistanceForBounds, fitOrthographicCamera, ISO_CAMERA_DIRECTION, ISO_CAMERA_UP } from "../camera/cameraPoses";
+import { HATCH_SPACING } from "../results/resultMaterials";
+import { ResultSurfaceMesh } from "../results/ResultSurfaceMesh";
+import { SCENE_COLORS } from "../sceneColors";
 
 // Report figures land on a white PDF page, so captures re-render on white with a
 // tighter fit than the interactive viewer before reading pixels.
 export const REPORT_CAPTURE_BACKGROUND = "#ffffff";
 export const REPORT_CAPTURE_FIT_MARGIN = 1.12;
+/** Every picture is drawn at one size, whatever the window and the rows around the view leave the part. */
+const CAPTURE_SIZE = { width: 1200, height: 1000 };
 
-export function CaptureBridge({ register }: { register?: (capture: (() => Promise<string>) | null) => void }) {
+/** Takes several pictures of the scene for one image. */
+export interface PictureSet {
+  photograph: (take: () => string) => Array<string | null>;
+  compose: (pictures: Array<string | null>) => Promise<string>;
+}
+
+export function CaptureBridge({ register, viewMode, onViewReady, pictures }: {
+  register?: (capture: (() => Promise<string>) | null) => void;
+  viewMode: ViewMode;
+  onViewReady?: (viewMode: ViewMode) => void;
+  pictures?: RefObject<PictureSet | null>;
+}) {
   const { camera, gl, invalidate, scene } = useThree();
+  // Runs once the scene of this view is built, which can be frames after the store changed.
+  useLayoutEffect(() => { onViewReady?.(viewMode); }, [onViewReady, viewMode]);
   useEffect(() => {
     if (!register) return undefined;
     // This Canvas renders on demand. Reading it immediately after a React state
@@ -19,9 +40,12 @@ export function CaptureBridge({ register }: { register?: (capture: (() => Promis
     const controller = createRenderedFrameCaptureController({
       invalidate,
       readPixels: () => {
+        const take = () => renderReportCapture(gl, scene, camera);
+        const set = pictures?.current;
         try {
-          return renderReportCapture(gl, scene, camera);
+          return atCaptureSize(gl, () => (set ? { set, pictures: set.photograph(take) } : take()));
         } finally {
+          gl.render(scene, camera);
           // The report pass repaints the live frame itself, but overlay passes
           // (view gizmo) render outside it — schedule a full frame to redraw them.
           invalidate();
@@ -29,13 +53,27 @@ export function CaptureBridge({ register }: { register?: (capture: (() => Promis
       },
       subscribeAfterRender: addAfterEffect
     });
-    register(controller.capture);
+    register(async () => {
+      const taken = await controller.capture();
+      return typeof taken === "string" ? taken : taken.set.compose(taken.pictures);
+    });
     return () => {
       register(null);
       controller.dispose();
     };
-  }, [camera, gl, invalidate, register, scene]);
+  }, [camera, gl, invalidate, pictures, register, scene]);
   return null;
+}
+
+export function atCaptureSize<Result>(gl: Pick<THREE.WebGLRenderer, "getSize" | "getPixelRatio" | "setDrawingBufferSize">, draw: () => Result): Result {
+  const { x: width, y: height } = gl.getSize(new THREE.Vector2());
+  const pixelRatio = gl.getPixelRatio();
+  gl.setDrawingBufferSize(CAPTURE_SIZE.width, CAPTURE_SIZE.height, 1);
+  try {
+    return draw();
+  } finally {
+    gl.setDrawingBufferSize(width, height, pixelRatio);
+  }
 }
 
 export interface ReportCaptureRenderer {
@@ -103,15 +141,24 @@ export function opaqueContentCropRect(
   };
 }
 
-// Best-effort crop of the just-rendered frame. Returns null whenever the canvas
+/** Room beside the drawn part for its labels, in the pixels of the labels. */
+const LABEL_MARGIN = { x: 250, y: 70 };
+/** A picture is this many of those pixels high: a report makes it small, and its labels have to stay readable. */
+const PICTURE_HEIGHT = 360;
+
+// Best-effort crop of the just-rendered frame, with the labels of the view beside the part.
+// The labels are no part of the WebGL scene. Returns null whenever the canvas
 // cannot be read back (notably the plain object stubs used in tests), leaving
 // the caller on the uncropped path.
-function croppedReportCapturePng(domElement: ReportCaptureRenderer["domElement"]): string | null {
+function croppedReportCapturePng(domElement: ReportCaptureRenderer["domElement"], scene: THREE.Scene, camera: THREE.Camera): string | null {
   const source = domElement as Partial<HTMLCanvasElement>;
-  const width = source.width;
-  const height = source.height;
-  if (typeof document === "undefined" || typeof width !== "number" || typeof height !== "number" || !width || !height) return null;
+  if (typeof document === "undefined" || typeof source.width !== "number" || typeof source.height !== "number" || !source.width || !source.height) return null;
   try {
+    const labels = labelsOf(scene);
+    const scale = source.height / PICTURE_HEIGHT;
+    const margin = labels.size ? LABEL_MARGIN : { x: 0, y: 0 };
+    const width = Math.round(source.width + 2 * margin.x * scale);
+    const height = Math.round(source.height + 2 * margin.y * scale);
     const readback = document.createElement("canvas");
     readback.width = width;
     readback.height = height;
@@ -119,7 +166,16 @@ function croppedReportCapturePng(domElement: ReportCaptureRenderer["domElement"]
     if (!readbackContext) return null;
     // Same synchronous tick as gl.render, so the drawing buffer is still intact
     // without preserveDrawingBuffer — the same guarantee toDataURL relies on.
-    readbackContext.drawImage(source as CanvasImageSource, 0, 0);
+    readbackContext.fillStyle = REPORT_CAPTURE_BACKGROUND;
+    readbackContext.fillRect(0, 0, width, height);
+    readbackContext.drawImage(source as CanvasImageSource, Math.round(margin.x * scale), Math.round(margin.y * scale));
+    readbackContext.scale(scale, scale);
+    const drawn = { width: source.width / scale, height: source.height / scale };
+    const beside = <Point extends { x: number; y: number }>(point: Point) => ({ ...point, x: point.x + margin.x, y: point.y + margin.y });
+    paintLabels(readbackContext, layoutLabels(
+      labelsOnScreen(labels, sightOf(labels, scene, camera), camera, drawn).map((label) => ({ ...label, place: beside(label.place) })),
+      { width: width / scale, height: height / scale, outline: drawnOutline(scene, camera, drawn).map(beside), obstacles: [] }
+    ), SCENE_COLORS.light);
     const crop = opaqueContentCropRect(readbackContext.getImageData(0, 0, width, height));
     if (!crop || (crop.width === width && crop.height === height)) return null;
     const cropped = document.createElement("canvas");
@@ -155,10 +211,17 @@ export function renderReportCapture(gl: ReportCaptureRenderer, scene: THREE.Scen
     top: orthographicCamera.top,
     zoom: orthographicCamera.zoom
   } : null;
+  const canvas = gl.domElement as { width?: number; height?: number };
   const excludedObjects = captureExcludedObjects(scene);
+  const restoreColors = paintForPaper(scene);
+  const restoreHatching = hatchForPaper(scene, gl.domElement);
   try {
     for (const object of excludedObjects) object.visible = false;
     scene.background = new THREE.Color(REPORT_CAPTURE_BACKGROUND);
+    if (perspectiveCamera && canvas.width && canvas.height) {
+      perspectiveCamera.aspect = canvas.width / canvas.height;
+      perspectiveCamera.updateProjectionMatrix();
+    }
     const bounds = reportCaptureBounds(scene);
     if (bounds && perspectiveCamera) {
       const center = bounds.getCenter(new THREE.Vector3());
@@ -185,7 +248,6 @@ export function renderReportCapture(gl: ReportCaptureRenderer, scene: THREE.Scen
       const up = new THREE.Vector3().crossVectors(viewDirection, camera.up).lengthSq() > CAMERA_EPSILON * CAMERA_EPSILON
         ? camera.up
         : ISO_CAMERA_UP;
-      const canvas = gl.domElement as { width?: number; height?: number };
       const aspect = typeof canvas.width === "number" && typeof canvas.height === "number" && canvas.height > 0
         ? canvas.width / canvas.height
         : Math.abs(orthographicCamera.right - orthographicCamera.left) / Math.max(Math.abs(orthographicCamera.top - orthographicCamera.bottom), CAMERA_EPSILON);
@@ -196,10 +258,12 @@ export function renderReportCapture(gl: ReportCaptureRenderer, scene: THREE.Scen
       camera.updateMatrixWorld();
     }
     gl.render(scene, camera);
-    return croppedReportCapturePng(gl.domElement) ?? gl.domElement.toDataURL("image/png");
+    return croppedReportCapturePng(gl.domElement, scene, camera) ?? gl.domElement.toDataURL("image/png");
   } finally {
     scene.background = previousBackground;
     for (const object of excludedObjects) object.visible = true;
+    restoreColors();
+    restoreHatching();
     camera.position.copy(previousPosition);
     camera.quaternion.copy(previousQuaternion);
     camera.up.copy(previousUp);
@@ -220,6 +284,33 @@ export function renderReportCapture(gl: ReportCaptureRenderer, scene: THREE.Scen
     camera.updateMatrixWorld();
     gl.render(scene, camera);
   }
+}
+
+/** A picture is made smaller than the view, and its hatching has to stay as readable as its labels. */
+function hatchForPaper(scene: THREE.Object3D, canvas: ReportCaptureRenderer["domElement"]): () => void {
+  const spacings: Array<{ uniform: { value: number }; before: number }> = [];
+  scene.traverseVisible((object) => {
+    if (object instanceof ResultSurfaceMesh) spacings.push({ uniform: object.uniforms.hatchSpacing, before: object.uniforms.hatchSpacing.value });
+  });
+  const { height = PICTURE_HEIGHT } = canvas as Partial<HTMLCanvasElement>;
+  for (const { uniform, before } of spacings) uniform.value = Math.max(before, HATCH_SPACING * height / PICTURE_HEIGHT);
+  return () => spacings.forEach(({ uniform, before }) => { uniform.value = before; });
+}
+
+/** The marks have the colours of the open theme. On the white of a picture they need those of the light one. */
+function paintForPaper(scene: THREE.Object3D): () => void {
+  const paper = new Map(Object.entries(SCENE_COLORS.dark).map(([tone, color]) => [new THREE.Color(color).getHex(), SCENE_COLORS.light[tone as keyof SceneColors]]));
+  const painted: Array<{ color: THREE.Color; before: THREE.Color }> = [];
+  scene.traverseVisible((object) => {
+    for (const material of [(object as THREE.Mesh).material].flat()) {
+      const color = (material as { color?: THREE.Color } | undefined)?.color;
+      const onPaper = color?.isColor ? paper.get(color.getHex()) : undefined;
+      if (!color || !onPaper) continue;
+      painted.push({ color, before: color.clone() });
+      color.set(onPaper);
+    }
+  });
+  return () => painted.forEach(({ color, before }) => color.copy(before));
 }
 
 export function captureExcludedObjects(root: THREE.Object3D): THREE.Object3D[] {
@@ -255,21 +346,21 @@ export function reportCaptureBounds(root: THREE.Object3D): THREE.Box3 | null {
   return hasContent ? bounds : null;
 }
 
-export interface RenderedFrameCaptureController {
-  capture: () => Promise<string>;
+export interface RenderedFrameCaptureController<Pixels> {
+  capture: () => Promise<Pixels>;
   dispose: () => void;
 }
 
-export function createRenderedFrameCaptureController({
+export function createRenderedFrameCaptureController<Pixels>({
   invalidate,
   readPixels,
   subscribeAfterRender
 }: {
   invalidate: () => void;
-  readPixels: () => string;
+  readPixels: () => Pixels;
   subscribeAfterRender: (callback: () => void) => () => void;
-}): RenderedFrameCaptureController {
-  let pending: { resolve: (png: string) => void; reject: (error: Error) => void } | null = null;
+}): RenderedFrameCaptureController<Pixels> {
+  let pending: { resolve: (pixels: Pixels) => void; reject: (error: Error) => void } | null = null;
   const unsubscribe = subscribeAfterRender(() => {
     if (!pending) return;
     const request = pending;
@@ -277,21 +368,21 @@ export function createRenderedFrameCaptureController({
     try {
       request.resolve(readPixels());
     } catch (error) {
-      request.reject(error instanceof Error ? error : new Error("Could not capture the rendered result frame."));
+      request.reject(error instanceof Error ? error : new Error("The picture of the result could not be taken."));
     }
   });
 
   return {
     capture: () => {
-      if (pending) return Promise.reject(new Error("A result frame capture is already in progress."));
-      return new Promise<string>((resolve, reject) => {
+      if (pending) return Promise.reject(new Error("Another picture is being taken. Try again in a moment."));
+      return new Promise((resolve, reject) => {
         pending = { resolve, reject };
         invalidate();
       });
     },
     dispose: () => {
       unsubscribe();
-      pending?.reject(new Error("The result viewer closed before the frame capture completed."));
+      pending?.reject(new Error("The part was closed before the picture was taken."));
       pending = null;
     }
   };

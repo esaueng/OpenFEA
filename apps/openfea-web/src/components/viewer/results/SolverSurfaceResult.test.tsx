@@ -62,7 +62,6 @@ function Result(props: Partial<Parameters<typeof SolverSurfaceResult>[0]> & { fr
       deformation={surfaceDeformation({ surfaceMesh, displacementField, displacementPeakMagnitude: 1, emphasis: 1, showDeformed })}
       showElementEdges={false}
       sectionCapSupplied={false}
-      resultPlaybackPlaying={false}
       {...rest}
     />
   );
@@ -92,7 +91,7 @@ describe("solver surface result", () => {
       playbackFps: 1
     }).packed!;
     const { controller, goTo } = playbackClock(cache);
-    scene = await mountScene(<Result showDeformed resultPlaybackPlaying playbackController={controller} playbackCache={cache} />);
+    scene = await mountScene(<Result showDeformed playbackController={controller} playbackCache={cache} />);
     const mesh = resultMesh();
     expect(drawnScalars()).toEqual([0, 4, 8, 16]);
 

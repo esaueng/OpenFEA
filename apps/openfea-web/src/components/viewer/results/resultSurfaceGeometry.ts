@@ -8,6 +8,8 @@ export function finiteOr0(value: number | undefined): number {
   return value !== undefined && Number.isFinite(value) ? value : 0;
 }
 
+const FAR = 1e9;
+
 /** Displacement per surface node: tuples from a result field, or a slice of a packed cache. */
 export type NodeVectors =
   | readonly (readonly [number, number, number])[]
@@ -24,7 +26,7 @@ export type NodeVectors =
 export class ResultSurfaceGeometry {
   readonly topology: SurfaceTopology;
   readonly surface = new THREE.BufferGeometry();
-  readonly featureEdges = new THREE.BufferGeometry();
+  readonly featureEdges: THREE.BufferGeometry;
   private elementEdgeGeometry: THREE.BufferGeometry | null = null;
   private readonly scalar: THREE.BufferAttribute;
   private readonly displacement: THREE.BufferAttribute;
@@ -63,16 +65,12 @@ export class ResultSurfaceGeometry {
     this.surface.setIndex(new THREE.BufferAttribute(indices, 1));
     this.surface.computeBoundingBox();
     this.surface.computeBoundingSphere();
-    this.shareWithEdges(this.featureEdges, featureEdges);
+    this.featureEdges = this.sharing(featureEdges);
   }
 
   /** Built on first use: most views never show the element edges. */
   get elementEdges(): THREE.BufferGeometry {
-    if (!this.elementEdgeGeometry) {
-      this.elementEdgeGeometry = new THREE.BufferGeometry();
-      this.shareWithEdges(this.elementEdgeGeometry, this.topology.elementEdges);
-    }
-    return this.elementEdgeGeometry;
+    return this.elementEdgeGeometry ??= this.sharing(this.topology.elementEdges);
   }
 
   /**
@@ -88,6 +86,13 @@ export class ResultSurfaceGeometry {
       target[vertex] = reciprocal ? reciprocalSafetyFactor(value) : finiteOr0(value);
     }
     this.scalar.needsUpdate = true;
+  }
+
+  /** For each surface node the distances past which its stress is left out around a sharp corner and a held edge. A place the part does not have is far from all. */
+  setDistances({ corner, held_edge: heldEdge }: NonNullable<SolverSurfaceMesh["distancesMm"]>): void {
+    const distances = new Float32Array(this.topology.vertexNode.length * 2);
+    this.topology.vertexNode.forEach((node, vertex) => distances.set([corner?.[node] ?? FAR, heldEdge?.[node] ?? FAR], vertex * 2));
+    this.surface.setAttribute("resultDistances", new THREE.BufferAttribute(distances, 2));
   }
 
   /** Displacement in the field's units, or null for an undeformed frame. */
@@ -144,12 +149,15 @@ export class ResultSurfaceGeometry {
     this.elementEdgeGeometry?.dispose();
   }
 
-  private shareWithEdges(geometry: THREE.BufferGeometry, pairs: Uint32Array): void {
+  /** Lines or triangles over the vertices of the surface. */
+  sharing(index: Uint32Array): THREE.BufferGeometry {
+    const geometry = new THREE.BufferGeometry();
     geometry.setAttribute("position", this.surface.getAttribute("position"));
     geometry.setAttribute("resultDisplacement", this.displacement);
-    geometry.setIndex(new THREE.BufferAttribute(pairs, 1));
+    geometry.setIndex(new THREE.BufferAttribute(index, 1));
     geometry.boundingBox = this.surface.boundingBox!.clone();
     geometry.boundingSphere = this.surface.boundingSphere!.clone();
+    return geometry;
   }
 
   /**

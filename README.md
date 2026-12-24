@@ -20,8 +20,8 @@ Import CAD or create an analytic STEP part, assign materials and boundary condit
 | Geometry | STEP/STP import, STL and OBJ for viewing only; analytic parametric STEP parts; bracket, beam, cantilever, and column samples; face selection, dimensions, orientation, and open sections. |
 | Materials and boundaries | Starter and project-specific materials, additive-manufacturing print settings, structural and elastic supports, fixed temperatures, convection, and heat loads. Every field takes typed units (`5 kN`, `2 in`). |
 | Structural loads | Force, pressure, bearing load, surface traction, body force, remote force, payload mass, temperature, and static equivalent bolt preload. Load cases, static combinations, and envelopes. |
-| Meshing | Browser WebAssembly volume meshing, presets or a typed element size, local sizes per face, and a static mesh-convergence check. Bodies can be tied, fused, or left in contact, with or without friction. |
-| Results | Stress, displacement, safety factor, contact pressure, plastic strain, buckling factors, frequencies and mode shapes, response curves, temperature, and heat flux as applicable, on the surface and on section cuts. A result-quality card says how far to trust them, and a run history shows what changed. |
+| Meshing | Browser WebAssembly volume meshing, presets or a typed element size, local sizes per face, and a mesh check for static stress. Bodies can be tied, fused, or left in contact, with or without friction. |
+| Results | Stress, movement, safety factor, contact pressure, permanent strain, buckling factors, natural frequencies and their shapes, response curves, temperature, and heat flux as applicable, on the surface and on section cuts. A result-quality card says how far to trust them, and a run history shows what changed. |
 | Sharing | Portable `.openfea.json` projects with geometry and saved results, an offline HTML result viewer, selected-state CSV/VTU, and PDF reports. |
 
 The [user guide](docs/user-guide/README.md) explains each workflow and its limits, including contact with small sliding, equivalent bolt preload, and the size limits of browser solves. The WebGPU package supports development benchmarks; automatic large-model GPU routing is currently disabled.
@@ -36,14 +36,14 @@ pnpm build:core
 pnpm --filter @openfea/web dev
 ```
 
-Open [localhost:5173](http://localhost:5173), choose **Try a sample** and then **Run simulation** to solve a prepared study, or choose **New study** to import your own geometry. OpenFEA Core packages live in this monorepo under `packages/*`; no sibling checkout is needed.
+Open [localhost:5173](http://localhost:5173), open one of the **Samples** and press **Run simulation** to solve a prepared study, or choose a STEP file of your own. OpenFEA Core packages live in this monorepo under `packages/*`; no sibling checkout is needed.
 
 The full product runs in the web app; `pnpm dev` is shorthand for the last command above. See [local development](docs/local-development/README.md).
 
 ## Local storage and privacy
 
 - Geometry processing, meshing, solving, result inspection, and reports run in the browser. Workspace state uses localStorage and IndexedDB; **Save project** writes a portable `.openfea.json` file.
-- After the app reports **Offline-ready**, its service worker has cached the app and analysis assets for offline use.
+- Once the start page says **Works offline**, the app's service worker has cached the app and analysis assets for offline use.
 - If browser autosave runs out of space, OpenFEA asks before uploading a recovery snapshot. It encrypts the snapshot in the browser; the server stores ciphertext without the decryption key. Recovery backups expire after 30 days, and all users share a daily upload cap (10 GiB per UTC day by default). Saving a local file remains available.
 - Production enables Glimpse aggregate backend statistics. Browser usage analytics require an explicit opt-in under **Storage → Optional usage analytics** and remain off until granted. Withdrawal stops future collection; DNT/GPC suppress browser sends. Metrics use fixed categories and coarse buckets without model contents, filenames, project names, or visitor identifiers. See [Glimpse collection and controls](docs/glimpse.md) for payload limits and deployment/verification details.
 

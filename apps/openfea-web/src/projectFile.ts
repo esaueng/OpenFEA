@@ -1,3 +1,4 @@
+import { projectForStorage } from "@openfea/schema";
 import type { DisplayModel, Project, ResultField, ResultSummary, ResultVolumeMesh, ResultVolumeState, RunVariantRef, RunVariantResult } from "@openfea/schema";
 import { withoutVolume } from "./resultVolume";
 import { withFileVolume, type FileResultVolume } from "./resultVolumeFile";
@@ -10,6 +11,8 @@ export interface SolverSurfaceMesh {
   source?: string;
   nodeMap?: number[];
   volumeNodeCount?: number;
+  /** For each node the distances past which its stress is left out around the places where it belongs to the mesh. Absent in results of earlier versions. */
+  distancesMm?: { corner?: number[]; held_edge?: number[] };
 }
 
 export interface EmbeddedModelFile {
@@ -89,7 +92,7 @@ export async function portableResultBundle(
   // Resolve sequentially to avoid concurrent IndexedDB copies of large transient cases.
   for (const reference of results.variantRefs) {
     if (variants.has(reference.id)) continue;
-    if (!runId) throw new Error(`Cannot save ${reference.name}: the result run is missing. Re-run the simulation.`);
+    if (!runId) throw new Error(`Cannot save ${reference.name}: its results are missing. Run the simulation again.`);
     const variant = await loadVariant(runId, reference.id);
     if (variant.id !== reference.id) throw new Error(`Cannot save ${reference.name}: the stored result belongs to a different case.`);
     variants.set(reference.id, variant);
@@ -98,7 +101,7 @@ export async function portableResultBundle(
     ...results,
     variants: [...variants.values()],
     // Portable cases must remain available in memory when switching cases after import.
-    variantRefs: results.variantRefs.map(({ persistedSeparately: _persistedSeparately, ...reference }) => reference)
+    variantRefs: results.variantRefs.map(({ persistedSeparately: _persistedSeparately, summary: _summary, ...reference }) => reference)
   };
 }
 
@@ -115,7 +118,7 @@ export function buildLocalProjectFile(
     format: "openfea-local-project",
     version: 2,
     savedAt,
-    project: { ...projectWithEmbeddedModel, updatedAt: savedAt },
+    project: { ...projectForStorage(projectWithEmbeddedModel), updatedAt: savedAt },
     displayModel,
     ...(activeStudyId ? { activeStudyId } : {}),
     ...(results ? { results: asJson(results) } : {}),

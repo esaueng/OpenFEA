@@ -73,11 +73,15 @@ Supported dynamic load profiles:
 
 Choose `timeStep` small enough to resolve the fastest meaningful response change. Choose `outputInterval` for result and animation frame cadence; it is normalized to be greater than or equal to `timeStep`.
 
+The largest displacement, the highest stress of every element, the lowest safety factor and the largest support force are taken from every step, whatever `outputInterval` is, and the moments of the first three are stored as frames. The tests in `packages/solver-cpu/tests/stress-history.test.ts` compare them with a run that stores every step.
+
+A support with a prescribed displacement that sets off at once (`ramp`, `sinusoidal` and `step`) needs a force that grows without limit as the elements get smaller, so no largest support force is reported for it. `quasi_static` sets off from rest and has one (`packages/solver-cpu/tests/dynamic-prescribed-motion.test.ts`).
+
 ## Structural Load Cases And Combinations
 
-Every structural load must belong to exactly one load case. Case ids must be unique, case load references must exist, and static combination factors must be finite and reference cases directly. Supports are structurally shared at the study level; Core also rejects any hand-built multi-step model whose case steps do not carry identical boundary-condition lists. Dynamic combinations and envelopes are not supported.
+Every structural load must belong to exactly one stored load case. The app shows cases and combinations alike as load cases: columns of factors by load (`loadColumns.ts` in `libs/openfea-study-core`). Validation, the free-motion rule, the answer and the mesh check judge those columns, by the sum of their factored loads. A column that is on may not turn a bearing load or a bolt preload round, because the one only pushes and the other only clamps. A load that no column has is allowed; no run solves it, and the answer names it as a gap. Case ids must be unique, case load references must exist, and static combination factors must be finite and reference cases directly. Supports are structurally shared at the study level; Core also rejects any hand-built multi-step model whose case steps do not carry identical boundary-condition lists. Dynamic combinations and envelopes are not supported.
 
-Static case batches must match separate direct solves. Combination regressions include negative factors and compare displacement, reactions, strain, all six stress components, recomputed von Mises, and recomputed principal measures. A scalar von Mises or principal field must never be combined directly. Envelope tests verify the pointwise stress maximum, complete governing displacement vector, and compact governing-variant indices.
+Static case batches must match separate direct solves. A combination is a solve of its own with factored loads in every static study, also with contact, yielding, temperature, bolt preload and bearing loads; results are never added. Regressions compare it with one study whose loads are scaled by hand (relative difference below 1e-9 for linear studies, 1e-6 for yielding), include negative factors, and compare displacement, reactions, strain and all six stress components. A table and the same combinations typed by hand give identical results. Envelope tests verify the pointwise stress maximum, complete governing displacement vector, and compact governing-variant indices.
 
 Dynamic case validation requires one K/M assembly, shared damping calibration, independent zero initial conditions, ordered completion callbacks, separate persistence, cancellation cleanup, and no aggregate transient retention. All case, combination, envelope, playback, and probe keys include the active variant identity.
 
@@ -96,9 +100,38 @@ With three completed rungs of one element type, each at least 10% finer than the
 - **Not converging**: a peak stress that keeps rising with `p < 0.5`. Linear elasticity has no finite stress at a sharp inside corner, at the edge of a rigid support or under a point load, so refining cannot settle it. The verdict names the site when the peak was located on one.
 - **Inconclusive**: a missing, skipped or failed rung, mixed element types, or too little refinement. The Mesh step, the report and the result card say which of these it was and what to do. Too little refinement is common on parts with small details such as engraved text, which need small elements at every preset.
 
-A run passes the mesh-convergence check of its result card only when the record is of its own load case, the record's `setupFingerprint` equals that of the case now, both quantities converged, and the run's own maximum displacement and peak stress lie within the same 2% and 5% of the estimates (of the finest value where the three meshes show no trend). The fingerprint is a digest of every input of a run but the mesh (`runInputsSignature`), so an edited custom material, geometry, connection, thermal study or solver setting makes the record out of date. Records of versions that hashed the material assignment, supports and loads only are out of date too. A combination or an envelope has no such check.
+A run passes the mesh-convergence check of its result card only when the record is of its own load case, the record's `setupFingerprint` equals that of the case now, both quantities converged, and the run's own maximum displacement and peak stress lie within the same 2% and 5% of the estimates (of the finest value where the three meshes show no trend). The fingerprint is a digest of every input of a run but the mesh (`runInputsSignature`), so an edited custom material, geometry, connection, thermal study or solver setting makes the record out of date. The factors of its loads enter it where one is not 1. Records of versions that hashed the material assignment, supports and loads only are out of date too. A combination has a record of its own; an envelope has none.
 
 The estimate is labelled as an estimate everywhere, never as a solved result. The stored `classification` keeps its earlier definition (last-step change at most 5% for displacement and 10% for peak stress) so that saved records stay valid; it is not shown. `apps/openfea-web/src/meshConvergence.test.ts` runs the cantilever sample's ladder: tip displacement 0.5106, 0.5126 and 0.5133 mm, observed order 2.0, estimate 0.514 mm, and a root stress that is reported as not converging.
+
+## Where a Stress Belongs to the Mesh
+
+Every static result, and every rung of a convergence study, records the highest unaveraged element stress of three regions: `corner` (sharp inside corners), `held_edge` (edges of clamped faces) and `rest`. Linear elasticity has no finite stress at the first two, so only the third settles. `apps/openfea-web/src/stressRegions.ts` draws the line:
+
+- An inside corner is sharp where two named faces of the part turn by more than 20 degrees beyond what their own faceting explains, or, where the model names no faces, where two facets turn by more than 50. Where bodies are tied or pressed together, the edge at which one ends on a face of the other is such a corner too.
+- A face held in two or more directions counts as clamped, and all of its edge is a held edge. A face held in one direction meets a free one without a singularity at a right angle, like a symmetry plane, so its edge only counts where the free face turns less than 70 degrees from it or folds inward, as around a pad on a flat face.
+- The band around them is 0.4 of the wall thickness, the distance from a weld toe at which the hot-spot method reads the stress of the part. The wall is the thinner one of those behind the two faces that meet there, looking straight into the material and between those looks, and a hole beside the corner ends it as its far side does. The band is never wider than either face, because a low step disturbs the stress no farther than about its own height. One width holds for the whole line. It is a property of the part: the same on every mesh of a flat-walled part, 5.0 to 5.2 mm over four meshes of the round shaft below, and 2.4 to 2.8 mm where the round hole of the bracket is the far side. An element belongs to the band when one of its corners lies in it.
+- Where the elements at a line are larger than its wall is thick, the band reaches further than it should. The record says so (`meshTooCoarse`) when the elements it takes from the rest carry more than the rest does.
+
+Highest stress in MPa at the coarse, medium and fine presets, with the change from medium to fine. All parts are aluminum in quadratic tetrahedra, and "!" marks a mesh too coarse for the wall:
+
+| Part (corner band, held band in mm) | Corner | Held edge | Rest |
+| --- | --- | --- | --- |
+| Bracket sample (2.4 to 4.8, 4 to 7.2) | 46.6!, 52.9!, 62.6 (15%) | 10.9, 10.7, 11.2 | 27.0, 37.4, 40.4 (7.4%) |
+| L section, 10 mm plates (4, 4 to 24) | 43.0!, 43.6, 59.2 (26%) | 45.5, 45.8, 49.3 | 40.4, 39.6, 39.7 (0.3%) |
+| Shaft shoulder, 30 to 20 mm (5.0 to 5.2, 12) | 79.2, 81.5, 92.8 (12%) | 47.2, 50.8, 50.2 | 71.4, 69.2, 67.9 (1.9%) |
+| Stepped flat bar, 25 MPa nominal (8, 4 to 16) | 40.0, 46.0, 55.7 (17%) | 15.5, 18.4, 21.6 | 25.4, 25.4, 25.8 (1.6%) |
+| Clamped bar, 60 MPa by beam theory at the clamp (4 to 8) | none | 65.4, 66.7, 67.5 | 54.2, 55.8, 55.2 (1.1%) |
+| Cantilever sample (9.6) | none | 45.1, 47.2, 48.4 | 37.2, 36.2, 36.5 (0.8%) |
+| Plate held by two bolt holes (3.2) | none | 44.3, 50.5, 50.3 | 31.1, 29.9, 30.8 (2.9%) |
+| L section with a 4 mm fillet (4 to 24) | none | 39.6, 46.3, 48.1 | 63.6, 65.5, 64.9 (0.9%) |
+| Milled pocket, 5 mm walls (2, 2 to 2.4) | 95.9!, 83.7, 95.3 (12%) | 72.7!, 102.9, 114.0 | 71.6, 82.3, 86.9 (5.3%) |
+| 2 mm rib on a 30 mm plate, 279 MPa by beam theory at its root (0.8, 12) | 201.4!, 235.3!, 245.1! | 4.0, 4.8, 5.5 | 117.7, 171.3, 185.0 (7.4%) |
+| Flat L, 6 mm hole 10 mm from the corner (4.3, 2.4 to 16) | 158.9, 191.2, 203.5 (6.0%) | 76.9, 77.3, 81.8 | 191.7, 210.9, 208.2 (1.3%) |
+| Block on a pad held in one direction (8) | none | 30.5, 40.3, 52.0 (22%) | 17.0, 17.5, 17.6 (0.6%) |
+| L of two tied 10 mm plates (4, 4 to 8) | 57.6, 62.4, 67.2 (7.2%) | 52.9, 51.5, 53.4 | 54.1, 56.7, 48.3 (17%) |
+
+The last four are the hard ones: the bending of a thin rib or the edge of a hole must not count as the corner, nor the edge of a pad or of a tie as the rest. A fourth mesh (`ultra`) of the first nine moved the rest of six by at most 1.1%, the bracket's by 1.5%, the fillet's by 3.0% and the plate's by 4.3%. So the last two presets agreeing within 5% bounds the error of the rest loosely, not strictly. `apps/openfea-web/src/state/answerOfSamples.test.ts` repeats the bracket and the cantilever up to `fine`.
 
 ## Local Mesh Sizing
 
@@ -255,7 +288,7 @@ Dynamic analysis moves supports with a prescribed displacement along the load pr
 | Material swap | Same cantilever block | Aluminum 6061 vs PETG or titanium | Same load/support | Dynamic response changes with density and damping. |
 | Load scaling | Same block | Aluminum 6061 | Compare 1 N vs 2 N | Linear static response scales with load. |
 | Dynamic cadence | Same block | Aluminum 6061 | `timeStep=0.005`, `outputInterval=0.01`, `endTime=0.025` | Frames appear at `0`, `0.01`, `0.02`, and final `0.025`. |
-| Static signed combination | Connected Tet4 block | Linear elastic validation material | Two shared-support cases with positive and negative factors | Displacements superpose and stresses are recovered from the sum, so every field matches a direct solve. The factors apply to loads only: supports keep their prescribed displacements. |
+| Static signed combination | Connected Tet4 block | Linear elastic validation material | Two shared-support cases with positive and negative factors | The factored loads are solved together, so every field matches a direct solve. The factors apply to loads only: supports keep their prescribed displacements. |
 | Dynamic case isolation | Connected Tet4 block | Linear elastic validation material with density | Two cases sharing supports but carrying different loads | K/M is assembled once; both cases start from zero state, stream in order, and persist as separate transient records. |
 | Static convergence ladder | Same static case remeshed coarse, medium, and fine | Same material and supports for every rung | Max displacement and unaveraged peak stress; optional probe in solver-frame millimetres | Working mesh/results stay unchanged; actual DOF rises strictly; observed order and Richardson estimate give each quantity its own verdict; over-limit meshes skip before solving. |
 
@@ -277,6 +310,17 @@ The validation mesh is intentionally coarse Tet4 geometry, so displacement and s
 - Result budgets compact visualization fields and frame payloads only. Engineering summary values such as max stress, max displacement, safety factor, and reaction force must remain full computed values.
 - The local solver must fail with diagnostics when the model cannot be solved exactly. No local estimate fallback or CalculiX rerun path is permitted.
 
+## How Hot a Part Can Be
+
+The material library holds no temperature limits, and a linear heat study has none either: enough heat into a small acrylic part gives thousands of degrees. The answer of a heat study is therefore never a Yes once the warmest place passes the melting point of the last solid of its kind in the library. This is an upper bound for a result that cannot be real, not a service temperature, which lies far below it for most plastics.
+
+| Bodies | Limit | Source |
+| --- | --- | --- |
+| All of plastic, composite or resin | 343 °C, where PEEK melts | Victrex PEEK 450G data sheet (ISO 11357) |
+| Any of metal, or of a kind that is not known | 1,670 °C, where titanium grade 5 (Ti-6Al-4V) melts: 1,943 K | A. Cezairliyan, J. L. McClure, R. Taylor, *Thermophysical measurements on 90Ti-6Al-4V alloy above 1450 K using a transient (subsecond) technique*, J. Res. Natl. Bur. Stand. 81A (1977) |
+
+Below the limit the list of checks says that the material data does not tell how hot the part may get.
+
 ## Hard Failure Rules
 
 Validation fails if any of these conditions are found:
@@ -288,6 +332,6 @@ Validation fails if any of these conditions are found:
 - Dynamic results omit velocity or acceleration frames.
 - Modal results contain unconverged modes, displacement units, non-vector shapes, or omit requested/converged counts.
 - A load is unassigned or repeated across cases, a combination references another combination, or a dynamic study contains combinations.
-- Combination von Mises or principal stresses are formed by scalar superposition instead of recomputation from the combined stress tensor.
+- A combination is added up from the results of its cases instead of solved with its factored loads.
 - Legacy or retired backend settings are exposed as selectable runtime options instead of being normalized to the local backend.
 - New work is dispatched to any retired OpenCAE Core Cloud surface (guarded by `scripts/cloud-retirement-guard.test.mjs`).

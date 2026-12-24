@@ -4,8 +4,6 @@ export interface SampleOption {
   id: SampleModelId;
   title: string;
   shortTitle: string;
-  description: string;
-  thumbnail: "bracket" | "beam" | "cantilever" | "column";
 }
 
 /** One part set up for one analysis. The setup itself is in sampleStudies.ts. */
@@ -23,30 +21,22 @@ export const SAMPLE_OPTIONS: SampleOption[] = [
   {
     id: "bracket",
     title: "Bracket Demo",
-    shortTitle: "Bracket",
-    description: "Mounting bracket with a stiffening rib.",
-    thumbnail: "bracket"
+    shortTitle: "Bracket"
   },
   {
     id: "plate",
     title: "Beam Demo",
-    shortTitle: "Beam",
-    description: "Thin plastic beam with a steel block on its free end.",
-    thumbnail: "beam"
+    shortTitle: "Beam"
   },
   {
     id: "cantilever",
     title: "Cantilever Demo",
-    shortTitle: "Cantilever",
-    description: "Square bar held at one end, the textbook bending case.",
-    thumbnail: "cantilever"
+    shortTitle: "Cantilever"
   },
   {
     id: "column",
     title: "Column Demo",
-    shortTitle: "Column",
-    description: "Thin, tall post standing on its base.",
-    thumbnail: "column"
+    shortTitle: "Column"
   }
 ];
 
@@ -54,7 +44,7 @@ type SampleStudyWords = Pick<SampleStudyOption, "support" | "load" | "lesson">;
 
 const BASE_HELD = "Base held";
 const END_HELD = "One end held";
-const MODES = "6 natural modes";
+const MODES = "6 vibration shapes";
 const COOLED = "20 °C reference";
 const HEATED = "10 kW/m² heat flux";
 
@@ -63,7 +53,7 @@ const SAMPLE_STUDIES: Record<SampleAnalysisType, Partial<Record<SampleModelId, S
   static_stress: {
     bracket: { support: BASE_HELD, load: "1,000 N sideways at the top", lesson: "Where the stress is highest, and why the value in a sharp inside corner needs a second look." },
     plate: { support: END_HELD, load: "1.4 kg block on the free end", lesson: "A part can be far from breaking and still sag too much." },
-    cantilever: { support: END_HELD, load: "500 N down on the free end", lesson: "Bending stress grows toward the held end. The deflection matches the beam formula." }
+    cantilever: { support: END_HELD, load: "500 N down on the free end", lesson: "Bending stress grows toward the held end. The movement matches the beam formula." }
   },
   linear_buckling: {
     column: { support: BASE_HELD, load: "4,000 N down on the top", lesson: "A slender post folds sideways long before its material is overstressed." }
@@ -93,10 +83,4 @@ export function sampleOptionFor(id: SampleModelId): SampleOption {
 export function sampleStudiesFor(analysisType: SampleAnalysisType): SampleStudyOption[] {
   return (Object.entries(SAMPLE_STUDIES[analysisType]) as Array<[SampleModelId, SampleStudyWords]>)
     .map(([id, words]) => ({ ...sampleOptionFor(id), ...words, analysisType }));
-}
-
-/** The sample of `id` for this analysis, or the one to try first when that part is not offered for it. */
-export function sampleStudyFor(id: SampleModelId, analysisType: SampleAnalysisType): SampleStudyOption {
-  const studies = sampleStudiesFor(analysisType);
-  return studies.find((option) => option.id === id) ?? studies[0]!;
 }

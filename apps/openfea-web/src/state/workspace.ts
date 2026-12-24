@@ -1,13 +1,21 @@
 import { createContext, useContext } from "react";
+import { readAutosavedThemeMode } from "../autosaveStorage";
 import { readCloudBackupPreference, restoreEncryptedCloudBackup } from "../cloudBackup";
+import { matchesMedia, ONE_COLUMN_QUERY, PHONE_QUERY } from "../hooks/useMediaQuery";
 import { createProjectShelf, type ProjectShelf } from "../lib/projectShelf";
 import type { ThemeMode } from "../workspaceViewTypes";
+import { loadAnswerRule } from "./answerRule";
+import { resultViewCommands } from "./commands";
 import { createWorkspaceSelectors } from "./derived";
+import { comparisonCommands, createComparisonActions } from "./comparison";
 import { createDocumentActions } from "./documentActions";
+import { createEntryActions } from "./entryActions";
 import { createExportController } from "./exportController";
+import { runFaceKey } from "./faceActions";
 import { createMeshController } from "./meshController";
 import { withDefaultView } from "./navigation";
-import { createOpenEdits } from "./openEdits";
+import { createOpenEdits, IN_SHEET } from "./openEdits";
+import { watchOpeningView } from "./openingView";
 import { createPersistence } from "./persistence";
 import { createPlaybackController, type AnimationClock } from "./playbackController";
 import { createProjectActions } from "./projectActions";
@@ -19,11 +27,13 @@ import type { WorkspaceRuntime } from "./runtime";
 import { createSelectionActions } from "./selectionActions";
 import { defaultWorkspaceServices, type WorkspaceServices } from "./services";
 import { listenForShortcuts, readOutlineDocked, readSingleKeyShortcuts, rememberOutlineDocked, rememberSingleKeyShortcuts } from "./shortcuts";
+import { watchSetup } from "./setupCheck";
 import { watchStepModel } from "./stepModel";
 import { createStorageRecovery, defaultRecoveryServices, type RecoveryServices } from "./storageRecovery";
 import { useStore } from "./store";
 import { createViewerActions } from "./viewerActions";
 import { createWorkspaceStore, initialWorkspaceState, patchSlice, type WorkspaceState } from "./workspaceState";
+import { loadModule } from "../lib/loadModule";
 
 export interface WorkspaceOptions {
   /** The project to continue with, read from storage before the workspace is created. */
@@ -46,14 +56,28 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
   const runtime: WorkspaceRuntime = { store, select, edits };
 
   const documents = createDocumentActions(runtime);
-  const selection = createSelectionActions(runtime, documents);
+  const entries = createEntryActions(runtime, documents);
+  const selection = createSelectionActions(runtime, documents, entries);
   const viewer = createViewerActions(runtime);
   const recovery = createStorageRecovery(runtime, { ...defaultRecoveryServices, ...replacedRecovery });
   const persistence = createPersistence(runtime, storage, shelf, { onSaveFailed: () => void recovery.offer() });
-  const runs = createRunController(runtime, services, { onResultsNotStored: () => void recovery.offer() });
+  const runs = createRunController(runtime, services, {
+    onResultsNotStored: () => void recovery.offer(),
+    // The figures of a run stay in the history of the project, whether or not its copy can be kept.
+    onFinished: (run, before) => {
+      const { document } = store.getState();
+      const replaced = before.results[run.study.id];
+      void loadModule(() => import("./keepRunCopy")).then(async ({ keepReplacedCopy, keepRunCopy }) => {
+        // The older one first, so that it is also the first to go when room is needed.
+        if (replaced) await keepReplacedCopy(replaced, before.document, run.study.id, document, services.getRunVariant).catch(() => undefined);
+        await keepRunCopy(run, document, services.getRunVariant);
+      }).catch(() => undefined).then(() => store.update((state) => ({ ...state, copiesWritten: state.copiesWritten + 1 })));
+    }
+  });
   const meshes = createMeshController(runtime, services);
   const playback = createPlaybackController(runtime, services, clock);
   const exports = createExportController(runtime, services, playback);
+  const comparison = createComparisonActions(runtime);
   const results = createResultLoader(runtime, { getResults: services.getResults, loadStored: storage.loadResults, restoreBackup: restoreEncryptedCloudBackup }, runs.showVariant);
   const projects = createProjectActions(runtime, services, { runs, meshes, persistence, storage, results });
   if (opened) persistence.adopt(opened);
@@ -72,11 +96,27 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
     remove: (id) => (id === persistence.openProjectId() ? projects.deleteOpenProject() : shelf.remove(id))
   };
 
+  function openSheet(tab: WorkspaceState["sheet"]["tab"]): void {
+    const { sheet } = store.getState();
+    if (sheet.tab === tab && (sheet.isChosen || tab === null)) return;
+    edits.leave(() => store.update((state) => patchSlice(state, "sheet", { tab, isChosen: true })), IN_SHEET);
+  }
+
+  /** On a phone the outline and the tables are in the place of the panel, and make way for it. Returns whether one did. */
+  function showDetails(): boolean {
+    const { popover, sheet } = store.getState();
+    if (!matchesMedia(ONE_COLUMN_QUERY) || (popover !== "outline" && !sheet.tab)) return false;
+    if (popover === "outline") store.update((state) => ({ ...state, popover: null }));
+    openSheet(null);
+    return true;
+  }
+
   return {
     store,
     select,
     edits,
     documents,
+    entries,
     selection,
     viewer,
     recovery,
@@ -85,6 +125,7 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
     meshes,
     playback,
     exports,
+    comparison,
     results,
     projects,
     library,
@@ -113,6 +154,21 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
       store.update((state) => (state.popover === popover ? state : { ...state, popover }));
     },
 
+    /** Opens a table under the part, or closes the sheet. */
+    openSheet,
+
+    showDetails,
+
+    toggleSection(): void {
+      store.update((state) => patchSlice(state, "viewer", { sectionPlane: { ...state.viewer.sectionPlane, enabled: !state.viewer.sectionPlane.enabled } }));
+      // A phone has its controls in the panel.
+      if (store.getState().viewer.sectionPlane.enabled && matchesMedia(PHONE_QUERY)) showDetails();
+    },
+
+    resizeSheet(height: number): void {
+      store.update((state) => patchSlice(state, "sheet", { height, isChosen: true }));
+    },
+
     dismissNotice(dismissedKey: string): void {
       store.update((state) => patchSlice(state, "notices", { dismissedKey }));
     },
@@ -126,17 +182,34 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
       const stops = [
         persistence.start(),
         watchStepModel(runtime),
+        watchSetup(runtime),
+        loadAnswerRule(runtime),
+        watchOpeningView(runtime, runs.showVariant),
         results.start(),
+        comparison.start(),
         playback.start(),
         exports.start(),
         listenForShortcuts(runtime, {
           openCommands: () => store.update((state) => ({ ...state, popover: "commands" })),
+          run: () => void runs.start(),
           saveToFile: () => void projects.saveToFile(),
           undo: documents.undo,
           redo: documents.redo,
           fitView: viewer.fitDefaultView,
-          goToStep: selection.goToStep,
-          clearPicks: selection.clearPicks
+          // The picks wait behind a comparison.
+          usePickedFaces: (key) => !store.getState().comparison && runFaceKey({ store, select, edits, entries, selection, viewer }, key),
+          changeResultView(key) {
+            const state = store.getState();
+            const commands = state.comparison ? comparisonCommands({ comparison, viewer, exports }, state) : resultViewCommands({ runs, select, viewer, comparison }, state);
+            const command = commands.find(({ shortcut }) => shortcut?.toLowerCase() === key);
+            if (command && !command.unavailable) command.run();
+            return Boolean(command);
+          },
+          escape() {
+            if (store.getState().comparison) comparison.close();
+            else if (comparison.cancel()) return;
+            else if (!showDetails() && !selection.escape()) openSheet(null);
+          }
         })
       ];
       return () => stops.reverse().forEach((stop) => stop());
@@ -146,7 +219,7 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
 
 function startingState(opened: OpenedProject | null): WorkspaceState {
   const preferences = { singleKeyShortcuts: readSingleKeyShortcuts(), outlineDocked: readOutlineDocked() };
-  const state = opened ? withDefaultView(restoredWorkspaceState(opened.record, opened.bundles)) : initialWorkspaceState();
+  const state = opened ? withDefaultView(restoredWorkspaceState(opened.record, opened.bundles)) : initialWorkspaceState({ preferences: { themeMode: readAutosavedThemeMode() } });
   return {
     ...state,
     storage: { ...state.storage, preference: readCloudBackupPreference() },

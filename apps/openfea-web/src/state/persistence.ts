@@ -2,13 +2,15 @@ import { writeWorkspacePointer } from "../autosaveStorage";
 import { deleteLocalRunResults, UNLISTED_RESULTS_KEPT_MS } from "../lib/localResultsStore";
 import { isStorageFull } from "../lib/projectLibrary";
 import type { ProjectShelf } from "../lib/projectShelf";
+import { holdUpdates } from "../lib/updateHold";
 import { resultBundleForSession, resultsCameWithFile } from "./resultSession";
+import { libraryStudyOf } from "./libraryStudy";
 import { studyById, withProjectName } from "./projectDocument";
 import { projectRecordOf } from "./projectRecord";
 import type { OpenedProject, ProjectSlot, ProjectStorage, SaveOutcome } from "./projectStorage";
-import { errorMessage, say, type WorkspaceRuntime } from "./runtime";
+import { errorMessage, log, say, type WorkspaceRuntime } from "./runtime";
 import { shallowEqual, watch } from "./store";
-import { patchSlice, type WorkspaceState } from "./workspaceState";
+import { isSolverRunning, patchSlice, type WorkspaceState } from "./workspaceState";
 
 const SAVE_DELAY_MS = 800;
 /** Continuous editing still saves this often. */
@@ -18,7 +20,7 @@ export type PersistenceController = ReturnType<typeof createPersistence>;
 
 interface OpenSlot {
   slot: ProjectSlot;
-  /** The project as a sample or New created it, or null once it was edited. */
+  /** The sample as it was opened, or null once it was edited. */
   untouchedProject: WorkspaceState["document"]["project"];
   /** What the library holds of it; null before the first save. */
   stored: ProjectContent | null;
@@ -26,6 +28,8 @@ interface OpenSlot {
   inFile: ProjectContent | null;
   /** When results were stored, by their key; `LISTED` once the library lists them. */
   storedResults: Map<string, number>;
+  /** Lets a new version reload the page. Before the first save it would lose a part that is too large for the journal. */
+  allowUpdates: () => void;
 }
 
 const LISTED = Infinity;
@@ -37,7 +41,7 @@ type ProjectContent = ReturnType<typeof projectContent>;
  * are made; what the page closes on top of that goes to the journal.
  */
 export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectStorage, shelf: ProjectShelf, hooks: { onSaveFailed: () => void } = { onSaveFailed: () => undefined }) {
-  const { store, edits } = runtime;
+  const { store, edits, select } = runtime;
   let open: OpenSlot | null = null;
   let unsaved = false;
   /** Saves of the open project that are not finished; the browser drops them when the page closes. */
@@ -91,9 +95,10 @@ export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectSto
     const changed = isChanged(target, state);
     try {
       // The project goes first: results that do not fit must not keep the setup from being saved.
-      const outcome = await saveProject(target, state, () => storage.save(target.slot, record, isUntouched(target, state), changed));
+      const outcome = await saveProject(target, state, () => storage.save(target.slot, record, isUntouched(target, state), changed, libraryStudyOf(state, select.answer)));
       if (typeof outcome === "object") continueWithCopy(target, record.project.name, outcome.copy);
       target.stored = projectContent(state);
+      target.allowUpdates();
       try {
         if (await storeFileResults(target, state)) await storage.removeMigratedAutosave(target.slot, record);
       } finally {
@@ -105,7 +110,7 @@ export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectSto
       storage.writeJournal(target.slot, record, changed);
       if (store.getState().storage.saveFailed) return;
       store.update((current) => patchSlice(current, "storage", { saveFailed: true }));
-      say(runtime, `Autosave failed: ${errorMessage(error, "browser storage is full or unavailable.")}`);
+      log(runtime, `Autosave failed: ${errorMessage(error, "browser storage is full or unavailable.")}`);
       hooks.onSaveFailed();
     }
   }
@@ -119,7 +124,7 @@ export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectSto
         return project?.name === name && copy !== name ? { ...state, document: withProjectName({ ...document, project }, copy) } : state;
       });
     }
-    say(runtime, `This project was changed in another tab. ${open === target ? "This tab continues with its own copy" : "The version of this tab is kept as a copy"}, “${copy}”, listed under Recent.`);
+    say(runtime, `This project was changed in another tab. ${open === target ? "This tab continues with its own copy" : "The version of this tab is kept as a copy"}, “${copy}”, listed under Your projects.`);
   }
 
   /**
@@ -203,7 +208,7 @@ export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectSto
 
     /** Continues saving a project that was just read from storage. */
     adopt(project: OpenedProject): void {
-      open = { slot: project.slot, untouchedProject: project.untouched ? project.record.project : null, stored: project.unsaved ? null : projectContent(store.getState()), inFile: null, storedResults: new Map() };
+      open = { slot: project.slot, untouchedProject: project.untouched ? project.record.project : null, stored: project.unsaved ? null : projectContent(store.getState()), inFile: null, storedResults: new Map(), allowUpdates: () => undefined };
       // Results read back from storage need no second copy; those that arrived in memory do.
       for (const [studyId, ref] of Object.entries(project.record.results)) {
         if (ref.storedAs && !project.bundles[studyId]) open.storedResults.set(ref.storedAs, LISTED);
@@ -211,8 +216,8 @@ export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectSto
       unsaved = false;
       if (project.unsaved || Object.keys(project.bundles).length) scheduleSave();
       writePointer();
-      if (project.copies.length) say(runtime, `This project was changed in two tabs. Changes that were not saved when their tab closed are kept as a copy, ${project.copies.map((name) => `“${name}”`).join(", ")}, listed under Recent.`);
-      if (project.unreadable) say(runtime, "This project was changed in two tabs. The last changes made in the tab that was closed could not be recovered, because this browser no longer holds the model they belong to.");
+      if (project.copies.length) say(runtime, `This project was changed in two tabs. Changes that were not saved when their tab closed are kept as a copy, ${project.copies.map((name) => `“${name}”`).join(", ")}, listed under Your projects.`);
+      if (project.unreadable) say(runtime, "This project was changed in two tabs. The last changes made in the tab that was closed could not be recovered, because this browser no longer holds the part they belong to.");
     },
 
     /** Saves what is open, and names what only this page holds all the same: leaving the project now would lose it. */
@@ -234,11 +239,11 @@ export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectSto
 
     /**
      * Another project is about to replace the open one. The open one is saved
-     * as it is now; a sample or new project nobody touched is dropped instead.
+     * as it is now; a sample nobody touched is dropped instead.
      */
     leaveProject(): Promise<void> {
-      // A form that was filled in while the next project was still being read.
-      edits.commitUsable();
+      // What was typed while the next project was still being read.
+      edits.storeUsable();
       const target = open;
       if (!target) return Promise.resolve();
       if (isUntouched(target, store.getState())) {
@@ -252,6 +257,7 @@ export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectSto
           if (target.slot.revision === 0) await deleteLocalRunResults([...target.storedResults].flatMap(([storedAs, storedTime]) => (storedTime !== LISTED && resultsCameWithFile({ storedAs }) ? storedAs : [])));
         }).catch(() => undefined);
       }
+      queue = queue.then(target.allowUpdates);
       open = null;
       return queue;
     },
@@ -264,6 +270,7 @@ export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectSto
       unsaved = false;
       writePointer();
       if (!target) return queue;
+      target.allowUpdates();
       const removal = queue.then(() => shelf.remove(target.slot.id));
       // A failed removal is the caller's to report. Later saves go on.
       queue = removal.catch(() => undefined);
@@ -272,7 +279,7 @@ export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectSto
 
     /** The document now holds a project the library does not know. */
     enterNewProject({ untouched }: { untouched: boolean }): string {
-      open = { slot: storage.newSlot(), untouchedProject: untouched ? store.getState().document.project : null, stored: null, inFile: null, storedResults: new Map() };
+      open = { slot: storage.newSlot(), untouchedProject: untouched ? store.getState().document.project : null, stored: null, inFile: null, storedResults: new Map(), allowUpdates: holdUpdates() };
       unsaved = false;
       scheduleSave();
       writePointer();
@@ -288,10 +295,16 @@ export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectSto
           if (!first) scheduleSave();
           first = false;
         }, shallowEqual),
-        watch(store, (state) => state.preferences.themeMode, writePointer)
+        watch(store, (state) => state.preferences.themeMode, writePointer),
+        // After the watch above, which notes that what a run leaves is unsaved.
+        watch(store, reloadLosesWork, (losesWork) => {
+          if (!losesWork) return;
+          const allowUpdates = holdUpdates();
+          return () => void flush().then(allowUpdates);
+        })
       ];
       const journal = () => {
-        edits.commitUsable();
+        edits.storeUsable();
         const state = store.getState();
         const record = open && (unsaved || pendingSaves) ? projectRecordOf(state) : null;
         if (record && open) storage.writeJournal(open.slot, record, isChanged(open, state));
@@ -309,6 +322,13 @@ export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectSto
       };
     }
   };
+}
+
+/** A calculation that is going on, or what the browser could not keep. */
+function reloadLosesWork(state: WorkspaceState): boolean {
+  const { mesh, results, storage } = state;
+  return isSolverRunning(state) || mesh.active !== null || mesh.convergence !== null || storage.saveFailed
+    || Object.values(results).some(({ data, unstored, outdatedBy }) => Boolean(data && unstored && !outdatedBy));
 }
 
 /**
@@ -330,20 +350,19 @@ function persistedParts(state: WorkspaceState) {
   return {
     document,
     results,
+    // Without the rule the list of projects gets no word for a result.
+    answerRule: state.answerRule.judge,
     navigation,
     selection,
     logs: messages.logs,
-    loadType: drafts.loadType,
-    loadValue: drafts.loadValue,
-    loadDirection: drafts.loadDirection,
     sampleModel: drafts.sampleModel,
     sampleAnalysisType: drafts.sampleAnalysisType,
-    viewMode: viewer.viewMode,
     projectionMode: viewer.projectionMode,
     resultMode: viewer.resultMode,
     modeIndex: viewer.modeIndex,
     stressComponent: viewer.stressComponent,
     colorScaleSettings: viewer.colorScaleSettings,
+    scaleToLimit: viewer.scaleToLimit,
     showDeformed: viewer.showDeformed,
     showDimensions: viewer.showDimensions,
     sectionPlane: viewer.sectionPlane,

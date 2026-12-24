@@ -1,17 +1,37 @@
 /* Supports, loads, material and mesh forms. */
 
 .input-with-unit > span.quantity-converted {
-  color: var(--color-accent);
-  background: var(--color-accent-dim);
+  color: var(--color-text);
+  background: var(--color-selected);
 }
 
 /* Where two boxes share a row, a converted value beside the text would cover it. */
-:is(.result-scale-range-inputs, .parametric-part-fields) .input-with-unit:has(.quantity-converted) {
+:is(.legend-end-field, .parametric-part-fields) .input-with-unit:has(.quantity-converted) {
   grid-template-columns: minmax(0, 1fr);
 }
 
-:is(.result-scale-range-inputs, .parametric-part-fields) .input-with-unit > .quantity-converted {
+:is(.legend-end-field, .parametric-part-fields) .input-with-unit > .quantity-converted {
   white-space: normal;
+}
+
+/* Its panel fills the side panel. */
+.entry-form {
+  display: contents;
+}
+
+.entry-form .panel-header {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+
+.entry-form .helper {
+  grid-column: 1 / -1;
+}
+
+.entry-form-actions {
+  display: flex;
+  /* The row stays as high as the other headings. */
+  margin-block: -6px;
 }
 
 .field:has(+ .field-error) {
@@ -22,32 +42,9 @@
   margin: 0 0 14px;
 }
 
-.edit-form .field-error {
-  margin: 0;
-}
-
-.combination-factor > .field-error {
-  grid-column: 1 / -1;
-}
-
-/* The longer pressure label needs more than half of the row. */
-.field > .segmented.direction-choice.pressure-direction {
-  grid-template-columns: minmax(0, 1fr) auto;
-}
-
-.segmented.pressure-direction button {
-  padding-inline: var(--sp-2);
-}
-
-/* The note after an Add button. */
-.wide + .field-note,
-.new-support-note {
-  margin-top: var(--sp-2);
-}
-
-/* Two lines are kept free, so the form below stays where it is when a face is picked. */
+/* A line is kept free, so the form below moves little when the text appears. */
 .boundary-effect {
-  min-height: calc(2 * var(--lh-loose) * var(--fs-xs));
+  min-height: calc(var(--lh-loose) * var(--fs-xs));
   margin: 0 0 14px;
   color: var(--color-text);
   font-size: var(--fs-xs);
@@ -55,33 +52,13 @@
   text-wrap: pretty;
 }
 
-.edit-form .boundary-effect {
+.boundary-effect:empty {
   margin: 0;
 }
 
-.entry-effect,
-.entry-warning {
-  display: block;
-  margin: 0;
-  /* Under the title, past the icon column. */
-  padding-left: calc(20px + var(--sp-2));
+/* What a row says below its two lines. */
+.panel-rows > li > p {
   font-size: var(--fs-xs);
-  line-height: var(--lh-loose);
-}
-
-.entry-effect {
-  color: var(--color-text-muted);
-}
-
-.entry-warning {
-  color: var(--color-warning);
-}
-
-.move-to-picked {
-  display: flex;
-  align-items: center;
-  min-height: var(--control-h-lg);
-  margin: 0;
 }
 
 /* Three lines, kept while an error replaces them. */
@@ -95,17 +72,8 @@
   margin: 0;
 }
 
-.mesh-view-toggle,
-.mesh-not-made {
+.mesh-view-toggle {
   margin-top: var(--sp-2);
-}
-
-.collapsible-section:has(> .collapsible-body > .local-sizing-card) {
-  margin-bottom: 14px;
-}
-
-.local-sizing-row {
-  grid-template-columns: minmax(0, 1fr) auto;
 }
 
 .local-sizing-value {
@@ -127,4 +95,181 @@
 .probe-fields .field {
   grid-template-columns: 1.2em minmax(0, 1fr);
   align-items: center;
+}
+
+/* ---- Goals ---- */
+
+.goal-field > .muted:last-child {
+  margin-bottom: 14px;
+}
+
+.goal-band {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-1) var(--sp-2);
+  margin-bottom: 14px;
+}
+
+.goal-band > :is(.goal-band-name, .field-error) {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.goal-band-name {
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+}
+
+.goal-band .field {
+  margin: 0;
+}
+
+.goal-band .input-with-unit:has(.quantity-converted) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* It belongs to the field above it. */
+.goal-found {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  margin: calc(var(--sp-2) - 14px) 0 14px;
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+.goal-found strong {
+  color: var(--color-text);
+  font-weight: var(--fw-medium);
+}
+
+.goal-found > :last-child {
+  color: var(--color-warning);
+}
+
+.goal-found[data-state="met"] > :last-child {
+  color: var(--color-success);
+}
+
+.goal-found[data-state="missed"] > :last-child {
+  color: var(--color-error);
+}
+
+.goal-found svg {
+  display: inline;
+  margin-right: var(--sp-1);
+  vertical-align: -2px;
+}
+
+/* ---- The faces of a support or load ---- */
+
+.entry-faces {
+  margin-bottom: 14px;
+}
+
+.face-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+  margin: 0 0 var(--sp-2);
+  padding: 0;
+  list-style: none;
+}
+
+.face-chips li {
+  display: flex;
+  align-items: center;
+  max-width: 100%;
+  min-height: var(--control-h-sm);
+  padding-left: var(--sp-2);
+  background: var(--color-surface-2);
+  border: var(--border-thin);
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-sm);
+}
+
+.face-chips span {
+  min-width: 0;
+  padding-right: var(--sp-2);
+  overflow-wrap: anywhere;
+}
+
+.face-chips button {
+  flex: none;
+  align-self: stretch;
+  display: grid;
+  place-items: center;
+  min-width: var(--control-h-sm);
+  color: var(--color-text-muted);
+}
+
+.face-chips button:hover {
+  color: var(--color-text);
+  background: var(--color-surface-hover);
+}
+
+.entry-face-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-2);
+  margin-bottom: var(--sp-2);
+}
+
+.entry-face-actions .field-note {
+  margin: 0;
+}
+
+.held-directions {
+  width: 132px;
+}
+
+/* ---- What can be added ---- */
+
+.add-entry {
+  margin: var(--gap-block) 0;
+}
+
+.add-entry > .outline-action {
+  margin-block: var(--sp-2);
+}
+
+.add-entry-asks {
+  margin: 0 0 var(--sp-2);
+  color: var(--color-text);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+}
+
+.add-entry-types {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-15);
+}
+
+.add-entry-types > [aria-pressed="true"] {
+  background: var(--color-selected);
+  border-color: var(--color-text);
+}
+
+/* ---- Faces with a name ---- */
+
+.named-faces .remove-glyph[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.load-cases-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-1) var(--sp-2);
+  margin: 0 0 var(--sp-2);
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+.load-cases-line > .text-button {
+  padding-inline: 0;
 }

@@ -2,13 +2,13 @@ import type { ComponentType } from "react";
 import type { DisplayModel, DynamicSolverSettings, HarmonicSolverSettings, MeshConnection, Project, Study, StudyType, SupportedStudyType } from "@openfea/schema";
 import { isNonlinearStudy, openingContacts, solverSettingsDefinition, storedFrames, yields, type NumberSetting, type SolverSettingKey } from "@openfea/study-core";
 import { scaledLoads } from "../../../resultAssessment";
-import { SLOW_LOAD_PERIODS, STEPS_PER_PERIOD } from "../../../resultQuality";
+import { SLOW_LOAD_PERIODS, STEPS_PER_PERIOD, timeStepFollowing } from "../../../resultQuality";
 import { effectiveAssignedMaterial } from "../../../safetyFactorBasis";
 import type { NaturalFrequencies } from "../../../state/naturalFrequencies";
 import type { SolverSettingsPatch } from "../../../state/solverSettings";
 import { formatMaterialStress, formatResultMetric } from "../../../unitDisplay";
 import type { StepId } from "../../../state/steps";
-import { formatSeconds, Info, selectionLabelForPanel } from "../PanelChrome";
+import { formatSeconds, Info, PanelWarning, selectionLabelForPanel } from "../PanelChrome";
 import { numberText } from "./numberSetting";
 
 export interface SolverNoteProps {
@@ -26,6 +26,7 @@ const formatHz = (value: number) => formatResultMetric(value, "Hz");
 /** What a setting means for this part, shown under it. */
 export const SETTING_NOTES: Partial<Record<SolverSettingKey, ComponentType<SolverNoteProps>>> = {
   timeStep: TimeStepNote,
+  dampingRatio: DampingNote,
   maximumFrequency: SweepRangeNote,
   yielding: YieldStrengthNote
 };
@@ -37,11 +38,14 @@ export const STUDY_NOTES: Partial<Record<StudyType, ComponentType<SolverNoteProp
   dynamic_structural: StoredFramesNote
 };
 
-/** The longest step that follows a vibration at this frequency, rounded down to two digits. */
-export function timeStepFollowing(frequencyHz: number): number {
-  const longest = 1 / (frequencyHz * STEPS_PER_PERIOD.pass);
-  const digit = 10 ** (Math.floor(Math.log10(longest)) - 1);
-  return Number((Math.floor(longest / digit + 1e-9) * digit).toPrecision(2));
+/** Whether an answer that hangs on the damping has to call it an assumption. No run changes with it. */
+function DampingNote({ study, onChange }: SolverNoteProps) {
+  return (
+    <label className="toggle">
+      <input type="checkbox" name="dampingMeasured" checked={(study.solverSettings as HarmonicSolverSettings).dampingMeasured === true} onChange={(event) => onChange?.({ dampingMeasured: event.currentTarget.checked || undefined })} />
+      This damping was measured on the part
+    </label>
+  );
 }
 
 function TimeStepNote({ study, project, naturalFrequencies, onChange, onOpenStudyOfType }: SolverNoteProps) {
@@ -51,7 +55,7 @@ function TimeStepNote({ study, project, naturalFrequencies, onChange, onOpenStud
     return (
       <div className="solver-note">
         <p>
-          A step of {formatSeconds(timeStep)} follows vibration up to about {formatHz(1 / (timeStep * STEPS_PER_PERIOD.pass))}. Small stiff parts often vibrate at hundreds of hertz, and a step that is too long gives wrong peaks. A modal study finds the lowest frequency of this part.
+          A step of {formatSeconds(timeStep)} follows vibration up to about {formatHz(1 / (timeStep * STEPS_PER_PERIOD.pass))}. Small stiff parts often vibrate at hundreds of hertz, and a step that is too long gives wrong peaks. A vibration study finds the lowest frequency of this part.
         </p>
         <ModalStudyButton project={project} onOpenStudyOfType={onOpenStudyOfType} />
       </div>
@@ -60,14 +64,15 @@ function TimeStepNote({ study, project, naturalFrequencies, onChange, onOpenStud
   const first = naturalFrequencies.hz[0]!;
   const source = `${formatHz(first)} (from “${naturalFrequencies.studyName}”)`;
   if (follows(timeStep, first)) {
-    return <p className="solver-note">Short enough to follow the first natural frequency of the part, {source}.</p>;
+    return <p className="solver-note">Short enough to follow the lowest natural frequency of the part, {source}.</p>;
   }
   const slowLoad = spreadsLoad(settings, first);
   const needed = timeStepFollowing(first);
   const limit = numberSetting(study, "timeStep").limits(study).lower!;
+  const tooLong = `This step is too long to follow the lowest natural frequency of the part, ${source}. That takes ${formatSeconds(needed)} or less, a twentieth of one vibration.`;
   return (
-    <div className={slowLoad ? "solver-note" : "solver-note warning"}>
-      <p>This step is too long to follow the first natural frequency of the part, {source}. That takes {formatSeconds(needed)} or less, a twentieth of one vibration.</p>
+    <div className="solver-note">
+      {slowLoad ? <p>{tooLong}</p> : <PanelWarning>{tooLong}</PanelWarning>}
       {slowLoad && <p>Your load changes slowly compared with this vibration, so the part follows it almost as it would a static load and little is missed.</p>}
       {needed >= limit.value && <button className="text-button" type="button" onClick={() => onChange?.({ timeStep: needed })}>Use {formatSeconds(needed)}</button>}
       {needed < limit.value && !slowLoad && <p>The shortest step this run allows is {formatSeconds(limit.value)}. {limit.because ? `${limit.because} A shorter run allows shorter steps.` : "Peaks of this vibration cannot be followed here."}</p>}
@@ -95,14 +100,12 @@ function StoredFramesNote({ study, naturalFrequencies }: SolverNoteProps) {
   const first = naturalFrequencies?.hz[0];
   return (
     <>
-      <div className="summary-box">
-        <Info label="Time steps" value={Math.ceil((endTime - startTime) / timeStep - 1e-9).toLocaleString()} />
-        <Info label="Stored frames" value={`${frames.count.toLocaleString()}, every ${formatSeconds(frames.interval)}`} />
-      </div>
-      {frames.count > 1000 && <p className="panel-copy">Many frames can make results slow to load and play.</p>}
-      {frames.hasShortLastInterval && <p className="panel-copy">The last frame is stored at the end time, sooner after the one before it.</p>}
+      <Info label="Time steps" value={Math.ceil((endTime - startTime) / timeStep - 1e-9).toLocaleString()} />
+      <Info label="Saved moments" value={`${frames.count.toLocaleString()}, every ${formatSeconds(frames.interval)}`} />
+      {frames.count > 1000 && <p className="panel-copy">Many moments can make results slow to load and play.</p>}
+      {frames.hasShortLastInterval && <p className="panel-copy">The last moment is saved at the end time, sooner after the one before it.</p>}
       {first !== undefined && follows(timeStep, first) && 1 / (first * frames.interval) < STEPS_PER_PERIOD.check && (
-        <p className="panel-copy">Fewer than {STEPS_PER_PERIOD.check} frames are stored during one vibration at {formatHz(first)}, so playback jumps. The moments of largest deformation are stored as well.</p>
+        <p className="panel-copy">Fewer than {STEPS_PER_PERIOD.check} moments are saved during one vibration at {formatHz(first)}, so playback jumps. The moments of largest deformation are saved as well.</p>
       )}
     </>
   );
@@ -115,7 +118,7 @@ function SweepRangeNote({ study, project, naturalFrequencies, onOpenStudyOfType 
   if (!naturalFrequencies) {
     return (
       <div className="solver-note">
-        <p>The part shakes hardest at its natural frequencies, so the range should include the ones your load can reach. A modal study lists them.</p>
+        <p>The part shakes hardest at its natural frequencies, so the range should include the ones your load can reach. A vibration study lists them.</p>
         <ModalStudyButton project={project} onOpenStudyOfType={onOpenStudyOfType} />
       </div>
     );
@@ -148,13 +151,13 @@ function nearestTo(frequencies: readonly number[], low: number, high: number): n
 function ModalStudyButton({ project, onOpenStudyOfType }: Pick<SolverNoteProps, "project" | "onOpenStudyOfType">) {
   if (!onOpenStudyOfType) return null;
   const exists = project.studies.some((study) => study.type === "modal_analysis");
-  return <button className="text-button" type="button" onClick={() => onOpenStudyOfType("modal_analysis")}>{exists ? "Open the modal study" : "Add a modal study"}</button>;
+  return <button className="text-button" type="button" onClick={() => onOpenStudyOfType("modal_analysis")}>{exists ? "Open the vibration study" : "Add a vibration study"}</button>;
 }
 
 function LoadFactorNote({ study }: SolverNoteProps) {
   return (
     <div className="solver-note">
-      <p>Each mode has a load factor: how many times larger {scaledLoads(study)} would have to be, all at the same time, for the part to buckle in that shape. At 3 it buckles under three times your loads, below 1 before they are reached. The lowest factor decides.</p>
+      <p>Each shape has a load factor: how many times larger {scaledLoads(study)} would have to be, all at the same time, for the part to buckle in it. At 3 it buckles under three times your loads, below 1 before they are reached. The lowest factor decides.</p>
       <p>The calculation assumes that the part is perfectly shaped and stays elastic until then. Real parts are slightly bent and may yield first, so they buckle at a lower load. Keep a margin.</p>
     </div>
   );
@@ -171,11 +174,7 @@ function YieldStrengthNote({ study, project, displayModel, onStepSelect }: Solve
   }));
   return (
     <div className="solver-note">
-      {strengths.size > 0 && (
-        <div className="summary-box">
-          {[...strengths].map(([key, { label, strength }]) => <Info key={key} label={label} value={strength} />)}
-        </div>
-      )}
+      {strengths.size > 0 && <div>{[...strengths].map(([key, { label, strength }]) => <Info key={key} label={label} value={strength} />)}</div>}
       <p>The material carries no more than this. Most metals harden as they stretch and carry somewhat more, so real parts usually deform less than calculated.</p>
       <button className="text-button" type="button" onClick={() => onStepSelect("material")}>{strengths.size ? "Change the strength in Material" : "Choose a material"}</button>
     </div>
@@ -200,7 +199,7 @@ function NonlinearNote({ study, onStepSelect }: SolverNoteProps) {
         {yields(study) && <li>the material can yield</li>}
         {opening.map((contact) => <li key={contact.id}>{contactName(study, contact)} can open{contact.frictionCoefficient ? `, with friction ${numberText(contact.frictionCoefficient)}` : ""}</li>)}
       </ul>
-      <p>The solver finds the answer in steps, which takes longer. Twice the load no longer gives twice the result, so every load case and combination is solved on its own and results cannot be added or scaled afterwards. Deformations are taken to be small.</p>
+      <p>The solver finds the answer in steps, which takes longer. Twice the load no longer gives twice the result, so every load case is solved on its own and results cannot be added or scaled afterwards. Deformations are taken to be small.</p>
     </section>
   );
 }

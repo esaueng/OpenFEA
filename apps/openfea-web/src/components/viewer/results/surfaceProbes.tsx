@@ -1,6 +1,4 @@
 import type { ResultField, ResultPeakLocation } from "@openfea/schema";
-import { Line } from "@react-three/drei";
-import { Html } from "../Html";
 import type { ThreeEvent } from "@react-three/fiber";
 import { useContext, useMemo } from "react";
 import * as THREE from "three";
@@ -11,8 +9,8 @@ import { barycentricPoint, type ResolvedResultProbe, resolveResultProbe, type Re
 import { solverSurfaceResultFields } from "../../../solverSurfaceFields";
 import type { ResultMode, ResultPlaybackFrameController, StressComponent } from "../../../workspaceViewTypes";
 import { SectionCulled } from "../../sectionView";
-import { SceneLabel } from "../annotations/sceneLabels";
-import { ResultColorScaleContext, SceneThemeContext } from "../viewerContexts";
+import { LabelPlace } from "../annotations/sceneLabels";
+import { ResultColorScaleContext, useSceneColors } from "../viewerContexts";
 import type { CadViewerProps } from "../viewerTypes";
 import { usePlaybackProbeFields } from "./playbackProbeFields";
 import { finiteOr0 } from "./resultSurfaceGeometry";
@@ -86,6 +84,8 @@ interface SurfaceResultProbeMarkersProps {
   stressComponent: StressComponent;
   vectorScale: number;
   playbackController?: ResultPlaybackFrameController;
+  /** A click on the result pins a value there, so one on a pin must not reach it. Elsewhere it picks the face below. */
+  clickPins: boolean;
 }
 
 /** Following playback unpacks every field of a frame, so nothing subscribes without a pin. */
@@ -101,7 +101,8 @@ function PinnedSurfaceProbes({
   resultMode,
   stressComponent,
   vectorScale,
-  playbackController
+  playbackController,
+  clickPins
 }: SurfaceResultProbeMarkersProps) {
   const fields = usePlaybackProbeFields(fallbackFields, playbackController);
   const selected = useMemo(
@@ -127,7 +128,7 @@ function PinnedSurfaceProbes({
       localPoint[1] * scale + offset[1],
       localPoint[2] * scale + offset[2]
     ] as [number, number, number];
-    return [<SectionCulled key={reading.id} anchor={point}><UserResultProbeMarker reading={reading} point={point} index={index} /></SectionCulled>];
+    return [<SectionCulled key={reading.id} anchor={point}><UserResultProbeMarker reading={reading} point={point} index={index} clickPins={clickPins} /></SectionCulled>];
   });
 }
 
@@ -188,45 +189,38 @@ export function resultPeakCalloutPoint({
 }
 
 export function ResultPeakCallout({
+  id = "peak",
   label,
+  overLimit,
   ...placement
-}: Parameters<typeof resultPeakCalloutPoint>[0] & { label?: string }) {
+}: Parameters<typeof resultPeakCalloutPoint>[0] & { id?: string; label?: string; overLimit: boolean }) {
   const point = label ? resultPeakCalloutPoint(placement) : null;
   if (!point) return null;
-  // The legend carries the same text for assistive technology; this is its on-model pointer.
   return (
     <SectionCulled anchor={point}>
-      <Html position={point} zIndexRange={[3, 2]} pointerEvents="none">
-        <span className="result-peak-callout" aria-hidden="true">
-          <span className="result-peak-callout-dot" />
-          <span className="result-peak-callout-label">{label}</span>
-        </span>
-      </Html>
+      <LabelPlace position={point} label={{ id, text: overLimit ? `${label} over the limit` : label, tone: overLimit ? "over" : undefined, peak: true }} />
     </SectionCulled>
   );
 }
 
-function UserResultProbeMarker({ reading, point, index }: { reading: ResolvedResultProbe; point: [number, number, number]; index: number }) {
+function UserResultProbeMarker({ reading, point, index, clickPins }: { reading: ResolvedResultProbe; point: [number, number, number]; index: number; clickPins: boolean }) {
   const resultColorScale = useContext(ResultColorScaleContext);
-  const markerColor = resultColorScale ? colorForScaleValue(reading.value, resultColorScale) : "#4da3ff";
-  const label = `P${index + 1}: ${formatResultValue(reading.value)}${reading.units ? ` ${reading.units}` : ""}`;
-  const labelPosition = [point[0] + 0.18, point[1] + 0.18, point[2] + 0.22] as [number, number, number];
-  const ring = useContext(SceneThemeContext) === "light" ? "#0b1a2a" : "#f8fbff";
-  // The marker, leader and label were all drawn in the contour colour under them, so a
-  // probe on a yellow or green region had no visible dot (measured 1.2:1). The core keeps
-  // the value colour; a neutral ring and leader carry the contrast.
+  const { text: ring } = useSceneColors();
+  const markerColor = resultColorScale ? colorForScaleValue(reading.value, resultColorScale) : ring;
+  const text = reading.judged ?? `${formatResultValue(reading.value)}${reading.units ? ` ${reading.units}` : ""}`;
+  // In the contour colour alone a probe on a yellow or green region had no visible dot
+  // (measured 1.2:1). The core keeps the value colour; a neutral ring carries the contrast.
   return (
     <group>
-      <Line points={[point, labelPosition]} color={ring} transparent opacity={0.85} lineWidth={1.25} depthTest={false} />
-      <mesh position={point} renderOrder={51} onClick={(event) => event.stopPropagation()}>
+      <mesh position={point} renderOrder={51} onClick={clickPins ? (event) => event.stopPropagation() : undefined}>
         <sphereGeometry args={[0.058, 18, 18]} />
         <meshBasicMaterial color={ring} depthTest={false} toneMapped={false} />
       </mesh>
-      <mesh position={point} renderOrder={52} onClick={(event) => event.stopPropagation()}>
+      <mesh position={point} renderOrder={52}>
         <sphereGeometry args={[0.04, 18, 18]} />
         <meshBasicMaterial color={markerColor} depthTest={false} toneMapped={false} />
       </mesh>
-      <SceneLabel label={label} position={labelPosition} tone="probe" />
+      <LabelPlace position={point} label={{ id: `probe:${reading.id}`, name: `P${index + 1}`, text, asked: true }} />
     </group>
   );
 }

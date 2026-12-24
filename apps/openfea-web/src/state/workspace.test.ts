@@ -8,11 +8,15 @@ import { BRACKET_CORE_CLOUD_GEOMETRY } from "../bracketGeometryMigration";
 import { sampleOptionFor } from "../components/sampleOptions";
 import { deleteLocalRunResults, loadLocalRunResults, saveLocalRunResults } from "../lib/localResultsStore";
 import { createProjectShelf, projectJournalKey } from "../lib/projectShelf";
+import { keptRuns, saveRunCopy } from "../lib/runCopyStore";
 import { buildLocalProjectFile, type LocalProjectFile, type LocalResultBundle } from "../projectFile";
+import type { RunCopy } from "../runCopy";
 import { createRunRecord, withRunRecord } from "../runHistory";
 import { createProjectStorage } from "./projectStorage";
+import { defaultWorkspaceServices } from "./services";
 import { projectFileBlob } from "./projectActions";
 import { activeStudyOf, computedResults, fakeSolver, legacyAutosave, limitStorage, logOf, sampleProject, sessionFor, staticResults, withGeneratedMesh } from "./testSupport";
+import { resultSessionReducer } from "./resultSession";
 import { createWorkspace, type Workspace, type WorkspaceOptions } from "./workspace";
 
 const sample = await sampleProject();
@@ -24,7 +28,10 @@ beforeEach(() => {
   sessionStorage.clear();
 });
 
-afterEach(closePage);
+afterEach(async () => {
+  await closePage();
+  vi.unstubAllGlobals();
+});
 
 async function closePage() {
   for (const { workspace, stop } of running.splice(0)) {
@@ -53,6 +60,9 @@ function start(options: WorkspaceOptions = {}) {
   return { workspace, solver, saved };
 }
 
+/** A new project from a part, as the start page makes one. */
+const create = ({ projects }: Workspace) => projects.create(new File(["solid a\nendsolid a"], "New part.stl"), ["static_stress"]);
+
 /** What a reload of the page does. */
 async function reload(options: WorkspaceOptions = {}) {
   const opened = await (options.storage ?? createProjectStorage()).openLast();
@@ -69,8 +79,83 @@ async function solve(workspace: Workspace, solver: ReturnType<typeof fakeSolver>
   await vi.waitFor(() => expect(sessionFor(workspace)?.data?.summary).toMatchObject({ maxStress }));
 }
 
+/** Solves once more with results a finite element solve computed, and waits for the light copy of the run. */
+async function solveAndKeep(workspace: Workspace, solver: ReturnType<typeof fakeSolver>, maxStress = 3): Promise<string> {
+  if (!activeStudyOf(workspace).meshSettings.summary?.source) await workspace.meshes.generate();
+  await workspace.runs.start();
+  const runId = `run-local-${solver.calls.length}`;
+  await saveLocalRunResults(runId, computedResults(runId, maxStress));
+  await solver.emit({ type: "complete", elapsedMs: 1200 });
+  await vi.waitFor(async () => expect(await pictured()).toContain(runId));
+  return runId;
+}
+
+const pictured = async () => [...await keptRuns()].flatMap(([runId, { hasPicture }]) => (hasPicture ? runId : []));
+
+/** Results that did not fit into the browser's storage. */
+function notStored(runId: string): LocalResultBundle {
+  const bundle = staticResults(runId);
+  return { ...bundle, summary: { ...bundle.summary, diagnostics: [{ id: "local-results-persistence", severity: "warning", source: "local_job", message: "", suggestedActions: [] }] } as LocalResultBundle["summary"] };
+}
+
+/** The locks this page holds, by name. */
+function heldLocks(): string[] {
+  const held: string[] = [];
+  vi.stubGlobal("navigator", { locks: { request: async (name: string, _options: object, work: () => Promise<void>) => {
+    held.push(name);
+    await work();
+    held.splice(held.indexOf(name), 1);
+  } } });
+  return held;
+}
+
 const names = async () => (await shelf.list()).map((entry) => entry.name);
 const project = (workspace: Workspace) => workspace.store.getState().document.project!;
+
+describe("light copies of runs", () => {
+  test("stay with the project that lists them and go with it", async () => {
+    const { workspace, solver } = start();
+    await workspace.projects.loadSample();
+    const runIds = [await solveAndKeep(workspace, solver, 3), await solveAndKeep(workspace, solver, 5)];
+    await workspace.persistence.flush();
+    const [entry] = await shelf.list();
+    expect(entry).toMatchObject({ runIds, resultKeys: [runIds[1]] });
+    expect(await pictured()).toEqual(runIds);
+    await workspace.library.remove(entry!.id);
+    expect((await keptRuns()).size).toBe(0);
+  });
+
+  test("stay while undo can bring their study back", async () => {
+    const { workspace, solver } = start();
+    await workspace.projects.loadSample();
+    const runId = await solveAndKeep(workspace, solver);
+    const { id } = activeStudyOf(workspace);
+    workspace.documents.duplicateStudy(id);
+    workspace.documents.deleteStudy(id);
+    expect(project(workspace).runHistory).toEqual([]);
+    await workspace.persistence.flush();
+    expect((await shelf.list())[0]!.runIds).toEqual([runId]);
+    workspace.documents.undo();
+    expect(project(workspace).runHistory!.map((record) => record.runId)).toEqual([runId]);
+  });
+
+  test("are neither in a project file nor asked for by one", async () => {
+    const { workspace, solver } = start();
+    await workspace.projects.loadSample();
+    await solveAndKeep(workspace, solver, 3);
+    await solveAndKeep(workspace, solver, 5);
+    const { blob } = projectFileBlob(buildLocalProjectFile(project(workspace), workspace.store.getState().document.displayModel!));
+    const file = JSON.parse(await blob.text()) as LocalProjectFile;
+    expect(file.project.runHistory!.map(({ runId }) => runId)).toEqual(["run-local-1", "run-local-2"]);
+    // An entry of the history has the digest of the setup too. The rest of the file has none.
+    expect(JSON.stringify({ ...file, project: { ...file.project, runHistory: [] } })).not.toContain("setupFingerprint");
+    await workspace.library.remove(workspace.persistence.openProjectId()!);
+
+    await workspace.projects.openFile(new File([await blob.text()], "shared.json"));
+    await workspace.persistence.flush();
+    expect((await shelf.list())[0]!.runIds).toEqual([]);
+  });
+});
 
 describe("reloading the page", () => {
   test("brings back every study with its own results, and which one was open", async () => {
@@ -122,7 +207,7 @@ describe("reloading the page", () => {
     const { workspace } = start();
     await workspace.projects.loadSample();
     const load = activeStudyOf(workspace).loads[0]!;
-    workspace.edits.register({ commit: () => workspace.documents.updateLoad({ ...load, parameters: { ...load.parameters, value: 750 } }) });
+    workspace.edits.register({ commit: () => void workspace.entries.setQuantity({ kind: "load", id: load.id }, "value", 750) });
     window.dispatchEvent(new Event("pagehide"));
     const { workspace: reloaded } = await reload();
     expect(activeStudyOf(reloaded).loads[0]!.parameters.value).toBe(750);
@@ -153,9 +238,9 @@ describe("the project of an earlier version whose results cannot be stored", () 
   async function leftForNewer() {
     const { workspace } = await reloadWithoutRoom();
     const id = workspace.persistence.openProjectId()!;
-    await workspace.projects.create();
+    await create(workspace);
     workspace.projects.confirmPending();
-    await vi.waitFor(() => expect(project(workspace).name).toBe("Untitled Project"));
+    await vi.waitFor(() => expect(project(workspace).name).toBe("New part"));
     workspace.documents.renameProject("Newer");
     await workspace.persistence.flush();
     return { id, workspace };
@@ -175,7 +260,7 @@ describe("the project of an earlier version whose results cannot be stored", () 
     localStorage.setItem(AUTOSAVE_STORAGE_KEY, legacyAutosave(sample.project, sample.displayModel, { results: staticResults("run-old", 7) }));
   });
 
-  test("still has them when it is opened under Recent, and so has a copy of it", async () => {
+  test("still has them when it is opened from the list, and so has a copy of it", async () => {
     // They were said to be gone, although they were still in the old place.
     const { id } = await leftForNewer();
     const copyId = await copyOf(id);
@@ -222,7 +307,7 @@ describe("opening another project", () => {
   test("leaves the open one in the library, where it opens again as it was", async () => {
     // Loading a sample or opening a file used to replace the only copy.
     const { workspace } = start();
-    await workspace.projects.create();
+    await create(workspace);
     workspace.documents.renameProject("My part");
     const id = workspace.persistence.openProjectId()!;
     await workspace.projects.loadSample();
@@ -233,15 +318,55 @@ describe("opening another project", () => {
     expect(workspace.select.canUndo(workspace.store.getState())).toBe(true);
   });
 
-  test("samples and new projects nobody changed do not pile up", async () => {
+  test("samples nobody changed do not pile up, and a part of one's own is kept", async () => {
     const { workspace } = start();
     await workspace.projects.loadSample();
     await workspace.persistence.flush();
     expect(await names()).toHaveLength(1);
     await workspace.projects.loadSample("plate", "static_stress");
-    await workspace.projects.create();
+    await create(workspace);
     await workspace.persistence.flush();
-    expect(await names()).toHaveLength(1);
+    expect(await names()).toEqual(["New part"]);
+    await workspace.projects.loadSample();
+    await workspace.persistence.flush();
+    expect((await names()).sort()).toEqual(["Beam Demo", "New part"]);
+  });
+
+  test("the list says what the study that is open asks, and what its results say", async () => {
+    const { workspace, solver } = start();
+    const listed = async () => { await workspace.persistence.flush(); return (await shelf.list())[0]!.openStudy; };
+    await workspace.projects.loadSample();
+    expect(await listed()).toEqual({ type: "static_stress", answer: { word: "Not run yet", tone: "plain" } });
+    await solve(workspace, solver);
+    expect(await listed()).toMatchObject({ type: "static_stress", answer: { sentence: expect.stringContaining("Safety factor") } });
+    workspace.documents.createStudy("modal_analysis");
+    expect(await listed()).toEqual({ type: "modal_analysis", answer: { word: "Not run yet", tone: "plain" } });
+  });
+
+  test("the list gets the word of a result once the rule that judges it is there", async () => {
+    const { workspace } = start();
+    const listed = async () => { await workspace.persistence.flush(); return (await shelf.list())[0]!.openStudy; };
+    await workspace.projects.loadSample("cantilever", "modal_analysis");
+    const { id } = activeStudyOf(workspace);
+    const summary = { analysisType: "modal_analysis", requestedModeCount: 1, convergedModeCount: 1, modes: [{ modeIndex: 1, frequencyHz: 80, eigenvalue: 1, scaledResidual: 1e-9, fieldId: "shape-1" }], provenance: computedResults("run").summary.provenance };
+    const bundle = { ...computedResults("run"), summary } as unknown as LocalResultBundle;
+    workspace.store.update((state) => ({ ...state, results: resultSessionReducer({}, { type: "completed", studyId: id, runId: "run", bundle, inputsSignature: "s", currentSignature: "s", elapsedMs: null }) }));
+    expect(await listed()).toEqual({ type: "modal_analysis", answer: undefined });
+    await vi.waitFor(() => expect(workspace.store.getState().answerRule.judge).not.toBeNull());
+    expect(await listed()).toMatchObject({ type: "modal_analysis", answer: { word: "Values", sentence: "Lowest natural frequency 80 Hz." } });
+  });
+
+  test("results that make no sense keep the project from being answered, not from being saved", async () => {
+    // It was said to be larger than this browser can keep.
+    const { workspace, solver } = start();
+    await workspace.projects.loadSample();
+    await solve(workspace, solver);
+    const { id } = activeStudyOf(workspace);
+    workspace.store.update((state) => ({ ...state, results: { ...state.results, [id]: { ...state.results[id]!, data: { ...state.results[id]!.data!, summary: computedResults("run").summary, variants: null as never } } } }));
+    workspace.documents.renameProject("Odd");
+    await workspace.persistence.flush();
+    expect(await shelf.list()).toMatchObject([{ name: "Odd", openStudy: { type: "static_stress", answer: undefined } }]);
+    expect(workspace.store.getState().storage.saveFailed).toBe(false);
   });
 
   test("another part opens whole, not with the section cut of the last one", async () => {
@@ -253,16 +378,16 @@ describe("opening another project", () => {
     expect(workspace.store.getState().viewer.sectionPlane).toEqual(sectionPlane);
   });
 
-  test("another part starts from the default load, not from what was typed for the last one", async () => {
+  test("another part does not wait for the load that was asked for on the last one", async () => {
     const { workspace } = start();
     await workspace.projects.loadSample();
-    const { loadType, loadValue, loadDirection, supportTemperature } = workspace.store.getState().drafts;
-    workspace.viewer.setDraft({ loadType: "pressure", loadValue: 10_000, loadDirection: "+X", supportTemperature: 80 });
+    workspace.entries.add("pressure");
+    expect(workspace.store.getState().drafts.nextType).toBe("pressure");
     await workspace.projects.loadSample("plate", "static_stress");
-    expect(workspace.store.getState().drafts).toMatchObject({ loadType, loadValue, loadDirection, supportTemperature, sampleModel: "plate" });
-    workspace.viewer.setDraft({ loadValue: 2000 });
-    await workspace.projects.create();
-    expect(workspace.store.getState().drafts).toMatchObject({ loadValue: 500, sampleModel: "plate" });
+    expect(workspace.store.getState().drafts).toMatchObject({ nextType: null, sampleModel: "plate" });
+    workspace.entries.add("pressure");
+    await create(workspace);
+    expect(workspace.store.getState().drafts).toMatchObject({ nextType: null, sampleModel: "plate" });
   });
 
   test("a failure says why and keeps the open project", async () => {
@@ -279,7 +404,7 @@ describe("opening another project", () => {
   test("a project that opens late does not replace edits made meanwhile, and that is said", async () => {
     let answer: ((value: typeof sample & { message: string }) => void) | null = null;
     const { workspace } = start({ services: { loadSampleProject: (() => new Promise((resolve) => { answer = resolve as never; })) as never } });
-    await workspace.projects.create();
+    await create(workspace);
     const loading = workspace.projects.loadSample();
     await vi.waitFor(() => expect(answer).not.toBeNull());
     workspace.documents.renameProject("Edited");
@@ -290,13 +415,176 @@ describe("opening another project", () => {
   });
 });
 
-describe("opening a project under Recent that takes long to read", () => {
+describe("starting a project from a part", () => {
+  const imports = ({ store }: Workspace) => store.getState().imports;
+
+  test("makes one study per question, named as adding a study names it, and opens the first", async () => {
+    const { workspace } = start();
+    await workspace.projects.create(new File(["solid a\nendsolid a"], "Arm.stl"), ["static_stress", "modal_analysis", "steady_state_thermal"]);
+    const { document, navigation } = workspace.store.getState();
+    expect(document.project).toMatchObject({ name: "Arm", geometryFiles: [{ filename: "Arm.stl" }] });
+    expect(document.project!.studies.map(({ name, type }) => [name, type])).toEqual([["Static stress", "static_stress"], ["Vibration", "modal_analysis"], ["Heat", "steady_state_thermal"]]);
+    // Each is about the part, as if it had been added to it.
+    for (const study of document.project!.studies) expect(study).toMatchObject({ geometryScope: [{ label: "Arm body" }], constraints: [], loads: [] });
+    expect(document.activeStudyId).toBe(document.project!.studies[0]!.id);
+    expect(navigation).toMatchObject({ homeRequested: false, activeStep: "model" });
+    expect(workspace.select.canUndo(workspace.store.getState())).toBe(false);
+  });
+
+  test("a part that cannot be read leaves the open project, and the start page says why", async () => {
+    const { workspace } = start();
+    await workspace.projects.loadSample();
+    const before = project(workspace);
+    workspace.projects.showStart();
+    await workspace.projects.create(new File([], "empty.stl"), ["static_stress"]);
+    expect(project(workspace)).toBe(before);
+    expect(workspace.store.getState().notices.startError).toBe("empty.stl is empty.");
+    expect(workspace.store.getState().navigation.homeRequested).toBe(true);
+    expect(imports(workspace).startingFrom).toBeNull();
+  });
+
+  test("says what is being read, and going back to the open project gives it up", async () => {
+    let answer = () => undefined as void;
+    const { workspace } = start({ services: { uploadModel: (async () => {
+      await new Promise<void>((resolve) => { answer = resolve; });
+      return { ...sample, project: { ...sample.project, name: "Late" }, message: "" };
+    }) as never } });
+    await workspace.projects.loadSample();
+    workspace.projects.showStart();
+    const creating = create(workspace);
+    await vi.waitFor(() => expect(imports(workspace).startingFrom).toEqual({ kind: "part", name: "New part.stl" }));
+    workspace.projects.returnToWorkspace();
+    expect(imports(workspace).startingFrom).toBeNull();
+    answer();
+    await creating;
+    expect(project(workspace).name).toBe("Bracket Demo");
+  });
+
+  test("opens although the project that was open is deleted meanwhile", async () => {
+    // The part was dropped without a word.
+    let answer = () => undefined as void;
+    const { workspace } = start({ services: { uploadModel: (async (...args: Parameters<typeof defaultWorkspaceServices.uploadModel>) => {
+      await new Promise<void>((resolve) => { answer = resolve; });
+      return defaultWorkspaceServices.uploadModel(...args);
+    }) as never } });
+    await workspace.projects.loadSample();
+    workspace.projects.showStart();
+    const creating = create(workspace);
+    await vi.waitFor(() => expect(imports(workspace).startingFrom).not.toBeNull());
+    await workspace.library.remove(workspace.persistence.openProjectId()!);
+    expect(imports(workspace).startingFrom).toMatchObject({ name: "New part.stl" });
+    answer();
+    await creating;
+    expect(project(workspace).name).toBe("New part");
+    await workspace.persistence.flush();
+    expect(await names()).toEqual(["New part"]);
+  });
+
+  test("does not wait behind a mesh or a run of the open project, and says that it was stopped", async () => {
+    // The part waited for the mesh until it ran out of time, and then took it down.
+    const abort = Object.assign(new Error("stopped"), { name: "AbortError" });
+    let stopMesh = () => undefined as void;
+    const { workspace, solver } = start({ services: {
+      generateMesh: (() => new Promise((_, reject) => { stopMesh = () => reject(abort); })) as never,
+      cancelMeshing: () => stopMesh()
+    } });
+    const failure = async () => {
+      workspace.projects.showStart();
+      await workspace.projects.create(new File([], "empty.stl"), ["static_stress"]);
+      return workspace.store.getState().notices.startError;
+    };
+    await workspace.projects.loadSample();
+    void workspace.meshes.generate();
+    expect(await failure()).toBe("empty.stl is empty. The mesh generation of the open project was stopped.");
+    expect(workspace.store.getState().mesh.active).toBeNull();
+    workspace.store.update((state) => ({ ...state, document: { ...state.document, project: { ...state.document.project!, studies: state.document.project!.studies.map((study) => withGeneratedMesh(study)) } } }));
+    await workspace.runs.start();
+    expect(await failure()).toBe("empty.stl is empty. The simulation of the open project was stopped.");
+    expect(solver.cancelled).toEqual(["run-local-1"]);
+    expect(await failure()).toBe("empty.stl is empty.");
+  });
+
+  test("a folder or a file that is too large is refused by its name", async () => {
+    const { workspace } = start();
+    const refusal = async (file: File) => {
+      await workspace.projects[file.name.endsWith("json") ? "openFile" : "create"](file, ["static_stress"]);
+      return workspace.store.getState().notices.startError;
+    };
+    const large = Object.defineProperty(new File(["x"], "big.step"), "size", { value: 32 * 1024 * 1024 + 1 });
+    expect(await refusal(large)).toBe("big.step has 32.1 MiB. A file of this kind can have up to 32 MiB.");
+    const gone = async () => { throw new DOMException("A requested file or directory could not be found.", "NotFoundError"); };
+    for (const name of ["folder.step", "folder.json"]) {
+      expect(await refusal(Object.assign(new File(["x"], name), { arrayBuffer: gone, text: gone }))).toBe(`${name} could not be read. Is it a folder, or was it moved?`);
+    }
+  });
+
+  test("a new version does not reload the page before the project is stored", async () => {
+    const held = heldLocks();
+    const { workspace } = start({ storage: createProjectStorage({ locks: null }) });
+    await create(workspace);
+    expect(held).toEqual(["openfea.hold-update"]);
+    await workspace.persistence.flush();
+    await vi.waitFor(() => expect(held).toEqual([]));
+  });
+});
+
+describe("a new version waits with its reload", () => {
+  async function savedSample(options: WorkspaceOptions = {}) {
+    const held = heldLocks();
+    const context = start({ storage: createProjectStorage({ locks: null }), ...options });
+    await context.workspace.projects.loadSample();
+    await context.workspace.persistence.flush();
+    await vi.waitFor(() => expect(held).toEqual([]));
+    return { ...context, held };
+  }
+
+  test("until a mesh and a run are done and saved", async () => {
+    // A reload ended a run that had been going for an hour, because the project itself was saved.
+    let finishMesh = () => undefined as void;
+    const generateMesh = async (_id: string, _preset: string, study: Study) => {
+      await new Promise<void>((resolve) => { finishMesh = resolve; });
+      return { study: withGeneratedMesh(study), message: "Mesh generated." };
+    };
+    const { workspace, solver, held } = await savedSample({ services: { generateMesh: generateMesh as never } });
+    const meshing = workspace.meshes.generate();
+    await vi.waitFor(() => expect(held).toEqual(["openfea.hold-update"]));
+    finishMesh();
+    await meshing;
+    await vi.waitFor(() => expect(held).toEqual([]));
+
+    await workspace.runs.start();
+    await workspace.persistence.flush();
+    expect(held).toEqual(["openfea.hold-update"]);
+    await saveLocalRunResults("run-local-1", staticResults("run-local-1", 3));
+    await solver.emit({ type: "complete", elapsedMs: 1200 });
+    await vi.waitFor(() => expect(held).toEqual([]));
+    // Without waiting for the usual delay of a save.
+    expect((await shelf.list())[0]!.resultKeys).toEqual(["run-local-1"]);
+  });
+
+  test("while results are held by this page only", async () => {
+    const { workspace, solver, held } = await savedSample({
+      services: { getResults: async (runId) => notStored(runId) },
+      recovery: { requestPersistentStorage: async () => false }
+    });
+    await workspace.meshes.generate();
+    await workspace.runs.start();
+    await solver.emit({ type: "complete", elapsedMs: 1200 });
+    await workspace.persistence.flush();
+    expect(sessionFor(workspace)?.data).toBeTruthy();
+    expect(held).toEqual(["openfea.hold-update"]);
+    workspace.entries.remove({ kind: "load", id: activeStudyOf(workspace).loads[0]!.id });
+    await vi.waitFor(() => expect(held).toEqual([]));
+  });
+});
+
+describe("opening a project in the list that takes long to read", () => {
   /** Two stored projects, of which the first is read only when `finish` is called. */
   async function readingLater() {
     const { workspace: before } = start();
     const ids: string[] = [];
     for (const name of ["Large", "Small"]) {
-      await before.projects.create();
+      await create(before);
       before.documents.renameProject(name);
       await before.persistence.flush();
       ids.push(before.persistence.openProjectId()!);
@@ -333,7 +621,7 @@ describe("opening a project under Recent that takes long to read", () => {
   });
 
   test("does not replace the open one when that is chosen after it", async () => {
-    // Its row under Recent only closed the start screen, and the other project then took its place.
+    // Its row in the list only closed the start screen, and the other project then took its place.
     const { workspace, finish } = await readingLater();
     const { name } = project(workspace);
     await workspace.projects.openStored(workspace.persistence.openProjectId()!);
@@ -376,7 +664,7 @@ describe("one project in two tabs", () => {
 
   test("a tab that only looks keeps out of the way of the one that edits", async () => {
     const { first, second } = await twoTabs();
-    first.documents.removeLoad(activeStudyOf(first).loads[0]!.id);
+    first.entries.remove({ kind: "load", id: activeStudyOf(first).loads[0]!.id });
     await first.persistence.flush();
     second.selection.goToStep("mesh");
     await second.persistence.flush();
@@ -386,12 +674,12 @@ describe("one project in two tabs", () => {
 
   test("edits in both end in two projects that can be told apart", async () => {
     const { first, second } = await twoTabs();
-    first.documents.removeLoad(activeStudyOf(first).loads[0]!.id);
+    first.entries.remove({ kind: "load", id: activeStudyOf(first).loads[0]!.id });
     await first.persistence.flush();
-    second.documents.removeSupport(activeStudyOf(second).constraints[0]!.id);
+    second.entries.remove({ kind: "support", id: activeStudyOf(second).constraints[0]!.id });
     await second.persistence.flush();
     expect(project(second).name).toBe("Bracket copy");
-    expect(forked(second)).toBe("This project was changed in another tab. This tab continues with its own copy, “Bracket copy”, listed under Recent.");
+    expect(forked(second)).toBe("This project was changed in another tab. This tab continues with its own copy, “Bracket copy”, listed under Your projects.");
     second.documents.undo();
     expect(project(second).name).toBe("Bracket copy");
     await second.persistence.flush();
@@ -401,13 +689,13 @@ describe("one project in two tabs", () => {
 
   test("edits left behind by a closed tab do not replace what another tab saved", async () => {
     const { first, second } = await twoTabs();
-    first.documents.removeLoad(activeStudyOf(first).loads[0]!.id);
+    first.entries.remove({ kind: "load", id: activeStudyOf(first).loads[0]!.id });
     await first.persistence.flush();
-    second.documents.removeSupport(activeStudyOf(second).constraints[0]!.id);
+    second.entries.remove({ kind: "support", id: activeStudyOf(second).constraints[0]!.id });
     window.dispatchEvent(new Event("pagehide"));
     const { workspace: reopened } = start({ opened: await createProjectStorage().openLast() });
     expect(activeStudyOf(reopened)).toMatchObject({ loads: [], constraints: [{}] });
-    expect(logOf(reopened)).toContain("This project was changed in two tabs. Changes that were not saved when their tab closed are kept as a copy, “Bracket copy”, listed under Recent.");
+    expect(logOf(reopened)).toContain("This project was changed in two tabs. Changes that were not saved when their tab closed are kept as a copy, “Bracket copy”, listed under Your projects.");
     const copy = (await shelf.list()).find((entry) => entry.name === "Bracket copy")!;
     expect((await createProjectStorage().open(copy.id))?.record.project.studies[0]).toMatchObject({ loads: [{}], constraints: [] });
   });
@@ -430,7 +718,7 @@ describe("one project in two tabs", () => {
     const { first } = await twoTabs();
     const { workspace } = start({ opened: { ...(await createProjectStorage().openLast())!, unreadable: true } });
     expect(project(workspace).name).toBe(project(first).name);
-    expect(logOf(workspace)[0]).toBe("This project was changed in two tabs. The last changes made in the tab that was closed could not be recovered, because this browser no longer holds the model they belong to.");
+    expect(logOf(workspace)[0]).toBe("This project was changed in two tabs. The last changes made in the tab that was closed could not be recovered, because this browser no longer holds the part they belong to.");
   });
 
   test("a sample changed in one is not removed when the other leaves it", async () => {
@@ -440,7 +728,7 @@ describe("one project in two tabs", () => {
     const { workspace: second } = start({ opened: await createProjectStorage().openLast() });
     second.documents.renameProject("Kept");
     await second.persistence.flush();
-    await first.projects.create();
+    await create(first);
     await first.persistence.flush();
     expect(await names()).toContain("Kept");
   });
@@ -511,26 +799,27 @@ describe("a project file", () => {
     await workspace.projects.loadSample();
     await solve(workspace, solver);
     await workspace.projects.saveToFile();
-    expect(logOf(workspace)[0]).toBe("Project saved to local disk.");
-    workspace.documents.removeLoad(activeStudyOf(workspace).loads[0]!.id);
+    expect(logOf(workspace)[0]).toBe("Project saved to a file.");
+    workspace.entries.remove({ kind: "load", id: activeStudyOf(workspace).loads[0]!.id });
     await workspace.projects.saveToFile();
     expect(await savedFile(saved[1]!.blob)).not.toHaveProperty("results");
-    expect(logOf(workspace)[0]).toBe("Project saved to local disk. The results of Static Stress are not in the file because they are outdated. Run the simulation again, then save again to include them.");
+    expect(logOf(workspace)[0]).toBe("Project saved to a file. The results of Static stress are not in the file because they are outdated. Run the simulation again, then save again to include them.");
   });
 
-  test("a form that is still open goes into the file, and one that cannot be stored stops the save", async () => {
+  test("a form that is still open goes into the file, and what cannot be stored stays out and is said", async () => {
     const { workspace, saved } = start();
     await workspace.projects.loadSample();
     const load = activeStudyOf(workspace).loads[0]!;
-    const close = workspace.edits.register({ commit: () => workspace.documents.updateLoad({ ...load, parameters: { ...load.parameters, value: 750 } }) });
+    const close = workspace.edits.register({ commit: () => void workspace.entries.setQuantity({ kind: "load", id: load.id }, "value", 750) });
     await workspace.projects.saveToFile();
     close();
     expect((await savedFile(saved[0]!.blob)).project.studies[0]!.loads[0]!.parameters.value).toBe(750);
 
     workspace.edits.register({ commit: () => undefined, problem: "The force is not a number." });
     await workspace.projects.saveToFile();
-    expect(saved).toHaveLength(1);
-    expect(logOf(workspace)[0]).toContain("The force is not a number.");
+    expect(saved).toHaveLength(2);
+    expect((await savedFile(saved[1]!.blob)).project.studies[0]!.loads[0]!.parameters.value).toBe(750);
+    expect(workspace.store.getState().messages.status).toMatch(/^What you typed was not taken\. The force is not a number\. Project saved to a file\./);
   });
 
   test("names the studies whose results could not be read, and holds the rest", async () => {
@@ -546,7 +835,17 @@ describe("a project file", () => {
     const file = await savedFile(saved[0]!.blob);
     expect(file).not.toHaveProperty("results");
     expect(file.studyResults).toHaveLength(1);
-    expect(logOf(reloaded)[0]).toBe("Project saved to local disk. The results of Static Stress are not in the file because they could not be read from this browser. Run the simulation again, then save again to include them.");
+    expect(logOf(reloaded)[0]).toBe("Project saved to a file. The results of Static stress are not in the file because they could not be read from this browser. Run the simulation again, then save again to include them.");
+  });
+
+  test("a mesh that is not taken from a file is in the log, not in a notice over the view", async () => {
+    const { workspace } = start();
+    const [first, ...others] = sample.project.studies;
+    const mesh = { preset: "medium", status: "complete", summary: { nodes: 1, elements: 1, warnings: [], artifacts: { actualCoreModel: { model: {} } } } };
+    const file = buildLocalProjectFile({ ...sample.project, studies: [{ ...first!, meshSettings: mesh } as Study, ...others] }, sample.displayModel);
+    await workspace.projects.openFile(new File([JSON.stringify(file)], "meshed.json"));
+    expect(logOf(workspace)[0]).toContain("The mesh is not read from the file");
+    expect(workspace.select.notice(workspace.store.getState())).toBeNull();
   });
 
   test("results that came with a file survive a reload", async () => {
@@ -567,12 +866,12 @@ describe("a project file", () => {
     const runRecord = createRunRecord({ runId: "run-elsewhere", ...sample, study: sample.project.studies[0]!, bundle: elsewhere })!;
     const file = buildLocalProjectFile(withRunRecord(sample.project, runRecord), sample.displayModel, undefined, elsewhere);
     await workspace.projects.openFile(new File([JSON.stringify(file)], "shared.json"));
-    expect(studyNote(workspace)).toBe("Results from file");
-    expect(resultsRow(workspace)).toMatchObject({ status: "done", detail: "From file" });
+    expect(studyNote(workspace)).toBe("Goal probably met");
+    expect(resultsRow(workspace)).toMatchObject({ status: "probable", detail: "Probably" });
     await workspace.persistence.flush();
     const { workspace: reloaded, solver } = await reload();
     expect(studyNote(reloaded)).toBe("Results from file");
-    expect(project(reloaded).runHistory).toEqual([{ ...runRecord, importedFromFile: true }]);
+    expect(project(reloaded).runHistory).toEqual([{ ...runRecord, number: 1, importedFromFile: true }]);
     await vi.waitFor(() => expect(sessionFor(reloaded)?.data?.summary.provenance).toMatchObject({ kind: "opencae_core_fea", importedFromFile: true }));
     await solve(reloaded, solver, 5);
     expect(studyNote(reloaded)).toBe("Results current");
@@ -588,7 +887,7 @@ describe("a project file", () => {
     };
     const { workspace } = start();
     await workspace.projects.openFile(new File([JSON.stringify(buildLocalProjectFile(old.project, old.displayModel, undefined, staticResults("run-old")))], "old.json"));
-    const reason = "The Bracket Demo geometry was corrected.";
+    const reason = "The shape of the sample bracket was corrected.";
     expect(sessionFor(workspace)).toMatchObject({ runId: "run-old", outdatedBy: reason });
     await closePage();
 
@@ -623,21 +922,22 @@ describe("replacing the model", () => {
     expect(uploadModel).not.toHaveBeenCalled();
     expect(workspace.store.getState().imports.pendingReplacement?.losses.length).toBeGreaterThan(0);
     workspace.projects.cancelPending();
-    expect(logOf(workspace)[0]).toBe("Kept the current model.");
-    // It stays the same project, so the load typed for it stays too.
-    workspace.viewer.setDraft({ loadValue: 2000, loadDirection: "+X" });
+    expect(logOf(workspace)[0]).toBe("Kept the part.");
     workspace.projects.uploadModel(upload());
     workspace.projects.confirmPending();
     await vi.waitFor(() => expect(project(workspace).name).toBe("Replaced"));
-    expect(workspace.store.getState().drafts).toMatchObject({ loadValue: 2000, loadDirection: "+X", loadEdit: null });
+    expect(workspace.store.getState().navigation.openEntry).toBeNull();
   });
 
   test("that fails keeps the model and says so where the user is", async () => {
-    const { workspace } = start({ services: { uploadModel: (async () => { throw new Error("This STL file is empty."); }) as never } });
-    await workspace.projects.create();
+    const { workspace } = start({ services: { uploadModel: async (id, file, ...rest) => {
+      if (file.name === "part.stl") throw new Error("This STL file is empty.");
+      return defaultWorkspaceServices.uploadModel(id, file, ...rest);
+    } } });
+    await create(workspace);
     const before = project(workspace);
     workspace.projects.uploadModel(upload());
-    await vi.waitFor(() => expect(workspace.store.getState().notices.importError).toBe("This STL file is empty. The current model, study, and results were kept."));
+    await vi.waitFor(() => expect(workspace.store.getState().notices.importError).toBe("This STL file is empty. Your project is unchanged."));
     expect(project(workspace)).toBe(before);
   });
 });
@@ -701,7 +1001,7 @@ describe("a confirmed import", () => {
   test("that fails says that it stopped the run", async () => {
     const { workspace, refuse } = await importing((opened) => opened.runs.start());
     refuse(new Error("This STL file is empty."));
-    await vi.waitFor(() => expect(importError(workspace)).toBe("This STL file is empty. The current model, study, and results were kept. The simulation that was running was stopped."));
+    await vi.waitFor(() => expect(importError(workspace)).toBe("This STL file is empty. Your project is unchanged. The simulation that was running was stopped."));
   });
 });
 
@@ -727,9 +1027,9 @@ describe("when the browser cannot store the project", () => {
   describe("another project is not opened over it without asking", () => {
     const ways: Array<[string, (workspace: Workspace) => unknown, string]> = [
       ["a sample", ({ projects }) => projects.loadSample("plate", "static_stress"), `Loading the ${sampleOptionFor("plate").title} sample`],
-      ["a new project", ({ projects }) => projects.create(), "Starting a new project"],
+      ["a new project", create, "Starting a new project"],
       ["a file", ({ projects }) => projects.openFile(new File([JSON.stringify(buildLocalProjectFile({ ...sample.project, name: "Shared" }, sample.displayModel))], "shared.json")), "Opening shared.json"],
-      ["a project under Recent", ({ projects }) => projects.openStored("stored"), "Opening another project"]
+      ["a stored project", ({ projects }) => projects.openStored("stored"), "Opening another project"]
     ];
 
     /** A project with an edit that nothing holds; the browser fails only once the project is left. */
@@ -758,26 +1058,26 @@ describe("when the browser cannot store the project", () => {
 
     test("nor from the start screen", async () => {
       const { workspace } = await unsaved({ projects: true });
-      await workspace.projects.create();
+      await create(workspace);
       expect(pending(workspace)).toMatchObject({ unsavedProject: "Unsaved" });
       workspace.projects.confirmPending();
-      await vi.waitFor(() => expect(project(workspace).name).toBe("Untitled Project"));
+      await vi.waitFor(() => expect(project(workspace).name).toBe("New part"));
     });
 
     test("and can be saved to a file first", async () => {
       const { workspace, saved } = await unsaved();
-      await workspace.projects.create();
+      await create(workspace);
       await workspace.projects.savePendingFirst();
       expect(saved).toHaveLength(1);
       expect(JSON.parse(await saved[0]!.blob.text())).toMatchObject({ project: { name: "Unsaved" } });
-      await vi.waitFor(() => expect(project(workspace).name).toBe("Untitled Project"));
+      await vi.waitFor(() => expect(project(workspace).name).toBe("New part"));
     });
 
     test("with what an open form holds, in the library as in the file", async () => {
       const { workspace, saved } = await unsaved();
       const load = activeStudyOf(workspace).loads[0]!;
-      const close = workspace.edits.register({ commit: () => workspace.documents.updateLoad({ ...load, parameters: { ...load.parameters, value: 750 } }) });
-      await workspace.projects.create();
+      const close = workspace.edits.register({ commit: () => void workspace.entries.setQuantity({ kind: "load", id: load.id }, "value", 750) });
+      await create(workspace);
       close();
       await workspace.projects.savePendingFirst();
       expect(JSON.parse(await saved[0]!.blob.text()).project.studies[0].loads[0].parameters.value).toBe(750);
@@ -791,19 +1091,21 @@ describe("when the browser cannot store the project", () => {
       expect(commit).toHaveBeenCalledOnce();
       close();
       workspace.projects.returnToWorkspace();
-      workspace.edits.register({ commit, problem: "The force is not a number." });
+      workspace.edits.register({ commit, problem: "Type a force, such as 1.5 kN." });
       workspace.projects.showStart();
-      expect(workspace.store.getState().navigation.homeRequested).toBe(false);
+      expect(commit).toHaveBeenCalledOnce();
+      expect(workspace.store.getState().navigation.homeRequested).toBe(true);
+      expect(logOf(workspace)[0]).toBe("What you typed was not taken. Type a force, such as 1.5 kN.");
     });
 
-    test("nor over a form that cannot be stored as it is", async () => {
+    test("also with a text that cannot be stored, which is said", async () => {
       const { workspace } = await unsaved();
-      const showProblem = vi.fn();
-      workspace.edits.register({ commit: () => undefined, problem: "The force is not a number.", showProblem });
-      await workspace.projects.create();
-      expect(showProblem).toHaveBeenCalled();
-      expect(pending(workspace)).toBeNull();
-      expect(project(workspace).name).toBe("Unsaved");
+      workspace.edits.register({ commit: () => undefined, problem: "The force is not a number." });
+      await create(workspace);
+      expect(pending(workspace)).toMatchObject({ unsavedProject: "Unsaved" });
+      workspace.projects.confirmPending();
+      await vi.waitFor(() => expect(logOf(workspace)).toContain("What you typed was not taken. The force is not a number."));
+      expect(project(workspace).name).toBe("New part");
     });
 
     test("and stays open when results are missing from that file", async () => {
@@ -811,16 +1113,16 @@ describe("when the browser cannot store the project", () => {
       const { workspace, solver, saved } = start({ recovery: { requestPersistentStorage: async () => false } });
       await workspace.projects.loadSample();
       await solve(workspace, solver);
-      workspace.documents.removeLoad(activeStudyOf(workspace).loads[0]!.id);
+      workspace.entries.remove({ kind: "load", id: activeStudyOf(workspace).loads[0]!.id });
       vi.spyOn(indexedDB, "open").mockImplementation(() => { throw new Error("Browser storage is full."); });
       workspace.documents.renameProject("Unsaved");
-      await workspace.projects.create();
+      await create(workspace);
       await workspace.projects.savePendingFirst();
       expect(saved).toHaveLength(1);
-      expect(pending(workspace)).toMatchObject({ unsavedProject: "Unsaved", incompleteFile: expect.stringContaining("The results of Static Stress are not in the file because they are outdated.") });
+      expect(pending(workspace)).toMatchObject({ unsavedProject: "Unsaved", incompleteFile: expect.stringContaining("The results of Static stress are not in the file because they are outdated.") });
       expect(project(workspace).name).toBe("Unsaved");
       workspace.projects.confirmPending();
-      await vi.waitFor(() => expect(project(workspace).name).toBe("Untitled Project"));
+      await vi.waitFor(() => expect(project(workspace).name).toBe("New part"));
     });
 
     test("but one that a file already holds as it is now is simply left", async () => {
@@ -828,17 +1130,17 @@ describe("when the browser cannot store the project", () => {
       await workspace.projects.saveToFile();
       expect(saved).toHaveLength(1);
       workspace.selection.goToStep("mesh");
-      await workspace.projects.create();
+      await workspace.projects.loadSample();
       expect(pending(workspace)).toBeNull();
-      expect(project(workspace).name).toBe("Untitled Project");
+      expect(project(workspace).name).toBe("Bracket Demo");
 
       await workspace.projects.openFile(new File([saved[0]!.blob], "unsaved.json"));
       expect(project(workspace).name).toBe("Unsaved");
-      await workspace.projects.create();
+      await workspace.projects.loadSample();
       expect(pending(workspace)).toBeNull();
       await workspace.projects.openFile(new File([saved[0]!.blob], "unsaved.json"));
       workspace.documents.renameProject("Edited since");
-      await workspace.projects.create();
+      await workspace.projects.loadSample();
       expect(pending(workspace)).toMatchObject({ unsavedProject: "Edited since" });
     });
 
@@ -846,20 +1148,16 @@ describe("when the browser cannot store the project", () => {
       const { workspace, solver } = start({ recovery: { requestPersistentStorage: async () => false } });
       await workspace.projects.loadSample();
       await solve(workspace, solver);
-      workspace.documents.removeLoad(activeStudyOf(workspace).loads[0]!.id);
+      workspace.entries.remove({ kind: "load", id: activeStudyOf(workspace).loads[0]!.id });
       vi.spyOn(indexedDB, "open").mockImplementation(() => { throw new Error("Browser storage is full."); });
       workspace.documents.renameProject("Unsaved");
       await workspace.projects.saveToFile();
-      await workspace.projects.create();
+      await create(workspace);
       expect(pending(workspace)).toMatchObject({ unsavedProject: "Unsaved" });
     });
 
     describe("nor over results that only this page holds", () => {
       async function solvedWithoutStorage() {
-        const notStored = (runId: string): LocalResultBundle => {
-          const bundle = staticResults(runId);
-          return { ...bundle, summary: { ...bundle.summary, diagnostics: [{ id: "local-results-persistence", severity: "warning", source: "local_job", message: "", suggestedActions: [] }] } as LocalResultBundle["summary"] };
-        };
         const context = start({ services: { getResults: async (runId) => notStored(runId) }, recovery: { requestPersistentStorage: async () => false } });
         await context.workspace.projects.loadSample();
         await context.workspace.meshes.generate();
@@ -871,19 +1169,19 @@ describe("when the browser cannot store the project", () => {
       test("they are named, and a file that holds them settles it", async () => {
         const { workspace, saved } = await solvedWithoutStorage();
         expect(logOf(workspace)).toContain("These results are too large for this browser's storage. They are lost when you close this page or open another project. Save the project to a file to keep them.");
-        await workspace.projects.create();
-        expect(pending(workspace)).toMatchObject({ unsavedProject: "Bracket Demo", unsaved: "the results of Static Stress" });
+        await create(workspace);
+        expect(pending(workspace)).toMatchObject({ unsavedProject: "Bracket Demo", unsaved: "the results of Static stress" });
         expect(await names()).toEqual(["Bracket Demo"]);
         await workspace.projects.savePendingFirst();
         expect(JSON.parse(await saved[0]!.blob.text())).toHaveProperty("results");
-        await vi.waitFor(() => expect(project(workspace).name).toBe("Untitled Project"));
+        await vi.waitFor(() => expect(project(workspace).name).toBe("New part"));
       });
 
       test("outdated ones are not worth a question: no file would hold them either", async () => {
         const { workspace } = await solvedWithoutStorage();
-        workspace.documents.removeLoad(activeStudyOf(workspace).loads[0]!.id);
-        await workspace.projects.create();
-        expect(project(workspace).name).toBe("Untitled Project");
+        workspace.entries.remove({ kind: "load", id: activeStudyOf(workspace).loads[0]!.id });
+        await create(workspace);
+        expect(project(workspace).name).toBe("New part");
       });
     });
 
@@ -900,7 +1198,7 @@ describe("when the browser cannot store the project", () => {
       await workspace.runs.start();
       vi.spyOn(indexedDB, "open").mockImplementation(() => { throw new Error("Browser storage is full."); });
       workspace.documents.renameProject("Unsaved");
-      await workspace.projects.create();
+      await create(workspace);
       const saving = workspace.projects.savePendingFirst();
       await solver.emit({ type: "complete", elapsedMs: 1200 });
       choosePlace();
@@ -915,7 +1213,7 @@ describe("when the browser cannot store the project", () => {
       await workspace.projects.loadSample();
       vi.spyOn(indexedDB, "open").mockImplementation(() => { throw new Error("Browser storage is full."); });
       workspace.documents.renameProject("Unsaved");
-      await workspace.projects.create();
+      await create(workspace);
       await workspace.projects.savePendingFirst();
       expect(pending(workspace)).toMatchObject({ unsavedProject: "Unsaved" });
       prepareBlobSaveToDisk.mockRejectedValue(new Error("The disk is full."));
@@ -928,8 +1226,8 @@ describe("when the browser cannot store the project", () => {
       const { workspace } = start({ recovery: { requestPersistentStorage: async () => false } });
       vi.spyOn(indexedDB, "open").mockImplementation(() => { throw new Error("Browser storage is full."); });
       await workspace.projects.loadSample();
-      await workspace.projects.create();
-      expect(project(workspace).name).toBe("Untitled Project");
+      await create(workspace);
+      expect(project(workspace).name).toBe("New part");
     });
   });
 
@@ -1011,7 +1309,7 @@ describe("when the browser cannot store the project", () => {
       await workspace.projects.openFile(file);
       await workspace.persistence.flush();
       const { workspace: reloaded } = await reload();
-      await vi.waitFor(() => expect(reloaded.store.getState().run.failure?.message).toBe("The results that came with the project file are not in browser storage. Open the file again, or run the simulation again."));
+      await vi.waitFor(() => expect(sessionFor(reloaded)?.readError).toBe("The results that came with the project file are not in browser storage. Open the file again, or run the simulation again."));
     });
 
     test("a project that does not fit leaves the room to the next one", async () => {
@@ -1124,6 +1422,24 @@ describe("when the browser cannot store the project", () => {
       expect(disk.used(RESULTS)).toBeGreaterThan(0.99 * size.results);
     });
 
+    test("pictures of runs give way to an edit before any results do", async () => {
+      const { workspace, solver } = start({ recovery });
+      await workspace.projects.loadSample();
+      const large = { id: "surface", nodes: new Float32Array(100_000), triangles: new Uint32Array(3) };
+      await saveRunCopy({ runId: "earlier", savedAt: Date.now() - 1000, cases: [] } as unknown as RunCopy, [{ content: large, bytes: 40 * 1024 * 1024 }, { caseId: "", content: { fields: [] }, bytes: 0 }], []);
+      const latest = await solveAndKeep(workspace, solver, 3);
+      await workspace.persistence.flush();
+      expect(await pictured()).toEqual(["earlier", latest]);
+      const results = disk.used(RESULTS);
+      room.left = 0;
+      workspace.documents.renameProject("Edited");
+      await workspace.persistence.flush();
+      expect(await names()).toEqual(["Edited"]);
+      expect(await pictured()).toEqual([latest]);
+      expect([...(await keptRuns()).keys()]).toEqual(["earlier", latest]);
+      expect(disk.used(RESULTS)).toBe(results);
+    });
+
     describe("results that wait for their project", () => {
       /** The project could not be saved for another reason than room, so its results wait. */
       async function waiting() {
@@ -1153,9 +1469,9 @@ describe("when the browser cannot store the project", () => {
 
       test("go when the project is left", async () => {
         const { workspace } = await waiting();
-        await workspace.projects.create();
+        await create(workspace);
         workspace.projects.confirmPending();
-        await vi.waitFor(() => expect(project(workspace).name).toBe("Untitled Project"));
+        await vi.waitFor(() => expect(project(workspace).name).toBe("New part"));
         await workspace.persistence.flush();
         expect(disk.used(RESULTS)).toBe(0);
       });
@@ -1188,6 +1504,87 @@ describe("shortcuts", () => {
     expect(press("s", { ctrlKey: true }, input).defaultPrevented).toBe(true);
     await vi.waitFor(() => expect(saved).toHaveLength(1));
     input.remove();
+  });
+
+  test("single keys change how a result is shown, in every section of a study that has one", async () => {
+    const { workspace, solver } = start();
+    await workspace.projects.loadSample();
+    await solve(workspace, solver);
+    const viewer = () => workspace.store.getState().viewer;
+    const range = () => workspace.select.colorScale(workspace.store.getState()).control!.range;
+    press("2");
+    expect(viewer().resultMode).toBe("displacement");
+    press("r");
+    expect(range()).toBe("result");
+    press("1");
+    expect(viewer().resultMode).toBe("stress");
+    press("R");
+    expect(range()).toBe("limit");
+    press("r");
+    expect(range()).toBe("result");
+    const bent = viewer().showDeformed;
+    press("b");
+    press("e");
+    expect(viewer()).toMatchObject({ showDeformed: !bent, showElementEdges: true });
+
+    const input = document.body.appendChild(document.createElement("input"));
+    press("e", {}, input);
+    input.remove();
+    workspace.toggleSingleKeyShortcuts();
+    press("e");
+    workspace.toggleSingleKeyShortcuts();
+    expect(viewer().showElementEdges).toBe(true);
+    workspace.selection.goToStep("loads");
+    press("e");
+    expect(viewer().showElementEdges).toBe(false);
+    // B used to go back one section.
+    press("b");
+    expect(workspace.store.getState().navigation.activeStep).toBe("loads");
+    workspace.store.update((state) => ({ ...state, results: {} }));
+    press("e");
+    expect(viewer().showElementEdges).toBe(false);
+  });
+
+  test("the comma and the full stop walk the load cases of a result", async () => {
+    const { workspace, solver } = start();
+    await workspace.projects.loadSample();
+    await solve(workspace, solver);
+    const variants = ["Down", "Side"].map((name) => ({ id: name, name, kind: "case" as const, summary: staticResults("run-local-1").summary, fields: staticResults("run-local-1").fields }));
+    workspace.store.update((state) => ({ ...state, results: resultSessionReducer(state.results, { type: "loaded", studyId: activeStudyOf(workspace).id, runId: "run-local-1", bundle: { ...staticResults("run-local-1"), variants, variantRefs: variants.map(({ id, name, kind }) => ({ id, name, kind })), activeVariantId: "Down" } as never }) }));
+    const active = () => workspace.select.resultData(workspace.store.getState())!.activeVariantId;
+    press(",");
+    expect(active()).toBe("Down");
+    press(".");
+    await vi.waitFor(() => expect(active()).toBe("Side"));
+    press(".");
+    press(",");
+    await vi.waitFor(() => expect(active()).toBe("Down"));
+  });
+
+  test("single keys act on the picked faces, before anything else they do", async () => {
+    const { workspace } = start();
+    await workspace.projects.loadSample();
+    const { store, selection } = workspace;
+    const study = () => activeStudyOf(workspace);
+    const pick = (id: string) => selection.pickFace(store.getState().document.displayModel!.faces.find((face) => face.id === id)!);
+    const held = study().constraints.length;
+    press("s");
+    expect(study().constraints).toHaveLength(held);
+    pick("face-web-front");
+    const input = document.body.appendChild(document.createElement("input"));
+    press("s", {}, input);
+    press("s", { ctrlKey: true });
+    input.remove();
+    expect(study().constraints).toHaveLength(held);
+    press("s");
+    expect(study().constraints).toHaveLength(held + 1);
+    // Its form is open now, and its own faces are not picked for something new.
+    press("f");
+    expect(study().loads).toHaveLength(1);
+    selection.pickFace(store.getState().document.displayModel!.faces.find(({ id }) => id === "face-web-front")!, undefined, undefined, { intent: "replace", card: { at: [0, 0, 0], behind: [] } });
+    press("f");
+    expect(study().loads).toHaveLength(2);
+    expect(store.getState()).toMatchObject({ navigation: { activeStep: "loads", openEntry: { id: study().loads[1]!.id } }, selection: { primaryFaceId: "face-web-front" } });
   });
 
   test("single keys do nothing behind a dialog, on the start screen, or when switched off", async () => {

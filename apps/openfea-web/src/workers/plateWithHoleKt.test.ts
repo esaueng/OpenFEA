@@ -115,7 +115,7 @@ describe("plate-with-hole Kt benchmark (WASM mesher, plan 013)", () => {
       diagnostics: ["plate-with-hole Kt benchmark"]
     });
     // Same first-class quality gate the mesh worker enforces for wasm sessions.
-    enforceWasmMeshQualityGate(tet4Artifact, meshed.qualityMinSICN, "Plate-with-hole benchmark meshing");
+    enforceWasmMeshQualityGate(tet4Artifact, meshed.qualityMinSICN);
     artifact = elevateVolumeMeshArtifactToTet10(tet4Artifact);
 
     const built = buildOpenFeaCoreModelForStudy(studyWithWasmMeshSummary({ study: PLATE_STUDY, artifact }), PLATE_DISPLAY_MODEL);

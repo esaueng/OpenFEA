@@ -1,6 +1,6 @@
 import type { DisplayModel, DynamicSolverSettings, Study } from "@openfea/schema";
 import { estimateFactorCost, structuralDofBudget, type PartShape } from "@openfea/solve-pipeline/limits";
-import { isNonlinearStudy, outputIntervalFor } from "@openfea/study-core";
+import { isNonlinearStudy, loadColumns, outputIntervalFor } from "@openfea/study-core";
 
 import { studyHasGeneratedMesh } from "../runReadiness";
 import { solveThreadCount } from "./solveThreads";
@@ -125,11 +125,11 @@ function workOf({ analysis, loadCaseCount = 1, modeCount = 6, timeSteps = 1, fra
 
 function uncertaintiesOf({ analysis, nodes, part, modeCount }: SolveTimeInput): string[] {
   const uncertainties: string[] = [];
-  if (analysis === "thermal") uncertainties.push("Thermal runs have not been timed; the estimate is derived from structural ones.");
-  if (analysis === "modal" && modeCount === undefined) uncertainties.push("The number of modes depends on the frequency range.");
+  if (analysis === "thermal") uncertainties.push("Heat runs have not been timed. The estimate comes from stress runs.");
+  if (analysis === "modal" && modeCount === undefined) uncertainties.push("The number of shapes depends on the frequency range.");
   if (!part) uncertainties.push("The size of the part is unknown, so its shape is not accounted for.");
   if (analysis !== "thermal" && 3 * nodes > structuralDofBudget(part ?? CUBE)) {
-    uncertainties.push("The model may need more memory than the browser has. The run is then refused, or a slower solver takes over.");
+    uncertainties.push("The run may need more memory than the browser has. The run is then refused, or a slower solver takes over.");
   }
   return uncertainties;
 }
@@ -190,7 +190,7 @@ function transientWork({ startTime, endTime, timeStep, outputInterval }: Dynamic
 }
 
 function enabledLoadCaseCount(study: Extract<Study, { type: "static_stress" | "dynamic_structural" }>): number {
-  return study.loadCases?.filter((loadCase) => loadCase.enabled !== false).length || 1;
+  return loadColumns(study).filter(({ enabled }) => enabled).length || 1;
 }
 
 /** The shape recorded when the part was meshed; otherwise its bounding box, which overstates the cost of a hollow part. */

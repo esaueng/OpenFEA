@@ -81,7 +81,7 @@ describe("OpenFEA Core browser solver adapter", () => {
     expect(hasActualCoreVolumeMesh(bracketStudy, bracketDisplayModel)).toBe(false);
     expect(eligibility.ok).toBe(false);
     if (eligibility.ok) throw new Error("Bracket should not be Core-preview eligible.");
-    expect(eligibility.reason).toMatch(/needs a volume mesh|in-browser meshing is unavailable/i);
+    expect(eligibility.reason).toMatch(/needs a mesh before it can be solved, and no mesh can be made here/i);
   });
 
   test("treats the Bracket Demo as cloud-meshable without an actual Core volume mesh", () => {
@@ -439,7 +439,7 @@ describe("OpenFEA Core browser solver adapter", () => {
   });
 
   test("requires a local volume mesh before building a bracket Core model", () => {
-    expect(() => buildOpenFeaCoreModelForStudy(bracketDemoProject.studies[0]!, bracketDisplayModel)).toThrow(/must be meshed into a Core volume mesh before solving/i);
+    expect(() => buildOpenFeaCoreModelForStudy(bracketDemoProject.studies[0]!, bracketDisplayModel)).toThrow(/This part has no mesh yet/);
   });
 
   test("fails complex local Core model building when no geometry source exists", () => {

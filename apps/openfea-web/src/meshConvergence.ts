@@ -1,11 +1,13 @@
 import { convergenceDisplacements, isStructuralResultSummary } from "@openfea/schema";
 import type { DisplayModel, MeshConvergenceRecord, MeshConvergenceRung, Project, ResultField, ResultSummary, RunVariantRef, RunVariantResult, StructuralResultSummary, Study } from "@openfea/schema";
 import { displayDirectionToSolverFrame } from "@openfea/core-adapter";
+import { columnOfResult, drivenByImposedMotion, loadColumns, storedColumns } from "@openfea/study-core";
 import { BROWSER_SOLVE_LIMITS } from "@openfea/solve-pipeline/limits";
+import { isRefined } from "./meshConvergenceAnalysis";
 import { solverUnitsToMm } from "./peakStressSite";
 import { barycentricVector } from "./resultSelection";
 import type { SolverSurfaceMesh } from "./projectFile";
-import { inputsDigest, runInputsSignature } from "./state/runInputs";
+import { setupFingerprint } from "./state/runInputs";
 
 export const CONVERGENCE_PRESETS = ["coarse", "medium", "fine"] as const;
 export const CONVERGENCE_DISPLACEMENT_THRESHOLD = 0.05;
@@ -71,7 +73,7 @@ export function isConvergenceCancelled(error: unknown): boolean {
 
 function throwIfConvergenceCancelled(signal: AbortSignal | undefined): void {
   if (!signal?.aborted) return;
-  const error = new Error("Mesh-convergence study cancelled.");
+  const error = new Error("The mesh check was stopped.");
   error.name = "AbortError";
   throw error;
 }
@@ -101,7 +103,7 @@ export async function runStaticMeshConvergence(input: MeshConvergenceRunInput): 
 
     const base = rungStatistics(preset, prepared.statistics);
     if (!base) {
-      rungs.push({ requestedPreset: preset, status: "failed", skipReason: "Mesh generation did not report finite actual mesh statistics." });
+      rungs.push({ requestedPreset: preset, status: "failed", skipReason: "The mesh has no usable counts of nodes and elements." });
       input.onProgress?.(preset, "failed");
       continue;
     }
@@ -109,7 +111,7 @@ export async function runStaticMeshConvergence(input: MeshConvergenceRunInput): 
       rungs.push({
         ...base,
         status: "skipped",
-        skipReason: `Generated mesh has ${base.totalDofs.toLocaleString()} DOF, above the ${maxDofs.toLocaleString()} browser pipeline limit.`
+        skipReason: `The mesh has ${(base.totalDofs / 3).toLocaleString()} nodes, more than the ${Math.floor(maxDofs / 3).toLocaleString()} that can be solved here.`
       });
       input.onProgress?.(preset, "skipped");
       continue;
@@ -119,11 +121,11 @@ export async function runStaticMeshConvergence(input: MeshConvergenceRunInput): 
     input.onProgress?.(preset, "solve");
     try {
       const result = await input.solve(prepared.study, preset);
-      rungs.push({ ...base, status: "complete", ...convergenceMetrics(result, input.caseId, input.probe) });
+      rungs.push({ ...base, status: "complete", ...convergenceMetrics(result, input.probe) });
       input.onProgress?.(preset, "complete");
     } catch (error) {
       throwIfConvergenceCancelled(input.signal);
-      rungs.push({ ...base, status: "failed", skipReason: errorMessage(error, "Solve failed.") });
+      rungs.push({ ...base, status: "failed", skipReason: errorMessage(error, "The mesh could not be solved.") });
       input.onProgress?.(preset, "failed");
     }
   }
@@ -145,19 +147,14 @@ export async function runStaticMeshConvergence(input: MeshConvergenceRunInput): 
 }
 
 export function convergenceStudyForCase(study: StaticStudy, caseId: string): StaticStudy {
-  const loadCases = study.loadCases?.length
-    ? study.loadCases
-    : [{ id: "case-default", name: "Default", enabled: true, loadIds: study.loads.map((load) => load.id) }];
-  const selected = loadCases.find((loadCase) => loadCase.id === caseId);
-  if (!selected) throw new Error(`Static load case ${caseId} does not exist.`);
-  const loadIds = new Set(selected.loadIds);
-  const loads = study.loads.filter((load) => loadIds.has(load.id));
-  if (!loads.length) throw new Error(`Static load case ${selected.name} has no loads to converge.`);
+  const selected = loadColumns(study).find(({ id }) => id === caseId);
+  if (!selected) throw new Error(`The load case ${caseId} is not in this study.`);
+  const loads = study.loads.filter(({ id }) => selected.factors.has(id));
+  if (!loads.length && !drivenByImposedMotion(study)) throw new Error(`${selected.name} has no loads, so there is nothing to check.`);
   return {
     ...study,
     loads,
-    loadCases: [{ ...selected, enabled: true, loadIds: loads.map((load) => load.id) }],
-    loadCombinations: [],
+    ...storedColumns(loads, [{ ...selected, enabled: true }]),
     meshSettings: { preset: "coarse", status: "not_started" },
     runs: []
   };
@@ -177,23 +174,26 @@ export interface ConvergenceSetup {
  * covered by the ladder's verdict.
  */
 export function convergenceSetupFingerprint({ project, study, caseId, displayModel }: ConvergenceSetup): string {
-  // The isolated study holds the loads of the case, so the name of the case does not matter.
-  return inputsDigest(runInputsSignature(project, { ...convergenceStudyForCase(study, caseId), loadCases: [] }, displayModel));
+  // The loads and their factors say it all: neither the name of the case nor how it is stored matters.
+  const isolated = convergenceStudyForCase(study, caseId);
+  const { factors } = loadColumns(isolated)[0]!;
+  const loads = isolated.loads.map((load) => (factors.get(load.id) === 1 ? load : { ...load, parameters: { ...load.parameters, factor: factors.get(load.id) } }));
+  return setupFingerprint(project, { ...isolated, loads, loadCases: [], loadCombinations: [] }, displayModel);
 }
 
 /**
- * The load case a result answers for. A combination or an envelope has none; a
- * result that does not say which it is has the study's own, if there is only one.
+ * The load case a result answers for. An envelope has none; a result that
+ * does not say which it is has the study's own, if there is only one.
  */
-export function solvedLoadCaseId(study: StaticStudy, variant: Pick<RunVariantRef, "kind" | "caseId"> | undefined): string | undefined {
-  if (variant) return variant.kind === "case" ? variant.caseId : undefined;
-  if (!study.loadCases?.length) return "case-default";
-  const enabled = study.loadCases.filter((loadCase) => loadCase.enabled);
+export function solvedLoadCaseId(study: StaticStudy, variant: Pick<RunVariantRef, "id" | "caseId" | "combinationId"> | undefined): string | undefined {
+  const columns = loadColumns(study);
+  if (variant) return columnOfResult(columns, variant)?.id ?? variant.caseId ?? variant.combinationId;
+  const enabled = columns.filter((column) => column.enabled);
   return enabled.length === 1 ? enabled[0]!.id : undefined;
 }
 
 /** Shown with a ladder that came with a project file. */
-export const CHECK_FROM_FILE_NOTE = "This convergence check came with a project file. Run it again to confirm it.";
+export const CHECK_FROM_FILE_NOTE = "This mesh check came with a project file. Run it again to confirm it.";
 
 /**
  * The newest ladder that solved the setup the case has now, or else its newest
@@ -315,28 +315,51 @@ export function nearestSurfacePoint(
   };
 }
 
-type ConvergenceMetrics = Pick<MeshConvergenceRung, "rawElementPeakVonMises" | "stressUnits" | "maxDisplacement" | "displacementUnits" | "elementType" | "peakStressSite" | "probeDisplacement" | "probeSkipReason">;
+type ConvergenceMetrics = Pick<MeshConvergenceRung, "rawElementPeakVonMises" | "stressUnits" | "maxDisplacement" | "displacementUnits" | "elementType" | "peakStressSite" | "regions" | "probeDisplacement" | "probeSkipReason">;
 
-function convergenceMetrics(result: ConvergenceSolveResult, caseId: string, probe: ConvergenceProbe | undefined): ConvergenceMetrics {
-  const variant = result.variants?.find((candidate) => candidate.caseId === caseId || candidate.id === `case:${caseId}`);
+/** The study that was solved has the one load case. */
+function convergenceMetrics(result: ConvergenceSolveResult, probe: ConvergenceProbe | undefined): ConvergenceMetrics {
+  const variant = result.variants?.[0];
   const summary = variant?.summary ?? result.summary;
-  if (!isStructuralResultSummary(summary)) throw new Error("Convergence solve returned no structural summary.");
+  if (!isStructuralResultSummary(summary)) throw new Error("The run gave no stress results.");
   // The same peaks the result panel and report print, so a ladder always answers
   // the question of whether those numbers can be trusted.
   if (!finiteNonnegative(summary.maxDisplacement) || !finiteNonnegative(summary.maxStress)) {
-    throw new Error("Convergence solve returned no finite peak displacement or stress.");
+    throw new Error("The run gave no usable movement or stress.");
   }
-  const elementType = summary.solveRecord?.mesh.elementType;
-  const peakStressSite = summary.solveRecord?.stress?.peakSite;
+  return { ...peakMetrics(summary), ...(probe ? probeMetrics(result, variant?.fields ?? result.fields, summary, probe) : {}) };
+}
+
+function peakMetrics({ maxStress, maxStressUnits, maxDisplacement, maxDisplacementUnits, solveRecord }: StructuralResultSummary): ConvergenceMetrics {
+  const elementType = solveRecord?.mesh.elementType;
+  const { peakSite: peakStressSite, regions } = solveRecord?.stress ?? {};
   return {
-    rawElementPeakVonMises: summary.maxStress,
-    stressUnits: summary.maxStressUnits,
-    maxDisplacement: summary.maxDisplacement,
-    displacementUnits: summary.maxDisplacementUnits,
+    rawElementPeakVonMises: maxStress,
+    stressUnits: maxStressUnits,
+    maxDisplacement,
+    displacementUnits: maxDisplacementUnits,
     ...(elementType === "Tet4" || elementType === "Tet10" ? { elementType } : {}),
     ...(peakStressSite ? { peakStressSite } : {}),
-    ...(probe ? probeMetrics(result, variant?.fields ?? result.fields, summary, probe) : {})
+    ...(regions ? { regions } : {})
   };
+}
+
+/** The three meshes a trend is read from. A run of the case finer than all of them goes on where the check ended, and takes the place of one that shows no trend beside the next. */
+export function comparedMeshes(record: MeshConvergenceRecord, summary: StructuralResultSummary | undefined): MeshConvergenceRecord {
+  const run = summary && runAsFinerMesh(record, summary);
+  if (!run) return record;
+  const [coarse, medium, fine] = record.rungs as [MeshConvergenceRung, MeshConvergenceRung, MeshConvergenceRung];
+  return { ...record, rungs: [isRefined(medium, fine) ? medium : coarse, fine, run] };
+}
+
+/** A run of the case the check solved, as one more mesh after its finest. Undefined where the run is not finer. */
+export function runAsFinerMesh({ rungs }: Pick<MeshConvergenceRecord, "rungs">, summary: StructuralResultSummary): MeshConvergenceRung | undefined {
+  const finest = rungs.at(-1)!;
+  const mesh = summary.solveRecord?.mesh;
+  if (!mesh || finest.status !== "complete" || mesh.elementType !== finest.elementType) return undefined;
+  const { nodes, elements, totalDofs, freeDofs } = mesh;
+  const run: MeshConvergenceRung = { requestedPreset: finest.requestedPreset, status: "complete", actualNodeCount: nodes, actualElementCount: elements, totalDofs, freeDofs, ...peakMetrics(summary) };
+  return isRefined(finest, run) ? run : undefined;
 }
 
 /** The probe is an extra: a point off the surface leaves a reason, not a failed rung. */
@@ -349,12 +372,12 @@ function probeMetrics(
   const surfaceMesh = solverSurfaceMesh(result.surfaceMesh);
   const units = result.artifacts?.rawUnits;
   if (!surfaceMesh || (units !== "m-N-s-Pa" && units !== "mm-N-s-MPa")) {
-    return { probeSkipReason: "The solve did not state its surface mesh and length unit, so the probe could not be placed." };
+    return { probeSkipReason: "The run did not store its surface and length unit, so the tracked point could not be read." };
   }
   const mapped = nearestSurfacePoint(probe.point, surfaceMesh, solverUnitsToMm(units));
-  if (!mapped) return { probeSkipReason: "The solver surface has no valid triangles to place the probe on." };
+  if (!mapped) return { probeSkipReason: "The surface of the mesh is not usable, so the tracked point could not be read." };
   if (mapped.distanceMm > mapped.toleranceMm) {
-    return { probeSkipReason: `The probe is ${mapped.distanceMm.toFixed(2)} mm from the surface of the part. Place it within ${mapped.toleranceMm.toFixed(2)} mm.` };
+    return { probeSkipReason: `The tracked point is ${mapped.distanceMm.toFixed(2)} mm from the surface of the part. Place it within ${mapped.toleranceMm.toFixed(2)} mm.` };
   }
   const displacement = fields.find((field) => field.type === "displacement"
     && field.location === "node"
@@ -362,7 +385,7 @@ function probeMetrics(
     && field.vectors?.length === surfaceMesh.nodes.length);
   const vector = displacement?.vectors ? barycentricVector(displacement.vectors, mapped.triangle, mapped.barycentric) : undefined;
   if (!vector || displacement?.units !== summary.maxDisplacementUnits) {
-    return { probeSkipReason: "The solve returned no displacement vectors on the solver surface." };
+    return { probeSkipReason: "The run gave no movement on the surface, so the tracked point could not be read." };
   }
   return { probeDisplacement: Math.hypot(vector[0], vector[1], vector[2]) };
 }

@@ -1,8 +1,8 @@
 import { solverSurfaceMeshFromModel } from "@openfea/core";
 import { manufacturingProcessForId, normalizeManufacturingParameters, resolveMaterial } from "@openfea/materials";
-import { isModeShapeResultSummary, isStructuralResultSummary } from "@openfea/schema";
+import { isBucklingResultSummary, isModeShapeResultSummary, isStructuralResultSummary, isThermalResultSummary } from "@openfea/schema";
 import type { Project, ResultField, Study } from "@openfea/schema";
-import { LOAD_DEFINITIONS } from "@openfea/study-core";
+import { columnOfResult, loadColumns, type LoadColumn } from "@openfea/study-core";
 import { printLayerOrientationForViewer } from "../appShellState";
 import { assignedFaceTintsForStudy } from "../assignedFaceTints";
 import { workingSelectionFaceIds } from "../components/viewer/selection";
@@ -10,29 +10,53 @@ import { faceSelectionLookup, selectionFaceIds } from "../namedSelections";
 import { isResultDisplayEligible } from "../resultDisplayState";
 import { createPackedResultPlaybackCache, createResultFrameCache, synthesizeModalPhaseFields } from "../resultFields";
 import { structuralHeadlineLabels } from "../resultHeadlineLabels";
+import type { MovementNote } from "../setupFindings";
 import { playbackOrdinalForSolverFramePosition } from "../resultPlaybackTimeline";
 import { automaticResultFieldRange, DEFAULT_RESULT_COLOR_SCALE_SETTING } from "../resultColorScale";
-import { derivedStressFieldsForComponent, governingVariantIdForProbe, resolveResultProbe, selectActiveResultField, semanticResultFieldKey, type ResolvedResultProbe } from "../resultSelection";
-import { blockingReadinessItems, geometryBlockers, readinessForStudy, readinessItemText } from "../runReadiness";
+import { derivedStressFieldsForComponent, governingVariantIdForProbe, resolveResultProbe, selectActiveResultField, semanticResultFieldKey, type ResolvedResultProbe, type ResultProbePin } from "../resultSelection";
+import { geometryProblems, studyDiagnostics } from "../runReadiness";
 import { resolvedDeformation } from "../resultDeformation";
-import { rebaseSafetyFactorFields, rebaseSafetyFactorSummary, resolveSafetyFactorBasis } from "../safetyFactorBasis";
+import { yieldsAnywhere } from "../resultAssessment";
+import { shouldBlockPreviewResultsForDisplayModel } from "../resultProvenance";
+import { rebaseSafetyFactorFields, rebaseSafetyFactorSummary, resolveSafetyFactorBasis, stressLimitOf } from "../safetyFactorBasis";
 import { sectionContours as sectionContoursFor } from "../sectionContours";
-import { displayModelForUnits, formatResultMetric, resultFieldForUnits, resultSummaryForUnits, type UnitSystem } from "../unitDisplay";
+import { displayModelForUnits, formatDisplayNumber, formatResultMetric, resultFieldForUnits, resultSummaryForUnits, type UnitSystem } from "../unitDisplay";
 import { workspaceNoticeFor } from "../workspaceNotice";
-import type { PrintLayerOrientation, ResultMode } from "../workspaceViewTypes";
+import type { PrintLayerOrientation, ResultMode, ViewMode } from "../workspaceViewTypes";
+import { answerFor, type LeftOutWithin } from "./answer";
+import { answerButtons, type AnswerButton } from "./answerActions";
+import { isAnalysisAnswer, judgedByRule, staticAnswerOf, type StudyAnswer } from "./answerRule";
+import { answerStrip, phoneButtons, type Strip } from "./answerStrip";
 import { resultColorScaleFor } from "./colorScale";
+import { gapsOf, meshGaps, missingText, type Gap } from "./gaps";
+import { goalOf } from "./goals";
+import { entryOf, quantityAtArrow } from "./entryCommands";
+import { meshCheckOf } from "./meshCheck";
 import { knownNaturalFrequencies } from "./naturalFrequencies";
-import type { ResultData } from "./resultSession";
-import { nextSection, outlineRows, type OutlineRow } from "./outline";
-import { stepLabel } from "./steps";
+import { caseSummaries, type ResultData } from "./resultSession";
+import { caseResultsFor, type CaseResultRow, type CaseResults } from "./caseResults";
+import { positionsOf } from "./positions";
+import { judgedCases, resultCases, resultQuantities, resultShapes, shapeQuantityLabel, type ResultCase, type ResultQuantity, type ResultShape } from "./resultView";
+import { outlineRows, type OutlineRow } from "./outline";
+import { columnForNewLoad, isOnePlainCase, loadTableRules } from "./loadTable";
 import { createSelector } from "./store";
-import { draftLoadPreviewFor, loadMarkersFor, supportMarkersFor } from "./viewerMarkers";
+import { studyToTakeOver } from "./studyCommands";
+import { loadMarkersFor, loadMarkersInCase, resultLoadMarkersFor, supportMarkersFor } from "./viewerMarkers";
 import { isSolverRunning, sessionOf, studyOf, type WorkspaceState } from "./workspaceState";
 
 export type WorkspaceSelectors = ReturnType<typeof createWorkspaceSelectors>;
 
 const EMPTY_FIELDS: ResultField[] = [];
 const NO_ROWS: OutlineRow[] = [];
+const NO_PROBLEMS: string[] = [];
+const NO_GAPS: Gap[] = [];
+const NO_QUANTITIES: ResultQuantity[] = [];
+const NO_CASES: ResultCase[] = [];
+const NO_SHAPES: ResultShape[] = [];
+const NO_PROBES: ResolvedResultProbe[] = [];
+const NO_BUTTONS: AnswerButton[] = [];
+/** On a pin, where the name of the row would claim the highest or lowest of the whole part. */
+const PIN_WORDS: Partial<Record<CaseResultRow["id"], string>> = { stress: "Judged", strain: "Judged", safety_factor: "Safety factor" };
 
 type MeshArtifacts = { actualCoreModel?: { model?: Parameters<typeof solverSurfaceMeshFromModel>[0] } } | undefined;
 
@@ -67,6 +91,10 @@ export function createWorkspaceSelectors() {
       const faceIds = workingSelectionFaceIds({ primaryFaceId, extraRefs, namedSelectionId: null }, faceSelectionLookup(current));
       return namedSelectionId ? [...new Set([...faceIds, ...selectionFaceIds(current, namedSelectionId)])] : faceIds;
     }
+  );
+  const workingFaces = createSelector(
+    (state: WorkspaceState) => [workingFaceIds(state), displayModel(state)],
+    (faceIds, model) => faceIds.flatMap((id) => model?.faces.find((face) => face.id === id) ?? [])
   );
   const additionalFaceIds = createSelector(
     (state: WorkspaceState) => [workingFaceIds(state), state.selection.primaryFaceId],
@@ -116,6 +144,16 @@ export function createWorkspaceSelectors() {
         ...(stressComponent === "von_mises" ? { stress: `${peak} ${formatResultMetric(summary.maxStress, summary.maxStressUnits)}` } : {}),
         displacement: `${peak} ${formatResultMetric(summary.maxDisplacement, summary.maxDisplacementUnits)}`
       };
+    }
+  );
+
+  /** The name of the shown shape, or the frequency that a frequency response is drawn at. */
+  const shownState = createSelector(
+    (state: WorkspaceState) => [resultData(state)?.summary],
+    (summary): { shape?: string; frequency?: string } => {
+      if (!summary) return {};
+      if (isModeShapeResultSummary(summary)) return { shape: shapeQuantityLabel(isBucklingResultSummary(summary)) };
+      return isStructuralResultSummary(summary) && summary.frequencyResponse ? { frequency: `at ${formatDisplayNumber(summary.frequencyResponse.peakFrequencyHz)} Hz, where it moves most` } : {};
     }
   );
 
@@ -183,14 +221,33 @@ export function createWorkspaceSelectors() {
       )
       : { min: 0, max: 1 })
   );
+  const stressLimit = createSelector(
+    (state: WorkspaceState) => {
+      const current = study(state);
+      return [basisSummary(state), safetyFactorBasis(state), current ? goalOf(current).safetyFactor : undefined];
+    },
+    stressLimitOf
+  );
   const colorScale = createSelector(
-    (state: WorkspaceState) => [canonicalField(state), canonicalRange(state), colorScaleSetting(state), activeResultSelection(state).scalarField?.units, unitSystem(state), state.viewer.resultMode, state.viewer.stressComponent],
-    (field, automaticRange, setting, displayUnits, units, resultMode, stressComponent) => resultColorScaleFor({ field, automaticRange, setting, displayUnits, unitSystem: units, resultMode, stressComponent })
+    (state: WorkspaceState) => [canonicalField(state), canonicalRange(state), colorScaleSetting(state), stressLimit(state), state.viewer.scaleToLimit, activeResultSelection(state).scalarField?.units, unitSystem(state), state.viewer.resultMode, state.viewer.stressComponent],
+    (field, automaticRange, setting, limit, scaleToLimit, displayUnits, units, resultMode, stressComponent) => resultColorScaleFor({ field, automaticRange, setting, limit, scaleToLimit, displayUnits, unitSystem: units, resultMode, stressComponent })
   );
 
+  /** The pins, each with the value it was set for while the part shows that one. */
+  const pins = createSelector(
+    (state: WorkspaceState) => [state.viewer.probes, caseResults(state), resultData(state)?.activeVariantId, state.viewer.resultMode, state.viewer.stressComponent],
+    (probes, results, variantId, resultMode, stressComponent): ResultProbePin[] => {
+      const row = results?.rows.find(({ quantity }) => quantity?.resultMode === resultMode && (quantity.stressComponent ?? stressComponent) === stressComponent);
+      const shown = [...(row?.figures.values() ?? [])].find(({ place }) => place && place.variantId === variantId);
+      return probes.map((pin) => (row && shown?.text && pin.judgedAtMm && String(pin.judgedAtMm) === String(shown.place?.pointMm)
+        ? { ...pin, judged: `${PIN_WORDS[row.id] ?? row.label} ${shown.text}${row.unit ? ` ${row.unit}` : ""}` }
+        : pin));
+    }
+  );
   const resolvedProbes = createSelector(
-    (state: WorkspaceState) => [state.viewer.probes, activeResultSelection(state).scalarField, resultData(state)?.surfaceMesh, resultData(state)?.variants, resultData(state)?.activeVariantId, resultData(state)?.variantRefs, state.viewer.resultMode, state.viewer.stressComponent],
+    (state: WorkspaceState) => [pins(state), activeResultSelection(state).scalarField, resultData(state)?.surfaceMesh, resultData(state)?.variants, resultData(state)?.activeVariantId, resultData(state)?.variantRefs, state.viewer.resultMode, state.viewer.stressComponent],
     (probes, scalarField, surfaceMesh, variants, activeVariantId, variantRefs, resultMode, stressComponent): ResolvedResultProbe[] => {
+      if (!probes.length) return NO_PROBES;
       const envelope = variants?.find((variant) => variant.id === activeVariantId && variant.kind === "envelope");
       // An envelope records which case governs the von Mises stress and the displacement, nothing else.
       const governingMode = resultMode === "displacement" || (resultMode === "stress" && stressComponent === "von_mises") ? resultMode : null;
@@ -235,32 +292,160 @@ export function createWorkspaceSelectors() {
     }
   );
 
+  /** Whether the figures are those of no state the part can be in, so that none is shown. */
+  const figuresAreUnreal = (state: WorkspaceState) => {
+    const said = answer(state);
+    return said !== null && isAnalysisAnswer(said) && said.figuresAreUnreal;
+  };
+  /** Once a study has a result its part shows it in every section. A result without a surface has nothing to draw there: only Results says so. */
+  const canDrawResult = (state: WorkspaceState) => resultFields(state).length > 0 && !figuresAreUnreal(state) && (state.navigation.activeStep === "results" || resultData(state)?.surfaceMesh !== undefined);
+  const viewMode = (state: WorkspaceState): ViewMode => state.viewer.plainViews[state.document.activeStudyId ?? ""] ?? (canDrawResult(state) ? "results" : "model");
+  /** What the view draws: for the pictures of an export the result or the set-up, whatever the user looks at. */
+  const drawnView = (state: WorkspaceState): ViewMode => state.viewer.captureViewMode ?? viewMode(state);
+  const quantities = createSelector(
+    (state: WorkspaceState) => [figuresAreUnreal(state) ? null : resultData(state)?.summary ?? null, resultFields(state), state.viewer.stressComponent],
+    (summary, fields, stressComponent) => (summary ? resultQuantities(summary, fields, stressComponent) : NO_QUANTITIES)
+  );
+  const cases = createSelector(
+    (state: WorkspaceState) => [resultData(state), safetyFactorBasis(state).factor, answer(state)],
+    (data, factor, said) => {
+      if (!data) return NO_CASES;
+      if (!said || !isAnalysisAnswer(said)) return resultCases(data, factor, said?.cases);
+      return judgedCases(resultCases(data, factor), said, caseSummaries(data).some(({ summary }) => summary !== undefined && yieldsAnywhere(summary)));
+    }
+  );
+  const shapes = createSelector(
+    (state: WorkspaceState) => [resultData(state)?.summary, answer(state)],
+    (summary, said) => {
+      if (!summary || !isModeShapeResultSummary(summary)) return NO_SHAPES;
+      const readings = said && isAnalysisAnswer(said) ? said.goals.flatMap((goal) => goal.readings) : [];
+      return resultShapes(summary, new Set(readings.flatMap(({ state, shape }) => (state === "missed" && shape ? [shape] : []))));
+    }
+  );
+  /** All that the last result can be shown at, also while something else is on the part. */
+  const resultPositions = createSelector(
+    (state: WorkspaceState) => [resultSummaryForUi(state), resultFieldsForUi(state)],
+    (summary, fields) => (summary ? positionsOf(summary, fields) : null)
+  );
+  /** The load case the part shows; null for an envelope and for a study without load cases. */
+  const shownCase = createSelector(
+    (state: WorkspaceState) => [study(state), state.viewer.shownCaseId, resultData(state)?.variantRefs, resultData(state)?.activeVariantId],
+    (current, chosenId, variants, shownId): LoadColumn | null => {
+      if (!current || !loadTableRules(current).hasColumns) return null;
+      const columns = loadColumns(current);
+      const variant = variants?.find(({ id }) => id === shownId);
+      const chosen = columns.find(({ id }) => id === chosenId);
+      return chosen ?? (variant ? columnOfResult(columns, variant) : undefined) ?? (variant?.kind === "envelope" ? null : columnForNewLoad(current));
+    }
+  );
+  const newLoadCase = createSelector(
+    (state: WorkspaceState) => [study(state), shownCase(state)],
+    (current, shown) => shown ?? (current && loadTableRules(current).hasColumns ? columnForNewLoad(current) : null)
+  );
+  /** The figures of each load case for the table. A result that is outdated keeps those of its run. */
+  const caseResults = createSelector(
+    (state: WorkspaceState) => [project(state), study(state), displayModel(state), sessionOf(state), answer(state), safetyFactorBasis(state).factor, cases(state)],
+    (current, active, model, session, said, basisFactor, shownCases): CaseResults | null => (current && active && model && session?.data && loadTableRules(active).hasColumns
+      ? caseResultsFor({ project: current, study: active, displayModel: model, data: session.data, outdatedBy: session.outdatedBy, answer: said, basisFactor, cases: shownCases })
+      : null)
+  );
+  /** What the play row goes through; null where the view has one position or no result. A comparison has two still pictures. */
+  const positions = (state: WorkspaceState) => (!state.comparison && resultPositions(state) && canDrawResult(state) ? resultPositions(state) : null);
+  /** A shape says nothing unless it is drawn bent. */
+  const drawnBent = (state: WorkspaceState) => state.viewer.showDeformed || showsModes(state);
+  /** Whether the part can be drawn as it moves; null where nothing moves. A preview does not say how a complex part moves. */
+  const bentShape = createSelector(
+    (state: WorkspaceState) => [displayModel(state), resultData(state)?.summary ?? null, resultFields(state), study(state)],
+    (model, summary, fields, current): "available" | "blocked" | null => {
+      if (!model || !summary || isThermalResultSummary(summary)) return null;
+      return isStructuralResultSummary(summary) && shouldBlockPreviewResultsForDisplayModel(model, summary, fields, current ?? undefined) ? "blocked" : "available";
+    }
+  );
+
   const modelBodyIds = createSelector(
     (state: WorkspaceState) => [state.viewer.modelBodies],
     (bodies) => (bodies.length > 1 ? bodies.map((body) => body.id) : undefined)
   );
-  const readiness = createSelector(
-    (state: WorkspaceState) => [study(state), project(state)?.customMaterials, modelBodyIds(state), displayModel(state)],
-    (current, customMaterials, bodyIds, model) => readinessForStudy(current, customMaterials, { bodyIds, displayModel: model })
+  const partProblems = createSelector(
+    (state: WorkspaceState) => [project(state), displayModel(state), study(state)],
+    (current, model, active) => (current && model ? geometryProblems(current, model, active) : NO_PROBLEMS)
   );
+  /** How the part can still move in each study, where that was looked at. Null when it cannot, and when a run of this setup showed that it is held. */
+  const movements = createSelector(
+    (state: WorkspaceState) => [project(state)?.studies, displayModel(state), state.setup.known, state.results],
+    (studies, model, known, results): ReadonlyMap<string, MovementNote | null> => new Map(known.filter((item) => studies?.includes(item.study) && item.displayModel === model).map(({ study: { id }, movement: found }) => {
+      const session = results[id];
+      return [id, found?.isRefused && session && !session.outdatedBy ? null : found];
+    }))
+  );
+  const movement = (state: WorkspaceState) => movements(state).get(state.document.activeStudyId ?? "") ?? null;
+  /** All that keeps the open study from running, in the order the app asks for it. */
+  const gaps = createSelector(
+    (state: WorkspaceState) => [study(state), project(state)?.customMaterials, modelBodyIds(state), displayModel(state), partProblems(state), movement(state)],
+    (current, customMaterials, bodyIds, model, problems, found) => (current && model
+      ? gapsOf({ study: current, displayModel: model, diagnostics: studyDiagnostics(current, customMaterials, { bodyIds, displayModel: model }), geometryProblems: problems, movement: found })
+      : NO_GAPS)
+  );
+  const takeOver = createSelector(
+    (state: WorkspaceState) => [project(state), study(state)],
+    (current, active) => (current && active ? studyToTakeOver(current, active) : null)
+  );
+  /** What the last run of each study says of its goal. It reads the results as stored, not re-based. */
+  const answers = createSelector(
+    (state: WorkspaceState) => [project(state), displayModel(state), state.results, state.answerRule.judge],
+    (current, model, results, judge): ReadonlyMap<string, StudyAnswer> => {
+      if (!current || !model) return new Map();
+      return new Map(current.studies.flatMap((item) => {
+        const { data, outdatedBy = null, runId: id = "" } = results[item.id] ?? {};
+        const input = { project: current, study: item, displayModel: model, result: data ? { ...data, runId: id, outdatedBy } : null };
+        if (judgedByRule(item, results[item.id]) && !judge) return [];
+        const said = (data && judge?.(input)) || answerFor(input);
+        return said ? [[item.id, said] as const] : [];
+      }));
+    }
+  );
+  /** That of the open study; null before its first run, and while the rule that judges it is loaded. */
+  const answer = (state: WorkspaceState) => answers(state).get(state.document.activeStudyId ?? "") ?? null;
+  const staticAnswer = (state: WorkspaceState) => staticAnswerOf(answer(state));
+  const awaitsRule = (state: WorkspaceState) => {
+    const current = study(state);
+    return current !== null && !state.answerRule.judge && judgedByRule(current, sessionOf(state));
+  };
   const runningStudy = createSelector((state: WorkspaceState) => [state.run.active?.studyId], (studyId) => (studyId ? { studyId } : null));
   const meshingStudy = createSelector((state: WorkspaceState) => [state.mesh.active?.studyId], (studyId) => (studyId ? { studyId } : null));
+  /** What finer meshes say of the load case the part shows; null for an analysis that cannot be checked. */
+  const meshCheck = createSelector(
+    (state: WorkspaceState) => [project(state), study(state), displayModel(state), resultData(state)?.variantRefs, resultData(state)?.activeVariantId],
+    (current, active, model, variants, shownId) => (current && model && active?.type === "static_stress"
+      ? meshCheckOf({ project: current, study: active, displayModel: model, shown: variants?.find(({ id }) => id === shownId) })
+      : null)
+  );
+  /** Whether the mesh check reads what two runs on record say. Finer meshes are solved in a row for plain static stress, and what such a check found holds for the setup it was made for. */
+  const comparesTwoMeshes = (state: WorkspaceState) => {
+    const said = answer(state);
+    return study(state)?.type !== "static_stress" || (said !== null && isAnalysisAnswer(said) && !meshCheck(state)?.current);
+  };
+  /** From how far on the stress is judged around each place it is left out of. It follows the line while that is dragged. */
+  const leftOutWithin = createSelector(
+    (state: WorkspaceState) => [staticAnswer(state)?.openPoints, state.viewer.judgeLine],
+    (openPoints, line): LeftOutWithin => Object.fromEntries([
+      ...(openPoints ?? []).flatMap(({ id, leftOutWithin: within }) => (within ? [[id, within.mm]] : [])),
+      ...(line ? [[line.place, line.mm]] : [])
+    ])
+  );
+  /** The same for the part, which is hatched there where it shows the stress or the safety factor. */
+  const notJudgedWithin = (state: WorkspaceState) => (state.viewer.resultMode === "stress" || state.viewer.resultMode === "safety_factor" ? leftOutWithin(state) : undefined);
   const outline = createSelector(
-    (state: WorkspaceState) => [project(state), displayModel(state), state.document.activeStudyId, modelBodyIds(state), study(state), unitSystem(state), state.results, runningStudy(state), meshingStudy(state), state.run.failure, state.mesh.failure],
-    (current, model, activeStudyId, bodyIds, active, units, results, running, meshing, runFailure, meshFailure) => (current && model
-      ? outlineRows({ project: current, displayModel: model, activeStudyId, bodyIds, geometryProblems: geometryBlockers(current, model, active).flatMap(({ blockers }) => blockers), unitSystem: units, results, running, meshing, runFailure, meshFailure })
+    (state: WorkspaceState) => [project(state), displayModel(state), state.document.activeStudyId, modelBodyIds(state), unitSystem(state), state.results, runningStudy(state), meshingStudy(state), state.run.failure, state.mesh.failure, answers(state), partProblems(state), movements(state), state.comparison !== null],
+    (current, model, activeStudyId, bodyIds, units, results, running, meshing, runFailure, meshFailure, currentAnswers, problems, found, isComparing) => (current && model
+      ? outlineRows({ project: current, displayModel: model, activeStudyId, bodyIds, geometryProblems: problems, movements: found, unitSystem: units, results, running, meshing, runFailure, meshFailure, answers: currentAnswers, isComparing })
       : NO_ROWS)
   );
-  const next = createSelector(
-    (state: WorkspaceState) => [outline(state), study(state), state.navigation.activeStep],
-    (rows, active, activeStep) => (active ? nextSection(rows, active, activeStep) : null)
-  );
-
-  /** What still blocks a run, in the words of the Readiness list. */
-  const missingRunItems = createSelector(
-    (state: WorkspaceState) => [readiness(state), project(state), displayModel(state), study(state)],
-    (items, current, model, currentStudy) => [...blockingReadinessItems(items), ...geometryBlockers(current, model, currentStudy)].map(readinessItemText)
-  );
+  /** The support or load whose form is open. */
+  const openRow = (state: WorkspaceState) => {
+    const { openEntry } = state.navigation;
+    return openEntry ? outline(state).find(({ target }) => target.kind === openEntry.kind && target.entryId === openEntry.id) : undefined;
+  };
   /** Where the part resonates, for the settings that depend on it; null while no loaded result says. */
   const naturalFrequencies = createSelector(
     (state: WorkspaceState) => [state.results, project(state), study(state), displayModel(state)],
@@ -268,7 +453,13 @@ export function createWorkspaceSelectors() {
       ? knownNaturalFrequencies(sessions, current, currentStudy, model)
       : null)
   );
-  const canRun = (state: WorkspaceState) => Boolean(study(state)) && missingRunItems(state).length === 0 && !isSolverRunning(state) && !state.mesh.convergence;
+  const canRun = (state: WorkspaceState) => Boolean(study(state)) && gaps(state).length === 0 && !isSolverRunning(state) && !state.mesh.convergence;
+  /** Why the part cannot be meshed yet. The mesher builds the whole solver model, so it needs the setup of a run. */
+  const meshObstacle = (state: WorkspaceState) => {
+    if (isSolverRunning(state)) return "Wait for the running simulation to finish before generating a mesh.";
+    const missing = meshGaps(gaps(state));
+    return missing.length ? `Missing before it can be meshed: ${missingText(missing)}` : null;
+  };
   const canUndo = (state: WorkspaceState) => state.document.undo.length > 0 && !isSolverRunning(state) && !state.mesh.convergence;
   const canRedo = (state: WorkspaceState) => state.document.redo.length > 0 && !isSolverRunning(state) && !state.mesh.convergence;
 
@@ -279,37 +470,65 @@ export function createWorkspaceSelectors() {
   const runProgress = (state: WorkspaceState) => (isSolverRunning(state) ? state.run.progress : resultFields(state).length ? 100 : 0);
 
   const notice = createSelector(
-    (state: WorkspaceState) => [state.notices, meshError(state), state.mesh.active !== null, runError(state), state.run.failure?.step, study(state), isSolverRunning(state), state.run.leftOut, resultsOutdatedBy(state), sessionOf(state)?.outdatedSequence, canRun(state), state.storage, runId(state)],
-    (notices, meshFailure, meshing, runFailure, runFailureStep, current, solverRunning, leftOut, outdatedBy, outdatedSequence, runnable, storage, shownRunId) => workspaceNoticeFor({
+    (state: WorkspaceState) => [state.notices, state.storage, runId(state)],
+    (notices, storage, shownRunId) => workspaceNoticeFor({
       importError: notices.importError,
-      meshError: meshFailure,
-      meshing,
-      runError: runFailure,
-      runErrorStep: runFailureStep && current ? { step: runFailureStep, stepLabel: stepLabel(runFailureStep, current) } : null,
-      solverRunning,
-      leftOut,
-      resultsOutdatedBy: outdatedBy,
-      resultsOutdatedSequence: outdatedSequence,
-      canRun: runnable,
-      openNote: notices.openNote,
+      failed: notices.failed,
       readyRunId: notices.readyRunId === shownRunId ? notices.readyRunId : null,
       storageWarning: storageWarningFor(storage),
       dismissedKey: notices.dismissedKey
     })
   );
+  /** What the strip over the view says of the open study, and what it offers. */
+  const strip = createSelector(
+    (state: WorkspaceState) => [project(state), study(state), displayModel(state), gaps(state), state.imports.sizeQuestion, state.setup, takeOver(state), state.run, state.mesh, sessionOf(state), answer(state), awaitsRule(state) ? state.answerRule : null, viewMode(state) === "results"],
+    (current, active, model, found, sizeQuestion, setup, takesOver, run, mesh, session, currentAnswer, awaitedRule, isOnResult) => (current && active && model
+      ? answerStrip({ project: current, study: active, displayModel: model, gaps: found, sizeQuestion, setup, takeOver: takesOver, run, mesh, session, answer: currentAnswer, awaitedRule, isOnResult })
+      : null)
+  );
+  const reportDisabled = (state: WorkspaceState) => isSolverRunning(state) || state.mesh.convergence !== null || Boolean(resultsOutdatedBy(state));
+  /** The strip shows the first two, or all when it asks for something. */
+  const answerActions = createSelector(
+    (state: WorkspaceState) => [strip(state)?.actions, study(state), state.navigation, canRun(state), unitSystem(state), state.exports.report.busy, reportDisabled(state), resultFields(state).length > 0],
+    (actions, active, { activeStep, openEntry }, runnable, units, busy, disabled, hasPictures) => (actions && active
+      ? answerButtons(actions.filter(({ id }) => id !== "report" || hasPictures), { study: active, activeStep, openEntry, canRun: runnable, unitSystem: units, report: { busy, disabled } })
+      : NO_BUTTONS)
+  );
+  /** The others, for the result panel, which has the open points and the report in places of their own. */
+  const actionsLeftBy = (left: (current: Strip, buttons: readonly AnswerButton[]) => readonly AnswerButton[]) => createSelector(
+    (state: WorkspaceState) => [strip(state), answerActions(state)],
+    (current, buttons) => (current ? left(current, buttons) : []).filter(({ action }) => action.id !== "accept" && action.id !== "use_part_with_fillets" && action.id !== "report")
+  );
+  const panelActions = actionsLeftBy(({ sign }, buttons) => (sign === "question" ? [] : buttons.slice(2)));
+  const phonePanelActions = actionsLeftBy((current, buttons) => phoneButtons(current, buttons).panel);
 
   const assignedFaceTints = createSelector((state: WorkspaceState) => [study(state)], (current) => assignedFaceTintsForStudy(current));
-  const draftLoadPreview = createSelector(
-    (state: WorkspaceState) => [study(state), displayModel(state), selectedFace(state), state.selection, state.drafts, state.navigation.activeStep],
-    (current, model, face, selection, drafts, activeStep) => (current && activeStep === "loads" ? draftLoadPreviewFor(current, model, face, selection, drafts) : undefined)
-  );
   const loadMarkers = createSelector(
-    (state: WorkspaceState) => [study(state), displayModel(state), draftLoadPreview(state), state.drafts.loadEdit, unitSystem(state)],
+    (state: WorkspaceState) => [study(state), displayModel(state), unitSystem(state), state.navigation.openEntry?.id],
     loadMarkersFor
   );
-  /** Whether a click on the rim of a hole picks its wall: for supports, and while the open load form holds a load that acts there. */
-  const holeWallPicking = ({ navigation, drafts }: WorkspaceState) => navigation.activeStep === "supports"
-    || (navigation.activeStep === "loads" && LOAD_DEFINITIONS[(drafts.loadEdit ?? { type: drafts.loadType }).type].acrossCylinder === true);
+  /** The same for one load case, once there is more to say than that all loads act. */
+  const caseLoadMarkers = createSelector(
+    (state: WorkspaceState) => [loadMarkers(state), study(state), shownCase(state)],
+    (markers, current, shown) => (current && shown && !isOnePlainCase(current) ? loadMarkersInCase(markers, shown) : markers)
+  );
+  const resultLoadMarkers = createSelector(
+    (state: WorkspaceState) => [loadMarkers(state), study(state), resultData(state)?.variantRefs, resultData(state)?.activeVariantId],
+    (markers, current, variants, shownId) => resultLoadMarkersFor(markers, current, variants?.find(({ id }) => id === shownId))
+  );
+  /** Whether a click on the rim of a hole picks its wall: for supports, and for a load that acts there. */
+  const holeWallPicking = (state: WorkspaceState) => {
+    const { activeStep, openEntry } = state.navigation;
+    const type = (openEntry && study(state)?.loads.find(({ id }) => id === openEntry.id)?.type) ?? state.drafts.nextType;
+    return activeStep === "supports" || (activeStep === "loads" && type === "bearing_load");
+  };
+  /** The open entry, when it has a number that is typed at its arrow. */
+  const boxedEntry = (state: WorkspaceState) => {
+    const { openEntry } = state.navigation;
+    const current = study(state);
+    const entry = openEntry && current && entryOf(current, openEntry);
+    return entry && quantityAtArrow(entry) ? openEntry : null;
+  };
   const supportMarkers = createSelector((state: WorkspaceState) => [study(state)], supportMarkersFor);
   const printLayerOrientation = createSelector(
     (state: WorkspaceState) => [project(state)?.customMaterials, study(state)?.materialAssignments, state.drafts.printLayerOrientation],
@@ -330,19 +549,20 @@ export function createWorkspaceSelectors() {
 
   return {
     project, displayModel, study, unitSystem, resultData, runId, resultFields, resultsOutdatedBy,
-    displayModelForUi, selectedFace, workingFaceIds, additionalFaceIds,
-    safetyFactorBasis, basisSummary, basisFields, resultSummaryForUi, resultFieldsForUi, resultPeaks,
+    displayModelForUi, selectedFace, workingFaceIds, workingFaces, additionalFaceIds,
+    safetyFactorBasis, basisSummary, basisFields, resultSummaryForUi, resultFieldsForUi, resultPeaks, shownState,
     frameIndexes, visualFramePosition, visualOrdinalPosition, visibleFields, playbackCacheKey,
-    activeResultSelection, resultDisplayEligible, canonicalField, colorScaleKey, colorScale, resolvedProbes, sectionContours, automaticDeformationFactor,
-    modelBodyIds, readiness, outline, next, missingRunItems, naturalFrequencies, canRun, canUndo, canRedo, runError, meshError, runProgress, notice,
-    assignedFaceTints, loadMarkers, holeWallPicking, supportMarkers, printLayerOrientation, meshPreviewSurface
+    activeResultSelection, resultDisplayEligible, canonicalField, colorScaleKey, colorScale, pins, resolvedProbes, sectionContours, automaticDeformationFactor,
+    viewMode, drawnView, quantities, cases, shownCase, newLoadCase, caseResults, shapes, positions, resultPositions, bentShape, drawnBent, showsModes,
+    modelBodyIds, gaps, movement, takeOver, answer, staticAnswer, awaitsRule, figuresAreUnreal, meshCheck, comparesTwoMeshes, notJudgedWithin, outline, openRow, naturalFrequencies, canRun, canUndo, canRedo, runError, meshError, meshObstacle, runProgress, notice, strip, answerActions, panelActions, phonePanelActions, reportDisabled,
+    assignedFaceTints, loadMarkers, caseLoadMarkers, resultLoadMarkers, holeWallPicking, boxedEntry, supportMarkers, printLayerOrientation, meshPreviewSurface
   };
 }
 
 function storageWarningFor({ saveFailed, recoveryNeeded, preference }: WorkspaceState["storage"]): string | null {
-  if (saveFailed) return "Recent changes could not be stored. Save the project to a file before you close this page.";
+  if (saveFailed) return "Save the recent changes to a file before you close this page.";
   // The user already chose what happens to results this browser cannot keep.
-  if (recoveryNeeded && preference === null) return "The latest results are too large for this browser's storage. Save the project to a file to keep them.";
+  if (recoveryNeeded && preference === null) return "The latest results are too large. Save the project to a file to keep them.";
   return null;
 }
 

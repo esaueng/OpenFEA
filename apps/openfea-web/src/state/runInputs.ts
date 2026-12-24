@@ -1,6 +1,7 @@
 import type { DisplayModel, Load, Project, Study } from "@openfea/schema";
 import { payloadContactKey, thermalSourceOf } from "@openfea/core-adapter";
 import { hasPerBodyMaterialAssignments } from "@openfea/materials";
+import { holdsOneLoad, LOAD_DEFINITIONS, selectionRefsFor } from "@openfea/study-core";
 import { stepMeshIndexFromObjectId } from "../stepFaces";
 
 /**
@@ -14,7 +15,14 @@ export function runInputsSignature(project: Pick<Project, "customMaterials" | "g
   const cached = signatureCache.get(study);
   const thermalStudies = thermalStudiesRead(project, study);
   if (cached && thermalStudies.length === cached.thermalStudies.length && thermalStudies.every((thermal, index) => thermal === cached.thermalStudies[index]) && cached.customMaterials === project.customMaterials && cached.geometryFiles === project.geometryFiles && cached.coreCloudGeometry === displayModel?.coreCloudGeometry) return cached.signature;
-  const signature = stableStringify({
+  const signature = solveInputs(project, withoutCaseNames(study), displayModel, loadInputs);
+  signatureCache.set(study, { signature, thermalStudies, customMaterials: project.customMaterials, geometryFiles: project.geometryFiles, coreCloudGeometry: displayModel?.coreCloudGeometry });
+  return signature;
+}
+
+function solveInputs(project: Parameters<typeof runInputsSignature>[0], study: Study, displayModel: Parameters<typeof runInputsSignature>[2], inputsOf: (load: Load) => Load): string {
+  const thermalStudies = thermalStudiesRead(project, study);
+  return stableStringify({
     type: study.type,
     ...geometryInputs(project, displayModel),
     materials: study.materialAssignments.map(({ materialId, selectionRef, bodyId, parameters }) => ({
@@ -26,8 +34,9 @@ export function runInputsSignature(project: Pick<Project, "customMaterials" | "g
     })),
     contacts: study.contacts,
     constraints: study.constraints.map(withoutLabel),
-    loads: study.loads.map(withoutLabel),
-    loadCases: study.loadCases?.length ? study.loadCases : undefined,
+    loads: study.loads.map(inputsOf),
+    // A hidden case is named after its load when it is written, so its name follows the label late.
+    loadCases: study.loadCases?.length ? study.loadCases.map((loadCase) => (holdsOneLoad(loadCase) ? { ...loadCase, name: undefined } : loadCase)) : undefined,
     loadCombinations: study.loadCombinations?.length ? study.loadCombinations : undefined,
     solverSettings: solverInputs(study),
     mesh: {
@@ -38,10 +47,21 @@ export function runInputsSignature(project: Pick<Project, "customMaterials" | "g
     },
     selections: selectionInputs(study, [...study.materialAssignments.map((assignment) => assignment.selectionRef), ...boundaryRefs(study), ...connectionRefs(study)]),
     // Their temperatures are solved on this study's mesh, so their own mesh does not matter.
-    thermalStudies: thermalStudies.length ? thermalStudies.map((thermal) => runInputsSignature(project, { ...thermal, meshSettings: study.meshSettings }, displayModel)) : undefined
+    thermalStudies: thermalStudies.length ? thermalStudies.map((thermal) => solveInputs(project, { ...thermal, meshSettings: study.meshSettings }, displayModel, inputsOf)) : undefined
   });
-  signatureCache.set(study, { signature, thermalStudies, customMaterials: project.customMaterials, geometryFiles: project.geometryFiles, coreCloudGeometry: displayModel?.coreCloudGeometry });
-  return signature;
+}
+
+/**
+ * Digest of every input of a run but the mesh: what holds for this setup holds on any mesh of it.
+ * Project files hold it, so it goes on reading what it always did.
+ */
+export function setupFingerprint(project: Pick<Project, "customMaterials" | "geometryFiles" | "studies">, study: Study, displayModel?: Pick<DisplayModel, "coreCloudGeometry"> | null): string {
+  return inputsDigest(solveInputs(project, { ...study, meshSettings: { preset: "coarse", status: "not_started" } }, displayModel, withoutLabel));
+}
+
+/** Digest of what a run solved, for its record. Records of earlier runs are compared with it, so it goes on reading the names of load cases and how a direction was chosen too. */
+export function solvedInputsDigest(project: Parameters<typeof runInputsSignature>[0], study: Study, displayModel?: Parameters<typeof runInputsSignature>[2]): string {
+  return inputsDigest(solveInputs(project, study, displayModel, withoutLabel));
 }
 
 /** Everything the mesher reads from the project, as one comparable string: a mesh fits its study while this stays the same. */
@@ -57,8 +77,8 @@ export function meshInputsSignature(project: Pick<Project, "geometryFiles">, stu
     meshOrder,
     connections: study.contacts.map(({ type, source, target }) => [type, source, target]),
     bodiesHaveOwnMaterial: hasPerBodyMaterialAssignments(study.materialAssignments),
-    carried: carriesBodies ? study.loads.map((load) => [load.id, load.type, load.selectionRef, payloadContactKey(load)]) : undefined,
-    supported: carriesBodies ? study.constraints.map((constraint) => constraint.selectionRef) : undefined,
+    carried: carriesBodies ? study.loads.map((load) => [load.id, load.type, selectionRefsFor(load), payloadContactKey(load)]) : undefined,
+    supported: carriesBodies ? study.constraints.flatMap(selectionRefsFor) : undefined,
     selections: selectionInputs(study, [...connectionRefs(study), ...(carriesBodies ? boundaryRefs(study) : [])])
   });
 }
@@ -99,8 +119,21 @@ function withoutLabel<Entry extends { parameters: Record<string, unknown> }>(ent
   return { ...entry, parameters };
 }
 
+/** The results of a load case follow its name (`casesNamed`). */
+const withoutCaseNames = (study: Study): Study => ({
+  ...study,
+  loadCases: study.loadCases?.map((loadCase) => ({ ...loadCase, name: "" })),
+  loadCombinations: study.loadCombinations?.map((combination) => ({ ...combination, name: "" }))
+}) as Study;
+
+/** How a direction was chosen reaches the solver only for a pressure, as the side of its face. */
+function loadInputs(load: Load): Load {
+  const { directionMode, ...parameters } = withoutLabel(load).parameters;
+  return { ...load, parameters: LOAD_DEFINITIONS[load.type].alongFaceNormal ? { ...parameters, directionMode } : parameters };
+}
+
 function solverInputs(study: Study): Record<string, unknown> {
-  const { createdAt: _createdAt, ...settings } = study.solverSettings as Record<string, unknown>;
+  const { createdAt: _createdAt, dampingMeasured: _dampingMeasured, ...settings } = study.solverSettings as Record<string, unknown>;
   return settings;
 }
 
@@ -131,7 +164,35 @@ function selectionInputs(study: Study, refs: readonly unknown[]) {
 
 /** A geometry source with its file content reduced to an identity. */
 function geometrySourceKey(source: unknown): unknown {
-  return source && typeof source === "object" && "contentBase64" in source ? { ...source, contentBase64: contentKey(source) } : source;
+  if (!source || typeof source !== "object" || !("contentBase64" in source || "contentDigest" in source)) return source;
+  const { contentDigest: _contentDigest, ...rest } = source as { contentDigest?: string };
+  return { ...rest, contentBase64: contentKey(source) };
+}
+
+/**
+ * The model without the content of its files, which can be tens of megabytes. Their identities
+ * take its place, so every signature and fingerprint stays the same.
+ */
+export function withoutFileContents<Model extends Pick<DisplayModel, "coreCloudGeometry" | "nativeCad" | "visualMesh">>({ geometryFiles }: Pick<Project, "geometryFiles">, displayModel: Model): { geometryFiles: Project["geometryFiles"]; displayModel: Model } {
+  const { nativeCad, visualMesh, coreCloudGeometry } = displayModel;
+  return {
+    geometryFiles: geometryFiles.map((geometry) => ({
+      ...geometry,
+      metadata: { embeddedModel: withoutContent(geometry.metadata.embeddedModel), coreCloudGeometry: withoutContent(geometry.metadata.coreCloudGeometry) }
+    })),
+    displayModel: {
+      ...displayModel,
+      ...(nativeCad ? { nativeCad: withoutContent(nativeCad) } : {}),
+      ...(visualMesh ? { visualMesh: withoutContent(visualMesh) } : {}),
+      ...(coreCloudGeometry ? { coreCloudGeometry: withoutContent(coreCloudGeometry) } : {})
+    }
+  };
+}
+
+function withoutContent<Source>(source: Source): Source {
+  if (!source || typeof source !== "object" || !("contentBase64" in source)) return source;
+  const { contentBase64: _contentBase64, ...rest } = source;
+  return { ...rest, contentDigest: contentKey(source) } as unknown as Source;
 }
 
 const contentKeys = new WeakMap<object, string>();
@@ -139,8 +200,8 @@ const contentKeys = new WeakMap<object, string>();
 /** A short identity for an embedded CAD file, hashed once per file object. */
 function contentKey(model: unknown): string | undefined {
   if (!model || typeof model !== "object") return undefined;
-  const content = (model as { contentBase64?: unknown }).contentBase64;
-  if (typeof content !== "string") return undefined;
+  const { contentBase64: content, contentDigest } = model as { contentBase64?: unknown; contentDigest?: string };
+  if (typeof content !== "string") return contentDigest;
   let key = contentKeys.get(model);
   if (!key) {
     key = textDigest(content);

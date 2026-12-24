@@ -55,6 +55,8 @@ export type SteadyStateThermalDiagnostics = {
   reactionHeatW: number;
   /** Heat the fluid gives to the body, when a convection condition acts. */
   convectionHeatW?: number;
+  /** Heat gained from and lost to fluids, each on its own, and the larger of them as a share of the heat that passes through the body. */
+  convectionExchange?: { gainedW: number; lostW: number; share: number };
   energyBalanceRelativeError: number;
   /** Ties and contacts, which conduct as if the parts were one. */
   connections?: Pick<ConnectionAssemblyDiagnostics, "connectionCount" | "unmatchedSourceNodes">;
@@ -70,12 +72,12 @@ export function solveSteadyStateThermal(
   options: CpuSolverOptions = {}
 ): SteadyStateThermalSolveResult {
   const normalized = isNormalized(input) ? { ok: true as const, model: input } : normalizeModelJson(input);
-  if (!normalized.ok) return { ok: false, error: { code: "validation-failed", message: "Thermal model failed OpenFEA Core validation.", report: normalized.report } };
+  if (!normalized.ok) return { ok: false, error: { code: "validation-failed", message: "The setup did not pass the checks of the solver.", report: normalized.report } };
   const model = normalized.model;
   const nodeCount = model.counts.nodes;
   const maxDofs = boundedThermalMaxDofs(options.maxDofs);
   if (nodeCount > maxDofs) {
-    return fail("max-dofs-exceeded", `The thermal model has ${nodeCount.toLocaleString("en-US")} nodes, more than the ${maxDofs.toLocaleString("en-US")} allowed here. Use a coarser mesh.`);
+    return fail("max-dofs-exceeded", `The mesh has ${nodeCount.toLocaleString("en-US")} nodes, more than the ${maxDofs.toLocaleString("en-US")} that can be solved here. Use a coarser mesh.`);
   }
   const step = model.steps[options.stepIndex ?? 0];
   if (!step || step.type !== "steadyStateThermal") return fail("invalid-step", "Selected step must have type steadyStateThermal.");
@@ -85,7 +87,7 @@ export function solveSteadyStateThermal(
   const constraints = collectTemperatureConstraints(model, step.boundaryConditions);
   if (!constraints.ok) return constraints;
   if (constraints.values.size === 0 && !convections(model, step.boundaryConditions).length) {
-    return fail("missing-thermal-temperature", "Steady thermal analysis requires a prescribed temperature or convection.");
+    return fail("missing-thermal-temperature", "A heat study needs a temperature or convection on at least one face.");
   }
   const loads = assembleThermalLoads(model, step.loads);
   if (!loads.ok) return loads;
@@ -109,7 +111,7 @@ export function solveSteadyStateThermal(
   const linearSystem = created.system;
   const solved = linearSystem.solve(reduced.rhs);
   const linearSolver = linearSystem.diagnostics();
-  const convergence = solved.ok ? linearSystem.convergence([solved], "Steady thermal") : undefined;
+  const convergence = solved.ok ? linearSystem.convergence([solved]) : undefined;
   linearSystem.dispose();
   if (!solved.ok) return fail(solved.error.code, solved.error.message, {
     dofs: nodeCount,
@@ -133,14 +135,17 @@ export function solveSteadyStateThermal(
     reactionHeatW += reactionHeat[node];
     exchangedHeatW += Math.abs(reactionHeat[node]) / 2;
   }
-  let convectionHeatW = 0;
+  let gainedW = 0;
+  let lostW = 0;
   if (film) {
     csrMatVec(film.matrix, temperature).forEach((lost, node) => {
       const gained = film.ambientHeat[node] - lost;
-      convectionHeatW += gained;
-      exchangedHeatW += Math.abs(gained) / 2;
+      if (gained > 0) gainedW += gained;
+      else lostW -= gained;
     });
+    exchangedHeatW += (gainedW + lostW) / 2;
   }
+  const convectionHeatW = gainedW - lostW;
   const appliedHeatW = loads.appliedSurfaceHeatW + loads.generatedHeatW;
   // Without applied heat, the balance is measured against the heat that passes through.
   const balanceDenominator = Math.max(Math.abs(appliedHeatW), exchangedHeatW, 1e-12);
@@ -167,7 +172,7 @@ export function solveSteadyStateThermal(
       appliedSurfaceHeatW: loads.appliedSurfaceHeatW,
       generatedHeatW: loads.generatedHeatW,
       reactionHeatW,
-      ...(film ? { convectionHeatW } : {}),
+      ...(film ? { convectionHeatW, convectionExchange: { gainedW, lostW, share: Math.min(1, Math.max(gainedW, lostW) / balanceDenominator) } } : {}),
       energyBalanceRelativeError: Math.abs(reactionHeatW + appliedHeatW + convectionHeatW) / balanceDenominator,
       ...(assembled.connections ? { connections: assembled.connections } : {}),
       solver: "opencae-core-steady-thermal-cg",
@@ -254,7 +259,7 @@ function collectTemperatureConstraints(model: NormalizedOpenFEAModel, names: str
       : nodesForSurface(surfaceSetName ? surfaceSets.get(surfaceSetName) : undefined, facets);
     for (const node of nodes) {
       const previous = values.get(node);
-      if (previous !== undefined && Math.abs(previous - boundary.value) > 1e-9) return fail("conflicting-temperature", `Node ${node} has conflicting prescribed temperatures.`);
+      if (previous !== undefined && Math.abs(previous - boundary.value) > 1e-9) return fail("conflicting-temperature", `Two different temperatures act on the same place (node ${node}).`);
       values.set(node, boundary.value);
     }
   }

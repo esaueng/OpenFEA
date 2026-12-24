@@ -22,8 +22,8 @@ describe("Worker UI performance rewrite boundaries", () => {
     expect(firstLoad).not.toContain("components/CadViewer.tsx");
     expect(firstLoad).not.toContain("lib/api.ts");
     expect(firstLoad.filter((name) => name.startsWith("state/") || name.startsWith("workers/"))).toEqual([]);
-    // Only React, the icons, the names of the analysis types and the sample styles: no three.js, no schema, no registry, no solver.
-    expect(firstLoad.filter((name) => !/\.tsx?$/u.test(name)).sort()).toEqual(["@openfea/schema/analysisTypes", "@openfea/study-core/studyTypeLabels", "lucide-react", "react", "styles/samples.css"]);
+    // Only React, the icons, the names of the analysis types and the page's styles: no three.js, no STEP writer, no schema, no registry, no solver.
+    expect(firstLoad.filter((name) => !/\.tsx?$/u.test(name)).sort()).toEqual(["@openfea/schema/analysisTypes", "@openfea/study-core/studyTypeLabels", "lucide-react", "react", "react-dom", "styles/start.css"]);
   });
 
   test("loads the viewer through a lazy boundary inside the workspace", () => {
@@ -31,7 +31,7 @@ describe("Worker UI performance rewrite boundaries", () => {
 
     expect(workspace).toContain("components/workspace/ViewerPane.tsx");
     expect(workspace).not.toContain("components/CadViewer.tsx");
-    expect(workspace).not.toContain("components/viewer/WorstElementsOverlay.tsx");
+    expect(workspace).not.toContain("components/viewer/MarkedElementsOverlay.tsx");
     expect(workspace.filter((name) => name.startsWith("@react-three/"))).toEqual([]);
     // The report and export builders have a chunk of their own too.
     expect(workspace.filter((name) => ["report/reportData.ts", "report/reportPdf.ts", "report/selectedResultExport.ts", "resultViewerHtml.ts"].includes(name))).toEqual([]);
@@ -67,15 +67,16 @@ describe("Worker UI performance rewrite boundaries", () => {
     expect(apiSource).not.toContain(removedFallbackSolver);
   });
 
-  test("keeps the solver runtime out of the shared performance worker bundle", () => {
+  test("keeps the solver runtime, the schemas and three.js out of the start of the shared performance worker", () => {
     // Solves run only on the dedicated solve worker. The performance worker
-    // handles playback/STL/STEP work; importing the adapter here would bundle a
-    // second full copy of the solver into its chunk (~65 KB gzip).
+    // handles playback/STL/STEP work; importing the adapter or the study
+    // registry here would have it load the solver or every schema at its start.
+    // three.js is for the STL and STEP previews, which load it when asked for.
     const performanceProtocolSource = readFileSync(resolve(__dirname, "workers/performanceProtocol.ts"), "utf8");
     for (const entry of ["workers/performanceWorker.ts", "workers/performanceClient.ts"]) {
       const imports = [...staticImportsOf(entry)];
       expect(imports).toContain("workers/performanceProtocol.ts");
-      expect(imports.filter((name) => /^@openfea\/(core-adapter|solve-pipeline|solver-cpu|solver-webgpu)\b/u.test(name))).toEqual([]);
+      expect(imports.filter((name) => /^@openfea\/(core-adapter|solve-pipeline|solver-cpu|solver-webgpu|study-core)\b|^@openfea\/schema$|^three\b/u.test(name))).toEqual([]);
     }
     expect(performanceProtocolSource).not.toContain("solveLocalStudy");
   });

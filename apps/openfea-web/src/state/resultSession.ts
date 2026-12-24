@@ -1,5 +1,6 @@
 import { isModeShapeResultSummary } from "@openfea/schema";
-import type { ResultField, ResultSummary, ResultVolumeMesh, ResultVolumeState, RunVariantRef, RunVariantResult } from "@openfea/schema";
+import type { ResultField, ResultSummary, ResultVolumeMesh, ResultVolumeState, RunVariantRef, RunVariantResult, Study } from "@openfea/schema";
+import { columnOfResult, loadColumns } from "@openfea/study-core";
 import type { LocalResultBundle, SolverSurfaceMesh } from "../projectFile";
 import { solverMeshSummaryFromResults, withDerivedSurfaceSafetyFactorFields, type SolverMeshSummary } from "../resultFields";
 
@@ -44,12 +45,12 @@ export function resultsCameWithFile({ storedAs }: Pick<ResultSessionRef, "stored
 export interface ResultSession extends ResultSessionRef {
   /** The study state the current-or-outdated answer was last worked out for. */
   comparedSignature: string;
-  /** Counts outdating edits, so repeating a dismissed one raises the notice again. */
-  outdatedSequence: number;
   /** This browser could not store the finished run: only this page has its fields. */
   unstored: boolean;
   /** Null until the stored fields are read back. */
   data: ResultData | null;
+  /** Why they could not be. */
+  readError?: string;
 }
 
 export type ResultSessions = Readonly<Record<string, ResultSession>>;
@@ -62,9 +63,11 @@ export type ResultSessionAction =
   /** A stored run of a reopened project, whose fields may still be on disk. */
   | { type: "referenced"; studyId: string; session: ResultSessionRef; currentSignature: string }
   | { type: "loaded"; studyId: string; runId: string; bundle: LocalResultBundle }
+  | { type: "readFailed"; studyId: string; runId: string; message: string }
   /** The project changed: each study's results are current exactly while its inputs match the run's. */
   | { type: "inputsChanged"; signatures: Readonly<Record<string, string>>; reason: string }
   | { type: "variantShown"; studyId: string; runId: string; variant: RunVariantResult }
+  | { type: "casesNamed"; studies: readonly Study[] }
   | { type: "discarded"; studyId: string }
   | { type: "reset" };
 
@@ -79,7 +82,6 @@ export function resultSessionReducer(sessions: ResultSessions, action: ResultSes
           inputsSignature: action.inputsSignature,
           comparedSignature: action.currentSignature,
           outdatedBy: action.inputsSignature === action.currentSignature ? null : EDITED_DURING_RUN_REASON,
-          outdatedSequence: (sessions[action.studyId]?.outdatedSequence ?? 0) + 1,
           unstored: isUnstoredRun(action.bundle),
           ...withData(resultDataFromBundle(action.bundle))
         }
@@ -94,13 +96,14 @@ export function resultSessionReducer(sessions: ResultSessions, action: ResultSes
           // version of the app may compute it differently.
           inputsSignature: action.session.outdatedBy === null ? action.currentSignature : action.session.inputsSignature,
           comparedSignature: action.currentSignature,
-          outdatedSequence: 0,
           unstored: false,
           data: null
         }
       };
     case "loaded":
-      return updateSession(sessions, action, (session) => ({ ...session, ...withData(resultDataFromBundle(action.bundle)) }));
+      return updateSession(sessions, action, (session) => ({ ...session, readError: undefined, ...withData(resultDataFromBundle(action.bundle)) }));
+    case "readFailed":
+      return updateSession(sessions, action, (session) => ({ ...session, readError: action.message }));
     case "inputsChanged": {
       let next: Record<string, ResultSession> | null = null;
       for (const [studyId, session] of Object.entries(sessions)) {
@@ -115,22 +118,17 @@ export function resultSessionReducer(sessions: ResultSessions, action: ResultSes
       return updateSession(sessions, action, (session) => {
         if (!session.data) return session;
         const { variant } = action;
-        const persistedSeparately = session.data.variantRefs.find((reference) => reference.id === variant.id)?.persistedSeparately;
-        return {
-          ...session,
-          activeVariantId: variant.id,
-          data: {
-            ...session.data,
-            summary: variant.summary,
-            fields: withDerivedSurfaceSafetyFactorFields({ summary: variant.summary, fields: variant.fields }),
-            volumeStates: variant.volumeStates,
-            activeVariantId: variant.id,
-            // Dynamic cases are held one at a time: their transient fields stay
-            // separate stored records.
-            variants: persistedSeparately ? [variant] : session.data.variants
-          }
-        };
+        return { ...session, activeVariantId: variant.id, data: dataOfVariant(session.data, variant) };
       });
+    case "casesNamed": {
+      let next = sessions;
+      for (const study of action.studies) {
+        const session = sessions[study.id];
+        const data = session?.data && withCaseNames(session.data, study);
+        if (session && data && data !== session.data) next = { ...next, [study.id]: { ...session, data } };
+      }
+      return next;
+    }
     case "discarded": {
       if (!sessions[action.studyId]) return sessions;
       const { [action.studyId]: _discarded, ...rest } = sessions;
@@ -139,6 +137,47 @@ export function resultSessionReducer(sessions: ResultSessions, action: ResultSes
     case "reset":
       return Object.keys(sessions).length ? {} : sessions;
   }
+}
+
+/** One that the study no longer has keeps the name it was solved under. */
+function withCaseNames(data: ResultData, study: Study): ResultData {
+  // A damaged project file can hold anything here.
+  if (!Array.isArray(data.variantRefs) || !Array.isArray(data.variants)) return data;
+  const columns = loadColumns(study);
+  const named = <Variant extends RunVariantRef>(variant: Variant): Variant => {
+    const name = columnOfResult(columns, variant)?.name;
+    return name === undefined || name === variant.name ? variant : { ...variant, name };
+  };
+  const [variantRefs, variants] = [data.variantRefs.map(named), data.variants.map(named)];
+  const isSame = variantRefs.every((variant, index) => variant === data.variantRefs[index]) && variants.every((variant, index) => variant === data.variants[index]);
+  return isSame ? data : { ...data, variantRefs, variants };
+}
+
+/** What each case, combination and envelope of a run gave, in the order of the run; without a summary where that is not known. */
+export function caseSummaries({ variants, variantRefs }: Pick<ResultData, "variantRefs" | "variants">): RunVariantRef[] {
+  return variantRefs.map((reference) => {
+    const summary = variants.find(({ id }) => id === reference.id)?.summary ?? reference.summary;
+    return { ...reference, summary };
+  });
+}
+
+/** The same run with another of its load cases shown. */
+export function dataOfVariant(data: ResultData, variant: RunVariantResult): ResultData {
+  const persistedSeparately = data.variantRefs.find((reference) => reference.id === variant.id)?.persistedSeparately;
+  return {
+    ...data,
+    summary: variant.summary,
+    fields: withDerivedSurfaceSafetyFactorFields({ summary: variant.summary, fields: variant.fields }),
+    volumeStates: variant.volumeStates,
+    activeVariantId: variant.id,
+    // Dynamic cases are held one at a time: their transient fields stay
+    // separate stored records.
+    ...(persistedSeparately ? {
+      variants: [variant],
+      // What the case it replaces gave stays known.
+      variantRefs: caseSummaries({ ...data, variants: [variant, ...data.variants] })
+    } : {})
+  };
 }
 
 /** Whether a run that just finished could not be stored in this browser. */
@@ -150,7 +189,7 @@ function reconcileSession(session: ResultSession, signature: string, reason: str
   if (session.comparedSignature === signature) return session;
   return session.inputsSignature === signature
     ? { ...session, comparedSignature: signature, outdatedBy: null }
-    : { ...session, comparedSignature: signature, outdatedBy: reason, outdatedSequence: session.outdatedSequence + 1 };
+    : { ...session, comparedSignature: signature, outdatedBy: reason };
 }
 
 function updateSession(sessions: ResultSessions, target: { studyId: string; runId: string }, update: (session: ResultSession) => ResultSession): ResultSessions {

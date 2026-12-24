@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { RESULT_LEGEND_NO_VALUE, displayedLegendTickLabels, legendMeshStats, legendTickExponent, legendTickLabels, legendTickMultiplier, resultLegendBasis, resultLegendContentScale, resultLegendKeyboardResize, resultLegendRange, resultLegendResizeDimensions, resultLegendTicks, resultLegendTitle } from "./legendMath";
+import { RESULT_LEGEND_NO_VALUE, displayedLegendTickLabels, legendTickExponent, legendTickLabels, legendTickMultiplier, resultLegendRange, resultLegendTicks, resultLegendTitle } from "./legendMath";
 
 describe("legend scale", () => {
   test("keeps result legend extrema labels separate from numeric ticks", () => {
@@ -48,20 +48,13 @@ describe("legend scale", () => {
     expect(resultLegendRange({ min: 2, max: 9 }, { min: Number.NaN, max: 9 })).toBeNull();
   });
 
-  test("names the contour basis so the bar and the element peak can differ honestly", () => {
-    expect(resultLegendBasis(true, { min: 0.2, max: 1.746 }, "stress")).toBe("Nodal-averaged surface values");
-    expect(resultLegendBasis(false, { min: 0.2, max: 1.746 }, "stress")).toBe("Face-sampled values");
-    // The fixed safety-factor bar cannot show the field's own extent, so the line does.
-    expect(resultLegendBasis(true, { min: 158, max: 10000 }, "safety_factor")).toBe("Nodal-averaged surface values: 158 to 10,000");
-  });
-
   test("labels thermal fields with their actual engineering quantities", () => {
     expect(resultLegendTitle("temperature", "principal_max")).toBe("Temperature");
     expect(resultLegendTitle("heat_flux", "principal_max")).toBe("Heat flux");
     // Sentence case everywhere; uppercase is reserved for CSS-transformed eyebrows.
-    expect(resultLegendTitle("stress", "von_mises")).toBe("Von Mises stress");
-    expect(resultLegendTitle("stress", "principal_max")).toBe("Principal stress σ₁");
-    expect(resultLegendTitle("stress", "max_shear")).toBe("Maximum shear stress");
+    expect(resultLegendTitle("stress", "von_mises")).toBe("Stress, von Mises");
+    expect(resultLegendTitle("stress", "principal_max")).toBe("Stress, σ₁");
+    expect(resultLegendTitle("stress", "max_shear")).toBe("Stress, max shear");
     expect(resultLegendTitle("safety_factor", "von_mises")).toBe("Safety factor");
   });
 
@@ -69,75 +62,6 @@ describe("legend scale", () => {
     expect(resultLegendTitle("safety_factor", "von_mises", { shortLabel: "yield, von Mises" })).toBe("Safety factor (yield, von Mises)");
     expect(resultLegendTitle("safety_factor", "von_mises", { shortLabel: "ultimate, von Mises" })).toBe("Safety factor (ultimate, von Mises)");
     // Other modes are not qualified by the basis.
-    expect(resultLegendTitle("stress", "von_mises", { shortLabel: "yield, von Mises" })).toBe("Von Mises stress");
-  });
-});
-
-describe("legend mesh statistics", () => {
-  test("labels preset mesh summary values as estimates in the result legend", () => {
-    expect(legendMeshStats({ nodes: 182400, elements: 119808, warnings: [], analysisSampleCount: 45000, quality: "ultra" })).toEqual({
-      nodes: "182,400 (est.)",
-      elements: "119,808 (est.)"
-    });
-  });
-
-  test("shows solver-reported mesh statistics without an estimate marker", () => {
-    expect(legendMeshStats({ nodes: 5132, elements: 18345, warnings: [], source: "core_solver" })).toEqual({
-      nodes: "5,132",
-      elements: "18,345"
-    });
-  });
-
-  test("shows placeholders when no mesh summary exists instead of fabricated counts", () => {
-    expect(legendMeshStats(undefined)).toEqual({ nodes: "--", elements: "--" });
-  });
-});
-
-describe("legend resizing", () => {
-  test("resizes the legend from the keyboard within the drag limits", () => {
-    const limits = { maxHeight: 400, maxWidth: 500, minHeight: 154, minWidth: 280 };
-    expect(resultLegendKeyboardResize({ width: 360, height: 154 }, "ArrowRight", false, limits)).toEqual({ width: 376, height: 154 });
-    expect(resultLegendKeyboardResize({ width: 360, height: 154 }, "ArrowDown", true, limits)).toEqual({ width: 360, height: 218 });
-    expect(resultLegendKeyboardResize({ width: 290, height: 154 }, "ArrowLeft", false, limits)).toEqual({ width: 280, height: 154 });
-    expect(resultLegendKeyboardResize({ width: 490, height: 154 }, "ArrowRight", true, limits)).toEqual({ width: 500, height: 154 });
-    expect(resultLegendKeyboardResize({ width: 360, height: 154 }, "Enter", false, limits)).toBeNull();
-  });
-
-  test("resizes the result legend from a bottom-right handle", () => {
-
-    expect(resultLegendResizeDimensions({
-      currentClientX: 520,
-      currentClientY: 240,
-      maxHeight: 576,
-      maxWidth: 976,
-      minHeight: 154,
-      minWidth: 280,
-      startClientX: 460,
-      startClientY: 180,
-      startHeight: 154,
-      startWidth: 360
-    })).toEqual({ width: 420, height: 214 });
-  });
-
-  test("clamps result legend resize to viewport-safe dimensions", () => {
-    expect(resultLegendResizeDimensions({
-      currentClientX: 80,
-      currentClientY: 980,
-      maxHeight: 576,
-      maxWidth: 976,
-      minHeight: 154,
-      minWidth: 280,
-      startClientX: 460,
-      startClientY: 180,
-      startHeight: 154,
-      startWidth: 360
-    })).toEqual({ width: 280, height: 576 });
-  });
-
-  test("scales result legend content as the legend is resized", () => {
-    expect(resultLegendContentScale({ width: 360, height: 154 })).toBe(1);
-    expect(resultLegendContentScale({ width: 720, height: 308 })).toBe(1.75);
-    expect(resultLegendContentScale({ width: 280, height: 154 })).toBe(0.78);
-    expect(resultLegendContentScale({ width: 1240, height: 720 })).toBe(2.4);
+    expect(resultLegendTitle("stress", "von_mises", { shortLabel: "yield, von Mises" })).toBe("Stress, von Mises");
   });
 });

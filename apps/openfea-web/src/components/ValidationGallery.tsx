@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { CheckCircle2, FlaskConical, Gauge, Play, Square, X, XCircle } from "lucide-react";
+import { CheckCircle2, Play, Square, X, XCircle } from "lucide-react";
 import { useFocusTrap } from "../hooks/useFocusTrap";
 import {
   VALIDATION_BENCHMARKS,
@@ -9,6 +9,8 @@ import {
   type ValidationBenchmarkResult
 } from "../validation/benchmarkRegistry";
 import { cancelValidationBenchmark, runValidationBenchmarkInWorker } from "../workers/validationWorkerClient";
+import { PanelWarning } from "./panels/PanelChrome";
+import "../styles/dialogs.css";
 
 export function ValidationGallery({ onClose }: { onClose: () => void }) {
   const dialogRef = useFocusTrap<HTMLElement>(true, onClose);
@@ -41,29 +43,28 @@ export function ValidationGallery({ onClose }: { onClose: () => void }) {
   function cancelRun() {
     cancelValidationBenchmark();
     setRunningId(null);
-    setError("Validation run cancelled.");
+    setError("The check was stopped.");
   }
 
   return (
     <div
-      className="workflow-modal-backdrop validation-gallery-backdrop"
+      className="workflow-modal-backdrop"
       role="presentation"
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
     >
-      <section ref={dialogRef} className="validation-gallery" role="dialog" aria-modal="true" aria-labelledby="validation-gallery-title">
-        <header className="validation-gallery-header">
-          <span className="validation-gallery-heading-icon"><FlaskConical size={20} aria-hidden="true" /></span>
-          <span>
-            <strong id="validation-gallery-title">Validation gallery</strong>
-            <small>Release baselines and repeatable checks on this device</small>
-          </span>
-          <button className="icon-button" type="button" aria-label="Close validation gallery" onClick={onClose}><X size={18} /></button>
+      <section ref={dialogRef} className="workflow-modal" role="dialog" aria-modal="true" aria-labelledby="validation-gallery-title">
+        <header className="workflow-modal-header">
+          <div>
+            <h2 id="validation-gallery-title">Validation gallery</h2>
+            <p>Release baselines and repeatable checks on this device</p>
+          </div>
+          <button className="icon-button" type="button" aria-label="Close validation gallery" onClick={onClose}><X size={18} aria-hidden="true" /></button>
         </header>
 
-        <div className="validation-gallery-body">
-          <nav className="validation-benchmark-list" aria-label="Validation benchmarks">
+        <div className="dialog-columns">
+          <nav className="dialog-list" aria-label="Validation benchmarks">
             {VALIDATION_BENCHMARKS.map((benchmark) => {
               const local = localResults[benchmark.id];
               const passed = local?.passed ?? benchmark.releaseBaseline.passed;
@@ -71,62 +72,58 @@ export function ValidationGallery({ onClose }: { onClose: () => void }) {
                 <button
                   key={benchmark.id}
                   type="button"
-                  className={benchmark.id === selected.id ? "active" : ""}
+                  aria-pressed={benchmark.id === selected.id}
                   onClick={() => setSelectedId(benchmark.id)}
                 >
-                  <span className={`validation-status-dot ${passed ? "pass" : "fail"}`} />
+                  {passed ? <CheckCircle2 className="validation-status pass" size={15} role="img" aria-label="Passed" /> : <XCircle className="validation-status fail" size={15} role="img" aria-label="Failed" />}
                   <span><strong>{benchmark.title}</strong><small>{benchmark.category === "accuracy" ? "Accuracy" : "Performance"}{local ? " · local result" : " · release baseline"}</small></span>
                 </button>
               );
             })}
           </nav>
 
-          <main className="validation-benchmark-detail">
-            <div className="validation-detail-title">
-              <span>
-                <small>{selected.category === "accuracy" ? "Numerical accuracy" : "Browser performance"}</small>
-                <h2>{selected.title}</h2>
-              </span>
-              <span className={`validation-pass-badge ${displayedResult.passed ? "pass" : "fail"}`}>
-                {displayedResult.passed ? <CheckCircle2 size={16} /> : <XCircle size={16} />}
+          <div className="dialog-detail">
+            <div className="validation-title">
+              <h3>{selected.title}</h3>
+              <span className={`validation-status ${displayedResult.passed ? "pass" : "fail"}`}>
+                {displayedResult.passed ? <CheckCircle2 size={15} aria-hidden="true" /> : <XCircle size={15} aria-hidden="true" />}
                 {displayedResult.passed ? "Passed" : "Failed"}
               </span>
             </div>
             <p>{selected.summary}</p>
-            <div className="validation-oracle"><strong>Reference</strong><span>{selected.oracle}</span></div>
+            <p>Reference: {selected.oracle}</p>
 
-            <div className="validation-metric-grid">
-              {displayedResult.metrics.map((metric) => {
-                const errorPercent = metricPercentError(metric);
-                const acceptance = metricAcceptanceLabel(metric);
-                return (
-                  <article key={metric.id}>
-                    <small>{metric.label}</small>
+            {displayedResult.metrics.map((metric) => {
+              const errorPercent = metricPercentError(metric);
+              const acceptance = metricAcceptanceLabel(metric);
+              return (
+                <div className="dialog-row" key={metric.id}>
+                  <span>{metric.label}</span>
+                  <span>
                     <strong>{formatMetric(metric.value)}{metric.units ? ` ${metric.units}` : ""}</strong>
-                    {metric.reference !== undefined ? (
-                      <span>Reference {formatMetric(metric.reference)}{metric.units ? ` ${metric.units}` : ""}{errorPercent !== null ? ` · ${errorPercent.toFixed(2)}% error` : ""}</span>
-                    ) : <span>Measured value</span>}
-                    {acceptance && <span className={`validation-metric-tolerance ${acceptance.within ? "within" : "outside"}`}>{acceptance.text}</span>}
-                  </article>
-                );
-              })}
-            </div>
-
-            <div className="validation-run-meta">
-              <Gauge size={16} aria-hidden="true" />
-              <span><strong>{showingLocal ? "This device" : "Release baseline"}</strong><small>{displayedResult.durationMs.toLocaleString()} ms · {new Date(displayedResult.measuredAt).toLocaleDateString()}</small></span>
+                    <small>{metric.reference !== undefined
+                      ? `Reference ${formatMetric(metric.reference)}${metric.units ? ` ${metric.units}` : ""}${errorPercent !== null ? ` · ${errorPercent.toFixed(2)}% error` : ""}`
+                      : "Measured value"}</small>
+                    {acceptance && <small className={`validation-metric-tolerance ${acceptance.within ? "within" : "outside"}`}>{acceptance.text}</small>}
+                  </span>
+                </div>
+              );
+            })}
+            <div className="dialog-row">
+              <span>{showingLocal ? "Measured on this device" : "Release baseline"}</span>
+              <span>{displayedResult.durationMs.toLocaleString()} ms · {new Date(displayedResult.measuredAt).toLocaleDateString()}</span>
             </div>
             <ul className="validation-detail-list">
               {displayedResult.details.map((detail) => <li key={detail}>{detail}</li>)}
             </ul>
-            {error ? <p className="panel-warning" role="alert">{error}</p> : null}
-          </main>
+            {error ? <PanelWarning role="alert">{error}</PanelWarning> : null}
+          </div>
         </div>
 
-        <footer className="validation-gallery-footer">
-          <p>These cases validate specific behavior and do not certify arbitrary models.</p>
+        <footer className="workflow-modal-footer">
+          <p>These cases check single things the solver does. They do not prove that your part is calculated right.</p>
           {runningId ? (
-            <button className="secondary" type="button" onClick={cancelRun}><Square size={15} />Cancel run</button>
+            <button className="secondary" type="button" onClick={cancelRun}><Square size={15} />Stop</button>
           ) : (
             <button className="primary" type="button" onClick={() => void runSelected()}><Play size={15} />Run on this device</button>
           )}

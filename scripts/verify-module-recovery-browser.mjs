@@ -69,8 +69,8 @@ async function shows(expression, timeoutMs = 10_000) {
   }
   return false;
 }
-const START_SCREEN = `document.querySelector(".start-screen .start-footer")`;
-const NEW_PROJECT = `[...document.querySelectorAll(".start-screen button")].find((button) => /new|blank/i.test(button.textContent))`;
+const START_SCREEN = `document.querySelector(".start-page .start-footer")`;
+const SAMPLE = `[...document.querySelectorAll(".start-page button")].find((button) => /^Bracket, Static stress/.test(button.getAttribute("aria-label") ?? button.textContent))`;
 const WORKSPACE = `document.querySelector(".app-shell") && !document.querySelector(".app-crash")`;
 
 const cases = [
@@ -87,7 +87,7 @@ for (const { name, file, times, open, expect } of cases) {
   aborting = { file, times };
   aborted = 0;
   await cdp.send("Page.navigate", { url: PAGE_URL });
-  const opened = !open || (await shows(NEW_PROJECT) && await evaluate(`${NEW_PROJECT}.click(), true`));
+  const opened = !open || (await shows(SAMPLE) && await evaluate(`${SAMPLE}.click(), true`));
   const ok = opened && await shows(expect);
   // An abort that never happened would make the case pass for nothing.
   const passed = ok && aborted > 0;

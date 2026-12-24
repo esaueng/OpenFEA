@@ -83,7 +83,7 @@ export function startLocalSolve(
   try {
     worker = getSolveWorker();
   } catch (error) {
-    return rejectedSolveHandle(workerClientError(error, "Could not start the solve worker."));
+    return rejectedSolveHandle(workerClientError(error, "The solver could not start. Reload the page and try again."));
   }
   const completion = new Promise<LocalSolveCompletion>((resolve, reject) => {
     pendingSolves.set(id, { id, worker, resolve, reject, onProgress, onVariantComplete });
@@ -92,7 +92,7 @@ export function startLocalSolve(
   try {
     worker.postMessage(request);
   } catch (error) {
-    rejectPending(id, workerClientError(error, "Could not send work to the solve worker."));
+    rejectPending(id, workerClientError(error, "The solver could not start. Reload the page and try again."));
   }
 
   return {
@@ -110,14 +110,14 @@ export function startLocalSolve(
       try {
         worker.postMessage({ kind: "cancel", id } satisfies SolveWorkerRequest);
       } catch {
-        terminateSolveWorker(worker, new LocalSolveError("OpenFEA Core solve cancelled.", "cancelled"));
+        terminateSolveWorker(worker, new LocalSolveError("The run was stopped.", "cancelled"));
         return;
       }
       pending.cancelTimer = setTimeout(() => {
         if (!pendingSolves.has(id)) return;
         // Settle every request owned by this worker, without touching a
         // replacement worker that may already be serving a new solve.
-        terminateSolveWorker(worker, new LocalSolveError("OpenFEA Core solve cancelled.", "cancelled"));
+        terminateSolveWorker(worker, new LocalSolveError("The run was stopped.", "cancelled"));
       }, CANCEL_TERMINATE_TIMEOUT_MS);
     }
   };
@@ -151,7 +151,7 @@ function startInlineSolve(
     // solve blocks this thread.
     const solve = async () => {
       if (cancelled) {
-        reject(new LocalSolveError("OpenFEA Core solve cancelled.", "cancelled"));
+        reject(new LocalSolveError("The run was stopped.", "cancelled"));
         return;
       }
       try {
@@ -219,7 +219,7 @@ function handleSolveWorkerMessage(worker: Worker, event: MessageEvent<SolveWorke
 function handleSolveWorkerError(worker: Worker, event: ErrorEvent): void {
   if (worker !== workerInstance && !retiringWorkers.has(worker)) return;
   reportFailureDiagnostic("error_worker");
-  terminateSolveWorker(worker, new LocalSolveError(event.message || "Solve worker failed."));
+  terminateSolveWorker(worker, new LocalSolveError(event.message || "The solver stopped. Run it again."));
 }
 
 function terminateSolveWorker(worker: Worker, error: Error): void {

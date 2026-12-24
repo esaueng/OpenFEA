@@ -9,6 +9,6 @@ self.onmessage = async (event: MessageEvent<{ id: ValidationBenchmarkId }>) => {
     const result = await runValidationBenchmark(event.data.id);
     self.postMessage({ ok: true, result });
   } catch (error) {
-    self.postMessage({ ok: false, error: error instanceof Error ? error.message : "Validation benchmark failed." });
+    self.postMessage({ ok: false, error: error instanceof Error ? error.message : "The check could not run." });
   }
 };

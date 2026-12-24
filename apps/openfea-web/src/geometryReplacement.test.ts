@@ -37,14 +37,14 @@ describe("geometryReplacementLosses", () => {
     expect(geometryReplacementLosses([], 0)).toEqual([]);
   });
 
-  test("uses thermal vocabulary for temperature boundaries", () => {
-    expect(geometryReplacementLosses([{ ...study, type: "steady_state_thermal", loads: [], materialAssignments: [], meshSettings: { preset: "medium", status: "not_started" } } as Study], 0)).toEqual(["2 temperature boundaries"]);
+  test("uses the words of a heat study", () => {
+    expect(geometryReplacementLosses([{ ...study, type: "steady_state_thermal", loads: [], materialAssignments: [], meshSettings: { preset: "medium", status: "not_started" } } as Study], 0)).toEqual(["2 temperatures"]);
   });
 
   test("adds up every study of the project, because the new geometry resets them all", () => {
     const thermal = { ...study, id: "study-2", type: "steady_state_thermal", loads: [], contacts: [{ id: "c-1", type: "tie", source: "a", target: "b", kinematics: "small_sliding", status: "ready" }] } as Study;
     expect(geometryReplacementLosses([study, thermal], 1)).toEqual([
-      "2 material assignments", "1 connection", "2 supports", "2 temperature boundaries", "1 load", "2 generated meshes", "the results of 1 study"
+      "2 material assignments", "1 connection", "2 supports", "2 temperatures", "1 load", "2 generated meshes", "the results of 1 study"
     ]);
   });
 });

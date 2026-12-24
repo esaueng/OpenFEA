@@ -6,8 +6,29 @@
   // A frozen value leaves long-lived CAE sessions running old mesh/solver
   // code even after a corrected bundle has reached production.
   const refreshVersion = String(Date.now());
+  // A page holds this lock while a reload would lose something
+  // (src/lib/updateHold.ts).
+  const holdLock = "openfea.hold-update";
+  let replacesOlderBuild = true;
+
+  async function untilNoPageHolds() {
+    const { locks } = self.navigator;
+    if (!locks) return;
+    while (!(await locks.request(holdLock, { ifAvailable: true }, (lock) => lock !== null))) {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    }
+  }
+
+  self.addEventListener("install", (event) => {
+    replacesOlderBuild = Boolean(self.registration.active);
+    // The old build keeps working until the new one is installed. A browser
+    // that gives up waiting installs it the next time the app is opened.
+    if (replacesOlderBuild) event.waitUntil(untilNoPageHolds());
+  });
 
   self.addEventListener("activate", (event) => {
+    // On a first visit the open pages already are this build.
+    if (!replacesOlderBuild) return;
     event.waitUntil(
       (async () => {
         const windowClients = await self.clients.matchAll({ type: "window", includeUncontrolled: true });

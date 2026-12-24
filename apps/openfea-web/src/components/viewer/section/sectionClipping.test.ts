@@ -54,20 +54,6 @@ describe("section clipping", () => {
     expect(block.raycast).toBe(raycast);
   });
 
-  test("a pick hits the edges of the kept half only", () => {
-    const root = new THREE.Group();
-    root.userData.openfeaSectionClippable = true;
-    root.add(new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(2, 2, 2))));
-    // Down along an edge of either half.
-    const hits = (y: number) => new THREE.Raycaster(new THREE.Vector3(1, y, 5), new THREE.Vector3(0, 0, -1), 0, 5).intersectObject(root).length > 0;
-    expect([hits(-1), hits(1)]).toEqual([true, true]);
-
-    const restore = applySectionClippingToObject(root, new THREE.Plane(new THREE.Vector3(0, -1, 0), 0));
-    expect([hits(-1), hits(1)]).toEqual([true, false]);
-    restore();
-    expect(hits(1)).toBe(true);
-  });
-
   test.each([[THREE.FrontSide, undefined], [THREE.DoubleSide, -1]] as const)("an open surface has no cut face, and is hit from inside only where that is drawn (side %i)", (side, y) => {
     // The far wall of a box without its other sides, facing away from the view.
     const wall = new THREE.Mesh(new THREE.PlaneGeometry(2, 2).rotateX(Math.PI / 2).translate(0, -1, 0), new THREE.MeshStandardMaterial({ side }));

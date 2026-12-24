@@ -10,7 +10,7 @@ import "../../styles/forms.css";
  * number box of the browser drops what is no digit without a word: "5 ms"
  * became 5 s. The arrow keys step the number as they do in a number box.
  */
-export function NumberInput({ text, onText, unit, unitSystem, integer, limits = {}, step, start, onKeyDown, ...input }: Pick<InputHTMLAttributes<HTMLInputElement>, "aria-label" | "aria-invalid" | "aria-describedby" | "placeholder" | "onBlur" | "onKeyDown"> & {
+export function NumberInput({ text, onText, unit, unitSystem, integer, limits = {}, step, start, onKeyDown, ...input }: Pick<InputHTMLAttributes<HTMLInputElement>, "aria-label" | "aria-invalid" | "aria-describedby" | "placeholder" | "name" | "onBlur" | "onKeyDown"> & {
   text: string;
   onText: (text: string) => void;
   unit?: string;
@@ -29,7 +29,8 @@ export function NumberInput({ text, onText, unit, unitSystem, integer, limits = 
         {...input}
         type="text"
         role="spinbutton"
-        inputMode={integer ? "numeric" : "decimal"}
+        // The digits of a phone have no letters for a unit.
+        inputMode={integer ? "numeric" : unit ? undefined : "decimal"}
         autoComplete="off"
         spellCheck={false}
         aria-valuemin={limits.lower?.value}

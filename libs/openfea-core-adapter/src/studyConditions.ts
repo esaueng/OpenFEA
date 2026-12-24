@@ -13,7 +13,6 @@ import {
   type SurfaceSetJson
 } from "@openfea/core";
 import type { Constraint, Diagnostic, DisplayModel, Load, Study } from "@openfea/schema";
-import { elasticSupportStiffness } from "@openfea/schema/supports";
 import { LOAD_DEFINITIONS, STUDY_TYPES, selectionRefsFor } from "@openfea/study-core";
 import { foundationModulusToSolverUnits, pressureToSolverStress, type SolverUnitSystem } from "@openfea/units";
 import { STANDARD_GRAVITY } from "./backend";
@@ -120,7 +119,7 @@ export function studyConditionsOnMesh(study: Study, displayModel: DisplayModel, 
 /** True when the load does something: it has a magnitude and, where its type needs one, a direction. */
 export function loadActs(load: Load): boolean {
   const value = load.parameters.value;
-  if (load.type === "temperature") return thermalSourceOf(load) !== undefined || value !== load.parameters.referenceTemperature;
+  if (load.type === "temperature") return thermalSourceOf(load) !== undefined || (value !== undefined && value !== load.parameters.referenceTemperature);
   if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return false;
   return load.type === "pressure" || normalize(vector3(load.parameters.direction)) !== null;
 }
@@ -158,13 +157,12 @@ function supportsOnMesh(
         break;
       case "elastic_support": {
         // Winkler foundation (plan 036 R1.5): study values are N/m^3.
-        const stiffness = elasticSupportStiffness(constraint);
         boundaryConditions.push({
           name: `elasticSupport${index}`,
           type: "elasticSupport",
           surfaceSet: surfaceSet.name,
-          normalStiffness: foundationModulusToSolverUnits(stiffness.normal, solverUnits),
-          tangentialStiffness: foundationModulusToSolverUnits(stiffness.tangential, solverUnits)
+          normalStiffness: foundationModulusToSolverUnits(requiredNumber(constraint, label, "normal stiffness", "normalStiffness"), solverUnits),
+          tangentialStiffness: foundationModulusToSolverUnits(requiredNumber(constraint, label, "tangential stiffness", "tangentialStiffness"), solverUnits)
         });
         break;
       }
@@ -312,7 +310,7 @@ function loadOnMesh(
       return { name: `bearingLoad${index}`, type: "bearingLoad", surfaceSet: surfaceSet.name, totalForce };
     }
     case "bolt_preload":
-      if (study.type !== "static_stress" && study.type !== "linear_buckling") throw new Error("Equivalent bolt preload is supported for static and buckling studies only.");
+      if (study.type !== "static_stress" && study.type !== "linear_buckling") throw new Error("A bolt preload applies to static stress and buckling studies only.");
       return {
         name: `equivalentBoltPreload${index}`,
         type: "equivalentBoltPreload",
@@ -338,7 +336,7 @@ function resolvePreloadReaction(study: Study, load: Load, surfaces: SurfaceSetRe
   const label = loadLabel(study, load);
   const opposing = load.parameters.secondarySelectionRef;
   if (typeof opposing !== "string" || !opposing || selectionRefsFor(load).includes(opposing)) {
-    throw new Error(`${label}: a bolt preload requires a different opposing face.`);
+    throw new Error(`${label}: a bolt preload needs another face to pull against.`);
   }
   return surfaces.resolve(label, "load_surface", [opposing]);
 }
@@ -445,11 +443,11 @@ function remotePointInSolverFrame(label: string, point: Vec3, displayModel: Disp
   const scale = solverUnitsOf(context.model) === "mm-N-s-MPa" ? 1000 : 1;
   if (displayModelUsesUprightSolverFrame(displayModel)) {
     const metres = displayPointToSolverFrame(point, displayModel);
-    if (!metres) throw new Error(`${label}: the model does not say where the remote point lies on the part.`);
+    if (!metres) throw new Error(`${label}: where the remote point lies on the part is not known. Upload the part again.`);
     return metres.map((value) => value * scale) as Vec3;
   }
   const frame = context.displayFrame;
-  if (!frame) throw new Error(`${label}: the mesh does not say where the remote point lies on the part. Generate the mesh again.`);
+  if (!frame) throw new Error(`${label}: the mesh does not say where the remote point lies. Generate the mesh again.`);
   return point.map((value, axis) => (value - frame.offset[axis]!) / frame.scale) as Vec3;
 }
 
@@ -460,7 +458,7 @@ function tractionWarning(label: string, load: Load): Diagnostic {
     id: PRESSURE_AS_TRACTION_DIAGNOSTIC_ID,
     severity: "warning",
     source: "solver",
-    message: `${label}: this pressure has a fixed direction${direction} that is not normal to its faces, so it was applied as a traction in that direction over the full face area. Set its direction to "Into the face" for a normal pressure.`,
+    message: `${label}: this pressure has a fixed direction${direction} that is not at right angles to its faces, so it was applied as a traction in that direction over the whole face. Set its direction to "Into the face" for an ordinary pressure.`,
     suggestedActions: []
   };
 }
@@ -492,7 +490,7 @@ function elementSetForSelection(
   const existing = elementSets.find((set) => candidateNames.has(normalizedSelectionName(set.name)));
   if (existing?.elements.length) return existing;
   if (displayModel.bodyCount !== 1) {
-    throw new Error(`${label} cannot map its body selection to volume elements in a multi-body mesh.`);
+    throw new Error(`${label}: its body is not in the mesh. Generate the mesh again.`);
   }
   const allElements = elementSets.find((set) => set.name === "allElements" || set.name === "all");
   if (allElements?.elements.length) return allElements;
@@ -527,7 +525,7 @@ function perVolumeInSolverUnits(value: number, units: unknown, perM3: string, pe
   return isPerMm3 ? value * 1e9 : value;
 }
 
-function forceDensityNewtonsPerCubicMeter(value: number, units: unknown): number {
+export function forceDensityNewtonsPerCubicMeter(value: number, units: unknown): number {
   switch (normalizedUnits(units, "n/m^3")) {
     case "kn/m^3": return value * 1_000;
     case "n/mm^3": return value * 1_000_000_000;

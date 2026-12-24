@@ -1,7 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { LoadJson, OpenFEAModelJson } from "@openfea/core";
 import {
-  combineStaticLinearTetResults,
   prepareStaticLinearTetSystem,
   solveLinearBuckling,
   solvePreparedStaticLoadCase,
@@ -151,20 +150,18 @@ describe("heated thick cylinder", () => {
   });
 });
 
-test("load cases with and without heat combine to the direct solution", () => {
+test("a factor on heat multiplies its difference from the stress-free temperature", () => {
   const model = heated(slidingBar(["leftNodes", "rightNodes"]));
   const push: LoadJson = { name: "push", type: "bodyGravity", acceleration: [2e9, 1e9, 0] };
   const prepared = prepareStaticLinearTetSystem({ ...model, loads: [heat(120), push, { ...heat(220), name: "twice" }] }, model.boundaryConditions.map(({ name }) => name));
   if (!prepared.ok) throw new Error(prepared.error.message);
-  const cases = [["heat"], ["push"], ["twice", "push"]].map((names) => {
-    const solved = solvePreparedStaticLoadCase(prepared.system, names);
+  const [scaled, byHand] = [[{ name: "heat", factor: 2 }, "push"], ["twice", "push"]].map((loads) => {
+    const solved = solvePreparedStaticLoadCase(prepared.system, loads);
     if (!solved.ok) throw new Error(solved.error.message);
     return solved.result;
   });
-  const combined = combineStaticLinearTetResults(prepared.system, [{ factor: 2, result: cases[0] }, { factor: 1, result: cases[1] }]);
-  if (!combined.ok) throw new Error(combined.error.message);
-  const largest = Math.max(...cases[2].stress.map(Math.abs));
-  combined.result.nodalStress.forEach((value, index) => expect(Math.abs(value - cases[2].nodalStress[index])).toBeLessThan(1e-8 * largest));
+  const largest = Math.max(...byHand.stress.map(Math.abs));
+  scaled.nodalStress.forEach((value, index) => expect(Math.abs(value - byHand.nodalStress[index])).toBeLessThan(1e-8 * largest));
 });
 
 test("a clamped column buckles at the temperature Euler gives", () => {

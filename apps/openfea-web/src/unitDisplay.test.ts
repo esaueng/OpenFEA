@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { ThermalResultSummary } from "@openfea/schema";
-import { KG_PER_M3_PER_LB_PER_IN3, defaultSolverMethodForStudy, displayUnitText, densityForUnits, displayModelForUnits, formatDensity, formatDisplayNumber, formatForce, formatLength, formatMass, formatMaterialStress, formatResultMetric, formatResultNumber, formatResultProvenanceLabel, solverRunnerLabelForResult, formatStress, formatUnitSystemLabel, formatVolume, loadValueForUnits, massForUnits, resultFieldForUnits, resultSummaryForUnits, resultValueForUnits, resultValueFromDisplayUnits, storedLoadValue, volumeForUnits } from "./unitDisplay";
+import { KG_PER_M3_PER_LB_PER_IN3, defaultSolverMethodForStudy, displayUnitText, densityForUnits, displayModelForUnits, formatDensity, formatDisplayNumber, formatForce, formatLength, formatMass, formatMaterialStress, formatResultMetric, formatResultNumber, formatResultProvenanceLabel, formatStress, formatUnitSystemLabel, formatVolume, loadValueForUnits, massForUnits, resultFieldForUnits, resultSummaryForUnits, resultValueForUnits, resultValueFromDisplayUnits, storedLoadValue, volumeForUnits } from "./unitDisplay";
 
 describe("unit display formatting", () => {
   test("uses one canonical solver method for each study type", () => {
@@ -158,7 +158,8 @@ describe("unit display formatting", () => {
         outputInterval: 0.01,
         frameCount: 11,
         peakDisplacementTimeSeconds: 0.08,
-        peakDisplacement: 0.184
+        peakDisplacement: 0.184,
+        peakReactionForce: 1000
       }
     }, "US");
 
@@ -169,6 +170,8 @@ describe("unit display formatting", () => {
     // transient.peakDisplacement shares maxDisplacementUnits, so it must
     // convert alongside it — a mm value labeled "in" is a silent 25x error.
     expect(summary.transient?.peakDisplacement).toBe(summary.maxDisplacement);
+    // The same holds for the largest force at the supports, twice the last one here.
+    expect(summary.transient?.peakReactionForce).toBeCloseTo(2 * summary.reactionForce, 9);
 
     const field = resultFieldForUnits({
       id: "field-displacement",
@@ -258,9 +261,6 @@ describe("unit display formatting", () => {
     expect(formatResultProvenanceLabel(undefined)).toBe("Unknown result source");
   });
 
-  test("names no runner for a result whose file does not say what computed it", () => {
-    expect(solverRunnerLabelForResult({ kind: "local_estimate", solver: "imported-project", meshSource: "unknown", resultSource: "generated", units: "mm-N-s-MPa" })).toBe("--");
-  });
 
   test("converts display model dimensions", () => {
     const displayModel = displayModelForUnits({

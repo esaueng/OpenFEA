@@ -33,7 +33,7 @@ describe("gmsh wasm module options", () => {
       const fetchMock = vi.fn(async () => { throw new TypeError("Failed to fetch"); });
       vi.stubGlobal("fetch", fetchMock);
 
-      await expect(loadOptions()).rejects.toThrow(/gmsh meshing manifest \(\/assets\/gmsh-wasm\.json\): Failed to fetch/);
+      await expect(loadOptions()).rejects.toThrow(/could not be loaded \(\/assets\/gmsh-wasm\.json\): Failed to fetch/);
     });
 
     test("reports a missing manifest with its HTTP status", async () => {
@@ -45,7 +45,7 @@ describe("gmsh wasm module options", () => {
     test("rejects an HTML fallback page served in place of the manifest", async () => {
       vi.stubGlobal("fetch", vi.fn(async () => new Response("<!doctype html>", { headers: { "content-type": "text/html" } })));
 
-      await expect(loadOptions()).rejects.toThrow(/was not served as JSON/);
+      await expect(loadOptions()).rejects.toThrow(/is not JSON/);
     });
 
     test("retries the manifest after a transient failure", async () => {

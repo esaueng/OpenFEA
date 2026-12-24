@@ -5,7 +5,7 @@ import { BROWSER_SOLVE_LIMITS, solveStudyModelWithCorePipeline } from "@openfea/
 import { buildOpenFeaCoreModelForStudy } from "@openfea/core-adapter";
 import { trySolveOpenFeaCoreStudy } from "@openfea/core-adapter/solve";
 
-// Local (in-browser) solve of the steel cantilever demo: 180 x 24 x 24 mm, 500 N tip
+// Solved in this browser solve of the steel cantilever demo: 180 x 24 x 24 mm, 500 N tip
 // load, clamped at x = 0. Compared against Timoshenko beam theory.
 const FORCE_N = 500;
 const YOUNG = 200e9;

@@ -10,18 +10,11 @@ import { CONSTRAINT_DEFINITIONS, selectionRefsFor } from "@openfea/study-core";
  * two never describe the same support differently.
  */
 
-/** Shown wherever a symmetry or per-component support is offered or listed. */
-export const SUPPORT_COMPONENT_DEVELOPMENT_NOTE =
-  "Symmetry and partly fixed supports are new: they match hand calculations, but no automated browser test covers them yet.";
-
 export const SYMMETRY_SUPPORT_TOLERANCE_NOTE =
-  `The face must be flat, with its normal within ${SUPPORT_GEOMETRY_POLICY.symmetryAxisToleranceDegrees}° of the global X, Y or Z axis.`;
+  `The face must be flat and point along the global X, Y or Z axis, within ${SUPPORT_GEOMETRY_POLICY.symmetryAxisToleranceDegrees}°.`;
 
 export const SYMMETRY_MODAL_NOTE =
-  "In a modal study a symmetry plane keeps only the modes that are symmetric about it.";
-
-export const ELASTIC_SUPPORT_DEVELOPMENT_NOTE =
-  "Elastic supports are new: they match hand calculations, but no automated browser test covers them yet.";
+  "In a vibration study a symmetry plane keeps only the shapes that are symmetric about it.";
 
 /** True when a fixed support holds fewer than all three components. */
 export function isPartialFixedSupport(support: Pick<Constraint, "type" | "parameters">): boolean {
@@ -40,7 +33,7 @@ export function fixedSupportParameters(parameters: Record<string, unknown>, comp
   return ordered.length < SUPPORT_COMPONENTS.length ? { ...rest, components: ordered } : rest;
 }
 
-export type SymmetryFaceCheck =
+type SymmetryFaceCheck =
   | { ok: true; component: SupportComponent }
   | { ok: false; message: string };
 
@@ -54,12 +47,12 @@ export function symmetryCheckForDisplayFace(face: Pick<DisplayFace, "label" | "n
     return { ok: false, message: `${face.label} is curved. ${SYMMETRY_SUPPORT_TOLERANCE_NOTE}` };
   }
   const alignment = nearestGlobalAxis(face.normal);
-  if (!alignment) return { ok: false, message: `${face.label} has no usable normal for a symmetry support.` };
+  if (!alignment) return { ok: false, message: `${face.label} has no single direction, which a symmetry support needs.` };
   const tolerance = SUPPORT_GEOMETRY_POLICY.symmetryAxisToleranceDegrees;
   if (alignment.deviationDegrees > tolerance) {
     return {
       ok: false,
-      message: `${face.label} is ${formatDegrees(alignment.deviationDegrees)}° from the ${alignment.component.toUpperCase()} axis. A symmetry/roller face must be within ${tolerance}° of a global axis; use a fixed support with chosen components instead.`
+      message: `${face.label} is ${formatDegrees(alignment.deviationDegrees)}° from the ${alignment.component.toUpperCase()} axis. A face of a symmetry support must be within ${tolerance}° of a global axis; use a fixed support with chosen components instead.`
     };
   }
   return { ok: true, component: alignment.component };
@@ -72,7 +65,7 @@ export function symmetryCheckForFaces(faces: ReadonlyArray<Pick<DisplayFace, "la
     const check = symmetryCheckForDisplayFace(face);
     if (!check.ok) return check;
     if (component && check.component !== component) {
-      return { ok: false, message: "The selected faces are normal to different axes. Add one symmetry support per axis." };
+      return { ok: false, message: "The faces point along different axes. Add one symmetry support for each axis." };
     }
     component = check.component;
   }
@@ -88,11 +81,6 @@ export function displayFacesForEntry(study: Pick<Study, "namedSelections">, disp
   });
   // Selections can overlap; the solver still loads each face once.
   return [...new Set(faceIds)].flatMap((id) => displayModel.faces.filter((face) => face.id === id));
-}
-
-/** The faces an entry would act on with `face` as its first one, beside its additional selections. */
-export function displayFacesWithFirst(study: Pick<Study, "namedSelections">, displayModel: Pick<DisplayModel, "faces">, face: DisplayFace, selectionRefs: string[] = []): DisplayFace[] {
-  return [face, ...displayFacesForEntry(study, displayModel, { selectionRef: "", selectionRefs }).filter(({ id }) => id !== face.id)];
 }
 
 /**

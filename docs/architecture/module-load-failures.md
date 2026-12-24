@@ -43,7 +43,7 @@ The rate depends on the load. With the old build, Chrome cancelled requests in 2
 
 ## What a user loses without a retry
 
-- A lazy chunk: `React.lazy` keeps the rejection, so `AppErrorBoundary` replaces the app until the page is reloaded.
+- A lazy chunk: `React.lazy` keeps the rejection, so `AppErrorBoundary` replaces the app until the page is reloaded. The tables under the part and two dialogs are different: `components/LazyPart.tsx` puts a message with **Try again** in their place, also when the retry below fails.
 - A file of the entry script: the page stays blank. `AppErrorBoundary` is itself in those files.
 
 ## What the app does

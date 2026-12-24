@@ -68,7 +68,7 @@ describe("solve-time estimate", () => {
   });
 
   test.each([
-    ["thermal", { analysis: "thermal" }, "Thermal runs have not been timed"],
+    ["thermal", { analysis: "thermal" }, "Heat runs have not been timed"],
     ["an unknown shape", { part: null }, "The size of the part is unknown"],
     ["a frequency range", { analysis: "modal" }, "depends on the frequency range"],
     ["a model near the memory limit", { nodes: 110_000 }, "may need more memory than the browser has"]
@@ -146,7 +146,7 @@ describe("study-level estimate", () => {
     ["modal_analysis", "modal", []],
     ["linear_buckling", "modal", []],
     ["dynamic_structural", "dynamic", []],
-    ["harmonic_response", "modal", ["The number of modes depends on the frequency range."]]
+    ["harmonic_response", "modal", ["The number of shapes depends on the frequency range."]]
   ] as const)("maps %s to the cost of a %s run", (type, analysis, uncertainties) => {
     const result = solveTimeEstimateForStudy(meshedStudy(type, 30_000, 2), { dimensions: BLOCK_DIMENSIONS })!;
     expect(result.analysis).toBe(analysis);

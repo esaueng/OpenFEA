@@ -1,29 +1,33 @@
-import type { Load, ResultRenderBounds, RunTimingEstimate, Study } from "@openfea/schema";
-import { LOAD_DEFINITIONS, selectionRefsFor } from "@openfea/study-core";
-import type { WorkspaceLogEntry } from "../components/BottomPanel";
-import { workingSelectionFaceIds, type WorkingFaceSelection } from "../components/viewer/selection";
+import { isModeShapeResultSummary } from "@openfea/schema";
+import type { DisplayModel, ResultRenderBounds, RunTimingEstimate, Study } from "@openfea/schema";
+import { loadColumns, type ConnectionType } from "@openfea/study-core";
+import type { WorkspaceLogEntry } from "../runLog";
+import type { WorkingFaceSelection } from "../components/viewer/selection";
 import type { CloudBackupPreference } from "../cloudBackup";
 import { EMPTY_CONNECTION_PAIR, type ConnectionPair } from "../connections";
 import type { SampleAnalysisType, SampleModelId } from "../lib/api";
 import type { WasmMeshPhaseProgress } from "../lib/wasmMeshing";
-import type { LoadDirectionChoice, LoadType, PayloadLoadMetadata } from "../loadPreview";
 import type { ModelBody } from "../modelBodies";
+import type { MovementNote, SetupFindings } from "../setupFindings";
 import type { RotationAxis } from "../modelOrientation";
-import { faceSelectionLookup, selectionFaceIds } from "../namedSelections";
 import type { SelectedResultExportFormat } from "../report/selectedResultExport";
 import type { ResultColorScaleSettings } from "../resultColorScale";
 import type { DeformationScaleMode } from "../resultDeformation";
-import { compatibleResultModeForSummary, openingResultFrameIndex } from "../resultFields";
+import { openingResultFrameIndex } from "../resultFields";
+import { compatibleResultModeForSummary } from "../resultModes";
 import type { PreparedPlaybackFrameCache } from "../resultPlaybackCache";
 import { availableStressComponents, resultProbeTopologySignature, type ResultProbePin } from "../resultSelection";
-import { DEFAULT_SECTION_PLANE, type PayloadObjectSelection, type PrintLayerOrientation, type ProjectionMode, type ResultMode, type SectionPlaneState, type StressComponent, type ThemeMode, type ViewMode } from "../workspaceViewTypes";
+import { DEFAULT_SECTION_PLANE, type FaceCardPlace, type PayloadObjectSelection, type PrintLayerOrientation, type ProjectionMode, type ResultMark, type ResultMode, type SectionPlaneState, type StressComponent, type ThemeMode, type ViewMode } from "../workspaceViewTypes";
 import { activeStudy, EMPTY_DOCUMENT, studyById, type DocumentState } from "./projectDocument";
-import type { NewEntry } from "./openEdits";
-import type { EntryKind } from "./outline";
-import { resultSessionReducer, type ResultSession, type ResultSessions } from "./resultSession";
+import type { OpenPointId } from "./answer";
+import type { AnswerRule } from "./answerRule";
+import type { ComparisonState } from "./comparison";
+import { entryOf, kindOfType, STEP_OF, type EntryRef, type EntryType } from "./entryCommands";
+import { goalOf } from "./goals";
+import { firstModeIndex, resultSessionReducer, type ResultSession, type ResultSessions } from "./resultSession";
 import { runInputsSignature } from "./runInputs";
 import { shownStep, type StepId } from "./steps";
-import { createStore, type Store } from "./store";
+import { createStore, shallowEqual, type Store } from "./store";
 
 export const WORKSPACE_LOG_LIMIT = 100;
 
@@ -32,42 +36,56 @@ export interface NavigationState {
   homeRequested: boolean;
   activeStep: StepId;
   /** The support or load whose editor is open in the active step. */
-  openEntry: { kind: EntryKind; id: string } | null;
+  openEntry: EntryRef | null;
 }
 
 export interface SelectionState extends WorkingFaceSelection {
   loadPoint: [number, number, number] | null;
+  /** The body that was hit, which a payload mass can stand for. */
   payloadObject: PayloadObjectSelection | null;
+  /** Where the card of the picked faces is open. Every other change of the selection or of the project closes it. */
+  card: FaceCardPlace | null;
 }
 
 export interface DraftState {
-  loadType: LoadType;
-  loadValue: number;
-  loadDirection: LoadDirectionChoice;
-  /** The load set up here was added, so these settings belong to the study and are no unfinished work. */
-  loadAdded: boolean;
-  /** Prescribed temperature in °C. */
-  supportTemperature: number;
-  payloadPreview: { value: number; metadata: PayloadLoadMetadata } | null;
+  /** The support or load that the next picked face is offered first. */
+  nextType: EntryType | null;
+  /** Where the cursor is wanted, until the field there has it: at the arrow of the open entry, or in its form. */
+  cursor: "box" | "form" | null;
+  /** The face that was chosen for a finer mesh, until it has its size. */
+  finerFaceId: string | null;
+  /** The open entry, when it was made by opening it. Escape in its empty size takes it back. */
+  madeEntryId: string | null;
+  /** Whether the movement that is asked for next takes the place of the strain. */
+  judgesByMovement: boolean;
   /** The two sides of the connection being set up. */
   connectionPair: ConnectionPair;
-  /** The load being edited, drawn in place of its stored copy. */
-  loadEdit: Load | null;
+  connectionType: ConnectionType;
   /** null hides the orientation while a material is edited; undefined shows the assigned one. */
   printLayerOrientation: PrintLayerOrientation | null | undefined;
   sampleModel: SampleModelId;
   sampleAnalysisType: SampleAnalysisType;
 }
 
+/** The part without a result: as it is, or cut into its elements. */
+export type PlainView = Exclude<ViewMode, "results">;
+
 export interface ViewerState {
-  viewMode: ViewMode;
-  /** Overrides `viewMode` while report figures are captured. */
+  /** What the user looks at instead of the result, by study id. Without a choice a study shows its result. */
+  plainViews: Readonly<Record<string, PlainView>>;
+  /** The load case whose loads the part shows without a result; null for the one of the result. */
+  shownCaseId: string | null;
+  /** Overrides what is shown while report figures are captured. */
   captureViewMode: ViewMode | null;
   projectionMode: ProjectionMode;
   resultMode: ResultMode;
   modeIndex: number;
+  /** The result is new, and the view still has to turn to what decides its goal. */
+  opensOnGoal: boolean;
   stressComponent: StressComponent;
   colorScaleSettings: ResultColorScaleSettings;
+  /** Von Mises stress is colored up to what the material can take, for every run and load case. */
+  scaleToLimit: boolean;
   showDeformed: boolean;
   showDimensions: boolean;
   sectionPlane: SectionPlaneState;
@@ -81,7 +99,10 @@ export interface ViewerState {
   renderBounds: ResultRenderBounds | null;
   probes: readonly ResultProbePin[];
   probeLimitReached: boolean;
-  showWorstMeshElements: boolean;
+  /** The line of the mesh check while it is dragged, before the study has it. */
+  judgeLine: { place: OpenPointId; mm: number } | null;
+  /** Elements drawn over the mesh, and what they were chosen by. */
+  markedElements: { by: string; indices: readonly number[] } | null;
   modelBodies: ModelBody[];
   highlightedBodyId: string | null;
 }
@@ -107,6 +128,16 @@ export interface StudyFailure {
   message: string;
   /** The section where it can be put right. */
   step?: StepId;
+  /** The run stopped because something was free to move. */
+  isFreeToMove?: boolean;
+}
+
+/** What the faces of the part say about the setup of the open study. */
+export interface SetupState {
+  isChecking: boolean;
+  findings: SetupFindings | null;
+  /** How the part can move in each study that was open, for as long as neither changes. */
+  known: ReadonlyArray<{ study: Study; displayModel: DisplayModel; movement: MovementNote | null }>;
 }
 
 export interface RunState {
@@ -117,20 +148,21 @@ export interface RunState {
   phase: string;
   timing: RunTimingEstimate | null;
   failure: StudyFailure | null;
-  /** What was still being set up when the active run started, so it is not solved. */
-  leftOut: NewEntry | null;
+  /** The study whose run was stopped, until it is changed or run again. */
+  stoppedStudyId: string | null;
 }
 
 export interface MeshState {
   active: { studyId: string; progress: WasmMeshPhaseProgress } | null;
   failure: StudyFailure | null;
-  convergence: { studyId: string; progress: string } | null;
+  convergence: { studyId: string; caseId: string; progress: string } | null;
 }
 
 export interface ExportState {
-  /** Counts viewers that became able to render a figure. */
   /** Report figures are being captured through the viewer. */
   capturing: boolean;
+  /** What those figures mark on the part. */
+  marks: readonly ResultMark[];
   report: { busy: boolean; error: string | null };
   png: { busy: boolean; error: string | null };
   html: { busy: boolean; error: string | null };
@@ -140,22 +172,30 @@ export interface ExportState {
 export interface MessageState {
   status: string;
   logs: WorkspaceLogEntry[];
+  /** The last message that says what nothing else shows, such as why something was refused. A phone, which has no status line, shows it for a while. */
+  news: WorkspaceLogEntry | null;
 }
 
 export interface NoticeState {
   importError: string | null;
-  /** A consequence of opening a file that needs an action, such as a mesh that was not restored. */
-  openNote: string | null;
   /** Why the last project picked on the start screen did not open. */
   startError: string | null;
-  /** A run that finished while a form was in use, until its results are opened. */
+  /** Why the picked load case is not shown, or the check with finer meshes did not finish. */
+  failed: { title: string; message: string } | null;
+  /** A run that finished while the user was typing, until its results are opened. */
   readyRunId: string | null;
   dismissedKey: string | null;
 }
 
 export interface ImportState {
   active: { id: number; filename: string } | null;
+  /** The file that is being read on the start page: a part for a new project, or a project. */
+  startingFrom: { kind: "part" | "project"; name: string } | null;
   repairing: boolean;
+  /** Whether a part that was just read has its real size. Asked until it is answered or something is set up. */
+  sizeQuestion: "asked" | "wrong" | null;
+  /** The question draws the dimensions, until they are switched off. */
+  drawsSize: boolean;
   /** A change that waits for confirmation because work would be lost. */
   pendingReplacement: PendingReplacement | null;
 }
@@ -186,6 +226,18 @@ export interface StorageState {
   saveFailed: boolean;
 }
 
+/** `load_steps` is the second table of an analysis; where it is the only one, `analysis` shows it. */
+export type SheetTab = "comparison" | "analysis" | "load_steps" | "loads_and_cases" | "mesh_check" | "runs" | "element_shapes" | "log";
+
+/** The sheet with the tables under the part. Kept while the page is open, never in the file. */
+export interface SheetState {
+  tab: SheetTab | null;
+  /** Null until it is dragged. */
+  height: number | null;
+  /** Whether a person has opened, closed or resized a table. From then on none opens by itself. */
+  isChosen: boolean;
+}
+
 export interface PreferenceState {
   themeMode: ThemeMode;
   singleKeyShortcuts: boolean;
@@ -203,21 +255,27 @@ export interface WorkspaceState {
   results: ResultSessions;
   playback: PlaybackState;
   run: RunState;
+  /** Judges every analysis but the plain static one; null until it is loaded. */
+  answerRule: { judge: AnswerRule | null; failed: boolean };
+  /** Rises when the copies that a run leaves are written, for what reads them. */
+  copiesWritten: number;
   mesh: MeshState;
+  setup: SetupState;
   exports: ExportState;
   imports: ImportState;
   messages: MessageState;
   notices: NoticeState;
   storage: StorageState;
   preferences: PreferenceState;
-  /** What is open over the workspace. One value, so two can never be open together. */
+  sheet: SheetState;
+  /** Two runs or load cases side by side, in the place of the result. */
+  comparison: ComparisonState | null;
+  /** What is open over the workspace. One value, so two can never be open together. The outline is one on a phone only, where it takes the place of the panel. */
   popover: "project" | "outline" | "commands" | "newStudy" | "shortcuts" | "storage" | "gallery" | null;
 }
 
-/** What the form for a new load starts with. */
-export const NEW_LOAD: Pick<DraftState, "loadType" | "loadValue" | "loadDirection" | "loadAdded"> = { loadType: "force", loadValue: 500, loadDirection: "-Z", loadAdded: false };
-export const EMPTY_SELECTION: SelectionState = { primaryFaceId: null, extraRefs: [], namedSelectionId: null, loadPoint: null, payloadObject: null };
-export const IDLE_RUN: RunState = { active: null, progress: 0, phase: "", timing: null, failure: null, leftOut: null };
+export const EMPTY_SELECTION: SelectionState = { primaryFaceId: null, extraRefs: [], namedSelectionId: null, loadPoint: null, payloadObject: null, card: null };
+export const IDLE_RUN: RunState = { active: null, progress: 0, phase: "", timing: null, failure: null, stoppedStudyId: null };
 export const IDLE_MESH: MeshState = { active: null, failure: null, convergence: null };
 
 export type WorkspaceSeed = { [Slice in keyof WorkspaceState]?: Partial<WorkspaceState[Slice]> | null };
@@ -229,23 +287,28 @@ export function initialWorkspaceState(seed: WorkspaceSeed = {}): WorkspaceState 
     navigation: slice({ homeRequested: true, activeStep: "model", openEntry: null }, seed.navigation),
     selection: slice(EMPTY_SELECTION, seed.selection),
     drafts: slice({
-      ...NEW_LOAD,
-      supportTemperature: 20,
-      payloadPreview: null,
+      nextType: null,
+      cursor: null,
+      finerFaceId: null,
+      madeEntryId: null,
+      judgesByMovement: false,
       connectionPair: EMPTY_CONNECTION_PAIR,
-      loadEdit: null,
+      connectionType: "tie",
       printLayerOrientation: undefined,
       sampleModel: "bracket",
       sampleAnalysisType: "static_stress"
     }, seed.drafts),
     viewer: slice({
-      viewMode: "model",
+      plainViews: {},
+      shownCaseId: null,
       captureViewMode: null,
       projectionMode: "perspective",
       resultMode: "stress",
       modeIndex: 1,
+      opensOnGoal: false,
       stressComponent: "von_mises",
       colorScaleSettings: {},
+      scaleToLimit: false,
       showDeformed: false,
       showDimensions: false,
       sectionPlane: { ...DEFAULT_SECTION_PLANE },
@@ -258,26 +321,33 @@ export function initialWorkspaceState(seed: WorkspaceSeed = {}): WorkspaceState 
       renderBounds: null,
       probes: [],
       probeLimitReached: false,
-      showWorstMeshElements: false,
+      judgeLine: null,
+      markedElements: null,
       modelBodies: [],
       highlightedBodyId: null
     }, seed.viewer),
     results: (seed.results as ResultSessions | undefined) ?? {},
     playback: slice({ frameIndex: 0, framePosition: 0, ordinalPosition: 0, playing: false, fps: 12, reverseLoop: false, cache: { status: "idle" } }, seed.playback),
     run: slice(IDLE_RUN, seed.run),
+    answerRule: slice({ judge: null, failed: false }, seed.answerRule),
     mesh: slice(IDLE_MESH, seed.mesh),
+    setup: slice({ isChecking: false, findings: null, known: [] }, seed.setup),
     exports: slice({
       capturing: false,
+      marks: [],
       report: { busy: false, error: null },
       png: { busy: false, error: null },
       html: { busy: false, error: null },
       data: { busy: null, error: null }
     }, seed.exports),
-    imports: slice({ active: null, repairing: false, pendingReplacement: null }, seed.imports),
-    messages: slice({ status: "Ready", logs: [{ message: "Ready | Local Mode", at: Date.now() }] }, seed.messages),
-    notices: slice({ importError: null, openNote: null, startError: null, readyRunId: null, dismissedKey: null }, seed.notices),
+    imports: slice({ active: null, startingFrom: null, repairing: false, sizeQuestion: null, drawsSize: true, pendingReplacement: null }, seed.imports),
+    messages: slice({ status: "Ready", logs: [{ message: "Ready", at: Date.now() }], news: null }, seed.messages),
+    notices: slice({ importError: null, failed: null, startError: null, readyRunId: null, dismissedKey: null }, seed.notices),
     storage: slice({ preference: null, recoveryNeeded: false, backupBusy: false, saveFailed: false }, seed.storage),
     preferences: slice({ themeMode: "dark", singleKeyShortcuts: true, outlineDocked: true }, seed.preferences),
+    sheet: slice({ tab: null, height: null, isChosen: false }, seed.sheet),
+    copiesWritten: 0,
+    comparison: null,
     popover: null
   };
 }
@@ -305,6 +375,10 @@ export function sessionOf(state: WorkspaceState): ResultSession | null {
   return studyId ? state.results[studyId] ?? null : null;
 }
 
+export function dimensionsShown({ viewer, imports }: WorkspaceState): boolean {
+  return viewer.showDimensions || (imports.sizeQuestion !== null && imports.drawsSize);
+}
+
 export function isSolverRunning(state: WorkspaceState): boolean {
   return state.run.active !== null;
 }
@@ -316,6 +390,7 @@ export function settleWorkspace(previous: WorkspaceState, next: WorkspaceState):
     state = settleResultCurrency(state);
   }
   state = settleFailures(previous, state);
+  if (state.imports.sizeQuestion && isSetUp(state)) state = patchSlice(state, "imports", { sizeQuestion: null });
   const study = studyOf(state);
   const previousStudy = studyOf(previous);
   const switchedStudy = study?.id !== previousStudy?.id;
@@ -323,19 +398,57 @@ export function settleWorkspace(previous: WorkspaceState, next: WorkspaceState):
   if (study) state = settleStep(state, study);
   if (state.drafts.connectionPair !== EMPTY_CONNECTION_PAIR) state = settleConnectionPair(state, study, previousStudy);
   if (switchedStudy || sessionOf(state)?.data !== sessionOf(previous)?.data) state = settleOpeningFrame(settleResultView(state));
+  if (switchedStudy || state.document.project?.id !== previous.document.project?.id || sessionOf(state)?.runId !== sessionOf(previous)?.runId || sessionOf(state)?.outdatedBy !== sessionOf(previous)?.outdatedBy) state = settleExportErrors(state);
+  // The elements are known by their place in the mesh.
+  if (state.viewer.markedElements && study?.meshSettings.summary !== previousStudy?.meshSettings.summary) state = { ...state, viewer: { ...state.viewer, markedElements: null } };
+  if (state.viewer.shownCaseId !== null && study !== previousStudy) state = settleShownCase(state, study);
   if (state.navigation.openEntry) state = settleOpenEntry(state, study);
-  if (state.selection !== EMPTY_SELECTION) state = settleSelection(previous, state, study, previousStudy);
-  if (state.navigation.activeStep !== "loads" && state.drafts.loadEdit) state = { ...state, drafts: { ...state.drafts, loadEdit: null } };
-  if (state.drafts.loadAdded) state = settleAddedLoad(previous, state, switchedStudy);
+  state = settleCard(previous, state, study, previousStudy);
+  state = settleEntryDrafts(state, switchedStudy);
   if (state.viewer.probes.length && probeTopology(state) !== probeTopology(previous)) {
     state = { ...state, viewer: { ...state.viewer, probes: [], probeLimitReached: false } };
   }
   if (state.navigation.activeStep === "results" && state.notices.readyRunId) state = { ...state, notices: { ...state.notices, readyRunId: null } };
-  if (state.navigation.activeStep !== "results" && state.playback.playing) state = { ...state, playback: { ...state.playback, playing: false } };
-  return state;
+  if (state.document.project !== previous.document.project || state.results !== previous.results) state = settleCaseNames(state);
+  if (state.navigation.activeStep !== previous.navigation.activeStep && previous.playback.playing && state.playback.playing) state = { ...state, playback: { ...state.playback, playing: false } };
+  return previous.comparison && state.comparison ? settleComparison(previous, state) : state;
 }
 
-/** Why a run or mesh failed is about the study as it was. An edit may have put it right. */
+/** A comparison ends with what it is about, and when the user goes on with the study. */
+function settleComparison(previous: WorkspaceState, state: WorkspaceState): WorkspaceState {
+  const { left, right } = state.comparison!;
+  const isThere = ({ studyId, runId }: typeof left) => Boolean(studyById(state.document.project, studyId)) && (state.results[studyId]?.runId === runId || state.document.project?.runHistory?.some((record) => record.runId === runId));
+  const isBusy = ({ run, mesh }: WorkspaceState) => Boolean(run.active || mesh.active || mesh.convergence);
+  const [study, before] = [studyOf(state), studyOf(previous)];
+  const note = !isThere(left) || !isThere(right)
+    ? "The comparison is closed: one of its runs is no longer in the project."
+    : isBusy(state) && !isBusy(previous) ? "The comparison is closed: a calculation started."
+    // The message says what was edited, or undone.
+    : study && study.id === before?.id && isSetupChanged(before, study) ? `${state.messages === previous.messages ? "The setup changed." : state.messages.status} The comparison is closed.`
+    : state.navigation !== previous.navigation || state.document.activeStudyId !== previous.document.activeStudyId || state.exports.capturing ? "The comparison is closed."
+    : null;
+  return note ? withMessage(withoutComparison(state), note) : state;
+}
+
+/** Whether anything but its name differs in a study. */
+function isSetupChanged(before: Study, after: Study): boolean {
+  const setupOf = ({ name: _name, runs: _runs, validation: _validation, ...setup }: Study) => setup;
+  return !shallowEqual(setupOf(before), setupOf(after));
+}
+
+/** Back to the result as it was shown before. */
+export function withoutComparison(state: WorkspaceState): WorkspaceState {
+  if (!state.comparison) return state;
+  const { tab, ...drawn } = state.comparison.before;
+  return patchSlice(patchSlice({ ...state, comparison: null }, "viewer", drawn), "sheet", { tab });
+}
+
+/** Whoever goes on with a part takes its size for right. */
+function isSetUp({ document: { project } }: WorkspaceState): boolean {
+  return !project || project.studies.some(({ materialAssignments, constraints, loads }) => materialAssignments.length || constraints.length || loads.length);
+}
+
+/** Why a run or mesh failed is about the study as it was. An edit may have put it right. A stopped run is over with the edit too. */
 function settleFailures(previous: WorkspaceState, state: WorkspaceState): WorkspaceState {
   const [before, now] = [previous.document.project, state.document.project];
   if (before === now) return state;
@@ -343,9 +456,15 @@ function settleFailures(previous: WorkspaceState, state: WorkspaceState): Worksp
     const { failure } = is;
     return failure && failure === was.failure && studyById(before, failure.studyId) !== studyById(now, failure.studyId) ? { ...is, failure: null } : is;
   };
-  const [run, mesh] = [settled(previous.run, state.run), settled(previous.mesh, state.mesh)];
+  const mesh = settled(previous.mesh, state.mesh);
+  const { stoppedStudyId } = state.run;
+  const settledRun = settled(previous.run, state.run);
+  const run = stoppedStudyId && studyById(before, stoppedStudyId) !== studyById(now, stoppedStudyId) ? { ...settledRun, stoppedStudyId: null } : settledRun;
   return run === state.run && mesh === state.mesh ? state : { ...state, run, mesh };
 }
+
+/** Why results are outdated once their study has a new mesh: the edit before it, where there was one. */
+export const reasonAfterMeshing = ({ results }: WorkspaceState, studyId: string) => results[studyId]?.outdatedBy ?? "The part has a new mesh.";
 
 /**
  * Results stay as they are when the project changes; they are only marked
@@ -367,16 +486,22 @@ function settleResultCurrency(state: WorkspaceState): WorkspaceState {
   return { ...state, results, messages: { ...state.messages, logs } };
 }
 
-/**
- * After a load was added the form keeps its settings for one more like it. Once
- * the form is left it starts anew, or the next load would take a type and value
- * that nobody chose for it.
- */
-function settleAddedLoad(previous: WorkspaceState, state: WorkspaceState, switchedStudy: boolean): WorkspaceState {
-  const [was, is] = [previous.drafts, state.drafts];
-  if (switchedStudy || state.navigation.activeStep !== "loads") return { ...state, drafts: { ...is, ...NEW_LOAD } };
-  const changed = is.loadType !== was.loadType || is.loadValue !== was.loadValue || is.loadDirection !== was.loadDirection;
-  return changed ? { ...state, drafts: { ...is, loadAdded: false } } : state;
+/** A load case keeps its results under another name, and everything reads the name there. */
+function settleCaseNames(state: WorkspaceState): WorkspaceState {
+  const results = resultSessionReducer(state.results, { type: "casesNamed", studies: state.document.project?.studies ?? [] });
+  return results === state.results ? state : { ...state, results };
+}
+
+/** What is asked for next ends with its section, and a cursor with its form. */
+function settleEntryDrafts(state: WorkspaceState, switchedStudy: boolean): WorkspaceState {
+  const { navigation: { activeStep, openEntry }, drafts } = state;
+  const nextType = switchedStudy || (drafts.nextType && STEP_OF[kindOfType(drafts.nextType)] !== activeStep) ? null : drafts.nextType;
+  const cursor = openEntry ? drafts.cursor : null;
+  const finerFaceId = activeStep === "mesh" && !state.mesh.active && !state.mesh.convergence && state.selection.primaryFaceId === drafts.finerFaceId ? drafts.finerFaceId : null;
+  const madeEntryId = openEntry?.id === drafts.madeEntryId ? drafts.madeEntryId : null;
+  const judgesByMovement = drafts.judgesByMovement && activeStep === "goal" && !switchedStudy && goalOf(studyOf(state)!).maxPlasticStrain !== undefined;
+  if (nextType === drafts.nextType && cursor === drafts.cursor && finerFaceId === drafts.finerFaceId && madeEntryId === drafts.madeEntryId && judgesByMovement === drafts.judgesByMovement) return state;
+  return { ...state, drafts: { ...drafts, nextType, cursor, finerFaceId, madeEntryId, judgesByMovement } };
 }
 
 /** Not every study has loads, and only an assembly has connections. */
@@ -400,17 +525,22 @@ function settleStudySwitch(state: WorkspaceState): WorkspaceState {
     // A copied study has entries with the same ids.
     navigation: { ...state.navigation, openEntry: null },
     selection: EMPTY_SELECTION,
-    viewer: { ...state.viewer, showWorstMeshElements: false, highlightedBodyId: null, captureViewMode: null },
+    viewer: { ...state.viewer, shownCaseId: null, judgeLine: null, markedElements: null, highlightedBodyId: null, captureViewMode: null, opensOnGoal: false, modeIndex: firstModeIndex(sessionOf(state)?.data) },
     playback: { ...state.playback, frameIndex: 0, framePosition: 0, ordinalPosition: 0, playing: false }
   };
+}
+
+/** A load case that is gone no longer takes the place of the result. */
+function settleShownCase(state: WorkspaceState, study: Study | null): WorkspaceState {
+  if (study && loadColumns(study).some(({ id }) => id === state.viewer.shownCaseId)) return state;
+  const { [state.document.activeStudyId ?? ""]: _plain, ...plainViews } = state.viewer.plainViews;
+  return { ...state, viewer: { ...state.viewer, shownCaseId: null, plainViews } };
 }
 
 /** An editor cannot outlive its entry, or its step. */
 function settleOpenEntry(state: WorkspaceState, study: Study | null): WorkspaceState {
   const { activeStep, openEntry } = state.navigation;
-  const entries: ReadonlyArray<{ id: string }> = (activeStep === "supports" ? study?.constraints : activeStep === "loads" ? study?.loads : undefined) ?? [];
-  const kind = activeStep === "supports" ? "support" : "load";
-  if (openEntry?.kind === kind && entries.some((entry) => entry.id === openEntry.id)) return state;
+  if (openEntry && study && STEP_OF[openEntry.kind] === activeStep && entryOf(study, openEntry)) return state;
   return { ...state, navigation: { ...state.navigation, openEntry: null } };
 }
 
@@ -431,30 +561,27 @@ function settleResultView(state: WorkspaceState): WorkspaceState {
   const resultMode = compatibleResultModeForSummary(data?.summary, state.viewer.resultMode);
   const components = data ? availableStressComponents(data.fields) : [];
   const stressComponent = components.length && !components.includes(state.viewer.stressComponent) ? "von_mises" : state.viewer.stressComponent;
-  if (resultMode === state.viewer.resultMode && stressComponent === state.viewer.stressComponent) return state;
-  return { ...state, viewer: { ...state.viewer, resultMode, stressComponent } };
+  const hasShape = !data || !isModeShapeResultSummary(data.summary) || data.summary.modes.some((mode) => mode.modeIndex === state.viewer.modeIndex);
+  const modeIndex = hasShape ? state.viewer.modeIndex : firstModeIndex(data);
+  if (resultMode === state.viewer.resultMode && stressComponent === state.viewer.stressComponent && hasShape) return state;
+  return { ...state, viewer: { ...state.viewer, resultMode, stressComponent, modeIndex } };
 }
 
-function settleSelection(previous: WorkspaceState, state: WorkspaceState, study: Study | null, previousStudy: Study | null): WorkspaceState {
-  let { selection } = state;
+/** Why a file could not be made is about the result it was asked of. */
+function settleExportErrors(state: WorkspaceState): WorkspaceState {
+  const { report, png, html, data } = state.exports;
+  if ([report, png, html, data].every(({ error }) => error === null)) return state;
+  return patchSlice(state, "exports", { report: { ...report, error: null }, png: { ...png, error: null }, html: { ...html, error: null }, data: { ...data, error: null } });
+}
+
+/** The card stays until something is added on its faces, or its face or the result under it is gone. */
+function settleCard(previous: WorkspaceState, state: WorkspaceState, study: Study | null, previousStudy: Study | null): WorkspaceState {
+  const { card, primaryFaceId } = state.selection;
+  if (!card) return state;
   const entryCount = (item: Study | null) => (item?.constraints.length ?? 0) + (item?.loads.length ?? 0);
-  const { activeStep } = state.navigation;
-  // A bearing load acts on its hole as a whole. Half of one, left behind by an Add, would be refused in the form.
-  const wholeHole = activeStep === "loads" && LOAD_DEFINITIONS[state.drafts.loadType].acrossCylinder;
-  // An Add used the additional faces, and another step starts its own list. The rest of a hole goes once the type changes.
-  const listSpent = (activeStep !== previous.navigation.activeStep && !state.navigation.openEntry)
-    || (!wholeHole && study?.id === previousStudy?.id && entryCount(study) > entryCount(previousStudy))
-    || (!wholeHole && LOAD_DEFINITIONS[previous.drafts.loadType].acrossCylinder && study !== null && carriesBearingLoad(study, selection));
-  if (listSpent && (selection.extraRefs.length || selection.namedSelectionId)) selection = { ...selection, extraRefs: [], namedSelectionId: null };
-  if (state.drafts.loadType !== "gravity" && selection.payloadObject) selection = { ...selection, payloadObject: null };
-  return selection === state.selection ? state : { ...state, selection };
-}
-
-/** Whether the picked faces are those of bearing loads the study has already. */
-function carriesBearingLoad(study: Study, selection: SelectionState): boolean {
-  const loadedRefs = study.loads.filter(({ type }) => LOAD_DEFINITIONS[type].acrossCylinder).flatMap(selectionRefsFor);
-  const loadedIds = new Set(loadedRefs.flatMap((ref) => selectionFaceIds(study, ref)));
-  return workingSelectionFaceIds(selection, faceSelectionLookup(study)).every((faceId) => loadedIds.has(faceId));
+  const added = study?.id === previousStudy?.id && entryCount(study) > entryCount(previousStudy);
+  const fits = !added && Boolean(state.document.displayModel?.faces.some(({ id }) => id === primaryFaceId)) && !(card.probe && probeTopology(state) !== probeTopology(previous));
+  return fits ? state : { ...state, selection: { ...state.selection, card: null } };
 }
 
 /** Probes resolve by index into one run's surface mesh, so they cannot outlive it. */
@@ -464,7 +591,13 @@ function probeTopology(state: WorkspaceState): string {
 }
 
 export function withMessage(state: WorkspaceState, message: string, at = Date.now()): WorkspaceState {
-  return { ...state, messages: { status: message, logs: [{ message, at }, ...state.messages.logs].slice(0, WORKSPACE_LOG_LIMIT) } };
+  return patchSlice(state, "messages", { status: message, logs: [{ message, at }, ...state.messages.logs].slice(0, WORKSPACE_LOG_LIMIT) });
+}
+
+/** For what the user would not see otherwise. */
+export function withNews(state: WorkspaceState, message: string): WorkspaceState {
+  const next = withMessage(state, message);
+  return patchSlice(next, "messages", { news: next.messages.logs[0]! });
 }
 
 /** Changes one slice in place; the usual way to write a small update. */

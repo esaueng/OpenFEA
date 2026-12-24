@@ -51,25 +51,20 @@ export class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorB
     return (
       <main className="app-crash" role="alert">
         <div className="app-crash-card">
-          <p className="app-crash-eyebrow">OpenFEA stopped</p>
           <h1>Something in the app crashed.</h1>
-          <p className="app-crash-copy">
+          <p>
             {autosavePresent
               ? "Your project is still autosaved in this browser and should come back when you reload."
-              : "There is no autosaved project in this browser, so reloading will start from the home screen."}
+              : "There is no autosaved project in this browser, so reloading will open the start page."}
           </p>
-          <div className="app-crash-actions">
-            <button className="primary" type="button" onClick={() => window.location.reload()}>
-              Reload OpenFEA
-            </button>
-          </div>
-          <p className="app-crash-detail">
-            <span>Reported error</span>
+          <button className="primary" type="button" onClick={() => window.location.reload()}>
+            Reload OpenFEA
+          </button>
+          <details>
+            <summary>Reported error</summary>
             <code>{error.message || String(error)}</code>
-          </p>
-          <p className="app-crash-footnote">
-            If it keeps happening, the full details are in the browser console.
-          </p>
+            <p>If it keeps happening, the full details are in the browser console.</p>
+          </details>
         </div>
       </main>
     );

@@ -64,7 +64,7 @@ describe("local project factory workflow", () => {
     const displayModel = uploadedDisplayModelFor("sample-bar.stl", sizedAsciiStlBase64);
     const study = createLocalStudy("steady_state_thermal", project, displayModel, "study-thermal");
     expect(study.type).toBe("steady_state_thermal");
-    expect(study.name).toBe("Steady-State Thermal");
+    expect(study.name).toBe("Heat");
     expect(study.constraints).toEqual([]);
     expect(study.loads).toEqual([]);
     expect(study.loadCases ?? []).toEqual([]);
@@ -111,8 +111,8 @@ describe("local project factory workflow", () => {
       const response = await createLocalSampleProject(sampleModel, "modal_analysis", "2026-04-28T12:00:00.000Z");
       const study = response.project.studies[0];
 
-      expect(response.project.name).toContain("Modal Demo");
-      expect(response.message).toContain("modal sample loaded");
+      expect(response.project.name).toContain("Vibration Demo");
+      expect(response.message).toContain("vibration sample loaded");
       expect(study?.type).toBe("modal_analysis");
       expect(study?.constraints).toHaveLength(1);
       expect(study?.constraints[0]?.type).toBe("fixed");
@@ -130,8 +130,8 @@ describe("local project factory workflow", () => {
       const response = await createLocalSampleProject(sampleModel, "steady_state_thermal", "2026-04-28T12:00:00.000Z");
       const study = response.project.studies[0];
 
-      expect(response.project.name).toContain("Thermal Demo");
-      expect(response.message).toContain("thermal sample loaded");
+      expect(response.project.name).toContain("Heat Demo");
+      expect(response.message).toContain("heat sample loaded");
       expect(study?.type).toBe("steady_state_thermal");
       expect(study?.constraints).toEqual([expect.objectContaining({
         type: "prescribed_temperature",
@@ -188,13 +188,13 @@ describe("local project factory workflow", () => {
     // Honest, not silent: the raw payload carried the retired cloud pin, the
     // parsed study is normalized to auto/local, and the run log says why.
     expect(response.message).toContain("opened from local file.");
-    expect(response.message).toContain("retired OpenCAE Core Cloud backend");
-    expect(response.message).toContain("run locally in your browser");
+    expect(response.message).toContain("saved for the old OpenCAE cloud, which is switched off");
+    expect(response.message).toContain("solved in your browser now");
     expect(response.project.studies[0]?.solverSettings.backend).not.toBe("opencae_core_cloud");
 
     // Projects without the retired pin stay note-free.
     const clean = openLocalProjectPayload({ project: sample.project });
-    expect(clean.message).not.toContain("retired OpenCAE Core Cloud backend");
+    expect(clean.message).not.toContain("saved for the old OpenCAE cloud, which is switched off");
   });
 
   test("refreshes an outdated bracket descriptor and clears the stale mesh when opening a saved project", async () => {

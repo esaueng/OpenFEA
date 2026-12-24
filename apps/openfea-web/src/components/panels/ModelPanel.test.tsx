@@ -18,7 +18,6 @@ function render({ project, displayModel }: Opened, overrides: Partial<RightPanel
     study: project.studies[0]!,
     sampleModel: "bracket",
     sampleAnalysisType: "static_stress",
-    onRotateModel: vi.fn(),
     onResetModelOrientation: vi.fn(),
     onLoadSample: vi.fn(),
     onUploadModel: vi.fn(),
@@ -122,7 +121,7 @@ describe("a sample", () => {
   test("offers the others without a warning about files", async () => {
     const html = await openSample("bracket", "static_stress");
     expect(html).toContain("Open another sample");
-    expect(html).toContain("Open bracket sample");
+    expect(html).toContain('aria-label="Beam, Static stress"');
     expect(html).not.toContain("exported in the wrong unit");
   });
 });

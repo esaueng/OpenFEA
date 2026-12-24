@@ -39,10 +39,10 @@ export const BRACKET_CORE_CLOUD_GEOMETRY = {
 };
 
 export const BRACKET_GEOMETRY_MIGRATION_NOTE =
-  "Note: this project carried an outdated Bracket Demo geometry; it was refreshed to the corrected bracket shape and any stored mesh was cleared, so re-mesh before the next run.";
+  "Note: this project had an old shape of the sample bracket. It has the corrected shape now, and its mesh was taken off. The next run builds a new one.";
 
 /** Why results stored with the old bracket geometry are outdated. */
-export const BRACKET_RESULTS_OUTDATED = "The Bracket Demo geometry was corrected.";
+export const BRACKET_RESULTS_OUTDATED = "The shape of the sample bracket was corrected.";
 
 export interface BracketGeometryMigration {
   project: Project;

@@ -1,8 +1,9 @@
 import { MAX_MODE_COUNT, type Constraint, type CustomMaterial, type Diagnostic, type DynamicSolverSettings, type HarmonicSolverSettings, type Load, type Material, type Study, type SupportedConstraintType, type SupportedLoadType } from "@openfea/schema";
 import { bodyLabelForId, hasPerBodyMaterialAssignments, manufacturingProcessCompatibilityError, materialAssignmentForBody, resolveMaterial } from "@openfea/materials";
 import { boundaryEntryName, parameterProblems, type BoundaryDefinition } from "./boundaryDefinition";
-import { selectionRefsFor } from "./boundaryEntries";
+import { missingQuantity, selectionRefsFor } from "./boundaryEntries";
 import { CONSTRAINT_DEFINITIONS } from "./constraintTypes";
+import { loadColumns } from "./loadColumns";
 import { LOAD_DEFINITIONS } from "./loadTypes";
 import { openingContacts, yields } from "./solverSettings";
 import type { StudyStep } from "./studySteps";
@@ -18,7 +19,7 @@ export interface StudyValidationContext {
 
 /** What a study type accepts; the shared checks below read it instead of naming types. */
 export interface StudyEntryRules {
-  /** The study's name inside a sentence: "a thermal study". */
+  /** The study's name inside a sentence: "a heat study". */
   studyPhrase: string;
   constraintTypes: readonly SupportedConstraintType[];
   /** Kept when another study type is switched to this one: still applied, not offered for new supports. */
@@ -32,7 +33,14 @@ export interface StudyDiagnostic extends Diagnostic {
   step: StudyStep;
   /** The support or load with the problem; absent when the problem is not in one entry. */
   entryId?: string;
+  /** The load case with the problem. */
+  caseId?: string;
+  /** What has not been given yet. Absent for something that is wrong. */
+  missing?: StudyGap;
 }
+
+/** What a study needs. The size and the face are those of the entry the diagnostic names, and the loads those of its load case. */
+export type StudyGap = "material" | "support" | "load" | "size" | "face" | "case_loads";
 
 export function diagnostic(step: StudyStep, id: string, message: string, entryId?: string): StudyDiagnostic {
   return { id, severity: "warning", source: "validation", message, suggestedActions: [], step, ...(entryId ? { entryId } : {}) };
@@ -43,7 +51,11 @@ export function unsupportedStudyDiagnostic(study: { type: string; unsupportedTyp
   return diagnostic("model", "validation-unsupported-study", `This study was made by a newer version of OpenFEA (${type}). It is kept and saved, but cannot be solved here.`);
 }
 
-const STEP_OF_GROUP = { support: "supports", load: "loads" } as const;
+const STEP_OF_GROUP = { material: "material", support: "supports", load: "loads" } as const;
+
+export function missingDiagnostic(missing: keyof typeof STEP_OF_GROUP, id: string, message: string): StudyDiagnostic {
+  return { ...diagnostic(STEP_OF_GROUP[missing], id, message), missing };
+}
 
 function unsupportedEntryDiagnostic(group: "support" | "load", entry: Constraint | Load): StudyDiagnostic {
   const type = entry.unsupportedType ? ` (${entry.unsupportedType})` : "";
@@ -52,7 +64,7 @@ function unsupportedEntryDiagnostic(group: "support" | "load", entry: Constraint
 }
 
 export function materialDiagnostics(study: Study, rules: StudyEntryRules, customMaterials: readonly CustomMaterial[], context: StudyValidationContext): StudyDiagnostic[] {
-  if (study.materialAssignments.length === 0) return [diagnostic("material", "validation-material", "Choose what the part is made of.")];
+  if (study.materialAssignments.length === 0) return [missingDiagnostic("material", "validation-material", "Choose what the part is made of.")];
   return [
     ...materialProcessDiagnostics(study, rules, customMaterials),
     ...bodyMaterialDiagnostics(study, context)
@@ -93,10 +105,17 @@ function entryDiagnostics(group: "support" | "load", entry: Constraint | Load, d
   const refs = selectionRefsFor(entry);
   const missing = refs.some((ref) => study.namedSelections.find((item) => item.id === ref)?.entityType !== definition.selection);
   if (missing || !refs.length) {
-    diagnostics.push(diagnostic(STEP_OF_GROUP[group], `validation-${group}-selection-${entry.id}`, `${noun} ${name} must reference a ${definition.selection} selection.`, entry.id));
+    diagnostics.push(diagnostic(STEP_OF_GROUP[group], `validation-${group}-selection-${entry.id}`, `${noun} ${name} has no ${definition.selection} in this part. Pick one for it.`, entry.id));
   }
   for (const problem of parameterProblems(definition, entry.parameters)) {
-    diagnostics.push(diagnostic(STEP_OF_GROUP[group], `validation-${group}-${problem.id}-${entry.id}`, problem.message(name), entry.id));
+    const isAbsent = entry.parameters[problem.key] === undefined;
+    const quantity = isAbsent ? definition.quantities.find(({ key }) => key === problem.key) : undefined;
+    const lacksFace = isAbsent && problem.key === "secondarySelectionRef";
+    const lacks = lacksFace ? "opposing face" : quantity?.label.toLowerCase();
+    diagnostics.push({
+      ...diagnostic(STEP_OF_GROUP[group], `validation-${group}-${problem.id}-${entry.id}`, lacks ? `${noun} ${name} has no ${lacks} yet.` : problem.message(name), entry.id),
+      ...(quantity && missingQuantity(entry) ? { missing: "size" as const } : lacksFace ? { missing: "face" as const } : {})
+    });
   }
   return diagnostics;
 }
@@ -108,7 +127,7 @@ function entryDiagnostics(group: "support" | "load", entry: Constraint | Load, d
  */
 export function elasticRestraintDiagnostics(study: Study): StudyDiagnostic[] {
   const elastic = study.constraints.filter((constraint) => constraint.type === "elastic_support");
-  if (!elastic.length || elastic.length < study.constraints.length) return [];
+  if (!elastic.length || elastic.length < study.constraints.length || elastic.some(missingQuantity)) return [];
   const holdsAllDirections = elastic.some((constraint) => Number(constraint.parameters.normalStiffness) > 0 && Number(constraint.parameters.tangentialStiffness) > 0);
   return holdsAllDirections
     ? []
@@ -117,7 +136,7 @@ export function elasticRestraintDiagnostics(study: Study): StudyDiagnostic[] {
 
 /** A nonzero imposed displacement stresses the part by itself, so the study needs no applied load. */
 export function drivenByImposedMotion(study: Study): boolean {
-  return study.constraints.some((constraint) => constraint.type === "prescribed_displacement" && Number(constraint.parameters.value) !== 0);
+  return study.constraints.some((constraint) => constraint.type === "prescribed_displacement" && !missingQuantity(constraint) && Number(constraint.parameters.value) !== 0);
 }
 
 /**
@@ -126,16 +145,16 @@ export function drivenByImposedMotion(study: Study): boolean {
  * temperature everywhere.
  */
 export function hasHeatFlowDriver(study: Study): boolean {
-  if (study.loads.length) return true;
+  if (study.loads.length || study.constraints.some(missingQuantity)) return true;
   const temperatures = study.constraints.flatMap(({ type, parameters }) =>
     type === "prescribed_temperature" ? [Number(parameters.value)] : type === "convection" ? [Number(parameters.ambientTemperature)] : []);
   return new Set(temperatures.filter(Number.isFinite)).size > 1;
 }
 
-export function modeCountDiagnostics(modeCount: unknown, id: string, subject: string): StudyDiagnostic[] {
+export function modeCountDiagnostics(modeCount: unknown, id: string): StudyDiagnostic[] {
   return Number.isInteger(modeCount) && Number(modeCount) >= 1 && Number(modeCount) <= MAX_MODE_COUNT
     ? []
-    : [diagnostic("run", id, `${subject} mode count must be from 1 through ${MAX_MODE_COUNT}.`)];
+    : [diagnostic("run", id, `The number of shapes must be from 1 to ${MAX_MODE_COUNT}.`)];
 }
 
 export function harmonicSettingsDiagnostics(settings: HarmonicSolverSettings): StudyDiagnostic[] {
@@ -170,91 +189,86 @@ export function yieldingDiagnostics(study: Study): StudyDiagnostic[] {
 export function dynamicSettingsDiagnostics(settings: DynamicSolverSettings): StudyDiagnostic[] {
   const diagnostics: StudyDiagnostic[] = [];
   if (!(settings.endTime > settings.startTime)) {
-    diagnostics.push(diagnostic("run", "validation-dynamic-end-time", "Dynamic end time must be greater than start time."));
+    diagnostics.push(diagnostic("run", "validation-dynamic-end-time", "The end time must be after the start time."));
   }
   if (!(settings.timeStep > 0)) {
-    diagnostics.push(diagnostic("run", "validation-dynamic-time-step", "Dynamic time step must be greater than zero."));
+    diagnostics.push(diagnostic("run", "validation-dynamic-time-step", "The time step must be above zero."));
   } else if (settings.endTime > settings.startTime && (settings.endTime - settings.startTime) / settings.timeStep > MAX_DYNAMIC_INTEGRATION_STEPS) {
-    diagnostics.push(diagnostic("run", "validation-dynamic-step-count", `Dynamic run would need more than ${MAX_DYNAMIC_INTEGRATION_STEPS.toLocaleString("en-US")} integration steps. Increase the time step or shorten the time range.`));
+    diagnostics.push(diagnostic("run", "validation-dynamic-step-count", `This run would need more than ${MAX_DYNAMIC_INTEGRATION_STEPS.toLocaleString("en-US")} time steps. Use a longer time step or a shorter time range.`));
   }
   if (!(settings.outputInterval > 0 && settings.outputInterval >= settings.timeStep)) {
-    diagnostics.push(diagnostic("run", "validation-dynamic-output-interval", "Dynamic output interval must be greater than zero and no smaller than the time step."));
+    diagnostics.push(diagnostic("run", "validation-dynamic-output-interval", "The output interval must be at least one time step."));
   }
   if (!(settings.dampingRatio >= 0)) {
-    diagnostics.push(diagnostic("run", "validation-dynamic-damping", "Dynamic damping ratio cannot be negative."));
+    diagnostics.push(diagnostic("run", "validation-dynamic-damping", "The damping ratio cannot be negative."));
   }
   return diagnostics;
 }
 
 /** Load-case and combination bookkeeping for the study types that use them. */
-export function loadCaseDiagnostics(study: Study, usesLoadCombinations: boolean): StudyDiagnostic[] {
+export function loadCaseDiagnostics(study: Study, { usesLoadCombinations, studyPhrase }: { usesLoadCombinations: boolean; studyPhrase: string }): StudyDiagnostic[] {
   const loadCases = study.loadCases;
   if (loadCases === undefined) return []; // Legacy in-memory studies behave as one synthesized Default case.
   if (!loadCases.length) return [diagnostic("loads", "validation-load-case-required", "Add at least one load case.")];
   const diagnostics: StudyDiagnostic[] = [];
   const caseIds = new Set<string>();
   const assignmentCounts = new Map(study.loads.map((load) => [load.id, 0]));
+  const nameOf = (loadId: string) => boundaryEntryName(study.loads.find(({ id }) => id === loadId)!);
   for (const loadCase of loadCases) {
-    if (caseIds.has(loadCase.id)) diagnostics.push(diagnostic("loads", `validation-load-case-duplicate-${loadCase.id}`, `Load case ID ${loadCase.id} is duplicated.`));
+    if (caseIds.has(loadCase.id)) diagnostics.push(diagnostic("loads", `validation-load-case-duplicate-${loadCase.id}`, `Two load cases share the ID ${loadCase.id}.`));
     caseIds.add(loadCase.id);
     for (const loadId of loadCase.loadIds) {
       const count = assignmentCounts.get(loadId);
       if (count === undefined) {
-        diagnostics.push(diagnostic("loads", `validation-load-case-unknown-load-${loadCase.id}-${loadId}`, `Load case ${loadCase.name} references unknown load ${loadId}.`));
+        diagnostics.push(diagnostic("loads", `validation-load-case-unknown-load-${loadCase.id}-${loadId}`, `Load case ${loadCase.name} has a load that is not in this study (${loadId}).`));
       } else {
         assignmentCounts.set(loadId, count + 1);
       }
     }
   }
   for (const [loadId, count] of assignmentCounts) {
-    if (count === 0) diagnostics.push(diagnostic("loads", `validation-load-case-unassigned-${loadId}`, `Load ${loadId} must belong to exactly one load case.`));
-    if (count > 1) diagnostics.push(diagnostic("loads", `validation-load-case-repeated-${loadId}`, `Load ${loadId} belongs to more than one load case.`));
+    if (count === 0) diagnostics.push(diagnostic("loads", `validation-load-case-unassigned-${loadId}`, `Load ${nameOf(loadId)} is in no load case. Put it into one.`));
+    if (count > 1) diagnostics.push(diagnostic("loads", `validation-load-case-repeated-${loadId}`, `Load ${nameOf(loadId)} belongs to more than one load case.`));
   }
-  if (study.loads.length > 0 && !loadCases.some((loadCase) => loadCase.enabled && loadCase.loadIds.length > 0)) {
-    diagnostics.push(diagnostic("loads", "validation-load-case-enabled", "Enable at least one non-empty load case."));
+  const combinations = study.loadCombinations ?? [];
+  if (!usesLoadCombinations && combinations.length) {
+    return [...diagnostics, ...combinations.map(({ id, name }) => diagnostic("loads", `validation-dynamic-combinations-${id}`, `Load case ${name} has a load with a factor, or one that another load case has too, which ${studyPhrase} cannot solve.`))];
   }
   // An enabled case with no loads still solves, and its numerical-noise result
   // was reported as a verdict ("Unlikely to yield, safety factor 2.8e12"). Only
   // flag it once the study has loads, so a fresh Default case is not double-reported.
   if (study.loads.length > 0) {
-    for (const loadCase of loadCases) {
-      if (loadCase.enabled && loadCase.loadIds.length === 0) {
-        diagnostics.push(diagnostic("loads", `validation-load-case-empty-${loadCase.id}`, `Load case ${loadCase.name} is enabled but has no loads. Add a load to it or disable it.`));
-      }
-    }
-  }
-  const combinations = study.loadCombinations ?? [];
-  if (!usesLoadCombinations && combinations.length) {
-    diagnostics.push(diagnostic("loads", "validation-dynamic-combinations", "Dynamic load combinations are not supported."));
-    return diagnostics;
+    const enabled = loadColumns(study).filter((column) => column.enabled);
+    if (!enabled.length) diagnostics.push(diagnostic("loads", "validation-load-case-enabled", "Switch on a load case that has loads."));
+    diagnostics.push(...enabled.filter(({ factors }) => !factors.size).map(({ id, name }): StudyDiagnostic => ({
+      ...diagnostic("loads", `validation-load-case-empty-${id}`, `${name} has no loads. Add one or switch it off.`),
+      caseId: id,
+      missing: "case_loads"
+    })));
   }
   for (const combination of combinations) {
     for (const factor of combination.factors) {
       if (!caseIds.has(factor.caseId)) {
-        diagnostics.push(diagnostic("loads", `validation-combination-case-${combination.id}-${factor.caseId}`, `Combination ${combination.name} references unknown load case ${factor.caseId}.`));
+        diagnostics.push(diagnostic("loads", `validation-combination-case-${combination.id}-${factor.caseId}`, `Load case ${combination.name} is made of a load case that does not exist (${factor.caseId}).`));
       }
       if (!Number.isFinite(factor.factor)) {
-        diagnostics.push(diagnostic("loads", `validation-combination-factor-${combination.id}-${factor.caseId}`, `Combination ${combination.name} has a non-finite factor.`));
+        diagnostics.push(diagnostic("loads", `validation-combination-factor-${combination.id}-${factor.caseId}`, `Load case ${combination.name} has a factor that is not a number.`));
       }
     }
   }
-  for (const { combinationId, caseId, message } of reversedBearingLoads(study)) {
-    diagnostics.push(diagnostic("loads", `validation-combination-push-only-${combinationId}-${caseId}`, message));
-  }
-  return diagnostics;
+  return [...diagnostics, ...reversedOneWayLoads(study).map(({ columnId, loadId, message }) => diagnostic("loads", `validation-load-case-one-way-${columnId}-${loadId}`, message))];
 }
 
-/** Enabled combinations that multiply a bearing load by a negative factor: its pressure would pull on the hole. */
-export function reversedBearingLoads(study: Pick<Study, "loads" | "loadCases" | "loadCombinations">): Array<{ combinationId: string; caseId: string; message: string }> {
-  return (study.loadCombinations ?? []).filter(({ enabled }) => enabled).flatMap((combination) => combination.factors.flatMap(({ caseId, factor }) => {
-    const loadCase = factor < 0 ? study.loadCases?.find((candidate) => candidate.id === caseId) : undefined;
-    const load = loadCase && study.loads.find((candidate) => candidate.type === "bearing_load" && loadCase.loadIds.includes(candidate.id));
-    return loadCase && load ? [{
-      combinationId: combination.id,
-      caseId,
-      message: `Combination ${combination.name} reverses load case ${loadCase.name}, but its bearing load ${boundaryEntryName(load)} can only push. Use a positive factor, or make a load case with the bearing load in the other direction.`
-    }] : [];
-  }));
+/** Loads that act one way only and that an enabled load case multiplies by a negative factor: a bearing would pull on its hole, a bolt push its faces apart. */
+export function reversedOneWayLoads(study: Pick<Study, "loads" | "loadCases" | "loadCombinations">): Array<{ columnId: string; loadId: string; message: string }> {
+  const oneWay = study.loads.filter(({ type }) => type === "bearing_load" || type === "bolt_preload");
+  return !oneWay.length ? [] : loadColumns(study).filter(({ enabled }) => enabled).flatMap((column) => oneWay.filter(({ id }) => column.factors.get(id)! < 0).map((load) => ({
+    columnId: column.id,
+    loadId: load.id,
+    message: load.type === "bearing_load"
+      ? `Load case ${column.name} multiplies bearing load ${boundaryEntryName(load)} by a negative factor, but it can only push. Use a positive factor, or add a bearing load in the other direction.`
+      : `Load case ${column.name} multiplies bolt preload ${boundaryEntryName(load)} by a negative factor, but it can only clamp. Use a positive factor.`
+  })));
 }
 
 /**
@@ -265,7 +279,7 @@ function bodyMaterialDiagnostics(study: Study, context: StudyValidationContext):
   if (!hasPerBodyMaterialAssignments(study.materialAssignments)) return [];
   return (context.bodyIds ?? [])
     .filter((bodyId) => !materialAssignmentForBody(study.materialAssignments, bodyId))
-    .map((bodyId) => diagnostic("material", `validation-material-body-${bodyId}`, `Choose what ${bodyLabelForId(bodyId)} is made of.`));
+    .map((bodyId) => missingDiagnostic("material", `validation-material-body-${bodyId}`, `Choose what ${bodyLabelForId(bodyId)} is made of.`));
 }
 
 function materialProcessDiagnostics(study: Study, rules: StudyEntryRules, customMaterials: readonly CustomMaterial[]): StudyDiagnostic[] {

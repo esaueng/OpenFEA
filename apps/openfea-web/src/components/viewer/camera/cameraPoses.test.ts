@@ -1,12 +1,33 @@
 import * as THREE from "three";
 import { describe, expect, test } from "vitest";
-import { cameraDistanceForBounds, cameraForProjection, cameraVerticalSpanAtTarget, cameraViewForAxis, defaultHomeViewTarget, fitOrthographicCamera, orthographicVerticalSpanForBounds, panCamera, resizeProjectionCamera, viewerCameraResetPose } from "./cameraPoses";
+import { applyViewerCameraPose, cameraDistanceForBounds, cameraForProjection, cameraVerticalSpanAtTarget, cameraViewForAxis, defaultHomeViewTarget, fitOrthographicCamera, orbitTurn, orthographicVerticalSpanForBounds, panCamera, resizeProjectionCamera, viewerCameraResetPose } from "./cameraPoses";
 
 function expectVectorCloseTo(actual: THREE.Vector3, expected: number[]) {
   expect(actual.x).toBeCloseTo(expected[0] ?? 0);
   expect(actual.y).toBeCloseTo(expected[1] ?? 0);
   expect(actual.z).toBeCloseTo(expected[2] ?? 0);
 }
+
+describe("setting a pose", () => {
+  test("is exact while a turn still runs out", () => {
+    const camera = new THREE.PerspectiveCamera();
+    const left = new THREE.Vector3(1, 2, 0);
+    // As the controls do it: what is left of a drag goes to the camera, and with damping some of it stays.
+    const controls = {
+      enableDamping: true,
+      target: new THREE.Vector3(),
+      update(this: { enableDamping: boolean }) {
+        camera.position.add(left);
+        left.multiplyScalar(this.enableDamping ? 0.9 : 0);
+      }
+    };
+    applyViewerCameraPose(camera, controls as never, { position: new THREE.Vector3(5, 6, 7), up: new THREE.Vector3(0, 0, 1), target: new THREE.Vector3(1, 1, 1) });
+    controls.update();
+    expectVectorCloseTo(camera.position, [5, 6, 7]);
+    expectVectorCloseTo(controls.target, [1, 1, 1]);
+    expect(controls.enableDamping).toBe(true);
+  });
+});
 
 describe("projection switching", () => {
   test("projection switching preserves the target, direction, and apparent scale", () => {
@@ -150,5 +171,26 @@ describe("camera poses", () => {
     expectVectorCloseTo(pose.up, expectedUp.toArray());
     expect(pose.target.toArray()).toEqual(center.toArray());
     expect(pose.position.distanceTo(pose.target)).toBeCloseTo(cameraDistanceForBounds(bounds, expectedDirection, expectedUp, 42, 1, 1.28));
+  });
+});
+
+describe("a turn to what is hidden", () => {
+  test("keeps the target and the distance, goes no further than it has to, and ends where the place is seen", () => {
+    const target = new THREE.Vector3(1, 0, 0);
+    const camera = new THREE.PerspectiveCamera(45, 1);
+    camera.up.set(0, 0, 1);
+    camera.position.set(1, 10, 1);
+    camera.lookAt(target);
+    const controls = { target: target.clone(), update: () => {} } as unknown as Parameters<ReturnType<typeof orbitTurn>["apply"]>[1];
+    const seenFrom = (eye: THREE.Vector3) => eye.x > 6;
+    const turn = orbitTurn(camera, target, seenFrom);
+
+    turn.apply(camera, controls, 0);
+    expectVectorCloseTo(camera.position, [1, 10, 1]);
+    turn.apply(camera, controls, 1);
+    expect(seenFrom(camera.position)).toBe(true);
+    expect(camera.position.distanceTo(target)).toBeCloseTo(Math.hypot(10, 1));
+    expect(camera.position.y).toBeGreaterThan(0);
+    expect(controls.target.toArray()).toEqual(target.toArray());
   });
 });

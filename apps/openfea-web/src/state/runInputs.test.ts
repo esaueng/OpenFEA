@@ -1,6 +1,6 @@
 import type { Project, Study } from "@openfea/schema";
 import { describe, expect, test } from "vitest";
-import { meshInputsSignature, runInputsSignature } from "./runInputs";
+import { meshInputsSignature, runInputsSignature, setupFingerprint, solvedInputsDigest, withoutFileContents } from "./runInputs";
 import { sampleProject } from "./testSupport";
 
 const { project, displayModel, study } = await sampleProject();
@@ -29,10 +29,20 @@ describe("runInputsSignature", () => {
     ["the study's name", { name: "Renamed" }],
     ["an entry's label", { loads: [{ ...study.loads[0]!, parameters: { ...study.loads[0]!.parameters, label: "L9" } }] }],
     ["the safety factor basis", { safetyFactorBasis: { strength: "ultimate" } } as Partial<Study>],
+    ["the name of a load case", { loadCases: study.loadCases!.map((loadCase) => ({ ...loadCase, name: "Renamed" })) }],
+    ["the goal", { goal: { safetyFactor: 3, maxDisplacementMm: 0.1 } } as Partial<Study>],
+    ["an accepted point", { acceptedPoint: { point: "corner", reason: "Filleted", setupFingerprint: "1:a" } } as Partial<Study>],
     ["a selection nothing uses", { namedSelections: study.namedSelections.filter((selection) => selection.id !== "selection-face-rib-side") }],
     ["the key order of an entry", { loads: [JSON.parse(JSON.stringify(study.loads[0], Object.keys(study.loads[0]!).reverse().concat("value", "units", "direction")))] }]
   ])("does not change with %s, which never reaches the solver", (_name, patch) => {
     expect(signature(patched(patch))).toBe(base);
+  });
+
+  test("of a run's record reads how a direction was chosen, as the records of earlier versions do", () => {
+    const [load] = study.loads;
+    const chosen = patched({ loads: [{ ...load!, parameters: { ...load!.parameters, directionMode: "-Z" } }] } as Partial<Study>);
+    expect(signature(chosen)).toBe(base);
+    expect(solvedInputsDigest(project, chosen, displayModel)).not.toBe(solvedInputsDigest(project, study, displayModel));
   });
 
   test("changes with an assigned custom material's properties, not with another one's", () => {
@@ -52,6 +62,27 @@ describe("runInputsSignature", () => {
     expect(withStudies(thermal("thermal-1", 90), thermal("thermal-2", 1))).not.toBe(solved);
     expect(withStudies(thermal("thermal-2", 1))).not.toBe(solved);
     expect(withStudies(thermal("thermal-1", 80), thermal("thermal-2", 2))).toBe(solved);
+  });
+});
+
+test("that the damping was measured never reaches the solver, its value does", async () => {
+  const { project: shaken, study: harmonic, displayModel: shown } = await sampleProject("harmonic_response");
+  const withSettings = (settings: object) => runInputsSignature(shaken, { ...harmonic, solverSettings: { ...harmonic.solverSettings, ...settings } } as Study, shown);
+  expect(withSettings({ dampingMeasured: true })).toBe(withSettings({}));
+  expect(withSettings({ dampingRatio: 0.03 })).not.toBe(withSettings({}));
+});
+
+describe("how a direction was chosen", () => {
+  const withMode = (type: Study["loads"][number]["type"], directionMode: string | undefined) => patched({ loads: [{ ...study.loads[0]!, type, parameters: { ...study.loads[0]!.parameters, directionMode } }] } as Partial<Study>);
+
+  test("leaves a result current unless it is the side a pressure acts on", () => {
+    expect(signature(withMode("force", "-Z"))).toBe(signature(withMode("force", undefined)));
+    expect(signature(withMode("pressure", "Normal"))).not.toBe(signature(withMode("pressure", "Opposite normal")));
+  });
+
+  test("still counts in the digest that project files hold", () => {
+    const digest = (directionMode: string) => setupFingerprint(project, withMode("force", directionMode), displayModel);
+    expect(digest("-Z")).not.toBe(digest("custom"));
   });
 });
 
@@ -87,11 +118,42 @@ describe("meshInputsSignature", () => {
     ].map(meshInputs);
     expect(new Set(signatures).size).toBe(signatures.length);
     expect(meshInputs(patched({ loads: [carried(9, "step-object-1")] }))).toBe(signatures[6]);
+    // Every face of an entry counts, not only its first.
+    const both = <Entry extends { selectionRefs?: string[] }>(entry: Entry) => ({ ...entry, selectionRefs: ["selection-web-face"] });
+    expect(meshInputs(patched({ loads: [carried(5, "step-object-1")], constraints: study.constraints.map(both) }))).not.toBe(signatures[6]);
+    expect(meshInputs(patched({ loads: [both(carried(5, "step-object-1"))] }))).not.toBe(signatures[6]);
   });
 
   test("does not change with a payload that leaves no body out of the mesh", () => {
     // Connected bodies are all meshed, and the parts that are no STEP file have one body.
     expect(meshInputs(patched({ contacts: [contact], loads: [carried(5, "step-object-1")] }))).toBe(meshInputs(patched({ contacts: [contact], loads: [] })));
     expect(meshInputs(patched({ loads: [carried(5, "payload-display-plate")] }))).toBe(meshInputs(patched({ loads: [] })));
+  });
+});
+
+describe("without the contents of its files", () => {
+  const source = (content: string) => ({ format: "step", filename: "part.step", contentBase64: content });
+  const withFile = (content: string) => ({
+    project: { ...project, geometryFiles: [{ ...project.geometryFiles[0]!, metadata: { embeddedModel: source(content), coreCloudGeometry: source(content) } }] } as Project,
+    displayModel: { ...displayModel, nativeCad: source(content) } as unknown as typeof displayModel
+  });
+
+  test("a model keeps its signature and its fingerprint", () => {
+    const { project: whole, displayModel: model } = withFile("c29saWQ=");
+    const light = withoutFileContents(whole, model);
+    expect(JSON.stringify(light)).not.toContain("c29saWQ=");
+    const lightProject = { ...whole, geometryFiles: light.geometryFiles };
+    expect(runInputsSignature(lightProject, study, light.displayModel)).toBe(runInputsSignature(whole, study, model));
+    expect(setupFingerprint(lightProject, study, light.displayModel)).toBe(setupFingerprint(whole, study, model));
+    expect(meshInputsSignature(lightProject, study)).toBe(meshInputsSignature(whole, study));
+  });
+
+  test("another file is still another model", () => {
+    const [one, other] = ["c29saWQ=", "b3RoZXI="].map((content) => {
+      const { project: whole, displayModel: model } = withFile(content);
+      const light = withoutFileContents(whole, model);
+      return setupFingerprint({ ...whole, geometryFiles: light.geometryFiles }, study, light.displayModel);
+    });
+    expect(one).not.toBe(other);
   });
 });

@@ -1,6 +1,9 @@
 import type { DisplayModel, Project, ResultField, RunEvent, Study } from "@openfea/schema";
 import { loadSampleProject, type SampleAnalysisType, type SampleModelId } from "../lib/api";
 import type { LocalResultBundle, SolverSurfaceMesh } from "../projectFile";
+import { analysisAnswerFor, type AnalysisAnswerInput } from "./analysisAnswers";
+import { answerFor } from "./answer";
+import type { StudyAnswer } from "./answerRule";
 import { createWorkspaceSelectors } from "./derived";
 import { createOpenEdits } from "./openEdits";
 import { openDocument } from "./projectDocument";
@@ -24,8 +27,12 @@ export async function sampleWorkspace(type: SampleAnalysisType = "static_stress"
   return initialWorkspaceState({ ...seed, document: openDocument(project, displayModel), navigation: { homeRequested: false, activeStep: "model", openEntry: null, ...seed.navigation } });
 }
 
+/** What the workspace says of a study once the rule of the other analyses is there. */
+export const studyAnswerOf = (input: AnalysisAnswerInput): StudyAnswer | null => analysisAnswerFor(input) ?? answerFor(input);
+
 export function runtimeFor(state: WorkspaceState): WorkspaceRuntime {
-  const store = createWorkspaceStore(state);
+  // Loaded at once, where the workspace waits for the first result it is for.
+  const store = createWorkspaceStore({ ...state, answerRule: { judge: analysisAnswerFor, failed: false } });
   return { store, select: createWorkspaceSelectors(), edits: createOpenEdits({ store }) };
 }
 
@@ -209,7 +216,7 @@ export function legacyAutosave(project: Project, displayModel: DisplayModel, { r
     version: 1,
     savedAt,
     projectFile: { format: "openfea-local-project", version: 2, savedAt, project, displayModel, ...(results ? { results } : {}) },
-    ui: { activeStep: "results", viewMode: "results", resultMode: "displacement", completedRunId: results?.completedRunId ?? "", undoStack: [], redoStack: [], status: "Ready", logs: [], ...ui }
+    ui: { activeStep: "results", resultMode: "displacement", completedRunId: results?.completedRunId ?? "", undoStack: [], redoStack: [], status: "Ready", logs: [], ...ui }
   });
 }
 

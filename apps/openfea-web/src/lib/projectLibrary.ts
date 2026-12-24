@@ -1,3 +1,5 @@
+import type { SupportedStudyType } from "@openfea/schema";
+
 /**
  * The projects this browser keeps, in IndexedDB. A project is three kinds of
  * record: a small entry for lists, its setup, and the large immutable pieces
@@ -19,14 +21,25 @@ export interface LibraryEntry {
   savedAt: number;
   lastOpenedAt: number;
   studyCount: number;
+  /** The study that was open at the last save. Absent without one, and in projects an earlier version saved. */
+  openStudy?: LibraryStudy;
   /** Keys of the stored results this project shows. */
   resultKeys: string[];
+  /** The runs of its history that this browser made. Their light copies stay while an entry lists them. Absent in projects an earlier version saved. */
+  runIds?: string[];
   /** Counts the saves that changed the project, so two tabs cannot silently overwrite each other. */
   revision: number;
   /** The page that made this revision, so that a tab can tell its own save from another's. */
   savedBy?: string;
-  /** A sample or new project nobody has changed; it is dropped when another project opens. */
+  /** A sample nobody has changed; it is dropped when another project opens. */
   untouched: boolean;
+}
+
+/** What a list says about a project without reading it. */
+export interface LibraryStudy {
+  type: SupportedStudyType;
+  /** What its results said. Absent when they could not be read. */
+  answer?: { word: string; sentence?: string; tone: "plain" | "good" | "caution" | "bad" };
 }
 
 export interface LibraryRecord {
@@ -183,14 +196,14 @@ function openLibraryDatabase(): Promise<IDBDatabase> {
   });
 }
 
-function requestResult<Result>(request: IDBRequest<Result>): Promise<Result> {
+export function requestResult<Result>(request: IDBRequest<Result>): Promise<Result> {
   return new Promise((resolve, reject) => {
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(storageError(request.error, "read"));
   });
 }
 
-function settleTransaction(transaction: IDBTransaction, resolve: () => void, reject: (error: Error) => void): void {
+export function settleTransaction(transaction: IDBTransaction, resolve: () => void, reject: (error: Error) => void): void {
   transaction.oncomplete = () => resolve();
   // A request that fails aborts its transaction, which names the reason only then.
   transaction.onabort = () => reject(storageError(transaction.error, "write"));

@@ -1,7 +1,6 @@
 import { createResultFrameCache } from "../resultFields";
 import { preparePlaybackFrames } from "../resultPlaybackCache";
-import { normalizedStlGeometryFromBuffer } from "../stlPreview";
-import { stepPreviewFromBase64 } from "../stepPreview";
+import { loadModule } from "../lib/loadModule";
 import {
   normalizePerformanceWorkerError,
   transferablesForPerformanceWorkerResult,
@@ -41,6 +40,7 @@ async function handleRequest(request: PerformanceWorkerRequest): Promise<void> {
   }
 }
 
+// The previews need three.js; playback starts without it.
 async function runOperation(request: PerformanceWorkerRequest) {
   if (request.operation === "prepareResultFrame") {
     return {
@@ -51,10 +51,11 @@ async function runOperation(request: PerformanceWorkerRequest) {
     return preparePlaybackFrames(request.payload);
   }
   if (request.operation === "decodeStl") {
+    const { normalizedStlGeometryFromBuffer } = await loadModule(() => import("../stlPreview"));
     const geometry = normalizedStlGeometryFromBuffer(request.payload.buffer);
     const positions = geometry.getAttribute("position");
     const normals = geometry.getAttribute("normal");
-    if (!positions || !normals) throw new Error("STL file did not contain renderable geometry.");
+    if (!positions || !normals) throw new Error("The STL file has no triangles to show.");
     const decoded: DecodedStlGeometry = {
       positions: attributeToFloat32Array(positions),
       normals: attributeToFloat32Array(normals),
@@ -63,6 +64,7 @@ async function runOperation(request: PerformanceWorkerRequest) {
     geometry.dispose();
     return decoded;
   }
+  const { stepPreviewFromBase64 } = await loadModule(() => import("../stepPreview"));
   const preview = await stepPreviewFromBase64(request.payload.contentBase64, request.payload.color, {
     includeEdges: false,
     shareMaterials: true,

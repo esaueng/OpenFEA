@@ -213,9 +213,9 @@ export class StepGeometryError extends Error {
 export const STEP_GEOMETRY_REPAIR_LOST_VOLUME_ERROR_NAME = "StepGeometryRepairLostVolume";
 
 /** Per-body identity failures are not open-surface problems; their own action replaces that advice. */
-const ONE_MATERIAL_ACTION = "use one material for the whole model.";
-const FIX_OPEN_SURFACES_ACTION =
-  "Use Fix open surfaces under Geometry, or re-export the part from CAD as a solid body.";
+const ONE_MATERIAL_ACTION = "use one material for the whole part.";
+const CLOSE_THE_GAPS_ACTION =
+  "Use Close the gaps under Part, or export the part again from your CAD program as a solid body.";
 
 /**
  * Extra Emscripten Module options passed to the gmsh-wasm factory on every
@@ -490,7 +490,7 @@ export async function meshStepToMshV2(stepContent: Uint8Array | string, options:
 
   if (best === undefined) {
     if (lastError instanceof Error) throw diagnoseStepMeshFailure(lastError);
-    throw new StepGeometryError("Gmsh could not create a tetrahedral volume mesh from the STEP solid.");
+    throw new StepGeometryError("The inside of the part could not be filled with elements.");
   }
   const chosen = best;
   // Coarsening for the budget is its own disclosure, not a quality adjustment.
@@ -564,16 +564,16 @@ export function stepMeshFailureAfterRepairAttempt(standardError: unknown, repair
   if (!isRepairLostVolumeError(repairError)) return repairError;
   if (!(standardError instanceof Error)) return repairError;
   return new StepGeometryError(
-    `${messageOf(standardError)} Automatic geometry repair was also tried, but it could not re-close the model's faces within the bounded 0.05 mm sew tolerance and was discarded. ${FIX_OPEN_SURFACES_ACTION}`
+    `${messageOf(standardError)} Joining its faces within 0.05 mm was tried too, but did not close the part. ${CLOSE_THE_GAPS_ACTION}`
   );
 }
 
 export function stepGeometryNoRepairedVolumeError(originalVolumeCount: number, toleranceMm: number): StepGeometryError {
   if (originalVolumeCount <= 0) {
-    return new StepGeometryError("Open STEP surfaces remain after sewing and boundary patching; no solid volume could be created.");
+    return new StepGeometryError("The part still has open faces after its gaps were closed, so it is not a solid body.");
   }
   const error = new StepGeometryError(
-    `Automatic geometry repair could not re-close this model's faces (sew tolerance ${formatToleranceMm(toleranceMm)} mm), so the repaired attempt was discarded.`
+    `The faces of this part could not be joined within ${formatToleranceMm(toleranceMm)} mm, so it was left as it was.`
   );
   error.name = STEP_GEOMETRY_REPAIR_LOST_VOLUME_ERROR_NAME;
   return error;
@@ -583,7 +583,7 @@ export function stepGeometryNoRepairedVolumeError(originalVolumeCount: number, t
  * Gmsh's 3D boundary recovery reports self-intersecting surface meshes with
  * TetGen's raw "PLC Error: A segment and a facet intersect at point" wording,
  * which gives the user nothing actionable. Translate that failure class into
- * an honest geometry diagnosis. The "Fix open surfaces" action is deliberately
+ * an honest geometry diagnosis. The "Close the gaps" action is deliberately
  * not appended: the shell is closed — its faces cross each other — so sewing
  * advice would be wrong.
  */
@@ -592,16 +592,16 @@ const BOUNDARY_SELF_INTERSECTION_PATTERN = /PLC Error|segment and a facet inters
 export function diagnoseStepMeshFailure(error: Error): Error {
   if (!BOUNDARY_SELF_INTERSECTION_PATTERN.test(error.message)) return withStepGeometryAction(error);
   return new StepGeometryError(
-    "Meshing failed because the model's surfaces pass through each other, so no valid volume boundary could be recovered. " +
-      "This usually comes from overlapping solid bodies or a self-intersecting boolean result in the source CAD; re-export the part as a single fused solid. " +
-      `(Mesher detail: ${error.message})`
+    "The part could not be meshed because its faces pass through each other. " +
+      "This usually comes from solid bodies that overlap. Join them into one body in your CAD program and export the part again. " +
+      `(The mesher says: ${error.message})`
   );
 }
 
 function withStepGeometryAction(error: Error): Error {
   if (error.name !== "StepGeometryError" && !isRepairLostVolumeError(error)) return error;
-  if (error.message.includes("Fix open surfaces") || error.message.includes(ONE_MATERIAL_ACTION)) return error;
-  return new StepGeometryError(`${error.message} ${FIX_OPEN_SURFACES_ACTION}`);
+  if (error.message.includes("Close the gaps") || error.message.includes(ONE_MATERIAL_ACTION)) return error;
+  return new StepGeometryError(`${error.message} ${CLOSE_THE_GAPS_ACTION}`);
 }
 
 async function meshStepWithAlgorithmFallback(
@@ -628,10 +628,10 @@ async function meshStepWithAlgorithmFallback(
   const repaired = await meshStepAlgorithmCandidates(stepContent, options, now(), true);
   if (repaired.best !== undefined) return repaired.best;
   throw new StepGeometryError(
-    "STEP geometry has open or invalid surfaces, and automatic healing could not create a closed solid. " +
-      `${FIX_OPEN_SURFACES_ACTION} ` +
-      `(Original Delaunay: ${messageOf(original.delaunayError)}; original Frontal: ${messageOf(original.frontalError)}; ` +
-      `healed Delaunay: ${messageOf(repaired.delaunayError)}; healed Frontal: ${messageOf(repaired.frontalError)})`
+    "The part has open or damaged faces, and they could not be closed automatically. " +
+      `${CLOSE_THE_GAPS_ACTION} ` +
+      `(The mesher says: Delaunay: ${messageOf(original.delaunayError)}; Frontal: ${messageOf(original.frontalError)}; ` +
+      `after closing, Delaunay: ${messageOf(repaired.delaunayError)}; Frontal: ${messageOf(repaired.frontalError)})`
   );
 }
 
@@ -827,14 +827,14 @@ function meshStepSession(
         }
       }
       if (entityTags(gmsh, 3).length === 0) {
-        throw new StepGeometryError("The STEP import contains surfaces but no closed solid volume.");
+        throw new StepGeometryError("The STEP file has faces but no closed solid body.");
       }
       if (hasDegenerateVolumes(gmsh)) {
-        throw new StepGeometryError("The STEP import contains a zero-volume or degenerate solid body.");
+        throw new StepGeometryError("The STEP file has a solid body without volume.");
       }
       const orphanSurfaceCount = orphanSurfaceTags(gmsh).length;
       if (orphanSurfaceCount > 0) {
-        throw new StepGeometryError(`The STEP import contains ${orphanSurfaceCount.toLocaleString()} surface ${orphanSurfaceCount === 1 ? "sheet" : "sheets"} that do not bound a solid volume.`);
+        throw new StepGeometryError(`The STEP file has ${orphanSurfaceCount.toLocaleString()} open ${orphanSurfaceCount === 1 ? "surface that belongs" : "surfaces that belong"} to no solid body.`);
       }
       // One physical group per geometric surface so the output keeps the
       // boundary triangles grouped per B-rep surface (`surface_<tag>` sets in
@@ -851,7 +851,7 @@ function meshStepSession(
     timePhaseSync(timings, options, "mesh2d", totalStart, () => gmsh.model.mesh.generate(2));
     timePhaseSync(timings, options, "mesh3d", totalStart, () => gmsh.model.mesh.generate(3));
     if (tetElementCount(gmsh) === 0) {
-      throw new StepGeometryError("Gmsh did not create any tetrahedra from the STEP solid.");
+      throw new StepGeometryError("The inside of the part could not be filled with elements.");
     }
     const elementOrder = options.elementOrder ?? 1;
     assertWithinNodeBudget(gmsh, options.meshSizeMm, elementOrder);
@@ -964,12 +964,12 @@ function fuseImportedStepVolumes(gmsh: GmshApi): StepMultiBodyFusionReport | und
 function fuseRequestedStepVolumeGroups(gmsh: GmshApi, requestedGroups: StepBodyShape[][], bodyNames: Map<number, string> | undefined): StepMultiBodyFusionReport {
   const volumeTags = entityTags(gmsh, 3);
   if (requestedGroups.reduce((sum, group) => sum + group.length, 0) > MAX_EXPLICIT_FUSION_VOLUMES) {
-    throw new StepGeometryError("Boolean fuse selection exceeds the 32-body browser limit.");
+    throw new StepGeometryError("At most 32 bodies can be fused.");
   }
-  if (requestedGroups.some((group) => group.length < 2)) throw new StepGeometryError("Each Boolean fuse group must contain at least two STEP solid bodies.");
+  if (requestedGroups.some((group) => group.length < 2)) throw new StepGeometryError("Fusing needs at least two solid bodies.");
   const matchedTags = volumeTagsForBodies(gmsh, requestedGroups.flat(), {
-    missing: "Could not identify a selected Boolean-fuse body in the imported STEP model.",
-    ambiguous: "Two bodies of the STEP file have the same place, size and volume, so the ones to fuse cannot be told apart. Remove the duplicate body in CAD."
+    missing: "A body to fuse was not found in the STEP file.",
+    ambiguous: "Two bodies of the STEP file have the same place, size and volume, so the ones to fuse cannot be told apart. Remove one of them in your CAD program."
   });
   let offset = 0;
   const taggedGroups = requestedGroups.map((group) => matchedTags.slice(offset, offset += group.length));
@@ -986,10 +986,10 @@ function fuseRequestedStepVolumeGroups(gmsh: GmshApi, requestedGroups: StepBodyS
       } catch {
         /* preserve the original OCC error below */
       }
-      throw new StepGeometryError(`Boolean fuse failed for the selected STEP bodies: ${error instanceof Error ? error.message : "OpenCASCADE union failed."}`);
+      throw new StepGeometryError(`The bodies could not be fused: ${error instanceof Error ? error.message : "unknown reason."}`);
     }
     if (fused.length !== 2) {
-      throw new StepGeometryError("Boolean fuse did not join every selected STEP body. Confirm that each selected body pair touches or overlaps.");
+      throw new StepGeometryError("Not every body could be fused. Check that each pair touches or overlaps.");
     }
     // Gmsh reports no input-to-output map for a union, but one group makes one
     // volume. Fused bodies share one material (checked before meshing), so the
@@ -1018,13 +1018,13 @@ function fragmentStepVolumesConformally(gmsh: GmshApi, bodyNames: Map<number, st
     ({ outDimTagsMap } = gmsh.model.occ.fragment([3, firstTag!], restTags.flatMap((tag) => [3, tag])));
     gmsh.model.occ.synchronize();
   } catch (error) {
-    throw new StepGeometryError(`Could not join the STEP bodies at their shared faces: ${error instanceof Error ? error.message : "OpenCASCADE fragment failed."}`);
+    throw new StepGeometryError(`The bodies could not be joined where they touch: ${error instanceof Error ? error.message : "unknown reason."}`);
   }
   const sourceCountByVolume = new Map<number, number>();
   for (const tag of outDimTagsMap.flatMap(volumeTagsIn)) sourceCountByVolume.set(tag, (sourceCountByVolume.get(tag) ?? 0) + 1);
   if ([...sourceCountByVolume.values()].some((count) => count > 1)) {
     throw new StepGeometryError(
-      `Two or more STEP bodies overlap. Per-body materials need bodies that touch without interpenetrating; remove the overlap in CAD or ${ONE_MATERIAL_ACTION}`
+      `Two or more bodies overlap. Bodies with materials of their own may touch, but not overlap. Remove the overlap in your CAD program, or ${ONE_MATERIAL_ACTION}`
     );
   }
   const inputNames = volumeTags.map((tag) => bodyNames.get(tag));
@@ -1049,8 +1049,8 @@ function volumeBodyNames(gmsh: GmshApi, identities: readonly StepBodyIdentity[])
 
 function unidentifiedBodyError(reason: StepBodyMatchError["reason"]): StepGeometryError {
   return new StepGeometryError(reason === "missing"
-    ? `Could not match a meshed STEP volume to its source body, so per-body materials cannot be applied; ${ONE_MATERIAL_ACTION}`
-    : `Two bodies of the STEP file have the same place, size and volume, so their materials cannot be told apart. Remove the duplicate body in CAD or ${ONE_MATERIAL_ACTION}`);
+    ? `A body was not found again in the mesh, so the bodies cannot have different materials. Instead, ${ONE_MATERIAL_ACTION}`
+    : `Two bodies of the STEP file have the same place, size and volume, so their materials cannot be told apart. Remove one of them in your CAD program, or ${ONE_MATERIAL_ACTION}`);
 }
 
 /** The volume of each body, in order; bodies that cannot be told apart are an error, never a guess. */
@@ -1079,8 +1079,8 @@ function retainStructuralStepVolumes(gmsh: GmshApi, structuralBodies: StepBodySh
   if (volumeTags.length === 0) return;
   if (structuralBodies.length >= volumeTags.length) return;
   const retained = new Set(volumeTagsForBodies(gmsh, structuralBodies, {
-    missing: "Could not identify the selected structural body in the imported STEP model.",
-    ambiguous: "Two bodies of the STEP file have the same place, size and volume, so the supported one cannot be told apart. Remove the duplicate body in CAD."
+    missing: "The body that is held was not found in the STEP file.",
+    ambiguous: "Two bodies of the STEP file have the same place, size and volume, so the one that is held cannot be told apart. Remove one of them in your CAD program."
   }));
 
   const removeDimTags = volumeTags.filter((tag) => !retained.has(tag)).flatMap((tag) => [3, tag]);
@@ -1088,7 +1088,7 @@ function retainStructuralStepVolumes(gmsh: GmshApi, structuralBodies: StepBodySh
   gmsh.model.occ.remove(removeDimTags, true);
   gmsh.model.occ.synchronize();
   if (entityTags(gmsh, 3).length !== retained.size) {
-    throw new StepGeometryError("Could not isolate the selected structural STEP body for meshing.");
+    throw new StepGeometryError("The body that is held could not be meshed on its own.");
   }
 }
 
@@ -1125,7 +1125,7 @@ async function inspectStepGeometrySession(
     try {
       gmsh.model.occ.importShapes("/inspect.step", false);
       gmsh.model.occ.synchronize();
-    } catch (error) {
+    } catch {
       return { inspection: {
         status: "invalid",
         volumeCount: 0,
@@ -1135,7 +1135,7 @@ async function inspectStepGeometrySession(
         surfaceMeshValid: false,
         repairable: false,
         issue: "import_failed",
-        message: `STEP geometry could not be imported: ${messageOf(error)}`
+        message: "This STEP file could not be read. It may be damaged; export it again."
       } };
     }
 
@@ -1151,7 +1151,7 @@ async function inspectStepGeometrySession(
         surfaceMeshValid: false,
         repairable: false,
         issue: "import_failed",
-        message: "The STEP file contains no usable solid or surface geometry."
+        message: "The STEP file has no solid body and no faces."
       } };
     }
     const orphanSurfaceCount = orphanSurfaceTags(gmsh).length;
@@ -1175,7 +1175,7 @@ async function inspectStepGeometrySession(
         surfaceMeshValid,
         repairable: false,
         issue: "invalid_surface_loop",
-        message: `Open or invalid STEP surface detected: ${surfaceMeshError}`
+        message: `The part has an open or damaged face: ${surfaceMeshError}`
       } };
     }
     const surfacePreview = includePreview ? stepSurfacePreviewFromGmsh(gmsh) : undefined;
@@ -1189,7 +1189,7 @@ async function inspectStepGeometrySession(
         surfaceMeshValid,
         repairable: false,
         issue: "no_solid_volume",
-        message: "The STEP file contains an open surface shell instead of a closed solid volume."
+        message: "The part has gaps between its faces, so it is not a closed solid yet."
       }, ...(surfacePreview ? { surfacePreview } : {}) };
     }
     if (hasDegenerateVolumes(gmsh)) {
@@ -1202,7 +1202,7 @@ async function inspectStepGeometrySession(
         surfaceMeshValid,
         repairable: false,
         issue: "degenerate_volume",
-        message: "The STEP file contains a zero-volume or degenerate solid body."
+        message: "The STEP file has a solid body without volume."
       }, ...(surfacePreview ? { surfacePreview } : {}) };
     }
     if (orphanSurfaceCount > 0) {
@@ -1215,7 +1215,7 @@ async function inspectStepGeometrySession(
         surfaceMeshValid,
         repairable: false,
         issue: "orphan_surfaces",
-        message: `The STEP file contains ${orphanSurfaceCount.toLocaleString()} open surface ${orphanSurfaceCount === 1 ? "sheet" : "sheets"} that do not belong to a solid volume.`
+        message: `The STEP file has ${orphanSurfaceCount.toLocaleString()} open ${orphanSurfaceCount === 1 ? "surface that belongs" : "surfaces that belong"} to no solid body.`
       }, ...(surfacePreview ? { surfacePreview } : {}) };
     }
     return { inspection: {
@@ -1338,12 +1338,12 @@ export async function repairStepGeometry(stepContent: Uint8Array | string): Prom
     gmsh.model.occ.synchronize();
     const repair = repairImportedStepGeometry(gmsh, "explicit", true);
     if (repair.repairedVolumeCount === 0) {
-      throw new StepGeometryError("The open STEP surfaces could not be joined into a closed solid volume.");
+      throw new StepGeometryError("The open faces could not be joined into a closed solid body.");
     }
     try {
       gmsh.model.mesh.generate(2);
     } catch (error) {
-      throw new StepGeometryError(`The repaired STEP still has an invalid surface loop: ${messageOf(error)}`);
+      throw new StepGeometryError(`The part still has a damaged face after its gaps were closed: ${messageOf(error)}`);
     }
     gmsh.write("/repaired.step");
     const content = gmsh.FS.readFile("/repaired.step");
@@ -1390,7 +1390,7 @@ function repairImportedStepGeometry(
 
   let cappedSurfaceCount = 0;
   // Surface filling invents geometry, so it is never part of the automatic
-  // meshing fallback. It is reserved for the explicit Fix model action, whose
+  // meshing fallback. It is reserved for the explicit "Close the gaps" action, whose
   // UI warns that the repaired shape must be reviewed and resets setup tied to
   // the old face ids.
   if (allowSurfacePatches && entityTags(gmsh, 3).length === 0) {
@@ -1425,16 +1425,16 @@ function repairImportedStepGeometry(
     throw stepGeometryNoRepairedVolumeError(originalVolumeCount, toleranceMm);
   }
   if (repairedOrphanSurfaceCount > 0) {
-    throw new StepGeometryError(`CAD healing left ${repairedOrphanSurfaceCount.toLocaleString()} open surface ${repairedOrphanSurfaceCount === 1 ? "sheet" : "sheets"} outside the repaired solid.`);
+    throw new StepGeometryError(`Closing the gaps left ${repairedOrphanSurfaceCount.toLocaleString()} open ${repairedOrphanSurfaceCount === 1 ? "surface" : "surfaces"} outside the solid body.`);
   }
   if (hasDegenerateVolumes(gmsh)) {
-    throw new StepGeometryError("CAD healing produced one or more zero-volume or degenerate solid bodies.");
+    throw new StepGeometryError("Closing the gaps left a solid body without volume.");
   }
   const repairedVolumeMm3 = occVolume(gmsh);
   const repairedBoundsDiagonal = modelBoundingBoxDiagonal(gmsh);
   const minimumMeaningfulVolumeMm3 = Math.max(repairedBoundsDiagonal ** 3 * 1e-12, 1e-12);
   if (repairedVolumeMm3 === undefined || repairedVolumeMm3 <= minimumMeaningfulVolumeMm3) {
-    throw new StepGeometryError("CAD healing produced a zero-volume or degenerate solid, so the model is not safe to simulate.");
+    throw new StepGeometryError("Closing the gaps left a solid body without volume, so the part cannot be used.");
   }
   const relativeBoundsChange = relativeChange(originalBoundsDiagonal, repairedBoundsDiagonal);
   const relativeVolumeChange = originalVolumeMm3 !== undefined
@@ -1445,9 +1445,9 @@ function repairImportedStepGeometry(
   const maxVolumeChange = isAutomatic ? 0.01 : 0.05;
   if (relativeBoundsChange > maxBoundsChange || (relativeVolumeChange !== undefined && relativeVolumeChange > maxVolumeChange)) {
     throw new StepGeometryError(
-      `${isAutomatic ? "Automatic" : "Requested"} CAD healing changed the model too much (bounds ${(relativeBoundsChange * 100).toFixed(2)}%` +
+      `Closing the gaps changed the part too much (size ${(relativeBoundsChange * 100).toFixed(2)}%` +
         `${relativeVolumeChange !== undefined ? `, volume ${(relativeVolumeChange * 100).toFixed(2)}%` : ""}). ` +
-        "Repair the source CAD and upload it again."
+        "Close the gaps in your CAD program and upload the part again."
     );
   }
   return {

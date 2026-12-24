@@ -1,5 +1,5 @@
 /** Solves a study. Kept apart from `studyModel.ts`, so the page can describe a study without loading the solvers. */
-import { assembleNodalLoadVectorWithDiagnostics, finiteExtrema, solverSurfaceMeshFromModel, solverVolumeWithOwners, type CoreVolumeResult, type OpenFEAModelJson, type CoreStructuralSolveResult } from "@openfea/core";
+import { assembleNodalLoadVectorWithDiagnostics, finiteExtrema, solverSurfaceMeshFromModel, solverVolumeWithOwners, type CoreElementPeaks, type CoreVolumeResult, type OpenFEAModelJson, type CoreStructuralSolveResult } from "@openfea/core";
 import { outOfMemoryError, solveSteadyStateThermal, type CpuSolverOptions, type DynamicLoadProfile, type LinearSolverDiagnostics } from "@openfea/solver-cpu";
 import { SMALLER_MESH } from "@openfea/solver-cpu/limits";
 import { CPU_TET_DOF_THRESHOLD, MAX_WEBGPU_TET4_DOFS, WEBGPU_TET4_AUTOMATIC_ENABLED, solveStaticTet4ModelWebGpu } from "@openfea/solver-webgpu";
@@ -60,6 +60,8 @@ export type LocalSolveResult = {
   volumeStates?: ResultVolumeState[];
   /** Solver diagnostics entries (core-solve-diagnostics, phase diagnostics, ...). */
   diagnostics?: unknown[];
+  /** By variant: what the solve passes on of each element, for whoever tells places apart. Not to be saved. */
+  elementPeaks?: Record<string, CoreElementPeaks>;
   artifacts?: Record<string, unknown> & {
     meshConnectivity?: {
       connectedComponents: number;
@@ -83,7 +85,7 @@ export function trySolveOpenFeaCoreStudy({ study, sourceStudies = [], runId, dis
   hooks?: SolverHooks;
   /** Numerical kernel to solve with, for example one with helper threads. */
   kernel?: CpuSolverOptions["kernel"];
-  onVariantComplete?: (variant: RunVariantResult, surfaceMesh?: unknown, diagnostics?: unknown[]) => void;
+  onVariantComplete?: (variant: RunVariantResult, result: Pick<CoreStructuralSolveResult, "surfaceMesh" | "diagnostics" | "elementPeaks">) => void;
 }): OpenFeaCoreSolveOutcome {
   const eligibility = openFeaCoreEligibility(study, displayModel, undefined, customMaterials);
   if (!eligibility.ok) return eligibility;
@@ -93,7 +95,7 @@ export function trySolveOpenFeaCoreStudy({ study, sourceStudies = [], runId, dis
     if (study.type === "steady_state_thermal") {
       const coreBuild = buildOpenFeaCoreModelForStudy(study, displayModel, customMaterials);
       const solved = solveThermalModel(coreBuild.model, kernelOptions);
-      return solved.ok ? thermalOutcome(coreBuild, solved, runId) : solveFailure(solved.error, "OpenFEA Core thermal solve failed");
+      return solved.ok ? thermalOutcome(coreBuild, solved, runId) : solveFailure(solved.error);
     }
     const sources = temperaturesFromThermalStudies(study, sourceStudies, displayModel, customMaterials, kernelOptions);
     if (!sources.ok) return sources;
@@ -108,7 +110,7 @@ export function trySolveOpenFeaCoreStudy({ study, sourceStudies = [], runId, dis
       const solveCases = loadCases.filter((loadCase) => requiredCaseIds.has(loadCase.id));
       const solved = solveStaticVariantsWithCorePipeline({
         model: coreBuild.model,
-        cases: solveCases.map((loadCase) => ({ id: loadCase.id, stepIndex: coreStepIndexForLoadCase(coreBuild.model, loadCase.id) })),
+        cases: solveCases.map((loadCase) => ({ id: loadCase.id, stepIndex: coreStepIndexForLoadCase(coreBuild.model, loadCase.id), isPart: !loadCase.enabled })),
         combinations: enabledCombinations.map((combination) => ({ id: combination.id, factors: combination.factors })),
         solverSettings: pipelineSolverSettingsForStudy(study),
         limits: BROWSER_SOLVE_LIMITS,
@@ -118,20 +120,17 @@ export function trySolveOpenFeaCoreStudy({ study, sourceStudies = [], runId, dis
       if (!solved.ok) return solveFailure(solved.error);
       const caseById = new Map(loadCases.map((loadCase) => [loadCase.id, loadCase]));
       const combinationById = new Map(enabledCombinations.map((combination) => [combination.id, combination]));
-      const solvedCaseById = new Map(solved.cases.map((entry) => [entry.id, entry.result]));
       const variants: RunVariantResult[] = [
-        ...solved.cases
-          .filter((entry) => caseById.get(entry.id)?.enabled)
-          .map((entry) => runVariantFromCoreResult({
-            id: `case:${entry.id}`,
-            name: caseById.get(entry.id)?.name ?? entry.id,
-            kind: "case",
-            caseId: entry.id,
-            result: entry.result,
-            runId,
-            loadDiagnostics: loadDiagnosticsForCases(coreBuild, caseById.get(entry.id)),
-            appliedForce: appliedForceMagnitude(coreBuild.model, [{ caseId: entry.id, factor: 1 }])
-          })),
+        ...solved.cases.map((entry) => runVariantFromCoreResult({
+          id: `case:${entry.id}`,
+          name: caseById.get(entry.id)?.name ?? entry.id,
+          kind: "case",
+          caseId: entry.id,
+          result: entry.result,
+          runId,
+          loadDiagnostics: loadDiagnosticsForCases(coreBuild, caseById.get(entry.id)),
+          appliedForce: appliedForceMagnitude(coreBuild.model, [{ caseId: entry.id, factor: 1 }])
+        })),
         ...solved.combinations.map((entry) => runVariantFromCoreResult({
           id: `combination:${entry.id}`,
           name: combinationById.get(entry.id)?.name ?? entry.id,
@@ -139,10 +138,6 @@ export function trySolveOpenFeaCoreStudy({ study, sourceStudies = [], runId, dis
           combinationId: entry.id,
           result: entry.result,
           runId,
-          convergenceInputs: combinationById.get(entry.id)?.factors.flatMap(({ caseId, factor }) => {
-            const input = solvedCaseById.get(caseId);
-            return factor !== 0 && input ? input.diagnostics : [];
-          }),
           loadDiagnostics: loadDiagnosticsForCases(coreBuild, ...(combinationById.get(entry.id)?.factors ?? [])
             .map(({ caseId, factor }) => factor !== 0 ? caseById.get(caseId) : undefined)),
           appliedForce: appliedForceMagnitude(coreBuild.model, combinationById.get(entry.id)?.factors ?? [])
@@ -150,8 +145,8 @@ export function trySolveOpenFeaCoreStudy({ study, sourceStudies = [], runId, dis
       ];
       if (variants.length > 1) variants.push(staticEnvelopeVariant(variants, runId));
       const active = variants[0];
-      if (!active) return { ok: false, code: "missing-load-cases", reason: "OpenFEA Core requires at least one enabled load case or combination." };
-      const surfaceMesh = solved.cases[0]?.result.surfaceMesh;
+      if (!active) return { ok: false, code: "missing-load-cases", reason: "Switch on a load case that has loads." };
+      const results = [...solved.cases, ...solved.combinations].map(({ result }) => result);
       return {
         ok: true,
         solverBackend: solverOf(active.summary, study),
@@ -160,11 +155,12 @@ export function trySolveOpenFeaCoreStudy({ study, sourceStudies = [], runId, dis
           fields: active.fields,
           variants,
           activeVariantId: active.id,
-          surfaceMesh,
-          ...volumeOf(solved.cases[0]?.result.volume, active),
-          diagnostics: solved.cases.flatMap((entry) => entry.result.diagnostics),
+          surfaceMesh: results[0]?.surfaceMesh,
+          ...volumeOf(results[0]?.volume, active),
+          diagnostics: results.flatMap(({ diagnostics }) => diagnostics),
+          ...elementPeaksOf(results.map((result, index) => [variants[index]!.id, result])),
           artifacts: {
-            ...(solved.cases[0]?.result.artifacts ?? {}),
+            ...(results[0]?.artifacts ?? {}),
             ...(coreBuild.meshConnectivity ? { meshConnectivity: coreBuild.meshConnectivity } : {}),
             meshStatistics: meshStatisticsForCoreModel(coreBuild)
           }
@@ -193,13 +189,13 @@ export function trySolveOpenFeaCoreStudy({ study, sourceStudies = [], runId, dis
             loadDiagnostics: loadDiagnosticsForCases(coreBuild, loadCase)
           });
           if (!firstCompleted) firstCompleted = variant;
-          onVariantComplete?.(variant, entry.result.surfaceMesh, entry.result.diagnostics);
+          onVariantComplete?.(variant, entry.result);
         }
       });
       if (!solved.ok) return solveFailure(solved.error);
       const active = firstCompleted;
       const firstCore = solved.cases[0]?.result;
-      if (!active || !firstCore) return { ok: false, code: "missing-load-cases", reason: "OpenFEA Core requires at least one enabled dynamic load case." };
+      if (!active || !firstCore) return { ok: false, code: "missing-load-cases", reason: "Switch on a load case that has loads." };
       return {
         ok: true,
         solverBackend: "opencae-core-mdof-tet",
@@ -218,6 +214,7 @@ export function trySolveOpenFeaCoreStudy({ study, sourceStudies = [], runId, dis
           surfaceMesh: firstCore.surfaceMesh,
           ...volumeOf(firstCore.volume, active),
           diagnostics: firstCore.diagnostics,
+          ...elementPeaksOf([[active.id, firstCore]]),
           artifacts: {
             ...(firstCore.artifacts ?? {}),
             ...(coreBuild.meshConnectivity ? { meshConnectivity: coreBuild.meshConnectivity } : {}),
@@ -255,12 +252,17 @@ export function trySolveOpenFeaCoreStudy({ study, sourceStudies = [], runId, dis
   } catch (error) {
     const outOfMemory = outOfMemoryError(error);
     if (outOfMemory) return solveFailure(outOfMemory);
-    return { ok: false, reason: error instanceof Error ? error.message : "OpenFEA Core solve failed." };
+    return { ok: false, reason: error instanceof Error ? error.message : "The run failed." };
   }
 }
 
-function solveFailure(error: { code: string; message: string }, prefix = "OpenFEA Core solve failed"): { ok: false; code: string; reason: string } {
-  return { ok: false, code: error.code, reason: error.code === "cancelled" ? "OpenFEA Core solve cancelled." : `${prefix}: ${error.message}` };
+function solveFailure(error: { code: string; message: string }, prefix = ""): { ok: false; code: string; reason: string } {
+  return { ok: false, code: error.code, reason: error.code === "cancelled" ? "The run was stopped." : `${prefix}${error.message}` };
+}
+
+function elementPeaksOf(results: ReadonlyArray<[variantId: string, result: CoreStructuralSolveResult]>): Pick<LocalSolveResult, "elementPeaks"> {
+  const known = results.flatMap(([id, { elementPeaks }]) => (elementPeaks ? [[id, elementPeaks] as const] : []));
+  return known.length ? { elementPeaks: Object.fromEntries(known) } : {};
 }
 
 /** The solid mesh that all variants share, with the values of the one shown first. */
@@ -295,13 +297,13 @@ function temperaturesFromThermalStudies(
     if (sourceId === undefined || nodalTemperatures.has(sourceId)) continue;
     const source = sourceStudies.find((candidate) => candidate.id === sourceId);
     if (source?.type !== "steady_state_thermal") {
-      return { ok: false, reason: `${loadLabel(study, load)}: the thermal study it takes its temperatures from no longer exists. Choose another one or enter a temperature.` };
+      return { ok: false, reason: `${loadLabel(study, load)}: the heat study it takes its temperatures from no longer exists. Choose another one or enter a temperature.` };
     }
     const onThisMesh: Study = { ...source, meshSettings: study.meshSettings };
     const eligibility = openFeaCoreEligibility(onThisMesh, displayModel, undefined, customMaterials);
     if (!eligibility.ok) return { ok: false, reason: `${loadLabel(study, load)}: ${source.name} cannot be solved. ${eligibility.reason}` };
     const solved = solveThermalModel(buildOpenFeaCoreModelForStudy(onThisMesh, displayModel, customMaterials).model, options);
-    if (!solved.ok) return solveFailure(solved.error, `OpenFEA Core could not solve ${source.name}`);
+    if (!solved.ok) return solveFailure(solved.error, `${source.name} could not be solved: `);
     nodalTemperatures.set(sourceId, Array.from(solved.result.temperature));
   }
   return { ok: true, nodalTemperatures };
@@ -316,6 +318,7 @@ function thermalOutcome(coreBuild: CoreStudyModel, { result, diagnostics }: Extr
   const { min: minTemperature, max: maxTemperature } = finiteExtrema(temperature) ?? { min: 0, max: 0 };
   const { min: minHeatFlux, max: maxHeatFlux } = finiteExtrema(heatFlux) ?? { min: 0, max: 0 };
   const warnings = solverWarnings([diagnostics]);
+  const { convectionExchange } = diagnostics;
   const solver = "opencae-core-steady-thermal";
   const provenance = { kind: "opencae_core_fea" as const, solver, meshSource: coreBuild.meshSource, resultSource: "computed" as const, units: coreBuild.model.coordinateSystem?.solverUnits ?? "m-N-s-Pa" };
   const field = { runId, location: "node" as const, surfaceMeshRef: surfaceMesh.id, provenance };
@@ -333,6 +336,7 @@ function thermalOutcome(coreBuild: CoreStudyModel, { result, diagnostics }: Extr
         appliedHeat: diagnostics.appliedSurfaceHeatW,
         generatedHeat: diagnostics.generatedHeatW,
         reactionHeat: diagnostics.reactionHeatW,
+        ...(convectionExchange ? { convectedHeat: { gained: convectionExchange.gainedW, lost: convectionExchange.lostW, share: convectionExchange.share } } : {}),
         heatRateUnits: "W",
         energyBalanceRelativeError: diagnostics.energyBalanceRelativeError,
         ...(warnings.length ? { diagnostics: warnings } : {}),
@@ -380,7 +384,7 @@ export async function trySolveOpenFeaCoreStudyAutomatic(args: {
   hooks?: SolverHooks;
   /** Numerical kernel to solve with, for example one with helper threads. */
   kernel?: CpuSolverOptions["kernel"];
-  onVariantComplete?: (variant: RunVariantResult, surfaceMesh?: unknown, diagnostics?: unknown[]) => void;
+  onVariantComplete?: (variant: RunVariantResult, result: Pick<CoreStructuralSolveResult, "surfaceMesh" | "diagnostics" | "elementPeaks">) => void;
 }): Promise<OpenFeaCoreSolveOutcome> {
   const { study, runId, displayModel, customMaterials = [], hooks, onVariantComplete } = args;
   if (study.type !== "static_stress" || !WEBGPU_TET4_AUTOMATIC_ENABLED) return trySolveOpenFeaCoreStudy(args);
@@ -404,11 +408,11 @@ export async function trySolveOpenFeaCoreStudyAutomatic(args: {
       return { ok: false, code: "webgpu-combinations-unsupported", reason: "WebGPU matrix-free execution currently supports independent static load cases, not load combinations." };
     }
     const loadCases = structuralLoadCases(study).filter((loadCase) => loadCase.enabled);
-    if (!loadCases.length) return { ok: false, code: "missing-load-cases", reason: "OpenFEA Core requires at least one enabled static load case." };
+    if (!loadCases.length) return { ok: false, code: "missing-load-cases", reason: "Switch on a load case that has loads." };
     const variants: RunVariantResult[] = [];
     let firstCore: CoreStructuralSolveResult | undefined;
     for (const loadCase of loadCases) {
-      if (hooks?.shouldCancel?.()) return { ok: false, code: "cancelled", reason: "OpenFEA Core solve cancelled." };
+      if (hooks?.shouldCancel?.()) return { ok: false, code: "cancelled", reason: "The run was stopped." };
       const stepIndex = coreStepIndexForLoadCase(coreBuild.model, loadCase.id);
       const solved = await solveStaticTet4ModelWebGpu(coreBuild.model, stepIndex, {
         tolerance: Math.max(BROWSER_SOLVE_LIMITS.tolerance, 1e-6),
@@ -419,7 +423,7 @@ export async function trySolveOpenFeaCoreStudyAutomatic(args: {
       firstCore ??= solved.result;
       const variant = runVariantFromCoreResult({ id: `case:${loadCase.id}`, name: loadCase.name, kind: "case", caseId: loadCase.id, result: solved.result, runId, loadDiagnostics: loadDiagnosticsForCases(coreBuild, loadCase) });
       variants.push(variant);
-      onVariantComplete?.(variant, solved.result.surfaceMesh, solved.result.diagnostics);
+      onVariantComplete?.(variant, solved.result);
     }
     const active = variants[0];
     if (!active || !firstCore) return { ok: false, code: "missing-load-cases", reason: "WebGPU solve returned no completed load case." };
@@ -442,7 +446,7 @@ export async function trySolveOpenFeaCoreStudyAutomatic(args: {
       }
     };
   } catch (error) {
-    return { ok: false, reason: error instanceof Error ? error.message : "OpenFEA Core automatic solve failed." };
+    return { ok: false, reason: error instanceof Error ? error.message : "The run failed." };
   }
 }
 
@@ -548,7 +552,7 @@ function appliedForceMagnitude(model: OpenFEAModelJson, factors: readonly { case
   return total;
 }
 
-function runVariantFromCoreResult({ id, name, kind, caseId, combinationId, result, runId, convergenceInputs = [], loadDiagnostics, appliedForce }: {
+function runVariantFromCoreResult({ id, name, kind, caseId, combinationId, result, runId, loadDiagnostics, appliedForce }: {
   id: string;
   name: string;
   kind: "case" | "combination";
@@ -556,11 +560,10 @@ function runVariantFromCoreResult({ id, name, kind, caseId, combinationId, resul
   combinationId?: string;
   result: CoreStructuralSolveResult;
   runId: string;
-  convergenceInputs?: unknown[];
   loadDiagnostics: readonly Diagnostic[];
   appliedForce?: number;
 }): RunVariantResult {
-  const diagnostics = [...solverWarnings([...result.diagnostics, ...convergenceInputs]), ...loadDiagnostics];
+  const diagnostics = [...solverWarnings(result.diagnostics), ...loadDiagnostics];
   return {
     id,
     name,
@@ -569,6 +572,8 @@ function runVariantFromCoreResult({ id, name, kind, caseId, combinationId, resul
     ...(combinationId ? { combinationId } : {}),
     summary: {
       ...result.summary,
+      // Loads that cancel leave no factor, and a project takes no result without the number.
+      safetyFactor: result.summary.safetyFactor ?? 0,
       ...(appliedForce !== undefined ? { loadSummary: { appliedLoadMagnitude: appliedForce } } : {}),
       ...(diagnostics.length ? { diagnostics } : {})
     } as unknown as ResultSummary,
@@ -695,7 +700,7 @@ export function envelopeNonlinear(variants: RunVariantResult[]): NonlinearSummar
   const solves = variants.flatMap(({ name, summary }) => "nonlinear" in summary && summary.nonlinear ? [{ name, ...summary.nonlinear }] : []);
   if (!solves.length) return undefined;
   const weakest = solves.reduce((worst, solve) => solve.loadFraction < worst.loadFraction ? solve : worst);
-  const yielding = solves.flatMap(({ plasticity }) => plasticity ?? []);
+  const yielding = solves.flatMap(({ plasticity }) => plasticity ?? []).sort((left, right) => right.maxPlasticStrain - left.maxPlasticStrain);
   const others = solves.filter(({ loadFraction }) => loadFraction < 1).length - 1;
   const warnings = [
     ...(weakest.loadFraction < 1 ? [`${weakest.name} gives way at ${Math.round(weakest.loadFraction * 1000) / 10}% of its load${others ? `, and ${others} more before the full load` : ""}. The envelope shows the last state that held.`] : []),
@@ -707,11 +712,7 @@ export function envelopeNonlinear(variants: RunVariantResult[]): NonlinearSummar
     // No pair is listed: the force between two parts belongs to one variant.
     ...(solves.some(({ contacts }) => contacts) ? { contacts: [] } : {}),
     ...(yielding.length ? {
-      plasticity: {
-        maxPlasticStrain: Math.max(...yielding.map(({ maxPlasticStrain }) => maxPlasticStrain)),
-        yieldedElements: Math.max(...yielding.map(({ yieldedElements }) => yieldedElements)),
-        elementCount: yielding[0]!.elementCount
-      }
+      plasticity: { ...yielding[0]!, yieldedElements: Math.max(...yielding.map(({ yieldedElements }) => yieldedElements)) }
     } : {}),
     ...(warnings.length ? { warning: warnings.join(" ").slice(0, MAX_WARNING_LENGTH) } : {})
   };

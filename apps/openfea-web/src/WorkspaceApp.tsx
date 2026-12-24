@@ -1,34 +1,39 @@
-import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode, type Ref } from "react";
 import type { DisplayModel, Project, Study } from "@openfea/schema";
 import type { WorkspaceInitialAction } from "./App";
 import { shouldShowStartScreen } from "./appShellState";
 import { readAutosavedThemeMode } from "./autosaveStorage";
-import { BottomPanel, studySummaryLine } from "./components/BottomPanel";
-import { StartScreen } from "./components/StartScreen";
+import { NEW_START, StartScreen, type StartInput } from "./components/StartScreen";
+import { AnswerStrip } from "./components/workspace/AnswerStrip";
 import { InspectorPane } from "./components/workspace/InspectorPane";
 import { OutlinePane } from "./components/workspace/OutlinePane";
+import { PhoneBar, PhoneOverlay } from "./components/workspace/PhoneBar";
+import { PhoneSheetEdge, usePhoneSheetHeights } from "./components/workspace/SheetEdge";
 import { FirstStudyScreen } from "./components/workspace/StudyTypePicker";
-import { OUTLINE_DRAWER_QUERY, TopBar } from "./components/workspace/TopBar";
+import { SheetRow, TableSheet } from "./components/workspace/TableSheet";
+import { TopBar } from "./components/workspace/TopBar";
 import { ViewerPane } from "./components/workspace/ViewerPane";
 import { ReplacementQuestion, WorkspaceDialogs } from "./components/workspace/WorkspaceDialogs";
 import { WorkspaceRestoringShell } from "./components/WorkspaceRestoringShell";
 import { useKeepFocus } from "./hooks/useKeepFocus";
-import { useMediaQuery } from "./hooks/useMediaQuery";
+import { ONE_COLUMN_QUERY, useMediaQuery } from "./hooks/useMediaQuery";
 import { createProjectStorage, type OpenedProject } from "./state/projectStorage";
 import { createWorkspace, useWorkspace, useWorkspaceState, WorkspaceContext, type Workspace } from "./state/workspace";
-import { isSolverRunning, patchSlice, studyOf, withMessage, type WorkspaceState } from "./state/workspaceState";
+import { isSolverRunning, patchSlice, studyOf, withMessage } from "./state/workspaceState";
 
 interface WorkspaceAppProps {
   /** What the start screen was asked for. Without it the last open project is restored. */
   initialAction?: WorkspaceInitialAction | null;
+  /** What was ticked and typed there, for the case that it does not open. */
+  startInput?: StartInput;
 }
 
-export function WorkspaceApp({ initialAction = null }: WorkspaceAppProps) {
+export function WorkspaceApp({ initialAction = null, startInput = NEW_START }: WorkspaceAppProps) {
   const workspace = useOpenedWorkspace(initialAction);
   if (!workspace) return <WorkspaceRestoringShell themeMode={readAutosavedThemeMode()} />;
   return (
     <WorkspaceContext value={workspace}>
-      <WorkspaceScreen />
+      <WorkspaceScreen startInput={startInput} />
     </WorkspaceContext>
   );
 }
@@ -70,13 +75,13 @@ function useOpenedWorkspace(initialAction: WorkspaceInitialAction | null): Works
 function runInitialAction({ projects }: Workspace, action: WorkspaceInitialAction): void {
   switch (action.type) {
     case "loadSample": return void projects.loadSample(action.sample, action.analysisType);
-    case "createProject": return void projects.create();
+    case "createProject": return void projects.create(action.file, action.analysisTypes);
     case "openProject": return void projects.openFile(action.file);
     case "openStored": return void projects.openStored(action.id);
   }
 }
 
-function WorkspaceScreen() {
+function WorkspaceScreen({ startInput }: { startInput: StartInput }) {
   const { select } = useWorkspace();
   const project = useWorkspaceState((state) => state.document.project);
   const displayModel = useWorkspaceState((state) => state.document.displayModel);
@@ -87,32 +92,53 @@ function WorkspaceScreen() {
     hasProject: Boolean(state.document.project),
     hasDisplayModel: Boolean(state.document.displayModel)
   }));
-  if (showStart || !project || !displayModel || !viewerModel) return <WorkspaceStart />;
+  if (showStart || !project || !displayModel || !viewerModel) return <WorkspaceStart inputAtFirst={startInput} />;
   return study ? <StudyWorkspace project={project} displayModel={displayModel} viewerModel={viewerModel} study={study} /> : <NoStudyWorkspace project={project} />;
 }
 
-function WorkspaceStart() {
-  const { projects, library } = useWorkspace();
+function WorkspaceStart({ inputAtFirst }: { inputAtFirst: StartInput }) {
+  const { projects, library, setTheme } = useWorkspace();
   const themeMode = useWorkspaceState((state) => state.preferences.themeMode);
   const error = useWorkspaceState((state) => state.notices.startError);
-  // "Back to start" keeps the project open; without a way back, New and Open
-  // read as the only options.
+  const reading = useWorkspaceState((state) => state.imports.startingFrom);
+  // "Back to start" keeps the project open, and this is the way back to it.
   const openProjectName = useWorkspaceState((state) => (state.document.displayModel ? state.document.project?.name : undefined));
+  const isUnsaved = useWorkspaceState((state) => state.storage.saveFailed);
+  const results = useWorkspaceState((state) => state.results);
+  const note = useOpenProjectNote();
+  const [input, setInput] = useState(openProjectName === undefined ? inputAtFirst : NEW_START);
   return (
     // display: contents scope, so the start screen takes the chosen theme's tokens too.
     <div className={`theme-scope theme-${themeMode}`}>
       <StartScreen
+        themeMode={themeMode}
+        onThemeModeChange={setTheme}
+        input={input}
+        onInputChange={setInput}
+        reading={reading}
+        onCreateProject={(file, analysisTypes) => void projects.create(file, analysisTypes)}
         onLoadSample={(sample, analysisType) => void projects.loadSample(sample, analysisType)}
-        onCreateProject={() => void projects.create()}
         onOpenProject={(file) => void projects.openFile(file)}
         onOpenStored={(id) => void projects.openStored(id)}
         library={library}
+        libraryVersion={results}
         error={error}
-        continueProject={openProjectName === undefined ? undefined : { name: openProjectName, onContinue: projects.returnToWorkspace }}
+        continueProject={openProjectName === undefined ? undefined : { name: openProjectName, note, isUnsaved, onContinue: projects.returnToWorkspace }}
       />
       <ReplacementQuestion />
     </div>
   );
+}
+
+/** What the open project does meanwhile. */
+function useOpenProjectNote(): string {
+  const running = useWorkspaceState(isSolverRunning);
+  const failed = useWorkspaceState((state) => state.run.failure !== null);
+  const results = useWorkspaceState((state) => state.results);
+  const [atFirst] = useState({ running, results });
+  if (running) return "Its simulation is running.";
+  if (atFirst.running && failed) return "Its simulation failed.";
+  return atFirst.running && results !== atFirst.results ? "Its simulation is done." : "This project is still open.";
 }
 
 /** A project whose studies were all deleted, or that was saved without one. */
@@ -121,8 +147,11 @@ function NoStudyWorkspace({ project }: { project: Project }) {
   return (
     <div className={`app-shell theme-${themeMode}`}>
       <TopBar project={project} hasStudy={false} />
-      <FirstStudyScreen />
-      <StatusBar study={null} />
+      <div className="workspace without-study">
+        <FirstStudyScreen />
+        <TableSheet study={null} />
+      </div>
+      <SheetRow study={null} />
       <WorkspaceDialogs />
     </div>
   );
@@ -131,8 +160,10 @@ function NoStudyWorkspace({ project }: { project: Project }) {
 /** The viewer shows the part's size in the project's unit; the panels calculate with the size as it is stored. */
 function StudyWorkspace({ project, displayModel, viewerModel, study }: { project: Project; displayModel: DisplayModel; viewerModel: DisplayModel; study: Study }) {
   const themeMode = useWorkspaceState((state) => state.preferences.themeMode);
-  const narrow = useMediaQuery(OUTLINE_DRAWER_QUERY);
-  const outlineDocked = useWorkspaceState((state) => state.preferences.outlineDocked) && !narrow;
+  const { showDetails } = useWorkspace();
+  const inPhoneFrame = useMediaQuery(ONE_COLUMN_QUERY);
+  const outlineShown = useWorkspaceState((state) => (inPhoneFrame ? state.popover === "outline" : state.preferences.outlineDocked));
+  const isComparing = useWorkspaceState((state) => state.comparison !== null);
   const mainRef = useRef<HTMLElement>(null);
   const shellRef = useRef<HTMLDivElement>(null);
   useKeepFocus(shellRef, mainRef);
@@ -143,41 +174,41 @@ function StudyWorkspace({ project, displayModel, viewerModel, study }: { project
     mainRef.current?.focus();
   }
 
+  /** The row that was opened goes with the outline, and the keyboard goes on in the panel. */
+  function leaveOutline(): void {
+    showDetails();
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(".side-panel h2")?.focus());
+  }
+
+  function leaveOutlineByKey(event: KeyboardEvent): void {
+    if (event.key !== "Escape" || !inPhoneFrame || (event.target as Element).matches("input")) return;
+    event.stopPropagation();
+    leaveOutline();
+  }
+
   return (
     <div ref={shellRef} className={`app-shell theme-${themeMode}`}>
       <a className="skip-link" href="#workspace-main" onClick={skipToMain}>Skip to main content</a>
       <TopBar project={project} hasStudy />
-      <main ref={mainRef} className={outlineDocked ? "workspace with-outline" : "workspace"} id="workspace-main" tabIndex={-1}>
+      <WorkspaceMain ref={mainRef} className={["workspace", outlineShown && !inPhoneFrame ? "with-outline" : "", isComparing ? "comparing" : ""].filter(Boolean).join(" ")}>
         <h1 className="visually-hidden">{project.name ? `OpenFEA: ${project.name}` : "OpenFEA workspace"}</h1>
-        {outlineDocked ? <aside className="outline-dock" id="workspace-outline" aria-label="Project outline"><OutlinePane /></aside> : null}
+        {outlineShown ? <aside className="outline-dock" id="workspace-outline" aria-label="Project outline" onKeyDown={leaveOutlineByKey}><OutlinePane onNavigate={inPhoneFrame ? leaveOutline : undefined} /></aside> : null}
+        <AnswerStrip />
         <ViewerPane displayModel={viewerModel} study={study} />
+        {inPhoneFrame ? <PhoneSheetEdge /> : null}
         <InspectorPane project={project} displayModel={displayModel} study={study} />
-      </main>
-      <StatusBar study={study} />
+        <TableSheet study={study} onPhone={inPhoneFrame} />
+        <PhoneOverlay />
+        {inPhoneFrame ? <PhoneBar study={study} /> : null}
+      </WorkspaceMain>
+      {inPhoneFrame ? null : <SheetRow study={study} />}
       <WorkspaceDialogs />
     </div>
   );
 }
 
-function StatusBar({ study }: { study: Study | null }) {
-  const { select, clearLog } = useWorkspace();
-  const messages = useWorkspaceState((state) => state.messages);
-  const solverStatus = useWorkspaceState((state) => solverStatusOf(state, select));
-  return (
-    <BottomPanel
-      status={messages.status}
-      logs={messages.logs}
-      meshStatus={study?.meshSettings.status === "complete" ? "Ready" : "Not generated"}
-      solverStatus={solverStatus}
-      studySummary={study ? studySummaryLine(study) : undefined}
-      onClearLogs={clearLog}
-    />
-  );
-}
-
-function solverStatusOf(state: WorkspaceState, select: Workspace["select"]): string {
-  if (isSolverRunning(state)) return "Running";
-  if (select.runError(state)) return "Error";
-  if (select.resultsOutdatedBy(state)) return "Outdated";
-  return select.resultDisplayEligible(state) ? "Complete" : "Idle";
+/** It has the height of the sheet of a phone, so that nothing in it is drawn again while that is dragged. */
+function WorkspaceMain({ ref, className, children }: { ref: Ref<HTMLElement>; className: string; children: ReactNode }) {
+  const { height } = usePhoneSheetHeights();
+  return <main ref={ref} className={className} style={{ "--phone-sheet-h": `${height}px` } as CSSProperties} id="workspace-main" tabIndex={-1}>{children}</main>;
 }

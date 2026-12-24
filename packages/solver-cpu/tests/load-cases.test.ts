@@ -2,7 +2,6 @@ import { describe, expect, test } from "vitest";
 import { singleTetStaticFixture } from "@openfea/examples";
 import type { OpenFEAModelJson } from "@openfea/core";
 import {
-  combineStaticLinearTetResults,
   computePrincipalStressMeasures,
   solveStaticLinearTet,
   solveStaticLinearTetLoadCases,
@@ -56,24 +55,20 @@ describe("static load-case batch solving", () => {
     expect(solved.cases[1]!.diagnostics.iterations).toBe(0);
   });
 
-  test("matches a direct solve for signed tensor superposition and recomputed von Mises", () => {
+  test("solves loads with signed factors as the loads scaled by hand", () => {
     const model = caseModel();
     const boundaryConditions = model.steps[0]!.boundaryConditions;
     const batch = solveStaticLinearTetLoadCases(model, boundaryConditions, [
-      { id: "a", loadNames: ["caseA"] },
-      { id: "b", loadNames: ["caseB"] }
+      { id: "b", loadNames: ["caseB"] },
+      { id: "both", loadNames: ["caseA", { name: "caseB", factor: -0.5 }] }
     ]);
     const direct = solveStaticLinearTet(model, { solverMode: "sparse" });
     expect(batch.ok).toBe(true);
     expect(direct.ok).toBe(true);
     if (!batch.ok || !direct.ok) return;
 
-    const combined = combineStaticLinearTetResults(batch.prepared, [
-      { factor: 1, result: batch.cases[0]!.result },
-      { factor: -0.5, result: batch.cases[1]!.result }
-    ]);
-    expect(combined.ok).toBe(true);
-    if (!combined.ok) return;
+    const combined = batch.cases[1]!;
+    expect(combined.diagnostics.relativeResidual).toBeLessThan(1e-9);
     for (let index = 0; index < combined.result.displacement.length; index += 1) {
       expect(combined.result.displacement[index]).toBeCloseTo(direct.result.displacement[index], 8);
       expect(combined.result.reactionForce[index]).toBeCloseTo(direct.result.reactionForce[index], 8);
@@ -89,5 +84,24 @@ describe("static load-case batch solving", () => {
       expect(combinedPrincipal.principalMin).toBeCloseTo(directPrincipal.principalMin, 7);
       expect(combinedPrincipal.maxShear).toBeCloseTo(directPrincipal.maxShear, 7);
     }
+  });
+
+  test("takes loads that cancel out, also where each alone would push the part away", () => {
+    const model = caseModel();
+    const held = model.steps[0]!.boundaryConditions;
+    const opposite: OpenFEAModelJson = { ...model, loads: [...model.loads, { name: "back", type: "nodalForce", nodeSet: "loadNodes", vector: [-50, 0, 50] }] };
+    const cancelling = { id: "cancelling", loadNames: ["caseA", { name: "back", factor: 2 }] };
+    const solved = solveStaticLinearTetLoadCases(opposite, held.filter((name) => name !== "settlement"), [cancelling]);
+    if (!solved.ok) throw new Error(solved.error.message);
+    expect(Math.max(...solved.cases[0]!.result.vonMises)).toBe(0);
+    // Nothing holds the part here.
+    expect(solveStaticLinearTetLoadCases(opposite, ["supportZ"], [{ id: "alone", loadNames: ["caseA"] }])).toMatchObject({ ok: false, caseId: "alone" });
+    expect(solveStaticLinearTetLoadCases(opposite, ["supportZ"], [cancelling]).ok).toBe(true);
+  });
+
+  test("refuses a factor that is not a number", () => {
+    const model = caseModel();
+    const solved = solveStaticLinearTetLoadCases(model, model.steps[0]!.boundaryConditions, [{ id: "a", loadNames: [{ name: "caseA", factor: Number.NaN }] }]);
+    expect(solved).toMatchObject({ ok: false, error: { code: "invalid-load-factor" } });
   });
 });

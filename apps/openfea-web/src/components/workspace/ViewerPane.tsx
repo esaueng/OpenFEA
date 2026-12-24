@@ -1,46 +1,56 @@
 import { lazy, Suspense, useMemo, type ReactNode } from "react";
 import { isStructuralResultSummary } from "@openfea/schema";
 import type { DisplayModel, Study } from "@openfea/schema";
-import { worstElementOverlayGeometry } from "../../meshQualityOverlay";
+import { PHONE_QUERY, useMediaQuery } from "../../hooks/useMediaQuery";
+import { elementOverlayGeometry } from "../../meshQualityOverlay";
 import { isStructuralStudy } from "../../safetyFactorBasis";
 import { meshArtifacts } from "../../state/derived";
+import { compareParts } from "../../state/comparison";
 import { shallowEqual } from "../../state/store";
 import { useWorkspace, useWorkspaceState, type Workspace } from "../../state/workspace";
-import { studyOf, type WorkspaceState } from "../../state/workspaceState";
-import { SolveProgressOverlay } from "../SolveProgressOverlay";
+import { dimensionsShown, studyOf, type WorkspaceState } from "../../state/workspaceState";
 import { WorkspaceNoticeBanner } from "../panels/PanelChrome";
+import { PlayRow } from "./PlayRow";
+import { ResultBar } from "./ResultBar";
+import { SectionControls } from "./SectionControls";
 import { loadModule } from "../../lib/loadModule";
 
 const lazyCadViewerImport = () => loadModule(() => import("../CadViewer")).then((module) => ({ default: module.CadViewer }));
 const CadViewer = lazy(lazyCadViewerImport);
 // Viewer-only (three.js); loaded with the first "Show worst elements" toggle.
-const WorstElementsOverlay = lazy(() => loadModule(() => import("../viewer/WorstElementsOverlay")));
+const MarkedElementsOverlay = lazy(() => loadModule(() => import("../viewer/MarkedElementsOverlay")));
 
 type ViewerProps = Parameters<typeof CadViewer>[0];
 
-/** The 3D view with the notice and the solve progress that float over it. */
+/** The bar, the 3D view with the notice that floats over it, and the row to play. */
 export function ViewerPane({ displayModel, study }: { displayModel: DisplayModel; study: Study }) {
   const workspace = useWorkspace();
   const selectData = useMemo(() => viewerData(workspace), [workspace]);
   const data = useWorkspaceState(selectData, shallowEqual);
   const handlers = useMemo(() => viewerHandlers(workspace), [workspace]);
+  const isPhone = useMediaQuery(PHONE_QUERY);
+  const compared = useWorkspaceState((state) => (state.comparison ? compareParts().comparedView(state) : null));
   return (
-    // The notice floats over the viewer's top-right corner rather than heading the
+    // The notice floats over the lower edge of the view rather than heading the
     // side panel, so showing or dismissing it never shifts the panel's controls.
-    <div className="viewer-column">
-      <WorkspaceNoticeOverlay />
-      <SolveOverlay />
-      <Suspense fallback={(
-        <section className="viewer-shell viewer-loading" aria-label="3D CAD viewer loading">
-          <div className="viewer-import-card" role="status" aria-live="polite">
-            <span className="viewer-import-spinner" aria-hidden="true" />
-            <strong>Preparing the 3D view…</strong>
-            <small>Loading the viewer. The model appears as soon as it is ready.</small>
-          </div>
-        </section>
-      )}>
-        <CadViewer {...data} {...handlers} displayModel={displayModel} meshSummary={data.meshSummary ?? study.meshSettings.summary} meshPreviewOverlay={useWorstElementsOverlay(study)} />
-      </Suspense>
+    <div className="viewer-pane">
+      <ResultBar />
+      {isPhone ? null : <SectionControls />}
+      <div className="viewer-column">
+        <WorkspaceNoticeOverlay />
+        <Suspense fallback={(
+          <section className="viewer-shell viewer-loading" aria-label="3D CAD viewer loading">
+            <div className="viewer-import-card" role="status" aria-live="polite">
+              <span className="viewer-import-spinner" aria-hidden="true" />
+              <strong>Preparing the 3D view…</strong>
+              <small>Loading the viewer. The part appears as soon as it is ready.</small>
+            </div>
+          </section>
+        )}>
+          <CadViewer {...data} {...handlers} displayModel={displayModel} meshPreviewOverlay={useMarkedElementsOverlay(study)} {...compared} />
+        </Suspense>
+      </div>
+      <PlayRow />
     </div>
   );
 }
@@ -49,102 +59,110 @@ function viewerData({ select, playback: player }: Workspace) {
   return (state: WorkspaceState) => {
     const { viewer, navigation, drafts, selection, playback, exports } = state;
     const data = select.resultData(state);
+    const picksObject = navigation.activeStep === "loads" && drafts.nextType === "gravity";
     const packed = playback.cache.status === "ready" ? playback.cache.cache.packed ?? null : null;
     return {
       importingModelFilename: state.imports.active?.filename,
       activeStep: navigation.activeStep,
       selectedFaceId: selection.primaryFaceId,
       additionalSelectedFaceIds: select.additionalFaceIds(state),
-      payloadObjectSelectionMode: navigation.activeStep === "loads" && drafts.loadType === "gravity",
+      payloadObjectSelectionMode: picksObject,
       holeWallPicking: select.holeWallPicking(state),
-      selectedPayloadObject: selection.payloadObject,
+      selectedPayloadObject: picksObject ? selection.payloadObject : null,
+      faceCard: exports.capturing ? null : selection.card,
+      boxedEntry: exports.capturing || playback.playing ? null : select.boxedEntry(state),
+      isEntryOpen: Boolean(navigation.openEntry),
       highlightedBodyId: navigation.activeStep === "material" ? viewer.highlightedBodyId : null,
-      viewMode: viewer.captureViewMode ?? viewer.viewMode,
+      viewMode: select.drawnView(state),
       resultsEligible: select.resultDisplayEligible(state),
       resultMode: viewer.resultMode,
       stressComponent: viewer.stressComponent,
-      showDeformed: viewer.showDeformed,
+      showDeformed: select.drawnBent(state),
       resultPlaybackPlaying: playback.playing,
       // The boundary figure hides the dimension overlay: its lines and labels
       // sit outside the model and would make the report camera zoom far out.
-      showDimensions: viewer.captureViewMode ? false : viewer.showDimensions,
+      showDimensions: viewer.captureViewMode !== "model" && dimensionsShown(state),
       stressExaggeration: viewer.stressExaggeration,
       deformationScaleMode: viewer.deformationScaleMode,
       showElementEdges: viewer.showElementEdges,
       resultVolumeField: select.sectionContours(state)?.field,
-      sectionNote: select.sectionContours(state)?.note,
       resultFields: select.visibleFields(state),
       resultColorScale: select.colorScale(state).scale,
+      colorScaleControl: select.colorScale(state).control,
+      singleKeys: state.preferences.singleKeyShortcuts,
       sectionPlane: viewer.sectionPlane,
-      resultProbes: viewer.probes as ViewerProps["resultProbes"],
+      resultProbes: select.pins(state),
       surfaceMesh: data?.surfaceMesh,
       meshPreviewSurface: select.meshPreviewSurface(state),
       captureBusy: exports.capturing,
-      resultsStale: Boolean(select.resultsOutdatedBy(state)),
       resultPeaks: select.resultPeaks(state),
+      shownState: select.shownState(state),
       resultPeakLocations: data && isStructuralResultSummary(data.summary) ? data.summary.peakLocations : undefined,
+      resultMarks: exports.marks,
+      notJudgedWithin: select.notJudgedWithin(state),
       safetyFactorBasis: isStructuralStudy(studyOf(state)) ? select.safetyFactorBasis(state) : undefined,
       assignedFaceTints: select.assignedFaceTints(state),
       resultPlaybackBufferCache: packed,
       resultPlaybackFrameController: playback.playing && packed ? player.frames : undefined,
-      meshSummary: data?.solverMeshSummary ?? undefined,
       unitSystem: select.unitSystem(state),
       themeMode: state.preferences.themeMode,
       projectionMode: viewer.projectionMode,
       fitSignal: viewer.fitSignal,
       viewAxis: viewer.viewAxis,
       viewAxisSignal: viewer.viewAxisSignal,
-      loadMarkers: select.loadMarkers(state),
+      loadMarkers: shownLoadMarkers(select, state),
       supportMarkers: select.supportMarkers(state),
+      freeBodies: exports.capturing ? undefined : select.movement(state)?.bodies,
       printLayerOrientation: select.printLayerOrientation(state)
     } satisfies Partial<ViewerProps>;
   };
 }
 
-function viewerHandlers({ viewer, selection, playback, exports }: Workspace) {
+/** On a result the loads behind it. Where loads are set up all of them, set back where the shown case does not have them, and in the report's figure of the set-up each in full. */
+function shownLoadMarkers(select: Workspace["select"], state: WorkspaceState) {
+  const { viewer, navigation } = state;
+  if (viewer.captureViewMode === "model") return select.loadMarkers(state);
+  const isOnResult = Boolean(select.resultData(state)?.fields.length) && navigation.activeStep !== "loads" && !viewer.shownCaseId;
+  return isOnResult ? select.resultLoadMarkers(state) : select.caseLoadMarkers(state);
+}
+
+function viewerHandlers({ viewer, selection, playback, exports, showDetails }: Workspace) {
   return {
     onViewerMiss: selection.clearPicks,
     onSelectFace: selection.pickFace,
+    onCloseFaceCard: selection.closeCard,
+    onFacesAdded: () => selection.collectFaces(false),
+    onOpenEntry: (kind, id) => {
+      selection.openEntry(kind, id);
+      showDetails();
+    },
     onAddResultProbe: viewer.addProbe,
     onFitView: viewer.fitDefaultView,
-    onToggleDimensions: viewer.toggleDimensions,
-    onViewModeChange: (viewMode) => viewer.setViewer({ viewMode }),
-    onSectionPlaneChange: (sectionPlane) => viewer.setViewer({ sectionPlane }),
-    onProjectionModeChange: (projectionMode) => viewer.setViewer({ projectionMode }),
+    onColorScaleChange: viewer.setColorScale,
+    onScaleEnd: viewer.setScaleEnd,
     onMeasureDisplayModelDimensions: (dimensions) => {
       exports.modelViewReady();
       viewer.measureModel(dimensions);
     },
     onResultRenderBoundsChange: (renderBounds) => viewer.setViewer({ renderBounds }),
     onViewerInteractionChange: playback.setViewerInteracting,
-    onRegisterCapture: exports.registerViewerCapture
+    onRegisterCapture: exports.registerViewerCapture,
+    onViewReady: exports.viewReady
   } satisfies Partial<ViewerProps>;
 }
 
-function useWorstElementsOverlay(study: Study): ReactNode {
-  const shown = useWorkspaceState((state) => state.viewer.showWorstMeshElements);
+function useMarkedElementsOverlay(study: Study): ReactNode {
+  const marked = useWorkspaceState((state) => state.viewer.markedElements);
   const model = meshArtifacts(study)?.actualCoreModel?.model;
-  const worstElements = study.meshSettings.summary?.qualityMetrics?.worstElements;
   return useMemo(() => {
-    if (!shown || !model || !worstElements?.length) return null;
-    try {
-      const geometry = worstElementOverlayGeometry(model, worstElements);
-      return geometry ? <Suspense fallback={null}><WorstElementsOverlay geometry={geometry} /></Suspense> : null;
-    } catch {
-      return null;
-    }
-  }, [model, shown, worstElements]);
+    const geometry = marked && model ? elementOverlayGeometry(model, marked.indices) : null;
+    return geometry ? <Suspense fallback={null}><MarkedElementsOverlay geometry={geometry} /></Suspense> : null;
+  }, [marked, model]);
 }
 
 function WorkspaceNoticeOverlay() {
-  const { select, dismissNotice, selection, runs } = useWorkspace();
+  const { select, dismissNotice, selection } = useWorkspace();
   const notice = useWorkspaceState(select.notice);
   const activeStep = useWorkspaceState((state) => state.navigation.activeStep);
-  return notice ? <WorkspaceNoticeBanner notice={notice} activeStep={activeStep} onDismiss={() => dismissNotice(notice.key)} onGoToStep={selection.goToStep} onRerun={() => void runs.start()} /> : null;
-}
-
-function SolveOverlay() {
-  const { runs } = useWorkspace();
-  const run = useWorkspaceState((state) => state.run);
-  return run.active ? <SolveProgressOverlay progress={run.progress} phase={run.phase} estimatedRemainingMs={run.timing?.estimatedRemainingMs} onStop={() => void runs.stop()} /> : null;
+  return notice ? <WorkspaceNoticeBanner notice={notice} activeStep={activeStep} onDismiss={() => dismissNotice(notice.key)} onGoToStep={selection.goToStep} /> : null;
 }

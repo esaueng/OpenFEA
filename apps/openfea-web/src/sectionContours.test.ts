@@ -124,6 +124,12 @@ describe("a cut face without contours", () => {
     expect(sectionContours(input({})).note).toMatch(/Run the simulation again/);
   });
 
+  test("of a shape names it as the rest of the app does", () => {
+    const noteOf = (analysisType: string) => sectionContours(input({ resultMode: "mode_shape", data: { summary: { analysisType } as never, volumeMesh: volumeMesh as never, volumeStates: [{ modeIndex: 1, fields: [] }] as never } })).note;
+    expect(noteOf("modal_analysis")).toBe("This result has no vibration shape inside the part, so the cut face has no contours.");
+    expect(noteOf("linear_buckling")).toContain("no buckling shape inside");
+  });
+
   test("of contact pressure says that it acts on the surface", () => {
     expect(sectionContours(input({ resultMode: "contact_pressure" })).note).toMatch(/on the surface only/);
   });

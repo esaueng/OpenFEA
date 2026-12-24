@@ -54,20 +54,20 @@ export function cancelWasmMeshing(reason?: string): void {
 
 function throwIfMeshingCancelled(generation: number): void {
   if (generation === meshCancellationGeneration) return;
-  const error = new Error("Mesh generation cancelled.");
+  const error = new Error("Mesh generation stopped.");
   error.name = "AbortError";
   throw error;
 }
 
 const MESH_PHASE_MESSAGES: Record<string, string> = {
-  load: "Loading gmsh WebAssembly module...",
-  init: "Starting in-browser mesher...",
-  import: "Importing geometry into gmsh...",
-  mesh2d: "Meshing surfaces...",
-  mesh3d: "Meshing volume...",
-  order2: "Elevating mesh to quadratic (Tet10) elements...",
-  write: "Writing mesh...",
-  parse: "Building Core volume mesh artifact..."
+  load: "Loading the mesher (Gmsh).",
+  init: "Starting the mesher.",
+  import: "Reading the part.",
+  mesh2d: "Meshing the surfaces.",
+  mesh3d: "Meshing the volume.",
+  order2: "Making the elements quadratic.",
+  write: "Writing the mesh.",
+  parse: "Preparing the mesh for the solver."
 };
 
 /** Worker phase order; drives the mesh step's phase-progress display. */
@@ -88,12 +88,12 @@ export type WasmMeshPhaseProgress = {
   attempt?: { attempt: number; stage: "size" | "repair"; sizeMm?: number };
 };
 
-/** "Meshing volume... — retry 3 at 8 mm" instead of a silently repeating phase stream. */
+/** "Meshing the volume (attempt 3 at 8 mm)." instead of a silently repeating phase stream. */
 function messageWithAttempt(message: string, attempt: WasmMeshPhaseProgress["attempt"]): string {
   if (!attempt || attempt.attempt <= 1) return message;
   const size = attempt.sizeMm !== undefined ? ` at ${Number(attempt.sizeMm.toFixed(1))} mm` : "";
-  const stage = attempt.stage === "repair" ? ", geometry repair" : "";
-  return `${message} — retry ${attempt.attempt}${size}${stage}`;
+  const stage = attempt.stage === "repair" ? ", closing gaps" : "";
+  return `${message.slice(0, -1)} (attempt ${attempt.attempt}${size}${stage}).`;
 }
 
 export type WasmMeshStudyResult = { study: Study; message: string } | null;
@@ -137,7 +137,7 @@ async function meshWorkerRun(options: WasmMeshOptions): Promise<WasmMeshStudyRes
   // mesh racing a manual one) stacked serial jobs on the worker — the phase
   // log churned for minutes and read as an infinite loop.
   if (activeMeshRuns > 0) {
-    cancelWasmMeshing("Superseded by a newer mesh request.");
+    cancelWasmMeshing("A newer mesh was asked for.");
   }
   const cancellationGeneration = meshCancellationGeneration;
   activeMeshRuns += 1;
@@ -256,7 +256,7 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
     }
     const fuseBodyGroups = structuralBodies.stepFuseBodyGroups(meshedStudy, registry);
     if (localSizingPlan?.preflight.status === "block") {
-      throw new MeshLocalSizingPreflightError(localSizingPlan.preflight.message ?? "Local sizing exceeds the browser solver DOF limit.");
+      throw new MeshLocalSizingPreflightError(localSizingPlan.preflight.message ?? "The local sizes need more nodes than can be solved here.");
     }
     if (localSizingPlan?.preflight.message) localSizingNotes.push(localSizingPlan.preflight.message);
     if (sizing.size > THIN_WALL_NOTE_RATIO * stepPlan.part.thinnestSection) {
@@ -287,26 +287,26 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
     actualMeshSizeMm = stepResult.qualityRefinement?.usedMeshSizeMm ?? stepResult.budgetCoarsening?.usedMeshSizeMm ?? requestedMeshSizeMm;
     meshedPacked = stepResult;
     if (stepResult.algorithm3D === "frontal") {
-      algorithmNote = "The Delaunay attempt could not produce an acceptable mesh; the Frontal 3D algorithm produced this mesh.";
+      algorithmNote = "The usual way of meshing gave no good mesh, so another one made it (Frontal instead of Delaunay).";
     }
     elevationNote = formatElevationNote(stepResult);
     if (stepResult.qualityRefinement) {
       const { requestedMeshSizeMm, usedMeshSizeMm, direction } = stepResult.qualityRefinement;
       refinementNote = direction === "finer"
-        ? `Mesh quality at the ${formatMeshSizeMm(requestedMeshSizeMm)} mm size missed the quality floor on this geometry; the mesh was automatically refined to ${formatMeshSizeMm(usedMeshSizeMm)} mm.`
-        : `Mesh quality at the ${formatMeshSizeMm(requestedMeshSizeMm)} mm size missed the quality floor on this geometry; the mesh was automatically adjusted to ${formatMeshSizeMm(usedMeshSizeMm)} mm (coarser) to remove near-degenerate elements. Local stress resolution may be lower than the selected preset.`;
+        ? `Elements of ${formatMeshSizeMm(requestedMeshSizeMm)} mm came out too flat on this part, so the mesh was made finer, with ${formatMeshSizeMm(usedMeshSizeMm)} mm.`
+        : `Elements of ${formatMeshSizeMm(requestedMeshSizeMm)} mm came out too flat on this part, so the mesh was made coarser, with ${formatMeshSizeMm(usedMeshSizeMm)} mm. It shows the stress in less detail than the preset you chose.`;
     }
     if (stepResult.multiBodyFusion) {
       const { inputVolumeCount, fusedVolumeCount } = stepResult.multiBodyFusion;
       multiBodyFusionNote = fusedVolumeCount === 1
-        ? `The STEP file contains ${inputVolumeCount} solid bodies that touch or overlap; they were fused into one part for meshing. Review the fused geometry before relying on results.`
-        : `The STEP file contains ${inputVolumeCount} solid bodies; touching or overlapping bodies were fused into ${fusedVolumeCount} parts for meshing. Review the fused geometry before relying on results.`;
+        ? `The STEP file contains ${inputVolumeCount} solid bodies that touch or overlap. They were fused into one for the mesh. Check the fused shape before you rely on the results.`
+        : `The STEP file contains ${inputVolumeCount} solid bodies. Those that touch or overlap were fused, which leaves ${fusedVolumeCount} for the mesh. Check the fused shape before you rely on the results.`;
     }
     if (stepResult.geometryRepair) {
       const { profile, toleranceMm } = stepResult.geometryRepair;
       geometryRepairNote = profile === "quality"
-        ? `Tiny or sliver STEP features were automatically healed before meshing (repair tolerance ${formatMeshSizeMm(toleranceMm)} mm); the original quality floor remained enforced. Review the repaired geometry before relying on results.`
-        : `Open or invalid STEP boundaries were automatically sewn before meshing (repair tolerance ${formatMeshSizeMm(toleranceMm)} mm). Review the repaired geometry before relying on results.`;
+        ? `Tiny edges and narrow faces were joined to their neighbours before meshing, within ${formatMeshSizeMm(toleranceMm)} mm. Check the shape before you rely on the results.`
+        : `Small gaps between the faces were closed before meshing, within ${formatMeshSizeMm(toleranceMm)} mm. Check the shape before you rely on the results.`;
     }
     if (stepResult.budgetCoarsening) {
       budgetNote = formatBudgetCoarseningNote(stepResult.budgetCoarsening, { elementOrder, localSizes: Boolean(localSizingPlan?.targets.length) });
@@ -331,7 +331,6 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
 
   const nodes = artifact.metadata.nodeCount;
   const elements = artifact.metadata.elementCount;
-  const elementType = artifact.elements[0]?.type ?? "Tet4";
   const summary: NonNullable<Study["meshSettings"]["summary"]> = {
     nodes,
     elements,
@@ -379,7 +378,7 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
         summary
       }
     },
-    message: `Mesh generated in browser (gmsh-wasm): ${nodes.toLocaleString()} nodes, ${elements.toLocaleString()} ${elementType} elements.`
+    message: `Meshed with ${nodes.toLocaleString()} nodes and ${elements.toLocaleString()} elements.`
   };
 }
 
@@ -397,19 +396,19 @@ export function actualElementOrderForArtifact(artifact: Pick<CoreVolumeMeshArtif
 
 export function formatElevationNote(result: Pick<import("../workers/meshProtocol").MeshWorkerResults["meshGeoScript"], "elevation" | "straightenedEdgeCount">): string | undefined {
   if (result.elevation === "partly_straight") {
-    return `Curving the element edges turned some elements inside out on this geometry, so ${(result.straightenedEdgeCount ?? 0).toLocaleString()} edges were kept straight (slightly less accurate there).`;
+    return `${(result.straightenedEdgeCount ?? 0).toLocaleString()} element edges on curved faces were kept straight, which is slightly less accurate there.`;
   }
   if (result.elevation === "straight_edge") {
-    return "Curving the element edges turned elements inside out on this geometry, so every edge was kept straight (slightly less accurate on curved boundaries).";
+    return "All element edges were kept straight, which is slightly less accurate on curved faces.";
   }
   return undefined;
 }
 
 export function formatBudgetCoarseningNote(coarsening: MeshBudgetCoarsening, mesh: { elementOrder: 1 | 2; localSizes: boolean }): string {
-  const dofs = (nodes: number) => (nodes * 3).toLocaleString("en-US");
-  const quadratic = mesh.elementOrder === 2 ? " Elements stay quadratic (Tet10)." : "";
+  const count = (nodes: number) => nodes.toLocaleString("en-US");
+  const quadratic = mesh.elementOrder === 2 ? " The elements stay quadratic." : "";
   const local = mesh.localSizes ? ` Local sizes were increased by the same factor (${coarsening.sizeFactor.toFixed(2)}).` : "";
-  return `A mesh at ${formatMeshSizeMm(coarsening.requestedMeshSizeMm)} mm would need about ${dofs(coarsening.requestedNodeCount)} DOF, above the ${dofs(coarsening.maxNodeCount)} DOF limit, so the element size was increased to ${formatMeshSizeMm(coarsening.usedMeshSizeMm)} mm.${local}${quadratic}`;
+  return `A mesh at ${formatMeshSizeMm(coarsening.requestedMeshSizeMm)} mm would need about ${count(coarsening.requestedNodeCount)} nodes, more than the ${count(coarsening.maxNodeCount)} that can be solved here, so the elements were made ${formatMeshSizeMm(coarsening.usedMeshSizeMm)} mm large.${local}${quadratic}`;
 }
 
 /** Above this size-to-wall ratio a wall gets a single, stretched layer of elements. */

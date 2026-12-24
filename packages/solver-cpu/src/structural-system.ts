@@ -66,7 +66,7 @@ export function prepareStructuralSystem(
       ok: false,
       error: {
         code: "insufficient-modal-constraints",
-        message: "The supports and contacts leave part of the model free to move. Vibration analysis needs every part held: add a support, or a tie where parts stick together."
+        message: "The supports and contacts leave something free to move. A vibration needs every body held: add a support, or a tie where bodies stick together."
       }
     };
   }
@@ -144,7 +144,7 @@ export function assembleLumpedMass(model: NormalizedOpenFEAModel, analysisLabel:
         ok: false,
         error: {
           code: "missing-material-density",
-          message: `${analysisLabel} solve requires material density.`
+          message: "This study needs the density of every material."
         }
       };
     }

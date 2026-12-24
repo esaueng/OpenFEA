@@ -7,7 +7,8 @@ import { SOLVER_SETTINGS } from "@openfea/study-core";
 import { deriveStudyForType } from "../../../state/studyCommands";
 import { sampleProject } from "../../../state/testSupport";
 import { SolverSettingsForm } from "./SolverSettingsForm";
-import { timeStepFollowing, type SolverNoteProps } from "./solverNotes";
+import { timeStepFollowing } from "../../../resultQuality";
+import type { SolverNoteProps } from "./solverNotes";
 
 let project: Project;
 let displayModel: DisplayModel;
@@ -105,13 +106,13 @@ describe("frequency response", () => {
 
   test("offers a modal study while they are unknown", () => {
     const { onOpenStudyOfType } = form(studyOf("harmonic_response", sweep));
-    fireEvent.click(screen.getByRole("button", { name: "Add a modal study" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add a vibration study" }));
     expect(onOpenStudyOfType).toHaveBeenCalledWith("modal_analysis");
   });
 });
 
 describe("time step", () => {
-  test("a step that follows the first natural frequency is a twentieth of its period, rounded down", () => {
+  test("a step that follows the lowest natural frequency is a twentieth of its period, rounded down", () => {
     expect(timeStepFollowing(100)).toBe(0.0005);
     expect(timeStepFollowing(48)).toBe(0.001);
     for (const hz of [3.7, 48, 240, 333, 999]) {
@@ -120,9 +121,9 @@ describe("time step", () => {
     }
   });
 
-  test("suggests a shorter step when the stored one misses the first natural frequency", () => {
+  test("suggests a shorter step when the stored one misses the lowest natural frequency", () => {
     const { onChange, text } = form(studyOf("dynamic_structural", { endTime: 0.1, timeStep: 0.005 }), { naturalFrequencies: { hz: [100], studyName: "Modal" } });
-    expect(text()).toContain("too long to follow the first natural frequency of the part, 100 Hz (from “Modal”)");
+    expect(text()).toContain("too long to follow the lowest natural frequency of the part, 100 Hz (from “Modal”)");
     fireEvent.click(screen.getByRole("button", { name: "Use 0.0005 s" }));
     expect(onChange).toHaveBeenCalledWith({ timeStep: 0.0005 });
   });
@@ -136,8 +137,8 @@ describe("time step", () => {
   test("warns only where vibration is missed, not where the load is spread over many periods", () => {
     const at = (loadProfile: string) => {
       form(studyOf("dynamic_structural", { endTime: 0.1, timeStep: 0.005, loadProfile }), { naturalFrequencies: { hz: [400], studyName: "Modal" } });
-      const note = screen.getByText(/too long to follow/).parentElement!;
-      const shown = { warns: note.classList.contains("warning"), text: note.textContent! };
+      const note = screen.getByText(/too long to follow/).closest("p")!;
+      const shown = { warns: note.classList.contains("panel-warning"), text: note.parentElement!.textContent! };
       cleanup();
       return shown;
     };
@@ -148,12 +149,12 @@ describe("time step", () => {
 
   test("says that playback jumps when few frames are stored during a vibration, and that peaks are kept", () => {
     const { text } = form(studyOf("dynamic_structural", { endTime: 0.1, timeStep: 0.0005, outputInterval: 0.005 }), { naturalFrequencies: { hz: [80], studyName: "Modal" } });
-    expect(text()).toContain("Fewer than 5 frames are stored during one vibration at 80 Hz, so playback jumps. The moments of largest deformation are stored as well.");
+    expect(text()).toContain("Fewer than 5 moments are saved during one vibration at 80 Hz, so playback jumps. The moments of largest deformation are saved as well.");
   });
 
   test("confirms a step that is short enough", () => {
     const { text } = form(studyOf("dynamic_structural", { timeStep: 0.0005 }), { naturalFrequencies: { hz: [100], studyName: "Modal" } });
-    expect(text()).toContain("Short enough to follow the first natural frequency of the part, 100 Hz");
+    expect(text()).toContain("Short enough to follow the lowest natural frequency of the part, 100 Hz");
   });
 
   test("says in words what a step can follow while nothing is known", () => {

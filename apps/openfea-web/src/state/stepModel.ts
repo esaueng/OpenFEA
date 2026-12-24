@@ -10,7 +10,7 @@ import { loadModule } from "../lib/loadModule";
 
 type StepRegistryReader = (contentBase64: string) => Promise<StepFaceRegistry>;
 
-const readStepRegistry: StepRegistryReader = async (contentBase64) => {
+export const readStepRegistry: StepRegistryReader = async (contentBase64) => {
   const stepFaces = await loadModule(() => import("../stepFaces"));
   return stepFaces.peekStepFaceRegistryForBase64(contentBase64) ?? stepFaces.stepFaceRegistryFromBase64(contentBase64);
 };
@@ -105,7 +105,7 @@ function withHealedModel(state: WorkspaceState, heal: { project: Project; displa
   return { ...state, document: { ...amendProject(state.document, change, () => heal.project), displayModel: heal.displayModel } };
 }
 
-function stepContent(displayModel: DisplayModel | null): string | null {
+export function stepContent(displayModel: DisplayModel | null): string | null {
   return displayModel?.nativeCad?.format === "step" ? displayModel.nativeCad.contentBase64 ?? null : null;
 }
 

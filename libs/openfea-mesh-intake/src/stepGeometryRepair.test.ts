@@ -160,7 +160,7 @@ describe("STEP geometry inspection and repair", () => {
     await expect(repairStepGeometry(singleSheetStep)).rejects.toBeInstanceOf(StepGeometryError);
     await expect(meshStepToMshV2(singleSheetStep, { meshSizeMm: 3 })).rejects.toMatchObject({
       name: "StepGeometryError",
-      message: expect.stringContaining("Use Fix open surfaces under Geometry")
+      message: expect.stringContaining("Use Close the gaps under Part")
     });
   });
 
@@ -175,9 +175,9 @@ describe("STEP geometry inspection and repair", () => {
       name: "StepGeometryError",
       message: expect.stringMatching(/^Gmsh failed to create the 3D mesh for the imported solid\./)
     });
-    expect((composed as Error).message).toContain("Automatic geometry repair was also tried");
-    expect((composed as Error).message).toContain("was discarded");
-    expect((composed as Error).message).toContain("Use Fix open surfaces under Geometry");
+    expect((composed as Error).message).toContain("Joining its faces within 0.05 mm was tried too");
+    expect((composed as Error).message).toContain("but did not close the part");
+    expect((composed as Error).message).toContain("Use Close the gaps under Part");
     expect((composed as Error).message).not.toContain(repairError.message);
   });
 
@@ -186,7 +186,7 @@ describe("STEP geometry inspection and repair", () => {
 
     expect(error).toMatchObject({
       name: "StepGeometryError",
-      message: "Open STEP surfaces remain after sewing and boundary patching; no solid volume could be created."
+      message: "The part still has open faces after its gaps were closed, so it is not a solid body."
     });
     expect(error.name).not.toBe(STEP_GEOMETRY_REPAIR_LOST_VOLUME_ERROR_NAME);
   });

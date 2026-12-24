@@ -7,7 +7,7 @@ import type {
 } from "./model-json";
 
 export const COMPLEX_GEOMETRY_REQUIRES_VOLUME_MESH =
-  "OpenFEA Core requires an actual volume mesh for complex geometry. Use Cloud FEA or generate a Core mesh.";
+  "This part needs a mesh of its real shape before it can be solved.";
 
 export type MeshLike = {
   nodes?: { coordinates?: number[] | Float64Array };

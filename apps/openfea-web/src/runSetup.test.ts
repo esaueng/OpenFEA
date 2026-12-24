@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { Project, Study } from "@openfea/schema";
-import { STUDY_TYPES } from "@openfea/study-core";
+import { storedColumns, STUDY_TYPES } from "@openfea/study-core";
 import { describeRunSetup, runSetupChanges } from "./runSetup";
 import { createLocalStudy } from "./localProjectFactory";
 import { sampleProject } from "./state/testSupport";
@@ -29,6 +29,15 @@ describe("what a run changed in the setup", () => {
     expect(changesTo({ loads: [{ ...load!, parameters: { ...load!.parameters, direction: [1, 0, 0] } }] })[0]).toBe("L1: into the face → +X");
   });
 
+  test("leaves the area in mm² out of the name of a face beside inches", () => {
+    const [selection] = study.namedSelections;
+    const onFace = (name: string, entityId: string) => describeSetup({ ...study, constraints: [support!], namedSelections: [{ ...selection!, id: support!.selectionRef, name, geometryRefs: [{ ...selection!.geometryRefs[0]!, entityId }] }] } as Study);
+    const change = (unitSystem: "SI" | "US") => runSetupChanges(onFace("+X planar face F7 (3,480 mm²)", "f7"), onFace("-X planar face F0 (4,800 mm²)", "f0"), unitSystem).join();
+    expect(change("SI")).toContain("+X planar face F7 (3,480 mm²) → -X planar face F0 (4,800 mm²)");
+    expect(change("US")).toContain("+X planar face F7 → -X planar face F0");
+    expect(change("US")).not.toContain("mm²");
+  });
+
   test("lists what was added and removed", () => {
     expect(changesTo({ loads: [] })).toEqual([expect.stringMatching(/^L1 removed \(Force 500 N, into the face, .+\)$/)]);
     expect(changesTo({ constraints: [support!, { ...support!, id: "second", parameters: { label: "FS 2" } }] })[0]).toMatch(/^FS 2 added \(.+\)$/);
@@ -46,9 +55,28 @@ describe("what a run changed in the setup", () => {
     expect(changesTo({ loadCases: cases } as Partial<Study>)).toEqual(['Load case "Default" added (L1)', 'Load case "Wind" added (no loads, not solved)']);
   });
 
+  test("lists load cases with factors by their loads, never by how they are stored", () => {
+    const loads = [load!, { ...load!, id: "second", parameters: { ...load!.parameters, label: "L2" } }];
+    const factored = (factor: number) => describeSetup({ ...study, loads, ...storedColumns(loads, [{ id: "one", name: "One", enabled: true, factors: new Map([[load!.id, 1], ["second", factor]]) }, { id: "two", name: "Two", enabled: false, factors: new Map([[load!.id, 1]]) }]) } as Study);
+    const { setup } = factored(1.5);
+    expect(setup.filter(({ label }) => label.startsWith("Load case")).map(({ label, parts }) => [label, ...parts])).toEqual([['Load case "One"', "L1, 1.5 × L2", ""], ['Load case "Two"', "L1", "not solved"]]);
+    expect(runSetupChanges(factored(1.5), factored(2), "SI")).toEqual(['Load case "One": L1, 1.5 × L2 → L1, 2 × L2']);
+  });
+
+  test("a load case that combines others changes with their loads only, also against an earlier record", () => {
+    const loads = [load!, { ...load!, id: "second", parameters: { ...load!.parameters, label: "L2" } }];
+    const combined = (name: string, side: string[], factor = 1.35) => describeSetup({ ...study, loads, loadCases: [{ id: "down", name, enabled: true, loadIds: [load!.id, "second"] }, { id: "side", name: "Side", enabled: true, loadIds: side }], loadCombinations: [{ id: "combo", name: "Combo", enabled: true, factors: [{ caseId: "down", factor }] }] } as unknown as Study);
+    const now = combined("Down", []);
+    expect(runSetupChanges(now, combined("Weight", []), "SI")).toEqual([]);
+    // It named the load cases.
+    const earlier = { ...now, setupDigest: "earlier", setup: now.setup.map((item) => (item.key === "case:combo" ? { ...item, key: "combination:combo", parts: ["1.35 × Down", ""], digest: "earlier" } : item)) };
+    expect(runSetupChanges(earlier, now, "SI")).toEqual([]);
+    expect(runSetupChanges(earlier, combined("Down", [], 1.5), "SI")).toEqual(['Load case "Combo": 1.35 × L1, 1.35 × L2 → 1.5 × L1, 1.5 × L2']);
+  });
+
   test("shows a new model by its file and size", () => {
     const next = describeSetup(study, { ...project, geometryFiles: [{ ...project.geometryFiles[0]!, filename: "rib-2mm.step" }] }, { ...displayModel, dimensions: { ...displayModel.dimensions!, x: displayModel.dimensions!.x + 2 } });
-    expect(runSetupChanges(base, next, "SI")).toEqual([expect.stringMatching(/^Geometry: .+, .+ mm × .+ mm × .+ mm → rib-2mm\.step, .+ mm × .+ mm × .+ mm$/)]);
+    expect(runSetupChanges(base, next, "SI")).toEqual([expect.stringMatching(/^Part: .+, .+ mm × .+ mm × .+ mm → rib-2mm\.step, .+ mm × .+ mm × .+ mm$/)]);
   });
 
   test("says that something changed when the words cannot tell what", () => {

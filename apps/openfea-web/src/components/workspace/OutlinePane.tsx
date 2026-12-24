@@ -1,12 +1,12 @@
 import { useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent } from "react";
-import { AlertTriangle, Anchor, ArrowDownToLine, Box, ChartColumn, Check, ChevronDown, ChevronRight, Circle, Clock, Ellipsis, Grid3x3, Layers3, Link2, LoaderCircle, Plus, SlidersHorizontal, X, type LucideIcon } from "lucide-react";
-import { useFocusTrap } from "../../hooks/useFocusTrap";
+import { AlertTriangle, Anchor, ArrowDownToLine, Box, ChartColumn, Check, ChevronDown, ChevronRight, Circle, Clock, Contrast, Ellipsis, EqualApproximately, Grid3x3, Layers3, Link2, LoaderCircle, Plus, SlidersHorizontal, Target, X, type LucideIcon } from "lucide-react";
 import { isDestructive, openRow, rowCommands, type WorkspaceCommand } from "../../state/commands";
 import type { OutlineRow, OutlineStatus } from "../../state/outline";
-import { useWorkspace, useWorkspaceState, type Workspace } from "../../state/workspace";
+import { useWorkspace, useWorkspaceState } from "../../state/workspace";
 import type { WorkspaceState } from "../../state/workspaceState";
 import type { StepId } from "../../state/steps";
 import { PopupMenu } from "../ui/PopupMenu";
+import { RenameField } from "../ui/RenameField";
 
 const SECTION_ICONS: Record<StepId, LucideIcon> = {
   model: Box,
@@ -16,6 +16,7 @@ const SECTION_ICONS: Record<StepId, LucideIcon> = {
   connections: Link2,
   mesh: Grid3x3,
   run: SlidersHorizontal,
+  goal: Target,
   results: ChartColumn
 };
 
@@ -23,28 +24,20 @@ const STATUS_ICONS: Record<OutlineStatus, { icon: LucideIcon; words: string } | 
   done: { icon: Check, words: "complete" },
   todo: { icon: Circle, words: "to do" },
   problem: { icon: AlertTriangle, words: "needs attention" },
+  probable: { icon: EqualApproximately, words: "probably met" },
+  missed: { icon: X, words: "missed" },
+  undecided: { icon: Contrast, words: "undecided" },
   outdated: { icon: Clock, words: "outdated" },
   busy: { icon: LoaderCircle, words: "in progress" },
+  current: null,
   none: null
 };
 
-/** The outline over the viewer, where there is no room to dock it. */
-export function OutlineDrawer() {
-  const { openPopover } = useWorkspace();
-  const close = () => openPopover(null);
-  const drawerRef = useFocusTrap<HTMLDivElement>(true, close);
-  return (
-    <>
-      <div className="shortcut-popover-backdrop" aria-hidden="true" onMouseDown={close} />
-      <div ref={drawerRef} className="outline-drawer" id="workspace-outline" role="dialog" aria-modal="true" aria-label="Project outline">
-        <OutlinePane onNavigate={close} />
-      </div>
-    </>
-  );
-}
-
 /** The project as a tree. It is how every part of a study is found, opened, renamed and removed. */
-export function OutlinePane({ onNavigate }: { onNavigate?: () => void }) {
+export function OutlinePane({ onNavigate }: {
+  /** Called before a row opens what it stands for. */
+  onNavigate?: () => void;
+}) {
   const workspace = useWorkspace();
   const { select, openPopover } = workspace;
   const rows = useWorkspaceState(select.outline);
@@ -58,8 +51,8 @@ export function OutlinePane({ onNavigate }: { onNavigate?: () => void }) {
   const tabStop = [focusedId, selectedId].find((id) => rows.some((row) => row.id === id)) ?? rows[0]?.id;
 
   function open(row: OutlineRow): void {
-    openRow(workspace, row);
     onNavigate?.();
+    openRow(workspace, row);
   }
 
   function focusRow(row: OutlineRow | undefined): void {
@@ -93,9 +86,6 @@ export function OutlinePane({ onNavigate }: { onNavigate?: () => void }) {
         <button className="text-button" type="button" onClick={() => openPopover("newStudy")}>
           <Plus size={14} aria-hidden="true" />New study
         </button>
-        {onNavigate ? (
-          <button className="icon-button" type="button" aria-label="Close outline" onClick={onNavigate}><X size={16} aria-hidden="true" /></button>
-        ) : null}
       </div>
       <div ref={treeRef} className="outline-tree" role="tree" aria-label="Project outline">
         {rows.map((row) => (
@@ -182,12 +172,13 @@ interface RowProps {
 }
 
 function Row({ row, selected, tabStop, renaming, onOpen, onFocus, onKeyDown, onMenu, onRenamed }: RowProps) {
+  const { documents } = useWorkspace();
   const { target } = row;
   const isStudy = target.kind === "study";
   const expanded = useWorkspaceState((state) => isStudy && state.document.activeStudyId === target.studyId);
   const status = STATUS_ICONS[row.status];
   const Icon = target.kind === "step" ? SECTION_ICONS[target.step] : null;
-  const hasMenu = target.kind !== "step" || target.step === "mesh";
+  const hasMenu = target.kind === "step" ? target.step === "mesh" : target.kind !== "load_cases";
   const openMenuAt = (event: MouseEvent) => {
     event.preventDefault();
     event.stopPropagation();
@@ -214,10 +205,10 @@ function Row({ row, selected, tabStop, renaming, onOpen, onFocus, onKeyDown, onM
       {isStudy ? (expanded ? <ChevronDown className="outline-row-icon" aria-hidden="true" /> : <ChevronRight className="outline-row-icon" aria-hidden="true" />) : null}
       {Icon ? <Icon className="outline-row-icon" aria-hidden="true" /> : null}
       {renaming && isStudy
-        ? <RenameField studyId={target.studyId} name={row.label} onDone={onRenamed} />
+        ? <RenameField label="Study name" name={row.label} onRename={(name) => documents.renameStudy(target.studyId, name)} onDone={onRenamed} />
         : (
           <span className="outline-row-text">
-            <span className="outline-row-label">{row.label}</span>
+            <span className={target.kind === "load" ? "outline-row-label load-mark" : "outline-row-label"}>{row.label}</span>
             {isStudy ? <small>{[row.detail, row.note].filter(Boolean).join(" · ")}</small> : row.detail ? <span className="outline-row-detail">{row.detail}</span> : null}
           </span>
         )}
@@ -233,45 +224,4 @@ function Row({ row, selected, tabStop, renaming, onOpen, onFocus, onKeyDown, onM
 
 function rowName({ label, detail, status, note }: OutlineRow): string {
   return [label, detail, note ?? STATUS_ICONS[status]?.words].filter(Boolean).join(", ");
-}
-
-function RenameField({ studyId, name, onDone }: { studyId: string; name: string; onDone: () => void }) {
-  const { documents } = useWorkspace();
-  const [draft, setDraft] = useState(name);
-  const [error, setError] = useState<string | null>(null);
-  const commit = () => {
-    const refused = draft.trim() === name ? null : documents.renameStudy(studyId, draft);
-    if (refused) setError(refused);
-    else onDone();
-  };
-  return (
-    <span className="outline-rename">
-      <input
-        aria-label="Study name"
-        aria-invalid={error !== null}
-        aria-describedby={error ? "outline-rename-error" : undefined}
-        value={draft}
-        autoFocus
-        onFocus={(event) => event.currentTarget.select()}
-        onClick={(event) => event.stopPropagation()}
-        onChange={(event) => { setDraft(event.currentTarget.value); setError(null); }}
-        onBlur={() => { if (!error) commit(); else onDone(); }}
-        onKeyDown={(event) => {
-          event.stopPropagation();
-          if (event.key === "Enter") commit();
-          if (event.key === "Escape") onDone();
-        }}
-      />
-      {error ? <small className="field-error" id="outline-rename-error" role="alert">{error}</small> : null}
-    </span>
-  );
-}
-
-/** Where the user is, in words: "Static study · Loads". */
-export function currentPlace({ select }: Workspace): (state: WorkspaceState) => string {
-  return (state) => {
-    const study = select.study(state);
-    const step = select.outline(state).find((row) => row.target.kind === "step" && row.target.step === state.navigation.activeStep);
-    return [study?.name, step?.label].filter(Boolean).join(" · ");
-  };
 }

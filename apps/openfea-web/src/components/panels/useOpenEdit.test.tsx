@@ -7,9 +7,9 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { runtimeFor, sampleWorkspace } from "../../state/testSupport";
 import { studyOf } from "../../state/workspaceState";
 import { ContactBehavior } from "./ContactBehavior";
-import { DirectionField, typedDirectionProblem } from "./DirectionField";
 import { MeshLocalSizingSection } from "./MeshLocalSizingSection";
-import { OpenEditsContext, useOpenEdit } from "./useOpenEdit";
+import { StoredVectorField } from "./StoredField";
+import { OpenEditsContext } from "./useOpenEdit";
 
 afterEach(cleanup);
 
@@ -36,7 +36,7 @@ describe("fields that store a number when they are left", () => {
     expect(edits.any()).toBe(false);
     type(friction, "-1");
     expect(edits.commit()).toBe(false);
-    expect(status()).toMatch(/^Correct the open edit first\. Friction coefficient: Enter a number/);
+    expect(status()).toMatch(/^Correct what is typed first\. Friction coefficient: Enter a number/);
     expect(onChange).not.toHaveBeenCalled();
     type(friction, "0.35");
     expect(edits.commit()).toBe(true);
@@ -47,7 +47,7 @@ describe("fields that store a number when they are left", () => {
     const rule: MeshLocalSize = { id: "local-1", faceId: "step-face-5", fingerprint: "", sizeMm: 2, label: "+X face" };
     const stepModel: DisplayModel = { ...bracketDisplayModel, nativeCad: { format: "step", filename: "plate.step", contentBase64: "SVNPLTEwMzAzLTIxOw==" } };
     const onChange = vi.fn();
-    const { edits, status, unmount } = show(<MeshLocalSizingSection study={{ ...study, meshSettings: { ...study.meshSettings, localSizing: [rule] } }} displayModel={stepModel} selectedFace={null} unitSystem="SI" meshPlan={null} disabled={false} onChange={onChange} />);
+    const { edits, status, unmount } = show(<MeshLocalSizingSection study={{ ...study, meshSettings: { ...study.meshSettings, localSizing: [rule] } }} displayModel={stepModel} selectedFace={null} unitSystem="SI" meshPlan={null} disabled={false} onChange={onChange} asked={false} onAskTaken={vi.fn()} />);
     const size = screen.getByRole("textbox", { name: "Local size for +X face" });
     type(size, "0.01");
     expect(edits.commit()).toBe(false);
@@ -57,30 +57,30 @@ describe("fields that store a number when they are left", () => {
     act(() => void edits.commit());
     expect(onChange.mock.calls).toEqual([[[{ ...rule, sizeMm: 1.5 }]]]);
     expect(edits.any()).toBe(false);
-    // A size that is still to be added is no part of the study, but its form is in use.
-    type(screen.getByRole("textbox", { name: "Local size" }), "3");
-    expect(edits.any()).toBe(true);
-    expect(edits.commit()).toBe(true);
-    expect(edits.newEntry()).toEqual({ noun: "local mesh size", button: "Add to selected face" });
-    expect(edits.finishStep(vi.fn())).toBe(true);
-    expect(status()).toBe("The new local mesh size was not added. To include it, go back and add it.");
+    // What cannot be used stays behind when the user goes on, and is said.
+    type(size, "0.01");
+    const open = vi.fn();
+    act(() => edits.leave(open));
+    expect(open).toHaveBeenCalledOnce();
+    expect(status()).toContain("What you typed was not taken. Local size for +X face: The smallest local size is 0.05 mm.");
     expect(onChange).toHaveBeenCalledTimes(1);
+    type(size, "3");
+    expect(edits.any()).toBe(true);
     unmount();
     expect(edits.any()).toBe(false);
   });
 });
 
-test("a typed direction that cannot be used takes the focus to its component, not to the list of axes", async () => {
-  function Form({ direction }: { direction: [number, number, number] }) {
-    const problem = typedDirectionProblem(direction);
-    const form = useOpenEdit<HTMLDivElement>({ commit: vi.fn(), problem });
-    return <div ref={form}><DirectionField faceSides="offered" value={direction} invalid={problem !== null} onChange={vi.fn()} /></div>;
-  }
-  const { edits, status, rerender } = show(<Form direction={[1, Number.NaN, 0]} />);
-  expect(edits.commit()).toBe(false);
-  expect(status()).toBe("Correct the open edit first. Enter X, Y and Z for the direction.");
-  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Y" })));
-  rerender(<OpenEditsContext value={edits}><Form direction={[0, 0, 0]} /></OpenEditsContext>);
-  expect(edits.commit()).toBe(false);
-  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "X" })));
+test("typed components that cannot be used take the focus to the one at fault", async () => {
+  const problemOf = (value: readonly number[]) => (value.every((component) => component === 0) ? "At least one component must not be zero." : null);
+  const { edits, status } = show(<StoredVectorField name="Direction" kind="ratio" value={[1, 0, 0]} unitSystem="SI" problemOf={problemOf} onStore={vi.fn()} />);
+  const component = (name: string) => screen.getByRole("textbox", { name });
+  type(component("Y"), "");
+  act(() => void expect(edits.commit()).toBe(false));
+  expect(status()).toBe("Correct what is typed first. Direction: Type X, Y and Z.");
+  await waitFor(() => expect(document.activeElement).toBe(component("Y")));
+  type(component("Y"), "0");
+  type(component("X"), "0");
+  act(() => void expect(edits.commit()).toBe(false));
+  await waitFor(() => expect(document.activeElement).toBe(component("X")));
 });

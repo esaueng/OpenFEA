@@ -1,17 +1,19 @@
 import type { Study } from "@openfea/schema";
 import { describe, expect, test, vi } from "vitest";
 import { createDocumentActions } from "./documentActions";
+import { createEntryActions } from "./entryActions";
 import { EDITED_DURING_RUN_REASON, resultSessionReducer } from "./resultSession";
 import { createRunController, messageWithEta, truncationMessageForDiagnostics } from "./runController";
 import type { WorkspaceRuntime } from "./runtime";
 import { activeStudyOf, computedResults, dynamicResults, fakeSolver, logOf, runEvent, runtimeFor, sampleWorkspace, sessionFor, staticResults, withGeneratedMesh } from "./testSupport";
-import { patchSlice } from "./workspaceState";
+import { EMPTY_SELECTION, patchSlice } from "./workspaceState";
 
 async function workspace({ type, results }: { type?: Parameters<typeof sampleWorkspace>[0]; results?: Parameters<typeof fakeSolver>[0] } = {}) {
   const runtime = runtimeFor(await sampleWorkspace(type));
   const solver = fakeSolver(results);
   const onResultsNotStored = vi.fn();
-  return { ...runtime, solver, onResultsNotStored, documents: createDocumentActions(runtime), runs: createRunController(runtime, solver.services, { onResultsNotStored }) };
+  const documents = createDocumentActions(runtime);
+  return { ...runtime, solver, onResultsNotStored, documents, entries: createEntryActions(runtime, documents), runs: createRunController(runtime, solver.services, { onResultsNotStored }) };
 }
 
 describe("a run", () => {
@@ -29,18 +31,74 @@ describe("a run", () => {
     await solver.emit({ type: "complete", message: "Simulation complete.", elapsedMs: 4200 });
     expect(store.getState().run.active).toBeNull();
     expect(store.getState().navigation.activeStep).toBe("results");
-    expect(store.getState().viewer.viewMode).toBe("results");
+    expect(select.viewMode(store.getState())).toBe("results");
     // The measured time is kept, so a report can state it.
     expect(sessionFor({ store })).toMatchObject({ runId: "run-local-1", elapsedMs: 4200, outdatedBy: null });
     expect(solver.isListening()).toBe(false);
   });
 
+  test("opens Results with nothing picked, so that a key does not change the study it was made for", async () => {
+    const { store, runs, solver } = await workspace();
+    store.update((state) => patchSlice(state, "selection", { primaryFaceId: "face-load-top", card: { at: [0, 0, 0], behind: [] } }));
+    await runs.start();
+    await solver.emit({ type: "complete", message: "Simulation complete." });
+    expect(store.getState().navigation.activeStep).toBe("results");
+    expect(store.getState().selection).toEqual(EMPTY_SELECTION);
+  });
+
+  describe("of several load cases", () => {
+    const refs = [["case:down", "Down", "case", 60], ["case:side", "Side", "case", 100], ["envelope", "Envelope", "envelope", 100]] as const;
+    async function solve(before?: (app: Awaited<ReturnType<typeof workspace>>) => void) {
+      const bundle = computedResults("run-local-1");
+      const variants = refs.map(([id, name, kind, maxStress]) => ({ id, name, kind, ...(kind === "case" ? { caseId: id.slice(5) } : {}), fields: bundle.fields, summary: { ...bundle.summary, maxStress, safetyFactor: 276 / maxStress } }));
+      const app = await workspace({ results: () => ({ ...bundle, variants, variantRefs: variants.map(({ fields: _fields, summary: _summary, ...ref }) => ref), activeVariantId: "case:down" }) as never });
+      const [first] = activeStudyOf(app).loads;
+      app.store.update((state) => ({ ...state, document: { ...state.document, project: { ...state.document.project!, studies: state.document.project!.studies.map((study) => ({ ...study, loads: [{ ...first!, id: "a" }, { ...first!, id: "b" }], loadCases: [{ id: "down", name: "Down", enabled: true, loadIds: ["a"] }, { id: "side", name: "Side", enabled: true, loadIds: ["b"] }], loadCombinations: [] }) as never) } } }));
+      const run = async () => {
+        await app.runs.start();
+        await app.solver.emit({ type: "complete", message: "Simulation complete." });
+        return sessionFor(app)?.data?.activeVariantId;
+      };
+      if (!before) return run();
+      await run();
+      before(app);
+      return run();
+    }
+
+    test("shows the worst one", async () => {
+      expect(await solve()).toBe("case:side");
+    });
+
+    test("shows the one that was looked at before", async () => {
+      expect(await solve((app) => void app.runs.showVariant("case:down"))).toBe("case:down");
+      expect(await solve((app) => void app.runs.showVariant("envelope"))).toBe("envelope");
+      expect(await solve((app) => app.store.update((state) => patchSlice(state, "viewer", { shownCaseId: "down" })))).toBe("case:down");
+    });
+  });
+
+  test.each([["closes a card that offers a value of the last one", { kind: "surface" }], ["leaves another card open", undefined]])("that ends in Results %s", async (_name, probe) => {
+    const { store, runs, solver } = await workspace();
+    store.update((state) => patchSlice(patchSlice(state, "navigation", { activeStep: "results" }), "selection", { primaryFaceId: "face-load-top", card: { at: [0, 0, 0], behind: [], probe: probe as never } }));
+    await runs.start();
+    await solver.emit({ type: "complete", message: "Simulation complete." });
+    expect(store.getState().selection.primaryFaceId).toBe("face-load-top");
+    expect(store.getState().selection.card !== null).toBe(probe === undefined);
+  });
+
   test("says what is missing instead of starting", async () => {
-    const { store, runs, solver, documents } = await workspace();
-    documents.removeSupport(activeStudyOf({ store }).constraints[0]!.id);
+    const { store, runs, solver, entries } = await workspace();
+    entries.remove({ kind: "support", id: activeStudyOf({ store }).constraints[0]!.id });
     await runs.start();
     expect(solver.calls).toHaveLength(0);
-    expect(logOf({ store })[0]).toMatch(/^Complete before running: .*Support/);
+    expect(logOf({ store })[0]).toBe("Missing before it can run: hold the part.");
+  });
+
+  test("says that the check with finer meshes is what it waits for", async () => {
+    const { store, runs, solver } = await workspace();
+    store.update((state) => patchSlice(state, "mesh", { convergence: { studyId: activeStudyOf({ store }).id, caseId: "case-default", progress: "Mesh 2 of 3: solving." } }));
+    await runs.start();
+    expect(solver.calls).toHaveLength(0);
+    expect(logOf({ store })[0]).toBe("The mesh check is still running. Stop it first.");
   });
 
   test("waits for the viewer to have measured the model", async () => {
@@ -48,7 +106,26 @@ describe("a run", () => {
     store.update((state) => patchSlice(state, "document", { displayModel: { ...state.document.displayModel!, dimensions: undefined } }));
     await runs.start();
     expect(solver.calls).toHaveLength(0);
-    expect(select.runError(store.getState())).toBe("The 3D view has not finished measuring the model yet. Wait for the model to appear in the viewer, then run again.");
+    expect(select.runError(store.getState())).toBe("The part is still being measured. Wait until it appears, then run again.");
+  });
+
+  test("stopped while its results are read shows none of them", async () => {
+    let hand = (_bundle: ReturnType<typeof computedResults>) => {};
+    const { store, runs, solver } = await workspace({ results: () => new Promise((resolve) => { hand = resolve; }) as never });
+    await runs.start();
+    await solver.emit({ type: "complete", message: "Simulation complete." });
+    await runs.stop();
+    hand(computedResults("run-local-1"));
+    await new Promise((resolve) => { setTimeout(resolve); });
+    expect(sessionFor({ store })).toBeUndefined();
+    expect(store.getState().run).toMatchObject({ active: null, stoppedStudyId: activeStudyOf({ store }).id });
+  });
+
+  test("asks again for the rule of its answer where that did not come", async () => {
+    const { store, runs } = await workspace();
+    store.update((state) => patchSlice(state, "answerRule", { failed: true }));
+    await runs.start();
+    expect(store.getState().answerRule.failed).toBe(false);
   });
 
   test("a second start while one runs is ignored", async () => {
@@ -77,9 +154,9 @@ describe("a run", () => {
     const { store, runs, solver, select } = await workspace();
     await runs.start();
     await solver.emit({ type: "error", message: "The stiffness matrix is singular.", code: "singular-system" });
-    expect(select.notice(store.getState())).toMatchObject({ title: "Simulation did not complete", step: "supports", stepLabel: "Supports", message: expect.stringContaining("free to move") });
+    expect(select.strip(store.getState())).toMatchObject({ sign: "problem", word: "The run failed", reason: expect.stringContaining("free to move"), actions: [{ id: "go_to", step: "supports" }, { id: "run_again" }] });
     // The log keeps the solver's own words.
-    expect(logOf({ store })[0]).toBe("The stiffness matrix is singular.");
+    expect(logOf({ store })[0]).toBe("The run failed: The stiffness matrix is singular.");
   });
 
   test("results that cannot be read are an error, not an empty Results step", async () => {
@@ -157,10 +234,10 @@ describe("the run history", () => {
   });
 
   test("describes the setup that was solved, not the one edited meanwhile", async () => {
-    const { store, runs, solver, history, documents } = await solved();
+    const { store, runs, solver, history, entries } = await solved();
     await runs.start();
     solver.calls[0]!.options?.onStudyMeshed?.(withGeneratedMesh(solver.calls[0]!.study, 9999));
-    documents.updateLoad({ ...activeStudyOf({ store }).loads[0]!, parameters: { ...activeStudyOf({ store }).loads[0]!.parameters, value: 5000 } });
+    entries.setQuantity({ kind: "load", id: activeStudyOf({ store }).loads[0]!.id }, "value", 5000);
     await solver.emit({ type: "complete" });
     expect(history()[0]!.setup.find((item) => item.label === "L1")!.parts[0]).toBe("Force 1,000 N");
   });
@@ -185,10 +262,10 @@ describe("the run history", () => {
 });
 
 describe("undo after a run that built the mesh", () => {
-  const solvedAfter = async (edit: (documents: ReturnType<typeof createDocumentActions>, study: Study) => void) => {
+  const solvedAfter = async (edit: (context: Awaited<ReturnType<typeof workspace>>, study: Study) => void) => {
     const context = await workspace();
     context.documents.setMeshSizing({ preset: "medium", targetSizeMm: 9 });
-    edit(context.documents, activeStudyOf(context));
+    edit(context, activeStudyOf(context));
     await context.runs.start();
     context.solver.calls[0]!.options?.onStudyMeshed?.(withGeneratedMesh(context.solver.calls[0]!.study, 9999));
     await context.solver.emit({ type: "complete" });
@@ -197,7 +274,7 @@ describe("undo after a run that built the mesh", () => {
   const nodes = (context: Pick<WorkspaceRuntime, "store">) => activeStudyOf(context).meshSettings.summary?.nodes;
 
   test("a new name undone keeps the mesh and the results", async () => {
-    const context = await solvedAfter((documents) => documents.renameProject("Other"));
+    const context = await solvedAfter(({ documents }) => documents.renameProject("Other"));
     context.documents.undo();
     expect(nodes(context)).toBe(9999);
     expect(sessionFor(context)?.outdatedBy).toBeNull();
@@ -207,7 +284,7 @@ describe("undo after a run that built the mesh", () => {
   });
 
   test("a load undone keeps the mesh, and the results are current once it is redone", async () => {
-    const context = await solvedAfter((documents, study) => documents.updateLoad({ ...study.loads[0]!, parameters: { ...study.loads[0]!.parameters, value: 42 } }));
+    const context = await solvedAfter(({ entries }, study) => entries.setQuantity({ kind: "load", id: study.loads[0]!.id }, "value", 42));
     context.documents.undo();
     expect(nodes(context)).toBe(9999);
     expect(sessionFor(context)?.outdatedBy).toBe("Undid: Edit load.");
@@ -227,11 +304,25 @@ describe("undo after a run that built the mesh", () => {
 });
 
 describe("edits while a run is running", () => {
-  test("results of the old setup arrive outdated", async () => {
-    // They used to be shown as the current answer.
+  test("a stopped run that had built the mesh leaves the edit before it as what outdated the results", async () => {
     const { store, runs, solver, documents } = await workspace();
     await runs.start();
-    documents.updateLoad({ ...activeStudyOf({ store }).loads[0]!, parameters: { ...activeStudyOf({ store }).loads[0]!.parameters, value: 5000 } });
+    await solver.emit({ type: "complete" });
+    documents.setMeshSizing({ preset: "ultra" });
+    const edited = sessionFor({ store })?.outdatedBy;
+    expect(edited).toBeTruthy();
+    await runs.start();
+    solver.calls[1]!.options?.onStudyMeshed?.(withGeneratedMesh(solver.calls[1]!.study, 9999));
+    expect(activeStudyOf({ store }).meshSettings.summary?.nodes).toBe(9999);
+    await runs.stop();
+    expect(sessionFor({ store })?.outdatedBy).toBe(edited);
+  });
+
+  test("results of the old setup arrive outdated", async () => {
+    // They used to be shown as the current answer.
+    const { store, runs, solver, entries } = await workspace();
+    await runs.start();
+    entries.setQuantity({ kind: "load", id: activeStudyOf({ store }).loads[0]!.id }, "value", 5000);
     await solver.emit({ type: "complete" });
     expect(sessionFor({ store })).toMatchObject({ outdatedBy: EDITED_DURING_RUN_REASON });
   });
@@ -258,7 +349,7 @@ describe("edits while a run is running", () => {
     expect(store.getState().navigation.activeStep).toBe("model");
     expect(sessionFor({ store }, solvedStudy)?.data).not.toBeNull();
     expect(sessionFor({ store })).toBeUndefined();
-    expect(logOf({ store })[0]).toBe("Results for Static Stress are ready.");
+    expect(logOf({ store })[0]).toBe("Results for Static stress are ready.");
   });
 
   test("results of a project that was closed are dropped and the solver is told to stop", async () => {
@@ -285,7 +376,7 @@ describe("what a finished run opens with", () => {
     const { store, runs, solver, select } = await workspace({ type: "dynamic_structural" });
     await runs.start();
     await solver.emit({ type: "complete" });
-    expect(select.runError(store.getState())).toBe("Dynamic results did not include animation frames.");
+    expect(select.runError(store.getState())).toBe("The results over time hold no saved moments.");
     expect(sessionFor({ store })).toBeUndefined();
   });
 
@@ -316,15 +407,15 @@ describe("a load case that is not held with the results", () => {
     });
     solver.services.getRunVariant = async (_runId, id) => loadCase(id);
     await runs.showVariant("side");
-    return { shown: sessionFor({ store })?.data?.activeVariantId, error: select.runError(store.getState()) };
+    return { shown: sessionFor({ store })?.data?.activeVariantId, error: select.notice(store.getState())?.message ?? null, failure: select.runError(store.getState()) };
   }
 
   test("is not taken from a run of this browser when the results came with a project file", async () => {
-    expect(await chooseSide("file-1")).toEqual({ shown: "down", error: "The project file does not hold the results of this load case. Run the simulation to see them." });
+    expect(await chooseSide("file-1")).toEqual({ shown: "down", error: "The project file does not hold the results of this load case, so run the simulation to see them.", failure: null });
   });
 
   test("is read from the run when the results were only moved from an earlier version's autosave", async () => {
-    expect(await chooseSide("autosave-2026-01-01:study")).toEqual({ shown: "side", error: null });
+    expect(await chooseSide("autosave-2026-01-01:study")).toEqual({ shown: "side", error: null, failure: null });
   });
 });
 

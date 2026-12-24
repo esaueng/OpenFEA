@@ -1,5 +1,5 @@
 import type { DisplayModel, Project, Study } from "@openfea/schema";
-import { withRunHistory } from "../runHistory";
+import { withRunHistory, withRunNumbers } from "../runHistory";
 import { studyHasGeneratedMesh } from "../runReadiness";
 import { meshInputsSignature } from "./runInputs";
 
@@ -30,7 +30,7 @@ export interface DocumentState {
 export const EMPTY_DOCUMENT: DocumentState = { project: null, displayModel: null, activeStudyId: null, undo: [], redo: [], lastChange: "" };
 
 export function openDocument(project: Project, displayModel: DisplayModel, activeStudyId?: string | null): DocumentState {
-  return { project, displayModel, activeStudyId: resolveActiveStudyId(project, activeStudyId), undo: [], redo: [], lastChange: "" };
+  return { project: withRunNumbers([project])[0]!, displayModel, activeStudyId: resolveActiveStudyId(project, activeStudyId), undo: [], redo: [], lastChange: "" };
 }
 
 /** The requested study when the project has it, otherwise its first study. */
@@ -113,9 +113,12 @@ export function redoDocument(document: DocumentState): DocumentState {
 function withLaterResults(restored: Project, current: Project): Project {
   const convergence = recordsMissingFrom(restored, restored.convergenceRecords, current.convergenceRecords, (record) => record.id);
   const runs = recordsMissingFrom(restored, restored.runHistory, current.runHistory, (record) => record.runId);
+  // A run that both know is as the later state has it.
+  const latest = new Map(current.runHistory?.map((record) => [record.runId, record]));
+  const known = (restored.runHistory ?? []).map((record) => latest.get(record.runId) ?? record);
   const meshed = { ...restored, studies: restored.studies.map((study) => withLaterMesh(restored, study, current)) };
   const project = convergence.length ? { ...meshed, convergenceRecords: [...(restored.convergenceRecords ?? []), ...convergence] } : meshed;
-  return runs.length ? withRunHistory(project, [...(restored.runHistory ?? []), ...runs]) : project;
+  return current.runHistory?.length ? withRunHistory(project, [...known, ...runs]) : project;
 }
 
 function withLaterMesh(restored: Project, study: Study, current: Project): Study {

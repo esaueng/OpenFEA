@@ -5,6 +5,7 @@ export * from "./boundaryDefinition";
 export * from "./boundaryEntries";
 export * from "./connectionTypes";
 export * from "./constraintTypes";
+export * from "./loadColumns";
 export * from "./loadTypes";
 export * from "./materialProperties";
 export * from "./resultFields";

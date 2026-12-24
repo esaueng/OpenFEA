@@ -174,7 +174,7 @@ describe("api", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     const file = new TestFile([new Uint8Array([1, 2, 3])], "payload.exe", { type: "application/octet-stream" });
-    await expect(uploadModel("project-1", file, project)).rejects.toThrow(/unsupported geometry format/i);
+    await expect(uploadModel("project-1", file, project)).rejects.toThrow(/A file of this kind cannot be opened as a part/);
 
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -242,7 +242,7 @@ describe("api", () => {
     });
     expect(response.displayModel.visualMesh?.filename).toBe("seed-tray.stl");
     expect(response.displayModel.dimensions).toEqual({ x: 268.8, y: 246.1, z: 289.9, units: "mm" });
-    expect(response.message).toContain("Previewing the uploaded mesh");
+    expect(response.message).toBe("seed-tray.stl opened.");
   });
 
   test("uploads STEP locally without placeholder dimensions before browser measurement", async () => {
@@ -255,7 +255,18 @@ describe("api", () => {
     expect(response.project.geometryFiles[0]?.metadata.previewFormat).toBe("step");
     expect(response.displayModel.nativeCad?.filename).toBe("seed-tray.step");
     expect(response.displayModel.dimensions).toBeUndefined();
-    expect(response.message).toContain("Previewing a selectable STEP import body");
+    expect(response.message).toBe("seed-tray.step opened.");
+  });
+
+  test("does not take the place of a part with one that nothing here could read", async () => {
+    class SilentWorker {
+      onerror?: () => void;
+      postMessage() { queueMicrotask(() => this.onerror?.()); }
+      terminate() {}
+    }
+    vi.stubGlobal("Worker", SilentWorker);
+    const file = new TestFile(["ISO-10303-21; offline"], "seed-tray.step", { type: "model/step" });
+    await expect(uploadModel("project-1", file, project)).rejects.toThrow("The part of the app that reads STEP files did not start.");
   });
 
   test("loads the sample project locally when the API is unavailable", async () => {
@@ -318,8 +329,8 @@ describe("api", () => {
       "Fixed end face",
       "End payload mass",
       "Beam top face",
-      "Beam front face",
       "Beam back face",
+      "Beam front face",
       "Beam bottom face",
       "Free end face"
     ]);
@@ -395,7 +406,7 @@ describe("api", () => {
     });
     expect(actual.nodes).toBeGreaterThan(0);
     expect(actual.elements).toBeGreaterThan(0);
-    expect(response.message).toContain("Tet10");
+    expect(response.message).toBe(`Meshed with ${actual.nodes.toLocaleString()} nodes and ${actual.elements.toLocaleString()} elements.`);
     expect(sample.project.studies[0]).toEqual(original);
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -413,7 +424,7 @@ describe("api", () => {
     const maxNodes = meshNodeBudget({ volume: x * y * z, surfaceArea: 2 * (x * y + y * z + x * z), diagonal: Math.hypot(x, y, z) });
     expect(tooFine.nodes).toBeLessThanOrEqual(maxNodes);
     expect(tooFine.nodes).toBeGreaterThan(0.8 * maxNodes);
-    expect(tooFine.warnings).toEqual([expect.stringMatching(/^A mesh at 1 mm would need about 2,600,283 DOF, above the [\d,]+ DOF limit, so the element size was increased to [\d.]+ mm\./)]);
+    expect(tooFine.warnings).toEqual([expect.stringMatching(/^A mesh at 1 mm would need about 866,761 nodes, more than the [\d,]+ that can be solved here, so the elements were made [\d.]+ mm large\./)]);
   });
 
   test("regenerates structured counts when the mesh preset changes", async () => {
@@ -456,8 +467,8 @@ describe("api", () => {
         quality: "fine",
         source: "preset_estimate",
         warnings: [
-          "Node and element counts are preset planning estimates, not a generated finite-element mesh. Surface analysis samples are heuristic; the solver reports actual mesh statistics with computed FEA results.",
-          "Fine heuristic surface-sample density selected."
+          "The counts of nodes and elements are estimates for this preset, not a mesh. A run reports the real ones.",
+          "Fine preset chosen."
         ]
       }
     });
@@ -476,12 +487,12 @@ describe("api", () => {
 
   test("refuses estimate fallback for production STEP meshing without opt-in", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("NetworkError when attempting to fetch resource."); }));
-    await expect(generateMesh("study-1", "coarse", study)).rejects.toThrow(/unavailable for this geometry/);
+    await expect(generateMesh("study-1", "coarse", study)).rejects.toThrow(/^This part cannot be meshed here/);
   });
 
   test.each([
     ["the mesher rejects the solid", true, { name: "StepGeometryError", message: "STEP geometry has open surfaces." }],
-    ["its faces cannot be read", false, { message: "The faces of this STEP file could not be read, so materials, supports and loads cannot be placed on a mesh: STEP display import failed." }]
+    ["its faces cannot be read", false, { message: "The faces of this STEP file could not be read, so materials, supports and loads cannot be placed on a mesh: The STEP file could not be read." }]
   ])("does not mask a STEP failure with a completed preset estimate when %s", async (_case, facesReadable, expected) => {
     const occt = await (await import("occt-import-js")).default();
     const stepText = readFileSync(resolve(__dirname, "../../../../libs/openfea-mesh-intake/fixtures/box-with-bore.step"), "utf8");
@@ -500,7 +511,7 @@ describe("api", () => {
         queueMicrotask(() => {
           const event = {
             data: typeof request.id === "number"
-              ? facesReadable ? displayWorkerReply(request.id, request.content!) : { id: request.id, ok: false, message: "STEP display import failed." }
+              ? facesReadable ? displayWorkerReply(request.id, request.content!) : { id: request.id, ok: false, message: "The STEP file could not be read." }
               : {
                   id: request.id,
                   operation: request.operation,
@@ -563,7 +574,7 @@ describe("api", () => {
     });
     const results = await getResults(response.run.id);
 
-    expect(response.message).toContain("OpenFEA Core Local");
+    expect(response.message).toBe("The simulation is running.");
     expect((response.run as { solverBackend?: string }).solverBackend).toBe("opencae-core-sparse-tet");
     expect(completed.progress).toBe(100);
     // Structural contract: displacement, von Mises, three tensor-derived
@@ -697,7 +708,7 @@ describe("api", () => {
     expect(response.run.id).toMatch(/^run-local-/);
     expect(response).not.toHaveProperty("streamUrl");
     expect((response.run as { solverBackend?: string }).solverBackend).toBe("opencae-core-sparse-tet");
-    expect(seen.map((event) => event.message).join(" ")).toContain("OpenFEA Core");
+    expect(seen.at(-1)!.message).toBe("Results ready");
     expect(results.summary.provenance?.solver).toBe("opencae-core-sparse-tet");
     expect((results.summary.provenance as { runnerVersion?: string })?.runnerVersion).toBe("browser-0.1.0");
     expect(fetchMock.mock.calls.every(([input]) => !String(input).includes("/api/cloud-fea"))).toBe(true);
@@ -716,7 +727,7 @@ describe("api", () => {
     const response = await runSimulation(bracketStudy.id, bracketStudy, sample.displayModel);
 
     expect((response.run as { status?: string }).status).toBe("failed");
-    expect(response.message).toMatch(/needs a volume mesh|in-browser meshing is unavailable/i);
+    expect(response.message).toMatch(/needs a mesh before it can be solved, and no mesh can be made here/i);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -783,8 +794,8 @@ describe("api", () => {
     source.close();
 
     expect((response.run as { status?: string }).status).toBe("failed");
-    expect(response.message).toMatch(/needs a volume mesh|in-browser meshing is unavailable/i);
-    expect(seen.map((event) => event.message).join(" ")).toMatch(/needs a volume mesh|in-browser meshing is unavailable/i);
+    expect(response.message).toMatch(/needs a mesh before it can be solved, and no mesh can be made here/i);
+    expect(seen.map((event) => event.message).join(" ")).toMatch(/needs a mesh before it can be solved, and no mesh can be made here/i);
   });
 
   test("routes explicit local dynamic studies to OpenFEA Core dynamic locally", { timeout: 60000 }, async () => {
@@ -823,8 +834,8 @@ describe("api", () => {
     const results = await getResults(response.run.id);
 
     expect((response.run as { solverBackend?: string }).solverBackend).toBe("opencae-core-mdof-tet");
-    expect(response.message).toContain("OpenFEA Core Local simulation running");
-    expect(seen.map((event) => event.message).join(" ")).toContain("OpenFEA Core dynamic");
+    expect(response.message).toBe("The simulation is running.");
+    expect(seen.map((event) => event.message).join(" ")).toContain("Results ready");
     if (!isStructuralResultSummary(results.summary)) throw new Error("Expected dynamic structural results.");
     expect(results.summary.transient?.frameCount).toBe(21);
     expect(results.fields.some((field) => field.type === "stress" && field.frameIndex === 20)).toBe(true);
@@ -884,11 +895,11 @@ describe("api", () => {
     await vi.waitFor(() => expect(seen.some((event) => event.type === "complete")).toBe(true), { timeout: 45000 });
     source.close();
 
-    const writeEvents = seen.filter((event) => event.message.includes("Writing dynamic result frames"));
+    const writeEvents = seen.filter((event) => event.message.includes("Saving moment"));
     expect(writeEvents.length).toBeGreaterThan(1);
     // Real frame counter from the solver's frames-phase hook (21 output frames
     // at endTime 0.1 s / 0.005 s output interval).
-    expect(writeEvents.at(-1)?.message).toMatch(/Writing dynamic result frames 21 \/ \d+\./);
+    expect(writeEvents.at(-1)?.message).toMatch(/Saving moment 21 of \d+\./);
     // Frame progress lives in the 30-90% band; postprocess owns 90-100%.
     expect(writeEvents.every((event) => (event.progress ?? 0) <= 90)).toBe(true);
     expect(Math.max(...writeEvents.map((event) => event.progress ?? 0))).toBeGreaterThanOrEqual(80);
@@ -927,7 +938,7 @@ describe("api", () => {
     source.close();
 
     expect(cancelled.run.status).toBe("cancelled");
-    expect(cancelled.message).toBe("Simulation cancelled.");
+    expect(cancelled.message).toBe("Simulation stopped.");
     // Exactly one terminal event, and it is the cancellation.
     const terminalEvents = seen.filter((event) => event.type === "cancelled" || event.type === "complete" || event.type === "error");
     expect(terminalEvents).toHaveLength(1);
@@ -954,7 +965,7 @@ describe("api", () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("missing", { status: 404 })));
     const file = new TestFile(["this is not json"], "broken.openfea.json", { type: "application/json" });
 
-    await expect(importLocalProject(file)).rejects.toThrow("The selected file is not a valid OpenFEA project file.");
+    await expect(importLocalProject(file)).rejects.toThrow("This file is not an OpenFEA project, or it is damaged.");
   });
 
   test("carries no client cloud-solve plumbing (retired in B4a)", () => {

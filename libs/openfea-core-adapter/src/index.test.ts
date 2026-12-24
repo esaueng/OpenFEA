@@ -381,7 +381,7 @@ describe("advanced load adapter contracts", () => {
     });
     expect(openFeaCoreEligibility(dynamicStudy, cantileverDisplayModel())).toEqual({
       ok: false,
-      reason: "Equivalent bolt preload is supported for static and buckling studies only."
+      reason: "A bolt preload applies to static stress and buckling studies only."
     });
   });
 
@@ -394,7 +394,7 @@ describe("advanced load adapter contracts", () => {
     expect(eligibility.ok ? "" : eligibility.reason).toMatch(/newer version of OpenFEA/);
     const buckling = StudySchema.parse({ ...studyFixture(), type: "fatigue_v9" });
     expect(openFeaCoreEligibility(buckling, cantileverDisplayModel()).ok).toBe(false);
-    expect(() => buildOpenFeaCoreModelForStudy(buckling, cantileverDisplayModel())).toThrow(/does not support this analysis type/);
+    expect(() => buildOpenFeaCoreModelForStudy(buckling, cantileverDisplayModel())).toThrow(/This version cannot solve the study/);
   });
 });
 
@@ -661,7 +661,7 @@ describe("per-model solver backend resolution", () => {
     const study = autoStudy({
       meshSettings: actualMeshSettings(model),
       loads: [{ id: "load-1", type: "force", selectionRef: "selection-load-face", parameters: { value: 100, units: "N", direction: [0, -1, 0] }, status: "complete" }],
-      loadCases: [{ id: "case-default", name: "Default", enabled: true, loadIds: ["load-1"] }],
+      loadCases: [{ id: "case-default", name: "Default", enabled: false, loadIds: ["load-1"] }],
       loadCombinations: [{ id: "combination", name: "Combination", enabled: true, factors: [{ caseId: "case-default", factor: 2 }] }]
     });
 
@@ -671,7 +671,7 @@ describe("per-model solver backend resolution", () => {
     const outcome = trySolveOpenFeaCoreStudy({ study, displayModel, runId: "slender", kernel });
     expect(outcome.ok).toBe(true);
     if (!outcome.ok) return;
-    expect(outcome.result.variants?.map((variant) => variant.kind)).toEqual(["case", "combination", "envelope"]);
+    expect(outcome.result.variants?.map((variant) => variant.kind)).toEqual(["combination"]);
     // A residual this small is no reason for a second warning.
     const residuals = (outcome.result.diagnostics as Array<{ relativeResidual?: number }>).flatMap((entry) => entry.relativeResidual ?? []);
     expect(residuals.length).toBeGreaterThan(0);
@@ -731,7 +731,7 @@ describe("per-model solver backend resolution", () => {
     // fail with the actionable mesh-required reason, never estimate.
     const withoutCapability = openFeaCoreEligibility(study, bracketDisplayModelFixture());
     expect(withoutCapability.ok).toBe(false);
-    if (!withoutCapability.ok) expect(withoutCapability.reason).toMatch(/needs a volume mesh/i);
+    if (!withoutCapability.ok) expect(withoutCapability.reason).toMatch(/needs a mesh before it can be solved, and no mesh can be made here/);
     expect(resolveSolverBackend(study, bracketDisplayModelFixture())).toEqual({
       backend: "opencae_core_local",
       source: "auto"
@@ -1023,7 +1023,7 @@ describe("per-model solver backend resolution", () => {
     const outcome = trySolveOpenFeaCoreStudy({ study, runId: "run-explicit-local", displayModel: bracketDisplayModelFixture() });
     expect(outcome.ok).toBe(false);
     if (outcome.ok) throw new Error("Explicit local + ineligible must keep failing hard.");
-    expect(outcome.reason).toMatch(/needs a volume mesh|in-browser meshing is unavailable/i);
+    expect(outcome.reason).toMatch(/needs a mesh before it can be solved, and no mesh can be made here/);
   });
 
   test("autoSolverBackend is local for every study (single execution path since B4a)", () => {

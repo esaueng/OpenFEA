@@ -44,7 +44,7 @@ describe("validateStaticStressStudy", () => {
     expect(validateStaticStressStudy(study).map((item) => item.message)).toEqual([
       "Choose what the part is made of.",
       "Choose where the part is held fixed.",
-      "Choose where force, pressure, or payload weight is applied."
+      "Choose where a force, a pressure or a weight acts."
     ]);
   });
 
@@ -59,10 +59,20 @@ describe("validateStaticStressStudy", () => {
     };
 
     expect(validateStaticStressStudy(study).map((item) => item.message)).toEqual([
-      "Load bad-value needs a positive finite magnitude.",
-      "Load bad-direction needs a 3D direction vector.",
-      "Load bad-selection must reference a face selection."
+      "Load bad-value needs a size above zero.",
+      "Load bad-direction needs a direction.",
+      "Load bad-selection has no face in this part. Pick one for it."
     ]);
+  });
+
+  it("says what is missing, and tells a load without a size from one with a wrong size", () => {
+    const load = (id: string, parameters: Record<string, unknown>) => ({ id, type: "force" as const, selectionRef: "face", parameters: { direction: [0, -1, 0], units: "N", ...parameters }, status: "complete" as const });
+    const problems = (study: Study) => validateStudy(study).map(({ message, step, entryId, missing }) => ({ message, step, entryId, missing }));
+    expect(problems({ ...readyStudy, loads: [load("no-size", {}), load("wrong-size", { value: -1 })] })).toEqual([
+      { message: "Load no-size has no force yet.", step: "loads", entryId: "no-size", missing: "size" },
+      { message: "Load wrong-size needs a size above zero.", step: "loads", entryId: "wrong-size", missing: undefined }
+    ]);
+    expect(problems({ ...readyStudy, materialAssignments: [], constraints: [], loads: [] }).map(({ step, missing }) => [step, missing])).toEqual([["material", "material"], ["supports", "support"], ["loads", "load"]]);
   });
 
   it("requires each load to belong to exactly one structurally shared load case", () => {
@@ -76,10 +86,10 @@ describe("validateStaticStressStudy", () => {
     };
 
     expect(validateStaticStressStudy(study).map((item) => item.message)).toEqual(expect.arrayContaining([
-      "Load case Case A references unknown load missing.",
+      "Load case Case A has a load that is not in this study (missing).",
       "Load force belongs to more than one load case.",
-      "Enable at least one non-empty load case.",
-      "Combination Bad combo references unknown load case missing-case."
+      "Bad combo has no loads. Add one or switch it off.",
+      "Load case Bad combo is made of a load case that does not exist (missing-case)."
     ]));
   });
 
@@ -139,10 +149,23 @@ describe("validateStaticStressStudy", () => {
     };
 
     expect(validateStaticStressStudy(study).map((item) => item.message)).toEqual([
-      "Load case Case 2 is enabled but has no loads. Add a load to it or disable it."
+      "Case 2 has no loads. Add one or switch it off."
     ]);
     // A disabled empty case is fine, and so is an empty Default case before any load exists.
     expect(validateStaticStressStudy({ ...study, loadCases: [study.loadCases![0]!, { ...study.loadCases![1]!, enabled: false }] })).toEqual([]);
+  });
+
+  it("judges a load case of loads with factors as any other, and none that only holds a load for it", () => {
+    const study: Study = {
+      ...readyStudy,
+      loadCases: [{ id: "load:force", name: "force", enabled: false, loadIds: ["force"] }],
+      loadCombinations: [{ id: "storm", name: "Storm", enabled: true, factors: [{ caseId: "load:force", factor: 1.5 }] }]
+    };
+    const messages = (enabled: boolean, factor: number) => validateStudy({ ...study, loadCombinations: [{ ...study.loadCombinations![0]!, enabled, factors: [{ caseId: "load:force", factor }] }] }).map((item) => item.message);
+
+    expect(messages(true, 1.5)).toEqual([]);
+    expect(messages(false, 1.5)).toEqual(["Switch on a load case that has loads."]);
+    expect(messages(true, 0)).toEqual(["Storm has no loads. Add one or switch it off."]);
   });
 
   it("rejects a zero-length load direction", () => {
@@ -152,7 +175,7 @@ describe("validateStaticStressStudy", () => {
     };
 
     expect(validateStaticStressStudy(study).map((item) => item.message)).toEqual([
-      "Load force needs a 3D direction vector."
+      "Load force needs a direction."
     ]);
     expect(inferCriticalPrintAxis(study, [{ selectionId: "face", entityId: "face-1", center: [1, 0, 0] }])).toBeUndefined();
   });
@@ -175,6 +198,8 @@ describe("validateStaticStressStudy", () => {
     };
 
     expect(validateStaticStressStudy(advanced)).toEqual([]);
+    const alone: Study = { ...advanced, loads: [{ id: "preload", type: "bolt_preload", selectionRef: "face", parameters: { value: 10, direction: [1, 0, 0] }, status: "complete" }] };
+    expect(validateStaticStressStudy(alone).map((diagnostic) => diagnostic.message)).toEqual(["Load preload has no opposing face yet."]);
     const dynamic = {
       ...advanced,
       name: "Dynamic",
@@ -189,7 +214,7 @@ describe("validateStaticStressStudy", () => {
         loadProfile: "ramp" as const
       }
     };
-    expect(validateStudy(dynamic).map((diagnostic) => diagnostic.message)).toContain("Load preload is an equivalent bolt preload and is static-only.");
+    expect(validateStudy(dynamic).map((diagnostic) => diagnostic.message)).toContain("Load preload is a bolt preload, which applies to static stress and buckling studies only.");
   });
 
   it("retains the dominant bending span when the cantilever clamp normal follows the span", () => {
@@ -470,12 +495,12 @@ describe("validateStaticStressStudy", () => {
 
     expect(validateStudy(dynamicStudy).map((item) => item.message)).toEqual([
       "Choose what the part is made of.",
-      "Choose where force, pressure, or payload weight is applied.",
-      "Add at least one support or enable free motion for the dynamic run.",
-      "Dynamic end time must be greater than start time.",
-      "Dynamic time step must be greater than zero.",
-      "Dynamic output interval must be greater than zero and no smaller than the time step.",
-      "Dynamic damping ratio cannot be negative."
+      "Choose where a force, a pressure or a weight acts.",
+      "Add at least one support for a load over time.",
+      "The end time must be after the start time.",
+      "The time step must be above zero.",
+      "The output interval must be at least one time step.",
+      "The damping ratio cannot be negative."
     ]);
   });
 
@@ -488,16 +513,28 @@ describe("validateStaticStressStudy", () => {
     }).map((item) => item.message);
 
     expect(messages(1.5)).toEqual([]);
-    expect(messages(0)).toEqual([]);
+    expect(messages(0)).toEqual(["Reversed has no loads. Add one or switch it off."]);
     expect(messages(-1, false)).toEqual([]);
-    expect(messages(-1)).toEqual([expect.stringMatching(/^Combination Reversed reverses load case Pin load, but its bearing load BL can only push\./)]);
+    expect(messages(-1)).toEqual([expect.stringMatching(/^Load case Reversed multiplies bearing load BL by a negative factor, but it can only push\./)]);
+  });
+
+  it("rejects an enabled combination that turns a bolt preload into a push", () => {
+    const messages = (factor: number) => validateStudy({
+      ...readyStudy,
+      loads: [{ id: "bolt", type: "bolt_preload", selectionRef: "face", parameters: { value: 500, axis: [0, -1, 0], secondarySelectionRef: "face", label: "BP" }, status: "complete" }],
+      loadCases: [{ id: "a", name: "Tight", enabled: true, loadIds: ["bolt"] }],
+      loadCombinations: [{ id: "c", name: "Reversed", enabled: true, factors: [{ caseId: "a", factor }] }]
+    }).map((item) => item.message).filter((message) => message.includes("negative factor"));
+
+    expect(messages(1.5)).toEqual([]);
+    expect(messages(-1)).toEqual(["Load case Reversed multiplies bolt preload BP by a negative factor, but it can only clamp. Use a positive factor."]);
   });
 
   it("rejects a bearing load in a study whose loads swing or heat", () => {
     const loads: Study["loads"] = [{ id: "pin", type: "bearing_load", selectionRef: "face", parameters: { value: 500, direction: [0, -1, 0] }, status: "complete" }];
     for (const type of ["harmonic_response", "steady_state_thermal"] as const) {
       const messages = validateStudy({ ...readyStudy, type, solverSettings: STUDY_TYPES[type].defaultSettings(), loads } as Study).map((item) => item.message);
-      expect(messages).toContain("Load pin is a bearing load, which can only push. It applies to static, dynamic and buckling studies only.");
+      expect(messages).toContain("Load pin is a bearing load, which can only push. It applies to static stress, load over time and buckling studies only.");
     }
     expect(validateStudy({ ...readyStudy, loads })).toEqual([]);
   });
@@ -519,7 +556,7 @@ describe("validateStaticStressStudy", () => {
       }
     };
 
-    expect(validateStudy(dynamicStudy).map((item) => item.message)).toContain("Dynamic load combinations are not supported.");
+    expect(validateStudy(dynamicStudy).map((item) => item.message)).toContain("Load case Not supported has a load with a factor, or one that another load case has too, which a load over time study cannot solve.");
   });
 
   it("rejects dynamic time settings that request an excessive number of integration steps", () => {
@@ -539,11 +576,11 @@ describe("validateStaticStressStudy", () => {
     };
 
     expect(validateStudy(dynamicStudy).map((item) => item.message)).toEqual([
-      "Dynamic run would need more than 2,000,000 integration steps. Increase the time step or shorten the time range."
+      "This run would need more than 2,000,000 time steps. Use a longer time step or a shorter time range."
     ]);
   });
 
-  it("allows support-free dynamic runs only when free motion is explicitly enabled", () => {
+  it("asks for a support in a dynamic run also with free motion enabled, as the solver does", () => {
     const dynamicStudy: Study = {
       ...readyStudy,
       name: "Dynamic",
@@ -561,7 +598,8 @@ describe("validateStaticStressStudy", () => {
       }
     };
 
-    expect(validateStudy(dynamicStudy)).toEqual([]);
+    expect(validateStudy(dynamicStudy).map(({ id }) => id)).toEqual(["validation-dynamic-support"]);
+    expect(validateStudy({ ...dynamicStudy, constraints: readyStudy.constraints })).toEqual([]);
   });
 });
 

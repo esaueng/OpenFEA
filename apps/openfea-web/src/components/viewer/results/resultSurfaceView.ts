@@ -2,13 +2,14 @@ import type { ResultField } from "@openfea/schema";
 import * as THREE from "three";
 import type { SolverSurfaceMesh } from "../../../projectFile";
 import { packedPreparedPlaybackFieldSlot, packedPreparedPlaybackFrameOrdinal, type PackedPreparedPlaybackCache } from "../../../resultPlaybackCache";
+import type { LeftOutWithin } from "../../../state/answer";
 import type { ResultMode, StressComponent } from "../../../workspaceViewTypes";
 import { createResultSurfaceUniforms, deformWithResult } from "./resultMaterials";
 import { assertSurfaceFieldAligned, ResultSurfaceGeometry } from "./resultSurfaceGeometry";
 import { ResultSurfaceMesh } from "./ResultSurfaceMesh";
 
-const FEATURE_EDGE_COLOR = "#43556a";
-const ELEMENT_EDGE_COLOR = "#1b2733";
+const FEATURE_EDGE_COLOR = "#4d555d";
+const ELEMENT_EDGE_COLOR = "#1c1f22";
 
 /** Everything the GPU holds for one solver surface; created and released as a unit. */
 export class ResultSurfaceView {
@@ -23,6 +24,13 @@ export class ResultSurfaceView {
     this.mesh = new ResultSurfaceMesh(this.geometry, this.uniforms);
     this.featureEdgeMaterial = deformWithResult(new THREE.LineBasicMaterial({ color: FEATURE_EDGE_COLOR, toneMapped: false }), this.uniforms);
     this.elementEdgeMaterial = deformWithResult(new THREE.LineBasicMaterial({ color: ELEMENT_EDGE_COLOR, transparent: true, opacity: 0.45, toneMapped: false }), this.uniforms);
+  }
+
+  /** Hatches the surface as far as this from its sharp corners and held edges. */
+  hatchWithin({ corner = -1, held_edge: heldEdge = -1 }: LeftOutWithin): void {
+    const { distancesMm } = this.surfaceMesh;
+    if (distancesMm && !this.mesh.geometry.hasAttribute("resultDistances")) this.geometry.setDistances(distancesMm);
+    this.uniforms.hatchedWithin.value.set(distancesMm ? corner : -1, distancesMm ? heldEdge : -1);
   }
 
   setDeformationScale(scale: number): void {

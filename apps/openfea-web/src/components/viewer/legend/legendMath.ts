@@ -1,8 +1,8 @@
-import type { MeshSummary, ResultField } from "@openfea/schema";
-import { RESULT_FIELDS } from "@openfea/study-core";
+import type { ResultField } from "@openfea/schema";
 import { type ResolvedResultColorScale, SAFETY_FACTOR_FIXED_RANGE, SAFETY_FACTOR_LIMIT } from "../../../resultColorScale";
 import { formatDeformationFactor, type SurfaceDeformation } from "../../../resultDeformation";
 import { formatResultValue } from "../../../resultFields";
+import { resultQuantityLabel } from "../../../state/resultView";
 import { lengthForUnits, stressForUnits, type UnitSystem } from "../../../unitDisplay";
 import type { ResultMode, StressComponent } from "../../../workspaceViewTypes";
 
@@ -43,7 +43,7 @@ export function legendTickMultiplier(exponent: number): string {
 }
 
 /** Five labels at 0/25/50/75/100% of the bar. Three left the bar's quarters unreadable on
- *  any non-trivial gradient; the narrow-legend tier drops the two quarter labels in CSS.
+ *  any non-trivial gradient; the flat scale drops the two quarter labels where they are long.
  *  Out-of-range magnitudes share one factored exponent and three significant figures. */
 export function displayedLegendTickLabels(minValue: number, maxValue: number) {
   const exponent = legendTickExponent(minValue, maxValue);
@@ -80,13 +80,8 @@ export function resultLegendRange(field: Pick<ResultField, "min" | "max"> | unde
   return { min: scale.min, max: scale.max };
 }
 
-/** One line naming what the contours are drawn from, with the field's own extent when the
- *  bar is a fixed scale and so cannot show it. */
-export function resultLegendBasis(surfaceAveraged: boolean, field: Pick<ResultField, "min" | "max">, resultMode: ResultMode): string {
-  const basis = !surfaceAveraged ? "Face-sampled values" : isNodalResult(resultMode) ? "Nodal surface values" : "Nodal-averaged surface values";
-  if (resultMode !== "safety_factor" || !Number.isFinite(field.min) || !Number.isFinite(field.max)) return basis;
-  return `${basis}: ${formatResultValue(field.min)} to ${formatResultValue(field.max)}`;
-}
+/** What the solver calls the unit of a shape, whose largest value is 1. */
+export const NORMALIZED = "normalized";
 
 export function resultLegendFallbackUnit(resultMode: ResultMode, unitSystem: UnitSystem): string {
   if (resultMode === "stress" || resultMode === "contact_pressure") return stressForUnits(0, "MPa", unitSystem).units;
@@ -94,147 +89,28 @@ export function resultLegendFallbackUnit(resultMode: ResultMode, unitSystem: Uni
   if (resultMode === "velocity") return lengthForUnits(0, "mm/s", unitSystem).units;
   if (resultMode === "acceleration") return lengthForUnits(0, "mm/s^2", unitSystem).units;
   if (resultMode === "plastic_strain") return "%";
-  if (resultMode === "mode_shape") return "normalized";
+  if (resultMode === "mode_shape") return NORMALIZED;
   if (resultMode === "temperature") return unitSystem === "US" ? "°F" : "°C";
   if (resultMode === "heat_flux") return unitSystem === "US" ? "BTU/(h·ft²)" : "W/m²";
   return "";
-}
-
-export const RESULT_LEGEND_KEYBOARD_STEP = 16;
-export const RESULT_LEGEND_KEYBOARD_LARGE_STEP = 64;
-
-/** Keyboard resize for the legend grip: arrows grow or shrink by 16px (64px with Shift)
- *  within the same limits as the pointer drag. Returns null for keys it does not handle. */
-export function resultLegendKeyboardResize(
-  size: ResultLegendSize,
-  key: string,
-  shiftKey: boolean,
-  limits: { maxHeight: number; maxWidth: number; minHeight: number; minWidth: number }
-): ResultLegendSize | null {
-  const step = shiftKey ? RESULT_LEGEND_KEYBOARD_LARGE_STEP : RESULT_LEGEND_KEYBOARD_STEP;
-  const delta = key === "ArrowRight" ? [step, 0]
-    : key === "ArrowLeft" ? [-step, 0]
-      : key === "ArrowDown" ? [0, step]
-        : key === "ArrowUp" ? [0, -step]
-          : null;
-  if (!delta) return null;
-  return resultLegendResizeDimensions({
-    currentClientX: delta[0]!,
-    currentClientY: delta[1]!,
-    startClientX: 0,
-    startClientY: 0,
-    startWidth: size.width,
-    startHeight: size.height,
-    ...limits
-  });
 }
 
 /** The basis wording the legend needs; `ResolvedSafetyFactorBasis` satisfies it. */
 export type SafetyFactorLegendBasis = { shortLabel: string; limitNote: string };
 
 export function resultLegendTitle(resultMode: ResultMode, stressComponent: StressComponent, safetyFactorBasis?: Pick<SafetyFactorLegendBasis, "shortLabel">): string {
-  if (resultMode === "stress") {
-    if (stressComponent === "principal_max") return "Principal stress σ₁";
-    if (stressComponent === "principal_min") return "Principal stress σ₃";
-    if (stressComponent === "max_shear") return "Maximum shear stress";
-    return "Von Mises stress";
-  }
-  if (resultMode === "mode_shape") return "Normalized mode shape";
-  const { label } = RESULT_FIELDS[resultMode];
+  const label = resultQuantityLabel(resultMode, stressComponent);
   return resultMode === "safety_factor" && safetyFactorBasis ? `${label} (${safetyFactorBasis.shortLabel})` : label;
-}
-
-export function legendMeshStats(meshSummary: MeshSummary | undefined) {
-  if (!meshSummary) return { nodes: "--", elements: "--" };
-  // Preset summaries are planning estimates; only solver-reported statistics are exact.
-  const suffix = meshSummary.source === "core_solver" ? "" : " (est.)";
-  return {
-    nodes: `${meshSummary.nodes.toLocaleString()}${suffix}`,
-    elements: `${meshSummary.elements.toLocaleString()}${suffix}`
-  };
 }
 
 /** What the drawn shape is multiplied by, or null when it is undeformed. */
 export function legendDeformationLabel(deformation: SurfaceDeformation, resultMode: ResultMode, emphasis: number): string | null {
   if (deformation.vectorScale <= 0) return null;
-  if (resultMode === "mode_shape") return `Mode shape: x${formatDeformationFactor(emphasis)} emphasis (relative amplitude)`;
+  if (resultMode === "mode_shape") return `Drawn × ${formatDeformationFactor(emphasis)}`;
   const { factor } = deformation;
-  if (factor === null) return "Deformed shape, scale unknown";
-  if (factor === 1) return "Deformation: true scale (1:1)";
-  return `Deformation: x${formatDeformationFactor(factor)} (${factor > 1 ? "exaggerated" : "reduced"})`;
-}
-
-/** Results the solver has at the nodes. The rest are computed inside elements and averaged. */
-function isNodalResult(resultMode: ResultMode): boolean {
-  return RESULT_FIELDS[resultMode].computedAt === "node";
-}
-
-/** The headline peak with where it was taken: element peaks are not averaged, so for those
- *  the number can exceed the contour's own maximum. */
-export function legendPeakText(peakLabel: string, resultMode: ResultMode): string {
-  return `${peakLabel} (${isNodalResult(resultMode) ? "nodal" : "element, unaveraged"})`;
-}
-
-export const RESULT_LEGEND_MIN_WIDTH = 280;
-export const RESULT_LEGEND_MIN_HEIGHT = 154;
-const RESULT_LEGEND_DEFAULT_WIDTH = 360;
-const RESULT_LEGEND_DEFAULT_HEIGHT = 154;
-const RESULT_LEGEND_GROW_HEIGHT = 176;
-const RESULT_LEGEND_MIN_CONTENT_SCALE = 0.72;
-const RESULT_LEGEND_MAX_CONTENT_SCALE = 2.4;
-export const RESULT_LEGEND_VIEWPORT_INSET = 12;
-
-export type ResultLegendSize = { width: number; height: number };
-export type ResultLegendResizeDrag = ResultLegendSize & {
-  maxHeight: number;
-  maxWidth: number;
-  pointerId: number;
-  startClientX: number;
-  startClientY: number;
-};
-
-export function resultLegendResizeDimensions({
-  currentClientX,
-  currentClientY,
-  maxHeight,
-  maxWidth,
-  minHeight,
-  minWidth,
-  startClientX,
-  startClientY,
-  startHeight,
-  startWidth
-}: {
-  currentClientX: number;
-  currentClientY: number;
-  maxHeight: number;
-  maxWidth: number;
-  minHeight: number;
-  minWidth: number;
-  startClientX: number;
-  startClientY: number;
-  startHeight: number;
-  startWidth: number;
-}): ResultLegendSize {
-  return {
-    width: Math.round(clampNumber(startWidth + currentClientX - startClientX, minWidth, maxWidth)),
-    height: Math.round(clampNumber(startHeight + currentClientY - startClientY, minHeight, maxHeight))
-  };
-}
-
-export function resultLegendContentScale(size: ResultLegendSize) {
-  const widthScale = size.width / RESULT_LEGEND_DEFAULT_WIDTH;
-  const compactHeightScale = size.height / RESULT_LEGEND_DEFAULT_HEIGHT;
-  const growHeightScale = size.height / RESULT_LEGEND_GROW_HEIGHT;
-  const scale = widthScale < 1 || compactHeightScale < 1
-    ? Math.min(widthScale, compactHeightScale)
-    : Math.max(1, Math.min(widthScale, growHeightScale));
-
-  return Number(clampNumber(
-    scale,
-    RESULT_LEGEND_MIN_CONTENT_SCALE,
-    RESULT_LEGEND_MAX_CONTENT_SCALE
-  ).toFixed(2));
+  if (factor === null) return "Bent shape, scale unknown";
+  if (factor === 1) return "Bent shape: true scale (1:1)";
+  return `Bent shape: ×${formatDeformationFactor(factor)} (${factor > 1 ? "exaggerated" : "reduced"})`;
 }
 
 export function selectedResultField(resultFields: ResultField[], resultMode: ResultMode): ResultField | undefined {

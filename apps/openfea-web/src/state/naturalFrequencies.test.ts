@@ -11,7 +11,7 @@ async function solvedModalStudy() {
   const modal = deriveStudyForType(study, "modal_analysis", { id: "modal", name: "Vibration" });
   const withStudies = (...studies: Study[]): Project => ({ ...project, studies });
   const session = (solved: Study, summary: unknown) => ({
-    runId: "run", elapsedMs: 1, outdatedBy: null, outdatedSequence: 0, comparedSignature: "",
+    runId: "run", elapsedMs: 1, outdatedBy: null, comparedSignature: "",
     inputsSignature: runInputsSignature(withStudies(study, modal), solved, displayModel),
     data: { summary: summary as ResultSummary }
   }) as unknown as ResultSessions[string];

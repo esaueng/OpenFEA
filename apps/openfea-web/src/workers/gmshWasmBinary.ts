@@ -43,15 +43,15 @@ async function loadCompressedWasmBinary(): Promise<ArrayBuffer | null> {
   } catch (error) {
     if (production) {
       throw new Error(
-        `Could not load the gmsh meshing manifest (${manifestUrl.pathname}): ${error instanceof Error ? error.message : String(error)}. ` +
-          "Check the network connection and reload to retry meshing."
+        `The mesher could not be loaded (${manifestUrl.pathname}): ${error instanceof Error ? error.message : String(error)}. ` +
+          "Check the connection and reload the page."
       );
     }
     return null; // No server to ask (tests) — let the glue use its default loader.
   }
   if (!manifestResponse.ok) {
     if (production) {
-      throw new Error(`Could not load the gmsh meshing manifest (${manifestUrl.pathname}: HTTP ${manifestResponse.status}); the deploy is broken or out of date.`);
+      throw new Error(`The mesher could not be loaded (${manifestUrl.pathname}: HTTP ${manifestResponse.status}). Reload the page. If that does not help, the site is broken or out of date.`);
     }
     return null; // Dev server: raw .wasm is served directly.
   }
@@ -60,21 +60,21 @@ async function loadCompressedWasmBinary(): Promise<ArrayBuffer | null> {
   // status — otherwise .json() throws and dev meshing dies before it starts.
   if (!(manifestResponse.headers.get("content-type") ?? "").includes("json")) {
     if (production) {
-      throw new Error(`The gmsh meshing manifest (${manifestUrl.pathname}) was not served as JSON; the deploy is broken or out of date.`);
+      throw new Error(`The mesher could not be loaded (${manifestUrl.pathname} is not JSON). Reload the page. If that does not help, the site is broken or out of date.`);
     }
     return null;
   }
   const manifest = (await manifestResponse.json()) as { wasm?: string; encoding?: string };
   if (!manifest.wasm) {
-    throw new Error("gmsh wasm manifest (assets/gmsh-wasm.json) is present but has no `wasm` entry; the deploy is broken.");
+    throw new Error("The mesher could not be loaded (gmsh-wasm.json names no file). Reload the page. If that does not help, the site is broken or out of date.");
   }
   if (manifest.encoding !== "gzip") {
-    throw new Error(`gmsh wasm manifest declares unsupported encoding "${manifest.encoding}"; this build only decodes gzip.`);
+    throw new Error(`The mesher could not be loaded (unknown encoding ${manifest.encoding}). Reload the page. If that does not help, the site is broken or out of date.`);
   }
   const wasmUrl = new URL(manifest.wasm, self.location.href);
   const response = await fetch(wasmUrl, { credentials: "same-origin" });
   if (!response.ok) {
-    throw new Error(`Could not download the gmsh meshing module (${wasmUrl.pathname}: HTTP ${response.status}).`);
+    throw new Error(`The mesher could not be loaded (${wasmUrl.pathname}: HTTP ${response.status}). Reload the page. If that does not help, the site is broken or out of date.`);
   }
   const bytes = await response.arrayBuffer();
   const magic = new Uint8Array(bytes.slice(0, 4));
@@ -88,10 +88,10 @@ async function loadCompressedWasmBinary(): Promise<ArrayBuffer | null> {
   }
   if (magic[0] === 0x1f && magic[1] === 0x8b) {
     if (typeof DecompressionStream === "undefined") {
-      throw new Error("This browser lacks DecompressionStream, which is required to load the compressed gmsh meshing module.");
+      throw new Error("This browser is too old to load the mesher. Update it, or use another one.");
     }
     const decompressed = new Response(bytes).body!.pipeThrough(new DecompressionStream("gzip"));
     return new Response(decompressed).arrayBuffer();
   }
-  throw new Error(`Downloaded gmsh meshing module is neither wasm nor gzip (${wasmUrl.pathname}); the deploy is broken.`);
+  throw new Error(`The mesher could not be loaded (${wasmUrl.pathname} is not a program). Reload the page. If that does not help, the site is broken or out of date.`);
 }

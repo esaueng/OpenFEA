@@ -12,12 +12,12 @@ test("rejects invalid STEP topology without replacing the existing geometry or s
   inspect.mockResolvedValue({ inspection: {
     status: "invalid", volumeCount: 0, surfaceCount: 0, orphanSurfaceCount: 0,
     openBoundaryCurveCount: 0, surfaceMeshValid: false, repairable: false,
-    issue: "import_failed", message: "The STEP file contains no usable solid or surface geometry."
+    issue: "import_failed", message: "The STEP file has no solid body and no faces."
   } });
   const original = structuredClone(bracketDemoProject);
   const before = structuredClone(original);
   const file = new File(["ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\nINVALID"], "invalid.step");
-  await expect(uploadModel(original.id, file, original)).rejects.toThrow("no usable solid or surface geometry");
+  await expect(uploadModel(original.id, file, original)).rejects.toThrow("no solid body and no faces");
   expect(original).toEqual(before);
 });
 

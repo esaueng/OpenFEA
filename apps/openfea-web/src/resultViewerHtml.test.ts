@@ -2,9 +2,12 @@ import { Buffer } from "node:buffer";
 import { Window } from "happy-dom";
 import { describe, expect, test } from "vitest";
 import { bracketDemoProject, bracketDisplayModel } from "@openfea/samples";
-import type { ResultField, StructuralResultSummary } from "@openfea/schema";
+import type { ResultField, StructuralResultSummary, Study } from "@openfea/schema";
 import { buildReportData } from "./report/reportData";
 import { buildResultViewerHtml, resultViewerPayloadFromHtml, suggestedResultHtmlFilename } from "./resultViewerHtml";
+import { askRun, setupOf, summaryOf } from "./state/analysisAnswers.testSupport";
+import { answerFor, type Answer } from "./state/answer";
+import { resultStatement } from "./state/answerStrip";
 import { resultRampFloatStops, SAFETY_FACTOR_SCALE_MAX, safetyFactorColor, STRESS_RAMP, stressRampFloatStops } from "./resultColorScale";
 
 const summary: StructuralResultSummary = {
@@ -32,6 +35,11 @@ const fields: ResultField[] = [
   }
 ];
 
+const answer = answerFor({ project: bracketDemoProject, study: bracketDemoProject.studies[0]!, displayModel: bracketDisplayModel, result: { summary, variants: [], outdatedBy: null } });
+
+/** What the strip says of the same result. */
+const said = (judged: Answer | null) => resultStatement({ answer: judged });
+
 const surfaceMesh = { id: "surface", nodes: [[0, 0, 0], [1, 0, 0], [0, 1, 0]] as Array<[number, number, number]>, triangles: [[0, 1, 2]] as Array<[number, number, number]>, coordinateSpace: "model-mm" };
 
 function viewerHtml(overrides: Partial<Parameters<typeof buildResultViewerHtml>[0]> = {}): string {
@@ -46,13 +54,24 @@ function viewerHtml(overrides: Partial<Parameters<typeof buildResultViewerHtml>[
     fields,
     surfaceMesh,
     unitSystem,
-    statement: buildReportData({ project, study, displayModel: bracketDisplayModel, resultSummary: summary, resultFields: fields, solverMeshSummary: null, runTiming: null, unitSystem, captures: {}, generatedAt: new Date("2026-07-14T12:00:00.000Z") }),
+    statement: buildReportData({ project, study, displayModel: bracketDisplayModel, answer, statement: said(answer), resultSummary: summary, resultFields: fields, solverMeshSummary: null, runTiming: null, unitSystem, captures: {}, generatedAt: new Date("2026-07-14T12:00:00.000Z") }),
     exportedAt: "2026-07-14T12:00:00.000Z",
     ...overrides
   });
 }
 
 describe("self-contained result viewer", () => {
+  test("says which figures of a load over time count the edge of the support", () => {
+    const asked = { run: "dynamic5", goal: { safetyFactor: 12 } } as const;
+    const { project, study, displayModel } = setupOf(asked);
+    const own = summaryOf("dynamic5") as StructuralResultSummary;
+    const judged = askRun(asked);
+    const statement = buildReportData({ project, study, displayModel, answer: judged, statement: resultStatement({ answer: judged }), resultSummary: own, resultFields: [], solverMeshSummary: null, runTiming: null, unitSystem: "SI", captures: {}, generatedAt: new Date("2026-07-14T12:00:00.000Z") });
+    const { headline, verdict } = resultViewerPayloadFromHtml(viewerHtml({ statement, summary: own }))!.statement;
+    expect(verdict.title).toContain("Safety factor 10.33 away from the edge of the support");
+    expect(headline.filter(({ label }) => label.endsWith(", whole part")).map(({ value }) => value)).toEqual(["8.106 MPa", "8.018"]);
+  });
+
   test("reads historical result HTML while emitting OpenFEA branding", () => {
     const html = viewerHtml();
     expect(html).toContain("OpenFEA result viewer");
@@ -70,7 +89,7 @@ describe("self-contained result viewer", () => {
     const html = viewerHtml({ project });
 
     expect(html).toContain("Content-Security-Policy");
-    expect(html).toContain("Self-contained · offline");
+    expect(html).toContain("Works offline");
     expect(html).not.toContain("https://");
     expect(html).not.toContain(project.name);
     expect(resultViewerPayloadFromHtml(html)).toMatchObject({
@@ -100,12 +119,30 @@ describe("self-contained result viewer", () => {
     expect(html).toContain("st.textContent=v;");
   });
 
+  test("states the answer of a static study in the words of the app and the report", () => {
+    const { word, sentence } = answer!;
+    const { verdict } = resultViewerPayloadFromHtml(viewerHtml())!.statement;
+    expect(verdict.title).toBe(`${word}. ${sentence}`);
+    expect(verdict.status).toBe(said(answer).sign);
+  });
+
+  test("names the load case its figures belong to", () => {
+    const [study] = bracketDemoProject.studies;
+    const cases = { ...study!, loadCases: [{ id: "down", name: "Down", enabled: true, loadIds: [] }, { id: "side", name: "Side", enabled: true, loadIds: [] }] } as Study;
+    const statement = buildReportData({ project: bracketDemoProject, study: cases, displayModel: bracketDisplayModel, answer, statement: said(answer), resultSummary: summary, resultFields: fields, variant: { id: "case:down", name: "Down", kind: "case", caseId: "down" }, solverMeshSummary: null, runTiming: null, unitSystem: "SI", captures: {}, generatedAt: new Date() });
+    const html = viewerHtml({ statement });
+    expect(resultViewerPayloadFromHtml(html)!.statement.headlineOf).toBe("Figures of Down");
+    expect(resultViewerPayloadFromHtml(viewerHtml())!.statement.headlineOf).toBeUndefined();
+    expect(html).toContain("document.getElementById('metricsOf').textContent=said.headlineOf");
+  });
+
   test("states the same labels, verdict and checks as the report", () => {
     const dynamic = { ...summary, transient: { analysisType: "dynamic_structural" as const, integrationMethod: "newmark_average_acceleration" as const, startTime: 0, endTime: 0.1, timeStep: 0.005, outputInterval: 0.005, dampingRatio: 0.02, frameCount: 21, peakDisplacementTimeSeconds: 0.1, peakDisplacement: 0.184 } };
-    const statement = buildReportData({ project: bracketDemoProject, study: bracketDemoProject.studies[0]!, displayModel: bracketDisplayModel, resultSummary: dynamic, resultFields: fields, solverMeshSummary: null, runTiming: null, unitSystem: "SI", captures: {}, generatedAt: new Date() });
+    const statement = buildReportData({ project: bracketDemoProject, study: bracketDemoProject.studies[0]!, displayModel: bracketDisplayModel, answer: null, statement: said(null), resultSummary: dynamic, resultFields: fields, solverMeshSummary: null, runTiming: null, unitSystem: "SI", captures: {}, generatedAt: new Date() });
     const payload = resultViewerPayloadFromHtml(viewerHtml({ summary: dynamic, statement }))!;
-    expect(payload.statement.headline.map(({ label }) => label)).toEqual(["Peak von Mises stress over time", "Peak displacement over time", expect.stringMatching(/^Min safety factor over time/), "Reaction force, final frame"]);
-    expect(payload.statement.verdict).toEqual({ status: statement.failureAssessment.status, title: statement.failureAssessment.title, message: statement.failureAssessment.message });
+    expect(payload.statement.headline.map(({ label }) => label)).toEqual(["Highest stress over time", "Largest movement over time", "Time of the largest movement", expect.stringMatching(/^Lowest safety factor over time/), "Force at the supports at the end"]);
+    const { sentence } = said(null);
+    expect(payload.statement.verdict).toEqual({ title: sentence, message: statement.statement.reasons.join(" ") });
     expect(payload.statement.quality).toHaveLength(statement.resultQuality.rows.length);
   });
 
@@ -133,6 +170,9 @@ describe("self-contained result viewer", () => {
     const shape: ResultField = { ...fields[1]!, id: "mode-1", type: "mode_shape", units: "normalized", modeIndex: 1, surfaceMeshRef: "surface" };
     expect(resultViewerPayloadFromHtml(viewerHtml({ fields: [shape] }))!.deformation).toEqual({ kind: "mode_shape", shareOfPart: 0.1 });
     expect(resultViewerPayloadFromHtml(viewerHtml({ fields: [fields[0]!] }))!.deformation).toBeNull();
+    // It is chosen among shapes, not among moments.
+    expect(viewerHtml()).toContain('<label id="frameLabel">Moment<');
+    expect(viewerHtml({ summary: summaryOf("modal"), fields: [shape] })).toContain('<label id="frameLabel">Shape<');
   });
 
   test("names every field, and shows it in the units of the headline values", () => {
@@ -140,7 +180,7 @@ describe("self-contained result viewer", () => {
     const payload = resultViewerPayloadFromHtml(html)!;
     expect(payload.fields[0]!.units).toBe("ksi");
     expect(payload.statement.headline[0]!.value).toMatch(/ksi$/);
-    expect(html).toContain('"stress:principal_max":"Max principal stress, nodal average"');
+    expect(html).toContain('"stress:principal_max":"Largest principal stress σ₁, averaged at the nodes"');
   });
 
   test("emits the shared stress ramp rather than its own copy of the stops", () => {

@@ -6,6 +6,7 @@ import { CONSTRAINT_TYPES, LOAD_TYPES, RESULT_FIELD_TYPES, STUDY_ANALYSIS_TYPES,
 export { CONSTRAINT_TYPES, LOAD_TYPES, RESULT_FIELD_TYPES, STUDY_ANALYSIS_TYPES, UNSUPPORTED_TYPE, assertNever, isResultFieldType, isSupportedConstraintType, isSupportedLoadType, isSupportedStudyType } from "./analysisTypes";
 export type { ResultFieldType, SupportedConstraintType, SupportedLoadType, SupportedStudyType } from "./analysisTypes";
 import { carryUnsupportedEntry, keepingUnknownFields } from "./unsupportedEntries";
+export { projectForStorage } from "./unsupportedEntries";
 import { CONSTRAINT_PARAMETER_SCHEMAS } from "./boundaryParameters";
 export { ABSOLUTE_ZERO_CELSIUS, CONSTRAINT_PARAMETER_SCHEMAS, LOAD_PARAMETER_SCHEMAS, constraintParameters, loadParameters } from "./boundaryParameters";
 export type { ConstraintParameters, LoadParameters } from "./boundaryParameters";
@@ -173,10 +174,11 @@ export const ConstraintSchema = z.preprocess(carryUnsupportedEntry(CONSTRAINT_TY
 }).superRefine((constraint, context) => {
   // Only the shapes that shipped with a storage rule are refused here. Every
   // other type was once saved unchecked, so an incomplete entry still opens
-  // and `validateStudy` reports it.
+  // and `validateStudy` reports it. So does a stiffness not typed yet.
   if (constraint.type !== "fixed" && constraint.type !== "elastic_support") return;
   const parameters = CONSTRAINT_PARAMETER_SCHEMAS[constraint.type].safeParse(constraint.parameters);
   for (const issue of parameters.error?.issues ?? []) {
+    if (constraint.parameters[String(issue.path[0])] === undefined) continue;
     context.addIssue({ code: z.ZodIssueCode.custom, path: ["parameters", ...issue.path], message: issue.message });
   }
 }));
@@ -224,6 +226,9 @@ export const SolverBackendSchema = z.preprocess(
 );
 export const SimulationFidelitySchema = z.enum(["standard", "detailed", "ultra"]);
 
+/** The user's word that the damping was measured on this part. The solver does not read it; absent, the damping is an assumption. */
+const DampingMeasuredSchema = z.boolean().optional().catch(undefined);
+
 export const DynamicSolverSettingsSchema = z.object({
   backend: SolverBackendSchema.optional(),
   fidelity: SimulationFidelitySchema.optional(),
@@ -236,7 +241,8 @@ export const DynamicSolverSettingsSchema = z.object({
   loadProfile: z.enum(["ramp", "step", "sinusoidal", "quasi_static"]).default("ramp"),
   rayleighAlpha: z.number().nonnegative().optional(),
   rayleighBeta: z.number().nonnegative().optional(),
-  allowFreeMotion: z.boolean().optional()
+  allowFreeMotion: z.boolean().optional(),
+  dampingMeasured: DampingMeasuredSchema
 });
 
 export const ModalSolverSettingsSchema = z.object({
@@ -259,6 +265,7 @@ export const HarmonicSolverSettingsSchema = z.object({
   maximumFrequency: z.number().default(2_000),
   /** Share of critical damping, the same in every mode. */
   dampingRatio: z.number().default(0.02),
+  dampingMeasured: DampingMeasuredSchema,
   /** Evenly spaced frequencies; the solver adds the resonances between them. */
   frequencyCount: z.number().int().min(2).max(MAX_SWEEP_FREQUENCIES).default(120)
 });
@@ -599,6 +606,57 @@ const StructuralResultSettingsSchema = z.object({
   safetyFactorBasis: SafetyFactorBasisSchema.optional().catch(undefined)
 });
 
+const temperatureC = z.number().gt(-273.15);
+
+/**
+ * What a study asks of the part. A quantity that is absent is not asked for, so
+ * an empty goal asks for nothing. The safety factor is on the study's
+ * `safetyFactorBasis`. Which of them a study can be asked depends on its type.
+ */
+export const StudyGoalSchema = z.object({
+  safetyFactor: z.number().positive().optional(),
+  maxDisplacementMm: z.number().positive().optional(),
+  /** As a ratio: 0.02 is 2%. */
+  maxPlasticStrain: z.number().positive().optional(),
+  minLoadFactor: z.number().positive().optional(),
+  minFrequencyHz: z.number().positive().optional(),
+  /** No natural frequency from the first to the second. */
+  clearBandHz: z.tuple([z.number().nonnegative(), z.number()]).refine(([from, to]) => from < to).optional(),
+  maxTemperatureC: temperatureC.optional(),
+  minTemperatureC: temperatureC.optional()
+});
+/** An unreadable part costs only itself. With nothing left it reads as absent, not as a goal that asks for nothing. */
+const StoredGoalSchema = z.record(z.string(), z.unknown()).transform((stored): z.infer<typeof StudyGoalSchema> | undefined => {
+  const readable = Object.entries(StudyGoalSchema.shape).flatMap(([key, field]) => {
+    const { data } = field.safeParse(stored[key]);
+    return data === undefined ? [] : [[key, data]];
+  });
+  return readable.length || !Object.keys(stored).length ? Object.fromEntries(readable) : undefined;
+}).optional().catch(undefined);
+
+/**
+ * How far from a sharp inside corner, and from the edge of a held face, the
+ * stress starts to be held against the goal. Zero judges the place itself.
+ * Absent, it starts where the solve says the rest of the part does.
+ */
+export const JudgedFromMmSchema = z.object({
+  corner: z.number().nonnegative().optional(),
+  held_edge: z.number().nonnegative().optional()
+});
+
+/**
+ * The one open point the user accepts, and why. It holds for the setup with
+ * this fingerprint: every input of a run but the mesh. It also holds for no
+ * larger distance than it was accepted for.
+ */
+export const AcceptedPointSchema = z.object({
+  point: z.enum(["corner", "held_edge"]),
+  reason: z.string().trim().min(1).max(500),
+  setupFingerprint: z.string().max(64),
+  /** The distance from which the stress was judged then. Absent for the one of the solve. */
+  judgedFromMm: z.number().nonnegative().optional()
+});
+
 const StructuralVariantSchema = z.object({
   loadCases: z.array(LoadCaseSchema).min(1).max(MAX_LOAD_CASES).optional(),
   loadCombinations: z.array(LoadCombinationSchema).max(MAX_LOAD_COMBINATIONS).optional()
@@ -606,33 +664,42 @@ const StructuralVariantSchema = z.object({
 
 const StaticStudyBaseSchema = StudyBaseSchema.merge(StructuralVariantSchema).merge(StructuralResultSettingsSchema).extend({
   type: z.literal("static_stress"),
+  /** Absent in every project saved before it existed; the app then asks for its starting goal and says so. */
+  goal: StoredGoalSchema,
+  acceptedPoint: AcceptedPointSchema.optional().catch(undefined),
+  judgedFromMm: JudgedFromMmSchema.optional().catch(undefined),
   solverSettings: StaticSolverSettingsSchema
 });
 export const StaticStudySchema = StaticStudyBaseSchema.superRefine((study, context) => validateStructuralVariants(study, context, true));
 
 const DynamicStudyBaseSchema = StudyBaseSchema.merge(StructuralVariantSchema).merge(StructuralResultSettingsSchema).extend({
   type: z.literal("dynamic_structural"),
+  goal: StoredGoalSchema,
   solverSettings: DynamicSolverSettingsSchema
 });
 export const DynamicStudySchema = DynamicStudyBaseSchema.superRefine((study, context) => validateStructuralVariants(study, context, false));
 
 export const ModalStudySchema = StudyBaseSchema.extend({
   type: z.literal("modal_analysis"),
+  goal: StoredGoalSchema,
   solverSettings: ModalSolverSettingsSchema
 });
 
 export const BucklingStudySchema = StudyBaseSchema.extend({
   type: z.literal("linear_buckling"),
+  goal: StoredGoalSchema,
   solverSettings: BucklingSolverSettingsSchema
 });
 
 export const HarmonicStudySchema = StudyBaseSchema.merge(StructuralResultSettingsSchema).extend({
   type: z.literal("harmonic_response"),
+  goal: StoredGoalSchema,
   solverSettings: HarmonicSolverSettingsSchema
 });
 
 export const ThermalStudySchema = StudyBaseSchema.extend({
   type: z.literal("steady_state_thermal"),
+  goal: StoredGoalSchema,
   solverSettings: z.object({
     backend: SolverBackendSchema.optional(),
     fidelity: SimulationFidelitySchema.optional()
@@ -800,6 +867,57 @@ function validateStructuralVariants(
   }
 }
 
+const StressRegionPeakSchema = z.object({
+  /** Highest unaveraged von Mises stress of an element, in the stress units of the summary or rung that holds it. */
+  stress: z.number().nonnegative(),
+  /** Yield strength over that stress. Absent where one of them is unknown or zero. */
+  safetyFactor: z.number().positive().optional(),
+  /** In the solver frame, in millimetres. */
+  pointMm: Vec3Schema,
+  /** When it occurs in a run over time. */
+  timeSeconds: finiteNumber.optional()
+});
+
+/**
+ * What the rest of the part would carry if it started at another distance from
+ * the corner or edge: from each `fromMm` on, up to the next, the highest stress
+ * that lies at least that far away. The other one keeps its own distance. Zero
+ * is the highest stress of all, `usualMm` the one of `rest`.
+ *
+ * Every line where two faces meet has a distance that goes with the wall behind
+ * it. `usualMm` is the widest one; at a thinner wall the same share of its own
+ * distance is meant, so that all beyond `fromMm` is judged everywhere.
+ */
+const StressCurveSchema = z.object({
+  usualMm: z.number().positive(),
+  /** The first step above the size of the element with the highest stress of the place, at most `usualMm`. Nearer than this the mesh does not tell, so the stress stays that of the place itself. */
+  meshMm: z.number().nonnegative(),
+  steps: z.array(StressRegionPeakSchema.extend({ fromMm: z.number().nonnegative() })).min(1).max(64)
+});
+
+const OpenRegionPeakSchema = StressRegionPeakSchema.extend({
+  /** How far from the corner or edge the rest of the part starts, in millimetres. */
+  bandMm: z.number().nonnegative(),
+  /** The elements here are larger than the wall is thick, so the rest of the part beside them may be stressed higher than it reads. */
+  meshTooCoarse: z.boolean().optional(),
+  /** Absent in results of earlier versions. */
+  curve: StressCurveSchema.optional().catch(undefined)
+});
+
+/**
+ * The highest stress of a result by where it is, of a run over time over every
+ * step and of a frequency response at its largest swing: at a sharp inside
+ * corner and at the edge of a clamped face it belongs to the mesh, in the rest
+ * of the part it settles as the mesh is refined. A region the part does not
+ * have is absent. Where bodies differ in strength, the element with the lowest
+ * safety factor stands for its region.
+ */
+export const StressRegionsSchema = z.object({
+  corner: OpenRegionPeakSchema.optional(),
+  held_edge: OpenRegionPeakSchema.optional(),
+  rest: StressRegionPeakSchema.optional()
+});
+
 export const MeshConvergenceRungSchema = z.object({
   requestedPreset: z.enum(["coarse", "medium", "fine"]),
   status: z.enum(["complete", "failed", "skipped"]),
@@ -817,6 +935,8 @@ export const MeshConvergenceRungSchema = z.object({
   elementType: z.enum(["Tet4", "Tet10"]).optional(),
   /** Where the stress peak sits, for telling a converging peak from a singular corner. */
   peakStressSite: z.enum(["support_edge", "inside_corner", "elsewhere"]).optional(),
+  /** Absent in records of earlier versions, which then have only the highest stress of the whole part. */
+  regions: StressRegionsSchema.optional().catch(undefined),
   /** Why the optional probe has no value on this rung; the rung itself is still complete. */
   probeSkipReason: z.string().optional(),
   skipReason: z.string().optional()
@@ -958,6 +1078,7 @@ export const MeshConvergenceRecordSchema = z.object({
 });
 
 const shortText = z.string().max(300);
+const SolvedElementTypeSchema = z.enum(["Tet4", "Tet10", "mixed"]);
 
 /** One part of a run's setup in plain words, so that two runs can be compared. */
 export const RunSetupItemSchema = z.object({
@@ -975,18 +1096,32 @@ export const RunHistoryRecordSchema = z.object({
   version: z.literal(1),
   runId: boundedId,
   studyId: boundedId,
+  /** Its place among all runs of the study, from 1, which its name is made of. Absent in files of earlier versions. */
+  number: z.number().int().positive().optional(),
   finishedAt: shortText,
   /** The load case, combination or envelope that the figures belong to, when the run solved several. */
   caseName: shortText.optional(),
-  mesh: z.object({ nodes: z.number().int().positive(), elements: z.number().int().positive() }).optional(),
+  mesh: z.object({
+    nodes: z.number().int().positive(),
+    elements: z.number().int().positive(),
+    elementType: SolvedElementTypeSchema.optional().catch(undefined),
+    /** Elements outside the shape limits. */
+    flaggedElements: z.number().int().nonnegative().optional().catch(undefined)
+  }).optional(),
   /** Share of the load carried, when the part could not take all of it. */
   loadFraction: z.number().min(0).max(1).optional(),
   figures: z.array(z.object({ id: shortText, value: z.number(), units: shortText })).max(12),
+  /** Every natural frequency found, lowest first. */
+  frequenciesHz: z.array(z.number()).max(MAX_MODE_COUNT).optional().catch(undefined),
   setup: z.array(RunSetupItemSchema).max(200),
   /** Covers everything the solver read, also what `setup` has no words for. */
   setupDigest: shortText,
+  /** The same without the mesh: two runs that share it solved one question on two meshes. */
+  setupFingerprint: z.string().max(64).optional().catch(undefined),
   /** Set when a project file is opened, whatever the file says: the record is then the file's own claim. */
-  importedFromFile: z.boolean().optional()
+  importedFromFile: z.boolean().optional(),
+  /** The key of the light copy that this browser made of such a run. Taken out when a file is opened, which could name any. */
+  keptAs: boundedId.optional()
 });
 /** Runs kept for each study. */
 export const RUN_HISTORY_LIMIT = 20;
@@ -1050,6 +1185,22 @@ export const MeshSummarySchema = z.object({
  */
 export const SIGNIFICANT_RELATIVE_RESIDUAL = 1e-6;
 
+const PlasticStrainPeakSchema = z.object({
+  strain: finiteNumber.nonnegative(),
+  /** In the solver frame, in millimetres. */
+  pointMm: Vec3Schema
+});
+
+/** The largest equivalent plastic strain of a result by where it is, as `StressRegions` tells the places apart. */
+const PlasticStrainRegionsSchema = z.object({
+  corner: PlasticStrainPeakSchema.optional(),
+  held_edge: PlasticStrainPeakSchema.optional(),
+  rest: PlasticStrainPeakSchema.optional(),
+  /** That of the rest after each load step, in the order of `nonlinear.loadStepHistory`. Absent in an envelope. */
+  restSteps: z.array(finiteNumber.nonnegative()).optional()
+});
+export type PlasticStrainRegions = z.infer<typeof PlasticStrainRegionsSchema>;
+
 /**
  * What the solve itself recorded, kept with its result so labels, checks and
  * the report never have to be re-derived from an editable study. Every field is
@@ -1061,7 +1212,7 @@ export const SolveRecordSchema = z.object({
   /** Wall time of the solve, without meshing. */
   solveMs: z.number().nonnegative().optional(),
   mesh: z.object({
-    elementType: z.enum(["Tet4", "Tet10", "mixed"]),
+    elementType: SolvedElementTypeSchema,
     nodes: z.number().int().positive(),
     elements: z.number().int().positive(),
     totalDofs: z.number().int().positive(),
@@ -1086,10 +1237,15 @@ export const SolveRecordSchema = z.object({
     energyNormError: z.number().nonnegative().optional(),
     peakPointMm: Vec3Schema.optional(),
     peakSite: z.enum(["support_edge", "inside_corner", "elsewhere"]).optional(),
-    distanceToSupportMm: z.number().nonnegative().optional()
+    distanceToSupportMm: z.number().nonnegative().optional(),
+    /** When the lowest safety factor of a run over time occurs: of all steps where `transient.peakStressTimeSeconds` is present, else of the saved moments. */
+    worstMomentSeconds: z.number().optional(),
+    regions: StressRegionsSchema.optional().catch(undefined)
   }).optional(),
   /** The body with the lowest safety factor and its material, where the bodies differ in strength. */
   governingBody: z.object({ body: z.string().max(256), material: z.string().max(256) }).optional(),
+  /** Where a material can yield. */
+  plasticStrain: PlasticStrainRegionsSchema.optional().catch(undefined),
   /** First natural frequency the transient solver used to set its damping. */
   fundamentalFrequencyHz: z.number().positive().optional()
 });
@@ -1127,6 +1283,9 @@ export const NonlinearSummarySchema = z.object({
     source: z.string(),
     target: z.string(),
     force: Vec3Schema,
+    /** Its two parts: what the contact pressure pushes, and what friction holds along the surface; the latter absent without friction. */
+    normalForce: Vec3Schema.optional().catch(undefined),
+    frictionForce: Vec3Schema.optional().catch(undefined),
     areaInContact: finiteNumber.nonnegative(),
     totalArea: finiteNumber.nonnegative(),
     maximumPressure: finiteNumber.nonnegative(),
@@ -1138,6 +1297,12 @@ export const NonlinearSummarySchema = z.object({
     yieldedElements: z.number().int().nonnegative(),
     elementCount: z.number().int().nonnegative()
   }).optional(),
+  /** Every solved load step in the order of the load, displacements in mm; the last one is the state shown. Absent in an envelope. */
+  loadStepHistory: z.array(z.object({
+    loadFraction: finiteNumber.positive().max(1),
+    maxDisplacement: finiteNumber.nonnegative(),
+    maxPlasticStrain: finiteNumber.nonnegative().optional()
+  })).optional().catch(undefined),
   warning: z.string().max(2_048).optional()
 });
 
@@ -1181,9 +1346,16 @@ export const StructuralResultSummarySchema = z.object({
       timeStep: z.number(),
       outputInterval: z.number(),
       dampingRatio: z.number().optional(),
+      /** What the solver was given; results saved before it was kept omit it. */
+      loadProfile: z.string().max(64).optional().catch(undefined),
       frameCount: z.number(),
       peakDisplacementTimeSeconds: z.number(),
-      peakDisplacement: z.number()
+      peakDisplacement: z.number(),
+      /** Present where stress was looked at in every time step and not only in the saved moments: when the highest occurs. */
+      peakStressTimeSeconds: z.number().optional().catch(undefined),
+      /** Largest total force of the supports over every time step, in newtons, and when it occurs. */
+      peakReactionForce: z.number().nonnegative().optional().catch(undefined),
+      peakReactionTimeSeconds: z.number().optional().catch(undefined)
     })
     .optional(),
   /** Present for a frequency response, whose stress and displacement are amplitudes at `peakFrequencyHz`. */
@@ -1284,6 +1456,8 @@ export const ThermalResultSummarySchema = z.object({
   appliedHeat: z.number(),
   generatedHeat: z.number(),
   reactionHeat: z.number(),
+  /** Where a face touches a fluid: the heat it gives and takes, and the larger of them as a share of all heat that passes through the part. Results saved before it existed omit it. */
+  convectedHeat: z.object({ gained: z.number().nonnegative(), lost: z.number().nonnegative(), share: z.number().min(0).max(1) }).optional().catch(undefined),
   heatRateUnits: z.literal("W"),
   energyBalanceRelativeError: z.number().nonnegative(),
   resultTier: ResultProvenanceTierSchema.optional(),
@@ -1317,7 +1491,11 @@ export const RunVariantRefSchema = RunVariantResultSchema.pick({
   kind: true,
   caseId: true,
   combinationId: true
-}).extend({ persistedSeparately: z.boolean().optional() });
+}).extend({
+  persistedSeparately: z.boolean().optional(),
+  /** What a case that is persisted separately gave, known without reading it. Results saved before it existed omit it. */
+  summary: ResultSummarySchema.optional().catch(undefined)
+});
 
 export const RunEventSchema = z.object({
   runId: z.string(),
@@ -1401,7 +1579,10 @@ export type RunVariantResult = Omit<z.infer<typeof RunVariantResultSchema>, "sum
   /** Values inside the part. Kept out of the schema: they are typed arrays, stored on this device only or encoded in a project file. */
   volumeStates?: ResultVolumeState[];
 };
-export type RunVariantRef = z.infer<typeof RunVariantRefSchema>;
+export type RunVariantRef = Omit<z.infer<typeof RunVariantRefSchema>, "summary"> & { summary?: ResultSummary };
+export type StressRegions = z.infer<typeof StressRegionsSchema>;
+export type StressCurve = z.infer<typeof StressCurveSchema>;
+export type StressRegion = keyof StressRegions;
 export type MeshConvergenceRung = z.infer<typeof MeshConvergenceRungSchema>;
 export type MeshConvergenceRecord = z.infer<typeof MeshConvergenceRecordSchema>;
 export type RunSetupItem = z.infer<typeof RunSetupItemSchema>;
@@ -1414,6 +1595,9 @@ export type RunEvent = z.infer<typeof RunEventSchema>;
 export type FailureAssessment = NonNullable<StructuralResultSummary["failureAssessment"]>;
 export type SafetyFactorStrength = z.infer<typeof SafetyFactorStrengthSchema>;
 export type SafetyFactorBasis = z.infer<typeof SafetyFactorBasisSchema>;
+export type StudyGoal = z.infer<typeof StudyGoalSchema>;
+export type AcceptedPoint = z.infer<typeof AcceptedPointSchema>;
+export type JudgedFromMm = z.infer<typeof JudgedFromMmSchema>;
 
 export type RunTimingEstimate = Pick<RunEvent, "elapsedMs" | "estimatedDurationMs" | "estimatedRemainingMs">;
 
@@ -1479,15 +1663,6 @@ export function isLegacyResultProvenance(provenance: ResultProvenance | undefine
   return new RegExp(["calcu", "lix"].join(""), "i").test(provenance?.solver ?? "");
 }
 
-export interface LoadCapacityEstimate {
-  status: "available" | "unknown";
-  targetSafetyFactor: number;
-  currentLoad: number;
-  allowableLoad: number;
-  loadScale: number;
-  loadUnits: string;
-}
-
 /**
  * The verdict wording per safety-factor basis (plan 036 R3.4). The yield entry
  * is the wording every result carried before the basis existed.
@@ -1545,7 +1720,7 @@ export function assessResultFailure(
   return {
     status: "pass",
     title: wording.passTitle,
-    message: `${factorText} Peak stress is below ${wording.limit}.`
+    message: `${factorText} The highest stress is below ${wording.limit}.`
   };
 }
 
@@ -1563,39 +1738,6 @@ function formatAssessmentNumber(value: number): string {
   if (magnitude >= 10) return value.toLocaleString(undefined, { maximumFractionDigits: 2 });
   if (magnitude >= 0.1) return value.toLocaleString(undefined, { maximumFractionDigits: 3 });
   return value.toLocaleString(undefined, { maximumSignificantDigits: 4 });
-}
-
-export function estimateAllowableLoadForSafetyFactor(
-  summary: Pick<StructuralResultSummary, "safetyFactor" | "reactionForce" | "reactionForceUnits">,
-  targetSafetyFactor: number
-): LoadCapacityEstimate {
-  const currentSafetyFactor = Number(summary.safetyFactor);
-  const currentLoad = Number(summary.reactionForce);
-  const target = Number(targetSafetyFactor);
-  if (!Number.isFinite(currentSafetyFactor) || currentSafetyFactor <= 0 || !Number.isFinite(currentLoad) || currentLoad <= 0 || !Number.isFinite(target) || target <= 0) {
-    return {
-      status: "unknown",
-      targetSafetyFactor: Number.isFinite(target) ? target : 0,
-      currentLoad: Number.isFinite(currentLoad) ? currentLoad : 0,
-      allowableLoad: 0,
-      loadScale: 0,
-      loadUnits: summary.reactionForceUnits
-    };
-  }
-
-  const loadScale = currentSafetyFactor / target;
-  return {
-    status: "available",
-    targetSafetyFactor: target,
-    currentLoad,
-    allowableLoad: roundAssessmentNumber(currentLoad * loadScale),
-    loadScale: roundAssessmentNumber(loadScale),
-    loadUnits: summary.reactionForceUnits
-  };
-}
-
-function roundAssessmentNumber(value: number): number {
-  return Math.round(value * 1000) / 1000;
 }
 
 export interface DisplayFace {

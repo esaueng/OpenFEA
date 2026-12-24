@@ -33,16 +33,11 @@ describe("material library", () => {
     expect(html).toContain("ABS Plastic");
     expect(html).toContain("Acrylic PMMA");
     expect(html).toContain("3 compatible processes");
-    expect(html).toContain("Compatible processes");
-    expect(html).toContain("CNC machining");
-    expect(html).toContain("Injection molding");
-    expect(html).toContain("FDM printing");
-    expect(html).not.toContain("SLA printing</li>");
+    expect(html).toContain("<span>Compatible processes</span><strong>CNC machining, Injection molding, FDM printing</strong>");
     expect(html).toContain("Young&#x27;s modulus");
     expect(html).toContain("Poisson&#x27;s ratio");
     expect(html).toContain("Density");
-    expect(html).toContain("Apply to");
-    expect(html).toContain("root");
+    expect(html).toContain("<span>Apply to</span><strong>root</strong>");
     expect(html).toContain("Select material");
     expect(html).toContain("Cancel");
   });

@@ -1,15 +1,13 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test } from "vitest";
 import { computeTetMeshQuality } from "@openfea/core";
 import { bracketDemoProject, bracketDisplayModel } from "@openfea/samples";
 import { MeshQualityMetricsSchema, ProjectSchema, type Project, type ResultSummary } from "@openfea/schema";
 import { buildAutosavedWorkspace, parseAutosavedWorkspacePayload, type WorkspaceUiSnapshot } from "./appPersistence";
-import { MeshQualityCard } from "./components/panels/MeshQualityCard";
 import { openLocalProjectPayload } from "./localProjectFactory";
 import { formatMeshQualityValue, meshQualityMetricRows, meshQualityReportRows } from "./meshQualityDisplay";
-import { worstElementOverlayGeometry } from "./meshQualityOverlay";
+import { elementOverlayGeometry } from "./meshQualityOverlay";
 import { buildReportData } from "./report/reportData";
 
 // A version-2 project saved before plan 036 R2.1: a gmsh-wasm mesh summary without qualityMetrics.
@@ -29,7 +27,6 @@ const UI = {
   selectedFaceId: null,
   selectedLoadPoint: null,
   selectedPayloadObject: null,
-  viewMode: "mesh",
   themeMode: "dark",
   resultMode: "stress",
   showDeformed: false,
@@ -38,9 +35,6 @@ const UI = {
   resultFrameIndex: 0,
   resultPlaybackFps: 12,
   resultPlaybackReverseLoop: false,
-  draftLoadType: "force",
-  draftLoadValue: 500,
-  draftLoadDirection: "-Z",
   sampleModel: "cantilever",
   sampleAnalysisType: "static_stress",
   activeRunId: "",
@@ -100,30 +94,14 @@ describe("mesh quality display", () => {
     expect(rows[1]).toMatchObject({ thresholdLabel: "> 3", flagged: 1, lowerIsWorse: false });
   });
 
-  test("the Mesh panel card shows statistics, histograms, flags and the worst-element toggle", () => {
-    const html = renderToStaticMarkup(<MeshQualityCard quality={QUALITY} showWorst={false} onShowWorstChange={() => undefined} />);
-    expect(html).toContain("Element quality");
-    expect(html).toContain("2 flagged");
-    expect(html).toContain("Scaled Jacobian");
-    expect(html).toContain("never block a solve");
-    expect(html.match(/class="mesh-quality-histogram"/g)).toHaveLength(4);
-    expect(html).toContain(`Show worst ${QUALITY.worstElements.length} elements`);
-    expect(html).toContain('aria-pressed="false"');
-    expect(renderToStaticMarkup(<MeshQualityCard quality={QUALITY} showWorst={false} />)).not.toContain("Show worst");
-  });
-
-  test("the card warns when a Tet10 element has non-positive det J", () => {
-    const tet10 = { ...QUALITY, elementType: "Tet10" as const, flagged: { ...QUALITY.flagged, tet10NonPositiveDetJ: 3, tet10DetJRatio: 3 } };
-    const html = renderToStaticMarkup(<MeshQualityCard quality={tet10} showWorst={false} />);
-    expect(html).toContain("3 Tet10 elements have det J ≤ 0 at a solver Gauss point");
-  });
-
   test("the report adds a mesh-quality block only when the mesh carries metrics", () => {
     const summary = bracketDemoProject.studies[0]!.meshSettings.summary!;
     const base = {
       project: bracketDemoProject,
       displayModel: bracketDisplayModel,
       resultSummary: { maxStress: 1, maxStressUnits: "MPa", maxDisplacement: 1, maxDisplacementUnits: "mm", safetyFactor: 2, reactionForce: 1, reactionForceUnits: "N" } satisfies ResultSummary,
+      answer: null,
+      statement: { actions: [] },
       resultFields: [],
       solverMeshSummary: null,
       runTiming: null,
@@ -134,9 +112,9 @@ describe("mesh quality display", () => {
     const study = bracketDemoProject.studies[0]!;
     expect(buildReportData({ ...base, study }).meshQuality).toBeNull();
     const withQuality = buildReportData({ ...base, study: { ...study, meshSettings: { ...study.meshSettings, summary: { ...summary, qualityMetrics: QUALITY } } } });
-    expect(withQuality.meshQuality?.[0]).toEqual({ label: "Elements checked", value: "3 Tet4 elements" });
-    expect(withQuality.meshQuality).toEqual(expect.arrayContaining(meshQualityReportRows(QUALITY)));
-    expect(withQuality.meshQuality?.at(-1)?.value).toContain("do not block solving");
+    expect(withQuality.meshQuality).toEqual(meshQualityReportRows(QUALITY));
+    // Its last row has the number of elements checked.
+    expect(withQuality.meshQuality?.at(-1)?.value).toMatch(/ of 3 .*do not block solving/);
   });
 });
 
@@ -149,10 +127,10 @@ describe("worst-element overlay geometry", () => {
         { type: "Tet4", connectivity: CONNECTIVITY.slice(4) }
       ]
     };
-    const geometry = worstElementOverlayGeometry(model, [1, 99])!;
+    const geometry = elementOverlayGeometry(model, [1, 99])!;
     expect(geometry.triangles).toHaveLength(4 * 3 * 3);
     expect(geometry.edges).toHaveLength(6 * 2 * 3);
     expect(Array.from(geometry.centroids)).toEqual([0.5, 0.5, 0.5e-4].map((value) => Math.fround(value)));
-    expect(worstElementOverlayGeometry(model, [42])).toBeNull();
+    expect(elementOverlayGeometry(model, [42])).toBeNull();
   });
 });

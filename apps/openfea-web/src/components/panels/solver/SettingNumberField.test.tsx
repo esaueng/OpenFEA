@@ -32,6 +32,14 @@ describe("a solver number", () => {
     expect(onCommit.mock.calls).toEqual([[0.002], [0.003]]);
   });
 
+  test("brings up digits alone on a phone only where no unit can be typed", () => {
+    expect(field().input.getAttribute("inputmode")).toBeNull();
+    cleanup();
+    expect(field({ unit: undefined }).input.getAttribute("inputmode")).toBe("decimal");
+    cleanup();
+    expect(field({ unit: undefined, integer: true }).input.getAttribute("inputmode")).toBe("numeric");
+  });
+
   test("is stored before Ctrl+S saves the project", () => {
     const { input, onCommit } = field();
     type(input, "0.002");
@@ -52,6 +60,15 @@ describe("a solver number", () => {
     expect(input.getAttribute("aria-describedby")).toBe(alert.id);
     type(input, "0.5");
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  test("that was refused is stored once another setting makes it fit", () => {
+    const { input, onCommit, rerender } = field();
+    type(input, "0.00005");
+    fireEvent.blur(input);
+    expect(onCommit).not.toHaveBeenCalled();
+    rerender({ limits: { lower: { value: 0.00001 } } });
+    expect(onCommit.mock.calls).toEqual([[0.00005]]);
   });
 
   test("returns to the stored value on Escape and when it changes elsewhere", () => {
@@ -106,8 +123,8 @@ describe("a solver number", () => {
     expect(onCommit.mock.calls).toEqual([[28]]);
   });
 
-  test("can take effect at every number typed, and keeps the last one while the text is none", () => {
-    const { input, onCommit, rerender } = field({ label: "Infill density", unit: "%", value: 100, limits: { lower: { value: 1 }, upper: { value: 100 } }, step: 1, live: true });
+  test("of the view alone takes effect at every number typed, and keeps the last one while the text is none", () => {
+    const { input, onCommit, rerender } = field({ label: "Infill density", unit: "%", value: 100, limits: { lower: { value: 1 }, upper: { value: 100 } }, step: 1, viewOnly: true });
     onCommit.mockImplementation((value) => rerender({ value }));
     type(input, "4");
     type(input, "40.");

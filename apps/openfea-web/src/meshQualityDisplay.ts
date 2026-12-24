@@ -26,8 +26,8 @@ export function meshQualityMetricRows(quality: MeshQualityMetrics): MeshQualityM
   const rows: MeshQualityMetricRow[] = [
     {
       key: "scaledJacobian",
-      label: "Scaled Jacobian",
-      ideal: "1 = regular tet, ≤ 0 inverted",
+      label: "Overall shape (scaled Jacobian)",
+      ideal: "1 = all sides alike, ≤ 0 folded over",
       unit: "",
       stats: metrics.scaledJacobian,
       lowerIsWorse: true,
@@ -39,8 +39,8 @@ export function meshQualityMetricRows(quality: MeshQualityMetrics): MeshQualityM
   if (metrics.aspectRatio) {
     rows.push({
       key: "aspectRatio",
-      label: "Aspect ratio (R/3r)",
-      ideal: "1 = regular tet",
+      label: "Length against width (aspect ratio R/3r)",
+      ideal: "1 = all sides alike",
       unit: "",
       stats: metrics.aspectRatio,
       lowerIsWorse: false,
@@ -52,8 +52,8 @@ export function meshQualityMetricRows(quality: MeshQualityMetrics): MeshQualityM
   rows.push(
     {
       key: "minDihedralDeg",
-      label: "Min dihedral angle",
-      ideal: "70.5° = regular tet",
+      label: "Smallest angle between two sides",
+      ideal: "70.5° = all sides alike",
       unit: "°",
       stats: metrics.minDihedralDeg,
       lowerIsWorse: true,
@@ -63,8 +63,8 @@ export function meshQualityMetricRows(quality: MeshQualityMetrics): MeshQualityM
     },
     {
       key: "maxDihedralDeg",
-      label: "Max dihedral angle",
-      ideal: "70.5° = regular tet",
+      label: "Largest angle between two sides",
+      ideal: "70.5° = all sides alike",
       unit: "°",
       stats: metrics.maxDihedralDeg,
       lowerIsWorse: false,
@@ -76,8 +76,8 @@ export function meshQualityMetricRows(quality: MeshQualityMetrics): MeshQualityM
   if (metrics.tet10DetJRatio) {
     rows.push({
       key: "tet10DetJRatio",
-      label: "Tet10 det J ratio (Gauss points)",
-      ideal: "1 = straight-sided, ≤ 0 invalid",
+      label: "Bending of curved elements (det J ratio)",
+      ideal: "1 = straight edges, ≤ 0 folded over",
       unit: "",
       stats: metrics.tet10DetJRatio,
       lowerIsWorse: true,
@@ -109,6 +109,12 @@ export function meshQualityElementLabel(quality: MeshQualityMetrics): string {
   return `${quality.elementCount.toLocaleString()} ${quality.elementType} elements`;
 }
 
+/** What folded elements do to a run, or null where there is none. */
+export function foldedElementsText({ flagged: { tet10NonPositiveDetJ: count = 0 } }: MeshQualityMetrics): string | null {
+  const [noun, it] = count === 1 ? ["element is", "it"] : ["elements are", "them"];
+  return count ? `${count.toLocaleString()} ${noun} folded over, and the solver will not take ${it}. Generate the mesh at another element size.` : null;
+}
+
 /** Key/value rows for the report's mesh section. */
 export function meshQualityReportRows(quality: MeshQualityMetrics): Array<{ label: string; value: string }> {
   const rows = meshQualityMetricRows(quality).map((row) => ({
@@ -116,7 +122,7 @@ export function meshQualityReportRows(quality: MeshQualityMetrics): Array<{ labe
     value: `${formatMeshQualityStats(row)} (${row.flagged.toLocaleString()} ${row.flagged === 1 ? "element" : "elements"} ${row.thresholdLabel})`
   }));
   if (quality.flagged.tet10NonPositiveDetJ !== undefined) {
-    rows.push({ label: "Tet10 det J ≤ 0 at a Gauss point", value: quality.flagged.tet10NonPositiveDetJ.toLocaleString() });
+    rows.push({ label: "Folded elements (det J ≤ 0)", value: quality.flagged.tet10NonPositiveDetJ.toLocaleString() });
   }
   if (quality.degenerateCount) {
     rows.push({ label: "Zero-volume elements", value: quality.degenerateCount.toLocaleString() });

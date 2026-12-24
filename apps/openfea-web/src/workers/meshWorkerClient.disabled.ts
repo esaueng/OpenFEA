@@ -1,10 +1,10 @@
 // Build-time stub for meshWorkerClient.ts, swapped in by vite.config.ts when
 // VITE_WASM_MESHING is off. Rollup resolves and transforms dynamically
 // imported modules before tree-shaking, so merely dead-branching the
-// import("./meshWorkerClient") call sites still triggers vite's worker
-// sub-build — which emits the meshWorker chunk plus the ~44 MB
-// gmsh-core.wasm asset into dist. Redirecting the module here keeps flag-off
-// builds free of those assets (Cloudflare caps static assets at 25 MiB).
+// import("./meshWorkerClient") call sites still makes meshWorker an entry of
+// the build — which emits it plus the ~44 MB gmsh-core.wasm asset into dist.
+// Redirecting the module here keeps flag-off builds free of those assets
+// (Cloudflare caps static assets at 25 MiB).
 //
 // Keep the exported surface in sync with meshWorkerClient.ts.
 import type {
@@ -15,7 +15,7 @@ import type {
 
 export type MeshProgressListener = (progress: { phase: string; elapsedMs: number }) => void;
 
-const DISABLED_MESSAGE = "In-browser wasm meshing is disabled in this build (VITE_WASM_MESHING=0 opt-out). Rebuild without the opt-out to enable it.";
+const DISABLED_MESSAGE = "Parts cannot be meshed in this copy of OpenFEA.";
 
 export function wasmMeshingEnabled(): boolean {
   return false;

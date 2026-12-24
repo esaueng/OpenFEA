@@ -112,7 +112,7 @@ describe("block shift-invert modal solver", () => {
       // gamma_n for a 1-entry row plus the mass term: a few machine epsilons.
       expect(mode.residualFloor).toBeLessThan(8 * Number.EPSILON);
     }
-    expect(solved.precisionLimitWarning).toContain("double-precision residual floor");
+    expect(solved.precisionLimitWarning).toContain("only as closely as the numbers of a computer allow");
   });
 
   test("keeps the requested tolerance and reports no precision limit on well-conditioned systems", () => {
@@ -150,8 +150,8 @@ describe("block shift-invert modal solver", () => {
         expect(mode.scaledResidual).toBeLessThanOrEqual(mode.residualFloor);
       }
       expect(result.modes[2].scaledResidual).toBeLessThanOrEqual(SLENDER_MODAL_TOLERANCE);
-      expect(diagnostics.precisionLimitWarning).toContain("modes 1, 2");
-      expect(result.coreResult?.summary.warning).toContain("double-precision residual floor");
+      expect(diagnostics.precisionLimitWarning).toContain("Shapes 1, 2");
+      expect(result.coreResult?.summary.warning).toContain("only as closely as the numbers of a computer allow");
       expect(validateCoreResult(result.coreResult!).ok).toBe(true);
 
       // Near-degenerate y/z pair, then the first second-bending mode.
@@ -190,7 +190,7 @@ describe("block shift-invert modal solver", () => {
     const solved = solveModalSubspace(diagonalSystem([4, 0, 9], [1, 1, 1]), 2);
     expect(solved.ok).toBe(false);
     expect(solved.ok ? undefined : solved.error.code).toBe("insufficient-modal-constraints");
-    expect(solved.ok ? undefined : solved.error.message).toContain("Supports step");
+    expect(solved.ok ? undefined : solved.error.message).toContain("needs supports that hold it in every direction");
   });
 
   test("honors cooperative cancellation between subspace iterations", () => {

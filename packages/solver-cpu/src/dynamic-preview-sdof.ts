@@ -29,7 +29,7 @@ export function solvePreviewSdofTet4Cpu(
   const outputInterval = Math.max(finiteOr(options.outputInterval, 0.005), timeStep);
   const loadProfile = canonicalDynamicLoadProfile(options.loadProfile ?? "ramp");
   if (endTime <= startTime) {
-    return { ok: false, error: { code: "invalid-time-range", message: "Dynamic solve endTime must be greater than startTime." } };
+    return { ok: false, error: { code: "invalid-time-range", message: "The end time must be after the start time." } };
   }
 
   const { interfaceNodalStress } = staticSolve.result;

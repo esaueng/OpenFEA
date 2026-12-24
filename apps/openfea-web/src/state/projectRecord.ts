@@ -1,12 +1,13 @@
-import { safeParseLocalProject } from "@openfea/schema";
+import { projectForStorage, safeParseLocalProject } from "@openfea/schema";
 import type { DisplayModel, Project } from "@openfea/schema";
 import { parseDisplayModel, parseUiSnapshot, type AutosavedWorkspace, type WorkspaceUiSnapshot } from "../appPersistence";
 import { resultBundlesByStudy, type LocalResultBundle } from "../projectFile";
+import { withRunNumbers } from "../runHistory";
 import { refreshSampleGeometry } from "../sampleGeometryMigration";
 import { HISTORY_LIMIT, resolveActiveStudyId, studyById, type HistoryEntry } from "./projectDocument";
 import { resultSessionReducer, sessionRef, type ResultSessionRef, type ResultSessions } from "./resultSession";
 import { runInputsSignature } from "./runInputs";
-import { initialWorkspaceState, NEW_LOAD, sessionOf, withMessage, type WorkspaceState } from "./workspaceState";
+import { initialWorkspaceState, sessionOf, withMessage, withoutComparison, type WorkspaceState } from "./workspaceState";
 
 /** A project as the library stores it: everything but the result fields, which are stored per run. */
 export interface ProjectRecord {
@@ -29,7 +30,7 @@ export function projectRecordOf(state: WorkspaceState, savedAt = new Date().toIS
   return {
     version: 1,
     savedAt,
-    project,
+    project: projectForStorage(project),
     displayModel,
     activeStudyId,
     undo,
@@ -40,23 +41,24 @@ export function projectRecordOf(state: WorkspaceState, savedAt = new Date().toIS
 }
 
 /** How the workspace looked. Shared with the encrypted recovery backup, whose format has run and history fields of its own. */
-export function workspaceUiSnapshot(state: WorkspaceState): WorkspaceUiSnapshot {
+export function workspaceUiSnapshot(shown: WorkspaceState): WorkspaceUiSnapshot {
+  // A comparison is not stored, so neither is how it looked, nor the word that there is one.
+  const state = withoutComparison(shown);
   const { navigation, selection, viewer, preferences, playback, drafts, messages } = state;
   const session = sessionOf(state);
-  const newLoad = drafts.loadAdded ? NEW_LOAD : drafts;
   return {
     activeStep: navigation.activeStep,
     homeRequested: navigation.homeRequested,
     selectedFaceId: selection.primaryFaceId,
     selectedLoadPoint: selection.loadPoint,
     selectedPayloadObject: selection.payloadObject,
-    viewMode: viewer.viewMode,
     themeMode: preferences.themeMode,
     projectionMode: viewer.projectionMode,
     resultMode: viewer.resultMode,
     selectedModeIndex: viewer.modeIndex,
     stressComponent: viewer.stressComponent,
     resultColorScaleSettings: viewer.colorScaleSettings,
+    scaleToLimit: viewer.scaleToLimit,
     showDeformed: viewer.showDeformed,
     showDimensions: viewer.showDimensions,
     sectionPlane: viewer.sectionPlane,
@@ -66,9 +68,6 @@ export function workspaceUiSnapshot(state: WorkspaceState): WorkspaceUiSnapshot 
     resultFrameIndex: playback.frameIndex,
     resultPlaybackFps: playback.fps,
     resultPlaybackReverseLoop: playback.reverseLoop,
-    draftLoadType: newLoad.loadType,
-    draftLoadValue: newLoad.loadValue,
-    draftLoadDirection: newLoad.loadDirection,
     sampleModel: drafts.sampleModel,
     sampleAnalysisType: drafts.sampleAnalysisType,
     activeRunId: session?.runId ?? "",
@@ -77,7 +76,7 @@ export function workspaceUiSnapshot(state: WorkspaceState): WorkspaceUiSnapshot 
     resultsOutdatedBy: session?.outdatedBy ?? null,
     undoStack: [],
     redoStack: [],
-    status: messages.status,
+    status: shown.comparison ? "Ready" : messages.status,
     logs: messages.logs
   };
 }
@@ -166,15 +165,16 @@ export function restoredWorkspaceState(record: ProjectRecord, bundles: Record<st
   const { ui } = record;
   const refreshed = refreshSampleGeometry(record.project, record.displayModel);
   const { project, correction } = refreshed;
-  const refreshHistory = (entries: readonly HistoryEntry[]) => entries.map((entry) => ({ ...entry, project: refreshSampleGeometry(entry.project).project }));
+  const states = withRunNumbers([...record.undo.map((entry) => entry.project), project, ...[...record.redo].reverse().map((entry) => entry.project)]);
+  const [undone, current, redone] = [states.slice(0, record.undo.length), states[record.undo.length]!, states.slice(record.undo.length + 1).reverse()];
+  const refreshHistory = (entries: readonly HistoryEntry[], projects: readonly Project[]) => entries.map((entry, index) => ({ ...entry, project: refreshSampleGeometry(projects[index]!).project }));
   const displayModel = refreshed.displayModel ?? record.displayModel;
   const state = initialWorkspaceState({
-    document: { project, displayModel, activeStudyId: record.activeStudyId, undo: refreshHistory(record.undo), redo: refreshHistory(record.redo), lastChange: "" },
+    document: { project: current, displayModel, activeStudyId: record.activeStudyId, undo: refreshHistory(record.undo, undone), redo: refreshHistory(record.redo, redone), lastChange: "" },
     navigation: { homeRequested: ui.homeRequested, activeStep: ui.activeStep, openEntry: null },
     selection: { primaryFaceId: ui.selectedFaceId, loadPoint: ui.selectedLoadPoint, payloadObject: ui.selectedPayloadObject },
-    drafts: { loadType: ui.draftLoadType, loadValue: ui.draftLoadValue, loadDirection: ui.draftLoadDirection, sampleModel: ui.sampleModel, sampleAnalysisType: ui.sampleAnalysisType },
+    drafts: { sampleModel: ui.sampleModel, sampleAnalysisType: ui.sampleAnalysisType },
     viewer: {
-      viewMode: ui.viewMode,
       resultMode: ui.resultMode,
       showDeformed: ui.showDeformed,
       showDimensions: ui.showDimensions,
@@ -184,6 +184,7 @@ export function restoredWorkspaceState(record: ProjectRecord, bundles: Record<st
         modeIndex: ui.selectedModeIndex,
         stressComponent: ui.stressComponent,
         colorScaleSettings: ui.resultColorScaleSettings,
+        scaleToLimit: ui.scaleToLimit,
         sectionPlane: ui.sectionPlane,
         deformationScaleMode: ui.deformationScaleMode,
         showElementEdges: ui.showElementEdges

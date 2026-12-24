@@ -6,7 +6,7 @@
   align-items: flex-start;
   justify-content: center;
   padding: min(12vh, 96px) var(--sp-4) var(--sp-4);
-  background: rgba(0, 0, 0, 0.4);
+  background: var(--color-backdrop);
 }
 
 .command-palette {
@@ -43,6 +43,9 @@
   background: transparent;
   border: 0;
   outline: none;
+}
+
+.command-palette .command-palette-search input {
   font-size: var(--fs-md);
 }
 
@@ -55,7 +58,7 @@
 }
 
 .command-palette-list li {
-  min-height: 34px;
+  min-height: var(--control-h-lg);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -67,7 +70,8 @@
 }
 
 .command-palette-list li[aria-selected="true"] {
-  background: var(--color-accent-dim);
+  background: var(--color-selected);
+  box-shadow: inset 3px 0 0 var(--color-text);
 }
 
 .command-palette-list li[aria-disabled="true"] {
@@ -97,4 +101,15 @@
   padding: var(--sp-4);
   color: var(--color-text-muted);
   font-size: var(--fs-sm);
+}
+
+/* Over the size above, for which a phone would zoom in. */
+@media (max-width: 640px), (pointer: coarse) {
+  .command-palette .command-palette-search input {
+    font-size: 16px;
+  }
+
+  .command-palette-list li {
+    min-height: 44px;
+  }
 }

@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type { OcctImporter, OcctMesh } from "occt-import-js";
 import occtWasmUrl from "occt-import-js/dist/occt-import-js.wasm?url";
 import { meshVolumeM3FromTriangleSource, type Triangle } from "@openfea/units";
+import { PART_EDGE_COLOR } from "./components/viewer/sceneColors";
 import {
   loadStepSurfacePreviewFallback,
   occtMeshesFromStepSurfacePreview,
@@ -40,7 +41,7 @@ export function geometryFromOcctMesh(mesh: OcctMesh): THREE.BufferGeometry {
     throw new Error("STEP mesh does not contain positions.");
   }
   if (positions.length > 3_000_000 || (mesh.index?.array?.length ?? 0) > 3_000_000) {
-    throw new Error("STEP display tessellation exceeds the browser preview limit.");
+    throw new Error("The part has too many details to be shown.");
   }
 
   const geometry = new THREE.BufferGeometry();
@@ -67,7 +68,7 @@ export function normalizedStepPreviewFromMeshes(meshes: OcctMesh[], color: strin
   const shareMaterials = options.shareMaterials === true;
   const group = new THREE.Group();
   const material = new THREE.MeshStandardMaterial({ color, metalness: 0.18, roughness: 0.54 });
-  const edgeMaterial = includeEdges ? new THREE.LineBasicMaterial({ color: "#c8d3df", transparent: true, opacity: 0.72 }) : null;
+  const edgeMaterial = includeEdges ? new THREE.LineBasicMaterial({ color: PART_EDGE_COLOR, transparent: true, opacity: 0.72 }) : null;
 
   for (const [index, importedMesh] of meshes.entries()) {
     const importedName = (importedMesh as { name?: unknown }).name;
@@ -98,13 +99,16 @@ export function normalizedStepPreviewFromMeshes(meshes: OcctMesh[], color: strin
       // Generate the outline from the exact same refined display geometry as
       // the shaded surface. Boundary curves therefore share every sampled
       // point with the visible silhouette instead of drifting away from it.
-      mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geometry, 15), edgeMaterial!));
+      const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geometry, 15), edgeMaterial!);
+      // A ray hits a line also beside it, in front of the face that is seen there.
+      edges.raycast = () => undefined;
+      mesh.add(edges);
     }
     group.add(mesh);
   }
 
   if (!group.children.some((child) => child instanceof THREE.Mesh)) {
-    throw new Error("STEP file did not produce renderable meshes.");
+    throw new Error("The STEP file holds no faces that can be shown.");
   }
 
   const box = new THREE.Box3().setFromObject(group);
@@ -168,9 +172,9 @@ export async function stepPreviewFromBase64(contentBase64: string, color: string
     return normalizedStepPreviewFromMeshes(occtMeshesFromStepSurfacePreview(fallback.surfacePreview), color, options);
   } catch (fallbackError) {
     const primary = result.success
-      ? "STEP import succeeded but did not produce a surface tessellation."
-      : `STEP import failed${result.errorCode ? ` (${result.errorCode})` : ""}.`;
-    const fallbackMessage = fallbackError instanceof Error ? fallbackError.message : "Gmsh preview fallback failed.";
+      ? "The STEP file holds no faces that can be shown."
+      : `The STEP file could not be read${result.errorCode ? ` (${result.errorCode})` : ""}.`;
+    const fallbackMessage = fallbackError instanceof Error ? fallbackError.message : "The part could not be shown.";
     throw new Error(`${primary} ${fallbackMessage}`);
   }
 }

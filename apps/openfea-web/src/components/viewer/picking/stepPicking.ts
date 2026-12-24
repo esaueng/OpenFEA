@@ -4,6 +4,7 @@ import * as THREE from "three";
 import { viewerNormalToModelSpace, viewerPointToModelSpace } from "../../../modelOrientation";
 import { resolveStepPickFaceId, stepFaceIdFromPickObject, stepPreviewMeshIndexFor } from "../selection";
 import type { ModelSelectionHit } from "../viewerTypes";
+import { isInHole } from "./holeOpenings";
 import { loadModule } from "../../../lib/loadModule";
 
 // --- STEP B-rep face picking (plan A-M3, gated behind VITE_WASM_MESHING) ---
@@ -60,25 +61,23 @@ export function stepFaceHitFromEvent(
   const face = displayModel.faces.find((candidate) => candidate.id === faceId)
     ?? registry.displayFaces.find((candidate) => candidate.id === faceId);
   if (!face) return null;
-  return { face, point };
+  return { face, point, at: point };
 }
 
 /**
  * The target over the opening of a hole lies in front of all there is in the
- * hole. Where the wall of a hole is seen through it, that wall was hit.
+ * hole. A wall, seat or floor that is seen in there was hit instead.
  */
 export function eventThroughHoleOpening(
   event: ThreeEvent<PointerEvent> | ThreeEvent<MouseEvent>,
   displayModel: DisplayModel
 ): ThreeEvent<PointerEvent> | ThreeEvent<MouseEvent> {
-  const api = stepFacesApi;
-  const registry = api?.peekStepFaceRegistryForBase64(displayModel.nativeCad?.contentBase64 ?? "");
-  if (!api || !registry || !stepFaceIdFromPickObject(event.object)) return event;
-  // An edge line is hit up to a millimetre beside it, in front of the face that is seen there, and has no triangle.
-  const seen = event.intersections.find(({ object, faceIndex }) => typeof faceIndex === "number" && stepPreviewMeshIndexFor(object) !== null);
-  if (!seen) return event;
-  const faceId = api.stepFaceIdForMeshTriangle(registry, stepPreviewMeshIndexFor(seen.object)!, seen.faceIndex!);
-  return faceId && api.stepFaceRecordForId(registry, faceId)?.cylinder?.interior ? { ...event, ...seen } : event;
+  const registry = stepFacesApi?.peekStepFaceRegistryForBase64(displayModel.nativeCad?.contentBase64 ?? "");
+  if (!registry || !stepFaceIdFromPickObject(event.object)) return event;
+  const seen = event.intersections.find(({ object }) => stepPreviewMeshIndexFor(object) !== null);
+  // The cut face of a section has no triangle.
+  if (typeof seen?.faceIndex !== "number") return event;
+  return isInHole(viewerPointToModelSpace(seen.point, displayModel).toArray(), registry) ? { ...event, ...seen } : event;
 }
 
 export function hasLiveStepFaceRegistry(displayModel: DisplayModel): boolean {
@@ -89,48 +88,6 @@ export function hasLiveStepFaceRegistry(displayModel: DisplayModel): boolean {
     displayModel.nativeCad?.format === "step" &&
     stepFacesApi.peekStepFaceRegistryForBase64(contentBase64)
   );
-}
-
-/** How strongly a face that carries a support or load is tinted. */
-export const ASSIGNED_FACE_OPACITY = 0.3;
-
-/** A tint over one face of a part: stronger for a picked face than for one that carries a support or load. */
-export function createFaceHighlightMesh(geometry: THREE.BufferGeometry, color = "#4da3ff", opacity = 0.42): THREE.Mesh {
-  const material = new THREE.MeshBasicMaterial({
-    color,
-    transparent: true,
-    opacity,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-    polygonOffset: true,
-    polygonOffsetFactor: -2,
-    polygonOffsetUnits: -2,
-    toneMapped: false
-  });
-  const mesh = new THREE.Mesh(geometry, material);
-  mesh.renderOrder = 6;
-  mesh.userData.openfeaFaceHighlight = true;
-  // The highlight overlay must never swallow raycasts meant for the model.
-  mesh.raycast = () => undefined;
-  return mesh;
-}
-
-export function createStepFaceHighlightMesh(registry: import("../../../stepFaces").StepFaceRegistry, record: import("../../../stepFaces").StepFaceRecord, color?: string, opacity?: number): THREE.Mesh {
-  const meshData = registry.meshes[record.meshIndex]!;
-  const [first, last] = record.triangleRange;
-  const triangleCount = last - first + 1;
-  const positions = new Float32Array(triangleCount * 9);
-  for (let triangle = 0; triangle < triangleCount; triangle += 1) {
-    for (let corner = 0; corner < 3; corner += 1) {
-      const vertex = meshData.indices[(first + triangle) * 3 + corner]!;
-      positions[triangle * 9 + corner * 3] = meshData.positions[vertex * 3]!;
-      positions[triangle * 9 + corner * 3 + 1] = meshData.positions[vertex * 3 + 1]!;
-      positions[triangle * 9 + corner * 3 + 2] = meshData.positions[vertex * 3 + 2]!;
-    }
-  }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-  return createFaceHighlightMesh(geometry, color, opacity);
 }
 
 export function uploadedFaceHitFromEvent(event: ThreeEvent<PointerEvent> | ThreeEvent<MouseEvent>, displayModel: DisplayModel): ModelSelectionHit | null {
@@ -146,7 +103,8 @@ export function uploadedFaceHitFromEvent(event: ThreeEvent<PointerEvent> | Three
       normal: normal.toArray() as [number, number, number],
       stressValue: 72
     },
-    point
+    point,
+    at: point
   };
 }
 
@@ -157,12 +115,12 @@ function uploadedFaceId(point: [number, number, number], normal: THREE.Vector3) 
 
 function labelForNormal(normal: THREE.Vector3) {
   const axis = [
-    { label: "Right face", value: normal.x },
-    { label: "Left face", value: -normal.x },
-    { label: "Back face", value: normal.y },
-    { label: "Front face", value: -normal.y },
+    { label: "Left face", value: normal.x },
+    { label: "Right face", value: -normal.x },
+    { label: "Front face", value: normal.y },
+    { label: "Back face", value: -normal.y },
     { label: "Top face", value: normal.z },
     { label: "Bottom face", value: -normal.z }
   ].sort((left, right) => right.value - left.value)[0];
-  return axis?.value && axis.value > 0.72 ? axis.label : "Selected model face";
+  return axis?.value && axis.value > 0.72 ? axis.label : "Picked face";
 }

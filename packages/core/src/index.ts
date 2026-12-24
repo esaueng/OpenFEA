@@ -143,6 +143,8 @@ export {
   remoteGramPivotTolerance
 } from "./load-policy";
 export type { GlobalAxisAlignment, SymmetryAxisFacet, SymmetryAxisResolution } from "./support-policy";
+export type { RigidPart, RigidTerm } from "./rigid-motion";
+export { RigidResistance } from "./rigid-motion";
 export { nearestGlobalAxis, SUPPORT_GEOMETRY_POLICY, symmetrySupportAxisForFacets } from "./support-policy";
 export type {
   CoreModelPreflightDiagnostics,
@@ -159,8 +161,11 @@ export type {
   CoreBucklingSolveResult,
   CoreBucklingSolveSummary,
   CoreContactPairSummary,
+  CoreElementPeaks,
   CoreFrequencyResponse,
+  CoreLoadStepSummary,
   CoreNonlinearSummary,
+  CorePlasticitySummary,
   CoreResultField,
   CoreResultValidationIssue,
   CoreResultValidationReport,

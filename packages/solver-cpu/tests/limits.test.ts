@@ -51,7 +51,7 @@ describe("structural DOF limits", () => {
     expect(structuralDofLimitError(12, 12)).toBeUndefined();
     expect(structuralDofLimitError(12, 3)).toEqual({
       code: "max-dofs-exceeded",
-      message: "The model has 12 degrees of freedom, more than the 3 allowed here. Use a coarser mesh, or a fine mesh only where it matters (local sizes)."
+      message: "The mesh has 4 nodes, more than the 1 that can be solved here. Use a coarser mesh, or a fine mesh only where it matters (local sizes)."
     });
   });
 });

@@ -416,7 +416,7 @@ describe("solveDynamicLinearTetMDOF", () => {
     const result = solveDynamicLinearTetMDOF(singleTetStaticFixture);
 
     expect(result.ok).toBe(false);
-    expect(result.ok ? undefined : result.error.message).toContain("Dynamic solve requires material density.");
+    expect(result.ok ? undefined : result.error.message).toContain("This study needs the density of every material.");
   });
 
   test("fails clearly when requested output would create too many frames", () => {

@@ -56,7 +56,7 @@ export function createStorageRecovery(runtime: WorkspaceRuntime, services: Recov
       switch (store.getState().storage.preference) {
         case "cloud": return saveBackup();
         case "local": return say(runtime, "Cloud backup is off. Save the project to a file to keep a complete copy.");
-        case null: return say(runtime, "This project is larger than this browser can keep. Open Storage in the top bar to choose how to protect it, or save it to a file.");
+        case null: return say(runtime, "This project is larger than this browser can keep. Open Storage in the project menu to choose how to protect it, or save it to a file.");
       }
     },
 

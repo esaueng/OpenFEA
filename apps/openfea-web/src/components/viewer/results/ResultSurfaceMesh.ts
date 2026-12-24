@@ -24,16 +24,25 @@ export class ResultSurfaceMesh extends THREE.Mesh<THREE.BufferGeometry, THREE.Me
 
   /** Vertex positions as drawn, in mesh coordinates. */
   drawnGeometry(): THREE.BufferGeometry {
-    const key = `${this.buffers.displacementVersion}:${this.uniforms.deformationScale.value}`;
-    if (key !== this.drawnKey) {
+    if (this.shapeKey !== this.drawnKey) {
       const position = this.drawn.geometry.getAttribute("position") as THREE.BufferAttribute;
       this.buffers.deformedPositions(this.uniforms.deformationScale.value, position.array as Float32Array);
       position.needsUpdate = true;
       this.drawn.geometry.computeBoundingBox();
       this.drawn.geometry.computeBoundingSphere();
-      this.drawnKey = key;
+      this.drawnKey = this.shapeKey;
     }
     return this.drawn.geometry;
+  }
+
+  /** How far a vertex is drawn from its unloaded place, in mesh coordinates. */
+  shiftOf(vertex: number, target: THREE.Vector3): THREE.Vector3 {
+    return target.fromBufferAttribute(this.geometry.getAttribute("resultDisplacement"), vertex).multiplyScalar(this.uniforms.deformationScale.value);
+  }
+
+  /** Changes whenever the drawn shape does. */
+  get shapeKey(): string {
+    return `${this.buffers.displacementVersion}:${this.uniforms.deformationScale.value}`;
   }
 
   computeBoundingBox(): void {

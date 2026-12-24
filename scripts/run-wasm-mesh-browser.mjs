@@ -72,7 +72,10 @@ for (const proof of PROOFS) {
   if (!Object.hasOwn(QUERY, proof)) throw new Error(`Unknown proof "${proof}"; expected one of ${Object.keys(QUERY).join(", ")}.`);
 }
 
-spawnChild("pnpm", ["--filter", "@openfea/web", "exec", "vite", "preview", "--host", "127.0.0.1", "--port", String(PORT), "--strictPort"], { cwd: repoRoot });
+// Another server on this port would answer in place of the build under test.
+if (await fetch(`http://127.0.0.1:${PORT}/`).then(() => true, () => false)) throw new Error(`Port ${PORT} is in use. Stop that server, or set PORT.`);
+// Vite's lock still names the server of a run that has only just been stopped.
+spawnChild("pnpm", ["--filter", "@openfea/web", "exec", "vite", "preview", "--host", "127.0.0.1", "--port", String(PORT), "--strictPort", "--bypass-lock"], { cwd: repoRoot });
 await waitFor("vite preview", async () => (await fetch(`http://127.0.0.1:${PORT}/`)).ok);
 spawnChild(chromeBinary(), [
   "--headless=new",
@@ -84,6 +87,7 @@ spawnChild(chromeBinary(), [
   `--remote-debugging-port=${CDP_PORT}`,
   "about:blank"
 ]);
+await waitFor("Chrome", async () => (await fetch(`http://127.0.0.1:${CDP_PORT}/json`)).ok);
 
 for (const proof of PROOFS) {
   console.log(`[meshproof] ${proof}`);

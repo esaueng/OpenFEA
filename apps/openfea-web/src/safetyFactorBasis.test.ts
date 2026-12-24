@@ -2,17 +2,17 @@ import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { effectiveMaterialProperties, starterMaterials } from "@openfea/materials";
 import { StudySchema, safeParseLocalProject, type CustomMaterial, type ResultField, type StructuralResultSummary, type Study } from "@openfea/schema";
-import { PASCALS_PER_PSI } from "@openfea/units";
+import { displayUnit, fromDisplayUnit, PASCALS_PER_PSI, toDisplayUnit } from "@openfea/units";
 import {
   DEFAULT_SAFETY_FACTOR_BASIS,
   rebaseSafetyFactorFields,
   rebaseSafetyFactorResults,
   rebaseSafetyFactorSummary,
   resolveSafetyFactorBasis,
-  storedSafetyFactorBasis
+  storedSafetyFactorBasis,
+  stressLimitOf
 } from "./safetyFactorBasis";
 import { SAFETY_FACTOR_DISPLAY_CAP, SAFETY_FACTOR_DISPLAY_FLOOR } from "./resultFields";
-import { projectStressUnit, stressPascalsFromProjectUnits, stressPascalsToProjectUnits } from "./unitDisplay";
 
 /** Re-basing multiplies by one constant, so agreement is to floating-point round-off. */
 const ROUNDOFF_RELATIVE_TOLERANCE = 1e-12;
@@ -95,9 +95,9 @@ describe("ultimate strength basis", () => {
     const basis = resolveSafetyFactorBasis({ study, unitSystem: "SI" });
     const ultimate = basis.options.find((option) => option.strength === "ultimate");
     expect(ultimate).toMatchObject({ available: false });
-    expect(ultimate?.reason).toMatch(/Aluminum 6061 has no ultimate strength on file/);
+    expect(ultimate?.reason).toMatch(/Aluminum 6061 has no ultimate strength listed/);
     expect(basis).toMatchObject({ strength: "yield", factor: 1 });
-    expect(basis.fallbackReason).toMatch(/Ultimate strength basis is unavailable/);
+    expect(basis.fallbackReason).toMatch(/Ultimate strength cannot be used/);
   });
 
   test("re-bases every safety factor by ultimate over yield", () => {
@@ -221,20 +221,59 @@ describe("allowable stress basis", () => {
   });
 });
 
+describe("the stress limit of a result", () => {
+  const { summary } = legacyFixture.results;
+  const limit = (study: Study, stored: StructuralResultSummary = summary) => {
+    const basis = resolveSafetyFactorBasis({ study, customMaterials: [SHOP_STEEL], unitSystem: "SI" });
+    return stressLimitOf(rebaseSafetyFactorSummary(stored, basis.factor), basis);
+  };
+
+  test("is the strength the safety factor divides by", () => {
+    expect(limit(legacyStudy())).toEqual({ name: "Yield strength", pascals: 250e6, exceeded: false });
+    expect(limit(withBasis(legacyStudy(), { strength: "ultimate" }))).toEqual({ name: "Ultimate strength", pascals: 400e6, exceeded: false });
+    expect(limit(withBasis(legacyStudy(), { strength: "allowable", allowableStress: 100e6 }))).toMatchObject({ name: "Allowable stress", pascals: 100e6 });
+  });
+
+  test("is the goal, the strength divided by the factor that is asked, where there is one", () => {
+    const basis = resolveSafetyFactorBasis({ study: legacyStudy(), customMaterials: [SHOP_STEEL], unitSystem: "SI" });
+    const factor = Number(summary.safetyFactor);
+    expect(stressLimitOf(summary, basis, factor / 2)).toMatchObject({ name: "Goal", pascals: 250e6 / (factor / 2), exceeded: false });
+    expect(stressLimitOf(summary, basis, factor * 2)).toMatchObject({ name: "Goal", exceeded: true });
+  });
+
+  test("is exceeded where the safety factor is below 1", () => {
+    const factor = Number(summary.safetyFactor);
+    const twice = { ...summary, maxStress: summary.maxStress * 2 * factor, safetyFactor: 0.5 };
+    expect(limit(legacyStudy(), twice)).toMatchObject({ pascals: 250e6, exceeded: true });
+  });
+
+  test("is missing, with the reason, for a run that was solved with another strength or has no safety factor", () => {
+    expect(limit(withMaterial(legacyStudy(), "mat-aluminum-6061"))).toEqual({ missing: "the run was solved with another strength" });
+    expect(limit(legacyStudy(), { ...summary, safetyFactor: 0 })).toEqual({ missing: "this result has no safety factor" });
+    expect(stressLimitOf(null, resolveSafetyFactorBasis({ study: legacyStudy(), customMaterials: [SHOP_STEEL], unitSystem: "SI" }))).toBeNull();
+  });
+
+  test("is missing where the bodies differ in strength", () => {
+    const study = legacyStudy();
+    const second = { ...study.materialAssignments[0]!, id: "second", materialId: "mat-aluminum-6061" };
+    expect(limit({ ...study, materialAssignments: [...study.materialAssignments, second] })).toEqual({ missing: "no single strength is known for the whole part" });
+  });
+});
+
 describe("allowable stress units", () => {
   test("SI projects enter MPa and US projects enter ksi; storage is Pa", () => {
-    expect(projectStressUnit("SI")).toBe("MPa");
-    expect(projectStressUnit("US")).toBe("ksi");
-    expect(stressPascalsFromProjectUnits(137.9, "SI")).toBe(137.9e6);
+    expect(displayUnit("strength", "SI").symbol).toBe("MPa");
+    expect(displayUnit("strength", "US").symbol).toBe("ksi");
+    expect(fromDisplayUnit(137.9, "strength", "SI")).toBe(137.9e6);
     // 20 ksi is 20,000 psi: the US entry agrees with the psi definition in @openfea/units.
-    expectRelative(stressPascalsFromProjectUnits(20, "US"), 20_000 * PASCALS_PER_PSI, ROUNDOFF_RELATIVE_TOLERANCE);
-    expectRelative(stressPascalsToProjectUnits(stressPascalsFromProjectUnits(20, "US"), "US"), 20, ROUNDOFF_RELATIVE_TOLERANCE);
-    expectRelative(stressPascalsToProjectUnits(137.9e6, "SI"), 137.9, ROUNDOFF_RELATIVE_TOLERANCE);
+    expectRelative(fromDisplayUnit(20, "strength", "US"), 20_000 * PASCALS_PER_PSI, ROUNDOFF_RELATIVE_TOLERANCE);
+    expectRelative(toDisplayUnit(fromDisplayUnit(20, "strength", "US"), "strength", "US"), 20, ROUNDOFF_RELATIVE_TOLERANCE);
+    expectRelative(toDisplayUnit(137.9e6, "strength", "SI"), 137.9, ROUNDOFF_RELATIVE_TOLERANCE);
   });
 
   test("the same allowable gives the same safety factor whichever unit it was typed in", () => {
-    const fromKsi = stressPascalsFromProjectUnits(20, "US");
-    const fromMpa = stressPascalsFromProjectUnits(stressPascalsToProjectUnits(fromKsi, "SI"), "SI");
+    const fromKsi = fromDisplayUnit(20, "strength", "US");
+    const fromMpa = fromDisplayUnit(toDisplayUnit(fromKsi, "strength", "SI"), "strength", "SI");
     const study = legacyStudy();
     const us = resolveSafetyFactorBasis({ study: withBasis(study, { strength: "allowable", allowableStress: fromKsi }), customMaterials: [SHOP_STEEL], unitSystem: "US" });
     const si = resolveSafetyFactorBasis({ study: withBasis(study, { strength: "allowable", allowableStress: fromMpa }), customMaterials: [SHOP_STEEL], unitSystem: "SI" });

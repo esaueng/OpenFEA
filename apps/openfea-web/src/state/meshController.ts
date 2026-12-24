@@ -1,11 +1,10 @@
 import { durationBucket, isAnalyticsEnabled, trackDetail, trackUsage } from "../analytics";
 import type { ConvergenceProbe } from "../meshConvergence";
-import { convergenceHeadline } from "../meshConvergenceAnalysis";
 import { amendProject, replaceStudy, studyById } from "./projectDocument";
 import { meshInputsSignature, runInputsSignature } from "./runInputs";
-import { isAbortError, say, type WorkspaceRuntime } from "./runtime";
+import { isAbortError, log, say, type WorkspaceRuntime } from "./runtime";
 import type { WorkspaceServices } from "./services";
-import { isSolverRunning, patchSlice, studyOf, withMessage } from "./workspaceState";
+import { isSolverRunning, patchSlice, reasonAfterMeshing, studyOf, withMessage, withNews } from "./workspaceState";
 
 export type MeshController = ReturnType<typeof createMeshController>;
 
@@ -29,17 +28,15 @@ export function createMeshController(runtime: WorkspaceRuntime, services: MeshSe
       const { project, displayModel } = state.document;
       const study = studyOf(state);
       if (!project || !study || state.mesh.active) return;
-      if (isSolverRunning(state)) return fail(study.id, "Wait for the running simulation to finish before generating a mesh.");
-      store.update((current) => patchSlice(patchSlice(current, "mesh", { failure: null }), "notices", { openNote: null }));
-      // The mesh stage builds the whole solver model, so it needs the same
-      // setup a run does. Say what is missing instead of letting it fail.
-      const blockers = select.readiness(state).filter((item) => !item.done && item.label !== "Mesh generated").flatMap((item) => item.blockers);
-      if (blockers.length) return fail(study.id, `Complete the study before meshing: ${blockers.join(" ")}`);
+      // Nothing has failed where the mesher never started.
+      const obstacle = select.meshObstacle(state);
+      if (obstacle) return say(runtime, obstacle);
 
       const startedAt = isAnalyticsEnabled() ? performance.now() : null;
       trackDetail("feature_category", "mesh");
       store.update((current) => patchSlice(current, "mesh", {
-        active: { studyId: study.id, progress: { phase: "load", phaseIndex: 0, phaseCount: 8, message: "Loading gmsh WebAssembly module..." } }
+        failure: null,
+        active: { studyId: study.id, progress: { phase: "load", phaseIndex: 0, phaseCount: 8, message: "Loading the mesher (Gmsh)." } }
       }));
       try {
         const meshed = await services.generateMesh(
@@ -47,7 +44,7 @@ export function createMeshController(runtime: WorkspaceRuntime, services: MeshSe
           study.meshSettings.preset,
           study,
           displayModel ?? undefined,
-          (message) => say(runtime, message),
+          (message) => log(runtime, message),
           (progress) => store.update((current) => (current.mesh.active ? patchSlice(current, "mesh", { active: { studyId: study.id, progress } }) : current))
         );
         let used = false;
@@ -60,7 +57,7 @@ export function createMeshController(runtime: WorkspaceRuntime, services: MeshSe
           used = true;
           return withMessage({
             ...idle,
-            document: amendProject(current.document, meshed.message, (latestProject) => replaceStudy(latestProject, { ...latest, meshSettings: meshed.study.meshSettings }))
+            document: amendProject(current.document, reasonAfterMeshing(current, study.id), (latestProject) => replaceStudy(latestProject, { ...latest, meshSettings: meshed.study.meshSettings }))
           }, meshed.message);
         });
         if (!used) return;
@@ -69,7 +66,7 @@ export function createMeshController(runtime: WorkspaceRuntime, services: MeshSe
         if (bucket) trackDetail("mesh_latency", bucket);
       } catch (error) {
         if (isAbortError(error)) {
-          store.update((current) => withMessage(patchSlice(current, "mesh", { active: null }), error.message || "Mesh generation cancelled."));
+          store.update((current) => withMessage(patchSlice(current, "mesh", { active: null }), error.message || "Mesh generation stopped."));
           return;
         }
         trackDetail("error_mesh");
@@ -79,7 +76,7 @@ export function createMeshController(runtime: WorkspaceRuntime, services: MeshSe
     },
 
     cancel(): void {
-      services.cancelMeshing("Mesh generation cancelled.");
+      services.cancelMeshing("Mesh generation stopped.");
     },
 
     async runConvergence(caseId: string, probe?: ConvergenceProbe): Promise<void> {
@@ -90,10 +87,10 @@ export function createMeshController(runtime: WorkspaceRuntime, services: MeshSe
       if (!project || !displayModel || study?.type !== "static_stress" || state.mesh.convergence || isSolverRunning(state)) return;
       const abort = new AbortController();
       convergenceAbort = abort;
-      const setProgress = (progress: string) => store.update((current) => (current.mesh.convergence ? patchSlice(current, "mesh", { convergence: { studyId: study.id, progress } }) : current));
+      const setProgress = (progress: string) => store.update((current) => (current.mesh.convergence ? patchSlice(current, "mesh", { convergence: { ...current.mesh.convergence, progress } }) : current));
       store.update((current) => withMessage(
-        patchSlice(current, "mesh", { convergence: { studyId: study.id, progress: "Preparing coarse convergence mesh." } }),
-        "Starting static mesh-convergence study (coarse → medium → fine)."
+        patchSlice(patchSlice(current, "notices", { failed: null }), "mesh", { convergence: { studyId: study.id, caseId, progress: "Mesh 1 of 3: meshing." } }),
+        "Mesh check: coarse, medium, then fine."
       ));
       try {
         const record = await services.runMeshConvergence(study, caseId, probe, displayModel, {
@@ -105,19 +102,22 @@ export function createMeshController(runtime: WorkspaceRuntime, services: MeshSe
           const latest = studyById(current.document.project, study.id);
           const solved = runInputsSignature(project, study, displayModel);
           if (!current.document.project || !latest || runInputsSignature(current.document.project, latest, current.document.displayModel) !== solved) {
-            return withMessage(current, "Convergence finished, but the study changed during the run; the stale record was not attached.");
+            return withNews(current, "The mesh check is not stored, because the study changed while it ran.");
           }
-          const document = amendProject(current.document, "Mesh convergence recorded.", (latestProject) => ({
+          const document = amendProject(current.document, "Mesh check recorded.", (latestProject) => ({
             ...latestProject,
             convergenceRecords: [...(latestProject.convergenceRecords ?? []), record],
             updatedAt: new Date().toISOString()
           }));
-          return withMessage({ ...current, document }, `Mesh-convergence study complete. ${convergenceHeadline(record)}. Working mesh and active results were unchanged.`);
+          return withMessage({ ...current, document }, "The mesh check is complete. The mesh and the results stay as they are.");
         });
       } catch (error) {
-        say(runtime, abort.signal.aborted
-          ? "Mesh-convergence study cancelled. No record was saved; the working mesh and active results were unchanged."
-          : `Mesh-convergence study failed: ${error instanceof Error ? error.message : String(error)}`);
+        if (abort.signal.aborted) {
+          say(runtime, "The mesh check was stopped. The mesh and the results stay as they are.");
+        } else {
+          const message = error instanceof Error ? error.message : String(error);
+          store.update((current) => withMessage(patchSlice(current, "notices", { failed: { title: `The mesh check failed for ${study.name}`, message }, dismissedKey: null }), `The mesh check failed: ${message}`));
+        }
       } finally {
         if (convergenceAbort === abort) convergenceAbort = null;
         store.update((current) => patchSlice(current, "mesh", { convergence: null }));

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import type { DisplayFace, Study } from "@openfea/schema";
-import { assignedFaceTintsForStudy, SUPPORT_FACE_TINT } from "./assignedFaceTints";
+import { assignedFaceTintsForStudy } from "./assignedFaceTints";
 import { openLocalProjectPayload } from "./localProjectFactory";
 import {
   createNamedFaceSelection,
@@ -95,7 +95,7 @@ describe("named selections", () => {
   test("refuse empty, duplicate and over-long names and empty or placeholder face sets", () => {
     const { study } = withGroup(baseStudy());
     expect(namedSelectionNameError(study, "   ")).toBe("Enter a name.");
-    expect(namedSelectionNameError(study, "bolt HOLES")).toContain("already exists");
+    expect(namedSelectionNameError(study, "bolt HOLES")).toContain("The name Bolt holes is taken already.");
     expect(namedSelectionNameError(study, "x".repeat(81))).toContain("at most 80");
     expect(createNamedFaceSelection(study, "Empty", [], "id-2")).toEqual({ ok: false, error: "Select at least one face first." });
     const placeholder = namedSelectionFacesFor(study, ["face-upload-picked-9"], displayFaces);
@@ -160,8 +160,8 @@ describe("named selections", () => {
       loads: [{ id: "l1", type: "force", selectionRef: selection.id, parameters: { value: 10, units: "N", direction: [0, 0, -1] }, status: "complete" }]
     } as Study;
     expect(assignedFaceTintsForStudy(reused)).toEqual([
-      { faceId: "step-face-1", color: SUPPORT_FACE_TINT },
-      { faceId: "step-face-2", color: SUPPORT_FACE_TINT }
+      { faceId: "step-face-1", kind: "support" },
+      { faceId: "step-face-2", kind: "support" }
     ]);
     expect(selectionFaceIds(reused, selection.id)).toEqual(["step-face-1", "step-face-2"]);
   });

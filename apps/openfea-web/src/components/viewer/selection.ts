@@ -8,11 +8,12 @@
 //   on macOS) toggles a face in or out of the working selection.
 // - STEP picks resolve to persistent B-rep face IDs through the face registry
 //   (triangle attribution first, then the exact point/normal fallback).
-// - The working selection is the primary face plus the "Additional faces"
-//   selection refs, the same model the Supports and Loads panels persist as
+// - The working selection is the primary face plus the selection refs of the
+//   other picked faces, the same model a support or load persists as
 //   `selectionRef` + `selectionRefs`.
 import type { Object3D } from "three";
 import type { StepFaceRegistry } from "../../stepFaces";
+import type { FaceCardPlace } from "../../workspaceViewTypes";
 
 /** Pointer travel (CSS px) above which a click is an orbit/pan drag, not a pick (2026-09 review D26). */
 export const VIEWER_CLICK_DRAG_THRESHOLD_PX = 4;
@@ -22,8 +23,14 @@ export function isPickClick(delta: number): boolean {
   return delta <= VIEWER_CLICK_DRAG_THRESHOLD_PX;
 }
 
-/** `replace` sets the primary face; `toggle` adds or removes a face from the working selection. */
-export type PickIntent = "replace" | "toggle";
+/** `replace` picks the face alone; `toggle` adds it to the picked faces or takes it out; `keep` acts on the faces that are picked. */
+export type PickIntent = "replace" | "toggle" | "keep";
+
+/** How a face was picked, and where its card opens, if it gets one. */
+export interface FacePick {
+  intent: PickIntent;
+  card?: FaceCardPlace | null;
+}
 
 export type PickModifiers = { ctrlKey?: boolean; metaKey?: boolean };
 
@@ -119,10 +126,10 @@ export function resolveStepPickFaceId(
 
 /**
  * The faces a support or load is about to act on: the primary face (viewer
- * pick) plus the "Additional faces" as named-selection refs, which is what the
- * panels store as `selectionRef` + `selectionRefs`. `namedSelectionId` is set
- * while the selection is exactly a reused named selection (manager "Use") and
- * cleared by any change.
+ * pick) plus the other picked faces as named-selection refs, which is what the
+ * entry stores as `selectionRef` + `selectionRefs`. `namedSelectionId` is set
+ * while the faces were marked by their name, in Geometry or in the menu of
+ * faces, and cleared by any change.
  */
 export type WorkingFaceSelection = {
   primaryFaceId: string | null;
@@ -146,11 +153,10 @@ export type FacePickOutcome = "primary" | "added" | "removed" | "unchanged" | "u
 export type FacePickResult = { selection: WorkingFaceSelection; outcome: FacePickOutcome };
 
 /**
- * Apply one viewer (or keyboard face-button) pick.
+ * Apply one pick in the view, by pointer or keyboard.
  *
- * - `replace` makes the face the primary pick. Additional faces stay checked,
- *   so a face can be chosen in the viewer after ticking extras in the panel
- *   (the existing checklist workflow); the face itself leaves the extras.
+ * - `replace` picks the face alone. Only faces ticked in the panel before the
+ *   first pick stay; the face itself leaves them.
  * - `toggle` (Ctrl/Cmd-click) adds the face when it is not selected and removes
  *   it when it is. With no primary face it becomes the primary. Removing the
  *   primary promotes the first additional face. A face without a per-face
@@ -158,8 +164,9 @@ export type FacePickResult = { selection: WorkingFaceSelection; outcome: FacePic
  */
 export function applyFacePick(state: WorkingFaceSelection, faceId: string, intent: PickIntent, lookup: FaceSelectionLookup): FacePickResult {
   const ref = lookup.refForFace(faceId);
+  if (intent === "keep") return { selection: state, outcome: "unchanged" };
   if (intent === "replace") {
-    const extraRefs = ref ? state.extraRefs.filter((candidate) => candidate !== ref) : state.extraRefs;
+    const extraRefs = state.primaryFaceId ? [] : state.extraRefs.filter((candidate) => candidate !== ref);
     if (state.primaryFaceId === faceId && extraRefs.length === state.extraRefs.length) {
       return { selection: state, outcome: "unchanged" };
     }
@@ -190,12 +197,6 @@ export function applyFacePick(state: WorkingFaceSelection, faceId: string, inten
   return { selection: { ...state, extraRefs: [...state.extraRefs, ref], namedSelectionId: null }, outcome: "added" };
 }
 
-/** Tick or untick one "Additional faces" entry (panel checklist or keyboard). */
-export function toggleAdditionalRef(state: WorkingFaceSelection, ref: string): WorkingFaceSelection {
-  const extraRefs = state.extraRefs.includes(ref) ? state.extraRefs.filter((candidate) => candidate !== ref) : [...state.extraRefs, ref];
-  return { ...state, extraRefs, namedSelectionId: null };
-}
-
 /** Every face in the working selection, primary first, de-duplicated. */
 export function workingSelectionFaceIds(state: WorkingFaceSelection, lookup: Pick<FaceSelectionLookup, "faceIdsForRef">): string[] {
   const faceIds = [state.primaryFaceId, ...state.extraRefs.flatMap((ref) => lookup.faceIdsForRef(ref))].filter((faceId): faceId is string => Boolean(faceId));
@@ -211,9 +212,4 @@ export function highlightedSelectionFaceIds(primaryFaceId: string | null | undef
 export function selectionCountLabel(count: number): string {
   if (count <= 0) return "No faces selected";
   return `${count} face${count === 1 ? "" : "s"} selected`;
-}
-
-/** The on-canvas chip text: the primary face, then how many more are selected. */
-export function selectionChipText(primaryLabel: string, additionalCount: number): string {
-  return additionalCount > 0 ? `${primaryLabel} +${additionalCount} face${additionalCount === 1 ? "" : "s"}` : primaryLabel;
 }

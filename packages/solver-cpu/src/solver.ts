@@ -72,9 +72,12 @@ export type PreparedStaticLoadCaseSolveResult = StaticLinearTet4CpuSolveResult &
   reducedSolution?: Float64Array;
 };
 
+/** A load by name, in full or multiplied by a factor. */
+export type LoadTerm = string | { name: string; factor: number };
+
 export type StaticLoadCaseInput = {
   id: string;
-  loadNames: string[];
+  loadNames: LoadTerm[];
 };
 
 export type StaticLoadCaseSolve = {
@@ -119,7 +122,7 @@ export function solveStaticLinearTet4Cpu(
   const constrainedDofs = constraints.values.size;
   const freeDofs = dofs - constrainedDofs;
   if (freeDofs <= 0) {
-    return failure("no-free-dofs", "Model has no free DOFs to solve.", {
+    return failure("no-free-dofs", "The supports hold the whole part, so nothing in it can move.", {
       dofs,
       constrainedDofs,
       freeDofs
@@ -206,7 +209,7 @@ export function prepareStaticLinearTetSystem(
   const constraints = collectConstraints(model, boundaryConditionNames);
   if (!constraints.ok) return preparedFailure(constraints.error.code, constraints.error.message, { dofs });
   if (constraints.values.size === dofs) {
-    return preparedFailure("no-free-dofs", "Model has no free DOFs to solve.", {
+    return preparedFailure("no-free-dofs", "The supports hold the whole part, so nothing in it can move.", {
       dofs,
       constrainedDofs: dofs,
       freeDofs: 0
@@ -239,11 +242,11 @@ export function prepareStaticLinearTetSystem(
 /** Solve and recover one right-hand side against a prepared shared system. */
 export function solvePreparedStaticLoadCase(
   prepared: PreparedStaticLinearTetSystem,
-  loadNames: string[],
+  loads: LoadTerm[],
   options: CpuSolverOptions = {},
   initialGuess?: Float64Array
 ): PreparedStaticLoadCaseSolveResult {
-  const loadAssembly = assembleNodalForcesWithDiagnostics(prepared.model, loadNames, options.kernel);
+  const loadAssembly = assembleLoadTerms(prepared.model, loads, options.kernel);
   if (!loadAssembly.ok) {
     return failure(loadAssembly.error.code, loadAssembly.error.message, {
       dofs: prepared.dofs,
@@ -302,7 +305,7 @@ export function solvePreparedStaticLoadCase(
       matrixNonZeros: prepared.stiffness.values.length,
       estimatedMatrixBytes: estimateCsrMemoryBytes(prepared.stiffness),
       visualizationSmoothing: options.visualizationSmoothing,
-      ...(hasAdvancedLoadPrimitives(prepared.model, loadNames) ? { loadAssembly: loadAssembly.diagnostics } : {}),
+      ...(loadAssembly.diagnostics && hasAdvancedLoadPrimitives(prepared.model, loads.map(nameOfTerm)) ? { loadAssembly: loadAssembly.diagnostics } : {}),
       ...(prepared.connections ? { connections: prepared.connections } : {}),
       ...freeMotionWarning(prepared)
     },
@@ -316,8 +319,8 @@ export function freeMotionWarning({ freeMotions }: PreparedStaticLinearTetSystem
 }
 
 /**
- * Batch static cases on one factorization, or with warm starts when the caller
- * asks for the iterative solver. Only a single case may fall back to it.
+ * Batch static cases, each of loads with their factors, on one factorization,
+ * or with warm starts when the caller asks for the iterative solver. Only a single case may fall back to it.
  */
 export function solveStaticLinearTetLoadCases(
   input: CpuSolverInput,
@@ -349,105 +352,6 @@ export function solveStaticLinearTetLoadCases(
   return { ok: true, prepared: prepared.system, cases: solvedCases };
 }
 
-/**
- * Superposes solved cases and recovers stresses from the combined displacement.
- *
- * Every case carries the supports' prescribed displacements in full, so the
- * factored sum moves the supports by the sum of the factors. The factors apply
- * to the loads only: the supports keep their prescribed displacements. The
- * solution of the supports' movement alone makes up the difference,
- *
- *   u = Σ fᵢ uᵢ + (1 − Σ fᵢ) u₀,
- *
- * which equals a direct solve of the combined loads.
- */
-export function combineStaticLinearTetResults(
-  prepared: PreparedStaticLinearTetSystem,
-  terms: Array<{ factor: number; result: StaticLinearTet4CpuResult }>,
-  options: CpuSolverOptions = {}
-): StaticLinearTet4CpuSolveResult {
-  if (!terms.length || terms.some((term) => !Number.isFinite(term.factor))) {
-    return failure("invalid-load-combination", "A static load combination requires at least one finite signed factor.", { dofs: prepared.dofs });
-  }
-  const superposed: Array<{ factor: number; result: SupportMovement }> = [...terms];
-  const movementFactor = 1 - terms.reduce((sum, term) => sum + term.factor, 0);
-  if (movementFactor !== 0 && [...prepared.constraints.values()].some((value) => value !== 0)) {
-    const movement = solveSupportMovement(prepared, options);
-    if (!movement.ok) return movement;
-    superposed.push({ factor: movementFactor, result: movement.result });
-  }
-  const displacement = weightedSum(superposed.map(({ factor, result }) => ({ factor, values: result.displacement })), prepared.dofs);
-  // The weighted sum of a prescribed value reproduces it only to rounding.
-  const heldDofs = new Set(prepared.freeMotions.map(({ heldDof }) => heldDof));
-  for (const [dof, value] of prepared.constraints) if (!heldDofs.has(dof)) displacement[dof] = value;
-  const reactionForce = weightedSum(superposed.map(({ factor, result }) => ({ factor, values: result.reactionForce })), prepared.dofs);
-  const temperatureChange = terms.some(({ result }) => result.temperatureChange)
-    ? weightedSum(terms.map(({ factor, result }) => ({ factor, values: result.temperatureChange })), prepared.model.counts.nodes)
-    : undefined;
-  const recovery = recoverElementResults(prepared.model, displacement, temperatureChange);
-  if (!recovery.ok) return failure(recovery.error.code, recovery.error.message, { dofs: prepared.dofs });
-  const { ok: _ok, ...recovered } = recovery;
-  const result: StaticLinearTet4CpuResult = {
-    displacement,
-    reactionForce,
-    ...recovered,
-    ...(temperatureChange ? { temperatureChange } : {}),
-    provenance: terms[0]!.result.provenance
-  };
-  const diagnostics: CpuSolverDiagnostics = {
-    dofs: prepared.dofs,
-    freeDofs: prepared.free.length,
-    constrainedDofs: prepared.constraints.size,
-    residualNorm: 0,
-    relativeResidual: 0,
-    maxDisplacement: maxNodeVectorNorm(displacement),
-    maxVonMisesStress: maxAbs(recovery.vonMisesPeak),
-    solverMode: "sparse",
-    iterations: 0,
-    converged: true,
-    matrixRows: prepared.dofs,
-    matrixNonZeros: prepared.stiffness.values.length,
-    stressErrorEstimate: estimateStressError(prepared.model, displacement, recovery, temperatureChange),
-    visualizationSmoothing: options.visualizationSmoothing,
-    ...freeMotionWarning(prepared)
-  };
-  result.coreResult = staticCoreResultFromSolve(prepared.model, result, diagnostics);
-  return { ok: true, result, diagnostics };
-}
-
-type SupportMovement = Pick<StaticLinearTet4CpuResult, "displacement" | "reactionForce">;
-
-/** Solutions of the supports' prescribed displacements without load, one per prepared system. */
-const supportMovements = new WeakMap<PreparedStaticLinearTetSystem, SupportMovement>();
-
-function solveSupportMovement(
-  prepared: PreparedStaticLinearTetSystem,
-  options: CpuSolverOptions
-): { ok: true; result: SupportMovement } | Extract<StaticLinearTet4CpuSolveResult, { ok: false }> {
-  const known = supportMovements.get(prepared);
-  if (known) return { ok: true, result: known };
-  const factored = prepared.linearSystem !== undefined;
-  const solved = solvePreparedStaticLoadCase(prepared, [], options);
-  if (!factored) {
-    prepared.linearSystem?.dispose();
-    prepared.linearSystem = undefined;
-  }
-  if (!solved.ok) return solved;
-  const { displacement, reactionForce } = solved.result;
-  supportMovements.set(prepared, { displacement, reactionForce });
-  return { ok: true, result: { displacement, reactionForce } };
-}
-
-function weightedSum(terms: Array<{ factor: number; values?: Float64Array }>, length: number): Float64Array {
-  const combined = new Float64Array(length);
-  for (const { factor, values } of terms) {
-    if (!values) continue;
-    if (values.length !== length) throw new Error("Cannot combine load cases of different meshes.");
-    for (let index = 0; index < length; index += 1) combined[index] += factor * values[index];
-  }
-  return combined;
-}
-
 export function getNormalizedModel(input: CpuSolverInput):
   | { ok: true; model: NormalizedOpenFEAModel }
   | { ok: false; error: CpuSolverError } {
@@ -472,10 +376,10 @@ export function getNormalizedModel(input: CpuSolverInput):
       error: {
         code: modalSupportError ? "insufficient-modal-constraints" : "validation-failed",
         message: modalSupportError
-          ? "Model is insufficiently constrained for modal analysis. Add or revise supports in the Supports step."
+          ? "The part can still move as a whole. A vibration study needs supports that hold it in every direction."
           : densityError
-            ? hasModalStep ? "Modal solve requires material density." : "Dynamic solve requires material density."
-            : "Input model failed OpenFEA Core validation.",
+            ? "This study needs the density of every material."
+            : "The setup did not pass the checks of the solver.",
         report: result.report
       }
     };
@@ -620,6 +524,36 @@ export function assembleNodalForcesWithDiagnostics(model: NormalizedOpenFEAModel
   return { ok: true, forces, diagnostics: result.diagnostics, temperatureChange };
 }
 
+const nameOfTerm = (term: LoadTerm) => (typeof term === "string" ? term : term.name);
+
+/**
+ * Nodal forces of loads that may be multiplied by a factor. A factor on a
+ * temperature load multiplies its difference from the stress-free temperature.
+ * The diagnostics describe loads in full, so there are none with a factor.
+ */
+export function assembleLoadTerms(model: NormalizedOpenFEAModel, terms: readonly LoadTerm[], kernel?: Kernel):
+  | ({ ok: true; diagnostics?: LoadAssemblyDiagnostics } & AppliedLoads)
+  | { ok: false; error: CpuSolverError } {
+  const namesByFactor = new Map<number, string[]>();
+  for (const term of terms) {
+    const factor = typeof term === "string" ? 1 : term.factor;
+    if (!Number.isFinite(factor)) return { ok: false, error: { code: "invalid-load-factor", message: `The factor on load ${nameOfTerm(term)} is not a finite number.` } };
+    namesByFactor.set(factor, [...(namesByFactor.get(factor) ?? []), nameOfTerm(term)]);
+  }
+  if ([...namesByFactor.keys()].every((factor) => factor === 1)) return assembleNodalForcesWithDiagnostics(model, terms.map(nameOfTerm), kernel);
+  const forces = new Float64Array(model.counts.nodes * 3);
+  let temperatureChange: Float64Array | undefined;
+  for (const [factor, names] of namesByFactor) {
+    const part = assembleNodalForcesWithDiagnostics(model, names, kernel);
+    if (!part.ok) return part;
+    for (let dof = 0; dof < forces.length; dof += 1) forces[dof] += factor * part.forces[dof];
+    if (!part.temperatureChange) continue;
+    temperatureChange ??= new Float64Array(model.counts.nodes);
+    for (let node = 0; node < temperatureChange.length; node += 1) temperatureChange[node] += factor * part.temperatureChange[node];
+  }
+  return { ok: true, forces, temperatureChange };
+}
+
 export function collectConstraints(model: NormalizedOpenFEAModel, boundaryConditionNames: string[]):
   | { ok: true; values: Map<number, number> }
   | { ok: false; error: CpuSolverError } {
@@ -761,7 +695,7 @@ function staticLinearSystemOptions(options: CpuSolverOptions): LinearSystemOptio
 function linearSolveDiagnostics(system: LinearSystem, solve: Extract<LinearSolveResult, { ok: true }>, options: CpuSolverOptions) {
   return {
     iterations: solve.iterations,
-    ...system.convergence([solve], "Static sparse"),
+    ...system.convergence([solve]),
     linearSolver: system.diagnostics(),
     ...(system.method === "iterative" ? { preconditioner: resolvePreconditioner(options) } : {})
   };
@@ -991,7 +925,7 @@ function setConstraint(
       ok: false,
       error: {
         code: "conflicting-prescribed-displacement",
-        message: "A constrained DOF has conflicting prescribed displacement values."
+        message: "Two supports move the same place by different distances."
       }
     };
   }

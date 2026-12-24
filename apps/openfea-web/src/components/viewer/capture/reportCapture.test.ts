@@ -1,7 +1,8 @@
 import * as THREE from "three";
 import { describe, expect, test, vi } from "vitest";
 import { ResultSurfaceView } from "../results/resultSurfaceView";
-import { captureExcludedObjects, createRenderedFrameCaptureController, opaqueContentCropRect, REPORT_CAPTURE_BACKGROUND, renderReportCapture, reportCaptureBounds } from "./reportCapture";
+import { SCENE_COLORS } from "../sceneColors";
+import { atCaptureSize, captureExcludedObjects, createRenderedFrameCaptureController, opaqueContentCropRect, REPORT_CAPTURE_BACKGROUND, renderReportCapture, reportCaptureBounds } from "./reportCapture";
 
 function expectVectorCloseTo(actual: THREE.Vector3, expected: number[]) {
   expect(actual.x).toBeCloseTo(expected[0] ?? 0);
@@ -104,6 +105,58 @@ describe("report capture", () => {
       { annotation: true, gizmo: false },
       { annotation: true, gizmo: true }
     ]);
+  });
+
+  test("draws marks for white paper whatever theme is open, and gives them back their colours", () => {
+    const scene = new THREE.Scene();
+    const [arrow, body] = [SCENE_COLORS.dark.load, "#8f979f"].map((color) => new THREE.MeshBasicMaterial({ color }));
+    scene.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), arrow), new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), body));
+    const colors = () => [arrow!, body!].map(({ color }) => `#${color.getHexString()}`);
+    const drawn: string[][] = [];
+    const gl = { render: vi.fn(() => drawn.push(colors())), domElement: { toDataURL: vi.fn(() => "data:image/png;base64,paper") } };
+    renderReportCapture(gl, scene, new THREE.PerspectiveCamera(42, 1.6));
+    expect(drawn).toEqual([[SCENE_COLORS.light.load, "#8f979f"], [SCENE_COLORS.dark.load, "#8f979f"]]);
+  });
+
+  test("draws at one size, whatever the window and its pixels, and gives the canvas its own back", () => {
+    const sizeOf = (width: number, height: number, pixelRatio: number) => {
+      const buffer = [width, height, pixelRatio];
+      const gl = {
+        getSize: (size: THREE.Vector2) => size.set(width, height),
+        getPixelRatio: () => pixelRatio,
+        setDrawingBufferSize: (...next: number[]) => { buffer.splice(0, 3, ...next); }
+      };
+      const drawn = atCaptureSize(gl, () => [...buffer]);
+      expect(buffer).toEqual([width, height, pixelRatio]);
+      expect(() => atCaptureSize(gl, () => { throw new Error("lost"); })).toThrow("lost");
+      expect(buffer).toEqual([width, height, pixelRatio]);
+      return drawn;
+    };
+    expect(sizeOf(390, 180, 3)).toEqual(sizeOf(1440, 900, 1));
+  });
+
+  test("fits the part to the proportions of the picture, not of the window", () => {
+    const scene = new THREE.Scene();
+    scene.add(new THREE.Mesh(new THREE.BoxGeometry(4, 1, 1)));
+    const camera = new THREE.PerspectiveCamera(42, 3);
+    camera.position.set(0, 0, 10);
+    const aspects: number[] = [];
+    renderReportCapture({ render: () => { aspects.push(camera.aspect); }, domElement: Object.assign({ toDataURL: () => "" }, { width: 1200, height: 1000 }) }, scene, camera);
+    expect(aspects).toEqual([1.2, 3]);
+  });
+
+  test("writes the labels larger on a large canvas, because the page makes every picture small", () => {
+    const scaleOn = (clientHeight: number, pixelRatio: number) => {
+      const context = { scale: vi.fn(), fillRect: () => {}, drawImage: () => {}, getImageData: (_x: number, _y: number, width: number, height: number) => ({ width, height, data: new Uint8ClampedArray(width * height * 4) }) };
+      vi.stubGlobal("document", { createElement: () => ({ getContext: () => context }) });
+      const canvas = { width: 300 * pixelRatio, height: clientHeight * pixelRatio, clientWidth: 300, toDataURL: () => "" };
+      renderReportCapture({ render: () => {}, domElement: canvas }, new THREE.Scene(), new THREE.PerspectiveCamera(42, 1));
+      vi.unstubAllGlobals();
+      return context.scale.mock.lastCall![0] / pixelRatio;
+    };
+    expect(scaleOn(360, 1)).toBe(1);
+    expect(scaleOn(720, 1)).toBe(2);
+    expect(scaleOn(720, 2)).toBe(2);
   });
 
   test("orthographic report capture restores position, orientation, and frustum", () => {

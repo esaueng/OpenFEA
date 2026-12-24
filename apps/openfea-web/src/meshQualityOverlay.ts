@@ -1,12 +1,12 @@
-// Solver-space geometry for the Mesh view's "Show worst elements" highlight
-// (plan 036 R2.1). Pure so it can be tested without WebGL.
+// Solver-space geometry of the elements that the element shapes table marks in
+// the mesh view. Pure so it can be tested without WebGL.
 
 type OverlayModel = {
   nodes: { coordinates: ArrayLike<number> };
   elementBlocks: Array<{ type: string; connectivity: ArrayLike<number> }>;
 };
 
-export type WorstElementOverlayGeometry = {
+export type ElementOverlayGeometry = {
   /** Four corner faces per element, three xyz vertices each. */
   triangles: Float32Array;
   /** Six corner edges per element, two xyz vertices each. */
@@ -22,7 +22,7 @@ const CORNER_EDGES = [[0, 1], [1, 2], [0, 2], [0, 3], [1, 3], [2, 3]] as const;
  * Corner geometry of the given elements, indexed in mesh order across blocks
  * (the order computeTetMeshQuality reports). Unknown indices are skipped.
  */
-export function worstElementOverlayGeometry(model: OverlayModel, elementIndices: readonly number[]): WorstElementOverlayGeometry | null {
+export function elementOverlayGeometry(model: OverlayModel, elementIndices: readonly number[]): ElementOverlayGeometry | null {
   const coordinates = model.nodes.coordinates;
   const corners: number[][] = [];
   for (const target of elementIndices) {

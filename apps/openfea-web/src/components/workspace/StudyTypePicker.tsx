@@ -27,7 +27,7 @@ export function FirstStudyScreen() {
   );
 }
 
-export function NewStudyDialog({ source, onClose }: { source: Study | null; onClose: () => void }) {
+export function NewStudyDialog({ source, onClose, onAdded }: { source: Study | null; onClose: () => void; onAdded: () => void }) {
   const dialogRef = useFocusTrap<HTMLElement>(true, onClose);
   return (
     <div className="workflow-modal-backdrop" role="presentation">
@@ -36,7 +36,7 @@ export function NewStudyDialog({ source, onClose }: { source: Study | null; onCl
           <h2 id="new-study-title">New study</h2>
           <button className="icon-button" type="button" aria-label="Close new study" onClick={onClose}><X size={18} aria-hidden="true" /></button>
         </header>
-        <StudyTypeForm source={source} onDone={onClose} />
+        <StudyTypeForm source={source} onDone={onAdded} />
       </section>
     </div>
   );
@@ -59,23 +59,22 @@ function StudyTypeForm({ source, onDone }: { source: Study | null; onDone?: () =
 
   return (
     <form onSubmit={(event) => { event.preventDefault(); add(); }}>
-      <fieldset className="study-type-list">
-        <legend className="visually-hidden">Analysis type</legend>
+      <div className="study-type-list" role="radiogroup" aria-label="Analysis type">
         {STUDY_ANALYSIS_TYPES.map((candidate) => {
           const Icon = TYPE_ICONS[candidate];
-          const { fullLabel, description } = STUDY_TYPES[candidate];
+          const { label, term, description } = STUDY_TYPES[candidate];
           return (
             <label key={candidate} className="study-type-option" onDoubleClick={add}>
               <input type="radio" name={name} value={candidate} checked={type === candidate} data-initial-focus={type === candidate || undefined} onChange={() => setType(candidate)} />
               <Icon size={20} aria-hidden="true" />
               <span>
-                <strong>{fullLabel}</strong>
+                <strong>{label} <small>{term}</small></strong>
                 <small>{description}</small>
               </span>
             </label>
           );
         })}
-      </fieldset>
+      </div>
       <footer className="workflow-modal-footer">
         {source ? (
           <label className="study-type-copy">

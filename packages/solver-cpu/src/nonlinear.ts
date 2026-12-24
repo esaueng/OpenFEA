@@ -8,7 +8,7 @@ import { hasVanishingPivot, nodesOfFreeDofs, sharedKernel } from "./linear-syste
 import { DEFAULT_LOAD_STEPS } from "./limits";
 import { interruptionError, isMemoryShortage, memoryShortage, shortageError } from "./memory";
 import { averageAtNodes } from "./recovery";
-import { assembleNodalForcesWithDiagnostics, finishStaticSolve, freeMotionWarning, getNormalizedModel, prepareStaticLinearTetSystem, type AppliedLoads, type PreparedStaticLinearTetSystem } from "./solver";
+import { assembleLoadTerms, finishStaticSolve, freeMotionWarning, getNormalizedModel, prepareStaticLinearTetSystem, type AppliedLoads, type LoadTerm, type PreparedStaticLinearTetSystem } from "./solver";
 import { csrMatVec } from "./sparse";
 import { solidMeshForKernel } from "./stiffness-assembly";
 import { TangentAssembly } from "./tangent-assembly";
@@ -31,8 +31,7 @@ import type { CpuSolverDiagnostics, CpuSolverError, CpuSolverInput, CpuSolverOpt
  */
 export type NonlinearRequest = {
   boundaryConditions: string[];
-  /** Loads by name, in full or multiplied by a factor. */
-  loads: Array<string | { name: string; factor: number }>;
+  loads: LoadTerm[];
   /** Equal parts the load is applied in. Friction and yielding depend on the path; the default is 10 when a material yields and 1 otherwise. */
   loadSteps?: number;
 };
@@ -51,7 +50,7 @@ export type NonlinearDiagnostics = {
   /** Share of the full load the model carries; below 1 the part gave way. */
   loadFraction: number;
   iterations: number;
-  /** Unbalanced force relative to the largest nodal force. In a part that moves almost without stress it is relative to a larger force, which rounding errors still resolve. */
+  /** Unbalanced force relative to the largest nodal force, of the stress that is left where the material yields. In a part that moves almost without stress it is relative to a larger force, which rounding errors still resolve. */
   relativeResidual: number;
   contact?: { formulation: "mortar-augmented-lagrangian"; augmentations: number; pairs: ContactPairResult[] };
   plasticity?: { model: "von-mises-isotropic-hardening"; maxPlasticStrain: number; yieldedElements: number };
@@ -63,6 +62,8 @@ export type NonlinearResult = StaticLinearTet4CpuResult & {
   contactPressure?: Float64Array;
   /** Equivalent plastic strain at every node. */
   plasticStrain?: Float64Array;
+  /** The largest equivalent plastic strain in every element, after each load step. */
+  elementPlasticStrain?: Float64Array[];
 };
 
 export type NonlinearSolveResult =
@@ -100,7 +101,7 @@ export function solveStaticNonlinear(input: CpuSolverInput, request: NonlinearRe
   const { model } = normalized;
   const yields = model.elementBlocks.some((block) => model.materials[block.materialIndex].hardening);
   if (yields && model.elementBlocks.some((block) => block.type !== "Tet10")) {
-    return failure("plasticity-needs-tet10", "Yielding needs quadratic (Tet10) elements. Linear tetrahedra lock when a material flows.");
+    return failure("plasticity-needs-tet10", "Yielding needs quadratic elements (Tet10). Linear ones are far too stiff once a material yields.");
   }
   const pairs = separableContacts(model).map((connection): ContactPair => ({
     source: connection.source,
@@ -114,7 +115,7 @@ export function solveStaticNonlinear(input: CpuSolverInput, request: NonlinearRe
     solvedApart: found && { points: found.points, holdsSliding: (pair) => (pairs[pair].friction ?? 0) > 0 }
   });
   if (!prepared.ok) return prepared;
-  const loads = combinedLoads(model, request.loads, options.kernel);
+  const loads = assembleLoadTerms(model, request.loads, options.kernel);
   if (!loads.ok) return loads;
   if (drivesFreeMotion(prepared.system.freeMotions, loads.forces)) return { ok: false, error: UNCONSTRAINED };
   const steps = request.loadSteps ?? (yields ? DEFAULT_LOAD_STEPS.yielding : DEFAULT_LOAD_STEPS.contactOnly);
@@ -130,26 +131,6 @@ export function solveStaticNonlinear(input: CpuSolverInput, request: NonlinearRe
   } finally {
     problem.dispose();
   }
-}
-
-/** Assembles the loads that share a factor together. */
-function combinedLoads(model: NormalizedOpenFEAModel, loads: NonlinearRequest["loads"], kernel: Kernel | undefined): ({ ok: true } & AppliedLoads) | { ok: false; error: CpuSolverError } {
-  const namesByFactor = new Map<number, string[]>();
-  for (const load of loads) {
-    const { name, factor } = typeof load === "string" ? { name: load, factor: 1 } : load;
-    namesByFactor.set(factor, [...(namesByFactor.get(factor) ?? []), name]);
-  }
-  const forces = new Float64Array(model.counts.nodes * 3);
-  let temperatureChange: Float64Array | undefined;
-  for (const [factor, names] of namesByFactor) {
-    const part = assembleNodalForcesWithDiagnostics(model, names, kernel);
-    if (!part.ok) return part;
-    for (let dof = 0; dof < forces.length; dof += 1) forces[dof] += factor * part.forces[dof];
-    if (!part.temperatureChange) continue;
-    temperatureChange ??= new Float64Array(model.counts.nodes);
-    for (let node = 0; node < temperatureChange.length; node += 1) temperatureChange[node] += factor * part.temperatureChange[node];
-  }
-  return { ok: true, forces, temperatureChange };
 }
 
 /** Plastic strain in the kernel, and how it softens the tangent. */
@@ -193,6 +174,7 @@ class NonlinearProblem {
   private warning?: string;
   private loadFraction = 0;
   private readonly steps: LoadStepRecord[] = [];
+  private readonly elementStrains: Float64Array[] = [];
   private readonly largestStiffness: number;
   private readonly size: number;
 
@@ -262,11 +244,13 @@ class NonlinearProblem {
     this.loadFraction = target;
     this.contact?.finishStep(this.displacement);
     this.yielding?.solid.plasticCommit();
+    const strains = this.yielding && largestPerElement(this.yielding.solid.plasticState().equivalent);
+    if (strains) this.elementStrains.push(strains);
     this.steps.push({
       loadFraction: target,
       iterations,
       maxDisplacement: largestLength(this.displacement),
-      ...(this.yielding ? { maxPlasticStrain: largest(this.yielding.solid.plasticState().equivalent) } : {})
+      ...(strains ? { maxPlasticStrain: largest(strains) } : {})
     });
     this.options.hooks?.onProgress?.({ phase: "solve", completed: 0.98 * target, total: 1 });
   }
@@ -290,7 +274,7 @@ class NonlinearProblem {
       if (pass >= MAX_AUGMENTATIONS) {
         this.warning = boundChange > FRICTION_TOLERANCE
           ? "The friction forces did not settle. Treat the contact results as approximate."
-          : "Some penetration remains between the contact surfaces. Refine the mesh there.";
+          : "The faces in contact still overlap a little. Use a finer mesh there.";
         return undefined;
       }
     }
@@ -314,12 +298,15 @@ class NonlinearProblem {
     const { forces, temperatureChange } = this.applied;
     for (let step = 0; step < MAX_NEWTON_STEPS; step += 1) {
       const internal = csrMatVec(stiffness, this.displacement);
-      const correction = this.correction = this.correctionAt(this.displacement);
+      const { contact, relieved } = this.correctionAt(this.displacement);
       const residual = new Float64Array(free.length);
       let scale = this.roundingForce() / FORCE_TOLERANCE;
       free.forEach((dof, index) => {
-        residual[index] = forces[dof] - internal[dof] + correction[dof];
-        scale = Math.max(scale, Math.abs(forces[dof]), Math.abs(correction[dof]), Math.abs(internal[dof]));
+        const push = contact?.[dof] ?? 0;
+        // Past yield both terms grow with the strain and only their difference is a force in the part.
+        const carried = internal[dof] - (relieved?.[dof] ?? 0);
+        residual[index] = forces[dof] + push - carried;
+        scale = Math.max(scale, Math.abs(forces[dof]), Math.abs(push), Math.abs(carried));
       });
       this.relativeResidual = scale > 0 ? Math.sqrt(dot(residual, residual)) / (scale * Math.sqrt(free.length)) : 0;
       // The first step also has to find out which touching points stay closed.
@@ -341,8 +328,8 @@ class NonlinearProblem {
     return {
       code: "not-converged",
       message: this.contact
-        ? "The solution did not converge. Check that something holds every part where a contact opens or slides, that parts do not only touch at an edge, and refine the mesh at the contact."
-        : "The solution did not converge. Check that the supports hold the part, and that the load is not far beyond what it can carry."
+        ? "No balance was found. Check that something holds every body where a contact opens or slides, and that the bodies touch at more than an edge. A finer mesh at the contact can help too."
+        : "No balance was found. Check that the supports hold the part, and that the load is not far beyond what it can carry."
     };
   }
 
@@ -353,12 +340,12 @@ class NonlinearProblem {
     return hasVanishingPivot(this.factor.factorize(matrix.values));
   }
 
-  /** Forces of contact and of the stress that yielding relieves. */
-  private correctionAt(displacement: Float64Array): Float64Array {
+  /** Forces of contact and of the stress that yielding relieves, kept together as `correction`. */
+  private correctionAt(displacement: Float64Array): { contact?: Float64Array; relieved?: Float64Array } {
     const contact = this.contact?.forces(displacement);
     const relieved = this.yielding?.solid.plasticUpdate(displacement, this.applied.temperatureChange);
-    if (contact && relieved) return contact.map((force, dof) => force + relieved[dof]);
-    return contact ?? relieved ?? new Float64Array(displacement.length);
+    this.correction = contact && relieved ? contact.map((force, dof) => force + relieved[dof]) : contact ?? relieved ?? new Float64Array(displacement.length);
+    return { contact, relieved };
   }
 
   private direction(residual: Float64Array, softening: ReturnType<Yielding["softening"]> | undefined): { solution: Float64Array } | CpuSolverError {
@@ -372,7 +359,7 @@ class NonlinearProblem {
       }
       const info = this.factor.factorize(matrix.values, stop);
       if (!hasVanishingPivot(info)) return { solution: this.factor.solveRefined(residual).solution };
-      if (this.proximal) return { code: "singular-system", message: "The supports and contacts leave part of the model free to move." };
+      if (this.proximal) return { code: "singular-system", message: "The supports and contacts leave something free to move." };
       this.proximal = true;
     }
   }
@@ -445,8 +432,7 @@ class NonlinearProblem {
         plasticity: {
           model: "von-mises-isotropic-hardening",
           maxPlasticStrain: largest(plastic.equivalent),
-          // Yielding is solved on Tet10 alone, which has four points.
-          yieldedElements: plastic.equivalent.reduce((count, _, point, all) => count + (point % 4 === 0 && all.subarray(point, point + 4).some((value) => value > 0) ? 1 : 0), 0)
+          yieldedElements: this.elementStrains.at(-1)!.reduce((count, strain) => count + (strain > 0 ? 1 : 0), 0)
         }
       } : {}),
       ...(this.warning ? { warning: this.warning } : {})
@@ -456,7 +442,7 @@ class NonlinearProblem {
       result: {
         ...finished.result,
         ...(contact ? { contactPressure: contact.nodalPressure } : {}),
-        ...(plastic ? { plasticStrain: averageAtNodes(model, plastic.equivalent) } : {})
+        ...(plastic ? { plasticStrain: averageAtNodes(model, plastic.equivalent), elementPlasticStrain: this.elementStrains } : {})
       },
       diagnostics: { ...finished.diagnostics, nonlinear }
     };
@@ -473,6 +459,11 @@ function largest(values: Float64Array): number {
   return values.reduce((most, value) => Math.max(most, Math.abs(value)), 0);
 }
 
+/** Yielding is solved on Tet10 alone, which has four Gauss points. */
+function largestPerElement(values: Float64Array): Float64Array {
+  return Float64Array.from({ length: values.length / 4 }, (_, element) => largest(values.subarray(element * 4, element * 4 + 4)));
+}
+
 function largestLength(vectors: Float64Array): number {
   let most = 0;
   for (let index = 0; index < vectors.length; index += 3) most = Math.max(most, Math.hypot(vectors[index], vectors[index + 1], vectors[index + 2]));
@@ -481,7 +472,7 @@ function largestLength(vectors: Float64Array): number {
 
 const UNCONSTRAINED: CpuSolverError = {
   code: "unconstrained",
-  message: "A part can move away without limit: contact does not hold it in the direction of the load. Add a support, or friction if the parts really stick."
+  message: "A body can move away: contact does not hold it in the direction of the load. Add a support, or friction if the bodies really stick."
 };
 
 function failure(code: string, message: string): { ok: false; error: CpuSolverError } {

@@ -5,6 +5,7 @@ import { BRACKET_DISPLAY } from "../../../bracketDisplayGeometry";
 export const BEAM_PAYLOAD_OBJECT_ID = "payload-display-plate";
 export const BEAM_PAYLOAD_LABEL = "end payload mass";
 export const BEAM_PAYLOAD_CENTER = BEAM_PAYLOAD.center;
+export const BEAM_UNDER_PAYLOAD: [number, number, number] = [BEAM_PAYLOAD.center[0], BEAM_PAYLOAD.center[1] - BEAM_PAYLOAD.height / 2, BEAM_PAYLOAD.center[2]];
 export const BEAM_PAYLOAD_VOLUME_M3 = BEAM_PAYLOAD.volumeM3;
 const BRACKET_HOLE_SEGMENTS = 64;
 type Point2 = [number, number];
@@ -12,18 +13,6 @@ type Point2 = [number, number];
 /** The sample face each triangle of a sample's geometry belongs to. */
 export function sampleFaceIds(geometry: THREE.BufferGeometry): readonly string[] {
   return (geometry.userData.faceIds as string[] | undefined) ?? [];
-}
-
-/** The part of a sample's surface that is one of its faces; null when the geometry does not have it. */
-export function sampleFaceGeometry(geometry: THREE.BufferGeometry, faceId: string): THREE.BufferGeometry | null {
-  const source = geometry.getAttribute("position");
-  const corners = sampleFaceIds(geometry).flatMap((id, triangle) => id === faceId ? [0, 1, 2].map((corner) => triangle * 3 + corner) : []);
-  if (!corners.length) return null;
-  const positions = corners.flatMap((corner) => {
-    const vertex = geometry.index ? geometry.index.getX(corner) : corner;
-    return [source.getX(vertex), source.getY(vertex), source.getZ(vertex)];
-  });
-  return new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
 }
 
 /**

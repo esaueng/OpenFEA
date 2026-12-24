@@ -33,7 +33,7 @@ const refused = {
   ok: false,
   error: {
     code: "factor-exceeds-memory",
-    message: expect.stringMatching(/^This model needs about \d+\.\d GB of memory to solve, and this browser can use 0\.0 GB for it\. Use a coarser mesh, or a fine mesh/) as string
+    message: expect.stringMatching(/^This run needs about \d+\.\d GB of memory, and this browser can use 0\.0 GB for it\. Use a coarser mesh, or a fine mesh/) as string
   }
 };
 

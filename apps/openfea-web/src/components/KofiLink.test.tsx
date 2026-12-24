@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test } from "vitest";
-import { COFFEE_ANIMATION_REPLAY_DELAY_MS, KofiLink, coffeeAnimationReplayDelayMs } from "./KofiLink";
+import { KofiLink } from "./KofiLink";
 
 const kofiSource = readFileSync(resolve(__dirname, "KofiLink.tsx"), "utf8");
 
@@ -33,20 +33,16 @@ describe("KofiLink", () => {
     expect(html).toContain("--coffee-letter-index:0");
     expect(html).toContain("--coffee-letter-index:14");
     expect(textContent(html)).toContain("Buy me a coffee");
+    // Not letter by letter.
+    expect(html).toContain('aria-label="Buy me a coffee"');
+    expect(html).toContain('class="coffee-label" aria-hidden="true"');
   });
 
-  test("wires hover to play the coffee animation once", () => {
-    expect(kofiSource).toContain("function runCoffeeAnimation()");
-    expect(kofiSource).toContain("onMouseEnter={runCoffeeAnimation}");
-    expect(kofiSource).toContain("window.clearTimeout(animationTimeoutRef.current)");
-  });
-
-  test("bounds the randomized coffee animation replay delay", () => {
-    expect(COFFEE_ANIMATION_REPLAY_DELAY_MS).toEqual({ min: 18000, max: 45000 });
-    expect(coffeeAnimationReplayDelayMs(0)).toBe(18000);
-    expect(coffeeAnimationReplayDelayMs(0.5)).toBe(31500);
-    expect(coffeeAnimationReplayDelayMs(1)).toBe(45000);
-    expect(coffeeAnimationReplayDelayMs(-1)).toBe(18000);
-    expect(coffeeAnimationReplayDelayMs(2)).toBe(45000);
+  test("moves only while someone points at it", () => {
+    const css = readFileSync(resolve(__dirname, "../styles/app.css"), "utf8");
+    const moving = [...css.matchAll(/^([^{}@]*(?:donate|coffee)[^{}]*)\{[^}]*\banimation(?:-delay)?:/gm)].map((match) => match[1]!.trim());
+    expect(moving).toHaveLength(5);
+    for (const selector of moving) expect(selector).toMatch(/^\.donate-link:hover /);
+    expect(kofiSource).not.toMatch(/setTimeout|setInterval|useEffect/);
   });
 });

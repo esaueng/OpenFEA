@@ -1,5 +1,5 @@
 // Offline-readiness indicator state machine (Workstream C). Honest-results
-// conventions: "Offline-ready" only after the SW has everything cached,
+// conventions: "Works offline" only after the SW has everything cached,
 // nothing misleading when there is no SW at all.
 import { afterEach, describe, expect, test, vi } from "vitest";
 import {
@@ -32,8 +32,8 @@ describe("nextOfflineReadiness", () => {
 
 describe("offlineReadinessLabel", () => {
   test("only ever claims what is true", () => {
-    expect(offlineReadinessLabel("ready")).toBe("Offline-ready");
-    expect(offlineReadinessLabel("preparing")).toBe("Preparing offline assets…");
+    expect(offlineReadinessLabel("ready")).toBe("Works offline");
+    expect(offlineReadinessLabel("preparing")).toBe("Getting ready to work offline…");
     // No SW, failed install, or not-yet-registered: say nothing rather than
     // anything misleading.
     expect(offlineReadinessLabel("unknown")).toBeNull();

@@ -155,7 +155,7 @@ describe("healLegacyStepFaces", () => {
     const message = legacyStepFaceHealMessage(heal);
 
     expect(message).toContain("FS 1 → -Y planar face");
-    expect(message).toContain("Re-select on the model");
+    expect(message).toContain("Pick again on the part");
     expect(message).toContain("L 1");
   });
 
@@ -378,7 +378,7 @@ describe("picked-face selections against a synthetic two-face registry", () => {
 
     expect(heal.remapped).toEqual([]);
     expect(heal.unresolved).toEqual([{ selectionName: "FS 1", fromFaceId: pickedId }]);
-    expect(legacyStepFaceHealMessage(heal)).toContain("Re-select on the model");
+    expect(legacyStepFaceHealMessage(heal)).toContain("Pick again on the part");
     // The unresolved placeholder face stays visible for its marker.
     expect(heal.displayModel.faces.some((face) => face.id === pickedId)).toBe(true);
   });
@@ -431,7 +431,7 @@ describe("picked-face selections against a synthetic two-face registry", () => {
     expect(heal.displayModel.faces.some((face) => face.id === orphanId)).toBe(false);
     expect(message).toContain("Top face (2 selections)");
     expect(message).not.toContain("Top face, Top face");
-    expect(message).toContain("cleaned up automatically");
+    expect(message).toContain("its old faces then go by themselves");
   });
 
   test("remapStepFaceSelectionsInStudy resolves picks for mesh dispatch without touching unresolvable ones", () => {

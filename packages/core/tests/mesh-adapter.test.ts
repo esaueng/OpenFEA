@@ -108,7 +108,7 @@ describe("actual volume mesh adapter", () => {
 
   test("rejects low-confidence complex selection mapping instead of nearest-node fallback", () => {
     expect(() => mapSelectionToSurfaceSet("missing-face", { surfaceFacets: [] })).toThrow(
-      "OpenFEA Core requires an actual volume mesh for complex geometry. Use Cloud FEA or generate a Core mesh."
+      "This part needs a mesh of its real shape before it can be solved."
     );
   });
 

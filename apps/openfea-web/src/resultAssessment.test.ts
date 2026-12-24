@@ -1,44 +1,13 @@
 import { describe, expect, test } from "vitest";
 import { trySolveOpenFeaCoreStudy } from "@openfea/core-adapter/solve";
-import { assessResultFailure, estimateAllowableLoadForSafetyFactor } from "@openfea/schema";
+import { assessResultFailure } from "@openfea/schema";
 import type { BucklingResultSummary, Load, StructuralResultSummary, Study } from "@openfea/schema";
 import { createLocalSampleProject } from "./localProjectFactory";
-import { bucklingSummary, harmonicSummary, nonlinearDetails, nonlinearSummary } from "./newAnalysisFixtures";
-import { assessBuckling, assessStructuralResult, reactionIsAppliedLoad, scaledLoads } from "./resultAssessment";
+import { harmonicSummary, nonlinearDetails, nonlinearSummary } from "./newAnalysisFixtures";
+import { assessStructuralResult, loadMultiplier, reactionIsAppliedLoad, scaledLoads } from "./resultAssessment";
 import { YIELD_SAFETY_FACTOR_BASIS } from "./safetyFactorBasis";
 
 const { strength } = YIELD_SAFETY_FACTOR_BASIS;
-const buckling = (loadFactor: number, yieldLoadFactor?: number) => assessBuckling({
-  modes: [{ modeIndex: 1, loadFactor, scaledResidual: 1e-9, fieldId: "buckling-1" }],
-  reference: { ...bucklingSummary.reference, yieldLoadFactor }
-});
-
-describe("buckling verdict", () => {
-  test("fails below the applied load, warns below the target and passes above it", () => {
-    expect(buckling(0.8).status).toBe("fail");
-    expect(buckling(2.9).status).toBe("warning");
-    expect(buckling(3).status).toBe("pass");
-  });
-
-  test("says when the part yields before it buckles", () => {
-    expect(assessBuckling(bucklingSummary).message).toContain("reaches yield before that, at 3.5 times the load");
-    expect(buckling(4.2, 8).message).not.toContain("yield");
-  });
-
-  test("a part that yields first has only the margin it has against yield", () => {
-    expect(buckling(4.2, 0.7)).toMatchObject({ status: "fail", title: "Yields under the applied load" });
-    expect(buckling(4.2, 0.7).message).toContain("reaches yield before that, at 0.7 times the load");
-    expect(buckling(2, 0.7).status).toBe("fail");
-    expect(buckling(4.2, 1.05)).toMatchObject({ status: "warning", title: "Low margin against yield" });
-    expect(buckling(4.2, 1.5).status).toBe("pass");
-    // Buckling below the load stays the headline.
-    expect(buckling(0.8, 0.7).title).toBe("Buckles under the applied load");
-  });
-
-  test("gives no margin without a converged mode", () => {
-    expect(assessBuckling({ modes: [], reference: bucklingSummary.reference, warning: "The loads only pull." })).toMatchObject({ status: "unknown", message: "The loads only pull." });
-  });
-});
 
 describe("strength verdict of a nonlinear result", () => {
   test("a part that gives way fails whatever its factor of safety", () => {
@@ -47,13 +16,7 @@ describe("strength verdict of a nonlinear result", () => {
     expect(assessStructuralResult(summary, strength).message).toContain("62%");
   });
 
-  test("local yielding at the full load is a warning, not a failure", () => {
-    const verdict = assessStructuralResult(nonlinearSummary, strength);
-    expect(verdict.status).toBe("warning");
-    expect(verdict.message).toContain("14 of 9,000 elements yield, with plastic strain up to 1.2%");
-  });
-
-  test("without yielding, the factor of safety decides", () => {
+  test("under the full load the factor of safety decides", () => {
     const elastic = { ...nonlinearSummary, safetyFactor: 3, nonlinear: { ...nonlinearDetails, plasticity: undefined } };
     expect(assessStructuralResult(elastic, strength)).toEqual(assessResultFailure(elastic, strength));
   });
@@ -92,7 +55,8 @@ describe("a load multiplier for a part that is heated too", () => {
       if (!outcome.ok) throw new Error(outcome.reason);
       return outcome.result.summary as StructuralResultSummary;
     };
-    const { loadScale } = estimateAllowableLoadForSafetyFactor(solve(study), 1.5);
+    const first = solve(study);
+    const loadScale = loadMultiplier({ summary: first, basisFactor: 1, displayModel, fields: [], study, answer: { loadMultiplier: first.safetyFactor / 1.5 } })!;
     expect(loadScale).toBeGreaterThan(2);
     expect(solve(scaled(study, loadScale, byRise(loadScale))).safetyFactor).toBeCloseTo(1.5, 2);
     expect(solve(scaled(study, loadScale, byReading(loadScale))).safetyFactor).toBeLessThan(1);
@@ -114,6 +78,23 @@ describe("a load multiplier for a part that is heated too", () => {
     const loadFactor = lowest(study);
     expect(lowest(scaled(study, loadFactor, byRise(loadFactor)))).toBeCloseTo(1, 3);
     expect(lowest(scaled(study, loadFactor, byReading(loadFactor)))).toBeLessThan(0.95);
+  });
+
+  test("goes as far as the answer of a static study allows, and to the strength in another analysis", async () => {
+    const { project, displayModel } = await createLocalSampleProject("cantilever", "static_stress");
+    const summary: StructuralResultSummary = { maxStress: 46, maxStressUnits: "MPa", maxDisplacement: 0.1, maxDisplacementUnits: "mm", safetyFactor: 6, reactionForce: 500, reactionForceUnits: "N", provenance: { kind: "opencae_core_fea", solver: "opencae-core-sparse-tet", meshSource: "actual_volume_mesh", resultSource: "computed", units: "mm-N-s-MPa" } };
+    const [study] = project.studies;
+    const of = (answer: Parameters<typeof loadMultiplier>[0]["answer"], patch: Partial<StructuralResultSummary> = {}, type = study!.type) => loadMultiplier({ summary: { ...summary, ...patch }, basisFactor: 2, displayModel, fields: [], study: { ...study!, type } as Study, answer });
+    expect(of({ loadMultiplier: 3 })).toBe(3);
+    // Something else decides first, and stress that does not grow with the load.
+    expect(of({})).toBeNull();
+    expect(of({ loadMultiplier: 3 }, { nonlinear: nonlinearDetails })).toBeNull();
+    expect(of(null, {}, "dynamic_structural")).toBe(6);
+    // The edge of a support says nothing of the limit, so the rest of the part does, on the basis of the study too.
+    const at = (safetyFactor: number) => ({ stress: 250 / safetyFactor, safetyFactor, pointMm: [0, 0, 0] as [number, number, number] });
+    const told = (edge: number, rest: number) => of(null, { solveRecord: { version: 1, stress: { regions: { held_edge: at(edge), rest: at(rest) } } } as StructuralResultSummary["solveRecord"] }, "dynamic_structural");
+    expect(told(3, 5)).toBe(10);
+    expect(told(5, 3)).toBe(6);
   });
 
   test("names everything the stress is in proportion to", () => {

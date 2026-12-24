@@ -254,6 +254,16 @@ describe("manual colour range", () => {
     expect(outOfRangeSide(1000, resolveResultColorScale({ type: "stress", automaticRange: { min: 0, max: 100 } }))).toBeNull();
   });
 
+  it("ends at the limit of the material where one is given, and marks what is over it", () => {
+    const scale = resolveResultColorScale({ type: "stress", automaticRange: { min: 2, max: 300 }, limit: 250 });
+    expect([scale.min, scale.max]).toEqual([0, 250]);
+    expect(resultColorForValue(251, scale)).toBe(RESULT_ABOVE_RANGE_COLOR);
+    expect(outOfRangeSide(0, scale)).toBeNull();
+    // Ends the user typed win over it.
+    const typed = resolveResultColorScale({ type: "stress", automaticRange: { min: 2, max: 300 }, limit: 250, setting: { rangeMode: "manual", bands: "continuous", manualMin: 20, manualMax: 60 } });
+    expect([typed.min, typed.max]).toEqual([20, 60]);
+  });
+
   it("does not speckle an end value that only 32-bit rounding pushed outside", () => {
     const scale = manual("stress", 0.1, 0.3);
     expect(outOfRangeSide(Math.fround(0.1), scale)).toBeNull();

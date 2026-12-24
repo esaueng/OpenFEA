@@ -128,7 +128,7 @@ describe("public Core solver APIs", () => {
       expect(result.ok).toBe(false);
       expect(result.ok ? undefined : result.error).toEqual({
         code: "max-dofs-exceeded",
-        message: "The model has 12 degrees of freedom, more than the 3 allowed here. Use a coarser mesh, or a fine mesh only where it matters (local sizes)."
+        message: "The mesh has 4 nodes, more than the 1 that can be solved here. Use a coarser mesh, or a fine mesh only where it matters (local sizes)."
       });
       expect(result.ok ? undefined : result.diagnostics?.dofs).toBe(12);
     }
@@ -192,7 +192,7 @@ describe("public Core solver APIs", () => {
     const result = solveCoreDynamic(noDensityDynamic);
 
     expect(result.ok).toBe(false);
-    expect(result.ok ? undefined : result.error.message).toContain("Dynamic solve requires material density.");
+    expect(result.ok ? undefined : result.error.message).toContain("This study needs the density of every material.");
   });
 
   test("preview dynamic solver requires explicit preview call", () => {

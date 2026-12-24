@@ -59,3 +59,26 @@ export const BROWSER_SOLVE_LIMITS: SolveLimits = {
   transientFieldBytes: 256e6,
   maxTimeSteps: 20000
 };
+
+/** Frames next to one per output interval: the start, a last one at the end time, and up to three peaks in between. */
+const TRANSIENT_EXTRA_FRAMES = 5;
+
+/**
+ * The frames of a run over time that fit in the memory for its fields.
+ *
+ * During result conversion each stored frame retains both the raw dynamic fields
+ * and the Core result fields. Budget the peak, not only the raw frame: nodal
+ * displacement/velocity/acceleration, stress, reactions and derived surface
+ * fields plus element strain/stress/von Mises/safety-factor fields, all Float64.
+ * The byte budget is configurable for deterministic fixture replay.
+ */
+export function transientFrameBudget({ nodes, elements }: { nodes: number; elements: number }, transientFieldBytes: number): number {
+  const bytesPerFrame = (nodes * 36 + elements * 17) * 8;
+  return Math.max(Math.floor(transientFieldBytes / bytesPerFrame), TRANSIENT_EXTRA_FRAMES + 1);
+}
+
+/** The shortest output interval, in whole time steps, that stores a run over time in this many frames. */
+export function shortestOutputInterval(maxFrames: number, { startTime, endTime, timeStep }: { startTime: number; endTime: number; timeStep: number }): number {
+  const intervals = Math.max(maxFrames - TRANSIENT_EXTRA_FRAMES, 1);
+  return Math.ceil((endTime - startTime) / intervals / timeStep - 1e-9) * timeStep;
+}

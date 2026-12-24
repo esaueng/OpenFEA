@@ -2,8 +2,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test, vi } from "vitest";
 import type { DisplayModel, Project, ResultSummary, Study } from "@openfea/schema";
 import { StudySchema } from "@openfea/schema";
+import type { EntryActions } from "../../state/entryActions";
 import { RightPanel } from "../RightPanel";
-import { readinessForStudy } from "../../runReadiness";
 
 // Run-panel behaviour of the pre-run solve-time estimate and its non-blocking
 // warnings (plan 036 Release A). Same render harness as RightPanel.test.tsx.
@@ -62,56 +62,35 @@ function renderRun(study: Study, displayModel: DisplayModel, overrides: Partial<
       displayModel={displayModel}
       study={study}
       selectedFace={null}
-      viewMode="model"
-      resultMode="stress"
-      showDeformed={false}
-      showDimensions={false}
-      stressExaggeration={1}
+      meshShown={false}
       resultSummary={resultSummary}
       runProgress={0}
-      runTiming={null}
       sampleModel="bracket"
       sampleAnalysisType="static_stress"
-      draftLoadType="force"
-      draftLoadValue={500}
-      draftLoadDirection="-Z"
-      selectedLoadPoint={null}
-      selectedPayloadObject={null}
-      onFitView={vi.fn()}
-      onRotateModel={vi.fn()}
+      openEntry={null}
+      onOpenEntry={vi.fn()}
+      entries={{} as EntryActions}
+      nextType={null}
+      entryCursor={null}
+      finerMeshAsked={false}
+      onFinerMeshMade={vi.fn()}
+      onEntryCursorTaken={vi.fn()}
+      pickedFaces={[]}
+      pickedNameId={null}
+      onPickFace={vi.fn()}
+      onPickNamedSelection={vi.fn()}
+      onRenameNamedSelection={vi.fn(() => null)}
+      onDeleteNamedSelection={vi.fn()}
       onResetModelOrientation={vi.fn()}
       onLoadSample={vi.fn()}
       onUploadModel={vi.fn()}
       onSampleModelChange={vi.fn()}
       onSampleAnalysisTypeChange={vi.fn()}
-      onViewModeChange={vi.fn()}
-      onResultModeChange={vi.fn()}
-      onToggleDeformed={vi.fn()}
-      onToggleDimensions={vi.fn()}
-      onStressExaggerationChange={vi.fn()}
+      onShowMesh={vi.fn()}
       onAssignMaterial={vi.fn()}
-      onAddSupport={vi.fn()}
-      onUpdateSupport={vi.fn()}
-      onRemoveSupport={vi.fn()}
-      onDraftLoadTypeChange={vi.fn()}
-      onDraftLoadValueChange={vi.fn()}
-      onDraftLoadDirectionChange={vi.fn()}
-      onAddLoad={vi.fn()}
-      onUpdateLoad={vi.fn()}
-      onPreviewLoadEdit={vi.fn()}
-      onRemoveLoad={vi.fn()}
       onGenerateMesh={vi.fn()}
       onCancelMesh={vi.fn()}
-      canRunSimulation={true}
-      missingRunItems={[]}
-      resultPlaybackPlaying={false}
-      resultPlaybackFps={12}
-      resultPlaybackReverseLoop={false}
-      onResultPlaybackToggle={vi.fn()}
-      onResultPlaybackFpsChange={vi.fn()}
-      onResultPlaybackReverseLoopChange={vi.fn()}
       onStepSelect={vi.fn()}
-      runReadiness={readinessForStudy(study)}
       {...overrides}
     />
   );
@@ -139,7 +118,7 @@ describe("Solver settings: time estimate", () => {
 
   test("says why the range is wider for an analysis that was not timed", () => {
     const html = renderRun(meshedStudy("steady_state_thermal", 80_000, 2), blockModel);
-    expect(html).toContain("The range is wider here: Thermal runs have not been timed");
+    expect(html).toContain("The range is wider here: Heat runs have not been timed");
   });
 
   test("names the nonlinear method and gives no time for it", () => {
@@ -153,31 +132,25 @@ describe("Solver settings: warnings", () => {
   test("warns about a long solve", () => {
     const study = meshedStudy("modal_analysis", 90_000, 2);
     const html = renderRun({ ...study, solverSettings: { ...study.solverSettings, modeCount: 30 } } as Study, blockModel);
-    expect(html).toContain('class="panel-warning run-advisory" data-advisory="long-run"');
-    expect(html).toMatch(/This run is estimated to take about \d+–\d+ min\. For a first look, try a coarser mesh or fewer modes\./);
+    expect(html).toContain('class="panel-warning" data-advisory="long-run"');
+    expect(html).toMatch(/This run is estimated to take about \d+–\d+ min\. For a first look, try a coarser mesh or fewer shapes\./);
   });
 
   test.each([["compact", blockModel], ["slender", slenderModel]])("shows no warning for an ordinary static study of a %s part", (_name, model) => {
-    expect(renderRun(meshedStudy("static_stress", 50_000, 2), model)).not.toContain("run-advisory");
+    expect(renderRun(meshedStudy("static_stress", 50_000, 2), model)).not.toContain("data-advisory");
   });
 
   test("adds the Tet4 bending note for a slender static Tet4 part", () => {
     const html = renderRun(meshedStudy("static_stress", 2_000, 1), slenderModel);
-    expect(html).toContain('class="callout run-advisory" data-advisory="tet4-bending-locking"');
+    expect(html).toContain('class="panel-copy" data-advisory="tet4-bending-locking"');
     expect(html).toContain("<strong>Tet4 bending stiffness.</strong>");
-    expect(html).toContain("5–14% less deflection than beam theory");
-    expect(html).toContain("Tet10 is recommended for bending-dominated parts");
+    expect(html).toContain("5–14% less than beam theory says");
+    expect(html).toContain("Use Tet10 where the part bends");
     expect(html).not.toContain("long-run");
   });
 
   test("omits the Tet4 note for Tet10 and for dynamic studies", () => {
     expect(renderRun(meshedStudy("static_stress", 2_000, 2), slenderModel)).not.toContain("tet4-bending-locking");
     expect(renderRun(meshedStudy("dynamic_structural", 2_000, 1), slenderModel)).not.toContain("tet4-bending-locking");
-  });
-
-  test("shows why the last run failed until the next one starts", () => {
-    const study = meshedStudy("static_stress", 10_000, 2);
-    expect(renderRun(study, blockModel, { runError: "The part is not held." })).toMatch(/role="alert">.*The last run failed\. The part is not held\./);
-    expect(renderRun(study, blockModel, { runError: "The part is not held.", canCancelSimulation: true })).not.toContain("The last run failed");
   });
 });

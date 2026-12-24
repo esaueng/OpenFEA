@@ -1,7 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { CoreResultField, OpenFEAModelJson, SolverSurfaceMesh } from "@openfea/core";
 import {
-  combineStaticLinearTetResults,
   computePrincipalStressMeasures,
   computeVonMisesStress,
   solveDynamicLinearTetMDOF,
@@ -113,7 +112,7 @@ describe("nodal stress at material interfaces", () => {
   });
 });
 
-describe("load combinations", () => {
+describe("loads with factors", () => {
   /** The ring with one support face pushed in by 0.2 mm. */
   function settledRing(): OpenFEAModelJson {
     const model = ringModel();
@@ -134,19 +133,14 @@ describe("load combinations", () => {
     Array.from(actual).forEach((value, index) => expect(Math.abs(value - expected[index]!) / scale).toBeLessThan(1e-8));
   }
 
-  test("factor the loads but not the supports' prescribed displacements", () => {
+  test("scale the loads but not the supports' prescribed displacements", () => {
     const model = settledRing();
     const supports = model.steps[0]!.boundaryConditions;
-    const batch = solveStaticLinearTetLoadCases(model, supports, [{ id: "bore", loadNames: ["bore"] }, { id: "top", loadNames: ["top"] }], OPTIONS);
+    const batch = solveStaticLinearTetLoadCases(model, supports, [{ id: "both", loadNames: [{ name: "bore", factor: 1.2 }, { name: "top", factor: 1.5 }] }], OPTIONS);
     const direct = solveStaticLinearTet({ ...model, steps: [{ name: "direct", type: "staticLinear", boundaryConditions: supports, loads: ["bore-factored", "top-factored"] }] }, OPTIONS);
     expect(batch.ok && direct.ok).toBe(true);
     if (!batch.ok || !direct.ok) return;
-    const combined = combineStaticLinearTetResults(batch.prepared, [
-      { factor: 1.2, result: batch.cases[0]!.result },
-      { factor: 1.5, result: batch.cases[1]!.result }
-    ], OPTIONS);
-    expect(combined.ok, combined.ok ? undefined : combined.error.message).toBe(true);
-    if (!combined.ok) return;
+    const combined = batch.cases[0]!;
 
     expectClose(combined.result.displacement, direct.result.displacement);
     expectClose(combined.result.reactionForce, direct.result.reactionForce);
@@ -162,14 +156,12 @@ describe("load combinations", () => {
     expectMeasuresOfOneTensor(combinedCore);
   });
 
-  test("a case scaled alone keeps the prescribed displacement at its value", () => {
+  test("a load scaled alone keeps the prescribed displacement at its value", () => {
     const model = settledRing();
-    const batch = solveStaticLinearTetLoadCases(model, model.steps[0]!.boundaryConditions, [{ id: "bore", loadNames: ["bore"] }], OPTIONS);
+    const batch = solveStaticLinearTetLoadCases(model, model.steps[0]!.boundaryConditions, [{ id: "bore", loadNames: [{ name: "bore", factor: 2 }] }], OPTIONS);
     expect(batch.ok).toBe(true);
     if (!batch.ok) return;
-    const doubled = combineStaticLinearTetResults(batch.prepared, [{ factor: 2, result: batch.cases[0]!.result }], OPTIONS);
-    expect(doubled.ok).toBe(true);
-    if (!doubled.ok) return;
+    const doubled = batch.cases[0]!;
     const support = model.nodeSets.find(({ name }) => name === "support-0")!.nodes;
     expect(support.every((node) => doubled.result.displacement[node * 3] === -2e-4)).toBe(true);
   });

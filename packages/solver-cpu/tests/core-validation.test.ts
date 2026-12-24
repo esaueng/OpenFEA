@@ -688,10 +688,10 @@ describe("Core validation suite dynamic benchmarks", () => {
     });
 
     expect(missingDensity.ok).toBe(false);
-    expect(missingDensity.ok ? undefined : missingDensity.error.message).toContain("Dynamic solve requires material density.");
+    expect(missingDensity.ok ? undefined : missingDensity.error.message).toContain("This study needs the density of every material.");
     expect(tooManyFrames.ok).toBe(false);
     expect(tooManyFrames.ok ? undefined : tooManyFrames.error.code).toBe("too-many-frames");
-    expect(tooManyFrames.ok ? undefined : tooManyFrames.error.message).toContain("exceeding maxFrames");
+    expect(tooManyFrames.ok ? undefined : tooManyFrames.error.message).toContain("Use a longer output interval");
   });
 });
 

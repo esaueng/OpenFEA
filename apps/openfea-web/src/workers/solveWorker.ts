@@ -66,7 +66,7 @@ async function handleSolve(id: string, payload: SolveWorkerSolvePayload): Promis
 
   try {
     if (normalizeSolverBackend(payload.study) !== "opencae_core_local") {
-      throw new Error("Unsupported solver backend for a local solve. Simulations run locally in your browser with OpenFEA Core (the cloud backend was retired).");
+      throw new Error("This study asks for a solver that is switched off. Runs are solved in your browser.");
     }
     const outcome = await solveRecorded(payload, {
       hooks: {

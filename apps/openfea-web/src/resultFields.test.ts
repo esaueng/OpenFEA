@@ -3,7 +3,6 @@ import type { ResultField, ResultSummary, StructuralResultSummary } from "@openf
 import {
   createPackedResultPlaybackCache,
   createResultFrameCache,
-  compatibleResultModeForSummary,
   dynamicPlaybackFrames,
   fieldsForResultFrame,
   fieldWithOwnValueRange,
@@ -18,6 +17,7 @@ import {
   synthesizeModalPhaseFields,
   withDerivedSurfaceSafetyFactorFields
 } from "./resultFields";
+import { compatibleResultModeForSummary } from "./resultModes";
 
 describe("opening result frame", () => {
   const frame = (frameIndex: number, stress: number[]): ResultField => ({

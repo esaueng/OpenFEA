@@ -1,9 +1,10 @@
-import type { BucklingSolverSettings, CustomMaterial, DynamicSolverSettings, GeometryReference, HarmonicSolverSettings, ModalSolverSettings, NamedSelection, ResultFieldType, Study, StudyType, SupportedStudyType } from "@openfea/schema";
+import type { BucklingSolverSettings, CustomMaterial, DynamicSolverSettings, GeometryReference, HarmonicSolverSettings, ModalSolverSettings, NamedSelection, ResultFieldType, Study, StudyGoal, StudyType, SupportedStudyType } from "@openfea/schema";
 import type { Physics } from "./boundaryDefinition";
 import { STUDY_STEPS, type StudyStep } from "./studySteps";
 import { STUDY_TYPE_LABELS } from "./studyTypeLabels";
 import {
   diagnostic,
+  missingDiagnostic,
   drivenByImposedMotion,
   dynamicSettingsDiagnostics,
   elasticRestraintDiagnostics,
@@ -31,6 +32,16 @@ export interface StudyTerms {
   /** Headings of the two setup steps. */
   supportsTitle: string;
   loadsTitle: string;
+  /** How the app asks for the first support and the first load. */
+  askSupport: SetupQuestion;
+  askLoad: SetupQuestion;
+}
+
+export interface SetupQuestion {
+  question: string;
+  hint: string;
+  /** What to do, for a row of a list. */
+  task: string;
 }
 
 type StudyOf<K extends StudyType> = Extract<Study, { type: K }>;
@@ -44,10 +55,12 @@ type Validate = (study: Study, customMaterials: readonly CustomMaterial[], conte
 export interface StudyTypeDefinition<K extends StudyType> extends StudyEntryRules {
   type: K;
   label: string;
-  fullLabel: string;
+  term: string;
   description: string;
   physics: Physics | null;
   steps: readonly StudyStep[];
+  /** What it can be asked, the one to offer first in front. */
+  goals: readonly (keyof StudyGoal)[];
   usesLoads: boolean;
   usesLoadCases: boolean;
   usesLoadCombinations: boolean;
@@ -60,8 +73,16 @@ export interface StudyTypeDefinition<K extends StudyType> extends StudyEntryRule
   solver: { method: string; label: string; id: string } | null;
 }
 
-const STRUCTURAL_TERMS: StudyTerms = { support: "support", supports: "supports", load: "load", loads: "loads", supportsTitle: "Supports", loadsTitle: "Loads" };
-const THERMAL_TERMS: StudyTerms = { support: "thermal boundary", supports: "thermal boundaries", load: "heat load", loads: "heat loads", supportsTitle: "Temperatures", loadsTitle: "Heat loads" };
+const STRUCTURAL_TERMS: StudyTerms = {
+  support: "support", supports: "supports", load: "load", loads: "loads", supportsTitle: "Supports", loadsTitle: "Loads",
+  askSupport: { question: "What holds it? Click that face.", hint: "Where it is bolted, welded or resting on something.", task: "Hold the part" },
+  askLoad: { question: "What pushes or pulls on it? Click that face.", hint: "Add a force or a pressure. More can follow.", task: "Add a load" }
+};
+const THERMAL_TERMS: StudyTerms = {
+  support: "temperature", supports: "temperatures", load: "heat load", loads: "heat loads", supportsTitle: "Temperatures", loadsTitle: "Heat loads",
+  askSupport: { question: "Where does the heat go out? Click that face.", hint: "A face that is kept at a temperature, or that air or water cools.", task: "Add a temperature" },
+  askLoad: { question: "Where does the heat go in? Click that face.", hint: "Such as a heater or a chip. A second, different temperature also makes heat flow.", task: "Add a heat load" }
+};
 
 const STRUCTURAL_LOADS = ["force", "pressure", "bearing_load", "surface_traction", "volume_force", "remote_force", "gravity"] as const;
 /** A load that swings pulls half of the time, which a bearing load cannot do. */
@@ -71,9 +92,10 @@ export const STUDY_TYPES: { [K in StudyType]: StudyTypeDefinition<K> } = {
   static_stress: {
     type: "static_stress",
     ...STUDY_TYPE_LABELS.static_stress,
-    studyPhrase: "a static study",
+    studyPhrase: "a static stress study",
     physics: "structural",
     steps: STUDY_STEPS,
+    goals: ["safetyFactor", "maxDisplacementMm", "maxPlasticStrain"],
     usesLoads: true,
     usesLoadCases: true,
     usesLoadCombinations: true,
@@ -92,6 +114,7 @@ export const STUDY_TYPES: { [K in StudyType]: StudyTypeDefinition<K> } = {
     studyPhrase: "a buckling study",
     physics: "structural",
     steps: STUDY_STEPS,
+    goals: ["minLoadFactor"],
     usesLoads: true,
     // One reference load: the answer is the factor on all of it.
     usesLoadCases: false,
@@ -99,7 +122,7 @@ export const STUDY_TYPES: { [K in StudyType]: StudyTypeDefinition<K> } = {
     constraintTypes: ["fixed", "prescribed_displacement", "symmetry", "elastic_support"],
     loadTypes: [...STRUCTURAL_LOADS, "bolt_preload", "temperature"],
     requiredMaterialProperties: ["youngsModulus", "poissonRatio"],
-    terms: STRUCTURAL_TERMS,
+    terms: { ...STRUCTURAL_TERMS, askLoad: { ...STRUCTURAL_TERMS.askLoad, hint: "The load that could make the part buckle." } },
     resultFields: ["mode_shape"],
     defaultSettings: () => ({ modeCount: 3 }),
     validate: validateBucklingStudy,
@@ -111,6 +134,7 @@ export const STUDY_TYPES: { [K in StudyType]: StudyTypeDefinition<K> } = {
     studyPhrase: "a frequency response study",
     physics: "structural",
     steps: STUDY_STEPS,
+    goals: ["maxDisplacementMm"],
     usesLoads: true,
     // Every load swings together at the same frequency.
     usesLoadCases: false,
@@ -119,18 +143,19 @@ export const STUDY_TYPES: { [K in StudyType]: StudyTypeDefinition<K> } = {
     carriedConstraintTypes: ["prescribed_displacement"],
     loadTypes: SWINGING_LOADS,
     requiredMaterialProperties: ["youngsModulus", "poissonRatio", "density", "yieldStrength"],
-    terms: STRUCTURAL_TERMS,
+    terms: { ...STRUCTURAL_TERMS, askLoad: { ...STRUCTURAL_TERMS.askLoad, hint: "The load that repeats, such as a motor out of balance." } },
     resultFields: ["displacement", "stress", "safety_factor"],
     defaultSettings: () => ({ minimumFrequency: 0, maximumFrequency: 2_000, dampingRatio: 0.02, frequencyCount: 120 }),
     validate: validateHarmonicStudy,
-    solver: { method: "modal_superposition", label: "Mode superposition", id: "opencae-core-harmonic-tet" }
+    solver: { method: "modal_superposition", label: "Superposition of vibration shapes", id: "opencae-core-harmonic-tet" }
   },
   dynamic_structural: {
     type: "dynamic_structural",
     ...STUDY_TYPE_LABELS.dynamic_structural,
-    studyPhrase: "a dynamic study",
+    studyPhrase: "a load over time study",
     physics: "structural",
     steps: STUDY_STEPS,
+    goals: ["safetyFactor", "maxDisplacementMm"],
     usesLoads: true,
     usesLoadCases: true,
     usesLoadCombinations: false,
@@ -154,9 +179,10 @@ export const STUDY_TYPES: { [K in StudyType]: StudyTypeDefinition<K> } = {
   modal_analysis: {
     type: "modal_analysis",
     ...STUDY_TYPE_LABELS.modal_analysis,
-    studyPhrase: "a modal study",
+    studyPhrase: "a vibration study",
     physics: "structural",
     steps: STUDY_STEPS.filter((step) => step !== "loads"),
+    goals: ["minFrequencyHz", "clearBandHz"],
     // Frequencies depend on stiffness and mass alone. Loads kept from another
     // study type stay in the file and are ignored.
     usesLoads: false,
@@ -175,9 +201,10 @@ export const STUDY_TYPES: { [K in StudyType]: StudyTypeDefinition<K> } = {
   steady_state_thermal: {
     type: "steady_state_thermal",
     ...STUDY_TYPE_LABELS.steady_state_thermal,
-    studyPhrase: "a thermal study",
+    studyPhrase: "a heat study",
     physics: "thermal",
     steps: STUDY_STEPS,
+    goals: ["maxTemperatureC", "minTemperatureC"],
     usesLoads: true,
     usesLoadCases: false,
     usesLoadCombinations: false,
@@ -195,7 +222,8 @@ export const STUDY_TYPES: { [K in StudyType]: StudyTypeDefinition<K> } = {
     ...STUDY_TYPE_LABELS.unsupported,
     studyPhrase: "this study",
     physics: null,
-    steps: STUDY_STEPS,
+    steps: STUDY_STEPS.filter((step) => step !== "goal"),
+    goals: [],
     usesLoads: true,
     usesLoadCases: false,
     usesLoadCombinations: false,
@@ -229,11 +257,11 @@ export function validateStaticStressStudy(study: Study, customMaterials: readonl
   const rules = STUDY_TYPES.static_stress;
   return [
     ...materialDiagnostics(study, rules, customMaterials, context),
-    ...(study.constraints.length ? [] : [diagnostic("supports", "validation-support", "Choose where the part is held fixed.")]),
+    ...(study.constraints.length ? [] : [missingDiagnostic("support", "validation-support", "Choose where the part is held fixed.")]),
     ...supportDiagnostics(study, rules),
     ...elasticRestraintDiagnostics(study),
-    ...(study.loads.length || drivenByImposedMotion(study) ? [] : [diagnostic("loads", "validation-load", "Choose where force, pressure, or payload weight is applied.")]),
-    ...loadCaseDiagnostics(study, rules.usesLoadCombinations),
+    ...(study.loads.length || drivenByImposedMotion(study) ? [] : [missingDiagnostic("load", "validation-load", "Choose where a force, a pressure or a weight acts.")]),
+    ...loadCaseDiagnostics(study, rules),
     ...loadDiagnostics(study, rules),
     ...yieldingDiagnostics(study)
   ];
@@ -245,9 +273,9 @@ export function validateDynamicStructuralStudy(study: Study, customMaterials: re
   return [
     ...materialDiagnostics(study, rules, customMaterials, context),
     ...loadDiagnostics(study, rules),
-    ...(study.loads.length ? [] : [diagnostic("loads", "validation-load", "Choose where force, pressure, or payload weight is applied.")]),
-    ...loadCaseDiagnostics(study, rules.usesLoadCombinations),
-    ...(study.constraints.length || settings.allowFreeMotion === true ? [] : [diagnostic("supports", "validation-dynamic-support", "Add at least one support or enable free motion for the dynamic run.")]),
+    ...(study.loads.length ? [] : [missingDiagnostic("load", "validation-load", "Choose where a force, a pressure or a weight acts.")]),
+    ...loadCaseDiagnostics(study, rules),
+    ...(study.constraints.length ? [] : [missingDiagnostic("support", "validation-dynamic-support", "Add at least one support for a load over time.")]),
     ...supportDiagnostics(study, rules),
     ...elasticRestraintDiagnostics(study),
     ...openingContactDiagnostics(study, rules),
@@ -259,11 +287,11 @@ export function validateModalStudy(study: Study, customMaterials: readonly Custo
   const rules = STUDY_TYPES.modal_analysis;
   return [
     ...materialDiagnostics(study, rules, customMaterials, context),
-    ...(study.constraints.length ? [] : [diagnostic("supports", "validation-modal-support", "Add at least one support for modal analysis.")]),
+    ...(study.constraints.length ? [] : [missingDiagnostic("support", "validation-modal-support", "Add at least one support for a vibration study.")]),
     ...supportDiagnostics(study, rules),
     ...elasticRestraintDiagnostics(study),
     ...openingContactDiagnostics(study, rules),
-    ...modeCountDiagnostics((study.solverSettings as ModalSolverSettings).modeCount, "validation-modal-mode-count", "Modal")
+    ...modeCountDiagnostics((study.solverSettings as ModalSolverSettings).modeCount, "validation-modal-mode-count")
   ];
 }
 
@@ -271,13 +299,13 @@ export function validateBucklingStudy(study: Study, customMaterials: readonly Cu
   const rules = STUDY_TYPES.linear_buckling;
   return [
     ...materialDiagnostics(study, rules, customMaterials, context),
-    ...(study.constraints.length ? [] : [diagnostic("supports", "validation-support", "Choose where the part is held fixed.")]),
+    ...(study.constraints.length ? [] : [missingDiagnostic("support", "validation-support", "Choose where the part is held fixed.")]),
     ...supportDiagnostics(study, rules),
     ...elasticRestraintDiagnostics(study),
-    ...(study.loads.length || drivenByImposedMotion(study) ? [] : [diagnostic("loads", "validation-load", "Choose the load that could buckle the part.")]),
+    ...(study.loads.length || drivenByImposedMotion(study) ? [] : [missingDiagnostic("load", "validation-load", "Choose the load that could buckle the part.")]),
     ...loadDiagnostics(study, rules),
     ...openingContactDiagnostics(study, rules),
-    ...modeCountDiagnostics((study.solverSettings as BucklingSolverSettings).modeCount, "validation-buckling-mode-count", "Buckling")
+    ...modeCountDiagnostics((study.solverSettings as BucklingSolverSettings).modeCount, "validation-buckling-mode-count")
   ];
 }
 
@@ -285,12 +313,12 @@ export function validateHarmonicStudy(study: Study, customMaterials: readonly Cu
   const rules = STUDY_TYPES.harmonic_response;
   return [
     ...materialDiagnostics(study, rules, customMaterials, context),
-    ...(study.constraints.length ? [] : [diagnostic("supports", "validation-support", "Choose where the part is held fixed.")]),
+    ...(study.constraints.length ? [] : [missingDiagnostic("support", "validation-support", "Choose where the part is held fixed.")]),
     ...supportDiagnostics(study, rules),
     ...elasticRestraintDiagnostics(study),
     // A steady imposed displacement has no frequency.
-    ...(drivenByImposedMotion(study) ? [diagnostic("supports", "validation-harmonic-imposed-motion", "A prescribed displacement other than zero does not apply to a frequency response study. Set it to zero or remove it.")] : []),
-    ...(study.loads.length ? [] : [diagnostic("loads", "validation-load", "Choose the load that repeats, such as an unbalanced motor or a shaking force.")]),
+    ...(drivenByImposedMotion(study) ? [diagnostic("supports", "validation-harmonic-imposed-motion", "A frequency response study cannot move a support by a set distance. Set the distance to zero or remove the support.")] : []),
+    ...(study.loads.length ? [] : [missingDiagnostic("load", "validation-load", "Choose the load that repeats, such as an unbalanced motor or a shaking force.")]),
     ...loadDiagnostics(study, rules),
     ...openingContactDiagnostics(study, rules),
     ...harmonicSettingsDiagnostics(study.solverSettings as HarmonicSolverSettings)
@@ -304,9 +332,9 @@ export function validateSteadyStateThermalStudy(study: Study, customMaterials: r
   const held = study.constraints.some((constraint) => constraint.type === "prescribed_temperature" || constraint.type === "convection");
   return [
     ...materialDiagnostics(study, rules, customMaterials, context),
-    ...(held ? [] : [diagnostic("supports", "validation-thermal-support", "Fix the temperature of at least one face, or let one exchange heat by convection.")]),
+    ...(held ? [] : [missingDiagnostic("support", "validation-thermal-support", "Fix the temperature of at least one face, or let one exchange heat by convection.")]),
     ...supportDiagnostics(study, rules),
-    ...(hasHeatFlowDriver(study) ? [] : [diagnostic("loads", "validation-thermal-load", "Add a heat load, or two different temperatures so heat flows between them.")]),
+    ...(hasHeatFlowDriver(study) ? [] : [missingDiagnostic("load", "validation-thermal-load", "Add a heat load, or two different temperatures so heat flows between them.")]),
     ...loadDiagnostics(study, rules)
   ];
 }
@@ -325,7 +353,7 @@ export function createStudy<K extends SupportedStudyType>(type: K, { id, project
   return {
     id,
     projectId,
-    name: name ?? definition.fullLabel,
+    name: name ?? definition.label,
     type,
     geometryScope,
     materialAssignments: [],

@@ -7,7 +7,7 @@ import type { ThemeMode } from "../workspaceViewTypes";
 export function WorkspaceRestoringShell({ themeMode }: { themeMode: ThemeMode }) {
   return (
     <div className={`workspace-restoring theme-${themeMode}`} role="status" aria-live="polite">
-      <span>Restoring your workspace...</span>
+      <span>Opening the workspace…</span>
     </div>
   );
 }

@@ -238,8 +238,8 @@ export class LinearSystem {
   }
 
   /** Convergence fields for result diagnostics. */
-  convergence(solves: readonly ConjugateGradientConvergenceSample[], context: string): ConjugateGradientConvergenceDiagnostics {
-    if (!this.factor) return conjugateGradientConvergenceDiagnostics(solves, `${context} CG`);
+  convergence(solves: readonly ConjugateGradientConvergenceSample[]): ConjugateGradientConvergenceDiagnostics {
+    if (!this.factor) return conjugateGradientConvergenceDiagnostics(solves);
     const worst = solves.reduce((maximum, solve) => Math.max(maximum, solve.trueRelativeResidual), 0);
     const converged = solves.every((solve) => solve.converged);
     return {
@@ -248,8 +248,8 @@ export class LinearSystem {
       recursiveRelativeResidual: worst,
       trueResidualRestarts: 0,
       ...(converged ? {} : {
-        partialConvergenceWarning: `${context} direct solve lost accuracy: its backward error is ${this.worstBackwardError.toExponential(2)}, ` +
-          `above ${CONVERGED_BACKWARD_ERROR.toExponential(0)}. The model is close to unsupported or has extremely uneven stiffness.`
+        partialConvergenceWarning: `The equations were solved less exactly than they should be: the error is ${this.worstBackwardError.toExponential(2)}, ` +
+          `above ${CONVERGED_BACKWARD_ERROR.toExponential(0)}. The part is hardly held, or something very soft sits beside something very stiff.`
       })
     };
   }

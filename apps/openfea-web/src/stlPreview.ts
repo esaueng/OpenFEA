@@ -48,7 +48,7 @@ export function normalizeStlGeometry(geometry: THREE.BufferGeometry): void {
   const center = box.getCenter(new THREE.Vector3());
   const maxDimension = Math.max(size.x, size.y, size.z);
   if (!Number.isFinite(maxDimension) || maxDimension <= 0) {
-    throw new Error("STL file did not contain valid geometry extents.");
+    throw new Error("The STL file has no triangles to show.");
   }
 
   geometry.translate(-center.x, -center.y, -center.z);

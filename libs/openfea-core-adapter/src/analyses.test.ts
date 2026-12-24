@@ -98,7 +98,7 @@ describe("temperature loads", () => {
 
   test("names the load whose thermal study is gone, and the thermal study that cannot be solved", () => {
     const outcome = trySolveOpenFeaCoreStudy({ study: heated({ sourceStudyId: "thermal" }), displayModel: part, runId: "run" });
-    expect(outcome).toMatchObject({ ok: false, reason: expect.stringMatching(/^Load L1: the thermal study .* no longer exists/) });
+    expect(outcome).toMatchObject({ ok: false, reason: expect.stringMatching(/^Load L1: the heat study .* no longer exists/) });
     const unheld = { ...thermal(20, 120), constraints: [] };
     expect(trySolveOpenFeaCoreStudy({ study: heated({ sourceStudyId: "thermal" }), sourceStudies: [unheld], displayModel: part, runId: "run" }))
       .toMatchObject({ ok: false, reason: expect.stringMatching(/^Load L1: Heating cannot be solved/) });
@@ -200,6 +200,17 @@ describe("yielding", () => {
     expect(overloaded.solverBackend).toBe("opencae-core-nonlinear-tet");
     within(overloaded.summary.nonlinear!.loadFraction, 1 / 1.25, 0.02);
     within(overloaded.summary.maxStress, 276, 0.02);
+    // The summary a project keeps has the steps on the way there.
+    const { loadStepHistory, loadFraction, plasticity } = (ResultSummarySchema.parse(overloaded.summary) as { nonlinear: NonlinearSummary }).nonlinear;
+    expect(loadStepHistory!.at(-1)).toEqual({ loadFraction, maxDisplacement: overloaded.summary.maxDisplacement, maxPlasticStrain: plasticity!.maxPlasticStrain });
+    // Before it yields the bar gets longer by sigma L / E, and each side of it thinner by the Poisson ratio.
+    const [first] = loadStepHistory!;
+    expect(first!.maxPlasticStrain).toBe(0);
+    within(first!.maxDisplacement, (first!.loadFraction * 1.25 * 276 / 68900) * Math.hypot(60, 0.33 * 20, 0.33 * 20), 0.01);
+    // What tells the places apart goes beside it, by variant.
+    const [variantId] = Object.keys(overloaded.elementPeaks!);
+    expect(variantId).toBe(overloaded.activeVariantId);
+    expect(Math.max(...Array.from(overloaded.elementPeaks![variantId!]!.plasticStrain!.at(-1)!))).toBe(plasticity!.maxPlasticStrain);
     // Without yielding, stress simply keeps rising.
     const elastic = pulled(1.25, false).summary;
     if (!isStructuralResultSummary(elastic)) throw new Error("not structural");
@@ -226,6 +237,8 @@ describe("yielding", () => {
     expect(nonlinearOf(envelope!)).toEqual({
       ...nonlinearOf(overload!),
       loadSteps: expect.any(Number),
+      // The steps belong to one case.
+      loadStepHistory: undefined,
       warning: expect.stringMatching(/^Overload gives way at (49|50)(\.\d)?% of its load\. /)
     });
     // The plot that yielding offers has its field in the envelope too.

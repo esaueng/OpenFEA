@@ -1,0 +1,878 @@
+/* What stands in the sheet under the part. */
+
+/* The log */
+
+.log-tab {
+  height: 100%;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.log-actions,
+.log-actions > [role="group"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.log-actions {
+  padding: var(--sp-2) calc(var(--sp-2) + var(--close-room)) var(--sp-2) var(--sp-3);
+  color: var(--color-text-muted);
+  border-bottom: var(--border-thin);
+  font-size: var(--fs-sm);
+}
+
+.log-tab pre {
+  margin: 0;
+  padding: var(--sp-2) var(--sp-3);
+  overflow: auto;
+  color: var(--color-text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+}
+
+.log-line {
+  display: grid;
+  grid-template-columns: max-content 2.5em minmax(0, 1fr);
+  gap: 0 var(--sp-2);
+  line-height: 1.6;
+}
+
+.log-line > span:last-child {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.log-line[data-level="OK"] > span:nth-child(2) {
+  color: var(--color-success);
+}
+
+.log-line[data-level="ERR"] > :is(span:nth-child(2), span:last-child) {
+  color: var(--color-error);
+}
+
+/* The tables */
+
+.sheet-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.sheet-table :is(th, td) {
+  padding: var(--sp-15) var(--sp-3) var(--sp-15) 0;
+  border-bottom: var(--border-thin);
+  text-align: left;
+  vertical-align: top;
+}
+
+.sheet-table .is-number {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.sheet-table thead th {
+  color: var(--color-text-muted);
+  font-weight: var(--fw-regular);
+  vertical-align: bottom;
+}
+
+.sheet-table tbody th {
+  font-weight: var(--fw-medium);
+}
+
+.sheet-table small {
+  display: block;
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-regular);
+}
+
+.sheet-table p {
+  margin: 0;
+}
+
+.sheet-choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-2);
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+.sheet-choice select {
+  width: auto;
+  max-width: 260px;
+}
+
+/* Loads and cases. The names stay in view sideways, the heads downwards. */
+
+.cases-tab {
+  container-type: inline-size;
+}
+
+.cases-tab > .field-error {
+  margin: var(--sp-2) calc(var(--sp-2) + var(--close-room)) var(--sp-2) var(--sp-3);
+}
+
+.cases-table {
+  --name-w: 128px;
+  --size-w: 96px;
+
+  width: auto;
+  min-width: 100%;
+  /* Collapsed borders do not move with a cell that stays in view. */
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.cases-table :is(th, td) {
+  height: 30px;
+  padding: 1px var(--sp-15);
+  background: var(--color-surface);
+  vertical-align: middle;
+  /* A cell that is brought into view is not left under the head, the names or the way out. */
+  scroll-margin: 44px var(--close-room) 0 calc(var(--name-w) + var(--size-w));
+}
+
+.cases-table thead th {
+  scroll-margin-top: 0;
+}
+
+.cases-table tr > :is(:first-child, .cases-size) {
+  scroll-margin-left: 0;
+}
+
+/* As high as a name with a word under it, so that no cell moves away from the finger that ends the naming. */
+.cases-table thead th {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  height: calc(2lh + 9px);
+}
+
+/* Under the way out of the sheet, which stands at its top right. */
+.cases-table thead tr::after {
+  position: sticky;
+  z-index: 3;
+  top: 0;
+  right: 0;
+  display: table-cell;
+  width: var(--close-room);
+  min-width: var(--close-room);
+  padding: 0;
+  content: "";
+  background: var(--color-surface);
+}
+
+.cases-table tr > :first-child {
+  position: sticky;
+  z-index: 1;
+  left: 0;
+  min-width: var(--name-w);
+  max-width: var(--name-w);
+}
+
+.cases-table tr > .cases-size {
+  position: sticky;
+  z-index: 1;
+  left: var(--name-w);
+  min-width: var(--size-w);
+}
+
+.cases-table .cases-size > small {
+  padding-left: var(--sp-1);
+}
+
+.cases-table tr > [colspan="2"] {
+  min-width: calc(var(--name-w) + var(--size-w));
+  max-width: calc(var(--name-w) + var(--size-w));
+}
+
+.cases-table tr > [colspan]:not([colspan="2"]) {
+  position: static;
+  max-width: none;
+}
+
+/* A sentence stays in view and breaks, however many cases there are. */
+.cases-table [colspan]:not([colspan="2"]) > [data-cell] {
+  position: sticky;
+  left: var(--sp-2);
+  max-width: min(760px, 100cqi - var(--close-room) - var(--sp-4));
+  white-space: normal;
+}
+
+.cases-table thead tr > :first-child {
+  z-index: 3;
+}
+
+/* In line with the names of the load cases, which are buttons. */
+.cases-table thead span[data-cell] {
+  min-height: var(--control-h-sm);
+  display: inline-flex;
+  align-items: center;
+}
+
+/* The line over a row is its own, so that no cell in view covers it. */
+.cases-table tbody :is(th, td) {
+  border-top: var(--border-thin);
+  border-bottom: 0;
+}
+
+.cases-table tbody:first-of-type tr:first-child > * {
+  border-top: 0;
+}
+
+.cases-table .cases-place {
+  color: var(--color-text-muted);
+}
+
+.cases-table tbody td > [data-cell]:is([data-cell^="place"], [data-cell^="goal"]),
+.cases-table.is-plain [data-cell^="figure"] {
+  width: max-content;
+  max-width: 300px;
+}
+
+.cases-table .cases-add {
+  width: 100%;
+}
+
+.cases-table [data-cell] {
+  display: inline-block;
+  padding: 3px var(--sp-1);
+  border-radius: var(--radius-sm);
+  text-align: inherit;
+}
+
+.cases-table button[data-cell] {
+  min-width: var(--control-h-sm);
+  min-height: var(--control-h-sm);
+  color: inherit;
+  font: inherit;
+}
+
+.cases-table .is-number > button[data-cell] {
+  width: 100%;
+}
+
+.cases-table button:hover {
+  background: var(--color-surface-hover);
+}
+
+.cases-table [data-cell]:focus-visible {
+  outline-offset: -2px;
+}
+
+.cases-table .cases-add > button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  color: var(--color-text);
+}
+
+.cases-table .cases-missing {
+  color: var(--color-warning);
+}
+
+.case-head {
+  display: flex;
+  align-items: end;
+  justify-content: end;
+  min-width: 84px;
+  max-width: 170px;
+}
+
+.case-head > [data-cell] {
+  min-width: 0;
+  white-space: normal;
+}
+
+.case-head > [data-cell] > span {
+  display: -webkit-box;
+  width: max-content;
+  max-width: 132px;
+  margin-left: auto;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.case-head small {
+  white-space: nowrap;
+}
+
+.case-head > [aria-pressed="true"] {
+  color: var(--color-text);
+  background: var(--color-selected);
+  box-shadow: inset 0 -2px 0 var(--color-text);
+}
+
+.case-menu {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--control-h-sm);
+  height: var(--control-h-sm);
+  color: var(--color-text-muted);
+  border-radius: var(--radius-sm);
+}
+
+.cases-table .is-worst {
+  background: var(--color-surface-2);
+}
+
+.cases-table thead .is-worst {
+  color: var(--color-text);
+  box-shadow: inset 0 2px 0 var(--color-text);
+}
+
+.cases-table .cases-results tr:first-child > * {
+  border-top: 1px solid var(--color-border-strong);
+}
+
+.cases-table .cases-results [data-cell^="figure"] {
+  font-weight: var(--fw-medium);
+}
+
+.cases-results [data-cell^="figure"] > small {
+  display: inline;
+  margin-left: var(--sp-2);
+}
+
+.cases-table .cases-results.is-outdated [data-cell^="figure"] {
+  color: var(--color-text-muted);
+  font-style: italic;
+  font-weight: var(--fw-regular);
+}
+
+.cases-results .missed {
+  display: inline-block;
+  margin-right: 3px;
+  color: var(--color-error);
+  vertical-align: -2px;
+}
+
+.cases-results th small {
+  display: none;
+  white-space: normal;
+}
+
+/* Units and goals stand under the names once their own column can be out of view. */
+.cases-table.is-wide .cases-results th small {
+  display: block;
+}
+
+.cases-table.is-wide [data-cell^="goal"] > span {
+  visibility: hidden;
+}
+
+.cell-field {
+  min-width: 96px;
+  white-space: normal;
+}
+
+/* Its letters are larger there, and what it comes to in the stored unit stands beside them. */
+@media (pointer: coarse) {
+  .cell-field {
+    min-width: 170px;
+  }
+}
+
+.cell-field .field {
+  margin: 0;
+}
+
+.cell-field input {
+  min-height: var(--control-h-sm);
+  text-align: right;
+}
+
+.cell-field:has(.field-error) {
+  width: 190px;
+}
+
+.cell-field .field-error {
+  margin: 2px 0;
+  text-align: left;
+}
+
+.cases-table .rename-field {
+  min-width: 120px;
+}
+
+/* On a phone, also beside the part when it lies. */
+@container (max-width: 480px) {
+  .cases-table {
+    --name-w: 48px;
+    --size-w: 88px;
+  }
+
+  .cases-table [data-cell^="place"] {
+    max-width: 200px;
+  }
+
+  .cases-table:not(.is-plain) .cases-place,
+  .cases-type {
+    display: none;
+  }
+
+  .cases-table:not(.is-plain) .cases-results th small {
+    display: block;
+  }
+
+  /* More load cases fit when only the shown one has its menu. */
+  .case-head {
+    min-width: 60px;
+  }
+
+  .case-head > [aria-pressed="false"] + .case-menu {
+    display: none;
+  }
+}
+
+/* The runs */
+
+/* A table that is wider than the sheet moves beside the way out, not under it. */
+.runs-tab {
+  margin-right: var(--close-room);
+  padding: var(--sp-2) var(--sp-3) var(--sp-3);
+  overflow-x: auto;
+}
+
+.run-tick {
+  min-width: var(--control-h-sm);
+  min-height: var(--control-h-sm);
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.runs-tab > .muted {
+  margin: var(--sp-2) 0 0;
+  font-size: var(--fs-sm);
+}
+
+/* What changed is read as words also where the table is wider than its sheet. */
+.runs-tab td > p {
+  min-width: 160px;
+}
+
+.runs-tab tbody th {
+  min-width: 130px;
+}
+
+/* On a phone: under the figures of its run, which fit in the width. */
+.runs-tab .run-notes > td {
+  padding-top: 0;
+  padding-left: var(--sp-25);
+}
+
+.runs-tab tr:has(+ .run-notes) > * {
+  border-bottom: 0;
+}
+
+.runs-tab tr[aria-current] + .run-notes > td {
+  box-shadow: inset 3px 0 0 var(--color-text);
+}
+
+@media (max-width: 640px), (max-width: 980px) and (max-height: 640px) and (orientation: landscape) {
+  .runs-tab tr > th:first-child {
+    min-width: 0;
+    white-space: nowrap;
+  }
+
+  .runs-tab thead .is-number {
+    white-space: normal;
+  }
+
+  .runs-tab :is(th, td) {
+    padding-right: var(--sp-2);
+  }
+}
+
+.sheet-table th:first-child {
+  padding-left: var(--sp-25);
+}
+
+.sheet-table tr:is([aria-current], :has(.text-button[aria-pressed="true"])) > th {
+  box-shadow: inset 3px 0 0 var(--color-text);
+}
+
+.sheet-table th > .text-button {
+  min-height: var(--control-h-sm);
+  padding: 0;
+  font-size: var(--fs-sm);
+  text-align: left;
+}
+
+/* A chart at the left, what it says beside it, the figures under both. */
+
+.check-tab,
+.shapes-tab {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(240px, 300px);
+  align-items: start;
+  gap: var(--sp-2) var(--sp-5);
+  padding: var(--sp-3);
+}
+
+.check-choices,
+.check-figures,
+.check-tab > .panel-warning,
+.shapes-tab > .sheet-table {
+  grid-column: 1 / -1;
+}
+
+.check-choices {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-4);
+  font-size: var(--fs-sm);
+}
+
+/* The way out of the sheet stands at its top right. */
+.check-tab > :is(.check-choices, .panel-warning) {
+  margin-right: var(--close-room);
+}
+
+.check-side,
+.shapes-side {
+  display: grid;
+  justify-items: start;
+  gap: var(--sp-2);
+  /* Clear of the way out, under which it scrolls. */
+  padding-right: var(--close-room);
+  font-size: var(--fs-sm);
+}
+
+.check-tab > .check-side:first-child {
+  grid-column: 1 / -1;
+  max-width: 60ch;
+}
+
+.check-tab p,
+.shapes-tab p {
+  margin: 0;
+  line-height: var(--lh-normal);
+}
+
+.check-tab [data-status="check"],
+.shapes-tab [data-status="check"] {
+  color: var(--color-warning);
+}
+
+:is(.check-side, .check-choices) .text-button {
+  min-height: var(--control-h-sm);
+  padding: 0;
+  font-size: var(--fs-sm);
+}
+
+.check-actions,
+.judge-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--sp-1) var(--sp-3);
+}
+
+.judge-field .field {
+  width: 150px;
+  margin: 0;
+}
+
+.check-figure {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--sp-2);
+  margin: 0;
+}
+
+.check-figure dt {
+  color: var(--color-text-muted);
+}
+
+.check-figure dd {
+  margin: 0;
+}
+
+.check-figure dd:not(.muted) {
+  font-weight: var(--fw-medium);
+  font-variant-numeric: tabular-nums;
+}
+
+.check-run {
+  width: 100%;
+  display: grid;
+  justify-items: start;
+  gap: var(--sp-2);
+}
+
+.check-run:last-child:not(:first-child) {
+  padding-top: var(--sp-2);
+  border-top: var(--border-thin);
+}
+
+.check-run small {
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-normal);
+}
+
+.check-run .check-obstacle {
+  color: var(--color-text);
+}
+
+.check-point {
+  min-width: 0;
+  display: grid;
+  gap: var(--sp-1);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.check-point > div {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sp-2);
+}
+
+.check-point .field {
+  margin: 0;
+}
+
+.check-figures {
+  min-width: 0;
+  display: grid;
+  gap: var(--sp-3);
+  padding-top: var(--sp-3);
+  border-top: var(--border-thin);
+  font-size: var(--fs-sm);
+}
+
+.table-scroll {
+  overflow-x: auto;
+}
+
+.sheet-table [data-verdict] > th {
+  min-width: 220px;
+}
+
+/* The charts. One ink: the lines differ in their dashes, and each has its name at its end. */
+
+.stress-curve,
+.shapes-chart {
+  min-width: 0;
+  margin: 0;
+}
+
+:is(.stress-curve, .value-curve, .shapes-chart) figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--sp-3);
+  padding-right: var(--close-room);
+  font-size: var(--fs-sm);
+}
+
+:is(.stress-curve, .value-curve, .shapes-chart) figcaption span {
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.curve-reading {
+  width: 100%;
+  min-height: 1.5em;
+}
+
+:is(.stress-curve, .value-curve) svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+/* A finger moves the line sideways and scrolls the table up and down. On the line alone browsers ignore this. */
+.stress-curve svg:has(.curve-judged) {
+  touch-action: pan-y;
+}
+
+:is(.stress-curve, .value-curve) text {
+  fill: var(--color-text-muted);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.curve-axes line {
+  stroke: var(--color-border);
+  stroke-width: 1;
+}
+
+.curve-lines :is(path, polyline) {
+  fill: none;
+  stroke: var(--color-text);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.curve-lines text {
+  fill: var(--color-text);
+}
+
+.curve-lines .curve-leader {
+  stroke: var(--color-text-subtle);
+  stroke-width: 1;
+}
+
+.curve-lines :is(circle, rect) {
+  fill: var(--color-surface);
+  stroke: var(--color-text);
+  stroke-width: 2;
+}
+
+.curve-lines .curve-near {
+  stroke: var(--color-text-subtle);
+  stroke-width: 1;
+}
+
+.curve-zone rect:first-child {
+  fill: var(--color-warning-tint);
+}
+
+#not-judged-hatch line {
+  stroke: var(--color-warning);
+  stroke-width: 1.5;
+  opacity: 0.55;
+}
+
+.curve-hit,
+.curve-grip {
+  fill: transparent;
+}
+
+.curve-judged {
+  cursor: ew-resize;
+}
+
+.curve-judged line {
+  stroke: var(--color-warning);
+  stroke-width: 2;
+}
+
+.curve-knob {
+  fill: var(--color-surface);
+  stroke: var(--color-warning);
+  stroke-width: 2;
+}
+
+.curve-judged text {
+  fill: var(--color-text);
+  font-weight: var(--fw-medium);
+  paint-order: stroke;
+  stroke: var(--color-surface);
+  stroke-width: 4px;
+}
+
+.curve-judged:focus {
+  outline: none;
+}
+
+.curve-judged:focus-visible .curve-knob {
+  fill: var(--color-warning);
+  outline: 2px solid var(--color-text);
+  outline-offset: 2px;
+}
+
+/* Bars that can be picked */
+
+.shapes-plot {
+  margin-top: 22px;
+  overflow-x: auto;
+}
+
+.shapes-bars {
+  position: relative;
+  min-width: 480px;
+  height: 130px;
+  display: flex;
+  border-bottom: 1px solid var(--color-border-strong);
+}
+
+.shapes-bars button {
+  flex: 1;
+  min-width: 24px;
+  display: flex;
+  align-items: flex-end;
+  padding: 0 1px;
+}
+
+.shapes-bars button:disabled {
+  opacity: 1;
+}
+
+.shapes-bars button:not(:disabled):hover {
+  background: var(--color-surface-hover);
+}
+
+.shapes-bars button span {
+  width: 100%;
+  background: var(--color-text-subtle);
+  border-radius: 3px 3px 0 0;
+}
+
+.shapes-bars [data-past] span {
+  background: var(--color-warning);
+}
+
+.shapes-bars [aria-pressed="true"] {
+  background: var(--color-selected);
+  box-shadow: inset 0 0 0 1px var(--color-text);
+}
+
+.shapes-limit {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-left: 1px dashed var(--color-warning);
+  font-style: normal;
+  pointer-events: none;
+}
+
+.shapes-limit span {
+  position: absolute;
+  top: 0;
+  left: 6px;
+  color: var(--color-text);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+}
+
+.shapes-axis {
+  min-width: 480px;
+  display: flex;
+  justify-content: space-between;
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+}
+
+@media (max-width: 760px) {
+  .check-tab,
+  .shapes-tab {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .shapes-tab {
+    overflow-x: auto;
+  }
+}
+
+@media (max-width: 640px), (pointer: coarse) {
+  .curve-grip {
+    x: -20px;
+    width: 40px;
+  }
+}

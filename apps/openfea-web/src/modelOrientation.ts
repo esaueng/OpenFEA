@@ -22,17 +22,6 @@ export function getModelOrientation(displayModel: DisplayModel): ModelOrientatio
   };
 }
 
-export function rotateDisplayModel(displayModel: DisplayModel, axis: RotationAxis, degrees = 90): DisplayModel {
-  const orientation = getModelOrientation(displayModel);
-  return {
-    ...displayModel,
-    orientation: {
-      ...orientation,
-      [axis]: normalizeDegrees(orientation[axis] + degrees)
-    }
-  };
-}
-
 export function resetDisplayModelOrientation(displayModel: DisplayModel): DisplayModel {
   return {
     ...displayModel,
@@ -97,7 +86,7 @@ function snapAxisComponent(value: number): number {
 
 export function formatModelOrientation(displayModel: DisplayModel): string {
   const orientation = getModelOrientation(displayModel);
-  return `X ${orientation.x} deg / Y ${orientation.y} deg / Z ${orientation.z} deg`;
+  return `X ${orientation.x}°, Y ${orientation.y}°, Z ${orientation.z}°`;
 }
 
 export function isUploadedDisplayModel(displayModel: DisplayModel): boolean {

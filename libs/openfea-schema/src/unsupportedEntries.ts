@@ -1,8 +1,29 @@
 import { z } from "zod";
 import { UNSUPPORTED_TYPE } from "./analysisTypes";
+import type { Constraint, Project, Study } from "./index";
 import { boundedLocalInput } from "./localPayloadValidation";
 
 const MAX_TYPE_LENGTH = 128;
+
+/**
+ * What an elastic support that waits for a stiffness is called in storage.
+ * Versions that demand both stiffnesses would refuse the whole project. A type
+ * they do not know they carry along, and only refuse to run its study.
+ */
+const UNFINISHED_ELASTIC_SUPPORT = "elastic_support_without_stiffness";
+
+/** The project as it is stored. Reading it gives the same project back. */
+export function projectForStorage(project: Project): Project {
+  const unfinished = ({ type, parameters }: Constraint) => type === "elastic_support" && (parameters.normalStiffness === undefined || parameters.tangentialStiffness === undefined);
+  if (!project.studies.some((study) => study.constraints.some(unfinished))) return project;
+  return {
+    ...project,
+    studies: project.studies.map((study) => ({
+      ...study,
+      constraints: study.constraints.map((support) => (unfinished(support) ? { ...support, type: UNFINISHED_ELASTIC_SUPPORT } : support))
+    }) as Study)
+  };
+}
 
 /**
  * Forward compatibility for one tagged entry (a study, support or load). An
@@ -23,7 +44,8 @@ export function carryUnsupportedEntry(
 ): (value: unknown) => unknown {
   return (value) => {
     if (!isRecord(value)) return value;
-    const entry = restoredEntry(value);
+    const restored = restoredEntry(value);
+    const entry = restored.type === UNFINISHED_ELASTIC_SUPPORT ? { ...restored, type: "elastic_support" } : restored;
     const type = entry.type;
     if (typeof type !== "string" || !type || type.length > MAX_TYPE_LENGTH || knownTypes.includes(type)) return entry;
     const kept: Array<[string, unknown]> = [];

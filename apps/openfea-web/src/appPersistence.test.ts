@@ -58,7 +58,6 @@ const baseUi = {
   selectedFaceId: null,
   selectedLoadPoint: null,
   selectedPayloadObject: null,
-  viewMode: "model",
   themeMode: "dark",
   resultMode: "stress",
   showDeformed: false,
@@ -67,9 +66,6 @@ const baseUi = {
   resultFrameIndex: 0,
   resultPlaybackFps: 12,
   resultPlaybackReverseLoop: false,
-  draftLoadType: "force",
-  draftLoadValue: 500,
-  draftLoadDirection: "-Z",
   sampleModel: "bracket",
   sampleAnalysisType: "static_stress",
   activeRunId: "",
@@ -265,7 +261,7 @@ describe("app persistence", () => {
     expect(restored?.summary.resultTier).toBeUndefined();
     expect(restored?.summary.diagnostics?.some((item) => item.id === "imported-result-provenance-unverified")).toBeFalsy();
     expect(imported?.summary.resultTier).toBeUndefined();
-    expect(imported?.summary.diagnostics?.some((item) => /Imported result provenance is unverified/.test(item.message))).toBe(true);
+    expect(imported?.summary.diagnostics?.some((item) => /came with a project file/.test(item.message))).toBe(true);
   });
 
   test("a project file cannot vouch for its own results, but what it says stays readable", async () => {
@@ -404,6 +400,17 @@ describe("app persistence", () => {
     expect(parseResultBundle({ summary, fields, surfaceMesh: { ...unmapped, volumeNodeCount: 2 } })?.surfaceMesh).toBeUndefined();
   });
 
+  test("keeps how far the surface is from a sharp corner, and drops what does not fit the surface", async () => {
+    const { parseResultBundle } = await import("./appPersistence");
+    const surfaceMesh = { id: "surface-1", nodes: [[0, 0, 0], [1, 0, 0], [0, 1, 0]], triangles: [[0, 1, 2]] };
+    const read = (distancesMm?: unknown) => parseResultBundle({ summary, fields, surfaceMesh: { ...surfaceMesh, distancesMm } })?.surfaceMesh;
+    expect(read({ corner: [0, 1.5, 4], held_edge: [0, 1] })?.distancesMm).toEqual({ corner: [0, 1.5, 4] });
+    for (const unreadable of [undefined, "far", { corner: [0, -1, 4] }, { corner: [0, null, 4] }]) {
+      expect(read(unreadable)?.nodes).toHaveLength(3);
+      expect(read(unreadable)).not.toHaveProperty("distancesMm");
+    }
+  });
+
   test("retains a surface that repeats volume nodes on a material interface", async () => {
     const { parseResultBundle } = await import("./appPersistence");
     // Two triangles of different materials share edge 1-2 but not its surface nodes.
@@ -426,15 +433,11 @@ describe("app persistence", () => {
         selectedFaceId: "face-1",
         selectedLoadPoint: [0.1, 0.2, 0.3],
         selectedPayloadObject: { id: "payload-1", label: "Payload part", center: [0.1, 0.2, 0.3] },
-        viewMode: "results",
         themeMode: "dark",
         resultMode: "stress",
         showDeformed: true,
         showDimensions: true,
         stressExaggeration: 2.5,
-        draftLoadType: "force",
-        draftLoadValue: 750,
-        draftLoadDirection: "-Z",
         sampleModel: "bracket",
         sampleAnalysisType: "static_stress",
         activeRunId: "run-1",
@@ -495,15 +498,11 @@ describe("app persistence", () => {
         selectedFaceId: null,
         selectedLoadPoint: null,
         selectedPayloadObject: null,
-        viewMode: "model",
         themeMode: "light",
         resultMode: "displacement",
         showDeformed: false,
         showDimensions: false,
         stressExaggeration: 1,
-        draftLoadType: "pressure",
-        draftLoadValue: 12,
-        draftLoadDirection: "Opposite normal",
         sampleModel: "plate",
         sampleAnalysisType: "dynamic_structural",
         activeRunId: "",
@@ -522,11 +521,9 @@ describe("app persistence", () => {
     expect(parseAutosavedWorkspacePayload(JSON.stringify({ ...snapshot, ui: { ...snapshot.ui, sampleAnalysisType: "steady_state_thermal" } }))?.ui.sampleAnalysisType).toBe("steady_state_thermal");
     expect(parseAutosavedWorkspacePayload(JSON.stringify(snapshot))?.ui.selectedLoadPoint).toBeNull();
     expect(parseAutosavedWorkspacePayload(JSON.stringify(snapshot))?.ui.selectedPayloadObject).toBeNull();
-    expect(parseAutosavedWorkspacePayload(JSON.stringify(snapshot))?.ui.draftLoadDirection).toBe("Opposite normal");
-    const withDirection = (draftLoadDirection: unknown) => parseAutosavedWorkspacePayload(JSON.stringify({ ...snapshot, ui: { ...snapshot.ui, draftLoadDirection } }))?.ui.draftLoadDirection;
-    expect(withDirection([1, 0, -1])).toEqual([1, 0, -1]);
-    // A component that was still empty is saved as null.
-    expect(withDirection([1, Number.NaN, -1])).toBe("-Z");
+    // An earlier version kept the settings of its add form here. A project that has them opens as before.
+    const earlier = { ...snapshot, ui: { ...snapshot.ui, draftLoadType: "pressure", draftLoadValue: 12, draftLoadDirection: [1, 0, -1] } };
+    expect(parseAutosavedWorkspacePayload(JSON.stringify(earlier))?.ui).toEqual(parseAutosavedWorkspacePayload(JSON.stringify(snapshot))?.ui);
     expect(parseAutosavedWorkspacePayload("{bad json")).toBeNull();
     expect(parseAutosavedWorkspacePayload(JSON.stringify({ ...snapshot, version: 99 }))).toBeNull();
   });
@@ -536,13 +533,14 @@ describe("app persistence", () => {
     const legacy = parseAutosavedWorkspacePayload(JSON.stringify(snapshot));
     const principal = parseAutosavedWorkspacePayload(JSON.stringify({
       ...snapshot,
-      ui: { ...snapshot.ui, stressComponent: "principal_min", projectionMode: "orthographic" }
+      ui: { ...snapshot.ui, stressComponent: "principal_min", projectionMode: "orthographic", scaleToLimit: true }
     }));
 
     expect(legacy?.ui.stressComponent).toBe("von_mises");
     expect(legacy?.ui.projectionMode).toBe("perspective");
     expect(principal?.ui.stressComponent).toBe("principal_min");
     expect(principal?.ui.projectionMode).toBe("orthographic");
+    expect([legacy?.ui.scaleToLimit, principal?.ui.scaleToLimit]).toEqual([false, true]);
   });
 
   test("defaults legacy color scales and restores finite per-field settings", () => {
@@ -629,15 +627,11 @@ describe("app persistence", () => {
         selectedFaceId: null,
         selectedLoadPoint: null,
         selectedPayloadObject: null,
-        viewMode: "model",
         themeMode: "dark",
         resultMode: "stress",
         showDeformed: false,
         showDimensions: false,
         stressExaggeration: 1,
-        draftLoadType: "force",
-        draftLoadValue: 500,
-        draftLoadDirection: "-Z",
         sampleModel: "cantilever",
         sampleAnalysisType: "dynamic_structural",
         activeRunId: "run-stale",
@@ -676,15 +670,11 @@ describe("app persistence", () => {
         selectedFaceId: "face-top",
         selectedLoadPoint: [0.1, 0.2, 0.3],
         selectedPayloadObject: { id: "part-8", label: "Part 8", center: [0.1, 0.2, 0.3], volumeM3: 0.0000682, volumeSource: "step", volumeStatus: "available" },
-        viewMode: "model",
         themeMode: "dark",
         resultMode: "stress",
         showDeformed: false,
         showDimensions: false,
         stressExaggeration: 1,
-        draftLoadType: "gravity",
-        draftLoadValue: 0.159,
-        draftLoadDirection: "-Z",
         sampleModel: "bracket",
         sampleAnalysisType: "static_stress",
         activeRunId: "run-1",
@@ -767,7 +757,6 @@ describe("app persistence", () => {
       ui: {
         ...baseUi,
         activeStep: "results",
-        viewMode: "results",
         resultMode: "stress",
         stressExaggeration: 1,
         status: "Results ready",
@@ -914,18 +903,12 @@ describe("thermal workspace restore", () => {
   };
   const thermalFields = [{ id: "t", runId: "run-1", type: "temperature" as const, location: "node" as const, values: [20, 80], min: 20, max: 80, units: "°C" }];
 
-  test("keeps the draft heat load and the heat-flux view across a reload", () => {
-    // Regression: both values were missing from the restore lists, so a reload
-    // silently went back to a 500 N force and the stress view.
-    for (const [draftLoadType, resultMode] of [["heat_flux", "heat_flux"], ["heat_generation", "temperature"]] as const) {
-      const payload = JSON.stringify(buildAutosavedWorkspace({ project, displayModel, ui: { ...baseUi, draftLoadType, resultMode } as WorkspaceUiSnapshot }));
-      expect(parseAutosavedWorkspacePayload(payload)?.ui).toMatchObject({ draftLoadType, resultMode });
+  test("keeps the heat-flux view across a reload", () => {
+    // Regression: it was missing from the restore list, so a reload silently went back to the stress view.
+    for (const resultMode of ["heat_flux", "temperature"] as const) {
+      const payload = JSON.stringify(buildAutosavedWorkspace({ project, displayModel, ui: { ...baseUi, resultMode } }));
+      expect(parseAutosavedWorkspacePayload(payload)?.ui).toMatchObject({ resultMode });
     }
-  });
-
-  test("does not restore a stand-in type as the draft load", () => {
-    const payload = JSON.stringify(buildAutosavedWorkspace({ project, displayModel, ui: { ...baseUi, draftLoadType: "unsupported" } as WorkspaceUiSnapshot }));
-    expect(parseAutosavedWorkspacePayload(payload)?.ui.draftLoadType).toBe("force");
   });
 
   test("does not invent a load case for a thermal result", () => {

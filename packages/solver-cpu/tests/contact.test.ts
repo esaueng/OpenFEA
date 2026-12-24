@@ -58,6 +58,21 @@ describe("contact that can separate", () => {
     expect(diagnostics.reactionBalance!.relativeError).toBeLessThan(1e-6);
   });
 
+  test("solves loads with factors as one load, never as a sum of results", () => {
+    // Pulling alone lifts the block off; pressed harder than it is pulled, it stays.
+    const stacked = { ...stack(), boundaryConditions: [...stack().boundaryConditions, { name: "guide", type: "fixed", nodeSet: "top.rightNodes", components: ["y", "z"] }] } as OpenFEAModelJson;
+    const load = (name: string, force: number) => ({ name, type: "surfaceForce" as const, surfaceSet: "top.right", totalForce: [force, 0, 0] as [number, number, number] });
+    const run = (model: OpenFEAModelJson, loads: Array<{ name: string; factor: number }>) => {
+      const result = solveStaticNonlinear(model, { boundaryConditions: ["clamp", "guide"], loads });
+      if (!result.ok) throw new Error(result.error.message);
+      return result.result;
+    };
+    const combined = run({ ...stacked, loads: [load("press", -10_000), load("pull", 4_000)] }, [{ name: "press", factor: 1.5 }, { name: "pull", factor: 2 }]);
+    const byHand = run({ ...stacked, loads: [load("both", -7_000)] }, [{ name: "both", factor: 1 }]);
+    const highest = Math.max(...byHand.displacement.map(Math.abs));
+    combined.displacement.forEach((value, dof) => expect(Math.abs(value - byHand.displacement[dof])).toBeLessThan(1e-6 * highest));
+  });
+
   test("closes a gap before it carries load", () => {
     const model = push(stack({ gap: 0.05 }), [-10_000, 0, 0]);
     const { result, diagnostics } = solved(model);
@@ -150,6 +165,26 @@ describe("contact that can separate", () => {
     expect(failed.ok ? "solved" : failed.error.message).toMatch(/holds? (every part|it)/);
   });
 
+  test("does not take the force on a sliver at the rim for a high pressure", () => {
+    const highest = (size: number) => {
+      const model = assembly([
+        { prefix: "base.", offset: [0, 0, 0], model: barModel({ size: [20, 12, 12], cells: [2, 6, 6] }) },
+        { prefix: "top.", offset: [20, 0, 0], model: barModel({ size: [20, size, size], cells: [2, 3, 3] }) }
+      ]);
+      const { result, diagnostics } = solved(push({
+        ...model,
+        boundaryConditions: [{ name: "clamp", type: "fixed", nodeSet: "base.leftNodes", components: ["x", "y", "z"] }],
+        meshConnections: [{ type: "contact", source: "top.left", target: "base.right", separation: true }]
+      }, [-10_000, 0, 0]));
+      const { maximumPressure, force } = diagnostics.nonlinear.contact!.pairs[0];
+      expect(force[0]).toBeCloseTo(-10_000, 0);
+      expect(Math.max(...result.contactPressure!)).toBeCloseTo(maximumPressure, 6);
+      return maximumPressure;
+    };
+    // The rim of the smaller block ends right behind a row of nodes of the larger one.
+    expect(highest(10.06) / highest(10)).toBeLessThan(1.5);
+  });
+
   test("matches Hertz pressure under a crowned punch", () => {
     // Plane strain, half of the width by symmetry at y = 0.
     const [radius, force, poissonRatio] = [100, 400, 0.3];
@@ -240,6 +275,10 @@ describe("contact that can separate", () => {
     const [pair] = held.diagnostics.nonlinear.contact!.pairs;
     expect(Math.abs(pair.force[2])).toBeCloseTo(3_000, 0);
     expect(pair.slidingFraction).toBeLessThan(1);
+    // The pressure carries what pushes and friction what goes sideways.
+    [10_000, 0, 0].forEach((expected, axis) => expect(Math.abs(pair.normalForce[axis])).toBeCloseTo(expected, 0));
+    [0, 0, 3_000].forEach((expected, axis) => expect(Math.abs(pair.frictionForce![axis])).toBeCloseTo(expected, 0));
+    pair.force.forEach((total, axis) => expect(pair.normalForce[axis] + pair.frictionForce![axis]).toBeCloseTo(total, 6));
     expect(solve(loaded(4_400))).toMatchObject({ ok: false, error: { code: "unconstrained" } });
     expect(solve({ ...loaded(3_000), meshConnections: [{ type: "contact", source: "top.left", target: "base.right", separation: true }] }))
       .toMatchObject({ ok: false, error: { code: "unconstrained" } });

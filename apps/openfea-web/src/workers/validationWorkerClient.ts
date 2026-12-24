@@ -13,7 +13,7 @@ export function cancelValidationBenchmark(): void {
   activeWorker = null;
   const reject = activeReject;
   activeReject = null;
-  reject?.(new Error("Validation benchmark cancelled."));
+  reject?.(new Error("The check was stopped."));
 }
 
 export function runValidationBenchmarkInWorker(id: ValidationBenchmarkId): Promise<ValidationBenchmarkResult> {
@@ -38,7 +38,7 @@ export function runValidationBenchmarkInWorker(id: ValidationBenchmarkId): Promi
         activeReject = null;
       }
       worker.terminate();
-      reject(new Error(event.message || "Validation worker failed."));
+      reject(new Error(event.message || "The check could not run."));
     };
     worker.postMessage({ id });
   });

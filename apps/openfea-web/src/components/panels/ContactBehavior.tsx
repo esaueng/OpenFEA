@@ -1,6 +1,6 @@
 import "../../styles/solver-settings.css";
 import type { MeshConnection, Study } from "@openfea/schema";
-import { SettingHelpTrigger, selectionLabelForPanel } from "./PanelChrome";
+import { PanelWarning, SettingHelpTrigger, selectionLabelForPanel } from "./PanelChrome";
 import { SettingNumberField } from "./solver/SettingNumberField";
 
 /** Whether one contact may open, and how it slides once it can. */
@@ -24,7 +24,7 @@ export function ContactBehavior({ study, contact, onChange }: { study: Study; co
         </label>
         <SettingHelpTrigger helpId="contactOpening" />
       </div>
-      {!followed && <p className="panel-warning">Only a static study can follow a contact that opens. Turn this off to run.</p>}
+      {!followed && <PanelWarning>Only a static stress study can follow a contact that opens. Turn this off to run.</PanelWarning>}
       {followed && contact.separation && (
         <SettingNumberField
           label="Friction coefficient"

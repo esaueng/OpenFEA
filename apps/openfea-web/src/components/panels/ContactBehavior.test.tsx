@@ -51,6 +51,6 @@ describe("how a contact behaves", () => {
     const { open, friction } = show({ separation: true, frictionCoefficient: 0.2 }, "modal_analysis");
     expect(open!.checked).toBe(true);
     expect(friction).toBeNull();
-    expect(screen.getByText(/Only a static study can follow a contact that opens/)).toBeTruthy();
+    expect(screen.getByText(/Only a static stress study can follow a contact that opens/)).toBeTruthy();
   });
 });

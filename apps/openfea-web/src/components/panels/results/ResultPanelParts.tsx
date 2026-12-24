@@ -1,90 +1,75 @@
-import { createPortal } from "react-dom";
-import { AlertTriangle, ShieldCheck, ShieldQuestion } from "lucide-react";
 import type { ReactNode } from "react";
-import type { ResultSummary } from "@openfea/schema";
-import { resultTierChip } from "../../../resultProvenance";
-import type { ConditionalAssessment } from "../../../resultQuality";
-import { formatResultProvenanceLabel } from "../../../unitDisplay";
+import { createPortal } from "react-dom";
+import type { DisplayModel, MeshSummary, ResultSummary, Study } from "@openfea/schema";
+import { resultTierChip, solverMethodLabel } from "../../../resultProvenance";
+import type { SettingHelpId } from "../../../settingHelp";
+import { formatMeshSourceLabel, formatResultProvenanceLabel, solverMethodForResult } from "../../../unitDisplay";
+import { Collapsible, Info, PanelWarning, SectionTitle } from "../PanelChrome";
+import type { RightPanelProps } from "../RightPanelProps";
+import { ResultExportMenu, type ResultExportMenuSource } from "./ResultExportMenu";
+import "../../../styles/result-panel.css";
 
-export const REPORT_CAPTURE_BUSY_TITLE = "Preparing report figures; the view switches briefly.";
+type ResultActionsProps = ResultExportMenuSource & Pick<RightPanelProps, "footerSlot" | "reportError" | "pngExportError" | "htmlExportError" | "dataExportError">;
 
-export function PartialConvergenceWarnings({ summary }: { summary: ResultSummary }) {
-  return summary.diagnostics?.filter((diagnostic) => diagnostic.id === "partial-convergence").map((diagnostic) => (
-    <p key={diagnostic.message} className="panel-warning" role="status"><AlertTriangle size={16} />{diagnostic.message}</p>
-  ));
-}
-
-/**
- * On screen, Results puts its report and export actions in the panel footer, where the
- * other steps keep Continue; in server-rendered markup (and before the footer mounts)
- * they stay inline at the end of the panel, so nothing is ever lost.
- */
-export function ResultActionsSlot({ slot, children }: { slot?: HTMLElement | null; children: ReactNode }) {
-  return slot ? createPortal(<div className="result-actions-footer">{children}</div>, slot) : <>{children}</>;
-}
-
-const ASSESSMENT_ICON: Record<ConditionalAssessment["status"], typeof ShieldCheck> = {
-  pass: ShieldCheck,
-  conditional: ShieldQuestion,
-  warning: AlertTriangle,
-  fail: AlertTriangle,
-  unknown: AlertTriangle
-};
-
-/** The verdict in one box: icon, statement and what it rests on. */
-export function AssessmentCard({ assessment }: { assessment: ConditionalAssessment }) {
-  const Icon = ASSESSMENT_ICON[assessment.status];
-  return (
-    <div className={`failure-assessment ${assessment.status}`}>
-      <span className="assessment-icon"><Icon size={26} strokeWidth={1.8} aria-hidden="true" /></span>
-      <span>
-        <strong>{assessment.title}</strong>
-        <small>{assessment.message}</small>
-      </span>
-    </div>
+/** The downloads, in the panel's footer once it is mounted. */
+export function ResultActions({ footerSlot, scope = "state", reportError, pngExportError, htmlExportError, dataExportError, ...source }: ResultActionsProps & { scope?: "state" | "mode" }) {
+  const actions = (
+    <>
+      <ResultExportMenu {...source} scope={scope} />
+      {[reportError, pngExportError, htmlExportError, dataExportError].filter(Boolean).map((error) => (
+        <PanelWarning key={error} ref={bringIntoView} role="alert">{error}</PanelWarning>
+      ))}
+    </>
   );
+  return footerSlot ? createPortal(<div className="result-actions-footer">{actions}</div>, footerSlot) : actions;
 }
 
-/**
- * The verdict, tier and headline numbers. When the study changed after the run, a
- * green "Unlikely to yield" card used to stay exactly as confident as a current one
- * (only the banner and legend said otherwise); it now reads as outdated in place.
- */
-export function ResultAnswer({ outdated, children }: { outdated: boolean; children: ReactNode }) {
+/** A message can come below what a low sheet shows. */
+const bringIntoView = (message: Element | null) => message?.scrollIntoView?.({ block: "nearest" });
+
+/** Stands beside the title only where the numbers are not simply those of the study as it is. The checks of the result say what that means. */
+export function ResultSource({ summary, isOutdated }: { summary: ResultSummary; isOutdated: boolean }) {
+  const { tone, label, description } = resultTierChip(summary.provenance);
+  if (tone !== "computed") return <span className={`result-source ${tone}`} title={description}>{label}</span>;
+  return isOutdated ? <span className="result-source" title="The study was changed after this run.">Outdated</span> : null;
+}
+
+/** One part of a result panel, with a line above it. */
+export function ResultPart({ title, helpId, outdated = false, children }: { title: string; helpId?: SettingHelpId; outdated?: boolean; children: ReactNode }) {
   return (
-    <div className={outdated ? "result-answer outdated" : "result-answer"}>
-      {outdated && (
-        <p className="result-outdated-label">
-          <AlertTriangle size={14} aria-hidden="true" />
-          <strong>Outdated</strong>
-          <span>The study changed after this run. Re-run to update these values.</span>
-        </p>
-      )}
+    <section className={outdated ? "result-part outdated" : "result-part"} aria-label={title}>
+      <SectionTitle helpId={helpId}>{title}</SectionTitle>
       {children}
-    </div>
+    </section>
   );
 }
 
-/**
- * The visible provenance tier, beside the verdict and headline it qualifies. A
- * preview or estimate used to share the computed result's verdict card with only
- * a muted source line below it to tell them apart.
- */
-export function ResultTierBadge({ summary }: { summary: ResultSummary }) {
-  const chip = resultTierChip(summary.provenance);
+/** How the figures were made. `children` are what one analysis has besides. */
+export function RunDetails({ summary, study, displayModel, solverMeshSummary, children }: { summary: ResultSummary; study: Study; displayModel: DisplayModel; solverMeshSummary?: MeshSummary; children?: ReactNode }) {
+  const mesh = solverMeshSummary ?? study.meshSettings.summary;
+  const method = solverMethodLabel(solverMethodForResult(summary, study));
   return (
-    <p className="result-tier">
-      <span className={`result-tier-chip ${chip.tone}`}>{chip.label}</span>
-      {chip.tone !== "computed" && <span className="result-tier-note">{chip.description}</span>}
-    </p>
+    <Collapsible title="Run details" subtitle={method}>
+      <Info label="Result source" value={resultSourceLabel(summary)} />
+      <Info label="Mesh source" value={formatMeshSourceLabel(summary.provenance?.meshSource, displayModel)} />
+      {mesh && <Info label="Nodes" value={meshCount(mesh.nodes, mesh)} />}
+      {mesh && <Info label="Elements" value={meshCount(mesh.elements, mesh)} />}
+      <Info label="Solver method" value={method} />
+      {children}
+    </Collapsible>
   );
 }
 
-export function resultSourceLabelForPanel(resultSummary: ResultSummary): string {
+/** Before a mesh is made its preset only plans the counts. */
+function meshCount(count: number, { source }: MeshSummary): string {
+  return `${count.toLocaleString()}${source === "core_solver" ? "" : " (est.)"}`;
+}
+
+function resultSourceLabel(resultSummary: ResultSummary): string {
   const label = formatResultProvenanceLabel(resultSummary.provenance);
   // Thermal provenance reads "OpenFEA Core Local" without the suffix; both are the
   // in-browser solver and read the same way the Run panel names it.
-  return label === "OpenFEA Core Local (in-browser)" || label === "OpenFEA Core Local" ? "Local (in-browser)" : label;
+  return label === "OpenFEA Core Local (in-browser)" || label === "OpenFEA Core Local" ? "Solved in this browser" : label;
 }
 
 export function rangeProgressPercent(value: number, min: number, max: number) {

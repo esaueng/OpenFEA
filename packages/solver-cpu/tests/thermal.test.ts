@@ -235,7 +235,7 @@ describe("steady-state thermal", () => {
   test("honors a lower maxDofs request but cannot raise the thermal ceiling", () => {
     const lowered = solveSteadyStateThermal(singleTetThermalModel(), { maxDofs: 3 });
     expect(lowered.ok).toBe(false);
-    if (!lowered.ok) expect(lowered.error.message).toBe("The thermal model has 4 nodes, more than the 3 allowed here. Use a coarser mesh.");
+    if (!lowered.ok) expect(lowered.error.message).toBe("The mesh has 4 nodes, more than the 3 that can be solved here. Use a coarser mesh.");
 
     // One node past the ceiling; only the DOF count matters because the cap is checked before assembly.
     const oversized = singleTetThermalModel();
@@ -244,7 +244,7 @@ describe("steady-state thermal", () => {
     expect(raised.ok).toBe(false);
     if (!raised.ok) {
       expect(raised.error.code).toBe("max-dofs-exceeded");
-      expect(raised.error.message).toBe("The thermal model has 166,667 nodes, more than the 166,666 allowed here. Use a coarser mesh.");
+      expect(raised.error.message).toBe("The mesh has 166,667 nodes, more than the 166,666 that can be solved here. Use a coarser mesh.");
     }
   });
 });
@@ -270,6 +270,7 @@ describe("convection", () => {
     expect(Math.abs(solved.result.temperature[target] - 18.3)).toBeLessThan(0.1);
     expect(solved.diagnostics.energyBalanceRelativeError).toBeLessThan(1e-9);
     expect(solved.diagnostics.convectionHeatW).toBeLessThan(0);
+    expect(solved.diagnostics.convectionExchange!.share).toBeGreaterThan(0.99);
   });
 
   test.each(["Tet4", "Tet10"] as const)("holds a %s wall between two fluids without a prescribed temperature", (order) => {
@@ -288,6 +289,11 @@ describe("convection", () => {
       expect(solved.result.temperature[node]).toBeCloseTo(80 - flux / 100 - (flux * 0.6 * u) / 52, 8);
       expect(solved.result.heatFluxMagnitude[node]).toBeCloseTo(flux, 6);
     });
+    // One fluid gives what the other takes, so the net is zero although all heat passes through them.
+    const { gainedW, lostW, share } = solved.diagnostics.convectionExchange!;
+    expect(gainedW).toBeCloseTo(flux * 0.05, 8);
+    expect(lostW).toBeCloseTo(flux * 0.05, 8);
+    expect(share).toBeCloseTo(1, 8);
     expect(solved.diagnostics.energyBalanceRelativeError).toBeLessThan(1e-9);
   });
 });

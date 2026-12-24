@@ -9,9 +9,9 @@ import { QuantityField } from "./QuantityField";
 
 afterEach(cleanup);
 
-function Field({ kind, initial, unitSystem = "SI", error, onStored }: { kind: UnitKind; initial: number; unitSystem?: UnitSystem; error?: string; onStored?: (value: number) => void }) {
+function Field({ kind, initial, unitSystem = "SI", onStored }: { kind: UnitKind; initial: number; unitSystem?: UnitSystem; onStored?: (value: number) => void }) {
   const [value, setValue] = useState(initial);
-  return <QuantityField label="Size" kind={kind} value={value} unitSystem={unitSystem} error={error} onChange={(next) => { setValue(next); onStored?.(next); }} />;
+  return <QuantityField label="Size" kind={kind} value={value} unitSystem={unitSystem} onChange={(next) => { setValue(next); onStored?.(next); }} />;
 }
 
 const input = () => screen.getByRole<HTMLInputElement>("textbox", { name: "Size" });
@@ -43,7 +43,7 @@ describe("QuantityField", () => {
 
   test("a unit of another dimension is an error in words, and no value goes out", () => {
     const onStored = vi.fn();
-    render(<Field kind="length" initial={3} onStored={onStored} error="Enter a size." />);
+    render(<Field kind="length" initial={3} onStored={onStored} />);
     type("5 kN");
     expect(onStored).toHaveBeenLastCalledWith(Number.NaN);
     expect(screen.getByRole("alert").textContent).toBe("kN measures force, which does not fit here. Use mm or in.");
@@ -67,11 +67,11 @@ describe("QuantityField", () => {
     expect(input().value).toBe("50.8");
   });
 
-  test("an empty field gives the form's own error, described to assistive technology", () => {
-    render(<Field kind="length" initial={3} error="Enter a size." />);
+  test("the reason is described to assistive technology, and an empty field gives none", () => {
+    render(<Field kind="length" initial={3} />);
+    type("5 kN");
+    expect(input().getAttribute("aria-describedby")?.split(" ")).toContain(screen.getByRole("alert").id);
     type("");
-    const alert = screen.getByRole("alert");
-    expect(alert.textContent).toBe("Enter a size.");
-    expect(input().getAttribute("aria-describedby")?.split(" ")).toContain(alert.id);
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });

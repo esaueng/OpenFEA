@@ -33,7 +33,7 @@ export type StepStructuralBodyPlan = {
 export function stepFuseBodyGroups(study: Study, registry: StepFaceRegistry): StepBodyShape[][] {
   return stepFuseMeshIndexGroups(study, registry).map((meshIndices) => meshIndices.map((meshIndex) => {
     const shape = stepBodyShapeForMesh(registry, meshIndex);
-    if (!shape) throw new Error(`Could not measure STEP body ${meshIndex + 1} for its Boolean fuse.`);
+    if (!shape) throw new Error(`Body ${meshIndex + 1} could not be measured, so it cannot be fused.`);
     return shape;
   }));
 }
@@ -51,7 +51,7 @@ export function stepMaterialBodyIdentities(study: Study, registry: StepFaceRegis
       return JSON.stringify([assignment?.materialId, assignment?.parameters ?? {}]);
     }));
     if (materialKeys.size > 1) {
-      throw new Error(`Boolean fuse joins ${bodyIds.map(bodyLabelForId).join(", ")} into one solid, so they cannot keep different materials. Give them the same material or use a tie instead of the fuse.`);
+      throw new Error(`${bodyIds.map(bodyLabelForId).join(", ")} are fused into one solid, so they cannot have different materials. Give them the same material, or use a tie instead.`);
     }
   }
   return registry.meshes.flatMap((_mesh, meshIndex) => {
@@ -90,10 +90,10 @@ function stepFuseMeshIndexGroups(study: Study, registry: StepFaceRegistry): numb
     const source = meshIndexForSelection(study, registry, connection.source);
     const target = meshIndexForSelection(study, registry, connection.target);
     if (source === null || target === null) {
-      throw new Error(`Boolean fuse ${connection.source} -> ${connection.target} must reference faces on identifiable STEP solid bodies.`);
+      throw new Error("Two faces are fused, but the body of one is not known. Pick the faces of this connection again.");
     }
     if (source === target) {
-      throw new Error(`Boolean fuse ${connection.source} -> ${connection.target} selects the same STEP solid body on both sides.`);
+      throw new Error("Two faces of the same body are fused. Pick faces of two bodies for this connection.");
     }
     parent.set(source, find(source));
     parent.set(target, find(target));
@@ -134,10 +134,8 @@ export function planStepStructuralBodies(study: Study, registry: StepFaceRegistr
   if (payloadLoads.length === 0) return null;
 
   const structuralMeshIndices = new Set<number>();
-  const structuralSelectionRefs = [
-    ...study.constraints.map((constraint) => constraint.selectionRef),
-    ...study.loads.filter((load) => load.type !== "gravity").map((load) => load.selectionRef)
-  ];
+  const structuralSelectionRefs = [...study.constraints, ...study.loads.filter((load) => load.type !== "gravity")]
+    .flatMap(({ selectionRef, selectionRefs = [] }) => [selectionRef, ...selectionRefs]);
   for (const selectionRef of structuralSelectionRefs) {
     const selection = study.namedSelections.find((candidate) => candidate.id === selectionRef);
     for (const ref of selection?.geometryRefs ?? []) {
@@ -200,7 +198,7 @@ export function stepPayloadContacts(study: Study, plan: StepStructuralBodyPlan):
 
 export function stepStructuralBodyWarning(plan: StepStructuralBodyPlan): string {
   const count = plan.excludedBodyCount;
-  return `Meshed the supported structural STEP body only; ${count.toLocaleString()} disconnected ${count === 1 ? "body was" : "bodies were"} treated as carried payload/visual geometry. Add a payload mass for every excluded body whose weight should be included.`;
+  return `Only the body that is held was meshed. ${count.toLocaleString()} other ${count === 1 ? "body is" : "bodies are"} only shown. Add a payload mass for each one whose weight counts.`;
 }
 
 function meshIndexForSelection(study: Study, registry: StepFaceRegistry, selectionRef: string): number | null {

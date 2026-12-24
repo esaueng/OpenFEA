@@ -61,7 +61,7 @@ describe("portable dynamic result cases", () => {
   });
 
   test("rejects missing run ownership and a mismatched stored case", async () => {
-    await expect(portableResultBundle({ ...bundle(), completedRunId: undefined }, vi.fn())).rejects.toThrow("result run is missing");
+    await expect(portableResultBundle({ ...bundle(), completedRunId: undefined }, vi.fn())).rejects.toThrow("its results are missing");
     await expect(portableResultBundle(bundle(), async () => variant("wrong", 10))).rejects.toThrow("different case");
   });
 

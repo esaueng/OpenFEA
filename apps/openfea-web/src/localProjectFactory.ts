@@ -185,8 +185,7 @@ export function openLocalProjectPayload(payload: unknown): SampleProjectResponse
     ...(results ? { results } : {}),
     ...(studyResults.length ? { studyResults } : {}),
     ...(correction ? { resultsOutdatedBy: correction.resultsOutdatedBy } : {}),
-    message: `${parsed.data.name} opened from local file.${migrationNote}${correction ? ` ${correction.note}` : ""}${meshDiscarded ? ` ${IMPORTED_MESH_DISCARDED_NOTE}` : ""}`,
-    ...(meshDiscarded ? { notice: IMPORTED_MESH_DISCARDED_NOTE } : {})
+    message: `${parsed.data.name} opened from local file.${migrationNote}${correction ? ` ${correction.note}` : ""}${meshDiscarded ? ` ${IMPORTED_MESH_DISCARDED_NOTE}` : ""}`
   };
 }
 
@@ -196,13 +195,12 @@ function markRecordsFromFile(project: Project): Project {
   return {
     ...project,
     ...(project.convergenceRecords ? { convergenceRecords: project.convergenceRecords.map(marked) } : {}),
-    ...(project.runHistory ? { runHistory: project.runHistory.map(marked) } : {})
+    ...(project.runHistory ? { runHistory: project.runHistory.map(({ keptAs: _keptAs, ...record }) => marked(record)) } : {})
   };
 }
 
-/** Surfaced as a workspace notice on open (2026-09 review F13); it used to be silent. */
-export const IMPORTED_MESH_DISCARDED_NOTE =
-  "The saved mesh was not restored: meshes from files are regenerated here so results are always solved from this browser's mesher. Generate the mesh again before running.";
+const IMPORTED_MESH_DISCARDED_NOTE =
+  "The mesh is not read from the file. The next run makes a new one.";
 
 function discardImportedCoreMeshArtifacts(project: Project): Project {
   const studies = project.studies.map((study) => {
@@ -217,7 +215,7 @@ function discardImportedCoreMeshArtifacts(project: Project): Project {
 }
 
 export const RETIRED_CLOUD_BACKEND_MIGRATION_NOTE =
-  "Note: this project was saved with the retired OpenCAE Core Cloud backend; simulations now run locally in your browser.";
+  "Note: this project was saved for the old OpenCAE cloud, which is switched off. Runs are solved in your browser now.";
 
 /** True when any study in the raw (pre-parse) payload pinned the retired cloud backend. */
 function carriesRetiredCloudBackend(candidate: unknown): boolean {
@@ -263,15 +261,11 @@ export function createLocalUploadResponse(project: Project, embeddedModel: Embed
       contentType: embeddedModel.contentType
     };
   }
-  const previewMessage = displayModel.visualMesh
-    ? "Previewing the uploaded mesh in the viewport."
-    : displayModel.nativeCad
-      ? "Previewing a selectable STEP import body in the viewport."
-      : "Preview is not available for this file.";
+  const isDrawn = displayModel.visualMesh || displayModel.nativeCad;
   return {
     project: nextProject,
     displayModel,
-    message: `${embeddedModel.filename} uploaded. ${previewMessage}`
+    message: `${embeddedModel.filename} opened.${isDrawn ? "" : " It cannot be drawn here."}`
   };
 }
 

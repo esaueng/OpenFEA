@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test } from "vitest";
 import { type ResolvedResultColorScale, resolveResultColorScale, RESULT_ABOVE_RANGE_COLOR, RESULT_BELOW_RANGE_COLOR, resultScaleCssGradient } from "../../../resultColorScale";
 import { ResultColorScaleContext } from "../viewerContexts";
-import { displayedLegendTickLabels, legendDeformationLabel, legendPeakText, resultLegendBasis } from "./legendMath";
+import { displayedLegendTickLabels, legendDeformationLabel } from "./legendMath";
 import { ResultLegend } from "./ResultLegend";
 
 const stressField: ResultField = { id: "s", runId: "run", type: "stress", location: "face", values: [2, 80], min: 2, max: 80, units: "MPa" };
@@ -17,7 +17,9 @@ function markup(props: Partial<Parameters<typeof ResultLegend>[0]> = {}, scale?:
 describe("result legend", () => {
   test("paints its bar with the renderer's colour scale", () => {
     const scale = resolveResultColorScale({ type: "stress", automaticRange: { min: 2, max: 80 } });
-    expect(markup({}, scale)).toContain(`background:${resultScaleCssGradient(scale)}`);
+    expect(markup({ flat: true }, scale)).toContain(`background:${resultScaleCssGradient(scale)}`);
+    // Upright the highest value is at the top.
+    expect(markup({}, scale)).toContain(`background:${resultScaleCssGradient(scale).replace("90deg", "0deg")}`);
   });
 
   test("keys the out-of-range colours of a manual range, and only then", () => {
@@ -29,13 +31,8 @@ describe("result legend", () => {
     expect(markup()).not.toContain("Below ");
   });
 
-  test("resizes from the keyboard with instructions a screen reader can reach", () => {
-    const html = markup();
-    const describedBy = html.match(/aria-label="Resize results legend" aria-describedby="([^"]+)"/)?.[1];
-
-    expect(describedBy).toBeTruthy();
-    expect(html).toContain(`<span id="${describedBy}" class="legend-resize-help">Arrow keys resize the legend`);
-    expect(html).toContain('title="Double-click to reset legend size"');
+  test("places each value along the scale, whichever way it runs", () => {
+    for (const flat of [true, false]) expect([...markup({ flat }).matchAll(/<span style="--at:([^"]+)">/g)].map(([, at]) => at)).toEqual(["0%", "25%", "50%", "75%", "100%"]);
   });
 
   test("writes a value far below the scale short, so it does not run into the next label", () => {
@@ -48,7 +45,17 @@ describe("result legend", () => {
   test("shows a dash when no field backs it", () => {
     const html = markup({ resultFields: [] });
     expect(html).toContain('aria-label="No result range"><span>—</span>');
-    expect(html).not.toMatch(/class="legend-basis"/);
+  });
+
+  test("says of a shape that only the shape is known", () => {
+    const shape: ResultField = { ...stressField, type: "mode_shape", location: "node", values: [0, 1], min: 0, max: 1, units: "normalized" };
+    const html = markup({ resultMode: "mode_shape", shownState: { shape: "Vibration shape" }, resultFields: [{ ...shape, frequencyHz: 80 }], deformationLabel: "Drawn × 1.8" });
+    for (const words of ["Vibration shape", "share of the largest", "Drawn × 1.8", "Only the shape is known, not how far it moves."]) expect(html).toContain(words);
+    expect(markup({ flat: true, resultMode: "mode_shape", resultFields: [shape] })).toContain("Shape only, no size");
+  });
+
+  test("says at which frequency the part is drawn, also on the band above it", () => {
+    for (const flat of [false, true]) expect(markup({ flat, resultMode: "displacement", resultFields: [], shownState: { frequency: "at 373.5 Hz, where it moves most" } })).toContain("At 373.5 Hz, where it moves most");
   });
 
   test("states the safety-factor basis beside the limit mark", () => {
@@ -59,26 +66,24 @@ describe("result legend", () => {
     expect(html).toContain("Line marks SF = 1: below it the part breaks");
   });
 
-  test("shows the deformation and the outdated notice it is given", () => {
-    const html = markup({ deformationLabel: "Deformation: x200 (exaggerated)", stale: true });
-    expect(html).toContain("Deformation: x200 (exaggerated)");
-    expect(html).toContain("Outdated: the study changed since this run.");
+  test("shows the deformation it is given", () => {
+    expect(markup({ deformationLabel: "Bent shape: ×200 (exaggerated)" })).toContain("Bent shape: ×200 (exaggerated)");
+  });
+
+  test("leaves out the values at the quarters where they would run into the ends", () => {
+    const quarters = (max: number) => markup({ flat: true, resultFields: [{ ...stressField, values: [20, max], min: 20, max }] }).match(/--at:(25|75)%">\d/g)?.length ?? 0;
+    expect(quarters(80)).toBe(2);
+    expect(quarters(16079.3)).toBe(0);
   });
 });
 
 describe("legend wording", () => {
   test("names the deformation actually drawn", () => {
     expect(legendDeformationLabel({ vectorScale: 0, factor: null, capped: false }, "stress", 1)).toBeNull();
-    expect(legendDeformationLabel({ vectorScale: 0.2, factor: 200, capped: false }, "stress", 1)).toBe("Deformation: x200 (exaggerated)");
-    expect(legendDeformationLabel({ vectorScale: 0.0005, factor: 0.5, capped: false }, "stress", 1)).toBe("Deformation: x0.5 (reduced)");
-    expect(legendDeformationLabel({ vectorScale: 0.001, factor: 1, capped: false }, "stress", 1)).toBe("Deformation: true scale (1:1)");
-    expect(legendDeformationLabel({ vectorScale: 0.04, factor: null, capped: false }, "mode_shape", 1.5)).toBe("Mode shape: x1.5 emphasis (relative amplitude)");
-    expect(legendDeformationLabel({ vectorScale: 0.04, factor: null, capped: false }, "stress", 1)).toBe("Deformed shape, scale unknown");
-  });
-
-  test("calls a displacement peak nodal: it was never averaged inside elements", () => {
-    expect(legendPeakText("Peak 0.2 mm", "displacement")).toBe("Peak 0.2 mm (nodal)");
-    expect(legendPeakText("Peak 80 MPa", "stress")).toBe("Peak 80 MPa (element, unaveraged)");
-    expect(resultLegendBasis(true, { min: 0, max: 1 }, "displacement")).toBe("Nodal surface values");
+    expect(legendDeformationLabel({ vectorScale: 0.2, factor: 200, capped: false }, "stress", 1)).toBe("Bent shape: ×200 (exaggerated)");
+    expect(legendDeformationLabel({ vectorScale: 0.0005, factor: 0.5, capped: false }, "stress", 1)).toBe("Bent shape: ×0.5 (reduced)");
+    expect(legendDeformationLabel({ vectorScale: 0.001, factor: 1, capped: false }, "stress", 1)).toBe("Bent shape: true scale (1:1)");
+    expect(legendDeformationLabel({ vectorScale: 0.04, factor: null, capped: false }, "mode_shape", 1.5)).toBe("Drawn × 1.5");
+    expect(legendDeformationLabel({ vectorScale: 0.04, factor: null, capped: false }, "stress", 1)).toBe("Bent shape, scale unknown");
   });
 });

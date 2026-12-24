@@ -8,8 +8,8 @@
 //   imports), and a `faceset:v1:` fingerprint that lists each face's own
 //   fingerprint in `geometryRefs` order.
 // - The per-face selections the app creates for every face
-//   (`selection-<faceId>`) are unchanged; they remain the "Additional faces"
-//   options and the target of single-face picks.
+//   (`selection-<faceId>`) are unchanged; they are what a support or load
+//   refers to for each face that was picked by itself.
 // - A support or load reuses a named selection by naming its id as
 //   `selectionRef`. Every consumer that already unions `selectionRef` +
 //   `selectionRefs` over all `geometryRefs` (adapter, tints, report) acts on
@@ -111,7 +111,7 @@ export function namedSelectionNameError(study: Pick<Study, "namedSelections">, n
   if (!trimmed) return "Enter a name.";
   if (trimmed.length > MAX_NAMED_SELECTION_NAME_LENGTH) return `Use at most ${MAX_NAMED_SELECTION_NAME_LENGTH} characters.`;
   const clash = managedNamedSelections(study).find((selection) => selection.id !== exceptId && selection.name.toLocaleLowerCase() === trimmed.toLocaleLowerCase());
-  return clash ? `A named selection called ${clash.name} already exists.` : null;
+  return clash ? `The name ${clash.name} is taken already.` : null;
 }
 
 export type NamedSelectionEdit = { ok: true; namedSelections: NamedSelection[]; selection: NamedSelection } | { ok: false; error: string };
@@ -122,10 +122,10 @@ export function createNamedFaceSelection(study: Pick<Study, "namedSelections">, 
   if (nameError) return { ok: false, error: nameError };
   if (!faces.length) return { ok: false, error: "Select at least one face first." };
   if (faces.some((face) => face.faceId.startsWith(PICKED_PLACEHOLDER_FACE_PREFIX))) {
-    return { ok: false, error: "A face was picked before the model's faces finished loading. Pick it again, then save the selection." };
+    return { ok: false, error: "A face was picked before the faces of the part were loaded. Pick it again, then name it." };
   }
   const selectionId = id.startsWith(NAMED_SELECTION_ID_PREFIX) ? id : `${NAMED_SELECTION_ID_PREFIX}${id}`;
-  if (study.namedSelections.some((selection) => selection.id === selectionId)) return { ok: false, error: "That named selection already exists." };
+  if (study.namedSelections.some((selection) => selection.id === selectionId)) return { ok: false, error: "These faces have this name already." };
   const selection: NamedSelection = {
     id: selectionId,
     name: normalizedName(name),
@@ -139,7 +139,7 @@ export function createNamedFaceSelection(study: Pick<Study, "namedSelections">, 
 /** Rename a managed named selection; references keep working because they use its id. */
 export function renameNamedSelection(study: Pick<Study, "namedSelections">, selectionId: string, name: string): NamedSelectionEdit {
   const selection = managedNamedSelections(study).find((candidate) => candidate.id === selectionId);
-  if (!selection) return { ok: false, error: "That named selection no longer exists." };
+  if (!selection) return { ok: false, error: "This name does not exist any more." };
   const nameError = namedSelectionNameError(study, name, selectionId);
   if (nameError) return { ok: false, error: nameError };
   const renamed = { ...selection, name: normalizedName(name) };
@@ -170,7 +170,7 @@ export function namedSelectionUsage(study: Study, selectionId: string): string[]
 /** Delete a managed named selection only when nothing references it. */
 export function deleteNamedSelection(study: Study, selectionId: string): { ok: true; namedSelections: NamedSelection[] } | { ok: false; error: string } {
   const selection = managedNamedSelections(study).find((candidate) => candidate.id === selectionId);
-  if (!selection) return { ok: false, error: "That named selection no longer exists." };
+  if (!selection) return { ok: false, error: "This name does not exist any more." };
   const usage = namedSelectionUsage(study, selectionId);
   if (usage.length) return { ok: false, error: `${selection.name} is used by ${usage.join(", ")}. Remove or move those first.` };
   return { ok: true, namedSelections: study.namedSelections.filter((candidate) => candidate.id !== selectionId) };

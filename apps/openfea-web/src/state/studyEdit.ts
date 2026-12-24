@@ -1,4 +1,5 @@
-import type { DisplayFace, NamedSelection, Study } from "@openfea/schema";
+import type { Constraint, DisplayFace, Load, NamedSelection, Study } from "@openfea/schema";
+import { LOAD_DEFINITIONS } from "@openfea/study-core";
 import { faceSelectionForFace } from "../namedSelections";
 
 /** A changed study and the sentence that tells the user what changed. */
@@ -7,11 +8,14 @@ export interface StudyEdit {
   message: string;
 }
 
+/** A changed study, why it cannot be changed, or null when nothing changes. */
+export type Edit = StudyEdit | { rejected: string } | null;
+
 export function patchedStudy(study: Study, patch: Partial<Study>): Study {
   return { ...study, ...patch } as Study;
 }
 
-export function namedSelectionForFace(study: Study, face: DisplayFace): NamedSelection {
+function namedSelectionForFace(study: Study, face: DisplayFace): NamedSelection {
   const bodyId = study.geometryScope[0]?.bodyId ?? "body-uploaded";
   return {
     id: `selection-${face.id}`,
@@ -28,6 +32,13 @@ export function selectionPatchForFace(study: Study, face: DisplayFace): { select
   if (existing) return { selection: existing, namedSelections: study.namedSelections };
   const selection = namedSelectionForFace(study, face);
   return { selection, namedSelections: [...study.namedSelections, selection] };
+}
+
+/** What to say of the faces an entry keeps when its first one is replaced. Null when it goes as a whole, as from one hole to another. */
+export function facesThatStay({ type, selectionRefs }: Load | Constraint): string | null {
+  const count = type in LOAD_DEFINITIONS && LOAD_DEFINITIONS[type as Load["type"]].acrossCylinder ? 0 : selectionRefs?.length ?? 0;
+  if (!count) return null;
+  return count === 1 ? "the other face stays" : `the other ${count} faces stay`;
 }
 
 /** Additional face refs, without blanks, repeats or the primary ref itself. */
