@@ -17,7 +17,6 @@ import { StudySchema } from "@openfea/schema";
 import { SUPPORTED_GEOMETRY_FORMAT_LABEL } from "../geometryFormats";
 import type { StepGeometryMetadata } from "../lib/api";
 import { createLocalSampleProject } from "../localProjectFactory";
-import { convergenceSetupFingerprint } from "../meshConvergence";
 import { rebaseSafetyFactorSummary, resolveSafetyFactorBasis } from "../safetyFactorBasis";
 import type { MovementNote, SetupFindings } from "../setupFindings";
 
@@ -1586,11 +1585,6 @@ describe("RightPanel payload mass controls", () => {
 });
 
 describe("2026-09 interaction review stage 0 guards", () => {
-  const loadedStudy: Study = {
-    ...study,
-    loads: [{ id: "load-1", type: "force", selectionRef: "selection-top", parameters: { value: 500, units: "N", direction: [0, 0, -1], directionMode: "-Z" }, status: "complete" }]
-  };
-
   test("announces preview-only STL/OBJ geometry on the Mesh step and disables meshing (D6)", () => {
     const stlModel: DisplayModel = { ...displayModel, visualMesh: { format: "stl", filename: "cube.stl", contentBase64: "" } };
     const html = renderPanel("mesh", { displayModel: stlModel });
@@ -1850,13 +1844,6 @@ describe("run readiness, tier labels and result capture locks", () => {
 });
 
 describe("live review follow-ups: mesh tick, outdated verdict, thermal wording, type switch", () => {
-  const configured = {
-    ...study,
-    materialAssignments: [{ id: "assign-1", materialId: "mat-aluminum-6061", selectionRef: "selection-top", status: "complete" }],
-    constraints: [{ id: "constraint-1", type: "fixed", selectionRef: "selection-top", parameters: {}, status: "complete" }],
-    loads: [{ id: "load-1", type: "force", selectionRef: "selection-top", parameters: { value: 500, units: "N", direction: [0, -1, 0] }, status: "complete" }]
-  } as Study;
-
   test("holds outdated figures against no goal and marks them where they stand", () => {
     const current = renderPanel("results", { resultSummary: solvedSummary({ rest: 60 }) });
     expect(current).toContain('<section class="result-part" aria-label="Figures">');

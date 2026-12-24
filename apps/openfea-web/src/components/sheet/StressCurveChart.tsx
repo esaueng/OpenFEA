@@ -1,6 +1,6 @@
 import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { stressBeyond } from "../../stressCurve";
-import { formatDisplayNumber, formatLength, formatStress, lengthForUnits, stressForUnits, type UnitSystem } from "../../unitDisplay";
+import { formatDisplayNumber, formatLength, lengthForUnits, stressForUnits, type UnitSystem } from "../../unitDisplay";
 import { spreadLabels, ticksUpTo, type StressLine } from "./stressLines";
 import { useWidth } from "./useWidth";
 

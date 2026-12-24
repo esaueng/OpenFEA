@@ -28,7 +28,7 @@ export function InspectorPane({ project, displayModel, study }: { project: Proje
 
 function panelData({ select }: Workspace, inPhoneFrame: boolean, isPhone: boolean): (state: WorkspaceState) => Omit<PanelData, "project" | "displayModel" | "study"> {
   return (state) => {
-    const { navigation, viewer, drafts, exports, selection, run, mesh } = state;
+    const { navigation, viewer, drafts, exports, selection, mesh } = state;
     const isCovered = inPhoneFrame && (state.popover === "outline" || state.sheet.tab !== null);
     const eligible = select.resultDisplayEligible(state);
     const outdated = Boolean(select.resultsOutdatedBy(state));

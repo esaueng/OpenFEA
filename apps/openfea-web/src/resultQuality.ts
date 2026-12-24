@@ -6,7 +6,7 @@ import { formatPercent } from "./meshConvergenceAnalysis";
 import { MODAL_DIRECTIONS, cumulativeParticipation, massShareText } from "./modalMassParticipation";
 import { INVALID_REACTION_WARNING, hasInvalidReactionForce, hasUnavailableReactionDiagnostic, resultTierChip } from "./resultProvenance";
 import { joinWords } from "./textCase";
-import { formatResultMetric, formatResultNumber, lengthForUnits, type UnitSystem } from "./unitDisplay";
+import { formatResultMetric, lengthForUnits, type UnitSystem } from "./unitDisplay";
 
 export type QualityStatus = "pass" | "check" | "concern";
 

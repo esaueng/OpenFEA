@@ -330,7 +330,6 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
 
   const nodes = artifact.metadata.nodeCount;
   const elements = artifact.metadata.elementCount;
-  const elementType = artifact.elements[0]?.type ?? "Tet4";
   const summary: NonNullable<Study["meshSettings"]["summary"]> = {
     nodes,
     elements,

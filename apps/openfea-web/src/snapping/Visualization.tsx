@@ -1,8 +1,7 @@
 import { Billboard } from "@react-three/drei";
 import * as THREE from "three";
-import { ignoreRays, MarkLine, MarkRing } from "../components/viewer/annotations/marks";
+import { MarkLine, MarkRing } from "../components/viewer/annotations/marks";
 import { LabelPlace } from "../components/viewer/annotations/sceneLabels";
-import { useSceneColors } from "../components/viewer/viewerContexts";
 import type { HoveredEntity, SnapMeasurement, SnapResult, Vec3 } from "./types";
 
 export function SnapVisualization({ result, mode }: { result: SnapResult | null; mode: "loads" | "supports" }) {

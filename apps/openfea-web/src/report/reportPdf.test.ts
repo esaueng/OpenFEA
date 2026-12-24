@@ -259,7 +259,7 @@ describe("renderReportPdf", () => {
     data.trustOf = "The values are those of Lift.";
     const pages = await placedText(await renderReportPdf(data));
     const texts = pages.flat().map(({ text }) => text);
-    expect(pages[0]!.map(({ text }) => text.replace("\xb7", "·"))).toContain("Dynamic structural simulation report · 2026-07-10");
+    expect(pages[0]!.map(({ text }) => text)).toContain("Dynamic structural simulation report · 2026-07-10");
     expect(texts).toContain("Analysis type");
     expect(texts.filter((text) => text === "Solver" || text === "Solved on")).toEqual([]);
     const [heading, lead, head] = ["Can it be trusted?", "The values are those of Lift.", "What it means"].map((start) => pages.flatMap((page, number) => page.filter(({ text }) => text.startsWith(start)).map(({ y }) => ({ number, y })))[0]!);
