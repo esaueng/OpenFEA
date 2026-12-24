@@ -1,5 +1,6 @@
 import type { StepGeometryInspection, StepSurfacePreview } from "@openfea/mesh-intake";
 import type { OcctMesh } from "occt-import-js";
+import { loadModule } from "./lib/loadModule";
 
 type CachedStepSurfacePreview = {
   inspection: StepGeometryInspection;
@@ -65,7 +66,7 @@ export async function loadStepSurfacePreviewFallback(contentBase64: string): Pro
     throw new Error("Gmsh STEP preview fallback requires browser workers.");
   }
 
-  const next = import("./workers/meshWorkerClient")
+  const next = loadModule(() => import("./workers/meshWorkerClient"))
     .then(async (client) => {
       const bytes = base64ToUint8Array(contentBase64);
       const result = await client.inspectStepFileInWorker({

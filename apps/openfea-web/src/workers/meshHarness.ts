@@ -12,6 +12,7 @@ import {
 } from "@openfea/mesh-intake";
 import { unpackCoreVolumeMeshArtifact, type MeshWorkerPhase } from "./meshProtocol";
 import { meshGeoScriptInWorker, meshStepFileInWorker } from "./meshWorkerClient";
+import { loadModule } from "../lib/loadModule";
 import { loadKernel } from "@openfea/kernel";
 import { buildOpenFeaCoreModelForStudy, mapStudySelections } from "@openfea/core-adapter";
 import { trySolveOpenFeaCoreStudy } from "@openfea/core-adapter/solve";
@@ -59,7 +60,7 @@ async function runBracketProof(options: { elementOrder?: 1 | 2; descriptor?: Bra
       (progress) => phases.push({ phase: progress.phase, elapsedMs: Math.round(progress.elapsedMs) })
     );
     const artifact = unpackCoreVolumeMeshArtifact(meshed.packed);
-    const { createLocalSampleProject } = await import("../localProjectFactory");
+    const { createLocalSampleProject } = await loadModule(() => import("../localProjectFactory"));
     const { project, displayModel } = await createLocalSampleProject("bracket", "static_stress");
     const { model: coreModel } = buildOpenFeaCoreModelForStudy(studyWithWasmMeshSummary({ study: project.studies[0]!, artifact }), displayModel);
     return {
@@ -293,8 +294,8 @@ export type RunProofResult = {
 async function runMeshThenSolveRunProof(): Promise<RunProofResult> {
   try {
     const [{ createLocalSampleProject }, api] = await Promise.all([
-      import("../localProjectFactory"),
-      import("../lib/api")
+      loadModule(() => import("../localProjectFactory")),
+      loadModule(() => import("../lib/api"))
     ]);
     const sample = await createLocalSampleProject("bracket", "static_stress");
     const baseStudy = sample.project.studies[0];

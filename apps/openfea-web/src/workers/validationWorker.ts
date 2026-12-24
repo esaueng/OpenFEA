@@ -1,10 +1,11 @@
 import type { ValidationBenchmarkId } from "../validation/benchmarkRegistry";
+import { loadModule } from "../lib/loadModule";
 
 self.onmessage = async (event: MessageEvent<{ id: ValidationBenchmarkId }>) => {
   try {
-    const { configureValidationGmshWasm } = await import("../validation/validationWasmRuntime");
+    const { configureValidationGmshWasm } = await loadModule(() => import("../validation/validationWasmRuntime"));
     configureValidationGmshWasm();
-    const { runValidationBenchmark } = await import("../validation/runValidationBenchmark");
+    const { runValidationBenchmark } = await loadModule(() => import("../validation/runValidationBenchmark"));
     const result = await runValidationBenchmark(event.data.id);
     self.postMessage({ ok: true, result });
   } catch (error) {

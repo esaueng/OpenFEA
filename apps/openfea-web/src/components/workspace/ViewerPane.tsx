@@ -9,11 +9,12 @@ import { useWorkspace, useWorkspaceState, type Workspace } from "../../state/wor
 import { studyOf, type WorkspaceState } from "../../state/workspaceState";
 import { SolveProgressOverlay } from "../SolveProgressOverlay";
 import { WorkspaceNoticeBanner } from "../panels/PanelChrome";
+import { loadModule } from "../../lib/loadModule";
 
-const lazyCadViewerImport = () => import("../CadViewer").then((module) => ({ default: module.CadViewer }));
+const lazyCadViewerImport = () => loadModule(() => import("../CadViewer")).then((module) => ({ default: module.CadViewer }));
 const CadViewer = lazy(lazyCadViewerImport);
 // Viewer-only (three.js); loaded with the first "Show worst elements" toggle.
-const WorstElementsOverlay = lazy(() => import("../viewer/WorstElementsOverlay"));
+const WorstElementsOverlay = lazy(() => loadModule(() => import("../viewer/WorstElementsOverlay")));
 
 type ViewerProps = Parameters<typeof CadViewer>[0];
 

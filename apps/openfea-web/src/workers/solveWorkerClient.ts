@@ -13,6 +13,7 @@ import {
   type SolveWorkerSolvePayload
 } from "./solveProtocol";
 import { workerClientError } from "./workerClientError";
+import { loadModule } from "../lib/loadModule";
 
 /**
  * Client for the dedicated solve worker. Mirrors performanceClient's worker
@@ -154,7 +155,7 @@ function startInlineSolve(
         return;
       }
       try {
-        const { solveRecorded } = await import("./recordedSolve");
+        const { solveRecorded } = await loadModule(() => import("./recordedSolve"));
         const outcome = await solveRecorded(payload, { hooks: { onProgress, shouldCancel: () => cancelled }, onVariantComplete });
         if (!outcome.ok) {
           trackSolveFailureDiagnostic({ name: "Error", message: outcome.reason, code: outcome.code });

@@ -6,8 +6,9 @@ import { ProjectStorageNotice } from "../ProjectStorageNotice";
 import { CommandPalette } from "./CommandPalette";
 import { OutlineDrawer } from "./OutlinePane";
 import { NewStudyDialog } from "./StudyTypePicker";
+import { loadModule } from "../../lib/loadModule";
 
-const ValidationGallery = lazy(() => import("../ValidationGallery").then((module) => ({ default: module.ValidationGallery })));
+const ValidationGallery = lazy(() => loadModule(() => import("../ValidationGallery")).then((module) => ({ default: module.ValidationGallery })));
 
 /** What opens over the workspace from more than one place. */
 export function WorkspaceDialogs() {
