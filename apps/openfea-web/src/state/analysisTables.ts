@@ -3,10 +3,10 @@ import type { BucklingResultSummary, Load, NonlinearSummary, StructuralResultSum
 import { drivenByImposedMotion } from "@openfea/study-core";
 import { displayUnit, toDisplayUnit } from "@openfea/units";
 import { formatPercent } from "../meshConvergenceAnalysis";
-import { formatLoadReached, formatPlasticStrain, scaledLoads } from "../resultAssessment";
+import { LARGEST_FOLLOWED_STRAIN, formatLoadReached, formatPlasticStrain, givesWayAt, givesWayWhere, scaledLoads } from "../resultAssessment";
 import { forceForUnits, formatResultNumber, lengthForUnits, stressForUnits, type UnitSystem } from "../unitDisplay";
 import { valueCurve } from "../valueCurve";
-import { LARGEST_FOLLOWED_STRAIN, judgedStrain, passesBetween } from "./analysisDefinitions";
+import { judgedStrain, passesBetween } from "./analysisDefinitions";
 import { entryName, quantityAtArrow, storedQuantity } from "./entryCommands";
 import { valueText } from "./goals";
 import { isOnePlainCase, temperatureTimes } from "./loadTable";
@@ -103,10 +103,10 @@ type LoadStep = NonNullable<NonlinearSummary["loadStepHistory"]>[number];
 export function loadStepsOf({ nonlinear, solveRecord, ...summary }: StructuralResultSummary, goal: StudyGoal, unitSystem: UnitSystem, prefersStrain: boolean) {
   if (!nonlinear?.loadStepHistory?.length || !nonlinear.plasticity) return null;
   const { loadStepHistory, loadFraction, plasticity: { maxPlasticStrain } } = nonlinear;
-  const isWhole = loadFraction >= 1;
-  const isStretched = maxPlasticStrain > LARGEST_FOLLOWED_STRAIN;
-  // Of a part that gives way, steps past what the calculation can follow are no state it can be in.
-  const steps = loadStepHistory.filter((step) => isWhole || step.maxPlasticStrain! <= LARGEST_FOLLOWED_STRAIN);
+  const givesWay = givesWayAt({ nonlinear, solveRecord });
+  const isWhole = loadFraction >= 1 && !givesWay;
+  // Past where a part gives way, the steps are no state it can be in.
+  const steps = loadStepHistory.filter((step) => !givesWay || step.loadFraction < givesWay.at);
   const strain = judgedStrain({ summary: { ...summary, nonlinear, solveRecord }, goal });
   const isAgainstStrain = prefersStrain && strain.steps !== undefined && maxPlasticStrain > 0;
   const [kind, name, limit] = isAgainstStrain
@@ -132,9 +132,9 @@ export function loadStepsOf({ nonlinear, solveRecord, ...summary }: StructuralRe
     xLabel: `${isAgainstStrain ? "Permanent strain" : "Largest movement"}, ${units}`,
     asked: limit === undefined ? undefined : `at most ${valueText(limit, kind, unitSystem)}`,
     reading: (index: number) => `${index ? formatPlasticStrain(steps[index - 1]!.loadFraction) : "None"} of the load: ${index ? valueText(values[index - 1]!, kind, unitSystem) : `0 ${units}`}`,
-    reached: isWhole ? "" : isStretched ? `Gives way at ${formatLoadReached(loadFraction)} of the load at the latest.` : `Solved up to ${formatLoadReached(loadFraction)} of the load only.`,
+    reached: isWhole ? "" : givesWay ? `Gives way ${givesWayWhere(givesWay, "the load")}.` : `Solved up to ${formatLoadReached(loadFraction)} of the load only.`,
     passes: limit === undefined ? "" : passesBetween(steps, values, limit, valueText(limit, kind, unitSystem)),
     leftOut: steps.length < loadStepHistory.length ? `Steps with more than ${LIMIT_TEXT} permanent strain are left out, because they are not real.` : "",
-    tooFar: isWhole && isStretched ? `${passesBetween(steps, steps.map((step) => step.maxPlasticStrain!), LARGEST_FOLLOWED_STRAIN, LIMIT_TEXT)} Past that the part stretches more than this calculation can follow, so the numbers do not hold.` : ""
+    tooFar: isWhole && maxPlasticStrain > LARGEST_FOLLOWED_STRAIN ? `${passesBetween(steps, steps.map((step) => step.maxPlasticStrain!), LARGEST_FOLLOWED_STRAIN, LIMIT_TEXT)} Past that the part stretches more than this calculation can follow, so the numbers do not hold.` : ""
   };
 }

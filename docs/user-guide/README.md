@@ -661,10 +661,16 @@ answered from their own checks:
   every finer mesh, so a miss only there stays **Undecided**. A miss of the
   rest is a **No**, also where the corner has more. When it passes the limit,
   the strip says between which shares of the load.
-- **A part that gives way** before the full load is a **No** with the share it
-  carries at the latest. It is then shown without colours, and the panel, the
-  report and the exports leave its figures out, because past that load they are
-  those of no real state.
+- **A part that gives way** before the full load is a **No** with the share at
+  which it does at the latest: the first load step with more than 5% permanent
+  strain. That counts where the calculation stops before the full load, and
+  where it goes on to the full load but moves the part more than ten times as
+  far for the same added load at the end as at the start. The result is then
+  shown without colours, and the panel, the report and the exports leave its
+  figures out, because past that load they are those of no real state.
+- **A run that stops** before the full load with less strain than that is
+  **Undecided**, without figures. The strip says whether the last steps look
+  like a part that gives way, and offers more load steps once.
 - **Heat** results saved before the heat through the air was kept stay
   **Probably** at best where that heat counts. Run them again.
 - **Heat** that would melt every plastic, or every metal, of the

@@ -1183,7 +1183,7 @@ describe("report sections of the newer analyses", () => {
     const data = report({ study, displayModel, answer: askRun(asked), resultSummary: summaryOf("yield20000") as StructuralResultSummary });
     expect(data.statement).toMatchObject({ word: "No", sentence: expect.stringMatching(/^Gives way before the full load/) });
     expect(data.figures).toEqual([]);
-    expect(rows(data)).toEqual(["Load carried: 90.9%", "Load carried: 90.9%", expect.stringMatching(/^Load steps: \d+$/)]);
+    expect(rows(data)).toEqual(["Load carried: Less than 90.9%", "Load carried: Less than 90.9%"]);
     expect(data.goals!.rows).toEqual([["Largest movement, at most 2 mm", "Gives way", "--", "Missed"]]);
     // The answer has said so.
     expect(data.diagnostics.join()).not.toContain("gives way");

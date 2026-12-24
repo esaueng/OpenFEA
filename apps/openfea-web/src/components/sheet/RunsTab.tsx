@@ -97,7 +97,7 @@ function runNotes(row: RunHistoryRow): string[] {
     ...(row.setupChanges === null ? ["First run"] : row.setupChanges.length ? row.setupChanges : ["Same setup as the run before"]),
     ...(row.caseName ? [`Figures of ${row.caseName}`] : []),
     ...(row.strength ? [`Safety factor against ${row.strength}`] : []),
-    ...(row.loadFraction !== undefined ? [`Solved up to ${formatLoadReached(row.loadFraction)} of the load, ${row.isUnreal ? "so it has no figures" : "and the figures are from the last state that held"}`] : [])
+    ...(row.loadFraction !== undefined ? [`${row.gaveWay ? "Gives way before" : "Solved up to"} ${row.loadFraction < 1 ? `${formatLoadReached(row.loadFraction)} of the load` : "the whole load"}, ${row.isUnreal ? "so it has no figures" : "and the figures are from the last state that held"}`] : [])
   ];
 }
 

@@ -6,6 +6,7 @@ import { formatPercent } from "../meshConvergenceAnalysis";
 import { resultTierChip } from "../resultProvenance";
 import { assessResultQuality } from "../resultQuality";
 import { worstSavedMoment } from "../resultFields";
+import { carriedShare } from "../resultAssessment";
 import { ENVELOPE_NAME, runRecordsOf } from "../runHistory";
 import { resolveSafetyFactorBasis } from "../safetyFactorBasis";
 import { formatResultNumber } from "../unitDisplay";
@@ -466,10 +467,10 @@ function solvedRuns({ project, study, displayModel, result }: AnalysisAnswerInpu
     ...(variant && isOneOfSeveral ? { variantId: variant.id, caseName: variant.name } : {}),
     // Runs of earlier versions did not keep it, so only the shown one can tell.
     worstMomentSeconds: (isStructuralResultSummary(summary) ? summary.solveRecord?.stress?.worstMomentSeconds : undefined) ?? (!variant || variant.id === activeVariantId ? worstSavedMoment(summary, fields) : undefined)
-  })).sort((left, right) => loadReached(left) - loadReached(right) || factorIn(left) - factorIn(right));
+  })).sort((left, right) => loadCarried(left) - loadCarried(right) || factorIn(left) - factorIn(right));
 }
 
-const loadReached = ({ summary }: SolvedRun) => (isStructuralResultSummary(summary) ? summary.nonlinear?.loadFraction : undefined) ?? 1;
+const loadCarried = ({ summary }: SolvedRun) => (isStructuralResultSummary(summary) ? carriedShare(summary) : 1);
 const factorIn = ({ summary }: SolvedRun) => (isStructuralResultSummary(summary) ? summary.safetyFactor : 0);
 
 /** Runs over time of earlier versions kept the figures of a case only with the case itself. */

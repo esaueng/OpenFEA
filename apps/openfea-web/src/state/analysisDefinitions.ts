@@ -1,10 +1,10 @@
-import { MAX_LOAD_STEPS, MAX_MODE_COUNT, isBucklingResultSummary, isModalResultSummary, isStructuralResultSummary, isThermalResultSummary } from "@openfea/schema";
+import { MAX_MODE_COUNT, isBucklingResultSummary, isModalResultSummary, isStructuralResultSummary, isThermalResultSummary } from "@openfea/schema";
 import type { BucklingResultSummary, DisplayModel, Material, MeshQuality, ModalResultSummary, ResultSummary, RunHistoryRecord, StressRegion, StructuralResultSummary, Study, StudyGoal, ThermalResultSummary } from "@openfea/schema";
 import { BROWSER_SOLVE_LIMITS, shortestOutputInterval, transientFrameBudget } from "@openfea/solve-pipeline/limits";
-import { STUDY_TYPES, STUDY_TYPE_LABELS, type SolverSettingKey } from "@openfea/study-core";
+import { DEFAULT_LOAD_STEPS, STUDY_TYPES, STUDY_TYPE_LABELS, type SolverSettingKey } from "@openfea/study-core";
 import { displayUnit, toDisplayUnit } from "@openfea/units";
 import { CONVERGED_WITHIN, formatPercent } from "../meshConvergenceAnalysis";
-import { formatLoadReached, formatPlasticStrain as percent } from "../resultAssessment";
+import { LARGEST_FOLLOWED_STRAIN, formatLoadReached, formatPlasticStrain as percent, givesWayAt, givesWayWhere, runsAway } from "../resultAssessment";
 import { SLOW_LOAD_PERIODS, STEPS_PER_PERIOD, lowEffectiveMassDirections, movesAsWhole, type QualityLine } from "../resultQuality";
 import type { ComparedFigureId, RunFigureId } from "../runHistory";
 import { capitalize, joinWords, lowerFirst } from "../textCase";
@@ -21,8 +21,6 @@ import type { SolverSettingsPatch } from "./solverSettings";
 const USUAL_DAMPING = { least: 0.002, most: 0.04 } as const;
 /** Between two saved moments the stress can be higher. In the one run compared with every step saved it was 5.7% higher; this leaves about twice that. */
 const UNSAVED_STRESS_MARGIN = 0.1;
-/** Permanent strain past which equations for small changes of shape no longer describe the part. */
-export const LARGEST_FOLLOWED_STRAIN = 0.05;
 /** Below this share of the heat, the typed value for the air changes the temperatures less than the mesh or the material data may. */
 const AIR_COUNTS_FROM = 0.1;
 /** The value for the air that would just do is only named while the difference inside the part is below this share of the rise over the air: up to there it was right within 1% when solved again, for a part that conducts badly it is not. */
@@ -1007,6 +1005,7 @@ function plasticityOf(run: SolvedRun<StructuralResultSummary>) {
   return {
     loadFraction,
     loadSteps,
+    givesWay: givesWayAt(summary),
     maxPlasticStrain,
     yields: yieldedElements > 0,
     yieldedText: `${count(yieldedElements)} of ${count(elementCount)} elements`,
@@ -1018,6 +1017,13 @@ function plasticityOf(run: SolvedRun<StructuralResultSummary>) {
     /** Where the judged strain passes a limit. */
     passes: (limit: number) => passesBetween(loadStepHistory, strain.steps, limit, percent(limit))
   };
+}
+
+/** What of the load a run that does not reach all of it carries. */
+function carriedText({ loadFraction, givesWay }: Pick<ReturnType<typeof plasticityOf>, "loadFraction" | "givesWay">): string {
+  if (!givesWay) return `Up to ${formatLoadReached(loadFraction)}`;
+  const less = `ess than ${givesWay.at < 1 ? formatLoadReached(givesWay.at) : percent(1)}`;
+  return givesWay.after === undefined ? `L${less}` : `At least ${formatLoadReached(givesWay.after)}, l${less}`;
 }
 
 const placeNames = (places: readonly SingularPlace[], conjunction?: "or") => joinWords(places.map((place) => SINGULAR_PLACES[place].name), conjunction);
@@ -1074,22 +1080,29 @@ const yielding: AnalysisDefinition<StructuralResultSummary> = {
   },
   hardLimit: (run) => {
     const state = plasticityOf(run);
-    const { loadFraction, loadSteps, isStretched } = state;
-    if (loadFraction >= 1) return null;
-    const source: LimitSource = { found: `Up to ${formatLoadReached(state.loadFraction)} of the load`, place: run.variantId ? { variantId: run.variantId, caseName: run.caseName } : {} };
-    if (isStretched) return { kind: "no", fails: "Gives way", isUnreal: true, source, sentence: `Gives way before the full load${forCase(run.caseName)}, at ${formatLoadReached(state.loadFraction)} of it at the latest.`, line: "Past that the part stretches without carrying more. How far it moves there is not shown, because it is not real." };
-    const finer = Math.min(4 * loadSteps, MAX_LOAD_STEPS);
+    const { loadFraction, givesWay } = state;
+    if (loadFraction >= 1 && !givesWay) return null;
+    const source: LimitSource = { found: `${carriedText(state)} of the load`, place: caseOf(run) };
+    if (givesWay) {
+      return { kind: "no", fails: "Gives way", isUnreal: true, source, sentence: `Gives way before the full load${forCase(run.caseName)}, ${givesWayWhere(givesWay, "it")}.`, line: "Past that the part stretches without carrying more. How far it moves there is not shown, because it is not real." };
+    }
+    const isLettingGo = runsAway(run.summary);
+    const { loadSteps = DEFAULT_LOAD_STEPS.yielding } = run.study.type === "static_stress" ? run.study.solverSettings : {};
     return {
       kind: "undecided", isUnreal: true, source,
-      sentence: `Solved up to ${formatLoadReached(state.loadFraction)} of the load only${forCase(run.caseName)}.`,
-      line: "The calculation stopped there without the part giving way.",
-      ...(finer > loadSteps ? { button: runWith({ loadSteps: finer }, `Run in ${finer} load steps`) } : {})
+      sentence: `Solved up to ${formatLoadReached(loadFraction)} of the load only${forCase(run.caseName)}.`,
+      line: isLettingGo ? "The part probably gives way there: at the end it moved many times as far for the same added load as at the start." : "Whether the part gives way there is not known.",
+      // The solver cuts a step that fails into smaller ones by itself, so more of them are worth one try.
+      button: isLettingGo || loadSteps > DEFAULT_LOAD_STEPS.yielding ? GO_TO_LOADS : runWith({ loadSteps: 4 * loadSteps }, `Run in ${4 * loadSteps} load steps`)
     };
   },
   checks: (run) => {
     const state = plasticityOf(run);
-    const { loadFraction, yields, restYields, openPlaces, yieldedText, isStretched, loadSteps, maxPlasticStrain, strain: { region, at: singular, isRest, ofRest, largestPlace }, passes } = state;
-    if (loadFraction < 1) return [{ id: "load_carried", state: "open", label: "Load carried", value: formatLoadReached(state.loadFraction), detail: "The calculation found no balance under more of the load than this." }];
+    const { loadFraction, givesWay, yields, restYields, openPlaces, yieldedText, isStretched, loadSteps, maxPlasticStrain, strain: { region, at: singular, isRest, ofRest, largestPlace }, passes } = state;
+    if (loadFraction < 1 || givesWay) {
+      const detail = givesWay ? `Past that the permanent strain goes over ${percent(LARGEST_FOLLOWED_STRAIN)}, and the part lets go.` : "The calculation found no balance under more of the load than this.";
+      return [{ id: "load_carried", state: "open", label: "Load carried", value: carriedText(state), detail }];
+    }
     const isNearYield = yields ? null : nearYield(run);
     const where = yieldsWhere(state);
     const strainButtons = [JUDGE_BY_MOVEMENT, ...((region ? region === "corner" : openPlaces.includes("corner") && !(isStretched && restYields)) ? [USE_FILLETS] : [])];

@@ -56,7 +56,8 @@ describe("the runs of a study", () => {
     };
     expect(partly()).toContain("Solved up to 99.9% of the load, and the figures are from the last state that held");
     expect(partly()).toContain("250");
-    expect(partly([{ id: "plastic_strain", value: 0.1, units: "" }])).toContain("Solved up to 99.9% of the load, so it has no figures");
+    expect(partly([{ id: "plastic_strain", value: 0.02, units: "" }])).toContain("Solved up to 99.9% of the load, so it has no figures");
+    expect(partly([{ id: "plastic_strain", value: 0.1, units: "" }])).toContain("Gives way before 99.9% of the load, so it has no figures");
     expect(partly([{ id: "plastic_strain", value: 0.1, units: "" }])).not.toContain("250");
   });
 

@@ -111,7 +111,7 @@ const CASES: Array<[AskedRun, string]> = [
   [{ run: "yield17000", goal: {} }, "The material yields, with permanent strain over 5%. | It stretches more than this calculation can follow, so the numbers past yielding do not hold."],
   [{ run: "yield18500", goal: {} }, "No. Gives way before the full load, at 94.7% of it at the latest. | Past that the part stretches without carrying more. How far it moves there is not shown, because it is not real."],
   [{ run: "yield20000", goal: { maxDisplacementMm: 2 } }, "No. Gives way before the full load, at 90.9% of it at the latest. | Past that the part stretches without carrying more. How far it moves there is not shown, because it is not real."],
-  [{ run: "yieldFine", goal: {}, change: (summary) => { summary.nonlinear.loadFraction = 0.4; summary.nonlinear.plasticity.maxPlasticStrain = 0.002; } }, "Undecided. Solved up to 40% of the load only. | The calculation stopped there without the part giving way. [Run in 40 load steps]"],
+  [{ run: "yieldFine", goal: {}, change: (summary) => { summary.nonlinear.loadFraction = 0.4; summary.nonlinear.plasticity.maxPlasticStrain = 0.002; } }, "Undecided. Solved up to 40% of the load only. | Whether the part gives way there is not known. [Run in 40 load steps]"],
 
   [{ ...HEAT, goal: { maxTemperatureC: 80 } }, `Yes. Warmest place 72.3 °C, asked at most 80 °C. | ${WARMED} Two meshes agree within 0.58%.`],
   [{ ...HEAT, goal: { maxTemperatureC: 72.4 } }, "Undecided. Warmest place 72.3 °C, asked at most 72.4 °C. | It is too close to the goal: a finer mesh could still change the word. [Run with the ultra mesh]"],
@@ -231,7 +231,8 @@ const GAVE_WAY: AskedRun[] = [
 test.each(GAVE_WAY)("$run that did not carry the whole load shows no figure of it", (asked) => {
   const answer = askRun(asked);
   const share = /([\d.]+%) of/.exec(answer.sentence)![1];
-  expect(answer).toMatchObject({ figuresAreUnreal: true, checks: expect.arrayContaining([expect.objectContaining({ id: "load_carried", state: "open", value: share })]) });
+  const carried = `${answer.kind === "no" ? "Less than" : "Up to"} ${share}`;
+  expect(answer).toMatchObject({ figuresAreUnreal: true, checks: expect.arrayContaining([expect.objectContaining({ id: "load_carried", state: "open", value: carried })]) });
   const ids = answer.checks.map(({ id }) => id);
   for (const id of ["displacement_size", "stress_jump", "energy_error", "peak_location", "spot", "stretch", "yields"]) expect(ids).not.toContain(id);
   expect(answer.checks[0]).toMatchObject({ id: "meshes", value: "Not compared" });
@@ -553,7 +554,7 @@ describe("what a run says of every step", () => {
     expect(limit).toMatchObject({ timeSeconds: 0.018, place: { region: "rest", timeSeconds: 0.018 } });
   });
 
-  const history = [0.2, 0.4, 0.6, 0.8, 0.85, 1].map((loadFraction, step) => ({ loadFraction, maxDisplacement: step, maxPlasticStrain: [0, 0.001, 0.004, 0.03, 0.09, 0.588][step] }));
+  const history = [0.2, 0.4, 0.6, 0.8, 0.85, 1].map((loadFraction, step) => ({ loadFraction, maxDisplacement: 14 * loadFraction, maxPlasticStrain: [0, 0.001, 0.004, 0.03, 0.09, 0.588][step] }));
   const peak = (strain: number) => ({ strain, pointMm: [1, 2, 3] });
   /** The largest strain sits in this region, and the rest of the part has this much on every mesh. */
   const strainAt = (region: "corner" | "held_edge" | "rest", steps = history, rest = 0.00124) => (summary: Changeable) => {
@@ -577,6 +578,38 @@ describe("what a run says of every step", () => {
     expect(askRun({ run: "yield17000", goal: {}, change: strainAt("rest", history.slice(-1)) }).line).toBe("It stretches more than this calculation can follow, so the numbers past yielding do not hold.");
     expect(askRun({ run: "yield17000", goal: { maxPlasticStrain: 0.01 }, change: strainAt("rest", history.slice(-1)) }).line).toBe("It stretches more than this calculation can follow.");
     expect(askRun({ run: "yield17000", goal: { maxPlasticStrain: 0.0005 }, change: strainAt("rest", history.slice(1)) }).line).toContain("It passes 0.05% within the first 40% of the load.");
+  });
+
+  test("a part that is pushed through the whole load after it let go has given way", () => {
+    // At 90% the movement still says little, the last step says it all.
+    const letGo = [[0.8, 1.289, 0.0177], [0.9, 2.085, 0.0597], [1, 173.8, 9.36]].map(([loadFraction, maxDisplacement, maxPlasticStrain]) => ({ loadFraction: loadFraction!, maxDisplacement: maxDisplacement!, maxPlasticStrain }));
+    const asked = (steps: typeof letGo, region: "corner" | "rest" = "rest", rest?: number) => askRun({ run: "yield17000", goal: { maxDisplacementMm: 1.5 }, change: strainAt(region, steps, rest) });
+    const early = { loadFraction: 0.4, maxDisplacement: 0.2, maxPlasticStrain: 0 };
+    const answer = asked([early, ...letGo]);
+    expect(answer).toMatchObject({ kind: "no", figuresAreUnreal: true, sentence: "Gives way before the full load, at 90% of it at the latest.", goals: [{ found: "Gives way", state: "missed" }], limit: { found: "At least 80%, less than 90% of the load" } });
+    expect(answer.checks.find(({ id }) => id === "load_carried")).toMatchObject({ state: "open", value: "At least 80%, less than 90%" });
+    expect(answer.checks.map(({ id }) => id)).not.toContain("stretch");
+    expect(asked([early, letGo[0]!, letGo[2]!]).sentence).toBe("Gives way before the full load, past 80% of it.");
+    // A support that is moved by hand strains the part as far, but does not run away.
+    expect(asked(history).figuresAreUnreal).toBe(false);
+    // Nor does a strain that only the mesh at a corner drives up say that anything gives way.
+    expect(asked([early, ...letGo], "corner", 0.02).figuresAreUnreal).toBe(false);
+  });
+
+  test("a run that stopped says what its last steps tell, and offers more of them once", () => {
+    const stopped = (last: number, loadSteps?: number) => askRun({
+      run: "yieldFine", goal: {},
+      study: (study) => ({ ...study, solverSettings: { ...study.solverSettings, yielding: true, loadSteps } }) as Study,
+      change: (summary) => {
+        Object.assign(summary.nonlinear, { loadFraction: 0.5, loadStepHistory: [{ loadFraction: 0.4, maxDisplacement: 0.4, maxPlasticStrain: 0 }, { loadFraction: 0.5, maxDisplacement: last, maxPlasticStrain: 0.007 }] });
+        summary.nonlinear.plasticity.maxPlasticStrain = 0.007;
+      }
+    });
+    const labels = (answer: AnalysisAnswer) => answer.buttons.map(({ label }) => label);
+    expect(stopped(0.6)).toMatchObject({ kind: "undecided", line: "Whether the part gives way there is not known." });
+    expect(labels(stopped(0.6))).toEqual(["Run in 40 load steps"]);
+    expect(labels(stopped(0.6, 40))).toEqual(["Go to Loads"]);
+    expect(stopped(3)).toMatchObject({ kind: "undecided", line: expect.stringMatching(/^The part probably gives way there/), buttons: [{ label: "Go to Loads" }] });
   });
 
   const upTo80 = history.slice(0, 4);

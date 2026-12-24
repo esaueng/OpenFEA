@@ -2,10 +2,10 @@ import { classifyResultProvenance, isBucklingResultSummary, isModalResultSummary
 import type { DisplayModel, ResultSummary, RunHistoryRecord, RunVariantRef, Study } from "@openfea/schema";
 import { solvedLoadCaseId } from "../meshConvergence";
 import { analyzeConvergence, analyzeRegionStress, formatPercent, type ConvergenceAnalysis } from "../meshConvergenceAnalysis";
-import { restBehindPeak, yieldsAnywhere } from "../resultAssessment";
+import { carriedShare, givesWayAt, restBehindPeak, yieldsAnywhere } from "../resultAssessment";
 import { resultTierChip } from "../resultProvenance";
 import { isMovementRelative } from "../resultHeadlineLabels";
-import { isUnreal, definitionOf, factorLabel, figureChange, figureForUnits, JUDGED_FIGURES as STRESSES, runFigures, SAME_WITHIN, strengthText, type RunFigure, type RunFigureId } from "../runHistory";
+import { hasLetGo, isUnreal, definitionOf, factorLabel, figureChange, figureForUnits, JUDGED_FIGURES as STRESSES, runFigures, SAME_WITHIN, strengthText, type RunFigure, type RunFigureId } from "../runHistory";
 import { setupChangesBetween, type RunSetup } from "../runSetup";
 import { assessResultQuality, type QualityLine } from "../resultQuality";
 import { resolveSafetyFactorBasis, YIELD_SAFETY_FACTOR_BASIS, type ResolvedSafetyFactorBasis } from "../safetyFactorBasis";
@@ -324,17 +324,23 @@ const listed = (sides: readonly NamedSide[]) => sides.map(({ name }) => name).jo
 function whyRefused(sides: Sides): string | undefined {
   const [left, right] = sides;
   if (left.run.type !== right.run.type) return `${left.name} and ${right.name} are different analyses.`;
-  const unreal = sides.filter(({ run, solved }) => hasNoRealFigures(run, solved));
-  if (unreal.length) return `${listed(unreal)} gave way before the whole load, so ${unreal.length > 1 ? "they have" : "it has"} no figures to compare.`;
+  const ends = sides.map(({ run, solved }) => endedEarly(run, solved));
+  const unreal = sides.filter((_, index) => ends[index]);
+  if (unreal.length) {
+    const how = unreal.length > 1 && ends[0] !== ends[1] ? sides.map(({ name }, index) => `${name} ${ends[index]}`).join(" and ") : `${listed(unreal)} ${ends[0] ?? ends[1]}`;
+    return `${how}, so ${unreal.length > 1 ? "they have" : "it has"} no figures to compare.`;
+  }
   // A run of the history is always a computed one.
   const other = sides.find(({ solved: { summary } }) => summary && !["production_fea", "imported_file"].includes(classifyResultProvenance(summary.provenance)));
   return other ? `Only computed results can be compared, and ${other.name} is marked “${resultTierChip(other.solved.summary!.provenance).label}”.` : undefined;
 }
 
-/** Whether the part yielded and gave way in that case, or in any that an envelope is made of. Its figures are then those of no state it can be in. */
-export function hasNoRealFigures(run: ComparedRun, solved: ComparedCase): boolean {
-  if (!run.judging) return Boolean(run.record && isUnreal(run.record));
-  return (solved.kind === "envelope" ? run.cases : [solved]).some(({ summary }) => summary && isStructuralResultSummary(summary) && (summary.nonlinear?.loadFraction ?? 1) < 1 && yieldsAnywhere(summary));
+/** How a run of a part that yields ended before the whole load in that case, or in any that an envelope is made of. Its figures are then those of no state the part can be in. */
+export function endedEarly(run: ComparedRun, solved: ComparedCase): string | undefined {
+  const words = (letGo: boolean) => (letGo ? "gave way before the whole load" : "stopped before the whole load");
+  if (!run.judging) return run.record && isUnreal(run.record) ? words(hasLetGo(run.record)) : undefined;
+  const early = (solved.kind === "envelope" ? run.cases : [solved]).flatMap(({ summary }) => (summary && isStructuralResultSummary(summary) && yieldsAnywhere(summary) && carriedShare(summary) < 1 ? [summary] : []));
+  return early.length ? words(early.some((summary) => givesWayAt(summary) !== null)) : undefined;
 }
 
 /** The share of its load at which the part gave way, as text. */

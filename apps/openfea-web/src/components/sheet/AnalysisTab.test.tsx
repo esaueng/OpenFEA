@@ -441,9 +441,16 @@ describe("load steps", () => {
   });
 
   test("past what the calculation can follow say so under the whole load", async () => {
-    await steps({ change: stepped([...STEPS.slice(0, 3), [1, 20, 0.6]]) });
+    await steps({ change: stepped([...STEPS.slice(0, 3), [1, 2, 0.6]]) });
     expect(rowsOf("Load steps")).toHaveLength(5);
     expect(region()).toContain("It passes 5% between 90% and 100% of the load. Past that the part stretches more than this calculation can follow");
+  });
+
+  test("end where the part gave way, though the calculation went on to the whole load", async () => {
+    await steps({ change: stepped([...STEPS.slice(0, 2), [0.9, 1.3, 0.06], [1, 173, 9]]) });
+    expect(rowsOf("Load steps").slice(1).map((text) => text.split(" | ")[0])).toEqual(["50", "80"]);
+    expect(region()).toContain("Gives way at 90% of the load at the latest. Steps with more than 5%");
+    expect(region()).not.toMatch(/173|picture/);
   });
 
   test("of an earlier version or of an envelope say what is missing", async () => {
@@ -521,7 +528,7 @@ test("before the first run each table says what comes there", async () => {
 
 test("of a part that gave way shows no figures", async () => {
   await show({ run: "yield20000", study: (study) => ({ ...study, contacts: [{ id: "contact-1", type: "contact", separation: true, primarySelectionRef: study.namedSelections[1]!.id, secondarySelectionRef: study.namedSelections[2]!.id }] }) as unknown as Study });
-  expect(screen.getByRole("region").textContent).toBe("The run did not reach the whole load, so there are no figures to show.");
+  expect(screen.getByRole("region").textContent).toBe("The run did not carry the whole load, so there are no figures to show.");
 });
 
 test("goes to the row that another control shows", async () => {

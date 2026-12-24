@@ -14,7 +14,7 @@ import { EXTRAPOLATION_NOTE, analyzeConvergence, formatConvergenceValue, formatP
 import { meshQualityReportRows } from "../meshQualityDisplay";
 import { outOfRangeSide, resultColorForValue, type ResolvedResultColorScale } from "../resultColorScale";
 import { formatDeformationFactor } from "../resultDeformation";
-import { yieldsAnywhere } from "../resultAssessment";
+import { carriedShare, yieldsAnywhere } from "../resultAssessment";
 import { structuralHeadlineLabels } from "../resultHeadlineLabels";
 import {
   INVALID_REACTION_WARNING,
@@ -138,12 +138,11 @@ function analysisReportData(input: BuildReportDataInput, summary: ResultSummary,
   const structural = isStructuralResultSummary(summary) ? summary : null;
   const nonlinear = structural?.nonlinear;
   const sections = analysisSections({ study, summary, fields, surfaceMesh: input.surfaceMesh, answer: isAbout, unitSystem, caseName }, hasUnrealFigures(answer));
-  const steps: ReportRow[] = nonlinear ? [{ label: "Load steps", value: String(nonlinear.loadSteps) }] : [];
   const about = { ...sections, ...(caseName ? { keyResultsOf: `Figures of ${caseName}` } : {}) };
   if (hasUnrealFigures(answer)) {
     // Past the load it carries the other numbers are those of no state the part can be in.
     const carried = answer.checks.filter(({ id }) => id === "load_carried").map(({ label, value }) => ({ label, value }));
-    return { ...about, keyResults: carried, figures: [], results: [...(shownCase ? [shownCase] : []), ...carried, ...steps], resultParts: [] };
+    return { ...about, keyResults: carried, figures: [], results: [...(shownCase ? [shownCase] : []), ...carried], resultParts: [] };
   }
   const figureInput = { study, answer, unitSystem, safetyFactorBasis: basis, variantKind: variant?.kind };
   const rowsOf = (rows: readonly ResultFigure[]) => rows.map(({ label, value }) => ({ label, value }));
@@ -160,7 +159,7 @@ function analysisReportData(input: BuildReportDataInput, summary: ResultSummary,
       ] : structuralPictures(input, summary, fields, caseName),
     results: [
       ...(shownCase ? [shownCase] : []),
-      ...(nonlinear ? [{ label: "Load carried", value: `${formatPercent(nonlinear.loadFraction)}${nonlinear.loadFraction < 1 ? ", the last state that held" : ""}` }, ...steps] : []),
+      ...(nonlinear ? [{ label: "Load carried", value: `${formatPercent(nonlinear.loadFraction)}${nonlinear.loadFraction < 1 ? ", the last state that held" : ""}` }, { label: "Load steps", value: String(nonlinear.loadSteps) }] : []),
       ...rowsOf(main!.rows.filter(({ isInTable, isInCases }) => !isInTable && !(isOneOfSeveral && isInCases))),
       ...(structural?.transient ? [{ label: "Saved moments", value: String(structural.transient.frameCount) }] : []),
       ...(structural && !yieldsAnywhere(structural) ? [{ label: "Safety factor basis", value: basis.description }] : []),
@@ -238,13 +237,11 @@ function structuralPictures(input: BuildReportDataInput, summary: StructuralResu
   return decidingOf(answer)?.quantity === "movement" ? [displacement, stress] : [stress, displacement];
 }
 
-const gaveWay = ({ nonlinear }: StructuralResultSummary) => nonlinear !== undefined && nonlinear.loadFraction < 1;
-
 const hasUnrealFigures = (answer: StudyAnswer | null): answer is AnalysisAnswer => answer !== null && isAnalysisAnswer(answer) && answer.figuresAreUnreal;
 
 /** What a figure shows of a run that has more than one state. */
 function shownStateText(summary: StructuralResultSummary): string {
-  if (gaveWay(summary)) return ` at ${formatPercent(summary.nonlinear!.loadFraction)} of the load`;
+  if (carriedShare(summary) < 1) return ` at ${formatPercent(carriedShare(summary))} of the load`;
   return summary.frequencyResponse ? `, amplitudes at ${formatResultMetric(summary.frequencyResponse.peakFrequencyHz, "Hz")}` : "";
 }
 
@@ -383,7 +380,7 @@ function casesTable(input: BuildReportDataInput): ReportTable | null {
       if (!summary || !isStructuralResultSummary(summary)) return [name, contentOf(reference), MISSING, MISSING, MISSING, ...(hasGoal ? [MISSING] : [])];
       const { maxStress, maxStressUnits, maxDisplacement, maxDisplacementUnits, safetyFactor } = resultSummaryForUnits(rebaseSafetyFactorSummary(summary, basis.factor), unitSystem) as StructuralResultSummary;
       const judged = judgedCases.find(({ variantId }) => variantId === reference.id);
-      if (hasUnrealFigures(answer) && gaveWay(summary)) return [name, contentOf(reference), MISSING, MISSING, MISSING, ...(hasGoal ? [judged ? GOAL_STATE_WORDS[judged.state] : MISSING] : [])];
+      if (hasUnrealFigures(answer) && carriedShare(summary) < 1) return [name, contentOf(reference), MISSING, MISSING, MISSING, ...(hasGoal ? [judged ? GOAL_STATE_WORDS[judged.state] : MISSING] : [])];
       const factor = judged && "safetyFactor" in judged ? judged.safetyFactor : safetyFactor > 0 && !yieldsAnywhere(summary) ? safetyFactor : undefined;
       return [
         name,

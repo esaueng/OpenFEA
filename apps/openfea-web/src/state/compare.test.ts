@@ -355,12 +355,17 @@ describe("what cannot be compared", () => {
 });
 
 describe("yielding", () => {
-  const yields = (loadFraction: number, yieldedElements = 20) => structural({ stress: { rest: 270, corner: 300 }, summary: { nonlinear: { loadFraction, plasticity: { yieldedElements, maxPlasticStrain: 0.02 } } as never } });
+  const yields = (loadFraction: number, yieldedElements = 20, maxPlasticStrain = 0.06) => structural({ stress: { rest: 270, corner: 300 }, summary: { nonlinear: { loadFraction, plasticity: { yieldedElements, maxPlasticStrain } } as never } });
+
+  test("a run that only stopped is not said to have given way", () => {
+    expect(compare(run(1), run(2, yields(0.62, 20, 0.02))).refused).toBe("Run 2 stopped before the whole load, so it has no figures to compare.");
+    expect(compare(run(1, yields(0.5)), run(2, yields(0.62, 20, 0.02))).refused).toBe("Run 1 gave way before the whole load and Run 2 stopped before the whole load, so they have no figures to compare.");
+  });
 
   test("a part that gave way has no figures to compare", () => {
     expect(compare(run(1), run(2, yields(0.62)))).toMatchObject({ refused: "Run 2 gave way before the whole load, so it has no figures to compare.", quantities: [] });
     expect(compare(run(1, yields(0.5)), run(2, yields(0.62))).refused).toBe("Run 1 and Run 2 gave way before the whole load, so they have no figures to compare.");
-    const record = { ...recordOf("run-2"), loadFraction: 0.62, figures: [{ id: "stress", value: 270, units: "MPa" }, { id: "plastic_strain", value: 0.02, units: "" }] };
+    const record = { ...recordOf("run-2"), loadFraction: 0.62, figures: [{ id: "stress", value: 270, units: "MPa" }, { id: "plastic_strain", value: 0.06, units: "" }] };
     expect(compareRuns({ run: run(1), caseId: run(1).cases[0]!.id }, { run: comparedRunOfRecord("Run 2", "static_stress", record), caseId: "" }, "SI").refused).toBe("Run 2 gave way before the whole load, so it has no figures to compare.");
   });
 

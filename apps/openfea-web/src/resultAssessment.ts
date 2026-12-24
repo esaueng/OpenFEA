@@ -26,6 +26,48 @@ export function formatPlasticStrain(strain: number): string {
   return `${formatResultNumber(strain * 100)}%`;
 }
 
+/** Permanent strain past which equations for small changes of shape no longer describe the part. A choice, not computed. */
+export const LARGEST_FOLLOWED_STRAIN = 0.05;
+/** A part that moves this many times as far for the same added load as at the start has little left that holds it. A choice: a part that still carried its load was at 6 times, those that let go at 29 and more. */
+const RUNS_AWAY_FROM = 10;
+
+/** Whether the last step moved the part far more for its share of the load than the first one did. */
+export function runsAway({ nonlinear }: Pick<StructuralResultSummary, "nonlinear">): boolean {
+  const steps = nonlinear?.loadStepHistory ?? [];
+  const [before, last] = steps.slice(-2);
+  return last !== undefined && (last.maxDisplacement - before!.maxDisplacement) / (last.loadFraction - before!.loadFraction) > RUNS_AWAY_FROM * steps[0]!.maxDisplacement / steps[0]!.loadFraction;
+}
+
+/**
+ * The share of the load at which a part that yields gives way at the latest, with the last one before
+ * it that it carries, if the run says so. The solver can balance the whole load with a part that has
+ * long let go, so there the strain and the movement tell. Strain at a corner or a support edge
+ * alone does not: it grows with every finer mesh.
+ */
+export function givesWayAt({ nonlinear, solveRecord }: Pick<StructuralResultSummary, "nonlinear" | "solveRecord">): { at: number; after?: number } | null {
+  const { loadFraction = 1, loadStepHistory: steps, plasticity } = nonlinear ?? {};
+  if (!plasticity || plasticity.maxPlasticStrain <= LARGEST_FOLLOWED_STRAIN) return null;
+  const isStopped = loadFraction < 1;
+  if (!isStopped && !runsAway({ nonlinear })) return null;
+  const firstPast = (strains: readonly number[] = []) => strains.findIndex((strain) => strain > LARGEST_FOLLOWED_STRAIN);
+  const largest = steps?.map(({ maxPlasticStrain = 0 }) => maxPlasticStrain);
+  const rest = solveRecord?.plasticStrain?.restSteps;
+  let past = firstPast(rest ?? largest);
+  if (past < 0 && isStopped) past = firstPast(largest);
+  if (past < 0) return isStopped ? { at: loadFraction } : null;
+  return { at: steps![past]!.loadFraction, after: steps![past - 1]?.loadFraction };
+}
+
+/** "at 90% of the load at the latest", or where only the whole load is too much "past 90% of the load". */
+export const givesWayWhere = ({ at, after }: NonNullable<ReturnType<typeof givesWayAt>>, load: string) =>
+  at < 1 ? `at ${formatLoadReached(at)} of ${load} at the latest` : `past ${formatLoadReached(after!)} of ${load}`;
+
+/** The share of the load that the part carries for certain; 1 where that is all of it. */
+export function carriedShare(summary: Pick<StructuralResultSummary, "nonlinear" | "solveRecord">): number {
+  const way = givesWayAt(summary);
+  return way ? way.after ?? 0 : summary.nonlinear?.loadFraction ?? 1;
+}
+
 /** What the panel and the report call it, where the answer may be held against that of the rest of the part. */
 export function largestStrainLabel({ solveRecord }: StructuralResultSummary): string {
   const { corner, held_edge: edge, rest } = solveRecord?.plasticStrain ?? {};

@@ -30,7 +30,7 @@ export function AnalysisTab({ study, isSecond }: { study: Study; isSecond: boole
     olderRunNote(state, isOutdated)
   ].filter(Boolean).join(" "));
   if (!summary) return <p className="sheet-empty">{`Run the study. What it finds stands here under ${lowerFirst(label)}.`}</p>;
-  if (isUnreal && shows !== "load_steps") return <p className="sheet-empty">The run did not reach the whole load, so there are no figures to show.</p>;
+  if (isUnreal && shows !== "load_steps") return <p className="sheet-empty">The run did not carry the whole load, so there are no figures to show.</p>;
   return (
     <div className="analysis-tab">
       {note ? <p className="analysis-note">{note}</p> : null}

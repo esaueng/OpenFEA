@@ -4,7 +4,7 @@ import { describeRunSetup } from "../runSetup";
 import type { ResultMode } from "../workspaceViewTypes";
 import { judgedPlaceText } from "./answer";
 import { goalOf } from "./goals";
-import { compareRuns, countsOpenPlaces, hasNoRealFigures, sharedCases, sideNames, type ComparedQuantity, type ComparedRun, type Comparison } from "./compare";
+import { compareRuns, countsOpenPlaces, endedEarly, sharedCases, sideNames, type ComparedQuantity, type ComparedRun, type Comparison } from "./compare";
 import { readRun, type ReadRun } from "./comparedRuns";
 import { comparePictures, type ComparedPicture } from "./comparePictures";
 import type { ComparedChoice, ComparedPair, ComparedSideId } from "./comparison";
@@ -84,8 +84,8 @@ export function createComparisonReader() {
       const comparison = compareRuns(...sides, project.unitSystem);
       const inCommon = comparison.quantities.flatMap(({ id, mode }) => (mode ? [{ mode, label: mode === "mode_shape" ? shapeQuantityLabel(id === "load_factor") : resultQuantityLabel(mode, "von_mises") }] : []));
       const mode = (inCommon.find((item) => item.mode === wantedMode) ?? inCommon[0])?.mode ?? wantedMode;
-      const [isLeftUnreal, isRightUnreal] = sides.map(({ run, caseId }) => hasNoRealFigures(run, run.cases.find(({ id }) => id === caseId)!)) as [boolean, boolean];
-      const [leftData, rightData] = await Promise.all([isLeftUnreal ? null : pictureOf(choices.left.runId, left, leftCase), isRightUnreal ? null : pictureOf(choices.right.runId, right, rightCase)]);
+      const ends = sides.map(({ run, caseId }) => endedEarly(run, run.cases.find(({ id }) => id === caseId)!));
+      const [leftData, rightData] = await Promise.all([ends[0] ? null : pictureOf(choices.left.runId, left, leftCase), ends[1] ? null : pictureOf(choices.right.runId, right, rightCase)]);
       const drawn = comparePictures(mode, { ...sides[0], data: leftData }, { ...sides[1], data: rightData }, project.unitSystem);
       const names = sideNames(...sides);
       const side = (id: ComparedSideId, index: 0 | 1): ShownSide => {
@@ -101,7 +101,7 @@ export function createComparisonReader() {
           fromFile: comparison.limits.some((limit) => limit.id === "from_file") && Boolean(run.record?.importedFromFile),
           cases: run.cases,
           picture,
-          ...(picture ? {} : [isLeftUnreal, isRightUnreal][index] ? { noPicture: `${run.name} gave way before the whole load, so its colors would mean nothing.`, canRunAgain: false } : withoutPicture(state, run, choices[id].studyId)),
+          ...(picture ? {} : ends[index] ? { noPicture: `${run.name} ${ends[index]}, so its colors would mean nothing.`, canRunAgain: false } : withoutPicture(state, run, choices[id].studyId)),
           figures: [...comparison.quantities].sort((one, next) => HEAD_ORDER.lastIndexOf(next.id) - HEAD_ORDER.lastIndexOf(one.id)).map((quantity) => ({ id: quantity.id, text: figureText(quantity, id) + placeText(quantity.id, run, run.cases.find((item) => item.id === caseId)!, comparison) })),
           ...underGoal(run, caseId, comparison)
         };

@@ -2,7 +2,7 @@ import { classifyResultProvenance, isBucklingResultSummary, isModalResultSummary
 import type { DisplayModel, Project, ResultFieldType, ResultSummary, RunHistoryRecord, SolveRecord, StructuralResultSummary, Study } from "@openfea/schema";
 import type { LocalResultBundle } from "./projectFile";
 import { describeRunSetup, runSetupChanges } from "./runSetup";
-import { yieldsAnywhere } from "./resultAssessment";
+import { LARGEST_FOLLOWED_STRAIN, carriedShare, givesWayAt, yieldsAnywhere } from "./resultAssessment";
 import type { DocumentState } from "./state/projectDocument";
 import { setupFingerprint } from "./state/runInputs";
 import { formatResultNumber, resultValueForUnits, type UnitSystem } from "./unitDisplay";
@@ -73,18 +73,18 @@ export function runFigures(summary: ResultSummary): RunFigure[] {
 export function createRunRecord(
   { runId, project, study, displayModel, bundle }: { runId: string; project: Project; study: Study; displayModel: DisplayModel; bundle: LocalResultBundle }
 ): RunHistoryRecord | null {
-  const { summary, caseName } = summaryOfRun(bundle);
+  const { summary, caseName, cases = [summary] } = summaryOfRun(bundle);
   const figures = runFigures(summary);
   if (!figures.length || classifyResultProvenance(summary.provenance) !== "production_fea") return null;
   const mesh = recordedMesh(summary.solveRecord?.mesh ?? bundle.solverMeshSummary);
-  const loadFraction = "nonlinear" in summary ? summary.nonlinear?.loadFraction : undefined;
+  const loadFractions = cases.flatMap((item) => (isStructuralResultSummary(item) && carriedShare(item) < 1 ? givesWayAt(item)?.at ?? item.nonlinear!.loadFraction : []));
   return {
     version: 1,
     runId,
     finishedAt: summary.solveRecord?.solvedAt ?? new Date().toISOString(),
     ...(caseName ? { caseName } : {}),
     ...(mesh ? { mesh } : {}),
-    ...(loadFraction !== undefined && loadFraction < 1 ? { loadFraction } : {}),
+    ...(loadFractions.length ? { loadFraction: Math.min(...loadFractions) } : {}),
     figures,
     ...(isModalResultSummary(summary) ? { frequenciesHz: summary.modes.map((mode) => mode.frequencyHz) } : {}),
     ...describeRunSetup({ project, study, displayModel }),
@@ -101,10 +101,10 @@ function recordedMesh(solved: (Pick<SolveRecord["mesh"], "nodes" | "elements"> &
 export const ENVELOPE_NAME = "Envelope";
 
 /** A run of several load cases is recorded by its envelope: the worst value of any of them. */
-function summaryOfRun(bundle: LocalResultBundle): { summary: ResultSummary; caseName?: string } {
+function summaryOfRun(bundle: LocalResultBundle): { summary: ResultSummary; caseName?: string; cases?: ResultSummary[] } {
   const variants = bundle.variants ?? [];
   const envelope = variants.find((variant) => variant.kind === "envelope");
-  if (envelope) return { summary: envelope.summary, caseName: envelope.name };
+  if (envelope) return { summary: envelope.summary, caseName: envelope.name, cases: variants.flatMap(({ kind, summary }) => (kind === "envelope" ? [] : [summary])) };
   // A run over time has none, because its cases are kept one by one.
   const cases = (bundle.variantRefs ?? []).flatMap(({ summary }) => (summary && isStructuralResultSummary(summary) ? [summary] : []));
   if (cases.length > 1 && cases.length === bundle.variantRefs!.length) {
@@ -196,6 +196,8 @@ export interface RunHistoryRow {
   loadFraction?: number;
   /** The part yielded under less than the whole load, so its figures are those of no state it can be in. */
   isUnreal?: boolean;
+  /** It ended because the part let go. */
+  gaveWay?: boolean;
   /** The figures came with a project file. */
   fromFile?: boolean;
   /** What the safety factor is held against, where that differs in the table. */
@@ -236,6 +238,9 @@ export function factorLabel(strengths: readonly string[]): string {
 /** The part yielded under less than the whole load, so its figures are those of no state it can be in. */
 export const isUnreal = ({ loadFraction, figures }: Pick<RunHistoryRecord, "figures" | "loadFraction">) => loadFraction !== undefined && figures.some(({ id }) => id === "plastic_strain");
 
+/** Whether a run without figures ended because the part let go, and not only the calculation. */
+export const hasLetGo = ({ figures }: Pick<RunHistoryRecord, "figures">) => figures.some(({ id, value }) => id === "plastic_strain" && value > LARGEST_FOLLOWED_STRAIN);
+
 /** `judged` has the runs whose judged figures are known, by run id. */
 export function runHistoryTable(project: Pick<Project, "runHistory" | "unitSystem">, studyId: string, judged: ReadonlyMap<string, JudgedFigures> = new Map()): RunHistoryTable {
   const records = runRecordsOf(project, studyId);
@@ -253,7 +258,7 @@ export function runHistoryTable(project: Pick<Project, "runHistory" | "unitSyste
     ...(record.mesh ? { nodes: record.mesh.nodes } : {}),
     ...(record.caseName ? { caseName: record.caseName } : {}),
     ...(record.loadFraction !== undefined ? { loadFraction: record.loadFraction } : {}),
-    ...(isUnreal(record) ? { isUnreal: true } : {}),
+    ...(isUnreal(record) ? { isUnreal: true, gaveWay: hasLetGo(record) } : {}),
     ...(record.importedFromFile ? { fromFile: true } : {}),
     ...(new Set(strengths).size > 1 ? { strength: strengths[records.indexOf(record)] } : {}),
     cells: columns.map(({ id }) => {

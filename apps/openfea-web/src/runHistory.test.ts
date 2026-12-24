@@ -172,6 +172,16 @@ describe("the table", () => {
     expect(ids(0)).toContain("safety_factor");
   });
 
+  test("a run says where the part gave way in one of its cases, though the calculation went on", () => {
+    const { nonlinear } = nonlinearSummary;
+    const letGo = { ...nonlinearSummary, nonlinear: { ...nonlinear!, loadFraction: 1, plasticity: { ...nonlinear!.plasticity!, maxPlasticStrain: 9 }, loadStepHistory: [[0.5, 1, 0], [0.9, 2, 0.06], [1, 170, 9]].map(([loadFraction, maxDisplacement, maxPlasticStrain]) => ({ loadFraction: loadFraction!, maxDisplacement: maxDisplacement!, maxPlasticStrain })) } };
+    const { loadStepHistory: _own, ...ofAll } = letGo.nonlinear;
+    const variants = [{ id: "a", name: "Push", kind: "case", summary: letGo }, { id: "all", name: "Envelope", kind: "envelope", summary: { ...letGo, nonlinear: ofAll } }];
+    const record = createRunRecord({ runId: "run", project, study, displayModel, bundle: { ...computedResults("run", 40), summary: letGo, variants } as never })!;
+    expect(record).toMatchObject({ caseName: "Envelope", loadFraction: 0.9 });
+    expect(runHistoryTable(withRecords(record), study.id).rows[0]).toMatchObject({ isUnreal: true, gaveWay: true });
+  });
+
   test("a run of cases that are kept one by one is recorded by the worst of them", () => {
     const run = computedResults("run", 40);
     const refs = [40, 90].map((maxStress, index) => ({ id: `case-${index}`, name: `Case ${index}`, kind: "case" as const, summary: computedResults("run", maxStress).summary }));
