@@ -151,8 +151,7 @@ describe("browser solve limits", () => {
     expect(outcome.ok).toBe(false);
     if (outcome.ok) return;
     expect(outcome.error.code).toBe("max-dofs-exceeded");
-    expect(outcome.error.message).toContain("555,579");
-    expect(outcome.error.message).toContain("500,000");
+    expect(outcome.error.message).toContain("185,193 nodes, more than the 166,666");
   });
 
   test("running at cloud limits emits no deviation diagnostic (parity mode)", () => {
@@ -196,8 +195,8 @@ describe("dynamic runtime guards", () => {
     expect(outcome.ok).toBe(false);
     if (outcome.ok) return;
     expect(outcome.error.code).toBe("dynamic-step-budget-exceeded");
-    expect(outcome.error.message).toContain("integration steps");
-    expect(outcome.error.message).toContain("Increase the time step");
+    expect(outcome.error.message).toContain("time steps, more than the");
+    expect(outcome.error.message).toContain("Use a longer time step");
     // The cloud runner is retired; guard messages must not point users at it.
     expect(outcome.error.message).not.toContain("Cloud");
   });

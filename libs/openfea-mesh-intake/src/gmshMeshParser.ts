@@ -57,7 +57,7 @@ export class CoreCloudMeshingError extends Error {
   constructor(code: string, message: string, options: { status?: number; diagnostics?: unknown[] } = {}) {
     // Trailing dots are trimmed with a linear scan instead of /\.+$/, because
     // CodeQL flags the anchored quantifier as polynomial on untrusted input.
-    super(`${trimTrailingDots(message)}. No local estimate fallback was used.`);
+    super(`${trimTrailingDots(message)}. No estimate was used instead.`);
     this.name = "CoreCloudMeshingError";
     this.code = code;
     this.status = options.status ?? 422;
@@ -67,7 +67,7 @@ export class CoreCloudMeshingError extends Error {
 
 /** Parse msh 2.2 text, such as a mesh file a user uploads. */
 export function parseMshText(meshFile: string): GmshMesh {
-  if (meshFile.length > MAX_GMSH_TEXT_CHARACTERS) throw new CoreCloudMeshingError("mesh-too-large", "Gmsh mesh exceeds the 64 MiB parser limit");
+  if (meshFile.length > MAX_GMSH_TEXT_CHARACTERS) throw new CoreCloudMeshingError("mesh-too-large", "The mesh is larger than the 64 MiB that can be read");
   const sections = gmshSections(meshFile);
   return {
     physicalNames: parsePhysicalNames(sections.get("PhysicalNames") ?? []),
@@ -78,11 +78,11 @@ export function parseMshText(meshFile: string): GmshMesh {
 
 export function parseGmshMeshToCoreVolumeMesh(mesh: GmshMesh | string, options: ParseOptions = {}): CoreVolumeMeshArtifact {
   const { nodeTags, coordinates: gmshCoordinates, physicalNames, blocks } = typeof mesh === "string" ? parseMshText(mesh) : mesh;
-  if (nodeTags.length > MAX_GMSH_NODES) throw new CoreCloudMeshingError("node-limit-exceeded", "Gmsh mesh exceeds the 500,000-node parser limit");
+  if (nodeTags.length > MAX_GMSH_NODES) throw new CoreCloudMeshingError("node-limit-exceeded", "The mesh has more than the 500,000 nodes that can be read");
   const physicalByKey = new Map(physicalNames.map((name) => [`${name.dimension}:${name.tag}`, name.name]));
   const isVolume = (block: GmshElementBlock) => elementType(block.typeCode) !== undefined;
   if (!blocks.some((block) => isVolume(block) && block.nodes.length > 0)) {
-    throw new CoreCloudMeshingError("empty-volume-mesh", "Gmsh mesh did not contain Tet4 or Tet10 volume elements");
+    throw new CoreCloudMeshingError("empty-volume-mesh", "The mesh has no elements inside the part");
   }
 
   const used = blocks.filter((block) => isVolume(block) || surfaceElementType(block.typeCode) !== undefined);
@@ -229,7 +229,7 @@ function parsePhysicalNames(lines: string[]): GmshPhysicalName[] {
 
 function parseNodes(lines: string[]): Pick<GmshMesh, "nodeTags" | "coordinates"> {
   const count = Number.parseInt(lines[0] ?? "0", 10);
-  if (!Number.isInteger(count) || count < 0 || count > MAX_GMSH_NODES) throw new CoreCloudMeshingError("node-limit-exceeded", "Gmsh mesh exceeds the 500,000-node parser limit");
+  if (!Number.isInteger(count) || count < 0 || count > MAX_GMSH_NODES) throw new CoreCloudMeshingError("node-limit-exceeded", "The mesh has more than the 500,000 nodes that can be read");
   const nodeTags: number[] = [];
   const coordinates: number[] = [];
   for (const line of lines.slice(1, count + 1)) {
@@ -247,7 +247,7 @@ function parseNodes(lines: string[]): Pick<GmshMesh, "nodeTags" | "coordinates">
 
 function parseElements(lines: string[]): GmshElementBlock[] {
   const count = Number.parseInt(lines[0] ?? "0", 10);
-  if (!Number.isInteger(count) || count < 0 || count > MAX_GMSH_ELEMENTS) throw new CoreCloudMeshingError("element-limit-exceeded", "Gmsh mesh exceeds the 2,000,000-record parser limit");
+  if (!Number.isInteger(count) || count < 0 || count > MAX_GMSH_ELEMENTS) throw new CoreCloudMeshingError("element-limit-exceeded", "The mesh has more than the 2,000,000 elements that can be read");
   const blocks: Array<GmshElementBlock & { nodes: number[] }> = [];
   for (const line of lines.slice(1, count + 1)) {
     const parts = line.split(/\s+/).map((part) => Number.parseInt(part, 10));

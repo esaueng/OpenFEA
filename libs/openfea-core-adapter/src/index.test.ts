@@ -381,7 +381,7 @@ describe("advanced load adapter contracts", () => {
     });
     expect(openFeaCoreEligibility(dynamicStudy, cantileverDisplayModel())).toEqual({
       ok: false,
-      reason: "Equivalent bolt preload is supported for static stress and buckling studies only."
+      reason: "A bolt preload applies to static stress and buckling studies only."
     });
   });
 
@@ -394,7 +394,7 @@ describe("advanced load adapter contracts", () => {
     expect(eligibility.ok ? "" : eligibility.reason).toMatch(/newer version of OpenFEA/);
     const buckling = StudySchema.parse({ ...studyFixture(), type: "fatigue_v9" });
     expect(openFeaCoreEligibility(buckling, cantileverDisplayModel()).ok).toBe(false);
-    expect(() => buildOpenFeaCoreModelForStudy(buckling, cantileverDisplayModel())).toThrow(/does not support this analysis type/);
+    expect(() => buildOpenFeaCoreModelForStudy(buckling, cantileverDisplayModel())).toThrow(/This version cannot solve the study/);
   });
 });
 
@@ -731,7 +731,7 @@ describe("per-model solver backend resolution", () => {
     // fail with the actionable mesh-required reason, never estimate.
     const withoutCapability = openFeaCoreEligibility(study, bracketDisplayModelFixture());
     expect(withoutCapability.ok).toBe(false);
-    if (!withoutCapability.ok) expect(withoutCapability.reason).toMatch(/needs a volume mesh/i);
+    if (!withoutCapability.ok) expect(withoutCapability.reason).toMatch(/needs a mesh before it can be solved, and no mesh can be made here/);
     expect(resolveSolverBackend(study, bracketDisplayModelFixture())).toEqual({
       backend: "opencae_core_local",
       source: "auto"
@@ -1023,7 +1023,7 @@ describe("per-model solver backend resolution", () => {
     const outcome = trySolveOpenFeaCoreStudy({ study, runId: "run-explicit-local", displayModel: bracketDisplayModelFixture() });
     expect(outcome.ok).toBe(false);
     if (outcome.ok) throw new Error("Explicit local + ineligible must keep failing hard.");
-    expect(outcome.reason).toMatch(/needs a volume mesh|in-browser meshing is unavailable/i);
+    expect(outcome.reason).toMatch(/needs a mesh before it can be solved, and no mesh can be made here/);
   });
 
   test("autoSolverBackend is local for every study (single execution path since B4a)", () => {

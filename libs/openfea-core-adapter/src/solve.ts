@@ -95,7 +95,7 @@ export function trySolveOpenFeaCoreStudy({ study, sourceStudies = [], runId, dis
     if (study.type === "steady_state_thermal") {
       const coreBuild = buildOpenFeaCoreModelForStudy(study, displayModel, customMaterials);
       const solved = solveThermalModel(coreBuild.model, kernelOptions);
-      return solved.ok ? thermalOutcome(coreBuild, solved, runId) : solveFailure(solved.error, "OpenFEA Core thermal solve failed");
+      return solved.ok ? thermalOutcome(coreBuild, solved, runId) : solveFailure(solved.error);
     }
     const sources = temperaturesFromThermalStudies(study, sourceStudies, displayModel, customMaterials, kernelOptions);
     if (!sources.ok) return sources;
@@ -145,7 +145,7 @@ export function trySolveOpenFeaCoreStudy({ study, sourceStudies = [], runId, dis
       ];
       if (variants.length > 1) variants.push(staticEnvelopeVariant(variants, runId));
       const active = variants[0];
-      if (!active) return { ok: false, code: "missing-load-cases", reason: "OpenFEA Core requires at least one enabled load case or combination." };
+      if (!active) return { ok: false, code: "missing-load-cases", reason: "Switch on a load case that has loads." };
       const results = [...solved.cases, ...solved.combinations].map(({ result }) => result);
       return {
         ok: true,
@@ -195,7 +195,7 @@ export function trySolveOpenFeaCoreStudy({ study, sourceStudies = [], runId, dis
       if (!solved.ok) return solveFailure(solved.error);
       const active = firstCompleted;
       const firstCore = solved.cases[0]?.result;
-      if (!active || !firstCore) return { ok: false, code: "missing-load-cases", reason: "OpenFEA Core requires at least one enabled dynamic load case." };
+      if (!active || !firstCore) return { ok: false, code: "missing-load-cases", reason: "Switch on a load case that has loads." };
       return {
         ok: true,
         solverBackend: "opencae-core-mdof-tet",
@@ -252,12 +252,12 @@ export function trySolveOpenFeaCoreStudy({ study, sourceStudies = [], runId, dis
   } catch (error) {
     const outOfMemory = outOfMemoryError(error);
     if (outOfMemory) return solveFailure(outOfMemory);
-    return { ok: false, reason: error instanceof Error ? error.message : "OpenFEA Core solve failed." };
+    return { ok: false, reason: error instanceof Error ? error.message : "The run failed." };
   }
 }
 
-function solveFailure(error: { code: string; message: string }, prefix = "OpenFEA Core solve failed"): { ok: false; code: string; reason: string } {
-  return { ok: false, code: error.code, reason: error.code === "cancelled" ? "OpenFEA Core solve cancelled." : `${prefix}: ${error.message}` };
+function solveFailure(error: { code: string; message: string }, prefix = ""): { ok: false; code: string; reason: string } {
+  return { ok: false, code: error.code, reason: error.code === "cancelled" ? "The run was stopped." : `${prefix}${error.message}` };
 }
 
 function elementPeaksOf(results: ReadonlyArray<[variantId: string, result: CoreStructuralSolveResult]>): Pick<LocalSolveResult, "elementPeaks"> {
@@ -303,7 +303,7 @@ function temperaturesFromThermalStudies(
     const eligibility = openFeaCoreEligibility(onThisMesh, displayModel, undefined, customMaterials);
     if (!eligibility.ok) return { ok: false, reason: `${loadLabel(study, load)}: ${source.name} cannot be solved. ${eligibility.reason}` };
     const solved = solveThermalModel(buildOpenFeaCoreModelForStudy(onThisMesh, displayModel, customMaterials).model, options);
-    if (!solved.ok) return solveFailure(solved.error, `OpenFEA Core could not solve ${source.name}`);
+    if (!solved.ok) return solveFailure(solved.error, `${source.name} could not be solved: `);
     nodalTemperatures.set(sourceId, Array.from(solved.result.temperature));
   }
   return { ok: true, nodalTemperatures };
@@ -408,11 +408,11 @@ export async function trySolveOpenFeaCoreStudyAutomatic(args: {
       return { ok: false, code: "webgpu-combinations-unsupported", reason: "WebGPU matrix-free execution currently supports independent static load cases, not load combinations." };
     }
     const loadCases = structuralLoadCases(study).filter((loadCase) => loadCase.enabled);
-    if (!loadCases.length) return { ok: false, code: "missing-load-cases", reason: "OpenFEA Core requires at least one enabled static load case." };
+    if (!loadCases.length) return { ok: false, code: "missing-load-cases", reason: "Switch on a load case that has loads." };
     const variants: RunVariantResult[] = [];
     let firstCore: CoreStructuralSolveResult | undefined;
     for (const loadCase of loadCases) {
-      if (hooks?.shouldCancel?.()) return { ok: false, code: "cancelled", reason: "OpenFEA Core solve cancelled." };
+      if (hooks?.shouldCancel?.()) return { ok: false, code: "cancelled", reason: "The run was stopped." };
       const stepIndex = coreStepIndexForLoadCase(coreBuild.model, loadCase.id);
       const solved = await solveStaticTet4ModelWebGpu(coreBuild.model, stepIndex, {
         tolerance: Math.max(BROWSER_SOLVE_LIMITS.tolerance, 1e-6),
@@ -446,7 +446,7 @@ export async function trySolveOpenFeaCoreStudyAutomatic(args: {
       }
     };
   } catch (error) {
-    return { ok: false, reason: error instanceof Error ? error.message : "OpenFEA Core automatic solve failed." };
+    return { ok: false, reason: error instanceof Error ? error.message : "The run failed." };
   }
 }
 

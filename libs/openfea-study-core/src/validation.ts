@@ -105,7 +105,7 @@ function entryDiagnostics(group: "support" | "load", entry: Constraint | Load, d
   const refs = selectionRefsFor(entry);
   const missing = refs.some((ref) => study.namedSelections.find((item) => item.id === ref)?.entityType !== definition.selection);
   if (missing || !refs.length) {
-    diagnostics.push(diagnostic(STEP_OF_GROUP[group], `validation-${group}-selection-${entry.id}`, `${noun} ${name} must reference a ${definition.selection} selection.`, entry.id));
+    diagnostics.push(diagnostic(STEP_OF_GROUP[group], `validation-${group}-selection-${entry.id}`, `${noun} ${name} has no ${definition.selection} in this part. Pick one for it.`, entry.id));
   }
   for (const problem of parameterProblems(definition, entry.parameters)) {
     const isAbsent = entry.parameters[problem.key] === undefined;
@@ -151,10 +151,10 @@ export function hasHeatFlowDriver(study: Study): boolean {
   return new Set(temperatures.filter(Number.isFinite)).size > 1;
 }
 
-export function modeCountDiagnostics(modeCount: unknown, id: string, subject: string): StudyDiagnostic[] {
+export function modeCountDiagnostics(modeCount: unknown, id: string): StudyDiagnostic[] {
   return Number.isInteger(modeCount) && Number(modeCount) >= 1 && Number(modeCount) <= MAX_MODE_COUNT
     ? []
-    : [diagnostic("run", id, `${subject} mode count must be from 1 through ${MAX_MODE_COUNT}.`)];
+    : [diagnostic("run", id, `The number of shapes must be from 1 to ${MAX_MODE_COUNT}.`)];
 }
 
 export function harmonicSettingsDiagnostics(settings: HarmonicSolverSettings): StudyDiagnostic[] {
@@ -189,15 +189,15 @@ export function yieldingDiagnostics(study: Study): StudyDiagnostic[] {
 export function dynamicSettingsDiagnostics(settings: DynamicSolverSettings): StudyDiagnostic[] {
   const diagnostics: StudyDiagnostic[] = [];
   if (!(settings.endTime > settings.startTime)) {
-    diagnostics.push(diagnostic("run", "validation-dynamic-end-time", "The end time must be greater than start time."));
+    diagnostics.push(diagnostic("run", "validation-dynamic-end-time", "The end time must be after the start time."));
   }
   if (!(settings.timeStep > 0)) {
-    diagnostics.push(diagnostic("run", "validation-dynamic-time-step", "The time step must be greater than zero."));
+    diagnostics.push(diagnostic("run", "validation-dynamic-time-step", "The time step must be above zero."));
   } else if (settings.endTime > settings.startTime && (settings.endTime - settings.startTime) / settings.timeStep > MAX_DYNAMIC_INTEGRATION_STEPS) {
-    diagnostics.push(diagnostic("run", "validation-dynamic-step-count", `This run would need more than ${MAX_DYNAMIC_INTEGRATION_STEPS.toLocaleString("en-US")} integration steps. Increase the time step or shorten the time range.`));
+    diagnostics.push(diagnostic("run", "validation-dynamic-step-count", `This run would need more than ${MAX_DYNAMIC_INTEGRATION_STEPS.toLocaleString("en-US")} time steps. Use a longer time step or a shorter time range.`));
   }
   if (!(settings.outputInterval > 0 && settings.outputInterval >= settings.timeStep)) {
-    diagnostics.push(diagnostic("run", "validation-dynamic-output-interval", "The output interval must be greater than zero and no smaller than the time step."));
+    diagnostics.push(diagnostic("run", "validation-dynamic-output-interval", "The output interval must be at least one time step."));
   }
   if (!(settings.dampingRatio >= 0)) {
     diagnostics.push(diagnostic("run", "validation-dynamic-damping", "The damping ratio cannot be negative."));
@@ -215,19 +215,19 @@ export function loadCaseDiagnostics(study: Study, { usesLoadCombinations, studyP
   const assignmentCounts = new Map(study.loads.map((load) => [load.id, 0]));
   const nameOf = (loadId: string) => boundaryEntryName(study.loads.find(({ id }) => id === loadId)!);
   for (const loadCase of loadCases) {
-    if (caseIds.has(loadCase.id)) diagnostics.push(diagnostic("loads", `validation-load-case-duplicate-${loadCase.id}`, `Load case ID ${loadCase.id} is duplicated.`));
+    if (caseIds.has(loadCase.id)) diagnostics.push(diagnostic("loads", `validation-load-case-duplicate-${loadCase.id}`, `Two load cases share the ID ${loadCase.id}.`));
     caseIds.add(loadCase.id);
     for (const loadId of loadCase.loadIds) {
       const count = assignmentCounts.get(loadId);
       if (count === undefined) {
-        diagnostics.push(diagnostic("loads", `validation-load-case-unknown-load-${loadCase.id}-${loadId}`, `Load case ${loadCase.name} references unknown load ${loadId}.`));
+        diagnostics.push(diagnostic("loads", `validation-load-case-unknown-load-${loadCase.id}-${loadId}`, `Load case ${loadCase.name} has a load that is not in this study (${loadId}).`));
       } else {
         assignmentCounts.set(loadId, count + 1);
       }
     }
   }
   for (const [loadId, count] of assignmentCounts) {
-    if (count === 0) diagnostics.push(diagnostic("loads", `validation-load-case-unassigned-${loadId}`, `Load ${nameOf(loadId)} must belong to exactly one load case.`));
+    if (count === 0) diagnostics.push(diagnostic("loads", `validation-load-case-unassigned-${loadId}`, `Load ${nameOf(loadId)} is in no load case. Put it into one.`));
     if (count > 1) diagnostics.push(diagnostic("loads", `validation-load-case-repeated-${loadId}`, `Load ${nameOf(loadId)} belongs to more than one load case.`));
   }
   const combinations = study.loadCombinations ?? [];

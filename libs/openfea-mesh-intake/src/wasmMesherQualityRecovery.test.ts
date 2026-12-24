@@ -247,7 +247,7 @@ describe("STEP quality recovery orchestration", () => {
   test("does not enter an unbounded deep-refinement rung after PLC failures", async () => {
     fake.state.scenario = "deep_refinement";
 
-    await expect(meshStepToMshV2(new Uint8Array([1]), { elementOrder: 2, meshSizeMm: 12 })).rejects.toThrow(/surfaces pass through each other/);
+    await expect(meshStepToMshV2(new Uint8Array([1]), { elementOrder: 2, meshSizeMm: 12 })).rejects.toThrow(/faces pass through each other/);
     expect(fake.state.attempts.some((attempt) => attempt.sizeMm < 4)).toBe(false);
   });
 

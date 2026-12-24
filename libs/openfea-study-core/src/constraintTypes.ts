@@ -53,16 +53,16 @@ export const CONSTRAINT_DEFINITIONS: Record<ConstraintType, BoundaryDefinition> 
     multiFace: "each",
     parameters: CONSTRAINT_PARAMETER_SCHEMAS.prescribed_displacement,
     problems: {
-      value: { id: "value", message: (name) => `Support ${name} needs a finite displacement value in mm.` },
-      component: { id: "component", message: (name) => `Support ${name} needs a displacement component (x, y, or z).` }
+      value: { id: "value", message: (name) => `Support ${name} needs a distance.` },
+      component: { id: "component", message: (name) => `Support ${name} needs an axis: x, y or z.` }
     },
     defaultParameters: () => ({ ...defaultQuantities(displacement, "mm"), component: "z" }),
-    describe: (entry, context) => `Prescribed displacement (${describeQuantity(entry.parameters.value, "length", context)} ${String(entry.parameters.component ?? "z")})`
+    describe: (entry, context) => `Displacement (${describeQuantity(entry.parameters.value, "length", context)} ${String(entry.parameters.component ?? "z")})`
   },
   symmetry: {
     label: "Symmetry",
     noun: "symmetry support",
-    help: "Holds a flat face only in its normal direction, like a roller or a symmetry plane.",
+    help: "Holds a flat face only at right angles to itself, as on a symmetry plane or a roller.",
     physics: "structural",
     selection: "face",
     labelPrefix: "SYM",
@@ -73,8 +73,8 @@ export const CONSTRAINT_DEFINITIONS: Record<ConstraintType, BoundaryDefinition> 
     problems: {},
     defaultParameters: () => ({}),
     describe: (_entry, context) => context.heldAxis
-      ? `Symmetry / roller (holds ${context.heldAxis.toUpperCase()}, the face normal)`
-      : "Symmetry / roller (holds the face normal)"
+      ? `Symmetry (holds ${context.heldAxis.toUpperCase()}, at right angles to the face)`
+      : "Symmetry (holds at right angles to the face)"
   },
   elastic_support: {
     label: "Elastic",

@@ -47,27 +47,26 @@ export type MeshQualityGateResult = {
  */
 export function enforceWasmMeshQualityGate(
   artifact: CoreVolumeMeshArtifact,
-  qualityMinSICN: number | undefined,
-  context: string
+  qualityMinSICN: number | undefined
 ): MeshQualityGateResult {
   if (qualityMinSICN === undefined || !Number.isFinite(qualityMinSICN)) {
     throw new MeshQualityError(
-      `${context}: gmsh did not report element quality (minSICN), so the mesh cannot pass the quality gate. ` +
-        "Re-run meshing; if this persists, adjust the mesh size or simplify the geometry."
+      "The shape of the elements could not be checked, so the mesh was not used. " +
+        "Generate the mesh again. If that does not help, change the element size or simplify the part."
     );
   }
   if (qualityMinSICN < MESH_QUALITY_REJECT_MIN_SICN) {
     throw new MeshQualityError(
-      `${context}: mesh rejected — worst element quality minSICN=${qualityMinSICN.toFixed(4)} is below the ` +
-        `${MESH_QUALITY_REJECT_MIN_SICN} floor (near-degenerate elements would corrupt stress results). ` +
-        "Try a finer or coarser mesh preset, or simplify thin/sliver features in the geometry near the failure."
+      `The mesh was not used, because its worst element is almost flat (shape measure ${qualityMinSICN.toFixed(4)}, at least ` +
+        `${MESH_QUALITY_REJECT_MIN_SICN} is needed). ` +
+        "Try a finer or coarser mesh, or remove thin slivers from the part."
     );
   }
   const warnings: string[] = [];
   if (qualityMinSICN < MESH_QUALITY_WARN_MIN_SICN) {
     warnings.push(
-      `Mesh quality warning: worst element minSICN=${qualityMinSICN.toFixed(3)} is below ${MESH_QUALITY_WARN_MIN_SICN}. ` +
-        "Results near the worst elements may be less accurate; consider a different mesh preset."
+      `The worst element is rather flat (shape measure ${qualityMinSICN.toFixed(3)}, better above ${MESH_QUALITY_WARN_MIN_SICN}). ` +
+        "Results near it can be less accurate. Another mesh preset may help."
     );
   }
   artifact.metadata.meshQuality = {

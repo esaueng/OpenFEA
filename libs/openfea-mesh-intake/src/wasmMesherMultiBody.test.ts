@@ -118,7 +118,7 @@ describe("per-body STEP meshing (plan 036 R1.3)", () => {
         { name: "body:step-object-1", shape: { min: [0, -10, 0], max: [160, 10, 10] } },
         { name: "body:step-object-2", shape: { min: [-10, -30, 0], max: [10, 30, 10] } }
       ]
-    })).rejects.toThrow(/STEP bodies overlap[\s\S]*use one material for the whole model\.$/);
+    })).rejects.toThrow(/more bodies overlap[\s\S]*use one material for the whole part\.$/);
   });
 });
 
@@ -164,8 +164,8 @@ describe("diagnoseStepMeshFailure", () => {
     const raw = new Error("gmshModelMeshGenerate: PLC Error:  A segment and a facet intersect at point (12.3, 4.5, 6.7).");
     const diagnosed = diagnoseStepMeshFailure(raw);
     expect(diagnosed).toBeInstanceOf(StepGeometryError);
-    expect(diagnosed.message).toContain("surfaces pass through each other");
-    expect(diagnosed.message).toContain("overlapping solid bodies or a self-intersecting boolean");
+    expect(diagnosed.message).toContain("faces pass through each other");
+    expect(diagnosed.message).toContain("from solid bodies that overlap");
     // Sewing advice is wrong for a closed-but-self-intersecting shell.
     expect(diagnosed.message).not.toContain("Close the gaps");
     // The raw mesher wording stays available for diagnosis.

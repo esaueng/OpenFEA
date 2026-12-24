@@ -1,9 +1,9 @@
 import { LOAD_PARAMETER_SCHEMAS, type LoadType, type SupportedLoadType } from "@openfea/schema";
 import { defaultQuantities, describeQuantity, type BoundaryDefinition, type ParameterProblem, type QuantityInput } from "./boundaryDefinition";
 
-const MAGNITUDE: ParameterProblem = { id: "value", message: (name) => `Load ${name} needs a positive finite magnitude.` };
-const SIGNED_MAGNITUDE: ParameterProblem = { id: "value", message: (name) => `Load ${name} needs a finite non-zero magnitude.` };
-const DIRECTION: ParameterProblem = { id: "direction", message: (name) => `Load ${name} needs a 3D direction vector.` };
+const MAGNITUDE: ParameterProblem = { id: "value", message: (name) => `Load ${name} needs a size above zero.` };
+const SIGNED_MAGNITUDE: ParameterProblem = { id: "value", message: (name) => `Load ${name} needs a size other than zero.` };
+const DIRECTION: ParameterProblem = { id: "direction", message: (name) => `Load ${name} needs a direction.` };
 
 const bodyTemperature: readonly QuantityInput[] = [
   { key: "value", label: "Temperature", kind: "temperature", example: { SI: "80 °C", US: "180 °F" }, signed: true },
@@ -45,7 +45,7 @@ function loadDefinition(type: SupportedLoadType, physics: "structural" | "therma
 export const LOAD_DEFINITIONS: Record<LoadType, BoundaryDefinition> = {
   force: loadDefinition("force", "structural", {
     label: "Force",
-    help: "A total force spread over the face by area. Its visual point does not affect the solve.",
+    help: "A total force, spread evenly over the face. Where its arrow stands does not matter.",
     storedUnits: "N",
     quantity: { label: "Force", kind: "force", example: FORCE_EXAMPLE },
     multiFace: "shared",
@@ -90,11 +90,11 @@ export const LOAD_DEFINITIONS: Record<LoadType, BoundaryDefinition> = {
   remote_force: loadDefinition("remote_force", "structural", {
     label: "Remote force",
     help: "A force acting at a point away from the face, applied as a force and a moment.",
-    caution: "The force and its moment are spread over the face, which can still bend. It is not a rigid link (MPC).",
+    caution: "The force and its moment are spread over the face, which can still bend. Nothing rigid connects the two.",
     storedUnits: "N",
     quantity: { label: "Force", kind: "force", example: FORCE_EXAMPLE },
     controls: ["remote_point"],
-    problems: { remotePoint: { id: "remote-point", message: (name) => `Remote force ${name} needs explicit remote-point coordinates.` } },
+    problems: { remotePoint: { id: "remote-point", message: (name) => `Remote force ${name} needs the point it acts at.` } },
     multiFace: "shared",
     multiFaceNote: {
       row: "force and moment shared over the combined area",
@@ -122,15 +122,15 @@ export const LOAD_DEFINITIONS: Record<LoadType, BoundaryDefinition> = {
     storedUnits: "N",
     quantity: { label: "Preload", kind: "force", example: FORCE_EXAMPLE },
     controls: ["opposing_face"],
-    problems: { secondarySelectionRef: { id: "secondary-selection", message: (name) => `Bolt preload ${name} needs a different opposing face selection.` } },
-    restriction: { id: "static-only", message: (name) => `Load ${name} is an equivalent bolt preload and is static-only.` },
+    problems: { secondarySelectionRef: { id: "secondary-selection", message: (name) => `Bolt preload ${name} needs another face to pull against.` } },
+    restriction: { id: "static-only", message: (name) => `Load ${name} is a bolt preload, which applies to static stress and buckling studies only.` },
     multiFace: false
   }),
   temperature: {
     label: "Temperature",
     noun: "temperature",
     help: "Heats or cools the body, which makes it expand or shrink.",
-    caution: "One-way coupling: temperature strains the part, but deformation does not change the temperature. Properties stay constant with temperature.",
+    caution: "The temperature makes the part expand or shrink, but movement does not change the temperature. The material is the same at every temperature.",
     physics: "structural",
     selection: "body",
     labelPrefix: "L",

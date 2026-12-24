@@ -22,7 +22,7 @@ describe("quadratic bracket mesh", () => {
   it.each([[12.5, 12], [7.5, 16], [5, 20], [3.5, 24]])("passes the quality gate at %s mm with %s points around each bore", { timeout: 180_000 }, async (meshSize, boreSegments) => {
     const meshed = await meshGeoScriptToMshV2(bracketGeoScript({ ...SAMPLE_BRACKET, meshSize, boreSegments }), { elementOrder: 2 });
     const artifact = parseGmshMeshToCoreVolumeMesh(meshed.msh, { units: "mm", sourceSelectionRefs: bracketGeometrySourceMetadata() });
-    expect(() => enforceWasmMeshQualityGate(artifact, meshed.qualityMinSICN, "test")).not.toThrow();
+    expect(() => enforceWasmMeshQualityGate(artifact, meshed.qualityMinSICN)).not.toThrow();
     expect(artifact.elements.every((element) => element.type === "Tet10")).toBe(true);
     // Straightened edges are counted, so the mesh can say what it gave up.
     expect(meshed.elevation).toBeDefined();

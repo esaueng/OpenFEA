@@ -242,7 +242,7 @@ describe("pressure loads", () => {
     expect(build(input).model.loads[0]).toEqual({ name: "pressure0", type: "surfaceTraction", surfaceSet: "selection-top", traction: [1e6, 0, 0] });
     const result = solve(input);
     const warned = Object.fromEntries(result.variants!.map((variant) => [variant.id, (variant.summary.diagnostics ?? []).map((entry) => entry.message)]));
-    const message = expect.stringMatching(/^Load L1: this pressure has a fixed direction \(\+X\) that is not normal to its faces/);
+    const message = expect.stringMatching(/^Load L1: this pressure has a fixed direction \(\+X\) that is not at right angles to its faces/);
     expect(warned).toEqual({ "case:a": [message], "case:b": [], "combination:c": [message], envelope: [message] });
   });
 });
@@ -333,7 +333,7 @@ describe("incomplete entries", () => {
     ["force without a value", load("force", "top", { direction: [0, 0, 1] }), /^Load L1: enter a number/],
     ["payload mass without a direction", load("gravity", "top", { value: 5 }), /^Load L1: choose a direction/],
     ["remote force without a point", load("remote_force", "top", { value: 5, direction: [0, 0, 1] }), /^Load L1: enter the point/],
-    ["bolt preload without an opposing face", load("bolt_preload", "top", { value: 5, direction: [0, 0, 1] }), /^Load L1: a bolt preload requires a different opposing face/]
+    ["bolt preload without an opposing face", load("bolt_preload", "top", { value: 5, direction: [0, 0, 1] }), /^Load L1: a bolt preload needs another face to pull against/]
   ])("rejects a %s", (_name, entry, message) => {
     expect(buildLoad(entry)).toThrow(message);
   });
@@ -369,8 +369,8 @@ describe("incomplete entries", () => {
   });
 
   test("rejects a study without supports or without loads instead of inventing them", () => {
-    expect(() => build(study({ constraints: [], loads: [load("force", "top", { value: 1, direction: [0, 0, 1] })], meshSettings: meshSettings(mesh) }))).toThrow(/at least one support/);
-    expect(() => build(study({ loads: [], meshSettings: meshSettings(mesh) }))).toThrow(/at least one load/);
+    expect(() => build(study({ constraints: [], loads: [load("force", "top", { value: 1, direction: [0, 0, 1] })], meshSettings: meshSettings(mesh) }))).toThrow(/Nothing holds the part/);
+    expect(() => build(study({ loads: [], meshSettings: meshSettings(mesh) }))).toThrow(/Nothing acts on the part/);
   });
 });
 

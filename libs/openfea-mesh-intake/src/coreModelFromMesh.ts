@@ -49,14 +49,14 @@ export function coreMeshModelFromVolumeMesh(artifact: CoreVolumeMeshArtifact): O
 }
 
 function validateVolumeMeshArtifact(volumeMesh: CoreVolumeMeshArtifact): void {
-  if (volumeMesh.elements.length === 0) throw new Error("Meshing produced no volume elements.");
-  if (volumeMesh.surfaceFacets.length === 0) throw new Error("Meshing produced no boundary surface facets.");
+  if (volumeMesh.elements.length === 0) throw new Error("The mesh has no elements inside the part.");
+  if (volumeMesh.surfaceFacets.length === 0) throw new Error("The mesh has no elements on the faces of the part.");
   if (volumeMesh.metadata.meshQuality.invertedElementCount > 0) {
-    throw new Error(`Meshing produced ${volumeMesh.metadata.meshQuality.invertedElementCount} inverted elements.`);
+    throw new Error(`${volumeMesh.metadata.meshQuality.invertedElementCount} elements of the mesh are folded over. Try another element size.`);
   }
   const { componentCount } = connectedComponents({ elementBlocks: [elementBlock("solid", volumeMesh.elements)] });
   if (componentCount !== volumeMesh.metadata.connectedComponentCount) {
-    throw new Error(`Mesh component metadata reported ${volumeMesh.metadata.connectedComponentCount} components, but connectivity contains ${componentCount}. Regenerate the mesh artifact.`);
+    throw new Error(`The mesh has ${componentCount} separate pieces, but ${volumeMesh.metadata.connectedComponentCount} were expected. Generate the mesh again.`);
   }
 }
 
@@ -88,7 +88,7 @@ function bodyOrderedVolumeMesh(volumeMesh: CoreVolumeMeshArtifact, bodyIds: read
     });
   }
   if (order.length !== volumeMesh.elements.length) {
-    throw new Error("The mesh mixes body-identified and unidentified volume elements. Generate the mesh again.");
+    throw new Error("The mesh does not say of every element which body it belongs to. Generate the mesh again.");
   }
   if (order.every((oldIndex, newIndex) => oldIndex === newIndex)) return volumeMesh;
   const newIndexByOld = new Int32Array(order.length);

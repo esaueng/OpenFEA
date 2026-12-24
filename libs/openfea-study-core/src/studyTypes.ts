@@ -147,7 +147,7 @@ export const STUDY_TYPES: { [K in StudyType]: StudyTypeDefinition<K> } = {
     resultFields: ["displacement", "stress", "safety_factor"],
     defaultSettings: () => ({ minimumFrequency: 0, maximumFrequency: 2_000, dampingRatio: 0.02, frequencyCount: 120 }),
     validate: validateHarmonicStudy,
-    solver: { method: "modal_superposition", label: "Mode superposition", id: "opencae-core-harmonic-tet" }
+    solver: { method: "modal_superposition", label: "Superposition of vibration shapes", id: "opencae-core-harmonic-tet" }
   },
   dynamic_structural: {
     type: "dynamic_structural",
@@ -260,7 +260,7 @@ export function validateStaticStressStudy(study: Study, customMaterials: readonl
     ...(study.constraints.length ? [] : [missingDiagnostic("support", "validation-support", "Choose where the part is held fixed.")]),
     ...supportDiagnostics(study, rules),
     ...elasticRestraintDiagnostics(study),
-    ...(study.loads.length || drivenByImposedMotion(study) ? [] : [missingDiagnostic("load", "validation-load", "Choose where force, pressure, or payload weight is applied.")]),
+    ...(study.loads.length || drivenByImposedMotion(study) ? [] : [missingDiagnostic("load", "validation-load", "Choose where a force, a pressure or a weight acts.")]),
     ...loadCaseDiagnostics(study, rules),
     ...loadDiagnostics(study, rules),
     ...yieldingDiagnostics(study)
@@ -273,7 +273,7 @@ export function validateDynamicStructuralStudy(study: Study, customMaterials: re
   return [
     ...materialDiagnostics(study, rules, customMaterials, context),
     ...loadDiagnostics(study, rules),
-    ...(study.loads.length ? [] : [missingDiagnostic("load", "validation-load", "Choose where force, pressure, or payload weight is applied.")]),
+    ...(study.loads.length ? [] : [missingDiagnostic("load", "validation-load", "Choose where a force, a pressure or a weight acts.")]),
     ...loadCaseDiagnostics(study, rules),
     ...(study.constraints.length ? [] : [missingDiagnostic("support", "validation-dynamic-support", "Add at least one support for a load over time.")]),
     ...supportDiagnostics(study, rules),
@@ -291,7 +291,7 @@ export function validateModalStudy(study: Study, customMaterials: readonly Custo
     ...supportDiagnostics(study, rules),
     ...elasticRestraintDiagnostics(study),
     ...openingContactDiagnostics(study, rules),
-    ...modeCountDiagnostics((study.solverSettings as ModalSolverSettings).modeCount, "validation-modal-mode-count", "Vibration")
+    ...modeCountDiagnostics((study.solverSettings as ModalSolverSettings).modeCount, "validation-modal-mode-count")
   ];
 }
 
@@ -305,7 +305,7 @@ export function validateBucklingStudy(study: Study, customMaterials: readonly Cu
     ...(study.loads.length || drivenByImposedMotion(study) ? [] : [missingDiagnostic("load", "validation-load", "Choose the load that could buckle the part.")]),
     ...loadDiagnostics(study, rules),
     ...openingContactDiagnostics(study, rules),
-    ...modeCountDiagnostics((study.solverSettings as BucklingSolverSettings).modeCount, "validation-buckling-mode-count", "Buckling")
+    ...modeCountDiagnostics((study.solverSettings as BucklingSolverSettings).modeCount, "validation-buckling-mode-count")
   ];
 }
 
@@ -317,7 +317,7 @@ export function validateHarmonicStudy(study: Study, customMaterials: readonly Cu
     ...supportDiagnostics(study, rules),
     ...elasticRestraintDiagnostics(study),
     // A steady imposed displacement has no frequency.
-    ...(drivenByImposedMotion(study) ? [diagnostic("supports", "validation-harmonic-imposed-motion", "A prescribed displacement other than zero does not apply to a frequency response study. Set it to zero or remove it.")] : []),
+    ...(drivenByImposedMotion(study) ? [diagnostic("supports", "validation-harmonic-imposed-motion", "A frequency response study cannot move a support by a set distance. Set the distance to zero or remove the support.")] : []),
     ...(study.loads.length ? [] : [missingDiagnostic("load", "validation-load", "Choose the load that repeats, such as an unbalanced motor or a shaking force.")]),
     ...loadDiagnostics(study, rules),
     ...openingContactDiagnostics(study, rules),

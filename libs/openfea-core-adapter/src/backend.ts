@@ -39,9 +39,7 @@ export type BackendLocalSolveResult = {
 };
 
 export const COMPLEX_CORE_MESH_REQUIRED_REASON =
-  "This geometry needs a volume mesh before it can solve, and in-browser meshing is unavailable here " +
-  "(opt-out build, unsupported browser, or no meshable geometry source). Generate a mesh under Mesh, " +
-  "or rebuild with in-browser meshing enabled. Results are never estimated.";
+  "This part needs a mesh before it can be solved, and no mesh can be made here. Upload the part as a STEP file, or use another browser.";
 export const OPENFEA_CORE_MESH_REQUIRED_REASON = "A mesh needs a part that was built here or uploaded.";
 
 export function normalizeSolverBackend(value: { solverSettings?: { backend?: unknown } } | Study | undefined): NormalizedBrowserSolverBackend {

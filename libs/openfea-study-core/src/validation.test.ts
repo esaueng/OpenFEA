@@ -44,7 +44,7 @@ describe("validateStaticStressStudy", () => {
     expect(validateStaticStressStudy(study).map((item) => item.message)).toEqual([
       "Choose what the part is made of.",
       "Choose where the part is held fixed.",
-      "Choose where force, pressure, or payload weight is applied."
+      "Choose where a force, a pressure or a weight acts."
     ]);
   });
 
@@ -59,9 +59,9 @@ describe("validateStaticStressStudy", () => {
     };
 
     expect(validateStaticStressStudy(study).map((item) => item.message)).toEqual([
-      "Load bad-value needs a positive finite magnitude.",
-      "Load bad-direction needs a 3D direction vector.",
-      "Load bad-selection must reference a face selection."
+      "Load bad-value needs a size above zero.",
+      "Load bad-direction needs a direction.",
+      "Load bad-selection has no face in this part. Pick one for it."
     ]);
   });
 
@@ -70,7 +70,7 @@ describe("validateStaticStressStudy", () => {
     const problems = (study: Study) => validateStudy(study).map(({ message, step, entryId, missing }) => ({ message, step, entryId, missing }));
     expect(problems({ ...readyStudy, loads: [load("no-size", {}), load("wrong-size", { value: -1 })] })).toEqual([
       { message: "Load no-size has no force yet.", step: "loads", entryId: "no-size", missing: "size" },
-      { message: "Load wrong-size needs a positive finite magnitude.", step: "loads", entryId: "wrong-size", missing: undefined }
+      { message: "Load wrong-size needs a size above zero.", step: "loads", entryId: "wrong-size", missing: undefined }
     ]);
     expect(problems({ ...readyStudy, materialAssignments: [], constraints: [], loads: [] }).map(({ step, missing }) => [step, missing])).toEqual([["material", "material"], ["supports", "support"], ["loads", "load"]]);
   });
@@ -86,7 +86,7 @@ describe("validateStaticStressStudy", () => {
     };
 
     expect(validateStaticStressStudy(study).map((item) => item.message)).toEqual(expect.arrayContaining([
-      "Load case Case A references unknown load missing.",
+      "Load case Case A has a load that is not in this study (missing).",
       "Load force belongs to more than one load case.",
       "Bad combo has no loads. Add one or switch it off.",
       "Load case Bad combo is made of a load case that does not exist (missing-case)."
@@ -175,7 +175,7 @@ describe("validateStaticStressStudy", () => {
     };
 
     expect(validateStaticStressStudy(study).map((item) => item.message)).toEqual([
-      "Load force needs a 3D direction vector."
+      "Load force needs a direction."
     ]);
     expect(inferCriticalPrintAxis(study, [{ selectionId: "face", entityId: "face-1", center: [1, 0, 0] }])).toBeUndefined();
   });
@@ -214,7 +214,7 @@ describe("validateStaticStressStudy", () => {
         loadProfile: "ramp" as const
       }
     };
-    expect(validateStudy(dynamic).map((diagnostic) => diagnostic.message)).toContain("Load preload is an equivalent bolt preload and is static-only.");
+    expect(validateStudy(dynamic).map((diagnostic) => diagnostic.message)).toContain("Load preload is a bolt preload, which applies to static stress and buckling studies only.");
   });
 
   it("retains the dominant bending span when the cantilever clamp normal follows the span", () => {
@@ -495,11 +495,11 @@ describe("validateStaticStressStudy", () => {
 
     expect(validateStudy(dynamicStudy).map((item) => item.message)).toEqual([
       "Choose what the part is made of.",
-      "Choose where force, pressure, or payload weight is applied.",
+      "Choose where a force, a pressure or a weight acts.",
       "Add at least one support for a load over time.",
-      "The end time must be greater than start time.",
-      "The time step must be greater than zero.",
-      "The output interval must be greater than zero and no smaller than the time step.",
+      "The end time must be after the start time.",
+      "The time step must be above zero.",
+      "The output interval must be at least one time step.",
       "The damping ratio cannot be negative."
     ]);
   });
@@ -576,7 +576,7 @@ describe("validateStaticStressStudy", () => {
     };
 
     expect(validateStudy(dynamicStudy).map((item) => item.message)).toEqual([
-      "This run would need more than 2,000,000 integration steps. Increase the time step or shorten the time range."
+      "This run would need more than 2,000,000 time steps. Use a longer time step or a shorter time range."
     ]);
   });
 

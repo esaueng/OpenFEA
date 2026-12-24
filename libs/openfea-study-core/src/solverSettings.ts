@@ -161,7 +161,7 @@ export const SOLVER_SETTINGS: { [K in StudyType]: SolverSettingsDefinition<Study
       {
         kind: "number",
         key: "frequencyCount",
-        label: "Points in the sweep",
+        label: "Points in the range",
         integer: true,
         step: 10,
         limits: () => ({ lower: { value: 2 }, upper: { value: MAX_SWEEP_FREQUENCIES } }),

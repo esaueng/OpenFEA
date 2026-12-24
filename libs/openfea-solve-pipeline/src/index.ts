@@ -185,7 +185,7 @@ export function solveStudyModelWithCorePipeline(input: SolveStudyModelWithCorePi
   };
 
   if (input.solverSettings?.allowPreview) {
-    return failure(400, { code: "preview-disabled", message: "OpenFEA Core browser pipeline does not allow preview solvers." });
+    return failure(400, { code: "preview-disabled", message: "Rough previews cannot be solved here." });
   }
 
   const model = input.model;
@@ -200,7 +200,7 @@ export function solveStudyModelWithCorePipeline(input: SolveStudyModelWithCorePi
       status: model.meshProvenance?.meshSource === "display_bounds_proxy" ? 400 : 422,
       error: {
         code: "validation-failed",
-        message: "Input model failed OpenFEA Core validation.",
+        message: "The setup did not pass the checks of the solver.",
         report: validation
       },
       diagnostics: prepared.diagnostics,
@@ -323,7 +323,7 @@ export function solveStaticVariantsWithCorePipeline(input: {
 }): StaticVariantPipelineOutcome {
   const validation = validateModelJson(input.model);
   if (!validation.ok) {
-    return { ok: false, status: 422, error: { code: "validation-failed", message: "Input model failed OpenFEA Core validation.", report: validation } };
+    return { ok: false, status: 422, error: { code: "validation-failed", message: "The setup did not pass the checks of the solver.", report: validation } };
   }
   if (!input.cases.length) {
     return { ok: false, status: 422, error: { code: "missing-load-cases", message: "At least one enabled static load case is required." } };
@@ -430,7 +430,7 @@ export function solveDynamicVariantsWithCorePipeline(input: {
 }): DynamicVariantPipelineOutcome {
   const validation = validateModelJson(input.model);
   if (!validation.ok) {
-    return { ok: false, status: 422, error: { code: "validation-failed", message: "Input model failed OpenFEA Core validation.", report: validation } };
+    return { ok: false, status: 422, error: { code: "validation-failed", message: "The setup did not pass the checks of the solver.", report: validation } };
   }
   if (!input.cases.length) {
     return { ok: false, status: 422, error: { code: "missing-load-cases", message: "At least one enabled dynamic load case is required." } };
@@ -494,7 +494,7 @@ function sameStrings(left: string[], right: string[]): boolean {
 export function coreResultValidationFailureMessage(report: CoreResultValidationReport): string {
   return report.errors.some((error) => error.code === "surface-field-length-mismatch")
     ? "Solver surface field length does not match surface mesh node count."
-    : "OpenFEA Core result failed surface field alignment validation.";
+    : "The results do not fit the surface of the mesh, so they are not shown.";
 }
 
 type PreparedState = {
@@ -680,9 +680,9 @@ function dynamicBudgetGuard(
     const estimate = estimateDynamicRuntime({ steps });
     return {
       code: "dynamic-step-budget-exceeded",
-      message: `Dynamic solve requires ${steps} integration steps, above the in-browser limit of ${limits.maxTimeSteps} ` +
-        `(~${Math.round(estimate.estimatedMs / 1000)} s at ${estimate.calibratedMsPerStep} ms/step). ` +
-        "Increase the time step or shorten the end time."
+      message: `This run needs ${steps} time steps, more than the ${limits.maxTimeSteps} that can be solved here ` +
+        `(about ${Math.round(estimate.estimatedMs / 1000)} s at ${estimate.calibratedMsPerStep} ms for each). ` +
+        "Use a longer time step or an earlier end time."
     };
   }
   return undefined;

@@ -49,7 +49,7 @@ describe("coreMeshModelFromVolumeMesh", () => {
   it("refuses a mesh whose stored piece count does not match its connectivity", () => {
     const artifact = twoTetAssemblyArtifact();
     artifact.metadata.connectedComponentCount = 1;
-    expect(() => coreMeshModelFromVolumeMesh(artifact)).toThrow(/reported 1 components, but connectivity contains 2/);
+    expect(() => coreMeshModelFromVolumeMesh(artifact)).toThrow(/2 separate pieces, but 1 were expected/);
   });
 });
 
@@ -92,7 +92,7 @@ describe("a study on a parsed mesh", () => {
     ]);
     expect(() => coreModelOnMesh(artifact, study([{ ...tie, target: "support" }]))).toThrow(/^Tie 1: both sides lie on the same body/);
     expect(() => coreModelOnMesh(artifact, study([{ ...tie, target: "missing-face" }]))).toThrow(/^Tie 1: the mesh has no surface for "missing-face"/);
-    expect(() => coreModelOnMesh(artifact, study([]))).toThrow(/connected or explicitly joined assembly/);
+    expect(() => coreModelOnMesh(artifact, study([]))).toThrow(/its bodies are not joined/);
   });
 
   it("carries traction and body force to the meshed surfaces and elements", () => {

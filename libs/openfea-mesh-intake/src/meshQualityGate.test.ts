@@ -32,29 +32,29 @@ function artifactFixture(): CoreVolumeMeshArtifact {
 describe("wasm mesh quality gate (A-M4)", () => {
   test("rejects meshes below the minSICN floor with an actionable error", () => {
     const artifact = artifactFixture();
-    expect(() => enforceWasmMeshQualityGate(artifact, 0.01, "Test meshing")).toThrowError(MeshQualityError);
-    expect(() => enforceWasmMeshQualityGate(artifact, 0.01, "Test meshing")).toThrowError(/minSICN=0.0100/);
-    expect(() => enforceWasmMeshQualityGate(artifact, 0.01, "Test meshing")).toThrowError(/mesh preset|simplify/i);
+    expect(() => enforceWasmMeshQualityGate(artifact, 0.01)).toThrowError(MeshQualityError);
+    expect(() => enforceWasmMeshQualityGate(artifact, 0.01)).toThrowError(/shape measure 0\.0100, at least 0\.05/);
+    expect(() => enforceWasmMeshQualityGate(artifact, 0.01)).toThrowError(/finer or coarser mesh/);
   });
 
   test("rejects wasm sessions that cannot measure quality (first-class, not best-effort)", () => {
-    expect(() => enforceWasmMeshQualityGate(artifactFixture(), undefined, "Test meshing")).toThrowError(MeshQualityError);
-    expect(() => enforceWasmMeshQualityGate(artifactFixture(), Number.NaN, "Test meshing")).toThrowError(/quality/i);
+    expect(() => enforceWasmMeshQualityGate(artifactFixture(), undefined)).toThrowError(MeshQualityError);
+    expect(() => enforceWasmMeshQualityGate(artifactFixture(), Number.NaN)).toThrowError(/shape of the elements could not be checked/);
   });
 
   test("records a warning onto artifact metadata for marginal quality", () => {
     const artifact = artifactFixture();
     const marginal = (MESH_QUALITY_REJECT_MIN_SICN + MESH_QUALITY_WARN_MIN_SICN) / 2;
-    const outcome = enforceWasmMeshQualityGate(artifact, marginal, "Test meshing");
+    const outcome = enforceWasmMeshQualityGate(artifact, marginal);
     expect(outcome.warnings).toHaveLength(1);
-    expect(outcome.warnings[0]).toMatch(/quality warning/i);
+    expect(outcome.warnings[0]).toMatch(/worst element is rather flat/);
     expect(artifact.metadata.meshQuality.minSICN).toBe(marginal);
     expect(artifact.metadata.meshQuality.warnings).toEqual(outcome.warnings);
   });
 
   test("passes clean meshes with no warnings and stamps minSICN", () => {
     const artifact = artifactFixture();
-    const outcome = enforceWasmMeshQualityGate(artifact, 0.42, "Test meshing");
+    const outcome = enforceWasmMeshQualityGate(artifact, 0.42);
     expect(outcome).toEqual({ minSICN: 0.42, warnings: [] });
     expect(artifact.metadata.meshQuality.minSICN).toBe(0.42);
     expect(artifact.metadata.meshQuality.warnings).toBeUndefined();
@@ -62,7 +62,7 @@ describe("wasm mesh quality gate (A-M4)", () => {
 
   test("quality rejections keep their identity across worker-style serialization", () => {
     try {
-      enforceWasmMeshQualityGate(artifactFixture(), 0.01, "Test meshing");
+      enforceWasmMeshQualityGate(artifactFixture(), 0.01);
       expect.unreachable("gate must throw");
     } catch (error) {
       // The mesh worker protocol forwards { name, message }; the identity

@@ -14,7 +14,7 @@ export interface StudyTypeLabels {
  * show them without loading the validators.
  */
 export const STUDY_TYPE_LABELS: Record<StudyType, StudyTypeLabels> = {
-  static_stress: { label: "Static stress", term: "Static structural", description: "Stress and deflection under steady loads." },
+  static_stress: { label: "Static stress", term: "Static structural", description: "Stress and movement under steady loads." },
   dynamic_structural: { label: "Load over time", term: "Transient dynamic", description: "Motion and stress over time under changing loads." },
   linear_buckling: { label: "Buckling", term: "Linear eigenvalue buckling", description: "How far a load can grow before a slender part buckles." },
   harmonic_response: { label: "Frequency response", term: "Harmonic response", description: "How strongly the part vibrates under a repeating load, at each frequency." },
