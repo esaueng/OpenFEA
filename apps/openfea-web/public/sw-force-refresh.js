@@ -9,6 +9,11 @@
   // A page holds this lock while a reload would lose something
   // (src/lib/updateHold.ts).
   const holdLock = "openfea.hold-update";
+  // An open page reloads itself (src/lib/updateReload.ts), unless it is on its
+  // way to another address: navigating it then would bring the old address
+  // back. Only a page that is still there after this time is refreshed here.
+  // Browsers stop an idle worker after about 30 seconds, so stay well below.
+  const pageGraceMs = 10_000;
   let replacesOlderBuild = true;
 
   async function untilNoPageHolds() {
@@ -31,15 +36,17 @@
     if (!replacesOlderBuild) return;
     event.waitUntil(
       (async () => {
-        const windowClients = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+        const openPages = () => self.clients.matchAll({ type: "window", includeUncontrolled: true });
+        // A document that is loaded from now on already is the new build.
+        const oldPageIds = new Set((await openPages()).map((client) => client.id));
         // Navigations in this scope wait for activation to finish. Awaiting
         // them in activate.waitUntil therefore deadlocks the new app shell.
         // Listen for the actual lifecycle transition instead of guessing a delay.
         const worker = self.registration.active;
-        const refreshClients = () => {
-          if (worker && worker.state !== "activated") return;
-          worker?.removeEventListener("statechange", refreshClients);
-          windowClients.forEach((client) => {
+        const refreshRemainingPages = async () => {
+          await untilNoPageHolds();
+          (await openPages()).forEach((client) => {
+            if (!oldPageIds.has(client.id)) return;
             if (typeof client.navigate !== "function") return;
             let url;
             try {
@@ -60,8 +67,13 @@
             }
           });
         };
-        worker?.addEventListener("statechange", refreshClients);
-        refreshClients();
+        const onStateChange = () => {
+          if (worker && worker.state !== "activated") return;
+          worker?.removeEventListener("statechange", onStateChange);
+          setTimeout(() => void refreshRemainingPages().catch(() => {}), pageGraceMs);
+        };
+        worker?.addEventListener("statechange", onStateChange);
+        onStateChange();
       })()
     );
   });
