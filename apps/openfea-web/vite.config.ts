@@ -213,7 +213,7 @@ export default defineConfig({
               // Small files of the start page that the workspace or a worker
               // uses too. A chunk for each would add to the first download.
               name: "start-shared",
-              test: /vite\/preload-helper|\/(analysisTypes|diagnosticSink|geometryFormats|resultVolume|sampleOptions|studyTypeLabels)\.ts$/
+              test: /vite\/preload-helper|\/(analysisTypes|diagnosticSink|geometryFormats|loadModule|resultVolume|sampleOptions|studyTypeLabels)\.ts$/
             },
             {
               // Rolldown's maxSize splits the viewer dependency graph into

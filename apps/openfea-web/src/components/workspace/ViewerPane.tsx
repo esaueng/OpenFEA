@@ -13,11 +13,12 @@ import { WorkspaceNoticeBanner } from "../panels/PanelChrome";
 import { PlayRow } from "./PlayRow";
 import { ResultBar } from "./ResultBar";
 import { SectionControls } from "./SectionControls";
+import { loadModule } from "../../lib/loadModule";
 
-const lazyCadViewerImport = () => import("../CadViewer").then((module) => ({ default: module.CadViewer }));
+const lazyCadViewerImport = () => loadModule(() => import("../CadViewer")).then((module) => ({ default: module.CadViewer }));
 const CadViewer = lazy(lazyCadViewerImport);
 // Viewer-only (three.js); loaded with the first "Show worst elements" toggle.
-const MarkedElementsOverlay = lazy(() => import("../viewer/MarkedElementsOverlay"));
+const MarkedElementsOverlay = lazy(() => loadModule(() => import("../viewer/MarkedElementsOverlay")));
 
 type ViewerProps = Parameters<typeof CadViewer>[0];
 

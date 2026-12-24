@@ -18,8 +18,9 @@ import { ProjectTable } from "./ProjectTable";
 import { SampleRows } from "./SampleRows";
 import { StartQuestions } from "./StartQuestions";
 import "../styles/start.css";
+import { loadModule } from "../lib/loadModule";
 
-const ParametricPartBuilder = lazy(() => import("./ParametricPartBuilder").then((module) => ({ default: module.ParametricPartBuilder })));
+const ParametricPartBuilder = lazy(() => loadModule(() => import("./ParametricPartBuilder")).then((module) => ({ default: module.ParametricPartBuilder })));
 
 /** What was ticked and typed. It is kept above the page, which is mounted anew while the workspace loads. */
 export interface StartInput {

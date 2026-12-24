@@ -29,5 +29,9 @@
 /sw-force-refresh.js
   Cache-Control: no-cache
 
+# Not hash-named, like the page that loads it.
+/startup-recovery.js
+  Cache-Control: no-cache
+
 /manifest.webmanifest
   Cache-Control: public, max-age=0, must-revalidate

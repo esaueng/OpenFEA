@@ -6,6 +6,7 @@
 // the initial bundle only carries this tiny guard; the Workbox client lands
 // in its own lazy chunk.
 import { advanceOfflineReadiness } from "./offlineStatus";
+import { loadModule } from "./loadModule";
 
 export function registerOfflineCaching(): void {
   if (!import.meta.env.PROD) return;
@@ -25,7 +26,7 @@ export function registerOfflineCaching(): void {
     .then(() => advanceOfflineReadiness("ready"))
     .catch(() => advanceOfflineReadiness("failed"));
 
-  import("virtual:pwa-register")
+  loadModule(() => import("virtual:pwa-register"))
     .then(({ registerSW }) =>
       registerSW({
         immediate: true,

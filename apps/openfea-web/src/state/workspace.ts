@@ -33,6 +33,7 @@ import { createStorageRecovery, defaultRecoveryServices, type RecoveryServices }
 import { useStore } from "./store";
 import { createViewerActions } from "./viewerActions";
 import { createWorkspaceStore, initialWorkspaceState, patchSlice, type WorkspaceState } from "./workspaceState";
+import { loadModule } from "../lib/loadModule";
 
 export interface WorkspaceOptions {
   /** The project to continue with, read from storage before the workspace is created. */
@@ -66,7 +67,7 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
     onFinished: (run, before) => {
       const { document } = store.getState();
       const replaced = before.results[run.study.id];
-      void import("./keepRunCopy").then(async ({ keepReplacedCopy, keepRunCopy }) => {
+      void loadModule(() => import("./keepRunCopy")).then(async ({ keepReplacedCopy, keepRunCopy }) => {
         // The older one first, so that it is also the first to go when room is needed.
         if (replaced) await keepReplacedCopy(replaced, before.document, run.study.id, document, services.getRunVariant).catch(() => undefined);
         await keepRunCopy(run, document, services.getRunVariant);

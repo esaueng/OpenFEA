@@ -18,6 +18,7 @@ import {
 import { geometrySourceForStudy, type CoreCloudGeometrySource } from "@openfea/core-adapter";
 import { unpackCoreVolumeMeshArtifact } from "../workers/meshProtocol";
 import type { MeshProgressListener } from "../workers/meshWorkerClient";
+import { loadModule } from "./loadModule";
 
 /**
  * Can this study's geometry be meshed on demand, in this build and browser?
@@ -168,11 +169,11 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
   // mesher, whose dynamic import of the Emscripten glue would otherwise emit a
   // main-thread copy of that glue (~72 kB gzip) that only the workers run.
   const [client, bracketGeo, { bracketSizeWithinNodeBudget }, elementOrders, coreModelFromMesh] = await Promise.all([
-    import("../workers/meshWorkerClient"),
-    import("@openfea/mesh-intake/bracketGeo"),
-    import("@openfea/mesh-intake/meshSizing"),
-    import("@openfea/mesh-intake/elevateArtifact"),
-    import("@openfea/mesh-intake/coreModelFromMesh")
+    loadModule(() => import("../workers/meshWorkerClient")),
+    loadModule(() => import("@openfea/mesh-intake/bracketGeo")),
+    loadModule(() => import("@openfea/mesh-intake/meshSizing")),
+    loadModule(() => import("@openfea/mesh-intake/elevateArtifact")),
+    loadModule(() => import("@openfea/mesh-intake/coreModelFromMesh"))
   ]);
   workerClient = client;
   // Cancellation can happen while the worker/client chunks are still loading.
@@ -232,10 +233,10 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
     // stamp every boundary facet's sourceFaceId (facet -> B-rep face
     // attribution). A bare geometry check can mesh without it.
     const [stepFaces, { remapStepFaceSelectionsInStudy }, structuralBodies, { planStepMesh }] = await Promise.all([
-      import("../stepFaces"),
-      import("../stepFaceHealing"),
-      import("../stepStructuralBodies"),
-      import("../stepMeshPlan")
+      loadModule(() => import("../stepFaces")),
+      loadModule(() => import("../stepFaceHealing")),
+      loadModule(() => import("../stepStructuralBodies")),
+      loadModule(() => import("../stepMeshPlan"))
     ]);
     let registry: import("../stepFaces").StepFaceRegistry;
     try {

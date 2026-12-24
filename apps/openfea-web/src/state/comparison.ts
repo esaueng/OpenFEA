@@ -12,6 +12,7 @@ import { errorMessage, say, type WorkspaceRuntime } from "./runtime";
 import { watch } from "./store";
 import type { Workspace } from "./workspace";
 import { patchSlice, sessionOf, studyOf, withMessage, withNews, withoutComparison, type SheetTab, type WorkspaceState } from "./workspaceState";
+import { loadModule } from "../lib/loadModule";
 
 export type ComparedSideId = "left" | "right";
 
@@ -104,7 +105,7 @@ export function createComparisonActions(runtime: WorkspaceRuntime) {
     wanted = { pair, mode, asked };
     const slow = asked.comparison ? undefined : window.setTimeout(() => { if (request === latest) say(runtime, READING); }, SLOW_MS);
     try {
-      const [{ createComparisonReader }] = await Promise.all([import("./readComparison"), loadCompareParts()]);
+      const [{ createComparisonReader }] = await Promise.all([loadModule(() => import("./readComparison")), loadCompareParts()]);
       reader ??= createComparisonReader();
       const read = await reader.read(from, pair, mode);
       if (request !== latest) return;
@@ -228,7 +229,7 @@ function focusIfLost(selector: string): void {
 type CompareParts = typeof import("../components/compare/CompareParts");
 let parts: CompareParts | null = null;
 async function loadCompareParts(): Promise<void> {
-  parts ??= await import("../components/compare/CompareParts");
+  parts ??= await loadModule(() => import("../components/compare/CompareParts"));
 }
 /** There while something is compared. */
 export const compareParts = (): CompareParts => parts!;

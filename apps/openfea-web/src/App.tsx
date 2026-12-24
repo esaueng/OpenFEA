@@ -6,6 +6,7 @@ import type { SupportedStudyType } from "@openfea/schema";
 import type { SampleAnalysisType, SampleModelId } from "./lib/api";
 import { WorkspaceRestoringShell } from "./components/WorkspaceRestoringShell";
 import type { ThemeMode } from "./workspaceViewTypes";
+import { loadModule } from "./lib/loadModule";
 
 export type WorkspaceInitialAction =
   | { type: "loadSample"; sample: SampleModelId; analysisType: SampleAnalysisType }
@@ -13,7 +14,7 @@ export type WorkspaceInitialAction =
   | { type: "openProject"; file: File }
   | { type: "openStored"; id: string };
 
-const lazyWorkspaceImport = () => import("./WorkspaceApp").then((module) => ({ default: module.WorkspaceApp }));
+const lazyWorkspaceImport = () => loadModule(() => import("./WorkspaceApp")).then((module) => ({ default: module.WorkspaceApp }));
 const WorkspaceApp = lazy(lazyWorkspaceImport);
 
 export function isSupportedAppPath(pathname: string): boolean {

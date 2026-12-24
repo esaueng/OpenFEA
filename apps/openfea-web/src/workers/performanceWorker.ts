@@ -1,5 +1,6 @@
 import { createResultFrameCache } from "../resultFields";
 import { preparePlaybackFrames } from "../resultPlaybackCache";
+import { loadModule } from "../lib/loadModule";
 import {
   normalizePerformanceWorkerError,
   transferablesForPerformanceWorkerResult,
@@ -50,7 +51,7 @@ async function runOperation(request: PerformanceWorkerRequest) {
     return preparePlaybackFrames(request.payload);
   }
   if (request.operation === "decodeStl") {
-    const { normalizedStlGeometryFromBuffer } = await import("../stlPreview");
+    const { normalizedStlGeometryFromBuffer } = await loadModule(() => import("../stlPreview"));
     const geometry = normalizedStlGeometryFromBuffer(request.payload.buffer);
     const positions = geometry.getAttribute("position");
     const normals = geometry.getAttribute("normal");
@@ -63,7 +64,7 @@ async function runOperation(request: PerformanceWorkerRequest) {
     geometry.dispose();
     return decoded;
   }
-  const { stepPreviewFromBase64 } = await import("../stepPreview");
+  const { stepPreviewFromBase64 } = await loadModule(() => import("../stepPreview"));
   const preview = await stepPreviewFromBase64(request.payload.contentBase64, request.payload.color, {
     includeEdges: false,
     shareMaterials: true,

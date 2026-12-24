@@ -9,11 +9,12 @@ import { lazyPart } from "../LazyPart";
 import { ProjectStorageNotice } from "../ProjectStorageNotice";
 import { CommandPalette } from "./CommandPalette";
 import { NewStudyDialog } from "./StudyTypePicker";
+import { loadModule } from "../../lib/loadModule";
 
 type Dialog = { onClose: () => void };
 const notLoaded = (retry: () => void, { onClose }: Dialog) => <NotLoadedDialog onRetry={retry} onClose={onClose} />;
-const KeysDialog = lazyPart<Dialog>(() => import("../KeysDialog").then((module) => module.KeysDialog), notLoaded);
-const ValidationGallery = lazyPart<Dialog>(() => import("../ValidationGallery").then((module) => module.ValidationGallery), notLoaded);
+const KeysDialog = lazyPart<Dialog>(() => loadModule(() => import("../KeysDialog")).then((module) => module.KeysDialog), notLoaded);
+const ValidationGallery = lazyPart<Dialog>(() => loadModule(() => import("../ValidationGallery")).then((module) => module.ValidationGallery), notLoaded);
 
 /** What opens over the workspace from more than one place. */
 export function WorkspaceDialogs() {

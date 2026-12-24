@@ -9,6 +9,7 @@ import {
   type MeshWorkerRequest,
   type MeshWorkerResponse
 } from "./meshProtocol";
+import { loadModule } from "../lib/loadModule";
 
 type WorkerScope = {
   addEventListener(type: "message", listener: (event: MessageEvent<MeshWorkerRequest>) => void): void;
@@ -39,7 +40,7 @@ async function handleRequest(request: MeshWorkerRequest): Promise<void> {
     // Production deploys serve gmsh-core.wasm gzip-precompressed (Cloudflare's
     // 25 MiB per-asset cap); hand the intake loader the browser-side fetch +
     // gunzip strategy before any gmsh module is instantiated.
-    const [intake, { gmshWasmModuleOptions }] = await Promise.all([import("@openfea/mesh-intake"), import("./gmshWasmBinary")]);
+    const [intake, { gmshWasmModuleOptions }] = await Promise.all([loadModule(() => import("@openfea/mesh-intake")), loadModule(() => import("./gmshWasmBinary"))]);
     intake.configureGmshWasmModuleOptions(gmshWasmModuleOptions);
     const result = await runMeshOperation(intake, request, reportPhase);
     const response = {

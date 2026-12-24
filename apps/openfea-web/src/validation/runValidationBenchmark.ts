@@ -19,6 +19,7 @@ import boxWithBoreStep from "../../../../libs/openfea-mesh-intake/fixtures/box-w
 import type { ValidationBenchmarkId, ValidationBenchmarkResult, ValidationMetric } from "./benchmarkRegistry";
 import { sectionAverage } from "./surfaceSection";
 import { validationOcctImportOptions } from "./validationWasmRuntime";
+import { loadModule } from "../lib/loadModule";
 
 const FORCE_N = 500;
 const YOUNG_PA = 200e9;
@@ -149,7 +150,7 @@ async function runPlateWithHole(startedAt: number, measuredAt: string): Promise<
 }
 
 async function runScale100k(startedAt: number, measuredAt: string): Promise<ValidationBenchmarkResult> {
-  const { default: occtimportjs } = await import("occt-import-js");
+  const { default: occtimportjs } = await loadModule(() => import("occt-import-js"));
   const occt = await occtimportjs(validationOcctImportOptions());
   const imported = occt.ReadStepFile(new TextEncoder().encode(boxWithBoreStep), null);
   if (!imported.success) throw new Error("The 100k validation STEP fixture could not be inspected.");

@@ -5,6 +5,7 @@ import type { DisplayModel, Study } from "@openfea/schema";
 import type { StepFaceRegistry } from "../../stepFaces";
 import type { StepMeshPlan } from "../../stepMeshPlan";
 import { useStepFaceRegistry } from "./useStepFaceRegistry";
+import { loadModule } from "../../lib/loadModule";
 
 export type StepMeshPlanState = { registry: StepFaceRegistry; plan: StepMeshPlan };
 
@@ -16,7 +17,7 @@ export function useStepMeshPlan(study: Study, displayModel: DisplayModel): StepM
   useEffect(() => {
     if (!registry) return;
     let cancelled = false;
-    void import("../../stepMeshPlan").then((module) => { if (!cancelled) setPlanner(module); }).catch(() => undefined);
+    void loadModule(() => import("../../stepMeshPlan")).then((module) => { if (!cancelled) setPlanner(module); }).catch(() => undefined);
     return () => {
       cancelled = true;
     };

@@ -14,6 +14,7 @@ import {
   type StepDisplayLod
 } from "./stepDisplayTessellation";
 import { readStepFileInDisplayWorker } from "./workers/stepDisplayWorkerClient";
+import { loadModule } from "./lib/loadModule";
 
 let occtPromise: Promise<OcctImporter> | null = null;
 
@@ -185,7 +186,7 @@ function hasRenderableOcctMesh(mesh: OcctMesh): boolean {
 }
 
 export function getOcctImporter(): Promise<OcctImporter> {
-  occtPromise ??= import("occt-import-js")
+  occtPromise ??= loadModule(() => import("occt-import-js"))
     .then(({ default: occtimportjs }) => {
       return occtimportjs({
         locateFile: (path: string) => (path.endsWith(".wasm") ? occtWasmUrl : path)

@@ -13,8 +13,9 @@ import { lazyPart } from "../LazyPart";
 import { OpenEditsContext } from "../panels/useOpenEdit";
 import { SheetEdge, useTypedFieldInSight } from "./SheetEdge";
 import "../../styles/sheet.css";
+import { loadModule } from "../../lib/loadModule";
 
-const loadSheetContents = () => import("../sheet/SheetContents").then((module) => module.SheetContents);
+const loadSheetContents = () => loadModule(() => import("../sheet/SheetContents")).then((module) => module.SheetContents);
 const SheetContents = lazyPart(loadSheetContents, (retry) => (
   <div className="sheet-empty" role="alert">
     <p>This table could not be loaded. The part and its results are still here.</p>

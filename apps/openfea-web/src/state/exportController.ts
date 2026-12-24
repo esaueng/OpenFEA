@@ -18,13 +18,14 @@ import { errorMessage, say, type WorkspaceRuntime } from "./runtime";
 import type { WorkspaceServices } from "./services";
 import { watch } from "./store";
 import { isSolverRunning, patchSlice, sessionOf, studyOf, type ExportState, type WorkspaceState } from "./workspaceState";
+import { loadModule } from "../lib/loadModule";
 
 /** Outdated results stay viewable but never leave the app as a report or export. */
 export const STALE_RESULTS_EXPORT_MESSAGE = "These results are outdated: the study changed since the last run. Run the simulation again, then download.";
 const LARGE_VIEWER_BYTES = 50 * 1024 * 1024;
 const BOUNDARY_VIEW_TIMEOUT_MS = 10_000;
 const MAX_FRAMES_TO_SHOW_RESULT = 120;
-const exportTools = () => import("./exportTools");
+const exportTools = () => loadModule(() => import("./exportTools"));
 
 export type ExportController = ReturnType<typeof createExportController>;
 
@@ -298,7 +299,7 @@ export function createExportController(runtime: WorkspaceRuntime, services: Expo
         const marks = decidingMarks(reported.data, answer);
         const captures = await captureFigures(shown, reported.data, marks, decidingMode(reported.data.summary, answer));
         const reportData = buildReportData({ ...reportInput(reported, state, captures, generatedAt), cases, openCase: shownCaseOf(shown), openMode: state.viewer.modeIndex, marks });
-        const { renderReportPdf } = await import("../report/reportPdf");
+        const { renderReportPdf } = await loadModule(() => import("../report/reportPdf"));
         await target.save(await renderReportPdf(reportData));
         return `Exported ${suggestedName}.`;
       });

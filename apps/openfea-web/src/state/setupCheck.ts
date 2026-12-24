@@ -6,10 +6,11 @@ import { readStepRegistry, stepContent } from "./stepModel";
 import { stepRegistryOf } from "./stepRegistry";
 import { shallowEqual, watch } from "./store";
 import { patchSlice, studyOf, type WorkspaceState } from "./workspaceState";
+import { loadModule } from "../lib/loadModule";
 
 type Rule = typeof setupFindings;
 
-const loadRule = async (): Promise<Rule> => (await import("../setupFindings")).setupFindings;
+const loadRule = async (): Promise<Rule> => (await loadModule(() => import("../setupFindings"))).setupFindings;
 
 /** Keeps what the faces of the part say about the open study up to date. The first look at a part takes a moment, the next ones do not. */
 export function watchSetup({ store }: WorkspaceRuntime, load = loadRule, readRegistry = readStepRegistry): () => void {

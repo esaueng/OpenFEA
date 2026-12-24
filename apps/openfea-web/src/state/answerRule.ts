@@ -6,6 +6,7 @@ import type { Answer, JudgedCase } from "./answer";
 import type { WorkspaceRuntime } from "./runtime";
 import { watch } from "./store";
 import { patchSlice, type WorkspaceState } from "./workspaceState";
+import { loadModule } from "../lib/loadModule";
 
 export type AnswerRule = typeof analysisAnswerFor;
 
@@ -67,7 +68,7 @@ export function loadAnswerRule({ store }: WorkspaceRuntime): () => void {
   return watch(store, isNeeded, (needed) => {
     if (!needed) return;
     const settle = (answerRule: Partial<WorkspaceState["answerRule"]>) => store.update((state) => patchSlice(state, "answerRule", answerRule));
-    import("./analysisAnswers").then(({ analysisAnswerFor: judge }) => settle({ judge, failed: false }), () => settle({ failed: true }));
+    loadModule(() => import("./analysisAnswers")).then(({ analysisAnswerFor: judge }) => settle({ judge, failed: false }), () => settle({ failed: true }));
   });
 }
 

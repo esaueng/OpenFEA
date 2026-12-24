@@ -19,6 +19,7 @@ import { ResultPeakCallout } from "../viewer/results/surfaceProbes";
 import { SceneThemeContext, StressComponentContext } from "../viewer/viewerContexts";
 import type { CadViewerProps } from "../viewer/viewerTypes";
 import { placesOf, type ComparedView } from "./comparedView";
+import { loadModule } from "../../lib/loadModule";
 
 interface ComparedSceneProps {
   compared: ComparedView;
@@ -81,7 +82,7 @@ export function ComparedScene({ compared, own, copy, labels, pictures, controlsR
   useLayoutEffect(() => {
     pictures.current = {
       photograph: (take) => (["left", "right"] as const).map((side) => (shown[side].picture ? within(side, take) : null)),
-      compose: async (taken) => (await import("./comparedPng")).comparedPng(shown, taken)
+      compose: async (taken) => (await loadModule(() => import("./comparedPng"))).comparedPng(shown, taken)
     };
     return () => { pictures.current = null; };
   }, [pictures, shown, within]);

@@ -5,6 +5,7 @@ import { viewerNormalToModelSpace, viewerPointToModelSpace } from "../../../mode
 import { resolveStepPickFaceId, stepFaceIdFromPickObject, stepPreviewMeshIndexFor } from "../selection";
 import type { ModelSelectionHit } from "../viewerTypes";
 import { isInHole } from "./holeOpenings";
+import { loadModule } from "../../../lib/loadModule";
 
 // --- STEP B-rep face picking (plan A-M3, gated behind VITE_WASM_MESHING) ---
 // The stepFaces module (and, through it, the occt-import-js WASM) loads
@@ -22,9 +23,13 @@ function stepFacePickingEnabled(): boolean {
 /** Kick off (or reuse) the face-registry build for a STEP payload; resolves when picking is ready. */
 export function warmStepFaceRegistry(contentBase64: string | undefined): Promise<void> | null {
   if (!stepFacePickingEnabled() || !contentBase64) return null;
-  stepFacesApiPromise ??= import("../../../stepFaces").then((module) => {
+  stepFacesApiPromise ??= loadModule(() => import("../../../stepFaces")).then((module) => {
     stepFacesApi = module;
     return module;
+  }).catch((error: unknown) => {
+    // A kept rejection would leave face picking off until the page reloads.
+    stepFacesApiPromise = null;
+    throw error;
   });
   return stepFacesApiPromise
     .then((module) => module.stepFaceRegistryFromBase64(contentBase64))
