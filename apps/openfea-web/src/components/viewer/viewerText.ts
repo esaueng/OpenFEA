@@ -15,8 +15,8 @@ export function viewerFaceLabel(face: Pick<DisplayFace, "label" | "area">, unitS
  *  to orbit and two fingers to pan and pinch-zoom on touch screens. */
 export function viewerOrbitHint(coarsePointer: boolean): string {
   return coarsePointer
-    ? "Drag to orbit · two-finger drag to pan · pinch to zoom"
-    : "Drag to orbit · right-drag to pan · scroll to zoom";
+    ? "Drag to turn · two-finger drag to move · pinch to zoom"
+    : "Drag to turn · right-drag to move · scroll to zoom";
 }
 
 /** How the open entry gets one more face from the view. A finger has no Ctrl. */

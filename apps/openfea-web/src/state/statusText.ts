@@ -7,9 +7,9 @@ export const RESULTS_READY = "Results ready";
  * refusal of the solver from good news.
  */
 export function statusForDisplay(status: string, solverStatus: string) {
-  if (solverStatus === "Error") return "Solve failed";
+  if (solverStatus === "Error") return "Run failed";
   const normalized = status.toLowerCase();
-  if (normalized.includes("openfea core") && /(error|fail|failed|unavailable|not configured|not enabled|not ready)/.test(normalized)) return "Solve failed";
+  if (normalized.includes("openfea core") && /(error|fail|failed|unavailable|not configured|not enabled|not ready)/.test(normalized)) return "Run failed";
   if (/(could not|failed)/.test(normalized)) return "Needs attention";
   if (solverStatus === "Running") return "Simulating";
   if (solverStatus === "Meshing") return "Meshing";

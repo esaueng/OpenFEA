@@ -297,7 +297,7 @@ describe("a part without a corner or held edge", () => {
     });
     await show({ record: { rungs }, withCorner: false });
     expect(text()).toContain("Movement settled, highest stress keeps rising");
-    expect(text()).toContain("Largest displacement has settled to within about 0.2%. It is heading to 0.514 mm.");
+    expect(text()).toContain("Largest movement has settled to within about 0.2%. It is heading to 0.514 mm.");
     expect(text()).toContain("It sits at the edge of a rigid support, where the calculated stress grows without limit.");
     expect(text()).toContain("not a solved result");
     expect(text()).not.toContain("Run it again");

@@ -57,7 +57,7 @@ export function NamedFaces({ study, pickedNameId, onPick, onRename, onDelete }: 
             );
           })}
         </ul>
-      ) : <p className="panel-copy">None yet. {coarsePointer ? "Tap a face. The menu of its card adds more faces and gives them a name." : "Click a face, or several with Ctrl or Cmd, and choose Name this face in the menu of its card."} Supports and loads can share a name.</p>}
+      ) : <p className="panel-copy">None yet. {coarsePointer ? "Tap a face. The menu of its card adds more faces and gives them a name." : "Click a face, or several with Ctrl or Cmd, and choose Name this face in the menu of its card."} A support and a load can both use the name.</p>}
     </section>
   );
 }

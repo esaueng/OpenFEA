@@ -844,7 +844,7 @@ describe("a project file", () => {
     const mesh = { preset: "medium", status: "complete", summary: { nodes: 1, elements: 1, warnings: [], artifacts: { actualCoreModel: { model: {} } } } };
     const file = buildLocalProjectFile({ ...sample.project, studies: [{ ...first!, meshSettings: mesh } as Study, ...others] }, sample.displayModel);
     await workspace.projects.openFile(new File([JSON.stringify(file)], "meshed.json"));
-    expect(logOf(workspace)[0]).toContain("The saved mesh was not restored");
+    expect(logOf(workspace)[0]).toContain("The mesh is not read from the file");
     expect(workspace.select.notice(workspace.store.getState())).toBeNull();
   });
 

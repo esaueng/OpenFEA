@@ -67,7 +67,7 @@ export function resultFigures(input: FigureInput): FigurePart[] {
         ...(first ? [{ label: "Buckles at", value: `${formatResultNumber(first.loadFactor)}×`, isInTable: true }] : []),
         ...(yieldsAt === undefined ? [] : [{ label: "Material yields at", value: `${formatResultNumber(yieldsAt)}×`, isInTable: true }]),
         { label: "Highest stress under the applied load", value: formatResultMetric(applied.maxStress, applied.maxStressUnits) },
-        { label: "Largest displacement under the applied load", value: formatResultMetric(applied.maxDisplacement, applied.maxDisplacementUnits) },
+        { label: "Largest movement under the applied load", value: formatResultMetric(applied.maxDisplacement, applied.maxDisplacementUnits) },
         ...(isElastic ? [{ label: "Highest stress when it buckles", value: formatResultMetric(applied.maxStress * first.loadFactor, applied.maxStressUnits) }] : [])
       ]
     }];
@@ -120,8 +120,8 @@ function structuralFigures({ answer, safetyFactorBasis = YIELD_SAFETY_FACTOR_BAS
     rows: [
       { label: `${labels.stress}${everywhere}`, value: formatResultMetric(summary.maxStress, summary.maxStressUnits), isInCases: !everywhere, isUnaveraged: true },
       { label: labels.displacement, value: formatResultMetric(summary.maxDisplacement, summary.maxDisplacementUnits), goal: "maxDisplacementMm", isInCases: true },
-      ...(transient ? [{ label: "Time of the largest displacement", value: formatResultMetric(transient.peakDisplacementTimeSeconds, "s"), goal: "maxDisplacementMm" as const }] : []),
-      ...(frequencyResponse ? [{ label: "Frequency of the largest displacement", value: formatResultMetric(frequencyResponse.peakFrequencyHz, "Hz"), isInTable: true }] : []),
+      ...(transient ? [{ label: "Time of the largest movement", value: formatResultMetric(transient.peakDisplacementTimeSeconds, "s"), goal: "maxDisplacementMm" as const }] : []),
+      ...(frequencyResponse ? [{ label: "Frequency of the largest movement", value: formatResultMetric(frequencyResponse.peakFrequencyHz, "Hz"), isInTable: true }] : []),
       ...(yieldsAnywhere(summary) ? [] : [{ label: `${labels.safetyFactor}${everywhere}`, value: formatResultNumber(summary.safetyFactor > 0 ? summary.safetyFactor : undefined), goal: "safetyFactor" as const, isInCases: !everywhere }]),
       { label: labels.reactionForce, value: formatResultMetric(headlineReaction(summary), summary.reactionForceUnits) }
     ]

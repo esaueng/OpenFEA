@@ -81,7 +81,7 @@ export function ResultLegend({
   const unitText = `${tickMultiplier ? `${tickMultiplier} ` : ""}${unit === NORMALIZED ? "share of the largest" : unit || "ratio"}`;
   const scaleProps = scaleControls && { ...scaleControls, fixedScale: resultMode === "safety_factor" };
   // How far a shape is drawn is only for the eye. A small view leaves it to the bar.
-  const deformationNote = deformationLabel && !(flat && isShape) ? <span>{flat ? deformationLabel.replace("Deformation: ", "") : deformationLabel}</span> : null;
+  const deformationNote = deformationLabel && !(flat && isShape) ? <span>{flat ? deformationLabel.replace("Bent shape: ", "") : deformationLabel}</span> : null;
   const scale = (
     <div className="legend-scale">
       <div className="legend-colors" style={{ background: flat ? gradient : gradient.replace("90deg", "0deg") }}>

@@ -193,7 +193,7 @@ function ultimateOption(single: AssignedStrength | { reason: string }): SafetyFa
     return {
       ...base,
       available: false,
-      reason: `${material.name} has no ultimate strength on file. Built-in materials list yield strength only; duplicate the material as a custom material and enter its ultimate strength.`
+      reason: `${material.name} has no ultimate strength listed. To use one, duplicate the material and enter it.`
     };
   }
   if (ultimateStrength < effective.yieldStrength) {
@@ -203,7 +203,7 @@ function ultimateOption(single: AssignedStrength | { reason: string }): SafetyFa
 }
 
 function fallbackReason(option: SafetyFactorBasisOption): string {
-  return `${option.label} basis is unavailable: ${option.reason ?? "no strength on file."} Showing the yield basis.`;
+  return `${option.label} cannot be used: ${option.reason ?? "no strength is listed."} The yield strength is used instead.`;
 }
 
 export interface StressLimit {

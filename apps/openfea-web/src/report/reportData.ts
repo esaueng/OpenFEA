@@ -556,7 +556,7 @@ function figureData(
     caption: [
       `${title}${field?.units && type !== "mode_shape" ? ` (${field.units})` : ""}${options.state ?? ""}${options.caseName ? ` for ${options.caseName}` : ""}${options.role ? `, ${options.role}` : ""}.${options.openInApp ? ` The app showed ${options.openInApp} when this report was made.` : ""}`,
       frameCaption,
-      options.undeformed ? "Undeformed shape." : capture ? deformationCaption(capture) : "",
+      options.undeformed ? "Shape as drawn." : capture ? deformationCaption(capture) : "",
       field && scale ? outOfRangeCaption(field, scale, limitName) : "",
       options.note ?? ""
     ].filter(Boolean).join(" ")
@@ -604,16 +604,16 @@ function legendValueWithUnits(value: number, units: string): string {
 /** How the shape in the image was drawn, from the settings recorded with it. */
 function deformationCaption({ view }: CapturedResultView): string {
   if (!view) return "";
-  if (!view.showDeformed) return "Undeformed shape.";
-  if (!view.deformation) return "Deformed shape (display only).";
+  if (!view.showDeformed) return "Shape as drawn.";
+  if (!view.deformation) return "Bent shape (display only).";
   return view.deformation.kind === "mode_shape"
     ? `Drawn ×${formatDeformationFactor(view.deformation.factor)} visual emphasis (display only).`
     : deformedShapeCaption(view.deformation.factor);
 }
 
 function deformedShapeCaption(factor: number): string {
-  if (factor === 1) return "Deformed shape at true scale.";
-  return `Deformed shape, ×${formatDeformationFactor(factor)} ${factor > 1 ? "exaggeration" : "reduction"} (display only).`;
+  if (factor === 1) return "Bent shape at true scale.";
+  return `Bent shape, ×${formatDeformationFactor(factor)} ${factor > 1 ? "exaggeration" : "reduction"} (display only).`;
 }
 
 function fieldForReport(fields: ResultField[], type: ResultField["type"], capture?: CapturedResultView): ResultField | undefined {

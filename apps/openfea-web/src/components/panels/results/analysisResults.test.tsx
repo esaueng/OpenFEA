@@ -53,7 +53,7 @@ describe("the Results panel of the other analyses", () => {
       const estimate: AskedRun = { ...asked, other: undefined, change: (summary) => { summary.provenance = { solverVersion: "0.1.0", meshSource: "actual_volume_mesh", resultSource: "computed", units: "mm-N-s-MPa", ...origin }; summary.diagnostics = [warned]; } };
       const { answer, study, displayModel, project, html, text } = panelOf(estimate);
       const trust = trustOf({ answer, study, displayModel, unitSystem: project.unitSystem, summary: summaryOf(estimate.run, estimate.change) });
-      expect(trust).toMatchObject({ status: "concern", headline: "1 concern, 1 item to check", lines: [{ id: "source", value: label, status: "concern" }, { id: "partly_solved", status: "check", detail: warned.message }] });
+      expect(trust).toMatchObject({ status: "concern", headline: "1 concern, 1 to check", lines: [{ id: "source", value: label, status: "concern" }, { id: "partly_solved", status: "check", detail: warned.message }] });
       expect(trust.lines).toHaveLength(2);
       expect([...html.matchAll(/data-check="([^"]+)"/g)].map(([, id]) => id)).toEqual(["source", "partly_solved"]);
       expect(text).toContain(trust.lines[0]!.detail);
@@ -86,7 +86,7 @@ describe("the Results panel of the other analyses", () => {
     const { answer, text } = panelOf({ run: "yield20000", goal: { maxDisplacementMm: 2 }, study: yielding });
     expect(answer.word).toBe("No");
     expect(text).toContain("Run details");
-    expect(text).not.toMatch(/ Figures |Largest displacement|3,510|15,072/);
+    expect(text).not.toMatch(/ Figures |Largest movement(?!, at most)|3,510|15,072/);
   });
 
   test("a part that fails before its goal says why in whole sentences, and the goal is missed", () => {

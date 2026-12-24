@@ -1,6 +1,7 @@
 import { isBucklingResultSummary, isModeShapeResultSummary, isStructuralResultSummary } from "@openfea/schema";
 import type { DisplayModel, Project, RunEvent, RunTimingEstimate, Study } from "@openfea/schema";
 import { columnOfResult, loadColumns, missingQuantity } from "@openfea/study-core";
+import { STUDY_TYPE_LABELS } from "@openfea/study-core/studyTypeLabels";
 import { durationBucket, isAnalyticsEnabled, trackDetail, trackUsage } from "../analytics";
 import type { RunSubscription } from "../lib/api";
 import type { LocalResultBundle } from "../projectFile";
@@ -8,7 +9,6 @@ import { matchesMedia, ONE_COLUMN_QUERY } from "../hooks/useMediaQuery";
 import { hasDynamicPlaybackFrames } from "../resultFields";
 import { resultModesForSummary } from "../resultModes";
 import { createRunRecord, withRunRecord } from "../runHistory";
-import { resolveSolverBackend } from "@openfea/core-adapter";
 import { describeRunFailure } from "../runFailure";
 import { formatResultNumber } from "../unitDisplay";
 import { entryOf } from "./entryCommands";
@@ -91,8 +91,8 @@ export function createRunController(runtime: WorkspaceRuntime, services: RunServ
       playback: { ...current.playback, playing: false },
       // Dismissing the notice for an earlier run was not about this one.
       notices: { ...current.notices, failed: null },
-      run: { ...IDLE_RUN, active: { studyId: study.id, runId: null }, phase: "Starting simulation run." }
-    }, "Starting simulation run."), runDiagnosticsMessage(study, displayModel)));
+      run: { ...IDLE_RUN, active: { studyId: study.id, runId: null }, phase: "The run is starting." }
+    }, "The run is starting."), runSetupMessage(study)));
 
     let runId: string;
     try {
@@ -326,16 +326,10 @@ function resultViewAfterRun(data: ResultData | null): Partial<WorkspaceState["vi
   };
 }
 
-function runDiagnosticsMessage(study: Study, displayModel: DisplayModel): string {
-  const resolvedBackend = resolveSolverBackend(study, displayModel);
-  return [
-    `Run diagnostics: solver=${resolvedBackend.backend}${resolvedBackend.source === "auto" ? " (automatic)" : ""}`,
-    `analysis=${study.type}`,
-    `materials=${study.materialAssignments.length}`,
-    `supports=${study.constraints.length}`,
-    `loads=${study.loads.length}`,
-    `mesh=${study.meshSettings.status}`
-  ].join("; ") + ".";
+/** What goes into the run, for the log. */
+function runSetupMessage(study: Study): string {
+  const counted = (list: readonly unknown[], noun: string) => `${list.length} ${noun}${list.length === 1 ? "" : "s"}`;
+  return `${STUDY_TYPE_LABELS[study.type].label}: ${counted(study.materialAssignments, "material")}, ${counted(study.constraints, "support")}, ${counted(study.loads, "load")}.`;
 }
 
 /**

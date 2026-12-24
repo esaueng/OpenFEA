@@ -274,7 +274,7 @@ const QUALITY_CHECKS: Partial<Record<QualityLine["id"], { label?: string; touche
   record: { lowers: () => whenMet("probably", undefined, RUN_AGAIN) },
   equilibrium: { lowers: (_line, study) => whenMet("probably", undefined, goTo("supports", study)) },
   partly_solved: { lowers: () => whenMet("probably") },
-  residual: { label: "Remainder in the equations", lowers: (_line, study) => whenMet("probably", undefined, goTo("mesh", study)) },
+  residual: { lowers: (_line, study) => whenMet("probably", undefined, goTo("mesh", study)) },
   displacement_size: {
     label: "Size of the movement",
     touches: ["maxDisplacementMm", "safetyFactor"],
@@ -286,10 +286,9 @@ const QUALITY_CHECKS: Partial<Record<QualityLine["id"], { label?: string; touche
 /** What is balanced, and by how much it is off where it is not. */
 function balanceLine(summary: ResultSummary, line: QualityLine): QualityLine {
   const isHeat = isThermalResultSummary(summary);
-  const label = isHeat ? "Heat in equals heat out" : "Forces balance";
-  if (line.status !== "pass") return { ...line, label, value: `Off by ${line.value}` };
+  if (line.status !== "pass") return { ...line, value: `Off by ${line.value}` };
   const isOverTime = isStructuralResultSummary(summary) && summary.transient !== undefined;
-  return { ...line, label, detail: isHeat ? "What goes in comes out." : isOverTime ? "Loads, inertia and supports cancel out at every saved moment." : line.detail };
+  return { ...line, detail: isHeat ? "What goes in comes out." : isOverTime ? "Loads, inertia and supports cancel out at every saved moment." : line.detail };
 }
 
 /** Lines read from the figures, which say nothing where those are not real. */
@@ -1335,7 +1334,7 @@ const heat: AnalysisDefinition<ThermalResultSummary> = {
       },
       { id: "conductivity", state: "info", label: "Heat conduction", value: "One fixed value", detail: "Real metals conduct a little better or worse when hot. Over a rise of some hundred degrees that counts." },
       // Of no heat the balance is only rounding.
-      ...(hasNoFlow ? [{ id: "equilibrium", state: "ok" as const, label: "Heat in equals heat out", value: "No heat", detail: "No heat flows through this part." }] : [])
+      ...(hasNoFlow ? [{ id: "equilibrium", state: "ok" as const, label: "Heat balance error", value: "No heat", detail: "No heat flows through this part." }] : [])
     ];
   },
   line: (run, { key, verdict }) => {

@@ -108,9 +108,9 @@ export function legendDeformationLabel(deformation: SurfaceDeformation, resultMo
   if (deformation.vectorScale <= 0) return null;
   if (resultMode === "mode_shape") return `Drawn × ${formatDeformationFactor(emphasis)}`;
   const { factor } = deformation;
-  if (factor === null) return "Deformed shape, scale unknown";
-  if (factor === 1) return "Deformation: true scale (1:1)";
-  return `Deformation: x${formatDeformationFactor(factor)} (${factor > 1 ? "exaggerated" : "reduced"})`;
+  if (factor === null) return "Bent shape, scale unknown";
+  if (factor === 1) return "Bent shape: true scale (1:1)";
+  return `Bent shape: ×${formatDeformationFactor(factor)} (${factor > 1 ? "exaggerated" : "reduced"})`;
 }
 
 export function selectedResultField(resultFields: ResultField[], resultMode: ResultMode): ResultField | undefined {

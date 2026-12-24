@@ -20,7 +20,7 @@ interface RunFigureDefinition {
 /** The figures a run record can hold, in the order the table shows them. */
 const RUN_FIGURES = {
   stress: { label: "Highest stress", field: "stress" },
-  displacement: { label: "Largest displacement", field: "displacement" },
+  displacement: { label: "Largest movement", field: "displacement" },
   safety_factor: { label: "Safety factor, yield" },
   resonance: { label: "Worst frequency" },
   frequency: { label: "First frequency" },

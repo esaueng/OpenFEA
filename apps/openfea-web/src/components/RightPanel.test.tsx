@@ -524,7 +524,7 @@ describe("RightPanel payload mass controls", () => {
     expect(markup).toContain("Number of shapes");
     expect(markup).toMatch(/role="spinbutton"[^>]*aria-valuemin="1" aria-valuemax="30"[^>]*value="6"/);
     expect(markup).not.toContain("Load added");
-    expect(markup).toContain("<span>Method</span><strong>Block shift-invert eigensolver</strong>");
+    expect(markup).toContain("<span>Method</span><strong>Lowest frequencies (shift-invert)</strong>");
   });
 
   test("renders the figures of a vibration run and leaves shapes and swing to the view", () => {
@@ -562,7 +562,7 @@ describe("RightPanel payload mass controls", () => {
     expect(markup).toMatch(/Eigenvalue<\/span><strong>2\.622e\+5/);
     expect(markup).not.toContain("aria-pressed");
     expect(markup).not.toContain('type="range"');
-    expect(markup).toContain("Block shift-invert");
+    expect(markup).toContain("Lowest frequencies (shift-invert)");
     // The menu renders only while it is open, so its items are checked where they are made.
     expect(markup).toContain('aria-label="Export" aria-haspopup="menu"');
     expect(resultExportItems({ onExportResultData: vi.fn() }, "mode").map(({ label, detail }) => [label, detail])).toEqual([["Table of values (CSV)", "Of the shape on the part"], ["ParaView (VTU)", "Of the shape on the part"]]);
@@ -984,7 +984,7 @@ describe("RightPanel payload mass controls", () => {
 
     const runHtml = renderPanel("run", { study: dynamicStudy });
 
-    expect(runHtml).toContain("<span>Method</span><strong>Linear transient, Newmark average acceleration</strong>");
+    expect(runHtml).toContain("<span>Method</span><strong>Linear, step by step in time (Newmark)</strong>");
     expect(runHtml).toContain('aria-label="Start time help"');
     expect(runHtml).toContain('aria-label="End time help"');
     expect(runHtml).toContain('aria-label="Time step help"');
@@ -1077,7 +1077,7 @@ describe("RightPanel payload mass controls", () => {
       ]
     });
 
-    expect(html).toContain("<span>Time of the largest displacement</span><strong>0.045 s</strong>");
+    expect(html).toContain("<span>Time of the largest movement</span><strong>0.045 s</strong>");
   });
 
   test("shows X as the bracket's weakest FDM build direction for an out-of-plane force", () => {
@@ -1167,7 +1167,7 @@ describe("RightPanel payload mass controls", () => {
     expect(html).toContain("ABS Plastic");
     expect(html).toContain("Thermoplastic");
     expect(html).toContain("Manufacturing process");
-    expect(html).toContain("Compatible with ABS Plastic. Only validated options are shown.");
+    expect(html).toContain("The ways to make a part of ABS Plastic.");
     expect(html).toContain('role="radiogroup" aria-label="Manufacturing process"');
     expect(html).toContain("CNC machining");
     expect(html).toContain("Injection molding");
@@ -1675,7 +1675,7 @@ describe("run readiness, tier labels and result capture locks", () => {
     expect(html).not.toContain("<span>Version</span>");
     expect(html).not.toContain("0.1.0");
     expect(html).not.toContain("estimate stress");
-    expect(html).toContain("Finds the displacement and stress once the loads have settled.");
+    expect(html).toContain("Finds the movement and stress once the loads have settled.");
   });
 
   test("holds the goal of a static study against what was found, and names the place that is still open", () => {
@@ -1899,7 +1899,7 @@ describe("safety factor basis in the panels (plan 036 R3.4)", () => {
     const goal = renderPanel("goal", { study: dynamicStudy, resultSummary: overTime, safetyFactorBasis: basis, onSafetyFactorBasisChange: vi.fn() });
     expect(goal).toContain("Safety factor basis");
     expect(goal).toMatch(/<option value="ultimate" disabled="">Ultimate strength \(unavailable\)<\/option>/);
-    expect(goal).toContain("Aluminum 6061 has no ultimate strength on file");
+    expect(goal).toContain("Aluminum 6061 has no ultimate strength listed");
   });
 
   test("a static study chooses it beside its goal, and its answer is on that basis", () => {

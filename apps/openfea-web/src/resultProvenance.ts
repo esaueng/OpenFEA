@@ -79,10 +79,10 @@ export function solverMethodLabel(method: string): string {
   switch (method) {
     case "sparse_static": return "Linear static";
     case "nonlinear_static": return "Nonlinear static, load applied in steps";
-    case "shift_invert_buckling": return "Linear buckling eigensolver";
+    case "shift_invert_buckling": return "Lowest buckling factors (shift-invert)";
     case "modal_superposition": return "Superposition of vibration shapes";
-    case "mdof_dynamic": return "Linear transient, Newmark average acceleration";
-    case "block_shift_invert_modal": return "Block shift-invert eigensolver";
+    case "mdof_dynamic": return "Linear, step by step in time (Newmark)";
+    case "block_shift_invert_modal": return "Lowest frequencies (shift-invert)";
     case "sparse_steady_thermal": return "Steady heat conduction";
     default: return method.replaceAll("_", " ");
   }

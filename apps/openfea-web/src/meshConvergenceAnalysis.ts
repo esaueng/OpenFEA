@@ -58,7 +58,7 @@ export function analyzeConvergence(record: Pick<MeshConvergenceRecord, "rungs">)
   const usesMaximum = complete.length > 0 && complete.every((rung) => rung.maxDisplacement !== undefined);
   const stresses = complete.map((rung) => rung.rawElementPeakVonMises).filter((value): value is number => value !== undefined);
   return {
-    displacement: analyzeQuantity("displacement", usesMaximum ? "Largest displacement" : "Displacement of the tracked point", complete[0]?.displacementUnits ?? "mm", complete, displacements ?? []),
+    displacement: analyzeQuantity("displacement", usesMaximum ? "Largest movement" : "Movement of the tracked point", complete[0]?.displacementUnits ?? "mm", complete, displacements ?? []),
     peak_stress: analyzeQuantity("peak_stress", "Highest von Mises stress", complete[0]?.stressUnits ?? "MPa", complete, stresses)
   };
 }

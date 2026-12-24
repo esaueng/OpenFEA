@@ -368,7 +368,7 @@ export function boundaryFigureData(study: Study, png: string | undefined): Repor
     ...(png ? { png } : {}),
     unavailableLabel: "The 3D view did not provide this image.",
     caption: [
-      "Undeformed part.",
+      "The part as drawn.",
       names.length ? `Labels match the ${names.join(" and ")} table${names.length > 1 ? "s" : ""}.` : "",
       showsArrows ? "Arrows show the direction of each load." : "",
       hasPayload ? "Payload masses are marked at the payload body." : ""

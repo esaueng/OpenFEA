@@ -114,7 +114,7 @@ type HarmonicStudy = StudyOf<"harmonic_response">;
 
 export const SOLVER_SETTINGS: { [K in StudyType]: SolverSettingsDefinition<StudyOf<K>> } = {
   static_stress: {
-    purpose: "Finds the displacement and stress once the loads have settled. Loads are taken to act slowly, so nothing vibrates.",
+    purpose: "Finds the movement and stress once the loads have settled. Loads are taken to act slowly, so nothing vibrates.",
     settings: [
       {
         kind: "switch",

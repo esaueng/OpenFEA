@@ -7,11 +7,11 @@ describe("the status in the bottom row", () => {
     // the error words, so the footer read "OpenFEA Core active" while the run
     // had just been refused.
     const rejection = "OpenFEA Core requires a load with a finite positive value and direction";
-    expect(statusForDisplay(rejection, "Error")).toBe("Solve failed");
+    expect(statusForDisplay(rejection, "Error")).toBe("Run failed");
     // A rejection message with no run failure is just a log line; the pill
     // no longer names the solver product for it (2026-09 review F12).
     expect(statusForDisplay(rejection, "Idle")).toBe("Ready");
-    expect(statusForDisplay("Simulation complete.", "Error")).toBe("Solve failed");
+    expect(statusForDisplay("Simulation complete.", "Error")).toBe("Run failed");
   });
 
   test("keeps the existing status wording when no run has failed", () => {
@@ -20,8 +20,8 @@ describe("the status in the bottom row", () => {
     expect(statusForDisplay("Could not update study.", "Idle")).toBe("Needs attention");
     expect(statusForDisplay("OpenFEA Core solving.", "Running")).toBe("Simulating");
     expect(statusForDisplay("Meshing the volume.", "Meshing")).toBe("Meshing");
-    expect(statusForDisplay("OpenFEA Core is not configured.", "Idle")).toBe("Solve failed");
-    expect(statusForDisplay("OpenFEA Core solve failed: singular matrix.", "Idle")).toBe("Solve failed");
+    expect(statusForDisplay("OpenFEA Core is not configured.", "Idle")).toBe("Run failed");
+    expect(statusForDisplay("OpenFEA Core solve failed: singular matrix.", "Idle")).toBe("Run failed");
   });
 
   test("only claims results are ready when the solver actually finished one", () => {

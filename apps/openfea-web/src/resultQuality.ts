@@ -94,7 +94,7 @@ function finish(lines: QualityLine[]): ResultQuality {
   const count = (total: number, noun: string) => `${total} ${noun}${total === 1 ? "" : "s"}`;
   const headline = status === "pass"
     ? "All checks passed"
-    : [concerns ? count(concerns, "concern") : "", checks ? `${count(checks, "item")} to check` : ""].filter(Boolean).join(", ");
+    : [concerns ? count(concerns, "concern") : "", checks ? `${checks} to check` : ""].filter(Boolean).join(", ");
   return { status, headline, lines };
 }
 
@@ -115,7 +115,7 @@ function recordLines(record: SolveRecord, summary: ResultSummary, study: Study, 
   const lines: QualityLine[] = [meshLine(record.mesh, affected)];
   if (record.mesh.flaggedElements !== undefined) lines.push(shapeLine(record.mesh.flaggedElements, record.mesh.elements, affected));
   if (record.equations.equilibriumError !== undefined) lines.push(equilibriumLine(record.equations.equilibriumError, isThermalResultSummary(summary)));
-  if (record.equations.residual !== undefined) lines.push(residualLine(record.equations.residual, record.equations.residualKind, isModeShapeResultSummary(summary)));
+  if (record.equations.residual !== undefined) lines.push(residualLine(record.equations.residual, record.equations.residualKind));
   if (isStructuralResultSummary(summary)) {
     if (summary.transient) {
       const profile = summary.transient.loadProfile ?? summary.provenance?.loadProfile ?? (study.type === "dynamic_structural" ? study.solverSettings.loadProfile : undefined);
@@ -210,11 +210,11 @@ function equilibriumLine(error: number, thermal: boolean): QualityLine {
   };
 }
 
-function residualLine(residual: number, kind: SolveRecord["equations"]["residualKind"], modal: boolean): QualityLine {
+function residualLine(residual: number, kind: SolveRecord["equations"]["residualKind"]): QualityLine {
   const status = grade(residual, LIMITS.residual);
   return {
     id: "residual",
-    label: modal ? "Largest residual of a shape" : kind === "backward_error" ? "Error of the equations" : "Error left in the equations",
+    label: kind === "backward_error" ? "Error of the equations" : "Error left in the equations",
     value: residual === 0 ? "0" : residual.toExponential(1),
     status,
     detail: status === "pass"
@@ -291,7 +291,7 @@ function stressLines(stress: NonNullable<SolveRecord["stress"]>): QualityLine[] 
     const status = grade(stress.energyNormError, LIMITS.energyNormError);
     lines.push({
       id: "energy_error",
-      label: "Estimated mesh error (energy norm)",
+      label: "Estimated mesh error",
       value: formatPercent(stress.energyNormError),
       status,
       detail: status === "pass" ? "The mesh captures the overall stress field." : "The mesh misses part of the stress field. Use a finer mesh."
@@ -330,13 +330,13 @@ function displacementSizeLines({ summary, displayModel, study }: ResultQualityIn
   const status = grade(share, LIMITS.displacementSize);
   return [{
     id: "displacement_size",
-    label: "Displacement against part size",
+    label: "Movement against part size",
     value: `${share > 0 && share < 0.001 ? "Under 0.1%" : formatPercent(share)} of the longest side`,
     status,
     detail: {
-      pass: "Small enough for equations written for the undeformed shape. A thin sheet held along its edges is the exception: it stiffens once it moves by about half its thickness.",
-      check: "The part moves far enough to change how it carries its load, which this solve leaves out. Take stress and displacement as approximate.",
-      concern: "The part moves too far for equations written for the undeformed shape, so the result does not show where it ends up. Check the size and unit of the loads, the material and the supports."
+      pass: "Small enough for equations written for the shape before it bends. A thin sheet held along its edges is the exception: it stiffens once it moves by about half its thickness.",
+      check: "The part moves far enough to change how it carries its load, which this solve leaves out. Take stress and movement as approximate.",
+      concern: "The part moves too far for equations written for the shape before it bends, so the result does not show where it ends up. Check the size and unit of the loads, the material and the supports."
     }[status] + (movesAsWhole(study) && status !== "pass" ? " Movement of the part as a whole counts here too, but does no harm to the result unless the part turns." : "")
   }];
 }

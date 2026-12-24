@@ -67,7 +67,7 @@ describe("result legend", () => {
   });
 
   test("shows the deformation it is given", () => {
-    expect(markup({ deformationLabel: "Deformation: x200 (exaggerated)" })).toContain("Deformation: x200 (exaggerated)");
+    expect(markup({ deformationLabel: "Bent shape: ×200 (exaggerated)" })).toContain("Bent shape: ×200 (exaggerated)");
   });
 
   test("leaves out the values at the quarters where they would run into the ends", () => {
@@ -80,10 +80,10 @@ describe("result legend", () => {
 describe("legend wording", () => {
   test("names the deformation actually drawn", () => {
     expect(legendDeformationLabel({ vectorScale: 0, factor: null, capped: false }, "stress", 1)).toBeNull();
-    expect(legendDeformationLabel({ vectorScale: 0.2, factor: 200, capped: false }, "stress", 1)).toBe("Deformation: x200 (exaggerated)");
-    expect(legendDeformationLabel({ vectorScale: 0.0005, factor: 0.5, capped: false }, "stress", 1)).toBe("Deformation: x0.5 (reduced)");
-    expect(legendDeformationLabel({ vectorScale: 0.001, factor: 1, capped: false }, "stress", 1)).toBe("Deformation: true scale (1:1)");
+    expect(legendDeformationLabel({ vectorScale: 0.2, factor: 200, capped: false }, "stress", 1)).toBe("Bent shape: ×200 (exaggerated)");
+    expect(legendDeformationLabel({ vectorScale: 0.0005, factor: 0.5, capped: false }, "stress", 1)).toBe("Bent shape: ×0.5 (reduced)");
+    expect(legendDeformationLabel({ vectorScale: 0.001, factor: 1, capped: false }, "stress", 1)).toBe("Bent shape: true scale (1:1)");
     expect(legendDeformationLabel({ vectorScale: 0.04, factor: null, capped: false }, "mode_shape", 1.5)).toBe("Drawn × 1.5");
-    expect(legendDeformationLabel({ vectorScale: 0.04, factor: null, capped: false }, "stress", 1)).toBe("Deformed shape, scale unknown");
+    expect(legendDeformationLabel({ vectorScale: 0.04, factor: null, capped: false }, "stress", 1)).toBe("Bent shape, scale unknown");
   });
 });

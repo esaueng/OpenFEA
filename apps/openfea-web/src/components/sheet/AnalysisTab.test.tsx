@@ -527,7 +527,7 @@ describe("the mesh check", () => {
     expect(rowsOf("The same setup on two meshes").map((text) => text.split(" | ").slice(0, 3).join(" | "))).toEqual([
       expect.stringMatching(/^Figure \| Run 1/),
       "Highest stress | 8.155 MPa | 8.106 MPa",
-      "Largest displacement | 10.9 mm | 10.92 mm",
+      "Largest movement | 10.9 mm | 10.92 mm",
       "Safety factor, yield, everywhere | 7.971 | 8.018",
       "Safety factor away from corners and support edges | 10.17 | 10.33"
     ]);

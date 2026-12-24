@@ -186,7 +186,7 @@ export function WorkspaceStatus() {
 
 function toneOf(word: string, solverStatus: string): string {
   if (solverStatus === "Running" || solverStatus === "Meshing") return "running";
-  if (word === "Solve failed") return "error";
+  if (word === "Run failed") return "error";
   return word === "Needs attention" || word === "Results outdated" ? "warning" : "ready";
 }
 

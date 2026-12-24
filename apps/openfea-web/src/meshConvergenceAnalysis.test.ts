@@ -48,7 +48,7 @@ describe("mesh convergence analysis", () => {
     expect(describeConvergence(slow, "SI")).toContain("Use a finer mesh");
 
     const good = analyzeConvergence(ladder((h) => 1 - 0.5 * h ** 2, (h) => 100 - 80 * h ** 1.5));
-    expect(good.displacement).toMatchObject({ label: "Largest displacement", verdict: "converged" });
+    expect(good.displacement).toMatchObject({ label: "Largest movement", verdict: "converged" });
     expect(good.displacement.extrapolated!).toBeCloseTo(1, 9);
     expect(good.peak_stress.verdict).toBe("converged");
     expect(convergenceHeadline(ladder((h) => 1 - 0.5 * h ** 2, (h) => 100 - 80 * h ** 1.5))).toBe("Movement settled, highest stress settled");
@@ -75,7 +75,7 @@ describe("mesh convergence analysis", () => {
     expect(displacement.observedOrder!).toBeGreaterThan(7);
     expect(displacement.verdict).toBe("converged");
     expect(statedEstimate(displacement)).toBeUndefined();
-    expect(describeConvergence(displacement, "SI")).toBe("Largest displacement passes this check: the last step changed it by 0.2%. The steps shrink too unevenly to say how close it is to the value on an endlessly fine mesh.");
+    expect(describeConvergence(displacement, "SI")).toBe("Largest movement passes this check: the last step changed it by 0.2%. The steps shrink too unevenly to say how close it is to the value on an endlessly fine mesh.");
     expect(stress).toMatchObject({ verdict: "converged", uneven: true });
     expect(describeConvergence(stress, "SI")).toMatch(/^Highest von Mises stress passes this check: the last step changed it by 3\.3%\./);
     // An order at the limit but for rounding is steady.
@@ -130,7 +130,7 @@ describe("mesh convergence analysis", () => {
   test("does not blame the meshes for a value that falls to zero", () => {
     const { displacement } = analyzeConvergence(ladder((h) => (h === SIZES[2] ? 0 : h), () => 10));
     expect(displacement.verdict).toBe("inconclusive");
-    expect(describeConvergence(displacement, "SI")).toBe("Largest displacement cannot be judged: it is zero on the fine mesh but not on a coarser one.");
+    expect(describeConvergence(displacement, "SI")).toBe("Largest movement cannot be judged: it is zero on the fine mesh but not on a coarser one.");
   });
 
   test("blames the meshes when they cannot be compared, also for a value that is zero", () => {
@@ -154,7 +154,7 @@ describe("mesh convergence analysis", () => {
   test("reads a record from before peak displacement was tracked as a probe study", () => {
     const old = ladder(() => 1, () => 10);
     const rungs = old.rungs.map(({ maxDisplacement: _max, elementType: _type, ...rung }) => ({ ...rung, probeDisplacement: 0.4 }));
-    expect(analyzeConvergence({ rungs }).displacement).toMatchObject({ label: "Displacement of the tracked point", values: [0.4, 0.4, 0.4], verdict: "converged" });
+    expect(analyzeConvergence({ rungs }).displacement).toMatchObject({ label: "Movement of the tracked point", values: [0.4, 0.4, 0.4], verdict: "converged" });
   });
 
   test("prints values in the project's units", () => {

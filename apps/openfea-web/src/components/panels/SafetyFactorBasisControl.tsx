@@ -63,7 +63,7 @@ export function SafetyFactorBasisControl({ basis, unitSystem, onChange }: {
       {unavailable.map((option) => (
         <p key={option.strength} className="muted">{`${option.label}: ${option.reason}`}</p>
       ))}
-      <p className="muted">Re-scales the stored safety factor from the solved von Mises stress. The solve and the stress results do not change.</p>
+      <p className="muted">The safety factor is worked out again from the same stress. Nothing has to run again.</p>
     </>
   );
 }

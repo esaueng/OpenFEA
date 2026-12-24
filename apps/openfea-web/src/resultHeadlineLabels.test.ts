@@ -7,7 +7,7 @@ describe("structural headline labels", () => {
   test("static runs keep their plain labels", () => {
     expect(structuralHeadlineLabels({})).toEqual({
       stress: "Highest stress",
-      displacement: "Largest displacement",
+      displacement: "Largest movement",
       safetyFactor: "Safety factor",
       reactionForce: "Reaction force",
       peak: "Peak"
@@ -24,7 +24,7 @@ describe("structural headline labels", () => {
       transient: { frameCount: 21, analysisType: "dynamic_structural", startTime: 0, endTime: 0.1, timeStep: 0.005, outputInterval: 0.005, peakDisplacement: 0.001433, peakDisplacementTimeSeconds: 0.1 }
     });
     expect(labels.stress).toBe("Highest stress over time");
-    expect(labels.displacement).toBe("Largest displacement over time");
+    expect(labels.displacement).toBe("Largest movement over time");
     expect(labels.safetyFactor).toBe("Lowest safety factor over time");
     expect(labels.reactionForce).toBe("Reaction force at the end");
     expect(labels.peak).toBe("Peak over time");
@@ -49,7 +49,7 @@ describe("structural headline labels", () => {
   test("an envelope says each peak may come from a different case", () => {
     expect(structuralHeadlineLabels({}, "yield, von Mises", "envelope")).toEqual({
       stress: "Highest stress, any case",
-      displacement: "Largest displacement, any case",
+      displacement: "Largest movement, any case",
       safetyFactor: "Lowest safety factor, any case (yield, von Mises)",
       reactionForce: "Largest reaction force",
       peak: "Peak, any case"
@@ -58,7 +58,7 @@ describe("structural headline labels", () => {
   });
 
   test("a part that nothing holds in some direction has only a relative displacement", () => {
-    expect(structuralHeadlineLabels({ diagnostics: [{ id: "unconstrained-motion", severity: "warning", source: "solver", message: "", suggestedActions: [] }] }).displacement).toBe("Largest displacement, relative only");
+    expect(structuralHeadlineLabels({ diagnostics: [{ id: "unconstrained-motion", severity: "warning", source: "solver", message: "", suggestedActions: [] }] }).displacement).toBe("Largest movement, relative only");
   });
 
   // The legend's peak is pinned in state/derived.test.ts.

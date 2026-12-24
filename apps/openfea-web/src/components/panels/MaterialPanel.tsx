@@ -157,7 +157,7 @@ export function MaterialPanel({ project, displayModel, study, onAssignMaterial, 
       {material && parameters && process ? (
         <>
           <SectionTitle helpId="manufacturingProcess">Manufacturing process</SectionTitle>
-          <p className="panel-copy">Compatible with {material.name}. Only validated options are shown.</p>
+          <p className="panel-copy">The ways to make a part of {material.name}.</p>
           <div className="panel-rows" role="radiogroup" aria-label="Manufacturing process" onKeyDown={handleRadioGroupKeyDown}>
             {compatibleManufacturingProcessesFor(material).map((option) => {
               const active = option.id === process.id;

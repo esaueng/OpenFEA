@@ -132,7 +132,7 @@ export const SETTING_HELP: Record<SettingHelpId, SettingHelp> = {
   },
   dynamicOutputInterval: {
     title: "Output interval",
-    body: "How often a moment is saved. More moments play more smoothly, but use more memory. The moments of largest deformation are saved as well, so no peak is lost between two of them."
+    body: "How often a moment is saved. More moments play more smoothly, but use more memory. The moments of largest movement are saved as well, so no peak is lost between two of them."
   },
   dynamicLoadProfile: {
     title: "Load profile",

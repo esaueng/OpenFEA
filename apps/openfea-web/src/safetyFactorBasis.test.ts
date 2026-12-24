@@ -95,9 +95,9 @@ describe("ultimate strength basis", () => {
     const basis = resolveSafetyFactorBasis({ study, unitSystem: "SI" });
     const ultimate = basis.options.find((option) => option.strength === "ultimate");
     expect(ultimate).toMatchObject({ available: false });
-    expect(ultimate?.reason).toMatch(/Aluminum 6061 has no ultimate strength on file/);
+    expect(ultimate?.reason).toMatch(/Aluminum 6061 has no ultimate strength listed/);
     expect(basis).toMatchObject({ strength: "yield", factor: 1 });
-    expect(basis.fallbackReason).toMatch(/Ultimate strength basis is unavailable/);
+    expect(basis.fallbackReason).toMatch(/Ultimate strength cannot be used/);
   });
 
   test("re-bases every safety factor by ultimate over yield", () => {

@@ -56,7 +56,7 @@ describe("result quality", () => {
   test("a clean static solve passes only once its answer says that finer meshes agree", () => {
     const unchecked = assess(structural());
     expect(unchecked.lines.filter((entry) => entry.status !== "pass")).toEqual([uncompared]);
-    expect(unchecked).toMatchObject({ status: "check", headline: "1 item to check" });
+    expect(unchecked).toMatchObject({ status: "check", headline: "1 to check" });
     expect(assess(structural(), settled)).toMatchObject({ status: "pass", headline: "All checks passed" });
     // The answer names the place of the highest stress, so it is not a check of its own.
     expect(assess(structural({}, { ...solveRecord, stress: { elementPeak: 40, peakSite: "inside_corner" } }), settled).lines.some(({ id }) => id === "peak_location")).toBe(false);
@@ -220,7 +220,7 @@ describe("result quality", () => {
     const imported = assess(structural({ provenance: { ...provenance, importedFromFile: true } }), settled);
     const own = assess(structural(), settled);
     expect(imported.lines.slice(1)).toEqual(own.lines);
-    expect(imported).toMatchObject({ status: "check", headline: "1 item to check" });
+    expect(imported).toMatchObject({ status: "check", headline: "1 to check" });
     expect(imported.lines[0]).toMatchObject({ id: "source", label: "Result source", value: "From project file", status: "check", detail: expect.stringContaining("Run the study again") });
   });
 

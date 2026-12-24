@@ -56,9 +56,9 @@ function movesOfLength(share: number) {
 
 test("what is balanced has the name of what flows, and is off by the error", () => {
   const off = (error: number) => (summary: Changeable) => { summary.solveRecord.equations.equilibriumError = error; };
-  expect(check(askRun({ ...HEAT, change: off(0.4) }), "equilibrium")).toMatchObject({ label: "Heat in equals heat out", value: "Off by 40%" });
-  expect(check(askRun(HEAT), "equilibrium")).toMatchObject({ label: "Heat in equals heat out", state: "ok", detail: "What goes in comes out." });
-  expect(check(askRun({ ...OVER_TIME, change: off(0.4) }), "equilibrium")).toMatchObject({ label: "Forces balance", value: "Off by 40%" });
+  expect(check(askRun({ ...HEAT, change: off(0.4) }), "equilibrium")).toMatchObject({ label: "Heat balance error", value: "Off by 40%" });
+  expect(check(askRun(HEAT), "equilibrium")).toMatchObject({ label: "Heat balance error", state: "ok", detail: "What goes in comes out." });
+  expect(check(askRun({ ...OVER_TIME, change: off(0.4) }), "equilibrium")).toMatchObject({ label: "Force balance error", value: "Off by 40%" });
   expect(check(askRun(OVER_TIME), "equilibrium").detail).toBe("Loads, inertia and supports cancel out at every saved moment.");
 });
 

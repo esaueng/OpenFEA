@@ -159,7 +159,7 @@ describe("probably", () => {
     ["stress that still changes", down({ stress: { rest: 66 } }, [check("down", [[50, 60, 66]], ["rest"])]), "Stress still changes with the mesh, by 9.1%", ["use_finer_mesh", "report"]],
     ["a run on a mesh coarser than the settled one", down({ stress: { rest: 54 } }, records), "Stress of this run is 10% from", ["use_finer_mesh", "report"]],
     ["a result from a file", down({ stress: { rest: 60 }, summary: { provenance: { ...FROM_SOLVER, importedFromFile: true } } }, records), "came with a project file", ["run_again", "report"]],
-    ["movement too large for small-displacement theory", down({ stress: { rest: 60 }, movement: 7 }, [check("down", [SETTLED], ["rest"], [6.9, 7, 7])]), "Take stress and displacement as approximate", ["report"]],
+    ["movement too large for small-displacement theory", down({ stress: { rest: 60 }, movement: 7 }, [check("down", [SETTLED], ["rest"], [6.9, 7, 7])]), "Take stress and movement as approximate", ["report"]],
     ["forces only nearly in balance", down({ stress: { rest: 60 }, record: { equations: { residual: 1e-11, equilibriumError: 5e-3 } } }, records), "The supports do not push back as hard as the loads push", ["go_to", "report"]],
     ["equations nobody measured", down({ stress: { rest: 60 }, record: { equations: { equilibriumError: 1e-9 } } }, records), "without everything the answer needs", ["run_again", "report"]],
     ["contact forces that did not settle", down({ stress: { rest: 60 }, summary: { nonlinear: { loadFraction: 1, warning: "The contact forces are approximate." } as StructuralResultSummary["nonlinear"] } }, records), "contact forces are approximate", ["go_to", "report"]]

@@ -216,7 +216,7 @@ describe("renderReportPdf", () => {
     const data = fixtureReport();
     data.loads = { title: "Loads", headers: ["Label", "Load", "Magnitude", "Direction", "Target", "Load case"], rows: [["L1", "Force (total over the face)", "13,488.5 lbf", "Global -Z, into the face", "Free end", name]] };
     data.meshConvergence = {
-      headers: ["Load case", "Mesh", "Elements", "DOFs", "Largest displacement", "Highest von Mises stress", "Stress away from the sharp corner", "Status"],
+      headers: ["Load case", "Mesh", "Elements", "DOFs", "Largest movement", "Highest von Mises stress", "Stress away from the sharp corner", "Status"],
       groups: [1],
       rows: [[name, "Medium", "120,613", "20,988", "0.0009755 in", "6.757 ksi", "3.922 ksi", "Solved"]]
     };
@@ -396,7 +396,7 @@ function fixtureReport(): ReportData {
   const rows = [
     { label: "Result source", value: "OpenFEA Core Local (in-browser)" },
     { label: "Highest stress", value: "142 MPa" },
-    { label: "Largest displacement", value: "0.184 mm" }
+    { label: "Largest movement", value: "0.184 mm" }
   ];
   return {
     pageFormat: "a4",
@@ -414,7 +414,7 @@ function fixtureReport(): ReportData {
     cases: null,
     keyResults: [
       { label: "Highest stress", value: "142 MPa" },
-      { label: "Largest displacement", value: "0.184 mm" },
+      { label: "Largest movement", value: "0.184 mm" },
       { label: "Lowest safety factor over time (yield, von Mises)", value: "1.8" },
       { label: "Reaction force", value: "500 N" }
     ],
@@ -442,7 +442,7 @@ function fixtureReport(): ReportData {
       { title: "Von Mises stress", png: ONE_PIXEL_PNG, unavailableLabel: "The 3D view did not provide this image.", legend: { min: "0 MPa", max: "142 MPa", colors: ["#0759d6", "#22c55e", "#ef4444"] }, caption: "Von Mises stress (MPa). Automatically selected peak von Mises stress frame (frame 17 of 21, 0.0800 s). Deformed shape, ×2,150 exaggeration (display only)." },
       { title: "Displacement", png: ONE_PIXEL_PNG, unavailableLabel: "The 3D view did not provide this image.", legend: { min: "0 mm", max: "0.184 mm", colors: ["#440154", "#21918c", "#fde725"] }, caption: "Displacement (mm). Automatically selected peak displacement magnitude frame (frame 21 of 21, 0.1000 s). Deformed shape, ×2,150 exaggeration (display only)." }
     ],
-    trust: "1 item to check",
+    trust: "1 to check",
     resultQuality: {
       headers: ["Check", "Value", "Status", "What it means"],
       rows: [

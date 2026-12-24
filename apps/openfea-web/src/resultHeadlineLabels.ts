@@ -35,7 +35,7 @@ export function structuralHeadlineLabels(
   if (variantKind === "envelope") {
     return {
       stress: "Highest stress, any case",
-      displacement: "Largest displacement, any case",
+      displacement: "Largest movement, any case",
       safetyFactor: `Lowest safety factor, any case${basis}`,
       reactionForce: "Largest reaction force",
       peak: "Peak, any case"
@@ -44,18 +44,18 @@ export function structuralHeadlineLabels(
   if (summary.frequencyResponse) {
     return {
       stress: "Highest stress amplitude",
-      displacement: "Largest displacement amplitude",
+      displacement: "Largest movement amplitude",
       safetyFactor: `Lowest safety factor on the amplitude${basis}`,
       reactionForce: "Reaction force amplitude",
       peak: "Peak amplitude"
     };
   }
   if (!summary.transient) {
-    return { stress: "Highest stress", displacement: `Largest displacement${isMovementRelative(summary) ? ", relative only" : ""}`, safetyFactor: basis ? `Lowest safety factor${basis}` : "Safety factor", reactionForce: "Reaction force", peak: "Peak" };
+    return { stress: "Highest stress", displacement: `Largest movement${isMovementRelative(summary) ? ", relative only" : ""}`, safetyFactor: basis ? `Lowest safety factor${basis}` : "Safety factor", reactionForce: "Reaction force", peak: "Peak" };
   }
   return {
     stress: "Highest stress over time",
-    displacement: "Largest displacement over time",
+    displacement: "Largest movement over time",
     safetyFactor: `Lowest safety factor over time${basis}`,
     reactionForce: summary.transient.peakReactionForce === undefined ? "Reaction force at the end" : "Largest reaction force over time",
     peak: "Peak over time"
