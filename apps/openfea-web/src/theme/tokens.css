@@ -115,8 +115,6 @@
   --control-h-xl: 44px;
   --control-h-touch: 40px;
 
-  --card-radius: var(--radius-md);
-
   /* Between the blocks of a panel. */
   --gap-block: 12px;
 

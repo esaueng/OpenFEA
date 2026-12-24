@@ -135,15 +135,14 @@ describe("app CSS", () => {
     expect(cssRule(".panel-section h2")).toMatch(/color:\s*var\(--color-text\)/);
   });
 
-  test("marks what is selected with a bar or a ring in the text colour, not by its ground alone", () => {
+  test("marks what is selected with a bar in the text colour, not by its ground alone", () => {
     const bar = /box-shadow:\s*inset 3px 0 0 var\(--color-text\);/;
-    const ring = /border-color:\s*var\(--color-text\);\s*box-shadow:\s*inset 0 0 0 1px var\(--color-text\);/;
     const paletteCss = readFileSync(resolve(__dirname, "command-palette.css"), "utf8");
     expect(shellRule(".outline-row.selected")).toMatch(bar);
     expect(baseRule('.command-palette-list li[aria-selected="true"]', paletteCss)).toMatch(bar);
     expect(baseRule('.dialog-list button[aria-pressed="true"]', dialogsCss)).toMatch(bar);
     expect(baseRule('.play-jumps [aria-pressed="true"]', playCss)).toMatch(/box-shadow:\s*inset 0 -2px 0 var\(--color-text\);/);
-    expect(shellRule(".study-type-option:has(input:checked)")).toMatch(ring);
+    expect(shellRule(".study-type-option:has(input:checked)")).toMatch(bar);
     // The rows of the panels: a radio, or a switch on its row.
     expect(baseRule('.panel-rows > :is([aria-checked="true"], :has(> [aria-pressed="true"]))')).toMatch(bar);
     // High contrast drops grounds and shadows, so there the choice is an outline.
@@ -322,7 +321,7 @@ describe("app CSS", () => {
     // tokens.css had primitives and app.css had components with nothing in between, so
     // every rule re-derived its own box and the UI could express value but not rank.
     for (const name of ["--sp-15", "--sp-25", "--control-h-sm", "--control-h-md", "--control-h-lg", "--control-h-xl", "--control-h-touch",
-      "--card-radius", "--gap-block",
+      "--gap-block",
       "--fw-semibold", "--lh-snug"]) {
       expect(tokens, `missing component token ${name}`).toMatch(new RegExp(`${name}:\\s*[^;]+;`));
     }
@@ -356,8 +355,6 @@ describe("app CSS", () => {
     for (const selector of [".panel-rows > *", ".panel-warning", ".info-row", ".collapsible-section"]) {
       expect(baseRule(selector), selector).not.toMatch(/background|border(-color)?:|border-radius/);
     }
-    // --card-radius resolves to the primitive rather than repeating its value.
-    expect(tokens).toMatch(/--card-radius:\s*var\(--radius-md\)/);
   });
 
   test("starts a section with a line and more space than stands between blocks", () => {
