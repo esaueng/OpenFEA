@@ -55,9 +55,7 @@ const NOTHING_TO_EDIT = {
   onSelectFace: ignore,
   onViewerMiss: ignore,
   onOpenEntry: ignore,
-  onAddResultProbe: undefined,
-  onToggleDimensions: undefined,
-  onSectionPlaneChange: undefined
+  onAddResultProbe: undefined
 } satisfies Partial<CadViewerProps>;
 
 export const comparedView = createSelector(

@@ -1,7 +1,7 @@
 import type { DisplayModel, Study } from "@openfea/schema";
 import { loadColumns, missingQuantity, STUDY_TYPES, type QuantityInput, type StudyDiagnostic, type StudyGap } from "@openfea/study-core";
 import { studyDiagnostics } from "../runReadiness";
-import { COARSE_POINTER_QUERY, matchesMedia } from "../hooks/useMediaQuery";
+import { COARSE_POINTER_QUERY, inPointerWords, matchesMedia } from "../hooks/useMediaQuery";
 import type { MovementNote } from "../setupFindings";
 import { lowerFirst } from "../textCase";
 import { entryName, entryOf, STEP_OF, type EntryRef } from "./entryCommands";
@@ -90,7 +90,7 @@ function missingGaps(study: Study, missing: StudyGap, found: readonly StudyDiagn
     case "support":
     case "load": {
       const { question, hint, task } = missing === "support" ? terms.askSupport : terms.askLoad;
-      return [{ id: missing, missing, task, question, detail: hint, step: missing === "support" ? "supports" : "loads" }];
+      return [{ id: missing, missing, task, question: inPointerWords(question), detail: hint, step: missing === "support" ? "supports" : "loads" }];
     }
     case "case_loads": return found.map(({ caseId }) => {
       const { name } = loadColumns(study).find(({ id }) => id === caseId)!;

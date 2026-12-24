@@ -1,5 +1,5 @@
 import { matchesMedia, ONE_COLUMN_QUERY } from "../hooks/useMediaQuery";
-import { say } from "./runtime";
+import { log, say } from "./runtime";
 import { patchSlice, type WorkspaceStore } from "./workspaceState";
 
 /** Text in a field that the study does not have yet. */
@@ -64,10 +64,10 @@ export function createOpenEdits(runtime: { store: WorkspaceStore }) {
       storeUsable();
       const edit = refused();
       if (!edit) return true;
-      // In one column an open table hides the fields of the panel.
-      if (!edit.inSheet && matchesMedia(ONE_COLUMN_QUERY)) runtime.store.update((state) => (state.sheet.tab ? patchSlice(state, "sheet", { tab: null }) : state));
+      // On a phone the outline and an open table hide the fields of the panel.
+      if (!edit.inSheet && matchesMedia(ONE_COLUMN_QUERY)) runtime.store.update((state) => ({ ...patchSlice(state, "sheet", { tab: null }), popover: state.popover === "outline" ? null : state.popover }));
       edit.showProblem?.();
-      say(runtime, `Correct what is typed first. ${edit.problem}`);
+      log(runtime, `Correct what is typed first. ${edit.problem}`);
       return false;
     },
 

@@ -27,7 +27,7 @@ export function FirstStudyScreen() {
   );
 }
 
-export function NewStudyDialog({ source, onClose }: { source: Study | null; onClose: () => void }) {
+export function NewStudyDialog({ source, onClose, onAdded }: { source: Study | null; onClose: () => void; onAdded: () => void }) {
   const dialogRef = useFocusTrap<HTMLElement>(true, onClose);
   return (
     <div className="workflow-modal-backdrop" role="presentation">
@@ -36,7 +36,7 @@ export function NewStudyDialog({ source, onClose }: { source: Study | null; onCl
           <h2 id="new-study-title">New study</h2>
           <button className="icon-button" type="button" aria-label="Close new study" onClick={onClose}><X size={18} aria-hidden="true" /></button>
         </header>
-        <StudyTypeForm source={source} onDone={onClose} />
+        <StudyTypeForm source={source} onDone={onAdded} />
       </section>
     </div>
   );

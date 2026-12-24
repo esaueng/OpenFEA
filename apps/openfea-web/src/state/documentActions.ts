@@ -21,7 +21,7 @@ import { updateSolverSettingsInStudy, type SolverSettingsPatch } from "./solverS
 import { stepRegistryOf } from "./stepRegistry";
 import { addStudyToDocument, deleteStudyFromDocument, deriveStudyForType, duplicateOfStudy, newStudy, newStudyId, renameStudyInDocument, studyNameError, uniqueStudyName, withBoundariesOf } from "./studyCommands";
 import { patchedStudy, type StudyEdit } from "./studyEdit";
-import { isSolverRunning, patchSlice, studyOf, withMessage, type WorkspaceState } from "./workspaceState";
+import { isSolverRunning, patchSlice, studyOf, withMessage, withNews, type WorkspaceState } from "./workspaceState";
 
 export type DocumentActions = ReturnType<typeof createDocumentActions>;
 
@@ -46,7 +46,7 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
       if (!result || !project) return state;
       if ("rejected" in result) {
         refused = result.rejected;
-        return withMessage(state, refused);
+        return withNews(state, refused);
       }
       const next = withMessage({ ...state, document: commitProject(state.document, { label, change: result.message }, replaceStudy(project, result.study)) }, result.message);
       return after ? after(next) : next;
@@ -69,7 +69,7 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
     store.update((state) => {
       const result = state.document.project ? edit(state.document.project) : null;
       if (!result) return state;
-      if ("rejected" in result) return withMessage(state, result.rejected);
+      if ("rejected" in result) return withNews(state, result.rejected);
       return withMessage({ ...state, document: commitProject(state.document, { label, change: result.message }, result.project) }, result.message);
     });
   }

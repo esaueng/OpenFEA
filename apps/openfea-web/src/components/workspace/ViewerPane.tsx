@@ -1,6 +1,7 @@
 import { lazy, Suspense, useMemo, type ReactNode } from "react";
 import { isStructuralResultSummary } from "@openfea/schema";
 import type { DisplayModel, Study } from "@openfea/schema";
+import { PHONE_QUERY, useMediaQuery } from "../../hooks/useMediaQuery";
 import { elementOverlayGeometry } from "../../meshQualityOverlay";
 import { isStructuralStudy } from "../../safetyFactorBasis";
 import { meshArtifacts } from "../../state/derived";
@@ -11,6 +12,7 @@ import { dimensionsShown, studyOf, type WorkspaceState } from "../../state/works
 import { WorkspaceNoticeBanner } from "../panels/PanelChrome";
 import { PlayRow } from "./PlayRow";
 import { ResultBar } from "./ResultBar";
+import { SectionControls } from "./SectionControls";
 
 const lazyCadViewerImport = () => import("../CadViewer").then((module) => ({ default: module.CadViewer }));
 const CadViewer = lazy(lazyCadViewerImport);
@@ -19,18 +21,20 @@ const MarkedElementsOverlay = lazy(() => import("../viewer/MarkedElementsOverlay
 
 type ViewerProps = Parameters<typeof CadViewer>[0];
 
-/** The 3D view with the notice that floats over it. */
+/** The bar, the 3D view with the notice that floats over it, and the row to play. */
 export function ViewerPane({ displayModel, study }: { displayModel: DisplayModel; study: Study }) {
   const workspace = useWorkspace();
   const selectData = useMemo(() => viewerData(workspace), [workspace]);
   const data = useWorkspaceState(selectData, shallowEqual);
   const handlers = useMemo(() => viewerHandlers(workspace), [workspace]);
+  const isPhone = useMediaQuery(PHONE_QUERY);
   const compared = useWorkspaceState((state) => (state.comparison ? compareParts().comparedView(state) : null));
   return (
     // The notice floats over the lower edge of the view rather than heading the
     // side panel, so showing or dismissing it never shifts the panel's controls.
     <div className="viewer-pane">
       <ResultBar />
+      {isPhone ? null : <SectionControls />}
       <div className="viewer-column">
         <WorkspaceNoticeOverlay />
         <Suspense fallback={(
@@ -42,7 +46,7 @@ export function ViewerPane({ displayModel, study }: { displayModel: DisplayModel
             </div>
           </section>
         )}>
-          <CadViewer {...data} {...handlers} displayModel={displayModel} meshSummary={data.meshSummary ?? study.meshSettings.summary} meshPreviewOverlay={useMarkedElementsOverlay(study)} {...compared} />
+          <CadViewer {...data} {...handlers} displayModel={displayModel} meshPreviewOverlay={useMarkedElementsOverlay(study)} {...compared} />
         </Suspense>
       </div>
       <PlayRow />
@@ -81,7 +85,6 @@ function viewerData({ select, playback: player }: Workspace) {
       deformationScaleMode: viewer.deformationScaleMode,
       showElementEdges: viewer.showElementEdges,
       resultVolumeField: select.sectionContours(state)?.field,
-      sectionNote: select.sectionContours(state)?.note,
       resultFields: select.visibleFields(state),
       resultColorScale: select.colorScale(state).scale,
       colorScaleControl: select.colorScale(state).control,
@@ -100,7 +103,6 @@ function viewerData({ select, playback: player }: Workspace) {
       assignedFaceTints: select.assignedFaceTints(state),
       resultPlaybackBufferCache: packed,
       resultPlaybackFrameController: playback.playing && packed ? player.frames : undefined,
-      meshSummary: data?.solverMeshSummary ?? undefined,
       unitSystem: select.unitSystem(state),
       themeMode: state.preferences.themeMode,
       projectionMode: viewer.projectionMode,
@@ -123,21 +125,20 @@ function shownLoadMarkers(select: Workspace["select"], state: WorkspaceState) {
   return isOnResult ? select.resultLoadMarkers(state) : select.caseLoadMarkers(state);
 }
 
-function viewerHandlers({ viewer, selection, playback, exports }: Workspace) {
+function viewerHandlers({ viewer, selection, playback, exports, showDetails }: Workspace) {
   return {
     onViewerMiss: selection.clearPicks,
     onSelectFace: selection.pickFace,
     onCloseFaceCard: selection.closeCard,
     onFacesAdded: () => selection.collectFaces(false),
-    onOpenEntry: selection.openEntry,
+    onOpenEntry: (kind, id) => {
+      selection.openEntry(kind, id);
+      showDetails();
+    },
     onAddResultProbe: viewer.addProbe,
     onFitView: viewer.fitDefaultView,
-    onToggleDimensions: viewer.toggleDimensions,
     onColorScaleChange: viewer.setColorScale,
     onScaleEnd: viewer.setScaleEnd,
-    onShowMesh: (show) => viewer.setPlainView(show ? "mesh" : null),
-    onSectionPlaneChange: (sectionPlane) => viewer.setViewer({ sectionPlane }),
-    onProjectionModeChange: (projectionMode) => viewer.setViewer({ projectionMode }),
     onMeasureDisplayModelDimensions: (dimensions) => {
       exports.modelViewReady();
       viewer.measureModel(dimensions);

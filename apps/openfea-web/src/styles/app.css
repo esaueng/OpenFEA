@@ -332,146 +332,50 @@ img {
   overflow: hidden;
 }
 
-/* The viewer toolbar (plan 035, increment 3): one floating group at the bottom
-   centre replaces the X/Y/Z/Iso strip, the projection toggle and the Model panel's
-   View buttons. The view cube is canvas-drawn and cannot take focus, so the Views
-   menu here is the keyboard path to every camera view. */
-.viewer-toolbar {
+/* The keyboard has the same command in the menu "View" of the bar. */
+.viewer-fit {
   position: absolute;
-  left: 50%;
-  bottom: var(--sp-4);
+  /* The middle of the view cube over it, see viewCubeLayout.ts. */
+  right: 112px;
+  bottom: var(--sp-2);
   z-index: var(--z-viewer-overlay);
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: var(--sp-1);
-  background: var(--color-surface);
-  border: var(--border-thin);
-  border-radius: var(--radius-overlay);
-  box-shadow: var(--shadow-panel);
-  transform: translateX(-50%);
-}
-
-.viewer-toolbar button,
-.viewer-toolbar-icon {
   display: inline-flex;
   align-items: center;
-  gap: var(--sp-15);
-  min-height: var(--control-h-lg);
-  padding: 0 var(--sp-3);
-  color: var(--color-text-muted);
-  border: 1px solid transparent;
-  border-radius: var(--radius-md);
-  white-space: nowrap;
-}
-
-.viewer-toolbar button:hover,
-.viewer-toolbar-icon:hover {
-  color: var(--color-text);
-  background: var(--color-surface-2);
-}
-
-.viewer-toolbar button[aria-pressed="true"],
-.viewer-toolbar button[aria-expanded="true"],
-.viewer-toolbar-icon[aria-pressed="true"] {
-  color: var(--color-text);
-  background: var(--color-selected);
-  box-shadow: inset 0 -2px 0 var(--color-text);
-}
-
-.viewer-toolbar-menu-anchor {
-  position: relative;
-}
-
-.viewer-views-menu {
-  position: absolute;
-  bottom: calc(100% + 10px);
-  left: 50%;
-  z-index: var(--z-popover);
-  display: grid;
-  min-width: 180px;
-  padding: var(--sp-1);
-  background: var(--color-surface);
-  border: var(--border-thin);
-  border-radius: var(--radius-overlay);
-  box-shadow: var(--shadow-panel);
-  transform: translateX(-50%);
-}
-
-.viewer-views-menu button {
-  justify-content: flex-start;
-  width: 100%;
-  color: var(--color-text);
-}
-
-.viewer-views-menu button:focus-visible {
-  background: var(--color-surface-2);
-}
-
-.viewer-views-menu [role="menuitemradio"]::before {
-  content: "";
-  width: 14px;
-}
-
-.viewer-views-menu [role="menuitemradio"][aria-checked="true"]::before {
-  content: "✓";
-}
-
-.viewer-views-separator {
-  height: 1px;
-  margin: var(--sp-1) 0;
-  background: var(--color-border);
-}
-
-/* Section controls float above the toolbar while a section is open, so the cut can
-   be adjusted from any step, not only Model. */
-.viewer-section-card {
-  position: absolute;
-  left: 50%;
-  bottom: calc(var(--sp-4) + var(--control-h-lg) + var(--sp-5));
-  z-index: var(--z-viewer-overlay);
-  display: grid;
-  gap: var(--sp-2);
-  width: min(320px, calc(100% - var(--sp-5)));
-  padding: var(--sp-25) var(--sp-3);
-  color: var(--color-text-muted);
-  background: var(--color-surface);
-  border: var(--border-thin);
-  border-radius: var(--radius-overlay);
-  box-shadow: var(--shadow-panel);
-  transform: translateX(-50%);
-}
-
-.viewer-section-row {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
-  align-items: center;
-  gap: var(--sp-2);
-  color: var(--color-text);
-}
-
-.viewer-section-row .segmented {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
-.viewer-section-offset {
-  display: grid;
   gap: var(--sp-1);
+  min-height: var(--control-h-md);
+  padding: 0 var(--sp-25);
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: var(--border-thin);
+  border-radius: var(--radius-md);
   font-size: var(--fs-sm);
+  transform: translateX(50%);
 }
 
-/* Centred above the toolbar, so it never slides under it as the panes beside the viewer
-   take width. */
+.viewer-fit:hover {
+  background: var(--color-surface-hover);
+}
+
+.viewer-shell.compact > .viewer-fit {
+  right: 74px;
+}
+
+@media (max-width: 640px), (pointer: coarse) {
+  .viewer-fit {
+    bottom: 2px;
+  }
+}
+
+/* Left of the view cube. */
 .viewer-orbit-hint {
   position: absolute;
-  left: 50%;
-  bottom: calc(var(--sp-4) + var(--control-h-xl) + var(--sp-2));
-  transform: translateX(-50%);
-  white-space: nowrap;
+  right: 212px;
+  bottom: var(--sp-4);
   z-index: var(--z-viewer-overlay);
   margin: 0;
   color: var(--color-text-muted);
   font-size: var(--fs-sm);
+  text-align: right;
   pointer-events: none;
 }
 
@@ -592,222 +496,10 @@ img {
   line-height: var(--lh-snug);
 }
 
-.analysis-legend {
-  position: absolute;
-  top: 12px;
-  left: 12px;
-  z-index: var(--z-viewer-overlay);
-  box-sizing: border-box;
-  width: 360px;
-  min-width: 280px;
-  min-height: 154px;
-  max-width: calc(100% - 24px);
-  max-height: calc(100% - 24px);
-  display: grid;
-  grid-template-columns: auto 1fr;
-  align-content: start;
-  grid-auto-rows: min-content;
-  gap: calc(6px * var(--analysis-legend-scale, 1)) calc(12px * var(--analysis-legend-scale, 1));
-  padding: calc(12px * var(--analysis-legend-scale, 1)) calc(14px * var(--analysis-legend-scale, 1)) calc(8px * var(--analysis-legend-scale, 1));
-  color: var(--color-text);
-  background: color-mix(in srgb, var(--color-surface) 88%, transparent);
-  border: var(--border-thin);
-  border-radius: var(--radius-md);
-  font-family: var(--font-mono);
-  font-size: calc(var(--fs-mini) * var(--analysis-legend-scale, 1));
-  backdrop-filter: blur(8px);
-  overflow: hidden;
-  resize: none;
-  pointer-events: auto;
-  /* The tick row drops its quarter labels when the legend itself is narrow. */
-  container-type: inline-size;
-}
-
-.analysis-legend-resize {
-  position: absolute;
-  bottom: 0;
-  right: 0;
-  z-index: 1;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  color: var(--color-text-muted);
-  background: transparent;
-  border: 0;
-  cursor: nwse-resize;
-  touch-action: none;
-}
-
-.analysis-legend-resize::after {
-  content: "";
-  position: absolute;
-  bottom: 7px;
-  right: 7px;
-  width: 10px;
-  height: 10px;
-  border-bottom: 2px solid currentColor;
-  border-right: 2px solid currentColor;
-  opacity: 0.8;
-}
-
-.analysis-legend-resize:hover::after,
-.analysis-legend-resize:focus-visible::after {
-  opacity: 1;
-}
-
-.analysis-legend-resize:focus-visible {
-  outline-offset: -3px;
-}
-
-/* Keyboard instructions for the grip, read through aria-describedby only. */
-.analysis-legend .legend-resize-help {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-}
-
-.analysis-legend strong,
-.analysis-legend span {
-  grid-column: 1 / -1;
-}
-
-.analysis-legend .legend-deformation-note {
-  color: var(--color-text);
-  font-weight: var(--fw-semibold);
-}
-
-.legend-scale {
-  position: relative;
-  grid-column: 1 / -1;
-  width: 100%;
-  height: calc(10px * var(--analysis-legend-scale, 1));
-  margin: calc(5px * var(--analysis-legend-scale, 1)) 0 0;
-  border: var(--border-strong);
-}
-
-/* Quarter ticks hang below the bar so each label has a mark to point at. */
-.legend-tick-mark {
-  position: absolute;
-  top: 100%;
-  width: 1px;
-  height: calc(4px * var(--analysis-legend-scale, 1));
-  background: var(--color-text-muted);
-  transform: translateX(-50%);
-}
-
-/* SF = 1: a full-height line in ink with a ground-coloured keyline, so it reads on every
-   stop of the ramp in both themes. */
-.legend-limit-mark {
-  position: absolute;
-  top: -3px;
-  bottom: -3px;
-  width: 2px;
-  background: var(--color-text);
-  box-shadow: 0 0 0 1px var(--color-bg);
-  transform: translateX(-50%);
-}
-
-.analysis-legend .legend-limit-note {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-15);
-  color: var(--color-text-muted);
-  font-family: var(--font-ui);
-}
-
-.analysis-legend .legend-basis {
-  color: var(--color-text-subtle);
-  font-family: var(--font-ui);
-}
-
-.legend-limit-note > i {
-  flex: none;
-  width: 2px;
-  height: 1em;
-  background: var(--color-text);
-}
-
-/* Five labels placed at their own positions on the bar (0/25/50/75/100%) rather than in
-   equal columns, whose centres would sit at 10/30/50/70/90% and misreport the quarters.
-   The ends align to the bar's edges; the inner three centre on their ticks. */
-.legend-values {
-  position: relative;
-  grid-column: 1 / -1;
-  min-height: 1.15em;
-  margin-top: calc(2px * var(--analysis-legend-scale, 1));
-  color: var(--color-text-muted);
-  font-size: calc(var(--fs-sm) * max(1, var(--analysis-legend-scale, 1)));
-  line-height: 1.15;
-}
-
-.legend-values > span {
-  position: absolute;
-  top: 0;
-  white-space: nowrap;
-  transform: translateX(-50%);
-}
-
-.legend-values > span:first-child {
-  transform: none;
-}
-
-.legend-values > span:last-child {
-  transform: translateX(-100%);
-}
-
-/* No result range: one dash, not invented numbers. */
-.legend-values-empty span {
-  position: static;
-  transform: none;
-}
-
-@container (max-width: 300px) {
-  .legend-values .legend-tick-quarter {
-    display: none;
-  }
-}
-
-.legend-heading {
-  grid-column: 1 / -1;
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: calc(var(--sp-2) * var(--analysis-legend-scale, 1));
-  min-width: 0;
-}
-
-.analysis-legend .legend-title {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--color-text);
-  font-family: var(--font-ui);
-  font-size: calc(var(--fs-sm) * var(--analysis-legend-scale, 1));
-  font-weight: var(--fw-medium);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.analysis-legend .legend-unit {
-  flex: none;
-  margin-right: auto;
-  color: var(--color-text-muted);
-}
-
-/* Mesh counts are provenance, not the reading: last, muted, clear of the resize grip. */
-.analysis-legend .legend-meta {
-  padding-right: calc(var(--sp-5) * var(--analysis-legend-scale, 1));
-  color: var(--color-text-subtle);
-}
-
 .side-panel {
   /* Every panel rule sizes text through --fs-*, so remapping the scale here moves the
      whole panel one step up without touching a component rule. font-size is restated
      because the inherited value was already computed at body. */
-  --fs-mini: var(--panel-fs-mini);
-  --fs-xs: var(--panel-fs-xs);
   --fs-sm: var(--panel-fs-sm);
   --fs-base: var(--panel-fs-base);
   min-width: 0;
@@ -966,6 +658,20 @@ img {
 .tooltip-trigger:hover,
 .tooltip-trigger:focus-visible {
   color: var(--color-text);
+}
+
+/* A finger gets its room around the mark, and the line stays as high as its words. */
+@media (max-width: 640px), (pointer: coarse) {
+  .tooltip-trigger {
+    width: 24px;
+    height: 24px;
+  }
+
+  .tooltip-trigger::after {
+    content: "";
+    position: absolute;
+    inset: -8px;
+  }
 }
 
 .field-tooltip {
@@ -2314,7 +2020,7 @@ button:disabled,
 }
 
 .load-item .editable-summary small {
-  font-size: var(--fs-mini);
+  font-size: var(--fs-xs);
   line-height: var(--lh-tight);
 }
 
@@ -2397,7 +2103,7 @@ button:disabled,
   background: var(--color-surface);
   border-radius: var(--radius-sm);
   font-family: var(--font-mono);
-  font-size: var(--fs-mini);
+  font-size: var(--fs-xs);
   font-weight: var(--fw-semibold);
   line-height: 16px;
   font-variant-numeric: tabular-nums;
@@ -2446,59 +2152,6 @@ button:disabled,
   outline: 2px solid var(--color-text);
 }
 
-@media (max-width: 980px) {
-  /* The shell's middle row is minmax(0, 1fr) at full size, which pins the workspace to
-     exactly the leftover height. Once .workspace stacks it asks for a 440px viewer plus a
-     panel, so on a short viewport the panel row collapsed — measured 440px/1px at 900x500,
-     i.e. the entire controls panel one pixel tall. `auto` lets the workspace take its
-     intrinsic height and the shell scroll instead.
-
-     The chrome then has to stay put, which is why the bar and strip go sticky: without
-     that, scrolling down to the panel carries save/undo and the status readout off screen
-     and leaves the row of tabs floating over nothing. */
-  .app-shell {
-    grid-template-rows: var(--topbar-h) minmax(min-content, 1fr) auto;
-    overflow: auto;
-  }
-
-  .sheet-row {
-    position: sticky;
-    z-index: 1;
-    bottom: 0;
-    background: var(--color-surface);
-  }
-
-  .workspace {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(440px, 58vh) auto;
-  }
-
-  .side-panel {
-    border-top: var(--border-thin);
-    border-left: 0;
-  }
-}
-
-/* Phone portrait: scrolling the page to reach the panel carried the 3D view off screen.
-   The shell stops scrolling, the viewer keeps a fixed share of the height and the panel
-   body scrolls on its own beneath it. Gated on height so a short landscape phone keeps
-   the 980px tier's page scroll (whose comment explains the collapse it prevents). */
-@media (max-width: 640px) and (min-height: 560px) {
-  .app-shell {
-    grid-template-rows: var(--topbar-h) minmax(0, 1fr) auto;
-    overflow: hidden;
-  }
-
-  .workspace {
-    --phone-view-h: max(270px, 42vh);
-    grid-template-rows: auto var(--phone-view-h) minmax(0, 1fr);
-    min-height: 0;
-  }
-
-  .side-panel {
-    min-height: 0;
-  }
-}
 /* ── App crash screen ──────────────────────────────────────────────────────
    Rendered by AppErrorBoundary when the tree throws. Deliberately not themed
    through .app-shell: the shell is exactly what has just failed to render, so
@@ -2547,16 +2200,6 @@ button:disabled,
   display: block;
   margin-bottom: var(--sp-2);
   overflow-wrap: anywhere;
-}
-
-@media (max-width: 640px), (pointer: coarse) {
-  .app-crash-card button {
-    min-height: var(--control-h-touch);
-  }
-
-  .app-crash-card summary {
-    line-height: var(--control-h-touch);
-  }
 }
 
 /* The homogenization caveat beside effective material properties. */
@@ -2608,44 +2251,13 @@ button:disabled,
   z-index: var(--z-viewer-overlay);
 }
 
-/* 2026-09 review F8: the headline peak beside the averaged legend range. */
-.legend-peak {
-  display: block;
-  margin-top: var(--sp-1);
-  color: var(--color-text);
-  font-size: var(--fs-xs);
-}
-
-/* Touch: a finger needs ~40px where a mouse needs 24px (WCAG 2.5.5 / platform guidance).
-   Keyed on the primary pointer, not the width, so a phone in landscape and a tablet get
-   it and a narrow desktop window does not. */
-@media (pointer: coarse) {
-  .icon-button,
-  .shortcut-popover-close,
-  .remove-glyph {
-    width: var(--control-h-touch);
-    height: var(--control-h-touch);
-  }
-
-  /* The remove glyph sits in a fixed third column of the summary rows. */
+/* The remove glyph sits in a fixed third column of the summary rows. */
+@media (max-width: 640px), (pointer: coarse) {
   .editable-summary {
     grid-template-columns: 24px minmax(0, 1fr) var(--control-h-touch);
   }
 
   .load-item .editable-summary {
     grid-template-columns: 20px minmax(0, 1fr) var(--control-h-touch);
-  }
-
-  /* The box itself grows a little; the label that wraps it carries the full target. */
-  input[type="checkbox"],
-  input[type="radio"] {
-    width: 20px;
-    height: 20px;
-  }
-
-  label:has(> input[type="checkbox"]),
-  label:has(> input[type="radio"]) {
-    min-height: var(--control-h-touch);
-    align-items: center;
   }
 }

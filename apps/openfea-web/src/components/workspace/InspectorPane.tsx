@@ -1,12 +1,14 @@
 import { useMemo } from "react";
 import type { DisplayModel, Project, Study } from "@openfea/schema";
 import { bodyIdForFace } from "../../modelBodies";
+import { ONE_COLUMN_QUERY, PHONE_QUERY, useMediaQuery } from "../../hooks/useMediaQuery";
 import { isStructuralStudy } from "../../safetyFactorBasis";
 import { doAnswerAction, showPlace } from "../../state/answerActions";
 import { shallowEqual } from "../../state/store";
 import { useWorkspace, useWorkspaceState, type Workspace } from "../../state/workspace";
 import { isSolverRunning, sessionOf, studyOf, type WorkspaceState } from "../../state/workspaceState";
 import { RightPanel, type RightPanelProps } from "../RightPanel";
+import { SectionControls } from "./SectionControls";
 
 type Handler = (...args: never[]) => unknown;
 type HandlerKeys = { [Key in keyof RightPanelProps]-?: NonNullable<RightPanelProps[Key]> extends Handler ? Key : never }[keyof RightPanelProps];
@@ -16,15 +18,18 @@ type PanelData = Omit<RightPanelProps, HandlerKeys | "entries" | "openEdits">;
 /** The side panel of the open step. It renders again only when something it shows changes. */
 export function InspectorPane({ project, displayModel, study }: { project: Project; displayModel: DisplayModel; study: Study }) {
   const workspace = useWorkspace();
-  const selectData = useMemo(() => panelData(workspace), [workspace]);
+  const inPhoneFrame = useMediaQuery(ONE_COLUMN_QUERY);
+  const isPhone = useMediaQuery(PHONE_QUERY);
+  const selectData = useMemo(() => panelData(workspace, inPhoneFrame, isPhone), [workspace, inPhoneFrame, isPhone]);
   const data = useWorkspaceState(selectData, shallowEqual);
   const handlers = useMemo(() => panelHandlers(workspace), [workspace]);
-  return <RightPanel {...data} {...handlers} project={project} displayModel={displayModel} study={study} entries={workspace.entries} openEdits={workspace.edits} />;
+  return <RightPanel {...data} {...handlers} project={project} displayModel={displayModel} study={study} entries={workspace.entries} openEdits={workspace.edits}>{isPhone ? <SectionControls /> : null}</RightPanel>;
 }
 
-function panelData({ select }: Workspace): (state: WorkspaceState) => Omit<PanelData, "project" | "displayModel" | "study"> {
+function panelData({ select }: Workspace, inPhoneFrame: boolean, isPhone: boolean): (state: WorkspaceState) => Omit<PanelData, "project" | "displayModel" | "study"> {
   return (state) => {
     const { navigation, viewer, drafts, exports, selection, run, mesh } = state;
+    const isCovered = inPhoneFrame && (state.popover === "outline" || state.sheet.tab !== null);
     const eligible = select.resultDisplayEligible(state);
     const outdated = Boolean(select.resultsOutdatedBy(state));
     const data = select.resultData(state);
@@ -34,14 +39,13 @@ function panelData({ select }: Workspace): (state: WorkspaceState) => Omit<Panel
       selectedFace: select.selectedFace(state),
       meshShown: select.viewMode(state) === "mesh",
       selectedModeIndex: viewer.modeIndex,
-      showDimensions: viewer.showDimensions,
-      sectionPlane: viewer.sectionPlane,
       resultSummary: eligible ? select.resultSummaryForUi(state) : null,
+      solverMeshSummary: data?.solverMeshSummary ?? undefined,
       resultFields: eligible ? select.resultFieldsForUi(state) : NO_FIELDS,
       resultsOutdated: outdated,
       resultsNote: olderRunNote(state, outdated),
       answer: select.answer(state),
-      answerActions: select.panelActions(state),
+      answerActions: inPhoneFrame ? select.phonePanelActions(state) : select.panelActions(state),
       judgesByMovement: drafts.judgesByMovement,
       gaps: select.gaps(state),
       setup: state.setup,
@@ -65,7 +69,8 @@ function panelData({ select }: Workspace): (state: WorkspaceState) => Omit<Panel
       sampleAnalysisType: drafts.sampleAnalysisType,
       newLoadCase: select.newLoadCase(state)?.name,
       nextType: drafts.nextType,
-      entryCursor: drafts.cursor,
+      // A field that is covered cannot take it yet, and a phone has no box at the arrow.
+      entryCursor: isCovered ? null : isPhone && drafts.cursor ? "form" : drafts.cursor,
       finerMeshAsked: drafts.finerFaceId !== null,
       pickedFaces: select.workingFaces(state),
       pickedNameId: selection.namedSelectionId,
@@ -134,12 +139,9 @@ function panelHandlers(workspace: Workspace): Omit<PanelHandlers, "onSampleModel
 
     onPreviewPrintLayerOrientation: (printLayerOrientation) => viewer.setDraft({ printLayerOrientation }),
 
-    onFitView: viewer.fitDefaultView,
     onRotateModel: viewer.viewAlong,
     onShowMesh: (show) => viewer.setPlainView(show ? "mesh" : null),
-    onSectionPlaneChange: (sectionPlane) => viewer.setViewer({ sectionPlane }),
     onHighlightBody: (highlightedBodyId) => viewer.setViewer({ highlightedBodyId }),
-    onToggleDimensions: viewer.toggleDimensions,
     onRemoveResultProbe: viewer.removeProbe,
     onClearResultProbes: viewer.clearProbes,
 

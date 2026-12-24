@@ -1,4 +1,4 @@
-import type { DisplayFace, DisplayModel, MeshSummary, ResultField, ResultPeakLocation, ResultRenderBounds } from "@openfea/schema";
+import type { DisplayFace, DisplayModel, ResultField, ResultPeakLocation, ResultRenderBounds } from "@openfea/schema";
 import type { ThreeEvent } from "@react-three/fiber";
 import type { ReactNode } from "react";
 import type { RotationAxis } from "../../modelOrientation";
@@ -66,8 +66,6 @@ export interface CadViewerProps extends Partial<LegendScaleActions> {
   showElementEdges?: boolean;
   /** Nodal values on the solid mesh for the frame on screen; colours the section's cut face. */
   resultVolumeField?: ResultVolumeField;
-  /** Why the cut face of a result has no contours. */
-  sectionNote?: string;
   resultFields: ResultField[];
   resultColorScale?: ResolvedResultColorScale;
   resultProbes?: ResultProbePin[];
@@ -79,7 +77,7 @@ export interface CadViewerProps extends Partial<LegendScaleActions> {
   meshPreviewOverlay?: ReactNode;
   /** True while report figures are captured through this viewer (2026-09 review D15). */
   captureBusy?: boolean;
-  /** Headline peak per result mode for the legend, e.g. `Peak 2.147 MPa` (2026-09 review F8). */
+  /** Headline peak per result mode for its label on the part, e.g. `Peak 2.147 MPa` (2026-09 review F8). */
   resultPeaks?: Partial<Record<ResultMode, string>>;
   /** The name of the shown shape, or the frequency that a frequency response is drawn at. */
   shownState?: { shape?: string; frequency?: string };
@@ -97,16 +95,10 @@ export interface CadViewerProps extends Partial<LegendScaleActions> {
   notJudgedWithin?: LeftOutWithin;
   resultPlaybackBufferCache?: PackedPreparedPlaybackCache | null;
   resultPlaybackFrameController?: ResultPlaybackFrameController;
-  meshSummary?: MeshSummary;
   unitSystem: UnitSystem;
   themeMode: ThemeMode;
   projectionMode?: ProjectionMode;
-  onProjectionModeChange?: (mode: ProjectionMode) => void;
-  /** View toolbar actions (plan 035, increment 3). */
   onFitView?: () => void;
-  onToggleDimensions?: () => void;
-  onShowMesh?: (show: boolean) => void;
-  onSectionPlaneChange?: (plane: SectionPlaneState) => void;
   fitSignal: number;
   viewAxis: RotationAxis | null;
   viewAxisSignal: number;

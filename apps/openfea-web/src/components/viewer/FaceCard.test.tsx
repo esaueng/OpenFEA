@@ -15,6 +15,7 @@ import { HiddenFaces } from "./HiddenFaces";
 beforeEach(() => vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} }));
 afterEach(() => {
   cleanup();
+  document.querySelector(".phone-over")?.remove();
   vi.unstubAllGlobals();
 });
 
@@ -33,6 +34,8 @@ async function show(faceIds: string[], { behind = [], takesFocus = false, step =
   const element = createRef<HTMLDivElement>();
   // The view takes the card away once nothing asks for it.
   const View = () => useWorkspaceState((state) => state.selection.card !== null) && <FaceCard place={place} element={element} nameOf={nameOf} takesFocus={takesFocus} isPhone={isPhone} {...on} />;
+  // A phone has it over the sheet.
+  if (isPhone) document.body.appendChild(document.createElement("div")).className = "phone-over";
   render(<StrictMode><WorkspaceContext value={workspace}><View /></WorkspaceContext></StrictMode>);
   return { ...on, ...workspace, face, place, study: () => store.getState().document.project!.studies[0]! };
 }
@@ -111,6 +114,16 @@ describe("the card of a face", () => {
     expect(here.getAllByRole("button").map(({ textContent }) => textContent!.trim())).toEqual(["L1", "1 more"]);
     fireEvent.click(here.getByRole("button", { name: /^L1/ }));
     expect(store.getState().navigation.openEntry?.kind).toBe("load");
+  });
+
+  test("on a phone stands over the sheet, where it covers nothing of the part, and has a button to close it", async () => {
+    const { store } = await show(["face-web-front"], { isPhone: true });
+    expect(document.querySelector(".phone-over")!.contains(screen.getByRole("group", { name: /^Actions for/ }))).toBe(true);
+    fireEvent.click(button("Close the actions"));
+    expect(store.getState().selection.card).toBeNull();
+    cleanup();
+    await show(["face-web-front"]);
+    expect(card().queryByRole("button", { name: "Close the actions" })).toBeNull();
   });
 
   test("its menu lets the next picks add faces, with the keyboard in the view", async () => {

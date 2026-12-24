@@ -137,9 +137,15 @@
 }
 
 .result-bar.tight button > span {
-  min-width: 0;
+  /* About eight letters stay. */
+  min-width: 8ch;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.result-bar.tight button > .whole {
+  flex: none;
+  min-width: auto;
 }
 
 .bent-scale {
@@ -169,35 +175,189 @@
     gap: var(--sp-1);
   }
 
-  .result-bar button {
-    min-width: var(--control-h-touch);
-  }
-
   .bent-scale {
     top: calc(var(--control-h-touch) + 1px);
   }
+}
 
-  .bent-scale button {
-    min-height: var(--control-h-touch);
+/* ---- Where the part is cut open ---- */
+
+.section-controls {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--sp-2);
+  padding: 0 var(--sp-2) 0 var(--sp-4);
+  background: var(--color-surface);
+  border-bottom: var(--border-thin);
+  font-size: var(--fs-sm);
+}
+
+.section-axes {
+  display: flex;
+}
+
+.section-controls button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-1);
+  min-width: 28px;
+  min-height: var(--control-h-lg);
+  padding: 0 var(--sp-2);
+  color: var(--color-text-muted);
+}
+
+.section-controls button:hover {
+  color: var(--color-text);
+  background: var(--color-surface-2);
+}
+
+.section-controls button[aria-pressed="true"] {
+  color: var(--color-text);
+  background: var(--color-selected);
+  box-shadow: inset 0 -2px 0 var(--color-text);
+}
+
+.section-controls button:focus-visible {
+  outline-offset: -2px;
+}
+
+.section-controls input {
+  flex: 1 1 120px;
+  min-width: 0;
+  max-width: 360px;
+  height: var(--control-h-sm);
+  margin: 0;
+  accent-color: var(--color-text);
+}
+
+.section-place {
+  width: 4ch;
+  font-variant-numeric: tabular-nums;
+}
+
+.section-close {
+  margin-left: auto;
+}
+
+.section-controls > p {
+  flex: 1 0 100%;
+  margin: 0;
+  padding-bottom: var(--sp-15);
+  color: var(--color-text-muted);
+}
+
+/* On a phone it stays at the top of the panel, and the slider has a line of its own. */
+.side-panel > .section-controls {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+.side-panel > .section-controls > input {
+  order: 1;
+  flex-basis: calc(100% - 6ch);
+  max-width: none;
+}
+
+.side-panel > .section-controls > .section-place {
+  order: 1;
+}
+
+.side-panel > .section-controls > p {
+  order: 2;
+}
+
+@media (max-width: 640px), (pointer: coarse) {
+  .section-controls button {
+    min-width: var(--control-h-touch);
   }
 }
 
 /* ---- The color scale at the view ---- */
 
-.legend-values:has(.legend-end) {
-  min-height: var(--control-h-sm);
+/* Upright at the left edge. It has no card, so its words have the ground of the view around them, and a press between its buttons goes to the part. */
+.analysis-legend {
+  position: absolute;
+  top: var(--sp-3);
+  left: var(--sp-3);
+  z-index: var(--z-viewer-overlay);
+  box-sizing: border-box;
+  width: max-content;
+  max-width: 160px;
+  max-height: calc(100% - 2 * var(--sp-3));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+  line-height: 1.3;
+  pointer-events: none;
+  text-shadow:
+    0 0 2px var(--color-viewport-bg),
+    0 0 2px var(--color-viewport-bg),
+    0 0 4px var(--color-viewport-bg),
+    0 0 4px var(--color-viewport-bg);
 }
 
-.legend-values:has(.legend-end) > span {
-  top: 6px;
+.analysis-legend > :not(.legend-scale) {
+  flex: none;
+}
+
+.analysis-legend :is(button, input, .legend-end-field) {
+  pointer-events: auto;
+  text-shadow: none;
+}
+
+.legend-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+
+.legend-title {
+  color: var(--color-text);
+  font-weight: var(--fw-semibold);
+}
+
+/* High contrast would drop the colors that the part keeps. */
+.legend-colors {
+  forced-color-adjust: none;
+  position: relative;
+  border: var(--border-strong);
+}
+
+.legend-values {
+  position: relative;
+}
+
+.legend-values > span {
+  position: absolute;
+  white-space: nowrap;
+}
+
+.legend-tick-mark {
+  position: absolute;
+  background: var(--color-text-muted);
+}
+
+/* SF = 1: a line in ink with a ground-coloured keyline, so it reads on every stop of the ramp in both themes. */
+.legend-limit-mark {
+  position: absolute;
+  background: var(--color-text);
+  box-shadow: 0 0 0 1px var(--color-bg);
 }
 
 .legend-end {
   position: absolute;
-  top: 0;
+  display: flex;
+  align-items: center;
   min-width: var(--control-h-sm);
-  min-height: var(--control-h-sm);
   padding: 0 var(--sp-1);
+  min-height: 0;
   color: var(--color-text);
   border-radius: var(--radius-sm);
   font: inherit;
@@ -206,39 +366,96 @@
   text-underline-offset: 3px;
 }
 
-.legend-end.lowest {
-  left: calc(-1 * var(--sp-1));
-  text-align: left;
-}
-
-.legend-end.highest {
-  right: calc(-1 * var(--sp-1));
-  text-align: right;
-}
-
 .legend-end:hover:not(:disabled) {
   background: var(--color-surface-hover);
 }
 
-/* Over the numbers, so that nothing moves when it opens or closes. */
+.legend-end::after {
+  content: "";
+  position: absolute;
+  inset: -3px -2px;
+}
+
+.analysis-legend > .legend-scale {
+  flex: 0 1 240px;
+  min-height: 96px;
+  align-self: stretch;
+  display: flex;
+  /* Half a line of the numbers at its ends. */
+  margin: var(--sp-25) 0 var(--sp-4);
+}
+
+.analysis-legend .legend-colors {
+  width: 16px;
+}
+
+.analysis-legend .legend-tick-mark {
+  bottom: var(--at);
+  left: 100%;
+  width: 4px;
+  height: 1px;
+}
+
+.analysis-legend .legend-limit-mark {
+  right: -3px;
+  bottom: calc(var(--at) - 1px);
+  left: -3px;
+  height: 2px;
+}
+
+.analysis-legend .legend-values {
+  flex: 1;
+  min-width: 90px;
+}
+
+.analysis-legend .legend-values > span {
+  bottom: var(--at, 50%);
+  left: var(--sp-2);
+  transform: translateY(50%);
+}
+
+.analysis-legend .legend-end {
+  left: var(--sp-1);
+  min-height: 20px;
+}
+
+.analysis-legend .legend-end.lowest {
+  bottom: -10px;
+}
+
+.analysis-legend .legend-end.highest {
+  top: -10px;
+}
+
+/* Over the number, so that nothing moves when it opens or closes. */
 .legend-end-field {
   position: absolute;
-  top: -2px;
-  left: calc(-1 * var(--sp-1));
   z-index: 1;
-  width: min(170px, 100%);
+  width: 160px;
   background: var(--color-surface);
   border-radius: var(--radius-md);
 }
 
-.legend-end-field.highest {
-  right: calc(-1 * var(--sp-1));
-  left: auto;
+.analysis-legend .legend-end-field {
+  left: 2px;
 }
 
-/* The words of the legend each take a row of their own. */
-.legend-end-field .input-with-unit > span {
-  grid-column: auto;
+.analysis-legend .legend-end-field.lowest {
+  bottom: -14px;
+}
+
+.analysis-legend .legend-end-field.highest {
+  top: -8px;
+}
+
+.legend-band .legend-end-field {
+  top: -2px;
+  left: calc(-1 * var(--sp-1));
+}
+
+.legend-band .legend-end-field.highest {
+  right: calc(-1 * var(--sp-1));
+  left: auto;
 }
 
 .legend-end-field .input-with-unit > .quantity-converted {
@@ -248,29 +465,44 @@
 .legend-end-field .field-error {
   display: block;
   padding: var(--sp-1) var(--sp-2);
-  font-family: var(--font-ui);
-  white-space: normal;
 }
 
 .legend-choice {
-  grid-column: 1 / -1;
-  justify-self: start;
   max-width: 100%;
   display: flex;
+  flex-direction: column;
   overflow: hidden;
   margin-bottom: var(--sp-1);
+  background: var(--color-surface);
   border: var(--border-thin);
   border-radius: var(--radius-md);
-  font-family: var(--font-ui);
 }
 
 .legend-choice button {
-  min-width: var(--control-h-sm);
   min-height: var(--control-h-sm);
   padding: 2px var(--sp-2);
   color: var(--color-text-muted);
   font: inherit;
-  font-size: calc(var(--fs-sm) * max(1, var(--analysis-legend-scale, 1)));
+  text-align: left;
+}
+
+/* The group cuts off what reaches past it. */
+.legend-choice button:focus-visible {
+  outline-offset: -2px;
+}
+
+.legend-choice button + button {
+  border-top: var(--border-thin);
+}
+
+.legend-choice button:hover:not(:disabled) {
+  color: var(--color-text);
+}
+
+.legend-choice button[aria-pressed="true"] {
+  color: var(--color-text);
+  background: var(--color-selected);
+  box-shadow: inset 2px 0 0 var(--color-text);
 }
 
 .legend-menu {
@@ -288,41 +520,37 @@
   background: var(--color-surface-2);
 }
 
-/* The group cuts off what reaches past it. */
-.legend-choice button:focus-visible {
-  outline-offset: -2px;
+.legend-limit-note {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-15);
 }
 
-.legend-choice button + button {
-  border-left: var(--border-thin);
+.legend-limit-note > i {
+  flex: none;
+  width: 2px;
+  height: 1em;
+  background: var(--color-text);
 }
 
-.legend-choice button:hover:not(:disabled) {
-  color: var(--color-text);
-}
-
-.legend-choice button[aria-pressed="true"] {
-  color: var(--color-text);
-  background: var(--color-selected);
-  box-shadow: inset 0 -2px 0 var(--color-text);
+.legend-hatch {
+  display: inline-block;
+  width: 1.8em;
+  height: 0.9em;
+  margin-right: 0.5em;
+  vertical-align: -0.1em;
+  border: 1px solid var(--color-text-muted);
+  border-radius: 2px;
 }
 
 @media (max-width: 640px), (pointer: coarse) {
-  .legend-choice button {
-    min-width: var(--control-h-touch);
-    min-height: var(--control-h-touch);
+  .legend-heading:has(> .legend-menu) {
+    margin: calc(-1 * var(--sp-2)) 0;
   }
 
-  .legend-menu {
-    width: var(--control-h-touch);
-    height: var(--control-h-touch);
-  }
-
-  /* The target reaches up over the colors, which take no press. */
+  /* The target reaches over the colors, which take no press. */
   .legend-end::after {
-    content: "";
-    position: absolute;
-    inset: -14px -8px -2px;
+    inset: -11px -8px;
   }
 }
 
@@ -336,30 +564,14 @@
   grid-row: 2;
 }
 
-/* It has no line to spare between the part and the toolbar. */
 .viewer-shell.compact .viewer-orbit-hint {
   display: none;
 }
 
-/* The toolbar drops its words and keeps each name as an accessible label. */
-.viewer-shell.compact .viewer-toolbar-label {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-}
-
-.viewer-shell.compact .viewer-toolbar button {
-  padding: 0 var(--sp-25);
-}
-
-/* A low view that is wide has room beside the part, not under it. */
-@media (min-width: 641px) {
-  .viewer-shell.compact .viewer-toolbar {
-    left: var(--sp-4);
-    transform: none;
+/* The scale has the larger buttons there, and leaves no room beside it. */
+@media (pointer: coarse) and (min-width: 981px) and (max-width: 1240px) {
+  .viewer-shell:has(> .analysis-legend) > .viewer-orbit-hint {
+    display: none;
   }
 }
 
@@ -370,11 +582,12 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   column-gap: var(--sp-1);
-  padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3);
+  padding: 3px var(--sp-1) 1px var(--sp-3);
   color: var(--color-text-muted);
   background: var(--color-surface);
   border-bottom: var(--border-thin);
   font-size: var(--fs-sm);
+  line-height: 16px;
 }
 
 .legend-band > :not(.legend-menu) {
@@ -382,7 +595,7 @@
 }
 
 .legend-band > .legend-menu {
-  grid-area: 1 / 2 / 4;
+  grid-area: 1 / 2 / 3;
 }
 
 .legend-words {
@@ -395,32 +608,61 @@
   margin-left: auto;
 }
 
-.legend-words .legend-limit-note {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-1);
+.legend-band .legend-colors {
+  height: 8px;
+  margin-top: 2px;
 }
 
-.legend-hatch {
-  display: inline-block;
-  width: 1.8em;
-  height: 0.9em;
-  margin-right: 0.5em;
-  vertical-align: -0.1em;
-  border: 1px solid var(--color-text-muted);
-  border-radius: 2px;
+.legend-band .legend-tick-mark {
+  top: 100%;
+  left: var(--at);
+  width: 1px;
+  height: 3px;
 }
 
-.viewer-section-note {
-  margin: 0;
-  color: var(--color-text-muted);
-  font-size: var(--fs-sm);
-  line-height: var(--lh-normal);
+.legend-band .legend-limit-mark {
+  top: -3px;
+  bottom: -3px;
+  left: calc(var(--at) - 1px);
+  width: 2px;
+}
+
+.legend-band .legend-values {
+  height: 20px;
+}
+
+.legend-band .legend-values > span {
+  top: 2px;
+  left: var(--at, 0);
+  transform: translateX(-50%);
+}
+
+/* The ends stand under the ends of the colors. */
+.legend-band .legend-values > span:first-child {
+  transform: none;
+}
+
+.legend-band .legend-values > span:last-child:not(:first-child) {
+  transform: translateX(-100%);
+}
+
+.legend-band .legend-end {
+  top: 1px;
+  height: 18px;
+}
+
+.legend-band .legend-end.lowest {
+  left: calc(-1 * var(--sp-1));
+}
+
+.legend-band .legend-end.highest {
+  right: calc(-1 * var(--sp-1));
+  justify-content: flex-end;
 }
 
 /* ---- Labels of the 3D view ---- */
 
-/* Beside the canvas and under the scale, the toolbar and the notes. */
+/* Beside the canvas and under the scale and the notes. */
 .view-labels {
   position: absolute;
   z-index: 1;
@@ -434,6 +676,7 @@
   top: 0;
   left: 0;
   box-sizing: border-box;
+  min-height: 0;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -442,7 +685,7 @@
   background: color-mix(in srgb, var(--color-viewport-bg) 90%, transparent);
   border: 1px solid;
   border-radius: var(--radius-md);
-  font: var(--fw-regular) var(--fs-sm) var(--font-ui);
+  font: var(--fw-regular) var(--fs-xs) var(--font-ui);
   white-space: nowrap;
 }
 
@@ -471,7 +714,7 @@ button.view-label::after {
 
 @media (pointer: coarse) {
   button.view-label::after {
-    inset: -10px;
+    inset: -6px;
   }
 }
 

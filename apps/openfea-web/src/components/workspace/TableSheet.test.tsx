@@ -161,7 +161,7 @@ describe("the sheet under the part", () => {
     const workspace = await show();
     act(() => workspace.openSheet("log"));
     const edge = screen.getByRole("separator");
-    const height = () => workspace.store.getState().sheet.height;
+    const height = () => Number(screen.getByRole("separator").getAttribute("aria-valuenow"));
     const before = height();
     fireEvent.keyDown(edge, { key: "ArrowUp" });
     expect(height()).toBe(before + 24);
@@ -175,6 +175,15 @@ describe("the sheet under the part", () => {
     fireEvent.keyDown(edge, { key: "Home" });
     fireEvent.keyDown(edge, { key: "ArrowDown" });
     expect(height()).toBe(Number(edge.getAttribute("aria-valuemin")));
+  });
+
+  test("is never lower than its least height, also after a phone made it so", async () => {
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(700);
+    const workspace = await show();
+    act(() => { workspace.openSheet("log"); workspace.resizeSheet(88); });
+    const edge = screen.getByRole("separator");
+    expect(edge.getAttribute("aria-valuenow")).toBe(edge.getAttribute("aria-valuemin"));
+    expect(screen.getByRole("region", { name: "Log" }).style.getPropertyValue("--sheet-h")).toBe("180px");
   });
 
   test("keeps the status and announces it politely", async () => {

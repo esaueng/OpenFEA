@@ -172,6 +172,8 @@ export interface ExportState {
 export interface MessageState {
   status: string;
   logs: WorkspaceLogEntry[];
+  /** The last message that says what nothing else shows, such as why something was refused. A phone, which has no status line, shows it for a while. */
+  news: WorkspaceLogEntry | null;
 }
 
 export interface NoticeState {
@@ -230,7 +232,8 @@ export type SheetTab = "comparison" | "analysis" | "load_steps" | "loads_and_cas
 /** The sheet with the tables under the part. Kept while the page is open, never in the file. */
 export interface SheetState {
   tab: SheetTab | null;
-  height: number;
+  /** Null until it is dragged. */
+  height: number | null;
   /** Whether a person has opened, closed or resized a table. From then on none opens by itself. */
   isChosen: boolean;
 }
@@ -265,7 +268,7 @@ export interface WorkspaceState {
   sheet: SheetState;
   /** Two runs or load cases side by side, in the place of the result. */
   comparison: ComparisonState | null;
-  /** What is open over the workspace. One value, so two can never be open together. */
+  /** What is open over the workspace. One value, so two can never be open together. The outline is one on a phone only, where it takes the place of the panel. */
   popover: "project" | "outline" | "commands" | "newStudy" | "shortcuts" | "storage" | "gallery" | null;
 }
 
@@ -336,11 +339,11 @@ export function initialWorkspaceState(seed: WorkspaceSeed = {}): WorkspaceState 
       data: { busy: null, error: null }
     }, seed.exports),
     imports: slice({ active: null, startingFrom: null, repairing: false, sizeQuestion: null, drawsSize: true, pendingReplacement: null }, seed.imports),
-    messages: slice({ status: "Ready", logs: [{ message: "Ready | Local Mode", at: Date.now() }] }, seed.messages),
+    messages: slice({ status: "Ready", logs: [{ message: "Ready | Local Mode", at: Date.now() }], news: null }, seed.messages),
     notices: slice({ importError: null, failed: null, startError: null, readyRunId: null, dismissedKey: null }, seed.notices),
     storage: slice({ preference: null, recoveryNeeded: false, backupBusy: false, saveFailed: false }, seed.storage),
     preferences: slice({ themeMode: "dark", singleKeyShortcuts: true, outlineDocked: true }, seed.preferences),
-    sheet: slice({ tab: null, height: 320, isChosen: false }, seed.sheet),
+    sheet: slice({ tab: null, height: null, isChosen: false }, seed.sheet),
     comparison: null,
     popover: null
   };
@@ -585,7 +588,13 @@ function probeTopology(state: WorkspaceState): string {
 }
 
 export function withMessage(state: WorkspaceState, message: string, at = Date.now()): WorkspaceState {
-  return { ...state, messages: { status: message, logs: [{ message, at }, ...state.messages.logs].slice(0, WORKSPACE_LOG_LIMIT) } };
+  return patchSlice(state, "messages", { status: message, logs: [{ message, at }, ...state.messages.logs].slice(0, WORKSPACE_LOG_LIMIT) });
+}
+
+/** For what the user would not see otherwise. */
+export function withNews(state: WorkspaceState, message: string): WorkspaceState {
+  const next = withMessage(state, message);
+  return patchSlice(next, "messages", { news: next.messages.logs[0]! });
 }
 
 /** Changes one slice in place; the usual way to write a small update. */

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { RUN_HISTORY_LIMIT, type Project, type Study } from "@openfea/schema";
+import { PHONE_QUERY, useMediaQuery } from "../../hooks/useMediaQuery";
 import { formatLoadReached } from "../../resultAssessment";
 import { runHistoryTable, runName, type JudgedFigures, type RunHistoryRow } from "../../runHistory";
 import { SettingHelpTrigger } from "../panels/PanelChrome";
@@ -24,6 +25,8 @@ interface RunsTabProps {
 /** The figures of this study's finished runs, with what changed from one to the next. Two that are ticked are compared. */
 export function RunsTab({ project, study, shownRunId, judged, pictured, compared, onCompare, onReplace, onStopComparing }: RunsTabProps) {
   const [chosen, setChosen] = useState<readonly string[] | null>(null);
+  // There the figures fill the width, so the words stand under them.
+  const isPhone = useMediaQuery(PHONE_QUERY);
   const table = runHistoryTable(project, study.id, judged);
   if (!table.rows.length) return <p className="sheet-empty">No finished run yet. Each run leaves its figures here, with what changed since the one before it.</p>;
   const ticked = compared ?? chosen ?? (shownRunId ? [shownRunId] : []);
@@ -52,14 +55,14 @@ export function RunsTab({ project, study, shownRunId, judged, pictured, compared
           <tr>
             <th scope="col">Run <SettingHelpTrigger helpId="runHistory" /></th>
             {isComparable ? <th scope="col">Compare</th> : null}
-            <th scope="col">What changed</th>
+            {isPhone ? null : <th scope="col">What changed</th>}
             {table.columns.map((column) => <th key={column.id} scope="col" className="is-number">{column.label}{column.units && <small>{column.units}</small>}</th>)}
-            <th scope="col" className="is-number">Nodes</th>
+            {isPhone ? null : <th scope="col" className="is-number">Nodes</th>}
           </tr>
         </thead>
         <tbody>
           {table.rows.map((row) => (
-            <RunRow key={row.runId} row={row} name={runName(project, { studyId: study.id, runId: row.runId }, study.id)} shown={row.runId === shownRunId} withoutPicture={pictured?.has(row.runId) === false} ticked={isComparable ? ticked.includes(row.runId) : null} onTick={() => tick(row.runId)} />
+            <RunRow key={row.runId} row={row} isPhone={isPhone} name={runName(project, { studyId: study.id, runId: row.runId }, study.id)} shown={row.runId === shownRunId} withoutPicture={pictured?.has(row.runId) === false} ticked={isComparable ? ticked.includes(row.runId) : null} onTick={() => tick(row.runId)} />
           ))}
         </tbody>
       </table>
@@ -73,13 +76,15 @@ export function RunsTab({ project, study, shownRunId, judged, pictured, compared
   );
 }
 
-function RunRow({ row, name, shown, withoutPicture, ticked, onTick }: { row: RunHistoryRow; name: string; shown: boolean; withoutPicture: boolean; ticked: boolean | null; onTick: () => void }) {
+function RunRow({ row, isPhone, name, shown, withoutPicture, ticked, onTick }: { row: RunHistoryRow; isPhone: boolean; name: string; shown: boolean; withoutPicture: boolean; ticked: boolean | null; onTick: () => void }) {
   const about = [formatRunTime(row.finishedAt), ...(shown ? ["shown on the part"] : []), ...(row.fromFile ? ["from file"] : []), ...(withoutPicture ? ["no picture"] : [])];
-  return (
+  const notes = runNotes(row);
+  const nodes = row.nodes?.toLocaleString();
+  const figures = (
     <tr aria-current={shown || undefined}>
-      <th scope="row">{name}<small>{about.join(" · ")}</small></th>
+      <th scope="row">{name}{isPhone ? null : <small>{about.join(" · ")}</small>}</th>
       {ticked === null ? null : <td><label className="run-tick"><input type="checkbox" aria-label={`Compare ${name}`} checked={ticked} onChange={onTick} /></label></td>}
-      <td>{runNotes(row).map((note) => <p key={note}>{note}</p>)}</td>
+      {isPhone ? null : <td>{notes.map((note) => <p key={note}>{note}</p>)}</td>}
       {row.cells.map((cell, index) => (
         <td key={index} className="is-number">
           {cell?.value ?? "--"}
@@ -87,8 +92,17 @@ function RunRow({ row, name, shown, withoutPicture, ticked, onTick }: { row: Run
           {cell?.change ? <small>{cell.change}</small> : null}
         </td>
       ))}
-      <td className="is-number">{row.nodes?.toLocaleString() ?? "--"}</td>
+      {isPhone ? null : <td className="is-number">{nodes ?? "--"}</td>}
     </tr>
+  );
+  if (!isPhone) return figures;
+  return (
+    <>
+      {figures}
+      <tr className="run-notes">
+        <td colSpan={1 + (ticked === null ? 0 : 1) + row.cells.length}>{notes.map((note) => <p key={note}>{note}</p>)}<small>{[...about, ...(nodes ? [`${nodes} nodes`] : [])].join(" · ")}</small></td>
+      </tr>
+    </>
   );
 }
 

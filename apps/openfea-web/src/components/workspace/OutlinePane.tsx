@@ -1,9 +1,8 @@
 import { useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent } from "react";
 import { AlertTriangle, Anchor, ArrowDownToLine, Box, ChartColumn, Check, ChevronDown, ChevronRight, Circle, Clock, Contrast, Ellipsis, EqualApproximately, Grid3x3, Layers3, Link2, LoaderCircle, Plus, SlidersHorizontal, Target, X, type LucideIcon } from "lucide-react";
-import { useFocusTrap } from "../../hooks/useFocusTrap";
 import { isDestructive, openRow, rowCommands, type WorkspaceCommand } from "../../state/commands";
 import type { OutlineRow, OutlineStatus } from "../../state/outline";
-import { useWorkspace, useWorkspaceState, type Workspace } from "../../state/workspace";
+import { useWorkspace, useWorkspaceState } from "../../state/workspace";
 import type { WorkspaceState } from "../../state/workspaceState";
 import type { StepId } from "../../state/steps";
 import { PopupMenu } from "../ui/PopupMenu";
@@ -34,23 +33,11 @@ const STATUS_ICONS: Record<OutlineStatus, { icon: LucideIcon; words: string } | 
   none: null
 };
 
-/** The outline over the viewer, where there is no room to dock it. */
-export function OutlineDrawer() {
-  const { openPopover } = useWorkspace();
-  const close = () => openPopover(null);
-  const drawerRef = useFocusTrap<HTMLDivElement>(true, close);
-  return (
-    <>
-      <div className="shortcut-popover-backdrop" aria-hidden="true" onMouseDown={close} />
-      <div ref={drawerRef} className="outline-drawer" id="workspace-outline" role="dialog" aria-modal="true" aria-label="Project outline">
-        <OutlinePane onNavigate={close} />
-      </div>
-    </>
-  );
-}
-
 /** The project as a tree. It is how every part of a study is found, opened, renamed and removed. */
-export function OutlinePane({ onNavigate }: { onNavigate?: () => void }) {
+export function OutlinePane({ onNavigate }: {
+  /** Called before a row opens what it stands for. */
+  onNavigate?: () => void;
+}) {
   const workspace = useWorkspace();
   const { select, openPopover } = workspace;
   const rows = useWorkspaceState(select.outline);
@@ -64,8 +51,8 @@ export function OutlinePane({ onNavigate }: { onNavigate?: () => void }) {
   const tabStop = [focusedId, selectedId].find((id) => rows.some((row) => row.id === id)) ?? rows[0]?.id;
 
   function open(row: OutlineRow): void {
-    openRow(workspace, row);
     onNavigate?.();
+    openRow(workspace, row);
   }
 
   function focusRow(row: OutlineRow | undefined): void {
@@ -99,9 +86,6 @@ export function OutlinePane({ onNavigate }: { onNavigate?: () => void }) {
         <button className="text-button" type="button" onClick={() => openPopover("newStudy")}>
           <Plus size={14} aria-hidden="true" />New study
         </button>
-        {onNavigate ? (
-          <button className="icon-button" type="button" aria-label="Close outline" onClick={onNavigate}><X size={16} aria-hidden="true" /></button>
-        ) : null}
       </div>
       <div ref={treeRef} className="outline-tree" role="tree" aria-label="Project outline">
         {rows.map((row) => (
@@ -240,13 +224,4 @@ function Row({ row, selected, tabStop, renaming, onOpen, onFocus, onKeyDown, onM
 
 function rowName({ label, detail, status, note }: OutlineRow): string {
   return [label, detail, note ?? STATUS_ICONS[status]?.words].filter(Boolean).join(", ");
-}
-
-/** Where the user is, in words: "Static stress · Loads". */
-export function currentPlace({ select }: Workspace): (state: WorkspaceState) => string {
-  return (state) => {
-    const study = select.study(state);
-    const step = select.outline(state).find((row) => row.target.kind === "step" && row.target.step === state.navigation.activeStep);
-    return [study?.name, step?.label].filter(Boolean).join(" · ");
-  };
 }

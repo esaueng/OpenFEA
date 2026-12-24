@@ -61,8 +61,9 @@
   --font-ui: 'IBM Plex Sans', system-ui, -apple-system, sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace;
 
-  --fs-mini: 10.5px;
-  --fs-xs: 11.5px;
+  /* Only for the names of keys. */
+  --fs-mini: 11px;
+  --fs-xs: 12px;
   --fs-sm: 12px;
   --fs-base: 13px;
   --fs-md: 14px;
@@ -71,11 +72,8 @@
   --fs-display: 26px;
 
   /* Panel type tier. The side panel is read more than it is operated, so it runs one
-     step above the chrome's 13px. .side-panel remaps --fs-mini..--fs-base onto these;
-     the top bar, status bar, viewer overlays and portalled popovers keep the base scale.
-     11px is the readability floor. */
-  --panel-fs-mini: 11px;
-  --panel-fs-xs: 12px;
+     step above the chrome's 13px. .side-panel remaps --fs-sm and --fs-base onto these, and
+     on touch the whole app does. */
   --panel-fs-sm: 13px;
   --panel-fs-base: 14px;
 
@@ -109,7 +107,7 @@
        sm    compact chrome: tabs, links, chips, close/remove glyphs
        md    fields, selects, segmented controls, rail links
        lg    action and icon buttons
-       xl    the toolbar over the view
+       xl    the main button of a card over the view
        touch the floor for primary controls at phone width */
   --control-h-sm: 24px;
   --control-h-md: 30px;
@@ -143,10 +141,9 @@
   /* ── Layout dimensions ────────────────────────────────── */
   --topbar-h: 40px;
   --sheet-row-h: 30px;
-  /* Grows past 1560px wide so the panel keeps pace with a large viewer; at
-     1920 the fixed 344px left it 18% of the screen and wrapped its headline. */
-  --outline-w: 248px;
-  --context-w: clamp(344px, 22vw, 420px);
+  --outline-w: 264px;
+  /* Past 1490px it keeps pace with the view. */
+  --context-w: clamp(328px, 22vw, 420px);
 
   /* ── Motion ───────────────────────────────────────────── */
   --dur-fast: 100ms;
@@ -163,10 +160,8 @@
      stacking context and is not an app layer. */
   --z-base: 0;
   --z-viewer-overlay: 2;
-  /* The sticky answer strip and top bar at narrow widths: the strip above the view,
-     the bar above both, so that nothing covers its popovers; below every modal layer. */
-  --z-sticky-strip: 3;
-  --z-sticky-topbar: 4;
+  /* The card of a face over the other things in the view. */
+  --z-face-card: 3;
   --z-viewer-import-overlay: 20;
   --z-popover-backdrop: 25;
   --z-popover: 30;
@@ -175,7 +170,14 @@
   --z-skip-link: 9999;
 }
 
-/* One column, which is a tablet or a phone. */
+@media (max-width: 1180px) {
+  :root {
+    --outline-w: 216px;
+    --context-w: 296px;
+  }
+}
+
+/* A phone or an upright tablet. */
 @media (max-width: 980px) {
   :root {
     --topbar-h: 44px;
@@ -335,6 +337,45 @@ input[type="radio"] {
   border: 0;
   background: none;
   cursor: pointer;
+}
+
+/* A finger needs 40px where a mouse needs 24px, and a phone zooms into a field with text under 16px.
+   A window as narrow as a phone gets the same. The heights of the controls follow from here: only what
+   has no height of its own, or a target larger than its box, needs a word in its own file. */
+@media (max-width: 640px), (pointer: coarse) {
+  :root {
+    --fs-sm: var(--panel-fs-sm);
+    --fs-base: var(--panel-fs-base);
+    --control-h-sm: var(--control-h-touch);
+    --control-h-md: var(--control-h-touch);
+    --control-h-lg: var(--control-h-touch);
+  }
+
+  button,
+  summary {
+    min-height: var(--control-h-touch);
+  }
+
+  input, select, textarea {
+    font-size: 16px;
+  }
+
+  /* The box itself grows a little; the label that wraps it carries the full target. */
+  input[type="checkbox"],
+  input[type="radio"] {
+    width: 20px;
+    height: 20px;
+  }
+
+  :where(label:has(> :is([type="checkbox"], [type="radio"]))) {
+    min-height: var(--control-h-touch);
+    align-items: center;
+  }
+
+  /* Only the list of keys still names them. */
+  :not(dt) > kbd {
+    display: none;
+  }
 }
 
 /* ─────────────────────────────────────────────────────────────

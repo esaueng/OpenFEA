@@ -12,7 +12,7 @@ import { say, type WorkspaceRuntime } from "./runtime";
 import { stepRegistryOf } from "./stepRegistry";
 import type { StepId } from "./steps";
 import { patchedStudy } from "./studyEdit";
-import { EMPTY_SELECTION, patchSlice, studyOf, withMessage, type SelectionState, type WorkspaceState } from "./workspaceState";
+import { EMPTY_SELECTION, patchSlice, studyOf, withMessage, withNews, type SelectionState, type WorkspaceState } from "./workspaceState";
 
 type Point = [number, number, number];
 
@@ -212,7 +212,7 @@ function withConnectionPair(state: WorkspaceState, pair: ConnectionPair): Worksp
 function pickedConnectionFace(state: WorkspaceState, face: DisplayFace): WorkspaceState {
   const study = studyOf(state);
   const ref = study && faceSelectionForFace(study, face.id)?.id;
-  if (!ref) return withMessage(state, `${face.label} cannot be connected.`);
+  if (!ref) return withNews(state, `${face.label} cannot be connected.`);
   const pair = pickConnectionFace(state.drafts.connectionPair, ref);
   return withMessage(withConnectionPair(state, pair), pair.includes(ref) ? `${face.label} selected.` : `${face.label} removed from the selection.`);
 }
@@ -232,7 +232,7 @@ function toggledFace(state: WorkspaceState, face: DisplayFace, point: Point | un
   });
   const count = selectionCountLabel(workingSelectionFaceIds(next, lookup).length);
   switch (outcome) {
-    case "unavailable": return withMessage(toggled, `${face.label} cannot join a multi-face selection; pick it on its own.`);
+    case "unavailable": return withNews(toggled, `${face.label} cannot join a multi-face selection; pick it on its own.`);
     case "removed": return withMessage(toggled, `${face.label} removed from the selection. ${count}.`);
     case "added": return withMessage(toggled, `${face.label} added to the selection. ${count}.`);
     case "primary":

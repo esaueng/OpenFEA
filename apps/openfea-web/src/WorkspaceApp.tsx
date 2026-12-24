@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode, type Ref } from "react";
 import type { DisplayModel, Project, Study } from "@openfea/schema";
 import type { WorkspaceInitialAction } from "./App";
 import { shouldShowStartScreen } from "./appShellState";
@@ -7,14 +7,16 @@ import { NEW_START, StartScreen, type StartInput } from "./components/StartScree
 import { AnswerStrip } from "./components/workspace/AnswerStrip";
 import { InspectorPane } from "./components/workspace/InspectorPane";
 import { OutlinePane } from "./components/workspace/OutlinePane";
+import { PhoneBar, PhoneOverlay } from "./components/workspace/PhoneBar";
+import { PhoneSheetEdge, usePhoneSheetHeights } from "./components/workspace/SheetEdge";
 import { FirstStudyScreen } from "./components/workspace/StudyTypePicker";
 import { SheetRow, TableSheet } from "./components/workspace/TableSheet";
-import { OUTLINE_DRAWER_QUERY, TopBar } from "./components/workspace/TopBar";
+import { TopBar } from "./components/workspace/TopBar";
 import { ViewerPane } from "./components/workspace/ViewerPane";
 import { ReplacementQuestion, WorkspaceDialogs } from "./components/workspace/WorkspaceDialogs";
 import { WorkspaceRestoringShell } from "./components/WorkspaceRestoringShell";
 import { useKeepFocus } from "./hooks/useKeepFocus";
-import { useMediaQuery } from "./hooks/useMediaQuery";
+import { ONE_COLUMN_QUERY, useMediaQuery } from "./hooks/useMediaQuery";
 import { createProjectStorage, type OpenedProject } from "./state/projectStorage";
 import { createWorkspace, useWorkspace, useWorkspaceState, WorkspaceContext, type Workspace } from "./state/workspace";
 import { isSolverRunning, patchSlice, studyOf, withMessage } from "./state/workspaceState";
@@ -158,8 +160,9 @@ function NoStudyWorkspace({ project }: { project: Project }) {
 /** The viewer shows the part's size in the project's unit; the panels calculate with the size as it is stored. */
 function StudyWorkspace({ project, displayModel, viewerModel, study }: { project: Project; displayModel: DisplayModel; viewerModel: DisplayModel; study: Study }) {
   const themeMode = useWorkspaceState((state) => state.preferences.themeMode);
-  const narrow = useMediaQuery(OUTLINE_DRAWER_QUERY);
-  const outlineDocked = useWorkspaceState((state) => state.preferences.outlineDocked) && !narrow;
+  const { showDetails } = useWorkspace();
+  const inPhoneFrame = useMediaQuery(ONE_COLUMN_QUERY);
+  const outlineShown = useWorkspaceState((state) => (inPhoneFrame ? state.popover === "outline" : state.preferences.outlineDocked));
   const isComparing = useWorkspaceState((state) => state.comparison !== null);
   const mainRef = useRef<HTMLElement>(null);
   const shellRef = useRef<HTMLDivElement>(null);
@@ -171,20 +174,41 @@ function StudyWorkspace({ project, displayModel, viewerModel, study }: { project
     mainRef.current?.focus();
   }
 
+  /** The row that was opened goes with the outline, and the keyboard goes on in the panel. */
+  function leaveOutline(): void {
+    showDetails();
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(".side-panel h2")?.focus());
+  }
+
+  function leaveOutlineByKey(event: KeyboardEvent): void {
+    if (event.key !== "Escape" || !inPhoneFrame || (event.target as Element).matches("input")) return;
+    event.stopPropagation();
+    leaveOutline();
+  }
+
   return (
     <div ref={shellRef} className={`app-shell theme-${themeMode}`}>
       <a className="skip-link" href="#workspace-main" onClick={skipToMain}>Skip to main content</a>
       <TopBar project={project} hasStudy />
-      <main ref={mainRef} className={["workspace", outlineDocked ? "with-outline" : "", isComparing ? "comparing" : ""].filter(Boolean).join(" ")} id="workspace-main" tabIndex={-1}>
+      <WorkspaceMain ref={mainRef} className={["workspace", outlineShown && !inPhoneFrame ? "with-outline" : "", isComparing ? "comparing" : ""].filter(Boolean).join(" ")}>
         <h1 className="visually-hidden">{project.name ? `OpenFEA: ${project.name}` : "OpenFEA workspace"}</h1>
-        {outlineDocked ? <aside className="outline-dock" id="workspace-outline" aria-label="Project outline"><OutlinePane /></aside> : null}
+        {outlineShown ? <aside className="outline-dock" id="workspace-outline" aria-label="Project outline" onKeyDown={leaveOutlineByKey}><OutlinePane onNavigate={inPhoneFrame ? leaveOutline : undefined} /></aside> : null}
         <AnswerStrip />
         <ViewerPane displayModel={viewerModel} study={study} />
+        {inPhoneFrame ? <PhoneSheetEdge /> : null}
         <InspectorPane project={project} displayModel={displayModel} study={study} />
-        <TableSheet study={study} />
-      </main>
-      <SheetRow study={study} />
+        <TableSheet study={study} onPhone={inPhoneFrame} />
+        <PhoneOverlay />
+        {inPhoneFrame ? <PhoneBar study={study} /> : null}
+      </WorkspaceMain>
+      {inPhoneFrame ? null : <SheetRow study={study} />}
       <WorkspaceDialogs />
     </div>
   );
+}
+
+/** It has the height of the sheet of a phone, so that nothing in it is drawn again while that is dragged. */
+function WorkspaceMain({ ref, className, children }: { ref: Ref<HTMLElement>; className: string; children: ReactNode }) {
+  const { height } = usePhoneSheetHeights();
+  return <main ref={ref} className={className} style={{ "--phone-sheet-h": `${height}px` } as CSSProperties} id="workspace-main" tabIndex={-1}>{children}</main>;
 }

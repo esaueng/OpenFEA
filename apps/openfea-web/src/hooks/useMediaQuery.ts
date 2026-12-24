@@ -2,12 +2,12 @@ import { useCallback, useSyncExternalStore } from "react";
 
 export const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
 export const COARSE_POINTER_QUERY = "(pointer: coarse)";
-/** Up to this width the workspace is one column, and an open table stands in the place of the panel. Matches sheet.css. */
+/** Up to this width the workspace has the frame of a phone: the outline, the panel and the tables share one place. Matches phone-frame.css. */
 export const ONE_COLUMN_QUERY = "(max-width: 980px)";
 /** Up to this width two compared pictures share one place. Matches compare.css. */
 export const ONE_PICTURE_QUERY = "(max-width: 640px)";
-/** A phone, upright or lying. Matches face-card.css and entry-box.css. */
-export const PHONE_QUERY = "(max-width: 640px), (max-width: 980px) and (max-height: 500px)";
+/** A phone, upright or lying, or a window as low. Matches phone-frame.css, answer.css, compare.css and sheet-tables.css. */
+export const PHONE_QUERY = "(max-width: 640px), (max-width: 980px) and (max-height: 640px) and (orientation: landscape)";
 
 function mediaQueryList(query: string): MediaQueryList | null {
   if (typeof window === "undefined" || typeof window.matchMedia !== "function") return null;
@@ -15,6 +15,9 @@ function mediaQueryList(query: string): MediaQueryList | null {
 }
 
 export const matchesMedia = (query: string): boolean => mediaQueryList(query)?.matches === true;
+
+/** A text that says what to click, for the pointer in hand: a finger taps. */
+export const inPointerWords = (text: string): string => (matchesMedia(COARSE_POINTER_QUERY) ? text.replace(/\bclick/gu, "tap").replace(/\bClick/gu, "Tap") : text);
 
 /** Live match state of a CSS media query; false where matchMedia is unavailable (SSR, tests). */
 export function useMediaQuery(query: string): boolean {

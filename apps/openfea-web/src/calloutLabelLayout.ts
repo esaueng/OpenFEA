@@ -27,7 +27,7 @@ export interface LabelRoom {
   height: number;
   /** The part on screen, as a convex outline. */
   outline: readonly ScreenPoint[];
-  /** What else stands in the view: the color scale, the toolbar, the view cube. */
+  /** What else stands in the view: the color scale, the view cube, the button under it. */
   obstacles: readonly ScreenBox[];
   /** The box of the open entry where it stands for a label: no other line runs across it. */
   box?: PlacedLabel;

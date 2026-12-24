@@ -80,10 +80,3 @@
   align-items: center;
   color: var(--color-text);
 }
-
-@media (max-width: 640px), (pointer: coarse) {
-  .keys-toggle,
-  .keys-dialog footer > a {
-    min-height: var(--control-h-touch);
-  }
-}

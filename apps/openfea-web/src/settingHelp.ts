@@ -62,7 +62,7 @@ export const SETTING_HELP: Record<SettingHelpId, SettingHelp> = {
   },
   pinnedProbes: {
     title: "Pinned probes",
-    body: "Click the result surface to pin a reading at that spot; up to 20 pins. Each pin re-reads whatever the panel is currently showing, so switching result mode, stress component, or frame updates every pinned number. Of a load over time each pin has a column in the table, with its reading at every saved moment. Readings are interpolated between the nearest solved values rather than copied from a single node. Stress is averaged over the elements around the spot, so it can read below the highest element value. You cannot place a pin while playback is running, and pins are cleared when the run, model, mesh, or variant changes.",
+    body: "Keeps the reading at a spot of the result; up to 20 pins. With a mouse, press the spot. With a finger, tap it and choose Read the value here. Each pin re-reads whatever the panel is currently showing, so switching result mode, stress component, or frame updates every pinned number. Of a load over time each pin has a column in the table, with its reading at every saved moment. Readings are interpolated between the nearest solved values rather than copied from a single node. Stress is averaged over the elements around the spot, so it can read below the highest element value. You cannot place a pin while playback is running, and pins are cleared when the run, model, mesh, or variant changes.",
     visual: "results"
   },
   sectionPlane: {
@@ -167,7 +167,7 @@ export const SETTING_HELP: Record<SettingHelpId, SettingHelp> = {
   },
   supportPlacement: {
     title: "Support placement",
-    body: "Click the face to hold and choose what holds it, or choose that first and click the face after it. While the form of a support is open, a click with Ctrl or Cmd adds one more face or takes one off. In a heat study it is the face kept at a set temperature. A support acts on the whole face, not on the point you click.",
+    body: "Click the face to hold and choose what holds it, or choose that first and click the face after it. While the form of a support is open, the card of another face can add that face to it. In a heat study it is the face kept at a set temperature. A support acts on the whole face, not on the point you click.",
     visual: "support"
   },
   supportType: {

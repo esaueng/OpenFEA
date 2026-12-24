@@ -302,10 +302,3 @@
     align-items: stretch;
   }
 }
-
-@media (max-width: 640px), (pointer: coarse) {
-  .workflow-modal :is(.primary, .secondary),
-  .material-search {
-    min-height: var(--control-h-touch);
-  }
-}

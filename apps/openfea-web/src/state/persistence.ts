@@ -8,7 +8,7 @@ import { libraryStudyOf } from "./libraryStudy";
 import { studyById, withProjectName } from "./projectDocument";
 import { projectRecordOf } from "./projectRecord";
 import type { OpenedProject, ProjectSlot, ProjectStorage, SaveOutcome } from "./projectStorage";
-import { errorMessage, say, type WorkspaceRuntime } from "./runtime";
+import { errorMessage, log, say, type WorkspaceRuntime } from "./runtime";
 import { shallowEqual, watch } from "./store";
 import { isSolverRunning, patchSlice, type WorkspaceState } from "./workspaceState";
 
@@ -110,7 +110,7 @@ export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectSto
       storage.writeJournal(target.slot, record, changed);
       if (store.getState().storage.saveFailed) return;
       store.update((current) => patchSlice(current, "storage", { saveFailed: true }));
-      say(runtime, `Autosave failed: ${errorMessage(error, "browser storage is full or unavailable.")}`);
+      log(runtime, `Autosave failed: ${errorMessage(error, "browser storage is full or unavailable.")}`);
       hooks.onSaveFailed();
     }
   }

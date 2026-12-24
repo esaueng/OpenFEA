@@ -15,14 +15,14 @@ afterEach(() => {
 const field: ResultField = { id: "s", runId: "run", type: "stress", component: "von_mises", location: "face", values: [0, 40], min: 0, max: 40, units: "MPa" };
 const automatic: ResultColorScaleControl = { setting: { rangeMode: "auto", bands: "continuous" }, range: "result", limit: { name: "Yield strength", label: "Yield strength 276 MPa" }, limitMissing: null, overLimit: null, displayMin: 0, displayMax: 40, units: "MPa" };
 
-function show(control: Partial<ResultColorScaleControl> = {}, { busy = false, flat = false, singleKeys = true, resultMode = "stress" as "stress" | "safety_factor", peakLabel = undefined as string | undefined } = {}) {
+function show(control: Partial<ResultColorScaleControl> = {}, { busy = false, flat = false, singleKeys = true, resultMode = "stress" as "stress" | "safety_factor" } = {}) {
   const onColorScaleChange = vi.fn();
   const onScaleEnd = vi.fn();
   const current = { ...automatic, ...control };
   const scale = resolveResultColorScale({ type: resultMode, automaticRange: { min: 0, max: 40 }, limit: current.range === "limit" ? 276 : undefined, setting: current.setting });
   render(
     <ResultColorScaleContext.Provider value={scale}>
-      <ResultLegend flat={flat} resultMode={resultMode} resultFields={[{ ...field, type: resultMode }]} unitSystem="SI" peakLabel={peakLabel} scaleControls={{ control: current, busy, singleKeys, onColorScaleChange, onScaleEnd }} />
+      <ResultLegend flat={flat} resultMode={resultMode} resultFields={[{ ...field, type: resultMode }]} unitSystem="SI" scaleControls={{ control: current, busy, singleKeys, onColorScaleChange, onScaleEnd }} />
     </ResultColorScaleContext.Provider>
   );
   return { onColorScaleChange, onScaleEnd };
@@ -60,10 +60,8 @@ describe("what the scale ends at", () => {
   });
 
   test("a peak over the limit is named where the averaged colors stay below it", () => {
-    show({ range: "limit", displayMax: 276, overLimit: "peak" }, { peakLabel: "Peak 317.7 MPa" });
-    expect(screen.getByText("Peak 317.7 MPa, over the limit (element, unaveraged)")).toBeTruthy();
+    show({ range: "limit", displayMax: 276, overLimit: "peak" });
     expect(screen.getByText("Over the limit, only the peak")).toBeTruthy();
-    expect(screen.getByText(/, none over the limit$/)).toBeTruthy();
   });
 
   test("is no choice where no limit is known, and says why when one was asked for", () => {
@@ -148,11 +146,10 @@ test("an end of a small range is named by its value and unit, not by the digits 
 });
 
 describe("in a small view", () => {
-  test("the scale is a band without title, counts or grip, and its menu has the ends too", () => {
-    const { onScaleEnd } = show({ range: "limit", displayMax: 276, overLimit: "peak" }, { flat: true, peakLabel: "Peak 317.7 MPa" });
+  test("the scale is a band without title, and its menu has the ends too", () => {
+    const { onScaleEnd } = show({ range: "limit", displayMax: 276, overLimit: "peak" }, { flat: true });
     expect(document.querySelector(".analysis-legend")).toBeNull();
     expect(document.querySelector(".legend-band .legend-words")!.textContent).toBe("MPaOver the limitYield strength 276 MPa");
-    expect(screen.queryByRole("button", { name: "Resize results legend" })).toBeNull();
     fireEvent.click(button("Colors of the scale"));
     expect(screen.getAllByRole("menuitemradio").map((item) => [item.textContent, item.getAttribute("aria-checked")])).toEqual([["Yield strength 276 MPa", "true"], ["This result", "false"], ["Continuous", "true"], ["8 bands", "false"]]);
     fireEvent.click(screen.getByRole("menuitemradio", { name: "This result" }));

@@ -1,7 +1,7 @@
 import { Plus, X } from "lucide-react";
 import type { DisplayFace } from "@openfea/schema";
 import { boundaryDefinition } from "@openfea/study-core";
-import { COARSE_POINTER_QUERY, useMediaQuery } from "../../../hooks/useMediaQuery";
+import { COARSE_POINTER_QUERY, inPointerWords, useMediaQuery } from "../../../hooks/useMediaQuery";
 import { displayFacesForEntry } from "../../../supportDescriptions";
 import { selectionFaceIds } from "../../../namedSelections";
 import type { EntryActions } from "../../../state/entryActions";
@@ -48,7 +48,7 @@ export function EntryFaces({ entry, entryRef, name, context, rest, entries, onRe
         {multiFace
           ? <FaceMenu label="Add a face" context={context} except={faceIds} onFace={(face) => onResult(entries.addFaces(entryRef, [face]))}><Plus size={14} aria-hidden="true" /></FaceMenu>
           : <FaceMenu label="Choose another face" context={context} except={faceIds} onFace={(face) => onResult(entries.move(entryRef, face))} />}
-        <span className="field-note">{multiFace ? addFaceHint(name, coarsePointer) : "Or click a face on the part."}</span>
+        <span className="field-note">{multiFace ? addFaceHint(name, coarsePointer) : inPointerWords("Or click a face on the part.")}</span>
       </div>
       {controls.includes("opposing_face") ? (
         <div className="opposing-face">

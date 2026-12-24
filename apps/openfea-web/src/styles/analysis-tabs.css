@@ -255,7 +255,7 @@
   .numbers-note {
     min-height: 48px;
     align-content: center;
-    padding: var(--sp-1) 56px var(--sp-1) var(--sp-3);
+    padding: var(--sp-1) calc(var(--sp-4) + var(--close-room)) var(--sp-1) var(--sp-3);
   }
 
   .curve-frame,

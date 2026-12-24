@@ -61,7 +61,7 @@ test.each([false, true])("a label says that it is behind while the view still tu
   const camera = new THREE.PerspectiveCamera(50, 4 / 3, 0.1, 100);
   fiber.view = { camera, gl: { domElement: canvas }, invalidate: () => {}, scene };
   const store = createStore<LabelView>(NO_LABELS);
-  render(<ViewLabelTracker store={store} compact={false} playing={playing} interacting={false} reducedMotion={false} controlsRef={{ current: null }} box={{ current: null }} isPhone={false} />);
+  render(<ViewLabelTracker store={store} compact={false} playing={playing} interacting={false} reducedMotion={false} controlsRef={{ current: null }} box={{ current: null }} hasViewCube />);
 
   /** Half a turn, one frame each 16 ms without a rest. */
   const behindAt: number[] = [];
@@ -80,7 +80,7 @@ test.each([false, true])("a label says that it is behind while the view still tu
   expect(behindAt[0]).toBeLessThanOrEqual(28 + 14);
 });
 
-test.each([false, true])("the box takes the place of its label, off the arrow, and on a phone it leaves the label: %s", (phone) => {
+test("the box takes the place of its label, off the arrow", () => {
   const canvas = document.createElement("canvas");
   canvas.getBoundingClientRect = () => new DOMRect(0, 0, 900, 600);
   const part = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2));
@@ -100,16 +100,11 @@ test.each([false, true])("the box takes the place of its label, off the arrow, a
   box.dataset.label = "load:a";
   Object.defineProperties(box, { offsetWidth: { value: 365 }, offsetHeight: { value: 42 } });
   const store = createStore<LabelView>(NO_LABELS);
-  render(<ViewLabelTracker store={store} compact playing={false} interacting={false} reducedMotion controlsRef={{ current: null }} box={{ current: box }} isPhone={phone} />);
+  render(<ViewLabelTracker store={store} compact playing={false} interacting={false} reducedMotion controlsRef={{ current: null }} box={{ current: box }} hasViewCube />);
   fiber.afterFrame();
 
   const { labels, box: spot } = store.getState();
   expect(labels.map(({ id }) => id)).toEqual(["load:a"]);
-  if (phone) {
-    expect(spot).toBeUndefined();
-    expect(labels[0]!.width).toBeLessThan(365);
-    return;
-  }
   expect(labels[0]).toMatchObject({ width: 365, height: 42, x: spot!.x, y: spot!.y });
   for (const end of ends) {
     const seen = end.clone().project(camera);

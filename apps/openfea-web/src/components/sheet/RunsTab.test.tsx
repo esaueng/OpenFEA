@@ -4,6 +4,7 @@ import type { ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { Project, Study } from "@openfea/schema";
+import { PHONE_QUERY } from "../../hooks/useMediaQuery";
 import { createRunRecord, withRunRecord, type JudgedFigures } from "../../runHistory";
 import { computedResults, sampleProject } from "../../state/testSupport";
 import { RunsTab } from "./RunsTab";
@@ -118,6 +119,19 @@ describe("the runs of a study", () => {
     const twice = withRun(withRun(project, "run-1", 100), "run-2", 82);
     expect(rows(renderToStaticMarkup(show(twice, { pictured: new Set(["run-2"]) }))).map((row) => row.includes("no picture"))).toEqual([false, true]);
     expect(render(twice)).not.toContain("no picture");
+  });
+
+  test("stand on a phone with their figures in the width and the words under them", () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === PHONE_QUERY, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+    const own = withRun(withRun(project, "run-1", 100), "run-2", 82);
+    renderInPage(show({ ...own, runHistory: own.runHistory!.map((record) => ({ ...record, mesh: { nodes: 1200, elements: 500 } })) }, { shownRunId: "run-2" }));
+    expect(screen.getAllByRole("columnheader").map((head) => head.textContent)).toEqual(expect.arrayContaining(["Compare", "Safety factor, yield"]));
+    expect(screen.queryByRole("columnheader", { name: /What changed|Nodes/ })).toBeNull();
+    const [latest, words] = screen.getAllByRole("row").slice(1);
+    expect(latest!.querySelectorAll("th, td")).toHaveLength(screen.getAllByRole("columnheader").length);
+    expect(words!.textContent).toMatch(/^Same setup as the run before.*shown on the part.* · 1,200 nodes$/);
+    expect(words!.querySelector("td")!.colSpan).toBe(screen.getAllByRole("columnheader").length);
+    vi.unstubAllGlobals();
   });
 
   test("have no tick where there is only one", () => {

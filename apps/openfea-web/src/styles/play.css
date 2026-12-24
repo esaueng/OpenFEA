@@ -112,14 +112,14 @@
   box-shadow: inset 0 -2px 0 var(--color-text);
 }
 
-@media (pointer: coarse), (max-width: 640px) {
+@media (max-width: 640px), (pointer: coarse) {
   .play-row > [role="toolbar"] {
     min-height: calc(var(--control-h-touch) + 2px);
   }
 
-  .play-row :is(button, .play-jumps button, .play-slider input[type="range"]) {
+  .play-row :is(button, .play-jumps button) {
     min-width: var(--control-h-touch);
-    height: var(--control-h-touch);
+    min-height: var(--control-h-touch);
   }
 
   .play-slider > i {
@@ -127,21 +127,12 @@
   }
 }
 
-/* The slider gets a line of its own. */
 @container (max-width: 560px) {
   .play-row > [role="toolbar"] {
-    flex-wrap: wrap;
     gap: 0 var(--sp-1);
   }
 
-  .play-slider {
-    order: 1;
-    flex: 1 0 100%;
-  }
-
-  .play-text,
   .play-text.moment {
-    flex: 1;
     min-width: 0;
     flex-direction: column;
   }
@@ -155,16 +146,18 @@
   }
 }
 
-/* Where the page scrolls, the view keeps its height. */
-@media (max-width: 980px) {
-  .workspace:has(.play-row) {
-    grid-template-rows: auto minmax(477px, 58vh) auto;
+/* Beside so many buttons the slider gets a line of its own. A shape has only one. */
+@container (max-width: 440px) {
+  .play-row > [role="toolbar"]:has(.play-jumps) {
+    flex-wrap: wrap;
   }
-}
 
-/* A phone gives it part of what this row takes. */
-@media (max-width: 640px) and (min-height: 560px) {
-  .workspace:has(.play-row) {
-    grid-template-rows: auto minmax(310px, 48vh) minmax(0, 1fr);
+  .play-slider:has(~ .play-jumps) {
+    order: 1;
+    flex: 1 0 100%;
+  }
+
+  .play-text.moment {
+    flex: 1;
   }
 }

@@ -20,6 +20,8 @@ export interface ResultFigure {
   isInTable?: boolean;
   /** The table of the load cases has it. */
   isInCases?: boolean;
+  /** The highest in one element, where the colors can show averages. */
+  isUnaveraged?: boolean;
 }
 
 export interface FigurePart {
@@ -116,7 +118,7 @@ function structuralFigures({ answer, safetyFactorBasis = YIELD_SAFETY_FACTOR_BAS
   const parts: FigurePart[] = [{
     title: "Figures",
     rows: [
-      { label: `${labels.stress}${everywhere}`, value: formatResultMetric(summary.maxStress, summary.maxStressUnits), isInCases: !everywhere },
+      { label: `${labels.stress}${everywhere}`, value: formatResultMetric(summary.maxStress, summary.maxStressUnits), isInCases: !everywhere, isUnaveraged: true },
       { label: labels.displacement, value: formatResultMetric(summary.maxDisplacement, summary.maxDisplacementUnits), goal: "maxDisplacementMm", isInCases: true },
       ...(transient ? [{ label: "Time of the peak displacement", value: formatResultMetric(transient.peakDisplacementTimeSeconds, "s"), goal: "maxDisplacementMm" as const }] : []),
       ...(frequencyResponse ? [{ label: "Frequency of the peak displacement", value: formatResultMetric(frequencyResponse.peakFrequencyHz, "Hz"), isInTable: true }] : []),

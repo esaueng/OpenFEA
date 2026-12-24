@@ -1,10 +1,10 @@
-/* The notice over the lower edge of the view: above the tools, beside the view cube. */
+/* The notice over the lower edge of the view, beside the view cube. */
 
 .workspace-notice {
   --notice-tone: var(--color-warning);
   position: absolute;
   left: var(--sp-3);
-  bottom: calc(var(--sp-4) + var(--control-h-xl) + var(--sp-2));
+  bottom: var(--sp-3);
   z-index: var(--z-viewer-overlay);
   /* The cube and its letters take 192px at the right edge. */
   max-width: calc(100% - 192px - 2 * var(--sp-3));
@@ -50,22 +50,22 @@
   font-weight: var(--fw-medium);
 }
 
-/* The names of the faces have the line above the tools. */
+/* The names of the faces have the lowest line. */
 .workspace-notice:has(~ .viewer-shell > .face-strip) {
-  bottom: calc(var(--sp-4) + 2 * var(--control-h-xl) + var(--sp-2));
+  bottom: calc(2 * var(--sp-3) + var(--control-h-xl));
 }
 
 .workspace-notice ~ .viewer-shell > .viewer-orbit-hint {
   display: none;
 }
 
-/* A small view, or one with the section card, has no room over the part, so the notice stands under it. */
-.viewer-column:has(> .workspace-notice ~ .viewer-shell.compact, > .workspace-notice ~ .viewer-shell > .viewer-section-card) {
+/* A small view, or one with the scale down to its lower edge, has no room over the part, so the notice stands under it. */
+.viewer-column:has(> .workspace-notice ~ .viewer-shell:is(.compact, .low)) {
   display: flex;
   flex-direction: column-reverse;
 }
 
-.workspace-notice:has(~ .viewer-shell.compact, ~ .viewer-shell > .viewer-section-card) {
+.workspace-notice:has(~ .viewer-shell:is(.compact, .low)) {
   position: static;
   max-width: none;
   border-width: 1px 0;
@@ -74,27 +74,4 @@
 
 .workspace-notice ~ .viewer-shell {
   flex: 1;
-}
-
-/* On a phone the panel makes room for it: the part would not fit above the tools any more. */
-@media (max-width: 640px) and (min-height: 560px) {
-  .workspace:has(.workspace-notice) {
-    grid-template-rows: auto auto minmax(0, 1fr);
-  }
-
-  .workspace-notice ~ .viewer-shell {
-    flex: none;
-    height: var(--phone-view-h);
-  }
-
-  .result-bar + .viewer-column > .workspace-notice ~ .viewer-shell {
-    height: calc(var(--phone-view-h) - var(--control-h-touch) - 1px);
-  }
-}
-
-@media (max-width: 640px), (pointer: coarse) {
-  .workspace-notice > button {
-    min-width: var(--control-h-touch);
-    min-height: var(--control-h-touch);
-  }
 }

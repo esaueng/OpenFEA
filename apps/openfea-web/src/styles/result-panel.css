@@ -115,12 +115,6 @@
   color: var(--color-warning);
 }
 
-@media (max-width: 640px), (pointer: coarse) {
-  .before-run li > button {
-    min-height: var(--control-h-touch);
-  }
-}
-
 /* ---- Goal against found ---- */
 
 .goal-findings table {
@@ -334,10 +328,4 @@
 
 .result-folds > .collapsible-section :is(.collapsible-summary, .collapsible-body) {
   padding-right: 0;
-}
-
-@media (max-width: 640px), (pointer: coarse) {
-  .result-part :is(.text-button, summary) {
-    min-height: var(--control-h-touch);
-  }
 }

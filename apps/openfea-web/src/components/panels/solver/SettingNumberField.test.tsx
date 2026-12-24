@@ -32,6 +32,14 @@ describe("a solver number", () => {
     expect(onCommit.mock.calls).toEqual([[0.002], [0.003]]);
   });
 
+  test("brings up digits alone on a phone only where no unit can be typed", () => {
+    expect(field().input.getAttribute("inputmode")).toBeNull();
+    cleanup();
+    expect(field({ unit: undefined }).input.getAttribute("inputmode")).toBe("decimal");
+    cleanup();
+    expect(field({ unit: undefined, integer: true }).input.getAttribute("inputmode")).toBe("numeric");
+  });
+
   test("is stored before Ctrl+S saves the project", () => {
     const { input, onCommit } = field();
     type(input, "0.002");

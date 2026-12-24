@@ -1,7 +1,8 @@
 import { addAfterEffect, invalidate, useThree } from "@react-three/fiber";
 import { type FormEvent, type MouseEvent, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { DisplayFace } from "@openfea/schema";
-import { MoreHorizontal } from "lucide-react";
+import { createPortal } from "react-dom";
+import { MoreHorizontal, X } from "lucide-react";
 import * as THREE from "three";
 import { faceCardContent, type FaceAction, runFaceAction } from "../../state/faceActions";
 import { useWorkspace, useWorkspaceState } from "../../state/workspace";
@@ -24,6 +25,7 @@ interface FaceCardProps {
   nameOf: (face: DisplayFace) => FaceName;
   /** Opened with the keyboard, which goes on in it. */
   takesFocus: boolean;
+  /** On a phone it lies over the sheet, where it covers neither the part nor the face. */
   isPhone: boolean;
   /** Gives the keyboard back to the view. */
   onLeave: () => void;
@@ -81,13 +83,14 @@ export function FaceCard({ place, element, nameOf, takesFocus, isPhone, onLeave,
   ];
   const buttonFor = (action: FaceAction) => <ActionButton key={action.id} action={action} main={action.id === main?.id} hint={keys} onRun={() => runFaceAction(workspace, action)} />;
 
-  return (
+  const card = (
     <div ref={element} className="face-card" role="group" aria-label={`Actions for ${faceNameText(title)}`} onMouseDown={keepFocus}>
       <div className="face-card-actions">
         <p title={faces.map((face) => nameOf(face).label).join(", ")}>
           <strong className={named || faces.length === 1 ? undefined : "face-count"}>{title.name}</strong>
           {title.size ? <span>{title.size}</span> : null}
         </p>
+        {isPhone ? <button type="button" className="face-card-close" aria-label="Close the actions" onClick={selection.closeCard}><X size={16} aria-hidden="true" /></button> : null}
         <div className="face-card-buttons">
           {actions.map(buttonFor)}
           <MenuButton label="More for this face" title="More" items={() => menu}><MoreHorizontal size={16} aria-hidden="true" /></MenuButton>
@@ -118,6 +121,7 @@ export function FaceCard({ place, element, nameOf, takesFocus, isPhone, onLeave,
       ) : null}
     </div>
   );
+  return isPhone ? createPortal(card, document.querySelector(".phone-over")!) : card;
 }
 
 /** A press beside the controls of the card leaves the keyboard where it is. */
@@ -163,7 +167,7 @@ export function FaceButton({ face, picked, sized = true, nameOf, onPoint, onPick
 }
 
 /** Keeps the card beside its place on the part, after each frame. */
-export function FaceCardAnchor({ at, element, compact, isPhone }: { at: readonly [number, number, number]; element: RefObject<HTMLDivElement | null>; compact: boolean; isPhone: boolean }) {
+export function FaceCardAnchor({ at, element, compact }: { at: readonly [number, number, number]; element: RefObject<HTMLDivElement | null>; compact: boolean }) {
   const anchor = useRef<THREE.Group>(null);
   const { camera, gl } = useThree();
   // Ends together with the anchor: a frame can be drawn before other effects do.
@@ -176,7 +180,7 @@ export function FaceCardAnchor({ at, element, compact, isPhone }: { at: readonly
       if (!card) return;
       const canvas = gl.domElement.getBoundingClientRect();
       const { x, y } = anchor.current!.getWorldPosition(point).project(camera);
-      const obstacles = [...obstaclesIn(shell, canvas, card), ...(isPhone ? [] : [viewCubeBox(canvas, compact)])];
+      const obstacles = [...obstaclesIn(shell, canvas, card), viewCubeBox(canvas, compact)];
       const next = placeCard({ x: (x + 1) / 2 * canvas.width, y: (1 - y) / 2 * canvas.height }, { width: card.offsetWidth, height: card.offsetHeight }, { width: canvas.width, height: canvas.height, obstacles }, spot);
       spot = next.spot;
       const origin = shell.getBoundingClientRect();
@@ -184,6 +188,6 @@ export function FaceCardAnchor({ at, element, compact, isPhone }: { at: readonly
       card.classList.add("placed");
     };
     return addAfterEffect(place);
-  }, [camera, compact, element, gl, isPhone]);
+  }, [camera, compact, element, gl]);
   return <group ref={anchor} position={at} />;
 }

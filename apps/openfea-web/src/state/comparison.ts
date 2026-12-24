@@ -11,7 +11,7 @@ import { REPORT_CAPTURE_BUSY_TITLE } from "./resultView";
 import { errorMessage, say, type WorkspaceRuntime } from "./runtime";
 import { watch } from "./store";
 import type { Workspace } from "./workspace";
-import { patchSlice, sessionOf, studyOf, withMessage, withoutComparison, type SheetTab, type WorkspaceState } from "./workspaceState";
+import { patchSlice, sessionOf, studyOf, withMessage, withNews, withoutComparison, type SheetTab, type WorkspaceState } from "./workspaceState";
 
 export type ComparedSideId = "left" | "right";
 
@@ -111,7 +111,7 @@ export function createComparisonActions(runtime: WorkspaceRuntime) {
       wanted = null;
       const now = store.getState();
       if (now.navigation !== asked.navigation || now.document.activeStudyId !== asked.document.activeStudyId || now.run.active !== asked.run.active) return now.messages.status === READING ? say(runtime, "Nothing is compared.") : undefined;
-      if ("impossible" in read) return store.update((state) => withMessage(withoutComparison(state), read.impossible));
+      if ("impossible" in read) return store.update((state) => withNews(withoutComparison(state), read.impossible));
       if (now.comparison) return store.update((state) => ({ ...withNames(state, read.shown), comparison: { ...state.comparison!, ...read } }));
       edits.leave(() => store.update((state) => enter(state, read)), IN_SHEET);
       focusIfLost(".answer-strip.comparing button");
@@ -121,6 +121,7 @@ export function createComparisonActions(runtime: WorkspaceRuntime) {
       say(runtime, errorMessage(error, "The two could not be compared."));
     } finally {
       window.clearTimeout(slow);
+      store.update((state) => (state.messages.news?.message === READING ? patchSlice(state, "messages", { news: null }) : state));
     }
   }
 
@@ -209,10 +210,12 @@ function enter(state: WorkspaceState, read: ComparedPair & { shown: ShownCompari
   };
 }
 
-/** A control that was pressed can go with what it changed. */
+/** A control that was pressed can go with what it changed. The page may by then have put the focus on the one that took its place. */
 function focusIfLost(selector: string): void {
+  const pressed = document.activeElement;
   requestAnimationFrame(() => {
-    if (document.activeElement === document.body || document.activeElement === document.getElementById("workspace-main")) document.querySelector<HTMLElement>(selector)?.focus();
+    const isLost = !pressed?.isConnected || [document.body, document.getElementById("workspace-main")].includes(document.activeElement as HTMLElement);
+    if (isLost) document.querySelector<HTMLElement>(selector)?.focus();
   });
 }
 

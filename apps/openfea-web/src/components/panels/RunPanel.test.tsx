@@ -63,7 +63,6 @@ function renderRun(study: Study, displayModel: DisplayModel, overrides: Partial<
       study={study}
       selectedFace={null}
       meshShown={false}
-      showDimensions={false}
       resultSummary={resultSummary}
       runProgress={0}
       sampleModel="bracket"
@@ -82,7 +81,6 @@ function renderRun(study: Study, displayModel: DisplayModel, overrides: Partial<
       onPickNamedSelection={vi.fn()}
       onRenameNamedSelection={vi.fn(() => null)}
       onDeleteNamedSelection={vi.fn()}
-      onFitView={vi.fn()}
       onRotateModel={vi.fn()}
       onResetModelOrientation={vi.fn()}
       onLoadSample={vi.fn()}
@@ -90,7 +88,6 @@ function renderRun(study: Study, displayModel: DisplayModel, overrides: Partial<
       onSampleModelChange={vi.fn()}
       onSampleAnalysisTypeChange={vi.fn()}
       onShowMesh={vi.fn()}
-      onToggleDimensions={vi.fn()}
       onAssignMaterial={vi.fn()}
       onGenerateMesh={vi.fn()}
       onCancelMesh={vi.fn()}

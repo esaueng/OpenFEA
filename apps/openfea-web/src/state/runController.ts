@@ -18,9 +18,9 @@ import { ALL_FIELDS, OUTSIDE_SHEET } from "./openEdits";
 import { amendProject, replaceStudy, studyById } from "./projectDocument";
 import { firstModeIndex, isUnstoredRun, resultsCameWithFile, resultSessionReducer, type ResultData } from "./resultSession";
 import { meshInputsSignature, runInputsSignature } from "./runInputs";
-import { errorMessage, say, type WorkspaceRuntime } from "./runtime";
+import { errorMessage, log, say, type WorkspaceRuntime } from "./runtime";
 import type { WorkspaceServices } from "./services";
-import { IDLE_RUN, patchSlice, reasonAfterMeshing, sessionOf, studyOf, withMessage, type WorkspaceState } from "./workspaceState";
+import { IDLE_RUN, patchSlice, reasonAfterMeshing, sessionOf, studyOf, withMessage, withNews, type WorkspaceState } from "./workspaceState";
 
 export type RunController = ReturnType<typeof createRunController>;
 
@@ -97,7 +97,7 @@ export function createRunController(runtime: WorkspaceRuntime, services: RunServ
     let runId: string;
     try {
       const response = await services.runSimulation(study.id, study, displayModel, {
-        onRunStatus: (message) => say(runtime, message),
+        onRunStatus: (message) => log(runtime, message),
         resultRenderBounds: state.viewer.renderBounds,
         customMaterials: project.customMaterials,
         projectStudies: project.studies,
@@ -207,12 +207,12 @@ export function createRunController(runtime: WorkspaceRuntime, services: RunServ
       detach();
       store.update((state) => ({ ...state, run: { ...IDLE_RUN, stoppedStudyId: active.studyId }, playback: { ...state.playback, playing: false } }));
       if (!active.runId) {
-        say(runtime, "Simulation stopped.");
+        log(runtime, "Simulation stopped.");
         return;
       }
       try {
         const response = await services.cancelRun(active.runId);
-        say(runtime, response.message);
+        log(runtime, response.message);
       } catch (error) {
         say(runtime, errorMessage(error, "Simulation stopped."));
       }
@@ -273,7 +273,7 @@ function completeRun(state: WorkspaceState, { runId, inputs, bundle, elapsedMs, 
   const { project, displayModel, activeStudyId } = state.document;
   const study = studyById(project, inputs.study.id);
   if (!project || !study || study.type !== inputs.study.type) {
-    return withMessage({ ...state, run: IDLE_RUN }, "Completed results were ignored because the study was deleted during the run.");
+    return withNews({ ...state, run: IDLE_RUN }, "Completed results were ignored because the study was deleted during the run.");
   }
   const results = resultSessionReducer(state.results, {
     type: "completed",
@@ -287,7 +287,7 @@ function completeRun(state: WorkspaceState, { runId, inputs, bundle, elapsedMs, 
   const record = createRunRecord({ runId, project: inputs.project, study: inputs.study, displayModel: inputs.displayModel, bundle });
   const document = record ? { ...state.document, project: withRunRecord(withCopyKey(project, study.id, state.results[study.id]), record) } : state.document;
   const finished = withPlainView({ ...state, document, results, run: IDLE_RUN }, null, study.id);
-  if (study.id !== activeStudyId) return withMessage(finished, `Results for ${study.name} are ready.`);
+  if (study.id !== activeStudyId) return withNews(finished, `Results for ${study.name} are ready.`);
   const data = results[study.id]?.data ?? null;
   const shownId = data && (variantLookedAt(state, study, data) ?? select.cases(finished).find(({ worst }) => worst)?.id);
   const shownVariant = data && shownId !== data.activeVariantId ? data.variants.find(({ id }) => id === shownId) : undefined;

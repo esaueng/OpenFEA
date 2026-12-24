@@ -1,6 +1,7 @@
 import { createContext, useContext } from "react";
 import { readAutosavedThemeMode } from "../autosaveStorage";
 import { readCloudBackupPreference, restoreEncryptedCloudBackup } from "../cloudBackup";
+import { matchesMedia, ONE_COLUMN_QUERY, PHONE_QUERY } from "../hooks/useMediaQuery";
 import { createProjectShelf, type ProjectShelf } from "../lib/projectShelf";
 import type { ThemeMode } from "../workspaceViewTypes";
 import { loadAnswerRule } from "./answerRule";
@@ -100,6 +101,15 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
     edits.leave(() => store.update((state) => patchSlice(state, "sheet", { tab, isChosen: true })), IN_SHEET);
   }
 
+  /** On a phone the outline and the tables are in the place of the panel, and make way for it. Returns whether one did. */
+  function showDetails(): boolean {
+    const { popover, sheet } = store.getState();
+    if (!matchesMedia(ONE_COLUMN_QUERY) || (popover !== "outline" && !sheet.tab)) return false;
+    if (popover === "outline") store.update((state) => ({ ...state, popover: null }));
+    openSheet(null);
+    return true;
+  }
+
   return {
     store,
     select,
@@ -146,6 +156,14 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
     /** Opens a table under the part, or closes the sheet. */
     openSheet,
 
+    showDetails,
+
+    toggleSection(): void {
+      store.update((state) => patchSlice(state, "viewer", { sectionPlane: { ...state.viewer.sectionPlane, enabled: !state.viewer.sectionPlane.enabled } }));
+      // A phone has its controls in the panel.
+      if (store.getState().viewer.sectionPlane.enabled && matchesMedia(PHONE_QUERY)) showDetails();
+    },
+
     resizeSheet(height: number): void {
       store.update((state) => patchSlice(state, "sheet", { height, isChosen: true }));
     },
@@ -189,7 +207,7 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
           escape() {
             if (store.getState().comparison) comparison.close();
             else if (comparison.cancel()) return;
-            else if (!selection.escape()) openSheet(null);
+            else if (!showDetails() && !selection.escape()) openSheet(null);
           }
         })
       ];

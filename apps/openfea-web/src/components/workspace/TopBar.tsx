@@ -1,19 +1,15 @@
-import { useMemo } from "react";
 import { ArrowLeft, PanelLeft, RotateCcw, Search } from "lucide-react";
 import type { Project } from "@openfea/schema";
-import { useMediaQuery } from "../../hooks/useMediaQuery";
+import { ONE_COLUMN_QUERY, useMediaQuery } from "../../hooks/useMediaQuery";
 import { useWorkspace, useWorkspaceState } from "../../state/workspace";
 import { OpenFeaLogoMark } from "../OpenFeaLogoMark";
 import { ProjectMenu } from "../ProjectMenu";
-import { currentPlace } from "./OutlinePane";
 import "../../styles/top-bar.css";
-
-/** Below this width the outline opens over the viewer instead of beside it. Matches top-bar.css. */
-export const OUTLINE_DRAWER_QUERY = "(max-width: 1180px)";
 
 export function TopBar({ project, hasStudy }: { project: Project; hasStudy: boolean }) {
   const workspace = useWorkspace();
   const { documents, projects, library, persistence, select, openPopover, togglePopover } = workspace;
+  const inPhoneFrame = useMediaQuery(ONE_COLUMN_QUERY);
   const popover = useWorkspaceState((state) => state.popover);
   const storage = useWorkspaceState((state) => state.storage);
   const themeMode = useWorkspaceState((state) => state.preferences.themeMode);
@@ -23,7 +19,7 @@ export function TopBar({ project, hasStudy }: { project: Project; hasStudy: bool
   const redoLabel = useWorkspaceState((state) => state.document.redo.at(-1)?.label);
   return (
     <header className="topbar">
-      {hasStudy ? <OutlineButton /> : null}
+      {hasStudy && !inPhoneFrame ? <OutlineButton /> : null}
       <button className="brand-button" type="button" onClick={projects.showStart} title="Back to start page" aria-label="Back to start page">
         <ArrowLeft className="brand-back" size={18} aria-hidden="true" />
         <OpenFeaLogoMark /><span>OpenFEA <small>Beta</small></span>
@@ -71,24 +67,12 @@ export function TopBar({ project, hasStudy }: { project: Project; hasStudy: bool
   );
 }
 
-/** Shows and hides the outline. Where it does not fit beside the viewer, the button also says what is open. */
 function OutlineButton() {
-  const workspace = useWorkspace();
-  const drawer = useMediaQuery(OUTLINE_DRAWER_QUERY);
-  const open = useWorkspaceState((state) => (drawer ? state.popover === "outline" : state.preferences.outlineDocked));
-  const place = useWorkspaceState(useMemo(() => currentPlace(workspace), [workspace]));
+  const { toggleOutline } = useWorkspace();
+  const open = useWorkspaceState((state) => state.preferences.outlineDocked);
   return (
-    <button
-      className="outline-button"
-      type="button"
-      aria-label={drawer ? `Project outline: ${place}` : "Project outline"}
-      aria-expanded={open}
-      aria-controls="workspace-outline"
-      title={drawer ? place : open ? "Hide the outline" : "Show the outline"}
-      onClick={() => (drawer ? workspace.togglePopover("outline") : workspace.toggleOutline())}
-    >
+    <button className="outline-button" type="button" aria-label="Project outline" aria-expanded={open} aria-controls="workspace-outline" title={open ? "Hide the outline" : "Show the outline"} onClick={toggleOutline}>
       <PanelLeft size={18} aria-hidden="true" />
-      {drawer ? <span>{place}</span> : null}
     </button>
   );
 }

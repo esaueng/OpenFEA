@@ -3,9 +3,9 @@ import type { ConvergenceProbe } from "../meshConvergence";
 import { meshGaps, missingText } from "./gaps";
 import { amendProject, replaceStudy, studyById } from "./projectDocument";
 import { meshInputsSignature, runInputsSignature } from "./runInputs";
-import { isAbortError, say, type WorkspaceRuntime } from "./runtime";
+import { isAbortError, log, say, type WorkspaceRuntime } from "./runtime";
 import type { WorkspaceServices } from "./services";
-import { isSolverRunning, patchSlice, reasonAfterMeshing, studyOf, withMessage } from "./workspaceState";
+import { isSolverRunning, patchSlice, reasonAfterMeshing, studyOf, withMessage, withNews } from "./workspaceState";
 
 export type MeshController = ReturnType<typeof createMeshController>;
 
@@ -47,7 +47,7 @@ export function createMeshController(runtime: WorkspaceRuntime, services: MeshSe
           study.meshSettings.preset,
           study,
           displayModel ?? undefined,
-          (message) => say(runtime, message),
+          (message) => log(runtime, message),
           (progress) => store.update((current) => (current.mesh.active ? patchSlice(current, "mesh", { active: { studyId: study.id, progress } }) : current))
         );
         let used = false;
@@ -105,7 +105,7 @@ export function createMeshController(runtime: WorkspaceRuntime, services: MeshSe
           const latest = studyById(current.document.project, study.id);
           const solved = runInputsSignature(project, study, displayModel);
           if (!current.document.project || !latest || runInputsSignature(current.document.project, latest, current.document.displayModel) !== solved) {
-            return withMessage(current, "The check with finer meshes is not stored, because the study changed while it ran.");
+            return withNews(current, "The check with finer meshes is not stored, because the study changed while it ran.");
           }
           const document = amendProject(current.document, "Mesh convergence recorded.", (latestProject) => ({
             ...latestProject,

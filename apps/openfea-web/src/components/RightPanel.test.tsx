@@ -118,7 +118,6 @@ function renderPanel(activeStep: StepId, overrides: Partial<Parameters<typeof Ri
       study={study}
       selectedFace={null}
       meshShown={false}
-      showDimensions={false}
       resultSummary={resultSummary}
       runProgress={0}
       sampleModel="bracket"
@@ -137,7 +136,6 @@ function renderPanel(activeStep: StepId, overrides: Partial<Parameters<typeof Ri
       onPickNamedSelection={vi.fn()}
       onRenameNamedSelection={vi.fn(() => null)}
       onDeleteNamedSelection={vi.fn()}
-      onFitView={vi.fn()}
       onRotateModel={vi.fn()}
       onResetModelOrientation={vi.fn()}
       onLoadSample={vi.fn()}
@@ -145,7 +143,6 @@ function renderPanel(activeStep: StepId, overrides: Partial<Parameters<typeof Ri
       onSampleModelChange={vi.fn()}
       onSampleAnalysisTypeChange={vi.fn()}
       onShowMesh={vi.fn()}
-      onToggleDimensions={vi.fn()}
       onAssignMaterial={vi.fn()}
       onGenerateMesh={vi.fn()}
       onCancelMesh={vi.fn()}
@@ -269,11 +266,8 @@ describe("RightPanel result probes", () => {
 });
 
 describe("RightPanel view tools", () => {
-  test("leaves fit, section, mesh and dimensions to the viewer toolbar (plan 035)", () => {
-    const html = renderPanel("model", {
-      sectionPlane: { enabled: true, axis: "y", offset: 0.37, flipped: false },
-      onSectionPlaneChange: vi.fn()
-    });
+  test("leaves fit, section, mesh and dimensions to the bar over the part", () => {
+    const html = renderPanel("model", {});
     expect(html).not.toContain("view-tool-grid");
     expect(html).not.toContain("Open section");
     expect(html).not.toContain("Section plane axis");
@@ -287,7 +281,7 @@ describe("RightPanel view tools", () => {
     expect(rotatedHtml).not.toContain('title="Reset model orientation" disabled=""');
     // The size always reads in the panel, whatever the viewer shows.
     const measured = { ...displayModel, dimensions: { x: 120, y: 34, z: 88, units: "mm" } };
-    expect(renderPanel("model", { displayModel: measured, showDimensions: false })).toContain("120 × 34 × 88 mm");
+    expect(renderPanel("model", { displayModel: measured })).toContain("120 × 34 × 88 mm");
   });
 });
 
@@ -1347,6 +1341,20 @@ describe("RightPanel payload mass controls", () => {
     expect(markup).toContain("Result source");
     // The main button of the window is in the answer strip.
     expect(markup).not.toMatch(/class="[^"]*\bprimary\b/);
+  });
+
+  test("says on how many nodes and elements it was solved, planned counts marked as estimates", () => {
+    const details = (counts: Partial<Parameters<typeof renderPanel>[1]>) => renderPanel("results", { resultSummary: solvedSummary({ corner: 150, rest: 60 }), ...counts }).split("Run details")[1]!.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+    expect(details({ solverMeshSummary: { nodes: 5132, elements: 18345, warnings: [], source: "core_solver" } })).toContain("Nodes 5,132 Elements 18,345 Solver");
+    expect(details({ solverMeshSummary: { nodes: 182400, elements: 119808, warnings: [], analysisSampleCount: 45000, quality: "ultra" } })).toContain("Nodes 182,400 (est.) Elements 119,808 (est.)");
+    expect(details({})).not.toMatch(/ (Nodes|Elements) /);
+  });
+
+  test("says why the colors can end below the peak, where they are averages", () => {
+    const field = { id: "s", runId: "run", type: "stress" as const, location: "node" as const, values: [1, 2], min: 1, max: 2, units: "MPa" };
+    const panel = (surfaceMeshRef?: string) => renderPanel("results", { resultSummary: solvedSummary({ corner: 150, rest: 60 }), resultFields: [{ ...field, surfaceMeshRef }] });
+    expect(panel("surface")).toContain("highest stress in one element, not averaged");
+    expect(panel()).not.toContain("not averaged");
   });
 
   test("gives the footer of Results to its downloads", () => {

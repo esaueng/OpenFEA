@@ -1266,3 +1266,154 @@ describe("the top bar", () => {
     expect(await screen.findByRole("button", { name: "Project: First" })).toBeTruthy();
   });
 });
+
+describe("on a phone", () => {
+  const setWindow = (width: number, height: number) => act(async () => (window as unknown as { happyDOM: { setViewport: (size: { width: number; height: number }) => void } }).happyDOM.setViewport({ width, height }));
+  beforeEach(() => {
+    // The test page wants all queries of a list to match, not one of them.
+    const { matchMedia } = window;
+    vi.spyOn(window, "matchMedia").mockImplementation((query) => matchMedia.call(window, query.split(",")[0]!));
+    return setWindow(390, 844);
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  const place = () => ["Outline", "Details", "Tables"].filter((name) => screen.getByRole("button", { name }).getAttribute("aria-pressed") === "true").join();
+  const escapeHere = () => fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+  const isIn = (selector: string) => document.activeElement!.closest(selector) !== null;
+  const table = () => screen.queryByRole("region", { name: "Loads and cases" });
+  const startMainRun = async () => {
+    fireEvent.click(within(screen.getByRole("contentinfo")).getByRole("button", { name: /^Run (simulation|again)$/ }));
+    await waitFor(() => expect(solver.isListening()).toBe(true));
+  };
+  const finishMainRun = async (maxStress: number) => {
+    const runId = `run-local-${solver.calls.length}`;
+    await saveLocalRunResults(runId, computedResults(runId, maxStress));
+    await act(async () => { await solver.emit({ type: "complete", message: "Simulation complete.", elapsedMs: 900 }); });
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Stop" })).toBeNull());
+  };
+
+  test("a row of the outline leads to its form, with the keyboard in the panel", async () => {
+    await openSample();
+    click("Outline");
+    expect(place()).toBe("Outline");
+    goTo("L1");
+    expect(place()).toBe("Details");
+    expect(field("Force").value).toBe("1000");
+    await waitFor(() => expect(isIn(".side-panel h2")).toBe(true));
+  });
+
+  test("Escape leaves the outline, from a row and from the button that opened it", async () => {
+    await openSample();
+    click("Outline");
+    item("L1").focus();
+    escapeHere();
+    expect(place()).toBe("Details");
+    await waitFor(() => expect(isIn(".side-panel h2")).toBe(true));
+    click("Outline");
+    screen.getByRole("button", { name: "Outline" }).focus();
+    escapeHere();
+    expect(place()).toBe("Details");
+  });
+
+  test("a new study that is given up leads back to the outline", async () => {
+    await openSample();
+    click("Outline");
+    click("New study");
+    fireEvent.keyDown(screen.getByRole("dialog", { name: "New study" }), { key: "Escape" });
+    expect(place()).toBe("Outline");
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "New study" })));
+  });
+
+  test("Escape in a table closes the table, not the form under it", async () => {
+    await openSample();
+    click("Outline");
+    goTo("L1");
+    click("Tables");
+    table()!.focus();
+    escapeHere();
+    expect(table()).toBeNull();
+    expect(place()).toBe("Details");
+    expect(field("Force")).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Tables" }));
+  });
+
+  test("a press on a label opens its form over a table, and a load without its size gets the cursor", async () => {
+    await openSample();
+    click("Tables");
+    act(() => viewerProps().onOpenEntry("load", "load-force"));
+    expect(table()).toBeNull();
+    expect(field("Force")).toBeTruthy();
+    // The same label again: nothing opens, but the table has to make way.
+    click("Tables");
+    act(() => viewerProps().onOpenEntry("load", "load-force"));
+    expect(place()).toBe("Details");
+  });
+
+  test("a load put on a face while a table is open is asked for its size, with the cursor there", async () => {
+    await openSample();
+    click("Outline");
+    goTo("Loads");
+    await waitFor(() => expect(isIn(".side-panel h2")).toBe(true));
+    click("Tables");
+    act(() => viewerProps().onSelectFace(face("face-web-front")));
+    fireEvent.keyDown(document.body, { key: "f" });
+    expect(place()).toBe("Details");
+    expect(field("Force").value).toBe("");
+    await waitFor(() => expect(document.activeElement).toBe(field("Force")));
+  });
+
+  test("Close ends a comparison, and the keyboard goes back to where it was asked for", async () => {
+    await openSample();
+    for (const stress of [3, 6]) {
+      await startMainRun();
+      await finishMainRun(stress);
+      click("Outline");
+      goTo("L1");
+      type(field("Force"), `${stress}00`);
+      fireEvent.blur(field("Force"));
+    }
+    fireEvent.keyDown(document.body, { key: "c" });
+    const close = await screen.findByRole("button", { name: "Close" });
+    // The words over the part, and the table under it.
+    expect(screen.getAllByRole("region", { name: "Comparison" })).toHaveLength(2);
+    close.focus();
+    // Something changed just before, so the page already looks after the focus in the next frame.
+    await new Promise((resolve) => {
+      new MutationObserver(resolve).observe(close, { childList: true });
+      close.appendChild(document.createElement("i"));
+    });
+    fireEvent.click(close);
+    expect(screen.queryByRole("region", { name: "Comparison" })).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Compare/ })));
+  });
+
+  test("a wide window takes over what is open, and gives it back", async () => {
+    await setWindow(1440, 900);
+    await openSample();
+    await setWindow(390, 844);
+    click("Outline");
+    await setWindow(1440, 900);
+    expect(screen.queryByRole("button", { name: "Tables" })).toBeNull();
+    expect(screen.getByRole("tree", { name: "Project outline" })).toBeTruthy();
+    goTo("L1");
+    await setWindow(390, 844);
+    expect(place()).toBe("Details");
+    expect(field("Force")).toBeTruthy();
+    click("Tables");
+    await setWindow(1440, 900);
+    expect(table()).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Loads and cases/ }).getAttribute("aria-expanded")).toBe("true");
+    expect(field("Force")).toBeTruthy();
+  });
+
+  test("has the status in the bar, and what is refused also over the sheet", async () => {
+    await openSample();
+    click("Outline");
+    goTo("L1");
+    type(field("Force"), "2 mm");
+    click("Outline");
+    goTo("Material");
+    expect(within(screen.getByRole("contentinfo")).getByRole("status").textContent).toMatch(/not taken/);
+    expect(document.querySelector(".phone-news")!.textContent).toMatch(/not taken/);
+  });
+});

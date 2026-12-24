@@ -267,7 +267,7 @@ function resultCommands(workspace: Workspace, state: WorkspaceState): WorkspaceC
   ];
 }
 
-function viewCommands({ select, viewer }: Workspace, state: WorkspaceState): WorkspaceCommand[] {
+function viewCommands({ select, viewer, toggleSection }: Workspace, state: WorkspaceState): WorkspaceCommand[] {
   const { projectionMode, sectionPlane } = state.viewer;
   const meshShown = select.viewMode(state) === "mesh";
   return [
@@ -275,7 +275,7 @@ function viewCommands({ select, viewer }: Workspace, state: WorkspaceState): Wor
     ...(["x", "y", "z"] as const).map((axis): WorkspaceCommand => ({ id: `view:${axis}`, label: `Look along ${axis.toUpperCase()}`, group: "View", keywords: "front side top camera", run: () => viewer.viewAlong(axis) })),
     { id: "projection", label: projectionMode === "perspective" ? "Use parallel projection" : "Use perspective", group: "View", keywords: "orthographic camera", run: () => viewer.setViewer({ projectionMode: projectionMode === "perspective" ? "orthographic" : "perspective" }) },
     // Both parts of a comparison are whole and in colour.
-    ...(state.comparison ? [] : [{ id: "section", label: sectionPlane.enabled ? "Remove the section cut" : "Cut the part open", group: "View", keywords: "section plane inside clip", run: () => viewer.setViewer({ sectionPlane: { ...sectionPlane, enabled: !sectionPlane.enabled } }) },
+    ...(state.comparison ? [] : [{ id: "section", label: sectionPlane.enabled ? "Remove the section cut" : "Cut the part open", group: "View", keywords: "section plane inside clip", run: toggleSection },
     { id: "mesh-view", label: meshShown ? "Hide the mesh" : "Show the mesh", group: "View", keywords: "elements wireframe", run: () => viewer.setPlainView(meshShown ? null : "mesh") },
     { id: "dimensions", label: dimensionsShown(state) ? "Hide dimensions" : "Show dimensions", group: "View", keywords: "size measure", run: viewer.toggleDimensions }] satisfies WorkspaceCommand[])
   ];

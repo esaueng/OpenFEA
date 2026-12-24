@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState, type FocusEvent } from "react";
+import { Fragment, useEffect, useRef, useState, type FocusEvent, type ReactNode } from "react";
 import type { RightPanelProps } from "./panels/RightPanelProps";
 import { ModelPanel } from "./panels/ModelPanel";
 import { MaterialPanel } from "./panels/MaterialPanel";
@@ -14,12 +14,14 @@ export type { RightPanelProps, SolverSettingsPatch } from "./panels/RightPanelPr
 export { dynamicSettingConstraintMessage, editableNumberCommitValue } from "./panels/RunPanel";
 export { rangeProgressPercent } from "./panels/results/ResultPanelParts";
 
-export function RightPanel(props: RightPanelProps) {
+/** `children` stand above the panel, whichever it is. */
+export function RightPanel({ children, ...props }: RightPanelProps & { children?: ReactNode }) {
   const [footerSlot, setFooterSlot] = useState<HTMLDivElement | null>(null);
   const keyboardPlace = useKeyboardPlace(props.openEntry?.id);
   return (
     <OpenEditsContext value={props.openEdits ?? null}>
       <aside className="side-panel" {...keyboardPlace}>
+        {children}
         {props.activeStep === "model" && <ModelPanel {...props} />}
         {/* A form ends with its study: what is typed in it is about no other one. */}
         <Fragment key={props.study.id}>

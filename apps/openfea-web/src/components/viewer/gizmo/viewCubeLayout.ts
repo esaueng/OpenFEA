@@ -5,13 +5,18 @@ import { SCENE_COLORS } from "../sceneColors";
 import { type GizmoViewTarget, type ViewCubeCornerDirection, type ViewCubeFaceLabel } from "../camera/cameraPoses";
 
 export const VIEWER_GIZMO_ALIGNMENT = "bottom-right";
-export const VIEWER_GIZMO_MARGIN: [number, number] = [112, 112];
+/** From the right edge, which app.css repeats for the button under the cube, and from the lower one. */
+export const VIEWER_GIZMO_MARGIN: [number, number] = [112, 124];
 export const VIEWER_GIZMO_SCALE = 40;
 /** Lower than this, as over an open table, the view is laid out as on a phone, with a cube of
  *  two-thirds the size. A phone itself has no room for one. */
 export const VIEWER_COMPACT_HEIGHT = 405;
+/** Below this width the scale beside the part would cover most of it. */
+export const VIEWER_COMPACT_WIDTH = 480;
+/** Below this height the scale, a notice and the cube do not fit over each other. */
+export const VIEWER_CUBE_HEIGHT = 240;
 export const VIEWER_GIZMO_COMPACT_SCALE = 26;
-export const VIEWER_GIZMO_COMPACT_MARGIN: [number, number] = [74, 112];
+export const VIEWER_GIZMO_COMPACT_MARGIN: [number, number] = [74, 96];
 /** The corner of the view the cube and its axis letters take at any turn. */
 export function viewCubeBox(view: { width: number; height: number }, compact: boolean): ScreenBox {
   const [right, bottom] = compact ? VIEWER_GIZMO_COMPACT_MARGIN : VIEWER_GIZMO_MARGIN;

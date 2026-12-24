@@ -12,20 +12,6 @@
   border-right: var(--border-thin);
 }
 
-.outline-drawer {
-  position: fixed;
-  z-index: var(--z-popover);
-  top: calc(var(--topbar-h) + var(--sp-2));
-  bottom: calc(var(--sheet-row-h) + var(--sp-2));
-  left: var(--sp-2);
-  width: min(320px, calc(100vw - 16px));
-  overflow: hidden;
-  background: var(--color-surface);
-  border: var(--border-thin);
-  border-radius: var(--radius-overlay);
-  box-shadow: var(--shadow-panel);
-}
-
 .outline {
   height: 100%;
   display: flex;
@@ -248,7 +234,7 @@
   background: var(--color-field);
   border: 1px solid var(--color-text);
   border-radius: var(--radius-sm);
-  font: inherit;
+  font-weight: inherit;
 }
 
 .rename-field .field-error {
@@ -406,7 +392,7 @@
 
 .popup-menu button {
   width: 100%;
-  min-height: 30px;
+  min-height: var(--control-h-md);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -416,6 +402,11 @@
   border-radius: var(--radius-sm);
   font-size: var(--fs-sm);
   text-align: left;
+}
+
+.popup-menu [role="separator"] {
+  margin: var(--sp-1) 0;
+  border-top: var(--border-thin);
 }
 
 .popup-menu button:hover,
@@ -480,14 +471,8 @@
 }
 
 @media (max-width: 640px), (pointer: coarse) {
-  .popup-menu button {
-    min-height: var(--control-h-touch);
-  }
-}
-
-@media (pointer: coarse) {
   .outline-row,
   .outline-row.level-3 {
-    min-height: var(--control-h-touch);
+    min-height: 44px;
   }
 }

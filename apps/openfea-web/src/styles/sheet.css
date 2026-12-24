@@ -8,7 +8,7 @@
   grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
   gap: var(--sp-4);
-  padding: 0 var(--sp-3) 0 var(--sp-2);
+  padding: 0 var(--sp-3) env(safe-area-inset-bottom) var(--sp-2);
   color: var(--color-text-muted);
   background: var(--color-surface);
   border-top: var(--border-thin);
@@ -37,7 +37,7 @@
   background: var(--color-surface-2);
 }
 
-.sheet-tabs button[aria-expanded="true"] {
+.sheet-tabs button:is([aria-expanded="true"], [aria-pressed="true"]) {
   color: var(--color-text);
   background: var(--color-selected);
   box-shadow: inset 0 2px 0 var(--color-text);
@@ -98,9 +98,10 @@
 /* The sheet is as high as it is set to while the part keeps enough to be looked at. Matches TableSheet.tsx. */
 @media (min-width: 981px) {
   .workspace:has(> .sheet) {
-    --rows-of-part-and-sheet: minmax(clamp(120px, 100vh - 400px, 300px), 1fr) minmax(180px, max-content);
+    --rows-of-part-and-sheet: minmax(clamp(120px, 100vh - 440px, 300px), 1fr) minmax(180px, max-content);
 
-    grid-template-rows: auto var(--rows-of-part-and-sheet);
+    /* The answer is never cut. */
+    grid-template-rows: max-content var(--rows-of-part-and-sheet);
   }
 
   .workspace.without-study:has(> .sheet) {
@@ -191,70 +192,13 @@
   background: var(--color-surface);
 }
 
+/* Positioned, or text that only a screen reader finds makes the page scroll. */
 .sheet-body {
+  /* The way out stands at the top right of what is in it. */
+  --close-room: 40px;
+
+  position: relative;
   min-width: 0;
   flex: 1;
   overflow: auto;
-}
-
-/* One column: the sheet takes the place of the panel. */
-@media (max-width: 980px) {
-  .workspace > .viewer-pane {
-    grid-area: 2 / 1;
-  }
-
-  .sheet {
-    grid-area: 3 / 1;
-    height: auto;
-    max-height: none;
-    min-height: 240px;
-  }
-
-  .sheet-edge {
-    display: none;
-  }
-
-  .workspace > .side-panel {
-    grid-area: 3 / 1;
-  }
-
-  .workspace:has(> .sheet) > .side-panel {
-    display: none;
-  }
-}
-
-@media (max-width: 640px) {
-  /* As much as is left under a long answer and the play row. */
-  .sheet {
-    min-height: 180px;
-  }
-
-  /* What is going on stands over the tabs, which scroll sideways where they do not fit. */
-  .sheet-row {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0;
-    padding: 0;
-  }
-
-  .sheet-status {
-    order: -1;
-    justify-self: stretch;
-    min-height: var(--control-h-sm);
-    padding: 0 var(--sp-3);
-  }
-
-  .sheet-tabs {
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-
-  .sheet-tabs button {
-    min-height: var(--control-h-touch);
-    padding: 0 var(--sp-3);
-  }
-
-  .sheet-close {
-    width: var(--control-h-touch);
-    height: var(--control-h-touch);
-  }
 }

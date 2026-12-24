@@ -3,6 +3,7 @@ import type { Constraint, DisplayFace, DisplayModel, Load, Study, SupportCompone
 import { boundaryDefinition, createLoad, LOAD_DEFINITIONS, loadColumns, missingQuantity, STUDY_TYPES, type QuantityInput } from "@openfea/study-core";
 import { toDisplayUnit, displayUnit } from "@openfea/units";
 import { bearingAxis, bearingProblem } from "../bearingFaces";
+import { inPointerWords } from "../hooks/useMediaQuery";
 import { directionPhrase, directionProblem, loadDirectionOnFaces } from "../loadDirection";
 import { AXIS_DIRECTION_VECTORS, directionForLoadType, directionParametersFor, directionVectorFor, loadMagnitudeError, payloadObjectForLoad, type LoadApplicationPoint, type LoadDirectionChoice, type LoadDirectionLabel, type PayloadObjectSelection } from "../loadPreview";
 import { faceSelectionForFace, isManagedNamedSelection, namedSelectionAssignmentTarget, selectionFaceIds } from "../namedSelections";
@@ -147,7 +148,7 @@ function payloadMass(payloadMaterialId: string, payloadVolumeM3: number | undefi
 export function placeProblem(study: Study, { type, parameters }: { type: Entry["type"]; parameters: Record<string, unknown> }, faces: readonly DisplayFace[], displayModel: DisplayModel, exceptId?: string): string | null {
   if (type in LOAD_DEFINITIONS) return LOAD_DEFINITIONS[type as Load["type"]].acrossCylinder && bearingAxis(faces) === null ? bearingProblem(faces, undefined) : null;
   const holder = supportOnFaces(study, faces.map(({ id }) => id), { ...parameters, type: type as SupportedConstraintType }, exceptId);
-  if (holder) return `${entryName(study, { kind: "support", id: holder.id })} already acts here. Click it to change it.`;
+  if (holder) return inPointerWords(`${entryName(study, { kind: "support", id: holder.id })} already acts here. Click it to change it.`);
   const symmetry = type === "symmetry" ? symmetryCheckForFaces(facesInGlobalAxes(faces, displayModel)) : undefined;
   return symmetry && !symmetry.ok ? symmetry.message : null;
 }
@@ -251,7 +252,7 @@ function takeFaceOff(study: Study, ref: EntryRef, entry: Entry, face: DisplayFac
       return [placed.selection.id];
     });
   });
-  if (!refs.length) return { rejected: `${name} needs at least one face. Remove ${name}, or click another face to move it there.` };
+  if (!refs.length) return { rejected: inPointerWords(`${name} needs at least one face. Remove ${name}, or click another face to move it there.`) };
   return onSelections(next, ref, entry, refs, displayModel, `${face.label} taken off ${name}.${usedName}`);
 }
 
@@ -263,7 +264,7 @@ export function toggleEntryFace(study: Study, ref: EntryRef, face: DisplayFace, 
   const faces = displayFacesForEntry(study, displayModel, entry);
   const name = entryName(study, ref);
   if (controls.includes("opposing_face")) return setOpposingFace(study, ref, face);
-  if (!multiFace) return { rejected: faces.length && entry.type !== "gravity" ? `${name} acts on one face. Click a face to move it there.` : `${name} acts on a whole body, not on a face.` };
+  if (!multiFace) return { rejected: faces.length && entry.type !== "gravity" ? inPointerWords(`${name} acts on one face. Click a face to move it there.`) : `${name} acts on a whole body, not on a face.` };
   return faces.some(({ id }) => id === face.id) ? takeFaceOff(study, ref, entry, face, displayModel) : addFacesToEntry(study, ref, [face], displayModel);
 }
 

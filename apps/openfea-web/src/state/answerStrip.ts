@@ -7,7 +7,7 @@ import { dimensionValuesForDisplayModel, sizeLabel, unusualSizeWarning } from ".
 import { lowerFirst } from "../textCase";
 import type { UnitSystem } from "../unitDisplay";
 import { outdatedSentence, type AnswerKind } from "./answer";
-import type { StripAction } from "./answerActions";
+import type { AnswerButton, StripAction } from "./answerActions";
 import { isAnalysisAnswer, type StudyAnswer } from "./answerRule";
 import type { Gap } from "./gaps";
 import { goalOf, goalText, isStartingGoal } from "./goals";
@@ -93,6 +93,23 @@ export function resultStatement({ answer }: Pick<StripInput, "answer">): Strip {
     reason: (isUnasked ? [answer.line, "Nothing is asked of it yet."] : [answer.line]).filter(Boolean).join(" ") || undefined,
     actions: [...answer.buttons.map(({ action, label }) => ({ ...action, label })), ...(isOver ? [] : [{ id: "report" as const }])]
   };
+}
+
+/** Whether it is about a result on the part, and not about what is missing, running or gone wrong. */
+export const saysResult = ({ sign, word }: Strip) => (sign ? sign !== "question" && sign !== "problem" : word === undefined);
+
+/**
+ * Where a phone has the buttons: the main one in the bar at its lower edge, or the list of what is missing,
+ * and in the strip what is chosen between. The others of a result are in its panel.
+ */
+export function phoneButtons(strip: Strip, buttons: readonly AnswerButton[]): { bar?: AnswerButton; listsGaps: boolean; strip: readonly AnswerButton[]; panel: readonly AnswerButton[] } {
+  const { sign, gaps } = strip;
+  const asksToChoose = sign === "question" && (!gaps || gaps[0]!.missing === "material");
+  if (asksToChoose) return { listsGaps: Boolean(gaps), strip: buttons, panel: [] };
+  const [bar, ...others] = buttons;
+  // One that closes a gap at once is worth more there than the list.
+  const listsGaps = Boolean(gaps) && bar?.action.id !== "hold_too" && bar?.action.id !== "take_over";
+  return { bar: listsGaps ? undefined : bar, listsGaps, ...(saysResult(strip) ? { strip: [], panel: others } : { strip: others, panel: [] }) };
 }
 
 /** The study keeps the results it had, so the stop says which those are. */

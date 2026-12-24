@@ -1,10 +1,10 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { hasAnalyticsConsent } from "../../analytics";
+import { matchesMedia, ONE_COLUMN_QUERY } from "../../hooks/useMediaQuery";
 import { useWorkspace, useWorkspaceState } from "../../state/workspace";
 import { GeometryReplaceDialog } from "../GeometryReplaceDialog";
 import { ProjectStorageNotice } from "../ProjectStorageNotice";
 import { CommandPalette } from "./CommandPalette";
-import { OutlineDrawer } from "./OutlinePane";
 import { NewStudyDialog } from "./StudyTypePicker";
 
 const KeysDialog = lazy(() => import("../KeysDialog").then((module) => ({ default: module.KeysDialog })));
@@ -16,11 +16,20 @@ export function WorkspaceDialogs() {
   const study = useWorkspaceState(select.study);
   const close = () => openPopover(null);
   const popover = useWorkspaceState((state) => state.popover);
+  const popoverBefore = useRef(popover);
+  useEffect(() => { if (popover !== "newStudy") popoverBefore.current = popover; }, [popover]);
+
+  /** Without a new study a phone goes back to the outline that asked for one. */
+  function cancelNewStudy(): void {
+    if (popoverBefore.current !== "outline" || !matchesMedia(ONE_COLUMN_QUERY)) return close();
+    openPopover("outline");
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(".outline-header button")?.focus());
+  }
+
   return (
     <>
       {popover === "storage" ? <StorageNotice onClose={close} /> : null}
-      {popover === "outline" ? <OutlineDrawer /> : null}
-      {popover === "newStudy" ? <NewStudyDialog source={study} onClose={close} /> : null}
+      {popover === "newStudy" ? <NewStudyDialog source={study} onClose={cancelNewStudy} onAdded={close} /> : null}
       <ReplacementQuestion />
       {/* Loaded with the workspace: anything typed while it loads would reach the page's shortcuts. */}
       {popover === "commands" ? <CommandPalette onClose={close} /> : null}

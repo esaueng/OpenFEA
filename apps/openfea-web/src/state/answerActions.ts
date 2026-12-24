@@ -2,7 +2,6 @@ import { resolveMaterial } from "@openfea/materials";
 import { isStructuralResultSummary } from "@openfea/schema";
 import type { Study } from "@openfea/schema";
 import { columnOfResult, loadColumns } from "@openfea/study-core";
-import { ONE_COLUMN_QUERY, matchesMedia } from "../hooks/useMediaQuery";
 import { nearestSurfacePoint } from "../meshConvergence";
 import { AWAY_FROM_OPEN_PLACES } from "../resultAssessment";
 import { openingResultFrameIndex } from "../resultFields";
@@ -99,7 +98,7 @@ function buttonText(action: StripAction, step: StepId | null, { study, unitSyste
   }
 }
 
-type ActionWorkspace = Pick<Workspace, "store" | "select" | "edits" | "documents" | "entries" | "selection" | "viewer" | "runs" | "meshes" | "playback" | "exports" | "openSheet">;
+type ActionWorkspace = Pick<Workspace, "store" | "select" | "edits" | "documents" | "entries" | "selection" | "viewer" | "runs" | "meshes" | "playback" | "exports" | "openSheet" | "showDetails">;
 
 const focusNext = (selector: string) => void requestAnimationFrame(() => document.querySelector<HTMLElement>(selector)?.focus());
 
@@ -108,18 +107,17 @@ export function doAnswerAction(workspace: ActionWorkspace, action: StripAction):
   act(workspace, action);
   requestAnimationFrame(() => {
     if (document.activeElement !== document.body) return;
-    const strip = document.querySelector(".answer-strip");
-    ["button.primary", ".answer-actions button", "button"].map((control) => strip?.querySelector<HTMLElement>(control)).find(Boolean)?.focus();
+    ["button.primary", ".answer-actions button", "button"].map((control) => document.querySelector<HTMLElement>(`.answer-strip ${control}`)).concat(document.querySelector<HTMLElement>(".phone-main")).find(Boolean)?.focus();
   });
 }
 
 function act(workspace: ActionWorkspace, action: StripAction): void {
-  const { store, select, edits, documents, entries, selection, viewer, runs, meshes, exports, openSheet } = workspace;
+  const { store, select, edits, documents, entries, selection, viewer, runs, meshes, exports, openSheet, showDetails } = workspace;
   const state = store.getState();
   // The button that was pressed goes, so the keyboard follows to what it opened in the panel.
   const open = (step: StepId, takeKeyboard = () => document.querySelector<HTMLElement>(".side-panel h2")?.focus()) => {
     selection.goToStep(step);
-    if (matchesMedia(ONE_COLUMN_QUERY)) openSheet(null);
+    showDetails();
     requestAnimationFrame(takeKeyboard);
   };
   const openField = (step: StepId, field: string) => open(step, () => {

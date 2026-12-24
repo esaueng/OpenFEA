@@ -77,6 +77,14 @@ describe("what is asked for", () => {
     vi.unstubAllGlobals();
   });
 
+  test("a finger is asked to tap", () => {
+    const questions = () => gapsFor({ ...readyStaticStudy, constraints: [], loads: [] } as Study).map(({ question }) => question);
+    expect(questions()).toEqual(["What holds it? Click that face.", "What pushes or pulls on it? Click that face."]);
+    vi.stubGlobal("window", { matchMedia: (query: string) => ({ matches: query === COARSE_POINTER_QUERY }) });
+    expect(questions()).toEqual(["What holds it? Tap that face.", "What pushes or pulls on it? Tap that face."]);
+    vi.unstubAllGlobals();
+  });
+
   test("a part comes before all else, and so does one that cannot be meshed", () => {
     expect(gapsFor(blank, { displayModel: { ...part, bodyCount: 0 } })[0]).toMatchObject({ step: "model", missing: "part" });
     const [first] = gapsFor(blank, { geometryProblems: ["The file has 3 open edges."] });

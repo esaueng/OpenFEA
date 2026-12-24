@@ -1,7 +1,8 @@
 import type { Study } from "@openfea/schema";
 import { openingContacts, yields } from "@openfea/study-core";
 import { loadTableRules } from "./loadTable";
-import type { SheetTab } from "./workspaceState";
+import type { WorkspaceSelectors } from "./derived";
+import type { SheetTab, WorkspaceState } from "./workspaceState";
 
 interface SheetTabWords { id: SheetTab; label: string; needsStudy: boolean; keywords: string }
 
@@ -14,16 +15,17 @@ const SHEET_TABS: readonly SheetTabWords[] = [
   { id: "log", label: "Log", needsStudy: false, keywords: "messages output errors" }
 ];
 
-interface AnalysisTabWords { id: Extract<SheetTab, "analysis" | "load_steps">; label: string; keywords: string }
+/** Each is one object, so that asking for the open one gives the same again. */
+type AnalysisTabWords = SheetTabWords & { id: Extract<SheetTab, "analysis" | "load_steps">; needsStudy: true };
 
 const ANALYSIS_TABS: Partial<Record<Study["type"], AnalysisTabWords>> = {
-  linear_buckling: { id: "analysis", label: "Buckling shapes", keywords: "buckling load factor yield mode" },
-  modal_analysis: { id: "analysis", label: "Natural frequencies", keywords: "vibration shape mode effective mass participation band resonance" },
-  harmonic_response: { id: "analysis", label: "Frequencies", keywords: "frequency response curve amplitude peak resonance" },
-  dynamic_structural: { id: "analysis", label: "Over time", keywords: "moments history curve time pinned points probes" }
+  linear_buckling: { id: "analysis", label: "Buckling shapes", needsStudy: true, keywords: "buckling load factor yield mode" },
+  modal_analysis: { id: "analysis", label: "Natural frequencies", needsStudy: true, keywords: "vibration shape mode effective mass participation band resonance" },
+  harmonic_response: { id: "analysis", label: "Frequencies", needsStudy: true, keywords: "frequency response curve amplitude peak resonance" },
+  dynamic_structural: { id: "analysis", label: "Over time", needsStudy: true, keywords: "moments history curve time pinned points probes" }
 };
-const CONTACTS_TAB: AnalysisTabWords = { id: "analysis", label: "Contacts", keywords: "contact pressure gap sliding friction touching" };
-const LOAD_STEPS_TAB: AnalysisTabWords = { id: "load_steps", label: "Load steps", keywords: "yielding plastic permanent strain load displacement curve nonlinear" };
+const CONTACTS_TAB: AnalysisTabWords = { id: "analysis", label: "Contacts", needsStudy: true, keywords: "contact pressure gap sliding friction touching" };
+const LOAD_STEPS_TAB: AnalysisTabWords = { id: "load_steps", label: "Load steps", needsStudy: true, keywords: "yielding plastic permanent strain load displacement curve nonlinear" };
 
 /** The tables that an analysis has of its own, which stand first. Only a static study with contacts that also yields has two. */
 export function analysisTabsOf(study: Study): AnalysisTabWords[] {
@@ -33,14 +35,20 @@ export function analysisTabsOf(study: Study): AnalysisTabWords[] {
 }
 
 /** Only while two results are compared. */
-const COMPARISON_TAB: SheetTabWords = { id: "comparison", label: "Comparison", needsStudy: true, keywords: "difference" };
+export const COMPARISON_TAB: SheetTabWords = { id: "comparison", label: "Comparison", needsStudy: true, keywords: "difference" };
 
 /** Not every analysis has a table of its own, or load cases. */
-export function sheetTabsFor(study: Study | null, isComparing: boolean): SheetTabWords[] {
-  const own = study ? analysisTabsOf(study) : [];
-  return [
-    ...(isComparing ? [COMPARISON_TAB] : []),
-    ...own.map((words) => ({ ...words, needsStudy: true })),
-    ...SHEET_TABS.filter(({ id, needsStudy }) => (id === "loads_and_cases" ? study !== null && loadTableRules(study).hasColumns : study !== null || !needsStudy))
-  ];
+export const sheetTabsFor = (study: Study | null, isComparing: boolean): SheetTabWords[] => [
+  ...(isComparing ? [COMPARISON_TAB] : []),
+  ...(study ? analysisTabsOf(study) : []),
+  ...SHEET_TABS.filter(({ id, needsStudy }) => (id === "loads_and_cases" ? study !== null && loadTableRules(study).hasColumns : study !== null || !needsStudy))
+];
+
+/** The table that is open, where the study has it. That of an analysis goes over to the next study that has one. One that opened by itself waits for the first result there. */
+export function openTable(state: WorkspaceState, study: Study | null, select: Pick<WorkspaceSelectors, "resultData">): SheetTabWords | undefined {
+  const { sheet: { tab, isChosen }, comparison } = state;
+  if (tab !== "analysis" && tab !== "load_steps") return sheetTabsFor(study, comparison !== null).find(({ id }) => id === tab);
+  if (!study || (!isChosen && !select.resultData(state))) return undefined;
+  const own = analysisTabsOf(study);
+  return own.find(({ id }) => id === tab) ?? own[0];
 }

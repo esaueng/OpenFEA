@@ -13,6 +13,7 @@ import type { StepId } from "../../state/steps";
 import { type ResolvedResultProbe } from "../../resultSelection";
 
 
+import { inPointerWords } from "../../hooks/useMediaQuery";
 import { SETTING_HELP, type SettingHelpId, type SettingHelpVisual } from "../../settingHelp";
 
 import { getViewportTooltipPosition } from "../../tooltipPosition";
@@ -188,7 +189,7 @@ export function SettingHelpTrigger({ helpId }: { helpId: SettingHelpId }) {
           >
             <HelpVisual kind={help.visual} />
             <strong>{help.title}</strong>
-            <span>{help.body}</span>
+            <span>{inPointerWords(help.body)}</span>
           </span>,
           themedPortalRoot(triggerRef.current)
         )}

@@ -67,31 +67,37 @@ you choose from a list is stored at once. Each stored change is one undo step.
 - A field that is left as it was changes nothing, also when you typed the same
   number in another unit.
 - Text that cannot be used stays in its field with the reason under it, and the
-  old value goes on. When you leave the form, the row at the bottom says that it
-  was not taken. What needs the number waits until it is put right: a run, a mesh,
+  old value goes on. When you leave the form, the row at the bottom, or on a
+  phone a message over the sheet, says that it was not taken. What needs the number waits until it is put right: a run, a mesh,
   a check with finer meshes, accepting an open place, or moving where the stress
   is judged from.
 - Escape does one thing at a time. It takes back what you typed in the field,
   then what is picked with its card, then it closes the open form, and last the
-  open table.
+  open table. On a phone a table or the outline closes before the form it covers.
 
 In the outline:
 
 - Right-click a row, or use its ⋯ button, for what you can do with it.
 - Arrow keys walk through the rows, Enter opens, F2 renames a study, Delete
   removes.
-- On narrow screens it opens as a drawer.
 
 **The tables** open from the row of tabs at the bottom, above that row and under
 the part: the [table of the analysis](#the-table-of-the-analysis),
 [Loads and cases](#load-cases), [Mesh check](#mesh), [Runs](#runs),
 [Element shapes](#mesh) and **Log**. A second click or Esc closes one. Drag its upper edge, or move the
-edge with the arrow keys, for more or less room. In a narrow window the table
-takes the place of the panel, and closes when you open a section, a load or a
-support; what you typed in a form is still there after it. The number behind a
-name says how many shapes, moments, load cases, meshes, runs, poor elements or lines it holds. The rest of
+edge with the arrow keys, for more or less room. The number behind a name says
+how many shapes, moments, load steps, load cases, meshes, runs, poor elements or lines it holds. The rest of
 the row says what is going on. **Log** keeps those messages; it can be copied
 and cleared.
+
+**On a phone or an upright tablet** the outline, the panel and the tables take
+turns in one sheet under the part, or beside it when the phone lies. **Outline**,
+**Details** and **Tables** in the bar at the lower edge choose between them, and
+what you typed in a form stays there. Opening a section, a load or a support
+shows Details. At the right of the bar is the next step: what is missing, run,
+stop, or what the answer asks for. Drag the upper edge of the sheet for more or
+less room. What is refused or fails is said for a few seconds over the sheet;
+**Log** keeps it.
 
 **The Project menu** opens from the project's name in the top bar. There you
 rename the project, start, open or save one, and choose its storage, the units
@@ -216,16 +222,17 @@ Escape or a click on empty space clears them. A drag turns the view, Shift and a
 drag moves it, and neither picks. While **Section** cuts the part open, a click
 reaches only what is still to be seen; the cut itself is no face.
 
-**In Results** a click reads the value there. The card that a right click opens
-also has **Read the value here**. A result that came without its part has no
-faces to pick. **In Connections** a click chooses the first and then the second
+**In Results** a click reads the value there. The card that a right click or a
+tap with a finger opens has **Read the value here**. A result that came without
+its part has no faces to pick. **In Connections** a click chooses the first and then the second
 of the two faces to join.
 
 **Not in sight:** at the edge of the view names the largest faces that are
 turned away from you while you set up supports, loads or connections. They work
 like those behind a click, so you do not have to turn the part.
 
-**On a phone** there is no view cube; the views are in the toolbar. The card shows
+**On a phone** there is no view cube; the views are in the menu **View** over the
+part. The card stands over the sheet, so that the part stays in view. It shows
 one face behind and one load or support, and the others in a menu beside it.
 
 **From the keyboard**, Tab to the view. The arrow keys go through the faces and
@@ -249,8 +256,9 @@ pointed out.
   part; the next support or load you add then acts on them. Rename or delete a
   name beside it. One that a support, load or connection uses cannot be deleted,
   and its row says what uses it.
-- Show dimensions, aim the camera down an axis, switch between model and mesh,
-  or cut the part open along X, Y or Z.
+- The bar over the part switches between **Part** and **Mesh**. Its menu **View**
+  shows the dimensions, aims the camera along an axis, and cuts the part open
+  along X, Y or Z.
 - The bracket sample is a simplified shape made for the solver, not a STEP file.
   The beam, cantilever and column are plain rectangular bars.
 
@@ -287,7 +295,7 @@ face from the list under **Choose a face**. Supports and loads work the same way
   the new support or load back, as long as you changed nothing else about it.
 - While its form is open, a box with the same size and direction stands at its
   arrow. Beside it you read what the size means, such as **about 153 kg**. On a
-  phone it stands below the part, in place of the view buttons.
+  phone there is only the form, under the part.
 - To add a face, Ctrl-click it (⌘-click on macOS) or use **Add a face**. The same
   click or the × at its name takes it off; one face has to stay. A plain click
   opens the card of the face, with **Move … here** and **Add to …**.
@@ -735,9 +743,12 @@ The bar over the part says what you see and changes it:
   and not how far it moves.
 - **Mesh** draws the solved mesh over the result, so you can see how many
   elements carry a peak.
+- **View** at the end of the bar has the camera: **Fit the part**, a look along
+  X, Y or Z, and **Perspective**. **Section** is there too. The view cube and
+  **Fit** under it do the same with the mouse.
 
-In a narrow window **Bent**, **Drawn** and **Mesh** move into **View**, and load
-cases and shapes into a menu.
+In a narrow window **Bent**, **Drawn**, **Mesh** and **Compare** move into
+**View**, and load cases and shapes into a menu.
 The shown case and the worst one stay in the bar the longest.
 
 The row under the part is there when the result has more than one position:
@@ -765,8 +776,8 @@ At the view you also find:
   or where the material changed after the run. Click a number at either end to
   type your own: values below it are grey, values above it magenta, and the
   scale lists both. The **⋯** menu switches between continuous colours and 8
-  bands. On a phone, or in a low view as over an open table, the scale is a band
-  above the part, and that menu also has the ends. A report names the limit its colours end at.
+  bands. The scale stands at the left edge of the view. On a phone, or in a small
+  view as over an open table, it is a band above the part, and that menu also has the ends. A report names the limit its colours end at.
 - **Loads and supports.** An arrow shows each load of the case you see, with
   its factor, such as **L1 1,000 N × 1.35**. A negative factor
   turns the arrow round, and the label says **reversed**. The envelope shows
@@ -779,12 +790,14 @@ At the view you also find:
   the part hides the place: click the label and the view turns to it. In a small
   view with many loads the labels show only their names, and a label that finds
   no room is left out until you turn or enlarge the view.
-- **Section** cuts the part open and shows the result inside the material on the
-  same colours. Its stress is averaged at the nodes, like the surface colours,
+- **Section**, in the menu **View**, cuts the part open and shows the result
+  inside the material on the same colours. The row under the bar, on a phone in the
+  panel, sets the axis, the side and the place of the cut. Its stress is averaged at the nodes, like the surface colours,
   so it stays below the highest stress in the panel. A hatched cut has no result to
   show: while an animation plays, for older results, and for very large runs
   that keep only their peak frame.
 - **Probes.** Click the part to read a value, on its surface and not on a cut.
+  With a finger, tap it and choose **Read the value here**.
 
 ### The table of the analysis
 
@@ -886,7 +899,7 @@ offers the run before.
   either of them holds: that is what the answer is for.
 - Both pictures share one colour scale and one exaggeration of the bent shape,
   and turn, move and zoom together. Each has its name and its main figures over
-  it, marks its own highest judged value, and hatches what it does not judge.
+  it, on a phone in the table under it, marks its own highest judged value, and hatches what it does not judge.
   The scale ends at the higher of the two judged stresses. Magenta is above it
   and not judged.
   Loads, supports and values you picked are not drawn.
@@ -954,7 +967,8 @@ run.
   ParaView; its displacement vectors are in the unit of the points, so **Warp By
   Vector** with a factor of 1 is the true shape. Values that exist only on the surface are `NaN` inside the part. A
   file that would need more than 128 MB of memory is refused, not shortened.
-- **PNG** is a picture of the view, with its loads, supports and labels.
+- **PNG** is a picture of the view, with its loads, supports and labels. It has
+  the same size whatever the size of your window, as have those of the report.
   While you compare, it has both pictures with their names and the scale.
   Like the figures of a report it shows the result, also while you look at
   **Part** or **Mesh**, and leaves that choice as it is.

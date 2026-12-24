@@ -2,6 +2,7 @@ import { addAfterEffect, useFrame, useThree } from "@react-three/fiber";
 import { Fragment, type RefObject, useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { convexOutline, isRunOver, layoutLabels, placeBox, type ScreenBox, type ScreenPoint } from "../../../calloutLabelLayout";
+import { COARSE_POINTER_QUERY, matchesMedia } from "../../../hooks/useMediaQuery";
 import type { EntryKind } from "../../../state/outline";
 import { type Store, useStore } from "../../../state/store";
 import type { ThemeMode } from "../../../workspaceViewTypes";
@@ -21,6 +22,8 @@ export interface LabelView {
 }
 export const NO_LABELS: LabelView = { frame: { x: 0, y: 0, width: 0, height: 0 }, labels: [] };
 
+/** Of two labels one over the other a finger then finds each: their targets, in results.css, end where the next label begins. */
+const TOUCHED_LABEL_HEIGHT = 28;
 const WIDEST_LABEL = 250;
 /** How often the labels are asked whether the part hides their place while something moves. After one such time without a move the view rests. */
 const LOOK_MS = 200;
@@ -29,7 +32,7 @@ const TURN_MS = 420;
 const asItIs = <Result,>(work: () => Result) => work();
 
 /** Lays the labels out after each frame in which the camera or the scene has changed. */
-export function ViewLabelTracker({ store, compact, playing, interacting, reducedMotion, controlsRef, box, isPhone, pane, within = asItIs }: {
+export function ViewLabelTracker({ store, compact, playing, interacting, reducedMotion, controlsRef, box, hasViewCube, pane, within = asItIs }: {
   store: Store<LabelView>;
   compact: boolean;
   /** While the part moves by itself the labels stand still where it does not reach them, and only their lines follow. */
@@ -40,8 +43,7 @@ export function ViewLabelTracker({ store, compact, playing, interacting, reduced
   controlsRef: RefObject<ViewerOrbitControls | null>;
   /** The box of the open entry. It takes the room of the label that it names. */
   box: RefObject<HTMLElement | null>;
-  /** There the box has a fixed place, its label stays, and there is no view cube. */
-  isPhone: boolean;
+  hasViewCube: boolean;
   /** Another canvas that shows a picture of this scene, which is there `within` a call only. */
   pane?: HTMLCanvasElement;
   within?: <Result>(work: () => Result) => Result;
@@ -66,13 +68,15 @@ export function ViewLabelTracker({ store, compact, playing, interacting, reduced
       if ([...found.keys()].some((id) => !sight.has(id))) sight = sightOf(found, scene, camera, sight);
       const bounds = canvas.getBoundingClientRect();
       const viewport = { width: bounds.width, height: bounds.height };
-      const floating = isPhone ? null : box.current;
+      const floating = box.current;
       const boxId = floating?.dataset.label;
       const boxSize = { width: floating?.offsetWidth ?? 0, height: floating?.offsetHeight ?? 0 };
-      const all = labelsOnScreen(found, sight, camera, viewport, Math.min(WIDEST_LABEL, viewport.width * 0.6));
+      const isTouched = matchesMedia(COARSE_POINTER_QUERY);
+      const all = labelsOnScreen(found, sight, camera, viewport, Math.min(WIDEST_LABEL, viewport.width * 0.6))
+        .map((label) => (isTouched ? { ...label, height: TOUCHED_LABEL_HEIGHT } : label));
       const boxed = all.find(({ id }) => id === boxId);
       const labels = all.filter((label) => label !== boxed);
-      const obstacles = [...(shell ? obstaclesIn(shell, bounds, floating) : []), ...(pane || isPhone ? [] : [viewCubeBox(viewport, compact)])];
+      const obstacles = [...(shell ? obstaclesIn(shell, bounds, floating) : []), ...(hasViewCube ? [viewCubeBox(viewport, compact)] : [])];
       // Rounded, because the controls let the camera drift by less than anyone sees.
       const cameraPose = [...camera.matrixWorld.elements, ...camera.projectionMatrix.elements].map((value) => Number(value.toFixed(6)));
       const nextView = JSON.stringify([cameraPose, obstacles]);
@@ -146,7 +150,7 @@ export function ViewLabelTracker({ store, compact, playing, interacting, reduced
       window.clearTimeout(timer);
       unsubscribe();
     };
-  }, [box, camera, compact, controlsRef, gl, invalidate, isPhone, pane, playing, scene, store, within]);
+  }, [box, camera, compact, controlsRef, gl, invalidate, hasViewCube, pane, playing, scene, store, within]);
 
   useEffect(() => {
     if (interacting) turn.current = null;

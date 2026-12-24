@@ -17,7 +17,7 @@
 }
 
 .log-actions {
-  padding: var(--sp-2) 48px var(--sp-2) var(--sp-3);
+  padding: var(--sp-2) calc(var(--sp-2) + var(--close-room)) var(--sp-2) var(--sp-3);
   color: var(--color-text-muted);
   border-bottom: var(--border-thin);
   font-size: var(--fs-sm);
@@ -56,7 +56,7 @@
 
 .sheet-empty {
   margin: 0;
-  padding: var(--sp-4) 48px var(--sp-4) var(--sp-3);
+  padding: var(--sp-4) calc(var(--sp-2) + var(--close-room)) var(--sp-4) var(--sp-3);
   color: var(--color-text-muted);
 }
 
@@ -125,7 +125,7 @@
 }
 
 .cases-tab > .field-error {
-  margin: var(--sp-2) 48px var(--sp-2) var(--sp-3);
+  margin: var(--sp-2) calc(var(--sp-2) + var(--close-room)) var(--sp-2) var(--sp-3);
 }
 
 .cases-table {
@@ -145,7 +145,7 @@
   background: var(--color-surface);
   vertical-align: middle;
   /* A cell that is brought into view is not left under the head, the names or the way out. */
-  scroll-margin: 44px 44px 0 calc(var(--name-w) + var(--size-w));
+  scroll-margin: 44px var(--close-room) 0 calc(var(--name-w) + var(--size-w));
 }
 
 .cases-table thead th {
@@ -156,10 +156,12 @@
   scroll-margin-left: 0;
 }
 
+/* As high as a name with a word under it, so that no cell moves away from the finger that ends the naming. */
 .cases-table thead th {
   position: sticky;
   z-index: 2;
   top: 0;
+  height: calc(2lh + 9px);
 }
 
 /* Under the way out of the sheet, which stands at its top right. */
@@ -169,8 +171,9 @@
   top: 0;
   right: 0;
   display: table-cell;
-  width: 44px;
-  min-width: 44px;
+  width: var(--close-room);
+  min-width: var(--close-room);
+  padding: 0;
   content: "";
   background: var(--color-surface);
 }
@@ -208,12 +211,19 @@
 .cases-table [colspan]:not([colspan="2"]) > [data-cell] {
   position: sticky;
   left: var(--sp-2);
-  max-width: min(760px, 100cqi - 44px - var(--sp-4));
+  max-width: min(760px, 100cqi - var(--close-room) - var(--sp-4));
   white-space: normal;
 }
 
 .cases-table thead tr > :first-child {
   z-index: 3;
+}
+
+/* In line with the names of the load cases, which are buttons. */
+.cases-table thead span[data-cell] {
+  min-height: var(--control-h-sm);
+  display: inline-flex;
+  align-items: center;
 }
 
 /* The line over a row is its own, so that no cell in view covers it. */
@@ -241,7 +251,6 @@
 }
 
 .cases-table [data-cell] {
-  min-height: var(--control-h-sm);
   display: inline-block;
   padding: 3px var(--sp-1);
   border-radius: var(--radius-sm);
@@ -250,6 +259,7 @@
 
 .cases-table button[data-cell] {
   min-width: var(--control-h-sm);
+  min-height: var(--control-h-sm);
   color: inherit;
   font: inherit;
 }
@@ -299,6 +309,10 @@
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
+}
+
+.case-head small {
+  white-space: nowrap;
 }
 
 .case-head > [aria-pressed="true"] {
@@ -393,7 +407,8 @@
   min-width: 120px;
 }
 
-@media (max-width: 640px) {
+/* On a phone, also beside the part when it lies. */
+@container (max-width: 480px) {
   .cases-table {
     --name-w: 48px;
     --size-w: 88px;
@@ -422,13 +437,6 @@
   }
 }
 
-@media (max-width: 640px), (pointer: coarse) {
-  .cases-table :is(button, button[data-cell], .rename-field input, .cell-field input) {
-    min-width: var(--control-h-touch);
-    min-height: var(--control-h-touch);
-  }
-}
-
 /* The runs */
 
 .runs-tab {
@@ -437,12 +445,12 @@
 
 .runs-tab > table {
   /* The way out of the sheet stands at its top right. */
-  width: calc(100% - 40px);
+  width: calc(100% - var(--close-room));
 }
 
 .run-tick {
-  min-width: 24px;
-  min-height: 24px;
+  min-width: var(--control-h-sm);
+  min-height: var(--control-h-sm);
   display: inline-grid;
   place-items: center;
   cursor: pointer;
@@ -453,8 +461,42 @@
   font-size: var(--fs-sm);
 }
 
+/* What changed is read as words also where the table is wider than its sheet. */
+.runs-tab td > p {
+  min-width: 160px;
+}
+
 .runs-tab tbody th {
   min-width: 130px;
+}
+
+/* On a phone: under the figures of its run, which fit in the width. */
+.runs-tab .run-notes > td {
+  padding-top: 0;
+  padding-left: var(--sp-25);
+}
+
+.runs-tab tr:has(+ .run-notes) > * {
+  border-bottom: 0;
+}
+
+.runs-tab tr[aria-current] + .run-notes > td {
+  box-shadow: inset 3px 0 0 var(--color-text);
+}
+
+@media (max-width: 640px), (max-width: 980px) and (max-height: 640px) and (orientation: landscape) {
+  .runs-tab tr > th:first-child {
+    min-width: 0;
+    white-space: nowrap;
+  }
+
+  .runs-tab thead .is-number {
+    white-space: normal;
+  }
+
+  .runs-tab :is(th, td) {
+    padding-right: var(--sp-2);
+  }
 }
 
 .sheet-table th:first-child {
@@ -466,7 +508,7 @@
 }
 
 .sheet-table th > .text-button {
-  min-height: 24px;
+  min-height: var(--control-h-sm);
   padding: 0;
   font-size: var(--fs-sm);
   text-align: left;
@@ -500,7 +542,7 @@
 
 /* The way out of the sheet stands at its top right. */
 .check-tab > :is(.check-choices, .panel-warning) {
-  margin-right: 40px;
+  margin-right: var(--close-room);
 }
 
 .check-side,
@@ -509,7 +551,7 @@
   justify-items: start;
   gap: var(--sp-2);
   /* Clear of the way out, under which it scrolls. */
-  padding-right: 40px;
+  padding-right: var(--close-room);
   font-size: var(--fs-sm);
 }
 
@@ -530,7 +572,7 @@
 }
 
 :is(.check-side, .check-choices) .text-button {
-  min-height: 24px;
+  min-height: var(--control-h-sm);
   padding: 0;
   font-size: var(--fs-sm);
 }
@@ -638,7 +680,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 0 var(--sp-3);
-  padding-right: 40px;
+  padding-right: var(--close-room);
   font-size: var(--fs-sm);
 }
 
@@ -666,7 +708,7 @@
 
 :is(.stress-curve, .value-curve) text {
   fill: var(--color-text-muted);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
 }
 
@@ -832,20 +874,11 @@
   .runs-tab {
     overflow-x: auto;
   }
-
-  /* The table is wider than the sheet here, so the way out needs a line of its own. */
-  .runs-tab {
-    padding-top: calc(var(--control-h-touch) + var(--sp-2));
-  }
 }
 
 @media (max-width: 640px), (pointer: coarse) {
   .curve-grip {
     x: -20px;
     width: 40px;
-  }
-
-  :is(.check-tab, .shapes-tab, .log-tab, .runs-tab) :is(button, select):not([data-bar]) {
-    min-height: var(--control-h-touch);
   }
 }
