@@ -130,7 +130,7 @@ function compressGmshWasmForDeploy(): PluginOption {
 // so offline-first-use works), the gmsh .wasm.gz + its stable manifest, and
 // the occt wasm. The big downloads happen in the service worker's install
 // step, in the background, without blocking the app; the UI only claims
-// "Offline-ready" once that install completed (see lib/offlineStatus.ts).
+// "Works offline" once that install completed (see lib/offlineStatus.ts).
 //
 // Ordering trap, solved explicitly: compressGmshWasmForDeploy rewrites
 // dist/assets in closeBundle (raw gmsh-core-<hash>.wasm -> .wasm.gz +

@@ -10,7 +10,7 @@
 //    compress plugin rewrote it.
 // 2. Browser proof — spawn `vite preview` + headless Chrome, load the app
 //    once online, wait for the service worker to activate (= full precache,
-//    wasm included) and for the footer to say "Offline-ready". Verify that
+//    wasm included) and for the footer to say "Works offline". Verify that
 //    health/API navigations still reach the fixture origin as uncached JSON,
 //    rather than the service-worker app shell. Then KILL the
 //    server, force CDP network emulation offline, reload ?meshProof=run and
@@ -294,7 +294,7 @@ export default { ...config, plugins: [...config.plugins, {
 
   const footerText = await waitFor(
     "footer offline indicator",
-    () => evaluate(cdp, `document.querySelector(".start-footer .local-runtime")?.textContent ?? ""`).then((text) => (text.includes("Offline-ready") ? text : null)),
+    () => evaluate(cdp, `document.querySelector(".start-footer .local-runtime")?.textContent ?? ""`).then((text) => (text.includes("Works offline") ? text : null)),
     30_000,
     500
   );

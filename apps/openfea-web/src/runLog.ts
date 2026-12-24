@@ -6,9 +6,9 @@ export interface WorkspaceLogEntry {
 export type WorkspaceLogLevel = "OK" | "ERR" | "INFO";
 
 export function workspaceLogLevel(message: string): WorkspaceLogLevel {
-  const normalized = message.toLowerCase();
-  if (normalized.includes("complete") || normalized.includes("generated")) return "OK";
-  if (/(error|fail|failed|unavailable|not configured|not enabled)/.test(normalized)) return "ERR";
+  // A solve says at each round how large its error still is.
+  if (/\b(fail(ed)?|could not|unavailable)\b|\berror\b(?! \d)/i.test(message)) return "ERR";
+  if (/^(Results ready|Meshed with|Mesh generated)|\bcomplete\.|\bare ready\./.test(message)) return "OK";
   return "INFO";
 }
 

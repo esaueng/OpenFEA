@@ -105,7 +105,7 @@ export interface PrecacheAudit {
 
 /**
  * Audit a service-worker precache manifest (URLs from dist/sw.js) against the
- * actual dist listing. This is the build-time honesty gate: "Offline-ready"
+ * actual dist listing. This is the build-time honesty gate: "Works offline"
  * in the UI is keyed off SW activation, which Workbox only reaches after
  * fetching every manifest entry — so the manifest itself must cover
  * everything the app can lazily load.

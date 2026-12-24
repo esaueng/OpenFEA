@@ -233,7 +233,7 @@ export function StartScreen({ themeMode, onThemeModeChange, input, onInputChange
 }
 
 function StartFooter() {
-  // Truthful cache state (see lib/offlineStatus.ts): "Offline-ready" only
+  // Truthful cache state (see lib/offlineStatus.ts): "Works offline" only
   // once the service worker reports every precached asset (wasm included) in
   // cache; nothing at all when there is no service worker.
   const offlineReadiness = useSyncExternalStore(subscribeOfflineReadiness, getOfflineReadiness, getOfflineReadiness);
