@@ -6,11 +6,12 @@ import { amendProject } from "./projectDocument";
 import type { WorkspaceRuntime } from "./runtime";
 import { shallowEqual, watch } from "./store";
 import { patchSlice, withMessage, type WorkspaceState } from "./workspaceState";
+import { loadModule } from "../lib/loadModule";
 
 type StepRegistryReader = (contentBase64: string) => Promise<StepFaceRegistry>;
 
 const readStepRegistry: StepRegistryReader = async (contentBase64) => {
-  const stepFaces = await import("../stepFaces");
+  const stepFaces = await loadModule(() => import("../stepFaces"));
   return stepFaces.peekStepFaceRegistryForBase64(contentBase64) ?? stepFaces.stepFaceRegistryFromBase64(contentBase64);
 };
 

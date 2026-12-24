@@ -2,6 +2,7 @@ import React from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { AppErrorBoundary } from "./components/AppErrorBoundary";
+import { loadModule } from "./lib/loadModule";
 import { registerOfflineCaching } from "./lib/registerOfflineCaching";
 import "./theme/fonts.css";
 import "./theme/tokens.css";
@@ -24,12 +25,12 @@ registerOfflineCaching();
 // release builds still remove these URL-triggered harnesses.
 if ((import.meta.env.DEV || import.meta.env.VITE_BROWSER_PROOF === "1") && import.meta.env.VITE_WASM_MESHING !== "0") {
   const debugParams = new URLSearchParams(window.location.search);
-  if (debugParams.has("meshProof")) void import("./workers/meshHarness");
-  if (debugParams.has("stepSelectionProof")) void import("./workers/stepSelectionHarness");
-  if (debugParams.has("solveBench")) void import("./workers/solveBenchHarness");
+  if (debugParams.has("meshProof")) void loadModule(() => import("./workers/meshHarness"));
+  if (debugParams.has("stepSelectionProof")) void loadModule(() => import("./workers/stepSelectionHarness"));
+  if (debugParams.has("solveBench")) void loadModule(() => import("./workers/solveBenchHarness"));
 }
 if ((import.meta.env.DEV || import.meta.env.VITE_BROWSER_PROOF === "1") && new URLSearchParams(window.location.search).has("solveLadder")) {
-  void import("./workers/solveLadderHarness");
+  void loadModule(() => import("./workers/solveLadderHarness"));
 }
 
 createRoot(document.getElementById("root")!).render(

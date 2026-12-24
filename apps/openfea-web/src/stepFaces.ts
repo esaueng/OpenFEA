@@ -33,6 +33,7 @@ import {
 } from "./stepDisplayTessellation";
 import { readStepFileInDisplayWorker } from "./workers/stepDisplayWorkerClient";
 import { formatStepFaceAreaMm2 } from "./stepFaceLabels";
+import { loadModule } from "./lib/loadModule";
 
 export type StepFaceRecord = {
   /** Stable per-import id, global across meshes: "step-face-<k>". */
@@ -553,7 +554,7 @@ async function importStepRegistry(contentBase64: string): Promise<StepFaceRegist
   // tessellation. A different profile here would make the B-rep face registry
   // point at triangles that do not exist in the rendered mesh.
   const result = typeof Worker === "undefined"
-    ? readStepFileForDisplay(await (await import("./stepPreview")).getOcctImporter(), bytes)
+    ? readStepFileForDisplay(await (await loadModule(() => import("./stepPreview"))).getOcctImporter(), bytes)
     : await readStepFileInDisplayWorker(bytes);
   if (!result.success) {
     throw new Error(`STEP face registry import failed${result.errorCode ? ` (${result.errorCode})` : ""}.`);

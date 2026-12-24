@@ -1,11 +1,12 @@
 // Self-contained runner for scripts/verify-wasm-mesh-browser.mjs: serves the
 // browser-proof build with `vite preview`, starts headless Chrome, and runs
-// the bracket, STEP, mesh-then-solve and local sizing proofs against it in turn.
+// the bracket, STEP, mesh-then-solve and local sizing proofs against it in turn,
+// then the proof that the app recovers from aborted scripts.
 //
 // Usage (Node >= 22, Chrome installed):
 //   VITE_BROWSER_PROOF=1 pnpm --filter @openfea/web build
 //   node scripts/run-wasm-mesh-browser.mjs
-// Env: PORT (5196), CDP_PORT (9333), CHROME_BIN, PROOFS (bracket,step,run,localsizing),
+// Env: PORT (5196), CDP_PORT (9333), CHROME_BIN, PROOFS (bracket,step,run,localsizing,recovery),
 // PROOF_TIMEOUT_MS (passed through; 180000 per proof).
 // Exit code: the first failing proof's code (1 gate failed, 2 timeout), else 0.
 import { spawn, spawnSync } from "node:child_process";
@@ -16,8 +17,8 @@ import { fileURLToPath } from "node:url";
 
 const PORT = Number(process.env.PORT ?? 5196);
 const CDP_PORT = Number(process.env.CDP_PORT ?? 9333);
-const PROOFS = (process.env.PROOFS ?? "bracket,step,run,localsizing").split(",").map((proof) => proof.trim()).filter(Boolean);
-const QUERY = { bracket: "1", step: "step", run: "run", localsizing: "localsizing" };
+const PROOFS = (process.env.PROOFS ?? "bracket,step,run,localsizing,recovery").split(",").map((proof) => proof.trim()).filter(Boolean);
+const QUERY = { bracket: "1", step: "step", run: "run", localsizing: "localsizing", recovery: null };
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 const profileDir = mkdtempSync(join(tmpdir(), "openfea-meshproof-"));
 const children = [];
@@ -68,7 +69,7 @@ async function waitFor(label, probe, timeoutMs = 30_000) {
 }
 
 for (const proof of PROOFS) {
-  if (!QUERY[proof]) throw new Error(`Unknown proof "${proof}"; expected one of ${Object.keys(QUERY).join(", ")}.`);
+  if (!Object.hasOwn(QUERY, proof)) throw new Error(`Unknown proof "${proof}"; expected one of ${Object.keys(QUERY).join(", ")}.`);
 }
 
 spawnChild("pnpm", ["--filter", "@openfea/web", "exec", "vite", "preview", "--host", "127.0.0.1", "--port", String(PORT), "--strictPort"], { cwd: repoRoot });
@@ -86,9 +87,10 @@ spawnChild(chromeBinary(), [
 
 for (const proof of PROOFS) {
   console.log(`[meshproof] ${proof}`);
-  const { status } = spawnSync(process.execPath, [join(repoRoot, "scripts/verify-wasm-mesh-browser.mjs")], {
+  const script = QUERY[proof] ? "verify-wasm-mesh-browser.mjs" : "verify-module-recovery-browser.mjs";
+  const { status } = spawnSync(process.execPath, [join(repoRoot, "scripts", script)], {
     stdio: "inherit",
-    env: { ...process.env, PROOF: proof, CDP_PORT: String(CDP_PORT), PAGE_URL: `http://127.0.0.1:${PORT}/?meshProof=${QUERY[proof]}` }
+    env: { ...process.env, PROOF: proof, CDP_PORT: String(CDP_PORT), PAGE_URL: `http://127.0.0.1:${PORT}/${QUERY[proof] ? `?meshProof=${QUERY[proof]}` : ""}` }
   });
   if (status !== 0) {
     console.error(`[meshproof] ${proof} failed with exit code ${status}`);

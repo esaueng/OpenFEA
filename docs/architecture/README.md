@@ -7,6 +7,7 @@ OpenFEA's production workflow runs in the browser. There is no separate API serv
 - The React/Vite web app owns CAD import and analytic part creation, study setup, meshing, solving, local project save/open, result visualization, and reports.
 - Browser workers run geometry/mesh and OpenFEA Core solve jobs. localStorage and IndexedDB persist workspace state and completed results; portable project files embed geometry and saved results.
 - The service worker caches app and analysis assets. The app reports offline readiness only after installation completes.
+- Chrome can abort script requests of a healthy page. Every lazy chunk loads through `loadModule`, which tries once more, and `startup-recovery.js` does the same for the entry script. [Aborted module loads](module-load-failures.md) has the cause and the evidence.
 - The Cloudflare Worker serves static assets, health routes, consent-gated client-encrypted recovery backups, and the Glimpse analytics relay. It stores no plaintext project snapshot or decryption key. Aggregate backend metrics and optional browser analytics follow the controls in [Glimpse integration](../glimpse.md).
 - `pnpm build:cloudflare` builds Core and the web app. Core packages resolve from this repo's emitted `packages/*/dist` exports.
 

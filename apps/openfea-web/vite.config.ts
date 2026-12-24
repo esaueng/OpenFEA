@@ -223,6 +223,8 @@ export default defineConfig({
             {
               name: "react-vendor",
               test: (id) => id.includes("vite/preload-helper")
+                // On its own it would be one more file that the start of the app needs.
+                || id.includes("/src/lib/loadModule")
                 || id.includes("/node_modules/.pnpm/react@")
                 || id.includes("/node_modules/.pnpm/react-dom@")
                 || id.includes("/node_modules/.pnpm/scheduler@"),

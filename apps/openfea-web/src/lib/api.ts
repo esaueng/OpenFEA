@@ -27,6 +27,7 @@ import {
   type LocalRunRecord,
   type RunSubscription
 } from "./localRunStore";
+import { loadModule } from "./loadModule";
 
 export type { RunSubscription } from "./localRunStore";
 
@@ -315,7 +316,7 @@ export async function repairUploadedStepModel(
   if (import.meta.env.VITE_WASM_MESHING === "0" || typeof Worker === "undefined") {
     throw new Error("STEP repair is unavailable in this browser build.");
   }
-  const client = await import("../workers/meshWorkerClient");
+  const client = await loadModule(() => import("../workers/meshWorkerClient"));
   const repaired = await client.repairStepFileInWorker({
     stepContent: base64ToArrayBuffer(embeddedModel.contentBase64)
   });
@@ -346,7 +347,7 @@ async function inspectStepGeometryForUpload(filename: string, contentBase64: str
   try {
     const cached = peekStepSurfacePreview(contentBase64);
     if (cached) return stepGeometryMetadataFromInspection(cached.inspection);
-    const client = await import("../workers/meshWorkerClient");
+    const client = await loadModule(() => import("../workers/meshWorkerClient"));
     const { inspection } = await client.inspectStepFileInWorker({ stepContent: base64ToArrayBuffer(contentBase64) });
     return stepGeometryMetadataFromInspection(inspection);
   } catch (error) {
@@ -421,7 +422,7 @@ async function stepDisplayFacesForUpload(filename: string, contentBase64: string
     const extension = filename.trim().split(".").pop()?.toLowerCase();
     if (extension !== "step" && extension !== "stp") return {};
     try {
-      const stepFaces = await import("../stepFaces");
+      const stepFaces = await loadModule(() => import("../stepFaces"));
       const registry = await stepFaces.stepFaceRegistryFromBase64(contentBase64);
       return {
         faces: registry.displayFaces.length ? registry.displayFaces : undefined,
