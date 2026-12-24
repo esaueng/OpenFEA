@@ -23,7 +23,7 @@ const RUN_FIGURES = {
   displacement: { label: "Largest movement", field: "displacement" },
   safety_factor: { label: "Safety factor, yield" },
   resonance: { label: "Worst frequency" },
-  frequency: { label: "First frequency" },
+  frequency: { label: "Lowest natural frequency" },
   load_factor: { label: "Buckling load factor" },
   temperature: { label: "Highest temperature", field: "temperature", change: "difference" },
   heat_flux: { label: "Largest heat flux", field: "heat_flux" }
@@ -202,7 +202,7 @@ export interface RunHistoryRow {
   fromFile?: boolean;
   /** What the safety factor is held against, where that differs in the table. */
   strength?: string;
-  /** One cell for each column; null where the run has no such figure. `wholePart` where the others are judged. */
+  /** One cell for each column; null where the run has no such figure. `wholePart` where a judged one is not known. */
   cells: Array<{ value: string; change: string | null; wholePart?: boolean } | null>;
   /** What the setup did differently from the run it is compared with; null when there is none. */
   setupChanges: string[] | null;
@@ -241,12 +241,12 @@ export const isUnreal = ({ loadFraction, figures }: Pick<RunHistoryRecord, "figu
 /** Whether a run without figures ended because the part let go, and not only the calculation. */
 export const hasLetGo = ({ figures }: Pick<RunHistoryRecord, "figures">) => figures.some(({ id, value }) => id === "plastic_strain" && value > LARGEST_FOLLOWED_STRAIN);
 
-/** `judged` has the runs whose judged figures are known, by run id. */
-export function runHistoryTable(project: Pick<Project, "runHistory" | "unitSystem">, studyId: string, judged: ReadonlyMap<string, JudgedFigures> = new Map()): RunHistoryTable {
+/** `judged` has the runs whose judged figures are known, by run id; none where the answers leave nothing out. */
+export function runHistoryTable(project: Pick<Project, "runHistory" | "unitSystem">, studyId: string, judged?: ReadonlyMap<string, JudgedFigures>): RunHistoryTable {
   const records = runRecordsOf(project, studyId);
-  const figuresOf = (record: RunHistoryRecord | undefined) => (record && judged.get(record.runId)?.figures) ?? record?.figures ?? [];
-  const isJudged = ({ id }: Pick<RunFigure, "id">) => isJudgedFigure(id) && records.some(({ runId }) => judged.has(runId));
-  const strengths = records.map(({ runId }) => judged.get(runId)?.strength ?? "yield");
+  const figuresOf = (record: RunHistoryRecord | undefined) => (record && judged?.get(record.runId)?.figures) ?? record?.figures ?? [];
+  const isJudged = ({ id }: Pick<RunFigure, "id">) => isJudgedFigure(id) && records.some(({ runId }) => judged?.has(runId));
+  const strengths = records.map(({ runId }) => judged?.get(runId)?.strength ?? "yield");
   const columns = Object.keys(RUN_FIGURES).flatMap((id): RunHistoryColumn[] => {
     const figure = figuresOf(records.at(-1)).find((candidate) => candidate.id === id);
     if (!figure) return [];
@@ -265,13 +265,13 @@ export function runHistoryTable(project: Pick<Project, "runHistory" | "unitSyste
       const [before, after] = [earlier, record].map((item) => figuresOf(item).find((candidate) => candidate.id === id));
       if (!after || isUnreal(record)) return null;
       const { value } = figureForUnits(after, project.unitSystem);
-      const compared = judged.get(record.runId)?.changes;
+      const compared = judged?.get(record.runId)?.changes;
       // A part that gave way has its figures at a share of the load, which is not the same question. Nor is a judged figure the one of the whole part.
-      const isAlike = earlier && earlier.loadFraction === record.loadFraction && (!isJudgedFigure(id) || judged.has(earlier.runId) === judged.has(record.runId));
+      const isAlike = earlier && earlier.loadFraction === record.loadFraction && (!isJudgedFigure(id) || judged?.has(earlier.runId) === judged?.has(record.runId));
       return {
         value: formatResultNumber(value),
         change: compared ? compared[id] ?? null : before && isAlike ? figureChange(figureForUnits(before, project.unitSystem).value, value, definitionOf(id).change) : null,
-        ...(isJudged(after) && !judged.has(record.runId) ? { wholePart: true } : {})
+        ...(judged && isJudgedFigure(id) && !judged.has(record.runId) && !record.figures.some((figure) => figure.id === "plastic_strain") ? { wholePart: true } : {})
       };
     }),
     setupChanges: earlier ? runSetupChanges(earlier, record, project.unitSystem) : null

@@ -154,6 +154,9 @@ describe("the table", () => {
       { value: "100", change: null, wholePart: true }
     ]);
     expect(rows[1]!.cells[1]!.change).toBe("+100%");
+    // Also where none is known, but not where the answers leave nothing out.
+    expect(runHistoryTable(history, study.id, new Map()).rows.map(({ cells }) => cells[0]!.wholePart)).toEqual([true, true, true]);
+    expect(runHistoryTable(history, study.id).rows[0]!.cells[0]).not.toHaveProperty("wholePart");
     const [latest] = runHistoryTable(history, study.id, new Map([["run-3", judged(30, null)], ["run-2", judged(40)]])).rows;
     expect(latest!.cells[0]!.change).toBeNull();
     expect(rows.map(({ strength }) => strength)).toEqual([undefined, undefined, undefined]);

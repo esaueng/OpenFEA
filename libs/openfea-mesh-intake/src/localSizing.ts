@@ -308,14 +308,14 @@ export function localSizingPreflight(estimate: MeshSizeEstimate, options: { elem
     return {
       ...base,
       status: "block",
-      message: `These local sizes need about ${formatCount(estimatedDofs / 3)} nodes, far more than the ${formatCount(options.maxDofs / 3)} that can be solved here. Make them larger, remove a face, or choose a coarser mesh.`
+      message: `These local sizes need about ${formatCount(estimatedDofs / 3)} nodes, far more than the ${formatCount(Math.floor(options.maxDofs / 3))} that can be solved here. Make them larger, remove a face, or choose a coarser mesh.`
     };
   }
   if (estimatedDofs > options.maxDofs) {
     return {
       ...base,
       status: "warn",
-      message: `These local sizes need about ${formatCount(estimatedDofs / 3)} nodes, more than the ${formatCount(options.maxDofs / 3)} that can be solved here. All elements are made larger until the mesh fits.`
+      message: `These local sizes need about ${formatCount(estimatedDofs / 3)} nodes, more than the ${formatCount(Math.floor(options.maxDofs / 3))} that can be solved here. All elements are made larger until the mesh fits.`
     };
   }
   return { ...base, status: "ok" };

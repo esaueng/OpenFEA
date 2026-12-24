@@ -54,7 +54,7 @@ function RunsOfStudy({ study }: { study: Study }) {
       project={project}
       study={study}
       shownRunId={shownRunId}
-      judged={onRecord?.judged}
+      judged={study.type === "static_stress" ? onRecord?.judged : undefined}
       pictured={onRecord?.pictured}
       compared={comparison ? [comparison.left.runId, comparison.right.runId] : undefined}
       onCompare={(older, newer) => open({ left: { studyId: study.id, runId: older }, right: { studyId: study.id, runId: newer } })}
