@@ -42,11 +42,10 @@ import { partFaces, solvedFaces } from "../components/viewer/results/solvedFaces
 import { createNamedFaceSelection, faceSelectionLookup, namedSelectionFacesFor, parseFaceSetFingerprint } from "../namedSelections";
 import { assignedFaceTintsForStudy } from "../assignedFaceTints";
 import type { SolverSurfaceMesh } from "../projectFile";
-import { getOcctImporter, stepPreviewFromBase64 } from "../stepPreview";
-import {
-  readStepFileForDisplay,
-  type StepDisplayLod
-} from "../stepDisplayTessellation";
+import { stepPreviewFromBase64 } from "../stepPreview";
+import { readStepFile } from "../stepReader";
+import { activeStepReader, stepReaderReport, type StepReader } from "../stepReaderChoice";
+import type { StepDisplayLod } from "../stepDisplayTessellation";
 
 const CYLINDER_DIAMETERS_MM = [1, 25, 500] as const;
 const FIXTURE_CREATED_AT = new Date("2026-07-29T00:00:00Z");
@@ -102,13 +101,14 @@ export type StepSelectionScaleProof = {
 
 export type StepSelectionProofResult = {
   ok: boolean;
+  /** What reads STEP files on this page. */
+  reader: StepReader;
   scales: StepSelectionScaleProof[];
   hole: { wallId: string; flatIds: string[]; detailed: RimPicks; balanced: RimPicks } | null;
   failures: string[];
 };
 
 export async function runStepSelectionProof(): Promise<StepSelectionProofResult> {
-  const importer = await getOcctImporter();
   const scales: StepSelectionScaleProof[] = [];
   const failures: string[] = [];
 
@@ -123,7 +123,7 @@ export async function runStepSelectionProof(): Promise<StepSelectionProofResult>
       requireCondition(stepText.includes("CIRCLE"), `${diameterMm} mm fixture lost its exact circular edges`);
 
       const contentBase64 = btoa(stepText);
-      const detailed = await inspectLod(importer, contentBase64, stepText, "detailed");
+      const detailed = await inspectLod(contentBase64, stepText, "detailed");
       const wall = requireFace(
         detailed.registry.faces.find((face) => face.surfaceType === "cylindrical" && !face.cylinder?.interior),
         `${diameterMm} mm detailed cylindrical wall`
@@ -138,7 +138,7 @@ export async function runStepSelectionProof(): Promise<StepSelectionProofResult>
       const supportSelection = requireSelection(study, study.constraints[0]?.selectionRef, "fixed support");
       const loadSelection = requireSelection(study, study.loads[0]?.selectionRef, "force load");
 
-      const balanced = await inspectLod(importer, contentBase64, stepText, "balanced");
+      const balanced = await inspectLod(contentBase64, stepText, "balanced");
       const proof: StepSelectionScaleProof = {
         diameterMm,
         supportFaceId: requireGeometryFaceId(supportSelection, "fixed support"),
@@ -177,22 +177,23 @@ export async function runStepSelectionProof(): Promise<StepSelectionProofResult>
     }
   }
 
-  const hole = await holeProof(importer).catch((error: unknown) => {
+  const hole = await holeProof().catch((error: unknown) => {
     failures.push(`hole: ${error instanceof Error ? error.message : String(error)}`);
     return null;
   });
 
   return {
     ok: failures.length === 0 && scales.length === CYLINDER_DIAMETERS_MM.length,
+    reader: activeStepReader,
     scales,
     hole,
     failures
   };
 }
 
-async function holeProof(importer: Awaited<ReturnType<typeof getOcctImporter>>): Promise<StepSelectionProofResult["hole"]> {
+async function holeProof(): Promise<StepSelectionProofResult["hole"]> {
   const picksAt = async (lod: StepDisplayLod) => {
-    const { object, registry } = await displayedPart(importer, btoa(boxWithBoreStep), boxWithBoreStep, lod);
+    const { object, registry } = await displayedPart(btoa(boxWithBoreStep), boxWithBoreStep, lod);
     const wall = requireFace(registry.faces.find(({ cylinder }) => cylinder?.interior), `${lod} hole wall`);
     try {
       return { registry, wall, picks: picksBesideRim(object, registry, wall) };
@@ -219,13 +220,14 @@ type InspectedLod = {
 };
 
 async function displayedPart(
-  importer: Awaited<ReturnType<typeof getOcctImporter>>,
   contentBase64: string,
   stepText: string,
   lod: StepDisplayLod
 ): Promise<{ object: THREE.Group; registry: StepFaceRegistry }> {
-  const imported = readStepFileForDisplay(importer, new TextEncoder().encode(stepText), lod);
-  requireCondition(imported.success, `${lod} OCCT import failed${imported.errorCode ? ` (${imported.errorCode})` : ""}`);
+  const imported = await readStepFile(contentBase64, new TextEncoder().encode(stepText), lod);
+  requireCondition(imported.success, `${lod} import failed${imported.errorCode ? ` (${imported.errorCode})` : ""}`);
+  const report = stepReaderReport();
+  requireCondition(activeStepReader === "opencascade" || report?.reader === "remus", `${lod} part was not read with Remus: ${report?.reason ?? "no report"}`);
   const { object } = await stepPreviewFromBase64(contentBase64, "#63a9e5", {
     includeEdges: lod === "detailed",
     shareMaterials: lod === "balanced",
@@ -235,12 +237,11 @@ async function displayedPart(
 }
 
 async function inspectLod(
-  importer: Awaited<ReturnType<typeof getOcctImporter>>,
   contentBase64: string,
   stepText: string,
   lod: StepDisplayLod
 ): Promise<InspectedLod> {
-  const { object, registry } = await displayedPart(importer, contentBase64, stepText, lod);
+  const { object, registry } = await displayedPart(contentBase64, stepText, lod);
   try {
     return {
       registry,
@@ -590,6 +591,7 @@ if (new URLSearchParams(window.location.search).has("stepSelectionProof")) {
   }).catch((error: unknown) => {
     const result: StepSelectionProofResult = {
       ok: false,
+      reader: activeStepReader,
       scales: [],
       hole: null,
       failures: [error instanceof Error ? `${error.message}\n${error.stack ?? ""}` : String(error)]

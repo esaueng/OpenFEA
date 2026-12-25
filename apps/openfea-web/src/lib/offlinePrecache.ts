@@ -9,6 +9,8 @@
 //   compressGmshWasmForDeploy plugin in vite.config.ts, which DELETES the raw
 //   gmsh-core-<hash>.wasm).
 // - occt-import-js: shipped raw (assets/occt-import-js-<hash>.wasm, ~7.4 MiB).
+// - Remus STEP reader: shipped as assets/openfea-cad-<hash>.wasm.gz, ~1 MiB
+//   (cadWasmAsset.ts).
 //
 // This module is pure and shared between vite.config.ts (Workbox glob
 // options) and unit tests (precache-entry derivation), so the "what must be
@@ -66,7 +68,7 @@ export const PRECACHE_GLOB_IGNORES = ["**/gmsh-core-*.wasm"];
 export const MAX_PRECACHE_FILE_BYTES = 25 * 1024 * 1024;
 
 const RAW_GMSH_WASM_PATTERN = /(^|\/)gmsh-core-[^/]*\.wasm$/;
-const GMSH_WASM_GZ_PATTERN = /(^|\/)gmsh-core-[^/]*\.wasm\.gz$/;
+const COMPRESSED_WASM_PATTERN = /\.wasm\.gz$/;
 export const GMSH_WASM_MANIFEST_URL = "assets/gmsh-wasm.json";
 
 /** Generated service-worker machinery is never part of its own precache. */
@@ -90,7 +92,7 @@ export function requiredOfflineUrls(distFiles: string[]): string[] {
     .filter((file) => {
       if (SERVICE_WORKER_FILE_PATTERN.test(file)) return false;
       if (RAW_GMSH_WASM_PATTERN.test(file)) return false; // deleted post-compress; must not be required OR present
-      return /\.(js|mjs|css|html|png|ttf|wasm|webmanifest)$/.test(file) || GMSH_WASM_GZ_PATTERN.test(file) || file === GMSH_WASM_MANIFEST_URL;
+      return /\.(js|mjs|css|html|png|ttf|wasm|webmanifest)$/.test(file) || COMPRESSED_WASM_PATTERN.test(file) || file === GMSH_WASM_MANIFEST_URL;
     })
     .sort();
 }

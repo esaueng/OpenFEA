@@ -31,7 +31,7 @@ import {
   readStepFileForDisplay,
   stepDisplayCacheKey
 } from "./stepDisplayTessellation";
-import { readStepFileInDisplayWorker } from "./workers/stepDisplayWorkerClient";
+import { readStepFile } from "./stepReader";
 import { formatStepFaceAreaMm2 } from "./stepFaceLabels";
 import { loadModule } from "./lib/loadModule";
 
@@ -515,7 +515,7 @@ async function importStepRegistry(contentBase64: string): Promise<StepFaceRegist
   // point at triangles that do not exist in the rendered mesh.
   const result = typeof Worker === "undefined"
     ? readStepFileForDisplay(await (await loadModule(() => import("./stepPreview"))).getOcctImporter(), bytes)
-    : await readStepFileInDisplayWorker(bytes);
+    : await readStepFile(contentBase64, bytes);
   if (!result.success) {
     throw new Error(`STEP face registry import failed${result.errorCode ? ` (${result.errorCode})` : ""}.`);
   }

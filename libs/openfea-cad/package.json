@@ -1,0 +1,22 @@
+{
+  "name": "@openfea/cad",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Reads STEP files with the Remus geometry kernel, compiled to WebAssembly.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./agreement": "./src/agreement.ts",
+    "./cad.wasm": "./src/generated/cad.wasm"
+  },
+  "scripts": {
+    "build:wasm": "node scripts/build-wasm.mjs",
+    "verify:wasm": "node scripts/build-wasm.mjs --check",
+    "test:rust": "cargo test --release --locked",
+    "lint:rust": "cargo fmt --check && cargo clippy --release --locked --all-targets -- -D warnings"
+  },
+  "devDependencies": {
+    "occt-import-js": "^0.0.23"
+  },
+  "license": "Apache-2.0"
+}

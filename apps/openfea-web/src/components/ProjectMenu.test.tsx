@@ -144,3 +144,19 @@ describe("ProjectMenu", () => {
     expect(calls).toEqual(["gallery", "shortcuts"]);
   });
 });
+
+describe("the STEP reader", () => {
+  test("is OpenCASCADE until Remus is chosen, and changes with the next page", () => {
+    window.localStorage.clear();
+    renderMenu();
+    const readers = within(screen.getByRole("radiogroup", { name: "Read STEP files with" }));
+    expect(readers.getByRole("radio", { checked: true }).textContent).toBe("OpenCASCADE");
+    fireEvent.click(readers.getByRole("radio", { name: "Remus (trial)" }));
+    expect(readers.getByRole("radio", { checked: true }).textContent).toBe("Remus (trial)");
+    expect(window.localStorage.getItem("opencae.step.reader")).toBe("remus");
+    expect(screen.getByText("Reload the page to change it.")).toBeTruthy();
+    fireEvent.click(readers.getByRole("radio", { name: "OpenCASCADE" }));
+    expect(window.localStorage.getItem("opencae.step.reader")).toBeNull();
+    expect(screen.queryByText("Reload the page to change it.")).toBeNull();
+  });
+});

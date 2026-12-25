@@ -1,0 +1,102 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { OcctImportResult } from "occt-import-js";
+import type { CadBody } from "@openfea/cad";
+import { displayMeshOf } from "@openfea/cad/agreement";
+
+const remus = vi.fn<(content: Uint8Array, lod: string) => Promise<CadBody[]>>();
+const openCascade = vi.fn<(content: Uint8Array, lod: string) => Promise<OcctImportResult>>();
+vi.mock("./workers/stepRemusWorkerClient", () => ({ readStepFileWithRemus: remus }));
+vi.mock("./workers/stepDisplayWorkerClient", () => ({ readStepFileInDisplayWorker: openCascade, StepReaderStopped: class extends Error {} }));
+
+/** A box whose faces come in the given order, with two triangles each. */
+function box(order = [0, 1, 2, 3, 4, 5], height = 30): CadBody {
+  const [x, y, z] = [10, 20, height];
+  const faces = [
+    [[0, 0, 0], [0, y, 0], [x, y, 0], [x, 0, 0]],
+    [[0, 0, z], [x, 0, z], [x, y, z], [0, y, z]],
+    [[0, 0, 0], [x, 0, 0], [x, 0, z], [0, 0, z]],
+    [[0, y, 0], [0, y, z], [x, y, z], [x, y, 0]],
+    [[0, 0, 0], [0, 0, z], [0, y, z], [0, y, 0]],
+    [[x, 0, 0], [x, y, 0], [x, y, z], [x, 0, z]]
+  ];
+  return {
+    name: "Box",
+    positions: Float32Array.from(order.flatMap((face) => faces[face]!.flat())),
+    normals: new Float32Array(72),
+    indices: Uint32Array.from(order.flatMap((_, face) => [0, 1, 2, 0, 2, 3].map((corner) => 4 * face + corner))),
+    faceOffsets: Uint32Array.from([0, 6, 12, 18, 24, 30, 36])
+  };
+}
+
+const reference = (): OcctImportResult => ({ success: true, meshes: [displayMeshOf(box())] });
+const content = new Uint8Array([1, 2, 3]);
+
+async function fresh() {
+  vi.resetModules();
+  const [{ readStepFile }, choice] = [await import("./stepReader"), await import("./stepReaderChoice")];
+  return { readStepFile, report: choice.stepReaderReport };
+}
+
+beforeEach(() => {
+  remus.mockReset();
+  openCascade.mockReset().mockImplementation(async () => reference());
+});
+
+describe("reading a STEP file", () => {
+  it("leaves Remus alone unless it is switched on", async () => {
+    const { readStepFile, report } = await fresh();
+    await readStepFile("QUJD", content);
+    expect(remus).not.toHaveBeenCalled();
+    expect(report()).toBeNull();
+  });
+
+  it("uses Remus when it finds the same faces in the same order", async () => {
+    const found = box();
+    remus.mockResolvedValue([found]);
+    const { readStepFile, report } = await fresh();
+    const result = await readStepFile("QUJD", content, "detailed", "remus");
+    expect(result.meshes![0]!.attributes!.position!.array).toBe(found.positions);
+    expect(report()).toEqual({ reader: "remus", lod: "detailed" });
+  });
+
+  it.each([
+    ["two faces trade places", async () => [box([1, 0, 2, 3, 4, 5])], "body 1, face 1"],
+    ["the part has another size", async () => [box(undefined, 31)], "the size or the place of the part"],
+    ["a body is missing", async () => [], "1 and 0 bodies"],
+    ["Remus refuses the file", async () => { throw new Error("no solid bodies"); }, "Remus did not read the file: no solid bodies"]
+  ])("keeps OpenCASCADE when %s", async (_, answer, reason) => {
+    remus.mockImplementation(answer);
+    const { readStepFile, report } = await fresh();
+    const result = await readStepFile("QUJD", content, "detailed", "remus");
+    expect(result).toEqual(reference());
+    expect(report()).toMatchObject({ reader: "opencascade", reason: expect.stringContaining(reason) });
+  });
+
+  it("reads once for the view and the faces to pick", async () => {
+    remus.mockResolvedValue([box()]);
+    const { readStepFile } = await fresh();
+    const [view, faces] = await Promise.all([readStepFile("QUJD", content, "detailed", "remus"), readStepFile("QUJD", content, "detailed", "remus")]);
+    expect(faces).toBe(view);
+    expect(openCascade).toHaveBeenCalledTimes(1);
+  });
+
+  // The faces of the first read may still be in use, and triangles are counted per reader.
+  it("never changes the reader of a file it has read before", async () => {
+    const { readStepFile } = await fresh();
+    remus.mockRejectedValueOnce(new Error("it took longer than 20 seconds")).mockResolvedValue([box()]);
+    await readStepFile("QUJD", content, "detailed", "remus");
+    await readStepFile("REVG", content, "detailed", "remus");
+    expect(await readStepFile("QUJD", content, "detailed", "remus")).toEqual(reference());
+    expect(remus).toHaveBeenCalledTimes(2);
+
+    remus.mockRejectedValueOnce(new Error("it took longer than 20 seconds"));
+    await expect(readStepFile("REVG", content, "detailed", "remus")).rejects.toThrow("Load the page again");
+  });
+
+  it("passes on that OpenCASCADE could not start", async () => {
+    remus.mockResolvedValue([box()]);
+    openCascade.mockRejectedValue(new Error("stopped"));
+    const { readStepFile } = await fresh();
+    await expect(readStepFile("QUJD", content, "detailed", "remus")).rejects.toThrow("stopped");
+  });
+});

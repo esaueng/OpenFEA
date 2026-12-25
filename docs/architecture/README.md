@@ -17,6 +17,10 @@ CAD entities remain the source of truth. Mesh entities are generated artifacts. 
 
 Factorization, eigenvalues and element matrices run in `@openfea/kernel`, a Rust module compiled to WebAssembly that uses helper threads inside the solve worker. [Numerical kernel](numerical-kernel.md) records why it exists, what was rejected and where its limits are.
 
+## STEP reader
+
+`occt-import-js` reads STEP files for the 3D view and for picking faces. `@openfea/cad`, which is Remus compiled to WebAssembly, can take over behind a switch, and is used only for files where both find the same faces. [STEP reader](step-reader.md) has the reasons and what is missing.
+
 ## Solver Boundaries
 
 Static, dynamic, and modal structural studies run through OpenFEA Core with explicit attribution. `BROWSER_SOLVE_LIMITS.maxDofs` is the code authority for the guarded product ceiling, currently 500,000 DOF (less on a device with under 8 GB of memory), and is passed by `@openfea/solve-pipeline` into every solver call. Below it the memory of the factorization decides, which depends on the shape of the part; [Architecture of the Core](../core/ARCHITECTURE.md#resource-boundaries-and-limitations) explains both limits. The cross-browser scale benchmark exercises approximately 100,000 DOF; it is a validation checkpoint, not performance certification of the 500,000-DOF ceiling. The built-in block models are meshed with a structured tetrahedral grid of the exact block (`structured_block_core`) and are computed FEA; proxy meshes (`structured_block_proxy`, `display_bounds_proxy`) and preview solvers stay labeled preview-only. Complex geometry is blocked from that path unless an actual connected Core volume mesh artifact is available, in which case the result can carry actual-volume-mesh FEA provenance.

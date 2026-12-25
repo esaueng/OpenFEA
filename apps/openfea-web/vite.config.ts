@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import { defineConfig, type PluginOption } from "vite";
 import react from "@vitejs/plugin-react";
+import { cadWasmAsset } from "./cadWasmAsset";
 import { gmshPthreadAsset } from "./gmshPthreadAsset";
 import { kernelWasmAsset } from "./kernelWasmAsset";
 import { troikaFallbackFonts } from "./troikaFallbackFonts";
@@ -181,7 +182,7 @@ function offlineAssetCaching(): PluginOption {
 }
 
 export default defineConfig({
-  plugins: [react(), workerEntries(), kernelWasmAsset(), wasmMeshingDisabled ? null : gmshPthreadAsset(), troikaFallbackFonts(), stubJsPdfHtmlDependencies(), stubMeshWorkerClientWhenDisabled(), compressGmshWasmForDeploy(), offlineAssetCaching()],
+  plugins: [react(), workerEntries(), kernelWasmAsset(), cadWasmAsset(), wasmMeshingDisabled ? null : gmshPthreadAsset(), troikaFallbackFonts(), stubJsPdfHtmlDependencies(), stubMeshWorkerClientWhenDisabled(), compressGmshWasmForDeploy(), offlineAssetCaching()],
   optimizeDeps: {
     // Keep the Emscripten glue out of dev pre-bundling: esbuild would inline
     // it under /node_modules/.vite/deps, where its import.meta.url-relative
