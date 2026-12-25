@@ -1,5 +1,6 @@
 import type { NormalizedOpenFEAModel, OpenFEAModelJson } from "@openfea/core";
 import type { Kernel, SolidOperators, SparseFactor } from "@openfea/kernel";
+import { CadFaces } from "./cad-faces";
 import { separableContacts } from "./connections";
 import { ContactForces, type ContactPairResult } from "./contact";
 import { findContactPoints, modelDiagonal, type ContactPair } from "./contact-geometry";
@@ -109,7 +110,7 @@ export function solveStaticNonlinear(input: CpuSolverInput, request: NonlinearRe
     friction: connection.frictionCoefficient,
     searchDistance: connection.searchTolerance
   }));
-  const found = pairs.length ? findContactPoints(model, pairs) : undefined;
+  const found = pairs.length ? findContactPoints(model, pairs, new CadFaces(model)) : undefined;
   if (found && !found.ok) return found;
   const prepared = prepareStaticLinearTetSystem(model, request.boundaryConditions, options, {
     solvedApart: found && { points: found.points, holdsSliding: (pair) => (pairs[pair].friction ?? 0) > 0 }

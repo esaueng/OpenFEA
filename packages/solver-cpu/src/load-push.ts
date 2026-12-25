@@ -126,8 +126,13 @@ function tractionOn(faces: CadFaces, motion: FreeMotion, surface: string, direct
       for (const { area, middle } of strip) {
         const radial = cylinder && radialAt(middle, cylinder);
         const size = dot(area, radial ? scaled(radial, Math.sign(dot(radial, normal))) : normal);
-        total.exactArea += size;
-        total.exact += size * alongForce(part, middle);
+        if (flat || cylinder) {
+          total.exactArea += size;
+          total.exact += size * alongForce(part, middle);
+        } else {
+          // The facets do not tell how such a face leans at its rim, so neither how much of the strip is on it.
+          total.doubt += Math.abs(size * (alongForce(part, middle) - mean));
+        }
       }
       if (edge.stray) total.doubt += areaBeside(edge) * Math.abs(alongForce(part, middleOf(edge)) - mean);
     }

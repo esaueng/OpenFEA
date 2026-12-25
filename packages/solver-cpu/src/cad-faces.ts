@@ -6,8 +6,10 @@ import { along, axisDistance, cross, distance, dot, mix, scaled, subtract, unit,
 const ON_SURFACE = 1e-4;
 /** Pieces into which a curved edge is cut. */
 const EDGE_STEPS = 16;
-/** Pieces along each side of a facet on a cylinder. */
-const FACET_STEPS = 8;
+/** A facet on a cylinder is cut into pieces that turn by at most this around it, in radians. */
+const PIECE_TURN = 0.4;
+/** Facets of one face that turn by less than this from each other are still on one smooth surface: six go around a hole. */
+const SMOOTH_COSINE = Math.cos((75 * Math.PI) / 180);
 /** Share of the bulge of an edge by which a curve through its corners can miss the true one, when only the corners tell. */
 const CURVE_DOUBT = 0.25;
 /** The same where a midside node is on that curve, up to this share of the bulge. */
@@ -161,7 +163,7 @@ export class CadFaces {
     const name = this.nameOfFacet.get(facet);
     if (name === undefined) return undefined;
     let strays = this.strays.get(name);
-    if (!strays) this.strays.set(name, (strays = facetStrays(this.model, this.face(name).facets)));
+    if (!strays) this.strays.set(name, (strays = facetStrays(this.model, this.face(name).facets, SMOOTH_COSINE)));
     return strays.get(facet);
   }
 
@@ -412,47 +414,67 @@ function smoothCurve(corners: readonly Vec3[], isClosed: boolean): Vec3[][] | un
   });
 }
 
-/** A facet moved straight out onto its cylinder, in pieces small enough to be flat, and what it passes on the way, positive on the side it faces. */
-function patchOnCylinder(nodes: readonly Vec3[], cylinder: BearingCylinder): Patch & { layer: Pick<Layer, "volume" | "middle"> } {
-  const { radius } = cylinder;
-  const pointAt = (row: number, column: number): Vec3 => {
-    const [b, c] = [row / FACET_STEPS, column / FACET_STEPS];
-    const a = 1 - b - c;
-    const shape = nodes.length === 6 ? [a * (2 * a - 1), b * (2 * b - 1), c * (2 * c - 1), 4 * a * b, 4 * b * c, 4 * c * a] : [a, b, c];
-    return [0, 1, 2].map((component) => shape.reduce((sum, share, local) => sum + share * nodes[local][component], 0)) as Vec3;
+/** Six points that integrate a polynomial of degree four over a triangle: corner share, weight. */
+const TRIANGLE_RULE = [[0.445948490915965, 0.223381589678011], [0.091576213509771, 0.109951743655322]] as const;
+
+type FacetPoint = { weight: number; shape: number[]; alongB: number[]; alongC: number[] };
+const facetPoints = new Map<string, FacetPoint[]>();
+
+/** Points over a facet of three or six nodes cut into pieces, with its shape functions and their slopes. */
+function pointsOnFacet(nodes: number, pieces: number): FacetPoint[] {
+  const key = `${nodes} ${pieces}`;
+  let points = facetPoints.get(key);
+  if (points) return points;
+  points = [];
+  const addPiece = (row: number, column: number, side: 1 | -1) => {
+    for (const [share, weight] of TRIANGLE_RULE) for (const [p, q] of [[share, share], [share, 1 - 2 * share], [1 - 2 * share, share]]) {
+      const [b, c] = [(row + side * p) / pieces, (column + side * q) / pieces];
+      const a = 1 - b - c;
+      points!.push({
+        weight: weight / (2 * pieces ** 2),
+        shape: nodes === 6 ? [a * (2 * a - 1), b * (2 * b - 1), c * (2 * c - 1), 4 * a * b, 4 * b * c, 4 * c * a] : [a, b, c],
+        alongB: nodes === 6 ? [1 - 4 * a, 4 * b - 1, 0, 4 * (a - b), 4 * c, -4 * c] : [-1, 1, 0],
+        alongC: nodes === 6 ? [1 - 4 * a, 0, 4 * c - 1, -4 * b, 4 * b, 4 * (a - c)] : [-1, 0, 1]
+      });
+    }
   };
-  const rows = Array.from({ length: FACET_STEPS + 1 }, (_, row) => Array.from({ length: FACET_STEPS + 1 - row }, (_column, column) => {
-    const drawn = pointAt(row, column);
-    return { drawn, exact: ontoCylinder(drawn, cylinder) };
-  }));
+  for (let row = 0; row < pieces; row += 1) for (let column = 0; column + row < pieces; column += 1) {
+    addPiece(row, column, 1);
+    if (row + column + 1 < pieces) addPiece(row + 1, column + 1, -1);
+  }
+  facetPoints.set(key, points);
+  return points;
+}
+
+/** A facet moved straight out onto its cylinder, and what it passes on the way, positive on the side it faces. */
+function patchOnCylinder(nodes: readonly Vec3[], cylinder: BearingCylinder): Patch & { layer: Pick<Layer, "volume" | "middle"> } {
+  const { center, axis, radius } = cylinder;
+  const directions = nodes.slice(0, 3).map((node) => radialAt(node, cylinder));
+  const turn = Math.acos(Math.max(-1, Math.min(1, ...directions.map((direction, index) => dot(direction, directions[(index + 1) % 3])))));
   let [area, volume] = [0, 0];
   const moment: Vec3 = [0, 0, 0];
   const layerMoment: Vec3 = [0, 0, 0];
-  const add = (...corners: Array<{ drawn: Vec3; exact: Vec3 }>) => {
-    const [a, b, c] = corners.map(({ exact }) => exact);
-    const size = Math.hypot(...cross(subtract(b, a), subtract(c, a))) / 2;
-    const middle = ontoCylinder(mix(mix(a, b, 0.5), c, 1 / 3), cylinder);
+  const combine = (shares: readonly number[]) => [0, 1, 2].map((component) => shares.reduce((sum, share, local) => sum + share * nodes[local][component], 0)) as Vec3;
+  for (const { weight, shape, alongB, alongC } of pointsOnFacet(nodes.length, Math.max(1, Math.ceil(turn / PIECE_TURN)))) {
+    const point = combine(shape);
+    const height = dot(subtract(point, center), axis);
+    const reach = axisDistance(point, cylinder);
+    const radial = radialAt(point, cylinder);
+    const facing = weight * dot(cross(combine(alongB), combine(alongC)), radial);
+    // On the way out, the area grows with the distance from the axis.
+    const size = (facing * radius) / reach;
+    const passed = (facing * (radius ** 2 - reach ** 2)) / (2 * reach);
+    const depth = (2 / 3) * (radius ** 2 + radius * reach + reach ** 2) / (radius + reach);
     area += size;
-    // The rule with the three corners and the middle is exact for a quadratic gap.
-    const [p, q, r] = corners.map(({ drawn }) => drawn);
-    const vector = scaled(cross(subtract(q, p), subtract(r, p)), 0.5);
-    let passed = 0;
-    for (const [point, share] of [[p, 1 / 12], [q, 1 / 12], [r, 1 / 12], [mix(mix(p, q, 0.5), r, 1 / 3), 3 / 4]] as const) {
-      const reach = axisDistance(point, cylinder);
-      passed += share * dot(vector, radialAt(point, cylinder)) * (radius ** 2 - reach ** 2) / (2 * reach);
-    }
     volume += passed;
     for (let component = 0; component < 3; component += 1) {
-      moment[component] += size * middle[component];
-      layerMoment[component] += passed * middle[component];
+      const foot = center[component] + height * axis[component];
+      moment[component] += size * (foot + radius * radial[component]);
+      layerMoment[component] += passed * (foot + depth * radial[component]);
     }
-  };
-  for (let row = 0; row < FACET_STEPS; row += 1) for (let column = 0; column + row < FACET_STEPS; column += 1) {
-    add(rows[row][column], rows[row + 1][column], rows[row][column + 1]);
-    if (row + column + 1 < FACET_STEPS) add(rows[row + 1][column], rows[row + 1][column + 1], rows[row][column + 1]);
   }
-  const centroid = area > 0 ? scaled(moment, 1 / area) : nodes[0];
-  return { area, centroid, layer: { volume, middle: Math.abs(volume) > 0 ? scaled(layerMoment, 1 / volume) : centroid } };
+  const centroid = area ? scaled(moment, 1 / area) : nodes[0];
+  return { area: Math.abs(area), centroid, layer: { volume, middle: volume ? scaled(layerMoment, 1 / volume) : centroid } };
 }
 
 function outwardSigns(model: NormalizedOpenFEAModel): Map<number, number> {

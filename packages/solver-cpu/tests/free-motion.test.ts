@@ -228,19 +228,19 @@ function closed(model: OpenFEAModelJson): OpenFEAModelJson {
   };
 }
 
-type RingShape = { radius: number; hole: number; beside?: number; around: number; skew?: number; twist?: number; top?: (x: number, y: number) => number };
+type RingShape = { radius: number; hole: number; beside?: number; around: number; skew?: number; twist?: number; taper?: number; top?: (x: number, y: number) => number };
 
 /**
  * A ring around z whose hole can lie beside its middle, with its nodes unevenly
  * spaced around when it is skewed. Its mesh is twisted, outside as far as asked:
  * with all corners on straight lines along it, it would be a bar with flat sides.
  */
-function ring({ radius, hole, beside = 0, around, skew = 0, twist = 1, top = () => height }: RingShape, mesh: Partial<Shape>): OpenFEAModelJson {
+function ring({ radius, hole, beside = 0, around, skew = 0, twist = 1, taper = 0, top = () => height }: RingShape, mesh: Partial<Shape>): OpenFEAModelJson {
   return closed(quarterOf({
     divisions: [1, around, 2], ...mesh,
     map: (u, v, w) => {
       const angle = 2 * Math.PI * v + skew * Math.sin(2 * Math.PI * v) + skew * Math.sin(4 * Math.PI * v + 1) / 2 - skew * Math.sin(1) / 2 + (((1 - u) / 10 + twist * u) * w * Math.PI) / (2 * around);
-      const [x, y] = [(1 - u) * (beside + hole * Math.cos(angle)) + u * radius * Math.cos(angle), ((1 - u) * hole + u * radius) * Math.sin(angle)];
+      const [x, y] = [(1 - u) * (beside + hole * (1 - taper * w) * Math.cos(angle)) + u * radius * Math.cos(angle), ((1 - u) * hole * (1 - taper * w) + u * radius) * Math.sin(angle)];
       return [x, y, w * top(x, y)];
     }
   }));
@@ -261,6 +261,25 @@ describe.each(MESHES)("a ring that can turn ($order, straight: $straightEdges)",
       expectRefused(model, [weight([0, -9810, 0])]);
       // It hangs from its hinge: the mesh is uneven, and the part is not.
       expect(linearOutcome(model, [weight([9810, 0, 0])])).toBe("accepted");
+    }
+  });
+
+  test("hangs from its hinge in balance on the coarsest mesh, also with a hole that is no cylinder", () => {
+    const shapes = [{ hole: 40, around: 6 }, { hole: 50, around: 6 }, { hole: 80, around: 8, skew: 0.15 }, { hole: 80, taper: 0.3, around: 8, skew: 0.15 }, { hole: 80, taper: 0.3, around: 6, skew: 0.1 }];
+    for (const shape of shapes) {
+      const model = ring({ radius: 100, twist: 0, ...shape }, mesh);
+      expect(linearOutcome(hinged(model, 100), [weight([9810, 0, 0])])).toBe("accepted");
+      expect(linearOutcome(hinged(model, 100), [weight([0, -9810, 0])])).toBe("singular-system");
+    }
+  });
+
+  test("is not turned by a force across the rim of a thin plate", () => {
+    for (const thickness of [2, 5]) for (const skew of [0.05, 0.12, -0.1]) for (const twist of [0.25, 0.5]) {
+      const model = ring({ radius: 100, hole: 50, around: 12, skew, twist, top: () => thickness }, mesh);
+      const held: OpenFEAModelJson = { ...hinged(model, 100), boundaryConditions: [{ name: "hinge", type: "fixed", nodeSet: "hinge", components: ["x", "y"] }, { name: "floor", type: "elasticSupport", surfaceSet: "w0", normalStiffness: 1000, tangentialStiffness: 0 }] };
+      const across = (totalForce: Point): LoadJson => ({ name: "across", type: "surfaceForce", surfaceSet: "u1", totalForce });
+      expect(linearOutcome(held, [across([1000, 0, 0])])).toBe("accepted");
+      expect(linearOutcome(held, [across([0, 1000, 0])])).toBe("singular-system");
     }
   });
 

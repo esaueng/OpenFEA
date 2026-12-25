@@ -93,6 +93,15 @@ async function meshed({ displayModel, registry }: Part, study: Study): Promise<S
 
 const FREE_TO_MOVE = new Set(["singular-system", "unconstrained", "insufficient-modal-constraints", "insufficient-buckling-constraints"]);
 
+/** The highest stress of a run, in MPa. */
+export async function highestStress(part: Part, study: Study): Promise<number> {
+  const outcome = trySolveOpenFeaCoreStudy({ study: await meshed(part, study), runId: "run", displayModel: part.displayModel });
+  if (!outcome.ok) throw new Error(outcome.reason);
+  const { summary } = outcome.result;
+  if (!("maxStress" in summary)) throw new Error("This analysis has no stress.");
+  return summary.maxStress;
+}
+
 /** What a run says: "held", or free with the outcome; another reason to stop is given in words. */
 export async function runOutcome(part: Part, study: Study): Promise<string> {
   let outcome: ReturnType<typeof trySolveOpenFeaCoreStudy>;

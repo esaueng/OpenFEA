@@ -5,7 +5,7 @@ import type { Study, SupportedStudyType } from "@openfea/schema";
 import { generateDisjointBarsStep, generateHeadedPinStep, generateLappedPlatesStep, generateLongBarStep, generatePinInBlockStep, generateRollerOnPlateStep, generateSeriesBarsStep, generateSlottedBlockStep, generateSplitBorePlateStep, generateSteppedPinStep, generateStripOnPlateStep, generateTouchingTBarStep } from "../../../libs/openfea-mesh-intake/src/stepFixtures";
 import { SAMPLE_ANALYSIS_OPTIONS } from "./components/sampleAnalysisOptions";
 import { constraintsWithHold, freeMotionOf } from "./freeMotion";
-import { elastic, face, fixed, fixturePart, force, moved, pressure, runOutcome, samplePart, stepPart, studyOf, symmetry, type Part, type Setup, type Vec3 } from "./freeMotion.testSupport";
+import { elastic, face, fixed, fixturePart, force, highestStress, moved, pressure, runOutcome, samplePart, stepPart, studyOf, symmetry, type Part, type Setup, type Vec3 } from "./freeMotion.testSupport";
 import { loadSampleProject } from "./lib/api";
 import { readStepFileForDisplay } from "./stepDisplayTessellation";
 import { runMeshOperation } from "./workers/meshOperations";
@@ -284,6 +284,18 @@ test.each([
     await expectAgreement(part, setup(X, [-1, 0, 0]), turned, "refused");
     await expectAgreement(part, setup(Y, [0, -1, 0]), balanced, "accepted");
   }
+});
+
+// Some edges of so coarse a hole stay straight and reach into the pin, which was then solved as a press fit.
+test.each([[1.5, 24], [2, 12], [1, 12], [3, 12]])("a contact that can open on a pin of radius %d mm has the stress of its load on %d mm elements", async (radius, size) => {
+  const part = await stepPart(await generatePinInBlockStep(0, radius), size);
+  const stress = (type: "tie" | "contact", newtons: number) => highestStress(part, studyOf(part, {
+    supports: [symmetry(face(4))], loads: [force(face(1), Y, newtons), force(face(3), [0, -1, 0], newtons)], contacts: join(type, 6, 7, type === "contact" ? { separation: true } : {})
+  }));
+  const [tied, open] = [await stress("tie", 100), await stress("contact", 100)];
+  expect(open).toBeGreaterThan(tied / 3);
+  expect(open).toBeLessThan(5 * tied);
+  expect(await stress("contact", 1) / open).toBeCloseTo(0.01, 3);
 });
 
 // The solver joins every face of one side with every face of the other, also across the gap below the head.
