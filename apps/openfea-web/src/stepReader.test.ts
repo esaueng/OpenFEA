@@ -129,6 +129,30 @@ describe("reading a STEP file", () => {
     expect(report()).toEqual(refused);
   });
 
+  it("compares a part once", async () => {
+    remus.mockResolvedValue([box()]);
+    const { readStepFile } = await fresh();
+    await readStepFile("QUJD", content, "detailed", "remus");
+    await readStepFile("REVG", content, "detailed", "remus");
+    await readStepFile("QUJD", content, "detailed", "remus");
+    expect(remus).toHaveBeenCalledTimes(3);
+    expect(openCascade).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not report on a file that gives no part", async () => {
+    remus.mockResolvedValue([box()]);
+    let finish = (): void => undefined;
+    openCascade.mockReturnValueOnce(new Promise((resolve) => { finish = () => resolve(reference()); })).mockResolvedValueOnce({ success: false }).mockResolvedValueOnce({ success: true, meshes: [] });
+    const { readStepFile, report } = await fresh();
+    const open = readStepFile("QUJD", content, "detailed", "remus");
+    expect(await readStepFile("REVG", content, "detailed", "remus")).toEqual({ success: false });
+    expect(await readStepFile("R0hJ", content, "detailed", "remus")).toEqual({ success: true, meshes: [] });
+    expect(report()).toBeNull();
+    finish();
+    await open;
+    expect(report()).toEqual({ reader: "remus", lod: "detailed" });
+  });
+
   it("passes on that OpenCASCADE could not start", async () => {
     remus.mockResolvedValue([box()]);
     openCascade.mockRejectedValue(new Error("stopped"));

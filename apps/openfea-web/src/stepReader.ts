@@ -11,17 +11,23 @@ const decided = new Map<string, StepReaderReport>();
 /** Reads that are not finished, and the last one that is. The view and the faces to pick share them. */
 const running = new Map<string, Promise<OcctImportResult>>();
 let latest: { key: string; result: Promise<OcctImportResult> } | null = null;
-let lastAsked = "";
+/** Reads in the order they were asked for, and the one the menu is about. */
+let asked = 0;
+let reported = 0;
 
 /** The bodies of a STEP file for the 3D view and for picking, with the reader this page uses. */
 export async function readStepFile(contentBase64: string, content: Uint8Array, lod: StepDisplayLod = "detailed", reader = activeStepReader): Promise<OcctImportResult> {
   if (reader === "opencascade") return readStepFileInDisplayWorker(content, lod);
   const key = stepDisplayCacheKey(contentBase64, lod);
-  lastAsked = key;
+  const order = (asked += 1);
   const result = await sharedRead(key, content, lod);
   const report = decided.get(key);
-  // The menu is about the part that was opened last, not about the one that took longest.
-  if (report && lastAsked === key) setStepReaderReport(report);
+  // The menu is about the part that was opened last, not about the one that
+  // took longest, nor about a file that no part came from.
+  if (report && order > reported && result.success && result.meshes?.length) {
+    reported = order;
+    setStepReaderReport(report);
+  }
   return result;
 }
 
@@ -41,6 +47,12 @@ async function readWithBoth(key: string, content: Uint8Array, lod: StepDisplayLo
   if (before === "opencascade") return readStepFileInDisplayWorker(content, lod);
 
   const remus = readStepFileWithRemus(content, lod).then((bodies) => ({ meshes: bodies.map(displayMeshOf) }), (error: unknown) => ({ reason: messageOf(error) }));
+  if (before === "remus") {
+    // Compared the first time. The same bytes give the same triangles.
+    const again = await remus;
+    if ("meshes" in again) return { success: true, meshes: again.meshes };
+    throw new StepReaderStopped("The STEP file was read with Remus before, and now it was not. Load the page again.");
+  }
   // OpenCASCADE says whether the file can be read at all, as without the trial.
   const reference = await readStepFileInDisplayWorker(content, lod);
   const found = await remus;
@@ -52,7 +64,6 @@ async function readWithBoth(key: string, content: Uint8Array, lod: StepDisplayLo
     decided.set(key, { reader: "remus", lod });
     return { success: true, meshes: found.meshes };
   }
-  if (before === "remus") throw new StepReaderStopped("The STEP file was read with Remus before, and now it was not. Load the page again.");
   decided.set(key, { reader: "opencascade", reason: reason ?? "", lod });
   return reference;
 }

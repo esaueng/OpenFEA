@@ -213,6 +213,13 @@ pub fn read_step(bytes: &[u8], fineness: Fineness, limits: Limits) -> Result<Vec
                 )
             });
         }
+        if pieces.len() > 1 && pieces.iter().filter(|piece| piece.len() == 1).count() > 1 {
+            // OpenCASCADE gives these in an order that follows no rule we found.
+            return Err(refusal(
+                "unsupported",
+                format!("body {} has several pieces of a single face", index + 1),
+            ));
+        }
         match &mut pieces[..] {
             // A walk is only needed to take a solid apart.
             [whole] => {
@@ -352,8 +359,9 @@ fn is_whole_ball(
 /// The faces of each part of a solid that hangs together. One solid in a file
 /// can be several parts that do not touch, and the user sees those as bodies.
 ///
-/// Parts come in the order of their first face. In a part, the next face is
-/// the first one of the file that shares an edge with the faces before it.
+/// Parts come in the order of their first face, but a part of a single face
+/// (a ring) comes last. In a part, the next face is the first one of the file
+/// that shares an edge with the faces before it.
 /// This is the order OpenCASCADE was seen to give such a solid, and projects
 /// count faces in it.
 fn pieces(mesh: &TriangleMesh, face_offsets: &[u32], faces: &[Vec<usize>]) -> Vec<Vec<Vec<usize>>> {
@@ -390,6 +398,9 @@ fn pieces(mesh: &TriangleMesh, face_offsets: &[u32], faces: &[Vec<usize>]) -> Ve
         }
         pieces.push(piece);
     }
+    let (single, mut pieces): (Vec<_>, Vec<_>) =
+        pieces.into_iter().partition(|piece| piece.len() == 1);
+    pieces.extend(single);
     pieces
 }
 

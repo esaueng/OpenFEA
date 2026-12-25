@@ -38,9 +38,22 @@ function derivedDifference(reference: StepFaceRegistry, candidate: StepFaceRegis
     const { meshIndex } = reference.faces[face]!;
     return `body ${meshIndex + 1}, face ${face - reference.faces.findIndex((record) => record.meshIndex === meshIndex) + 1} has another shape`;
   }
-  const sizes = [reference, candidate].map((registry) => (["coarse", "medium", "fine", "ultra"] as const).map((preset) =>
-    meshSizingForPart({ part: stepPartMeasure(registry), preset, curvedFaces: stepCurvedFaces(registry) }).size));
+  const inputs = [reference, candidate].map((registry) => ({ part: stepPartMeasure(registry), curvedFaces: stepCurvedFaces(registry) })) as [SizeInput, SizeInput];
+  // The search for a size is slow with many round faces.
+  if (sameInput(...inputs)) return null;
+  const sizes = inputs.map((input) => (["coarse", "medium", "fine", "ultra"] as const).map((preset) => meshSizingForPart({ ...input, preset }).size));
   return sizes[0]!.every((size, preset) => Math.abs(sizes[1]![preset]! - size) <= MESH_SIZE_TOLERANCE * size) ? null : "the size of the elements";
+}
+
+type SizeInput = { part: ReturnType<typeof stepPartMeasure>; curvedFaces: ReturnType<typeof stepCurvedFaces> };
+
+/** Whether what the element size is made from is so close that the size can not differ by as much as is allowed. */
+function sameInput(left: SizeInput, right: SizeInput): boolean {
+  const close = (a = 0, b = 0) => Math.abs(a - b) <= 0.005 * Math.max(a, b);
+  return close(left.part.volume, right.part.volume) && close(left.part.surfaceArea, right.part.surfaceArea)
+    && close(left.part.diagonal, right.part.diagonal) && close(left.part.thinnestSection, right.part.thinnestSection)
+    && left.curvedFaces.length === right.curvedFaces.length
+    && left.curvedFaces.every((face, index) => face.faceId === right.curvedFaces[index]!.faceId && close(face.radius, right.curvedFaces[index]!.radius));
 }
 
 /** Remus knows the exact surface, so it may tell more about a face than the triangles of OpenCASCADE do. It may not tell less. */

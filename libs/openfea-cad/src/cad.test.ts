@@ -173,20 +173,52 @@ describe("STEP import with Remus", () => {
     expect(refusalOf(turned)).toBe("unsupported");
   });
 
+  /** What the reader says of a file with these entities and one representation of `items`. `unreadable` is what a file gets that passes the check. */
+  const withItems = (items: string, data: string) => refusalOf(withData(`#90=SHAPE_REPRESENTATION('',(${items}),#91);${data}`));
+
   it.each([
-    ["a body Remus passes over", "#1 = (BREP_WITH_VOIDS((#2)) FACETED_BREP ( ) SOLID_MODEL());", "unsupported"],
-    ["a body that is no solid", "#1 = CSG_SOLID ('', #2);", "not-solid"],
-    ["a second section", "ENDSEC;\nDATA('b',('AP214'));", "unsupported"],
-    ["solids out of order", "#7=MANIFOLD_SOLID_BREP('',#1);#12=BREP_WITH_VOIDS('',#2,(#3));#20=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#99,#12,#7),#5);", "unsupported"]
-  ])("refuses a file with %s", (_, data, code) => {
-    expect(refusalOf(withData(data))).toBe(code);
+    ["a faceted solid", "#1", "#1 = (BREP_WITH_VOIDS((#2)) FACETED_BREP ( ) SOLID_MODEL());", "unsupported"],
+    ["a body that is no solid", "#1", "#1 = CSG_SOLID ('', #2);", "not-solid"],
+    ["a loose face", "#7,#1", "#7=MANIFOLD_SOLID_BREP('',#2);#1=ADVANCED_FACE('',(#3),#4,.T.);", "not-solid"],
+    ["a set of surfaces", "#1", "#1=GEOMETRIC_SET('',(#2,#3));#2=TRIMMED_CURVE('',#4,(#5),(#6),.T.,.CARTESIAN.);#3=RECTANGULAR_TRIMMED_SURFACE('',#4,0.,1.,0.,1.,.T.,.T.);", "not-solid"],
+    ["a body of triangles alone", "#1", "#1=TESSELLATED_SOLID('',(#2),$);", "not-solid"],
+    ["a second section", "#1", "ENDSEC;\nDATA('b',('AP214'));", "unsupported"],
+    ["solids out of order", "#99,#12,#7", "#7=MANIFOLD_SOLID_BREP('',#1);#12=BREP_WITH_VOIDS('',#2,(#3));", "unsupported"]
+  ])("refuses a file with %s", (_, items, data, code) => {
+    expect(withItems(items, data)).toBe(code);
   });
 
-  it("does not take a name or a comment for a body", () => {
-    // The file has no solids, which is only seen when it is read.
-    const inside = refusalOf(withData("#1=CARTESIAN_POINT('',(0.,0.,0.));"));
-    expect(["unreadable", "no-solids"]).toContain(inside);
-    expect(refusalOf(withData("#1=CARTESIAN_POINT('it''s; a =CSG_SOLID(#2)',(0.,0.,0.)); /* #3=CSG_SOLID('',#1); */"))).toBe(inside);
+  it.each([
+    ["solids in order", "#99,#7,#12", "#7=MANIFOLD_SOLID_BREP('',#1);#12=BREP_WITH_VOIDS('',#2,(#3));"],
+    ["a datum axis, as Pro/ENGINEER writes it", "#1", "#1=GEOMETRIC_SET('',(#2,#3));#2=TRIMMED_CURVE('A_1',#4,(#5),(#6),.T.,.CARTESIAN.);#3=CARTESIAN_POINT('',(0.,0.,0.));"],
+    ["triangles that copy a solid", "#7,#1", "#7=MANIFOLD_SOLID_BREP('',#2);#1=TESSELLATED_SOLID('',(#3),#7);"],
+    ["a face of the solid that is named again", "#7,#1", "#7=MANIFOLD_SOLID_BREP('',#2);#2=CLOSED_SHELL('',(#1,#3));#1=ADVANCED_FACE('',(#4),#5,.T.);"],
+    ["a name and a comment like a body", "#1", "#1=CARTESIAN_POINT('it''s; #1=CSG_SOLID(#2)',(0.,0.,0.)); /* #1=CSG_SOLID('',#1); */"]
+  ])("does not refuse a file for %s", (_, items, data) => {
+    // These files have nothing to read, which is only seen after the check.
+    expect(["unreadable", "no-solids"]).toContain(withItems(items, data));
+  });
+
+  it("reads a cone with a tip beside a ball of two halves", async () => {
+    const { expected, found } = read(await partOf((occ) => {
+      const halves = [[0, Math.PI / 2], [-Math.PI / 2, 0]].map(([from, to]) => occ.addSphere(40, 0, 0, 6, -1, from!, to!, 2 * Math.PI));
+      occ.fuse([3, halves[0]!], [3, halves[1]!], -1, true, true);
+      occ.addCone(0, 0, 0, 0, 0, 20, 8, 0);
+    }));
+    expect(stepReaderDifference(expected, found)).toBeNull();
+  });
+
+  it("gives the one piece of a solid that is a single face last, and refuses several", async () => {
+    const step = onOneLine(await partOf((occ) => { occ.addTorus(0, 0, 0, 10, 2); occ.addBox(30, 0, 0, 5, 6, 7); occ.addBox(60, 0, 0, 5, 6, 7); occ.addTorus(90, 0, 0, 12, 2); }));
+    const shells = [...step.matchAll(CLOSED_SHELL)].map(([, faces]) => faces!);
+    expect(shells).toHaveLength(4);
+    const joined = (order: number[]) => step.replace(`(${shells[0]!})`, `(${order.map((shell) => shells[shell]!).join(",")})`);
+    for (const order of [[0, 1, 2], [2, 0, 1], [1, 2, 0]]) {
+      const { expected, found } = read(joined(order));
+      expect(expected).toHaveLength(6);
+      expect(stepReaderDifference(expected, found)).toBeNull();
+    }
+    expect(refusalOf(joined([0, 1, 3]))).toBe("unsupported");
   });
 
   it("puts a part where its assembly has it, in millimetres", async () => {

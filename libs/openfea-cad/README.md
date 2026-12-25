@@ -16,8 +16,9 @@ the two and what is missing before OpenCASCADE can go.
 - Bodies and faces come in the order OpenCASCADE gives them. Projects keep the
   faces of supports and loads by number (`step-face-<k>`), so the order is part
   of the file format. `src/cad.test.ts` checks it on every part of this
-  repository, and `src/agreement.ts` checks it in the app. A file whose order
-  Remus is known to change is refused.
+  repository, and `src/agreement.ts` checks it in the app. The
+  order can still differ when the solids of one product are spread over several
+  representations; only the check in the app sees that.
 - A body has the name of its product, or else its own. Several bodies of one
   product have no name, as with OpenCASCADE.
 - Lengths are in millimetres, whatever the unit of the file.

@@ -25,7 +25,7 @@ The app also derives things from the triangles, and those may not change with th
 
 - **Holes and rounded sides.** Bearing loads, picking of holes and the warning about free motion need their axis and radius. Remus gives the exact ones with the faces (`CadBody.surfaces`), so the app does not have to fit them to triangles.
 - **Element size.** It follows the curvature and the thickness of the part, both measured on the triangles. It may differ by 5%. OpenCASCADE alone moves it by up to 10% between the two display meshes.
-- **Number of triangles.** At most 50,000, or four times those of OpenCASCADE. Remus makes up to 160 times as many on some curved faces with trimmed edges, and the view would stutter.
+- **Number of triangles.** At most 50,000, or four times those of OpenCASCADE. Remus makes up to 230 times as many on some curved faces with trimmed edges, and the view would stutter.
 
 On the 93 STEP files the reader was tried on (30 parts of this repository and 63 test files of Remus), Remus is used for 68 at the detailed display setting and for 72 at the balanced one. Twelve of the others have too many triangles at the detailed setting.
 
@@ -37,8 +37,9 @@ The reader is 3 MB of WebAssembly, 1.1 MB compressed, against 7.6 MB and 3.1 MB 
 
 - **Meshing.** Gmsh reads the STEP file itself, with the OpenCASCADE inside it.
 - **Checking and repairing** open or invalid solids, which also runs in Gmsh.
-- **Files with sheet bodies, open shells or faceted solids (`FACETED_BREP`), or with several `DATA` sections.** Remus passes over some of these without an error, so `src/contents.rs` looks for them first and refuses the file.
-- **Files that list the solids of a part in another order than they number them.** OpenCASCADE follows the list and Remus the numbers. They are refused too.
+- **Files with bodies of another kind than closed exact solids**: sheets, open shells, loose faces, faceted, tessellated and CSG solids. Remus passes over some of these without an error, so `src/contents.rs` looks for them first and refuses the file. It lets datum axes and points pass, and triangles that are a copy of a solid in the file.
+- **Files with several `DATA` sections.** Refused too.
+- **The order of the bodies in some files.** OpenCASCADE follows the lists in the file and Remus the numbers of the entities. A file whose representation lists its solids out of order is refused. Solids of one part spread over several representations or occurrences can still come in another order. Today only the comparison with OpenCASCADE sees that, so Remus has to keep the order itself before OpenCASCADE goes.
 - **Curved faces with trimmed edges**, which get far too many triangles.
 
 ## Before OpenCASCADE can go

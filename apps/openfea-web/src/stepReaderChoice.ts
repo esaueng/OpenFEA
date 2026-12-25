@@ -25,7 +25,7 @@ export function rememberStepReaderChoice(reader: StepReader): void {
     if (reader === "remus") window.localStorage.setItem(STORAGE_KEY, reader);
     else window.localStorage.removeItem(STORAGE_KEY);
   } catch {
-    // Without storage the choice can not outlive the page, and it takes effect only on the next one.
+    // Without storage the choice can not outlive the page. The menu says so.
   }
 }
 

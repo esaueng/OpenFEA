@@ -7,10 +7,14 @@ const READERS: Array<[StepReader, string]> = [["opencascade", "OpenCASCADE"], ["
 /** Which kernel reads STEP files, and what came of the trial on the last one. */
 export function StepReaderRow() {
   const [chosen, setChosen] = useState(readStepReaderChoice);
+  const [notKept, setNotKept] = useState(false);
   const report = useSyncExternalStore(onStepReaderReport, stepReaderReport);
   const choose = (reader: StepReader) => {
     rememberStepReaderChoice(reader);
-    setChosen(reader);
+    // A browser that blocks storage would forget it when the page is loaded again.
+    const kept = readStepReaderChoice();
+    setChosen(kept);
+    setNotKept(kept !== reader);
   };
   return (
     <div className="project-menu-row">
@@ -22,7 +26,7 @@ export function StepReaderRow() {
           </button>
         ))}
       </div>
-      <p className="project-menu-note" role="status">{noteFor(chosen, report)}</p>
+      <p className="project-menu-note" role="status">{notKept ? "This browser does not let the app store the choice." : noteFor(chosen, report)}</p>
     </div>
   );
 }

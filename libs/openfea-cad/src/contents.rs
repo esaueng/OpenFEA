@@ -7,15 +7,6 @@
 use crate::{refusal, Refusal};
 use std::collections::{HashMap, HashSet};
 
-/// Bodies that are no solids.
-const SURFACES: [&str; 6] = [
-    "SHELL_BASED_SURFACE_MODEL",
-    "FACE_BASED_SURFACE_MODEL",
-    "GEOMETRICALLY_BOUNDED_SURFACE_SHAPE_REPRESENTATION",
-    "TESSELLATED_SOLID",
-    "TESSELLATED_SHELL",
-    "CSG_SOLID",
-];
 /// A solid with flat faces that have no edges of their own.
 const FACETED: &str = "FACETED_BREP";
 const SOLIDS: [&str; 2] = ["MANIFOLD_SOLID_BREP", "BREP_WITH_VOIDS"];
@@ -23,17 +14,22 @@ const SOLIDS: [&str; 2] = ["MANIFOLD_SOLID_BREP", "BREP_WITH_VOIDS"];
 #[derive(Default)]
 pub struct Contents {
     sections: usize,
-    surface: Option<&'static str>,
-    faceted: bool,
     solids: HashSet<u64>,
-    /// What each shape representation refers to, in its order.
+    /// Everything else that is a body or a part of one, with its type.
+    others: HashMap<u64, String>,
+    /// Bodies that are only a coarse copy of a solid.
+    copies: HashMap<u64, u64>,
+    /// What each `GEOMETRIC_SET` and each shape representation refers to, in its order.
+    sets: HashMap<u64, Vec<u64>>,
     representations: Vec<Vec<u64>>,
     vertex_loops: bool,
     spheres: HashSet<u64>,
     /// The surface of each face.
     faces: HashMap<u64, u64>,
-    /// Closed shells of two faces.
-    pairs: Vec<[u64; 2]>,
+    /// Closed shells of one face and of two.
+    small_shells: Vec<Vec<u64>>,
+    /// Faces of closed shells. A representation can name one again, to say something about it.
+    shell_faces: HashSet<u64>,
 }
 
 impl Contents {
@@ -54,45 +50,93 @@ impl Contents {
         else {
             return;
         };
-        self.surface = self
-            .surface
-            .or_else(|| SURFACES.into_iter().find(|name| is_a(record, name)));
-        self.faceted |= is_a(record, FACETED);
         self.vertex_loops |= is_a(record, "VERTEX_LOOP");
-        if SOLIDS.iter().any(|name| is_a(record, name)) {
+        if SOLIDS.iter().any(|name| is_a(record, name)) && !is_a(record, FACETED) {
             self.solids.insert(id);
-        } else if record.contains("SHAPE_REPRESENTATION(") {
+            return;
+        }
+        if record.contains("SHAPE_REPRESENTATION(") {
             self.representations.push(references(record).collect());
-        } else if is_a(record, "SPHERICAL_SURFACE") {
+            return;
+        }
+        if is_a(record, "GEOMETRIC_SET") {
+            self.sets.insert(id, references(record).collect());
+            return;
+        }
+        if is_a(record, "SPHERICAL_SURFACE") {
             self.spheres.insert(id);
         } else if is_a(record, "ADVANCED_FACE") {
             self.faces
                 .extend(references(record).last().map(|surface| (id, surface)));
         } else if is_a(record, "CLOSED_SHELL") {
-            let mut faces = references(record);
-            if let (Some(first), Some(second), None) = (faces.next(), faces.next(), faces.next()) {
-                self.pairs.push([first, second]);
+            let faces: Vec<u64> = references(record).collect();
+            self.shell_faces.extend(&faces);
+            if faces.len() < 3 {
+                self.small_shells.push(faces);
             }
         }
+        let faceted = is_a(record, FACETED).then_some(FACETED);
+        if let Some(name) = faceted.or_else(|| body_type(record)) {
+            // The last attribute names the exact solid or shell.
+            if name.starts_with("TESSELLATED_") && !record.ends_with("$)") {
+                self.copies
+                    .extend(references(record).last().map(|exact| (id, exact)));
+            }
+            self.others.insert(id, name.to_owned());
+        }
+    }
+
+    fn on_sphere(&self, face: u64) -> bool {
+        self.faces
+            .get(&face)
+            .is_some_and(|surface| self.spheres.contains(surface))
+    }
+
+    fn has_balls_of(&self, faces: usize) -> bool {
+        self.small_shells
+            .iter()
+            .any(|shell| shell.len() == faces && shell.iter().all(|&face| self.on_sphere(face)))
     }
 
     /// Whether a ball can be bounded by a single point, which Remus cuts in two.
     pub fn has_balls(&self) -> bool {
-        self.vertex_loops
+        self.vertex_loops && self.has_balls_of(1)
+    }
+
+    /// The type of an item that Remus passes over although it is a body.
+    fn unread(&self, item: u64) -> Option<&str> {
+        if let Some(set) = self.sets.get(&item) {
+            // Datum axes and points come as sets of curves.
+            return set
+                .iter()
+                .find_map(|part| self.others.get(part))
+                .map(String::as_str);
+        }
+        let is_copy = self.copies.get(&item).is_some_and(|exact| {
+            self.solids.contains(exact)
+                || self
+                    .others
+                    .get(exact)
+                    .is_some_and(|name| name == "CLOSED_SHELL")
+        });
+        self.others
+            .get(&item)
+            .filter(|_| !is_copy && !self.shell_faces.contains(&item))
+            .map(String::as_str)
     }
 
     pub fn check(&self) -> Result<(), Refusal> {
-        if let Some(name) = self.surface {
-            return Err(refusal("not-solid", format!("the file holds a {name}")));
-        }
-        if self.faceted {
-            return Err(refusal(
-                "unsupported",
-                format!("the file holds a {FACETED}"),
-            ));
-        }
         if self.sections > 1 {
             return Err(refusal("unsupported", "the file has several DATA sections"));
+        }
+        let mut items = self.representations.iter().flatten();
+        if let Some(name) = items.find_map(|&item| self.unread(item)) {
+            let code = if name == FACETED {
+                "unsupported"
+            } else {
+                "not-solid"
+            };
+            return Err(refusal(code, format!("the file holds a {name}")));
         }
         // Remus takes the solids by number, and the list is what counts.
         let sorted = |list: &Vec<u64>| {
@@ -107,12 +151,7 @@ impl Contents {
             ));
         }
         // Two halves the file has can not be told from two that Remus made.
-        let on_sphere = |face: &u64| {
-            self.faces
-                .get(face)
-                .is_some_and(|surface| self.spheres.contains(surface))
-        };
-        if self.vertex_loops && self.pairs.iter().any(|pair| pair.iter().all(on_sphere)) {
+        if self.has_balls() && self.has_balls_of(2) {
             return Err(refusal(
                 "unsupported",
                 "the file holds a ball of one face and a ball of two",
@@ -120,6 +159,25 @@ impl Contents {
         }
         Ok(())
     }
+}
+
+/// The type in the record that stands for a face, a shell, a surface or a solid.
+fn body_type(record: &str) -> Option<&str> {
+    record
+        .split('(')
+        .map(|part| part.rsplit(')').next().unwrap_or_default())
+        .take(if record.starts_with('(') {
+            usize::MAX
+        } else {
+            1
+        })
+        .find(|name| {
+            *name == "BLOCK"
+                || !name.ends_with("CURVE")
+                    && ["FACE", "SHELL", "SURFACE", "SOLID", "BREP"]
+                        .iter()
+                        .any(|part| name.contains(part))
+        })
 }
 
 /// `NAME(...)`, or a complex record `(... NAME(...) ...)` that includes it.
