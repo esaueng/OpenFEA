@@ -17,7 +17,7 @@ React, three.js and jsPDF stay. They are not engineering tools, and writing them
 
 The project menu has **Read STEP files with**: OpenCASCADE (default) or Remus (trial). The choice is kept in the browser and takes effect when the page is loaded again.
 
-With Remus chosen, both kernels read each file, in two workers at the same time. The bodies of Remus are used only if `stepReaderDifference` (`libs/openfea-cad/src/agreement.ts`) finds the same number of bodies, and in each the same faces in the same order: area within 1%, centre within 0.2% of the part's diagonal, normal within 0.05. If anything differs, or Remus refuses the file, OpenCASCADE's bodies are used and the menu gives the reason.
+With Remus chosen, both kernels read each file, in two workers at the same time. The bodies of Remus are used only if `stepReaderDifference` (`libs/openfea-cad/src/agreement.ts`) finds the same number of bodies, and in each the same faces in the same order. Two faces are the same if area (1%), centre (0.5% of the face's size), mean normal (0.02) and height over the centre (1% of the size) agree. The height tells the outside of a tube from its inside. If anything differs, or Remus refuses the file, OpenCASCADE's bodies are used and the menu gives the reason.
 
 The comparison is there because projects store the faces of supports and loads by number. A reader that counts faces in another way would move a load to another face without a word.
 

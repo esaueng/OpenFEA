@@ -87,6 +87,23 @@ describe("STEP import with Remus", () => {
     expect(stepReaderDifference(expected, found)).toBeNull();
   });
 
+  it.each([
+    ["the two walls of a thin tube", (occ: GmshApi["model"]["occ"]) => { occ.cut([3, occ.addCylinder(0, 0, 0, 0, 0, 40, 20)], [3, occ.addCylinder(0, 0, 0, 0, 0, 40, 19.95)]); }],
+    ["the two sides of a thin sheet", (occ: GmshApi["model"]["occ"]) => { occ.addBox(0, 0, 0, 200, 100, 0.2); }],
+    ["two steps that face the same way", (occ: GmshApi["model"]["occ"]) => { occ.fuse([3, occ.addBox(0, 0, 0, 1000, 10, 10)], [3, occ.addBox(500, 0, 10, 0.5, 10, 0.5), 3, occ.addBox(501, 0, 10, 0.5, 10, 0.5)]); }]
+  ])("sees when %s trade places", async (_, build) => {
+    const { expected, found } = read(await partOf(build));
+    expect(stepReaderDifference(expected, found)).toBeNull();
+    const faces = found[0]!.brep_faces!;
+    for (let left = 0; left < faces.length; left += 1) {
+      for (let right = left + 1; right < faces.length; right += 1) {
+        const swapped = [...faces];
+        [swapped[left], swapped[right]] = [faces[right]!, faces[left]!];
+        expect(stepReaderDifference(expected, [{ ...found[0]!, brep_faces: swapped }])).toBe(`body 1, face ${left + 1}`);
+      }
+    }
+  });
+
   it("puts a part where its assembly has it, in millimetres", async () => {
     const step = onOneLine(await generated.generateDisjointBarsStep());
     const [, placement] = /ITEM_DEFINED_TRANSFORMATION\('[^']*','[^']*',#\d+,(#\d+)\)/.exec(step)!;

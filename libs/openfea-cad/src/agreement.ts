@@ -26,13 +26,28 @@ export function displayMeshOf(body: CadBody): DisplayMesh {
 }
 
 type Vec3 = [number, number, number];
-type Face = { area: number; centroid: Vec3; normal: Vec3 };
+type Face = {
+  area: number;
+  centroid: Vec3;
+  normal: Vec3;
+  /** Mean height of the face over its centre, along its normals. The wall of a pin and the wall of a hole differ in its sign. */
+  bulge: number;
+  /** Diagonal of the box around the face. */
+  size: number;
+};
 
-/** Triangles that are finer or coarser in one of the readers differ by less than this. */
+// The two readers place their triangles differently, which moves these values
+// a little. On the 81 STEP files where both found the same faces, the largest
+// difference was under half of the first tolerance and a fifth of the others.
 const AREA_TOLERANCE = 0.01;
+/** Of the size of the face, so that two faces close to each other are told apart. */
+const POSITION_TOLERANCE = 0.005;
+const BULGE_TOLERANCE = 0.01;
+const NORMAL_TOLERANCE = 0.02;
 /** Of the diagonal of the box around the part. */
-const POSITION_TOLERANCE = 0.002;
-const NORMAL_TOLERANCE = 0.05;
+const BOUNDS_TOLERANCE = 0.002;
+/** Rounding of the coordinates, of the same diagonal. */
+const ROUNDING = 1e-6;
 
 /** What differs first, or null when a face number means the same face in both. */
 export function stepReaderDifference(reference: readonly DisplayMesh[], candidate: readonly DisplayMesh[]): string | null {
@@ -40,7 +55,7 @@ export function stepReaderDifference(reference: readonly DisplayMesh[], candidat
   const bounds = [boundsOf(reference), boundsOf(candidate)] as const;
   const diagonal = Math.hypot(...([0, 1, 2] as const).map((axis) => bounds[0].max[axis] - bounds[0].min[axis]));
   if (!(diagonal > 0)) return "a part without a size";
-  const reach = POSITION_TOLERANCE * diagonal;
+  const reach = BOUNDS_TOLERANCE * diagonal;
   if (distance(bounds[0].min, bounds[1].min) > reach || distance(bounds[0].max, bounds[1].max) > reach) return "the size or the place of the part";
 
   for (const [body, mesh] of reference.entries()) {
@@ -49,10 +64,12 @@ export function stepReaderDifference(reference: readonly DisplayMesh[], candidat
     if (expected.length !== found.length) return `body ${body + 1}: ${expected.length} and ${found.length} faces`;
     for (const [index, range] of expected.entries()) {
       const [left, right] = [faceOf(mesh, range), faceOf(other, found[index]!)];
-      // A sliver is told by its place; its area is mostly rounding.
-      const area = Math.abs(left.area - right.area);
-      const same = area <= Math.max(AREA_TOLERANCE * Math.max(left.area, right.area), 1e-7 * diagonal ** 2)
-        && distance(left.centroid, right.centroid) <= reach
+      const size = Math.max(left.size, right.size);
+      const rounding = ROUNDING * diagonal;
+      // The area and the normal of a sliver are mostly rounding. Its place is not.
+      const same = Math.abs(left.area - right.area) <= AREA_TOLERANCE * Math.max(left.area, right.area) + rounding * size
+        && distance(left.centroid, right.centroid) <= POSITION_TOLERANCE * size + rounding
+        && Math.abs(left.bulge - right.bulge) <= BULGE_TOLERANCE * size + rounding
         && distance(left.normal, right.normal) <= NORMAL_TOLERANCE;
       if (!same) return `body ${body + 1}, face ${index + 1}`;
     }
@@ -76,7 +93,7 @@ function boundsOf(meshes: readonly DisplayMesh[]): { min: Vec3; max: Vec3 } {
   return { min, max };
 }
 
-/** Area, area-weighted centre and mean normal, as `stepFaces.ts` measures them. */
+/** Area, area-weighted centre and mean normal as `stepFaces.ts` measures them, and what tells apart faces that share those. */
 function faceOf(mesh: DisplayMesh, range: { first: number; last: number }): Face {
   const positions = mesh.attributes?.position?.array ?? [];
   const indices = mesh.index?.array ?? [];
@@ -85,22 +102,38 @@ function faceOf(mesh: DisplayMesh, range: { first: number; last: number }): Face
     return [positions[at]!, positions[at + 1]!, positions[at + 2]!];
   };
   let area = 0;
+  let height = 0;
   const centroid: Vec3 = [0, 0, 0];
   const normal: Vec3 = [0, 0, 0];
+  const min: Vec3 = [Infinity, Infinity, Infinity];
+  const max: Vec3 = [-Infinity, -Infinity, -Infinity];
+  // From a point of the face, so that the sums do not grow with the distance to the origin.
+  const start = point(3 * range.first);
   for (let triangle = range.first; triangle <= range.last; triangle += 1) {
     const [a, b, c] = [point(3 * triangle), point(3 * triangle + 1), point(3 * triangle + 2)];
     const [ux, uy, uz] = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
     const [vx, vy, vz] = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
     const cross: Vec3 = [(uy * vz - uz * vy) / 2, (uz * vx - ux * vz) / 2, (ux * vy - uy * vx) / 2];
-    const size = Math.hypot(...cross);
-    area += size;
+    const share = Math.hypot(...cross);
+    area += share;
     for (let axis = 0; axis < 3; axis += 1) {
-      centroid[axis]! += ((a[axis]! + b[axis]! + c[axis]!) / 3) * size;
+      const middle = (a[axis]! + b[axis]! + c[axis]!) / 3 - start[axis]!;
+      centroid[axis]! += middle * share;
       normal[axis]! += cross[axis]!;
+      height += middle * cross[axis]!;
+      min[axis] = Math.min(min[axis]!, a[axis]!, b[axis]!, c[axis]!);
+      max[axis] = Math.max(max[axis]!, a[axis]!, b[axis]!, c[axis]!);
     }
   }
-  if (!(area > 0)) return { area: 0, centroid: indices.length ? point(3 * range.first) : [0, 0, 0], normal: [0, 0, 0] };
-  return { area, centroid: centroid.map((value) => value / area) as Vec3, normal: normal.map((value) => value / area) as Vec3 };
+  if (!(area > 0)) return { area: 0, centroid: start, normal: [0, 0, 0], bulge: 0, size: 0 };
+  const mean = centroid.map((value) => value / area) as Vec3;
+  return {
+    area,
+    centroid: mean.map((value, axis) => value + start[axis]!) as Vec3,
+    normal: normal.map((value) => value / area) as Vec3,
+    bulge: (height - mean[0] * normal[0] - mean[1] * normal[1] - mean[2] * normal[2]) / area,
+    size: distance(min, max)
+  };
 }
 
 function distance(left: Vec3, right: Vec3): number {
