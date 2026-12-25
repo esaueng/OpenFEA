@@ -11,6 +11,7 @@ import { isResultDisplayEligible } from "../resultDisplayState";
 import { createPackedResultPlaybackCache, createResultFrameCache, synthesizeModalPhaseFields } from "../resultFields";
 import { structuralHeadlineLabels } from "../resultHeadlineLabels";
 import type { MovementNote } from "../setupFindings";
+import type { SupportConflict } from "../supportConflicts";
 import { playbackOrdinalForSolverFramePosition } from "../resultPlaybackTimeline";
 import { automaticResultFieldRange, DEFAULT_RESULT_COLOR_SCALE_SETTING } from "../resultColorScale";
 import { derivedStressFieldsForComponent, governingVariantIdForProbe, resolveResultProbe, selectActiveResultField, semanticResultFieldKey, type ResolvedResultProbe, type ResultProbePin } from "../resultSelection";
@@ -378,12 +379,17 @@ export function createWorkspaceSelectors() {
       return [id, found?.isRefused && session && !session.outdatedBy ? null : found];
     }))
   );
+  const conflicts = createSelector(
+    (state: WorkspaceState) => [project(state)?.studies, displayModel(state), state.setup.known],
+    (studies, model, known): ReadonlyMap<string, SupportConflict | null> => new Map(known.filter((item) => studies?.includes(item.study) && item.displayModel === model).map(({ study: { id }, conflict }) => [id, conflict]))
+  );
+  const conflict = (state: WorkspaceState) => conflicts(state).get(state.document.activeStudyId ?? "") ?? null;
   const movement = (state: WorkspaceState) => movements(state).get(state.document.activeStudyId ?? "") ?? null;
   /** All that keeps the open study from running, in the order the app asks for it. */
   const gaps = createSelector(
-    (state: WorkspaceState) => [study(state), project(state)?.customMaterials, modelBodyIds(state), displayModel(state), partProblems(state), movement(state)],
-    (current, customMaterials, bodyIds, model, problems, found) => (current && model
-      ? gapsOf({ study: current, displayModel: model, diagnostics: studyDiagnostics(current, customMaterials, { bodyIds, displayModel: model }), geometryProblems: problems, movement: found })
+    (state: WorkspaceState) => [study(state), project(state)?.customMaterials, modelBodyIds(state), displayModel(state), partProblems(state), movement(state), conflict(state)],
+    (current, customMaterials, bodyIds, model, problems, found, contradiction) => (current && model
+      ? gapsOf({ study: current, displayModel: model, diagnostics: studyDiagnostics(current, customMaterials, { bodyIds, displayModel: model }), geometryProblems: problems, movement: found, conflict: contradiction })
       : NO_GAPS)
   );
   const takeOver = createSelector(
@@ -436,9 +442,9 @@ export function createWorkspaceSelectors() {
   /** The same for the part, which is hatched there where it shows the stress or the safety factor. */
   const notJudgedWithin = (state: WorkspaceState) => (state.viewer.resultMode === "stress" || state.viewer.resultMode === "safety_factor" ? leftOutWithin(state) : undefined);
   const outline = createSelector(
-    (state: WorkspaceState) => [project(state), displayModel(state), state.document.activeStudyId, modelBodyIds(state), unitSystem(state), state.results, runningStudy(state), meshingStudy(state), state.run.failure, state.mesh.failure, answers(state), partProblems(state), movements(state), state.comparison !== null],
-    (current, model, activeStudyId, bodyIds, units, results, running, meshing, runFailure, meshFailure, currentAnswers, problems, found, isComparing) => (current && model
-      ? outlineRows({ project: current, displayModel: model, activeStudyId, bodyIds, geometryProblems: problems, movements: found, unitSystem: units, results, running, meshing, runFailure, meshFailure, answers: currentAnswers, isComparing })
+    (state: WorkspaceState) => [project(state), displayModel(state), state.document.activeStudyId, modelBodyIds(state), unitSystem(state), state.results, runningStudy(state), meshingStudy(state), state.run.failure, state.mesh.failure, answers(state), partProblems(state), movements(state), conflicts(state), state.comparison !== null],
+    (current, model, activeStudyId, bodyIds, units, results, running, meshing, runFailure, meshFailure, currentAnswers, problems, found, contradictions, isComparing) => (current && model
+      ? outlineRows({ project: current, displayModel: model, activeStudyId, bodyIds, geometryProblems: problems, movements: found, conflicts: contradictions, unitSystem: units, results, running, meshing, runFailure, meshFailure, answers: currentAnswers, isComparing })
       : NO_ROWS)
   );
   /** The support or load whose form is open. */

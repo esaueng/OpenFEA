@@ -1,14 +1,15 @@
 import type { NormalizedOpenFEAModel, OpenFEAModelJson } from "@openfea/core";
 import type { Kernel, SolidOperators, SparseFactor } from "@openfea/kernel";
+import { CadFaces } from "./cad-faces";
 import { separableContacts } from "./connections";
 import { ContactForces, type ContactPairResult } from "./contact";
 import { findContactPoints, modelDiagonal, type ContactPair } from "./contact-geometry";
-import { drivesFreeMotion } from "./free-motion";
+import { removeFreeMotions } from "./free-motion";
 import { hasVanishingPivot, nodesOfFreeDofs, sharedKernel } from "./linear-system";
 import { DEFAULT_LOAD_STEPS } from "./limits";
 import { interruptionError, isMemoryShortage, memoryShortage, shortageError } from "./memory";
 import { averageAtNodes } from "./recovery";
-import { assembleLoadTerms, finishStaticSolve, freeMotionWarning, getNormalizedModel, prepareStaticLinearTetSystem, type AppliedLoads, type LoadTerm, type PreparedStaticLinearTetSystem } from "./solver";
+import { assembleLoadTerms, finishStaticSolve, freeMotionWarning, getNormalizedModel, prepareStaticLinearTetSystem, pushesFreePart, type AppliedLoads, type LoadTerm, type PreparedStaticLinearTetSystem } from "./solver";
 import { csrMatVec } from "./sparse";
 import { solidMeshForKernel } from "./stiffness-assembly";
 import { TangentAssembly } from "./tangent-assembly";
@@ -109,7 +110,7 @@ export function solveStaticNonlinear(input: CpuSolverInput, request: NonlinearRe
     friction: connection.frictionCoefficient,
     searchDistance: connection.searchTolerance
   }));
-  const found = pairs.length ? findContactPoints(model, pairs) : undefined;
+  const found = pairs.length ? findContactPoints(model, pairs, new CadFaces(model)) : undefined;
   if (found && !found.ok) return found;
   const prepared = prepareStaticLinearTetSystem(model, request.boundaryConditions, options, {
     solvedApart: found && { points: found.points, holdsSliding: (pair) => (pairs[pair].friction ?? 0) > 0 }
@@ -117,7 +118,8 @@ export function solveStaticNonlinear(input: CpuSolverInput, request: NonlinearRe
   if (!prepared.ok) return prepared;
   const loads = assembleLoadTerms(model, request.loads, options.kernel);
   if (!loads.ok) return loads;
-  if (drivesFreeMotion(prepared.system.freeMotions, loads.forces)) return { ok: false, error: UNCONSTRAINED };
+  if (pushesFreePart(prepared.system, request.loads)) return { ok: false, error: UNCONSTRAINED };
+  removeFreeMotions(prepared.system.freeMotions, loads.forces);
   const steps = request.loadSteps ?? (yields ? DEFAULT_LOAD_STEPS.yielding : DEFAULT_LOAD_STEPS.contactOnly);
   if (!Number.isInteger(steps) || steps < 1) return failure("invalid-load-steps", "The number of load steps must be a positive whole number.");
   const problem = new NonlinearProblem(model, prepared.system, loads, found && new ContactForces(model, pairs, found.points), yields, options);

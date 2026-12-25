@@ -24,9 +24,10 @@ export interface Joint {
   face: FaceShape;
   parts: readonly [number, number];
   holdsSliding: boolean;
-  isRound: boolean;
-  /** Too small to stay round in the mesh, so that its facets may stop a turn or a slide. */
-  mayBrake: boolean;
+  /** Faces that are curved, but not all on one cylinder: the solver has only the facets of its mesh to go by. */
+  isUneven: boolean;
+  /** So small that its facets in the mesh may be the sides of a bar, which stops a turn. */
+  isSmall: boolean;
   /** The solver works out whether these faces stay together. */
   mayOpen: boolean;
 }
@@ -118,8 +119,9 @@ export function assemblyOf(study: Study, shape: PartShape, registry: StepFaceReg
     // It also joins faces across a gap, which matters where these hold other directions.
     if (connection.type === "contact" && ![sources, targets].every((side) => side.every((face) => facesTheSameWay(face, side[0]!) && pairs.some(({ faces }) => faces.includes(face))))) return null;
     const mayOpen = study.type === "static_stress" && connection.type === "contact" && connection.separation === true;
+    const isUneven = [...sources, ...targets].some((face) => !isFlat(face)) && !areOnOneAxis([...sources, ...targets]);
     const holdsSliding = connection.type === "tie" || (mayOpen && Boolean(connection.frictionCoefficient));
-    for (const { faces } of pairs) joints.push({ face: smallerOf(faces), parts: ends, holdsSliding, isRound: !faces.every(isFlat), mayBrake: faces.some(({ round }) => round?.isSmall), mayOpen });
+    for (const { faces } of pairs) joints.push({ face: smallerOf(faces), parts: ends, holdsSliding, isUneven, isSmall: faces.some(({ round }) => round?.isSmall), mayOpen });
   }
   const reached = new Set([0]);
   for (let count = 0; count < reached.size;) {
@@ -153,6 +155,15 @@ function facesTheSameWay(one: FaceShape, other: FaceShape): boolean {
   if (one === other) return true;
   const [first, second] = [one, other].map((face) => face.round?.axis ?? face.normals?.[0]);
   return Boolean(one.round) === Boolean(other.round) && Boolean(first && second) && Math.hypot(...cross(first!, second!)) < 1e-6;
+}
+
+function areOnOneAxis(faces: readonly FaceShape[]): boolean {
+  const first = faces[0]!.round;
+  return Boolean(first) && faces.every(({ round }) => {
+    if (!round) return false;
+    const between = minus(round.center, first!.center);
+    return Math.hypot(...cross(round.axis, first!.axis)) < 1e-5 && Math.hypot(...minus(between, first!.axis, dot(between, first!.axis))) < 5e-4 * first!.radius;
+  });
 }
 
 function smallerOf([one, other]: readonly [FaceShape, FaceShape]): FaceShape {
