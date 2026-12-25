@@ -45,6 +45,8 @@ const AREA_TOLERANCE = 0.01;
 const POSITION_TOLERANCE = 0.005;
 const BULGE_TOLERANCE = 0.01;
 const NORMAL_TOLERANCE = 0.02;
+/** A core and the rim around it can have the same area, centre and normal. */
+const SIZE_TOLERANCE = 0.02;
 /** Of the diagonal of the box around the part. */
 const BOUNDS_TOLERANCE = 0.002;
 /** Rounding of the coordinates, of the same diagonal. */
@@ -98,6 +100,7 @@ function howFarApart(left: Face, right: Face, rounding: number): number {
     // The area and the normal of a sliver are mostly rounding. Its place is not.
     share(Math.abs(left.area - right.area), rounding * size, AREA_TOLERANCE * Math.max(left.area, right.area)),
     share(distance(left.centroid, right.centroid), rounding, POSITION_TOLERANCE * size),
+    share(Math.abs(left.size - right.size), rounding, SIZE_TOLERANCE * size),
     share(Math.abs(left.bulge - right.bulge), rounding, BULGE_TOLERANCE * size),
     share(distance(left.normal, right.normal), 0, NORMAL_TOLERANCE)
   );

@@ -33,16 +33,27 @@ function trianglesOf(meshes: OcctMesh[]): number {
 
 function derivedDifference(reference: StepFaceRegistry, candidate: StepFaceRegistry): string | null {
   // Loads and supports on holes, and the warning about free motion, go by these.
+  // The warning also goes by the rim of a round face, which both readers put
+  // on the same curves (`partShape.ts` leaves out the corners inside the face).
   const face = reference.faces.findIndex((record, index) => !sameShape(record, candidate.faces[index]!));
   if (face >= 0) {
     const { meshIndex } = reference.faces[face]!;
     return `body ${meshIndex + 1}, face ${face - reference.faces.findIndex((record) => record.meshIndex === meshIndex) + 1} has another shape`;
   }
-  const inputs = [reference, candidate].map((registry) => ({ part: stepPartMeasure(registry), curvedFaces: stepCurvedFaces(registry) })) as [SizeInput, SizeInput];
+  if (!sameSizes(reference, candidate)) return "the size of the elements";
+  // With a payload only one body is meshed, whichever the study names.
+  const bodies = reference.meshes.length;
+  const other = bodies > 1 ? reference.meshes.findIndex((_, body) => !sameSizes(reference, candidate, [body])) : -1;
+  return other < 0 ? null : `the size of the elements of body ${other + 1}`;
+}
+
+/** Whether each preset gives these bodies elements of the same size. */
+function sameSizes(reference: StepFaceRegistry, candidate: StepFaceRegistry, bodies?: readonly number[]): boolean {
+  const inputs = [reference, candidate].map((registry) => ({ part: stepPartMeasure(registry, bodies), curvedFaces: stepCurvedFaces(registry, bodies) })) as [SizeInput, SizeInput];
   // The search for a size is slow with many round faces.
-  if (sameInput(...inputs)) return null;
+  if (sameInput(...inputs)) return true;
   const sizes = inputs.map((input) => (["coarse", "medium", "fine", "ultra"] as const).map((preset) => meshSizingForPart({ ...input, preset }).size));
-  return sizes[0]!.every((size, preset) => Math.abs(sizes[1]![preset]! - size) <= MESH_SIZE_TOLERANCE * size) ? null : "the size of the elements";
+  return sizes[0]!.every((size, preset) => Math.abs(sizes[1]![preset]! - size) <= MESH_SIZE_TOLERANCE * size);
 }
 
 type SizeInput = { part: ReturnType<typeof stepPartMeasure>; curvedFaces: ReturnType<typeof stepCurvedFaces> };

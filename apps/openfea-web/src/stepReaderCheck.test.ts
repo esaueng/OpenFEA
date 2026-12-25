@@ -7,6 +7,9 @@ import { createCadReader, type CadReader } from "@openfea/cad";
 import { displayMeshOf } from "@openfea/cad/agreement";
 import { generateSplitBorePlateStep } from "../../../libs/openfea-mesh-intake/src/stepFixtures";
 import { loadGmshWasm } from "../../../libs/openfea-mesh-intake/src/wasmMesher";
+import { freeMotionOf, freeMotionText } from "./freeMotion";
+import { fixed, pressure, studyOf, type Part } from "./freeMotion.testSupport";
+import { partShape } from "./partShape";
 import { buildStepFaceRegistry } from "./stepFaces";
 import { stepReadersDiffer } from "./stepReaderCheck";
 
@@ -23,6 +26,21 @@ beforeAll(async () => {
 function read(step: Uint8Array): { reference: OcctMesh[]; found: OcctMesh[] } {
   const reference = openCascade.ReadStepFile(step, { linearUnit: "millimeter", linearDeflectionType: "bounding_box_ratio", linearDeflection: 0.0001, angularDeflection: 0.12 });
   return { reference: reference.meshes!, found: remus.readStep(step, { chordRatio: 0.0001, angle: 0.12 }).map(displayMeshOf) };
+}
+
+async function partOf(build: (occ: Awaited<ReturnType<typeof loadGmshWasm>>["model"]["occ"]) => void): Promise<Uint8Array> {
+  const gmsh = await loadGmshWasm();
+  gmsh.initialize();
+  gmsh.option.setNumber("General.Verbosity", 0);
+  build(gmsh.model.occ);
+  gmsh.model.occ.synchronize();
+  gmsh.write("/part.step");
+  return gmsh.FS.readFile("/part.step") as Uint8Array;
+}
+
+function appPart(meshes: OcctMesh[]): Part {
+  const registry = buildStepFaceRegistry(meshes);
+  return { registry, meshSizeMm: 5, displayModel: { id: "display-uploaded", name: "part.step", bodyCount: meshes.length, faces: registry.displayFaces, nativeCad: { format: "step", filename: "part.step", contentBase64: "" } } };
 }
 
 /** Without what Remus knows of the surfaces. */
@@ -69,17 +87,36 @@ describe("what the app derives with either reader", () => {
   });
 
   it("does not take a part that would get elements of another size", async () => {
-    const gmsh = await loadGmshWasm();
-    gmsh.initialize();
-    gmsh.option.setNumber("General.Verbosity", 0);
-    gmsh.model.occ.addCone(0, 0, 0, 0, 0, 40, 20, 10);
-    gmsh.model.occ.synchronize();
-    gmsh.write("/cone.step");
-    const { reference, found } = read(gmsh.FS.readFile("/cone.step") as Uint8Array);
+    const { reference, found } = read(await partOf((occ) => { occ.addCone(0, 0, 0, 0, 0, 40, 20, 10); }));
     expect(stepReadersDiffer(reference, found)).toBeNull();
     // A cone has no single radius. A tight one only shows in the size of the elements.
     const tight = { kind: "cylinder" as const, origin: [0, 0, 0] as [number, number, number], axis: [0, 0, 1] as [number, number, number], radius: 0.5 };
     const other = found.map((mesh) => ({ ...mesh, brep_faces: mesh.brep_faces!.map((face) => (face.surface ? face : { ...face, surface: tight })) }));
     expect(stepReadersDiffer(reference, other)).toBe("Remus and OpenCASCADE differ: the size of the elements");
+  });
+
+  it("does not take a part of which one body would get elements of another size", async () => {
+    // As a payload the block is not meshed, and the cone under it sets the size.
+    const { reference, found } = read(await partOf((occ) => { occ.addCone(0, 0, 0, 0, 0, 8, 30, 25); occ.addBox(-50, -50, 8, 100, 100, 40); }));
+    expect(stepReadersDiffer(reference, found)).toBe("Remus and OpenCASCADE differ: the size of the elements of body 1");
+  });
+
+  it("warns about the same free motion under a pressure on a rounded side", () => {
+    const { reference, found } = read(fixture("filleted-block"));
+    // Remus puts corners inside these faces too.
+    const parts = [reference, found].map(appPart) as [Part, Part];
+    const rounded = parts[0].registry!.faces.filter((face) => face.partialCylinder);
+    expect(rounded).toHaveLength(12);
+    const flat = parts[0].registry!.faces.find((face) => face.surfaceType === "planar")!;
+    for (const { faceId, partialCylinder } of rounded) {
+      const held = ["x", "y", "z"].filter((_, axis) => Math.abs(partialCylinder!.axis[axis]!) < 0.5);
+      const texts = parts.map((part) => {
+        expect(partShape(part.displayModel, part.registry)!.face(faceId)!.round!.hasFlatEnds).toBe(true);
+        const motion = freeMotionOf({ study: studyOf(part, { supports: [fixed(flat.faceId, ...held)], loads: [pressure(faceId)] }), displayModel: part.displayModel, registry: part.registry });
+        return motion && freeMotionText(motion, "static_stress");
+      });
+      expect(texts[1]).toEqual(texts[0]);
+      expect(texts[0]!.title).toContain("can slide along");
+    }
   });
 });

@@ -28,7 +28,7 @@ export interface FaceShape {
     isHole: boolean;
     /** A coarse mesh may go around it in so few facets that they do not have its shape. */
     isSmall: boolean;
-    /** Both ends lie across the axis. */
+    /** The face ends in circles around the axis, and at the sides in lines along it. */
     hasFlatEnds: boolean;
   };
   /** Its area over its longest reach, in the units of the points. */
@@ -249,12 +249,10 @@ function shapeOfFace(face: DisplayFace, body: number, triangles: readonly Triang
   const points = farthest.map(({ point }) => point).filter((point, index, all) => all.findIndex((other) => Math.hypot(...minus(point, other)) < 1e-9) === index);
   const axis = face.surfaceType === "planar" ? undefined : face.surfaceAxis;
   const center = axis && pointOnAxis(face, axis);
-  const along = axis ? triangles.flat().map((point) => dot(point, axis)) : [];
-  const [start, end] = [along.reduce((least, value) => Math.min(least, value), Infinity), along.reduce((most, value) => Math.max(most, value), -Infinity)];
   const round = axis && center
     ? {
       axis, center, radius: face.surfaceRadius!, isHole: Boolean(face.interiorSurface), isSmall: face.surfaceRadius! < ROUND_ENOUGH * diagonal,
-      hasFlatEnds: along.every((value) => Math.min(value - start, end - value) < 1e-6 * (end - start))
+      hasFlatEnds: hasFlatEnds(triangles, axis)
     }
     : undefined;
   return {
@@ -270,6 +268,29 @@ function shapeOfFace(face: DisplayFace, body: number, triangles: readonly Triang
     normalMoment,
     facets
   };
+}
+
+/** Whether each edge on the rim of a round face lies at its ends or runs along the axis. Corners inside the face say nothing about that. */
+function hasFlatEnds(triangles: readonly Triangle[], axis: Vec3): boolean {
+  let [start, end] = [Infinity, -Infinity];
+  for (const triangle of triangles) for (const point of triangle) {
+    const at = dot(point, axis);
+    if (at < start) start = at;
+    if (at > end) end = at;
+  }
+  const near = 1e-6 * (end - start);
+  const isAtEnd = (point: Vec3) => { const at = dot(point, axis); return Math.min(at - start, end - at) < near; };
+  // The edges that are neither. One inside the face belongs to two triangles.
+  const open = new Set<string>();
+  for (const triangle of triangles) for (const [from, to] of [[0, 1], [1, 2], [2, 0]] as const) {
+    const [one, other] = [triangle[from], triangle[to]];
+    if (isAtEnd(one) && isAtEnd(other)) continue;
+    const edge = minus(other, one);
+    if (Math.hypot(...minus(edge, axis, dot(edge, axis))) < near) continue;
+    const key = [one, other].map(String).sort().join(";");
+    if (!open.delete(key)) open.add(key);
+  }
+  return open.size === 0;
 }
 
 function remembered<T>(make: (id: string) => T): (id: string) => T {

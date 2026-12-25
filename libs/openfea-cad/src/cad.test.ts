@@ -27,11 +27,11 @@ const parts: Array<[string, () => Promise<string>]> = [
   ])
 ];
 
-function read(step: string) {
+function read(step: string, fineness = FINENESS) {
   const bytes = new TextEncoder().encode(step);
-  const reference = openCascade.ReadStepFile(bytes, { linearUnit: "millimeter", linearDeflectionType: "bounding_box_ratio", linearDeflection: FINENESS.chordRatio, angularDeflection: FINENESS.angle });
+  const reference = openCascade.ReadStepFile(bytes, { linearUnit: "millimeter", linearDeflectionType: "bounding_box_ratio", linearDeflection: fineness.chordRatio, angularDeflection: fineness.angle });
   expect(reference.success).toBe(true);
-  return { expected: reference.meshes!, found: remus.readStep(bytes, FINENESS).map(displayMeshOf) };
+  return { expected: reference.meshes!, found: remus.readStep(bytes, fineness).map(displayMeshOf) };
 }
 
 function refusalOf(step: string, limits = {}): string {
@@ -88,6 +88,7 @@ describe("STEP import with Remus", () => {
     ["a ball, which is one face", (occ: GmshApi["model"]["occ"]) => { occ.addSphere(3, 4, 5, 10); }, [1]],
     ["a cone with a tip", (occ: GmshApi["model"]["occ"]) => { occ.addCone(0, 0, 0, 0, 0, 20, 8, 0); }, [2]],
     ["a ring", (occ: GmshApi["model"]["occ"]) => { occ.addTorus(0, 0, 0, 20, 5); }, [1]],
+    ["a disc whose core has the area of its rim", (occ: GmshApi["model"]["occ"]) => { occ.cut([3, occ.addCylinder(0, 0, 0, 0, 0, 10, 25)], occ.cut([3, occ.addCylinder(0, 0, 5, 0, 0, 5, 20)], [3, occ.addCylinder(0, 0, 5, 0, 0, 5, 15)]).outDimTags); }, [7]],
     ["a box around two hollows", (occ: GmshApi["model"]["occ"]) => { occ.cut([3, occ.addBox(0, 0, 0, 40, 30, 20)], [3, occ.addBox(5, 10, 5, 10, 10, 10), 3, occ.addSphere(28, 15, 10, 6)]); }, [13]]
   ])("reads %s", async (_, build, faces) => {
     const { expected, found } = read(await partOf(build));
@@ -110,7 +111,8 @@ describe("STEP import with Remus", () => {
   it.each([
     ["the two walls of a thin tube", (occ: GmshApi["model"]["occ"]) => { occ.cut([3, occ.addCylinder(0, 0, 0, 0, 0, 40, 20)], [3, occ.addCylinder(0, 0, 0, 0, 0, 40, 19.95)]); }],
     ["the two sides of a thin sheet", (occ: GmshApi["model"]["occ"]) => { occ.addBox(0, 0, 0, 200, 100, 0.2); }],
-    ["two steps that face the same way", (occ: GmshApi["model"]["occ"]) => { occ.fuse([3, occ.addBox(0, 0, 0, 1000, 10, 10)], [3, occ.addBox(500, 0, 10, 0.5, 10, 0.5), 3, occ.addBox(501, 0, 10, 0.5, 10, 0.5)]); }]
+    ["two steps that face the same way", (occ: GmshApi["model"]["occ"]) => { occ.fuse([3, occ.addBox(0, 0, 0, 1000, 10, 10)], [3, occ.addBox(500, 0, 10, 0.5, 10, 0.5), 3, occ.addBox(501, 0, 10, 0.5, 10, 0.5)]); }],
+    ["a core and the rim around it, with the same area,", (occ: GmshApi["model"]["occ"]) => { occ.cut([3, occ.addBox(-50, -50, 0, 100, 100, 10)], occ.cut([3, occ.addBox(-40, -40, 5, 80, 80, 5)], [3, occ.addBox(-30, -30, 5, 60, 60, 5)]).outDimTags); }]
   ])("sees when %s trade places", async (_, build) => {
     const { expected, found } = read(await partOf(build));
     expect(stepReaderDifference(expected, found)).toBeNull();
@@ -214,7 +216,7 @@ describe("STEP import with Remus", () => {
     expect(shells).toHaveLength(4);
     const joined = (order: number[]) => step.replace(`(${shells[0]!})`, `(${order.map((shell) => shells[shell]!).join(",")})`);
     for (const order of [[0, 1, 2], [2, 0, 1], [1, 2, 0]]) {
-      const { expected, found } = read(joined(order));
+      const { expected, found } = read(joined(order), { chordRatio: 0.001, angle: 0.4 });
       expect(expected).toHaveLength(6);
       expect(stepReaderDifference(expected, found)).toBeNull();
     }
