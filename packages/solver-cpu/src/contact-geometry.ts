@@ -198,12 +198,15 @@ function readFacet(coordinates: ArrayLike<number>, facet: NormalizedOpenFEAModel
   return { id: facet.id, nodes, a, b, c, normal: unit(scaled), size: Math.sqrt(norm(scaled) / 2), stray: 0 };
 }
 
-/** How far each of these facets, which make up one surface, strays from it. */
-export function facetStrays(model: NormalizedOpenFEAModel, ids: readonly number[]): Map<number, number> {
+/** How far each of these facets, which make up one surface, strays from it at most, and on average to the side that its winding faces. */
+export function facetStrays(model: NormalizedOpenFEAModel, ids: readonly number[]): Map<number, { most: number; mean: number }> {
   const wanted = new Set(ids);
   const facets = model.surfaceFacets.filter(({ id }) => wanted.has(id));
   const found = withStray(model.nodes.coordinates, facets.map((facet) => readFacet(model.nodes.coordinates, facet)));
-  return new Map(facets.map(({ id }, index) => [id, found[index].stray]));
+  return new Map(facets.map(({ id, nodes }, index) => {
+    const { stray, bulge, nodes: turned } = found[index];
+    return [id, { most: stray, mean: nodes[1] === turned[1] ? bulge : -bulge }];
+  }));
 }
 
 /** Facets whose normals differ by more than this at a shared corner meet at an edge of the part. */
@@ -218,7 +221,7 @@ const SAME_SURFACE_COSINE = Math.cos(Math.PI / 6);
  * straight, as in linear elements and where curving would turn an element inside
  * out, misses all of δ.
  */
-function withStray(coordinates: ArrayLike<number>, facets: Facet[]): Facet[] {
+function withStray(coordinates: ArrayLike<number>, facets: Facet[]): Array<Facet & { bulge: number }> {
   const cornerNormals = new Map<number, Vec3[]>();
   const ownNormals = facets.map(({ nodes, normal }) => [0, 1, 2].map((corner) => {
     const own = nodes.length === 6 ? surfacePoint(coordinates, nodes, [0, 1, 2].map((other) => (other === corner ? 1 : 0)) as Vec3).normal : normal;
@@ -236,7 +239,7 @@ function withStray(coordinates: ArrayLike<number>, facets: Facet[]): Facet[] {
       }
       return unit(sum);
     });
-    let stray = 0;
+    let [stray, mean] = [0, 0];
     for (let side = 0; side < 3; side += 1) {
       const [start, end] = [side, (side + 1) % 3];
       const chord = subtract(corners[end], corners[start]);
@@ -246,9 +249,11 @@ function withStray(coordinates: ArrayLike<number>, facets: Facet[]): Facet[] {
       const middle = facet.nodes[side + 3];
       const outward = unit([0, 1, 2].map((axis) => normals[start][axis] + normals[end][axis]) as Vec3);
       const drawn = middle === undefined ? 0 : dot(subtract(pointAt(coordinates, middle), scale([0, 1, 2].map((axis) => corners[start][axis] + corners[end][axis]) as Vec3, 0.5)), outward);
+      // The middles of the sides carry the whole of a quadratic bulge.
+      mean += (bulge - drawn) / 3;
       stray = Math.max(stray, Math.abs(bulge - drawn) + Math.abs(bulge) ** 3 / length ** 2);
     }
-    return { ...facet, stray };
+    return { ...facet, stray, bulge: mean };
   });
 }
 

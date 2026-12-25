@@ -941,11 +941,12 @@ function facetIntegral(model: LoadAssemblyModel, facet: LoadSurfaceFacet): Facet
  * +1 when the facet's node winding points out of the material, −1 when it
  * points in. Mesh generators orient surface triangles by the CAD face, which
  * can face into the solid, so the owning element decides; the stored normal
- * counts only for a facet that is not on its element.
+ * counts only for a facet that is not on its element. The corners tell the
+ * winding: the mean normal of a strongly curved facet can point the other way.
  */
 function outwardWindingSign(
   model: LoadAssemblyModel,
-  { facet, integral }: SelectedFacet,
+  { facet }: SelectedFacet,
   elementNodes: ArrayLike<number> | undefined
 ): 1 | -1 {
   const elementCorners = Array.from(elementNodes ?? []).slice(0, 4);
@@ -955,8 +956,10 @@ function outwardWindingSign(
   const onElement = facetCorners.every((node) => elementCorners.includes(node));
   const outward = elementCentroid && facetCentroid && onElement
     ? subtractVector(facetCentroid, elementCentroid)
-    : facet.normal ?? integral.areaVector;
-  return dotVector(outward, integral.areaVector) < 0 ? -1 : 1;
+    : facet.normal;
+  if (!outward) return 1;
+  const [a, b, c] = facetCorners.map((node) => [0, 1, 2].map((component) => coordinateAt(model.nodes.coordinates, node, component)) as [number, number, number]);
+  return dotVector(outward, crossVector(subtractVector(b, a), subtractVector(c, a))) < 0 ? -1 : 1;
 }
 
 /** Connectivity of an element by its index through all blocks. */

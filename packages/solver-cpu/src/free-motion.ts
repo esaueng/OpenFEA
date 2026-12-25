@@ -114,13 +114,15 @@ export function findFreeMotions(
       const slideway = slideways[point];
       const weight = points.area[point] / (area[pair] * (slideway?.isRound ? SUPPORT_TOLERANCE : tolerance[pair]) ** 2);
       const normal = points.normal.subarray(point * 3, point * 3 + 3);
-      if (holdsSliding(pair)) for (const axis of AXES) resistance.resist(terms, axis, weight);
-      else if (!slideway) resistance.resist(terms, normal, weight);
-      else if (!slideway.isRound) resistance.resist(terms, acrossAxis(slideway.cylinder.axis, normal), weight);
+      // The averages lie off the face, each side somewhere else. With two points, bodies that turn together would seem to slip.
+      const touching = (at: number[]) => terms.map((term) => ({ ...term, point: at }));
+      const between = [0, 1, 2].map((axis) => terms.reduce((sum, term) => sum + term.point[axis] / terms.length, 0));
+      if (holdsSliding(pair)) for (const axis of AXES) resistance.resist(touching(between), axis, weight);
+      else if (!slideway) resistance.resist(touching(between), normal, weight);
+      else if (!slideway.isRound) resistance.resist(touching(between), acrossAxis(slideway.cylinder.axis, normal), weight);
       else {
-        // The averages lie off the face, each side somewhere else. Both bodies touch where the node is.
         const at = positionOf(coordinates, points.owner[point]);
-        resistance.resist(terms.map((term) => ({ ...term, point: at })), radialAt(at, slideway.cylinder), weight);
+        resistance.resist(touching(at), radialAt(at, slideway.cylinder), weight);
       }
     }
   }

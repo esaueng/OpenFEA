@@ -1,5 +1,5 @@
 import { assembleNodalLoadVectorWithDiagnostics, type NormalizedOpenFEAModel } from "@openfea/core";
-import { stripBeside, type CadFaces, type FaceEdge } from "./cad-faces";
+import { ontoCylinder, radialAt, stripBeside, type CadFaces, type FaceEdge } from "./cad-faces";
 import type { FreeMotion } from "./free-motion";
 import { cross, distance, dot, scaled, subtract, unit, type Vec3 } from "./vectors";
 
@@ -61,7 +61,7 @@ export function drivesFreeMotion(
 function beyondForces(model: NormalizedOpenFEAModel, faces: CadFaces, motion: FreeMotion, load: Load, forces: ArrayLike<number>): Beyond {
   switch (load.type) {
     case "pressure":
-      return load.direction ? beyondTraction(faces, motion, load.surfaceSet, scaled(unit(load.direction), load.pressure)) : beyondPressure(model, faces, motion, load.surfaceSet, load.pressure);
+      return load.direction ? beyondTraction(faces, motion, load.surfaceSet, scaled(unit(load.direction), load.pressure)) : beyondPressure(faces, motion, load.surfaceSet, load.pressure);
     case "surfaceTraction":
       return beyondTraction(faces, motion, load.surfaceSet, load.traction);
     case "surfaceForce":
@@ -84,13 +84,12 @@ function beyondForces(model: NormalizedOpenFEAModel, faces: CadFaces, motion: Fr
  * A rigid motion does not change the volume, so what a pressure does along it
  * depends only on the rim of the face, and not on how the mesh fills it.
  */
-function beyondPressure(model: NormalizedOpenFEAModel, faces: CadFaces, motion: FreeMotion, surface: string, pressure: number): Beyond {
+function beyondPressure(faces: CadFaces, motion: FreeMotion, surface: string, pressure: number): Beyond {
   const parts = faces.facesOfSurface(surface);
-  const outward = outwardSigns(model, faces, parts.flatMap(({ edges }) => edges.map(({ facet }) => facet)));
   let [power, doubt] = [0, 0];
   for (const { edges } of parts) for (const edge of edges) {
     const part = motion.partOf[faces.nodesOf(edge.facet)[0]];
-    for (const { area, middle } of stripBeside(edge)) power -= pressure * outward.get(edge.facet)! * dot(area, motion.at(part, middle));
+    for (const { area, middle } of stripBeside(edge)) power -= pressure * faces.outwardSign(edge.facet) * dot(area, motion.at(part, middle));
     if (!edge.stray) continue;
     const moved = motion.at(part, middleOf(edge));
     doubt += Math.abs(pressure) * areaBeside(edge) * (edge.normal ? Math.abs(dot(edge.normal, moved)) : Math.hypot(...moved));
@@ -116,17 +115,17 @@ function tractionOn(faces: CadFaces, motion: FreeMotion, surface: string, direct
   // A larger or smaller face does not turn the force around: only where its middle is can be in doubt.
   const mean = total.drawnArea > 0 ? total.drawn / total.drawnArea : 0;
   for (const { flat, cylinder, facets, edges } of parts) {
-    if (!flat) {
-      if (!cylinder) for (const facet of facets) total.doubt += faces.drawnPatch(facet).area * faces.strayOf(facet) * motion.turn(motion.partOf[faces.nodesOf(facet)[0]]);
-      continue;
-    }
+    if (!flat && !cylinder) for (const facet of facets) total.doubt += faces.drawnPatch(facet).area * faces.strayOf(facet) * motion.turn(motion.partOf[faces.nodesOf(facet)[0]]);
     for (const edge of edges) {
       const nodes = faces.nodesOf(edge.facet);
       const part = motion.partOf[nodes[0]];
       const [a, b, c] = [0, 1, 2].map((corner) => faces.position(nodes[corner]));
       const normal = unit(cross(subtract(b, a), subtract(c, a)));
-      for (const { area, middle } of stripBeside(edge)) {
-        const size = dot(area, normal);
+      // The facets of a cylinder are on it by now, and so are their edges.
+      const strip = stripBeside(cylinder && edge.drawn !== edge.exact ? { ...edge, drawn: edge.drawn.map((point) => ontoCylinder(point, cylinder)) } : edge);
+      for (const { area, middle } of strip) {
+        const radial = cylinder && radialAt(middle, cylinder);
+        const size = dot(area, radial ? scaled(radial, Math.sign(dot(radial, normal))) : normal);
         total.exactArea += size;
         total.exact += size * alongForce(part, middle);
       }
@@ -171,17 +170,26 @@ function beyondWeight(model: NormalizedOpenFEAModel, faces: CadFaces, motion: Fr
   }
   const ends = elementBlocks.reduce<number[]>((sums, block) => [...sums, (sums[sums.length - 1] ?? 0) + block.connectivity.length / (block.type === "Tet10" ? 10 : 4)], []);
   const loaded = load.type === "bodyForceDensity" ? new Set(elementSets.find(({ name }) => name === load.elementSet)?.elements) : undefined;
-  let doubt = 0;
+  const missing = new Map<number, Beyond & { weight: number }>();
   for (const { id, element, nodes } of model.surfaceFacets) {
     const part = motion.partOf[nodes[0]];
     if ((loaded && !loaded.has(element)) || !weight.get(part) || !motion.turn(part)) continue;
-    const stray = faces.strayOf(id);
-    if (!stray) continue;
+    const layer = faces.layerAt(id);
+    if (!layer) continue;
     const density = load.type === "bodyForceDensity" ? 1 : materials[elementBlocks[ends.findIndex((end) => element < end)]?.materialIndex]?.density ?? 0;
-    const { area, centroid } = faces.drawnPatch(id);
-    doubt += density * Math.hypot(...pull) * area * stray * Math.abs(dot(direction, motion.at(part, centroid)) - moved.get(part)! / weight.get(part)!);
+    const heaviness = density * Math.hypot(...pull);
+    const lever = dot(direction, motion.at(part, layer.middle)) - moved.get(part)! / weight.get(part)!;
+    const sum = missing.get(part) ?? { weight: 0, power: 0, doubt: 0 };
+    missing.set(part, { weight: sum.weight + heaviness * layer.volume, power: sum.power + heaviness * layer.volume * lever, doubt: sum.doubt + heaviness * layer.doubt * Math.abs(lever) });
   }
-  return { power: 0, doubt };
+  // The weight stays that of the mesh, and acts where that of the part would.
+  const total: Beyond = { power: 0, doubt: 0 };
+  for (const [part, { weight: more, power, doubt }] of missing) {
+    const share = weight.get(part)! / (weight.get(part)! + more);
+    total.power += share * power;
+    total.doubt += share * doubt;
+  }
+  return total;
 }
 
 const middleOf = ({ exact }: FaceEdge) => exact[exact.length >> 1];
@@ -189,27 +197,4 @@ const middleOf = ({ exact }: FaceEdge) => exact[exact.length >> 1];
 /** The area between the curve and where it can still be. */
 function areaBeside({ exact, stray }: FaceEdge): number {
   return (2 / 3) * stray * distance(exact[0], exact[exact.length - 1]);
-}
-
-/** 1 for a facet that is wound to face out of the part, -1 for one that faces in. */
-function outwardSigns(model: NormalizedOpenFEAModel, faces: CadFaces, facets: readonly number[]): Map<number, number> {
-  const wanted = new Set(facets);
-  const elements = new Map(model.surfaceFacets.filter(({ id }) => wanted.has(id)).map(({ id, element }) => [element, id]));
-  const middles = new Map<number, Vec3>();
-  let first = 0;
-  for (const { type, connectivity } of model.elementBlocks) {
-    const size = type === "Tet10" ? 10 : 4;
-    const count = connectivity.length / size;
-    for (const element of elements.keys()) {
-      if (element < first || element >= first + count) continue;
-      const corners = [0, 1, 2, 3].map((corner) => faces.position(connectivity[(element - first) * size + corner]));
-      middles.set(element, [0, 1, 2].map((axis) => corners.reduce((sum, corner) => sum + corner[axis] / 4, 0)) as Vec3);
-    }
-    first += count;
-  }
-  return new Map(model.surfaceFacets.filter(({ id }) => wanted.has(id)).map(({ id, element, nodes }) => {
-    const [a, b, c] = [0, 1, 2].map((corner) => faces.position(nodes[corner]));
-    const middle = middles.get(element);
-    return [id, middle && dot(cross(subtract(b, a), subtract(c, a)), subtract(a, middle)) < 0 ? -1 : 1];
-  }));
 }

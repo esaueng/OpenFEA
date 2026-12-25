@@ -271,6 +271,21 @@ test("a stepped pin slides in its hole although one contact holds all of it", as
   }
 });
 
+// The mesh of a thin pin and that of its hole lie apart, which once held a joined assembly that turns.
+test.each([
+  ["a tied pin", () => generatePinInBlockStep(0, 1), [20, 12, 8], join("tie", 6, 7), "refused", "accepted"],
+  ["a pin with friction that can open", () => generatePinInBlockStep(0, 1), [20, 12], join("contact", 6, 7, { separation: true, friction: 0.2 }), "refused", "nothing"],
+  ["a pin tied to its hole and below its head", () => generateHeadedPinStep(), [30, 16, 12], [...join("tie", 6, 7), ...join("tie", 2, 8)], "nothing", "nothing"]
+] as const)("%s turns with its block when the loads turn both", async (_name, generate, sizes, contacts, turned, balanced) => {
+  const step = await generate();
+  for (const size of sizes) {
+    const part = await stepPart(step, size);
+    const setup = (one: Vec3, other: Vec3): Study => studyOf(part, { supports: [symmetry(face(4))], loads: [force(face(1), one), force(face(3), other)], contacts: [...contacts] });
+    await expectAgreement(part, setup(X, [-1, 0, 0]), turned, "refused");
+    await expectAgreement(part, setup(Y, [0, -1, 0]), balanced, "accepted");
+  }
+});
+
 // The solver joins every face of one side with every face of the other, also across the gap below the head.
 test("one contact between several faces, some of them apart", async () => {
   const part = await PARTS.headedPin();

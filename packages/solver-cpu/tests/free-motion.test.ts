@@ -1,4 +1,4 @@
-import type { OpenFEAModelJson } from "@openfea/core";
+import { assembleNodalLoadVector, type OpenFEAModelJson } from "@openfea/core";
 import { describe, expect, test } from "vitest";
 import { solveStaticLinearTetLoadCases, solveStaticNonlinear } from "../src";
 import { assembly } from "./bar-model";
@@ -209,4 +209,78 @@ describe("the shape of a joint", () => {
       expect(linearOutcome(model, [pull("pull", "inner.w1", 1000)])).toBe("singular-system");
     }
   });
+});
+
+/** The same mesh with the nodes joined that lie on each other, such as where a ring closes. */
+function closed(model: OpenFEAModelJson): OpenFEAModelJson {
+  const at = model.nodes.coordinates;
+  const known = new Map<string, number>();
+  const coordinates: number[] = [];
+  const joined = Array.from({ length: at.length / 3 }, (_, node) => {
+    const key = [0, 1, 2].map((axis) => Math.round(at[node * 3 + axis]! * 1e6) || 0).join(" ");
+    if (!known.has(key)) { known.set(key, coordinates.length / 3); coordinates.push(...at.slice(node * 3, node * 3 + 3)); }
+    return known.get(key)!;
+  });
+  return {
+    ...model, nodes: { coordinates }, nodeSets: [], boundaryConditions: [],
+    elementBlocks: model.elementBlocks.map((block) => ({ ...block, connectivity: block.connectivity.map((node) => joined[node]!) })),
+    surfaceFacets: model.surfaceFacets!.map(({ id, element, elementFace, nodes }) => ({ id, element, elementFace, nodes: nodes.map((node) => joined[node]!) }))
+  };
+}
+
+type RingShape = { radius: number; hole: number; beside?: number; around: number; skew?: number; twist?: number; top?: (x: number, y: number) => number };
+
+/**
+ * A ring around z whose hole can lie beside its middle, with its nodes unevenly
+ * spaced around when it is skewed. Its mesh is twisted, outside as far as asked:
+ * with all corners on straight lines along it, it would be a bar with flat sides.
+ */
+function ring({ radius, hole, beside = 0, around, skew = 0, twist = 1, top = () => height }: RingShape, mesh: Partial<Shape>): OpenFEAModelJson {
+  return closed(quarterOf({
+    divisions: [1, around, 2], ...mesh,
+    map: (u, v, w) => {
+      const angle = 2 * Math.PI * v + skew * Math.sin(2 * Math.PI * v) + skew * Math.sin(4 * Math.PI * v + 1) / 2 - skew * Math.sin(1) / 2 + (((1 - u) / 10 + twist * u) * w * Math.PI) / (2 * around);
+      const [x, y] = [(1 - u) * (beside + hole * Math.cos(angle)) + u * radius * Math.cos(angle), ((1 - u) * hole + u * radius) * Math.sin(angle)];
+      return [x, y, w * top(x, y)];
+    }
+  }));
+}
+
+describe.each(MESHES)("a ring that can turn ($order, straight: $straightEdges)", (mesh) => {
+  /** Held along one line of its outside, like a door. */
+  const hinged = (model: OpenFEAModelJson, radius: number): OpenFEAModelJson => {
+    const at = model.nodes.coordinates;
+    const nodes = Array.from({ length: at.length / 3 }, (_, node) => node).filter((node) => Math.hypot(at[node * 3]! - radius, at[node * 3 + 1]!) < 1e-6);
+    return { ...model, nodeSets: [{ name: "hinge", nodes }], boundaryConditions: [{ name: "hinge", type: "fixed", nodeSet: "hinge", components: ["x", "y", "z"] }] };
+  };
+  const weight = (acceleration: Point): LoadJson => ({ name: "weight", type: "bodyGravity", acceleration });
+
+  test("swings under its own weight, however thin it is", () => {
+    for (const [hole, beside] of [[90, 5], [60, 20], [95, 0]] as const) for (const around of [8, 12, 16]) {
+      const model = hinged(ring({ radius: 100, hole, beside, around, skew: 0.1, twist: 0 }, mesh), 100);
+      expectRefused(model, [weight([0, -9810, 0])]);
+      // It hangs from its hinge: the mesh is uneven, and the part is not.
+      expect(linearOutcome(model, [weight([9810, 0, 0])])).toBe("accepted");
+    }
+  });
+
+  test("is not turned by a force through its axis on a face with a curved rim", () => {
+    const saddle = (across: number) => (_x: number, y: number) => 60 + across - Math.sqrt(across ** 2 - y ** 2);
+    for (const across of [110, 130, 260]) for (const around of [7, 9, 12]) for (const skew of [0, 0.1]) {
+      const model = ring({ radius: 100, hole: 50, around, skew, top: saddle(across) }, mesh);
+      const seated: OpenFEAModelJson = { ...model, boundaryConditions: [{ name: "seat", type: "elasticSupport", surfaceSet: "u1", normalStiffness: 1000, tangentialStiffness: 0 }, { name: "floor", type: "elasticSupport", surfaceSet: "w0", normalStiffness: 1000, tangentialStiffness: 0 }] };
+      for (const surfaceSet of ["u0", "w1"]) {
+        expect(linearOutcome(seated, [{ name: "across", type: "surfaceForce", surfaceSet, totalForce: [1000, 0, 0] }])).toBe("accepted");
+      }
+      expect(linearOutcome(seated, [{ name: "beside", type: "remoteForce", surfaceSet: "w1", totalForce: [1000, 0, 0], remotePoint: [0, 5, 60] }])).toBe("singular-system");
+    }
+  });
+});
+
+test("a pressure pushes a thin curved wall outwards also where its facets lean far from their corners", () => {
+  for (const [inner, arcs] of [[97, 3], [95, 2], [90, 1], [68, 1]] as const) {
+    const model = quarterOf({ map: (u, v, w) => tube(inner, 100)(u, v, w * 87 / height), divisions: [1, arcs, 1] });
+    const vector = assembleNodalLoadVector({ ...model, loads: [{ ...pressure, pressure: 1 }] }, ["pressure"]);
+    for (const axis of [0, 1]) expect(vector.reduce((sum, value, dof) => sum + (dof % 3 === axis ? value : 0), 0) / (inner * 87)).toBeCloseTo(1, 2);
+  }
 });

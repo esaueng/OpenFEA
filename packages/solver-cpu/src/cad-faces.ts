@@ -13,6 +13,8 @@ const CURVE_DOUBT = 0.25;
 /** The same where a midside node is on that curve, up to this share of the bulge. */
 const SHOWN_CURVE_DOUBT = 0.05;
 const SHOWN = 0.1;
+/** Share of the layer between a facet and its face that is in doubt where the face is no cylinder. */
+const LAYER_DOUBT = 0.5;
 /** A plane that leans less than this from the axis of a cylinder cuts it along a line. */
 const ALONG_AXIS = 0.05;
 /** A flat side this much wider than the average facet of a round face may be a face of its own. */
@@ -42,6 +44,8 @@ export type CadFace = {
 };
 
 type Patch = { area: number; centroid: Vec3 };
+/** What lies between a facet and its face: positive where the part has more than its mesh. */
+export type Layer = { volume: number; middle: Vec3; doubt: number };
 
 /**
  * What the mesh says about the faces of the part it was made from. Few facets
@@ -54,10 +58,12 @@ export class CadFaces {
   private readonly nameOfFacet = new Map<number, string>();
   private readonly facetsOfFace = new Map<string, number[]>();
   private readonly faces = new Map<string, CadFace>();
-  private readonly strays = new Map<string, Map<number, number>>();
+  private readonly strays = new Map<string, ReturnType<typeof facetStrays>>();
   private readonly parts = new Map<string, Array<CadFace & { edges: FaceEdge[] }>>();
   private readonly drawnPatches = new Map<number, Patch>();
-  private readonly truePatches = new Map<number, Patch>();
+  private readonly truePatches = new Map<number, Patch & { layer: Pick<Layer, "volume" | "middle"> }>();
+  private readonly layers = new Map<number, Layer | undefined>();
+  private outward?: Map<number, number>;
   private facetsAtEdge?: Map<string, number[]>;
 
   constructor(private readonly model: NormalizedOpenFEAModel) {
@@ -113,22 +119,50 @@ export class CadFaces {
   /** The same for the piece of its face that the facet stands for. */
   truePatch(facet: number): Patch {
     const { cylinder } = this.faceOf(facet);
-    if (!cylinder) return this.drawnPatch(facet);
+    return cylinder ? this.onCylinder(facet, cylinder) : this.drawnPatch(facet);
+  }
+
+  /** Undefined where the facet is on its face. */
+  layerAt(facet: number): Layer | undefined {
+    if (!this.layers.has(facet)) this.layers.set(facet, this.findLayer(facet));
+    return this.layers.get(facet);
+  }
+
+  /** 1 for a facet that is wound to face out of the part, -1 for one that faces in. */
+  outwardSign(facet: number): number {
+    return (this.outward ??= outwardSigns(this.model)).get(facet)!;
+  }
+
+  private findLayer(facet: number): Layer | undefined {
+    const { cylinder, flat } = this.faceOf(facet);
+    if (flat) return undefined;
+    if (cylinder) {
+      const { volume, middle } = this.onCylinder(facet, cylinder).layer;
+      return volume === 0 ? undefined : { volume: this.outwardSign(facet) * volume, middle, doubt: 0 };
+    }
+    const stray = this.straysAt(facet);
+    if (!stray?.most) return undefined;
+    const { area, centroid } = this.drawnPatch(facet);
+    return { volume: this.outwardSign(facet) * area * stray.mean, middle: centroid, doubt: LAYER_DOUBT * area * stray.most };
+  }
+
+  private onCylinder(facet: number, cylinder: BearingCylinder): Patch & { layer: Pick<Layer, "volume" | "middle"> } {
     let patch = this.truePatches.get(facet);
     if (!patch) this.truePatches.set(facet, (patch = patchOnCylinder(Array.from(this.nodesOf(facet), this.position, this), cylinder)));
     return patch;
   }
 
-  /** How far a facet strays from the face it is on. */
+  /** How far a facet can be from the face it is on, where that is no cylinder. */
   strayOf(facet: number): number {
+    return this.straysAt(facet)?.most ?? 0;
+  }
+
+  private straysAt(facet: number): { most: number; mean: number } | undefined {
     const name = this.nameOfFacet.get(facet);
-    if (name === undefined) return 0;
-    const { cylinder, flat, facets } = this.face(name);
-    if (flat) return 0;
-    if (cylinder) return Math.max(...this.sidesOf(facet).map(({ middle }) => Math.abs(cylinder.radius - axisDistance(middle, cylinder))));
+    if (name === undefined) return undefined;
     let strays = this.strays.get(name);
-    if (!strays) this.strays.set(name, (strays = facetStrays(this.model, facets)));
-    return strays.get(facet) ?? 0;
+    if (!strays) this.strays.set(name, (strays = facetStrays(this.model, this.face(name).facets)));
+    return strays.get(facet);
   }
 
   private face(name: string | undefined): CadFace {
@@ -241,7 +275,7 @@ export class CadFaces {
       const guess = curve?.[index];
       const middle = mix(corners[index], corners[index + 1], 0.5);
       let exact = guess ?? drawn;
-      if (cylinder) exact = exact.map((point) => { const arm = subtract(point, cylinder.center); return along(along(cylinder.center, cylinder.axis, dot(arm, cylinder.axis)), radialAt(point, cylinder), cylinder.radius); });
+      if (cylinder) exact = exact.map((point) => ontoCylinder(point, cylinder));
       const top = exact[EDGE_STEPS / 2];
       const bulge = distance(top, middle);
       const isShown = distance(drawn[EDGE_STEPS / 2], top) < SHOWN * bulge;
@@ -305,6 +339,12 @@ function steps(pointAt: (share: number) => Vec3): Vec3[] {
 
 function straight(from: Vec3, to: Vec3): Vec3[] {
   return steps((at) => mix(from, to, at));
+}
+
+/** The nearest point of a cylinder. */
+export function ontoCylinder(point: ArrayLike<number>, cylinder: BearingCylinder): Vec3 {
+  const { center, axis, radius } = cylinder;
+  return along(along(center, axis, dot(subtract(point, center), axis)), radialAt(point, cylinder), radius);
 }
 
 export function radialAt(point: ArrayLike<number>, { center, axis }: BearingCylinder): Vec3 {
@@ -372,30 +412,65 @@ function smoothCurve(corners: readonly Vec3[], isClosed: boolean): Vec3[][] | un
   });
 }
 
-/** A facet moved straight out onto its cylinder, in pieces small enough to be flat. */
-function patchOnCylinder(nodes: readonly Vec3[], cylinder: BearingCylinder): Patch {
-  const { center, axis, radius } = cylinder;
-  const onCylinder = (point: Vec3): Vec3 => along(along(center, axis, dot(subtract(point, center), axis)), radialAt(point, cylinder), radius);
+/** A facet moved straight out onto its cylinder, in pieces small enough to be flat, and what it passes on the way, positive on the side it faces. */
+function patchOnCylinder(nodes: readonly Vec3[], cylinder: BearingCylinder): Patch & { layer: Pick<Layer, "volume" | "middle"> } {
+  const { radius } = cylinder;
   const pointAt = (row: number, column: number): Vec3 => {
     const [b, c] = [row / FACET_STEPS, column / FACET_STEPS];
     const a = 1 - b - c;
     const shape = nodes.length === 6 ? [a * (2 * a - 1), b * (2 * b - 1), c * (2 * c - 1), 4 * a * b, 4 * b * c, 4 * c * a] : [a, b, c];
-    return onCylinder([0, 1, 2].map((component) => shape.reduce((sum, share, local) => sum + share * nodes[local][component], 0)) as Vec3);
+    return [0, 1, 2].map((component) => shape.reduce((sum, share, local) => sum + share * nodes[local][component], 0)) as Vec3;
   };
-  const rows = Array.from({ length: FACET_STEPS + 1 }, (_, row) => Array.from({ length: FACET_STEPS + 1 - row }, (_column, column) => pointAt(row, column)));
-  let area = 0;
+  const rows = Array.from({ length: FACET_STEPS + 1 }, (_, row) => Array.from({ length: FACET_STEPS + 1 - row }, (_column, column) => {
+    const drawn = pointAt(row, column);
+    return { drawn, exact: ontoCylinder(drawn, cylinder) };
+  }));
+  let [area, volume] = [0, 0];
   const moment: Vec3 = [0, 0, 0];
-  const add = (a: Vec3, b: Vec3, c: Vec3) => {
+  const layerMoment: Vec3 = [0, 0, 0];
+  const add = (...corners: Array<{ drawn: Vec3; exact: Vec3 }>) => {
+    const [a, b, c] = corners.map(({ exact }) => exact);
     const size = Math.hypot(...cross(subtract(b, a), subtract(c, a))) / 2;
-    const middle = onCylinder(mix(mix(a, b, 0.5), c, 1 / 3));
+    const middle = ontoCylinder(mix(mix(a, b, 0.5), c, 1 / 3), cylinder);
     area += size;
-    for (let component = 0; component < 3; component += 1) moment[component] += size * middle[component];
+    // The rule with the three corners and the middle is exact for a quadratic gap.
+    const [p, q, r] = corners.map(({ drawn }) => drawn);
+    const vector = scaled(cross(subtract(q, p), subtract(r, p)), 0.5);
+    let passed = 0;
+    for (const [point, share] of [[p, 1 / 12], [q, 1 / 12], [r, 1 / 12], [mix(mix(p, q, 0.5), r, 1 / 3), 3 / 4]] as const) {
+      const reach = axisDistance(point, cylinder);
+      passed += share * dot(vector, radialAt(point, cylinder)) * (radius ** 2 - reach ** 2) / (2 * reach);
+    }
+    volume += passed;
+    for (let component = 0; component < 3; component += 1) {
+      moment[component] += size * middle[component];
+      layerMoment[component] += passed * middle[component];
+    }
   };
   for (let row = 0; row < FACET_STEPS; row += 1) for (let column = 0; column + row < FACET_STEPS; column += 1) {
     add(rows[row][column], rows[row + 1][column], rows[row][column + 1]);
     if (row + column + 1 < FACET_STEPS) add(rows[row + 1][column], rows[row + 1][column + 1], rows[row][column + 1]);
   }
-  return { area, centroid: area > 0 ? scaled(moment, 1 / area) : nodes[0] };
+  const centroid = area > 0 ? scaled(moment, 1 / area) : nodes[0];
+  return { area, centroid, layer: { volume, middle: Math.abs(volume) > 0 ? scaled(layerMoment, 1 / volume) : centroid } };
+}
+
+function outwardSigns(model: NormalizedOpenFEAModel): Map<number, number> {
+  const at = model.nodes.coordinates;
+  const position = (node: number): Vec3 => [at[node * 3], at[node * 3 + 1], at[node * 3 + 2]];
+  const ends: Array<{ end: number; first: number; size: number; connectivity: ArrayLike<number> }> = [];
+  for (const { type, connectivity } of model.elementBlocks) {
+    const [size, first] = [type === "Tet10" ? 10 : 4, ends[ends.length - 1]?.end ?? 0];
+    ends.push({ end: first + connectivity.length / size, first, size, connectivity });
+  }
+  return new Map(model.surfaceFacets.map(({ id, element, nodes }) => {
+    const block = ends.find(({ end }) => element < end);
+    if (!block) return [id, 1];
+    const corners = [0, 1, 2, 3].map((corner) => position(block.connectivity[(element - block.first) * block.size + corner]));
+    const middle = [0, 1, 2].map((axis) => corners.reduce((sum, corner) => sum + corner[axis] / 4, 0)) as Vec3;
+    const [a, b, c] = [0, 1, 2].map((corner) => position(nodes[corner]));
+    return [id, dot(cross(subtract(b, a), subtract(c, a)), subtract(a, middle)) < 0 ? -1 : 1];
+  }));
 }
 
 /** The vector area between a drawn edge and the true curve, seen the way the facet is wound, piece by piece with its middle. */
