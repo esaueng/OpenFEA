@@ -120,8 +120,8 @@ export class CadFaces {
 
   /** The same for the piece of its face that the facet stands for. */
   truePatch(facet: number): Patch {
-    const { cylinder } = this.faceOf(facet);
-    return cylinder ? this.onCylinder(facet, cylinder) : this.drawnPatch(facet);
+    const { cylinder, isPolygon } = this.faceOf(facet);
+    return cylinder && !isPolygon ? this.onCylinder(facet, cylinder) : this.drawnPatch(facet);
   }
 
   /** Undefined where the facet is on its face. */

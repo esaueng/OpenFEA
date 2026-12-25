@@ -64,6 +64,33 @@ const pressure: LoadJson = { name: "pressure", type: "pressure", surfaceSet: "u0
 const pull = (name: string, surfaceSet: string, force: number): LoadJson => ({ name, type: "surfaceForce", surfaceSet, totalForce: [0, 0, force] });
 
 describe("a part that is free along its bore", () => {
+  test("an axial traction on flat octagon sides balances the end force", () => {
+    const mesh = structuredTetMesh({
+      divisions: [2, 2, 2],
+      order: "Tet10",
+      map: (u, v, w) => {
+        const radius = bore + (joint - bore) * u;
+        const side = Math.min(1, Math.floor(2 * v));
+        const t = 2 * v - side;
+        const a = side * Math.PI / 4;
+        const b = a + Math.PI / 4;
+        return [radius * ((1 - t) * Math.cos(a) + t * Math.cos(b)), radius * ((1 - t) * Math.sin(a) + t * Math.sin(b)), height * w];
+      }
+    });
+    const model = structuredModel(mesh, {
+      material: { youngModulus: 210_000, poissonRatio: 0.3 },
+      supports: [
+        { nodes: mesh.nodesWhere(([, v]) => v === 1), components: ["x"] },
+        { nodes: mesh.nodesWhere(([, v]) => v === 0), components: ["y"] }
+      ],
+      loads: []
+    });
+    const area = 4 * bore * Math.sin(Math.PI / 8) * height;
+    const side: LoadJson = { name: "side", type: "surfaceTraction", surfaceSet: "u0", traction: [0, 0, 1] };
+    expectAccepted(model, [side, pull("end", "w1", -area)]);
+    expectRefused(model, [side, pull("end", "w1", -area * 1.01)]);
+  });
+
   test("takes a pressure in it, also where the mesh makes its two ends differ", () => {
     expectAccepted(quarterRing({}), [pressure]);
     expectAccepted(quarterRing({ straightEnd: true }), [pressure]);
