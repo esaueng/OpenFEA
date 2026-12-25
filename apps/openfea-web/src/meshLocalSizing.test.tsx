@@ -7,6 +7,7 @@ import { describe, expect, test } from "vitest";
 import { bracketDisplayModel } from "@openfea/samples";
 import { ProjectSchema, type DisplayModel, type MeshLocalSize, type Project, type Study } from "@openfea/schema";
 import { requestedElementOrder } from "@openfea/mesh-intake/elevateArtifact";
+import { curvatureRadius } from "@openfea/mesh-intake/meshSizing";
 import { buildAutosavedWorkspace, parseAutosavedWorkspacePayload, type WorkspaceUiSnapshot } from "./appPersistence";
 import { openLocalProjectPayload } from "./localProjectFactory";
 import {
@@ -17,12 +18,13 @@ import {
   meshSettingsWithoutMesh,
   planMeshLocalSizing,
   resolveMeshLocalSizes,
+  stepCurvedFaces,
   stepPartMeasure,
   studyRequestedElementOrder,
   upsertMeshLocalSizes
 } from "./meshLocalSizing";
 import { MeshLocalSizingSection } from "./components/panels/MeshLocalSizingSection";
-import type { StepFaceRecord, StepFaceRegistry } from "./stepFaces";
+import { buildStepFaceRegistry, type StepFaceRecord, type StepFaceRegistry } from "./stepFaces";
 
 type ProjectFile = { project: Project; displayModel: unknown };
 const readFixture = (path: string) => JSON.parse(readFileSync(resolve(__dirname, path), "utf8")) as ProjectFile;
@@ -179,6 +181,20 @@ describe("local size rules", () => {
     const targets = localSizeTargetsForRegistry(resolved, registry);
     expect(targets).toEqual([{ id: "local-size-1", faceId: "step-face-5", size: 0.6, area: 100, centroid: [10, 5, 5], bounds: { min: [10, 0, 0], max: [10, 10, 10] } }]);
     expect(localSizeTargetsForRegistry(resolved, registry, [1])).toEqual([]);
+  });
+
+  test("a flat face is not refined for a triangle without width, and an exact radius counts more than the triangles", () => {
+    // The last two triangles are needles, off the plane by the rounding of their coordinates.
+    const positions = [0, 0, 0, 100, 0, 0, 100, 100, 0, 0, 100, 0, 10, 0, 0, 60, 0, 0, 35, 1e-6, 1e-6, 35, -1e-6, 1e-6];
+    const face = (surface: NonNullable<StepFaceRegistry["meshes"][number]["faceRanges"][number]["surface"]>) => buildStepFaceRegistry([{
+      attributes: { position: { array: positions } },
+      index: { array: [0, 1, 2, 0, 2, 3, 4, 5, 6, 5, 4, 7] },
+      brep_faces: [{ first: 0, last: 3, color: null, surface }]
+    }]);
+    const flat = face({ kind: "plane" });
+    expect(curvatureRadius(flat.meshes[0]!, [0, 3])).toBeLessThan(0.01);
+    expect(stepCurvedFaces(flat)).toEqual([]);
+    expect(stepCurvedFaces(face({ kind: "cylinder", origin: [0, 0, 80], axis: [1, 0, 0], radius: 80 }))).toMatchObject([{ faceId: "step-face-0", radius: 80 }]);
   });
 
   test("the registry tessellation gives the solid's volume, boundary area, length and wall thickness", () => {

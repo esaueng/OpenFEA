@@ -5,19 +5,24 @@
 //! or refused with a reason, so the app can never show, and later analyse, a
 //! part that lost a body or a face on the way in.
 
+mod contents;
 mod ffi;
 
+use contents::Contents;
 use remus_io::limits::ImportLimits;
 use remus_io::step::read_step_structure_with_limits;
+use remus_math::vec::Point3;
 use remus_operations::measure::solid_bounding_box;
 use remus_operations::tessellate::{
     edge_census, tessellate_solid_grouped_with_tolerance, TriangleMesh,
 };
 use remus_topology::explorer::solid_faces;
 use remus_topology::face::FaceSurface;
-use remus_topology::Topology;
+use remus_topology::solid::SolidId;
+use remus_topology::{Topology, TopologyError};
 use serde::Serialize;
 use std::collections::{BTreeSet, HashMap};
+use std::ops::Range;
 
 /// How fine the triangles are.
 #[derive(Clone, Copy, Debug)]
@@ -46,6 +51,38 @@ pub struct Body {
     pub indices: Vec<u32>,
     /// Start of each face's triangles in `indices`, and the end of the last.
     pub face_offsets: Vec<u32>,
+    /// What each face lies on, which its triangles only come close to.
+    pub surfaces: Vec<Option<Surface>>,
+}
+
+/// The surfaces the app looks for. It has no use for the others yet.
+#[derive(Debug, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Surface {
+    Plane,
+    Cylinder {
+        /// A point on the axis.
+        origin: [f64; 3],
+        axis: [f64; 3],
+        radius: f64,
+    },
+}
+
+impl Surface {
+    fn of(surface: &FaceSurface) -> Option<Self> {
+        match surface {
+            FaceSurface::Plane { .. } => Some(Self::Plane),
+            FaceSurface::Cylinder(cylinder) => {
+                let (origin, axis) = (cylinder.origin(), cylinder.axis());
+                Some(Self::Cylinder {
+                    origin: [origin.x(), origin.y(), origin.z()],
+                    axis: [axis.x(), axis.y(), axis.z()],
+                    radius: cylinder.radius(),
+                })
+            }
+            _ => None,
+        }
+    }
 }
 
 /// Why a file was not read. `code` is stable; `message` is for diagnosis.
@@ -69,9 +106,8 @@ fn refusal(code: &'static str, message: impl ToString) -> Refusal {
 /// solids, or whose triangles do not close around each solid.
 pub fn read_step(bytes: &[u8], fineness: Fineness, limits: Limits) -> Result<Vec<Body>, Refusal> {
     let text = decode(bytes);
-    if let Some(entity) = unread_body(&text) {
-        return Err(refusal("not-solid", format!("the file holds a {entity}")));
-    }
+    let contents = Contents::of(&text);
+    contents.check()?;
     let mut topology = Topology::new();
     let read = read_step_structure_with_limits(&text, &mut topology, ImportLimits::default())
         .map_err(|error| refusal("unreadable", error))?;
@@ -108,7 +144,9 @@ pub fn read_step(bytes: &[u8], fineness: Fineness, limits: Limits) -> Result<Vec
         return Err(refusal("unmeasurable", "the bodies have no size"));
     }
 
-    let mut bodies = Vec::with_capacity(read.solids.len());
+    let mut bodies: Vec<Body> = Vec::with_capacity(read.solids.len());
+    // The solid of the file each body is, or is a piece of.
+    let mut origins = Vec::with_capacity(read.solids.len());
     let (mut faces, mut vertices, mut triangles) = (0, 0, 0);
     for (index, &solid) in read.solids.iter().enumerate() {
         let (mesh, face_offsets) =
@@ -127,17 +165,6 @@ pub fn read_step(bytes: &[u8], fineness: Fineness, limits: Limits) -> Result<Vec
         }
         check_closed(&mesh, &face_offsets)
             .map_err(|what| refusal("not-closed", format!("body {}: {what}", index + 1)))?;
-        let product = read.solid_nodes[index].map(|node| read.nodes[node].name.clone());
-        let own = || {
-            topology
-                .attributes()
-                .solid(solid)
-                .and_then(|attributes| attributes.name.clone())
-        };
-        let name = product
-            .filter(|name| !name.trim().is_empty())
-            .or_else(own)
-            .unwrap_or_default();
         let surfaces = solid_faces(&topology, solid)
             .and_then(|faces| {
                 faces
@@ -146,38 +173,85 @@ pub fn read_step(bytes: &[u8], fineness: Fineness, limits: Limits) -> Result<Vec
                     .collect::<Result<Vec<_>, _>>()
             })
             .map_err(|error| refusal("unmeasurable", error))?;
-        let faces = if text.contains("VERTEX_LOOP") {
-            whole_balls(&mesh, &face_offsets, &surfaces)
-        } else {
-            (0..surfaces.len()).map(|face| vec![face]).collect()
-        };
-        let shape = topology
-            .solid(solid)
-            .map_err(|error| refusal("unmeasurable", error))?;
-        let outside = topology
-            .shell(shape.outer_shell())
-            .map_err(|error| refusal("unmeasurable", error))?
-            .faces()
-            .len();
         // The faces of the outer shell come first. A hollow has a shell of its own.
-        let split = faces.partition_point(|parts| parts[0] < outside);
-        let mut pieces = pieces(&mesh, &face_offsets, &faces[..split]);
-        if pieces.len() > 1 && split < faces.len() {
-            // The file does not say which of the pieces has the hollow.
-            return Err(refusal(
-                "unsupported",
-                format!("body {} is hollow and in pieces", index + 1),
-            ));
+        let mut shells = shells_of(&topology, solid)
+            .map_err(|error| refusal("unmeasurable", error))?
+            .into_iter();
+        let outside = shells.next().unwrap_or_default();
+        let joined = |shell: Range<usize>| {
+            if contents.has_balls() && is_whole_ball(&mesh, &face_offsets, &surfaces, &shell) {
+                vec![shell.collect()]
+            } else {
+                shell.map(|face| vec![face]).collect::<Vec<_>>()
+            }
+        };
+        let mut hollows = Vec::new();
+        for hollow in shells {
+            if signed_volume(&mesh, &face_offsets, hollow.clone()) >= 0.0 {
+                return Err(refusal(
+                    "unsupported",
+                    format!("a hollow of body {} is not turned inwards", index + 1),
+                ));
+            }
+            hollows.extend(joined(hollow));
         }
-        if let [whole] = &mut pieces[..] {
+        let outside = joined(outside);
+        let mut pieces = pieces(&mesh, &face_offsets, &outside);
+        let inwards = |piece: &Vec<Vec<usize>>| {
+            signed_volume(&mesh, &face_offsets, piece.iter().flatten().copied()) <= 0.0
+        };
+        if pieces.iter().any(inwards) {
+            return Err(if pieces.len() > 1 {
+                refusal(
+                    "unsupported",
+                    format!("body {} has a hollow in its outer shell", index + 1),
+                )
+            } else {
+                refusal(
+                    "not-closed",
+                    format!("body {}: the surface points inwards", index + 1),
+                )
+            });
+        }
+        match &mut pieces[..] {
             // A walk is only needed to take a solid apart.
-            *whole = faces;
+            [whole] => {
+                *whole = outside;
+                whole.extend(hollows);
+            }
+            _ if hollows.is_empty() => {}
+            _ => {
+                // The file does not say which of the pieces has the hollow.
+                return Err(refusal(
+                    "unsupported",
+                    format!("body {} is hollow and in pieces", index + 1),
+                ));
+            }
         }
         for piece in pieces {
-            let mut body = split_by_face(&mesh, &face_offsets, &surfaces, &piece);
-            body.name.clone_from(&name);
-            bodies.push(body);
+            bodies.push(split_by_face(&mesh, &face_offsets, &surfaces, &piece));
+            origins.push(index);
         }
+    }
+    let bodies_of = |node: usize| {
+        origins
+            .iter()
+            .filter(|&&index| read.solid_nodes[index] == Some(node))
+            .count()
+    };
+    for (body, &index) in bodies.iter_mut().zip(&origins) {
+        let own = || {
+            topology
+                .attributes()
+                .solid(read.solids[index])
+                .and_then(|attributes| attributes.name.clone())
+        };
+        body.name = match read.solid_nodes[index] {
+            // The product's name does not tell its bodies apart. The app numbers bodies without one.
+            Some(node) if bodies_of(node) > 1 => String::new(),
+            Some(node) if !read.nodes[node].name.trim().is_empty() => read.nodes[node].name.clone(),
+            _ => own().unwrap_or_default(),
+        };
     }
     Ok(bodies)
 }
@@ -191,29 +265,23 @@ fn decode(bytes: &[u8]) -> String {
     }
 }
 
-/// A body the solid reader passes over without an error.
-fn unread_body(text: &str) -> Option<&'static str> {
-    [
-        "SHELL_BASED_SURFACE_MODEL",
-        "FACE_BASED_SURFACE_MODEL",
-        "GEOMETRICALLY_BOUNDED_SURFACE_SHAPE_REPRESENTATION",
-        "TESSELLATED_SOLID",
-        "TESSELLATED_SHELL",
-        "CSG_SOLID",
-    ]
-    .into_iter()
-    .find(|entity| {
-        text.match_indices(entity).any(|(at, _)| {
-            // `=ENTITY(` or a part of a complex record `( ... ENTITY(...)`, not a word inside a name.
-            let before = text[..at].trim_end().chars().next_back();
-            let after = text[at + entity.len()..].trim_start().chars().next();
-            matches!(before, Some('=' | '(' | ')')) && after == Some('(')
+/// The faces of each shell of a solid, as places in `solid_faces`: the outer
+/// one first, then the hollows.
+fn shells_of(topology: &Topology, solid: SolidId) -> Result<Vec<Range<usize>>, TopologyError> {
+    let solid = topology.solid(solid)?;
+    let mut end = 0;
+    std::iter::once(solid.outer_shell())
+        .chain(solid.inner_shells().iter().copied())
+        .map(|shell| {
+            let start = end;
+            end += topology.shell(shell)?.faces().len();
+            Ok(start..end)
         })
-    })
+        .collect()
 }
 
 /// Every edge is shared by two triangles that run along it in opposite
-/// directions, each face has triangles, and the surface points outwards.
+/// directions, and each face has triangles.
 fn check_closed(mesh: &TriangleMesh, face_offsets: &[u32]) -> Result<(), String> {
     if let Some(face) = face_offsets.windows(2).position(|pair| pair[1] <= pair[0]) {
         return Err(format!("face {} has no triangles", face + 1));
@@ -225,57 +293,60 @@ fn check_closed(mesh: &TriangleMesh, face_offsets: &[u32]) -> Result<(), String>
             census.boundary_edges, census.non_manifold_edges
         ));
     }
-    let mut volume = 0.0;
-    for triangle in mesh.indices.chunks_exact(3) {
-        let [a, b, c] = [0, 1, 2].map(|corner| mesh.positions[triangle[corner] as usize]);
-        volume += a.x() * (b.y() * c.z() - b.z() * c.y()) - a.y() * (b.x() * c.z() - b.z() * c.x())
-            + a.z() * (b.x() * c.y() - b.y() * c.x());
-    }
-    if volume > 0.0 {
-        Ok(())
-    } else {
-        Err("the surface points inwards".into())
-    }
+    Ok(())
 }
 
-/// The faces of the file, each as the faces Remus made of it. Remus cuts a
-/// ball, which a file bounds by a single point (`VERTEX_LOOP`), into two
-/// halves one after the other; projects count the faces of the file.
-fn whole_balls(
+/// Of the closed surface that `faces` make. Negative when it points inwards.
+fn signed_volume(
+    mesh: &TriangleMesh,
+    face_offsets: &[u32],
+    faces: impl IntoIterator<Item = usize>,
+) -> f64 {
+    // From a point of the surface, so that the terms do not grow with the distance to the origin.
+    let mut start = None;
+    let mut volume = 0.0;
+    for face in faces {
+        for triangle in triangles_of(mesh, face_offsets, face) {
+            let start = *start.get_or_insert(triangle[0]);
+            let [a, b, c] = triangle.map(|corner| corner - start);
+            volume += a.dot(b.cross(c)) / 6.0;
+        }
+    }
+    volume
+}
+
+fn triangles_of<'a>(
+    mesh: &'a TriangleMesh,
+    face_offsets: &[u32],
+    face: usize,
+) -> impl Iterator<Item = [Point3; 3]> + 'a {
+    mesh.indices[face_offsets[face] as usize..face_offsets[face + 1] as usize]
+        .chunks_exact(3)
+        .map(|triangle| [0, 1, 2].map(|corner| mesh.positions[triangle[corner] as usize]))
+}
+
+/// Remus cuts a ball, which a file bounds by a single point (`VERTEX_LOOP`),
+/// into two halves. Projects count the faces of the file, which has one.
+/// Such a ball is all there is of its shell.
+fn is_whole_ball(
     mesh: &TriangleMesh,
     face_offsets: &[u32],
     surfaces: &[&FaceSurface],
-) -> Vec<Vec<usize>> {
+    shell: &Range<usize>,
+) -> bool {
     let half_ball = |face: usize| match surfaces[face] {
         FaceSurface::Sphere(sphere) => {
-            let area: f64 = mesh.indices
-                [face_offsets[face] as usize..face_offsets[face + 1] as usize]
-                .chunks_exact(3)
-                .map(|triangle| {
-                    let [a, b, c] =
-                        [0, 1, 2].map(|corner| mesh.positions[triangle[corner] as usize]);
-                    (b - a).cross(c - a).length() / 2.0
-                })
+            let area: f64 = triangles_of(mesh, face_offsets, face)
+                .map(|[a, b, c]| (b - a).cross(c - a).length() / 2.0)
                 .sum();
             let expected = 2.0 * std::f64::consts::PI * sphere.radius() * sphere.radius();
             ((area / expected - 1.0).abs() < 0.03).then(|| (sphere.center(), sphere.radius()))
         }
         _ => None,
     };
-    let mut faces: Vec<Vec<usize>> = Vec::with_capacity(surfaces.len());
-    let mut face = 0;
-    while face < surfaces.len() {
-        let whole = face + 1 < surfaces.len()
-            && half_ball(face).is_some()
-            && half_ball(face) == half_ball(face + 1);
-        faces.push(if whole {
-            vec![face, face + 1]
-        } else {
-            vec![face]
-        });
-        face += if whole { 2 } else { 1 };
-    }
-    faces
+    shell.len() == 2
+        && half_ball(shell.start).is_some()
+        && half_ball(shell.start) == half_ball(shell.start + 1)
 }
 
 /// The faces of each part of a solid that hangs together. One solid in a file
@@ -345,6 +416,7 @@ fn split_by_face(
             .copied()
             .collect();
         let surface = surfaces[parts[0]];
+        body.surfaces.push(Surface::of(surface));
         let first = body.positions.len() / 3;
         let mut points = Vec::new();
         for &corner in &corners {

@@ -55,6 +55,26 @@ async function partOf(build: (occ: GmshApi["model"]["occ"]) => void): Promise<st
 }
 
 const onOneLine = (step: string) => step.replace(/\n\s*/g, "");
+
+/** The same bodies as solids of one product, listed in `order`. Without the assembly that gave each its product. */
+function inOneProduct(step: string, order: (solids: string[]) => string[]): string {
+  const [head, data, tail] = onOneLine(step).split(/(?<=\bDATA;)|(?=ENDSEC;\s*END-ISO)/) as [string, string, string];
+  let entities = [...data.matchAll(/(#\d+)\s*=\s*([^;]*);/g)].map(([, id, record]) => ({ id: id!, record: record! }));
+  const idsOf = (name: string) => entities.filter(({ record }) => record.startsWith(name)).map(({ id }) => id);
+  const solids = idsOf("MANIFOLD_SOLID_BREP");
+  const [kept, ...others] = idsOf("ADVANCED_BREP_SHAPE_REPRESENTATION");
+  const without = (gone: (record: string, id: string) => boolean) => { entities = entities.filter(({ id, record }) => !gone(record, id)); };
+  without((record, id) => others.includes(id) || /^(NEXT_ASSEMBLY|CONTEXT_DEPENDENT_SHAPE|ITEM_DEFINED)|WITH_TRANSFORMATION/.test(record));
+  without((record) => record.startsWith("SHAPE_DEFINITION_REPRESENTATION") && !record.endsWith(`${kept})`));
+  const used = entities.filter(({ record }) => record.startsWith("SHAPE_DEFINITION_REPRESENTATION")).map(({ record }) => record);
+  without((record, id) => record.startsWith("PRODUCT_DEFINITION_SHAPE") && !used.some((definition) => definition.includes(`(${id},`)));
+  const listed = entities.map(({ id, record }) => `${id}=${id === kept ? record.replace(/(#\d+)(,#\d+)*\)(?=,#\d+\)$)/, `$1,${order(solids).join(",")})`) : record};`);
+  return `${head}\n${listed.join("\n")}\n${tail}`;
+}
+
+/** A file that ends after what `data` says, which is seen before the bodies are read. */
+const withData = (data: string) => `ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\n${data}\nENDSEC;\nEND-ISO-10303-21;\n`;
+
 const CLOSED_SHELL = /CLOSED_SHELL\('[^']*',\(([^)]*)\)\)/g;
 
 describe("STEP import with Remus", () => {
@@ -102,6 +122,71 @@ describe("STEP import with Remus", () => {
         expect(stepReaderDifference(expected, [{ ...found[0]!, brep_faces: swapped }])).toBe(`body 1, face ${left + 1}`);
       }
     }
+  });
+
+  it.each([
+    ["two thin sheets", (occ: GmshApi["model"]["occ"]) => { occ.addBox(0, 0, 0, 1000, 500, 2); occ.addBox(0, 0, 2, 1000, 500, 2); }],
+    ["two sheets of a tenth of a millimetre", (occ: GmshApi["model"]["occ"]) => { occ.addBox(0, 0, 0, 1000, 500, 0.1); occ.addBox(0, 0, 0.1, 1000, 500, 0.1); }],
+    ["a pipe and its liner", (occ: GmshApi["model"]["occ"]) => {
+      for (const radius of [200, 199]) occ.cut([3, occ.addCylinder(0, 0, 0, 0, 0, 500, radius)], [3, occ.addCylinder(0, 0, 0, 0, 0, 500, radius - 1)]);
+    }]
+  ])("sees when %s trade places", async (_, build) => {
+    const step = await partOf(build);
+    const { expected, found } = read(inOneProduct(step, (solids) => solids));
+    expect(found).toHaveLength(2);
+    expect(stepReaderDifference(expected, found)).toBeNull();
+    // The name of the product would be the same for both.
+    expect([...expected, ...found].map(({ name }) => name ?? "")).toEqual(["", "", "", ""]);
+    expect(stepReaderDifference(expected, [found[1]!, found[0]!])).toMatch(/^body 1, face \d$/);
+    // OpenCASCADE goes by the list and Remus by the numbers.
+    expect(refusalOf(inOneProduct(step, (solids) => [...solids].reverse()))).toBe("unsupported");
+  });
+
+  it("knows the cylinders and the flat faces exactly", async () => {
+    const [body] = remus.readStep(new TextEncoder().encode(await partOf((occ) => { occ.addCylinder(1, 2, 3, 0, 20, 0, 5); })), FINENESS);
+    const [wall, ...ends] = [...body!.surfaces].sort((left) => (left?.kind === "cylinder" ? -1 : 1));
+    if (wall?.kind !== "cylinder") throw new Error("no cylinder");
+    expect(wall.radius).toBeCloseTo(5, 12);
+    expect(wall.origin[0]).toBeCloseTo(1, 12);
+    expect(wall.origin[2]).toBeCloseTo(3, 12);
+    expect(Math.abs(wall.axis[1])).toBeCloseTo(1, 12);
+    expect(ends).toEqual([{ kind: "plane" }, { kind: "plane" }]);
+  });
+
+  it("keeps a hollow of two half balls as two faces", async () => {
+    const hollow = (occ: GmshApi["model"]["occ"]) => {
+      const halves = [[0, Math.PI / 2], [-Math.PI / 2, 0]].map(([from, to]) => occ.addSphere(20, 15, 10, 6, -1, from!, to!, 2 * Math.PI));
+      occ.cut([3, occ.addBox(0, 0, 0, 40, 30, 20)], halves.flatMap((half) => [3, half]));
+    };
+    const { expected, found } = read(await partOf(hollow));
+    expect(stepReaderDifference(expected, found)).toBeNull();
+    expect(found.map(({ brep_faces }) => brep_faces!.length)).toEqual([8]);
+    // Beside a ball that Remus cuts in two, the halves of the file can not be told from its own.
+    expect(refusalOf(await partOf((occ) => { hollow(occ); occ.addSphere(60, 15, 10, 5); }))).toBe("unsupported");
+  });
+
+  it("refuses a hollow it would fill", async () => {
+    const step = onOneLine(await partOf((occ) => { occ.cut([3, occ.addBox(0, 0, 0, 40, 30, 20)], [3, occ.addBox(5, 10, 5, 10, 10, 10)]); }));
+    expect(refusalOf(step)).toBe("none");
+    const turned = step.replace(/(ORIENTED_CLOSED_SHELL\([^)]*),\.F\.\)/, "$1,.T.)");
+    expect(turned).not.toBe(step);
+    expect(refusalOf(turned)).toBe("unsupported");
+  });
+
+  it.each([
+    ["a body Remus passes over", "#1 = (BREP_WITH_VOIDS((#2)) FACETED_BREP ( ) SOLID_MODEL());", "unsupported"],
+    ["a body that is no solid", "#1 = CSG_SOLID ('', #2);", "not-solid"],
+    ["a second section", "ENDSEC;\nDATA('b',('AP214'));", "unsupported"],
+    ["solids out of order", "#7=MANIFOLD_SOLID_BREP('',#1);#12=BREP_WITH_VOIDS('',#2,(#3));#20=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#99,#12,#7),#5);", "unsupported"]
+  ])("refuses a file with %s", (_, data, code) => {
+    expect(refusalOf(withData(data))).toBe(code);
+  });
+
+  it("does not take a name or a comment for a body", () => {
+    // The file has no solids, which is only seen when it is read.
+    const inside = refusalOf(withData("#1=CARTESIAN_POINT('',(0.,0.,0.));"));
+    expect(["unreadable", "no-solids"]).toContain(inside);
+    expect(refusalOf(withData("#1=CARTESIAN_POINT('it''s; a =CSG_SOLID(#2)',(0.,0.,0.)); /* #3=CSG_SOLID('',#1); */"))).toBe(inside);
   });
 
   it("puts a part where its assembly has it, in millimetres", async () => {

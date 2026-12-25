@@ -24,7 +24,8 @@ function box(order = [0, 1, 2, 3, 4, 5], height = 30): CadBody {
     positions: Float32Array.from(order.flatMap((face) => faces[face]!.flat())),
     normals: new Float32Array(72),
     indices: Uint32Array.from(order.flatMap((_, face) => [0, 1, 2, 0, 2, 3].map((corner) => 4 * face + corner))),
-    faceOffsets: Uint32Array.from([0, 6, 12, 18, 24, 30, 36])
+    faceOffsets: Uint32Array.from([0, 6, 12, 18, 24, 30, 36]),
+    surfaces: order.map(() => ({ kind: "plane" as const }))
   };
 }
 
@@ -91,6 +92,41 @@ describe("reading a STEP file", () => {
 
     remus.mockRejectedValueOnce(new Error("it took longer than 20 seconds"));
     await expect(readStepFile("REVG", content, "detailed", "remus")).rejects.toThrow("Load the page again");
+  });
+
+  // The view and the faces to pick of a part can be asked for at different times, with another part between.
+  it("shares a read that is not finished, whatever was opened since", async () => {
+    let finish = (_: CadBody[]): void => undefined;
+    remus.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; })).mockResolvedValueOnce([box()]).mockRejectedValue(new Error("stopped"));
+    const { readStepFile, report } = await fresh();
+    const faces = readStepFile("QUJD", content, "detailed", "remus");
+    await readStepFile("REVG", content, "detailed", "remus");
+    const view = readStepFile("QUJD", content, "detailed", "remus");
+    finish([box([1, 0, 2, 3, 4, 5])]);
+    expect(await faces).toBe(await view);
+    expect(remus).toHaveBeenCalledTimes(2);
+    expect(report()).toMatchObject({ reader: "opencascade", reason: expect.stringContaining("body 1, face 1") });
+  });
+
+  it("reports on the part that was opened last, also when it was read before", async () => {
+    remus.mockRejectedValueOnce(new Error("no solid bodies")).mockResolvedValue([box()]);
+    const { readStepFile, report } = await fresh();
+    await readStepFile("QUJD", content, "detailed", "remus");
+    const refused = report();
+    await readStepFile("REVG", content, "detailed", "remus");
+    expect(report()).toEqual({ reader: "remus", lod: "detailed" });
+    await readStepFile("QUJD", content, "detailed", "remus");
+    expect(report()).toEqual(refused);
+    expect(refused).toMatchObject({ reader: "opencascade", reason: expect.stringContaining("no solid bodies") });
+
+    // A slow read of a part that is no longer open does not change it.
+    let finish = (): void => undefined;
+    openCascade.mockReturnValueOnce(new Promise((resolve) => { finish = () => resolve(reference()); }));
+    const slow = readStepFile("R0hJ", content, "detailed", "remus");
+    await readStepFile("QUJD", content, "detailed", "remus");
+    finish();
+    await slow;
+    expect(report()).toEqual(refused);
   });
 
   it("passes on that OpenCASCADE could not start", async () => {

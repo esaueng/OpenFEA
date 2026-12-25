@@ -11,7 +11,12 @@ export type CadBody = {
   indices: Uint32Array;
   /** Start of each face's triangles in `indices`, then the end of the last. */
   faceOffsets: Uint32Array;
+  /** What each face lies on, which its triangles only come close to. Null for the kinds nothing asks for yet. */
+  surfaces: Array<CadSurface | null>;
 };
+
+/** `origin` is a point on the axis. */
+export type CadSurface = { kind: "plane" } | { kind: "cylinder"; origin: [number, number, number]; axis: [number, number, number]; radius: number };
 
 export type CadRefusalCode = "not-solid" | "unreadable" | "no-solids" | "too-large" | "unmeasurable" | "untriangulated" | "not-closed" | "unsupported" | "stopped";
 
@@ -44,7 +49,7 @@ type Exports = {
 type ArrayHeader = { offset: number; count: number };
 type Header = {
   refusal?: { code: CadRefusalCode; message: string };
-  bodies: Array<{ name: string; positions: ArrayHeader; normals: ArrayHeader; indices: ArrayHeader; faceOffsets: ArrayHeader }>;
+  bodies: Array<{ name: string; positions: ArrayHeader; normals: ArrayHeader; indices: ArrayHeader; faceOffsets: ArrayHeader; surfaces: CadBody["surfaces"] }>;
 };
 
 export type CadReader = {
@@ -94,6 +99,7 @@ function decode(answer: ArrayBuffer): CadBody[] {
     positions: floats(body.positions),
     normals: floats(body.normals),
     indices: words(body.indices),
-    faceOffsets: words(body.faceOffsets)
+    faceOffsets: words(body.faceOffsets),
+    surfaces: body.surfaces
   }));
 }

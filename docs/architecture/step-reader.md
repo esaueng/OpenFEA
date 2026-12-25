@@ -17,9 +17,17 @@ React, three.js and jsPDF stay. They are not engineering tools, and writing them
 
 The project menu has **Read STEP files with**: OpenCASCADE (default) or Remus (trial). The choice is kept in the browser and takes effect when the page is loaded again.
 
-With Remus chosen, both kernels read each file, in two workers at the same time. The bodies of Remus are used only if `stepReaderDifference` (`libs/openfea-cad/src/agreement.ts`) finds the same number of bodies, and in each the same faces in the same order. Two faces are the same if area (1%), centre (0.5% of the face's size), mean normal (0.02) and height over the centre (1% of the size) agree. The height tells the outside of a tube from its inside. If anything differs, or Remus refuses the file, OpenCASCADE's bodies are used and the menu gives the reason.
+With Remus chosen, both kernels read each file, in two workers at the same time. The bodies of Remus are used only if `stepReaderDifference` (`libs/openfea-cad/src/agreement.ts`) finds the same number of bodies, and in each the same faces in the same order. Two faces are the same if area (1%), centre (0.5% of the face's size), mean normal (0.02) and height over the centre (1% of the size) agree. The height tells the outside of a tube from its inside. A face also has to fit its own number better than any other, because thin sheets on top of each other are within all of these. If anything differs, or Remus refuses the file, OpenCASCADE's bodies are used and the menu gives the reason.
 
 The comparison is there because projects store the faces of supports and loads by number. A reader that counts faces in another way would move a load to another face without a word.
+
+The app also derives things from the triangles, and those may not change with the reader either. `stepReaderCheck.ts` compares them and keeps OpenCASCADE when one differs:
+
+- **Holes and rounded sides.** Bearing loads, picking of holes and the warning about free motion need their axis and radius. Remus gives the exact ones with the faces (`CadBody.surfaces`), so the app does not have to fit them to triangles.
+- **Element size.** It follows the curvature and the thickness of the part, both measured on the triangles. It may differ by 5%. OpenCASCADE alone moves it by up to 10% between the two display meshes.
+- **Number of triangles.** At most 50,000, or four times those of OpenCASCADE. Remus makes up to 160 times as many on some curved faces with trimmed edges, and the view would stutter.
+
+On the 93 STEP files the reader was tried on (30 parts of this repository and 63 test files of Remus), Remus is used for 68 at the detailed display setting and for 72 at the balanced one. Twelve of the others have too many triangles at the detailed setting.
 
 The view and the faces to pick are made at different times and count the same triangles. `stepReader.ts` therefore never changes the reader of a file while the page is open.
 
@@ -29,7 +37,9 @@ The reader is 3 MB of WebAssembly, 1.1 MB compressed, against 7.6 MB and 3.1 MB 
 
 - **Meshing.** Gmsh reads the STEP file itself, with the OpenCASCADE inside it.
 - **Checking and repairing** open or invalid solids, which also runs in Gmsh.
-- **Files with sheet bodies or open shells.** Remus refuses them.
+- **Files with sheet bodies, open shells or faceted solids (`FACETED_BREP`), or with several `DATA` sections.** Remus passes over some of these without an error, so `src/contents.rs` looks for them first and refuses the file.
+- **Files that list the solids of a part in another order than they number them.** OpenCASCADE follows the list and Remus the numbers. They are refused too.
+- **Curved faces with trimmed edges**, which get far too many triangles.
 
 ## Before OpenCASCADE can go
 

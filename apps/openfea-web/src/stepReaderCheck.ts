@@ -1,0 +1,56 @@
+// Whether the app would show and analyse the same part with Remus as with
+// OpenCASCADE. Loaded only while the trial is on.
+import type { OcctMesh } from "occt-import-js";
+import { stepReaderDifference } from "@openfea/cad/agreement";
+import { meshSizingForPart } from "@openfea/mesh-intake/meshSizing";
+import { stepCurvedFaces, stepPartMeasure } from "./meshLocalSizing";
+import { buildStepFaceRegistry, type StepFaceRecord, type StepFaceRegistry } from "./stepFaces";
+
+/** The view slows down with the triangles. A few times more is fine, and so is any number up to the second one. */
+const TRIANGLES_TIMES = 4;
+const TRIANGLES_ALWAYS_FINE = 50_000;
+const RADIUS_TOLERANCE = 0.01;
+/** Radians. */
+const AXIS_TOLERANCE = 0.01;
+/** The element size comes from the triangles too. With OpenCASCADE alone it moves by up to a tenth between the two display meshes. */
+const MESH_SIZE_TOLERANCE = 0.05;
+
+/** Why Remus is not used for this part, or null when nothing the app derives from the bodies changes. */
+export function stepReadersDiffer(reference: OcctMesh[], candidate: OcctMesh[]): string | null {
+  const moved = stepReaderDifference(reference, candidate);
+  if (moved) return `Remus and OpenCASCADE differ: ${moved}`;
+  const [expected, found] = [trianglesOf(reference), trianglesOf(candidate)];
+  if (found > TRIANGLES_ALWAYS_FINE && found > TRIANGLES_TIMES * expected) {
+    return `Remus made ${found.toLocaleString("en-US")} triangles and OpenCASCADE ${expected.toLocaleString("en-US")}, which would slow down the view`;
+  }
+  const derived = derivedDifference(buildStepFaceRegistry(reference), buildStepFaceRegistry(candidate));
+  return derived && `Remus and OpenCASCADE differ: ${derived}`;
+}
+
+function trianglesOf(meshes: OcctMesh[]): number {
+  return meshes.reduce((total, mesh) => total + (mesh.index?.array.length ?? 0) / 3, 0);
+}
+
+function derivedDifference(reference: StepFaceRegistry, candidate: StepFaceRegistry): string | null {
+  // Loads and supports on holes, and the warning about free motion, go by these.
+  const face = reference.faces.findIndex((record, index) => !sameShape(record, candidate.faces[index]!));
+  if (face >= 0) {
+    const { meshIndex } = reference.faces[face]!;
+    return `body ${meshIndex + 1}, face ${face - reference.faces.findIndex((record) => record.meshIndex === meshIndex) + 1} has another shape`;
+  }
+  const sizes = [reference, candidate].map((registry) => (["coarse", "medium", "fine", "ultra"] as const).map((preset) =>
+    meshSizingForPart({ part: stepPartMeasure(registry), preset, curvedFaces: stepCurvedFaces(registry) }).size));
+  return sizes[0]!.every((size, preset) => Math.abs(sizes[1]![preset]! - size) <= MESH_SIZE_TOLERANCE * size) ? null : "the size of the elements";
+}
+
+/** Remus knows the exact surface, so it may tell more about a face than the triangles of OpenCASCADE do. It may not tell less. */
+function sameShape(reference: StepFaceRecord, candidate: StepFaceRecord): boolean {
+  const [expected, found] = [reference.cylinder ?? reference.partialCylinder, candidate.cylinder ?? candidate.partialCylinder];
+  if (!expected) return reference.surfaceType === "curved" || reference.surfaceType === candidate.surfaceType;
+  return found !== undefined
+    && reference.surfaceType === candidate.surfaceType
+    && expected.interior === found.interior
+    && Math.abs(expected.radius - found.radius) <= RADIUS_TOLERANCE * expected.radius
+    // The two ends of an axis are not told apart.
+    && Math.abs(expected.axis.reduce((sum, value, axis) => sum + value * found.axis[axis]!, 0)) >= Math.cos(AXIS_TOLERANCE);
+}

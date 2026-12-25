@@ -4,7 +4,7 @@
 //! the header, padding to four bytes, then every array the header names by
 //! byte offset and count. All little-endian, as WebAssembly memory is.
 
-use crate::{read_step, Body, Fineness, Limits, Refusal};
+use crate::{read_step, Body, Fineness, Limits, Refusal, Surface};
 use serde::Serialize;
 use std::alloc::{alloc, dealloc, Layout};
 
@@ -24,6 +24,7 @@ struct BodyHeader<'a> {
     normals: Array,
     indices: Array,
     face_offsets: Array,
+    surfaces: &'a [Option<Surface>],
 }
 
 #[derive(Serialize)]
@@ -71,6 +72,7 @@ fn encode(answer: &Result<Vec<Body>, Refusal>) -> Vec<u8> {
                     normals: floats(&body.normals, &mut data),
                     indices: words(&body.indices, &mut data),
                     face_offsets: words(&body.face_offsets, &mut data),
+                    surfaces: &body.surfaces,
                 })
                 .collect(),
         },

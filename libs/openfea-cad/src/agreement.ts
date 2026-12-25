@@ -1,7 +1,7 @@
 // Whether two readers found the same bodies and faces in a STEP file, in the
 // same order. Projects keep the faces of supports and loads by number, so a
 // reader that counts them in another way would move a load to another face.
-import type { CadBody } from "./index";
+import type { CadBody, CadSurface } from "./index";
 
 /** The meshes of one body as `occt-import-js` gives them, which the app is written for. */
 export type DisplayMesh = {
@@ -9,7 +9,7 @@ export type DisplayMesh = {
   attributes?: { position?: { array: ArrayLike<number> }; normal?: { array: ArrayLike<number> } };
   index?: { array: ArrayLike<number> };
   /** First and last triangle of each face. */
-  brep_faces?: Array<{ first: number; last: number; color: [number, number, number] | null }>;
+  brep_faces?: Array<{ first: number; last: number; color: [number, number, number] | null; surface?: CadSurface }>;
 };
 
 export function displayMeshOf(body: CadBody): DisplayMesh {
@@ -20,7 +20,8 @@ export function displayMeshOf(body: CadBody): DisplayMesh {
     brep_faces: Array.from({ length: body.faceOffsets.length - 1 }, (_, face) => ({
       first: body.faceOffsets[face]! / 3,
       last: body.faceOffsets[face + 1]! / 3 - 1,
-      color: null
+      color: null,
+      ...(body.surfaces[face] ? { surface: body.surfaces[face] } : {})
     }))
   };
 }
@@ -58,23 +59,58 @@ export function stepReaderDifference(reference: readonly DisplayMesh[], candidat
   const reach = BOUNDS_TOLERANCE * diagonal;
   if (distance(bounds[0].min, bounds[1].min) > reach || distance(bounds[0].max, bounds[1].max) > reach) return "the size or the place of the part";
 
+  const pairs: Array<{ name: string; expected: Face; found: Face; apart: number }> = [];
+  const rounding = ROUNDING * diagonal;
   for (const [body, mesh] of reference.entries()) {
     const other = candidate[body]!;
     const [expected, found] = [mesh.brep_faces ?? [], other.brep_faces ?? []];
     if (expected.length !== found.length) return `body ${body + 1}: ${expected.length} and ${found.length} faces`;
     for (const [index, range] of expected.entries()) {
       const [left, right] = [faceOf(mesh, range), faceOf(other, found[index]!)];
-      const size = Math.max(left.size, right.size);
-      const rounding = ROUNDING * diagonal;
-      // The area and the normal of a sliver are mostly rounding. Its place is not.
-      const same = Math.abs(left.area - right.area) <= AREA_TOLERANCE * Math.max(left.area, right.area) + rounding * size
-        && distance(left.centroid, right.centroid) <= POSITION_TOLERANCE * size + rounding
-        && Math.abs(left.bulge - right.bulge) <= BULGE_TOLERANCE * size + rounding
-        && distance(left.normal, right.normal) <= NORMAL_TOLERANCE;
-      if (!same) return `body ${body + 1}, face ${index + 1}`;
+      const pair = { name: `body ${body + 1}, face ${index + 1}`, expected: left, found: right, apart: howFarApart(left, right, rounding) };
+      if (pair.apart > 1) return pair.name;
+      pairs.push(pair);
+    }
+  }
+  // Thin sheets on top of each other are all within the tolerances. When one
+  // took the place of the other, the right face has another number.
+  const byPlace = [...pairs].sort((left, right) => left.found.centroid[0] - right.found.centroid[0]);
+  for (const { name, expected, apart } of pairs) {
+    if (apart === 0) continue;
+    const near = POSITION_TOLERANCE * diagonal + rounding;
+    for (let at = firstFrom(byPlace, expected.centroid[0] - near); at < byPlace.length; at += 1) {
+      const { found } = byPlace[at]!;
+      if (found.centroid[0] > expected.centroid[0] + near) break;
+      if (howFarApart(expected, found, rounding) < apart / 2) return name;
     }
   }
   return null;
+}
+
+/** 0 for the same face up to rounding, and over 1 for another one. */
+function howFarApart(left: Face, right: Face, rounding: number): number {
+  const size = Math.max(left.size, right.size);
+  const share = (difference: number, allowed: number, tolerance: number) => {
+    const rest = difference - allowed;
+    return rest > 0 ? rest / tolerance : 0;
+  };
+  return Math.max(
+    // The area and the normal of a sliver are mostly rounding. Its place is not.
+    share(Math.abs(left.area - right.area), rounding * size, AREA_TOLERANCE * Math.max(left.area, right.area)),
+    share(distance(left.centroid, right.centroid), rounding, POSITION_TOLERANCE * size),
+    share(Math.abs(left.bulge - right.bulge), rounding, BULGE_TOLERANCE * size),
+    share(distance(left.normal, right.normal), 0, NORMAL_TOLERANCE)
+  );
+}
+
+function firstFrom(sorted: ReadonlyArray<{ found: Face }>, x: number): number {
+  let [low, high] = [0, sorted.length];
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (sorted[middle]!.found.centroid[0] < x) low = middle + 1;
+    else high = middle;
+  }
+  return low;
 }
 
 function boundsOf(meshes: readonly DisplayMesh[]): { min: Vec3; max: Vec3 } {

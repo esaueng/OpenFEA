@@ -12,7 +12,6 @@
   "scripts": {
     "build:wasm": "node scripts/build-wasm.mjs",
     "verify:wasm": "node scripts/build-wasm.mjs --check",
-    "test:rust": "cargo test --release --locked",
     "lint:rust": "cargo fmt --check && cargo clippy --release --locked --all-targets -- -D warnings"
   },
   "devDependencies": {
