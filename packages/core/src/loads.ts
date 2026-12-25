@@ -15,7 +15,7 @@ import type {
   SurfaceTractionLoadJson,
   SurfaceSetJson
 } from "./model-json";
-import { bearingPressure, type BearingCylinder, type BearingLoadProblem, type BearingPressure } from "./bearing-load";
+import { bearingPressure, fitCylinder, type BearingCylinder, type BearingLoadProblem, type BearingPressure } from "./bearing-load";
 import { integrateFacet, type FacetIntegration } from "./facet-integration";
 import {
   connectedComponents,
@@ -655,15 +655,27 @@ function bearingPressureOnFacets(model: LoadAssemblyModel, facets: SelectedFacet
   })), force);
 }
 
+/** The cylinder that some facets of a model make up, found from their corner nodes. Undefined when they are not on one. */
+export function cylinderOnModel(model: LoadAssemblyModel, facetIds: readonly number[]): BearingCylinder | undefined {
+  const elementNodesAt = elementNodesLookup(model);
+  return fitCylinder(model.nodes.coordinates, facetsOfModel(model, facetIds).map((selected) => ({
+    nodes: selected.facet.nodes,
+    outwardSign: outwardWindingSign(model, selected, elementNodesAt(selected.facet.element))
+  })));
+}
+
 /** The pressure of a bearing load on some facets of a model, or why they cannot carry it, before the load is part of the model. */
 export function bearingPressureOnModel(model: LoadAssemblyModel, facetIds: readonly number[], force: [number, number, number]): BearingPressureResult {
+  return bearingPressureOnFacets(model, facetsOfModel(model, facetIds), force);
+}
+
+function facetsOfModel(model: LoadAssemblyModel, facetIds: readonly number[]): SelectedFacet[] {
   const ids = new Set(facetIds);
   const surfaceFacets = (model.surfaceFacets ?? extractBoundarySurfaceFacets(model as OpenFEAModelJson)) as LoadSurfaceFacet[];
-  const facets = surfaceFacets
+  return surfaceFacets
     .filter((facet) => ids.has(facet.id))
     .map((facet) => ({ facet, integral: facetIntegral(model, facet) }))
     .filter(({ integral }) => integral.area > 0);
-  return bearingPressureOnFacets(model, facets, force);
 }
 
 function assembleEquivalentBoltPreload(

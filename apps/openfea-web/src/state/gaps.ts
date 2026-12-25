@@ -3,6 +3,7 @@ import { loadColumns, missingQuantity, STUDY_TYPES, type QuantityInput, type Stu
 import { studyDiagnostics } from "../runReadiness";
 import { COARSE_POINTER_QUERY, inPointerWords, matchesMedia } from "../hooks/useMediaQuery";
 import type { MovementNote } from "../setupFindings";
+import type { SupportConflict } from "../supportConflicts";
 import { lowerFirst } from "../textCase";
 import { entryName, entryOf, STEP_OF, type EntryRef } from "./entryCommands";
 import type { StepId } from "./steps";
@@ -34,6 +35,8 @@ interface GapInput {
   geometryProblems?: readonly string[];
   /** How the part can still move, once that is known. */
   movement?: MovementNote | null;
+  /** Two supports that contradict each other. */
+  conflict?: SupportConflict | null;
 }
 
 /** What a support or load lacks when it has no number of this kind yet. */
@@ -44,7 +47,7 @@ const ASKED_IN_ORDER: readonly StudyGap[] = ["material", "support", "load", "cas
 const SETUP_ORDER: readonly StepId[] = ["material", "supports", "loads", "connections", "mesh", "run"];
 
 /** All that keeps the study from running, in the order the app asks for it. */
-export function gapsOf({ study, displayModel, diagnostics, geometryProblems = [], movement }: GapInput): Gap[] {
+export function gapsOf({ study, displayModel, diagnostics, geometryProblems = [], movement, conflict }: GapInput): Gap[] {
   // A support that lacks its number comes before the question what loads the part.
   const missing = ASKED_IN_ORDER.flatMap((kind) => missingGaps(study, kind, diagnostics.filter((item) => item.missing === kind)))
     .sort((left, right) => SETUP_ORDER.indexOf(left.step) - SETUP_ORDER.indexOf(right.step));
@@ -55,6 +58,7 @@ export function gapsOf({ study, displayModel, diagnostics, geometryProblems = []
     ...missing,
     ...SETUP_ORDER.flatMap((step) => wrongGaps(study, step, diagnostics.filter((item) => !item.missing && stepOf(item) === step && (item.entryId !== undefined || !isEmpty(step)))))
   ];
+  if (conflict) gaps.push(conflictGap(study, conflict));
   const isHoldKnown = !gaps.some(({ step }) => step === "supports" || step === "connections");
   if (isHoldKnown && movement?.isRefused) {
     gaps.push({ id: "hold", missing: "hold", task: movement.title.replace(/\.$/u, ""), question: movement.title, detail: movement.detail, step: movement.step });
@@ -67,8 +71,23 @@ export function missingText(gaps: readonly Gap[]): string {
   return `${gaps.map(({ missing, task, detail }) => (missing ? lowerFirst(task) : `${lowerFirst(task)} (${lowerFirst(detail.replace(/\.$/u, ""))})`)).join(", ")}.`;
 }
 
-/** A mesh needs all of the setup, but not that the part is held. */
-export const meshGaps = (gaps: readonly Gap[]): Gap[] => gaps.filter(({ missing }) => missing !== "hold");
+const CONFLICT = "conflict";
+
+/** A mesh needs all of the setup, but not that the part is held, nor that its supports agree. */
+export const meshGaps = (gaps: readonly Gap[]): Gap[] => gaps.filter(({ id, missing }) => missing !== "hold" && id !== CONFLICT);
+
+function conflictGap(study: Study, { supportIds, component }: SupportConflict): Gap {
+  const [one, other] = supportIds.map((id) => entryName(study, { kind: "support", id }));
+  const task = `Check ${one} and ${other}`;
+  return {
+    id: CONFLICT,
+    task,
+    question: `${task}.`,
+    detail: `They move the same place along ${component.toUpperCase()} by different distances. Give them the same distance, or put them on faces that do not touch.`,
+    step: "supports",
+    entry: { kind: "support", id: supportIds[1] }
+  };
+}
 
 function partGaps(displayModel: DisplayModel, problems: readonly string[]): Gap[] {
   if (!displayModel.bodyCount) return [{ id: "part", missing: "part", task: "Add a part", question: "Which part do you want to check?", detail: "Upload one, or build it from a few dimensions.", step: "model" }];

@@ -1,7 +1,7 @@
 // What the rule says in words and as data. freeMotion.solver.test.ts holds it to the runs.
 import { StudySchema, type Study } from "@openfea/schema";
 import { beforeAll, describe, expect, test, vi } from "vitest";
-import { generateDisjointBarsStep, generatePinInBlockStep, generateSeriesBarsStep } from "../../../libs/openfea-mesh-intake/src/stepFixtures";
+import { generateDisjointBarsStep, generateLongBarStep, generatePinInBlockStep, generateSeriesBarsStep } from "../../../libs/openfea-mesh-intake/src/stepFixtures";
 import { constraintsWithHold, freeMotionOf, freeMotionText } from "./freeMotion";
 import { elastic, face, fixed, fixturePart, force, forceWithoutSize, moved, samplePart, stepPart, studyOf, symmetry, type Part, type Setup, type Vec3 } from "./freeMotion.testSupport";
 import { readStepFileForDisplay } from "./stepDisplayTessellation";
@@ -38,8 +38,8 @@ test("a load case is judged by the sum of its loads, each times its factor", () 
   const detail = (...factors: number[][]) => words(box, { supports: [fixed(face(1), "y", "z")], loads: [force(face(5), X, 300), force(face(5), [-1, 0, 0], 100)], patch: cases(...factors) });
   const driven = "so a run has no single answer";
   expect(detail([1, 1])).toContain(driven);
-  // They cancel out, and what the solver then does with the rounding cannot be told.
-  expect(detail([1, 3])).toBeNull();
+  // They cancel out.
+  expect(detail([1, 3])).toContain("but the load does not push that way");
   expect(detail([0, 1])).toContain(driven);
   // One load case that drives it is enough.
   expect(detail([1, 3], [2, 1])).toContain(driven);
@@ -163,8 +163,11 @@ describe("it says nothing", () => {
     expect(motion(box, gone(study, face(5)))).toBeNull();
   });
 
-  test("where only the facets of a mesh can hold the part", () => {
-    expect(motion(box, studyOf(box, { supports: [elastic(face(6), 1e12), symmetry(face(4))], loads: [force(face(5), X)] }))).toBeNull();
+  test("where only the facets of a mesh around a small hole can hold the part", async () => {
+    const setup: Setup = { supports: [elastic(face(6), 1e12), symmetry(face(4))], loads: [force(face(5), X)] };
+    expect(motion(box, studyOf(box, setup))).toMatchObject({ outcome: "accepted" });
+    const bar = await stepPart(await generateLongBarStep(), 8);
+    expect(motion(bar, studyOf(bar, setup))).toBeNull();
   });
 
   test("of an elastic support whose stiffness is not typed yet", () => {

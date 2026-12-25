@@ -154,7 +154,8 @@ export type {
 export {
   assembleNodalLoadVector,
   assembleNodalLoadVectorWithDiagnostics,
-  bearingPressureOnModel
+  bearingPressureOnModel,
+  cylinderOnModel
 } from "./loads";
 export type {
   CoreBucklingModeSummary,

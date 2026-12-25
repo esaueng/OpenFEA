@@ -6,6 +6,7 @@ import {
   type NormalizedOpenFEAModel
 } from "@openfea/core";
 import type { Kernel } from "@openfea/kernel";
+import { CadFaces } from "./cad-faces";
 import { findFreeMotions } from "./free-motion";
 import { computeTet4Geometry } from "./geometry";
 import {
@@ -61,7 +62,7 @@ export function prepareStructuralSystem(
   const constraints = collectConstraints(model, boundaryConditionNames);
   if (!constraints.ok) return constraints;
   // Vibration has no meaning for a part that can drift away. In a run over time that is just motion.
-  if (analysisLabel === "Modal" && findFreeMotions(model, constraints.values, boundaryConditionNames, stiffness.joint ? [stiffness.joint] : []).length) {
+  if (analysisLabel === "Modal" && findFreeMotions(model, constraints.values, boundaryConditionNames, stiffness.joint ? [stiffness.joint] : [], new CadFaces(model)).length) {
     return {
       ok: false,
       error: {

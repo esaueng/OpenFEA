@@ -29,6 +29,8 @@ export type ContactPoints = {
   pair: Int32Array;
   /** Source node that carries the constraint's pressure. */
   owner: Int32Array;
+  /** Facets of both surfaces that the average is taken over. */
+  facets: number[][];
   nodes: Int32Array[];
   weights: Float64Array[];
   /** Unit normal out of the target surface. */
@@ -51,9 +53,9 @@ export type ContactPoints = {
   uncoveredNodes: number;
 };
 
-type Constraint = { pair: number; owner: number; area: number; surroundings: number; gap: number; size: number; stray: number; normal: Vec3; weights: Map<number, number> };
+type Constraint = { pair: number; owner: number; facets: Set<number>; area: number; surroundings: number; gap: number; size: number; stray: number; normal: Vec3; weights: Map<number, number> };
 
-type Facet = Triangle & { nodes: number[]; normal: Vec3; size: number; stray: number };
+type Facet = Triangle & { id: number; nodes: number[]; normal: Vec3; size: number; stray: number };
 
 const LINEAR_RULE = symmetricPoints(1 / 6, 1 / 3);
 const QUADRATIC_RULE = [
@@ -74,19 +76,7 @@ export function findContactPoints(model: NormalizedOpenFEAModel, pairs: ContactP
   const largestAdjustment = new Float64Array(pairs.length);
   let uncoveredNodes = 0;
 
-  const readFacets = (name: string): Facet[] => withStray(coordinates, Array.from(surfaceSets.get(name)?.facets ?? [], (id) => {
-    const facet = facetsById.get(id)!;
-    const nodes = Array.from(facet.nodes);
-    const [a, b, c] = nodes.map((node) => pointAt(coordinates, node));
-    const scaled = cross(subtract(b, a), subtract(c, a));
-    if (facet.normal && dot(facet.normal, scaled) < 0) {
-      // Wound inward: swap two corners, and the midsides next to the third.
-      const [n0, n1, n2, n01, n12, n20] = nodes;
-      nodes.splice(0, nodes.length, ...(nodes.length === 6 ? [n0, n2, n1, n20, n12, n01] : [n0, n2, n1]));
-      return { nodes, a, b: c, c: b, normal: unit(scale(scaled, -1)), size: Math.sqrt(norm(scaled) / 2), stray: 0 };
-    }
-    return { nodes, a, b, c, normal: unit(scaled), size: Math.sqrt(norm(scaled) / 2), stray: 0 };
-  }));
+  const readFacets = (name: string): Facet[] => withStray(coordinates, Array.from(surfaceSets.get(name)?.facets ?? [], (id) => readFacet(coordinates, facetsById.get(id)!)));
 
   for (const [pairIndex, definition] of pairs.entries()) {
     let source = readFacets(definition.source);
@@ -130,10 +120,11 @@ export function findContactPoints(model: NormalizedOpenFEAModel, pairs: ContactP
             let index = constraintOf.get(owner);
             if (index === undefined) {
               constraintOf.set(owner, (index = constraints.length));
-              constraints.push({ pair: pairIndex, owner, area: 0, surroundings: surroundings.get(owner)!, gap: 0, size: 0, stray: 0, normal: [0, 0, 0], weights: new Map() });
+              constraints.push({ pair: pairIndex, owner, facets: new Set(), area: 0, surroundings: surroundings.get(owner)!, gap: 0, size: 0, stray: 0, normal: [0, 0, 0], weights: new Map() });
             }
             const constraint = constraints[index];
             constraint.area += share;
+            constraint.facets.add(facet.id).add(partner.id);
             constraint.gap += share * gap;
             constraint.size += share * facet.size;
             constraint.stray += share * (facet.stray + partner.stray);
@@ -174,6 +165,7 @@ export function findContactPoints(model: NormalizedOpenFEAModel, pairs: ContactP
       count: used.length,
       pair: Int32Array.from(used, (constraint) => constraint.pair),
       owner: Int32Array.from(used, (constraint) => constraint.owner),
+      facets: used.map((constraint) => [...constraint.facets]),
       nodes: used.map((constraint) => Int32Array.from(constraint.weights.keys())),
       weights: used.map((constraint) => Float64Array.from(constraint.weights.values(), (weight) => weight / constraint.area)),
       normal: Float64Array.from(used.flatMap((constraint) => unit(constraint.normal))),
@@ -191,6 +183,27 @@ export function findContactPoints(model: NormalizedOpenFEAModel, pairs: ContactP
       uncoveredNodes
     }
   };
+}
+
+function readFacet(coordinates: ArrayLike<number>, facet: NormalizedOpenFEAModel["surfaceFacets"][number]): Facet {
+  const nodes = Array.from(facet.nodes);
+  const [a, b, c] = nodes.map((node) => pointAt(coordinates, node));
+  const scaled = cross(subtract(b, a), subtract(c, a));
+  if (facet.normal && dot(facet.normal, scaled) < 0) {
+    // Wound inward: swap two corners, and the midsides next to the third.
+    const [n0, n1, n2, n01, n12, n20] = nodes;
+    nodes.splice(0, nodes.length, ...(nodes.length === 6 ? [n0, n2, n1, n20, n12, n01] : [n0, n2, n1]));
+    return { id: facet.id, nodes, a, b: c, c: b, normal: unit(scale(scaled, -1)), size: Math.sqrt(norm(scaled) / 2), stray: 0 };
+  }
+  return { id: facet.id, nodes, a, b, c, normal: unit(scaled), size: Math.sqrt(norm(scaled) / 2), stray: 0 };
+}
+
+/** How far each of these facets, which make up one surface, strays from it. */
+export function facetStrays(model: NormalizedOpenFEAModel, ids: readonly number[]): Map<number, number> {
+  const wanted = new Set(ids);
+  const facets = model.surfaceFacets.filter(({ id }) => wanted.has(id));
+  const found = withStray(model.nodes.coordinates, facets.map((facet) => readFacet(model.nodes.coordinates, facet)));
+  return new Map(facets.map(({ id }, index) => [id, found[index].stray]));
 }
 
 /** Facets whose normals differ by more than this at a shared corner meet at an edge of the part. */

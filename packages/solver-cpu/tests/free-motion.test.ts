@@ -1,0 +1,212 @@
+import type { OpenFEAModelJson } from "@openfea/core";
+import { describe, expect, test } from "vitest";
+import { solveStaticLinearTetLoadCases, solveStaticNonlinear } from "../src";
+import { assembly } from "./bar-model";
+import { structuredModel, structuredTetMesh, type Point, type SolidMapping } from "./structured-mesh";
+
+type LoadJson = OpenFEAModelJson["loads"][number];
+
+const [bore, joint, rim, height] = [50, 75, 100, 40];
+
+/** A quarter ring, held by symmetry at its cut faces, with the coarse mesh of a small hole. */
+function quarterRing({ inner = bore, outer = joint, arcs = 2, taper = 0, straightEnd = false, held = false }): OpenFEAModelJson {
+  const mesh = structuredTetMesh({
+    divisions: [2, arcs, 2],
+    order: "Tet10",
+    map: (u, v, w) => {
+      const radius = inner * (1 + taper * w * (1 - u)) + (outer - inner) * u;
+      const angle = v * Math.PI / 2;
+      // Meshers straighten curved edges that would fold an element.
+      const isMiddle = Math.abs(v * arcs - Math.round(v * arcs)) > 0.25;
+      const reach = straightEnd && u === 0 && w === 1 && isMiddle ? radius * Math.cos(Math.PI / 4 / arcs) : radius;
+      return [reach * Math.cos(angle), reach * Math.sin(angle), height * w];
+    }
+  });
+  return structuredModel(mesh, {
+    material: { youngModulus: 210_000, poissonRatio: 0.3, density: 7.85e-9, thermalExpansion: 1.2e-5 } as never,
+    supports: [
+      { nodes: mesh.nodesWhere(([, v]) => v === 1), components: ["x"] },
+      { nodes: mesh.nodesWhere(([, v]) => v === 0), components: ["y"] },
+      ...(held ? [{ nodes: mesh.nodesWhere(([u]) => u === 1), components: ["z" as const] }] : [])
+    ],
+    loads: []
+  });
+}
+
+/** What both solvers make of the loads together. */
+function outcomes(model: OpenFEAModelJson, loads: LoadJson[]) {
+  const loaded = { ...model, loads, steps: [{ name: "static", type: "staticLinear" as const, boundaryConditions: model.boundaryConditions.map(({ name }) => name), loads: loads.map(({ name }) => name) }] };
+  const boundaryConditions = loaded.boundaryConditions.map(({ name }) => name);
+  const loadNames = loads.map(({ name }) => name);
+  const linear = solveStaticLinearTetLoadCases(loaded, boundaryConditions, [{ id: "case", loadNames }]);
+  return [linear.ok ? { ok: true as const, ...linear.cases[0]! } : linear, solveStaticNonlinear(loaded, { boundaryConditions, loads: loadNames })];
+}
+
+function expectAccepted(model: OpenFEAModelJson, loads: LoadJson[]): void {
+  for (const outcome of outcomes(model, loads)) {
+    if (!outcome.ok) throw new Error(`${outcome.error.code}: ${outcome.error.message}`);
+    // The point that keeps the part in place takes no force: it would bend the part there.
+    const { reactionForce } = outcome.result;
+    let [across, along] = [0, 0];
+    for (let dof = 0; dof < reactionForce.length; dof += 3) {
+      across = Math.max(across, Math.hypot(reactionForce[dof]!, reactionForce[dof + 1]!));
+      along = Math.max(along, Math.abs(reactionForce[dof + 2]!));
+    }
+    expect(along).toBeLessThan(1e-5 * across);
+  }
+}
+
+function expectRefused(model: OpenFEAModelJson, loads: LoadJson[]): void {
+  expect(outcomes(model, loads).map((outcome) => (outcome.ok ? "accepted" : outcome.error.code))).toEqual(["singular-system", "unconstrained"]);
+}
+
+const pressure: LoadJson = { name: "pressure", type: "pressure", surfaceSet: "u0", pressure: 100 };
+const pull = (name: string, surfaceSet: string, force: number): LoadJson => ({ name, type: "surfaceForce", surfaceSet, totalForce: [0, 0, force] });
+
+describe("a part that is free along its bore", () => {
+  test("takes a pressure in it, also where the mesh makes its two ends differ", () => {
+    expectAccepted(quarterRing({}), [pressure]);
+    expectAccepted(quarterRing({ straightEnd: true }), [pressure]);
+  });
+
+  test("is pushed by the pressure on a slight taper", () => {
+    expectRefused(quarterRing({ taper: 0.02 }), [pressure]);
+    expectRefused(quarterRing({ taper: 0.02, straightEnd: true }), [pressure]);
+  });
+
+  test("takes loads that cancel, but no rest of them", () => {
+    expectAccepted(quarterRing({}), [pressure, pull("up", "w1", 1000), pull("down", "w1", -1000)]);
+    expectRefused(quarterRing({}), [pull("up", "w1", 1000), pull("down", "w1", -999.9)]);
+  });
+
+  test("is refused a push that heat would drown", () => {
+    const heat: LoadJson = { name: "heat", type: "temperature", temperature: 200, referenceTemperature: 20 };
+    expectAccepted(quarterRing({}), [pressure, heat]);
+    expectRefused(quarterRing({}), [heat, pull("up", "w1", 1)]);
+  });
+});
+
+describe("a loose sleeve in a held block", () => {
+  const sleeve = (arcs: number): OpenFEAModelJson => {
+    const parts = assembly([
+      { prefix: "inner.", offset: [0, 0, 0], model: quarterRing({}) },
+      { prefix: "outer.", offset: [0, 0, 0], model: quarterRing({ inner: joint, outer: rim, arcs, held: true, straightEnd: true }) }
+    ]);
+    const boundaryConditions: OpenFEAModelJson["boundaryConditions"] = parts.nodeSets.flatMap(({ name }) => {
+      const [, prefix, index] = /^(.*\.)support-(\d)$/.exec(name) ?? [];
+      return prefix ? [{ name, type: "fixed" as const, nodeSet: name, components: [(["x", "y", "z"] as const)[Number(index)]!] }] : [];
+    });
+    return { ...parts, boundaryConditions, meshConnections: [{ type: "contact", source: "inner.u1", target: "outer.u0" }] };
+  };
+
+  // Facets that do not match, some of them straight, once counted as holding it.
+  test.each([2, 3])("lets the block carry its loads, and slides when it is pulled (%i facets around)", (arcs) => {
+    const model = sleeve(arcs);
+    const [linear] = outcomes(model, [pull("on the block", "outer.w1", 1000)]);
+    expect(linear!.ok || linear!.error).toBe(true);
+    const [across] = outcomes(model, [{ ...pressure, surfaceSet: "inner.u0" }]);
+    expect(across!.ok || across!.error).toBe(true);
+    expect(outcomes(model, [pull("on the sleeve", "inner.w1", 10)])[0]).toMatchObject({ ok: false, error: { code: "singular-system" } });
+  });
+});
+
+type Shape = { map: SolidMapping; divisions: Point; order?: "Tet4" | "Tet10"; straightEdges?: boolean };
+
+/** A quarter of a tube of any shape, held at its cut faces. */
+function quarterOf({ map, divisions, order = "Tet10", straightEdges = false }: Shape): OpenFEAModelJson {
+  const mesh = structuredTetMesh({ map, divisions, order, straightEdges });
+  return structuredModel(mesh, {
+    material: { youngModulus: 210_000, poissonRatio: 0.3, density: 7.85e-9 },
+    supports: [{ nodes: mesh.nodesWhere(([, v]) => v === 1), components: ["x"] }, { nodes: mesh.nodesWhere(([, v]) => v === 0), components: ["y"] }],
+    loads: []
+  });
+}
+
+const tube = (inner: number, outer: number, { aspect = 1, top = (_x: number, _y: number) => height } = {}): SolidMapping => (u, v, w) => {
+  const [radius, angle] = [inner + (outer - inner) * u, v * Math.PI / 2];
+  const [x, y] = [radius * Math.cos(angle), aspect * radius * Math.sin(angle)];
+  return [x, y, w * top(x, y)];
+};
+const MESHES = [{ order: "Tet4" }, { order: "Tet10", straightEdges: true }, { order: "Tet10" }] as const;
+
+describe("what a coarse mesh leaves open does not hide a push", () => {
+  test.each(MESHES)("the weight of a thin pipe ($order, straight: $straightEdges)", (mesh) => {
+    const gravity: LoadJson = { name: "gravity", type: "bodyGravity", acceleration: [0, 0, -9810] };
+    for (const arcs of [2, 3, 4]) expectRefused(quarterOf({ map: tube(50, 52), divisions: [1, arcs, 3], ...mesh }), [gravity]);
+  });
+
+  test.each(MESHES)("a pressure on one end ($order, straight: $straightEdges)", (mesh) => {
+    const onEnd: LoadJson = { name: "end", type: "pressure", surfaceSet: "w0", pressure: 100 };
+    for (const arcs of [2, 3, 4]) for (const aspect of [1, 0.6]) expectRefused(quarterOf({ map: tube(50, 52, { aspect }), divisions: [1, arcs, 3], ...mesh }), [onEnd]);
+  });
+
+  test("a pressure on one end of a ring with one element around a quarter", () => {
+    expectRefused(quarterOf({ map: tube(50, 75), divisions: [1, 1, 1] }), [{ name: "end", type: "pressure", surfaceSet: "w0", pressure: 100 }]);
+  });
+});
+
+test.each(MESHES)("a bore that is cut at an angle, or by another hole, is not pushed by the pressure in it ($order, straight: $straightEdges)", (mesh) => {
+  const tops = [(x: number) => 60 + x, (x: number) => 60 + x / 2, (x: number) => 60 + 1.7 * x, (_x: number, y: number) => 200 - Math.sqrt(90 ** 2 - y ** 2), (_x: number, y: number) => 200 - Math.sqrt(150 ** 2 - y ** 2)];
+  for (const top of tops) for (const arcs of [2, 3, 4]) expectAccepted(quarterOf({ map: tube(bore, joint, { top }), divisions: [2, arcs, 2], ...mesh }), [pressure]);
+});
+
+/** One body in another that is held, touching at the given faces. */
+function fitted(inner: OpenFEAModelJson, outer: OpenFEAModelJson, change: Partial<OpenFEAModelJson> = {}): OpenFEAModelJson {
+  const parts = assembly([{ prefix: "inner.", offset: [0, 0, 0], model: inner }, { prefix: "outer.", offset: [0, 0, 0], model: outer }]);
+  const nodeSets = [...parts.nodeSets, { name: "all of outer", nodes: Array.from({ length: outer.nodes.coordinates.length / 3 }, (_, node) => node + inner.nodes.coordinates.length / 3) }];
+  return { ...parts, nodeSets, boundaryConditions: [{ name: "held", type: "fixed", nodeSet: "all of outer", components: ["x", "y", "z"] }], meshConnections: [{ type: "contact", source: "inner.u1", target: "outer.u0" }], ...change };
+}
+
+const linearOutcome = (model: OpenFEAModelJson, loads: LoadJson[]) => { const [outcome] = outcomes(model, loads); return outcome!.ok ? "accepted" : outcome!.error.code; };
+
+describe("the shape of a joint", () => {
+  test("a bulge holds a sleeve also when its mesh is one element high", () => {
+    const bulged = (inner: number, outer: number, side: 0 | 1, by: number): SolidMapping => (u, v, w) => {
+      const radius = inner + (outer - inner) * u + (side ? u : 1 - u) * by * 4 * w * (1 - w);
+      return [radius * Math.cos(v * Math.PI / 2), radius * Math.sin(v * Math.PI / 2), height * w];
+    };
+    for (const by of [0, 1, 3]) for (const high of [1, 2]) {
+      const model = fitted(quarterOf({ map: bulged(bore, joint, 1, by), divisions: [2, 3, high] }), quarterOf({ map: bulged(joint, rim, 0, by), divisions: [2, 3, high] }));
+      model.boundaryConditions.push(...["x", "y"].map((axis, index) => ({ name: `cut ${axis}`, type: "fixed" as const, nodeSet: `inner.support-${index}`, components: [axis as "x"] })));
+      expect(linearOutcome(model, [pull("pull", "inner.w1", 1000)])).toBe(by ? "accepted" : "singular-system");
+    }
+  });
+
+  /** A quarter of a round bar whose last sector is cut flat, or the same shape around it. */
+  test.each([30, 40])("a flat side of a shaft stops its turn, and not its slide (%i degrees)", (half) => {
+    const flat = (half * Math.PI) / 180;
+    // Around the bar: the flat side is the first of the divisions, drawn straight.
+    const count = 8;
+    const at = (v: number): [number, number] => {
+      const share = v * count;
+      if (share <= 1) return [Math.cos(flat), Math.sin(flat) * (2 * share - 1)];
+      const angle = flat + (2 * Math.PI - 2 * flat) * (share - 1) / (count - 1);
+      return [Math.cos(angle), Math.sin(angle)];
+    };
+    const around = (inner: number, outer: number): SolidMapping => (u, v, w) => { const [x, y] = at(v); const radius = inner + (outer - inner) * u; return [radius * x, radius * y, 20 * w]; };
+    const make = (inner: number, outer: number) => {
+      const model = quarterOf({ map: around(inner, outer), divisions: [1, count, 2] });
+      // The mesh of a CAD part has a surface for each face, beside the selection of both.
+      const isOnFlat = (nodes: readonly number[]) => nodes.every((node) => model.nodes.coordinates[node * 3]! > 0.999 * inner * Math.cos(flat));
+      const facets = new Map(model.surfaceFacets!.map((facet) => [facet.id, facet.nodes]));
+      const sets = model.surfaceSets!.flatMap(({ name, facets: ids }) => (name === "u0" || name === "u1" ? [{ name: `${name} flat`, facets: ids.filter((id) => isOnFlat(facets.get(id)!)) }, { name: `${name} arc`, facets: ids.filter((id) => !isOnFlat(facets.get(id)!)) }] : []));
+      return { model, sets };
+    };
+    const [shaft, hole] = [make(5, 10), make(10, 20)];
+    const twist: LoadJson[] = [1, -1].map((side): LoadJson => ({ name: `side ${side}`, type: "remoteForce", surfaceSet: "inner.w1", totalForce: [0, 100 * side, 0], remotePoint: [5 * side, 0, 20] }));
+    for (const hasFaces of [true, false]) {
+      const withSets = ({ model, sets }: typeof shaft) => ({ ...model, surfaceSets: [...model.surfaceSets!, ...(hasFaces ? sets : [])] });
+      const model = fitted(withSets(shaft), withSets(hole));
+      expect(linearOutcome(model, [pull("pull", "inner.w1", 100)])).toBe("singular-system");
+      expect(linearOutcome({ ...model, nodeSets: [...model.nodeSets, { name: "end", nodes: shaft.model.nodes.coordinates.flatMap((z, index) => (index % 3 === 2 && z === 0 ? [(index - 2) / 3] : [])) }], boundaryConditions: [...model.boundaryConditions, { name: "end", type: "fixed", nodeSet: "end", components: ["z"] }] }, twist)).toBe("accepted");
+    }
+  });
+
+  test("a pin beside the middle of a wider hole slides along it", () => {
+    for (const shift of [0, 0.05, 0.2, 0.5]) for (const arcs of [2, 3]) {
+      const sleeve = quarterRing({ outer: joint - shift });
+      const model = fitted({ ...sleeve, nodes: { coordinates: sleeve.nodes.coordinates.map((value, dof) => value + (dof % 3 === 0 ? shift : 0)) } }, quarterRing({ inner: joint, outer: rim, arcs, straightEnd: true }));
+      expect(linearOutcome(model, [pull("pull", "inner.w1", 1000)])).toBe("singular-system");
+    }
+  });
+});

@@ -343,6 +343,15 @@ result.
 The check needs a load, and it does not see everything: a run can still stop
 because something is free to move. Then the strip says so in general words.
 
+#### Supports that contradict each other
+
+Two supports cannot move the same place by different distances. This happens on
+one face, and also on two faces that share an edge or a corner: a fixed face next
+to one that is moved, for example. The strip then says **Check FS 1 and PD 1**
+before the run. Give both the same distance, or put them on faces that do not
+touch. On the built-in samples the check sees only two supports on one face; for
+neighbouring faces the run itself says so.
+
 ### Loads
 
 | Type | What it does |

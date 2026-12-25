@@ -16,6 +16,11 @@ test("a solve that did not settle is sent to its contacts, or to the supports wh
   expect(describeRunFailure(study(), "No.", "not-converged")).toEqual({ step: "supports", message: "No." });
 });
 
+test("supports that contradict each other are sent to the supports", () => {
+  expect(describeRunFailure(study(), "Two supports move the same place by different distances.", "conflicting-prescribed-displacement"))
+    .toEqual({ step: "supports", message: "Two supports move the same place by different distances. Give them the same distance, or put them on faces that do not touch." });
+});
+
 test("a load that does not buckle the part is sent to its loads", () => {
   expect(describeRunFailure(study(), "This load does not buckle the part.", "no-buckling-shape")).toEqual({ step: "loads", message: "This load does not buckle the part." });
 });

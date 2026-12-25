@@ -2,7 +2,7 @@
 import { beforeAll, describe, expect, test, vi } from "vitest";
 import * as intake from "@openfea/mesh-intake";
 import type { Study, SupportedStudyType } from "@openfea/schema";
-import { generateDisjointBarsStep, generateHeadedPinStep, generateLappedPlatesStep, generateLongBarStep, generatePinInBlockStep, generateRollerOnPlateStep, generateSeriesBarsStep, generateSlottedBlockStep, generateSplitBorePlateStep, generateStripOnPlateStep, generateTouchingTBarStep } from "../../../libs/openfea-mesh-intake/src/stepFixtures";
+import { generateDisjointBarsStep, generateHeadedPinStep, generateLappedPlatesStep, generateLongBarStep, generatePinInBlockStep, generateRollerOnPlateStep, generateSeriesBarsStep, generateSlottedBlockStep, generateSplitBorePlateStep, generateSteppedPinStep, generateStripOnPlateStep, generateTouchingTBarStep } from "../../../libs/openfea-mesh-intake/src/stepFixtures";
 import { SAMPLE_ANALYSIS_OPTIONS } from "./components/sampleAnalysisOptions";
 import { constraintsWithHold, freeMotionOf } from "./freeMotion";
 import { elastic, face, fixed, fixturePart, force, moved, pressure, runOutcome, samplePart, stepPart, studyOf, symmetry, type Part, type Setup, type Vec3 } from "./freeMotion.testSupport";
@@ -80,7 +80,7 @@ const CASES: Record<PartName, Case[]> = {
     ["a roller below, load down", { supports: [symmetry(face(4))], loads: [force(face(2), DOWN)] }, "accepted"],
     ["a roller below, load sideways", { supports: [symmetry(face(4))], loads: [force(face(2), X)] }, "refused"],
     ["a roller below, pressure in the bore", { supports: [symmetry(face(4))], loads: [pressure(face(6))] }, "accepted"],
-    ["a face held along X and Y, pressure in the bore, whose two ends may differ in the mesh", { supports: [fixed(face(0), "x", "y")], loads: [pressure(face(6))] }, "nothing", "accepted"],
+    ["a face held along X and Y, pressure in the bore", { supports: [fixed(face(0), "x", "y")], loads: [pressure(face(6))] }, "accepted"],
     ["a roller below, pressure on a side", { supports: [symmetry(face(4))], loads: [pressure(face(0))] }, "refused"],
     ["a roller below, pressure on opposite sides", { supports: [symmetry(face(4))], loads: [pressure([face(0), face(5)])] }, "accepted"],
     ["the bore held across its axis, load across", { supports: [fixed(face(6), "x", "y")], loads: [force(face(5), X)] }, "accepted"],
@@ -89,7 +89,7 @@ const CASES: Record<PartName, Case[]> = {
     ["elastic with a normal stiffness only", { supports: [elastic(face(0), STIFF)], loads: [force(face(5), X)] }, "refused", "stops: An elastic support with only normal"],
     ["elastic with a normal stiffness, and two symmetry planes", { supports: [elastic(face(0), STIFF), symmetry(face(1)), symmetry(face(4))], loads: [force(face(5), Z)] }, "held"],
     ["elastic with a normal stiffness, and one symmetry plane", { supports: [elastic(face(0), STIFF), symmetry(face(1))], loads: [force(face(5), X)] }, "accepted"],
-    ["elastic with a normal stiffness in the bore, and a roller", { supports: [elastic(face(6), STIFF), symmetry(face(4))], loads: [force(face(5), X)] }, "nothing", "held"],
+    ["elastic with a normal stiffness in the bore, and a roller", { supports: [elastic(face(6), STIFF), symmetry(face(4))], loads: [force(face(5), X)] }, "accepted"],
     ["zero displacement along X, load along X", { supports: [moved(face(0), "x")], loads: [force(face(5), X)] }, "accepted"],
     ["zero displacement along X, load along Y", { supports: [moved(face(0), "x")], loads: [force(face(5), Y)] }, "refused"],
     ["zero displacement along X and Y, load along Z", { supports: [moved(face(0), "x"), moved(face(0), "y")], loads: [force(face(5), Z)] }, "refused"],
@@ -104,9 +104,9 @@ const CASES: Record<PartName, Case[]> = {
     ["a bolt preload between two sides", { supports: [symmetry(face(4))], loads: [{ on: face(0), type: "bolt_preload", parameters: { value: 100, units: "N", direction: X, secondarySelectionRef: face(5) } }] }, "accepted"],
     ["heat alone", { supports: [symmetry(face(0)), symmetry(face(1))], loads: [heat] }, "accepted"],
     ["heat, and a load that the supports take", { supports: [fixed(face(0), "x", "y")], loads: [heat, force(face(5), X)] }, "accepted"],
-    ["heat, and a load that pushes less than the heat strains", { supports: [fixed(face(0), "x", "y")], loads: [heat, force(face(5), Z)] }, "nothing", "accepted"],
+    ["heat, and a load that pushes less than the heat strains", { supports: [fixed(face(0), "x", "y")], loads: [heat, force(face(5), Z)] }, "refused"],
     ["two loads that all but cancel, the rest along the free direction", { supports: [fixed(face(0), "x", "y")], loads: [force(face(5), Z, 1000), force(face(5), DOWN, 999.6)] }, "refused"],
-    ["two loads that cancel", { supports: [fixed(face(0), "y", "z")], loads: [pressure(face(5)), { on: face(5), type: "surface_traction", parameters: { value: 1, units: "MPa", direction: X } }] }, "nothing", "refused"],
+    ["two loads that cancel", { supports: [fixed(face(0), "y", "z")], loads: [pressure(face(5)), { on: face(5), type: "surface_traction", parameters: { value: 1, units: "MPa", direction: X } }] }, "accepted"],
     ["two load cases, both enabled", { supports: [fixed(face(0), "x", "y")], loads: [force(face(5), X), force(face(5), Z)], patch: cases(true, true) }, "refused"],
     ["two load cases, the pushing one disabled", { supports: [fixed(face(0), "x", "y")], loads: [force(face(5), X), force(face(5), Z)], patch: cases(true, false) }, "accepted"],
     ["two load cases, the pushing one only in a combination", { supports: [fixed(face(0), "x", "y")], loads: [force(face(5), X), force(face(5), Z)], patch: cases(true, false, true) }, "refused"],
@@ -127,6 +127,9 @@ const CASES: Record<PartName, Case[]> = {
     ["one side fixed", { supports: [fixed(face(0))], loads: [force(face(5), DOWN)] }, "held"],
     ["one hole held across its axis, load across", { supports: [fixed(face(6), "x", "y")], loads: [force(face(5), X)] }, "accepted"],
     ["four holes held across their axes, load along them", { supports: [fixed([6, 7, 8, 10].map(face), "x", "y")], loads: [force(face(2), DOWN)] }, "refused"],
+    ["two holes on one elastic support, load along them", { supports: [elastic([face(6), face(7)], STIFF), symmetry(face(0))], loads: [force(face(5), Z)] }, "refused"],
+    ["two holes on one elastic support, load across", { supports: [elastic([face(6), face(7)], STIFF), symmetry(face(0))], loads: [force(face(5), X)] }, "accepted"],
+    ["a hole and a side on one elastic support, load along the hole", { supports: [elastic([face(6), face(0)], STIFF)], loads: [force(face(5), Z), force(face(5), X)] }, "refused", "stops: An elastic support with only normal"],
     ["the holes held along their axes, load along them", { supports: [fixed([6, 7, 8, 10].map(face), "z")], loads: [force(face(9), DOWN)] }, "accepted"]
   ],
   fillet: [
@@ -150,7 +153,7 @@ const CASES: Record<PartName, Case[]> = {
     ["one face fixed", { supports: [fixed(face(4))], loads: [force(face(1), DOWN)] }, "held"],
     ["the base held along Z, load down", { supports: [fixed(face(4), "z")], loads: [force(face(1), DOWN)] }, "accepted"],
     ["the base held along Z, load sideways", { supports: [fixed(face(4), "z")], loads: [force(face(0), X)] }, "refused"],
-    ["pressure on a curved face that the mesh does not match", { supports: [symmetry(face(0))], loads: [pressure(face(22))] }, "nothing", "refused"]
+    ["pressure on a curved face that the mesh does not match", { supports: [symmetry(face(0))], loads: [pressure(face(22))] }, "nothing", "accepted"]
   ],
   tiltedBore: [
     ["one side fixed", { supports: [fixed(face(0))], loads: [force(face(5), DOWN)] }, "held"]
@@ -187,12 +190,15 @@ const CASES: Record<PartName, Case[]> = {
     ["a tied pin", { supports: [fixed(face(0))], loads: [force(face(8), Z)], contacts: join("tie", 6, 7) }, "held"],
     ["a loose pin, load across", { supports: [fixed(face(0))], loads: [force(face(8), X)], contacts: join("contact", 6, 7) }, "accepted"],
     ["a loose pin, load along the hole", { supports: [fixed(face(0))], loads: [force(face(8), Z)], contacts: join("contact", 6, 7) }, "refused"],
+    ["a loose pin, load on the block that is held", { supports: [fixed(face(0))], loads: [force(face(5), Z)], contacts: join("contact", 6, 7) }, "accepted"],
     ["a loose pin, frequency response", { type: "harmonic_response", supports: [fixed(face(0))], loads: [force(face(8), X)], contacts: join("contact", 6, 7) }, "refused"]
   ],
-  // Few facets go around the bore of a coarse mesh, and they may or may not stop the pin.
+  // Few facets go around the bore of a coarse mesh. The pin slides and turns in it all the same.
   thinPin: [
     ["tied, load along the hole", { supports: [fixed(face(0))], loads: [force(face(8), Z)], contacts: join("tie", 6, 7) }, "held"],
-    ["in contact, load across", { supports: [fixed(face(0))], loads: [force(face(8), X)], contacts: join("contact", 6, 7) }, "nothing", "refused"]
+    ["in contact, load across", { supports: [fixed(face(0))], loads: [force(face(8), X)], contacts: join("contact", 6, 7) }, "accepted"],
+    ["in contact, load along the hole", { supports: [fixed(face(0))], loads: [force(face(8), Z)], contacts: join("contact", 6, 7) }, "refused"],
+    ["in contact, load on the block that is held", { supports: [fixed(face(0))], loads: [force(face(5), Z)], contacts: join("contact", 6, 7) }, "accepted"]
   ],
   loosePin: [
     ["no connection", { supports: [fixed(face(0))], loads: [force(face(8), X)] }, "nothing", "stops: The mesh has 2 separate pieces"]
@@ -211,7 +217,7 @@ const CASES: Record<PartName, Case[]> = {
   longBar: [
     ["one end fixed", { supports: [fixed(face(0))], loads: [force(face(5), DOWN)] }, "held"],
     ["one end held along X, pulled", { supports: [symmetry(face(0))], loads: [force(face(5), X)] }, "accepted"],
-    ["one end held along X, pressure in the small hole", { supports: [symmetry(face(0))], loads: [pressure(face(6))] }, "nothing", "refused"]
+    ["one end held along X, pressure in the small hole", { supports: [symmetry(face(0))], loads: [pressure(face(6))] }, "accepted"]
   ],
   slotted: (["contact", "tie"] as const).flatMap((type): Case[] => [
     [`${type} within the body, load across`, { supports: [fixed(face(9), "x", "y")], loads: [force(face(2), X)], contacts: join(type, 5, 7) }, "accepted"],
@@ -251,6 +257,18 @@ describe.each(Object.entries(CASES) as Array<[PartName, Case[]]>)("the rule and 
     part = await PARTS[name]();
   });
   test.each(all)("%s", async (_name, setup, rule, run = rule) => expectAgreement(part, studyOf(part, setup), rule, run));
+});
+
+test("a stepped pin slides in its hole although one contact holds all of it", async () => {
+  const part = await stepPart(await generateSteppedPinStep(), 12);
+  const together: Record<string, string[]> = { [face(6)]: [face(6), face(7)], [face(9)]: [face(9), face(12)] };
+  const run = (on: string, direction: Vec3) => {
+    const study = studyOf(part, { supports: [fixed(face(0))], loads: [force(on, direction)], contacts: join("contact", 6, 9) });
+    return { ...study, namedSelections: study.namedSelections.map((selection) => ({ ...selection, geometryRefs: (together[selection.id] ?? [selection.id]).map((entityId) => ({ ...selection.geometryRefs[0]!, entityId })) })) };
+  };
+  for (const [on, direction, outcome] of [[face(10), X, "accepted"], [face(10), [1, 0, 0.02], "refused"], [face(10), Z, "refused"], [face(5), Z, "accepted"]] as const) {
+    await expectAgreement(part, run(on, [...direction]), outcome, outcome);
+  }
 });
 
 // The solver joins every face of one side with every face of the other, also across the gap below the head.

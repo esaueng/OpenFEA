@@ -80,7 +80,7 @@ describe("what the faces say about the setup", () => {
 
   test("a run that was refused for what the rule cannot see keeps the general words", async () => {
     const { store, strip } = await bracketHeld("x", "y", "z");
-    watchSetup({ store } as never, async () => () => ({ isHeld: false, movement: null, totalForce: null }));
+    watchSetup({ store } as never, async () => () => ({ isHeld: false, conflict: null, movement: null, totalForce: null }));
     await settled();
     const studyId = studyOf(store.getState())!.id;
     store.update((state) => patchSlice(state, "run", { failure: { studyId, message: "Something is free to move.", step: "supports", isFreeToMove: true } }));
@@ -135,7 +135,7 @@ const FREE = { isRefused: false, title: "The part can slide along X.", detail: "
 
 test("without a proposal the strip leads to where the part is held", () => {
   const gap = { id: "hold", missing: "hold" as const, task: "", question: "", detail: "", step: "connections" as const };
-  expect(closingAction(gap, { findings: { isHeld: false, movement: FREE, totalForce: null } })).toEqual({ id: "go_to", step: "connections" });
+  expect(closingAction(gap, { findings: { isHeld: false, conflict: null, movement: FREE, totalForce: null } })).toEqual({ id: "go_to", step: "connections" });
 });
 
 describe("what closes a gap with one click", () => {
