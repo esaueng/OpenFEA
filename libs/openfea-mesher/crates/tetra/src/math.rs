@@ -1,10 +1,11 @@
 //! Points, exact predicates and hash maps, so that nothing here needs a
 //! geometry kernel.
 //!
-//! The vector arithmetic and the hash follow `remus-math` (Apache-2.0,
-//! Modified for Remus by Esau Engineering), so that the same input gives the
-//! same bytes as with that crate. The predicates are those of the `robust`
-//! crate, which `remus-math` wraps as well: Shewchuk's adaptive arithmetic
+//! The hash follows `remus-math` (Apache-2.0, Modified for Remus by Esau
+//! Engineering). The vector arithmetic rounds every product and every sum: a
+//! fused `mul_add` is a slow function call in WebAssembly, and took a third of
+//! the time there. The predicates are those of the `robust` crate, which
+//! `remus-math` wraps as well: Shewchuk's adaptive arithmetic
 //! ("Adaptive precision floating-point arithmetic and fast robust geometric
 //! predicates", 1997), whose signs are exact.
 
@@ -34,32 +35,27 @@ impl Vec3 {
         Self([x, y, z])
     }
 
-    /// Scalar product, with one rounding per fused step.
+    /// Scalar product.
     #[inline]
     #[must_use]
     pub fn dot(self, other: Self) -> f64 {
         let ([x, y, z], [a, b, c]) = (self.0, other.0);
-        x.mul_add(a, y.mul_add(b, z * c))
+        x * a + y * b + z * c
     }
 
-    /// Vector product, with one rounding per fused step.
+    /// Vector product.
     #[inline]
     #[must_use]
     pub fn cross(self, other: Self) -> Self {
         let ([x, y, z], [a, b, c]) = (self.0, other.0);
-        Self([
-            y.mul_add(c, -(z * b)),
-            z.mul_add(a, -(x * c)),
-            x.mul_add(b, -(y * a)),
-        ])
+        Self([y * c - z * b, z * a - x * c, x * b - y * a])
     }
 
     /// Square of the length.
     #[inline]
     #[must_use]
     pub fn length_squared(self) -> f64 {
-        let [x, y, z] = self.0;
-        z.mul_add(z, y.mul_add(y, x * x))
+        self.dot(self)
     }
 
     /// Length.
