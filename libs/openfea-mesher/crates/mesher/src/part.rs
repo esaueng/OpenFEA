@@ -39,13 +39,6 @@ pub trait Part {
     /// # Errors
     /// The kernel can not make one.
     fn triangulate(&self, chord: f64, turn: f64) -> Result<Triangulation, KernelError>;
-
-    /// The volume inside. A kernel without a formula may use triangles that
-    /// are at most `chord` away from the faces.
-    ///
-    /// # Errors
-    /// The kernel can not measure it.
-    fn volume(&self, chord: f64) -> Result<f64, KernelError>;
 }
 
 /// The surface that a face is a part of.

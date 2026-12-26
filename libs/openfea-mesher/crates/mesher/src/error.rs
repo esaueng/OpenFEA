@@ -62,9 +62,28 @@ pub enum MeshError {
         distance: f64,
     },
 
+    /// The volume to judge the mesh by could not be measured well enough.
+    #[error(
+        "the volume of the solid is uncertain: {coarse} measured in large pieces, \
+         {fine} in small ones"
+    )]
+    UnsureVolume {
+        /// From the triangles of the starting triangulation.
+        coarse: f64,
+        /// With each of them cut into four.
+        fine: f64,
+    },
+
     /// A point could not be placed on its exact surface.
     #[error("face {face}: a point could not be placed on the exact surface")]
     Projection {
+        /// The face index.
+        face: u32,
+    },
+
+    /// The starting triangulation of a face shows its inner side.
+    #[error("face {face}: the starting triangulation runs the wrong way round")]
+    InsideOut {
         /// The face index.
         face: u32,
     },

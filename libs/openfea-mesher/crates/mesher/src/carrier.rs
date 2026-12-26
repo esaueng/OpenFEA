@@ -12,7 +12,6 @@ use crate::part::{Curve, Foot, Part, Surface};
 #[derive(Debug, Clone)]
 pub struct FaceCarrier<'a> {
     surface: Arc<dyn Surface + 'a>,
-    turned: bool,
 }
 
 impl<'a> FaceCarrier<'a> {
@@ -23,15 +22,7 @@ impl<'a> FaceCarrier<'a> {
     pub fn new(part: &'a dyn Part, face: u32) -> Result<Self, MeshError> {
         Ok(Self {
             surface: part.surface(face)?,
-            turned: false,
         })
-    }
-
-    /// Swap the outward side. The starting triangulation decides which side
-    /// is out: a surface's own normal can point either way, for example on
-    /// the lower nappe of a cone.
-    pub fn turn_over(&mut self) {
-        self.turned = !self.turned;
     }
 
     /// Whether the surface is a plane, where every mesh edge is exact.
@@ -55,10 +46,7 @@ impl<'a> FaceCarrier<'a> {
             return None;
         }
         Some(Foot {
-            normal: foot
-                .normal
-                .filter(|n| n.0.iter().all(|c| c.is_finite()))
-                .map(|n| if self.turned { -n } else { n }),
+            normal: foot.normal.filter(|n| n.0.iter().all(|c| c.is_finite())),
             ..foot
         })
     }
@@ -265,14 +253,11 @@ mod tests {
         let shape = shapes::cylinder(3.0, 10.0);
         let part = shape.part();
         for face in 0..part.face_count() as u32 {
-            let mut carrier = FaceCarrier::new(&part, face).unwrap();
+            let carrier = FaceCarrier::new(&part, face).unwrap();
             let at = Point3::new(2.0, 0.0, 5.0);
             let foot = carrier.project(at, None).unwrap();
             let inside = Point3::new(0.0, 0.0, 5.0);
             assert!(foot.normal.unwrap().dot(foot.point - inside) > 0.0);
-            carrier.turn_over();
-            let turned = carrier.project(at, None).unwrap();
-            assert_eq!(turned.normal, foot.normal.map(|n| -n));
         }
     }
 

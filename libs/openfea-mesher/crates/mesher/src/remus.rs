@@ -9,7 +9,6 @@ use remus_math::nurbs::surface::NurbsSurface;
 use remus_math::surfaces::ConicalSurface;
 use remus_math::traits::ParametricSurface;
 use remus_math::vec as kernel;
-use remus_operations::measure::solid_volume;
 use remus_operations::tessellate::tessellate_solid_grouped_with_tolerance;
 use remus_topology::Topology;
 use remus_topology::edge::{EdgeCurve, EdgeId};
@@ -172,10 +171,6 @@ impl Part for RemusSolid<'_> {
         }
         Ok(out)
     }
-
-    fn volume(&self, chord: f64) -> Result<f64, KernelError> {
-        solid_volume(self.topology, self.solid, chord).map_err(failed("measuring the volume"))
-    }
 }
 
 #[derive(Debug)]
@@ -289,11 +284,15 @@ fn cone_foot(cone: &ConicalSurface, at: Point3) -> Foot {
     } else {
         (angle, 0.0)
     };
+    // The kernel's normal is the same all along a generator line, so beyond
+    // the apex it points at the axis instead of away from it.
+    let out = vector(cone.normal(u, v));
+    let out = if v < 0.0 { -out } else { out };
     let scale = to.length().max(1e-300);
     Foot {
         uv: (u, v),
         point: point(cone.evaluate(u, v)),
-        normal: (v.abs() > 1e-9 * scale && v.abs() > 1e-9).then(|| vector(cone.normal(u, v))),
+        normal: (v.abs() > 1e-9 * scale && v.abs() > 1e-9).then_some(out),
     }
 }
 

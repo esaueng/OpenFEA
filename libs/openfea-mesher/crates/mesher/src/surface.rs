@@ -5,6 +5,7 @@ use openfea_tetra::math::{Point3, Vec3};
 
 use crate::carrier::{EdgeCarrier, FaceCarrier, distance};
 use crate::crossing::crossing_pairs;
+use crate::measure;
 use crate::part::Part;
 use crate::remesh::remesh;
 use crate::seed::{seed_solid, split_node};
@@ -63,7 +64,7 @@ pub struct SurfaceMesh<'a> {
 /// Measurements taken by the checks.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct SurfaceReport {
-    /// Exact volume of the solid.
+    /// Volume of the solid, measured on its exact faces.
     pub exact_volume: f64,
     /// Volume enclosed by the flat triangles.
     pub flat_volume: f64,
@@ -103,13 +104,13 @@ pub(crate) fn mesh_surface_with<'a>(
     if lumps > 1 && !options.separate_lumps {
         return Err(MeshError::SeparateLumps { count: lumps });
     }
+    let exact = measure::volume(&seed)?;
     let mut work = remesh(seed, options, extra)?;
     for v in 0..work.pos.len() {
         if matches!(work.kind[v], Kind::Fixed | Kind::Curve { .. }) {
             work.settle(v as u32);
         }
     }
-    let exact = part.volume(0.002 * options.max_size)?;
     finish(work, exact)
 }
 

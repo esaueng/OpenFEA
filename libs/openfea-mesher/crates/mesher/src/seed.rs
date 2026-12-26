@@ -317,7 +317,8 @@ impl NearestNode {
         for dx in -1..=1 {
             for dy in -1..=1 {
                 for dz in -1..=1 {
-                    let key = [base[0] + dx, base[1] + dy, base[2] + dz];
+                    let step = [dx, dy, dz];
+                    let key = [0, 1, 2].map(|k| base[k].saturating_add(step[k]));
                     for &i in self.cells.get(&key).map_or(&[][..], Vec::as_slice) {
                         let d = distance(positions[i as usize], p);
                         if best.is_none_or(|b| (d, i) < b) {

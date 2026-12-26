@@ -8,6 +8,7 @@ use openfea_tetra::math::HashMap;
 use openfea_tetra::math::{Point3, Vec3};
 use smallvec::SmallVec;
 
+use crate::MeshError;
 use crate::carrier::{FaceCarrier, distance};
 use crate::seed::{Chain, Seed};
 use crate::size::SizeField;
@@ -107,12 +108,12 @@ pub fn shape(a: Point3, b: Point3, c: Point3) -> f64 {
 }
 
 impl<'a> Work<'a> {
-    /// Take over a starting triangulation. Returns the face index of a node
-    /// that could not be placed on its surface.
+    /// Take over a starting triangulation.
     ///
     /// # Errors
-    /// Returns the face for which projection failed.
-    pub fn new(seed: Seed<'a>, field: SizeField) -> Result<Self, u32> {
+    /// Refuses when a node can not be placed on its face, and when the
+    /// triangles of a face show the other side of it.
+    pub fn new(seed: Seed<'a>, field: SizeField) -> Result<Self, MeshError> {
         let n = seed.positions.len();
         let triangles = seed.triangles.len();
         let mut work = Self {
@@ -172,7 +173,7 @@ impl<'a> Work<'a> {
             for &tag in &tags {
                 let foot = work.faces[tag as usize]
                     .project(work.pos[v], None)
-                    .ok_or(tag)?;
+                    .ok_or(MeshError::Projection { face: tag })?;
                 work.sides[v].push(Side {
                     tag,
                     uv: foot.uv,
@@ -184,13 +185,14 @@ impl<'a> Work<'a> {
             }
             work.size[v] = work.field.at(work.pos[v]);
         }
-        work.orient();
+        work.check_facing()?;
         Ok(work)
     }
 
-    /// Make the exact normals point out of the solid, which is the side the
-    /// closed starting triangulation faces.
-    fn orient(&mut self) {
+    /// Refuse a face whose triangles run the other way round than its exact
+    /// normals say. The triangulation then covers the wrong piece of the
+    /// surface, or the face is stored inside out.
+    fn check_facing(&self) -> Result<(), MeshError> {
         let mut facing = vec![0.0_f64; self.faces.len()];
         for (tri, &tag) in self.tris.iter().zip(&self.tags) {
             let [a, b, c] = tri.map(|v| self.pos[v as usize]);
@@ -203,18 +205,9 @@ impl<'a> Work<'a> {
                 }
             }
         }
-        for (face, &f) in self.faces.iter_mut().zip(&facing) {
-            if f < 0.0 {
-                face.turn_over();
-            }
-        }
-        for sides in &mut self.sides {
-            for side in sides {
-                if facing[side.tag as usize] < 0.0 {
-                    side.normal = side.normal.map(|n| -n);
-                }
-            }
-        }
+        facing.iter().position(|&f| f < 0.0).map_or(Ok(()), |face| {
+            Err(MeshError::InsideOut { face: face as u32 })
+        })
     }
 
     /// Move a node that lies on several faces onto all of their surfaces at

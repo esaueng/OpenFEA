@@ -64,6 +64,7 @@ pub mod carrier;
 pub mod crossing;
 pub mod demand;
 pub mod error;
+pub mod measure;
 pub mod nearest;
 pub mod options;
 pub mod part;
@@ -74,6 +75,7 @@ pub mod seed;
 pub mod size;
 pub mod surface;
 pub mod tree;
+pub mod unfold;
 pub mod volume;
 pub mod work;
 

@@ -39,7 +39,7 @@ const WASTE: f64 = 0.6;
 const FALL: f64 = 2.3;
 
 /// Rounds of smaller elements around edges that had to stay straight.
-const REFINEMENTS: usize = 2;
+const REFINEMENTS: usize = 3;
 
 /// Mesh `part` with tetrahedra.
 ///
@@ -138,7 +138,9 @@ pub fn mesh_quadratic<'a>(
     part: &'a dyn Part,
     options: &MeshOptions,
 ) -> Result<(SolidMesh<'a>, QuadraticMesh), MeshError> {
+    let limit = options.max_nodes.unwrap_or(usize::MAX);
     let mut mesh = mesh_solid(part, options)?;
+    mesh.unfold(limit);
     let mut ten = mesh.curve()?;
     let used = options.coarser(mesh.coarsened.map_or(1.0, |c| c.factor));
     let mut extra = Vec::new();
@@ -150,9 +152,10 @@ pub fn mesh_quadratic<'a>(
         let Ok(mut finer) = attempt(part, &used, &extra) else {
             break;
         };
-        if used.max_nodes.is_some_and(|n| finer.ten_node_count() > n) {
+        if finer.ten_node_count() > limit {
             break;
         }
+        finer.unfold(limit);
         let Ok(next) = finer.curve() else { break };
         // Between two faces that touch at an angle of zero smaller elements
         // only multiply the straight edges.
@@ -172,7 +175,7 @@ fn missed(mesh: &QuadraticMesh) -> f64 {
 }
 
 fn demand(s: &Straightened, options: &MeshOptions) -> SizeDemand {
-    let size = (0.5 * s.length).max(FINEST * options.min_size);
+    let size = (0.7 * s.length).max(FINEST * options.min_size);
     SizeDemand {
         at: s.at,
         size,

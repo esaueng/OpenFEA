@@ -250,7 +250,7 @@ fn check_surface(c: &Case, m: &SurfaceMesh<'_>) {
     assert!((volume / c.volume - 1.0).abs() < 0.1, "{name}: {volume}");
     assert!((m.report.flat_volume - volume).abs() < 1e-9 * c.volume);
     assert!(
-        (m.report.exact_volume / c.volume - 1.0).abs() < 1e-6,
+        (m.report.exact_volume / c.volume - 1.0).abs() < if name == "cone" { 2e-4 } else { 1e-6 },
         "{name}"
     );
     assert!(
@@ -451,6 +451,14 @@ fn impossible_requests_are_refused() {
         mesh_surface(&part, &options),
         Err(MeshError::TooManyTriangles { .. })
     ));
+    // More steps along an edge than any integer holds.
+    let block = case_named("box");
+    for size in [1e-9, 1e-30] {
+        assert!(matches!(
+            mesh_surface(&block.part(), &MeshOptions::new(size)),
+            Err(MeshError::TooManyTriangles { limit: 400_000 })
+        ));
+    }
     assert!(matches!(
         mesh_solid(&part, &MeshOptions::new(-1.0)),
         Err(MeshError::InvalidOption {

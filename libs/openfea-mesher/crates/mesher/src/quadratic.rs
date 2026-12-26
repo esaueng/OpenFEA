@@ -33,7 +33,7 @@ pub const TET_EDGES: [[usize; 2]; 6] = [[0, 1], [1, 2], [0, 2], [0, 3], [1, 3], 
 
 /// Smallest value the Jacobian determinant may take anywhere in an element,
 /// as a part of that of the element with straight edges.
-const MIN_JACOBIAN: f64 = 0.05;
+pub(crate) const MIN_JACOBIAN: f64 = 0.05;
 
 /// How often an element may be halved to decide the sign of its Jacobian.
 const MAX_HALVINGS: usize = 12;

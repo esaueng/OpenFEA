@@ -32,12 +32,13 @@ pub fn remesh<'a>(
     options: &MeshOptions,
     extra: &[SizeDemand],
 ) -> Result<Work<'a>, MeshError> {
+    within_limits(seed.triangles.len(), seed.triangles.len(), MOST)?;
     let mut fixed_demands = extra.to_vec();
     for chain in &seed.chains {
         fixed_demands.extend(edge_demands(&chain.carrier, options));
     }
     let field = SizeField::new(options.max_size, options.growth, fixed_demands.clone());
-    let mut work = Work::new(seed, field).map_err(|face| MeshError::Projection { face })?;
+    let mut work = Work::new(seed, field)?;
 
     let mut measured: Vec<SizeDemand> = Vec::new();
     for round in 0..ROUNDS {
@@ -101,9 +102,24 @@ fn least_steps(closed: bool, carrier: &EdgeCarrier<'_>) -> usize {
     if closed { bend.max(3) } else { bend }
 }
 
-/// Planned arc lengths of the nodes on one chain.
+/// Most triangles, live and deleted, that a mesh is made with. Their numbers
+/// and those of the nodes have 32 bits.
+const MOST: usize = 1 << 30;
+
+/// Refuse to go beyond `limit` live triangles, or beyond [`MOST`] altogether.
+const fn within_limits(live: usize, made: usize, limit: usize) -> Result<(), MeshError> {
+    if live > limit {
+        Err(MeshError::TooManyTriangles { limit })
+    } else if made > MOST {
+        Err(MeshError::TooManyTriangles { limit: MOST })
+    } else {
+        Ok(())
+    }
+}
+
+/// Planned arc lengths of the nodes on one chain, at most `limit`.
 #[allow(clippy::while_float)] // Both sides grow to a known end.
-fn plan(work: &Work<'_>, c: usize, twin: bool) -> Vec<f64> {
+fn plan(work: &Work<'_>, c: usize, twin: bool, limit: usize) -> Result<Vec<f64>, MeshError> {
     let chain = &work.chains[c];
     let carrier = &chain.carrier;
     let length = carrier.length();
@@ -120,6 +136,11 @@ fn plan(work: &Work<'_>, c: usize, twin: bool) -> Vec<f64> {
         table.push((next, count));
         s = next;
         h = h1;
+    }
+    // A step has a triangle of its own on each side. Compared as it is, for
+    // no integer may be large enough.
+    if count > limit.min(MOST) as f64 {
+        return Err(MeshError::TooManyTriangles { limit });
     }
     let least = least_steps(closed, carrier).max(if twin { 2 } else { 1 });
     let steps = ((count - 0.1).ceil().max(1.0) as usize).max(least);
@@ -140,7 +161,7 @@ fn plan(work: &Work<'_>, c: usize, twin: bool) -> Vec<f64> {
         out.push((s1 - s0) * f.clamp(0.0, 1.0) + s0);
     }
     out.push(length);
-    out
+    Ok(out)
 }
 
 /// One adaptation of the mesh to the field in force.
@@ -159,9 +180,9 @@ fn adapt(work: &mut Work<'_>, options: &MeshOptions, passes: usize) -> Result<()
         .map(|c| {
             let at = ends.partition_point(|e| *e < pairs[c]);
             let twin = ends.get(at + 1) == Some(&pairs[c]);
-            plan(work, c, twin)
+            plan(work, c, twin, options.max_triangles)
         })
-        .collect();
+        .collect::<Result<_, _>>()?;
 
     for pass in 0..passes {
         for (c, plan) in plans.iter().enumerate() {
@@ -281,11 +302,7 @@ fn split_long(work: &mut Work<'_>, options: &MeshOptions) -> Result<(), MeshErro
             if work.split(a, b).is_some() {
                 done += 1;
             }
-            if work.live() > options.max_triangles {
-                return Err(MeshError::TooManyTriangles {
-                    limit: options.max_triangles,
-                });
-            }
+            within_limits(work.live(), work.tris.len(), options.max_triangles)?;
         }
         flips(work);
         if done == 0 {
@@ -377,5 +394,24 @@ fn polish(work: &mut Work<'_>) {
             smooth(work);
         }
         flips(work);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn numbers_never_run_out_of_bits() {
+        let refused = |live, made, limit| match within_limits(live, made, limit) {
+            Err(MeshError::TooManyTriangles { limit }) => Some(limit),
+            _ => None,
+        };
+        assert_eq!(refused(7, 9, 7), None);
+        assert_eq!(refused(8, 9, 7), Some(7));
+        assert_eq!(refused(7, MOST, usize::MAX), None);
+        assert_eq!(refused(7, MOST + 1, usize::MAX), Some(MOST));
+        // A split makes two triangles and a node after the check.
+        assert!(u32::try_from(MOST + 2).is_ok_and(|n| n < u32::MAX));
     }
 }
