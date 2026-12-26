@@ -11,6 +11,8 @@
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;
 
+use openfea_tetra::math::HashSet;
+
 use crate::carrier::EdgeCarrier;
 use crate::demand::{FINEST, MAX_TURN, edge_demands, face_demands, strip_demands, wall_demands};
 use crate::seed::Seed;
@@ -351,8 +353,13 @@ fn slide_chain(work: &mut Work<'_>, c: usize, plan: &[f64]) {
     }
 }
 
+/// Edges this many times too long are split a few at a time. For shorter ones
+/// the few triangles too many are merged again soon.
+const NEEDLE: f64 = 64.0;
+
 fn split_long(work: &mut Work<'_>, options: &MeshOptions) -> Result<(), MeshError> {
-    for _ in 0..12 {
+    let (mut passes, mut first) = (0, 0);
+    while passes < 12 && first < 60 {
         let mut long: Vec<(f64, u32, u32)> = work
             .edges()
             .into_iter()
@@ -367,10 +374,29 @@ fn split_long(work: &mut Work<'_>, options: &MeshOptions) -> Result<(), MeshErro
         // Splitting only the longest part of the list keeps neighbouring
         // edges from being split for the same reason twice.
         let bar = long[0].0 * 0.6;
+        // A needle has two long sides. Splitting both makes three more of
+        // them out of it, so the swaps get to turn it after the first.
+        let needles = long[0].0 > NEEDLE;
+        if needles {
+            first += 1;
+        } else {
+            passes += 1;
+        }
+        let mut touched: HashSet<u32> = HashSet::default();
         let mut done = 0;
         for &(length, a, b) in &long {
             if length < bar {
                 break;
+            }
+            if needles {
+                let Some((s, t)) = work.edge_tris(a, b) else {
+                    continue;
+                };
+                if touched.contains(&s) || touched.contains(&t) {
+                    continue;
+                }
+                let new = work.tris.len() as u32;
+                touched.extend([s, t, new, new + 1]);
             }
             if work.split(a, b).is_some() {
                 done += 1;

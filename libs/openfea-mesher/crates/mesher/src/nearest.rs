@@ -386,3 +386,78 @@ fn is_tip(patch: &impl Patch, at: (f64, f64), (nu, nv): (f64, f64), n: Vec3) -> 
         su.cross(sv).normalize().is_some_and(|m| m.dot(n) < 0.95)
     })
 }
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    /// A ball or a cone around the z axis, whose side at `v = 1` is one point.
+    struct Round {
+        cone: bool,
+    }
+
+    impl Patch for Round {
+        fn domain(&self) -> [(f64, f64); 2] {
+            [(0.0, std::f64::consts::TAU), (0.0, 1.0)]
+        }
+        fn knots(&self) -> [&[f64]; 2] {
+            [&[], &[]]
+        }
+        fn at(&self, u: f64, v: f64) -> Point3 {
+            self.partials(u, v).0
+        }
+        fn partials(&self, u: f64, v: f64) -> (Point3, Vec3, Vec3) {
+            let turn = std::f64::consts::FRAC_PI_2;
+            let (r, z, dr, dz) = if self.cone {
+                (1.0 - v, 2.0 * v, -1.0, 2.0)
+            } else {
+                let (s, c) = (v * turn).sin_cos();
+                (if v < 1.0 { c } else { 0.0 }, s, -s * turn, c * turn)
+            };
+            let (s, c) = u.sin_cos();
+            (
+                Point3::new(r * c, r * s, z),
+                Vec3::new(-r * s, r * c, 0.0),
+                Vec3::new(dr * c, dr * s, dz),
+            )
+        }
+    }
+
+    #[test]
+    fn a_pole_has_a_normal_and_a_tip_has_none() {
+        for cone in [false, true] {
+            let patch = Round { cone };
+            let search = Search::new(&patch);
+            assert_eq!(search.closed, [true, false]);
+            let top = patch.at(0.0, 1.0);
+            let foot = search.foot(&patch, top, None).unwrap();
+            assert!(distance(foot.point, top) < 1e-6);
+            let at_top = normal(&patch, (1.0, 1.0), search.stretch);
+            if cone {
+                assert_eq!(at_top, None);
+            } else {
+                assert!(at_top.unwrap().dot(Vec3::new(0.0, 0.0, 1.0)) > 0.999);
+            }
+            // A little below, both have one.
+            assert!(normal(&patch, (1.0, 0.9), search.stretch).is_some());
+        }
+    }
+
+    #[test]
+    fn a_point_near_a_pole_is_found_from_the_pole() {
+        let patch = Round { cone: false };
+        let search = Search::new(&patch);
+        for i in 0..24 {
+            let u = f64::from(i) * 0.26;
+            for v in [0.9, 0.97, 0.99] {
+                let p = patch.at(u, v);
+                for near in [None, Some((3.0, 1.0)), Some((0.0, 1.0)), Some((6.2, 0.95))] {
+                    let foot = search.foot(&patch, p, near).unwrap();
+                    assert!(distance(foot.point, p) < 1e-6, "{u} {v} {near:?}");
+                }
+            }
+        }
+    }
+}

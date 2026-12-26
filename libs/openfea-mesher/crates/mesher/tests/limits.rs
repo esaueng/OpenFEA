@@ -93,3 +93,18 @@ fn a_part_too_large_for_numbers_is_refused() {
         }
     }
 }
+
+/// The starting triangles of a long bar are needles, and each has to become
+/// many without all of them multiplying.
+#[test]
+fn a_long_thin_part_is_meshed() {
+    let mut topo = Topology::new();
+    let bar = make_box(&mut topo, 5.0, 5.0, 3000.0).unwrap();
+    let rod = make_cylinder(&mut topo, 5.0, 4000.0).unwrap();
+    for (solid, most) in [(bar, 8_000), (rod, 50_000)] {
+        let part = RemusSolid::new(&topo, solid).unwrap();
+        let m = mesh_surface(&part, &MeshOptions::new(5.0)).unwrap();
+        assert!(m.triangles.len() < most, "{}", m.triangles.len());
+        assert!(m.report.min_shape > 0.2, "{:?}", m.report);
+    }
+}

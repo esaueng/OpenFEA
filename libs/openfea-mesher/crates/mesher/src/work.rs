@@ -319,7 +319,8 @@ impl<'a> Work<'a> {
     }
 
     /// The two triangles on an edge: first the one running `a` to `b`.
-    fn edge_tris(&self, a: u32, b: u32) -> Option<(u32, u32)> {
+    #[must_use]
+    pub fn edge_tris(&self, a: u32, b: u32) -> Option<(u32, u32)> {
         let mut out = (None, None);
         for &t in &self.ring[a as usize] {
             let tri = self.tris[t as usize];

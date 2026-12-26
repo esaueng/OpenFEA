@@ -80,8 +80,7 @@ impl FaceCarrier<'_> {
     /// parameters and normals: the foot of the point halfway between them.
     ///
     /// One face can run along both sides of a narrow slot, and then the other
-    /// side may be closer. The foot is therefore looked for from both nodes,
-    /// and has to face the way they do.
+    /// side may be closer. The foot is therefore looked for from the nodes.
     #[must_use]
     pub fn between(&self, ends: [Place; 2]) -> Place {
         let half = ends[0].at + (ends[1].at - ends[0].at) * 0.5;
@@ -93,13 +92,8 @@ impl FaceCarrier<'_> {
         if self.is_planar() {
             return flat;
         }
-        let faces_their_way = |foot: &Foot| {
-            foot.normal
-                .is_none_or(|n| ends.iter().filter_map(|e| e.normal).all(|m| n.dot(m) > 0.0))
-        };
         ends.iter()
             .filter_map(|e| self.project(half, Some(e.uv)))
-            .filter(faces_their_way)
             .reduce(|a, b| {
                 if distance(b.point, half) < distance(a.point, half) {
                     b
@@ -107,11 +101,7 @@ impl FaceCarrier<'_> {
                     a
                 }
             })
-            .or_else(|| {
-                // They face away from each other, as at the end of a slot.
-                let start = self.along(ends[0], ends[1], 0.5);
-                self.project(half, start.map(|p| p.uv))
-            })
+            .or_else(|| self.project(half, None))
             .map_or(flat, |foot| Place {
                 at: foot.point,
                 uv: foot.uv,

@@ -34,9 +34,11 @@
 //! hold the others.
 //!
 //! Working on the triangulation instead of in the parameter plane of each face
-//! means that seams, poles, periodic faces and trimming curves need no special
+//! means that seams, periodic faces and trimming curves need no special
 //! treatment: the kernel has already solved them, and neighbouring faces share
-//! their nodes from the start.
+//! their nodes from the start. The same holds for the poles of analytic
+//! surfaces. Where a spline shrinks to a point, the search for the closest
+//! place has to know it (`nearest`), and the kernel must triangulate it well.
 //!
 //! `docs/architecture/mesher.md` has the measured accuracy and the limits.
 //!
