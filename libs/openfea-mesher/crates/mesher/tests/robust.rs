@@ -66,6 +66,13 @@ impl Surface for RoundedSurface<'_> {
             ..foot
         })
     }
+    fn between(&self, from: (f64, f64), to: (f64, f64), f: f64) -> Option<Foot> {
+        let foot = self.0.between(from, to, f)?;
+        Some(Foot {
+            point: self.1.of(foot.point),
+            ..foot
+        })
+    }
     fn curvature(&self, uv: (f64, f64)) -> f64 {
         self.0.curvature(uv)
     }
