@@ -10,7 +10,7 @@ use crate::prepare::Prepared;
 use crate::quadratic::{LARGEST_DENT, QuadraticMesh, Straightened};
 use crate::size::SizeDemand;
 use crate::surface::{mesh_surface_with, same_volume};
-use crate::volume::{SolidMesh, fill_surface};
+use crate::volume::{SolidMesh, fill_surface, most_tets};
 use crate::{MeshError, MeshOptions};
 
 /// How the sizes were enlarged to stay within [`MeshOptions::max_nodes`].
@@ -231,7 +231,8 @@ fn attempt<'a>(
         // 3 n / 2 edges, so ten-node elements need 2 n nodes on it alone.
         options.max_triangles = options.max_triangles.min(nodes / 2 + 100);
     }
-    fill_surface(mesh_surface_with(prepared, &options, extra)?, &options)
+    let surface = mesh_surface_with(prepared, &options, extra, most_tets(&options))?;
+    fill_surface(surface, &options)
 }
 
 /// Mesh `part` with ten-node tetrahedra.

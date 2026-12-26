@@ -7,6 +7,7 @@
 
 use std::cell::OnceCell;
 
+use openfea_tetra::TetraError;
 use openfea_tetra::math::{HashMap, Point3};
 
 use crate::carrier::{EdgeCarrier, FaceCarrier};
@@ -126,6 +127,27 @@ impl<'a> Prepared<'a> {
             Err(MeshError::TooManyTriangles {
                 limit: options.max_triangles,
             })
+        }
+    }
+
+    /// Refuse sizes that would fill the part with more than `most` tetrahedra.
+    ///
+    /// None of their edges is much longer than the size either. Nothing is
+    /// refused as long as the volume is not measured.
+    pub(crate) fn within_filling(
+        &self,
+        options: &MeshOptions,
+        most: usize,
+    ) -> Result<(), MeshError> {
+        let largest = (LONG * options.max_size).powi(3) / (6.0 * 2.0_f64.sqrt());
+        match self.volume.get() {
+            Some(volume) if *volume > most as f64 * largest => {
+                Err(MeshError::Fill(TetraError::WorkLimit {
+                    what: "tets",
+                    limit: most,
+                }))
+            }
+            _ => Ok(()),
         }
     }
 

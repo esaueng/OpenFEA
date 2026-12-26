@@ -95,22 +95,26 @@ pub fn mesh_surface<'a>(
 ) -> Result<SurfaceMesh<'a>, MeshError> {
     options.validate()?;
     let prepared = Prepared::new(part)?;
-    mesh_surface_with(&prepared, &prepared.within_part(options), &[])
+    mesh_surface_with(&prepared, &prepared.within_part(options), &[], usize::MAX)
 }
 
-/// [`mesh_surface`] with further size demands.
+/// [`mesh_surface`] with further size demands, for a solid mesh of at most
+/// `most_tets` tetrahedra.
 pub(crate) fn mesh_surface_with<'a>(
     prepared: &Prepared<'a>,
     options: &MeshOptions,
     extra: &[SizeDemand],
+    most_tets: usize,
 ) -> Result<SurfaceMesh<'a>, MeshError> {
     prepared.within_reach(options)?;
+    prepared.within_filling(options, most_tets)?;
     let seed = seed_solid(prepared, options.max_size)?;
     let lumps = count_lumps(&shell_volumes(&seed.positions, &seed.triangles));
     if lumps > 1 && !options.separate_lumps {
         return Err(MeshError::SeparateLumps { count: lumps });
     }
     let exact = prepared.volume(&seed)?;
+    prepared.within_filling(options, most_tets)?;
     let mut work = remesh(seed, options, extra)?;
     for v in 0..work.pos.len() {
         if matches!(work.kind[v], Kind::Fixed | Kind::Curve { .. }) {

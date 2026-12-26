@@ -431,6 +431,12 @@ fn the_search_goes_on_after_a_size_that_does_not_work() {
         "{refusal:?}"
     );
     assert!(asked < 20, "{asked}");
+    // Two millimetres are given up for the volume alone, before there is a
+    // surface with a fault. With enough nodes for it the fault is found.
+    let (other, _) = mesh(2.0, Some(20_000), [1.9, 2.1]);
+    assert!(other.unwrap().0 <= 20_000);
+    let (refusal, _) = mesh(2.0, Some(80_000), [1.9, 2.1]);
+    assert!(matches!(refusal, Err(MeshError::BadSurface(_))));
     // At the size asked for the fault is reported as it is.
     for limit in [None, Some(1_000_000)] {
         let (refusal, asked) = mesh(8.0, limit, [2.0, 10.0]);

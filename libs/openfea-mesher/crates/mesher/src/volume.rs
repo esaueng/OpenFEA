@@ -25,6 +25,13 @@ pub struct SolidMesh<'a> {
     pub coarsened: Option<Coarsening>,
 }
 
+/// Most tetrahedra a mesh with these options can have.
+pub(crate) fn most_tets(options: &MeshOptions) -> usize {
+    // Ten-node elements always have more nodes than elements.
+    let most = TetraOptions::default().max_tets;
+    options.max_nodes.map_or(most, |nodes| most.min(nodes))
+}
+
 /// Fill a surface mesh with tetrahedra.
 ///
 /// # Errors
@@ -39,15 +46,12 @@ pub fn fill_surface<'a>(
         triangles: surface.triangles.clone(),
         tags: surface.tags.clone(),
     };
-    let mut wanted = TetraOptions {
+    let wanted = TetraOptions {
         target_size: Some(options.max_size),
         grading: options.growth.min(1.0),
+        max_tets: most_tets(options),
         ..TetraOptions::default()
     };
-    if let Some(nodes) = options.max_nodes {
-        // Ten-node elements always have more nodes than elements.
-        wanted.max_tets = wanted.max_tets.min(nodes);
-    }
     let filled = tetrahedralize(&input, &wanted)?;
     SolidMesh {
         surface,
