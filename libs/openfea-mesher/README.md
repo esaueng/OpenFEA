@@ -1,0 +1,51 @@
+# @openfea/mesher
+
+Meshes an exact solid for the analysis: triangles with every node on the exact
+faces and edges, filled with ten-node tetrahedra. Two Rust crates of our own,
+without OpenCASCADE and Gmsh.
+
+The app does not use it yet. See [Mesher](../../docs/architecture/mesher.md)
+for the method, how accurate it is, and what is missing.
+
+## Crates
+
+- `crates/tetra` (`openfea-tetra`) fills a closed triangle surface. It knows
+  nothing of CAD.
+- `crates/mesher` (`openfea-mesher`) makes the surface mesh, has it filled and
+  bends the elements onto the exact faces. It asks for the part through the
+  traits in `src/part.rs`. Only `src/remus.rs` names
+  [Remus](https://github.com/esaueng/remus); another kernel needs one more file
+  like it. A test keeps it that way.
+
+## Contract
+
+- The result is a mesh that passed every check, or an error with the reason.
+- The nodes of a ten-node element come in the order of `@openfea/core`: the
+  corners, then the middles of the edges 01, 12, 02, 03, 13 and 23. The corners
+  of a boundary triangle turn counter-clockwise seen from outside.
+- Each boundary triangle has the number of its face.
+- `max_nodes` is kept by making all elements larger. The result says by how
+  much, and which edges had to stay straight.
+- The same file gives the same mesh on every run. A native build and the
+  WebAssembly build round sines and cosines differently and make different
+  meshes.
+
+## Work on it
+
+`../openfea-cad/Cargo.toml` is the root of the Cargo workspace for both
+libraries, so there is one version of Remus and one `Cargo.lock`. Run Cargo from
+that folder.
+
+```sh
+pnpm --filter @openfea/mesher lint:rust
+pnpm --filter @openfea/mesher test:rust
+cd libs/openfea-cad && cargo run --release -p openfea-mesher --example mesh_step -- --size 5 part.step
+```
+
+The feature `mesher` of `openfea-cad` adds a call that meshes a STEP file. It is
+off, and the committed `cad.wasm` is built without it. To try the mesher in a
+browser, build a file of its own:
+
+```sh
+node libs/openfea-cad/scripts/build-wasm.mjs --mesher /tmp/cad-mesher.wasm
+```

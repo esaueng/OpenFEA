@@ -1,0 +1,11 @@
+{
+  "name": "@openfea/mesher",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Meshes exact solids for the analysis, in Rust. Not used by the app yet.",
+  "scripts": {
+    "lint:rust": "cd ../openfea-cad && cargo fmt --check -p openfea-tetra -p openfea-mesher && cargo clippy --locked --all-targets -p openfea-tetra -p openfea-mesher -p openfea-cad --features openfea-cad/mesher -- -D warnings",
+    "test:rust": "cd ../openfea-cad && cargo test --locked -p openfea-tetra -p openfea-mesher -p openfea-cad --features openfea-cad/mesher"
+  },
+  "license": "Apache-2.0"
+}

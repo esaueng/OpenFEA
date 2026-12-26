@@ -483,3 +483,8 @@ fn unit(vector: [f64; 3]) -> Option<[f64; 3]> {
     let length = vector.iter().map(|value| value * value).sum::<f64>().sqrt();
     (length > 0.0).then(|| vector.map(|value| value / length))
 }
+
+// Down here, because the lines above are part of the panic messages in the
+// committed cad.wasm.
+#[cfg(feature = "mesher")]
+pub mod mesh;
