@@ -24,7 +24,7 @@ use openfea_tetra::math::{HashMap, HashSet};
 use openfea_tetra::math::{Point3, Vec3};
 
 use crate::carrier::distance;
-use crate::surface::{VOLUME_TOL, curved_cone_volume};
+use crate::surface::{curved_cone_volume, same_volume};
 use crate::volume::SolidMesh;
 use crate::{MeshError, VolumeDefect};
 
@@ -241,13 +241,14 @@ impl QuadraticMesh {
     /// many edges had to stay straight.
     pub(crate) fn check_exact(&self, exact: f64) -> Result<(), MeshError> {
         let filled = self.report.volume;
-        if (filled - exact).abs() > VOLUME_TOL * exact.abs() {
-            return Err(MeshError::BadVolume(VolumeDefect::Inexact {
+        if same_volume(filled, exact) {
+            Ok(())
+        } else {
+            Err(MeshError::BadVolume(VolumeDefect::Inexact {
                 filled,
                 exact,
-            }));
+            }))
         }
-        Ok(())
     }
 
     /// Check the mesh without trusting how it was made: no element folds, no
@@ -258,6 +259,11 @@ impl QuadraticMesh {
     /// Returns the first defect found.
     pub fn check(&self) -> Result<(), VolumeDefect> {
         let nodes = self.positions.len() as u32;
+        // The comparisons below are blind to what is not a number.
+        let finite = |p: &Point3| p.0.iter().all(|c| c.is_finite());
+        if let Some(node) = self.positions.iter().position(|p| !finite(p)) {
+            return Err(VolumeDefect::NotANumber { node: node as u32 });
+        }
         let mut owner: HashMap<u32, (u32, u32)> = HashMap::default();
         let mut edges: HashSet<(u32, u32)> = HashSet::default();
         let mut stray = 0;

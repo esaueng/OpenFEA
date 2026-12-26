@@ -182,6 +182,16 @@ struct RemusFace<'t> {
     search: Option<Search>,
 }
 
+impl RemusFace<'_> {
+    /// The foot with its normal pointing out of the part.
+    fn outward(&self, foot: Foot) -> Foot {
+        Foot {
+            normal: foot.normal.map(|n| if self.reversed { -n } else { n }),
+            ..foot
+        }
+    }
+}
+
 impl Surface for RemusFace<'_> {
     fn is_planar(&self) -> bool {
         self.surface.is_planar()
@@ -215,10 +225,15 @@ impl Surface for RemusFace<'_> {
                 }
             }
         };
-        Some(Foot {
-            normal: foot.normal.map(|n| if self.reversed { -n } else { n }),
-            ..foot
-        })
+        Some(self.outward(foot))
+    }
+
+    fn between(&self, from: (f64, f64), to: (f64, f64), f: f64) -> Option<Foot> {
+        let FaceSurface::Nurbs(nurbs) = self.surface else {
+            return None;
+        };
+        let foot = self.search.as_ref()?.between(nurbs, from, to, f)?;
+        Some(self.outward(foot))
     }
 
     fn curvature(&self, (u, v): (f64, f64)) -> f64 {

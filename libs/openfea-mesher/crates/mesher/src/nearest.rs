@@ -31,6 +31,8 @@ pub struct Search {
     grid: Vec<GridPoint>,
     /// Typical length of `dS/du x dS/dv`.
     stretch: f64,
+    /// Whether the two ends of each parameter are the same line.
+    closed: [bool; 2],
 }
 
 impl Search {
@@ -38,7 +40,12 @@ impl Search {
     #[must_use]
     pub fn new(patch: &impl Patch) -> Self {
         let (grid, stretch) = start_grid(patch);
-        Self { grid, stretch }
+        let closed = is_closed(patch, &grid);
+        Self {
+            grid,
+            stretch,
+            closed,
+        }
     }
 
     /// The closest point of `patch` to `point`.
@@ -60,6 +67,70 @@ impl Search {
         })
     }
 
+    /// The place a part `f` of the way from one place to another, with the
+    /// parameters going evenly. On a closed surface that is the shorter of
+    /// the ways round it.
+    #[must_use]
+    pub fn between(
+        &self,
+        patch: &impl Patch,
+        from: (f64, f64),
+        to: (f64, f64),
+        f: f64,
+    ) -> Option<Foot> {
+        let domain = patch.domain();
+        let period = |k: usize| {
+            if self.closed[k] {
+                domain[k].1 - domain[k].0
+            } else {
+                0.0
+            }
+        };
+        let wrap = |x: f64, k: usize| {
+            let (lo, hi) = domain[k];
+            if x < lo {
+                (x + period(k)).clamp(lo, hi)
+            } else if x > hi {
+                (x - period(k)).clamp(lo, hi)
+            } else {
+                x
+            }
+        };
+        let ways = |a: f64, b: f64, k: usize| {
+            let round = if b > a { -period(k) } else { period(k) };
+            if self.closed[k] {
+                vec![b - a, b - a + round]
+            } else {
+                vec![b - a]
+            }
+        };
+        let place =
+            |(du, dv): (f64, f64), f: f64| (wrap(du * f + from.0, 0), wrap(dv * f + from.1, 1));
+        let mut best = (f64::INFINITY, (0.0, 0.0));
+        for du in ways(from.0, to.0, 0) {
+            for dv in ways(from.1, to.1, 1) {
+                let mut length = 0.0;
+                let mut last = patch.at(from.0, from.1);
+                for i in 1..=8 {
+                    let (u, v) = place((du, dv), f64::from(i) / 8.0);
+                    let p = patch.at(u, v);
+                    length += distance(last, p);
+                    last = p;
+                }
+                if length < best.0 {
+                    best = (length, (du, dv));
+                }
+            }
+        }
+        let uv = place(best.1, f);
+        let point = patch.at(uv.0, uv.1);
+        best.0.is_finite().then(|| Foot {
+            uv,
+            point,
+            normal: normal(patch, uv, self.stretch),
+        })
+    }
+
     fn closest(
         &self,
         patch: &impl Patch,
@@ -71,9 +142,11 @@ impl Search {
             let from = distance(patch.at(start.0, start.1), point);
             let hit = descend(patch, point, start);
             // From a neighbour, the point is far closer to the surface than
-            // to the neighbour. If not, the search stopped on a border or
-            // went to another part of the surface.
-            let near = hit.distance <= 0.3 * from + 1e-12;
+            // to the neighbour. If not, the search went to another part of
+            // the surface. If the way to the point still leads along the
+            // surface, it stopped early: at a pole, or at the seam of a
+            // closed surface that goes on behind it.
+            let near = hit.distance <= 0.3 * from + 1e-12 && hit.along <= 1e-6 * from + 1e-12;
             best = Some(hit);
             if near {
                 return best;
@@ -133,6 +206,30 @@ fn start_grid(patch: &impl Patch) -> (Vec<GridPoint>, f64) {
     (grid, mean)
 }
 
+/// Whether a patch meets itself at the ends of each parameter.
+fn is_closed(patch: &impl Patch, grid: &[GridPoint]) -> [bool; 2] {
+    let (mut low, mut high) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+    for (_, p) in grid {
+        for k in 0..3 {
+            low[k] = low[k].min(p.0[k]);
+            high[k] = high[k].max(p.0[k]);
+        }
+    }
+    let slack = 1e-6 * (0..3).map(|k| high[k] - low[k]).fold(0.0, f64::max);
+    let [(u0, u1), (v0, v1)] = patch.domain();
+    let meets = |ends: [(f64, f64); 2]| {
+        distance(
+            patch.at(ends[0].0, ends[0].1),
+            patch.at(ends[1].0, ends[1].1),
+        ) <= slack
+    };
+    let at = |lo: f64, hi: f64, i: i32| (hi - lo) * f64::from(i) / 8.0 + lo;
+    [
+        (0..=8).all(|i| meets([(u0, at(v0, v1, i)), (u1, at(v0, v1, i))])),
+        (0..=8).all(|i| meets([(at(u0, u1, i), v0), (at(u0, u1, i), v1)])),
+    ]
+}
+
 fn keep_better(best: &mut Option<Descent>, other: Option<Descent>) {
     if let Some(o) = other
         && best.as_ref().is_none_or(|b| o.distance < b.distance)
@@ -141,12 +238,28 @@ fn keep_better(best: &mut Option<Descent>, other: Option<Descent>) {
     }
 }
 
-/// Search from the closest start points.
+/// Whether two grid points are one and the same place because the surface is
+/// collapsed between them. The two sides of the seam of a closed surface are
+/// one place too, but lead to different parts of it.
+fn collapsed(patch: &impl Patch, a: &GridPoint, b: &GridPoint) -> bool {
+    let ((u, v), (s, t)) = (a.0, b.0);
+    let half = patch.at(f64::midpoint(u, s), f64::midpoint(v, t));
+    let slack = 1e-12 * a.1.0.iter().fold(1.0, |m: f64, c| m.max(c.abs()));
+    distance(a.1, b.1) <= slack && distance(a.1, half) <= slack
+}
+
+/// Search from the closest start points. A pole counts as one of them: from
+/// there the search can only go down one meridian.
 fn search(patch: &impl Patch, grid: &[GridPoint], point: Point3) -> Option<Descent> {
     let mut near = [(f64::INFINITY, 0_usize); 3];
     for (i, (_, p)) in grid.iter().enumerate() {
         let d = (*p - point).length_squared();
         if d < near[2].0 {
+            let known =
+                |&(e, j): &(f64, usize)| e.is_finite() && collapsed(patch, &grid[i], &grid[j]);
+            if near.iter().any(known) {
+                continue;
+            }
             near[2] = (d, i);
             if near[2].0 < near[1].0 {
                 near.swap(1, 2);
@@ -170,6 +283,8 @@ struct Descent {
     uv: (f64, f64),
     at: Point3,
     distance: f64,
+    /// How much of the distance runs along the surface: nothing at a foot.
+    along: f64,
 }
 
 /// Levenberg-Marquardt descent of the distance to `point`, held inside the
@@ -225,16 +340,20 @@ fn descend(patch: &impl Patch, point: Point3, start: (f64, f64)) -> Descent {
             }
         }
     }
+    let rest = point - at;
+    let across = su.cross(sv).normalize().map_or(0.0, |n| n.dot(rest));
     Descent {
         uv: (u, v),
         at,
         distance: d2.sqrt(),
+        along: (d2 - across * across).max(0.0).sqrt(),
     }
 }
 
 /// Normal of a patch. Where the surface is collapsed, a pole or a
 /// blend that runs out to nothing, the partials carry no direction: read the
-/// normal a little further inside.
+/// normal a little further inside. At a tip, where that depends on the side
+/// it is read from, there is none.
 fn normal(patch: &impl Patch, (u, v): (f64, f64), stretch: f64) -> Option<Vec3> {
     let [(u0, u1), (v0, v1)] = patch.domain();
     for step in [0.0, 1e-3, 1e-2] {
@@ -243,8 +362,27 @@ fn normal(patch: &impl Patch, (u, v): (f64, f64), stretch: f64) -> Option<Vec3> 
         let (_, su, sv) = patch.partials(nu, nv);
         let n = su.cross(sv);
         if n.length() > 1e-4 * stretch {
-            return n.normalize();
+            let n = n.normalize()?;
+            return (step <= 0.0 || !is_tip(patch, (u, v), (nu, nv), n)).then_some(n);
         }
     }
     None
+}
+
+/// Whether the normals just inside the collapsed side through `at` differ
+/// along it. `inside` is one place there, with normal `n`.
+fn is_tip(patch: &impl Patch, at: (f64, f64), (nu, nv): (f64, f64), n: Vec3) -> bool {
+    let [(u0, u1), (v0, v1)] = patch.domain();
+    let (_, su, sv) = patch.partials(at.0, at.1);
+    let along_u = su.length() * (u1 - u0) < sv.length() * (v1 - v0);
+    (0..8).any(|k| {
+        let f = (f64::from(k) + 0.5) / 8.0;
+        let (u, v) = if along_u {
+            ((u1 - u0) * f + u0, nv)
+        } else {
+            (nu, (v1 - v0) * f + v0)
+        };
+        let (_, su, sv) = patch.partials(u, v);
+        su.cross(sv).normalize().is_some_and(|m| m.dot(n) < 0.95)
+    })
 }

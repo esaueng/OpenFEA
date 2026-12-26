@@ -8,6 +8,9 @@
 //! are divided first: each gets a planned number of equal steps in the size
 //! field, and the surface follows.
 
+use std::cmp::Ordering;
+use std::collections::BinaryHeap;
+
 use crate::carrier::EdgeCarrier;
 use crate::demand::{FINEST, MAX_TURN, edge_demands, face_demands, strip_demands, wall_demands};
 use crate::seed::Seed;
@@ -33,6 +36,11 @@ pub fn remesh<'a>(
     extra: &[SizeDemand],
 ) -> Result<Work<'a>, MeshError> {
     within_limits(seed.triangles.len(), seed.triangles.len(), MOST)?;
+    if least_triangles(&seed, options.max_size) > options.max_triangles as f64 {
+        return Err(MeshError::TooManyTriangles {
+            limit: options.max_triangles,
+        });
+    }
     let mut fixed_demands = extra.to_vec();
     for chain in &seed.chains {
         fixed_demands.extend(edge_demands(&chain.carrier, options));
@@ -117,6 +125,21 @@ const fn within_limits(live: usize, made: usize, limit: usize) -> Result<(), Mes
     }
 }
 
+/// A lower bound for the triangles that cover the part: no triangle has edges
+/// much longer than `size`. A size far too small for the part is known by it
+/// before any work.
+fn least_triangles(seed: &Seed<'_>, size: f64) -> f64 {
+    let area: f64 = seed
+        .triangles
+        .iter()
+        .map(|t| {
+            let [a, b, c] = t.map(|v| seed.positions[v as usize]);
+            0.5 * (b - a).cross(c - a).length()
+        })
+        .sum();
+    area / (0.25 * 3.0_f64.sqrt() * (LONG * size).powi(2))
+}
+
 /// Planned arc lengths of the nodes on one chain, at most `limit`.
 #[allow(clippy::while_float)] // Both sides grow to a known end.
 fn plan(work: &Work<'_>, c: usize, twin: bool, limit: usize) -> Result<Vec<f64>, MeshError> {
@@ -183,6 +206,10 @@ fn adapt(work: &mut Work<'_>, options: &MeshOptions, passes: usize) -> Result<()
             plan(work, c, twin, options.max_triangles)
         })
         .collect::<Result<_, _>>()?;
+    // Every step has two triangles beside it, and no triangle has more than
+    // three of them.
+    let steps: usize = plans.iter().map(|p| p.len() - 1).sum();
+    within_limits(steps / 3 * 2, work.tris.len(), options.max_triangles)?;
 
     for pass in 0..passes {
         for (c, plan) in plans.iter().enumerate() {
@@ -203,22 +230,68 @@ fn adapt(work: &mut Work<'_>, options: &MeshOptions, passes: usize) -> Result<()
     Ok(())
 }
 
+/// A piece of a chain and the number of planned steps it covers.
+struct Load {
+    steps: f64,
+    s: [f64; 2],
+    nodes: [u32; 2],
+}
+
+impl Load {
+    fn new(plan: &[f64], s: [f64; 2], nodes: [u32; 2]) -> Self {
+        Self {
+            steps: rank(plan, s[1]) - rank(plan, s[0]),
+            s,
+            nodes,
+        }
+    }
+}
+
+impl Ord for Load {
+    fn cmp(&self, other: &Self) -> Ordering {
+        let steps = self.steps.total_cmp(&other.steps);
+        steps.then(other.s[0].total_cmp(&self.s[0]))
+    }
+}
+
+impl PartialOrd for Load {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl PartialEq for Load {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other).is_eq()
+    }
+}
+
+impl Eq for Load {}
+
 /// Bring the number of nodes on a chain to the plan.
 fn fit_chain(work: &mut Work<'_>, c: usize, plan: &[f64]) {
     let length = work.chains[c].carrier.length();
-    while work.chains[c].nodes.len() < plan.len() {
-        // Split where the plan has the most nodes too many for the mesh.
+    if length > 0.0 {
+        // Split where the plan has the most nodes too many for the mesh, the
+        // first such place on the chain if there are several.
         let run = &work.chains[c];
-        let mut worst = (0.0_f64, 0_usize);
-        for i in 0..run.s.len() - 1 {
-            let load = rank(plan, run.s[i + 1]) - rank(plan, run.s[i]);
-            if load > worst.0 {
-                worst = (load, i);
-            }
-        }
-        let (a, b) = (run.nodes[worst.1], run.nodes[worst.1 + 1]);
-        if length <= 0.0 || work.split(a, b).is_none() {
-            break;
+        let mut open: BinaryHeap<Load> = run
+            .s
+            .windows(2)
+            .zip(run.nodes.windows(2))
+            .map(|(s, n)| Load::new(plan, [s[0], s[1]], [n[0], n[1]]))
+            .collect();
+        while work.chains[c].nodes.len() < plan.len() {
+            let Some(top) = open.pop().filter(|l| l.steps > 0.0) else {
+                break;
+            };
+            let ([s, e], [a, b]) = (top.s, top.nodes);
+            let Some(m) = work.split(a, b) else {
+                break;
+            };
+            let half = 0.5 * (s + e);
+            open.push(Load::new(plan, [s, half], [a, m]));
+            open.push(Load::new(plan, [half, e], [m, b]));
         }
     }
     let mut barred = 0;

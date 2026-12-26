@@ -53,6 +53,14 @@ pub trait Surface: Debug + Send + Sync {
     /// the parameters of a nearby point if one is known.
     fn project(&self, point: Point3, near: Option<(f64, f64)>) -> Option<Foot>;
 
+    /// A place a part `f` of the way along the surface from one place to
+    /// another, given with their parameters, the shorter way round if the
+    /// surface is closed. Only asked of a fitted surface.
+    fn between(&self, from: (f64, f64), to: (f64, f64), f: f64) -> Option<Foot> {
+        let _ = (from, to, f);
+        None
+    }
+
     /// Largest normal curvature at these parameters, without a sign.
     fn curvature(&self, at: (f64, f64)) -> f64;
 }

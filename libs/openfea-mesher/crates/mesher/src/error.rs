@@ -74,6 +74,28 @@ pub enum MeshError {
         fine: f64,
     },
 
+    /// A face has a sharp edge inside it, which the mesh would cut off.
+    #[error(
+        "face {face} has a sharp edge inside it: it turns by {angle:.0} degrees \
+         at ({}, {}, {}); split the face there",
+        at.0[0], at.0[1], at.0[2]
+    )]
+    SharpInside {
+        /// The face index.
+        face: u32,
+        /// A place on the edge.
+        at: Point3,
+        /// Turn of the surface there, in degrees.
+        angle: f64,
+    },
+
+    /// An edge of the solid jumps or has places that are not numbers.
+    #[error("edge {edge} is not a curve that can be followed")]
+    UnusableEdge {
+        /// The edge number.
+        edge: u32,
+    },
+
     /// A point could not be placed on its exact surface.
     #[error("face {face}: a point could not be placed on the exact surface")]
     Projection {
@@ -95,9 +117,10 @@ pub enum MeshError {
         limit: usize,
     },
 
-    /// The mesh stays above the caller's node limit however large the elements
-    /// are made, because small features of the solid need small elements.
-    #[error("the solid needs more than {limit} nodes at any usable element size")]
+    /// Every mesh tried had more nodes than the caller allows, up to elements
+    /// too large for the solid, or its small features need too many small
+    /// elements.
+    #[error("no element size was found that needs at most {limit} nodes")]
     TooManyNodes {
         /// The limit.
         limit: usize,
@@ -119,6 +142,12 @@ pub enum MeshError {
 /// What is wrong with a solid mesh.
 #[derive(Debug, Clone, Copy, PartialEq, thiserror::Error)]
 pub enum VolumeDefect {
+    /// A node has a coordinate that is not a finite number.
+    #[error("node {node} has no place")]
+    NotANumber {
+        /// The node index.
+        node: u32,
+    },
     /// A tetrahedron is flat or turned inside out.
     #[error("tetrahedron {tet} is flat or turned")]
     Orientation {
@@ -205,6 +234,25 @@ pub enum SurfaceDefect {
         face: u32,
         /// How far away it is.
         distance: f64,
+    },
+    /// The middle node of a mesh edge is not on the face between the nodes at
+    /// its ends.
+    #[error(
+        "the middle node between nodes {} and {} is {off} away from face {face} \
+         and {aside} edge lengths from its place",
+        ends[0],
+        ends[1]
+    )]
+    MiddleNode {
+        /// The nodes at the ends of the edge.
+        ends: [u32; 2],
+        /// The face index.
+        face: u32,
+        /// Distance from the exact face, infinite on the wrong side of it.
+        off: f64,
+        /// Distance along the face from the place halfway between the ends,
+        /// as a part of the length of the edge.
+        aside: f64,
     },
     /// The enclosed volume disagrees with the exact solid.
     #[error("the curved surface encloses {enclosed}, the exact solid {exact}")]

@@ -542,6 +542,21 @@ fn the_solid_checks_catch_damage() {
     m.tets[5].swap(0, 1);
     assert_eq!(m.check(), Err(VolumeDefect::Orientation { tet: 5 }));
 
+    // Four nodes of a flat face, one of them lifted by the last digits: a
+    // tetrahedron with a positive volume that is only rounding.
+    let mut m = good();
+    let face: Vec<u32> = (0..m.surface.positions.len() as u32)
+        .filter(|&v| m.positions[v as usize].0[2] == 0.0)
+        .collect();
+    let [a, b, c, d] = [face[0], face[1], face[2], face[3]];
+    m.positions[d as usize].0[2] = 1e-14;
+    m.tets[5] = [a, b, c, d];
+    let [p, q, r, s] = m.corners(5);
+    if (q - p).cross(r - p).dot(s - p) < 0.0 {
+        m.tets[5].swap(0, 1);
+    }
+    assert_eq!(m.check(), Err(VolumeDefect::Orientation { tet: 5 }));
+
     let mut m = good();
     m.tets.pop();
     assert!(matches!(m.check(), Err(VolumeDefect::Boundary { .. })));
@@ -574,6 +589,18 @@ fn the_solid_checks_catch_damage() {
     let (p, q) = (bad.positions[a as usize], bad.positions[b as usize]);
     bad.positions[m as usize] = p + (q - p) * 0.1;
     assert!(matches!(bad.check(), Err(VolumeDefect::Orientation { .. })));
+    // A node without a place, on the boundary and inside.
+    let inside = |v: u32| !ten.triangles.iter().any(|t| t.contains(&v));
+    let middles = || ten.tets.iter().flat_map(|t| t[4..].iter().copied());
+    let hidden = middles().find(|&v| inside(v)).unwrap();
+    let shown = middles().find(|&v| !inside(v)).unwrap();
+    for node in [hidden, shown] {
+        for x in [f64::NAN, f64::INFINITY] {
+            let mut bad = ten.clone();
+            bad.positions[node as usize].0[1] = x;
+            assert_eq!(bad.check(), Err(VolumeDefect::NotANumber { node }));
+        }
+    }
     // One edge with two different middle nodes leaves a crack.
     let mut bad = ten;
     let m = bad.tets[0][4];

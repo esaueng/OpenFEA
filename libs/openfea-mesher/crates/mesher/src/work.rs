@@ -501,7 +501,11 @@ impl<'a> Work<'a> {
         let chain = self.chain_of(a, b);
         let (pos, kind, sides, slot) = if let Some(chain) = chain {
             let run = &self.chains[chain as usize];
-            let i = segment(run, a, b)?;
+            let at = |v: u32| match self.kind[v as usize] {
+                Kind::Curve { s, .. } => Some(s),
+                _ => None,
+            };
+            let i = segment(run, (a, at(a)), (b, at(b)))?;
             let s = 0.5 * (run.s[i] + run.s[i + 1]);
             let pos = run.carrier.at(s);
             let mut sides = Sides::new();
@@ -949,11 +953,19 @@ fn solve3(m: [[f64; 3]; 3], r: [f64; 3]) -> Option<Vec3> {
     Some(x * (1.0 / det))
 }
 
-/// Index of the chain segment between two consecutive nodes.
-fn segment(run: &Chain, a: u32, b: u32) -> Option<usize> {
-    run.nodes
-        .windows(2)
-        .position(|w| (w[0] == a && w[1] == b) || (w[0] == b && w[1] == a))
+/// Index of the chain segment between two consecutive nodes. Each comes with
+/// its arc length unless it is an end of the chain, so that a long chain need
+/// not be searched from its start.
+fn segment(run: &Chain, a: (u32, Option<f64>), b: (u32, Option<f64>)) -> Option<usize> {
+    let is_it = |i: usize| {
+        let (x, y) = (run.nodes[i], run.nodes[i + 1]);
+        (x == a.0 && y == b.0) || (x == b.0 && y == a.0)
+    };
+    let pieces = run.nodes.len() - 1;
+    let near = a.1.or(b.1).map_or(0, |s| run.s.partition_point(|&x| x < s));
+    (near.saturating_sub(1)..(near + 1).min(pieces))
+        .find(|&i| is_it(i))
+        .or_else(|| (0..pieces).find(|&i| is_it(i)))
 }
 
 /// Cost of a triangle: `1/q`, continued steeply through zero so that turned

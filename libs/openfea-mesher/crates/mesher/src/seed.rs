@@ -7,7 +7,7 @@ use openfea_tetra::math::{HashMap, HashSet};
 
 use crate::MeshError;
 use crate::carrier::{EdgeCarrier, FaceCarrier, distance};
-use crate::part::Part;
+use crate::part::{KernelError, Part};
 
 /// A maximal run of mesh edges between the same two faces, from one fixed
 /// node to another, on one exact edge.
@@ -60,6 +60,15 @@ pub fn seed_solid(part: &dyn Part, size: f64) -> Result<Seed<'_>, MeshError> {
         .map(|face| FaceCarrier::new(part, face))
         .collect::<Result<Vec<_>, _>>()?;
     let start = part.triangulate(0.02 * size, 0.2)?;
+    // Beyond this the squares and products of lengths are no numbers.
+    let usable = |p: &Point3| p.0.iter().all(|c| c.abs() < 1e100);
+    if !start.positions.iter().all(usable) {
+        return Err(KernelError {
+            task: "the starting triangulation",
+            reason: "it has a coordinate that is no usable number".into(),
+        }
+        .into());
+    }
 
     // Keep only the nodes the triangles use, numbered by first use.
     let mut new_id = vec![u32::MAX; start.positions.len()];
@@ -295,12 +304,21 @@ struct NearestNode {
 
 impl NearestNode {
     fn new(positions: &[Point3]) -> Self {
-        let mut size = 0.0_f64;
+        let (mut low, mut high) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
         for p in positions {
-            size = p.0.iter().fold(size, |s, c| s.max(c.abs()));
+            for k in 0..3 {
+                low[k] = low[k].min(p.0[k]);
+                high[k] = high[k].max(p.0[k]);
+            }
         }
-        // Vertex tolerances of imported parts reach about 1e-5 of the part.
-        let cell = (size * 1e-5).max(1e-6);
+        let size = (0..3).map(|k| 0.5 * (high[k] - low[k])).fold(0.0, f64::max);
+        let far = low
+            .iter()
+            .chain(&high)
+            .fold(0.0, |m: f64, c| m.max(c.abs()));
+        // Vertex tolerances of imported parts reach about 1e-5 of the part,
+        // wherever it is. Far from the origin its places are rounded.
+        let cell = (size * 1e-5 + far * 1e-12).max(1e-6);
         let mut cells: HashMap<[i64; 3], Vec<u32>> = HashMap::default();
         for (i, p) in positions.iter().enumerate() {
             cells

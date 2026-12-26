@@ -28,8 +28,12 @@ pub struct Coarsening {
     pub max_nodes: usize,
 }
 
-/// Most meshes made to find one within the node limit.
+/// Most meshes finished to find one within the node limit.
 const TRIES: usize = 8;
+/// Most tries given up early because the mesh became far too large. They cost
+/// little, and each makes the elements 1.7 times larger, so sizes a million
+/// times too small still lead to a mesh.
+const UNFINISHED: usize = 64;
 /// Part of the node limit to aim for when making the elements larger.
 const AIM: f64 = 0.92;
 /// A mesh with fewer nodes than this part of the limit was made too coarse.
@@ -59,13 +63,21 @@ pub fn mesh_solid<'a>(
     let mut above = 1.0_f64;
     let mut best: Option<SolidMesh<'a>> = None;
     let mut needed = None;
-    for _ in 0..TRIES {
+    let (mut finished, mut unfinished) = (0, 0);
+    while finished < TRIES && unfinished < UNFINISHED {
         let (nodes, mesh) = match attempt(part, &options.coarser(factor), &[]) {
             Ok(mesh) => (Some(mesh.ten_node_count()), Some(mesh)),
             Err(e) if is_too_large(&e, options) => (None, None),
-            Err(e) if best.is_none() => return Err(e),
-            Err(_) => break,
+            // With elements this large the solid cannot be meshed any more.
+            // What stood in the way before is the number of nodes.
+            Err(_) if factor > 1.0 => break,
+            Err(e) => return Err(e),
         };
+        if nodes.is_some() {
+            finished += 1;
+        } else {
+            unfinished += 1;
+        }
         if factor <= 1.0 {
             needed = nodes;
         }

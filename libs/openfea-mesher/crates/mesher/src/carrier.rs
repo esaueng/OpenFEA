@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use openfea_tetra::math::Point3;
+use openfea_tetra::math::{Point3, Vec3};
 
 use crate::MeshError;
 use crate::part::{Curve, Foot, Part, Surface};
@@ -41,6 +41,9 @@ impl<'a> FaceCarrier<'a> {
     /// point, which saves splines a search of the whole surface.
     #[must_use]
     pub fn project(&self, point: Point3, near: Option<(f64, f64)>) -> Option<Foot> {
+        if !point.0.iter().all(|c| c.is_finite()) {
+            return None;
+        }
         let foot = self.surface.project(point, near)?;
         if !foot.point.0.iter().all(|c| c.is_finite()) {
             return None;
@@ -48,6 +51,19 @@ impl<'a> FaceCarrier<'a> {
         Some(Foot {
             normal: foot.normal.filter(|n| n.0.iter().all(|c| c.is_finite())),
             ..foot
+        })
+    }
+
+    /// A place a part `f` of the way along a fitted surface between two
+    /// places on it.
+    #[must_use]
+    pub fn along(&self, from: Place, to: Place, f: f64) -> Option<Place> {
+        let foot = self.surface.between(from.uv, to.uv, f)?;
+        let finite = |v: [f64; 3]| v.iter().all(|c| c.is_finite());
+        finite(foot.point.0).then(|| Place {
+            at: foot.point,
+            uv: foot.uv,
+            normal: foot.normal.filter(|n| finite(n.0)),
         })
     }
 
@@ -59,6 +75,62 @@ impl<'a> FaceCarrier<'a> {
     }
 }
 
+impl FaceCarrier<'_> {
+    /// The exact point between two nodes of the face, given with their
+    /// parameters and normals: the foot of the point halfway between them.
+    ///
+    /// One face can run along both sides of a narrow slot, and then the other
+    /// side may be closer. The foot is therefore looked for from both nodes,
+    /// and has to face the way they do.
+    #[must_use]
+    pub fn between(&self, ends: [Place; 2]) -> Place {
+        let half = ends[0].at + (ends[1].at - ends[0].at) * 0.5;
+        let flat = Place {
+            at: half,
+            uv: ends[0].uv,
+            normal: ends[0].normal,
+        };
+        if self.is_planar() {
+            return flat;
+        }
+        let faces_their_way = |foot: &Foot| {
+            foot.normal
+                .is_none_or(|n| ends.iter().filter_map(|e| e.normal).all(|m| n.dot(m) > 0.0))
+        };
+        ends.iter()
+            .filter_map(|e| self.project(half, Some(e.uv)))
+            .filter(faces_their_way)
+            .reduce(|a, b| {
+                if distance(b.point, half) < distance(a.point, half) {
+                    b
+                } else {
+                    a
+                }
+            })
+            .or_else(|| {
+                // They face away from each other, as at the end of a slot.
+                let start = self.along(ends[0], ends[1], 0.5);
+                self.project(half, start.map(|p| p.uv))
+            })
+            .map_or(flat, |foot| Place {
+                at: foot.point,
+                uv: foot.uv,
+                normal: foot.normal,
+            })
+    }
+}
+
+/// A node on a face.
+#[derive(Debug, Clone, Copy)]
+pub struct Place {
+    /// Where it is.
+    pub at: Point3,
+    /// Surface parameters.
+    pub uv: (f64, f64),
+    /// Outward normal, where the surface has one.
+    pub normal: Option<Vec3>,
+}
+
 /// One exact edge curve with an arc-length table.
 #[derive(Debug, Clone)]
 pub struct EdgeCarrier<'a> {
@@ -68,28 +140,64 @@ pub struct EdgeCarrier<'a> {
     lengths: Vec<f64>,
 }
 
+/// How much longer one half of a piece of an edge may be than the other.
+const UNEVEN: f64 = 1.5;
+/// How much longer the two halves may be than the piece; a turn of 10 degrees.
+const BENT: f64 = 1.001;
+/// How often a piece may be halved. A curve that is still uneven then jumps.
+const HALVINGS: usize = 40;
+/// Most pieces of one edge.
+const MOST_PIECES: usize = 20_000;
+
 impl<'a> EdgeCarrier<'a> {
     /// Read an edge and sample it.
     ///
     /// # Errors
-    /// The kernel can not give the curve.
+    /// The kernel can not give the curve, or it is not one: it jumps, or has
+    /// places that are not numbers.
     pub fn new(part: &'a dyn Part, edge: u32) -> Result<Self, MeshError> {
         let curve = part.curve(edge)?;
         let (t0, t1) = curve.range();
         let n = curve.pieces().max(1);
-        let mut params = Vec::with_capacity(n + 1);
-        let mut points = Vec::with_capacity(n + 1);
-        let mut lengths = Vec::with_capacity(n + 1);
+        let place = |i: usize| (t1 - t0) * i as f64 / n as f64 + t0;
+        let marks: Vec<Point3> = (0..=n).map(|i| curve.at(place(i))).collect();
+        let rough: f64 = marks.windows(2).map(|w| distance(w[0], w[1])).sum();
+        if !rough.is_finite() {
+            return Err(MeshError::UnusableEdge { edge });
+        }
+        let mut params = vec![t0];
+        let mut points = vec![marks[0]];
+        let mut lengths = vec![0.0];
         let mut total = 0.0;
-        for i in 0..=n {
-            let t = (t1 - t0) * i as f64 / n as f64 + t0;
-            let p = curve.at(t);
-            if let Some(&last) = points.last() {
-                total += distance(last, p);
+        for i in 1..=n {
+            // A piece that the curve runs through unevenly, or that spans a
+            // bend, is halved. Where it stands still there is nothing to
+            // measure.
+            let mut open = vec![(place(i), marks[i], 0)];
+            while let (Some(&(t, p, depth)), Some(&s), Some(&q)) =
+                (open.last(), params.last(), points.last())
+            {
+                let half = f64::midpoint(s, t);
+                let middle = curve.at(half);
+                let (before, after) = (distance(q, middle), distance(middle, p));
+                let even = before.max(after) <= UNEVEN * before.min(after)
+                    && before + after <= BENT * distance(q, p);
+                if !even && n > 1 && before + after > 1e-6 * rough {
+                    if depth == HALVINGS || params.len() > MOST_PIECES {
+                        return Err(MeshError::UnusableEdge { edge });
+                    }
+                    if let Some(end) = open.last_mut() {
+                        end.2 = depth + 1;
+                    }
+                    open.push((half, middle, depth + 1));
+                    continue;
+                }
+                total += distance(q, p);
+                params.push(t);
+                points.push(p);
+                lengths.push(total);
+                open.pop();
             }
-            params.push(t);
-            points.push(p);
-            lengths.push(total);
         }
         Ok(Self {
             curve,
@@ -113,6 +221,30 @@ impl EdgeCarrier<'_> {
         self.curve.at(self.param_at(s))
     }
 
+    /// Exact point between two arc lengths that is equally far from the
+    /// points there. Where the curve bends more towards one end, that is not
+    /// half the way along it.
+    #[must_use]
+    pub fn halfway(&self, s: [f64; 2]) -> Point3 {
+        let ends = s.map(|s| self.at(s));
+        let ahead = |p: Point3| distance(p, ends[0]) - distance(p, ends[1]);
+        let (mut lo, mut hi) = (s[0].min(s[1]), s[0].max(s[1]));
+        let sign = if s[0] <= s[1] { 1.0 } else { -1.0 };
+        let middle = self.at(f64::midpoint(lo, hi));
+        if ahead(middle).abs() <= 1e-9 * distance(ends[0], ends[1]) {
+            return middle;
+        }
+        for _ in 0..40 {
+            let half = f64::midpoint(lo, hi);
+            if ahead(self.at(half)) * sign < 0.0 {
+                lo = half;
+            } else {
+                hi = half;
+            }
+        }
+        self.at(f64::midpoint(lo, hi))
+    }
+
     /// Curve parameter at arc length `s`.
     fn param_at(&self, s: f64) -> f64 {
         let i = self
@@ -131,7 +263,7 @@ impl EdgeCarrier<'_> {
     /// Arc length of the closest point to `p`, and its distance.
     #[must_use]
     pub fn locate(&self, p: Point3) -> (f64, f64) {
-        let mut best = (f64::INFINITY, 0_usize, 0.0_f64);
+        let mut best = (f64::INFINITY, 1_usize, 0.0_f64);
         for i in 1..self.points.len() {
             let (a, b) = (self.points[i - 1], self.points[i]);
             let ab = b - a;

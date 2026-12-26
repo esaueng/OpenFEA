@@ -3,7 +3,8 @@
 use openfea_tetra::math::{HashMap, HashSet};
 use openfea_tetra::math::{Point3, Vec3};
 
-use crate::carrier::{EdgeCarrier, FaceCarrier, distance};
+use crate::carrier::{EdgeCarrier, FaceCarrier, Place, distance};
+use crate::crease::refuse_creases;
 use crate::crossing::crossing_pairs;
 use crate::measure;
 use crate::part::Part;
@@ -21,6 +22,10 @@ pub(crate) const VOLUME_TOL: f64 = 0.01;
 /// part of the element size there. Faces and edges of imported parts meet
 /// within a tolerance; an edge further away than this is not on its face.
 const OFF_SURFACE_TOL: f64 = 0.01;
+
+/// How far along the face a middle node may be from its place, as a part of
+/// the length of its edge.
+const ASIDE_TOL: f64 = 0.1;
 
 /// Mesh edges along one edge of the solid.
 #[derive(Debug, Clone)]
@@ -104,6 +109,7 @@ pub(crate) fn mesh_surface_with<'a>(
     if lumps > 1 && !options.separate_lumps {
         return Err(MeshError::SeparateLumps { count: lumps });
     }
+    refuse_creases(&seed)?;
     let exact = measure::volume(&seed)?;
     let mut work = remesh(seed, options, extra)?;
     for v in 0..work.pos.len() {
@@ -183,7 +189,7 @@ impl SurfaceMesh<'_> {
         for curve in &self.curves {
             for i in 1..curve.nodes.len() {
                 let (a, b) = (curve.nodes[i - 1], curve.nodes[i]);
-                let mid = curve.carrier.at(f64::midpoint(curve.s[i - 1], curve.s[i]));
+                let mid = curve.carrier.halfway([curve.s[i - 1], curve.s[i]]);
                 let tags = curve.faces.map(|f| {
                     let foot = self.carriers[f as usize].project(mid, None);
                     (f, foot.map_or((0.0, 0.0), |f| f.uv))
@@ -200,18 +206,16 @@ impl SurfaceMesh<'_> {
                 if out.contains_key(&key) {
                     continue;
                 }
-                let (p, q) = (
-                    self.positions[key.0 as usize],
-                    self.positions[key.1 as usize],
-                );
-                let mid = p + (q - p) * 0.5;
-                let carrier = &self.carriers[tag as usize];
-                let on = if carrier.is_planar() {
-                    mid
-                } else {
-                    carrier.project(mid, None).map_or(mid, |f| f.point)
+                let place = |v: u32| {
+                    let on = self.sides[v as usize].iter().find(|s| s.tag == tag);
+                    Place {
+                        at: self.positions[v as usize],
+                        uv: on.map_or((0.0, 0.0), |s| s.uv),
+                        normal: on.and_then(|s| s.normal),
+                    }
                 };
-                out.insert(key, on);
+                let ends = [place(key.0), place(key.1)];
+                out.insert(key, self.carriers[tag as usize].between(ends).at);
             }
         }
         out
@@ -282,6 +286,7 @@ impl SurfaceMesh<'_> {
         // Every triangle's corners must list its face, or the loop above
         // would not have seen them.
         self.report.min_shape = f64::INFINITY;
+        let mut furthest = self.report.off_surface;
         for (i, (t, &tag)) in self.triangles.iter().zip(&self.tags).enumerate() {
             let on = t.map(|v| self.sides[v as usize].iter().find(|s| s.tag == tag));
             if let Some(k) = on.iter().position(Option::is_none) {
@@ -305,7 +310,12 @@ impl SurfaceMesh<'_> {
                     face: tag,
                 });
             }
+            for k in 0..3 {
+                let off = self.check_middle([t[k], t[(k + 1) % 3]], tag, normal)?;
+                furthest = furthest.max(off);
+            }
         }
+        self.report.off_surface = furthest;
         let crossings = crossing_pairs(&self.positions, &self.triangles, 1000);
         if let Some(&first) = crossings.first() {
             return Err(SurfaceDefect::SelfIntersection {
@@ -343,15 +353,72 @@ impl SurfaceMesh<'_> {
             .sum();
         let exact = self.report.exact_volume;
         let enclosed = self.report.curved_volume;
-        if (enclosed - exact).abs() > VOLUME_TOL * exact.abs() || self.report.flat_volume <= 0.0 {
-            return Err(SurfaceDefect::Volume { enclosed, exact });
+        if same_volume(enclosed, exact) && self.report.flat_volume > 0.0 {
+            Ok(())
+        } else {
+            Err(SurfaceDefect::Volume { enclosed, exact })
         }
-        Ok(())
+    }
+}
+
+impl SurfaceMesh<'_> {
+    /// Check the middle node of an edge of a triangle on face `tag`, whose
+    /// flat normal is `out`: on the face, on the right side of it, and about
+    /// halfway. The point halfway along the straight edge has its foot there,
+    /// so the way between them is square to the face, or at least to the
+    /// mesh edge where two faces meet. Returns the distance from the face.
+    fn check_middle(&self, ends: [u32; 2], tag: u32, out: Vec3) -> Result<f64, SurfaceDefect> {
+        let [a, b] = ends.map(|v| self.positions[v as usize]);
+        let key = (ends[0].min(ends[1]), ends[0].max(ends[1]));
+        let failed = |off: f64, aside: f64| SurfaceDefect::MiddleNode {
+            ends,
+            face: tag,
+            off,
+            aside,
+        };
+        let Some(&middle) = self.middles.get(&key) else {
+            return Err(failed(f64::INFINITY, 0.0));
+        };
+        // Looked for from everywhere, as a search can end too early or on
+        // another part of the face. Only a place that faces out here counts.
+        let from = ends.map(|v| {
+            let sides = &self.sides[v as usize];
+            sides.iter().find(|s| s.tag == tag).map(|s| s.uv)
+        });
+        let foot = [from[0], from[1], None]
+            .into_iter()
+            .filter_map(|near| self.carriers[tag as usize].project(middle, near))
+            .filter(|foot| foot.normal.is_none_or(|n| n.dot(out) > 0.0))
+            .map(|foot| (distance(foot.point, middle), foot.normal))
+            .reduce(|a, b| if b.0 < a.0 { b } else { a });
+        let (off, normal) = foot.unwrap_or((f64::INFINITY, None));
+        let along = b - a;
+        let length = along.length();
+        let away = middle - (a + along * 0.5);
+        let shared = |v: u32| self.sides[v as usize].len() > 1;
+        let aside = match normal {
+            Some(n) if !(shared(ends[0]) && shared(ends[1])) => {
+                (away - n * n.dot(away)).length() / length
+            }
+            _ => away.dot(along).abs() / (length * length),
+        };
+        // Not the other way round: nothing that is not a number may pass.
+        if off <= OFF_SURFACE_TOL * self.size.at(middle) && aside <= ASIDE_TOL {
+            Ok(off)
+        } else {
+            Err(failed(off, aside))
+        }
     }
 }
 
 fn count_lumps(shells: &[f64]) -> usize {
     shells.iter().filter(|v| **v > 0.0).count()
+}
+
+/// Whether a mesh has the volume of the solid. False for anything that is not
+/// a number.
+pub(crate) fn same_volume(found: f64, exact: f64) -> bool {
+    exact.is_finite() && (found - exact).abs() <= VOLUME_TOL * exact.abs()
 }
 
 /// Signed volume of every separate closed surface, in the order of their
@@ -438,4 +505,19 @@ pub fn curved_cone_volume(p: [Vec3; 3], m: [Vec3; 3]) -> f64 {
         }
     }
     sum / 6.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::same_volume;
+
+    #[test]
+    fn a_volume_that_is_not_a_number_is_never_the_right_one() {
+        assert!(same_volume(1.0099, 1.0) && same_volume(-1.0099, -1.0));
+        assert!(!same_volume(1.0101, 1.0) && !same_volume(-1.0, 1.0));
+        let strange = [f64::NAN, f64::INFINITY, f64::NEG_INFINITY];
+        for x in strange {
+            assert!(!same_volume(x, 1.0) && !same_volume(1.0, x) && !same_volume(x, x));
+        }
+    }
 }
