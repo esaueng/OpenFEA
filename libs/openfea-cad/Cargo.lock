@@ -176,6 +176,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "openfea-mesher"
+version = "0.1.0"
+dependencies = [
+ "openfea-tetra",
+ "remus-io",
+ "remus-math",
+ "remus-operations",
+ "remus-topology",
+ "serde_json",
+ "smallvec",
+ "thiserror",
+]
+
+[[package]]
+name = "openfea-tetra"
+version = "0.1.0"
+dependencies = [
+ "remus-math",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "proc-macro2"
 version = "1.0.107"
 source = "registry+https://github.com/rust-lang/crates.io-index"
