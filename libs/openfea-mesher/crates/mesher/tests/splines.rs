@@ -415,11 +415,25 @@ fn cushion(points: &[[f64; 2]; 13], split: bool, square: bool) -> String {
     )
 }
 
-/// A block 60 by 60 and 20 high whose top is one spline in two pieces. It
-/// rises by `height` within `ridge` from one border and falls slowly towards
-/// the opposite one. All four borders are straight.
-fn ridged(topo: &mut Topology, ridge: f64, height: f64) -> SolidId {
-    let solid = make_box(topo, 60.0, 60.0, 20.0).unwrap();
+/// The knots of a cubic from one place to another with every piece as given.
+fn cubic(places: &[f64]) -> Vec<f64> {
+    let (first, last) = (places[0], places[places.len() - 1]);
+    [vec![first; 3], places.to_vec(), vec![last; 3]].concat()
+}
+
+/// A square block 20 high whose top is one spline in two pieces. It rises by
+/// `height(y)` within `ridge` from one border and falls slowly towards the
+/// opposite one. `knots` are those at the ridge. Those for `y` are `along`,
+/// which is `y` itself but for its scale.
+fn topped(
+    topo: &mut Topology,
+    side: f64,
+    ridge: f64,
+    knots: [f64; 3],
+    along: Vec<f64>,
+    height: impl Fn(f64) -> f64,
+) -> SolidId {
+    let solid = make_box(topo, side, side, 20.0).unwrap();
     let is_top = |topo: &Topology, face| {
         matches!(
             topo.face(face).unwrap().surface(),
@@ -428,26 +442,21 @@ fn ridged(topo: &mut Topology, ridge: f64, height: f64) -> SolidId {
     };
     let faces = solid_faces(topo, solid).unwrap();
     let top = faces.into_iter().find(|&f| is_top(topo, f)).unwrap();
-    let along = [
-        vec![0.0; 3],
-        (0..=13).map(f64::from).collect(),
-        vec![13.0; 3],
-    ]
-    .concat();
+    let count = along.len() - 4;
+    let end = along[count];
     let rows: Vec<Vec<KernelPoint>> = (0..7)
         .map(|i| {
             let (from, to, f) = if i < 3 {
                 (0.0, ridge, i)
             } else {
-                (60.0, ridge, 6 - i)
+                (side, ridge, 6 - i)
             };
             let up = f64::from(f) / 3.0;
             along
                 .windows(5)
                 .map(|w| {
-                    let part = (w[1] + w[2] + w[3]) / 39.0;
-                    let z = height * up * (part * std::f64::consts::PI).sin();
-                    KernelPoint::new((to - from) * up + from, 60.0 * part, 20.0 + z)
+                    let y = side * ((w[1] + w[2] + w[3]) / (3.0 * end));
+                    KernelPoint::new((to - from) * up + from, y, 20.0 + up * height(y))
                 })
                 .collect()
         })
@@ -455,15 +464,24 @@ fn ridged(topo: &mut Topology, ridge: f64, height: f64) -> SolidId {
     let surface = NurbsSurface::new(
         3,
         3,
-        [vec![0.0; 4], vec![ridge; 3], vec![60.0; 4]].concat(),
+        [vec![0.0; 4], knots.to_vec(), vec![side; 4]].concat(),
         along,
         rows,
-        vec![vec![1.0; 16]; 7],
+        vec![vec![1.0; count]; 7],
     );
     let surface = FaceSurface::Nurbs(surface.unwrap());
     topo.face_mut(top).unwrap().set_surface(surface);
     solid
 }
+
+/// The same with a ridge all along, highest in its middle.
+fn ridged(topo: &mut Topology, ridge: f64, height: f64) -> SolidId {
+    let along = cubic(&(0..=13).map(f64::from).collect::<Vec<_>>());
+    topped(topo, 60.0, ridge, [ridge; 3], along, |y| {
+        height * (y / 60.0 * std::f64::consts::PI).sin()
+    })
+}
+
 /// The triangles the kernel starts with run across such a ridge, and their
 /// middles are all on the slow side of it.
 #[test]
@@ -486,6 +504,167 @@ fn a_ridge_close_to_the_border_of_a_face_is_refused_at_every_size() {
     let solid = ridged(&mut topo, 5.0, 0.3);
     let part = RemusSolid::new(&topo, solid).unwrap();
     mesh_quadratic(&part, &MeshOptions::new(12.0)).unwrap();
+}
+
+/// The ridge is there for a small part of the border only, within pieces much
+/// shorter than the first triangles are along it.
+#[test]
+fn a_ridge_that_fades_out_along_its_length_is_refused_at_every_size() {
+    for (side, ridge, height, width, at) in [
+        (600.0, 5.0, 5.0, 4.0, 0.389),
+        (600.0, 5.0, 5.0, 4.0, 0.611),
+        (300.0, 298.0, 2.0, 1.5, 0.985),
+        (1000.0, 3.0, 3.0, 2.5, 0.389),
+        (500.0, 1.5, 1.5, 1.2, 0.389),
+    ] {
+        let middle = side * at;
+        let mut places: Vec<f64> = (-4..=4)
+            .map(|k| f64::from(k).mul_add(0.75 * width, middle))
+            .filter(|y| *y < side - 0.1)
+            .collect();
+        places.insert(0, 0.0);
+        places.push(side);
+        let mut topo = Topology::new();
+        let solid = topped(&mut topo, side, ridge, [ridge; 3], cubic(&places), |y| {
+            let off = (y - middle) / width;
+            if off.abs() < 2.99 {
+                height * (-0.5 * off * off).exp()
+            } else {
+                0.0
+            }
+        });
+        let part = RemusSolid::new(&topo, solid).unwrap();
+        for size in [side / 20.0, side / 8.0] {
+            match mesh_surface(&part, &MeshOptions::new(size)) {
+                Err(MeshError::SharpInside { at: p, .. }) => {
+                    assert!((p.0[0] - ridge).abs() < 1e-6, "{p:?}");
+                    assert!((p.0[1] - middle).abs() < 3.0 * width, "{p:?}");
+                }
+                other => panic!("{side} {ridge} {size}: {:?}", other.err()),
+            }
+        }
+    }
+}
+
+/// A block 30 high over the area under a cubic spline with these control
+/// points and knots, turned and moved.
+fn hill(
+    points: &[[f64; 2]],
+    knots: Vec<f64>,
+    offset: [f64; 3],
+    size: f64,
+) -> Result<(), MeshError> {
+    let points: Vec<_> = points.iter().map(|&p| (p, 1.0)).collect();
+    let end = points[points.len() - 1].0;
+    let curve = spline(3, knots, &points);
+    let mut topo = Topology::new();
+    let corners = [end, [0.0, 0.0], [60.0, 0.0], points[0].0];
+    let solid = pulled(&mut topo, curve, &corners, 30.0);
+    let turn = Mat4::rotation_z(0.7) * Mat4::rotation_x(1.1) * Mat4::rotation_z(-0.4);
+    let matrix = Mat4::translation(offset[0], offset[1], offset[2]) * turn;
+    transform_solid(&mut topo, solid, &matrix).unwrap();
+    let part = RemusSolid::new(&topo, solid).unwrap();
+    mesh_surface(&part, &MeshOptions::new(size)).map(drop)
+}
+
+/// Control points of a cubic with knots that are not repeated, one of them
+/// taken `times` over.
+fn repeated(points: &[[f64; 2]], which: usize, times: usize) -> (Vec<[f64; 2]>, Vec<f64>) {
+    let mut all = points[..which].to_vec();
+    all.extend(vec![points[which]; times]);
+    all.extend(&points[which + 1..]);
+    let pieces = u32::try_from(all.len() - 3).unwrap();
+    (all, cubic(&(0..=pieces).map(f64::from).collect::<Vec<_>>()))
+}
+
+const PLACES: [[f64; 3]; 3] = [[0.0; 3], [3e4, -2.1e4, 1.2e4], [1e5, -3e5, 2e5]];
+
+fn assert_turn(result: Result<(), MeshError>, degrees: f64) {
+    match result {
+        Err(MeshError::SharpInside { angle, .. }) => {
+            assert!(
+                (angle - degrees).abs() < 0.5,
+                "{angle} instead of {degrees}"
+            );
+        }
+        other => panic!("{other:?} instead of {degrees}"),
+    }
+}
+
+/// The derivative of the surface is zero there, and what is computed for it
+/// is rounding.
+#[test]
+fn repeated_control_points_on_a_smooth_stretch_are_no_sharp_edge() {
+    let points = [
+        [60.0, 20.0],
+        [50.0, 20.0],
+        [40.0, 20.0],
+        [30.0, 20.0],
+        [20.0, 22.0],
+        [10.0, 24.0],
+        [0.0, 25.0],
+    ];
+    for times in [2, 3, 4] {
+        for offset in PLACES {
+            let (points, knots) = repeated(&points, 2, times);
+            if let Err(error) = hill(&points, knots, offset, 12.0) {
+                panic!("{times} {offset:?}: {error}");
+            }
+        }
+    }
+}
+
+/// With four of them a whole piece is no longer than a point, and the surface
+/// goes on in another direction behind it.
+#[test]
+fn repeated_control_points_at_a_corner_are_a_sharp_edge() {
+    let hat = [
+        [60.0, 20.0],
+        [50.0, 22.0],
+        [40.0, 24.0],
+        [30.0, 26.0],
+        [20.0, 24.0],
+        [10.0, 22.0],
+        [0.0, 20.0],
+    ];
+    for times in [3, 4, 5] {
+        for offset in PLACES {
+            let (points, knots) = repeated(&hat, 3, times);
+            assert_turn(
+                hill(&points, knots, offset, 12.0),
+                2.0 * 0.2_f64.atan().to_degrees(),
+            );
+        }
+    }
+}
+
+/// Knots this close hold the surface like one that is repeated.
+#[test]
+fn knots_with_a_tiny_gap_are_one_knot() {
+    let along = cubic(&(0..=13).map(f64::from).collect::<Vec<_>>());
+    for gap in [1e-12, 1e-9, 1e-7, 1e-6] {
+        for knots in [[0.0, gap, gap], [0.0, 0.0, gap], [0.0, 0.5 * gap, gap]] {
+            let mesh = |ridge: f64, height: f64| {
+                let mut topo = Topology::new();
+                let knots = knots.map(|k| ridge + k);
+                let solid = topped(&mut topo, 60.0, ridge, knots, along.clone(), |y| {
+                    height * (y / 60.0 * std::f64::consts::PI).sin()
+                });
+                let part = RemusSolid::new(&topo, solid).unwrap();
+                mesh_surface(&part, &MeshOptions::new(12.0)).map(drop)
+            };
+            for (ridge, height) in [(1.0, 1.0), (30.0, 6.0)] {
+                match mesh(ridge, height) {
+                    Err(MeshError::SharpInside { at, .. }) => {
+                        assert!((at.0[0] - ridge).abs() < 1e-5, "{at:?}");
+                    }
+                    other => panic!("{knots:?} {ridge}: {other:?}"),
+                }
+                // The same knots in a flat surface.
+                mesh(ridge, 0.0).unwrap();
+            }
+        }
+    }
 }
 
 #[test]

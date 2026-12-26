@@ -16,12 +16,17 @@ pub trait Patch {
     fn domain(&self) -> [(f64, f64); 2];
 
     /// Parameters where one piece of the surface ends and the next starts, in
-    /// ascending order; repeated and outer ones do no harm.
+    /// ascending order; with the repeated and the outer ones.
     fn knots(&self) -> [&[f64]; 2];
 
     /// Highest powers of both parameters within a piece. A knot repeated this
     /// often lets the surface turn sharply there.
     fn degrees(&self) -> [usize; 2];
+
+    /// The control points and their weights, all above zero, by the first
+    /// parameter and then the second. They belong to all the knots, with the
+    /// repeated and the outer ones.
+    fn controls(&self) -> Vec<Vec<(Point3, f64)>>;
 
     /// The point at these parameters.
     fn at(&self, u: f64, v: f64) -> Point3;
@@ -578,6 +583,9 @@ mod tests {
         fn degrees(&self) -> [usize; 2] {
             [3, 3]
         }
+        fn controls(&self) -> Vec<Vec<(Point3, f64)>> {
+            Vec::new()
+        }
         fn at(&self, u: f64, v: f64) -> Point3 {
             self.partials(u, v).0
         }
@@ -624,6 +632,9 @@ mod tests {
         }
         fn degrees(&self) -> [usize; 2] {
             [3, 1]
+        }
+        fn controls(&self) -> Vec<Vec<(Point3, f64)>> {
+            Vec::new()
         }
         fn at(&self, u: f64, v: f64) -> Point3 {
             self.partials(u, v).0

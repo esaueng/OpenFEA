@@ -277,6 +277,15 @@ impl Patch for NurbsSurface {
         [self.degree_u(), self.degree_v()]
     }
 
+    fn controls(&self) -> Vec<Vec<(Point3, f64)>> {
+        let rows = self.control_points().iter().zip(self.weights());
+        rows.map(|(points, weights)| {
+            let row = points.iter().zip(weights);
+            row.map(|(p, w)| (point(*p), *w)).collect()
+        })
+        .collect()
+    }
+
     fn at(&self, u: f64, v: f64) -> Point3 {
         point(self.evaluate(u, v))
     }
