@@ -523,4 +523,14 @@ fn a_long_thin_part_is_meshed() {
         assert!(m.triangles.len() < most, "{}", m.triangles.len());
         assert!(m.report.min_shape > 0.2, "{:?}", m.report);
     }
+    // Some 3,000 elements in one straight line.
+    let thinner = make_box(&mut topo, 2.0, 2.0, 6000.0).unwrap();
+    let part = RemusSolid::new(&topo, thinner).unwrap();
+    for size in [2.0, 4.0, 6.0] {
+        let m = mesh_surface(&part, &MeshOptions::new(size)).unwrap();
+        let least = 48_000.0 / (0.866 * size * size);
+        let count = m.triangles.len() as f64;
+        assert!(count < 3.0 * least.max(12_000.0), "{size}: {count}");
+        assert!(m.report.min_shape > 0.2, "{size}: {:?}", m.report);
+    }
 }

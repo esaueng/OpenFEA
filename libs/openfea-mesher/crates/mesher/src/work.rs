@@ -750,7 +750,10 @@ impl<'a> Work<'a> {
         let old = self.quality(t1).min(self.quality(t2));
         let (n1, n2) = ([a, d, c], [d, b, c]);
         let new = self.quality_of(n1, tag).min(self.quality_of(n2, tag));
-        if new <= (old * (1.0 + 1e-3) + 1e-6) {
+        // The part added is for rounding alone. Beside an edge a thousand
+        // times as long as the elements the best of the first triangles have
+        // a quality of a millionth.
+        if new - old <= 1e-3 * old.abs() + 1e-12 {
             return false;
         }
         self.set_tri(t1, n1);
