@@ -9,7 +9,13 @@ publish = false
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+[features]
+# One more call, which meshes a part for the analysis. Not in the committed
+# cad.wasm and not used by the app: `node scripts/build-wasm.mjs --mesher FILE`.
+mesher = ["dep:openfea-mesher"]
+
 [dependencies]
+openfea-mesher = { workspace = true, optional = true }
 remus-io.workspace = true
 remus-math.workspace = true
 remus-operations.workspace = true

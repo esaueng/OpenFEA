@@ -167,6 +167,7 @@ dependencies = [
 name = "openfea-cad"
 version = "0.1.0"
 dependencies = [
+ "openfea-mesher",
  "remus-io",
  "remus-math",
  "remus-operations",
