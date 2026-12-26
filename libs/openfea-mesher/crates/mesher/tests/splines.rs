@@ -14,13 +14,16 @@ use openfea_tetra::math::{Point3, Vec3};
 use remus_io::step::read_step;
 use remus_math::mat::Mat4;
 use remus_math::nurbs::curve::NurbsCurve;
+use remus_math::nurbs::surface::NurbsSurface;
 use remus_math::vec::{Point3 as KernelPoint, Vec3 as KernelVec};
 use remus_operations::extrude::extrude_preserving_curves;
-use remus_operations::primitives::make_sphere;
+use remus_operations::primitives::{make_box, make_sphere};
 use remus_operations::transform::transform_solid;
 use remus_topology::Topology;
 use remus_topology::builder::make_planar_face_from_wire;
 use remus_topology::edge::{Edge, EdgeCurve};
+use remus_topology::explorer::solid_faces;
+use remus_topology::face::FaceSurface;
 use remus_topology::solid::SolidId;
 use remus_topology::vertex::Vertex;
 use remus_topology::wire::{OrientedEdge, Wire};
@@ -410,6 +413,79 @@ fn cushion(points: &[[f64; 2]; 13], split: bool, square: bool) -> String {
          ENDSEC;\nDATA;\n{}\nENDSEC;\nEND-ISO-10303-21;\n",
         lines.join("\n")
     )
+}
+
+/// A block 60 by 60 and 20 high whose top is one spline in two pieces. It
+/// rises by `height` within `ridge` from one border and falls slowly towards
+/// the opposite one. All four borders are straight.
+fn ridged(topo: &mut Topology, ridge: f64, height: f64) -> SolidId {
+    let solid = make_box(topo, 60.0, 60.0, 20.0).unwrap();
+    let is_top = |topo: &Topology, face| {
+        matches!(
+            topo.face(face).unwrap().surface(),
+            FaceSurface::Plane { normal, .. } if normal.z() > 0.5
+        )
+    };
+    let faces = solid_faces(topo, solid).unwrap();
+    let top = faces.into_iter().find(|&f| is_top(topo, f)).unwrap();
+    let along = [
+        vec![0.0; 3],
+        (0..=13).map(f64::from).collect(),
+        vec![13.0; 3],
+    ]
+    .concat();
+    let rows: Vec<Vec<KernelPoint>> = (0..7)
+        .map(|i| {
+            let (from, to, f) = if i < 3 {
+                (0.0, ridge, i)
+            } else {
+                (60.0, ridge, 6 - i)
+            };
+            let up = f64::from(f) / 3.0;
+            along
+                .windows(5)
+                .map(|w| {
+                    let part = (w[1] + w[2] + w[3]) / 39.0;
+                    let z = height * up * (part * std::f64::consts::PI).sin();
+                    KernelPoint::new((to - from) * up + from, 60.0 * part, 20.0 + z)
+                })
+                .collect()
+        })
+        .collect();
+    let surface = NurbsSurface::new(
+        3,
+        3,
+        [vec![0.0; 4], vec![ridge; 3], vec![60.0; 4]].concat(),
+        along,
+        rows,
+        vec![vec![1.0; 16]; 7],
+    );
+    let surface = FaceSurface::Nurbs(surface.unwrap());
+    topo.face_mut(top).unwrap().set_surface(surface);
+    solid
+}
+/// The triangles the kernel starts with run across such a ridge, and their
+/// middles are all on the slow side of it.
+#[test]
+fn a_ridge_close_to_the_border_of_a_face_is_refused_at_every_size() {
+    for (ridge, height) in [(0.4, 0.5), (1.0, 0.5), (1.0, 1.5), (2.0, 0.5), (3.0, 1.0)] {
+        let mut topo = Topology::new();
+        let solid = ridged(&mut topo, ridge, height);
+        let part = RemusSolid::new(&topo, solid).unwrap();
+        for size in [2.0, 4.0, 12.0, 60.0] {
+            match mesh_surface(&part, &MeshOptions::new(size)) {
+                Err(MeshError::SharpInside { at, .. }) => {
+                    assert!((at.0[0] - ridge).abs() < 1e-6, "{at:?}");
+                }
+                other => panic!("{ridge} {height} {size}: {:?}", other.err()),
+            }
+        }
+    }
+    // Lower than what counts as sharp.
+    let mut topo = Topology::new();
+    let solid = ridged(&mut topo, 5.0, 0.3);
+    let part = RemusSolid::new(&topo, solid).unwrap();
+    mesh_quadratic(&part, &MeshOptions::new(12.0)).unwrap();
 }
 
 #[test]

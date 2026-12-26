@@ -125,8 +125,9 @@ pub enum TetraError {
         /// The position.
         position: u32,
     },
-    /// Finding the surface in the mesh took far more steps than a usable
-    /// surface needs. Its triangles are too thin or too uneven.
+    /// Finding the surface in the mesh took more steps than are allowed. Its
+    /// triangles are most likely too thin or too uneven, though with more
+    /// steps some such surfaces could be filled.
     #[error("the surface could not be recovered within {steps} steps")]
     RecoveryTooLong {
         /// The steps allowed for a surface of this size.

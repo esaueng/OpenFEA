@@ -598,15 +598,26 @@ mod tests {
         }
     }
 
-    /// A wall 6 high along three turns of a spiral, in 48 pieces. The next
-    /// turn is closer than the next piece.
+    /// A wall 6 high along a spiral in pieces. The next turn is 1 away,
+    /// which is closer than the next piece.
     struct Spiral {
         knots: Vec<f64>,
+        /// Pieces in one turn.
+        per_turn: f64,
+    }
+
+    impl Spiral {
+        fn new(pieces: u32, per_turn: f64) -> Self {
+            Self {
+                knots: (0..=pieces).map(f64::from).collect(),
+                per_turn,
+            }
+        }
     }
 
     impl Patch for Spiral {
         fn domain(&self) -> [(f64, f64); 2] {
-            [(0.0, 48.0), (0.0, 1.0)]
+            [(0.0, self.knots[self.knots.len() - 1]), (0.0, 1.0)]
         }
         fn knots(&self) -> [&[f64]; 2] {
             [&self.knots, &[]]
@@ -618,8 +629,8 @@ mod tests {
             self.partials(u, v).0
         }
         fn partials(&self, u: f64, v: f64) -> (Point3, Vec3, Vec3) {
-            let turn = std::f64::consts::TAU / 16.0;
-            let (r, dr) = (u / 16.0 + 8.0, 1.0 / 16.0);
+            let turn = std::f64::consts::TAU / self.per_turn;
+            let (r, dr) = (u / self.per_turn + 8.0, 1.0 / self.per_turn);
             let (s, c) = (u * turn).sin_cos();
             (
                 Point3::new(r * c, r * s, 6.0 * v),
@@ -631,9 +642,7 @@ mod tests {
 
     #[test]
     fn a_point_on_a_surface_of_many_pieces_is_found_again() {
-        let patch = Spiral {
-            knots: (0..=48).map(f64::from).collect(),
-        };
+        let patch = Spiral::new(48, 16.0);
         let search = Search::new(&patch);
         for i in 0..2000 {
             let u = (f64::from(i) * 0.618_034).fract() * 48.0;
@@ -642,6 +651,22 @@ mod tests {
                 let foot = search.foot(&patch, p, near).unwrap();
                 assert!(distance(foot.point, p) < 1e-6, "{u} {near:?}: {foot:?}");
             }
+        }
+    }
+
+    /// The grid points closest to a point can all be on the next turn.
+    #[test]
+    fn a_closer_part_of_the_surface_is_found_between_its_grid_points() {
+        let patch = Spiral::new(17, 4.4);
+        let search = Search::new(&patch);
+        for i in 0..4000 {
+            let u = (f64::from(i) * 0.618_034).fract() * 15.0 + 1.0;
+            let v = (f64::from(i) * 0.414_214).fract();
+            let (p, su, sv) = patch.partials(u, v);
+            let off = su.cross(sv).normalize().unwrap() * if i % 2 == 0 { 0.4 } else { -0.4 };
+            let foot = search.foot(&patch, p + off, None).unwrap();
+            let away = distance(foot.point, p + off);
+            assert!(away < 0.4 + 1e-9, "{u} {v}: {away}");
         }
     }
 
