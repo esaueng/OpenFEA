@@ -478,6 +478,46 @@ pub fn stretched(mut s: TriangleSurface, by: P, to: P) -> TriangleSurface {
     s
 }
 
+/// The surface in one of many positions without a face along an axis.
+pub fn rotated(mut s: TriangleSurface, seed: u64) -> TriangleSurface {
+    let turns = [1, 2, 3].map(|k| 3.0 * noise(seed * 31 + k + 7));
+    for p in &mut s.positions {
+        let [x, y, z] = p.0;
+        let ([sa, sb, sc], [ca, cb, cc]) = (turns.map(f64::sin), turns.map(f64::cos));
+        let (x, y) = (x * ca - y * sa, x * sa + y * ca);
+        let (y, z) = (y * cb - z * sb, y * sb + z * cb);
+        let (x, z) = (x * cc - z * sc, x * sc + z * cc);
+        *p = Point3([x, y, z]);
+    }
+    s
+}
+
+/// A straight bar of radius 1 with `sides` sides, in `rings` layers.
+pub fn bar(sides: usize, rings: usize, step: f64) -> TriangleSurface {
+    let mut s = TriangleSurface::default();
+    for i in 0..=rings {
+        for j in 0..sides {
+            let t = TAU * j as f64 / sides as f64;
+            s.positions
+                .push(Point3([t.cos(), t.sin(), i as f64 * step]));
+        }
+    }
+    let at = |i: usize, j: usize| (i * sides + j % sides) as u32;
+    for i in 0..rings {
+        for j in 0..sides {
+            let (a, b, c, d) = (at(i, j), at(i, j + 1), at(i + 1, j + 1), at(i + 1, j));
+            s.triangles.extend([[a, b, c], [a, c, d]]);
+        }
+    }
+    for j in 1..sides - 1 {
+        s.triangles.push([at(0, 0), at(0, j + 1), at(0, j)]);
+        s.triangles
+            .push([at(rings, 0), at(rings, j), at(rings, j + 1)]);
+    }
+    s.tags = vec![0; s.triangles.len()];
+    s
+}
+
 /// Prism over a random star-shaped polygon with `n` corners. Caps are fans
 /// about corner chains found by ear clipping, so their triangles are long and
 /// thin; `layers` cuts the sides.

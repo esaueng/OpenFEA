@@ -1,5 +1,7 @@
 //! Recovery of the input triangles once their edges are in the mesh.
 
+use std::cell::Cell;
+
 use crate::error::TetraError;
 use crate::exact::{Hit, flat, largest, segment_triangle};
 use crate::flip::Worth;
@@ -19,6 +21,8 @@ struct Facet {
     /// input triangle itself would not do: helper points are rounded, so an
     /// edge can pass between it and the mesh edges at its rim.
     cover: Vec<[u32; 3]>,
+    /// Tests made against the cover that are not yet counted as work.
+    tests: Cell<u64>,
 }
 
 impl Facet {
@@ -38,6 +42,7 @@ impl Facet {
     /// The edge can start at a vertex of the facet: rounding leaves the cover
     /// not quite flat.
     fn hit(&self, m: &Mesh, p: u32, q: u32) -> Option<(usize, Hit)> {
+        self.tests.set(self.tests.get() + self.cover.len() as u64);
         self.cover.iter().enumerate().find_map(|(i, t)| {
             let hit = segment_triangle(m.p(p), m.p(q), t.map(|v| m.p(v)));
             (hit != Hit::None).then_some((i, hit))
@@ -79,6 +84,7 @@ impl Recovery<'_> {
                 rim,
                 inner: Vec::new(),
                 cover,
+                tests: Cell::new(0),
             };
             if !self.facet_by_flips(&facet, false)? {
                 missing.push(facet);
@@ -198,6 +204,7 @@ impl Recovery<'_> {
     fn facet_by_flips(&mut self, facet: &Facet, flips: bool) -> Result<bool, TetraError> {
         let mut trials = 0;
         loop {
+            self.spend(facet.tests.take() + 1)?;
             if self.mark_facet(facet) {
                 return Ok(true);
             }
@@ -234,6 +241,7 @@ impl Recovery<'_> {
                 if trials > TRIALS {
                     return Ok(false);
                 }
+                self.spend(facet.tests.take() + 1)?;
                 if self.neutral_flip(&tets, &count) {
                     break;
                 }

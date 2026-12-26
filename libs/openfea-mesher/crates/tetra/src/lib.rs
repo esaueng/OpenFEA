@@ -67,6 +67,7 @@ use math::Point3;
 pub use error::TetraError;
 pub use quality::{QualitySummary, summarize};
 pub use surface::TriangleSurface;
+pub use verify::FLATTEST;
 
 /// How to fill a surface.
 #[derive(Debug, Clone, PartialEq)]
@@ -160,25 +161,33 @@ pub fn tetrahedralize(
     }
     let mut report = TetraReport::default();
     let mut last = TetraError::EmptySurface;
+    let steps = recover::steps_for(surface.triangles.len());
+    let mut left = steps;
     for attempt in 0..4 {
         report.attempts = attempt + 1;
-        match bounded_mesh(surface, options, attempt as u64, &mut report) {
-            Ok(mut mesh) => {
+        let made = bounded_mesh(surface, options, attempt as u64, &mut left, &mut report).and_then(
+            |mut mesh| {
                 fill(&mut mesh, surface, &facts, options)?;
-                return finish(surface, &facts, &mesh, report);
+                finish(surface, &facts, &mesh, report.clone())
+            },
+        );
+        last = match made {
+            Ok(mesh) => return Ok(mesh),
+            Err(TetraError::RecoveryTooLong { .. }) => {
+                return Err(TetraError::RecoveryTooLong { steps });
             }
-            Err(e) => {
-                last = e;
-                // Another insertion order leads to other flips and points.
-                if !matches!(
-                    last,
-                    TetraError::EdgeNotRecovered { .. }
-                        | TetraError::TriangleNotRecovered { .. }
-                        | TetraError::HelperPointStuck { .. }
-                ) {
-                    break;
-                }
-            }
+            Err(e) => e,
+        };
+        // Another insertion order leads to other flips and points.
+        if !matches!(
+            last,
+            TetraError::EdgeNotRecovered { .. }
+                | TetraError::TriangleNotRecovered { .. }
+                | TetraError::HelperPointStuck { .. }
+                | TetraError::PositionNotInserted { .. }
+                | TetraError::Verification { .. }
+        ) {
+            break;
         }
     }
     Err(last)
@@ -190,26 +199,30 @@ fn bounded_mesh(
     surface: &TriangleSurface,
     options: &TetraOptions,
     seed: u64,
+    left: &mut u64,
     report: &mut TetraReport,
 ) -> Result<mesh::Mesh, TetraError> {
     let mut rng = geom::Rng::new(seed);
     let (mut m, outer) = insert::delaunay(&surface.positions, &mut rng).map_err(|v| {
         let p = surface.positions[v as usize];
-        let twin = (0..surface.positions.len())
-            .find(|&i| i != v as usize && surface.positions[i] == p)
-            .unwrap_or(v as usize) as u32;
-        TetraError::DuplicatePosition {
-            first: v.min(twin),
-            second: v.max(twin),
-        }
+        (0..surface.positions.len() as u32)
+            .find(|&i| i != v && surface.positions[i as usize] == p)
+            .map_or(TetraError::PositionNotInserted { position: v }, |twin| {
+                TetraError::DuplicatePosition {
+                    first: v.min(twin),
+                    second: v.max(twin),
+                }
+            })
     })?;
     let mut recovery = recover::Recovery::new(
         &mut m,
         &surface.triangles,
         seed,
         options.max_recovery_points,
+        *left,
     );
     let done = recovery.run().map_err(|e| confirm(e, surface));
+    *left = recovery.left;
     let (parts, helpers, stats) = (recovery.parts, recovery.helpers, recovery.stats);
     report.missing_edges = stats.missing_edges;
     report.missing_triangles = stats.missing_triangles;

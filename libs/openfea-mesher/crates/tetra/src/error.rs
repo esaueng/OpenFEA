@@ -118,6 +118,20 @@ pub enum TetraError {
         /// The triangle.
         triangle: u32,
     },
+    /// A position could not be put into the mesh of the others, though none
+    /// of them has the same place.
+    #[error("position {position} could not be put into the mesh")]
+    PositionNotInserted {
+        /// The position.
+        position: u32,
+    },
+    /// Finding the surface in the mesh took far more steps than a usable
+    /// surface needs. Its triangles are too thin or too uneven.
+    #[error("the surface could not be recovered within {steps} steps")]
+    RecoveryTooLong {
+        /// The steps allowed for a surface of this size.
+        steps: u64,
+    },
     /// The work limits of the options were reached.
     #[error("more than {limit} {what} needed")]
     WorkLimit {
@@ -126,8 +140,8 @@ pub enum TetraError {
         /// The limit.
         limit: usize,
     },
-    /// The finished mesh failed its own check. This is a defect of the
-    /// mesher, never of the input.
+    /// The finished mesh failed its own check, after every attempt. This is a
+    /// defect of the mesher, never of the input.
     #[error("the finished mesh failed the check: {check}")]
     Verification {
         /// The check.

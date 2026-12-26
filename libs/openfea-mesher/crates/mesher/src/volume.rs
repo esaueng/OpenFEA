@@ -3,7 +3,7 @@
 use openfea_tetra::math::HashSet;
 use openfea_tetra::math::orient3d;
 use openfea_tetra::math::{Point3, Vec3};
-use openfea_tetra::{TetraOptions, TetraReport, TriangleSurface, tetrahedralize};
+use openfea_tetra::{FLATTEST, TetraOptions, TetraReport, TriangleSurface, tetrahedralize};
 
 use crate::attempt::Coarsening;
 use crate::carrier::distance;
@@ -125,7 +125,9 @@ impl SolidMesh<'_> {
                 return Err(VolumeDefect::Orientation { tet: i as u32 });
             }
             let [a, b, c, d] = self.corners(i);
-            if orient3d(a, b, c, d) <= 0.0 {
+            // Turned round, neither would refuse what is not a number.
+            let positive = orient3d(a, b, c, d) > 0.0 && sicn(self.corners(i)) >= FLATTEST;
+            if !positive {
                 return Err(VolumeDefect::Orientation { tet: i as u32 });
             }
             volume += (b - a).cross(c - a).dot(d - a) / 6.0;
@@ -175,7 +177,8 @@ impl SolidMesh<'_> {
             return Err(VolumeDefect::MovedBoundary);
         }
         let enclosed = self.surface.report.flat_volume;
-        if (volume - enclosed).abs() > 1e-9 * enclosed.abs() {
+        let equal = (volume - enclosed).abs() <= 1e-9 * enclosed.abs();
+        if !equal {
             return Err(VolumeDefect::Volume {
                 filled: volume,
                 enclosed,

@@ -50,7 +50,8 @@ pub struct Cavity {
 pub fn locate(mesh: &Mesh, p: Point3, from: u32, rng: &mut Rng) -> Result<u32, Reject> {
     let mut t = from;
     let mut came = NONE;
-    let limit = 1000 + 8 * (mesh.len() as f64).sqrt() as usize;
+    // Across a long bar the way leads through a good part of all tets.
+    let limit = 1000 + mesh.len();
     for _ in 0..limit {
         let start = rng.below(4);
         let mut next = NONE;

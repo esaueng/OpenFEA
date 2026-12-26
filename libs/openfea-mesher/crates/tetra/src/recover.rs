@@ -79,6 +79,8 @@ pub struct Recovery<'a> {
     pub stats: RecoveryStats,
     rng: Rng,
     limit: usize,
+    /// Steps that may still be made.
+    pub left: u64,
     cavity: Cavity,
     pub polygon: Polygon,
     new: Vec<[u32; 4]>,
@@ -92,8 +94,23 @@ pub const TRIALS: usize = 60;
 /// surface needs; rounding is in charge by then.
 pub const CUTS: usize = 200;
 
+/// Steps allowed for the recovery of a surface. One step is about one test of
+/// an edge against a triangle; the count depends on nothing but the input.
+pub const fn steps_for(triangles: usize) -> u64 {
+    20_000_000 + 5_000 * triangles as u64
+}
+
+/// Steps charged for one flip tried, whose tests are not counted.
+const FLIP_STEPS: u64 = 40;
+
 impl<'a> Recovery<'a> {
-    pub fn new(mesh: &'a mut Mesh, triangles: &'a [[u32; 3]], seed: u64, limit: usize) -> Self {
+    pub fn new(
+        mesh: &'a mut Mesh,
+        triangles: &'a [[u32; 3]],
+        seed: u64,
+        limit: usize,
+        left: u64,
+    ) -> Self {
         let mut sides = HashMap::default();
         for (i, v) in triangles.iter().enumerate() {
             for k in 0..3 {
@@ -112,9 +129,21 @@ impl<'a> Recovery<'a> {
             stats: RecoveryStats::default(),
             rng: Rng::new(seed),
             limit,
+            left,
             cavity: Cavity::default(),
             polygon: Polygon::default(),
             new: Vec::new(),
+        }
+    }
+
+    /// Count steps of work. Fails once too many are made.
+    pub fn spend(&mut self, steps: u64) -> Result<(), TetraError> {
+        let enough = steps <= self.left;
+        self.left = self.left.saturating_sub(steps);
+        if enough {
+            Ok(())
+        } else {
+            Err(TetraError::RecoveryTooLong { steps: 0 })
         }
     }
 
@@ -289,6 +318,7 @@ impl<'a> Recovery<'a> {
             if crossings.is_empty() {
                 return Ok(false);
             }
+            self.spend(FLIP_STEPS * crossings.len() as u64)?;
             let mut moved = false;
             for i in 0..crossings.len() {
                 // From both ends inwards: a flip at an end always helps.
@@ -322,6 +352,7 @@ impl<'a> Recovery<'a> {
                 if trials > limit {
                     return Ok(false);
                 }
+                self.spend(FLIP_STEPS)?;
                 if self.neutral_flip(&tets, &|m, r, p, q| crossed_by(m, a, b, r, p, q)) {
                     break;
                 }
@@ -353,6 +384,7 @@ impl<'a> Recovery<'a> {
             if !done.insert(t) {
                 continue;
             }
+            self.spend(4)?;
             for f in 0..4 {
                 let face = self.mesh.face(t, f);
                 if face.contains(&a) || face.contains(&b) {

@@ -77,7 +77,7 @@ fn a_twisted_prism_through_the_stages() {
         let (mut m, outer) = insert::delaunay(&surface.positions, &mut Rng::new(1)).unwrap();
         sound(&m);
 
-        let mut r = Recovery::new(&mut m, &surface.triangles, 1, 1000);
+        let mut r = Recovery::new(&mut m, &surface.triangles, 1, 1000, u64::MAX);
         r.run().unwrap();
         let (parts, helpers) = (r.parts, r.helpers);
         sound(&m);

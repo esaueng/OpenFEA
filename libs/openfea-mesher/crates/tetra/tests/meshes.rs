@@ -195,6 +195,46 @@ fn work_limits_are_errors() {
 }
 
 #[test]
+fn flat_tets_are_never_returned() {
+    // Tets of four corners of one tilted cap, whose volume is rounding.
+    for seed in [19, 34, 121, 175] {
+        let s = support::rotated(support::star_prism(12, 0.5, 0.2, 1, seed), seed);
+        match tetrahedralize(&s, &TetraOptions::default()) {
+            Err(TetraError::Verification { check }) => {
+                assert_eq!(check, "no flat tetrahedron", "{seed}");
+            }
+            other => panic!("{seed}: {:?}", other.map(|m| m.report)),
+        }
+    }
+    // Here another attempt makes a mesh without them.
+    let (_, s) = support::hard(5359);
+    let m = mesh(&s, &TetraOptions::default());
+    assert_eq!(m.report.attempts, 2);
+    assert!(m.report.quality.min > 0.05, "{:?}", m.report.quality);
+}
+
+#[test]
+fn a_surface_that_cannot_be_recovered_is_given_up() {
+    // The number of steps is the same everywhere, so this needs no clock.
+    let s = support::rotated(support::star_prism(12, 0.5, 0.2, 1, 223), 223);
+    match tetrahedralize(&s, &TetraOptions::default()) {
+        Err(TetraError::RecoveryTooLong { steps }) => {
+            assert_eq!(steps, 20_000_000 + 5_000 * 44);
+        }
+        other => panic!("{:?}", other.map(|m| m.report)),
+    }
+}
+
+#[test]
+fn a_long_bar_is_meshed() {
+    for (sides, rings, step) in [(12, 700, 0.5), (4, 2000, 1.4)] {
+        let s = support::bar(sides, rings, step);
+        let m = mesh(&s, &TetraOptions::default());
+        assert!(m.report.quality.min > 0.3, "{:?}", m.report.quality);
+    }
+}
+
+#[test]
 fn wrong_options_are_errors() {
     let (s, _) = shape("tetra");
     for h in [0.0, -1.0, f64::NAN, f64::INFINITY] {

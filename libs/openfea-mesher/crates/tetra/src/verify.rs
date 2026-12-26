@@ -10,11 +10,16 @@ use crate::error::TetraError;
 use crate::geom::{sub, volume6, xyz};
 use crate::math::{Point3, orient3d};
 use crate::mesh::{FACE, triple};
+use crate::quality::sicn;
 use crate::surface::{SurfaceFacts, TriangleSurface};
 
 const fn fail(check: &'static str) -> TetraError {
     TetraError::Verification { check }
 }
+
+/// Smallest SICN of a tet that is used. The positive volume of a flatter one
+/// is a matter of rounding, and a stiffness divided by it means nothing.
+pub const FLATTEST: f64 = 1e-6;
 
 /// Verify `tets` over `positions` against the input. Returns the volume of
 /// the tets.
@@ -69,6 +74,10 @@ pub fn verify(
         let o = orient3d(a, b, c, d);
         if o.is_nan() || o <= 0.0 {
             return Err(fail("positive orientation"));
+        }
+        let q = sicn(xyz(a), xyz(b), xyz(c), xyz(d));
+        if q.is_nan() || q < FLATTEST {
+            return Err(fail("no flat tetrahedron"));
         }
     }
     // Faces: inner ones twice in opposite turns, outer ones the input.
@@ -236,6 +245,18 @@ mod tests {
             broken(|_, _, nodes, _| nodes[6] = Point3::new(0.6, 0.3, 0.3)),
             "positive orientation"
         );
+    }
+
+    #[test]
+    fn a_tet_with_a_volume_of_rounding_fails() {
+        // Above the plane of a boundary triangle by little, but exactly.
+        let above = |h: f64| {
+            broken(|_, _, nodes, _| {
+                nodes[6] = Point3::new(0.5 - h, 0.25 - h, 0.25 - h);
+            })
+        };
+        assert_eq!(above(1e-15), "no flat tetrahedron");
+        assert_eq!(above(1e-8), "no flat tetrahedron");
     }
 
     #[test]
