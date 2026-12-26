@@ -356,6 +356,7 @@ END-ISO"
             .mesh;
         mesh.tags = vec![2, 0, 1];
         mesh.straightened = vec![openfea_mesher::quadratic::Straightened {
+            node: 0,
             faces: [1, 2],
             at: mesh.positions[0],
             by: 0.5,
@@ -388,6 +389,36 @@ END-ISO"
             ] {
                 assert!(made.validate().is_err(), "{made:?}");
             }
+        }
+    }
+
+    /// Every argument has a place of its own in the call.
+    #[test]
+    fn the_call_takes_its_arguments_in_the_order_it_says() {
+        let bytes = fixture("box-with-bore");
+        let call = |size: f64, min_size: f64, circle: f64, max_nodes: usize| unsafe {
+            let input = crate::ffi::cad_alloc(bytes.len());
+            input.copy_from_nonoverlapping(bytes.as_ptr(), bytes.len());
+            let block = cad_mesh_step(input, bytes.len(), size, min_size, circle, max_nodes);
+            let [at, length] = *Box::from_raw(block);
+            let answer = std::slice::from_raw_parts_mut(at as *mut u8, length);
+            Box::from_raw(answer).to_vec()
+        };
+        let options = MeshOptions {
+            min_size: 2.0,
+            elements_per_circle: 9.0,
+            max_nodes: Some(2_500),
+            ..MeshOptions::new(7.0)
+        };
+        let made = encode(&mesh_step(&bytes, &options));
+        assert!(made == call(7.0, 2.0, 9.0, 2_500));
+        for other in [
+            call(8.0, 2.0, 9.0, 2_500),
+            call(7.0, 1.0, 9.0, 2_500),
+            call(7.0, 2.0, 24.0, 2_500),
+            call(7.0, 2.0, 9.0, 600),
+        ] {
+            assert!(made != other);
         }
     }
 
@@ -435,6 +466,7 @@ END-ISO"
         words(tags, mesh.tags.clone());
 
         mesh.straightened = vec![openfea_mesher::quadratic::Straightened {
+            node: 0,
             faces: [5, 6],
             at: mesh.positions[0],
             by: 0.5,

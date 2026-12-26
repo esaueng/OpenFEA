@@ -236,6 +236,17 @@ impl Surface for RemusFace<'_> {
         Some(self.outward(foot))
     }
 
+    fn patch(&self) -> Option<&dyn Patch> {
+        match self.surface {
+            FaceSurface::Nurbs(nurbs) => Some(nurbs),
+            FaceSurface::Plane { .. }
+            | FaceSurface::Cylinder(_)
+            | FaceSurface::Cone(_)
+            | FaceSurface::Sphere(_)
+            | FaceSurface::Torus(_) => None,
+        }
+    }
+
     fn curvature(&self, (u, v): (f64, f64)) -> f64 {
         match self.surface {
             FaceSurface::Plane { .. } => 0.0,
@@ -260,6 +271,10 @@ impl Patch for NurbsSurface {
 
     fn knots(&self) -> [&[f64]; 2] {
         [self.knots_u(), self.knots_v()]
+    }
+
+    fn degrees(&self) -> [usize; 2] {
+        [self.degree_u(), self.degree_v()]
     }
 
     fn at(&self, u: f64, v: f64) -> Point3 {
@@ -333,6 +348,17 @@ impl Curve for RemusEdge<'_> {
 
     fn ends(&self) -> [Point3; 2] {
         [point(self.start), point(self.end)]
+    }
+
+    fn knots(&self) -> &[f64] {
+        match self.curve {
+            EdgeCurve::NurbsCurve(c) => c.knots(),
+            EdgeCurve::Line
+            | EdgeCurve::Circle(_)
+            | EdgeCurve::Ellipse(_)
+            | EdgeCurve::Hyperbola(_)
+            | EdgeCurve::Parabola(_) => &[],
+        }
     }
 
     fn pieces(&self) -> usize {

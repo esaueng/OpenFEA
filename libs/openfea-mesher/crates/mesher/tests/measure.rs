@@ -4,6 +4,7 @@
 
 use openfea_mesher::MeshError;
 use openfea_mesher::measure::volume;
+use openfea_mesher::prepare::Prepared;
 use openfea_mesher::remus::RemusSolid;
 use openfea_mesher::seed::seed_solid;
 use openfea_tetra::math::Point3;
@@ -31,7 +32,7 @@ fn known_volumes_come_out_at_every_size() {
     for (solid, exact, within) in solids {
         let part = RemusSolid::new(&topo, solid).unwrap();
         for size in [1.0, 5.0, 40.0] {
-            let found = volume(&seed_solid(&part, size).unwrap()).unwrap();
+            let found = volume(&seed_solid(&Prepared::new(&part).unwrap(), size).unwrap()).unwrap();
             assert!(
                 (found / exact - 1.0).abs() < within,
                 "{size}: {found} {exact}"
@@ -46,7 +47,7 @@ fn a_volume_that_does_not_settle_is_refused() {
     let ball = make_sphere(&mut topo, 3.0, 32).unwrap();
     let part = RemusSolid::new(&topo, ball).unwrap();
     // An octahedron, far too coarse for a ball.
-    let mut seed = seed_solid(&part, 5.0).unwrap();
+    let mut seed = seed_solid(&Prepared::new(&part).unwrap(), 5.0).unwrap();
     seed.positions = [[3.0, 0.0, 0.0], [0.0, 3.0, 0.0], [0.0, 0.0, 3.0]]
         .iter()
         .flat_map(|p| [Point3(*p), Point3(p.map(|c: f64| -c))])
@@ -68,7 +69,7 @@ fn a_volume_that_does_not_settle_is_refused() {
         Err(MeshError::UnsureVolume { coarse, fine }) if coarse < fine
     ));
     // Turned inside out it is refused as well, however fine it is.
-    let mut seed = seed_solid(&part, 5.0).unwrap();
+    let mut seed = seed_solid(&Prepared::new(&part).unwrap(), 5.0).unwrap();
     for t in &mut seed.triangles {
         t.swap(1, 2);
     }

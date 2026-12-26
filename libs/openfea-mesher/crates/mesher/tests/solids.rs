@@ -718,6 +718,11 @@ fn elements_that_would_fold_are_refined_and_the_rest_is_listed() {
     let part = part_of(&topo, solid);
     let coarse = mesh_solid(&part, &options).unwrap();
     let plain = coarse.to_quadratic().unwrap();
+    // Without room for smaller elements that is what comes back.
+    options.max_nodes = Some(coarse.ten_node_count());
+    let (_, same) = mesh_quadratic(&part, &options).unwrap();
+    assert_eq!(same.straightened.len(), plain.straightened.len());
+    options.max_nodes = None;
     let (_, finer) = mesh_quadratic(&part, &options).unwrap();
     assert!(plain.straightened.len() > 8, "{:?}", plain.straightened);
     assert!(finer.straightened.len() * 3 < plain.straightened.len());
@@ -736,4 +741,34 @@ fn elements_that_would_fold_are_refined_and_the_rest_is_listed() {
         // The sagitta of an arc of radius 5 over a chord that is no longer.
         assert!(s.by <= 5.0 - (25.0 - 0.25 * s.length * s.length).sqrt() + 1e-9);
     }
+}
+
+/// With elements this large around a bore its edges turn by up to 90 degrees.
+/// Straight, they are too far off it.
+#[test]
+fn a_mesh_that_would_lose_the_shape_is_refined_or_refused() {
+    let mut topo = Topology::new();
+    let block = make_box(&mut topo, 40.0, 30.0, 20.0).unwrap();
+    let bore = make_cylinder(&mut topo, 5.0, 60.0).unwrap();
+    transform_solid(&mut topo, bore, &Mat4::translation(20.0, 5.3, -5.0)).unwrap();
+    let solid = boolean(&mut topo, BooleanOp::Cut, block, bore).unwrap();
+    let mut options = MeshOptions::new(100.0);
+    options.min_size = 80.0;
+    options.elements_per_circle = 3.0;
+    options.thickness_factor = 0.0;
+    options.strip_factor = 0.0;
+    let part = part_of(&topo, solid);
+    let coarse = mesh_solid(&part, &options).unwrap();
+    let is_lost = |e: Option<MeshError>| {
+        matches!(
+            e,
+            Some(MeshError::BadVolume(VolumeDefect::TooStraight { .. }))
+        )
+    };
+    assert!(is_lost(coarse.to_quadratic().err()));
+    let (_, finer) = mesh_quadratic(&part, &options).unwrap();
+    let dents = finer.straightened.iter().map(|s| s.by / s.length);
+    assert!(dents.fold(0.0, f64::max) <= 0.15);
+    options.max_nodes = Some(coarse.ten_node_count());
+    assert!(is_lost(mesh_quadratic(&part, &options).err()));
 }

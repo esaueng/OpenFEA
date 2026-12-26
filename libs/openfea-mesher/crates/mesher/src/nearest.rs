@@ -1,8 +1,9 @@
 //! The closest point of a surface that has no formula for it.
 //!
-//! The search starts from a grid of points, or from the parameters of a
-//! neighbour, and goes down the distance by Levenberg-Marquardt steps. It
-//! needs only points and derivatives, so it serves the splines of any kernel.
+//! The search starts from the parameters of a neighbour, or from the points of
+//! a grid that are closer than those around them, and goes down the distance
+//! by Levenberg-Marquardt steps. It needs only points and derivatives, so it
+//! serves the splines of any kernel.
 
 use openfea_tetra::math::{Point3, Vec3};
 
@@ -18,6 +19,10 @@ pub trait Patch {
     /// ascending order; repeated and outer ones do no harm.
     fn knots(&self) -> [&[f64]; 2];
 
+    /// Highest powers of both parameters within a piece. A knot repeated this
+    /// often lets the surface turn sharply there.
+    fn degrees(&self) -> [usize; 2];
+
     /// The point at these parameters.
     fn at(&self, u: f64, v: f64) -> Point3;
 
@@ -28,7 +33,7 @@ pub trait Patch {
 /// Start points for the search on one patch.
 #[derive(Debug)]
 pub struct Search {
-    grid: Vec<GridPoint>,
+    grid: Grid,
     /// Typical length of `dS/du x dS/dv`.
     stretch: f64,
     /// Whether the two ends of each parameter are the same line.
@@ -39,12 +44,11 @@ impl Search {
     /// Prepare the search on `patch`.
     #[must_use]
     pub fn new(patch: &impl Patch) -> Self {
-        let (grid, stretch) = start_grid(patch);
-        let closed = is_closed(patch, &grid);
+        let (grid, stretch) = Grid::new(patch);
         Self {
             grid,
             stretch,
-            closed,
+            closed: is_closed(patch),
         }
     }
 
@@ -152,78 +156,284 @@ impl Search {
                 return best;
             }
         }
-        keep_better(&mut best, search(patch, &self.grid, point));
+        keep_better(&mut best, self.grid.search(patch, point));
         best
     }
 }
 
-/// Parameters and the surface point there.
-type GridPoint = ((f64, f64), Point3);
+/// Most points of a grid.
+const GRID_MOST: usize = 60_000;
+/// Most points a search starts from.
+const STARTS: usize = 16;
 
-/// Most start points per direction.
-const GRID_MAX: usize = 48;
+/// Points of a patch spread over its pieces, row after row of `v`.
+#[derive(Debug)]
+struct Grid {
+    us: Vec<f64>,
+    vs: Vec<f64>,
+    points: Vec<Point3>,
+    /// Distance of each point to the furthest one next to it.
+    spread: Vec<f64>,
+    /// Neighbouring points together, to pass over many at once.
+    blocks: Vec<Block>,
+}
 
-/// Points of a patch spread over its pieces, and the mean length of its
-/// unnormalized normal.
-fn start_grid(patch: &impl Patch) -> (Vec<GridPoint>, f64) {
-    let marks = |knots: &[f64], (lo, hi): (f64, f64)| {
-        let mut spans: Vec<f64> = knots
-            .iter()
-            .copied()
-            .filter(|k| *k >= lo && *k <= hi)
-            .collect();
-        spans.dedup();
-        let count = spans.len().saturating_sub(1).max(1);
-        let per = (GRID_MAX / count).clamp(1, 4);
-        let per = if count == 1 { 8 } else { per };
-        let stride = count.div_ceil(GRID_MAX);
-        let mut out = Vec::new();
-        for i in (0..count).step_by(stride) {
-            let a = spans.get(i).copied().unwrap_or(lo);
-            let b = spans.get((i + stride).min(count)).copied().unwrap_or(hi);
-            for k in 0..per {
-                out.push((b - a) * k as f64 / per as f64 + a);
+/// Points along both sides of a block.
+const BLOCK: usize = 8;
+
+/// Some of the grid points and a ball around them.
+#[derive(Debug)]
+struct Block {
+    members: Vec<usize>,
+    centre: Point3,
+    radius: f64,
+    /// Largest spread of a member.
+    spread: f64,
+}
+
+impl Block {
+    /// No member is closer to `point` than this.
+    fn least(&self, point: Point3) -> f64 {
+        // The slack is for rounding.
+        distance(self.centre, point) * (1.0 - 1e-12) - self.radius * (1.0 + 1e-12)
+    }
+}
+
+impl Grid {
+    /// The grid, and the mean length of the unnormalized normal.
+    fn new(patch: &impl Patch) -> (Self, f64) {
+        let ([us, vs], [du, dv]) = (patch.knots(), patch.domain());
+        let (us, vs) = (pieces(us, du), pieces(vs, dv));
+        // Four points in every piece, or eight if there is only one, unless
+        // there are too many pieces.
+        let mut per = [&us, &vs].map(|x| if x.len() == 2 { 8 } else { 4 });
+        let count = |per: [usize; 2]| ((us.len() - 1) * per[0] + 1) * ((vs.len() - 1) * per[1] + 1);
+        while count(per) > GRID_MOST && per != [1, 1] {
+            let larger = usize::from(per[1] > per[0]);
+            per[larger] /= 2;
+        }
+        let (us, vs) = (spread_over(&us, per[0]), spread_over(&vs, per[1]));
+        let mut points = Vec::with_capacity(us.len() * vs.len());
+        let (mut sum, mut seen) = (0.0, 0.0);
+        for (i, &u) in us.iter().enumerate() {
+            for (j, &v) in vs.iter().enumerate() {
+                if i % per[0] == 0 && j % per[1] == 0 {
+                    let (p, su, sv) = patch.partials(u, v);
+                    let stretch = su.cross(sv).length();
+                    sum += if stretch.is_finite() { stretch } else { 0.0 };
+                    seen += 1.0;
+                    points.push(p);
+                } else {
+                    points.push(patch.at(u, v));
+                }
             }
         }
-        out.push(hi);
-        out
-    };
-    let ([us, vs], [du, dv]) = (patch.knots(), patch.domain());
-    let (us, vs) = (marks(us, du), marks(vs, dv));
-    let mut grid = Vec::with_capacity(us.len() * vs.len());
-    let mut sum = 0.0;
-    for &u in &us {
-        for &v in &vs {
-            let (p, su, sv) = patch.partials(u, v);
-            if p.0.iter().all(|c| c.is_finite()) {
-                grid.push(((u, v), p));
-                let stretch = su.cross(sv).length();
-                sum += if stretch.is_finite() { stretch } else { 0.0 };
+        let mut grid = Self {
+            us,
+            vs,
+            points,
+            spread: Vec::new(),
+            blocks: Vec::new(),
+        };
+        grid.spread = (0..grid.points.len())
+            .map(|i| {
+                grid.around(i)
+                    .map(|j| distance(grid.points[i], grid.points[j]))
+                    .fold(0.0, f64::max)
+            })
+            .collect();
+        grid.blocks = grid.in_blocks();
+        (grid, sum / seen)
+    }
+
+    fn in_blocks(&self) -> Vec<Block> {
+        let row = self.vs.len();
+        let mut out = Vec::new();
+        for u in (0..self.us.len()).step_by(BLOCK) {
+            for v in (0..row).step_by(BLOCK) {
+                let us = u..(u + BLOCK).min(self.us.len());
+                let members: Vec<usize> = us
+                    .flat_map(|a| (v..(v + BLOCK).min(row)).map(move |b| a * row + b))
+                    .filter(|&i| self.points[i].0.iter().all(|c| c.is_finite()))
+                    .collect();
+                let Some(&first) = members.first() else {
+                    continue;
+                };
+                let (mut low, mut high) = (self.points[first], self.points[first]);
+                for &i in &members {
+                    for k in 0..3 {
+                        low.0[k] = low.0[k].min(self.points[i].0[k]);
+                        high.0[k] = high.0[k].max(self.points[i].0[k]);
+                    }
+                }
+                let centre = low + (high - low) * 0.5;
+                let largest =
+                    |of: &dyn Fn(usize) -> f64| members.iter().map(|&i| of(i)).fold(0.0, f64::max);
+                out.push(Block {
+                    centre,
+                    radius: largest(&|i| distance(self.points[i], centre)),
+                    spread: largest(&|i| self.spread[i]),
+                    members,
+                });
             }
+        }
+        out
+    }
+
+    /// The parameters of a point.
+    fn uv(&self, i: usize) -> (f64, f64) {
+        let row = self.vs.len();
+        (self.us[i / row], self.vs[i % row])
+    }
+
+    /// The up to eight points next to one.
+    fn around(&self, i: usize) -> impl Iterator<Item = usize> + '_ {
+        let row = self.vs.len();
+        let (u, v) = (i / row, i % row);
+        let us = u.saturating_sub(1)..=(u + 1).min(self.us.len() - 1);
+        us.flat_map(move |a| {
+            let vs = v.saturating_sub(1)..=(v + 1).min(row - 1);
+            vs.map(move |b| a * row + b)
+        })
+        .filter(move |&j| j != i)
+    }
+
+    /// Search from the closest grid points, and from every other one that no
+    /// neighbour beats, as long as the surface around it can be closer than
+    /// what was found.
+    fn search(&self, patch: &impl Patch, point: Point3) -> Option<Descent> {
+        let mut best = None;
+        let near = self.closest(patch, point);
+        for i in near.into_iter().flatten() {
+            keep_better(&mut best, Some(descend(patch, point, self.uv(i))));
+        }
+        let found = best.as_ref()?.distance;
+        // A point on the surface has no closer one.
+        if found <= 1e-12 * point.0.iter().fold(1.0, |m: f64, c| m.max(c.abs())) {
+            return best;
+        }
+        let mut starts: Vec<(f64, usize)> = Vec::new();
+        let close = |b: &&Block| b.least(point) - b.spread < found;
+        for &i in self.blocks.iter().filter(close).flat_map(|b| &b.members) {
+            let d = distance(self.points[i], point);
+            if d - self.spread[i] < found
+                && !near.contains(&Some(i))
+                && self.around(i).all(|j| {
+                    let other = distance(self.points[j], point);
+                    d < other || (d <= other && i < j) || other.is_nan()
+                })
+            {
+                starts.push((d, i));
+            }
+        }
+        starts.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        for (d, i) in starts.into_iter().take(STARTS) {
+            if best
+                .as_ref()
+                .is_none_or(|b| d - self.spread[i] < b.distance)
+            {
+                keep_better(&mut best, Some(descend(patch, point, self.uv(i))));
+            }
+        }
+        best
+    }
+
+    /// The three closest grid points. A pole counts as one of them: from
+    /// there the search can only go down one meridian.
+    fn closest(&self, patch: &impl Patch, point: Point3) -> [Option<usize>; 3] {
+        let mut near = [(f64::INFINITY, 0_usize); 3];
+        // With the closest block first, most others can be passed over.
+        let mut order: Vec<(f64, usize)> = self
+            .blocks
+            .iter()
+            .enumerate()
+            .map(|(k, b)| (b.least(point), k))
+            .collect();
+        let least = order.iter().copied().min_by(|a, b| a.0.total_cmp(&b.0));
+        if let Some((_, k)) = least {
+            order.swap(0, k);
+        }
+        for (least, k) in order {
+            if least > 0.0 && least * least > near[2].0 {
+                continue;
+            }
+            for &i in &self.blocks[k].members {
+                let d = (self.points[i] - point).length_squared();
+                if d < near[2].0 {
+                    let known =
+                        |&(e, j): &(f64, usize)| e.is_finite() && self.collapsed(patch, i, j);
+                    if near.iter().any(known) {
+                        continue;
+                    }
+                    near[2] = (d, i);
+                    if near[2].0 < near[1].0 {
+                        near.swap(1, 2);
+                    }
+                    if near[1].0 < near[0].0 {
+                        near.swap(0, 1);
+                    }
+                }
+            }
+        }
+        near.map(|(d, i)| d.is_finite().then_some(i))
+    }
+
+    /// Whether two grid points are one and the same place because the surface
+    /// is collapsed between them. The two sides of the seam of a closed
+    /// surface are one place too, but lead to different parts of it.
+    fn collapsed(&self, patch: &impl Patch, a: usize, b: usize) -> bool {
+        let ((u, v), (s, t)) = (self.uv(a), self.uv(b));
+        let half = patch.at(f64::midpoint(u, s), f64::midpoint(v, t));
+        let (a, b) = (self.points[a], self.points[b]);
+        let slack = 1e-12 * a.0.iter().fold(1.0, |m: f64, c| m.max(c.abs()));
+        distance(a, b) <= slack && distance(a, half) <= slack
+    }
+}
+
+/// The ends of all pieces of a parameter within its range. Pieces are taken
+/// together if there are far too many.
+fn pieces(knots: &[f64], (lo, hi): (f64, f64)) -> Vec<f64> {
+    let mut ends = vec![lo];
+    for &k in knots.iter().filter(|k| **k > lo && **k < hi) {
+        if ends.last().is_some_and(|last| k > *last) {
+            ends.push(k);
         }
     }
-    let mean = sum / grid.len().max(1) as f64;
-    (grid, mean)
+    let stride = ends.len().div_ceil(240);
+    let mut ends: Vec<f64> = ends.into_iter().step_by(stride).collect();
+    ends.push(hi);
+    ends
+}
+
+/// `per` parameters in every piece, and the last end.
+fn spread_over(ends: &[f64], per: usize) -> Vec<f64> {
+    let mut out = Vec::with_capacity((ends.len() - 1) * per + 1);
+    for w in ends.windows(2) {
+        out.extend((0..per).map(|k| (w[1] - w[0]) * k as f64 / per as f64 + w[0]));
+    }
+    out.push(ends[ends.len() - 1]);
+    out
 }
 
 /// Whether a patch meets itself at the ends of each parameter.
-fn is_closed(patch: &impl Patch, grid: &[GridPoint]) -> [bool; 2] {
+pub(crate) fn is_closed(patch: &(impl Patch + ?Sized)) -> [bool; 2] {
+    let [(u0, u1), (v0, v1)] = patch.domain();
+    let at = |lo: f64, hi: f64, i: i32| (hi - lo) * f64::from(i) / 8.0 + lo;
     let (mut low, mut high) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
-    for (_, p) in grid {
-        for k in 0..3 {
-            low[k] = low[k].min(p.0[k]);
-            high[k] = high[k].max(p.0[k]);
+    for i in 0..=8 {
+        for j in 0..=8 {
+            let p = patch.at(at(u0, u1, i), at(v0, v1, j));
+            for k in 0..3 {
+                low[k] = low[k].min(p.0[k]);
+                high[k] = high[k].max(p.0[k]);
+            }
         }
     }
     let slack = 1e-6 * (0..3).map(|k| high[k] - low[k]).fold(0.0, f64::max);
-    let [(u0, u1), (v0, v1)] = patch.domain();
     let meets = |ends: [(f64, f64); 2]| {
-        distance(
-            patch.at(ends[0].0, ends[0].1),
-            patch.at(ends[1].0, ends[1].1),
-        ) <= slack
+        let [a, b] = ends.map(|(u, v)| patch.at(u, v));
+        distance(a, b) <= slack
     };
-    let at = |lo: f64, hi: f64, i: i32| (hi - lo) * f64::from(i) / 8.0 + lo;
     [
         (0..=8).all(|i| meets([(u0, at(v0, v1, i)), (u1, at(v0, v1, i))])),
         (0..=8).all(|i| meets([(at(u0, u1, i), v0), (at(u0, u1, i), v1)])),
@@ -236,46 +446,6 @@ fn keep_better(best: &mut Option<Descent>, other: Option<Descent>) {
     {
         *best = Some(o);
     }
-}
-
-/// Whether two grid points are one and the same place because the surface is
-/// collapsed between them. The two sides of the seam of a closed surface are
-/// one place too, but lead to different parts of it.
-fn collapsed(patch: &impl Patch, a: &GridPoint, b: &GridPoint) -> bool {
-    let ((u, v), (s, t)) = (a.0, b.0);
-    let half = patch.at(f64::midpoint(u, s), f64::midpoint(v, t));
-    let slack = 1e-12 * a.1.0.iter().fold(1.0, |m: f64, c| m.max(c.abs()));
-    distance(a.1, b.1) <= slack && distance(a.1, half) <= slack
-}
-
-/// Search from the closest start points. A pole counts as one of them: from
-/// there the search can only go down one meridian.
-fn search(patch: &impl Patch, grid: &[GridPoint], point: Point3) -> Option<Descent> {
-    let mut near = [(f64::INFINITY, 0_usize); 3];
-    for (i, (_, p)) in grid.iter().enumerate() {
-        let d = (*p - point).length_squared();
-        if d < near[2].0 {
-            let known =
-                |&(e, j): &(f64, usize)| e.is_finite() && collapsed(patch, &grid[i], &grid[j]);
-            if near.iter().any(known) {
-                continue;
-            }
-            near[2] = (d, i);
-            if near[2].0 < near[1].0 {
-                near.swap(1, 2);
-            }
-            if near[1].0 < near[0].0 {
-                near.swap(0, 1);
-            }
-        }
-    }
-    let mut best = None;
-    for (d, i) in near {
-        if d.is_finite() {
-            keep_better(&mut best, Some(descend(patch, point, grid[i].0)));
-        }
-    }
-    best
 }
 
 /// Where a descent ended.
@@ -405,6 +575,9 @@ mod tests {
         fn knots(&self) -> [&[f64]; 2] {
             [&[], &[]]
         }
+        fn degrees(&self) -> [usize; 2] {
+            [3, 3]
+        }
         fn at(&self, u: f64, v: f64) -> Point3 {
             self.partials(u, v).0
         }
@@ -422,6 +595,53 @@ mod tests {
                 Vec3::new(-r * s, r * c, 0.0),
                 Vec3::new(dr * c, dr * s, dz),
             )
+        }
+    }
+
+    /// A wall 6 high along three turns of a spiral, in 48 pieces. The next
+    /// turn is closer than the next piece.
+    struct Spiral {
+        knots: Vec<f64>,
+    }
+
+    impl Patch for Spiral {
+        fn domain(&self) -> [(f64, f64); 2] {
+            [(0.0, 48.0), (0.0, 1.0)]
+        }
+        fn knots(&self) -> [&[f64]; 2] {
+            [&self.knots, &[]]
+        }
+        fn degrees(&self) -> [usize; 2] {
+            [3, 1]
+        }
+        fn at(&self, u: f64, v: f64) -> Point3 {
+            self.partials(u, v).0
+        }
+        fn partials(&self, u: f64, v: f64) -> (Point3, Vec3, Vec3) {
+            let turn = std::f64::consts::TAU / 16.0;
+            let (r, dr) = (u / 16.0 + 8.0, 1.0 / 16.0);
+            let (s, c) = (u * turn).sin_cos();
+            (
+                Point3::new(r * c, r * s, 6.0 * v),
+                Vec3::new(dr * c - r * s * turn, dr * s + r * c * turn, 0.0),
+                Vec3::new(0.0, 0.0, 6.0),
+            )
+        }
+    }
+
+    #[test]
+    fn a_point_on_a_surface_of_many_pieces_is_found_again() {
+        let patch = Spiral {
+            knots: (0..=48).map(f64::from).collect(),
+        };
+        let search = Search::new(&patch);
+        for i in 0..2000 {
+            let u = (f64::from(i) * 0.618_034).fract() * 48.0;
+            let p = patch.at(u, (f64::from(i) * 0.414_214).fract());
+            for near in [None, Some((u - 16.0, 0.5)), Some((u + 16.0, 0.5))] {
+                let foot = search.foot(&patch, p, near).unwrap();
+                assert!(distance(foot.point, p) < 1e-6, "{u} {near:?}: {foot:?}");
+            }
         }
     }
 

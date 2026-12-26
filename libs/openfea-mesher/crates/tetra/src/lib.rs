@@ -114,6 +114,8 @@ pub struct TetraReport {
     pub recovery_points: usize,
     /// Attempts at boundary recovery, each with another insertion order.
     pub attempts: usize,
+    /// Steps of work that boundary recovery took in all attempts together.
+    pub recovery_steps: u64,
     /// Points added inside.
     pub inside_points: usize,
     /// SICN of the tets.
@@ -165,12 +167,12 @@ pub fn tetrahedralize(
     let mut left = steps;
     for attempt in 0..4 {
         report.attempts = attempt + 1;
-        let made = bounded_mesh(surface, options, attempt as u64, &mut left, &mut report).and_then(
-            |mut mesh| {
-                fill(&mut mesh, surface, &facts, options)?;
-                finish(surface, &facts, &mesh, report.clone())
-            },
-        );
+        let made = bounded_mesh(surface, options, attempt as u64, &mut left, &mut report);
+        report.recovery_steps = steps - left;
+        let made = made.and_then(|mut mesh| {
+            fill(&mut mesh, surface, &facts, options)?;
+            finish(surface, &facts, &mesh, report.clone())
+        });
         last = match made {
             Ok(mesh) => return Ok(mesh),
             Err(TetraError::RecoveryTooLong { .. }) => {

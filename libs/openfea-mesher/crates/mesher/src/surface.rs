@@ -4,10 +4,9 @@ use openfea_tetra::math::{HashMap, HashSet};
 use openfea_tetra::math::{Point3, Vec3};
 
 use crate::carrier::{EdgeCarrier, FaceCarrier, Place, distance};
-use crate::crease::refuse_creases;
 use crate::crossing::crossing_pairs;
-use crate::measure;
 use crate::part::Part;
+use crate::prepare::Prepared;
 use crate::remesh::remesh;
 use crate::seed::{seed_solid, split_node};
 use crate::size::{SizeDemand, SizeField};
@@ -30,7 +29,7 @@ const ASIDE_TOL: f64 = 0.1;
 /// Mesh edges along one edge of the solid.
 #[derive(Debug, Clone)]
 pub struct CurveNodes<'a> {
-    /// The number of the exact edge.
+    /// The number of the exact edge. An edge with corners has several runs.
     pub edge: u32,
     /// Its geometry.
     pub carrier: EdgeCarrier<'a>,
@@ -94,23 +93,24 @@ pub fn mesh_surface<'a>(
     part: &'a dyn Part,
     options: &MeshOptions,
 ) -> Result<SurfaceMesh<'a>, MeshError> {
-    mesh_surface_with(part, options, &[])
+    options.validate()?;
+    let prepared = Prepared::new(part)?;
+    mesh_surface_with(&prepared, &prepared.within_part(options), &[])
 }
 
 /// [`mesh_surface`] with further size demands.
 pub(crate) fn mesh_surface_with<'a>(
-    part: &'a dyn Part,
+    prepared: &Prepared<'a>,
     options: &MeshOptions,
     extra: &[SizeDemand],
 ) -> Result<SurfaceMesh<'a>, MeshError> {
-    options.validate()?;
-    let seed = seed_solid(part, options.max_size)?;
+    prepared.within_reach(options)?;
+    let seed = seed_solid(prepared, options.max_size)?;
     let lumps = count_lumps(&shell_volumes(&seed.positions, &seed.triangles));
     if lumps > 1 && !options.separate_lumps {
         return Err(MeshError::SeparateLumps { count: lumps });
     }
-    refuse_creases(&seed)?;
-    let exact = measure::volume(&seed)?;
+    let exact = prepared.volume(&seed)?;
     let mut work = remesh(seed, options, extra)?;
     for v in 0..work.pos.len() {
         if matches!(work.kind[v], Kind::Fixed | Kind::Curve { .. }) {
@@ -223,6 +223,8 @@ impl SurfaceMesh<'_> {
     /// The mesh itself if it passes its check. The only way out of this
     /// module.
     fn checked(mut self) -> Result<Self, MeshError> {
+        #[cfg(test)]
+        crate::surface::tests::CHECKS.with(|c| c.borrow_mut()[0] += 1);
         self.check().map_err(MeshError::BadSurface)?;
         Ok(self)
     }
@@ -514,12 +516,37 @@ pub fn curved_cone_volume(p: [Vec3; 3], m: [Vec3; 3]) -> f64 {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     #![allow(clippy::unwrap_used)]
 
+    use std::cell::RefCell;
+
     use super::{mesh_surface, same_volume};
+    use crate::quadratic::Straightened;
     use crate::remus::shapes;
-    use crate::{MeshError, MeshOptions, SurfaceDefect, VolumeDefect, mesh_solid};
+    use crate::{MeshError, MeshOptions, SurfaceDefect, VolumeDefect, mesh_quadratic, mesh_solid};
+
+    thread_local! {
+        /// How many surface, solid and ten-node meshes were checked.
+        pub(crate) static CHECKS: RefCell<[usize; 3]> = const { RefCell::new([0; 3]) };
+    }
+
+    #[test]
+    fn no_mesh_leaves_without_its_check() {
+        let shape = shapes::bored_plate();
+        let part = shape.part();
+        let options = MeshOptions::new(6.0);
+        let checks = || CHECKS.with(|c| c.replace([0; 3]));
+        checks();
+        mesh_surface(&part, &options).unwrap();
+        assert_eq!(checks(), [1, 0, 0]);
+        let mesh = mesh_solid(&part, &options).unwrap();
+        assert_eq!(checks(), [1, 1, 0]);
+        mesh.to_quadratic().unwrap();
+        assert_eq!(checks(), [0, 0, 1]);
+        mesh_quadratic(&part, &options).unwrap();
+        assert_eq!(checks(), [1, 1, 1]);
+    }
 
     /// What makes a mesh hands it out through these, so a damaged one can
     /// not leave.
@@ -553,6 +580,32 @@ mod tests {
         ));
         let exact = solid().surface.report.exact_volume;
         assert!(ten.clone().exact(exact).is_ok());
+        // An edge far off the surface, and one side reaching through another.
+        let node = ten.triangles[0][3];
+        for (by, refused) in [(0.149, false), (0.151, true)] {
+            let mut bad = ten.clone();
+            bad.straightened.push(Straightened {
+                node,
+                faces: [0, 0],
+                at: ten.positions[node as usize],
+                by: by * 4.0,
+                length: 4.0,
+            });
+            let found = bad.exact(exact).err();
+            let told = matches!(
+                found,
+                Some(MeshError::BadVolume(VolumeDefect::TooStraight { .. }))
+            );
+            assert_eq!((told, found.is_some()), (refused, refused), "{by}");
+        }
+        let mut bad = ten.clone();
+        let [a, b, c, ..] = ten.triangles[0].map(|v| ten.positions[v as usize]);
+        let up = (b - a).cross(c - a).normalize().unwrap();
+        bad.positions[node as usize] = bad.positions[node as usize] - up * 40.0;
+        assert!(matches!(
+            bad.exact(exact).err(),
+            Some(MeshError::BadVolume(VolumeDefect::Crossing { .. }))
+        ));
         for wrong in [exact * 1.02, exact * 0.98, f64::NAN] {
             assert!(matches!(
                 ten.clone().exact(wrong).err(),

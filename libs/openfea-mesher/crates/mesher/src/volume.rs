@@ -88,6 +88,8 @@ pub fn sicn(p: [Point3; 4]) -> f64 {
 impl SolidMesh<'_> {
     /// The mesh itself if it passes its check.
     pub(crate) fn checked(self) -> Result<Self, MeshError> {
+        #[cfg(test)]
+        crate::surface::tests::CHECKS.with(|c| c.borrow_mut()[1] += 1);
         self.check().map_err(MeshError::BadVolume)?;
         Ok(self)
     }

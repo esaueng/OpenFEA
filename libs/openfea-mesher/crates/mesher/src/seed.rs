@@ -7,10 +7,11 @@ use openfea_tetra::math::{HashMap, HashSet};
 
 use crate::MeshError;
 use crate::carrier::{EdgeCarrier, FaceCarrier, distance};
-use crate::part::{KernelError, Part};
+use crate::prepare::Prepared;
 
 /// A maximal run of mesh edges between the same two faces, from one fixed
-/// node to another, on one exact edge.
+/// node to another, on one exact edge or on a piece of it between two
+/// corners.
 #[derive(Debug, Clone)]
 pub struct Chain<'a> {
     /// The number of the exact edge.
@@ -48,27 +49,17 @@ pub struct Seed<'a> {
 /// mesh can carry, and an element on one would have no usable shape.
 const TINY_EDGE: f64 = 1e-5;
 
-/// Triangulate `part` for elements of about `size` and tie the
-/// triangulation to the exact topology.
+/// Triangulate a part for elements of about `size` and tie the triangulation
+/// to the exact topology.
 ///
 /// # Errors
 /// Refuses a triangulation that is open or touches itself, and one whose
 /// edges between faces do not lie on the solid's edges.
-pub fn seed_solid(part: &dyn Part, size: f64) -> Result<Seed<'_>, MeshError> {
-    let face_count = part.face_count() as u32;
-    let faces = (0..face_count)
-        .map(|face| FaceCarrier::new(part, face))
-        .collect::<Result<Vec<_>, _>>()?;
-    let start = part.triangulate(0.02 * size, 0.2)?;
-    // Beyond this the squares and products of lengths are no numbers.
-    let usable = |p: &Point3| p.0.iter().all(|c| c.abs() < 1e100);
-    if !start.positions.iter().all(usable) {
-        return Err(KernelError {
-            task: "the starting triangulation",
-            reason: "it has a coordinate that is no usable number".into(),
-        }
-        .into());
-    }
+pub fn seed_solid<'a>(prepared: &Prepared<'a>, size: f64) -> Result<Seed<'a>, MeshError> {
+    let part = prepared.part;
+    let faces = prepared.faces.clone();
+    let face_count = faces.len() as u32;
+    let start = prepared.triangulate(size)?;
 
     // Keep only the nodes the triangles use, numbered by first use.
     let mut new_id = vec![u32::MAX; start.positions.len()];
@@ -94,6 +85,8 @@ pub fn seed_solid(part: &dyn Part, size: f64) -> Result<Seed<'_>, MeshError> {
     let mut edges_of: HashMap<[u32; 2], Vec<u32>> = HashMap::default();
     let mut owner: HashMap<u32, Vec<u32>> = HashMap::default();
     let mut ends = Vec::new();
+    // Corners inside an edge hold a node like the vertices do.
+    let mut corners = Vec::new();
     for face in 0..face_count {
         for &edge in part.face_edges(face) {
             let owners = owner.entry(edge).or_default();
@@ -102,7 +95,14 @@ pub fn seed_solid(part: &dyn Part, size: f64) -> Result<Seed<'_>, MeshError> {
                 let list = edges_of.entry(pair).or_default();
                 if !list.contains(&edge) {
                     list.push(edge);
-                    ends.extend(part.curve(edge)?.ends().map(|end| (pair, end)));
+                    let pieces = prepared.pieces(edge);
+                    ends.extend(
+                        pieces
+                            .iter()
+                            .flat_map(EdgeCarrier::ends)
+                            .map(|end| (pair, end)),
+                    );
+                    corners.extend(pieces.iter().skip(1).map(|p| p.ends()[0]));
                 }
             }
             owners.push(face);
@@ -140,7 +140,7 @@ pub fn seed_solid(part: &dyn Part, size: f64) -> Result<Seed<'_>, MeshError> {
 
     let mut fixed = vec![false; positions.len()];
     let nearest = NearestNode::new(&positions);
-    for &p in part.vertices() {
+    for &p in part.vertices().iter().chain(&corners) {
         if let Some(node) = nearest.find(&positions, p) {
             // A vertex inside a face (a seam end) is not a corner, unless the
             // surface has no normal there.
@@ -157,7 +157,7 @@ pub fn seed_solid(part: &dyn Part, size: f64) -> Result<Seed<'_>, MeshError> {
         }
     }
 
-    let chains = trace_chains(part, &positions, &links, &mut fixed, &edges_of)?;
+    let chains = trace_chains(prepared, &positions, &links, &mut fixed, &edges_of)?;
     let mut seed = Seed {
         faces,
         positions,
@@ -428,13 +428,12 @@ fn place_vertices(
 
 /// Follow the edges between faces from fixed node to fixed node.
 fn trace_chains<'a>(
-    part: &'a dyn Part,
+    prepared: &Prepared<'a>,
     positions: &[Point3],
     links: &HashMap<u32, Vec<(u32, [u32; 2])>>,
     fixed: &mut [bool],
     edges_of: &HashMap<[u32; 2], Vec<u32>>,
 ) -> Result<Vec<Chain<'a>>, MeshError> {
-    let mut carriers: HashMap<u32, EdgeCarrier<'a>> = HashMap::default();
     let mut used: HashSet<(u32, u32)> = HashSet::default();
     let mut chains = Vec::new();
     // Runs that start at a fixed node first, then closed runs without one.
@@ -468,14 +467,7 @@ fn trace_chains<'a>(
                     used.insert((to, at));
                     nodes.push(to);
                 }
-                chains.push(match_edge(
-                    part,
-                    positions,
-                    nodes,
-                    pair,
-                    edges_of,
-                    &mut carriers,
-                )?);
+                chains.push(match_edge(prepared, positions, nodes, pair, edges_of)?);
             }
         }
     }
@@ -484,23 +476,20 @@ fn trace_chains<'a>(
 
 /// Pick the exact edge a run of nodes lies on, and measure the nodes on it.
 fn match_edge<'a>(
-    part: &'a dyn Part,
+    prepared: &Prepared<'a>,
     positions: &[Point3],
     nodes: Vec<u32>,
     faces: [u32; 2],
     edges_of: &HashMap<[u32; 2], Vec<u32>>,
-    carriers: &mut HashMap<u32, EdgeCarrier<'a>>,
 ) -> Result<Chain<'a>, MeshError> {
     let points: Vec<Point3> = nodes.iter().map(|&n| positions[n as usize]).collect();
     let run: f64 = points.windows(2).map(|w| distance(w[0], w[1])).sum();
-    let mut best: Option<(f64, u32)> = None;
-    for &edge in edges_of.get(&faces).map_or(&[][..], Vec::as_slice) {
-        if let std::collections::hash_map::Entry::Vacant(e) = carriers.entry(edge) {
-            e.insert(EdgeCarrier::new(part, edge)?);
-        }
-        let Some(carrier) = carriers.get(&edge) else {
-            continue;
-        };
+    let mut best: Option<(f64, u32, &EdgeCarrier<'a>)> = None;
+    let edges = edges_of.get(&faces).map_or(&[][..], Vec::as_slice);
+    let pieces = edges
+        .iter()
+        .flat_map(|&edge| prepared.pieces(edge).iter().map(move |piece| (edge, piece)));
+    for (edge, carrier) in pieces {
         // Compare the run and the edge at both ends, along the way and in
         // length: two edges between the same faces can share end points.
         let mut cost = (carrier.length() - run).abs() * 0.1;
@@ -511,16 +500,14 @@ fn match_edge<'a>(
         let middle = points[0] + (points[1] - points[0]) * 0.5;
         cost += carrier.locate(middle).1 * 0.1;
         if best.is_none_or(|b| cost < b.0) {
-            best = Some((cost, edge));
+            best = Some((cost, edge, carrier));
         }
     }
     let unmatched = |distance| MeshError::UnmatchedEdge { faces, distance };
-    let Some((_, edge)) = best else {
+    let Some((_, edge, carrier)) = best else {
         return Err(unmatched(f64::INFINITY));
     };
-    let Some(carrier) = carriers.get(&edge).cloned() else {
-        return Err(unmatched(f64::INFINITY));
-    };
+    let carrier = carrier.clone();
 
     let length = carrier.length();
     let mut worst = 0.0_f64;
@@ -572,7 +559,7 @@ mod tests {
     fn chains_follow_the_edges_of_the_solid() {
         let shape = shapes::cylinder(5.0, 9.0);
         let part = shape.part();
-        let seed = seed_solid(&part, 2.0).unwrap();
+        let seed = seed_solid(&Prepared::new(&part).unwrap(), 2.0).unwrap();
         // The seam is an edge of one face only and not a chain.
         assert_eq!(seed.chains.len(), 2);
         for run in &seed.chains {
@@ -591,7 +578,7 @@ mod tests {
         for segments in [16, 90] {
             let shape = shapes::sphere(8.0, segments);
             let part = shape.part();
-            let seed = seed_solid(&part, 4.0).unwrap();
+            let seed = seed_solid(&Prepared::new(&part).unwrap(), 4.0).unwrap();
             assert_eq!(seed.chains.len(), segments);
             assert_eq!(seed.fixed.iter().filter(|f| **f).count(), segments);
             assert!(edge_sides(&seed.triangles).is_ok());
@@ -603,7 +590,7 @@ mod tests {
     fn tiny_edges_are_drawn_together() {
         let shape = shapes::block([8.0, 5.0, 1e-3]);
         let part = shape.part();
-        let mut seed = seed_solid(&part, 2.0).unwrap();
+        let mut seed = seed_solid(&Prepared::new(&part).unwrap(), 2.0).unwrap();
         let count = |seed: &Seed<'_>| {
             let mut seen = HashSet::default();
             seed.triangles

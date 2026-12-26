@@ -9,6 +9,8 @@ use std::sync::Arc;
 
 use openfea_tetra::math::{Point3, Vec3};
 
+use crate::nearest::Patch;
+
 /// A single solid with exact faces and edges.
 pub trait Part {
     /// How many faces bound the part.
@@ -59,6 +61,9 @@ pub trait Surface: Debug + Send + Sync {
     /// make a tight bend look like a sharp edge and have the part refused.
     fn between(&self, from: (f64, f64), to: (f64, f64), f: f64) -> Option<Foot>;
 
+    /// The pieces of a fitted surface, to look for sharp edges between them.
+    fn patch(&self) -> Option<&dyn Patch>;
+
     /// Largest normal curvature at these parameters, without a sign.
     fn curvature(&self, at: (f64, f64)) -> f64;
 }
@@ -85,6 +90,11 @@ pub trait Curve: Debug + Send + Sync {
 
     /// The places of the two ends.
     fn ends(&self) -> [Point3; 2];
+
+    /// Parameters where one piece of a spline ends and the next starts, in
+    /// ascending order; repeated and outer ones do no harm. Empty for a curve
+    /// without pieces. The curve may turn sharply there.
+    fn knots(&self) -> &[f64];
 
     /// Straight pieces of equal parameter length that follow the curve well
     /// enough to measure it: one for a line.

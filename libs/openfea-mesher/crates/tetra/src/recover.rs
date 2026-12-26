@@ -96,6 +96,10 @@ pub const CUTS: usize = 200;
 
 /// Steps allowed for the recovery of a surface. One step is about one test of
 /// an edge against a triangle; the count depends on nothing but the input.
+///
+/// Surfaces with triangles of a sensible shape stay far below. Hand-made
+/// ones with needles as long as the part can need more, although they could be
+/// filled, and are given up.
 pub const fn steps_for(triangles: usize) -> u64 {
     20_000_000 + 5_000 * triangles as u64
 }

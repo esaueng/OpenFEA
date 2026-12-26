@@ -4,6 +4,7 @@
 
 use std::sync::Arc;
 
+use openfea_mesher::nearest::Patch;
 use openfea_mesher::part::{Curve, Foot, KernelError, Part, Surface, Triangulation};
 use openfea_mesher::remus::RemusSolid;
 use openfea_mesher::{
@@ -73,6 +74,9 @@ impl Surface for RoundedSurface<'_> {
             ..foot
         })
     }
+    fn patch(&self) -> Option<&dyn Patch> {
+        self.0.patch()
+    }
     fn curvature(&self, uv: (f64, f64)) -> f64 {
         self.0.curvature(uv)
     }
@@ -87,6 +91,9 @@ impl Curve for RoundedCurve<'_> {
     }
     fn ends(&self) -> [Point3; 2] {
         self.0.ends().map(|p| self.1.of(p))
+    }
+    fn knots(&self) -> &[f64] {
+        self.0.knots()
     }
     fn pieces(&self) -> usize {
         self.0.pieces()

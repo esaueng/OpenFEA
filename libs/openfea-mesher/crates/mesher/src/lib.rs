@@ -71,6 +71,7 @@ pub mod measure;
 pub mod nearest;
 pub mod options;
 pub mod part;
+pub mod prepare;
 pub mod quadratic;
 pub mod remesh;
 pub mod remus;

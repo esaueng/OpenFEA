@@ -3,11 +3,17 @@
 
 #![allow(clippy::unwrap_used, clippy::panic)]
 
+use std::sync::{Arc, Mutex};
+
+use openfea_mesher::part::{Curve, KernelError, Part, Surface, Triangulation};
 use openfea_mesher::remus::RemusSolid;
-use openfea_mesher::{MeshError, MeshOptions, mesh_quadratic, mesh_solid, mesh_surface};
+use openfea_mesher::{
+    MeshError, MeshOptions, SurfaceDefect, mesh_quadratic, mesh_solid, mesh_surface,
+};
+use openfea_tetra::math::Point3;
 use remus_math::mat::Mat4;
 use remus_operations::boolean::{BooleanOp, boolean};
-use remus_operations::primitives::{make_box, make_cylinder, make_sphere};
+use remus_operations::primitives::{make_box, make_cylinder, make_sphere, make_torus};
 use remus_operations::transform::transform_solid;
 use remus_topology::Topology;
 use remus_topology::solid::SolidId;
@@ -45,6 +51,78 @@ fn sizes_far_too_small_are_refused_before_any_work() {
         } else {
             done.unwrap();
         }
+    }
+}
+
+/// A part that writes down how many triangles the kernel was asked for.
+struct Watched<'a> {
+    part: &'a RemusSolid<'a>,
+    made: Mutex<Vec<usize>>,
+}
+
+impl Part for Watched<'_> {
+    fn face_count(&self) -> usize {
+        self.part.face_count()
+    }
+    fn surface(&self, face: u32) -> Result<Arc<dyn Surface + '_>, KernelError> {
+        self.part.surface(face)
+    }
+    fn face_edges(&self, face: u32) -> &[u32] {
+        self.part.face_edges(face)
+    }
+    fn curve(&self, edge: u32) -> Result<Arc<dyn Curve + '_>, KernelError> {
+        self.part.curve(edge)
+    }
+    fn vertices(&self) -> &[Point3] {
+        self.part.vertices()
+    }
+    fn triangulate(&self, chord: f64, turn: f64) -> Result<Triangulation, KernelError> {
+        let out = self.part.triangulate(chord, turn)?;
+        self.made.lock().unwrap().push(out.triangles.len());
+        Ok(out)
+    }
+}
+
+/// The kernel makes millions of triangles of a curved part if it is asked for
+/// very small ones, and that alone takes minutes and gigabytes.
+#[test]
+fn the_kernel_is_never_asked_for_millions_of_triangles() {
+    let mut topo = Topology::new();
+    let parts = [
+        make_sphere(&mut topo, 30.0, 16).unwrap(),
+        make_torus(&mut topo, 30.0, 8.0, 16).unwrap(),
+        make_cylinder(&mut topo, 20.0, 60.0).unwrap(),
+        bored_block(&mut topo),
+    ];
+    for solid in parts {
+        let kernel = RemusSolid::new(&topo, solid).unwrap();
+        let mut most = Vec::new();
+        for (size, max_nodes) in [
+            (1e-3, None),
+            (1e-6, None),
+            (1e-3, Some(20_000)),
+            (1e-6, Some(20_000)),
+        ] {
+            let part = Watched {
+                part: &kernel,
+                made: Mutex::default(),
+            };
+            let mut options = MeshOptions::new(size);
+            options.max_nodes = max_nodes;
+            match (mesh_quadratic(&part, &options), max_nodes) {
+                (Err(MeshError::TooManyTriangles { .. }), None) => {}
+                (Ok((_, ten)), Some(limit)) => assert!(ten.positions.len() <= limit),
+                (other, _) => panic!("{size} {max_nodes:?}: {:?}", other.err()),
+            }
+            let made = part.made.into_inner().unwrap();
+            most.push(*made.iter().max().unwrap());
+        }
+        // One look at the part is enough to refuse a size.
+        assert_eq!(most[0], most[1]);
+        assert!(
+            most[0] < 5_000 && most[2..].iter().all(|n| *n < 100_000),
+            "{most:?}"
+        );
     }
 }
 
@@ -92,6 +170,41 @@ fn a_part_too_large_for_numbers_is_refused() {
             );
         }
     }
+}
+
+/// Elements can not be larger than the part, and to ask for that is no fault
+/// of the part.
+#[test]
+fn sizes_far_too_large_mesh_the_part_or_say_what_is_missed() {
+    let mut topo = Topology::new();
+    let block = make_box(&mut topo, 10.0, 10.0, 10.0).unwrap();
+    let plate = bored_block(&mut topo);
+    let ball = make_sphere(&mut topo, 10.0, 16).unwrap();
+    for (solid, is_flat) in [(block, true), (plate, true), (ball, false)] {
+        let part = RemusSolid::new(&topo, solid).unwrap();
+        let mut counts = Vec::new();
+        for size in [1e5, 1e8, 1e12] {
+            match mesh_quadratic(&part, &MeshOptions::new(size)) {
+                Ok((_, ten)) => counts.push(ten.positions.len()),
+                Err(MeshError::BadSurface(SurfaceDefect::Volume { .. })) if !is_flat => {}
+                Err(other) => panic!("{size}: {other}"),
+            }
+        }
+        assert_eq!(counts.len(), if is_flat { 3 } else { 0 });
+        assert!(counts.iter().all(|n| *n == counts[0]), "{counts:?}");
+    }
+}
+
+#[test]
+fn a_node_limit_beyond_the_triangle_limit_makes_the_elements_larger_too() {
+    let mut topo = Topology::new();
+    let solid = bored_block(&mut topo);
+    let part = RemusSolid::new(&topo, solid).unwrap();
+    let mut options = MeshOptions::new(0.5);
+    options.max_nodes = Some(1_000_000);
+    options.max_triangles = 6_000;
+    let m = mesh_solid(&part, &options).unwrap();
+    assert!(m.coarsened.is_some() && m.surface.triangles.len() <= 6_000);
 }
 
 /// The starting triangles of a long bar are needles, and each has to become

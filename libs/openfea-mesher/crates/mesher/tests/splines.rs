@@ -279,9 +279,14 @@ const CUSHION: [[f64; 2]; 13] = [
     [0.0, 0.0],
 ];
 
+/// The rings of edges around a face, each edge with its direction.
+type Rings = Vec<Vec<(usize, char)>>;
+
 /// A STEP file of the cushion, 10 high. Its side is one face that meets
-/// itself along a straight edge.
-fn cushion(points: &[[f64; 2]; 13]) -> String {
+/// itself along a straight edge, or two faces if it is `split` where the
+/// first piece of the curve ends. With a `square` its top is two faces, the
+/// inner one 10 wide within a single edge.
+fn cushion(points: &[[f64; 2]; 13], split: bool, square: bool) -> String {
     let mut lines: Vec<String> = Vec::new();
     let mut add = |text: String| {
         lines.push(format!("#{}={text};", lines.len() + 1));
@@ -294,18 +299,26 @@ fn cushion(points: &[[f64; 2]; 13]) -> String {
     let knots = "(4,3,3,3,4),(0.,1.,2.,3.,4.)";
     let mut places = [Vec::new(), Vec::new()];
     let (mut corners, mut rims, mut planes) = (Vec::new(), Vec::new(), Vec::new());
+    let ends = if split { vec![0, 3] } else { vec![0] };
     for (level, z) in [0.0, 10.0].into_iter().enumerate() {
         for [x, y] in points {
             places[level].push(add(format!("CARTESIAN_POINT('',({x:?},{y:?},{z:?}))")));
         }
         let start = places[level][0];
         let all = list(&places[level]);
-        corners.push(add(format!("VERTEX_POINT('',#{start})")));
+        let at = ends.iter().map(|&i| places[level][i]);
+        let at: Vec<usize> = at.map(|p| add(format!("VERTEX_POINT('',#{p})"))).collect();
         let curve = add(format!(
             "B_SPLINE_CURVE_WITH_KNOTS('',3,({all}),.UNSPECIFIED.,.F.,.F.,{knots},.UNSPECIFIED.)"
         ));
-        let v = corners[level];
-        rims.push(add(format!("EDGE_CURVE('',#{v},#{v},#{curve},.T.)")));
+        let around: Vec<usize> = (0..at.len())
+            .map(|i| {
+                let (v, w) = (at[i], at[(i + 1) % at.len()]);
+                add(format!("EDGE_CURVE('',#{v},#{w},#{curve},.T.)"))
+            })
+            .collect();
+        corners.push(at);
+        rims.push(around);
         let up = add(format!("DIRECTION('',(0.,0.,{:?}))", 2.0 * z / 10.0 - 1.0));
         let x = add("DIRECTION('',(1.,0.,0.))".into());
         let axes = add(format!("AXIS2_PLACEMENT_3D('',#{start},#{up},#{x})"));
@@ -313,11 +326,15 @@ fn cushion(points: &[[f64; 2]; 13]) -> String {
     }
     let up = add("DIRECTION('',(0.,0.,1.))".into());
     let vector = add(format!("VECTOR('',#{up},1.)"));
-    let line = add(format!("LINE('',#{},#{vector})", places[0][0]));
-    let seam = add(format!(
-        "EDGE_CURVE('',#{},#{},#{line},.T.)",
-        corners[0], corners[1]
-    ));
+    let seams: Vec<usize> = (0..ends.len())
+        .map(|i| {
+            let line = add(format!("LINE('',#{},#{vector})", places[0][ends[i]]));
+            add(format!(
+                "EDGE_CURVE('',#{},#{},#{line},.T.)",
+                corners[0][i], corners[1][i]
+            ))
+        })
+        .collect();
     let grid: Vec<String> = (0..13)
         .map(|i| format!("({})", list(&[places[0][i], places[1][i]])))
         .collect();
@@ -326,22 +343,54 @@ fn cushion(points: &[[f64; 2]; 13]) -> String {
          (4,3,3,3,4),(2,2),(0.,1.,2.,3.,4.),(0.,10.),.UNSPECIFIED.)",
         grid.join(",")
     ));
+    let mut wanted: Vec<(usize, Rings)> = (0..ends.len())
+        .map(|i| {
+            let next = seams[(i + 1) % seams.len()];
+            let ring = vec![
+                (rims[0][i], 'T'),
+                (next, 'T'),
+                (rims[1][i], 'F'),
+                (seams[i], 'F'),
+            ];
+            (side, vec![ring])
+        })
+        .collect();
+    let back = rims[0].iter().rev().map(|&e| (e, 'F')).collect();
+    let on = rims[1].iter().map(|&e| (e, 'T')).collect();
+    wanted.extend([(planes[0], vec![back]), (planes[1], vec![on])]);
+    if square {
+        let around: Vec<usize> = [[25, 10], [35, 10], [35, 20], [25, 20], [25, 10]]
+            .map(|[x, y]| add(format!("CARTESIAN_POINT('',({x}.,{y}.,10.))")))
+            .to_vec();
+        let v = add(format!("VERTEX_POINT('',#{})", around[0]));
+        let curve = add(format!(
+            "B_SPLINE_CURVE_WITH_KNOTS('',1,({}),.UNSPECIFIED.,.F.,.F.,(2,1,1,1,2),\
+             (0.,1.,2.,3.,4.),.UNSPECIFIED.)",
+            list(&around)
+        ));
+        let edge = add(format!("EDGE_CURVE('',#{v},#{v},#{curve},.T.)"));
+        let top = wanted.len() - 1;
+        wanted[top].1.push(vec![(edge, 'F')]);
+        wanted.push((planes[1], vec![vec![(edge, 'T')]]));
+    }
     let mut faces = Vec::new();
-    for (surface, edges) in [
-        (
-            side,
-            vec![(rims[0], 'T'), (seam, 'T'), (rims[1], 'F'), (seam, 'F')],
-        ),
-        (planes[0], vec![(rims[0], 'F')]),
-        (planes[1], vec![(rims[1], 'T')]),
-    ] {
-        let ring: Vec<usize> = edges
-            .into_iter()
-            .map(|(e, way)| add(format!("ORIENTED_EDGE('',*,*,#{e},.{way}.)")))
-            .collect();
-        let ring = add(format!("EDGE_LOOP('',({}))", list(&ring)));
-        let bound = add(format!("FACE_OUTER_BOUND('',#{ring},.T.)"));
-        faces.push(add(format!("ADVANCED_FACE('',(#{bound}),#{surface},.T.)")));
+    for (surface, rings) in wanted {
+        let mut bounds = Vec::new();
+        for (i, edges) in rings.into_iter().enumerate() {
+            let ring: Vec<usize> = edges
+                .into_iter()
+                .map(|(e, way)| add(format!("ORIENTED_EDGE('',*,*,#{e},.{way}.)")))
+                .collect();
+            let ring = add(format!("EDGE_LOOP('',({}))", list(&ring)));
+            let name = if i == 0 {
+                "FACE_OUTER_BOUND"
+            } else {
+                "FACE_BOUND"
+            };
+            bounds.push(add(format!("{name}('',#{ring},.T.)")));
+        }
+        let bounds = list(&bounds);
+        faces.push(add(format!("ADVANCED_FACE('',({bounds}),#{surface},.T.)")));
     }
     let shell = add(format!("CLOSED_SHELL('',({}))", list(&faces)));
     let solid = add(format!("MANIFOLD_SOLID_BREP('',#{shell})"));
@@ -369,12 +418,12 @@ fn a_sharp_edge_inside_a_face_is_refused() {
         let mut points = CUSHION;
         change(&mut points);
         let mut topo = Topology::new();
-        let solids = read_step(&cushion(&points), &mut topo).unwrap();
+        let solids = read_step(&cushion(&points, false, false), &mut topo).unwrap();
         let part = RemusSolid::new(&topo, solids[0]).unwrap();
         mesh_surface(&part, &MeshOptions::new(size)).map(|m| m.report)
     };
     let refused = |change: &dyn Fn(&mut [[f64; 2]; 13]), at: [f64; 2]| {
-        for size in [4.0, 12.0] {
+        for size in [4.0, 12.0, 60.0] {
             match mesh(change, size) {
                 Err(MeshError::SharpInside { at: p, angle, .. }) => {
                     let off = (p.0[0] - at[0]).hypot(p.0[1] - at[1]);
@@ -395,6 +444,53 @@ fn a_sharp_edge_inside_a_face_is_refused() {
         },
         CUSHION[3],
     );
+    // The same 1 mm beside the edge where the face meets itself, far less
+    // than the size of an element.
+    refused(
+        &|p| {
+            smooth(p);
+            (p[1], p[2], p[3]) = ([0.3333, -0.1], [0.6667, -0.2], [1.0, -0.3]);
+            p[4] = [60.0, 5.0];
+        },
+        [1.0, -0.3],
+    );
     // Smooth all around, it is a part like any other.
     mesh(&smooth, 4.0).unwrap();
+}
+
+/// The surface turns by a right angle along both edges between the faces.
+#[test]
+fn a_sharp_edge_between_two_faces_of_one_surface_is_no_fault() {
+    let mut points = CUSHION;
+    points[4] = [60.0, 10.0];
+    let mut topo = Topology::new();
+    let solids = read_step(&cushion(&points, true, false), &mut topo).unwrap();
+    let part = RemusSolid::new(&topo, solids[0]).unwrap();
+    for size in [4.0, 12.0, 60.0] {
+        let (mesh, _) = mesh_quadratic(&part, &MeshOptions::new(size)).unwrap();
+        assert_eq!(mesh.surface.carriers.len(), 4);
+    }
+}
+
+#[test]
+fn a_corner_inside_an_edge_gets_a_node() {
+    let mut points = CUSHION;
+    points[11] = [-20.0, 6.0];
+    let mut topo = Topology::new();
+    let solids = read_step(&cushion(&points, false, true), &mut topo).unwrap();
+    let part = RemusSolid::new(&topo, solids[0]).unwrap();
+    for size in [3.0, 7.0, 15.0, 25.0, 60.0] {
+        let m = mesh_surface(&part, &MeshOptions::new(size)).unwrap();
+        for corner in [[25.0, 10.0], [35.0, 10.0], [35.0, 20.0], [25.0, 20.0]] {
+            let at = Point3::new(corner[0], corner[1], 10.0);
+            let near = m.positions.iter().map(|p| (*p - at).length());
+            assert!(near.fold(1.0, f64::min) < 1e-9, "{size} {corner:?}");
+        }
+        let mut areas = vec![0.0; m.carriers.len()];
+        for (t, &tag) in m.triangles.iter().zip(&m.tags) {
+            let [a, b, c] = t.map(|v| m.positions[v as usize]);
+            areas[tag as usize] += 0.5 * (b - a).cross(c - a).length();
+        }
+        assert!(areas.iter().any(|a| (a - 100.0).abs() < 1e-9), "{areas:?}");
+    }
 }

@@ -99,17 +99,20 @@ impl SolidMesh<'_> {
                 work.star[*v as usize].push(t as u32);
             }
         }
-        // Every repair leaves fewer folding elements than it found.
         let mut queue: Vec<u32> = (0..work.tets.len() as u32)
             .rev()
             .filter(|&t| work.folds(work.tets[t as usize]))
             .collect();
+        // Every repair leaves fewer folding elements than it found, so there
+        // are no more of them than there are such elements now.
+        let mut repairs = queue.len();
         let mut changed = false;
-        while let Some(t) = queue.pop() {
+        while let Some(t) = queue.pop().filter(|_| repairs > 0) {
             if work.folds(work.tets[t as usize])
                 && let Some(near) = work.repair(t, &mut room)
             {
                 changed = true;
+                repairs -= 1;
                 queue.extend(
                     near.iter()
                         .rev()

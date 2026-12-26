@@ -322,7 +322,7 @@ impl<'a> Work<'a> {
     #[must_use]
     pub fn edge_tris(&self, a: u32, b: u32) -> Option<(u32, u32)> {
         let mut out = (None, None);
-        for &t in &self.ring[a as usize] {
+        for &t in self.shorter_ring(a, b) {
             let tri = self.tris[t as usize];
             for k in 0..3 {
                 if tri[k] == a && tri[(k + 1) % 3] == b {
@@ -338,9 +338,17 @@ impl<'a> Work<'a> {
 
     /// Whether the mesh has an edge between two nodes.
     fn has_edge(&self, a: u32, b: u32) -> bool {
-        self.ring[a as usize]
-            .iter()
-            .any(|&t| self.tris[t as usize].contains(&b))
+        self.shorter_ring(a, b).iter().any(|&t| {
+            let tri = self.tris[t as usize];
+            tri.contains(&a) && tri.contains(&b)
+        })
+    }
+
+    /// The triangles around the node of the two that has fewer. A corner of a
+    /// large flat face can have as many as there are nodes on its bores.
+    fn shorter_ring(&self, a: u32, b: u32) -> &[u32] {
+        let [a, b] = [a, b].map(|v| &self.ring[v as usize]);
+        if b.len() < a.len() { b } else { a }
     }
 
     fn apex(&self, t: u32, a: u32, b: u32) -> u32 {
@@ -988,11 +996,12 @@ mod tests {
 
     use super::*;
     use crate::part::Part;
+    use crate::prepare::Prepared;
     use crate::remus::shapes;
     use crate::seed::{seed_solid, split_node};
 
     fn start(part: &dyn Part, size: f64) -> Work<'_> {
-        let seed = seed_solid(part, size).unwrap();
+        let seed = seed_solid(&Prepared::new(part).unwrap(), size).unwrap();
         Work::new(seed, SizeField::new(size, 0.3, Vec::new())).unwrap()
     }
 

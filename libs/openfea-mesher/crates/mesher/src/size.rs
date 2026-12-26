@@ -72,6 +72,12 @@ impl SizeField {
         self.max_size
     }
 
+    /// How much the size may change per unit of distance.
+    #[must_use]
+    pub const fn growth(&self) -> f64 {
+        self.growth
+    }
+
     /// The demands the field is built from.
     #[must_use]
     pub fn demands(&self) -> &[SizeDemand] {

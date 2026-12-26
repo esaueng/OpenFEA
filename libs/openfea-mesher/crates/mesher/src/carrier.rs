@@ -6,6 +6,7 @@ use std::sync::Arc;
 use openfea_tetra::math::{Point3, Vec3};
 
 use crate::MeshError;
+use crate::nearest::Patch;
 use crate::part::{Curve, Foot, Part, Surface};
 
 /// One exact face with its outward side.
@@ -67,6 +68,12 @@ impl<'a> FaceCarrier<'a> {
         })
     }
 
+    /// The pieces of a fitted surface.
+    #[must_use]
+    pub fn patch(&self) -> Option<&dyn Patch> {
+        self.surface.patch()
+    }
+
     /// Largest absolute normal curvature at surface parameters `uv`.
     #[must_use]
     pub fn max_curvature(&self, uv: (f64, f64)) -> f64 {
@@ -121,7 +128,8 @@ pub struct Place {
     pub normal: Option<Vec3>,
 }
 
-/// One exact edge curve with an arc-length table.
+/// One exact edge curve, or a piece of it between two sharp corners, with an
+/// arc-length table.
 #[derive(Debug, Clone)]
 pub struct EdgeCarrier<'a> {
     curve: Arc<dyn Curve + 'a>,
@@ -138,16 +146,52 @@ const BENT: f64 = 1.001;
 const HALVINGS: usize = 40;
 /// Most pieces of one edge.
 const MOST_PIECES: usize = 20_000;
+/// Two corners closer together than this part of the edge are one.
+const SAME_CORNER: f64 = 1e-4;
 
 impl<'a> EdgeCarrier<'a> {
-    /// Read an edge and sample it.
+    /// Read an edge and sample it, from one end to the other.
     ///
     /// # Errors
     /// The kernel can not give the curve, or it is not one: it jumps, or has
     /// places that are not numbers.
     pub fn new(part: &'a dyn Part, edge: u32) -> Result<Self, MeshError> {
         let curve = part.curve(edge)?;
-        let (t0, t1) = curve.range();
+        let range = curve.range();
+        Self::over(curve, range, edge)
+    }
+
+    /// Read an edge as pieces that turn sharply only where one ends and the
+    /// next starts. Nearly always that is a single one.
+    ///
+    /// # Errors
+    /// As [`Self::new`].
+    pub fn pieces(part: &'a dyn Part, edge: u32) -> Result<Vec<Self>, MeshError> {
+        let whole = Self::new(part, edge)?;
+        let (t0, t1) = whole.curve.range();
+        let apart = SAME_CORNER * whole.length();
+        let mut cuts = vec![(t0, 0.0)];
+        for t in corners(whole.curve.as_ref()) {
+            let s = whole.length_at(t);
+            let last = cuts[cuts.len() - 1].1;
+            if s - last > apart && whole.length() - s > apart {
+                cuts.push((t, s));
+            }
+        }
+        if cuts.len() == 1 {
+            return Ok(vec![whole]);
+        }
+        cuts.push((t1, whole.length()));
+        cuts.windows(2)
+            .map(|w| Self::over(Arc::clone(&whole.curve), (w[0].0, w[1].0), edge))
+            .collect()
+    }
+
+    fn over(
+        curve: Arc<dyn Curve + 'a>,
+        (t0, t1): (f64, f64),
+        edge: u32,
+    ) -> Result<Self, MeshError> {
         let n = curve.pieces().max(1);
         let place = |i: usize| (t1 - t0) * i as f64 / n as f64 + t0;
         let marks: Vec<Point3> = (0..=n).map(|i| curve.at(place(i))).collect();
@@ -199,7 +243,7 @@ impl<'a> EdgeCarrier<'a> {
 }
 
 impl EdgeCarrier<'_> {
-    /// Total length of the edge.
+    /// Total length of the edge or piece.
     #[must_use]
     pub fn length(&self) -> f64 {
         self.lengths.last().copied().unwrap_or(0.0)
@@ -233,6 +277,33 @@ impl EdgeCarrier<'_> {
             }
         }
         self.at(f64::midpoint(lo, hi))
+    }
+
+    /// The two ends.
+    #[must_use]
+    pub fn ends(&self) -> [Point3; 2] {
+        [self.points[0], self.points[self.points.len() - 1]]
+    }
+
+    /// Points along the edge that follow it within a turn of about ten
+    /// degrees.
+    #[must_use]
+    pub fn samples(&self) -> &[Point3] {
+        &self.points
+    }
+
+    /// Arc length at a curve parameter.
+    fn length_at(&self, t: f64) -> f64 {
+        let up = self.params[self.params.len() - 1] >= self.params[0];
+        let before = |x: f64| if up { x < t } else { x > t };
+        let i = self
+            .params
+            .partition_point(|&x| before(x))
+            .clamp(1, self.params.len() - 1);
+        let (a, b) = (self.params[i - 1], self.params[i]);
+        // Steps have some length: the parameter runs through them.
+        let f = ((t - a) / (b - a)).clamp(0.0, 1.0);
+        (self.lengths[i] - self.lengths[i - 1]) * f + self.lengths[i - 1]
     }
 
     /// Curve parameter at arc length `s`.
@@ -331,9 +402,51 @@ impl EdgeCarrier<'_> {
     /// Whether the curve ends where it starts.
     #[must_use]
     pub fn is_closed(&self) -> bool {
-        let [start, end] = self.curve.ends();
+        let [start, end] = self.ends();
         distance(start, end) <= 1e-9 * (1.0 + self.length()) && self.length() > 0.0
     }
+}
+
+/// Sharpest turn of an exact face or edge that is taken for the leftover of a
+/// fit and not for a corner, in radians.
+pub const LARGEST_KINK: f64 = 0.1;
+
+/// Parameters inside a curve where its direction jumps, from start to end.
+fn corners(curve: &dyn Curve) -> Vec<f64> {
+    let (t0, t1) = curve.range();
+    let (lo, hi) = (t0.min(t1), t0.max(t1));
+    let mut marks = vec![lo];
+    for &k in curve.knots() {
+        if k > marks[marks.len() - 1] && k < hi {
+            marks.push(k);
+        }
+    }
+    marks.push(hi);
+    let mut out: Vec<f64> = marks
+        .windows(3)
+        .filter(|w| turns_at(curve, [w[0], w[1], w[2]]))
+        .map(|w| w[1])
+        .collect();
+    if t1 < t0 {
+        out.reverse();
+    }
+    out
+}
+
+/// Whether the curve has a corner at the middle one of three knots, seen from
+/// very close by on both sides.
+fn turns_at(curve: &dyn Curve, [before, knot, after]: [f64; 3]) -> bool {
+    let at = curve.at(knot);
+    let far = at.0.iter().fold(1e-3, |m: f64, c| m.max(c.abs()));
+    // Where the curve all but stands still it takes a longer look.
+    for near in [1e-5, 1e-3] {
+        let into = at - curve.at((before - knot) * near + knot);
+        let out = curve.at((after - knot) * near + knot) - at;
+        if into.length().min(out.length()) > 1e-12 * far {
+            return into.cross(out).length().atan2(into.dot(out)) > LARGEST_KINK;
+        }
+    }
+    false
 }
 
 /// Distance between two points.

@@ -186,6 +186,31 @@ pub enum VolumeDefect {
         /// Exact volume.
         exact: f64,
     },
+    /// An edge had to stay so far off the surface that the mesh no longer
+    /// has its shape.
+    #[error(
+        "the edge near ({}, {}, {}) would have to stay straight {by} off the surface, \
+         at a length of {length}",
+        at.0[0],
+        at.0[1],
+        at.0[2]
+    )]
+    TooStraight {
+        /// Where its middle would be on the surface.
+        at: Point3,
+        /// Distance from there to the edge.
+        by: f64,
+        /// Length of the edge.
+        length: f64,
+    },
+    /// Curved boundary triangles cross.
+    #[error("{count} pairs of curved triangles cross, first {} and {}", first[0], first[1])]
+    Crossing {
+        /// Number of crossing pairs.
+        count: usize,
+        /// The first pair, in index order.
+        first: [u32; 2],
+    },
     /// The mesh is not in as many pieces as the solid has lumps.
     #[error("the mesh is in {count} pieces")]
     Pieces {

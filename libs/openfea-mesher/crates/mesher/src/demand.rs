@@ -149,8 +149,18 @@ pub fn wall_demands(work: &Work<'_>, options: &MeshOptions, out: &mut Vec<SizeDe
     }
     let live: Vec<usize> = (0..work.tris.len()).filter(|&t| work.is_live(t)).collect();
     let corners = |t: usize| work.tris[t].map(|v| work.pos[v as usize]);
-    let tree = BoxTree::new(live.iter().map(|&t| box_around(corners(t))).collect());
-    let reach = options.max_size / options.thickness_factor;
+    // A tree per face: a flat one is no wall for itself, and its triangles
+    // can be needles by the thousand around one corner.
+    let mut members = vec![Vec::new(); work.faces.len()];
+    for &t in &live {
+        members[work.tags[t] as usize].push(t);
+    }
+    let around = |t: &usize| box_around(corners(*t));
+    let trees: Vec<BoxTree> = members
+        .iter()
+        .map(|own| BoxTree::new(own.iter().map(around).collect()))
+        .collect();
+    let faces = BoxTree::new(trees.iter().map(BoxTree::bounds).collect());
     for &t in &live {
         let [a, b, c] = corners(t);
         let Some(normal) = (b - a).cross(c - a).normalize() else {
@@ -158,11 +168,14 @@ pub fn wall_demands(work: &Work<'_>, options: &MeshOptions, out: &mut Vec<SizeDe
         };
         let at = a + ((b - a) + (c - a)) * (1.0 / 3.0);
         let into = -normal;
+        // A wall further away asks for no smaller size here than the ones
+        // measured before do.
+        let radius = distance(at, a).max(distance(at, b)).max(distance(at, c));
+        let largest = work.field.at(at) + work.field.growth() * radius;
+        let reach = options.max_size.min(largest) / options.thickness_factor;
         // Only the part of the ray that could matter.
-        let span = box_around([at, at + into * reach]);
         let mut nearest = f64::INFINITY;
-        tree.visit(span, |i| {
-            let h = live[i as usize];
+        let mut test = |h: usize| {
             let [p, q, r] = corners(h);
             let other = (q - p).cross(r - p);
             if h == t || other.dot(into) <= 0.0 || shares_edge(work, t, h) {
@@ -188,10 +201,17 @@ pub fn wall_demands(work: &Work<'_>, options: &MeshOptions, out: &mut Vec<SizeDe
             {
                 nearest = nearest.min(d);
             }
+        };
+        let (own, end) = (work.tags[t], at + into * reach);
+        let flat = work.faces[own as usize].is_planar();
+        faces.visit_line(at, end, |f| {
+            if f != own || !flat {
+                let members = &members[f as usize];
+                trees[f as usize].visit_line(at, end, |i| test(members[i as usize]));
+            }
         });
         if nearest < reach {
             let size = (nearest * options.thickness_factor).max(options.min_size);
-            let radius = distance(at, a).max(distance(at, b)).max(distance(at, c));
             out.push(SizeDemand {
                 at,
                 size,
@@ -271,6 +291,7 @@ mod tests {
     use std::f64::consts::PI;
 
     use super::*;
+    use crate::prepare::Prepared;
     use crate::remus::shapes;
     use crate::seed::seed_solid;
     use crate::size::SizeField;
@@ -281,7 +302,7 @@ mod tests {
         let part = shape.part();
         let mut options = MeshOptions::new(8.0);
         options.min_size = 0.5;
-        let seed = seed_solid(&part, 8.0).unwrap();
+        let seed = seed_solid(&Prepared::new(&part).unwrap(), 8.0).unwrap();
         let wanted = 2.0 * PI * 3.0 / 12.0;
         for run in &seed.chains {
             let demands = edge_demands(&run.carrier, &options);
@@ -304,7 +325,7 @@ mod tests {
         for (height, found) in [(1.0, true), (3.0, true), (3.5, false)] {
             let shape = shapes::block([60.0, 50.0, height]);
             let part = shape.part();
-            let seed = seed_solid(&part, 10.0).unwrap();
+            let seed = seed_solid(&Prepared::new(&part).unwrap(), 10.0).unwrap();
             let field = SizeField::new(10.0, 0.3, Vec::new());
             let work = Work::new(seed, field).unwrap();
             let mut out = Vec::new();
@@ -318,7 +339,7 @@ mod tests {
     fn least_strip_demand(width: f64) -> f64 {
         let shape = shapes::block([60.0, width, 50.0]);
         let part = shape.part();
-        let seed = seed_solid(&part, 10.0).unwrap();
+        let seed = seed_solid(&Prepared::new(&part).unwrap(), 10.0).unwrap();
         let mut work = Work::new(seed, SizeField::new(10.0, 0.3, Vec::new())).unwrap();
         // Nodes along the strips, so that edges run straight across.
         for _ in 0..3 {

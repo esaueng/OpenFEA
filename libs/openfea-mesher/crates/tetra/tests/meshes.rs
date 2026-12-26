@@ -225,6 +225,18 @@ fn a_surface_that_cannot_be_recovered_is_given_up() {
     }
 }
 
+/// All attempts share the steps, and every flip tried is one of them. Both
+/// keep a hopeless surface from taking minutes.
+#[test]
+fn every_attempt_and_every_flip_is_counted() {
+    let report = mesh(&support::hard(5359).1, &TetraOptions::default()).report;
+    assert_eq!(report.attempts, 2);
+    // 337,691 when this was written; 99,083 for the second attempt alone, and
+    // at most 285,651 without one of the two charges for flips.
+    let steps = report.recovery_steps;
+    assert!((300_000..400_000).contains(&steps), "{steps}");
+}
+
 #[test]
 fn a_long_bar_is_meshed() {
     for (sides, rings, step) in [(12, 700, 0.5), (4, 2000, 1.4)] {

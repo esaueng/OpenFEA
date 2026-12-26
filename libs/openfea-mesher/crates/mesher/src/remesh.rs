@@ -11,9 +11,9 @@
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;
 
-use openfea_tetra::math::HashSet;
+use openfea_tetra::math::{HashSet, Point3};
 
-use crate::carrier::EdgeCarrier;
+use crate::carrier::{EdgeCarrier, distance};
 use crate::demand::{FINEST, MAX_TURN, edge_demands, face_demands, strip_demands, wall_demands};
 use crate::seed::Seed;
 use crate::size::{SizeDemand, SizeField};
@@ -38,11 +38,6 @@ pub fn remesh<'a>(
     extra: &[SizeDemand],
 ) -> Result<Work<'a>, MeshError> {
     within_limits(seed.triangles.len(), seed.triangles.len(), MOST)?;
-    if least_triangles(&seed, options.max_size) > options.max_triangles as f64 {
-        return Err(MeshError::TooManyTriangles {
-            limit: options.max_triangles,
-        });
-    }
     let mut fixed_demands = extra.to_vec();
     for chain in &seed.chains {
         fixed_demands.extend(edge_demands(&chain.carrier, options));
@@ -127,21 +122,6 @@ const fn within_limits(live: usize, made: usize, limit: usize) -> Result<(), Mes
     }
 }
 
-/// A lower bound for the triangles that cover the part: no triangle has edges
-/// much longer than `size`. A size far too small for the part is known by it
-/// before any work.
-fn least_triangles(seed: &Seed<'_>, size: f64) -> f64 {
-    let area: f64 = seed
-        .triangles
-        .iter()
-        .map(|t| {
-            let [a, b, c] = t.map(|v| seed.positions[v as usize]);
-            0.5 * (b - a).cross(c - a).length()
-        })
-        .sum();
-    area / (0.25 * 3.0_f64.sqrt() * (LONG * size).powi(2))
-}
-
 /// Planned arc lengths of the nodes on one chain, at most `limit`.
 #[allow(clippy::while_float)] // Both sides grow to a known end.
 fn plan(work: &Work<'_>, c: usize, twin: bool, limit: usize) -> Result<Vec<f64>, MeshError> {
@@ -158,14 +138,14 @@ fn plan(work: &Work<'_>, c: usize, twin: bool, limit: usize) -> Result<Vec<f64>,
         let next = (s + step).min(length);
         let h1 = work.field.at(carrier.at(next));
         count += (next - s) / (0.5 * (h + h1));
+        // A step has a triangle of its own on each side. Compared as it is,
+        // for no integer may be large enough.
+        if count > limit.min(MOST) as f64 {
+            return Err(MeshError::TooManyTriangles { limit });
+        }
         table.push((next, count));
         s = next;
         h = h1;
-    }
-    // A step has a triangle of its own on each side. Compared as it is, for
-    // no integer may be large enough.
-    if count > limit.min(MOST) as f64 {
-        return Err(MeshError::TooManyTriangles { limit });
     }
     let least = least_steps(closed, carrier).max(if twin { 2 } else { 1 });
     let steps = ((count - 0.1).ceil().max(1.0) as usize).max(least);
@@ -189,6 +169,49 @@ fn plan(work: &Work<'_>, c: usize, twin: bool, limit: usize) -> Result<Vec<f64>,
     Ok(out)
 }
 
+/// A lower bound for the triangles that cover the surface with the sizes in
+/// force, or `limit` once it is reached.
+///
+/// Each present triangle is halved across its longest side until the size
+/// changes little within it. Then its area takes at least as many as fit into
+/// it at the largest size there.
+fn least_triangles(work: &Work<'_>, limit: f64) -> f64 {
+    let field = &work.field;
+    let mut stack: Vec<[Point3; 3]> = Vec::new();
+    let mut count = 0.0;
+    for t in (0..work.tris.len()).filter(|&t| work.is_live(t)) {
+        stack.push(work.tris[t].map(|v| work.pos[v as usize]));
+        while let Some([a, b, c]) = stack.pop() {
+            let centre = a + ((b - a) + (c - a)) * (1.0 / 3.0);
+            let radius = [a, b, c].map(|p| distance(p, centre));
+            let growth = field.growth() * radius.into_iter().fold(0.0, f64::max);
+            let size = field.at(centre);
+            let area = 0.5 * (b - a).cross(c - a).length();
+            // However small the size in the middle, this ends: a piece that
+            // counts for less than a tenth of a triangle stays whole.
+            let largest = 0.25 * 3.0_f64.sqrt() * (LONG * size).powi(2);
+            if growth > size && area > 0.1 * largest {
+                let sides = [distance(a, b), distance(b, c), distance(c, a)];
+                let [a, b, c] = if sides[1] > sides[0].max(sides[2]) {
+                    [b, c, a]
+                } else if sides[2] > sides[0] {
+                    [c, a, b]
+                } else {
+                    [a, b, c]
+                };
+                let half = a + (b - a) * 0.5;
+                stack.extend([[a, half, c], [half, b, c]]);
+                continue;
+            }
+            count += area / (0.25 * 3.0_f64.sqrt() * (LONG * (size + growth)).powi(2));
+            if count >= limit {
+                return limit;
+            }
+        }
+    }
+    count
+}
+
 /// One adaptation of the mesh to the field in force.
 fn adapt(work: &mut Work<'_>, options: &MeshOptions, passes: usize) -> Result<(), MeshError> {
     let mut ends: Vec<[u32; 2]> = work
@@ -208,6 +231,12 @@ fn adapt(work: &mut Work<'_>, options: &MeshOptions, passes: usize) -> Result<()
             plan(work, c, twin, options.max_triangles)
         })
         .collect::<Result<_, _>>()?;
+    let limit = options.max_triangles as f64;
+    if least_triangles(work, limit) >= limit {
+        return Err(MeshError::TooManyTriangles {
+            limit: options.max_triangles,
+        });
+    }
     // Every step has two triangles beside it, and no triangle has more than
     // three of them.
     let steps: usize = plans.iter().map(|p| p.len() - 1).sum();
@@ -498,7 +527,82 @@ fn polish(work: &mut Work<'_>) {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used)]
+
     use super::*;
+    use crate::prepare::Prepared;
+    use crate::remus::shapes;
+    use crate::seed::seed_solid;
+
+    /// A cube 60 wide under a field, before anything is split.
+    fn refused_untouched(field: SizeField, limit: usize) -> bool {
+        let shape = shapes::block([60.0; 3]);
+        let part = shape.part();
+        let seed = seed_solid(&Prepared::new(&part).unwrap(), 20.0).unwrap();
+        let mut work = Work::new(seed, field).unwrap();
+        let mut options = MeshOptions::new(20.0);
+        options.max_triangles = limit;
+        let before = work.tris.len();
+        let refused = matches!(
+            adapt(&mut work, &options, 1),
+            Err(MeshError::TooManyTriangles { .. })
+        );
+        assert!(!refused || work.tris.len() == before, "{}", work.tris.len());
+        refused
+    }
+
+    #[test]
+    fn too_many_triangles_are_foreseen_from_the_area() {
+        // No edge is longer than 1.41 times the size, here 1.
+        let least = 6.0 * 3600.0 / (0.25 * 3.0_f64.sqrt() * 2.0);
+        let field = || SizeField::new(1.0, 1e-9, Vec::new());
+        assert!(refused_untouched(field(), (least * 0.99) as usize));
+        assert!(!refused_untouched(field(), 400_000));
+        // Small sizes in the middle of the triangles count too.
+        let small = SizeDemand {
+            at: Point3::new(20.0, 40.0, 60.0),
+            size: 0.01,
+            reach: 5.0,
+        };
+        let field = SizeField::new(20.0, 0.7, vec![small]);
+        assert!(refused_untouched(field, 200_000));
+    }
+
+    #[test]
+    fn too_many_steps_are_foreseen_along_edges() {
+        let along = |size: f64, edges: &[(usize, [f64; 3])]| {
+            let mut out = Vec::new();
+            for &(axis, start) in edges {
+                for i in 0..=(60.0 / size) as usize {
+                    let mut at = start;
+                    at[axis] = size * i as f64;
+                    out.push(SizeDemand {
+                        at: Point3(at),
+                        size,
+                        reach: size,
+                    });
+                }
+            }
+            // The sizes grow so fast that the faces hardly count.
+            SizeField::new(20.0, 50.0, out)
+        };
+        // 600 steps on one edge.
+        let one = [(0, [0.0; 3])];
+        assert!(refused_untouched(along(0.1, &one), 500));
+        assert!(!refused_untouched(along(0.1, &one), 50_000));
+        // 200 on each of the twelve, which need 1600 triangles.
+        let mut all = Vec::new();
+        for axis in 0..3 {
+            for (p, q) in [(0.0, 0.0), (0.0, 60.0), (60.0, 0.0), (60.0, 60.0)] {
+                let mut start = [0.0; 3];
+                start[(axis + 1) % 3] = p;
+                start[(axis + 2) % 3] = q;
+                all.push((axis, start));
+            }
+        }
+        assert!(refused_untouched(along(0.3, &all), 1_500));
+        assert!(!refused_untouched(along(0.3, &all), 50_000));
+    }
 
     #[test]
     fn numbers_never_run_out_of_bits() {

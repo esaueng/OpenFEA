@@ -24,6 +24,7 @@ use openfea_tetra::math::{HashMap, HashSet};
 use openfea_tetra::math::{Point3, Vec3};
 
 use crate::carrier::distance;
+use crate::crossing::curved_crossing_pairs;
 use crate::surface::{curved_cone_volume, same_volume};
 use crate::volume::SolidMesh;
 use crate::{MeshError, VolumeDefect};
@@ -34,6 +35,11 @@ pub const TET_EDGES: [[usize; 2]; 6] = [[0, 1], [1, 2], [0, 2], [0, 3], [1, 3], 
 /// Smallest value the Jacobian determinant may take anywhere in an element,
 /// as a part of that of the element with straight edges.
 pub(crate) const MIN_JACOBIAN: f64 = 0.05;
+
+/// Furthest a straightened edge may be from the exact surface, as a part of its
+/// length. An arc is this far from its chord if it turns by 67 degrees, more
+/// than any edge does whose elements have the size they should have.
+pub(crate) const LARGEST_DENT: f64 = 0.15;
 
 /// How often an element may be halved to decide the sign of its Jacobian.
 const MAX_HALVINGS: usize = 12;
@@ -61,6 +67,8 @@ pub struct QuadraticMesh {
 /// exact surface.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Straightened {
+    /// The middle node.
+    pub node: u32,
     /// The faces on both sides, as indices like [`QuadraticMesh::tags`];
     /// twice the same inside a face.
     pub faces: [u32; 2],
@@ -70,6 +78,13 @@ pub struct Straightened {
     pub by: f64,
     /// Length of the edge.
     pub length: f64,
+}
+
+impl Straightened {
+    /// How far off the surface it is, as a part of its length.
+    pub(crate) fn dent(&self) -> f64 {
+        self.by / self.length
+    }
 }
 
 /// Measurements taken while curving the elements.
@@ -174,6 +189,7 @@ impl SolidMesh<'_> {
             let to = straight[v as usize - first];
             let (a, b) = ends[v as usize - first];
             straightened.push(Straightened {
+                node: v,
                 faces: [u32::MAX; 2],
                 at: positions[v as usize],
                 by: distance(positions[v as usize], to),
@@ -236,13 +252,43 @@ impl SolidMesh<'_> {
 impl QuadraticMesh {
     /// The mesh itself if it passes its check.
     pub(crate) fn checked(self) -> Result<Self, MeshError> {
+        #[cfg(test)]
+        crate::surface::tests::CHECKS.with(|c| c.borrow_mut()[2] += 1);
         self.check().map_err(MeshError::BadVolume)?;
         Ok(self)
     }
 
-    /// The mesh itself unless it misses the exact volume of the solid, because
-    /// too many edges had to stay straight.
+    /// Pairs of boundary triangles that cross. Between two walls close to each
+    /// other a straightened edge of one can reach through the other.
+    #[must_use]
+    pub fn crossings(&self) -> Vec<[u32; 2]> {
+        let at: HashSet<u32> = self.straightened.iter().map(|s| s.node).collect();
+        let near: Vec<bool> = self
+            .triangles
+            .iter()
+            .map(|t| t[3..].iter().any(|m| at.contains(m)))
+            .collect();
+        curved_crossing_pairs(&self.positions, &self.triangles, &near, usize::MAX)
+    }
+
+    /// The mesh itself unless edges had to stay straight that make it something
+    /// else than the solid: they are far off the surface, two walls cross, or
+    /// the volume is missed.
     pub(crate) fn exact(self, exact: f64) -> Result<Self, MeshError> {
+        if let Some(s) = self.straightened.iter().find(|s| s.dent() > LARGEST_DENT) {
+            return Err(MeshError::BadVolume(VolumeDefect::TooStraight {
+                at: s.at,
+                by: s.by,
+                length: s.length,
+            }));
+        }
+        let pairs = self.crossings();
+        if let Some(&first) = pairs.first() {
+            return Err(MeshError::BadVolume(VolumeDefect::Crossing {
+                count: pairs.len(),
+                first,
+            }));
+        }
         let filled = self.report.volume;
         if same_volume(filled, exact) {
             Ok(self)

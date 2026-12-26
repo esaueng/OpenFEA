@@ -32,6 +32,23 @@ impl Box3 {
     pub fn intersects(self, other: Self) -> bool {
         (0..3).all(|i| self.min.0[i] <= other.max.0[i] && self.max.0[i] >= other.min.0[i])
     }
+
+    /// Whether the line from `a` to `b` meets the box made a little larger:
+    /// no plane along the sides of the box or along the line and one of them
+    /// separates the two.
+    fn meets_line(self, a: Point3, b: Point3) -> bool {
+        let half = (b - a) * 0.5;
+        let away = (a + half) - (self.min + (self.max - self.min) * 0.5);
+        let size = (self.max - self.min) * 0.5;
+        let (d, w) = (away.0, half.0);
+        let slack = 1e-8 * (0..3).map(|k| size.0[k] + w[k].abs()).sum::<f64>();
+        let e = size.0.map(|x| x + slack);
+        (0..3).all(|k| {
+            let (i, j) = ((k + 1) % 3, (k + 2) % 3);
+            d[k].abs() <= e[k] + w[k].abs()
+                && (d[i] * w[j] - d[j] * w[i]).abs() <= e[i] * w[j].abs() + e[j] * w[i].abs()
+        })
+    }
 }
 
 /// Balanced binary tree of boxes, split at the median centre.
@@ -98,8 +115,26 @@ impl BoxTree {
         index
     }
 
+    /// The box around all, which nothing overlaps if there are none.
+    #[must_use]
+    pub fn bounds(&self) -> Box3 {
+        self.nodes
+            .first()
+            .map_or_else(|| box_around([]), |n| n.bounds)
+    }
+
     /// Call `visit` with every box that overlaps `test`.
-    pub fn visit(&self, test: Box3, mut visit: impl FnMut(u32)) {
+    pub fn visit(&self, test: Box3, visit: impl FnMut(u32)) {
+        self.visit_where(|b| b.intersects(test), visit);
+    }
+
+    /// Call `visit` with every box that the line from `a` to `b` meets, and
+    /// with those it just misses.
+    pub fn visit_line(&self, a: Point3, b: Point3, visit: impl FnMut(u32)) {
+        self.visit_where(|bounds| bounds.meets_line(a, b), visit);
+    }
+
+    fn visit_where(&self, near: impl Fn(Box3) -> bool, mut visit: impl FnMut(u32)) {
         if self.nodes.is_empty() {
             return;
         }
@@ -109,12 +144,12 @@ impl BoxTree {
             top -= 1;
             let at = stack[top];
             let node = &self.nodes[at as usize];
-            if !node.bounds.intersects(test) {
+            if !near(node.bounds) {
                 continue;
             }
             if node.right == 0 {
                 for &i in &self.order[node.first as usize..(node.first + node.count) as usize] {
-                    if self.boxes[i as usize].intersects(test) {
+                    if near(self.boxes[i as usize]) {
                         visit(i);
                     }
                 }
