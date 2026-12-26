@@ -199,7 +199,7 @@ fn a_middle_node_in_the_wrong_place_is_refused() {
     let out = Vec3([good.0[0], good.0[1], 0.0]).normalize().unwrap();
     // On the other wall; off the wall; and on it, but near one end.
     let other = good + out;
-    let off = good + out * 0.3;
+    let off = good + out * (0.02 * mesh.size.at(good));
     let turned = |angle: f64| {
         let [x, y, z] = good.0;
         let (s, c) = angle.sin_cos();

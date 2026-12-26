@@ -96,9 +96,7 @@ impl SolidMesh<'_> {
     /// Refuses when the curved elements do not add up to the volume inside the
     /// curved boundary, or miss the exact volume of the solid.
     pub fn to_quadratic(&self) -> Result<QuadraticMesh, MeshError> {
-        let mesh = self.curve()?;
-        mesh.check_exact(self.surface.report.exact_volume)?;
-        Ok(mesh)
+        self.curve()?.exact(self.surface.report.exact_volume)
     }
 
     /// [`Self::to_quadratic`] without the comparison to the exact volume.
@@ -223,26 +221,31 @@ impl SolidMesh<'_> {
                 six
             })
             .collect();
-        let mesh = QuadraticMesh {
+        QuadraticMesh {
             positions,
             tets,
             triangles,
             tags: self.surface.tags.clone(),
             straightened,
             report,
-        };
-        mesh.check().map_err(MeshError::BadVolume)?;
-        Ok(mesh)
+        }
+        .checked()
     }
 }
 
 impl QuadraticMesh {
-    /// Refuse a mesh that misses the exact volume of the solid, because too
-    /// many edges had to stay straight.
-    pub(crate) fn check_exact(&self, exact: f64) -> Result<(), MeshError> {
+    /// The mesh itself if it passes its check.
+    pub(crate) fn checked(self) -> Result<Self, MeshError> {
+        self.check().map_err(MeshError::BadVolume)?;
+        Ok(self)
+    }
+
+    /// The mesh itself unless it misses the exact volume of the solid, because
+    /// too many edges had to stay straight.
+    pub(crate) fn exact(self, exact: f64) -> Result<Self, MeshError> {
         let filled = self.report.volume;
         if same_volume(filled, exact) {
-            Ok(())
+            Ok(self)
         } else {
             Err(MeshError::BadVolume(VolumeDefect::Inexact {
                 filled,

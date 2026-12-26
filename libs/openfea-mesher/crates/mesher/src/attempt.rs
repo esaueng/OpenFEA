@@ -177,8 +177,8 @@ pub fn mesh_quadratic<'a>(
         finer.coarsened = mesh.coarsened;
         (mesh, ten) = (finer, next);
     }
-    ten.check_exact(mesh.surface.report.exact_volume)?;
-    Ok((mesh, ten))
+    let exact = mesh.surface.report.exact_volume;
+    Ok((mesh, ten.exact(exact)?))
 }
 
 /// Area between the straight edges and the surface.

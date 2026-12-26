@@ -6,7 +6,9 @@ use std::sync::Arc;
 
 use openfea_mesher::part::{Curve, Foot, KernelError, Part, Surface, Triangulation};
 use openfea_mesher::remus::RemusSolid;
-use openfea_mesher::{MeshError, MeshOptions, mesh_quadratic, mesh_solid};
+use openfea_mesher::{
+    MeshError, MeshOptions, SurfaceDefect, mesh_quadratic, mesh_solid, mesh_surface,
+};
 use openfea_tetra::math::Point3;
 use remus_math::mat::Mat4;
 use remus_operations::blend_ops::fillet_v2;
@@ -150,6 +152,113 @@ fn the_last_digit_does_not_decide_the_size_of_the_mesh() {
     assert!(folded > 8, "{folded}");
     assert!(counts[11] * 100 < counts[0] * 115, "{counts:?}");
     assert!(straightened < 8, "{straightened}");
+}
+
+/// Two solids that are given out as one.
+struct Pair<'a> {
+    parts: [&'a RemusSolid<'a>; 2],
+    vertices: Vec<Point3>,
+    edges: Vec<Vec<u32>>,
+}
+
+impl<'a> Pair<'a> {
+    fn new(a: &'a RemusSolid<'a>, b: &'a RemusSolid<'a>) -> Self {
+        let first = (0..a.face_count() as u32).map(|f| a.face_edges(f).to_vec());
+        let skipped = a.edge_count() as u32;
+        let second = (0..b.face_count() as u32)
+            .map(|f| b.face_edges(f).iter().map(|e| e + skipped).collect());
+        Self {
+            parts: [a, b],
+            vertices: [a.vertices(), b.vertices()].concat(),
+            edges: first.chain(second).collect(),
+        }
+    }
+
+    fn whose(&self, i: u32, first: usize) -> (&'a RemusSolid<'a>, u32) {
+        let first = first as u32;
+        if i < first {
+            (self.parts[0], i)
+        } else {
+            (self.parts[1], i - first)
+        }
+    }
+}
+
+impl Part for Pair<'_> {
+    fn face_count(&self) -> usize {
+        self.edges.len()
+    }
+    fn surface(&self, face: u32) -> Result<Arc<dyn Surface + '_>, KernelError> {
+        let (part, face) = self.whose(face, self.parts[0].face_count());
+        part.surface(face)
+    }
+    fn face_edges(&self, face: u32) -> &[u32] {
+        &self.edges[face as usize]
+    }
+    fn curve(&self, edge: u32) -> Result<Arc<dyn Curve + '_>, KernelError> {
+        let (part, edge) = self.whose(edge, self.parts[0].edge_count());
+        part.curve(edge)
+    }
+    fn vertices(&self) -> &[Point3] {
+        &self.vertices
+    }
+    fn triangulate(&self, chord: f64, turn: f64) -> Result<Triangulation, KernelError> {
+        let mut out = self.parts[0].triangulate(chord, turn)?;
+        let more = self.parts[1].triangulate(chord, turn)?;
+        let (nodes, faces) = (
+            out.positions.len() as u32,
+            self.parts[0].face_count() as u32,
+        );
+        out.positions.extend(more.positions);
+        let moved = more.triangles.iter().map(|t| t.map(|v| v + nodes));
+        out.triangles.extend(moved);
+        out.faces.extend(more.faces.iter().map(|f| f + faces));
+        Ok(out)
+    }
+}
+
+#[test]
+fn a_boundary_that_crosses_itself_is_refused() {
+    let mut options = MeshOptions::new(4.0);
+    options.separate_lumps = true;
+    for (apart, crosses) in [(20.0, false), (6.0, true)] {
+        let mut topo = Topology::new();
+        let [a, b] = [0, 1].map(|_| make_box(&mut topo, 10.0, 10.0, 10.0).unwrap());
+        let by = Mat4::translation(apart, 0.7 * apart, 0.4 * apart);
+        transform_solid(&mut topo, b, &by).unwrap();
+        let [a, b] = [a, b].map(|s| RemusSolid::new(&topo, s).unwrap());
+        let both = Pair::new(&a, &b);
+        match mesh_surface(&both, &options) {
+            Ok(mesh) => assert!(!crosses && mesh.report.lumps == 2),
+            Err(MeshError::BadSurface(SurfaceDefect::SelfIntersection { .. })) => {
+                assert!(crosses);
+            }
+            Err(other) => panic!("{other:?}"),
+        }
+        assert_eq!(mesh_quadratic(&both, &options).is_err(), crosses);
+    }
+}
+
+/// The largest elements that a ball can have leave far too much of it out.
+#[test]
+fn a_mesh_that_misses_the_volume_is_refused() {
+    let mut topo = Topology::new();
+    let ball = make_sphere(&mut topo, 10.0, 16).unwrap();
+    let part = RemusSolid::new(&topo, ball).unwrap();
+    let options = MeshOptions::new(1000.0);
+    for refused in [
+        mesh_surface(&part, &options).err(),
+        mesh_solid(&part, &options).err(),
+        mesh_quadratic(&part, &options).err(),
+    ] {
+        assert!(
+            matches!(
+                refused,
+                Some(MeshError::BadSurface(SurfaceDefect::Volume { .. }))
+            ),
+            "{refused:?}"
+        );
+    }
 }
 
 /// The piece of the ball on the other side of the cut has the same surfaces

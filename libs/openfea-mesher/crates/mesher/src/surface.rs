@@ -179,8 +179,7 @@ fn finish(work: Work<'_>, exact: f64) -> Result<SurfaceMesh<'_>, MeshError> {
         },
     };
     mesh.middles = mesh.middle_nodes();
-    mesh.check().map_err(MeshError::BadSurface)?;
-    Ok(mesh)
+    mesh.checked()
 }
 
 impl SurfaceMesh<'_> {
@@ -219,6 +218,13 @@ impl SurfaceMesh<'_> {
             }
         }
         out
+    }
+
+    /// The mesh itself if it passes its check. The only way out of this
+    /// module.
+    fn checked(mut self) -> Result<Self, MeshError> {
+        self.check().map_err(MeshError::BadSurface)?;
+        Ok(self)
     }
 
     /// Check the mesh and fill in the report.
@@ -509,7 +515,51 @@ pub fn curved_cone_volume(p: [Vec3; 3], m: [Vec3; 3]) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use super::same_volume;
+    #![allow(clippy::unwrap_used)]
+
+    use super::{mesh_surface, same_volume};
+    use crate::remus::shapes;
+    use crate::{MeshError, MeshOptions, SurfaceDefect, VolumeDefect, mesh_solid};
+
+    /// What makes a mesh hands it out through these, so a damaged one can
+    /// not leave.
+    #[test]
+    fn a_damaged_mesh_does_not_pass() {
+        let shape = shapes::bored_plate();
+        let part = shape.part();
+        let options = MeshOptions::new(4.0);
+        let mut mesh = mesh_surface(&part, &options).unwrap();
+        mesh.triangles.pop();
+        mesh.tags.pop();
+        assert!(matches!(
+            mesh.checked().err(),
+            Some(MeshError::BadSurface(SurfaceDefect::OpenEdges { .. }))
+        ));
+
+        let solid = || mesh_solid(&part, &options).unwrap();
+        let mut mesh = solid();
+        mesh.tets.pop();
+        assert!(matches!(
+            mesh.checked().err(),
+            Some(MeshError::BadVolume(VolumeDefect::Boundary { .. }))
+        ));
+
+        let ten = solid().to_quadratic().unwrap();
+        let mut bad = ten.clone();
+        bad.tets.pop();
+        assert!(matches!(
+            bad.checked().err(),
+            Some(MeshError::BadVolume(VolumeDefect::Volume { .. }))
+        ));
+        let exact = solid().surface.report.exact_volume;
+        assert!(ten.clone().exact(exact).is_ok());
+        for wrong in [exact * 1.02, exact * 0.98, f64::NAN] {
+            assert!(matches!(
+                ten.clone().exact(wrong).err(),
+                Some(MeshError::BadVolume(VolumeDefect::Inexact { .. }))
+            ));
+        }
+    }
 
     #[test]
     fn a_volume_that_is_not_a_number_is_never_the_right_one() {

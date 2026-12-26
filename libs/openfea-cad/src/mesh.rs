@@ -40,9 +40,12 @@ pub struct Coarsening {
 /// Mesh the body of a STEP file.
 ///
 /// # Errors
-/// Refuses a file that `read_step` refuses before it looks at triangles, one
+/// Refuses options that make no sense, a file that `read_step` refuses before it looks at triangles, one
 /// that does not hold exactly one body, and a body that the mesher refuses.
 pub fn mesh_step(bytes: &[u8], options: &MeshOptions) -> Result<BodyMesh, Refusal> {
+    options
+        .validate()
+        .map_err(|error| refusal("unmeshed", error))?;
     let text = decode(bytes);
     let contents = Contents::of(&text);
     contents.check()?;
@@ -65,11 +68,7 @@ pub fn mesh_step(bytes: &[u8], options: &MeshOptions) -> Result<BodyMesh, Refusa
         };
         refusal(code, error)
     })?;
-    let number = |face: &mut u32| *face = numbers[*face as usize];
-    mesh.tags.iter_mut().for_each(number);
-    for edge in &mut mesh.straightened {
-        edge.faces.iter_mut().for_each(number);
-    }
+    renumber(&mut mesh, &numbers);
     Ok(BodyMesh {
         mesh,
         coarsening: solid_mesh.coarsened.map(|made| Coarsening {
@@ -80,6 +79,15 @@ pub fn mesh_step(bytes: &[u8], options: &MeshOptions) -> Result<BodyMesh, Refusa
             max_nodes: made.max_nodes,
         }),
     })
+}
+
+/// Give the faces of a mesh other numbers.
+fn renumber(mesh: &mut QuadraticMesh, numbers: &[u32]) {
+    let number = |face: &mut u32| *face = numbers[*face as usize];
+    mesh.tags.iter_mut().for_each(number);
+    for edge in &mut mesh.straightened {
+        edge.faces.iter_mut().for_each(number);
+    }
 }
 
 /// The number that `read_step` gives each face of a solid in one piece: the
@@ -183,6 +191,21 @@ fn encode(answer: &Result<BodyMesh, Refusal>) -> Vec<u8> {
     out
 }
 
+/// The options as they come from JavaScript: zero stands for the default, and
+/// for no limit on the nodes. A missing argument comes as NaN and is refused
+/// like every other value that makes no sense.
+fn options(size: f64, min_size: f64, elements_per_circle: f64, max_nodes: usize) -> MeshOptions {
+    let mut options = MeshOptions::new(size);
+    if min_size != 0.0 {
+        options.min_size = min_size;
+    }
+    if elements_per_circle != 0.0 {
+        options.elements_per_circle = elements_per_circle;
+    }
+    options.max_nodes = (max_nodes > 0).then_some(max_nodes);
+    options
+}
+
 /// Meshes the STEP file in `input`, which came from `cad_alloc(length)` and is
 /// given back here. Zero for an option other than `size` means its default,
 /// and no limit for `max_nodes`. Returns a block like `cad_read_step`.
@@ -201,14 +224,7 @@ pub unsafe extern "C" fn cad_mesh_step(
     let bytes = std::slice::from_raw_parts(input, length).to_vec();
     let layout = std::alloc::Layout::from_size_align_unchecked(length.max(1), 8);
     std::alloc::dealloc(input, layout);
-    let mut options = MeshOptions::new(size);
-    if min_size > 0.0 {
-        options.min_size = min_size;
-    }
-    if elements_per_circle > 0.0 {
-        options.elements_per_circle = elements_per_circle;
-    }
-    options.max_nodes = (max_nodes > 0).then_some(max_nodes);
+    let options = options(size, min_size, elements_per_circle, max_nodes);
     let encoded = Box::leak(encode(&mesh_step(&bytes, &options)).into_boxed_slice());
     Box::into_raw(Box::new([encoded.as_mut_ptr() as usize, encoded.len()]))
 }
@@ -272,6 +288,177 @@ END-ISO-10303-21;
         sums
     }
 
+    /// A second ball beside the first, or as a hollow in it.
+    fn two_balls(hollow: bool) -> String {
+        let (solids, body, more, x) = if hollow {
+            (
+                "(#15)",
+                "BREP_WITH_VOIDS('',#16,(#41))",
+                "#41=ORIENTED_CLOSED_SHELL('',*,#40,.F.);",
+                "3.",
+            )
+        } else {
+            (
+                "(#15,#41)",
+                "MANIFOLD_SOLID_BREP('',#16)",
+                "#41=MANIFOLD_SOLID_BREP('',#40);",
+                "33.",
+            )
+        };
+        let more = format!(
+            "#40=CLOSED_SHELL('',(#42));
+{more}
+#42=ADVANCED_FACE('',(#43),#47,.T.);
+#43=FACE_BOUND('',#44,.T.);
+#44=VERTEX_LOOP('',#45);
+#45=VERTEX_POINT('',#46);
+#46=CARTESIAN_POINT('',({x},4.,1.));
+#47=SPHERICAL_SURFACE('',#48,4.);
+#48=AXIS2_PLACEMENT_3D('',#49,#13,#14);
+#49=CARTESIAN_POINT('',({x},4.,5.));
+ENDSEC;
+END-ISO"
+        );
+        BALL.replace("(#15)", solids)
+            .replace("MANIFOLD_SOLID_BREP('',#16)", body)
+            .replace("ENDSEC;\nEND-ISO", &more)
+    }
+
+    #[test]
+    fn files_that_cannot_be_meshed_are_refused_by_name() {
+        let refused = |text: &str| {
+            let refusal = mesh_step(text.as_bytes(), &MeshOptions::new(5.0)).unwrap_err();
+            (refusal.code, refusal.message)
+        };
+        assert_eq!(
+            refused(&two_balls(false)),
+            ("unsupported", "the file holds 2 bodies".into())
+        );
+        // The mesher could mesh this one. The reader refuses it, because it
+        // leaves out a body.
+        let more = BALL.replace("DATA;", "DATA;\nENDSEC;\nDATA;");
+        assert_eq!(
+            refused(&more),
+            ("unsupported", "the file has several DATA sections".into())
+        );
+        let wrong = MeshOptions::new(-5.0);
+        let refusal = mesh_step(BALL.as_bytes(), &wrong).unwrap_err();
+        assert_eq!(refusal.code, "unmeshed");
+        let coarse = MeshOptions::new(1e-4);
+        let refusal = mesh_step(&fixture("box-with-bore"), &coarse).unwrap_err();
+        assert_eq!(refusal.code, "too-large");
+    }
+
+    #[test]
+    fn straight_edges_get_the_numbers_of_the_reader_too() {
+        let mut mesh = mesh_step(BALL.as_bytes(), &MeshOptions::new(5.0))
+            .unwrap()
+            .mesh;
+        mesh.tags = vec![2, 0, 1];
+        mesh.straightened = vec![openfea_mesher::quadratic::Straightened {
+            faces: [1, 2],
+            at: mesh.positions[0],
+            by: 0.5,
+            length: 2.0,
+        }];
+        renumber(&mut mesh, &[4, 5, 7]);
+        assert_eq!(mesh.tags, [7, 4, 5]);
+        assert_eq!(mesh.straightened[0].faces, [5, 7]);
+    }
+
+    #[test]
+    fn options_left_out_have_their_defaults_and_wrong_ones_are_refused() {
+        let usual = MeshOptions::new(5.0);
+        assert_eq!(options(5.0, 0.0, 0.0, 0), usual);
+        let given = options(5.0, 0.5, 24.0, 1000);
+        assert_eq!(
+            (
+                given.max_size,
+                given.min_size,
+                given.elements_per_circle,
+                given.max_nodes
+            ),
+            (5.0, 0.5, 24.0, Some(1000))
+        );
+        for wrong in [f64::NAN, -1.0, f64::NEG_INFINITY] {
+            for made in [
+                options(wrong, 0.0, 0.0, 0),
+                options(5.0, wrong, 0.0, 0),
+                options(5.0, 0.0, wrong, 0),
+            ] {
+                assert!(made.validate().is_err(), "{made:?}");
+            }
+        }
+    }
+
+    /// Reads an answer the way JavaScript does.
+    #[test]
+    fn an_answer_holds_the_mesh_in_the_order_it_says() {
+        let options = MeshOptions {
+            max_nodes: Some(2_000),
+            ..MeshOptions::new(3.0)
+        };
+        let made = mesh_step(&fixture("box-with-bore"), &options);
+        let answer = encode(&made);
+        let BodyMesh { mut mesh, .. } = made.unwrap();
+        let word = |at: usize| u32::from_le_bytes(answer[at..at + 4].try_into().unwrap());
+        let start = 4 + word(0) as usize;
+        assert_eq!(start % 8, 0);
+        let header: serde_json::Value = serde_json::from_slice(&answer[4..start]).unwrap();
+        let count = |name: &str| header[name].as_u64().unwrap() as usize;
+        let (nodes, tets, triangles) = (count("nodes"), count("tets"), count("triangles"));
+        assert_eq!(
+            [nodes, tets, triangles],
+            [mesh.positions.len(), mesh.tets.len(), mesh.triangles.len()]
+        );
+        assert!(header.get("refusal").is_none());
+        assert_eq!(header["body"], 0);
+        assert_eq!(header["coarsening"]["maxNodes"], 2_000);
+        let corners = start + 24 * nodes;
+        let rims = corners + 40 * tets;
+        let tags = rims + 24 * triangles;
+        assert_eq!(answer.len(), tags + 4 * triangles);
+        for (i, point) in mesh.positions.iter().enumerate() {
+            for k in 0..3 {
+                let at = start + 24 * i + 8 * k;
+                let value = f64::from_le_bytes(answer[at..at + 8].try_into().unwrap());
+                assert_eq!(value.to_bits(), point.0[k].to_bits());
+            }
+        }
+        let words = |at: usize, values: Vec<u32>| {
+            for (i, value) in values.into_iter().enumerate() {
+                assert_eq!(word(at + 4 * i), value);
+            }
+        };
+        words(corners, mesh.tets.concat());
+        words(rims, mesh.triangles.concat());
+        words(tags, mesh.tags.clone());
+
+        mesh.straightened = vec![openfea_mesher::quadratic::Straightened {
+            faces: [5, 6],
+            at: mesh.positions[0],
+            by: 0.5,
+            length: 2.0,
+        }];
+        let first = mesh.positions[0].0;
+        let answer = encode(&Ok(BodyMesh {
+            mesh,
+            coarsening: None,
+        }));
+        let start = 4 + u32::from_le_bytes(answer[..4].try_into().unwrap()) as usize;
+        let header: serde_json::Value = serde_json::from_slice(&answer[4..start]).unwrap();
+        assert!(header["coarsening"].is_null());
+        assert_eq!(
+            header["straightened"],
+            serde_json::json!([{ "faces": [5, 6], "at": first, "by": 0.5, "length": 2.0 }])
+        );
+
+        let answer = encode(&Err(refusal("unmeshed", "why")));
+        let header: serde_json::Value = serde_json::from_slice(&answer[4..]).unwrap();
+        assert_eq!(header["refusal"]["code"], "unmeshed");
+        assert_eq!(header["nodes"], 0);
+    }
+
     /// The faces of the mesh are the faces of the view under the same numbers.
     #[test]
     fn faces_have_the_numbers_of_the_reader() {
@@ -283,6 +470,7 @@ END-ISO-10303-21;
         };
         for (name, bytes, size, count) in [
             ("ball", BALL.as_bytes().to_vec(), 3.0, 1),
+            ("hollow ball", two_balls(true).into_bytes(), 3.0, 2),
             ("box-with-bore", fixture("box-with-bore"), 5.0, 7),
             ("l-bracket-gusset", fixture("l-bracket-gusset"), 5.0, 11),
             ("multi-hole-plate", fixture("multi-hole-plate"), 5.0, 11),

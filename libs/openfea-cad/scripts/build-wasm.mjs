@@ -3,6 +3,7 @@
 //   node scripts/build-wasm.mjs           rebuild and write src/generated
 //   node scripts/build-wasm.mjs --check   rebuild and fail if the bytes differ
 //   node scripts/build-wasm.mjs --mesher FILE   build with the mesher too and write FILE
+//   node scripts/build-wasm.mjs --mesher-compiles   check only that this build compiles
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -17,8 +18,9 @@ const rustup = process.env.RUSTUP_HOME ?? join(homedir(), ".rustup");
 const cargo = process.env.CARGO_HOME ?? join(homedir(), ".cargo");
 const withMesher = process.argv.includes("--mesher") ? process.argv[process.argv.indexOf("--mesher") + 1] : null;
 if (withMesher === undefined) throw new Error("--mesher needs the file to write.");
+const checkMesher = process.argv.includes("--mesher-compiles");
 
-execFileSync("cargo", ["build", "--release", "--locked", "--lib", "--target", target, ...(withMesher ? ["--features", "mesher"] : [])], {
+execFileSync("cargo", [checkMesher ? "check" : "build", "--release", "--locked", "--lib", "--target", target, ...(withMesher || checkMesher ? ["--features", "mesher"] : [])], {
   cwd: root,
   stdio: ["ignore", "inherit", "inherit"],
   env: {
@@ -34,6 +36,7 @@ execFileSync("cargo", ["build", "--release", "--locked", "--lib", "--target", ta
     ].join("\x1f")
   }
 });
+if (checkMesher) process.exit(0);
 const bytes = readFileSync(join(root, "target", target, "release", "openfea_cad.wasm"));
 const sha256 = createHash("sha256").update(bytes).digest("hex");
 const file = join(root, "src/generated/cad.wasm");

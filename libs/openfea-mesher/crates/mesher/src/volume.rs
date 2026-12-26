@@ -49,15 +49,14 @@ pub fn fill_surface<'a>(
         wanted.max_tets = wanted.max_tets.min(nodes);
     }
     let filled = tetrahedralize(&input, &wanted)?;
-    let mesh = SolidMesh {
+    SolidMesh {
         surface,
         positions: filled.positions,
         tets: filled.tets,
         fill: filled.report,
         coarsened: None,
-    };
-    mesh.check().map_err(MeshError::BadVolume)?;
-    Ok(mesh)
+    }
+    .checked()
 }
 
 /// Signed inverse condition number of a tetrahedron: 1 for a regular one, 0
@@ -87,6 +86,12 @@ pub fn sicn(p: [Point3; 4]) -> f64 {
 }
 
 impl SolidMesh<'_> {
+    /// The mesh itself if it passes its check.
+    pub(crate) fn checked(self) -> Result<Self, MeshError> {
+        self.check().map_err(MeshError::BadVolume)?;
+        Ok(self)
+    }
+
     /// Corner positions of a tetrahedron.
     #[must_use]
     pub fn corners(&self, t: usize) -> [Point3; 4] {

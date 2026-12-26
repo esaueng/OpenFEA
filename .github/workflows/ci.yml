@@ -87,10 +87,11 @@ jobs:
           persist-credentials: false
           fetch-depth: 2
       - id: sources
-        run: git diff --quiet HEAD^1 -- libs/openfea-mesher libs/openfea-cad .github/workflows/ci.yml || echo "changed=true" >> "$GITHUB_OUTPUT"
+        run: git diff --quiet HEAD^1 -- libs/openfea-mesher libs/openfea-cad libs/openfea-mesh-intake/fixtures .github/workflows/ci.yml || echo "changed=true" >> "$GITHUB_OUTPUT"
       - if: steps.sources.outputs.changed
         run: |
           rustup toolchain install
           npm --prefix ../openfea-mesher run lint:rust
           npm --prefix ../openfea-mesher run test:rust
+          node scripts/build-wasm.mjs --mesher-compiles
         working-directory: libs/openfea-cad
