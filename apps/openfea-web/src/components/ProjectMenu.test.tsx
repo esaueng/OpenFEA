@@ -144,3 +144,29 @@ describe("ProjectMenu", () => {
     expect(calls).toEqual(["gallery", "shortcuts"]);
   });
 });
+
+describe("the STEP reader", () => {
+  test("is OpenCASCADE until Remus is chosen, and changes with the next page", () => {
+    window.localStorage.clear();
+    renderMenu();
+    const readers = within(screen.getByRole("radiogroup", { name: "Read STEP files with" }));
+    expect(readers.getByRole("radio", { checked: true }).textContent).toBe("OpenCASCADE");
+    fireEvent.click(readers.getByRole("radio", { name: "Remus (trial)" }));
+    expect(readers.getByRole("radio", { checked: true }).textContent).toBe("Remus (trial)");
+    expect(window.localStorage.getItem("opencae.step.reader")).toBe("remus");
+    expect(screen.getByText("Reload the page to change it.")).toBeTruthy();
+    fireEvent.click(readers.getByRole("radio", { name: "OpenCASCADE" }));
+    expect(window.localStorage.getItem("opencae.step.reader")).toBeNull();
+    expect(screen.queryByText("Reload the page to change it.")).toBeNull();
+  });
+
+  test("does not promise a STEP reader the browser will forget", () => {
+    renderMenu();
+    const blocked = vi.spyOn(window.localStorage, "setItem").mockImplementation(() => { throw new Error("blocked"); });
+    const readers = within(screen.getByRole("radiogroup", { name: "Read STEP files with" }));
+    fireEvent.click(readers.getByRole("radio", { name: "Remus (trial)" }));
+    blocked.mockRestore();
+    expect(readers.getByRole("radio", { checked: true }).textContent).toBe("OpenCASCADE");
+    expect(screen.getByText("This browser does not let the app store the choice.")).toBeTruthy();
+  });
+});

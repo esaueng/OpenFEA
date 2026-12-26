@@ -8,6 +8,7 @@ import type { ProjectShelf } from "../lib/projectShelf";
 import { BUILDER_URL, FEEDBACK_URL, GITHUB_URL, GUIDE_URL } from "../links";
 import { PROJECT_FILE_ACCEPT } from "../openableFiles";
 import { handleRadioGroupKeyDown, radioTabIndex } from "./radioGroupKeyboard";
+import { StepReaderRow } from "./StepReaderRow";
 import { KofiLink } from "./KofiLink";
 import type { UnitSystem } from "../unitDisplay";
 import type { ThemeMode } from "../workspaceViewTypes";
@@ -155,6 +156,7 @@ function ProjectMenuPopover({ onClose, name, onRename, redoLabel, onRedo, librar
             </button>
           </div>
         </div>
+        <StepReaderRow />
         <ProjectMenuTools onOpenValidationGallery={onOpenValidationGallery} onOpenShortcutGuide={onOpenShortcutGuide} />
         <ProjectMenuLinks />
       </div>

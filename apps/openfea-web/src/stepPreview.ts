@@ -13,7 +13,7 @@ import {
   readStepFileForDisplay,
   type StepDisplayLod
 } from "./stepDisplayTessellation";
-import { readStepFileInDisplayWorker } from "./workers/stepDisplayWorkerClient";
+import { readStepFile } from "./stepReader";
 import { loadModule } from "./lib/loadModule";
 
 let occtPromise: Promise<OcctImporter> | null = null;
@@ -160,7 +160,7 @@ export async function stepPreviewFromBase64(contentBase64: string, color: string
   const bytes = base64ToUint8Array(contentBase64);
   const result = typeof Worker === "undefined"
     ? readStepFileForDisplay(await getOcctImporter(), bytes, options?.lod)
-    : await readStepFileInDisplayWorker(bytes, options?.lod);
+    : await readStepFile(contentBase64, bytes, options?.lod);
 
   if (result.success && (result.meshes ?? []).some(hasRenderableOcctMesh)) {
     return normalizedStepPreviewFromMeshes(result.meshes ?? [], color, options);

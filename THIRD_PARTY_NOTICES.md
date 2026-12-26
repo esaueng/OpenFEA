@@ -20,6 +20,22 @@ not change the license of OpenFEA source code.
   - Preserve copyright and license notices.
   - Ensure users can receive, inspect, and replace or modify LGPL-covered components as required by the applicable LGPL terms.
 
+### Remus
+
+- Purpose: reads STEP files for the 3D view, on trial. Compiled into
+  `libs/openfea-cad/src/generated/cad.wasm`.
+- Source: https://github.com/esaueng/remus, at the commit in
+  `libs/openfea-cad/Cargo.toml`.
+- From its NOTICE file: "This product includes software developed by the
+  brepkit contributors. This distribution contains modifications maintained by
+  Esau Engineering. [...] This product includes modified portions of Truck's
+  truck-geometry package, developed by the Truck contributors
+  (https://github.com/ricosjp/truck), distributed under the Apache License,
+  Version 2.0."
+- License: Apache-2.0. The Rust crates compiled with it are under MIT,
+  Apache-2.0 or similar permissive licenses; `libs/openfea-cad/Cargo.lock`
+  lists them.
+
 ## Meshing Components
 
 ### Gmsh

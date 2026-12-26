@@ -55,3 +55,23 @@ jobs:
       - run: pnpm --filter @openfea/kernel lint:rust
       - run: pnpm --filter @openfea/kernel test:rust
       - run: pnpm --filter @openfea/kernel verify:wasm
+
+  # The same for the STEP reader. It compiles all of Remus, so it runs only when
+  # the sources or the compiled file change.
+  cad:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - id: sources
+        run: git diff --quiet HEAD^1 -- libs/openfea-cad .github/workflows/ci.yml || echo "changed=true" >> "$GITHUB_OUTPUT"
+      - if: steps.sources.outputs.changed
+        run: |
+          rustup toolchain install
+          cargo fmt --check
+          cargo clippy --release --locked --all-targets -- -D warnings
+          node scripts/build-wasm.mjs --check
+        working-directory: libs/openfea-cad

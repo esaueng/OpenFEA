@@ -175,9 +175,14 @@ const curvedFaces = new WeakMap<object, Array<CurvedFace & { faceId: string; mes
 export function stepCurvedFaces(registry: Pick<StepFaceRegistry, "faces" | "meshes">, meshIndices?: readonly number[]): Array<CurvedFace & { faceId: string }> {
   let faces = curvedFaces.get(registry);
   if (!faces) {
-    faces = registry.faces.flatMap(({ faceId, meshIndex, area, triangleRange }) => {
+    // Some readers give the radius. The layout of their triangles can hide it.
+    const exact = new Map(registry.meshes.flatMap((mesh, index) => mesh.faceRanges.flatMap(({ first, surface }) =>
+      surface?.kind === "cylinder" ? [[`${index}:${first}`, surface.radius] as const] : [])));
+    faces = registry.faces.flatMap(({ faceId, meshIndex, area, triangleRange, surfaceType }) => {
+      // Triangles without width bend a flat face by their rounding.
+      if (surfaceType === "planar") return [];
       const mesh = registry.meshes[meshIndex];
-      const radius = mesh && curvatureRadius(mesh, triangleRange);
+      const radius = exact.get(`${meshIndex}:${triangleRange[0]}`) ?? (mesh && curvatureRadius(mesh, triangleRange));
       return radius === undefined ? [] : [{ faceId, meshIndex, area, radius }];
     });
     curvedFaces.set(registry, faces);

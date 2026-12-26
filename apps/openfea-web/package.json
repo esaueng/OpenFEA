@@ -11,6 +11,7 @@
     "preview": "vite preview --port 5173"
   },
   "dependencies": {
+    "@openfea/cad": "workspace:*",
     "@openfea/core": "workspace:*",
     "@openfea/core-adapter": "workspace:*",
     "@openfea/kernel": "workspace:*",

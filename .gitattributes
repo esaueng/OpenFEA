@@ -1,2 +1,4 @@
 # Compiled kernel, embedded as text.
 packages/kernel/src/generated/*.ts linguist-generated=true -diff
+# STEP reader, compiled from Rust.
+libs/openfea-cad/src/generated/cad.wasm binary linguist-generated=true
