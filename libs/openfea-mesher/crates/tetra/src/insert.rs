@@ -81,7 +81,7 @@ pub fn locate(mesh: &Mesh, p: Point3, from: u32, rng: &mut Rng) -> Result<u32, R
 impl Cavity {
     /// Collect the tets that contain `p`, starting from one of them. More
     /// than one when `p` lies on a face or an edge.
-    fn collect_core(&mut self, mesh: &mut Mesh, p: Point3, seed: u32) -> Result<u32, Reject> {
+    fn collect_core(&mut self, mesh: &mut Mesh, p: Point3, seed: u32) -> Result<u64, Reject> {
         let set = mesh.new_set();
         self.tets.clear();
         self.tets.push(seed);
@@ -139,7 +139,7 @@ impl Cavity {
         &mut self,
         mesh: &mut Mesh,
         p: Point3,
-        set: u32,
+        set: u64,
         fixed: &dyn Fn(u32, u32) -> bool,
     ) -> Result<(), Reject> {
         let mut i = 0;
@@ -176,7 +176,7 @@ impl Cavity {
 
     /// Drop tets until every outer face sees `p` strictly, then list the
     /// outer faces.
-    fn settle(&mut self, mesh: &mut Mesh, p: Point3, set: u32) -> Result<(), Reject> {
+    fn settle(&mut self, mesh: &mut Mesh, p: Point3, set: u64) -> Result<(), Reject> {
         loop {
             let mut dropped = false;
             let mut i = 0;
@@ -219,7 +219,7 @@ impl Cavity {
     }
 
     /// Restrict the cavity to the part face-connected to its core.
-    fn connected(&mut self, mesh: &mut Mesh, set: u32) {
+    fn connected(&mut self, mesh: &mut Mesh, set: u64) {
         self.queue.clear();
         self.queue.extend_from_slice(&self.tets[..self.core]);
         for &t in &self.queue {

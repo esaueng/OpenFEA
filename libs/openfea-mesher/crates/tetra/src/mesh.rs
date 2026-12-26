@@ -21,6 +21,10 @@ pub const EDGE: [[usize; 2]; 6] = [[0, 1], [0, 2], [0, 3], [1, 2], [1, 3], [2, 3
 /// Most tets the packed face codes can address.
 pub const MAX_TETS: usize = 1 << 30;
 
+/// Most triangles and nodes of a surface to fill, so that the tets it takes
+/// stay well within [`MAX_TETS`].
+pub const MAX_SURFACE: usize = MAX_TETS >> 5;
+
 #[inline]
 pub const fn code(t: u32, f: usize) -> u32 {
     (t << 2) | f as u32
@@ -70,7 +74,7 @@ pub struct Ring {
 
 #[derive(Clone, Copy)]
 struct Slot {
-    epoch: u32,
+    epoch: u64,
     key: [u32; 3],
     /// Neighbour code outside the hole, with its mark, when `outer` is set.
     code: u32,
@@ -101,13 +105,15 @@ pub struct Mesh {
     free: Vec<u32>,
     live: usize,
     /// Membership stamps for [`Self::replace`] and cavity growth.
-    stamp: Vec<u32>,
-    epoch: u32,
+    /// They count operations, of which a large mesh can take more than 32
+    /// bits hold; a stamp used twice would leave tets out of a star.
+    stamp: Vec<u64>,
+    epoch: u64,
     /// Membership stamps for star traversal.
-    seen: Vec<u32>,
-    seen_epoch: u32,
+    seen: Vec<u64>,
+    seen_epoch: u64,
     slots: Vec<Slot>,
-    slot_epoch: u32,
+    slot_epoch: u64,
     touched: Vec<usize>,
     created: Vec<u32>,
     stack: Vec<u32>,
@@ -302,18 +308,18 @@ impl Mesh {
     }
 
     /// Start a new membership set over tets.
-    pub fn new_set(&mut self) -> u32 {
+    pub fn new_set(&mut self) -> u64 {
         self.epoch += 1;
         self.epoch
     }
 
     #[inline]
-    pub fn in_set(&self, t: u32, set: u32) -> bool {
+    pub fn in_set(&self, t: u32, set: u64) -> bool {
         self.stamp[t as usize] == set
     }
 
     #[inline]
-    pub fn put(&mut self, t: u32, set: u32) {
+    pub fn put(&mut self, t: u32, set: u64) {
         self.stamp[t as usize] = set;
     }
 

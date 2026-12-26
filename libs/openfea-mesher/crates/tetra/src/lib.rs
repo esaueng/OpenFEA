@@ -65,7 +65,7 @@ mod verify;
 use math::Point3;
 
 pub use error::TetraError;
-pub use quality::QualitySummary;
+pub use quality::{QualitySummary, summarize};
 pub use surface::TriangleSurface;
 
 /// How to fill a surface.
@@ -268,7 +268,9 @@ fn fill(
         .unwrap_or_else(|| facts.size.iter().sum::<f64>() / facts.size.len().max(1) as f64);
     improve::Improver::new(mesh, given, &[]).flips(mesh, 0.5);
     let mut sizes = refine::Sizes::new(facts.size.clone(), target, options.grading);
-    refine::refine(mesh, &mut sizes, surface, options.max_tets)?;
+    // Half of the numbers there are, because dead tets keep theirs a while.
+    let max_tets = options.max_tets.min(mesh::MAX_TETS / 2);
+    refine::refine(mesh, &mut sizes, surface, max_tets)?;
     improve::Improver::new(mesh, given, &[]).run(mesh, 6);
     Ok(())
 }

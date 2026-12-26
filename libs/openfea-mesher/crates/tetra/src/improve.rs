@@ -22,9 +22,9 @@ pub struct Improver {
     /// When a tet at each vertex last changed, and when each tet was last
     /// tried by flips and by [`Self::rebuild`]. A tet is not tried again
     /// while nothing around its vertices changes.
-    changed: Vec<u32>,
-    tried: [Vec<u32>; 2],
-    clock: u32,
+    changed: Vec<u64>,
+    tried: [Vec<u64>; 2],
+    clock: u64,
     /// Goal for the tet at a thin surface triangle: a little below the best
     /// SICN any tet on that triangle can have.
     goals: HashMap<[u32; 3], f64>,

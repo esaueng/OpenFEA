@@ -3,7 +3,7 @@
 use crate::error::TetraError;
 use crate::geom::{cross, dot, norm, sub, xyz};
 use crate::math::{HashMap, Point3, orient2d};
-use crate::mesh::triple;
+use crate::mesh::{MAX_SURFACE, triple};
 
 /// A closed triangle surface around the material to fill.
 ///
@@ -32,6 +32,19 @@ pub struct SurfaceFacts {
     pub size: Vec<f64>,
 }
 
+/// Node and tet numbers have 32 bits. Refuse what might need more.
+fn within_limits(triangles: usize, positions: usize) -> Result<(), TetraError> {
+    for (what, count) in [("triangles", triangles), ("positions", positions)] {
+        if count > MAX_SURFACE {
+            return Err(TetraError::WorkLimit {
+                what,
+                limit: MAX_SURFACE,
+            });
+        }
+    }
+    Ok(())
+}
+
 impl TriangleSurface {
     pub(crate) fn corners(&self, t: usize) -> [Point3; 3] {
         self.triangles[t].map(|v| self.positions[v as usize])
@@ -42,6 +55,7 @@ impl TriangleSurface {
         if self.triangles.is_empty() {
             return Err(TetraError::EmptySurface);
         }
+        within_limits(self.triangles.len(), self.positions.len())?;
         if self.tags.len() != self.triangles.len() {
             return Err(TetraError::TagCount {
                 triangles: self.triangles.len(),
@@ -168,4 +182,26 @@ fn collinear(p: [Point3; 3]) -> bool {
         let flat = p.map(|v| [v[(k + 1) % 3], v[(k + 2) % 3]]);
         orient2d(flat[0], flat[1], flat[2]) == 0.0
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn surfaces_with_too_many_numbers_are_refused() {
+        assert_eq!(within_limits(MAX_SURFACE, MAX_SURFACE), Ok(()));
+        for (what, counts) in [
+            ("triangles", [MAX_SURFACE + 1, 4]),
+            ("positions", [4, MAX_SURFACE + 1]),
+        ] {
+            assert_eq!(
+                within_limits(counts[0], counts[1]),
+                Err(TetraError::WorkLimit {
+                    what,
+                    limit: MAX_SURFACE
+                })
+            );
+        }
+    }
 }
