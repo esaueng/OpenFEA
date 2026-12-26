@@ -34,7 +34,8 @@ pub struct Coarsening {
 const TRIES: usize = 8;
 /// Most tries given up early because the mesh became far too large. They cost
 /// little, and each makes the elements 1.7 times larger, so sizes a million
-/// times too small still lead to a mesh.
+/// times too small still lead to a mesh. The tries end before that when the
+/// elements can not get any larger.
 const UNFINISHED: usize = 64;
 /// Part of the node limit to aim for when making the elements larger.
 const AIM: f64 = 0.92;
@@ -43,6 +44,9 @@ const WASTE: f64 = 0.6;
 /// Power of the element size by which the number of nodes falls: 2 for thin
 /// sheets, 3 for solid blocks.
 const FALL: f64 = 2.3;
+
+/// How much larger the elements get after a size at which no mesh was usable.
+const STEP: f64 = 1.25;
 
 /// Rounds of smaller elements around edges that had to stay straight.
 const REFINEMENTS: usize = 3;
@@ -62,38 +66,92 @@ pub fn mesh_solid<'a>(
     options: &MeshOptions,
 ) -> Result<SolidMesh<'a>, MeshError> {
     options.validate()?;
-    fitted(&Prepared::new(part)?, options)
+    fitted(&Prepared::new(part)?, options, &mut Search::new())
+}
+
+/// What is known about the sizes that were tried.
+struct Search {
+    /// The next one, as a factor for the sizes asked for.
+    factor: f64,
+    /// The largest factor known to need too many nodes, or to lead to no
+    /// usable mesh.
+    above: f64,
+    needed: Option<usize>,
+    finished: usize,
+    unfinished: usize,
+    /// Why the last mesh was not usable, if that was not its size.
+    failure: Option<MeshError>,
+}
+
+impl Search {
+    const fn new() -> Self {
+        Self {
+            factor: 1.0,
+            above: 1.0,
+            needed: None,
+            finished: 0,
+            unfinished: 0,
+            failure: None,
+        }
+    }
+
+    const fn may_go_on(&self) -> bool {
+        self.finished < TRIES && self.unfinished < UNFINISHED
+    }
+
+    /// Whether to go on with larger elements after this fault of a mesh with
+    /// `factor`. A fault at the size asked for has nothing to do with the
+    /// node limit.
+    fn takes(&self, factor: f64, fault: &MeshError) -> bool {
+        factor > 1.0 && !is_about_the_part(fault) && self.may_go_on()
+    }
+
+    fn go_on(&mut self, factor: f64, fault: MeshError) {
+        self.failure = Some(fault);
+        self.above = factor;
+        self.factor = factor * STEP;
+    }
+
+    /// Why there is no mesh.
+    fn refusal(&mut self, limit: usize) -> MeshError {
+        let failure = self.failure.take();
+        failure.unwrap_or(MeshError::TooManyNodes { limit })
+    }
 }
 
 /// The mesh, with larger elements where that is needed to stay within the
 /// node limit.
-fn fitted<'a>(prepared: &Prepared<'a>, options: &MeshOptions) -> Result<SolidMesh<'a>, MeshError> {
+fn fitted<'a>(
+    prepared: &Prepared<'a>,
+    options: &MeshOptions,
+    search: &mut Search,
+) -> Result<SolidMesh<'a>, MeshError> {
     let Some(limit) = options.max_nodes else {
         return attempt(prepared, options, &[]);
     };
-    // The largest factor known to need too many nodes, and the mesh of the
-    // smallest one known to fit.
-    let mut factor = 1.0_f64;
-    let mut above = 1.0_f64;
+    // The mesh of the smallest factor known to fit.
     let mut best: Option<SolidMesh<'a>> = None;
-    let mut needed = None;
-    let (mut finished, mut unfinished) = (0, 0);
-    while finished < TRIES && unfinished < UNFINISHED {
-        let (nodes, mesh) = match attempt(prepared, &options.coarser(factor), &[]) {
+    while search.may_go_on() {
+        let factor = search.factor;
+        let enlarged = options.coarser(factor);
+        let (nodes, mesh) = match attempt(prepared, &enlarged, &[]) {
             Ok(mesh) => (Some(mesh.ten_node_count()), Some(mesh)),
             Err(e) if is_too_large(&e) => (None, None),
-            // With elements this large the solid cannot be meshed any more.
-            // What stood in the way before is the number of nodes.
-            Err(e) if factor > 1.0 && !is_about_the_part(&e) => break,
+            Err(_) if best.is_some() => break,
+            Err(e) if search.takes(factor, &e) => {
+                search.finished += 1;
+                search.go_on(factor, e);
+                continue;
+            }
             Err(e) => return Err(e),
         };
         if nodes.is_some() {
-            finished += 1;
+            search.finished += 1;
         } else {
-            unfinished += 1;
+            search.unfinished += 1;
         }
         if factor <= 1.0 {
-            needed = nodes;
+            search.needed = nodes;
         }
         if let (Some(count), Some(mut mesh)) = (nodes, mesh)
             && count <= limit
@@ -103,28 +161,40 @@ fn fitted<'a>(prepared: &Prepared<'a>, options: &MeshOptions) -> Result<SolidMes
                     requested_size: options.max_size,
                     used_size: options.max_size * factor,
                     factor,
-                    needed_nodes: needed,
+                    needed_nodes: search.needed,
                     max_nodes: limit,
                 });
             }
             best = Some(mesh);
-            if factor <= 1.0 || count as f64 >= WASTE * limit as f64 || factor < 1.1 * above {
+            // Close below a size that failed there may be others that do.
+            if factor <= 1.0
+                || count as f64 >= WASTE * limit as f64
+                || factor < 1.1 * search.above
+                || search.failure.is_some()
+            {
                 break;
             }
         } else {
-            above = factor;
+            search.above = factor;
             if best.is_none() {
+                if prepared.is_coarsest(&enlarged) {
+                    break;
+                }
                 // An unfinished mesh needs at least the limit; how much more
                 // is not known.
                 let excess = nodes.map_or(3.0, |n| n as f64 / limit as f64);
-                factor *= (excess / AIM).powf(1.0 / FALL).max(1.05);
+                // Around a tight bend the nodes can hardly get fewer over a
+                // wide range of sizes. After two finished meshes with too many
+                // the steps grow.
+                let power = nodes.map_or(1, |_| search.finished.max(2) - 1);
+                search.factor *= (excess / AIM).powf(power as f64 / FALL).max(1.05);
                 continue;
             }
         }
         let fits = best.as_ref().and_then(|m| m.coarsened);
-        factor = (above * fits.map_or(above, |c| c.factor)).sqrt();
+        search.factor = (search.above * fits.map_or(search.above, |c| c.factor)).sqrt();
     }
-    best.ok_or(MeshError::TooManyNodes { limit })
+    best.ok_or_else(|| search.refusal(limit))
 }
 
 /// Whether the attempt ended because the mesh became too large.
@@ -180,8 +250,24 @@ pub fn mesh_quadratic<'a>(
 ) -> Result<(SolidMesh<'a>, QuadraticMesh), MeshError> {
     options.validate()?;
     let prepared = Prepared::new(part)?;
+    let mut search = Search::new();
+    loop {
+        let mesh = fitted(&prepared, options, &mut search)?;
+        let factor = mesh.coarsened.map_or(1.0, |c| c.factor);
+        match curved(&prepared, options, mesh) {
+            Err(e) if search.takes(factor, &e) => search.go_on(factor, e),
+            result => return result,
+        }
+    }
+}
+
+/// `mesh` with ten-node elements, and smaller ones where those would fold.
+fn curved<'a>(
+    prepared: &Prepared<'a>,
+    options: &MeshOptions,
+    mut mesh: SolidMesh<'a>,
+) -> Result<(SolidMesh<'a>, QuadraticMesh), MeshError> {
     let limit = options.max_nodes.unwrap_or(usize::MAX);
-    let mut mesh = fitted(&prepared, options)?;
     mesh.unfold(limit);
     let exact = mesh.surface.report.exact_volume;
     let mut ten = mesh.curve()?;
@@ -195,7 +281,7 @@ pub fn mesh_quadratic<'a>(
         {
             break;
         }
-        let Ok(mut finer) = attempt(&prepared, &used, &extra) else {
+        let Ok(mut finer) = attempt(prepared, &used, &extra) else {
             break;
         };
         if finer.ten_node_count() > limit {

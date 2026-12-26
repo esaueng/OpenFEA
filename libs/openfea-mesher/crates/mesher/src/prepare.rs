@@ -106,6 +106,13 @@ impl<'a> Prepared<'a> {
         }
     }
 
+    /// Whether larger sizes than these would change nothing: all of them are
+    /// cut to the same largest one.
+    pub(crate) fn is_coarsest(&self, options: &MeshOptions) -> bool {
+        let least = MeshOptions::FEWEST_PER_CIRCLE;
+        options.min_size >= LARGEST_SIZE * self.extent && options.elements_per_circle <= least
+    }
+
     /// Refuse sizes that are far too small for the part.
     ///
     /// No triangle has edges much longer than the size, which gives a lower

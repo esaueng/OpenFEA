@@ -4,6 +4,7 @@
 #![allow(clippy::unwrap_used, clippy::panic)]
 
 use std::f64::consts::FRAC_PI_2;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use openfea_mesher::part::{Curve, KernelError, Part, Surface, Triangulation};
@@ -262,6 +263,179 @@ fn the_strips_around_a_bend_are_divided() {
     for size in [1.9, 2.0, 2.1] {
         let longest = longest_edge(&mesh_surface(&part, &MeshOptions::new(size)).unwrap());
         assert!(longest < 1.5 * size, "{longest} instead of {size}");
+    }
+}
+
+/// A limit below what the largest elements need is noticed when they can not
+/// get any larger.
+#[test]
+fn an_impossible_node_limit_ends_the_search() {
+    let mut topo = Topology::new();
+    let solid = bored_block(&mut topo);
+    let kernel = RemusSolid::new(&topo, solid).unwrap();
+    for size in [20.0, 0.01] {
+        let part = Watched {
+            part: &kernel,
+            made: Mutex::default(),
+        };
+        let mut options = MeshOptions::new(size);
+        options.max_nodes = Some(20);
+        assert!(matches!(
+            mesh_quadratic(&part, &options),
+            Err(MeshError::TooManyNodes { limit: 20 })
+        ));
+        let tries = part.made.into_inner().unwrap().len();
+        // The largest size is ten times the part, 1000, for the smallest
+        // elements too, which are a fifth of the others.
+        let factor: f64 = 5.0 * 1000.0 / size;
+        let most = factor.log(1.67).ceil() + 3.0;
+        assert!((tries as f64) <= most, "{tries} tries, not {most}");
+    }
+}
+
+/// A bore close to the side of a block. For some sizes the curved elements
+/// would lose its shape, and the nodes hardly get fewer over a wide range of
+/// sizes. Neither ends the search as long as larger elements would do.
+#[test]
+fn every_node_limit_that_can_be_kept_is_kept() {
+    for (wall, least) in [(0.1, 1050), (0.2, 750), (0.3, 750)] {
+        let mut topo = Topology::new();
+        let block = make_box(&mut topo, 40.0, 30.0, 20.0).unwrap();
+        let bore = make_cylinder(&mut topo, 5.0, 60.0).unwrap();
+        let place = Mat4::translation(20.0, 5.0 + wall, -5.0);
+        transform_solid(&mut topo, bore, &place).unwrap();
+        let solid = boolean(&mut topo, BooleanOp::Cut, block, bore).unwrap();
+        let part = RemusSolid::new(&topo, solid).unwrap();
+        for limit in (least..2400).step_by(150) {
+            let mut options = MeshOptions::new(2.0);
+            options.min_size = 1.8;
+            options.thickness_factor = 0.0;
+            options.strip_factor = 0.0;
+            options.max_nodes = Some(limit);
+            match mesh_quadratic(&part, &options) {
+                Ok((_, ten)) => assert!(ten.positions.len() <= limit),
+                Err(refusal) => panic!("wall {wall}, limit {limit}: {refusal}"),
+            }
+        }
+    }
+}
+
+/// A part whose edges are off its faces, but only while the kernel is asked
+/// for triangles of some sizes.
+struct Fickle<'a> {
+    part: &'a dyn Part,
+    /// Between these distances from the faces.
+    faulty: [f64; 2],
+    is_faulty: AtomicBool,
+    asked: Mutex<Vec<f64>>,
+}
+
+#[derive(Debug)]
+struct FickleCurve<'a> {
+    curve: Arc<dyn Curve + 'a>,
+    is_faulty: &'a AtomicBool,
+}
+
+impl Curve for FickleCurve<'_> {
+    fn range(&self) -> (f64, f64) {
+        self.curve.range()
+    }
+    fn at(&self, t: f64) -> Point3 {
+        let mut p = self.curve.at(t);
+        if self.is_faulty.load(Ordering::Relaxed) {
+            let (from, to) = self.range();
+            let f = (t - from) / (to - from);
+            let off = 4.0 * f * (1.0 - f);
+            p.0 = p.0.map(|c| c + off);
+        }
+        p
+    }
+    fn ends(&self) -> [Point3; 2] {
+        self.curve.ends()
+    }
+    fn knots(&self) -> &[f64] {
+        self.curve.knots()
+    }
+    fn pieces(&self) -> usize {
+        self.curve.pieces()
+    }
+}
+
+impl Part for Fickle<'_> {
+    fn face_count(&self) -> usize {
+        self.part.face_count()
+    }
+    fn surface(&self, face: u32) -> Result<Arc<dyn Surface + '_>, KernelError> {
+        self.part.surface(face)
+    }
+    fn face_edges(&self, face: u32) -> &[u32] {
+        self.part.face_edges(face)
+    }
+    fn curve(&self, edge: u32) -> Result<Arc<dyn Curve + '_>, KernelError> {
+        Ok(Arc::new(FickleCurve {
+            curve: self.part.curve(edge)?,
+            is_faulty: &self.is_faulty,
+        }))
+    }
+    fn vertices(&self) -> &[Point3] {
+        self.part.vertices()
+    }
+    fn triangulate(&self, chord: f64, turn: f64) -> Result<Triangulation, KernelError> {
+        let [from, to] = self.faulty;
+        self.asked.lock().unwrap().push(chord);
+        // The first question is about the part and not about a size.
+        let is_first = self.asked.lock().unwrap().len() == 1;
+        let is_faulty = !is_first && from < chord && chord < to;
+        self.is_faulty.store(is_faulty, Ordering::Relaxed);
+        self.part.triangulate(chord, turn)
+    }
+}
+
+/// With a node limit it is not the caller who chose the size, so one at which
+/// the mesh is of no use is no reason to give up.
+#[test]
+fn the_search_goes_on_after_a_size_that_does_not_work() {
+    let mut topo = Topology::new();
+    let solid = make_box(&mut topo, 60.0, 50.0, 40.0).unwrap();
+    let kernel = RemusSolid::new(&topo, solid).unwrap();
+    let mesh = |size: f64, limit: Option<usize>, faulty: [f64; 2]| {
+        let part = Fickle {
+            part: &kernel,
+            faulty: faulty.map(|size| 0.02 * size),
+            is_faulty: AtomicBool::new(false),
+            asked: Mutex::default(),
+        };
+        let mut options = MeshOptions::new(size);
+        options.max_nodes = limit;
+        let used = mesh_quadratic(&part, &options).map(|(m, ten)| {
+            (
+                ten.positions.len(),
+                m.coarsened.map_or(size, |c| c.used_size),
+            )
+        });
+        (used, part.asked.into_inner().unwrap().len())
+    };
+    let limit = 6_000;
+    let (plain, _) = mesh(1.0, Some(limit), [0.0, 0.0]);
+    let (nodes, size) = plain.unwrap();
+    assert!(nodes <= limit && size > 3.0, "{nodes} {size}");
+    for start in [1.0, 0.01] {
+        let (other, _) = mesh(start, Some(limit), [2.0, 1.3 * size]);
+        let (nodes, used) = other.unwrap();
+        assert!(nodes <= limit && used >= 1.3 * size, "{nodes} {used}");
+    }
+    // If nothing works the reason is that and not the number of nodes.
+    let (refusal, asked) = mesh(1.0, Some(limit), [2.0, 1e9]);
+    assert!(
+        matches!(refusal, Err(MeshError::BadSurface(_))),
+        "{refusal:?}"
+    );
+    assert!(asked < 20, "{asked}");
+    // At the size asked for the fault is reported as it is.
+    for limit in [None, Some(1_000_000)] {
+        let (refusal, asked) = mesh(8.0, limit, [2.0, 10.0]);
+        assert!(matches!(refusal, Err(MeshError::BadSurface(_))));
+        assert!(asked < 4);
     }
 }
 

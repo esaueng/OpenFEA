@@ -36,6 +36,9 @@ pub struct MeshOptions {
 }
 
 impl MeshOptions {
+    /// Least value of [`Self::elements_per_circle`].
+    pub(crate) const FEWEST_PER_CIRCLE: f64 = 3.0;
+
     /// The defaults for elements of at most `max_size`.
     #[must_use]
     pub fn new(max_size: f64) -> Self {
@@ -59,7 +62,7 @@ impl MeshOptions {
         Self {
             max_size: self.max_size * factor,
             min_size: self.min_size * factor,
-            elements_per_circle: (self.elements_per_circle / factor).max(3.0),
+            elements_per_circle: (self.elements_per_circle / factor).max(Self::FEWEST_PER_CIRCLE),
             thickness_factor: self.thickness_factor * factor,
             strip_factor: self.strip_factor * factor,
             ..*self
@@ -84,7 +87,9 @@ impl MeshOptions {
         if !(self.min_size > 0.0 && self.min_size <= self.max_size) {
             return bad("min_size", self.min_size, "must be in (0, max_size]");
         }
-        if !(self.elements_per_circle.is_finite() && self.elements_per_circle >= 3.0) {
+        if !(self.elements_per_circle.is_finite()
+            && self.elements_per_circle >= Self::FEWEST_PER_CIRCLE)
+        {
             return bad(
                 "elements_per_circle",
                 self.elements_per_circle,
