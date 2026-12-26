@@ -26,9 +26,10 @@ for the method, how accurate it is, and what is missing.
 - Each boundary triangle has the number of its face.
 - `max_nodes` is kept by making all elements larger. The result says by how
   much, and which edges had to stay straight.
-- The same file gives the same mesh on every run. A native build and the
-  WebAssembly build round sines and cosines differently and make different
-  meshes.
+- The same file gives the same mesh on every run. An ordinary native build and
+  the WebAssembly build round sines and cosines differently and make different
+  meshes. [Mesher](../../docs/architecture/mesher.md#accuracy) says which native
+  build makes the same ones.
 
 ## Work on it
 
@@ -49,3 +50,6 @@ browser, build a file of its own:
 ```sh
 node libs/openfea-cad/scripts/build-wasm.mjs --mesher /tmp/cad-mesher.wasm
 ```
+
+`--mesher-compiles` only checks that the feature compiles for WebAssembly, as
+CI does.

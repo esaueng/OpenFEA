@@ -6,83 +6,96 @@ Date: 2026-12-26. Status: works on files with one body, not used by the app.
 
 OpenFEA is to run without OpenCASCADE and Gmsh ([STEP reader](step-reader.md) has the order of steps). This is the replacement for the mesher in Gmsh.
 
-- **It lives here and not in the geometry kernel.** A kernel makes triangles to look at. What an analysis needs from a mesh is another matter, and the kernel may be replaced. The mesher therefore asks for a part through a few traits (`crates/mesher/src/part.rs`): faces and edges with stable numbers, the nearest point on a face with its normal and curvature, points on an edge, a closed triangulation and the volume. Only `remus.rs` beside it names Remus. The crate that fills the inside knows no kernel at all.
+- **It lives here and not in the geometry kernel.** A kernel makes triangles to look at. What an analysis needs from a mesh is another matter, and the kernel may be replaced. The mesher therefore asks for a part through a few traits (`crates/mesher/src/part.rs`): faces and edges with stable numbers, the nearest point on a face with its normal and curvature, a point between two others along a spline, points on an edge, and a closed triangulation. Only `remus.rs` beside it names Remus. The crate that fills the inside knows no kernel at all.
 - **No code of another mesher was read or used.** Every method comes from a published paper named in the module that uses it.
 - **A mesh is returned only if it passed every check.** Otherwise there is an error with the reason.
 
-The code was written as a prototype in the Remus repository and moved here with its tests. The vector arithmetic of `crates/tetra/src/math.rs` follows `remus-math`, so the move changed no byte of the 144 meshes described below.
+The code was written as a prototype in the Remus repository and moved here with its tests. The move changed no byte of the 144 meshes described below; changes made since then did.
 
 ## Method
 
-1. **Start** from the kernel's closed triangulation, where neighbouring faces already share their nodes. Working on it, and not in the plane of each face's parameters, means that seams, poles and trimmed faces need no special treatment.
-2. **Element size.** The requested size, made smaller by the curvature of faces and edges (12 elements around a circle), thin walls, narrow strips and short edges, down to a fifth of the requested size. It grows by at most 0.7 per unit of distance (Persson, 2006).
+1. **Start** from the kernel's closed triangulation, where neighbouring faces already share their nodes. Working on it, and not in the plane of each face's parameters, means that seams, trimmed faces and the poles of analytic surfaces need no special treatment. A pole or tip of a spline does: the search for the nearest point knows it, but if the kernel triangulates it badly the part is refused.
+2. **Element size.** The requested size, made smaller by the curvature of faces and edges (12 elements around a circle), thin walls and narrow strips, down to a fifth of the requested size. Short edges, and bends that would turn by more than 0.8 radians within one element, may go down to a fiftieth. It grows by at most 0.7 per unit of distance (Persson, 2006).
 3. **Surface.** Edges of the part are divided first. Then triangle edges are split, merged, swapped and smoothed until they have the wanted size (Botsch and Kobbelt, 2004), and every new node is put on the exact face.
 4. **Inside.** A Delaunay mesh of the surface nodes, in which missing edges and triangles are recovered, then new nodes from the surface inwards (Rebay, 1993), then flips and smoothing for quality. The surface stays exactly as it was.
-5. **Ten nodes.** Middle nodes go onto the exact face. For each element a bound on its Jacobian determinant proves that it does not fold (Johnen, Remacle and Geuzaine, 2013). Where it would, the edge stays straight, and the result says which edges and by how much.
+5. **Ten nodes.** Middle nodes go onto the exact face, to the place between the two corner nodes along the face, so that they can not land on the other side of a slot. For each element a bound on its Jacobian determinant proves that it does not fold (Johnen, Remacle and Geuzaine, 2013). Where it would, the edge stays straight, and the result says which edges and by how much.
 6. **Node limit.** If the mesh has more nodes than allowed, all elements are made larger until it fits, and the result says by how much.
 
-The checks: the surface is closed, does not cross itself, lies on the exact faces and faces outwards; no element is inverted; the volume of the ten-node mesh is within 1% of the exact one.
+The checks:
+
+- The surface is closed, does not cross itself, lies on the exact faces and faces outwards.
+- Every middle node lies on its face, on the side that faces the way of the corner nodes, and near the middle. This looks for the nearest point on the face anew and does not use the way the node was placed.
+- No face has a sharp edge inside it. A spline can have one, and the mesh would cut it off. The error names the face.
+- No element is inverted, and none is flat (SICN below 0.000001).
+- The volume of the ten-node mesh is within 1% of the exact one.
+
+The exact volume is integrated here, over the exact faces, starting from the kernel's triangulation. It is compared with a finer one, and the part is refused if they differ by more than a quarter of the 1%. Against the integration of Remus, on 76 parts at both sizes, the median difference is 2e-11 and the largest 0.017%, on a cone on a hemisphere where Remus is the one further from the true value. A triangulation that left out a whole face would not be noticed by the volume, but it would not be closed.
+
+Work is limited by counts and not by a clock, so the same file is refused on every machine: 400,000 triangles, estimated before the work starts, and a number of steps for recovering edges and triangles.
 
 ## Accuracy
 
-Measured with the native build on the parts of this repository and the test files of Remus, at sizes 12 and 5 mm. Gmsh stands for what the app does today, with the same size and 12 elements around a circle.
+These are the meshes of the WebAssembly build, for the parts of this repository and the test files of Remus, at sizes 12 and 5 mm. Gmsh stands for what the app does today, with the same size and 12 elements around a circle.
 
-- **Validity.** All 144 meshes of 72 files are valid, checked by a separate program. Twelve files hold a part that another one holds too, so these are 60 parts. The volume is at most 0.40% off, on a small cone on a hemisphere.
-- **Number of elements.** 1.24 times that of Gmsh in the median of 27 parts at both sizes. More than 4 times on a thin sheet, a thin shell and a hemisphere with a cone. There the energy of Gmsh's coarser meshes is 18% and 34% off for the first two, against 4% and 7%.
-- **Worst element.** Better than Gmsh's in 50 of 54 meshes (SICN, median 0.48 over all 144). The lowest value, 0.004, is at a slot 0.01 mm wide. Gmsh leaves out three of the eleven faces of that block.
+The solutions were computed on meshes of a native build that gives the same bytes. It needs the target `x86_64-unknown-linux-musl`, whose sine and cosine are those of WebAssembly, and the functions `hypot`, `cbrt`, `exp`, `log` and `pow` of Rust's own `libm` in place of those of musl. The nodes and elements of all 144 meshes are then the same. In two of them the face numbers differ, because the call for the browser gives both halves of a ball one number, as the STEP reader does.
+
+- **Validity.** All 144 meshes of 72 files are valid, checked by a separate program. Twelve files hold a part that another one holds too, so these are 60 parts. The volume is at most 0.52% off, on a small cone on a hemisphere, and 0.24% on the others.
+- **Number of elements.** 1.23 times that of Gmsh in the median of 27 parts at both sizes. At 12 mm it is 4.0 times on a thin sheet and 3.6 times on a thin shell, where the energy of Gmsh's coarser meshes is 18% and 34% off, against 4% and 8%. On a hemisphere with a cone it is 6.8 times at 12 mm (258 against 38) and 33 times at 5 mm (367 against 11).
+- **Worst element.** Better than Gmsh's in 49 of 54 meshes (SICN, median 0.45 over all 144). The lowest value, 0.005, is at a slot 0.01 mm wide. Gmsh leaves out three of the eleven faces of that block. The lowest one elsewhere is 0.25.
 - **Error of the solution**, as a multiple of Gmsh's at the same number of nodes, averaged over several sizes:
 
 | Case | Error in | Ratio |
 | --- | --- | --- |
-| Block with slot, bent and opened | energy | 1.14, 0.83 |
+| Block with slot, bent and opened | energy | 1.13, 0.81 |
 | Long bar | energy | 1.59 |
 | Thin sheet | energy | 0.78 |
-| Thin shell | energy | 1.07 |
-| Bracket with gusset | energy | 0.94 |
-| Filleted block, clamped and pulled | energy | 0.93, 0.54 |
-| Tray, and its ridge | energy | 0.89, 0.87 |
-| Strip with hole | energy | 0.82 |
-| Plate with hole | hoop stress, mean and largest | 0.95, 1.02 |
-| Thick tube under pressure | hoop stress, mean | 0.66 |
+| Thin shell | energy | 1.00 |
+| Bracket with gusset | energy | 0.93 |
+| Filleted block, clamped and pulled | energy | 0.93, 0.55 |
+| Tray, and its ridge | energy | 0.89, 0.86 |
+| Strip with hole | energy | 0.84 |
+| Plate with hole | hoop stress, mean and largest | 1.00, 0.92 |
+| Thick tube under pressure | hoop stress, mean | 0.68 |
 
 It is about as accurate as Gmsh. The bar is worse, though its ratio is rough, because the error of Gmsh does not fall steadily there. The meshes are coarser than those of the prototype before its defaults were changed, which had the better ratios on plates with a hole.
 
+Rounding decides ties between equal choices, so a build with another sine makes other meshes. Eight variants whose coordinates differ in the last digit, on 14 sensitive parts, have at most 1.26 times as many elements as each other, and 1.45 times on a cone of 83 to 195 elements. All of them passed the checks above.
+
 ## In the browser
 
-The feature `mesher` of `openfea-cad` adds one call, `cad_mesh_step`: a STEP file, a size and options in, the mesh out. It is off, and the committed `cad.wasm` is built without it. With it the file grows from 3.11 MB to 4.88 MB, and from 1.11 MB to 1.78 MB compressed. About half of that is the exact volume, which Remus works out in a crate of its own that nothing else needs.
+The feature `mesher` of `openfea-cad` adds one call, `cad_mesh_step`: a STEP file, a size and options in, the mesh out. It is off, and the committed `cad.wasm` is built without it. With it the file grows from 3.11 MB to 3.78 MB, and from 1.11 MB to 1.36 MB compressed.
 
-Times of one mesh in a worker of headless Chromium, in seconds, as processor time of the worker. The machine was busy with other work, so the time on the clock is not exact. The median of three runs, but one run for the three parts at the end, which had to be made coarser to fit the node limit of 166,666.
+Times of one mesh in a worker of headless Chromium, in seconds, as processor time of the worker. The median of three runs, but one run for the three parts at the end, which had to be made coarser to fit the node limit of 166,666.
 
 | Part, size in mm | Ours: time | nodes | Gmsh: time | nodes |
 | --- | --- | --- | --- | --- |
-| Seed holder tray, 12 | 3.9 | 25,005 | 3.8 | 23,938 |
-| Seed holder tray, 5 | 5.3 | 48,150 | 6.6 | 49,773 |
-| Bracket with gusset, 12 | 0.12 | 1,451 | 0.65 | 1,758 |
-| Bracket with gusset, 5 | 0.41 | 13,120 | 0.98 | 10,114 |
-| Plate with holes, 12 | 0.24 | 3,535 | 1.0 | 4,086 |
-| Plate with holes, 5 | 0.32 | 6,911 | 0.87 | 6,204 |
-| Block with slot, 12 | 0.41 | 4,598 | 5.2 | 2,481 |
-| Block with slot, 5 | 0.44 | 9,140 | 13.6 | 3,937 |
-| Seed holder tray, 2 | 18 | 142,108 | 24 | 136,986 |
-| Block with slot, 1 | 10 | 140,141 | 35 | 55,037 |
-| Scale platform, 3 | 10.5 | 134,482 | 4.4 | 91,445 |
+| Seed holder tray, 12 | 2.9 | 25,046 | 3.8 | 23,938 |
+| Seed holder tray, 5 | 3.7 | 47,957 | 6.0 | 49,773 |
+| Bracket with gusset, 12 | 0.09 | 1,443 | 0.59 | 1,758 |
+| Bracket with gusset, 5 | 0.26 | 13,071 | 0.94 | 10,114 |
+| Plate with holes, 12 | 0.19 | 3,611 | 0.95 | 4,086 |
+| Plate with holes, 5 | 0.22 | 6,907 | 0.88 | 6,204 |
+| Block with slot, 12 | 0.34 | 5,252 | 4.7 | 2,481 |
+| Block with slot, 5 | 0.31 | 8,909 | 12.2 | 3,937 |
+| Seed holder tray, 2 | 8.9 | 141,907 | 21.5 | 136,986 |
+| Block with slot, 1 | 4.4 | 136,699 | 32.8 | 55,037 |
+| Scale platform, 3 | 5.6 | 134,499 | 4.4 | 91,445 |
 
 Gmsh tries the block with the slot again and again until a mesh is good enough. It uses threads of its own beside the worker, which are not in the table. Its times do not include finding the face of each triangle, which the app does afterwards and our mesher does not need.
 
-The WebAssembly memory grew to at most 72 MB with ours. Each Gmsh module starts with 64 MB, and the app makes a new one for each try, up to ten for the block. The process of the page reached 235 MB with ours and 733 MB with Gmsh.
+The WebAssembly memory grew to at most 69 MB with ours. Each Gmsh module starts with 64 MB, and the app makes a new one for each try, up to ten for the block. The process of the page reached 224 MB with ours and 746 MB with Gmsh.
 
-- **The meshes are not those of the native build.** WebAssembly brings its own sine and cosine, whose last digit differs. Only 20 of the 144 meshes are the same; most have within 5% as many elements, but the extremes are 32% fewer and 41% more. All 144 are valid by the same separate program, the same parts are refused, the median worst element is the same (0.48), and the largest volume error is 0.46%. A native build with the same mathematics library gave the same bytes as WebAssembly on the four meshes tried. Differences between browsers are therefore not expected, but only Chromium was tried.
-- **A third of the time goes into one operation.** The vector arithmetic multiplies and adds with one rounding (`mul_add`), which WebAssembly has to imitate. With the faster imitation of Remus the tray at 12 mm takes about 14% less time with the same bytes. With two roundings it takes about 41% less, but the meshes change.
+An ordinary native build has another sine and cosine, whose last digit differs, and makes other meshes. The tests of the crates run on such a build. Differences between browsers are not expected, because WebAssembly brings its own functions, but only Chromium was tried.
 
 ## Solving
 
-Three parts were meshed by the WebAssembly build and solved through the adapter and the solver the app uses. The node order and the turning of all 5,414 boundary triangles are those of `packages/core`, the reaction is the applied 500 N, and all 29 faces have the numbers the app finds with its own comparison. Largest displacement in mm:
+Three parts were meshed by the WebAssembly build and solved through the adapter and the solver the app uses. The node order and the turning of all 5,408 boundary triangles are those of `packages/core`, the reaction is the applied 500 N, and all 29 faces have the numbers the app finds with its own comparison. Largest displacement in mm:
 
 | Part, size in mm | Ours | Gmsh |
 | --- | --- | --- |
-| Box with bore, 6 | 0.008716 | 0.008692 |
-| Bracket with gusset, 5 | 0.0002167 | 0.0002160 |
-| Plate with holes, 5 | 0.40679 | 0.40625 |
+| Box with bore, 6 | 0.008713 | 0.008692 |
+| Bracket with gusset, 5 | 0.0002168 | 0.0002160 |
+| Plate with holes, 5 | 0.40680 | 0.40625 |
 
 ## What is missing
 
@@ -90,5 +103,9 @@ Three parts were meshed by the WebAssembly build and solved through the adapter 
 - **Finer elements at chosen places**, and the presets of the app.
 - **Two test files are refused** although they hold a solid: `openzcad_e_nurbs_fillet_plate`, whose edges are 0.9 mm off a face, and `shapr_untrimmed_nurbs_domain`, whose surface crosses itself.
 - **A solid in separate pieces** is refused, because a support on one does not hold the other. With `separate_lumps` it is meshed.
-- **Edges that stay straight.** Up to 244 in the seed holder tray, whose pocket walls touch at an angle of zero, and 151 in all meshes of the other files together.
+- **Edges that stay straight.** In the seed holder tray, whose pocket walls touch at an angle of zero, 242 at 12 mm, 226 at 5 mm and 301 at 2 mm with the node limit. In all other files 22 together, at 12 and 5 mm.
+- **Splines with a sharp edge inside a face** are refused. The mesh would have to keep that edge like one between two faces.
+- **A cone written as a spline** is refused, because the volume measured on the kernel's triangulation does not settle; it is 15% short at the start. Cones written as cones are meshed.
+- **Slots much narrower than the elements** can be refused, because the kernel's triangulation is not closed there or the surface would cross itself. In a block 130 mm wide with a curved slot of 0.25, 0.5, 1 or 2 mm, the sizes from 4 to 12 mm all worked. Of those from 15 to 30 mm, seven of 16 were refused.
+- **Very small elements on round parts** (a ball of radius 10 at a size of 0.001) are refused by the kernel, even with a node limit.
 - **Checking and repairing** open or invalid solids, which Gmsh does today with the OpenCASCADE inside it.
