@@ -93,5 +93,5 @@ jobs:
           rustup toolchain install
           npm --prefix ../openfea-mesher run lint:rust
           npm --prefix ../openfea-mesher run test:rust
-          node scripts/build-wasm.mjs --mesher-compiles
+          node scripts/build-wasm.mjs --mesher-works
         working-directory: libs/openfea-cad

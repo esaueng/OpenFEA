@@ -51,5 +51,5 @@ browser, build a file of its own:
 node libs/openfea-cad/scripts/build-wasm.mjs --mesher /tmp/cad-mesher.wasm
 ```
 
-`--mesher-compiles` only checks that the feature compiles for WebAssembly, as
+`--mesher-works` builds it without optimisation and meshes one file with it, as
 CI does.
