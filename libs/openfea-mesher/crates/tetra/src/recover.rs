@@ -26,14 +26,12 @@
 //! point is rounded, so the cut surface differs from the input by about one
 //! unit in the last place until step 3 restores it.
 
-use remus_math::det_hash::{DetHashMap, DetHashSet};
-use remus_math::vec::Point3;
-
 use crate::error::TetraError;
 use crate::exact::{Hit, segment_triangle, segments_cross};
 use crate::flip::{Polygon, Worth, flip23, removable, ring_tets};
 use crate::geom::{Rng, add, axpy, cross, dot, norm2, point, scale, sub, volume6, xyz};
 use crate::insert::{Cavity, Reject, insert_into, insert_point};
+use crate::math::{HashMap, HashSet, Point3};
 use crate::mesh::{EDGE, Mesh, NONE, Ring, code_tet, pair, triple};
 use crate::quality::tet_sicn;
 
@@ -69,13 +67,13 @@ pub struct Recovery<'a> {
     /// Surface faces of the mesh, by mark.
     pub parts: Vec<Part>,
     /// Directed side, or part of a side, to the input triangle that has it.
-    pub sides: DetHashMap<(u32, u32), u32>,
+    pub sides: HashMap<(u32, u32), u32>,
     /// The input edge a helper point lies on.
-    pub chain: DetHashMap<u32, (u32, u32)>,
+    pub chain: HashMap<u32, (u32, u32)>,
     /// Input edges with helper points on them.
-    cut: DetHashSet<(u32, u32)>,
+    cut: HashSet<(u32, u32)>,
     /// Surface edges that are in the mesh and must stay.
-    pub locked: DetHashSet<(u32, u32)>,
+    pub locked: HashSet<(u32, u32)>,
     /// Points added on the surface, in order.
     pub helpers: Vec<u32>,
     pub stats: RecoveryStats,
@@ -96,7 +94,7 @@ pub const CUTS: usize = 200;
 
 impl<'a> Recovery<'a> {
     pub fn new(mesh: &'a mut Mesh, triangles: &'a [[u32; 3]], seed: u64, limit: usize) -> Self {
-        let mut sides = DetHashMap::default();
+        let mut sides = HashMap::default();
         for (i, v) in triangles.iter().enumerate() {
             for k in 0..3 {
                 sides.insert((v[k], v[(k + 1) % 3]), i as u32);
@@ -107,9 +105,9 @@ impl<'a> Recovery<'a> {
             triangles,
             parts: Vec::with_capacity(triangles.len()),
             sides,
-            chain: DetHashMap::default(),
-            cut: DetHashSet::default(),
-            locked: DetHashSet::default(),
+            chain: HashMap::default(),
+            cut: HashSet::default(),
+            locked: HashSet::default(),
             helpers: Vec::new(),
             stats: RecoveryStats::default(),
             rng: Rng::new(seed),
@@ -201,7 +199,7 @@ impl<'a> Recovery<'a> {
 
     /// Recover everything.
     pub fn run(&mut self) -> Result<(), TetraError> {
-        let mut present: DetHashSet<(u32, u32)> = DetHashSet::default();
+        let mut present: HashSet<(u32, u32)> = HashSet::default();
         for t in 0..self.mesh.slots() as u32 {
             if self.mesh.alive(t) {
                 let v = self.mesh.tet(t);
@@ -249,7 +247,7 @@ impl<'a> Recovery<'a> {
         // and a cut of the edge itself as the last resort.
         missing.reverse();
         // Assisted flips and cuts so far, by input edge.
-        let mut tries: DetHashMap<(u32, u32), (usize, usize)> = DetHashMap::default();
+        let mut tries: HashMap<(u32, u32), (usize, usize)> = HashMap::default();
         while let Some((a, b)) = missing.pop() {
             let whole = self.input_edge(a, b);
             while !self.edge_by_flips(a, b, TRIALS)? {
@@ -337,9 +335,9 @@ impl<'a> Recovery<'a> {
         let mut star = Vec::new();
         self.mesh.star(a, &mut star);
         let mut queue: Vec<u32> = Vec::new();
-        let mut done: DetHashSet<u32> = DetHashSet::default();
-        let mut edges: DetHashSet<(u32, u32)> = DetHashSet::default();
-        let mut faces: DetHashSet<[u32; 3]> = DetHashSet::default();
+        let mut done: HashSet<u32> = HashSet::default();
+        let mut edges: HashSet<(u32, u32)> = HashSet::default();
+        let mut faces: HashSet<[u32; 3]> = HashSet::default();
         let (pa, pb) = (self.mesh.p(a), self.mesh.p(b));
         let mut ring = Ring::default();
         let mut i = 0;

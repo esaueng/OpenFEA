@@ -8,7 +8,7 @@ publish = false
 workspace = "../../../openfea-cad"
 
 [dependencies]
-remus-math.workspace = true
+robust.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]

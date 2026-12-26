@@ -8,8 +8,6 @@
 //! "Tetrahedral mesh improvement via optimization of the element condition
 //! number", IJNME 53, 2002.
 
-use remus_math::compact_sort::CompactSort;
-
 use crate::geom::{V3, axpy, cross, dot, norm2, scale, sub};
 use crate::mesh::Mesh;
 
@@ -85,7 +83,7 @@ pub fn summarize(mut q: Vec<f64>) -> QualitySummary {
     if q.is_empty() {
         return QualitySummary::default();
     }
-    q.compact_sort_unstable_by(f64::total_cmp);
+    q.sort_unstable_by(f64::total_cmp);
     let at = |f: f64| q[((q.len() - 1) as f64 * f) as usize];
     QualitySummary {
         min: q[0],

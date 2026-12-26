@@ -11,7 +11,8 @@
 
 use crate::error::TetraError;
 use crate::flip::{Polygon, Worth};
-use crate::geom::{V3, add, axpy, cross, norm, orient, point, sub, unit, xyz};
+use crate::geom::{V3, add, axpy, cross, norm, point, sub, unit, xyz};
+use crate::math::orient3d;
 use crate::mesh::{Mesh, NONE};
 use crate::quality::sicn;
 
@@ -119,7 +120,7 @@ fn trial(
         let q = sicn(xyz(pa), xyz(pb), xyz(pc), x);
         // The exact test alone lets through volumes that only exist in the
         // last bits; the quality test alone may be wrong there.
-        (q > 0.0 && orient(pa, pb, pc, px) > 0.0).then_some(q)
+        (q > 0.0 && orient3d(pa, pb, pc, px) > 0.0).then_some(q)
     };
     let mut worst = f64::INFINITY;
     for &[a, b, c] in far {

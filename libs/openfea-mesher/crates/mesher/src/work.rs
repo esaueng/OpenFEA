@@ -4,8 +4,8 @@
 //! exact geometry and keeps the face tags. An operation that would turn a
 //! triangle over, or away from the exact normals, is refused.
 
-use remus_math::det_hash::DetLookupHashMap;
-use remus_math::vec::{Point3, Vec3};
+use openfea_tetra::math::HashMap;
+use openfea_tetra::math::{Point3, Vec3};
 use smallvec::SmallVec;
 
 use crate::carrier::{FaceCarrier, distance};
@@ -61,7 +61,7 @@ pub struct Work<'a> {
     /// Exact surfaces.
     pub faces: Vec<FaceCarrier<'a>>,
     /// Edges between faces.
-    pub chains: Vec<Chain>,
+    pub chains: Vec<Chain<'a>>,
     /// Node positions.
     pub pos: Vec<Point3>,
     /// Node freedom.
@@ -77,7 +77,7 @@ pub struct Work<'a> {
     /// Triangles around each node.
     ring: Vec<SmallVec<[u32; 8]>>,
     /// Chain per edge between two faces.
-    features: DetLookupHashMap<(u32, u32), u32>,
+    features: HashMap<(u32, u32), u32>,
     /// The size field in force.
     pub field: SizeField,
     live: usize,
@@ -126,7 +126,7 @@ impl<'a> Work<'a> {
             tris: seed.triangles,
             tags: seed.tags,
             ring: vec![SmallVec::new(); n],
-            features: DetLookupHashMap::default(),
+            features: HashMap::default(),
             field,
             known: vec![f64::NAN; triangles],
             changed: (0..triangles as u32).collect(),
@@ -792,7 +792,7 @@ impl<'a> Work<'a> {
                 normal = n;
             }
             // Tip of the equilateral triangle on the opposite edge.
-            let Ok(up) = normal.cross(ab).normalize() else {
+            let Some(up) = normal.cross(ab).normalize() else {
                 continue;
             };
             let tip = a + ab * 0.5 + up * (ab.length() * 0.75_f64.sqrt());
@@ -978,27 +978,15 @@ fn penalty(q: f64) -> f64 {
 mod tests {
     #![allow(clippy::unwrap_used)]
 
-    use remus_math::compact_sort::CompactSort;
-    use remus_math::det_hash::DetHashMap;
-    use remus_math::mat::Mat4;
-    use remus_operations::boolean::{BooleanOp, boolean};
-    use remus_operations::primitives::{make_box, make_cylinder};
-    use remus_operations::transform::transform_solid;
-    use remus_topology::Topology;
-    use remus_topology::solid::SolidId;
+    use openfea_tetra::math::HashMap;
 
     use super::*;
+    use crate::part::Part;
+    use crate::remus::shapes;
     use crate::seed::{seed_solid, split_node};
 
-    fn bored_plate(topo: &mut Topology) -> SolidId {
-        let plate = make_box(topo, 20.0, 16.0, 4.0).unwrap();
-        let tool = make_cylinder(topo, 4.0, 8.0).unwrap();
-        transform_solid(topo, tool, &Mat4::translation(9.0, 8.0, -2.0)).unwrap();
-        boolean(topo, BooleanOp::Cut, plate, tool).unwrap()
-    }
-
-    fn start(topo: &Topology, solid: SolidId, size: f64) -> Work<'_> {
-        let seed = seed_solid(topo, solid, size).unwrap();
+    fn start(part: &dyn Part, size: f64) -> Work<'_> {
+        let seed = seed_solid(part, size).unwrap();
         Work::new(seed, SizeField::new(size, 0.3, Vec::new())).unwrap()
     }
 
@@ -1009,7 +997,7 @@ mod tests {
         let live: Vec<usize> = (0..work.tris.len()).filter(|&t| work.is_live(t)).collect();
         assert_eq!(live.len(), work.live());
         let tris: Vec<[u32; 3]> = live.iter().map(|&t| work.tris[t]).collect();
-        let mut face_of: DetHashMap<(u32, u32), u32> = DetHashMap::default();
+        let mut face_of: HashMap<(u32, u32), u32> = HashMap::default();
         for &t in &live {
             let tri = work.tris[t];
             for k in 0..3 {
@@ -1062,7 +1050,7 @@ mod tests {
                 .flat_map(|&t| work.tris[t as usize])
                 .filter(|&x| x != v)
                 .collect();
-            all.compact_sort_unstable();
+            all.sort_unstable();
             all.dedup();
             all
         };
@@ -1082,9 +1070,9 @@ mod tests {
 
     #[test]
     fn every_operation_keeps_a_closed_mesh_on_the_geometry() {
-        let mut topo = Topology::new();
-        let solid = bored_plate(&mut topo);
-        let mut work = start(&topo, solid, 4.0);
+        let shape = shapes::bored_plate();
+        let part = shape.part();
+        let mut work = start(&part, 4.0);
         verify(&work);
         // A fixed pseudo-random walk over all operations.
         let mut state = 7_u64;
@@ -1136,9 +1124,9 @@ mod tests {
 
     #[test]
     fn a_flip_across_an_edge_of_the_solid_is_refused() {
-        let mut topo = Topology::new();
-        let solid = bored_plate(&mut topo);
-        let mut work = start(&topo, solid, 4.0);
+        let shape = shapes::bored_plate();
+        let part = shape.part();
+        let mut work = start(&part, 4.0);
         let edges: Vec<_> = work
             .edges()
             .into_iter()
@@ -1152,9 +1140,9 @@ mod tests {
 
     #[test]
     fn corners_never_move_or_merge() {
-        let mut topo = Topology::new();
-        let solid = make_box(&mut topo, 5.0, 4.0, 3.0).unwrap();
-        let mut work = start(&topo, solid, 10.0);
+        let shape = shapes::block([5.0, 4.0, 3.0]);
+        let part = shape.part();
+        let mut work = start(&part, 10.0);
         for (a, b) in work.edges() {
             assert!(!work.collapse(a, b, 0.0));
         }
@@ -1164,9 +1152,9 @@ mod tests {
 
     #[test]
     fn turned_triangles_have_negative_quality() {
-        let mut topo = Topology::new();
-        let solid = make_box(&mut topo, 5.0, 4.0, 3.0).unwrap();
-        let work = start(&topo, solid, 10.0);
+        let shape = shapes::block([5.0, 4.0, 3.0]);
+        let part = shape.part();
+        let work = start(&part, 10.0);
         for (tri, &tag) in work.tris.iter().zip(&work.tags) {
             assert!(work.quality_of(*tri, tag) > 0.5);
             assert!(work.quality_of([tri[1], tri[0], tri[2]], tag) < 0.0);
@@ -1175,9 +1163,9 @@ mod tests {
 
     #[test]
     fn settling_finds_the_point_on_all_faces() {
-        let mut topo = Topology::new();
-        let solid = bored_plate(&mut topo);
-        let work = start(&topo, solid, 4.0);
+        let shape = shapes::bored_plate();
+        let part = shape.part();
+        let work = start(&part, 4.0);
         let v = work
             .kind
             .iter()

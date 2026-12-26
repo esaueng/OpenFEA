@@ -4,11 +4,9 @@
 
 #![allow(clippy::unwrap_used)]
 
-use remus_math::compact_sort::CompactSort;
-use remus_math::vec::Point3;
-
 use crate::geom::{Rng, volume6, xyz};
 use crate::improve::Improver;
+use crate::math::Point3;
 use crate::mesh::{Mesh, NONE, triple};
 use crate::recover::{Part, Recovery};
 use crate::{TriangleSurface, carve, insert, quality, refine, suppress};
@@ -67,7 +65,7 @@ fn outside(m: &Mesh) -> Vec<[u32; 3]> {
         .filter(|&(t, f)| m.adj(t, f) == NONE)
         .map(|(t, f)| triple(m.face(t, f)))
         .collect();
-    out.compact_sort_unstable();
+    out.sort_unstable();
     out
 }
 
@@ -105,7 +103,7 @@ fn a_twisted_prism_through_the_stages() {
         suppress::lift_all(&mut m, &helpers, &mut |_, _| ()).unwrap();
         sound(&m);
         let mut wanted: Vec<[u32; 3]> = surface.triangles.iter().map(|&t| triple(t)).collect();
-        wanted.compact_sort_unstable();
+        wanted.sort_unstable();
         assert_eq!(outside(&m), wanted);
         assert!((volume(&m) - facts.volume).abs() < 1e-12);
 

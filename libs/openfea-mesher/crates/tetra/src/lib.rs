@@ -21,7 +21,7 @@
 //! 5. verification of the finished arrays (`verify`).
 //!
 //! ```
-//! use remus_math::vec::Point3;
+//! use openfea_tetra::math::Point3;
 //! use openfea_tetra::{TetraOptions, TriangleSurface, tetrahedralize};
 //!
 //! let surface = TriangleSurface {
@@ -50,6 +50,7 @@ mod flip;
 mod geom;
 mod improve;
 mod insert;
+pub mod math;
 mod mesh;
 mod quality;
 mod recover;
@@ -61,7 +62,7 @@ mod surface;
 mod turn;
 mod verify;
 
-use remus_math::vec::Point3;
+use math::Point3;
 
 pub use error::TetraError;
 pub use quality::QualitySummary;

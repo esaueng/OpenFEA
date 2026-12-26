@@ -1,9 +1,9 @@
 //! Solid meshes: the checked surface mesh filled with tetrahedra.
 
+use openfea_tetra::math::HashSet;
+use openfea_tetra::math::orient3d;
+use openfea_tetra::math::{Point3, Vec3};
 use openfea_tetra::{TetraOptions, TetraReport, TriangleSurface, tetrahedralize};
-use remus_math::det_hash::DetHashSet;
-use remus_math::predicates::orient3d;
-use remus_math::vec::{Point3, Vec3};
 
 use crate::attempt::Coarsening;
 use crate::carrier::distance;
@@ -117,7 +117,7 @@ impl SolidMesh<'_> {
     pub fn check(&self) -> Result<(), VolumeDefect> {
         let nodes = self.positions.len();
         let mut used = vec![false; nodes];
-        let mut faces: DetHashSet<[u32; 3]> = DetHashSet::default();
+        let mut faces: HashSet<[u32; 3]> = HashSet::default();
         let mut parent: Vec<u32> = (0..nodes as u32).collect();
         let mut volume = 0.0;
         for (i, tet) in self.tets.iter().enumerate() {
@@ -125,8 +125,7 @@ impl SolidMesh<'_> {
                 return Err(VolumeDefect::Orientation { tet: i as u32 });
             }
             let [a, b, c, d] = self.corners(i);
-            // The exact sign; `orient3d` is negative for a positive tet.
-            if orient3d(a, b, c, d) >= 0.0 {
+            if orient3d(a, b, c, d) <= 0.0 {
                 return Err(VolumeDefect::Orientation { tet: i as u32 });
             }
             volume += (b - a).cross(c - a).dot(d - a) / 6.0;
@@ -156,7 +155,7 @@ impl SolidMesh<'_> {
                 count: missing + faces.len(),
             });
         }
-        let mut places: DetHashSet<[u64; 3]> = DetHashSet::default();
+        let mut places: HashSet<[u64; 3]> = HashSet::default();
         let stray = used.iter().filter(|u| !**u).count()
             + self
                 .positions

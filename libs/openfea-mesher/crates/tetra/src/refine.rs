@@ -19,10 +19,8 @@
 //! puts points in the middle of the edges that join two edges of the solid
 //! straight through the material.
 
+use crate::math::HashSet;
 use std::collections::VecDeque;
-
-use remus_math::compact_sort::CompactSort;
-use remus_math::det_hash::DetHashSet;
 
 use crate::error::TetraError;
 use crate::geom::{Rng, V3, add, axpy, cross, dot, norm, norm2, point, scale, sub, unit, xyz};
@@ -207,7 +205,7 @@ impl Refiner<'_> {
             };
             a.len() > 1 && b.len() > 1 && !a.iter().any(|t| b.contains(t))
         };
-        let mut seen: DetHashSet<(u32, u32)> = DetHashSet::default();
+        let mut seen: HashSet<(u32, u32)> = HashSet::default();
         let mut list: Vec<(f64, u32, u32)> = Vec::new();
         for t in self.mesh.live_tets() {
             let v = self.mesh.tet(t);
@@ -221,7 +219,7 @@ impl Refiner<'_> {
                 }
             }
         }
-        list.compact_sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
+        list.sort_unstable_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
         self.room = SLENDER;
         for (_, a, b) in list {
             let middle = scale(add(xyz(self.mesh.p(a)), xyz(self.mesh.p(b))), 0.5);

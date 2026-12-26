@@ -1,6 +1,6 @@
 //! # openfea-mesher
 //!
-//! Finite-element meshes from exact Remus solids: a sized triangle mesh of the
+//! Finite-element meshes from exact solids: a sized triangle mesh of the
 //! boundary with every node on the exact faces and edges, filled with
 //! tetrahedra of four or ten nodes. A prototype for single solids.
 //!
@@ -10,7 +10,7 @@
 //!
 //! ## Stages
 //!
-//! 1. `seed`: Remus's own watertight triangulation, tagged by face, with every
+//! 1. `seed`: the geometry kernel's closed triangulation, tagged by face, with every
 //!    run of triangle edges between two faces tied to its exact edge.
 //! 2. `demand` and `size`: how small the elements must be, from the curvature
 //!    of edges and faces, thin walls, narrow strips and short edges, spread
@@ -57,13 +57,15 @@
 //! mesher was used.
 //!
 //! ```
+//! use openfea_mesher::remus::RemusSolid;
 //! use openfea_mesher::{MeshOptions, mesh_solid};
 //! use remus_operations::primitives::make_cylinder;
 //! use remus_topology::Topology;
 //!
 //! let mut topo = Topology::new();
 //! let solid = make_cylinder(&mut topo, 5.0, 20.0)?;
-//! let mesh = mesh_solid(&topo, solid, &MeshOptions::new(4.0))?;
+//! let part = RemusSolid::new(&topo, solid)?;
+//! let mesh = mesh_solid(&part, &MeshOptions::new(4.0))?;
 //! let quadratic = mesh.to_quadratic()?;
 //! assert_eq!(quadratic.tets.len(), mesh.tets.len());
 //! assert_eq!(quadratic.tags.len(), mesh.surface.triangles.len());
@@ -75,9 +77,12 @@ pub mod carrier;
 pub mod crossing;
 pub mod demand;
 pub mod error;
+pub mod nearest;
 pub mod options;
+pub mod part;
 pub mod quadratic;
 pub mod remesh;
+pub mod remus;
 pub mod seed;
 pub mod size;
 pub mod surface;

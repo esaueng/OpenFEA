@@ -33,6 +33,7 @@ remus-io = { git = "https://github.com/esaueng/remus", rev = "0fe94c39f907afdccd
 remus-math = { git = "https://github.com/esaueng/remus", rev = "0fe94c39f907afdccdfa64fd9d9eba037901f723" }
 remus-operations = { git = "https://github.com/esaueng/remus", rev = "0fe94c39f907afdccdfa64fd9d9eba037901f723" }
 remus-topology = { git = "https://github.com/esaueng/remus", rev = "0fe94c39f907afdccdfa64fd9d9eba037901f723" }
+robust = "1"
 serde_json = "1"
 thiserror = "2"
 

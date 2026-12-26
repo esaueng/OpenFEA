@@ -2,10 +2,9 @@
 //! too many nodes, smaller ones where curved elements would fold.
 
 use openfea_tetra::TetraError;
-use remus_topology::Topology;
-use remus_topology::solid::SolidId;
 
 use crate::demand::FINEST;
+use crate::part::Part;
 use crate::quadratic::{QuadraticMesh, Straightened};
 use crate::size::SizeDemand;
 use crate::surface::mesh_surface_with;
@@ -42,18 +41,17 @@ const FALL: f64 = 2.3;
 /// Rounds of smaller elements around edges that had to stay straight.
 const REFINEMENTS: usize = 2;
 
-/// Mesh `solid` with tetrahedra.
+/// Mesh `part` with tetrahedra.
 ///
 /// # Errors
 /// Refuses instead of returning a mesh that fails a check: see [`MeshError`].
 pub fn mesh_solid<'a>(
-    topo: &'a Topology,
-    solid: SolidId,
+    part: &'a dyn Part,
     options: &MeshOptions,
 ) -> Result<SolidMesh<'a>, MeshError> {
     options.validate()?;
     let Some(limit) = options.max_nodes else {
-        return attempt(topo, solid, options, &[]);
+        return attempt(part, options, &[]);
     };
     // The largest factor known to need too many nodes, and the mesh of the
     // smallest one known to fit.
@@ -62,7 +60,7 @@ pub fn mesh_solid<'a>(
     let mut best: Option<SolidMesh<'a>> = None;
     let mut needed = None;
     for _ in 0..TRIES {
-        let (nodes, mesh) = match attempt(topo, solid, &options.coarser(factor), &[]) {
+        let (nodes, mesh) = match attempt(part, &options.coarser(factor), &[]) {
             Ok(mesh) => (Some(mesh.ten_node_count()), Some(mesh)),
             Err(e) if is_too_large(&e, options) => (None, None),
             Err(e) if best.is_none() => return Err(e),
@@ -114,8 +112,7 @@ const fn is_too_large(e: &MeshError, options: &MeshOptions) -> bool {
 
 /// One mesh with fixed options.
 fn attempt<'a>(
-    topo: &'a Topology,
-    solid: SolidId,
+    part: &'a dyn Part,
     options: &MeshOptions,
     extra: &[SizeDemand],
 ) -> Result<SolidMesh<'a>, MeshError> {
@@ -125,10 +122,10 @@ fn attempt<'a>(
         // 3 n / 2 edges, so ten-node elements need 2 n nodes on it alone.
         options.max_triangles = options.max_triangles.min(nodes / 2 + 100);
     }
-    fill_surface(mesh_surface_with(topo, solid, &options, extra)?, &options)
+    fill_surface(mesh_surface_with(part, &options, extra)?, &options)
 }
 
-/// Mesh `solid` with ten-node tetrahedra.
+/// Mesh `part` with ten-node tetrahedra.
 ///
 /// Boundary edges that have to stay straight, because an element would fold
 /// otherwise, get smaller elements around them, as long as that helps and the
@@ -138,11 +135,10 @@ fn attempt<'a>(
 /// # Errors
 /// Refuses instead of returning a mesh that fails a check: see [`MeshError`].
 pub fn mesh_quadratic<'a>(
-    topo: &'a Topology,
-    solid: SolidId,
+    part: &'a dyn Part,
     options: &MeshOptions,
 ) -> Result<(SolidMesh<'a>, QuadraticMesh), MeshError> {
-    let mut mesh = mesh_solid(topo, solid, options)?;
+    let mut mesh = mesh_solid(part, options)?;
     let mut ten = mesh.curve()?;
     let used = options.coarser(mesh.coarsened.map_or(1.0, |c| c.factor));
     let mut extra = Vec::new();
@@ -151,7 +147,7 @@ pub fn mesh_quadratic<'a>(
             break;
         }
         extra.extend(ten.straightened.iter().map(|s| demand(s, &used)));
-        let Ok(mut finer) = attempt(topo, solid, &used, &extra) else {
+        let Ok(mut finer) = attempt(part, &used, &extra) else {
             break;
         };
         if used.max_nodes.is_some_and(|n| finer.ten_node_count() > n) {

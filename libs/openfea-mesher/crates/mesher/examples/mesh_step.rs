@@ -10,9 +10,9 @@
 use std::process::ExitCode;
 use std::time::Instant;
 
+use openfea_mesher::remus::RemusSolid;
 use openfea_mesher::volume::fill_surface;
 use openfea_mesher::{MeshOptions, mesh_surface, sicn};
-use remus_math::compact_sort::CompactSort;
 use remus_topology::Topology;
 use serde_json::{Value, json};
 
@@ -39,7 +39,11 @@ fn run(path: &str, size: f64, only_surface: bool, dump: Option<&str>) -> Value {
     };
     let import_ms = start.elapsed().as_millis() as u64;
     let start = Instant::now();
-    let surface = match mesh_surface(&topo, solid, &MeshOptions::new(size)) {
+    let part = match RemusSolid::new(&topo, solid) {
+        Ok(part) => part,
+        Err(e) => return refuse("import", e.to_string()),
+    };
+    let surface = match mesh_surface(&part, &MeshOptions::new(size)) {
         Ok(surface) => surface,
         Err(e) => return refuse("surface", e.to_string()),
     };
@@ -54,7 +58,7 @@ fn run(path: &str, size: f64, only_surface: bool, dump: Option<&str>) -> Value {
             openfea_mesher::work::shape(a, b, c)
         })
         .collect();
-    shapes.compact_sort_by(f64::total_cmp);
+    shapes.sort_unstable_by(f64::total_cmp);
     if let Some(dir) = dump {
         let stem = name.strip_suffix(".step").unwrap_or(name);
         let body = json!({
@@ -75,7 +79,7 @@ fn run(path: &str, size: f64, only_surface: bool, dump: Option<&str>) -> Value {
     let mut out = json!({
         "name": name,
         "size": size,
-        "faces": surface.faces.len(),
+        "faces": surface.carriers.len(),
         "nodes": surface.positions.len(),
         "triangles": surface.triangles.len(),
         "shapeMin": round(shapes[0], 3),
@@ -100,7 +104,7 @@ fn run(path: &str, size: f64, only_surface: bool, dump: Option<&str>) -> Value {
     let mut q: Vec<f64> = (0..solid.tets.len())
         .map(|t| sicn(solid.corners(t)))
         .collect();
-    q.compact_sort_by(f64::total_cmp);
+    q.sort_unstable_by(f64::total_cmp);
     out["tets"] = json!(q.len());
     out["minSICN"] = json!(round(q[0], 3));
     out["p1"] = json!(round(q[q.len() / 100], 3));

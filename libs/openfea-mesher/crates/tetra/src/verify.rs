@@ -6,11 +6,9 @@
 //! surface they tile the material without gap or overlap. The volume check
 //! repeats that in numbers.
 
-use remus_math::compact_sort::CompactSort;
-use remus_math::vec::Point3;
-
 use crate::error::TetraError;
-use crate::geom::{orient, sub, volume6, xyz};
+use crate::geom::{sub, volume6, xyz};
+use crate::math::{Point3, orient3d};
 use crate::mesh::{FACE, triple};
 use crate::surface::{SurfaceFacts, TriangleSurface};
 
@@ -58,7 +56,7 @@ pub fn verify(
             .unwrap_or(std::cmp::Ordering::Equal)
             .then(a.cmp(b))
     };
-    order.compact_sort_unstable_by(by_place);
+    order.sort_unstable_by(by_place);
     if order
         .windows(2)
         .any(|w| positions[w[0] as usize] == positions[w[1] as usize])
@@ -68,7 +66,7 @@ pub fn verify(
     // Orientation.
     for t in tets {
         let [a, b, c, d] = t.map(|v| positions[v as usize]);
-        let o = orient(a, b, c, d);
+        let o = orient3d(a, b, c, d);
         if o.is_nan() || o <= 0.0 {
             return Err(fail("positive orientation"));
         }
@@ -83,13 +81,13 @@ pub fn verify(
             faces.push((triple(v), even(v), i as u32));
         }
     }
-    faces.compact_sort_unstable();
+    faces.sort_unstable();
     let mut wanted: Vec<([u32; 3], bool)> = surface
         .triangles
         .iter()
         .map(|&v| (triple(v), even(v)))
         .collect();
-    wanted.compact_sort_unstable();
+    wanted.sort_unstable();
     let mut group: Vec<u32> = (0..tets.len() as u32).collect();
     let mut outer = 0;
     let mut i = 0;

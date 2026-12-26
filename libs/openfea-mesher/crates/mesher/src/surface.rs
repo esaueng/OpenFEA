@@ -1,16 +1,11 @@
 //! The finished surface mesh and its checks.
 
-use remus_math::det_hash::{DetHashSet, DetLookupHashMap};
-use remus_math::vec::{Point3, Vec3};
-use remus_operations::measure::solid_volume;
-use remus_topology::Topology;
-use remus_topology::edge::EdgeId;
-use remus_topology::explorer::solid_faces;
-use remus_topology::face::FaceId;
-use remus_topology::solid::SolidId;
+use openfea_tetra::math::{HashMap, HashSet};
+use openfea_tetra::math::{Point3, Vec3};
 
 use crate::carrier::{EdgeCarrier, FaceCarrier, distance};
 use crate::crossing::crossing_pairs;
+use crate::part::Part;
 use crate::remesh::remesh;
 use crate::seed::{seed_solid, split_node};
 use crate::size::{SizeDemand, SizeField};
@@ -28,12 +23,12 @@ const OFF_SURFACE_TOL: f64 = 0.01;
 
 /// Mesh edges along one edge of the solid.
 #[derive(Debug, Clone)]
-pub struct CurveNodes {
-    /// The exact edge.
-    pub edge: EdgeId,
+pub struct CurveNodes<'a> {
+    /// The number of the exact edge.
+    pub edge: u32,
     /// Its geometry.
-    pub carrier: EdgeCarrier,
-    /// The faces on both sides, as indices into [`SurfaceMesh::faces`].
+    pub carrier: EdgeCarrier<'a>,
+    /// The faces on both sides, by number.
     pub faces: [u32; 2],
     /// Nodes from one end to the other.
     pub nodes: Vec<u32>,
@@ -44,9 +39,7 @@ pub struct CurveNodes {
 /// A closed triangle mesh of a solid's boundary on exact geometry.
 #[derive(Debug)]
 pub struct SurfaceMesh<'a> {
-    /// The solid's faces; `tags` index into this.
-    pub faces: Vec<FaceId>,
-    /// Their exact surfaces.
+    /// The exact surface of each face, in the order of the part.
     pub carriers: Vec<FaceCarrier<'a>>,
     /// Node positions.
     pub positions: Vec<Point3>,
@@ -54,13 +47,13 @@ pub struct SurfaceMesh<'a> {
     pub sides: Vec<Sides>,
     /// Triangles, counter-clockwise seen from outside.
     pub triangles: Vec<[u32; 3]>,
-    /// Face index per triangle.
+    /// Number of the face of each triangle.
     pub tags: Vec<u32>,
     /// Nodes along the edges between faces.
-    pub curves: Vec<CurveNodes>,
+    pub curves: Vec<CurveNodes<'a>>,
     /// Middle node of every mesh edge, on the exact edge or face it belongs
     /// to, keyed by the edge's nodes in ascending order.
-    pub middles: DetLookupHashMap<(u32, u32), Point3>,
+    pub middles: HashMap<(u32, u32), Point3>,
     /// The size field the mesh was made for, usable inside the solid as well.
     pub size: SizeField,
     /// What the checks measured.
@@ -87,27 +80,25 @@ pub struct SurfaceReport {
     pub lumps: usize,
 }
 
-/// Mesh the boundary of `solid`.
+/// Mesh the boundary of `part`.
 ///
 /// # Errors
 /// Refuses instead of returning a mesh that fails a check: see [`MeshError`].
 pub fn mesh_surface<'a>(
-    topo: &'a Topology,
-    solid: SolidId,
+    part: &'a dyn Part,
     options: &MeshOptions,
 ) -> Result<SurfaceMesh<'a>, MeshError> {
-    mesh_surface_with(topo, solid, options, &[])
+    mesh_surface_with(part, options, &[])
 }
 
 /// [`mesh_surface`] with further size demands.
 pub(crate) fn mesh_surface_with<'a>(
-    topo: &'a Topology,
-    solid: SolidId,
+    part: &'a dyn Part,
     options: &MeshOptions,
     extra: &[SizeDemand],
 ) -> Result<SurfaceMesh<'a>, MeshError> {
     options.validate()?;
-    let seed = seed_solid(topo, solid, options.max_size)?;
+    let seed = seed_solid(part, options.max_size)?;
     let lumps = count_lumps(&shell_volumes(&seed.positions, &seed.triangles));
     if lumps > 1 && !options.separate_lumps {
         return Err(MeshError::SeparateLumps { count: lumps });
@@ -118,12 +109,12 @@ pub(crate) fn mesh_surface_with<'a>(
             work.settle(v as u32);
         }
     }
-    let exact = solid_volume(topo, solid, 0.002 * options.max_size)?;
-    finish(solid_faces(topo, solid)?, work, exact)
+    let exact = part.volume(0.002 * options.max_size)?;
+    finish(work, exact)
 }
 
 /// Compact the edited mesh and check it.
-fn finish(faces: Vec<FaceId>, work: Work<'_>, exact: f64) -> Result<SurfaceMesh<'_>, MeshError> {
+fn finish(work: Work<'_>, exact: f64) -> Result<SurfaceMesh<'_>, MeshError> {
     let mut new_id = vec![u32::MAX; work.pos.len()];
     let mut positions = Vec::new();
     let mut sides = Vec::new();
@@ -167,14 +158,13 @@ fn finish(faces: Vec<FaceId>, work: Work<'_>, exact: f64) -> Result<SurfaceMesh<
         })
         .collect();
     let mut mesh = SurfaceMesh {
-        faces,
         carriers: work.faces,
         positions,
         sides,
         triangles,
         tags,
         curves,
-        middles: DetLookupHashMap::default(),
+        middles: HashMap::default(),
         size: work.field,
         report: SurfaceReport {
             exact_volume: exact,
@@ -187,8 +177,8 @@ fn finish(faces: Vec<FaceId>, work: Work<'_>, exact: f64) -> Result<SurfaceMesh<
 }
 
 impl SurfaceMesh<'_> {
-    fn middle_nodes(&self) -> DetLookupHashMap<(u32, u32), Point3> {
-        let mut out = DetLookupHashMap::default();
+    fn middle_nodes(&self) -> HashMap<(u32, u32), Point3> {
+        let mut out = HashMap::default();
         for curve in &self.curves {
             for i in 1..curve.nodes.len() {
                 let (a, b) = (curve.nodes[i - 1], curve.nodes[i]);
@@ -233,7 +223,7 @@ impl SurfaceMesh<'_> {
     pub fn check(&mut self) -> Result<(), SurfaceDefect> {
         let nodes = self.positions.len();
         // Every edge shared by exactly two triangles that run it both ways.
-        let mut directed: DetHashSet<(u32, u32)> = DetHashSet::default();
+        let mut directed: HashSet<(u32, u32)> = HashSet::default();
         let mut open = 0;
         for t in &self.triangles {
             for k in 0..3 {
@@ -251,7 +241,7 @@ impl SurfaceMesh<'_> {
             return Err(SurfaceDefect::SplitNode { node });
         }
         let mut used = vec![false; nodes];
-        let mut places: DetHashSet<[u64; 3]> = DetHashSet::default();
+        let mut places: HashSet<[u64; 3]> = HashSet::default();
         for &v in self.triangles.iter().flatten() {
             used[v as usize] = true;
         }
@@ -264,7 +254,7 @@ impl SurfaceMesh<'_> {
         if stray > 0 {
             return Err(SurfaceDefect::StrayNodes { count: stray });
         }
-        let mut seen = vec![false; self.faces.len()];
+        let mut seen = vec![false; self.carriers.len()];
         for &tag in &self.tags {
             seen[tag as usize] = true;
         }

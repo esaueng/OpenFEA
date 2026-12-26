@@ -193,7 +193,7 @@ dependencies = [
 name = "openfea-tetra"
 version = "0.1.0"
 dependencies = [
- "remus-math",
+ "robust",
  "serde_json",
  "thiserror",
 ]

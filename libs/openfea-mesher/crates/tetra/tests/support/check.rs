@@ -2,12 +2,11 @@
 
 use std::collections::BTreeMap;
 
+use openfea_tetra::math::Point3;
 use openfea_tetra::{TetMesh, TriangleSurface};
-use remus_math::compact_sort::CompactSort;
-use remus_math::vec::Point3;
 
 fn volume6(p: [Point3; 4]) -> f64 {
-    let d = |a: Point3, b: Point3| [b.x() - a.x(), b.y() - a.y(), b.z() - a.z()];
+    let d = |a: Point3, b: Point3| [b.0[0] - a.0[0], b.0[1] - a.0[1], b.0[2] - a.0[2]];
     let (u, v, w) = (d(p[0], p[1]), d(p[0], p[2]), d(p[0], p[3]));
     u[0] * (v[1] * w[2] - v[2] * w[1]) - u[1] * (v[0] * w[2] - v[2] * w[0])
         + u[2] * (v[0] * w[1] - v[1] * w[0])
@@ -56,7 +55,7 @@ pub fn check(s: &TriangleSurface, m: &TetMesh) -> Result<(), String> {
         }
         let p = t.map(|v| m.positions[v as usize]);
         // `orient3d` is negative for finite-element order.
-        if remus_math::predicates::orient3d(p[0], p[1], p[2], p[3]) >= 0.0 {
+        if openfea_tetra::math::orient3d(p[0], p[1], p[2], p[3]) <= 0.0 {
             return Err(format!("tet {i} is flat or inverted"));
         }
         volume += volume6(p) / 6.0;
@@ -71,9 +70,9 @@ pub fn check(s: &TriangleSurface, m: &TetMesh) -> Result<(), String> {
     let mut places: Vec<[u64; 3]> = m
         .positions
         .iter()
-        .map(|p| [p.x(), p.y(), p.z()].map(|c| (c + 0.0).to_bits()))
+        .map(|p| p.0.map(|c| (c + 0.0).to_bits()))
         .collect();
-    places.compact_sort_unstable();
+    places.sort_unstable();
     places.dedup();
     if places.len() != m.positions.len() {
         return Err("two nodes coincide".into());
@@ -94,7 +93,7 @@ pub fn check(s: &TriangleSurface, m: &TetMesh) -> Result<(), String> {
         }
     }
     let mut wanted: Vec<[u32; 3]> = s.triangles.iter().map(|&t| rotated(t)).collect();
-    wanted.compact_sort_unstable();
+    wanted.sort_unstable();
     if outer != wanted {
         return Err("the outer faces are not the input triangles".into());
     }
@@ -115,7 +114,7 @@ pub fn pieces(m: &TetMesh) -> usize {
     for (i, t) in m.tets.iter().enumerate() {
         for k in 0..4 {
             let mut f: Vec<u32> = (0..4).filter(|&j| j != k).map(|j| t[j]).collect();
-            f.compact_sort_unstable();
+            f.sort_unstable();
             if let Some(&j) = seen.get(&[f[0], f[1], f[2]]) {
                 let (a, b) = (root(&mut group, i), root(&mut group, j));
                 group[a] = b;
@@ -133,7 +132,7 @@ pub fn pieces(m: &TetMesh) -> usize {
 fn size(s: &TriangleSurface) -> f64 {
     s.positions
         .iter()
-        .flat_map(|p| [p.x().abs(), p.y().abs(), p.z().abs()])
+        .flat_map(|p| p.0.map(f64::abs))
         .fold(0.0, f64::max)
 }
 

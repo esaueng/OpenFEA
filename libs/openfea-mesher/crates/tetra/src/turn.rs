@@ -3,10 +3,10 @@
 use crate::climb::{climb, worst_at};
 use crate::error::TetraError;
 use crate::exact::{Hit, segment_triangle};
-use crate::geom::{V3, add, axpy, cross, dot, norm, norm2, orient, point, scale, sub, unit, xyz};
+use crate::geom::{V3, add, axpy, cross, dot, norm, norm2, point, scale, sub, unit, xyz};
+use crate::math::{Point3, orient3d};
 use crate::mesh::{Mesh, NONE, Ring, code_face, code_tet, pair};
 use crate::recover::{Crossing, Recovery, crossed_by};
-use remus_math::vec::Point3;
 
 /// Replace edge `(u, v)` of tet `t` by the edge between ring positions `p`
 /// and `q`.
@@ -207,7 +207,7 @@ impl Recovery<'_> {
             };
             for &[x, y, z] in &faces {
                 let (x3, y3, z3) = (self.mesh.p(x), self.mesh.p(y), self.mesh.p(z));
-                if orient(x3, y3, z3, px) <= 0.0 {
+                if orient3d(x3, y3, z3, px) <= 0.0 {
                     return None;
                 }
                 out.new.push([x, y, z, apex]);

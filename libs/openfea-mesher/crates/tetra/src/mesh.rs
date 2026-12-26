@@ -6,9 +6,7 @@
 //! hole exactly before it touches anything. An edit that does not fit leaves
 //! the mesh as it was.
 
-use remus_math::vec::Point3;
-
-use crate::geom::orient;
+use crate::math::{Point3, orient3d};
 
 /// "No tet", "no vertex" or "no mark".
 pub const NONE: u32 = u32::MAX;
@@ -642,7 +640,7 @@ impl Mesh {
     /// Exact orientation of tet `v` is positive.
     #[inline]
     pub fn positive(&self, v: [u32; 4]) -> bool {
-        orient(self.p(v[0]), self.p(v[1]), self.p(v[2]), self.p(v[3])) > 0.0
+        orient3d(self.p(v[0]), self.p(v[1]), self.p(v[2]), self.p(v[3])) > 0.0
     }
 
     /// Check every structural invariant (tests and debugging).

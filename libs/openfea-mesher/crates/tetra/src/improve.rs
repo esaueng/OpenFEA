@@ -9,12 +9,10 @@
 //! Shewchuk, "Aggressive tetrahedral mesh improvement", Proc. 16th
 //! International Meshing Roundtable, 2007.
 
-use remus_math::compact_sort::CompactSort;
-use remus_math::det_hash::DetHashMap;
-
 use crate::climb::{GAIN, climb, worst_at};
 use crate::flip::{Polygon, Worth, flip23, removable, ring_tets};
-use crate::geom::{V3, add, axpy, cross, norm, norm2, orient, point, scale, sub, unit, xyz};
+use crate::geom::{V3, add, axpy, cross, norm, norm2, point, scale, sub, unit, xyz};
+use crate::math::{HashMap, orient3d};
 use crate::mesh::{EDGE, Mesh, NONE, Ring, code_tet, triple};
 use crate::quality::{sicn, tet_sicn};
 
@@ -29,7 +27,7 @@ pub struct Improver {
     clock: u32,
     /// Goal for the tet at a thin surface triangle: a little below the best
     /// SICN any tet on that triangle can have.
-    goals: DetHashMap<[u32; 3], f64>,
+    goals: HashMap<[u32; 3], f64>,
     /// Vertices below this are on the surface.
     fixed: u32,
     /// Further vertices on the surface (helper points not yet lifted).
@@ -46,7 +44,7 @@ pub struct Improver {
 impl Improver {
     pub fn new(mesh: &Mesh, fixed: u32, held: &[u32]) -> Self {
         let mut held = held.to_vec();
-        held.compact_sort_unstable();
+        held.sort_unstable();
         let mut s = Self {
             q: Vec::new(),
             changed: Vec::new(),
@@ -147,9 +145,7 @@ impl Improver {
             .filter(|&t| self.poor(mesh, t, limit))
             .collect();
         let q = &self.q;
-        list.compact_sort_unstable_by(|&a, &b| {
-            q[a as usize].total_cmp(&q[b as usize]).then(a.cmp(&b))
-        });
+        list.sort_unstable_by(|&a, &b| q[a as usize].total_cmp(&q[b as usize]).then(a.cmp(&b)));
         list
     }
 
@@ -297,7 +293,7 @@ impl Improver {
         let old = mesh.p(v);
         for i in 0..self.star.len() {
             let [a, b, c] = mesh.face(self.star[i], mesh.local(self.star[i], v) & 3);
-            if orient(mesh.p(a), mesh.p(b), mesh.p(c), p) <= 0.0 {
+            if orient3d(mesh.p(a), mesh.p(b), mesh.p(c), p) <= 0.0 {
                 return false;
             }
         }
@@ -363,7 +359,7 @@ impl Improver {
         for t in self.below(mesh, limit) {
             verts.extend(mesh.tet(t).iter().filter(|&&v| self.movable(v)));
         }
-        verts.compact_sort_unstable();
+        verts.sort_unstable();
         verts.dedup();
         let mut moved = 0;
         for &v in &verts {
@@ -386,7 +382,7 @@ impl Improver {
             .flat_map(|&t| mesh.tet(t))
             .filter(|&w| w != v)
             .collect();
-        around.compact_sort_unstable();
+        around.sort_unstable();
         around.dedup();
         let far: Vec<[u32; 3]> = self
             .star
@@ -496,7 +492,7 @@ impl Improver {
                 let n = mesh.adj(c, f);
                 if n == NONE || !mesh.in_set(code_tet(n), set) {
                     let [i, j, k] = mesh.face(c, f);
-                    if orient(mesh.p(i), mesh.p(j), mesh.p(k), p) <= 0.0 {
+                    if orient3d(mesh.p(i), mesh.p(j), mesh.p(k), p) <= 0.0 {
                         return false;
                     }
                     new.push([i, j, k, v]);
@@ -504,7 +500,7 @@ impl Improver {
             }
         }
         let mut kept: Vec<u32> = new.iter().flat_map(|t| [t[0], t[1], t[2]]).collect();
-        kept.compact_sort_unstable();
+        kept.sort_unstable();
         kept.dedup();
         let mut gone: Vec<u32> = tets
             .iter()
@@ -519,7 +515,7 @@ impl Improver {
             mesh.pop_vertex();
             return false;
         }
-        gone.compact_sort_unstable();
+        gone.sort_unstable();
         gone.dedup();
         for v in gone {
             mesh.retire_vertex(v);
@@ -574,8 +570,8 @@ impl Improver {
 }
 
 /// Goals for the thin triangles on the hull, see [`Improver::goals`].
-fn goals(mesh: &Mesh) -> DetHashMap<[u32; 3], f64> {
-    let mut goals = DetHashMap::default();
+fn goals(mesh: &Mesh) -> HashMap<[u32; 3], f64> {
+    let mut goals = HashMap::default();
     for t in mesh.live_tets() {
         for f in (0..4).filter(|&f| mesh.adj(t, f) == NONE) {
             let face = mesh.face(t, f);

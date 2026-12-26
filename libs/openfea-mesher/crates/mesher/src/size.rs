@@ -8,7 +8,7 @@
 //! PDE-based gradient limiting", Engineering with Computers 22, 2006) in
 //! closed form for Euclidean distance.
 
-use remus_math::vec::Point3;
+use openfea_tetra::math::Point3;
 
 use crate::carrier::distance;
 

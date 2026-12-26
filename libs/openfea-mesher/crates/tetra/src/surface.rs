@@ -1,11 +1,8 @@
 //! The input surface: checks, shells and local sizes.
 
-use remus_math::det_hash::DetHashMap;
-use remus_math::predicates::orient2d;
-use remus_math::vec::{Point2, Point3};
-
 use crate::error::TetraError;
 use crate::geom::{cross, dot, norm, sub, xyz};
+use crate::math::{HashMap, Point3, orient2d};
 use crate::mesh::triple;
 
 /// A closed triangle surface around the material to fill.
@@ -57,8 +54,8 @@ impl TriangleSurface {
             }
         }
         let mut used = vec![false; self.positions.len()];
-        let mut half: DetHashMap<(u32, u32), u32> = DetHashMap::default();
-        let mut whole: DetHashMap<[u32; 3], u32> = DetHashMap::default();
+        let mut half: HashMap<(u32, u32), u32> = HashMap::default();
+        let mut whole: HashMap<[u32; 3], u32> = HashMap::default();
         for (i, &v) in self.triangles.iter().enumerate() {
             let i = i as u32;
             for x in v {
@@ -107,7 +104,7 @@ impl TriangleSurface {
     }
 
     /// Signed volume of each edge-connected shell.
-    fn shell_volumes(&self, half: &DetHashMap<(u32, u32), u32>) -> Vec<f64> {
+    fn shell_volumes(&self, half: &HashMap<(u32, u32), u32>) -> Vec<f64> {
         let mut done = vec![false; self.triangles.len()];
         let mut volumes = Vec::new();
         for start in 0..self.triangles.len() {
@@ -168,7 +165,7 @@ impl TriangleSurface {
 fn collinear(p: [Point3; 3]) -> bool {
     let p = p.map(xyz);
     (0..3).all(|k| {
-        let flat = p.map(|v| Point2::new(v[(k + 1) % 3], v[(k + 2) % 3]));
+        let flat = p.map(|v| [v[(k + 1) % 3], v[(k + 2) % 3]]);
         orient2d(flat[0], flat[1], flat[2]) == 0.0
     })
 }

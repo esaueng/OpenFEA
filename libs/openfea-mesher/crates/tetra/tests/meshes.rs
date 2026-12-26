@@ -3,8 +3,8 @@
 
 mod support;
 
+use openfea_tetra::math::Point3;
 use openfea_tetra::{TetMesh, TetraError, TetraOptions, TriangleSurface, tetrahedralize};
-use remus_math::vec::Point3;
 use support::check::{check, enclosed, pieces};
 
 fn sized(h: f64) -> TetraOptions {
@@ -120,10 +120,7 @@ fn the_same_input_gives_the_same_bytes() {
     for name in ["bored-block", "plate", "schoenhardt-45"] {
         let (s, h) = shape(name);
         let bits = |m: &TetMesh| -> Vec<[u64; 3]> {
-            m.positions
-                .iter()
-                .map(|p| [p.x(), p.y(), p.z()].map(f64::to_bits))
-                .collect()
+            m.positions.iter().map(|p| p.0.map(f64::to_bits)).collect()
         };
         let (a, b) = (mesh(&s, &sized(h)), mesh(&s, &sized(h)));
         assert_eq!(a.tets, b.tets);
@@ -150,7 +147,7 @@ fn sizes_grow_from_the_surface_to_the_target() {
         for i in 0..4 {
             for j in 0..i {
                 let (p, q) = (m.positions[t[i] as usize], m.positions[t[j] as usize]);
-                let d = [p.x() - q.x(), p.y() - q.y(), p.z() - q.z()];
+                let d = [p.0[0] - q.0[0], p.0[1] - q.0[1], p.0[2] - q.0[2]];
                 let l = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
                 long += usize::from(l > 0.3);
             }

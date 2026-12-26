@@ -8,8 +8,6 @@
 //! are divided first: each gets a planned number of equal steps in the size
 //! field, and the surface follows.
 
-use remus_math::compact_sort::CompactSort;
-
 use crate::carrier::EdgeCarrier;
 use crate::demand::{FINEST, MAX_TURN, edge_demands, face_demands, strip_demands, wall_demands};
 use crate::seed::Seed;
@@ -98,7 +96,7 @@ fn short_edge_demands(
 }
 
 /// Fewest mesh edges that still follow an edge of the solid.
-fn least_steps(closed: bool, carrier: &EdgeCarrier) -> usize {
+fn least_steps(closed: bool, carrier: &EdgeCarrier<'_>) -> usize {
     let bend = (carrier.turning() / MAX_TURN - 1e-6).ceil().max(1.0) as usize;
     if closed { bend.max(3) } else { bend }
 }
@@ -156,7 +154,7 @@ fn adapt(work: &mut Work<'_>, options: &MeshOptions, passes: usize) -> Result<()
         })
         .collect();
     let pairs = ends.clone();
-    ends.compact_sort_by(Ord::cmp);
+    ends.sort_unstable();
     let plans: Vec<Vec<f64>> = (0..work.chains.len())
         .map(|c| {
             let at = ends.partition_point(|e| *e < pairs[c]);
@@ -209,7 +207,7 @@ fn fit_chain(work: &mut Work<'_>, c: usize, plan: &[f64]) {
         let mut order: Vec<(f64, usize)> = (1..run.s.len() - 1)
             .map(|i| (rank(plan, run.s[i + 1]) - rank(plan, run.s[i - 1]), i))
             .collect();
-        order.compact_sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        order.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
         let mut done = false;
         for &(_, i) in &order {
             let run = &work.chains[c];
@@ -271,7 +269,7 @@ fn split_long(work: &mut Work<'_>, options: &MeshOptions) -> Result<(), MeshErro
         if long.is_empty() {
             break;
         }
-        long.compact_sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
+        long.sort_unstable_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
         // Splitting only the longest part of the list keeps neighbouring
         // edges from being split for the same reason twice.
         let bar = long[0].0 * 0.6;
@@ -306,7 +304,7 @@ fn merge_short(work: &mut Work<'_>) {
             .map(|(a, b)| (work.metric(a, b), a, b))
             .filter(|e| e.0 < SHORT)
             .collect();
-        short.compact_sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
+        short.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
         let mut done = 0;
         for &(_, a, b) in &short {
             if work.kind[a as usize] != Kind::Dead
@@ -361,7 +359,7 @@ fn polish(work: &mut Work<'_>) {
             .map(|t| (work.quality(t as u32), t as u32))
             .filter(|q| q.0 < 0.6)
             .collect();
-        bad.compact_sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        bad.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
         for &(_, t) in &bad {
             if !work.is_live(t as usize) || work.quality(t) >= 0.6 {
                 continue;

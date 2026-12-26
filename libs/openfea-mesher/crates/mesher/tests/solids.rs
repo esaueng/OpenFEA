@@ -13,12 +13,13 @@ use std::collections::{HashMap, HashSet};
 use std::f64::consts::PI;
 
 use openfea_mesher::quadratic::TET_EDGES;
+use openfea_mesher::remus::RemusSolid;
 use openfea_mesher::{
     MeshError, MeshOptions, SolidMesh, SurfaceDefect, SurfaceMesh, VolumeDefect, mesh_quadratic,
     mesh_solid, mesh_surface, sicn,
 };
+use openfea_tetra::math::Point3;
 use remus_math::mat::Mat4;
-use remus_math::vec::Point3;
 use remus_operations::blend_ops::fillet_v2;
 use remus_operations::boolean::{BooleanOp, boolean};
 use remus_operations::primitives::{make_box, make_cone, make_cylinder, make_sphere, make_torus};
@@ -39,6 +40,12 @@ struct Case {
     euler: usize,
     size: f64,
     off: Off,
+}
+
+impl Case {
+    fn part(&self) -> RemusSolid<'_> {
+        part_of(&self.topo, self.solid)
+    }
 }
 
 /// Distance from the boundary of the box `[0, s]`.
@@ -69,6 +76,10 @@ fn case(
     }
 }
 
+fn part_of(topo: &Topology, solid: SolidId) -> RemusSolid<'_> {
+    RemusSolid::new(topo, solid).unwrap()
+}
+
 fn bored_plate(topo: &mut Topology) -> SolidId {
     let plate = make_box(topo, 40.0, 30.0, 6.0).unwrap();
     let tool = make_cylinder(topo, 5.0, 10.0).unwrap();
@@ -94,8 +105,8 @@ fn cases() -> Vec<Case> {
             4.0,
             |t| make_cylinder(t, 6.0, 15.0).unwrap(),
             |p| {
-                let r = p.x().hypot(p.y());
-                (r - 6.0).abs().min(p.z().abs()).min((p.z() - 15.0).abs())
+                let r = p.0[0].hypot(p.0[1]);
+                (r - 6.0).abs().min(p.0[2].abs()).min((p.0[2] - 15.0).abs())
             },
         ),
         case(
@@ -104,7 +115,7 @@ fn cases() -> Vec<Case> {
             2,
             4.0,
             |t| make_sphere(t, 8.0, 16).unwrap(),
-            |p| ((p.x().powi(2) + p.y().powi(2) + p.z().powi(2)).sqrt() - 8.0).abs(),
+            |p| ((p.0[0].powi(2) + p.0[1].powi(2) + p.0[2].powi(2)).sqrt() - 8.0).abs(),
         ),
         case(
             "cone",
@@ -113,9 +124,9 @@ fn cases() -> Vec<Case> {
             4.0,
             |t| make_cone(t, 8.0, 3.0, 12.0).unwrap(),
             |p| {
-                let r = p.x().hypot(p.y());
-                let side = (r - 8.0 + 5.0 * p.z() / 12.0) * 12.0 / 13.0;
-                side.abs().min(p.z().abs()).min((p.z() - 12.0).abs())
+                let r = p.0[0].hypot(p.0[1]);
+                let side = (r - 8.0 + 5.0 * p.0[2] / 12.0) * 12.0 / 13.0;
+                side.abs().min(p.0[2].abs()).min((p.0[2] - 12.0).abs())
             },
         ),
         case(
@@ -124,7 +135,7 @@ fn cases() -> Vec<Case> {
             0,
             4.0,
             |t| make_torus(t, 9.0, 3.0, 16).unwrap(),
-            |p| ((p.x().hypot(p.y()) - 9.0).hypot(p.z()) - 3.0).abs(),
+            |p| ((p.0[0].hypot(p.0[1]) - 9.0).hypot(p.0[2]) - 3.0).abs(),
         ),
         case(
             "bored plate",
@@ -133,7 +144,7 @@ fn cases() -> Vec<Case> {
             5.0,
             bored_plate,
             |p| {
-                let r = (p.x() - 14.0).hypot(p.y() - 15.0);
+                let r = (p.0[0] - 14.0).hypot(p.0[1] - 15.0);
                 (r - 5.0).abs().min(off_box(p, [40.0, 30.0, 6.0]))
             },
         ),
@@ -174,7 +185,7 @@ fn cases() -> Vec<Case> {
                 boolean(t, BooleanOp::Cut, block, ball).unwrap()
             },
             |p| {
-                let c = [p.x() - 10.0, p.y() - 10.0, p.z() - 10.0];
+                let c = [p.0[0] - 10.0, p.0[1] - 10.0, p.0[2] - 10.0];
                 let r = c.iter().map(|x| x * x).sum::<f64>().sqrt();
                 (r - 5.0).abs().min(off_box(p, [20.0; 3]))
             },
@@ -315,7 +326,8 @@ fn check_tets(c: &Case, m: &SolidMesh<'_>) {
 #[test]
 fn surfaces_are_closed_oriented_sized_and_on_the_exact_geometry() {
     for c in cases() {
-        let m = mesh_surface(&c.topo, c.solid, &MeshOptions::new(c.size))
+        let part = c.part();
+        let m = mesh_surface(&part, &MeshOptions::new(c.size))
             .unwrap_or_else(|e| panic!("{}: {e}", c.name));
         check_surface(&c, &m);
     }
@@ -324,7 +336,8 @@ fn surfaces_are_closed_oriented_sized_and_on_the_exact_geometry() {
 #[test]
 fn solids_are_filled_up_to_the_same_boundary() {
     for c in cases() {
-        let m = mesh_solid(&c.topo, c.solid, &MeshOptions::new(c.size))
+        let part = c.part();
+        let m = mesh_solid(&part, &MeshOptions::new(c.size))
             .unwrap_or_else(|e| panic!("{}: {e}", c.name));
         check_tets(&c, &m);
         let ten = m
@@ -373,11 +386,12 @@ fn round_edges_get_the_elements_per_circle_and_flat_faces_the_size() {
         let mut options = MeshOptions::new(max);
         options.elements_per_circle = per_circle;
         options.min_size = min;
-        let m = mesh_surface(&c.topo, c.solid, &options).unwrap();
+        let part = c.part();
+        let m = mesh_surface(&part, &options).unwrap();
         let rim = m
             .positions
             .iter()
-            .filter(|p| p.z() == 0.0 && ((p.x() - 14.0).hypot(p.y() - 15.0) - 5.0).abs() < 1e-9)
+            .filter(|p| p.0[2] == 0.0 && ((p.0[0] - 14.0).hypot(p.0[1] - 15.0) - 5.0).abs() < 1e-9)
             .count() as f64;
         let wanted = per_circle.max(10.0 * PI / max);
         assert!(
@@ -395,7 +409,8 @@ fn thin_walls_get_smaller_elements() {
         let mut options = MeshOptions::new(10.0);
         options.thickness_factor = factor;
         options.strip_factor = 0.0;
-        let m = mesh_surface(&topo, plate, &options).unwrap();
+        let part = part_of(&topo, plate);
+        let m = mesh_surface(&part, &options).unwrap();
         m.triangles
             .iter()
             .flat_map(|t| [[t[0], t[1]], [t[1], t[2]], [t[2], t[0]]])
@@ -412,7 +427,8 @@ fn the_same_input_gives_the_same_bytes() {
     for name in ["bored plate", "filleted block"] {
         let run = || {
             let c = case_named(name);
-            let m = mesh_solid(&c.topo, c.solid, &MeshOptions::new(c.size)).unwrap();
+            let part = c.part();
+            let m = mesh_solid(&part, &MeshOptions::new(c.size)).unwrap();
             let ten = m.to_quadratic().unwrap();
             let bits: Vec<[u64; 3]> = ten
                 .positions
@@ -430,12 +446,13 @@ fn impossible_requests_are_refused() {
     let c = case_named("bored plate");
     let mut options = MeshOptions::new(5.0);
     options.max_triangles = 50;
+    let part = c.part();
     assert!(matches!(
-        mesh_surface(&c.topo, c.solid, &options),
+        mesh_surface(&part, &options),
         Err(MeshError::TooManyTriangles { .. })
     ));
     assert!(matches!(
-        mesh_solid(&c.topo, c.solid, &MeshOptions::new(-1.0)),
+        mesh_solid(&part, &MeshOptions::new(-1.0)),
         Err(MeshError::InvalidOption {
             name: "max_size",
             ..
@@ -446,7 +463,8 @@ fn impossible_requests_are_refused() {
 #[test]
 fn the_surface_check_catches_damage() {
     let c = case_named("bored plate");
-    let good = || mesh_surface(&c.topo, c.solid, &MeshOptions::new(c.size)).unwrap();
+    let part = c.part();
+    let good = || mesh_surface(&part, &MeshOptions::new(c.size)).unwrap();
     assert!(good().check().is_ok());
 
     let mut m = good();
@@ -468,12 +486,12 @@ fn the_surface_check_catches_damage() {
     // neighbours.
     let inside = |m: &SurfaceMesh<'_>| {
         (0..m.positions.len())
-            .find(|&v| m.sides[v].len() == 1 && m.positions[v].z() == 0.0)
+            .find(|&v| m.sides[v].len() == 1 && m.positions[v].0[2] == 0.0)
             .unwrap()
     };
     let mut m = good();
     let v = inside(&m);
-    m.positions[v] = m.positions[v] + remus_math::vec::Vec3::new(0.0, 0.0, 0.2);
+    m.positions[v] = m.positions[v] + openfea_tetra::math::Vec3::new(0.0, 0.0, 0.2);
     match m.check() {
         Err(SurfaceDefect::OffSurface { node, distance, .. }) => {
             assert_eq!(node as usize, v);
@@ -483,7 +501,7 @@ fn the_surface_check_catches_damage() {
     }
     let mut m = good();
     let v = inside(&m);
-    m.positions[v] = m.positions[v] + remus_math::vec::Vec3::new(9.0, 0.0, 0.0);
+    m.positions[v] = m.positions[v] + openfea_tetra::math::Vec3::new(9.0, 0.0, 0.0);
     assert!(m.check().is_err());
 
     let mut m = good();
@@ -496,7 +514,7 @@ fn the_surface_check_catches_damage() {
     assert!(matches!(m.check(), Err(SurfaceDefect::Volume { .. })));
 
     let mut m = good();
-    let last = m.faces.len() as u32 - 1;
+    let last = m.carriers.len() as u32 - 1;
     for t in &mut m.tags {
         if *t == last {
             *t = 0;
@@ -508,7 +526,8 @@ fn the_surface_check_catches_damage() {
 #[test]
 fn the_solid_checks_catch_damage() {
     let c = case_named("cylinder");
-    let good = || mesh_solid(&c.topo, c.solid, &MeshOptions::new(c.size)).unwrap();
+    let part = c.part();
+    let good = || mesh_solid(&part, &MeshOptions::new(c.size)).unwrap();
     assert!(good().check().is_ok());
 
     let mut m = good();
@@ -573,7 +592,8 @@ fn ledges_get_no_long_thin_triangles() {
     let worst = |factor: f64| {
         let mut options = MeshOptions::new(10.0);
         options.strip_factor = factor;
-        let m = mesh_solid(&topo, solid, &options).unwrap();
+        let part = part_of(&topo, solid);
+        let m = mesh_solid(&part, &options).unwrap();
         let tet = (0..m.tets.len()).map(|t| sicn(m.corners(t)));
         (m.surface.report.min_shape, tet.fold(1.0, f64::min))
     };
@@ -588,11 +608,12 @@ fn separate_lumps_are_refused_unless_they_are_wanted() {
     let bar = make_box(&mut topo, 30.0, 6.0, 6.0).unwrap();
     let halves = cut_box(&mut topo, bar, [4.0, 10.0, 10.0], [12.0, -2.0, -2.0]);
     let mut options = MeshOptions::new(3.0);
-    let refusal = mesh_solid(&topo, halves, &options).unwrap_err();
+    let part = part_of(&topo, halves);
+    let refusal = mesh_solid(&part, &options).unwrap_err();
     assert!(matches!(refusal, MeshError::SeparateLumps { count: 2 }));
     assert!(refusal.to_string().contains("2 separate lumps"));
     options.separate_lumps = true;
-    let m = mesh_solid(&topo, halves, &options).unwrap();
+    let m = mesh_solid(&part, &options).unwrap();
     assert_eq!((m.surface.report.lumps, m.surface.report.shells), (2, 2));
     assert_eq!(
         m.to_quadratic().unwrap().positions.len(),
@@ -600,7 +621,8 @@ fn separate_lumps_are_refused_unless_they_are_wanted() {
     );
     // A void is a second closed surface, but no second lump.
     let c = case_named("block with a void");
-    let mut m = mesh_solid(&c.topo, c.solid, &MeshOptions::new(c.size)).unwrap();
+    let part = c.part();
+    let mut m = mesh_solid(&part, &MeshOptions::new(c.size)).unwrap();
     assert_eq!((m.surface.report.lumps, m.surface.report.shells), (1, 2));
     m.surface.report.lumps = 2;
     assert_eq!(m.check(), Err(VolumeDefect::Pieces { count: 1 }));
@@ -610,19 +632,20 @@ fn separate_lumps_are_refused_unless_they_are_wanted() {
 fn a_node_limit_coarsens_the_mesh_and_says_so() {
     let c = case_named("bored plate");
     let mut options = MeshOptions::new(2.0);
-    let free = mesh_solid(&c.topo, c.solid, &options).unwrap();
+    let part = c.part();
+    let free = mesh_solid(&part, &options).unwrap();
     assert_eq!(free.coarsened, None);
     let needed = free.ten_node_count();
 
     options.max_nodes = Some(needed);
-    let same = mesh_solid(&c.topo, c.solid, &options).unwrap();
+    let same = mesh_solid(&part, &options).unwrap();
     assert_eq!(same.coarsened, None);
     assert_eq!(same.tets, free.tets);
 
     // One node too few, a third, and so few that the first mesh is given up.
     for limit in [needed - 1, needed / 3, needed / 12] {
         options.max_nodes = Some(limit);
-        let (mesh, ten) = mesh_quadratic(&c.topo, c.solid, &options).unwrap();
+        let (mesh, ten) = mesh_quadratic(&part, &options).unwrap();
         check_tets(&c, &mesh);
         let count = ten.positions.len();
         assert!(count <= limit && count * 2 > limit, "{count} of {limit}");
@@ -637,7 +660,7 @@ fn a_node_limit_coarsens_the_mesh_and_says_so() {
     }
 
     options.max_nodes = Some(40);
-    let refusal = mesh_solid(&c.topo, c.solid, &options).unwrap_err();
+    let refusal = mesh_solid(&part, &options).unwrap_err();
     assert!(
         matches!(refusal, MeshError::TooManyNodes { limit: 40 }),
         "{refusal}"
@@ -657,18 +680,19 @@ fn elements_that_would_fold_are_refined_and_the_rest_is_listed() {
     options.elements_per_circle = 3.0;
     options.thickness_factor = 0.0;
     options.strip_factor = 0.0;
-    let coarse = mesh_solid(&topo, solid, &options).unwrap();
+    let part = part_of(&topo, solid);
+    let coarse = mesh_solid(&part, &options).unwrap();
     let plain = coarse.to_quadratic().unwrap();
-    let (_, finer) = mesh_quadratic(&topo, solid, &options).unwrap();
+    let (_, finer) = mesh_quadratic(&part, &options).unwrap();
     assert!(plain.straightened.len() > 8, "{:?}", plain.straightened);
     assert!(finer.straightened.len() * 3 < plain.straightened.len());
     assert!(finer.report.straightened_by < plain.report.straightened_by);
-    let off = |p: Point3| ((p.x() - 20.0).hypot(p.y() - 5.3) - 5.0).abs();
+    let off = |p: Point3| ((p.0[0] - 20.0).hypot(p.0[1] - 5.3) - 5.0).abs();
     for s in &plain.straightened {
         // On the bore, by its name and its place, and off it by what it says.
         assert!(off(s.at) < 1e-9);
         for &face in &s.faces {
-            assert!((face as usize) < coarse.surface.faces.len());
+            assert!((face as usize) < coarse.surface.carriers.len());
         }
         let on_bore = |f: u32| !coarse.surface.carriers[f as usize].is_planar();
         assert!(s.faces.iter().any(|&f| on_bore(f)), "{s:?}");

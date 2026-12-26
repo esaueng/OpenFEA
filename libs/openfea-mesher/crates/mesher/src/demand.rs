@@ -1,13 +1,12 @@
 //! Where small elements are needed: curved faces and edges, thin walls,
 //! narrow strips of a face, and short edges of the solid.
 
-use remus_math::aabb::Aabb3;
-use remus_math::vec::{Point3, Vec3};
+use openfea_tetra::math::{Point3, Vec3};
 
 use crate::MeshOptions;
 use crate::carrier::{EdgeCarrier, distance};
 use crate::size::SizeDemand;
-use crate::tree::{BoxTree, triangle_box};
+use crate::tree::{BoxTree, box_around};
 use crate::work::{Kind, Work};
 
 /// Sharpest turn a mesh may make across one element, in radians, whatever
@@ -22,7 +21,7 @@ pub const FINEST: f64 = 0.1;
 /// Demands from the curvature of the solid's edges.
 #[must_use]
 #[allow(clippy::while_float)] // Both sides grow to a known end.
-pub fn edge_demands(carrier: &EdgeCarrier, options: &MeshOptions) -> Vec<SizeDemand> {
+pub fn edge_demands(carrier: &EdgeCarrier<'_>, options: &MeshOptions) -> Vec<SizeDemand> {
     let samples = carrier.curvatures();
     let length = carrier.length();
     let mut out = Vec::new();
@@ -150,17 +149,17 @@ pub fn wall_demands(work: &Work<'_>, options: &MeshOptions, out: &mut Vec<SizeDe
     }
     let live: Vec<usize> = (0..work.tris.len()).filter(|&t| work.is_live(t)).collect();
     let corners = |t: usize| work.tris[t].map(|v| work.pos[v as usize]);
-    let tree = BoxTree::new(live.iter().map(|&t| triangle_box(corners(t))).collect());
+    let tree = BoxTree::new(live.iter().map(|&t| box_around(corners(t))).collect());
     let reach = options.max_size / options.thickness_factor;
     for &t in &live {
         let [a, b, c] = corners(t);
-        let Ok(normal) = (b - a).cross(c - a).normalize() else {
+        let Some(normal) = (b - a).cross(c - a).normalize() else {
             continue;
         };
         let at = a + ((b - a) + (c - a)) * (1.0 / 3.0);
         let into = -normal;
         // Only the part of the ray that could matter.
-        let span = Aabb3::from_points([at, at + into * reach]);
+        let span = box_around([at, at + into * reach]);
         let mut nearest = f64::INFINITY;
         tree.visit(span, |i| {
             let h = live[i as usize];
@@ -169,7 +168,7 @@ pub fn wall_demands(work: &Work<'_>, options: &MeshOptions, out: &mut Vec<SizeDe
             if h == t || other.dot(into) <= 0.0 || shares_edge(work, t, h) {
                 return;
             }
-            let Ok(other) = other.normalize() else {
+            let Some(other) = other.normalize() else {
                 return;
             };
             // The far sheet faces the other way, within 25 degrees; sheets
@@ -271,20 +270,18 @@ mod tests {
 
     use std::f64::consts::PI;
 
-    use remus_operations::primitives::{make_box, make_cylinder};
-    use remus_topology::Topology;
-
     use super::*;
+    use crate::remus::shapes;
     use crate::seed::seed_solid;
     use crate::size::SizeField;
 
     #[test]
     fn a_circle_asks_for_its_elements() {
-        let mut topo = Topology::new();
-        let solid = make_cylinder(&mut topo, 3.0, 40.0).unwrap();
+        let shape = shapes::cylinder(3.0, 40.0);
+        let part = shape.part();
         let mut options = MeshOptions::new(8.0);
         options.min_size = 0.5;
-        let seed = seed_solid(&topo, solid, 8.0).unwrap();
+        let seed = seed_solid(&part, 8.0).unwrap();
         let wanted = 2.0 * PI * 3.0 / 12.0;
         for run in &seed.chains {
             let demands = edge_demands(&run.carrier, &options);
@@ -304,10 +301,10 @@ mod tests {
 
     #[test]
     fn walls_ask_for_a_multiple_of_their_thickness() {
-        let mut topo = Topology::new();
         for (height, found) in [(1.0, true), (3.0, true), (3.5, false)] {
-            let solid = make_box(&mut topo, 60.0, 50.0, height).unwrap();
-            let seed = seed_solid(&topo, solid, 10.0).unwrap();
+            let shape = shapes::block([60.0, 50.0, height]);
+            let part = shape.part();
+            let seed = seed_solid(&part, 10.0).unwrap();
             let field = SizeField::new(10.0, 0.3, Vec::new());
             let work = Work::new(seed, field).unwrap();
             let mut out = Vec::new();
@@ -319,9 +316,9 @@ mod tests {
 
     /// The smallest demand of a box `width` thick, meshed coarsely.
     fn least_strip_demand(width: f64) -> f64 {
-        let mut topo = Topology::new();
-        let solid = make_box(&mut topo, 60.0, width, 50.0).unwrap();
-        let seed = seed_solid(&topo, solid, 10.0).unwrap();
+        let shape = shapes::block([60.0, width, 50.0]);
+        let part = shape.part();
+        let seed = seed_solid(&part, 10.0).unwrap();
         let mut work = Work::new(seed, SizeField::new(10.0, 0.3, Vec::new())).unwrap();
         // Nodes along the strips, so that edges run straight across.
         for _ in 0..3 {

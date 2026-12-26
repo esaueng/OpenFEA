@@ -4,10 +4,9 @@ use crate::error::TetraError;
 use crate::exact::{Hit, flat, largest, segment_triangle};
 use crate::flip::Worth;
 use crate::geom::{V3, axpy, cross, dot, norm, norm2, point, sub, volume6, xyz};
+use crate::math::{HashMap, HashSet, orient2d};
 use crate::mesh::{EDGE, Mesh, NONE, Ring, pair};
 use crate::recover::{CUTS, Part, Recovery, TRIALS};
-use remus_math::det_hash::{DetHashMap, DetHashSet};
-use remus_math::predicates::orient2d;
 
 /// An input triangle while it is being recovered.
 struct Facet {
@@ -55,7 +54,7 @@ impl Recovery<'_> {
         let helpers = self.helpers.clone();
         self.clear_skips(&helpers)?;
         // Input triangles with helper points on their sides.
-        let mut next: DetHashMap<(u32, u32), u32> = DetHashMap::default();
+        let mut next: HashMap<(u32, u32), u32> = HashMap::default();
         for (&(p, q), &orig) in &self.sides {
             if self.chain.contains_key(&p) || self.chain.contains_key(&q) {
                 next.insert((orig, p), q);
@@ -330,8 +329,8 @@ impl Recovery<'_> {
     /// the mesh.
     fn edges_through(&mut self, facet: &Facet) -> Result<Vec<(u32, u32)>, TetraError> {
         let mut out = Vec::new();
-        let mut known: DetHashSet<(u32, u32)> = DetHashSet::default();
-        let mut done: DetHashSet<u32> = DetHashSet::default();
+        let mut known: HashSet<(u32, u32)> = HashSet::default();
+        let mut done: HashSet<u32> = HashSet::default();
         let mut ring = Ring::default();
         let mut queue = Vec::new();
         let rim = &facet.rim;

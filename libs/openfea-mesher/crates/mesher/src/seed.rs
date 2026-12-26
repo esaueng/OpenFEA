@@ -1,26 +1,22 @@
-//! The starting point: Remus's watertight triangulation, with every triangle
+//! The starting point: the kernel's closed triangulation, with every triangle
 //! tagged by face and every chain of edges between two faces tied to its
-//! exact B-Rep edge.
+//! exact edge.
 
-use remus_math::det_hash::{DetLookupHashMap, DetLookupHashSet};
-use remus_math::vec::Point3;
-use remus_operations::tessellate::tessellate_solid_grouped_with_tolerance;
-use remus_topology::Topology;
-use remus_topology::edge::EdgeId;
-use remus_topology::explorer::{face_edges, solid_faces, solid_vertices};
-use remus_topology::solid::SolidId;
+use openfea_tetra::math::Point3;
+use openfea_tetra::math::{HashMap, HashSet};
 
 use crate::MeshError;
 use crate::carrier::{EdgeCarrier, FaceCarrier, distance};
+use crate::part::Part;
 
 /// A maximal run of mesh edges between the same two faces, from one fixed
 /// node to another, on one exact edge.
 #[derive(Debug, Clone)]
-pub struct Chain {
-    /// The exact edge.
-    pub edge: EdgeId,
+pub struct Chain<'a> {
+    /// The number of the exact edge.
+    pub edge: u32,
     /// Its geometry.
-    pub carrier: EdgeCarrier,
+    pub carrier: EdgeCarrier<'a>,
     /// The faces on both sides, lower index first.
     pub faces: [u32; 2],
     /// Mesh nodes along the edge, both ends included.
@@ -44,7 +40,7 @@ pub struct Seed<'a> {
     /// node on every closed edge without such a vertex.
     pub fixed: Vec<bool>,
     /// All edges between two different faces.
-    pub chains: Vec<Chain>,
+    pub chains: Vec<Chain<'a>>,
 }
 
 /// Edges of the solid no longer than this part of the element size are drawn
@@ -52,64 +48,55 @@ pub struct Seed<'a> {
 /// mesh can carry, and an element on one would have no usable shape.
 const TINY_EDGE: f64 = 1e-5;
 
-/// Triangulate `solid` for elements of about `size` and tie the
+/// Triangulate `part` for elements of about `size` and tie the
 /// triangulation to the exact topology.
 ///
 /// # Errors
 /// Refuses a triangulation that is open or touches itself, and one whose
 /// edges between faces do not lie on the solid's edges.
-pub fn seed_solid(topo: &Topology, solid: SolidId, size: f64) -> Result<Seed<'_>, MeshError> {
-    let face_ids = solid_faces(topo, solid)?;
-    let faces = face_ids
-        .iter()
-        .map(|&f| FaceCarrier::new(topo, f))
+pub fn seed_solid(part: &dyn Part, size: f64) -> Result<Seed<'_>, MeshError> {
+    let face_count = part.face_count() as u32;
+    let faces = (0..face_count)
+        .map(|face| FaceCarrier::new(part, face))
         .collect::<Result<Vec<_>, _>>()?;
-    let (mesh, offsets) = tessellate_solid_grouped_with_tolerance(topo, solid, 0.02 * size, 0.2)?;
+    let start = part.triangulate(0.02 * size, 0.2)?;
 
     // Keep only the nodes the triangles use, numbered by first use.
-    let mut new_id = vec![u32::MAX; mesh.positions.len()];
+    let mut new_id = vec![u32::MAX; start.positions.len()];
     let mut positions = Vec::new();
     let mut triangles = Vec::new();
     let mut tags = Vec::new();
-    for (face, range) in offsets.windows(2).enumerate() {
-        for t in mesh.indices[range[0] as usize..range[1] as usize].chunks_exact(3) {
-            if t[0] == t[1] || t[1] == t[2] || t[0] == t[2] {
-                continue;
-            }
-            let tri = [t[0], t[1], t[2]].map(|v| {
-                let slot = &mut new_id[v as usize];
-                if *slot == u32::MAX {
-                    *slot = positions.len() as u32;
-                    positions.push(mesh.positions[v as usize]);
-                }
-                *slot
-            });
-            triangles.push(tri);
-            tags.push(face as u32);
+    for (t, &face) in start.triangles.iter().zip(&start.faces) {
+        if t[0] == t[1] || t[1] == t[2] || t[0] == t[2] {
+            continue;
         }
+        triangles.push(t.map(|v| {
+            let slot = &mut new_id[v as usize];
+            if *slot == u32::MAX {
+                *slot = positions.len() as u32;
+                positions.push(start.positions[v as usize]);
+            }
+            *slot
+        }));
+        tags.push(face);
     }
 
     // Edges of the solid by the pair of faces they separate.
-    let mut edges_of: DetLookupHashMap<[u32; 2], Vec<EdgeId>> = DetLookupHashMap::default();
-    let mut owner: DetLookupHashMap<EdgeId, Vec<u32>> = DetLookupHashMap::default();
+    let mut edges_of: HashMap<[u32; 2], Vec<u32>> = HashMap::default();
+    let mut owner: HashMap<u32, Vec<u32>> = HashMap::default();
     let mut ends = Vec::new();
-    for (i, &face) in face_ids.iter().enumerate() {
-        for edge in face_edges(topo, face)? {
+    for face in 0..face_count {
+        for &edge in part.face_edges(face) {
             let owners = owner.entry(edge).or_default();
-            for &j in owners.iter() {
-                if j != i as u32 {
-                    let pair = [j, i as u32];
-                    let list = edges_of.entry(pair).or_default();
-                    if !list.contains(&edge) {
-                        list.push(edge);
-                        let edge = topo.edge(edge)?;
-                        for v in [edge.start(), edge.end()] {
-                            ends.push((pair, topo.vertex(v)?.point()));
-                        }
-                    }
+            for &other in owners.iter().filter(|&&other| other != face) {
+                let pair = [other, face];
+                let list = edges_of.entry(pair).or_default();
+                if !list.contains(&edge) {
+                    list.push(edge);
+                    ends.extend(part.curve(edge)?.ends().map(|end| (pair, end)));
                 }
             }
-            owners.push(i as u32);
+            owners.push(face);
         }
     }
 
@@ -123,7 +110,7 @@ pub fn seed_solid(topo: &Topology, solid: SolidId, size: f64) -> Result<Seed<'_>
     let sides = edge_sides(&triangles)?;
 
     // Edges between two faces, as an adjacency over nodes.
-    let mut links: DetLookupHashMap<u32, Vec<(u32, [u32; 2])>> = DetLookupHashMap::default();
+    let mut links: HashMap<u32, Vec<(u32, [u32; 2])>> = HashMap::default();
     for (t, tri) in triangles.iter().enumerate() {
         for k in 0..3 {
             let (a, b) = (tri[k], tri[(k + 1) % 3]);
@@ -144,8 +131,7 @@ pub fn seed_solid(topo: &Topology, solid: SolidId, size: f64) -> Result<Seed<'_>
 
     let mut fixed = vec![false; positions.len()];
     let nearest = NearestNode::new(&positions);
-    for vertex in solid_vertices(topo, solid)? {
-        let p = topo.vertex(vertex)?.point();
+    for &p in part.vertices() {
         if let Some(node) = nearest.find(&positions, p) {
             // A vertex inside a face (a seam end) is not a corner, unless the
             // surface has no normal there.
@@ -162,7 +148,7 @@ pub fn seed_solid(topo: &Topology, solid: SolidId, size: f64) -> Result<Seed<'_>
         }
     }
 
-    let chains = trace_chains(topo, &positions, &links, &mut fixed, &edges_of)?;
+    let chains = trace_chains(part, &positions, &links, &mut fixed, &edges_of)?;
     let mut seed = Seed {
         faces,
         positions,
@@ -218,8 +204,8 @@ impl Seed<'_> {
 
 /// Map from directed edge to its triangle. Fails when an edge is not shared by
 /// exactly two triangles running opposite ways.
-fn edge_sides(triangles: &[[u32; 3]]) -> Result<DetLookupHashMap<(u32, u32), u32>, MeshError> {
-    let mut sides = DetLookupHashMap::default();
+fn edge_sides(triangles: &[[u32; 3]]) -> Result<HashMap<(u32, u32), u32>, MeshError> {
+    let mut sides = HashMap::default();
     let mut bad = 0;
     for (t, tri) in triangles.iter().enumerate() {
         for k in 0..3 {
@@ -245,7 +231,7 @@ fn edge_sides(triangles: &[[u32; 3]]) -> Result<DetLookupHashMap<(u32, u32), u32
 #[must_use]
 pub fn split_node(nodes: usize, triangles: &[[u32; 3]]) -> Option<u32> {
     let mut degree = vec![0_u32; nodes];
-    let mut next: DetLookupHashMap<(u32, u32), u32> = DetLookupHashMap::default();
+    let mut next: HashMap<(u32, u32), u32> = HashMap::default();
     for tri in triangles {
         for k in 0..3 {
             degree[tri[k] as usize] += 1;
@@ -288,7 +274,7 @@ fn is_apex(
     node: u32,
     p: Point3,
 ) -> bool {
-    let mut checked = DetLookupHashSet::default();
+    let mut checked = HashSet::default();
     triangles
         .iter()
         .zip(tags)
@@ -303,7 +289,7 @@ fn is_apex(
 
 /// Grid lookup of the mesh node at a vertex of the solid.
 struct NearestNode {
-    cells: DetLookupHashMap<[i64; 3], Vec<u32>>,
+    cells: HashMap<[i64; 3], Vec<u32>>,
     cell: f64,
 }
 
@@ -315,7 +301,7 @@ impl NearestNode {
         }
         // Vertex tolerances of imported parts reach about 1e-5 of the part.
         let cell = (size * 1e-5).max(1e-6);
-        let mut cells: DetLookupHashMap<[i64; 3], Vec<u32>> = DetLookupHashMap::default();
+        let mut cells: HashMap<[i64; 3], Vec<u32>> = HashMap::default();
         for (i, p) in positions.iter().enumerate() {
             cells
                 .entry(p.0.map(|c| (c / cell).round() as i64))
@@ -347,8 +333,8 @@ impl NearestNode {
 
 /// Give every vertex between two faces a node.
 ///
-/// Remus samples a circle that several edges of the solid share as one curve,
-/// and then the vertices between those edges may have none. The nearest node
+/// A kernel may sample a circle that several edges share as one curve, as Remus
+/// does, and then the vertices between those edges may have none. The nearest node
 /// of the curve moves there, or the curve gets a new one.
 fn place_vertices(
     ends: &[([u32; 2], Point3)],
@@ -422,15 +408,15 @@ fn place_vertices(
 }
 
 /// Follow the edges between faces from fixed node to fixed node.
-fn trace_chains(
-    topo: &Topology,
+fn trace_chains<'a>(
+    part: &'a dyn Part,
     positions: &[Point3],
-    links: &DetLookupHashMap<u32, Vec<(u32, [u32; 2])>>,
+    links: &HashMap<u32, Vec<(u32, [u32; 2])>>,
     fixed: &mut [bool],
-    edges_of: &DetLookupHashMap<[u32; 2], Vec<EdgeId>>,
-) -> Result<Vec<Chain>, MeshError> {
-    let mut carriers: DetLookupHashMap<EdgeId, EdgeCarrier> = DetLookupHashMap::default();
-    let mut used: DetLookupHashSet<(u32, u32)> = DetLookupHashSet::default();
+    edges_of: &HashMap<[u32; 2], Vec<u32>>,
+) -> Result<Vec<Chain<'a>>, MeshError> {
+    let mut carriers: HashMap<u32, EdgeCarrier<'a>> = HashMap::default();
+    let mut used: HashSet<(u32, u32)> = HashSet::default();
     let mut chains = Vec::new();
     // Runs that start at a fixed node first, then closed runs without one.
     for closed_runs in [false, true] {
@@ -464,7 +450,7 @@ fn trace_chains(
                     nodes.push(to);
                 }
                 chains.push(match_edge(
-                    topo,
+                    part,
                     positions,
                     nodes,
                     pair,
@@ -478,20 +464,20 @@ fn trace_chains(
 }
 
 /// Pick the exact edge a run of nodes lies on, and measure the nodes on it.
-fn match_edge(
-    topo: &Topology,
+fn match_edge<'a>(
+    part: &'a dyn Part,
     positions: &[Point3],
     nodes: Vec<u32>,
     faces: [u32; 2],
-    edges_of: &DetLookupHashMap<[u32; 2], Vec<EdgeId>>,
-    carriers: &mut DetLookupHashMap<EdgeId, EdgeCarrier>,
-) -> Result<Chain, MeshError> {
+    edges_of: &HashMap<[u32; 2], Vec<u32>>,
+    carriers: &mut HashMap<u32, EdgeCarrier<'a>>,
+) -> Result<Chain<'a>, MeshError> {
     let points: Vec<Point3> = nodes.iter().map(|&n| positions[n as usize]).collect();
     let run: f64 = points.windows(2).map(|w| distance(w[0], w[1])).sum();
-    let mut best: Option<(f64, EdgeId)> = None;
+    let mut best: Option<(f64, u32)> = None;
     for &edge in edges_of.get(&faces).map_or(&[][..], Vec::as_slice) {
         if let std::collections::hash_map::Entry::Vacant(e) = carriers.entry(edge) {
-            e.insert(EdgeCarrier::new(topo, edge)?);
+            e.insert(EdgeCarrier::new(part, edge)?);
         }
         let Some(carrier) = carriers.get(&edge) else {
             continue;
@@ -560,15 +546,14 @@ fn match_edge(
 mod tests {
     #![allow(clippy::unwrap_used)]
 
-    use remus_operations::primitives::{make_box, make_cylinder, make_sphere};
-
     use super::*;
+    use crate::remus::shapes;
 
     #[test]
     fn chains_follow_the_edges_of_the_solid() {
-        let mut topo = Topology::new();
-        let solid = make_cylinder(&mut topo, 5.0, 9.0).unwrap();
-        let seed = seed_solid(&topo, solid, 2.0).unwrap();
+        let shape = shapes::cylinder(5.0, 9.0);
+        let part = shape.part();
+        let seed = seed_solid(&part, 2.0).unwrap();
         // The seam is an edge of one face only and not a chain.
         assert_eq!(seed.chains.len(), 2);
         for run in &seed.chains {
@@ -584,10 +569,10 @@ mod tests {
     #[test]
     fn vertices_without_a_node_get_one() {
         // The sphere's equator has 16 vertices and is sampled as one circle.
-        let mut topo = Topology::new();
         for segments in [16, 90] {
-            let solid = make_sphere(&mut topo, 8.0, segments).unwrap();
-            let seed = seed_solid(&topo, solid, 4.0).unwrap();
+            let shape = shapes::sphere(8.0, segments);
+            let part = shape.part();
+            let seed = seed_solid(&part, 4.0).unwrap();
             assert_eq!(seed.chains.len(), segments);
             assert_eq!(seed.fixed.iter().filter(|f| **f).count(), segments);
             assert!(edge_sides(&seed.triangles).is_ok());
@@ -597,11 +582,11 @@ mod tests {
 
     #[test]
     fn tiny_edges_are_drawn_together() {
-        let mut topo = Topology::new();
-        let solid = make_box(&mut topo, 8.0, 5.0, 1e-3).unwrap();
-        let mut seed = seed_solid(&topo, solid, 2.0).unwrap();
+        let shape = shapes::block([8.0, 5.0, 1e-3]);
+        let part = shape.part();
+        let mut seed = seed_solid(&part, 2.0).unwrap();
         let count = |seed: &Seed<'_>| {
-            let mut seen = DetLookupHashSet::default();
+            let mut seen = HashSet::default();
             seed.triangles
                 .iter()
                 .flatten()

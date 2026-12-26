@@ -1,9 +1,7 @@
 //! Exact tests of how segments and triangles meet.
 
-use remus_math::predicates::orient2d;
-use remus_math::vec::{Point2, Point3};
-
-use crate::geom::{V3, cross, orient, sub, xyz};
+use crate::geom::{V3, cross, sub, xyz};
+use crate::math::{Point3, orient2d, orient3d};
 
 /// How an open segment meets a triangle that has neither end as a corner.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -20,14 +18,14 @@ pub enum Hit {
 /// pairs report [`Hit::None`]; their crossings show up on the edges of other
 /// triangles.
 pub fn segment_triangle(a: Point3, b: Point3, t: [Point3; 3]) -> Hit {
-    let (oa, ob) = (orient(t[0], t[1], t[2], a), orient(t[0], t[1], t[2], b));
+    let (oa, ob) = (orient3d(t[0], t[1], t[2], a), orient3d(t[0], t[1], t[2], b));
     if !((oa > 0.0 && ob < 0.0) || (oa < 0.0 && ob > 0.0)) {
         return Hit::None;
     }
     let s = [
-        orient(a, b, t[0], t[1]),
-        orient(a, b, t[1], t[2]),
-        orient(a, b, t[2], t[0]),
+        orient3d(a, b, t[0], t[1]),
+        orient3d(a, b, t[1], t[2]),
+        orient3d(a, b, t[2], t[0]),
     ];
     if s.iter().any(|&x| x > 0.0) && s.iter().any(|&x| x < 0.0) {
         return Hit::None;
@@ -57,14 +55,14 @@ pub fn largest(n: V3) -> usize {
 }
 
 /// Projection along axis `k`, which leaves coordinates as they are.
-pub fn flat(p: Point3, k: usize) -> Point2 {
+pub fn flat(p: Point3, k: usize) -> [f64; 2] {
     let p = xyz(p);
-    Point2::new(p[(k + 1) % 3], p[(k + 2) % 3])
+    [p[(k + 1) % 3], p[(k + 2) % 3]]
 }
 
 /// Exact test of open segments `(a, b)` and `(p, q)` for a proper crossing.
 pub fn segments_cross(a: Point3, b: Point3, p: Point3, q: Point3) -> bool {
-    if orient(a, b, p, q) != 0.0 {
+    if orient3d(a, b, p, q) != 0.0 {
         return false;
     }
     // Coplanar: decide in the projection along the largest normal component,
@@ -96,7 +94,7 @@ pub fn triangles_meet(s: [Point3; 3], t: [Point3; 3]) -> bool {
 
 /// Exact test of whether `p` lies on `t` without being a corner of it.
 pub fn point_on_triangle(p: Point3, t: [Point3; 3]) -> bool {
-    if t.contains(&p) || orient(t[0], t[1], t[2], p) != 0.0 {
+    if t.contains(&p) || orient3d(t[0], t[1], t[2], p) != 0.0 {
         return false;
     }
     let k = largest(cross(sub(xyz(t[1]), xyz(t[0])), sub(xyz(t[2]), xyz(t[0]))));

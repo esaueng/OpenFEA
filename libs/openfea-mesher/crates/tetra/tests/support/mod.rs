@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::f64::consts::TAU;
 
 use openfea_tetra::TriangleSurface;
-use remus_math::vec::Point3;
+use openfea_tetra::math::Point3;
 
 pub type P = [f64; 3];
 
@@ -368,7 +368,7 @@ pub fn noise(seed: u64) -> f64 {
 pub fn shaken(mut s: TriangleSurface, size: f64, seed: u64) -> TriangleSurface {
     for (i, p) in s.positions.iter_mut().enumerate() {
         let n = |k: u64| size * noise(seed.wrapping_mul(1_000_003) + 3 * i as u64 + k);
-        *p = Point3::new(p.x() + n(0), p.y() + n(1), p.z() + n(2));
+        *p = Point3::new(p.0[0] + n(0), p.0[1] + n(1), p.0[2] + n(2));
     }
     s
 }
@@ -378,7 +378,7 @@ pub fn turned(mut s: TriangleSurface) -> TriangleSurface {
     let (c, d) = (0.8, 0.6);
     let (e, f) = (12.0 / 13.0, 5.0 / 13.0);
     for p in &mut s.positions {
-        let (x, y, z) = (c * p.x() - d * p.y(), d * p.x() + c * p.y(), p.z());
+        let (x, y, z) = (c * p.0[0] - d * p.0[1], d * p.0[0] + c * p.0[1], p.0[2]);
         *p = Point3::new(x, e * y - f * z, f * y + e * z);
     }
     s
@@ -461,7 +461,7 @@ pub fn spiky(levels: usize, low: f64, seed: u64) -> TriangleSurface {
     for (i, p) in s.positions.iter_mut().enumerate() {
         let u = 0.5 + 0.5 * noise(seed.wrapping_mul(7_919) + i as u64);
         let r = low + (1.0 - low) * u * u;
-        *p = Point3::new(r * p.x(), r * p.y(), r * p.z());
+        *p = Point3::new(r * p.0[0], r * p.0[1], r * p.0[2]);
     }
     s
 }
@@ -470,9 +470,9 @@ pub fn spiky(levels: usize, low: f64, seed: u64) -> TriangleSurface {
 pub fn stretched(mut s: TriangleSurface, by: P, to: P) -> TriangleSurface {
     for p in &mut s.positions {
         *p = Point3::new(
-            by[0] * p.x() + to[0],
-            by[1] * p.y() + to[1],
-            by[2] * p.z() + to[2],
+            by[0] * p.0[0] + to[0],
+            by[1] * p.0[1] + to[1],
+            by[2] * p.0[2] + to[2],
         );
     }
     s

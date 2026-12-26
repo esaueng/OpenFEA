@@ -11,10 +11,8 @@
 //! generator with specified boundary", Computer Methods in Applied Mechanics
 //! and Engineering 92, 1991).
 
-use remus_math::compact_sort::CompactSort;
-use remus_math::vec::Point3;
-
-use crate::geom::{Rng, V3, in_sphere, orient, xyz};
+use crate::geom::{Rng, V3, xyz};
+use crate::math::{Point3, insphere, orient3d};
 use crate::mesh::{EDGE, Mesh, NONE, code_tet};
 
 /// Why a point was not inserted. The mesh is unchanged.
@@ -63,7 +61,7 @@ pub fn locate(mesh: &Mesh, p: Point3, from: u32, rng: &mut Rng) -> Result<u32, R
                 continue;
             }
             let [a, b, d] = mesh.face(t, f);
-            if orient(mesh.p(a), mesh.p(b), mesh.p(d), p) < 0.0 {
+            if orient3d(mesh.p(a), mesh.p(b), mesh.p(d), p) < 0.0 {
                 if c == NONE {
                     return Err(Reject::Outside);
                 }
@@ -95,7 +93,7 @@ impl Cavity {
             let mut zero = 0;
             for f in 0..4 {
                 let [a, b, c] = mesh.face(t, f);
-                let o = orient(mesh.p(a), mesh.p(b), mesh.p(c), p);
+                let o = orient3d(mesh.p(a), mesh.p(b), mesh.p(c), p);
                 if o < 0.0 {
                     return Err(Reject::Outside);
                 }
@@ -154,7 +152,7 @@ impl Cavity {
                     continue;
                 }
                 let n = code_tet(c);
-                if !mesh.in_set(n, set) && in_sphere(mesh.corners(n), p) > 0.0 {
+                if !mesh.in_set(n, set) && insphere(mesh.corners(n), p) > 0.0 {
                     mesh.put(n, set);
                     self.tets.push(n);
                 }
@@ -190,7 +188,7 @@ impl Cavity {
                         return false;
                     }
                     let [a, b, c] = mesh.face(t, f);
-                    orient(mesh.p(a), mesh.p(b), mesh.p(c), p) <= 0.0
+                    orient3d(mesh.p(a), mesh.p(b), mesh.p(c), p) <= 0.0
                 });
                 if bad {
                     if i < self.core {
@@ -258,7 +256,7 @@ impl Cavity {
         for f in &self.faces {
             self.verts.extend_from_slice(f);
         }
-        self.verts.compact_sort_unstable();
+        self.verts.sort_unstable();
         self.verts.dedup();
         for &t in &self.tets {
             let v = mesh.tet(t);
@@ -375,8 +373,7 @@ pub fn insertion_order(pos: &[Point3], points: &mut [u32], rng: &mut Rng) {
     let mut end = points.len();
     while end > 0 {
         let start = if end > 32 { end / 2 } else { 0 };
-        points[start..end]
-            .compact_sort_unstable_by_key(|&v| (morton(xyz(pos[v as usize]), low, inv), v));
+        points[start..end].sort_unstable_by_key(|&v| (morton(xyz(pos[v as usize]), low, inv), v));
         end = start;
     }
 }
@@ -457,7 +454,7 @@ mod tests {
                 let c = m.adj(t, f);
                 if c != NONE {
                     let v = m.tet(code_tet(c))[code_face(c)];
-                    assert!(in_sphere(m.corners(t), m.p(v)) <= 0.0);
+                    assert!(insphere(m.corners(t), m.p(v)) <= 0.0);
                 }
             }
         }

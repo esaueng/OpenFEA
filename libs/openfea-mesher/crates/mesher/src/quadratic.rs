@@ -20,8 +20,8 @@
 //!
 //! [`mesh_quadratic`]: crate::mesh_quadratic
 
-use remus_math::det_hash::{DetHashSet, DetLookupHashMap};
-use remus_math::vec::{Point3, Vec3};
+use openfea_tetra::math::{HashMap, HashSet};
+use openfea_tetra::math::{Point3, Vec3};
 
 use crate::carrier::distance;
 use crate::surface::{VOLUME_TOL, curved_cone_volume};
@@ -105,7 +105,7 @@ impl SolidMesh<'_> {
     pub(crate) fn curve(&self) -> Result<QuadraticMesh, MeshError> {
         let exact = &self.surface.middles;
         let mut positions = self.positions.clone();
-        let mut middle: DetLookupHashMap<(u32, u32), u32> = DetLookupHashMap::default();
+        let mut middle: HashMap<(u32, u32), u32> = HashMap::default();
         // Per middle node: where the straight edge has it.
         let mut straight: Vec<Point3> = Vec::new();
         let mut ends: Vec<(u32, u32)> = Vec::new();
@@ -128,7 +128,7 @@ impl SolidMesh<'_> {
             tets.push(ten);
         }
         let mut report = QuadraticReport::default();
-        let mut around: DetLookupHashMap<u32, Vec<u32>> = DetLookupHashMap::default();
+        let mut around: HashMap<u32, Vec<u32>> = HashMap::default();
         // Rounding puts the middle of a straight edge beside its line.
         let slack = 1e-9 * self.surface.size.max_size();
         let is_curved = |positions: &[Point3], v: u32| {
@@ -150,7 +150,7 @@ impl SolidMesh<'_> {
         report.curved_edges = around.len();
         let mut bound = vec![1.0_f64; tets.len()];
         let mut straightened: Vec<Straightened> = Vec::new();
-        let mut moved: DetLookupHashMap<(u32, u32), usize> = DetLookupHashMap::default();
+        let mut moved: HashMap<(u32, u32), usize> = HashMap::default();
         while let Some(i) = queue.pop() {
             let t = tets[i as usize];
             let mut p = t.map(|v| positions[v as usize]);
@@ -258,8 +258,8 @@ impl QuadraticMesh {
     /// Returns the first defect found.
     pub fn check(&self) -> Result<(), VolumeDefect> {
         let nodes = self.positions.len() as u32;
-        let mut owner: DetLookupHashMap<u32, (u32, u32)> = DetLookupHashMap::default();
-        let mut edges: DetHashSet<(u32, u32)> = DetHashSet::default();
+        let mut owner: HashMap<u32, (u32, u32)> = HashMap::default();
+        let mut edges: HashSet<(u32, u32)> = HashSet::default();
         let mut stray = 0;
         let mut filled = 0.0;
         for (i, t) in self.tets.iter().enumerate() {

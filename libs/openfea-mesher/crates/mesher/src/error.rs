@@ -1,6 +1,6 @@
 //! Typed refusals.
 
-use remus_math::vec::Point3;
+use openfea_tetra::math::Point3;
 
 /// Why a mesh could not be made.
 ///
@@ -19,13 +19,9 @@ pub enum MeshError {
         reason: &'static str,
     },
 
-    /// Remus could not triangulate the solid at all.
-    #[error("the starting triangulation failed: {0}")]
-    Tessellation(#[from] remus_operations::OperationsError),
-
-    /// A topology handle could not be read.
+    /// The geometry kernel could not answer.
     #[error(transparent)]
-    Topology(#[from] remus_topology::TopologyError),
+    Kernel(#[from] crate::part::KernelError),
 
     /// The starting triangulation has free or overlapping edges, so the
     /// boundary of the solid is not known.
@@ -36,7 +32,7 @@ pub enum MeshError {
     },
 
     /// Two sheets of the boundary touch at a point or along an edge.
-    #[error("the boundary touches itself at ({}, {}, {})", at.x(), at.y(), at.z())]
+    #[error("the boundary touches itself at ({}, {}, {})", at.0[0], at.0[1], at.0[2])]
     NonManifold {
         /// One touching place.
         at: Point3,

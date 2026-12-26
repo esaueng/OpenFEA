@@ -12,9 +12,8 @@
 
 use std::time::Instant;
 
+use openfea_tetra::math::Point3;
 use openfea_tetra::{TetraOptions, TriangleSurface, tetrahedralize};
-use remus_math::compact_sort::CompactSort;
-use remus_math::vec::Point3;
 
 #[path = "../tests/support/mod.rs"]
 mod support;
@@ -58,7 +57,7 @@ fn run(name: &str, s: &TriangleSurface, size: Option<f64>) {
     match result {
         Ok(m) => {
             if let Ok(dir) = std::env::var("TETRA_OUT") {
-                let p: Vec<[f64; 3]> = m.positions.iter().map(|p| [p.x(), p.y(), p.z()]).collect();
+                let p: Vec<[f64; 3]> = m.positions.iter().map(|p| p.0).collect();
                 let out = serde_json::json!({"positions": p, "tets": m.tets});
                 std::fs::write(format!("{dir}/{name}.json"), out.to_string()).unwrap();
             }
@@ -138,7 +137,7 @@ fn main() {
             .filter(|p| p.extension().is_some_and(|x| x == "json"))
             .filter(|p| args.len() < 3 || args[2..].iter().any(|a| p.to_string_lossy().contains(a)))
             .collect();
-        files.compact_sort_by(Ord::cmp);
+        files.sort_unstable();
         for f in files {
             let (s, size) = read(&f);
             let size = size.filter(|&h| h > 0.0);
