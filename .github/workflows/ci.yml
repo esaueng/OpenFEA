@@ -75,3 +75,22 @@ jobs:
           cargo clippy --release --locked --all-targets -- -D warnings
           node scripts/build-wasm.mjs --check
         working-directory: libs/openfea-cad
+
+  # The mesher shares the workspace, and so the version of Remus, with the STEP
+  # reader. It compiles much of Remus too. The app does not use it yet.
+  mesher:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - id: sources
+        run: git diff --quiet HEAD^1 -- libs/openfea-mesher libs/openfea-cad .github/workflows/ci.yml || echo "changed=true" >> "$GITHUB_OUTPUT"
+      - if: steps.sources.outputs.changed
+        run: |
+          rustup toolchain install
+          npm --prefix ../openfea-mesher run lint:rust
+          npm --prefix ../openfea-mesher run test:rust
+        working-directory: libs/openfea-cad

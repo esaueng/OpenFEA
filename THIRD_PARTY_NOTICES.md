@@ -23,7 +23,8 @@ not change the license of OpenFEA source code.
 ### Remus
 
 - Purpose: reads STEP files for the 3D view, on trial. Compiled into
-  `libs/openfea-cad/src/generated/cad.wasm`.
+  `libs/openfea-cad/src/generated/cad.wasm`. The vector arithmetic in
+  `libs/openfea-mesher/crates/tetra/src/math.rs` follows its `remus-math` crate.
 - Source: https://github.com/esaueng/remus, at the commit in
   `libs/openfea-cad/Cargo.toml`.
 - From its NOTICE file: "This product includes software developed by the
