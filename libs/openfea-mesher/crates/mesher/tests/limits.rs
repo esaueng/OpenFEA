@@ -186,6 +186,19 @@ fn a_limit_close_to_what_a_long_part_needs_is_enough() {
             Err(MeshError::TooManyTriangles { limit }) if limit == needed - 1
         ));
     }
+    // The first triangles of a thin ring are so narrow that splitting them
+    // makes four times what it needs, unless short edges are merged between.
+    let ring = make_torus(&mut topo, 20.0, 1.0, 16).unwrap();
+    let part = RemusSolid::new(&topo, ring).unwrap();
+    let mut options = MeshOptions::new(5.0);
+    let needed = mesh_surface(&part, &options).unwrap().triangles.len();
+    for percent in [105, 120, 150, 200] {
+        options.max_triangles = needed * percent / 100;
+        let count = mesh_surface(&part, &options).unwrap().triangles.len();
+        assert!(count <= options.max_triangles && count > needed * 9 / 10);
+    }
+    options.max_triangles = needed / 2;
+    assert!(mesh_surface(&part, &options).is_err());
     // So a node limit it fits into changes nothing about its size.
     let solid = tube(&mut topo, 10.0, 2.0, 100.0);
     let part = RemusSolid::new(&topo, solid).unwrap();

@@ -418,6 +418,10 @@ fn slide_chain(work: &mut Work<'_>, c: usize, plan: &[f64]) {
 /// Most rounds of splitting in one pass. Each halves some of the longest
 /// edges, and a start with edges a thousand times too long takes about 20.
 const SPLITS: usize = 60;
+/// How often in one pass the short edges are merged to make room for more
+/// triangles. A thin ring starts with triangles so narrow that splitting them
+/// makes several times more than it needs in the end.
+const CLEARINGS: usize = 3;
 
 /// Whether an edge is a side of a triangle with a longer piece of an edge of
 /// the solid. It waits until that is split: before, splitting it would only
@@ -435,9 +439,10 @@ fn is_beside_longer(work: &Work<'_>, (length, a, b): (f64, u32, u32)) -> bool {
 
 fn split_long(work: &mut Work<'_>, options: &MeshOptions) -> Result<(), MeshError> {
     // Triangles that are too small, from the start or made here, are merged
-    // only afterwards. So the limit is for those added, and the finished mesh
-    // is judged by itself.
+    // only afterwards, or when there are too many. So the limit is for those
+    // added, and the finished mesh is judged by itself.
     let room = work.live().saturating_add(options.max_triangles);
+    let mut clearings = CLEARINGS;
     let mut next_side = false;
     for _ in 0..SPLITS {
         let mut long: Vec<(f64, u32, u32)> = work
@@ -479,10 +484,18 @@ fn split_long(work: &mut Work<'_>, options: &MeshOptions) -> Result<(), MeshErro
                 done_with.extend([s, t]);
             }
             if within_limits(work.live(), work.tris.len(), room).is_err() {
+                break;
+            }
+        }
+        if within_limits(work.live(), work.tris.len(), room).is_err() {
+            flips(work);
+            merge_short(work);
+            if clearings == 0 || within_limits(work.live(), work.tris.len(), room).is_err() {
                 return Err(MeshError::TooManyTriangles {
                     limit: options.max_triangles,
                 });
             }
+            clearings -= 1;
         }
         if done == 0 && next_side {
             break;
