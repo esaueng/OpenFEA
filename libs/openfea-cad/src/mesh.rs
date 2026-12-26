@@ -58,7 +58,7 @@ pub fn mesh_step(bytes: &[u8], options: &MeshOptions) -> Result<BodyMesh, Refusa
             format!("the file holds {} bodies", read.solids.len()),
         ));
     };
-    let numbers = face_numbers(&topology, solid, &contents, options.max_size)?;
+    let numbers = face_numbers(&topology, solid, &contents)?;
     let part = RemusSolid::new(&topology, solid).map_err(|error| refusal("unreadable", error))?;
     let (solid_mesh, mut mesh) = mesh_quadratic(&part, options).map_err(|error| {
         let code = match error {
@@ -96,7 +96,6 @@ fn face_numbers(
     topology: &Topology,
     solid: SolidId,
     contents: &Contents,
-    size: f64,
 ) -> Result<Vec<u32>, Refusal> {
     let unmeasurable = |error| refusal("unmeasurable", error);
     let faces = solid_faces(topology, solid).map_err(unmeasurable)?;
@@ -108,7 +107,9 @@ fn face_numbers(
         .map(|&face| topology.face(face).map(|face| face.surface()))
         .collect::<Result<Vec<_>, _>>()
         .map_err(unmeasurable)?;
-    let (mesh, offsets) = tessellate_solid_grouped_with_tolerance(topology, solid, size, 0.12)
+    // The angle alone makes this fine enough to tell a half ball by its area.
+    // Triangles as small as the elements could be far too many.
+    let (mesh, offsets) = tessellate_solid_grouped_with_tolerance(topology, solid, 1e9, 0.12)
         .map_err(|error| refusal("untriangulated", error))?;
     let mut numbers = Vec::with_capacity(faces.len());
     let mut next = 0;
@@ -551,6 +552,25 @@ END-ISO"
                     .sqrt();
                 assert!(apart < 0.01 * a[3].sqrt(), "{name}, face {face}: {apart}");
             }
+        }
+    }
+
+    /// Whether a file holds a ball is found out without a triangulation as
+    /// fine as the elements, which the kernel refuses for these sizes.
+    #[test]
+    fn a_ball_is_no_work_for_the_kernel_at_any_size() {
+        for text in [BALL.to_owned(), two_balls(true)] {
+            for size in [1e-3, 1e-5, 1e-9] {
+                let refused = mesh_step(text.as_bytes(), &MeshOptions::new(size)).unwrap_err();
+                assert_eq!(refused.code, "too-large", "{size}: {}", refused.message);
+            }
+            let limited = MeshOptions {
+                max_nodes: Some(5_000),
+                ..MeshOptions::new(1e-5)
+            };
+            let made = mesh_step(text.as_bytes(), &limited).unwrap().mesh;
+            let balls = if text == BALL { 1 } else { 2 };
+            assert_eq!(made.tags.iter().max(), Some(&(balls - 1)));
         }
     }
 
