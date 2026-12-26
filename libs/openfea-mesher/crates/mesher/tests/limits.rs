@@ -3,6 +3,7 @@
 
 #![allow(clippy::unwrap_used, clippy::panic)]
 
+use std::f64::consts::FRAC_PI_2;
 use std::sync::{Arc, Mutex};
 
 use openfea_mesher::part::{Curve, KernelError, Part, Surface, Triangulation};
@@ -12,10 +13,12 @@ use openfea_mesher::{
 };
 use openfea_tetra::math::Point3;
 use remus_math::mat::Mat4;
+use remus_operations::blend_ops::fillet_v2;
 use remus_operations::boolean::{BooleanOp, boolean};
 use remus_operations::primitives::{make_box, make_cylinder, make_sphere, make_torus};
 use remus_operations::transform::transform_solid;
 use remus_topology::Topology;
+use remus_topology::explorer::solid_edges;
 use remus_topology::solid::SolidId;
 
 fn bored_block(topo: &mut Topology) -> SolidId {
@@ -139,6 +142,126 @@ fn a_node_limit_finds_a_size_however_small_the_first_one_was() {
         assert!((8_000..=20_000).contains(&nodes), "size {size}: {nodes}");
         let used = m.coarsened.unwrap();
         assert!(used.used_size > 1.0 && used.needed_nodes.is_none());
+    }
+}
+
+/// A tube of outer radius `r` with a wall of `wall`.
+fn tube(topo: &mut Topology, r: f64, wall: f64, length: f64) -> SolidId {
+    let rod = make_cylinder(topo, r, length).unwrap();
+    let bore = make_cylinder(topo, r - wall, length + 20.0).unwrap();
+    transform_solid(topo, bore, &Mat4::translation(0.0, 0.0, -10.0)).unwrap();
+    boolean(topo, BooleanOp::Cut, rod, bore).unwrap()
+}
+
+/// The kernel gives such parts triangles as long as they are. They must not
+/// be cut into many more than the mesh has in the end.
+#[test]
+fn a_limit_close_to_what_a_long_part_needs_is_enough() {
+    let mut topo = Topology::new();
+    let parts = [
+        (tube(&mut topo, 10.0, 2.0, 100.0), 2.0),
+        (tube(&mut topo, 50.0, 1.0, 150.0), 5.0),
+        (make_cylinder(&mut topo, 5.0, 500.0).unwrap(), 2.0),
+        (make_box(&mut topo, 20.0, 20.0, 2000.0).unwrap(), 10.0),
+    ];
+    // The kernel starts this one with six times the triangles it needs.
+    let pipe = make_cylinder(&mut topo, 15.0, 80.0).unwrap();
+    let branch = make_cylinder(&mut topo, 10.0, 40.0).unwrap();
+    let place = Mat4::translation(0.0, 0.0, 40.0) * Mat4::rotation_x(FRAC_PI_2);
+    transform_solid(&mut topo, branch, &place).unwrap();
+    let tee = boolean(&mut topo, BooleanOp::Fuse, pipe, branch).unwrap();
+    for (solid, size) in parts.into_iter().chain([(tee, 5.0)]) {
+        let part = RemusSolid::new(&topo, solid).unwrap();
+        let mut options = MeshOptions::new(size);
+        let needed = mesh_surface(&part, &options).unwrap().triangles.len();
+        options.max_triangles = needed * 11 / 10;
+        assert_eq!(
+            mesh_surface(&part, &options).unwrap().triangles.len(),
+            needed
+        );
+        options.max_triangles = needed - 1;
+        assert!(matches!(
+            mesh_surface(&part, &options),
+            Err(MeshError::TooManyTriangles { limit }) if limit == needed - 1
+        ));
+    }
+    // So a node limit it fits into changes nothing about its size.
+    let solid = tube(&mut topo, 10.0, 2.0, 100.0);
+    let part = RemusSolid::new(&topo, solid).unwrap();
+    let mut options = MeshOptions::new(2.0);
+    options.max_nodes = Some(30_000);
+    assert!(mesh_solid(&part, &options).unwrap().coarsened.is_none());
+}
+
+fn longest_edge(mesh: &openfea_mesher::SurfaceMesh<'_>) -> f64 {
+    let at = |v: u32| mesh.positions[v as usize];
+    let sides = |t: &[u32; 3]| [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])];
+    let lengths = mesh.triangles.iter().flat_map(sides);
+    lengths
+        .map(|(a, b)| (at(b) - at(a)).length())
+        .fold(0.0, f64::max)
+}
+
+#[test]
+fn no_edge_of_a_long_part_is_much_longer_than_asked_for() {
+    let mut topo = Topology::new();
+    let parts = [
+        (make_box(&mut topo, 20.0, 20.0, 2000.0).unwrap(), 10.0),
+        (make_box(&mut topo, 10.0, 10.0, 3000.0).unwrap(), 10.0),
+        (make_box(&mut topo, 50.0, 5.0, 3000.0).unwrap(), 8.0),
+    ];
+    for (solid, size) in parts {
+        let part = RemusSolid::new(&topo, solid).unwrap();
+        let mesh = mesh_surface(&part, &MeshOptions::new(size)).unwrap();
+        let longest = longest_edge(&mesh);
+        assert!(longest < 1.5 * size, "{longest} instead of {size}");
+    }
+    // Beside the thin web the planned nodes are close together in places, and
+    // the edges get enough of them long before all pieces are short.
+    let mut beam = make_box(&mut topo, 30.0, 50.0, 2000.0).unwrap();
+    for x in [-1.0, 17.0] {
+        let side = make_box(&mut topo, 14.0, 42.0, 2020.0).unwrap();
+        transform_solid(&mut topo, side, &Mat4::translation(x, 4.0, -10.0)).unwrap();
+        beam = boolean(&mut topo, BooleanOp::Cut, beam, side).unwrap();
+    }
+    let part = RemusSolid::new(&topo, beam).unwrap();
+    let longest = longest_edge(&mesh_surface(&part, &MeshOptions::new(15.0)).unwrap());
+    assert!(longest < 1.5 * 15.0, "{longest} instead of 15");
+    // The inner circle bulges towards the chords of the outer one, so that it
+    // can only be divided after that. The elements are smaller than asked for
+    // around the thin wall, but the size grows between them.
+    let solid = tube(&mut topo, 50.0, 0.2, 50.0);
+    let part = RemusSolid::new(&topo, solid).unwrap();
+    for size in [8.0, 10.0] {
+        let longest = longest_edge(&mesh_surface(&part, &MeshOptions::new(size)).unwrap());
+        assert!(longest < 2.0 * size, "{longest} instead of {size}");
+    }
+}
+
+/// Around the inside of a bend the first triangles are strips over all of its
+/// 90 degrees. A node in the middle of their longest side is so far off it that
+/// it would turn a neighbour over.
+#[test]
+fn the_strips_around_a_bend_are_divided() {
+    let mut topo = Topology::new();
+    let block = make_box(&mut topo, 93.0, 60.0, 50.0).unwrap();
+    let room = make_box(&mut topo, 95.0, 60.0, 50.0).unwrap();
+    transform_solid(&mut topo, room, &Mat4::translation(-1.0, 3.0, 3.0)).unwrap();
+    let angle = boolean(&mut topo, BooleanOp::Cut, block, room).unwrap();
+    let mut edges = solid_edges(&topo, angle).unwrap();
+    edges.retain(|&e| {
+        let edge = topo.edge(e).unwrap();
+        [edge.start(), edge.end()].iter().all(|&v| {
+            let at = topo.vertex(v).unwrap().point();
+            (at.y() - 3.0).abs() < 1e-9 && (at.z() - 3.0).abs() < 1e-9
+        })
+    });
+    assert_eq!(edges.len(), 1);
+    let sheet = fillet_v2(&mut topo, angle, &edges, 12.0).unwrap().solid;
+    let part = RemusSolid::new(&topo, sheet).unwrap();
+    for size in [1.9, 2.0, 2.1] {
+        let longest = longest_edge(&mesh_surface(&part, &MeshOptions::new(size)).unwrap());
+        assert!(longest < 1.5 * size, "{longest} instead of {size}");
     }
 }
 

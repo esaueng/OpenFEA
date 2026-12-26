@@ -215,7 +215,9 @@ pub fn wall_demands(work: &Work<'_>, options: &MeshOptions, out: &mut Vec<SizeDe
             out.push(SizeDemand {
                 at,
                 size,
-                reach: (0.5 * size).min(radius),
+                // The whole triangle. Between two of them the size would
+                // grow beyond this one otherwise.
+                reach: size.min(radius),
             });
         }
     }

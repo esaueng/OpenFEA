@@ -403,9 +403,9 @@ fn round_edges_get_the_elements_per_circle_and_flat_faces_the_size() {
 
 #[test]
 fn thin_walls_get_smaller_elements() {
-    let mut topo = Topology::new();
-    let plate = make_box(&mut topo, 30.0, 30.0, 1.5).unwrap();
-    let longest = |factor: f64| {
+    let longest = |side: f64, wall: f64, factor: f64| {
+        let mut topo = Topology::new();
+        let plate = make_box(&mut topo, side, side, wall).unwrap();
         let mut options = MeshOptions::new(10.0);
         options.thickness_factor = factor;
         options.strip_factor = 0.0;
@@ -417,9 +417,13 @@ fn thin_walls_get_smaller_elements() {
             .map(|[a, b]| (at(&m, b) - at(&m, a)).length())
             .fold(0.0, f64::max)
     };
-    let (with, without) = (longest(1.5), longest(0.0));
-    assert!(with < 1.5 * 1.5 * 1.5, "{with}");
-    assert!(without > 6.0, "{without}");
+    for side in [20.0, 25.0, 30.0, 40.0] {
+        for wall in [1.4, 1.5, 1.8, 2.0] {
+            let (with, without) = (longest(side, wall, 1.5), longest(side, wall, 0.0));
+            assert!(with < 1.5 * 1.5 * wall, "{side} {wall}: {with}");
+            assert!(without > 6.0, "{side} {wall}: {without}");
+        }
+    }
 }
 
 #[test]
@@ -710,37 +714,43 @@ fn elements_that_would_fold_are_refined_and_the_rest_is_listed() {
     let bore = make_cylinder(&mut topo, 5.0, 60.0).unwrap();
     transform_solid(&mut topo, bore, &Mat4::translation(20.0, 5.3, -5.0)).unwrap();
     let solid = boolean(&mut topo, BooleanOp::Cut, block, bore).unwrap();
-    let mut options = MeshOptions::new(12.0);
-    options.min_size = 10.8;
-    options.elements_per_circle = 3.0;
-    options.thickness_factor = 0.0;
-    options.strip_factor = 0.0;
     let part = part_of(&topo, solid);
-    let coarse = mesh_solid(&part, &options).unwrap();
-    let plain = coarse.to_quadratic().unwrap();
-    // Without room for smaller elements that is what comes back.
-    options.max_nodes = Some(coarse.ten_node_count());
-    let (_, same) = mesh_quadratic(&part, &options).unwrap();
-    assert_eq!(same.straightened.len(), plain.straightened.len());
-    options.max_nodes = None;
-    let (_, finer) = mesh_quadratic(&part, &options).unwrap();
-    assert!(plain.straightened.len() > 8, "{:?}", plain.straightened);
-    assert!(finer.straightened.len() * 3 < plain.straightened.len());
-    assert!(finer.report.straightened_by < plain.report.straightened_by);
-    let off = |p: Point3| ((p.0[0] - 20.0).hypot(p.0[1] - 5.3) - 5.0).abs();
-    for s in &plain.straightened {
-        // On the bore, by its name and its place, and off it by what it says.
-        assert!(off(s.at) < 1e-9);
-        for &face in &s.faces {
-            assert!((face as usize) < coarse.surface.carriers.len());
+    // How many of them one mesh has is up to where its nodes happen to be.
+    let (mut before, mut after) = (0, 0);
+    for size in [10.0, 11.0, 11.5, 12.0, 12.5, 13.0, 14.0, 15.0] {
+        let mut options = MeshOptions::new(size);
+        options.min_size = 0.9 * size;
+        options.elements_per_circle = 3.0;
+        options.thickness_factor = 0.0;
+        options.strip_factor = 0.0;
+        let coarse = mesh_solid(&part, &options).unwrap();
+        let plain = coarse.to_quadratic().unwrap();
+        // Without room for smaller elements that is what comes back.
+        options.max_nodes = Some(coarse.ten_node_count());
+        let (_, same) = mesh_quadratic(&part, &options).unwrap();
+        assert_eq!(same.straightened.len(), plain.straightened.len());
+        options.max_nodes = None;
+        let (_, finer) = mesh_quadratic(&part, &options).unwrap();
+        assert!(plain.straightened.len() > 8, "{:?}", plain.straightened);
+        before += plain.straightened.len();
+        after += finer.straightened.len();
+        assert!(finer.report.straightened_by < plain.report.straightened_by);
+        let off = |p: Point3| ((p.0[0] - 20.0).hypot(p.0[1] - 5.3) - 5.0).abs();
+        for s in &plain.straightened {
+            // On the bore, by its name and its place, and off it by what it says.
+            assert!(off(s.at) < 1e-9);
+            for &face in &s.faces {
+                assert!((face as usize) < coarse.surface.carriers.len());
+            }
+            let on_bore = |f: u32| !coarse.surface.carriers[f as usize].is_planar();
+            assert!(s.faces.iter().any(|&f| on_bore(f)), "{s:?}");
+            let near = |p: &Point3| ((*p - s.at).length() - s.by).abs() < 1e-9;
+            assert!(plain.positions.iter().any(near), "{s:?}");
+            // The sagitta of an arc of radius 5 over a chord that is no longer.
+            assert!(s.by <= 5.0 - (25.0 - 0.25 * s.length * s.length).sqrt() + 1e-9);
         }
-        let on_bore = |f: u32| !coarse.surface.carriers[f as usize].is_planar();
-        assert!(s.faces.iter().any(|&f| on_bore(f)), "{s:?}");
-        let near = |p: &Point3| ((*p - s.at).length() - s.by).abs() < 1e-9;
-        assert!(plain.positions.iter().any(near), "{s:?}");
-        // The sagitta of an arc of radius 5 over a chord that is no longer.
-        assert!(s.by <= 5.0 - (25.0 - 0.25 * s.length * s.length).sqrt() + 1e-9);
     }
+    assert!(after * 3 < before, "{before} {after}");
 }
 
 /// With elements this large around a bore its edges turn by up to 90 degrees.

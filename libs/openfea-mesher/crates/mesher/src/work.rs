@@ -504,6 +504,12 @@ impl<'a> Work<'a> {
     /// Put a node in the middle of an edge. Returns the new node, or `None`
     /// when a triangle would turn over.
     pub fn split(&mut self, a: u32, b: u32) -> Option<u32> {
+        self.split_at(a, b, 0.5)
+    }
+
+    /// Put a node on the edge `a`-`b`. On an edge of the solid it is `f` of the
+    /// way from the start of that piece to its end, elsewhere in the middle.
+    pub fn split_at(&mut self, a: u32, b: u32, f: f64) -> Option<u32> {
         let (t1, t2) = self.edge_tris(a, b)?;
         let (c, d) = (self.apex(t1, a, b), self.apex(t2, a, b));
         let (g1, g2) = (self.tags[t1 as usize], self.tags[t2 as usize]);
@@ -515,7 +521,7 @@ impl<'a> Work<'a> {
                 _ => None,
             };
             let i = segment(run, (a, at(a)), (b, at(b)))?;
-            let s = 0.5 * (run.s[i] + run.s[i + 1]);
+            let s = (run.s[i + 1] - run.s[i]) * f + run.s[i];
             let pos = run.carrier.at(s);
             let mut sides = Sides::new();
             for tag in [g1, g2] {

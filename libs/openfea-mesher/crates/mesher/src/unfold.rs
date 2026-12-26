@@ -391,7 +391,7 @@ mod tests {
     #[test]
     fn folding_elements_get_room_and_nothing_else_changes() {
         let (mut before, mut after) = (0, 0);
-        for size in [3.0, 4.0, 5.0, 6.0] {
+        for size in [3.0, 3.5, 4.0, 4.5, 5.0, 5.5, 6.0] {
             for shape in [shapes::torus(8.0, 2.0), shapes::sphere(5.0, 16)] {
                 let part = shape.part();
                 let (a, b) = unfolded(&part, size, usize::MAX / 2);

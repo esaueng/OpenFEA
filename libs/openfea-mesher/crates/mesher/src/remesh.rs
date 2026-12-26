@@ -258,7 +258,7 @@ fn adapt(work: &mut Work<'_>, options: &MeshOptions, passes: usize) -> Result<()
             flips(work);
         }
     }
-    Ok(())
+    within_limits(work.live(), work.tris.len(), options.max_triangles)
 }
 
 /// A piece of a chain and the number of planned steps it covers.
@@ -299,6 +299,26 @@ impl PartialEq for Load {
 
 impl Eq for Load {}
 
+/// A piece of a chain with more planned steps than this is split even if the
+/// chain has enough nodes. One is merged elsewhere then: where the others are
+/// closer together than planned, two pieces have fewer steps than this.
+const WIDEST: f64 = 2.0;
+/// A planned place closer to the end of a piece than this many steps is no
+/// place to split it.
+const BESIDE: f64 = 0.35;
+
+/// Where to split the piece of a chain between two arc lengths, as a part of
+/// it: at the planned place next to its middle. A node made anywhere else
+/// would have to move there, and drag the faces along.
+fn planned(plan: &[f64], [s, e]: [f64; 2]) -> f64 {
+    let (from, to) = (rank(plan, s), rank(plan, e));
+    let k = f64::midpoint(from, to).round();
+    if k - from < BESIDE || to - k < BESIDE {
+        return 0.5;
+    }
+    ((plan[k as usize] - s) / (e - s)).clamp(0.1, 0.9)
+}
+
 /// Bring the number of nodes on a chain to the plan.
 fn fit_chain(work: &mut Work<'_>, c: usize, plan: &[f64]) {
     let length = work.chains[c].carrier.length();
@@ -312,42 +332,55 @@ fn fit_chain(work: &mut Work<'_>, c: usize, plan: &[f64]) {
             .zip(run.nodes.windows(2))
             .map(|(s, n)| Load::new(plan, [s[0], s[1]], [n[0], n[1]]))
             .collect();
-        while work.chains[c].nodes.len() < plan.len() {
-            let Some(top) = open.pop().filter(|l| l.steps > 0.0) else {
+        while let Some(top) = open.pop().filter(|l| l.steps > 0.0) {
+            if work.chains[c].nodes.len() >= plan.len() && top.steps <= WIDEST {
                 break;
-            };
+            }
             let ([s, e], [a, b]) = (top.s, top.nodes);
-            let Some(m) = work.split(a, b) else {
-                break;
+            let f = planned(plan, top.s);
+            // There may be no room for a node here yet. The next pass tries
+            // again.
+            let Some(m) = work.split_at(a, b, f) else {
+                continue;
             };
-            let half = 0.5 * (s + e);
-            open.push(Load::new(plan, [s, half], [a, m]));
-            open.push(Load::new(plan, [half, e], [m, b]));
+            let middle = (e - s) * f + s;
+            open.push(Load::new(plan, [s, middle], [a, m]));
+            open.push(Load::new(plan, [middle, e], [m, b]));
         }
     }
     let mut barred = 0;
     while work.chains[c].nodes.len() > plan.len() {
-        // Merge the node whose neighbours are closest together in the plan.
+        // Merge the nodes whose neighbours are closest together in the plan.
         let run = &work.chains[c];
-        let mut order: Vec<(f64, usize)> = (1..run.s.len() - 1)
-            .map(|i| (rank(plan, run.s[i + 1]) - rank(plan, run.s[i - 1]), i))
+        let mut order: Vec<(f64, f64)> = run
+            .s
+            .windows(3)
+            .map(|s| (rank(plan, s[2]) - rank(plan, s[0]), s[1]))
             .collect();
-        order.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-        let mut done = false;
-        for &(_, i) in &order {
+        order.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        // A merge brings its neighbours further apart. They wait for the next
+        // round.
+        let mut changed: HashSet<u32> = HashSet::default();
+        for (_, s) in order {
             let run = &work.chains[c];
+            if run.nodes.len() <= plan.len() {
+                break;
+            }
+            let i = run.s.partition_point(|x| *x < s);
             let (before, v, after) = (run.nodes[i - 1], run.nodes[i], run.nodes[i + 1]);
-            let (near, far) = if run.s[i] - run.s[i - 1] <= run.s[i + 1] - run.s[i] {
+            if changed.contains(&v) {
+                continue;
+            }
+            let (near, far) = if s - run.s[i - 1] <= run.s[i + 1] - s {
                 (before, after)
             } else {
                 (after, before)
             };
             if work.merge_into(v, near, MERGE_FLOOR) || work.merge_into(v, far, MERGE_FLOOR) {
-                done = true;
-                break;
+                changed.extend([before, after]);
             }
         }
-        if !done {
+        if changed.is_empty() {
             // Swaps can free a node whose triangles were all flat.
             barred += 1;
             if barred > 2 || flips(work) == 0 {
@@ -382,13 +415,31 @@ fn slide_chain(work: &mut Work<'_>, c: usize, plan: &[f64]) {
     }
 }
 
-/// Edges this many times too long are split a few at a time. For shorter ones
-/// the few triangles too many are merged again soon.
-const NEEDLE: f64 = 64.0;
+/// Most rounds of splitting in one pass. Each halves some of the longest
+/// edges, and a start with edges a thousand times too long takes about 20.
+const SPLITS: usize = 60;
+
+/// Whether an edge is a side of a triangle with a longer piece of an edge of
+/// the solid. It waits until that is split: before, splitting it would only
+/// make another one like it.
+fn is_beside_longer(work: &Work<'_>, (length, a, b): (f64, u32, u32)) -> bool {
+    let sides = |t: u32| {
+        let [p, q, r] = work.tris[t as usize];
+        [(p, q), (q, r), (r, p)]
+    };
+    work.edge_tris(a, b).is_some_and(|(s, t)| {
+        let mut sides = [s, t].into_iter().flat_map(sides);
+        sides.any(|(p, q)| work.chain_of(p, q).is_some() && work.metric(p, q) > length)
+    })
+}
 
 fn split_long(work: &mut Work<'_>, options: &MeshOptions) -> Result<(), MeshError> {
-    let (mut passes, mut first) = (0, 0);
-    while passes < 12 && first < 60 {
+    // Triangles that are too small, from the start or made here, are merged
+    // only afterwards. So the limit is for those added, and the finished mesh
+    // is judged by itself.
+    let room = work.live().saturating_add(options.max_triangles);
+    let mut next_side = false;
+    for _ in 0..SPLITS {
         let mut long: Vec<(f64, u32, u32)> = work
             .edges()
             .into_iter()
@@ -396,46 +447,48 @@ fn split_long(work: &mut Work<'_>, options: &MeshOptions) -> Result<(), MeshErro
             .map(|(a, b)| (work.metric(a, b), a, b))
             .filter(|e| e.0 > LONG)
             .collect();
-        if long.is_empty() {
-            break;
-        }
+        // Only the longest side of a triangle is split (Rivara, 1984). A
+        // narrow one has two long sides, and splitting both makes three of it
+        // that are half as long, so their number would grow much faster than
+        // the length falls.
+        //
+        // A new node on the longest side can turn a triangle over. Then the
+        // triangle waits, and only if no longest side is left to split the
+        // next one has its turn.
         long.sort_unstable_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
-        // Splitting only the longest part of the list keeps neighbouring
-        // edges from being split for the same reason twice.
-        let bar = long[0].0 * 0.6;
-        // A needle has two long sides. Splitting both makes three more of
-        // them out of it, so the swaps get to turn it after the first.
-        let needles = long[0].0 > NEEDLE;
-        if needles {
-            first += 1;
-        } else {
-            passes += 1;
-        }
-        let mut touched: HashSet<u32> = HashSet::default();
+        // Triangles with a longer side that was split, or that waits for its
+        // other triangle.
+        let mut done_with: HashSet<u32> = HashSet::default();
         let mut done = 0;
         for &(length, a, b) in &long {
-            if length < bar {
-                break;
+            let Some((s, t)) = work.edge_tris(a, b) else {
+                continue;
+            };
+            if done_with.contains(&s)
+                || done_with.contains(&t)
+                || is_beside_longer(work, (length, a, b))
+            {
+                done_with.extend([s, t]);
+                continue;
             }
-            if needles {
-                let Some((s, t)) = work.edge_tris(a, b) else {
-                    continue;
-                };
-                if touched.contains(&s) || touched.contains(&t) {
-                    continue;
-                }
-                let new = work.tris.len() as u32;
-                touched.extend([s, t, new, new + 1]);
-            }
+            let new = work.tris.len() as u32;
             if work.split(a, b).is_some() {
+                done_with.extend([s, t, new, new + 1]);
                 done += 1;
+            } else if !next_side {
+                done_with.extend([s, t]);
             }
-            within_limits(work.live(), work.tris.len(), options.max_triangles)?;
+            if within_limits(work.live(), work.tris.len(), room).is_err() {
+                return Err(MeshError::TooManyTriangles {
+                    limit: options.max_triangles,
+                });
+            }
         }
-        flips(work);
-        if done == 0 {
+        if done == 0 && next_side {
             break;
         }
+        next_side = done == 0;
+        flips(work);
     }
     Ok(())
 }
