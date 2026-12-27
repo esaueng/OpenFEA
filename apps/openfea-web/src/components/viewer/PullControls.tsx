@@ -38,6 +38,7 @@ export function PullControls({ controlsRef, pull, onInteractionChange }: { contr
     /** The click that follows a pull picks nothing. */
     let swallowsClick = false;
     let isOver = false;
+    const ray = new THREE.Raycaster();
 
     function handleUnder(event: PointerEvent): ScreenPull | null {
       let handle: THREE.Object3D | null = null;
@@ -50,14 +51,14 @@ export function PullControls({ controlsRef, pull, onInteractionChange }: { contr
       const frame = element.getBoundingClientRect();
       const { camera: eye } = latest.current;
       const [fixedInScene, freeInScene] = [fixed, free].map((end) => end.clone().applyMatrix4(matrixWorld)) as [THREE.Vector3, THREE.Vector3];
-      const rimInScene = new THREE.Vector3().setFromMatrixColumn(eye.matrixWorld, 0).setLength(radius * matrixWorld.getMaxScaleOnAxis()).add(freeInScene);
-      const [fixedAt, freeAt, rimAt] = [fixedInScene, freeInScene, rimInScene].map((point) => {
+      const [fixedAt, freeAt] = [fixedInScene, freeInScene].map((point) => {
         const seen = point.clone().project(eye);
         return { x: frame.left + (seen.x + 1) / 2 * frame.width, y: frame.top + (1 - seen.y) / 2 * frame.height, inSight: Math.abs(seen.z) <= 1 };
-      }) as [ScreenPoint, ScreenPoint & { inSight: boolean }, ScreenPoint];
+      }) as [ScreenPoint, ScreenPoint & { inSight: boolean }];
       const reach = event.pointerType === "touch" || (!event.pointerType && matchesMedia(COARSE_POINTER_QUERY)) ? REACH.finger : REACH.mouse;
-      const distance = Math.hypot(event.clientX - freeAt.x, event.clientY - freeAt.y);
-      if (!freeAt.inSight || distance > Math.max(reach, Math.hypot(rimAt.x - freeAt.x, rimAt.y - freeAt.y))) return null;
+      ray.setFromCamera(new THREE.Vector2((event.clientX - frame.left) / frame.width * 2 - 1, 1 - (event.clientY - frame.top) / frame.height * 2), eye);
+      const isOnHandle = ray.ray.distanceToPoint(freeInScene) <= radius * matrixWorld.getMaxScaleOnAxis();
+      if (!freeAt.inSight || (!isOnHandle && Math.hypot(event.clientX - freeAt.x, event.clientY - freeAt.y) > reach)) return null;
       const from = eye instanceof THREE.OrthographicCamera ? eye.getWorldDirection(new THREE.Vector3()).multiplyScalar(-eye.position.distanceTo(freeInScene)).add(freeInScene) : eye.position;
       return isHidden(freeInScene, from, scene) ? null : screenPull(fixedAt, freeAt);
     }

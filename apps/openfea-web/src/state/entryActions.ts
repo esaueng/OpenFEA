@@ -117,10 +117,10 @@ export function createEntryActions(runtime: WorkspaceRuntime, documents: Pick<Do
     },
 
     setQuantity: (ref: EntryRef, key: string, stored: number) => change("Edit", ref, (study, _displayModel, state) => setEntryQuantity(study, ref, key, stored, select.unitSystem(state))),
-    /** The arrow of a load is taken hold of. What is typed in a field, or was stepped to with a held key, counts first. */
+    /** The arrow of a load is taken hold of. What was stepped to with a held key counts first, and then what is typed in a field, which came after it. */
     startPull(): void {
-      const note = edits.untaken();
       endPull(true);
+      const note = edits.untaken();
       isHeld = true;
       if (note) say(runtime, note);
     },

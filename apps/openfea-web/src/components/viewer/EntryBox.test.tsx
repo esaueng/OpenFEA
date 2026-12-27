@@ -143,6 +143,17 @@ describe("the box at the arrow", () => {
       expect(app.study().loads[0]!.parameters.value).toBe(6800);
     });
 
+    test("is pulled from what was typed after a step, while the key of the step is still held", () => {
+      const app = sized();
+      key("ArrowUp");
+      fireEvent.change(number("L1 force"), { target: { value: "2 kN" } });
+      act(() => app.entries.startPull());
+      expect(app.study().loads[0]!.parameters.value).toBe(2000);
+      act(() => app.entries.pull(L1, 2, false));
+      act(() => app.entries.endPull(true));
+      expect(app.study().loads[0]!.parameters.value).toBe(4000);
+    });
+
     test("leaves the keys out while its arrow is held, and stores what they had stepped to before", () => {
       const app = sized();
       const steps = app.steps();

@@ -49,7 +49,19 @@ async function show({ marker = down, hasHandle = true, inFront = false, scale = 
   });
   const free = ends && at(ends.free);
   const fixed = ends && at(ends.fixed);
-  const rim = ends && Math.abs(at(ends.free.clone().addScaledVector(new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0), ends.radius)).x - free!.x);
+  /** How far from the middle of the handle, going one way on screen, a ball of its size is still hit. */
+  const rim = (across: number, down: number) => {
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(ends!.radius, 128, 64));
+    ball.position.copy(ends!.free);
+    ball.updateMatrixWorld();
+    const ray = new THREE.Raycaster();
+    let far = 0;
+    do {
+      far += 1;
+      ray.setFromCamera(new THREE.Vector2((free!.x + far * across) / size.width * 2 - 1, 1 - (free!.y + far * down) / size.height * 2), camera);
+    } while (ray.intersectObject(ball).length);
+    return far - 1;
+  };
   return { pull, controls, onInteractionChange, reachesCamera, picks, canvas, send, free, fixed, rim };
 }
 
@@ -118,16 +130,18 @@ test("another button, a handle behind the part and an arrow without one are left
   expect((await show({ hasHandle: false })).free).toBeUndefined();
 });
 
-test("a handle that is seen large is taken at its rim, and a small one from a little beside it", async () => {
+test.each([[1, 0], [-1, 0], [0, 1], [0, -1]])("a handle that is seen large is taken at its rim, and a small one from a little beside it (%i, %i)", async (across, down) => {
+  const beside = ({ x, y }: { x: number; y: number }, far: number) => ({ x: x + across * far, y: y + down * far });
   const large = await show({ scale: 6 });
-  expect(large.rim).toBeGreaterThan(20);
-  await large.send("pointerdown", { x: large.free!.x + large.rim! + 3, y: large.free!.y });
+  const rim = large.rim(across, down);
+  expect(rim).toBeGreaterThan(20);
+  await large.send("pointerdown", beside(large.free!, rim + 2));
   expect([large.pull.onStart.mock.calls.length, large.reachesCamera.mock.calls.length]).toEqual([0, 1]);
-  await large.send("pointerdown", { x: large.free!.x + large.rim! - 2, y: large.free!.y });
+  await large.send("pointerdown", beside(large.free!, rim));
   expect([large.pull.onStart.mock.calls.length, large.reachesCamera.mock.calls.length]).toEqual([1, 1]);
   await scene!.unmount();
   const small = await show({ scale: 0.3 });
-  expect(small.rim).toBeLessThan(8);
-  await small.send("pointerdown", { x: small.free!.x + 12, y: small.free!.y });
+  expect(small.rim(across, down)).toBeLessThan(8);
+  await small.send("pointerdown", beside(small.free!, 12));
   expect(small.pull.onStart).toHaveBeenCalledTimes(1);
 });
