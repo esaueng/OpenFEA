@@ -56,15 +56,17 @@ impl MeshOptions {
     }
 
     /// The same wishes with every element `factor` times as large, on curved
-    /// faces, walls and strips too.
+    /// faces, walls and strips too. A factor below one is for the largest and
+    /// the smallest size alone.
     #[must_use]
     pub fn coarser(&self, factor: f64) -> Self {
+        let wider = factor.max(1.0);
         Self {
             max_size: self.max_size * factor,
             min_size: self.min_size * factor,
-            elements_per_circle: (self.elements_per_circle / factor).max(Self::FEWEST_PER_CIRCLE),
-            thickness_factor: self.thickness_factor * factor,
-            strip_factor: self.strip_factor * factor,
+            elements_per_circle: (self.elements_per_circle / wider).max(Self::FEWEST_PER_CIRCLE),
+            thickness_factor: self.thickness_factor * wider,
+            strip_factor: self.strip_factor * wider,
             ..*self
         }
     }

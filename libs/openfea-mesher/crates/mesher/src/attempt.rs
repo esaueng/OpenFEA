@@ -18,7 +18,11 @@ use crate::surface::{mesh_surface_with, same_volume};
 use crate::volume::{SolidMesh, fill_surface, most_tets};
 use crate::{MeshError, MeshOptions};
 
-/// How the sizes were enlarged to stay within [`MeshOptions::max_nodes`].
+/// How the sizes were changed to stay within [`MeshOptions::max_nodes`].
+///
+/// The factor is above one, but for a part with long straight pieces whose
+/// walls cross at the size asked for: there it is a half or a quarter, because
+/// [`crate::stretch`] leaves enough nodes for elements as small as they need.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Coarsening {
     /// `max_size` as asked for.
@@ -26,7 +30,7 @@ pub struct Coarsening {
     /// `max_size` as used.
     pub used_size: f64,
     /// Every size was multiplied by this, on curved faces, walls and strips
-    /// too.
+    /// too. Below one it was only the largest and the smallest size.
     pub factor: f64,
     /// Nodes the requested sizes need with ten-node elements, if that mesh
     /// was finished; `None` if it was given up because it was far too large.
@@ -57,6 +61,9 @@ const FALL: f64 = 2.3;
 
 /// How much larger the elements get after a size at which no mesh was usable.
 const STEP: f64 = 1.25;
+
+/// How often the size asked for is halved for walls that cross.
+const HALVINGS: usize = 2;
 
 /// Longer elements along straight pieces are used if they leave at most this
 /// part of the nodes.
@@ -108,6 +115,8 @@ struct Search {
     stretch: f64,
     /// Meshes with longer elements that were not usable.
     misfits: usize,
+    /// How often the size asked for was halved.
+    halvings: usize,
 }
 
 impl Search {
@@ -122,6 +131,7 @@ impl Search {
             failure: None,
             stretch: 1.0,
             misfits: 0,
+            halvings: 0,
         }
     }
 
@@ -162,6 +172,28 @@ impl Search {
             self.factor = factor * STEP;
         }
         Ok(())
+    }
+
+    /// Whether smaller elements are the next thing to try, after walls that
+    /// cross or are lost with the size asked for. Larger ones do not cure
+    /// that, and in long straight pieces there are nodes left for them.
+    fn refines(
+        &mut self,
+        prepared: &Prepared<'_>,
+        options: &MeshOptions,
+        factor: f64,
+        fault: &MeshError,
+    ) -> bool {
+        let may_try = options.max_nodes.is_some() && factor <= 1.0 && self.halvings < HALVINGS;
+        let refines = may_try
+            && is_about_the_shape(fault)
+            && prepared.map(LARGEST, factor * options.max_size).is_some();
+        if refines {
+            self.finished += 1;
+            self.halvings += 1;
+            self.factor = 0.5 * factor;
+        }
+        refines
     }
 
     /// Whether longer elements along straight pieces are the next thing to
@@ -207,6 +239,10 @@ fn fitted<'a>(
             Ok(mesh) => (Some(mesh.ten_node_count()), Some(mesh)),
             Err(e) if is_too_large(&e) => (None, None),
             Err(_) if best.is_some() => break,
+            Err(e) if search.refines(prepared, options, factor, &e) => {
+                search.failure = Some((e, factor));
+                continue;
+            }
             Err(e) => {
                 search.finished += 1;
                 search.go_on(factor, e)?;
@@ -218,13 +254,13 @@ fn fitted<'a>(
         } else {
             search.unfinished += 1;
         }
-        if factor <= 1.0 && search.stretch <= 1.0 {
+        if !is_changed(factor) && search.stretch <= 1.0 {
             search.needed = nodes;
         }
         if let (Some(count), Some(mut mesh)) = (nodes, mesh)
             && count <= limit
         {
-            if factor > 1.0 {
+            if is_changed(factor) {
                 mesh.coarsened = Some(Coarsening {
                     requested_size: options.max_size,
                     used_size: options.max_size * factor,
@@ -270,6 +306,11 @@ fn fitted<'a>(
         search.factor = (search.above * fits.map_or(search.above, |c| c.factor)).sqrt();
     }
     best.ok_or_else(|| search.refusal(limit))
+}
+
+/// Whether other sizes than those asked for are used.
+const fn is_changed(factor: f64) -> bool {
+    (factor - 1.0).abs() > 0.0
 }
 
 /// Whether the attempt ended because the mesh became too large.
@@ -390,6 +431,9 @@ pub fn mesh_quadratic<'a>(
         let mesh = fitted(&prepared, options, &mut search)?;
         let factor = mesh.coarsened.map_or(1.0, |c| c.factor);
         match curved(&prepared, options, mesh) {
+            Err(e) if search.refines(&prepared, options, factor, &e) => {
+                search.failure = Some((e, factor));
+            }
             Err(e) => search.go_on(factor, e)?,
             result => return result,
         }

@@ -141,6 +141,24 @@ fn nothing_is_stretched_at_a_hole() {
     assert!(at_the_hole < 5.0, "{at_the_hole}");
 }
 
+/// Elements of 8 mm and more can not follow a wall of 1 mm around a tube of
+/// 22 mm, and larger ones even less. With longer ones there are enough nodes
+/// for half the size.
+#[test]
+fn walls_that_cross_get_smaller_elements() {
+    let mut topo = Topology::new();
+    let solid = tube(&mut topo, 11.0, 1.0, 3000.0);
+    let part = RemusSolid::new(&topo, solid).unwrap();
+    assert!(mesh_quadratic(&part, &MeshOptions::new(40.0)).is_err());
+    let limit = 90_000;
+    let (mesh, ten) = mesh_quadratic(&part, &limited(40.0, limit)).unwrap();
+    assert!(ten.positions.len() <= limit);
+    let made = mesh.coarsened.unwrap();
+    assert!((made.factor - 0.5).abs() < 1e-12 && (made.used_size - 20.0).abs() < 1e-12);
+    assert_eq!((made.needed_nodes, made.max_nodes), (None, limit));
+    assert!(mesh.stretched.is_some());
+}
+
 /// Two bars at a right angle, turned so that neither lies along an axis.
 #[test]
 fn each_leg_of_a_frame_is_stretched_its_own_way() {
