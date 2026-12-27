@@ -9,7 +9,7 @@ import type { ThemeMode } from "../../../workspaceViewTypes";
 import { orbitTurn, type OrbitTurn, type ViewerOrbitControls } from "../camera/cameraPoses";
 import { viewCubeBox } from "../gizmo/viewCubeLayout";
 import { SCENE_COLORS } from "../sceneColors";
-import { arrowsOnScreen, drawnOutline, isHidden, labelColor, labelRuns, labelsOf, labelsOnScreen, type LabelSight, labelTitle, leaderOf, placeOnScreen, type PlacedSceneLabel, sightOf } from "./sceneLabels";
+import { arrowsOnScreen, drawnOutline, isHidden, labelColor, labelRuns, labelsOf, labelsOnScreen, type LabelSight, labelTitle, leaderOf, placeOnScreen, type PlacedSceneLabel, type SceneLabel, sightOf } from "./sceneLabels";
 
 export interface LabelView {
   /** Where the canvas stands in the viewer. */
@@ -187,6 +187,9 @@ function entryOf(labelId: string): { kind: EntryKind; id: string } | null {
   return kind && id ? { kind: kind as EntryKind, id } : null;
 }
 
+/** Only what is past the goal or still open has an edge in its colour. The others are plain cards. */
+const isRaised = ({ tone }: SceneLabel) => tone === "over" || tone === "warning";
+
 export function ViewLabels({ store, themeMode, onOpenEntry }: { store: Store<LabelView>; themeMode: ThemeMode; onOpenEntry: (kind: EntryKind, id: string) => void }) {
   const { frame, labels, box, turnTo } = useStore(store, (view) => view);
   // A label that was pressed stays a button while it has the focus, also when it is in sight again.
@@ -210,7 +213,7 @@ export function ViewLabels({ store, themeMode, onOpenEntry }: { store: Store<Lab
       </svg>
       {labels.map(({ id, label, behind, title, x, y, width: labelled, height: tall }) => {
         if (id === box?.id) return null;
-        const place = { transform: `translate(${Math.round(x)}px, ${Math.round(y)}px)`, width: labelled, height: tall, borderColor: labelColor(label, colors) };
+        const place = { transform: `translate(${Math.round(x)}px, ${Math.round(y)}px)`, width: labelled, height: tall, ...(isRaised(label) ? { borderColor: labelColor(label, colors) } : {}) };
         // The space is for whoever hears or copies the text; on screen there is a gap.
         const text = labelRuns(label, behind).map((run) => (
           <Fragment key={run.part}>{" "}<span className={`view-label-${run.part}`} style={run.part === "name" ? { color: labelColor(label, colors) } : undefined}>{run.text}</span></Fragment>

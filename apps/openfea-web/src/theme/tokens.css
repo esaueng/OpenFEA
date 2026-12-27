@@ -124,11 +124,11 @@
 
   /* ── Radii ────────────────────────────────────────────── */
   /* What stands inside a card or a trough: rows, menu items, chips. */
-  --radius-sm: 7px;
-  /* Cards, buttons, fields, segmented controls. */
+  --radius-sm: 8px;
+  /* Buttons, fields, segmented controls, cards inside a panel. */
   --radius-md: 10px;
-  /* Floating surfaces (dialogs, popovers). */
-  --radius-overlay: 10px;
+  /* What floats: cards on the stage, menus, dialogs. With 4px of padding what is inside keeps a parallel corner. */
+  --radius-overlay: 14px;
 
   /* ── Shadows ──────────────────────────────────────────── */
   /* A card that lies on the stage, and the chosen segment. */

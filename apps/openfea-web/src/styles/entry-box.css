@@ -19,7 +19,7 @@
   font-size: var(--fs-sm);
   /* It is measured, and can have the cursor, before it has its place. */
   opacity: 0;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-overlay);
 }
 
 .entry-box.placed {

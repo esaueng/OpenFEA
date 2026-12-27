@@ -7,7 +7,7 @@
   background: var(--color-surface);
   font-size: var(--fs-sm);
   margin: 0 var(--sp-3) var(--sp-2);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-overlay);
   box-shadow: var(--shadow-card);
 }
 

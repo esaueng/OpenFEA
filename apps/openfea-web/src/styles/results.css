@@ -26,7 +26,7 @@
   font-size: var(--fs-sm);
   white-space: nowrap;
   margin: var(--sp-2) var(--sp-3) 0;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-overlay);
   box-shadow: var(--shadow-card);
 }
 
@@ -176,7 +176,7 @@
   padding: var(--sp-3);
   background: var(--color-surface);
   border: var(--border-thin);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-overlay);
   box-shadow: var(--shadow-panel);
   white-space: normal;
 }
@@ -212,7 +212,7 @@
   background: var(--color-surface);
   font-size: var(--fs-sm);
   margin: var(--sp-15) var(--sp-3) 0;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-overlay);
   box-shadow: var(--shadow-card);
 }
 
@@ -503,11 +503,11 @@
   max-width: 100%;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  gap: 2px;
   margin-bottom: var(--sp-1);
+  padding: 3px;
   background: var(--color-surface);
-  border: 0;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   box-shadow: var(--shadow-card);
 }
 
@@ -515,27 +515,19 @@
   min-height: var(--control-h-sm);
   padding: 2px var(--sp-2);
   color: var(--color-text-muted);
+  border-radius: var(--radius-sm);
   font: inherit;
   text-align: left;
 }
 
-/* The group cuts off what reaches past it. */
-.legend-choice button:focus-visible {
-  outline-offset: -2px;
-}
-
-.legend-choice button + button {
-  border-top: var(--border-thin);
-}
-
 .legend-choice button:hover:not(:disabled) {
-  color: var(--color-text);
+  background: var(--color-surface-2);
 }
 
 .legend-choice button[aria-pressed="true"] {
   color: var(--color-text);
   background: var(--color-selected);
-  box-shadow: inset 3px 0 0 var(--color-chosen);
+  box-shadow: inset 0 0 0 1.5px var(--color-chosen);
 }
 
 .legend-menu {
@@ -714,9 +706,11 @@
   gap: 6px;
   padding: 0 8px;
   color: var(--color-text);
-  background: color-mix(in srgb, var(--color-viewport-bg) 90%, transparent);
-  border: 1px solid;
-  border-radius: 6px;
+  background: var(--color-surface);
+  /* Seen in forced colours, where there are no shadows. */
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-card);
   font: var(--fw-regular) var(--fs-xs) var(--font-ui);
   white-space: nowrap;
 }
@@ -735,7 +729,7 @@ button.view-label {
 }
 
 button.view-label:hover {
-  background: var(--color-surface);
+  background: var(--color-surface-2);
 }
 
 button.view-label::after {

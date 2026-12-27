@@ -14,7 +14,7 @@
   font-size: var(--fs-sm);
   user-select: none;
   opacity: 0;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-overlay);
   overflow: hidden;
 }
 
@@ -186,7 +186,7 @@
   border: 0;
   font-size: var(--fs-sm);
   white-space: nowrap;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-overlay);
   box-shadow: var(--shadow-card);
 }
 

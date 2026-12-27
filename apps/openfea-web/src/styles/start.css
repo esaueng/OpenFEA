@@ -190,7 +190,7 @@
 .start-scroll :is(.project-table, .sample-rows) {
   overflow: hidden;
   background: var(--color-surface);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-overlay);
   box-shadow: var(--shadow-card);
 }
 

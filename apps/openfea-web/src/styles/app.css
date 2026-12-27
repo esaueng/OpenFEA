@@ -349,7 +349,7 @@ img {
   color: var(--color-text);
   background: var(--color-surface);
   border: 0;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-overlay);
   font-size: var(--fs-sm);
   transform: translateX(50%);
   box-shadow: var(--shadow-card);
@@ -414,7 +414,7 @@ img {
   color: var(--color-text);
   background: var(--color-surface);
   border: var(--border-thin);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-overlay);
   text-align: center;
   box-shadow: var(--shadow-panel);
 }
@@ -479,7 +479,7 @@ img {
   color: var(--color-text);
   background: color-mix(in srgb, var(--color-surface) 92%, transparent);
   border: var(--border-thin);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-overlay);
   text-align: center;
   box-shadow: var(--shadow-panel);
 }
@@ -725,7 +725,7 @@ img {
   color: var(--color-text);
   background: var(--color-surface);
   border: var(--border-thin);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-overlay);
   box-shadow: var(--shadow-panel);
   font-size: var(--fs-xs);
   font-weight: var(--fw-regular);
@@ -1503,7 +1503,7 @@ button.row-main:focus-visible {
   align-items: center;
   gap: var(--sp-2);
   padding: var(--sp-1) var(--sp-25);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-overlay);
   background: var(--color-surface);
   border: 0;
   color: var(--color-text-muted);
