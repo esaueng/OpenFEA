@@ -52,7 +52,7 @@
   color: var(--color-text);
   font-size: var(--fs-xl);
   text-wrap: pretty;
-  font-weight: var(--fw-medium);
+  font-weight: 500;
   line-height: var(--lh-tight);
   font-variant-numeric: tabular-nums;
 }
@@ -75,7 +75,11 @@
   color: var(--color-warning);
 }
 
-.answer-strip:is([data-sign="missed"], [data-sign="problem"]) strong {
+.answer-strip[data-sign="missed"] strong {
+  color: var(--color-past);
+}
+
+.answer-strip[data-sign="problem"] strong {
   color: var(--color-error);
 }
 
@@ -132,7 +136,7 @@
 .answer-progress span {
   height: 100%;
   display: block;
-  background: var(--color-text);
+  background: var(--color-chosen);
   transition: width 200ms linear;
 }
 

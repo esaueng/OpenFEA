@@ -46,8 +46,8 @@ export function viewCubePalette(themeMode: ThemeMode = "dark") {
   // The label outline is a halo in the ground colour: an outline as dark as the light
   // theme's lettering merged the two into blobs.
   return themeMode === "light"
-    ? { body: "#e3e6e9", face: "#d2d6da", faceHover: "#a7aeb5", edge: "#737b83", axis: "#585f67", label: text, labelOutline: ground }
-    : { body: "#1c1f22", face: "#343a40", faceHover: "#4d555d", edge: "#7d868f", axis: "#9aa2aa", label: text, labelOutline: ground };
+    ? { body: "#e9ecef", face: "#ffffff", faceHover: "#c5ccd3", edge: "#737c87", axis: "#5d6570", label: text, labelOutline: ground }
+    : { body: "#1f242b", face: "#333a44", faceHover: "#4c5460", edge: "#8d96a1", axis: "#9fa7b2", label: text, labelOutline: ground };
 }
 
 export const VIEWER_VIEW_CUBE_FACE_LABEL_FONT_SIZE = 0.32;

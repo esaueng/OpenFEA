@@ -27,25 +27,25 @@ describe("workspace restore shell", () => {
 
     const html = renderToStaticMarkup(<App />);
 
-    expect(html).toContain('class="workspace-restoring theme-dark"');
+    expect(html).toContain('class="workspace-restoring theme-light"');
     expect(html).toContain("Opening the workspace…");
     expect(html).not.toContain("Choose a STEP file");
   });
 
-  test("uses the saved light theme before the workspace chunk loads", () => {
+  test("uses the saved dark theme before the workspace chunk loads", () => {
     stubWindowWithAutosave({
       [AUTOSAVE_STORAGE_KEY]: "{}",
       [AUTOSAVE_UI_STORAGE_KEY]: JSON.stringify({
         version: 1,
         savedAt: "2026-07-27T22:00:00.000Z",
-        ui: { themeMode: "light" }
+        ui: { themeMode: "dark" }
       })
     });
 
     const html = renderToStaticMarkup(<App />);
 
-    expect(html).toContain('class="workspace-restoring theme-light"');
-    expect(html).not.toContain('class="workspace-restoring theme-dark"');
+    expect(html).toContain('class="workspace-restoring theme-dark"');
+    expect(html).not.toContain('class="workspace-restoring theme-light"');
   });
 
   test("shows the start screen when there is nothing to restore", () => {

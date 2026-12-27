@@ -28,6 +28,8 @@ img {
 
 .app-not-found {
   min-height: 100%;
+  color: var(--color-text);
+  background: var(--color-bg);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -88,7 +90,7 @@ img {
   display: grid;
   place-items: center;
   color: var(--color-text-muted);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-sm);
 }
 
 .icon-button svg {
@@ -337,7 +339,7 @@ img {
   position: absolute;
   /* The middle of the view cube over it, see viewCubeLayout.ts. */
   right: 112px;
-  bottom: var(--sp-2);
+  bottom: var(--sp-3);
   z-index: var(--z-viewer-overlay);
   display: inline-flex;
   align-items: center;
@@ -346,10 +348,12 @@ img {
   padding: 0 var(--sp-25);
   color: var(--color-text);
   background: var(--color-surface);
-  border: var(--border-thin);
+  border: 0;
   border-radius: var(--radius-md);
   font-size: var(--fs-sm);
   transform: translateX(50%);
+  box-shadow: var(--shadow-card);
+  font-weight: var(--fw-medium);
 }
 
 .viewer-fit:hover {
@@ -408,8 +412,8 @@ img {
   gap: var(--sp-2);
   padding: var(--sp-5);
   color: var(--color-text);
-  background: color-mix(in srgb, var(--color-surface) 96%, transparent);
-  border: var(--border-strong);
+  background: var(--color-surface);
+  border: var(--border-thin);
   border-radius: var(--radius-md);
   text-align: center;
   box-shadow: var(--shadow-panel);
@@ -431,7 +435,6 @@ img {
   max-width: 100%;
   overflow: hidden;
   color: var(--color-text-muted);
-  font-family: var(--font-mono);
   font-size: var(--fs-xs);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -441,7 +444,7 @@ img {
   width: 34px;
   height: 34px;
   border: 3px solid var(--color-border);
-  border-top-color: var(--color-text);
+  border-top-color: var(--color-chosen);
   border-radius: 50%;
   animation: viewer-import-spin 800ms linear infinite;
 }
@@ -475,7 +478,7 @@ img {
   padding: var(--sp-3) 14px;
   color: var(--color-text);
   background: color-mix(in srgb, var(--color-surface) 92%, transparent);
-  border: var(--border-strong);
+  border: var(--border-thin);
   border-radius: var(--radius-md);
   text-align: center;
   box-shadow: var(--shadow-panel);
@@ -531,15 +534,14 @@ img {
 .panel-header {
   display: grid;
   gap: var(--sp-15);
-  padding: var(--sp-4) var(--sp-4) var(--sp-3);
-  border-bottom: var(--border-thin);
+  padding: var(--sp-4) var(--sp-4) var(--sp-2);
 }
 
 .panel-section h2 {
   margin: 0;
   color: var(--color-text);
-  font-size: var(--fs-lg);
-  font-weight: var(--fw-medium);
+  font-size: var(--fs-title);
+  font-weight: var(--fw-semibold);
   letter-spacing: 0;
 }
 
@@ -580,16 +582,16 @@ img {
   overflow-wrap: anywhere;
 }
 
-/* The rows of a panel, from edge to edge. The chosen one has the bar of the outline. */
+/* The rows of a panel. Their words are in line with the rest; the chosen one has the ring of the outline. */
 .panel-rows {
-  margin: 0 calc(-1 * var(--sp-4)) var(--sp-3);
+  margin: 0 calc(-1 * var(--sp-2)) var(--sp-3);
   padding: 0;
   list-style: none;
 }
 
 .panel-rows > * {
   position: relative;
-  padding: var(--sp-2) var(--sp-4);
+  padding: var(--sp-2);
 }
 
 .panel-rows > button {
@@ -600,7 +602,7 @@ img {
 .panel-rows > * + *::before {
   content: "";
   position: absolute;
-  inset: 0 var(--sp-4) auto;
+  inset: 0 var(--sp-2) auto;
   border-top: var(--border-thin);
 }
 
@@ -609,18 +611,18 @@ img {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
-  padding: 0 var(--sp-3) 0 0;
+  padding: 0 var(--sp-1) 0 0;
 }
 
 .row-main {
   min-width: 0;
-  padding: var(--sp-2) var(--sp-4);
+  padding: var(--sp-2);
   text-align: left;
 }
 
 .panel-rows > :has(> .row-main) > p {
   grid-column: 1 / -1;
-  padding: 0 0 var(--sp-2) var(--sp-4);
+  padding: 0 0 var(--sp-2) var(--sp-2);
 }
 
 .panel-rows > :is(button, :has(> button.row-main)):hover {
@@ -629,7 +631,17 @@ img {
 
 .panel-rows > :is([aria-checked="true"], :has(> [aria-pressed="true"])) {
   background: var(--color-selected);
-  box-shadow: inset 3px 0 0 var(--color-text);
+  box-shadow: inset 0 0 0 1.5px var(--color-chosen);
+}
+
+.panel-rows > :is(:hover, [aria-checked="true"], :has(> [aria-pressed="true"])) {
+  border-radius: var(--radius-sm);
+}
+
+/* The ring stands in for the line above it and the one below. */
+.panel-rows > :is([aria-checked="true"], :has(> [aria-pressed="true"]))::before,
+.panel-rows > :is([aria-checked="true"], :has(> [aria-pressed="true"])) + *::before {
+  border-top-color: transparent;
 }
 
 .panel-rows :is(strong, small) {
@@ -652,7 +664,7 @@ img {
 
 .panel-body {
   min-height: 0;
-  padding: 14px var(--sp-4);
+  padding: var(--sp-2) var(--sp-4) var(--sp-4);
   overflow-y: auto;
 }
 
@@ -662,7 +674,7 @@ img {
   margin: 0 0 14px;
   color: var(--color-text-muted);
   font-size: var(--fs-sm);
-  font-weight: var(--fw-medium);
+  font-weight: var(--fw-regular);
 }
 
 .field-label-with-help {
@@ -711,8 +723,8 @@ img {
   width: min(360px, calc(100vw - 24px));
   padding: var(--sp-3);
   color: var(--color-text);
-  background: color-mix(in srgb, var(--color-surface) 96%, transparent);
-  border: var(--border-strong);
+  background: var(--color-surface);
+  border: var(--border-thin);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-panel);
   font-size: var(--fs-xs);
@@ -746,7 +758,7 @@ img {
   cursor: pointer;
   --range-progress: 0%;
   --range-track-bg: var(--color-border-strong);
-  --range-track-fill: var(--color-text);
+  --range-track-fill: var(--color-chosen);
   --range-thumb-color: var(--color-surface);
 }
 
@@ -847,10 +859,11 @@ img {
 .segmented {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  overflow: hidden;
-  background: var(--color-field);
-  border: var(--border-input);
+  background: var(--color-surface-2);
+  border: 1px solid transparent;
   border-radius: var(--radius-md);
+  padding: 2px;
+  gap: 2px;
 }
 
 /* The base grid is three columns, so a two-option control would leave a dead third of
@@ -866,12 +879,9 @@ img {
 .segmented button {
   min-height: var(--control-h-md);
   color: var(--color-text-muted);
-  border-right: var(--border-thin);
   font-size: var(--fs-sm);
-}
-
-.segmented button:last-child {
-  border-right: 0;
+  border-radius: var(--radius-sm);
+  font-weight: 500;
 }
 
 .segmented button:hover:not(.active):not(:disabled) {
@@ -879,18 +889,19 @@ img {
 }
 
 .segmented button.active {
-  color: var(--color-on-action);
-  background: var(--color-action);
+  color: var(--color-text);
+  background: var(--color-segment);
+  box-shadow: var(--shadow-card);
   font-weight: var(--fw-semibold);
 }
 
-/* Inside the segment: outside, the box clips the ring and a chosen neighbour has its colour. */
-.segmented button:focus-visible {
-  outline-offset: -4px;
+.segmented button.active svg {
+  color: var(--color-chosen);
 }
 
-.segmented button.active:focus-visible {
-  outline-color: var(--color-on-action);
+/* Inside the segment: outside, it would lie over the neighbour. */
+.segmented button:focus-visible {
+  outline-offset: -2px;
 }
 
 select,
@@ -942,12 +953,10 @@ input {
 .input-with-unit > span {
   display: grid;
   place-items: center;
-  min-width: 56px;
-  padding: 0 var(--sp-2);
+  min-width: 32px;
+  padding: 0 var(--sp-25);
   white-space: nowrap;
   color: var(--color-text-muted);
-  background: color-mix(in srgb, var(--color-border) 45%, transparent);
-  border-left: var(--border-thin);
 }
 
 .primary,
@@ -958,9 +967,9 @@ input {
   justify-content: center;
   gap: var(--sp-2);
   min-height: var(--control-h-lg);
-  padding: 7px 11px;
+  padding: 7px 14px;
   border-radius: var(--radius-md);
-  border: var(--border-thin);
+  border: 1px solid transparent;
   font-weight: var(--fw-medium);
   text-decoration: none;
 }
@@ -968,7 +977,7 @@ input {
 .primary {
   color: var(--color-on-action);
   background: var(--color-action);
-  border-color: var(--color-action);
+  font-weight: var(--fw-semibold);
 }
 
 .primary:hover {
@@ -977,12 +986,11 @@ input {
 
 /* Destructive confirm: an irreversible choice must not look like the recommended one. */
 .primary.danger {
-  background: var(--color-error);
-  border-color: var(--color-error);
+  background: var(--color-danger);
 }
 
 .primary.danger:hover {
-  background: color-mix(in srgb, var(--color-error) 86%, var(--color-text));
+  background: color-mix(in srgb, var(--color-danger) 86%, black);
 }
 
 .secondary {
@@ -995,15 +1003,14 @@ input {
   border-color: var(--color-border-input);
 }
 
-/* A switch that is on, as in the bar of the view. Filled, it would pass for the main action. */
+/* A switch that is on. Filled, it would pass for the main action. */
 .secondary[aria-pressed="true"] {
   background: var(--color-selected);
-  box-shadow: inset 0 -2px 0 var(--color-text);
+  box-shadow: inset 0 0 0 1.5px var(--color-chosen);
 }
 
-.secondary:hover,
+.secondary:not([aria-pressed="true"]):hover,
 .outline-action:hover {
-  border-color: var(--color-border-strong);
   background: var(--color-surface-hover);
 }
 
@@ -1015,7 +1022,7 @@ input {
   color: var(--color-link);
   font-size: var(--fs-xs);
   text-decoration: underline;
-  text-decoration-color: var(--color-border-input);
+  text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
   text-underline-offset: 3px;
   border-radius: var(--radius-sm);
 }
@@ -1035,12 +1042,10 @@ button:disabled,
 .primary:disabled {
   color: var(--color-text-muted);
   background: var(--color-bg);
-  border-color: var(--color-border);
   opacity: 1;
 }
 
-/* The ring has the colour of the fill here. A wider gap keeps it from reading as the
-   button growing. */
+/* A dark ring close to a dark fill reads as the button growing, so the gap is wider. */
 .primary:focus-visible {
   outline-offset: 2px;
 }
@@ -1115,8 +1120,8 @@ button.row-main:focus-visible {
   padding-top: var(--sp-3);
   color: var(--color-text);
   border-top: var(--border-thin);
-  font-size: var(--fs-base);
-  font-weight: var(--fw-medium);
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-semibold);
 }
 
 .panel-body > :first-child:is(.section-title),
@@ -1143,13 +1148,13 @@ button.row-main:focus-visible {
   color: var(--color-link);
   font-size: var(--fs-xs);
   text-decoration: underline;
-  text-decoration-color: var(--color-border-input);
+  text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
   text-underline-offset: 3px;
 }
 
 .panel-rows.material-bodies > li {
   grid-template-columns: minmax(0, 1fr) minmax(0, 11rem);
-  padding-right: var(--sp-4);
+  padding-right: var(--sp-2);
 }
 
 .panel-body > .wide + :is(p, .info-row, .wide) {
@@ -1177,7 +1182,7 @@ button.row-main:focus-visible {
   gap: var(--sp-2);
   padding: var(--sp-25) 0;
   color: var(--color-text);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-base);
   font-weight: var(--fw-medium);
   cursor: pointer;
   list-style: none;
@@ -1261,8 +1266,8 @@ button.row-main:focus-visible {
 
 .part-size strong {
   color: var(--color-text);
-  font-size: var(--fs-lg);
-  font-weight: var(--fw-medium);
+  font-size: var(--fs-xl);
+  font-weight: var(--fw-semibold);
   overflow-wrap: anywhere;
 }
 
@@ -1438,9 +1443,9 @@ button.row-main:focus-visible {
 }
 
 /* ── App crash screen ──────────────────────────────────────────────────────
-   Rendered by AppErrorBoundary when the tree throws. Deliberately not themed
-   through .app-shell: the shell is exactly what has just failed to render, so
-   this paints from the root tokens and stands on its own. */
+   Rendered by AppErrorBoundary when the tree throws. The shell is exactly what
+   has just failed to render, so this carries the class of the stored theme
+   itself. */
 .app-crash {
   height: 100%;
   display: grid;
@@ -1457,8 +1462,9 @@ button.row-main:focus-visible {
   gap: var(--sp-3);
   padding: var(--sp-5);
   background: var(--color-surface);
-  border: var(--border-thin);
+  border: 0;
   border-radius: var(--radius-overlay);
+  box-shadow: var(--shadow-panel);
 }
 
 .app-crash-card h1 {
@@ -1498,10 +1504,11 @@ button.row-main:focus-visible {
   gap: var(--sp-2);
   padding: var(--sp-1) var(--sp-25);
   border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--color-surface) 88%, transparent);
-  border: var(--border-thin);
+  background: var(--color-surface);
+  border: 0;
   color: var(--color-text-muted);
   font-size: var(--fs-sm);
   pointer-events: none;
   z-index: var(--z-viewer-overlay);
+  box-shadow: var(--shadow-card);
 }

@@ -58,7 +58,7 @@ export function contrastRatio(foreground: string, background: string): number {
 
 const THEMES: Theme[] = ["dark", "light"];
 const GROUNDS = ["--color-bg", "--color-surface", "--color-surface-2", "--color-surface-hover", "--color-selected", "--color-field"];
-const STATUSES = ["--color-warning", "--color-error", "--color-success"];
+const STATUSES = ["--color-past", "--color-warning", "--color-error", "--color-success"];
 
 describe("design token contrast", () => {
   test("form-control borders reach 3:1 against every ground (WCAG 1.4.11)", () => {
@@ -93,7 +93,8 @@ describe("design token contrast", () => {
 
   test("each status and the text beside it stay legible on its tint", () => {
     for (const theme of THEMES) {
-      for (const name of STATUSES) {
+      // A missed goal is told by its word and its colour, on no ground of its own.
+      for (const name of STATUSES.filter((status) => status !== "--color-past")) {
         for (const ink of [name, "--color-text", "--color-text-muted"]) {
           expect(contrastRatio(token(theme, ink), token(theme, `${name}-tint`)), `${theme} ${ink} on ${name}-tint`).toBeGreaterThanOrEqual(4.5);
         }
@@ -117,7 +118,7 @@ describe("design token contrast", () => {
     // The main button, a chosen segment, a destructive button and the plain surfaces are among them.
     expect(pairs.length).toBeGreaterThan(40);
     expect(pairs).toContainEqual({ selector: ".primary", ink: "--color-on-action", ground: "--color-action" });
-    expect(pairs).toContainEqual({ selector: ".segmented button.active", ink: "--color-on-action", ground: "--color-action" });
+    expect(pairs).toContainEqual({ selector: ".segmented button.active", ink: "--color-text", ground: "--color-segment" });
     for (const theme of THEMES) {
       for (const { selector, ink, ground } of pairs) {
         expect(contrastRatio(token(theme, ink), token(theme, ground)), `${theme} ${selector}`).toBeGreaterThanOrEqual(4.5);
@@ -128,7 +129,7 @@ describe("design token contrast", () => {
   test("main and destructive buttons keep their label legible, pointed at or not", () => {
     // Both take their label from .primary and change only the fill.
     const fills = new Map(rules.map(({ selector, body }) => [selector, body.match(/background:\s*var\((--color-[\w-]+)\)/)?.[1]]));
-    expect(fills.get(".primary.danger")).toBe("--color-error");
+    expect(fills.get(".primary.danger")).toBe("--color-danger");
     for (const selector of [".primary:hover", ".primary.danger"]) {
       for (const theme of THEMES) {
         expect(contrastRatio(token(theme, "--color-on-action"), token(theme, fills.get(selector)!)), `${theme} ${selector}`).toBeGreaterThanOrEqual(4.5);
@@ -159,20 +160,31 @@ describe("design token contrast", () => {
     });
   });
 
-  test("the frame holds no blue, which is left to the low end of the result scale", () => {
-    const frame = sheets.join("\n");
-    const colors = [...frame.matchAll(/#([0-9a-fA-F]{6})\b|#([0-9a-fA-F]{3})\b|rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)/g)].map((match) => {
-      const [text, long, short] = match;
-      const hex = long ?? (short ? [...short].map((digit) => digit + digit).join("") : undefined);
-      return { text, channels: hex ? channels(`#${hex}`) : [Number(match[3]), Number(match[4]), Number(match[5])] as [number, number, number] };
+  test("the ring of what is chosen reaches 3:1 on every ground (WCAG 1.4.11)", () => {
+    for (const theme of THEMES) {
+      for (const ground of GROUNDS) {
+        expect(contrastRatio(token(theme, "--color-chosen"), token(theme, ground)), `${theme} ring on ${ground}`).toBeGreaterThanOrEqual(3);
+      }
+    }
+  });
+
+  test("cobalt means what can be acted on, and comes only from the tokens for that", () => {
+    const COBALT = ["--color-action", "--color-action-hover", "--color-selected", "--color-chosen", "--color-link", "--color-load"];
+    // A blue leads both other channels; the greys lead by a few steps.
+    const isBlue = ([red, green, blue]: number[]) => blue! - green! > 24 && blue! - red! > 24 && green! >= red!;
+    const blueTokens = [...new Set([darkBlock, lightBlock].flatMap((body) => [...body.matchAll(/(--color-[\w-]+):\s*(#[0-9a-fA-F]{6});/g)])
+      .filter((match) => isBlue(channels(match[2]!)))
+      .map((match) => match[1]!))];
+    expect(blueTokens).toContain("--color-action");
+    expect(blueTokens.filter((name) => !COBALT.includes(name))).toEqual([]);
+
+    const written = sheets.slice(1).flatMap((sheet) => [...sheet.matchAll(/#([0-9a-fA-F]{6})\b|#([0-9a-fA-F]{3})\b|rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)/g)]).filter((match) => {
+      const hex = match[1] ?? (match[2] ? [...match[2]].map((digit) => digit + digit).join("") : undefined);
+      return isBlue(hex ? channels(`#${hex}`) : [Number(match[3]), Number(match[4]), Number(match[5])]);
     });
-    expect(colors.length).toBeGreaterThan(50);
-    // A blue leads both other channels. The purple of loads leads the green alone, and the greys lead by a few steps.
-    const blue = colors.filter(({ channels: [red, green, blueChannel] }) => blueChannel - green > 24 && blueChannel - red > 24 && green >= red);
-    expect(blue.map(({ text }) => text)).toEqual([]);
-    expect(frame).not.toMatch(/--color-(?:on-)?accent/);
+    expect(written.map(([text]) => text)).toEqual([]);
     // Sliders and checkboxes are drawn by the browser, in its own blue unless told otherwise.
-    expect(rules.find(({ selector }) => selector === "input, select, textarea")?.body).toMatch(/accent-color:\s*var\(--color-action\);/);
+    expect(rules.find(({ selector }) => selector === "input, select, textarea")?.body).toMatch(/accent-color:\s*var\(--color-chosen\);/);
   });
 
   test("draws the focus as a solid 2px ring in the text colour on every control", () => {

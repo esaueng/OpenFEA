@@ -1,9 +1,9 @@
 /**
- * Code points that ibm-plex-sans-latin-500-normal.woff (the only face scene
+ * Code points that archivo-latin-500-normal.woff (the only face scene
  * labels use) maps to a glyph. sceneLabelText.test.ts re-reads the font's cmap
  * and fails if this drifts.
  */
-const SCENE_LABEL_FONT_GLYPHS = /^[\x20-\x7e\xa0-\xff\u0131\u0152\u0153\u02bb\u02bc\u02c6\u02da\u02dc\u0300\u0301\u0303\u0304\u0308\u0309\u0323\u2002\u2009\u200b\u2013\u2014\u2018-\u201a\u201c-\u201e\u2022\u2026\u2032\u2033\u2039\u203a\u2044\u20ac\u2122\u2191\u2193\u2212\u2215\ufeff\ufffd]$/;
+const SCENE_LABEL_FONT_GLYPHS = /^[\r\x20-\x7e\xa0-\xff\u0102\u0131\u0152\u0153\u02bc\u02c6\u02da\u02dc\u0300\u0301\u0303\u0304\u0308\u0309\u0323\u2009\u2013\u2014\u2018-\u201a\u201c-\u201e\u2022\u2026\u2032\u2033\u2039\u203a\u2044\u20ac\u2122\u2191\u2193\u2212\u2215\ufeff]$/;
 
 export function sceneLabelFontCovers(codePoint: number): boolean {
   return codePoint <= 0xffff && SCENE_LABEL_FONT_GLYPHS.test(String.fromCharCode(codePoint));

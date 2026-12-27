@@ -507,7 +507,7 @@ export function parseUiSnapshot(value: unknown): WorkspaceUiSnapshot | null {
     selectedFaceId: typeof value.selectedFaceId === "string" ? value.selectedFaceId : null,
     selectedLoadPoint: isVector3(value.selectedLoadPoint) ? value.selectedLoadPoint : null,
     selectedPayloadObject: parsePayloadObject(value.selectedPayloadObject),
-    themeMode: readEnum(value.themeMode, THEMES, "dark"),
+    themeMode: readEnum(value.themeMode, THEMES, "light"),
     projectionMode: readEnum(value.projectionMode, PROJECTION_MODES, "perspective"),
     resultMode: readEnum(value.resultMode, RESULT_MODES, "stress"),
     selectedModeIndex: Math.max(1, Math.min(MAX_MODE_COUNT, Math.trunc(readFiniteNumber(value.selectedModeIndex, 1)))),

@@ -76,17 +76,26 @@ and the GPL-free opt-out build (`VITE_WASM_MESHING=0`).
 - License: MIT.
 - Source: https://github.com/parallax/jsPDF and https://github.com/simonbengtsson/jsPDF-AutoTable
 
+### Archivo
+
+- Purpose: App UI typeface (variable-weight WOFF2 Latin subset packaged by
+  `@fontsource-variable/archivo` 6.0.1) and the labels of the 3D view (WOFF Latin
+  subset, weight 500, packaged by `@fontsource/archivo` 5.3.1), both in
+  `apps/openfea-web/src/assets/fonts/`.
+- Copyright: Copyright 2020 The Archivo Project Authors.
+- License: SIL Open Font License 1.1
+  (`apps/openfea-web/src/assets/fonts/LICENSE-Archivo.txt`).
+- Source: https://github.com/Omnibus-Type/Archivo; subsets from
+  https://github.com/fontsource/fontsource
+
 ### IBM Plex Sans
 
-- Purpose: App UI typeface (WOFF2 Latin and Greek subsets for weights 400, 500
-  and 600 in `apps/openfea-web/src/assets/fonts/`, packaged by
-  `@fontsource/ibm-plex-sans` 5.3.0) and embedded report typography (Regular
-  and SemiBold TTF in `apps/openfea-web/src/report/fonts/`).
+- Purpose: Embedded report typography (Regular and SemiBold TTF in
+  `apps/openfea-web/src/report/fonts/`).
 - Copyright: Copyright 2017 IBM Corp.
 - License: SIL Open Font License 1.1
-  (`apps/openfea-web/src/assets/fonts/LICENSE-IBM-Plex-Sans.txt`).
-- Source: https://github.com/IBM/plex; subsets from
-  https://github.com/fontsource/fontsource
+  (`apps/openfea-web/src/report/fonts/LICENSE-IBM-Plex-Sans.txt`).
+- Source: https://github.com/IBM/plex
 
 OpenFEA workspace packages declare their own source code as Apache-2.0, but
 package dependencies and transitive dependencies are licensed separately by

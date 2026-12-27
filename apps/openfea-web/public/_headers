@@ -29,8 +29,11 @@
 /sw-force-refresh.js
   Cache-Control: no-cache
 
-# Not hash-named, like the page that loads it.
+# Not hash-named, like the page that loads them.
 /startup-recovery.js
+  Cache-Control: no-cache
+
+/startup-theme.js
   Cache-Control: no-cache
 
 /manifest.webmanifest

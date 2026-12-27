@@ -11,14 +11,15 @@
   gap: var(--sp-1) var(--sp-15);
   width: max-content;
   max-width: calc(100% - 2 * var(--sp-2));
-  padding: var(--sp-1) var(--sp-2);
+  padding: var(--sp-15) var(--sp-2);
   color: var(--color-text);
   background: var(--color-surface);
-  border: var(--border-strong);
+  border: var(--border-thin);
   box-shadow: var(--shadow-panel);
   font-size: var(--fs-sm);
   /* It is measured, and can have the cursor, before it has its place. */
   opacity: 0;
+  border-radius: var(--radius-md);
 }
 
 .entry-box.placed {

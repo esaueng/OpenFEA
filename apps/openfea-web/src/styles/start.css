@@ -29,11 +29,13 @@
   gap: var(--sp-2);
   padding: 0 var(--sp-3);
   border-bottom: var(--border-thin);
+  background: var(--color-surface);
 }
 
 .start-bar img {
-  width: 18px;
-  height: 18px;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
 }
 
 .start-bar strong {
@@ -92,13 +94,13 @@
 .start-page h1 {
   margin: 0 0 var(--sp-5);
   font-size: var(--fs-display);
-  font-weight: var(--fw-medium);
+  font-weight: var(--fw-semibold);
   line-height: 1.25;
 }
 
 .start-page h2 {
   margin: 0;
-  font-size: 15px;
+  font-size: var(--fs-lg);
   font-weight: var(--fw-semibold);
 }
 
@@ -170,6 +172,7 @@
   padding: var(--sp-5) 28px;
   border: 1px dashed var(--color-border-input);
   border-radius: var(--radius-md);
+  background: var(--color-surface);
 }
 
 .start-part > p {
@@ -182,19 +185,41 @@
   width: 100%;
 }
 
+/* The lists of the page lie on it as cards. */
+.start-question-list,
+.start-scroll :is(.project-table, .sample-rows) {
+  overflow: hidden;
+  background: var(--color-surface);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-card);
+}
+
+.start-question-list label:first-child,
+.start-scroll .sample-rows li:first-child button {
+  border-top-color: transparent;
+}
+
+.start-scroll .sample-rows button {
+  padding-inline: var(--sp-3);
+}
+
+.start-scroll .project-table :is(th, td):first-child {
+  padding-left: var(--sp-3);
+}
+
+.start-scroll .project-table tr:last-child {
+  border-bottom: 0;
+}
+
 .start-question-list label {
-  min-height: 36px;
+  min-height: 40px;
   display: grid;
   grid-template-columns: auto 52px minmax(0, 1fr) auto;
   align-items: center;
   gap: 0 14px;
-  padding: 3px var(--sp-2);
+  padding: 3px var(--sp-3);
   border-top: var(--border-thin);
   cursor: pointer;
-}
-
-.start-question-list label:last-child {
-  border-bottom: var(--border-thin);
 }
 
 .start-question-list label:not(:has(:disabled)):hover {
@@ -300,7 +325,7 @@
 
 .project-table .good { color: var(--color-success); }
 .project-table .caution { color: var(--color-warning); }
-.project-table .bad { color: var(--color-error); }
+.project-table .bad { color: var(--color-past); }
 
 .project-form {
   display: flex;
@@ -344,10 +369,6 @@
   padding: var(--sp-15) var(--sp-2) var(--sp-15) 0;
   text-align: left;
   border-top: var(--border-thin);
-}
-
-.sample-rows li:last-child button {
-  border-bottom: var(--border-thin);
 }
 
 .sample-rows button:hover {
@@ -418,9 +439,10 @@
   place-items: center;
   font-size: var(--fs-xl);
   background: color-mix(in srgb, var(--color-bg) 82%, transparent);
-  border: 2px dashed var(--color-text);
+  border: 2px dashed var(--color-chosen);
   border-radius: var(--radius-md);
   pointer-events: none;
+  font-weight: var(--fw-semibold);
 }
 
 @media (max-width: 900px) {
@@ -473,7 +495,7 @@
 
   .start-question-list label {
     min-height: 46px;
-    padding-inline: 0;
+    padding-inline: var(--sp-3);
   }
 
   /* The question says it in plain words already. */
