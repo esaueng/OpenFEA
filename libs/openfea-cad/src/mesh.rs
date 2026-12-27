@@ -27,8 +27,6 @@ pub struct BodyMesh {
 }
 
 /// How much larger the elements were made to stay within the node limit.
-/// The factor is a half or a quarter where the walls of a long pipe would have
-/// crossed at the size asked for.
 #[derive(Clone, Copy, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Coarsening {
@@ -47,9 +45,10 @@ pub struct Coarsening {
 pub struct Stretching {
     /// The largest one.
     pub factor: f64,
+    /// How much larger than elsewhere they may be across the pieces.
+    pub across: f64,
     pub runs: Vec<Run>,
-    /// Nodes that the requested size needs without this, if that is known and
-    /// the elements are not smaller than requested.
+    /// Nodes that the requested size needs without this, if that is known.
     pub needed_nodes: Option<usize>,
     pub max_nodes: usize,
 }
@@ -106,6 +105,7 @@ pub fn mesh_step(bytes: &[u8], options: &MeshOptions) -> Result<BodyMesh, Refusa
         }),
         stretching: solid_mesh.stretched.map(|made| Stretching {
             factor: made.factor,
+            across: made.across,
             runs: made
                 .runs
                 .iter()
@@ -526,6 +526,7 @@ END-ISO"
             coarsening: None,
             stretching: Some(Stretching {
                 factor: 2.5,
+                across: 1.25,
                 runs: vec![Run {
                     from: [0.0; 3],
                     to: [0.0, 0.0, 9.0],
@@ -542,6 +543,7 @@ END-ISO"
             header["stretching"],
             serde_json::json!({
                 "factor": 2.5,
+                "across": 1.25,
                 "runs": [{ "from": [0.0, 0.0, 0.0], "to": [0.0, 0.0, 9.0], "factor": 2.5 }],
                 "neededNodes": null,
                 "maxNodes": 7
