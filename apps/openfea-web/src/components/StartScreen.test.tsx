@@ -225,6 +225,7 @@ describe("the samples", () => {
       "Column, Load over time", "Cantilever, Load over time",
       "Bracket, Heat", "Cantilever, Heat"
     ]);
+    expect(rows[0]!.textContent).toMatch(/^BracketStart herePull the arrow to change the load, then press Run\. /);
     fireEvent.click(rows[1]!);
     fireEvent.click(rows[3]!);
     expect(onLoadSample.mock.calls).toEqual([["plate", "static_stress"], ["column", "linear_buckling"]]);

@@ -81,17 +81,20 @@ and the GPL-free opt-out build (`VITE_WASM_MESHING=0`).
 - Purpose: App UI typeface (variable-weight WOFF2 Latin subset packaged by
   `@fontsource-variable/archivo` 6.0.1) and the labels of the 3D view (WOFF Latin
   subset, weight 500, packaged by `@fontsource/archivo` 5.3.1), both in
-  `apps/openfea-web/src/assets/fonts/`.
+  `apps/openfea-web/src/assets/fonts/`. Embedded report typography (Regular and
+  SemiBold TTF in `apps/openfea-web/src/report/fonts/`): the weights 400 and 600
+  at normal width, taken with fontTools 4 from the variable font of Google Fonts,
+  version 2.001, without its layout features and hinting.
 - Copyright: Copyright 2020 The Archivo Project Authors.
 - License: SIL Open Font License 1.1
-  (`apps/openfea-web/src/assets/fonts/LICENSE-Archivo.txt`).
+  (`apps/openfea-web/src/assets/fonts/LICENSE-Archivo.txt`, and beside the report fonts).
 - Source: https://github.com/Omnibus-Type/Archivo; subsets from
   https://github.com/fontsource/fontsource
 
 ### IBM Plex Sans
 
-- Purpose: Embedded report typography (Regular and SemiBold TTF in
-  `apps/openfea-web/src/report/fonts/`).
+- Purpose: Embedded report typography for Greek and Cyrillic text, which Archivo
+  does not have (Regular and SemiBold TTF in `apps/openfea-web/src/report/fonts/`).
 - Copyright: Copyright 2017 IBM Corp.
 - License: SIL Open Font License 1.1
   (`apps/openfea-web/src/report/fonts/LICENSE-IBM-Plex-Sans.txt`).

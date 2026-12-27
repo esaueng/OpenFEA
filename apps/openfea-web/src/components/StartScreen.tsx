@@ -123,6 +123,43 @@ export function StartScreen({ themeMode, onThemeModeChange, input, onInputChange
   }
 
   const buildsOrContinues = building || continueProject;
+  /** Nothing is stored in this browser yet, so there is more to do with a sample than with an empty list. */
+  const isNewHere = stored.entries?.length === 0 && !recentFiles.entries.length && !continueProject;
+  const projects = (
+    <section key="projects" aria-labelledby="start-projects-title">
+      <div className="start-heading">
+        <h2 id="start-projects-title">Your projects</h2>
+        <button className="text-button" type="button" title="Key O" aria-keyshortcuts="O" onClick={() => projectInputRef.current?.click()}>Open a project file</button>
+        <p role="status">{reading?.kind === "project" ? `Reading ${reading.name}…` : null}</p>
+        {stored.entries?.length ? <p>Kept in this browser</p> : null}
+      </div>
+      {stored.entries ? (
+        <ProjectTable
+          projects={stored.entries}
+          files={recentFiles.entries}
+          keepsProjects={stored.keepsProjects && !continueProject?.isUnsaved}
+          onOpen={anew(onOpenStored)}
+          onRename={anew((id, name) => void stored.rename(id, name))}
+          onDelete={anew((id) => void stored.remove(id))}
+          onOpenFile={anew((entry) => void recentFiles.open(entry))}
+          onForgetFile={(id) => void recentFiles.forget(id)}
+        />
+      ) : null}
+      <input ref={projectInputRef} className="visually-hidden" type="file" aria-label="Project file" tabIndex={-1} accept={PROJECT_FILE_ACCEPT} onChange={({ currentTarget }) => {
+        openFiles(currentTarget.files);
+        currentTarget.value = "";
+      }} />
+    </section>
+  );
+  const samples = (
+    <section key="samples" aria-labelledby="start-samples-title">
+      <div className="start-heading">
+        <h2 id="start-samples-title">Samples</h2>
+        <p>Everything is set. Open one and press Run.</p>
+      </div>
+      <SampleRows showsFirst onOpen={anew(onLoadSample)} />
+    </section>
+  );
   return (
     <div
       className="start-page"
@@ -193,38 +230,7 @@ export function StartScreen({ themeMode, onThemeModeChange, input, onInputChange
             <StartQuestions value={questions} disabled={readsPart} onChange={(next) => onInputChange({ ...input, questions: next })} />
           </div>
 
-          <section aria-labelledby="start-projects-title">
-            <div className="start-heading">
-              <h2 id="start-projects-title">Your projects</h2>
-              <button className="text-button" type="button" title="Key O" aria-keyshortcuts="O" onClick={() => projectInputRef.current?.click()}>Open a project file</button>
-              <p role="status">{reading?.kind === "project" ? `Reading ${reading.name}…` : null}</p>
-              {stored.entries?.length ? <p>Kept in this browser</p> : null}
-            </div>
-            {stored.entries ? (
-              <ProjectTable
-                projects={stored.entries}
-                files={recentFiles.entries}
-                keepsProjects={stored.keepsProjects && !continueProject?.isUnsaved}
-                onOpen={anew(onOpenStored)}
-                onRename={anew((id, name) => void stored.rename(id, name))}
-                onDelete={anew((id) => void stored.remove(id))}
-                onOpenFile={anew((entry) => void recentFiles.open(entry))}
-                onForgetFile={(id) => void recentFiles.forget(id)}
-              />
-            ) : null}
-            <input ref={projectInputRef} className="visually-hidden" type="file" aria-label="Project file" tabIndex={-1} accept={PROJECT_FILE_ACCEPT} onChange={({ currentTarget }) => {
-              openFiles(currentTarget.files);
-              currentTarget.value = "";
-            }} />
-          </section>
-
-          <section aria-labelledby="start-samples-title">
-            <div className="start-heading">
-              <h2 id="start-samples-title">Samples</h2>
-              <p>Everything is set. Open one and press Run.</p>
-            </div>
-            <SampleRows onOpen={anew(onLoadSample)} />
-          </section>
+          {isNewHere ? [samples, projects] : [projects, samples]}
         </main>
         <StartFooter />
       </div>

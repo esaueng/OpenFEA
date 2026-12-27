@@ -173,3 +173,22 @@ describe("Your projects", () => {
     expect(screen.getByRole("button", { name: "Open a project file" })).toBeTruthy();
   });
 });
+
+describe("the order of the page", () => {
+  const sections = () => within(screen.getByRole("main")).getAllByRole("region").slice(2).map((region) => region.querySelector("h2")!.textContent);
+
+  test("shows the samples first while there is no project", async () => {
+    startScreen(shelfOf());
+    await waitFor(() => expect(sections()).toEqual(["Samples", "Your projects"]));
+  });
+
+  test("shows the projects first once there is one, stored or open", async () => {
+    startScreen(shelfOf(entry("a", "Lift arm")));
+    await screen.findByRole("button", { name: "Lift arm" });
+    expect(sections()).toEqual(["Your projects", "Samples"]);
+    cleanup();
+    startScreen(shelfOf(), [], { name: "Lift arm", note: "This project is still open.", isUnsaved: false, onContinue: vi.fn() });
+    await screen.findByText(/^Projects you start or open/);
+    expect(sections()).toEqual(["Your projects", "Samples"]);
+  });
+});

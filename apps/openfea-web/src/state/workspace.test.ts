@@ -1565,6 +1565,8 @@ describe("shortcuts", () => {
     const { workspace } = start();
     await workspace.projects.loadSample();
     const { store, selection } = workspace;
+    // This sample opens on its load, whose faces are not picked for something new.
+    selection.goToStep("model");
     const study = () => activeStudyOf(workspace);
     const pick = (id: string) => selection.pickFace(store.getState().document.displayModel!.faces.find((face) => face.id === id)!);
     const held = study().constraints.length;

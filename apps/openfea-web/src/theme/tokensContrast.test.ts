@@ -154,8 +154,10 @@ describe("design token contrast", () => {
       ink: token("light", "--color-text"),
       muted: token("light", "--color-text-muted"),
       line: token("light", "--color-border-strong"),
+      card: token("light", "--color-surface-2"),
       success: token("light", "--color-success"),
       warning: token("light", "--color-warning"),
+      past: token("light", "--color-past"),
       error: token("light", "--color-error")
     });
   });

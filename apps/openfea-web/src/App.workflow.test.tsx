@@ -137,10 +137,20 @@ function removeLoad() {
 }
 
 describe("opening the workspace", () => {
-  test("a sample opens on its geometry with the outline beside the viewer", async () => {
+  test("the first sample opens with its load ready to pull, and nothing to undo", async () => {
     await openSample();
+    expect(openItem()).toBe("L1");
+    expect(viewerProps().pulledLoadId).toBe("load-force");
+    expect(nothingToUndo()).toBe(true);
+    expect(statusBar()).toContain("Pull the arrow on the part to change the load, then press Run simulation.");
+  });
+
+  test("another sample opens on its geometry with the outline beside the viewer", async () => {
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Bracket, Vibration" }));
+    await screen.findByRole("region", { name: "3D view" });
     expect(openItem()).toBe("Part");
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("OpenFEA: Bracket Demo");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("OpenFEA: Bracket Vibration Demo");
     expect(within(screen.getByRole("banner")).getByRole("button", { name: "Back to start page" }).textContent).toContain("Beta");
   });
 
