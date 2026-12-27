@@ -3,7 +3,7 @@ import { describe, expect, test } from "vitest";
 import type { DisplayFace } from "@openfea/schema";
 import type { ViewerLoadMarker } from "../../../workspaceViewTypes";
 import { BRACKET_DISPLAY_FACES } from "../../../bracketDisplayGeometry";
-import { arrowPointsOutsideSurface, bearingLoadArrow, holeMouth, loadArrowDirection, loadGlyphSurfacePoint } from "./loadGlyphs";
+import { arrowPointsOutsideSurface, bearingLoadArrow, holeMouth, loadArrowDirection, loadGlyphSurfacePoint, pullEnds } from "./loadGlyphs";
 
 describe("load glyphs", () => {
   test("does not stack-offset explicit point load anchors", () => {
@@ -38,6 +38,18 @@ describe("load glyphs", () => {
     expect(directionAt("Normal", -1.5)).toEqual([0, 0, -1]);
   });
 
+  test("is pulled at the end that leads away from the part, and stays where it stands there", () => {
+    const [point, up] = [new Vector3(), new Vector3(0, 0, 1)];
+    const handleOf = (direction: Vector3, length: number) => pullEnds(arrowPointsOutsideSurface(point, up, direction, length, 0.1), up, 0.05);
+    // Into the face, along it, out of it.
+    const pulls: Record<"direction" | "grows", [number, number, number]>[] = [{ direction: [0, 0, -1], grows: [0, 0, 1] }, { direction: [1, 0, 0], grows: [-1, 0, 0] }, { direction: [0, 0, 1], grows: [0, 0, 1] }];
+    for (const { direction, grows } of pulls) {
+      const [short, long] = [handleOf(new Vector3(...direction), 0.5), handleOf(new Vector3(...direction), 1)];
+      expect(short.fixed.distanceTo(long.fixed), `${direction}`).toBeCloseTo(0);
+      expect(long.free.clone().sub(short.free).toArray().map((value) => Number(value.toFixed(6)) || 0), `${direction}`).toEqual(grows.map((value) => value / 2));
+    }
+  });
+
   describe("a bearing load", () => {
     // A bore of radius 0.2 and length 1 along Y, all the way round.
     const bore: DisplayFace = { id: "bore", label: "Bore", color: "#fff", center: [1, 0, 0], normal: [0, 0, 0], stressValue: 0, surfaceType: "cylindrical", surfaceAxis: [0, 1, 0], surfaceRadius: 0.2, surfaceLength: 1, interiorSurface: true };
@@ -53,6 +65,16 @@ describe("load glyphs", () => {
 
     test("ends at the wall over a result, so that the stress beyond it stays in sight", () => {
       expect(rounded(bearingLoadArrow({ ...marker(), factor: 1 }, bore))).toEqual([[0.66, 0.58, 0], [1.2, 0.58, 0], [0, 1, 0]]);
+    });
+
+    test("grows from the axis of a hole that is narrower than the arrow, and from the wall of a wider one", () => {
+      expect(rounded(bearingLoadArrow({ ...marker(), stretch: 2 }, bore))).toEqual([[1, 0.58, 0], [2.08, 0.58, 0], [0, 1, 0]]);
+      expect(rounded(bearingLoadArrow({ ...marker(), stretch: 2 }, { ...bore, surfaceRadius: 2 }))).toEqual([[1.92, 0.58, 0], [3, 0.58, 0], [0, 1, 0]]);
+      const ends = (radius: number) => {
+        const arrow = bearingLoadArrow(marker(), { ...bore, surfaceRadius: radius })!;
+        return pullEnds(arrow, arrow.outward, 0.05).fixed === arrow.start;
+      };
+      expect([ends(0.2), ends(2)]).toEqual([true, false]);
     });
 
     test("finds the axis of half a hole", () => {

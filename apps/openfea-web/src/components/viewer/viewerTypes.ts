@@ -20,6 +20,7 @@ import type { ComparedView } from "../compare/comparedView";
 import type { LegendScaleActions } from "./legend/LegendScaleControls";
 import type { SafetyFactorLegendBasis } from "./legend/legendMath";
 import type { ResultVolumeField } from "./results/volumeSection";
+import type { ArrowPull } from "./PullControls";
 import type { FacePick } from "./selection";
 
 export interface CadViewerProps extends Partial<LegendScaleActions> {
@@ -47,6 +48,9 @@ export interface CadViewerProps extends Partial<LegendScaleActions> {
   onFacesAdded?: () => void;
   /** The open support or load, when its number is typed at its arrow. */
   boxedEntry?: EntryRef | null;
+  /** The open load, when its arrow can be pulled to another size. */
+  pulledLoadId?: string | null;
+  arrowPull?: ArrowPull;
   /** The form of a support or load is open: the pointer places nothing new. */
   isEntryOpen?: boolean;
   /** Opens the row of a load or support. */

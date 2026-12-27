@@ -71,6 +71,7 @@ function viewerData({ select, playback: player }: Workspace) {
       selectedPayloadObject: picksObject ? selection.payloadObject : null,
       faceCard: exports.capturing ? null : selection.card,
       boxedEntry: exports.capturing || playback.playing ? null : select.boxedEntry(state),
+      pulledLoadId: exports.capturing || playback.playing ? null : select.pulledLoadId(state),
       isEntryOpen: Boolean(navigation.openEntry),
       highlightedBodyId: navigation.activeStep === "material" ? viewer.highlightedBodyId : null,
       viewMode: select.drawnView(state),
@@ -126,8 +127,16 @@ function shownLoadMarkers(select: Workspace["select"], state: WorkspaceState) {
   return isOnResult ? select.resultLoadMarkers(state) : select.caseLoadMarkers(state);
 }
 
-function viewerHandlers({ viewer, selection, playback, exports, showDetails }: Workspace) {
+function viewerHandlers({ store, viewer, selection, entries, playback, exports, showDetails }: Workspace) {
   return {
+    arrowPull: {
+      onStart: entries.startPull,
+      onPull(stretch, fine) {
+        const { openEntry } = store.getState().navigation;
+        if (openEntry) entries.pull(openEntry, stretch, fine);
+      },
+      onEnd: entries.endPull
+    },
     onViewerMiss: selection.clearPicks,
     onSelectFace: selection.pickFace,
     onCloseFaceCard: selection.closeCard,
