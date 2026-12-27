@@ -226,6 +226,27 @@ fn coarse_sizes_leave_no_edges_straight() {
     }
 }
 
+/// A mesh with equal sides fits the limit here, but there are no nodes left for
+/// the elements that would fold.
+#[test]
+fn edges_do_not_stay_straight_for_want_of_nodes() {
+    let mut topo = Topology::new();
+    let solid = tube(&mut topo, 6.0, 1.0, 300.0);
+    let part = RemusSolid::new(&topo, solid).unwrap();
+    let (free, all) = mesh_quadratic(&part, &MeshOptions::new(20.0)).unwrap();
+    assert!(all.straightened.len() > 5, "{}", all.straightened.len());
+    let limit = 17_100;
+    let (mesh, ten) = mesh_quadratic(&part, &limited(20.0, limit)).unwrap();
+    let made = check(&mesh, &ten, PI * 11.0 * 300.0, limit);
+    assert!(mesh.coarsened.is_none() && ten.straightened.is_empty());
+    assert!(made.needed_nodes.is_some_and(|n| n <= limit));
+    // With enough of them the mesh is the one without a limit.
+    let enough = 2 * all.positions.len();
+    let (mesh, ten) = mesh_quadratic(&part, &limited(20.0, enough)).unwrap();
+    assert!(mesh.stretched.is_none() && free.positions == mesh.positions);
+    assert_eq!(ten.triangles, all.triangles);
+}
+
 /// A box with its four long edges round.
 fn round_box(topo: &mut Topology, side: f64, r: f64, length: f64) -> SolidId {
     let solid = make_box(topo, side, side, length).unwrap();

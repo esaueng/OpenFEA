@@ -60,6 +60,8 @@ struct Elements<'m> {
     star: Vec<Vec<u32>>,
     /// The nodes before this one are on the surface and stay.
     fixed: u32,
+    /// Whether there was no room for a new node.
+    cramped: bool,
 }
 
 const fn key(a: u32, b: u32) -> (u32, u32) {
@@ -78,7 +80,8 @@ const fn sides([a, b, c, d]: [u32; 4]) -> [[u32; 3]; 4] {
 impl SolidMesh<'_> {
     /// Move and add inside nodes until no ten-node element would fold, as far
     /// as that is possible with at most `limit` nodes in the ten-node mesh.
-    pub(crate) fn unfold(&mut self, limit: usize) {
+    /// Whether more might have been possible with more nodes.
+    pub(crate) fn unfold(&mut self, limit: usize) -> bool {
         let slack = 1e-9 * self.surface.size.max_size();
         let curved: HashMap<(u32, u32), Point3> = self
             .surface
@@ -91,12 +94,13 @@ impl SolidMesh<'_> {
             .map(|(k, p)| (*k, *p))
             .collect();
         if curved.is_empty() {
-            return;
+            return false;
         }
         let mut room = limit.saturating_sub(self.ten_node_count());
         let before = self.positions.len();
         let mut work = Elements {
             fixed: self.surface.positions.len() as u32,
+            cramped: false,
             star: vec![Vec::new(); self.positions.len()],
             outer: self.surface.middles.keys().copied().collect(),
             positions: &mut self.positions,
@@ -134,6 +138,7 @@ impl SolidMesh<'_> {
                 }
             }
         }
+        let cramped = work.cramped;
         if repairs > 0 {
             self.fill.inside_points += self.positions.len() - before;
             self.fill.quality = openfea_tetra::summarize(
@@ -142,6 +147,7 @@ impl SolidMesh<'_> {
                     .collect(),
             );
         }
+        cramped
     }
 }
 
@@ -294,6 +300,7 @@ impl Elements<'_> {
             // ball that the cavity is, the node adds as many edges as it
             // adds elements, and one.
             if 2 + new.len() - old.len() > *room {
+                self.cramped = true;
                 continue;
             }
             let (shape, folded) = self.state(&old);

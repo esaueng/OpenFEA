@@ -428,8 +428,32 @@ pub fn mesh_quadratic<'a>(
                 search.first = Some(e);
             }
             Err(e) => search.go_on(factor, e)?,
-            result => return result,
+            Ok(made) if made.cramped && search.lengthens(&prepared, options) => {
+                let longer = fitted(&prepared, options, &mut search)
+                    .and_then(|mesh| curved(&prepared, options, mesh));
+                return Ok(match longer {
+                    Ok(longer) if longer.is_better(&made) => longer.meshes,
+                    _ => made.meshes,
+                });
+            }
+            Ok(made) => return Ok(made.meshes),
         }
+    }
+}
+
+/// A finished mesh with ten-node elements.
+struct Curved<'a> {
+    meshes: (SolidMesh<'a>, QuadraticMesh),
+    /// Whether edges stayed straight for want of nodes.
+    cramped: bool,
+}
+
+impl Curved<'_> {
+    /// Whether fewer edges are straight than in a mesh of the size asked for,
+    /// and the elements are not larger.
+    fn is_better(&self, than: &Self) -> bool {
+        self.meshes.0.coarsened.is_none()
+            && self.meshes.1.straightened.len() < than.meshes.1.straightened.len()
     }
 }
 
@@ -438,9 +462,9 @@ fn curved<'a>(
     prepared: &Prepared<'a>,
     options: &MeshOptions,
     mut mesh: SolidMesh<'a>,
-) -> Result<(SolidMesh<'a>, QuadraticMesh), MeshError> {
+) -> Result<Curved<'a>, MeshError> {
     let limit = options.max_nodes.unwrap_or(usize::MAX);
-    mesh.unfold(limit);
+    let mut cramped = mesh.unfold(limit);
     let exact = mesh.surface.report.exact_volume;
     let mut ten = mesh.curve()?;
     let mut faults = Faults::of(&ten, exact);
@@ -454,14 +478,18 @@ fn curved<'a>(
         {
             break;
         }
-        let finer = attempt(prepared, &used, &extra, across);
-        let Ok(mut finer) = finer.and_then(only_mesh) else {
-            break;
+        let mut finer = match attempt(prepared, &used, &extra, across) {
+            Ok(Made::Mesh(finer)) => *finer,
+            made => {
+                cramped |= made.map_or_else(|e| is_too_large(&e), |_| true);
+                break;
+            }
         };
         if finer.ten_node_count() > limit {
+            cramped = true;
             break;
         }
-        finer.unfold(limit);
+        cramped |= finer.unfold(limit);
         let Ok(next) = finer.curve() else { break };
         let left = Faults::of(&next, exact);
         left.demands(&finer, &next, &used, &mut extra);
@@ -487,7 +515,12 @@ fn curved<'a>(
             break;
         }
     }
-    Ok((mesh, ten.exact(exact)?))
+    let ten = ten.exact(exact)?;
+    cramped &= !ten.straightened.is_empty();
+    Ok(Curved {
+        meshes: (mesh, ten),
+        cramped,
+    })
 }
 
 /// What smaller elements should cure, and may have the mesh refused.
