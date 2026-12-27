@@ -117,13 +117,19 @@ pub enum MeshError {
         limit: usize,
     },
 
-    /// Every mesh tried had more nodes than the caller allows, up to elements
-    /// too large for the solid, or its small features need too many small
-    /// elements.
-    #[error("no element size was found that needs at most {limit} nodes")]
+    /// The sizes asked for need more nodes than the caller allows, and no
+    /// larger ones led to a usable mesh within the limit: the meshes had too
+    /// many nodes as well, up to elements too large for the solid, or `last`
+    /// says what was wrong with them.
+    #[error(
+        "no element size was found that needs at most {limit} nodes{}",
+        last.as_ref().map_or_else(String::new, ToString::to_string)
+    )]
     TooManyNodes {
         /// The limit.
         limit: usize,
+        /// The last mesh that failed for another reason, if one did.
+        last: Option<LastTry>,
     },
 
     /// The surface mesh failed its own checks.
@@ -137,6 +143,16 @@ pub enum MeshError {
     /// The solid mesh failed its own checks.
     #[error("the solid mesh is not usable: {0}")]
     BadVolume(VolumeDefect),
+}
+
+/// A mesh with larger elements than asked for that was not usable.
+#[derive(Debug, thiserror::Error)]
+#[error("; with elements {factor:.3} times as large as asked for, {fault}")]
+pub struct LastTry {
+    /// How much larger its elements were.
+    pub factor: f64,
+    /// What was wrong with it.
+    pub fault: Box<MeshError>,
 }
 
 /// What is wrong with a solid mesh.

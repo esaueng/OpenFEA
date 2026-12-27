@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use openfea_mesher::part::{Curve, KernelError, Part, Surface, Triangulation};
 use openfea_mesher::remus::RemusSolid;
 use openfea_mesher::{
-    MeshError, MeshOptions, SurfaceDefect, mesh_quadratic, mesh_solid, mesh_surface,
+    LastTry, MeshError, MeshOptions, SurfaceDefect, mesh_quadratic, mesh_solid, mesh_surface,
 };
 use openfea_tetra::math::Point3;
 use remus_math::mat::Mat4;
@@ -295,7 +295,10 @@ fn an_impossible_node_limit_ends_the_search() {
         options.max_nodes = Some(20);
         assert!(matches!(
             mesh_quadratic(&part, &options),
-            Err(MeshError::TooManyNodes { limit: 20 })
+            Err(MeshError::TooManyNodes {
+                limit: 20,
+                last: None
+            })
         ));
         let tries = part.made.into_inner().unwrap().len();
         // The largest size is ten times the part, 1000, for the smallest
@@ -437,11 +440,22 @@ fn the_search_goes_on_after_a_size_that_does_not_work() {
         let (nodes, used) = other.unwrap();
         assert!(nodes <= limit && used >= 1.3 * size, "{nodes} {used}");
     }
-    // If nothing works the reason is that and not the number of nodes.
+    // If nothing works both reasons are given: the node limit, for which the
+    // elements were made larger, and what is wrong with those.
     let (refusal, asked) = mesh(1.0, Some(limit), [2.0, 1e9]);
+    let refusal = refusal.unwrap_err();
     assert!(
-        matches!(refusal, Err(MeshError::BadSurface(_))),
+        matches!(
+            &refusal,
+            MeshError::TooManyNodes { limit: 6_000, last: Some(LastTry { factor, fault }) }
+                if *factor > 3.0 && matches!(**fault, MeshError::BadSurface(_))
+        ),
         "{refusal:?}"
+    );
+    let text = refusal.to_string();
+    assert!(
+        text.contains("6000 nodes") && text.contains("the surface mesh is not usable"),
+        "{text}"
     );
     assert!(asked < 20, "{asked}");
     // Two millimetres are given up for the volume alone, before there is a

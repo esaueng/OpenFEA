@@ -701,7 +701,13 @@ fn a_node_limit_coarsens_the_mesh_and_says_so() {
     options.max_nodes = Some(40);
     let refusal = mesh_solid(&part, &options).unwrap_err();
     assert!(
-        matches!(refusal, MeshError::TooManyNodes { limit: 40 }),
+        matches!(
+            refusal,
+            MeshError::TooManyNodes {
+                limit: 40,
+                last: None
+            }
+        ),
         "{refusal}"
     );
 }

@@ -26,6 +26,11 @@ const MIN_SICN: f64 = 0.25;
 const STEPS: usize = 60;
 /// How often the step is halved before the search ends.
 const HALVINGS: usize = 5;
+/// After this many elements for which nothing helped, less than one in
+/// [`WORTHWHILE`] cured is no use. A mesh much too coarse for a thin tube has
+/// ten thousand of them and needs smaller elements.
+const FAILURES: usize = 1000;
+const WORTHWHILE: usize = 20;
 
 /// How good the elements around a node are: what they lack, and the worst of
 /// those that lack nothing.
@@ -59,6 +64,10 @@ struct Elements<'m> {
 
 const fn key(a: u32, b: u32) -> (u32, u32) {
     if a < b { (a, b) } else { (b, a) }
+}
+
+const fn is_no_use(repairs: usize, failures: usize) -> bool {
+    failures >= FAILURES && repairs * WORTHWHILE < failures
 }
 
 /// Sides of an element, counter-clockwise seen from inside.
@@ -105,22 +114,27 @@ impl SolidMesh<'_> {
             .collect();
         // Every repair leaves fewer folding elements than it found, so there
         // are no more of them than there are such elements now.
-        let mut repairs = queue.len();
-        let mut changed = false;
-        while let Some(t) = queue.pop().filter(|_| repairs > 0) {
-            if work.folds(work.tets[t as usize])
-                && let Some(near) = work.repair(t, &mut room)
-            {
-                changed = true;
-                repairs -= 1;
+        let most = queue.len();
+        let (mut repairs, mut failures) = (0, 0);
+        while let Some(t) = queue.pop().filter(|_| repairs < most) {
+            if !work.folds(work.tets[t as usize]) {
+                continue;
+            }
+            if let Some(near) = work.repair(t, &mut room) {
+                repairs += 1;
                 queue.extend(
                     near.iter()
                         .rev()
                         .filter(|&&t| work.folds(work.tets[t as usize])),
                 );
+            } else {
+                failures += 1;
+                if is_no_use(repairs, failures) {
+                    break;
+                }
             }
         }
-        if changed {
+        if repairs > 0 {
             self.fill.inside_points += self.positions.len() - before;
             self.fill.quality = openfea_tetra::summarize(
                 (0..self.tets.len())
@@ -402,6 +416,12 @@ mod tests {
             }
         }
         assert!(before > 5 && after == 0, "{before} {after}");
+    }
+
+    #[test]
+    fn only_many_failures_beside_few_repairs_end_the_work() {
+        assert!(!is_no_use(0, 999) && is_no_use(0, 1000) && is_no_use(49, 1000));
+        assert!(!is_no_use(50, 1000) && !is_no_use(1669, 1292));
     }
 
     #[test]

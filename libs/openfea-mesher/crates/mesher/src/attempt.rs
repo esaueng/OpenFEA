@@ -5,6 +5,7 @@ use openfea_tetra::TetraError;
 
 use crate::carrier::distance;
 use crate::demand::FINEST;
+use crate::error::{LastTry, SurfaceDefect, VolumeDefect};
 use crate::part::Part;
 use crate::prepare::Prepared;
 use crate::quadratic::{LARGEST_DENT, QuadraticMesh, Straightened};
@@ -32,6 +33,11 @@ pub struct Coarsening {
 
 /// Most meshes finished to find one within the node limit.
 const TRIES: usize = 8;
+/// Larger elements seldom help a mesh that loses the shape of the part, as
+/// those of long thin tubes do. After such meshes with this many nodes
+/// together the tries end: two with a limit of 166,666, all of [`TRIES`] with
+/// one below 37,500.
+const LOST: usize = 300_000;
 /// Most tries given up early because the mesh became far too large. They cost
 /// little, and each makes the elements 1.7 times larger, so sizes a million
 /// times too small still lead to a mesh. The tries end before that when the
@@ -79,8 +85,11 @@ struct Search {
     needed: Option<usize>,
     finished: usize,
     unfinished: usize,
-    /// Why the last mesh was not usable, if that was not its size.
-    failure: Option<MeshError>,
+    /// How many of the finished ones lost the shape of the part.
+    lost: usize,
+    /// Why the last mesh was not usable, if that was not its size, and its
+    /// factor.
+    failure: Option<(MeshError, f64)>,
 }
 
 impl Search {
@@ -91,31 +100,43 @@ impl Search {
             needed: None,
             finished: 0,
             unfinished: 0,
+            lost: 0,
             failure: None,
         }
     }
 
-    const fn may_go_on(&self) -> bool {
-        self.finished < TRIES && self.unfinished < UNFINISHED
+    const fn may_go_on(&self, limit: usize) -> bool {
+        self.finished < TRIES
+            && self.unfinished < UNFINISHED
+            && self.lost.saturating_mul(limit) < LOST
     }
 
-    /// Whether to go on with larger elements after this fault of a mesh with
-    /// `factor`. A fault at the size asked for has nothing to do with the
-    /// node limit.
-    fn takes(&self, factor: f64, fault: &MeshError) -> bool {
-        factor > 1.0 && !is_about_the_part(fault) && self.may_go_on()
-    }
-
-    fn go_on(&mut self, factor: f64, fault: MeshError) {
-        self.failure = Some(fault);
+    /// Go on with larger elements after this fault of a mesh with `factor`.
+    /// Whether there are any tries left is asked before the next one.
+    ///
+    /// # Errors
+    /// The fault, if it has nothing to do with the node limit: one at the size
+    /// asked for, or one of the part.
+    fn go_on(&mut self, factor: f64, fault: MeshError) -> Result<(), MeshError> {
+        if factor <= 1.0 || is_about_the_part(&fault) {
+            return Err(fault);
+        }
+        self.lost += usize::from(is_about_the_shape(&fault));
+        self.failure = Some((fault, factor));
         self.above = factor;
         self.factor = factor * STEP;
+        Ok(())
     }
 
     /// Why there is no mesh.
     fn refusal(&mut self, limit: usize) -> MeshError {
-        let failure = self.failure.take();
-        failure.unwrap_or(MeshError::TooManyNodes { limit })
+        MeshError::TooManyNodes {
+            limit,
+            last: self.failure.take().map(|(fault, factor)| LastTry {
+                factor,
+                fault: Box::new(fault),
+            }),
+        }
     }
 }
 
@@ -131,19 +152,18 @@ fn fitted<'a>(
     };
     // The mesh of the smallest factor known to fit.
     let mut best: Option<SolidMesh<'a>> = None;
-    while search.may_go_on() {
+    while search.may_go_on(limit) {
         let factor = search.factor;
         let enlarged = options.coarser(factor);
         let (nodes, mesh) = match attempt(prepared, &enlarged, &[]) {
             Ok(mesh) => (Some(mesh.ten_node_count()), Some(mesh)),
             Err(e) if is_too_large(&e) => (None, None),
             Err(_) if best.is_some() => break,
-            Err(e) if search.takes(factor, &e) => {
+            Err(e) => {
                 search.finished += 1;
-                search.go_on(factor, e);
+                search.go_on(factor, e)?;
                 continue;
             }
-            Err(e) => return Err(e),
         };
         if nodes.is_some() {
             search.finished += 1;
@@ -219,6 +239,19 @@ const fn is_about_the_part(e: &MeshError) -> bool {
     )
 }
 
+/// Whether a mesh lost the shape of the part.
+const fn is_about_the_shape(e: &MeshError) -> bool {
+    matches!(
+        e,
+        MeshError::BadSurface(SurfaceDefect::SelfIntersection { .. })
+            | MeshError::BadVolume(
+                VolumeDefect::Inexact { .. }
+                    | VolumeDefect::TooStraight { .. }
+                    | VolumeDefect::Crossing { .. }
+            )
+    )
+}
+
 /// One mesh with fixed options.
 fn attempt<'a>(
     prepared: &Prepared<'a>,
@@ -256,7 +289,7 @@ pub fn mesh_quadratic<'a>(
         let mesh = fitted(&prepared, options, &mut search)?;
         let factor = mesh.coarsened.map_or(1.0, |c| c.factor);
         match curved(&prepared, options, mesh) {
-            Err(e) if search.takes(factor, &e) => search.go_on(factor, e),
+            Err(e) => search.go_on(factor, e)?,
             result => return result,
         }
     }
@@ -369,5 +402,69 @@ fn demand(s: &Straightened, options: &MeshOptions) -> SizeDemand {
         at: s.at,
         size,
         reach: 0.5 * s.length,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    /// How many finished meshes with this fault there are in a search.
+    fn tries(limit: usize, fault: impl Fn() -> MeshError) -> usize {
+        let mut search = Search::new();
+        // At the size asked for the fault is the answer.
+        assert!(search.go_on(1.0, fault()).is_err());
+        assert!(search.may_go_on(limit) && search.failure.is_none());
+        search.factor = 2.0;
+        while search.may_go_on(limit) {
+            search.finished += 1;
+            let factor = search.factor;
+            search.go_on(factor, fault()).unwrap();
+            assert!(search.factor > factor);
+        }
+        search.finished
+    }
+
+    #[test]
+    fn meshes_that_lose_the_shape_end_the_search_sooner_the_larger_they_are() {
+        let first = [0, 1];
+        let crossing =
+            || MeshError::BadSurface(SurfaceDefect::SelfIntersection { count: 1, first });
+        let solid = [
+            VolumeDefect::Inexact {
+                filled: 1.0,
+                exact: 2.0,
+            },
+            VolumeDefect::TooStraight {
+                at: openfea_tetra::math::Point3([0.0; 3]),
+                by: 1.0,
+                length: 2.0,
+            },
+            VolumeDefect::Crossing { count: 1, first },
+        ];
+        // A node off its face is chance, and another size cures it.
+        let off = || {
+            MeshError::BadSurface(SurfaceDefect::OffSurface {
+                node: 0,
+                face: 0,
+                distance: 1.0,
+            })
+        };
+        assert_eq!(
+            [2_000, 30_000].map(|limit| tries(limit, crossing)),
+            [TRIES; 2]
+        );
+        assert_eq!(
+            [100_000, 166_666].map(|limit| tries(limit, crossing)),
+            [3, 2]
+        );
+        assert_eq!(
+            solid.map(|fault| tries(166_666, || MeshError::BadVolume(fault))),
+            [2; 3]
+        );
+        assert_eq!(tries(usize::MAX, crossing), 1);
+        assert_eq!(tries(166_666, off), TRIES);
     }
 }
