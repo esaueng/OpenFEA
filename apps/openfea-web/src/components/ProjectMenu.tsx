@@ -5,7 +5,7 @@ import { useFocusTrap } from "../hooks/useFocusTrap";
 import { useProjectLibrary } from "../hooks/useProjectLibrary";
 import type { LibraryEntry } from "../lib/projectLibrary";
 import type { ProjectShelf } from "../lib/projectShelf";
-import { BUILDER_URL, FEEDBACK_URL, GITHUB_URL, GUIDE_URL } from "../links";
+import { BUILDER_URL, COUNTING_URL, FEEDBACK_URL, GITHUB_URL, GUIDE_URL } from "../links";
 import { PROJECT_FILE_ACCEPT } from "../openableFiles";
 import { handleRadioGroupKeyDown, radioTabIndex } from "./radioGroupKeyboard";
 import { StepReaderRow } from "./StepReaderRow";
@@ -193,6 +193,8 @@ export function ProjectMenuLinks() {
       <a href={GUIDE_URL} target="_blank" rel="noreferrer">User guide</a>
       <a href={FEEDBACK_URL} target="_blank" rel="noreferrer">Feedback</a>
       <a href={GITHUB_URL} target="_blank" rel="noreferrer">GitHub</a>
+      {/* A browser that reopens a project never shows the start page, which says this too. */}
+      <a href={COUNTING_URL} target="_blank" rel="noreferrer">App opens are counted</a>
       <KofiLink />
       <a href={BUILDER_URL} target="_blank" rel="noreferrer">Built by Esau Engineering</a>
     </div>
