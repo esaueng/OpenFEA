@@ -13,6 +13,7 @@ export const WORKSPACE_KEYS: ReadonlyArray<{ keys: string[]; label: string }> = 
   { keys: ["P"], label: "Picked face: add a pressure" },
   { keys: ["Arrows"], label: "In the view: go through the faces" },
   { keys: ["Enter"], label: "In the view: pick the face, then do the filled action of its card" },
+  { keys: ["Up", "Down"], label: "In the size of a load: larger or smaller, with Shift in fine steps, with Page Up and Page Down in large ones" },
   { keys: ["1"], label: "On a result: show stress" },
   { keys: ["2"], label: "On a result: show movement" },
   { keys: [","], label: "On a result: load case before" },

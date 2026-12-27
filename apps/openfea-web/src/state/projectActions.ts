@@ -443,7 +443,7 @@ function workspaceForProject(state: WorkspaceState, response: SampleProjectRespo
       ...(replaces === "new project" ? { ...fresh.drafts, sampleModel: state.drafts.sampleModel, sampleAnalysisType: state.drafts.sampleAnalysisType } : {}),
       printLayerOrientation: undefined
     },
-    viewer: { ...state.viewer, plainViews: {}, captureViewMode: null, renderBounds: null, sectionPlane: fresh.viewer.sectionPlane, probes: [], probeLimitReached: false, judgeLine: null, markedElements: null, highlightedBodyId: null, modeIndex: firstModeIndex(data) },
+    viewer: { ...state.viewer, plainViews: {}, captureViewMode: null, renderBounds: null, sectionPlane: fresh.viewer.sectionPlane, probes: [], probeLimitReached: false, judgeLine: null, pulled: null, markedElements: null, highlightedBodyId: null, modeIndex: firstModeIndex(data) },
     playback: { ...fresh.playback, fps: state.playback.fps, reverseLoop: state.playback.reverseLoop },
     mesh: IDLE_MESH,
     imports: { ...state.imports, sizeQuestion: null },

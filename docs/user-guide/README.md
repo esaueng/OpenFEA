@@ -115,6 +115,7 @@ by name.
 | H | Fit the part in the view |
 | S, F, P | Hold the picked faces, or put a force or a pressure on them. In a heat study S is a temperature and F a heat flux |
 | Arrow keys, Enter | In the view: go through the faces, pick one, then do the filled action of its card |
+| Up, Down | In the size of a load: larger or smaller, in round steps. Shift makes the steps fine, Page Up and Page Down go ten at once. The study has the new size when you let go of the key |
 | 1, 2 | On a result: show stress, movement |
 | , and . | On a result: load case before and after |
 | B | On a result: bent shape on or off. A shape of a vibration or buckling study is always drawn bent |
@@ -221,6 +222,14 @@ Ctrl-click (⌘-click on macOS) adds a face to the picked ones or takes it out.
 Escape or a click on empty space clears them. A drag turns the view, Shift and a
 drag moves it, and neither picks. While **Section** cuts the part open, a click
 reaches only what is still to be seen; the cut itself is no face.
+
+**Pull the arrow of a load** to change its size. While a load is open its arrow has
+a round handle at the end that leads away from the part. Twice the length is
+twice the load. The arrow is drawn at 0.4 to 4 times its length; beyond that only
+the number goes on. The size goes in round steps, with Shift in fine ones, and the
+study has it when you let go; then the arrow is as long as before. Escape while
+you pull gives back the size it had. The direction stays: choose it in the box
+beside the arrow. A pressure all round a hole has no arrow, so its size is typed.
 
 **In Results** a click reads the value there. The card that a right click or a
 tap with a finger opens has **Read the value here**. A result that came without

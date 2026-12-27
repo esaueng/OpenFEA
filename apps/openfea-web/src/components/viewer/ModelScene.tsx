@@ -44,6 +44,7 @@ type ModelSceneProps = Pick<CadViewerProps,
   | "onSelectFace"
   | "onOpenEntry"
   | "onAddResultProbe"
+  | "pulledLoadId"
   | "loadMarkers"
   | "supportMarkers"
   | "onMeasureDisplayModelDimensions"
@@ -118,6 +119,7 @@ export function ModelScene({
   addingFaces,
   isEntryOpen = false,
   onUploadedPreviewBounds,
+  pulledLoadId,
   cardAt,
   cardAnchor
 }: ModelSceneProps) {
@@ -310,7 +312,7 @@ export function ModelScene({
         const anchor = loadMarkerAnchor(marker, face);
         return carried(marker.id, anchor, (
           <SectionCulled key={marker.id} anchor={anchor}>
-            <MarkButton onOpen={() => onOpenEntry("load", marker.id)}><LoadGlyph marker={marker} face={face} scale={markerScale} /></MarkButton>
+            <MarkButton onOpen={() => onOpenEntry("load", marker.id)}><LoadGlyph marker={marker} face={face} scale={markerScale} hasHandle={marker.id === pulledLoadId} /></MarkButton>
           </SectionCulled>
         ));
       })}
