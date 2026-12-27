@@ -52,14 +52,14 @@ function webSourceFiles() {
 }
 
 describe("local-first architecture guard", () => {
-  test("only encrypted recovery and consent-gated analytics call their approved Worker routes", () => {
+  test("only encrypted recovery and the two analytics relays call their approved Worker routes", () => {
     const offenders = [];
     for (const absolute of webSourceFiles()) {
       const relative = absolute.slice(WEB_SRC.length + 1);
       if (FETCH_API_ALLOWLIST.has(relative)) continue;
       const source = readFileSync(absolute, "utf8");
       for (const match of source.matchAll(/fetch\(\s*["'`](\/api\/[^"'`]*)/g)) {
-        if (relative === "analytics.ts" && match[1] === "/api/glimpse/usage") continue;
+        if (relative === "analytics.ts" && ["/api/glimpse/usage", "/api/glimpse/workspace-session"].includes(match[1])) continue;
         offenders.push(`${relative}: fetch("${match[1]}")`);
       }
       // CLOUD_BACKUP_PATH-style indirection: a non-allowlisted file

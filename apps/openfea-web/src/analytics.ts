@@ -1,6 +1,7 @@
 import { expandedMetric, type Report } from './glimpseContract';
 import { setFailureDiagnosticSink } from './diagnosticSink';
-// Glimpse optional analytics: app-scoped consent preference, never a visitor ID.
+// Glimpse analytics: a basic count of app opens, and optional events under an app-scoped
+// consent preference. Never a visitor ID.
 const CONSENT_KEY = 'openfea.glimpse.consent.v1';
 const EVENTS = ['workspace_opened', 'export_completed', 'export_failed', 'solver_completed', 'solver_failed', 'workflow_model', 'workflow_mesh', 'workflow_setup', 'workflow_run', 'workflow_results', 'feature_used', 'operation_latency'] as const;
 export type UsageEvent = typeof EVENTS[number];
@@ -19,15 +20,40 @@ export function hasAnalyticsConsent(): boolean {
     return false;
   }
 }
-export function isAnalyticsEnabled(): boolean {
-  if (
+function privacySignal(): boolean {
+  return (
     typeof navigator !== 'undefined' &&
     (navigator.doNotTrack === '1' ||
       (navigator as Navigator & { globalPrivacyControl?: boolean })
-        .globalPrivacyControl)
-  )
-    return false;
-  return hasAnalyticsConsent();
+        .globalPrivacyControl === true)
+  );
+}
+export function isAnalyticsEnabled(): boolean {
+  return !privacySignal() && hasAnalyticsConsent();
+}
+/** The public app. Previews, self-hosted copies and local development count no opens. */
+const COUNTED_HOSTS: readonly string[] = ['fea.esau.app'];
+let openCounted = false;
+/**
+ * Basic statistics, without a choice to make: this page load was opened and seen. An empty
+ * message to the app's own server, once per page load. It reads and stores nothing in the
+ * browser, so reloads count again and people are not told apart. Not sent with DNT or GPC.
+ */
+export function countWorkspaceSession(): void {
+  if (openCounted || typeof window === 'undefined' || !COUNTED_HOSTS.includes(window.location.hostname)) return;
+  openCounted = true;
+  const sendWhenVisible = () => {
+    if (document.visibilityState !== 'visible') return;
+    document.removeEventListener('visibilitychange', sendWhenVisible);
+    if (privacySignal()) return;
+    try {
+      void fetch('/api/glimpse/workspace-session', {
+        method: 'POST', credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store',
+      }).catch(() => undefined);
+    } catch { /* Best effort. */ }
+  };
+  document.addEventListener('visibilitychange', sendWhenVisible);
+  sendWhenVisible();
 }
 export function setAnalyticsEnabled(enabled: boolean): boolean {
   if (typeof window === 'undefined') return false;
