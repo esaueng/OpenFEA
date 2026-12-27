@@ -1,4 +1,4 @@
-import { trackUsage } from "./analytics";
+import { countWorkspaceSession, trackUsage } from "./analytics";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { hasAutosavedWorkspace, readAutosavedThemeMode, rememberThemeMode } from "./autosaveStorage";
 import { NEW_START, StartScreen } from "./components/StartScreen";
@@ -40,7 +40,7 @@ export function App() {
 }
 
 function WorkspaceRoute() {
-  useEffect(() => { trackUsage("workspace_opened"); }, []);
+  useEffect(() => { countWorkspaceSession(); trackUsage("workspace_opened"); }, []);
   const [restoresWorkspace] = useState(hasAutosavedWorkspace);
   const [themeMode, setThemeMode] = useState<ThemeMode>(readAutosavedThemeMode);
   // While the workspace chunk loads, the last thing asked for is what it opens with.

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { handleGlimpseUsage, parseUsage, countApi, type GlimpseEnv } from './glimpse';
+import worker from './index';
+import { handleGlimpseUsage, handleGlimpseWorkspaceSession, parseUsage, countApi, type GlimpseEnv } from './glimpse';
 const valid = {event:'export_completed',bucket:'none'};
 function request(body: unknown = valid, headers: Record<string,string> = {}) {
   return new Request('https://app.test/api/glimpse/usage',{method:'POST',headers:{Origin:'https://app.test','Content-Type':'application/json',...headers},body:JSON.stringify(body)});
@@ -73,4 +74,54 @@ it('mirrors the Glimpse diagnostic allowlist in client and relay', async () => {
   expect(relay.DIAGNOSTICS).toEqual(client.DIAGNOSTICS);
   expect(client.DIAGNOSTICS).toEqual(expect.arrayContaining(['error_unresponsive','error_gpu_lost','error_out_of_memory','error_worker']));
   for (const app of ['openfea','openzcad']) expect(client.expandedMetric('error_worker','none',app)).toBe(true);
+});
+
+describe('app opens', () => {
+  const origin = 'https://app.test';
+  const open = (headers: Record<string, string> = {}, init: RequestInit = {}, query = '') =>
+    new Request(`${origin}/api/glimpse/workspace-session${query}`, {
+      method: 'POST', headers: { Origin: origin, 'Sec-Fetch-Site': 'same-origin', ...headers }, ...init,
+    });
+  it('hands Glimpse one fixed value and nothing from the request', async () => {
+    const { record, env } = setup();
+    const response = await handleGlimpseWorkspaceSession(open({ Cookie: 'session=private', 'CF-Connecting-IP': '192.0.2.1', 'User-Agent': 'private' }), env);
+    expect(response.status).toBe(204);
+    expect(record).toHaveBeenCalledExactlyOnceWith({ level: 'basic', event: 'workspace_session', bucket: 'none' });
+    expect(response.headers.get('Set-Cookie')).toBeNull();
+    expect(env.GLIMPSE_USAGE_LIMITER!.limit).toHaveBeenCalledExactlyOnceWith({ key: 'workspace-session' });
+  });
+  it('counts an empty stream as no body, and refuses any content, query, method or other origin', async () => {
+    const { record, env } = setup();
+    const stream = (chunks: string[]) => ({ duplex: 'half', body: new ReadableStream({ start(c) { for (const x of chunks) c.enqueue(new TextEncoder().encode(x)); c.close(); } }) }) as RequestInit;
+    expect((await handleGlimpseWorkspaceSession(open({}, stream([])), env)).status).toBe(204);
+    expect(record).toHaveBeenCalledOnce();
+    for (const [request, status] of [
+      [open({}, stream(['part.step'])), 400], [open({ 'Content-Length': '4' }), 400], [open({}, {}, '?name=private'), 400],
+      [open({ Origin: 'https://other.test' }), 403], [open({ 'Sec-Fetch-Site': 'same-site' }), 403],
+      [new Request(`${origin}/api/glimpse/workspace-session`), 405],
+    ] as const) expect((await handleGlimpseWorkspaceSession(request, env)).status).toBe(status);
+    expect(record).toHaveBeenCalledOnce();
+  });
+  it.each(['DNT', 'Sec-GPC'])('counts nothing with a privacy signal: %s', async (signal) => {
+    const { record, env } = setup();
+    expect((await handleGlimpseWorkspaceSession(open({ [signal]: '1' }), env)).status).toBe(204);
+    expect(record).not.toHaveBeenCalled();
+  });
+  it('stops with the Basic switch, without a binding and at the limit, and never fails the app', async () => {
+    const { record, env } = setup();
+    for (const off of [{}, { ...env, GLIMPSE_BASIC_ENABLED: 'false' }, { ...env, GLIMPSE: undefined }] as GlimpseEnv[])
+      expect((await handleGlimpseWorkspaceSession(open(), off)).status).toBe(204);
+    const full = { limit: vi.fn().mockResolvedValue({ success: false }) };
+    expect((await handleGlimpseWorkspaceSession(open(), { ...env, GLIMPSE_USAGE_LIMITER: full })).status).toBe(429);
+    expect(record).not.toHaveBeenCalled();
+    // An older Glimpse does not know the value.
+    record.mockRejectedValue(new Error('Invalid metric'));
+    expect((await handleGlimpseWorkspaceSession(open(), env)).status).toBe(204);
+  });
+  it('has a route that is not an API request itself', async () => {
+    const { record, env } = setup(); const waitUntil = vi.fn();
+    const response = await worker.fetch(open(), env as unknown as Env, { waitUntil } as unknown as ExecutionContext);
+    expect(response.status).toBe(204);
+    expect(record).toHaveBeenCalledOnce(); expect(waitUntil).not.toHaveBeenCalled();
+  });
 });
