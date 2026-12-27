@@ -39,8 +39,9 @@ const FULL: f64 = 0.9;
 const EASY: f64 = 4.0;
 /// Lengths tried between one and [`LARGEST`].
 const LENGTHS: i32 = 48;
-/// Longer elements may not have a lower SICN than this. The app refuses a mesh
-/// below 0.05.
+/// Longer elements may not have a lower SICN than this, measured on their
+/// corners. The app refuses a mesh below 0.05, but measures curved elements,
+/// for which it can be lower.
 const FLAT: f64 = 0.08;
 /// The same if the limit can not be kept otherwise.
 const FLATTEST: f64 = 0.06;
@@ -53,8 +54,13 @@ const APART: [f64; 2] = [0.55, 1.0];
 pub enum Made<'a> {
     /// The checked mesh.
     Mesh(Box<SolidMesh<'a>>),
-    /// The nodes of the ten-node mesh with the longest elements.
-    TooMany(usize),
+    /// With the longest elements.
+    TooMany {
+        /// Those of the ten-node mesh.
+        nodes: usize,
+        /// Those on the surface of what is left between the longer elements.
+        ends: usize,
+    },
 }
 
 /// A section with its place on both sides of what was taken out.
@@ -409,12 +415,13 @@ pub fn whole<'a>(
     let limit = options.max_nodes.unwrap_or(usize::MAX);
     let pieces = pieces(part, &short);
     let flat = (FLATTEST - FLAT) * ease(across) + FLAT;
+    // Every triangle outside comes with two nodes, and more inside.
+    let ends = 2 * short.triangles.len();
     let mut least = usize::MAX;
     let mut found = None;
     for apart in APART {
         let sweeps = sweeps(part, &short, &pieces, apart, flat)?;
-        // Every triangle outside comes with two nodes, and more inside.
-        if let Err(count) = plan(&sweeps, 2 * short.triangles.len(), limit) {
+        if let Err(count) = plan(&sweeps, ends, limit) {
             least = least.min(count);
             continue;
         }
@@ -428,7 +435,7 @@ pub fn whole<'a>(
         }
     }
     let Some((sweeps, filled, factor)) = found else {
-        return Ok(Made::TooMany(least));
+        return Ok(Made::TooMany { nodes: least, ends });
     };
     let mut out = Whole::new(&pieces);
     let mut runs = part.map.runs.clone();

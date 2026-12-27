@@ -302,6 +302,35 @@ fn hollow_sections_with_round_corners_fit() {
     }
 }
 
+/// With 1.05 widths left as they are on both sides of the hole and at the ends
+/// there are not enough nodes, so it is only half a width.
+#[test]
+fn the_ends_of_straight_pieces_get_shorter_where_they_need_too_many_nodes() {
+    let mut topo = Topology::new();
+    let (section, volume) = hollow_section(&mut topo, 40.0, 3.0, 700.0);
+    let drill = make_cylinder(&mut topo, 5.5, 60.0).unwrap();
+    let place = Mat4::translation(0.0, 30.0, 400.0) * Mat4::rotation_x(FRAC_PI_2);
+    transform_solid(&mut topo, drill, &place).unwrap();
+    let solid = boolean(&mut topo, BooleanOp::Cut, section, drill).unwrap();
+    let part = RemusSolid::new(&topo, solid).unwrap();
+    let limit = 38_000;
+    let (mesh, ten) = mesh_quadratic(&part, &limited(10.0, limit)).unwrap();
+    let volume = volume - 6.0 * PI * 5.5 * 5.5;
+    let made = check(&mesh, &ten, volume, limit);
+    assert!(mesh.coarsened.is_none() && ten.straightened.is_empty());
+    assert!(flattest(&mesh) > 0.059, "{}", flattest(&mesh));
+    assert_eq!(made.runs.len(), 2);
+    let mut ends: Vec<f64> = made
+        .runs
+        .iter()
+        .flat_map(|run| run.ends.map(|p| p.0[2]))
+        .collect();
+    ends.sort_by(f64::total_cmp);
+    for (end, there) in ends.iter().zip([20.0, 374.5, 425.5, 680.0]) {
+        assert!((end - there).abs() < 1e-3, "{ends:?}");
+    }
+}
+
 /// Elements longer than the largest stretch would be needed.
 #[test]
 fn a_pipe_that_can_not_fit_is_refused_with_the_limit() {
@@ -309,8 +338,20 @@ fn a_pipe_that_can_not_fit_is_refused_with_the_limit() {
     let solid = tube(&mut topo, 11.0, 1.0, 12_000.0);
     let part = RemusSolid::new(&topo, solid).unwrap();
     let refusal = mesh_quadratic(&part, &limited(5.0, 40_000)).unwrap_err();
-    let told = matches!(refusal, MeshError::TooManyNodes { limit: 40_000, .. });
-    assert!(told, "{refusal}");
+    let MeshError::TooManyNodes { limit, last } = &refusal else {
+        unreachable!("{refusal}")
+    };
+    // The length is the reason, whatever was wrong with larger elements.
+    let last = last.as_ref().map(|last| (last.factor, &*last.fault));
+    assert!(
+        matches!(last, Some((1.0, MeshError::TooLong { nodes })) if nodes > limit),
+        "{refusal}"
+    );
+    let text = refusal.to_string();
+    assert!(
+        text.contains("40000 nodes; at the size asked for"),
+        "{text}"
+    );
 }
 
 /// Two bars at a right angle, turned so that neither lies along an axis.

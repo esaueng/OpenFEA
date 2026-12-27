@@ -132,6 +132,14 @@ pub enum MeshError {
         last: Option<LastTry>,
     },
 
+    /// The part has straight pieces, and has too many nodes even with elements
+    /// as long as they may be along these. Only given in [`LastTry`].
+    #[error("the longest elements allowed along its straight pieces still need {nodes} nodes")]
+    TooLong {
+        /// The fewest needed, or fewer.
+        nodes: usize,
+    },
+
     /// The surface mesh failed its own checks.
     #[error("the surface mesh is not usable: {0}")]
     BadSurface(SurfaceDefect),
@@ -145,11 +153,15 @@ pub enum MeshError {
     BadVolume(VolumeDefect),
 }
 
-/// A mesh with larger elements than asked for that was not usable.
+/// A mesh with larger or longer elements than asked for that was not usable.
 #[derive(Debug, thiserror::Error)]
-#[error("; with elements {factor:.3} times as large as asked for, {fault}")]
+#[error("; {}, {fault}", if *factor > 1.0 {
+    format!("with elements {factor:.3} times as large as asked for")
+} else {
+    "at the size asked for".to_owned()
+})]
 pub struct LastTry {
-    /// How much larger its elements were.
+    /// How much larger its elements were; one if they were only longer.
     pub factor: f64,
     /// What was wrong with it.
     pub fault: Box<MeshError>,

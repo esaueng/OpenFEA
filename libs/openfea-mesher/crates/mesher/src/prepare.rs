@@ -17,7 +17,7 @@ use crate::part::{KernelError, Part, Triangulation};
 use crate::seed::Seed;
 use crate::shorter::Shorter;
 use crate::straight::Straights;
-use crate::stretch::Map;
+use crate::stretch::{Ends, Map};
 use crate::surface::shell_volumes;
 use crate::work::LONG;
 use crate::{MeshError, MeshOptions};
@@ -133,15 +133,15 @@ impl<'a> Prepared<'a> {
 
     /// What can be taken out of the straight pieces of the part for elements
     /// of `size`, if it has any.
-    pub(crate) fn map(&self, size: f64) -> Option<Map> {
+    pub(crate) fn map(&self, size: f64, ends: Ends) -> Option<Map> {
         self.straights
             .get_or_init(|| Straights::new(self))
-            .map(self, size)
+            .map(self, size, ends)
     }
 
     /// The part of its area that is left without what can be taken out.
-    pub(crate) fn kept(&self, size: f64) -> f64 {
-        self.map(size).map_or(1.0, |map| {
+    pub(crate) fn kept(&self, size: f64, ends: Ends) -> f64 {
+        self.map(size, ends).map_or(1.0, |map| {
             let mut start = self.start.clone();
             for p in &mut start.positions {
                 *p = map.squeeze(*p);

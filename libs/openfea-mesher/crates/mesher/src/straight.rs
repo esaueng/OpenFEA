@@ -12,23 +12,15 @@ use openfea_tetra::math::{Point3, Vec3};
 
 use crate::part::{Foot, Triangulation};
 use crate::prepare::Prepared;
-use crate::stretch::{Cut, Map, Run, Step};
+use crate::stretch::{Cut, Ends, Map, Run, Step};
 use crate::surface::root;
 
 /// Largest angle between a straight piece and its faces and edges, in radians.
 /// Over 10 m that is a hundredth of a millimetre, and a section moved along the
 /// piece is still on the faces.
 const STRAIGHT: f64 = 1e-6;
-/// A straight piece is used from this many times its width on.
-const SLENDER: f64 = 6.0;
-/// Length that stays as it is at each end of a straight piece, as a multiple of
-/// its width. What happens at the end is not felt much further in.
-const NEAR: f64 = 1.05;
 /// Largest part of a straight piece that stays as it is at each of its ends.
 const ENDS: f64 = 0.25;
-/// Elements this many times larger than the part is wide are not reckoned
-/// with, however large the size asked for.
-const WIDEST: f64 = 3.0;
 /// Most directions looked at from round faces, and as many from edges.
 const WAYS: usize = 24;
 
@@ -79,9 +71,9 @@ impl Straights {
     /// What can be taken out of the straight pieces for elements of `size`.
     /// `None` if there are no such pieces.
     ///
-    /// Next to the ends of a piece nothing changes over a little more than its
-    /// width, or of an element if that is longer.
-    pub fn map(&self, prepared: &Prepared<'_>, size: f64) -> Option<Map> {
+    /// Next to the ends of a piece nothing changes over what `ends` says, or an
+    /// element if that is longer.
+    pub fn map(&self, prepared: &Prepared<'_>, size: f64, ends: Ends) -> Option<Map> {
         let mut map = Map::default();
         let mut positions = prepared.start.positions.clone();
         let mut edges = self.edges.clone();
@@ -90,7 +82,11 @@ impl Straights {
             // directions stay as they are.
             let mut cuts: Vec<Cut> = Vec::new();
             for gap in self.gaps(prepared, &map, &positions, &edges, way) {
-                let margin = size.clamp(NEAR * gap.width, WIDEST * gap.width);
+                if gap.ends[1] - gap.ends[0] < ends.slender * gap.width {
+                    continue;
+                }
+                let [least, most] = ends.near.map(|near| near * gap.width);
+                let margin = size.clamp(least, most);
                 let margin = margin.min(ENDS * (gap.ends[1] - gap.ends[0]));
                 let [from, to] = [gap.ends[0] + margin, gap.ends[1] - margin];
                 let centre = way.dot(Vec3(gap.middle.0));
@@ -119,7 +115,7 @@ impl Straights {
         (!map.steps.is_empty()).then_some(map)
     }
 
-    /// The straight pieces along `way` that are long enough, in order.
+    /// The straight pieces along `way`, in order.
     fn gaps(
         &self,
         prepared: &Prepared<'_>,
@@ -164,7 +160,7 @@ impl Straights {
         out
     }
 
-    /// The piece between two planes, if it is straight and long.
+    /// The piece between two planes, if it is straight.
     fn gap(
         &self,
         prepared: &Prepared<'_>,
@@ -230,7 +226,7 @@ impl Straights {
             .max_by(|a, b| wide(&a.1).total_cmp(&wide(&b.1)))?;
         let width = wide(widest);
         let centre = |k: usize| across[k] * f64::midpoint(widest[k][0], widest[k][1]);
-        (width > 0.0 && length >= SLENDER * width).then(|| Gap {
+        (width > 0.0).then(|| Gap {
             ends: [from, to],
             width,
             middle: Point3((way * f64::midpoint(from, to) + centre(0) + centre(1)).0),
@@ -358,7 +354,9 @@ mod tests {
         for shape in [shapes::torus(8.0, 2.0), shapes::sphere(5.0, 16)] {
             let part = shape.part();
             let prepared = Prepared::new(&part).unwrap();
-            assert!(prepared.map(1.0).is_none());
+            for ends in [Ends::USUAL, Ends::SHORT] {
+                assert!(prepared.map(1.0, ends).is_none());
+            }
         }
     }
 }

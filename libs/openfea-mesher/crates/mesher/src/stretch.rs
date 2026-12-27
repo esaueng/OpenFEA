@@ -55,6 +55,40 @@ pub struct Run {
     pub factor: f64,
 }
 
+/// How the elements along straight pieces are made longer.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Longer {
+    /// [`Stretching::across`].
+    pub across: f64,
+    pub ends: Ends,
+}
+
+/// What stays as it is next to the ends of a straight piece. All lengths are
+/// multiples of its width.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Ends {
+    /// The least length at each end, and the most if elements are that long.
+    pub near: [f64; 2],
+    /// A piece is used from this length on.
+    pub slender: f64,
+}
+
+impl Ends {
+    /// What happens at the end of a piece is not felt much further in.
+    /// Elements more than three times larger than the part is wide are not
+    /// reckoned with, however large the size asked for.
+    pub(crate) const USUAL: Self = Self {
+        near: [1.05, 3.0],
+        slender: 6.0,
+    };
+    /// Where the ends of many pieces need too many nodes. The layers next to
+    /// them are as thin as the elements are wide, and only grow from there.
+    pub(crate) const SHORT: Self = Self {
+        near: [0.5, 0.5],
+        slender: 3.0,
+    };
+}
+
 /// A length taken out of a straight piece.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Cut {
