@@ -77,7 +77,7 @@ it('mirrors the Glimpse diagnostic allowlist in client and relay', async () => {
 });
 
 describe('app opens', () => {
-  const origin = 'https://app.test';
+  const origin = 'https://fea.esau.app';
   const open = (headers: Record<string, string> = {}, init: RequestInit = {}, query = '') =>
     new Request(`${origin}/api/glimpse/workspace-session${query}`, {
       method: 'POST', headers: { Origin: origin, 'Sec-Fetch-Site': 'same-origin', ...headers }, ...init,
@@ -117,6 +117,12 @@ describe('app opens', () => {
     // An older Glimpse does not know the value.
     record.mockRejectedValue(new Error('Invalid metric'));
     expect((await handleGlimpseWorkspaceSession(open(), env)).status).toBe(204);
+  });
+  it.each(['https://preview.example', 'https://1a2b3c4d-app.esau.workers.dev', 'http://localhost:8787'])('counts nothing at %s with everything switched on', async (at) => {
+    const { record, env } = setup();
+    const request = new Request(`${at}/api/glimpse/workspace-session`, { method: 'POST', headers: { Origin: at, 'Sec-Fetch-Site': 'same-origin' } });
+    expect((await handleGlimpseWorkspaceSession(request, env)).status).toBe(204);
+    expect(record).not.toHaveBeenCalled();
   });
   it('has a route that is not an API request itself', async () => {
     const { record, env } = setup(); const waitUntil = vi.fn();

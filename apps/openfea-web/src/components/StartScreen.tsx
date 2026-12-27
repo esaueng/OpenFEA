@@ -7,7 +7,7 @@ import type { SampleAnalysisType, SampleModelId } from "../lib/api";
 import { getOfflineReadiness, offlineReadinessLabel, subscribeOfflineReadiness } from "../lib/offlineStatus";
 import { createProjectShelf, type ProjectShelf } from "../lib/projectShelf";
 import { holdUpdates } from "../lib/updateHold";
-import { BUILDER_URL, GITHUB_URL } from "../links";
+import { BUILDER_URL, COUNTING_URL, GITHUB_URL } from "../links";
 import { OPENABLE_FILE_ACCEPT, PROJECT_FILE_ACCEPT, openableFile } from "../openableFiles";
 import { recentProjectFiles, requestRecentProjectFile, type RecentProjectEntry, type RecentProjectFiles } from "../recentProjects";
 import type { ThemeMode } from "../workspaceViewTypes";
@@ -245,6 +245,7 @@ function StartFooter() {
         Runs locally in your browser
         {offlineLabel ? <span role="status">{` · ${offlineLabel}`}</span> : null}
       </span>
+      <span className="start-counting">App opens are counted, not people. <a href={COUNTING_URL} target="_blank" rel="noreferrer">What is counted</a></span>
       <span>
         <a href={BUILDER_URL} target="_blank" rel="noreferrer">Built by Esau Engineering</a>
         <span aria-hidden="true"> · </span>

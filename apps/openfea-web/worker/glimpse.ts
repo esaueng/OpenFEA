@@ -55,6 +55,8 @@ export async function handleGlimpseUsage(request: Request, env: GlimpseEnv): Pro
     return reply(204);
   } catch { return reply(400); }
 }
+/** The public app, as in src/analytics.ts. Opens anywhere else are not counted, whatever the settings there. */
+const COUNTED_HOSTS = new Set(['fea.esau.app']);
 /** One app open: an empty same-origin POST. Nothing from the request is read into the count or forwarded. */
 export async function handleGlimpseWorkspaceSession(request: Request, env: GlimpseEnv): Promise<Response> {
   const reply = (status: number) => new Response(null, {status, headers:{'Cache-Control':'no-store', 'X-Content-Type-Options':'nosniff'}});
@@ -63,7 +65,7 @@ export async function handleGlimpseWorkspaceSession(request: Request, env: Glimp
   if (request.headers.get('Origin') !== url.origin || request.headers.get('Sec-Fetch-Site') !== 'same-origin') return reply(403);
   if (url.search || Number(request.headers.get('Content-Length')) > 0) return reply(400);
   const collector = glimpseBinding(env.GLIMPSE);
-  if (!collector || env.GLIMPSE_BASIC_ENABLED !== 'true' || request.headers.get('DNT') === '1' || request.headers.get('Sec-GPC') === '1') return reply(204);
+  if (!COUNTED_HOSTS.has(url.hostname) || !collector || env.GLIMPSE_BASIC_ENABLED !== 'true' || request.headers.get('DNT') === '1' || request.headers.get('Sec-GPC') === '1') return reply(204);
   try {
     if (!env.GLIMPSE_USAGE_LIMITER || !(await env.GLIMPSE_USAGE_LIMITER.limit({key:'workspace-session'})).success) return reply(429);
     // A bodyless browser POST can arrive as an empty stream in workerd.
