@@ -1,5 +1,4 @@
 import { RigidResistance } from "@openfea/core";
-import { displayComponentToSolverFrame } from "@openfea/core-adapter";
 import { bodyLabelForId } from "@openfea/materials";
 import { elasticSupportStiffness, fixedSupportComponents, SUPPORT_COMPONENTS, type Constraint, type DisplayModel, type Load, type Study, type SupportComponent } from "@openfea/schema";
 import { drivenByImposedMotion, elasticRestraintDiagnostics, missingQuantity, selectionRefsFor, solvedColumns } from "@openfea/study-core";
@@ -9,7 +8,8 @@ import { selectionFaceIds } from "./namedSelections";
 import { assemblyOf, type Assembly, type Joint } from "./partAssembly";
 import { across, cross, dot, isFlat, minus, partShape, type FaceShape, type Vec3 } from "./partShape";
 import type { StepFaceRegistry } from "./stepFaces";
-import { displayFacesForEntry, facesInGlobalAxes, fixedSupportParameters, isPartialFixedSupport, swapComponentFrame, symmetryCheckForFaces } from "./supportDescriptions";
+import { heldComponents } from "./supportConflicts";
+import { fixedSupportParameters, isPartialFixedSupport, swapComponentFrame } from "./supportDescriptions";
 import { newSupport } from "./supportEntries";
 import { supportDisplayLabels } from "./supportLabels";
 import { capitalize, joinWords } from "./textCase";
@@ -138,37 +138,42 @@ function nameOf({ kind, along }: FreeMovement): string {
 /** Motion at a support, relative to that of the body, which the solver may or may not take for none: its own limit is 1e-4, spread over the nodes of a face. */
 const LOOSE = 3e-3;
 const FIRM = 1e-5;
-/** The solver excuses up to 0.01 at the facets of a round joint. */
-const LOOSE_ROUND_JOINT = 0.03;
-/** Share of a load along a free motion, around the solver's limit: 1e-3, and up to 0.01 with round joints. */
+/** The solver excuses up to 0.01 at the facets of a curved joint that is not one cylinder. */
+const LOOSE_UNEVEN_JOINT = 0.03;
+/** Share of a load along a free motion, around the solver's limit: 1e-3, and up to 0.01 with such joints. */
 const PUSHES = 3e-3;
-const PUSHES_ROUND_JOINT = 0.03;
+const PUSHES_UNEVEN_JOINT = 0.03;
 const PUSHES_NOT = 5e-4;
 /** Motion at the load, relative to the largest, that is taken for none. */
 const STILL = 1e-4;
+/** A body that moves less than this, relative to the one that moves most, stays where it is. */
+const AT_REST = 3e-4;
+/** What is left of loads that cancel, relative to their size. */
+const ROUNDING = 1e-12;
 
 function motionOf(study: Study, displayModel: DisplayModel, assembly: Assembly): FreeMotion | null {
   const resisted = supportsOf(study, displayModel, assembly);
   if (!resisted) return null;
 
-  const free = (joints: readonly Joint[], isLoose: boolean) => freeMotions(assembly, resisted, joints, isLoose);
-  /** Null when the facets of a mesh may or may not hold what the exact faces leave free. */
+  /** All that the exact faces leave free, and what of it the facets of a mesh do too. Null when those may hold the part. */
   const freeWith = (joints: readonly Joint[]) => {
-    const motions = free(joints, true);
-    return motions.length === free(joints, false).length ? motions : null;
+    const [all, certain] = [true, false].map((isLoose) => freeMotions(assembly, resisted, joints, isLoose)) as [Float64Array[], Float64Array[]];
+    return certain.length || !all.length ? { all, certain } : null;
   };
   const lasting = assembly.joints.filter(({ mayOpen }) => !mayOpen);
   const mayOpen = lasting.length < assembly.joints.length;
   // Faces that may come apart: the part is held if it is so without them, and pushed away if it is so with them.
   const apart = freeWith(lasting);
-  const motions = mayOpen && apart?.length ? freeWith(assembly.joints) : apart;
-  if (!motions || (!motions.length && apart?.length)) return null;
+  const free = mayOpen && apart?.all.length ? freeWith(assembly.joints) : apart;
+  if (!free || (!free.all.length && apart?.all.length)) return null;
   const isRefusedAnyway = !assembly.isJoined || !study.constraints.length || elasticRestraintDiagnostics(study).length > 0;
-  if (!motions.length) return isRefusedAnyway ? null : { outcome: "held", bodies: [], isWholePart: false };
+  if (!free.all.length) return isRefusedAnyway ? null : { outcome: "held", bodies: [], isWholePart: false };
 
-  const outcome = isRefusedAnyway ? "refused" : outcomeOf(study, assembly, motions);
+  const outcome = isRefusedAnyway ? "refused" : outcomeOf(study, assembly, free.all);
   if (!outcome || (outcome === "accepted" && mayOpen)) return null;
-  const moving = movementsByBody(assembly, motions, resisted);
+  // The solver finds the certain ones, or more of them.
+  if (free.certain.length < free.all.length && !isRefusedAnyway && outcome !== "accepted" && outcomeOf(study, assembly, free.certain) !== outcome) return null;
+  const moving = movementsByBody(assembly, free.all, resisted);
   return moving && { outcome, ...moving };
 }
 
@@ -205,12 +210,10 @@ function heldBy(support: Constraint, study: Study, displayModel: DisplayModel): 
   };
   switch (support.type) {
     case "fixed":
-      return along(fixedSupportComponents(support).map((component) => displayComponentToSolverFrame(component, displayModel)));
     case "prescribed_displacement":
-      return along(SUPPORT_COMPONENTS.filter((component) => component === support.parameters.component));
     case "symmetry": {
-      const check = symmetryCheckForFaces(facesInGlobalAxes(displayFacesForEntry(study, displayModel, support), displayModel));
-      return check?.ok ? along([check.component]) : null;
+      const components = heldComponents(support, study, displayModel);
+      return components && along(components);
     }
     case "elastic_support": {
       if (missingQuantity(support)) return null;
@@ -222,7 +225,11 @@ function heldBy(support: Constraint, study: Study, displayModel: DisplayModel): 
           const direction = face.normals?.[point];
           return direction ? (normal ? [direction] : across(direction)) : [];
         },
-        firm: normal && isFlat(face) ? () => [face.normals![0]!] : () => ALL_AXES
+        firm: (point) => {
+          const direction = face.normals?.[point];
+          if (!normal || !direction) return ALL_AXES;
+          return face.round?.isSmall ? across(face.round.axis) : [direction];
+        }
       });
     }
     default:
@@ -238,12 +245,13 @@ function freeMotions({ parts }: Assembly, supports: readonly Resisted[], joints:
       for (const direction of (isLoose ? loose : firm)(index)) resistance.resist([{ part, point, factor: 1 }], direction, weight);
     });
   }
-  for (const { face, parts: [one, other], holdsSliding, isRound, mayBrake } of joints) {
+  for (const { face, parts: [one, other], holdsSliding, isUneven, isSmall } of joints) {
     face.points.forEach((point, index) => {
       const normal = face.normals?.[index];
-      const directions = holdsSliding || (!isLoose && (mayBrake || !normal)) ? ALL_AXES : normal ? [normal] : [];
+      const mayBrake = !isLoose && (!normal || isSmall);
+      const directions = holdsSliding || (mayBrake && (isUneven || !face.round)) ? ALL_AXES : mayBrake ? across(face.round!.axis) : normal ? [normal] : [];
       for (const direction of directions) {
-        resistance.resist([{ part: one, point, factor: 1 }, { part: other, point, factor: -1 }], direction, isLoose && isRound ? LOOSE_ROUND_JOINT ** -2 : weight);
+        resistance.resist([{ part: one, point, factor: 1 }, { part: other, point, factor: -1 }], direction, isLoose && isUneven ? LOOSE_UNEVEN_JOINT ** -2 : weight);
       }
     });
   }
@@ -260,15 +268,13 @@ function outcomeOf(study: Study, assembly: Assembly, motions: readonly Float64Ar
   let isAccepted: boolean | null = false;
   for (const { factors } of solvedColumns(study)) {
     const loads = study.loads.filter(({ id, type, parameters: { value } }) => factors.has(id) && (value === undefined || type === "temperature" || (Number.isFinite(value) && Number(value) > 0)));
-    // Heat strains the part with forces of its own, beside which the solver may not notice the push.
-    const isHeated = loads.some(({ type }) => type === "temperature");
     // Any size of a load that has none yet pushes the same way, whatever the others do.
     const sized = loads.filter(({ parameters }) => parameters.value !== undefined);
     for (const together of [sized, ...loads.filter((load) => !sized.includes(load)).map((load) => [load])]) {
       if (!together.length) continue;
       const pushes = together.map((load) => pushesOf(study, load, assembly.shape, assembly.plan?.payloadContactFaceByLoadId[load.id])?.map((push) => timesFactor(push, factors.get(load.id)!)));
       const isPushed = pushes.some((some) => !some) ? null : pushesAlong(pushes.flatMap((some) => some!), motions, assembly);
-      if (isPushed && !isHeated) return "refused";
+      if (isPushed) return "refused";
       if (isAccepted !== null) isAccepted = isPushed === false ? true : null;
     }
   }
@@ -281,22 +287,25 @@ function pushesAlong(pushes: readonly Push[], motions: readonly Float64Array[], 
   const sums = summed(pushes);
   let isClose = false;
   for (const motion of motions) {
+    const reach = parts.map((_part, index) => Math.hypot(...motion.subarray(index * 6, index * 6 + 6)));
     let [power, unsure, most] = [0, 0, 0];
     for (const { body, force, moment, size, points, doubt } of sums) {
       const part = indexOf(body);
       if (part === undefined) return null;
+      if (reach[part]! < AT_REST * Math.max(...reach)) continue;
       const { center, radius } = parts[part]!;
       const middle: Vec3 = [center[0]!, center[1]!, center[2]!];
       const shift = [...motion.subarray(part * 6, part * 6 + 3)] as Vec3;
       const turn = [...motion.subarray(part * 6 + 3, part * 6 + 6)].map((value) => value / radius) as Vec3;
       const moved = points.map((point) => minus(shift, cross(turn, minus(point, middle)), -1));
-      const mean = (lengthOf: (motion: Vec3) => number) => size * moved.reduce((sum, motion) => sum + lengthOf(motion), 0) / moved.length;
+      const travel = size * moved.reduce((sum, motion) => sum + Math.hypot(...motion), 0) / moved.length;
       power += dot(force, shift) + dot(minus(moment, cross(middle, force)), turn);
-      unsure += size * doubt.arm * Math.hypot(...turn) + doubt.share * mean((motion) => (doubt.along ? Math.abs(dot(motion, doubt.along)) : Math.hypot(...motion)));
-      most += mean((motion) => Math.hypot(...motion));
+      unsure += size * doubt.arm * Math.hypot(...turn) + doubt.share * travel;
+      most += travel;
     }
-    if (most >= STILL * total && Math.abs(power) - unsure > (joints.some(({ isRound }) => isRound) ? PUSHES_ROUND_JOINT : PUSHES) * most) return true;
-    // Where the loads cancel, or act on a body that does not take part, the solver compares two rounding errors.
+    if (Math.abs(power) + unsure <= ROUNDING * total) continue;
+    if (most >= STILL * total && Math.abs(power) - unsure > (joints.some(({ isUneven }) => isUneven) ? PUSHES_UNEVEN_JOINT : PUSHES) * most) return true;
+    // Loads that all but cancel: what the solver finds then depends on rounding.
     if (Math.abs(power) + unsure > PUSHES_NOT * most || most < STILL * total) isClose = true;
   }
   return isClose ? null : false;

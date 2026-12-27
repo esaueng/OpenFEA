@@ -16,8 +16,8 @@ export interface Push {
   size: number;
   /** Where it acts. */
   points: readonly Vec3[];
-  /** How far the mesh of a curved face can be off: the middle of the face, and the force of a pressure as a share of its size, in every direction or along one. */
-  doubt: { arm: number; share: number; along?: Vec3 };
+  /** How far the mesh of a curved face can be off: the middle of the face, and the force of a pressure as a share of its size. */
+  doubt: { arm: number; share: number };
 }
 
 export const timesFactor = (push: Push, factor: number): Push => ({ ...push, force: scaled(push.force, factor), moment: scaled(push.moment, factor), size: push.size * Math.abs(factor) });
@@ -53,8 +53,8 @@ export function pushesOf(study: Study, load: Load, shape: PartShape, contactFace
         ...forceAt(face, face.centroid, scaled(face.normalSum, -action.sense * pressure)),
         moment: scaled(face.normalMoment, -action.sense * pressure),
         size: pressure * face.area,
-        // Between flat ends it adds up to nothing across the axis, but the two ends need not have the same area in the mesh.
-        doubt: { arm: doubtOf(face).arm, share: isFlat(face) ? 0 : 0.02, along: face.round?.hasFlatEnds ? face.round.axis : undefined }
+        // The mesh tells the rim of a round face exactly where it is a circle.
+        doubt: { arm: doubtOf(face).arm, share: isFlat(face) || face.round?.hasFlatEnds ? 0 : 0.02 }
       }));
     }
     case "remote_force": {
@@ -111,7 +111,7 @@ function forceAt(face: FaceShape, point: Vec3, force: Vec3): Push {
 function doubtOf(face: FaceShape): Push["doubt"] {
   if (isFlat(face)) return NONE;
   const reach = Math.max(...face.points.map((corner) => Math.hypot(...minus(corner, face.centroid))));
-  return { arm: (face.round?.isSmall ? 0.02 : isClosed([face]) ? 1e-4 : 1e-3) * reach, share: 0 };
+  return { arm: (isClosed([face]) ? 1e-4 : 1e-3) * reach, share: 0 };
 }
 
 /** A force on the volume needs the one body and its middle. */

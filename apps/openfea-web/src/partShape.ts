@@ -28,7 +28,7 @@ export interface FaceShape {
     isHole: boolean;
     /** A coarse mesh may go around it in so few facets that they do not have its shape. */
     isSmall: boolean;
-    /** Both ends lie across the axis. */
+    /** The face ends in circles around the axis, and at the sides in lines along it. */
     hasFlatEnds: boolean;
   };
   /** Its area over its longest reach, in the units of the points. */
@@ -52,6 +52,8 @@ export interface PartShape {
   bodyId: (body: number) => string | undefined;
   /** Undefined for a face that the part does not have. */
   face: (id: string) => FaceShape | undefined;
+  /** Whether two faces share an edge or a corner, or a corner of one is on the other. The faces of a sample do not say where they end. */
+  meet: (one: string, other: string) => boolean;
   /** Pairs of faces where bodies lie on each other. */
   touching: () => readonly TouchingFaces[];
   toGlobal: (displayVector: Vec3) => Vec3;
@@ -82,6 +84,30 @@ function shapeOfStep(registry: StepFaceRegistry): PartShape {
   const inView = (point: Vec3) => point.map((value, axis) => value * scale + offset[axis]!) as Vec3;
   const displayFaces = new Map(registry.displayFaces.map((face) => [face.id, face]));
   let touching: TouchingFaces[] | undefined;
+  const cornersOf = remembered((id): { body: number; corners: Map<string, Vec3> } | undefined => {
+    const record = registry.faces.find(({ faceId }) => faceId === id);
+    if (!record) return undefined;
+    const { positions, indices } = registry.meshes[record.meshIndex]!;
+    const first = record.triangleRange[0] * 3;
+    return {
+      body: record.meshIndex,
+      corners: new Map(Array.from({ length: record.triangleCount * 3 }, (_value, index) => {
+        const vertex = indices[first + index]! * 3;
+        const point: Vec3 = [positions[vertex]!, positions[vertex + 1]!, positions[vertex + 2]!];
+        return [point.join(" "), point];
+      }))
+    };
+  });
+  /** Whether a corner of one face is on the other, which is of another body. */
+  const reaches = (id: string, other: string): boolean => {
+    const record = registry.faces.find(({ faceId }) => faceId === other)!;
+    const { positions, indices } = registry.meshes[record.meshIndex]!;
+    const near = NO_GAP * Math.hypot(...minus(registry.bounds.max, registry.bounds.min));
+    const at = (index: number): Vec3 => { const vertex = indices[index]! * 3; return [positions[vertex]!, positions[vertex + 1]!, positions[vertex + 2]!]; };
+    const corners = [...cornersOf(id)!.corners.values()];
+    return Array.from({ length: record.triangleCount }, (_value, index) => (record.triangleRange[0] + index) * 3)
+      .some((first) => { const triangle = [at(first), at(first + 1), at(first + 2)] as const; return corners.some((corner) => distanceToTriangle(corner, triangle) <= near); });
+  };
   return {
     bodies: new Map(registry.meshes.flatMap((mesh, index) => {
       const body = mesh.positions.length < 9 ? null : stepBodyShapeForMesh(registry, index);
@@ -101,6 +127,13 @@ function shapeOfStep(registry: StepFaceRegistry): PartShape {
       return shapeOfFace(face, record.meshIndex, triangles, scale ** -2, scale * Math.hypot(...minus(registry.bounds.max, registry.bounds.min)));
     }),
     bodyId: (body) => `step-object-${body + 1}`,
+    meet: (one, other) => {
+      const [first, second] = [cornersOf(one), cornersOf(other)];
+      if (!first || !second) return false;
+      // The triangles of neighbours end in the same points along their common edge.
+      if ([...first.corners.keys()].some((corner) => second.corners.has(corner))) return true;
+      return first.body !== second.body && (reaches(one, other) || reaches(other, one));
+    },
     touching: () => (touching ??= findTouchingFaces(registry)),
     toGlobal: (vector) => vector,
     toDisplay: (vector) => vector
@@ -135,6 +168,7 @@ function shapeOfSample(displayModel: DisplayModel): PartShape | null {
       return face && triangles.length ? shapeOfFace(face, 0, triangles, mmPerUnit ** 2, Math.hypot(...minus(max, min))) : undefined;
     }),
     bodyId: () => undefined,
+    meet: (one, other) => one === other && faces.has(one),
     touching: () => [],
     toGlobal,
     toDisplay: ([x, y, z]) => [x, z, -y]
@@ -162,6 +196,22 @@ function trianglesOfSampleFace({ area, center, normal, surfaceType, surfaceAxis,
   const half = Math.sqrt(area) / mmPerUnit / 2;
   const corner = (u: number, v: number) => at([first, u * half], [second, v * half]);
   return [[corner(-1, -1), corner(1, -1), corner(1, 1)], [corner(-1, -1), corner(1, 1), corner(-1, 1)]];
+}
+
+/** Faces of two bodies closer than this share of the part touch. */
+const NO_GAP = 1e-7;
+
+function distanceToTriangle(point: Vec3, [a, b, c]: readonly [Vec3, Vec3, Vec3]): number {
+  const normal = cross(minus(b, a), minus(c, a));
+  const size = Math.sqrt(dot(normal, normal));
+  if (!(size > 0)) return Infinity;
+  const isInside = ([[a, b], [b, c], [c, a]] as const).every(([start, end]) => dot(cross(minus(end, start), minus(point, start)), normal) >= 0);
+  if (isInside) return Math.abs(dot(minus(point, a), normal)) / size;
+  return Math.min(...([[a, b], [b, c], [c, a]] as const).map(([start, end]) => {
+    const [side, arm] = [minus(end, start), minus(point, start)];
+    const share = Math.min(1, Math.max(0, dot(arm, side) / (dot(side, side) || 1)));
+    return Math.hypot(...minus(arm, side, share));
+  }));
 }
 
 /** Directions in which the corners of a face are looked for. */
@@ -199,12 +249,10 @@ function shapeOfFace(face: DisplayFace, body: number, triangles: readonly Triang
   const points = farthest.map(({ point }) => point).filter((point, index, all) => all.findIndex((other) => Math.hypot(...minus(point, other)) < 1e-9) === index);
   const axis = face.surfaceType === "planar" ? undefined : face.surfaceAxis;
   const center = axis && pointOnAxis(face, axis);
-  const along = axis ? triangles.flat().map((point) => dot(point, axis)) : [];
-  const [start, end] = [along.reduce((least, value) => Math.min(least, value), Infinity), along.reduce((most, value) => Math.max(most, value), -Infinity)];
   const round = axis && center
     ? {
       axis, center, radius: face.surfaceRadius!, isHole: Boolean(face.interiorSurface), isSmall: face.surfaceRadius! < ROUND_ENOUGH * diagonal,
-      hasFlatEnds: along.every((value) => Math.min(value - start, end - value) < 1e-6 * (end - start))
+      hasFlatEnds: hasFlatEnds(triangles, axis)
     }
     : undefined;
   return {
@@ -220,6 +268,29 @@ function shapeOfFace(face: DisplayFace, body: number, triangles: readonly Triang
     normalMoment,
     facets
   };
+}
+
+/** Whether each edge on the rim of a round face lies at its ends or runs along the axis. Corners inside the face say nothing about that. */
+function hasFlatEnds(triangles: readonly Triangle[], axis: Vec3): boolean {
+  let [start, end] = [Infinity, -Infinity];
+  for (const triangle of triangles) for (const point of triangle) {
+    const at = dot(point, axis);
+    if (at < start) start = at;
+    if (at > end) end = at;
+  }
+  const near = 1e-6 * (end - start);
+  const isAtEnd = (point: Vec3) => { const at = dot(point, axis); return Math.min(at - start, end - at) < near; };
+  // The edges that are neither. One inside the face belongs to two triangles.
+  const open = new Set<string>();
+  for (const triangle of triangles) for (const [from, to] of [[0, 1], [1, 2], [2, 0]] as const) {
+    const [one, other] = [triangle[from], triangle[to]];
+    if (isAtEnd(one) && isAtEnd(other)) continue;
+    const edge = minus(other, one);
+    if (Math.hypot(...minus(edge, axis, dot(edge, axis))) < near) continue;
+    const key = [one, other].map(String).sort().join(";");
+    if (!open.delete(key)) open.add(key);
+  }
+  return open.size === 0;
 }
 
 function remembered<T>(make: (id: string) => T): (id: string) => T {

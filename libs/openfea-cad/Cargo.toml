@@ -1,0 +1,33 @@
+[package]
+name = "openfea-cad"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "Reads STEP files with Remus and returns display triangles per B-rep face, for WebAssembly."
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+# Remus (Apache-2.0) is not on crates.io. One commit for all of it, and the
+# lockfile pins what it needs in turn. `pnpm --filter @openfea/cad build:wasm`
+# after a change here.
+[dependencies]
+remus-io = { git = "https://github.com/esaueng/remus", rev = "0fe94c39f907afdccdfa64fd9d9eba037901f723" }
+remus-math = { git = "https://github.com/esaueng/remus", rev = "0fe94c39f907afdccdfa64fd9d9eba037901f723" }
+remus-operations = { git = "https://github.com/esaueng/remus", rev = "0fe94c39f907afdccdfa64fd9d9eba037901f723" }
+remus-topology = { git = "https://github.com/esaueng/remus", rev = "0fe94c39f907afdccdfa64fd9d9eba037901f723" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# Only for the encryption of 3MF files, which this crate does not read.
+[patch.crates-io]
+getrandom = { path = "stubs/getrandom" }
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+debug = false
+strip = true

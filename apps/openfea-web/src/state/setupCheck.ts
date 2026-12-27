@@ -21,8 +21,8 @@ export function watchSetup({ store }: WorkspaceRuntime, load = loadRule, readReg
     return { study, displayModel: state.document.displayModel, wasRefused: failure !== null && failure.studyId === study?.id && failure.isFreeToMove === true };
   };
   const keep = (isChecking: boolean, findings: SetupFindings | null = null) => store.update((state) => patchSlice(state, "setup", { isChecking, findings }));
-  const remember = (study: Study, displayModel: DisplayModel, { movement }: SetupFindings) => store.update((state) => patchSlice(state, "setup", {
-    known: [...state.setup.known.filter((other) => other.study.id !== study.id && state.document.project?.studies.includes(other.study)), { study, displayModel, movement }]
+  const remember = (study: Study, displayModel: DisplayModel, { movement, conflict }: SetupFindings) => store.update((state) => patchSlice(state, "setup", {
+    known: [...state.setup.known.filter((other) => other.study.id !== study.id && state.document.project?.studies.includes(other.study)), { study, displayModel, movement, conflict }]
   }));
 
   return watch(store, inputs, ({ study, displayModel, wasRefused }) => {

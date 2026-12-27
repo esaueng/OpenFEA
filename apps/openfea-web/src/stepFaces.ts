@@ -31,7 +31,8 @@ import {
   readStepFileForDisplay,
   stepDisplayCacheKey
 } from "./stepDisplayTessellation";
-import { readStepFileInDisplayWorker } from "./workers/stepDisplayWorkerClient";
+import type { CadSurface } from "@openfea/cad";
+import { readStepFile } from "./stepReader";
 import { formatStepFaceAreaMm2 } from "./stepFaceLabels";
 import { loadModule } from "./lib/loadModule";
 
@@ -67,7 +68,8 @@ export type StepFaceRecord = {
 export type StepFaceRegistryMesh = {
   positions: Float32Array;
   indices: Uint32Array;
-  faceRanges: Array<{ first: number; last: number }>;
+  /** Triangles of each face, and the exact surface it lies on where the reader gives it. */
+  faceRanges: Array<{ first: number; last: number; surface?: CadSurface }>;
 };
 
 export type StepFaceRegistry = {
@@ -138,7 +140,7 @@ export function buildStepFaceRegistry(meshes: OcctMesh[]): StepFaceRegistry {
   const registryMeshes: StepFaceRegistryMesh[] = meshes.map((mesh) => ({
     positions: Float32Array.from(mesh.attributes?.position?.array ?? []),
     indices: Uint32Array.from(mesh.index?.array ?? []),
-    faceRanges: (mesh.brep_faces ?? []).map((face) => ({ first: face.first, last: face.last }))
+    faceRanges: (mesh.brep_faces ?? []).map(({ first, last, surface }) => ({ first, last, ...(surface ? { surface } : {}) }))
   }));
 
   const min: [number, number, number] = [Infinity, Infinity, Infinity];
@@ -515,7 +517,7 @@ async function importStepRegistry(contentBase64: string): Promise<StepFaceRegist
   // point at triangles that do not exist in the rendered mesh.
   const result = typeof Worker === "undefined"
     ? readStepFileForDisplay(await (await loadModule(() => import("./stepPreview"))).getOcctImporter(), bytes)
-    : await readStepFileInDisplayWorker(bytes);
+    : await readStepFile(contentBase64, bytes);
   if (!result.success) {
     throw new Error(`STEP face registry import failed${result.errorCode ? ` (${result.errorCode})` : ""}.`);
   }
@@ -545,7 +547,7 @@ function registryCacheKey(contentBase64: string): string {
 function faceRecordForRange(
   mesh: StepFaceRegistryMesh,
   meshIndex: number,
-  range: { first: number; last: number },
+  range: StepFaceRegistryMesh["faceRanges"][number],
   globalIndex: number
 ): StepFaceRecord {
   let area = 0;
@@ -590,7 +592,11 @@ function faceRecordForRange(
   const avgNormal: [number, number, number] = area > GEOMETRY_EPSILON
     ? [normalSum[0] / area, normalSum[1] / area, normalSum[2] / area]
     : [0, 0, 0];
-  const surface = classifyStepSurface(mesh, range, centroid, triangleNormals, triangleCenters, triangleAreas);
+  const surface = range.surface?.kind === "plane"
+    ? { surfaceType: "planar" as const }
+    : range.surface?.kind === "cylinder"
+      ? classifyCylinder(mesh, range, range.surface, centroid, triangleNormals, triangleCenters, triangleAreas)
+      : classifyStepSurface(mesh, range, centroid, triangleNormals, triangleCenters, triangleAreas);
   return {
     faceId: `${STEP_FACE_ID_PREFIX}${globalIndex}`,
     meshIndex,
@@ -604,6 +610,41 @@ function faceRecordForRange(
     ...(surface.partialCylinder ? { partialCylinder: surface.partialCylinder } : {}),
     fingerprint: stepFaceFingerprint(area, centroid, avgNormal)
   };
+}
+
+/**
+ * A face the reader says lies on a cylinder. The triangles only show which
+ * part of the cylinder the face is, and which side of it is solid.
+ */
+function classifyCylinder(
+  mesh: StepFaceRegistryMesh,
+  range: { first: number; last: number },
+  exact: Extract<CadSurface, { kind: "cylinder" }>,
+  centroid: [number, number, number],
+  triangleNormals: [number, number, number][],
+  triangleCenters: [number, number, number][],
+  triangleAreas: number[]
+): Pick<StepFaceRecord, "surfaceType" | "cylinder" | "partialCylinder"> {
+  const axis = canonicalDirection(exact.axis);
+  const fromAxis = (point: [number, number, number]) => {
+    const relative = subtract3(point, exact.origin);
+    return subtract3(relative, scale3(axis, dot3(relative, axis)));
+  };
+  let axialMinimum = Infinity;
+  let axialMaximum = -Infinity;
+  for (let triangle = range.first; triangle <= range.last; triangle += 1) {
+    for (let corner = 0; corner < 3; corner += 1) {
+      const axial = dot3(subtract3(trianglePoint(mesh, triangle, corner), exact.origin), axis);
+      axialMinimum = Math.min(axialMinimum, axial);
+      axialMaximum = Math.max(axialMaximum, axial);
+    }
+  }
+  const outward = triangleNormals.reduce((total, normal, index) => total + dot3(normal, fromAxis(triangleCenters[index]!)) * triangleAreas[index]!, 0);
+  const cylinder = { axis, radius: exact.radius, length: axialMaximum - axialMinimum, interior: outward < 0 };
+  // The centroid is on the axis only when the face goes all the way round.
+  return Math.hypot(...fromAxis(centroid)) <= CYLINDER_RADIUS_RELATIVE_TOLERANCE * exact.radius
+    ? { surfaceType: "cylindrical", cylinder }
+    : { surfaceType: "curved", partialCylinder: cylinder };
 }
 
 function classifyStepSurface(

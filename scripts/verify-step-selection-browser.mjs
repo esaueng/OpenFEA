@@ -14,6 +14,9 @@
 // and a face that is not in sight give the same face ID and fingerprint as a
 // plain click on that face, at both LODs.
 //
+// All of it runs twice: with OpenCASCADE, which reads STEP files by default, and
+// with Remus on trial. The faces have to be the same.
+//
 // Usage (Node >= 22, Chrome installed):
 //   pnpm verify:step-selection-browser
 //
@@ -139,47 +142,14 @@ async function evaluate(cdp, expression) {
   return response.result?.result?.value;
 }
 
-async function run() {
-  spawnChild(
-    "pnpm",
-    // Vite's lock also counts a server that was just killed. The port is this script's own, so it may run beside others.
-    ["--filter", "@openfea/web", "exec", "vite", "--host", "127.0.0.1", "--port", String(PORT), "--strictPort", "--bypass-lock"],
-    { cwd: repoRoot }
-  );
-  await waitFor("Vite server", async () => (await fetch(`http://127.0.0.1:${PORT}/`)).ok);
-
-  spawnChild(chromeBinary(), [
-    "--headless=new",
-    "--disable-gpu",
-    "--disable-dev-shm-usage",
-    "--no-first-run",
-    "--no-default-browser-check",
-    `--user-data-dir=${profileDir}`,
-    `--remote-debugging-port=${CDP_PORT}`,
-    "about:blank"
-  ]);
-  const cdp = await connectCdp();
-  const consoleErrors = [];
-  const pageErrors = [];
-  await cdp.send("Runtime.enable");
-  await cdp.send("Page.enable");
-  cdp.on("Runtime.consoleAPICalled", (params) => {
-    if (params.type !== "error") return;
-    consoleErrors.push(params.args.map((argument) => argument.value ?? argument.description ?? "").join(" "));
-  });
-  cdp.on("Runtime.exceptionThrown", (params) => {
-    pageErrors.push(params.exceptionDetails?.exception?.description ?? params.exceptionDetails?.text ?? "Unknown page error");
-  });
-
-  await cdp.send("Page.navigate", {
-    url: `http://127.0.0.1:${PORT}/?stepSelectionProof=1`
-  });
+/** The faces the proof picked, once all of it holds. */
+async function provenIdentities(cdp, reader, consoleErrors, pageErrors) {
   const result = await waitFor(
     "STEP selection proof",
     async () => {
       const value = await evaluate(
         cdp,
-        "window.__openfeaStepSelectionProof?.lastResult ? JSON.stringify(window.__openfeaStepSelectionProof.lastResult) : null"
+        `location.search.endsWith("${reader}") && window.__openfeaStepSelectionProof?.lastResult ? JSON.stringify(window.__openfeaStepSelectionProof.lastResult) : null`
       );
       return value ? JSON.parse(value) : null;
     },
@@ -195,11 +165,12 @@ async function run() {
     })`
   ).then(JSON.parse);
 
-  console.log("STEP SELECTION BROWSER RESULT:");
+  console.log(`STEP SELECTION BROWSER RESULT WITH ${reader}:`);
   console.log(JSON.stringify({ result, page, consoleErrors, pageErrors }, null, 2));
 
   const gates = [];
   if (!result.ok) gates.push(...result.failures);
+  if (result.reader !== reader) gates.push(`the page read with ${result.reader}, expected ${reader}`);
   if (result.scales?.length !== 3) gates.push(`expected 3 model scales, received ${result.scales?.length ?? 0}`);
   for (const scale of result.scales ?? []) {
     for (const lod of ["detailed", "balanced"]) {
@@ -240,14 +211,58 @@ async function run() {
   if (page.frameworkOverlay) gates.push("Vite framework error overlay was visible");
   if (consoleErrors.length) gates.push(`browser console errors: ${consoleErrors.join(" | ")}`);
   if (pageErrors.length) gates.push(`uncaught page errors: ${pageErrors.join(" | ")}`);
-  if (gates.length) throw new Error(gates.join(" | "));
+  if (gates.length) throw new Error(`${reader}: ${gates.join(" | ")}`);
+  return result.scales.map(({ diameterMm, detailed: { wall, top, bottom } }) => ({ diameterMm, wall, top, bottom }));
+}
+
+async function run() {
+  spawnChild(
+    "pnpm",
+    // Vite's lock also counts a server that was just killed. The port is this script's own, so it may run beside others.
+    ["--filter", "@openfea/web", "exec", "vite", "--host", "127.0.0.1", "--port", String(PORT), "--strictPort", "--bypass-lock"],
+    { cwd: repoRoot }
+  );
+  await waitFor("Vite server", async () => (await fetch(`http://127.0.0.1:${PORT}/`)).ok);
+
+  spawnChild(chromeBinary(), [
+    "--headless=new",
+    "--disable-gpu",
+    "--disable-dev-shm-usage",
+    "--no-first-run",
+    "--no-default-browser-check",
+    `--user-data-dir=${profileDir}`,
+    `--remote-debugging-port=${CDP_PORT}`,
+    "about:blank"
+  ]);
+  const cdp = await connectCdp();
+  const consoleErrors = [];
+  const pageErrors = [];
+  await cdp.send("Runtime.enable");
+  await cdp.send("Page.enable");
+  cdp.on("Runtime.consoleAPICalled", (params) => {
+    if (params.type !== "error") return;
+    consoleErrors.push(params.args.map((argument) => argument.value ?? argument.description ?? "").join(" "));
+  });
+  cdp.on("Runtime.exceptionThrown", (params) => {
+    pageErrors.push(params.exceptionDetails?.exception?.description ?? params.exceptionDetails?.text ?? "Unknown page error");
+  });
+
+  const identities = [];
+  for (const reader of ["opencascade", "remus"]) {
+    const { identifier } = (await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: `localStorage.setItem("opencae.step.reader", "${reader}")` })).result;
+    await cdp.send("Page.navigate", { url: `http://127.0.0.1:${PORT}/?stepSelectionProof=${reader}` });
+    identities.push(await provenIdentities(cdp, reader, consoleErrors, pageErrors));
+    await cdp.send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+  }
+  const [openCascade, remus] = identities.map((faces) => JSON.stringify(faces));
+  if (openCascade !== remus) throw new Error(`Remus gave other faces: ${remus}, expected ${openCascade}`);
   await cdp.send("Browser.close");
   await sleep(1000);
 }
 
 try {
   await run();
-  console.log("STEPSELECTION OK: wall support and top-face load remained mapped across 1, 25, and 500 mm detailed/playback meshes; Ctrl/Cmd multi-pick of wall + top kept both B-rep identities and fingerprints at both LODs; picks on a bent result, behind another face and out of sight gave the same faces as plain clicks; clicks beside the rim of a cylinder and of a hole took the face seen there.");
+  console.log("STEPSELECTION OK: wall support and top-face load remained mapped across 1, 25, and 500 mm detailed/playback meshes; Ctrl/Cmd multi-pick of wall + top kept both B-rep identities and fingerprints at both LODs; picks on a bent result, behind another face and out of sight gave the same faces as plain clicks; clicks beside the rim of a cylinder and of a hole took the face seen there; Remus gave the same faces as OpenCASCADE.");
   process.exit(0);
 } catch (error) {
   console.error(`STEPSELECTION FAIL: ${error instanceof Error ? error.message : String(error)}`);

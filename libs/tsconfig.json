@@ -7,6 +7,7 @@
     "types": ["vitest/node"]
   },
   "include": [
+    "openfea-cad/src",
     "openfea-core-adapter/src",
     "openfea-materials/src",
     "openfea-mesh-intake/src",

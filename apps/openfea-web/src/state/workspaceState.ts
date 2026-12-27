@@ -136,8 +136,8 @@ export interface StudyFailure {
 export interface SetupState {
   isChecking: boolean;
   findings: SetupFindings | null;
-  /** How the part can move in each study that was open, for as long as neither changes. */
-  known: ReadonlyArray<{ study: Study; displayModel: DisplayModel; movement: MovementNote | null }>;
+  /** What the faces say about each study that was open, for as long as neither changes. */
+  known: ReadonlyArray<{ study: Study; displayModel: DisplayModel } & Pick<SetupFindings, "movement" | "conflict">>;
 }
 
 export interface RunState {

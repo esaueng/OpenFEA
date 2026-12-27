@@ -14,7 +14,9 @@ import { directUnlessIterative, LinearSystem, nodesOfFreeDofs, type LinearSolveR
 import { boundedStructuralMaxDofs, structuralDofCount, structuralDofLimitError } from "./limits";
 import { computeLinearElasticDMatrix } from "./material";
 import { assembleMeshConnectionStiffness, separableContacts, type ConnectionAssemblyDiagnostics } from "./connections";
-import { drivesFreeMotion, findFreeMotions, FREE_MOTION_ERROR, FREE_MOTION_WARNING, removeFreeMotions, type FreeMotion, type Joint } from "./free-motion";
+import { CadFaces } from "./cad-faces";
+import { drivesFreeMotion } from "./load-push";
+import { findFreeMotions, FREE_MOTION_ERROR, FREE_MOTION_WARNING, removeFreeMotions, type FreeMotion, type Joint } from "./free-motion";
 import { assembleElasticSupportStiffness, elasticSupportForce, type ElasticSupportDiagnostics } from "./elastic-support";
 import { estimateStressError, recoverElementResults } from "./recovery";
 import { staticCoreResultFromSolve } from "./results";
@@ -57,6 +59,7 @@ export type PreparedStaticLinearTetSystem = {
   /** Prescribed values, including the zeros that hold the free motions. */
   constraints: Map<number, number>;
   freeMotions: FreeMotion[];
+  cadFaces: CadFaces;
   free: Int32Array;
   dofs: number;
   connections?: ConnectionAssemblyDiagnostics;
@@ -219,7 +222,8 @@ export function prepareStaticLinearTetSystem(
   const assembled = assembleSparseStiffness(model, options.hooks, boundaryConditionNames, options.kernel, solvedApart);
   if (!assembled.ok) return preparedFailure(assembled.error.code, assembled.error.message, { dofs });
   const joints = [assembled.joint, solvedApart ? contacts.solvedApart : undefined].filter((joint) => joint !== undefined);
-  const freeMotions = findFreeMotions(model, constraints.values, boundaryConditionNames, joints);
+  const cadFaces = new CadFaces(model);
+  const freeMotions = findFreeMotions(model, constraints.values, boundaryConditionNames, joints, cadFaces);
   for (const { heldDof } of freeMotions) constraints.values.set(heldDof, 0);
   const free = enumerateFreeDofs(dofs, constraints.values);
   const reduced = reduceCsrSystem(assembled.stiffness, new Float64Array(dofs), free, constraints.values);
@@ -232,6 +236,7 @@ export function prepareStaticLinearTetSystem(
       reducedStiffness: reduced.matrix,
       constraints: constraints.values,
       freeMotions,
+      cadFaces,
       free,
       dofs,
       ...(assembled.connections ? { connections: assembled.connections } : {})
@@ -254,7 +259,7 @@ export function solvePreparedStaticLoadCase(
       freeDofs: prepared.free.length
     });
   }
-  if (drivesFreeMotion(prepared.freeMotions, loadAssembly.forces)) {
+  if (pushesFreePart(prepared, loads)) {
     return failure(FREE_MOTION_ERROR.code, FREE_MOTION_ERROR.message, {
       dofs: prepared.dofs,
       constrainedDofs: prepared.constraints.size,
@@ -263,6 +268,7 @@ export function solvePreparedStaticLoadCase(
       converged: false
     });
   }
+  removeFreeMotions(prepared.freeMotions, loadAssembly.forces);
   const reducedRhs = reduceCsrRhs(prepared.stiffness, loadAssembly.forces, prepared.free, prepared.constraints);
   if (!prepared.linearSystem) {
     const created = LinearSystem.create(prepared.reducedStiffness, nodesOfFreeDofs(prepared.free), staticLinearSystemOptions(options));
@@ -312,6 +318,11 @@ export function solvePreparedStaticLoadCase(
     prepared
   );
   return finished.ok ? { ...finished, reducedSolution: solve.solution } : finished;
+}
+
+/** Whether the loads push something along a motion that nothing resists. */
+export function pushesFreePart({ model, cadFaces, freeMotions }: PreparedStaticLinearTetSystem, loads: readonly LoadTerm[]): boolean {
+  return drivesFreeMotion(model, cadFaces, freeMotions, loads.map((term) => ({ name: nameOfTerm(term), factor: typeof term === "string" ? 1 : term.factor })));
 }
 
 export function freeMotionWarning({ freeMotions }: PreparedStaticLinearTetSystem): Pick<CpuSolverDiagnostics, "unconstrainedMotionWarning"> {

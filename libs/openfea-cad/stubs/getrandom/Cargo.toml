@@ -1,0 +1,15 @@
+[package]
+name = "getrandom"
+version = "0.4.3"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "No random numbers. See src/lib.rs."
+
+[lib]
+path = "src/lib.rs"
+
+[features]
+std = []
+wasm_js = []
+sys_rng = []

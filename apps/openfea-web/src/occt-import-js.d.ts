@@ -15,6 +15,8 @@ declare module "occt-import-js" {
     first: number;
     last: number;
     color: [number, number, number] | null;
+    /** What the face lies on, where it is known. Only Remus gives it ("@openfea/cad"). */
+    surface?: { kind: "plane" } | { kind: "cylinder"; origin: [number, number, number]; axis: [number, number, number]; radius: number };
   }
 
   export interface OcctMesh {

@@ -24,6 +24,8 @@ export function describeRunFailure(study: Pick<Study, "contacts">, message: stri
     case "contact-surfaces-apart":
     case "missing-contact-surface":
       return { step: "connections", message };
+    case "conflicting-prescribed-displacement":
+      return { step: "supports", message: `${message} Give them the same distance, or put them on faces that do not touch.` };
     case "not-converged":
       return { step: slides ? "connections" : "supports", message };
     case "no-buckling-shape":

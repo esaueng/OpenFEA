@@ -1279,7 +1279,7 @@ describe("RightPanel payload mass controls", () => {
       { id: "support", missing: "support" as const, task: "Hold the part", question: "", detail: "Where it is bolted.", step: "supports" as const },
       { id: "check:l", task: "Check L1", question: "", detail: "L1 needs a size above zero.", step: "loads" as const, entry: { kind: "load" as const, id: "l" } }
     ];
-    const html = renderPanel("results", { resultSummary: null, gaps, study: { ...study, loads: [{ id: "l", type: "force", selectionRef: "selection-top", parameters: {}, status: "complete" }] }, setup: { isChecking: false, findings: { isHeld: false, movement: null, totalForce: 1500 } } });
+    const html = renderPanel("results", { resultSummary: null, gaps, study: { ...study, loads: [{ id: "l", type: "force", selectionRef: "selection-top", parameters: {}, status: "complete" }] }, setup: { isChecking: false, findings: { isHeld: false, conflict: null, movement: null, totalForce: 1500 } } });
     expect(html).toMatch(/<button[^>]*>.*?Hold the part<.*?<button[^>]*>.*?Check L1<small>L1 needs a size above zero\.<\/small>/);
     expect(html.slice(html.indexOf("What the run uses</h3>"))).toContain("1,500 N");
   });
@@ -1291,7 +1291,7 @@ describe("RightPanel payload mass controls", () => {
       const html = renderPanel("results", { resultSummary: null, study: { ...study, constraints: [support], loads: [load("a"), load("b")], ...patch } as Study, setup: { isChecking, findings } });
       return [...html.slice(html.indexOf("What the run uses</h3>")).matchAll(/lucide-(check|circle|circle-dashed)[ "][^]*?<span>(.*?)<\/span><strong>(.*?)<\/strong>/g)].map(([, icon, label, value]) => `${icon}: ${label}: ${value}`).slice(0, 2);
     };
-    const found = (patch: Partial<SetupFindings>): SetupFindings => ({ isHeld: true, movement: null, totalForce: 200, ...patch });
+    const found = (patch: Partial<SetupFindings>): SetupFindings => ({ isHeld: true, conflict: null, movement: null, totalForce: 200, ...patch });
     const loadCase = (id: string, enabled = true) => ({ id, name: id, loadIds: [id], enabled });
     expect(rows({}, found({}))).toEqual(["check: Loads added up: 200 N", "check: Held against all movement: Yes"]);
     expect(rows({}, found({ totalForce: 0 }))[0]).toBe("check: Loads added up: 0 N, they cancel out");
@@ -1305,7 +1305,7 @@ describe("RightPanel payload mass controls", () => {
 
   test("a row that changes the study says so instead of pointing somewhere", () => {
     const gaps = [{ id: "hold", missing: "hold" as const, task: "The part can slide along X", question: "", detail: "", step: "supports" as const }];
-    const row = (hold: MovementNote["hold"]) => renderPanel("results", { resultSummary: null, gaps, setup: { isChecking: false, findings: { isHeld: false, totalForce: null, movement: { isRefused: true, title: "", detail: "", short: "X free", step: "supports", bodies: [], hold } } } }).match(/The part can slide along X.*?<\/button>/)![0];
+    const row = (hold: MovementNote["hold"]) => renderPanel("results", { resultSummary: null, gaps, setup: { isChecking: false, findings: { isHeld: false, conflict: null, totalForce: null, movement: { isRefused: true, title: "", detail: "", short: "X free", step: "supports", bodies: [], hold } } } }).match(/The part can slide along X.*?<\/button>/)![0];
     expect(row({ constraints: [], does: "FS 1 also holds X" })).toContain("<strong>Hold it there too</strong>");
     expect(row(null)).toContain("lucide-chevron-right");
   });

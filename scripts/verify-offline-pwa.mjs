@@ -290,6 +290,7 @@ export default { ...config, plugins: [...config.plugins, {
   for (const url of mustBeCached) if (!cached.has(url)) throw new Error(`SW active but ${url} not in CacheStorage.`);
   if (!cachedGz.length) throw new Error("SW active but no gmsh-core-*.wasm.gz in CacheStorage.");
   if (!cachedOcct.length) throw new Error("SW active but no occt-import-js-*.wasm in CacheStorage.");
+  if (!cacheReport.cached.some((url) => /openfea-cad-.*\.wasm\.gz$/.test(url))) throw new Error("SW active but no openfea-cad-*.wasm.gz in CacheStorage.");
   console.log(`[online] SW active; ${cacheReport.cached.length} cached URLs incl. ${cachedGz[0]} and ${cachedOcct[0]}`);
 
   const footerText = await waitFor(

@@ -15,7 +15,7 @@ import type {
   SurfaceTractionLoadJson,
   SurfaceSetJson
 } from "./model-json";
-import { bearingPressure, type BearingCylinder, type BearingLoadProblem, type BearingPressure } from "./bearing-load";
+import { bearingPressure, fitCylinder, type BearingCylinder, type BearingLoadProblem, type BearingPressure } from "./bearing-load";
 import { integrateFacet, type FacetIntegration } from "./facet-integration";
 import {
   connectedComponents,
@@ -655,15 +655,27 @@ function bearingPressureOnFacets(model: LoadAssemblyModel, facets: SelectedFacet
   })), force);
 }
 
+/** The cylinder that some facets of a model make up, found from their corner nodes. Undefined when they are not on one. */
+export function cylinderOnModel(model: LoadAssemblyModel, facetIds: readonly number[]): BearingCylinder | undefined {
+  const elementNodesAt = elementNodesLookup(model);
+  return fitCylinder(model.nodes.coordinates, facetsOfModel(model, facetIds).map((selected) => ({
+    nodes: selected.facet.nodes,
+    outwardSign: outwardWindingSign(model, selected, elementNodesAt(selected.facet.element))
+  })));
+}
+
 /** The pressure of a bearing load on some facets of a model, or why they cannot carry it, before the load is part of the model. */
 export function bearingPressureOnModel(model: LoadAssemblyModel, facetIds: readonly number[], force: [number, number, number]): BearingPressureResult {
+  return bearingPressureOnFacets(model, facetsOfModel(model, facetIds), force);
+}
+
+function facetsOfModel(model: LoadAssemblyModel, facetIds: readonly number[]): SelectedFacet[] {
   const ids = new Set(facetIds);
   const surfaceFacets = (model.surfaceFacets ?? extractBoundarySurfaceFacets(model as OpenFEAModelJson)) as LoadSurfaceFacet[];
-  const facets = surfaceFacets
+  return surfaceFacets
     .filter((facet) => ids.has(facet.id))
     .map((facet) => ({ facet, integral: facetIntegral(model, facet) }))
     .filter(({ integral }) => integral.area > 0);
-  return bearingPressureOnFacets(model, facets, force);
 }
 
 function assembleEquivalentBoltPreload(
@@ -929,11 +941,12 @@ function facetIntegral(model: LoadAssemblyModel, facet: LoadSurfaceFacet): Facet
  * +1 when the facet's node winding points out of the material, −1 when it
  * points in. Mesh generators orient surface triangles by the CAD face, which
  * can face into the solid, so the owning element decides; the stored normal
- * counts only for a facet that is not on its element.
+ * counts only for a facet that is not on its element. The corners tell the
+ * winding: the mean normal of a strongly curved facet can point the other way.
  */
 function outwardWindingSign(
   model: LoadAssemblyModel,
-  { facet, integral }: SelectedFacet,
+  { facet }: SelectedFacet,
   elementNodes: ArrayLike<number> | undefined
 ): 1 | -1 {
   const elementCorners = Array.from(elementNodes ?? []).slice(0, 4);
@@ -943,8 +956,10 @@ function outwardWindingSign(
   const onElement = facetCorners.every((node) => elementCorners.includes(node));
   const outward = elementCentroid && facetCentroid && onElement
     ? subtractVector(facetCentroid, elementCentroid)
-    : facet.normal ?? integral.areaVector;
-  return dotVector(outward, integral.areaVector) < 0 ? -1 : 1;
+    : facet.normal;
+  if (!outward) return 1;
+  const [a, b, c] = facetCorners.map((node) => [0, 1, 2].map((component) => coordinateAt(model.nodes.coordinates, node, component)) as [number, number, number]);
+  return dotVector(outward, crossVector(subtractVector(b, a), subtractVector(c, a))) < 0 ? -1 : 1;
 }
 
 /** Connectivity of an element by its index through all blocks. */

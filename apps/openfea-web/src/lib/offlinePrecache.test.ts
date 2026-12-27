@@ -29,6 +29,7 @@ const DEFAULT_DIST = [
   "assets/gmsh-core-pthread.mjs",
   "assets/solveWorker-CYDTlGYD.js",
   "assets/occt-import-js-BhHfLpto.wasm",
+  "assets/openfea-cad-B2x9Yk3q.wasm.gz",
   "assets/gmsh-core-HGUso1mk.wasm.gz",
   "assets/gmsh-wasm.json",
   "assets/static-analysis-CM2D4-im.png",
@@ -36,7 +37,7 @@ const DEFAULT_DIST = [
 ];
 
 describe("requiredOfflineUrls", () => {
-  test("requires app shell, every JS/CSS chunk, and both wasm payloads", () => {
+  test("requires app shell, every JS/CSS chunk, and all wasm payloads", () => {
     const required = requiredOfflineUrls(DEFAULT_DIST);
     expect(required).toContain("index.html");
     expect(required).toContain("assets/index-BE098Mki.js");
@@ -46,6 +47,7 @@ describe("requiredOfflineUrls", () => {
     expect(required).toContain("assets/solveWorker-CYDTlGYD.js");
     // Wasm assets: the honesty requirement — no "offline ready" without them.
     expect(required).toContain("assets/occt-import-js-BhHfLpto.wasm");
+    expect(required).toContain("assets/openfea-cad-B2x9Yk3q.wasm.gz");
     expect(required).toContain("assets/gmsh-core-HGUso1mk.wasm.gz");
     expect(required).toContain(GMSH_WASM_MANIFEST_URL);
     // Start-screen imagery renders offline too.

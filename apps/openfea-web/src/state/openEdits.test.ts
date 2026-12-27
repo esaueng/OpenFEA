@@ -203,7 +203,7 @@ describe("one click that answers what the strip asks", () => {
     const open = await editing(...typed);
     const source = structuredClone(open.study);
     open.store.update((state) => ({
-      ...patchSlice(state, "setup", { findings: { isHeld: false, totalForce: null, movement: { isRefused: true, title: "", detail: "", short: "", step: "supports", bodies: [], hold: { constraints: open.study.constraints, does: "FS 1 also holds X" } } } }),
+      ...patchSlice(state, "setup", { findings: { isHeld: false, conflict: null, totalForce: null, movement: { isRefused: true, title: "", detail: "", short: "", step: "supports", bodies: [], hold: { constraints: open.study.constraints, does: "FS 1 also holds X" } } } }),
       document: { ...state.document, project: { ...state.document.project!, studies: [{ ...open.study, materialAssignments: [], constraints: [{ ...open.study.constraints[0]!, parameters: { components: ["y", "z"] } }] } as never, { ...source, id: "source" }] } }
     }));
     return open;

@@ -106,6 +106,16 @@ describe("what is asked for", () => {
     expect(meshGaps(gapsFor(readyStaticStudy, { movement }))).toEqual([]);
   });
 
+  test("two supports that contradict each other are checked before what they hold", () => {
+    const { constraints: [support] } = readyStaticStudy;
+    const study = { ...readyStaticStudy, constraints: [support!, { ...support!, id: "support-2", type: "prescribed_displacement", parameters: { component: "x", value: 1, units: "mm" } }] } as Study;
+    const gaps = gapsFor(study, { movement, conflict: { supportIds: ["support-1", "support-2"], component: "x" } });
+    expect(gaps).toMatchObject([{ question: "Check FS 1 and PD 1.", detail: expect.stringContaining("along X by different distances"), step: "supports", entry: { kind: "support", id: "support-2" } }]);
+    expect(closingAction(gaps[0]!, { findings: null })).toMatchObject({ id: "open_entry", entry: { id: "support-2" } });
+    // A mesh does not depend on it.
+    expect(meshGaps(gaps)).toEqual([]);
+  });
+
   test("is said in one sentence, with why something is wrong", () => {
     expect(missingText(gapsFor({ ...withLoadValue(-1), materialAssignments: [] } as Study))).toMatch(/^choose a material, check L1 \(.*size above zero\)\.$/);
   });

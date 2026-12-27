@@ -6,6 +6,7 @@ import type { SampleModelId } from "../lib/api";
 import { isSampleProject } from "../modelPanelState";
 import { studyDiagnostics, studyHasGeneratedMesh } from "../runReadiness";
 import type { MovementNote } from "../setupFindings";
+import type { SupportConflict } from "../supportConflicts";
 import { supportInGlobalAxes } from "../supportDescriptions";
 import { loadDisplayLabels, supportDisplayLabels } from "../supportLabels";
 import { capitalize } from "../textCase";
@@ -54,6 +55,8 @@ export interface OutlineInput {
   geometryProblems?: readonly string[];
   /** How the part can still move in each study, where that was looked at. */
   movements?: ReadonlyMap<string, MovementNote | null>;
+  /** Two supports of a study that contradict each other. */
+  conflicts?: ReadonlyMap<string, SupportConflict | null>;
   unitSystem: UnitSystem;
   results: ResultSessions;
   running: { studyId: string } | null;
@@ -74,7 +77,7 @@ export function outlineRows(input: OutlineInput): OutlineRow[] {
   return [geometryRow(input), ...input.project.studies.flatMap((study) => {
     const isOpen = study.id === input.activeStudyId;
     const diagnostics = studyDiagnostics(study, input.project.customMaterials, { bodyIds: input.bodyIds, displayModel: input.displayModel });
-    const gaps = gapsOf({ study, displayModel: input.displayModel, diagnostics, geometryProblems: input.geometryProblems, movement: input.movements?.get(study.id) });
+    const gaps = gapsOf({ study, displayModel: input.displayModel, diagnostics, geometryProblems: input.geometryProblems, movement: input.movements?.get(study.id), conflict: input.conflicts?.get(study.id) });
     const row = studyRow(input, study, gaps);
     return isOpen ? [row, ...studySections(input, study, gaps).flatMap((section) => [section.row, ...section.entries])] : [row];
   })];

@@ -322,6 +322,21 @@ export async function generatePinInBlockStep(clearanceMm = 0, boreRadiusMm = 5):
   });
 }
 
+/** Two UNFUSED bodies: a thin pin in a 40x40x20 mm block, both 2 mm wide in the lower half and 3.2 mm in the upper one. */
+export async function generateSteppedPinStep(): Promise<string> {
+  return withOccSession((gmsh) => {
+    const { occ } = gmsh.model;
+    const steppedBar = (below: number, above: number) => occ.fuse([3, occ.addCylinder(20, 20, -below, 0, 0, 10 + below, 1)], [3, occ.addCylinder(20, 20, 10, 0, 0, 10 + above, 1.6)]);
+    const block = occ.addBox(0, 0, 0, 40, 40, 20);
+    steppedBar(1, 1);
+    occ.synchronize();
+    const [cutter] = entityTags(gmsh, 3).filter((tag) => tag !== block);
+    occ.cut([3, block], [3, cutter!]);
+    steppedBar(5, 5);
+    occ.synchronize();
+  });
+}
+
 /** Two UNFUSED bodies: a pin of 12 mm diameter through a 40x40x20 mm block, with a head that stays 0.4 mm above it. */
 export async function generateHeadedPinStep(): Promise<string> {
   return withOccSession((gmsh) => {
