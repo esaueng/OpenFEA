@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import type { ComponentProps } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { LibraryEntry } from "../lib/projectLibrary";
-import { BUILDER_URL, FEEDBACK_URL, GITHUB_URL, GUIDE_URL } from "../links";
+import { BUILDER_URL, COUNTING_URL, FEEDBACK_URL, GITHUB_URL, GUIDE_URL } from "../links";
 import { KOFI_URL } from "./KofiLink";
 import { ProjectMenu } from "./ProjectMenu";
 
@@ -128,8 +128,10 @@ describe("ProjectMenu", () => {
   test("links to the guide, feedback, GitHub, Ko-fi and the maker in new tabs", () => {
     renderMenu();
     const links = screen.getAllByRole<HTMLAnchorElement>("link");
-    expect(links.map((link) => link.getAttribute("href"))).toEqual([GUIDE_URL, FEEDBACK_URL, GITHUB_URL, KOFI_URL, BUILDER_URL]);
+    expect(links.map((link) => link.getAttribute("href"))).toEqual([GUIDE_URL, FEEDBACK_URL, GITHUB_URL, COUNTING_URL, KOFI_URL, BUILDER_URL]);
     expect(screen.getByRole("link", { name: "Built by Esau Engineering" })).toBeTruthy();
+    // For browsers that reopen a project and never show the start page.
+    expect(screen.getByRole("link", { name: "App opens are counted" })).toBeTruthy();
     expect(FEEDBACK_URL).toBe("https://form.esauengineering.com/opencae-feedback");
     expect([KOFI_URL, GITHUB_URL]).toEqual(["https://ko-fi.com/esau", "https://github.com/esaueng/OpenFEA"]);
     for (const link of links) expect([link.target, link.rel]).toEqual(["_blank", "noreferrer"]);
