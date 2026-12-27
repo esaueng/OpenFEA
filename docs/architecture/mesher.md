@@ -1,6 +1,6 @@
 # Mesher: our own beside Gmsh
 
-Date: 2026-12-26. Status: works on files with one body, not used by the app.
+Date: 2026-12-27. Status: works on files with one body, not used by the app.
 
 ## Decision
 
@@ -20,7 +20,7 @@ The code was written as a prototype in the Remus repository and moved here with 
 4. **Surface.** Edges of the part are divided first. A corner inside an edge that is one spline keeps a node. Then triangle edges are split, merged, swapped and smoothed until they have the wanted size (Botsch and Kobbelt, 2004), and every new node is put on the exact face. Only the longest side of a triangle is split (Rivara, 1984), and a triangle whose longest side has to wait waits too. The start has triangles as long as the part and as narrow as a bend asks for. Splitting their other sides as well made many times more of them than the finished mesh has.
 5. **Inside.** A Delaunay mesh of the surface nodes, in which missing edges and triangles are recovered, then new nodes from the surface inwards (Rebay, 1993), then flips and smoothing for quality. The surface stays exactly as it was.
 6. **Ten nodes.** Middle nodes go onto the exact face, to the place between the two corner nodes along the face, so that they can not land on the other side of a slot. For each element a bound on its Jacobian determinant proves that it does not fold (Johnen, Remacle and Geuzaine, 2013). Where it would, the edge stays straight, and the result says which edges and by how much. If such an edge is further off the surface than a tenth of its length, or the curved boundary crosses itself there, the elements around it are made smaller, in up to six rounds.
-7. **Node limit.** If the mesh has more nodes than allowed, the elements are first made longer along the straight pieces of the part, up to four times (see [Long thin parts](#long-thin-parts)). If it still has too many, or no such pieces, all elements are made larger until it fits. The result says what was done and by how much. A size at which no usable mesh comes out does not end this: the elements are made a quarter larger and it goes on. The search ends when the elements can not get any larger, after eight finished meshes, or after 64 that were given up early. It ends sooner after large meshes with larger but not longer elements that lost the shape of the part, because their surface crosses itself or curved edges had to stay too straight: after two with a limit of 166,666 nodes, after three with 100,000. If nothing works, the error names the node limit, and what was wrong with the last mesh. A fault at the size asked for is reported as it is. The exception is walls that cross in a part with straight pieces: there half the size is tried, and then a quarter.
+7. **Node limit.** If the mesh has more nodes than allowed, the elements are first made longer along the straight pieces of the part, up to twelve times, then larger across these pieces, up to 2.5 times, and only then larger everywhere (see [Long thin parts](#long-thin-parts)). If the part has no such pieces, all elements are made larger until it fits. The result says what was done and by how much. A size at which no usable mesh comes out does not end this: the elements are made a quarter larger and it goes on. The search ends when the elements can not get any larger, after eight finished meshes, or after 64 that were given up early. It ends sooner after large meshes with larger but not longer elements that lost the shape of the part, because their surface crosses itself or curved edges had to stay too straight: after two with a limit of 166,666 nodes, after three with 100,000. Two unusable meshes with longer elements end the tries with those. If nothing works, the error names the node limit, and what was wrong with the last mesh. A fault at the size asked for is reported as it is, but with a node limit only after longer elements were tried, if the part has straight pieces.
 
 The checks:
 
@@ -66,7 +66,7 @@ Rounding decides ties between equal choices, so a build with another sine makes 
 
 ## In the browser
 
-The feature `mesher` of `openfea-cad` adds one call, `cad_mesh_step`: a STEP file, a size and options in, the mesh out. It is off, and the committed `cad.wasm` is built without it. With it the file grows from 3.11 MB to 3.97 MB, and from 1.12 MB to 1.42 MB compressed.
+The feature `mesher` of `openfea-cad` adds one call, `cad_mesh_step`: a STEP file, a size and options in, the mesh out. It is off, and the committed `cad.wasm` is built without it. With it the file grows from 3.11 MB to 4.10 MB, and from 1.12 MB to 1.47 MB compressed.
 
 Times of one mesh in a worker of headless Chromium, in seconds, as processor time of the worker. The median of three runs, but one run for the three parts at the end, which had to be made coarser to fit the node limit of 166,666. Other work ran on the machine at the same time, for ours and for Gmsh alike. So they are higher than on a quiet machine, and only good for a comparison with each other.
 
@@ -102,60 +102,94 @@ Three parts were meshed by the WebAssembly build and solved through the adapter 
 
 ## Long thin parts
 
-A tube of 15 x 1 mm that is 6,000 mm long needs more than 500,000 nodes at 5 mm if all elements have equal sides, because they have to be small around it. The app allows 166,666. Larger elements are no way out, because the inner and the outer wall then cross. So where the mesh has too many nodes, elements are made longer along the straight pieces of the part.
+A pipe of 22 x 1 mm that is 12,000 mm long needs more than 800,000 nodes at 5 mm if all elements have equal sides, because they have to be small around it. The app allows 166,666. Larger elements are no way out, because the inner and the outer wall then cross. So where the mesh has too many nodes, or its walls cross, elements are made longer along the straight pieces of the part.
 
 **This is an approximation that was chosen, and not one that the solution asked for:** it takes for granted that stresses change slowly along a straight piece, away from its ends. A load or support in the middle of a pipe, on no edge of its own, does not make the elements shorter there.
 
-- **Where.** A straight piece is a part of the body between two planes in which all faces and edges run along one direction. It is used from six times its width on. Each leg of a frame or a bent pipe has its own.
-- **How much.** At most four times as long as across. The first width from an end, a hole, a bend or a flange stays as it is, or the first element if that is longer, but at most three widths. From there the factor grows by one per width. If it is known how many nodes the mesh would need, the factor is only as large as that asks for.
-- **How.** The straight pieces are drawn together, the shorter part is meshed like any other, and the mesh is pulled back to the full length. That is a mesh for a metric stretched one way (Borouchaki, George, Hecht, Laug and Saltel, 1997), and all exact tests, sizes and measures of shape stay as they are. Everything is then checked at the full length, with the same limits.
-- **What the result says.** `stretching` has the largest factor, the two ends of each piece with its own factor, the nodes needed without it if that is known, and the limit. It is `null` if nothing was stretched. `coarsening.factor` can now be below one: 0.5 or 0.25 where the walls crossed at the size asked for and smaller elements were tried.
+- **Where.** A straight piece is a part of the body between two planes in which all faces and edges run along one direction, to a millionth of a radian. It is used from six times its width on. Each leg of a frame or a bent pipe has its own. If the part keeps more than 80% of its area without its straight pieces, nothing is made longer.
+- **How.** The straight pieces are taken out, all but 1.05 widths at each end, or one element if that is longer, but at most three widths. What is left, with a flat section where something is missing, is meshed like any other part. The triangles of the section, whose sides are those of the surface mesh there, are then drawn out over the missing length in layers of prisms, and each prism is three tetrahedra. All nodes of a layer are on the exact faces, because every section of a straight piece is the same. The whole mesh goes through the same checks as any other, on the part itself.
+- **How much.** The first layer is as high as the sides of the section are long, and each further one 1.3 times higher. The largest height is the smallest with which the mesh has 60% of the nodes allowed, if that is at most four times the mean side, or else 90%. It is at most twelve times the mean side, and never so high that an element has a SICN below 0.08.
+- **If that is not enough,** the elements in the middle of the straight pieces may get larger across as well, in steps up to 2.5 times the size elsewhere, and less so towards the ends. Above 1.5 times they may turn by up to 92 degrees around a small radius, where 46 are the rule, and the lowest SICN allowed falls to 0.06. All elements of the part get larger only after that.
+- **If that fails too,** the part is refused. Two meshes with longer elements that are not usable end these tries. If the size had to be larger everywhere by then, the search ends with the node limit as the reason. If not, it goes on with equal sides.
+- **What keeps edges from staying straight.** In a thin curved wall an element folds if the square of its size is much more than the thickness times the radius. With longer elements the size around the pipe stays below 1.2 times that, for any size asked for. No triangle of a section has two sides on a round outline.
+- **What the result says.** `stretching` has the largest length along a piece as a multiple of the size across (`factor`), how much larger than elsewhere the size across was allowed to be (`across`, 1 if not at all), the two ends of each piece with its own factor, the nodes needed without all this if that is known, and the limit. It is `null` if nothing was made longer.
 
-Without a node limit, and where a usable mesh fits the limit, nothing changes. The 93 test files at 5, 8 and 12 mm without a limit give the same 216 meshes to the last bit and the same 63 refusals as before. So do they at 5 mm with a limit of 166,666 nodes, where one of them needs larger elements and none gets longer ones.
+Without a node limit nothing changes, nor where a usable mesh fits the limit, with one exception. The 93 test files at 5, 8 and 12 mm without a limit give the same 216 meshes to the last bit and the same 63 refusals as before there were longer elements. So do they at 5 mm with a limit of 166,666 nodes, where one of them needs larger elements and none gets longer ones. The exception is none of these files. A mesh with equal sides can fit the limit only because no nodes are left to keep its elements from folding. If the part has straight pieces, it is then meshed with longer elements as well, and the mesh with fewer straight edges is kept.
 
-**Accuracy**, against beam theory with shear and Lamé's formulas, in percent. The pipes are held at one end, with an end load, a pull and a twist at the other, or free with a pressure of 10 MPa inside. Stresses are the root mean square of the error away from the ends, for the bending and twisting stress as a part of the largest one.
+**Accuracy**, against beam theory with shear and Lamé's formulas, in percent. The pipes are held at one end, with an end load, a pull and a twist at the other, or free with a pressure of 10 MPa inside. Stresses are the root mean square of the error at the nodes away from the ends, and after the slash the largest error at any single node there. For bending and twist that is a part of the largest stress.
 
-| Tube, size in mm | Factor | Nodes | Deflection | Bending stress | Extension | Twist | Shear stress | Widening | Hoop stress |
+| Pipe, size in mm | Factor | Across | Nodes | Deflection | Bending stress | Twist | Shear stress | Widening | Hoop stress |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 8 x 1 x 400, 5 | 1 | 37,612 | -0.11 | 0.38 | 0.01 | -0.02 | 0.88 | -0.11 | 1.26 |
-| 8 x 1 x 400, 5 | 2 | 20,001 | -0.12 | 0.37 | 0.01 | -0.05 | 0.88 | -0.11 | 1.28 |
-| 8 x 1 x 400, 5 | 4 | 11,881 | -0.16 | 0.38 | 0.01 | -0.19 | 0.92 | -0.10 | 1.23 |
-| 8 x 1 x 400, 5 | 6 | 9,643 | -0.22 | 0.39 | 0.01 | -0.39 | 0.94 | -0.10 | 1.26 |
-| 15 x 1 x 600, 5 | 1 | 53,617 | -0.11 | 0.22 | 0.00 | -0.01 | 0.51 | -0.02 | 0.94 |
-| 15 x 1 x 600, 5 | 2 | 31,322 | -0.12 | 0.23 | 0.00 | -0.02 | 0.51 | -0.02 | 0.89 |
-| 15 x 1 x 600, 5 | 4 | 19,302 | -0.13 | 0.24 | 0.01 | -0.06 | 0.52 | -0.02 | 0.93 |
-| 15 x 1 x 600, 5 | 6 | 14,133 | -0.17 | 0.26 | 0.00 | -0.18 | 0.57 | -0.02 | 1.04 |
-| 28 x 1.5 x 900, 8 | 1 | 63,724 | -0.13 | 0.15 | 0.00 | 0.00 | 0.35 | -0.01 | 0.69 |
-| 28 x 1.5 x 900, 8 | 2 | 37,890 | -0.12 | 0.16 | 0.00 | -0.01 | 0.35 | -0.01 | 0.63 |
-| 28 x 1.5 x 900, 8 | 4 | 23,629 | -0.13 | 0.14 | 0.00 | -0.03 | 0.31 | -0.01 | 0.60 |
-| 28 x 1.5 x 900, 8 | 6 | 20,584 | -0.14 | 0.17 | 0.00 | -0.06 | 0.34 | -0.01 | 0.60 |
-| 40 x 6 x 900, 12 | 1 | 16,881 | -0.25 | 0.42 | 0.00 | -0.02 | 0.94 | -0.19 | 1.53 |
-| 40 x 6 x 900, 12 | 2 | 10,182 | -0.26 | 0.42 | 0.00 | -0.05 | 0.93 | -0.17 | 1.55 |
-| 40 x 6 x 900, 12 | 4 | 6,747 | -0.30 | 0.58 | 0.01 | -0.21 | 1.06 | -0.16 | 1.53 |
-| 40 x 6 x 900, 12 | 6 | 6,287 | -0.36 | 0.46 | 0.00 | -0.30 | 0.90 | -0.17 | 1.57 |
-| 15 x 1 x 6000, 10 | 4 | 140,863 | -0.04 | 0.20 | 0.00 | -0.09 | 0.49 | -0.02 | 1.02 |
-| 28 x 1.5 x 6000, 10 | 4 | 116,366 | -0.03 | 0.14 | 0.00 | -0.04 | 0.32 | -0.01 | 0.67 |
+| 8 x 1 x 400, 5 | 1 | 1 | 37,612 | -0.11 | 0.38 / 2.3 | -0.02 | 0.88 / 3.1 | -0.11 | 1.26 / 5.5 |
+| 8 x 1 x 400, 5 | 3.8 | 1 | 12,715 | -0.18 | 0.31 / 2.1 | -0.28 | 0.87 / 1.8 | -0.08 | 1.12 / 4.3 |
+| 8 x 1 x 400, 5 | 5.8 | 1 | 9,637 | -0.26 | 0.42 / 2.2 | -0.62 | 1.02 / 2.2 | -0.08 | 1.13 / 4.2 |
+| 8 x 1 x 400, 5 | 11.7 | 1 | 7,045 | -0.59 | 0.81 / 3.1 | -2.12 | 2.06 / 4.4 | -0.08 | 1.14 / 4.2 |
+| 28 x 1.5 x 900, 8 | 1 | 1 | 63,724 | -0.13 | 0.15 / 0.9 | 0.00 | 0.35 / 1.2 | -0.01 | 0.69 / 2.5 |
+| 28 x 1.5 x 900, 8 | 4.0 | 1 | 19,248 | -0.15 | 0.16 / 0.7 | -0.08 | 0.37 / 1.0 | -0.01 | 0.79 / 2.1 |
+| 28 x 1.5 x 900, 8 | 7.5 | 1 | 13,956 | -0.20 | 0.29 / 1.1 | -0.26 | 0.45 / 1.0 | -0.01 | 0.77 / 2.1 |
+| 28 x 1.5 x 900, 8 | 8.8 | 1 | 13,200 | -0.22 | 0.35 / 1.3 | -0.34 | 0.49 / 1.1 | -0.01 | 0.77 / 2.1 |
+| 15 x 1 x 6000, 20 | 4.0 | 1 | 108,307 | -0.09 | 0.30 / 1.5 | -0.29 | 0.67 / 1.4 | -0.02 | 1.42 / 3.5 |
+| 15 x 1 x 6000, 40 | 4.0 | 1 | 111,470 | -0.10 | 0.28 / 1.4 | -0.29 | 0.66 / 1.9 | -0.02 | 1.41 / 3.4 |
+| 22 x 1 x 12000, 5 | 8.8 | 1 | 164,968 | -0.09 | 0.25 / 0.9 | -0.22 | 0.38 / 0.8 | 0.00 | 0.58 / 1.5 |
+| 22 x 1 x 12000, 10 | 8.3 | 1 | 158,965 | -0.17 | 0.27 / 1.0 | -0.25 | 0.40 / 0.8 | 0.00 | 0.65 / 1.9 |
+| 28 x 1 x 12000, 5 | 7.1 | 1.3 | 158,816 | -0.09 | 0.23 / 0.9 | -0.20 | 0.35 / 0.7 | 0.00 | 0.65 / 2.1 |
+| 28 x 1 x 12000, 10 | 7.1 | 1.3 | 158,887 | -0.09 | 0.23 / 0.9 | -0.20 | 0.35 / 0.8 | 0.00 | 0.65 / 1.9 |
+| 35 x 1 x 12000, 5 | 6.4 | 1.7 | 153,302 | -0.12 | 0.23 / 1.0 | -0.20 | 0.31 / 0.8 | 0.00 | 0.64 / 2.2 |
+| 35 x 1 x 12000, 10 | 6.1 | 1.6 | 155,117 | -0.04 | 0.21 / 1.0 | -0.19 | 0.35 / 0.7 | 0.00 | 0.65 / 2.1 |
+| 28 x 1 x 6000, limit 60,000, 10 | 7.1 | 2.1 | 58,181 | -0.21 | 0.44 / 1.7 | -0.58 | 0.72 / 1.3 | -0.01 | 0.97 / 2.8 |
 
-The deflection is 0.1 to 0.25% low with equal sides too, because beam theory lets the held end change its section. Four was chosen because the worst elements get flatter with more: at four their lowest SICN was 0.11 to 0.15 in these short tubes, at six 0.07 to 0.13. The twist also gets worse, though slowly. Two pipes with a bend of 90 degrees, held at one end and pushed at the other, moved by the same amount within 0.05% with a factor of 4 as with equal sides, with 45 and 51% of the nodes. The largest stress in the bend, a single value at a node, was 273 against 260 MPa and 101 against 103 MPa.
+- **What a large factor costs** is stiffness in twist, where the pipe has few elements around it: 2.1% at a factor of 11.7 for 8 x 1 mm, 0.3% at 8.8 for 28 x 1.5 mm. The deflection is up to 0.6% low, of which 0.1% is there with equal sides too, because beam theory lets the held end change its section. Pull and pressure do not depend on it.
+- **No edge stayed straight in any of these meshes,** and no single node is more than 5% off, except with equal sides. Before the elements were chosen this way, 500 to 860 edges stayed straight in the pipes of 12,000 mm at 10 mm and in 15 x 1 x 6000 at 20 and 40 mm, and the hoop stress at single nodes was 45 to 58% off, also where nothing was longer.
+- **At ends, holes, bends and flanges** the elements are those of a mesh without longer ones. Largest von Mises stress at a node there, on parts short enough to be solved both ways:
 
-**Tubes of 6,000 mm** with a limit of 166,666 nodes, in WebAssembly. Before, 31 of these 50 meshes were tried: 26 were refused, at least one for every tube, three had no answer after 400 seconds on a busy machine, and the two that worked, 20 x 2 at 10 and 20 mm, needed larger elements. Each entry has the nodes, the factor along the tube and, if it is not one, the factor on all sizes:
+| Part, size in mm | Load and place | Equal sides: MPa (nodes) | Longer elements: MPa (nodes; factor) |
+| --- | --- | --- | --- |
+| Pipe 15 x 1 x 1000 with a 5 mm hole, 4 | pulled, at the hole | 81.5 (78,582), 81.8 (100,915 at 2.5 mm) | 82.4 (26,524; 3.8) |
+| The same | bent, at the hole | 102.8 and 103.1 | 104.5 |
+| Pipe 28 x 1.5 with a bend, 4 | pushed sideways, in the bend | 91.8 (71,357) | 91.7 (26,716; 7.7) |
+| Pipe 28 x 1.5 with a flange, 5 | bent and pulled, at the flange | 105.3 (45,368) | 106.5 (26,534; 4.3) |
+
+In a bent hollow section of 40 x 40 x 3 x 1000 mm with inner radii of 1.5 mm, all three meshes compared had longer elements. Against the one with 99,378 nodes and a factor of 2.7, the one with 44,621 nodes and a factor of 8.2 has the same deflection within 0.01%, and the largest stress along the bar is 0.4% lower, at the held end 3% higher. With 28,333 nodes, a factor of 8.3 and sides 2.5 times as large across, so that one element turns by 90 degrees around the inner radius, the deflection is 0.04% lower, the largest stress along the bar 1.2% and at the held end 5%. Under pressure inside, where the inner corner is what matters, its largest stress is 2.5% lower and the largest displacement 1.3%.
+
+**Parts at the limit of the app,** 166,666 nodes, in WebAssembly. Before there were longer elements none of these had a mesh.
+
+| Part in mm | Size | Nodes | Time in s | Time before |
+| --- | --- | --- | --- | --- |
+| Pipe 22 x 1 x 12000 | 5 | 158,682 | 3 | 33, refused |
+| Pipe 22 x 1 x 12000 | 10 | 151,530 | 5 | 40, refused |
+| Pipe 28 x 1 x 12000 | 5 | 164,665 | 3 | 36, refused |
+| Pipe 28 x 1 x 12000 | 10 | 158,820 | 5 | 31, refused |
+| Pipe 35 x 1 x 12000 | 5 | 161,101 | 4 | 31, refused |
+| Pipe 35 x 1 x 12000 | 10 | 154,810 | 7 | 35, refused |
+| Hollow section 40 x 40 x 3 x 6000 | 5 | 144,164 | 6 | 167, refused |
+| Hollow section 40 x 40 x 3 x 6000 | 10 | 149,710 | 6 | 184, refused |
+| Hollow section 60 x 40 x 4 x 6000 | 10 | 149,911 | 7 | 162, refused |
+| Hollow section 100 x 50 x 2 x 3000 | 10 | 164,724 | 15 | 166, refused |
+| Hollow section 20 x 20 x 1.5 x 12000 | 10 | 153,067 | 9 | 209, refused |
+| Hollow section 40 x 40 x 3 x 3000, three holes across | 10 | 152,699 | 8 | 128, refused |
+
+**Tubes of 6,000 mm** with a limit of 166,666 nodes, in an ordinary native build. Each entry has the nodes and the factor along the tube. All sizes were kept.
 
 | Tube in mm | 2 mm | 5 mm | 10 mm | 20 mm | 40 mm |
 | --- | --- | --- | --- | --- | --- |
-| 8 x 1 | 145,550; 4 | 143,423; 4 | 101,671; 4 | 91,201; 4 | 139,044; 2.5 |
-| 10 x 1 | 138,705; 4; 1.05 | 116,656; 4 | 117,619; 4 | 117,619; 4; 0.50 | 117,619; 4; 0.25 |
-| 10 x 2 | 144,288; 4; 1.05 | 118,310; 4 | 87,460; 4 | 61,941; 4 | 103,677; 2.3 |
-| 12 x 1.5 | 150,122; 4; 1.10 | 94,630; 4 | 97,699; 4 | 130,082; 1.8 | 130,622; 1.7 |
-| 15 x 1 | 128,567; 4; 1.29 | 152,931; 4 | 139,706; 4 | 154,811; 2.2 | 152,821; 2.2; 0.50 |
-| 18 x 1 | 104,258; 4; 1.67 | 163,346; 4 | 153,374; 4; 1.05 | 84,151; 4 | 84,151; 4; 0.50 |
-| 20 x 2 | 106,058; 4; 1.67 | 100,873; 2.2 | 98,506; 2.3 | 97,919; 2.3 | 98,550; 2.4; 0.50 |
-| 22 x 1 | 123,291; 4; 1.67 | 153,630; 4; 1.13 | 166,510; 4; 1.12 | 94,794; 4 | 94,794; 4; 0.50 |
-| 22 x 1.5 | 121,292; 4; 1.67 | 79,097; 4 | 94,122; 4 | 82,389; 4 | 82,389; 4; 0.50 |
-| 28 x 1.5 | 144,980; 4; 1.92 | 97,533; 4 | 114,880; 4 | 108,758; 4 | 108,758; 4; 0.50 |
+| 8 x 1 | 143,726; 4.3 | 143,629; 4.3 | 130,346; 4.0 | 111,778; 4.0 | 112,165; 4.0 |
+| 10 x 1 | 136,257; 4.0 | 118,056; 4.0 | 118,100; 4.0 | 110,963; 4.0 | 112,226; 4.0 |
+| 10 x 2 | 145,499; 5.5 | 148,583; 4.3 | 155,824; 9.3 | 95,185; 2.8 | 95,892; 2.8 |
+| 12 x 1.5 | 145,282; 4.5 | 101,523; 4.0 | 101,503; 4.0 | 95,837; 3.1 | 95,383; 3.5 |
+| 15 x 1 | 149,186; 5.8 | 114,403; 4.0 | 114,468; 4.0 | 122,564; 4.0 | 111,244; 4.0 |
+| 18 x 1 | 145,726; 7.5 | 138,841; 4.0 | 132,151; 4.0 | 112,701; 4.0 | 115,703; 4.0 |
+| 20 x 2 | 147,814; 7.9 | 98,891; 2.4 | 98,818; 2.4 | 98,799; 2.4 | 97,461; 2.3 |
+| 21.3 x 2 | 144,095; 8.8 | 97,165; 2.3 | 98,926; 2.4 | 97,112; 2.3 | 97,975; 2.3 |
+| 22 x 1 | 147,851; 9.3 | 146,195; 4.7 | 146,907; 4.5 | 113,032; 4.0 | 115,746; 4.0 |
+| 22 x 1.5 | 149,540; 8.8 | 99,656; 3.0 | 96,290; 3.3 | 99,885; 3.0 | 96,325; 3.1 |
+| 26.9 x 2.3 | 145,413; 11.4 | 95,951; 2.4 | 97,231; 2.1 | 95,402; 2.0 | 148,593; 1.0 (234 straight) |
+| 28 x 1.5 | 148,875; 12.0 | 99,307; 3.6 | 99,667; 3.6 | 99,732; 3.6 | 97,282; 3.1 |
 
-The volume is within 0.03% at 2, 5 and 10 mm, with at most one straight edge. At 20 and 40 mm it is up to 0.7% off, because in half of the tubes 76 to 563 edges had to stay straight. The largest is 15 x 1. Tubes of the same length with bends, a flange, a branch or a hole across them also work at 5 and 10 mm. The volume of 65 other meshes of long parts that needed larger elements before is as good or better now, with no more straight edges, and in 59 of them no element is wider than asked for. Nine short or wide ones are the same as before.
+No edge stayed straight in the tubes that got longer elements, and their volume is within 0.03%. The one that needed none, 26.9 x 2.3 at 40 mm, has 234 (see [What is missing](#what-is-missing)).
 
-One mesh took up to 21 seconds of computing at 2, 5 and 10 mm, on a busy machine. At 20 and 40 mm it was up to 83 and 113 seconds, where the size is halved or many edges stay straight at first.
+A wider set are 225 meshes of 82 long parts: pipes, bars, angles, hollow sections and frames, with bends, tees, flanges, holes, ribs and tapers, up to 12,000 mm long, at 3 to 20 mm and with limits of 166,666, 60,000 and 20,000 nodes. A separate program checked every mesh, and none was invalid. With 166,666 nodes all but one part have a mesh, and that one is refused by the STEP reader. With 20,000 nodes eight are refused, within 5 seconds. Of the 164 meshes with longer elements, 162 have no straight edge. The two others are pipes with a limit of 20,000 nodes; one has 1 and one has 96, with 0.8% too much volume. The lowest SICN is 0.061.
+
+**Time.** In WebAssembly, on a machine with other work, a pipe of 6,000 or 12,000 mm at 5 or 10 mm took 3 to 10 seconds, and the parts above at most 15 seconds and 120 MB. The slowest of 33 meshes of long parts took 49 seconds, for a tube of 12 x 1 x 3,000 mm at 20 mm, where a mesh with equal sides is made first. It took 45 seconds before, with 430 straight edges where there are none now. Three of the 33 were refused, after 1 to 7 seconds, and before after 4 to 18. A ladder of two rods of 20 mm that are 3,000 mm long with six rungs, at 10 mm and with a limit of 60,000 nodes, took 22 seconds and 184 MB, against 25 seconds and 121 MB before. In an ordinary native build the tapered and slightly curved pipes under [What is missing](#what-is-missing) take the longest, up to 68 and 173 seconds. They get the same meshes as before, in the same time.
 
 ## What is missing
 
@@ -169,14 +203,12 @@ One mesh took up to 21 seconds of computing at 2, 5 and 10 mm, on a busy machine
 - **Thin spiral walls written as splines** can be refused at some sizes, because the surface would cross itself or a middle node has no safe place. Of three such parts, tried at seven sizes from 4 to 30 mm, one was refused at one size.
 - **An edge up to a ten-thousandth of the part beside a sharp line of a spline** counts as running along it, so a sharp edge with less of the face than that on one side is not reported.
 - **Spline faces that the kernel's triangulation follows badly** are refused, because the volume measured on it does not settle. That is so for a cone written as a spline, whose volume is 15% short at the start; cones written as cones are meshed. It is also so for a smooth spline face with small raised spots at ordinary and coarse sizes: a block of 300 mm with two spots 3 mm high is refused from 10 to 60 mm and meshed from 2 to 8 mm, one of 60 mm with two spots 5 mm high is refused from 15 to 40 mm and meshed at 60 mm and from 2 to 10 mm.
-- **Tubes with a wall much thinner than the elements** can be refused, because inner and outer surface would cross. Of 78 long or thin parts, up to 1,200 times as long as wide, at sizes of 5, 10, 20 and 40 mm with a limit of 166,666 nodes, 310 of 312 meshes worked. The two others were tubes with walls of 0.2 and 0.5 mm at 40 mm. No edge was longer than 1.8 times the size asked for. Square bars of 2 and 3 mm that are 6,000 mm long work at all seven sizes tried from 2 to 12 mm.
-- **Thin pipes 210 to 750 times as long as wide** are refused with the node limit. That was so at every size tried for pipes 6,000 mm long, 8 to 28 mm wide, with walls of 1 or 1.5 mm, and for one of 10 by 2 mm. The thin wall keeps the number of nodes high, and with much larger elements the pipe loses its shape. A pipe of 15 by 1 mm at 5 mm works without the limit, with 541,876 nodes. The refusal names the limit and what was wrong with the last mesh, if anything but its size was. It takes 24 to 105 seconds of processor time in WebAssembly on a busy machine, longest for the pipes 8 and 10 mm wide.
-- **Long tubes made coarser for the node limit** can have hundreds of edges that stay straight, and up to 0.9% too much volume. A tube of 20 by 2 by 6,000 mm asked for at 10 mm has 925 of them and 0.92% too much. It is similar without a limit for sizes far above the wall: a tube of 25 by 1.5 by 3,000 mm at 40 mm has 344 of them and 0.58% too much. After a thousand elements that can not be kept from folding, with hardly one that could, the mesher stops trying.
-- **Tubes with a wall much thinner than the elements** can be refused, because inner and outer surface would cross. Longer elements need a straight piece at least six times as long as wide, so they do not help a short wide tube: with a wall of 0.2 mm and 100 x 200 mm it is refused at 50 mm, and with 0.5 mm and 200 x 30 mm at 50 and 100 mm. Without a node limit nothing is made longer or smaller, so a tube of 22 x 1 mm at 40 mm is refused then.
-- **Shape of the longer elements.** The lowest SICN of a mesh with longer elements was 0.06 to 0.16, against 0.25 to 0.38 with equal sides. The app warns below 0.2, so it would for each of them, and it refuses below 0.05. Nothing here makes sure that this is never reached.
-- **Edges that stay straight in thin tubes at large sizes.** With 6,000 mm of length and a wall of 1 or 1.5 mm, up to 563 edges stayed straight at 20 and 40 mm, and up to 0.7% of volume was added. The result says which. Longer elements are not the reason: a tube of 15 x 1 x 300 mm with equal sides has 64 of them at 20 mm and is 0.71% off.
-- **Long tubes with a hole across them** take long. The kernel divides such a tube into 580,000 needles before the first element is made. A tube of 15 x 1 x 6,000 mm with one hole took 84 to 151 seconds of computing and up to 540 MB in WebAssembly, against about 10 seconds and 69 MB without the hole. A tee took 61 seconds and 358 MB.
-- **Curved pipes and tapered bars** get no longer elements in the bend or along the taper, only in straight pieces.
+- **Parts that can not fit the node limit** are refused with it, and with what was wrong with the last mesh. With 166,666 nodes at 5 and 10 mm, pipes of 12 x 1, 15 x 1 and 22 x 1 mm work up to a length of 24 m and not at 36 m, 35 x 1 mm up to 18 m and not at 24 m, and 28 x 1.5 mm up to 36 m, the longest one tried. The refusals took 0.5 to 22 seconds in a native build. With 20,000 nodes at 20 mm, pipes of 12 x 1 x 4,000, 17.2 x 2 x 6,000 and 28 x 1 x 6,000 mm are refused, and so are some parts with bends, ribs or a flange.
+- **Tubes with a wall much thinner than the elements** can be refused, because inner and outer surface would cross. Of 92 long or thin parts at 5, 10, 20 and 40 mm with a limit of 166,666 nodes, 367 of 368 meshes worked. Longer elements need a straight piece at least six times as long as wide, so they do not help a short wide tube: with a wall of 0.2 mm and 100 x 200 mm it is refused at 40 and 50 mm, and with 0.5 mm and 200 x 30 mm at 50 and 100 mm. Without a node limit nothing is made longer, so a tube of 22 x 1 x 6,000 mm at 40 mm is refused then.
+- **Edges that stay straight at large sizes.** Where a mesh with equal sides fits the limit with nodes to spare and passes the checks it is kept, however many of its edges are straight. In the meshes just named, 39 have more than five of them, among them bars of 2 and 3 mm with up to 982. A tube of 25 x 1.5 x 3,000 mm at 40 mm has 344 of them and 0.58% too much volume. Its deflection is 0.5% low, but the hoop stress at a single node is up to 39% off and the shear stress up to 13%. The result says where they are. At 20 mm it has none, because it then needs longer elements. After a thousand elements that can not be kept from folding, with hardly one that could, the mesher stops trying.
+- **Tapered pipes** get no longer elements along the taper, only in straight pieces, and are made coarser as before. One of 6,000 mm that narrows from 40 to 29 mm, with a wall of 2 mm, has 729 straight edges at 5 mm and a limit of 166,666 nodes. The same goes for curved pipes: one of 22 x 1.5 mm that is 2,000 mm long and turns by a thousandth of a radian took 133 to 173 seconds in a native build and has 153.
+- **Shape of the longer elements.** The app warns below a SICN of 0.2, so it does for more than half of the meshes with longer elements. The lowest one allowed in the layers is 0.06, and the app refuses below 0.05. The pieces between them have equal sides. That no mesh gets below 0.05 is what was measured, and not proven for every part.
+- **Long tubes with a hole across them** take long. The kernel divides such a tube into 580,000 needles before the first element is made. A tube of 15 x 1 x 6,000 mm with one hole took 42 seconds and 364 MB in WebAssembly at 5 mm. Before there were longer elements it was refused after 717 seconds.
 - **A coarser size can give more elements on a thin wall.** The wall asks for elements three times as long as it is thick, and each triangle asks for that over its own area, but only as far as that length reaches. Large triangles cover the wall without a gap. Between small ones, at a size near what the wall asks for, the elements grow a little. A tube of 33.7 by 2.6 by 6,000 mm has 211,527 nodes at 16.85 mm and 150,260 at 8.4 mm. With three quarters of the reach it had 10% fewer at 16.85 mm in a native build, and 16 straight edges in place of 9. With half of it, it had 22% fewer and 22 straight edges, but a plate 1.5 mm thick had edges longer than its wall allows. So the reach was left as it is.
 - **Slots much narrower than the elements** can be refused, because the kernel's triangulation is not closed there or the surface would cross itself. In a block 130 mm wide with a curved slot of 0.25, 0.5, 1 or 2 mm, the sizes from 4 to 10 mm all worked. Of those from 12 to 30 mm, eight of 20 were refused, all with the two narrowest slots. Whether one size works says little about the next.
 - **A mesh much coarser than the node limit allows** can come out of the search, if the sizes in between do not work. A pipe tee with a fillet has 21,332 nodes with a limit of 166,666, when asked for 0.012 mm. Asked for 0.9 to 2 mm it is refused, with a limit of 166,666 nodes as without one, because a node there is up to 0.0005 mm off its face.
