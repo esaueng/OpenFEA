@@ -31,7 +31,7 @@ import { answerStrip, phoneButtons, type Strip } from "./answerStrip";
 import { resultColorScaleFor } from "./colorScale";
 import { gapsOf, meshGaps, missingText, type Gap } from "./gaps";
 import { goalOf } from "./goals";
-import { entryOf, quantityAtArrow } from "./entryCommands";
+import { entryOf, pullableQuantity, quantityAtArrow } from "./entryCommands";
 import { meshCheckOf } from "./meshCheck";
 import { knownNaturalFrequencies } from "./naturalFrequencies";
 import { caseSummaries, type ResultData } from "./resultSession";
@@ -510,7 +510,7 @@ export function createWorkspaceSelectors() {
 
   const assignedFaceTints = createSelector((state: WorkspaceState) => [study(state)], (current) => assignedFaceTintsForStudy(current));
   const loadMarkers = createSelector(
-    (state: WorkspaceState) => [study(state), displayModel(state), unitSystem(state), state.navigation.openEntry?.id],
+    (state: WorkspaceState) => [study(state), displayModel(state), unitSystem(state), state.navigation.openEntry?.id, state.viewer.pulled],
     loadMarkersFor
   );
   /** The same for one load case, once there is more to say than that all loads act. */
@@ -534,6 +534,13 @@ export function createWorkspaceSelectors() {
     const current = study(state);
     const entry = openEntry && current && entryOf(current, openEntry);
     return entry && quantityAtArrow(entry) ? openEntry : null;
+  };
+  /** The open load, when its size can be changed by its arrow. */
+  const pulledLoadId = (state: WorkspaceState) => {
+    const { openEntry } = state.navigation;
+    const current = study(state);
+    const load = openEntry?.kind === "load" && current ? entryOf(current, openEntry) : undefined;
+    return load && pullableQuantity(load) ? load.id : null;
   };
   const supportMarkers = createSelector((state: WorkspaceState) => [study(state)], supportMarkersFor);
   const printLayerOrientation = createSelector(
@@ -561,7 +568,7 @@ export function createWorkspaceSelectors() {
     activeResultSelection, resultDisplayEligible, canonicalField, colorScaleKey, colorScale, pins, resolvedProbes, sectionContours, automaticDeformationFactor,
     viewMode, drawnView, quantities, cases, shownCase, newLoadCase, caseResults, shapes, positions, resultPositions, bentShape, drawnBent, showsModes,
     modelBodyIds, gaps, movement, takeOver, answer, staticAnswer, awaitsRule, figuresAreUnreal, meshCheck, comparesTwoMeshes, notJudgedWithin, outline, openRow, naturalFrequencies, canRun, canUndo, canRedo, runError, meshError, meshObstacle, runProgress, notice, strip, answerActions, panelActions, phonePanelActions, reportDisabled,
-    assignedFaceTints, loadMarkers, caseLoadMarkers, resultLoadMarkers, holeWallPicking, boxedEntry, supportMarkers, printLayerOrientation, meshPreviewSurface
+    assignedFaceTints, loadMarkers, caseLoadMarkers, resultLoadMarkers, holeWallPicking, boxedEntry, pulledLoadId, supportMarkers, printLayerOrientation, meshPreviewSurface
   };
 }
 

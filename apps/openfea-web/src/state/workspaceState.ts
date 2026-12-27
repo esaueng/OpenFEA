@@ -101,6 +101,8 @@ export interface ViewerState {
   probeLimitReached: boolean;
   /** The line of the mesh check while it is dragged, before the study has it. */
   judgeLine: { place: OpenPointId; mm: number } | null;
+  /** The size of a load while its arrow is pulled, before the study has it. */
+  pulled: { ref: EntryRef; key: string; stored: number } | null;
   /** Elements drawn over the mesh, and what they were chosen by. */
   markedElements: { by: string; indices: readonly number[] } | null;
   modelBodies: ModelBody[];
@@ -322,6 +324,7 @@ export function initialWorkspaceState(seed: WorkspaceSeed = {}): WorkspaceState 
       probes: [],
       probeLimitReached: false,
       judgeLine: null,
+      pulled: null,
       markedElements: null,
       modelBodies: [],
       highlightedBodyId: null
@@ -525,7 +528,7 @@ function settleStudySwitch(state: WorkspaceState): WorkspaceState {
     // A copied study has entries with the same ids.
     navigation: { ...state.navigation, openEntry: null },
     selection: EMPTY_SELECTION,
-    viewer: { ...state.viewer, shownCaseId: null, judgeLine: null, markedElements: null, highlightedBodyId: null, captureViewMode: null, opensOnGoal: false, modeIndex: firstModeIndex(sessionOf(state)?.data) },
+    viewer: { ...state.viewer, shownCaseId: null, judgeLine: null, pulled: null, markedElements: null, highlightedBodyId: null, captureViewMode: null, opensOnGoal: false, modeIndex: firstModeIndex(sessionOf(state)?.data) },
     playback: { ...state.playback, frameIndex: 0, framePosition: 0, ordinalPosition: 0, playing: false }
   };
 }

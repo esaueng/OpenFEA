@@ -11,7 +11,7 @@ import { EntryForm } from "./EntryForm";
 import { EntryList } from "./EntryList";
 import "../../../styles/forms.css";
 
-export function BoundaryPanel({ kind, project, study, displayModel, openEntry, entries, entryCursor, onEntryCursorTaken, nextType, pickedFaces, pickedNameId, onPickFace, onPickNamedSelection, onOpenEntry, onStepSelect, newLoadCase, onOpenSheet }: RightPanelProps & { kind: EntryKind }) {
+export function BoundaryPanel({ kind, project, study, displayModel, openEntry, entries, entryCursor, onEntryCursorTaken, pulled = null, nextType, pickedFaces, pickedNameId, onPickFace, onPickNamedSelection, onOpenEntry, onStepSelect, newLoadCase, onOpenSheet }: RightPanelProps & { kind: EntryKind }) {
   const context = { study, displayModel, unitSystem: project.unitSystem };
   const ref = openEntry?.kind === kind ? openEntry : null;
   const entry = ref && entryOf(study, ref);
@@ -19,7 +19,7 @@ export function BoundaryPanel({ kind, project, study, displayModel, openEntry, e
 
   if (ref && entry && openId) {
     return (
-      <EntryForm key={openId} entry={entry} entryRef={ref} project={project} context={context} entries={entries} takesCursor={entryCursor === "form"} onCursorTaken={onEntryCursorTaken} onOpenSheet={onOpenSheet} onBack={() => onStepSelect(kind === "support" ? "supports" : "loads")} />
+      <EntryForm key={openId} entry={entry} entryRef={ref} project={project} context={context} entries={entries} takesCursor={entryCursor === "form"} onCursorTaken={onEntryCursorTaken} pulled={pulled} onOpenSheet={onOpenSheet} onBack={() => onStepSelect(kind === "support" ? "supports" : "loads")} />
     );
   }
 

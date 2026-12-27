@@ -23,6 +23,7 @@ import { BoundsCameraReset, DemandOrbitControls, GizmoCameraReset, ProjectionCam
 import { DEFAULT_CAMERA_FOV, type GizmoViewRequest, ISO_CAMERA_UP, VIEWER_FIT_MARGIN, viewerContentFitKey, type ViewerOrbitControls } from "./viewer/camera/cameraPoses";
 import { CaptureBridge, type PictureSet } from "./viewer/capture/reportCapture";
 import { EntryBox } from "./viewer/EntryBox";
+import { PullControls } from "./viewer/PullControls";
 import { FaceCard, FaceCardAnchor } from "./viewer/FaceCard";
 import { faceNames, faceNameText, nextFace } from "./viewer/faceNames";
 import { CleanAxisGizmo } from "./viewer/gizmo/ViewCube";
@@ -442,6 +443,7 @@ export function CadViewer(props: CadViewerProps) {
                 bounds={displayBounds}
                 markerScale={markerScale}
                 onUploadedPreviewBounds={setUploadedPreviewBounds}
+                pulledLoadId={props.pulledLoadId}
                 cardAt={faceCard?.at}
                 cardAnchor={faceCard && !adding && !isPhone && <FaceCardAnchor at={faceCard.at} element={card} compact={compactViewer} />}
               />
@@ -458,6 +460,8 @@ export function CadViewer(props: CadViewerProps) {
         <ViewLabelTracker store={labels} compact={compactViewer} playing={props.resultPlaybackPlaying} interacting={viewerInteracting} reducedMotion={prefersReducedMotion} controlsRef={controlsRef} box={entryBox} hasViewCube={hasViewCube} />
         <MenuPress />
         {asksForFace && part ? <HiddenFacesTracker part={part} displayModel={props.displayModel} onFound={setHiddenFaceIds} /> : null}
+        {/* Before the camera, which leaves a press on the handle alone. */}
+        {props.arrowPull ? <PullControls controlsRef={controlsRef} pull={props.arrowPull} onInteractionChange={handleViewerInteractionChange} /> : null}
         <ShiftPanControls controlsRef={controlsRef} onInteractionChange={handleViewerInteractionChange} />
         {hasViewCube ? (
           <GizmoHelper alignment={VIEWER_GIZMO_ALIGNMENT} margin={compactViewer ? VIEWER_GIZMO_COMPACT_MARGIN : VIEWER_GIZMO_MARGIN} userData={{ openfeaCaptureExclude: true }}>
