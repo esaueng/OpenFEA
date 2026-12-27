@@ -3,7 +3,7 @@ import { type RefObject, useEffect, useLayoutEffect, useState } from "react";
 import type { Load } from "@openfea/schema";
 import { LOAD_DEFINITIONS, missingQuantity } from "@openfea/study-core";
 import { isInEmptyNumber } from "../../state/entryActions";
-import { entryName, entryOf, quantityAtArrow, quantityProblem, storedQuantity, type EntryRef } from "../../state/entryCommands";
+import { entryName, entryOf, pullableQuantity, quantityAtArrow, quantityProblem, storedQuantity, type EntryRef } from "../../state/entryCommands";
 import { numberTask } from "../../state/gaps";
 import { isOnePlainCase } from "../../state/loadTable";
 import { type Store, useStore } from "../../state/store";
@@ -24,6 +24,7 @@ export function EntryBox({ entryRef, element, labels }: { entryRef: EntryRef; el
   const unitSystem = useWorkspaceState(select.unitSystem);
   const shownCase = useWorkspaceState(select.shownCase);
   const wantsCursor = useWorkspaceState((state) => state.drafts.cursor === "box");
+  const pulled = useWorkspaceState((state) => (state.viewer.pulled?.ref.id === entryRef.id ? state.viewer.pulled : null));
   const place = useStore(labels, ({ box }) => box);
   const notice = useWorkspaceState(select.notice);
   const [typed, setTyped] = useState<number | undefined | null>(null);
@@ -44,7 +45,8 @@ export function EntryBox({ entryRef, element, labels }: { entryRef: EntryRef; el
   if (!study || !displayModel || !entry || !quantity) return null;
   const load = entryRef.kind === "load" ? entry as Load : null;
   const name = entryName(study, entryRef);
-  const shown = typed === null ? entry : withTyped(entry, quantity.key, typed);
+  const value = pulled?.stored ?? storedQuantity(entry, quantity.key);
+  const shown = typed === null && !pulled ? entry : withTyped(entry, quantity.key, typed ?? pulled?.stored);
   const missing = missingQuantity(shown);
   const meaning = load && sizeMeaning(shown as Load, { study, displayModel, unitSystem });
   const factor = shownCase?.factors.get(entryRef.id) ?? 0;
@@ -71,12 +73,13 @@ export function EntryBox({ entryRef, element, labels }: { entryRef: EntryRef; el
           label={null}
           aria-label={`${name} ${quantity.label.toLowerCase()}`}
           kind={quantity.kind}
-          value={storedQuantity(entry, quantity.key)}
+          value={value}
           unitSystem={unitSystem}
           example={quantity.example[unitSystem]}
-          check={(value) => quantityProblem(entry, name, quantity.key, value)}
-          onStore={(value) => {
-            if (value !== undefined) entries.setQuantity(entryRef, quantity.key, value);
+          check={(next) => quantityProblem(entry, name, quantity.key, next)}
+          steps={pullableQuantity(entry) ? { onStep: (count, fine) => entries.step(entryRef, count, fine), onEnd: entries.endPull } : undefined}
+          onStore={(next) => {
+            if (next !== undefined) entries.setQuantity(entryRef, quantity.key, next);
             // After Enter the cursor goes on to the next number, if one is missing.
             if (element.current?.contains(document.activeElement)) viewer.setDraft({ cursor: "box" });
           }}

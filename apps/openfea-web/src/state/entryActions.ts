@@ -1,9 +1,11 @@
 import type { DisplayFace, Study, SupportComponent } from "@openfea/schema";
 import { boundaryDefinition } from "@openfea/study-core";
+import { fromDisplayUnit, toDisplayUnit } from "@openfea/units";
+import { pulledSize, steppedSize } from "../arrowPull";
 import { inPointerWords } from "../hooks/useMediaQuery";
 import type { LoadDirectionChoice } from "../loadPreview";
 import type { DocumentActions } from "./documentActions";
-import { addEntryToStudy, addFacesToEntry, changeEntryType, entryOf, kindOfType, moveEntryToFace, quantityAtArrow, removeEntryFromStudy, setDisplacementComponent, setEntryParameters, setEntryQuantity, setHeldComponents, setLoadDirection, setOpposingFace, setPayloadMass, STEP_OF, toggleEntryFace, weighsItsMaterial, type EntryRef, type EntryType } from "./entryCommands";
+import { addEntryToStudy, addFacesToEntry, changeEntryType, entryOf, entryName, kindOfType, moveEntryToFace, pullableQuantity, quantityAtArrow, quantityProblem, removeEntryFromStudy, setDisplacementComponent, setEntryParameters, setEntryQuantity, setHeldComponents, setLoadDirection, setOpposingFace, setPayloadMass, STEP_OF, storedQuantity, toggleEntryFace, weighsItsMaterial, type EntryRef, type EntryType } from "./entryCommands";
 import { navigateToEntry, navigateToStep, trackStep, withoutPicks } from "./navigation";
 import { say, type WorkspaceRuntime } from "./runtime";
 import { patchSlice, studyOf, type DraftState, type WorkspaceState } from "./workspaceState";
@@ -18,6 +20,26 @@ export function createEntryActions(runtime: WorkspaceRuntime, documents: Pick<Do
 
   function change(verb: "Edit" | "Move" | "Remove", { kind }: Pick<EntryRef, "kind">, edit: Change, after?: (state: WorkspaceState) => WorkspaceState): string | null {
     return documents.editBoundary(`${verb} ${kind}`, (study, state) => (state.document.displayModel ? edit(study, state.document.displayModel, state) : null), after);
+  }
+
+  /** Shows another size of a load, which the study does not have yet. Sizes are in the shown unit: the one it has, and the one on screen. */
+  function showPulled(ref: EntryRef, sizeFrom: (stored: number, current: number) => number): void {
+    store.update((state) => {
+      const study = studyOf(state);
+      const entry = study && entryOf(study, ref);
+      const quantity = entry && pullableQuantity(entry);
+      if (!quantity) return state;
+      const { pulled } = state.viewer;
+      const { key, kind } = quantity;
+      const unitSystem = select.unitSystem(state);
+      const stored = storedQuantity(entry, key)!;
+      const current = pulled?.ref.id === ref.id ? pulled.stored : stored;
+      const [size, shown] = [stored, current].map((value) => toDisplayUnit(value, kind, unitSystem)) as [number, number];
+      const next = sizeFrom(size, shown);
+      const value = next === size ? stored : fromDisplayUnit(next, kind, unitSystem);
+      if ((pulled && value === current) || quantityProblem(entry, entryName(study, ref), key, value)) return state;
+      return patchSlice(state, "viewer", { pulled: { ref, key, stored: value } });
+    });
   }
 
   /** The faces of the open entry stay marked while they change. */
@@ -83,6 +105,19 @@ export function createEntryActions(runtime: WorkspaceRuntime, documents: Pick<Do
     },
 
     setQuantity: (ref: EntryRef, key: string, stored: number) => change("Edit", ref, (study, _displayModel, state) => setEntryQuantity(study, ref, key, stored, select.unitSystem(state))),
+    /** The arrow of a load is taken hold of. What is typed in a field counts first. */
+    startPull: (): void => edits.storeUsable(),
+    /** Its arrow is `stretch` times as long as the study has it. */
+    pull: (ref: EntryRef, stretch: number, fine: boolean): void => showPulled(ref, (size) => pulledSize(size, stretch, fine)),
+    /** The same with a key, from the size on screen. */
+    step: (ref: EntryRef, steps: number, fine: boolean): void => showPulled(ref, (size, current) => steppedSize(size, current, steps, fine)),
+    /** Stores what is on screen, as one change however far it went, or takes it back. */
+    endPull(keep: boolean): void {
+      const { pulled } = store.getState().viewer;
+      if (!pulled) return;
+      if (keep) change("Edit", pulled.ref, (study, _displayModel, state) => setEntryQuantity(study, pulled.ref, pulled.key, pulled.stored, select.unitSystem(state)));
+      store.update((state) => patchSlice(state, "viewer", { pulled: null }));
+    },
     setDirection: (ref: EntryRef, choice: LoadDirectionChoice) => change("Edit", ref, (study, displayModel) => setLoadDirection(study, ref, choice, displayModel)),
     setRemotePoint: (ref: EntryRef, remotePoint: [number, number, number]) => change("Edit", ref, (study) => setEntryParameters(study, ref, { remotePoint }, "remote point changed")),
     setHeld: (ref: EntryRef, components: readonly SupportComponent[], shown: string) => change("Edit", ref, (study) => setHeldComponents(study, ref, components, shown)),

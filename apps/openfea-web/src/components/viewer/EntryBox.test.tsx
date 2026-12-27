@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import type { Load } from "@openfea/schema";
 import { loadColumns } from "@openfea/study-core";
 import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, test } from "vitest";
@@ -87,6 +88,90 @@ describe("the box at the arrow", () => {
     expect(inBox().getByRole("combobox", { name: "Direction" })).toHaveProperty("value", "typed");
     expect(inBox().queryByRole("textbox", { name: "X" })).toBeNull();
     expect(field("X")).toBeTruthy();
+  });
+
+  describe("the size of a load", () => {
+    const sized = (type: Load["type"] = "force", parameters: Record<string, unknown> = { value: 3400, units: "N", direction: [0, 0, -1] }) => showPart(studyWith({ loads: [load("L1", type, parameters)] }), { openEntry: L1, box: true });
+    const key = (name: string, patch = {}) => fireEvent.keyDown(number("L1 force"), { key: name, ...patch });
+
+    test("follows its pulled arrow here and in the form, and is stored as one step when it is let go", () => {
+      const app = sized();
+      const steps = app.steps();
+      act(() => app.entries.startPull());
+      act(() => app.entries.pull(L1, 1.5, false));
+      act(() => app.entries.pull(L1, 1.51, false));
+      expect([number("L1 force").value, field("Force").value]).toEqual(["5100", "5100"]);
+      expect(box()!.textContent).toContain("about 520.1 kg");
+      expect(app.select.loadMarkers(app.store.getState())).toEqual([expect.objectContaining({ value: 5100, stretch: 1.5 })]);
+      expect([app.study().loads[0]!.parameters.value, app.steps()]).toEqual([3400, steps]);
+      act(() => app.entries.endPull(true));
+      expect([app.study().loads[0]!.parameters.value, app.steps(), app.store.getState().viewer.pulled]).toEqual([5100, steps + 1, null]);
+      expect(app.status()).toContain("L1 force set to 5,100 N");
+      expect(app.select.loadMarkers(app.store.getState())[0]).not.toHaveProperty("stretch");
+      act(() => app.undo());
+      expect(app.study().loads[0]!.parameters.value).toBe(3400);
+    });
+
+    test("is as before when the pull is taken back, or ends where it began", () => {
+      const app = sized();
+      const before = app.study();
+      act(() => app.entries.pull(L1, 2, false));
+      act(() => app.entries.endPull(false));
+      expect([app.study(), app.store.getState().viewer.pulled, number("L1 force").value]).toEqual([before, null, "3400"]);
+      act(() => app.entries.pull(L1, 2, false));
+      act(() => app.entries.pull(L1, 1, false));
+      act(() => app.entries.endPull(true));
+      expect(app.study()).toBe(before);
+    });
+
+    test("is pulled on from what was typed last", () => {
+      const app = sized();
+      fireEvent.change(number("L1 force"), { target: { value: "2 kN" } });
+      act(() => app.entries.startPull());
+      act(() => app.entries.pull(L1, 2, false));
+      act(() => app.entries.endPull(true));
+      expect(app.study().loads[0]!.parameters.value).toBe(4000);
+    });
+
+    test("steps with the arrow keys while they are held, in the unit on screen", () => {
+      const app = sized();
+      const steps = app.steps();
+      for (let times = 0; times < 3; times += 1) key("ArrowUp");
+      expect([number("L1 force").value, app.study().loads[0]!.parameters.value]).toEqual(["3700", 3400]);
+      fireEvent.keyUp(number("L1 force"), { key: "ArrowUp" });
+      expect([app.study().loads[0]!.parameters.value, app.steps()]).toEqual([3700, steps + 1]);
+      key("ArrowDown", { shiftKey: true });
+      expect(number("L1 force").value).toBe("3690");
+      // Escape gives up the step, and the form stays open.
+      key("Escape");
+      fireEvent.keyUp(number("L1 force"), { key: "ArrowDown" });
+      expect([number("L1 force").value, app.openEntry()]).toEqual(["3700", L1]);
+      key("PageUp");
+      fireEvent.blur(number("L1 force"));
+      expect(app.study().loads[0]!.parameters.value).toBe(4700);
+    });
+
+    test("leaves the arrow keys to text that is being typed, and to a load without a size", () => {
+      const app = sized();
+      fireEvent.change(number("L1 force"), { target: { value: "35" } });
+      key("ArrowUp");
+      expect([number("L1 force").value, app.store.getState().viewer.pulled]).toEqual(["35", null]);
+      cleanup();
+      const empty = sized("force", { units: "N", direction: [0, 0, -1] });
+      key("ArrowUp");
+      expect([empty.store.getState().viewer.pulled, empty.select.pulledLoadId(empty.store.getState())]).toEqual([null, null]);
+    });
+
+    test("can be pulled for what pushes or weighs, not for a temperature", () => {
+      const pulledId = (type: Load["type"], parameters: Record<string, unknown>) => {
+        const app = sized(type, parameters);
+        const id = app.select.pulledLoadId(app.store.getState());
+        cleanup();
+        return id;
+      };
+      expect(pulledId("pressure", { value: 2000, units: "kPa", direction: [0, 0, -1] })).toBe("L1");
+      expect(pulledId("temperature", { value: 80, units: "°C" })).toBeNull();
+    });
   });
 
   test("is not there for what has nothing to type", () => {

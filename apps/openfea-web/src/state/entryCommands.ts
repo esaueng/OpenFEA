@@ -51,6 +51,12 @@ export function quantityAtArrow(entry: Entry): QuantityInput | undefined {
   return selection === "body" || weighsItsMaterial(entry) ? undefined : missingQuantity(entry) ?? quantities[0];
 }
 
+/** The size of a load that can be pulled larger or smaller: it has one, and no other sign. */
+export function pullableQuantity(entry: Entry): QuantityInput | undefined {
+  const quantity = entry.type in LOAD_DEFINITIONS ? quantityAtArrow(entry) : undefined;
+  return quantity?.key === "value" && !quantity.signed && (storedQuantity(entry, "value") ?? 0) > 0 ? quantity : undefined;
+}
+
 /** The volume of a carried object. Some files hold it only with the object. */
 export function payloadVolumeM3(load: Pick<Load, "parameters">): number | undefined {
   const { payloadVolumeM3: stored } = load.parameters;

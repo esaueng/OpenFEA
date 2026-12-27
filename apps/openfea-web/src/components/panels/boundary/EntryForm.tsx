@@ -6,7 +6,8 @@ import { boundaryDefinition, LOAD_DEFINITIONS, missingQuantity, STUDY_TYPES, typ
 import { bearingAxis, nearestDirectionAcross, runsAlongAxis } from "../../../bearingFaces";
 import { directionChoiceForVector, storedLoadDirectionVector, type LoadApplicationPoint } from "../../../loadPreview";
 import { isInEmptyNumber, type EntryActions } from "../../../state/entryActions";
-import { entryName, entryTypeOptions, quantityProblem, storedQuantity, type Entry, type EntryRef, type EntryType } from "../../../state/entryCommands";
+import { entryName, entryTypeOptions, pullableQuantity, quantityProblem, storedQuantity, type Entry, type EntryRef, type EntryType } from "../../../state/entryCommands";
+import type { ViewerState } from "../../../state/workspaceState";
 import { displayFacesForEntry, SYMMETRY_MODAL_NOTE, SYMMETRY_SUPPORT_TOLERANCE_NOTE } from "../../../supportDescriptions";
 import { capitalize } from "../../../textCase";
 import { MenuButton } from "../../ui/PopupMenu";
@@ -29,12 +30,14 @@ interface EntryFormProps {
   /** Puts the cursor in the first number, once. */
   takesCursor: boolean;
   onCursorTaken: () => void;
+  /** The size of the load while its arrow is pulled. */
+  pulled: ViewerState["pulled"];
   onOpenSheet: RightPanelProps["onOpenSheet"];
   onBack: () => void;
 }
 
 /** The one form of a support or load. What is chosen in it is stored at once, and what is typed when its field is left. */
-export function EntryForm({ entry, entryRef, project, context, entries, takesCursor, onCursorTaken, onOpenSheet, onBack }: EntryFormProps) {
+export function EntryForm({ entry, entryRef, project, context, entries, takesCursor, onCursorTaken, pulled, onOpenSheet, onBack }: EntryFormProps) {
   const { study, displayModel, unitSystem } = context;
   const { terms } = STUDY_TYPES[study.type];
   const [typed, setTyped] = useState<{ key: string; value: number | undefined } | null>(null);
@@ -46,22 +49,25 @@ export function EntryForm({ entry, entryRef, project, context, entries, takesCur
   const load = entryRef.kind === "load" ? entry as Load : null;
   const types = entryTypeOptions(study, entryRef, displayModel);
   const inCases = load && casesText(study, load, unitSystem);
-  const shown = typed ? withTyped(entry, typed.key, typed.value) : entry;
+  const changing = typed ?? (pulled?.ref.id === entry.id ? { key: pulled.key, value: pulled.stored } : null);
+  const shown = changing ? withTyped(entry, changing.key, changing.value) : entry;
   const weight = load && forceAsWeight(shown as Load, unitSystem);
   const effect = [weight && capitalize(weight), entryEffect(entryRef, shown, context) ?? unknownEffect(shown, context)].filter(Boolean).join(". ");
   const fromStudy = typeof entry.parameters.sourceStudyId === "string";
   const [firstQuantity] = definition.quantities;
   const asked = missingQuantity(entry) ?? firstQuantity;
+  const pullable = pullableQuantity(entry);
 
   const quantityField = (quantity: (typeof definition.quantities)[number]) => (
     <StoredQuantityField
       key={`${entry.type}:${quantity.key}`}
       name={quantity.label}
       kind={quantity.kind}
-      value={storedQuantity(entry, quantity.key)}
+      value={pulled?.ref.id === entry.id && pulled.key === quantity.key ? pulled.stored : storedQuantity(entry, quantity.key)}
       unitSystem={unitSystem}
       example={quantity.example[unitSystem]}
       check={(value) => quantityProblem(entry, name, quantity.key, value)}
+      steps={quantity.key === pullable?.key ? { onStep: (count, fine) => entries.step(entryRef, count, fine), onEnd: entries.endPull } : undefined}
       onStore={(value) => {
         if (value === undefined) return;
         onResult(entries.setQuantity(entryRef, quantity.key, value));
