@@ -203,7 +203,7 @@ fn stock_pipes_keep_the_size_asked_for() {
             made.across >= across && made.across < across + 0.5,
             "{made:?}"
         );
-        // The app refuses a mesh below 0.05.
+        // That of the curved elements is lower.
         assert!(flattest(&mesh) > 0.065, "{}", flattest(&mesh));
         // The nodes along the edges are in order, and each edge is there.
         assert_eq!(mesh.surface.curves.len(), 4);
@@ -266,29 +266,37 @@ fn round_box(topo: &mut Topology, side: f64, r: f64, length: f64) -> SolidId {
     round
 }
 
-/// 40 x 40 x 3 mm, 6 m long, and 20 x 20 x 1.5 mm, 12 m long, with the radii of
-/// cold-formed sections. Round the inner corners of 1.5 and 0.75 mm no size of
-/// the whole mesh fits the limit.
+/// A square tube with the radii of cold-formed sections, and its volume.
+fn hollow_section(topo: &mut Topology, side: f64, wall: f64, length: f64) -> (SolidId, f64) {
+    let hole = 2.0_f64.mul_add(-wall, side);
+    let outside = round_box(topo, side, 1.5 * wall, length);
+    let inside = round_box(topo, hole, 0.5 * wall, length + 100.0);
+    transform_solid(topo, inside, &Mat4::translation(0.0, 0.0, -50.0)).unwrap();
+    let solid = boolean(topo, BooleanOp::Cut, outside, inside).unwrap();
+    let area = |side: f64, r: f64| side * side - (4.0 - PI) * r * r;
+    let section = area(side, 1.5 * wall) - area(hole, 0.5 * wall);
+    (solid, section * length)
+}
+
+/// 40 x 40 x 3 mm, 6 m long, and 40 x 40 x 2 and 20 x 20 x 1.5 mm, 12 m long,
+/// where no size of the whole mesh fits the limit, because of the inner corners
+/// of 1.5, 1 and 0.75 mm. At 12 and 40 mm elements at those fold until several
+/// nodes are moved together.
 #[test]
 fn hollow_sections_with_round_corners_fit() {
     for (side, wall, length, sizes) in [
         (40.0, 3.0, 6000.0, &[5.0, 10.0][..]),
-        (20.0, 1.5, 12_000.0, &[10.0]),
+        (40.0, 2.0, 12_000.0, &[12.0]),
+        (20.0, 1.5, 12_000.0, &[10.0, 40.0]),
     ] {
         let mut topo = Topology::new();
-        let hole = 2.0_f64.mul_add(-wall, side);
-        let outside = round_box(&mut topo, side, 1.5 * wall, length);
-        let inside = round_box(&mut topo, hole, 0.5 * wall, length + 100.0);
-        transform_solid(&mut topo, inside, &Mat4::translation(0.0, 0.0, -50.0)).unwrap();
-        let solid = boolean(&mut topo, BooleanOp::Cut, outside, inside).unwrap();
+        let (solid, volume) = hollow_section(&mut topo, side, wall, length);
         let part = RemusSolid::new(&topo, solid).unwrap();
-        let round = |side: f64, r: f64| side * side - (4.0 - PI) * r * r;
-        let volume = (round(side, 1.5 * wall) - round(hole, 0.5 * wall)) * length;
         for &size in sizes {
             let (mesh, ten) = mesh_quadratic(&part, &limited(size, APP)).unwrap();
             check(&mesh, &ten, volume, APP);
             assert!(mesh.coarsened.is_none() && ten.straightened.is_empty());
-            // The app refuses a mesh below 0.05.
+            // That of the curved elements is lower.
             assert!(flattest(&mesh) > 0.059, "{}", flattest(&mesh));
         }
     }

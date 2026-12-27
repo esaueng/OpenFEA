@@ -22,8 +22,12 @@ use crate::volume::{SolidMesh, sicn};
 /// Shape that the elements around a moved node keep, unless they were worse
 /// before.
 const MIN_SICN: f64 = 0.25;
+/// The same where that is not enough and several nodes are moved together.
+const LEAST_SICN: f64 = 0.1;
 /// Steps of the search for a better place.
 const STEPS: usize = 60;
+/// Most rounds of moving several nodes together.
+const ROUNDS: usize = 6;
 /// How often the step is halved before the search ends.
 const HALVINGS: usize = 5;
 /// After this many elements for which nothing helped, less than one in
@@ -60,6 +64,8 @@ struct Elements<'m> {
     star: Vec<Vec<u32>>,
     /// The nodes before this one are on the surface and stay.
     fixed: u32,
+    /// Whether several nodes may be moved together.
+    together: bool,
     /// Whether there was no room for a new node.
     cramped: bool,
 }
@@ -100,6 +106,7 @@ impl SolidMesh<'_> {
         let before = self.positions.len();
         let mut work = Elements {
             fixed: self.surface.positions.len() as u32,
+            together: self.stretched.is_some(),
             cramped: false,
             star: vec![Vec::new(); self.positions.len()],
             outer: self.surface.middles.keys().copied().collect(),
@@ -236,9 +243,9 @@ impl Elements<'_> {
         (best, at)
     }
 
-    /// The shape to keep around `tets`, and how many of them fold.
-    fn state(&self, tets: &[[u32; 4]]) -> (f64, usize) {
-        let mut shape = MIN_SICN;
+    /// The shape to keep around `tets`, at most `least`, and how many of them fold.
+    fn state(&self, tets: &[[u32; 4]], least: f64) -> (f64, usize) {
+        let mut shape = least;
         let mut folded = 0;
         for &t in tets {
             let (bound, q) = self.measure(t, t[0], self.positions[t[0] as usize]);
@@ -271,7 +278,7 @@ impl Elements<'_> {
             }
             let star = self.star[v as usize].clone();
             let tets: Vec<[u32; 4]> = star.iter().map(|&t| self.tets[t as usize]).collect();
-            let (shape, folded) = self.state(&tets);
+            let (shape, folded) = self.state(&tets, MIN_SICN);
             let (_, to) = self.search(&tets, v, self.positions[v as usize], shape);
             if self.helps(&tets, v, to, shape, folded) {
                 self.positions[v as usize] = to;
@@ -303,7 +310,7 @@ impl Elements<'_> {
                 self.cramped = true;
                 continue;
             }
-            let (shape, folded) = self.state(&old);
+            let (shape, folded) = self.state(&old, MIN_SICN);
             let start = self.centre(&old, tet, cavity.len() == 1);
             let (worth, at) = self.search(&new, v, start, shape);
             if self.helps(&new, v, at, shape, folded)
@@ -317,11 +324,61 @@ impl Elements<'_> {
                 });
             }
         }
-        let Insertion { at, old, new, .. } = best?;
+        let Some(Insertion { at, old, new, .. }) = best else {
+            let shapes: &[f64] = if self.together {
+                &[MIN_SICN, LEAST_SICN]
+            } else {
+                &[]
+            };
+            return shapes.iter().find_map(|&q| self.repair_together(tet, q));
+        };
         *room -= 2 + new.len() - old.len();
         self.positions.push(at);
         self.star.push(Vec::new());
         Some(self.replace(&old, &new))
+    }
+
+    /// Try to cure element `tet` by moving all inside nodes of the elements
+    /// around its curved edges, one after another and again. Next to a small
+    /// radius with one element around it no single one is enough. Returns the
+    /// elements that changed.
+    fn repair_together(&mut self, tet: [u32; 4], least: f64) -> Option<Vec<u32>> {
+        let sorted = |mut all: Vec<u32>| {
+            all.sort_unstable();
+            all.dedup();
+            all
+        };
+        let mut nodes = tet.to_vec();
+        for [a, b] in TET_EDGES.map(|e| e.map(|i| tet[i])) {
+            if self.curved.contains_key(&key(a, b)) {
+                let around = self.star[a as usize].iter();
+                let around = around.map(|&t| self.tets[t as usize]);
+                nodes.extend(around.filter(|t| t.contains(&b)).flatten());
+            }
+        }
+        nodes.retain(|&v| v >= self.fixed);
+        let nodes = sorted(nodes);
+        let stars = nodes.iter().flat_map(|&v| &self.star[v as usize]);
+        let near = sorted(stars.copied().collect());
+        let tets: Vec<[u32; 4]> = near.iter().map(|&t| self.tets[t as usize]).collect();
+        let (shape, folded) = self.state(&tets, least);
+        let before: Vec<Point3> = nodes.iter().map(|&v| self.positions[v as usize]).collect();
+        for _ in 0..ROUNDS {
+            for &v in &nodes {
+                let star = self.star[v as usize].iter();
+                let tets: Vec<[u32; 4]> = star.map(|&t| self.tets[t as usize]).collect();
+                let from = self.positions[v as usize];
+                self.positions[v as usize] = self.search(&tets, v, from, shape).1;
+            }
+            let v = nodes.first()?;
+            if self.helps(&tets, *v, self.positions[*v as usize], shape, folded) {
+                return Some(near);
+            }
+        }
+        for (&v, p) in nodes.iter().zip(before) {
+            self.positions[v as usize] = p;
+        }
+        None
     }
 
     /// Where the search for a new node starts.
