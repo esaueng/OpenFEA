@@ -175,7 +175,7 @@ function offlineAssetCaching(): PluginOption {
       navigateFallbackDenylist: SERVER_NAVIGATION_DENYLIST,
       cleanupOutdatedCaches: true
       // No runtime caching: the 3D viewer's labels use a self-hosted,
-      // precached Plex face and SceneLabelText keeps their text inside its
+      // precached Archivo face and SceneLabelText keeps their text inside its
       // glyph coverage, so troika never fetches fallback fonts from a CDN.
     }
   });

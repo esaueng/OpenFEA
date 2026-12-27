@@ -1,5 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
-import { hasAutosavedWorkspace } from "../autosaveStorage";
+import { hasAutosavedWorkspace, readAutosavedThemeMode } from "../autosaveStorage";
 
 interface AppErrorBoundaryProps {
   children: ReactNode;
@@ -49,7 +49,7 @@ export class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorB
     if (!error) return this.props.children;
 
     return (
-      <main className="app-crash" role="alert">
+      <main className={`app-crash theme-${readAutosavedThemeMode()}`} role="alert">
         <div className="app-crash-card">
           <h1>Something in the app crashed.</h1>
           <p>

@@ -164,7 +164,7 @@ function measure({ layer, minTarget, known }) {
 
   // Only the names of keys are smaller, and a phone zooms in on a field with less than 16 px.
   const sizeOf = (element) => Number.parseFloat(style(element).fontSize);
-  for (const { element } of texts) if (sizeOf(element) < 12 && !element.matches("kbd")) report("small text", element, style(element).fontSize);
+  for (const { element } of texts) if (sizeOf(element) < 13 && !element.matches("kbd")) report("small text", element, style(element).fontSize);
   if (minTarget === 40) for (const field of root.querySelectorAll("input, select, textarea")) if (isShown(field) && sizeOf(field) < 16) report("small text", field, style(field).fontSize);
 
   const pixel = new OffscreenCanvas(1, 1).getContext("2d", { willReadFrequently: true });

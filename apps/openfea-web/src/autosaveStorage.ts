@@ -82,7 +82,7 @@ function parsePointer(payload: string | null): WorkspacePointer | null {
   try {
     const value = JSON.parse(payload) as { version?: unknown; projectId?: unknown; themeMode?: unknown } | null;
     if (value?.version !== 1) return null;
-    return { projectId: typeof value.projectId === "string" ? value.projectId : null, themeMode: value.themeMode === "light" ? "light" : "dark" };
+    return { projectId: typeof value.projectId === "string" ? value.projectId : null, themeMode: value.themeMode === "dark" ? "dark" : "light" };
   } catch {
     return null;
   }
@@ -107,24 +107,24 @@ export function hasAutosavedWorkspace(storage = getBrowserStorage()): boolean {
  * on the boot path.
  *
  * The restore shell renders before the lazy workspace chunk, so waiting for
- * WorkspaceApp to parse the full project would paint the default dark theme
- * first. Keep this synchronous and narrowly scoped so the first paint matches
+ * WorkspaceApp to parse the full project would paint the default light theme
+ * first. public/startup-theme.js reads the same for the page before the app. Keep this synchronous and narrowly scoped so the first paint matches
  * the saved workspace without parsing a potentially multi-megabyte autosave.
  */
 export function readAutosavedThemeMode(storage = getBrowserStorage()): "dark" | "light" {
   const pointer = readWorkspacePointer(storage);
   if (pointer && !readStorageItem(storage, AUTOSAVE_STORAGE_KEY)) return pointer.themeMode;
   const payload = readStorageItem(storage, AUTOSAVE_UI_STORAGE_KEY);
-  if (!payload) return "dark";
+  if (!payload) return "light";
   try {
     const snapshot = JSON.parse(payload) as unknown;
-    if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) return "dark";
+    if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) return "light";
     const record = snapshot as Record<string, unknown>;
-    if (record.version !== 1 || typeof record.savedAt !== "string") return "dark";
+    if (record.version !== 1 || typeof record.savedAt !== "string") return "light";
     const ui = record.ui;
-    if (!ui || typeof ui !== "object" || Array.isArray(ui)) return "dark";
-    return (ui as Record<string, unknown>).themeMode === "light" ? "light" : "dark";
+    if (!ui || typeof ui !== "object" || Array.isArray(ui)) return "light";
+    return (ui as Record<string, unknown>).themeMode === "dark" ? "dark" : "light";
   } catch {
-    return "dark";
+    return "light";
   }
 }

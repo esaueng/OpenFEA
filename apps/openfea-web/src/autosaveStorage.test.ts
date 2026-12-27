@@ -30,33 +30,33 @@ describe("autosave storage access", () => {
     expect(hasAutosavedWorkspace(storage)).toBe(false);
   });
 
-  test("reads the saved light theme from the lightweight UI snapshot", () => {
+  test("reads the saved dark theme from the lightweight UI snapshot", () => {
     const storage = {
       getItem: vi.fn((key: string) => key === AUTOSAVE_UI_STORAGE_KEY
         ? JSON.stringify({
             version: 1,
             savedAt: "2026-07-27T22:00:00.000Z",
-            ui: { themeMode: "light" }
+            ui: { themeMode: "dark" }
           })
         : null),
       setItem: vi.fn()
     };
 
-    expect(readAutosavedThemeMode(storage)).toBe("light");
+    expect(readAutosavedThemeMode(storage)).toBe("dark");
     expect(storage.getItem).toHaveBeenCalledWith(AUTOSAVE_UI_STORAGE_KEY);
   });
 
   test.each([
     ["missing", null],
     ["malformed", "{"],
-    ["wrong version", JSON.stringify({ version: 2, savedAt: "2026-07-27T22:00:00.000Z", ui: { themeMode: "light" } })],
+    ["wrong version", JSON.stringify({ version: 2, savedAt: "2026-07-27T22:00:00.000Z", ui: { themeMode: "dark" } })],
     ["unknown theme", JSON.stringify({ version: 1, savedAt: "2026-07-27T22:00:00.000Z", ui: { themeMode: "solarized" } })]
-  ])("defaults to dark for a %s UI snapshot", (_label, payload) => {
+  ])("defaults to light for a %s UI snapshot", (_label, payload) => {
     const storage = {
       getItem: vi.fn(() => payload),
       setItem: vi.fn()
     };
 
-    expect(readAutosavedThemeMode(storage)).toBe("dark");
+    expect(readAutosavedThemeMode(storage)).toBe("light");
   });
 });

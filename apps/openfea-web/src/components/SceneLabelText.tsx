@@ -1,7 +1,7 @@
 import { Children, type ComponentProps, type ReactNode } from "react";
 // eslint-disable-next-line no-restricted-imports -- this wrapper is the one sanctioned use of drei's Text.
 import { Text } from "@react-three/drei";
-import sceneLabelFontUrl from "../assets/fonts/ibm-plex-sans-latin-500-normal.woff";
+import sceneLabelFontUrl from "../assets/fonts/archivo-latin-500-normal.woff";
 import { configureTextBuilder } from "troika-three-text";
 import { sceneLabelText } from "../sceneLabelText";
 

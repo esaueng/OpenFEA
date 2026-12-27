@@ -5,8 +5,8 @@ import { SCENE_COLORS } from "../components/viewer/sceneColors";
 export const REPORT_THEME = {
   ink: SCENE_COLORS.light.text,
   muted: SCENE_COLORS.light.muted,
-  line: "#a7aeb5",
-  success: "#1b6b34",
+  line: "#c5ccd3",
+  success: "#1d6b3a",
   warning: SCENE_COLORS.light.warning,
   error: "#b0261d"
 } as const;

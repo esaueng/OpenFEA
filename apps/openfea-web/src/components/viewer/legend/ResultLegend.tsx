@@ -9,7 +9,7 @@ import type { UnitSystem } from "../../../unitDisplay";
 import type { ResultMode } from "../../../workspaceViewTypes";
 import type { OpenPointId } from "../../../state/answer";
 import { notJudgedText } from "../results/notJudged";
-import { PART_COLOR, SCENE_COLORS } from "../sceneColors";
+import { PAPER_COLORS, PART_COLOR } from "../sceneColors";
 import { ResultColorScaleContext, StressComponentContext } from "../viewerContexts";
 import { legendTickExponent, legendTickMultiplier, NORMALIZED, RESULT_LEGEND_NO_VALUE, resultColorScaleForField, resultLegendFallbackUnit, resultLegendRange, type ResultLegendTick, resultLegendTicks, resultLegendTitle, type SafetyFactorLegendBasis, selectedResultField } from "./legendMath";
 import { type LegendScaleProps, type ScaleEnd, ScaleEndChoice, ScaleEndField, ScaleMenu } from "./LegendScaleControls";
@@ -17,7 +17,7 @@ import { type LegendScaleProps, type ScaleEnd, ScaleEndChoice, ScaleEndField, Sc
 const RANGE_KEY_STYLE: CSSProperties = { display: "flex", flexWrap: "wrap", gap: "2px 12px" };
 const RANGE_SWATCH_STYLE: CSSProperties = { display: "inline-block", width: "1.4em", height: "0.7em", marginRight: "0.4em", borderRadius: 2, forcedColorAdjust: "none" };
 /** The strokes the part has there. */
-const HATCH_STYLE: CSSProperties = { forcedColorAdjust: "none", background: `repeating-linear-gradient(135deg, ${SCENE_COLORS.light.text} 0 2px, ${SCENE_COLORS.light.ground} 2px 4px, ${PART_COLOR} 4px 7px)` };
+const HATCH_STYLE: CSSProperties = { forcedColorAdjust: "none", background: `repeating-linear-gradient(135deg, ${PAPER_COLORS.text} 0 2px, ${PAPER_COLORS.ground} 2px 4px, ${PART_COLOR} 4px 7px)` };
 /** Above this many characters the values at the quarters run into the ends. */
 const ROOMY_TICK_LENGTH = 7;
 

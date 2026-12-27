@@ -134,22 +134,29 @@ describe("app CSS", () => {
     expect(cssRule(".panel-section h2")).toMatch(/color:\s*var\(--color-text\)/);
   });
 
-  test("marks what is selected with a bar in the text colour, not by its ground alone", () => {
-    const bar = /box-shadow:\s*inset 3px 0 0 var\(--color-text\);/;
+  test("keeps the fill of what is chosen on the bar while the pointer rests on it", () => {
+    expect(resultsCss).toMatch(/\.result-bar button:hover:not\(:disabled, \[aria-pressed="true"\]\) \{/);
+    expect(resultsCss).not.toMatch(/\.result-bar button:hover(:not\(:disabled\))? \{/);
+  });
+
+  test("marks what is selected with a ring, not by its ground alone", () => {
+    const ring = /box-shadow:\s*inset 0 0 0 1\.5px var\(--color-chosen\);/;
+    // The segment alone stands out too little from its trough.
+    expect(baseRule(".segmented button.active")).toMatch(ring);
     const paletteCss = readFileSync(resolve(__dirname, "command-palette.css"), "utf8");
-    expect(shellRule(".outline-row.selected")).toMatch(bar);
-    expect(baseRule('.command-palette-list li[aria-selected="true"]', paletteCss)).toMatch(bar);
-    expect(baseRule('.dialog-list button[aria-pressed="true"]', dialogsCss)).toMatch(bar);
-    expect(baseRule('.play-jumps [aria-pressed="true"]', playCss)).toMatch(/box-shadow:\s*inset 0 -2px 0 var\(--color-text\);/);
-    expect(shellRule(".study-type-option:has(input:checked)")).toMatch(bar);
+    expect(shellRule(".outline-row.selected")).toMatch(ring);
+    expect(baseRule('.command-palette-list li[aria-selected="true"]', paletteCss)).toMatch(ring);
+    expect(baseRule('.dialog-list button[aria-pressed="true"]', dialogsCss)).toMatch(ring);
+    expect(baseRule('.play-jumps [aria-pressed="true"]', playCss)).toMatch(ring);
+    expect(shellRule(".study-type-option:has(input:checked)")).toMatch(ring);
     // The rows of the panels: a radio, or a switch on its row.
-    expect(baseRule('.panel-rows > :is([aria-checked="true"], :has(> [aria-pressed="true"]))')).toMatch(bar);
+    expect(baseRule('.panel-rows > :is([aria-checked="true"], :has(> [aria-pressed="true"]))')).toMatch(ring);
     // High contrast drops grounds and shadows, so there the choice is an outline.
     expect(tokens).toMatch(/@media \(forced-colors: active\) \{\s*\[aria-pressed="true"\],\s*\[aria-selected="true"\],\s*\[aria-checked="true"\],\s*\.study-type-option:has\(input:checked\) \{\s*outline:\s*2px solid Highlight;/);
   });
 
-  test("shows a switch that is on by a bar, not by the fill of the main action", () => {
-    expect(baseRule('.secondary[aria-pressed="true"]')).toMatch(/background:\s*var\(--color-selected\);\s*box-shadow:\s*inset 0 -2px 0 var\(--color-text\);/);
+  test("shows a switch that is on by a ring, not by the fill of the main action", () => {
+    expect(baseRule('.secondary[aria-pressed="true"]')).toMatch(/background:\s*var\(--color-selected\);\s*box-shadow:\s*inset 0 0 0 1\.5px var\(--color-chosen\);/);
   });
 
   test("marks a wrong value on the box of its field and gives the reason a sign", () => {
@@ -424,17 +431,17 @@ describe("app CSS", () => {
   });
 
   test("sets the side panel one type step above the chrome, in sentence case", () => {
-    // Plan 035 increment 0: the panel reads at 14px while the top bar, status bar and
-    // viewer overlays stay at 13px. The panel remaps the scale rather than retyping rules.
-    expect(tokens).toMatch(/--fs-base:\s*13px;/);
-    expect(tokens).toMatch(/--panel-fs-base:\s*14px;/);
+    // Plan 035 increment 0: the panel reads at 15px while the top bar, status bar and
+    // viewer overlays stay at 14px. The panel remaps the scale rather than retyping rules.
+    expect(tokens).toMatch(/--fs-base:\s*14px;/);
+    expect(tokens).toMatch(/--panel-fs-base:\s*15px;/);
     const sidePanel = baseRule(".side-panel");
     for (const step of ["sm", "base"]) {
       expect(sidePanel, step).toMatch(new RegExp(`--fs-${step}:\\s*var\\(--panel-fs-${step}\\);`));
     }
     // Inherited font-size is computed at body, so the panel must restate it.
     expect(sidePanel).toMatch(/font-size:\s*var\(--fs-base\);/);
-    // Button labels stay at 13px so the two-up view grid and Back/Next fit one line.
+    // Button labels stay a step smaller so the two-up view grid and Back/Next fit one line.
     expect(baseRule(":where(.side-panel) button")).toMatch(/font-size:\s*var\(--fs-sm\);/);
 
   });

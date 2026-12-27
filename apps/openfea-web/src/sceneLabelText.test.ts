@@ -4,7 +4,7 @@ import { inflateSync } from "node:zlib";
 import { describe, expect, test } from "vitest";
 import { sceneLabelFontCovers, sceneLabelText } from "./sceneLabelText";
 
-const FONT_PATH = resolve(__dirname, "assets/fonts/ibm-plex-sans-latin-500-normal.woff");
+const FONT_PATH = resolve(__dirname, "assets/fonts/archivo-latin-500-normal.woff");
 
 describe("scene label font coverage", () => {
   test("matches the code points the bundled WOFF actually maps", () => {

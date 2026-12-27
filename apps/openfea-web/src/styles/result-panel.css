@@ -155,7 +155,7 @@
 }
 
 .goal-findings td {
-  font-weight: var(--fw-medium);
+  font-weight: var(--fw-semibold);
   white-space: nowrap;
 }
 
@@ -175,16 +175,17 @@
 }
 
 .goal-findings [data-state="missed"] td:last-child {
-  color: var(--color-error);
+  color: var(--color-past);
 }
 
 /* ---- Open point ---- */
 
 .open-point.decides {
-  margin: 0 calc(-1 * var(--sp-4));
-  padding-inline: calc(var(--sp-4) - 3px) var(--sp-4);
+  margin: 0 calc(-1 * var(--sp-2)) var(--sp-2);
+  padding-inline: var(--sp-3);
   background: var(--color-warning-tint);
-  border-left: 3px solid var(--color-warning);
+  border: 1px solid color-mix(in srgb, var(--color-warning) 40%, transparent);
+  border-radius: var(--radius-md);
 }
 
 .open-point p {
