@@ -111,7 +111,7 @@ export function ProjectStorageNotice({ preference, busy, recoveryNeeded, analyti
       </label>
       <button className="secondary" type="button" disabled={!analyticsEnabled} onClick={downloadDiagnosticReport}>Download diagnostic report</button>
       <small>Report contains only allowlisted counts from this page since opt-in. Review the JSON before sharing it yourself. No automatic upload.</small>
-      <small>Remembered in this browser. Change it anytime from Storage in the project menu. Basic server counters measure API reliability separately; local operations require the optional choice above.</small>
+      <small>Remembered in this browser. Change it anytime from Storage in the project menu. Without this choice, OpenFEA counts only how often it is opened, as a daily total for everyone, and how its server responds. Nothing is stored in your browser for that and nobody is identified. Do Not Track and Global Privacy Control turn off the count of opens.</small>
     </aside>
   );
 }

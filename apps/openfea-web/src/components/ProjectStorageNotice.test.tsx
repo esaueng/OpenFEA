@@ -91,6 +91,9 @@ describe("ProjectStorageNotice", () => {
     expect(html).toContain("No automatic upload");
     expect(html).toContain('type="checkbox"');
     expect(optedOut).toContain("Optional usage analytics");
+    // What is counted without the choice is said beside it.
+    expect(optedOut).toContain("counts only how often it is opened");
+    expect(optedOut).toContain("Do Not Track and Global Privacy Control turn off the count of opens");
   });
 
   test("lays out the analytics choice with a rule that exists", () => {

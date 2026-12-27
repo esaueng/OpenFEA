@@ -404,6 +404,11 @@
   text-decoration: none;
 }
 
+/* Beside plain text, so it has to look like a link. */
+.start-footer .start-counting a {
+  text-decoration: underline;
+}
+
 /* Lets the drop through to the page behind it. */
 .start-drop {
   position: fixed;
