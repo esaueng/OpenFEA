@@ -7,7 +7,7 @@ import type { ViewerLoadMarker } from "../../workspaceViewTypes";
 import { LoadGlyph } from "./annotations/loadGlyphs";
 import type { ViewerOrbitControls } from "./camera/cameraPoses";
 import { ShiftPanControls } from "./camera/CameraControllers";
-import { PullControls, type PullEnds } from "./PullControls";
+import { PullControls, type PullHandleData } from "./PullControls";
 import { mountScene, type TestScene } from "./sceneTestHarness";
 
 const face: DisplayFace = { id: "top", label: "Top", color: "#fff", center: [0, 0, 0], normal: [0, 1, 0], stressValue: 0 };
@@ -19,13 +19,13 @@ afterEach(async () => {
   scene = null;
 });
 
-async function show({ marker = down, hasHandle = true, inFront = false } = {}) {
+async function show({ marker = down, hasHandle = true, inFront = false, scale = 1 } = {}) {
   const pull = { onStart: vi.fn(), onPull: vi.fn(), onEnd: vi.fn() };
   const controls = { current: { enabled: true, target: new THREE.Vector3(), update: () => {} } as unknown as ViewerOrbitControls };
   const [onInteractionChange, reachesCamera, picks] = [vi.fn(), vi.fn(), vi.fn()];
   scene = await mountScene(
     <>
-      <LoadGlyph marker={marker} face={face} hasHandle={hasHandle} />
+      <LoadGlyph marker={marker} face={face} hasHandle={hasHandle} scale={scale} />
       {inFront ? <mesh position={[1.5, 1.5, 1.5]} userData={{ openfeaSectionClippable: true }}><boxGeometry args={[2, 2, 2]} /><meshBasicMaterial /></mesh> : null}
       <PullControls controlsRef={controls} pull={pull} onInteractionChange={onInteractionChange} />
       <ShiftPanControls controlsRef={controls} />
@@ -42,14 +42,15 @@ async function show({ marker = down, hasHandle = true, inFront = false } = {}) {
     const seen = point.clone().project(camera);
     return { x: (seen.x + 1) / 2 * size.width, y: (1 - seen.y) / 2 * size.height };
   };
-  let ends: PullEnds["openfeaPull"] | undefined;
-  root.traverse(({ userData }) => { ends ??= (userData as Partial<PullEnds>).openfeaPull; });
+  let ends: PullHandleData["openfeaPull"] | undefined;
+  root.traverse(({ userData }) => { ends ??= (userData as Partial<PullHandleData>).openfeaPull; });
   const send = (type: string, { x, y }: { x: number; y: number }, patch = {}) => act(async () => {
     canvas.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), { clientX: x, clientY: y, button: 0, buttons: 0, pointerId: 1, pointerType: "mouse", shiftKey: false, ...patch }));
   });
   const free = ends && at(ends.free);
   const fixed = ends && at(ends.fixed);
-  return { pull, controls, onInteractionChange, reachesCamera, picks, canvas, send, free, fixed };
+  const rim = ends && Math.abs(at(ends.free.clone().addScaledVector(new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0), ends.radius)).x - free!.x);
+  return { pull, controls, onInteractionChange, reachesCamera, picks, canvas, send, free, fixed, rim };
 }
 
 test("a drag of the handle stretches the arrow, and the camera and the picking stay out of it", async () => {
@@ -115,4 +116,18 @@ test("another button, a handle behind the part and an arrow without one are left
   expect([behind.pull.onStart.mock.calls.length, behind.reachesCamera.mock.calls.length]).toEqual([0, 1]);
   await scene!.unmount();
   expect((await show({ hasHandle: false })).free).toBeUndefined();
+});
+
+test("a handle that is seen large is taken at its rim, and a small one from a little beside it", async () => {
+  const large = await show({ scale: 6 });
+  expect(large.rim).toBeGreaterThan(20);
+  await large.send("pointerdown", { x: large.free!.x + large.rim! + 3, y: large.free!.y });
+  expect([large.pull.onStart.mock.calls.length, large.reachesCamera.mock.calls.length]).toEqual([0, 1]);
+  await large.send("pointerdown", { x: large.free!.x + large.rim! - 2, y: large.free!.y });
+  expect([large.pull.onStart.mock.calls.length, large.reachesCamera.mock.calls.length]).toEqual([1, 1]);
+  await scene!.unmount();
+  const small = await show({ scale: 0.3 });
+  expect(small.rim).toBeLessThan(8);
+  await small.send("pointerdown", { x: small.free!.x + 12, y: small.free!.y });
+  expect(small.pull.onStart).toHaveBeenCalledTimes(1);
 });

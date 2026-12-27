@@ -77,7 +77,7 @@ export function EntryBox({ entryRef, element, labels }: { entryRef: EntryRef; el
           unitSystem={unitSystem}
           example={quantity.example[unitSystem]}
           check={(next) => quantityProblem(entry, name, quantity.key, next)}
-          steps={pullableQuantity(entry) ? { onStep: (count, fine) => entries.step(entryRef, count, fine), onEnd: entries.endPull } : undefined}
+          steps={pullableQuantity(entry) ? { onStep: (count, fine) => entries.step(entryRef, count, fine), onEnd: entries.endSteps } : undefined}
           onStore={(next) => {
             if (next !== undefined) entries.setQuantity(entryRef, quantity.key, next);
             // After Enter the cursor goes on to the next number, if one is missing.

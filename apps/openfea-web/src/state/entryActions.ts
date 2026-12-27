@@ -42,6 +42,18 @@ export function createEntryActions(runtime: WorkspaceRuntime, documents: Pick<Do
     });
   }
 
+  /** Whether the pointer has hold of the arrow. */
+  let isHeld = false;
+
+  /** Stores what is on screen, as one change however far it went, or takes it back. */
+  function endPull(keep: boolean): void {
+    isHeld = false;
+    const { pulled } = store.getState().viewer;
+    if (!pulled) return;
+    if (keep) change("Edit", pulled.ref, (study, _displayModel, state) => setEntryQuantity(study, pulled.ref, pulled.key, pulled.stored, select.unitSystem(state)));
+    store.update((state) => patchSlice(state, "viewer", { pulled: null }));
+  }
+
   /** The faces of the open entry stay marked while they change. */
   const changeFaces = (ref: EntryRef, edit: Change, verb: "Edit" | "Move" = "Edit") => {
     edits.storeUsable();
@@ -105,18 +117,22 @@ export function createEntryActions(runtime: WorkspaceRuntime, documents: Pick<Do
     },
 
     setQuantity: (ref: EntryRef, key: string, stored: number) => change("Edit", ref, (study, _displayModel, state) => setEntryQuantity(study, ref, key, stored, select.unitSystem(state))),
-    /** The arrow of a load is taken hold of. What is typed in a field counts first. */
-    startPull: (): void => edits.storeUsable(),
+    /** The arrow of a load is taken hold of. What is typed in a field, or was stepped to with a held key, counts first. */
+    startPull(): void {
+      const note = edits.untaken();
+      endPull(true);
+      isHeld = true;
+      if (note) say(runtime, note);
+    },
     /** Its arrow is `stretch` times as long as the study has it. */
     pull: (ref: EntryRef, stretch: number, fine: boolean): void => showPulled(ref, (size) => pulledSize(size, stretch, fine)),
-    /** The same with a key, from the size on screen. */
-    step: (ref: EntryRef, steps: number, fine: boolean): void => showPulled(ref, (size, current) => steppedSize(size, current, steps, fine)),
-    /** Stores what is on screen, as one change however far it went, or takes it back. */
-    endPull(keep: boolean): void {
-      const { pulled } = store.getState().viewer;
-      if (!pulled) return;
-      if (keep) change("Edit", pulled.ref, (study, _displayModel, state) => setEntryQuantity(study, pulled.ref, pulled.key, pulled.stored, select.unitSystem(state)));
-      store.update((state) => patchSlice(state, "viewer", { pulled: null }));
+    endPull,
+    /** The same with a key, from the size on screen. While the arrow is held, a key neither changes nor stores it. */
+    step(ref: EntryRef, steps: number, fine: boolean): void {
+      if (!isHeld) showPulled(ref, (size, current) => steppedSize(size, current, steps, fine));
+    },
+    endSteps(keep: boolean): void {
+      if (!isHeld) endPull(keep);
     },
     setDirection: (ref: EntryRef, choice: LoadDirectionChoice) => change("Edit", ref, (study, displayModel) => setLoadDirection(study, ref, choice, displayModel)),
     setRemotePoint: (ref: EntryRef, remotePoint: [number, number, number]) => change("Edit", ref, (study) => setEntryParameters(study, ref, { remotePoint }, "remote point changed")),

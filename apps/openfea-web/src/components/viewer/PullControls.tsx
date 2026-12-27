@@ -15,10 +15,13 @@ export interface ArrowPull {
   onEnd: (keep: boolean) => void;
 }
 
-/** What the handle at the free end of an arrow carries as `userData`: both ends, in its own coordinates. */
-export interface PullEnds { openfeaPull: { fixed: THREE.Vector3; free: THREE.Vector3 } }
+/** Both ends of an arrow. */
+export interface PullEnds { fixed: THREE.Vector3; free: THREE.Vector3 }
 
-/** How near to the handle a press takes hold of it, in pixels. */
+/** What the handle at the free end of an arrow carries as `userData`, in its own coordinates. */
+export interface PullHandleData { openfeaPull: PullEnds & { radius: number } }
+
+/** How near to its middle a press takes hold of a handle that looks smaller than this, in pixels. */
 const REACH = { mouse: 14, finger: 24 };
 
 /** Pulls the handle of the open load. A press anywhere else is left to the camera and to picking. */
@@ -43,16 +46,18 @@ export function PullControls({ controlsRef, pull, onInteractionChange }: { contr
       });
       if (!handle) return null;
       const { userData, matrixWorld } = handle as THREE.Object3D;
-      const { fixed, free } = (userData as PullEnds).openfeaPull;
+      const { fixed, free, radius } = (userData as PullHandleData).openfeaPull;
       const frame = element.getBoundingClientRect();
-      const [fixedInScene, freeInScene] = [fixed, free].map((end) => end.clone().applyMatrix4(matrixWorld)) as [THREE.Vector3, THREE.Vector3];
-      const [fixedAt, freeAt] = [fixedInScene, freeInScene].map((end) => {
-        const seen = end.clone().project(latest.current.camera);
-        return { x: frame.left + (seen.x + 1) / 2 * frame.width, y: frame.top + (1 - seen.y) / 2 * frame.height, inSight: Math.abs(seen.z) <= 1 };
-      }) as [ScreenPoint, ScreenPoint & { inSight: boolean }];
-      const reach = event.pointerType === "touch" || (!event.pointerType && matchesMedia(COARSE_POINTER_QUERY)) ? REACH.finger : REACH.mouse;
-      if (!freeAt.inSight || Math.hypot(event.clientX - freeAt.x, event.clientY - freeAt.y) > reach) return null;
       const { camera: eye } = latest.current;
+      const [fixedInScene, freeInScene] = [fixed, free].map((end) => end.clone().applyMatrix4(matrixWorld)) as [THREE.Vector3, THREE.Vector3];
+      const rimInScene = new THREE.Vector3().setFromMatrixColumn(eye.matrixWorld, 0).setLength(radius * matrixWorld.getMaxScaleOnAxis()).add(freeInScene);
+      const [fixedAt, freeAt, rimAt] = [fixedInScene, freeInScene, rimInScene].map((point) => {
+        const seen = point.clone().project(eye);
+        return { x: frame.left + (seen.x + 1) / 2 * frame.width, y: frame.top + (1 - seen.y) / 2 * frame.height, inSight: Math.abs(seen.z) <= 1 };
+      }) as [ScreenPoint, ScreenPoint & { inSight: boolean }, ScreenPoint];
+      const reach = event.pointerType === "touch" || (!event.pointerType && matchesMedia(COARSE_POINTER_QUERY)) ? REACH.finger : REACH.mouse;
+      const distance = Math.hypot(event.clientX - freeAt.x, event.clientY - freeAt.y);
+      if (!freeAt.inSight || distance > Math.max(reach, Math.hypot(rimAt.x - freeAt.x, rimAt.y - freeAt.y))) return null;
       const from = eye instanceof THREE.OrthographicCamera ? eye.getWorldDirection(new THREE.Vector3()).multiplyScalar(-eye.position.distanceTo(freeInScene)).add(freeInScene) : eye.position;
       return isHidden(freeInScene, from, scene) ? null : screenPull(fixedAt, freeAt);
     }

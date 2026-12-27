@@ -67,7 +67,7 @@ export function EntryForm({ entry, entryRef, project, context, entries, takesCur
       unitSystem={unitSystem}
       example={quantity.example[unitSystem]}
       check={(value) => quantityProblem(entry, name, quantity.key, value)}
-      steps={quantity.key === pullable?.key ? { onStep: (count, fine) => entries.step(entryRef, count, fine), onEnd: entries.endPull } : undefined}
+      steps={quantity.key === pullable?.key ? { onStep: (count, fine) => entries.step(entryRef, count, fine), onEnd: entries.endSteps } : undefined}
       onStore={(value) => {
         if (value === undefined) return;
         onResult(entries.setQuantity(entryRef, quantity.key, value));

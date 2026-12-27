@@ -225,7 +225,8 @@ reaches only what is still to be seen; the cut itself is no face.
 
 **Pull the arrow of a load** to change its size. While a load is open its arrow has
 a round handle at the end that leads away from the part. Twice the length is
-twice the load. The size goes in round steps, with Shift in fine ones, and the
+twice the load. The arrow is drawn at 0.4 to 4 times its length; beyond that only
+the number goes on. The size goes in round steps, with Shift in fine ones, and the
 study has it when you let go; then the arrow is as long as before. Escape while
 you pull gives back the size it had. The direction stays: choose it in the box
 beside the arrow. A pressure all round a hole has no arrow, so its size is typed.

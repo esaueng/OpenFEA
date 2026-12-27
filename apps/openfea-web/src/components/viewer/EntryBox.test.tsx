@@ -133,6 +133,33 @@ describe("the box at the arrow", () => {
       expect(app.study().loads[0]!.parameters.value).toBe(4000);
     });
 
+    test("says so when what was typed is no size, and is pulled from the size it has", () => {
+      const app = sized();
+      fireEvent.change(number("L1 force"), { target: { value: "abc" } });
+      act(() => app.entries.startPull());
+      expect(app.status()).toContain("What you typed was not taken.");
+      act(() => app.entries.pull(L1, 2, false));
+      act(() => app.entries.endPull(true));
+      expect(app.study().loads[0]!.parameters.value).toBe(6800);
+    });
+
+    test("leaves the keys out while its arrow is held, and stores what they had stepped to before", () => {
+      const app = sized();
+      const steps = app.steps();
+      key("ArrowUp");
+      act(() => app.entries.startPull());
+      expect([app.study().loads[0]!.parameters.value, app.steps()]).toEqual([3500, steps + 1]);
+      act(() => app.entries.pull(L1, 2, false));
+      key("ArrowUp");
+      fireEvent.keyUp(number("L1 force"), { key: "ArrowUp" });
+      expect([number("L1 force").value, app.study().loads[0]!.parameters.value]).toEqual(["7000", 3500]);
+      act(() => app.entries.endPull(false));
+      expect([app.study().loads[0]!.parameters.value, app.steps()]).toEqual([3500, steps + 1]);
+      key("ArrowUp");
+      fireEvent.keyUp(number("L1 force"), { key: "ArrowUp" });
+      expect(app.study().loads[0]!.parameters.value).toBe(3600);
+    });
+
     test("steps with the arrow keys while they are held, in the unit on screen", () => {
       const app = sized();
       const steps = app.steps();

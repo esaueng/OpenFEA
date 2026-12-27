@@ -5,7 +5,7 @@ import * as THREE from "three";
 import { pointOnAxis } from "../../../bearingFaces";
 import { faceNormalIsUsable, loadMarkerViewportPresentation } from "../../../loadPreview";
 import type { ViewerLoadMarker } from "../../../workspaceViewTypes";
-import type { PullEnds } from "../PullControls";
+import type { PullEnds, PullHandleData } from "../PullControls";
 import { useSceneColors } from "../viewerContexts";
 import { ignoreRays, MarkRing } from "./marks";
 import { LabelPlace } from "./sceneLabels";
@@ -47,6 +47,7 @@ const SHORTEST_STRETCH = 0.4;
 const LONGEST_STRETCH = 4;
 /** From the end of the arrow to the middle of its handle. */
 const HANDLE_GAP = 0.09;
+const HANDLE_RIM = 0.105;
 
 /**
  * The arrow of a bearing load, and the direction that leads out of the part
@@ -89,7 +90,7 @@ function arrowLength({ stretch = 1 }: ViewerLoadMarker, scale: number): number {
 }
 
 /** The ends of an arrow for the one who pulls it: a load that pushes on its face is pulled at its tail, one that leads away from it at its tip. */
-export function pullEnds({ start, end, isTipFree = false }: { start: THREE.Vector3; end: THREE.Vector3; isTipFree?: boolean }, outward: THREE.Vector3, gap: number): PullEnds["openfeaPull"] {
+export function pullEnds({ start, end, isTipFree = false }: { start: THREE.Vector3; end: THREE.Vector3; isTipFree?: boolean }, outward: THREE.Vector3, gap: number): PullEnds {
   const [fixed, last] = isTipFree || end.clone().sub(start).dot(outward) > 1e-6 ? [start, end] : [end, start];
   return { fixed, free: last.clone().add(last.clone().sub(fixed).setLength(gap)) };
 }
@@ -118,11 +119,11 @@ export function LoadGlyph({ marker, face, scale = 1, hasHandle = false }: { mark
 }
 
 /** Where an arrow is taken hold of: a ball with a rim. The part hides it like the arrow. */
-function PullHandle({ ends, tone, scale }: { ends: PullEnds["openfeaPull"]; tone: "load" | "muted"; scale: number }) {
+function PullHandle({ ends, tone, scale }: { ends: PullEnds; tone: "load" | "muted"; scale: number }) {
   const colors = useSceneColors();
   return (
-    <group userData={{ openfeaPull: ends } satisfies PullEnds}>
-      {[{ radius: 0.07, color: colors.ground, side: THREE.FrontSide }, { radius: 0.105, color: colors[tone], side: THREE.BackSide }].map(({ radius, color, side }) => (
+    <group userData={{ openfeaPull: { ...ends, radius: HANDLE_RIM * scale } } satisfies PullHandleData}>
+      {[{ radius: 0.07, color: colors.ground, side: THREE.FrontSide }, { radius: HANDLE_RIM, color: colors[tone], side: THREE.BackSide }].map(({ radius, color, side }) => (
         <mesh key={side} position={ends.free.toArray()} raycast={ignoreRays}>
           <sphereGeometry args={[radius * scale, 24, 16]} />
           <meshBasicMaterial color={color} side={side} toneMapped={false} />
