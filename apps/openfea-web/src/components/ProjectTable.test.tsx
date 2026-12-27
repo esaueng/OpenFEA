@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import "fake-indexeddb/auto";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { LibraryEntry } from "../lib/projectLibrary";
 import type { ProjectShelf } from "../lib/projectShelf";
@@ -190,5 +190,19 @@ describe("the order of the page", () => {
     startScreen(shelfOf(), [], { name: "Lift arm", note: "This project is still open.", isUnsaved: false, onContinue: vi.fn() });
     await screen.findByText(/^Projects you start or open/);
     expect(sections()).toEqual(["Your projects", "Samples"]);
+  });
+
+  test("is settled once both lists are read, or could not be", async () => {
+    const reads = { library: Promise.withResolvers<LibraryEntry[]>(), files: Promise.withResolvers<RecentProjectEntry[]>() };
+    const waiting = () => document.querySelectorAll('section[aria-busy="true"]').length;
+    render(<StartScreen themeMode="dark" input={NEW_START} onInputChange={vi.fn()} onThemeModeChange={vi.fn()} onLoadSample={vi.fn()} onCreateProject={vi.fn()} onOpenProject={vi.fn()} onOpenStored={vi.fn()} library={{ ...shelfOf(), list: () => reads.library.promise }} files={{ list: () => reads.files.promise, remove: vi.fn() }} />);
+    expect(waiting()).toBe(2);
+    await act(async () => reads.library.resolve([]));
+    expect(waiting()).toBe(2);
+    // It is not known yet that there is nothing to show, so the samples do not go first and then back.
+    expect(sections()).toEqual(["Your projects", "Samples"]);
+    await act(async () => reads.files.reject(new Error("unreadable")));
+    expect(waiting()).toBe(0);
+    expect(sections()).toEqual(["Samples", "Your projects"]);
   });
 });

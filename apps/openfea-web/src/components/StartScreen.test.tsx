@@ -109,7 +109,8 @@ describe("the part", () => {
     update({ reading, opening: true });
     expect(screen.getByText("Reading Arm.STEP…").getAttribute("role")).toBe("status");
     update({ reading: { kind: "project", name: "arm.openfea.json" } });
-    expect(screen.getByText("Reading arm.openfea.json…").closest("section")).toBe(screen.getByRole("region", { name: "Your projects" }));
+    // In the bar, which is in view wherever the page is scrolled to.
+    expect(within(screen.getByRole("banner")).getByRole("status").textContent).toBe("Reading arm.openfea.json…");
     update({ error: "The STEP file contains invalid geometry." });
     expect(alertText()).toBe("The STEP file contains invalid geometry.");
   });
@@ -229,7 +230,10 @@ describe("the samples", () => {
     fireEvent.click(rows[1]!);
     fireEvent.click(rows[3]!);
     expect(onLoadSample.mock.calls).toEqual([["plate", "static_stress"], ["column", "linear_buckling"]]);
-    expect(document.getElementById(rows[3]!.getAttribute("aria-describedby")!)!.textContent).toBe("A slender post folds sideways long before its material is overstressed. Base held, 4,000 N down on the top.");
+    // The label takes the place of the text in the button, so the description has the mark as well.
+    const described = (row: HTMLElement) => row.getAttribute("aria-describedby")!.split(" ").map((id) => document.getElementById(id)!.textContent).join(" ");
+    expect(described(rows[0]!)).toMatch(/^Start here Pull the arrow/);
+    expect(described(rows[3]!)).toBe("A slender post folds sideways long before its material is overstressed. Base held, 4,000 N down on the top.");
   });
 });
 

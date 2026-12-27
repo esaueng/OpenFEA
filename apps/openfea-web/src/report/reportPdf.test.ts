@@ -68,8 +68,10 @@ describe("renderReportPdf", () => {
     usual.results = [{ label: "Force", value: "13\u202f488,5 N" }];
     expect(await fontsOf(usual)).toEqual(new Set(["Archivo"]));
     const greek = { ...usual, projectName: "Βραχίονας" };
-    greek.loads.rows[0]![0] = "Нагрузка";
     expect(await fontsOf(greek)).toEqual(new Set(["Archivo", "IBMPlexSans"]));
+    const cell = fixtureReport();
+    cell.loads.rows[0]![0] = "Нагрузка";
+    expect(await fontsOf(cell)).toEqual(new Set(["Archivo", "IBMPlexSans"]));
     // Each letter is a glyph of four digits; one that the font lacks would be left out.
     const glyphs = (await streamsOf(await render(greek))).flatMap((content) => [...content.matchAll(/<([\da-f]+)> Tj/gi)].map(([, hex]) => hex!));
     expect(glyphs[0]).toHaveLength("Βραχίονας".length * 4);

@@ -45,7 +45,11 @@
 
 .start-bar > span {
   flex: 1;
+  min-width: 0;
   padding-left: var(--sp-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .start-bar .icon-button {
@@ -108,6 +112,17 @@
   margin-top: 44px;
 }
 
+/* The two lists may swap places once they are read. A storage that never answers holds them back no longer than this. */
+.start-scroll > main > section[aria-busy="true"] {
+  animation: start-lists-wait 0.5s step-end;
+}
+
+@keyframes start-lists-wait {
+  from {
+    visibility: hidden;
+  }
+}
+
 .start-page .text-button {
   padding-inline: 0;
   font-size: var(--fs-base);
@@ -129,7 +144,7 @@
   margin-bottom: var(--sp-2);
 }
 
-.start-heading > p + p,
+.start-heading > button + p,
 #start-samples-title + p {
   margin-left: auto;
 }

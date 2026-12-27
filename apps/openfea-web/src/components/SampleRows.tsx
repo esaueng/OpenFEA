@@ -20,9 +20,9 @@ export function SampleRows({ onOpen, showsFirst = false }: SampleRowsProps) {
         const isFirst = showsFirst && sample.id === FIRST_SAMPLE.id && analysisType === FIRST_SAMPLE.analysisType;
         return (
           <li key={textId} className={isFirst ? "first-sample" : undefined}>
-            <button type="button" aria-label={`${sample.shortTitle}, ${name}`} aria-describedby={textId} onClick={() => onOpen(sample.id, analysisType)}>
+            <button type="button" aria-label={`${sample.shortTitle}, ${name}`} aria-describedby={isFirst ? `${textId}-first ${textId}` : textId} onClick={() => onOpen(sample.id, analysisType)}>
               {isFirst ? <PulledBracket /> : <AnalysisDrawing type={analysisType} />}
-              <strong>{sample.shortTitle}{isFirst ? <em>Start here</em> : null}</strong>
+              <strong>{sample.shortTitle}{isFirst ? <em id={`${textId}-first`}>Start here</em> : null}</strong>
               <span id={textId}>{isFirst ? <b>Pull the arrow to change the load, then press Run. </b> : null}{sample.lesson} <small>{sample.support}, {sample.load}.</small></span>
               <small>{name}</small>
             </button>

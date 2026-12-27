@@ -458,6 +458,7 @@ function workspaceForProject(state: WorkspaceState, response: SampleProjectRespo
     mesh: IDLE_MESH,
     imports: { ...state.imports, sizeQuestion: null },
     notices: fresh.notices,
+    messages: { ...state.messages, news: null },
     storage: { ...state.storage, recoveryNeeded: false }
   });
   return withMessage(patchSlice(opened, "navigation", { activeStep: step ?? (data ? "results" : "model") }), response.message ?? "Project opened.");
