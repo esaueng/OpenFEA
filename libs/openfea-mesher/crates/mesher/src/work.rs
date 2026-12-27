@@ -4,18 +4,14 @@
 //! exact geometry and keeps the face tags. An operation that would turn a
 //! triangle over, or away from the exact normals, is refused.
 
-use std::sync::Arc;
-
 use openfea_tetra::math::HashMap;
 use openfea_tetra::math::{Point3, Vec3};
 use smallvec::SmallVec;
 
 use crate::MeshError;
 use crate::carrier::{FaceCarrier, distance};
-use crate::prepare::Prepared;
 use crate::seed::{Chain, Seed};
 use crate::size::SizeField;
-use crate::stretch::{Map, longer_chains};
 
 /// A metric length above this gets a new node in the middle.
 pub const LONG: f64 = std::f64::consts::SQRT_2;
@@ -191,35 +187,6 @@ impl<'a> Work<'a> {
         }
         work.check_facing()?;
         Ok(work)
-    }
-
-    /// The same mesh on the part itself, after it was made on the shorter one
-    /// that `map` makes of it.
-    pub(crate) fn lengthened<'b>(
-        self,
-        prepared: &Prepared<'b>,
-        map: &Arc<Map>,
-    ) -> Result<Work<'b>, MeshError> {
-        let pos: Vec<Point3> = self.pos.iter().map(|&p| map.lengthen(p)).collect();
-        Ok(Work {
-            faces: prepared.faces.clone(),
-            chains: longer_chains(prepared, map, self.chains, &pos)?,
-            pos,
-            kind: self.kind,
-            // The parameters and normals are those of the part.
-            sides: self.sides,
-            size: self.size,
-            known: vec![f64::NAN; self.tris.len()],
-            tris: self.tris,
-            tags: self.tags,
-            ring: self.ring,
-            features: self.features,
-            field: self.field.along(Arc::clone(map)),
-            live: self.live,
-            changed: self.changed,
-            listed: self.listed,
-            restless: self.restless,
-        })
     }
 
     /// Refuse a face whose triangles run the other way round than its exact

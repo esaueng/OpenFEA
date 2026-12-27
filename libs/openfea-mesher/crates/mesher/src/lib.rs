@@ -26,9 +26,11 @@
 //! 6. `quadratic`: middle nodes on the exact surface, with a proof for every
 //!    element that it does not fold.
 //! 7. `attempt`: the stages again where the mesh has more nodes than the caller
-//!    allows, with elements that are longer along straight pieces of the part
-//!    (`straight`, [`stretch`]) or larger everywhere, or with smaller ones
-//!    around elements that would fold. The result says what was changed.
+//!    allows, or with smaller elements around those that would fold. Too many
+//!    nodes are first saved along the straight pieces of the part (`straight`,
+//!    [`stretch`]): these are taken out (`shorter`), and in the finished mesh a
+//!    flat section (`section`) is drawn out in their place (`sweep`). If that
+//!    is not enough all elements get larger. The result says what was changed.
 //!
 //! A solid of several separate lumps is refused unless
 //! [`MeshOptions::separate_lumps`] is set: a support on one of them does not
@@ -76,11 +78,14 @@ pub mod prepare;
 pub mod quadratic;
 pub mod remesh;
 pub mod remus;
+mod section;
 pub mod seed;
+mod shorter;
 pub mod size;
 mod straight;
 pub mod stretch;
 pub mod surface;
+mod sweep;
 pub mod tree;
 pub mod unfold;
 pub mod volume;

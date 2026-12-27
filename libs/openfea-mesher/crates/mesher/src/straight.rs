@@ -12,15 +12,20 @@ use openfea_tetra::math::{Point3, Vec3};
 
 use crate::part::{Foot, Triangulation};
 use crate::prepare::Prepared;
-use crate::stretch::{Map, Mark, Run, Step};
+use crate::stretch::{Cut, Map, Run, Step};
 use crate::surface::root;
 
 /// Largest angle between a straight piece and its faces and edges, in radians.
-const STRAIGHT: f64 = 1e-3;
+/// Over 10 m that is a hundredth of a millimetre, and a section moved along the
+/// piece is still on the faces.
+const STRAIGHT: f64 = 1e-6;
 /// A straight piece is used from this many times its width on.
 const SLENDER: f64 = 6.0;
-/// Growth of the stretch from one layer of a straight piece to the next.
-const LAYER: f64 = 1.3;
+/// Length that stays as it is at each end of a straight piece, as a multiple of
+/// its width. What happens at the end is not felt much further in.
+const NEAR: f64 = 1.05;
+/// Largest part of a straight piece that stays as it is at each of its ends.
+const ENDS: f64 = 0.25;
 /// Elements this many times larger than the part is wide are not reckoned
 /// with, however large the size asked for.
 const WIDEST: f64 = 3.0;
@@ -71,52 +76,43 @@ impl Straights {
         Self { feet, edges, ways }
     }
 
-    /// The map that draws the straight pieces together, by up to `stretch` in
-    /// the middle of a long one, for elements of `size`. `None` if there are
-    /// no such pieces.
+    /// What can be taken out of the straight pieces for elements of `size`.
+    /// `None` if there are no such pieces.
     ///
-    /// Next to the ends of a piece nothing changes over a length of its width.
-    /// From there on the stretch grows by one per width.
-    pub fn map(&self, prepared: &Prepared<'_>, stretch: f64, size: f64) -> Option<Map> {
+    /// Next to the ends of a piece nothing changes over a little more than its
+    /// width, or of an element if that is longer.
+    pub fn map(&self, prepared: &Prepared<'_>, size: f64) -> Option<Map> {
         let mut map = Map::default();
         let mut positions = prepared.start.positions.clone();
         let mut edges = self.edges.clone();
         for &way in &self.ways {
             // A step moves what is beyond a piece as a whole, so the later
             // directions stay as they are.
-            let mut marks: Vec<Mark> = Vec::new();
-            let mut shift = 0.0;
+            let mut cuts: Vec<Cut> = Vec::new();
             for gap in self.gaps(prepared, &map, &positions, &edges, way) {
-                let [from, to] = gap.ends;
-                let margin = size.clamp(gap.width, WIDEST * gap.width);
-                let layers = layers(to - from, margin, stretch);
-                let Some(&(_, peak)) = layers.iter().max_by(|a, b| a.1.total_cmp(&b.1)) else {
-                    continue;
-                };
+                let margin = size.clamp(NEAR * gap.width, WIDEST * gap.width);
+                let margin = margin.min(ENDS * (gap.ends[1] - gap.ends[0]));
+                let [from, to] = [gap.ends[0] + margin, gap.ends[1] - margin];
                 let centre = way.dot(Vec3(gap.middle.0));
-                let on = |along: f64| map.lengthen(gap.middle + way * (along - centre));
+                let on = |along: f64| map.release(gap.middle + way * (along - centre));
                 map.runs.push(Run {
-                    ends: [layers[0].0, layers[layers.len() - 1].0].map(|along| on(from + along)),
-                    factor: peak,
+                    ends: [from, to].map(on),
+                    factor: 1.0,
                 });
-                for (at, factor) in layers {
-                    let long = from + at;
-                    marks.push(Mark {
-                        long,
-                        short: marks
-                            .last()
-                            .map_or(long + shift, |m| (long - m.long) / m.factor + m.short),
-                        factor,
-                    });
-                }
-                shift = marks.last().map_or(0.0, |m| m.short - m.long);
+                let before = cuts.last().map_or(0.0, Cut::shift);
+                cuts.push(Cut {
+                    from,
+                    to,
+                    margin: 0.5 * margin,
+                    at: from + before,
+                });
             }
-            if marks.is_empty() {
+            if cuts.is_empty() {
                 continue;
             }
-            let step = Step { way, marks };
+            let step = Step { way, cuts };
             for p in positions.iter_mut().chain(edges.iter_mut().flatten()) {
-                *p = step.shorten(*p);
+                *p = step.squeeze(*p);
             }
             map.steps.push(step);
         }
@@ -145,6 +141,10 @@ impl Straights {
             }
         }
         for points in edges {
+            // An edge that ends within a piece holds a node there.
+            for end in points.first().into_iter().chain(points.last()) {
+                other.push([along(*end); 2]);
+            }
             for w in points.windows(2) {
                 let step = w[1] - w[0];
                 if step.cross(way).length() > STRAIGHT * step.length() {
@@ -199,7 +199,7 @@ impl Straights {
                 }
                 let near = feet[k].map(|f| f.uv);
                 for f in [0.2, 0.4, 0.6, 0.8] {
-                    let at = map.lengthen(p + (q - p) * f);
+                    let at = map.release(p + (q - p) * f);
                     let normal = face.project(at, near).and_then(|foot| foot.normal);
                     if normal.is_none_or(|n| n.dot(way).abs() > STRAIGHT) {
                         return None;
@@ -238,27 +238,6 @@ impl Straights {
     }
 }
 
-/// Places in a straight piece where the stretch changes, from its start, and
-/// the stretch from there on. The last one is where it ends.
-fn layers(length: f64, margin: f64, stretch: f64) -> Vec<(f64, f64)> {
-    let mut up: Vec<(f64, f64)> = Vec::new();
-    let count = (stretch.ln() / LAYER.ln()).round().max(1.0) as i32;
-    for i in 1..=count {
-        let factor = if i == count { stretch } else { LAYER.powi(i) };
-        let at = margin * factor;
-        if at >= 0.5 * length {
-            break;
-        }
-        up.push((at, factor));
-    }
-    let mut out = up.clone();
-    for i in (0..up.len()).rev() {
-        let before = if i > 0 { up[i - 1].1 } else { 1.0 };
-        out.push((length - up[i].0, before));
-    }
-    out
-}
-
 fn range<const N: usize>(all: [f64; N]) -> [f64; 2] {
     all.iter()
         .fold([f64::INFINITY, f64::NEG_INFINITY], |[lo, hi], x| {
@@ -284,7 +263,7 @@ fn between(p: Point3, q: Point3, way: Vec3, [from, to]: [f64; 2]) -> Option<[Poi
 }
 
 /// Two directions square to `way` and to each other.
-fn across(way: Vec3) -> [Vec3; 2] {
+pub fn across(way: Vec3) -> [Vec3; 2] {
     let least = (0..3)
         .min_by(|&a, &b| way.0[a].abs().total_cmp(&way.0[b].abs()))
         .unwrap_or(0);
@@ -375,31 +354,11 @@ mod tests {
     use crate::remus::shapes;
 
     #[test]
-    fn the_stretch_grows_by_one_per_width_and_falls_again() {
-        for (length, stretch) in [(100.0, 4.0), (100.0, 1.05), (7.0, 4.0), (2.5, 4.0)] {
-            let all = layers(length, 1.0, stretch);
-            assert!(all.windows(2).all(|w| w[0].0 < w[1].0), "{all:?}");
-            let mut before = 1.0;
-            for (at, factor) in &all {
-                let ratio: f64 = factor / before;
-                assert!(ratio.max(1.0 / ratio) <= LAYER.powf(1.5) + 1e-12);
-                let from_the_end = at.min(length - at);
-                assert!(factor.max(before) <= from_the_end + 1e-9);
-                before = *factor;
-            }
-            assert!(all.iter().all(|(_, f)| *f <= stretch));
-            assert!(all.last().is_none_or(|(_, f)| *f <= 1.0));
-            assert_eq!(all.is_empty(), length < 2.0 * LAYER);
-        }
-    }
-
-    #[test]
     fn round_and_short_parts_have_no_straight_piece() {
         for shape in [shapes::torus(8.0, 2.0), shapes::sphere(5.0, 16)] {
             let part = shape.part();
             let prepared = Prepared::new(&part).unwrap();
-            assert!(prepared.map(4.0, 1.0).is_none());
-            assert!((prepared.kept(4.0, 1.0) - 1.0).abs() < 1e-12);
+            assert!(prepared.map(1.0).is_none());
         }
     }
 }

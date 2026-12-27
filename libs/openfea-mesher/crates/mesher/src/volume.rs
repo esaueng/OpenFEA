@@ -45,14 +45,8 @@ pub fn fill_surface<'a>(
     surface: SurfaceMesh<'a>,
     options: &MeshOptions,
 ) -> Result<SolidMesh<'a>, MeshError> {
-    // With longer elements along straight pieces it is the shorter part that
-    // is filled.
-    let map = surface.size.map().cloned();
     let input = TriangleSurface {
-        positions: map.as_ref().map_or_else(
-            || surface.positions.clone(),
-            |map| surface.positions.iter().map(|&p| map.shorten(p)).collect(),
-        ),
+        positions: surface.positions.clone(),
         triangles: surface.triangles.clone(),
         tags: surface.tags.clone(),
     };
@@ -63,16 +57,9 @@ pub fn fill_surface<'a>(
         ..TetraOptions::default()
     };
     let filled = tetrahedralize(&input, &wanted)?;
-    let positions = if let Some(map) = &map {
-        let inside = &filled.positions[surface.positions.len()..];
-        let inside = inside.iter().map(|&p| map.lengthen(p));
-        surface.positions.iter().copied().chain(inside).collect()
-    } else {
-        filled.positions
-    };
     SolidMesh {
         surface,
-        positions,
+        positions: filled.positions,
         tets: filled.tets,
         fill: filled.report,
         coarsened: None,

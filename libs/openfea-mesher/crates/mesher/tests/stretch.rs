@@ -7,13 +7,17 @@ use std::f64::consts::{FRAC_PI_2, PI};
 
 use openfea_mesher::remus::RemusSolid;
 use openfea_mesher::stretch::LARGEST;
-use openfea_mesher::{MeshOptions, QuadraticMesh, SolidMesh, Stretching, mesh_quadratic};
+use openfea_mesher::{
+    MeshError, MeshOptions, QuadraticMesh, SolidMesh, Stretching, mesh_quadratic, sicn,
+};
 use openfea_tetra::math::Point3;
 use remus_math::mat::Mat4;
+use remus_operations::blend_ops::fillet_v2;
 use remus_operations::boolean::{BooleanOp, boolean};
 use remus_operations::primitives::{make_box, make_cylinder};
 use remus_operations::transform::transform_solid;
 use remus_topology::Topology;
+use remus_topology::explorer::solid_edges;
 use remus_topology::solid::SolidId;
 
 /// A tube along z from zero, of outer radius `r` with a wall of `wall`.
@@ -62,15 +66,15 @@ fn check(mesh: &SolidMesh<'_>, ten: &QuadraticMesh, volume: f64, limit: usize) -
     made
 }
 
-/// With equal sides it needs three times as many nodes, and larger elements
+/// With equal sides it needs five times as many nodes, and larger elements
 /// let the two walls cross.
 #[test]
 fn a_thin_tube_gets_longer_elements_and_not_larger_ones() {
     let mut topo = Topology::new();
     let solid = tube(&mut topo, 4.0, 1.0, 1200.0);
     let part = RemusSolid::new(&topo, solid).unwrap();
-    let (mesh, ten) = mesh_quadratic(&part, &limited(5.0, 40_000)).unwrap();
-    let made = check(&mesh, &ten, PI * 7.0 * 1200.0, 40_000);
+    let (mesh, ten) = mesh_quadratic(&part, &limited(5.0, 24_000)).unwrap();
+    let made = check(&mesh, &ten, PI * 7.0 * 1200.0, 24_000);
     assert!(mesh.coarsened.is_none());
     assert!(ten.straightened.is_empty());
     let [run] = made.runs[..] else {
@@ -142,8 +146,8 @@ fn nothing_is_stretched_at_a_hole() {
 }
 
 /// Elements of 8 mm and more can not follow a wall of 1 mm around a tube of
-/// 22 mm, and larger ones even less. With longer ones there are enough nodes
-/// for half the size.
+/// 22 mm, and larger ones even less. In the straight piece they are only as
+/// large as the wall allows, and still the size asked for elsewhere.
 #[test]
 fn walls_that_cross_get_smaller_elements() {
     let mut topo = Topology::new();
@@ -152,26 +156,132 @@ fn walls_that_cross_get_smaller_elements() {
     assert!(mesh_quadratic(&part, &MeshOptions::new(40.0)).is_err());
     let limit = 90_000;
     let (mesh, ten) = mesh_quadratic(&part, &limited(40.0, limit)).unwrap();
-    assert!(ten.positions.len() <= limit);
-    let made = mesh.coarsened.unwrap();
-    assert!((made.factor - 0.5).abs() < 1e-12 && (made.used_size - 20.0).abs() < 1e-12);
-    assert_eq!((made.needed_nodes, made.max_nodes), (None, limit));
-    assert!(mesh.stretched.is_some());
+    let made = check(&mesh, &ten, PI * 21.0 * 3000.0, limit);
+    assert!(mesh.coarsened.is_none() && ten.straightened.is_empty());
+    assert_eq!(made.needed_nodes, None);
+    let (_, across) = longest(&mesh, |p| p.0[2] > 100.0 && p.0[2] < 2900.0);
+    assert!(across < 6.0, "{across}");
 }
 
 /// Here the mesh of the size asked for is finished, and only its curved
-/// elements cross. Its nodes say nothing about those half as large.
+/// elements cross. It has fewer nodes than allowed.
 #[test]
-fn the_nodes_needed_are_not_those_of_another_size() {
+fn curved_walls_that_cross_get_smaller_elements_too() {
     let mut topo = Topology::new();
     let solid = tube(&mut topo, 14.0, 1.5, 1500.0);
     let part = RemusSolid::new(&topo, solid).unwrap();
     let limit = 41_667;
     let (mesh, ten) = mesh_quadratic(&part, &limited(40.0, limit)).unwrap();
-    assert!(ten.positions.len() <= limit);
-    let made = mesh.coarsened.unwrap();
-    assert!(made.factor < 1.0 && made.needed_nodes.is_some_and(|n| n <= limit));
-    assert_eq!(mesh.stretched.unwrap().needed_nodes, None);
+    let made = check(&mesh, &ten, PI * 26.5 * 1.5 * 1500.0, limit);
+    assert!(mesh.coarsened.is_none() && ten.straightened.is_empty());
+    assert!(made.needed_nodes.is_some_and(|n| n <= limit));
+}
+
+/// The limit of the app.
+const APP: usize = 166_666;
+
+fn flattest(mesh: &SolidMesh<'_>) -> f64 {
+    let all = 0..mesh.tets.len();
+    all.map(|t| sicn(mesh.corners(t)))
+        .fold(f64::INFINITY, f64::min)
+}
+
+/// 545, 429 and 343 times as long as wide. The last two need larger elements
+/// round the tube than the wall asks for.
+#[test]
+fn stock_pipes_keep_the_size_asked_for() {
+    for (r, across) in [(11.0, 1.0), (14.0, 1.0), (17.5, 1.5)] {
+        let mut topo = Topology::new();
+        let solid = tube(&mut topo, r, 1.0, 12_000.0);
+        let part = RemusSolid::new(&topo, solid).unwrap();
+        let (mesh, ten) = mesh_quadratic(&part, &limited(5.0, APP)).unwrap();
+        let volume = PI * (2.0 * r - 1.0) * 12_000.0;
+        let made = check(&mesh, &ten, volume, APP);
+        assert!(mesh.coarsened.is_none() && ten.straightened.is_empty());
+        assert!((ten.report.volume / volume - 1.0).abs() < 1e-4);
+        assert!(
+            made.across >= across && made.across < across + 0.5,
+            "{made:?}"
+        );
+        // The app refuses a mesh below 0.05.
+        assert!(flattest(&mesh) > 0.065, "{}", flattest(&mesh));
+        // The nodes along the edges are in order, and each edge is there.
+        assert_eq!(mesh.surface.curves.len(), 4);
+        for curve in &mesh.surface.curves {
+            assert!(curve.s.windows(2).all(|s| s[0] < s[1]));
+        }
+    }
+}
+
+/// With the size asked for left as it is, few elements of this wall bend.
+#[test]
+fn coarse_sizes_leave_no_edges_straight() {
+    let mut topo = Topology::new();
+    let solid = tube(&mut topo, 7.5, 1.0, 6000.0);
+    let part = RemusSolid::new(&topo, solid).unwrap();
+    for size in [20.0, 40.0] {
+        let (mesh, ten) = mesh_quadratic(&part, &limited(size, APP)).unwrap();
+        check(&mesh, &ten, PI * 14.0 * 6000.0, APP);
+        assert!(ten.straightened.is_empty(), "{}", ten.straightened.len());
+    }
+}
+
+/// A box with its four long edges round.
+fn round_box(topo: &mut Topology, side: f64, r: f64, length: f64) -> SolidId {
+    let solid = make_box(topo, side, side, length).unwrap();
+    let upright: Vec<_> = solid_edges(topo, solid)
+        .unwrap()
+        .into_iter()
+        .filter(|&edge| {
+            let edge = topo.edge(edge).unwrap();
+            let [a, b] = [edge.start(), edge.end()].map(|v| topo.vertex(v).unwrap().point());
+            (a.z() - b.z()).abs() > 1.0
+        })
+        .collect();
+    assert_eq!(upright.len(), 4);
+    let round = fillet_v2(topo, solid, &upright, r).unwrap().solid;
+    let place = Mat4::translation(-0.5 * side, -0.5 * side, 0.0);
+    transform_solid(topo, round, &place).unwrap();
+    round
+}
+
+/// 40 x 40 x 3 mm, 6 m long, and 20 x 20 x 1.5 mm, 12 m long, with the radii of
+/// cold-formed sections. Round the inner corners of 1.5 and 0.75 mm no size of
+/// the whole mesh fits the limit.
+#[test]
+fn hollow_sections_with_round_corners_fit() {
+    for (side, wall, length, sizes) in [
+        (40.0, 3.0, 6000.0, &[5.0, 10.0][..]),
+        (20.0, 1.5, 12_000.0, &[10.0]),
+    ] {
+        let mut topo = Topology::new();
+        let hole = 2.0_f64.mul_add(-wall, side);
+        let outside = round_box(&mut topo, side, 1.5 * wall, length);
+        let inside = round_box(&mut topo, hole, 0.5 * wall, length + 100.0);
+        transform_solid(&mut topo, inside, &Mat4::translation(0.0, 0.0, -50.0)).unwrap();
+        let solid = boolean(&mut topo, BooleanOp::Cut, outside, inside).unwrap();
+        let part = RemusSolid::new(&topo, solid).unwrap();
+        let round = |side: f64, r: f64| side * side - (4.0 - PI) * r * r;
+        let volume = (round(side, 1.5 * wall) - round(hole, 0.5 * wall)) * length;
+        for &size in sizes {
+            let (mesh, ten) = mesh_quadratic(&part, &limited(size, APP)).unwrap();
+            check(&mesh, &ten, volume, APP);
+            assert!(mesh.coarsened.is_none() && ten.straightened.is_empty());
+            // The app refuses a mesh below 0.05.
+            assert!(flattest(&mesh) > 0.059, "{}", flattest(&mesh));
+        }
+    }
+}
+
+/// Elements longer than the largest stretch would be needed.
+#[test]
+fn a_pipe_that_can_not_fit_is_refused_with_the_limit() {
+    let mut topo = Topology::new();
+    let solid = tube(&mut topo, 11.0, 1.0, 12_000.0);
+    let part = RemusSolid::new(&topo, solid).unwrap();
+    let refusal = mesh_quadratic(&part, &limited(5.0, 40_000)).unwrap_err();
+    let told = matches!(refusal, MeshError::TooManyNodes { limit: 40_000, .. });
+    assert!(told, "{refusal}");
 }
 
 /// Two bars at a right angle, turned so that neither lies along an axis.

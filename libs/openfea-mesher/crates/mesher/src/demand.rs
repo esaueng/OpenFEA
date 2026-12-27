@@ -18,10 +18,97 @@ pub const MAX_TURN: f64 = 0.8;
 /// end.
 pub const FINEST: f64 = 0.1;
 
+/// A node on a thin curved wall has another one across it no further along the
+/// wall than about the element size. If the square of that is much more than the
+/// thickness times the radius, the side between them leaves the surface more
+/// flatly than the curved side beside it, and the element folds. This is the
+/// largest multiple at which nearly none does.
+const FOLD: f64 = 1.2;
+
+/// Up to here larger elements at a section still follow [`MAX_TURN`] and
+/// [`FOLD`]. At one more they may turn twice as far, a right angle, and fold
+/// where that multiple is a quarter larger.
+const EASY: f64 = 1.5;
+
+/// The sizes asked for, as they are at every place.
+#[derive(Debug, Clone)]
+pub struct Wishes {
+    /// Those of the caller, but for the largest size, which may be larger by
+    /// [`Self::across`].
+    pub options: MeshOptions,
+    /// How much larger the elements may be at the sections.
+    across: f64,
+    sections: Vec<Slack>,
+}
+
+/// A section near which larger elements are allowed.
+#[derive(Debug, Clone, Copy)]
+pub struct Slack {
+    /// A place on it.
+    pub at: Point3,
+    /// The direction square to it.
+    pub way: Vec3,
+    /// How far from it the sizes are those of the caller again.
+    pub reach: f64,
+}
+
+impl Wishes {
+    /// The same sizes everywhere.
+    #[must_use]
+    pub const fn new(options: MeshOptions) -> Self {
+        Self {
+            options,
+            across: 1.0,
+            sections: Vec::new(),
+        }
+    }
+
+    /// Up to `across` times those sizes near some sections, and no elements on
+    /// thin curved walls that would fold.
+    #[must_use]
+    pub fn near(options: MeshOptions, across: f64, sections: Vec<Slack>) -> Self {
+        Self {
+            options,
+            across,
+            sections,
+        }
+    }
+
+    /// The largest size anywhere.
+    #[must_use]
+    pub fn max_size(&self) -> f64 {
+        self.options.max_size * self.across
+    }
+
+    /// How much larger the elements may be at a place.
+    fn wider(&self, p: Point3) -> f64 {
+        let near = |s: &Slack| 1.0 - s.way.dot(p - s.at).abs() / s.reach;
+        let nearest = self.sections.iter().map(near).fold(0.0, f64::max);
+        (self.across - 1.0) * nearest + 1.0
+    }
+
+    /// The sizes at a place.
+    fn at(&self, p: Point3) -> MeshOptions {
+        self.options.coarser(self.wider(p))
+    }
+
+    /// Sharpest turn across one element at a place, in radians.
+    pub(crate) fn turn(&self, p: Point3) -> f64 {
+        MAX_TURN * (1.0 + ease(self.wider(p)))
+    }
+}
+
+/// How far the elements at a section may be from what keeps them good, from
+/// zero to one, if they may be `across` times as large as elsewhere.
+pub(crate) const fn ease(across: f64) -> f64 {
+    (across - EASY).clamp(0.0, 1.0)
+}
+
 /// Demands from the curvature of the solid's edges.
 #[must_use]
 #[allow(clippy::while_float)] // Both sides grow to a known end.
-pub fn edge_demands(carrier: &EdgeCarrier<'_>, options: &MeshOptions) -> Vec<SizeDemand> {
+pub fn edge_demands(carrier: &EdgeCarrier<'_>, wishes: &Wishes) -> Vec<SizeDemand> {
+    let options = &wishes.options;
     let samples = carrier.curvatures();
     let length = carrier.length();
     let mut out = Vec::new();
@@ -58,7 +145,8 @@ pub fn edge_demands(carrier: &EdgeCarrier<'_>, options: &MeshOptions) -> Vec<Siz
             continue;
         }
         let k = turned / covered;
-        let size = curvature_size(k, options);
+        let options = &wishes.at(at);
+        let size = curvature_size(k, options, wishes.turn(at));
         if size < options.max_size && (s - last >= 0.5 * size || i + 1 == samples.len()) {
             last = s;
             out.push(SizeDemand {
@@ -71,16 +159,16 @@ pub fn edge_demands(carrier: &EdgeCarrier<'_>, options: &MeshOptions) -> Vec<Siz
     out
 }
 
-/// Edge length for a normal curvature.
-fn curvature_size(k: f64, options: &MeshOptions) -> f64 {
+/// Edge length for a normal curvature, at most `turn` around it.
+fn curvature_size(k: f64, options: &MeshOptions, turn: f64) -> f64 {
     (std::f64::consts::TAU / (options.elements_per_circle * k))
         .max(options.min_size)
-        .min(MAX_TURN / k)
+        .min(turn / k)
         .max(FINEST * options.min_size)
 }
 
 /// Demands from the curvature of the faces, read at every node.
-pub fn face_demands(work: &Work<'_>, options: &MeshOptions, out: &mut Vec<SizeDemand>) {
+pub fn face_demands(work: &Work<'_>, wishes: &Wishes, out: &mut Vec<SizeDemand>) {
     for v in 0..work.pos.len() {
         if work.kind[v] == Kind::Dead {
             continue;
@@ -99,8 +187,11 @@ pub fn face_demands(work: &Work<'_>, options: &MeshOptions, out: &mut Vec<SizeDe
             }
             worst = worst.max(k);
         }
-        if worst > 0.0 {
-            let size = curvature_size(worst, options);
+        let options = &wishes.at(work.pos[v]);
+        // Where some places allow larger elements the others say what is
+        // allowed there.
+        if worst > 0.0 || options.max_size < wishes.max_size() {
+            let size = curvature_size(worst, options, wishes.turn(work.pos[v]));
             out.push(SizeDemand {
                 at: work.pos[v],
                 size,
@@ -143,8 +234,8 @@ fn bend(work: &Work<'_>, v: u32, tag: u32) -> f64 {
 }
 
 /// Demands from the distance between opposite sheets of the boundary.
-pub fn wall_demands(work: &Work<'_>, options: &MeshOptions, out: &mut Vec<SizeDemand>) {
-    if options.thickness_factor <= 0.0 {
+pub fn wall_demands(work: &Work<'_>, wishes: &Wishes, out: &mut Vec<SizeDemand>) {
+    if wishes.options.thickness_factor <= 0.0 {
         return;
     }
     let live: Vec<usize> = (0..work.tris.len()).filter(|&t| work.is_live(t)).collect();
@@ -167,6 +258,7 @@ pub fn wall_demands(work: &Work<'_>, options: &MeshOptions, out: &mut Vec<SizeDe
             continue;
         };
         let at = a + ((b - a) + (c - a)) * (1.0 / 3.0);
+        let options = &wishes.at(at);
         let into = -normal;
         // A wall further away asks for no smaller size here than the ones
         // measured before do.
@@ -211,7 +303,13 @@ pub fn wall_demands(work: &Work<'_>, options: &MeshOptions, out: &mut Vec<SizeDe
             }
         });
         if nearest < reach {
-            let size = (nearest * options.thickness_factor).max(options.min_size);
+            let mut size = (nearest * options.thickness_factor).max(options.min_size);
+            if !wishes.sections.is_empty() {
+                let bend = curvature(work, t).max(f64::MIN_POSITIVE);
+                let fold = FOLD * (1.0 + 0.25 * ease(wishes.wider(at)));
+                let folds = (fold * nearest / bend).sqrt();
+                size = size.min(folds.max(FINEST * options.min_size));
+            }
             out.push(SizeDemand {
                 at,
                 size,
@@ -221,6 +319,16 @@ pub fn wall_demands(work: &Work<'_>, options: &MeshOptions, out: &mut Vec<SizeDe
             });
         }
     }
+}
+
+/// Largest curvature of its face at the corners of a triangle.
+fn curvature(work: &Work<'_>, t: usize) -> f64 {
+    let tag = work.tags[t];
+    let sides = work.tris[t].iter().flat_map(|&v| &work.sides[v as usize]);
+    sides
+        .filter(|s| s.tag == tag)
+        .map(|s| work.faces[tag as usize].max_curvature(s.uv))
+        .fold(0.0, f64::max)
 }
 
 fn shares_edge(work: &Work<'_>, t: usize, h: usize) -> bool {
@@ -264,8 +372,8 @@ fn ray_hit(from: Point3, dir: Vec3, a: Point3, b: Point3, c: Point3) -> Option<f
 /// slots, where walls and curvature ask for nothing. They leave alone a crack
 /// so narrow that elements of a tenth of `min_size` would still be stretched
 /// further than `strip_factor`: no size the caller could want helps there.
-pub fn strip_demands(work: &Work<'_>, options: &MeshOptions, out: &mut Vec<SizeDemand>) {
-    if options.strip_factor <= 0.0 {
+pub fn strip_demands(work: &Work<'_>, wishes: &Wishes, out: &mut Vec<SizeDemand>) {
+    if wishes.options.strip_factor <= 0.0 {
         return;
     }
     for (a, b) in work.edges() {
@@ -274,6 +382,7 @@ pub fn strip_demands(work: &Work<'_>, options: &MeshOptions, out: &mut Vec<SizeD
         }
         let (p, q) = (work.pos[a as usize], work.pos[b as usize]);
         let width = distance(p, q);
+        let options = &wishes.at(p + (q - p) * 0.5);
         let wanted = width * options.strip_factor;
         let size = wanted.max(options.min_size);
         if wanted >= FINEST * options.min_size && size < options.max_size {
@@ -307,7 +416,7 @@ mod tests {
         let seed = seed_solid(&Prepared::new(&part).unwrap(), 8.0).unwrap();
         let wanted = 2.0 * PI * 3.0 / 12.0;
         for run in &seed.chains {
-            let demands = edge_demands(&run.carrier, &options);
+            let demands = edge_demands(&run.carrier, &Wishes::new(options));
             assert!(demands.len() > 10);
             for d in demands {
                 assert!((d.size / wanted - 1.0).abs() < 0.01, "{}", d.size);
@@ -316,7 +425,7 @@ mod tests {
         let field = SizeField::new(8.0, 0.3, Vec::new());
         let work = Work::new(seed, field).unwrap();
         let mut out = Vec::new();
-        face_demands(&work, &options, &mut out);
+        face_demands(&work, &Wishes::new(options), &mut out);
         assert!(out.iter().all(|d| (d.size / wanted - 1.0).abs() < 1e-9));
         // Every node is on the round face.
         assert_eq!(out.len(), work.pos.len());
@@ -331,7 +440,7 @@ mod tests {
             let field = SizeField::new(10.0, 0.3, Vec::new());
             let work = Work::new(seed, field).unwrap();
             let mut out = Vec::new();
-            wall_demands(&work, &MeshOptions::new(10.0), &mut out);
+            wall_demands(&work, &Wishes::new(MeshOptions::new(10.0)), &mut out);
             assert_eq!(!out.is_empty(), found, "{height}");
             assert!(out.iter().all(|d| (d.size - 3.0 * height).abs() < 1e-9));
         }
@@ -355,7 +464,7 @@ mod tests {
             }
         }
         let mut out = Vec::new();
-        strip_demands(&work, &MeshOptions::new(10.0), &mut out);
+        strip_demands(&work, &Wishes::new(MeshOptions::new(10.0)), &mut out);
         out.iter().map(|d| d.size).fold(f64::INFINITY, f64::min)
     }
 

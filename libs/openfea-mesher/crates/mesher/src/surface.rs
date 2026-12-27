@@ -1,18 +1,16 @@
 //! The finished surface mesh and its checks.
 
-use std::sync::Arc;
-
 use openfea_tetra::math::{HashMap, HashSet};
 use openfea_tetra::math::{Point3, Vec3};
 
 use crate::carrier::{EdgeCarrier, FaceCarrier, Place, distance};
 use crate::crossing::crossing_pairs;
+use crate::demand::Wishes;
 use crate::part::Part;
 use crate::prepare::Prepared;
 use crate::remesh::remesh;
 use crate::seed::{Seed, seed_solid, split_node};
 use crate::size::{SizeDemand, SizeField};
-use crate::stretch::{Map, Shorter};
 use crate::work::{Kind, Sides, Work, settle_point, shape};
 use crate::{MeshError, MeshOptions, SurfaceDefect};
 
@@ -99,41 +97,43 @@ pub fn mesh_surface<'a>(
     options.validate()?;
     let prepared = Prepared::new(part)?;
     let options = prepared.within_part(options);
-    mesh_surface_with(&prepared, &options, &[], usize::MAX, None)
+    mesh_surface_with(&prepared, &options, &[], usize::MAX)
 }
 
 /// [`mesh_surface`] with further size demands, for a solid mesh of at most
-/// `most_tets` tetrahedra. With `map` the elements are longer along straight
-/// pieces of the part, and `extra` is on the shorter one.
+/// `most_tets` tetrahedra.
 pub(crate) fn mesh_surface_with<'a>(
     prepared: &Prepared<'a>,
     options: &MeshOptions,
     extra: &[SizeDemand],
     most_tets: usize,
-    map: Option<&Arc<Map>>,
 ) -> Result<SurfaceMesh<'a>, MeshError> {
-    let (exact, mut work) = if let Some(map) = map {
-        let part = Shorter::new(prepared.part, map);
-        let shorter = prepared.shorter(&part, map)?;
-        let seed = start(&shorter, options, most_tets)?;
-        let exact = prepared.known_volume().map_or_else(
-            || prepared.volume(&seed_solid(prepared, options.max_size)?),
-            Ok,
-        )?;
-        let work = remesh(seed, options, extra)?;
-        (exact, work.lengthened(prepared, map)?)
-    } else {
-        let seed = start(prepared, options, most_tets)?;
-        let exact = prepared.volume(&seed)?;
-        prepared.within_filling(options, most_tets)?;
-        (exact, remesh(seed, options, extra)?)
+    let seed = start(prepared, options, most_tets)?;
+    let exact = prepared.volume(&seed)?;
+    prepared.within_filling(options, most_tets)?;
+    let work = remesh(seed, &Wishes::new(*options), extra)?;
+    settled(work, exact).with_middles()
+}
+
+/// The mesh of a shorter part, not checked yet, with the volume of the whole
+/// one.
+pub(crate) fn mesh_shorter<'b>(
+    prepared: &Prepared<'_>,
+    shorter: &Prepared<'b>,
+    wishes: &Wishes,
+    extra: &[SizeDemand],
+    most_tets: usize,
+) -> Result<SurfaceMesh<'b>, MeshError> {
+    let largest = MeshOptions {
+        max_size: wishes.max_size(),
+        ..wishes.options
     };
-    for v in 0..work.pos.len() {
-        if matches!(work.kind[v], Kind::Fixed | Kind::Curve { .. }) {
-            work.settle(v as u32);
-        }
-    }
-    finish(work, exact)
+    let seed = start(shorter, &largest, most_tets)?;
+    let exact = prepared.known_volume().map_or_else(
+        || prepared.volume(&seed_solid(prepared, wishes.options.max_size)?),
+        Ok,
+    )?;
+    Ok(settled(remesh(seed, wishes, extra)?, exact))
 }
 
 /// The starting triangulation, unless the sizes are far too small for the part.
@@ -152,8 +152,14 @@ fn start<'a>(
     Ok(seed)
 }
 
-/// Compact the edited mesh and check it.
-fn finish(work: Work<'_>, exact: f64) -> Result<SurfaceMesh<'_>, MeshError> {
+/// The edited mesh with its last moves, compacted. It has no middle nodes yet
+/// and is not checked.
+fn settled(mut work: Work<'_>, exact: f64) -> SurfaceMesh<'_> {
+    for v in 0..work.pos.len() {
+        if matches!(work.kind[v], Kind::Fixed | Kind::Curve { .. }) {
+            work.settle(v as u32);
+        }
+    }
     let mut new_id = vec![u32::MAX; work.pos.len()];
     let mut positions = Vec::new();
     let mut sides = Vec::new();
@@ -196,7 +202,7 @@ fn finish(work: Work<'_>, exact: f64) -> Result<SurfaceMesh<'_>, MeshError> {
             s: c.s,
         })
         .collect();
-    let mut mesh = SurfaceMesh {
+    SurfaceMesh {
         carriers: work.faces,
         positions,
         sides,
@@ -209,12 +215,16 @@ fn finish(work: Work<'_>, exact: f64) -> Result<SurfaceMesh<'_>, MeshError> {
             exact_volume: exact,
             ..SurfaceReport::default()
         },
-    };
-    mesh.middles = mesh.middle_nodes();
-    mesh.checked()
+    }
 }
 
 impl SurfaceMesh<'_> {
+    /// The checked mesh with its middle nodes.
+    pub(crate) fn with_middles(mut self) -> Result<Self, MeshError> {
+        self.middles = self.middle_nodes();
+        self.checked()
+    }
+
     fn middle_nodes(&self) -> HashMap<(u32, u32), Point3> {
         let mut out = HashMap::default();
         for curve in &self.curves {

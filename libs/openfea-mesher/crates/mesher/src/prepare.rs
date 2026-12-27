@@ -5,19 +5,19 @@
 //! the part is large, before the kernel is asked for one as fine as the
 //! elements are small.
 
-use std::cell::OnceCell;
-use std::sync::Arc;
-
 use openfea_tetra::TetraError;
 use openfea_tetra::math::{HashMap, Point3};
+use std::cell::OnceCell;
+use std::collections::hash_map::Entry;
 
 use crate::carrier::{EdgeCarrier, FaceCarrier};
 use crate::crease::refuse_creases;
 use crate::measure;
 use crate::part::{KernelError, Part, Triangulation};
 use crate::seed::Seed;
+use crate::shorter::Shorter;
 use crate::straight::Straights;
-use crate::stretch::{Map, Shorter, shorter_faces};
+use crate::stretch::Map;
 use crate::surface::shell_volumes;
 use crate::work::LONG;
 use crate::{MeshError, MeshOptions};
@@ -99,28 +99,29 @@ impl<'a> Prepared<'a> {
         })
     }
 
-    /// The same for the shorter part that `map` makes of this one.
+    /// The same for a shorter part, whose first triangulation is known.
     ///
     /// # Errors
     /// The kernel can not give an edge again.
-    pub(crate) fn shorter<'b>(
-        &self,
-        part: &'b Shorter<'a>,
-        map: &Arc<Map>,
-    ) -> Result<Prepared<'b>, MeshError>
-    where
-        'a: 'b,
-    {
+    pub(crate) fn of_shorter(part: &'a Shorter<'_>) -> Result<Self, MeshError> {
+        let count = part.face_count() as u32;
+        let faces = (0..count)
+            .map(|face| FaceCarrier::new(part, face))
+            .collect::<Result<Vec<_>, _>>()?;
         let mut edges = HashMap::default();
-        for &edge in self.edges.keys() {
-            edges.insert(edge, EdgeCarrier::pieces(part, edge)?);
+        for face in 0..count {
+            for &edge in part.face_edges(face) {
+                if let Entry::Vacant(new) = edges.entry(edge) {
+                    new.insert(EdgeCarrier::pieces(part, edge)?);
+                }
+            }
         }
-        let start = self.shorter_start(map);
+        let start = part.start.clone();
         // Flat triangles, so a little off. It only tells what is far too much.
         let volume = shell_volumes(&start.positions, &start.triangles);
-        Ok(Prepared {
+        Ok(Self {
             part,
-            faces: shorter_faces(&self.faces, map),
+            faces,
             edges,
             extent: extent_of(&start.positions),
             area: area_of(&start),
@@ -130,28 +131,23 @@ impl<'a> Prepared<'a> {
         })
     }
 
-    /// The map that makes elements of `size` up to `stretch` times as long
-    /// along the straight pieces of the part, if it has any.
-    pub(crate) fn map(&self, stretch: f64, size: f64) -> Option<Map> {
+    /// What can be taken out of the straight pieces of the part for elements
+    /// of `size`, if it has any.
+    pub(crate) fn map(&self, size: f64) -> Option<Map> {
         self.straights
             .get_or_init(|| Straights::new(self))
-            .map(self, stretch, size)
+            .map(self, size)
     }
 
-    /// The part of its area that the part keeps with such a map.
-    pub(crate) fn kept(&self, stretch: f64, size: f64) -> f64 {
-        self.map(stretch, size)
-            .map_or(1.0, |map| area_of(&self.shorter_start(&map)) / self.area)
-    }
-
-    /// The first triangulation with its corners on the shorter part. Between
-    /// them the triangles can be a little beside its faces.
-    fn shorter_start(&self, map: &Map) -> Triangulation {
-        let mut start = self.start.clone();
-        for p in &mut start.positions {
-            *p = map.shorten(*p);
-        }
-        start
+    /// The part of its area that is left without what can be taken out.
+    pub(crate) fn kept(&self, size: f64) -> f64 {
+        self.map(size).map_or(1.0, |map| {
+            let mut start = self.start.clone();
+            for p in &mut start.positions {
+                *p = map.squeeze(*p);
+            }
+            area_of(&start) / self.area
+        })
     }
 
     /// The options with no size far larger than the part.

@@ -26,14 +26,9 @@ impl<'a> FaceCarrier<'a> {
         })
     }
 
-    /// The same face with something else in the place of its surface.
-    pub(crate) fn over(
-        &self,
-        make: impl FnOnce(Arc<dyn Surface + 'a>) -> Arc<dyn Surface + 'a>,
-    ) -> Self {
-        Self {
-            surface: make(Arc::clone(&self.surface)),
-        }
+    /// Its surface.
+    pub(crate) fn surface(&self) -> Arc<dyn Surface + 'a> {
+        Arc::clone(&self.surface)
     }
 
     /// Whether the surface is a plane, where every mesh edge is exact.
@@ -302,8 +297,13 @@ impl EdgeCarrier<'_> {
         &self.points
     }
 
+    /// The parameters of the curve at both ends.
+    pub(crate) fn range(&self) -> [f64; 2] {
+        [self.params[0], self.params[self.params.len() - 1]]
+    }
+
     /// Arc length at a curve parameter.
-    fn length_at(&self, t: f64) -> f64 {
+    pub(crate) fn length_at(&self, t: f64) -> f64 {
         let up = self.params[self.params.len() - 1] >= self.params[0];
         let before = |x: f64| if up { x < t } else { x > t };
         let i = self
@@ -317,7 +317,7 @@ impl EdgeCarrier<'_> {
     }
 
     /// Curve parameter at arc length `s`.
-    fn param_at(&self, s: f64) -> f64 {
+    pub(crate) fn param_at(&self, s: f64) -> f64 {
         let i = self
             .lengths
             .partition_point(|&l| l < s)

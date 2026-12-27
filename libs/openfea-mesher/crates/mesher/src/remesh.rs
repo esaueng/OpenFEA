@@ -14,7 +14,7 @@ use std::collections::BinaryHeap;
 use openfea_tetra::math::{HashSet, Point3};
 
 use crate::carrier::{EdgeCarrier, distance};
-use crate::demand::{FINEST, MAX_TURN, edge_demands, face_demands, strip_demands, wall_demands};
+use crate::demand::{FINEST, Wishes, edge_demands, face_demands, strip_demands, wall_demands};
 use crate::seed::Seed;
 use crate::size::{SizeDemand, SizeField};
 use crate::work::{Kind, LONG, SHORT, Work};
@@ -34,35 +34,36 @@ const MERGE_FLOOR: f64 = 0.4;
 /// too many triangles.
 pub fn remesh<'a>(
     seed: Seed<'a>,
-    options: &MeshOptions,
+    wishes: &Wishes,
     extra: &[SizeDemand],
 ) -> Result<Work<'a>, MeshError> {
+    let options = &wishes.options;
     within_limits(seed.triangles.len(), seed.triangles.len(), MOST)?;
     let mut fixed_demands = extra.to_vec();
     for chain in &seed.chains {
-        fixed_demands.extend(edge_demands(&chain.carrier, options));
+        fixed_demands.extend(edge_demands(&chain.carrier, wishes));
     }
-    let field = SizeField::new(options.max_size, options.growth, fixed_demands.clone());
+    let field = SizeField::new(wishes.max_size(), options.growth, fixed_demands.clone());
     let mut work = Work::new(seed, field)?;
 
     let mut measured: Vec<SizeDemand> = Vec::new();
     for round in 0..ROUNDS {
-        face_demands(&work, options, &mut measured);
+        face_demands(&work, wishes, &mut measured);
         if round > 0 {
-            wall_demands(&work, options, &mut measured);
-            strip_demands(&work, options, &mut measured);
+            wall_demands(&work, wishes, &mut measured);
+            strip_demands(&work, wishes, &mut measured);
         }
         let mut demands = fixed_demands.clone();
         demands.extend_from_slice(&measured);
-        let base = SizeField::new(options.max_size, options.growth, demands.clone());
-        short_edge_demands(&work, &base, options, &mut demands);
-        let field = SizeField::new(options.max_size, options.growth, demands);
+        let base = SizeField::new(wishes.max_size(), options.growth, demands.clone());
+        short_edge_demands(&work, &base, wishes, &mut demands);
+        let field = SizeField::new(wishes.max_size(), options.growth, demands);
         measured = field.demands().to_vec();
         measured.retain(|d| !redundant(&field, d));
         work.set_field(field);
         let last = round + 1 == ROUNDS;
         let passes = if last { 8 } else { 4 };
-        adapt(&mut work, options, passes)?;
+        adapt(&mut work, wishes, passes)?;
         if last {
             polish(&mut work);
         }
@@ -80,14 +81,14 @@ fn redundant(field: &SizeField, d: &SizeDemand) -> bool {
 fn short_edge_demands(
     work: &Work<'_>,
     field: &SizeField,
-    options: &MeshOptions,
+    wishes: &Wishes,
     out: &mut Vec<SizeDemand>,
 ) {
     for chain in &work.chains {
         let length = chain.carrier.length();
         let closed = chain.nodes[0] == chain.nodes[chain.nodes.len() - 1];
-        let steps = least_steps(closed, &chain.carrier);
-        let size = (length / steps as f64).max(FINEST * options.min_size);
+        let steps = least_steps(closed, &chain.carrier, wishes);
+        let size = (length / steps as f64).max(FINEST * wishes.options.min_size);
         let mid = chain.carrier.at(0.5 * length);
         if size < field.at(mid) {
             for f in [0.0, 0.5, 1.0] {
@@ -102,8 +103,10 @@ fn short_edge_demands(
 }
 
 /// Fewest mesh edges that still follow an edge of the solid.
-fn least_steps(closed: bool, carrier: &EdgeCarrier<'_>) -> usize {
-    let bend = (carrier.turning() / MAX_TURN - 1e-6).ceil().max(1.0) as usize;
+fn least_steps(closed: bool, carrier: &EdgeCarrier<'_>, wishes: &Wishes) -> usize {
+    // Nowhere more than at the ends of an edge along a section.
+    let [a, b] = carrier.ends().map(|p| wishes.turn(p));
+    let bend = (carrier.turning() / a.min(b) - 1e-6).ceil().max(1.0) as usize;
     if closed { bend.max(3) } else { bend }
 }
 
@@ -124,7 +127,8 @@ const fn within_limits(live: usize, made: usize, limit: usize) -> Result<(), Mes
 
 /// Planned arc lengths of the nodes on one chain, at most `limit`.
 #[allow(clippy::while_float)] // Both sides grow to a known end.
-fn plan(work: &Work<'_>, c: usize, twin: bool, limit: usize) -> Result<Vec<f64>, MeshError> {
+fn plan(work: &Work<'_>, c: usize, twin: bool, wishes: &Wishes) -> Result<Vec<f64>, MeshError> {
+    let limit = wishes.options.max_triangles;
     let chain = &work.chains[c];
     let carrier = &chain.carrier;
     let length = carrier.length();
@@ -147,7 +151,7 @@ fn plan(work: &Work<'_>, c: usize, twin: bool, limit: usize) -> Result<Vec<f64>,
         s = next;
         h = h1;
     }
-    let least = least_steps(closed, carrier).max(if twin { 2 } else { 1 });
+    let least = least_steps(closed, carrier, wishes).max(if twin { 2 } else { 1 });
     let steps = ((count - 0.1).ceil().max(1.0) as usize).max(least);
     let mut out = Vec::with_capacity(steps + 1);
     out.push(0.0);
@@ -213,7 +217,8 @@ fn least_triangles(work: &Work<'_>, limit: f64) -> f64 {
 }
 
 /// One adaptation of the mesh to the field in force.
-fn adapt(work: &mut Work<'_>, options: &MeshOptions, passes: usize) -> Result<(), MeshError> {
+fn adapt(work: &mut Work<'_>, wishes: &Wishes, passes: usize) -> Result<(), MeshError> {
+    let options = &wishes.options;
     let mut ends: Vec<[u32; 2]> = work
         .chains
         .iter()
@@ -228,7 +233,7 @@ fn adapt(work: &mut Work<'_>, options: &MeshOptions, passes: usize) -> Result<()
         .map(|c| {
             let at = ends.partition_point(|e| *e < pairs[c]);
             let twin = ends.get(at + 1) == Some(&pairs[c]);
-            plan(work, c, twin, options.max_triangles)
+            plan(work, c, twin, wishes)
         })
         .collect::<Result<_, _>>()?;
     let limit = options.max_triangles as f64;
@@ -610,7 +615,7 @@ mod tests {
         options.max_triangles = limit;
         let before = work.tris.len();
         let refused = matches!(
-            adapt(&mut work, &options, 1),
+            adapt(&mut work, &Wishes::new(options), 1),
             Err(MeshError::TooManyTriangles { .. })
         );
         assert!(!refused || work.tris.len() == before, "{}", work.tris.len());
