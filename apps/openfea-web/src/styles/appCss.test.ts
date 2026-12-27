@@ -134,6 +134,11 @@ describe("app CSS", () => {
     expect(cssRule(".panel-section h2")).toMatch(/color:\s*var\(--color-text\)/);
   });
 
+  test("keeps the fill of what is chosen on the bar while the pointer rests on it", () => {
+    expect(resultsCss).toMatch(/\.result-bar button:hover:not\(:disabled, \[aria-pressed="true"\]\) \{/);
+    expect(resultsCss).not.toMatch(/\.result-bar button:hover(:not\(:disabled\))? \{/);
+  });
+
   test("marks what is selected with a ring, not by its ground alone", () => {
     const ring = /box-shadow:\s*inset 0 0 0 1\.5px var\(--color-chosen\);/;
     // The segment alone stands out too little from its trough.

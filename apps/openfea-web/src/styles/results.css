@@ -47,7 +47,7 @@
   font-weight: var(--fw-medium);
 }
 
-.result-bar button:hover:not(:disabled) {
+.result-bar button:hover:not(:disabled, [aria-pressed="true"]) {
   color: var(--color-text);
   background: var(--color-surface-2);
 }
