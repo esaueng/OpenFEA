@@ -433,15 +433,6 @@ fn topped(
     along: Vec<f64>,
     height: impl Fn(f64) -> f64,
 ) -> SolidId {
-    let solid = make_box(topo, side, side, 20.0).unwrap();
-    let is_top = |topo: &Topology, face| {
-        matches!(
-            topo.face(face).unwrap().surface(),
-            FaceSurface::Plane { normal, .. } if normal.z() > 0.5
-        )
-    };
-    let faces = solid_faces(topo, solid).unwrap();
-    let top = faces.into_iter().find(|&f| is_top(topo, f)).unwrap();
     let count = along.len() - 4;
     let end = along[count];
     let rows: Vec<Vec<KernelPoint>> = (0..7)
@@ -469,8 +460,23 @@ fn topped(
         rows,
         vec![vec![1.0; count]; 7],
     );
-    let surface = FaceSurface::Nurbs(surface.unwrap());
-    topo.face_mut(top).unwrap().set_surface(surface);
+    covered(topo, side, surface.unwrap())
+}
+
+/// A square block 20 high with this surface on its top.
+fn covered(topo: &mut Topology, side: f64, surface: NurbsSurface) -> SolidId {
+    let solid = make_box(topo, side, side, 20.0).unwrap();
+    let is_top = |topo: &Topology, face| {
+        matches!(
+            topo.face(face).unwrap().surface(),
+            FaceSurface::Plane { normal, .. } if normal.z() > 0.5
+        )
+    };
+    let faces = solid_faces(topo, solid).unwrap();
+    let top = faces.into_iter().find(|&f| is_top(topo, f)).unwrap();
+    topo.face_mut(top)
+        .unwrap()
+        .set_surface(FaceSurface::Nurbs(surface));
     solid
 }
 
@@ -541,6 +547,82 @@ fn a_ridge_that_fades_out_along_its_length_is_refused_at_every_size() {
                     assert!((p.0[1] - middle).abs() < 3.0 * width, "{p:?}");
                 }
                 other => panic!("{side} {ridge} {size}: {:?}", other.err()),
+            }
+        }
+    }
+}
+
+/// A block with a ridge 1 from its border. Along the ridge there is one piece
+/// with these weights, and the ridge is up at some of its control points. It is
+/// sharp, or its top and both of its feet are round.
+fn weighted(
+    topo: &mut Topology,
+    side: f64,
+    weights: &[f64],
+    height: f64,
+    up: &[usize],
+    is_sharp: bool,
+) -> SolidId {
+    let third = 1.0 / 3.0;
+    let beside = if is_sharp { 2.0 * third } else { 1.0 };
+    let across = [
+        (0.0, 0.0),
+        (third, third),
+        (2.0 * third, beside),
+        (1.0, 1.0),
+        ((side - 1.0) * third + 1.0, beside),
+        ((side - 1.0) * 2.0 * third + 1.0, third),
+        (side, 0.0),
+    ];
+    let degree = weights.len() - 1;
+    let rows = across
+        .iter()
+        .map(|&(x, part)| {
+            let point = |j: usize| {
+                let z = if up.contains(&j) { part * height } else { 0.0 };
+                KernelPoint::new(x, side * j as f64 / degree as f64, 20.0 + z)
+            };
+            (0..=degree).map(point).collect()
+        })
+        .collect();
+    let surface = NurbsSurface::new(
+        3,
+        degree,
+        [vec![0.0; 4], vec![1.0; 3], vec![side; 4]].concat(),
+        [vec![0.0; degree + 1], vec![1.0; degree + 1]].concat(),
+        rows,
+        vec![weights.to_vec(); 7],
+    );
+    covered(topo, side, surface.unwrap())
+}
+
+/// Where the weights are small, the control points count as much as elsewhere.
+/// And nearly all of the ridge can lie within a tiny range of the parameter.
+#[test]
+fn weights_that_differ_strongly_along_a_ridge_do_not_hide_it() {
+    let last = |degree: usize, weight: f64| [vec![1.0; degree], vec![weight]].concat();
+    for (side, weights, height, up) in [
+        (300.0, last(7, 60.0), 2.5, vec![1, 2]),
+        (300.0, last(9, 40.0), 1.25, vec![1, 2]),
+        (60.0, last(5, 1000.0), 3.0, vec![1]),
+        (60.0, last(7, 300.0), 3.0, vec![1, 2]),
+        (60.0, last(7, 1e-3), 3.0, vec![6]),
+        (300.0, vec![1.0, 1e5, 1e10], 1.0, vec![1]),
+        (300.0, vec![1e10, 1e5, 1.0], 1.0, vec![1]),
+    ] {
+        for is_sharp in [true, false] {
+            let mut topo = Topology::new();
+            let solid = weighted(&mut topo, side, &weights, height, &up, is_sharp);
+            let part = RemusSolid::new(&topo, solid).unwrap();
+            let result = mesh_quadratic(&part, &MeshOptions::new(side / 6.0));
+            let case = format!("{side} {weights:?} {is_sharp}");
+            match result {
+                Ok(_) => assert!(!is_sharp, "{case}"),
+                Err(MeshError::SharpInside { at, .. }) => {
+                    assert!(is_sharp, "{case}");
+                    assert!((at.0[0] - 1.0).abs() < 1e-6, "{case}: {at:?}");
+                }
+                Err(other) => panic!("{case}: {other:?}"),
             }
         }
     }

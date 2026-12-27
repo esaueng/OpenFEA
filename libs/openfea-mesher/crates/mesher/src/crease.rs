@@ -41,8 +41,10 @@ const HALVINGS: usize = 20;
 /// largest side of the part. An edge of the part may be this far from the
 /// line and still be meant to run along it.
 const REACH: f64 = 1e-4;
-/// How often a line is halved within one piece.
-const LINE_HALVINGS: usize = 10;
+/// How often a line is halved within one piece at the most. Halving normally
+/// ends with the length of a part, but with weights that differ strongly
+/// nearly all the length may lie within a tiny range of the parameter.
+const LINE_HALVINGS: usize = 60;
 /// Below this part of the largest side of the part, places are one.
 const SMALLEST: f64 = 1e-6;
 /// The sine of the angle at which a surface leaves a line along the line.
@@ -576,10 +578,9 @@ impl<'a> Net<'a> {
             };
             let mut stack = vec![(cell, 0)];
             while let Some((cell, halvings)) = stack.pop() {
-                match cell.verdict(
-                    self.tiny,
-                    halvings == LINE_HALVINGS || cell.length() <= reach,
-                ) {
+                // Also ends if the length is no number.
+                let is_long = cell.length() > reach;
+                match cell.verdict(self.tiny, halvings == LINE_HALVINGS || !is_long) {
                     Some(false) => {}
                     Some(true) => match out.last_mut() {
                         Some(last) if last[1].to_bits() == cell.ends[0].to_bits() => {
@@ -727,7 +728,7 @@ impl Cell {
             let least = |n: &[Vec3], axis: Vec3| {
                 n.iter().map(|c| c.dot(axis)).fold(f64::INFINITY, f64::min)
             };
-            let most = times(&a, &b, Vec3::cross)
+            let most = times(&a, &b, |a, b| (a.cross(b), 0.0))
                 .iter()
                 .map(|c| c.length())
                 .fold(0.0, f64::max);
@@ -772,35 +773,24 @@ fn normal(rows: &Rows, tiny: f64) -> Option<Vec<Vec3>> {
     let beside = rows[1..]
         .iter()
         .find(|r| distances(line, r).into_iter().any(|d| d > tiny))?;
-    let most = |row: &[Weighted]| row.iter().map(|p| p[3]).fold(0.0, f64::max);
-    let mut away = difference(beside, line);
-    drop_below(&mut away, tiny * most(beside) * most(line));
-    let degree = (line.len() - 1) as f64;
-    let steps: Vec<Weighted> = line
-        .windows(2)
-        .map(|w| [0, 1, 2, 3].map(|k| (w[1][k] - w[0][k]) * degree))
-        .collect();
-    let mut way = difference(&steps, line);
+    // From one place to another, times both weights. Less than `tiny` times
+    // both weights is no way at all.
+    let from_to = |p: Weighted, q: Weighted| {
+        let way = Vec3([0, 1, 2].map(|k| q[k] * p[3] - p[k] * q[3]));
+        (way, tiny * p[3] * q[3])
+    };
+    let across = |a: Vec3, b: Vec3| (a.cross(b), ALONG * a.length() * b.length());
+    let away = times(line, beside, from_to);
     let is_point = line
         .iter()
         .all(|p| (place(p) - place(&line[0])).length() <= tiny);
-    if is_point {
+    let out = if is_point {
         // Around a pole the surface runs across the way it leaves it.
-        let degree = (away.len() - 1) as f64;
-        way = away.windows(2).map(|w| (w[1] - w[0]) * degree).collect();
-    }
-    let size = |v: &[Vec3]| v.iter().map(|c| c.length()).fold(0.0, f64::max);
-    let mut out = times(&away, &way, Vec3::cross);
-    drop_below(&mut out, ALONG * size(&away) * size(&way));
+        change(&away, across)
+    } else {
+        times(&away, &change(line, from_to), across)
+    };
     out.iter().any(|n| n.length() > 0.0).then_some(out)
-}
-
-fn drop_below(all: &mut [Vec3], limit: f64) {
-    for v in all {
-        if v.length() <= limit {
-            *v = Vec3::new(0.0, 0.0, 0.0);
-        }
-    }
 }
 
 /// An axis, and how far the vectors lean away from it. All they can be mixed
@@ -837,25 +827,51 @@ fn distances(a: &[Weighted], b: &[Weighted]) -> Vec<f64> {
         .collect()
 }
 
-/// `p - q` at every parameter, times both weights. With the derivative of `q`
-/// as `p` that is the way `q` runs.
-fn difference(p: &[Weighted], q: &[Weighted]) -> Vec<Vec3> {
-    times(p, q, |p, q| {
-        Vec3([0, 1, 2].map(|k| p[k] * q[3] - q[k] * p[3]))
-    })
-}
-
-/// The product of two polynomials in Bézier form.
-fn times<A: Copy, B: Copy>(a: &[A], b: &[B], product: impl Fn(A, B) -> Vec3) -> Vec<Vec3> {
+/// The product of two polynomials in Bézier form. `product` also gives how much
+/// of each product may be nothing but rounding. A Bézier point of the result
+/// that is no larger than the sum of that is zero. The products count there as
+/// they do in the point, so weights that are small along a part of the line
+/// are only compared with each other.
+fn times<A: Copy, B: Copy>(a: &[A], b: &[B], product: impl Fn(A, B) -> (Vec3, f64)) -> Vec<Vec3> {
     let (n, m) = (a.len() - 1, b.len() - 1);
     let (over_a, over_b, over) = (choices(n), choices(m), choices(n + m));
-    let mut out = vec![Vec3::new(0.0, 0.0, 0.0); n + m + 1];
+    let mut out = vec![(Vec3::new(0.0, 0.0, 0.0), 0.0); n + m + 1];
     for (i, &p) in a.iter().enumerate() {
         for (j, &q) in b.iter().enumerate() {
-            out[i + j] += product(p, q) * (over_a[i] * over_b[j] / over[i + j]);
+            let share = over_a[i] * over_b[j] / over[i + j];
+            add(&mut out[i + j], product(p, q), share);
         }
     }
-    out
+    out.into_iter().map(larger_than_rounding).collect()
+}
+
+/// The product of a polynomial in Bézier form with its derivative, if swapping
+/// two points only changes the sign of their product. Each pair of points
+/// counts once and with a positive share. See [`times`].
+fn change<A: Copy>(points: &[A], product: impl Fn(A, A) -> (Vec3, f64)) -> Vec<Vec3> {
+    let n = points.len() - 1;
+    let (over_one, over) = (choices(n), choices(2 * n - 2));
+    let mut out = vec![(Vec3::new(0.0, 0.0, 0.0), 0.0); 2 * n - 1];
+    for (j, &q) in points.iter().enumerate() {
+        for (i, &p) in points[..j].iter().enumerate() {
+            let share = over_one[i] * over_one[j] * (j - i) as f64 / over[i + j - 1];
+            add(&mut out[i + j - 1], product(p, q), share);
+        }
+    }
+    out.into_iter().map(larger_than_rounding).collect()
+}
+
+fn add(sum: &mut (Vec3, f64), (value, rounding): (Vec3, f64), share: f64) {
+    sum.0 += value * share;
+    sum.1 += rounding * share;
+}
+
+fn larger_than_rounding((sum, rounding): (Vec3, f64)) -> Vec3 {
+    if sum.length() > rounding {
+        sum
+    } else {
+        Vec3::new(0.0, 0.0, 0.0)
+    }
 }
 
 /// The binomial coefficients of `n`.
@@ -912,4 +928,85 @@ fn blossom(
         }
     }
     points[degree]
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    fn weighted(at: [f64; 3], weight: f64) -> Weighted {
+        let [x, y, z] = at.map(|c| c * weight);
+        [x, y, z, weight]
+    }
+
+    #[test]
+    fn a_change_is_the_product_with_the_derivative() {
+        let points = [
+            Vec3::new(1.0, 0.5, -2.0),
+            Vec3::new(3.0, 7.0, 0.1),
+            Vec3::new(-4.0, 2.0, 9.0),
+            Vec3::new(0.3, -6.0, 5.0),
+        ];
+        let slopes: Vec<Vec3> = points.windows(2).map(|w| (w[1] - w[0]) * 3.0).collect();
+        let out = change(&points, |a, b| (a.cross(b), 0.0));
+        assert_eq!(out.len(), 5);
+        for f in [0.0, 0.2, 0.7, 1.0] {
+            let expected = value(&points, f).cross(value(&slopes, f));
+            assert!((value(&out, f) - expected).length() < 1e-12, "{f}");
+        }
+        // Small points are only compared with small ones.
+        let light = [1.0, 1e-4, 1e-8, 1e-12];
+        let points: Vec<Vec3> = points.iter().zip(light).map(|(&p, w)| p * w).collect();
+        let out = change(&points, |a, b| (a.cross(b), 1e-3 * a.length() * b.length()));
+        assert!(out.iter().all(|n| n.length() > 0.0));
+    }
+
+    /// Beside a line whose points are in part the same but for rounding, and
+    /// around a pole, a flat surface has one normal.
+    #[test]
+    fn rounding_has_no_normal() {
+        let line = [
+            [0.0, 0.0, 0.0],
+            [3e-13, -2e-13, 5e-13],
+            [40.0, 0.0, 0.0],
+            [40.0, 0.0, 2e-13],
+        ];
+        let beside = [
+            [1e-13, 1e-13, -4e-13],
+            [0.0, 3e-13, 2e-13],
+            [40.0, 9.0, 0.0],
+            [70.0, -2e-13, 1e-13],
+        ];
+        let pole = [
+            [0.0, 0.0, 0.0],
+            [1e-13, 0.0, 3e-13],
+            [0.0, 2e-13, -1e-13],
+            [0.0, 0.0, 1e-13],
+        ];
+        let around = [
+            [20.0, 0.0, 0.0],
+            [20.0, 8.0, 0.0],
+            [12.0, 16.0, 0.0],
+            [0.0, 20.0, 0.0],
+        ];
+        for weights in [[1.0; 4], [1.0, 1e-3, 1e-9, 1e-9], [1e-9, 1e-9, 1e-3, 1.0]] {
+            let row = |at: &[[f64; 3]; 4]| {
+                let both = at.iter().zip(weights);
+                both.map(|(&p, w)| weighted(p, w)).collect::<Vec<_>>()
+            };
+            for (first, second) in [(line, beside), (pole, around)] {
+                let normal = normal(&vec![row(&first), row(&second)], 1e-5).unwrap();
+                let out: Vec<f64> = normal
+                    .iter()
+                    .filter_map(|n| n.normalize())
+                    .map(|n| n.0[2])
+                    .collect();
+                assert!(!out.is_empty());
+                let one_way = |way: f64| out.iter().all(|z| z * way > 0.999_999);
+                assert!(one_way(1.0) || one_way(-1.0), "{weights:?}: {out:?}");
+            }
+        }
+    }
 }
