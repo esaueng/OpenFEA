@@ -27,6 +27,8 @@ pub struct BodyMesh {
 }
 
 /// How much larger the elements were made to stay within the node limit.
+/// The factor is a half or a quarter where the walls of a long pipe would have
+/// crossed at the size asked for.
 #[derive(Clone, Copy, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Coarsening {
@@ -46,7 +48,8 @@ pub struct Stretching {
     /// The largest one.
     pub factor: f64,
     pub runs: Vec<Run>,
-    /// Nodes needed without this, if that is known.
+    /// Nodes that the requested size needs without this, if that is known and
+    /// the elements are not smaller than requested.
     pub needed_nodes: Option<usize>,
     pub max_nodes: usize,
 }

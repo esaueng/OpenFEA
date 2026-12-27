@@ -270,7 +270,8 @@ fn fitted<'a>(
                 });
             }
             if let Some(stretched) = &mut mesh.stretched {
-                stretched.needed_nodes = search.needed;
+                // It was counted for the size asked for.
+                stretched.needed_nodes = search.needed.filter(|_| factor >= 1.0);
             }
             best = Some(mesh);
             // Close below a size that failed there may be others that do.

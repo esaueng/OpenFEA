@@ -159,6 +159,21 @@ fn walls_that_cross_get_smaller_elements() {
     assert!(mesh.stretched.is_some());
 }
 
+/// Here the mesh of the size asked for is finished, and only its curved
+/// elements cross. Its nodes say nothing about those half as large.
+#[test]
+fn the_nodes_needed_are_not_those_of_another_size() {
+    let mut topo = Topology::new();
+    let solid = tube(&mut topo, 14.0, 1.5, 1500.0);
+    let part = RemusSolid::new(&topo, solid).unwrap();
+    let limit = 41_667;
+    let (mesh, ten) = mesh_quadratic(&part, &limited(40.0, limit)).unwrap();
+    assert!(ten.positions.len() <= limit);
+    let made = mesh.coarsened.unwrap();
+    assert!(made.factor < 1.0 && made.needed_nodes.is_some_and(|n| n <= limit));
+    assert_eq!(mesh.stretched.unwrap().needed_nodes, None);
+}
+
 /// Two bars at a right angle, turned so that neither lies along an axis.
 #[test]
 fn each_leg_of_a_frame_is_stretched_its_own_way() {

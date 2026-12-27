@@ -34,10 +34,11 @@ use crate::seed::Chain;
 /// Largest length of an element along a straight piece, as a multiple of its
 /// size across.
 ///
-/// This is a choice and not a derived limit. Pipes in bending, tension,
-/// torsion and under pressure have the same errors as with equal sides up to
-/// here, within a fifth of a percent. With six the worst shapes come close to
-/// what the app refuses. `docs/architecture/mesher.md` has the figures.
+/// This is a choice and not a derived limit. Up to here pipes in bending,
+/// tension, torsion and under pressure move as with equal sides within a fifth
+/// of a percent, and their stresses are about as accurate. With six the worst
+/// shapes come close to what the app refuses. `docs/architecture/mesher.md` has
+/// the figures.
 pub const LARGEST: f64 = 4.0;
 
 /// Triangles of the kernel from which on it is asked for fewer.
@@ -54,7 +55,8 @@ pub struct Stretching {
     pub factor: f64,
     /// The straight pieces, without their ends, where nothing is stretched.
     pub runs: Vec<Run>,
-    /// Nodes the mesh needs without this, if that mesh was finished.
+    /// Nodes the size asked for needs without this, if such a mesh was finished
+    /// and the elements are not smaller than asked for.
     pub needed_nodes: Option<usize>,
     /// The limit.
     pub max_nodes: usize,
