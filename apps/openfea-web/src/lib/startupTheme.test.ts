@@ -40,6 +40,7 @@ describe("the theme before the app starts", () => {
     ["an unreadable choice", { ...pointer("dark"), "openfea.workspace.open-project.v1": "{" }, "light"],
     ["the dark project of an earlier version", snapshot("dark"), "dark"],
     ["that project beside a newer choice", { ...pointer("light"), ...snapshot("dark"), [AUTOSAVE_STORAGE_KEY]: "{}" }, "dark"],
+    ["a snapshot without its time, which the app does not take", { [AUTOSAVE_UI_STORAGE_KEY]: JSON.stringify({ version: 1, ui: { themeMode: "dark" } }) }, "light"],
     ["an unknown theme", snapshot("solarized"), "light"]
   ])("with %s it is the one the app reads", (_label, entries: Record<string, string>, expected) => {
     expect(themeAtStart({ localStorage: storageOf(entries), sessionStorage: storageOf() })).toBe(expected);

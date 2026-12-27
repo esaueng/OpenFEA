@@ -23,8 +23,9 @@
 
   const pointerKey = "openfea.workspace.open-project.v1";
   const pointer = parse(read("sessionStorage", pointerKey)) ?? parse(read("localStorage", pointerKey));
+  const snapshot = parse(read("localStorage", "opencae.workspace.ui.autosave.v1"));
   const stored = pointer && !read("localStorage", "opencae.workspace.autosave.v1")
     ? pointer.themeMode
-    : parse(read("localStorage", "opencae.workspace.ui.autosave.v1"))?.ui?.themeMode;
+    : typeof snapshot?.savedAt === "string" ? snapshot.ui?.themeMode : undefined;
   document.documentElement.dataset.theme = stored === "dark" ? "dark" : "light";
 })();

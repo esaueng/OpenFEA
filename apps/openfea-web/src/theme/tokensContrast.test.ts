@@ -160,6 +160,12 @@ describe("design token contrast", () => {
     });
   });
 
+  test("the fill of a chosen load case or view reaches 3:1 on the bar (WCAG 1.4.11)", () => {
+    for (const theme of THEMES) {
+      expect(contrastRatio(token(theme, "--color-action"), token(theme, "--color-surface")), theme).toBeGreaterThanOrEqual(3);
+    }
+  });
+
   test("the ring of what is chosen reaches 3:1 on every ground (WCAG 1.4.11)", () => {
     for (const theme of THEMES) {
       for (const ground of GROUNDS) {

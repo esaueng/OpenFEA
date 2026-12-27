@@ -34,8 +34,8 @@
 
   /* ── Jobs ─────────────────────────────────────────────── */
   /* The fill of the main action. */
-  --color-action: #3f5be0;
-  --color-action-hover: #3650cc;
+  --color-action: #4a65e8;
+  --color-action-hover: #3f5be0;
   --color-on-action: #ffffff;
   /* The fill of a button that destroys something, with the same label. */
   --color-danger: #c2362c;

@@ -891,7 +891,7 @@ img {
 .segmented button.active {
   color: var(--color-text);
   background: var(--color-segment);
-  box-shadow: var(--shadow-card);
+  box-shadow: inset 0 0 0 1.5px var(--color-chosen);
   font-weight: var(--fw-semibold);
 }
 

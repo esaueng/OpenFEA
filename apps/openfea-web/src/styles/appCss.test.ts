@@ -136,6 +136,8 @@ describe("app CSS", () => {
 
   test("marks what is selected with a ring, not by its ground alone", () => {
     const ring = /box-shadow:\s*inset 0 0 0 1\.5px var\(--color-chosen\);/;
+    // The segment alone stands out too little from its trough.
+    expect(baseRule(".segmented button.active")).toMatch(ring);
     const paletteCss = readFileSync(resolve(__dirname, "command-palette.css"), "utf8");
     expect(shellRule(".outline-row.selected")).toMatch(ring);
     expect(baseRule('.command-palette-list li[aria-selected="true"]', paletteCss)).toMatch(ring);
