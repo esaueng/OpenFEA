@@ -24,7 +24,8 @@ for the method, how accurate it is, and what is missing.
   corners, then the middles of the edges 01, 12, 02, 03, 13 and 23. The corners
   of a boundary triangle turn counter-clockwise seen from outside.
 - Each boundary triangle has the number of its face.
-- `max_nodes` is kept by making all elements larger. The result says by how
+- `max_nodes` is kept by making elements longer along the straight pieces of a
+  long part, and all larger where that is not enough. The result says by how
   much, and which edges had to stay straight.
 - The same file gives the same mesh on every run. An ordinary native build and
   the WebAssembly build round sines and cosines differently and make different
