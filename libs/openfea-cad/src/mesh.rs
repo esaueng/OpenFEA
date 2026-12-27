@@ -23,6 +23,7 @@ pub struct BodyMesh {
     /// Boundary triangles have the face numbers of `read_step` as tags.
     pub mesh: QuadraticMesh,
     pub coarsening: Option<Coarsening>,
+    pub stretching: Option<Stretching>,
 }
 
 /// How much larger the elements were made to stay within the node limit.
@@ -35,6 +36,28 @@ pub struct Coarsening {
     /// Nodes that the requested size needs, if that is known.
     pub needed_nodes: Option<usize>,
     pub max_nodes: usize,
+}
+
+/// How much longer the elements are along straight pieces of the body than
+/// across them, to stay within the node limit.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Stretching {
+    /// The largest one.
+    pub factor: f64,
+    pub runs: Vec<Run>,
+    /// Nodes needed without this, if that is known.
+    pub needed_nodes: Option<usize>,
+    pub max_nodes: usize,
+}
+
+/// A straight piece with longer elements, between two points on its axis.
+#[derive(Clone, Copy, Debug, Serialize)]
+pub struct Run {
+    pub from: [f64; 3],
+    pub to: [f64; 3],
+    /// How much longer they are halfway.
+    pub factor: f64,
 }
 
 /// Mesh the body of a STEP file.
@@ -75,6 +98,20 @@ pub fn mesh_step(bytes: &[u8], options: &MeshOptions) -> Result<BodyMesh, Refusa
             requested_size: made.requested_size,
             used_size: made.used_size,
             factor: made.factor,
+            needed_nodes: made.needed_nodes,
+            max_nodes: made.max_nodes,
+        }),
+        stretching: solid_mesh.stretched.map(|made| Stretching {
+            factor: made.factor,
+            runs: made
+                .runs
+                .iter()
+                .map(|run| Run {
+                    from: run.ends[0].0,
+                    to: run.ends[1].0,
+                    factor: run.factor,
+                })
+                .collect(),
             needed_nodes: made.needed_nodes,
             max_nodes: made.max_nodes,
         }),
@@ -145,6 +182,7 @@ struct Header<'a> {
     tets: usize,
     triangles: usize,
     coarsening: Option<Coarsening>,
+    stretching: Option<Stretching>,
     straightened: Vec<StraightEdge>,
 }
 
@@ -155,7 +193,11 @@ fn encode(answer: &Result<BodyMesh, Refusal>) -> Vec<u8> {
             refusal: Some(refusal),
             ..Header::default()
         },
-        Ok(BodyMesh { mesh, coarsening }) => {
+        Ok(BodyMesh {
+            mesh,
+            coarsening,
+            stretching,
+        }) => {
             let coordinates = mesh.positions.iter().flat_map(|point| point.0);
             coordinates.for_each(|value| data.extend(value.to_le_bytes()));
             let corners = mesh.tets.iter().flatten();
@@ -168,6 +210,7 @@ fn encode(answer: &Result<BodyMesh, Refusal>) -> Vec<u8> {
                 tets: mesh.tets.len(),
                 triangles: mesh.triangles.len(),
                 coarsening: *coarsening,
+                stretching: stretching.clone(),
                 straightened: mesh
                     .straightened
                     .iter()
@@ -446,6 +489,7 @@ END-ISO"
         assert!(header.get("refusal").is_none());
         assert_eq!(header["body"], 0);
         assert_eq!(header["coarsening"]["maxNodes"], 2_000);
+        assert!(header["stretching"].is_null());
         let corners = start + 24 * nodes;
         let rims = corners + 40 * tets;
         let tags = rims + 24 * triangles;
@@ -477,10 +521,29 @@ END-ISO"
         let answer = encode(&Ok(BodyMesh {
             mesh,
             coarsening: None,
+            stretching: Some(Stretching {
+                factor: 2.5,
+                runs: vec![Run {
+                    from: [0.0; 3],
+                    to: [0.0, 0.0, 9.0],
+                    factor: 2.5,
+                }],
+                needed_nodes: None,
+                max_nodes: 7,
+            }),
         }));
         let start = 4 + u32::from_le_bytes(answer[..4].try_into().unwrap()) as usize;
         let header: serde_json::Value = serde_json::from_slice(&answer[4..start]).unwrap();
         assert!(header["coarsening"].is_null());
+        assert_eq!(
+            header["stretching"],
+            serde_json::json!({
+                "factor": 2.5,
+                "runs": [{ "from": [0.0, 0.0, 0.0], "to": [0.0, 0.0, 9.0], "factor": 2.5 }],
+                "neededNodes": null,
+                "maxNodes": 7
+            })
+        );
         assert_eq!(
             header["straightened"],
             serde_json::json!([{ "faces": [5, 6], "at": first, "by": 0.5, "length": 2.0 }])
