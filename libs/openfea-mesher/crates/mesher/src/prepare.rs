@@ -6,6 +6,7 @@
 //! elements are small.
 
 use std::cell::OnceCell;
+use std::sync::Arc;
 
 use openfea_tetra::TetraError;
 use openfea_tetra::math::{HashMap, Point3};
@@ -15,6 +16,9 @@ use crate::crease::refuse_creases;
 use crate::measure;
 use crate::part::{KernelError, Part, Triangulation};
 use crate::seed::Seed;
+use crate::straight::Straights;
+use crate::stretch::{Map, Shorter, shorter_faces};
+use crate::surface::shell_volumes;
 use crate::work::LONG;
 use crate::{MeshError, MeshOptions};
 
@@ -42,6 +46,9 @@ pub struct Prepared<'a> {
     /// Area of its faces.
     area: f64,
     volume: OnceCell<f64>,
+    /// The first triangulation.
+    pub(crate) start: Triangulation,
+    straights: OnceCell<Straights>,
 }
 
 impl std::fmt::Debug for Prepared<'_> {
@@ -78,14 +85,7 @@ impl<'a> Prepared<'a> {
         }
         let start = triangulate(part, CHORD * extent)?;
         let extent = extent_of(&start.positions);
-        let area = start
-            .triangles
-            .iter()
-            .map(|t| {
-                let [a, b, c] = t.map(|v| start.positions[v as usize]);
-                0.5 * (b - a).cross(c - a).length()
-            })
-            .sum();
+        let area = area_of(&start);
         refuse_creases(part, &faces, &edges, &start, extent)?;
         Ok(Self {
             part,
@@ -94,7 +94,64 @@ impl<'a> Prepared<'a> {
             extent,
             area,
             volume: OnceCell::new(),
+            start,
+            straights: OnceCell::new(),
         })
+    }
+
+    /// The same for the shorter part that `map` makes of this one.
+    ///
+    /// # Errors
+    /// The kernel can not give an edge again.
+    pub(crate) fn shorter<'b>(
+        &self,
+        part: &'b Shorter<'a>,
+        map: &Arc<Map>,
+    ) -> Result<Prepared<'b>, MeshError>
+    where
+        'a: 'b,
+    {
+        let mut edges = HashMap::default();
+        for &edge in self.edges.keys() {
+            edges.insert(edge, EdgeCarrier::pieces(part, edge)?);
+        }
+        let start = self.shorter_start(map);
+        // Flat triangles, so a little off. It only tells what is far too much.
+        let volume = shell_volumes(&start.positions, &start.triangles);
+        Ok(Prepared {
+            part,
+            faces: shorter_faces(&self.faces, map),
+            edges,
+            extent: extent_of(&start.positions),
+            area: area_of(&start),
+            volume: OnceCell::from(0.98 * volume.iter().sum::<f64>()),
+            start,
+            straights: OnceCell::new(),
+        })
+    }
+
+    /// The map that makes elements of `size` up to `stretch` times as long
+    /// along the straight pieces of the part, if it has any.
+    pub(crate) fn map(&self, stretch: f64, size: f64) -> Option<Map> {
+        self.straights
+            .get_or_init(|| Straights::new(self))
+            .map(self, stretch, size)
+    }
+
+    /// The part of its area that the part keeps with such a map.
+    pub(crate) fn kept(&self, stretch: f64, size: f64) -> f64 {
+        self.map(stretch, size)
+            .map_or(1.0, |map| area_of(&self.shorter_start(&map)) / self.area)
+    }
+
+    /// The first triangulation with its corners on the shorter part. Between
+    /// them the triangles can be a little beside its faces.
+    fn shorter_start(&self, map: &Map) -> Triangulation {
+        let mut start = self.start.clone();
+        for p in &mut start.positions {
+            *p = map.shorten(*p);
+        }
+        start
     }
 
     /// The options with no size far larger than the part.
@@ -162,6 +219,11 @@ impl<'a> Prepared<'a> {
         self.edges.get(&edge).map_or(&[], Vec::as_slice)
     }
 
+    /// Volume of the part, if it was measured.
+    pub(crate) fn known_volume(&self) -> Option<f64> {
+        self.volume.get().copied()
+    }
+
     /// Volume of the part, measured on the first starting triangulation.
     pub(crate) fn volume(&self, seed: &Seed<'_>) -> Result<f64, MeshError> {
         if let Some(&volume) = self.volume.get() {
@@ -192,6 +254,14 @@ fn unusable() -> KernelError {
         task: "the starting triangulation",
         reason: "it has a coordinate that is no usable number".into(),
     }
+}
+
+fn area_of(all: &Triangulation) -> f64 {
+    let area = |t: &[u32; 3]| {
+        let [a, b, c] = t.map(|v| all.positions[v as usize]);
+        0.5 * (b - a).cross(c - a).length()
+    };
+    all.triangles.iter().map(area).sum()
 }
 
 fn extent_of(points: &[Point3]) -> f64 {

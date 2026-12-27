@@ -1,7 +1,10 @@
 //! From options to a finished mesh: larger elements when the mesh would have
 //! too many nodes, smaller ones where curved elements would fold.
 
+use std::sync::Arc;
+
 use openfea_tetra::TetraError;
+use openfea_tetra::math::{HashMap, Point3};
 
 use crate::carrier::distance;
 use crate::demand::FINEST;
@@ -10,6 +13,7 @@ use crate::part::Part;
 use crate::prepare::Prepared;
 use crate::quadratic::{LARGEST_DENT, QuadraticMesh, Straightened};
 use crate::size::SizeDemand;
+use crate::stretch::{LARGEST, Map, Stretching};
 use crate::surface::{mesh_surface_with, same_volume};
 use crate::volume::{SolidMesh, fill_surface, most_tets};
 use crate::{MeshError, MeshOptions};
@@ -54,6 +58,16 @@ const FALL: f64 = 2.3;
 /// How much larger the elements get after a size at which no mesh was usable.
 const STEP: f64 = 1.25;
 
+/// Longer elements along straight pieces are used if they leave at most this
+/// part of the nodes.
+const WORTH: f64 = 0.8;
+/// Part of the limit that a mesh with a little longer elements should reach.
+/// The rest is for smaller ones where curved elements would fold.
+const ROOMY: f64 = 0.6;
+/// After this many meshes with longer elements that are not usable, none are
+/// tried any more.
+const MISFITS: usize = 3;
+
 /// Rounds of smaller elements around edges that had to stay straight.
 const REFINEMENTS: usize = 3;
 /// Edges further off the surface than this part of their length get smaller
@@ -90,6 +104,10 @@ struct Search {
     /// Why the last mesh was not usable, if that was not its size, and its
     /// factor.
     failure: Option<(MeshError, f64)>,
+    /// How much longer than wide elements may get along straight pieces.
+    stretch: f64,
+    /// Meshes with longer elements that were not usable.
+    misfits: usize,
 }
 
 impl Search {
@@ -102,6 +120,8 @@ impl Search {
             unfinished: 0,
             lost: 0,
             failure: None,
+            stretch: 1.0,
+            misfits: 0,
         }
     }
 
@@ -111,21 +131,49 @@ impl Search {
             && self.lost.saturating_mul(limit) < LOST
     }
 
-    /// Go on with larger elements after this fault of a mesh with `factor`.
-    /// Whether there are any tries left is asked before the next one.
+    /// Go on without longer elements, or with larger ones, after this fault of
+    /// a mesh with `factor`. Whether there are any tries left is asked before
+    /// the next one.
     ///
     /// # Errors
     /// The fault, if it has nothing to do with the node limit: one at the size
     /// asked for, or one of the part.
     fn go_on(&mut self, factor: f64, fault: MeshError) -> Result<(), MeshError> {
-        if factor <= 1.0 || is_about_the_part(&fault) {
+        let stretch = self.stretch;
+        if stretch > 1.0 {
+            // What longer elements lose says nothing about the others.
+            self.misfits += 1;
+            self.stretch = if self.misfits >= MISFITS || is_about_the_part(&fault) {
+                self.misfits = MISFITS;
+                1.0
+            } else {
+                LARGEST
+            };
+        } else if factor <= 1.0 || is_about_the_part(&fault) {
             return Err(fault);
+        } else {
+            self.lost += usize::from(is_about_the_shape(&fault));
         }
-        self.lost += usize::from(is_about_the_shape(&fault));
         self.failure = Some((fault, factor));
-        self.above = factor;
-        self.factor = factor * STEP;
+        // The largest stretch leaves room for smaller elements where these
+        // ones fold.
+        if self.stretch <= stretch {
+            self.above = factor;
+            self.factor = factor * STEP;
+        }
         Ok(())
+    }
+
+    /// Whether longer elements along straight pieces are the next thing to
+    /// try, after a mesh with too many nodes. That comes before larger ones
+    /// everywhere, because it leaves the walls and curves as they are.
+    fn lengthens(&mut self, prepared: &Prepared<'_>, options: &MeshOptions, excess: f64) -> bool {
+        let may_try = self.factor <= 1.0 && self.misfits == 0 && self.stretch < LARGEST;
+        let next = may_try
+            .then(|| stretch_for(prepared, options, self.stretch, excess))
+            .flatten();
+        self.stretch = next.unwrap_or(self.stretch);
+        next.is_some()
     }
 
     /// Why there is no mesh.
@@ -148,14 +196,14 @@ fn fitted<'a>(
     search: &mut Search,
 ) -> Result<SolidMesh<'a>, MeshError> {
     let Some(limit) = options.max_nodes else {
-        return attempt(prepared, options, &[]);
+        return attempt(prepared, options, &[], 1.0);
     };
     // The mesh of the smallest factor known to fit.
     let mut best: Option<SolidMesh<'a>> = None;
     while search.may_go_on(limit) {
         let factor = search.factor;
         let enlarged = options.coarser(factor);
-        let (nodes, mesh) = match attempt(prepared, &enlarged, &[]) {
+        let (nodes, mesh) = match attempt(prepared, &enlarged, &[], search.stretch) {
             Ok(mesh) => (Some(mesh.ten_node_count()), Some(mesh)),
             Err(e) if is_too_large(&e) => (None, None),
             Err(_) if best.is_some() => break,
@@ -170,7 +218,7 @@ fn fitted<'a>(
         } else {
             search.unfinished += 1;
         }
-        if factor <= 1.0 {
+        if factor <= 1.0 && search.stretch <= 1.0 {
             search.needed = nodes;
         }
         if let (Some(count), Some(mut mesh)) = (nodes, mesh)
@@ -185,6 +233,9 @@ fn fitted<'a>(
                     max_nodes: limit,
                 });
             }
+            if let Some(stretched) = &mut mesh.stretched {
+                stretched.needed_nodes = search.needed;
+            }
             best = Some(mesh);
             // Close below a size that failed there may be others that do.
             if factor <= 1.0
@@ -195,6 +246,10 @@ fn fitted<'a>(
                 break;
             }
         } else {
+            let excess = nodes.map_or(f64::INFINITY, |n| n as f64 / limit as f64);
+            if best.is_none() && search.lengthens(prepared, options, excess) {
+                continue;
+            }
             search.above = factor;
             if best.is_none() {
                 if prepared.is_coarsest(&enlarged) {
@@ -252,11 +307,42 @@ const fn is_about_the_shape(e: &MeshError) -> bool {
     )
 }
 
-/// One mesh with fixed options.
+/// The least stretch, above `from`, that takes a mesh with `excess` times the
+/// nodes allowed to the limit, or the largest one if none does. `None` if it
+/// changes little.
+fn stretch_for(
+    prepared: &Prepared<'_>,
+    options: &MeshOptions,
+    from: f64,
+    excess: f64,
+) -> Option<f64> {
+    let kept = |stretch| prepared.kept(stretch, options.max_size);
+    let now = kept(from);
+    if kept(LARGEST) > WORTH * now {
+        return None;
+    }
+    let (mut low, mut high) = (from, LARGEST);
+    // The nodes are taken to be spread evenly over the faces.
+    if excess.is_finite() && kept(LARGEST) * excess < ROOMY * now {
+        for _ in 0..8 {
+            let half = f64::midpoint(low, high);
+            if kept(half) * excess > ROOMY * now {
+                low = half;
+            } else {
+                high = half;
+            }
+        }
+    }
+    Some(high)
+}
+
+/// One mesh with fixed options. The elements are up to `stretch` times as long
+/// along straight pieces of the part, and `extra` is on the shorter part then.
 fn attempt<'a>(
     prepared: &Prepared<'a>,
     options: &MeshOptions,
     extra: &[SizeDemand],
+    stretch: f64,
 ) -> Result<SolidMesh<'a>, MeshError> {
     let mut options = prepared.within_part(options);
     if let Some(nodes) = options.max_nodes {
@@ -264,8 +350,23 @@ fn attempt<'a>(
         // 3 n / 2 edges, so ten-node elements need 2 n nodes on it alone.
         options.max_triangles = options.max_triangles.min(nodes / 2 + 100);
     }
-    let surface = mesh_surface_with(prepared, &options, extra, most_tets(&options))?;
-    fill_surface(surface, &options)
+    let most = most_tets(&options);
+    let map = (stretch > 1.0)
+        .then(|| prepared.map(stretch, options.max_size))
+        .flatten();
+    let Some(map) = map.map(Arc::new) else {
+        let surface = mesh_surface_with(prepared, &options, extra, most, None)?;
+        return fill_surface(surface, &options);
+    };
+    let surface = mesh_surface_with(prepared, &options, extra, most, Some(&map))?;
+    let mut mesh = fill_surface(surface, &options)?;
+    mesh.stretched = Some(Stretching {
+        factor: map.factor(),
+        runs: map.runs.clone(),
+        needed_nodes: None,
+        max_nodes: options.max_nodes.unwrap_or(usize::MAX),
+    });
+    Ok(mesh)
 }
 
 /// Mesh `part` with ten-node tetrahedra.
@@ -307,15 +408,17 @@ fn curved<'a>(
     let mut ten = mesh.curve()?;
     let mut faults = Faults::of(&ten, exact);
     let used = options.coarser(mesh.coarsened.map_or(1.0, |c| c.factor));
+    let stretch = mesh.stretched.as_ref().map_or(1.0, |s| s.factor);
+    let map = mesh.surface.size.map().cloned();
     let mut extra = Vec::new();
-    faults.demands(&ten, &used, &mut extra);
+    faults.demands(&ten, &used, map.as_deref(), &mut extra);
     for round in 0..CURES {
         if (ten.straightened.is_empty() && faults.crossings.is_empty())
             || (round >= REFINEMENTS && !faults.refused)
         {
             break;
         }
-        let Ok(mut finer) = attempt(prepared, &used, &extra) else {
+        let Ok(mut finer) = attempt(prepared, &used, &extra, stretch) else {
             break;
         };
         if finer.ten_node_count() > limit {
@@ -324,7 +427,7 @@ fn curved<'a>(
         finer.unfold(limit);
         let Ok(next) = finer.curve() else { break };
         let left = Faults::of(&next, exact);
-        left.demands(&next, &used, &mut extra);
+        left.demands(&next, &used, map.as_deref(), &mut extra);
         // Between two faces that touch at an angle of zero smaller elements
         // only multiply the straight edges.
         let better = if left.refused != faults.refused {
@@ -338,6 +441,7 @@ fn curved<'a>(
         };
         if better {
             finer.coarsened = mesh.coarsened;
+            finer.stretched = mesh.stretched.take();
             (mesh, ten, faults) = (finer, next, left);
         } else if !faults.refused {
             break;
@@ -371,11 +475,27 @@ impl Faults {
 
     /// Smaller elements around the straightened edges and the crossings.
     /// They may be as small as it takes where the shape of the part is lost.
-    fn demands(&self, mesh: &QuadraticMesh, options: &MeshOptions, out: &mut Vec<SizeDemand>) {
-        out.extend(mesh.straightened.iter().map(|s| demand(s, options)));
+    /// With `map` they are on the shorter part, like the elements to refine.
+    fn demands(
+        &self,
+        mesh: &QuadraticMesh,
+        options: &MeshOptions,
+        map: Option<&Map>,
+        out: &mut Vec<SizeDemand>,
+    ) {
+        let shorter = map.map(|map| {
+            let all = mesh.positions.iter().map(|&p| map.shorten(p)).collect();
+            (map, all)
+        });
+        let straightened = shorter.as_ref().map_or_else(
+            || mesh.straightened.clone(),
+            |(map, all): &(_, Vec<Point3>)| shortened(mesh, map, all),
+        );
+        let positions = shorter.as_ref().map_or(&mesh.positions, |(_, all)| all);
+        out.extend(straightened.iter().map(|s| demand(s, options)));
         for t in self.crossings.iter().flatten() {
             let [a, b, c, ..] = mesh.triangles[*t as usize];
-            let [a, b, c] = [a, b, c].map(|v| mesh.positions[v as usize]);
+            let [a, b, c] = [a, b, c].map(|v| positions[v as usize]);
             let longest = distance(a, b).max(distance(b, c)).max(distance(c, a));
             out.push(SizeDemand {
                 at: a + ((b - a) + (c - a)) * (1.0 / 3.0),
@@ -384,6 +504,26 @@ impl Faults {
             });
         }
     }
+}
+
+/// The straightened edges as those of the shorter part, whose nodes are at
+/// `positions`.
+fn shortened(mesh: &QuadraticMesh, map: &Map, positions: &[Point3]) -> Vec<Straightened> {
+    let mut lengths: HashMap<u32, f64> = HashMap::default();
+    for [a, b, c, ab, bc, ca] in &mesh.triangles {
+        for (p, q, middle) in [(a, b, ab), (b, c, bc), (c, a, ca)] {
+            let [p, q] = [p, q].map(|&v| positions[v as usize]);
+            lengths.insert(*middle, distance(p, q));
+        }
+    }
+    let straightened = mesh.straightened.iter();
+    straightened
+        .map(|s| Straightened {
+            at: map.shorten(s.at),
+            length: lengths.get(&s.node).map_or(s.length, |l| l.min(s.length)),
+            ..*s
+        })
+        .collect()
 }
 
 /// Area between the straight edges and the surface.

@@ -78,7 +78,11 @@ const fn sides([a, b, c, d]: [u32; 4]) -> [[u32; 3]; 4] {
 impl SolidMesh<'_> {
     /// Move and add inside nodes until no ten-node element would fold, as far
     /// as that is possible with at most `limit` nodes in the ten-node mesh.
+    ///
+    /// With longer elements along straight pieces this happens on the shorter
+    /// part, where the shapes are those the search knows.
     pub(crate) fn unfold(&mut self, limit: usize) {
+        let map = self.surface.size.map().cloned();
         let slack = 1e-9 * self.surface.size.max_size();
         let curved: HashMap<(u32, u32), Point3> = self
             .surface
@@ -88,11 +92,16 @@ impl SolidMesh<'_> {
                 let ends = [*a, *b].map(|v| self.positions[v as usize]);
                 distance(**p, ends[0] + (ends[1] - ends[0]) * 0.5) > slack
             })
-            .map(|(k, p)| (*k, *p))
+            .map(|(k, p)| (*k, map.as_ref().map_or(*p, |map| map.shorten(*p))))
             .collect();
         if curved.is_empty() {
             return;
         }
+        let long = map.map(|map| {
+            let short: Vec<Point3> = self.positions.iter().map(|&p| map.shorten(p)).collect();
+            let long = std::mem::replace(&mut self.positions, short.clone());
+            (map, short, long)
+        });
         let mut room = limit.saturating_sub(self.ten_node_count());
         let before = self.positions.len();
         let mut work = Elements {
@@ -132,6 +141,15 @@ impl SolidMesh<'_> {
                 if is_no_use(repairs, failures) {
                     break;
                 }
+            }
+        }
+        if let Some((map, short, long)) = long {
+            for (i, p) in self.positions.iter_mut().enumerate() {
+                *p = if short.get(i) == Some(p) {
+                    long[i]
+                } else {
+                    map.lengthen(*p)
+                };
             }
         }
         if repairs > 0 {

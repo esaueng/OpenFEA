@@ -26,6 +26,16 @@ impl<'a> FaceCarrier<'a> {
         })
     }
 
+    /// The same face with something else in the place of its surface.
+    pub(crate) fn over(
+        &self,
+        make: impl FnOnce(Arc<dyn Surface + 'a>) -> Arc<dyn Surface + 'a>,
+    ) -> Self {
+        Self {
+            surface: make(Arc::clone(&self.surface)),
+        }
+    }
+
     /// Whether the surface is a plane, where every mesh edge is exact.
     #[must_use]
     pub fn is_planar(&self) -> bool {

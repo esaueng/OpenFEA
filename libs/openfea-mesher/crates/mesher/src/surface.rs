@@ -1,5 +1,7 @@
 //! The finished surface mesh and its checks.
 
+use std::sync::Arc;
+
 use openfea_tetra::math::{HashMap, HashSet};
 use openfea_tetra::math::{Point3, Vec3};
 
@@ -8,8 +10,9 @@ use crate::crossing::crossing_pairs;
 use crate::part::Part;
 use crate::prepare::Prepared;
 use crate::remesh::remesh;
-use crate::seed::{seed_solid, split_node};
+use crate::seed::{Seed, seed_solid, split_node};
 use crate::size::{SizeDemand, SizeField};
+use crate::stretch::{Map, Shorter};
 use crate::work::{Kind, Sides, Work, settle_point, shape};
 use crate::{MeshError, MeshOptions, SurfaceDefect};
 
@@ -95,17 +98,50 @@ pub fn mesh_surface<'a>(
 ) -> Result<SurfaceMesh<'a>, MeshError> {
     options.validate()?;
     let prepared = Prepared::new(part)?;
-    mesh_surface_with(&prepared, &prepared.within_part(options), &[], usize::MAX)
+    let options = prepared.within_part(options);
+    mesh_surface_with(&prepared, &options, &[], usize::MAX, None)
 }
 
 /// [`mesh_surface`] with further size demands, for a solid mesh of at most
-/// `most_tets` tetrahedra.
+/// `most_tets` tetrahedra. With `map` the elements are longer along straight
+/// pieces of the part, and `extra` is on the shorter one.
 pub(crate) fn mesh_surface_with<'a>(
     prepared: &Prepared<'a>,
     options: &MeshOptions,
     extra: &[SizeDemand],
     most_tets: usize,
+    map: Option<&Arc<Map>>,
 ) -> Result<SurfaceMesh<'a>, MeshError> {
+    let (exact, mut work) = if let Some(map) = map {
+        let part = Shorter::new(prepared.part, map);
+        let shorter = prepared.shorter(&part, map)?;
+        let seed = start(&shorter, options, most_tets)?;
+        let exact = prepared.known_volume().map_or_else(
+            || prepared.volume(&seed_solid(prepared, options.max_size)?),
+            Ok,
+        )?;
+        let work = remesh(seed, options, extra)?;
+        (exact, work.lengthened(prepared, map)?)
+    } else {
+        let seed = start(prepared, options, most_tets)?;
+        let exact = prepared.volume(&seed)?;
+        prepared.within_filling(options, most_tets)?;
+        (exact, remesh(seed, options, extra)?)
+    };
+    for v in 0..work.pos.len() {
+        if matches!(work.kind[v], Kind::Fixed | Kind::Curve { .. }) {
+            work.settle(v as u32);
+        }
+    }
+    finish(work, exact)
+}
+
+/// The starting triangulation, unless the sizes are far too small for the part.
+fn start<'a>(
+    prepared: &Prepared<'a>,
+    options: &MeshOptions,
+    most_tets: usize,
+) -> Result<Seed<'a>, MeshError> {
     prepared.within_reach(options)?;
     prepared.within_filling(options, most_tets)?;
     let seed = seed_solid(prepared, options.max_size)?;
@@ -113,15 +149,7 @@ pub(crate) fn mesh_surface_with<'a>(
     if lumps > 1 && !options.separate_lumps {
         return Err(MeshError::SeparateLumps { count: lumps });
     }
-    let exact = prepared.volume(&seed)?;
-    prepared.within_filling(options, most_tets)?;
-    let mut work = remesh(seed, options, extra)?;
-    for v in 0..work.pos.len() {
-        if matches!(work.kind[v], Kind::Fixed | Kind::Curve { .. }) {
-            work.settle(v as u32);
-        }
-    }
-    finish(work, exact)
+    Ok(seed)
 }
 
 /// Compact the edited mesh and check it.
@@ -435,7 +463,7 @@ pub(crate) fn same_volume(found: f64, exact: f64) -> bool {
 
 /// Signed volume of every separate closed surface, in the order of their
 /// first nodes: positive around a lump of material, negative around a void.
-fn shell_volumes(positions: &[Point3], triangles: &[[u32; 3]]) -> Vec<f64> {
+pub(crate) fn shell_volumes(positions: &[Point3], triangles: &[[u32; 3]]) -> Vec<f64> {
     let mut parent: Vec<u32> = (0..positions.len() as u32).collect();
     for t in triangles {
         for k in 1..3 {

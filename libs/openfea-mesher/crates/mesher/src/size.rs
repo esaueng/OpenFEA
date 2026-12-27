@@ -8,9 +8,12 @@
 //! PDE-based gradient limiting", Engineering with Computers 22, 2006) in
 //! closed form for Euclidean distance.
 
+use std::sync::Arc;
+
 use openfea_tetra::math::Point3;
 
 use crate::carrier::distance;
+use crate::stretch::Map;
 
 /// One demand: size `size` within `reach` of `at`.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -30,6 +33,9 @@ pub struct SizeField {
     growth: f64,
     demands: Vec<SizeDemand>,
     nodes: Vec<Node>,
+    /// The way to the shorter part that the demands are on, if the elements
+    /// are longer along straight pieces.
+    map: Option<Arc<Map>>,
 }
 
 /// A box around a contiguous range of demands, in a balanced binary tree.
@@ -59,6 +65,7 @@ impl SizeField {
             growth,
             demands,
             nodes: Vec::new(),
+            map: None,
         };
         if !field.demands.is_empty() {
             field.build(0, field.demands.len());
@@ -78,7 +85,8 @@ impl SizeField {
         self.growth
     }
 
-    /// The demands the field is built from.
+    /// The demands the field is built from. With
+    /// [`crate::SolidMesh::stretched`] they are on the shorter part.
     #[must_use]
     pub fn demands(&self) -> &[SizeDemand] {
         &self.demands
@@ -127,9 +135,24 @@ impl SizeField {
         index
     }
 
-    /// The size at `p`.
+    /// The same field over the part that `map` makes a shorter one of.
+    pub(crate) fn along(self, map: Arc<Map>) -> Self {
+        Self {
+            map: Some(map),
+            ..self
+        }
+    }
+
+    /// The map this field is stretched with.
+    pub(crate) const fn map(&self) -> Option<&Arc<Map>> {
+        self.map.as_ref()
+    }
+
+    /// The size at `p`: that across a straight piece whose elements are
+    /// longer.
     #[must_use]
     pub fn at(&self, p: Point3) -> f64 {
+        let p = self.map.as_ref().map_or(p, |map| map.shorten(p));
         let mut best = self.max_size;
         if self.nodes.is_empty() {
             return best;

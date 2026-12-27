@@ -1,0 +1,166 @@
+//! Longer elements along the straight pieces of long thin parts, where the
+//! node limit needs them.
+
+#![allow(clippy::unwrap_used)]
+
+use std::f64::consts::{FRAC_PI_2, PI};
+
+use openfea_mesher::remus::RemusSolid;
+use openfea_mesher::stretch::LARGEST;
+use openfea_mesher::{MeshOptions, QuadraticMesh, SolidMesh, Stretching, mesh_quadratic};
+use openfea_tetra::math::Point3;
+use remus_math::mat::Mat4;
+use remus_operations::boolean::{BooleanOp, boolean};
+use remus_operations::primitives::{make_box, make_cylinder};
+use remus_operations::transform::transform_solid;
+use remus_topology::Topology;
+use remus_topology::solid::SolidId;
+
+/// A tube along z from zero, of outer radius `r` with a wall of `wall`.
+fn tube(topo: &mut Topology, r: f64, wall: f64, length: f64) -> SolidId {
+    let rod = make_cylinder(topo, r, length).unwrap();
+    let bore = make_cylinder(topo, r - wall, length + 20.0).unwrap();
+    transform_solid(topo, bore, &Mat4::translation(0.0, 0.0, -10.0)).unwrap();
+    boolean(topo, BooleanOp::Cut, rod, bore).unwrap()
+}
+
+fn limited(size: f64, nodes: usize) -> MeshOptions {
+    let mut options = MeshOptions::new(size);
+    options.max_nodes = Some(nodes);
+    options
+}
+
+/// The sides of the boundary triangles.
+fn sides<'m>(mesh: &'m SolidMesh<'_>) -> impl Iterator<Item = [Point3; 2]> + 'm {
+    let at = |v: u32| mesh.surface.positions[v as usize];
+    let ends = |t: &[u32; 3]| [[t[0], t[1]], [t[1], t[2]], [t[2], t[0]]];
+    let all = mesh.surface.triangles.iter().flat_map(ends);
+    all.map(move |ends| ends.map(at))
+}
+
+/// The longest side with both ends where `is_there` says, and the longest
+/// one measured square to z.
+fn longest(mesh: &SolidMesh<'_>, is_there: impl Fn(Point3) -> bool) -> (f64, f64) {
+    let (mut all, mut across) = (0.0_f64, 0.0_f64);
+    for [p, q] in sides(mesh).filter(|s| s.iter().all(|&p| is_there(p))) {
+        let d = q - p;
+        all = all.max(d.length());
+        across = across.max(d.0[0].hypot(d.0[1]));
+    }
+    assert!(all > 0.0);
+    (all, across)
+}
+
+fn check(mesh: &SolidMesh<'_>, ten: &QuadraticMesh, volume: f64, limit: usize) -> Stretching {
+    assert!(ten.positions.len() <= limit, "{}", ten.positions.len());
+    assert!(ten.report.min_jacobian > 0.0);
+    let off = (ten.report.volume / volume - 1.0).abs();
+    assert!(off < 1e-3, "{off}");
+    let made = mesh.stretched.clone().unwrap();
+    assert!(made.factor > 1.0 && made.factor <= LARGEST);
+    assert_eq!(made.max_nodes, limit);
+    made
+}
+
+/// With equal sides it needs three times as many nodes, and larger elements
+/// let the two walls cross.
+#[test]
+fn a_thin_tube_gets_longer_elements_and_not_larger_ones() {
+    let mut topo = Topology::new();
+    let solid = tube(&mut topo, 4.0, 1.0, 1200.0);
+    let part = RemusSolid::new(&topo, solid).unwrap();
+    let (mesh, ten) = mesh_quadratic(&part, &limited(5.0, 40_000)).unwrap();
+    let made = check(&mesh, &ten, PI * 7.0 * 1200.0, 40_000);
+    assert!(mesh.coarsened.is_none());
+    assert!(ten.straightened.is_empty());
+    let [run] = made.runs[..] else {
+        unreachable!("{made:?}")
+    };
+    // Along the axis, up to a few widths from both ends.
+    let mut ends = run.ends.map(|p| {
+        assert!(p.0[0].hypot(p.0[1]) < 1e-6, "{p:?}");
+        p.0[2]
+    });
+    ends.sort_by(f64::total_cmp);
+    assert!(ends[0] > 8.0 && ends[0] < 20.0 && (ends[0] + ends[1] - 1200.0).abs() < 1e-6);
+    // The nodes are on the exact faces and as close around the tube as ever.
+    for p in &mesh.surface.positions {
+        let r = p.0[0].hypot(p.0[1]);
+        let is_end = p.0[2].abs() < 1e-9 || (p.0[2] - 1200.0).abs() < 1e-9;
+        let is_wall = (r - 3.0).abs() < 1e-6 || (r - 4.0).abs() < 1e-6;
+        assert!(is_end || is_wall, "{p:?}");
+    }
+    let (_, across) = longest(&mesh, |_| true);
+    let (at_the_end, _) = longest(&mesh, |p| p.0[2] < 8.0);
+    let (halfway, _) = longest(&mesh, |p| p.0[2] > 300.0 && p.0[2] < 900.0);
+    assert!(across < 4.0, "{across}");
+    assert!(at_the_end < 4.0, "{at_the_end}");
+    assert!(halfway > 8.0 && halfway < 16.0, "{halfway}");
+}
+
+#[test]
+fn a_mesh_within_the_limit_stays_as_it_is() {
+    let mut topo = Topology::new();
+    let solid = tube(&mut topo, 4.0, 1.0, 200.0);
+    let part = RemusSolid::new(&topo, solid).unwrap();
+    let (free, all) = mesh_quadratic(&part, &MeshOptions::new(5.0)).unwrap();
+    let (kept, same) = mesh_quadratic(&part, &limited(5.0, all.positions.len() + 1)).unwrap();
+    assert!(free.stretched.is_none() && kept.stretched.is_none() && kept.coarsened.is_none());
+    assert_eq!(all.tets, same.tets);
+    assert_eq!(all.positions, same.positions);
+    // A little less does not need the largest stretch.
+    let limit = all.positions.len() * 9 / 10;
+    let (mesh, ten) = mesh_quadratic(&part, &limited(5.0, limit)).unwrap();
+    let made = check(&mesh, &ten, PI * 7.0 * 200.0, limit);
+    assert!(made.factor < 0.9 * LARGEST, "{}", made.factor);
+    // Counted before a few nodes are added where elements would fold.
+    let needed = made.needed_nodes.unwrap() as f64;
+    assert!((needed / all.positions.len() as f64 - 1.0).abs() < 0.01);
+}
+
+#[test]
+fn nothing_is_stretched_at_a_hole() {
+    let mut topo = Topology::new();
+    let pipe = tube(&mut topo, 6.0, 1.0, 500.0);
+    let hole = make_cylinder(&mut topo, 1.5, 40.0).unwrap();
+    let place = Mat4::translation(0.0, 0.0, 200.0) * Mat4::rotation_x(FRAC_PI_2);
+    transform_solid(&mut topo, hole, &place).unwrap();
+    let solid = boolean(&mut topo, BooleanOp::Cut, pipe, hole).unwrap();
+    let part = RemusSolid::new(&topo, solid).unwrap();
+    let (mesh, ten) = mesh_quadratic(&part, &limited(4.0, 25_000)).unwrap();
+    let holes = 2.0 * PI * 1.5 * 1.5;
+    let made = check(&mesh, &ten, PI * 11.0 * 500.0 - holes, 25_000);
+    assert!(mesh.coarsened.is_none());
+    assert_eq!(made.runs.len(), 2);
+    for run in &made.runs {
+        let [a, b] = run.ends.map(|p| p.0[2]);
+        let is_apart = a.max(b) < 190.0 || a.min(b) > 210.0;
+        assert!(is_apart, "{run:?}");
+    }
+    let (at_the_hole, _) = longest(&mesh, |p| (p.0[2] - 200.0).abs() < 10.0);
+    assert!(at_the_hole < 5.0, "{at_the_hole}");
+}
+
+/// Two bars at a right angle, turned so that neither lies along an axis.
+#[test]
+fn each_leg_of_a_frame_is_stretched_its_own_way() {
+    let mut topo = Topology::new();
+    let turn = Mat4::rotation_x(0.4) * Mat4::rotation_z(0.7);
+    let upright = make_box(&mut topo, 5.0, 5.0, 200.0).unwrap();
+    let lying = make_box(&mut topo, 150.0, 5.0, 5.0).unwrap();
+    let frame = boolean(&mut topo, BooleanOp::Fuse, upright, lying).unwrap();
+    transform_solid(&mut topo, frame, &turn).unwrap();
+    let part = RemusSolid::new(&topo, frame).unwrap();
+    let options = MeshOptions::new(2.0);
+    let needed = mesh_quadratic(&part, &options).unwrap().1.positions.len();
+    let limit = needed / 2;
+    let (mesh, ten) = mesh_quadratic(&part, &limited(2.0, limit)).unwrap();
+    let made = check(&mesh, &ten, 25.0 * (200.0 + 145.0), limit);
+    assert!(mesh.coarsened.is_none());
+    assert_eq!(made.runs.len(), 2);
+    let [a, b] = [0, 1].map(|i| {
+        let [p, q] = made.runs[i].ends;
+        (q - p).normalize().unwrap()
+    });
+    assert!(a.dot(b).abs() < 1e-9);
+}

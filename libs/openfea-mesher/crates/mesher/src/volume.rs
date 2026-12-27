@@ -7,6 +7,7 @@ use openfea_tetra::{FLATTEST, TetraOptions, TetraReport, TriangleSurface, tetrah
 
 use crate::attempt::Coarsening;
 use crate::carrier::distance;
+use crate::stretch::Stretching;
 use crate::surface::{SurfaceMesh, root};
 use crate::{MeshError, MeshOptions, VolumeDefect};
 
@@ -23,6 +24,9 @@ pub struct SolidMesh<'a> {
     pub fill: TetraReport,
     /// Set when the sizes were enlarged to stay within the node limit.
     pub coarsened: Option<Coarsening>,
+    /// Set when the elements were made longer along straight pieces of the
+    /// part for the same reason.
+    pub stretched: Option<Stretching>,
 }
 
 /// Most tetrahedra a mesh with these options can have.
@@ -41,8 +45,14 @@ pub fn fill_surface<'a>(
     surface: SurfaceMesh<'a>,
     options: &MeshOptions,
 ) -> Result<SolidMesh<'a>, MeshError> {
+    // With longer elements along straight pieces it is the shorter part that
+    // is filled.
+    let map = surface.size.map().cloned();
     let input = TriangleSurface {
-        positions: surface.positions.clone(),
+        positions: map.as_ref().map_or_else(
+            || surface.positions.clone(),
+            |map| surface.positions.iter().map(|&p| map.shorten(p)).collect(),
+        ),
         triangles: surface.triangles.clone(),
         tags: surface.tags.clone(),
     };
@@ -53,12 +63,20 @@ pub fn fill_surface<'a>(
         ..TetraOptions::default()
     };
     let filled = tetrahedralize(&input, &wanted)?;
+    let positions = if let Some(map) = &map {
+        let inside = &filled.positions[surface.positions.len()..];
+        let inside = inside.iter().map(|&p| map.lengthen(p));
+        surface.positions.iter().copied().chain(inside).collect()
+    } else {
+        filled.positions
+    };
     SolidMesh {
         surface,
-        positions: filled.positions,
+        positions,
         tets: filled.tets,
         fill: filled.report,
         coarsened: None,
+        stretched: None,
     }
     .checked()
 }
