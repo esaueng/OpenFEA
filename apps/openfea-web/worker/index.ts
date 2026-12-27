@@ -7,7 +7,7 @@ import {
   reserveDailyBackupBytes,
   type ReserveResult
 } from "./backupDailyQuota";
-import { handleGlimpseUsage, countApi } from "./glimpse";
+import { handleGlimpseUsage, handleGlimpseWorkspaceSession, countApi } from "./glimpse";
 
 // The global daily backup byte ledger. Wrangler binds it as
 // PROJECT_BACKUP_DAILY_QUOTA (migration tag v5-project-backup-daily-quota).
@@ -98,6 +98,7 @@ export default {
   async fetch(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
     const path = new URL(request.url).pathname;
     if (path === "/api/glimpse/usage") return handleGlimpseUsage(request, env);
+    if (path === "/api/glimpse/workspace-session") return handleGlimpseWorkspaceSession(request, env);
     const started = performance.now();
     let status = 500;
     try {

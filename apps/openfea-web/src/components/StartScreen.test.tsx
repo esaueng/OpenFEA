@@ -306,15 +306,18 @@ describe("the footer", () => {
   test("links the credits and the source", () => {
     start();
     const links = within(screen.getByRole("contentinfo")).getAllByRole<HTMLAnchorElement>("link");
-    expect(links.map((link) => link.getAttribute("href"))).toEqual(["https://esauengineering.com/", "https://ko-fi.com/esau", "https://github.com/esaueng/OpenFEA"]);
-    expect(links[0]!.textContent).toBe("Built by Esau Engineering");
+    expect(links.map((link) => link.getAttribute("href"))).toEqual(["https://github.com/esaueng/OpenFEA/blob/main/docs/glimpse.md", "https://esauengineering.com/", "https://ko-fi.com/esau", "https://github.com/esaueng/OpenFEA"]);
+    expect(links[1]!.textContent).toBe("Built by Esau Engineering");
     // Same casing as the workspace status bar's GitHub link.
-    expect(links[2]!.textContent).toBe("GitHub");
+    expect(links[3]!.textContent).toBe("GitHub");
   });
 
   test("claims nothing about offline readiness before the service worker reports it", () => {
     start();
     expect(footer()).toContain("Runs locally in your browser");
+    // The count starts here, before the Storage dialog can be opened.
+    expect(footer()).toContain("App opens are counted, not people.");
+    expect(screen.getByRole("link", { name: "What is counted" }).getAttribute("href")).toMatch(/docs\/glimpse\.md$/);
     expect(footer()).not.toMatch(/offline/i);
   });
 
