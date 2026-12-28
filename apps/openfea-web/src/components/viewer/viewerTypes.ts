@@ -72,6 +72,8 @@ export interface CadViewerProps extends Partial<LegendScaleActions> {
   showLabels?: boolean;
   /** In a wide window: the names of the faces that are not in sight. */
   showHiddenFaces?: boolean;
+  /** Where X, Y and Z point, which a form on screen speaks of. */
+  showAxes?: boolean;
   /** Nodal values on the solid mesh for the frame on screen; colours the section's cut face. */
   resultVolumeField?: ResultVolumeField;
   resultFields: ResultField[];

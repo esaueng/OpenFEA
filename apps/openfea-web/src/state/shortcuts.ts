@@ -50,7 +50,8 @@ export function listenForShortcuts({ store }: WorkspaceRuntime, actions: Shortcu
       return;
     }
     if (key === "escape") {
-      const needsKey = editing && !(event.target as HTMLElement).matches(WITHOUT_TEXT);
+      // A field keeps its typed text to itself, and the next press closes the form that lies over the part.
+      const needsKey = editing && !(event.target as HTMLElement).matches(`${WITHOUT_TEXT}, .settings-card.form *`);
       if (!needsKey && !state.navigation.homeRequested && (!state.popover || state.popover === "outline") && !target.document.querySelector(CLOSED_BY_ESCAPE)) actions.escape();
       return;
     }

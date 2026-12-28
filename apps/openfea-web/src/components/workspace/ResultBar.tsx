@@ -45,7 +45,7 @@ function PartControls() {
 /** Why the mesh cannot be drawn before a run. */
 export function whyNoMesh(state: WorkspaceState, select: Workspace["select"]): string | undefined {
   if (select.meshPreviewSurface(state)) return undefined;
-  return studyOf(state)?.meshSettings.summary?.source === "core_solver" ? "This mesh is drawn once the study has run" : "There is no mesh yet. Mesh in the outline makes one";
+  return studyOf(state)?.meshSettings.summary?.source === "core_solver" ? "This mesh is drawn once the study has run" : "There is no mesh yet. Make one under Mesh";
 }
 
 function ViewMenu({ items, disabled }: { items: () => readonly PopupMenuItem[]; disabled?: boolean }) {

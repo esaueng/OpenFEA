@@ -20,7 +20,7 @@ export const VIEWER_ISOMETRIC_GIZMO_VIEW = "iso";
 export const VIEWER_FIT_MARGIN = 1.28;
 export const DEFAULT_HOME_FIT_MARGIN = 1.46;
 /** Where only small cards lie over the corners. The arrow of a load still has its place over the part. */
-export const LEAN_HOME_FIT_MARGIN = 1.14;
+export const LEAN_HOME_FIT_MARGIN = 1.1;
 
 function boxFitKey(bounds: THREE.Box3) {
   return [
@@ -139,19 +139,31 @@ export function viewerCameraResetPose(
   viewRequest: GizmoViewRequest | null,
   fov: number | undefined,
   aspect: number,
-  homeMargin = DEFAULT_HOME_FIT_MARGIN
+  homeMargin = DEFAULT_HOME_FIT_MARGIN,
+  covered = 0
 ): ViewerCameraResetPose {
   const view = cameraViewForRequest(viewRequest);
-  const target = viewRequest ? center.clone() : defaultHomeViewTarget(box, view.direction, view.up);
+  const target = viewRequest || covered ? center.clone() : defaultHomeViewTarget(box, view.direction, view.up);
   const fitMargin = viewRequest ? VIEWER_FIT_MARGIN : homeMargin;
   const fitDistance = fov
-    ? cameraDistanceForBounds(box, view.direction, view.up, fov, aspect, fitMargin)
+    ? cameraDistanceForBounds(box, view.direction, view.up, uncoveredFov(fov, covered), aspect / (1 - covered), fitMargin)
     : fallbackDistance;
   return {
     position: target.clone().addScaledVector(view.direction, fitDistance),
     target,
     up: view.up.clone()
   };
+}
+
+/** The angle that the view has without the share of its height that is covered. */
+function uncoveredFov(fovDegrees: number, covered: number): number {
+  return THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(fovDegrees) / 2) * (1 - covered)));
+}
+
+/** The pose with the part in the middle of what is left under the covered share of the view, which is `verticalSpan` high at the part. */
+export function belowCovered(pose: ViewerCameraResetPose, verticalSpan: number, covered: number): ViewerCameraResetPose {
+  const lift = pose.up.clone().multiplyScalar(verticalSpan * covered / 2);
+  return { ...pose, position: pose.position.clone().add(lift), target: pose.target.clone().add(lift) };
 }
 
 function cameraViewForRequest(viewRequest: GizmoViewRequest | null): { direction: THREE.Vector3; up: THREE.Vector3 } {
@@ -260,10 +272,11 @@ export function fitOrthographicCamera(
   direction: THREE.Vector3,
   up: THREE.Vector3,
   aspect: number,
-  margin: number
+  margin: number,
+  covered = 0
 ): void {
   const safeAspect = Math.max(aspect, CAMERA_EPSILON);
-  const verticalSpan = orthographicVerticalSpanForBounds(bounds, target, direction, up, safeAspect, margin);
+  const verticalSpan = orthographicVerticalSpanForBounds(bounds, target, direction, up, safeAspect / (1 - covered), margin) / (1 - covered);
   camera.left = -verticalSpan * safeAspect / 2;
   camera.right = verticalSpan * safeAspect / 2;
   camera.top = verticalSpan / 2;

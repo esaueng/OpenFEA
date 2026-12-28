@@ -1,37 +1,56 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { saysResult } from "../../state/answerStrip";
 import { useWorkspace, useWorkspaceState } from "../../state/workspace";
+import { settingsView } from "../../state/workspaceState";
+import { resultTierChip } from "../../resultProvenance";
 import { displayUnitText } from "../../unitDisplay";
 import { ActionButton, AnswerProgress, MissingButton, SIGN_ICONS, useOpenPlace } from "./AnswerStrip";
 import "../../styles/answer.css";
 
+/** Below this height of the view the open answer and the settings do not fit over each other. */
+const ROOM_FOR_BOTH = 560;
+
 /** The answer in one line over a corner of the part, with its main button. A press on it shows the figures. */
 export function AnswerCard() {
   const workspace = useWorkspace();
-  const { select, selection, showForm, openSheet } = workspace;
+  const { select, selection, showForm, hideSettings, openSheet } = workspace;
   const strip = useWorkspaceState(select.strip);
   const buttons = useWorkspaceState(select.answerActions);
   const hasResult = useWorkspaceState((state) => Boolean(select.resultData(state)));
   const hasOpenPlace = useOpenPlace();
+  // What came with a file or is no solved result is never taken for an answer of this app. The figures that follow a load are its own.
+  const provenance = useWorkspaceState((state) => select.resultData(state)?.summary.provenance);
+  const settings = useWorkspaceState(settingsView);
+  const table = useWorkspaceState((state) => state.sheet.tab);
   const [isOpened, setIsOpened] = useState(false);
   const textId = useId();
+  const card = useRef<HTMLElement>(null);
+  // It makes room for the settings, a form or a table that is asked for.
+  useEffect(() => { if (settings) setIsOpened(false); }, [settings]);
+  useEffect(() => { if (table) setIsOpened(false); }, [table]);
   if (!strip) return null;
   const { sign, word, sentence, reason, brief, figures, progress, actions, gaps } = strip;
   const isQuestion = sign === "question";
   // What is asked, and what went wrong, stands nowhere else.
   const isWhole = isQuestion || sign === "problem";
   const isOpen = isWhole || isOpened;
+  const tier = hasResult && saysResult(strip) && !figures ? resultTierChip(provenance) : null;
+  const origin = tier && tier.tone !== "computed" ? <small className={`result-source ${tier.tone}`} title={tier.description}>{tier.label}</small> : null;
   const Icon = sign && SIGN_ICONS[sign];
   const shown = isQuestion ? buttons : buttons.slice(0, isOpen ? 2 : 1);
   const main = isQuestion ? actions[0] : buttons[0]?.action;
   const short = brief ?? [sentence, progress?.text].filter(Boolean).join(" ");
   const title = word ? <strong>{Icon ? <Icon size={16} aria-hidden="true" /> : null}{word}{!isOpen && short ? (brief ? "," : ".") : null}</strong> : null;
   return (
-    <section className={`answer-strip answer-card${isOpen ? " open" : ""}`} data-sign={sign} aria-label="Answer" data-over-part>
+    <section ref={card} className={`answer-strip answer-card${isOpen ? " open" : ""}`} data-sign={sign} aria-label="Answer" data-over-part>
       {isWhole ? null : (
-        <button className="answer-toggle" type="button" aria-expanded={isOpen} aria-controls={isOpen ? textId : undefined} title={isOpen ? "Show less" : "Show the figures behind it"} onClick={() => setIsOpened(!isOpened)}>
+        <button className="answer-toggle" type="button" aria-expanded={isOpen} aria-controls={isOpen ? textId : undefined} title={isOpen ? "Show less" : "Show the figures behind it"} onClick={() => {
+          if (!isOpened && card.current!.closest(".cards")!.clientHeight < ROOM_FOR_BOTH) hideSettings();
+          setIsOpened(!isOpened);
+        }}>
           <span>{title}{isOpen ? (word ? null : "Answer") : <> <span>{displayUnitText(short)}</span></>}</span>
+          {origin}
           <ChevronDown size={14} aria-hidden="true" />
         </button>
       )}
@@ -68,8 +87,8 @@ export function AnswerCard() {
       </div>
       {shown.length ? (
         <div className="answer-actions">
-          {/* The main one keeps its place at the end. Materials are read as a list. */}
-          {(shown.some(({ action }) => action.id === "give_material") ? shown : [...shown].reverse()).map((button) => <ActionButton key={button.label} button={button} isMain={button.action === main} />)}
+          {/* In the one line the main one keeps its place at the end. */}
+          {(isOpen ? shown : [...shown].reverse()).map((button) => <ActionButton key={button.label} button={button} isMain={button.action === main} />)}
         </div>
       ) : null}
       <AnswerProgress word={word} progress={progress} />

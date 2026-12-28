@@ -80,8 +80,8 @@ to do. It is one line; click it for the reason and the figures, for **All result
 and for how far a sharp corner reaches.
 
 Clicking a load on the part, or its label, opens the box at its arrow, where you
-type its size. **⋯** in the box opens the whole form. A support and a load without
-an arrow open their form at once. Either way its faces are marked.
+type its size. **⋯** in the box opens the whole form. So does a support with a
+number, such as a spring. One without a number opens its form at once. Either way its faces are marked.
 
 What you type is stored when you leave its field or press Enter, and also when
 you go on to something else: another row, another study, a run or a save. What
@@ -95,8 +95,9 @@ you choose from a list is stored at once. Each stored change is one undo step.
   a mesh check, accepting an open place, or moving where the stress
   is judged from.
 - Escape does one thing at a time. It takes back what you typed in the field,
-  then what is picked with its card, then it closes the open form, and last the
-  open table. On a phone a table or the outline closes before the form it covers.
+  then what is picked with its card, then it closes the open load or support, then
+  the open table, and last the form of a section. On a phone a table or the outline
+  closes before the form it covers.
 
 In the outline:
 
@@ -148,7 +149,7 @@ by name.
 | Tab, then Left and Right | In the row under the part: go through its buttons, or on its slider to the position before and after. Shift moves by ten, Home and End go to the first and last |
 | C | On a result: compare two runs or load cases, and back |
 | X | While comparing: one at a time, at the same place |
-| Esc | Close the comparison, else take back what is typed or picked, else close the open form, else the table under the part |
+| Esc | Close the comparison, else take back what is typed or picked, else close the open load or support, else the table under the part, else the open form |
 
 **Keyboard shortcuts** in the Project menu, or in the search, lists these keys.
 The keys without Ctrl can be turned off there; the hints for them then go too. They do nothing while you type in
@@ -204,8 +205,8 @@ The answer strip asks for one thing at a time and has the button that answers it
    copies those this analysis can use, with the connections if this study has
    none, and says what it left out or changed.
 4. **Type the force of L1.** For a load or support without its number, such as a
-   spring support without its stiffness. The button opens its form with the cursor
-   in that field. A bolt preload also asks for the face it pulls against.
+   spring support without its stiffness. The button puts the cursor in that field,
+   in the box at its arrow or in its form. A bolt preload also asks for the face it pulls against.
 5. **The part can slide along X.** See [a part that can move](#a-part-that-can-move).
 
 The questions are an offer. You can do everything in any order, and a question
@@ -333,15 +334,16 @@ Pick a face and press **Hold**, or choose another type under **⋯** or in the
 panel. You can also choose the type first and click the face after it, or take the
 face from the list under **Choose a face**. Supports and loads work the same way:
 
-- The support or load is there at once and opens in its form: size, direction,
-  faces, what else its type needs, and its type. With several load cases it says
+- The support or load is there at once. One with a size opens as a box at its
+  arrow, where you type it; **⋯** in the box opens its form: size, direction,
+  faces, what else its type needs, and its type. Others open their form at once. With several load cases it says
   which ones a load is in. **Remove** is in the **⋯** menu.
 - A size is never filled in for you. Until you type it, the arrow is dashed and
   the study does not run. Escape in the empty field takes
   the new support or load back, as long as you changed nothing else about it.
-- While its form is open, a box with the same size and direction stands at its
-  arrow. Beside it you read what the size means, such as **about 153 kg**. On a
-  phone there is only the form, under the part.
+- The form says what the size means, such as **about 153 kg**. In a window up to
+  980 px wide the form is under the part, and the box says it too and has the
+  direction. On a phone there is only the form.
 - To add a face, Ctrl-click it (⌘-click on macOS) or use **Add a face**. The same
   click or the × at its name takes it off; one face has to stay. A plain click
   opens the card of the face, with **Move … here** and **Add to …**.
@@ -609,7 +611,7 @@ button there: it names the mesh that is worth trying next. The table then has bo
 runs side by side, with each natural frequency or load factor, the largest movement or
 the temperatures, and how much each changed. Runs that are far apart ask for a third,
 finer one. Two meshes of nearly the same size show nothing about each other: the button
-then names an element size that differs enough. The answer above the part uses the same
+then names an element size that differs enough. The answer uses the same
 comparison.
 
 ### Solver settings
@@ -865,8 +867,8 @@ At the view you also find:
 
 ### The table of the analysis
 
-Most analyses have a table of their own, the first in the row of
-[tables](#the-workspace) at the bottom. It opens by itself after the first run,
+Most analyses have a table of their own, the first under **Tables** in the
+[settings](#the-workspace) and in the row at the top of an open table. It opens by itself after the first run,
 unless you have opened or closed a table before, and is then as high as what is in it.
 After that it stays as you leave it. On a phone it stays closed until you open it.
 

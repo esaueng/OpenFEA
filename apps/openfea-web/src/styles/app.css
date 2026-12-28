@@ -499,6 +499,10 @@ img {
   line-height: var(--lh-snug);
 }
 
+:is(.inspector-place, .inspector-host) {
+  display: contents;
+}
+
 .side-panel {
   /* Every panel rule sizes text through --fs-*, so remapping the scale here moves the
      whole panel one step up without touching a component rule. font-size is restated

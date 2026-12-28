@@ -4,7 +4,7 @@ import { type MutableRefObject, useEffect, useLayoutEffect, useRef } from "react
 import * as THREE from "three";
 import type { RotationAxis } from "../../../modelOrientation";
 import type { ProjectionMode } from "../../../workspaceViewTypes";
-import { applyViewerCameraPose, cameraForProjection, DEFAULT_HOME_FIT_MARGIN, fitOrthographicCamera, type GizmoViewRequest, panCamera, resizeProjectionCamera, VIEWER_FIT_MARGIN, VIEWER_ISOMETRIC_GIZMO_VIEW, viewerCameraResetPose, type ViewerOrbitControls } from "./cameraPoses";
+import { applyViewerCameraPose, belowCovered, cameraForProjection, DEFAULT_HOME_FIT_MARGIN, fitOrthographicCamera, type GizmoViewRequest, panCamera, resizeProjectionCamera, VIEWER_FIT_MARGIN, VIEWER_ISOMETRIC_GIZMO_VIEW, viewerCameraResetPose, type ViewerOrbitControls } from "./cameraPoses";
 
 /** A second fit once content that mounts a frame late, such as an edge overlay, is in place. */
 const VIEWER_FIT_RETRY_DELAY_MS = 120;
@@ -142,12 +142,12 @@ export function ShiftPanControls({ controlsRef, onInteractionChange, pane }: { c
  * the projection toggle, a resized window or a step change must leave the view alone. So must
  * the pictures of a report, for which an opened project may load its part for the first time.
  */
-export function BoundsCameraReset({ contentFitKey, signal, viewAxis, viewAxisSignal, controlsRef, isCapturing = false, homeMargin = DEFAULT_HOME_FIT_MARGIN }: { contentFitKey: string; signal: number; viewAxis: RotationAxis | null; viewAxisSignal: number; controlsRef: MutableRefObject<ViewerOrbitControls | null>; isCapturing?: boolean; homeMargin?: number }) {
+export function BoundsCameraReset({ contentFitKey, signal, viewAxis, viewAxisSignal, controlsRef, isCapturing = false, homeMargin = DEFAULT_HOME_FIT_MARGIN, coveredTop = 0 }: { contentFitKey: string; signal: number; viewAxis: RotationAxis | null; viewAxisSignal: number; controlsRef: MutableRefObject<ViewerOrbitControls | null>; isCapturing?: boolean; homeMargin?: number; /** Pixels at the top of the view that something lies over. */ coveredTop?: number }) {
   const bounds = useBounds();
   const { camera, invalidate, size } = useThree();
-  const latest = useRef({ bounds, camera, invalidate, size, viewAxis, isCapturing, homeMargin });
+  const latest = useRef({ bounds, camera, invalidate, size, viewAxis, isCapturing, homeMargin, coveredTop });
   useLayoutEffect(() => {
-    latest.current = { bounds, camera, invalidate, size, viewAxis, isCapturing, homeMargin };
+    latest.current = { bounds, camera, invalidate, size, viewAxis, isCapturing, homeMargin, coveredTop };
   });
   useEffect(() => {
     if (latest.current.isCapturing) return;
@@ -175,10 +175,14 @@ export function BoundsCameraReset({ contentFitKey, signal, viewAxis, viewAxisSig
   return null;
 }
 
+/** On a view that is hardly higher than what covers it, the part would vanish instead. */
+const MOST_COVERED = 0.35;
+
 function fitCameraToBounds({
   bounds,
   camera,
   controls,
+  coveredTop = 0,
   homeMargin,
   invalidate,
   margin,
@@ -188,6 +192,7 @@ function fitCameraToBounds({
   bounds: ReturnType<typeof useBounds>;
   camera: THREE.Camera;
   controls: ViewerOrbitControls | null;
+  coveredTop?: number;
   homeMargin?: number;
   invalidate: () => void;
   margin: number;
@@ -195,6 +200,7 @@ function fitCameraToBounds({
   viewAxis: Exclude<GizmoViewRequest, "iso"> | null;
 }) {
   const { box, center, distance } = bounds.refresh().clip().getSize();
+  const covered = Math.min(coveredTop / Math.max(size.height, 1), MOST_COVERED);
   const pose = viewerCameraResetPose(
     box,
     center,
@@ -202,16 +208,19 @@ function fitCameraToBounds({
     viewAxis,
     camera instanceof THREE.PerspectiveCamera ? camera.fov : undefined,
     size.width / size.height,
-    homeMargin
+    homeMargin,
+    covered
   );
-  applyViewerCameraPose(camera, controls, pose);
   if (camera instanceof THREE.OrthographicCamera) {
-    fitOrthographicCamera(camera, box, pose.target, pose.position.clone().sub(pose.target), pose.up, size.width / Math.max(size.height, 1), margin);
+    fitOrthographicCamera(camera, box, pose.target, pose.position.clone().sub(pose.target), pose.up, size.width / Math.max(size.height, 1), margin, covered);
   }
+  const span = camera instanceof THREE.OrthographicCamera ? camera.top - camera.bottom
+    : camera instanceof THREE.PerspectiveCamera ? 2 * pose.position.distanceTo(pose.target) * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) : 0;
+  applyViewerCameraPose(camera, controls, covered ? belowCovered(pose, span, covered) : pose);
   invalidate();
 }
 
-export function GizmoCameraReset({ view, signal, controlsRef }: { view: GizmoViewRequest | null; signal: number; controlsRef: MutableRefObject<ViewerOrbitControls | null> }) {
+export function GizmoCameraReset({ view, signal, controlsRef, coveredTop = 0 }: { view: GizmoViewRequest | null; signal: number; controlsRef: MutableRefObject<ViewerOrbitControls | null>; coveredTop?: number }) {
   const bounds = useBounds();
   const { camera, invalidate, size } = useThree();
   const appliedSignalRef = useRef(0);
@@ -222,11 +231,12 @@ export function GizmoCameraReset({ view, signal, controlsRef }: { view: GizmoVie
       bounds,
       camera,
       controls: controlsRef.current,
+      coveredTop,
       invalidate,
       margin: VIEWER_FIT_MARGIN,
       size,
       viewAxis: view === VIEWER_ISOMETRIC_GIZMO_VIEW ? null : view
     });
-  }, [bounds, camera, controlsRef, invalidate, signal, size, view]);
+  }, [bounds, camera, controlsRef, coveredTop, invalidate, signal, size, view]);
   return null;
 }

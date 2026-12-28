@@ -2,12 +2,13 @@
 import type { Load } from "@openfea/schema";
 import { loadColumns } from "@openfea/study-core";
 import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { ONE_COLUMN_QUERY } from "../../hooks/useMediaQuery";
 import type { EntryType } from "../../state/entryCommands";
 import { patchSlice } from "../../state/workspaceState";
 import { bore, field, FS1, L1, load, showPart, studyWith, support, top } from "../panels/boundary/testPart";
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 const box = () => screen.queryByRole("group", { name: / on the part$/ });
 const inBox = () => within(box()!);
@@ -88,6 +89,15 @@ describe("the box at the arrow", () => {
     fireEvent.click(inBox().getByRole("button", { name: "More of L1" }));
     expect(app.store.getState().settings.showsForm).toBe(true);
     expect(field("X")).toBeTruthy();
+  });
+
+  test("has the direction and what the size means where its form is under the part", () => {
+    vi.spyOn(window, "matchMedia").mockImplementation((query) => ({ matches: query === ONE_COLUMN_QUERY, media: query, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList);
+    const app = showPart(studyWith({ loads: [load("L1", "force", { value: 1500, units: "N", direction: [0, 0, -1] })] }), { openEntry: L1, box: true });
+    expect(box()!.textContent).toMatch(/153 kg/);
+    expect(inBox().queryByRole("button", { name: "More of L1" })).toBeNull();
+    fireEvent.change(inBox().getByRole("combobox"), { target: { value: "+X" } });
+    expect(app.study().loads[0]!.parameters.direction).toEqual([1, 0, 0]);
   });
 
   describe("the size of a load", () => {

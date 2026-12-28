@@ -61,6 +61,15 @@ describe("a load or support that lacks something", () => {
     doAnswerAction(workspace, number);
     expect(workspace.store.getState().drafts.cursor).toBe("box");
   });
+
+  test("gets the cursor in its form where that is under the part", async () => {
+    vi.stubGlobal("window", { matchMedia: () => ({ matches: true }) });
+    const workspace = createWorkspace({ services: fakeSolver().services });
+    const ready = await sampleWorkspace();
+    workspace.store.update(() => ready);
+    doAnswerAction(workspace, number);
+    expect(workspace.store.getState().drafts.cursor).toBe("form");
+  });
 });
 
 describe("the report", () => {

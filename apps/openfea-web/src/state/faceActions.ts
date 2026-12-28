@@ -62,7 +62,7 @@ export function faceCardContent(workspace: FaceWorkspace, state: WorkspaceState)
       .map((type) => action(type, LOAD_DEFINITIONS[type].label)),
     ...(faces.length === 1 && isLocalSizableFace(faces[0]) ? [{ id: "local_size", label: "Finer mesh here", unavailable: state.mesh.active || state.mesh.convergence ? "The part is being meshed. Wait until that has ended, or stop it." : undefined, run: () => refineHere(workspace, faces[0]!.id) }] : [])
   ];
-  const probe = activeStep === "results" ? state.selection.card?.probe : undefined;
+  const probe = select.pickedFor(state) === "results" ? state.selection.card?.probe : undefined;
   const withEntry = openEntryActions(workspace, state, study, faces, displayModel);
   const extras = withEntry.length || !probe ? withEntry : [{
     id: "read",

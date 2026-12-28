@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode, type Ref } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode, type Ref } from "react";
+import { createPortal } from "react-dom";
 import type { DisplayModel, Project, Study } from "@openfea/schema";
 import type { WorkspaceInitialAction } from "./App";
 import { shouldShowStartScreen } from "./appShellState";
@@ -162,6 +163,13 @@ function NoStudyWorkspace({ project }: { project: Project }) {
   );
 }
 
+/** Where the panel stands in this frame. */
+function HostedInspector({ host }: { host: HTMLElement }) {
+  const place = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => { place.current!.appendChild(host); }, [host]);
+  return <div ref={place} className="inspector-place" />;
+}
+
 /** The part fills a wide window, with a few cards over its corners; a phone has it above a sheet. The viewer shows the part's size in the project's unit; the panels calculate with the size as it is stored. */
 function StudyWorkspace({ project, displayModel, viewerModel, study }: { project: Project; displayModel: DisplayModel; viewerModel: DisplayModel; study: Study }) {
   const themeMode = useWorkspaceState((state) => state.preferences.themeMode);
@@ -172,7 +180,13 @@ function StudyWorkspace({ project, displayModel, viewerModel, study }: { project
   const mainRef = useRef<HTMLElement>(null);
   const shellRef = useRef<HTMLDivElement>(null);
   useKeepFocus(shellRef, mainRef);
-  const inspector = <InspectorPane project={project} displayModel={displayModel} study={study} />;
+  const [inspectorHost] = useState(() => {
+    const host = document.createElement("div");
+    host.className = "inspector-host";
+    return host;
+  });
+  const hasInspector = useWorkspaceState((state) => inPhoneFrame || state.settings.showsForm);
+  const inspector = <HostedInspector host={inspectorHost} />;
 
   function skipToMain(event: MouseEvent<HTMLAnchorElement>) {
     event.preventDefault();
@@ -219,6 +233,8 @@ function StudyWorkspace({ project, displayModel, viewerModel, study }: { project
         <PhoneOverlay hasNews={inPhoneFrame} />
         {inPhoneFrame ? <PhoneBar study={study} /> : <div className="visually-hidden"><WorkspaceStatus /></div>}
       </WorkspaceMain>
+      {/* One panel for both frames and behind a comparison, so that what is typed in it is not lost with its place. After its place, for what takes the keyboard. */}
+      {hasInspector ? createPortal(<InspectorPane project={project} displayModel={displayModel} study={study} />, inspectorHost) : null}
       <WorkspaceDialogs />
     </div>
   );

@@ -1159,8 +1159,10 @@ describe("studies", () => {
     addStudy(/^Vibration/, { copy: false });
     expect(openItem()).toBe("Material");
     expect(item("Vibration").getAttribute("aria-label")).toContain("2 missing");
-    // Its place is open already, so the strip has no button that goes there.
     expect(strip().getByRole("status").textContent).toBe("What is it made of?");
+    // The strip has a button that goes there, until its form is open.
+    fireEvent.click(strip().getByRole("button", { name: "All materials" }));
+    expect(document.querySelector(".settings-card .side-panel h2")!.textContent).toBe("Material");
     expect(strip().queryByRole("button", { name: "All materials" })).toBeNull();
     fireEvent.click(strip().getByRole("button", { name: "2 missing" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Hold the part" }));
@@ -1281,12 +1283,66 @@ describe("the cards over the part", () => {
     expect([form(), settings()]).toEqual([undefined, null]);
   });
 
+  test("a form that closes gives the keyboard back to what opened it", async () => {
+    await openSample();
+    fireEvent.click(settingsButton());
+    for (const [name, leave] of [["Mesh", escape], ["Goal", () => click("Close the form")], ["Material", () => click("Settings")]] as const) {
+      row(name).focus();
+      fireEvent.click(row(name));
+      await waitFor(() => expect(document.activeElement?.closest(".settings-card.form")).toBeTruthy());
+      leave();
+      await waitFor(() => expect(document.activeElement).toBe(row(name)));
+    }
+  });
+
+  test("Escape in a field takes back what is typed, and then closes the form", async () => {
+    await openSample();
+    fireEvent.click(settingsButton());
+    fireEvent.click(row("Goal"));
+    const factor = () => document.querySelector<HTMLInputElement>("[data-goal] input")!;
+    factor().focus();
+    const stored = factor().value;
+    type(factor(), "3");
+    fireEvent.keyDown(factor(), { key: "Escape" });
+    expect(factor().value).toBe(stored);
+    fireEvent.keyDown(factor(), { key: "Escape" });
+    expect(form()).toBeUndefined();
+  });
+
+  test("what is typed in a form waits behind a comparison", async () => {
+    await openSample();
+    await generateMesh();
+    for (const stress of [3, 5]) {
+      await startRun();
+      await finishRun(stress, computedResults);
+      goTo("L1");
+      type(field("Force"), `${stress}00`);
+      fireEvent.blur(field("Force"));
+    }
+    type(field("Force"), "2x");
+    fireEvent.keyDown(document.body, { key: "c" });
+    const close = await screen.findByRole("button", { name: /^Close/ });
+    expect(document.querySelector(".side-panel")).toBeNull();
+    fireEvent.click(close);
+    expect(field("Force").value).toBe("2x");
+  });
+
+  test("a result from a file is marked as one, also in the one line", async () => {
+    const file = buildLocalProjectFile(sample.project, sample.displayModel, undefined, computedResults("run-elsewhere"));
+    render(<App />);
+    await screen.findByRole("button", { name: "Bracket, Static stress" });
+    fireEvent.change(screen.getByLabelText("Part file"), { target: { files: [new File([JSON.stringify(file)], "with-results.json")] } });
+    await waitFor(() => expect(document.querySelector(".answer-toggle")).toBeTruthy());
+    // Beside the line and not at its end, where it could be cut.
+    expect(document.querySelector(".answer-toggle > .result-source")!.textContent).toBe("From project file");
+  });
+
   test("a project with two studies opens with them listed", async () => {
     await openSample();
     addStudy(/^Vibration/);
     window.dispatchEvent(new Event("pagehide"));
     cleanup();
-    window.localStorage.removeItem("openfea.outline");
+    window.localStorage.removeItem("opencae.outline.docked");
     viewer.props = null;
     render(<App />);
     await waitFor(() => expect(viewerProps()).toBeTruthy());
@@ -1554,18 +1610,24 @@ describe("on a phone", () => {
     expect(field("Force")).toBeTruthy();
   });
 
-  test("what is typed is stored when the window gets wide or narrow", async () => {
+  test("what is typed stays when the window gets wide or narrow, also in the material library", async () => {
     await openSample();
     click("Outline");
     goTo("L1");
     type(field("Force"), "2500");
     await setWindow(1440, 900);
     expect(field("Force").value).toBe("2500");
-    expect(viewerProps().loadMarkers[0]!.value).toBe(2500);
     type(field("Force"), "abc");
     await setWindow(390, 844);
-    expect(field("Force").value).toBe("2500");
-    expect(document.querySelector(".phone-news")!.textContent).toMatch(/not taken/);
+    expect(field("Force").value).toBe("abc");
+    fireEvent.keyDown(field("Force"), { key: "Escape" });
+    click("Outline");
+    goTo("Material");
+    click(/^Change base material/);
+    click(/Duplicate/);
+    type(field("Name"), "Mine");
+    await setWindow(1440, 900);
+    expect(field("Name").value).toBe("Mine");
   });
 
   test("what the first sample says is gone when another one opens", async () => {

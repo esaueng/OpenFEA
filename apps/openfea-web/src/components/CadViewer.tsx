@@ -6,7 +6,7 @@ import type { SolverSurfaceMesh } from "../projectFile";
 import { Maximize2 } from "lucide-react";
 import * as THREE from "three";
 import { watchWebGlContextLoss } from "../diagnosticSink";
-import { COARSE_POINTER_QUERY, ONE_COLUMN_QUERY, ONE_PICTURE_QUERY, PHONE_QUERY, REDUCED_MOTION_QUERY, useMediaQuery } from "../hooks/useMediaQuery";
+import { COARSE_POINTER_QUERY, ONE_COLUMN_QUERY, ONE_PICTURE_QUERY, PHONE_QUERY, REDUCED_MOTION_QUERY, SECTION_UNDER_BAR_QUERY, useMediaQuery } from "../hooks/useMediaQuery";
 import { baseModelRotationRadians, modelRotationRadians } from "../modelOrientation";
 import { shouldBlockPreviewResultsForDisplayModel } from "../resultProvenance";
 import { surfaceDeformation } from "../resultDeformation";
@@ -27,7 +27,7 @@ import { PullControls } from "./viewer/PullControls";
 import { FaceCard, FaceCardAnchor } from "./viewer/FaceCard";
 import { faceNames, faceNameText, nextFace } from "./viewer/faceNames";
 import { CleanAxisGizmo } from "./viewer/gizmo/ViewCube";
-import { VIEWER_COMPACT_HEIGHT, VIEWER_COMPACT_WIDTH, VIEWER_CUBE_HEIGHT, VIEWER_GIZMO_ALIGNMENT, VIEWER_GIZMO_COMPACT_MARGIN, VIEWER_GIZMO_COMPACT_SCALE, VIEWER_GIZMO_MARGIN, VIEWER_GIZMO_SCALE } from "./viewer/gizmo/viewCubeLayout";
+import { VIEWER_AXES_MARGIN, VIEWER_COMPACT_HEIGHT, VIEWER_COMPACT_WIDTH, VIEWER_CUBE_HEIGHT, VIEWER_GIZMO_ALIGNMENT, VIEWER_GIZMO_COMPACT_MARGIN, VIEWER_GIZMO_COMPACT_SCALE, VIEWER_GIZMO_MARGIN, VIEWER_GIZMO_SCALE } from "./viewer/gizmo/viewCubeLayout";
 import { legendDeformationLabel, resultColorScaleForField, selectedResultField } from "./viewer/legend/legendMath";
 import { ResultLegend } from "./viewer/legend/ResultLegend";
 import { boundaryMarkerScale, dimensionBoundsForDisplayModel, modelKindForDisplayModel, resultRenderBoundsForBox, solverSurfaceDisplayBoundsForDisplayModel } from "./viewer/model/displayModelBounds";
@@ -94,6 +94,7 @@ export function CadViewer(props: CadViewerProps) {
   const isNarrow = useMediaQuery(ONE_PICTURE_QUERY);
   const compactViewer = isPhone || isSmall;
   const inPhoneFrame = useMediaQuery(ONE_COLUMN_QUERY);
+  const isSectionUnderBar = useMediaQuery(SECTION_UNDER_BAR_QUERY);
   // A wide window has the camera in its one menu.
   const hasViewCube = inPhoneFrame && !isPhone && !isTooLowForCube;
   // The orbit hint teaches the three gestures once, then stays gone (per browser).
@@ -266,6 +267,9 @@ export function CadViewer(props: CadViewerProps) {
   const places = compared && Compare ? Compare.placesOf(compared, isNarrow) : null;
   // In a wide window only cards lie over the part. Two compared pictures keep their frame.
   const isLean = !inPhoneFrame && !compared;
+  // The bar of a wide window, and under it the controls of a section where they do not fit beside it. Those are only in the corner, where the axes make way for all of them. Matches lean.css.
+  const coveredTop = !isLean ? 0 : sectionPlane.enabled && isSectionUnderBar ? 116 : 64;
+  const axesTop = !sectionPlane.enabled ? 0 : isSectionUnderBar ? 146 : 64;
   const viewerStatsEnabled = isViewerRendererStatsEnabled();
   const handleViewerInteractionChange = (interacting: boolean) => {
     setViewerInteracting(interacting);
@@ -456,8 +460,8 @@ export function CadViewer(props: CadViewerProps) {
               {showDimensionOverlay && <ModelDimensionOverlay displayModel={props.displayModel} uploadedPreviewBounds={uploadedPreviewBounds} />}
             </group>
           </group>
-          <BoundsCameraReset contentFitKey={viewerContentFitKey(props.displayModel, uploadedPreviewBounds)} signal={props.fitSignal} viewAxis={props.viewAxis} viewAxisSignal={props.viewAxisSignal} controlsRef={controlsRef} isCapturing={props.captureBusy} homeMargin={isLean ? LEAN_HOME_FIT_MARGIN : undefined} />
-          <GizmoCameraReset view={gizmoViewRequest.view} signal={gizmoViewRequest.signal} controlsRef={controlsRef} />
+          <BoundsCameraReset contentFitKey={viewerContentFitKey(props.displayModel, uploadedPreviewBounds)} signal={props.fitSignal} viewAxis={props.viewAxis} viewAxisSignal={props.viewAxisSignal} controlsRef={controlsRef} isCapturing={props.captureBusy} homeMargin={isLean ? LEAN_HOME_FIT_MARGIN : undefined} coveredTop={coveredTop} />
+          <GizmoCameraReset view={gizmoViewRequest.view} signal={gizmoViewRequest.signal} controlsRef={controlsRef} coveredTop={coveredTop} />
         </Bounds>
         {sectionPlane.enabled && sectionBounds ? <OpenSectionLabel bounds={sectionBounds} state={sectionPlane} /> : null}
         <SectionCap bounds={sectionBounds} color={isLightTheme ? SECTION_CAP_COLOR_LIGHT : SECTION_CAP_COLOR_DARK} />
@@ -474,6 +478,11 @@ export function CadViewer(props: CadViewerProps) {
               scale={compactViewer ? VIEWER_GIZMO_COMPACT_SCALE : VIEWER_GIZMO_SCALE}
               onSelectView={(view) => setGizmoViewRequest((request) => ({ view, signal: request.signal + 1 }))}
             />
+          </GizmoHelper>
+        ) : null}
+        {isLean && (props.showAxes || sectionPlane.enabled) ? (
+          <GizmoHelper alignment="top-right" margin={[VIEWER_AXES_MARGIN[0], VIEWER_AXES_MARGIN[1] + axesTop]} userData={{ openfeaCaptureExclude: true }}>
+            <CleanAxisGizmo withCube={false} scale={VIEWER_GIZMO_COMPACT_SCALE} onSelectView={(view) => setGizmoViewRequest((request) => ({ view, signal: request.signal + 1 }))} />
           </GizmoHelper>
         ) : null}
         {viewerStatsEnabled && <ViewerRendererStatsProbe />}

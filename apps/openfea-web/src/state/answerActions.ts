@@ -2,6 +2,7 @@ import { resolveMaterial } from "@openfea/materials";
 import { isStructuralResultSummary } from "@openfea/schema";
 import type { Study } from "@openfea/schema";
 import { columnOfResult, loadColumns } from "@openfea/study-core";
+import { matchesMedia, ONE_COLUMN_QUERY } from "../hooks/useMediaQuery";
 import { nearestSurfacePoint } from "../meshConvergence";
 import { AWAY_FROM_OPEN_PLACES } from "../resultAssessment";
 import { openingResultFrameIndex } from "../resultFields";
@@ -42,7 +43,8 @@ export interface AnswerButton {
 
 export interface AnswerButtonContext {
   study: Study;
-  activeStep: StepId;
+  /** The section whose form is on screen. */
+  activeStep: StepId | null;
   openEntry?: EntryRef | null;
   canRun: boolean;
   unitSystem: UnitSystem;
@@ -53,9 +55,10 @@ export interface AnswerButtonContext {
 export function answerButtons(actions: readonly StripAction[], context: AnswerButtonContext): AnswerButton[] {
   return actions.flatMap((action) => {
     if (!context.canRun && NEEDS_RUN.has(action.id)) return [];
-    if (action.id === "open_entry" && context.openEntry?.id === action.entry.id) return [];
+    // A face is picked in the form, and a number at the arrow too.
+    if (action.id === "open_entry" && context.openEntry?.id === action.entry.id && !(action.lacksFace && context.activeStep === null)) return [];
     const step = sectionOf(action, context);
-    if (step === context.activeStep) return [];
+    if (step !== null && step === context.activeStep) return [];
     return [{ action, ...buttonText(action, step, context) }];
   });
 }
@@ -170,7 +173,7 @@ function act(workspace: ActionWorkspace, action: StripAction): void {
     case "take_material": return documents.takeMaterial(action.study.id);
     case "take_over": return documents.takeOver(action.study.id);
     case "open_entry":
-      entries.open(action.entry, action.lacksFace ? null : "box");
+      entries.open(action.entry, action.lacksFace ? null : matchesMedia(ONE_COLUMN_QUERY) ? "form" : "box");
       return action.lacksFace ? focusNext(".opposing-face button") : undefined;
     case "show_case":
       openSheet("loads_and_cases");

@@ -161,7 +161,8 @@ the part, and chose this on 2026-12-28 for windows wider than 980 px:
   their place. There is no panel on the right.
 - The outline is **All settings** in that card. The tables open from there and
   from the search; the row of tabs at the bottom is gone.
-- The view cube is gone; its views are in the menu of what the part shows. Labels
+- The view cube is gone; its views are in the menu of what the part shows. Where a
+  form asks for a direction, and with a section, a small marker names the axes. Labels
   of loads, supports and the highest value show when they are pointed at.
 
 Up to 980 px the frame of a phone stays as it was; increment 7 looks at it.

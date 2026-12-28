@@ -66,6 +66,14 @@ describe("result legend", () => {
     expect(html).toContain("Line marks SF = 1: below it the part breaks");
   });
 
+  test("marks the value that counts, which stays in sight while the rest of the scale does not", () => {
+    const field: ResultField = { ...stressField, type: "safety_factor", units: "", values: [0.5, 9], min: 0.5, max: 9 };
+    const html = markup({ resultMode: "safety_factor", resultFields: [field] });
+    expect(html.match(/class="at-limit"[^>]*>([^<]+)/)?.[1]).toBe("1");
+    expect(markup()).not.toContain("at-limit");
+    expect(markup({ notJudged: ["corner"] } as never)).toContain("legend-hatch-key");
+  });
+
   test("shows the deformation it is given", () => {
     expect(markup({ deformationLabel: "Bent shape: ×200 (exaggerated)" })).toContain("Bent shape: ×200 (exaggerated)");
   });

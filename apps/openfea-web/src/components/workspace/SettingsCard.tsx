@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { STUDY_TYPES } from "@openfea/study-core";
 import { ArrowLeft, ChevronDown, X } from "lucide-react";
 import { openRow } from "../../state/commands";
@@ -97,8 +97,10 @@ function FormCard({ children }: { children: ReactNode }) {
   const openKind = useWorkspaceState((state) => state.navigation.openEntry?.kind);
   const terms = useWorkspaceState((state) => STUDY_TYPES[studyOf(state)?.type ?? "static_stress"].terms);
   const all = openKind === "load" ? terms.loads : terms.supports;
+  const card = useRef<HTMLDivElement>(null);
+  useReturnFocus(card);
   return (
-    <div className="settings-card form" id="workspace-outline" data-over-part>
+    <div ref={card} className="settings-card form" id="workspace-outline" data-over-part>
       <div className="settings-form-head">
         {openKind ? (
           <button className="text-button" type="button" aria-label={`Back to all ${all}`} onClick={() => {
@@ -106,23 +108,40 @@ function FormCard({ children }: { children: ReactNode }) {
             focusForm();
           }}><ArrowLeft size={15} aria-hidden="true" />All {all}</button>
         ) : (
-          <button className="text-button" type="button" onClick={() => {
-            showSettings();
-            focusSoon(".settings-row[aria-current], .settings-row");
-          }}><ArrowLeft size={15} aria-hidden="true" />Settings</button>
+          <button className="text-button" type="button" onClick={showSettings}><ArrowLeft size={15} aria-hidden="true" />Settings</button>
         )}
-        <button className="icon-button" type="button" aria-label="Close the form" title="Close (Esc)" onClick={() => {
-          closeForm();
-          focusSoon(".settings-row, .work-bar .outline-button");
-        }}><X size={16} aria-hidden="true" /></button>
+        <button className="icon-button" type="button" aria-label="Close the form" title="Close (Esc)" onClick={closeForm}><X size={16} aria-hidden="true" /></button>
       </div>
       {children}
     </div>
   );
 }
 
-const focusForm = () => focusSoon(".side-panel h2");
-
-function focusSoon(selector: string): void {
-  requestAnimationFrame(() => document.querySelector<HTMLElement>(selector)?.focus());
+/** A form that closes gives the keyboard back to what it was opened with: that control or its row in the list, or else the list or the bar. */
+function useReturnFocus(card: RefObject<HTMLElement | null>): void {
+  // As it is drawn for the first time, that control still has the focus.
+  const [opener] = useState(() => document.activeElement);
+  useLayoutEffect(() => {
+    const form = card.current!;
+    // What had the focus can be gone before this card is.
+    let isInForm = false;
+    const follow = ({ target }: Event) => { isInForm = form.contains(target as Node); };
+    document.addEventListener("focusin", follow);
+    document.addEventListener("pointerdown", follow);
+    return () => {
+      document.removeEventListener("focusin", follow);
+      document.removeEventListener("pointerdown", follow);
+      if (!isInForm) return;
+      const rowId = opener?.closest<HTMLElement>("[data-row]")?.dataset.row;
+      requestAnimationFrame(() => {
+        // Another window size or a comparison only puts it elsewhere.
+        if (document.activeElement !== document.body || document.querySelector(".side-panel")) return;
+        const control = opener !== document.body && opener instanceof HTMLElement && opener.isConnected ? opener : null;
+        const row = rowId ? document.querySelector<HTMLElement>(`.settings-card [data-row="${CSS.escape(rowId)}"]`) : null;
+        (control ?? row ?? document.querySelector<HTMLElement>(".settings-card [data-row]") ?? document.querySelector<HTMLElement>(".work-bar .outline-button"))?.focus();
+      });
+    };
+  }, [card, opener]);
 }
+
+const focusForm = () => requestAnimationFrame(() => document.querySelector<HTMLElement>(".side-panel h2")?.focus());

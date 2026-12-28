@@ -35,7 +35,7 @@ import { watchStepModel } from "./stepModel";
 import { createStorageRecovery, defaultRecoveryServices, type RecoveryServices } from "./storageRecovery";
 import { useStore } from "./store";
 import { createViewerActions } from "./viewerActions";
-import { createWorkspaceStore, initialWorkspaceState, patchSlice, settingsView, type WorkspaceState } from "./workspaceState";
+import { createWorkspaceStore, initialWorkspaceState, patchSlice, settingsView, settleSettings, type WorkspaceState } from "./workspaceState";
 import { loadModule } from "../lib/loadModule";
 
 export interface WorkspaceOptions {
@@ -123,29 +123,32 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
   }
 
   /** Leaves what is typed in the form behind. Joining bodies ends with it, or the next pick would still choose a side. */
-  function leaveForm(outlineDocked: boolean | null): void {
+  function leaveForm(showsList: boolean | null): void {
     edits.leave(() => store.update((state) => {
-      const left = patchSlice(patchSlice(state, "settings", { showsForm: false }), "preferences", { outlineDocked });
-      return state.navigation.activeStep === "connections" ? navigateToStep(left, "model") : left;
+      const left = patchSlice(state, "settings", { showsForm: false, showsList });
+      const { activeStep, openEntry } = state.navigation;
+      if (activeStep === "connections") return navigateToStep(left, "model");
+      // Nothing on the part says that one without a box at its arrow is still open.
+      return openEntry && !select.boxedEntry(state) ? navigateToStep(left, activeStep) : left;
     }), IN_FORM);
   }
 
-  /** Back to where the form was opened from. Returns whether one was open. */
+  /** Back to where the form was opened from. Returns whether one was open. On a phone it stays. */
   function closeForm(): boolean {
-    const { settings, preferences } = store.getState();
-    if (!settings.showsForm) return false;
-    leaveForm(preferences.outlineDocked);
+    const { settings } = store.getState();
+    if (!settings.showsForm || matchesMedia(ONE_COLUMN_QUERY)) return false;
+    leaveForm(settings.showsList);
     return true;
   }
 
-  /** The form is drawn anew where the window gets wide or narrow, so what is typed in it is stored before that. A resize is told before the change of a media query. */
+  /** A window that gets wide shows the panel only as the open form, so one in use stays open. So does joining bodies, or a pick would choose a side unseen. A resize is told before the change of a media query. */
   function watchFrame(): () => void {
     let wasOneColumn = matchesMedia(ONE_COLUMN_QUERY);
     const check = () => {
       const isOneColumn = matchesMedia(ONE_COLUMN_QUERY);
       if (isOneColumn === wasOneColumn) return;
       wasOneColumn = isOneColumn;
-      if (edits.any(IN_FORM)) edits.leave(() => store.update((state) => patchSlice(state, "settings", { showsForm: true })), IN_FORM);
+      if (!isOneColumn && (edits.any(IN_FORM) || store.getState().navigation.activeStep === "connections")) store.update((state) => patchSlice(state, "settings", { showsForm: true }));
     };
     globalThis.addEventListener?.("resize", check);
     return () => globalThis.removeEventListener?.("resize", check);
@@ -186,14 +189,15 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
     toggleOutline(): void {
       const outlineDocked = settingsView(store.getState()) === null;
       rememberOutlineDocked(outlineDocked);
-      leaveForm(outlineDocked);
+      leaveForm(null);
+      store.update((state) => patchSlice(state, "preferences", { outlineDocked }));
     },
 
     showForm,
     closeForm,
     /** From the form to the list, also where the settings were closed before. */
     showSettings: () => leaveForm(true),
-    /** Makes room for a table. The next project opens with the settings as they were chosen. */
+    /** Makes room for a table or the answer. The next project opens with the settings as they were chosen. */
     hideSettings: () => leaveForm(false),
 
     toggleAllSettings(): void {
@@ -285,7 +289,7 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
 
 function startingState(opened: OpenedProject | null): WorkspaceState {
   const preferences = { singleKeyShortcuts: readSingleKeyShortcuts(), outlineDocked: readOutlineDocked() };
-  const state = opened ? withDefaultView(restoredWorkspaceState(opened.record, opened.bundles)) : initialWorkspaceState({ preferences: { themeMode: readAutosavedThemeMode() } });
+  const state = opened ? settleSettings(withDefaultView(restoredWorkspaceState(opened.record, opened.bundles))) : initialWorkspaceState({ preferences: { themeMode: readAutosavedThemeMode() } });
   return {
     ...state,
     storage: { ...state.storage, preference: readCloudBackupPreference() },

@@ -1,6 +1,6 @@
 /* Two results side by side: the strip, the bar, the two halves of the view and the table. */
 
-.workspace.comparing > .side-panel {
+.workspace.comparing .side-panel {
   display: none;
 }
 

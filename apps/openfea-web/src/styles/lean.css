@@ -162,7 +162,32 @@
   flex-direction: column;
   align-items: flex-start;
   gap: var(--sp-2);
+  min-height: 0;
   margin-top: auto;
+}
+
+/* An open answer gives way before a form does, and scrolls. */
+.cards-foot:has(> .answer-card.open) {
+  flex: 0 1000 auto;
+  min-height: 60px;
+}
+
+.cards-foot:has(> .answer-card.open):has(> :not(.answer-card)) {
+  min-height: 150px;
+}
+
+.cards-foot > * {
+  flex: none;
+}
+
+.cards-foot > .answer-card.open {
+  min-height: 0;
+  flex: 0 1 auto;
+  overflow-y: auto;
+}
+
+.answer-card.open > * {
+  flex: none;
 }
 
 .workspace:has(.play-row) > .cards {
@@ -189,7 +214,7 @@
   overflow: hidden;
 }
 
-.settings-card.form > .side-panel {
+.settings-card.form .side-panel {
   min-height: 0;
   flex: 0 1 auto;
   background: none;
@@ -452,7 +477,7 @@
 }
 
 .answer-card.open .answer-actions {
-  flex-wrap: wrap-reverse;
+  flex-wrap: wrap;
 }
 
 .answer-card.open .answer-actions button {
@@ -489,12 +514,24 @@
 .lean .section-controls {
   position: absolute;
   z-index: var(--z-viewer-overlay);
-  top: var(--under-bar);
+  top: var(--edge);
   right: var(--edge);
   width: 420px;
   max-width: calc(100% - 2 * var(--edge));
   margin: 0;
   box-shadow: var(--shadow-panel);
+}
+
+/* The bar can reach that far. */
+@media (max-width: 1240px) {
+  .lean .section-controls {
+    top: var(--under-bar);
+    width: 340px;
+  }
+
+  .lean .viewer-pane:has(.section-controls) .lean-view > .analysis-legend {
+    max-height: calc(100% - var(--under-bar) - 60px);
+  }
 }
 
 .lean .play-row {
@@ -508,7 +545,14 @@
   transform: none;
 }
 
-.viewer-shell.lean-view > .face-strip {
+/* The opened scale would cover its end. */
+.lean-view:has(> .analysis-legend:is(:hover, :focus-within)) > .viewer-orbit-hint {
+  visibility: hidden;
+}
+
+/* Wins over the place it has in a low view, which is under the bar here. */
+.lean .viewer-shell.lean-view > .face-strip {
+  top: auto;
   right: 120px;
   bottom: calc(var(--edge) + 60px);
   left: auto;
@@ -585,28 +629,34 @@
   text-decoration: none;
 }
 
-.lean-view > .analysis-legend:is(:hover, :focus-within) {
+.lean-view > .analysis-legend:is(:hover, :focus-within, :has([aria-expanded="true"])) {
   background: var(--color-surface);
   box-shadow: var(--shadow-panel);
   text-shadow: none;
+  overflow: hidden auto;
 }
 
-.lean-view > .analysis-legend:is(:hover, :focus-within) > .legend-scale {
+.lean-view > .analysis-legend:is(:hover, :focus-within, :has([aria-expanded="true"])) > .legend-scale {
   flex-basis: 200px;
 }
 
-.lean-view > .analysis-legend:is(:hover, :focus-within) .legend-end {
+.lean-view > .analysis-legend:is(:hover, :focus-within, :has([aria-expanded="true"])) .legend-end {
   text-decoration: underline dotted;
 }
 
-/* What the color outside the scale means stays, as nothing else says it. */
-.lean-view > .analysis-legend:not(:hover, :focus-within) > :not(.legend-scale, .legend-range-key),
-.lean-view > .analysis-legend:not(:hover, :focus-within, [data-mode="lowest-counts"]) .legend-values > :not(.highest),
-.lean-view > .analysis-legend[data-mode="lowest-counts"]:not(:hover, :focus-within) .legend-values > :not(.lowest) {
-  display: none;
+/* What the hatching and the color outside the scale mean stays, as nothing else says it. The rest is only out of sight, so that Tab finds it. */
+.lean-view > .analysis-legend:not(:hover, :focus-within, :has([aria-expanded="true"])) > :not(.legend-scale, .legend-range-key, .legend-hatch-key) {
+  position: absolute;
+  opacity: 0;
+  clip-path: inset(100%);
 }
 
-.lean-view > .analysis-legend:not(:hover, :focus-within) .legend-end::before {
+.lean-view > .analysis-legend:not(:hover, :focus-within, :has([aria-expanded="true"])) .legend-values > :not(.highest, .at-limit) {
+  opacity: 0;
+  clip-path: inset(100%);
+}
+
+.lean-view > .analysis-legend:not(:hover, :focus-within, :has([aria-expanded="true"])) .legend-end::before {
   content: attr(data-unit);
   order: 1;
   margin-left: 0.3em;

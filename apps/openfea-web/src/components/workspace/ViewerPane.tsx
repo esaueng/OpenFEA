@@ -7,6 +7,7 @@ import { isStructuralStudy } from "../../safetyFactorBasis";
 import { meshArtifacts } from "../../state/derived";
 import { compareParts } from "../../state/comparison";
 import { shallowEqual } from "../../state/store";
+import type { StepId } from "../../state/steps";
 import { useWorkspace, useWorkspaceState, type Workspace } from "../../state/workspace";
 import { dimensionsShown, studyOf, type WorkspaceState } from "../../state/workspaceState";
 import { WorkspaceNoticeBanner } from "../panels/PanelChrome";
@@ -58,6 +59,9 @@ export function ViewerPane({ displayModel, study }: { displayModel: DisplayModel
   );
 }
 
+/** The sections whose forms speak of X, Y and Z. */
+const NAMES_AXES: ReadonlySet<StepId> = new Set(["model", "material", "supports", "loads", "connections"]);
+
 function viewerData({ select, playback: player, liveFrames }: Workspace) {
   return (state: WorkspaceState) => {
     const { viewer, navigation, drafts, selection, playback, exports } = state;
@@ -67,7 +71,7 @@ function viewerData({ select, playback: player, liveFrames }: Workspace) {
     const live = select.livePicture(state);
     return {
       importingModelFilename: state.imports.active?.filename,
-      activeStep: navigation.activeStep,
+      activeStep: select.pickedFor(state),
       selectedFaceId: selection.primaryFaceId,
       additionalSelectedFaceIds: select.additionalFaceIds(state),
       payloadObjectSelectionMode: picksObject,
@@ -92,6 +96,7 @@ function viewerData({ select, playback: player, liveFrames }: Workspace) {
       showElementEdges: viewer.showElementEdges,
       showLabels: viewer.showLabels,
       showHiddenFaces: viewer.showHiddenFaces,
+      showAxes: state.settings.showsForm && NAMES_AXES.has(navigation.activeStep),
       resultVolumeField: select.sectionContours(state)?.field,
       resultFields: select.visibleFields(state),
       resultColorScale: select.colorScale(state).scale,
@@ -177,7 +182,7 @@ function useMarkedElementsOverlay(study: Study): ReactNode {
 export function WorkspaceNoticeOverlay() {
   const { select, dismissNotice, selection, showForm } = useWorkspace();
   const notice = useWorkspaceState(select.notice);
-  const activeStep = useWorkspaceState((state) => state.navigation.activeStep);
+  const activeStep = useWorkspaceState(select.shownStep);
   return notice ? <WorkspaceNoticeBanner notice={notice} activeStep={activeStep} onDismiss={() => dismissNotice(notice.key)} onGoToStep={(step) => {
     selection.goToStep(step);
     showForm();
