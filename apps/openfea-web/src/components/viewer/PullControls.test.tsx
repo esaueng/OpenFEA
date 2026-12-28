@@ -145,3 +145,24 @@ test.each([[1, 0], [-1, 0], [0, 1], [0, -1]])("a handle that is seen large is ta
   await small.send("pointerdown", beside(small.free!, 12));
   expect(small.pull.onStart).toHaveBeenCalledTimes(1);
 });
+
+test.each([["square to its face", [0, -1, 0]], ["away from its face at an angle", [1, 1, 0]]])("the mark of the size the part holds to stays where it is while an arrow %s grows past it", async (_way, direction) => {
+  const markOf = () => {
+    let found: THREE.Object3D | undefined;
+    scene!.state.scene.traverse((object) => { if (object.userData.openfeaHoldsTo) found = object; });
+    return found?.children[0];
+  };
+  const seen: Array<{ at: number[]; color: number }> = [];
+  for (const stretch of [1, 1.5, 3]) {
+    await show({ marker: { ...down, direction: direction as [number, number, number], stretch, holdsToStretch: 2 } });
+    const mark = markOf() as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+    seen.push({ at: mark.getWorldPosition(new THREE.Vector3()).toArray(), color: mark.material.color.getHex() });
+    await scene?.unmount();
+  }
+  for (const { at } of seen) at.forEach((value, axis) => expect(value).toBeCloseTo(seen[0]!.at[axis]!, 6));
+  expect(seen[1]!.color).toBe(seen[0]!.color);
+  expect(seen[2]!.color).not.toBe(seen[0]!.color);
+  // No arrow is drawn as long as that.
+  await show({ marker: { ...down, holdsToStretch: 40 } });
+  expect(markOf()).toBeUndefined();
+});

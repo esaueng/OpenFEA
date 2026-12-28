@@ -231,6 +231,17 @@ study has it when you let go; then the arrow is as long as before. Escape while
 you pull gives back the size it had. The direction stays: choose it in the box
 beside the arrow. A pressure all round a hole has no arrow, so its size is typed.
 
+**The answer follows the load** in a static study while its form is open, once the
+part is meshed. The strip over the view says **Holds so far** or **Misses your goal**
+with the safety factor and the movement. The colors follow too in von Mises stress and
+in movement; the other views keep showing the last run, and the strip says so. A
+ring on the line of the arrow, and the line **Holds to** beside it, show the largest
+size that meets the goal. It names a sharp corner that is left out of it. This is not
+a run: nothing of it is stored or exported, and **Run** gives the answer. It does not
+follow where parts can separate, the material can yield, a temperature comes from
+another study, or the mesh is very large. How exact it is stands in
+[Live answer](../validation/live-answer.md).
+
 **In Results** a click reads the value there. The card that a right click or a
 tap with a finger opens has **Read the value here**. A result that came without
 its part has no faces to pick. **In Connections** a click chooses the first and then the second

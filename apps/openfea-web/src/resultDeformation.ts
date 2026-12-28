@@ -96,6 +96,8 @@ export function surfaceDeformation(input: {
   surfaceMesh: Pick<SolverSurfaceMesh, "nodes" | "coordinateSpace">;
   displacementField: Pick<ResultField, "type" | "units" | "vectors"> | undefined;
   displacementPeakMagnitude: number;
+  /** The peak of loads that are larger than those of the run. The fit stays that of the run until their shape would pass the ceiling. */
+  livePeakMagnitude?: number;
   emphasis: number;
   showDeformed: boolean;
   mode?: DeformationScaleMode;
@@ -118,7 +120,8 @@ export function surfaceDeformation(input: {
   const diagonal = undeformedSurfaceDiagonal(surfaceMesh);
   const requested = RESULT_DEFORMATION_TARGET_FRACTION * Math.max(0, input.emphasis);
   const fraction = Math.min(requested, RESULT_DEFORMATION_CAP_FRACTION);
-  const vectorScale = (diagonal * fraction) / peak;
+  const livePeak = Math.max(peak, input.livePeakMagnitude ?? 0);
+  const vectorScale = diagonal * Math.min(fraction / peak, RESULT_DEFORMATION_CAP_FRACTION / livePeak);
   if (!Number.isFinite(vectorScale) || vectorScale <= 0) return UNDEFORMED;
   return {
     vectorScale,
@@ -168,6 +171,7 @@ export function resolvedDeformation(input: {
   deformationScale: number | undefined;
   showDeformed: boolean | undefined;
   mode?: DeformationScaleMode;
+  livePeakMagnitude?: number;
 }): ResolvedDeformation | null {
   const { surfaceMesh, resultFields, resultMode } = input;
   if (!input.showDeformed || !surfaceMesh) return null;
@@ -186,7 +190,8 @@ export function resolvedDeformation(input: {
     displacementPeakMagnitude: displacementPeakAcrossFrames(displacementFields, deformingType),
     emphasis,
     showDeformed: true,
-    mode: input.mode
+    mode: input.mode,
+    livePeakMagnitude: input.livePeakMagnitude
   });
   return factor === null ? null : { kind: "displacement", factor };
 }

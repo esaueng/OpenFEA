@@ -88,6 +88,13 @@ function singleAssignedMaterial(
   return effectiveAssignedMaterial(study, assignments[0]!, customMaterials, displayModel) ?? { reason: "The assigned material is not in this project." };
 }
 
+/** Across which layers the loads of a study pull hardest on a printed part. */
+export const criticalPrintAxisOf = (study: Study, displayModel: DisplayModel) => inferGlobalCriticalPrintAxis(study, displayModel.faces.map((face) => ({
+  entityId: face.id,
+  center: face.center,
+  ...(face.area ? { areaM2: face.area * 1e-6 } : {})
+})), displayModel);
+
 /** One assigned material as the solver receives it, or null when the project does not hold it. */
 export function effectiveAssignedMaterial(
   study: Study,
@@ -101,13 +108,7 @@ export function effectiveAssignedMaterial(
   } catch {
     return null;
   }
-  const criticalLayerAxis = displayModel
-    ? inferGlobalCriticalPrintAxis(study, displayModel.faces.map((face) => ({
-        entityId: face.id,
-        center: face.center,
-        ...(face.area ? { areaM2: face.area * 1e-6 } : {})
-      })), displayModel)
-    : undefined;
+  const criticalLayerAxis = displayModel ? criticalPrintAxisOf(study, displayModel) : undefined;
   return { material, effective: effectiveMaterialProperties(material, assignment.parameters ?? {}, { criticalLayerAxis }) };
 }
 

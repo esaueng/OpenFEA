@@ -12,12 +12,14 @@ import { createDocumentActions } from "./documentActions";
 import { createEntryActions } from "./entryActions";
 import { createExportController } from "./exportController";
 import { runFaceKey } from "./faceActions";
+import { createLiveController } from "./liveController";
+import { createLiveSurface } from "./liveSurface";
 import { createMeshController } from "./meshController";
 import { withDefaultView } from "./navigation";
 import { createOpenEdits, IN_SHEET } from "./openEdits";
 import { watchOpeningView } from "./openingView";
 import { createPersistence } from "./persistence";
-import { createPlaybackController, type AnimationClock } from "./playbackController";
+import { browserClock, createPlaybackController, type AnimationClock } from "./playbackController";
 import { createProjectActions } from "./projectActions";
 import { restoredWorkspaceState } from "./projectRecord";
 import { createProjectStorage, type OpenedProject, type ProjectStorage } from "./projectStorage";
@@ -75,6 +77,8 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
     }
   });
   const meshes = createMeshController(runtime, services);
+  const live = createLiveController(runtime, services);
+  const liveSurface = createLiveSurface(runtime, clock ?? browserClock);
   const playback = createPlaybackController(runtime, services, clock);
   const exports = createExportController(runtime, services, playback);
   const comparison = createComparisonActions(runtime);
@@ -124,6 +128,8 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
     runs,
     meshes,
     playback,
+    /** The part under the loads on screen, for the viewer. */
+    liveFrames: liveSurface.frames,
     exports,
     comparison,
     results,
@@ -187,6 +193,8 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
         watchOpeningView(runtime, runs.showVariant),
         results.start(),
         comparison.start(),
+        live.start(),
+        liveSurface.start(),
         playback.start(),
         exports.start(),
         listenForShortcuts(runtime, {

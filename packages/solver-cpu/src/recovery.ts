@@ -313,7 +313,7 @@ type MaterialNodes = {
  * Numbers every (node, material) pair. A node keeps its own number for the
  * material of the first element block that touches it.
  */
-function indexMaterialNodes(model: NormalizedOpenFEAModel): MaterialNodes {
+export function indexMaterialNodes(model: NormalizedOpenFEAModel): MaterialNodes {
   const nodes = model.counts.nodes;
   const materials = model.materials.length;
   const firstMaterial = new Int32Array(nodes).fill(-1);

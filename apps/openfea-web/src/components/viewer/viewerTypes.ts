@@ -99,6 +99,8 @@ export interface CadViewerProps extends Partial<LegendScaleActions> {
   notJudgedWithin?: LeftOutWithin;
   resultPlaybackBufferCache?: PackedPreparedPlaybackCache | null;
   resultPlaybackFrameController?: ResultPlaybackFrameController;
+  /** How far the part moves under the loads on screen, in the unit of the shown movement, where they are not those of the run. */
+  liveMovementPeak?: number;
   unitSystem: UnitSystem;
   themeMode: ThemeMode;
   projectionMode?: ProjectionMode;

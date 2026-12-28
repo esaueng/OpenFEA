@@ -38,6 +38,16 @@ function deform(field: ResultField, options: Partial<Parameters<typeof surfaceDe
 }
 
 describe("deformation scale", () => {
+  test("keeps the fit of the run for larger loads until their shape would pass the ceiling", () => {
+    const field = displacement([0, 0.2, 0.2, 0]);
+    const fit = deform(field).vectorScale;
+    expect(deform(field, { livePeakMagnitude: 0.4 }).vectorScale).toBe(fit);
+    const large = deform(field, { livePeakMagnitude: 2 });
+    expect(large.vectorScale * 2).toBeCloseTo(DIAGONAL_M * RESULT_DEFORMATION_CAP_FRACTION, 12);
+    expect(large.factor).toBeCloseTo(large.vectorScale * 1000, 9);
+    expect(deform(field, { livePeakMagnitude: 2, mode: "true_scale" }).factor).toBe(1);
+  });
+
   test("fits the peak to a fixed share of the part and reports the true factor", () => {
     const { vectorScale, factor } = deform(displacement([0, 0.2, 0.2, 0]));
 
