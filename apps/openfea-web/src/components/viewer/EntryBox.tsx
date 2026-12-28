@@ -1,7 +1,9 @@
 import { invalidate } from "@react-three/fiber";
-import { type RefObject, useEffect, useLayoutEffect, useState } from "react";
+import { Ellipsis } from "lucide-react";
+import { type RefObject, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import type { Load } from "@openfea/schema";
 import { LOAD_DEFINITIONS, missingQuantity } from "@openfea/study-core";
+import { ONE_COLUMN_QUERY, useMediaQuery } from "../../hooks/useMediaQuery";
 import { isInEmptyNumber } from "../../state/entryActions";
 import { entryName, entryOf, pullableQuantity, quantityAtArrow, quantityProblem, storedQuantity, type EntryRef } from "../../state/entryCommands";
 import { numberTask } from "../../state/gaps";
@@ -16,20 +18,22 @@ import { OpenEditsContext } from "../panels/useOpenEdit";
 import type { LabelView } from "./annotations/ViewLabels";
 import "../../styles/entry-box.css";
 
-/** The number of the open entry, and its direction, where its label would stand. The form in the panel has the same fields on the same values. */
+/** The number of the open entry, where its label would stand. Its form has the same field, with all the rest. That form is under the part in one column, where the box also has the direction and what the size means. */
 export function EntryBox({ entryRef, element, labels }: { entryRef: EntryRef; element: RefObject<HTMLDivElement | null>; labels: Store<LabelView> }) {
-  const { entries, edits, select, viewer } = useWorkspace();
+  const { entries, edits, select, viewer, showForm } = useWorkspace();
   const study = useWorkspaceState(select.study);
+  const inOneColumn = useMediaQuery(ONE_COLUMN_QUERY);
   const displayModel = useWorkspaceState(select.displayModelForUi);
+  const holdsTo = useWorkspaceState((state) => select.holdsToText(state));
+  const isPassed = useWorkspaceState((state) => select.liveAnswer(state)?.holdsTo?.isPassed === true);
   const unitSystem = useWorkspaceState(select.unitSystem);
   const shownCase = useWorkspaceState(select.shownCase);
   const wantsCursor = useWorkspaceState((state) => state.drafts.cursor === "box");
   const pulled = useWorkspaceState((state) => (state.viewer.pulled?.ref.id === entryRef.id ? state.viewer.pulled : null));
-  const holdsTo = useWorkspaceState((state) => select.holdsToText(state));
-  const isPassed = useWorkspaceState((state) => select.liveAnswer(state)?.holdsTo?.isPassed === true);
   const place = useStore(labels, ({ box }) => box);
   const notice = useWorkspaceState(select.notice);
   const [typed, setTyped] = useState<number | undefined | null>(null);
+  const ownEdits = useMemo((): typeof edits => ({ ...edits, register: (edit) => edits.register({ ...edit, atArrow: true }) }), [edits]);
   useLayoutEffect(() => {
     const resized = new ResizeObserver(() => invalidate());
     resized.observe(element.current!);
@@ -44,17 +48,18 @@ export function EntryBox({ entryRef, element, labels }: { entryRef: EntryRef; el
 
   const entry = study && entryOf(study, entryRef);
   const quantity = entry && quantityAtArrow(entry);
-  if (!study || !displayModel || !entry || !quantity) return null;
-  const load = entryRef.kind === "load" ? entry as Load : null;
+  if (!study || !entry || !quantity) return null;
+  const isLoad = entryRef.kind === "load";
+  const load = isLoad ? entry as Load : null;
   const name = entryName(study, entryRef);
   const value = pulled?.stored ?? storedQuantity(entry, quantity.key);
   const shown = typed === null && !pulled ? entry : withTyped(entry, quantity.key, typed ?? pulled?.stored);
   const missing = missingQuantity(shown);
-  const meaning = load && sizeMeaning(shown as Load, { study, displayModel, unitSystem });
+  const meaning = inOneColumn && load && displayModel ? sizeMeaning(shown as Load, { study, displayModel, unitSystem }) : null;
   const factor = shownCase?.factors.get(entryRef.id) ?? 0;
-  const inCase = load && shownCase && factor !== 1 && !isOnePlainCase(study) ? `${factor ? `× ${formatDisplayNumber(factor)}` : "not"} in ${shownCase.name}` : null;
+  const inCase = isLoad && shownCase && factor !== 1 && !isOnePlainCase(study) ? `${factor ? `× ${formatDisplayNumber(factor)}` : "not"} in ${shownCase.name}` : null;
   return (
-    <OpenEditsContext value={edits}>
+    <OpenEditsContext value={ownEdits}>
       <div
         ref={element}
         className={place ? "entry-box placed" : "entry-box"}
@@ -68,7 +73,7 @@ export function EntryBox({ entryRef, element, labels }: { entryRef: EntryRef; el
           entries.escape(entryRef, isInEmptyNumber(event));
         }}
       >
-        <strong className={load ? "load-mark" : undefined}>{name}</strong>
+        <strong className={isLoad ? "load-mark" : undefined}>{name}</strong>
         <StoredQuantityField
           key={`${entry.type}:${quantity.key}`}
           name={quantity.label}
@@ -89,10 +94,13 @@ export function EntryBox({ entryRef, element, labels }: { entryRef: EntryRef; el
           takesCursor={wantsCursor}
           onCursorTaken={() => viewer.setDraft({ cursor: null })}
         />
-        {load && LOAD_DEFINITIONS[load.type].controls.includes("direction") ? <DirectionSelect load={load} study={study} displayModel={displayModel} typed={false} onChange={(direction) => entries.setDirection(entryRef, direction)} /> : null}
+        {inOneColumn ? load && displayModel && LOAD_DEFINITIONS[load.type].controls.includes("direction") ? <DirectionSelect load={load} study={study} displayModel={displayModel} typed={false} onChange={(direction) => entries.setDirection(entryRef, direction)} /> : null : <button className="icon-button entry-box-more" type="button" aria-label={`More of ${name}`} title={isLoad ? "Direction, faces and more" : "Faces and more"} onClick={() => {
+          showForm();
+          requestAnimationFrame(() => document.querySelector<HTMLElement>(".side-panel h2")?.focus());
+        }}><Ellipsis size={16} aria-hidden="true" /></button>}
         {inCase ? <span className="entry-box-meaning">{inCase}</span> : null}
         {meaning || missing ? <span className="entry-box-meaning">{meaning ?? numberTask(missing!)}</span> : null}
-        {holdsTo ? <span className="entry-box-limit" data-passed={isPassed || undefined}>{holdsTo}</span> : null}
+        {inOneColumn && holdsTo ? <span className="entry-box-limit" data-passed={isPassed || undefined}>{holdsTo}</span> : null}
       </div>
     </OpenEditsContext>
   );

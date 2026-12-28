@@ -17,6 +17,8 @@ export const VIEWER_COMPACT_WIDTH = 480;
 export const VIEWER_CUBE_HEIGHT = 240;
 export const VIEWER_GIZMO_COMPACT_SCALE = 26;
 export const VIEWER_GIZMO_COMPACT_MARGIN: [number, number] = [74, 96];
+/** From the right edge, and from what stands at the top of a wide window: the axes alone, while a form or a section names them. */
+export const VIEWER_AXES_MARGIN: [number, number] = [66, 60];
 /** The corner of the view the cube and its axis letters take at any turn. */
 export function viewCubeBox(view: { width: number; height: number }, compact: boolean): ScreenBox {
   const [right, bottom] = compact ? VIEWER_GIZMO_COMPACT_MARGIN : VIEWER_GIZMO_MARGIN;

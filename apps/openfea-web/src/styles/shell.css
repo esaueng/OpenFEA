@@ -1,9 +1,5 @@
 /* The workspace shell: outline, panel footer, study picker and popup menus. Panels and the viewer are styled in app.css. */
 
-.workspace.with-outline {
-  grid-template-columns: var(--outline-w) minmax(360px, 1fr) var(--context-w);
-}
-
 .outline-dock {
   grid-row: 1 / -1;
   min-width: 0;

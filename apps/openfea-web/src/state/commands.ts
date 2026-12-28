@@ -148,10 +148,10 @@ function singleStudyCommands({ documents }: Workspace, state: WorkspaceState, st
   ];
 }
 
-function entryCommands({ entries, selection }: Workspace, kind: EntryKind, entryId: string, label: string): WorkspaceCommand[] {
+function entryCommands(workspace: Workspace, kind: EntryKind, entryId: string, label: string): WorkspaceCommand[] {
   return [
-    { id: `edit:${entryId}`, label: `Edit ${label}`, group: "Study", run: () => selection.openEntry(kind, entryId) },
-    { id: `remove:${entryId}`, label: `Remove ${label}`, group: "Study", shortcut: "Delete", run: () => void entries.remove({ kind, id: entryId }) }
+    { id: `edit:${entryId}`, label: `Edit ${label}`, group: "Study", run: () => openRow(workspace, { target: { kind, entryId } }) },
+    { id: `remove:${entryId}`, label: `Remove ${label}`, group: "Study", shortcut: "Delete", run: () => void workspace.entries.remove({ kind, id: entryId }) }
   ];
 }
 
@@ -176,15 +176,18 @@ function navigationCommands(workspace: Workspace, state: WorkspaceState): Worksp
 }
 
 /** Opens what an outline row stands for. */
-export function openRow({ comparison, documents, selection, openSheet }: Workspace, { target }: Pick<OutlineRow, "target">): void {
+export function openRow({ comparison, documents, selection, openSheet, showForm }: Workspace, { target }: Pick<OutlineRow, "target">): void {
   comparison.close();
   switch (target.kind) {
-    case "step": return selection.goToStep(target.step);
+    case "step":
+      selection.goToStep(target.step);
+      return showForm();
     case "study": return documents.activateStudy(target.studyId);
     case "load_cases": return openSheet("loads_and_cases");
     case "support":
     case "load":
-      return selection.openEntry(target.kind, target.entryId);
+      selection.openEntry(target.kind, target.entryId);
+      return showForm();
   }
 }
 
@@ -255,10 +258,12 @@ export function resultViewCommands({ runs, select, viewer, comparison }: Pick<Wo
 }
 
 function resultCommands(workspace: Workspace, state: WorkspaceState): WorkspaceCommand[] {
-  const { exports, playback, select, selection } = workspace;
+  const { exports, playback, select, selection, showForm } = workspace;
   if (!select.resultData(state)) return [];
   const show = (act: () => void) => () => {
+    // How far it is, and what goes wrong with it, stands there.
     selection.goToStep("results");
+    showForm();
     act();
   };
   const outdated = select.resultsOutdatedBy(state) ? "The results are outdated. Run the simulation again" : undefined;

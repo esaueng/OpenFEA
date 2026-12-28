@@ -1,4 +1,4 @@
-import { ChevronDown, Ellipsis } from "lucide-react";
+import { ChevronDown, Ellipsis, Search } from "lucide-react";
 import { ONE_COLUMN_QUERY, ONE_PICTURE_QUERY, PHONE_QUERY, useMediaQuery } from "../../hooks/useMediaQuery";
 import { comparableStudies, runHistoryTable, runName, runRecordsOf, setupChangesText } from "../../runHistory";
 import { otherSide, type ComparedSideId, type ComparisonState } from "../../state/comparison";
@@ -34,7 +34,7 @@ function wordsOf({ comparison: { refused, quantities, relation, changes, limits 
 
 /** In the place of the answer. It says how the two differ, and never whether either of them holds. */
 export function CompareStrip() {
-  const { comparison: actions, openSheet } = useWorkspace();
+  const { comparison: actions, openSheet, openPopover } = useWorkspace();
   const { shown } = useComparison();
   const isTableOpen = useWorkspaceState((state) => state.sheet.tab === "comparison");
   const inPhoneFrame = useMediaQuery(ONE_COLUMN_QUERY);
@@ -48,6 +48,7 @@ export function CompareStrip() {
       {/* On a phone the table is always there, and the bar has the way out. */}
       {inPhoneFrame ? null : (
         <div className="answer-actions">
+          <button className="icon-button" type="button" aria-label="Search commands" aria-haspopup="dialog" title="Search commands: undo, save, units and the rest (Ctrl/Cmd K)" onClick={() => openPopover("commands")}><Search size={16} aria-hidden="true" /></button>
           <button className="secondary" type="button" aria-expanded={isTableOpen} aria-controls={isTableOpen ? "table-sheet" : undefined} onClick={() => openSheet(isTableOpen ? null : "comparison")}>Table</button>
           <button className="secondary" type="button" title="Back to the result (Esc)" onClick={actions.close}>Close <kbd aria-hidden="true">Esc</kbd></button>
         </div>

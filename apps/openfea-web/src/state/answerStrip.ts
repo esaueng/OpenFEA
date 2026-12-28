@@ -26,6 +26,10 @@ export interface Strip {
   word?: string;
   sentence?: string;
   reason?: string;
+  /** The sentence in a few words, for the card over the part. */
+  brief?: string;
+  /** The figures behind it, each with its name. */
+  figures?: readonly { name: string; value: string }[];
   /** How far the work is. It changes too often to be read out. */
   progress?: { text: string; share?: number };
   /** The first is the main one. A question shows them all, anything else the first two. */

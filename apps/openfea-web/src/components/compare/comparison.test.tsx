@@ -419,6 +419,10 @@ describe("the screen of a comparison", () => {
     expect(strip.getByRole("status").textContent).toMatch(/^Run 2 is stressed 1\.5 times as high as Run 1/);
     expect(strip.getByText(/^Changed from Run 1 to Run 2: L1: Force 1,000 N → Force 1,500 N\./)).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/\b(Yes|No)\./);
+    // The bar has no search meanwhile.
+    fireEvent.click(strip.getByRole("button", { name: "Search commands" }));
+    expect(workspace.store.getState().popover).toBe("commands");
+    act(() => workspace.openPopover(null));
     expect(workspace.select.outline(workspace.store.getState()).find((row) => row.id === "step:results")).toMatchObject({ detail: "Comparing", status: "current" });
 
     await act(async () => { fireEvent.click(strip.getByRole("button", { name: "Table" })); });

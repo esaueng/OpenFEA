@@ -19,7 +19,8 @@
     grid-area: 2 / 1;
   }
 
-  .workspace:not(.without-study) > :is(.side-panel, .outline-dock, .sheet) {
+  .workspace:not(.without-study) > :is(.outline-dock, .sheet),
+  .workspace:not(.without-study) .side-panel {
     grid-area: 4 / 1;
     height: auto;
     border: 0;
@@ -28,7 +29,7 @@
   }
 
   /* The heading and the foot scroll with the rest, for which there would be too little room. */
-  .workspace > .side-panel {
+  .workspace .side-panel {
     position: relative;
     overflow-y: auto;
     scroll-padding-block: var(--sp-3);
@@ -45,7 +46,7 @@
   }
 
   /* It stays there, with what is typed in it. */
-  .workspace:has(> :is(.sheet, .outline-dock)) > .side-panel,
+  .workspace:has(> :is(.sheet, .outline-dock)) .side-panel,
   .workspace:has(> .outline-dock) > .sheet {
     display: none;
   }
@@ -188,7 +189,8 @@
     grid-area: 2 / 1 / -1 / 2;
   }
 
-  .workspace:not(.without-study) > :is(.side-panel, .outline-dock, .sheet) {
+  .workspace:not(.without-study) > :is(.outline-dock, .sheet),
+  .workspace:not(.without-study) .side-panel {
     grid-area: 1 / 2 / 3 / 3;
     border-left: var(--border-thin);
   }

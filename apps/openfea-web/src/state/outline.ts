@@ -83,6 +83,30 @@ export function outlineRows(input: OutlineInput): OutlineRow[] {
   })];
 }
 
+/** In the order in which a study is read: what it is, what acts on it, what is asked, how it is solved. */
+const SETTINGS_ORDER: readonly StepId[] = ["model", "material", "supports", "loads", "connections", "goal", "mesh", "run", "results"];
+/** These have nothing to set in a usual study, so they show only when something is wrong there. */
+const ONLY_WITH_PROBLEM: readonly StepId[] = ["model", "run", "results"];
+
+/** The few rows that say how the open study is set up. A single support or load stands in the row of its section, and opens from there. Several studies come first, to choose from. */
+export function settingsRows(rows: readonly OutlineRow[]): OutlineRow[] {
+  const studies = rows.filter(({ target }) => target.kind === "study");
+  const steps = SETTINGS_ORDER.flatMap((step) => {
+    const row = rows.find(({ target }) => target.kind === "step" && target.step === step);
+    if (!row || (ONLY_WITH_PROBLEM.includes(step) && row.status !== "todo" && row.status !== "problem")) return [];
+    const kind = ({ supports: "support", loads: "load" } as Partial<Record<StepId, EntryKind>>)[step];
+    return [kind && row.detail === undefined ? withEntries(row, rows.filter(({ target }) => target.kind === kind)) : row];
+  });
+  return [...(studies.length > 1 ? studies : []), ...steps];
+}
+
+function withEntries(row: OutlineRow, entries: readonly OutlineRow[]): OutlineRow {
+  const [only, ...others] = entries;
+  if (!only) return row;
+  if (others.length) return { ...row, detail: String(entries.length) };
+  return { ...row, detail: only.detail, note: row.note ?? only.note, target: only.target };
+}
+
 function geometryRow({ displayModel, bodyIds, geometryProblems = [], project }: OutlineInput): OutlineRow {
   const geometry = project.geometryFiles[0];
   const present = displayModel.bodyCount > 0;

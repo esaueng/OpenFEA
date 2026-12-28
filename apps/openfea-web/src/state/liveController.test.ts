@@ -49,7 +49,7 @@ async function start() {
   await workspace.projects.loadSample("cantilever", "static_stress");
   const load = activeStudyOf(workspace).loads[0]!;
   const ref = { kind: "load", id: load.id } as const;
-  workspace.entries.open(ref, false);
+  workspace.entries.open(ref, null);
   await vi.advanceTimersByTimeAsync(300);
   return { workspace, solver, asked, end, startLiveSolver, ref };
 }
@@ -87,7 +87,7 @@ describe("the answer that follows a load", () => {
       const studies = project!.studies.map((study) => ({ ...study, materialAssignments: study.materialAssignments.map((item) => ({ ...item, materialId: "mat-aluminum-7075" })) }));
       return patchSlice(state, "document", { project: { ...project!, studies } });
     });
-    workspace.entries.open(ref, false);
+    workspace.entries.open(ref, null);
     expect(workspace.select.liveFigures(workspace.store.getState())).toBeNull();
     await vi.advanceTimersByTimeAsync(300);
     expect(asked).toHaveLength(2);
@@ -164,7 +164,7 @@ describe("the answer that follows a load", () => {
     await vi.advanceTimersByTimeAsync(5000);
     expect(asked).toHaveLength(1);
     workspace.selection.goToStep("material");
-    workspace.entries.open(ref, false);
+    workspace.entries.open(ref, null);
     await vi.advanceTimersByTimeAsync(300);
     expect(asked).toHaveLength(2);
   });
@@ -178,7 +178,7 @@ describe("the answer that follows a load", () => {
     workspace.entries.setQuantity(ref, "value" as never, 700 as never);
     expect(select.openSetup(store.getState())).toBe(setup);
     editStudy(workspace, (study) => ({ ...study, materialAssignments: study.materialAssignments.map((item) => ({ ...item, materialId: "mat-aluminum-7075" })) }));
-    workspace.entries.open(ref, false);
+    workspace.entries.open(ref, null);
     expect(select.strip(store.getState())?.sentence).not.toBe("At 500 N: Yes.");
   });
 

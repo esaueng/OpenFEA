@@ -1628,7 +1628,9 @@ describe("workspace notice (2026-09 review F7)", () => {
     // In the panel it pushed every control down when it appeared and back up on dismiss.
     expect(rightPanelSource).not.toContain("<WorkspaceNoticeBanner");
     const viewerPaneSource = readFileSync(resolve(__dirname, "workspace/ViewerPane.tsx"), "utf8").replace(/\r\n/g, "\n");
-    expect(viewerPaneSource).toMatch(/<div className="viewer-column">\n\s*<WorkspaceNoticeOverlay \/>/);
+    expect(viewerPaneSource).toMatch(/<div className="viewer-column">\n\s*\{inPhoneFrame \|\| isComparing \? <WorkspaceNoticeOverlay \/> : null\}/);
+    // A wide window has it among the cards over the part.
+    expect(readFileSync(resolve(__dirname, "../WorkspaceApp.tsx"), "utf8").replace(/\r\n/g, "\n")).toMatch(/<div className="cards-foot">\n\s*\{isComparing \? null : <WorkspaceNoticeOverlay \/>\}/);
   });
 });
 

@@ -5,7 +5,7 @@ import { studyDiagnostics } from "../runReadiness";
 import type { Answer } from "./answer";
 import { createDocumentActions } from "./documentActions";
 import { createEntryActions } from "./entryActions";
-import { outlineRows, type OutlineRow } from "./outline";
+import { outlineRows, settingsRows, type OutlineRow } from "./outline";
 import { resultSessionReducer } from "./resultSession";
 import { createSelectionActions } from "./selectionActions";
 import { runInputsSignature } from "./runInputs";
@@ -164,6 +164,38 @@ describe("the outline", () => {
     const { row, edit } = await outlined();
     edit(({ materialAssignments }) => ({ materialAssignments: materialAssignments.map((assignment) => ({ ...assignment, materialId: "gone" })) }));
     expect(row("step:material")).toMatchObject({ detail: "gone", status: "problem" });
+  });
+});
+
+describe("the settings, in a few rows", () => {
+  const brief = (rows: readonly OutlineRow[]) => settingsRows(rows).map(({ label, detail }) => [label, detail?.replaceAll("\u00a0", " ")]);
+
+  test("say what a usual study is made of, with a single support and load in the row of their section", async () => {
+    const { rows, study } = await outlined();
+    expect(brief(rows())).toEqual([
+      ["Material", "Aluminum 6061"],
+      ["Supports", "Fixed support (X, Y, Z)"],
+      ["Loads", "Force 1,000 N"],
+      ["Goal", "Safety factor 2"],
+      ["Mesh", "Medium · 557 nodes"]
+    ]);
+    expect(settingsRows(rows()).find(({ label }) => label === "Loads")!.target).toEqual({ kind: "load", entryId: study().loads[0]!.id });
+  });
+
+  test("count several loads, and lead to their section", async () => {
+    const { rows, edit, study } = await outlined();
+    edit(({ loads }) => ({ loads: [...loads, { ...loads[0]!, id: "load-2" }] } as Partial<Study>));
+    const loads = settingsRows(rows()).find(({ label }) => label === "Loads")!;
+    expect([loads.detail, loads.target]).toEqual(["2", { kind: "step", step: "loads" }]);
+    expect(study().loads).toHaveLength(2);
+  });
+
+  test("name the studies first once there are two, and still what is missing", async () => {
+    const { documents, rows } = await outlined();
+    documents.createStudy("modal_analysis");
+    expect(settingsRows(rows()).map(({ label, status }) => [label, status])).toEqual([
+      ["Static stress", "none"], ["Vibration", "todo"], ["Material", "todo"], ["Supports", "todo"], ["Goal", "none"], ["Mesh", "none"]
+    ]);
   });
 });
 

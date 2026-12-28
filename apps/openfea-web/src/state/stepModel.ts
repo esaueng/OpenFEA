@@ -5,7 +5,7 @@ import { hasLegacyStepUploadFaces, hasUnresolvedStepFaceSelections, healStepFace
 import { amendProject } from "./projectDocument";
 import type { WorkspaceRuntime } from "./runtime";
 import { shallowEqual, watch } from "./store";
-import { patchSlice, withMessage, type WorkspaceState } from "./workspaceState";
+import { patchSlice, withNews, type WorkspaceState } from "./workspaceState";
 import { loadModule } from "../lib/loadModule";
 
 type StepRegistryReader = (contentBase64: string) => Promise<StepFaceRegistry>;
@@ -58,7 +58,7 @@ export function watchStepModel({ store }: WorkspaceRuntime, readRegistry: StepRe
         if (message) reportedProjectId = project.id;
         store.update((state) => {
           const next = changed ? withHealedModel(state, heal, "Face references were updated.") : state;
-          return message ? withMessage(next, message) : next;
+          return message ? withNews(next, message) : next;
         });
       }, () => {
         // The placeholders stay, and meshing reports the problem itself.
@@ -88,7 +88,7 @@ export function watchStepModel({ store }: WorkspaceRuntime, readRegistry: StepRe
         const message = `Updated ${heal.remapped.map((item) => `${item.selectionName} to ${item.toLabel}`).join(", ")}.`;
         store.update((state) => {
           const next = withHealedModel(state, heal, message);
-          return heal.remapped.length ? withMessage(next, message) : next;
+          return heal.remapped.length ? withNews(next, message) : next;
         });
       }, () => undefined);
     }, shallowEqual)

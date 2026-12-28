@@ -14,8 +14,6 @@ import type { UnitSystem } from "../unitDisplay";
 import type { ThemeMode } from "../workspaceViewTypes";
 
 interface ProjectMenuProps {
-  open: boolean;
-  onToggle: () => void;
   onClose: () => void;
   name: string;
   onRename: (name: string) => void;
@@ -46,23 +44,21 @@ const SAVED_AT = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeS
 
 const STORAGE_CHOICE = { cloud: "Recovery on", local: "Local only" };
 
-/** The project's name with its menu: rename, new, open, save, storage and recent projects, then theme, units and project links. */
-export function ProjectMenu({ open, onToggle, ...menu }: ProjectMenuProps) {
+/** The project's name, which opens its menu. */
+export function ProjectButton({ open, onToggle, name, storageNeeded }: { open: boolean; onToggle: () => void } & Pick<ProjectMenuProps, "name" | "storageNeeded">) {
   return (
-    <>
-      <button className="project-button" type="button" aria-expanded={open} aria-controls="workspace-project-menu" title={menu.name} onClick={onToggle}>
-        <span className="project-button-text">
-          <span><span className="visually-hidden">Project: </span>{menu.name}</span>
-          {menu.storageNeeded ? <small className="storage-needed">Choose storage</small> : null}
-        </span>
-        <ChevronDown size={14} aria-hidden="true" />
-      </button>
-      {open ? <ProjectMenuPopover {...menu} /> : null}
-    </>
+    <button className="project-button" type="button" aria-expanded={open} aria-controls="workspace-project-menu" title={name} onClick={onToggle}>
+      <span className="project-button-text">
+        <span><span className="visually-hidden">Project: </span>{name}</span>
+        {storageNeeded ? <small className="storage-needed">Choose storage</small> : null}
+      </span>
+      <ChevronDown size={14} aria-hidden="true" />
+    </button>
   );
 }
 
-function ProjectMenuPopover({ onClose, name, onRename, redoLabel, onRedo, library, openProjectId, onNewProject, onOpenProjectFile, onOpenStored, onSaveToFile, storagePreference, storageNeeded, onOpenStorage, themeMode, unitSystem, onThemeModeChange, onUnitSystemChange, onOpenValidationGallery, onOpenShortcutGuide }: Omit<ProjectMenuProps, "open" | "onToggle">) {
+/** Rename, new, open, save, storage and recent projects, then theme, units and project links. */
+export function ProjectMenuPopover({ onClose, name, onRename, redoLabel, onRedo, library, openProjectId, onNewProject, onOpenProjectFile, onOpenStored, onSaveToFile, storagePreference, storageNeeded, onOpenStorage, themeMode, unitSystem, onThemeModeChange, onUnitSystemChange, onOpenValidationGallery, onOpenShortcutGuide }: ProjectMenuProps) {
   const popoverRef = useFocusTrap<HTMLDivElement>(true, onClose);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const recent = useProjectLibrary(library).entries?.filter((entry) => entry.id !== openProjectId).slice(0, MAX_MENU_RECENTS) ?? [];
