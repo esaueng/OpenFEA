@@ -31,6 +31,19 @@ describe("the next solve of a check", () => {
     expect(nextCheckStep({ ...said, comparedSizeMm: 12 }, studyOn("medium", 10))).toEqual({ id: "refine", sizing: { preset: "medium", targetSizeMm: 7 } });
   });
 
+  test("goes to the size of the finest mesh compared where only this run is off from it", () => {
+    const said = answer({ meshSteps: [{ id: "use_finer_mesh" }], comparedSizeMm: 2.924 });
+    expect(nextCheckStep(said, studyOn("medium", 10))).toEqual({ id: "refine", sizing: { preset: "medium", targetSizeMm: 2.9 } });
+    expect(nextCheckStep({ ...said, comparedSizeMm: 9 }, studyOn("medium", 10))).toEqual({ id: "refine", sizing: { preset: "medium", targetSizeMm: 7 } });
+  });
+
+  test("is none where the mesher already had to make the elements larger than asked", () => {
+    const said = answer({ meshSteps: [{ id: "use_finer_mesh" }] });
+    const made = (actualMeshSizeMm: number) => ({ type: "static_stress", meshSettings: { preset: "medium", targetSizeMm: 2, summary: { density: { requestedMeshSizeMm: 2, actualMeshSizeMm } } } }) as unknown as Study;
+    expect(nextCheckStep(said, made(2.36))).toBeNull();
+    expect(nextCheckStep(said, made(2))).toMatchObject({ sizing: { targetSizeMm: 1.4 } });
+  });
+
   test("goes through every preset that is left", () => {
     const said = answer({ meshSteps: [{ id: "use_finer_mesh" }] });
     const sizes = (["medium", "fine"] as const).map((preset) => ({ id: "refine" as const, sizing: { preset } }));

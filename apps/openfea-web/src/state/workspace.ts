@@ -89,7 +89,7 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
   const results = createResultLoader(runtime, { getResults: services.getResults, loadStored: storage.loadResults, restoreBackup: restoreEncryptedCloudBackup }, runs.showVariant);
   const projects = createProjectActions(runtime, services, {
     runs: {
-      ...runs,
+      isCheckWriting: answerCheck.isWriting,
       abandon() {
         // Before its run ends, which it would take for a stop.
         answerCheck.abandon();

@@ -243,6 +243,87 @@ describe("a check that does not come to its end", () => {
     expect(sessionFor(workspace)!.outdatedBy).toBeNull();
   });
 
+  test("takes only its own entry from the history, where an edit before it left the studies alone", async () => {
+    void workspace.runs.start();
+    await settled();
+    await lastRun();
+    workspace.documents.setUnitSystem("US");
+    ladder = [{ rest: 50 }, { rest: 60 }, { rest: 70 }];
+    void workspace.answerCheck.start();
+    await settled();
+    expect(state().document.undo.map(({ label }) => label)).toEqual(["Change units", "Edit mesh size"]);
+    workspace.answerCheck.stop();
+    await settled();
+    expect(activeStudyOf(workspace).meshSettings.preset).toBe("medium");
+    expect(sessionFor(workspace)!.outdatedBy).toBeNull();
+    expect(state().document.undo.map(({ label }) => label)).toEqual(["Change units"]);
+  });
+
+  test("keeps saying what outdated the results, whatever was edited after it", async () => {
+    await unsettled();
+    workspace.entries.remove({ kind: "load", id: activeStudyOf(workspace).loads[0]!.id });
+    const reason = sessionFor(workspace)!.outdatedBy;
+    workspace.documents.setGoal({ safetyFactor: 3 });
+    workspace.answerCheck.stop();
+    await settled();
+    expect(activeStudyOf(workspace).meshSettings.preset).toBe("medium");
+    expect(reason).toMatch(/L1/);
+    expect(sessionFor(workspace)!.outdatedBy).toBe(reason);
+  });
+
+  test("goes on where another study is deleted, with its mesh checks", async () => {
+    const { id } = activeStudyOf(workspace);
+    workspace.documents.duplicateStudy(id);
+    const other = activeStudyOf(workspace) as StaticStudy;
+    workspace.store.update((current) => {
+      const project = current.document.project!;
+      const record = meshCheckRecord({ study: other, caseId: CASE, project, displayModel: current.document.displayModel! }, ladder);
+      return patchSlice(current, "document", { project: { ...project, convergenceRecords: [record] } });
+    });
+    workspace.documents.activateStudy(id);
+    ladder = [{ rest: 50 }, { rest: 60 }, { rest: 70 }];
+    let compared: () => void = () => undefined;
+    const compare = runMeshConvergence.getMockImplementation()!;
+    runMeshConvergence.mockImplementation(async (...input) => {
+      await new Promise<void>((resolve) => { compared = resolve; });
+      return compare(...input);
+    });
+    void workspace.answerCheck.start();
+    await settled();
+    await lastRun();
+    workspace.documents.deleteStudy(other.id);
+    expect(state().document.project!.studies).toHaveLength(1);
+    compared();
+    await settled();
+    expect(state().check).toMatchObject({ number: 3, step: { id: "refine" } });
+  });
+
+  test("does not keep another project from opening, as an edit of the user does", async () => {
+    const { project, displayModel } = state().document;
+    for (const isEdited of [false, true]) {
+      let read: () => void = () => undefined;
+      const opened = createWorkspace({ services: { ...solver.services, runMeshConvergence, importLocalProject: async () => {
+        await new Promise<void>((resolve) => { read = resolve; });
+        return { project: { ...project!, id: "other", name: "Other" }, displayModel: displayModel!, message: "Opened." } as never;
+      } } });
+      const ready = await sampleWorkspace();
+      opened.store.update(() => ready);
+      ladder = [{ rest: 50 }, { rest: 60 }, { rest: 70 }];
+      void opened.answerCheck.start();
+      await settled();
+      const opening = opened.projects.openFile(new File(["{}"], "other.json"));
+      await settled();
+      await lastRun();
+      expect(opened.store.getState().check?.step.id).toBe("refine");
+      if (isEdited) opened.documents.setGoal({ safetyFactor: 3 });
+      read();
+      await opening;
+      await settled();
+      expect(opened.store.getState().document.project!.name === "Other").toBe(!isEdited);
+      opened.answerCheck.abandon();
+    }
+  });
+
   test("leaves a mesh size alone that was chosen meanwhile", async () => {
     await unsettled();
     workspace.documents.setMeshSizing({ preset: "fine" });

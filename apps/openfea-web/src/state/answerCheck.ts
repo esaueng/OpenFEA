@@ -26,6 +26,7 @@ const AS_STORED = { commits: false };
 export function createAnswerCheck({ store, select, edits }: WorkspaceRuntime, { runs, meshes, documents }: Controllers, askForReason: () => void) {
   // Each check and each closed project takes a new number, and a check that holds an old one leaves everything as it is.
   let generation = 0;
+  let isWriting = false;
   /** The finer mesh of the check that is not solved yet, by the entry that leads back from it. */
   let unsolved: { change: HistoryEntry; studyId: string } | null = null;
 
@@ -66,10 +67,19 @@ export function createAnswerCheck({ store, select, edits }: WorkspaceRuntime, { 
   async function solve(step: CheckStep, studyId: string): Promise<boolean> {
     if (step.id === "solve") return (await run(studyId)) === "current";
     if (step.id === "refine") return refine(step.sizing, studyId);
-    const records = () => store.getState().document.project?.convergenceRecords?.length ?? 0;
-    const before = records();
+    const records = () => store.getState().document.project?.convergenceRecords ?? [];
+    const before = new Set(records().map(({ id }) => id));
     await meshes.runConvergence(step.caseId, undefined, AS_STORED);
-    return records() > before;
+    return records().some(({ id }) => !before.has(id));
+  }
+
+  function write(change: () => void): void {
+    isWriting = true;
+    try {
+      change();
+    } finally {
+      isWriting = false;
+    }
   }
 
   /** "outdated": solved, for a study that was edited meanwhile. */
@@ -87,7 +97,7 @@ export function createAnswerCheck({ store, select, edits }: WorkspaceRuntime, { 
   async function refine(sizing: MeshSizing, studyId: string): Promise<boolean> {
     const lastEdit = () => store.getState().document.undo.at(-1);
     const before = lastEdit();
-    documents.setMeshSizing(sizing);
+    write(() => documents.setMeshSizing(sizing));
     const change = lastEdit();
     if (!change || change === before) return false;
     const own = generation;
@@ -103,13 +113,15 @@ export function createAnswerCheck({ store, select, edits }: WorkspaceRuntime, { 
   function takeBack(): void {
     if (!unsolved) return;
     const { change, studyId } = unsolved;
-    store.update((state) => {
+    write(() => store.update((state) => {
       const { document, run: { failure } } = state;
-      const back = { ...state, check: null, document: withoutMeshSizeEdit(document, change, studyId) };
+      // What outdates the results stays the reason for it, whatever was edited last.
+      const lastChange = state.results[studyId]?.outdatedBy ?? document.lastChange;
+      const back = { ...state, check: null, document: { ...withoutMeshSizeEdit(document, change, studyId), lastChange } };
       if (failure?.studyId !== studyId) return withNews(back, "The check was stopped. The study has the mesh from before again.");
       const message = `${failure.message} The study has the mesh from before again.`;
       return withMessage(patchSlice(back, "notices", { failed: { title: "The finer mesh could not be solved", message }, dismissedKey: null }), `The finer mesh could not be solved. ${message}`);
-    });
+    }));
   }
 
   /** Not over what somebody types or looks at meanwhile: the answer asks it too. */
@@ -120,6 +132,9 @@ export function createAnswerCheck({ store, select, edits }: WorkspaceRuntime, { 
 
   return {
     start,
+
+    /** While the check itself changes the project, which is no edit of the user's. */
+    isWriting: () => isWriting,
 
     /** Ends the solve that is going on, and the check with it. */
     stop(): void {

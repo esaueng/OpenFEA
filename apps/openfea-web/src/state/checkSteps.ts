@@ -32,15 +32,26 @@ function stepsOf(answer: StudyAnswer | null, study: Study): CheckStep[] {
       case "run_on_mesh": return [{ id: "refine", sizing: { preset: action.preset, targetSizeMm: action.targetSizeMm } }];
       case "use_finer_mesh": {
         const { preset, targetSizeMm } = study.meshSettings;
-        const reached = isAnalysisAnswer(answer) || !action.beyondCheck ? undefined : answer.comparedSizeMm;
-        // A mesh no finer than those of the comparison would tell nothing new.
-        const from = targetSizeMm !== undefined && reached !== undefined ? Math.min(targetSizeMm, reached) : targetSizeMm;
-        const sizing = finerMeshSizing({ preset, targetSizeMm: from }, action.beyondCheck);
-        return sizing ? [{ id: "refine", sizing }] : [];
+        if (isAtFinest(study)) return [];
+        const compared = isAnalysisAnswer(answer) ? undefined : answer.comparedSizeMm;
+        if (targetSizeMm === undefined || compared === undefined) {
+          const sizing = finerMeshSizing(study.meshSettings, action.beyondCheck);
+          return sizing ? [{ id: "refine", sizing }] : [];
+        }
+        // A mesh coarser than the finest one compared would tell nothing new.
+        if (action.beyondCheck) return [{ id: "refine", sizing: finerMeshSizing({ preset, targetSizeMm: Math.min(targetSizeMm, compared) })! }];
+        const finer = finerMeshSizing({ preset, targetSizeMm })!;
+        return [{ id: "refine", sizing: { preset, targetSizeMm: Math.min(finer.targetSizeMm!, Number(compared.toPrecision(2))) } }];
       }
       default: return [];
     }
   });
+}
+
+/** Whether the mesher had to make the elements larger than asked, so a smaller size gives the same mesh again. The margin is for rounding. */
+function isAtFinest({ meshSettings: { summary } }: Study): boolean {
+  const { requestedMeshSizeMm: asked, actualMeshSizeMm: made } = summary?.density ?? {};
+  return typeof asked === "number" && typeof made === "number" && made > 1.001 * asked;
 }
 
 /** The other analyses compare two runs. No mesh turns their "No", nor a solve that failed. */

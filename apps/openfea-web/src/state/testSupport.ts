@@ -112,7 +112,7 @@ export function solvedStress(runId: string, stresses: RegionStresses, meshTooCoa
 /** A finished check with what the coarse, the medium and the fine mesh give. The medium one is that of `solvedStress`. */
 export function meshCheckRecord(setup: ConvergenceSetup, stresses: readonly [RegionStresses, RegionStresses, RegionStresses]): MeshConvergenceRecord {
   return {
-    id: "check", studyId: setup.study.id, caseId: setup.caseId, createdAt: "", completedAt: "", classification: "unconverged",
+    id: `check-${setup.study.id}-${setup.caseId}`, studyId: setup.study.id, caseId: setup.caseId, createdAt: "", completedAt: "", classification: "unconverged",
     setupFingerprint: convergenceSetupFingerprint(setup),
     rungs: (["coarse", "medium", "fine"] as const).map((requestedPreset, mesh) => ({
       requestedPreset, status: "complete", elementType: "Tet10", actualElementCount: [300, 900, 2_700][mesh]!, actualNodeCount: [600, 2_000, 6_000][mesh]!, totalDofs: [1_800, 6_000, 18_000][mesh]!, freeDofs: 1_000, actualMeshSizeMm: [12, 8, 5][mesh]!,

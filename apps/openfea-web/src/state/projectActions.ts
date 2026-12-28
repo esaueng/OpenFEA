@@ -31,7 +31,8 @@ export type ProjectActions = ReturnType<typeof createProjectActions>;
 type ProjectServices = Pick<WorkspaceServices, "loadSampleProject" | "createProject" | "importLocalProject" | "uploadModel" | "repairUploadedStepModel" | "getRunVariant" | "prepareBlobSaveToDisk">;
 
 export interface ProjectCollaborators {
-  runs: Pick<RunController, "abandon">;
+  /** `isCheckWriting`: whether it is the check of the answer that changes the project now. */
+  runs: Pick<RunController, "abandon"> & { isCheckWriting: () => boolean };
   meshes: Pick<MeshController, "abandon">;
   persistence: PersistenceController;
   storage: Pick<ProjectStorage, "open">;
@@ -53,7 +54,7 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
   /**
    * Runs one replacement. It is dropped when another starts or the user edits
    * the project before it finishes, so late work never overwrites newer work.
-   * What a run or the mesher writes into the project meanwhile goes with it.
+   * What a run, the mesher or the check of the answer writes into the project meanwhile goes with it.
    */
   async function replace<Loaded>(load: (signal: AbortSignal, isCurrent: () => boolean) => Promise<Loaded>, show: (loaded: Loaded) => void, startingFrom: ImportState["startingFrom"] = null): Promise<ReplacementOutcome> {
     current?.abort();
@@ -61,12 +62,13 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
     const controller = new AbortController();
     current = controller;
     const edits = (state: WorkspaceState) => state.document.undo;
-    const source = edits(store.getState());
+    let source = edits(store.getState());
     /** Without a project there is nothing to overwrite: the open one was deleted meanwhile. */
     const isUnedited = (state: WorkspaceState) => !state.document.project || edits(state) === source;
     const isCurrent = () => current === controller && !controller.signal.aborted && isUnedited(store.getState());
     const dropped = () => (current === controller && store.getState().document.project ? "edited" : "overtaken");
     const stopWatching = watch(store, edits, () => {
+      if (runs.isCheckWriting() && !controller.signal.aborted) source = edits(store.getState());
       if (!isUnedited(store.getState())) controller.abort();
     });
     try {

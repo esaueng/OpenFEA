@@ -26,7 +26,7 @@ test("a file takes the results of the project it was asked for, not of one opene
   let written: Blob | undefined;
   const actions = createProjectActions(runtime, { prepareBlobSaveToDisk: () => picked } as never, {
     results,
-    runs: { abandon: () => undefined },
+    runs: { abandon: () => undefined, isCheckWriting: () => false },
     meshes: { abandon: () => undefined },
     persistence: { openProjectId: () => null, noteFile: () => undefined, leaveProject: async () => undefined, adopt: () => undefined }
   } as never);
@@ -51,7 +51,7 @@ describe("the size of a new part", () => {
       createProject: async () => ({ project: blank, displayModel }),
       uploadModel: async (_id: string, _file: File, current: typeof blank) => ({ project: current, displayModel })
     } as never, {
-      runs: { abandon: () => undefined },
+      runs: { abandon: () => undefined, isCheckWriting: () => false },
       meshes: { abandon: () => undefined },
       persistence: { unsavedWork: async () => null, leaveProject: async () => undefined, enterNewProject: () => undefined }
     } as never);

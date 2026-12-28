@@ -198,6 +198,8 @@ interface SolvedCase extends Reading {
 /** A finer-mesh check of a load case, and why it cannot be relied on as it is. */
 interface MeshCheck {
   record?: MeshConvergenceRecord;
+  /** Elements of the finest mesh solved, also where the meshes could not be compared. */
+  finestElements?: number;
   gap?: Gap;
 }
 
@@ -369,8 +371,12 @@ export function answerFor({ project, study, displayModel, result }: AnswerInput)
   const yieldFactor = elastic?.peak.safetyFactor ?? Number.POSITIVE_INFINITY;
   const isBeyondYield = yieldFactor < 1;
   // Of what is judged, where that is known. The places left out have no settled stress to hold against anything.
-  const nearYield = strength && strength.solved.known !== "peak" ? strength : elastic;
+  // Judged from farther out than usual, the stress between can still be past yield.
+  const judgedYields = strength && strength.solved.known !== "peak" && (!isBeyondYield || (strength.peak.safetyFactor ?? 1) < 1);
+  const nearYield = judgedYields ? strength : elastic;
   const nearYieldFactor = nearYield?.peak.safetyFactor;
+  const hasPlaces = solved.some(({ regions }) => regions.corner || regions.held_edge);
+  const nearYieldPlace = judgedYields ? (leftOut && strength !== hidden ? ` ${judgedPlaceText(open)}` : "") : hasPlaces ? " away from sharp corners and held edges" : "";
   // Closer than the elements there are large, the stress of the place itself is all the mesh can give.
   const unresolved = open.find(({ id, judgedFrom }) => {
     const place = strength?.solved.regions[id];
@@ -470,7 +476,7 @@ export function answerFor({ project, study, displayModel, result }: AnswerInput)
         label: "Stress against yield",
         value: formatPercent(1 / nearYieldFactor),
         status: nearYieldFactor < 1 ? "check" : "pass",
-        detail: `Closest to yield is ${stressText(nearYield)}${leftOut && nearYield !== hidden ? ` ${judgedPlaceText(open)}` : ""}${forCase(nearYield.solved.name)}. The material there yields at ${stressText(nearYield, nearYieldFactor)}.${isBeyondYield ? ` ${YIELDS}` : ""}`
+        detail: `Closest to yield is ${stressText(nearYield)}${nearYieldPlace}${forCase(nearYield.solved.name)}. The material there yields at ${stressText(nearYield, nearYieldFactor)}.${isBeyondYield ? ` ${YIELDS}` : ""}`
       }
     } : {}),
     ...rest
@@ -655,8 +661,9 @@ export function meshCheckOf(setup: ConvergenceSetup & { project: AnswerInput["pr
   if (found.record.importedFromFile) return { record: found.record, gap: { rank: MESH_RANK, text: CHECK_FROM_FILE_NOTE, action } };
   const record = comparedMeshes(found.record, summary);
   const advice = inconclusiveAdvice(record);
-  if (advice) return { gap: { rank: MESH_RANK, text: advice.message, action: advice.remedy === "finer_mesh" ? { id: "use_finer_mesh", beyondCheck: true } : action } };
-  return { record };
+  const finestElements = record.rungs.at(-1)?.actualElementCount;
+  if (advice) return { finestElements, gap: { rank: MESH_RANK, text: advice.message, action: advice.remedy === "finer_mesh" ? { id: "use_finer_mesh", beyondCheck: true } : action } };
+  return { record, finestElements };
 }
 
 /** The places whose stress is left out: a sharp corner until it settles, and the edge of a held face where it is what stands against the goal. */
@@ -801,8 +808,8 @@ function meshGapsOf(solved: SolvedCase, judgedRegions: readonly StressRegion[], 
 }
 
 /** The typed element size that would give as many elements as the finest mesh of the comparison has: elements grow with the third power of a smaller size. */
-function comparedSizeOf({ check: { record }, summary }: SolvedCase, { meshSettings: { targetSizeMm } }: Study): number {
-  const [own, finest] = [summary.solveRecord?.mesh?.elements, record?.rungs.at(-1)?.actualElementCount];
+function comparedSizeOf({ check: { finestElements: finest }, summary }: SolvedCase, { meshSettings: { targetSizeMm } }: Study): number {
+  const own = summary.solveRecord?.mesh?.elements;
   return targetSizeMm !== undefined && own && finest ? targetSizeMm * Math.cbrt(own / finest) : Number.POSITIVE_INFINITY;
 }
 

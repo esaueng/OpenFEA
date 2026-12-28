@@ -944,8 +944,9 @@ search does the same for every answer, such as one of a study without a goal:
 1. The study itself, if it has not run or its results are outdated.
 2. In a static stress study, each load case on the coarse, medium and fine
    presets: the [mesh check](#mesh).
-3. The study on a finer mesh, while the last two meshes do not agree. It ends at
-   the ultra preset, or after making a typed element size smaller twice.
+3. The study on a finer mesh, while the last two meshes do not agree or the
+   study's own result is off from them. It ends at the ultra preset, after making
+   a typed element size smaller twice, or at the finest mesh the browser can solve.
 
 The strip shows which step it is on, and **Stop** ends it. Nothing can be undone
 and no other run started until then.

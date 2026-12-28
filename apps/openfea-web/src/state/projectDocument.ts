@@ -115,8 +115,8 @@ export function redoDocument(document: DocumentState): DocumentState {
  * Later edits stay, and so does a size chosen after it. The mesh from before returns where it still fits.
  */
 export function withoutMeshSizeEdit(document: DocumentState, entry: HistoryEntry, studyId: string): DocumentState {
-  // A new name for the project makes other entries of the same studies.
-  const index = document.undo.findIndex(({ project }) => project.studies === entry.project.studies);
+  // A new name for the project makes other entries of the same studies. Edits before this one, such as of the units, can share them too.
+  const index = document.undo.findLastIndex(({ project }) => project.studies === entry.project.studies);
   const before = studyById(entry.project, studyId);
   const after = studyById(document.undo[index + 1]?.project ?? document.project, studyId);
   if (index < 0 || !before || !after || !document.project) return document;

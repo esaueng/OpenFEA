@@ -737,6 +737,12 @@ describe("the distance from which the stress is judged", () => {
     return { ...record, rungs: record.rungs.map((rung, mesh) => ({ ...rung, regions: meshes[mesh]!, rawElementPeakVonMises: meshes[mesh]!.corner!.stress })) };
   };
 
+  test("does not pass the stress against yield where what lies nearer than the chosen distance is past it", () => {
+    const study = { ...accept("corner", studyWith({ goal: { safetyFactor: 1.2 } })), judgedFromMm: { corner: 8 } };
+    const { yields } = down(withCurves(corner([[0, 500], [4, 300], [8, 200]], 300)), [], study);
+    expect(yields).toMatchObject({ value: "109%", status: "check" });
+  });
+
   test("nobody chose one: the answer is the one without the curve", () => {
     const { curve: _curve, ...without } = curved(STEEP);
     expect(onCorner(baseStudy)).toEqual(down(withCurves({ corner: without, rest: at(60) })));
@@ -916,6 +922,11 @@ describe("what a check with finer meshes solves", () => {
     const typed = studyWith({ meshSettings: { ...baseStudy.meshSettings, targetSizeMm: 10 } });
     expect(down({ stress: { rest: 60 }, record: { mesh: { elementType: "Tet10", nodes: 2_500, elements: 1_242, totalDofs: 7_500, freeDofs: 7_000 } } }, records, typed).comparedSizeMm).toBeCloseTo(7.555, 3);
     expect(down({ stress: { rest: 60 } }, records).comparedSizeMm).toBeUndefined();
+    // Also where the meshes are too alike to be compared.
+    const alike = { ...records[0]!, rungs: records[0]!.rungs.map((rung, mesh) => ({ ...rung, actualElementCount: [1_200, 1_242, 2_880][mesh]! })) };
+    const answer = down({ stress: { rest: 60 }, record: { mesh: { elementType: "Tet10", nodes: 2_500, elements: 1_242, totalDofs: 7_500, freeDofs: 7_000 } } }, [alike], typed);
+    expect(answer.meshSteps).toEqual([{ id: "use_finer_mesh", beyondCheck: true }]);
+    expect(answer.comparedSizeMm).toBeCloseTo(7.555, 3);
   });
 
   test("is nothing once the meshes agree, only a comparison for a shortfall, and absent where a figure means nothing", () => {
@@ -937,6 +948,11 @@ describe("how far the stress is from yield", () => {
     expect(edge).toMatchObject({ kind: "yes", sentence: "Safety factor 1.533, asked 1.5.", settledPlaces: ["held_edge"], yields: { value: "65%", status: "pass" } });
     const corner = down({ stress: { corner: 400, rest: 60 } }, [check("down", [[390, 398, 400], [57, 59, 60]], ["corner", "rest"])], studyWith({ goal: { safetyFactor: 0.5 } }));
     expect(corner.yields).toMatchObject({ value: "145%", status: "check", detail: "Closest to yield is 400 MPa. The material there yields at 276 MPa." });
+  });
+
+  test("says that it leaves places out where no stress is asked for", () => {
+    const moves = down({ stress: { corner: 400, held_edge: 500, rest: 60 } }, [], studyWith({ goal: { maxDisplacementMm: 1 } }));
+    expect(moves.yields).toMatchObject({ value: "22%", detail: "Closest to yield is 60 MPa away from sharp corners and held edges. The material there yields at 276 MPa." });
   });
 
   test("names the load case, and speaks of the place with the least room rather than of the highest stress", () => {
