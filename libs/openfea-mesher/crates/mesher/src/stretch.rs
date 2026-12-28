@@ -55,9 +55,9 @@ pub struct Stretching {
     /// flat wall of its section, between the corners: the most for any piece. Only
     /// walls at least 20 times as wide as thick count, and it is zero without one.
     /// Pushed along the piece, such walls buckle in waves about as long as they are
-    /// wide, which long elements can not follow. The load at which they do was 5 to
-    /// 24% too high at 0.2 to 0.25 and 51 to 60% at 0.4 to 0.6
-    /// (`docs/architecture/mesher.md`).
+    /// wide, which long elements can not follow. The load at which they do was 11 to
+    /// 30% too high at 0.2 to 0.25, 16 to 72% at 0.4 to 0.6, and 52% at 0.23 with
+    /// walls of different thickness (`docs/architecture/mesher.md`).
     pub panel: f64,
     /// The straight pieces, without their ends, where nothing is stretched.
     pub runs: Vec<Run>,

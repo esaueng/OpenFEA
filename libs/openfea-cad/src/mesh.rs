@@ -56,8 +56,8 @@ pub struct Stretching {
     pub walls: f64,
     /// Their length over the width of the widest flat wall of a piece that is at least 20 times as
     /// wide as thick, zero without one: the most for any piece. The load at which thin walls buckle
-    /// was 5 to 24% too high at 0.2 and 51 to 60% at 0.4 to 0.6, so it has to be shown with a
-    /// buckling analysis.
+    /// was 11 to 30% too high at 0.2 to 0.25 and 16 to 72% at 0.4 to 0.6, and 52% at 0.23 in a
+    /// section with walls of different thickness, so it has to be shown with a buckling analysis.
     pub panel: f64,
     pub runs: Vec<Run>,
     /// Nodes that the requested size needs without this, if that is known.
