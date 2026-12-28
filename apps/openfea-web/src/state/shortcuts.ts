@@ -72,8 +72,17 @@ const OUTLINE_STORAGE_KEY = "opencae.outline.docked";
 
 export const readSingleKeyShortcuts = () => readSwitch(SINGLE_KEY_STORAGE_KEY);
 export const rememberSingleKeyShortcuts = (enabled: boolean) => rememberSwitch(SINGLE_KEY_STORAGE_KEY, enabled);
-export const readOutlineDocked = () => readSwitch(OUTLINE_STORAGE_KEY);
 export const rememberOutlineDocked = (docked: boolean) => rememberSwitch(OUTLINE_STORAGE_KEY, docked);
+
+/** Null until the outline was opened or closed on this device. */
+export function readOutlineDocked(): boolean | null {
+  try {
+    const stored = window.localStorage.getItem(OUTLINE_STORAGE_KEY);
+    return stored === null ? null : stored !== "off";
+  } catch {
+    return null;
+  }
+}
 
 /** A choice kept on this device. On until it is switched off. */
 function readSwitch(key: string): boolean {

@@ -237,12 +237,12 @@ function CaseHead({ column, isShown, isWorst, onShow, onMenu }: { column: LoadCo
 }
 
 function LoadName({ load, study }: { load: Load; study: Study }) {
-  const { selection } = useWorkspace();
+  const { selection, showForm } = useWorkspace();
   const isOpen = useWorkspaceState((state) => state.navigation.openEntry?.id === load.id);
   const text = <><span className="load-mark">{entryName(study, { kind: "load", id: load.id })}</span><span className="cases-type"> {load.type === "unsupported" ? "Not solved here" : entryTitle(load.type)}</span></>;
   return load.type === "unsupported"
     ? <span data-cell={`load:${load.id}`}>{text}</span>
-    : <button type="button" data-cell={`load:${load.id}`} aria-pressed={isOpen} title="Open its form" onClick={() => selection.openEntry("load", load.id)}>{text}</button>;
+    : <button type="button" data-cell={`load:${load.id}`} aria-pressed={isOpen} title="Open its form" onClick={() => { selection.openEntry("load", load.id); showForm(); }}>{text}</button>;
 }
 
 interface EditedCell {

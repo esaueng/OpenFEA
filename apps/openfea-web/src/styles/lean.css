@@ -1,0 +1,674 @@
+/* A wide window: the part fills it, and a few cards lie over its corners. The phone frame is in phone-frame.css. */
+
+.app-shell.lean {
+  --edge: 14px;
+  --bar-h: 42px;
+  /* Where the cards begin under the bar. */
+  --under-bar: calc(var(--edge) + var(--bar-h) + var(--sp-2));
+
+  position: relative;
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.lean .workspace {
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+
+.lean .workspace:has(> .sheet) {
+  grid-template-rows: var(--rows-of-part-and-sheet);
+}
+
+/* What lies over the view stays under the cards. */
+.lean .workspace > .viewer-pane {
+  grid-area: 1 / 1;
+  isolation: isolate;
+}
+
+.lean .workspace > .sheet {
+  grid-area: 2 / 1;
+}
+
+/* ---- The bar ---- */
+
+.work-bar {
+  position: absolute;
+  z-index: calc(var(--z-face-card) + 1);
+  top: var(--edge);
+  left: var(--edge);
+  max-width: calc(100% - 2 * var(--edge));
+  height: var(--bar-h);
+  gap: 2px;
+  padding: 0 var(--sp-1);
+  border: 0;
+  border-radius: var(--radius-overlay);
+  box-shadow: var(--shadow-panel);
+}
+
+.work-bar > button {
+  flex: none;
+  min-height: 34px;
+}
+
+.work-bar > .icon-button {
+  width: 34px;
+  min-width: 34px;
+  color: var(--color-text-muted);
+}
+
+.work-bar > .icon-button:disabled {
+  color: var(--color-text-subtle);
+  opacity: 0.5;
+}
+
+.work-bar > .icon-button svg {
+  width: 16px;
+  height: 16px;
+}
+
+.work-bar > :is(.outline-button, .shown-button) {
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-15);
+  padding: 0 var(--sp-25);
+  color: var(--color-text);
+  border-radius: var(--radius-md);
+  font-size: var(--fs-base);
+}
+
+.work-bar > .outline-button {
+  flex: 0 1 auto;
+  font-weight: var(--fw-medium);
+}
+
+.work-bar > :is(.outline-button, .shown-button) > svg {
+  color: var(--color-text-muted);
+}
+
+.work-bar > .shown-button {
+  color: var(--color-text-muted);
+}
+
+.work-bar > button:hover:not(:disabled),
+.work-bar > button[aria-expanded="true"] {
+  color: var(--color-text);
+  background: var(--color-surface-2);
+}
+
+.work-bar .result-bar-case {
+  max-width: 150px;
+  display: flex;
+  white-space: pre;
+}
+
+.work-bar .missed {
+  color: var(--color-past);
+}
+
+.work-bar small:not(.storage-needed) {
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+}
+
+.work-bar-line {
+  flex: none;
+  width: 1px;
+  height: 20px;
+  margin: 0 var(--sp-1);
+  background: var(--color-border);
+}
+
+.work-bar > :is(.project-menu-popover, .bent-scale) {
+  top: calc(100% + var(--sp-2));
+  right: auto;
+  left: 0;
+}
+
+.work-bar > .project-menu-popover {
+  max-height: calc(100dvh - var(--under-bar) - var(--edge));
+}
+
+.lean .popup-menu {
+  max-height: calc(100vh - 2 * var(--sp-2));
+}
+
+/* ---- The cards at the left ---- */
+
+/* Over the view by its order and not by a layer of its own, which would keep the dialogs of a form in it. */
+.cards {
+  position: relative;
+  order: 1;
+  grid-area: 1 / 1;
+  justify-self: start;
+  min-width: 0;
+  min-height: 0;
+  max-width: calc(100% - 2 * var(--edge));
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  margin: var(--under-bar) var(--edge) var(--edge);
+  /* Between the cards a press goes to the part. */
+  pointer-events: none;
+}
+
+.cards > .settings-card,
+.cards-foot > * {
+  pointer-events: auto;
+}
+
+.cards-foot {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  margin-top: auto;
+}
+
+.workspace:has(.play-row) > .cards {
+  margin-bottom: calc(var(--edge) + 48px);
+}
+
+.settings-card {
+  min-height: 0;
+  width: 264px;
+  display: flex;
+  flex-direction: column;
+  padding: var(--sp-15);
+  overflow-y: auto;
+  color: var(--color-text);
+  background: var(--color-surface);
+  border-radius: var(--radius-overlay);
+  box-shadow: var(--shadow-panel);
+  font-size: var(--fs-base);
+}
+
+.settings-card.form {
+  width: clamp(320px, 24vw, 380px);
+  padding: 0;
+  overflow: hidden;
+}
+
+.settings-card.form > .side-panel {
+  min-height: 0;
+  flex: 0 1 auto;
+  background: none;
+  border: 0;
+}
+
+.settings-form-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--sp-15) var(--sp-15) 0 var(--sp-3);
+}
+
+.settings-form-head .text-button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  min-height: var(--control-h-md);
+  padding: 0;
+  font-size: var(--fs-sm);
+}
+
+.settings-form-head .icon-button {
+  width: var(--control-h-md);
+  height: var(--control-h-md);
+}
+
+.settings-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.settings-row {
+  width: 100%;
+  min-height: var(--control-h-lg);
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: 0 var(--sp-25);
+  color: var(--color-text);
+  border-radius: var(--radius-sm);
+  text-align: left;
+}
+
+.settings-row:hover,
+.settings-row[aria-current] {
+  background: var(--color-surface-2);
+}
+
+/* The studies, then the setup of the open one. */
+.settings-rows > li:has(> [data-row^="study:"]) + li:not(:has(> [data-row^="study:"])) {
+  margin-top: var(--sp-1);
+  padding-top: var(--sp-1);
+  border-top: var(--border-thin);
+}
+
+.settings-row strong {
+  flex: none;
+  max-width: 60%;
+  overflow: hidden;
+  font-weight: var(--fw-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settings-row > span {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  color: var(--color-text-muted);
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settings-row:is(.todo, .problem) > span {
+  color: var(--color-warning);
+}
+
+.settings-row > svg {
+  color: var(--color-warning);
+}
+
+.settings-row.missed > svg {
+  color: var(--color-past);
+}
+
+.settings-row.probable > svg {
+  color: var(--color-success);
+}
+
+.settings-foot {
+  flex: none;
+  display: flex;
+  gap: 2px;
+  margin-top: var(--sp-1);
+  padding-top: var(--sp-1);
+  border-top: var(--border-thin);
+}
+
+.settings-foot button {
+  flex: 1 1 auto;
+  min-height: var(--control-h-md);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px var(--sp-1);
+  padding: 0 var(--sp-15);
+  color: var(--color-text-muted);
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-sm);
+}
+
+.settings-foot button:hover,
+.settings-foot button:is([aria-pressed="true"], [aria-expanded="true"]) {
+  color: var(--color-text);
+  background: var(--color-surface-2);
+}
+
+.settings-card > .outline {
+  height: auto;
+  min-height: 0;
+  flex: 0 1 auto;
+}
+
+.settings-card .outline-tree {
+  padding: 0;
+}
+
+.settings-card .outline-header {
+  padding: 0 0 0 var(--sp-2);
+}
+
+/* ---- The answer ---- */
+
+.answer-strip.answer-card {
+  max-width: min(520px, 100%);
+  min-height: 44px;
+  gap: var(--sp-3);
+  padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3);
+  border: 0;
+  border-radius: var(--radius-overlay);
+  box-shadow: var(--shadow-panel);
+}
+
+.answer-card.open {
+  width: 340px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--sp-2);
+  padding: var(--sp-25) var(--sp-3) var(--sp-3);
+}
+
+.answer-card:not(.open) > .answer-text {
+  position: absolute;
+}
+
+.answer-toggle {
+  min-width: 0;
+  flex: 1 1 auto;
+  min-height: var(--control-h-lg);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  color: var(--color-text-muted);
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-base);
+  line-height: var(--lh-tight);
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+
+.answer-toggle:hover {
+  color: var(--color-text);
+}
+
+/* All of it is a press away. */
+.answer-card:not(.open) > .answer-toggle > span {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.answer-toggle strong {
+  font-size: var(--fs-md);
+  font-weight: var(--fw-medium);
+}
+
+.answer-strip:not([data-sign]) .answer-toggle strong,
+.answer-strip[data-sign="holding"] .answer-toggle strong {
+  color: var(--color-text);
+}
+
+.answer-toggle strong svg {
+  display: inline;
+  margin-right: var(--sp-15);
+  vertical-align: -2px;
+}
+
+.answer-toggle > svg {
+  flex: none;
+}
+
+.answer-toggle[aria-expanded="true"] > svg {
+  transform: rotate(180deg);
+}
+
+.answer-card .answer-sentence {
+  font-size: var(--fs-base);
+  font-weight: var(--fw-regular);
+  line-height: var(--lh-snug);
+}
+
+.answer-card:is([data-sign="question"], [data-sign="problem"]) .answer-sentence {
+  font-size: var(--fs-md);
+  font-weight: var(--fw-medium);
+}
+
+.answer-strip.answer-card .answer-reason {
+  display: block;
+  margin-top: var(--sp-1);
+  overflow: visible;
+}
+
+.answer-figures {
+  margin: var(--sp-1) 0 0;
+}
+
+.answer-figures > div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  padding: var(--sp-1) 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.answer-figures dt {
+  color: var(--color-text-muted);
+}
+
+.answer-figures dd {
+  margin: 0;
+  text-align: right;
+}
+
+.answer-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--sp-3);
+}
+
+.answer-links .text-button {
+  min-height: var(--control-h-md);
+  padding: 0;
+  font-size: var(--fs-sm);
+}
+
+.answer-card.open .answer-actions {
+  flex-wrap: wrap-reverse;
+}
+
+.answer-card.open .answer-actions button {
+  flex: 1 1 auto;
+  white-space: normal;
+}
+
+.answer-card .answer-progress {
+  right: var(--radius-overlay);
+  bottom: 0;
+  left: var(--radius-overlay);
+}
+
+.lean .workspace-notice {
+  position: static;
+  max-width: 440px;
+}
+
+/* A table leaves little room, and the settings that were asked for need it. */
+.workspace:has(> .sheet) > .cards:has(> .settings-card) .workspace-notice {
+  display: none;
+}
+
+.cards .phone-news {
+  max-width: 440px;
+  background: var(--color-surface);
+  border: 0;
+  border-radius: var(--radius-overlay);
+  box-shadow: var(--shadow-panel);
+}
+
+/* ---- Over the other corners ---- */
+
+.lean .section-controls {
+  position: absolute;
+  z-index: var(--z-viewer-overlay);
+  top: var(--under-bar);
+  right: var(--edge);
+  width: 420px;
+  max-width: calc(100% - 2 * var(--edge));
+  margin: 0;
+  box-shadow: var(--shadow-panel);
+}
+
+.lean .play-row {
+  margin: 0 var(--edge) var(--sp-2);
+}
+
+.viewer-shell.lean-view > .viewer-orbit-hint {
+  right: 130px;
+  bottom: var(--edge);
+  left: auto;
+  transform: none;
+}
+
+.viewer-shell.lean-view > .face-strip {
+  right: 120px;
+  bottom: calc(var(--edge) + 60px);
+  left: auto;
+  max-width: calc(100% - 520px);
+}
+
+.viewer-shell.lean-view.compact.results-view {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.viewer-shell.lean-view.compact > :is(.viewer-canvas, .face-strip) {
+  grid-row: 1;
+}
+
+.view-label {
+  transition: opacity var(--dur-fast);
+}
+
+.view-label.waiting {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* ---- The scale: its highest value, and all of it when it is pointed at ---- */
+
+.lean-view > .analysis-legend {
+  top: auto;
+  right: calc(var(--edge) - var(--sp-2));
+  bottom: calc(var(--edge) - var(--sp-2));
+  left: auto;
+  align-items: flex-end;
+  max-width: 190px;
+  max-height: calc(100% - 2 * var(--edge));
+  padding: var(--sp-2);
+  border-radius: var(--radius-overlay);
+  pointer-events: auto;
+  text-align: right;
+}
+
+.lean-view > .analysis-legend > .legend-scale {
+  flex: 0 1 120px;
+  flex-direction: row-reverse;
+  margin: var(--sp-2) 0;
+}
+
+.lean-view .analysis-legend .legend-colors {
+  width: 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+}
+
+.lean-view .analysis-legend .legend-tick-mark {
+  right: 100%;
+  left: auto;
+}
+
+.lean-view .analysis-legend .legend-values {
+  text-align: right;
+}
+
+.lean-view .analysis-legend .legend-values > span {
+  right: var(--sp-2);
+  left: auto;
+}
+
+.lean-view .analysis-legend :is(.legend-end, .legend-end-field) {
+  right: var(--sp-1);
+  left: auto;
+}
+
+.lean-view .analysis-legend .legend-end {
+  font-weight: var(--fw-medium);
+  text-decoration: none;
+}
+
+.lean-view > .analysis-legend:is(:hover, :focus-within) {
+  background: var(--color-surface);
+  box-shadow: var(--shadow-panel);
+  text-shadow: none;
+}
+
+.lean-view > .analysis-legend:is(:hover, :focus-within) > .legend-scale {
+  flex-basis: 200px;
+}
+
+.lean-view > .analysis-legend:is(:hover, :focus-within) .legend-end {
+  text-decoration: underline dotted;
+}
+
+/* What the color outside the scale means stays, as nothing else says it. */
+.lean-view > .analysis-legend:not(:hover, :focus-within) > :not(.legend-scale, .legend-range-key),
+.lean-view > .analysis-legend:not(:hover, :focus-within, [data-mode="lowest-counts"]) .legend-values > :not(.highest),
+.lean-view > .analysis-legend[data-mode="lowest-counts"]:not(:hover, :focus-within) .legend-values > :not(.lowest) {
+  display: none;
+}
+
+.lean-view > .analysis-legend:not(:hover, :focus-within) .legend-end::before {
+  content: attr(data-unit);
+  order: 1;
+  margin-left: 0.3em;
+}
+
+/* ---- The tables under the part ---- */
+
+.lean .sheet {
+  flex-direction: column;
+}
+
+.lean .sheet > .sheet-tabs {
+  flex: none;
+  align-self: stretch;
+  min-height: 40px;
+  align-items: center;
+  padding: var(--sp-25) calc(var(--sp-2) + 40px) 0 var(--sp-2);
+  overflow-x: auto;
+}
+
+.lean .sheet > .sheet-edge {
+  top: -14px;
+  height: 24px;
+  outline-offset: -2px;
+}
+
+.lean .sheet > .sheet-edge::before {
+  top: 13px;
+}
+
+.lean .sheet > .sheet-body {
+  --close-room: 0px;
+}
+
+/* ---- Two results side by side: their words have the place of the bar ---- */
+
+.lean .workspace.comparing {
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+}
+
+.lean .workspace.comparing:has(> .sheet) {
+  grid-template-rows: auto var(--rows-of-part-and-sheet);
+}
+
+.lean .workspace.comparing > .answer-strip {
+  grid-area: 1 / 1;
+}
+
+.lean .workspace.comparing > :is(.viewer-pane, .cards) {
+  grid-area: 2 / 1;
+}
+
+.lean .workspace.comparing > .cards {
+  margin-top: 0;
+}
+
+.lean .workspace.comparing > .sheet {
+  grid-area: 3 / 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .view-label {
+    transition: none;
+  }
+}

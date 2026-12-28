@@ -21,6 +21,20 @@ describe("the words of a live answer", () => {
     expect(JSON.stringify(said)).not.toMatch(/\bYes\b/);
   });
 
+  test("are few in the card over the part, with each figure by its name", () => {
+    const short = (change: Partial<LiveFigures>, holdsTo = 3694.9) => {
+      const { word, brief, figures: named } = strip({ answer: liveAnswerFor(figures(change), at(holdsTo, change.leftOut), 1000, load, "SI") })!;
+      return { said: [word, brief].filter(Boolean).join(" "), named: named!.map(({ name, value }) => `${name}: ${value}`) };
+    };
+    expect(short({})).toEqual({
+      said: "Holds so far to 3,690 N, the sharp corner left out",
+      named: ["Holds to: 3,690 N", "Safety factor: 2.462, 2 asked", "Moves: 0.215 mm", "Left out: The sharp corner"]
+    });
+    expect(short({ state: "misses", safetyFactor: { value: 1.2, caseName: "Lift" }, leftOut: [] }, 600).said).toBe("Misses your goal holds to 600 N");
+    expect(short({ state: "misses", safetyFactor: { value: 1.2 }, leftOut: [] }, 5000).said).toBe("Misses your goal safety factor 1.2");
+    expect(short({ state: "open", leftOut: [] }, 5000).said).toMatch(/^[A-Z]/);
+  });
+
   test("name what is missed, and no verdict where there is none", () => {
     expect(strip({ answer: { figures: figures({ state: "misses", safetyFactor: { value: 1.2, caseName: "Lift" }, missed: { safetyFactor: true, movement: false } }) } })).toMatchObject({ sign: "missed", word: "Misses your goal", progress: { text: expect.stringContaining("Lift") } });
     const open = strip({ answer: { figures: figures({ state: "open" }) } })!;

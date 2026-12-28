@@ -1,5 +1,6 @@
 import type { Load, Study } from "@openfea/schema";
 import { fromDisplayUnit, toDisplayUnit, type UnitKind } from "@openfea/units";
+import { capitalize } from "../textCase";
 import { formatLength, type UnitSystem } from "../unitDisplay";
 import type { LiveRefusal, OpenRegionId } from "../workers/liveProtocol";
 import { factorText, forCase, goalResult, judgedPlaceText, leftOutText, YIELDS } from "./answer";
@@ -80,8 +81,18 @@ function figuresStrip(study: Study, { figures, holdsTo }: LiveAnswer, unitSystem
     `Moves ${moves.found}${forCase(movementMm.caseName)}${limitMm === undefined ? "" : `, allowed ${lengthText(limitMm)}`}.`
   ].join(" ");
   const reason = holdsTo ? holdsToSentence(holdsTo) : isBeyondYield ? YIELDS : undefined;
+  const noted = leftOut.length ? leftOutText(leftOut.map((id) => ({ id }))) : undefined;
+  const asks = (found: string, limit: string | undefined, word: string) => (limit === undefined ? found : `${found}, ${limit} ${word}`);
+  const briefly = holdsTo ? `${state === "misses" ? "holds " : ""}to ${holdsTo.text}` : factor ? `safety factor ${factor.found}` : `moves ${moves.found}`;
   return {
     ...(state === "open" ? {} : WORDS[state]),
+    brief: `${state === "open" ? capitalize(briefly) : briefly}${noted ? `, ${noted} left out` : ""}`,
+    figures: [
+      ...(holdsTo ? [{ name: "Holds to", value: holdsTo.text }] : []),
+      ...(factor ? [{ name: "Safety factor", value: asks(`${factor.found}${forCase(safetyFactor.caseName)}`, asked?.toString(), "asked") }] : []),
+      { name: "Moves", value: asks(`${moves.found}${forCase(movementMm.caseName)}`, limitMm === undefined ? undefined : lengthText(limitMm), "allowed") },
+      ...(noted ? [{ name: "Left out", value: capitalize(noted) }] : [])
+    ],
     sentence: `This follows the load.${showsLastRun ? " The part still shows the last run." : ""} Run it for the answer.`,
     progress: { text },
     ...(reason ? { reason } : {})

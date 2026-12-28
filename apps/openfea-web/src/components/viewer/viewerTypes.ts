@@ -68,6 +68,10 @@ export interface CadViewerProps extends Partial<LegendScaleActions> {
   deformationScaleMode?: DeformationScaleMode;
   /** Draw the element edges over the contours. Off by default. */
   showElementEdges?: boolean;
+  /** In a wide window: all labels, and not only the one that is pointed at. */
+  showLabels?: boolean;
+  /** In a wide window: the names of the faces that are not in sight. */
+  showHiddenFaces?: boolean;
   /** Nodal values on the solid mesh for the frame on screen; colours the section's cut face. */
   resultVolumeField?: ResultVolumeField;
   resultFields: ResultField[];

@@ -59,16 +59,53 @@ async function openSample() {
 /** Chooses a part on the start page, which makes a project of it. */
 const newProject = () => fireEvent.change(screen.getByLabelText("Part file"), { target: { files: [new File(["solid a\nendsolid a"], "New part.stl")] } });
 
-const outline = () => within(screen.getByRole("tree", { name: "Project outline" }));
+const settingsButton = () => screen.getByRole("button", { name: /^Project: / });
+/** Goes where all settings are listed, from the form that takes their place in a wide window. */
+function outline() {
+  if (!screen.queryByRole("tree", { name: "Project outline" }) && !document.querySelector(".phone-bar")) {
+    if (settingsButton().getAttribute("aria-expanded") === "false") fireEvent.click(settingsButton());
+    for (const name of [/^Back to all /, "Settings"]) {
+      const back = screen.queryByRole("button", { name });
+      if (back) fireEvent.click(back);
+    }
+    const all = screen.getByRole("button", { name: "All settings" });
+    if (all.getAttribute("aria-pressed") === "false") fireEvent.click(all);
+  }
+  return within(screen.getByRole("tree", { name: "Project outline" }));
+}
+function openProjectMenu() {
+  outline();
+  fireEvent.click(projectButton());
+}
+const projectButton = () => screen.getByRole("button", { name: /^Project(?!:)/ });
+function backToStart() {
+  const inPhoneBar = screen.queryByRole("button", { name: "Back to start page" });
+  if (inPhoneBar) return void fireEvent.click(inPhoneBar);
+  openProjectMenu();
+  fireEvent.click(screen.getByRole("button", { name: /^New project/ }));
+}
+function openTable(name: RegExp) {
+  outline();
+  fireEvent.click(screen.getByRole("button", { name: "Tables" }));
+  fireEvent.click(screen.getByRole("menuitemcheckbox", { name }));
+}
+/** How many loads the part shows. Unlike the outline, it can be asked while a form is open. */
+const loadsOnPart = () => viewerProps().loadMarkers.length;
 const item = (name: string) => outline().getByRole("treeitem", { name: new RegExp(`^${name}\\b`) });
 const goTo = (section: string) => fireEvent.click(item(section));
-const openItem = () => outline().getByRole("treeitem", { selected: true }).querySelector(".outline-row-label")!.textContent;
+/** What is open, without leaving its form. */
+function openItem() {
+  if (!document.querySelector(".settings-card .side-panel")) return outline().getByRole("treeitem", { selected: true }).querySelector(".outline-row-label")!.textContent;
+  const entry = screen.queryByRole("group", { name: /^(L|FS) ?\d/ })?.getAttribute("aria-label");
+  return entry ? /^\D+\d+/.exec(entry)![0] : document.querySelector(".side-panel h2")!.textContent;
+}
 /** Chooses from the menu of an outline row. */
 function choose(name: string, action: string) {
   fireEvent.contextMenu(item(name));
   fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: new RegExp(`^${action}`) }));
 }
 function addStudy(name: RegExp, { copy = true } = {}) {
+  outline();
   fireEvent.click(screen.getByRole("button", { name: "New study" }));
   const dialog = within(screen.getByRole("dialog", { name: "New study" }));
   fireEvent.click(dialog.getByRole("radio", { name }));
@@ -80,7 +117,7 @@ function addStudy(name: RegExp, { copy = true } = {}) {
 const strip = () => within(screen.getByRole("region", { name: "Answer" }));
 const runButton = () => strip().getByRole<HTMLButtonElement>("button", { name: /^Run (simulation|again)$/ });
 const face = (id: string): DisplayFace => sample.displayModel.faces.find((item) => item.id === id)!;
-const statusBar = () => document.querySelector("footer")!.textContent;
+const statusBar = () => document.querySelector(".sheet-status")!.textContent;
 const isOutdated = () => item("Results").classList.contains("outdated");
 
 async function generateMesh() {
@@ -157,13 +194,12 @@ describe("opening the workspace", () => {
 
   test("another sample opens on its geometry with the outline beside the viewer", async () => {
     await openSample();
-    click("Back to start page");
+    backToStart();
     fireEvent.click(await screen.findByRole("button", { name: "Cantilever, Static stress" }));
     await waitFor(() => expect(screen.queryByLabelText("Part file")).toBeNull());
     await screen.findByRole("region", { name: "3D view" });
     expect(openItem()).toBe("Part");
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("OpenFEA: Cantilever Demo");
-    expect(within(screen.getByRole("banner")).getByRole("button", { name: "Back to start page" }).textContent).toContain("Beta");
   });
 
   test("an action from the start screen is not lost when effects run twice", async () => {
@@ -230,7 +266,7 @@ describe("opening the workspace", () => {
     await openSample();
     await generateMesh();
     await startRun();
-    fireEvent.click(screen.getByRole("button", { name: "Back to start page" }));
+    backToStart();
     expect(screen.getByText("Its simulation is running.")).toBeTruthy();
     const row = async () => (await screen.findByRole("button", { name: "Bracket Demo" })).closest("tr")!.textContent;
     expect(await row()).toContain("Not run yet");
@@ -248,7 +284,7 @@ describe("a project this browser cannot store", () => {
     await openSample();
     vi.spyOn(indexedDB, "open").mockImplementation(() => { throw new Error("Browser storage is full."); });
     removeLoad();
-    fireEvent.click(screen.getByRole("button", { name: "Back to start page" }));
+    backToStart();
     newProject();
     const question = await screen.findByRole("dialog", { name: "Save this project first?" });
     expect(question.textContent).toContain("Starting a new project closes “Bracket Demo”.");
@@ -267,7 +303,7 @@ describe("a project this browser cannot store", () => {
     await finishRun();
     removeLoad();
     vi.spyOn(indexedDB, "open").mockImplementation(() => { throw new Error("Browser storage is full."); });
-    fireEvent.click(screen.getByRole("button", { name: "Back to start page" }));
+    backToStart();
     newProject();
     const question = await screen.findByRole("dialog", { name: "Save this project first?" });
     expect(question.textContent).toContain("This browser could not store its latest changes, so they are lost unless you save the project to a file.");
@@ -292,7 +328,7 @@ describe("a project this browser cannot store", () => {
     vi.spyOn(indexedDB, "open").mockImplementation(() => { throw new Error("Browser storage is full."); });
     await generateMesh();
     await startRun();
-    fireEvent.click(screen.getByRole("button", { name: "Back to start page" }));
+    backToStart();
     newProject();
     fireEvent.click(within(await screen.findByRole("dialog", { name: "Save this project first?" })).getByRole("button", { name: "Save to file" }));
     await act(async () => { await solver.emit({ type: "complete", message: "Simulation complete.", elapsedMs: 900 }); });
@@ -310,7 +346,7 @@ describe("setting up a study", () => {
   test("a pick in the viewer selects a face and adds nothing until the button is pressed", async () => {
     await openSample();
     goTo("Supports");
-    const supports = () => entriesIn(/^FS \d/);
+    const supports = () => viewerProps().supportMarkers.length;
     act(() => viewerProps().onSelectFace(face("face-web-front")));
     expect(viewerProps().selectedFaceId).toBe("face-web-front");
     expect(supports()).toBe(1);
@@ -338,25 +374,25 @@ describe("setting up a study", () => {
   test("Ctrl+Z takes a change back from a list or a box too, but not from a field with typed text, which has its own", async () => {
     await openSample();
     const undoFrom = (target: Element) => fireEvent.keyDown(target, { key: "z", ctrlKey: true });
-    const loads = () => entriesIn(/^L\d/);
     for (const [section, target, left] of [
       ["Mesh", () => { type(field("Element size"), "7 mm"); return field("Element size"); }, 0],
       ["Mesh", () => { fireEvent.keyDown(field("Element size"), { key: "Escape" }); return field("Element size"); }, 1],
       ["Goal", () => screen.getByRole("combobox", { name: "Safety factor basis" }), 1],
       ["Solver settings", () => screen.getByRole("checkbox", { name: "Material can yield" }), 1]
     ] as const) {
-      if (loads() === 1) removeLoad();
-      expect(loads()).toBe(0);
-      goTo(section);
+      if (loadsOnPart() === 1) removeLoad();
+      expect(loadsOnPart()).toBe(0);
+      if (openItem() !== section) goTo(section);
       undoFrom(target());
-      expect(loads()).toBe(left);
+      expect(loadsOnPart()).toBe(left);
     }
   });
 
   test("Ctrl+Z in a box of a dialog does not change the project behind it", async () => {
     await openSample();
     removeLoad();
-    fireEvent.click(screen.getByRole("button", { name: "New study" }));
+    outline();
+  fireEvent.click(screen.getByRole("button", { name: "New study" }));
     fireEvent.keyDown(screen.getByRole("checkbox", { name: /^Copy the setup/ }), { key: "z", ctrlKey: true });
     expect(entriesIn(/^L\d/)).toBe(0);
     fireEvent.click(screen.getByRole("button", { name: "Close new study" }));
@@ -366,7 +402,7 @@ describe("setting up a study", () => {
 
   test("the size of the part limits the mesh in inches as it does in millimetres", async () => {
     await openSample();
-    fireEvent.click(screen.getByRole("button", { name: /^Project: / }));
+    openProjectMenu();
     fireEvent.click(screen.getByRole("radio", { name: "Imperial (in)" }));
     goTo("Mesh");
     const size = field("Element size");
@@ -405,15 +441,17 @@ describe("the picked faces", () => {
     expect(screen.getByRole("tooltip")).toBeTruthy();
     escape(help);
     expect(screen.queryByRole("tooltip")).toBeNull();
+    openProjectMenu();
+    escape(document.activeElement!);
     fireEvent.contextMenu(item("L1"));
     escape(screen.getByRole("menu"));
     expect(screen.queryByRole("menu")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /^Project: / }));
+    openProjectMenu();
     fireEvent.click(screen.getByRole("button", { name: /^Storage/ }));
     escape(window);
     expect(document.getElementById("project-storage-notice")).toBeNull();
     expect(picked()).toBe("face-web-front");
-    escape(help);
+    escape(item("L1"));
     expect(picked()).toBeNull();
   });
 
@@ -429,7 +467,7 @@ describe("the picked faces", () => {
 
   test("go with the second Escape, after what is typed and before the open form and the table", async () => {
     await openSample();
-    fireEvent.click(screen.getByRole("button", { name: /^Log/ }));
+    openTable(/^Log/);
     goTo("L1");
     type(field("Force"), "2 mm");
     pick();
@@ -445,6 +483,10 @@ describe("the picked faces", () => {
     expect(seen()).toEqual([false, false, true]);
     escape();
     expect(seen()).toEqual([false, false, false]);
+    // The section that the form was opened from.
+    expect(openItem()).toBe("Loads");
+    escape();
+    expect(document.querySelector(".side-panel")).toBeNull();
   });
 });
 
@@ -510,7 +552,9 @@ describe("running", () => {
     fireEvent.change(screen.getByLabelText("Part file"), { target: { files: [new File([JSON.stringify(file)], "load.json")] } });
     await screen.findByRole("region", { name: "3D view" });
     fireEvent.click(strip().getByRole("button", { name: "Open L1" }));
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Force" })));
+    // In a wide window that is the box at its arrow, which has the cursor. A phone has the form.
+    expect(document.querySelector(".side-panel")).toBeNull();
+    expect(openItem()).toBe("L1");
   });
 
   test("Ctrl+Enter runs from a field too, and the strip shows the progress and stops the run", async () => {
@@ -620,7 +664,7 @@ describe("what is typed in a form", () => {
     ["its own section in the outline", () => goTo("Loads"), "Loads"],
     ["another entry in the outline", () => goTo("FS 1"), "FS 1"],
     ["a command for a new entry", () => runFromSearch("add pressure"), "Loads"],
-    ["a copy of the study", () => choose("Static stress", "Duplicate"), "Loads"]
+    ["a copy of the study", () => runFromSearch("duplicate"), "Loads"]
   ];
 
   test.each(waysOut)("is stored on leaving by %s, as one undo step", async (way, leave, opened) => {
@@ -640,7 +684,7 @@ describe("what is typed in a form", () => {
     goTo("Loads");
     act(() => viewerProps().onSelectFace(face("face-web-front")));
     click("Force");
-    expect(item("L2").textContent).toContain("Type the force");
+    expect(viewerProps().loadMarkers?.[1]).not.toHaveProperty("value");
     expect(document.activeElement).toBe(field("Force"));
     type(field("Force"), "1.5 kN");
     goTo("Supports");
@@ -655,7 +699,7 @@ describe("what is typed in a form", () => {
     typeLoad("2500");
     field("Force").focus();
     fireEvent.keyDown(field("Force"), { key: "Enter" });
-    expect(item("L1").textContent).toMatch(/2,500\sN/);
+    expect(viewerProps().loadMarkers?.[0]?.value).toBe(2500);
     expect(document.activeElement).toBe(field("Force"));
     fireEvent.keyDown(field("Force"), { key: "Escape" });
     expect(form(/^L1 Force/)).toBeNull();
@@ -668,7 +712,7 @@ describe("what is typed in a form", () => {
     fireEvent.keyDown(field("Force"), { key: "Enter" });
     expect(field("Force").value).toBe("abc");
     expect(screen.getByRole("alert").textContent).toBe("Type a force, such as 1.5 kN.");
-    expect(item("L1").textContent).toMatch(/1,000\sN/);
+    expect(viewerProps().loadMarkers?.[0]?.value).toBe(1000);
     fireEvent.keyDown(field("Force"), { key: "Escape" });
     expect(field("Force").value).toBe("1000");
     expect(nothingToUndo()).toBe(true);
@@ -822,7 +866,7 @@ describe("what is typed in a form", () => {
       const before = setup();
       edit();
       if (_form === "a number that is still typed") click("Redo last change");
-      expect(screen.getByRole<HTMLButtonElement>("button", { name: "Redo last change" }).disabled).toBe(true);
+      expect(screen.queryByRole("button", { name: "Redo last change" })).toBeNull();
       expect(setup()).not.toEqual(before);
       goTo(original);
       expect(setup()).toEqual(setupOfOriginal);
@@ -846,15 +890,19 @@ describe("what is typed in a form", () => {
       goTo("Mesh");
       type(field("Element size"), "-3");
       choose(copy, "Delete");
+      goTo("Mesh");
       expect(field("Element size").value).not.toBe("-3");
       click("Undo last change");
       goTo("Solver settings");
       fireEvent.click(screen.getByRole("checkbox", { name: "Material can yield" }));
       goTo(original);
+      goTo("Solver settings");
       fireEvent.click(screen.getByRole("checkbox", { name: "Material can yield" }));
       goTo(copy);
+      goTo("Solver settings");
       type(number("Load steps"), "abc");
       choose(copy, "Delete");
+      goTo("Solver settings");
       expect(number("Load steps").value).not.toBe("abc");
     });
   });
@@ -916,9 +964,9 @@ describe("a load without its size", () => {
     await openSample();
     addForce();
     expect(openItem()).toBe("L2");
-    expect(item("L2").textContent).toContain("Type the force");
     expect(viewerProps().loadMarkers?.[1]).toMatchObject({ label: "L2", edited: true });
     expect(viewerProps().loadMarkers?.[1]).not.toHaveProperty("value");
+    expect(item("L2").textContent).toContain("Type the force");
     expect(strip().queryByRole("button", { name: /^Run/ })).toBeNull();
     fireEvent.keyDown(document.body, { key: "Enter", ctrlKey: true });
     expect(solver.calls).toHaveLength(0);
@@ -950,9 +998,9 @@ describe("a load without its size", () => {
     await openSample();
     for (const takeBack of [() => fireEvent.keyDown(field("Force"), { key: "Escape" }), undo]) {
       addForce();
-      expect(entriesIn(/^L\d/)).toBe(2);
+      expect(loadsOnPart()).toBe(2);
       takeBack();
-      expect(entriesIn(/^L\d/)).toBe(1);
+      expect(loadsOnPart()).toBe(1);
       expect(openItem()).toBe("Loads");
       expect(nothingToUndo()).toBe(true);
       expect(viewerProps().selectedFaceId).toBe("face-web-front");
@@ -962,7 +1010,7 @@ describe("a load without its size", () => {
   test("goes to the load case that is shown, a new one at first", async () => {
     await openSample();
     goTo("Loads");
-    fireEvent.click(screen.getByRole("button", { name: "Loads and cases" }));
+    openTable(/^Loads and cases/);
     fireEvent.click(await screen.findByRole("button", { name: "Add a load case" }));
     fireEvent.keyDown(screen.getByRole("textbox", { name: "Name of the load case" }), { key: "Enter" });
     addForce();
@@ -1016,7 +1064,7 @@ describe("the next step of the answer", () => {
     goTo("L1");
     fireEvent.change(screen.getByRole("textbox", { name: "Force" }), { target: { value: "2500" } });
     goTo("Results");
-    expect(strip().getAllByRole("button").map((button) => button.textContent)).toEqual(["Run again"]);
+    expect([...document.querySelectorAll(".answer-actions button")].map((button) => button.textContent)).toEqual(["Run again"]);
   });
 
   test("a check with finer meshes shows how far it is, and Stop ends it", async () => {
@@ -1041,6 +1089,7 @@ describe("the next step of the answer", () => {
     await openSample();
     await startRun();
     await finishRun(3, (runId) => solvedStress(runId, { corner: 180, rest: 60 }));
+    goTo("Results");
     const accept = screen.getByText("Accept…", { selector: "summary" }).closest("details")!;
     accept.open = true;
     const reason = within(accept).getByRole("textbox", { name: "Why does the stress there not matter?" });
@@ -1189,13 +1238,84 @@ describe("the outline", () => {
     expect(focused()).toMatch(/^load:/);
   });
 
-  test("can be hidden, which is remembered", async () => {
+  test("is not there until the name of the project is pressed, which is remembered", async () => {
     await openSample();
-    fireEvent.click(screen.getByRole("button", { name: "Project outline" }));
-    expect(screen.queryByRole("tree")).toBeNull();
+    const settings = () => screen.queryByRole("complementary", { name: "Settings" });
+    for (const isOpen of [true, false]) {
+      expect(settings() !== null).toBe(!isOpen);
+      fireEvent.click(settingsButton());
+      cleanup();
+      await openSample();
+      expect(settings() !== null).toBe(isOpen);
+    }
+  });
+});
+
+describe("the cards over the part", () => {
+  const settings = () => screen.queryByRole("complementary", { name: "Settings" });
+  const row = (name: string) => within(settings()!).getByRole("button", { name: new RegExp(`^${name}\\b`) });
+  const form = () => document.querySelector(".settings-card .side-panel h2")?.textContent;
+  const escape = () => fireEvent.keyDown(document.body, { key: "Escape" });
+
+  test("the form of a setting takes the place of the list, and leads back to it", async () => {
+    await openSample();
+    fireEvent.click(settingsButton());
+    fireEvent.click(row("Mesh"));
+    expect([settings(), form()]).toEqual([null, "Mesh"]);
+    click("Settings");
+    expect(form()).toBeUndefined();
+    fireEvent.click(row("Loads"));
+    expect(openItem()).toBe("L1");
+    click("Close the form");
+    expect(settings()).toBeTruthy();
+    fireEvent.click(settingsButton());
+    expect(settings()).toBeNull();
+  });
+
+  test("Escape closes a form that was opened from the part, and leaves nothing in its place", async () => {
+    await openSample();
+    act(() => viewerProps().onOpenEntry("support", viewerProps().supportMarkers[0]!.id));
+    expect(openItem()).toBe("FS 1");
+    escape();
+    escape();
+    expect([form(), settings()]).toEqual([undefined, null]);
+  });
+
+  test("a project with two studies opens with them listed", async () => {
+    await openSample();
+    addStudy(/^Vibration/);
+    window.dispatchEvent(new Event("pagehide"));
     cleanup();
+    window.localStorage.removeItem("openfea.outline");
+    viewer.props = null;
+    render(<App />);
+    await waitFor(() => expect(viewerProps()).toBeTruthy());
+    fireEvent.click(row("Static stress"));
+    expect(row("Static stress").getAttribute("aria-current")).toBe("true");
+    expect(row("Loads")).toBeTruthy();
+  });
+
+  test("a table that is chosen from the settings takes their room, for now", async () => {
     await openSample();
-    expect(screen.queryByRole("tree")).toBeNull();
+    openTable(/^Log/);
+    expect(settings()).toBeNull();
+    fireEvent.click(settingsButton());
+    expect(settings()).toBeTruthy();
+  });
+
+  test("the answer is one line until it is pressed, and a question is there whole", async () => {
+    await solveSample();
+    const toggle = () => document.querySelector(".answer-toggle");
+    const reason = () => document.querySelector(".answer-card .answer-reason");
+    expect(reason()).toBeNull();
+    fireEvent.click(toggle()!);
+    expect(toggle()!.getAttribute("aria-expanded")).toBe("true");
+    expect(reason()).toBeTruthy();
+    fireEvent.click(toggle()!);
+    expect(reason()).toBeNull();
+    removeLoad();
+    expect(toggle()).toBeNull();
+    expect(reason()).toBeTruthy();
   });
 });
 
@@ -1233,13 +1353,13 @@ describe("the top bar", () => {
   test("only one of its panels is open at a time, and Escape closes it", async () => {
     await openSample();
     const dialogs = () => screen.queryAllByRole("dialog").map((dialog) => dialog.getAttribute("aria-label") ?? dialog.id);
-    fireEvent.click(screen.getByRole("button", { name: /^Project: / }));
+    openProjectMenu();
     fireEvent.click(screen.getByRole("button", { name: "Keyboard shortcuts" }));
     await screen.findByRole("dialog", { name: "Keyboard shortcuts" });
     expect(dialogs()).toEqual(["Keyboard shortcuts"]);
     fireEvent.keyDown(document.activeElement!, { key: "Escape" });
     expect(dialogs()).toEqual([]);
-    const menuButton = screen.getByRole("button", { name: /^Project: / });
+    const menuButton = projectButton();
     menuButton.focus();
     fireEvent.click(menuButton);
     fireEvent.click(screen.getByRole("button", { name: /^Storage/ }));
@@ -1252,13 +1372,14 @@ describe("the top bar", () => {
 
   test("the project is renamed through a named field", async () => {
     await openSample();
-    const menuButton = screen.getByRole("button", { name: "Project: Bracket Demo" });
+    outline();
+    const menuButton = projectButton();
     menuButton.focus();
     fireEvent.click(menuButton);
     const field = screen.getByRole("textbox", { name: "Project name" });
     fireEvent.change(field, { target: { value: "Lift arm" } });
     fireEvent.keyDown(field, { key: "Enter" });
-    expect(menuButton.textContent).toBe("Project: Lift arm");
+    expect(settingsButton().textContent).toBe("Project: Lift arm");
     expect(document.activeElement).toBe(menuButton);
   });
 
@@ -1267,7 +1388,7 @@ describe("the top bar", () => {
     defaultWorkspaceServices.prepareBlobSaveToDisk = async (name) => ({ save: async () => { saved.push(name); return "saved"; } });
     localStorage.setItem("opencae.workspace.cloud-backup.preference.v1", "local");
     await openSample();
-    fireEvent.click(screen.getByRole("button", { name: /^Project: / }));
+    openProjectMenu();
     fireEvent.click(screen.getByRole("button", { name: "Storage Local only" }));
     fireEvent.click(screen.getByRole("button", { name: /Download project file/ }));
     await waitFor(() => expect(saved).toEqual([expect.stringMatching(/\.json$/)]));
@@ -1281,7 +1402,7 @@ describe("the top bar", () => {
 
   test("the Project menu opens a stored project from Recent", async () => {
     await openSample();
-    const openMenu = () => fireEvent.click(screen.getByRole("button", { name: /^Project: / }));
+    const openMenu = () => openProjectMenu();
     openMenu();
     fireEvent.change(screen.getByRole("textbox", { name: "Project name" }), { target: { value: "First" } });
     fireEvent.keyDown(screen.getByRole("textbox", { name: "Project name" }), { key: "Enter" });
@@ -1421,8 +1542,7 @@ describe("on a phone", () => {
     await setWindow(390, 844);
     click("Outline");
     await setWindow(1440, 900);
-    expect(screen.queryByRole("button", { name: "Tables" })).toBeNull();
-    expect(screen.getByRole("tree", { name: "Project outline" })).toBeTruthy();
+    expect(document.querySelector(".phone-bar")).toBeNull();
     goTo("L1");
     await setWindow(390, 844);
     expect(place()).toBe("Details");
@@ -1430,14 +1550,29 @@ describe("on a phone", () => {
     click("Tables");
     await setWindow(1440, 900);
     expect(table()).toBeTruthy();
-    expect(screen.getByRole("button", { name: /^Loads and cases/ }).getAttribute("aria-expanded")).toBe("true");
+    expect(within(table()!.closest<HTMLElement>(".sheet")!).getByRole("button", { name: /^Loads and cases/ }).getAttribute("aria-pressed")).toBe("true");
     expect(field("Force")).toBeTruthy();
+  });
+
+  test("what is typed is stored when the window gets wide or narrow", async () => {
+    await openSample();
+    click("Outline");
+    goTo("L1");
+    type(field("Force"), "2500");
+    await setWindow(1440, 900);
+    expect(field("Force").value).toBe("2500");
+    expect(viewerProps().loadMarkers[0]!.value).toBe(2500);
+    type(field("Force"), "abc");
+    await setWindow(390, 844);
+    expect(field("Force").value).toBe("2500");
+    expect(document.querySelector(".phone-news")!.textContent).toMatch(/not taken/);
   });
 
   test("what the first sample says is gone when another one opens", async () => {
     await openSample();
     expect(document.querySelector(".phone-news")!.textContent).toContain("Pull the arrow");
-    click("Back to start page");
+    expect(within(screen.getByRole("banner")).getByRole("button", { name: "Back to start page" }).textContent).toContain("Beta");
+    backToStart();
     fireEvent.click(await screen.findByRole("button", { name: "Cantilever, Static stress" }));
     await waitFor(() => expect(screen.queryByLabelText("Part file")).toBeNull());
     expect(document.querySelector(".phone-news")).toBeNull();

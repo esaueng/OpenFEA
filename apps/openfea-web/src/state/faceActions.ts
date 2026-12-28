@@ -38,7 +38,7 @@ export interface FaceCardContent {
   entries: Array<{ kind: EntryKind; id: string; label: string; detail: string | undefined }>;
 }
 
-type FaceWorkspace = Pick<Workspace, "store" | "select" | "edits" | "entries" | "selection" | "viewer">;
+type FaceWorkspace = Pick<Workspace, "store" | "select" | "edits" | "entries" | "selection" | "viewer" | "showForm">;
 
 /** These stand on the card itself. The keys say what they do in a structural and in a thermal study. */
 const ON_CARD: Partial<Record<EntryType, string | undefined>> = { fixed: "S", force: "F", pressure: "P", prescribed_temperature: "S", convection: undefined, heat_flux: "F" };
@@ -140,6 +140,7 @@ function openEntryActions({ entries, select }: FaceWorkspace, state: WorkspaceSt
 }
 
 /** Opens the mesh section, where the picked face gets a size with the cursor in it. */
-function refineHere({ store, edits }: FaceWorkspace, finerFaceId: string): void {
+function refineHere({ store, edits, showForm }: FaceWorkspace, finerFaceId: string): void {
   edits.leave(() => store.update((state) => patchSlice({ ...navigateToStep(state, "mesh"), selection: { ...state.selection, card: null } }, "drafts", { finerFaceId })));
+  showForm();
 }

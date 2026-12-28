@@ -6,7 +6,7 @@ import type { SolverSurfaceMesh } from "../projectFile";
 import { Maximize2 } from "lucide-react";
 import * as THREE from "three";
 import { watchWebGlContextLoss } from "../diagnosticSink";
-import { COARSE_POINTER_QUERY, ONE_PICTURE_QUERY, PHONE_QUERY, REDUCED_MOTION_QUERY, useMediaQuery } from "../hooks/useMediaQuery";
+import { COARSE_POINTER_QUERY, ONE_COLUMN_QUERY, ONE_PICTURE_QUERY, PHONE_QUERY, REDUCED_MOTION_QUERY, useMediaQuery } from "../hooks/useMediaQuery";
 import { baseModelRotationRadians, modelRotationRadians } from "../modelOrientation";
 import { shouldBlockPreviewResultsForDisplayModel } from "../resultProvenance";
 import { surfaceDeformation } from "../resultDeformation";
@@ -20,7 +20,7 @@ import { ModelDimensionOverlay, shouldShowDimensionOverlay } from "./viewer/anno
 import { FreeMotion } from "./viewer/annotations/freeMotion";
 import { type LabelView, NO_LABELS, ViewLabels, ViewLabelTracker } from "./viewer/annotations/ViewLabels";
 import { BoundsCameraReset, DemandOrbitControls, GizmoCameraReset, ProjectionCameraController, ShiftPanControls } from "./viewer/camera/CameraControllers";
-import { DEFAULT_CAMERA_FOV, type GizmoViewRequest, ISO_CAMERA_UP, VIEWER_FIT_MARGIN, viewerContentFitKey, type ViewerOrbitControls } from "./viewer/camera/cameraPoses";
+import { DEFAULT_CAMERA_FOV, type GizmoViewRequest, ISO_CAMERA_UP, LEAN_HOME_FIT_MARGIN, VIEWER_FIT_MARGIN, viewerContentFitKey, type ViewerOrbitControls } from "./viewer/camera/cameraPoses";
 import { CaptureBridge, type PictureSet } from "./viewer/capture/reportCapture";
 import { EntryBox } from "./viewer/EntryBox";
 import { PullControls } from "./viewer/PullControls";
@@ -93,7 +93,9 @@ export function CadViewer(props: CadViewerProps) {
   const isPhone = useMediaQuery(PHONE_QUERY);
   const isNarrow = useMediaQuery(ONE_PICTURE_QUERY);
   const compactViewer = isPhone || isSmall;
-  const hasViewCube = !isPhone && !isTooLowForCube;
+  const inPhoneFrame = useMediaQuery(ONE_COLUMN_QUERY);
+  // A wide window has the camera in its one menu.
+  const hasViewCube = inPhoneFrame && !isPhone && !isTooLowForCube;
   // The orbit hint teaches the three gestures once, then stays gone (per browser).
   const [orbitHintDismissed, setOrbitHintDismissed] = useState(() => {
     try { return window.localStorage.getItem(ORBIT_HINT_STORAGE_KEY) === "1"; } catch { return false; }
@@ -193,7 +195,7 @@ export function CadViewer(props: CadViewerProps) {
   const shownFaceId = pointedFaceId ?? walkedFaceId;
   const { faceCard } = props;
   const adding = faceCard?.adding === true;
-  const asksForFace = (adding || props.activeStep === "supports" || props.activeStep === "loads" || props.activeStep === "connections") && !props.captureBusy && !props.resultPlaybackPlaying;
+  const asksForFace = (adding || props.showHiddenFaces === true || props.activeStep === "supports" || props.activeStep === "loads" || props.activeStep === "connections") && !props.captureBusy && !props.resultPlaybackPlaying;
   const hiddenFaces = asksForFace ? hiddenFaceIds.flatMap((faceId) => faces.find(({ id }) => id === faceId) ?? []) : [];
   const walked = faces.findIndex(({ id }) => id === walkedFaceId);
   const walkedText = walked < 0 ? null : `Face ${walked + 1} of ${faces.length}: ${faceNameText(nameOf(faces[walked]!))}${adding ? `, ${pickedFaceIds.includes(faces[walked]!.id) ? "picked" : "not picked"}` : ""}`;
@@ -262,6 +264,8 @@ export function CadViewer(props: CadViewerProps) {
   const resultColorScale = props.resultColorScale ?? resultColorScaleForField(solverSurfaceResult?.scalarField ?? selectedResultField(resultFields, props.resultMode), props.resultMode, stressComponent);
   const Compare = compared ? compareParts() : null;
   const places = compared && Compare ? Compare.placesOf(compared, isNarrow) : null;
+  // In a wide window only cards lie over the part. Two compared pictures keep their frame.
+  const isLean = !inPhoneFrame && !compared;
   const viewerStatsEnabled = isViewerRendererStatsEnabled();
   const handleViewerInteractionChange = (interacting: boolean) => {
     setViewerInteracting(interacting);
@@ -282,7 +286,7 @@ export function CadViewer(props: CadViewerProps) {
       <SectionPlaneContext.Provider value={sectionClipPlane}>
     <section
       ref={shell}
-      className={`viewer-shell${effectiveViewMode === "results" ? " results-view" : ""}${compactViewer ? " compact" : ""}${isLow ? " low" : ""}${places ? " comparing" : ""}`}
+      className={`viewer-shell${effectiveViewMode === "results" ? " results-view" : ""}${compactViewer ? " compact" : ""}${isLow ? " low" : ""}${places ? " comparing" : ""}${isLean ? " lean-view" : ""}`}
       data-in-scene={places ? (places.isSplit ? places.inScene : "alone") : undefined}
       aria-busy={props.importingModelFilename ? true : undefined}
       aria-label="3D view of the part"
@@ -452,7 +456,7 @@ export function CadViewer(props: CadViewerProps) {
               {showDimensionOverlay && <ModelDimensionOverlay displayModel={props.displayModel} uploadedPreviewBounds={uploadedPreviewBounds} />}
             </group>
           </group>
-          <BoundsCameraReset contentFitKey={viewerContentFitKey(props.displayModel, uploadedPreviewBounds)} signal={props.fitSignal} viewAxis={props.viewAxis} viewAxisSignal={props.viewAxisSignal} controlsRef={controlsRef} isCapturing={props.captureBusy} />
+          <BoundsCameraReset contentFitKey={viewerContentFitKey(props.displayModel, uploadedPreviewBounds)} signal={props.fitSignal} viewAxis={props.viewAxis} viewAxisSignal={props.viewAxisSignal} controlsRef={controlsRef} isCapturing={props.captureBusy} homeMargin={isLean ? LEAN_HOME_FIT_MARGIN : undefined} />
           <GizmoCameraReset view={gizmoViewRequest.view} signal={gizmoViewRequest.signal} controlsRef={controlsRef} />
         </Bounds>
         {sectionPlane.enabled && sectionBounds ? <OpenSectionLabel bounds={sectionBounds} state={sectionPlane} /> : null}
@@ -474,7 +478,7 @@ export function CadViewer(props: CadViewerProps) {
         ) : null}
         {viewerStatsEnabled && <ViewerRendererStatsProbe />}
       </Canvas>
-      <ViewLabels store={labels} themeMode={props.themeMode} onOpenEntry={props.onOpenEntry} />
+      <ViewLabels store={labels} themeMode={props.themeMode} onOpenEntry={props.onOpenEntry} onPointing={isLean && !props.showLabels} />
       {compared && Compare ? <Compare.ComparedFrame compared={compared} isNarrow={isNarrow} copy={setCopy} labels={labelsOfCopy} themeMode={props.themeMode} /> : null}
       {props.boxedEntry && !isPhone ? <EntryBox key={props.boxedEntry.id} entryRef={props.boxedEntry} element={entryBox} labels={labels} /> : null}
       {!props.importingModelFilename && !scenePainted && sceneLoadingPhase === "visible" ? (
@@ -508,7 +512,7 @@ export function CadViewer(props: CadViewerProps) {
         </div>
       ) : null}
       <p className={walkedText && !adding ? "face-strip" : "visually-hidden"} role="status">{walkedText}</p>
-      {adding || (hiddenFaces.length && !walkedText) ? <HiddenFaces faces={walkedText ? [] : hiddenFaces} walkedText={walkedText} pickedFaceIds={pickedFaceIds} nameOf={nameOf} onPoint={setPointedFaceId} onPick={(face, event) => pickFace(face, { withKeyboard: event.detail === 0, intent: pickIntentForModifiers(event) })} onDone={adding ? (event) => endAdding(event.detail === 0) : undefined} /> : null}
+      {adding || (hiddenFaces.length && !walkedText && (inPhoneFrame || props.showHiddenFaces)) ? <HiddenFaces faces={walkedText ? [] : hiddenFaces} walkedText={walkedText} pickedFaceIds={pickedFaceIds} nameOf={nameOf} onPoint={setPointedFaceId} onPick={(face, event) => pickFace(face, { withKeyboard: event.detail === 0, intent: pickIntentForModifiers(event) })} onDone={adding ? (event) => endAdding(event.detail === 0) : undefined} /> : null}
       {faceCard && !adding ? (
         <FaceCard
           // Another place is another card.
@@ -533,7 +537,7 @@ export function CadViewer(props: CadViewerProps) {
       ) : null}
       {effectiveViewMode === "results" && (
         <ResultLegend
-          flat={compactViewer}
+          flat={compactViewer && !isLean}
           resultMode={props.resultMode}
           resultFields={resultFields}
           unitSystem={props.unitSystem}

@@ -108,10 +108,13 @@ export function createEntryActions(runtime: WorkspaceRuntime, documents: Pick<Do
       });
     },
 
-    /** Opens the form of one that lacks something, with the cursor in its number, also when it is open already. */
-    open(ref: EntryRef, inNumber: boolean): void {
+    /** Opens one that lacks something, with the cursor in its number, also when it is open already: at its arrow, or else in its form. Without a cursor its form opens. */
+    open(ref: EntryRef, cursor: DraftState["cursor"]): void {
       const { openEntry } = store.getState().navigation;
-      const open = () => store.update((state) => opened(state, ref, inNumber ? "form" : null, state));
+      const open = () => store.update((state) => {
+        const next = opened(state, ref, cursor, state);
+        return next.drafts.cursor === "box" ? next : patchSlice(next, "settings", { showsForm: true });
+      });
       if (openEntry?.kind === ref.kind && openEntry.id === ref.id) open();
       else edits.leave(open);
     },
@@ -181,5 +184,8 @@ function opened(state: WorkspaceState, ref: EntryRef, wanted: DraftState["cursor
   const made = !entryOf(studyOf(before)!, ref);
   const typed = boundaryDefinition(entry.type).quantities.length > 0 && !weighsItsMaterial(entry);
   const cursor: DraftState["cursor"] = typed ? wanted === "box" && !quantityAtArrow(entry) ? "form" : wanted : null;
-  return patchSlice(navigateToEntry(state, study, ref.kind, ref.id), "drafts", { nextType: null, cursor, madeEntryId: made || state.drafts.madeEntryId === ref.id ? ref.id : null });
+  const next = navigateToEntry(state, study, ref.kind, ref.id);
+  // What has a number at its arrow is set up there. A plain fixed support asks for nothing more.
+  const needsForm = cursor === "form" || (made && !quantityAtArrow(entry) && boundaryDefinition(entry.type).controls.length > 0);
+  return patchSlice(needsForm ? patchSlice(next, "settings", { showsForm: true }) : next, "drafts", { nextType: null, cursor, madeEntryId: made || state.drafts.madeEntryId === ref.id ? ref.id : null });
 }

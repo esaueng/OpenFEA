@@ -19,6 +19,8 @@ export type GizmoViewTarget = "+x" | "+y" | "+z" | "front" | "right" | "top" | "
 export const VIEWER_ISOMETRIC_GIZMO_VIEW = "iso";
 export const VIEWER_FIT_MARGIN = 1.28;
 export const DEFAULT_HOME_FIT_MARGIN = 1.46;
+/** Where only small cards lie over the corners. The arrow of a load still has its place over the part. */
+export const LEAN_HOME_FIT_MARGIN = 1.14;
 
 function boxFitKey(bounds: THREE.Box3) {
   return [
@@ -136,11 +138,12 @@ export function viewerCameraResetPose(
   fallbackDistance: number,
   viewRequest: GizmoViewRequest | null,
   fov: number | undefined,
-  aspect: number
+  aspect: number,
+  homeMargin = DEFAULT_HOME_FIT_MARGIN
 ): ViewerCameraResetPose {
   const view = cameraViewForRequest(viewRequest);
   const target = viewRequest ? center.clone() : defaultHomeViewTarget(box, view.direction, view.up);
-  const fitMargin = viewRequest ? VIEWER_FIT_MARGIN : DEFAULT_HOME_FIT_MARGIN;
+  const fitMargin = viewRequest ? VIEWER_FIT_MARGIN : homeMargin;
   const fitDistance = fov
     ? cameraDistanceForBounds(box, view.direction, view.up, fov, aspect, fitMargin)
     : fallbackDistance;

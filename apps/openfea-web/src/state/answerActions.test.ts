@@ -51,15 +51,15 @@ describe("a load or support that lacks something", () => {
     expect(labels([number], { openEntry: number.entry })).toEqual([]);
   });
 
-  test("gets the cursor in its number, also from the list while it is open already", async () => {
+  test("gets the cursor in its number at the arrow, also from the list while it is open already", async () => {
     const workspace = createWorkspace({ services: fakeSolver().services });
     const ready = await sampleWorkspace();
     workspace.store.update(() => ready);
     doAnswerAction(workspace, number);
-    expect(workspace.store.getState()).toMatchObject({ navigation: { activeStep: "loads", openEntry: number.entry }, drafts: { cursor: "form" } });
+    expect(workspace.store.getState()).toMatchObject({ navigation: { activeStep: "loads", openEntry: number.entry }, drafts: { cursor: "box" }, settings: { showsForm: false } });
     workspace.viewer.setDraft({ cursor: null });
     doAnswerAction(workspace, number);
-    expect(workspace.store.getState().drafts.cursor).toBe("form");
+    expect(workspace.store.getState().drafts.cursor).toBe("box");
   });
 });
 

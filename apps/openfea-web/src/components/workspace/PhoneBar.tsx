@@ -63,14 +63,14 @@ export function PhoneBar({ study }: { study: Study }) {
 }
 
 /** Lies over the lower end of the sheet: what was just said, and the card of a tapped face, which the view puts here. */
-export function PhoneOverlay() {
-  return <div className="phone-over"><PhoneNews /></div>;
+export function PhoneOverlay({ hasNews }: { /** A wide window has it among its cards. */ hasNews: boolean }) {
+  return <div className="phone-over">{hasNews ? <PhoneNews /> : null}</div>;
 }
 
 /** Long enough for three lines. The log keeps it. */
 const NEWS_MS = 10_000;
 
-function PhoneNews() {
+export function PhoneNews() {
   const news = useWorkspaceState((state) => state.messages.news);
   const [shown, setShown] = useState<WorkspaceLogEntry | null>(null);
   useEffect(() => {

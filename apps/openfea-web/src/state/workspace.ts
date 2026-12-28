@@ -10,13 +10,14 @@ import { createWorkspaceSelectors } from "./derived";
 import { comparisonCommands, createComparisonActions } from "./comparison";
 import { createDocumentActions } from "./documentActions";
 import { createEntryActions } from "./entryActions";
+import type { EntryKind } from "./outline";
 import { createExportController } from "./exportController";
 import { runFaceKey } from "./faceActions";
 import { createLiveController } from "./liveController";
 import { createLiveSurface } from "./liveSurface";
 import { createMeshController } from "./meshController";
-import { withDefaultView } from "./navigation";
-import { createOpenEdits, IN_SHEET } from "./openEdits";
+import { navigateToStep, withDefaultView } from "./navigation";
+import { createOpenEdits, IN_FORM, IN_SHEET } from "./openEdits";
 import { watchOpeningView } from "./openingView";
 import { createPersistence } from "./persistence";
 import { browserClock, createPlaybackController, type AnimationClock } from "./playbackController";
@@ -34,7 +35,7 @@ import { watchStepModel } from "./stepModel";
 import { createStorageRecovery, defaultRecoveryServices, type RecoveryServices } from "./storageRecovery";
 import { useStore } from "./store";
 import { createViewerActions } from "./viewerActions";
-import { createWorkspaceStore, initialWorkspaceState, patchSlice, type WorkspaceState } from "./workspaceState";
+import { createWorkspaceStore, initialWorkspaceState, patchSlice, settingsView, type WorkspaceState } from "./workspaceState";
 import { loadModule } from "../lib/loadModule";
 
 export interface WorkspaceOptions {
@@ -115,6 +116,41 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
     return true;
   }
 
+  /** The form of the open section: in a wide window it takes the place of the settings under the name of the project. */
+  function showForm(): void {
+    if (matchesMedia(ONE_COLUMN_QUERY)) showDetails();
+    else if (!store.getState().settings.showsForm) store.update((state) => patchSlice(state, "settings", { showsForm: true }));
+  }
+
+  /** Leaves what is typed in the form behind. Joining bodies ends with it, or the next pick would still choose a side. */
+  function leaveForm(outlineDocked: boolean | null): void {
+    edits.leave(() => store.update((state) => {
+      const left = patchSlice(patchSlice(state, "settings", { showsForm: false }), "preferences", { outlineDocked });
+      return state.navigation.activeStep === "connections" ? navigateToStep(left, "model") : left;
+    }), IN_FORM);
+  }
+
+  /** Back to where the form was opened from. Returns whether one was open. */
+  function closeForm(): boolean {
+    const { settings, preferences } = store.getState();
+    if (!settings.showsForm) return false;
+    leaveForm(preferences.outlineDocked);
+    return true;
+  }
+
+  /** The form is drawn anew where the window gets wide or narrow, so what is typed in it is stored before that. A resize is told before the change of a media query. */
+  function watchFrame(): () => void {
+    let wasOneColumn = matchesMedia(ONE_COLUMN_QUERY);
+    const check = () => {
+      const isOneColumn = matchesMedia(ONE_COLUMN_QUERY);
+      if (isOneColumn === wasOneColumn) return;
+      wasOneColumn = isOneColumn;
+      if (edits.any(IN_FORM)) edits.leave(() => store.update((state) => patchSlice(state, "settings", { showsForm: true })), IN_FORM);
+    };
+    globalThis.addEventListener?.("resize", check);
+    return () => globalThis.removeEventListener?.("resize", check);
+  }
+
   return {
     store,
     select,
@@ -146,10 +182,28 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
       store.update((state) => patchSlice(state, "preferences", { singleKeyShortcuts }));
     },
 
+    /** Opens the settings, or closes what is open in their place. The choice is remembered. */
     toggleOutline(): void {
-      const outlineDocked = !store.getState().preferences.outlineDocked;
+      const outlineDocked = settingsView(store.getState()) === null;
       rememberOutlineDocked(outlineDocked);
-      store.update((state) => patchSlice(state, "preferences", { outlineDocked }));
+      leaveForm(outlineDocked);
+    },
+
+    showForm,
+    closeForm,
+    /** From the form to the list, also where the settings were closed before. */
+    showSettings: () => leaveForm(true),
+    /** Makes room for a table. The next project opens with the settings as they were chosen. */
+    hideSettings: () => leaveForm(false),
+
+    toggleAllSettings(): void {
+      store.update((state) => patchSlice(state, "settings", { listsAll: !state.settings.listsAll }));
+    },
+
+    /** From the part: its number is typed at its arrow, and what has none there in its form. */
+    openEntryOnPart(kind: EntryKind, id: string): void {
+      selection.openEntry(kind, id);
+      if (matchesMedia(ONE_COLUMN_QUERY) || !select.boxedEntry(store.getState())) showForm();
     },
 
     togglePopover(popover: NonNullable<WorkspaceState["popover"]>): void {
@@ -197,6 +251,7 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
         liveSurface.start(),
         playback.start(),
         exports.start(),
+        watchFrame(),
         listenForShortcuts(runtime, {
           openCommands: () => store.update((state) => ({ ...state, popover: "commands" })),
           run: () => void runs.start(),
@@ -205,7 +260,7 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
           redo: documents.redo,
           fitView: viewer.fitDefaultView,
           // The picks wait behind a comparison.
-          usePickedFaces: (key) => !store.getState().comparison && runFaceKey({ store, select, edits, entries, selection, viewer }, key),
+          usePickedFaces: (key) => !store.getState().comparison && runFaceKey({ store, select, edits, entries, selection, viewer, showForm }, key),
           changeResultView(key) {
             const state = store.getState();
             const commands = state.comparison ? comparisonCommands({ comparison, viewer, exports }, state) : resultViewCommands({ runs, select, viewer, comparison }, state);
@@ -216,7 +271,10 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
           escape() {
             if (store.getState().comparison) comparison.close();
             else if (comparison.cancel()) return;
-            else if (!showDetails() && !selection.escape()) openSheet(null);
+            else if (!showDetails() && !selection.escape()) {
+              if (store.getState().sheet.tab) openSheet(null);
+              else closeForm();
+            }
           }
         })
       ];

@@ -1,3 +1,4 @@
+import { onTestFinished } from "vitest";
 import { createRef } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { StudySchema, type Constraint, type DisplayFace, type DisplayModel, type Load, type Project, type Study } from "@openfea/schema";
@@ -90,6 +91,12 @@ export const field = (name: string | RegExp) => screen.getByRole<HTMLInputElemen
 /** The types of the worker narrow HTMLSelectElement so that the queries refuse it. */
 export const select = (name: string | RegExp) => screen.getByLabelText(name) as HTMLElement & Pick<HTMLSelectElement, "value" | "options" | "selectedOptions">;
 export const type = (name: string | RegExp, text: string) => fireEvent.change(field(name), { target: { value: text } });
+/** In the frame of a phone the form itself has the way back. */
+export function onPhone(): void {
+  const { happyDOM, innerWidth: width, innerHeight: height } = window as unknown as { happyDOM: { setViewport: (size: { width: number; height: number }) => void }; innerWidth: number; innerHeight: number };
+  happyDOM.setViewport({ width: 390, height: 844 });
+  onTestFinished(() => happyDOM.setViewport({ width, height }));
+}
 /** Types into a field and leaves it. */
 export function enter(name: string | RegExp, text: string): void {
   type(name, text);

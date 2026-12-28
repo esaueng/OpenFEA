@@ -75,7 +75,7 @@ export function ResultLegend({
   const overLimit = control?.overLimit;
   const crowded = flat && ticks?.some(({ label }) => label.length > ROOMY_TICK_LENGTH);
   const tick = ({ label, position }: ResultLegendTick, end: ScaleEnd | null) => (scaleControls && end ? (
-    <button key={end} type="button" className={`legend-end ${end}`} aria-label={`${end === "lowest" ? "Lowest" : "Highest"} value of the scale: ${formatResultValue(end === "lowest" ? scaleControls.control.displayMin : scaleControls.control.displayMax)} ${unit}`.trim()} title="Click to type another value" disabled={scaleControls.busy} onClick={() => setEditedEnd(end)}>{label}</button>
+    <button key={end} type="button" className={`legend-end ${end}`} data-unit={unit ? unitText : undefined} aria-label={`${end === "lowest" ? "Lowest" : "Highest"} value of the scale: ${formatResultValue(end === "lowest" ? scaleControls.control.displayMin : scaleControls.control.displayMax)} ${unit}`.trim()} title="Click to type another value" disabled={scaleControls.busy} onClick={() => setEditedEnd(end)}>{label}</button>
   ) : <span key={position} style={placeOnScale(position)}>{label}</span>);
   const gradient = resultScaleCssGradient(colorScale);
   const unitText = `${tickMultiplier ? `${tickMultiplier} ` : ""}${unit === NORMALIZED ? "share of the largest" : unit || "ratio"}`;
@@ -108,7 +108,7 @@ export function ResultLegend({
       {isShape ? <span>{flat ? "Shape only, no size" : "Only the shape is known, not how far it moves."}</span> : null}
       {notJudged.length ? <span><i className="legend-hatch" style={HATCH_STYLE} aria-hidden="true" />{flat ? "Not judged" : notJudgedText(notJudged)}</span> : null}
       {showBelow || showAbove ? (
-        <span style={RANGE_KEY_STYLE}>
+        <span className="legend-range-key" style={RANGE_KEY_STYLE}>
           {showBelow ? <span><i aria-hidden="true" style={{ ...RANGE_SWATCH_STYLE, background: rangeKey.below! }} />Below {ticks?.[0]?.label}</span> : null}
           {showAbove ? <span><i aria-hidden="true" style={{ ...RANGE_SWATCH_STYLE, background: rangeKey.above! }} />{overLimit === "peak" && !flat ? "Over the limit, only the peak" : overLimit ? "Over the limit" : `Above ${ticks?.at(-1)?.label}${origin ? ", not judged" : ""}`}</span> : null}
         </span>
@@ -134,7 +134,7 @@ export function ResultLegend({
     );
   }
   return (
-    <div className="analysis-legend">
+    <div className="analysis-legend" data-mode={colorScale.type === "safety_factor" ? "lowest-counts" : undefined}>
       <div className="legend-heading">
         <strong className="legend-title">{title}</strong>
         {scaleProps ? <ScaleMenu {...scaleProps} withEnds={false} /> : null}

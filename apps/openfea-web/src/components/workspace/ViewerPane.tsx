@@ -1,7 +1,7 @@
 import { lazy, Suspense, useMemo, type ReactNode } from "react";
 import { isStructuralResultSummary } from "@openfea/schema";
 import type { DisplayModel, Study } from "@openfea/schema";
-import { PHONE_QUERY, useMediaQuery } from "../../hooks/useMediaQuery";
+import { ONE_COLUMN_QUERY, PHONE_QUERY, useMediaQuery } from "../../hooks/useMediaQuery";
 import { elementOverlayGeometry } from "../../meshQualityOverlay";
 import { isStructuralStudy } from "../../safetyFactorBasis";
 import { meshArtifacts } from "../../state/derived";
@@ -29,15 +29,18 @@ export function ViewerPane({ displayModel, study }: { displayModel: DisplayModel
   const data = useWorkspaceState(selectData, shallowEqual);
   const handlers = useMemo(() => viewerHandlers(workspace), [workspace]);
   const isPhone = useMediaQuery(PHONE_QUERY);
+  const inPhoneFrame = useMediaQuery(ONE_COLUMN_QUERY);
+  const isComparing = useWorkspaceState((state) => state.comparison !== null);
   const compared = useWorkspaceState((state) => (state.comparison ? compareParts().comparedView(state) : null));
   return (
     // The notice floats over the lower edge of the view rather than heading the
     // side panel, so showing or dismissing it never shifts the panel's controls.
     <div className="viewer-pane">
-      <ResultBar />
+      {/* A wide window has it in its one bar. */}
+      {inPhoneFrame || isComparing ? <ResultBar /> : null}
       {isPhone ? null : <SectionControls />}
       <div className="viewer-column">
-        <WorkspaceNoticeOverlay />
+        {inPhoneFrame || isComparing ? <WorkspaceNoticeOverlay /> : null}
         <Suspense fallback={(
           <section className="viewer-shell viewer-loading" aria-label="3D CAD viewer loading">
             <div className="viewer-import-card" role="status" aria-live="polite">
@@ -87,6 +90,8 @@ function viewerData({ select, playback: player, liveFrames }: Workspace) {
       stressExaggeration: viewer.stressExaggeration,
       deformationScaleMode: viewer.deformationScaleMode,
       showElementEdges: viewer.showElementEdges,
+      showLabels: viewer.showLabels,
+      showHiddenFaces: viewer.showHiddenFaces,
       resultVolumeField: select.sectionContours(state)?.field,
       resultFields: select.visibleFields(state),
       resultColorScale: select.colorScale(state).scale,
@@ -130,7 +135,7 @@ function shownLoadMarkers(select: Workspace["select"], state: WorkspaceState) {
   return isOnResult ? select.resultLoadMarkers(state) : select.caseLoadMarkers(state);
 }
 
-function viewerHandlers({ store, viewer, selection, entries, playback, exports, showDetails }: Workspace) {
+function viewerHandlers({ store, viewer, selection, entries, playback, exports, openEntryOnPart }: Workspace) {
   return {
     arrowPull: {
       onStart: entries.startPull,
@@ -144,10 +149,7 @@ function viewerHandlers({ store, viewer, selection, entries, playback, exports, 
     onSelectFace: selection.pickFace,
     onCloseFaceCard: selection.closeCard,
     onFacesAdded: () => selection.collectFaces(false),
-    onOpenEntry: (kind, id) => {
-      selection.openEntry(kind, id);
-      showDetails();
-    },
+    onOpenEntry: openEntryOnPart,
     onAddResultProbe: viewer.addProbe,
     onFitView: viewer.fitDefaultView,
     onColorScaleChange: viewer.setColorScale,
@@ -172,9 +174,12 @@ function useMarkedElementsOverlay(study: Study): ReactNode {
   }, [marked, model]);
 }
 
-function WorkspaceNoticeOverlay() {
-  const { select, dismissNotice, selection } = useWorkspace();
+export function WorkspaceNoticeOverlay() {
+  const { select, dismissNotice, selection, showForm } = useWorkspace();
   const notice = useWorkspaceState(select.notice);
   const activeStep = useWorkspaceState((state) => state.navigation.activeStep);
-  return notice ? <WorkspaceNoticeBanner notice={notice} activeStep={activeStep} onDismiss={() => dismissNotice(notice.key)} onGoToStep={selection.goToStep} /> : null;
+  return notice ? <WorkspaceNoticeBanner notice={notice} activeStep={activeStep} onDismiss={() => dismissNotice(notice.key)} onGoToStep={(step) => {
+    selection.goToStep(step);
+    showForm();
+  }} /> : null;
 }

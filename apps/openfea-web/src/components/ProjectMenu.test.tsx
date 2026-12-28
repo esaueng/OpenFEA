@@ -6,7 +6,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import type { LibraryEntry } from "../lib/projectLibrary";
 import { BUILDER_URL, COUNTING_URL, FEEDBACK_URL, GITHUB_URL, GUIDE_URL } from "../links";
 import { KOFI_URL } from "./KofiLink";
-import { ProjectMenu } from "./ProjectMenu";
+import { ProjectButton, ProjectMenuPopover } from "./ProjectMenu";
 
 afterEach(() => {
   cleanup();
@@ -15,13 +15,13 @@ afterEach(() => {
 
 const entry = (id: string): LibraryEntry => ({ id, name: `Project ${id}`, studyCount: 1, savedAt: 1, lastOpenedAt: 1, resultKeys: [], revision: 1, untouched: false });
 
-function renderMenu({ open = true, stored = [] as LibraryEntry[], ...props }: Partial<ComponentProps<typeof ProjectMenu>> & { stored?: LibraryEntry[] } = {}) {
+function renderMenu({ open = true, stored = [] as LibraryEntry[], ...props }: Partial<ComponentProps<typeof ProjectMenuPopover>> & { open?: boolean; stored?: LibraryEntry[] } = {}) {
   const calls: string[] = [];
   const call = (name: string) => vi.fn((...args: unknown[]) => { calls.push([name, ...args.map((arg) => (arg instanceof File ? arg.name : arg)).filter((arg) => typeof arg === "string")].join(" ")); });
   render(
-    <ProjectMenu
-      open={open}
-      onToggle={call("toggle")}
+    <>
+    <ProjectButton open={open} onToggle={call("toggle")} name={props.name ?? "Lift arm"} storageNeeded={props.storageNeeded ?? false} />
+    {open ? <ProjectMenuPopover
       onClose={call("close")}
       name="Lift arm"
       onRename={call("rename")}
@@ -43,7 +43,8 @@ function renderMenu({ open = true, stored = [] as LibraryEntry[], ...props }: Pa
       onOpenValidationGallery={call("gallery")}
       onOpenShortcutGuide={call("shortcuts")}
       {...props}
-    />
+    /> : null}
+    </>
   );
   return calls;
 }

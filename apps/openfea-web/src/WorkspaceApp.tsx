@@ -5,15 +5,18 @@ import { shouldShowStartScreen } from "./appShellState";
 import { readAutosavedThemeMode } from "./autosaveStorage";
 import { usePageTheme } from "./hooks/usePageTheme";
 import { NEW_START, StartScreen, type StartInput } from "./components/StartScreen";
+import { AnswerCard } from "./components/workspace/AnswerCard";
 import { AnswerStrip } from "./components/workspace/AnswerStrip";
 import { InspectorPane } from "./components/workspace/InspectorPane";
 import { OutlinePane } from "./components/workspace/OutlinePane";
-import { PhoneBar, PhoneOverlay } from "./components/workspace/PhoneBar";
+import { PhoneBar, PhoneNews, PhoneOverlay } from "./components/workspace/PhoneBar";
 import { PhoneSheetEdge, usePhoneSheetHeights } from "./components/workspace/SheetEdge";
+import { SettingsCard } from "./components/workspace/SettingsCard";
 import { FirstStudyScreen } from "./components/workspace/StudyTypePicker";
-import { SheetRow, TableSheet } from "./components/workspace/TableSheet";
+import { SheetRow, TableSheet, WorkspaceStatus } from "./components/workspace/TableSheet";
 import { TopBar } from "./components/workspace/TopBar";
-import { ViewerPane } from "./components/workspace/ViewerPane";
+import { ViewerPane, WorkspaceNoticeOverlay } from "./components/workspace/ViewerPane";
+import { WorkBar } from "./components/workspace/WorkBar";
 import { ReplacementQuestion, WorkspaceDialogs } from "./components/workspace/WorkspaceDialogs";
 import { WorkspaceRestoringShell } from "./components/WorkspaceRestoringShell";
 import { useKeepFocus } from "./hooks/useKeepFocus";
@@ -159,16 +162,17 @@ function NoStudyWorkspace({ project }: { project: Project }) {
   );
 }
 
-/** The viewer shows the part's size in the project's unit; the panels calculate with the size as it is stored. */
+/** The part fills a wide window, with a few cards over its corners; a phone has it above a sheet. The viewer shows the part's size in the project's unit; the panels calculate with the size as it is stored. */
 function StudyWorkspace({ project, displayModel, viewerModel, study }: { project: Project; displayModel: DisplayModel; viewerModel: DisplayModel; study: Study }) {
   const themeMode = useWorkspaceState((state) => state.preferences.themeMode);
   const { showDetails } = useWorkspace();
   const inPhoneFrame = useMediaQuery(ONE_COLUMN_QUERY);
-  const outlineShown = useWorkspaceState((state) => (inPhoneFrame ? state.popover === "outline" : state.preferences.outlineDocked));
+  const outlineShown = useWorkspaceState((state) => inPhoneFrame && state.popover === "outline");
   const isComparing = useWorkspaceState((state) => state.comparison !== null);
   const mainRef = useRef<HTMLElement>(null);
   const shellRef = useRef<HTMLDivElement>(null);
   useKeepFocus(shellRef, mainRef);
+  const inspector = <InspectorPane project={project} displayModel={displayModel} study={study} />;
 
   function skipToMain(event: MouseEvent<HTMLAnchorElement>) {
     event.preventDefault();
@@ -183,27 +187,38 @@ function StudyWorkspace({ project, displayModel, viewerModel, study }: { project
   }
 
   function leaveOutlineByKey(event: KeyboardEvent): void {
-    if (event.key !== "Escape" || !inPhoneFrame || (event.target as Element).matches("input")) return;
+    if (event.key !== "Escape" || (event.target as Element).matches("input")) return;
     event.stopPropagation();
     leaveOutline();
   }
 
   return (
-    <div ref={shellRef} className={`app-shell theme-${themeMode}`}>
+    <div ref={shellRef} className={`app-shell theme-${themeMode}${inPhoneFrame ? "" : " lean"}`}>
       <a className="skip-link" href="#workspace-main" onClick={skipToMain}>Skip to main content</a>
-      <TopBar project={project} hasStudy />
-      <WorkspaceMain ref={mainRef} className={["workspace", outlineShown && !inPhoneFrame ? "with-outline" : "", isComparing ? "comparing" : ""].filter(Boolean).join(" ")}>
+      {/* Beside each other, two results need its room. */}
+      {inPhoneFrame ? <TopBar project={project} hasStudy /> : isComparing ? null : <WorkBar project={project} />}
+      <WorkspaceMain ref={mainRef} className={`workspace${isComparing ? " comparing" : ""}`}>
         <h1 className="visually-hidden">{project.name ? `OpenFEA: ${project.name}` : "OpenFEA workspace"}</h1>
-        {outlineShown ? <aside className="outline-dock" id="workspace-outline" aria-label="Project outline" onKeyDown={leaveOutlineByKey}><OutlinePane onNavigate={inPhoneFrame ? leaveOutline : undefined} /></aside> : null}
-        <AnswerStrip />
+        {outlineShown ? <aside className="outline-dock" id="workspace-outline" aria-label="Project outline" onKeyDown={leaveOutlineByKey}><OutlinePane onNavigate={leaveOutline} /></aside> : null}
+        {inPhoneFrame ? null : (
+          <div className="cards">
+            <SettingsCard>{inspector}</SettingsCard>
+            <div className="cards-foot">
+              {isComparing ? null : <WorkspaceNoticeOverlay />}
+              <PhoneNews />
+              {isComparing ? null : <AnswerCard />}
+            </div>
+          </div>
+        )}
+        {inPhoneFrame || isComparing ? <AnswerStrip /> : null}
         <ViewerPane displayModel={viewerModel} study={study} />
         {inPhoneFrame ? <PhoneSheetEdge /> : null}
-        <InspectorPane project={project} displayModel={displayModel} study={study} />
-        <TableSheet study={study} onPhone={inPhoneFrame} />
-        <PhoneOverlay />
-        {inPhoneFrame ? <PhoneBar study={study} /> : null}
+        {inPhoneFrame ? inspector : null}
+        <TableSheet study={study} onPhone={inPhoneFrame} hasTabs />
+        {/* Always there: a card that is open while the window gets narrow moves into it. */}
+        <PhoneOverlay hasNews={inPhoneFrame} />
+        {inPhoneFrame ? <PhoneBar study={study} /> : <div className="visually-hidden"><WorkspaceStatus /></div>}
       </WorkspaceMain>
-      {inPhoneFrame ? null : <SheetRow study={study} />}
       <WorkspaceDialogs />
     </div>
   );

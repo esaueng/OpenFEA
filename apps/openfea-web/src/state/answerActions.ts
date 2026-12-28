@@ -98,7 +98,7 @@ function buttonText(action: StripAction, step: StepId | null, { study, unitSyste
   }
 }
 
-type ActionWorkspace = Pick<Workspace, "store" | "select" | "edits" | "documents" | "entries" | "selection" | "viewer" | "runs" | "meshes" | "playback" | "exports" | "openSheet" | "showDetails">;
+type ActionWorkspace = Pick<Workspace, "store" | "select" | "edits" | "documents" | "entries" | "selection" | "viewer" | "runs" | "meshes" | "playback" | "exports" | "openSheet" | "showForm">;
 
 export const focusNext = (selector: string) => void requestAnimationFrame(() => document.querySelector<HTMLElement>(selector)?.focus());
 
@@ -112,12 +112,12 @@ export function doAnswerAction(workspace: ActionWorkspace, action: StripAction):
 }
 
 function act(workspace: ActionWorkspace, action: StripAction): void {
-  const { store, select, edits, documents, entries, selection, viewer, runs, meshes, exports, openSheet, showDetails } = workspace;
+  const { store, select, edits, documents, entries, selection, viewer, runs, meshes, exports, openSheet, showForm } = workspace;
   const state = store.getState();
   // The button that was pressed goes, so the keyboard follows to what it opened in the panel.
   const open = (step: StepId, takeKeyboard = () => document.querySelector<HTMLElement>(".side-panel h2")?.focus()) => {
     selection.goToStep(step);
-    showDetails();
+    showForm();
     requestAnimationFrame(takeKeyboard);
   };
   const openField = (step: StepId, field: string) => open(step, () => {
@@ -148,7 +148,7 @@ function act(workspace: ActionWorkspace, action: StripAction): void {
     case "run_on_mesh": return runWith(() => documents.setMeshSizing({ preset: action.preset, targetSizeMm: action.targetSizeMm }));
     case "run_with_settings": return runWith(() => documents.updateSolverSettings(action.settings));
     case "edit_setting": return openField("run", `input[name="${action.key}"]`);
-    case "edit_support": return entries.open({ kind: "support", id: action.entryId }, true);
+    case "edit_support": return entries.open({ kind: "support", id: action.entryId }, "form");
     case "set_goal": return openField("goal", "[data-goal] input");
     case "judge_by_movement": {
       if (!edits.commit()) return;
@@ -170,7 +170,7 @@ function act(workspace: ActionWorkspace, action: StripAction): void {
     case "take_material": return documents.takeMaterial(action.study.id);
     case "take_over": return documents.takeOver(action.study.id);
     case "open_entry":
-      entries.open(action.entry, !action.lacksFace);
+      entries.open(action.entry, action.lacksFace ? null : "box");
       return action.lacksFace ? focusNext(".opposing-face button") : undefined;
     case "show_case":
       openSheet("loads_and_cases");
@@ -184,7 +184,8 @@ function act(workspace: ActionWorkspace, action: StripAction): void {
       void exports.generateReport().then(() => {
         const { exports: { report }, navigation } = store.getState();
         // What went wrong is read beside the results.
-        if (report.error || navigation.activeStep !== "results") return;
+        if (report.error) return showForm();
+        if (navigation.activeStep !== "results") return;
         const { activeStep, openEntry } = state.navigation;
         if (openEntry) selection.openEntry(openEntry.kind, openEntry.id);
         else selection.goToStep(activeStep);

@@ -28,10 +28,7 @@ function PartControls() {
   const workspace = useWorkspace();
   const { select, viewer } = workspace;
   const showsMesh = useWorkspaceState((state) => select.viewMode(state) === "mesh");
-  const noMesh = useWorkspaceState((state) => {
-    if (select.meshPreviewSurface(state)) return undefined;
-    return studyOf(state)?.meshSettings.summary?.source === "core_solver" ? "This mesh is drawn once the study has run" : "There is no mesh yet. Mesh in the outline makes one";
-  });
+  const noMesh = useWorkspaceState((state) => whyNoMesh(state, select));
   return (
     <div className="result-bar" role="group" aria-label="What the part shows">
       <div className="result-bar-cases">
@@ -43,6 +40,12 @@ function PartControls() {
       </div>
     </div>
   );
+}
+
+/** Why the mesh cannot be drawn before a run. */
+export function whyNoMesh(state: WorkspaceState, select: Workspace["select"]): string | undefined {
+  if (select.meshPreviewSurface(state)) return undefined;
+  return studyOf(state)?.meshSettings.summary?.source === "core_solver" ? "This mesh is drawn once the study has run" : "There is no mesh yet. Mesh in the outline makes one";
 }
 
 function ViewMenu({ items, disabled }: { items: () => readonly PopupMenuItem[]; disabled?: boolean }) {
@@ -75,8 +78,7 @@ function ResultControls() {
   const activeCase = unsolvedCase === undefined ? cases.find(({ id }) => id === activeCaseId) ?? cases[0] : undefined;
   const activeShape = shapes.find((shape) => shape.modeIndex === modeIndex) ?? shapes[0];
   const bent = bentShape === "available" && drawnBent;
-  const scaleLabel = `${activeShape ? "Drawn " : ""}${drawnFactor === null ? "Scale" : `× ${formatDeformationFactor(drawnFactor)}`}`;
-  const scaleName = activeShape ? "How far the shape is drawn" : "Scale of the bent shape";
+  const { scaleLabel, scaleName } = scaleWords(Boolean(activeShape), drawnFactor);
   const lastStep = VIEW_MENU + Math.max(1, cases.length);
   const { ref, step, keepFocus } = useFittingStep(lastStep, JSON.stringify([shown, cases, activeCaseId, unsolvedCase, shapes, modeIndex, bent && scaleLabel, compareWith]));
   const isTight = step === lastStep;
@@ -119,11 +121,7 @@ function ResultControls() {
     run: () => showCase(item.id)
   })).concat(otherCaseItem());
   // A phone has no Ctrl-click, and in the menu there is no case to press long.
-  const otherCaseItem = (): PopupMenuItem[] => {
-    const state = workspace.store.getState();
-    const pair = colored && !cannotCompare ? offeredCases(state, caseVerdicts(workspace.select.answer(state))) : null;
-    return pair ? [{ id: "compare", label: `Compare with ${pair.otherName}`, detail: "Both side by side", run: () => comparison.open(pair) }] : [];
-  };
+  const otherCaseItem = (): PopupMenuItem[] => (colored && !cannotCompare ? compareCaseItem(workspace) : []);
   const scaleItem = (): PopupMenuItem[] => (bent && step >= SCALE_IN_MENU ? [{ id: "scale", label: scaleName, detail: scaleLabel, run: () => setScaleOpen(true) }] : []);
   const foldedItems = (): PopupMenuItem[] => [
     ...(bentShape && !activeShape ? [{ id: "bent", label: "Bent shape", role: "menuitemcheckbox", checked: bent, shortcut: key("B"), unavailable: bentShape === "blocked" ? PREVIEW_GEOMETRY_WARNING : undefined, run: viewer.toggleDeformed } as const] : []),
@@ -200,6 +198,20 @@ function ResultControls() {
   );
 }
 
+export function scaleWords(isShape: boolean, drawnFactor: number | null): { scaleLabel: string; scaleName: string } {
+  return {
+    scaleLabel: `${isShape ? "Drawn " : ""}${drawnFactor === null ? "Scale" : `× ${formatDeformationFactor(drawnFactor)}`}`,
+    scaleName: isShape ? "How far the shape is drawn" : "Scale of the bent shape"
+  };
+}
+
+/** The shown load case beside the one most worth comparing it with. */
+export function compareCaseItem({ store, select, comparison }: Workspace): PopupMenuItem[] {
+  const state = store.getState();
+  const pair = offeredCases(state, caseVerdicts(select.answer(state)));
+  return pair ? [{ id: "compare", label: `Compare with ${pair.otherName}`, detail: "Both side by side", run: () => comparison.open(pair) }] : [];
+}
+
 /** What a vibrating or buckling part can be drawn in, each with its frequency or load factor. */
 function Shapes({ shapes, active, inMenu, short, tight, disabled }: { shapes: readonly ResultShape[]; active: ResultShape; inMenu: boolean; short: boolean; tight: boolean; disabled: boolean }) {
   const { viewer } = useWorkspace();
@@ -233,7 +245,7 @@ function Shapes({ shapes, active, inMenu, short, tight, disabled }: { shapes: re
   );
 }
 
-function barData({ select }: Workspace) {
+export function barData({ select }: Workspace) {
   return (state: WorkspaceState) => ({
     ...compareOffer(state, select),
     quantities: select.quantities(state),
@@ -269,11 +281,11 @@ function drawnFactorOf(state: WorkspaceState, select: Workspace["select"]): numb
   return mode === "true_scale" ? 1 : mode.factor;
 }
 
-function caseWords({ safetyFactor, found, worst, missed }: ResultCase): string {
+export function caseWords({ safetyFactor, found, worst, missed }: ResultCase): string {
   return [found, safetyFactor && `Safety factor ${safetyFactor}`, worst && "the worst", missed && "misses the goal"].filter(Boolean).join(", ");
 }
 
-function worstNote(cases: readonly ResultCase[], { worst }: ResultCase): string | null {
+export function worstNote(cases: readonly ResultCase[], { worst }: ResultCase): string | null {
   if (worst) return "the worst";
   return cases.some((item) => item.worst) ? "not the worst" : null;
 }
@@ -282,7 +294,7 @@ function worstNote(cases: readonly ResultCase[], { worst }: ResultCase): string 
 export const nameSize = (name: string) => (name.length > 8 ? undefined : "whole");
 
 /** Names of cases often differ only at their end, so what does not fit is left out before it. A short one shows its start. */
-function CaseName({ name }: { name: string }) {
+export function CaseName({ name }: { name: string }) {
   const end = name.length > 12 ? name.match(/\s.{1,12}$/)?.[0] ?? name.slice(-6) : "";
   return <span className={["result-bar-case", nameSize(name)].filter(Boolean).join(" ")}><span>{name.slice(0, name.length - end.length)}</span><span>{end}</span></span>;
 }

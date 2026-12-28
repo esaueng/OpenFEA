@@ -142,12 +142,12 @@ export function ShiftPanControls({ controlsRef, onInteractionChange, pane }: { c
  * the projection toggle, a resized window or a step change must leave the view alone. So must
  * the pictures of a report, for which an opened project may load its part for the first time.
  */
-export function BoundsCameraReset({ contentFitKey, signal, viewAxis, viewAxisSignal, controlsRef, isCapturing = false }: { contentFitKey: string; signal: number; viewAxis: RotationAxis | null; viewAxisSignal: number; controlsRef: MutableRefObject<ViewerOrbitControls | null>; isCapturing?: boolean }) {
+export function BoundsCameraReset({ contentFitKey, signal, viewAxis, viewAxisSignal, controlsRef, isCapturing = false, homeMargin = DEFAULT_HOME_FIT_MARGIN }: { contentFitKey: string; signal: number; viewAxis: RotationAxis | null; viewAxisSignal: number; controlsRef: MutableRefObject<ViewerOrbitControls | null>; isCapturing?: boolean; homeMargin?: number }) {
   const bounds = useBounds();
   const { camera, invalidate, size } = useThree();
-  const latest = useRef({ bounds, camera, invalidate, size, viewAxis, isCapturing });
+  const latest = useRef({ bounds, camera, invalidate, size, viewAxis, isCapturing, homeMargin });
   useLayoutEffect(() => {
-    latest.current = { bounds, camera, invalidate, size, viewAxis, isCapturing };
+    latest.current = { bounds, camera, invalidate, size, viewAxis, isCapturing, homeMargin };
   });
   useEffect(() => {
     if (latest.current.isCapturing) return;
@@ -157,7 +157,7 @@ export function BoundsCameraReset({ contentFitKey, signal, viewAxis, viewAxisSig
     const fit = () => {
       if (cancelled) return;
       const { viewAxis: axis } = latest.current;
-      fitCameraToBounds({ ...latest.current, controls: controlsRef.current, viewAxis: axis, margin: axis ? VIEWER_FIT_MARGIN : DEFAULT_HOME_FIT_MARGIN });
+      fitCameraToBounds({ ...latest.current, controls: controlsRef.current, viewAxis: axis, margin: axis ? VIEWER_FIT_MARGIN : latest.current.homeMargin });
     };
     const retryTimerId = window.setTimeout(() => {
       frameId = window.requestAnimationFrame(() => {
@@ -179,6 +179,7 @@ function fitCameraToBounds({
   bounds,
   camera,
   controls,
+  homeMargin,
   invalidate,
   margin,
   size,
@@ -187,6 +188,7 @@ function fitCameraToBounds({
   bounds: ReturnType<typeof useBounds>;
   camera: THREE.Camera;
   controls: ViewerOrbitControls | null;
+  homeMargin?: number;
   invalidate: () => void;
   margin: number;
   size: { width: number; height: number };
@@ -199,7 +201,8 @@ function fitCameraToBounds({
     distance,
     viewAxis,
     camera instanceof THREE.PerspectiveCamera ? camera.fov : undefined,
-    size.width / size.height
+    size.width / size.height,
+    homeMargin
   );
   applyViewerCameraPose(camera, controls, pose);
   if (camera instanceof THREE.OrthographicCamera) {

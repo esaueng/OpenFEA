@@ -6,7 +6,7 @@ import { afterEach, describe, expect, test } from "vitest";
 import { directionVectorFor } from "../../../loadPreview";
 import { sampleProject } from "../../../state/testSupport";
 import { entryTitle } from "./entryText";
-import { bore, button, choose, enter, face, field, FS1, L1, load, part, select, showPart, side, studyWith, support, takeFrom, top, type } from "./testPart";
+import { bore, button, choose, enter, face, field, FS1, L1, load, onPhone, part, select, showPart, side, studyWith, support, takeFrom, top, type } from "./testPart";
 
 afterEach(cleanup);
 
@@ -139,7 +139,8 @@ describe("adding a support", () => {
 });
 
 describe("the list", () => {
-  test.each([["loads", { loads: [load("L1", "pressure", intoTop), load("L2", "force", down, "s-side")] }, "L2", "load"], ["supports", { constraints: [support("FS 1", "fixed"), support("FS 2", "fixed", {}, "s-side")] }, "FS 2", "support"]] as const)("of the %s opens a form with a click, which leads back to it", (step, setup, id, kind) => {
+  test.each([["loads", { loads: [load("L1", "pressure", intoTop), load("L2", "force", down, "s-side")] }, "L2", "load"], ["supports", { constraints: [support("FS 1", "fixed"), support("FS 2", "fixed", {}, "s-side")] }, "FS 2", "support"]] as const)("of the %s opens a form with a click, which leads back to it on a phone", (step, setup, id, kind) => {
+    onPhone();
     const app = showPart(studyWith(setup), { step });
     fireEvent.click(button(new RegExp(`^${id} · `)));
     expect(app.openEntry()).toEqual({ kind, id });
