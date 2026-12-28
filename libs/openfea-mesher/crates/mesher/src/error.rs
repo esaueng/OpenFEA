@@ -182,6 +182,15 @@ pub enum VolumeDefect {
         /// The tetrahedron index.
         tet: u32,
     },
+    /// A tetrahedron next to longer elements is so flat that the app would
+    /// refuse the mesh.
+    #[error("tetrahedron {tet} is nearly flat, with a SICN of {sicn}")]
+    Flat {
+        /// The tetrahedron index.
+        tet: u32,
+        /// Its shape: 1 for equal sides, 0 if it is flat.
+        sicn: f64,
+    },
     /// The free faces of the tetrahedra are not the surface mesh.
     #[error("{count} faces of tetrahedra do not match the surface")]
     Boundary {

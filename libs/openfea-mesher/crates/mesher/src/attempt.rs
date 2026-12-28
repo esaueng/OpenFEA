@@ -15,8 +15,9 @@ use crate::shorter::Shorter;
 use crate::size::SizeDemand;
 use crate::stretch::{Ends, Longer, Map};
 use crate::surface::{mesh_shorter, mesh_surface_with, same_volume};
-use crate::sweep::{Made, whole};
-use crate::volume::{SolidMesh, fill_surface, most_tets};
+use crate::sweep::{Made, TWISTED, whole};
+use crate::truer::{Found, GROWTH, truer};
+use crate::volume::{SolidMesh, fill_surface, most_tets, sicn};
 use crate::{MeshError, MeshOptions};
 
 /// How the sizes were enlarged to stay within [`MeshOptions::max_nodes`].
@@ -36,6 +37,19 @@ pub struct Coarsening {
     pub max_nodes: usize,
 }
 
+impl Coarsening {
+    /// None with the sizes asked for.
+    pub(crate) fn of(options: &MeshOptions, factor: f64, needed: Option<usize>) -> Option<Self> {
+        (factor > 1.0).then(|| Self {
+            requested_size: options.max_size,
+            used_size: options.max_size * factor,
+            factor,
+            needed_nodes: needed,
+            max_nodes: options.max_nodes.unwrap_or(usize::MAX),
+        })
+    }
+}
+
 /// Most meshes finished to find one within the node limit.
 const TRIES: usize = 8;
 /// Larger elements seldom help a mesh that loses the shape of the part, as
@@ -48,6 +62,15 @@ const LOST: usize = 300_000;
 /// times too small still lead to a mesh. The tries end before that when the
 /// elements can not get any larger.
 const UNFINISHED: usize = 64;
+/// The tries end after this much [`Prepared::work`], so that no refusal takes
+/// much longer than a minute in WebAssembly. Those given up early are not in
+/// it.
+const WORK: usize = 2_650_000;
+/// After this much work the search is hurried: longer elements get larger in
+/// longer steps, and the first larger mesh that is not usable is the last.
+const LATE: usize = 1_200_000;
+/// How much larger, at least, they get then if the last step hardly saved nodes.
+const LEAP: f64 = 2.0;
 /// Part of the node limit to aim for when making the elements larger.
 const AIM: f64 = 0.92;
 /// A mesh with fewer nodes than this part of the limit was made too coarse.
@@ -83,6 +106,10 @@ const IDLE: f64 = 0.97;
 /// tried any more. The first one leads to other ends of the straight pieces.
 const MISFITS: usize = 3;
 
+/// Meshes with longer elements that have one with a lower SICN than this are
+/// not usable. The app refuses them too.
+const FLATTEST: f64 = 0.05;
+
 /// Rounds of smaller elements around edges that had to stay straight.
 const REFINEMENTS: usize = 3;
 /// Edges further off the surface than this part of their length get smaller
@@ -91,6 +118,13 @@ const REFINEMENTS: usize = 3;
 const WANTED_DENT: f64 = 0.1;
 /// Rounds as long as the mesh would be refused otherwise.
 const CURES: usize = 6;
+/// But only [`REFINEMENTS`] with larger elements, if more is wrong than this: two
+/// or three edges.
+const HOPELESS: f64 = 0.3;
+/// After this much work there is one more than that at most, and none if more is
+/// wrong than this.
+const LAST: usize = 1_600_000;
+const LOST_CAUSE: f64 = 1.0;
 
 /// Mesh `part` with tetrahedra.
 ///
@@ -101,7 +135,12 @@ pub fn mesh_solid<'a>(
     options: &MeshOptions,
 ) -> Result<SolidMesh<'a>, MeshError> {
     options.validate()?;
-    fitted(&Prepared::new(part)?, options, &mut Search::new())
+    fitted(
+        &Prepared::new(part)?,
+        options,
+        &mut Search::new(),
+        &mut None,
+    )
 }
 
 /// What is known about the sizes that were tried.
@@ -134,6 +173,11 @@ struct Search {
     /// because of the node limit. With equal sides they would have to get
     /// larger still.
     hopeless: bool,
+    /// Whether elements that are truer to a twist were tried because they need
+    /// the fewest nodes, which is done once.
+    truer: bool,
+    /// Whether they were made or tried for the twist, which is done once as well.
+    truest: bool,
     /// What is wrong with the mesh of the size asked for, if it lost the shape
     /// of the part with equal sides.
     first: Option<MeshError>,
@@ -155,6 +199,8 @@ impl Search {
             last: None,
             misfits: 0,
             hopeless: false,
+            truer: false,
+            truest: false,
             first: None,
         }
     }
@@ -164,6 +210,12 @@ impl Search {
             && self.finished < TRIES
             && self.unfinished < UNFINISHED
             && self.lost.saturating_mul(limit) < LOST
+    }
+
+    /// Whether this much [`Prepared::work`] is enough, given what came out.
+    fn took_long(&self, work: usize) -> bool {
+        let failed = self.failure.as_ref().is_some_and(|last| last.1 > 1.0);
+        work >= if failed { LATE } else { WORK }
     }
 
     /// Go on with larger elements after this fault of a mesh with `factor`.
@@ -220,7 +272,11 @@ impl Search {
             self.longer = [Ends::USUAL, Ends::SHORT]
                 .into_iter()
                 .find(|&ends| prepared.kept(options.max_size, ends) <= WORTH)
-                .map(|ends| Longer { across: 1.0, ends });
+                .map(|ends| Longer {
+                    across: 1.0,
+                    ends,
+                    bulge: None,
+                });
         }
         may && self.longer.is_some()
     }
@@ -250,6 +306,20 @@ impl Search {
         next.is_some()
     }
 
+    /// Go on with this mesh.
+    fn take<'a>(&mut self, found: Found<'a>) -> SolidMesh<'a> {
+        let (mut mesh, longer) = found;
+        self.finished += 1;
+        self.longer = Some(longer);
+        if let Some(coarsened) = &mut mesh.coarsened {
+            coarsened.needed_nodes = self.needed;
+        }
+        if let Some(stretched) = &mut mesh.stretched {
+            stretched.needed_nodes = self.needed;
+        }
+        mesh
+    }
+
     /// Why there is no mesh: the part is too long for the limit, or what was
     /// wrong with the last one.
     fn refusal(&mut self, limit: usize) -> MeshError {
@@ -267,18 +337,20 @@ impl Search {
 }
 
 /// The mesh, with larger elements where that is needed to stay within the
-/// node limit.
+/// node limit. If it was made again to be truer to a twist, what is to be done
+/// without that is left in `plain`.
 fn fitted<'a>(
     prepared: &Prepared<'a>,
     options: &MeshOptions,
     search: &mut Search,
+    plain: &mut Option<Plain<'a>>,
 ) -> Result<SolidMesh<'a>, MeshError> {
     let Some(limit) = options.max_nodes else {
         return attempt(prepared, options, &[], None).and_then(only_mesh);
     };
     // The mesh of the smallest factor known to fit.
     let mut best: Option<SolidMesh<'a>> = None;
-    while search.may_go_on(limit) {
+    while search.may_go_on(limit) && !search.took_long(prepared.work()) {
         let factor = search.factor;
         let enlarged = options.coarser(factor);
         let mut share = 0.0;
@@ -312,15 +384,7 @@ fn fitted<'a>(
         if let (Some(count), Some(mut mesh)) = (nodes, mesh)
             && count <= limit
         {
-            if factor > 1.0 {
-                mesh.coarsened = Some(Coarsening {
-                    requested_size: options.max_size,
-                    used_size: options.max_size * factor,
-                    factor,
-                    needed_nodes: search.needed,
-                    max_nodes: limit,
-                });
-            }
+            mesh.coarsened = Coarsening::of(options, factor, search.needed);
             if let Some(stretched) = &mut mesh.stretched {
                 stretched.needed_nodes = search.needed;
             }
@@ -344,6 +408,18 @@ fn fitted<'a>(
             {
                 continue;
             }
+            if best.is_none()
+                && factor <= 1.0
+                && let Some(longer) = search.longer
+                && !search.truer
+            {
+                search.truer = true;
+                if let Some(better) = truer(prepared, options, None) {
+                    search.truest = true;
+                    *plain = Some(Plain::Longer(longer));
+                    return Ok(search.take(better));
+                }
+            }
             search.above = factor;
             if best.is_none() {
                 if prepared.is_coarsest(&enlarged) {
@@ -358,21 +434,44 @@ fn fitted<'a>(
                 let power = nodes.map_or(1, |_| search.finished.max(2) - 1);
                 // With longer elements that is so for the corners of a hollow
                 // section.
+                let mut least = 1.05;
                 let power = search.longer.map_or(power as f64 / FALL, |_| {
                     let idle = |(old, new)| new as f64 > IDLE * old as f64;
                     let idle = search.last.zip(nodes).is_some_and(idle);
                     search.last = nodes;
                     search.enlarged += 1 + usize::from(idle);
+                    if idle && prepared.work() >= LATE {
+                        least = LEAP;
+                    }
                     search.enlarged.min(3) as f64 / FALL_LONG
                 });
-                search.factor *= (excess / AIM).powf(power).max(1.05);
+                search.factor *= (excess / AIM).powf(power).max(least);
                 continue;
             }
         }
         let fits = best.as_ref().and_then(|m| m.coarsened);
         search.factor = (search.above * fits.map_or(search.above, |c| c.factor)).sqrt();
     }
-    best.ok_or_else(|| search.refusal(limit))
+    let mesh = best.ok_or_else(|| search.refusal(limit))?;
+    let Some(longer) = search.longer.filter(|_| !search.truest) else {
+        return Ok(mesh);
+    };
+    let made = mesh.stretched.as_ref();
+    // Still larger elements are worse for a pipe than a little too much
+    // stiffness.
+    let is_larger = mesh.coarsened.is_some();
+    if made
+        .is_none_or(|made| made.bulge <= 0.0 || made.twist <= TWISTED || (is_larger && !made.open))
+    {
+        return Ok(mesh);
+    }
+    search.truest = true;
+    let first = (mesh, longer);
+    let Some(better) = truer(prepared, options, Some(&first)) else {
+        return Ok(first.0);
+    };
+    *plain = Some(Plain::Mesh(Box::new(first)));
+    Ok(search.take(better))
 }
 
 /// Whether the attempt ended because the mesh became too large.
@@ -410,6 +509,14 @@ const fn is_about_the_shape(e: &MeshError) -> bool {
     )
 }
 
+/// What there is besides a mesh that is truer to a twist.
+enum Plain<'a> {
+    /// The one before it.
+    Mesh(Box<Found<'a>>),
+    /// None, and the search goes on with this.
+    Longer(Longer),
+}
+
 /// The mesh, or that it is too large.
 fn only_mesh(made: Made<'_>) -> Result<SolidMesh<'_>, MeshError> {
     match made {
@@ -424,7 +531,7 @@ fn only_mesh(made: Made<'_>) -> Result<SolidMesh<'_>, MeshError> {
 /// One mesh with fixed options. With `longer` the elements are longer along the
 /// straight pieces of the part, and the places of `extra` are on the shorter
 /// part.
-fn attempt<'a>(
+pub(crate) fn attempt<'a>(
     prepared: &Prepared<'a>,
     options: &MeshOptions,
     extra: &[SizeDemand],
@@ -439,17 +546,24 @@ fn attempt<'a>(
     let most = most_tets(&options);
     let map = longer.and_then(|longer| {
         let map = prepared.map(options.max_size, longer.ends)?;
-        Some((longer.across, map))
+        Some((longer, map))
     });
-    let Some((across, map)) = map else {
+    let Some((longer, map)) = map else {
         let surface = mesh_surface_with(prepared, &options, extra, most)?;
-        return Ok(Made::Mesh(Box::new(fill_surface(surface, &options)?)));
+        prepared.count(surface.triangles.len(), 0);
+        let made = fill_surface(surface, &options)?;
+        prepared.count(0, made.tets.len());
+        return Ok(Made::Mesh(Box::new(made)));
     };
-    let wishes = Wishes::near(options, across, slack(&map));
+    if longer.bulge.is_some() {
+        options.growth = options.growth.max(GROWTH);
+    }
+    let wishes = Wishes::near(options, longer.across, longer.bulge, slack(&map));
     let part = Shorter::new(prepared, &Arc::new(map))?;
     let shorter = Prepared::of_shorter(&part)?;
     let surface = mesh_shorter(prepared, &shorter, &wishes, extra, most)?;
-    whole(prepared, &part, surface, &options, across)
+    prepared.count(surface.triangles.len(), 0);
+    whole(prepared, &part, surface, &options, longer)
 }
 
 /// Where larger elements may be allowed: at the sections, up to the ends of the
@@ -485,16 +599,30 @@ pub fn mesh_quadratic<'a>(
     options.validate()?;
     let prepared = Prepared::new(part)?;
     let mut search = Search::new();
+    let mut plain = None;
     loop {
-        let mesh = fitted(&prepared, options, &mut search)?;
+        let mesh = fitted(&prepared, options, &mut search, &mut plain)?;
         let factor = mesh.coarsened.map_or(1.0, |c| c.factor);
-        match curved(&prepared, options, search.longer, mesh) {
+        let mut made = curved(&prepared, options, search.longer, mesh);
+        match (made.is_err(), plain.take()) {
+            (true, Some(Plain::Mesh(first))) => {
+                let (mesh, longer) = *first;
+                search.longer = Some(longer);
+                made = curved(&prepared, options, search.longer, mesh);
+            }
+            (true, Some(Plain::Longer(longer))) => {
+                search.longer = Some(longer);
+                continue;
+            }
+            _ => {}
+        }
+        match made {
             Err(e) if is_about_the_shape(&e) && search.lengthens(&prepared, options) => {
                 search.first = Some(e);
             }
             Err(e) => search.go_on(factor, e)?,
             Ok(made) if made.cramped && search.lengthens(&prepared, options) => {
-                let longer = fitted(&prepared, options, &mut search)
+                let longer = fitted(&prepared, options, &mut search, &mut plain)
                     .and_then(|mesh| curved(&prepared, options, search.longer, mesh));
                 return Ok(match longer {
                     Ok(longer) if longer.is_better(&made) => longer.meshes,
@@ -522,6 +650,15 @@ impl Curved<'_> {
     }
 }
 
+/// Refuse elements whose SICN is below [`FLATTEST`].
+fn not_flat(shapes: impl Iterator<Item = f64>) -> Result<(), VolumeDefect> {
+    let shapes = shapes.zip(0..);
+    match shapes.min_by(|a, b| a.0.total_cmp(&b.0)) {
+        Some((sicn, tet)) if sicn < FLATTEST => Err(VolumeDefect::Flat { tet, sicn }),
+        _ => Ok(()),
+    }
+}
+
 /// `mesh` with ten-node elements, and smaller ones where those would fold.
 fn curved<'a>(
     prepared: &Prepared<'a>,
@@ -539,7 +676,10 @@ fn curved<'a>(
     faults.demands(&mesh, &ten, &used, &mut extra);
     for round in 0..CURES {
         if (ten.straightened.is_empty() && faults.crossings.is_empty())
-            || (round >= REFINEMENTS && !faults.refused)
+            || (round >= REFINEMENTS && !faults.is_worth_it(used.max_size > options.max_size))
+            || (faults.refused
+                && prepared.work() >= LAST
+                && (round > REFINEMENTS || faults.amount >= LOST_CAUSE))
         {
             break;
         }
@@ -581,6 +721,11 @@ fn curved<'a>(
         }
     }
     let ten = ten.exact(exact)?;
+    if longer.is_some() {
+        // Seen only where the elements got very much larger as well.
+        let shapes = (0..mesh.tets.len()).map(|t| sicn(mesh.corners(t)));
+        not_flat(shapes).map_err(MeshError::BadVolume)?;
+    }
     cramped &= !ten.straightened.is_empty();
     Ok(Curved {
         meshes: (mesh, ten),
@@ -609,6 +754,11 @@ impl Faults {
                 || !same_volume(mesh.report.volume, exact),
             crossings,
         }
+    }
+
+    /// Whether to go on after the usual rounds.
+    fn is_worth_it(&self, is_larger: bool) -> bool {
+        self.refused && (!is_larger || self.amount < HOPELESS)
     }
 
     /// Smaller elements around the straightened edges and the crossings.
@@ -675,6 +825,7 @@ mod tests {
         Longer {
             across,
             ends: Ends::USUAL,
+            bulge: None,
         }
     }
 
@@ -782,6 +933,34 @@ mod tests {
         search.first = Some(MeshError::BadVolume(solid));
         let told = search.go_on(1.0, crossing());
         assert!(matches!(told, Err(MeshError::BadVolume(_))));
+    }
+
+    #[test]
+    fn a_long_search_ends_and_sooner_if_a_larger_mesh_was_not_usable() {
+        let mut search = Search::new();
+        let ends = |search: &Search| [LATE - 1, LATE, WORK].map(|work| search.took_long(work));
+        assert_eq!(ends(&search), [false, false, true]);
+        let fault = || MeshError::BadVolume(VolumeDefect::Pieces { count: 2 });
+        // What fails at the size asked for with longer elements says nothing
+        // about larger ones.
+        search.longer = Some(usual(1.0));
+        search.go_on(1.0, fault()).unwrap();
+        assert_eq!(ends(&search), [false, false, true]);
+        search.go_on(2.0, fault()).unwrap();
+        assert_eq!(ends(&search), [false, true, true]);
+        assert!(matches!(
+            search.refusal(166_666),
+            MeshError::TooManyNodes { last: Some(_), .. }
+        ));
+    }
+
+    #[test]
+    fn meshes_with_longer_elements_that_are_too_flat_are_not_usable() {
+        assert!(not_flat([0.3, 0.051, 0.9].into_iter()).is_ok());
+        assert_eq!(
+            not_flat([0.3, 0.04, 0.02, 0.9].into_iter()),
+            Err(VolumeDefect::Flat { tet: 2, sicn: 0.02 })
+        );
     }
 
     /// Whether the ends get shorter before the last step across.

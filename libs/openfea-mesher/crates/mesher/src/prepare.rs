@@ -7,7 +7,7 @@
 
 use openfea_tetra::TetraError;
 use openfea_tetra::math::{HashMap, Point3};
-use std::cell::OnceCell;
+use std::cell::{Cell, OnceCell};
 use std::collections::hash_map::Entry;
 
 use crate::carrier::{EdgeCarrier, FaceCarrier};
@@ -49,6 +49,8 @@ pub struct Prepared<'a> {
     /// The first triangulation.
     pub(crate) start: Triangulation,
     straights: OnceCell<Straights>,
+    /// See [`Self::work`].
+    work: Cell<usize>,
 }
 
 impl std::fmt::Debug for Prepared<'_> {
@@ -96,7 +98,20 @@ impl<'a> Prepared<'a> {
             volume: OnceCell::new(),
             start,
             straights: OnceCell::new(),
+            work: Cell::new(0),
         })
+    }
+
+    /// Count triangles and tetrahedra made for this part.
+    pub(crate) fn count(&self, triangles: usize, tets: usize) {
+        let made = triangles.saturating_mul(4).saturating_add(tets);
+        self.work.set(self.work.get().saturating_add(made));
+    }
+
+    /// The tetrahedra of all meshes that were made so far, and four times their
+    /// triangles, which take about that much longer.
+    pub(crate) fn work(&self) -> usize {
+        self.work.get()
     }
 
     /// The same for a shorter part, whose first triangulation is known.
@@ -128,6 +143,7 @@ impl<'a> Prepared<'a> {
             volume: OnceCell::from(0.98 * volume.iter().sum::<f64>()),
             start,
             straights: OnceCell::new(),
+            work: Cell::new(0),
         })
     }
 

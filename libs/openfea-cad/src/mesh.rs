@@ -47,6 +47,9 @@ pub struct Stretching {
     pub factor: f64,
     /// How much larger than elsewhere they may be across the pieces.
     pub across: f64,
+    /// How much stiffer in twist they make a piece than its section is, as a part of that: the most
+    /// for any piece. Above 0.05 or so the result in twist is wrong and has to be shown as that.
+    pub twist: f64,
     pub runs: Vec<Run>,
     /// Nodes that the requested size needs without this, if that is known.
     pub needed_nodes: Option<usize>,
@@ -106,6 +109,7 @@ pub fn mesh_step(bytes: &[u8], options: &MeshOptions) -> Result<BodyMesh, Refusa
         stretching: solid_mesh.stretched.map(|made| Stretching {
             factor: made.factor,
             across: made.across,
+            twist: made.twist,
             runs: made
                 .runs
                 .iter()
@@ -527,6 +531,7 @@ END-ISO"
             stretching: Some(Stretching {
                 factor: 2.5,
                 across: 1.25,
+                twist: 0.02,
                 runs: vec![Run {
                     from: [0.0; 3],
                     to: [0.0, 0.0, 9.0],
@@ -544,6 +549,7 @@ END-ISO"
             serde_json::json!({
                 "factor": 2.5,
                 "across": 1.25,
+                "twist": 0.02,
                 "runs": [{ "from": [0.0, 0.0, 0.0], "to": [0.0, 0.0, 9.0], "factor": 2.5 }],
                 "neededNodes": null,
                 "maxNodes": 7

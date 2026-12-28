@@ -389,12 +389,14 @@ pub(crate) mod shapes {
     use super::RemusSolid;
     use remus_math::mat::Mat4;
     use remus_operations::OperationsError;
+    use remus_operations::blend_ops::fillet_v2;
     use remus_operations::boolean::{BooleanOp, boolean};
     use remus_operations::primitives::{
         make_box, make_cone, make_cylinder, make_sphere, make_torus,
     };
     use remus_operations::transform::transform_solid;
     use remus_topology::Topology;
+    use remus_topology::explorer::solid_edges;
     use remus_topology::solid::SolidId;
 
     pub struct Shape(Topology, SolidId);
@@ -438,6 +440,66 @@ pub(crate) mod shapes {
             let tool = make_cylinder(t, 4.0, 8.0)?;
             transform_solid(t, tool, &Mat4::translation(9.0, 8.0, -2.0))?;
             boolean(t, BooleanOp::Cut, plate, tool)
+        })
+    }
+
+    /// Round about the z axis, and from the middle of its length.
+    fn upright(t: &mut Topology, radius: f64, length: f64) -> Result<SolidId, OperationsError> {
+        let solid = make_cylinder(t, radius, length)?;
+        transform_solid(t, solid, &Mat4::translation(0.0, 0.0, -0.5 * length))?;
+        Ok(solid)
+    }
+
+    /// The same with a square section whose corners are round.
+    fn round_box(
+        t: &mut Topology,
+        side: f64,
+        radius: f64,
+        length: f64,
+    ) -> Result<SolidId, OperationsError> {
+        let solid = make_box(t, side, side, length)?;
+        let mut along = solid_edges(t, solid).unwrap();
+        along.retain(|&edge| {
+            let edge = t.edge(edge).unwrap();
+            let [a, b] = [edge.start(), edge.end()].map(|v| t.vertex(v).unwrap().point());
+            (a.z() - b.z()).abs() > 1.0
+        });
+        let round = fillet_v2(t, solid, &along, radius).unwrap().solid;
+        let half = -0.5 * side;
+        transform_solid(t, round, &Mat4::translation(half, half, -0.5 * length))?;
+        Ok(round)
+    }
+
+    /// `outside` without `inside` and without a strip of this width on one side.
+    fn open(
+        t: &mut Topology,
+        [outside, inside]: [SolidId; 2],
+        strip: f64,
+        length: f64,
+    ) -> Result<SolidId, OperationsError> {
+        let ring = boolean(t, BooleanOp::Cut, outside, inside)?;
+        let tool = make_box(t, 30.0, strip, length + 200.0)?;
+        let place = Mat4::translation(10.0, -0.5 * strip, -0.5 * length - 100.0);
+        transform_solid(t, tool, &place)?;
+        boolean(t, BooleanOp::Cut, ring, tool)
+    }
+
+    /// A square tube of 40 x 40 x 2 with radii of 3 outside and 1 inside, and
+    /// what is left of it without a strip of one side.
+    pub fn channel(strip: f64, length: f64) -> Shape {
+        Shape::made(|t| {
+            let outside = round_box(t, 40.0, 3.0, length)?;
+            let inside = round_box(t, 36.0, 1.0, length + 100.0)?;
+            open(t, [outside, inside], strip, length)
+        })
+    }
+
+    /// A tube of 40 x 2 with a slit of 2.
+    pub fn slit_tube(length: f64) -> Shape {
+        Shape::made(|t| {
+            let outside = upright(t, 20.0, length)?;
+            let inside = upright(t, 18.0, length + 100.0)?;
+            open(t, [outside, inside], 2.0, length)
         })
     }
 }

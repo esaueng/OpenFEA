@@ -26,7 +26,9 @@ for the method, how accurate it is, and what is missing.
 - Each boundary triangle has the number of its face.
 - `max_nodes` is kept by making elements longer along the straight pieces of a
   long part, and all larger where that is not enough. The result says by how
-  much, and which edges had to stay straight.
+  much, and which edges had to stay straight. It also says how much too stiff
+  in twist the longer elements make a straight piece (`Stretching::twist`),
+  which a caller has to show for thin open sections.
 - The same file gives the same mesh on every run. An ordinary native build and
   the WebAssembly build round sines and cosines differently and make different
   meshes. [Mesher](../../docs/architecture/mesher.md#accuracy) says which native

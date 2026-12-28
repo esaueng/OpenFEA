@@ -11,20 +11,22 @@
 //! nodes and `e` sides that is drawn out in `n` layers adds `(2 n - 1)(v + e)`
 //! nodes with ten-node elements, so that is known before any layer is made.
 
+use std::cell::OnceCell;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use openfea_tetra::math::{HashMap, HashSet, Point3, Vec3, orient2d};
+use openfea_tetra::math::{HashMap, HashSet, Point3, Vec3};
 use openfea_tetra::{TetraOptions, TetraReport, TriangleSurface, summarize, tetrahedralize};
-use smallvec::SmallVec;
 
 use crate::demand::ease;
+use crate::layer::{Corner, Leaning};
 use crate::prepare::Prepared;
 use crate::section::{Flat, Section, fill};
 use crate::shorter::{Joint, Line, Shorter};
 use crate::straight::across;
-use crate::stretch::{LARGEST, Stretching, layers};
+use crate::stretch::{LARGEST, Longer, Stretching, layers};
 use crate::surface::{CurveNodes, SurfaceMesh, SurfaceReport};
+use crate::twist;
 use crate::volume::{SolidMesh, most_tets, sicn};
 use crate::work::{Side, Sides};
 use crate::{MeshError, MeshOptions, SurfaceDefect};
@@ -35,6 +37,8 @@ use crate::{MeshError, MeshOptions, SurfaceDefect};
 const ROOMY: f64 = 0.6;
 /// The same for still longer ones.
 const FULL: f64 = 0.9;
+/// The same where the stiffness in twist needs all it can get.
+const TRUEST: f64 = 0.97;
 /// Up to here longer elements change results by less than they are off anyway.
 const EASY: f64 = 4.0;
 /// Lengths tried between one and [`LARGEST`].
@@ -49,6 +53,38 @@ const FLATTEST: f64 = 0.06;
 /// there: the usual one, and that with the fewest nodes, if the limit needs it.
 /// Round a small radius the size is only as small for the curve.
 const APART: [f64; 2] = [0.55, 1.0];
+
+/// How much better the shape of an element in a divided layer has to be than the
+/// lowest allowed, because those beside it are divided otherwise.
+const SURE: f64 = 1.2;
+/// Numbers of elements along a layer that are tried where the outline of a
+/// section is round.
+const DIVIDED: [u32; 6] = [1, 2, 3, 4, 6, 8];
+/// How much stiffer in twist than its section a piece may be before they are
+/// tried, and how much with them if the nodes allow it.
+pub const TWISTED: f64 = 0.03;
+pub const TRUE: f64 = 0.02;
+
+/// A section with less than this part of its second moment of area as torsion
+/// constant is open. A flat hollow one of 100 x 20 mm has a fifth.
+const OPEN: f64 = 0.1;
+
+/// Into how many elements a layer is divided.
+#[derive(Clone, Copy)]
+struct Number {
+    /// Where the outline is round.
+    round: u32,
+    /// Whether it is divided at small triangles as well, whose elements are too
+    /// flat otherwise. That takes nodes from the round ones, so it comes last.
+    slim: bool,
+}
+
+impl Number {
+    const ONE: Self = Self {
+        round: 1,
+        slim: false,
+    };
+}
 
 /// A mesh, or how many nodes it needs at least if those are too many.
 pub enum Made<'a> {
@@ -82,162 +118,193 @@ struct Sweep {
     /// Mean length of the sides.
     size: f64,
     /// Sides of the triangles.
-    edges: usize,
+    edges: Vec<[u32; 2]>,
+    /// Middles of the sides of the boundary that are curved.
+    middles: HashMap<[u32; 2], Flat>,
+    /// How far each node is from a curved side at most, by the largest distance
+    /// between such a side and its chord in a triangle at the node.
+    bulges: Vec<f64>,
+    /// Longest element at each node that is not too flat for the triangles there.
+    slim: Vec<f64>,
+    /// Longest element along the column of each node.
+    reach: Vec<f64>,
     /// Largest height of a layer with elements that are not too flat.
     highest: f64,
+    /// The torsion constant of the section.
+    constant: OnceCell<f64>,
 }
 
 impl Sweep {
+    /// The largest height of a layer for elements at most `factor` times as long.
+    fn height(&self, factor: f64) -> f64 {
+        (factor * self.size).min(self.highest)
+    }
+
     /// Heights of the layers for elements at most `factor` times as long.
     fn layers(&self, factor: f64) -> Vec<f64> {
-        let largest = (factor * self.size).min(self.highest);
-        layers(self.length, self.size, largest)
+        layers(self.length, self.size, self.height(factor))
+    }
+
+    /// Elements along the column of each node in a layer.
+    fn counts(&self, height: f64) -> Vec<u32> {
+        let count = |reach: &f64| (height / reach - 1e-9).ceil().max(1.0) as u32;
+        let mut counts: Vec<u32> = self.reach.iter().map(count).collect();
+        // Not more than twice as many as beside them.
+        let mut changed = counts.iter().any(|&c| c > 2);
+        while changed {
+            changed = false;
+            for [a, b] in &self.edges {
+                for (a, b) in [(*a as usize, *b as usize), (*b as usize, *a as usize)] {
+                    let least = counts[a].div_ceil(2);
+                    if counts[b] < least {
+                        counts[b] = least;
+                        changed = true;
+                    }
+                }
+            }
+        }
+        counts
     }
 
     /// Nodes that come in between with ten-node elements.
     fn nodes(&self, factor: f64) -> usize {
-        let layers = self.layers(factor).len();
-        (2 * layers - 1) * (self.section.places.len() + self.edges)
+        let layers = self.layers(factor);
+        let mut known: Vec<(f64, usize)> = Vec::new();
+        let mut all = 0;
+        for height in layers {
+            let same = known.iter().find(|(h, _)| h.total_cmp(&height).is_eq());
+            let count = same.map_or_else(
+                || {
+                    // Each element along a column adds a corner and a middle
+                    // node to it, and a side to the face on every side of it.
+                    let counts = self.counts(height);
+                    let columns: u32 = counts.iter().sum();
+                    let sides = self.edges.iter().flatten();
+                    let sides: u32 = sides.map(|&v| counts[v as usize]).sum();
+                    (2 * columns + sides) as usize
+                },
+                |(_, count)| *count,
+            );
+            known.push((height, count));
+            all += count;
+        }
+        all - self.section.places.len() - self.edges.len()
     }
 
     /// The lowest SICN of an element with layers this high.
     fn flattest(&self, height: f64) -> f64 {
-        let shape = |t: &[u32; 3]| self.leaning.shape(&self.section, *t, height);
+        let counts = self.counts(height);
+        let shape = |t: &[u32; 3]| {
+            let counts = t.map(|v| counts[v as usize]);
+            self.leaning.shape(&self.section, *t, counts, height)
+        };
         let shapes = self.section.triangles.iter().map(shape);
         shapes.fold(f64::INFINITY, f64::min)
     }
-}
 
-/// The way in which the sides between the prisms of a layer are divided: from
-/// the first of two corners below to the second one above.
-#[derive(Debug, Default)]
-struct Leaning(HashSet<(u32, u32)>);
-
-impl Leaning {
-    /// The way that makes the best elements.
-    ///
-    /// In a thin wall most triangles have one long side, and the elements are
-    /// best if the way from one end of it to the other leads over the third
-    /// corner. All around the middle of the section it does. Where it does not,
-    /// single sides are turned.
-    fn new(section: &Section, height: f64) -> Self {
-        let count = section.places.len() as f64;
-        let sum = |k: usize| section.places.iter().map(|p| p[k]).sum::<f64>();
-        let middle = [sum(0) / count, sum(1) / count];
-        let at = |v: u32| section.places[v as usize];
-        let round = |a: u32, b: u32| {
-            // The same whichever is named first.
-            orient2d(middle, at(a.min(b)), at(a.max(b))) >= 0.0
+    /// Divide layers of this height into so many elements where the outline is
+    /// farthest from the sides of the triangles, and in proportion to that
+    /// elsewhere, or into as many as it takes at small triangles.
+    fn divide(&mut self, height: f64, number: Number) {
+        let most = self.bulges.iter().copied().fold(0.0, f64::max);
+        let reach = |(bulge, slim): (&f64, &f64)| {
+            let round = if number.round > 1 && *bulge > 0.0 {
+                height * most / (bulge * f64::from(number.round))
+            } else {
+                f64::INFINITY
+            };
+            if number.slim { round.min(*slim) } else { round }
         };
-        let mut around: HashMap<(u32, u32), SmallVec<[usize; 2]>> = HashMap::default();
-        let mut leaning = Self::default();
-        for (i, t) in section.triangles.iter().enumerate() {
-            for k in 0..3 {
-                let (a, b) = (t[k].min(t[(k + 1) % 3]), t[k].max(t[(k + 1) % 3]));
-                around.entry((a, b)).or_default().push(i);
-                let way = if round(a, b) { (a, b) } else { (b, a) };
-                leaning.0.insert(way);
+        self.reach = self.bulges.iter().zip(&self.slim).map(reach).collect();
+    }
+
+    /// Find the longest elements at each node that are not flatter than this.
+    fn slim(&mut self, flat: f64) {
+        for t in &self.section.triangles {
+            let heights = (-LENGTHS..=LENGTHS).rev().map(|i| factor(i) * self.size);
+            let shape = |height: f64| self.leaning.shape(&self.section, *t, [1; 3], height);
+            let height = heights.into_iter().find(|&h| shape(h) >= SURE * flat);
+            for &v in t {
+                let slim = &mut self.slim[v as usize];
+                *slim = slim.min(height.unwrap_or(f64::INFINITY));
             }
         }
-        for _ in 0..20 {
-            let mut turned = false;
-            for t in &section.triangles {
-                for k in 0..3 {
-                    let (a, b) = (t[k].min(t[(k + 1) % 3]), t[k].max(t[(k + 1) % 3]));
-                    let both = &around[&(a, b)];
-                    let worst = |leaning: &Self| {
-                        let shape =
-                            |i: &usize| leaning.shape(section, section.triangles[*i], height);
-                        both.iter().map(shape).fold(f64::INFINITY, f64::min)
-                    };
-                    let before = worst(&leaning);
-                    leaning.turn(a, b);
-                    if worst(&leaning) > before + 1e-9 {
-                        turned = true;
-                    } else {
-                        leaning.turn(a, b);
-                    }
-                }
-            }
-            if !turned {
+    }
+
+    /// Set the largest height for elements that are not flatter than this.
+    fn limit(&mut self, flat: f64, number: Number) {
+        let mut highest = self.size;
+        for i in 1..=LENGTHS {
+            let height = factor(i) * self.size;
+            self.divide(height, number);
+            if self.flattest(height) < flat {
                 break;
             }
+            highest = height;
         }
-        // One round three corners has no first one. The order of the numbers
-        // never is.
-        if section
-            .triangles
-            .iter()
-            .any(|&t| leaning.first(t).is_none())
-        {
-            let sides = leaning.0.iter().map(|&(a, b)| (a.min(b), a.max(b)));
-            leaning = Self(sides.collect());
-        }
-        leaning
+        self.highest = highest;
     }
 
-    fn turn(&mut self, a: u32, b: u32) {
-        let (from, to) = if self.0.remove(&(a, b)) {
-            (b, a)
-        } else {
-            self.0.remove(&(b, a));
-            (a, b)
+    /// How much stiffer in twist than the section the highest layers are.
+    fn stiffer(&self, factor: f64) -> f64 {
+        let height = self.height(factor);
+        let counts = self.counts(height);
+        let places = &self.section.places;
+        let mut number: HashMap<Corner, u32> = HashMap::default();
+        let mut corners: Vec<(Corner, Point3)> = Vec::new();
+        let mut tets = Vec::new();
+        for t in &self.section.triangles {
+            let steps = t.map(|v| counts[v as usize]);
+            for tet in self.leaning.prism(*t, steps, false) {
+                tets.push(tet.map(|corner| {
+                    *number.entry(corner).or_insert_with(|| {
+                        let (v, up) = corner;
+                        let [x, y] = places[v as usize];
+                        let z = height * f64::from(up) / f64::from(counts[v as usize]);
+                        corners.push((corner, Point3::new(x, y, z)));
+                        corners.len() as u32 - 1
+                    })
+                }));
+            }
+        }
+        let middle = |ends: [u32; 2]| {
+            let [((v, _), p), ((w, _), q)] = ends.map(|c| corners[c as usize]);
+            let [x, y] = *self.middles.get(&[v.min(w), v.max(w)])?;
+            Some(Point3::new(x, y, f64::midpoint(p.0[2], q.0[2])))
         };
-        self.0.insert((from, to));
+        let at: Vec<Point3> = corners.iter().map(|c| c.1).collect();
+        twist::of_layer(&at, &tets, height, middle) / self.constant() - 1.0
     }
 
-    /// Whether the side leads from `a` to `b`.
-    fn leads(&self, a: u32, b: u32) -> bool {
-        self.0.contains(&(a, b))
+    /// The torsion constant of the section.
+    fn constant(&self) -> f64 {
+        let Section { places, triangles } = &self.section;
+        *self
+            .constant
+            .get_or_init(|| twist::constant(places, triangles, &self.middles))
     }
 
-    /// The corner from which both sides lead away.
-    fn first(&self, t: [u32; 3]) -> Option<usize> {
-        (0..3).find(|&k| self.leads(t[k], t[(k + 1) % 3]) && self.leads(t[k], t[(k + 2) % 3]))
-    }
-
-    /// The three tetrahedra of the prism over a triangle, as corners of it
-    /// below or above. Turned, every side is divided the other way.
-    fn prism(&self, t: [u32; 3], turned: bool) -> [[(u32, bool); 4]; 3] {
-        // Upside down it is the same prism with every side the other way, and
-        // its elements have the wrong sign.
-        let first = self.first(t).unwrap_or(0);
-        let [a, b, c] = [t[first], t[(first + 1) % 3], t[(first + 2) % 3]];
-        let tets = if self.leads(b, c) {
-            [
-                [(a, false), (b, false), (c, false), (c, true)],
-                [(a, false), (b, false), (c, true), (b, true)],
-                [(a, false), (a, true), (b, true), (c, true)],
-            ]
-        } else {
-            [
-                [(a, false), (b, false), (c, false), (b, true)],
-                [(a, false), (c, false), (c, true), (b, true)],
-                [(a, false), (a, true), (b, true), (c, true)],
-            ]
-        };
-        if turned {
-            tets.map(|tet| {
-                let [p, q, r, s] = tet.map(|(v, top)| (v, !top));
-                [p, q, s, r]
-            })
-        } else {
-            tets
+    /// Whether the section has hardly any stiffness in twist of its own: next to
+    /// none beside its second moment of area about its middle, which a pipe has
+    /// in full.
+    fn is_open(&self) -> bool {
+        let Section { places, triangles } = &self.section;
+        // Twice the area, and what the corners and the middle of each triangle
+        // give for the moments, from the first corner.
+        let mut sums = [0.0; 4];
+        for t in triangles {
+            let [a, b, c] = t.map(|v| [0, 1].map(|k| places[v as usize][k] - places[0][k]));
+            let double = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+            let sum = [0, 1].map(|k| a[k] + b[k] + c[k]);
+            let square: f64 = [a, b, c, sum].iter().flatten().map(|x| x * x).sum();
+            let parts = [1.0, sum[0] / 3.0, sum[1] / 3.0, square / 12.0];
+            for (all, part) in sums.iter_mut().zip(parts) {
+                *all += double.abs() * part;
+            }
         }
-    }
-
-    /// The lowest SICN in the prism over a triangle, and nothing good if its
-    /// sides lead round and round.
-    fn shape(&self, section: &Section, t: [u32; 3], height: f64) -> f64 {
-        if self.first(t).is_none() {
-            return -1.0;
-        }
-        let at = |(v, top): (u32, bool)| {
-            let [x, y] = section.places[v as usize];
-            Point3::new(x, y, if top { height } else { 0.0 })
-        };
-        let shapes = self.prism(t, false).map(|tet| sicn(tet.map(at)));
-        shapes.into_iter().fold(f64::INFINITY, f64::min)
+        let [area, x, y, square] = sums;
+        let moment = 0.5 * (square - (x * x + y * y) / area);
+        self.constant() < OPEN * moment
     }
 }
 
@@ -284,6 +351,7 @@ fn pieces(part: &Shorter<'_>, short: &SurfaceMesh<'_>) -> Pieces {
 
 /// Fill the sections.
 fn sweeps(
+    prepared: &Prepared<'_>,
     part: &Shorter<'_>,
     short: &SurfaceMesh<'_>,
     pieces: &Pieces,
@@ -354,6 +422,44 @@ fn sweeps(
             (p[0] - q[0]).hypot(p[1] - q[1])
         });
         let mean = lengths.sum::<f64>() / round.len() as f64;
+        let mut edges: HashSet<[u32; 2]> = HashSet::default();
+        for [a, b, c] in &section.triangles {
+            edges.extend([[a, b], [b, c], [c, a]].map(|[a, b]| [*a.min(b), *a.max(b)]));
+        }
+        // In the plane of the section on the first piece.
+        let mut middles: HashMap<[u32; 2], Flat> = HashMap::default();
+        let mut bulges: HashMap<[u32; 2], f64> = HashMap::default();
+        let ends = |v: u32| pieces.positions[low[v as usize] as usize];
+        for ([a, b], face) in &sides {
+            let middle = ends(*a) + (ends(*b) - ends(*a)) * 0.5;
+            let side = pieces.sides[low[*a as usize] as usize]
+                .iter()
+                .find(|s| s.tag == *face);
+            let foot = prepared.faces[*face as usize].project(middle, side.map(|s| s.uv));
+            let Some(away) = foot.map(|foot| foot.point - middle) else {
+                continue;
+            };
+            let [p, q] = [a, b].map(|v| places[*v as usize]);
+            let [x, y] = [right.dot(away), up.dot(away)];
+            let bulge = x.hypot(y);
+            if bulge > 1e-6 * (p[0] - q[0]).hypot(p[1] - q[1]) {
+                let key = [*a.min(b), *a.max(b)];
+                let middle = [f64::midpoint(p[0], q[0]) + x, f64::midpoint(p[1], q[1]) + y];
+                middles.insert(key, middle);
+                bulges.insert(key, bulge);
+            }
+        }
+        let mut near = vec![0.0_f64; section.places.len()];
+        for t in &section.triangles {
+            let bulge = (0..3).filter_map(|k| {
+                let [a, b] = [t[k], t[(k + 1) % 3]];
+                bulges.get(&[a.min(b), a.max(b)])
+            });
+            let bulge = bulge.copied().fold(0.0, f64::max);
+            for v in t {
+                near[*v as usize] = near[*v as usize].max(bulge);
+            }
+        }
         let mut sweep = Sweep {
             joint: *joint,
             outer: nodes.len(),
@@ -362,15 +468,18 @@ fn sweeps(
             way,
             length,
             size: mean,
-            edges: usize::midpoint(3 * section.triangles.len(), round.len()),
+            edges: edges.into_iter().collect(),
+            middles,
+            bulges: near,
+            slim: vec![f64::INFINITY; section.places.len()],
+            reach: vec![f64::INFINITY; section.places.len()],
             highest: mean,
+            constant: OnceCell::new(),
             leaning: Leaning::new(&section, 0.5 * LARGEST * mean),
             section,
         };
-        sweep.highest = (1..=LENGTHS)
-            .map(|i| factor(i) * mean)
-            .take_while(|&h| sweep.flattest(h) >= flat)
-            .fold(mean, f64::max);
+        sweep.slim(flat);
+        sweep.limit(flat, Number::ONE);
         out.push(sweep);
     }
     Ok(out)
@@ -395,6 +504,65 @@ fn plan(sweeps: &[Sweep], fixed: usize, limit: usize) -> Result<f64, usize> {
         .ok_or_else(|| count(LARGEST))
 }
 
+/// The same with the layers divided where the outline of a section is round, so
+/// that they are no stiffer in twist than has to be. That is known only if
+/// `fixed` is.
+fn plan_true(
+    sweeps: &mut [Sweep],
+    fixed: usize,
+    limit: usize,
+    flat: f64,
+    is_known: bool,
+) -> Result<f64, usize> {
+    let mut least = usize::MAX;
+    // Stiffness, number and factor.
+    let mut best: Option<(f64, Number, f64)> = None;
+    let set = |sweeps: &mut [Sweep], number: Number, factor: f64| {
+        for sweep in sweeps {
+            sweep.divide(sweep.height(factor), number);
+        }
+    };
+    let numbers = [false, true].map(|slim| DIVIDED.map(|round| Number { round, slim }));
+    for number in numbers.into_iter().flatten() {
+        if number.slim && best.is_some_and(|best| best.0 <= TWISTED) {
+            break;
+        }
+        for sweep in &mut *sweeps {
+            sweep.limit(flat, number);
+        }
+        let mut found = None;
+        for factor in (0..=LENGTHS).map(factor) {
+            set(sweeps, number, factor);
+            let count = fixed + sweeps.iter().map(|s| s.nodes(factor)).sum::<usize>();
+            if count as f64 <= TRUEST * limit as f64 {
+                found = Some(factor);
+                break;
+            }
+            least = least.min(count);
+        }
+        let Some(factor) = found else { continue };
+        if !is_known {
+            return Ok(factor);
+        }
+        let stiffer = sweeps.iter().map(|s| s.stiffer(factor));
+        let stiffer = stiffer.fold(f64::NEG_INFINITY, f64::max);
+        if best.is_none_or(|best| stiffer < best.0) {
+            best = Some((stiffer, number, factor));
+        }
+        if stiffer <= TRUE {
+            break;
+        }
+    }
+    let Some((_, number, factor)) = best else {
+        return Err(least);
+    };
+    for sweep in &mut *sweeps {
+        sweep.limit(flat, number);
+    }
+    set(sweeps, number, factor);
+    Ok(factor)
+}
+
 /// Nodes of a ten-node mesh with `tets` elements, `nodes` corners and a
 /// boundary of `outer` corners and `triangles`.
 const fn ten_nodes(nodes: usize, tets: usize, outer: usize, triangles: usize) -> usize {
@@ -410,23 +578,31 @@ pub fn whole<'a>(
     part: &Shorter<'a>,
     short: SurfaceMesh<'_>,
     options: &MeshOptions,
-    across: f64,
+    longer: Longer,
 ) -> Result<Made<'a>, MeshError> {
     let limit = options.max_nodes.unwrap_or(usize::MAX);
     let pieces = pieces(part, &short);
-    let flat = (FLATTEST - FLAT) * ease(across) + FLAT;
+    let flat = (FLATTEST - FLAT) * ease(longer.across) + FLAT;
     // Every triangle outside comes with two nodes, and more inside.
     let ends = 2 * short.triangles.len();
     let mut least = usize::MAX;
     let mut found = None;
     for apart in APART {
-        let sweeps = sweeps(part, &short, &pieces, apart, flat)?;
-        if let Err(count) = plan(&sweeps, ends, limit) {
+        let mut sweeps = sweeps(prepared, part, &short, &pieces, apart, flat)?;
+        let plan = |sweeps: &mut [Sweep], fixed: usize, is_known: bool| {
+            if longer.bulge.is_some() {
+                plan_true(sweeps, fixed, limit, flat, is_known)
+            } else {
+                plan(sweeps, fixed, limit)
+            }
+        };
+        if let Err(count) = plan(&mut sweeps, ends, false) {
             least = least.min(count);
             continue;
         }
         let filled = Filled::new(&pieces, &sweeps, &short, options)?;
-        match plan(&sweeps, filled.ten_nodes, limit) {
+        prepared.count(0, filled.tets.len());
+        match plan(&mut sweeps, filled.ten_nodes, true) {
             Ok(factor) => {
                 found = Some((sweeps, filled, factor));
                 break;
@@ -440,12 +616,21 @@ pub fn whole<'a>(
     let mut out = Whole::new(&pieces);
     let mut runs = part.map.runs.clone();
     let mut used = 1.0_f64;
+    let mut twist = f64::NEG_INFINITY;
+    let mut open = false;
+    let bulges = sweeps.iter().flat_map(|s| &s.bulges);
+    let bulge = bulges.copied().fold(0.0, f64::max);
     for sweep in &sweeps {
         let heights = sweep.layers(factor);
         let largest = heights.iter().copied().fold(0.0, f64::max);
         let run = &mut runs[sweep.joint.run];
         run.factor = run.factor.max(largest / sweep.size);
         used = used.max(run.factor);
+        let stiffer = sweep.stiffer(factor);
+        if stiffer > twist {
+            twist = stiffer;
+            open = sweep.is_open();
+        }
         out.draw(prepared, sweep, &heights);
     }
     let curves = out.curves(prepared, part, &short, &pieces)?;
@@ -477,10 +662,13 @@ pub fn whole<'a>(
         coarsened: None,
         stretched: Some(Stretching {
             factor: used,
-            across,
+            across: longer.across,
+            twist,
             runs,
             needed_nodes: None,
             max_nodes: limit,
+            bulge,
+            open,
         }),
     };
     Ok(Made::Mesh(Box::new(mesh.checked()?)))
@@ -630,68 +818,72 @@ impl Whole {
         let mut below = end(0);
         let mut at = 0.0;
         for (layer, height) in heights.iter().enumerate() {
+            let counts = sweep.counts(*height);
+            let mut node = |v: usize, at: f64| {
+                if v >= sweep.outer {
+                    let [x, y] = sweep.section.places[v];
+                    self.inner
+                        .push(origin + right * x + up * y + sweep.way * at);
+                    return Node::Inner(self.inner.len() as u32 - 1);
+                }
+                let f = at / sweep.length;
+                let ends = columns[v].ends.map(|v| self.positions[v as usize]);
+                // The faces are straight here, and so is the way from one place
+                // on them to the other.
+                let p = ends[0] + (ends[1] - ends[0]) * f;
+                let mut sides = self.sides[columns[v].ends[0] as usize].clone();
+                for side in &mut sides {
+                    let face = &prepared.faces[side.tag as usize];
+                    if let Some(foot) = face.project(p, Some(side.uv)) {
+                        (side.uv, side.normal) = (foot.uv, foot.normal);
+                    }
+                }
+                self.positions.push(p);
+                self.sides.push(sides);
+                let node = self.positions.len() as u32 - 1;
+                columns[v].nodes.push((f, node));
+                Node::Outer(node)
+            };
+            // The nodes of each column between the two sides of the layer.
+            let between: Vec<Vec<Node>> = (0..count)
+                .map(|v| {
+                    let step = height / f64::from(counts[v]);
+                    let new = (1..counts[v]).map(|i| node(v, step.mul_add(f64::from(i), at)));
+                    new.collect()
+                })
+                .collect();
             at += height;
             let above = if layer + 1 == heights.len() {
                 end(1)
             } else {
-                let f = at / sweep.length;
-                (0..count)
-                    .map(|v| {
-                        if v >= sweep.outer {
-                            let [x, y] = sweep.section.places[v];
-                            self.inner
-                                .push(origin + right * x + up * y + sweep.way * at);
-                            return Node::Inner(self.inner.len() as u32 - 1);
-                        }
-                        let ends = columns[v].ends.map(|v| self.positions[v as usize]);
-                        // The faces are straight here, and so is the way from
-                        // one place on them to the other.
-                        let p = ends[0] + (ends[1] - ends[0]) * f;
-                        let mut sides = self.sides[columns[v].ends[0] as usize].clone();
-                        for side in &mut sides {
-                            let face = &prepared.faces[side.tag as usize];
-                            if let Some(foot) = face.project(p, Some(side.uv)) {
-                                (side.uv, side.normal) = (foot.uv, foot.normal);
-                            }
-                        }
-                        self.positions.push(p);
-                        self.sides.push(sides);
-                        let node = self.positions.len() as u32 - 1;
-                        columns[v].nodes.push((f, node));
-                        Node::Outer(node)
-                    })
-                    .collect()
+                (0..count).map(|v| node(v, at)).collect()
             };
             let turned = layer % 2 == 1;
-            let node = |(v, top): (u32, bool)| {
-                if top {
-                    above[v as usize]
+            let node = |(v, up): Corner| {
+                let v = v as usize;
+                if up == 0 {
+                    below[v]
+                } else if up == counts[v] {
+                    above[v]
                 } else {
-                    below[v as usize]
+                    between[v][up as usize - 1]
                 }
             };
             for t in &sweep.section.triangles {
-                self.tets
-                    .extend(sweep.leaning.prism(*t, turned).map(|tet| tet.map(node)));
+                let steps = t.map(|v| counts[v as usize]);
+                let tets = sweep.leaning.prism(*t, steps, turned);
+                self.tets.extend(tets.into_iter().map(|tet| tet.map(node)));
             }
             let outer = |corner| match node(corner) {
                 Node::Outer(v) => v,
                 Node::Inner(_) | Node::Section(..) => u32::MAX,
             };
-            for &([a, b], face) in &sweep.sides {
-                let sides = if sweep.leaning.leads(a, b) == turned {
-                    [
-                        [(a, false), (b, false), (a, true)],
-                        [(b, false), (b, true), (a, true)],
-                    ]
-                } else {
-                    [
-                        [(a, false), (b, false), (b, true)],
-                        [(a, false), (b, true), (a, true)],
-                    ]
-                };
-                self.triangles.extend(sides.map(|t| t.map(outer)));
-                self.tags.extend([face; 2]);
+            for &(side, face) in &sweep.sides {
+                let steps = side.map(|v| counts[v as usize]);
+                let wall = sweep.leaning.wall(side, steps, turned);
+                self.tags.extend(wall.iter().map(|_| face));
+                self.triangles
+                    .extend(wall.into_iter().map(|t| t.map(outer)));
             }
             below = above;
         }
@@ -823,60 +1015,5 @@ impl Whole {
             positions,
             tets,
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use openfea_tetra::math::orient3d;
-
-    use super::*;
-
-    #[test]
-    fn a_prism_is_filled_whichever_way_its_sides_lead() {
-        let places = vec![[0.0, 0.0], [1.0, 0.1], [0.3, 0.8]];
-        let t = [0, 1, 2];
-        let section = Section {
-            places: places.clone(),
-            triangles: vec![t],
-        };
-        let mut found = 0;
-        for ways in 0..8 {
-            let way = |k: u32| {
-                let ends = (k, (k + 1) % 3);
-                if ways >> k & 1 == 0 {
-                    ends
-                } else {
-                    (ends.1, ends.0)
-                }
-            };
-            let leaning = Leaning((0..3).map(way).collect());
-            if leaning.first(t).is_none() {
-                continue;
-            }
-            found += 1;
-            for turned in [false, true] {
-                let prism = leaning.prism(t, turned);
-                let volume = |tet: &[(u32, bool); 4]| {
-                    let [a, b, c, d] = tet.map(|(v, top)| {
-                        let [x, y] = places[v as usize];
-                        Point3::new(x, y, if top { 2.0 } else { 0.0 })
-                    });
-                    assert!(orient3d(a, b, c, d) > 0.0);
-                    (b - a).cross(c - a).dot(d - a) / 6.0
-                };
-                // Half of 1.0 x 0.8 - 0.3 x 0.1, times the height.
-                assert!((prism.iter().map(volume).sum::<f64>() - 0.77).abs() < 1e-12);
-                for tet in prism {
-                    for (v, _) in tet.iter().filter(|c| !c.1) {
-                        for (w, _) in tet.iter().filter(|c| c.1 && c.0 != *v) {
-                            assert_ne!(leaning.leads(*v, *w), turned);
-                        }
-                    }
-                }
-            }
-        }
-        assert_eq!(found, 6);
-        assert!(Leaning::new(&section, 5.0).first(t).is_some());
     }
 }

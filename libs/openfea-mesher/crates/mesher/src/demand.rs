@@ -38,6 +38,9 @@ pub struct Wishes {
     pub options: MeshOptions,
     /// How much larger the elements may be at the sections.
     across: f64,
+    /// How far a side round a curve may be from it at a section. If this is
+    /// given, those sides are not larger there than elsewhere.
+    bulge: Option<f64>,
     sections: Vec<Slack>,
 }
 
@@ -59,17 +62,25 @@ impl Wishes {
         Self {
             options,
             across: 1.0,
+            bulge: None,
             sections: Vec::new(),
         }
     }
 
-    /// Up to `across` times those sizes near some sections, and no elements on
-    /// thin curved walls that would fold.
+    /// Up to `across` times those sizes near some sections, but round a curve
+    /// only if there is no largest `bulge`, and no elements on thin curved walls
+    /// that would fold.
     #[must_use]
-    pub fn near(options: MeshOptions, across: f64, sections: Vec<Slack>) -> Self {
+    pub fn near(
+        options: MeshOptions,
+        across: f64,
+        bulge: Option<f64>,
+        sections: Vec<Slack>,
+    ) -> Self {
         Self {
             options,
             across,
+            bulge,
             sections,
         }
     }
@@ -80,11 +91,15 @@ impl Wishes {
         self.options.max_size * self.across
     }
 
+    /// One at a section, and zero where it is not felt.
+    fn nearest(&self, p: Point3) -> f64 {
+        let near = |s: &Slack| 1.0 - s.way.dot(p - s.at).abs() / s.reach;
+        self.sections.iter().map(near).fold(0.0, f64::max)
+    }
+
     /// How much larger the elements may be at a place.
     fn wider(&self, p: Point3) -> f64 {
-        let near = |s: &Slack| 1.0 - s.way.dot(p - s.at).abs() / s.reach;
-        let nearest = self.sections.iter().map(near).fold(0.0, f64::max);
-        (self.across - 1.0) * nearest + 1.0
+        (self.across - 1.0) * self.nearest(p) + 1.0
     }
 
     /// The sizes at a place.
@@ -94,7 +109,31 @@ impl Wishes {
 
     /// Sharpest turn across one element at a place, in radians.
     pub(crate) fn turn(&self, p: Point3) -> f64 {
-        MAX_TURN * (1.0 + ease(self.wider(p)))
+        MAX_TURN * (1.0 + self.ease(p))
+    }
+
+    /// How far round elements at a place may be from what keeps them good.
+    fn ease(&self, p: Point3) -> f64 {
+        if self.bulge.is_some() {
+            0.0
+        } else {
+            ease(self.wider(p))
+        }
+    }
+
+    /// The size for a curvature at a place.
+    fn round(&self, k: f64, p: Point3) -> f64 {
+        let Some(bulge) = self.bulge.filter(|_| k > 0.0) else {
+            return curvature_size(k, &self.at(p), self.turn(p));
+        };
+        let size = curvature_size(k, &self.options, MAX_TURN);
+        let nearest = self.nearest(p);
+        if nearest > 0.0 {
+            let close = (8.0 * bulge / (k * nearest)).sqrt();
+            size.min(close.max(FINEST * self.options.min_size))
+        } else {
+            size
+        }
     }
 }
 
@@ -146,7 +185,7 @@ pub fn edge_demands(carrier: &EdgeCarrier<'_>, wishes: &Wishes) -> Vec<SizeDeman
         }
         let k = turned / covered;
         let options = &wishes.at(at);
-        let size = curvature_size(k, options, wishes.turn(at));
+        let size = wishes.round(k, at);
         if size < options.max_size && (s - last >= 0.5 * size || i + 1 == samples.len()) {
             last = s;
             out.push(SizeDemand {
@@ -191,7 +230,7 @@ pub fn face_demands(work: &Work<'_>, wishes: &Wishes, out: &mut Vec<SizeDemand>)
         // Where some places allow larger elements the others say what is
         // allowed there.
         if worst > 0.0 || options.max_size < wishes.max_size() {
-            let size = curvature_size(worst, options, wishes.turn(work.pos[v]));
+            let size = wishes.round(worst, work.pos[v]);
             out.push(SizeDemand {
                 at: work.pos[v],
                 size,
@@ -306,7 +345,7 @@ pub fn wall_demands(work: &Work<'_>, wishes: &Wishes, out: &mut Vec<SizeDemand>)
             let mut size = (nearest * options.thickness_factor).max(options.min_size);
             if !wishes.sections.is_empty() {
                 let bend = curvature(work, t).max(f64::MIN_POSITIVE);
-                let fold = FOLD * (1.0 + 0.25 * ease(wishes.wider(at)));
+                let fold = FOLD * (1.0 + 0.25 * wishes.ease(at));
                 let folds = (fold * nearest / bend).sqrt();
                 size = size.min(folds.max(FINEST * options.min_size));
             }

@@ -29,8 +29,10 @@
 //!    allows, or with smaller elements around those that would fold. Too many
 //!    nodes are first saved along the straight pieces of the part (`straight`,
 //!    [`stretch`]): these are taken out (`shorter`), and in the finished mesh a
-//!    flat section (`section`) is drawn out in their place (`sweep`). If that
-//!    is not enough all elements get larger. The result says what was changed.
+//!    flat section (`section`) is drawn out in their place (`sweep`, `layer`).
+//!    Where that makes the piece too stiff in `twist`, elements round curves
+//!    get shorter again (`truer`). If all that is not enough all elements get
+//!    larger. The result says what was changed.
 //!
 //! A solid of several separate lumps is refused unless
 //! [`MeshOptions::separate_lumps`] is set: a support on one of them does not
@@ -70,6 +72,7 @@ pub mod crease;
 pub mod crossing;
 pub mod demand;
 pub mod error;
+mod layer;
 pub mod measure;
 pub mod nearest;
 pub mod options;
@@ -87,6 +90,8 @@ pub mod stretch;
 pub mod surface;
 mod sweep;
 pub mod tree;
+mod truer;
+mod twist;
 pub mod unfold;
 pub mod volume;
 pub mod work;

@@ -36,6 +36,13 @@ pub struct Stretching {
     /// How much larger than elsewhere the elements were allowed to be across
     /// the straight pieces, away from their ends. One if that was not needed.
     pub across: f64,
+    /// How much stiffer in twist the longest elements make a straight piece than
+    /// its section is, as a part of that: the most for any piece, for a
+    /// Poisson's ratio of 0.3 and ten-node elements with four places of
+    /// integration. Long elements that go around a curve can not follow a twist.
+    /// In a pipe or a closed section that is hardly felt, in a thin open one it
+    /// is. Bending and pull are not affected.
+    pub twist: f64,
     /// The straight pieces, without their ends, where nothing is stretched.
     pub runs: Vec<Run>,
     /// Nodes the size asked for needs without this, if such a mesh was
@@ -43,6 +50,10 @@ pub struct Stretching {
     pub needed_nodes: Option<usize>,
     /// The limit.
     pub max_nodes: usize,
+    /// The largest distance between a curved side of a section and its chord.
+    pub(crate) bulge: f64,
+    /// Whether the piece with the largest `twist` has an open section.
+    pub(crate) open: bool,
 }
 
 /// A piece of the part with longer elements.
@@ -61,6 +72,10 @@ pub(crate) struct Longer {
     /// [`Stretching::across`].
     pub across: f64,
     pub ends: Ends,
+    /// How far a side round a curve of the section may be from it, if the
+    /// elements there have to be as short as it takes for the stiffness in
+    /// twist.
+    pub bulge: Option<f64>,
 }
 
 /// What stays as it is next to the ends of a straight piece. All lengths are
@@ -85,6 +100,11 @@ impl Ends {
     /// them are as thin as the elements are wide, and only grow from there.
     pub(crate) const SHORT: Self = Self {
         near: [0.5, 0.5],
+        slender: 3.0,
+    };
+    /// The same for sections that need all nodes for their stiffness in twist.
+    pub(crate) const SHORTEST: Self = Self {
+        near: [0.25, 0.25],
         slender: 3.0,
     };
 }

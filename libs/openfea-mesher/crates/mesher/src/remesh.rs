@@ -216,6 +216,10 @@ fn least_triangles(work: &Work<'_>, limit: f64) -> f64 {
     count
 }
 
+/// A mesh that has grown to this many times the triangles allowed in one pass does
+/// not get back below them: the passes after it take away a tenth at most.
+const TOO_FAR: f64 = 1.25;
+
 /// One adaptation of the mesh to the field in force.
 fn adapt(work: &mut Work<'_>, wishes: &Wishes, passes: usize) -> Result<(), MeshError> {
     let options = &wishes.options;
@@ -247,6 +251,13 @@ fn adapt(work: &mut Work<'_>, wishes: &Wishes, passes: usize) -> Result<(), Mesh
     let steps: usize = plans.iter().map(|p| p.len() - 1).sum();
     within_limits(steps / 3 * 2, work.tris.len(), options.max_triangles)?;
 
+    // A start of many needles is another matter: they get fewer in every pass.
+    let grows = work.live() <= options.max_triangles;
+    let most = if grows {
+        limit * TOO_FAR
+    } else {
+        f64::INFINITY
+    };
     for pass in 0..passes {
         for (c, plan) in plans.iter().enumerate() {
             fit_chain(work, c, plan);
@@ -255,6 +266,11 @@ fn adapt(work: &mut Work<'_>, wishes: &Wishes, passes: usize) -> Result<(), Mesh
         split_long(work, options)?;
         merge_short(work);
         flips(work);
+        if work.live() as f64 > most {
+            return Err(MeshError::TooManyTriangles {
+                limit: options.max_triangles,
+            });
+        }
         for _ in 0..if pass + 1 == passes { 4 } else { 2 } {
             for (c, plan) in plans.iter().enumerate() {
                 slide_chain(work, c, plan);
