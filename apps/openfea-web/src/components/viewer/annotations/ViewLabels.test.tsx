@@ -113,6 +113,45 @@ test("the box takes the place of its label, off the arrow", () => {
   }
 });
 
+test("in a wide window the label of a load shows when the pointer or the keyboard comes to it, and what was asked for stays", () => {
+  const frame = { x: 0, y: 0, width: 400, height: 300 };
+  const load = placed({ label: { id: "load:a", name: "L1", text: "1,000 N", tone: "load" } });
+  const peak = placed({ label: { id: "peak", text: "Peak 146 MPa", peak: true }, place: { x: 200, y: 250 }, x: 10, y: 240 });
+  const probe = placed({ label: { id: "probe", text: "12 MPa" } });
+  const store = createStore<LabelView>({ frame, labels: [load, peak, probe], turnTo: vi.fn() });
+  const { container } = render(<ViewLabels store={store} themeMode="light" onOpenEntry={vi.fn()} onPointing />);
+  const waiting = () => [...container.querySelectorAll(".view-label.waiting")].map(({ textContent }) => textContent!.trim());
+  const pointAt = (clientX: number, clientY: number, buttons = 0) => fireEvent.pointerMove(container, { clientX, clientY, buttons });
+
+  expect(waiting()).toEqual(["L1 1,000 N", "Peak 146 MPa"]);
+  pointAt(210, 40);
+  expect(waiting()).toEqual(["Peak 146 MPa"]);
+  // On the way to the text it would go away again.
+  pointAt(60, 30);
+  expect(waiting()).toEqual(["Peak 146 MPa"]);
+  // Not while the part is turned.
+  pointAt(210, 245, 1);
+  expect(waiting()).toEqual(["Peak 146 MPa"]);
+  pointAt(390, 150);
+  expect(waiting()).toHaveLength(2);
+  act(() => screen.getByRole("button", { name: /^L1/ }).focus());
+  expect(waiting()).toEqual(["Peak 146 MPa"]);
+});
+
+test("a card over the view from outside it is in the way of the labels", () => {
+  const [app, shell, card] = [document.createElement("div"), document.createElement("div"), document.createElement("div")];
+  app.className = "app-shell";
+  card.dataset.overPart = "";
+  card.getBoundingClientRect = () => new DOMRect(114, 214, 260, 200);
+  app.appendChild(shell);
+  app.appendChild(card);
+  const canvas = new DOMRect(100, 200, 900, 600);
+  expect(obstaclesIn(shell, canvas)).toEqual([{ x: 14, y: 14, width: 260, height: 200 }]);
+  // Under the view it is not.
+  card.getBoundingClientRect = () => new DOMRect(114, 800, 260, 200);
+  expect(obstaclesIn(shell, canvas)).toEqual([]);
+});
+
 test("a notice over the viewer is in the way of the labels too", () => {
   const [area, shell, notice] = [document.createElement("div"), document.createElement("div"), document.createElement("div")];
   notice.className = "workspace-notice";

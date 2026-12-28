@@ -48,7 +48,7 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
         refused = result.rejected;
         return withNews(state, refused);
       }
-      const next = withMessage({ ...state, document: commitProject(state.document, { label, change: result.message }, replaceStudy(project, result.study)) }, result.message);
+      const next = (result.tells ? withNews : withMessage)({ ...state, document: commitProject(state.document, { label, change: result.message }, replaceStudy(project, result.study)) }, result.message);
       return after ? after(next) : next;
     });
     return refused;
@@ -61,7 +61,7 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
       const result = edit(study, state);
       if (!project || !result || "rejected" in result || !studyHasGeneratedMesh(study)) return result;
       if (meshInputsSignature(project, result.study) === meshInputsSignature(project, study)) return result;
-      return { study: patchedStudy(result.study, { meshSettings: meshSettingsWithoutMesh(study.meshSettings) }), message: `${result.message} The next run builds a new mesh.` };
+      return { ...result, study: patchedStudy(result.study, { meshSettings: meshSettingsWithoutMesh(study.meshSettings) }), message: `${result.message} The next run builds a new mesh.` };
     }, after);
   }
 
@@ -266,9 +266,10 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
         if (!project || !from) return state;
         const study = deriveStudyForType(from, type, { id: newStudyId(), name: uniqueStudyName(project, STUDY_TYPES[type].label) });
         const remesh = studyHasGeneratedMesh(from) && !studyHasGeneratedMesh(study);
-        return withMessage(
+        const { notes } = boundariesFor(from, type);
+        return (notes.length ? withNews : withMessage)(
           { ...state, document: addStudyToDocument(state.document, study, "Add study") },
-          [`${study.name} study added from ${from.name}.`, ...boundariesFor(from, type).notes, ...(remesh ? ["The next run builds a new mesh."] : [])].join(" ")
+          [`${study.name} study added from ${from.name}.`, ...notes, ...(remesh ? ["The next run builds a new mesh."] : [])].join(" ")
         );
       }), ALL_FIELDS);
     },

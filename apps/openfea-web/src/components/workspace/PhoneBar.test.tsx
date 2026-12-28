@@ -21,7 +21,7 @@ afterEach(() => {
 
 function Phone() {
   const study = useWorkspaceState(studyOf)!;
-  return <><TableSheet study={study} onPhone /><PhoneOverlay /><PhoneBar study={study} /></>;
+  return <><TableSheet study={study} onPhone /><PhoneOverlay hasNews /><PhoneBar study={study} /></>;
 }
 
 async function show() {

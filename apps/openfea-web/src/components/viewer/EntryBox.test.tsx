@@ -2,12 +2,13 @@
 import type { Load } from "@openfea/schema";
 import { loadColumns } from "@openfea/study-core";
 import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { ONE_COLUMN_QUERY } from "../../hooks/useMediaQuery";
 import type { EntryType } from "../../state/entryCommands";
 import { patchSlice } from "../../state/workspaceState";
 import { bore, field, FS1, L1, load, showPart, studyWith, support, top } from "../panels/boundary/testPart";
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 const box = () => screen.queryByRole("group", { name: / on the part$/ });
 const inBox = () => within(box()!);
@@ -22,14 +23,14 @@ function fromCard(entryType: EntryType, face = top) {
 }
 
 describe("the box at the arrow", () => {
-  test("has the cursor after a type was chosen in the card, and says what the number means", () => {
+  test("has the cursor after a type was chosen in the card, and asks for the number until it is typed", () => {
     const app = fromCard("force");
     const force = number("L1 force");
     expect(document.activeElement).toBe(force);
     expect(force).toMatchObject({ value: "", placeholder: "1.5 kN" });
     expect(box()!.textContent).toContain("Type the force");
     fireEvent.change(force, { target: { value: "1.5 kN" } });
-    expect(box()!.textContent).toContain("about 153 kg");
+    expect(box()!.textContent).not.toContain("Type the force");
     expect(app.study().loads[0]!.parameters.value).toBeUndefined();
     fireEvent.blur(force);
     expect(app.study().loads[0]!.parameters.value).toBe(1500);
@@ -76,18 +77,27 @@ describe("the box at the arrow", () => {
   test("leaves the cursor where it is when the entry was opened elsewhere, and goes when the form closes", () => {
     const app = showPart(studyWith({ loads: [load("L1", "pressure", { value: 2000, units: "kPa", direction: [0, 0, -1], directionMode: "Opposite normal" })] }), { openEntry: L1, box: true });
     expect(box()!.contains(document.activeElement)).toBe(false);
-    expect(box()!.textContent).toMatch(/adds up to 2,000\sN/);
-    fireEvent.change(inBox().getByRole("combobox", { name: "Direction" }), { target: { value: "Normal" } });
-    expect(app.entry(L1)!.parameters.direction).toEqual([0, 0, 1]);
     act(() => app.selection.goToStep("mesh"));
     expect(box()).toBeNull();
   });
 
-  test("shows typed components as they are, and leaves their numbers to the form", () => {
-    showPart(studyWith({ loads: [load("L1", "force", { value: 5, units: "N", direction: [0.6, 0, -0.8], directionMode: "typed" })] }), { openEntry: L1, box: true });
-    expect(inBox().getByRole("combobox", { name: "Direction" })).toHaveProperty("value", "typed");
-    expect(inBox().queryByRole("textbox", { name: "X" })).toBeNull();
+  test("has the number only, and leads to its form for the rest", () => {
+    const app = showPart(studyWith({ loads: [load("L1", "force", { value: 5, units: "N", direction: [0.6, 0, -0.8], directionMode: "typed" })] }), { openEntry: L1, box: true });
+    expect(inBox().getAllByRole("textbox")).toEqual([number("L1 force")]);
+    expect(inBox().queryByRole("combobox")).toBeNull();
+    expect(app.store.getState().settings.showsForm).toBe(false);
+    fireEvent.click(inBox().getByRole("button", { name: "More of L1" }));
+    expect(app.store.getState().settings.showsForm).toBe(true);
     expect(field("X")).toBeTruthy();
+  });
+
+  test("has the direction and what the size means where its form is under the part", () => {
+    vi.spyOn(window, "matchMedia").mockImplementation((query) => ({ matches: query === ONE_COLUMN_QUERY, media: query, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList);
+    const app = showPart(studyWith({ loads: [load("L1", "force", { value: 1500, units: "N", direction: [0, 0, -1] })] }), { openEntry: L1, box: true });
+    expect(box()!.textContent).toMatch(/153 kg/);
+    expect(inBox().queryByRole("button", { name: "More of L1" })).toBeNull();
+    fireEvent.change(inBox().getByRole("combobox"), { target: { value: "+X" } });
+    expect(app.study().loads[0]!.parameters.direction).toEqual([1, 0, 0]);
   });
 
   describe("the size of a load", () => {
@@ -101,7 +111,7 @@ describe("the box at the arrow", () => {
       act(() => app.entries.pull(L1, 1.5, false));
       act(() => app.entries.pull(L1, 1.51, false));
       expect([number("L1 force").value, field("Force").value]).toEqual(["5100", "5100"]);
-      expect(box()!.textContent).toContain("about 520.1 kg");
+      expect(screen.getByText(/^About 520\.1 kg\./)).toBeTruthy();
       expect(app.select.loadMarkers(app.store.getState())).toEqual([expect.objectContaining({ value: 5100, stretch: 1.5 })]);
       expect([app.study().loads[0]!.parameters.value, app.steps()]).toEqual([3400, steps]);
       act(() => app.entries.endPull(true));

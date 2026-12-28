@@ -6,6 +6,8 @@ import { faceSelectionForFace } from "../namedSelections";
 export interface StudyEdit {
   study: Study;
   message: string;
+  /** More came of it than was asked for, so the message is shown and not only logged. */
+  tells?: boolean;
 }
 
 /** A changed study, why it cannot be changed, or null when nothing changes. */

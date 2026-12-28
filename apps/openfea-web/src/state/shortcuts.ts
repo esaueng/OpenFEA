@@ -50,7 +50,8 @@ export function listenForShortcuts({ store }: WorkspaceRuntime, actions: Shortcu
       return;
     }
     if (key === "escape") {
-      const needsKey = editing && !(event.target as HTMLElement).matches(WITHOUT_TEXT);
+      // A field keeps its typed text to itself, and the next press closes the form that lies over the part.
+      const needsKey = editing && !(event.target as HTMLElement).matches(`${WITHOUT_TEXT}, .settings-card.form *`);
       if (!needsKey && !state.navigation.homeRequested && (!state.popover || state.popover === "outline") && !target.document.querySelector(CLOSED_BY_ESCAPE)) actions.escape();
       return;
     }
@@ -72,8 +73,17 @@ const OUTLINE_STORAGE_KEY = "opencae.outline.docked";
 
 export const readSingleKeyShortcuts = () => readSwitch(SINGLE_KEY_STORAGE_KEY);
 export const rememberSingleKeyShortcuts = (enabled: boolean) => rememberSwitch(SINGLE_KEY_STORAGE_KEY, enabled);
-export const readOutlineDocked = () => readSwitch(OUTLINE_STORAGE_KEY);
 export const rememberOutlineDocked = (docked: boolean) => rememberSwitch(OUTLINE_STORAGE_KEY, docked);
+
+/** Null until the outline was opened or closed on this device. */
+export function readOutlineDocked(): boolean | null {
+  try {
+    const stored = window.localStorage.getItem(OUTLINE_STORAGE_KEY);
+    return stored === null ? null : stored !== "off";
+  } catch {
+    return null;
+  }
+}
 
 /** A choice kept on this device. On until it is switched off. */
 function readSwitch(key: string): boolean {

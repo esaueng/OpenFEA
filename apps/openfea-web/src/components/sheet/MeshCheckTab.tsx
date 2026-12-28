@@ -187,7 +187,7 @@ function PlaceReading({ place, study, check, finer, run, lines, isLeftOut, isMov
   unitSystem: UnitSystem;
 }) {
   const workspace = useWorkspace();
-  const activeStep = useWorkspaceState((state) => state.navigation.activeStep);
+  const activeStep = useWorkspaceState(workspace.select.shownStep);
   const canRun = useWorkspaceState(workspace.select.canRun);
   const name = NAMES_IN_TEXT[place];
   const atPlace = place === "corner" ? "at the corner" : "at the edge";
@@ -244,7 +244,7 @@ function CheckRun({ study, caseId, hasRecord, unitSystem, onRun, onStop }: { stu
   const convergence = useWorkspaceState((state) => state.mesh.convergence);
   const gaps = useWorkspaceState(select.gaps);
   const setup = useWorkspaceState((state) => state.setup);
-  const activeStep = useWorkspaceState((state) => state.navigation.activeStep);
+  const activeStep = useWorkspaceState(select.shownStep);
   const isBusy = useWorkspaceState((state) => state.mesh.active !== null || isSolverRunning(state));
   const [closing] = gaps[0] ? answerButtons([closingAction(gaps[0], setup)], { study, activeStep, canRun: false, unitSystem, report: { busy: false, disabled: false } }) : [];
   const obstacle = gaps.length ? `Missing for the check: ${missingText(gaps)}`

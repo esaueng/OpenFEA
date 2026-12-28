@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-libra
 import type { DisplayFace, DisplayModel, Load, Study } from "@openfea/schema";
 import { afterEach, describe, expect, test } from "vitest";
 import { sampleProject } from "../../../state/testSupport";
-import { bore, button, choices, choose, enter, face, field, FS1, L1, load, part, select, showPart, side, studyWith, support, takeFrom, top, type } from "./testPart";
+import { bore, button, choices, choose, enter, face, field, FS1, L1, load, onPhone, part, select, showPart, side, studyWith, support, takeFrom, top, type } from "./testPart";
 
 afterEach(cleanup);
 
@@ -166,11 +166,11 @@ describe("what a size means stands beside it", () => {
     expect(screen.queryByText(/Total force/)).toBeNull();
   });
 
-  test("is the same force in the box and in the form", () => {
+  test("and the box at the arrow has only the size", () => {
     const half = face("half", "Half bore", [0, 0, 2 / Math.PI], { surfaceType: "cylindrical" });
     const displayModel = { ...part, faces: [half] };
     open(studyWith({ loads: [load("L1", "pressure", intoTop, "s-half")] }, displayModel), { displayModel, box: true });
-    expect(screen.getByText("net force 63.66 N")).toBeTruthy();
+    expect(within(screen.getByRole("group", { name: "L1 on the part" })).queryByText(/net force/i)).toBeNull();
     expect(screen.getByText("Net force 63.66 N over 1,000 mm², because the face is curved.")).toBeTruthy();
   });
 
@@ -647,7 +647,8 @@ describe("a support", () => {
   });
 });
 
-test("its menu removes it, and the arrow goes back to the list", () => {
+test("its menu removes it, and on a phone the arrow goes back to the list", () => {
+  onPhone();
   const app = open(studyWith({ loads: [force, load("L2", "force", down, "s-side")] }));
   fireEvent.click(button("Back to all loads"));
   expect(app.openEntry()).toBeNull();

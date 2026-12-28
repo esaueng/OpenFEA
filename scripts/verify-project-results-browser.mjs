@@ -142,7 +142,7 @@ async function run() {
     project.studies[0].loads[0].parameters.value = 500;
     return { project, previous, displayModel, active, other, results: { completedRunId: 'run-local-history-proof', summary, fields: active.fields, variants: [active], variantRefs: [active, other].map(({id,name,kind,caseId}) => ({id,name,kind,caseId,persistedSeparately:true})), activeVariantId: active.id } };
   })()`));
-  async function restore(projectFile, ui, readySelector = ".result-bar-cases") {
+  async function restore(projectFile, ui, readySelector = '.work-bar [aria-label^="Load case:"]') {
     const token = `${Date.now()}-${Math.random()}`;
     await callInPage(cdp, (projectFile, ui, token) => {
       sessionStorage.setItem('openfea-test-fixture', JSON.stringify({ projectFile, ui, token }));
@@ -175,7 +175,7 @@ async function run() {
     await evaluate(cdp, `document.querySelector('[aria-label="${direction} last change"]').click()`);
     // Undo/redo keep the previous results on screen but mark them outdated (they can't be
     // reported, exported or saved) instead of discarding them.
-    await waitFor("outdated results", () => evaluate(cdp, 'Boolean(document.querySelector(".result-bar-cases")) && document.querySelector(".answer-strip")?.textContent.startsWith("Outdated.") && document.body.innerText.includes("Results outdated")'));
+    await waitFor("outdated results", () => evaluate(cdp, 'Boolean(document.querySelector(".work-bar [aria-label^=\\"Load case:\\"]")) && document.querySelector(".answer-strip")?.textContent.startsWith("Outdated.") && document.body.innerText.includes("Results outdated")'));
     const saved = await save();
     if (saved.results || saved.project.studies[0].loads[0].parameters.value !== 250) throw new Error(`${direction} saved stale results or did not restore the load`);
     console.log(`${direction}: load restored; results marked outdated in the UI and absent from the saved file.`);
@@ -198,15 +198,16 @@ async function run() {
   const scaleEndsAt = (title, highest) => waitFor(`the scale of ${title} to end at ${highest}`, () => callInPage(cdp, (title, highest) =>
     document.querySelector('.legend-title')?.textContent === title && document.querySelector('.legend-end.highest')?.textContent === highest, title, highest));
   for (const [id, stress, displacement] of [['Side', '20', '0.4'], ['Down', '10', '0.1'], ['Side', '20', '0.4']]) {
-    await waitFor(`the tab of ${id}`, () => clickText('.result-bar-cases button', id));
-    await waitFor(`case ${id}`, () => evaluate(cdp, `document.querySelector('.result-bar-cases [aria-pressed="true"]')?.textContent.startsWith('${id}')`));
+    await waitFor('the menu of load cases', () => clickText('.work-bar [aria-label^="Load case:"]', ''));
+    await waitFor(`the entry of ${id}`, () => clickText('.popup-menu button', id));
+    await waitFor(`case ${id}`, () => callInPage(cdp, id => Boolean(document.querySelector(`.work-bar [aria-label^="Load case: ${id},"]`)), id));
     for (const [quantity, highest] of [['Movement', displacement], ['Stress, von Mises', stress]]) {
-      await waitFor('the menu of quantities', () => clickText('.result-bar > .result-bar-menu', ''));
+      await waitFor('the menu of quantities', () => clickText('.work-bar [aria-label^="The part shows:"]', ''));
       await waitFor(`the entry ${quantity}`, () => clickText('.popup-menu button', quantity));
       await scaleEndsAt(quantity, highest);
     }
   }
-  console.log('Result bar: the color scale follows the load case and the quantity.');
+  console.log('The bar: the color scale follows the load case and the quantity.');
   const resaved = await save();
   if (resaved.results.variants.length !== 2 || resaved.results.activeVariantId !== 'Side') throw new Error('Reopened cases were lost when switching');
   if (errors.length) throw new Error(errors.join('\n'));
@@ -275,10 +276,10 @@ async function run() {
   }
   const renderedModes = new Set();
   for (const mode of modalFile.results.summary.modes) {
-    // Shape buttons are disabled while report figures are captured after a restore.
-    await waitFor(`mode ${mode.modeIndex} enabled`, () => callInPage(cdp, modeIndex => document.querySelector(`[aria-label^="Shape ${modeIndex},"]`)?.disabled === false, mode.modeIndex));
-    await callInPage(cdp, modeIndex => document.querySelector(`[aria-label^="Shape ${modeIndex},"]`).click(), mode.modeIndex);
-    await waitFor(`mode ${mode.modeIndex}`, () => callInPage(cdp, modeIndex => document.querySelector(`[aria-label^="Shape ${modeIndex},"]`)?.getAttribute('aria-pressed') === 'true', mode.modeIndex));
+    // The menu of shapes is disabled while report figures are captured after a restore.
+    await waitFor('the menu of shapes', () => clickText('.work-bar [aria-label^="Shape "]', ''));
+    await waitFor(`the entry of shape ${mode.modeIndex}`, () => clickText('.popup-menu button', `Shape ${mode.modeIndex}`));
+    await waitFor(`mode ${mode.modeIndex}`, () => callInPage(cdp, modeIndex => Boolean(document.querySelector(`.work-bar [aria-label^="Shape ${modeIndex},"]`)), mode.modeIndex));
     const phase = await evaluate(cdp, `(() => {
       const range = document.querySelector('[aria-label="Swing"]');
       const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
@@ -298,7 +299,7 @@ async function run() {
     assert.deepEqual(modalSaved.results.fields, modalBaseline.results.fields, 'Mode selection or phase altered canonical saved fields');
   }
   const modalSaved = await save();
-  await restore(modalSaved, { ...modalUi, selectedModeIndex: 6 }, '[aria-label^="Shape 1,"]');
+  await restore(modalSaved, { ...modalUi, selectedModeIndex: 6 }, '[aria-label^="Shape 6,"]');
   const reopenedModal = await save();
   if (reopenedModal.results.fields.length !== 6 || reopenedModal.results.summary.convergedModeCount !== 6) throw new Error('Reopen lost modal modes');
   assert.deepEqual(canonicalModes(reopenedModal.results.fields), canonicalModes(modalFile.results.fields));

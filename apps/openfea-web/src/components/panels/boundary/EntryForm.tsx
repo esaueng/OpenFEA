@@ -4,6 +4,7 @@ import type { Constraint, Load, Project, SupportComponent } from "@openfea/schem
 import { SUPPORT_COMPONENTS } from "@openfea/schema";
 import { boundaryDefinition, LOAD_DEFINITIONS, missingQuantity, STUDY_TYPES, type BoundaryControl } from "@openfea/study-core";
 import { bearingAxis, nearestDirectionAcross, runsAlongAxis } from "../../../bearingFaces";
+import { ONE_COLUMN_QUERY, useMediaQuery } from "../../../hooks/useMediaQuery";
 import { directionChoiceForVector, storedLoadDirectionVector, type LoadApplicationPoint } from "../../../loadPreview";
 import { isInEmptyNumber, type EntryActions } from "../../../state/entryActions";
 import { entryName, entryTypeOptions, pullableQuantity, quantityProblem, storedQuantity, type Entry, type EntryRef, type EntryType } from "../../../state/entryCommands";
@@ -42,6 +43,7 @@ interface EntryFormProps {
 export function EntryForm({ entry, entryRef, project, context, entries, takesCursor, onCursorTaken, holdsTo, pulled, onOpenSheet, onBack }: EntryFormProps) {
   const { study, displayModel, unitSystem } = context;
   const { terms } = STUDY_TYPES[study.type];
+  const inPhoneFrame = useMediaQuery(ONE_COLUMN_QUERY);
   const [typed, setTyped] = useState<{ key: string; value: number | undefined } | null>(null);
   const [refused, setRefused] = useState<{ reason: string; entry: Entry } | null>(null);
   const onResult = (reason: string | null) => setRefused(reason === null ? null : { reason, entry });
@@ -74,7 +76,7 @@ export function EntryForm({ entry, entryRef, project, context, entries, takesCur
         if (value === undefined) return;
         onResult(entries.setQuantity(entryRef, quantity.key, value));
         // After Enter the cursor goes on to the next number, if one is missing.
-        if (form.current?.contains(document.activeElement) && missingQuantity(withTyped(entry, quantity.key, value))) entries.open(entryRef, true);
+        if (form.current?.contains(document.activeElement) && missingQuantity(withTyped(entry, quantity.key, value))) entries.open(entryRef, "form");
       }}
       onTyped={(value) => setTyped(value === null ? null : { key: quantity.key, value })}
       takesCursor={takesCursor && quantity === asked}
@@ -124,7 +126,8 @@ export function EntryForm({ entry, entryRef, project, context, entries, takesCur
         title={<><span className={load ? "load-mark" : undefined}>{name}</span> {entryTitle(entry.type)}</>}
         aside={(
           <div className="entry-form-actions">
-            <button className="icon-button" type="button" aria-label={`Back to all ${load ? terms.loads : terms.supports}`} title={`All ${load ? terms.loads : terms.supports}`} onClick={onBack}><ArrowLeft size={16} aria-hidden="true" /></button>
+            {/* In a wide window the card around the form leads back. */}
+            {inPhoneFrame ? <button className="icon-button" type="button" aria-label={`Back to all ${load ? terms.loads : terms.supports}`} title={`All ${load ? terms.loads : terms.supports}`} onClick={onBack}><ArrowLeft size={16} aria-hidden="true" /></button> : null}
             <MenuButton className="icon-button" label={`More for ${name}`} title="More" items={() => [{ id: "remove", label: `Remove ${name}`, destructive: true, run: () => void entries.remove(entryRef) }]}><MoreHorizontal size={16} aria-hidden="true" /></MenuButton>
           </div>
         )}

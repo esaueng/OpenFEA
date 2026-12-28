@@ -3,6 +3,7 @@ import { manufacturingProcessForId, normalizeManufacturingParameters, resolveMat
 import { isBucklingResultSummary, isModeShapeResultSummary, isStructuralResultSummary, isThermalResultSummary } from "@openfea/schema";
 import type { Project, ResultField, Study } from "@openfea/schema";
 import { columnOfResult, loadColumns, type LoadColumn } from "@openfea/study-core";
+import { matchesMedia, ONE_COLUMN_QUERY } from "../hooks/useMediaQuery";
 import { printLayerOrientationForViewer } from "../appShellState";
 import { assignedFaceTintsForStudy } from "../assignedFaceTints";
 import { workingSelectionFaceIds } from "../components/viewer/selection";
@@ -575,11 +576,27 @@ export function createWorkspaceSelectors() {
       ? answerStrip({ project: current, study: active, displayModel: model, gaps: found, sizeQuestion, setup, takeOver: takesOver, run, mesh, session, answer: currentAnswer, awaitedRule, isOnResult, live: currentLive })
       : null)
   );
+  /** The open entry, when it has a number that is typed at its arrow. */
+  const boxedEntry = (state: WorkspaceState) => {
+    const { openEntry } = state.navigation;
+    const current = study(state);
+    const entry = openEntry && current && entryOf(current, openEntry);
+    return entry && quantityAtArrow(entry) ? openEntry : null;
+  };
+  /** The section whose form is on screen. A wide window shows none until it is asked for. */
+  const shownStep = (state: WorkspaceState) => (state.settings.showsForm || matchesMedia(ONE_COLUMN_QUERY) ? state.navigation.activeStep : null);
+  /** The open entry, when its form or its box says that it is open. */
+  const shownEntry = (state: WorkspaceState) => (shownStep(state) !== null ? state.navigation.openEntry : boxedEntry(state));
+  /** The section that a pick on the part is for. With no form and no box on screen nothing says which is open, and a result gives its values. */
+  const pickedFor = (state: WorkspaceState) => {
+    const { activeStep } = state.navigation;
+    return shownStep(state) === null && activeStep !== "connections" && !state.drafts.nextType && !shownEntry(state) && viewMode(state) === "results" ? "results" : activeStep;
+  };
   const reportDisabled = (state: WorkspaceState) => isSolverRunning(state) || state.mesh.convergence !== null || Boolean(resultsOutdatedBy(state));
   /** The strip shows the first two, or all when it asks for something. */
   const answerActions = createSelector(
-    (state: WorkspaceState) => [strip(state)?.actions, study(state), state.navigation, canRun(state), unitSystem(state), state.exports.report.busy, reportDisabled(state), resultFields(state).length > 0],
-    (actions, active, { activeStep, openEntry }, runnable, units, busy, disabled, hasPictures) => (actions && active
+    (state: WorkspaceState) => [strip(state)?.actions, study(state), shownStep(state), shownEntry(state), canRun(state), unitSystem(state), state.exports.report.busy, reportDisabled(state), resultFields(state).length > 0],
+    (actions, active, activeStep, openEntry, runnable, units, busy, disabled, hasPictures) => (actions && active
       ? answerButtons(actions.filter(({ id }) => id !== "report" || hasPictures), { study: active, activeStep, openEntry, canRun: runnable, unitSystem: units, report: { busy, disabled } })
       : NO_BUTTONS)
   );
@@ -610,13 +627,6 @@ export function createWorkspaceSelectors() {
     const { activeStep, openEntry } = state.navigation;
     const type = (openEntry && study(state)?.loads.find(({ id }) => id === openEntry.id)?.type) ?? state.drafts.nextType;
     return activeStep === "supports" || (activeStep === "loads" && type === "bearing_load");
-  };
-  /** The open entry, when it has a number that is typed at its arrow. */
-  const boxedEntry = (state: WorkspaceState) => {
-    const { openEntry } = state.navigation;
-    const current = study(state);
-    const entry = openEntry && current && entryOf(current, openEntry);
-    return entry && quantityAtArrow(entry) ? openEntry : null;
   };
   /** The open load, when its size can be changed by its arrow. */
   const pulledLoadId = (state: WorkspaceState) => {
@@ -651,7 +661,7 @@ export function createWorkspaceSelectors() {
     activeResultSelection, resultDisplayEligible, canonicalField, colorScaleKey, colorScale, pins, resolvedProbes, sectionContours, automaticDeformationFactor,
     viewMode, drawnView, quantities, cases, shownCase, newLoadCase, caseResults, shapes, positions, resultPositions, bentShape, drawnBent, showsModes,
     modelBodyIds, gaps, movement, takeOver, answer, staticAnswer, awaitsRule, figuresAreUnreal, meshCheck, comparesTwoMeshes, notJudgedWithin, outline, openRow, naturalFrequencies, canRun, canUndo, canRedo, runError, meshError, meshObstacle, runProgress, notice, liveNeeds, liveFigures, liveAnswer, holdsToText, livePicture, liveMovementPeak, openSetup, openSize, isBeyondRun, answerAtOpenSize, strip, answerActions, panelActions, phonePanelActions, reportDisabled,
-    assignedFaceTints, loadMarkers, caseLoadMarkers, resultLoadMarkers, holeWallPicking, boxedEntry, pulledLoadId, supportMarkers, printLayerOrientation, meshPreviewSurface
+    assignedFaceTints, loadMarkers, caseLoadMarkers, resultLoadMarkers, holeWallPicking, boxedEntry, shownStep, shownEntry, pickedFor, pulledLoadId, supportMarkers, printLayerOrientation, meshPreviewSurface
   };
 }
 

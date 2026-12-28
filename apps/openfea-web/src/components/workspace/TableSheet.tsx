@@ -59,7 +59,13 @@ function counted(value: number | undefined, one: string, many: string): Count {
   return value ? { value, of: value === 1 ? one : many } : null;
 }
 
-/** The row at the bottom: the tabs of the sheet, and what the workspace is doing. */
+/** How much a table has in it, in words. */
+export function tableCount(tab: SheetTab, state: WorkspaceState, select: Workspace["select"]): string | undefined {
+  const count = tab === "comparison" ? null : COUNTS[tab](state, select);
+  return count ? `${count.value.toLocaleString()} ${count.of}` : undefined;
+}
+
+/** The row at the bottom of a project without a study: the tabs of the sheet, and what the workspace is doing. */
 export function SheetRow({ study }: { study: Study | null }) {
   const workspace = useWorkspace();
   const openTab = useWorkspaceState((state) => openTable(state, study, workspace.select)?.id ?? null);
@@ -105,14 +111,15 @@ function closeOnEscape(event: KeyboardEvent, tab: SheetTab | null, { store, comp
   else if (onPhone || !selection.escape()) close(tab, openSheet);
 }
 
-/** The keyboard goes back to the tab, or to the bar of a phone, which has the tabs in the sheet. */
+/** The keyboard goes back to the tab, or where the tabs are in the sheet to what led there. */
 function close(tab: SheetTab, openSheet: Workspace["openSheet"]): void {
-  document.querySelector<HTMLElement>(`.phone-bar [data-place="tables"], .sheet-row [data-sheet-tab="${tab}"]`)?.focus();
+  const opener = document.querySelector<HTMLElement>(`.phone-bar [data-place="tables"], .sheet-row [data-sheet-tab="${tab}"], .settings-tables`);
+  (opener ?? document.querySelector<HTMLElement>(".work-bar .outline-button"))?.focus();
   openSheet(null);
 }
 
-/** One table over the row. It takes its height from the part, which stays in view. On a phone it stands in the place of the panel, under its tabs. */
-export function TableSheet({ study, onPhone = false }: { study: Study | null; onPhone?: boolean }) {
+/** One table under the part, or over the row of tabs. It takes its height from the part, which stays in view. On a phone it stands in the place of the panel. */
+export function TableSheet({ study, onPhone = false, hasTabs = onPhone }: { study: Study | null; onPhone?: boolean; /** Where no row has them. */ hasTabs?: boolean }) {
   const workspace = useWorkspace();
   const { edits, openSheet } = workspace;
   const open = useWorkspaceState((state) => openTable(state, study, workspace.select));
@@ -140,7 +147,8 @@ export function TableSheet({ study, onPhone = false }: { study: Study | null; on
           <WideSheetEdge sheet={ref} wanted={isChosen ? wanted : null} />
           <button className="icon-button sheet-close" type="button" aria-label={`Close ${tab.label.toLowerCase()}`} title="Close (Esc)" onClick={() => close(tab.id, openSheet)}><X size={16} aria-hidden="true" /></button>
         </>
-      ) : tab === COMPARISON_TAB ? null : <SheetTabs tabs={sheetTabsFor(study, false)} openTab={tab.id} staysOpen />}
+      ) : null}
+      {!hasTabs || (onPhone && tab === COMPARISON_TAB) ? null : <SheetTabs tabs={sheetTabsFor(study, isComparing && !onPhone)} openTab={tab.id} staysOpen />}
       <div className="sheet-body">
         <OpenEditsContext value={sheetEdits}>
           <SheetContents key={tab.id} tab={tab.id} study={study} />
@@ -150,12 +158,12 @@ export function TableSheet({ study, onPhone = false }: { study: Study | null; on
   );
 }
 
-/** How high the sheet is, and can be: what the answer and the part leave of the workspace. */
+/** How high the sheet is, and can be: what the part leaves of the workspace, and the answer where it does not lie over the part. */
 function useHeights(sheet: RefObject<HTMLElement | null>): { own: number; most: number } {
   const [heights, setHeights] = useState({ own: 0, most: Infinity });
   useEffect(() => {
     const workspace = sheet.current!.parentElement!;
-    const strip = workspace.querySelector(".answer-strip");
+    const strip = workspace.querySelector(":scope > .answer-strip");
     const measure = () => setHeights({ own: sheet.current!.offsetHeight, most: Math.max(MIN_HEIGHT, workspace.clientHeight - (strip?.clientHeight ?? 0) - viewHeight()) });
     measure();
     const observer = new ResizeObserver(measure);

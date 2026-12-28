@@ -327,7 +327,8 @@ export function changeEntryType(study: Study, ref: EntryRef, type: EntryType, di
   const missing = missingQuantity(changed);
   const takenOff = is.multiFace ? [] : faces.slice(1);
   const loss = takenOff.length ? ` It acts on one face, so ${takenOff.length === 1 ? `${takenOff[0]!.label} was` : `${takenOff.length} others were`} taken off.` : "";
-  return replacedEntry(placed.study, ref, entry, placed.entry, `${entryName(study, ref)} changed to ${is.noun}.${loss}${missing ? ` Type its ${missing.label.toLowerCase()}.` : ""}`);
+  const edit = replacedEntry(placed.study, ref, entry, placed.entry, `${entryName(study, ref)} changed to ${is.noun}.${loss}${missing ? ` Type its ${missing.label.toLowerCase()}.` : ""}`);
+  return loss && edit && !("rejected" in edit) ? { ...edit, tells: true } : edit;
 }
 
 export function removeEntryFromStudy(study: Study, ref: EntryRef): Edit {

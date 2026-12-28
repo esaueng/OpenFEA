@@ -330,10 +330,28 @@ export async function checkLayout({ cdp, callInPage, waitFor, restore }) {
     for (const type of ["rawKeyDown", "keyUp"]) await cdp.send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
   };
 
+  /** A wide window has the settings under the name of the project, and what else is asked for at their foot. */
+  const isWide = () => callInPage(cdp, () => Boolean(document.querySelector(".app-shell.lean")));
+  const openSettings = () => waitFor("the settings", () => callInPage(cdp, () => {
+    if (document.querySelector(".settings-foot")) return true;
+    const back = document.querySelector(".settings-form-head .text-button");
+    (back ?? document.querySelector(".work-bar .outline-button")).click();
+    return false;
+  }));
+  const openAllSettings = async () => {
+    await openSettings();
+    if (!await callInPage(cdp, () => Boolean(document.querySelector(".outline")))) await pressed(".settings-foot [aria-pressed=false]");
+    await shown(".outline-tree");
+  };
+  const openProject = async () => {
+    if (await isWide()) await openSettings();
+    await pressed("[aria-controls=workspace-project-menu]");
+  };
   const openStorage = async () => {
-    await pressed(".project-button");
+    await openProject();
     await pressed(".project-menu-storage");
   };
+  const WIDE = ["desktop", "tablet"];
 
   async function check(place, { layer = null, open, close, sizes = USUAL_SIZES } = {}) {
     for (const size of sizes) {
@@ -352,12 +370,17 @@ export async function checkLayout({ cdp, callInPage, waitFor, restore }) {
 
   const { setup, solved } = await callInPage(cdp, solveBracket, "static_stress");
   const ui = { homeRequested: false, logs: [], undoStack: [], redoStack: [] };
-  await restore(setup, { ...ui, activeStep: "loads", viewMode: "model" }, ".entry-rows .row-main");
+  await restore(setup, { ...ui, activeStep: "loads", viewMode: "model" }, ".work-bar");
+  await openSettings();
+  await pressed("[data-row='step:loads']");
   await pressed(".entry-rows .row-main");
   await shown(".entry-form input");
   await shown(".view-label");
   await check("workspace");
-  await check("project menu", { layer: ".project-menu-popover", sizes: ["desktop", "phone"], open: () => pressed(".project-button"), close: "[aria-label='Close project menu']" });
+  await check("settings", { sizes: WIDE, open: openSettings });
+  await check("all settings", { sizes: WIDE, open: openAllSettings });
+  await pressed(".settings-foot [aria-pressed=true]");
+  await check("project menu", { layer: ".project-menu-popover", sizes: ["desktop", "phone"], open: openProject, close: "[aria-label='Close project menu']" });
   await check("storage card", { layer: ".storage-recovery-card", sizes: ["desktop", "phone"], open: openStorage, close: "[aria-label='Close project storage']" });
 
   // Its longest form: a load is open, and there is a face behind the click.
@@ -373,26 +396,51 @@ export async function checkLayout({ cdp, callInPage, waitFor, restore }) {
     close: ".face-strip button"
   });
 
+  await openAllSettings();
   await pressed(".outline-header .text-button");
   await check("new study", { layer: ".study-type-dialog", sizes: [...USUAL_SIZES, "small phone"] });
   await pressed("[aria-label='Close new study']");
 
+  await openAllSettings();
   await pressed("[data-row='step:material']");
   await shown(".base-material-selector");
   await check("material panel");
   // The dialog also has to cover the storage card, which stays open.
   await openStorage();
-  await pressed(".base-material-selector");
-  await check("dialog", { layer: ".workflow-modal" });
+  await check("dialog", {
+    layer: ".workflow-modal",
+    open: async () => {
+      if (await isWide()) {
+        await openSettings();
+        await pressed("[data-row='step:material']");
+      }
+      await pressed(".base-material-selector");
+    },
+    close: ".workflow-modal-footer button"
+  });
 
   await restore(solved, { ...ui, themeMode: "light", activeStep: "results", viewMode: "results", resultMode: "stress", runProgress: 100, completedRunId: solved.results.completedRunId });
   await shown(".view-label");
   await check("result", { sizes: [...USUAL_SIZES, "low window", "small lying phone"] });
+  await check("opened answer", { sizes: WIDE, open: () => pressed(".answer-toggle"), close: ".answer-toggle" });
+  await check("menu of the bar", { layer: ".popup-menu", sizes: WIDE, open: () => pressed(".work-bar [aria-label^='The part shows']"), close: escape });
+  await check("table under the part", {
+    sizes: WIDE,
+    open: async () => {
+      await openSettings();
+      await pressed(".settings-tables");
+      await pressed(".popup-menu [role=menuitemcheckbox]");
+      await shown(".sheet .cases-table");
+    },
+    close: ".sheet-close"
+  });
   const viewMenu = () => pressed(".result-bar-end > .result-bar-menu:last-child");
   await check("view menu", { layer: ".popup-menu", sizes: ["phone"], open: viewMenu, close: ".popup-menu [role=menuitemcheckbox]:last-child" });
   // The menu went with the choice of its last item, the section.
   await check("section", { layer: ".section-controls", sizes: ["phone", "tablet"] });
   await pressed(".section-close");
+  await openAllSettings();
+  await pressed("[data-row='step:results']");
   const place = (nth) => () => pressed(`.phone-places button:nth-child(${nth})`);
   const openTable = async () => {
     await place(3)();
@@ -404,14 +452,15 @@ export async function checkLayout({ cdp, callInPage, waitFor, restore }) {
   await check("table", { layer: ".sheet", sizes: ["lying phone", "phone", "small phone"], open: openTable, close: ".phone-places button:nth-child(2)" });
   await check("export menu", { layer: ".popup-menu", open: () => pressed(".panel-footer [aria-haspopup=menu]"), close: escape });
 
-  await pressed(".result-bar [aria-keyshortcuts=C]");
+  await pressed(".work-bar [aria-label^='The part shows']");
+  await callInPage(cdp, () => [...document.querySelectorAll(".popup-menu button")].find((item) => item.textContent.startsWith("Compare")).click());
   await shown(".answer-strip.comparing");
-  await check("comparison", { sizes: ["phone", "small lying phone"], open: () => shown(".compare-table") });
+  await check("comparison", { sizes: ["phone", "small lying phone", ...WIDE], open: async () => { if (!await isWide()) await shown(".compare-table"); } });
   await pressed(".answer-strip.comparing button:last-child");
 
   // The first load case of a table: no cell may move from under the finger that ends the naming.
   const [study] = setup.project.studies;
-  await restore({ ...setup, project: { ...setup.project, studies: [{ ...study, loadCases: undefined }] } }, { ...ui, themeMode: "light", activeStep: "loads", viewMode: "model" }, ".entry-rows .row-main");
+  await restore({ ...setup, project: { ...setup.project, studies: [{ ...study, loadCases: undefined }] } }, { ...ui, themeMode: "light", activeStep: "loads", viewMode: "model" }, ".work-bar");
   await setSize("phone");
   await openTable();
   await pressed(".cases-add > button");

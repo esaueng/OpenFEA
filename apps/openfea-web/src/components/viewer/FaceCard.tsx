@@ -105,9 +105,9 @@ export function FaceCard({ place, element, nameOf, takesFocus, isPhone, onLeave,
         <div className="face-card-row" role="group" aria-label="Already here">
           <span aria-hidden="true">Here:</span>
           {entries.slice(0, inRow).map(({ kind, id, label, detail }) => (
-            <button key={id} type="button" title={`Open ${label}`} aria-label={isPhone && detail ? `${label}, ${detail}` : undefined} onClick={() => selection.openEntry(kind, id)}><strong>{label}</strong> {isPhone ? null : detail}</button>
+            <button key={id} type="button" title={`Open ${label}`} aria-label={isPhone && detail ? `${label}, ${detail}` : undefined} onClick={() => workspace.openEntryOnPart(kind, id)}><strong>{label}</strong> {isPhone ? null : detail}</button>
           ))}
-          {moreEntries.length ? <MenuButton label={`${moreEntries.length} more here`} items={() => moreEntries.map(({ kind, id, label, detail }) => ({ id, label: detail ? `${label}, ${detail}` : label, run: () => selection.openEntry(kind, id) }))}>{moreEntries.length} more</MenuButton> : null}
+          {moreEntries.length ? <MenuButton label={`${moreEntries.length} more here`} items={() => moreEntries.map(({ kind, id, label, detail }) => ({ id, label: detail ? `${label}, ${detail}` : label, run: () => workspace.openEntryOnPart(kind, id) }))}>{moreEntries.length} more</MenuButton> : null}
         </div>
       ) : null}
       {behind.length ? (

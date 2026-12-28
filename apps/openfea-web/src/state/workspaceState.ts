@@ -23,7 +23,7 @@ import { activeStudy, EMPTY_DOCUMENT, studyById, type DocumentState } from "./pr
 import type { OpenPointId } from "./answer";
 import type { AnswerRule } from "./answerRule";
 import type { ComparisonState } from "./comparison";
-import { entryOf, kindOfType, STEP_OF, type EntryRef, type EntryType } from "./entryCommands";
+import { entryOf, kindOfType, quantityAtArrow, STEP_OF, type EntryRef, type EntryType } from "./entryCommands";
 import { goalOf } from "./goals";
 import type { LiveFields } from "./liveSetup";
 import { firstModeIndex, resultSessionReducer, type ResultSession, type ResultSessions } from "./resultSession";
@@ -95,6 +95,10 @@ export interface ViewerState {
   stressExaggeration: number;
   deformationScaleMode: DeformationScaleMode;
   showElementEdges: boolean;
+  /** Whether every load, support and highest value has its label. In a wide window one shows when it is pointed at. */
+  showLabels: boolean;
+  /** Whether the faces that are not in sight are listed under the part. */
+  showHiddenFaces: boolean;
   fitSignal: number;
   viewAxis: RotationAxis | null;
   viewAxisSignal: number;
@@ -255,8 +259,17 @@ export interface SheetState {
 export interface PreferenceState {
   themeMode: ThemeMode;
   singleKeyShortcuts: boolean;
-  /** Whether the outline is docked beside the viewer on wide screens. */
-  outlineDocked: boolean;
+  /** Whether the settings stay open under the name of the project in a wide window. Null until someone opens or closes them. */
+  outlineDocked: boolean | null;
+}
+
+/** The card under the name of the project in a wide window: the settings, or in their place the form of the open section. Kept while the page is open. */
+export interface SettingsState {
+  showsForm: boolean;
+  /** Whether the list is shown for now, against the remembered choice. Null: as chosen. */
+  showsList: boolean | null;
+  /** Every row of the project, and not only those of a usual set-up. */
+  listsAll: boolean;
 }
 
 export interface WorkspaceState {
@@ -282,6 +295,7 @@ export interface WorkspaceState {
   notices: NoticeState;
   storage: StorageState;
   preferences: PreferenceState;
+  settings: SettingsState;
   sheet: SheetState;
   /** Two runs or load cases side by side, in the place of the result. */
   comparison: ComparisonState | null;
@@ -331,6 +345,8 @@ export function initialWorkspaceState(seed: WorkspaceSeed = {}): WorkspaceState 
       stressExaggeration: 1.8,
       deformationScaleMode: "fit",
       showElementEdges: false,
+      showLabels: false,
+      showHiddenFaces: false,
       fitSignal: 0,
       viewAxis: null,
       viewAxisSignal: 0,
@@ -362,7 +378,8 @@ export function initialWorkspaceState(seed: WorkspaceSeed = {}): WorkspaceState 
     messages: slice({ status: "Ready", logs: [{ message: "Ready", at: Date.now() }], news: null }, seed.messages),
     notices: slice({ importError: null, failed: null, startError: null, readyRunId: null, dismissedKey: null }, seed.notices),
     storage: slice({ preference: null, recoveryNeeded: false, backupBusy: false, saveFailed: false }, seed.storage),
-    preferences: slice({ themeMode: "light", singleKeyShortcuts: true, outlineDocked: true }, seed.preferences),
+    preferences: slice({ themeMode: "light", singleKeyShortcuts: true, outlineDocked: null }, seed.preferences),
+    settings: slice({ showsForm: false, showsList: null, listsAll: false }, seed.settings),
     sheet: slice({ tab: null, height: null, isChosen: false }, seed.sheet),
     copiesWritten: 0,
     comparison: null,
@@ -397,6 +414,21 @@ export function dimensionsShown({ viewer, imports }: WorkspaceState): boolean {
   return viewer.showDimensions || (imports.sizeQuestion !== null && imports.drawsSize);
 }
 
+/** A project opens with its form where nothing else says what a pick does: while bodies are joined, or with an entry open that has no box at its arrow. */
+export function settleSettings(state: WorkspaceState): WorkspaceState {
+  const { activeStep, openEntry } = state.navigation;
+  const study = studyOf(state);
+  const entry = study && openEntry && entryOf(study, openEntry);
+  const showsForm = activeStep === "connections" || Boolean(entry && !quantityAtArrow(entry));
+  return state.settings.showsForm === showsForm && state.settings.showsList === null ? state : patchSlice(state, "settings", { showsForm, showsList: null });
+}
+
+/** What the card under the name of the project shows. Of several studies one is chosen in it, so a project with several opens with it. */
+export function settingsView({ settings, preferences, document: { project } }: WorkspaceState): "list" | "form" | null {
+  if (settings.showsForm) return "form";
+  return settings.showsList ?? preferences.outlineDocked ?? (project?.studies.length ?? 0) > 1 ? "list" : null;
+}
+
 export function isSolverRunning(state: WorkspaceState): boolean {
   return state.run.active !== null;
 }
@@ -414,6 +446,7 @@ export function settleWorkspace(previous: WorkspaceState, next: WorkspaceState):
   const switchedStudy = study?.id !== previousStudy?.id;
   if (switchedStudy) state = settleStudySwitch(state);
   if (study) state = settleStep(state, study);
+  if (state.document.project?.id !== previous.document.project?.id) state = settleSettings(state);
   if (state.drafts.connectionPair !== EMPTY_CONNECTION_PAIR) state = settleConnectionPair(state, study, previousStudy);
   if (switchedStudy || sessionOf(state)?.data !== sessionOf(previous)?.data) state = settleOpeningFrame(settleResultView(state));
   if (switchedStudy || state.document.project?.id !== previous.document.project?.id || sessionOf(state)?.runId !== sessionOf(previous)?.runId || sessionOf(state)?.outdatedBy !== sessionOf(previous)?.outdatedBy) state = settleExportErrors(state);

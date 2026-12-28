@@ -146,10 +146,6 @@
   display: none;
 }
 
-.workspace > .side-panel {
-  grid-area: 2 / -2 / -1 / -1;
-}
-
 .workspace.without-study {
   grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
 }

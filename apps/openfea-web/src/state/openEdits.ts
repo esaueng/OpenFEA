@@ -12,6 +12,8 @@ export interface OpenEdit {
   showProblem?: () => void;
   /** Its field stands in the sheet under the part, and goes when that does. */
   inSheet?: boolean;
+  /** Its field stands at an arrow on the part, and stays when a form is closed. */
+  atArrow?: boolean;
 }
 
 export type OpenEdits = ReturnType<typeof createOpenEdits>;
@@ -20,6 +22,7 @@ type Which = (edit: OpenEdit) => boolean;
 export const ALL_FIELDS: Which = () => true;
 export const IN_SHEET: Which = ({ inSheet }) => inSheet === true;
 export const OUTSIDE_SHEET: Which = ({ inSheet }) => !inSheet;
+export const IN_FORM: Which = ({ inSheet, atArrow }) => !inSheet && !atArrow;
 
 /**
  * The fields that hold typed text. A field stores its text when it is left; this

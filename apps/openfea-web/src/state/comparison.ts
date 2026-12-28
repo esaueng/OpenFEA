@@ -149,7 +149,7 @@ export function createComparisonActions(runtime: WorkspaceRuntime) {
   function close(): void {
     if (cancel() || !store.getState().comparison) return;
     edits.leave(() => store.update((state) => withMessage(withoutComparison(state), "The comparison is closed.")), IN_SHEET);
-    focusIfLost(".result-bar [aria-keyshortcuts='C']");
+    focusIfLost(".result-bar [aria-keyshortcuts='C'], .work-bar .shown-button");
   }
 
   return {

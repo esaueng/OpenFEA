@@ -13,10 +13,6 @@
   border-bottom: var(--border-thin);
 }
 
-.with-outline > .answer-strip {
-  grid-column: 2 / -1;
-}
-
 .answer-text {
   min-width: 0;
   flex: 1;

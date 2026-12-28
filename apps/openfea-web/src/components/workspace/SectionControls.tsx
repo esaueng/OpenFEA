@@ -11,7 +11,7 @@ export function SectionControls() {
   if (!isShown) return null;
   const place = `${Math.round(plane.offset * 100)}%`;
   return (
-    <div className="section-controls" role="group" aria-label="Section">
+    <div className="section-controls" role="group" aria-label="Section" data-over-part>
       <span>Section</span>
       <div className="section-axes" role="group" aria-label="Axis of the section">
         {(["x", "y", "z"] as const).map((axis) => (
@@ -26,7 +26,7 @@ export function SectionControls() {
       <button type="button" className="section-close" aria-label="Close the section" title="Close the section" onClick={() => {
         toggleSection();
         // This button goes with the row.
-        document.querySelector<HTMLElement>(".result-bar-end > button:last-of-type")?.focus();
+        document.querySelector<HTMLElement>(".result-bar-end > button:last-of-type, .work-bar .shown-button")?.focus();
       }}><X size={14} aria-hidden="true" /></button>
       {note ? <p role="status">{note}</p> : null}
     </div>

@@ -74,3 +74,9 @@
 .entry-box-limit[data-passed] {
   color: var(--color-warning);
 }
+
+.entry-box-more {
+  width: var(--control-h-sm);
+  height: var(--control-h-sm);
+  color: var(--color-text-muted);
+}
