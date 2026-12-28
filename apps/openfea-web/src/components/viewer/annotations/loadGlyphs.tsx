@@ -85,9 +85,9 @@ export function loadArrowDirection(marker: ViewerLoadMarker, face: DisplayFace):
   return (marker.factor ?? 1) < 0 ? direction.negate() : direction;
 }
 
-function arrowLength({ stretch = 1 }: ViewerLoadMarker, scale: number): number {
-  return ARROW_LENGTH * scale * THREE.MathUtils.clamp(stretch, SHORTEST_STRETCH, LONGEST_STRETCH);
-}
+const drawnStretch = ({ stretch = 1 }: ViewerLoadMarker) => THREE.MathUtils.clamp(stretch, SHORTEST_STRETCH, LONGEST_STRETCH);
+
+const arrowLength = (marker: ViewerLoadMarker, scale: number): number => ARROW_LENGTH * scale * drawnStretch(marker);
 
 /** The ends of an arrow for the one who pulls it: a load that pushes on its face is pulled at its tail, one that leads away from it at its tip. */
 export function pullEnds({ start, end, isTipFree = false }: { start: THREE.Vector3; end: THREE.Vector3; isTipFree?: boolean }, outward: THREE.Vector3, gap: number): PullEnds {
@@ -105,15 +105,46 @@ export function LoadGlyph({ marker, face, scale = 1, hasHandle = false }: { mark
   const bearing = bearingLoadArrow(marker, face, scale);
   const normal = bearing?.outward ?? holeMouth(marker, face)?.outward ?? new THREE.Vector3(...face.normal).normalize();
   const center = new THREE.Vector3(...loadMarkerAnchor(marker, face));
-  const arrow = bearing ?? arrowPointsOutsideSurface(loadGlyphSurfacePoint(marker, face, scale), normal, loadArrowDirection(marker, face), arrowLength(marker, scale), 0.12 * scale);
+  const arrowOf = (of: ViewerLoadMarker) => bearingLoadArrow(of, face, scale) ?? arrowPointsOutsideSurface(loadGlyphSurfacePoint(of, face, scale), normal, loadArrowDirection(of, face), arrowLength(of, scale), 0.12 * scale);
+  const arrow = arrowOf(marker);
   const { start, end } = arrow;
+  const { holdsToStretch } = marker;
+  const isHoldsToDrawn = showArrow && holdsToStretch !== undefined && holdsToStretch >= SHORTEST_STRETCH && holdsToStretch <= LONGEST_STRETCH;
   return (
     <group>
       {showArrow && <ArrowGlyph start={start} end={end} edited={marker.edited} isSetBack={marker.isOutOfCase} dashed={marker.value === undefined && !marker.fromStudy} scale={scale} />}
       {hasHandle && showArrow && start.distanceTo(end) > 0.001 && <PullHandle ends={pullEnds(arrow, normal, HANDLE_GAP * scale)} tone={tone} scale={scale} />}
+      {isHoldsToDrawn && <HoldsToMark free={pullEnds(arrow, normal, 0).free} at={pullEnds(arrowOf({ ...marker, stretch: holdsToStretch }), normal, 0).free} axis={end.clone().sub(start)} isPassed={(marker.stretch ?? 1) > holdsToStretch} scale={scale} />}
       {showRing && <AnchorRing tone={tone} anchor={center} inner={0.045} outer={0.072} scale={scale} />}
       {marker.edited && !showArrow && <AnchorRing tone={tone} anchor={center} inner={0.1} outer={0.13} scale={scale} />}
       <LabelPlace position={(showArrow ? start : center).toArray()} label={{ id: `load:${marker.id}`, name, text, tone, inside: showRing }} />
+    </group>
+  );
+}
+
+const Z_AXIS = new THREE.Vector3(0, 0, 1);
+
+/** A ring where the free end of the arrow is when the load is as large as the goal allows. */
+function HoldsToMark({ free, at, axis, isPassed, scale }: { free: THREE.Vector3; at: THREE.Vector3; axis: THREE.Vector3; isPassed: boolean; scale: number }) {
+  const colors = useSceneColors();
+  const quaternion = new THREE.Quaternion().setFromUnitVectors(Z_AXIS, axis.clone().normalize());
+  const lead = at.clone().sub(free);
+  const color = isPassed ? colors.warning : colors.text;
+  return (
+    <group userData={{ openfeaHoldsTo: true }}>
+      <mesh position={at.toArray()} quaternion={quaternion} raycast={ignoreRays}>
+        <torusGeometry args={[0.13 * scale, 0.018 * scale, 12, 40]} />
+        <meshBasicMaterial color={color} toneMapped={false} />
+      </mesh>
+      {/* Where the arrow does not reach it yet, a thin line leads there. */}
+      {!isPassed && lead.length() > 1e-6 ? (
+        <group quaternion={new THREE.Quaternion().setFromUnitVectors(Z_AXIS, lead.clone().normalize())} position={free.clone().lerp(at, 0.5).toArray()}>
+          <mesh rotation={[Math.PI / 2, 0, 0]} raycast={ignoreRays}>
+            <cylinderGeometry args={[0.008 * scale, 0.008 * scale, lead.length(), 8]} />
+            <meshBasicMaterial color={color} toneMapped={false} />
+          </mesh>
+        </group>
+      ) : null}
     </group>
   );
 }

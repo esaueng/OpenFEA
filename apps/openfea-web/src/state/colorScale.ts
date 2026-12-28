@@ -51,6 +51,8 @@ export function resultColorScaleFor(input: {
   unitSystem: UnitSystem;
   resultMode: ResultMode;
   stressComponent: StressComponent;
+  /** The part shows other loads than those of the run, whose range this is. */
+  isLive?: boolean;
 }): { scale: ResolvedResultColorScale; control: ResultColorScaleControl | undefined } {
   const { field, unitSystem } = input;
   if (!field) {
@@ -79,13 +81,14 @@ export function resultColorScaleFor(input: {
     setting
   });
   return {
-    scale,
+    // The ends stay, so that the colors can be compared with those of the run. What is past them must not pass for the highest value.
+    scale: input.isLive && !scale.markOutOfRange ? { ...scale, markOutOfRange: "above" } : scale,
     control: {
       setting,
       range,
       limit: limit && { name: limit.name, label: `${limit.name} ${formatMaterialStress(limit.pascals, unitSystem)}` },
       limitMissing: known && "missing" in known && input.scaleToLimit && range === "result" ? known.missing : null,
-      overLimit: range !== "limit" ? null : outOfRangeSide(automaticRange.max, scale) === "above" ? "colors" : limit?.exceeded ? "peak" : null,
+      overLimit: range !== "limit" ? null : input.isLive || outOfRangeSide(automaticRange.max, scale) === "above" ? "colors" : limit?.exceeded ? "peak" : null,
       displayMin: scale.min,
       displayMax: scale.max,
       units: input.displayUnits ?? field.units

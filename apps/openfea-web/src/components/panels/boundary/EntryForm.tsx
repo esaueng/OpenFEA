@@ -30,6 +30,8 @@ interface EntryFormProps {
   /** Puts the cursor in the first number, once. */
   takesCursor: boolean;
   onCursorTaken: () => void;
+  /** Up to which size of the load the goal is met, where that is known. */
+  holdsTo?: string | null;
   /** The size of the load while its arrow is pulled. */
   pulled: ViewerState["pulled"];
   onOpenSheet: RightPanelProps["onOpenSheet"];
@@ -37,7 +39,7 @@ interface EntryFormProps {
 }
 
 /** The one form of a support or load. What is chosen in it is stored at once, and what is typed when its field is left. */
-export function EntryForm({ entry, entryRef, project, context, entries, takesCursor, onCursorTaken, pulled, onOpenSheet, onBack }: EntryFormProps) {
+export function EntryForm({ entry, entryRef, project, context, entries, takesCursor, onCursorTaken, holdsTo, pulled, onOpenSheet, onBack }: EntryFormProps) {
   const { study, displayModel, unitSystem } = context;
   const { terms } = STUDY_TYPES[study.type];
   const [typed, setTyped] = useState<{ key: string; value: number | undefined } | null>(null);
@@ -137,6 +139,7 @@ export function EntryForm({ entry, entryRef, project, context, entries, takesCur
         {definition.controls.map(control)}
         {load && <NearestDirection load={load} context={context} onChange={(direction) => onResult(entries.setDirection(entryRef, direction))} />}
         {definition.quantities.length || effect ? <p className="boundary-effect" aria-live="polite">{effect}</p> : null}
+        {holdsTo ? <p className="field-note">{holdsTo}</p> : null}
         {refused?.entry === entry ? <p className="field-error" role="alert">{refused.reason}</p> : null}
         {load ? loadWarnings(load, context).map((warning) => <PanelWarning key={warning}>{warning}</PanelWarning>) : null}
         {definition.caution ? <p className="panel-copy">{definition.caution}</p> : null}

@@ -254,10 +254,11 @@ export function CadViewer(props: CadViewerProps) {
     surfaceMesh: props.surfaceMesh ?? NO_SURFACE,
     displacementField: solverSurfaceResult?.displacementField,
     displacementPeakMagnitude: solverSurfaceResult?.displacementPeakMagnitude ?? 0,
+    livePeakMagnitude: props.liveMovementPeak,
     emphasis: props.stressExaggeration,
     showDeformed: effectiveShowDeformed,
     mode: props.deformationScaleMode
-  }), [effectiveShowDeformed, props.deformationScaleMode, props.stressExaggeration, props.surfaceMesh, solverSurfaceResult]);
+  }), [effectiveShowDeformed, props.liveMovementPeak, props.deformationScaleMode, props.stressExaggeration, props.surfaceMesh, solverSurfaceResult]);
   const resultColorScale = props.resultColorScale ?? resultColorScaleForField(solverSurfaceResult?.scalarField ?? selectedResultField(resultFields, props.resultMode), props.resultMode, stressComponent);
   const Compare = compared ? compareParts() : null;
   const places = compared && Compare ? Compare.placesOf(compared, isNarrow) : null;

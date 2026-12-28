@@ -5,6 +5,7 @@ import type { WorkspaceLogEntry } from "../runLog";
 import type { WorkingFaceSelection } from "../components/viewer/selection";
 import type { CloudBackupPreference } from "../cloudBackup";
 import { EMPTY_CONNECTION_PAIR, type ConnectionPair } from "../connections";
+import type { LiveRefusal } from "../workers/liveProtocol";
 import type { SampleAnalysisType, SampleModelId } from "../lib/api";
 import type { WasmMeshPhaseProgress } from "../lib/wasmMeshing";
 import type { ModelBody } from "../modelBodies";
@@ -24,6 +25,7 @@ import type { AnswerRule } from "./answerRule";
 import type { ComparisonState } from "./comparison";
 import { entryOf, kindOfType, STEP_OF, type EntryRef, type EntryType } from "./entryCommands";
 import { goalOf } from "./goals";
+import type { LiveFields } from "./liveSetup";
 import { firstModeIndex, resultSessionReducer, type ResultSession, type ResultSessions } from "./resultSession";
 import { runInputsSignature } from "./runInputs";
 import { shownStep, type StepId } from "./steps";
@@ -154,6 +156,16 @@ export interface RunState {
   stoppedStudyId: string | null;
 }
 
+/** The answer that follows a load while it changes. It is not of a run, so nothing of it is stored. */
+export interface LiveState {
+  isSolving: boolean;
+  fields: LiveFields | null;
+  /** Why nothing can be worked out for this stiffness. */
+  refused: { stiffnessKey: string; refusal: LiveRefusal } | null;
+  /** What the last run said of the size the open load had then. */
+  before: { runId: string | undefined; text: string; /** All else that it was said of. */ setup: string | null } | null;
+}
+
 export interface MeshState {
   active: { studyId: string; progress: WasmMeshPhaseProgress } | null;
   failure: StudyFailure | null;
@@ -262,6 +274,7 @@ export interface WorkspaceState {
   /** Rises when the copies that a run leaves are written, for what reads them. */
   copiesWritten: number;
   mesh: MeshState;
+  live: LiveState;
   setup: SetupState;
   exports: ExportState;
   imports: ImportState;
@@ -279,6 +292,7 @@ export interface WorkspaceState {
 export const EMPTY_SELECTION: SelectionState = { primaryFaceId: null, extraRefs: [], namedSelectionId: null, loadPoint: null, payloadObject: null, card: null };
 export const IDLE_RUN: RunState = { active: null, progress: 0, phase: "", timing: null, failure: null, stoppedStudyId: null };
 export const IDLE_MESH: MeshState = { active: null, failure: null, convergence: null };
+export const NO_LIVE: LiveState = { isSolving: false, fields: null, refused: null, before: null };
 
 export type WorkspaceSeed = { [Slice in keyof WorkspaceState]?: Partial<WorkspaceState[Slice]> | null };
 
@@ -334,6 +348,7 @@ export function initialWorkspaceState(seed: WorkspaceSeed = {}): WorkspaceState 
     run: slice(IDLE_RUN, seed.run),
     answerRule: slice({ judge: null, failed: false }, seed.answerRule),
     mesh: slice(IDLE_MESH, seed.mesh),
+    live: slice(NO_LIVE, seed.live),
     setup: slice({ isChecking: false, findings: null, known: [] }, seed.setup),
     exports: slice({
       capturing: false,

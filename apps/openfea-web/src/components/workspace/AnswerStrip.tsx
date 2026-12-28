@@ -1,4 +1,4 @@
-import { AlertTriangle, Check, ChevronDown, Clock, Contrast, EqualApproximately, X, type LucideIcon } from "lucide-react";
+import { AlertTriangle, Check, ChevronDown, Clock, Contrast, EqualApproximately, Gauge, X, type LucideIcon } from "lucide-react";
 import { ONE_COLUMN_QUERY, useMediaQuery } from "../../hooks/useMediaQuery";
 import { doAnswerAction, HOLD_TOO, type AnswerButton } from "../../state/answerActions";
 import { closingAction, phoneButtons, saysResult, type StripSign } from "../../state/answerStrip";
@@ -9,7 +9,7 @@ import { displayUnitText } from "../../unitDisplay";
 import { MenuButton } from "../ui/PopupMenu";
 import "../../styles/answer.css";
 
-const SIGN_ICONS: Partial<Record<StripSign, LucideIcon>> = { met: Check, probable: EqualApproximately, undecided: Contrast, missed: X, problem: AlertTriangle, outdated: Clock };
+const SIGN_ICONS: Partial<Record<StripSign, LucideIcon>> = { met: Check, probable: EqualApproximately, undecided: Contrast, missed: X, problem: AlertTriangle, outdated: Clock, holding: Gauge };
 
 /** The answer of the open study, or the way to one, above the part and the panel. It never scrolls away. */
 export function AnswerStrip() {
@@ -24,7 +24,7 @@ function StudyAnswer() {
   const strip = useWorkspaceState(workspace.select.strip);
   const buttons = useWorkspaceState(workspace.select.answerActions);
   const inPhoneFrame = useMediaQuery(ONE_COLUMN_QUERY);
-  const hasOpenPlace = useWorkspaceState((state) => Boolean(workspace.select.staticAnswer(state)?.openPoints.some(({ blocks }) => blocks)));
+  const hasOpenPlace = useWorkspaceState((state) => !workspace.select.isBeyondRun(state) && Boolean(workspace.select.staticAnswer(state)?.openPoints.some(({ blocks }) => blocks)));
   if (!strip) return null;
   const { sign, word, sentence, reason, progress, actions, gaps } = strip;
   const Icon = sign && SIGN_ICONS[sign];

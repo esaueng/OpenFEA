@@ -51,6 +51,16 @@ function solveInputs(project: Parameters<typeof runInputsSignature>[0], study: S
   });
 }
 
+/** Everything that decides how stiff the part is and how it is held, as one comparable string: loads can be added up while it stays the same. */
+export function stiffnessSignature(project: Parameters<typeof runInputsSignature>[0], study: Study, displayModel?: Parameters<typeof runInputsSignature>[2]): string {
+  return solveInputs(project, { ...study, loads: [], loadCases: undefined, loadCombinations: undefined } as Study, displayModel, loadInputs);
+}
+
+/** One load and the faces it acts on, as one comparable string. */
+export function loadSignature(study: Study, load: Load): string {
+  return stableStringify({ load: loadInputs(load), selections: selectionInputs(study, boundaryRefs({ constraints: [], loads: [load] })) });
+}
+
 /**
  * Digest of every input of a run but the mesh: what holds for this setup holds on any mesh of it.
  * Project files hold it, so it goes on reading what it always did.
@@ -141,7 +151,7 @@ function meshSizes({ meshSettings: { preset, targetSizeMm, localSizing } }: Stud
   return { preset, targetSizeMm, localSizing: localSizing?.length ? localSizing.map(({ label: _label, ...rule }) => rule) : undefined };
 }
 
-function boundaryRefs(study: Study): unknown[] {
+function boundaryRefs(study: Pick<Study, "constraints" | "loads">): unknown[] {
   return [
     ...[...study.constraints, ...study.loads].flatMap((entry) => [entry.selectionRef, ...(entry.selectionRefs ?? [])]),
     ...study.loads.map((load) => load.parameters.secondarySelectionRef)

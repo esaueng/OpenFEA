@@ -103,6 +103,8 @@ export interface RightPanelProps {
   entryCursor: DraftState["cursor"];
   /** The size of a load while its arrow is pulled. */
   pulled?: ViewerState["pulled"];
+  /** Up to which size of the open load the goal is met. */
+  holdsTo?: string | null;
   onEntryCursorTaken: () => void;
   /** The picked face was chosen for a finer mesh in the view. */
   finerMeshAsked: boolean;

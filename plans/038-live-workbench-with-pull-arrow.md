@@ -8,9 +8,12 @@ the recommendation for each of the five decisions.
 | Increment | Status |
 | - | - |
 | 1 Pull the arrow | Done with this plan |
-| 2, 4–7 | Open |
-| 3 New look | Pull request #267 |
-| 8 Start screen and report | Built on increment 3; the maintainer still checks a PDF |
+| 2 Live answer | Built; measured in `docs/validation/live-answer.md` |
+| 3 New look | Done, #267 |
+| 4 Layout | Next |
+| 5 Check this answer | After 4 |
+| 6, 7 | Open |
+| 8 Start screen and report | Done, #268; the maintainer still checks a PDF |
 
 The maintainer chose this direction from five concepts: the live workbench, plus
 the load arrow on the part from the "Islands" concept. The target screens are on

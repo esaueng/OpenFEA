@@ -131,6 +131,8 @@ export interface Answer {
   openPoints: OpenPoint[];
   /** The places judged at a distance of zero whose stress does not settle. */
   judgedAtPlace?: OpenPointId[];
+  /** The places whose stress finer meshes have settled, so that it counts like any other. */
+  settledPlaces?: OpenPointId[];
   cases: JudgedCase[];
   /** What the answer hangs on: the goal that is missed, what keeps it undecided, or else the goal with the least room. Only current results of this part have it. */
   decides?: Deciding;
@@ -295,6 +297,7 @@ export function answerFor({ project, study, displayModel, result }: AnswerInput)
   const cases = casesBeyond(solved, (regions) => judgedRegionsOf(regions, open));
   const judgedRegions = STRESS_REGIONS.filter((region) => open.every(({ id }) => id !== region));
   const endless = (["corner", "held_edge"] as const).filter((id) => judgedFromMm[id] === 0 && worstOf(cases, [id]) && !settlesIn(id, cases));
+  const settled = (judgesStress ? (["corner", "held_edge"] as const) : []).filter((id) => worstOf(cases, [id]) && settlesIn(id, cases));
   const hasRoom = (value: number | undefined) => asked !== undefined && value !== undefined && value >= AMPLE_ROOM * asked;
   const judgedWorst = judgesStress ? worstOf(cases, judgedRegions) : undefined;
   // Of a case that has only a stress that is left out, no more is known than that the rest of the part has less.
@@ -430,6 +433,7 @@ export function answerFor({ project, study, displayModel, result }: AnswerInput)
       };
     }),
     ...(endless.length ? { judgedAtPlace: endless } : {}),
+    ...(settled.length ? { settledPlaces: settled } : {}),
     decides,
     ...(judgedStress ? { judgedStress } : {}),
     ...(kind !== "undecided" && canScale ? { loadMultiplier: multiplier } : {}),
