@@ -198,9 +198,9 @@ export function sightOf(labels: ReturnType<typeof labelsOf>, scene: THREE.Object
   }));
 }
 
-/** 12px, like --fs-xs. The width is measured here, so the text is laid out before it is drawn. */
-const LABEL_FONT_SIZE = 12;
-const LABEL_HEIGHT = 22;
+/** 13px, like --fs-xs. The width is measured here, so the text is laid out before it is drawn. */
+const LABEL_FONT_SIZE = 13;
+const LABEL_HEIGHT = 24;
 const LABEL_PADDING = 8;
 const RUN_GAP = 6;
 
@@ -214,7 +214,7 @@ export function labelTitle({ name, text }: SceneLabel): string {
 
 let textMeasure: CanvasRenderingContext2D | null | undefined;
 
-const fontOf = (part: ReturnType<typeof labelRuns>[number]["part"]) => `${part === "name" ? 600 : 400} ${LABEL_FONT_SIZE}px "IBM Plex Sans", system-ui, sans-serif`;
+const fontOf = (part: ReturnType<typeof labelRuns>[number]["part"]) => `${part === "name" ? 650 : 400} ${LABEL_FONT_SIZE}px Archivo, system-ui, sans-serif`;
 
 function labelWidth(label: SceneLabel, behind: boolean): number {
   if (textMeasure === undefined) textMeasure = typeof document === "undefined" ? null : document.createElement("canvas").getContext("2d");

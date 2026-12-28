@@ -7,11 +7,11 @@ import { drawnOutline, labelsOf, labelsOnScreen, paintLabels, type SceneColors, 
 import { CAMERA_EPSILON, cameraDistanceForBounds, fitOrthographicCamera, ISO_CAMERA_DIRECTION, ISO_CAMERA_UP } from "../camera/cameraPoses";
 import { HATCH_SPACING } from "../results/resultMaterials";
 import { ResultSurfaceMesh } from "../results/ResultSurfaceMesh";
-import { SCENE_COLORS } from "../sceneColors";
+import { PAPER_COLORS, SCENE_COLORS } from "../sceneColors";
 
 // Report figures land on a white PDF page, so captures re-render on white with a
 // tighter fit than the interactive viewer before reading pixels.
-export const REPORT_CAPTURE_BACKGROUND = "#ffffff";
+export const REPORT_CAPTURE_BACKGROUND = PAPER_COLORS.ground;
 export const REPORT_CAPTURE_FIT_MARGIN = 1.12;
 /** Every picture is drawn at one size, whatever the window and the rows around the view leave the part. */
 const CAPTURE_SIZE = { width: 1200, height: 1000 };
@@ -175,7 +175,7 @@ function croppedReportCapturePng(domElement: ReportCaptureRenderer["domElement"]
     paintLabels(readbackContext, layoutLabels(
       labelsOnScreen(labels, sightOf(labels, scene, camera), camera, drawn).map((label) => ({ ...label, place: beside(label.place) })),
       { width: width / scale, height: height / scale, outline: drawnOutline(scene, camera, drawn).map(beside), obstacles: [] }
-    ), SCENE_COLORS.light);
+    ), PAPER_COLORS);
     const crop = opaqueContentCropRect(readbackContext.getImageData(0, 0, width, height));
     if (!crop || (crop.width === width && crop.height === height)) return null;
     const cropped = document.createElement("canvas");
@@ -297,9 +297,9 @@ function hatchForPaper(scene: THREE.Object3D, canvas: ReportCaptureRenderer["dom
   return () => spacings.forEach(({ uniform, before }) => { uniform.value = before; });
 }
 
-/** The marks have the colours of the open theme. On the white of a picture they need those of the light one. */
+/** The marks have the colours of the open theme. On the white of a picture they need those of paper. */
 function paintForPaper(scene: THREE.Object3D): () => void {
-  const paper = new Map(Object.entries(SCENE_COLORS.dark).map(([tone, color]) => [new THREE.Color(color).getHex(), SCENE_COLORS.light[tone as keyof SceneColors]]));
+  const paper = new Map([SCENE_COLORS.dark, SCENE_COLORS.light].flatMap((theme) => Object.entries(theme)).map(([tone, color]) => [new THREE.Color(color).getHex(), PAPER_COLORS[tone as keyof SceneColors]]));
   const painted: Array<{ color: THREE.Color; before: THREE.Color }> = [];
   scene.traverseVisible((object) => {
     for (const material of [(object as THREE.Mesh).material].flat()) {

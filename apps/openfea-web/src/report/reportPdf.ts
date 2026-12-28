@@ -1,7 +1,9 @@
 import { jsPDF } from "jspdf";
 import { __createTable, __drawTable, type UserOptions } from "jspdf-autotable";
-import regularFontUrl from "./fonts/IBMPlexSans-Regular.ttf?url";
-import semiBoldFontUrl from "./fonts/IBMPlexSans-SemiBold.ttf?url";
+import regularFontUrl from "./fonts/Archivo-Regular.ttf?url";
+import semiBoldFontUrl from "./fonts/Archivo-SemiBold.ttf?url";
+import widerRegularFontUrl from "./fonts/IBMPlexSans-Regular.ttf?url";
+import widerSemiBoldFontUrl from "./fonts/IBMPlexSans-SemiBold.ttf?url";
 import { statementText } from "../state/answerStrip";
 import { TRUST_LABELS } from "../state/trust";
 import { GOAL_STATE_WORDS } from "../state/answerWords";
@@ -11,7 +13,9 @@ import { placeOfAsked } from "../valueCurve";
 import type { ReportChart, ReportData, ReportFigure, ReportRow, ReportTable } from "./reportTypes";
 import { REPORT_LAYOUT, REPORT_THEME, REPORT_TYPE } from "./reportTheme";
 
-const FONT_FAMILY = "IBMPlexSans";
+const FONT_FAMILY = "Archivo";
+/** Has the Greek and Cyrillic letters that Archivo lacks. jsPDF leaves out a letter that its font does not have. */
+const WIDER_FONT_FAMILY = "IBMPlexSans";
 const BUILTIN_FONT = "helvetica";
 /** Of a line, by its type size in points. */
 const LINE_HEIGHT = 0.43;
@@ -28,6 +32,9 @@ const SHORT_TABLE = 60;
 /** This many rows of a table that goes on on the next page stand there at least. */
 const LAST_ROWS = 3;
 const CELL_GAP = 3;
+/** The corners of a card in the app, 14 px at the size of print. */
+const CARD_RADIUS = 3.5;
+const CARD_PADDING = 4.5;
 const HEADING_HEIGHT = 9;
 const SUBHEADING_HEIGHT = 6;
 /** Plot area of a curve, the room its value labels take on the left and its frequency labels below. */
@@ -41,12 +48,12 @@ const heightOfRows = (rows: ReadonlyArray<{ height: number }>) => rows.reduce((s
 
 type SignName = NonNullable<ReportData["statement"]["sign"]>;
 
-const SIGN_COLORS: Partial<Record<SignName, string>> = { met: REPORT_THEME.success, probable: REPORT_THEME.success, undecided: REPORT_THEME.warning, missed: REPORT_THEME.error };
+const SIGN_COLORS: Partial<Record<SignName, string>> = { met: REPORT_THEME.success, probable: REPORT_THEME.success, undecided: REPORT_THEME.warning, missed: REPORT_THEME.past };
 
 const STATE_COLORS: Record<string, string> = {
   [GOAL_STATE_WORDS.met]: REPORT_THEME.success,
   [GOAL_STATE_WORDS.open]: REPORT_THEME.warning,
-  [GOAL_STATE_WORDS.missed]: REPORT_THEME.error,
+  [GOAL_STATE_WORDS.missed]: REPORT_THEME.past,
   [TRUST_LABELS.check]: REPORT_THEME.warning,
   [TRUST_LABELS.assumed]: REPORT_THEME.warning,
   [TRUST_LABELS.concern]: REPORT_THEME.error
@@ -55,7 +62,14 @@ const STATE_COLORS: Record<string, string> = {
 /** The line under the first picture has these. */
 const ON_PAGE_ONE = ["Nodes", "Elements", "Element type", "Solver", "Solved on"];
 
-let fontAssetsPromise: Promise<{ regular: string; semiBold: string } | null> | null = null;
+const FONT_FILES = [
+  { family: FONT_FAMILY, style: "normal", url: regularFontUrl },
+  { family: FONT_FAMILY, style: "bold", url: semiBoldFontUrl },
+  { family: WIDER_FONT_FAMILY, style: "normal", url: widerRegularFontUrl },
+  { family: WIDER_FONT_FAMILY, style: "bold", url: widerSemiBoldFontUrl }
+] as const;
+
+let fontAssetsPromise: Promise<string[] | null> | null = null;
 
 export async function renderReportPdf(data: ReportData): Promise<Blob> {
   const doc = new jsPDF({
@@ -93,8 +107,11 @@ function keyValues(rows: readonly ReportRow[], footnote?: string): ReportTable {
   return { headers: [], rows: rows.map(({ label, value }) => [label, value]), footnote };
 }
 
+/** The narrow space that French puts between thousands is not in Archivo, and would take each such number out of it. */
+const printed = (text: string) => displayUnitText(text).replaceAll("\u202f", "\u00a0");
+
 /** A value keeps its unit on its line. */
-const cellText = (text: string) => displayUnitText(text).replace(/^(\S*\d) (\S+)$/, "$1\u00a0$2");
+const cellText = (text: string) => printed(text).replace(/^(\S*\d) (\S+)$/, "$1\u00a0$2");
 
 class PdfReport {
   private y: number = REPORT_LAYOUT.margin;
@@ -102,6 +119,7 @@ class PdfReport {
   private readonly pageWidth: number;
   private readonly pageBottom: number;
   private readonly contentWidth: number;
+  private readonly letters: Record<number, number>;
 
   constructor(
     private readonly doc: jsPDF,
@@ -111,6 +129,7 @@ class PdfReport {
     this.pageWidth = doc.internal.pageSize.getWidth();
     this.pageBottom = doc.internal.pageSize.getHeight() - REPORT_LAYOUT.footerHeight - 4;
     this.contentWidth = this.pageWidth - REPORT_LAYOUT.margin * 2;
+    this.letters = lettersOf(doc, fontFamily);
   }
 
   /** The first page: the answer, what stands behind it, and the picture that shows it. */
@@ -121,11 +140,8 @@ class PdfReport {
     // A study that nobody named has the name of its analysis, which the title says as well.
     const isNamed = !title.toLowerCase().startsWith(studyName.toLowerCase());
     this.paragraph([...(isNamed ? [studyName] : []), title, reportDate].join(" · "), { color: REPORT_THEME.muted });
-    this.y += 5;
-    this.sentence();
-    if (provenanceTier !== "production_fea") this.paragraph(provenanceLabel, { weight: "bold" });
-    for (const reason of statement.reasons) this.paragraph(reason, { color: REPORT_THEME.muted });
-    this.y += 2;
+    this.y += 4;
+    this.answerCard(statement.reasons, provenanceTier === "production_fea" ? undefined : provenanceLabel);
     if (goals) this.table(goals, { columns: goals.headers.length === 5 ? [0.24, 0.13, 0.2, 0.31, 0.12] : [0.25, 0.12, 0.51, 0.12], stateColumn: goals.headers.length - 1 });
     for (const { title: name, state, notes } of points) {
       this.paragraph(`${name}: ${lowerFirst(state)}`, { weight: "bold" });
@@ -197,19 +213,35 @@ class PdfReport {
     }
   }
 
-  /** The sentence of the strip above the part, behind its sign. */
-  private sentence(): void {
+  /** The sentence of the strip above the part behind its sign, and what stands behind it, on a card as in the app. */
+  private answerCard(reasons: readonly string[], provenance: string | undefined): void {
     const { sign } = this.data.statement;
     const color = sign && SIGN_COLORS[sign];
+    const inside = this.contentWidth - CARD_PADDING * 2;
     const indent = color ? 6 : 0;
-    if (color) this.sign(sign, REPORT_LAYOUT.margin, this.y + 0.8, color);
     const text = statementText(this.data.statement);
-    const linesAt = (width: number) => this.lines(text, width - indent, REPORT_TYPE.heading, "bold").length;
+    const linesAt = (width: number) => this.lines(text, width - indent, REPORT_TYPE.heading, "bold");
     // Lines of about equal length, so no number stands alone on the last one.
-    let width = this.contentWidth;
-    while (width > this.contentWidth / 2 && linesAt(width - 2) === linesAt(this.contentWidth)) width -= 2;
-    this.paragraph(text, { size: REPORT_TYPE.heading, weight: "bold", indent, width });
-    this.y += 1;
+    let width = inside;
+    while (width > inside / 2 && linesAt(width - 2).length === linesAt(inside).length) width -= 2;
+    const parts: Array<{ lines: string[]; size: number; weight: "normal" | "bold"; color: string; indent: number }> = [
+      { lines: linesAt(width), size: REPORT_TYPE.heading, weight: "bold", color: REPORT_THEME.ink, indent },
+      ...(provenance ? [{ lines: this.lines(provenance, inside, REPORT_TYPE.body, "bold"), size: REPORT_TYPE.body, weight: "bold" as const, color: REPORT_THEME.ink, indent: 0 }] : []),
+      ...reasons.map((reason) => ({ lines: this.lines(reason, inside), size: REPORT_TYPE.body, weight: "normal" as const, color: REPORT_THEME.muted, indent: 0 }))
+    ];
+    const height = parts.reduce((sum, part) => sum + this.heightOf(part.lines, part.size), CARD_PADDING * 2 + (parts.length > 1 ? 1 : 0));
+    this.ensureSpace(height);
+    this.doc.setFillColor(REPORT_THEME.card);
+    this.doc.roundedRect(REPORT_LAYOUT.margin, this.y, this.contentWidth, height, CARD_RADIUS, CARD_RADIUS, "F");
+    const bottom = this.y + height;
+    this.y += CARD_PADDING;
+    const x = REPORT_LAYOUT.margin + CARD_PADDING;
+    if (color) this.sign(sign, x, this.y + 0.8, color);
+    for (const [index, part] of parts.entries()) {
+      this.text(part.lines, x + part.indent, this.y + part.size * 0.36, part.size, part.color, part.weight);
+      this.y += this.heightOf(part.lines, part.size) + (index === 0 ? 1 : 0);
+    }
+    this.y = bottom + 4;
   }
 
   /** The signs of the strip, 3.6 mm wide. Each has its own shape, so none needs its color. */
@@ -272,10 +304,10 @@ class PdfReport {
       margin: { left: REPORT_LAYOUT.margin, right: REPORT_LAYOUT.margin, top: REPORT_LAYOUT.margin, bottom: this.doc.internal.pageSize.getHeight() - this.pageBottom },
       tableWidth: this.contentWidth,
       theme: "plain",
-      ...(isKeyValue ? {} : { head: [headers.map(displayUnitText)] }),
+      ...(isKeyValue ? {} : { head: [headers.map(printed)] }),
       body: rows.length ? rows.map((row) => row.map(cellText)) : [[{ content: emptyMessage ?? "Not available (--)", colSpan: headers.length || 2 }]],
       // As a part of the table, the note stays with its last row.
-      ...(footnote ? { foot: [[{ content: displayUnitText(footnote), colSpan: headers.length || 2 }]] } : {}),
+      ...(footnote ? { foot: [[{ content: printed(footnote), colSpan: headers.length || 2 }]] } : {}),
       showHead: hasHead ? "everyPage" : "never",
       showFoot: "lastPage",
       rowPageBreak: "avoid",
@@ -293,6 +325,7 @@ class PdfReport {
       headStyles: { fontStyle: "bold", valign: "bottom", lineColor: REPORT_THEME.ink, lineWidth: { bottom: 0.3 } },
       footStyles: { fontStyle: "normal", fontSize: REPORT_TYPE.caption, textColor: REPORT_THEME.muted, lineWidth: 0 },
       didParseCell: ({ section, row, column, cell }) => {
+        cell.styles.font = this.fontFor(cell.text.join(" "));
         if (section !== "body") return;
         if (isKeyValue && column.index === 0) cell.styles.textColor = REPORT_THEME.muted;
         if (row.index === mainRow) cell.styles.fontStyle = "bold";
@@ -307,9 +340,11 @@ class PdfReport {
 
   /** What each column needs so that no word is broken, except one in a row that is wider than an equal share of the page. */
   private wordWidths({ headers, rows }: ReportTable): number[] {
-    this.doc.setFont(this.fontFamily, "bold");
-    this.doc.setFontSize(REPORT_TYPE.body);
-    const longest = (text = "") => Math.max(...cellText(text).split(/[^\S\u00a0]+/).map((word) => this.doc.getTextWidth(word))) + CELL_GAP + 0.1;
+    const longest = (text = "") => {
+      const words = cellText(text);
+      this.setFont(words, REPORT_TYPE.body, "bold");
+      return Math.max(...words.split(/[^\S\u00a0]+/).map((word) => this.doc.getTextWidth(word))) + CELL_GAP + 0.1;
+    };
     const share = this.contentWidth / headers.length;
     return headers.map((head, column) => Math.max(longest(head), Math.min(share, Math.max(0, ...rows.map((row) => longest(row[column]))))));
   }
@@ -462,9 +497,19 @@ class PdfReport {
     this.y += this.heightOf(lines, size);
   }
 
-  private widthOf(text: string, size: number, weight: "normal" | "bold" = "normal"): number {
-    this.doc.setFont(this.fontFamily, weight);
+  /** One font for the whole text, so that no word changes its look halfway. */
+  private fontFor(text: string): string {
+    if (this.fontFamily !== FONT_FAMILY) return this.fontFamily;
+    return [...text].some((letter) => letter > "~" && !this.letters[letter.codePointAt(0)!]) ? WIDER_FONT_FAMILY : FONT_FAMILY;
+  }
+
+  private setFont(text: string, size: number, weight: "normal" | "bold"): void {
+    this.doc.setFont(this.fontFor(text), weight);
     this.doc.setFontSize(size);
+  }
+
+  private widthOf(text: string, size: number, weight: "normal" | "bold" = "normal"): number {
+    this.setFont(text, size, weight);
     return this.doc.getTextWidth(text);
   }
 
@@ -489,9 +534,9 @@ class PdfReport {
   }
 
   private lines(value: string, width = this.contentWidth, size: number = REPORT_TYPE.body, weight: "normal" | "bold" = "normal"): string[] {
-    this.doc.setFont(this.fontFamily, weight);
-    this.doc.setFontSize(size);
-    return this.doc.splitTextToSize(displayUnitText(value), width) as string[];
+    const text = printed(value);
+    this.setFont(text, size, weight);
+    return this.doc.splitTextToSize(text, width) as string[];
   }
 
   private text(
@@ -503,28 +548,33 @@ class PdfReport {
     weight: "normal" | "bold" = "normal",
     align: "left" | "center" | "right" = "left"
   ): void {
-    this.doc.setFont(this.fontFamily, weight);
-    this.doc.setFontSize(size);
+    const text = typeof value === "string" ? printed(value) : value;
+    this.setFont(typeof text === "string" ? text : text.join(" "), size, weight);
     this.doc.setTextColor(color);
-    this.doc.text(typeof value === "string" ? displayUnitText(value) : value, x, y, { align, lineHeightFactor: LINE_HEIGHT * this.doc.internal.scaleFactor });
+    this.doc.text(text, x, y, { align, lineHeightFactor: LINE_HEIGHT * this.doc.internal.scaleFactor });
   }
 }
 
 async function registerReportFonts(doc: jsPDF): Promise<string> {
   try {
-    fontAssetsPromise ??= Promise.all([fetchAssetBase64(regularFontUrl), fetchAssetBase64(semiBoldFontUrl)])
-      .then(([regular, semiBold]) => ({ regular, semiBold }))
-      .catch(() => null);
+    fontAssetsPromise ??= Promise.all(FONT_FILES.map(({ url }) => fetchAssetBase64(url))).catch(() => null);
     const fonts = await fontAssetsPromise;
     if (!fonts) return BUILTIN_FONT;
-    doc.addFileToVFS("IBMPlexSans-Regular.ttf", fonts.regular);
-    doc.addFont("IBMPlexSans-Regular.ttf", FONT_FAMILY, "normal");
-    doc.addFileToVFS("IBMPlexSans-SemiBold.ttf", fonts.semiBold);
-    doc.addFont("IBMPlexSans-SemiBold.ttf", FONT_FAMILY, "bold");
+    for (const [index, { family, style }] of FONT_FILES.entries()) {
+      const file = `${family}-${style}.ttf`;
+      doc.addFileToVFS(file, fonts[index]!);
+      doc.addFont(file, family, style);
+    }
     return FONT_FAMILY;
   } catch {
     return BUILTIN_FONT;
   }
+}
+
+/** The letters of a registered font, by their code. */
+function lettersOf(doc: jsPDF, family: string): Record<number, number> {
+  const { metadata } = (doc.internal as unknown as { getFont: (family: string, style: string) => { metadata: { cmap?: { unicode: { codeMap: Record<number, number> } } } } }).getFont(family, "normal");
+  return metadata.cmap?.unicode.codeMap ?? {};
 }
 
 async function fetchAssetBase64(url: string): Promise<string> {

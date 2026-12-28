@@ -3,6 +3,7 @@ import type { DisplayModel, Project, Study } from "@openfea/schema";
 import type { WorkspaceInitialAction } from "./App";
 import { shouldShowStartScreen } from "./appShellState";
 import { readAutosavedThemeMode } from "./autosaveStorage";
+import { usePageTheme } from "./hooks/usePageTheme";
 import { NEW_START, StartScreen, type StartInput } from "./components/StartScreen";
 import { AnswerStrip } from "./components/workspace/AnswerStrip";
 import { InspectorPane } from "./components/workspace/InspectorPane";
@@ -87,6 +88,7 @@ function WorkspaceScreen({ startInput }: { startInput: StartInput }) {
   const displayModel = useWorkspaceState((state) => state.document.displayModel);
   const viewerModel = useWorkspaceState(select.displayModelForUi);
   const study = useWorkspaceState(studyOf);
+  usePageTheme(useWorkspaceState((state) => state.preferences.themeMode));
   const showStart = useWorkspaceState((state) => shouldShowStartScreen({
     homeRequested: state.navigation.homeRequested,
     hasProject: Boolean(state.document.project),

@@ -29,11 +29,13 @@
   gap: var(--sp-2);
   padding: 0 var(--sp-3);
   border-bottom: var(--border-thin);
+  background: var(--color-surface);
 }
 
 .start-bar img {
-  width: 18px;
-  height: 18px;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
 }
 
 .start-bar strong {
@@ -43,7 +45,11 @@
 
 .start-bar > span {
   flex: 1;
+  min-width: 0;
   padding-left: var(--sp-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .start-bar .icon-button {
@@ -92,18 +98,29 @@
 .start-page h1 {
   margin: 0 0 var(--sp-5);
   font-size: var(--fs-display);
-  font-weight: var(--fw-medium);
+  font-weight: var(--fw-semibold);
   line-height: 1.25;
 }
 
 .start-page h2 {
   margin: 0;
-  font-size: 15px;
+  font-size: var(--fs-lg);
   font-weight: var(--fw-semibold);
 }
 
 .start-scroll > main > section {
   margin-top: 44px;
+}
+
+/* The two lists may swap places once they are read. A storage that never answers holds them back no longer than this. */
+.start-scroll > main > section[aria-busy="true"] {
+  animation: start-lists-wait 0.5s step-end;
+}
+
+@keyframes start-lists-wait {
+  from {
+    visibility: hidden;
+  }
 }
 
 .start-page .text-button {
@@ -127,7 +144,7 @@
   margin-bottom: var(--sp-2);
 }
 
-.start-heading > p + p,
+.start-heading > button + p,
 #start-samples-title + p {
   margin-left: auto;
 }
@@ -168,8 +185,11 @@
   justify-content: center;
   gap: var(--sp-3);
   padding: var(--sp-5) 28px;
-  border: 1px dashed var(--color-border-input);
-  border-radius: var(--radius-md);
+  /* Ends level with the questions, which keep a line for a note under them. */
+  margin-bottom: calc(var(--sp-5) + var(--sp-1));
+  border: 1.5px dashed var(--color-border-input);
+  border-radius: var(--radius-overlay);
+  background: var(--color-surface);
 }
 
 .start-part > p {
@@ -182,19 +202,41 @@
   width: 100%;
 }
 
+/* The lists of the page lie on it as cards. */
+.start-question-list,
+.start-scroll :is(.project-table, .sample-rows) {
+  overflow: hidden;
+  background: var(--color-surface);
+  border-radius: var(--radius-overlay);
+  box-shadow: var(--shadow-card);
+}
+
+.start-question-list label:first-child,
+.start-scroll .sample-rows li:first-child button {
+  border-top-color: transparent;
+}
+
+.start-scroll .sample-rows button {
+  padding-inline: var(--sp-3);
+}
+
+.start-scroll .project-table :is(th, td):first-child {
+  padding-left: var(--sp-3);
+}
+
+.start-scroll .project-table tr:last-child {
+  border-bottom: 0;
+}
+
 .start-question-list label {
-  min-height: 36px;
+  min-height: 40px;
   display: grid;
   grid-template-columns: auto 52px minmax(0, 1fr) auto;
   align-items: center;
   gap: 0 14px;
-  padding: 3px var(--sp-2);
+  padding: 3px var(--sp-3);
   border-top: var(--border-thin);
   cursor: pointer;
-}
-
-.start-question-list label:last-child {
-  border-bottom: var(--border-thin);
 }
 
 .start-question-list label:not(:has(:disabled)):hover {
@@ -300,7 +342,7 @@
 
 .project-table .good { color: var(--color-success); }
 .project-table .caution { color: var(--color-warning); }
-.project-table .bad { color: var(--color-error); }
+.project-table .bad { color: var(--color-past); }
 
 .project-form {
   display: flex;
@@ -346,10 +388,6 @@
   border-top: var(--border-thin);
 }
 
-.sample-rows li:last-child button {
-  border-bottom: var(--border-thin);
-}
-
 .sample-rows button:hover {
   background: var(--color-surface-hover);
 }
@@ -367,6 +405,70 @@
   font-size: var(--fs-sm);
 }
 
+.sample-rows .first-sample button {
+  grid-template-columns: 200px minmax(0, 1fr) auto;
+  grid-template-rows: 1fr auto auto 1fr;
+  gap: var(--sp-1) var(--sp-5);
+  padding: var(--sp-3);
+}
+
+/* The part on its stage, as it opens. */
+.pulled-bracket {
+  grid-area: 1 / 1 / -1 / auto;
+  width: 100%;
+  padding: var(--sp-2);
+  background: var(--color-viewport-bg);
+  border-radius: var(--radius-md);
+  stroke-linejoin: round;
+}
+
+.pulled-bracket path {
+  stroke: var(--color-surface);
+  stroke-width: 0.8;
+}
+
+.pulled-bracket .side { fill: color-mix(in srgb, var(--color-text-muted) 72%, var(--color-viewport-bg)); }
+.pulled-bracket .top { fill: color-mix(in srgb, var(--color-text-muted) 50%, var(--color-viewport-bg)); }
+.pulled-bracket .end { fill: color-mix(in srgb, var(--color-text-muted) 88%, var(--color-viewport-bg)); }
+.pulled-bracket .head { fill: var(--color-load); stroke: none; }
+
+.pulled-bracket .arrow {
+  fill: none;
+  stroke: var(--color-load);
+  stroke-width: 3.5;
+}
+
+.first-sample strong {
+  grid-area: 2 / 2;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-size: var(--fs-title);
+}
+
+.first-sample em {
+  padding: 2px var(--sp-2);
+  color: var(--color-link);
+  background: var(--color-selected);
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-sm);
+  font-style: normal;
+}
+
+.first-sample button > span {
+  grid-area: 3 / 2;
+}
+
+.first-sample button > small {
+  grid-area: 1 / 3 / -1 / auto;
+}
+
+.first-sample b {
+  display: block;
+  margin-bottom: 2px;
+  font-weight: var(--fw-semibold);
+}
+
 /* A phone and the inspector: the names above, the lesson under them. */
 @container (max-width: 640px) {
   .sample-rows button {
@@ -380,11 +482,33 @@
   .sample-rows button > span {
     grid-area: 2 / 1 / auto / span 2;
   }
+
+  .sample-rows .first-sample button {
+    grid-template: auto auto auto / 1fr auto;
+  }
+
+  .first-sample .pulled-bracket {
+    grid-area: 1 / 1 / auto / span 2;
+    margin-bottom: var(--sp-1);
+  }
+
+  .first-sample strong {
+    grid-area: 2 / 1;
+  }
+
+  .first-sample button > small {
+    grid-area: 2 / 2;
+  }
+
+  .first-sample button > span {
+    grid-area: 3 / 1 / auto / span 2;
+  }
 }
 
 .start-footer {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
   gap: var(--sp-2) var(--sp-4);
   padding: var(--sp-3) 0;
@@ -418,15 +542,20 @@
   place-items: center;
   font-size: var(--fs-xl);
   background: color-mix(in srgb, var(--color-bg) 82%, transparent);
-  border: 2px dashed var(--color-text);
-  border-radius: var(--radius-md);
+  border: 2px dashed var(--color-chosen);
+  border-radius: var(--radius-overlay);
   pointer-events: none;
+  font-weight: var(--fw-semibold);
 }
 
 @media (max-width: 900px) {
   .start-new {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--sp-5);
+  }
+
+  .start-part {
+    margin-bottom: 0;
   }
 
   .project-table thead {
@@ -473,7 +602,7 @@
 
   .start-question-list label {
     min-height: 46px;
-    padding-inline: 0;
+    padding-inline: var(--sp-3);
   }
 
   /* The question says it in plain words already. */

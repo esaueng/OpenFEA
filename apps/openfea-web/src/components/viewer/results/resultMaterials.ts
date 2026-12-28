@@ -7,7 +7,7 @@ import {
   resultColorLookup,
   type ResolvedResultColorScale
 } from "../../../resultColorScale";
-import { SCENE_COLORS } from "../sceneColors";
+import { PAPER_COLORS } from "../sceneColors";
 
 /**
  * Shader state of one result surface. The contour surface, its edge lines and the section
@@ -123,8 +123,8 @@ varying float resultValue;
 uniform vec2 hatchedWithin;
 uniform float hatchSpacing;
 varying vec2 hatchDistance;
-const vec3 HATCH_DARK = ${glslColor(SCENE_COLORS.light.text)};
-const vec3 HATCH_LIGHT = ${glslColor(SCENE_COLORS.light.ground)};
+const vec3 HATCH_DARK = ${glslColor(PAPER_COLORS.text)};
+const vec3 HATCH_LIGHT = ${glslColor(PAPER_COLORS.ground)};
 ${injectAfter(shader.fragmentShader, "#include <color_fragment>", `
 float contourValue = resultIsReciprocal > 0.5 ? 1.0 / max(resultValue, 1e-6) : resultValue;
 float contourPosition = (contourValue - resultMin) * resultInverseSpan;

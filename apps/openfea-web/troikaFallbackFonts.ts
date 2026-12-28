@@ -2,7 +2,7 @@ import type { PluginOption } from "vite";
 
 // troika-three-text (drei <Text>) embeds unicode-font-resolver, which fetches
 // font indexes and font files from cdn.jsdelivr.net for any glyph the label's
-// font lacks. OpenFEA keeps every scene label inside the bundled Plex face
+// font lacks. OpenFEA keeps every scene label inside the bundled Archivo face
 // (src/components/SceneLabelText.tsx), so the resolver is dead code that would
 // only ever make a network request the local-first app must not make. Replace
 // it at build time with a stub that fails loudly instead: no CDN URL ships in

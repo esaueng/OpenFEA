@@ -347,7 +347,7 @@ export function initialWorkspaceState(seed: WorkspaceSeed = {}): WorkspaceState 
     messages: slice({ status: "Ready", logs: [{ message: "Ready", at: Date.now() }], news: null }, seed.messages),
     notices: slice({ importError: null, failed: null, startError: null, readyRunId: null, dismissedKey: null }, seed.notices),
     storage: slice({ preference: null, recoveryNeeded: false, backupBusy: false, saveFailed: false }, seed.storage),
-    preferences: slice({ themeMode: "dark", singleKeyShortcuts: true, outlineDocked: true }, seed.preferences),
+    preferences: slice({ themeMode: "light", singleKeyShortcuts: true, outlineDocked: true }, seed.preferences),
     sheet: slice({ tab: null, height: null, isChosen: false }, seed.sheet),
     copiesWritten: 0,
     comparison: null,

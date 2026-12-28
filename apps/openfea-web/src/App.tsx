@@ -1,5 +1,6 @@
 import { countWorkspaceSession, trackUsage } from "./analytics";
 import { lazy, Suspense, useEffect, useState } from "react";
+import { usePageTheme } from "./hooks/usePageTheme";
 import { hasAutosavedWorkspace, readAutosavedThemeMode, rememberThemeMode } from "./autosaveStorage";
 import { NEW_START, StartScreen } from "./components/StartScreen";
 import type { SupportedStudyType } from "@openfea/schema";
@@ -23,7 +24,7 @@ export function isSupportedAppPath(pathname: string): boolean {
 
 function NotFoundScreen() {
   return (
-    <main className="app-not-found">
+    <main className={`app-not-found theme-${readAutosavedThemeMode()}`}>
       <p>404</p>
       <h1>Page not found</h1>
       <p>OpenFEA has only one page.</p>
@@ -43,6 +44,7 @@ function WorkspaceRoute() {
   useEffect(() => { countWorkspaceSession(); trackUsage("workspace_opened"); }, []);
   const [restoresWorkspace] = useState(hasAutosavedWorkspace);
   const [themeMode, setThemeMode] = useState<ThemeMode>(readAutosavedThemeMode);
+  usePageTheme(themeMode);
   // While the workspace chunk loads, the last thing asked for is what it opens with.
   const [initialAction, setInitialAction] = useState<WorkspaceInitialAction | null>(null);
   const [startInput, setStartInput] = useState(NEW_START);

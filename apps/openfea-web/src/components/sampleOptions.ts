@@ -76,6 +76,9 @@ const SAMPLE_STUDIES: Record<SampleAnalysisType, Partial<Record<SampleModelId, S
   }
 };
 
+/** Where someone new starts. It opens with its load ready to pull. */
+export const FIRST_SAMPLE = { id: "bracket", analysisType: "static_stress" } as const satisfies Pick<SampleStudyOption, "id" | "analysisType">;
+
 export function sampleOptionFor(id: SampleModelId): SampleOption {
   return SAMPLE_OPTIONS.find((option) => option.id === id) ?? SAMPLE_OPTIONS[0]!;
 }

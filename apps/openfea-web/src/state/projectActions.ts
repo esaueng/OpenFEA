@@ -1,13 +1,13 @@
 import type { Project, SupportedStudyType } from "@openfea/schema";
 import { durationBucket, isAnalyticsEnabled, trackDetail, trackParts, trackSize, trackUsage } from "../analytics";
 import type { StepId } from "./steps";
-import { sampleOptionFor } from "../components/sampleOptions";
+import { FIRST_SAMPLE, sampleOptionFor } from "../components/sampleOptions";
 import { geometryReplacementLosses } from "../geometryReplacement";
 import { MAX_LOCAL_PROJECT_FILE_BYTES, type SampleAnalysisType, type SampleModelId, type SampleProjectResponse } from "../lib/api";
 import { buildLocalProjectFile, portableResultBundle, projectFileResults, resultBundlesByStudy, suggestedProjectFilename, type LocalProjectFile, type LocalResultBundle } from "../projectFile";
 import type { MeshController } from "./meshController";
 import { withoutVolume } from "../resultVolume";
-import { withDefaultView } from "./navigation";
+import { navigateToEntry, withDefaultView } from "./navigation";
 import type { PersistenceController } from "./persistence";
 import { openDocument, studyById } from "./projectDocument";
 import { restoredWorkspaceState } from "./projectRecord";
@@ -21,7 +21,7 @@ import { errorMessage, isAbortError, say, type WorkspaceRuntime } from "./runtim
 import type { WorkspaceServices } from "./services";
 import { watch } from "./store";
 import { newStudy } from "./studyCommands";
-import { EMPTY_SELECTION, IDLE_MESH, initialWorkspaceState, patchSlice, withMessage, type ImportState, type PendingReplacement, type WorkspaceState } from "./workspaceState";
+import { EMPTY_SELECTION, IDLE_MESH, initialWorkspaceState, patchSlice, studyOf, withMessage, withNews, type ImportState, type PendingReplacement, type WorkspaceState } from "./workspaceState";
 
 /** Long enough to read, so a small file does not flash the import card. */
 const MIN_IMPORT_INDICATOR_MS = 500;
@@ -152,7 +152,10 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
   async function openSample(sample: SampleModelId, analysisType: SampleAnalysisType): Promise<void> {
     try {
       const outcome = await replace(() => services.loadSampleProject(sample, analysisType), (response) => show(response, { replaces: "new project", step: "model", untouched: true }));
-      if (outcome === "shown") store.update((state) => patchSlice(state, "drafts", { sampleModel: sample, sampleAnalysisType: analysisType }));
+      if (outcome === "shown") {
+        store.update((state) => patchSlice(state, "drafts", { sampleModel: sample, sampleAnalysisType: analysisType }));
+        if (sample === FIRST_SAMPLE.id && analysisType === FIRST_SAMPLE.analysisType) store.update(withLoadToPull);
+      }
       if (outcome === "edited") failToOpen(notOpened("The sample"));
     } catch (error) {
       failToOpen(errorMessage(error, "Could not open the sample."));
@@ -424,6 +427,13 @@ async function isStepOfAnotherProgram(file: File): Promise<boolean> {
   return /\.ste?p$/iu.test(file.name.trim()) && !(await file.slice(0, 2000).text()).includes("OpenFEA STEP writer");
 }
 
+/** Opens the load of the first sample, so that its arrow has its handle. */
+function withLoadToPull(state: WorkspaceState): WorkspaceState {
+  const study = studyOf(state);
+  const load = study?.loads[0];
+  return study && load ? withNews(navigateToEntry(state, study, "load", load.id), "Pull the arrow on the part to change the load, then press Run simulation.") : state;
+}
+
 /** The workspace as it opens on a project that was just created, read from a file or given another part. */
 function workspaceForProject(state: WorkspaceState, response: SampleProjectResponse, replaces: Replacement, step?: StepId): WorkspaceState {
   const { project, displayModel } = response;
@@ -448,6 +458,7 @@ function workspaceForProject(state: WorkspaceState, response: SampleProjectRespo
     mesh: IDLE_MESH,
     imports: { ...state.imports, sizeQuestion: null },
     notices: fresh.notices,
+    messages: { ...state.messages, news: null },
     storage: { ...state.storage, recoveryNeeded: false }
   });
   return withMessage(patchSlice(opened, "navigation", { activeStep: step ?? (data ? "results" : "model") }), response.message ?? "Project opened.");
