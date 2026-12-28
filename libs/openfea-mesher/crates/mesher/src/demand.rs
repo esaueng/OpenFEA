@@ -6,7 +6,7 @@ use openfea_tetra::math::{Point3, Vec3};
 use crate::MeshOptions;
 use crate::carrier::{EdgeCarrier, distance};
 use crate::size::SizeDemand;
-use crate::stretch::Longer;
+use crate::stretch::{Longer, Places};
 use crate::tree::{BoxTree, box_around};
 use crate::work::{Kind, Work};
 
@@ -42,8 +42,8 @@ pub struct Wishes {
     /// How far a side round a curve may be from it at a section. If this is
     /// given, those sides are not larger there than elsewhere.
     bulge: Option<f64>,
-    /// [`Longer::few`].
-    pub few: bool,
+    /// [`Longer::places`].
+    pub(crate) places: Places,
     sections: Vec<Slack>,
 }
 
@@ -66,7 +66,7 @@ impl Wishes {
             options,
             across: 1.0,
             bulge: None,
-            few: false,
+            places: Places::Own,
             sections: Vec::new(),
         }
     }
@@ -80,7 +80,7 @@ impl Wishes {
             options,
             across: longer.across,
             bulge: longer.bulge,
-            few: longer.few,
+            places: longer.places,
             sections,
         }
     }

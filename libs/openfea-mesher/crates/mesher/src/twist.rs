@@ -39,7 +39,7 @@ pub fn constant(places: &[Flat], triangles: &[[u32; 3]], middles: &HashMap<[u32;
 /// The torsion constant with these elements, from how the section warps.
 fn of_sheet(sheet: &Sheet) -> f64 {
     let middle = centre(&sheet.places);
-    let mut equations = Equations::<1>::new(sheet.places.len());
+    let mut equations = Equations::new(sheet.places.len(), 1);
     let mut stiff = 0.0;
     for t in &sheet.triangles {
         let mut own = [[0.0; 6]; 6];
@@ -56,7 +56,7 @@ fn of_sheet(sheet: &Sheet) -> f64 {
             }
         }
         for i in 0..6 {
-            equations.load[t[i] as usize][0] += load[i];
+            equations.push(t[i], 0, load[i]);
             for j in 0..=i {
                 equations.add(t[i], t[j], own[i][j]);
             }
@@ -81,7 +81,7 @@ pub fn of_layer(layer: &Layer) -> f64 {
             })
         })
         .collect();
-    let mut equations = Equations::<1>::new(count as usize);
+    let mut equations = Equations::new(count as usize, 1);
     let mut stiff = 0.0;
     for t in &layer.elements {
         let own = layer.stiffness(t);
@@ -97,7 +97,7 @@ pub fn of_layer(layer: &Layer) -> f64 {
             if row == u32::MAX {
                 continue;
             }
-            equations.load[row as usize][0] -= push;
+            equations.push(row, 0, -push);
             for j in 0..30 {
                 let column = number(j);
                 if column <= row {

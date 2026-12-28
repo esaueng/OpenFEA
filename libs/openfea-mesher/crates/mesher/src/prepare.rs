@@ -114,6 +114,11 @@ impl<'a> Prepared<'a> {
         self.work.get()
     }
 
+    /// Take what was counted after this off again.
+    pub(crate) fn forget(&self, before: usize) {
+        self.work.set(before);
+    }
+
     /// The same for a shorter part, whose first triangulation is known.
     ///
     /// # Errors

@@ -1,6 +1,7 @@
 //! From options to a finished mesh: longer or larger elements when the mesh
 //! would have too many nodes, smaller ones where curved elements would fold.
 
+use std::collections::VecDeque;
 use std::sync::Arc;
 
 use openfea_tetra::TetraError;
@@ -13,10 +14,10 @@ use crate::prepare::Prepared;
 use crate::quadratic::{LARGEST_DENT, QuadraticMesh, Straightened};
 use crate::shorter::Shorter;
 use crate::size::SizeDemand;
-use crate::stretch::{Ends, Longer, Map};
+use crate::stretch::{Ends, Longer, Map, Places};
 use crate::surface::{mesh_shorter, mesh_surface_with, same_volume};
 use crate::sweep::{Made, TWISTED, whole};
-use crate::truer::{Found, GROWTH, truer};
+use crate::truer::{Found, GROWTH, truer, worst};
 use crate::volume::{SolidMesh, fill_surface, most_tets, sicn};
 use crate::{MeshError, MeshOptions};
 
@@ -94,6 +95,9 @@ const WIDER: [f64; 2] = [1.5, 2.5];
 /// With less than this part of the limit after the last step, one node less on
 /// some edges of a section can be enough.
 pub(crate) const CLOSE: f64 = 1.08;
+/// With less than this part of the limit the nodes may be few enough if those on
+/// the two sides of a wall do not have to face each other.
+const NEAR: f64 = 1.1;
 /// Least growth from one such try to the next.
 const GROWN: f64 = 1.2;
 /// If the ends of the straight pieces need more than this part of the node
@@ -194,6 +198,18 @@ struct Search {
     /// needed at the size asked for. They get their turn if larger ones of the
     /// others lead to nothing.
     spare: Option<(Longer, f64)>,
+    /// Longer elements that failed at the size asked for, and those that needed
+    /// the fewest nodes if that is hardly more than allowed, with the places on
+    /// edges as they are without looking across the wall. With what part of the
+    /// limit they needed, or zero.
+    alone: Vec<(Longer, f64)>,
+    /// Those of them that are next, once none of the others led to a mesh.
+    turn: VecDeque<Longer>,
+    /// The work before them. What they take does not count, so all that comes
+    /// after them is as it would be without them.
+    before: Option<usize>,
+    /// What to go on with if a mesh with them turns out not to be usable.
+    after: Option<Longer>,
     /// The search ends after this much work.
     most: usize,
     /// What is wrong with the mesh of the size asked for, if it lost the shape
@@ -202,7 +218,7 @@ struct Search {
 }
 
 impl Search {
-    const fn new() -> Self {
+    fn new() -> Self {
         Self {
             factor: 1.0,
             above: 1.0,
@@ -220,6 +236,10 @@ impl Search {
             truer: false,
             truest: false,
             spare: None,
+            alone: Vec::new(),
+            turn: VecDeque::new(),
+            before: None,
+            after: None,
             most: WORK,
             first: None,
         }
@@ -245,6 +265,11 @@ impl Search {
     /// The fault, if it has nothing to do with the node limit: one at the size
     /// asked for, or one of the part.
     fn go_on(&mut self, factor: f64, fault: MeshError) -> Result<(), MeshError> {
+        if self.longer.is_some_and(|now| now.places == Places::Own) {
+            self.longer = self.after.take();
+            self.finished -= 1;
+            return Ok(());
+        }
         if let Some(longer) = self.longer {
             // What longer elements lose says nothing about the others, not
             // even that there is something wrong with the part.
@@ -252,6 +277,7 @@ impl Search {
             if factor <= 1.0 {
                 // The node limit was not the matter.
                 self.least = None;
+                self.stand_alone(longer, 0.0);
             }
             if self.misfits >= MISFITS || is_about_the_part(&fault) {
                 self.misfits = MISFITS;
@@ -273,10 +299,54 @@ impl Search {
         } else {
             self.lost += usize::from(is_about_the_shape(&fault));
         }
+        if factor <= 1.0 {
+            self.take_turns();
+        }
         self.failure = Some((fault, factor));
         self.above = factor;
         self.factor = factor * STEP;
         Ok(())
+    }
+
+    /// Keep longer elements that may do better with other places on the edges.
+    fn stand_alone(&mut self, longer: Longer, excess: f64) {
+        if excess >= NEAR || self.alone.iter().any(|a| excess >= a.1 && a.1 > 0.0) {
+            return;
+        }
+        if excess > 0.0 {
+            self.alone.retain(|a| a.1 <= 0.0);
+        }
+        let places = Places::Own;
+        self.alone.push((Longer { places, ..longer }, excess));
+    }
+
+    /// Those are next.
+    fn take_turns(&mut self) {
+        self.turn = self.alone.drain(..).map(|a| a.0).collect();
+    }
+
+    /// The first mesh of the size asked for with them that fits.
+    fn alone<'a>(
+        &mut self,
+        prepared: &Prepared<'a>,
+        options: &MeshOptions,
+        limit: usize,
+    ) -> Option<Found<'a>> {
+        let before = prepared.work();
+        while let Some(longer) = self.turn.pop_front() {
+            match attempt(prepared, options, &[], Some(longer)) {
+                Ok(Made::Mesh(mesh)) if mesh.ten_node_count() <= limit => {
+                    self.before = Some(before);
+                    return Some((*mesh, longer));
+                }
+                Ok(Made::TooMany { nodes, .. }) => {
+                    self.least = self.least.map(|least| least.min(nodes));
+                }
+                _ => {}
+            }
+        }
+        prepared.forget(before);
+        None
     }
 
     /// Whether longer elements along straight pieces are the next thing to
@@ -296,7 +366,7 @@ impl Search {
                     across: 1.0,
                     ends,
                     bulge: None,
-                    few: false,
+                    places: Places::Facing,
                 });
         }
         may && self.longer.is_some()
@@ -309,11 +379,12 @@ impl Search {
         let next = self.longer.filter(|_| self.factor <= 1.0).and_then(|now| {
             let step = WIDER.into_iter().find(|&step| step > now.across);
             let wide = now.across >= WIDER[0];
-            if step.is_none() && !now.few && excess < CLOSE && ends < FULL {
-                return Some(Longer { few: true, ..now });
+            if step.is_none() && now.places == Places::Facing && excess < CLOSE && ends < FULL {
+                let places = Places::Fewer;
+                return Some(Longer { places, ..now });
             }
             // If that was not enough, it says nothing about other ends.
-            let now = Longer { few: false, ..now };
+            let now = facing(now);
             if now.ends == Ends::USUAL && (step.is_none() || (wide && ends > CROWDED)) {
                 let ends = Ends::SHORT;
                 return Some(Longer { ends, ..now });
@@ -328,8 +399,7 @@ impl Search {
             };
             Some(Longer { across, ..now })
         });
-        let usual = |now| Longer { few: false, ..now };
-        self.longer = next.or_else(|| self.longer.map(usual));
+        self.longer = next.or_else(|| self.longer.map(facing));
         next.is_some()
     }
 
@@ -347,6 +417,7 @@ impl Search {
             enlarged: 1,
             truer: true,
             truest: self.truest,
+            turn: std::mem::take(&mut self.turn),
             first: self.first.take(),
             ..Self::new()
         };
@@ -383,6 +454,12 @@ impl Search {
     }
 }
 
+/// The same with nodes that face each other across a wall.
+fn facing(longer: Longer) -> Longer {
+    let places = Places::Facing;
+    Longer { places, ..longer }
+}
+
 /// The mesh, with larger elements where that is needed to stay within the
 /// node limit. If it was made again to be truer to a twist, what is to be done
 /// without that is left in `plain`.
@@ -395,9 +472,17 @@ fn fitted<'a>(
     let Some(limit) = options.max_nodes else {
         return attempt(prepared, options, &[], None).and_then(only_mesh);
     };
+    if let Some(before) = search.before.take() {
+        prepared.forget(before);
+    }
     // The mesh of the smallest factor known to fit.
     let mut best: Option<SolidMesh<'a>> = None;
     while search.may_go_on(limit) && !search.took_long(prepared.work()) {
+        if let Some(found) = search.alone(prepared, options, limit) {
+            search.after = search.longer;
+            best = Some(search.take(found));
+            break;
+        }
         let factor = search.factor;
         let enlarged = options.coarser(factor);
         let mut share = 0.0;
@@ -449,6 +534,12 @@ fn fitted<'a>(
                 search.least = search.least.into_iter().chain(nodes).min();
             }
             let mut excess = nodes.map(|n| n as f64 / limit as f64);
+            if factor <= 1.0
+                && let Some(longer) = search.longer.filter(|l| l.places == Places::Facing)
+                && let Some(excess) = excess
+            {
+                search.stand_alone(longer, excess);
+            }
             if best.is_none()
                 && (search.lengthens(prepared, options)
                     || search.widens(excess.unwrap_or(f64::INFINITY), share))
@@ -461,9 +552,21 @@ fn fitted<'a>(
                 && !search.truer
             {
                 search.truer = true;
-                match truer(prepared, options, None) {
+                let better = truer(prepared, options, None);
+                search.take_turns();
+                match better {
                     Ok(better) => {
                         search.truest = true;
+                        let other = (worst(&better.0) > TWISTED)
+                            .then(|| search.alone(prepared, options, limit))
+                            .flatten();
+                        search.turn.clear();
+                        if let Some(other) = other
+                            && worst(&other.0) < worst(&better.0)
+                        {
+                            *plain = Some(Plain::Mesh(Box::new(better)));
+                            return Ok(search.take(other));
+                        }
                         *plain = Some(Plain::Longer(longer));
                         return Ok(search.take(better));
                     }
@@ -895,7 +998,7 @@ mod tests {
             across,
             ends: Ends::USUAL,
             bulge: None,
-            few: false,
+            places: Places::Facing,
         }
     }
 

@@ -19,6 +19,7 @@ use openfea_tetra::math::{Point3, Vec3};
 use crate::carrier::distance;
 use crate::demand::Wishes;
 use crate::remesh::{place_at, rank};
+use crate::stretch::Places;
 use crate::work::Work;
 
 /// Two sides of a wall may be this far from parallel, as the cosine of the
@@ -89,12 +90,16 @@ impl Flat {
 /// Give edges of the sections that face each other across a thin wall the same
 /// places, in the planned arc lengths of the nodes on each chain.
 pub fn align(work: &Work<'_>, wishes: &Wishes, plans: &mut [Vec<f64>]) {
+    let close = match wishes.places {
+        Places::Facing => CLOSE,
+        Places::Fewer => NEAR,
+        Places::Own => return,
+    };
     let mut flats: Vec<Flat> = (0..work.chains.len())
         .filter_map(|c| Flat::new(work, wishes, c))
         .collect();
     // An edge that takes places over has its own by the time a longer one asks.
     flats.sort_by(|a, b| a.length.total_cmp(&b.length).then(b.chain.cmp(&a.chain)));
-    let close = if wishes.few { NEAR } else { CLOSE };
     for (i, long) in flats.iter().enumerate() {
         let mut places: Vec<f64> = Vec::new();
         for short in flats[..i].iter().filter(|short| long.faces(short)) {

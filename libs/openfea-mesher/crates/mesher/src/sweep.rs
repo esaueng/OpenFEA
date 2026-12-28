@@ -23,7 +23,7 @@ use crate::demand::ease;
 use crate::elements::{Layer, Sheet};
 use crate::layer::{Corner, Leaning};
 use crate::prepare::Prepared;
-use crate::section::{Flat, Section, fill, folded};
+use crate::section::{Flat, Section, Wall, fill, folded};
 use crate::shorter::{Joint, Line, Shorter};
 use crate::straight::across;
 use crate::stretch::{LARGEST, Longer, Stretching, layers};
@@ -249,33 +249,43 @@ impl Sweep {
 
     /// How much stiffer in twist than the section the highest layers are.
     fn stiffer(&self, factor: f64) -> f64 {
-        let layer = self.highest_layer(factor, &self.section.triangles);
+        let (layer, ..) = self.highest_layer(factor, &self.section.triangles);
         twist::of_layer(&layer) / self.constant() - 1.0
+    }
+
+    /// The sides of the section on its boundary, with the section to their left.
+    fn boundary(&self) -> Vec<[u32; 2]> {
+        self.sides.iter().map(|s| s.0).collect()
     }
 
     /// How much stiffer the walls are in the highest layers than in the section,
     /// where they bend across the piece.
-    fn walls(&self, factor: f64) -> f64 {
+    fn stiffer_across(&self, factor: f64, walls: &[Wall]) -> f64 {
+        let hollows = self.section.hollows(&self.boundary());
         let parts = self.section.parts();
         let stiffer = parts.iter().map(|triangles| {
-            let layer = self.highest_layer(factor, triangles);
+            let (layer, over, of) = self.highest_layer(factor, triangles);
             let sheet = Sheet::new(&self.section.places, triangles, &self.middles);
-            bend::stiffer(&layer, &sheet)
+            bend::stiffer(&layer, [&over, &of], &sheet, walls, &hollows)
         });
         stiffer.fold(0.0, f64::max)
     }
 
-    /// One of the highest layers over some triangles of the section.
-    fn highest_layer(&self, factor: f64, triangles: &[[u32; 3]]) -> Layer {
+    /// One of the highest layers over some triangles of the section, and the
+    /// triangle each of its elements stands on and the corner of the section each
+    /// of its corners is on.
+    fn highest_layer(&self, factor: f64, triangles: &[[u32; 3]]) -> (Layer, Vec<u32>, Vec<u32>) {
         let height = self.height(factor);
         let counts = self.counts(height);
         let places = &self.section.places;
         let mut number: HashMap<Corner, u32> = HashMap::default();
         let mut corners: Vec<(Corner, Point3)> = Vec::new();
         let mut tets = Vec::new();
-        for t in triangles {
+        let mut over = Vec::new();
+        for (i, t) in triangles.iter().enumerate() {
             let steps = t.map(|v| counts[v as usize]);
             for tet in self.leaning.prism(*t, steps, false) {
+                over.push(i as u32);
                 tets.push(tet.map(|corner| {
                     *number.entry(corner).or_insert_with(|| {
                         let (v, up) = corner;
@@ -293,7 +303,8 @@ impl Sweep {
             Some(Point3::new(x, y, f64::midpoint(p.0[2], q.0[2])))
         };
         let at: Vec<Point3> = corners.iter().map(|c| c.1).collect();
-        Layer::new(&at, &tets, height, middle)
+        let of = corners.iter().map(|c| c.0.0).collect();
+        (Layer::new(&at, &tets, height, middle), over, of)
     }
 
     /// The torsion constant of the section.
@@ -658,6 +669,7 @@ pub fn whole<'a>(
     let mut twist = f64::NEG_INFINITY;
     let mut open = false;
     let mut walls = 0.0_f64;
+    let mut panel = 0.0_f64;
     let bulges = sweeps.iter().flat_map(|s| &s.bulges);
     let bulge = bulges.copied().fold(0.0, f64::max);
     for sweep in &sweeps {
@@ -671,7 +683,12 @@ pub fn whole<'a>(
             twist = stiffer;
             open = sweep.is_open();
         }
-        walls = walls.max(sweep.walls(factor));
+        let flat = sweep.section.walls(&sweep.boundary());
+        walls = walls.max(sweep.stiffer_across(factor, &flat));
+        let widest = flat.iter().map(|wall| wall.width).fold(0.0, f64::max);
+        if widest > 0.0 {
+            panel = panel.max(largest / widest);
+        }
         out.draw(prepared, sweep, &heights);
     }
     let curves = out.curves(prepared, part, &short, &pieces)?;
@@ -706,6 +723,7 @@ pub fn whole<'a>(
             across: longer.across,
             twist,
             walls,
+            panel,
             runs,
             needed_nodes: None,
             max_nodes: limit,

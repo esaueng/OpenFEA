@@ -51,9 +51,14 @@ pub struct Stretching {
     /// for any piece. Above 0.05 or so the result in twist is wrong and has to be shown as that.
     pub twist: f64,
     /// How much stiffer they are than the section where its walls bend across the piece, as under
-    /// pressure inside, as a part of that: the most for any piece. Above 0.05 or so that has to be
-    /// shown where something presses on the walls.
+    /// pressure inside or on one wall, as a part of that: the most for any piece and wall. Above
+    /// 0.05 or so that has to be shown where something presses on the walls.
     pub walls: f64,
+    /// Their length over the width of the widest flat wall of a piece that is at least 20 times as
+    /// wide as thick, zero without one: the most for any piece. The load at which thin walls buckle
+    /// was 5 to 24% too high at 0.2 and 51 to 60% at 0.4 to 0.6, so it has to be shown with a
+    /// buckling analysis.
+    pub panel: f64,
     pub runs: Vec<Run>,
     /// Nodes that the requested size needs without this, if that is known.
     pub needed_nodes: Option<usize>,
@@ -115,6 +120,7 @@ pub fn mesh_step(bytes: &[u8], options: &MeshOptions) -> Result<BodyMesh, Refusa
             across: made.across,
             twist: made.twist,
             walls: made.walls,
+            panel: made.panel,
             runs: made
                 .runs
                 .iter()
@@ -538,6 +544,7 @@ END-ISO"
                 across: 1.25,
                 twist: 0.02,
                 walls: 0.03,
+                panel: 0.4,
                 runs: vec![Run {
                     from: [0.0; 3],
                     to: [0.0, 0.0, 9.0],
@@ -557,6 +564,7 @@ END-ISO"
                 "across": 1.25,
                 "twist": 0.02,
                 "walls": 0.03,
+                "panel": 0.4,
                 "runs": [{ "from": [0.0, 0.0, 0.0], "to": [0.0, 0.0, 9.0], "factor": 2.5 }],
                 "neededNodes": null,
                 "maxNodes": 7

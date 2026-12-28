@@ -180,7 +180,7 @@ pub struct Layer {
 }
 
 /// The corners between which the middle nodes are.
-const SIDES: [[usize; 2]; 6] = [[0, 1], [1, 2], [2, 0], [0, 3], [1, 3], [2, 3]];
+pub const SIDES: [[usize; 2]; 6] = [[0, 1], [1, 2], [2, 0], [0, 3], [1, 3], [2, 3]];
 
 impl Layer {
     /// `corners` are from zero to `height` in the last direction; `middle` gives
@@ -321,19 +321,26 @@ fn dot(a: &[f64], b: &[f64]) -> f64 {
 /// Linear equations with a symmetric matrix. It may be singular, because a piece
 /// of the section can move along the bar as a whole, if the load does nothing
 /// for that.
-pub struct Equations<const L: usize> {
+pub struct Equations {
+    loads: usize,
     /// By unknown, for each of the loads.
-    pub load: Vec<[f64; L]>,
+    load: Vec<f64>,
     /// Below the diagonal and on it.
     entries: HashMap<[u32; 2], f64>,
 }
 
-impl<const L: usize> Equations<L> {
-    pub fn new(count: usize) -> Self {
+impl Equations {
+    pub fn new(count: usize, loads: usize) -> Self {
         Self {
-            load: vec![[0.0; L]; count],
+            loads,
+            load: vec![0.0; loads * count],
             entries: HashMap::default(),
         }
+    }
+
+    /// Add to one of the loads on an unknown.
+    pub fn push(&mut self, row: u32, load: usize, value: f64) {
+        self.load[self.loads * row as usize + load] += value;
     }
 
     pub fn add(&mut self, i: u32, j: u32, value: f64) {
@@ -345,11 +352,11 @@ impl<const L: usize> Equations<L> {
     }
 
     /// Each load times the solution for each.
-    pub fn work(&self) -> [[f64; L]; L] {
+    pub fn work(&self) -> Vec<Vec<f64>> {
         /// Less than this part of an entry on the diagonal is rounding.
         const NOTHING: f64 = 1e-12;
-        let count = self.load.len();
         let place = self.order();
+        let count = place.len();
         // The part of each row from its first entry on.
         let mut first: Vec<usize> = (0..count).collect();
         let pairs = || {
@@ -365,9 +372,12 @@ impl<const L: usize> Equations<L> {
         for ([row, column], value) in pairs() {
             rows[row][column - first[row]] += value;
         }
-        let mut load = vec![[0.0; L]; count];
-        for (v, value) in self.load.iter().enumerate() {
-            load[place[v]] = *value;
+        // By load, for one to be read in a row.
+        let mut load = vec![vec![0.0; count]; self.loads];
+        for (row, values) in self.load.chunks(self.loads).enumerate() {
+            for (load, value) in load.iter_mut().zip(values) {
+                load[place[row]] = *value;
+            }
         }
         // Cholesky, row by row. The first half of the solution is enough: the
         // sum of its squares is the work.
@@ -387,20 +397,20 @@ impl<const L: usize> Equations<L> {
             // The last unknown of a piece that can move stays where it is.
             let is_held = left <= NOTHING * whole;
             row[i - start] = if is_held { f64::INFINITY } else { left.sqrt() };
-            for k in 0..L {
-                let before = row.iter().zip(&load[start..i]);
-                let sum: f64 = before.map(|(a, b)| a * b[k]).sum();
-                load[i][k] = (load[i][k] - sum) / row[i - start];
+            for load in &mut load {
+                let sum = dot(row, &load[start..i]);
+                load[i] = (load[i] - sum) / row[i - start];
             }
         }
-        std::array::from_fn(|k| std::array::from_fn(|l| load.iter().map(|x| x[k] * x[l]).sum()))
+        let works = |a: &Vec<f64>| load.iter().map(|b| dot(a, b)).collect();
+        load.iter().map(works).collect()
     }
 
     /// The place of each unknown in an order in which those of one equation are
     /// close together (Cuthill and McKee, "Reducing the bandwidth of sparse
     /// symmetric matrices", 1969).
     fn order(&self) -> Vec<usize> {
-        let count = self.load.len();
+        let count = self.load.len() / self.loads;
         let mut near: Vec<Vec<u32>> = vec![Vec::new(); count];
         for [i, j] in self.entries.keys() {
             if i != j {
@@ -459,15 +469,15 @@ mod tests {
         // A chain whose ends hang on nothing, numbered at random.
         let count = 40_u32;
         let number = |i: u32| i * 17 % count;
-        let mut equations = Equations::<1>::new(count as usize);
+        let mut equations = Equations::new(count as usize, 1);
         for i in 0..count - 1 {
             let (a, b) = (number(i), number(i + 1));
             equations.add(a, a, 2.0);
             equations.add(b, b, 2.0);
             equations.add(a, b, -2.0);
         }
-        equations.load[number(0) as usize] = [-3.0];
-        equations.load[number(count - 1) as usize] = [3.0];
+        equations.push(number(0), 0, -3.0);
+        equations.push(number(count - 1), 0, 3.0);
         // Every link of the 39 gets longer by 3 / 2.
         assert!((equations.work()[0][0] - 39.0 * 1.5 * 3.0).abs() < 1e-9);
     }

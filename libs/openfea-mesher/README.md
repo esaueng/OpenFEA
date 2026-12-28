@@ -30,7 +30,9 @@ for the method, how accurate it is, and what is missing.
   in twist the longer elements make a straight piece (`Stretching::twist`),
   which a caller has to show for thin open sections, and how much too stiff the
   walls are where they bend across it (`Stretching::walls`), which a caller has
-  to show where something presses on them.
+  to show where something presses on them, and how long the elements are for the
+  width of the walls (`Stretching::panel`), which a caller has to show with a
+  buckling analysis.
 - The same file gives the same mesh on every run. An ordinary native build and
   the WebAssembly build round sines and cosines differently and make different
   meshes. [Mesher](../../docs/architecture/mesher.md#accuracy) says which native

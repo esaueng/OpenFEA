@@ -45,11 +45,20 @@ pub struct Stretching {
     pub twist: f64,
     /// How much stiffer the longest elements are than the section where its walls
     /// bend across the piece, as pressure inside or a load on two opposite walls
-    /// makes them do, as a part of that: the most for any piece and for three
-    /// loads that grow in proportion to the distance from the middle, for the same
-    /// elements. The change of shape is too small by about this part. The rest of
-    /// what `twist` says holds here too.
+    /// makes them do, as a part of that. It is the most for any piece and any of
+    /// these loads: three that grow in proportion to the distance from the middle
+    /// of the section, pressure in each of its hollows, and one on each thin flat
+    /// wall that has no hollow beside it. The change of shape is too small by
+    /// about this part. The rest of what `twist` says holds here too.
     pub walls: f64,
+    /// Length of the longest elements along a piece over the width of the widest
+    /// flat wall of its section, between the corners: the most for any piece. Only
+    /// walls at least 20 times as wide as thick count, and it is zero without one.
+    /// Pushed along the piece, such walls buckle in waves about as long as they are
+    /// wide, which long elements can not follow. The load at which they do was 5 to
+    /// 24% too high at 0.2 to 0.25 and 51 to 60% at 0.4 to 0.6
+    /// (`docs/architecture/mesher.md`).
+    pub panel: f64,
     /// The straight pieces, without their ends, where nothing is stretched.
     pub runs: Vec<Run>,
     /// Nodes the size asked for needs without this, if such a mesh was
@@ -83,9 +92,20 @@ pub(crate) struct Longer {
     /// elements there have to be as short as it takes for the stiffness in
     /// twist.
     pub bulge: Option<f64>,
-    /// Whether an edge that takes over the places of one across a wall leaves
-    /// out more of them, to have fewer nodes.
-    pub few: bool,
+    /// How the places on the two sides of a wall are made to face each other.
+    pub places: Places,
+}
+
+/// Where the nodes are on edges of a section with a thin wall between them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Places {
+    /// An edge takes over those of the one across the wall ([`crate::opposite`]).
+    Facing,
+    /// It leaves out more of them, to have fewer nodes.
+    Fewer,
+    /// Every edge has its own. The walls can be much too stiff then, so this is
+    /// for sections where the others lead to no mesh of the size asked for.
+    Own,
 }
 
 /// What stays as it is next to the ends of a straight piece. All lengths are

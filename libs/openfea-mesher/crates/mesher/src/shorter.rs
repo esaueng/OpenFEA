@@ -127,6 +127,18 @@ pub struct Shorter<'p> {
     pub(crate) start: Triangulation,
 }
 
+/// The points of an edge of a section, each of them once.
+///
+/// # Errors
+/// If there is only one, which makes no edge.
+fn line(mut points: Vec<Point3>) -> Result<Arc<[Point3]>, KernelError> {
+    points.dedup();
+    if points.len() < 2 {
+        return Err(unclear("an edge of a section has no length"));
+    }
+    Ok(points.into())
+}
+
 /// The part is not what it seemed to be.
 fn unclear(reason: &str) -> KernelError {
     KernelError {
@@ -363,8 +375,7 @@ impl<'p> Shorter<'p> {
                 if self.whole[face as usize].is_planar() {
                     nodes.drain(1..nodes.len() - 1);
                 }
-                let mut points: Vec<Point3> = nodes.iter().map(place).collect();
-                points.dedup();
+                let points = line(nodes.iter().map(place).collect())?;
                 // Those along a closed one are measured from here.
                 self.corners.extend(points.first());
                 beside.push(
@@ -375,7 +386,7 @@ impl<'p> Shorter<'p> {
                 );
                 self.lines.push(Line::Section {
                     face,
-                    points: points.into(),
+                    points,
                     moved: self.regions[regions[0] as usize].moved,
                 });
             }
@@ -775,6 +786,13 @@ mod tests {
     use super::*;
     use crate::remus::shapes;
     use crate::surface::shell_volumes;
+
+    #[test]
+    fn a_single_point_is_no_edge_of_a_section() {
+        let [a, b] = [0.0, 1.0].map(|x| Point3::new(x, 2.0, 3.0));
+        assert_eq!(line(vec![a, a, b, b, a]).unwrap().len(), 3);
+        assert!(line(vec![a]).is_err() && line(vec![a, a, a]).is_err());
+    }
 
     #[test]
     fn a_cut_triangulation_is_the_same_solid() {

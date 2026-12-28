@@ -26,6 +26,70 @@ const ROUNDS: usize = 24;
 /// Rounds of moving the nodes inside after each of them.
 const MOVES: usize = 3;
 
+/// Two edges with a larger cosine of the angle between them are on two sides of
+/// one wall.
+const PARALLEL: f64 = 0.97;
+/// A wall that bends or buckles by itself is at least this many times as wide as it
+/// is thick.
+const SLENDER: f64 = 20.0;
+
+/// A straight wall of a section.
+pub struct Wall {
+    /// The direction along it.
+    pub way: Flat,
+    /// Its width, between the corners.
+    pub width: f64,
+    /// Whether it has no hollow beside it.
+    pub is_free: bool,
+    pub triangles: Vec<[u32; 3]>,
+}
+
+/// A straight edge of a section, with the section to its left.
+struct Edge {
+    first: u32,
+    start: Flat,
+    way: Flat,
+    length: f64,
+}
+
+impl Edge {
+    fn dot(&self, way: Flat) -> f64 {
+        self.way[0].mul_add(way[0], self.way[1] * way[1])
+    }
+
+    fn at(&self, s: f64) -> Flat {
+        [0, 1].map(|k| s.mul_add(self.way[k], self.start[k]))
+    }
+
+    /// How far a place is along the edge, and to its left.
+    fn from(&self, p: Flat) -> Flat {
+        let [x, y] = [p[0] - self.start[0], p[1] - self.start[1]];
+        [self.dot([x, y]), self.way[0].mul_add(y, -(self.way[1] * x))]
+    }
+}
+
+/// The most of these triangles that hang together by their sides.
+fn joined(mut left: Vec<[u32; 3]>) -> Vec<[u32; 3]> {
+    let mut best = Vec::new();
+    while let Some(first) = left.pop() {
+        let mut part = vec![first];
+        let mut next = 0;
+        while next < part.len() {
+            let t: [u32; 3] = part[next];
+            let (near, far) = left
+                .into_iter()
+                .partition(|o| o.iter().filter(|v| t.contains(v)).count() == 2);
+            part.extend::<Vec<_>>(near);
+            left = far;
+            next += 1;
+        }
+        if part.len() > best.len() {
+            best = part;
+        }
+    }
+    best
+}
+
 /// The filled section.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Section {
@@ -161,6 +225,106 @@ impl Section {
             parts.entry(first[t[0] as usize]).or_default().push(*t);
         }
         parts.into_values().collect()
+    }
+
+    /// The straight thin walls of the section: the triangles between a straight
+    /// edge and one across from it that is as long or longer. `sides` are those of
+    /// the boundary, with the section to their left.
+    pub fn walls(&self, sides: &[[u32; 2]]) -> Vec<Wall> {
+        let edges = self.edges(sides);
+        let around: HashSet<u32> = self.hollows(sides).into_iter().flatten().collect();
+        let mut out = Vec::new();
+        for (i, edge) in edges.iter().enumerate() {
+            // The nearest across is on the other side of the same wall.
+            let faces = |(j, other)| {
+                let other: &Edge = other;
+                let longer = (other.length, j) > (edge.length, i);
+                let [s, depth] = other.from(edge.at(0.5 * edge.length));
+                let parallel = edge.dot(other.way) < -PARALLEL;
+                let is_across = longer && parallel && depth > 0.0;
+                (is_across && (0.0..=other.length).contains(&s)).then_some((depth, other.first))
+            };
+            let depth = edges.iter().enumerate().filter_map(faces);
+            let Some((depth, across)) = depth.min_by(|a, b| a.0.total_cmp(&b.0)) else {
+                continue;
+            };
+            if edge.length < SLENDER * depth {
+                continue;
+            }
+            let inside = self.triangles.iter().filter(|t| {
+                let [a, b, c] = t.map(|v| self.at(v));
+                let middle = [0, 1].map(|k| (a[k] + b[k] + c[k]) / 3.0);
+                let [s, d] = edge.from(middle);
+                (0.0..=edge.length).contains(&s) && d < depth
+            });
+            let triangles = joined(inside.copied().collect());
+            if !triangles.is_empty() {
+                let (way, width) = (edge.way, edge.length);
+                out.push(Wall {
+                    way,
+                    width,
+                    is_free: [edge.first, across].iter().all(|v| !around.contains(v)),
+                    triangles,
+                });
+            }
+        }
+        out
+    }
+
+    /// The corners around each hollow. `sides` are as for the walls.
+    pub fn hollows(&self, sides: &[[u32; 2]]) -> Vec<Vec<u32>> {
+        let mut next: BTreeMap<u32, u32> = sides.iter().map(|s| (s[0], s[1])).collect();
+        let mut out = Vec::new();
+        while let Some((start, mut to)) = next.pop_first() {
+            let mut around = vec![start];
+            while to != start {
+                around.push(to);
+                let Some(after) = next.remove(&to) else {
+                    break;
+                };
+                to = after;
+            }
+            // Twice the area, which is less than nothing around a hollow.
+            let ends = around.iter().zip(around.iter().cycle().skip(1));
+            let area = ends.map(|(a, b)| {
+                let [p, q] = [self.at(*a), self.at(*b)];
+                p[0].mul_add(q[1], -(p[1] * q[0]))
+            });
+            if area.sum::<f64>() < 0.0 {
+                out.push(around);
+            }
+        }
+        out
+    }
+
+    /// The straight edges of the boundary.
+    fn edges(&self, sides: &[[u32; 2]]) -> Vec<Edge> {
+        let next: HashMap<u32, u32> = sides.iter().map(|s| (s[0], s[1])).collect();
+        let side = |a: u32| {
+            let [p, q] = [self.at(a), self.at(next[&a])];
+            let length = away(p, q);
+            [(q[0] - p[0]) / length, (q[1] - p[1]) / length]
+        };
+        let turns = |a: u32, b: u32| {
+            let [p, q] = [side(a), side(b)];
+            p[0].mul_add(q[0], p[1] * q[1]) < 1.0 - 1e-9
+        };
+        let corners = sides.iter().filter(|s| turns(s[0], s[1]));
+        corners
+            .map(|corner| {
+                let mut end = next[&corner[1]];
+                while !turns(corner[1], end) {
+                    end = next[&end];
+                }
+                let [from, to] = [corner[1], end].map(|v| self.at(v));
+                Edge {
+                    first: corner[1],
+                    start: from,
+                    way: side(corner[1]),
+                    length: away(from, to),
+                }
+            })
+            .collect()
     }
 
     fn at(&self, v: u32) -> Flat {

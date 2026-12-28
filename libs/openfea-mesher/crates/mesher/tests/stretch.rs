@@ -249,7 +249,12 @@ fn edges_do_not_stay_straight_for_want_of_nodes() {
 
 /// A box with its four long edges round.
 fn round_box(topo: &mut Topology, side: f64, r: f64, length: f64) -> SolidId {
-    let solid = make_box(topo, side, side, length).unwrap();
+    round_bar(topo, [side; 2], r, length)
+}
+
+/// The same with two different sides.
+fn round_bar(topo: &mut Topology, [wide, high]: [f64; 2], r: f64, length: f64) -> SolidId {
+    let solid = make_box(topo, wide, high, length).unwrap();
     let upright: Vec<_> = solid_edges(topo, solid)
         .unwrap()
         .into_iter()
@@ -261,7 +266,7 @@ fn round_box(topo: &mut Topology, side: f64, r: f64, length: f64) -> SolidId {
         .collect();
     assert_eq!(upright.len(), 4);
     let round = fillet_v2(topo, solid, &upright, r).unwrap().solid;
-    let place = Mat4::translation(-0.5 * side, -0.5 * side, 0.0);
+    let place = Mat4::translation(-0.5 * wide, -0.5 * high, 0.0);
     transform_solid(topo, round, &place).unwrap();
     round
 }
@@ -316,6 +321,89 @@ fn walls_of_hollow_sections_bend_as_they_should() {
         assert!(mesh.coarsened.is_none() && made.across > 1.0);
         assert!(made.walls > 0.0 && made.walls < 0.1, "{}", made.walls);
     }
+}
+
+/// How much too stiff the walls are across a section with chambers in rows, whose
+/// corners have these radii outside and inside. Its mesh has to have the size asked
+/// for.
+fn chambers(sides: [f64; 2], wall: f64, rows: [u32; 2], radii: [f64; 2], along: [f64; 2]) -> f64 {
+    let [length, size] = along;
+    let mut topo = Topology::new();
+    let mut solid = round_bar(&mut topo, sides, radii[0], length);
+    let wide = [0, 1].map(|k| (sides[k] - wall) / f64::from(rows[k]) - wall);
+    for (i, j) in (0..rows[0]).flat_map(|i| (0..rows[1]).map(move |j| (i, j))) {
+        let hole = round_bar(&mut topo, wide, radii[1], length + 100.0);
+        let place = |k: usize, i: u32| {
+            (f64::from(i) + 0.5).mul_add(wide[k] + wall, 0.5 * (wall - sides[k]))
+        };
+        let place = Mat4::translation(place(0, i), place(1, j), -50.0);
+        transform_solid(&mut topo, hole, &place).unwrap();
+        solid = boolean(&mut topo, BooleanOp::Cut, solid, hole).unwrap();
+    }
+    let area = |[a, b]: [f64; 2], r: f64| a * b - (4.0 - PI) * r * r;
+    let holes = f64::from(rows[0] * rows[1]) * area(wide, radii[1]);
+    let volume = length * (area(sides, radii[0]) - holes);
+    let part = RemusSolid::new(&topo, solid).unwrap();
+    let (mesh, ten) = mesh_quadratic(&part, &limited(size, APP)).unwrap();
+    let made = check(&mesh, &ten, volume, APP);
+    assert!(mesh.coarsened.is_none() && ten.straightened.is_empty());
+    made.walls
+}
+
+/// With nodes that face each other across the walls the element at an inner corner
+/// folds at every size, and with others it does not.
+#[test]
+fn a_section_with_four_chambers_keeps_the_size_asked_for() {
+    let walls = chambers([60.0; 2], 2.0, [2, 2], [3.0, 1.0], [1800.0, 10.0]);
+    assert!(walls > 0.0 && walls < 0.1, "{walls}");
+}
+
+/// Here such nodes are a little too many, also with the shortest ends.
+#[test]
+fn a_section_with_three_chambers_keeps_the_size_asked_for() {
+    let walls = chambers([60.0, 20.0], 1.5, [3, 1], [1.0, 0.5], [2000.0, 12.0]);
+    assert!(walls > 0.0 && walls < 0.35, "{walls}");
+}
+
+/// A square tube of 50 x 2 mm with a fin of 80 x 1 mm. Under pressure inside, the
+/// change of shape of the whole bar is 14% too small, but the fin gives so much
+/// more than the walls that these did not show under loads on all of the section.
+#[test]
+fn a_thin_fin_does_not_hide_the_walls_of_a_tube() {
+    const LENGTH: f64 = 6000.0;
+    let mut topo = Topology::new();
+    let (tube, _) = hollow_section(&mut topo, 50.0, 2.0, LENGTH);
+    let fin = make_box(&mut topo, 81.0, 1.0, LENGTH).unwrap();
+    transform_solid(&mut topo, fin, &Mat4::translation(24.0, -0.5, 0.0)).unwrap();
+    let solid = boolean(&mut topo, BooleanOp::Fuse, tube, fin).unwrap();
+    let part = RemusSolid::new(&topo, solid).unwrap();
+    let (mesh, _) = mesh_quadratic(&part, &limited(10.0, APP)).unwrap();
+    let made = mesh.stretched.unwrap();
+    assert!(made.walls > 0.12 && made.walls < 0.2, "{}", made.walls);
+}
+
+/// How long the elements are for the width of a wall, which says whether they can
+/// follow the waves in which it buckles.
+#[test]
+fn the_length_of_elements_comes_with_the_width_of_the_widest_wall() {
+    const LENGTH: f64 = 3000.0;
+    let mut topo = Topology::new();
+    let (solid, _) = hollow_section(&mut topo, 100.0, 2.0, LENGTH);
+    let part = RemusSolid::new(&topo, solid).unwrap();
+    let panel = |nodes: usize| {
+        let (mesh, _) = mesh_quadratic(&part, &limited(13.0, nodes)).unwrap();
+        // Of the sides that are in one line with the bar.
+        let long = sides(&mesh)
+            .filter(|[p, q]| (*q - *p).0[..2].iter().all(|d| d.abs() < 1e-6))
+            .map(|[p, q]| (q - p).length());
+        // The walls are 94 mm wide between the inner corners.
+        let expected = long.fold(0.0, f64::max) / 94.0;
+        let made = mesh.stretched.unwrap().panel;
+        assert!((made / expected - 1.0).abs() < 1e-6, "{made} {expected}");
+        made
+    };
+    let [usual, few] = [APP, 60_000].map(panel);
+    assert!(usual > 0.15 && few > 1.5 * usual, "{usual} {few}");
 }
 
 /// With 1.05 widths left as they are on both sides of the hole and at the ends

@@ -10,7 +10,7 @@
 use crate::MeshOptions;
 use crate::attempt::{CLOSE, Coarsening, FULL, LATE, attempt};
 use crate::prepare::Prepared;
-use crate::stretch::{Ends, Longer};
+use crate::stretch::{Ends, Longer, Places};
 use crate::sweep::{Made, TRUE, TWISTED};
 use crate::volume::SolidMesh;
 
@@ -64,6 +64,8 @@ struct Tries<'a, 'p> {
     less: f64,
     /// The fewest nodes of those with too many, and their elements.
     fewest: Option<(usize, Longer)>,
+    /// How the nodes are on the sides of a wall: as in the first mesh.
+    places: Places,
 }
 
 impl<'a> Tries<'a, '_> {
@@ -74,7 +76,7 @@ impl<'a> Tries<'a, '_> {
             across,
             ends: Ends::SHORTEST,
             bulge: Some(bulge),
-            few: false,
+            places: self.places,
         };
         let (mut mesh, longer) = loop {
             let options = self.options.coarser(self.factor);
@@ -87,10 +89,10 @@ impl<'a> Tries<'a, '_> {
                     // Without any mesh yet it is worth another try.
                     let limit = options.max_nodes.map_or(f64::INFINITY, |n| n as f64);
                     let is_close = (nodes as f64) < CLOSE * limit && (ends as f64) < FULL * limit;
-                    if longer.few || !is_close || self.least.is_finite() {
+                    if longer.places != Places::Facing || !is_close || self.least.is_finite() {
                         return None;
                     }
-                    longer.few = true;
+                    longer.places = Places::Fewer;
                 }
                 Err(_) => return None,
             }
@@ -151,7 +153,7 @@ impl<'a> Tries<'a, '_> {
 
 /// How much too stiff a mesh is in twist, or in proportion to that across the
 /// piece if that is worse.
-fn worst(mesh: &SolidMesh<'_>) -> f64 {
+pub fn worst(mesh: &SolidMesh<'_>) -> f64 {
     let made = mesh.stretched.as_ref();
     made.map_or(f64::INFINITY, |made| made.twist.max(made.walls / WALLS))
 }
@@ -185,9 +187,31 @@ pub fn truer<'a>(
         best: None,
         less: 1.0,
         fewest: None,
+        places: match first {
+            Some((_, longer)) if longer.places == Places::Own => Places::Own,
+            _ => Places::Facing,
+        },
     };
     tries.all(first);
-    tries.best.ok_or(tries.fewest)
+    let fewest = tries.fewest;
+    if first.is_none()
+        && tries.best.is_none()
+        && let (Some((nodes, longer)), Some(limit)) = (fewest, options.max_nodes)
+        && (nodes as f64) < CLOSE * limit as f64
+    {
+        // Without nodes that face each other they may be few enough. If not, it
+        // is as if this had not been tried.
+        let before = prepared.work();
+        tries.places = Places::Own;
+        tries.look(longer.across, f64::INFINITY);
+        if let Some(found) = tries.best.take() {
+            tries.all(Some(&found));
+            tries.best = tries.best.or(Some(found));
+        } else {
+            prepared.forget(before);
+        }
+    }
+    tries.best.ok_or(fewest)
 }
 
 #[cfg(test)]
