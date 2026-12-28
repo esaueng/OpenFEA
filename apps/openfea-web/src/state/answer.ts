@@ -661,7 +661,7 @@ export function meshCheckOf(setup: ConvergenceSetup & { project: AnswerInput["pr
   if (found.record.importedFromFile) return { record: found.record, gap: { rank: MESH_RANK, text: CHECK_FROM_FILE_NOTE, action } };
   const record = comparedMeshes(found.record, summary);
   const advice = inconclusiveAdvice(record);
-  const finestElements = record.rungs.at(-1)?.actualElementCount;
+  const finestElements = record.rungs.findLast(({ status }) => status === "complete")?.actualElementCount;
   if (advice) return { finestElements, gap: { rank: MESH_RANK, text: advice.message, action: advice.remedy === "finer_mesh" ? { id: "use_finer_mesh", beyondCheck: true } : action } };
   return { record, finestElements };
 }

@@ -32,7 +32,8 @@ function stepsOf(answer: StudyAnswer | null, study: Study): CheckStep[] {
       case "run_on_mesh": return [{ id: "refine", sizing: { preset: action.preset, targetSizeMm: action.targetSizeMm } }];
       case "use_finer_mesh": {
         const { preset, targetSizeMm } = study.meshSettings;
-        if (isAtFinest(study)) return [];
+        // The browser solves no finer mesh than this one.
+        if (study.meshSettings.summary?.density?.isAtNodeBudget === true) return [];
         const compared = isAnalysisAnswer(answer) ? undefined : answer.comparedSizeMm;
         if (targetSizeMm === undefined || compared === undefined) {
           const sizing = finerMeshSizing(study.meshSettings, action.beyondCheck);
@@ -46,12 +47,6 @@ function stepsOf(answer: StudyAnswer | null, study: Study): CheckStep[] {
       default: return [];
     }
   });
-}
-
-/** Whether the mesher had to make the elements larger than asked, so a smaller size gives the same mesh again. The margin is for rounding. */
-function isAtFinest({ meshSettings: { summary } }: Study): boolean {
-  const { requestedMeshSizeMm: asked, actualMeshSizeMm: made } = summary?.density ?? {};
-  return typeof asked === "number" && typeof made === "number" && made > 1.001 * asked;
 }
 
 /** The other analyses compare two runs. No mesh turns their "No", nor a solve that failed. */

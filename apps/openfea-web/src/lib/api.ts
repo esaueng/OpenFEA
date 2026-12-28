@@ -462,7 +462,7 @@ export async function generateMesh(studyId: string, preset: MeshQuality, current
             quality: preset,
             source: "core_solver",
             units: "m",
-            density: { requestedMeshSizeMm: targetSizeMm ?? cellSizeMm, actualMeshSizeMm: cellSizeMm, elementOrder: 2 },
+            density: { requestedMeshSizeMm: targetSizeMm ?? cellSizeMm, actualMeshSizeMm: cellSizeMm, ...(coarsened ? { isAtNodeBudget: true } : {}), elementOrder: 2 },
             solverCoordinateSpace: "solver"
           }
         }
