@@ -315,51 +315,10 @@ export async function checkLayout({ cdp, callInPage, waitFor, restore }) {
     for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await cdp.send("Input.dispatchMouseEvent", { type, x, y, ...(type === "mouseMoved" ? {} : { button: "left", clickCount: 1 }) });
   }
 
-  /** What a click on the part does and meets, for a card that does not open. */
-  async function reportPick(isTouch) {
-    await callInPage(cdp, () => {
-      window.__pick = [];
-      for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel", "click"]) {
-        window.addEventListener(type, (event) => window.__pick.push(`${type} ${event.pointerType} ${event.clientX},${event.clientY} on ${event.target.tagName}.${event.target.className}`), true);
-      }
-    });
-    await pickFace(isTouch);
-    return callInPage(cdp, async () => {
-      await new Promise((resolve) => { setTimeout(resolve, 500); });
-      const canvas = document.querySelector(".viewer-canvas canvas");
-      const { left, top, width, height } = canvas.getBoundingClientRect();
-      const source = await (await fetch("/src/components/viewer/annotations/marks.tsx")).text();
-      const { _roots } = await import(source.match(/"([^"]*react-three_fiber[^"]*)"/)[1]);
-      const state = _roots.get(canvas)?.store.getState();
-      let ray;
-      if (state) {
-        const { camera, raycaster, pointer, size, internal } = state;
-        raycaster.setFromCamera(pointer.clone().set((width / 2 + height * 0.13) / width * 2 - 1, 1 - 0.3 * 2), camera);
-        ray = {
-          size: [size.width, size.height],
-          camera: [camera.type, camera.position.toArray(), camera.zoom, camera.projectionMatrix.elements.map((value) => Number(value.toFixed(4)))],
-          objects: internal.interaction.length,
-          met: raycaster.intersectObjects(internal.interaction, true).slice(0, 4).map(({ object, distance, faceIndex }) => [object.type, object.name, object.geometry?.type, distance, faceIndex])
-        };
-      }
-      return JSON.stringify({
-        events: window.__pick,
-        canvas: { left, top, width, height, drawn: [canvas.width, canvas.height], isLost: canvas.getContext("webgl2")?.isContextLost() },
-        ray,
-        card: document.querySelector(".face-card")?.outerHTML.slice(0, 400),
-        labels: [...document.querySelectorAll(".view-label")].map((label) => [label.className, label.style.cssText, label.textContent]),
-        browser: navigator.userAgent
-      });
-    });
-  }
-
   const openFaceCard = (selector, isTouch) => waitFor("the card of a face", async () => {
     if (await callInPage(cdp, (selector) => Boolean(document.querySelector(selector)), selector)) return true;
     await pickFace(isTouch);
     return false;
-  }).catch(async (error) => {
-    console.error("A click on the part:", await reportPick(isTouch).catch(String));
-    throw error;
   });
 
   async function tapAt(x, y) {
