@@ -6,6 +6,7 @@ use openfea_tetra::math::{Point3, Vec3};
 use crate::MeshOptions;
 use crate::carrier::{EdgeCarrier, distance};
 use crate::size::SizeDemand;
+use crate::stretch::Longer;
 use crate::tree::{BoxTree, box_around};
 use crate::work::{Kind, Work};
 
@@ -41,6 +42,8 @@ pub struct Wishes {
     /// How far a side round a curve may be from it at a section. If this is
     /// given, those sides are not larger there than elsewhere.
     bulge: Option<f64>,
+    /// [`Longer::few`].
+    pub few: bool,
     sections: Vec<Slack>,
 }
 
@@ -63,24 +66,21 @@ impl Wishes {
             options,
             across: 1.0,
             bulge: None,
+            few: false,
             sections: Vec::new(),
         }
     }
 
-    /// Up to `across` times those sizes near some sections, but round a curve
-    /// only if there is no largest `bulge`, and no elements on thin curved walls
-    /// that would fold.
+    /// Up to [`Longer::across`] times those sizes near some sections, but round a
+    /// curve only if there is no largest [`Longer::bulge`], and no elements on
+    /// thin curved walls that would fold.
     #[must_use]
-    pub fn near(
-        options: MeshOptions,
-        across: f64,
-        bulge: Option<f64>,
-        sections: Vec<Slack>,
-    ) -> Self {
+    pub(crate) const fn near(options: MeshOptions, longer: &Longer, sections: Vec<Slack>) -> Self {
         Self {
             options,
-            across,
-            bulge,
+            across: longer.across,
+            bulge: longer.bulge,
+            few: longer.few,
             sections,
         }
     }
@@ -89,6 +89,15 @@ impl Wishes {
     #[must_use]
     pub fn max_size(&self) -> f64 {
         self.options.max_size * self.across
+    }
+
+    /// Whether all these places are on the same section.
+    #[must_use]
+    pub(crate) fn is_on_section(&self, places: [Point3; 2]) -> bool {
+        self.sections.iter().any(|s| {
+            let away = |p: Point3| s.way.dot(p - s.at).abs();
+            places.into_iter().all(|p| away(p) <= 1e-6 * s.reach)
+        })
     }
 
     /// One at a section, and zero where it is not felt.

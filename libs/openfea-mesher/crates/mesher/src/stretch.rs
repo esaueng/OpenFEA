@@ -43,6 +43,13 @@ pub struct Stretching {
     /// In a pipe or a closed section that is hardly felt, in a thin open one it
     /// is. Bending and pull are not affected.
     pub twist: f64,
+    /// How much stiffer the longest elements are than the section where its walls
+    /// bend across the piece, as pressure inside or a load on two opposite walls
+    /// makes them do, as a part of that: the most for any piece and for three
+    /// loads that grow in proportion to the distance from the middle, for the same
+    /// elements. The change of shape is too small by about this part. The rest of
+    /// what `twist` says holds here too.
+    pub walls: f64,
     /// The straight pieces, without their ends, where nothing is stretched.
     pub runs: Vec<Run>,
     /// Nodes the size asked for needs without this, if such a mesh was
@@ -76,6 +83,9 @@ pub(crate) struct Longer {
     /// elements there have to be as short as it takes for the stiffness in
     /// twist.
     pub bulge: Option<f64>,
+    /// Whether an edge that takes over the places of one across a wall leaves
+    /// out more of them, to have fewer nodes.
+    pub few: bool,
 }
 
 /// What stays as it is next to the ends of a straight piece. All lengths are

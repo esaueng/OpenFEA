@@ -8,6 +8,8 @@
 //! the triangles are larger than wanted they get nodes inside, and those are
 //! moved to the middle of their neighbours.
 
+use std::collections::BTreeMap;
+
 use openfea_tetra::math::{HashMap, HashSet, orient2d};
 
 /// A place in the plane of the section.
@@ -138,6 +140,29 @@ fn cover(places: &[Flat], sides: &[[u32; 2]]) -> Option<Vec<[u32; 3]>> {
 }
 
 impl Section {
+    /// The triangles of each part of the section that hangs together: there are
+    /// several where a plane goes through more than one leg of the part.
+    pub fn parts(&self) -> Vec<Vec<[u32; 3]>> {
+        // The number of the first place known to be in the same part.
+        let mut first: Vec<u32> = (0..self.places.len() as u32).collect();
+        let mut changed = true;
+        while changed {
+            changed = false;
+            for t in &self.triangles {
+                let least = t.iter().map(|&v| first[v as usize]).min().unwrap_or(0);
+                for &v in t {
+                    changed |= first[v as usize] != least;
+                    first[v as usize] = least;
+                }
+            }
+        }
+        let mut parts: BTreeMap<u32, Vec<[u32; 3]>> = BTreeMap::new();
+        for t in &self.triangles {
+            parts.entry(first[t[0] as usize]).or_default().push(*t);
+        }
+        parts.into_values().collect()
+    }
+
     fn at(&self, v: u32) -> Flat {
         self.places[v as usize]
     }
@@ -281,6 +306,37 @@ impl Section {
     }
 }
 
+/// The curved sides of a triangle, if they fold it at a corner. `middles` has the
+/// middle of each that is curved.
+pub fn folded(
+    places: &[Flat],
+    t: &[u32; 3],
+    middles: &HashMap<[u32; 2], Flat>,
+) -> impl Iterator<Item = [u32; 2]> + use<> {
+    /// Least part of the area with straight sides that may be left there.
+    const LEFT: f64 = 0.05;
+    let side = |i: usize, j: usize| [t[i].min(t[j]), t[i].max(t[j])];
+    let at = |i: usize| places[t[i] as usize];
+    // The way a side goes as it leaves the corner, as long as its chord.
+    let leave = |i: usize, j: usize| {
+        let [p, q] = [at(i), at(j)];
+        let middle = middles.get(&side(i, j));
+        [0, 1].map(|c| match middle {
+            Some(m) => 4.0 * m[c] - 3.0 * p[c] - q[c],
+            None => q[c] - p[c],
+        })
+    };
+    let cross = |a: Flat, b: Flat| a[0] * b[1] - a[1] * b[0];
+    let chord = |i: usize, j: usize| [0, 1].map(|c| at(j)[c] - at(i)[c]);
+    let area = cross(chord(0, 1), chord(0, 2));
+    let folds = (0..3).any(|i| {
+        let [j, k] = [(i + 1) % 3, (i + 2) % 3];
+        cross(leave(i, j), leave(i, k)) < LEFT * area
+    });
+    let sides = [side(0, 1), side(1, 2), side(2, 0)];
+    sides.into_iter().filter(move |_| folds)
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
@@ -419,5 +475,19 @@ mod tests {
         let made = fill(&places, &sides, |_| 9.0, 0.55).unwrap();
         assert!((area(&made) - 36.0).abs() < 1e-12);
         assert!(is_closed(&made, &sides));
+    }
+
+    /// At a wall of 2 mm with radii of 2.5 and 0.5 the arc inside leaves the
+    /// triangle below it, and the one outside does not.
+    #[test]
+    fn arcs_that_fold_a_triangle_are_found() {
+        let places = [[0.0, -2.0], [0.5, -2.5], [2.5, -2.5], [0.0, 0.0]];
+        let half = 0.5_f64.sqrt();
+        let inside = [0.5 * half, 0.5 * half - 2.5];
+        let outside = [2.5 * half, 2.5 * half - 2.5];
+        let middles: HashMap<[u32; 2], Flat> =
+            [([0, 1], inside), ([2, 3], outside)].into_iter().collect();
+        assert_eq!(folded(&places, &[1, 2, 0], &middles).count(), 3);
+        assert_eq!(folded(&places, &[0, 2, 3], &middles).count(), 0);
     }
 }

@@ -8,7 +8,7 @@
 //! is, and from the ends, which are kept as short as they can be.
 
 use crate::MeshOptions;
-use crate::attempt::{Coarsening, attempt};
+use crate::attempt::{CLOSE, Coarsening, FULL, LATE, attempt};
 use crate::prepare::Prepared;
 use crate::stretch::{Ends, Longer};
 use crate::sweep::{Made, TRUE, TWISTED};
@@ -32,8 +32,17 @@ const FARTHER: [f64; 2] = [1.5, 2.2];
 /// How much larger the elements get everywhere, step by step, as long as the
 /// stiffness is off by more than this. What that leaves at the ends goes to the
 /// layers.
-const LARGER: [f64; 2] = [1.5, 2.25];
+const LARGER: [f64; 4] = [1.5, 2.25, 3.4, 5.0];
 const LOOSE: f64 = 0.05;
+/// Larger elements have to leave less than this part of the error.
+const WORTH: f64 = 0.8;
+/// No more of these after this much work, so that a mesh that is refused in the
+/// end does not take much longer than one that never fitted.
+const LAST: usize = 2_500_000;
+/// How much too stiff the walls may be across the piece for each part by which
+/// the piece is in twist. That is felt as a whole and under every load beside the
+/// middle, the walls only where something presses on them.
+const WALLS: f64 = 5.0;
 
 /// Wider elements that leave more than this part of the error are not followed
 /// by still wider ones.
@@ -48,37 +57,107 @@ struct Tries<'a, 'p> {
     options: &'p MeshOptions,
     /// How much larger the elements are everywhere.
     factor: f64,
-    /// How much too stiff the best mesh is.
+    /// How much too stiff the best mesh is ([`worst`]).
     least: f64,
     best: Option<Found<'a>>,
+    /// A better one is less stiff than this part of that.
+    less: f64,
+    /// The fewest nodes of those with too many, and their elements.
+    fewest: Option<(usize, Longer)>,
 }
 
-impl Tries<'_, '_> {
+impl<'a> Tries<'a, '_> {
     /// How much too stiff such a mesh is, and how far its sides should have been
     /// from the curves, or nothing if it needs too many nodes.
     fn look(&mut self, across: f64, bulge: f64) -> Option<(f64, f64)> {
-        let longer = Longer {
+        let mut longer = Longer {
             across,
             ends: Ends::SHORTEST,
             bulge: Some(bulge),
+            few: false,
         };
-        let options = self.options.coarser(self.factor);
-        let made = attempt(self.prepared, &options, &[], Some(longer));
-        let Ok(Made::Mesh(mut mesh)) = made else {
-            return None;
+        let (mut mesh, longer) = loop {
+            let options = self.options.coarser(self.factor);
+            match attempt(self.prepared, &options, &[], Some(longer)) {
+                Ok(Made::Mesh(mesh)) => break (mesh, longer),
+                Ok(Made::TooMany { nodes, ends }) => {
+                    if self.fewest.is_none_or(|(fewest, _)| nodes < fewest) {
+                        self.fewest = Some((nodes, longer));
+                    }
+                    // Without any mesh yet it is worth another try.
+                    let limit = options.max_nodes.map_or(f64::INFINITY, |n| n as f64);
+                    let is_close = (nodes as f64) < CLOSE * limit && (ends as f64) < FULL * limit;
+                    if longer.few || !is_close || self.least.is_finite() {
+                        return None;
+                    }
+                    longer.few = true;
+                }
+                Err(_) => return None,
+            }
         };
         let (twist, bulge) = closer(&mesh)?;
-        if twist < self.least {
-            self.least = twist;
+        let worst = worst(&mesh);
+        if worst < self.less * self.least {
+            self.least = worst;
             mesh.coarsened = Coarsening::of(self.options, self.factor, None);
             self.best = Some((*mesh, longer));
         }
         Some((twist, bulge))
     }
+
+    /// Try one after the other until one is good enough.
+    fn all(&mut self, first: Option<&Found<'a>>) {
+        let known = first.and_then(|(mesh, _)| closer(mesh));
+        let mut bulge = known.map(|k| k.1);
+        let from = first.map_or(WIDER[2], |(_, longer)| longer.across);
+        let mut good = None;
+        // With little time left, only what helps most is tried.
+        let late = self.prepared.work() >= LATE && self.least > LOOSE && first.is_some();
+        for across in WIDER.into_iter().filter(|&w| w >= from && !late) {
+            let made = self.look(across, bulge.unwrap_or(f64::INFINITY));
+            if let Some((twist, closer)) = made {
+                if self.least <= TWISTED {
+                    return;
+                }
+                bulge = bulge.or(Some(closer));
+                // Where all of the outline is round there are no flat walls.
+                if good.is_some_and(|(least, _)| twist > IDLE * least) {
+                    break;
+                }
+                good = Some((twist, across));
+            }
+        }
+        let Some(bulge) = bulge else { return };
+        let (across, others) = good.map_or((WIDER[3], FARTHER), |(_, across)| (across, OTHERS));
+        for &other in others.iter().skip(usize::from(late)) {
+            self.look(across, bulge * other);
+            if self.least <= TWISTED {
+                return;
+            }
+        }
+        let factor = self.factor;
+        self.less = WORTH;
+        for larger in LARGER {
+            if self.least <= LOOSE || self.prepared.work() >= LAST {
+                break;
+            }
+            self.factor = factor * larger;
+            for bulge in [bulge, bulge * OTHERS[1]] {
+                self.look(across, bulge);
+            }
+        }
+    }
 }
 
-/// How much too stiff a mesh is, and how far its sides should have been from the
-/// curves, from how far they are.
+/// How much too stiff a mesh is in twist, or in proportion to that across the
+/// piece if that is worse.
+fn worst(mesh: &SolidMesh<'_>) -> f64 {
+    let made = mesh.stretched.as_ref();
+    made.map_or(f64::INFINITY, |made| made.twist.max(made.walls / WALLS))
+}
+
+/// How much too stiff a mesh is in twist, and how far its sides should have been
+/// from the curves, from how far they are.
 fn closer(mesh: &SolidMesh<'_>) -> Option<(f64, f64)> {
     let made = mesh.stretched.as_ref()?;
     let part = DIVIDED * (TRUE / made.twist.max(TRUE)).sqrt();
@@ -89,55 +168,26 @@ fn closer(mesh: &SolidMesh<'_>) -> Option<(f64, f64)> {
 /// better than `first`.
 ///
 /// Without a first one the nodes were too many, and only the fewest are tried.
+///
+/// # Errors
+/// The fewest nodes that were too many, and the elements that needed them, if
+/// there is no better mesh.
 pub fn truer<'a>(
     prepared: &Prepared<'a>,
     options: &MeshOptions,
     first: Option<&Found<'a>>,
-) -> Option<Found<'a>> {
-    let known = first.and_then(|(mesh, _)| closer(mesh));
-    let mut bulge = known.map(|k| k.1);
-    let from = first.map_or(WIDER[2], |(_, longer)| longer.across);
+) -> Result<Found<'a>, Option<(usize, Longer)>> {
     let mut tries = Tries {
         prepared,
         options,
         factor: first.map_or(1.0, |(mesh, _)| mesh.coarsened.map_or(1.0, |c| c.factor)),
-        least: known.map_or(f64::INFINITY, |k| k.0),
+        least: first.map_or(f64::INFINITY, |(mesh, _)| worst(mesh)),
         best: None,
+        less: 1.0,
+        fewest: None,
     };
-    let mut good = None;
-    for across in WIDER.into_iter().filter(|&w| w >= from) {
-        let made = tries.look(across, bulge.unwrap_or(f64::INFINITY));
-        if let Some((twist, closer)) = made {
-            if twist <= TWISTED {
-                return tries.best;
-            }
-            bulge = bulge.or(Some(closer));
-            // Where all of the outline is round there are no flat walls.
-            if good.is_some_and(|(least, _)| twist > IDLE * least) {
-                break;
-            }
-            good = Some((twist, across));
-        }
-    }
-    let bulge = bulge?;
-    let (across, others) = good.map_or((WIDER[3], FARTHER), |(_, across)| (across, OTHERS));
-    for other in others {
-        tries.look(across, bulge * other);
-        if tries.least <= TWISTED {
-            return tries.best;
-        }
-    }
-    let factor = tries.factor;
-    for larger in LARGER {
-        if tries.least <= LOOSE {
-            break;
-        }
-        tries.factor = factor * larger;
-        for bulge in [bulge, bulge * OTHERS[1]] {
-            tries.look(across, bulge);
-        }
-    }
-    tries.best
+    tries.all(first);
+    tries.best.ok_or(tries.fewest)
 }
 
 #[cfg(test)]
@@ -149,6 +199,7 @@ mod tests {
     use openfea_tetra::math::{HashMap, HashSet, Point3};
 
     use super::*;
+    use crate::elements::Layer;
     use crate::quadratic::TET_EDGES;
     use crate::remus::shapes;
     use crate::{QuadraticMesh, mesh_quadratic, mesh_solid, twist};
@@ -202,9 +253,8 @@ mod tests {
                 middles.insert([a.min(b), a.max(b)], down(t[4 + k]));
             }
         }
-        twist::of_layer(&places, &tets, end - start, |side| {
-            middles.get(&side).copied()
-        })
+        let middle = |side| middles.get(&side).copied();
+        twist::of_layer(&Layer::new(&places, &tets, end - start, middle))
     }
 
     /// The first tries make a lipped channel 41% too stiff, a channel 9% and a

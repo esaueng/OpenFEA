@@ -18,10 +18,12 @@ use std::sync::Arc;
 use openfea_tetra::math::{HashMap, HashSet, Point3, Vec3};
 use openfea_tetra::{TetraOptions, TetraReport, TriangleSurface, summarize, tetrahedralize};
 
+use crate::bend;
 use crate::demand::ease;
+use crate::elements::{Layer, Sheet};
 use crate::layer::{Corner, Leaning};
 use crate::prepare::Prepared;
-use crate::section::{Flat, Section, fill};
+use crate::section::{Flat, Section, fill, folded};
 use crate::shorter::{Joint, Line, Shorter};
 use crate::straight::across;
 use crate::stretch::{LARGEST, Longer, Stretching, layers};
@@ -247,13 +249,31 @@ impl Sweep {
 
     /// How much stiffer in twist than the section the highest layers are.
     fn stiffer(&self, factor: f64) -> f64 {
+        let layer = self.highest_layer(factor, &self.section.triangles);
+        twist::of_layer(&layer) / self.constant() - 1.0
+    }
+
+    /// How much stiffer the walls are in the highest layers than in the section,
+    /// where they bend across the piece.
+    fn walls(&self, factor: f64) -> f64 {
+        let parts = self.section.parts();
+        let stiffer = parts.iter().map(|triangles| {
+            let layer = self.highest_layer(factor, triangles);
+            let sheet = Sheet::new(&self.section.places, triangles, &self.middles);
+            bend::stiffer(&layer, &sheet)
+        });
+        stiffer.fold(0.0, f64::max)
+    }
+
+    /// One of the highest layers over some triangles of the section.
+    fn highest_layer(&self, factor: f64, triangles: &[[u32; 3]]) -> Layer {
         let height = self.height(factor);
         let counts = self.counts(height);
         let places = &self.section.places;
         let mut number: HashMap<Corner, u32> = HashMap::default();
         let mut corners: Vec<(Corner, Point3)> = Vec::new();
         let mut tets = Vec::new();
-        for t in &self.section.triangles {
+        for t in triangles {
             let steps = t.map(|v| counts[v as usize]);
             for tet in self.leaning.prism(*t, steps, false) {
                 tets.push(tet.map(|corner| {
@@ -273,7 +293,7 @@ impl Sweep {
             Some(Point3::new(x, y, f64::midpoint(p.0[2], q.0[2])))
         };
         let at: Vec<Point3> = corners.iter().map(|c| c.1).collect();
-        twist::of_layer(&at, &tets, height, middle) / self.constant() - 1.0
+        Layer::new(&at, &tets, height, middle)
     }
 
     /// The torsion constant of the section.
@@ -449,6 +469,12 @@ fn sweeps(
                 bulges.insert(key, bulge);
             }
         }
+        // The mesh gets another node where one would fold a triangle.
+        for t in &section.triangles {
+            for side in folded(&section.places, t, &middles) {
+                middles.remove(&side);
+            }
+        }
         let mut near = vec![0.0_f64; section.places.len()];
         for t in &section.triangles {
             let bulge = (0..3).filter_map(|k| {
@@ -530,7 +556,7 @@ fn plan_true(
         for sweep in &mut *sweeps {
             sweep.limit(flat, number);
         }
-        let mut found = None;
+        let [mut found, mut spare] = [None; 2];
         for factor in (0..=LENGTHS).map(factor) {
             set(sweeps, number, factor);
             let count = fixed + sweeps.iter().map(|s| s.nodes(factor)).sum::<usize>();
@@ -538,9 +564,15 @@ fn plan_true(
                 found = Some(factor);
                 break;
             }
+            // The last resort is to use them all.
+            if count <= limit {
+                spare = spare.or(Some(factor));
+            }
             least = least.min(count);
         }
-        let Some(factor) = found else { continue };
+        let Some(factor) = found.or(spare) else {
+            continue;
+        };
         if !is_known {
             return Ok(factor);
         }
@@ -587,8 +619,15 @@ pub fn whole<'a>(
     let ends = 2 * short.triangles.len();
     let mut least = usize::MAX;
     let mut found = None;
+    let mut before: Vec<Section> = Vec::new();
     for apart in APART {
         let mut sweeps = sweeps(prepared, part, &short, &pieces, apart, flat)?;
+        let sections = || sweeps.iter().map(|s| &s.section);
+        if sections().eq(&before) {
+            // No node inside a section could be spared.
+            break;
+        }
+        before = sections().cloned().collect();
         let plan = |sweeps: &mut [Sweep], fixed: usize, is_known: bool| {
             if longer.bulge.is_some() {
                 plan_true(sweeps, fixed, limit, flat, is_known)
@@ -618,6 +657,7 @@ pub fn whole<'a>(
     let mut used = 1.0_f64;
     let mut twist = f64::NEG_INFINITY;
     let mut open = false;
+    let mut walls = 0.0_f64;
     let bulges = sweeps.iter().flat_map(|s| &s.bulges);
     let bulge = bulges.copied().fold(0.0, f64::max);
     for sweep in &sweeps {
@@ -631,6 +671,7 @@ pub fn whole<'a>(
             twist = stiffer;
             open = sweep.is_open();
         }
+        walls = walls.max(sweep.walls(factor));
         out.draw(prepared, sweep, &heights);
     }
     let curves = out.curves(prepared, part, &short, &pieces)?;
@@ -664,6 +705,7 @@ pub fn whole<'a>(
             factor: used,
             across: longer.across,
             twist,
+            walls,
             runs,
             needed_nodes: None,
             max_nodes: limit,

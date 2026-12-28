@@ -50,6 +50,10 @@ pub struct Stretching {
     /// How much stiffer in twist they make a piece than its section is, as a part of that: the most
     /// for any piece. Above 0.05 or so the result in twist is wrong and has to be shown as that.
     pub twist: f64,
+    /// How much stiffer they are than the section where its walls bend across the piece, as under
+    /// pressure inside, as a part of that: the most for any piece. Above 0.05 or so that has to be
+    /// shown where something presses on the walls.
+    pub walls: f64,
     pub runs: Vec<Run>,
     /// Nodes that the requested size needs without this, if that is known.
     pub needed_nodes: Option<usize>,
@@ -110,6 +114,7 @@ pub fn mesh_step(bytes: &[u8], options: &MeshOptions) -> Result<BodyMesh, Refusa
             factor: made.factor,
             across: made.across,
             twist: made.twist,
+            walls: made.walls,
             runs: made
                 .runs
                 .iter()
@@ -532,6 +537,7 @@ END-ISO"
                 factor: 2.5,
                 across: 1.25,
                 twist: 0.02,
+                walls: 0.03,
                 runs: vec![Run {
                     from: [0.0; 3],
                     to: [0.0, 0.0, 9.0],
@@ -550,6 +556,7 @@ END-ISO"
                 "factor": 2.5,
                 "across": 1.25,
                 "twist": 0.02,
+                "walls": 0.03,
                 "runs": [{ "from": [0.0, 0.0, 0.0], "to": [0.0, 0.0, 9.0], "factor": 2.5 }],
                 "neededNodes": null,
                 "maxNodes": 7

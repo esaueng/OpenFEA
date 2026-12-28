@@ -15,6 +15,7 @@ use openfea_tetra::math::{HashSet, Point3};
 
 use crate::carrier::{EdgeCarrier, distance};
 use crate::demand::{FINEST, Wishes, edge_demands, face_demands, strip_demands, wall_demands};
+use crate::opposite::align;
 use crate::seed::Seed;
 use crate::size::{SizeDemand, SizeField};
 use crate::work::{Kind, LONG, SHORT, Work};
@@ -233,13 +234,14 @@ fn adapt(work: &mut Work<'_>, wishes: &Wishes, passes: usize) -> Result<(), Mesh
         .collect();
     let pairs = ends.clone();
     ends.sort_unstable();
-    let plans: Vec<Vec<f64>> = (0..work.chains.len())
+    let mut plans: Vec<Vec<f64>> = (0..work.chains.len())
         .map(|c| {
             let at = ends.partition_point(|e| *e < pairs[c]);
             let twin = ends.get(at + 1) == Some(&pairs[c]);
             plan(work, c, twin, wishes)
         })
         .collect::<Result<_, _>>()?;
+    align(work, wishes, &mut plans);
     let limit = options.max_triangles as f64;
     if least_triangles(work, limit) >= limit {
         return Err(MeshError::TooManyTriangles {
@@ -411,8 +413,14 @@ fn fit_chain(work: &mut Work<'_>, c: usize, plan: &[f64]) {
     }
 }
 
+/// Arc length after `r` steps of the plan, linear between planned nodes.
+pub(crate) fn place_at(plan: &[f64], r: f64) -> f64 {
+    let k = (r.floor() as usize).min(plan.len() - 2);
+    (plan[k + 1] - plan[k]) * (r - k as f64) + plan[k]
+}
+
 /// Position of arc length `s` in plan steps, linear between planned nodes.
-fn rank(plan: &[f64], s: f64) -> f64 {
+pub(crate) fn rank(plan: &[f64], s: f64) -> f64 {
     let i = plan.partition_point(|&x| x <= s).clamp(1, plan.len() - 1);
     let (a, b) = (plan[i - 1], plan[i]);
     let f = if b > a { (s - a) / (b - a) } else { 0.0 };
@@ -428,9 +436,7 @@ fn slide_chain(work: &mut Work<'_>, c: usize, plan: &[f64]) {
             plan[i]
         } else {
             // Not yet the planned number: spread them evenly over the plan.
-            let r = i as f64 * steps / (n - 1) as f64;
-            let k = (r.floor() as usize).min(plan.len() - 2);
-            (plan[k + 1] - plan[k]) * (r - k as f64) + plan[k]
+            place_at(plan, i as f64 * steps / (n - 1) as f64)
         };
         work.slide(c as u32, i, goal);
     }

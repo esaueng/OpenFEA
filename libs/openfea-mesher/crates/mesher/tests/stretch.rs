@@ -302,6 +302,22 @@ fn hollow_sections_with_round_corners_fit() {
     }
 }
 
+/// The walls bend under pressure inside, and elements whose nodes on the two
+/// sides of a wall take turns can not follow that: these were 35% and 22% too
+/// stiff there.
+#[test]
+fn walls_of_hollow_sections_bend_as_they_should() {
+    for (side, wall, length) in [(50.0, 1.5, 6000.0), (50.0, 2.0, 12_000.0)] {
+        let mut topo = Topology::new();
+        let (solid, _) = hollow_section(&mut topo, side, wall, length);
+        let part = RemusSolid::new(&topo, solid).unwrap();
+        let (mesh, _) = mesh_quadratic(&part, &limited(10.0, APP)).unwrap();
+        let made = mesh.stretched.unwrap();
+        assert!(mesh.coarsened.is_none() && made.across > 1.0);
+        assert!(made.walls > 0.0 && made.walls < 0.1, "{}", made.walls);
+    }
+}
+
 /// With 1.05 widths left as they are on both sides of the hole and at the ends
 /// there are not enough nodes, so it is only half a width.
 #[test]

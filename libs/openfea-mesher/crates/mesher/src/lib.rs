@@ -67,14 +67,17 @@
 //! ```
 
 pub mod attempt;
+mod bend;
 pub mod carrier;
 pub mod crease;
 pub mod crossing;
 pub mod demand;
+mod elements;
 pub mod error;
 mod layer;
 pub mod measure;
 pub mod nearest;
+mod opposite;
 pub mod options;
 pub mod part;
 pub mod prepare;

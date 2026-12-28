@@ -66,9 +66,12 @@ const UNFINISHED: usize = 64;
 /// much longer than a minute in WebAssembly. Those given up early are not in
 /// it.
 const WORK: usize = 2_650_000;
+/// The same where the longer elements with the fewest nodes are the start,
+/// because most nodes are at the ends of the straight pieces.
+const LESS: usize = 2_000_000;
 /// After this much work the search is hurried: longer elements get larger in
 /// longer steps, and the first larger mesh that is not usable is the last.
-const LATE: usize = 1_200_000;
+pub(crate) const LATE: usize = 1_200_000;
 /// How much larger, at least, they get then if the last step hardly saved nodes.
 const LEAP: f64 = 2.0;
 /// Part of the node limit to aim for when making the elements larger.
@@ -88,6 +91,9 @@ const WORTH: f64 = 0.8;
 /// How much larger the elements across straight pieces may get before all do,
 /// step by step.
 const WIDER: [f64; 2] = [1.5, 2.5];
+/// With less than this part of the limit after the last step, one node less on
+/// some edges of a section can be enough.
+pub(crate) const CLOSE: f64 = 1.08;
 /// Least growth from one such try to the next.
 const GROWN: f64 = 1.2;
 /// If the ends of the straight pieces need more than this part of the node
@@ -96,6 +102,9 @@ const GROWN: f64 = 1.2;
 const CROWDED: f64 = 0.2;
 /// With more than this part there is nothing to be gained between the steps.
 const PACKED: f64 = 0.5;
+/// With more than this part the shortest ends are worth more than the best
+/// elements in the middle, when all have to get larger.
+pub(crate) const FULL: f64 = 0.3;
 /// The same as [`FALL`] with longer elements, whose length across the thin
 /// walls does not grow.
 const FALL_LONG: f64 = 1.5;
@@ -125,6 +134,9 @@ const HOPELESS: f64 = 0.3;
 /// wrong than this.
 const LAST: usize = 1_600_000;
 const LOST_CAUSE: f64 = 1.0;
+/// With more straightened edges than this a section that is drawn out folds, in
+/// every layer. If one round does not cure that, none does.
+const ALL: usize = 1000;
 
 /// Mesh `part` with tetrahedra.
 ///
@@ -178,6 +190,12 @@ struct Search {
     truer: bool,
     /// Whether they were made or tried for the twist, which is done once as well.
     truest: bool,
+    /// Longer elements that were passed over, and what part of the limit they
+    /// needed at the size asked for. They get their turn if larger ones of the
+    /// others lead to nothing.
+    spare: Option<(Longer, f64)>,
+    /// The search ends after this much work.
+    most: usize,
     /// What is wrong with the mesh of the size asked for, if it lost the shape
     /// of the part with equal sides.
     first: Option<MeshError>,
@@ -201,6 +219,8 @@ impl Search {
             hopeless: false,
             truer: false,
             truest: false,
+            spare: None,
+            most: WORK,
             first: None,
         }
     }
@@ -215,7 +235,7 @@ impl Search {
     /// Whether this much [`Prepared::work`] is enough, given what came out.
     fn took_long(&self, work: usize) -> bool {
         let failed = self.failure.as_ref().is_some_and(|last| last.1 > 1.0);
-        work >= if failed { LATE } else { WORK }
+        work >= if failed { LATE } else { self.most }
     }
 
     /// Go on with larger elements after this fault of a mesh with `factor`.
@@ -276,6 +296,7 @@ impl Search {
                     across: 1.0,
                     ends,
                     bulge: None,
+                    few: false,
                 });
         }
         may && self.longer.is_some()
@@ -288,6 +309,11 @@ impl Search {
         let next = self.longer.filter(|_| self.factor <= 1.0).and_then(|now| {
             let step = WIDER.into_iter().find(|&step| step > now.across);
             let wide = now.across >= WIDER[0];
+            if step.is_none() && !now.few && excess < CLOSE && ends < FULL {
+                return Some(Longer { few: true, ..now });
+            }
+            // If that was not enough, it says nothing about other ends.
+            let now = Longer { few: false, ..now };
             if now.ends == Ends::USUAL && (step.is_none() || (wide && ends > CROWDED)) {
                 let ends = Ends::SHORT;
                 return Some(Longer { ends, ..now });
@@ -302,8 +328,29 @@ impl Search {
             };
             Some(Longer { across, ..now })
         });
-        self.longer = next.or(self.longer);
+        let usual = |now| Longer { few: false, ..now };
+        self.longer = next.or_else(|| self.longer.map(usual));
         next.is_some()
+    }
+
+    /// Start again to make all elements larger, with the longer ones that were
+    /// passed over. Whether there are any.
+    fn turn_back(&mut self) -> bool {
+        let Some((longer, excess)) = self.spare.take() else {
+            return false;
+        };
+        *self = Self {
+            factor: (excess / AIM).powf(1.0 / FALL_LONG).max(1.05),
+            needed: self.needed,
+            least: self.least,
+            longer: Some(longer),
+            enlarged: 1,
+            truer: true,
+            truest: self.truest,
+            first: self.first.take(),
+            ..Self::new()
+        };
+        true
     }
 
     /// Go on with this mesh.
@@ -401,7 +448,7 @@ fn fitted<'a>(
             if factor <= 1.0 && search.longer.is_some() {
                 search.least = search.least.into_iter().chain(nodes).min();
             }
-            let excess = nodes.map(|n| n as f64 / limit as f64);
+            let mut excess = nodes.map(|n| n as f64 / limit as f64);
             if best.is_none()
                 && (search.lengthens(prepared, options)
                     || search.widens(excess.unwrap_or(f64::INFINITY), share))
@@ -414,10 +461,28 @@ fn fitted<'a>(
                 && !search.truer
             {
                 search.truer = true;
-                if let Some(better) = truer(prepared, options, None) {
-                    search.truest = true;
-                    *plain = Some(Plain::Longer(longer));
-                    return Ok(search.take(better));
+                match truer(prepared, options, None) {
+                    Ok(better) => {
+                        search.truest = true;
+                        *plain = Some(Plain::Longer(longer));
+                        return Ok(search.take(better));
+                    }
+                    // Larger elements are next. Where most nodes are at the
+                    // ends, those with the shortest ones are the better start.
+                    Err(Some((nodes, fewest))) => {
+                        let is_less = search.least.is_none_or(|n| nodes < n);
+                        search.least = search.least.into_iter().chain([nodes]).min();
+                        let part = nodes as f64 / limit as f64;
+                        if is_less && share > FULL {
+                            search.spare = excess.map(|excess| (longer, excess));
+                            search.longer = Some(fewest);
+                            search.most = LESS;
+                            excess = Some(part);
+                        } else {
+                            search.spare = Some((fewest, part));
+                        }
+                    }
+                    Err(None) => {}
                 }
             }
             search.above = factor;
@@ -452,6 +517,9 @@ fn fitted<'a>(
         let fits = best.as_ref().and_then(|m| m.coarsened);
         search.factor = (search.above * fits.map_or(search.above, |c| c.factor)).sqrt();
     }
+    if best.is_none() && prepared.work() < LATE && search.turn_back() {
+        return fitted(prepared, options, search, plain);
+    }
     let mesh = best.ok_or_else(|| search.refusal(limit))?;
     let Some(longer) = search.longer.filter(|_| !search.truest) else {
         return Ok(mesh);
@@ -467,7 +535,7 @@ fn fitted<'a>(
     }
     search.truest = true;
     let first = (mesh, longer);
-    let Some(better) = truer(prepared, options, Some(&first)) else {
+    let Ok(better) = truer(prepared, options, Some(&first)) else {
         return Ok(first.0);
     };
     *plain = Some(Plain::Mesh(Box::new(first)));
@@ -558,7 +626,7 @@ pub(crate) fn attempt<'a>(
     if longer.bulge.is_some() {
         options.growth = options.growth.max(GROWTH);
     }
-    let wishes = Wishes::near(options, longer.across, longer.bulge, slack(&map));
+    let wishes = Wishes::near(options, &longer, slack(&map));
     let part = Shorter::new(prepared, &Arc::new(map))?;
     let shorter = Prepared::of_shorter(&part)?;
     let surface = mesh_shorter(prepared, &shorter, &wishes, extra, most)?;
@@ -680,6 +748,7 @@ fn curved<'a>(
             || (faults.refused
                 && prepared.work() >= LAST
                 && (round > REFINEMENTS || faults.amount >= LOST_CAUSE))
+            || (round > 0 && faults.refused && longer.is_some() && ten.straightened.len() > ALL)
         {
             break;
         }
@@ -826,6 +895,7 @@ mod tests {
             across,
             ends: Ends::USUAL,
             bulge: None,
+            few: false,
         }
     }
 
