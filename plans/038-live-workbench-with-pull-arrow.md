@@ -8,9 +8,9 @@ the recommendation for each of the five decisions.
 | Increment | Status |
 | - | - |
 | 1 Pull the arrow | Done with this plan |
-| 2 Live answer | Built; measured in `docs/validation/live-answer.md` |
+| 2 Live answer | Done, #269; measured in `docs/validation/live-answer.md` |
 | 3 New look | Done, #267 |
-| 4 Layout | Next |
+| 4 Layout | Built, leaner than first drawn: see [Increment 4 as built](#increment-4-as-built) |
 | 5 Check this answer | After 4 |
 | 6, 7 | Open |
 | 8 Start screen and report | Done, #268; the maintainer still checks a PDF |
@@ -147,6 +147,24 @@ Works in today's layout.
 - **Nothing is dropped.** The PR lists every control of today's workspace and
   where it is now. Tables, runs, connections and solver settings keep their
   sheets.
+
+#### Increment 4 as built
+
+The first version of this layout, with an outline, a panel and an answer strip,
+still read as crowded. The maintainer asked for less, and for the most room for
+the part, and chose this on 2026-12-28 for windows wider than 980 px:
+
+- The part fills the window. At rest four things stand over it: one bar (project,
+  what the part shows, undo, search), the number at the arrow, the answer in one
+  line with one button, and the color scale with its highest value.
+- The settings open under the project's name as five lines, and a form takes
+  their place. There is no panel on the right.
+- The outline is **All settings** in that card. The tables open from there and
+  from the search; the row of tabs at the bottom is gone.
+- The view cube is gone; its views are in the menu of what the part shows. Labels
+  of loads, supports and the highest value show when they are pointed at.
+
+Up to 980 px the frame of a phone stays as it was; increment 7 looks at it.
 
 ### 5 — Check this answer
 
