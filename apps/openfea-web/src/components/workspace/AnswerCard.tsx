@@ -29,11 +29,13 @@ export function AnswerCard() {
   // It makes room for the settings, a form or a table that is asked for.
   useEffect(() => { if (settings) setIsOpened(false); }, [settings]);
   useEffect(() => { if (table) setIsOpened(false); }, [table]);
-  // And they for it, where it would be cut off.
+  // And they for it, where it would be cut off. It grows when a solve ends, and then it leaves a form alone that somebody is in.
   useLayoutEffect(() => {
     const { scrollHeight = 0, clientHeight = 0 } = card.current ?? {};
-    if (isOpened && scrollHeight > clientHeight + 1) hideSettings();
-  }, [isOpened, hideSettings]);
+    if (!isOpened || scrollHeight <= clientHeight + 1) return;
+    if (document.activeElement?.closest(".settings-card")) setIsOpened(false);
+    else hideSettings();
+  }, [isOpened, strip, trust, hideSettings]);
   if (!strip) return null;
   const { sign, word, sentence, reason, brief, figures, progress, actions, gaps } = strip;
   const isQuestion = sign === "question";

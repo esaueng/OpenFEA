@@ -1,4 +1,5 @@
 import type { DisplayModel, Project, Study } from "@openfea/schema";
+import { meshSettingsWithoutMesh } from "../meshLocalSizing";
 import { withRunHistory, withRunNumbers } from "../runHistory";
 import { studyHasGeneratedMesh } from "../runReadiness";
 import { meshInputsSignature } from "./runInputs";
@@ -106,6 +107,31 @@ export function redoDocument(document: DocumentState): DocumentState {
     undo: [...document.undo, { label: entry.label, project: document.project, activeStudyId: document.activeStudyId }].slice(-HISTORY_LIMIT),
     redo: document.redo.slice(0, -1),
     lastChange: `Redid: ${entry.label}.`
+  };
+}
+
+/**
+ * The document as if the edit behind `entry`, which only gave the study another mesh size, had never been made.
+ * Later edits stay, and so does a size chosen after it. The mesh from before returns where it still fits.
+ */
+export function withoutMeshSizeEdit(document: DocumentState, entry: HistoryEntry, studyId: string): DocumentState {
+  // A new name for the project makes other entries of the same studies.
+  const index = document.undo.findIndex(({ project }) => project.studies === entry.project.studies);
+  const before = studyById(entry.project, studyId);
+  const after = studyById(document.undo[index + 1]?.project ?? document.project, studyId);
+  if (index < 0 || !before || !after || !document.project) return document;
+  const { preset, targetSizeMm } = before.meshSettings;
+  const restored = (project: Project): Project => {
+    const study = studyById(project, studyId);
+    if (!study || study.meshSettings.preset !== after.meshSettings.preset || study.meshSettings.targetSizeMm !== after.meshSettings.targetSizeMm) return project;
+    const resized = { ...study, meshSettings: meshSettingsWithoutMesh({ ...study.meshSettings, preset, targetSizeMm }) };
+    const fits = meshInputsSignature(project, resized) === meshInputsSignature(entry.project, before);
+    return replaceStudy(project, fits ? { ...resized, meshSettings: before.meshSettings } : resized);
+  };
+  return {
+    ...document,
+    project: restored(document.project),
+    undo: document.undo.flatMap((item, position) => (position < index ? [item] : position === index ? [] : [{ ...item, project: restored(item.project) }]))
   };
 }
 

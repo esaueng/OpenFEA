@@ -67,8 +67,9 @@ export function createRunController(runtime: WorkspaceRuntime, services: RunServ
     return `Missing before it can run: ${missingText(gaps)}`;
   }
 
-  async function start(): Promise<void> {
-    if (!edits.commit()) return;
+  /** Without `commits` what somebody types at the moment stays in its field: for a run that no press of theirs started. */
+  async function start({ commits = true } = {}): Promise<void> {
+    if (commits && !edits.commit()) return;
     const state = store.getState();
     const { project, displayModel } = state.document;
     const study = studyOf(state);

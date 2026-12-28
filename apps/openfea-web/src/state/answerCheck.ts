@@ -2,7 +2,7 @@ import { isEditableShortcutTarget } from "../appShellState";
 import type { DocumentActions } from "./documentActions";
 import type { MeshSizing } from "./meshCommands";
 import type { MeshController } from "./meshController";
-import { undoDocument, type HistoryEntry } from "./projectDocument";
+import { withoutMeshSizeEdit, type HistoryEntry } from "./projectDocument";
 import type { RunController } from "./runController";
 import { log, type WorkspaceRuntime } from "./runtime";
 import type { CheckStep } from "./checkSteps";
@@ -16,6 +16,9 @@ interface Controllers {
   documents: Pick<DocumentActions, "setMeshSizing">;
 }
 
+/** Only the press that starts a check stores typed text. A later step would take a number that is half typed. */
+const AS_STORED = { commits: false };
+
 /**
  * Solves what the answer still needs, one after the other, until no solve changes it any more.
  * It never accepts a point: `askForReason` puts that question to the user at the end.
@@ -23,6 +26,8 @@ interface Controllers {
 export function createAnswerCheck({ store, select, edits }: WorkspaceRuntime, { runs, meshes, documents }: Controllers, askForReason: () => void) {
   // Each check and each closed project takes a new number, and a check that holds an old one leaves everything as it is.
   let generation = 0;
+  /** The finer mesh of the check that is not solved yet, by the entry that leads back from it. */
+  let unsolved: { change: HistoryEntry; studyId: string } | null = null;
 
   async function start(): Promise<void> {
     if (!edits.commit()) return;
@@ -33,14 +38,14 @@ export function createAnswerCheck({ store, select, edits }: WorkspaceRuntime, { 
     if (!select.canRun(opened)) return runs.start();
     const own = ++generation;
     const done: CheckStep[] = [];
-    const isOn = ({ check, document }: WorkspaceState) => own === generation && check !== null && document.activeStudyId === studyId;
+    const isOn = ({ check, document, results }: WorkspaceState) => own === generation && check !== null && document.activeStudyId === studyId && !results[studyId]?.outdatedBy;
     let step = select.checkStep(opened);
-    if (!step) return log({ store }, "Nothing is left that a finer mesh could tell.");
+    if (!step) return log({ store }, "The check has nothing more to solve.");
     while (step) {
       done.push(step);
       const check = { studyId, number: done.length, step };
       store.update((state) => ({ ...state, check }));
-      const isSolved = await solve(step, studyId, () => own === generation);
+      const isSolved = await solve(step, studyId);
       if (own !== generation) return;
       // The rule of the other analyses can still be on its way.
       if (isSolved) await until(store, (state) => !isOn(state) || !select.awaitsRule(state) || state.answerRule.failed);
@@ -58,44 +63,51 @@ export function createAnswerCheck({ store, select, edits }: WorkspaceRuntime, { 
   }
 
   /** Whether it came to its end, and what it found is about the study as it is now. */
-  async function solve(step: CheckStep, studyId: string, isOwn: () => boolean): Promise<boolean> {
-    if (step.id === "solve") return run(studyId);
-    if (step.id === "refine") return refine(step.sizing, studyId, isOwn);
+  async function solve(step: CheckStep, studyId: string): Promise<boolean> {
+    if (step.id === "solve") return (await run(studyId)) === "current";
+    if (step.id === "refine") return refine(step.sizing, studyId);
     const records = () => store.getState().document.project?.convergenceRecords?.length ?? 0;
     const before = records();
-    await meshes.runConvergence(step.caseId);
+    await meshes.runConvergence(step.caseId, undefined, AS_STORED);
     return records() > before;
   }
 
-  async function run(studyId: string): Promise<boolean> {
+  /** "outdated": solved, for a study that was edited meanwhile. */
+  async function run(studyId: string): Promise<"current" | "outdated" | "none"> {
     const session = () => store.getState().results[studyId];
     const before = session()?.runId;
     // It returns when the solver has begun.
-    await runs.start();
+    await runs.start(AS_STORED);
     await until(store, (state) => !state.run.active);
     const now = session();
-    return Boolean(now?.data) && now!.runId !== before && !now!.outdatedBy;
+    if (!now?.data || now.runId === before) return "none";
+    return now.outdatedBy ? "outdated" : "current";
   }
 
-  async function refine(sizing: MeshSizing, studyId: string, isOwn: () => boolean): Promise<boolean> {
+  async function refine(sizing: MeshSizing, studyId: string): Promise<boolean> {
     const lastEdit = () => store.getState().document.undo.at(-1);
     const before = lastEdit();
     documents.setMeshSizing(sizing);
     const change = lastEdit();
-    const isSolved = await run(studyId);
-    if (!isSolved && isOwn() && change && change !== before) takeBack(change, studyId);
-    return isSolved;
+    if (!change || change === before) return false;
+    const own = generation;
+    unsolved = { change, studyId };
+    const outcome = await run(studyId);
+    if (own !== generation) return false;
+    if (outcome === "none") takeBack();
+    unsolved = null;
+    return outcome === "current";
   }
 
-  /** The finer mesh goes again where it was not solved, so that the answer before it stands. An edit made meanwhile keeps it. */
-  function takeBack(change: HistoryEntry, studyId: string): void {
+  /** The finer mesh goes again where it was not solved, so that the answer before it stands. What was edited meanwhile stays. */
+  function takeBack(): void {
+    if (!unsolved) return;
+    const { change, studyId } = unsolved;
     store.update((state) => {
       const { document, run: { failure } } = state;
-      // A new name for the project makes other entries of the same studies.
-      if (document.undo.at(-1)?.project.studies !== change.project.studies) return state;
-      const back = { ...state, check: null, document: { ...undoDocument(document), activeStudyId: document.activeStudyId } };
-      if (failure?.studyId !== studyId) return withNews(back, "The check was stopped. The answer is the one before the finer mesh.");
-      const message = `${failure.message} The answer is the one before it.`;
+      const back = { ...state, check: null, document: withoutMeshSizeEdit(document, change, studyId) };
+      if (failure?.studyId !== studyId) return withNews(back, "The check was stopped. The study has the mesh from before again.");
+      const message = `${failure.message} The study has the mesh from before again.`;
       return withMessage(patchSlice(back, "notices", { failed: { title: "The finer mesh could not be solved", message }, dismissedKey: null }), `The finer mesh could not be solved. ${message}`);
     });
   }
@@ -117,9 +129,11 @@ export function createAnswerCheck({ store, select, edits }: WorkspaceRuntime, { 
       else end();
     },
 
-    /** Forgets it because its project or part goes. Nothing of it is taken back, which would be an edit. */
+    /** Ends it at once because its project or part goes. Where that fails in the end, the study is as it was. */
     abandon(): void {
       generation += 1;
+      takeBack();
+      unsolved = null;
       end();
     }
   };

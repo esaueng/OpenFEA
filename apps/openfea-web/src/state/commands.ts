@@ -134,7 +134,7 @@ function checkCommand({ answerCheck, select }: Workspace, state: WorkspaceState)
     label: "Check this answer",
     group: "Study",
     keywords: "verify trust converge convergence finer mesh accuracy",
-    unavailable: missing.length ? stillToDo(missing) : !select.canRun(state) ? "Another calculation is running" : select.checkStep(state) ? undefined : "A finer mesh tells nothing more",
+    unavailable: missing.length ? stillToDo(missing) : !select.canRun(state) ? "Another calculation is running" : select.checkStep(state) ? undefined : "It has nothing more to solve",
     run: () => void answerCheck.start()
   };
 }

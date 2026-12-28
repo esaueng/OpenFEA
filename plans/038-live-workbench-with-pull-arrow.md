@@ -187,11 +187,12 @@ Up to 980 px the frame of a phone stays as it was; increment 7 looks at it.
   mesh check: 2% of movement and 5% of stress.
 - The study keeps the finer mesh it ends on, as one undo step for each. One that
   was stopped or could not be solved is taken back, so the answer before it stays.
+  Text that is being typed meanwhile stays in its field.
 - On the bracket sample in Chrome, four cores and software WebGL: 9.7 s for the
   comparison and 9 s for the ultra mesh, after the first run. Then it asks about
   the sharp corner.
-- Other analyses have no comparison of meshes. Their check solves once on another
-  mesh and puts the two runs side by side.
+- Other analyses have no comparison of meshes. Their check solves on another
+  mesh, puts the two runs side by side, and goes on where they do not settle it.
 
 ### 6 — Several loads
 

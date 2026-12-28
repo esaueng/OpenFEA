@@ -25,6 +25,18 @@ describe("the next solve of a check", () => {
     expect(done).toEqual([{ id: "compare", caseId: "a" }, { id: "compare", caseId: "b" }, { id: "refine", sizing: { preset: "ultra" } }]);
   });
 
+  test("starts from the comparison where a typed size is coarser than it", () => {
+    const said = answer({ meshSteps: [{ id: "use_finer_mesh", beyondCheck: true }], comparedSizeMm: 5 });
+    expect(nextCheckStep(said, studyOn("medium", 10))).toEqual({ id: "refine", sizing: { preset: "medium", targetSizeMm: 3.5 } });
+    expect(nextCheckStep({ ...said, comparedSizeMm: 12 }, studyOn("medium", 10))).toEqual({ id: "refine", sizing: { preset: "medium", targetSizeMm: 7 } });
+  });
+
+  test("goes through every preset that is left", () => {
+    const said = answer({ meshSteps: [{ id: "use_finer_mesh" }] });
+    const sizes = (["medium", "fine"] as const).map((preset) => ({ id: "refine" as const, sizing: { preset } }));
+    expect(nextCheckStep(said, studyOn("fine"), sizes)).toEqual({ id: "refine", sizing: { preset: "ultra" } });
+  });
+
   test("ends past the finest preset, and after two smaller typed sizes", () => {
     const said = answer({ meshSteps: [{ id: "use_finer_mesh" }] });
     expect(nextCheckStep(said, studyOn("ultra"))).toBeNull();

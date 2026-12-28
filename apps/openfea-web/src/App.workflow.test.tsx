@@ -1104,6 +1104,31 @@ describe("the next step of the answer", () => {
     expect([document.querySelector(".settings-card"), strip().queryByRole("list")].map(Boolean)).toEqual([false, true]);
   });
 
+  test.each([
+    ["makes the settings go", false],
+    ["never takes a form away from somebody who is in it", true]
+  ])("an open answer that grows %s", async (_name, isInForm) => {
+    let height = 0;
+    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(() => height);
+    onTestFinished(() => void vi.restoreAllMocks());
+    const isShown = () => ({ settings: document.querySelector(".settings-card") !== null, answer: document.querySelector(".answer-card.open") !== null });
+    await openSample();
+    outline();
+    if (isInForm) goTo("L1");
+    await startRun();
+    fireEvent.click(document.querySelector(".answer-toggle")!);
+    expect(isShown()).toEqual({ settings: true, answer: true });
+    if (isInForm) {
+      field("Force").focus();
+      type(field("Force"), "25");
+    }
+    height = 400;
+    await saveLocalRunResults("run-local-1", solvedStress("run-local-1", { rest: 60 }));
+    await act(async () => { await solver.emit({ type: "complete", message: "Simulation complete.", elapsedMs: 900 }); });
+    await waitFor(() => expect(isShown()).toEqual({ settings: isInForm, answer: !isInForm }));
+    if (isInForm) expect(field("Force").value).toBe("25");
+  });
+
   test("an open point is accepted with a reason, which counts until it is taken back", async () => {
     await openSample();
     await startRun();

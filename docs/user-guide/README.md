@@ -937,8 +937,9 @@ report and export names the basis.
 
 ### Check this answer
 
-**Check** beside the answer, or **Check this answer** in the search, solves what
-the answer still needs, one after the other:
+**Check** beside the answer solves what it still needs, one after the other. It is
+there where finer meshes can settle the answer. **Check this answer** in the
+search does the same for every answer, such as one of a study without a goal:
 
 1. The study itself, if it has not run or its results are outdated.
 2. In a static stress study, each load case on the coarse, medium and fine
@@ -950,8 +951,10 @@ The strip shows which step it is on, and **Stop** ends it. Nothing can be undone
 and no other run started until then.
 
 The study stays on the mesh the check ends with; undo goes back to the one
-before. If a finer mesh cannot be solved, or you stop there, the mesh and the
-answer from before are kept. A change of the study during the check ends it.
+before. If a finer mesh cannot be solved, or you stop there, the study gets the
+mesh from before again, and the answer stays. You can go on editing. A change that
+outdates the results, such as another load, ends the check once the solve that is
+running has finished. What you type is not stored until you leave the field.
 
 The check never accepts an open place. If one is left, it ends with the question
 why the stress there does not matter, and only your reason closes it. It ends
@@ -959,12 +962,12 @@ with **Undecided** or **Probably** too where the finest mesh still changes the
 result.
 
 Open the answer to see why it can be trusted: whether the meshes agree, how well
-the forces balance, how much of yield the stress reaches, and how many other
-points are left to look at. The results list all of them.
+the forces balance, how much of yield the stress reaches that is held against the
+goal, and how many other points are left to look at. The results list all of them.
 
-In the other analyses the check solves on one other mesh and compares the two
-runs. A large part or many load cases take that many solves more; **Stop** keeps
-what is done.
+In the other analyses the check solves on another mesh and compares the two runs,
+and goes on where they still differ or the value is close to the goal. A large
+part or many load cases take that many solves more; **Stop** keeps what is done.
 
 ### Runs
 

@@ -10,14 +10,15 @@ export type CheckStep =
   | { id: "compare"; caseId: string }
   | { id: "refine"; sizing: MeshSizing };
 
-/** A typed element size can always be made smaller, so nothing else ends a check of a stress that never settles. */
-const MOST_REFINEMENTS = 2;
+/** The presets end at the finest. A typed element size can always be made smaller, so nothing else ends a check of a stress that never settles. */
+const MOST_TYPED_REFINEMENTS = 2;
 
 /** The next solve that the answer still needs, or null where no solve of this check can change it any more. */
 export function nextCheckStep(answer: StudyAnswer | null, study: Study, done: readonly CheckStep[] = []): CheckStep | null {
   const known = new Set(done.map((step) => JSON.stringify(step)));
-  const isAtLimit = done.filter(({ id }) => id === "refine").length >= MOST_REFINEMENTS;
-  return stepsOf(answer, study).find((step) => !known.has(JSON.stringify(step)) && !(step.id === "refine" && isAtLimit)) ?? null;
+  const isTyped = (step: CheckStep) => step.id === "refine" && step.sizing.targetSizeMm !== undefined;
+  const isAtLimit = done.filter(isTyped).length >= MOST_TYPED_REFINEMENTS;
+  return stepsOf(answer, study).find((step) => !known.has(JSON.stringify(step)) && !(isAtLimit && isTyped(step))) ?? null;
 }
 
 function stepsOf(answer: StudyAnswer | null, study: Study): CheckStep[] {
@@ -30,7 +31,11 @@ function stepsOf(answer: StudyAnswer | null, study: Study): CheckStep[] {
       case "check_finer_meshes": return [{ id: "compare", caseId: action.caseId }];
       case "run_on_mesh": return [{ id: "refine", sizing: { preset: action.preset, targetSizeMm: action.targetSizeMm } }];
       case "use_finer_mesh": {
-        const sizing = finerMeshSizing(study.meshSettings, action.beyondCheck);
+        const { preset, targetSizeMm } = study.meshSettings;
+        const reached = isAnalysisAnswer(answer) || !action.beyondCheck ? undefined : answer.comparedSizeMm;
+        // A mesh no finer than those of the comparison would tell nothing new.
+        const from = targetSizeMm !== undefined && reached !== undefined ? Math.min(targetSizeMm, reached) : targetSizeMm;
+        const sizing = finerMeshSizing({ preset, targetSizeMm: from }, action.beyondCheck);
         return sizing ? [{ id: "refine", sizing }] : [];
       }
       default: return [];

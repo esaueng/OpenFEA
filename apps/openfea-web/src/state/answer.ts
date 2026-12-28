@@ -149,6 +149,8 @@ export interface Answer {
   yields?: QualityLine;
   /** The solves on finer meshes that could still change it, the comparisons first. Absent where something else has to be put right before. */
   meshSteps?: MeshStep[];
+  /** The typed element size that would be as fine as the finest mesh compared, where the study has a typed one. */
+  comparedSizeMm?: number;
   /** What to offer next, the most useful first. */
   next: AnswerAction[];
 }
@@ -366,6 +368,9 @@ export function answerFor({ project, study, displayModel, result }: AnswerInput)
   const elastic = worstOf(solved.filter(({ known }) => known !== "peak"), ["rest"]);
   const yieldFactor = elastic?.peak.safetyFactor ?? Number.POSITIVE_INFINITY;
   const isBeyondYield = yieldFactor < 1;
+  // Of what is judged, where that is known. The places left out have no settled stress to hold against anything.
+  const nearYield = strength && strength.solved.known !== "peak" ? strength : elastic;
+  const nearYieldFactor = nearYield?.peak.safetyFactor;
   // Closer than the elements there are large, the stress of the place itself is all the mesh can give.
   const unresolved = open.find(({ id, judgedFrom }) => {
     const place = strength?.solved.regions[id];
@@ -402,6 +407,7 @@ export function answerFor({ project, study, displayModel, result }: AnswerInput)
   const finerMesh = wantedMeshes.find((step) => step.id === "use_finer_mesh" && step.beyondCheck) ?? wantedMeshes.find(({ id }) => id === "use_finer_mesh");
   const meshSteps = (finer: MeshStep | undefined): Pick<Answer, "meshSteps"> => ({ meshSteps: [...comparisons, ...(finer ? [finer] : [])] });
   const isCompared = cases.some(({ check }) => check.record);
+  const comparedSizeMm = Math.min(...cases.map((solved) => comparedSizeOf(solved, study)));
   const roomOf = ({ quantity, value, limit }: Measured) => (quantity === "safety_factor" ? value / limit : limit / value);
   const multiplier = Math.min(...goals.map(roomOf));
   // Stress and movement grow in proportion to the loads up to yield, and a place left out would decide before the goal does.
@@ -447,6 +453,7 @@ export function answerFor({ project, study, displayModel, result }: AnswerInput)
     }),
     ...(endless.length ? { judgedAtPlace: endless } : {}),
     ...(settled.length ? { settledPlaces: settled } : {}),
+    ...(Number.isFinite(comparedSizeMm) ? { comparedSizeMm } : {}),
     decides,
     ...(judgedStress ? { judgedStress } : {}),
     ...(kind !== "undecided" && canScale ? { loadMultiplier: multiplier } : {}),
@@ -457,13 +464,13 @@ export function answerFor({ project, study, displayModel, result }: AnswerInput)
         ? { value: "Agree", status: "pass", detail: `The two finest meshes agree within ${formatPercent(CONVERGED_WITHIN.displacement)} on movement and ${formatPercent(CONVERGED_WITHIN.peak_stress)} on stress.` }
         : { value: isCompared ? "Still open" : "Not compared", status: "check", detail: meshGap?.text ?? NOT_CHECKED })
     },
-    ...(elastic && Number.isFinite(yieldFactor) ? {
+    ...(nearYield && nearYieldFactor !== undefined && Number.isFinite(nearYieldFactor) ? {
       yields: {
         id: "yield",
         label: "Stress against yield",
-        value: formatPercent(1 / yieldFactor),
-        status: isBeyondYield ? "check" : "pass",
-        detail: isBeyondYield ? YIELDS : `Away from sharp corners and held edges the highest stress is ${stressText(elastic)}, and the material yields at ${stressText(elastic, yieldFactor)}.`
+        value: formatPercent(1 / nearYieldFactor),
+        status: nearYieldFactor < 1 ? "check" : "pass",
+        detail: `Closest to yield is ${stressText(nearYield)}${leftOut && nearYield !== hidden ? ` ${judgedPlaceText(open)}` : ""}${forCase(nearYield.solved.name)}. The material there yields at ${stressText(nearYield, nearYieldFactor)}.${isBeyondYield ? ` ${YIELDS}` : ""}`
       }
     } : {}),
     ...rest
@@ -564,7 +571,7 @@ export function answerFor({ project, study, displayModel, result }: AnswerInput)
     const canAccept = blocking.length === 1 && !accepted.length;
     const isEarlier = cases.some(({ known }) => known !== "regions");
     const needsFinerMesh = isCoarse || restUnknown || settling.length > 0 || (linear !== undefined && !unchecked);
-    const beyondCheck = isCoarse ? coarse.some((solved) => finestOf.get(solved)) : !restUnknown && settling.some(({ isRising }) => isRising);
+    const beyondCheck = isCoarse ? coarse.some((solved) => finestOf.get(solved)) : !restUnknown && (settling.some(({ isRising }) => isRising) || (finerMesh?.id === "use_finer_mesh" && finerMesh.beyondCheck === true));
     const finer: MeshStep | undefined = needsFinerMesh ? { id: "use_finer_mesh", ...(beyondCheck ? { beyondCheck } : {}) } : undefined;
     const unsettled = blocking[0] ? worstOf(cases, [blocking[0].id]) : restUnknown ? hidden : undefined;
     // The first reason stands beside the first button, so it is the one for it.
@@ -791,6 +798,12 @@ function meshGapsOf(solved: SolvedCase, judgedRegions: readonly StressRegion[], 
   const found = worstOf([solved], judgedRegions);
   const isEndless = endless.some((id) => id === found?.region);
   return meshGaps(summary, record, judgedRegions, away, found?.peak, isEndless ? found!.region === "corner" ? { action: { id: "use_part_with_fillets" } } : {} : undefined);
+}
+
+/** The typed element size that would give as many elements as the finest mesh of the comparison has: elements grow with the third power of a smaller size. */
+function comparedSizeOf({ check: { record }, summary }: SolvedCase, { meshSettings: { targetSizeMm } }: Study): number {
+  const [own, finest] = [summary.solveRecord?.mesh?.elements, record?.rungs.at(-1)?.actualElementCount];
+  return targetSizeMm !== undefined && own && finest ? targetSizeMm * Math.cbrt(own / finest) : Number.POSITIVE_INFINITY;
 }
 
 /** Whether the last two meshes of the check agree, and this run with them. `helps` is what does where no mesh settles the stress. */
