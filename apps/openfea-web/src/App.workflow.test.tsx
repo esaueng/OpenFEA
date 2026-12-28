@@ -137,10 +137,32 @@ function removeLoad() {
 }
 
 describe("opening the workspace", () => {
-  test("a sample opens on its geometry with the outline beside the viewer", async () => {
+  test("the first sample opens with its load ready to pull, and nothing to undo", async () => {
     await openSample();
+    expect(openItem()).toBe("L1");
+    expect(viewerProps().pulledLoadId).toBe("load-force");
+    expect(nothingToUndo()).toBe(true);
+    expect(statusBar()).toContain("Pull the arrow on the part to change the load, then press Run simulation.");
+  });
+
+  test("a reload keeps that load open, once more ready to pull", async () => {
+    await openSample();
+    window.dispatchEvent(new Event("pagehide"));
+    cleanup();
+    viewer.props = null;
+    render(<App />);
+    await waitFor(() => expect(viewerProps()?.pulledLoadId).toBe("load-force"));
+    expect(openItem()).toBe("L1");
+  });
+
+  test("another sample opens on its geometry with the outline beside the viewer", async () => {
+    await openSample();
+    click("Back to start page");
+    fireEvent.click(await screen.findByRole("button", { name: "Cantilever, Static stress" }));
+    await waitFor(() => expect(screen.queryByLabelText("Part file")).toBeNull());
+    await screen.findByRole("region", { name: "3D view" });
     expect(openItem()).toBe("Part");
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("OpenFEA: Bracket Demo");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("OpenFEA: Cantilever Demo");
     expect(within(screen.getByRole("banner")).getByRole("button", { name: "Back to start page" }).textContent).toContain("Beta");
   });
 
@@ -1410,6 +1432,15 @@ describe("on a phone", () => {
     expect(table()).toBeTruthy();
     expect(screen.getByRole("button", { name: /^Loads and cases/ }).getAttribute("aria-expanded")).toBe("true");
     expect(field("Force")).toBeTruthy();
+  });
+
+  test("what the first sample says is gone when another one opens", async () => {
+    await openSample();
+    expect(document.querySelector(".phone-news")!.textContent).toContain("Pull the arrow");
+    click("Back to start page");
+    fireEvent.click(await screen.findByRole("button", { name: "Cantilever, Static stress" }));
+    await waitFor(() => expect(screen.queryByLabelText("Part file")).toBeNull());
+    expect(document.querySelector(".phone-news")).toBeNull();
   });
 
   test("has the status in the bar, and what is refused also over the sheet", async () => {

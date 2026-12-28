@@ -4,10 +4,12 @@ import { parseDisplayModel, parseUiSnapshot, type AutosavedWorkspace, type Works
 import { resultBundlesByStudy, type LocalResultBundle } from "../projectFile";
 import { withRunNumbers } from "../runHistory";
 import { refreshSampleGeometry } from "../sampleGeometryMigration";
+import { STEP_OF } from "./entryCommands";
+import { navigateToEntry } from "./navigation";
 import { HISTORY_LIMIT, resolveActiveStudyId, studyById, type HistoryEntry } from "./projectDocument";
 import { resultSessionReducer, sessionRef, type ResultSessionRef, type ResultSessions } from "./resultSession";
 import { runInputsSignature } from "./runInputs";
-import { initialWorkspaceState, sessionOf, withMessage, withoutComparison, type WorkspaceState } from "./workspaceState";
+import { initialWorkspaceState, sessionOf, studyOf, withMessage, withoutComparison, type WorkspaceState } from "./workspaceState";
 
 /** A project as the library stores it: everything but the result fields, which are stored per run. */
 export interface ProjectRecord {
@@ -49,6 +51,7 @@ export function workspaceUiSnapshot(shown: WorkspaceState): WorkspaceUiSnapshot 
   return {
     activeStep: navigation.activeStep,
     homeRequested: navigation.homeRequested,
+    openEntry: navigation.openEntry,
     selectedFaceId: selection.primaryFaceId,
     selectedLoadPoint: selection.loadPoint,
     selectedPayloadObject: selection.payloadObject,
@@ -195,7 +198,9 @@ export function restoredWorkspaceState(record: ProjectRecord, bundles: Record<st
     preferences: { themeMode: ui.themeMode },
     results: withBundles(referencedSessions(record.results, project, displayModel, correction?.resultsOutdatedBy ?? null), bundles)
   });
-  return correction ? withMessage(state, correction.note) : state;
+  const study = studyOf(state);
+  const opened = study && ui.openEntry && STEP_OF[ui.openEntry.kind] === ui.activeStep ? navigateToEntry(state, study, ui.openEntry.kind, ui.openEntry.id) : state;
+  return correction ? withMessage(opened, correction.note) : opened;
 }
 
 function referencedSessions(refs: Record<string, ResultSessionRef>, project: Project, displayModel: DisplayModel, outdatedBy: string | null): ResultSessions {

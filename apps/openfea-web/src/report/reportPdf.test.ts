@@ -5,7 +5,9 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { responseCurve, valueCurve } from "../valueCurve";
 import { frequencyResponse } from "../newAnalysisFixtures";
 import type { ReportChart, ReportData } from "./reportTypes";
+import { TRUST_LABELS } from "../state/trust";
 import { pictureHeight, renderReportPdf } from "./reportPdf";
+import { REPORT_THEME } from "./reportTheme";
 
 const ONE_PIXEL_PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4XmOQz7/wHwAEbQJe8AlDgQAAAABJRU5ErkJggg==";
 
@@ -36,16 +38,11 @@ describe("renderReportPdf", () => {
   });
 
   // Visual QA: `REPORT_PDF_QA_OUTPUT=<path>.pdf npx vitest run src/report/reportPdf.test.ts`
-  // writes the fixture with the real IBM Plex fonts and a representative 1600x900 capture,
+  // writes the fixture with the real fonts and a representative 1600x900 capture,
   // plus a `-variant.pdf` with a benchmark label, a missed goal and a response curve.
   test.skipIf(!process.env.REPORT_PDF_QA_OUTPUT)("writes QA PDFs with real fonts and a representative capture", async () => {
     const qaOutput = process.env.REPORT_PDF_QA_OUTPUT!;
-    vi.resetModules(); // the font promise is module-cached; the offline tests above cached null
-    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-      const name = String(url).split("?")[0]!.split("/").pop()!;
-      return new Response(readFileSync(resolve(__dirname, "fonts", name)));
-    }));
-    const { renderReportPdf: render } = await import("./reportPdf");
+    const render = await rendererWithFonts();
     const capture = syntheticStressCapture(1600, 900);
     const data = fixtureReport();
     data.figures[0]!.png = capture;
@@ -61,6 +58,43 @@ describe("renderReportPdf", () => {
     variant.statement = { sign: "missed", word: "No", sentence: "Safety factor 0.8, asked 2.", reasons: ["Highest stress 345 MPa, 138 MPa allowed."] };
     variant.charts = [responseChart];
     writeFileSync(qaOutput.replace(/\.pdf$/, "") + "-variant.pdf", new Uint8Array(await (await render(variant)).arrayBuffer()));
+  });
+
+  test("prints in the typeface of the app, and letters it lacks in the wider one", async () => {
+    const render = await rendererWithFonts();
+    const fontsOf = async (data: ReportData) => new Set(Buffer.from(await (await render(data)).arrayBuffer()).toString("latin1").match(/(?<=\/BaseFont \/)[\w-]+/g));
+    const usual = fixtureReport();
+    usual.projectName = "Träger → 2,5 m² · ≤ 3 × 10⁴ ± 5 µm, Łódź";
+    usual.results = [{ label: "Force", value: "13\u202f488,5 N" }];
+    expect(await fontsOf(usual)).toEqual(new Set(["Archivo"]));
+    const greek = { ...usual, projectName: "Βραχίονας" };
+    expect(await fontsOf(greek)).toEqual(new Set(["Archivo", "IBMPlexSans"]));
+    const cell = fixtureReport();
+    cell.loads.rows[0]![0] = "Нагрузка";
+    expect(await fontsOf(cell)).toEqual(new Set(["Archivo", "IBMPlexSans"]));
+    // Each letter is a glyph of four digits; one that the font lacks would be left out.
+    const glyphs = (await streamsOf(await render(greek))).flatMap((content) => [...content.matchAll(/<([\da-f]+)> Tj/gi)].map(([, hex]) => hex!));
+    expect(glyphs[0]).toHaveLength("Βραχίονας".length * 4);
+    expect(glyphs[0]).not.toContain("0000");
+  });
+
+  test("prints a missed goal in the colour of past the goal, and only a concern in that of an error", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline fixture")));
+    /** Whether a colour is used for text (rg) or lines (RG). jsPDF rounds each to hundredths or finer. */
+    const uses = (content: string, hex: string, operator: "rg" | "RG") => [...content.matchAll(new RegExp(`([\\d.]+) ([\\d.]+) ([\\d.]+) ${operator}\\b`, "g"))]
+      .some((match) => [1, 3, 5].every((at, index) => Math.abs(Number.parseInt(hex.slice(at, at + 2), 16) / 255 - Number(match[index + 1])) <= 0.0051));
+    const contentOf = async (data: ReportData) => (await streamsOf(await renderReportPdf(data))).join("\n");
+    const missed = fixtureReport();
+    missed.statement = { sign: "missed", word: "No", sentence: "Safety factor 0.8, asked 2.", reasons: [] };
+    missed.goals!.rows[0]![3] = "Missed";
+    const content = await contentOf(missed);
+    for (const name of ["rg", "RG"] as const) {
+      expect(uses(content, REPORT_THEME.past, name)).toBe(true);
+      expect(uses(content, REPORT_THEME.error, name)).toBe(false);
+    }
+    const doubted = fixtureReport();
+    doubted.resultQuality.rows[0]![2] = TRUST_LABELS.concern;
+    expect(uses(await contentOf(doubted), REPORT_THEME.error, "rg")).toBe(true);
   });
 
   test("draws a response curve with its peak and what is asked, on the page of its caption", async () => {
@@ -307,6 +341,16 @@ describe("pictureHeight", () => {
     expect(pictureHeight(undefined, 174, 108)).toBe(20);
   });
 });
+
+/** The report with its own fonts. The module keeps what it once fetched, so it is loaded anew. */
+async function rendererWithFonts(): Promise<typeof renderReportPdf> {
+  vi.resetModules();
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    const name = String(url).split("?")[0]!.split("/").pop()!;
+    return new Response(readFileSync(resolve(__dirname, "fonts", name)));
+  }));
+  return (await import("./reportPdf")).renderReportPdf;
+}
 
 /** The readable streams of the file, among them what each page draws. */
 async function streamsOf(blob: Blob): Promise<string[]> {

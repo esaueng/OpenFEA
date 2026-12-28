@@ -28,6 +28,7 @@ import { withReadVolume } from "./resultVolumeFile";
 import type { LoadApplicationPoint } from "./loadPreview";
 import { AUTOSAVE_STORAGE_KEY, AUTOSAVE_UI_STORAGE_KEY, getBrowserStorage, readStorageItem } from "./autosaveStorage";
 import type { WorkspaceLogEntry } from "./runLog";
+import type { EntryRef } from "./state/entryCommands";
 import type { StepId } from "./state/steps";
 import type { SampleAnalysisType, SampleModelId } from "./lib/api";
 import type { PayloadObjectSelection, ProjectionMode, ResultMode, StressComponent, ThemeMode } from "./workspaceViewTypes";
@@ -46,6 +47,8 @@ export const IMPORTED_RESULT_DIAGNOSTIC_ID = "imported-result-provenance-unverif
 export interface WorkspaceUiSnapshot {
   activeStep: StepId;
   homeRequested: boolean;
+  /** The support or load whose editor is open. Older records have none. */
+  openEntry?: EntryRef | null;
   selectedFaceId: string | null;
   selectedLoadPoint: LoadApplicationPoint | null;
   selectedPayloadObject: PayloadObjectSelection | null;
@@ -504,6 +507,7 @@ export function parseUiSnapshot(value: unknown): WorkspaceUiSnapshot | null {
   return normalizeUiRunState({
     activeStep: readEnum(value.activeStep, STUDY_STEPS, "model"),
     homeRequested: value.homeRequested === true,
+    openEntry: parseOpenEntry(value.openEntry),
     selectedFaceId: typeof value.selectedFaceId === "string" ? value.selectedFaceId : null,
     selectedLoadPoint: isVector3(value.selectedLoadPoint) ? value.selectedLoadPoint : null,
     selectedPayloadObject: parsePayloadObject(value.selectedPayloadObject),
@@ -534,6 +538,11 @@ export function parseUiSnapshot(value: unknown): WorkspaceUiSnapshot | null {
     status: typeof value.status === "string" ? value.status : "Ready",
     logs: parseLogEntries(value.logs)
   });
+}
+
+function parseOpenEntry(value: unknown): EntryRef | null {
+  if (!isRecord(value) || typeof value.id !== "string") return null;
+  return value.kind === "support" || value.kind === "load" ? { kind: value.kind, id: value.id } : null;
 }
 
 function parseResultColorScaleSettings(value: unknown): ResultColorScaleSettings {
