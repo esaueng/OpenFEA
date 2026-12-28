@@ -43,7 +43,7 @@ describe("Worker UI performance rewrite boundaries", () => {
     expect([...staticImportsOf("WorkspaceApp.tsx")].filter((name) => solvers.test(name))).toEqual([]);
     expect([...staticImportsOf("workers/solveWorker.ts")].filter((name) => solvers.test(name)).sort()).toEqual(["@openfea/core-adapter/solve", "@openfea/kernel"]);
     // The study description itself must not reach them either.
-    const description = ["index", "backend", "entryLabels", "faceMapping", "frames", "pressureAction", "studyConditions", "studyModel", "topology-policy"]
+    const description = ["index", "backend", "entryLabels", "faceMapping", "frames", "pressureAction", "studyConditions", "studyModel", "topology-policy", "unitLoads"]
       .map((name) => readFileSync(resolve(__dirname, `../../../libs/openfea-core-adapter/src/${name}.ts`), "utf8")).join("\n");
     expect(description).not.toMatch(/from "@openfea\/(kernel|solver-cpu|solver-webgpu|solve-pipeline)"/u);
     expect(description).not.toContain('from "./solve"');

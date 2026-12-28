@@ -138,6 +138,8 @@ export type {
   StaticLoadCaseSolve
 } from "./solver";
 export { solveStaticLinearTetSparse } from "./static-sparse";
+export { CORNER_STRESSES, UnitLoads } from "./unit-loads";
+export type { UnitField } from "./unit-loads";
 export { assembleMeshConnectionStiffness } from "./connections";
 export { activeElasticSupports, assembleElasticSupportStiffness, elasticSupportForce } from "./elastic-support";
 export type { ElasticSupportAssembly } from "./elastic-support";

@@ -55,12 +55,13 @@ export function ViewerPane({ displayModel, study }: { displayModel: DisplayModel
   );
 }
 
-function viewerData({ select, playback: player }: Workspace) {
+function viewerData({ select, playback: player, liveFrames }: Workspace) {
   return (state: WorkspaceState) => {
     const { viewer, navigation, drafts, selection, playback, exports } = state;
     const data = select.resultData(state);
     const picksObject = navigation.activeStep === "loads" && drafts.nextType === "gravity";
     const packed = playback.cache.status === "ready" ? playback.cache.cache.packed ?? null : null;
+    const live = select.livePicture(state);
     return {
       importingModelFilename: state.imports.active?.filename,
       activeStep: navigation.activeStep,
@@ -96,15 +97,17 @@ function viewerData({ select, playback: player }: Workspace) {
       surfaceMesh: data?.surfaceMesh,
       meshPreviewSurface: select.meshPreviewSurface(state),
       captureBusy: exports.capturing,
-      resultPeaks: select.resultPeaks(state),
+      // The highest place of the last run says nothing of another load.
+      resultPeaks: live ? undefined : select.resultPeaks(state),
       shownState: select.shownState(state),
-      resultPeakLocations: data && isStructuralResultSummary(data.summary) ? data.summary.peakLocations : undefined,
+      resultPeakLocations: !live && data && isStructuralResultSummary(data.summary) ? data.summary.peakLocations : undefined,
       resultMarks: exports.marks,
       notJudgedWithin: select.notJudgedWithin(state),
       safetyFactorBasis: isStructuralStudy(studyOf(state)) ? select.safetyFactorBasis(state) : undefined,
       assignedFaceTints: select.assignedFaceTints(state),
-      resultPlaybackBufferCache: packed,
-      resultPlaybackFrameController: playback.playing && packed ? player.frames : undefined,
+      resultPlaybackBufferCache: live?.cache ?? packed,
+      resultPlaybackFrameController: live ? liveFrames : playback.playing && packed ? player.frames : undefined,
+      liveMovementPeak: select.liveMovementPeak(state),
       unitSystem: select.unitSystem(state),
       themeMode: state.preferences.themeMode,
       projectionMode: viewer.projectionMode,

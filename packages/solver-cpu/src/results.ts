@@ -619,7 +619,7 @@ function transientVolume(
 }
 
 /** The solver surface mesh and the material index of each of its nodes. */
-function surfaceByMaterial(model: NormalizedOpenFEAModel): { surfaceMesh: SolverSurfaceMesh; surfaceMaterials: number[] } {
+export function surfaceByMaterial(model: NormalizedOpenFEAModel): { surfaceMesh: SolverSurfaceMesh; surfaceMaterials: number[] } {
   const { surfaceMesh, nodeBlocks } = solverSurfaceWithOwners(model);
   return { surfaceMesh, surfaceMaterials: nodeBlocks.map((block) => model.elementBlocks[block].materialIndex) };
 }
@@ -632,7 +632,7 @@ type SurfaceStress = {
   source: "volume_weighted_nodal_recovery" | "volume_weighted_nodal_recovery_laplacian_smoothed";
 };
 
-function recoverSurfaceStress(
+export function recoverSurfaceStress(
   model: NormalizedOpenFEAModel,
   surfaceMesh: SolverSurfaceMesh,
   surfaceMaterials: number[],

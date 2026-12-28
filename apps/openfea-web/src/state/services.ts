@@ -2,6 +2,7 @@ import { cancelRun, createProject, generateMesh, getResults, getRunVariant, impo
 import { prepareBlobSaveToDisk } from "../lib/fileSave";
 import { cancelWasmMeshing } from "../lib/wasmMeshing";
 import type { captureResultViews } from "../report/captureResultViews";
+import { startLiveSolver } from "../workers/liveWorkerClient";
 import { preparePlaybackFramesInWorker } from "../workers/performanceClient";
 import { loadModule } from "../lib/loadModule";
 
@@ -15,6 +16,7 @@ export const defaultWorkspaceServices = {
   generateMesh,
   cancelMeshing: cancelWasmMeshing,
   runMeshConvergence,
+  startLiveSolver,
   loadSampleProject,
   createProject,
   importLocalProject,

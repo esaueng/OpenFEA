@@ -19,8 +19,8 @@ export interface ResolvedResultColorScale {
   min: number;
   max: number;
   bands: ResultColorBands;
-  /** Values outside a typed range or over the limit take their own colours instead of the end stops. */
-  markOutOfRange?: boolean;
+  /** Values outside a typed range or over the limit take their own colours instead of the end stops. `above`: only the ones past the upper end. */
+  markOutOfRange?: boolean | "above";
 }
 
 /** Colours for values outside a manual range. Neither occurs in any ramp, so a clipped
@@ -185,7 +185,7 @@ export function resultColorForValue(value: number, scale: ResolvedResultColorSca
 export function outOfRangeSide(value: number, scale: Pick<ResolvedResultColorScale, "min" | "max" | "markOutOfRange">): "below" | "above" | null {
   if (!scale.markOutOfRange || !Number.isFinite(value)) return null;
   const tolerance = (scale.max - scale.min) * RESULT_RANGE_TOLERANCE;
-  if (value < scale.min - tolerance) return "below";
+  if (value < scale.min - tolerance) return scale.markOutOfRange === "above" ? null : "below";
   return value > scale.max + tolerance ? "above" : null;
 }
 
@@ -234,7 +234,7 @@ export function outOfRangeKey(scale: ResolvedResultColorScale): OutOfRangeKey {
       above: scale.max < SAFETY_FACTOR_SCALE_MAX ? resultScaleCssGradient({ ...scale, min: scale.max, max: SAFETY_FACTOR_SCALE_MAX }) : null
     };
   }
-  return scale.markOutOfRange ? { below: RESULT_BELOW_RANGE_COLOR, above: RESULT_ABOVE_RANGE_COLOR } : { below: null, above: null };
+  return scale.markOutOfRange ? { below: scale.markOutOfRange === "above" ? null : RESULT_BELOW_RANGE_COLOR, above: RESULT_ABOVE_RANGE_COLOR } : { below: null, above: null };
 }
 
 export function resultScaleCssGradient(scale: ResolvedResultColorScale): string {

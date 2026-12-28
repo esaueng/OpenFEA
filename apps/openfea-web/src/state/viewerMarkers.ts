@@ -7,14 +7,15 @@ import { loadValueForUnits, storedLoadValue, type UnitSystem } from "../unitDisp
 import type { ViewerLoadMarker, ViewerSupportMarker } from "../workspaceViewTypes";
 import type { ViewerState } from "./workspaceState";
 
-export function loadMarkersFor(study: Study | null, displayModel: DisplayModel | null, unitSystem: UnitSystem, openId: string | undefined, pulled: ViewerState["pulled"] = null): ViewerLoadMarker[] {
+export function loadMarkersFor(study: Study | null, displayModel: DisplayModel | null, unitSystem: UnitSystem, openId: string | undefined, pulled: ViewerState["pulled"] = null, holdsTo?: number): ViewerLoadMarker[] {
   // A study may keep loads its analysis ignores; drawing them would imply that they matter.
   const markerStudy: Study | null = study && !STUDY_TYPES[study.type].usesLoads ? { ...study, loads: [] } as Study : study;
   return createViewerLoadMarkers({ study: markerStudy, displayModel: displayModel ?? undefined, openId }).map((marker) => {
     if (marker.value === undefined) return marker;
     const converted = loadValueForUnits(marker.value, marker.units, unitSystem);
-    const stretch = pulled?.ref.id === marker.id ? pulled.stored / storedLoadValue(marker.value, marker.units) : 1;
-    return { ...marker, value: converted.value * stretch, units: converted.units, ...(stretch === 1 ? {} : { stretch }) };
+    const stored = storedLoadValue(marker.value, marker.units);
+    const stretch = pulled?.ref.id === marker.id ? pulled.stored / stored : 1;
+    return { ...marker, value: converted.value * stretch, units: converted.units, ...(stretch === 1 ? {} : { stretch }), ...(marker.id === openId && holdsTo !== undefined ? { holdsToStretch: holdsTo / stored } : {}) };
   });
 }
 

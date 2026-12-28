@@ -25,6 +25,8 @@ export function EntryBox({ entryRef, element, labels }: { entryRef: EntryRef; el
   const shownCase = useWorkspaceState(select.shownCase);
   const wantsCursor = useWorkspaceState((state) => state.drafts.cursor === "box");
   const pulled = useWorkspaceState((state) => (state.viewer.pulled?.ref.id === entryRef.id ? state.viewer.pulled : null));
+  const holdsTo = useWorkspaceState((state) => select.holdsToText(state));
+  const isPassed = useWorkspaceState((state) => select.liveAnswer(state)?.holdsTo?.isPassed === true);
   const place = useStore(labels, ({ box }) => box);
   const notice = useWorkspaceState(select.notice);
   const [typed, setTyped] = useState<number | undefined | null>(null);
@@ -90,6 +92,7 @@ export function EntryBox({ entryRef, element, labels }: { entryRef: EntryRef; el
         {load && LOAD_DEFINITIONS[load.type].controls.includes("direction") ? <DirectionSelect load={load} study={study} displayModel={displayModel} typed={false} onChange={(direction) => entries.setDirection(entryRef, direction)} /> : null}
         {inCase ? <span className="entry-box-meaning">{inCase}</span> : null}
         {meaning || missing ? <span className="entry-box-meaning">{meaning ?? numberTask(missing!)}</span> : null}
+        {holdsTo ? <span className="entry-box-limit" data-passed={isPassed || undefined}>{holdsTo}</span> : null}
       </div>
     </OpenEditsContext>
   );

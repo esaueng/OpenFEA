@@ -57,7 +57,7 @@ export function applyResultColorScale(uniforms: ResultSurfaceUniforms, scale: Re
   uniforms.resultMin.value = min;
   uniforms.resultInverseSpan.value = Number.isFinite(span) && span > 0 ? 1 / span : 0;
   uniforms.resultIsReciprocal.value = scale.type === "safety_factor" ? 1 : 0;
-  uniforms.resultMarksRange.value = scale.markOutOfRange ? 1 : 0;
+  uniforms.resultMarksRange.value = scale.markOutOfRange === "above" ? 2 : scale.markOutOfRange ? 1 : 0;
   (uniforms.resultLookup.value.image.data as Uint8Array).set(texels);
   uniforms.resultLookup.value.needsUpdate = true;
 }
@@ -130,7 +130,7 @@ float contourValue = resultIsReciprocal > 0.5 ? 1.0 / max(resultValue, 1e-6) : r
 float contourPosition = (contourValue - resultMin) * resultInverseSpan;
 diffuseColor.rgb = texture2D(resultLookup, vec2(clamp(contourPosition, 0.0, 1.0), 0.5)).rgb;
 if (resultMarksRange > 0.5) {
-  if (contourPosition < -${RESULT_RANGE_TOLERANCE.toFixed(6)}) diffuseColor.rgb = resultBelowColor;
+  if (resultMarksRange < 1.5 && contourPosition < -${RESULT_RANGE_TOLERANCE.toFixed(6)}) diffuseColor.rgb = resultBelowColor;
   if (contourPosition > 1.0 + ${RESULT_RANGE_TOLERANCE.toFixed(6)}) diffuseColor.rgb = resultAboveColor;
 }
 vec2 hatchInside = hatchedWithin - hatchDistance;
