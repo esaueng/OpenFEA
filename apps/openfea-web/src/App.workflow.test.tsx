@@ -1,16 +1,16 @@
 // @vitest-environment happy-dom
 import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { DisplayFace, SolveRecord, Study } from "@openfea/schema";
+import type { DisplayFace, Study } from "@openfea/schema";
 import { IDBFactory } from "fake-indexeddb";
 import "fake-indexeddb/auto";
 import { StrictMode } from "react";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { App } from "./App";
 import type { CadViewer } from "./components/CadViewer";
 import { loadLocalRunResults, saveLocalRunResults } from "./lib/localResultsStore";
 import { buildLocalProjectFile, type LocalResultBundle } from "./projectFile";
 import { defaultWorkspaceServices } from "./state/services";
-import { computedResults, fakeSolver, sampleProject, staticResults, withGeneratedMesh } from "./state/testSupport";
+import { computedResults, fakeSolver, meshCheckRecord, sampleProject, solvedStress, staticResults, withGeneratedMesh } from "./state/testSupport";
 
 // The first test also loads the whole workspace, which takes seconds on a busy machine.
 configure({ asyncUtilTimeout: 15_000 });
@@ -136,20 +136,6 @@ async function finishRun(maxStress = 3, results = staticResults) {
   await saveLocalRunResults(runId, results(runId, maxStress));
   await act(async () => { await solver.emit({ type: "complete", message: "Simulation complete.", elapsedMs: 900 }); });
   await waitFor(() => expect(openItem()).toBe("Results"));
-}
-
-/** Results of a solve that tells apart where the stress is, in MPa. */
-function solvedStress(runId: string, stresses: { corner?: number; rest: number }, meshTooCoarse = false): LocalResultBundle {
-  const bundle = computedResults(runId);
-  const peak = (stress: number) => ({ stress, safetyFactor: 276 / stress, pointMm: [0, 0, 0] as [number, number, number] });
-  const maxStress = Math.max(...Object.values(stresses));
-  const solveRecord: SolveRecord = {
-    version: 1,
-    mesh: { elementType: "Tet10", nodes: 2_000, elements: 900, totalDofs: 6_000, freeDofs: 5_900 },
-    equations: { residual: 1e-10, residualKind: "relative_residual", equilibriumError: 1e-10 },
-    stress: { elementPeak: maxStress, regions: { ...(stresses.corner ? { corner: { ...peak(stresses.corner), bandMm: 5, ...(meshTooCoarse ? { meshTooCoarse } : {}) } } : {}), rest: peak(stresses.rest) } }
-  };
-  return { ...bundle, summary: { ...bundle.summary, maxStress, safetyFactor: 276 / maxStress, solveRecord } as LocalResultBundle["summary"] };
 }
 
 async function solveSample() {
@@ -596,7 +582,7 @@ describe("running", () => {
     expect(main()).toEqual(["Run simulation"]);
     await startRun();
     await finishRun(3, (runId) => solvedStress(runId, { rest: 60 }));
-    expect(main()).toEqual(["Check with finer meshes"]);
+    expect(main()).toEqual(["Check"]);
     goTo("Mesh");
     fireEvent.change(screen.getByRole("textbox", { name: "Element size" }), { target: { value: "6" } });
     fireEvent.blur(screen.getByRole("textbox", { name: "Element size" }));
@@ -1047,19 +1033,21 @@ describe("the next step of the answer", () => {
   const coarsely = (runId: string) => solvedStress(runId, { corner: 180, rest: 60 }, true);
   const mainButton = () => document.querySelector<HTMLButtonElement>(".answer-actions .primary")!;
 
-  test("is one button: a finer mesh, solved again", async () => {
+  const failedCheck = async () => { throw new Error("The fine mesh has no volume."); };
+
+  test("is one button, that checks the answer with finer meshes", async () => {
+    defaultWorkspaceServices.runMeshConvergence = failedCheck;
     await openSample();
     await startRun();
     await finishRun(3, coarsely);
     expect(strip().getByRole("status").textContent).toMatch(/^Undecided\. Safety factor 4\.6 away from the sharp corner, asked 2\.$/);
-    expect(mainButton().textContent).toBe("Run with the fine mesh");
+    expect(mainButton().textContent).toBe("Check");
+    expect(mainButton().title).toBe("Check this answer");
     fireEvent.click(mainButton());
-    await waitFor(() => expect(solver.calls).toHaveLength(2));
-    expect(solver.calls[1]!.study.meshSettings.preset).toBe("fine");
-    await waitFor(() => expect(solver.isListening()).toBe(true));
-    await finishRun(3, coarsely);
-    // Results is open from the first run, so it does not tell that the second has ended.
-    await waitFor(() => expect(mainButton()?.textContent).toBe("Run with the ultra mesh"));
+    // One that fails ends it there, says why, and can be asked for again.
+    expect(await screen.findByText(/The fine mesh has no volume\./, { selector: ".workspace-notice *" })).toBeTruthy();
+    expect(solver.calls).toHaveLength(1);
+    expect(mainButton().textContent).toBe("Check");
     // Results that no longer belong to the study offer nothing but a new run.
     goTo("L1");
     fireEvent.change(screen.getByRole("textbox", { name: "Force" }), { target: { value: "2500" } });
@@ -1076,13 +1064,44 @@ describe("the next step of the answer", () => {
     await openSample();
     await startRun();
     await finishRun(3, (runId) => solvedStress(runId, { rest: 60 }));
-    fireEvent.click(strip().getByRole("button", { name: "Check with finer meshes" }));
+    fireEvent.click(strip().getByRole("button", { name: "Check" }));
     await waitFor(() => expect(checks).toHaveLength(1));
-    expect(strip().getByRole("status").textContent).toBe("Checking with finer meshes. Mesh 1 of 3: meshing.");
+    expect(strip().getByRole("status").textContent).toBe("Checking this answer. Step 1: comparing three meshes. Mesh 1 of 3: meshing.");
+    expect(strip().getByRole("button", { expanded: false }).textContent).toBe("Checking this answer, step 1, mesh 1 of 3");
     expect(isOutdated()).toBe(false);
     fireEvent.click(strip().getByRole("button", { name: "Stop" }));
     expect(checks[0]!.signal.aborted).toBe(true);
-    await waitFor(() => expect(strip().getByRole("button", { name: "Check with finer meshes" })).toBeTruthy());
+    await waitFor(() => expect(strip().getByRole("button", { name: "Check" })).toBeTruthy());
+  });
+
+  test("the check ends with the question about the corner, with the cursor in its reason", async () => {
+    defaultWorkspaceServices.runMeshConvergence = async (study, caseId, _probe, displayModel, { project }) =>
+      meshCheckRecord({ study: study as never, caseId, project: project!, displayModel: displayModel! }, [{ corner: 100, rest: 58 }, { corner: 140, rest: 60 }, { corner: 200, rest: 60 }]);
+    await openSample();
+    await startRun();
+    await finishRun(3, (runId) => solvedStress(runId, { corner: 140, rest: 60 }));
+    fireEvent.click(strip().getByRole("button", { name: "Check" }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Why does the stress there not matter?" })));
+    expect(strip().getByRole("status").textContent).toMatch(/^Undecided\./);
+    // Nothing is left to check, so the answer offers what is.
+    expect(strip().queryByRole("button", { name: "Check" })).toBeNull();
+  });
+
+  test("the open answer says why it can be trusted, and is never cut off by the settings", async () => {
+    await openSample();
+    await startRun();
+    await finishRun(3, (runId) => solvedStress(runId, { rest: 60 }));
+    const toggle = () => fireEvent.click(document.querySelector(".answer-toggle")!);
+    toggle();
+    const reasons = within(strip().getByRole("list", { name: "Can it be trusted?" })).getAllByRole("listitem");
+    expect(reasons.map(({ textContent }) => textContent)).toEqual(["Mesh checkNot compared", "Force balance errorless than 0.1%", "Stress against yield22%"]);
+    expect(within(reasons[2]!).getByRole("img", { name: "Pass" })).toBeTruthy();
+    fireEvent.click(strip().getByRole("button", { name: "All results" }));
+    expect([document.querySelector(".settings-card"), strip().queryByRole("list")].map(Boolean)).toEqual([true, false]);
+    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(400);
+    onTestFinished(() => void vi.restoreAllMocks());
+    toggle();
+    expect([document.querySelector(".settings-card"), strip().queryByRole("list")].map(Boolean)).toEqual([false, true]);
   });
 
   test("an open point is accepted with a reason, which counts until it is taken back", async () => {

@@ -21,7 +21,7 @@ import { updateSolverSettingsInStudy, type SolverSettingsPatch } from "./solverS
 import { stepRegistryOf } from "./stepRegistry";
 import { addStudyToDocument, deleteStudyFromDocument, deriveStudyForType, duplicateOfStudy, newStudy, newStudyId, renameStudyInDocument, studyNameError, uniqueStudyName, withBoundariesOf } from "./studyCommands";
 import { patchedStudy, type StudyEdit } from "./studyEdit";
-import { isSolverRunning, patchSlice, studyOf, withMessage, withNews, type WorkspaceState } from "./workspaceState";
+import { isSolving, patchSlice, studyOf, withMessage, withNews, type WorkspaceState } from "./workspaceState";
 
 export type DocumentActions = ReturnType<typeof createDocumentActions>;
 
@@ -331,7 +331,7 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
   /** What is typed is the latest change, so it is stored first and undo takes it back. */
   function stepHistory(direction: "undo" | "redo"): void {
     const state = store.getState();
-    if (isSolverRunning(state) || state.mesh.convergence) return;
+    if (isSolving(state)) return;
     edits.storeUsable();
     store.update((current) => {
       if (!current.document[direction].length) return current;

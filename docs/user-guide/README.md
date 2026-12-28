@@ -559,7 +559,8 @@ exception to the limits: the solver does not take it, and the mesh needs another
 
 **Mesh check** says whether the result still depends on the mesh. For static stress
 of a material that does not yield it solves one load case on the coarse, medium and
-fine presets: press **Check with finer meshes** there or under **Mesh**. The
+fine presets: press **Check with finer meshes** there or under **Mesh**.
+[Check this answer](#check-this-answer) does it for every load case. The
 table has what each mesh found, and what changes from mesh to mesh.
 
 A part with a sharp inside corner or an edge of a held face gets a chart of the
@@ -682,7 +683,7 @@ The strip answers the goal, over all load cases:
 | Answer | Means |
 | - | - |
 | **Yes** | Every goal is met, the forces balance, the equations are solved, finer meshes agree, and no place is open |
-| **Probably** | Every goal is met on this mesh and nothing speaks against it, but one thing is not shown yet. The strip names it and offers it, for example **Check with finer meshes** or **Run with the fine mesh**, or a load that is in no load case and was not solved |
+| **Probably** | Every goal is met on this mesh and nothing speaks against it, but one thing is not shown yet. The strip names it and offers it: [**Check this answer**](#check-this-answer) where finer meshes can show it, or a load that is in no load case and was not solved |
 | **No** | A goal is missed. The strip names the value and the load case |
 | **Undecided** | The run cannot tell: one place has no settled stress, the mesh is too coarse, the forces do not balance, the value is too close to the goal, or an earlier version saved the result |
 
@@ -933,6 +934,37 @@ report and export names the basis.
 - A part whose bodies have different materials or print settings stays on yield.
   The result then names the body with the lowest factor, which need not be the
   one with the highest stress.
+
+### Check this answer
+
+**Check** beside the answer, or **Check this answer** in the search, solves what
+the answer still needs, one after the other:
+
+1. The study itself, if it has not run or its results are outdated.
+2. In a static stress study, each load case on the coarse, medium and fine
+   presets: the [mesh check](#mesh).
+3. The study on a finer mesh, while the last two meshes do not agree. It ends at
+   the ultra preset, or after making a typed element size smaller twice.
+
+The strip shows which step it is on, and **Stop** ends it. Nothing can be undone
+and no other run started until then.
+
+The study stays on the mesh the check ends with; undo goes back to the one
+before. If a finer mesh cannot be solved, or you stop there, the mesh and the
+answer from before are kept. A change of the study during the check ends it.
+
+The check never accepts an open place. If one is left, it ends with the question
+why the stress there does not matter, and only your reason closes it. It ends
+with **Undecided** or **Probably** too where the finest mesh still changes the
+result.
+
+Open the answer to see why it can be trusted: whether the meshes agree, how well
+the forces balance, how much of yield the stress reaches, and how many other
+points are left to look at. The results list all of them.
+
+In the other analyses the check solves on one other mesh and compares the two
+runs. A large part or many load cases take that many solves more; **Stop** keeps
+what is done.
 
 ### Runs
 

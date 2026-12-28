@@ -177,7 +177,7 @@ Dependency notes:
 | 034 Decision: export archive | DEFERRED (option B stands) | Selected-state export remains the scope. |
 | 036 Product Roadmap, 2026-Q4 revision | ORDERING SUPERSEDED by 037 (2026-12-22) | R0 done (0.10 closed 2026-11-13: `packages/viewer` deleted after parity tests in `solverSurfaceRenderParity.test.ts`); R1.2 (#225), R1.3 (#203), R1.4 (#228) and R1.5 (#229) (development-grade), R2.1 (#198), R2.2 (#227) and R3.1 (#196) done; R3.4 (safety-factor basis) done (#223); R5.1 partial (#197, Chromium only). Two unscheduled solve-ladder findings recorded in the plan. Decisions D1–D5 accepted 2026-10-21. Landed with 037: R4.1 convection, R4.2 buckling, R4.3 thermal stress, R6.1 frequency response, R6.2 contact that opens. Open and still specified there: R1.6–R1.8. |
 | 037 Professional analysis in the browser | IN PROGRESS (2026-12-22) | Kernel, nonlinear statics, buckling, frequency response, thermal stress, outline workspace, project library, run history, section contours and typed units landed. Next: bearing loads (D1), automatic refinement (B3), assumptions list (B4), multigrid (A10). |
-| 038 Live workbench with a pull arrow | IN PROGRESS (2026-12-27) | Accepted with all five recommendations. Increments 1, 2, 3 and 8 are on `main`; 4 (layout) is built. |
+| 038 Live workbench with a pull arrow | IN PROGRESS (2026-12-27) | Accepted with all five recommendations. Increments 1, 2, 3, 4 and 8 are on `main`; 5 (check this answer) is built. |
 
 Run 2 was non-interactive: plans 006–010 are the top findings by leverage (impact ÷ effort, confidence-weighted), selected by default per the advisor skill's non-interactive rule rather than by maintainer choice. Re-cut as desired.
 

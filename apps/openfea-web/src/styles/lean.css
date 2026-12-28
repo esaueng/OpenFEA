@@ -464,6 +464,47 @@
   text-align: right;
 }
 
+.answer-trust {
+  margin: var(--sp-2) 0 0;
+  padding: var(--sp-2) 0 0;
+  border-top: var(--border-thin);
+  list-style: none;
+}
+
+.answer-trust > li {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: 2px 0;
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.answer-trust svg {
+  flex: none;
+  color: var(--color-warning);
+}
+
+.answer-trust [data-status="pass"] svg {
+  color: var(--color-success);
+}
+
+.answer-trust [data-status="info"] svg {
+  color: var(--color-text-muted);
+}
+
+.answer-trust [data-status="concern"] svg {
+  color: var(--color-error);
+}
+
+/* The word of the answer has the color of its sign, these do not. */
+.answer-card[data-sign] .answer-trust strong {
+  margin-left: auto;
+  color: var(--color-text);
+  font-weight: var(--fw-medium);
+}
+
 .answer-links {
   display: flex;
   flex-wrap: wrap;

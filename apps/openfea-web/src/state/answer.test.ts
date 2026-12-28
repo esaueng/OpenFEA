@@ -886,3 +886,39 @@ describe("the distance from which the stress is judged", () => {
     expect(down(values, [], from({ corner: 8 }, study))).toMatchObject({ kind: "undecided", sentence: "The material yields before this load, so the part moves more than calculated." });
   });
 });
+
+describe("what a check with finer meshes solves", () => {
+  test("is named also while the answer asks for something else first", () => {
+    const held = down({ stress: { corner: 180, rest: 60 } });
+    expect(actions(held)).toEqual(["use_part_with_fillets", "accept", "check_finer_meshes", "report"]);
+    expect(held.meshSteps).toEqual([{ id: "check_finer_meshes", caseId: "down" }]);
+    // The corner hides that the rest still rises.
+    const rising = down({ stress: { corner: 180, rest: 60 } }, [check("down", [[100, 140, 180], [50, 56, 60]], ["corner", "rest"])]);
+    expect(actions(rising)).toEqual(["use_part_with_fillets", "accept", "report"]);
+    expect(rising.meshSteps).toEqual([{ id: "use_finer_mesh", beyondCheck: true }]);
+  });
+
+  test("has the comparisons of all load cases first, and one finer mesh for all of them", () => {
+    const result = resultOf(variant("down", { stress: { rest: 60 } }), variant("side", { stress: { rest: 40 } }));
+    const answer = ask({ result, project: projectWith([check("down", [[50, 56, 60]], ["rest"])]) });
+    expect(answer.meshSteps).toEqual([{ id: "check_finer_meshes", caseId: "side" }, { id: "use_finer_mesh", beyondCheck: true }]);
+  });
+
+  test("is nothing once the meshes agree, only a comparison for a shortfall, and absent where a figure means nothing", () => {
+    expect(down({ stress: { rest: 60 } }, [check("down", [SETTLED], ["rest"])]).meshSteps).toBeUndefined();
+    expect(down({ stress: { rest: 200 } })).toMatchObject({ kind: "no", meshSteps: [{ id: "check_finer_meshes", caseId: "down" }] });
+    expect(down({ stress: { rest: 60 }, record: { equations: { residual: 1, residualKind: "relative_residual", equilibriumError: 1 } } })).toMatchObject({ kind: "undecided", next: [{ id: "go_to" }] });
+    expect(down({ stress: { rest: 60 }, record: { equations: { residual: 1, residualKind: "relative_residual", equilibriumError: 1 } } }).meshSteps).toBeUndefined();
+  });
+});
+
+describe("how far the stress is from yield", () => {
+  test("is one of the checks, away from the places that have no settled stress", () => {
+    expect(down({ stress: { corner: 300, rest: 60 } }).yields).toEqual({ id: "yield", label: "Stress against yield", value: "22%", status: "pass", detail: "Away from sharp corners and held edges the highest stress is 60 MPa, and the material yields at 276 MPa." });
+    expect(down({ stress: { rest: 300 } }).yields).toMatchObject({ value: "109%", status: "check", detail: "The material yields before this load, so the part moves more than calculated." });
+  });
+
+  test("is left out where the run does not say", () => {
+    expect(down({ stress: { rest: 60 }, record: null }).yields).toBeUndefined();
+  });
+});

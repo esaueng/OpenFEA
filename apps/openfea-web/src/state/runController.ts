@@ -73,7 +73,7 @@ export function createRunController(runtime: WorkspaceRuntime, services: RunServ
     const { project, displayModel } = state.document;
     const study = studyOf(state);
     if (!project || !displayModel || !study) return;
-    if (!select.canRun(state)) return say(runtime, whyNotReady(state));
+    if (!select.canSolve(state)) return say(runtime, whyNotReady(state));
     // Solver eligibility reads the display dimensions, which the viewer
     // measures after its first frame.
     if (!displayModel.dimensions) {

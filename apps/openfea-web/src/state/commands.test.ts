@@ -35,6 +35,20 @@ describe("the command list", () => {
     expect(command("undo")).toMatchObject({ label: "Undo: Remove load", unavailable: undefined });
   });
 
+  test("offers the check of the answer where it can do something, and its stop meanwhile", async () => {
+    const { commands, command, workspace, store, study } = await opened();
+    expect(commands()[1]!.id).toBe("check-answer");
+    // It starts with the run.
+    expect(command("check-answer").unavailable).toBeUndefined();
+    store.update((state) => ({ ...state, check: { studyId: study().id, number: 1, step: { id: "solve" } } }));
+    expect(command("check-answer")).toBeUndefined();
+    expect([command("run").unavailable, command("stop-check").unavailable]).toEqual(["Another calculation is running", undefined]);
+    command("stop-check").run();
+    expect(store.getState().check).toBeNull();
+    workspace.entries.remove({ kind: "load", id: study().loads[0]!.id });
+    expect(command("check-answer").unavailable).toMatch(/^Still to do: .*load/i);
+  });
+
   test("a word people know from their work leads to the section it belongs to", async () => {
     const { commands } = await opened();
     for (const [word, id] of [["bolt", "loads"], ["convergence", "mesh"], ["yield", "material"], ["yield", "run"], ["damping", "run"], ["clamp", "supports"], ["density", "material"]]) {

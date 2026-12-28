@@ -22,6 +22,7 @@ import { DEFAULT_SECTION_PLANE, type FaceCardPlace, type PayloadObjectSelection,
 import { activeStudy, EMPTY_DOCUMENT, studyById, type DocumentState } from "./projectDocument";
 import type { OpenPointId } from "./answer";
 import type { AnswerRule } from "./answerRule";
+import type { CheckStep } from "./checkSteps";
 import type { ComparisonState } from "./comparison";
 import { entryOf, kindOfType, quantityAtArrow, STEP_OF, type EntryRef, type EntryType } from "./entryCommands";
 import { goalOf } from "./goals";
@@ -160,6 +161,14 @@ export interface RunState {
   stoppedStudyId: string | null;
 }
 
+/** The check of an answer that is going on, and which of its solves. */
+export interface CheckState {
+  studyId: string;
+  /** From 1 on. How many there will be is not known. */
+  number: number;
+  step: CheckStep;
+}
+
 /** The answer that follows a load while it changes. It is not of a run, so nothing of it is stored. */
 export interface LiveState {
   isSolving: boolean;
@@ -287,6 +296,7 @@ export interface WorkspaceState {
   /** Rises when the copies that a run leaves are written, for what reads them. */
   copiesWritten: number;
   mesh: MeshState;
+  check: CheckState | null;
   live: LiveState;
   setup: SetupState;
   exports: ExportState;
@@ -364,6 +374,7 @@ export function initialWorkspaceState(seed: WorkspaceSeed = {}): WorkspaceState 
     run: slice(IDLE_RUN, seed.run),
     answerRule: slice({ judge: null, failed: false }, seed.answerRule),
     mesh: slice(IDLE_MESH, seed.mesh),
+    check: null,
     live: slice(NO_LIVE, seed.live),
     setup: slice({ isChecking: false, findings: null, known: [] }, seed.setup),
     exports: slice({
@@ -433,6 +444,11 @@ export function isSolverRunning(state: WorkspaceState): boolean {
   return state.run.active !== null;
 }
 
+/** Whether a run, a mesh check or a check of the answer is going on, between its solves too. Nothing is undone meanwhile. */
+export function isSolving({ run, mesh, check }: WorkspaceState): boolean {
+  return run.active !== null || mesh.convergence !== null || check !== null;
+}
+
 /** Everything that must hold between slices, whichever slice changed. */
 export function settleWorkspace(previous: WorkspaceState, next: WorkspaceState): WorkspaceState {
   let state = next;
@@ -469,7 +485,7 @@ export function settleWorkspace(previous: WorkspaceState, next: WorkspaceState):
 function settleComparison(previous: WorkspaceState, state: WorkspaceState): WorkspaceState {
   const { left, right } = state.comparison!;
   const isThere = ({ studyId, runId }: typeof left) => Boolean(studyById(state.document.project, studyId)) && (state.results[studyId]?.runId === runId || state.document.project?.runHistory?.some((record) => record.runId === runId));
-  const isBusy = ({ run, mesh }: WorkspaceState) => Boolean(run.active || mesh.active || mesh.convergence);
+  const isBusy = (at: WorkspaceState) => isSolving(at) || at.mesh.active !== null;
   const [study, before] = [studyOf(state), studyOf(previous)];
   const note = !isThere(left) || !isThere(right)
     ? "The comparison is closed: one of its runs is no longer in the project."

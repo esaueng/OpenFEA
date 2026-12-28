@@ -10,8 +10,8 @@ the recommendation for each of the five decisions.
 | 1 Pull the arrow | Done with this plan |
 | 2 Live answer | Done, #269; measured in `docs/validation/live-answer.md` |
 | 3 New look | Done, #267 |
-| 4 Layout | Built, leaner than first drawn: see [Increment 4 as built](#increment-4-as-built) |
-| 5 Check this answer | After 4 |
+| 4 Layout | Done, #270, leaner than first drawn: see [Increment 4 as built](#increment-4-as-built) |
+| 5 Check this answer | Built: see [Increment 5 as built](#increment-5-as-built) |
 | 6, 7 | Open |
 | 8 Start screen and report | Done, #268; the maintainer still checks a PDF |
 
@@ -177,6 +177,21 @@ Up to 980 px the frame of a phone stays as it was; increment 7 looks at it.
   that question and asks for a reason, as today.
 - The result shows why it can be trusted: mesh, balance, yield, and what is left
   to look at.
+
+#### Increment 5 as built
+
+- The check takes the steps the answer itself asks for: a run if there is none,
+  the comparison of three meshes for every load case, then a finer mesh. It stops
+  once the answer has no such step left, at the ultra preset, or after making a
+  typed element size smaller twice. "No longer changes" keeps the limits of the
+  mesh check: 2% of movement and 5% of stress.
+- The study keeps the finer mesh it ends on, as one undo step for each. One that
+  was stopped or could not be solved is taken back, so the answer before it stays.
+- On the bracket sample in Chrome, four cores and software WebGL: 9.7 s for the
+  comparison and 9 s for the ultra mesh, after the first run. Then it asks about
+  the sharp corner.
+- Other analyses have no comparison of meshes. Their check solves once on another
+  mesh and puts the two runs side by side.
 
 ### 6 — Several loads
 

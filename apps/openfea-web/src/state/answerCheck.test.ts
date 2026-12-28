@@ -1,0 +1,274 @@
+import type { DisplayModel, Project, SolveRecord, Study } from "@openfea/schema";
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import type { LocalResultBundle } from "../projectFile";
+import { activeStudyOf, fakeSolver, meshCheckRecord, sampleWorkspace, sessionFor, settled, solvedStress, type RegionStresses } from "./testSupport";
+import { createWorkspace, type Workspace } from "./workspace";
+import { patchSlice } from "./workspaceState";
+
+type StaticStudy = Extract<Study, { type: "static_stress" }>;
+const CASE = "case-default";
+
+/** What each run gives, in this order; the last one stays. */
+let runs: RegionStresses[];
+/** What the coarse, the medium and the fine mesh give. */
+let ladder: [RegionStresses, RegionStresses, RegionStresses];
+let withVariants: (bundle: LocalResultBundle) => LocalResultBundle;
+let solver: ReturnType<typeof fakeSolver>;
+let workspace: Workspace;
+const runMeshConvergence = vi.fn();
+const reasonField = { focus: vi.fn() };
+
+const state = () => workspace.store.getState();
+const said = () => workspace.select.answer(state())!;
+const strip = () => workspace.select.strip(state())!;
+const lastRun = async () => {
+  await solver.emit({ type: "complete" });
+  await settled();
+};
+
+beforeEach(async () => {
+  runs = [{ rest: 60 }];
+  withVariants = (bundle) => bundle;
+  ladder = [{ rest: 57 }, { rest: 60 }, { rest: 60 }];
+  solver = fakeSolver((runId, call) => {
+    const bundle = withVariants(solvedStress(runId, runs[Math.min(call, runs.length) - 1]!));
+    // The ultra mesh is one more of the check only where its elements are smaller.
+    const isUltra = solver.calls.at(-1)!.study.meshSettings.preset === "ultra";
+    const { solveRecord } = bundle.summary as { solveRecord: SolveRecord };
+    return isUltra ? { ...bundle, summary: { ...bundle.summary, solveRecord: { ...solveRecord, mesh: { ...solveRecord.mesh, nodes: 18_000, elements: 8_100, totalDofs: 54_000, freeDofs: 53_000 } } } as LocalResultBundle["summary"] } : bundle;
+  });
+  runMeshConvergence.mockReset().mockImplementation(async (study: StaticStudy, caseId: string, _probe: unknown, displayModel: DisplayModel, { project }: { project: Project }) => meshCheckRecord({ study, caseId, project, displayModel }, ladder));
+  reasonField.focus.mockReset();
+  vi.stubGlobal("requestAnimationFrame", (callback: () => void) => { callback(); return 0; });
+  vi.stubGlobal("HTMLDetailsElement", class {});
+  vi.stubGlobal("document", { activeElement: null, querySelector: () => null, getElementById: (id: string) => (id === "accept-point" ? Object.assign(new HTMLDetailsElement(), { querySelector: () => reasonField }) : null) });
+  workspace = createWorkspace({ services: { ...solver.services, runMeshConvergence } });
+  const ready = await sampleWorkspace();
+  workspace.store.update(() => ready);
+  return () => vi.unstubAllGlobals();
+});
+
+describe("a check of the answer", () => {
+  test("solves, compares three meshes, and ends where they agree", async () => {
+    void workspace.answerCheck.start();
+    await settled();
+    expect(state().check).toMatchObject({ number: 1, step: { id: "solve" } });
+    await solver.emit({ type: "progress", progress: 45, message: "Factoring the matrix." });
+    expect(strip()).toMatchObject({ word: "Checking this answer", sentence: "Step 1: solving. Factoring the matrix.", brief: "step 1, 45%", progress: { share: 0.45 }, actions: [{ id: "stop" }] });
+    await lastRun();
+    expect(runMeshConvergence).toHaveBeenCalledTimes(1);
+    expect(said()).toMatchObject({ kind: "yes", meshes: { status: "pass" }, yields: { status: "pass", value: "22%" } });
+    expect(state().check).toBeNull();
+    // It stays on its mesh, and there is nothing to undo.
+    expect(solver.calls).toHaveLength(1);
+    expect(state().document.undo).toHaveLength(0);
+    expect(reasonField.focus).not.toHaveBeenCalled();
+    expect(state().messages.status).toBe("The check is done after 2 steps.");
+  });
+
+  test("goes past the finest mesh of the comparison where that still changes, as one step to undo", async () => {
+    ladder = [{ rest: 50 }, { rest: 60 }, { rest: 70 }];
+    runs = [{ rest: 60 }, { rest: 71 }];
+    void workspace.answerCheck.start();
+    await settled();
+    await lastRun();
+    expect(strip()).toMatchObject({ sentence: "Step 3: solving with the ultra mesh. The run is starting.", brief: expect.stringMatching(/^step 3/) });
+    await lastRun();
+    expect(solver.calls.map(({ study }) => study.meshSettings.preset)).toEqual(["medium", "ultra"]);
+    expect(said().kind).toBe("yes");
+    expect(state().document.undo.map(({ label }) => label)).toEqual(["Edit mesh size"]);
+  });
+
+  test("ends at the finest mesh where the answer never settles", async () => {
+    ladder = [{ rest: 50 }, { rest: 60 }, { rest: 70 }];
+    runs = [{ rest: 60 }, { rest: 95 }];
+    void workspace.answerCheck.start();
+    await settled();
+    await lastRun();
+    await lastRun();
+    expect(solver.calls).toHaveLength(2);
+    expect(state().check).toBeNull();
+    expect(said()).toMatchObject({ kind: "probably", meshes: { value: "Still open" } });
+  });
+
+  test("makes a typed element size smaller twice at most", async () => {
+    ladder = [{ rest: 50 }, { rest: 60 }, { rest: 70 }];
+    runs = [{ rest: 60 }, { rest: 80 }, { rest: 95 }];
+    workspace.documents.setMeshSizing({ preset: "medium", targetSizeMm: 10 });
+    void workspace.answerCheck.start();
+    await settled();
+    for (let run = 0; run < 5; run += 1) await lastRun();
+    expect(solver.calls.map(({ study }) => study.meshSettings.targetSizeMm)).toEqual([10, 7, 4.9]);
+    expect(state().check).toBeNull();
+  });
+
+  test("never accepts a sharp corner: it asks for the reason once the meshes are done", async () => {
+    ladder = [{ corner: 100, rest: 58 }, { corner: 140, rest: 60 }, { corner: 200, rest: 60 }];
+    runs = [{ corner: 140, rest: 60 }];
+    void workspace.answerCheck.start();
+    await settled();
+    expect(reasonField.focus).not.toHaveBeenCalled();
+    await lastRun();
+    expect(runMeshConvergence).toHaveBeenCalledTimes(1);
+    expect(said()).toMatchObject({ kind: "undecided", openPoints: [{ id: "corner", blocks: true }] });
+    expect((activeStudyOf(workspace) as StaticStudy).acceptedPoint).toBeUndefined();
+    expect(reasonField.focus).toHaveBeenCalledTimes(1);
+    // With the reason the word changes at once, without another solve.
+    workspace.documents.acceptPoint("corner", "The casting has a fillet there");
+    expect(said().kind).toBe("yes");
+  });
+
+  test("leaves that question to the answer while somebody types elsewhere", async () => {
+    ladder = [{ corner: 100, rest: 58 }, { corner: 140, rest: 60 }, { corner: 200, rest: 60 }];
+    runs = [{ corner: 140, rest: 60 }];
+    void workspace.answerCheck.start();
+    await settled();
+    workspace.edits.register({});
+    await lastRun();
+    expect(state().check).toBeNull();
+    expect(strip().actions.map(({ id }) => id)).toContain("accept");
+    expect(reasonField.focus).not.toHaveBeenCalled();
+  });
+
+  test("compares every load case before it solves on a finer mesh", async () => {
+    const cases = [{ id: "one", name: "One" }, { id: "two", name: "Two" }];
+    workspace.store.update((current) => {
+      const project = current.document.project!;
+      // A load belongs to one case.
+      const studies = project.studies.map((study) => ({
+        ...study,
+        loads: cases.map(({ id }) => ({ ...study.loads[0]!, id })),
+        loadCases: cases.map((each) => ({ ...each, enabled: true, loadIds: [each.id] }))
+      }) as Study);
+      return patchSlice(current, "document", { project: { ...project, studies } });
+    });
+    ladder = [{ rest: 50 }, { rest: 60 }, { rest: 70 }];
+    withVariants = (bundle) => {
+      const variantRefs = cases.map(({ id, name }) => ({ id: `case:${id}`, name, kind: "case" as const, caseId: id }));
+      return { ...bundle, variantRefs, variants: variantRefs.map((ref) => ({ ...ref, summary: bundle.summary, fields: bundle.fields })), activeVariantId: "case:one" } as LocalResultBundle;
+    };
+    void workspace.answerCheck.start();
+    await settled();
+    await lastRun();
+    expect(runMeshConvergence.mock.calls.map(([, caseId]) => caseId)).toEqual(["one", "two"]);
+    expect(state().check).toMatchObject({ number: 4, step: { id: "refine", sizing: { preset: "ultra" } } });
+  });
+});
+
+describe("a check that does not come to its end", () => {
+  const unsettled = async () => {
+    ladder = [{ rest: 50 }, { rest: 60 }, { rest: 70 }];
+    void workspace.answerCheck.start();
+    await settled();
+    await lastRun();
+    expect(state().check?.step.id).toBe("refine");
+  };
+
+  test("stops with its run, and leaves what was there", async () => {
+    void workspace.answerCheck.start();
+    await settled();
+    workspace.answerCheck.stop();
+    await settled();
+    expect(solver.cancelled).toEqual(["run-local-1"]);
+    expect(state().check).toBeNull();
+    expect(strip()).toMatchObject({ word: "Stopped" });
+    expect(runMeshConvergence).not.toHaveBeenCalled();
+  });
+
+  test("stops while it compares meshes, and keeps the run before", async () => {
+    runMeshConvergence.mockImplementation((...[, , , , { signal }]: [unknown, unknown, unknown, unknown, { signal: AbortSignal }]) => new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(new Error("aborted")))));
+    void workspace.answerCheck.start();
+    await settled();
+    await lastRun();
+    expect(strip()).toMatchObject({ word: "Checking this answer", sentence: "Step 2: comparing three meshes. Mesh 1 of 3: meshing.", brief: "step 2, mesh 1 of 3" });
+    workspace.answerCheck.stop();
+    await settled();
+    expect(state().check).toBeNull();
+    expect(said().kind).toBe("probably");
+  });
+
+  test("takes a finer mesh back that it did not solve, by Stop or by a failure", async () => {
+    await unsettled();
+    const first = sessionFor(workspace)!.runId;
+    expect(sessionFor(workspace)!.outdatedBy).not.toBeNull();
+    workspace.answerCheck.stop();
+    await settled();
+    expect(activeStudyOf(workspace).meshSettings.preset).toBe("medium");
+    expect(sessionFor(workspace)).toMatchObject({ runId: first, outdatedBy: null });
+    expect(state().messages.status).toContain("The answer is the one before the finer mesh.");
+    expect(state().document.undo).toHaveLength(0);
+
+    void workspace.answerCheck.start();
+    await settled();
+    expect(state().check).toMatchObject({ number: 1, step: { id: "refine" } });
+    await solver.emit({ type: "error", message: "There is not enough memory." });
+    await settled();
+    expect(activeStudyOf(workspace).meshSettings.preset).toBe("medium");
+    expect(sessionFor(workspace)).toMatchObject({ runId: first, outdatedBy: null });
+    expect(workspace.select.notice(state())).toMatchObject({ tone: "error", title: "The finer mesh could not be solved", message: expect.stringContaining("There is not enough memory.") });
+    expect(said().kind).toBe("probably");
+  });
+
+  test("ends where the study is edited meanwhile, and keeps the edit", async () => {
+    await unsettled();
+    const [load] = activeStudyOf(workspace).loads;
+    workspace.entries.remove({ kind: "load", id: load!.id });
+    await lastRun();
+    expect(state().check).toBeNull();
+    expect(activeStudyOf(workspace)).toMatchObject({ loads: [], meshSettings: { preset: "ultra" } });
+    expect(solver.calls).toHaveLength(2);
+  });
+
+  test("keeps the edit too where its run then fails", async () => {
+    await unsettled();
+    workspace.documents.setGoal({ safetyFactor: 3 });
+    await solver.emit({ type: "error", message: "There is not enough memory." });
+    await settled();
+    expect(activeStudyOf(workspace)).toMatchObject({ goal: { safetyFactor: 3 }, meshSettings: { preset: "ultra" } });
+    expect(state().check).toBeNull();
+  });
+
+  test("does nothing in the background for a study that was left", async () => {
+    void workspace.answerCheck.start();
+    await settled();
+    const { id } = activeStudyOf(workspace);
+    workspace.documents.duplicateStudy(id);
+    expect(activeStudyOf(workspace).id).not.toBe(id);
+    expect(strip().sentence).toMatch(/^Static stress: Step 1: solving\./);
+    await lastRun();
+    expect(state().check).toBeNull();
+    expect(runMeshConvergence).not.toHaveBeenCalled();
+    expect(activeStudyOf(workspace).id).not.toBe(id);
+  });
+
+  test("is forgotten with its project, whose study it leaves alone", async () => {
+    await unsettled();
+    const { undo } = state().document;
+    workspace.answerCheck.abandon();
+    workspace.runs.abandon();
+    await settled();
+    expect(state().check).toBeNull();
+    expect(state().document.undo).toBe(undo);
+  });
+
+  test("does not start over text that cannot be used, or while something is missing", async () => {
+    const close = workspace.edits.register({ commit: vi.fn(), problem: "The force is not a number." });
+    await workspace.answerCheck.start();
+    expect(solver.calls).toHaveLength(0);
+    close();
+    workspace.entries.remove({ kind: "load", id: activeStudyOf(workspace).loads[0]!.id });
+    await workspace.answerCheck.start();
+    expect(state().messages.status).toMatch(/^Missing before it can run:/);
+    expect(state().check).toBeNull();
+    expect(solver.calls).toHaveLength(0);
+  });
+});
+
+test("nothing is undone, and no other run starts, while a check goes on", async () => {
+  workspace.documents.setGoal({ safetyFactor: 3 });
+  expect(workspace.select.canUndo(state())).toBe(true);
+  workspace.store.update((current) => ({ ...current, check: { studyId: activeStudyOf(workspace).id, number: 1, step: { id: "compare", caseId: CASE } } }));
+  expect([workspace.select.canUndo(state()), workspace.select.canRun(state())]).toEqual([false, false]);
+  workspace.documents.undo();
+  expect(activeStudyOf(workspace)).toMatchObject({ goal: { safetyFactor: 3 } });
+});
