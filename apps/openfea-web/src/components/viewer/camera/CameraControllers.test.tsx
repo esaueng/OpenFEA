@@ -1,7 +1,7 @@
 import { Bounds } from "@react-three/drei";
-import { useRef } from "react";
+import { act, useRef } from "react";
 import * as THREE from "three";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { mountScene, type TestScene } from "../sceneTestHarness";
 import { BoundsCameraReset } from "./CameraControllers";
 import type { ViewerOrbitControls } from "./cameraPoses";
@@ -51,6 +51,47 @@ describe("camera framing", () => {
     await scene.render(<Viewport contentFitKey="part-a, measured" />);
     await scene.frame();
     expect(cameraPosition()).toEqual(chosen);
+  });
+
+  test("fits a new part to the size that the view comes to rest at, and leaves it alone after that", async () => {
+    const waiting = new Map<number, () => void>();
+    let last = 0;
+    const wait = (work: () => void) => { waiting.set(++last, work); return last; };
+    const cancel = (id: number) => void waiting.delete(id);
+    const next = () => act(async () => {
+      const [id, work] = [...waiting][0]!;
+      waiting.delete(id);
+      work();
+    });
+    const resize = (width: number, height: number) => act(async () => scene!.state.setSize(width, height));
+    const spies = [
+      vi.spyOn(window, "setTimeout").mockImplementation(wait as typeof window.setTimeout),
+      vi.spyOn(window, "requestAnimationFrame").mockImplementation(wait as typeof window.requestAnimationFrame),
+      vi.spyOn(window, "clearTimeout").mockImplementation(cancel as typeof window.clearTimeout),
+      vi.spyOn(window, "cancelAnimationFrame").mockImplementation(cancel)
+    ];
+    try {
+      scene = await mountScene(<Viewport />, { width: 390, height: 344 });
+      while (waiting.size) await next();
+      const settled = cameraPosition();
+      await scene.unmount();
+
+      scene = await mountScene(<Viewport />, { width: 1440, height: 900 });
+      // The second fit is one frame away as the window becomes a phone's, first with the height of the whole window.
+      await next();
+      await next();
+      await resize(390, 844);
+      await next();
+      await resize(390, 344);
+      while (waiting.size) await next();
+      expect(cameraPosition().distanceTo(settled)).toBeLessThan(1e-6);
+
+      await resize(1440, 900);
+      expect(waiting.size).toBe(0);
+      expect(cameraPosition().distanceTo(settled)).toBeLessThan(1e-6);
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
   });
 
   test("frames a new part", async () => {

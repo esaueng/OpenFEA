@@ -141,6 +141,8 @@ export function ShiftPanControls({ controlsRef, onInteractionChange, pane }: { c
  * at no other time. Everything else the fit reads is taken when it runs: a new camera from
  * the projection toggle, a resized window or a step change must leave the view alone. So must
  * the pictures of a report, for which an opened project may load its part for the first time.
+ * Only a size that changes before the second fit counts: that fit then waits for the last one,
+ * as a window that changes its layout has a size for one frame that no one sees.
  */
 export function BoundsCameraReset({ contentFitKey, signal, viewAxis, viewAxisSignal, controlsRef, isCapturing = false, homeMargin = DEFAULT_HOME_FIT_MARGIN, coveredTop = 0 }: { contentFitKey: string; signal: number; viewAxis: RotationAxis | null; viewAxisSignal: number; controlsRef: MutableRefObject<ViewerOrbitControls | null>; isCapturing?: boolean; homeMargin?: number; /** Pixels at the top of the view that something lies over. */ coveredTop?: number }) {
   const bounds = useBounds();
@@ -149,27 +151,38 @@ export function BoundsCameraReset({ contentFitKey, signal, viewAxis, viewAxisSig
   useLayoutEffect(() => {
     latest.current = { bounds, camera, invalidate, size, viewAxis, isCapturing, homeMargin, coveredTop };
   });
+  const fitAgain = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => fitAgain.current?.(), [size.height, size.width]);
   useEffect(() => {
     if (latest.current.isCapturing) return;
-    let cancelled = false;
+    let timerId = 0;
     let frameId = 0;
     let retryFrameId = 0;
     const fit = () => {
-      if (cancelled) return;
       const { viewAxis: axis } = latest.current;
       fitCameraToBounds({ ...latest.current, controls: controlsRef.current, viewAxis: axis, margin: axis ? VIEWER_FIT_MARGIN : latest.current.homeMargin });
     };
-    const retryTimerId = window.setTimeout(() => {
-      frameId = window.requestAnimationFrame(() => {
-        retryFrameId = window.requestAnimationFrame(fit);
-      });
-    }, VIEWER_FIT_RETRY_DELAY_MS);
+    const cancel = () => {
+      window.clearTimeout(timerId);
+      window.cancelAnimationFrame(frameId);
+      window.cancelAnimationFrame(retryFrameId);
+    };
+    fitAgain.current = () => {
+      cancel();
+      timerId = window.setTimeout(() => {
+        frameId = window.requestAnimationFrame(() => {
+          retryFrameId = window.requestAnimationFrame(() => {
+            fitAgain.current = null;
+            fit();
+          });
+        });
+      }, VIEWER_FIT_RETRY_DELAY_MS);
+    };
+    fitAgain.current();
     fit();
     return () => {
-      cancelled = true;
-      window.clearTimeout(retryTimerId);
-      if (frameId) window.cancelAnimationFrame(frameId);
-      if (retryFrameId) window.cancelAnimationFrame(retryFrameId);
+      cancel();
+      fitAgain.current = null;
     };
   }, [contentFitKey, controlsRef, signal, viewAxisSignal]);
   return null;
