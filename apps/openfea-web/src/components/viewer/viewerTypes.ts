@@ -20,6 +20,7 @@ import type { ComparedView } from "../compare/comparedView";
 import type { LegendScaleActions } from "./legend/LegendScaleControls";
 import type { SafetyFactorLegendBasis } from "./legend/legendMath";
 import type { ResultVolumeField } from "./results/volumeSection";
+import type { ArrowPull } from "./PullControls";
 import type { FacePick } from "./selection";
 
 export interface CadViewerProps extends Partial<LegendScaleActions> {
@@ -47,6 +48,9 @@ export interface CadViewerProps extends Partial<LegendScaleActions> {
   onFacesAdded?: () => void;
   /** The open support or load, when its number is typed at its arrow. */
   boxedEntry?: EntryRef | null;
+  /** The open load, when its arrow can be pulled to another size. */
+  pulledLoadId?: string | null;
+  arrowPull?: ArrowPull;
   /** The form of a support or load is open: the pointer places nothing new. */
   isEntryOpen?: boolean;
   /** Opens the row of a load or support. */
@@ -64,6 +68,12 @@ export interface CadViewerProps extends Partial<LegendScaleActions> {
   deformationScaleMode?: DeformationScaleMode;
   /** Draw the element edges over the contours. Off by default. */
   showElementEdges?: boolean;
+  /** In a wide window: all labels, and not only the one that is pointed at. */
+  showLabels?: boolean;
+  /** In a wide window: the names of the faces that are not in sight. */
+  showHiddenFaces?: boolean;
+  /** Where X, Y and Z point, which a form on screen speaks of. */
+  showAxes?: boolean;
   /** Nodal values on the solid mesh for the frame on screen; colours the section's cut face. */
   resultVolumeField?: ResultVolumeField;
   resultFields: ResultField[];
@@ -95,6 +105,8 @@ export interface CadViewerProps extends Partial<LegendScaleActions> {
   notJudgedWithin?: LeftOutWithin;
   resultPlaybackBufferCache?: PackedPreparedPlaybackCache | null;
   resultPlaybackFrameController?: ResultPlaybackFrameController;
+  /** How far the part moves under the loads on screen, in the unit of the shown movement, where they are not those of the run. */
+  liveMovementPeak?: number;
   unitSystem: UnitSystem;
   themeMode: ThemeMode;
   projectionMode?: ProjectionMode;

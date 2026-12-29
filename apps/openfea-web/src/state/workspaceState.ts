@@ -5,6 +5,7 @@ import type { WorkspaceLogEntry } from "../runLog";
 import type { WorkingFaceSelection } from "../components/viewer/selection";
 import type { CloudBackupPreference } from "../cloudBackup";
 import { EMPTY_CONNECTION_PAIR, type ConnectionPair } from "../connections";
+import type { LiveRefusal } from "../workers/liveProtocol";
 import type { SampleAnalysisType, SampleModelId } from "../lib/api";
 import type { WasmMeshPhaseProgress } from "../lib/wasmMeshing";
 import type { ModelBody } from "../modelBodies";
@@ -22,8 +23,9 @@ import { activeStudy, EMPTY_DOCUMENT, studyById, type DocumentState } from "./pr
 import type { OpenPointId } from "./answer";
 import type { AnswerRule } from "./answerRule";
 import type { ComparisonState } from "./comparison";
-import { entryOf, kindOfType, STEP_OF, type EntryRef, type EntryType } from "./entryCommands";
+import { entryOf, kindOfType, quantityAtArrow, STEP_OF, type EntryRef, type EntryType } from "./entryCommands";
 import { goalOf } from "./goals";
+import type { LiveFields } from "./liveSetup";
 import { firstModeIndex, resultSessionReducer, type ResultSession, type ResultSessions } from "./resultSession";
 import { runInputsSignature } from "./runInputs";
 import { shownStep, type StepId } from "./steps";
@@ -93,6 +95,10 @@ export interface ViewerState {
   stressExaggeration: number;
   deformationScaleMode: DeformationScaleMode;
   showElementEdges: boolean;
+  /** Whether every load, support and highest value has its label. In a wide window one shows when it is pointed at. */
+  showLabels: boolean;
+  /** Whether the faces that are not in sight are listed under the part. */
+  showHiddenFaces: boolean;
   fitSignal: number;
   viewAxis: RotationAxis | null;
   viewAxisSignal: number;
@@ -101,6 +107,8 @@ export interface ViewerState {
   probeLimitReached: boolean;
   /** The line of the mesh check while it is dragged, before the study has it. */
   judgeLine: { place: OpenPointId; mm: number } | null;
+  /** The size of a load while its arrow is pulled, before the study has it. */
+  pulled: { ref: EntryRef; key: string; stored: number } | null;
   /** Elements drawn over the mesh, and what they were chosen by. */
   markedElements: { by: string; indices: readonly number[] } | null;
   modelBodies: ModelBody[];
@@ -150,6 +158,16 @@ export interface RunState {
   failure: StudyFailure | null;
   /** The study whose run was stopped, until it is changed or run again. */
   stoppedStudyId: string | null;
+}
+
+/** The answer that follows a load while it changes. It is not of a run, so nothing of it is stored. */
+export interface LiveState {
+  isSolving: boolean;
+  fields: LiveFields | null;
+  /** Why nothing can be worked out for this stiffness. */
+  refused: { stiffnessKey: string; refusal: LiveRefusal } | null;
+  /** What the last run said of the size the open load had then. */
+  before: { runId: string | undefined; text: string; /** All else that it was said of. */ setup: string | null } | null;
 }
 
 export interface MeshState {
@@ -241,8 +259,17 @@ export interface SheetState {
 export interface PreferenceState {
   themeMode: ThemeMode;
   singleKeyShortcuts: boolean;
-  /** Whether the outline is docked beside the viewer on wide screens. */
-  outlineDocked: boolean;
+  /** Whether the settings stay open under the name of the project in a wide window. Null until someone opens or closes them. */
+  outlineDocked: boolean | null;
+}
+
+/** The card under the name of the project in a wide window: the settings, or in their place the form of the open section. Kept while the page is open. */
+export interface SettingsState {
+  showsForm: boolean;
+  /** Whether the list is shown for now, against the remembered choice. Null: as chosen. */
+  showsList: boolean | null;
+  /** Every row of the project, and not only those of a usual set-up. */
+  listsAll: boolean;
 }
 
 export interface WorkspaceState {
@@ -260,6 +287,7 @@ export interface WorkspaceState {
   /** Rises when the copies that a run leaves are written, for what reads them. */
   copiesWritten: number;
   mesh: MeshState;
+  live: LiveState;
   setup: SetupState;
   exports: ExportState;
   imports: ImportState;
@@ -267,6 +295,7 @@ export interface WorkspaceState {
   notices: NoticeState;
   storage: StorageState;
   preferences: PreferenceState;
+  settings: SettingsState;
   sheet: SheetState;
   /** Two runs or load cases side by side, in the place of the result. */
   comparison: ComparisonState | null;
@@ -277,6 +306,7 @@ export interface WorkspaceState {
 export const EMPTY_SELECTION: SelectionState = { primaryFaceId: null, extraRefs: [], namedSelectionId: null, loadPoint: null, payloadObject: null, card: null };
 export const IDLE_RUN: RunState = { active: null, progress: 0, phase: "", timing: null, failure: null, stoppedStudyId: null };
 export const IDLE_MESH: MeshState = { active: null, failure: null, convergence: null };
+export const NO_LIVE: LiveState = { isSolving: false, fields: null, refused: null, before: null };
 
 export type WorkspaceSeed = { [Slice in keyof WorkspaceState]?: Partial<WorkspaceState[Slice]> | null };
 
@@ -315,6 +345,8 @@ export function initialWorkspaceState(seed: WorkspaceSeed = {}): WorkspaceState 
       stressExaggeration: 1.8,
       deformationScaleMode: "fit",
       showElementEdges: false,
+      showLabels: false,
+      showHiddenFaces: false,
       fitSignal: 0,
       viewAxis: null,
       viewAxisSignal: 0,
@@ -322,6 +354,7 @@ export function initialWorkspaceState(seed: WorkspaceSeed = {}): WorkspaceState 
       probes: [],
       probeLimitReached: false,
       judgeLine: null,
+      pulled: null,
       markedElements: null,
       modelBodies: [],
       highlightedBodyId: null
@@ -331,6 +364,7 @@ export function initialWorkspaceState(seed: WorkspaceSeed = {}): WorkspaceState 
     run: slice(IDLE_RUN, seed.run),
     answerRule: slice({ judge: null, failed: false }, seed.answerRule),
     mesh: slice(IDLE_MESH, seed.mesh),
+    live: slice(NO_LIVE, seed.live),
     setup: slice({ isChecking: false, findings: null, known: [] }, seed.setup),
     exports: slice({
       capturing: false,
@@ -344,7 +378,8 @@ export function initialWorkspaceState(seed: WorkspaceSeed = {}): WorkspaceState 
     messages: slice({ status: "Ready", logs: [{ message: "Ready", at: Date.now() }], news: null }, seed.messages),
     notices: slice({ importError: null, failed: null, startError: null, readyRunId: null, dismissedKey: null }, seed.notices),
     storage: slice({ preference: null, recoveryNeeded: false, backupBusy: false, saveFailed: false }, seed.storage),
-    preferences: slice({ themeMode: "dark", singleKeyShortcuts: true, outlineDocked: true }, seed.preferences),
+    preferences: slice({ themeMode: "light", singleKeyShortcuts: true, outlineDocked: null }, seed.preferences),
+    settings: slice({ showsForm: false, showsList: null, listsAll: false }, seed.settings),
     sheet: slice({ tab: null, height: null, isChosen: false }, seed.sheet),
     copiesWritten: 0,
     comparison: null,
@@ -379,6 +414,21 @@ export function dimensionsShown({ viewer, imports }: WorkspaceState): boolean {
   return viewer.showDimensions || (imports.sizeQuestion !== null && imports.drawsSize);
 }
 
+/** A project opens with its form where nothing else says what a pick does: while bodies are joined, or with an entry open that has no box at its arrow. */
+export function settleSettings(state: WorkspaceState): WorkspaceState {
+  const { activeStep, openEntry } = state.navigation;
+  const study = studyOf(state);
+  const entry = study && openEntry && entryOf(study, openEntry);
+  const showsForm = activeStep === "connections" || Boolean(entry && !quantityAtArrow(entry));
+  return state.settings.showsForm === showsForm && state.settings.showsList === null ? state : patchSlice(state, "settings", { showsForm, showsList: null });
+}
+
+/** What the card under the name of the project shows. Of several studies one is chosen in it, so a project with several opens with it. */
+export function settingsView({ settings, preferences, document: { project } }: WorkspaceState): "list" | "form" | null {
+  if (settings.showsForm) return "form";
+  return settings.showsList ?? preferences.outlineDocked ?? (project?.studies.length ?? 0) > 1 ? "list" : null;
+}
+
 export function isSolverRunning(state: WorkspaceState): boolean {
   return state.run.active !== null;
 }
@@ -396,6 +446,7 @@ export function settleWorkspace(previous: WorkspaceState, next: WorkspaceState):
   const switchedStudy = study?.id !== previousStudy?.id;
   if (switchedStudy) state = settleStudySwitch(state);
   if (study) state = settleStep(state, study);
+  if (state.document.project?.id !== previous.document.project?.id) state = settleSettings(state);
   if (state.drafts.connectionPair !== EMPTY_CONNECTION_PAIR) state = settleConnectionPair(state, study, previousStudy);
   if (switchedStudy || sessionOf(state)?.data !== sessionOf(previous)?.data) state = settleOpeningFrame(settleResultView(state));
   if (switchedStudy || state.document.project?.id !== previous.document.project?.id || sessionOf(state)?.runId !== sessionOf(previous)?.runId || sessionOf(state)?.outdatedBy !== sessionOf(previous)?.outdatedBy) state = settleExportErrors(state);
@@ -525,7 +576,7 @@ function settleStudySwitch(state: WorkspaceState): WorkspaceState {
     // A copied study has entries with the same ids.
     navigation: { ...state.navigation, openEntry: null },
     selection: EMPTY_SELECTION,
-    viewer: { ...state.viewer, shownCaseId: null, judgeLine: null, markedElements: null, highlightedBodyId: null, captureViewMode: null, opensOnGoal: false, modeIndex: firstModeIndex(sessionOf(state)?.data) },
+    viewer: { ...state.viewer, shownCaseId: null, judgeLine: null, pulled: null, markedElements: null, highlightedBodyId: null, captureViewMode: null, opensOnGoal: false, modeIndex: firstModeIndex(sessionOf(state)?.data) },
     playback: { ...state.playback, frameIndex: 0, framePosition: 0, ordinalPosition: 0, playing: false }
   };
 }

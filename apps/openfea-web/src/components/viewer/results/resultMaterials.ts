@@ -7,7 +7,7 @@ import {
   resultColorLookup,
   type ResolvedResultColorScale
 } from "../../../resultColorScale";
-import { SCENE_COLORS } from "../sceneColors";
+import { PAPER_COLORS } from "../sceneColors";
 
 /**
  * Shader state of one result surface. The contour surface, its edge lines and the section
@@ -57,7 +57,7 @@ export function applyResultColorScale(uniforms: ResultSurfaceUniforms, scale: Re
   uniforms.resultMin.value = min;
   uniforms.resultInverseSpan.value = Number.isFinite(span) && span > 0 ? 1 / span : 0;
   uniforms.resultIsReciprocal.value = scale.type === "safety_factor" ? 1 : 0;
-  uniforms.resultMarksRange.value = scale.markOutOfRange ? 1 : 0;
+  uniforms.resultMarksRange.value = scale.markOutOfRange === "above" ? 2 : scale.markOutOfRange ? 1 : 0;
   (uniforms.resultLookup.value.image.data as Uint8Array).set(texels);
   uniforms.resultLookup.value.needsUpdate = true;
 }
@@ -123,14 +123,14 @@ varying float resultValue;
 uniform vec2 hatchedWithin;
 uniform float hatchSpacing;
 varying vec2 hatchDistance;
-const vec3 HATCH_DARK = ${glslColor(SCENE_COLORS.light.text)};
-const vec3 HATCH_LIGHT = ${glslColor(SCENE_COLORS.light.ground)};
+const vec3 HATCH_DARK = ${glslColor(PAPER_COLORS.text)};
+const vec3 HATCH_LIGHT = ${glslColor(PAPER_COLORS.ground)};
 ${injectAfter(shader.fragmentShader, "#include <color_fragment>", `
 float contourValue = resultIsReciprocal > 0.5 ? 1.0 / max(resultValue, 1e-6) : resultValue;
 float contourPosition = (contourValue - resultMin) * resultInverseSpan;
 diffuseColor.rgb = texture2D(resultLookup, vec2(clamp(contourPosition, 0.0, 1.0), 0.5)).rgb;
 if (resultMarksRange > 0.5) {
-  if (contourPosition < -${RESULT_RANGE_TOLERANCE.toFixed(6)}) diffuseColor.rgb = resultBelowColor;
+  if (resultMarksRange < 1.5 && contourPosition < -${RESULT_RANGE_TOLERANCE.toFixed(6)}) diffuseColor.rgb = resultBelowColor;
   if (contourPosition > 1.0 + ${RESULT_RANGE_TOLERANCE.toFixed(6)}) diffuseColor.rgb = resultAboveColor;
 }
 vec2 hatchInside = hatchedWithin - hatchDistance;

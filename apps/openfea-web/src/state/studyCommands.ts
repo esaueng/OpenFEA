@@ -117,7 +117,8 @@ export function withBoundariesOf(study: Study, source: Study, type: SupportedStu
   const parts = [...(constraints.length ? [terms.supports] : []), ...(loads.length ? [terms.loads] : []), ...(joined.length ? ["connections"] : [])];
   return {
     study: { ...study, ...boundaries, constraints, loads, namedSelections, ...(joined.length ? { contacts: joined } : {}) } as Study,
-    message: [`${capitalize(joinWords(parts))} taken over from ${source.name}.`, ...notes].join(" ")
+    message: [`${capitalize(joinWords(parts))} taken over from ${source.name}.`, ...notes].join(" "),
+    tells: notes.length > 0
   };
 }
 

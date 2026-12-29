@@ -9,7 +9,7 @@ import type { ThemeMode } from "../../../workspaceViewTypes";
 import { orbitTurn, type OrbitTurn, type ViewerOrbitControls } from "../camera/cameraPoses";
 import { viewCubeBox } from "../gizmo/viewCubeLayout";
 import { SCENE_COLORS } from "../sceneColors";
-import { arrowsOnScreen, drawnOutline, isHidden, labelColor, labelRuns, labelsOf, labelsOnScreen, type LabelSight, labelTitle, leaderOf, placeOnScreen, type PlacedSceneLabel, sightOf } from "./sceneLabels";
+import { arrowsOnScreen, drawnOutline, isHidden, labelColor, labelRuns, labelsOf, labelsOnScreen, type LabelSight, labelTitle, leaderOf, placeOnScreen, type PlacedSceneLabel, type SceneLabel, sightOf } from "./sceneLabels";
 
 export interface LabelView {
   /** Where the canvas stands in the viewer. */
@@ -145,10 +145,12 @@ export function ViewLabelTracker({ store, compact, playing, interacting, reduced
     };
     store.update((state) => ({ ...state, turnTo }));
     const unsubscribe = addAfterEffect(afterFrame);
+    const unwatch = shell && watchCards(shell, () => invalidate());
     invalidate();
     return () => {
       window.clearTimeout(timer);
       unsubscribe();
+      unwatch?.();
     };
   }, [box, camera, compact, controlsRef, gl, invalidate, hasViewCube, pane, playing, scene, store, within]);
 
@@ -170,15 +172,73 @@ export function ViewLabelTracker({ store, compact, playing, interacting, reduced
 
 /** What else stands over the canvas in the viewer, apart from notes that cover all of it. */
 export function obstaclesIn(shell: HTMLElement, canvas: DOMRect, placed?: Element | null): ScreenBox[] {
-  // A notice stands over the viewer from outside it.
-  const notices = shell.parentElement?.querySelectorAll(":scope > .workspace-notice") ?? [];
-  return [...shell.children, ...notices].flatMap((element) => {
+  return [...shell.children, ...cardsOver(shell)].flatMap((element) => {
     if (element === placed || element.classList.contains("view-labels") || element.querySelector("canvas")) return [];
     const { left, top, width, height } = element.getBoundingClientRect();
-    return width * height > 0 && width * height < canvas.width * canvas.height / 2
+    const isOver = left < canvas.right && top < canvas.bottom && left + width > canvas.left && top + height > canvas.top;
+    return isOver && width * height > 0 && width * height < canvas.width * canvas.height / 2
       ? [{ x: left - canvas.left, y: top - canvas.top, width, height }]
       : [];
   });
+}
+
+/** The notice and the cards stand over the viewer from outside it. */
+const cardsOver = (shell: HTMLElement) => [
+  ...(shell.parentElement?.querySelectorAll(":scope > .workspace-notice") ?? []),
+  ...(shell.closest(".app-shell")?.querySelectorAll("[data-over-part]") ?? [])
+];
+
+/** Tells when a card over the viewer comes, goes or changes its size. Nothing in the scene does then. */
+function watchCards(shell: HTMLElement, onChange: () => void): () => void {
+  const sizes = new ResizeObserver(onChange);
+  const observe = () => {
+    sizes.disconnect();
+    for (const card of cardsOver(shell)) sizes.observe(card);
+    onChange();
+  };
+  const found = new MutationObserver(observe);
+  for (const place of shell.closest(".workspace")?.querySelectorAll(".cards, .cards-foot, .viewer-pane") ?? []) found.observe(place, { childList: true });
+  observe();
+  return () => {
+    found.disconnect();
+    sizes.disconnect();
+  };
+}
+
+/** How near the pointer comes to the place of a label for it to show. */
+const POINTED_AT = 48;
+
+/** The labels whose place, line or text the pointer is at. */
+function usePointedLabels(root: RefObject<HTMLElement | null>, { frame, labels }: LabelView, isOn: boolean): ReadonlySet<string> {
+  const [ids, setIds] = useState<readonly string[]>([]);
+  const current = useRef({ frame, labels });
+  current.current = { frame, labels };
+  useEffect(() => {
+    const shell = root.current?.parentElement;
+    if (!isOn || !shell) return undefined;
+    const point = ({ clientX, clientY, buttons }: PointerEvent) => {
+      // They would flicker while the part is turned.
+      if (buttons) return;
+      const bounds = shell.getBoundingClientRect();
+      const at = { x: clientX - bounds.left - current.current.frame.x, y: clientY - bounds.top - current.current.frame.y };
+      const near = current.current.labels.filter((label) => isAt(label, at)).map(({ id }) => id);
+      setIds((before) => (before.join() === near.join() ? before : near));
+    };
+    const leave = () => setIds([]);
+    shell.addEventListener("pointermove", point);
+    shell.addEventListener("pointerup", point);
+    shell.addEventListener("pointerleave", leave);
+    return () => {
+      shell.removeEventListener("pointermove", point);
+      shell.removeEventListener("pointerup", point);
+      shell.removeEventListener("pointerleave", leave);
+    };
+  }, [isOn, root]);
+  return new Set(ids);
+}
+
+function isAt({ place, x, y, width, height }: PlacedSceneLabel, at: ScreenPoint): boolean {
+  return Math.hypot(at.x - place.x, at.y - place.y) <= POINTED_AT || (at.x >= x && at.x <= x + width && at.y >= y && at.y <= y + height);
 }
 
 /** The load or support a label belongs to. */
@@ -187,16 +247,27 @@ function entryOf(labelId: string): { kind: EntryKind; id: string } | null {
   return kind && id ? { kind: kind as EntryKind, id } : null;
 }
 
-export function ViewLabels({ store, themeMode, onOpenEntry }: { store: Store<LabelView>; themeMode: ThemeMode; onOpenEntry: (kind: EntryKind, id: string) => void }) {
-  const { frame, labels, box, turnTo } = useStore(store, (view) => view);
+/** Only what is past the goal or still open has an edge in its colour. The others are plain cards. */
+const isRaised = ({ tone }: SceneLabel) => tone === "over" || tone === "warning";
+
+/** What says no more than the part, its arrows and the scale already do, and no user asked for. */
+const canWait = ({ id, label }: PlacedSceneLabel) => !isRaised(label) && !label.asked && !label.caption && (label.peak === true || /^(?:load|support|not-judged):/.test(id));
+
+export function ViewLabels({ store, themeMode, onOpenEntry, onPointing = false }: { store: Store<LabelView>; themeMode: ThemeMode; onOpenEntry: (kind: EntryKind, id: string) => void; /** Those of loads, supports and the highest value show when the pointer comes to their place, or the keyboard to them. */ onPointing?: boolean }) {
+  const view = useStore(store, (current) => current);
+  const { frame, labels, box, turnTo } = view;
+  const root = useRef<HTMLDivElement>(null);
+  const pointed = usePointedLabels(root, view, onPointing);
+  const [focusedId, setFocusedId] = useState<string | null>(null);
+  const waits = (label: PlacedSceneLabel) => onPointing && label.id !== box?.id && label.id !== focusedId && !pointed.has(label.id) && canWait(label);
   // A label that was pressed stays a button while it has the focus, also when it is in sight again.
   const [pressed, setPressed] = useState<string | null>(null);
   const colors = SCENE_COLORS[themeMode];
   const { x: left, y: top, width, height } = frame;
   return (
-    <div className="view-labels" style={{ left, top, width, height }} role="group" aria-label="Labels on the part">
+    <div ref={root} className="view-labels" style={{ left, top, width, height }} role="group" aria-label="Labels on the part">
       <svg width={width} height={height} aria-hidden="true">
-        {labels.map((label) => {
+        {labels.filter((label) => !waits(label)).map((label) => {
           const [start, end] = leaderOf(label);
           const line = { x1: start.x, y1: start.y, x2: end.x, y2: end.y };
           const ring = label.label.peak && { cx: label.place.x, cy: label.place.y, r: 5, strokeDasharray: label.behind ? "3 3" : undefined };
@@ -208,21 +279,23 @@ export function ViewLabels({ store, themeMode, onOpenEntry }: { store: Store<Lab
           ));
         })}
       </svg>
-      {labels.map(({ id, label, behind, title, x, y, width: labelled, height: tall }) => {
+      {labels.map((placed) => {
+        const { id, label, behind, title, x, y, width: labelled, height: tall } = placed;
         if (id === box?.id) return null;
-        const place = { transform: `translate(${Math.round(x)}px, ${Math.round(y)}px)`, width: labelled, height: tall, borderColor: labelColor(label, colors) };
+        const className = waits(placed) ? "view-label waiting" : "view-label";
+        const place = { transform: `translate(${Math.round(x)}px, ${Math.round(y)}px)`, width: labelled, height: tall, ...(isRaised(label) ? { borderColor: labelColor(label, colors) } : {}) };
         // The space is for whoever hears or copies the text; on screen there is a gap.
         const text = labelRuns(label, behind).map((run) => (
           <Fragment key={run.part}>{" "}<span className={`view-label-${run.part}`} style={run.part === "name" ? { color: labelColor(label, colors) } : undefined}>{run.text}</span></Fragment>
         ));
         const entry = entryOf(id);
-        if (!entry && !behind && pressed !== id) return <span key={id} className="view-label" style={place} title={title}>{text}</span>;
+        if (!entry && !behind && pressed !== id) return <span key={id} className={className} style={place} title={title}>{text}</span>;
         const full = title ?? labelTitle(label);
         return (
           <button
             key={id}
             type="button"
-            className="view-label"
+            className={className}
             style={place}
             title={entry ? `Open ${full}` : behind ? `${full}. It is on the far side: press to turn the part to it` : title}
             onClick={() => {
@@ -230,7 +303,11 @@ export function ViewLabels({ store, themeMode, onOpenEntry }: { store: Store<Lab
               setPressed(id);
               turnTo?.(id);
             }}
-            onBlur={() => setPressed(null)}
+            onFocus={() => setFocusedId(id)}
+            onBlur={() => {
+              setPressed(null);
+              setFocusedId(null);
+            }}
           >
             {text}
           </button>

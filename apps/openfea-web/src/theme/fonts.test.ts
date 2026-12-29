@@ -8,10 +8,16 @@ const faces = fonts.match(/@font-face\s*\{[^}]*\}/g) ?? [];
 
 describe("app typeface", () => {
   test("loads the family --font-ui declares, in every weight the stylesheet uses", () => {
-    expect(tokens).toMatch(/--font-ui: 'IBM Plex Sans'/);
-    for (const weight of ["400", "500", "600"]) {
-      const face = faces.find((block) => block.includes(`font-weight: ${weight};`) && block.includes(`ibm-plex-sans-latin-${weight}-normal.woff2`));
-      expect(face, `latin face for weight ${weight}`).toBeDefined();
+    expect(tokens).toMatch(/--font-ui: 'Archivo'/);
+    // One variable file has them all.
+    const face = faces.find((block) => block.includes("font-family: 'Archivo'"));
+    expect(face).toContain("archivo-latin-wght-normal.woff2");
+    const [lightest, boldest] = face!.match(/font-weight: (\d+) (\d+);/)!.slice(1).map(Number);
+    const weights = [...tokens.matchAll(/--fw-\w+:\s*(\d+);/g)].map((match) => Number(match[1]));
+    expect(weights.length).toBeGreaterThan(2);
+    for (const weight of weights) {
+      expect(weight).toBeGreaterThanOrEqual(lightest!);
+      expect(weight).toBeLessThanOrEqual(boldest!);
     }
   });
 
@@ -21,12 +27,6 @@ describe("app typeface", () => {
       const face = faces.find((block) => block.includes("'IBM Plex Mono'") && block.includes(`font-weight: ${weight};`) && block.includes(`ibm-plex-mono-latin-${weight}-normal.woff2`));
       expect(face, `mono face for weight ${weight}`).toBeDefined();
     }
-  });
-
-  test("Greek faces are range-gated so they only download when a Greek glyph renders", () => {
-    const greek = faces.filter((block) => block.includes("-greek-"));
-    expect(greek).toHaveLength(3);
-    for (const face of greek) expect(face).toMatch(/unicode-range: U\+0370-0377,/);
   });
 
   test("every face swaps instead of blocking text, and none is a TTF", () => {

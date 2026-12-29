@@ -123,6 +123,44 @@ export function StartScreen({ themeMode, onThemeModeChange, input, onInputChange
   }
 
   const buildsOrContinues = building || continueProject;
+  /** Until both lists are read it is not known which section comes first. */
+  const listsAreRead = stored.entries !== null && recentFiles.entries !== null;
+  /** Nothing is stored in this browser yet, so there is more to do with a sample than with an empty list. */
+  const isNewHere = stored.entries?.length === 0 && recentFiles.entries?.length === 0 && !continueProject;
+  const projects = (
+    <section key="projects" aria-busy={!listsAreRead} aria-labelledby="start-projects-title">
+      <div className="start-heading">
+        <h2 id="start-projects-title">Your projects</h2>
+        <button className="text-button" type="button" title="Key O" aria-keyshortcuts="O" onClick={() => projectInputRef.current?.click()}>Open a project file</button>
+        {stored.entries?.length ? <p>Kept in this browser</p> : null}
+      </div>
+      {stored.entries ? (
+        <ProjectTable
+          projects={stored.entries}
+          files={recentFiles.entries ?? []}
+          keepsProjects={stored.keepsProjects && !continueProject?.isUnsaved}
+          onOpen={anew(onOpenStored)}
+          onRename={anew((id, name) => void stored.rename(id, name))}
+          onDelete={anew((id) => void stored.remove(id))}
+          onOpenFile={anew((entry) => void recentFiles.open(entry))}
+          onForgetFile={(id) => void recentFiles.forget(id)}
+        />
+      ) : null}
+      <input ref={projectInputRef} className="visually-hidden" type="file" aria-label="Project file" tabIndex={-1} accept={PROJECT_FILE_ACCEPT} onChange={({ currentTarget }) => {
+        openFiles(currentTarget.files);
+        currentTarget.value = "";
+      }} />
+    </section>
+  );
+  const samples = (
+    <section key="samples" aria-busy={!listsAreRead} aria-labelledby="start-samples-title">
+      <div className="start-heading">
+        <h2 id="start-samples-title">Samples</h2>
+        <p>Everything is set. Open one and press Run.</p>
+      </div>
+      <SampleRows showsFirst onOpen={anew(onLoadSample)} />
+    </section>
+  );
   return (
     <div
       className="start-page"
@@ -139,7 +177,7 @@ export function StartScreen({ themeMode, onThemeModeChange, input, onInputChange
       <header className="start-bar">
         <OpenFeaLogoMark />
         <strong>OpenFEA</strong>
-        <span role="status">{opening && !reading ? "Opening the workspace…" : null}</span>
+        <span role="status">{reading?.kind === "project" ? `Reading ${reading.name}…` : opening && !reading ? "Opening the workspace…" : null}</span>
         <button className="icon-button" type="button" aria-label="Light theme" title={themeMode === "light" ? "Use the dark theme" : "Use the light theme"} aria-pressed={themeMode === "light"} onClick={() => onThemeModeChange(themeMode === "light" ? "dark" : "light")}>
           {themeMode === "light" ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}
         </button>
@@ -193,38 +231,7 @@ export function StartScreen({ themeMode, onThemeModeChange, input, onInputChange
             <StartQuestions value={questions} disabled={readsPart} onChange={(next) => onInputChange({ ...input, questions: next })} />
           </div>
 
-          <section aria-labelledby="start-projects-title">
-            <div className="start-heading">
-              <h2 id="start-projects-title">Your projects</h2>
-              <button className="text-button" type="button" title="Key O" aria-keyshortcuts="O" onClick={() => projectInputRef.current?.click()}>Open a project file</button>
-              <p role="status">{reading?.kind === "project" ? `Reading ${reading.name}…` : null}</p>
-              {stored.entries?.length ? <p>Kept in this browser</p> : null}
-            </div>
-            {stored.entries ? (
-              <ProjectTable
-                projects={stored.entries}
-                files={recentFiles.entries}
-                keepsProjects={stored.keepsProjects && !continueProject?.isUnsaved}
-                onOpen={anew(onOpenStored)}
-                onRename={anew((id, name) => void stored.rename(id, name))}
-                onDelete={anew((id) => void stored.remove(id))}
-                onOpenFile={anew((entry) => void recentFiles.open(entry))}
-                onForgetFile={(id) => void recentFiles.forget(id)}
-              />
-            ) : null}
-            <input ref={projectInputRef} className="visually-hidden" type="file" aria-label="Project file" tabIndex={-1} accept={PROJECT_FILE_ACCEPT} onChange={({ currentTarget }) => {
-              openFiles(currentTarget.files);
-              currentTarget.value = "";
-            }} />
-          </section>
-
-          <section aria-labelledby="start-samples-title">
-            <div className="start-heading">
-              <h2 id="start-samples-title">Samples</h2>
-              <p>Everything is set. Open one and press Run.</p>
-            </div>
-            <SampleRows onOpen={anew(onLoadSample)} />
-          </section>
+          {isNewHere ? [samples, projects] : [projects, samples]}
         </main>
         <StartFooter />
       </div>
@@ -260,17 +267,17 @@ function StartFooter() {
 /** Files opened before this browser stored projects itself. Each leaves this list once it is opened. */
 function useRecentFiles(source: RecentProjectFiles | undefined, onOpenProject: (file: File) => void, onProblem: (problem: string) => void) {
   const files = useMemo(() => source ?? recentProjectFiles(), [source]);
-  const [entries, setEntries] = useState<RecentProjectEntry[]>([]);
+  const [entries, setEntries] = useState<RecentProjectEntry[] | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     // An unreadable list of old shortcuts is not worth an error on the start screen.
-    files.list().then((found) => { if (!cancelled) setEntries(found); }).catch(() => undefined);
+    files.list().then((found) => { if (!cancelled) setEntries(found); }).catch(() => { if (!cancelled) setEntries([]); });
     return () => { cancelled = true; };
   }, [files]);
 
   async function forget(id: string) {
-    setEntries((current) => current.filter((entry) => entry.id !== id));
+    setEntries((current) => current?.filter((entry) => entry.id !== id) ?? null);
     await files.remove(id).catch(() => undefined);
   }
 

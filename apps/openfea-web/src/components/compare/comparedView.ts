@@ -41,6 +41,7 @@ const NOTHING_TO_EDIT = {
   highlightedBodyId: null,
   faceCard: null,
   boxedEntry: null,
+  pulledLoadId: null,
   resultPlaybackPlaying: false,
   resultPlaybackBufferCache: null,
   resultPlaybackFrameController: undefined,

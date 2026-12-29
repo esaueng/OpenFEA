@@ -72,12 +72,13 @@ export function createSelectionActions(runtime: WorkspaceRuntime, documentAction
 
     /**
      * Select, then act: a pick only chooses the face, and its card or a panel acts on it.
-     * With Ctrl or Cmd it is added to the open entry, or taken off it.
+     * With Ctrl or Cmd it is added to the open entry, or taken off it, while something on screen says that it is open.
      * While joining bodies, a pick without a card chooses one side of the connection.
      * While faces are added to the picked ones, every pick adds one or takes it away.
      */
     pickFace(face: DisplayFace, point?: Point, payloadObject?: PayloadObjectSelection, { intent, card = null }: FacePick = { intent: "replace" }): void {
-      const { navigation: { openEntry }, selection: { card: openCard } } = store.getState();
+      const { selection: { card: openCard } } = store.getState();
+      const openEntry = runtime.select.shownEntry(store.getState());
       const adding = openCard?.adding === true;
       if (intent === "toggle" && openEntry && !adding) {
         store.update((state) => withDisplayFace(state, face));

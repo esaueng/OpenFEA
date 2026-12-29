@@ -8,7 +8,7 @@
   grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
   gap: var(--sp-4);
-  padding: 0 var(--sp-3) env(safe-area-inset-bottom) var(--sp-2);
+  padding: 3px var(--sp-3) calc(3px + env(safe-area-inset-bottom)) var(--sp-2);
   color: var(--color-text-muted);
   background: var(--color-surface);
   border-top: var(--border-thin);
@@ -18,6 +18,7 @@
 .sheet-tabs {
   align-self: stretch;
   display: flex;
+  gap: 2px;
 }
 
 .sheet-tabs button {
@@ -30,6 +31,7 @@
   padding: 0 var(--sp-25);
   color: var(--color-text-muted);
   white-space: nowrap;
+  border-radius: var(--radius-sm);
 }
 
 .sheet-tabs button:hover {
@@ -40,7 +42,7 @@
 .sheet-tabs button:is([aria-expanded="true"], [aria-pressed="true"]) {
   color: var(--color-text);
   background: var(--color-selected);
-  box-shadow: inset 0 2px 0 var(--color-text);
+  box-shadow: inset 0 0 0 1.5px var(--color-chosen);
 }
 
 .count-pill {
@@ -86,7 +88,7 @@
 }
 
 .status-state.running i {
-  background: var(--color-text);
+  background: var(--color-chosen);
 }
 
 .status-message {
@@ -122,8 +124,9 @@
   display: flex;
   color: var(--color-text);
   background: var(--color-surface);
-  border-top: var(--border-thin);
   font-size: var(--fs-base);
+  border-radius: 14px 14px 0 0;
+  box-shadow: var(--shadow-card);
 }
 
 /* One that opened by itself takes no more than it needs. */
@@ -141,10 +144,6 @@
 /* It would lie over the little that is left of the part. */
 .workspace:has(> .sheet) .viewer-orbit-hint {
   display: none;
-}
-
-.workspace > .side-panel {
-  grid-area: 2 / -2 / -1 / -1;
 }
 
 .workspace.without-study {

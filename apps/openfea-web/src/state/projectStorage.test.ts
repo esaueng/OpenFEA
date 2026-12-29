@@ -8,7 +8,7 @@ import { projectJournalKey } from "../lib/projectShelf";
 import type { LocalResultBundle } from "../projectFile";
 import { commitProject, openDocument } from "./projectDocument";
 import { PartRegistry } from "./projectParts";
-import { projectRecordOf, restoredWorkspaceState, type ProjectRecord } from "./projectRecord";
+import { parseProjectRecord, projectRecordOf, restoredWorkspaceState, type ProjectRecord } from "./projectRecord";
 import { createProjectStorage, type ProjectStorageOptions } from "./projectStorage";
 import { resultSessionReducer } from "./resultSession";
 import { deriveStudyForType } from "./studyCommands";
@@ -59,6 +59,17 @@ describe("saving and opening", () => {
     expect(state.navigation).toEqual({ homeRequested: false, activeStep: "loads", openEntry: null });
     expect(state.viewer.resultMode).toBe("temperature");
     expect(state.document.undo.map((entry) => entry.label)).toEqual(["Rename project"]);
+  });
+
+  test("the load that was open is open again, if it is still there", () => {
+    const record = recordOf("Lift arm");
+    const [load] = study.loads;
+    const reopened = (openEntry: unknown) => restoredWorkspaceState(parseProjectRecord(JSON.parse(JSON.stringify({ ...record, ui: { ...record.ui, openEntry } })))!).navigation;
+    const open = { kind: "load", id: load!.id };
+    expect(reopened(open)).toEqual({ homeRequested: false, activeStep: "loads", openEntry: open });
+    for (const other of [undefined, "L1", { kind: "load" }, { kind: "mesh", id: load!.id }, { kind: "load", id: "gone" }, { kind: "support", id: load!.id }]) {
+      expect(reopened(other)).toEqual({ homeRequested: false, activeStep: "loads", openEntry: null });
+    }
   });
 
   test("a small edit does not write the CAD file again", async () => {

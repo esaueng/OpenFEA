@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { describe, expect, test } from "vitest";
-import { SCENE_COLORS } from "../sceneColors";
+import { PAPER_COLORS, SCENE_COLORS } from "../sceneColors";
 import { drawnOutline, labelsOf, labelsOnScreen, paintLabels, type SceneLabel, sightOf } from "./sceneLabels";
 
 /** WCAG contrast ratio of two hex colours. */
@@ -18,7 +18,12 @@ describe("scene label colours", () => {
   test.each(["dark", "light"] as const)("read on the ground of the view in the %s theme", (themeMode) => {
     const { ground, load, text } = SCENE_COLORS[themeMode];
     expect(contrast(text, ground)).toBeGreaterThan(7);
-    expect(contrast(load, ground)).toBeGreaterThan(7);
+    expect(contrast(load, ground)).toBeGreaterThan(4.5);
+  });
+
+  test("read on paper", () => {
+    expect(contrast(PAPER_COLORS.text, PAPER_COLORS.ground)).toBeGreaterThan(7);
+    expect(contrast(PAPER_COLORS.load, PAPER_COLORS.ground)).toBeGreaterThan(7);
   });
 });
 

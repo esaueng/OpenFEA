@@ -5,12 +5,14 @@
   container-type: inline-size;
   color: var(--color-text-muted);
   background: var(--color-surface);
-  border-top: var(--border-thin);
   font-size: var(--fs-sm);
+  margin: 0 var(--sp-3) var(--sp-2);
+  border-radius: var(--radius-overlay);
+  box-shadow: var(--shadow-card);
 }
 
 .play-row > [role="toolbar"] {
-  min-height: 36px;
+  min-height: 40px;
   display: flex;
   align-items: center;
   gap: var(--sp-3);
@@ -58,7 +60,7 @@
   position: absolute;
   inset: 2px;
   border: 2px solid transparent;
-  border-top-color: var(--color-text);
+  border-top-color: var(--color-chosen);
   border-radius: 50%;
   animation: viewer-import-spin 800ms linear 400ms infinite;
   animation-fill-mode: backwards;
@@ -100,19 +102,23 @@
 }
 
 .play-row .play-jumps button {
-  height: 100%;
   min-height: 28px;
   gap: 0;
-  border-radius: 0;
+  border-radius: var(--radius-sm);
   white-space: pre;
 }
 
 .play-jumps [aria-pressed="true"] {
   color: var(--color-text);
-  box-shadow: inset 0 -2px 0 var(--color-text);
+  box-shadow: inset 0 0 0 1.5px var(--color-chosen);
+  background: var(--color-selected);
 }
 
 @media (max-width: 640px), (pointer: coarse) {
+  .play-row {
+    margin: 0 var(--sp-2) var(--sp-15);
+  }
+
   .play-row > [role="toolbar"] {
     min-height: calc(var(--control-h-touch) + 2px);
   }

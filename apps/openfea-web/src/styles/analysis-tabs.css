@@ -150,7 +150,7 @@
 }
 
 .choice-table :is(.missed, [data-state="missed"]) {
-  color: var(--color-error);
+  color: var(--color-past);
 }
 
 .choice-table .asked,

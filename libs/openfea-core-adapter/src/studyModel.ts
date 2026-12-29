@@ -45,6 +45,8 @@ import {
 
 export type CoreStudyModel = {
   model: OpenFEAModelJson;
+  /** The load of the model that stands for each load of the study that does something. */
+  coreLoadNameByStudyLoadId: ReadonlyMap<string, string>;
   selectionMapping: SelectionMappingDiagnostic[];
   /** Approximations made while applying a load, by study load id. */
   diagnosticsByLoadId: ReadonlyMap<string, Diagnostic>;
@@ -261,12 +263,14 @@ export function buildOpenFeaCoreModelForStudy(
   study: Study,
   displayModel: DisplayModel | undefined,
   customMaterials: readonly CustomMaterial[] = [],
-  nodalTemperatures?: ReadonlyMap<string, readonly number[]>
+  nodalTemperatures?: ReadonlyMap<string, readonly number[]>,
+  /** The study whose loads say across which layers a printed part is loaded, where the ones to solve are only parts of them. */
+  loadedAs: Study = study
 ): CoreStudyModel {
   if (!displayModel?.dimensions) throw new Error("The size of this part is not known. Upload it again.");
   const actualMesh = actualCoreVolumeMeshArtifact(study);
   const material = materialForStudy(study, customMaterials);
-  const criticalLayerAxis = inferGlobalCriticalPrintAxis(study, displayModel.faces.map((face) => ({
+  const criticalLayerAxis = inferGlobalCriticalPrintAxis(loadedAs, displayModel.faces.map((face) => ({
     entityId: face.id,
     center: face.center,
     ...(face.area ? { areaM2: face.area * 1e-6 } : {})
@@ -395,6 +399,7 @@ export function buildOpenFeaCoreModelForStudy(
 
   return {
     model,
+    coreLoadNameByStudyLoadId,
     meshSource,
     selectionMapping: conditions.selectionMapping,
     diagnosticsByLoadId: conditions.diagnosticsByLoadId,

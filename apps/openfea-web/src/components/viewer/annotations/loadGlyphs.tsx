@@ -5,8 +5,9 @@ import * as THREE from "three";
 import { pointOnAxis } from "../../../bearingFaces";
 import { faceNormalIsUsable, loadMarkerViewportPresentation } from "../../../loadPreview";
 import type { ViewerLoadMarker } from "../../../workspaceViewTypes";
+import type { PullEnds, PullHandleData } from "../PullControls";
 import { useSceneColors } from "../viewerContexts";
-import { MarkRing } from "./marks";
+import { ignoreRays, MarkRing } from "./marks";
 import { LabelPlace } from "./sceneLabels";
 
 export function loadMarkerAnchor(marker: ViewerLoadMarker, face: DisplayFace): [number, number, number] {
@@ -41,6 +42,12 @@ export function loadGlyphSurfacePoint(marker: ViewerLoadMarker, face: DisplayFac
 
 const ARROW_LENGTH = 0.54;
 const ARROW_TARGET = 0.09;
+/** A pulled arrow keeps room for its head, and does not leave the picture. */
+const SHORTEST_STRETCH = 0.4;
+const LONGEST_STRETCH = 4;
+/** From the end of the arrow to the middle of its handle. */
+const HANDLE_GAP = 0.09;
+const HANDLE_RIM = 0.105;
 
 /**
  * The arrow of a bearing load, and the direction that leads out of the part
@@ -48,7 +55,7 @@ const ARROW_TARGET = 0.09;
  * and points at the wall that is pressed; on a pin it ends on the side the hub
  * presses. Null when the face does not give its axis.
  */
-export function bearingLoadArrow(marker: ViewerLoadMarker, face: DisplayFace, scale = 1): { start: THREE.Vector3; end: THREE.Vector3; outward: THREE.Vector3 } | null {
+export function bearingLoadArrow(marker: ViewerLoadMarker, face: DisplayFace, scale = 1): { start: THREE.Vector3; end: THREE.Vector3; outward: THREE.Vector3; isTipFree?: boolean } | null {
   const { surfaceAxis, surfaceRadius: radius, surfaceLength: length } = face;
   const onAxis = LOAD_DEFINITIONS[marker.type].acrossCylinder && surfaceAxis && radius ? pointOnAxis(face, surfaceAxis) : null;
   if (!onAxis || !surfaceAxis || !radius) return null;
@@ -56,7 +63,7 @@ export function bearingLoadArrow(marker: ViewerLoadMarker, face: DisplayFace, sc
   const axis = new THREE.Vector3(...surfaceAxis);
   const center = new THREE.Vector3(...onAxis);
   const picked = marker.point ? new THREE.Vector3(...marker.point).sub(center).dot(axis) : 0;
-  const arrow = direction.clone().multiplyScalar(ARROW_LENGTH * scale);
+  const arrow = direction.clone().multiplyScalar(arrowLength(marker, scale));
   if (!face.interiorSurface) {
     const along = length ? THREE.MathUtils.clamp(picked, -length / 2, length / 2) : 0;
     const end = center.addScaledVector(axis, along).addScaledVector(direction, -radius - 0.03 * scale);
@@ -65,8 +72,9 @@ export function bearingLoadArrow(marker: ViewerLoadMarker, face: DisplayFace, sc
   const outward = length && picked < 0 ? axis.clone().negate() : axis;
   const mouth = center.addScaledVector(outward, (length ?? 0) / 2 + 0.08 * scale);
   // On a result it ends at the wall, where the stress beyond it is what counts.
-  const end = mouth.addScaledVector(direction, marker.factor === undefined ? Math.max(radius, ARROW_LENGTH * scale) : radius);
-  return { start: end.clone().sub(arrow), end, outward };
+  const isTipFree = marker.factor === undefined && radius <= ARROW_LENGTH * scale;
+  const end = mouth.addScaledVector(direction, isTipFree ? arrow.length() : radius);
+  return { start: end.clone().sub(arrow), end, outward, isTipFree };
 }
 
 /** The way the arrow of a load points, unless it is a bearing load. A pressure all round a hole or pin has no single direction, so it has no arrow. */
@@ -77,23 +85,81 @@ export function loadArrowDirection(marker: ViewerLoadMarker, face: DisplayFace):
   return (marker.factor ?? 1) < 0 ? direction.negate() : direction;
 }
 
+const drawnStretch = ({ stretch = 1 }: ViewerLoadMarker) => THREE.MathUtils.clamp(stretch, SHORTEST_STRETCH, LONGEST_STRETCH);
+
+const arrowLength = (marker: ViewerLoadMarker, scale: number): number => ARROW_LENGTH * scale * drawnStretch(marker);
+
+/** The ends of an arrow for the one who pulls it: a load that pushes on its face is pulled at its tail, one that leads away from it at its tip. */
+export function pullEnds({ start, end, isTipFree = false }: { start: THREE.Vector3; end: THREE.Vector3; isTipFree?: boolean }, outward: THREE.Vector3, gap: number): PullEnds {
+  const [fixed, last] = isTipFree || end.clone().sub(start).dot(outward) > 1e-6 ? [start, end] : [end, start];
+  return { fixed, free: last.clone().add(last.clone().sub(fixed).setLength(gap)) };
+}
+
 function markerDirectionInModelSpace(marker: ViewerLoadMarker) {
   return new THREE.Vector3(...marker.direction).normalize();
 }
 
-export function LoadGlyph({ marker, face, scale = 1 }: { marker: ViewerLoadMarker; face: DisplayFace; scale?: number }) {
+export function LoadGlyph({ marker, face, scale = 1, hasHandle = false }: { marker: ViewerLoadMarker; face: DisplayFace; scale?: number; hasHandle?: boolean }) {
   const { name, text, showArrow, showRing } = loadMarkerViewportPresentation(marker);
   const tone = marker.isOutOfCase ? "muted" : "load";
   const bearing = bearingLoadArrow(marker, face, scale);
   const normal = bearing?.outward ?? holeMouth(marker, face)?.outward ?? new THREE.Vector3(...face.normal).normalize();
   const center = new THREE.Vector3(...loadMarkerAnchor(marker, face));
-  const { start, end } = bearing ?? arrowPointsOutsideSurface(loadGlyphSurfacePoint(marker, face, scale), normal, loadArrowDirection(marker, face), ARROW_LENGTH * scale, 0.12 * scale);
+  const arrowOf = (of: ViewerLoadMarker) => bearingLoadArrow(of, face, scale) ?? arrowPointsOutsideSurface(loadGlyphSurfacePoint(of, face, scale), normal, loadArrowDirection(of, face), arrowLength(of, scale), 0.12 * scale);
+  const arrow = arrowOf(marker);
+  const { start, end } = arrow;
+  const { holdsToStretch } = marker;
+  const isHoldsToDrawn = showArrow && holdsToStretch !== undefined && holdsToStretch >= SHORTEST_STRETCH && holdsToStretch <= LONGEST_STRETCH;
   return (
     <group>
       {showArrow && <ArrowGlyph start={start} end={end} edited={marker.edited} isSetBack={marker.isOutOfCase} dashed={marker.value === undefined && !marker.fromStudy} scale={scale} />}
+      {hasHandle && showArrow && start.distanceTo(end) > 0.001 && <PullHandle ends={pullEnds(arrow, normal, HANDLE_GAP * scale)} tone={tone} scale={scale} />}
+      {isHoldsToDrawn && <HoldsToMark free={pullEnds(arrow, normal, 0).free} at={pullEnds(arrowOf({ ...marker, stretch: holdsToStretch }), normal, 0).free} axis={end.clone().sub(start)} isPassed={(marker.stretch ?? 1) > holdsToStretch} scale={scale} />}
       {showRing && <AnchorRing tone={tone} anchor={center} inner={0.045} outer={0.072} scale={scale} />}
       {marker.edited && !showArrow && <AnchorRing tone={tone} anchor={center} inner={0.1} outer={0.13} scale={scale} />}
       <LabelPlace position={(showArrow ? start : center).toArray()} label={{ id: `load:${marker.id}`, name, text, tone, inside: showRing }} />
+    </group>
+  );
+}
+
+const Z_AXIS = new THREE.Vector3(0, 0, 1);
+
+/** A ring where the free end of the arrow is when the load is as large as the goal allows. */
+function HoldsToMark({ free, at, axis, isPassed, scale }: { free: THREE.Vector3; at: THREE.Vector3; axis: THREE.Vector3; isPassed: boolean; scale: number }) {
+  const colors = useSceneColors();
+  const quaternion = new THREE.Quaternion().setFromUnitVectors(Z_AXIS, axis.clone().normalize());
+  const lead = at.clone().sub(free);
+  const color = isPassed ? colors.warning : colors.text;
+  return (
+    <group userData={{ openfeaHoldsTo: true }}>
+      <mesh position={at.toArray()} quaternion={quaternion} raycast={ignoreRays}>
+        <torusGeometry args={[0.13 * scale, 0.018 * scale, 12, 40]} />
+        <meshBasicMaterial color={color} toneMapped={false} />
+      </mesh>
+      {/* Where the arrow does not reach it yet, a thin line leads there. */}
+      {!isPassed && lead.length() > 1e-6 ? (
+        <group quaternion={new THREE.Quaternion().setFromUnitVectors(Z_AXIS, lead.clone().normalize())} position={free.clone().lerp(at, 0.5).toArray()}>
+          <mesh rotation={[Math.PI / 2, 0, 0]} raycast={ignoreRays}>
+            <cylinderGeometry args={[0.008 * scale, 0.008 * scale, lead.length(), 8]} />
+            <meshBasicMaterial color={color} toneMapped={false} />
+          </mesh>
+        </group>
+      ) : null}
+    </group>
+  );
+}
+
+/** Where an arrow is taken hold of: a ball with a rim. The part hides it like the arrow. */
+function PullHandle({ ends, tone, scale }: { ends: PullEnds; tone: "load" | "muted"; scale: number }) {
+  const colors = useSceneColors();
+  return (
+    <group userData={{ openfeaPull: { ...ends, radius: HANDLE_RIM * scale } } satisfies PullHandleData}>
+      {[{ radius: 0.07, color: colors.ground, side: THREE.FrontSide }, { radius: HANDLE_RIM, color: colors[tone], side: THREE.BackSide }].map(({ radius, color, side }) => (
+        <mesh key={side} position={ends.free.toArray()} raycast={ignoreRays}>
+          <sphereGeometry args={[radius * scale, 24, 16]} />
+          <meshBasicMaterial color={color} side={side} toneMapped={false} />
+        </mesh>
+      ))}
     </group>
   );
 }

@@ -8,7 +8,7 @@ import type { StepId } from "../../state/steps";
 import { PopupMenu } from "../ui/PopupMenu";
 import { RenameField } from "../ui/RenameField";
 
-const SECTION_ICONS: Record<StepId, LucideIcon> = {
+export const SECTION_ICONS: Record<StepId, LucideIcon> = {
   model: Box,
   material: Layers3,
   supports: Anchor,
@@ -20,7 +20,7 @@ const SECTION_ICONS: Record<StepId, LucideIcon> = {
   results: ChartColumn
 };
 
-const STATUS_ICONS: Record<OutlineStatus, { icon: LucideIcon; words: string } | null> = {
+export const STATUS_ICONS: Record<OutlineStatus, { icon: LucideIcon; words: string } | null> = {
   done: { icon: Check, words: "complete" },
   todo: { icon: Circle, words: "to do" },
   problem: { icon: AlertTriangle, words: "needs attention" },
@@ -222,6 +222,6 @@ function Row({ row, selected, tabStop, renaming, onOpen, onFocus, onKeyDown, onM
   );
 }
 
-function rowName({ label, detail, status, note }: OutlineRow): string {
+export function rowName({ label, detail, status, note }: OutlineRow): string {
   return [label, detail, note ?? STATUS_ICONS[status]?.words].filter(Boolean).join(", ");
 }

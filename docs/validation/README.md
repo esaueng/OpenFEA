@@ -31,6 +31,8 @@ The golden parity suite replays every recorded OpenCAE Core Cloud solve fixture 
 
 [solve-ladder.md](solve-ladder.md) records memory, accuracy and time of the CPU solver from about 30k to 500k DOF for a block, a bracket and a slender bar (`pnpm verify:solve-ladder --build`, manual, not CI), and explains the size limits that follow.
 
+[live-answer.md](live-answer.md) says when the answer that follows a load is exact, how it is checked against runs, and what it costs.
+
 ## Historical: Validate Deployed Cloud (retired 2026-07)
 
 The deployed-cloud validation flow (cloud health readiness, run creation through the Worker, runner-version cross-checks) was retired with the cloud infrastructure; the retired routes now return HTTP 410 (see [docs/cloud-retirement.md](../cloud-retirement.md) for the exact route list). The deploy gates that remain are `pnpm verify:cloudflare-config` (asserts the retired bindings stay absent) and the Cloudflare dry run:

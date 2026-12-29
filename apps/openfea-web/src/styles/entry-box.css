@@ -4,21 +4,23 @@
   position: absolute;
   top: 0;
   left: 0;
-  z-index: var(--z-viewer-overlay);
+  /* Over the scale, where the view is too narrow for both. */
+  z-index: calc(var(--z-viewer-overlay) + 1);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-1) var(--sp-15);
   width: max-content;
   max-width: calc(100% - 2 * var(--sp-2));
-  padding: var(--sp-1) var(--sp-2);
+  padding: var(--sp-15) var(--sp-2);
   color: var(--color-text);
   background: var(--color-surface);
-  border: var(--border-strong);
+  border: var(--border-thin);
   box-shadow: var(--shadow-panel);
   font-size: var(--fs-sm);
   /* It is measured, and can have the cursor, before it has its place. */
   opacity: 0;
+  border-radius: var(--radius-overlay);
 }
 
 .entry-box.placed {
@@ -60,4 +62,21 @@
 .entry-box-meaning {
   color: var(--color-text-muted);
   white-space: nowrap;
+}
+
+/* A row of its own, which does not make the box wider. */
+.entry-box-limit {
+  width: 0;
+  min-width: 100%;
+  color: var(--color-text-muted);
+}
+
+.entry-box-limit[data-passed] {
+  color: var(--color-warning);
+}
+
+.entry-box-more {
+  width: var(--control-h-sm);
+  height: var(--control-h-sm);
+  color: var(--color-text-muted);
 }

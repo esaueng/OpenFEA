@@ -69,6 +69,8 @@ function panelData({ select }: Workspace, inPhoneFrame: boolean, isPhone: boolea
       sampleAnalysisType: drafts.sampleAnalysisType,
       newLoadCase: select.newLoadCase(state)?.name,
       nextType: drafts.nextType,
+      pulled: state.viewer.pulled,
+      holdsTo: select.holdsToText(state),
       // A field that is covered cannot take it yet, and a phone has no box at the arrow.
       entryCursor: isCovered ? null : isPhone && drafts.cursor ? "form" : drafts.cursor,
       finerMeshAsked: drafts.finerFaceId !== null,

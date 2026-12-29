@@ -1,16 +1,6 @@
 /* Two results side by side: the strip, the bar, the two halves of the view and the table. */
 
-@media (min-width: 981px) {
-  .workspace.comparing {
-    grid-template-columns: minmax(360px, 1fr) 0;
-  }
-
-  .workspace.comparing.with-outline {
-    grid-template-columns: var(--outline-w) minmax(360px, 1fr) 0;
-  }
-}
-
-.workspace.comparing > .side-panel {
+.workspace.comparing .side-panel {
   display: none;
 }
 
@@ -102,7 +92,7 @@
 }
 
 .compared-head em {
-  color: var(--color-error);
+  color: var(--color-past);
   font-style: normal;
 }
 

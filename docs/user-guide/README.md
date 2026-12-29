@@ -48,17 +48,40 @@ the project that is still open.
 
 ## The workspace
 
-**The answer strip** above the part says where the open study stands: it asks for
-[what is still missing](#what-is-missing), shows how far a run is, and after a run
-gives the [answer](#the-answer). The button beside it is always the next thing to
-do.
+The part fills the window. Over it stand a bar at the top left, the answer at the
+bottom left and, on a result, the color scale at the bottom right. Everything
+else opens when you ask for it. A phone and an upright tablet have
+[a sheet under the part](#on-a-phone) instead.
 
-**The outline** on the left lists the project: its part, its studies, and
-everything in the open study with its value and state. Click a row to open it on
-the right. A row that needs something says what to do, such as "Hold the part",
-and the study above it counts what is missing.
-Clicking a load or support, here or its arrow, mark or label in the view, opens
-its form and marks its faces on the part.
+**The bar** has, from the left:
+
+- The project's name, which opens **the settings**.
+- [What the part shows](#what-the-part-shows), such as **Part** or **Stress**, and
+  how it is drawn. A result with several load cases or shapes has a menu for them
+  beside it.
+- Undo, redo once there is something to redo, and search.
+
+**The settings** say in a few lines how the open study is set up: its material,
+supports, loads, goal and mesh. Click a line and its form opens in the same place.
+A line that needs something says what to do, such as "Hold the part". With two
+studies or more they come first, to choose from, and the settings are open from
+the start. Below the lines:
+
+- **All settings** lists the whole project as **the outline**: the part, every
+  study, and everything in the open study with its value and state.
+- **Tables** opens a [table](#tables) under the part.
+- **Project** renames the project, starts, opens or saves one, and chooses its
+  storage, the units and the theme.
+
+**The answer strip** at the bottom left says where the open study stands: it asks
+for [what is still missing](#what-is-missing), shows how far a run is, and after a
+run gives the [answer](#the-answer). The button beside it is always the next thing
+to do. It is one line; click it for the reason and the figures, for **All results**,
+and for how far a sharp corner reaches.
+
+Clicking a load on the part, or its label, opens the box at its arrow, where you
+type its size. **⋯** in the box opens the whole form. So does a support with a
+number, such as a spring. One without a number opens its form at once. Either way its faces are marked.
 
 What you type is stored when you leave its field or press Enter, and also when
 you go on to something else: another row, another study, a run or a save. What
@@ -67,13 +90,14 @@ you choose from a list is stored at once. Each stored change is one undo step.
 - A field that is left as it was changes nothing, also when you typed the same
   number in another unit.
 - Text that cannot be used stays in its field with the reason under it, and the
-  old value goes on. When you leave the form, the row at the bottom, or on a
-  phone a message over the sheet, says that it was not taken. What needs the number waits until it is put right: a run, a mesh,
+  old value goes on. When you leave the form, a message
+  over the part, or on a phone over the sheet, says that it was not taken. What needs the number waits until it is put right: a run, a mesh,
   a mesh check, accepting an open place, or moving where the stress
   is judged from.
 - Escape does one thing at a time. It takes back what you typed in the field,
-  then what is picked with its card, then it closes the open form, and last the
-  open table. On a phone a table or the outline closes before the form it covers.
+  then what is picked with its card, then it closes the open load or support, then
+  the open table, and last the form of a section. On a phone a table or the outline
+  closes before the form it covers.
 
 In the outline:
 
@@ -81,15 +105,17 @@ In the outline:
 - Arrow keys walk through the rows, Enter opens, F2 renames a study, Delete
   removes.
 
-**The tables** open from the row of tabs at the bottom, above that row and under
-the part: the [table of the analysis](#the-table-of-the-analysis),
+<a id="tables"></a>
+**The tables** open under the part, from **Tables** in the settings or from the
+search: the [table of the analysis](#the-table-of-the-analysis),
 [Loads and cases](#load-cases), [Mesh check](#mesh), [Runs](#runs),
-[Element shapes](#mesh) and **Log**. A second click or Esc closes one. Drag its upper edge, or move the
+[Element shapes](#mesh) and **Log**. The row at the top of a table leads to the others, and Esc closes
+it. Drag its upper edge, or move the
 edge with the arrow keys, for more or less room. The number behind a name says
-how many shapes, moments, load steps, load cases, meshes, runs, poor elements or lines it holds. The rest of
-the row says what is going on. **Log** keeps those messages; it can be copied
-and cleared.
+how many shapes, moments, load steps, load cases, meshes, runs, poor elements or lines it holds.
+**Log** keeps what OpenFEA said; it can be copied and cleared.
 
+<a id="on-a-phone"></a>
 **On a phone or an upright tablet** the outline, the panel and the tables take
 turns in one sheet under the part, or beside it when the phone lies. **Outline**,
 **Details** and **Tables** in the bar at the lower edge choose between them, and
@@ -99,9 +125,8 @@ stop, or what the answer asks for. Drag the upper edge of the sheet for more or
 less room. What is refused or fails is said for a few seconds over the sheet;
 **Log** keeps it.
 
-**The Project menu** opens from the project's name in the top bar. There you
-rename the project, start, open or save one, and choose its storage, the units
-and the theme. On a phone Redo is there too.
+**The Project menu** opens there from the project's name in the top bar, with Redo
+in it, and the menus of what the part shows stand in a row over the part.
 
 **Search** (Ctrl K, ⌘K on macOS) finds every command, section, load and support
 by name.
@@ -115,6 +140,7 @@ by name.
 | H | Fit the part in the view |
 | S, F, P | Hold the picked faces, or put a force or a pressure on them. In a heat study S is a temperature and F a heat flux |
 | Arrow keys, Enter | In the view: go through the faces, pick one, then do the filled action of its card |
+| Up, Down | In the size of a load: larger or smaller, in round steps. Shift makes the steps fine, Page Up and Page Down go ten at once. The study has the new size when you let go of the key |
 | 1, 2 | On a result: show stress, movement |
 | , and . | On a result: load case before and after |
 | B | On a result: bent shape on or off. A shape of a vibration or buckling study is always drawn bent |
@@ -123,7 +149,7 @@ by name.
 | Tab, then Left and Right | In the row under the part: go through its buttons, or on its slider to the position before and after. Shift moves by ten, Home and End go to the first and last |
 | C | On a result: compare two runs or load cases, and back |
 | X | While comparing: one at a time, at the same place |
-| Esc | Close the comparison, else take back what is typed or picked, else close the open form, else the table under the part |
+| Esc | Close the comparison, else take back what is typed or picked, else close the open load or support, else the table under the part, else the open form |
 
 **Keyboard shortcuts** in the Project menu, or in the search, lists these keys.
 The keys without Ctrl can be turned off there; the hints for them then go too. They do nothing while you type in
@@ -140,8 +166,8 @@ converts with its offset; a temperature difference does not.
 
 ## Choose an analysis
 
-A project holds any number of studies of the same part. **New study** in the
-outline adds one from the open study and copies what applies: supports and loads
+A project holds any number of studies of the same part. **New study** under
+**All settings** adds one from the open study and copies what applies: supports and loads
 that the other analysis cannot use are not copied, and OpenFEA says so.
 
 | Analysis | Also called | It answers | Needs |
@@ -179,8 +205,8 @@ The answer strip asks for one thing at a time and has the button that answers it
    copies those this analysis can use, with the connections if this study has
    none, and says what it left out or changed.
 4. **Type the force of L1.** For a load or support without its number, such as a
-   spring support without its stiffness. The button opens its form with the cursor
-   in that field. A bolt preload also asks for the face it pulls against.
+   spring support without its stiffness. The button puts the cursor in that field,
+   in the box at its arrow or in its form. A bolt preload also asks for the face it pulls against.
 5. **The part can slide along X.** See [a part that can move](#a-part-that-can-move).
 
 The questions are an offer. You can do everything in any order, and a question
@@ -222,17 +248,36 @@ Escape or a click on empty space clears them. A drag turns the view, Shift and a
 drag moves it, and neither picks. While **Section** cuts the part open, a click
 reaches only what is still to be seen; the cut itself is no face.
 
+**Pull the arrow of a load** to change its size. While a load is open its arrow has
+a round handle at the end that leads away from the part. Twice the length is
+twice the load. The arrow is drawn at 0.4 to 4 times its length; beyond that only
+the number goes on. The size goes in round steps, with Shift in fine ones, and the
+study has it when you let go; then the arrow is as long as before. Escape while
+you pull gives back the size it had. The direction stays: choose it in the form
+of the load. A pressure all round a hole has no arrow, so its size is typed.
+
+**The answer follows the load** in a static study while its form is open, once the
+part is meshed. The answer strip says **Holds so far** or **Misses your goal**
+with the safety factor and the movement. The colors follow too in von Mises stress and
+in movement; the other views keep showing the last run, and the strip says so. A
+ring on the line of the arrow shows the largest
+size that meets the goal. The answer names it, and a sharp corner that is left out of it. This is not
+a run: nothing of it is stored or exported, and **Run** gives the answer. It does not
+follow where parts can separate, the material can yield, a temperature comes from
+another study, or the mesh is very large. How exact it is stands in
+[Live answer](../validation/live-answer.md).
+
 **In Results** a click reads the value there. The card that a right click or a
 tap with a finger opens has **Read the value here**. A result that came without
 its part has no faces to pick. **In Connections** a click chooses the first and then the second
 of the two faces to join.
 
-**Not in sight:** at the edge of the view names the largest faces that are
-turned away from you while you set up supports, loads or connections. They work
-like those behind a click, so you do not have to turn the part.
+**Faces not in sight**, in the menu of what the part shows, names the largest faces
+that are turned away from you while you set up supports, loads or connections. They
+work like those behind a click, so you do not have to turn the part. A phone names
+them at the edge of the view.
 
-**On a phone** there is no view cube; the views are in the menu **View** over the
-part. The card stands over the sheet, so that the part stays in view. It shows
+**On a phone** the card stands over the sheet, so that the part stays in view. It shows
 one face behind and one load or support, and the others in a menu beside it.
 
 **From the keyboard**, Tab to the view. The arrow keys go through the faces and
@@ -258,9 +303,9 @@ pointed out.
   part; the next support or load you add then acts on them. Rename or delete a
   name beside it. One that a support, load or connection uses cannot be deleted,
   and its row says what uses it.
-- The bar over the part switches between **Part** and **Mesh**. Its menu **View**
-  shows the dimensions, aims the camera along an axis, and cuts the part open
-  along X, Y or Z.
+- The menu of what the part shows switches between **Part** and **Mesh**, shows the
+  dimensions, aims the camera along an axis, and cuts the part open along X, Y or
+  Z. On a phone these are in **View** over the part.
 - The bracket sample is a simplified shape made for the solver, not a STEP file.
   The beam, cantilever and column are plain rectangular bars.
 
@@ -289,15 +334,16 @@ Pick a face and press **Hold**, or choose another type under **⋯** or in the
 panel. You can also choose the type first and click the face after it, or take the
 face from the list under **Choose a face**. Supports and loads work the same way:
 
-- The support or load is there at once and opens in its form: size, direction,
-  faces, what else its type needs, and its type. With several load cases it says
+- The support or load is there at once. One with a size opens as a box at its
+  arrow, where you type it; **⋯** in the box opens its form: size, direction,
+  faces, what else its type needs, and its type. Others open their form at once. With several load cases it says
   which ones a load is in. **Remove** is in the **⋯** menu.
 - A size is never filled in for you. Until you type it, the arrow is dashed and
   the study does not run. Escape in the empty field takes
   the new support or load back, as long as you changed nothing else about it.
-- While its form is open, a box with the same size and direction stands at its
-  arrow. Beside it you read what the size means, such as **about 153 kg**. On a
-  phone there is only the form, under the part.
+- The form says what the size means, such as **about 153 kg**. In a window up to
+  980 px wide the form is under the part, and the box says it too and has the
+  direction. On a phone there is only the form.
 - To add a face, Ctrl-click it (⌘-click on macOS) or use **Add a face**. The same
   click or the × at its name takes it off; one face has to stay. A plain click
   opens the card of the face, with **Move … here** and **Add to …**.
@@ -565,7 +611,7 @@ button there: it names the mesh that is worth trying next. The table then has bo
 runs side by side, with each natural frequency or load factor, the largest movement or
 the temperatures, and how much each changed. Runs that are far apart ask for a third,
 finer one. Two meshes of nearly the same size show nothing about each other: the button
-then names an element size that differs enough. The answer above the part uses the same
+then names an element size that differs enough. The answer uses the same
 comparison.
 
 ### Solver settings
@@ -617,7 +663,7 @@ at any time: it is one undo step, and the results stay current.
 
 ## Run
 
-**Run simulation** is in the answer strip above the part once nothing is missing.
+**Run simulation** is in the answer strip once nothing is missing.
 Before that the strip asks for [what is missing](#what-is-missing), and Ctrl/⌘
 Enter names it. While a run is going it
 shows the phase and the progress, and **Stop** ends it. A run that is stopped or
@@ -738,35 +784,36 @@ A new run opens on what decides its goal: the quantity asked for, in the load
 case, shape or moment that decides. Where nothing is asked, a load over time
 opens at its highest stress. A project you open shows what it was saved with.
 
-The bar over the part says what you see and changes it:
+<a id="what-the-part-shows"></a>
+The menu beside the project's name says what the part shows, and changes it:
 
-- **The first menu** chooses what the colours show, for example **Stress, von
+- **Colours**, for example **Stress, von
   Mises**, **Movement** or **Safety factor**. It lists what this result has.
-  **Part** and **Mesh** at its end show the plain part or its element mesh
+  **Part** and **Mesh** after them show the plain part or its element mesh
   instead. The result stays on the part in every section until you choose one of
   them, also while you change a load or a support.
-- **Load cases.** With several cases, each has a tab, and so has the
-  **Envelope**: the highest stress at each node over all of them, and the case it
-  came from. A tab shows the lowest safety factor of its case where there is room,
+- **Load cases.** Several cases have a menu of their own beside it, and so has the
+  **Envelope** in it: the highest stress at each node over all of them, and the case it
+  came from. Each has the lowest safety factor of its case beside it,
   and the same case as in the table is marked **worst**. A case that misses the
   goal is red with a cross. The panel names the case its figures belong to.
-- **Bent** draws the part as it moves, enlarged by the factor beside it. Click
-  the factor to change it. **Automatic** makes the movement visible, **True
+- **Bent shape** draws the part as it moves, enlarged by the factor in the line
+  below it. Click that line to change it. **Automatic** makes the movement visible, **True
   scale** draws it as far as it really moves, **Factor** takes your own number.
-- **Shapes.** A vibration or buckling study has a tab for each shape, with its
-  frequency or its load factor. More than six share one menu. A shape that
+- **Shapes.** A vibration or buckling study has a menu of its shapes, each with its
+  frequency or its load factor. A shape that
   misses the goal is red with a cross. Shapes are always drawn bent: **Drawn**
   sets how far, and changes only the picture, because only the shape is known
   and not how far it moves.
-- **Mesh** draws the solved mesh over the result, so you can see how many
-  elements carry a peak.
-- **View** at the end of the bar has the camera: **Fit the part**, a look along
-  X, Y or Z, and **Perspective**. **Section** is there too. The view cube and
-  **Fit** under it do the same with the mouse.
+- **Mesh over the colors** draws the solved mesh over the result, so you can see how
+  many elements carry a peak.
+- **The camera**: **Fit the part**, a look along X, Y or Z, and **Perspective**.
+  Drag the part to turn it. **Section** is there too.
+- **All labels** keeps the labels of supports, loads and the highest value on the
+  part.
 
-In a narrow window **Bent**, **Drawn**, **Mesh** and **Compare** move into
-**View**, and load cases and shapes into a menu.
-The shown case and the worst one stay in the bar the longest.
+On a phone all of this stands in a row over the part: a menu for the colours, tabs
+or a menu for load cases and shapes, and **View** for the rest.
 
 The row under the part is there when the result has more than one position:
 
@@ -793,8 +840,9 @@ At the view you also find:
   or where the material changed after the run. Click a number at either end to
   type your own: values below it are grey, values above it magenta, and the
   scale lists both. The **⋯** menu switches between continuous colours and 8
-  bands. The scale stands at the left edge of the view. On a phone, or in a small
-  view as over an open table, it is a band above the part, and that menu also has the ends. A report names the limit its colours end at.
+  bands. The scale stands at the bottom right and shows its highest value; point at it,
+  or go to it with Tab, for the others and these choices. On a phone it is a band
+  above the part, and that menu also has the ends. A report names the limit its colours end at.
 - **Loads and supports.** An arrow shows each load of the case you see, with
   its factor, such as **L1 1,000 N × 1.35**. A negative factor
   turns the arrow round, and the label says **reversed**. The envelope shows
@@ -802,12 +850,13 @@ At the view you also find:
   switched off are left out. On an **outdated** result the arrows show the loads
   as they are now. Hatching runs along the edge of what is held, so the colours
   on the held face stay in sight. In **Bent** the marks move with the part.
-- **Labels** of loads, supports, the highest value and pinned points stand beside the part, with
+- **Labels** of loads, supports and the highest value show when you point at their
+  place, and on a phone always. Those of pinned points stay. They stand beside the part, with
   a line to their place, or above it where there is no room. **behind** says that
   the part hides the place: click the label and the view turns to it. In a small
   view with many loads the labels show only their names, and a label that finds
   no room is left out until you turn or enlarge the view.
-- **Section**, in the menu **View**, cuts the part open and shows the result
+- **Section** cuts the part open and shows the result
   inside the material on the same colours. The row under the bar, on a phone in the
   panel, sets the axis, the side and the place of the cut. Its stress is averaged at the nodes, like the surface colours,
   so it stays below the highest stress in the panel. A hatched cut has no result to
@@ -818,8 +867,8 @@ At the view you also find:
 
 ### The table of the analysis
 
-Most analyses have a table of their own, the first in the row of
-[tables](#the-workspace) at the bottom. It opens by itself after the first run,
+Most analyses have a table of their own, the first under **Tables** in the
+[settings](#the-workspace) and in the row at the top of an open table. It opens by itself after the first run,
 unless you have opened or closed a table before, and is then as high as what is in it.
 After that it stays as you leave it. On a phone it stays closed until you open it.
 
@@ -887,7 +936,7 @@ report and export names the basis.
 
 ### Runs
 
-**Runs** at the bottom lists the last 20 finished runs of a study, one row each:
+**Runs**, one of the [tables](#tables), lists the last 20 finished runs of a study, one row each:
 its number, when it ran, what changed in the setup, for example
 `Mesh: medium → fine` or `L1: Force 500 N → Force 800 N`, its main figures with
 the change against the run before, and its number of nodes. The run on the part
@@ -903,12 +952,12 @@ The list is saved in the project file, and undo does not remove it.
 
 ### Compare two runs or load cases
 
-**Compare** over the part, or C, sets the shown run beside the one before it.
+**Compare**, in the menu of what the part shows, or C, sets the shown run beside the one before it.
 With one run and several load cases it takes the shown case and the worst other
-one. You can also tick two runs under **Runs**, or Ctrl-click (⌘-click on macOS;
-long press by touch) a load case over the part to set it beside the shown one.
-The command search offers the shown case with the worst other one too, and so
-does the menu that the cases fold into on a phone. After a new run the button
+one. You can also tick two runs under **Runs**, or press a load case in the row
+over the part of a phone long to set it beside the shown one.
+The command search and the menu of the load cases offer the shown case with the
+worst other one too. After a new run the button
 offers the run before.
 
 - The line at the top says how the two differ, then what you changed between

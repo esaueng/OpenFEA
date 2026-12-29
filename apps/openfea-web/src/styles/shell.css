@@ -1,9 +1,5 @@
 /* The workspace shell: outline, panel footer, study picker and popup menus. Panels and the viewer are styled in app.css. */
 
-.workspace.with-outline {
-  grid-template-columns: var(--outline-w) minmax(360px, 1fr) var(--context-w);
-}
-
 .outline-dock {
   grid-row: 1 / -1;
   min-width: 0;
@@ -29,9 +25,9 @@
 .outline-header h2 {
   flex: 1;
   margin: 0;
-  color: var(--color-text-muted);
-  font-size: var(--fs-sm);
-  font-weight: var(--fw-medium);
+  color: var(--color-text);
+  font-size: var(--fs-base);
+  font-weight: var(--fw-semibold);
 }
 
 .outline-header .text-button {
@@ -50,13 +46,13 @@
 
 .outline-row {
   position: relative;
-  min-height: 30px;
+  min-height: 32px;
   display: flex;
   align-items: center;
   gap: var(--sp-2);
   padding: 0 var(--sp-2);
   color: var(--color-text);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-sm);
   font-size: var(--fs-sm);
   cursor: pointer;
   user-select: none;
@@ -85,11 +81,11 @@
 .outline-row.selected {
   color: var(--color-text);
   background: var(--color-selected);
-  box-shadow: inset 3px 0 0 var(--color-text);
+  box-shadow: inset 0 0 0 1.5px var(--color-chosen);
 }
 
 .outline-row.selected .outline-row-icon {
-  color: var(--color-text);
+  color: var(--color-chosen);
 }
 
 .outline-row-icon {
@@ -173,11 +169,11 @@
 }
 
 .outline-row.missed .outline-row-status {
-  color: var(--color-error);
+  color: var(--color-past);
 }
 
 .outline-row.busy .outline-row-status {
-  color: var(--color-text);
+  color: var(--color-chosen);
   animation: outline-busy 1.1s linear infinite;
 }
 
@@ -287,6 +283,7 @@
 .study-type-list {
   min-height: 0;
   overflow-y: auto;
+  padding: var(--sp-2) 0;
 }
 
 .study-type-option {
@@ -294,15 +291,17 @@
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   gap: var(--sp-3);
-  padding: var(--sp-3) var(--sp-4);
+  padding: var(--sp-3) var(--sp-2);
   color: var(--color-text-muted);
   cursor: pointer;
+  margin: 0 var(--sp-2);
+  border-radius: var(--radius-sm);
 }
 
 .study-type-option + .study-type-option::before {
   content: "";
   position: absolute;
-  inset: 0 var(--sp-4) auto;
+  inset: 0 var(--sp-2) auto;
   border-top: var(--border-thin);
 }
 
@@ -313,7 +312,13 @@
 .study-type-option:has(input:checked) {
   color: var(--color-text);
   background: var(--color-selected);
-  box-shadow: inset 3px 0 0 var(--color-text);
+  box-shadow: inset 0 0 0 1.5px var(--color-chosen);
+}
+
+/* The ring stands in for the line above it and the one below. */
+.study-type-option:has(input:checked)::before,
+.study-type-option:has(input:checked) + .study-type-option::before {
+  border-top-color: transparent;
 }
 
 .study-type-option:has(input:focus-visible) {
@@ -384,7 +389,7 @@
   overflow-y: auto;
   background: var(--color-surface);
   border: var(--border-thin);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-overlay);
   box-shadow: var(--shadow-panel);
 }
 
@@ -451,7 +456,7 @@
 
 .popup-menu-check {
   flex: none;
-  color: var(--color-text);
+  color: var(--color-chosen);
 }
 
 .popup-menu button.destructive {

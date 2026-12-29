@@ -4,9 +4,11 @@ import type { Constraint, Load, Project, SupportComponent } from "@openfea/schem
 import { SUPPORT_COMPONENTS } from "@openfea/schema";
 import { boundaryDefinition, LOAD_DEFINITIONS, missingQuantity, STUDY_TYPES, type BoundaryControl } from "@openfea/study-core";
 import { bearingAxis, nearestDirectionAcross, runsAlongAxis } from "../../../bearingFaces";
+import { ONE_COLUMN_QUERY, useMediaQuery } from "../../../hooks/useMediaQuery";
 import { directionChoiceForVector, storedLoadDirectionVector, type LoadApplicationPoint } from "../../../loadPreview";
 import { isInEmptyNumber, type EntryActions } from "../../../state/entryActions";
-import { entryName, entryTypeOptions, quantityProblem, storedQuantity, type Entry, type EntryRef, type EntryType } from "../../../state/entryCommands";
+import { entryName, entryTypeOptions, pullableQuantity, quantityProblem, storedQuantity, type Entry, type EntryRef, type EntryType } from "../../../state/entryCommands";
+import type { ViewerState } from "../../../state/workspaceState";
 import { displayFacesForEntry, SYMMETRY_MODAL_NOTE, SYMMETRY_SUPPORT_TOLERANCE_NOTE } from "../../../supportDescriptions";
 import { capitalize } from "../../../textCase";
 import { MenuButton } from "../../ui/PopupMenu";
@@ -29,14 +31,19 @@ interface EntryFormProps {
   /** Puts the cursor in the first number, once. */
   takesCursor: boolean;
   onCursorTaken: () => void;
+  /** Up to which size of the load the goal is met, where that is known. */
+  holdsTo?: string | null;
+  /** The size of the load while its arrow is pulled. */
+  pulled: ViewerState["pulled"];
   onOpenSheet: RightPanelProps["onOpenSheet"];
   onBack: () => void;
 }
 
 /** The one form of a support or load. What is chosen in it is stored at once, and what is typed when its field is left. */
-export function EntryForm({ entry, entryRef, project, context, entries, takesCursor, onCursorTaken, onOpenSheet, onBack }: EntryFormProps) {
+export function EntryForm({ entry, entryRef, project, context, entries, takesCursor, onCursorTaken, holdsTo, pulled, onOpenSheet, onBack }: EntryFormProps) {
   const { study, displayModel, unitSystem } = context;
   const { terms } = STUDY_TYPES[study.type];
+  const inPhoneFrame = useMediaQuery(ONE_COLUMN_QUERY);
   const [typed, setTyped] = useState<{ key: string; value: number | undefined } | null>(null);
   const [refused, setRefused] = useState<{ reason: string; entry: Entry } | null>(null);
   const onResult = (reason: string | null) => setRefused(reason === null ? null : { reason, entry });
@@ -46,27 +53,30 @@ export function EntryForm({ entry, entryRef, project, context, entries, takesCur
   const load = entryRef.kind === "load" ? entry as Load : null;
   const types = entryTypeOptions(study, entryRef, displayModel);
   const inCases = load && casesText(study, load, unitSystem);
-  const shown = typed ? withTyped(entry, typed.key, typed.value) : entry;
+  const changing = typed ?? (pulled?.ref.id === entry.id ? { key: pulled.key, value: pulled.stored } : null);
+  const shown = changing ? withTyped(entry, changing.key, changing.value) : entry;
   const weight = load && forceAsWeight(shown as Load, unitSystem);
   const effect = [weight && capitalize(weight), entryEffect(entryRef, shown, context) ?? unknownEffect(shown, context)].filter(Boolean).join(". ");
   const fromStudy = typeof entry.parameters.sourceStudyId === "string";
   const [firstQuantity] = definition.quantities;
   const asked = missingQuantity(entry) ?? firstQuantity;
+  const pullable = pullableQuantity(entry);
 
   const quantityField = (quantity: (typeof definition.quantities)[number]) => (
     <StoredQuantityField
       key={`${entry.type}:${quantity.key}`}
       name={quantity.label}
       kind={quantity.kind}
-      value={storedQuantity(entry, quantity.key)}
+      value={pulled?.ref.id === entry.id && pulled.key === quantity.key ? pulled.stored : storedQuantity(entry, quantity.key)}
       unitSystem={unitSystem}
       example={quantity.example[unitSystem]}
       check={(value) => quantityProblem(entry, name, quantity.key, value)}
+      steps={quantity.key === pullable?.key ? { onStep: (count, fine) => entries.step(entryRef, count, fine), onEnd: entries.endSteps } : undefined}
       onStore={(value) => {
         if (value === undefined) return;
         onResult(entries.setQuantity(entryRef, quantity.key, value));
         // After Enter the cursor goes on to the next number, if one is missing.
-        if (form.current?.contains(document.activeElement) && missingQuantity(withTyped(entry, quantity.key, value))) entries.open(entryRef, true);
+        if (form.current?.contains(document.activeElement) && missingQuantity(withTyped(entry, quantity.key, value))) entries.open(entryRef, "form");
       }}
       onTyped={(value) => setTyped(value === null ? null : { key: quantity.key, value })}
       takesCursor={takesCursor && quantity === asked}
@@ -116,7 +126,8 @@ export function EntryForm({ entry, entryRef, project, context, entries, takesCur
         title={<><span className={load ? "load-mark" : undefined}>{name}</span> {entryTitle(entry.type)}</>}
         aside={(
           <div className="entry-form-actions">
-            <button className="icon-button" type="button" aria-label={`Back to all ${load ? terms.loads : terms.supports}`} title={`All ${load ? terms.loads : terms.supports}`} onClick={onBack}><ArrowLeft size={16} aria-hidden="true" /></button>
+            {/* In a wide window the card around the form leads back. */}
+            {inPhoneFrame ? <button className="icon-button" type="button" aria-label={`Back to all ${load ? terms.loads : terms.supports}`} title={`All ${load ? terms.loads : terms.supports}`} onClick={onBack}><ArrowLeft size={16} aria-hidden="true" /></button> : null}
             <MenuButton className="icon-button" label={`More for ${name}`} title="More" items={() => [{ id: "remove", label: `Remove ${name}`, destructive: true, run: () => void entries.remove(entryRef) }]}><MoreHorizontal size={16} aria-hidden="true" /></MenuButton>
           </div>
         )}
@@ -131,6 +142,7 @@ export function EntryForm({ entry, entryRef, project, context, entries, takesCur
         {definition.controls.map(control)}
         {load && <NearestDirection load={load} context={context} onChange={(direction) => onResult(entries.setDirection(entryRef, direction))} />}
         {definition.quantities.length || effect ? <p className="boundary-effect" aria-live="polite">{effect}</p> : null}
+        {holdsTo ? <p className="field-note">{holdsTo}</p> : null}
         {refused?.entry === entry ? <p className="field-error" role="alert">{refused.reason}</p> : null}
         {load ? loadWarnings(load, context).map((warning) => <PanelWarning key={warning}>{warning}</PanelWarning>) : null}
         {definition.caution ? <p className="panel-copy">{definition.caution}</p> : null}

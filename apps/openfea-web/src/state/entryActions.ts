@@ -1,9 +1,11 @@
 import type { DisplayFace, Study, SupportComponent } from "@openfea/schema";
 import { boundaryDefinition } from "@openfea/study-core";
+import { fromDisplayUnit, toDisplayUnit } from "@openfea/units";
+import { pulledSize, steppedSize } from "../arrowPull";
 import { inPointerWords } from "../hooks/useMediaQuery";
 import type { LoadDirectionChoice } from "../loadPreview";
 import type { DocumentActions } from "./documentActions";
-import { addEntryToStudy, addFacesToEntry, changeEntryType, entryOf, kindOfType, moveEntryToFace, quantityAtArrow, removeEntryFromStudy, setDisplacementComponent, setEntryParameters, setEntryQuantity, setHeldComponents, setLoadDirection, setOpposingFace, setPayloadMass, STEP_OF, toggleEntryFace, weighsItsMaterial, type EntryRef, type EntryType } from "./entryCommands";
+import { addEntryToStudy, addFacesToEntry, changeEntryType, entryOf, entryName, kindOfType, moveEntryToFace, pullableQuantity, quantityAtArrow, quantityProblem, removeEntryFromStudy, setDisplacementComponent, setEntryParameters, setEntryQuantity, setHeldComponents, setLoadDirection, setOpposingFace, setPayloadMass, STEP_OF, storedQuantity, toggleEntryFace, weighsItsMaterial, type EntryRef, type EntryType } from "./entryCommands";
 import { navigateToEntry, navigateToStep, trackStep, withoutPicks } from "./navigation";
 import { say, type WorkspaceRuntime } from "./runtime";
 import { patchSlice, studyOf, type DraftState, type WorkspaceState } from "./workspaceState";
@@ -18,6 +20,38 @@ export function createEntryActions(runtime: WorkspaceRuntime, documents: Pick<Do
 
   function change(verb: "Edit" | "Move" | "Remove", { kind }: Pick<EntryRef, "kind">, edit: Change, after?: (state: WorkspaceState) => WorkspaceState): string | null {
     return documents.editBoundary(`${verb} ${kind}`, (study, state) => (state.document.displayModel ? edit(study, state.document.displayModel, state) : null), after);
+  }
+
+  /** Shows another size of a load, which the study does not have yet. Sizes are in the shown unit: the one it has, and the one on screen. */
+  function showPulled(ref: EntryRef, sizeFrom: (stored: number, current: number) => number): void {
+    store.update((state) => {
+      const study = studyOf(state);
+      const entry = study && entryOf(study, ref);
+      const quantity = entry && pullableQuantity(entry);
+      if (!quantity) return state;
+      const { pulled } = state.viewer;
+      const { key, kind } = quantity;
+      const unitSystem = select.unitSystem(state);
+      const stored = storedQuantity(entry, key)!;
+      const current = pulled?.ref.id === ref.id ? pulled.stored : stored;
+      const [size, shown] = [stored, current].map((value) => toDisplayUnit(value, kind, unitSystem)) as [number, number];
+      const next = sizeFrom(size, shown);
+      const value = next === size ? stored : fromDisplayUnit(next, kind, unitSystem);
+      if ((pulled && value === current) || quantityProblem(entry, entryName(study, ref), key, value)) return state;
+      return patchSlice(state, "viewer", { pulled: { ref, key, stored: value } });
+    });
+  }
+
+  /** Whether the pointer has hold of the arrow. */
+  let isHeld = false;
+
+  /** Stores what is on screen, as one change however far it went, or takes it back. */
+  function endPull(keep: boolean): void {
+    isHeld = false;
+    const { pulled } = store.getState().viewer;
+    if (!pulled) return;
+    if (keep) change("Edit", pulled.ref, (study, _displayModel, state) => setEntryQuantity(study, pulled.ref, pulled.key, pulled.stored, select.unitSystem(state)));
+    store.update((state) => patchSlice(state, "viewer", { pulled: null }));
   }
 
   /** The faces of the open entry stay marked while they change. */
@@ -74,15 +108,35 @@ export function createEntryActions(runtime: WorkspaceRuntime, documents: Pick<Do
       });
     },
 
-    /** Opens the form of one that lacks something, with the cursor in its number, also when it is open already. */
-    open(ref: EntryRef, inNumber: boolean): void {
+    /** Opens one that lacks something, with the cursor in its number, also when it is open already: at its arrow, or else in its form. Without a cursor its form opens. */
+    open(ref: EntryRef, cursor: DraftState["cursor"]): void {
       const { openEntry } = store.getState().navigation;
-      const open = () => store.update((state) => opened(state, ref, inNumber ? "form" : null, state));
+      const open = () => store.update((state) => {
+        const next = opened(state, ref, cursor, state);
+        return next.drafts.cursor === "box" ? next : patchSlice(next, "settings", { showsForm: true });
+      });
       if (openEntry?.kind === ref.kind && openEntry.id === ref.id) open();
       else edits.leave(open);
     },
 
     setQuantity: (ref: EntryRef, key: string, stored: number) => change("Edit", ref, (study, _displayModel, state) => setEntryQuantity(study, ref, key, stored, select.unitSystem(state))),
+    /** The arrow of a load is taken hold of. What was stepped to with a held key counts first, and then what is typed in a field, which came after it. */
+    startPull(): void {
+      endPull(true);
+      const note = edits.untaken();
+      isHeld = true;
+      if (note) say(runtime, note);
+    },
+    /** Its arrow is `stretch` times as long as the study has it. */
+    pull: (ref: EntryRef, stretch: number, fine: boolean): void => showPulled(ref, (size) => pulledSize(size, stretch, fine)),
+    endPull,
+    /** The same with a key, from the size on screen. While the arrow is held, a key neither changes nor stores it. */
+    step(ref: EntryRef, steps: number, fine: boolean): void {
+      if (!isHeld) showPulled(ref, (size, current) => steppedSize(size, current, steps, fine));
+    },
+    endSteps(keep: boolean): void {
+      if (!isHeld) endPull(keep);
+    },
     setDirection: (ref: EntryRef, choice: LoadDirectionChoice) => change("Edit", ref, (study, displayModel) => setLoadDirection(study, ref, choice, displayModel)),
     setRemotePoint: (ref: EntryRef, remotePoint: [number, number, number]) => change("Edit", ref, (study) => setEntryParameters(study, ref, { remotePoint }, "remote point changed")),
     setHeld: (ref: EntryRef, components: readonly SupportComponent[], shown: string) => change("Edit", ref, (study) => setHeldComponents(study, ref, components, shown)),
@@ -130,5 +184,8 @@ function opened(state: WorkspaceState, ref: EntryRef, wanted: DraftState["cursor
   const made = !entryOf(studyOf(before)!, ref);
   const typed = boundaryDefinition(entry.type).quantities.length > 0 && !weighsItsMaterial(entry);
   const cursor: DraftState["cursor"] = typed ? wanted === "box" && !quantityAtArrow(entry) ? "form" : wanted : null;
-  return patchSlice(navigateToEntry(state, study, ref.kind, ref.id), "drafts", { nextType: null, cursor, madeEntryId: made || state.drafts.madeEntryId === ref.id ? ref.id : null });
+  const next = navigateToEntry(state, study, ref.kind, ref.id);
+  // What has a number at its arrow is set up there. A plain fixed support asks for nothing more.
+  const needsForm = cursor === "form" || (made && !quantityAtArrow(entry) && boundaryDefinition(entry.type).controls.length > 0);
+  return patchSlice(needsForm ? patchSlice(next, "settings", { showsForm: true }) : next, "drafts", { nextType: null, cursor, madeEntryId: made || state.drafts.madeEntryId === ref.id ? ref.id : null });
 }

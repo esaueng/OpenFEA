@@ -19,7 +19,7 @@ export interface AnimationClock {
   cancel: (handle: number) => void;
 }
 
-const browserClock: AnimationClock = {
+export const browserClock: AnimationClock = {
   request: (callback) => window.requestAnimationFrame(callback),
   cancel: (handle) => window.cancelAnimationFrame(handle)
 };
@@ -221,7 +221,7 @@ export function createPlaybackController(runtime: WorkspaceRuntime, services: Pi
   };
 }
 
-function createFrameChannel(): ResultPlaybackFrameController & { setPackedFrame: (cache: PackedPreparedPlaybackCache, framePosition: number) => void; clear: () => void } {
+export function createFrameChannel(): ResultPlaybackFrameController & { setPackedFrame: (cache: PackedPreparedPlaybackCache, framePosition: number) => void; clear: () => void } {
   let snapshot: ResultPlaybackFrameSnapshot | null = null;
   const listeners = new Set<(snapshot: ResultPlaybackFrameSnapshot) => void>();
   return {

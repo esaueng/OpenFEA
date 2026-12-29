@@ -134,7 +134,7 @@ describe("yes", () => {
     const settled = check("down", [[57, 59.6, 60], [39, 40, 40]], ["corner", "rest"]);
     const { regions } = settled.rungs[2]!;
     const coarse = { ...settled, rungs: settled.rungs.with(2, { ...settled.rungs[2]!, regions: { ...regions, corner: { ...regions!.corner!, meshTooCoarse: true } } }) };
-    expect(down({ stress: { corner: 60, rest: 40 } }, [settled])).toMatchObject({ kind: "yes", openPoints: [] });
+    expect(down({ stress: { corner: 60, rest: 40 } }, [settled])).toMatchObject({ kind: "yes", openPoints: [], settledPlaces: ["corner"] });
     expect(down({ stress: { corner: 60, rest: 40 } }, [coarse])).toMatchObject({ kind: "undecided", openPoints: [{ id: "corner" }] });
   });
 

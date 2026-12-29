@@ -3,6 +3,7 @@ import { manufacturingProcessForId, normalizeManufacturingParameters, resolveMat
 import { isBucklingResultSummary, isModeShapeResultSummary, isStructuralResultSummary, isThermalResultSummary } from "@openfea/schema";
 import type { Project, ResultField, Study } from "@openfea/schema";
 import { columnOfResult, loadColumns, type LoadColumn } from "@openfea/study-core";
+import { matchesMedia, ONE_COLUMN_QUERY } from "../hooks/useMediaQuery";
 import { printLayerOrientationForViewer } from "../appShellState";
 import { assignedFaceTintsForStudy } from "../assignedFaceTints";
 import { workingSelectionFaceIds } from "../components/viewer/selection";
@@ -27,11 +28,15 @@ import type { PrintLayerOrientation, ResultMode, ViewMode } from "../workspaceVi
 import { answerFor, type LeftOutWithin } from "./answer";
 import { answerButtons, type AnswerButton } from "./answerActions";
 import { isAnalysisAnswer, judgedByRule, staticAnswerOf, type StudyAnswer } from "./answerRule";
-import { answerStrip, phoneButtons, type Strip } from "./answerStrip";
+import { answerStrip, phoneButtons, resultStatement, statementText, type Strip } from "./answerStrip";
 import { resultColorScaleFor } from "./colorScale";
 import { gapsOf, meshGaps, missingText, type Gap } from "./gaps";
 import { goalOf } from "./goals";
-import { entryOf, quantityAtArrow } from "./entryCommands";
+import { entryOf, pullableQuantity, quantityAtArrow, storedQuantity } from "./entryCommands";
+import { answerAtSize, holdsToSentence, liveAnswerFor } from "./liveAnswer";
+import { createLiveFigures } from "./liveFigures";
+import { livePictureFor } from "./liveSurface";
+import { hasSameMaterialAt, liveNeedsOf, liveSetupOf, missingLoads } from "./liveSetup";
 import { meshCheckOf } from "./meshCheck";
 import { knownNaturalFrequencies } from "./naturalFrequencies";
 import { caseSummaries, type ResultData } from "./resultSession";
@@ -40,6 +45,7 @@ import { positionsOf } from "./positions";
 import { judgedCases, resultCases, resultQuantities, resultShapes, shapeQuantityLabel, type ResultCase, type ResultQuantity, type ResultShape } from "./resultView";
 import { outlineRows, type OutlineRow } from "./outline";
 import { columnForNewLoad, isOnePlainCase, loadTableRules } from "./loadTable";
+import { runInputsSignature } from "./runInputs";
 import { createSelector } from "./store";
 import { studyToTakeOver } from "./studyCommands";
 import { loadMarkersFor, loadMarkersInCase, resultLoadMarkersFor, supportMarkersFor } from "./viewerMarkers";
@@ -230,13 +236,13 @@ export function createWorkspaceSelectors() {
     stressLimitOf
   );
   const colorScale = createSelector(
-    (state: WorkspaceState) => [canonicalField(state), canonicalRange(state), colorScaleSetting(state), stressLimit(state), state.viewer.scaleToLimit, activeResultSelection(state).scalarField?.units, unitSystem(state), state.viewer.resultMode, state.viewer.stressComponent],
-    (field, automaticRange, setting, limit, scaleToLimit, displayUnits, units, resultMode, stressComponent) => resultColorScaleFor({ field, automaticRange, setting, limit, scaleToLimit, displayUnits, unitSystem: units, resultMode, stressComponent })
+    (state: WorkspaceState) => [canonicalField(state), canonicalRange(state), colorScaleSetting(state), stressLimit(state), state.viewer.scaleToLimit, activeResultSelection(state).scalarField?.units, unitSystem(state), state.viewer.resultMode, state.viewer.stressComponent, livePicture(state) !== null],
+    (field, automaticRange, setting, limit, scaleToLimit, displayUnits, units, resultMode, stressComponent, isLive) => resultColorScaleFor({ field, automaticRange, setting, limit, scaleToLimit, displayUnits, unitSystem: units, resultMode, stressComponent, isLive })
   );
 
   /** The pins, each with the value it was set for while the part shows that one. */
   const pins = createSelector(
-    (state: WorkspaceState) => [state.viewer.probes, caseResults(state), resultData(state)?.activeVariantId, state.viewer.resultMode, state.viewer.stressComponent],
+    (state: WorkspaceState) => [state.viewer.probes, livePicture(state) ? null : caseResults(state), resultData(state)?.activeVariantId, state.viewer.resultMode, state.viewer.stressComponent],
     (probes, results, variantId, resultMode, stressComponent): ResultProbePin[] => {
       const row = results?.rows.find(({ quantity }) => quantity?.resultMode === resultMode && (quantity.stressComponent ?? stressComponent) === stressComponent);
       const shown = [...(row?.figures.values() ?? [])].find(({ place }) => place && place.variantId === variantId);
@@ -285,10 +291,11 @@ export function createWorkspaceSelectors() {
       state.viewer.showDeformed ? resultData(state)?.surfaceMesh : undefined,
       resultFieldsForUi(state),
       state.viewer.resultMode,
-      state.viewer.stressExaggeration
+      state.viewer.stressExaggeration,
+      liveMovementPeak(state)
     ],
-    (surfaceMesh, resultFields, resultMode, deformationScale) => {
-      const deformation = resolvedDeformation({ surfaceMesh, resultFields, resultMode, deformationScale, showDeformed: true });
+    (surfaceMesh, resultFields, resultMode, deformationScale, livePeakMagnitude) => {
+      const deformation = resolvedDeformation({ surfaceMesh, resultFields, resultMode, deformationScale, showDeformed: true, livePeakMagnitude });
       return deformation?.kind === "displacement" ? deformation.factor : null;
     }
   );
@@ -433,8 +440,15 @@ export function createWorkspaceSelectors() {
   };
   /** From how far on the stress is judged around each place it is left out of. It follows the line while that is dragged. */
   const leftOutWithin = createSelector(
-    (state: WorkspaceState) => [staticAnswer(state)?.openPoints, state.viewer.judgeLine],
-    (openPoints, line): LeftOutWithin => Object.fromEntries([
+    (state: WorkspaceState) => {
+      const said = livePicture(state) ? liveAnswer(state) : null;
+      return [said ? undefined : staticAnswer(state)?.openPoints, state.viewer.judgeLine, said?.figures.leftOut.join(" "), said ? state.live.fields?.part : undefined, said ? study(state) : null];
+    },
+    (openPoints, line, leftOut, part, current): LeftOutWithin => Object.fromEntries([
+      ...(["corner", "held_edge"] as const).flatMap((id) => {
+        const chosen = current?.type === "static_stress" ? current.judgedFromMm?.[id] : undefined;
+        return part && leftOut?.split(" ").includes(id) ? [[id, chosen ?? part.distances[id]?.usualMm ?? 0]] : [];
+      }),
       ...(openPoints ?? []).flatMap(({ id, leftOutWithin: within }) => (within ? [[id, within.mm]] : [])),
       ...(line ? [[line.place, line.mm]] : [])
     ])
@@ -485,18 +499,104 @@ export function createWorkspaceSelectors() {
       dismissedKey: notices.dismissedKey
     })
   );
-  /** What the strip over the view says of the open study, and what it offers. */
-  const strip = createSelector(
-    (state: WorkspaceState) => [project(state), study(state), displayModel(state), gaps(state), state.imports.sizeQuestion, state.setup, takeOver(state), state.run, state.mesh, sessionOf(state), answer(state), awaitsRule(state) ? state.answerRule : null, viewMode(state) === "results"],
-    (current, active, model, found, sizeQuestion, setup, takesOver, run, mesh, session, currentAnswer, awaitedRule, isOnResult) => (current && active && model
-      ? answerStrip({ project: current, study: active, displayModel: model, gaps: found, sizeQuestion, setup, takeOver: takesOver, run, mesh, session, answer: currentAnswer, awaitedRule, isOnResult })
+  /** The open load as it is in the study, when its size can be changed by its arrow. */
+  const openLoad = (state: WorkspaceState) => {
+    const id = pulledLoadId(state);
+    return id === null ? undefined : study(state)?.loads.find((load) => load.id === id);
+  };
+  const liveNeeds = createSelector(
+    (state: WorkspaceState) => [project(state)?.customMaterials, project(state)?.geometryFiles, study(state), displayModel(state)],
+    (customMaterials, geometryFiles, current, model) => (current?.type === "static_stress" && model && geometryFiles ? liveNeedsOf({ customMaterials, geometryFiles, studies: [current] }, current, model) : undefined)
+  );
+  const liveFigures = createSelector(
+    (state: WorkspaceState) => [state.live.fields, state.live.fields ? liveNeeds(state) : undefined, project(state)?.customMaterials, unitSystem(state), study(state), displayModel(state), pulledLoadId(state)],
+    (fields, needs, customMaterials, units, current, model, loadId) => (fields && needs && current?.type === "static_stress" && model && fields.stiffnessKey === needs.stiffnessKey && !missingLoads(needs, fields).length
+      ? createLiveFigures(liveSetupOf({ customMaterials, unitSystem: units }, current, model, needs, fields, loadId ?? undefined))
       : null)
   );
+  /** The size of the open load on screen, in the unit it is stored in. */
+  const openSize = (state: WorkspaceState) => {
+    const load = openLoad(state);
+    if (!load) return 0;
+    const { pulled } = state.viewer;
+    return pulled?.ref.id === load.id ? pulled.stored : storedQuantity(load, "value") ?? 0;
+  };
+  /** What the loads on screen do to the part, once their unit loads are solved. */
+  const liveAnswer = createSelector(
+    (state: WorkspaceState) => [liveFigures(state), openSize(state), openLoad(state), unitSystem(state), project(state)?.customMaterials, study(state), displayModel(state), isBeyondRun(state) ? undefined : staticAnswer(state)?.settledPlaces],
+    (figures, size, load, units, customMaterials, current, model, settled) => {
+      if (!figures || !current || !model) return null;
+      const isSameMaterial = (at: number) => !load || hasSameMaterialAt({ customMaterials }, current, model, load.id, at);
+      if (!isSameMaterial(size)) return null;
+      const limit = load && figures.holdsTo();
+      return liveAnswerFor(figures.at(size), limit && isSameMaterial(limit.size) ? limit : undefined, size, load, units, settled);
+    }
+  );
+  const holdsToText = (state: WorkspaceState) => {
+    const said = liveAnswer(state);
+    return said?.holdsTo ? holdsToSentence(said.holdsTo) : null;
+  };
+  /** Whether a load on screen is not the one of the last run, so that only a live answer is about it. */
+  const isBeyondRun = (state: WorkspaceState) => state.viewer.pulled !== null || Boolean(resultsOutdatedBy(state)) || !resultData(state);
+  const answerAtOpenSize = createSelector(
+    (state: WorkspaceState) => [study(state), openLoad(state), answer(state), unitSystem(state)],
+    (current, load, said, units) => (current && load && said && said.kind !== "outdated" && said.kind !== "not_run" ? answerAtSize(current, load, statementText(resultStatement({ answer: said })), units) : null)
+  );
+  /** All that a statement on the open load was made of but its size, as one comparable string. */
+  const openSetup = createSelector(
+    (state: WorkspaceState) => [project(state), study(state), displayModel(state), openLoad(state)?.id],
+    (current, active, model, loadId) => {
+      if (!current || !active || loadId === undefined) return null;
+      const loads = active.loads.map((load) => (load.id === loadId ? { ...load, parameters: { ...load.parameters, value: undefined } } : load));
+      return `${loadId} ${JSON.stringify([goalOf(active), active.type === "static_stress" ? active.judgedFromMm : undefined])} ${runInputsSignature(current, { ...active, loads } as Study, model)}`;
+    }
+  );
+  /** The part as the loads on screen leave it, while one of them is open and where the view shows the stress or the movement of one load case. The pictures of an export are those of the run. */
+  const livePicture = createSelector(
+    (state: WorkspaceState) => {
+      const { viewer: { resultMode, stressComponent, sectionPlane }, playback, exports, comparison } = state;
+      const isDrawn = isBeyondRun(state) && liveAnswer(state) !== null && state.navigation.openEntry?.kind === "load" && !comparison && !playback.playing && !exports.capturing && !sectionPlane.enabled && viewMode(state) === "results" && (resultMode === "displacement" || (resultMode === "stress" && stressComponent === "von_mises"));
+      return [isDrawn ? liveFigures(state) : null, resultData(state), resultFields(state), study(state), state.live.fields, unitSystem(state)];
+    },
+    (figures, data, fields, current, fieldsOfLoads, units) => (figures ? livePictureFor({ data, fields, study: current, live: fieldsOfLoads, figures, unitSystem: units }) : null)
+  );
+  /** How far the part moves under the loads on screen, in the unit of the shown movement. */
+  const liveMovementPeak = (state: WorkspaceState) => {
+    const picture = livePicture(state);
+    return picture ? picture.perMm * liveAnswer(state)!.figures.movementMm.value : undefined;
+  };
+  const live = createSelector(
+    (state: WorkspaceState) => [isBeyondRun(state) ? liveAnswer(state) : null, state.live.isSolving, state.live.refused?.stiffnessKey === liveNeeds(state)?.stiffnessKey ? state.live.refused?.refusal ?? null : null, answerAtOpenSize(state) ?? (state.live.before?.setup === openSetup(state) ? state.live.before?.text : null) ?? null, state.viewer.pulled !== null, viewMode(state) === "results" && resultFields(state).length > 0 && !livePicture(state)],
+    (said, isSolving, refusal, before, isPulled, showsLastRun) => ({ answer: said, isSolving, refusal, before, isPulled, showsLastRun })
+  );
+  /** What the strip over the view says of the open study, and what it offers. */
+  const strip = createSelector(
+    (state: WorkspaceState) => [project(state), study(state), displayModel(state), gaps(state), state.imports.sizeQuestion, state.setup, takeOver(state), state.run, state.mesh, sessionOf(state), answer(state), awaitsRule(state) ? state.answerRule : null, viewMode(state) === "results", live(state)],
+    (current, active, model, found, sizeQuestion, setup, takesOver, run, mesh, session, currentAnswer, awaitedRule, isOnResult, currentLive) => (current && active && model
+      ? answerStrip({ project: current, study: active, displayModel: model, gaps: found, sizeQuestion, setup, takeOver: takesOver, run, mesh, session, answer: currentAnswer, awaitedRule, isOnResult, live: currentLive })
+      : null)
+  );
+  /** The open entry, when it has a number that is typed at its arrow. */
+  const boxedEntry = (state: WorkspaceState) => {
+    const { openEntry } = state.navigation;
+    const current = study(state);
+    const entry = openEntry && current && entryOf(current, openEntry);
+    return entry && quantityAtArrow(entry) ? openEntry : null;
+  };
+  /** The section whose form is on screen. A wide window shows none until it is asked for. */
+  const shownStep = (state: WorkspaceState) => (state.settings.showsForm || matchesMedia(ONE_COLUMN_QUERY) ? state.navigation.activeStep : null);
+  /** The open entry, when its form or its box says that it is open. */
+  const shownEntry = (state: WorkspaceState) => (shownStep(state) !== null ? state.navigation.openEntry : boxedEntry(state));
+  /** The section that a pick on the part is for. With no form and no box on screen nothing says which is open, and a result gives its values. */
+  const pickedFor = (state: WorkspaceState) => {
+    const { activeStep } = state.navigation;
+    return shownStep(state) === null && activeStep !== "connections" && !state.drafts.nextType && !shownEntry(state) && viewMode(state) === "results" ? "results" : activeStep;
+  };
   const reportDisabled = (state: WorkspaceState) => isSolverRunning(state) || state.mesh.convergence !== null || Boolean(resultsOutdatedBy(state));
   /** The strip shows the first two, or all when it asks for something. */
   const answerActions = createSelector(
-    (state: WorkspaceState) => [strip(state)?.actions, study(state), state.navigation, canRun(state), unitSystem(state), state.exports.report.busy, reportDisabled(state), resultFields(state).length > 0],
-    (actions, active, { activeStep, openEntry }, runnable, units, busy, disabled, hasPictures) => (actions && active
+    (state: WorkspaceState) => [strip(state)?.actions, study(state), shownStep(state), shownEntry(state), canRun(state), unitSystem(state), state.exports.report.busy, reportDisabled(state), resultFields(state).length > 0],
+    (actions, active, activeStep, openEntry, runnable, units, busy, disabled, hasPictures) => (actions && active
       ? answerButtons(actions.filter(({ id }) => id !== "report" || hasPictures), { study: active, activeStep, openEntry, canRun: runnable, unitSystem: units, report: { busy, disabled } })
       : NO_BUTTONS)
   );
@@ -510,7 +610,7 @@ export function createWorkspaceSelectors() {
 
   const assignedFaceTints = createSelector((state: WorkspaceState) => [study(state)], (current) => assignedFaceTintsForStudy(current));
   const loadMarkers = createSelector(
-    (state: WorkspaceState) => [study(state), displayModel(state), unitSystem(state), state.navigation.openEntry?.id],
+    (state: WorkspaceState) => [study(state), displayModel(state), unitSystem(state), state.navigation.openEntry?.id, state.viewer.pulled, state.exports.capturing || state.viewer.captureViewMode !== null ? undefined : liveAnswer(state)?.holdsTo?.size],
     loadMarkersFor
   );
   /** The same for one load case, once there is more to say than that all loads act. */
@@ -528,12 +628,12 @@ export function createWorkspaceSelectors() {
     const type = (openEntry && study(state)?.loads.find(({ id }) => id === openEntry.id)?.type) ?? state.drafts.nextType;
     return activeStep === "supports" || (activeStep === "loads" && type === "bearing_load");
   };
-  /** The open entry, when it has a number that is typed at its arrow. */
-  const boxedEntry = (state: WorkspaceState) => {
+  /** The open load, when its size can be changed by its arrow. */
+  const pulledLoadId = (state: WorkspaceState) => {
     const { openEntry } = state.navigation;
     const current = study(state);
-    const entry = openEntry && current && entryOf(current, openEntry);
-    return entry && quantityAtArrow(entry) ? openEntry : null;
+    const load = openEntry?.kind === "load" && current ? entryOf(current, openEntry) : undefined;
+    return load && pullableQuantity(load) ? load.id : null;
   };
   const supportMarkers = createSelector((state: WorkspaceState) => [study(state)], supportMarkersFor);
   const printLayerOrientation = createSelector(
@@ -560,8 +660,8 @@ export function createWorkspaceSelectors() {
     frameIndexes, visualFramePosition, visualOrdinalPosition, visibleFields, playbackCacheKey,
     activeResultSelection, resultDisplayEligible, canonicalField, colorScaleKey, colorScale, pins, resolvedProbes, sectionContours, automaticDeformationFactor,
     viewMode, drawnView, quantities, cases, shownCase, newLoadCase, caseResults, shapes, positions, resultPositions, bentShape, drawnBent, showsModes,
-    modelBodyIds, gaps, movement, takeOver, answer, staticAnswer, awaitsRule, figuresAreUnreal, meshCheck, comparesTwoMeshes, notJudgedWithin, outline, openRow, naturalFrequencies, canRun, canUndo, canRedo, runError, meshError, meshObstacle, runProgress, notice, strip, answerActions, panelActions, phonePanelActions, reportDisabled,
-    assignedFaceTints, loadMarkers, caseLoadMarkers, resultLoadMarkers, holeWallPicking, boxedEntry, supportMarkers, printLayerOrientation, meshPreviewSurface
+    modelBodyIds, gaps, movement, takeOver, answer, staticAnswer, awaitsRule, figuresAreUnreal, meshCheck, comparesTwoMeshes, notJudgedWithin, outline, openRow, naturalFrequencies, canRun, canUndo, canRedo, runError, meshError, meshObstacle, runProgress, notice, liveNeeds, liveFigures, liveAnswer, holdsToText, livePicture, liveMovementPeak, openSetup, openSize, isBeyondRun, answerAtOpenSize, strip, answerActions, panelActions, phonePanelActions, reportDisabled,
+    assignedFaceTints, loadMarkers, caseLoadMarkers, resultLoadMarkers, holeWallPicking, boxedEntry, shownStep, shownEntry, pickedFor, pulledLoadId, supportMarkers, printLayerOrientation, meshPreviewSurface
   };
 }
 

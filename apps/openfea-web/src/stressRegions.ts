@@ -74,7 +74,7 @@ export interface StressRegionMap {
  * Distances from the edges of one kind, on the scale of the widest band. What
  * is as far from its own line, in shares of the band there, is as far on it.
  */
-interface ElementDistances {
+export interface ElementDistances {
   usualMm: number;
   fromMm: readonly number[];
   /** With how many of the first of these distances each element is still judged. None for one in the band of the other kind. */

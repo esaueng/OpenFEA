@@ -9,6 +9,7 @@ import { outdatedSentence, type AnswerKind } from "./answer";
 import type { AnswerButton, StripAction } from "./answerActions";
 import { isAnalysisAnswer, type StudyAnswer } from "./answerRule";
 import type { Gap } from "./gaps";
+import { liveStrip, type LiveStripInput } from "./liveAnswer";
 import { goalOf, goalText, isStartingGoal } from "./goals";
 import { USUAL_MATERIALS } from "./materialCommands";
 import { checkableCases } from "./meshCheck";
@@ -16,7 +17,7 @@ import { studyById } from "./projectDocument";
 import type { ResultSession } from "./resultSession";
 import type { ImportState, MeshState, RunState, SetupState, StudyFailure, WorkspaceState } from "./workspaceState";
 
-export type StripSign = "met" | "probable" | "undecided" | "missed" | "problem" | "outdated" | "question";
+export type StripSign = "met" | "probable" | "undecided" | "missed" | "problem" | "outdated" | "question" | "holding" | "before";
 
 /** What the answer strip says. */
 export interface Strip {
@@ -25,6 +26,10 @@ export interface Strip {
   word?: string;
   sentence?: string;
   reason?: string;
+  /** The sentence in a few words, for the card over the part. */
+  brief?: string;
+  /** The figures behind it, each with its name. */
+  figures?: readonly { name: string; value: string }[];
   /** How far the work is. It changes too often to be read out. */
   progress?: { text: string; share?: number };
   /** The first is the main one. A question shows them all, anything else the first two. */
@@ -48,6 +53,8 @@ export interface StripInput {
   answer: StudyAnswer | null;
   /** While the rule for this result is not there yet. */
   awaitedRule: WorkspaceState["answerRule"] | null;
+  /** What can be said while a load is not the one of the last run. */
+  live?: Omit<LiveStripInput, "study" | "unitSystem" | "runs"> | null;
   /** Whether the part shows its result, and not only itself. */
   isOnResult: boolean;
 }
@@ -69,6 +76,10 @@ export function answerStrip(input: StripInput): Strip {
   }
   const isShown = Boolean(session?.data);
   if (gaps.length && (!isShown || session?.outdatedBy)) return gapStrip(input, isShown);
+  if (input.live && (input.live.isPulled || !isShown || session?.outdatedBy)) {
+    const said = liveStrip({ ...input.live, study, unitSystem: input.project.unitSystem, runs: { id: isShown ? "run_again" : "run" } });
+    if (said) return said;
+  }
   if (run.stoppedStudyId === study.id) return stoppedStrip(input);
   if (!isShown) return readyStrip(input);
   if (awaitedRule) return awaitedRule.failed ? RULE_MISSING : OPENING;

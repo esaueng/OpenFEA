@@ -63,7 +63,7 @@ export function removeLoadColumn(study: Study, columnId: string): Edit {
   if ("rejected" in edit) return edit;
   const before = loadsInNoColumn(study);
   const left = loadsInNoColumn(edit.study).filter((load) => !before.includes(load));
-  return left.length ? { ...edit, message: `${edit.message} ${inNoLoadCase(study, left)} now.` } : edit;
+  return left.length ? { ...edit, message: `${edit.message} ${inNoLoadCase(study, left)} now.`, tells: true } : edit;
 }
 
 export function renameLoadColumn(study: Study, columnId: string, name: string): Edit {

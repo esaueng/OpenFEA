@@ -3,10 +3,10 @@ import { formatResultValue } from "../../resultFields";
 import type { ShownComparison } from "../../state/readComparison";
 import { displayUnitText } from "../../unitDisplay";
 import { resultLegendTicks, resultLegendTitle } from "../viewer/legend/legendMath";
-import { SCENE_COLORS } from "../viewer/sceneColors";
+import { PAPER_COLORS } from "../viewer/sceneColors";
 import { originOf } from "./comparedView";
 
-const { ground, text, muted } = SCENE_COLORS.light;
+const { ground, text, muted } = PAPER_COLORS;
 const PICTURE_HEIGHT = 900;
 const MIN_PANEL = 640;
 const EDGE = 32;

@@ -9,25 +9,29 @@
   max-width: min(420px, calc(100% - 2 * var(--sp-2)));
   color: var(--color-text);
   background: var(--color-surface);
-  border: var(--border-strong);
+  border: var(--border-thin);
   box-shadow: var(--shadow-panel);
   font-size: var(--fs-sm);
   user-select: none;
   opacity: 0;
+  border-radius: var(--radius-overlay);
+  overflow: hidden;
 }
 
 .face-card.placed {
   opacity: 1;
 }
 
-/* The gaps are the lines between the buttons, however they wrap. */
 .face-card-actions,
 .face-card-buttons {
   display: flex;
   flex: 1 1 auto;
   flex-wrap: wrap;
-  gap: 1px;
-  background: var(--color-border);
+  gap: 2px;
+}
+
+.face-card-buttons {
+  padding: var(--sp-1);
 }
 
 .face-card-buttons + .face-card-buttons {
@@ -69,6 +73,7 @@
 
 .face-card button,
 .face-strip button {
+  border-radius: var(--radius-sm);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -83,7 +88,6 @@
 .face-card-row button,
 .face-strip button {
   background: var(--color-surface-2);
-  border: var(--border-thin);
 }
 
 .face-card-buttons > button {
@@ -91,6 +95,7 @@
   min-height: var(--control-h-xl);
   padding: 0 var(--sp-3);
   background: var(--color-surface);
+  font-weight: var(--fw-medium);
 }
 
 .face-card button:hover,
@@ -105,7 +110,7 @@
 
 .face-strip button[aria-pressed="true"] {
   background: var(--color-selected);
-  border-color: var(--color-text);
+  box-shadow: inset 0 0 0 1.5px var(--color-chosen);
 }
 
 .face-card button.primary {
@@ -137,7 +142,7 @@
   color: inherit;
   background: none;
   border: 1px solid;
-  border-radius: var(--radius-sm);
+  border-radius: 4px;
   font-size: var(--fs-mini);
   line-height: 1.4;
   text-align: center;
@@ -178,9 +183,11 @@
   overflow-x: auto;
   color: var(--color-text-muted);
   background: var(--color-surface);
-  border: var(--border-thin);
+  border: 0;
   font-size: var(--fs-sm);
   white-space: nowrap;
+  border-radius: var(--radius-overlay);
+  box-shadow: var(--shadow-card);
 }
 
 .face-strip > [role="group"] {
@@ -200,12 +207,11 @@
 
 /* In a low view the strip would lie on the part at the lower edge. */
 .viewer-shell.compact .face-strip {
-  top: 0;
+  top: var(--sp-15);
   bottom: auto;
-  left: 0;
-  max-width: 100%;
+  left: var(--sp-2);
+  max-width: calc(100% - 2 * var(--sp-2));
   padding-block: 0;
-  border-width: 0 1px 1px 0;
 }
 
 .viewer-canvas:focus-visible {
@@ -222,6 +228,7 @@
     display: flex;
     flex-wrap: wrap;
     border-width: 1px 0 0;
+    border-radius: 0;
     opacity: 1;
   }
 

@@ -38,7 +38,7 @@ export interface FaceCardContent {
   entries: Array<{ kind: EntryKind; id: string; label: string; detail: string | undefined }>;
 }
 
-type FaceWorkspace = Pick<Workspace, "store" | "select" | "edits" | "entries" | "selection" | "viewer">;
+type FaceWorkspace = Pick<Workspace, "store" | "select" | "edits" | "entries" | "selection" | "viewer" | "showForm">;
 
 /** These stand on the card itself. The keys say what they do in a structural and in a thermal study. */
 const ON_CARD: Partial<Record<EntryType, string | undefined>> = { fixed: "S", force: "F", pressure: "P", prescribed_temperature: "S", convection: undefined, heat_flux: "F" };
@@ -62,7 +62,7 @@ export function faceCardContent(workspace: FaceWorkspace, state: WorkspaceState)
       .map((type) => action(type, LOAD_DEFINITIONS[type].label)),
     ...(faces.length === 1 && isLocalSizableFace(faces[0]) ? [{ id: "local_size", label: "Finer mesh here", unavailable: state.mesh.active || state.mesh.convergence ? "The part is being meshed. Wait until that has ended, or stop it." : undefined, run: () => refineHere(workspace, faces[0]!.id) }] : [])
   ];
-  const probe = activeStep === "results" ? state.selection.card?.probe : undefined;
+  const probe = select.pickedFor(state) === "results" ? state.selection.card?.probe : undefined;
   const withEntry = openEntryActions(workspace, state, study, faces, displayModel);
   const extras = withEntry.length || !probe ? withEntry : [{
     id: "read",
@@ -140,6 +140,7 @@ function openEntryActions({ entries, select }: FaceWorkspace, state: WorkspaceSt
 }
 
 /** Opens the mesh section, where the picked face gets a size with the cursor in it. */
-function refineHere({ store, edits }: FaceWorkspace, finerFaceId: string): void {
+function refineHere({ store, edits, showForm }: FaceWorkspace, finerFaceId: string): void {
   edits.leave(() => store.update((state) => patchSlice({ ...navigateToStep(state, "mesh"), selection: { ...state.selection, card: null } }, "drafts", { finerFaceId })));
+  showForm();
 }

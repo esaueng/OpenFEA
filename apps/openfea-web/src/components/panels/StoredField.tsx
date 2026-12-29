@@ -80,8 +80,50 @@ export function askFor(name: string, example: string): string {
   return `Type ${/^[aeiou]/.test(what) ? "an" : "a"} ${what}, such as ${example}.`;
 }
 
+/** Changes a number with the arrow keys: it follows while a key is held, and is stored when the key is let go. */
+export interface NumberSteps {
+  onStep: (steps: number, fine: boolean) => void;
+  onEnd: (keep: boolean) => void;
+}
+
+const STEPS_OF_KEY: Partial<Record<string, number>> = { ArrowUp: 1, ArrowDown: -1, PageUp: 10, PageDown: -10 };
+
+function useNumberKeys(steps: NumberSteps | undefined, isTyped: boolean) {
+  const held = useRef<NumberSteps | null>(null);
+  function end(keep: boolean): boolean {
+    const wasHeld = held.current;
+    held.current = null;
+    wasHeld?.onEnd(keep);
+    return wasHeld !== null;
+  }
+  // A field that goes away stores nothing.
+  useEffect(() => () => {
+    held.current?.onEnd(false);
+    held.current = null;
+  }, []);
+  return {
+    /** Whether the key was for this. */
+    pressed(event: KeyboardEvent): boolean {
+      if (event.key === "Escape" && end(false)) {
+        event.stopPropagation();
+        return true;
+      }
+      const count = STEPS_OF_KEY[event.key];
+      if (!steps || !count || isTyped || event.ctrlKey || event.metaKey || event.altKey) return false;
+      event.preventDefault();
+      held.current = steps;
+      steps.onStep(count, event.shiftKey);
+      return true;
+    },
+    released(event: KeyboardEvent): void {
+      if (event.key in STEPS_OF_KEY) end(true);
+    },
+    left: () => void end(true)
+  };
+}
+
 /** One number with its unit. It takes other units too, such as "5 kN" or "2 in". */
-export function StoredQuantityField({ name, label = name, what = name, kind, value, unitSystem, example, placeholder = example, plain = (text) => text, optional = false, check, onStore, onTyped, takesCursor = false, onCursorTaken, ...box }: {
+export function StoredQuantityField({ name, label = name, what = name, kind, value, unitSystem, example, placeholder = example, plain = (text) => text, optional = false, check, steps, onStore, onTyped, takesCursor = false, onCursorTaken, ...box }: {
   /** Names the field in messages, and on screen where no `label` does. */
   name: string;
   label?: ReactNode;
@@ -102,6 +144,8 @@ export function StoredQuantityField({ name, label = name, what = name, kind, val
   optional?: boolean;
   /** Why a number that can be read cannot be stored, or null. */
   check?: (stored: number) => string | null;
+  /** Lets the arrow keys change it. */
+  steps?: NumberSteps;
   onStore: (stored: number | undefined) => void;
   /** What the text comes to while it is typed: undefined for an empty field, NaN when it cannot be read, and null once it is stored or given up. */
   onTyped?: (stored: number | undefined | null) => void;
@@ -128,6 +172,7 @@ export function StoredQuantityField({ name, label = name, what = name, kind, val
       return problem ? { problem } : { store: () => onStore(parsed.stored) };
     }
   });
+  const keys = useNumberKeys(steps, field.typed);
   const [text = ""] = field.texts;
   const parsed = field.typed ? parse(text) : null;
   const typedValue = parsed && (parsed.ok ? parsed.stored : parsed.empty ? undefined : Number.NaN);
@@ -151,7 +196,16 @@ export function StoredQuantityField({ name, label = name, what = name, kind, val
     onCursorTaken?.();
   });
   return (
-    <div className="stored-field" {...field.group}>
+    <div
+      className="stored-field"
+      {...field.group}
+      onKeyDown={(event) => { if (!keys.pressed(event)) field.group.onKeyDown(event); }}
+      onKeyUp={keys.released}
+      onBlur={(event) => {
+        keys.left();
+        field.group.onBlur(event);
+      }}
+    >
       <QuantityBox {...box} label={label} text={text} kind={kind} unitSystem={unitSystem} placeholder={placeholder} error={field.problem} onText={(next) => field.setText(0, next)} />
     </div>
   );

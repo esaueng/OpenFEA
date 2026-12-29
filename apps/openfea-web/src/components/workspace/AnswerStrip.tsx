@@ -1,7 +1,7 @@
-import { AlertTriangle, Check, ChevronDown, Clock, Contrast, EqualApproximately, X, type LucideIcon } from "lucide-react";
+import { AlertTriangle, Check, ChevronDown, Clock, Contrast, EqualApproximately, Gauge, X, type LucideIcon } from "lucide-react";
 import { ONE_COLUMN_QUERY, useMediaQuery } from "../../hooks/useMediaQuery";
 import { doAnswerAction, HOLD_TOO, type AnswerButton } from "../../state/answerActions";
-import { closingAction, phoneButtons, saysResult, type StripSign } from "../../state/answerStrip";
+import { closingAction, phoneButtons, saysResult, type Strip, type StripSign } from "../../state/answerStrip";
 import { compareParts } from "../../state/comparison";
 import type { Gap } from "../../state/gaps";
 import { useWorkspace, useWorkspaceState } from "../../state/workspace";
@@ -9,9 +9,9 @@ import { displayUnitText } from "../../unitDisplay";
 import { MenuButton } from "../ui/PopupMenu";
 import "../../styles/answer.css";
 
-const SIGN_ICONS: Partial<Record<StripSign, LucideIcon>> = { met: Check, probable: EqualApproximately, undecided: Contrast, missed: X, problem: AlertTriangle, outdated: Clock };
+export const SIGN_ICONS: Partial<Record<StripSign, LucideIcon>> = { met: Check, probable: EqualApproximately, undecided: Contrast, missed: X, problem: AlertTriangle, outdated: Clock, holding: Gauge };
 
-/** The answer of the open study, or the way to one, above the part and the panel. It never scrolls away. */
+/** The answer of the open study, or the way to one, above the part of a phone, or how two compared results differ. It never scrolls away. */
 export function AnswerStrip() {
   const isComparing = useWorkspaceState((state) => state.comparison !== null);
   if (!isComparing) return <StudyAnswer />;
@@ -24,7 +24,7 @@ function StudyAnswer() {
   const strip = useWorkspaceState(workspace.select.strip);
   const buttons = useWorkspaceState(workspace.select.answerActions);
   const inPhoneFrame = useMediaQuery(ONE_COLUMN_QUERY);
-  const hasOpenPlace = useWorkspaceState((state) => Boolean(workspace.select.staticAnswer(state)?.openPoints.some(({ blocks }) => blocks)));
+  const hasOpenPlace = useOpenPlace();
   if (!strip) return null;
   const { sign, word, sentence, reason, progress, actions, gaps } = strip;
   const Icon = sign && SIGN_ICONS[sign];
@@ -58,13 +58,23 @@ function StudyAnswer() {
           {(shown.some(({ action }) => action.id === "give_material") ? shown : [...shown].reverse()).map((button) => <ActionButton key={button.label} button={button} isMain={button.action === main} />)}
         </div>
       ) : null}
-      {progress?.share === undefined ? null : (
-        <div className="answer-progress" role="progressbar" aria-label={word} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress.share * 100)} aria-valuetext={progress.text}>
-          <span style={{ width: `${progress.share * 100}%` }} />
-        </div>
-      )}
+      <AnswerProgress word={word} progress={progress} />
     </section>
   );
+}
+
+export function AnswerProgress({ word, progress }: Pick<Strip, "word" | "progress">) {
+  return progress?.share === undefined ? null : (
+    <div className="answer-progress" role="progressbar" aria-label={word} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress.share * 100)} aria-valuetext={progress.text}>
+      <span style={{ width: `${progress.share * 100}%` }} />
+    </div>
+  );
+}
+
+/** Whether a place that decides the answer is still open, which the mesh check says more of. */
+export function useOpenPlace(): boolean {
+  const { select } = useWorkspace();
+  return useWorkspaceState((state) => !select.isBeyondRun(state) && Boolean(select.staticAnswer(state)?.openPoints.some(({ blocks }) => blocks)));
 }
 
 export function ActionButton({ button: { action, label, disabled }, words = label, isMain, className = "" }: { button: AnswerButton; /** For a small place. */ words?: string; isMain: boolean; className?: string }) {

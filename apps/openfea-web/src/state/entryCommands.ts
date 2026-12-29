@@ -51,6 +51,12 @@ export function quantityAtArrow(entry: Entry): QuantityInput | undefined {
   return selection === "body" || weighsItsMaterial(entry) ? undefined : missingQuantity(entry) ?? quantities[0];
 }
 
+/** The size of a load that can be pulled larger or smaller: it has one, and no other sign. */
+export function pullableQuantity(entry: Entry): QuantityInput | undefined {
+  const quantity = entry.type in LOAD_DEFINITIONS ? quantityAtArrow(entry) : undefined;
+  return quantity?.key === "value" && !quantity.signed && (storedQuantity(entry, "value") ?? 0) > 0 ? quantity : undefined;
+}
+
 /** The volume of a carried object. Some files hold it only with the object. */
 export function payloadVolumeM3(load: Pick<Load, "parameters">): number | undefined {
   const { payloadVolumeM3: stored } = load.parameters;
@@ -321,7 +327,8 @@ export function changeEntryType(study: Study, ref: EntryRef, type: EntryType, di
   const missing = missingQuantity(changed);
   const takenOff = is.multiFace ? [] : faces.slice(1);
   const loss = takenOff.length ? ` It acts on one face, so ${takenOff.length === 1 ? `${takenOff[0]!.label} was` : `${takenOff.length} others were`} taken off.` : "";
-  return replacedEntry(placed.study, ref, entry, placed.entry, `${entryName(study, ref)} changed to ${is.noun}.${loss}${missing ? ` Type its ${missing.label.toLowerCase()}.` : ""}`);
+  const edit = replacedEntry(placed.study, ref, entry, placed.entry, `${entryName(study, ref)} changed to ${is.noun}.${loss}${missing ? ` Type its ${missing.label.toLowerCase()}.` : ""}`);
+  return loss && edit && !("rejected" in edit) ? { ...edit, tells: true } : edit;
 }
 
 export function removeEntryFromStudy(study: Study, ref: EntryRef): Edit {

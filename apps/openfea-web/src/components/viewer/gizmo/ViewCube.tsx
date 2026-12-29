@@ -7,13 +7,13 @@ import { type GizmoViewRequest, type GizmoViewTarget, gizmoViewTargetToRequest, 
 import { SceneThemeContext } from "../viewerContexts";
 import { getViewCubeCornerDescriptors, getViewCubeFaceDescriptors, GIZMO_AXES, shouldShowViewCubeFaceLabel, viewCubeFaceToGizmoTarget, viewCubePalette, VIEWER_AXIS_HEAD_RADIUS, VIEWER_AXIS_LABEL_BADGE_RADIUS, VIEWER_AXIS_LABEL_FONT_SIZE, VIEWER_AXIS_LABEL_FONT_WEIGHT, VIEWER_AXIS_LABEL_OUTLINE_WIDTH, VIEWER_GIZMO_AXIS_LENGTH, VIEWER_GIZMO_LABEL_DISTANCE, VIEWER_GIZMO_SCALE, VIEWER_VIEW_CUBE_BODY_OPACITY, VIEWER_VIEW_CUBE_CORNER_HIT_RADIUS, VIEWER_VIEW_CUBE_CORNER_RADIUS, VIEWER_VIEW_CUBE_FACE_HOVER_OPACITY, VIEWER_VIEW_CUBE_FACE_LABEL_FONT_SIZE, VIEWER_VIEW_CUBE_FACE_OPACITY, VIEWER_VIEW_CUBE_SIZE, viewerGizmoLayout } from "./viewCubeLayout";
 
-export function CleanAxisGizmo({ onSelectView, scale = VIEWER_GIZMO_SCALE }: { onSelectView: (view: GizmoViewRequest) => void; scale?: number }) {
+export function CleanAxisGizmo({ onSelectView, scale = VIEWER_GIZMO_SCALE, withCube = true }: { onSelectView: (view: GizmoViewRequest) => void; scale?: number; withCube?: boolean }) {
   const layout = viewerGizmoLayout();
 
   return (
     <group scale={scale}>
       <group position={layout.contentOffset}>
-        <PositiveOctantViewCube onSelectView={onSelectView} />
+        {withCube ? <PositiveOctantViewCube onSelectView={onSelectView} /> : null}
         {GIZMO_AXES.map((axis) => (
           <GizmoAxis key={axis.label} {...axis} onSelectView={onSelectView} />
         ))}

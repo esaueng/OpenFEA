@@ -11,7 +11,7 @@ import type { ModelBody } from "../../modelBodies";
 
 import type { OpenEdits } from "../../state/openEdits";
 import type { StepId } from "../../state/steps";
-import type { DraftState, SetupState, SheetTab } from "../../state/workspaceState";
+import type { DraftState, SetupState, SheetTab, ViewerState } from "../../state/workspaceState";
 import type { EntryActions } from "../../state/entryActions";
 import type { EntryRef, EntryType } from "../../state/entryCommands";
 import type { EntryKind } from "../../state/outline";
@@ -101,6 +101,10 @@ export interface RightPanelProps {
   nextType: EntryType | null;
   /** The field that asks for the cursor, once. */
   entryCursor: DraftState["cursor"];
+  /** The size of a load while its arrow is pulled. */
+  pulled?: ViewerState["pulled"];
+  /** Up to which size of the open load the goal is met. */
+  holdsTo?: string | null;
   onEntryCursorTaken: () => void;
   /** The picked face was chosen for a finer mesh in the view. */
   finerMeshAsked: boolean;

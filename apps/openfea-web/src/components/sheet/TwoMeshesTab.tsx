@@ -15,7 +15,7 @@ export function TwoMeshesTab({ study, answer }: { study: Study; answer: StudyAns
   const workspace = useWorkspace();
   const project = useWorkspaceState((state) => state.document.project)!;
   const runId = useWorkspaceState((state) => sessionOf(state)?.runId);
-  const activeStep = useWorkspaceState((state) => state.navigation.activeStep);
+  const activeStep = useWorkspaceState(workspace.select.shownStep);
   const canRun = useWorkspaceState(workspace.select.canRun);
   const check = answer && isAnalysisAnswer(answer) ? answer.checks.find(({ id }) => id === "meshes") : undefined;
   if (!check) return <p className="sheet-empty">One mesh cannot tell how close its result is. Run the study, then run it again with a finer mesh: the two are compared here.</p>;

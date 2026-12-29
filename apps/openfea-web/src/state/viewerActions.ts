@@ -7,10 +7,10 @@ import { colorScaleSettingFromDisplay } from "./colorScale";
 import { withDefaultView, withPlainView } from "./navigation";
 import type { ResultQuantity } from "./resultView";
 import type { WorkspaceRuntime } from "./runtime";
-import { dimensionsShown, patchSlice, withMessage, type DraftState, type PlainView, type ViewerState } from "./workspaceState";
+import { dimensionsShown, patchSlice, withMessage, withNews, type DraftState, type PlainView, type ViewerState } from "./workspaceState";
 
 /** Fields a control sets directly, with nothing else to keep in step. */
-type ViewerSettings = Partial<Pick<ViewerState, "projectionMode" | "resultMode" | "stressComponent" | "sectionPlane" | "stressExaggeration" | "deformationScaleMode" | "highlightedBodyId" | "renderBounds" | "judgeLine">>;
+type ViewerSettings = Partial<Pick<ViewerState, "projectionMode" | "resultMode" | "stressComponent" | "sectionPlane" | "stressExaggeration" | "deformationScaleMode" | "highlightedBodyId" | "renderBounds" | "judgeLine" | "showLabels" | "showHiddenFaces">>;
 
 export function createViewerActions({ store, select }: WorkspaceRuntime) {
   return {
@@ -92,7 +92,7 @@ export function createViewerActions({ store, select }: WorkspaceRuntime) {
       store.update((state) => {
         if (state.playback.playing) return state;
         if (state.viewer.probes.length >= MAX_RESULT_PROBES) {
-          return withMessage(patchSlice(state, "viewer", { probeLimitReached: true }), `${MAX_RESULT_PROBES} points are pinned, and there can be no more. Remove one ${select.resultPositions(state)?.kind === "moments" ? "in the table Over time" : "under Results"} to pin another.`);
+          return withNews(patchSlice(state, "viewer", { probeLimitReached: true }), `${MAX_RESULT_PROBES} points are pinned, and there can be no more. Remove one ${select.resultPositions(state)?.kind === "moments" ? "in the table Over time" : "under Results"} to pin another.`);
         }
         const { pins, limitReached } = appendResultProbe([...state.viewer.probes], anchor, `probe-${crypto.randomUUID()}`, judgedAtMm);
         return patchSlice(state, "viewer", { probes: pins, probeLimitReached: limitReached });
