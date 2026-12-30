@@ -91,6 +91,17 @@ async function handleAppRequest(request: Request, env: Env): Promise<Response> {
     );
   }
 
+  // Cloudflare's bot check in front of the app is answered with a form, so the
+  // browser can keep the app page as the result of a POST and repeat that POST
+  // when the tab reloads. Static assets answer it with 405. 303 makes the
+  // browser ask for the same address with GET.
+  if (request.method === "POST" && url.pathname === "/") {
+    return withSecurityHeaders(new Response(null, {
+      status: 303,
+      headers: { location: `/${url.search}`, "cache-control": "no-store" }
+    }));
+  }
+
   return withSecurityHeaders(await env.ASSETS.fetch(request));
 }
 

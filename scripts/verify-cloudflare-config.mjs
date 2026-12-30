@@ -54,6 +54,7 @@ export function validateCloudflareConfigs({ defaultConfig, retiredDoCleanupConfi
   if (staticConfig) {
     validateRetiredCloudAbsent("static", staticConfig, failures);
     validateNonProductionConfig("static", staticConfig, defaultConfig, failures);
+    validateWorkerFirstRoutes("static", staticConfig, failures);
   }
 
   if (failures.length > 0) {
@@ -118,12 +119,17 @@ function validateProductionTarget(label, config, failures) {
     }
   }
 
-  const runWorkerFirst = config.assets?.run_worker_first;
-  if (!Array.isArray(runWorkerFirst) || !runWorkerFirst.includes("/api/*") || !runWorkerFirst.includes("/health") || !runWorkerFirst.includes("/healthz")) {
-    failures.push(`${label} config assets.run_worker_first must include "/api/*", "/health", and "/healthz"`);
-  }
+  validateWorkerFirstRoutes(label, config, failures);
   if (config.assets?.binding !== "ASSETS") {
     failures.push(`${label} config must bind Workers Static Assets as ASSETS`);
+  }
+}
+
+// "/" is here for the POST that a reload can repeat; static assets refuse it.
+function validateWorkerFirstRoutes(label, config, failures) {
+  const routes = config.assets?.run_worker_first;
+  if (!Array.isArray(routes) || !["/", "/api/*", "/health", "/healthz"].every((route) => routes.includes(route))) {
+    failures.push(`${label} config assets.run_worker_first must include "/", "/api/*", "/health", and "/healthz"`);
   }
 }
 
