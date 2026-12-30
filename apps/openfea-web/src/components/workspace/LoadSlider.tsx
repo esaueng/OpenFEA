@@ -122,9 +122,14 @@ function Slider({ load }: { load: Load }) {
           aria-label={`${name}, size`}
           aria-valuetext={holdsTo ? `${text}, holds to ${holdsTo.text}` : text}
           title={hasAnswer ? `Drag to try another size of ${name}. The answer follows it.` : `Drag to set the size of ${name}`}
-          onFocus={() => setLiveInvited(true)}
+          onFocus={() => {
+            isSpent.current = false;
+            setLiveInvited(true);
+          }}
           onPointerDown={({ button }) => {
             if (button !== 0) return;
+            // What a key that is still held has stepped to counts first.
+            letGo(true);
             isSpent.current = false;
             take("hand");
           }}

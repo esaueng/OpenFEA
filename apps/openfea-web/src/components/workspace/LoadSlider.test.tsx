@@ -108,6 +108,28 @@ describe("the load under the answer", () => {
     expect(undos()).toBe(before + 1);
   });
 
+  test("a press while a key is held is a press, with one step to undo of its own", async () => {
+    const { size, undos } = await show();
+    const before = undos();
+    fireEvent.keyDown(slider(), { key: "ArrowRight" });
+    fireEvent.pointerDown(slider());
+    fireEvent.keyUp(slider(), { key: "ArrowRight" });
+    for (const value of ["1200", "1300", "1500"]) fireEvent.change(slider(), { target: { value } });
+    fireEvent.pointerUp(slider());
+    expect([size(), undos()]).toEqual([1500, before + 2]);
+  });
+
+  test("a press that was never let go does not stop a screen reader later", async () => {
+    const { size } = await show();
+    fireEvent.pointerDown(slider());
+    fireEvent.change(slider(), { target: { value: "1300" } });
+    fireEvent.blur(slider());
+    expect(size()).toBe(1300);
+    fireEvent.focus(slider());
+    fireEvent.change(slider(), { target: { value: "1600" } });
+    expect(size()).toBe(1600);
+  });
+
   test("the arrow keys step it, and never to nothing", async () => {
     const { size } = await show();
     const stored = Number(size());
