@@ -415,7 +415,7 @@ describe("app CSS", () => {
     // time, so `padding: var(--typo) 6px` silently becomes `padding: 0` — a class of bug
     // the literal-declaration assertions above are structurally blind to.
     // Only properties written by component code at runtime may go unresolved here.
-    const runtimeAssigned = new Set(["--at", "--sheet-h", "--phone-sheet-h", "--play-mark"]);
+    const runtimeAssigned = new Set(["--at", "--limit", "--sheet-h", "--phone-sheet-h", "--play-mark"]);
     const names = (source: string, pattern: RegExp) =>
       [...source.matchAll(pattern)].flatMap((match) => (match[1] ? [match[1]] : []));
     const styles = readdirSync(__dirname).filter((name) => name.endsWith(".css")).map((name) => readFileSync(resolve(__dirname, name), "utf8")).join("\n");

@@ -6,7 +6,7 @@ import type { SolverSurfaceMesh } from "../projectFile";
 import { Maximize2 } from "lucide-react";
 import * as THREE from "three";
 import { watchWebGlContextLoss } from "../diagnosticSink";
-import { COARSE_POINTER_QUERY, ONE_COLUMN_QUERY, ONE_PICTURE_QUERY, PHONE_QUERY, REDUCED_MOTION_QUERY, SECTION_UNDER_BAR_QUERY, useMediaQuery } from "../hooks/useMediaQuery";
+import { COARSE_POINTER_QUERY, ONE_COLUMN_QUERY, ONE_PICTURE_QUERY, PHONE_QUERY, REDUCED_MOTION_QUERY, useMediaQuery } from "../hooks/useMediaQuery";
 import { baseModelRotationRadians, modelRotationRadians } from "../modelOrientation";
 import { shouldBlockPreviewResultsForDisplayModel } from "../resultProvenance";
 import { surfaceDeformation } from "../resultDeformation";
@@ -19,15 +19,15 @@ import { SectionCap, SectionPlaneContext } from "./sectionView";
 import { ModelDimensionOverlay, shouldShowDimensionOverlay } from "./viewer/annotations/dimensions";
 import { FreeMotion } from "./viewer/annotations/freeMotion";
 import { type LabelView, NO_LABELS, ViewLabels, ViewLabelTracker } from "./viewer/annotations/ViewLabels";
-import { BoundsCameraReset, DemandOrbitControls, GizmoCameraReset, ProjectionCameraController, ShiftPanControls } from "./viewer/camera/CameraControllers";
-import { DEFAULT_CAMERA_FOV, type GizmoViewRequest, ISO_CAMERA_UP, LEAN_HOME_FIT_MARGIN, VIEWER_FIT_MARGIN, viewerContentFitKey, type ViewerOrbitControls } from "./viewer/camera/cameraPoses";
+import { BoundsCameraReset, DemandOrbitControls, GizmoCameraReset, KeepInMiddle, ProjectionCameraController, ShiftPanControls } from "./viewer/camera/CameraControllers";
+import { DEFAULT_CAMERA_FOV, type GizmoViewRequest, ISO_CAMERA_UP, LEAN_HOME_FIT_MARGIN, NOTHING_COVERED, VIEWER_FIT_MARGIN, viewerContentFitKey, type ViewerOrbitControls } from "./viewer/camera/cameraPoses";
 import { CaptureBridge, type PictureSet } from "./viewer/capture/reportCapture";
 import { EntryBox } from "./viewer/EntryBox";
 import { PullControls } from "./viewer/PullControls";
 import { FaceCard, FaceCardAnchor } from "./viewer/FaceCard";
 import { faceNames, faceNameText, nextFace } from "./viewer/faceNames";
 import { CleanAxisGizmo } from "./viewer/gizmo/ViewCube";
-import { VIEWER_AXES_MARGIN, VIEWER_COMPACT_HEIGHT, VIEWER_COMPACT_WIDTH, VIEWER_CUBE_HEIGHT, VIEWER_GIZMO_ALIGNMENT, VIEWER_GIZMO_COMPACT_MARGIN, VIEWER_GIZMO_COMPACT_SCALE, VIEWER_GIZMO_MARGIN, VIEWER_GIZMO_SCALE } from "./viewer/gizmo/viewCubeLayout";
+import { VIEWER_COMPACT_HEIGHT, VIEWER_COMPACT_WIDTH, VIEWER_CUBE_AT_TOP, VIEWER_CUBE_HEIGHT, VIEWER_GIZMO_ALIGNMENT, VIEWER_GIZMO_COMPACT_MARGIN, VIEWER_GIZMO_COMPACT_SCALE, VIEWER_GIZMO_MARGIN, VIEWER_GIZMO_SCALE } from "./viewer/gizmo/viewCubeLayout";
 import { legendDeformationLabel, resultColorScaleForField, selectedResultField } from "./viewer/legend/legendMath";
 import { ResultLegend } from "./viewer/legend/ResultLegend";
 import { boundaryMarkerScale, dimensionBoundsForDisplayModel, modelKindForDisplayModel, resultRenderBoundsForBox, solverSurfaceDisplayBoundsForDisplayModel } from "./viewer/model/displayModelBounds";
@@ -47,6 +47,7 @@ import { VolumeSectionCap } from "./viewer/results/VolumeSectionCap";
 import { ResultPeakCallout, resultPeakLocationForMode, SurfaceResultProbeMarkers } from "./viewer/results/surfaceProbes";
 import { OpenSectionLabel, SECTION_CAP_COLOR_DARK, SECTION_CAP_COLOR_LIGHT, SectionClippingController, sectionPlaneForBounds } from "./viewer/section/sectionClipping";
 import { SCENE_COLORS } from "./viewer/sceneColors";
+import { Stage } from "./viewer/Stage";
 import { ResultColorScaleContext, SceneThemeContext, StressComponentContext } from "./viewer/viewerContexts";
 import { isViewerRendererStatsEnabled, SCENE_LOADING_REVEAL_MS, SCENE_LOADING_TIMEOUT_MS, SceneFirstFrameSignal, VIEWER_ACTIVE_DPR_RANGE, VIEWER_IDLE_DPR_RANGE, ViewerInvalidator, ViewerRendererStatsProbe } from "./viewer/viewerRuntime";
 import { MISSING_RESULT_SURFACE_NOTE, viewerOrbitHint } from "./viewer/viewerText";
@@ -75,6 +76,7 @@ export type { ViewerFaceTint } from "./viewer/viewerTypes";
 
 export function CadViewer(props: CadViewerProps) {
   const controlsRef = useRef<ViewerOrbitControls | null>(null);
+  const middle = useRef({ x: 0, y: 0 });
   const canvas = useRef<HTMLCanvasElement>(null);
   const resultSurface = useRef<ResultSurfaceMesh | null>(null);
   const surfaceHandlers = useRef<ModelPickHandlers | null>(null);
@@ -94,8 +96,7 @@ export function CadViewer(props: CadViewerProps) {
   const isNarrow = useMediaQuery(ONE_PICTURE_QUERY);
   const compactViewer = isPhone || isSmall;
   const inPhoneFrame = useMediaQuery(ONE_COLUMN_QUERY);
-  const isSectionUnderBar = useMediaQuery(SECTION_UNDER_BAR_QUERY);
-  // A wide window has the camera in its one menu.
+  // A wide window has it under its bar.
   const hasViewCube = inPhoneFrame && !isPhone && !isTooLowForCube;
   // The orbit hint teaches the three gestures once, then stays gone (per browser).
   const [orbitHintDismissed, setOrbitHintDismissed] = useState(() => {
@@ -240,12 +241,16 @@ export function CadViewer(props: CadViewerProps) {
   };
   // The solid lights up a body by itself. What is drawn in its place shows it through.
   const highlightedObjectId = props.selectedPayloadObject?.id ?? props.highlightedBodyId;
+  // The faces of what is pointed at in the setup.
+  const pointedKind = props.pointedStep === "supports" ? "support" : props.pointedStep === "loads" ? "load" : null;
+  const pointedFaceIds = useMemo(() => (pointedKind ? (props.assignedFaceTints ?? []).filter(({ kind }) => kind === pointedKind).map(({ faceId }) => faceId) : []), [pointedKind, props.assignedFaceTints]);
   const through = useMemo((): FaceMark[] => {
     if (shownFaceId) return [{ faceIds: [shownFaceId], kind: "through" }];
+    if (pointedFaceIds.length) return [{ faceIds: pointedFaceIds, kind: "through" }];
     if (!highlightedObjectId || !(resultShown || meshViewSurface)) return NO_MARKS;
     const faceIds = (stepFaces?.faces ?? []).filter(({ meshIndex }) => `step-object-${meshIndex + 1}` === highlightedObjectId).map(({ faceId }) => faceId);
     return [{ faceIds, kind: "through" }];
-  }, [highlightedObjectId, meshViewSurface, resultShown, shownFaceId, stepFaces]);
+  }, [highlightedObjectId, meshViewSurface, pointedFaceIds, resultShown, shownFaceId, stepFaces]);
   const peakLocation = resultPeakLocationForMode(props.resultPeakLocations, props.resultMode, stressComponent);
   const notJudged = props.surfaceMesh ? placesNotJudged(props.notJudgedWithin, props.surfaceMesh) : [];
   const resultMarks = (props.resultMarks ?? []).filter(({ resultMode }) => resultMode === props.resultMode);
@@ -267,9 +272,10 @@ export function CadViewer(props: CadViewerProps) {
   const places = compared && Compare ? Compare.placesOf(compared, isNarrow) : null;
   // In a wide window only cards lie over the part. Two compared pictures keep their frame.
   const isLean = !inPhoneFrame && !compared;
-  // The bar of a wide window, and under it the controls of a section where they do not fit beside it. Those are only in the corner, where the axes make way for all of them. Matches lean.css.
-  const coveredTop = !isLean ? 0 : sectionPlane.enabled && isSectionUnderBar ? 116 : 64;
-  const axesTop = !sectionPlane.enabled ? 0 : isSectionUnderBar ? 146 : 64;
+  // The bar of a wide window, under it the controls of a section, the setup at the left and the answer at the bottom. Matches lean.css.
+  const isLeftCovered = props.isLeftCovered === true;
+  const covered = useMemo(() => (isLean ? { top: sectionPlane.enabled ? 116 : 70, right: 64, bottom: 112, left: isLeftCovered ? 284 : 0 } : NOTHING_COVERED), [isLean, isLeftCovered, sectionPlane.enabled]);
+  const hasCubeAtTop = isLean && !isTooLowForCube && !isLow;
   const viewerStatsEnabled = isViewerRendererStatsEnabled();
   const handleViewerInteractionChange = (interacting: boolean) => {
     setViewerInteracting(interacting);
@@ -290,7 +296,7 @@ export function CadViewer(props: CadViewerProps) {
       <SectionPlaneContext.Provider value={sectionClipPlane}>
     <section
       ref={shell}
-      className={`viewer-shell${effectiveViewMode === "results" ? " results-view" : ""}${compactViewer ? " compact" : ""}${isLow ? " low" : ""}${places ? " comparing" : ""}${isLean ? " lean-view" : ""}`}
+      className={`viewer-shell${effectiveViewMode === "results" ? " results-view" : ""}${compactViewer ? " compact" : ""}${isLow ? " low" : ""}${places ? " comparing" : ""}${isLean ? " lean-view" : ""}${hasCubeAtTop ? " with-cube" : ""}`}
       data-in-scene={places ? (places.isSplit ? places.inScene : "alone") : undefined}
       aria-busy={props.importingModelFilename ? true : undefined}
       aria-label="3D view of the part"
@@ -332,6 +338,7 @@ export function CadViewer(props: CadViewerProps) {
         />
         <CaptureBridge register={props.onRegisterCapture} viewMode={effectiveViewMode} onViewReady={props.onViewReady} pictures={pictures} />
         <color attach="background" args={[SCENE_COLORS[props.themeMode].ground]} />
+        {isLean ? <Stage bounds={sectionBounds} isCut={sectionPlane.enabled} themeMode={props.themeMode} /> : null}
         <ambientLight intensity={lights.ambient} />
         <directionalLight position={lights.position} intensity={lights.directional} />
         {/* Only measures. Its own `fit` and `observe` would move the camera on resize, on a
@@ -454,19 +461,21 @@ export function CadViewer(props: CadViewerProps) {
                 onUploadedPreviewBounds={setUploadedPreviewBounds}
                 pulledLoadId={props.pulledLoadId}
                 cardAt={faceCard?.at}
-                cardAnchor={faceCard && !adding && !isPhone && <FaceCardAnchor at={faceCard.at} element={card} compact={compactViewer} />}
+                cardAnchor={faceCard && !adding && !isPhone && <FaceCardAnchor at={faceCard.at} element={card} compact={compactViewer} isCubeAtTop={isLean} />}
               />
               {props.freeBodies?.map((body, index) => <FreeMotion key={index} id={String(index)} body={body} />)}
               {showDimensionOverlay && <ModelDimensionOverlay displayModel={props.displayModel} uploadedPreviewBounds={uploadedPreviewBounds} />}
             </group>
           </group>
-          <BoundsCameraReset contentFitKey={viewerContentFitKey(props.displayModel, uploadedPreviewBounds)} signal={props.fitSignal} viewAxis={props.viewAxis} viewAxisSignal={props.viewAxisSignal} controlsRef={controlsRef} isCapturing={props.captureBusy} homeMargin={isLean ? LEAN_HOME_FIT_MARGIN : undefined} coveredTop={coveredTop} />
-          <GizmoCameraReset view={gizmoViewRequest.view} signal={gizmoViewRequest.signal} controlsRef={controlsRef} coveredTop={coveredTop} />
+          <BoundsCameraReset contentFitKey={viewerContentFitKey(props.displayModel, uploadedPreviewBounds)} signal={props.fitSignal} viewAxis={props.viewAxis} viewAxisSignal={props.viewAxisSignal} controlsRef={controlsRef} isCapturing={props.captureBusy} homeMargin={isLean ? LEAN_HOME_FIT_MARGIN : undefined} covered={covered} middle={middle} />
+          <GizmoCameraReset view={gizmoViewRequest.view} signal={gizmoViewRequest.signal} controlsRef={controlsRef} covered={covered} middle={middle} />
+          {/* After the fits, which put the part there themselves. */}
+          <KeepInMiddle covered={covered} middle={middle} controlsRef={controlsRef} isCapturing={props.captureBusy === true} reducedMotion={prefersReducedMotion} />
         </Bounds>
         {sectionPlane.enabled && sectionBounds ? <OpenSectionLabel bounds={sectionBounds} state={sectionPlane} /> : null}
         <SectionCap bounds={sectionBounds} color={isLightTheme ? SECTION_CAP_COLOR_LIGHT : SECTION_CAP_COLOR_DARK} />
         <DemandOrbitControls controlsRef={controlsRef} onInteractionChange={handleViewerInteractionChange} reducedMotion={prefersReducedMotion} />
-        <ViewLabelTracker store={labels} compact={compactViewer} playing={props.resultPlaybackPlaying} interacting={viewerInteracting} reducedMotion={prefersReducedMotion} controlsRef={controlsRef} box={entryBox} hasViewCube={hasViewCube} />
+        <ViewLabelTracker store={labels} compact={compactViewer} playing={props.resultPlaybackPlaying} interacting={viewerInteracting} reducedMotion={prefersReducedMotion} controlsRef={controlsRef} box={entryBox} hasViewCube={hasViewCube || hasCubeAtTop} isCubeAtTop={hasCubeAtTop} />
         <MenuPress />
         {asksForFace && part ? <HiddenFacesTracker part={part} displayModel={props.displayModel} onFound={setHiddenFaceIds} /> : null}
         {/* Before the camera, which leaves a press on the handle alone. */}
@@ -480,9 +489,9 @@ export function CadViewer(props: CadViewerProps) {
             />
           </GizmoHelper>
         ) : null}
-        {isLean && (props.showAxes || sectionPlane.enabled) ? (
-          <GizmoHelper alignment="top-right" margin={[VIEWER_AXES_MARGIN[0], VIEWER_AXES_MARGIN[1] + axesTop]} userData={{ openfeaCaptureExclude: true }}>
-            <CleanAxisGizmo withCube={false} scale={VIEWER_GIZMO_COMPACT_SCALE} onSelectView={(view) => setGizmoViewRequest((request) => ({ view, signal: request.signal + 1 }))} />
+        {hasCubeAtTop ? (
+          <GizmoHelper alignment="top-right" margin={VIEWER_CUBE_AT_TOP.margin} userData={{ openfeaCaptureExclude: true }}>
+            <CleanAxisGizmo scale={VIEWER_CUBE_AT_TOP.scale} onSelectView={(view) => setGizmoViewRequest((request) => ({ view, signal: request.signal + 1 }))} />
           </GizmoHelper>
         ) : null}
         {viewerStatsEnabled && <ViewerRendererStatsProbe />}

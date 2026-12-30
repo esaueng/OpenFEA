@@ -59,12 +59,12 @@ async function openSample() {
 /** Chooses a part on the start page, which makes a project of it. */
 const newProject = () => fireEvent.change(screen.getByLabelText("Part file"), { target: { files: [new File(["solid a\nendsolid a"], "New part.stl")] } });
 
-const settingsButton = () => screen.getByRole("button", { name: /^Project: / });
+/** Opens the setup where it is closed, and closes it where it is open. */
+const toggleSetup = () => fireEvent.click(document.querySelector<HTMLElement>(".settings-open") ?? screen.getByRole("button", { name: "Close the setup" }));
 /** Goes where all settings are listed, from the form that takes their place in a wide window. */
 function outline() {
   if (!screen.queryByRole("tree", { name: "Project outline" }) && !document.querySelector(".phone-bar")) {
-    if (settingsButton().getAttribute("aria-expanded") === "false") fireEvent.click(settingsButton());
-    for (const name of [/^Back to all /, "Settings"]) {
+    for (const name of [/^Back to all /, /^Setup/]) {
       const back = screen.queryByRole("button", { name });
       if (back) fireEvent.click(back);
     }
@@ -73,16 +73,10 @@ function outline() {
   }
   return within(screen.getByRole("tree", { name: "Project outline" }));
 }
-function openProjectMenu() {
-  outline();
-  fireEvent.click(projectButton());
-}
-const projectButton = () => screen.getByRole("button", { name: /^Project(?!:)/ });
+const openProjectMenu = () => void fireEvent.click(projectButton());
+const projectButton = () => screen.getByRole("button", { name: /^Project: / });
 function backToStart() {
-  const inPhoneBar = screen.queryByRole("button", { name: "Back to start page" });
-  if (inPhoneBar) return void fireEvent.click(inPhoneBar);
-  openProjectMenu();
-  fireEvent.click(screen.getByRole("button", { name: /^New project/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Back to start page" }));
 }
 function openTable(name: RegExp) {
   outline();
@@ -866,7 +860,7 @@ describe("what is typed in a form", () => {
       const before = setup();
       edit();
       if (_form === "a number that is still typed") click("Redo last change");
-      expect(screen.queryByRole("button", { name: "Redo last change" })).toBeNull();
+      expect(screen.getByRole<HTMLButtonElement>("button", { name: "Redo last change" }).disabled).toBe(true);
       expect(setup()).not.toEqual(before);
       goTo(original);
       expect(setup()).toEqual(setupOfOriginal);
@@ -1240,12 +1234,12 @@ describe("the outline", () => {
     expect(focused()).toMatch(/^load:/);
   });
 
-  test("is not there until the name of the project is pressed, which is remembered", async () => {
+  test("is there until it is closed, which is remembered", async () => {
     await openSample();
-    const settings = () => screen.queryByRole("complementary", { name: "Settings" });
-    for (const isOpen of [true, false]) {
+    const settings = () => screen.queryByRole("complementary", { name: "Setup" });
+    for (const isOpen of [false, true]) {
       expect(settings() !== null).toBe(!isOpen);
-      fireEvent.click(settingsButton());
+      toggleSetup();
       cleanup();
       await openSample();
       expect(settings() !== null).toBe(isOpen);
@@ -1254,28 +1248,28 @@ describe("the outline", () => {
 });
 
 describe("the cards over the part", () => {
-  const settings = () => screen.queryByRole("complementary", { name: "Settings" });
+  const settings = () => screen.queryByRole("complementary", { name: "Setup" });
   const row = (name: string) => within(settings()!).getByRole("button", { name: new RegExp(`^${name}\\b`) });
   const form = () => document.querySelector(".settings-card .side-panel h2")?.textContent;
   const escape = () => fireEvent.keyDown(document.body, { key: "Escape" });
 
   test("the form of a setting takes the place of the list, and leads back to it", async () => {
     await openSample();
-    fireEvent.click(settingsButton());
     fireEvent.click(row("Mesh"));
     expect([settings(), form()]).toEqual([null, "Mesh"]);
-    click("Settings");
+    click("Setup");
     expect(form()).toBeUndefined();
     fireEvent.click(row("Loads"));
     expect(openItem()).toBe("L1");
     click("Close the form");
     expect(settings()).toBeTruthy();
-    fireEvent.click(settingsButton());
+    toggleSetup();
     expect(settings()).toBeNull();
   });
 
-  test("Escape closes a form that was opened from the part, and leaves nothing in its place", async () => {
+  test("Escape closes a form that was opened from the part, and leaves nothing in the place of a closed setup", async () => {
     await openSample();
+    toggleSetup();
     act(() => viewerProps().onOpenEntry("support", viewerProps().supportMarkers[0]!.id));
     expect(openItem()).toBe("FS 1");
     escape();
@@ -1285,8 +1279,7 @@ describe("the cards over the part", () => {
 
   test("a form that closes gives the keyboard back to what opened it", async () => {
     await openSample();
-    fireEvent.click(settingsButton());
-    for (const [name, leave] of [["Mesh", escape], ["Goal", () => click("Close the form")], ["Material", () => click("Settings")]] as const) {
+    for (const [name, leave] of [["Mesh", escape], ["Goal", () => click("Close the form")], ["Material", () => click("Setup")]] as const) {
       row(name).focus();
       fireEvent.click(row(name));
       await waitFor(() => expect(document.activeElement?.closest(".settings-card.form")).toBeTruthy());
@@ -1297,7 +1290,6 @@ describe("the cards over the part", () => {
 
   test("Escape in a field takes back what is typed, and then closes the form", async () => {
     await openSample();
-    fireEvent.click(settingsButton());
     fireEvent.click(row("Goal"));
     const factor = () => document.querySelector<HTMLInputElement>("[data-goal] input")!;
     factor().focus();
@@ -1342,7 +1334,7 @@ describe("the cards over the part", () => {
     addStudy(/^Vibration/);
     window.dispatchEvent(new Event("pagehide"));
     cleanup();
-    window.localStorage.removeItem("opencae.outline.docked");
+    window.localStorage.removeItem("openfea.setup.docked");
     viewer.props = null;
     render(<App />);
     await waitFor(() => expect(viewerProps()).toBeTruthy());
@@ -1351,11 +1343,11 @@ describe("the cards over the part", () => {
     expect(row("Loads")).toBeTruthy();
   });
 
-  test("a table that is chosen from the settings takes their room, for now", async () => {
+  test("a table that is chosen from the setup takes its room, for now", async () => {
     await openSample();
     openTable(/^Log/);
     expect(settings()).toBeNull();
-    fireEvent.click(settingsButton());
+    toggleSetup();
     expect(settings()).toBeTruthy();
   });
 
@@ -1428,14 +1420,13 @@ describe("the top bar", () => {
 
   test("the project is renamed through a named field", async () => {
     await openSample();
-    outline();
     const menuButton = projectButton();
     menuButton.focus();
     fireEvent.click(menuButton);
     const field = screen.getByRole("textbox", { name: "Project name" });
     fireEvent.change(field, { target: { value: "Lift arm" } });
     fireEvent.keyDown(field, { key: "Enter" });
-    expect(settingsButton().textContent).toBe("Project: Lift arm");
+    expect(projectButton().textContent).toBe("Project: Lift arm");
     expect(document.activeElement).toBe(menuButton);
   });
 

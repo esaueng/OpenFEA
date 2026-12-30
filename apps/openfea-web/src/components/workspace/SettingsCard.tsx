@@ -1,36 +1,82 @@
-import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { STUDY_TYPES } from "@openfea/study-core";
-import { ArrowLeft, ChevronDown, X } from "lucide-react";
+import { ArrowLeft, ChevronDown, FlaskConical, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
 import { openRow } from "../../state/commands";
 import { settingsRows, type OutlineRow } from "../../state/outline";
+import type { StepId } from "../../state/steps";
 import { sheetTabsFor } from "../../state/sheetTabs";
 import { useWorkspace, useWorkspaceState } from "../../state/workspace";
 import { settingsView, studyOf } from "../../state/workspaceState";
 import { MenuButton } from "../ui/PopupMenu";
-import { OutlinePane, rowName, STATUS_ICONS } from "./OutlinePane";
+import { OutlinePane, rowName, SECTION_ICONS, STATUS_ICONS } from "./OutlinePane";
 import { tableCount } from "./TableSheet";
 
-/** Under the name of the project: how the study is set up, or in its place the form of one setting. */
+/** At the left of the part: how the study is set up, or in its place the form of one setting. */
 export function SettingsCard({ children }: { /** The form. */ children: ReactNode }) {
-  const view = useWorkspaceState((state) => (state.comparison ? null : settingsView(state)));
+  const view = useWorkspaceState((state) => (state.comparison ? "none" : settingsView(state)));
   if (view === "form") return <FormCard>{children}</FormCard>;
-  return view === "list" ? <SettingsList /> : null;
+  if (view === "list") return <SettingsList />;
+  return view === null ? <SettingsHandle /> : null;
+}
+
+/** The section a row of the setup stands for. */
+function stepOf({ target }: OutlineRow): StepId | null {
+  switch (target.kind) {
+    case "step": return target.step;
+    case "support": return "supports";
+    case "load":
+    case "load_cases": return "loads";
+    case "study": return null;
+  }
+}
+
+/** What is left of the setup while it is closed. */
+function SettingsHandle() {
+  const { select, toggleOutline } = useWorkspace();
+  const missing = useWorkspaceState((state) => select.gaps(state).length);
+  return (
+    <button className="settings-open" type="button" aria-expanded={false} data-over-part onClick={toggleOutline}>
+      <PanelLeftOpen size={16} aria-hidden="true" />Setup{missing ? <small>{missing} to do</small> : null}
+    </button>
+  );
+}
+
+/** Where the open study stands before its run. */
+function SettingsHead() {
+  const { select, toggleOutline } = useWorkspace();
+  const missing = useWorkspaceState((state) => select.gaps(state).length);
+  const study = useWorkspaceState((state) => studyOf(state));
+  const name = study && study.type !== "unsupported" ? STUDY_TYPES[study.type].label : null;
+  return (
+    <div className="settings-head">
+      <h2>Setup</h2>
+      {name ? <span>{name}</span> : null}
+      <small className={missing ? "todo" : "ready"}>{missing ? `${missing} to do` : "Complete"}</small>
+      <button className="icon-button" type="button" aria-label="Close the setup" title="Close the setup" onClick={toggleOutline}><PanelLeftClose size={16} aria-hidden="true" /></button>
+    </div>
+  );
 }
 
 function SettingsList() {
   const workspace = useWorkspace();
-  const { select, toggleAllSettings } = workspace;
+  const { select, toggleAllSettings, viewer } = workspace;
   const rows = useWorkspaceState(select.outline);
   const listsAll = useWorkspaceState((state) => state.settings.listsAll);
   const openId = useWorkspaceState((state) => state.navigation.openEntry?.id);
   const activeStudyId = useWorkspaceState((state) => state.document.activeStudyId);
   const isOpen = (row: OutlineRow) => (row.target.kind === "study" ? row.target.studyId === activeStudyId : "entryId" in row.target && row.target.entryId === openId);
+  // The faces of a row show on the part while it is pointed at, and no longer than the row is there.
+  const point = (step: StepId | null) => viewer.setViewer({ pointedStep: step === "supports" || step === "loads" ? step : null });
+  useEffect(() => () => viewer.setViewer({ pointedStep: null }), [viewer]);
   return (
-    <aside className="settings-card" id="workspace-outline" aria-label="Settings" data-over-part>
+    <aside className="settings-card" id="workspace-outline" aria-label="Setup" data-over-part>
+      <SettingsHead />
       {listsAll ? <OutlinePane onNavigate={() => focusForm()} /> : (
         <ul className="settings-rows">
           {settingsRows(rows).map((row) => {
-            const status = row.status === "done" ? null : STATUS_ICONS[row.status];
+            const status = STATUS_ICONS[row.status];
+            const step = stepOf(row);
+            const Icon = step ? SECTION_ICONS[step] : FlaskConical;
             return (
               <li key={row.id}>
                 <button
@@ -40,13 +86,20 @@ function SettingsList() {
                   aria-current={isOpen(row) || undefined}
                   aria-label={rowName(row)}
                   title={row.note ?? row.detail}
+                  onPointerEnter={() => point(step)}
+                  onPointerLeave={() => point(null)}
+                  onFocus={() => point(step)}
+                  onBlur={() => point(null)}
                   onClick={() => {
                     openRow(workspace, row);
                     if (row.target.kind !== "study") focusForm();
                   }}
                 >
-                  <strong>{row.label}</strong>
-                  <span>{row.detail ?? (row.status === "none" && row.target.kind === "step" ? "None" : null)}</span>
+                  <span className="settings-row-icon" data-step={step ?? "study"} aria-hidden="true"><Icon size={17} /></span>
+                  <span className="settings-row-words">
+                    <strong>{row.label}</strong>
+                    <span>{row.detail ?? (row.status === "none" && row.target.kind === "step" ? "None" : null)}</span>
+                  </span>
                   {status ? <status.icon className="outline-row-status" aria-hidden="true" /> : null}
                 </button>
               </li>
@@ -59,11 +112,9 @@ function SettingsList() {
   );
 }
 
-/** What a usual set-up does not need: every row, the tables and the project itself. */
+/** What a usual set-up does not need: every row and the tables. */
 function SettingsFoot({ listsAll, onListAll }: { listsAll: boolean; onListAll: () => void }) {
-  const { store, select, openSheet, hideSettings, togglePopover } = useWorkspace();
-  const asksForStorage = useWorkspaceState(({ storage }) => storage.recoveryNeeded && storage.preference === null);
-  const isProjectOpen = useWorkspaceState((state) => state.popover === "project");
+  const { store, select, openSheet, hideSettings } = useWorkspace();
   const tables = () => {
     const state = store.getState();
     return sheetTabsFor(studyOf(state), false).map(({ id, label }) => {
@@ -85,9 +136,6 @@ function SettingsFoot({ listsAll, onListAll }: { listsAll: boolean; onListAll: (
     <div className="settings-foot">
       <button type="button" aria-pressed={listsAll} onClick={onListAll}>All settings</button>
       <MenuButton className="settings-tables" label="Tables" title="Load cases, runs, the mesh check and the log" items={tables}>Tables<ChevronDown size={13} aria-hidden="true" /></MenuButton>
-      <button type="button" aria-expanded={isProjectOpen} aria-controls="workspace-project-menu" title="Name, files, storage, units and theme" onClick={() => togglePopover("project")}>
-        Project{asksForStorage ? <small className="storage-needed">Choose storage</small> : null}
-      </button>
     </div>
   );
 }
@@ -108,7 +156,7 @@ function FormCard({ children }: { children: ReactNode }) {
             focusForm();
           }}><ArrowLeft size={15} aria-hidden="true" />All {all}</button>
         ) : (
-          <button className="text-button" type="button" onClick={showSettings}><ArrowLeft size={15} aria-hidden="true" />Settings</button>
+          <button className="text-button" type="button" onClick={showSettings}><ArrowLeft size={15} aria-hidden="true" />Setup</button>
         )}
         <button className="icon-button" type="button" aria-label="Close the form" title="Close (Esc)" onClick={closeForm}><X size={16} aria-hidden="true" /></button>
       </div>
@@ -138,7 +186,7 @@ function useReturnFocus(card: RefObject<HTMLElement | null>): void {
         if (document.activeElement !== document.body || document.querySelector(".side-panel")) return;
         const control = opener !== document.body && opener instanceof HTMLElement && opener.isConnected ? opener : null;
         const row = rowId ? document.querySelector<HTMLElement>(`.settings-card [data-row="${CSS.escape(rowId)}"]`) : null;
-        (control ?? row ?? document.querySelector<HTMLElement>(".settings-card [data-row]") ?? document.querySelector<HTMLElement>(".work-bar .outline-button"))?.focus();
+        (control ?? row ?? document.querySelector<HTMLElement>(".settings-card [data-row]") ?? document.querySelector<HTMLElement>(".settings-open"))?.focus();
       });
     };
   }, [card, opener]);

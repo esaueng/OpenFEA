@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { describe, expect, test } from "vitest";
-import { applyViewerCameraPose, belowCovered, cameraDistanceForBounds, cameraForProjection, cameraVerticalSpanAtTarget, cameraViewForAxis, defaultHomeViewTarget, fitOrthographicCamera, LEAN_HOME_FIT_MARGIN, orbitTurn, orthographicVerticalSpanForBounds, panCamera, resizeProjectionCamera, viewerCameraResetPose } from "./cameraPoses";
+import { applyViewerCameraPose, amidCovered, cameraDistanceForBounds, cameraForProjection, cameraVerticalSpanAtTarget, cameraViewForAxis, defaultHomeViewTarget, fitOrthographicCamera, LEAN_HOME_FIT_MARGIN, orbitTurn, orthographicVerticalSpanForBounds, panCamera, resizeProjectionCamera, viewerCameraResetPose } from "./cameraPoses";
 
 function expectVectorCloseTo(actual: THREE.Vector3, expected: number[]) {
   expect(actual.x).toBeCloseTo(expected[0] ?? 0);
@@ -159,10 +159,11 @@ describe("camera poses", () => {
     expect(firstPose.up.toArray()).toEqual(secondPose.up.toArray());
   });
 
-  test.each(["perspective", "orthographic"])("the part stands whole under what covers the top of a low %s view, in its middle", (projection) => {
+  const BAR = { top: 116 / 620, right: 0, bottom: 0, left: 0 };
+  const ALL_ROUND = { top: 70 / 620, right: 64 / 1100, bottom: 112 / 620, left: 284 / 1100 };
+  test.each([["perspective", BAR], ["orthographic", BAR], ["perspective", ALL_ROUND], ["orthographic", ALL_ROUND]] as const)("the part stands whole in the middle of what nothing covers of a low %s view, %o", (projection, covered) => {
     const bounds = new THREE.Box3(new THREE.Vector3(-60, -20, 0), new THREE.Vector3(60, 20, 90));
     const aspect = 1100 / 620;
-    const covered = 116 / 620;
     const pose = viewerCameraResetPose(bounds, bounds.getCenter(new THREE.Vector3()), 400, null, 42, aspect, LEAN_HOME_FIT_MARGIN, covered);
     const distance = pose.position.distanceTo(pose.target);
     const camera = projection === "perspective" ? new THREE.PerspectiveCamera(42, aspect, 0.1, 5_000) : new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 5_000);
@@ -171,19 +172,22 @@ describe("camera poses", () => {
       fitOrthographicCamera(camera, bounds, pose.target, pose.position.clone().sub(pose.target), pose.up, aspect, LEAN_HOME_FIT_MARGIN, covered);
       span = camera.top - camera.bottom;
     }
-    const placed = belowCovered(pose, span, covered);
+    const placed = amidCovered(pose, span, aspect, covered);
     applyViewerCameraPose(camera, null, placed);
     camera.updateMatrixWorld(true);
     const heights: number[] = [];
     for (const x of [bounds.min.x, bounds.max.x]) for (const y of [bounds.min.y, bounds.max.y]) for (const z of [bounds.min.z, bounds.max.z]) {
       const corner = new THREE.Vector3(x, y, z).project(camera);
-      expect(Math.abs(corner.x)).toBeLessThan(1);
+      expect(corner.x).toBeGreaterThan(-1 + 2 * covered.left);
+      expect(corner.x).toBeLessThan(1 - 2 * covered.right);
       heights.push(corner.y);
     }
     // From -1 at the bottom to 1 at the top of the view.
-    expect(Math.max(...heights)).toBeLessThan(1 - 2 * covered);
-    expect(Math.min(...heights)).toBeGreaterThan(-1);
-    expect(bounds.getCenter(new THREE.Vector3()).project(camera).y).toBeCloseTo(-covered);
+    expect(Math.max(...heights)).toBeLessThan(1 - 2 * covered.top);
+    expect(Math.min(...heights)).toBeGreaterThan(-1 + 2 * covered.bottom);
+    const middle = bounds.getCenter(new THREE.Vector3()).project(camera);
+    expect(middle.y).toBeCloseTo(covered.bottom - covered.top);
+    expect(middle.x).toBeCloseTo(covered.left - covered.right);
   });
 
   test("computes corner gizmo camera poses from signed diagonal directions", () => {

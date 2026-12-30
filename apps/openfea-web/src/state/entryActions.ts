@@ -129,6 +129,8 @@ export function createEntryActions(runtime: WorkspaceRuntime, documents: Pick<Do
     },
     /** Its arrow is `stretch` times as long as the study has it. */
     pull: (ref: EntryRef, stretch: number, fine: boolean): void => showPulled(ref, (size) => pulledSize(size, stretch, fine)),
+    /** The slider under the answer is moved to this size, in the shown unit. */
+    pullTo: (ref: EntryRef, size: number): void => showPulled(ref, () => size),
     endPull,
     /** The same with a key, from the size on screen. While the arrow is held, a key neither changes nor stores it. */
     step(ref: EntryRef, steps: number, fine: boolean): void {

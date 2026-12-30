@@ -104,7 +104,11 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
   function openSheet(tab: WorkspaceState["sheet"]["tab"]): void {
     const { sheet } = store.getState();
     if (sheet.tab === tab && (sheet.isChosen || tab === null)) return;
-    edits.leave(() => store.update((state) => patchSlice(state, "sheet", { tab, isChosen: true })), IN_SHEET);
+    edits.leave(() => store.update((state) => {
+      const shown = patchSlice(state, "sheet", { tab, isChosen: true });
+      // The setup made room for it, and has its place back.
+      return tab === null && state.settings.showsList === false ? patchSlice(shown, "settings", { showsList: null }) : shown;
+    }), IN_SHEET);
   }
 
   /** On a phone the outline and the tables are in the place of the panel, and make way for it. Returns whether one did. */
@@ -116,7 +120,7 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
     return true;
   }
 
-  /** The form of the open section: in a wide window it takes the place of the settings under the name of the project. */
+  /** The form of the open section: in a wide window it takes the place of the setup. */
   function showForm(): void {
     if (matchesMedia(ONE_COLUMN_QUERY)) showDetails();
     else if (!store.getState().settings.showsForm) store.update((state) => patchSlice(state, "settings", { showsForm: true }));
@@ -167,6 +171,10 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
     runs,
     meshes,
     playback,
+    /** The pointer is at the slider of a load, or has left it. */
+    setLiveInvited(isInvited: boolean): void {
+      store.update((state) => (state.live.isInvited === isInvited ? state : patchSlice(state, "live", { isInvited })));
+    },
     /** The part under the loads on screen, for the viewer. */
     liveFrames: liveSurface.frames,
     exports,

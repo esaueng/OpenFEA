@@ -19,8 +19,14 @@ export type GizmoViewTarget = "+x" | "+y" | "+z" | "front" | "right" | "top" | "
 export const VIEWER_ISOMETRIC_GIZMO_VIEW = "iso";
 export const VIEWER_FIT_MARGIN = 1.28;
 export const DEFAULT_HOME_FIT_MARGIN = 1.46;
-/** Where only small cards lie over the corners. The arrow of a load still has its place over the part. */
+/** Where cards lie over the edges, which the fit leaves out. The arrow of a load still has its place over the part. */
 export const LEAN_HOME_FIT_MARGIN = 1.1;
+
+/** The shares of the view that something lies over, from each edge. */
+export interface Covered { top: number; right: number; bottom: number; left: number }
+export const NOTHING_COVERED: Covered = { top: 0, right: 0, bottom: 0, left: 0 };
+/** What is left of the height and of the width. */
+const uncovered = ({ top, right, bottom, left }: Covered) => ({ height: 1 - top - bottom, width: 1 - left - right });
 
 function boxFitKey(bounds: THREE.Box3) {
   return [
@@ -140,13 +146,14 @@ export function viewerCameraResetPose(
   fov: number | undefined,
   aspect: number,
   homeMargin = DEFAULT_HOME_FIT_MARGIN,
-  covered = 0
+  covered: Covered = NOTHING_COVERED
 ): ViewerCameraResetPose {
   const view = cameraViewForRequest(viewRequest);
-  const target = viewRequest || covered ? center.clone() : defaultHomeViewTarget(box, view.direction, view.up);
+  const left = uncovered(covered);
+  const target = viewRequest || left.height < 1 || left.width < 1 ? center.clone() : defaultHomeViewTarget(box, view.direction, view.up);
   const fitMargin = viewRequest ? VIEWER_FIT_MARGIN : homeMargin;
   const fitDistance = fov
-    ? cameraDistanceForBounds(box, view.direction, view.up, uncoveredFov(fov, covered), aspect / (1 - covered), fitMargin)
+    ? cameraDistanceForBounds(box, view.direction, view.up, uncoveredFov(fov, left.height), aspect * left.width / left.height, fitMargin)
     : fallbackDistance;
   return {
     position: target.clone().addScaledVector(view.direction, fitDistance),
@@ -155,15 +162,16 @@ export function viewerCameraResetPose(
   };
 }
 
-/** The angle that the view has without the share of its height that is covered. */
-function uncoveredFov(fovDegrees: number, covered: number): number {
-  return THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(fovDegrees) / 2) * (1 - covered)));
+/** The angle that this share of the height of the view has. */
+function uncoveredFov(fovDegrees: number, share: number): number {
+  return THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(fovDegrees) / 2) * share));
 }
 
-/** The pose with the part in the middle of what is left under the covered share of the view, which is `verticalSpan` high at the part. */
-export function belowCovered(pose: ViewerCameraResetPose, verticalSpan: number, covered: number): ViewerCameraResetPose {
-  const lift = pose.up.clone().multiplyScalar(verticalSpan * covered / 2);
-  return { ...pose, position: pose.position.clone().add(lift), target: pose.target.clone().add(lift) };
+/** The pose with the part in the middle of what nothing lies over. The view is `verticalSpan` high at the part. */
+export function amidCovered(pose: ViewerCameraResetPose, verticalSpan: number, aspect: number, { top, right, bottom, left }: Covered): ViewerCameraResetPose {
+  const across = pose.up.clone().cross(pose.position.clone().sub(pose.target)).normalize();
+  const shift = pose.up.clone().multiplyScalar(verticalSpan * (top - bottom) / 2).addScaledVector(across, verticalSpan * aspect * (right - left) / 2);
+  return { ...pose, position: pose.position.clone().add(shift), target: pose.target.clone().add(shift) };
 }
 
 function cameraViewForRequest(viewRequest: GizmoViewRequest | null): { direction: THREE.Vector3; up: THREE.Vector3 } {
@@ -273,10 +281,11 @@ export function fitOrthographicCamera(
   up: THREE.Vector3,
   aspect: number,
   margin: number,
-  covered = 0
+  covered: Covered = NOTHING_COVERED
 ): void {
   const safeAspect = Math.max(aspect, CAMERA_EPSILON);
-  const verticalSpan = orthographicVerticalSpanForBounds(bounds, target, direction, up, safeAspect / (1 - covered), margin) / (1 - covered);
+  const left = uncovered(covered);
+  const verticalSpan = orthographicVerticalSpanForBounds(bounds, target, direction, up, safeAspect * left.width / left.height, margin) / left.height;
   camera.left = -verticalSpan * safeAspect / 2;
   camera.right = verticalSpan * safeAspect / 2;
   camera.top = verticalSpan / 2;

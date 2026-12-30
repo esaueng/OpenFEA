@@ -305,11 +305,12 @@ export async function checkLayout({ cdp, callInPage, waitFor, restore }) {
     }, 30_000, 100);
   }
 
-  /** A click or a tap on the upright of the bracket, right of the middle and over it. */
+  /** A click or a tap on the upright of the bracket, right of the middle and over it. In a wide window the part stands between the cards. */
   async function pickFace(isTouch) {
     const [x, y] = await callInPage(cdp, () => {
       const { left, top, width, height } = document.querySelector(".viewer-canvas").getBoundingClientRect();
-      return [left + width / 2 + height * 0.13, top + height * 0.3];
+      const beside = document.querySelector(".lean") ? ((document.querySelector(".settings-card") ? 284 : 0) - 64) / 2 : 0;
+      return [left + width / 2 + beside + height * 0.13, top + height * 0.3];
     });
     if (isTouch) return tapAt(x, y);
     for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await cdp.send("Input.dispatchMouseEvent", { type, x, y, ...(type === "mouseMoved" ? {} : { button: "left", clickCount: 1 }) });
@@ -330,12 +331,12 @@ export async function checkLayout({ cdp, callInPage, waitFor, restore }) {
     for (const type of ["rawKeyDown", "keyUp"]) await cdp.send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
   };
 
-  /** A wide window has the settings under the name of the project, and what else is asked for at their foot. */
+  /** A wide window has the setup at the left of the part, and what else is asked for at its foot. */
   const isWide = () => callInPage(cdp, () => Boolean(document.querySelector(".app-shell.lean")));
   const openSettings = () => waitFor("the settings", () => callInPage(cdp, () => {
     if (document.querySelector(".settings-foot")) return true;
     const back = document.querySelector(".settings-form-head .text-button");
-    (back ?? document.querySelector(".work-bar .outline-button")).click();
+    (back ?? document.querySelector(".settings-open")).click();
     return false;
   }));
   const openAllSettings = async () => {
@@ -343,10 +344,7 @@ export async function checkLayout({ cdp, callInPage, waitFor, restore }) {
     if (!await callInPage(cdp, () => Boolean(document.querySelector(".outline")))) await pressed(".settings-foot [aria-pressed=false]");
     await shown(".outline-tree");
   };
-  const openProject = async () => {
-    if (await isWide()) await openSettings();
-    await pressed("[aria-controls=workspace-project-menu]");
-  };
+  const openProject = () => pressed("[aria-controls=workspace-project-menu]");
   const openStorage = async () => {
     await openProject();
     await pressed(".project-menu-storage");
@@ -380,6 +378,7 @@ export async function checkLayout({ cdp, callInPage, waitFor, restore }) {
   await check("settings", { sizes: WIDE, open: openSettings });
   await check("all settings", { sizes: WIDE, open: openAllSettings });
   await pressed(".settings-foot [aria-pressed=true]");
+  await check("closed setup", { sizes: WIDE, open: () => pressed(".settings-head .icon-button"), close: openSettings });
   await check("project menu", { layer: ".project-menu-popover", sizes: ["desktop", "phone"], open: openProject, close: "[aria-label='Close project menu']" });
   await check("storage card", { layer: ".storage-recovery-card", sizes: ["desktop", "phone"], open: openStorage, close: "[aria-label='Close project storage']" });
 
