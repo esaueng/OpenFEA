@@ -337,6 +337,40 @@ describe("Cloudflare local-first worker", () => {
     await expect(response.text()).resolves.toBe("<html></html>");
   });
 
+  test.each(["/", "/?openfea-sw-refresh=1798474715375"])("a tab that repeats a POST to %s is sent to the app", async (address) => {
+    const env = createEnv();
+    env.ASSETS.fetch = async () => new Response(null, { status: 405 });
+    const response = await dispatchWorker(new Request(`https://fea.esau.app${address}`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: "answer=1"
+    }), env);
+
+    // 303 makes the browser ask with GET. 307 and 308 would repeat the POST.
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe(address);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+    await expect(response.text()).resolves.toBe("");
+  });
+
+  test.each([["PUT", "/"], ["DELETE", "/"], ["POST", "/assets/app.js"]])("%s %s is still left to the static assets", async (method, path) => {
+    const env = createEnv();
+    env.ASSETS.fetch = async () => new Response(null, { status: 405 });
+
+    expect((await dispatchWorker(new Request(`https://fea.esau.app${path}`, { method }), env)).status).toBe(405);
+  });
+
+  test("the app page keeps the headers of the static assets that isolate it", async () => {
+    // Meshing and the solver need SharedArrayBuffer, which needs these two.
+    const isolation = { "cross-origin-opener-policy": "same-origin", "cross-origin-embedder-policy": "require-corp" };
+    const env = createEnv();
+    env.ASSETS.fetch = async () => new Response("<html></html>", { headers: { "content-type": "text/html", etag: '"1"', ...isolation } });
+    const response = await dispatchWorker(new Request("https://fea.esau.app/"), env);
+
+    expect(Object.fromEntries(response.headers)).toMatchObject({ etag: '"1"', ...isolation });
+  });
+
   test.each([undefined, "private, no-store", "public, max-age=0, no-transform"])("preserves HTML cache policy while preventing script injection (%s)", async (cacheControl) => {
     const env = createEnv();
     env.ASSETS.fetch = async () => new Response("<html></html>", { headers: {

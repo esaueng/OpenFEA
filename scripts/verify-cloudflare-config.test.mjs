@@ -280,4 +280,13 @@ describe("Cloudflare deployment config guard (post cloud retirement)", () => {
       /run_worker_first must include/
     );
   });
+
+  test.each(["default", "static", "retired DO cleanup"])("fails when the %s config leaves the app page to the static assets, which refuse a repeated POST", (label) => {
+    const configs = readCloudflareConfigs(rootDir);
+    const key = { default: "defaultConfig", static: "staticConfig", "retired DO cleanup": "retiredDoCleanupConfig" }[label];
+    configs[key] = clone(configs[key]);
+    configs[key].assets.run_worker_first = ["/api/*", "/health", "/healthz"];
+
+    expect(() => validateCloudflareConfigs(configs)).toThrow(new RegExp(`${label} config assets.run_worker_first must include "/"`));
+  });
 });
