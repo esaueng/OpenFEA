@@ -85,8 +85,8 @@ run gives the [answer](#the-answer). It has, from the left:
 
 - **The gauge**: the figure that decides the answer, beside what you asked for. The
   goal is always at the top of the arc, and further right is better. With two goals
-  it shows the one with less room. A full mark is a settled answer, a ring one that
-  is not.
+  a yes shows the one with less room, and any other answer the one that decides it. A
+  full mark is a settled answer, a ring one that is not.
 - The answer in a line. Click it for the reason and the figures, for **All
   results**, and for how far a sharp corner reaches.
 - **The load** of a static stress study as a slider. It is the same value as the
