@@ -1,5 +1,6 @@
 import type { Study } from "@openfea/schema";
 import { formatDisplayNumber, formatLength, type UnitSystem } from "../unitDisplay";
+import type { AnalysisAnswer } from "./analysisAnswers";
 import { factorText, type Answer } from "./answer";
 import { isAnalysisAnswer, type StudyAnswer } from "./answerRule";
 import type { StripSign } from "./answerStrip";
@@ -35,15 +36,24 @@ const tightest = (readings: readonly Asked[]) => readings.reduce<Asked | null>((
 
 const TONES: Partial<Record<StripSign, GaugeTone>> = { met: "met", probable: "probable", undecided: "undecided", missed: "missed" };
 
-/** What the last run found of the goal that is the hardest to meet. Null where nothing is asked that has a measure. */
+/**
+ * What the last run found. A yes hangs on every goal, and the one with the least room is
+ * shown. Any other word hangs on one: another figure beside it would speak against it, so
+ * there is none where that one has no measure or no figure.
+ */
 export function gaugeOfAnswer(answer: StudyAnswer | null, study: Study, sign: StripSign | undefined): GaugeReading | null {
   const tone = sign && TONES[sign];
   if (!answer || !tone) return null;
-  const reading = tightest(isAnalysisAnswer(answer) ? analysisGoals(answer, study) : staticGoals(answer));
-  return reading && { ...reading, tone, isSettled: tone === "met" || tone === "missed" };
+  const isYes = tone === "met";
+  const reading = tightest(isAnalysisAnswer(answer)
+    ? analysisGoals(answer.goals.filter(({ decides }) => isYes || decides), study)
+    : staticGoals(answer.goals.filter(({ quantity }) => isYes || (answer.decides?.value !== undefined && answer.decides.quantity === quantity))));
+  // A part that gave way before its full load can still be within what is allowed.
+  if (!reading || (tone === "missed" && reading.position > 0.5)) return null;
+  return { ...reading, tone, isSettled: isYes || tone === "missed" };
 }
 
-const staticGoals = ({ goals }: Answer): Asked[] => goals.map(({ quantity, value, limit, found, asked }) => (quantity === "safety_factor"
+const staticGoals = (goals: Answer["goals"]): Asked[] => goals.map(({ quantity, value, limit, found, asked }) => (quantity === "safety_factor"
   ? { found, caption: "Safety factor", asked: `asked ${asked}`, position: gaugePosition(value, limit, "at_least") }
   : { found, caption: "Moves", asked: `allowed ${asked}`, position: gaugePosition(value, limit, "at_most") }));
 
@@ -51,7 +61,7 @@ const staticGoals = ({ goals }: Answer): Asked[] => goals.map(({ quantity, value
 const HAS_MEASURE: ReadonlySet<GoalKey> = new Set(["safetyFactor", "maxDisplacementMm", "maxPlasticStrain", "minLoadFactor", "minFrequencyHz"]);
 const CAPTIONS: Partial<Record<GoalKey, string>> = { maxDisplacementMm: "Moves", minLoadFactor: "Times the load", minFrequencyHz: "Lowest frequency" };
 
-function analysisGoals({ goals }: Extract<StudyAnswer, { figuresAreUnreal: boolean }>, study: Study): Asked[] {
+function analysisGoals(goals: AnalysisAnswer["goals"], study: Study): Asked[] {
   const limits = goalOf(study);
   return goals.flatMap(({ key, value, found, asked }) => {
     const limit = limits[key];

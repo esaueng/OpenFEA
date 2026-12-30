@@ -58,6 +58,56 @@ describe("the load under the answer", () => {
     expect([size(), undos(), state().viewer.pulled]).toEqual([stored, before, null]);
   });
 
+  test("what is still pressed after Escape moves nothing, and the next press does again", async () => {
+    const { state, size, undos } = await show();
+    const [stored, before] = [size(), undos()];
+    fireEvent.pointerDown(slider());
+    fireEvent.change(slider(), { target: { value: "1500" } });
+    fireEvent.keyDown(slider(), { key: "Escape" });
+    for (const value of ["1550", "1600", "1700"]) fireEvent.change(slider(), { target: { value } });
+    fireEvent.pointerUp(slider());
+    expect([size(), undos(), state().viewer.pulled]).toEqual([stored, before, null]);
+    expect(slider().value).toBe(String(stored));
+    fireEvent.pointerDown(slider());
+    fireEvent.change(slider(), { target: { value: "1500" } });
+    fireEvent.pointerUp(slider());
+    expect([size(), undos()]).toEqual([1500, before + 1]);
+  });
+
+  test("a run that starts while it is held solves the load on screen", async () => {
+    const { state, size, undos, runs, entries } = await show();
+    const before = undos();
+    fireEvent.pointerDown(slider());
+    fireEvent.change(slider(), { target: { value: "1500" } });
+    await act(async () => { await runs.start(); });
+    expect(state().run.active).not.toBeNull();
+    expect(screen.queryByRole("slider")).toBeNull();
+    expect([size(), undos(), state().viewer.pulled]).toEqual([1500, before + 1, null]);
+    // Nothing holds the load any more, so its arrow and its number can be stepped.
+    entries.step({ kind: "load", id: studyOf(state())!.loads[0]!.id }, 1, false);
+    entries.endSteps(false);
+    expect(state().viewer.pulled).toBeNull();
+  });
+
+  test("a slider that goes while it is held gives the load back", async () => {
+    const { state, size } = await show();
+    const stored = size();
+    fireEvent.pointerDown(slider());
+    fireEvent.change(slider(), { target: { value: "1500" } });
+    cleanup();
+    expect([size(), state().viewer.pulled]).toEqual([stored, null]);
+  });
+
+  test("a held key is one step to undo", async () => {
+    const { size, undos } = await show();
+    const [stored, before] = [Number(size()), undos()];
+    for (let count = 0; count < 4; count += 1) fireEvent.keyDown(slider(), { key: "ArrowRight" });
+    expect(size()).toBe(stored);
+    fireEvent.keyUp(slider(), { key: "ArrowRight" });
+    expect(size()).toBeGreaterThan(stored);
+    expect(undos()).toBe(before + 1);
+  });
+
   test("the arrow keys step it, and never to nothing", async () => {
     const { size } = await show();
     const stored = Number(size());
@@ -75,6 +125,11 @@ describe("the load under the answer", () => {
     fireEvent.pointerEnter(area);
     expect(state().live.isInvited).toBe(true);
     fireEvent.pointerLeave(area);
+    expect(state().live.isInvited).toBe(false);
+    // With Tab it is the same: once the cursor has gone on, the memory can be given back.
+    fireEvent.focus(slider());
+    expect(state().live.isInvited).toBe(true);
+    fireEvent.blur(slider());
     expect(state().live.isInvited).toBe(false);
     fireEvent.pointerEnter(area);
     cleanup();

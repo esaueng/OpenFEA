@@ -43,10 +43,11 @@ pressed, dragged or read.
    goal is always at the top, twice as good is at two thirds, and it never leaves
    the scale. Only Yes and No have a full mark. An answer that follows a load has a
    color of its own, and before a run there is a question mark and no figure.
-2. **Of several goals the gauge shows the one with the least room.** A goal without
-   a true zero, such as a temperature in °C or a band, has no gauge.
+2. **For a yes the gauge shows the goal with the least room, for any other word the one
+   that decides.** A goal without a true zero, such as a temperature in °C or a band,
+   has no gauge.
 3. **The slider, the arrow and the number are one value.** The study gets it when it
-   is let go, as one undo step. Before the first run there is no mesh to work with,
+   is let go, as one undo step. A run that starts meanwhile solves what is on screen. Before the first run there is no mesh to work with,
    so the slider does not promise an answer.
 4. **Pointing at the slider starts the live solve**, so the answer is there when the
    drag begins. It takes no more memory than opening the load does.

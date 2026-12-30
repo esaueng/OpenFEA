@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import type { Load } from "@openfea/schema";
 import { toDisplayUnit } from "@openfea/units";
 import { pullStep } from "../../arrowPull";
@@ -39,7 +39,7 @@ export function LoadSlider() {
 }
 
 function Slider({ load }: { load: Load }) {
-  const { entries, select, selection, setLiveInvited } = useWorkspace();
+  const { edits, entries, select, selection, setLiveInvited } = useWorkspace();
   const ref = { kind: "load", id: load.id } as const;
   const { kind } = pullableQuantity(load)!;
   const unitSystem = useWorkspaceState(select.unitSystem);
@@ -49,40 +49,64 @@ function Slider({ load }: { load: Load }) {
   const holdsTo = useWorkspaceState((state) => (select.pulledLoadId(state) === load.id ? select.liveAnswer(state)?.holdsTo : undefined));
   // Before the first run there is no mesh to work out an answer with.
   const hasAnswer = useWorkspaceState((state) => Boolean(select.resultData(state)));
-  const held = useRef(false);
+  /** What moves the load and has not let go of it: a press, or held keys. */
+  const hold = useRef<{ by: "hand" | "keys"; forget: () => void } | null>(null);
+  /** The browser goes on with a press after Escape, or after a run took the size. It moves nothing any more. */
+  const isSpent = useRef(false);
+  const isPointedAt = useRef(false);
   const shown = (value: number) => toDisplayUnit(value, kind, unitSystem);
   const [size, limit] = [shown(onScreen), holdsTo && shown(holdsTo.size)];
   const wanted = sliderEnd(shown(stored), limit);
   const [end, setEnd] = useState(wanted);
   // The scale stays while a hand is on it, and after that for as long as the load is well on it.
   useEffect(() => {
-    if (!held.current && (size > end * 0.97 || size < end * 0.04 || (limit !== undefined && limit > end && wanted > end))) setEnd(wanted);
+    if (!hold.current && (size > end * 0.97 || size < end * 0.04 || (limit !== undefined && limit > end && wanted > end))) setEnd(wanted);
   }, [end, limit, size, wanted]);
-  useEffect(() => () => setLiveInvited(false), [setLiveInvited]);
 
-  const release = (keep: boolean) => {
-    if (!held.current) return;
-    held.current = false;
+  const letGo = useCallback((keep: boolean) => {
+    const { current } = hold;
+    if (!current) return;
+    hold.current = null;
+    current.forget();
+    if (current.by === "keys") return entries.endSteps(keep);
+    isSpent.current = true;
     entries.endPull(keep);
+  }, [entries]);
+  // It goes when a comparison opens or the window gets narrow, and then nothing says that it was let go.
+  useEffect(() => () => {
+    letGo(false);
+    setLiveInvited(false);
+  }, [letGo, setLiveInvited]);
+
+  function take(by: "hand" | "keys"): void {
+    if (hold.current) return;
+    selection.openEntry("load", load.id);
+    if (by === "hand") entries.startPull();
+    // A run that a key starts meanwhile is to solve the size on screen.
+    hold.current = { by, forget: edits.register({ atArrow: true, commit: () => letGo(true) }) };
+  }
+
+  const invite = (isPointer: boolean) => {
+    isPointedAt.current = isPointer;
+    setLiveInvited(isPointer);
   };
 
   function keyed(event: KeyboardEvent): void {
     const steps = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1, PageUp: 10, PageDown: -10 }[event.key];
-    if (event.key === "Escape" && (held.current || onScreen !== stored)) {
+    if (event.key === "Escape" && hold.current) {
       event.stopPropagation();
-      if (held.current) release(false);
-      else entries.endSteps(false);
+      letGo(false);
     }
     if (!steps) return;
     event.preventDefault();
-    selection.openEntry("load", load.id);
+    take("keys");
     entries.step(ref, steps, event.shiftKey);
   }
 
   const text = displayUnitText(valueText(onScreen, kind, unitSystem));
   const share = (value: number) => Math.min(1, Math.max(0, value / end)).toFixed(4);
   return (
-    <div className="load-slider" data-passed={holdsTo?.isPassed || undefined} onPointerEnter={() => setLiveInvited(true)} onPointerLeave={() => setLiveInvited(false)}>
+    <div className="load-slider" data-passed={holdsTo?.isPassed || undefined} onPointerEnter={() => invite(true)} onPointerLeave={() => invite(false)}>
       <div className="load-slider-words">
         <span><b>{name}</b> {holdsTo ? <em>holds to {displayUnitText(holdsTo.text)}</em> : hasAnswer ? "Try another load" : "Drag to set it"}</span>
         <strong>{text}</strong>
@@ -99,24 +123,35 @@ function Slider({ load }: { load: Load }) {
           aria-valuetext={holdsTo ? `${text}, holds to ${holdsTo.text}` : text}
           title={hasAnswer ? `Drag to try another size of ${name}. The answer follows it.` : `Drag to set the size of ${name}`}
           onFocus={() => setLiveInvited(true)}
-          onPointerDown={() => {
-            selection.openEntry("load", load.id);
-            entries.startPull();
-            held.current = true;
+          onPointerDown={({ button }) => {
+            if (button !== 0) return;
+            isSpent.current = false;
+            take("hand");
           }}
           onChange={({ currentTarget }) => {
+            if (isSpent.current) return;
             // What a screen reader moves has no press before it.
-            if (!held.current) selection.openEntry("load", load.id);
+            const isByItself = !hold.current;
+            if (isByItself) take("keys");
             const step = pullStep(end / 2, false);
             const next = Math.max(step, Math.round(Number(currentTarget.value) / step) * step);
             entries.pullTo(ref, Number(next.toPrecision(12)));
-            if (!held.current) entries.endSteps(true);
+            if (isByItself) letGo(true);
           }}
-          onPointerUp={() => release(true)}
-          onPointerCancel={() => release(false)}
+          onPointerUp={() => {
+            letGo(true);
+            isSpent.current = false;
+          }}
+          onPointerCancel={() => {
+            letGo(false);
+            isSpent.current = false;
+          }}
           onKeyDown={keyed}
-          onKeyUp={() => { if (!held.current) entries.endSteps(true); }}
-          onBlur={() => (held.current ? release(true) : entries.endSteps(true))}
+          onKeyUp={() => { if (hold.current?.by === "keys") letGo(true); }}
+          onBlur={() => {
+            letGo(true);
+            setLiveInvited(isPointedAt.current);
+          }}
         />
       </div>
     </div>
