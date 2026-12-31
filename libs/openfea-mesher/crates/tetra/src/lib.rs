@@ -149,6 +149,28 @@ pub fn tetrahedralize(
     surface: &TriangleSurface,
     options: &TetraOptions,
 ) -> Result<TetMesh, TetraError> {
+    filled(surface, options, None)
+}
+
+/// [`tetrahedralize`] with a largest edge length for every place, above zero,
+/// that holds inside besides what the options say.
+///
+/// # Errors
+///
+/// As [`tetrahedralize`].
+pub fn tetrahedralize_within(
+    surface: &TriangleSurface,
+    options: &TetraOptions,
+    largest: &dyn Fn(Point3) -> f64,
+) -> Result<TetMesh, TetraError> {
+    filled(surface, options, Some(largest))
+}
+
+fn filled(
+    surface: &TriangleSurface,
+    options: &TetraOptions,
+    limit: Option<refine::Limit<'_>>,
+) -> Result<TetMesh, TetraError> {
     let facts = surface.examine()?;
     if options
         .target_size
@@ -170,7 +192,7 @@ pub fn tetrahedralize(
         let made = bounded_mesh(surface, options, attempt as u64, &mut left, &mut report);
         report.recovery_steps = steps - left;
         let made = made.and_then(|mut mesh| {
-            fill(&mut mesh, surface, &facts, options)?;
+            fill(&mut mesh, surface, &facts, options, limit)?;
             finish(surface, &facts, &mesh, report.clone())
         });
         last = match made {
@@ -276,13 +298,14 @@ fn fill(
     surface: &TriangleSurface,
     facts: &surface::SurfaceFacts,
     options: &TetraOptions,
+    limit: Option<refine::Limit<'_>>,
 ) -> Result<(), TetraError> {
     let given = surface.positions.len() as u32;
     let target = options
         .target_size
         .unwrap_or_else(|| facts.size.iter().sum::<f64>() / facts.size.len().max(1) as f64);
     improve::Improver::new(mesh, given, &[]).flips(mesh, 0.5);
-    let mut sizes = refine::Sizes::new(facts.size.clone(), target, options.grading);
+    let mut sizes = refine::Sizes::new(facts.size.clone(), target, options.grading, limit);
     // Half of the numbers there are, because dead tets keep theirs a while.
     let max_tets = options.max_tets.min(mesh::MAX_TETS / 2);
     refine::refine(mesh, &mut sizes, surface, max_tets)?;

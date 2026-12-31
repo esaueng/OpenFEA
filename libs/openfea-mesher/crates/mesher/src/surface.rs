@@ -1,11 +1,14 @@
 //! The finished surface mesh and its checks.
 
+use std::sync::Arc;
+
 use openfea_tetra::math::{HashMap, HashSet};
 use openfea_tetra::math::{Point3, Vec3};
 
 use crate::carrier::{EdgeCarrier, FaceCarrier, Place, distance};
 use crate::crossing::crossing_pairs;
 use crate::demand::Wishes;
+use crate::local::Local;
 use crate::part::Part;
 use crate::prepare::Prepared;
 use crate::remesh::remesh;
@@ -97,21 +100,22 @@ pub fn mesh_surface<'a>(
     options.validate()?;
     let prepared = Prepared::new(part)?;
     let options = prepared.within_part(options);
-    mesh_surface_with(&prepared, &options, &[], usize::MAX)
+    mesh_surface_with(&prepared, &options, None, &[], usize::MAX)
 }
 
-/// [`mesh_surface`] with further size demands, for a solid mesh of at most
+/// [`mesh_surface`] with sizes on single faces and further size demands, for a solid mesh of at most
 /// `most_tets` tetrahedra.
 pub(crate) fn mesh_surface_with<'a>(
     prepared: &Prepared<'a>,
     options: &MeshOptions,
+    local: Option<Arc<Local>>,
     extra: &[SizeDemand],
     most_tets: usize,
 ) -> Result<SurfaceMesh<'a>, MeshError> {
     let seed = start(prepared, options, most_tets)?;
     let exact = prepared.volume(&seed)?;
     prepared.within_filling(options, most_tets)?;
-    let work = remesh(seed, &Wishes::new(*options), extra)?;
+    let work = remesh(seed, &Wishes::new(*options).with(local), extra)?;
     settled(work, exact).with_middles()
 }
 

@@ -13,6 +13,7 @@ use std::sync::Arc;
 use openfea_tetra::math::Point3;
 
 use crate::carrier::distance;
+use crate::local::Local;
 use crate::stretch::Map;
 
 /// One demand: size `size` within `reach` of `at`.
@@ -36,6 +37,8 @@ pub struct SizeField {
     /// The way to the shorter part that the demands are on, if the elements
     /// are longer along straight pieces.
     map: Option<Arc<Map>>,
+    /// The sizes on single faces, on the shorter part as well.
+    local: Option<Arc<Local>>,
 }
 
 /// A box around a contiguous range of demands, in a balanced binary tree.
@@ -66,6 +69,7 @@ impl SizeField {
             demands,
             nodes: Vec::new(),
             map: None,
+            local: None,
         };
         if !field.demands.is_empty() {
             field.build(0, field.demands.len());
@@ -85,7 +89,8 @@ impl SizeField {
         self.growth
     }
 
-    /// The demands the field is built from. With
+    /// The demands the field is built from, without the sizes asked for on
+    /// single faces. With
     /// [`crate::SolidMesh::stretched`] they are on the shorter part.
     #[must_use]
     pub fn demands(&self) -> &[SizeDemand] {
@@ -135,6 +140,16 @@ impl SizeField {
         index
     }
 
+    /// The same field with sizes on single faces.
+    pub(crate) fn with(self, local: Option<Arc<Local>>) -> Self {
+        Self { local, ..self }
+    }
+
+    /// The sizes on single faces.
+    pub(crate) const fn local(&self) -> Option<&Arc<Local>> {
+        self.local.as_ref()
+    }
+
     /// The same field over the part that `map` makes a shorter one of.
     pub(crate) fn along(self, map: Arc<Map>) -> Self {
         Self {
@@ -154,6 +169,9 @@ impl SizeField {
     pub fn at(&self, p: Point3) -> f64 {
         let p = self.map.as_ref().map_or(p, |map| map.shorten(p));
         let mut best = self.max_size;
+        if let Some(local) = &self.local {
+            best = local.at(p, best);
+        }
         if self.nodes.is_empty() {
             return best;
         }

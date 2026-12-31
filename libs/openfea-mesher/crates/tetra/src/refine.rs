@@ -11,7 +11,7 @@
 //! The wanted edge length follows the surface triangles and goes to the
 //! target with a bounded slope: at a new point it is the value nearest the
 //! target that differs from no neighbour by more than `grading` times the
-//! distance to it.
+//! distance to it. The caller may give a largest one for every place besides.
 //!
 //! That leaves slender parts with a single layer of tets, all of whose corners
 //! are on the surface. Across a wall this is what is wanted. Across a bar,
@@ -19,7 +19,7 @@
 //! puts points in the middle of the edges that join two edges of the solid
 //! straight through the material.
 
-use crate::math::HashSet;
+use crate::math::{HashSet, Point3};
 use std::collections::VecDeque;
 
 use crate::error::TetraError;
@@ -29,18 +29,23 @@ use crate::mesh::{Mesh, NONE, code_tet};
 use crate::surface::TriangleSurface;
 
 /// Wanted edge length around vertices.
-pub struct Sizes {
+pub struct Sizes<'l> {
     pub at: Vec<f64>,
     target: f64,
     grading: f64,
+    limit: Option<Limit<'l>>,
 }
 
-impl Sizes {
-    pub const fn new(at: Vec<f64>, target: f64, grading: f64) -> Self {
+/// The largest edge length at each place, above zero.
+pub type Limit<'l> = &'l dyn Fn(Point3) -> f64;
+
+impl<'l> Sizes<'l> {
+    pub const fn new(at: Vec<f64>, target: f64, grading: f64, limit: Option<Limit<'l>>) -> Self {
         Self {
             at,
             target,
             grading,
+            limit,
         }
     }
 
@@ -53,11 +58,12 @@ impl Sizes {
             low = low.max(h - reach);
             high = high.min(h + reach);
         }
-        if low > high {
+        let size = if low > high {
             f64::midpoint(low, high)
         } else {
             self.target.clamp(low, high)
-        }
+        };
+        self.limit.map_or(size, |limit| size.min(limit(point(x))))
     }
 
     /// Give vertices added by other stages a size from their neighbours.
@@ -123,9 +129,9 @@ enum State {
     Done,
 }
 
-struct Refiner<'a> {
+struct Refiner<'a, 'l> {
     mesh: &'a mut Mesh,
-    sizes: &'a mut Sizes,
+    sizes: &'a mut Sizes<'l>,
     state: Vec<State>,
     queue: VecDeque<u32>,
     cavity: Cavity,
@@ -142,7 +148,7 @@ struct Refiner<'a> {
 /// [`TetraError::WorkLimit`] when more than `max_tets` tets are needed.
 pub fn refine(
     mesh: &mut Mesh,
-    sizes: &mut Sizes,
+    sizes: &mut Sizes<'_>,
     surface: &TriangleSurface,
     max_tets: usize,
 ) -> Result<(), TetraError> {
@@ -161,7 +167,7 @@ pub fn refine(
     r.split_bars(surface)
 }
 
-impl Refiner<'_> {
+impl Refiner<'_, '_> {
     fn fill(&mut self) -> Result<(), TetraError> {
         while let Some(t) = self.queue.pop_front() {
             if !self.mesh.alive(t) || self.state[t as usize] == State::Done {
