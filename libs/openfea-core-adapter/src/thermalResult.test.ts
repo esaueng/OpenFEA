@@ -137,7 +137,7 @@ function warningsAfterHeatFault(input: Study) {
   return { summary: warningsOf(outcome.result.summary), variants: Object.fromEntries((outcome.result.variants ?? []).map(({ id, summary }) => [id, warningsOf(summary)])) };
 }
 
-const HEAT_FAULT = expect.objectContaining({ id: "kernel-fault", severity: "warning", message: expect.stringMatching(/^Heating: The direct solver stopped because of a fault in OpenFEA.* index out of bounds$/) });
+const HEAT_FAULT = expect.objectContaining({ id: "kernel-fault", severity: "warning", message: expect.stringMatching(/^Heating: The solver stopped because of a fault in OpenFEA.* index out of bounds$/) });
 
 test("a fault in a heat study is told once in each result that uses its temperatures", () => {
   const [first, second] = [entry("temperature", "left", { sourceStudyId: "heat", referenceTemperature: 20 }), entry("temperature", "right", { sourceStudyId: "heat", referenceTemperature: 40 })];

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { StudySchema, type Study } from "@openfea/schema";
+import type { PartShape } from "@openfea/solve-pipeline/limits";
 
 import {
   SLENDER_ASPECT_RATIO_THRESHOLD,
@@ -20,18 +21,16 @@ const SLENDER = { volume: 4e5, surfaceArea: 80_800, diagonal: Math.hypot(1000, 2
 /** The L of the solve ladder: legs of 120 mm, 12 mm thick, 60 mm wide. */
 const BRACKET = { volume: 164_160, surfaceArea: 34_272, diagonal: 180 };
 
-/** Node runs on a shared 4-core machine; the 30k ones ran alone. */
+/** Node runs on a shared 4-core Xeon, of which the 30k ones ran alone, and on an Apple M5 where noted. */
 const TIMED_RUNS: Array<[string, Partial<SolveTimeInput> & { dofs: number }, number]> = [
   ["slender 30k static", { dofs: 29_841, part: SLENDER, threads: 1 }, 3],
   ["block 30k static", { dofs: 28_611, part: BLOCK, threads: 1 }, 3.9],
   ["slender 30k modal", { dofs: 29_841, part: SLENDER, threads: 1, analysis: "modal", modeCount: 3 }, 3.9],
   ["block 30k modal", { dofs: 28_611, part: BLOCK, threads: 1, analysis: "modal", modeCount: 3 }, 12.5],
   ["slender 30k transient", { dofs: 29_841, part: SLENDER, threads: 1, analysis: "dynamic", timeSteps: 20, frames: 5 }, 6.8],
-  ["block 75k static", { dofs: 74_589, part: BLOCK, threads: 4 }, 6.8],
-  ["bracket 150k static", { dofs: 148_473, part: BRACKET, threads: 4 }, 10.6],
-  ["block 150k static", { dofs: 148_857, part: BLOCK, threads: 4 }, 20.9],
-  ["block 300k static", { dofs: 299_811, part: BLOCK, threads: 4 }, 79],
-  ["slender 500k static", { dofs: 498_825, part: SLENDER, threads: 4 }, 34.5],
+  ["block 300k static, M5", { dofs: 299_811, part: BLOCK, threads: 3 }, 3],
+  ["bracket 500k static, M5", { dofs: 499_317, part: BRACKET, threads: 3 }, 5.7],
+  ["slender 500k static, M5", { dofs: 498_825, part: SLENDER, threads: 3 }, 4.7],
   ["block 300k modal", { dofs: 299_811, part: BLOCK, threads: 3, analysis: "modal", modeCount: 3 }, 131],
   ["slender 500k modal", { dofs: 498_825, part: SLENDER, threads: 3, analysis: "modal", modeCount: 3 }, 85]
 ];
@@ -45,15 +44,24 @@ describe("solve-time estimate", () => {
     expect(seconds).toBeLessThan(highSeconds);
   });
 
-  test("a slender part costs less than a block with as many unknowns", () => {
-    expect(estimate({ part: SLENDER, nodes: 100_000 }).centralSeconds).toBeLessThan(estimate({ part: BLOCK, nodes: 100_000 }).centralSeconds / 2);
+  test("a slender part costs less than a block with as many unknowns, where both are factorized", () => {
+    const seconds = (part: PartShape, analysis: "modal" | "static") => estimate({ analysis, modeCount: 3, part, nodes: 100_000 }).centralSeconds;
+    expect(seconds(SLENDER, "modal")).toBeLessThan(seconds(BLOCK, "modal") / 2);
+    expect(seconds(SLENDER, "static")).toBe(seconds(BLOCK, "static"));
   });
 
   test("more threads shorten a large solve", () => {
-    expect(estimate({ nodes: 100_000, threads: 7 }).centralSeconds).toBeLessThan(estimate({ nodes: 100_000, threads: 1 }).centralSeconds / 2);
+    const seconds = (threads: number) => estimate({ analysis: "modal", modeCount: 3, nodes: 100_000, threads }).centralSeconds;
+    expect(seconds(7)).toBeLessThan(seconds(1) / 2);
   });
 
-  test("load cases share the factorization; modes and time steps add solves", () => {
+  test("a large static study costs as much as its unknowns, until many load cases need the factorization", () => {
+    const [small, large] = [50_000, 100_000].map((nodes) => estimate({ nodes }).centralSeconds - 1);
+    expect(large! / small!).toBeCloseTo(2, 9);
+    expect(estimate({ nodes: 100_000, loadCaseCount: 11 }).centralSeconds).toBeGreaterThan(2 * estimate({ nodes: 100_000, loadCaseCount: 10 }).centralSeconds);
+  });
+
+  test("load cases share the preparation; modes and time steps add solves", () => {
     const [oneCase, threeCases] = [1, 3].map((loadCaseCount) => estimate({ nodes: 50_000, loadCaseCount }).centralSeconds);
     expect(threeCases).toBeGreaterThan(oneCase!);
     expect(threeCases).toBeLessThan(2 * oneCase!);
@@ -69,9 +77,9 @@ describe("solve-time estimate", () => {
 
   test.each([
     ["thermal", { analysis: "thermal" }, "Heat runs have not been timed"],
-    ["an unknown shape", { part: null }, "The size of the part is unknown"],
+    ["an unknown shape", { analysis: "dynamic", part: null }, "The size of the part is unknown"],
     ["a frequency range", { analysis: "modal" }, "depends on the frequency range"],
-    ["a model near the memory limit", { nodes: 110_000 }, "may need more memory than the browser has"]
+    ["a model near the memory limit", { analysis: "dynamic", nodes: 110_000 }, "may need more memory than the browser has"]
   ] as const)("widens the range for %s", (_name, input, reason) => {
     const uncertain = estimate(input);
     const known = estimate({});
@@ -154,7 +162,7 @@ describe("study-level estimate", () => {
   });
 
   test("prefers the shape recorded with the mesh to the bounding box", () => {
-    const study = meshedStudy("static_stress", 90_000, 2);
+    const study = meshedStudy("dynamic_structural", 90_000, 2);
     const summary = study.meshSettings.summary!;
     const hollow = { ...study, meshSettings: { ...study.meshSettings, summary: { ...summary, density: { ...summary.density, part: { volume: 2e5, surfaceArea: 1e5, diagonal: 245 } } } } } as Study;
     const at = (candidate: Study) => solveTimeEstimateForStudy(candidate, { dimensions: BLOCK_DIMENSIONS })!.centralSeconds;

@@ -692,12 +692,15 @@ describe("per-model solver backend resolution", () => {
     });
   });
 
-  test("says when a fault, and not the memory, kept the direct solver from finishing", () => {
-    const warnings = solverWarnings([{ linearSolver: { method: "iterative", fallbackReason: "kernel-fault", fallbackDetail: "index out of bounds (src/factor.rs:320)" } }]);
+  test.each([
+    ["iterative", "A simpler one was used instead. It is slower and less accurate on slender parts."],
+    ["direct", "Another one, just as accurate, was used instead."],
+    ["multigrid", "Another one, just as accurate, was used instead."]
+  ] as const)("says when a fault, and not the memory, left the solve to the %s solver", (method, substitute) => {
+    const warnings = solverWarnings([{ linearSolver: { method, fallbackReason: "kernel-fault", fallbackDetail: "index out of bounds (src/factor.rs:320)" } }]);
     expect(warnings).toEqual([expect.objectContaining({
       id: "kernel-fault",
-      message: "The direct solver stopped because of a fault in OpenFEA, not in your setup. An iterative solver was used instead. " +
-        "It is slower and less accurate on slender parts. Please report it: index out of bounds (src/factor.rs:320)"
+      message: `The solver stopped because of a fault in OpenFEA, not in your setup. ${substitute} Please report it: index out of bounds (src/factor.rs:320)`
     })]);
   });
 

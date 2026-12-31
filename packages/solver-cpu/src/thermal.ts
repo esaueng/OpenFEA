@@ -12,6 +12,7 @@ import {
 } from "./element-tet10";
 import { LinearSystem, type LinearSolverDiagnostics } from "./linear-system";
 import { boundedThermalMaxDofs } from "./limits";
+import { nodeLayout } from "./node-layout";
 import { elementNodeCountForBlock } from "./solver";
 import {
   addSparseEntry,
@@ -105,6 +106,7 @@ export function solveSteadyStateThermal(
   const preconditioner = options.preconditioner === "none" || options.preconditioner === "jacobi" ? options.preconditioner : "ssor";
   const created = LinearSystem.create(reduced.matrix, undefined, {
     linearSolver: options.linearSolver,
+    nodes: () => nodeLayout(model, free, 1),
     kernel: options.kernel,
     tolerance: options.tolerance ?? SPARSE_ALGEBRA_POLICY.defaultRelativeResidualTolerance,
     maxIterations: options.maxIterations,

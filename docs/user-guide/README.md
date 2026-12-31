@@ -961,8 +961,9 @@ movement with the size of the part: every solve is written for small movements,
 so past 5% of the longest side take the numbers as approximate, and past 10% do
 not rely on them. When the solver had to assume something about a load, such as
 half of a symmetric part under a bearing load, it says what. **Direct solver**
-stands there when a slower, iterative method had to solve the equations, and
-why: too little memory for the mesh, or a fault in OpenFEA. The word in the
+stands there when a slower, less accurate method had to solve the equations
+because the mesh needs too much memory, and **Solver** when a fault in OpenFEA
+stopped the first one. The word in the
 strip rests on this list: a check that keeps it from **Yes** stands in it as
 open, with a button where a new run or setting helps. **Assumed** marks what no
 run can show, such as a perfect shape or a damping that was not measured, and
@@ -1152,10 +1153,11 @@ to it there.
 
 **Fine** and **Ultra** meshes stay inside what the part allows. If a small
 element size asks for more, OpenFEA says how much memory the run needs and how
-much there is. A static stress study with one load case and a heat study are
-then solved by a slower, iterative method, with a warning. Other studies are
-refused. Use a coarser mesh, or small elements only where they matter (local
-sizes).
+much there is. Static stress and heat studies use a solver that needs far less, so
+they run all the same. The exception is a part joined to one of a much softer
+material, such as steel to plastic: with one load case it is solved by a slower
+method, with a warning. Other studies are refused. Use a coarser mesh, or small
+elements only where they matter (local sizes).
 
 **Solver settings** shows an estimated range for the solve time. The
 [solve ladder](../validation/solve-ladder.md) lists what was measured.

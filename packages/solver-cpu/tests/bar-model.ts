@@ -93,12 +93,12 @@ export function assembly(parts: Array<{ prefix: string; offset: [number, number,
     const nodes = whole.nodes.coordinates.length / 3;
     const facets = whole.surfaceFacets!.length;
     const facetId = new Map(model.surfaceFacets!.map((facet, index) => [facet.id, facets + index]));
-    whole.nodes.coordinates.push(...model.nodes.coordinates.map((value, index) => value + offset[index % 3]));
+    whole.nodes.coordinates = whole.nodes.coordinates.concat(model.nodes.coordinates.map((value, index) => value + offset[index % 3]));
     whole.materials.push(...model.materials.map((material) => ({ ...material, name: prefix + material.name })));
     whole.elementBlocks.push(...model.elementBlocks.map((block) => ({
       ...block, name: prefix + block.name, material: prefix + block.material, connectivity: block.connectivity.map((node) => node + nodes)
     })));
-    whole.surfaceFacets!.push(...model.surfaceFacets!.map((facet) => ({
+    whole.surfaceFacets = whole.surfaceFacets!.concat(model.surfaceFacets!.map((facet) => ({
       id: facetId.get(facet.id)!, element: facet.element + elements, elementFace: facet.elementFace, nodes: facet.nodes.map((node) => node + nodes)
     })));
     whole.surfaceSets!.push(...model.surfaceSets!.map((set) => ({ name: prefix + set.name, facets: set.facets.map((id) => facetId.get(id)!) })));

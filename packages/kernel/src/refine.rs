@@ -83,7 +83,7 @@ pub fn solve_refined(
 
 /// `part / whole`, which is 0 when both are and NaN when either is not finite:
 /// a solution that cannot be measured must never look exact.
-fn share(part: f64, whole: f64) -> f64 {
+pub fn share(part: f64, whole: f64) -> f64 {
     if !part.is_finite() || !whole.is_finite() {
         f64::NAN
     } else if whole > 0.0 {
@@ -105,7 +105,7 @@ fn euclidean(values: &[f64]) -> f64 {
     most * scaled.sqrt()
 }
 
-fn max_abs(values: &[f64]) -> f64 {
+pub fn max_abs(values: &[f64]) -> f64 {
     values.iter().fold(0.0, |max, v| largest(max, v.abs()))
 }
 

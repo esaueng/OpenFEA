@@ -391,7 +391,10 @@ export function solverWarnings(entries: readonly unknown[]): Diagnostic[] {
       add("iterative-solver", `${directSolverShortage(linearSolver)} An iterative solver was used instead. It is slower and less accurate on slender parts. To avoid it, use ${SMALLER_MESH}.`);
     }
     if (linearSolver?.fallbackReason === "kernel-fault") {
-      add("kernel-fault", `The direct solver stopped because of a fault in OpenFEA, not in your setup. An iterative solver was used instead. It is slower and less accurate on slender parts. Please report it: ${linearSolver.fallbackDetail ?? "no details"}`);
+      const substitute = linearSolver.method === "iterative"
+        ? "A simpler one was used instead. It is slower and less accurate on slender parts."
+        : "Another one, just as accurate, was used instead.";
+      add("kernel-fault", `The solver stopped because of a fault in OpenFEA, not in your setup. ${substitute} Please report it: ${linearSolver.fallbackDetail ?? "no details"}`);
     }
   }
   return [...warnings.values()];

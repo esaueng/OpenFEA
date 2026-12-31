@@ -1,6 +1,19 @@
-import { createKernelSync, KernelFaultError, KernelInputError, KernelStoppedError, type FactorInfo, type Kernel, type RefinedSolution, type SparseFactor } from "@openfea/kernel";
+import {
+  createKernelSync,
+  KernelFaultError,
+  KernelInputError,
+  KernelStoppedError,
+  MultigridUnsuitableError,
+  type FactorInfo,
+  type Kernel,
+  type Multigrid,
+  type NodeLayout,
+  type RefinedSolution,
+  type SparseFactor
+} from "@openfea/kernel";
 import { FREE_MOTION_ERROR, FREE_MOTION_WARNING } from "./free-motion";
-import { faultError, interruptionError, memoryShortage, outOfMemoryError, shortageError } from "./memory";
+import { prefersMultigrid } from "./limits";
+import { faultError, interruptionError, isMemoryShortage, memoryShortage, multigridShortage, outOfMemoryError, shortageError } from "./memory";
 import {
   allFinite,
   conjugateGradient,
@@ -13,20 +26,25 @@ import {
   type ConjugateGradientResult,
   type CsrMatrix
 } from "./sparse";
+import { SPARSE_ALGEBRA_POLICY } from "./sparse-policy";
 import type { CpuSolverError, SolverHooks } from "./types";
 
 /**
  * `direct` factors the matrix once and solves each right-hand side to rounding
- * level. `iterative` is preconditioned conjugate gradients, which needs far
- * less memory but slows down badly on slender parts. `auto` is direct unless
- * the factor does not fit in memory.
+ * level. `multigrid` does so by iteration, with little more memory than the
+ * matrix and in time that grows with the number of unknowns, not its square.
+ * `iterative` is plain conjugate gradients, which needs no kernel but slows
+ * down badly on large meshes and slender parts.
+ *
+ * `auto` takes multigrid for a large model with few right-hand sides
+ * (`prefersMultigrid`) and the direct solver for any other. Each stands in where
+ * the other cannot go on, and plain iteration where neither can.
  */
-export type LinearSolverMethod = "auto" | "direct" | "iterative";
+export type LinearSolverMethod = "auto" | "direct" | "multigrid" | "iterative";
 
 /**
- * The method for studies that solve many times with one matrix. Iterating
- * every time would take hours, so they refuse a model that `auto` would hand
- * to the iterative solver.
+ * The method for studies that need the factorization itself, or solve with it
+ * hundreds of times. They refuse a model whose factor does not fit in memory.
  */
 export function directUnlessIterative(method: LinearSolverMethod | undefined): LinearSolverMethod {
   return method === "iterative" ? "iterative" : "direct";
@@ -39,16 +57,23 @@ export type LinearSystemOptions = {
   hooks?: SolverHooks;
   /** How many eigenvectors the caller will ask for; finding them takes memory next to the factor. */
   modeCount?: number;
-  /** Conjugate gradients only. */
+  /** How many right-hand sides will follow. Defaults to one. */
+  solveCount?: number;
+  /** The mesh behind the matrix. `auto` cannot take multigrid without it. */
+  nodes?: () => NodeLayout;
+  /** Relative residual to reach by iteration. */
   tolerance?: number;
+  /** Plain conjugate gradients only, like the preconditioner. */
   maxIterations?: number;
   preconditioner?: "none" | "jacobi" | "ssor";
   ssorOmega?: number;
 };
 
 export type LinearSolverDiagnostics = {
-  method: "direct" | "iterative";
+  method: "direct" | "multigrid" | "iterative";
   threads?: number;
+  /** Levels of the multigrid solver, the finest and the factorized coarsest one included. */
+  levels?: number;
   /** Nonzeros of the factor L. */
   factorEntries?: number;
   factorBytes?: number;
@@ -64,9 +89,12 @@ export type LinearSolverDiagnostics = {
    * known up to that motion.
    */
   unconstrainedMotionWarning?: string;
-  /** Why `auto` fell back to the iterative solver. */
+  /**
+   * Why `auto` had to take plain conjugate gradients, or, with `kernel-fault`,
+   * a method other than the first it tried.
+   */
   fallbackReason?: "factor-exceeds-memory" | "kernel-fault";
-  /** What went wrong in the direct solver, for a bug report. Only with `kernel-fault`. */
+  /** What went wrong in the kernel, for a bug report. Only with `kernel-fault`. */
   fallbackDetail?: string;
   /** Memory the direct solver would have needed, and had. */
   requiredBytes?: number;
@@ -108,6 +136,12 @@ export function hasVanishingPivot({ perturbedPivots, minPivotRatio }: Pick<Facto
   return perturbedPivots > 0 || minPivotRatio < SINGULAR_PIVOT_RATIO;
 }
 
+/** A part that takes multigrid this many iterations is one for the direct solver. */
+const MULTIGRID_ITERATIONS = 300;
+
+/** Share of its progress that multigrid spends on the coarse levels. */
+const MULTIGRID_SETUP_SHARE = 0.25;
+
 /** Above this the mode-count check would add minutes, about as long as the factorization itself. */
 const MAX_COUNT_CHECK_FLOPS = 2e11;
 
@@ -121,31 +155,50 @@ export function sharedKernel(): Kernel {
   return shared;
 }
 
+type Method = Exclude<LinearSolverMethod, "auto">;
+
+/** The methods to try, in order, for a matrix with this many unknowns. */
+function methodsFor(unknowns: number, { linearSolver = "auto", solveCount = 1, nodes }: LinearSystemOptions): Method[] {
+  if (linearSolver !== "auto") return [linearSolver];
+  const byMultigrid: Method[] = nodes ? ["multigrid"] : [];
+  const byKernel: Method[] = prefersMultigrid(unknowns, solveCount) ? [...byMultigrid, "direct"] : ["direct", ...byMultigrid];
+  // Plain iteration can take minutes for one right-hand side.
+  return solveCount > 1 ? byKernel : [...byKernel, "iterative"];
+}
+
 /** One symmetric positive definite matrix, prepared for repeated solves. */
 export class LinearSystem {
   private factor?: SparseFactor;
   private info?: FactorInfo;
+  private multigrid?: Multigrid;
+  private solves = 0;
   private worstBackwardError = 0;
   private refinementSteps = 0;
-  private fallback?: Pick<LinearSolverDiagnostics, "fallbackReason" | "fallbackDetail" | "requiredBytes" | "availableBytes">;
+  private shortage?: Pick<LinearSolverDiagnostics, "requiredBytes" | "availableBytes">;
+  private fault?: string;
+  /** Progress shown so far, and when the present method began. */
+  private reached = 0;
+  private begun = 0;
+  /** Methods not tried yet. */
+  private readonly methods: Method[];
 
-  private constructor(private matrix: CsrMatrix, private readonly options: LinearSystemOptions) {}
+  private constructor(private matrix: CsrMatrix, private readonly nodeOfUnknown: Int32Array | undefined, private readonly options: LinearSystemOptions) {
+    this.methods = matrix.rowCount === 0 ? ["iterative"] : methodsFor(matrix.rowCount, options);
+  }
 
   /**
    * `nodeOfUnknown` groups unknowns of one mesh node; the ordering works on
    * nodes when it is given.
    */
   static create(matrix: CsrMatrix, nodeOfUnknown: Int32Array | undefined, options: LinearSystemOptions = {}): Create {
-    const system = new LinearSystem(matrix, options);
-    const method = options.linearSolver ?? "auto";
     if (!allFinite(matrix.values)) return { ok: false, error: NON_FINITE_ERROR };
-    if (method === "iterative" || matrix.rowCount === 0) return { ok: true, system };
-    const error = system.prepareFactor(nodeOfUnknown, method);
+    const system = new LinearSystem(matrix, nodeOfUnknown, options);
+    const error = system.takeNextMethod();
     return error ? { ok: false, error } : { ok: true, system };
   }
 
-  get method(): "direct" | "iterative" {
-    return this.factor ? "direct" : "iterative";
+  get method(): Method {
+    return this.factor ? "direct" : this.multigrid ? "multigrid" : "iterative";
   }
 
   /** The factorization, for callers that need more than solves, such as the eigensolver. */
@@ -153,30 +206,35 @@ export class LinearSystem {
     return this.factor;
   }
 
-  /** Some motion meets no resistance. Never set by the iterative method, which cannot tell. */
+  /**
+   * Some motion meets no resistance. Only the direct solver can tell; multigrid
+   * hands such a matrix over to it.
+   */
   get singular(): boolean {
     // The matrix is positive definite by construction, so a negative pivot is a
     // vanishing one that rounding pushed below zero.
     return this.info !== undefined && (hasVanishingPivot(this.info) || this.info.negativePivots > 0);
   }
 
-  /** `initialGuess` and `tolerance` only affect the iterative method. */
+  /** `initialGuess` and `tolerance` do not affect the direct method. */
   solve(rhs: Float64Array, request: { initialGuess?: Float64Array; tolerance?: number; hooks?: SolverHooks } = {}): LinearSolveResult {
-    const tolerance = request.tolerance ?? this.options.tolerance;
-    if (!this.factor) {
-      return conjugateGradient(this.matrix, rhs, {
-        tolerance,
-        maxIterations: this.options.maxIterations,
-        preconditioner: this.options.preconditioner,
-        ssorOmega: this.options.ssorOmega,
-        initialGuess: request.initialGuess,
-        hooks: request.hooks ?? this.options.hooks
-      });
-    }
+    if (this.factor) return this.solveDirectly(this.factor, rhs);
+    if (this.multigrid) return this.solveByMultigrid(this.multigrid, rhs, request);
+    return conjugateGradient(this.matrix, rhs, {
+      tolerance: request.tolerance ?? this.options.tolerance,
+      maxIterations: this.options.maxIterations,
+      preconditioner: this.options.preconditioner,
+      ssorOmega: this.options.ssorOmega,
+      initialGuess: request.initialGuess,
+      hooks: this.remaining(request.hooks ?? this.options.hooks)
+    });
+  }
+
+  private solveDirectly(factor: SparseFactor, rhs: Float64Array): LinearSolveResult {
     if (!allFinite(rhs)) return unsolved(NON_FINITE_ERROR);
     let refined: RefinedSolution;
     try {
-      refined = this.factor.solveRefined(rhs);
+      refined = factor.solveRefined(rhs);
     } catch (error) {
       const fault = faultError(error);
       if (!fault) throw error;
@@ -190,22 +248,37 @@ export class LinearSystem {
     if (!(relativeResidual <= (this.singular ? SINGULAR_RELATIVE_RESIDUAL : UNBALANCED_RELATIVE_RESIDUAL))) {
       return { ok: false, error: FREE_MOTION_ERROR, iterations: 0, residualNorm: relativeResidual * norm(rhs), relativeResidual };
     }
-    return {
-      ok: true,
-      solution,
-      iterations: 0,
-      residualNorm: relativeResidual * norm(rhs),
-      relativeResidual,
-      trueRelativeResidual: relativeResidual,
-      recursiveRelativeResidual: relativeResidual,
-      // On slender parts Ku is a cancellation of terms far larger than the load,
-      // so the relative residual stalls above any tight tolerance even though
-      // the solution is as accurate as the matrix allows. The backward error is
-      // the measure that says so.
-      converged: refined.backwardError <= CONVERGED_BACKWARD_ERROR,
-      tolerance: CONVERGED_BACKWARD_ERROR,
-      restartCycles: 0
-    };
+    // On slender parts Ku is a cancellation of terms far larger than the load,
+    // so the relative residual stalls above any tight tolerance even though
+    // the solution is as accurate as the matrix allows. The backward error is
+    // the measure that says so.
+    return solved(refined, norm(rhs), 0, refined.backwardError <= CONVERGED_BACKWARD_ERROR, CONVERGED_BACKWARD_ERROR);
+  }
+
+  /** Hands over to the next method when the iteration does not get there. */
+  private solveByMultigrid(multigrid: Multigrid, rhs: Float64Array, request: { tolerance?: number; hooks?: SolverHooks }): LinearSolveResult {
+    if (!allFinite(rhs)) return unsolved(NON_FINITE_ERROR);
+    const tolerance = request.tolerance ?? this.options.tolerance ?? SPARSE_ALGEBRA_POLICY.defaultRelativeResidualTolerance;
+    const share = (1 - MULTIGRID_SETUP_SHARE) / (this.options.solveCount ?? 1);
+    const from = Math.min(MULTIGRID_SETUP_SHARE + share * this.solves, 1);
+    const hooks = stageHooks(this.remaining(request.hooks ?? this.options.hooks), from, Math.min(from + share, 1));
+    let guess: Float64Array | undefined;
+    let failure = UNSUITED;
+    try {
+      const result = multigrid.solve(rhs, { tolerance, maxIterations: MULTIGRID_ITERATIONS, onProgress: kernelProgress(hooks) });
+      if (result.converged && result.relativeResidual <= UNBALANCED_RELATIVE_RESIDUAL) {
+        hooks?.onProgress?.({ phase: "solve", completed: 1, total: 1 });
+        this.solves += 1;
+        this.worstBackwardError = Math.max(this.worstBackwardError, result.backwardError);
+        return solved(result, norm(rhs), result.iterations, true, tolerance);
+      }
+      if (allFinite(result.solution)) guess = result.solution;
+    } catch (error) {
+      failure = this.failureOf(error, "multigrid");
+      if (failure.final) return unsolved(failure.error);
+    }
+    const error = this.takeNextMethod(failure);
+    return error ? unsolved(error) : this.solve(rhs, { ...request, initialGuess: guess });
   }
 
   /**
@@ -237,12 +310,17 @@ export class LinearSystem {
   }
 
   diagnostics(): LinearSolverDiagnostics {
+    const fault = this.fault === undefined ? {} : { fallbackReason: "kernel-fault", fallbackDetail: this.fault } as const;
+    if (this.multigrid) {
+      return { method: "multigrid", threads: this.kernel.threadCount, levels: this.multigrid.levels, backwardError: this.worstBackwardError, ...fault };
+    }
     if (!this.factor || !this.info) {
-      return { method: "iterative", ...this.fallback };
+      return { method: "iterative", ...(this.shortage ? { fallbackReason: "factor-exceeds-memory", ...this.shortage } : {}), ...fault };
     }
     const { factorBytes, factorEntries, factorFlops } = this.factor.plan;
     return {
       method: "direct",
+      ...fault,
       threads: this.kernel.threadCount,
       factorEntries,
       factorBytes,
@@ -271,57 +349,148 @@ export class LinearSystem {
     };
   }
 
-  /** Frees the factorization. The system cannot solve afterwards. */
+  /** Frees the kernel's memory. The system cannot solve afterwards. */
   dispose(): void {
     this.factor?.dispose();
+    this.multigrid?.dispose();
     this.factor = undefined;
     this.info = undefined;
+    this.multigrid = undefined;
     if (shared && shared.memoryBytes > RETAINED_KERNEL_BYTES) shared = undefined;
+  }
+
+  /** Gives a method the progress that the ones before it have left, so that a change of method does not take any back. */
+  private remaining(hooks: SolverHooks | undefined): SolverHooks | undefined {
+    const onProgress = hooks?.onProgress;
+    if (!onProgress) return hooks;
+    const noted: SolverHooks = {
+      ...hooks,
+      onProgress: (event) => {
+        if (event.total > 0) this.reached = Math.max(this.reached, event.completed / event.total);
+        onProgress(event);
+      }
+    };
+    return this.begun > 0 ? stageHooks(noted, this.begun, 1) : noted;
   }
 
   private get kernel(): Kernel {
     return this.options.kernel?.usable ? this.options.kernel : sharedKernel();
   }
 
-  private prepareFactor(nodeOfUnknown: Int32Array | undefined, method: "auto" | "direct"): CpuSolverError | undefined {
+  /** Prepares the next method that works, after one that ended with `failure`. Returns why none does. */
+  private takeNextMethod(failure: Failure = UNSUITED): CpuSolverError | undefined {
+    this.dispose();
+    for (let method = this.methods.shift(); method; method = this.methods.shift()) {
+      this.begun = this.reached;
+      if (method === "iterative") return undefined;
+      const reason = method === "direct" ? this.prepareFactor() : this.prepareMultigrid();
+      if (!reason) return undefined;
+      // Multigrid says nothing a user could act on that the direct solver does not say too.
+      if (reason.final || method === "direct" || failure === UNSUITED) failure = reason;
+      if (reason.final) break;
+    }
+    return failure.error;
+  }
+
+  private failureOf(error: unknown, method: "direct" | "multigrid"): Failure {
+    if (error instanceof MultigridUnsuitableError) return UNSUITED;
+    if (error instanceof KernelFaultError) this.fault ??= error.detail;
+    const failure = interruptionError(error);
+    if (!failure) throw error;
+    // Equations the direct solver cannot read make no sense to any other. Multigrid may only have the mesh wrong.
+    const unreadable = error instanceof KernelInputError;
+    if (unreadable && method === "multigrid") this.fault ??= error.message;
+    return { error: failure, final: failure.code === "cancelled" || (unreadable && method === "direct") };
+  }
+
+  private prepareMultigrid(): Failure | undefined {
     const { kernel, matrix } = this;
-    const { hooks } = this.options;
+    const { nodes } = this.options;
+    if (!nodes) return UNSUITED;
+    const shortage = multigridShortage(kernel, matrix);
+    if (shortage) return { error: shortageError(shortage), final: false };
+    const setupHooks = stageHooks(this.remaining(this.options.hooks), 0, MULTIGRID_SETUP_SHARE);
+    try {
+      setupHooks?.onProgress?.({ phase: "solve", completed: 0, total: 1 });
+      const multigrid = kernel.createMultigrid(matrix, nodes(), kernelProgress(setupHooks));
+      if (multigrid.minPivotRatio < SINGULAR_PIVOT_RATIO) {
+        multigrid.dispose();
+        return UNSUITED;
+      }
+      this.multigrid = multigrid;
+      return undefined;
+    } catch (error) {
+      return this.failureOf(error, "multigrid");
+    }
+  }
+
+  private prepareFactor(): Failure | undefined {
+    const { kernel, matrix } = this;
+    const hooks = this.remaining(this.options.hooks);
     let factor: SparseFactor | undefined;
     try {
-      ({ factor, matrix: this.matrix } = analyzeSymmetric(kernel, matrix, nodeOfUnknown));
+      ({ factor, matrix: this.matrix } = analyzeSymmetric(kernel, matrix, this.nodeOfUnknown));
       const shortage = memoryShortage(kernel, factor.plan, matrix, this.options.modeCount);
       if (shortage) {
         factor.dispose();
-        if (method === "direct") return shortageError(shortage);
-        this.fallback = { fallbackReason: "factor-exceeds-memory", ...shortage };
-        return undefined;
+        this.shortage = shortage;
+        return { error: shortageError(shortage), final: false };
       }
       hooks?.onProgress?.({ phase: "solve", completed: 0, total: 1 });
       if (hooks?.shouldCancel?.()) throw new KernelStoppedError();
-      const info = factor.factorize(undefined, (fraction) => {
-        hooks?.onProgress?.({ phase: "solve", completed: fraction, total: 1 });
-        return hooks?.shouldCancel?.() ?? false;
-      });
+      const info = factor.factorize(undefined, kernelProgress(hooks));
       hooks?.onProgress?.({ phase: "solve", completed: 1, total: 1 });
       this.factor = factor;
       this.info = info;
       return undefined;
     } catch (error) {
       factor?.dispose();
-      const failure = interruptionError(error);
-      if (!failure) throw error;
-      if (method === "direct" || failure.code === "cancelled") return failure;
-      if (error instanceof KernelFaultError) {
-        this.fallback = { fallbackReason: "kernel-fault", fallbackDetail: error.detail };
-        return undefined;
-      }
-      // Iterating would not make sense of these equations either.
-      if (error instanceof KernelInputError) return failure;
+      const failure = this.failureOf(error, "direct");
       // The browser gave less memory than it promised.
-      this.fallback = { fallbackReason: "factor-exceeds-memory" };
-      return undefined;
+      if (isMemoryShortage(failure.error)) this.shortage = {};
+      return failure;
     }
   }
+}
+
+/** Shows how far a kernel call is, and stops it when the user asks. */
+function kernelProgress(hooks: SolverHooks | undefined): (fraction: number) => boolean {
+  let reached = 0;
+  return (fraction) => {
+    // Building the coarse levels ends with a factorization, which counts its own work from zero.
+    reached = Math.max(reached, fraction);
+    hooks?.onProgress?.({ phase: "solve", completed: reached, total: 1 });
+    return hooks?.shouldCancel?.() ?? false;
+  };
+}
+
+/** Why a method does not solve a matrix, and whether that ends the solve whatever other methods there are. */
+type Failure = { error: CpuSolverError; final: boolean };
+
+const UNSUITED: Failure = {
+  error: { code: "solver-unsuitable", message: "The multigrid solver cannot solve these equations." },
+  final: false
+};
+
+function solved(
+  { solution, relativeResidual }: { solution: Float64Array; relativeResidual: number },
+  loadNorm: number,
+  iterations: number,
+  converged: boolean,
+  tolerance: number
+): LinearSolveResult {
+  return {
+    ok: true,
+    solution,
+    iterations,
+    residualNorm: relativeResidual * loadNorm,
+    relativeResidual,
+    trueRelativeResidual: relativeResidual,
+    recursiveRelativeResidual: relativeResidual,
+    converged,
+    tolerance,
+    restartCycles: 0
+  };
 }
 
 function unsolved(error: CpuSolverError): LinearSolveResult {

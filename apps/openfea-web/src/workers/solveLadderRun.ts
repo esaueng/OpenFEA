@@ -69,7 +69,7 @@ export type LadderCaseResult =
         normalizeMs?: number;
         /** Static: element loop + CSR build + constraint reduction. Modal/dynamic: first->last assemble event. */
         assembleMs?: number;
-        /** Static: RHS reduction, then factorization and solve, or preconditioned CG (ends at the final solve progress event). */
+        /** Static: RHS reduction, then factorization and solve, or multigrid, or preconditioned CG (ends at the final solve progress event). */
         solveMs?: number;
         /** Static: displacement scatter, reactions, stress recovery, Core result build. */
         recoverMs?: number;
@@ -81,7 +81,7 @@ export type LadderCaseResult =
         finalRelativeResidual?: number;
         matrixNonZeros?: number;
         estimatedMatrixBytes?: number;
-        /** Direct solver: factor size and work, and the worst backward error over the solves. */
+        /** The solver that was used: factor size and work, or multigrid levels, and the worst backward error over the solves. */
         linearSolver?: LinearSolverDiagnostics;
         /** Modal: block subspace iterations. */
         subspaceIterations?: number;
@@ -209,7 +209,7 @@ export function runLadderCase(request: LadderCaseRequest, kernel?: CpuSolverOpti
       fixture: fixtureSummary,
       analysis: "static",
       appliedLimitMaxDofs: BROWSER_SOLVE_LIMITS.maxDofs,
-      settings: { maxIterations: options.maxIterations, tolerance: options.tolerance, preconditioner: diagnostics.preconditioner ?? "none (direct)" },
+      settings: { maxIterations: options.maxIterations, tolerance: options.tolerance, preconditioner: diagnostics.preconditioner ?? (diagnostics.linearSolver?.method === "multigrid" ? "multigrid" : "none (direct)") },
       timings: {
         generateMs,
         normalizeMs,

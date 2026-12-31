@@ -78,6 +78,25 @@ export function directSolveBytes(factorBytes: number, unknowns: number, matrixEn
   return factorBytes + BYTES_PER_ENTRY * matrixEntries + WORKING_BYTES_PER_UNKNOWN * unknowns;
 }
 
+/** Kernel memory for multigrid: the matrix as it arrives and by nodes, the coarse levels and working arrays. */
+export function multigridBytes(unknowns: number, matrixEntries: number): number {
+  return 14 * matrixEntries + 1250 * unknowns;
+}
+
+const MULTIGRID_UNKNOWNS = 30_000;
+const MULTIGRID_SOLVES = 10;
+
+/**
+ * Whether multigrid should be faster than the factorization, whose work grows
+ * with the square of the unknowns. The first right-hand side is, from this size
+ * on. Each further one is cheaper with the factor at hand, which on a slender
+ * bar, the easiest part to factorize, pays off after 11 of them at any size:
+ * docs/validation/solve-ladder.md.
+ */
+export function prefersMultigrid(unknowns: number, solveCount: number): boolean {
+  return unknowns >= MULTIGRID_UNKNOWNS && solveCount <= MULTIGRID_SOLVES;
+}
+
 /** Size of a part, in any one length unit. */
 export type PartShape = { volume: number; surfaceArea: number; diagonal: number };
 

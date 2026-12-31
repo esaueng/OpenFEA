@@ -31,7 +31,7 @@ import { fileURLToPath } from "node:url";
 
 const PORT = Number(process.env.PORT ?? 5201);
 const CDP_PORT = Number(process.env.CDP_PORT ?? 9338);
-// The slowest cases are the largest blocks, which the iterative solver takes over.
+// Long enough for plain conjugate gradients, should a case ever fall back to them.
 const CASE_TIMEOUT_MS = Number(process.env.LADDER_CASE_TIMEOUT_MS ?? 60 * 60_000);
 /** Worker heap poll interval; 0 disables polling (timing-only runs). */
 const HEAP_POLL_MS = Number(process.env.LADDER_HEAP_POLL_MS ?? 250);
@@ -495,7 +495,7 @@ function tableRow(run) {
   const result = run.result;
   if (!result.ok) return `| ${result.caseId} | ${run.engine} |${" – |".repeat(10)} **FAIL**: ${result.error.split("\n")[0].slice(0, 80)} |`;
   const { linearSolver } = result.solver;
-  const solver = linearSolver.method === "direct" ? `direct, ${linearSolver.threads} threads` : `iterative, ${result.solver.cgIterations ?? "?"} iterations`;
+  const solver = linearSolver.method === "direct" ? `direct, ${linearSolver.threads} threads` : `${linearSolver.method}, ${result.solver.cgIterations ?? "?"} iterations`;
   const residual = result.solver.finalRelativeResidual?.toExponential(1) ?? "–";
   const balance = result.parity?.reactionBalanceRelError.toExponential(1) ?? "–";
   return `| ${result.caseId} | ${run.engine} | ${result.fixture.totalDofs.toLocaleString("en-US")} / ${result.fixture.freeDofs.toLocaleString("en-US")} | ${solver} | ` +

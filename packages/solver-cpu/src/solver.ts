@@ -10,9 +10,10 @@ import type { Kernel } from "@openfea/kernel";
 import { collectElementCoordinates, collectTetCoordinates, computeTet4ElementStiffness, computeTet4Geometry } from "./element";
 import { computeTet10ElementStiffness, TET10_NODE_COUNT } from "./element-tet10";
 import { solveDenseLinearSystem } from "./linear-solve";
-import { directUnlessIterative, LinearSystem, nodesOfFreeDofs, type LinearSolveResult, type LinearSystemOptions } from "./linear-system";
+import { LinearSystem, nodesOfFreeDofs, type LinearSolveResult, type LinearSystemOptions } from "./linear-system";
 import { boundedStructuralMaxDofs, structuralDofCount, structuralDofLimitError } from "./limits";
 import { computeLinearElasticDMatrix } from "./material";
+import { nodeLayout } from "./node-layout";
 import { assembleMeshConnectionStiffness, separableContacts, type ConnectionAssemblyDiagnostics } from "./connections";
 import { CadFaces } from "./cad-faces";
 import { drivesFreeMotion } from "./load-push";
@@ -246,12 +247,13 @@ export function prepareStaticLinearTetSystem(
   };
 }
 
-/** Solve and recover one right-hand side against a prepared shared system. */
+/** Solve and recover one right-hand side, of `solveCount` in all, against a prepared shared system. */
 export function solvePreparedStaticLoadCase(
   prepared: PreparedStaticLinearTetSystem,
   loads: LoadTerm[],
   options: CpuSolverOptions = {},
-  initialGuess?: Float64Array
+  initialGuess?: Float64Array,
+  solveCount = 1
 ): PreparedStaticLoadCaseSolveResult {
   const loadAssembly = assembleLoadTerms(prepared.model, loads, options.kernel);
   if (!loadAssembly.ok) {
@@ -273,7 +275,11 @@ export function solvePreparedStaticLoadCase(
   removeFreeMotions(prepared.freeMotions, loadAssembly.forces);
   const reducedRhs = reduceCsrRhs(prepared.stiffness, loadAssembly.forces, prepared.free, prepared.constraints);
   if (!prepared.linearSystem) {
-    const created = LinearSystem.create(prepared.reducedStiffness, nodesOfFreeDofs(prepared.free), staticLinearSystemOptions(options));
+    const created = LinearSystem.create(prepared.reducedStiffness, nodesOfFreeDofs(prepared.free), {
+      ...staticLinearSystemOptions(options),
+      solveCount,
+      nodes: () => nodeLayout(prepared.model, prepared.free, 3)
+    });
     if (!created.ok) {
       return failure(created.error.code, created.error.message, {
         dofs: prepared.dofs,
@@ -332,8 +338,9 @@ export function freeMotionWarning({ freeMotions }: PreparedStaticLinearTetSystem
 }
 
 /**
- * Batch static cases, each of loads with their factors, on one factorization,
- * or with warm starts when the caller asks for the iterative solver. Only a single case may fall back to it.
+ * Batch static cases, each of loads with their factors, on one factorization or
+ * one set of multigrid levels, or with warm starts when the caller asks for the
+ * iterative solver. Only a single case may fall back to that one.
  */
 export function solveStaticLinearTetLoadCases(
   input: CpuSolverInput,
@@ -343,12 +350,11 @@ export function solveStaticLinearTetLoadCases(
 ): StaticLoadCaseBatchSolveResult {
   const prepared = prepareStaticLinearTetSystem(input, boundaryConditionNames, options);
   if (!prepared.ok) return prepared;
-  const solving = cases.length > 1 ? { ...options, linearSolver: directUnlessIterative(options.linearSolver) } : options;
   const solvedCases: StaticLoadCaseSolve[] = [];
   let initialGuess: Float64Array | undefined;
   try {
     for (const loadCase of cases) {
-      const solved = solvePreparedStaticLoadCase(prepared.system, loadCase.loadNames, solving, initialGuess);
+      const solved = solvePreparedStaticLoadCase(prepared.system, loadCase.loadNames, options, initialGuess, cases.length);
       if (!solved.ok) return { ...solved, caseId: loadCase.id };
       initialGuess = solved.reducedSolution;
       solvedCases.push({

@@ -69,7 +69,7 @@ Taken from vendor documentation in December 2026.
 | A7 | Thermal expansion, convection. | **Done.** One-way coupling. |
 | A8 | Stress error estimate (Zienkiewicz–Zhu). | **Done** as an indicator. |
 | A9 | Limit the model by predicted factor memory instead of a count of unknowns. | **Done.** A count of 500,000 unknowns still ends it, for the memory that everything else needs. |
-| A10 | p-multigrid conjugate gradients for chunky parts above 300,000 unknowns. | Next. Prototype measured. |
+| A10 | p-multigrid conjugate gradients for chunky parts above 300,000 unknowns. | **Done** for static and heat studies, from 30,000 unknowns ([the method](../docs/architecture/numerical-kernel.md#multigrid-for-large-models)). The count of A9 and the mesh sizes offered still follow the direct solver. |
 | A11 | Large displacement and rotation, total Lagrangian, on the same Newton loop. | After D1 and B3. |
 | A12 | Shells, then beams, with a mid-surface workflow. | Needs its own plan; the geometry side is the hard part. |
 | A13 | Bolt pretension with a real section and contact, replacing the equivalent load. | After A11. |
@@ -137,8 +137,8 @@ Project
 ## Pushback
 
 - **Do not chase a million unknowns with a direct solver.** The factor of a
-  solid cube that size needs 18 GB; a browser tab has 4. A10 is the way up, and
-  for most brackets 100,000–300,000 unknowns with a good local mesh are enough.
+  solid cube that size needs 18 GB; a browser tab has 4. A10 is the way up, for
+  static and heat studies only, and for most brackets 100,000–300,000 unknowns with a good local mesh are enough.
 - **Do not add physics faster than evidence.** Each new analysis type is a
   promise that someone may rely on for a part that carries a person.
 - **Do not promise certification.** Results help to choose a design. They do

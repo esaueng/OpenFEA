@@ -1,6 +1,7 @@
 node_modules/
 .pnpm-store/
 dist/
+.vitest/
 .vite/
 .DS_Store
 data/sqlite/*.sqlite

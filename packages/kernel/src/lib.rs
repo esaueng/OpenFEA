@@ -16,6 +16,7 @@
     feature(stdarch_wasm_atomic_wait)
 )]
 pub mod assembly;
+pub mod blocks;
 pub mod dense;
 pub mod eigen;
 pub mod elements;
@@ -25,6 +26,7 @@ pub mod ffi;
 pub mod graph;
 pub mod host;
 pub mod meshgen;
+pub mod multigrid;
 pub mod ordering;
 pub mod pattern;
 pub mod plasticity;
