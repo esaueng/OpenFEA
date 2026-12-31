@@ -148,7 +148,7 @@ describe("Core result structures", () => {
     expect(field).toMatchObject({ values: [], min: 0, max: 0 });
   });
 
-  test("validates finite WebGPU fields and surface mesh triangle references", () => {
+  test("still validates a saved result of the removed WebGPU solver", () => {
     const surfaceMesh = solverSurfaceMeshFromModel(createSingleTetModel());
     const result: CoreSolveResult = {
       summary: {

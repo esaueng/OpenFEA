@@ -173,9 +173,6 @@ importers:
       '@openfea/solver-cpu':
         specifier: workspace:*
         version: link:../../packages/solver-cpu
-      '@openfea/solver-webgpu':
-        specifier: workspace:*
-        version: link:../../packages/solver-webgpu
       '@openfea/study-core':
         specifier: workspace:*
         version: link:../openfea-study-core
@@ -280,19 +277,6 @@ importers:
       '@openfea/kernel':
         specifier: workspace:*
         version: link:../kernel
-    devDependencies:
-      '@openfea/examples':
-        specifier: workspace:*
-        version: link:../examples
-
-  packages/solver-webgpu:
-    dependencies:
-      '@openfea/core':
-        specifier: workspace:*
-        version: link:../core
-      '@openfea/solver-cpu':
-        specifier: workspace:*
-        version: link:../solver-cpu
     devDependencies:
       '@openfea/examples':
         specifier: workspace:*

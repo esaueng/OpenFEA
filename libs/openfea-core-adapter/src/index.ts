@@ -36,4 +36,3 @@ export {
 } from "./studyModel";
 export { TOPOLOGY_MAPPING_POLICY, topologySpanIsUsable, topologySpanTolerance } from "./topology-policy";
 export { studyOfUnitLoads, unitLoadFactor, unitLoadsFor, type UnitLoad } from "./unitLoads";
-export { WEBGPU_DEVICE_LOST_CODE, WEBGPU_OUT_OF_MEMORY_CODE } from "@openfea/solver-webgpu/failure-codes";

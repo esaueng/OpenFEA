@@ -287,6 +287,7 @@ const CORE_SOLVERS = [
   "opencae-core-modal-tet",
   "opencae-core-buckling-tet",
   "opencae-core-harmonic-tet",
+  // Legacy: the solver was removed in December 2026. Results saved with its id must still open.
   "opencae-core-webgpu-matrix-free-tet4"
 ] as const;
 

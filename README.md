@@ -24,7 +24,7 @@ Import CAD or create an analytic STEP part, assign materials and boundary condit
 | Results | Stress, movement, safety factor, contact pressure, permanent strain, buckling factors, natural frequencies and their shapes, response curves, temperature, and heat flux as applicable, on the surface and on section cuts. A result-quality card says how far to trust them, and a run history shows what changed. |
 | Sharing | Portable `.openfea.json` projects with geometry and saved results, an offline HTML result viewer, selected-state CSV/VTU, and PDF reports. |
 
-The [user guide](docs/user-guide/README.md) explains each workflow and its limits, including contact with small sliding, equivalent bolt preload, and the size limits of browser solves. The WebGPU package supports development benchmarks; automatic large-model GPU routing is currently disabled.
+The [user guide](docs/user-guide/README.md) explains each workflow and its limits, including contact with small sliding, equivalent bolt preload, and the size limits of browser solves.
 
 ## Quick start
 
@@ -106,7 +106,7 @@ Cloudflare Access, WAF, and bot checks run before the Worker. The production Bro
 | Path | Role |
 | --- | --- |
 | `apps/openfea-web` | Production React/Vite workspace and Cloudflare Worker. |
-| `packages/*` | OpenFEA Core model, examples, CPU solver, WebGPU solver, and viewer. |
+| `packages/*` | OpenFEA Core model, examples, CPU solver, and numerical kernel. |
 | `libs/*` | Schema, units, materials, samples, CAD/STEP and mesh intake, study validation, solve pipeline, and Core adapter. |
 | `examples/*`, `docs/*` | Sample fixtures, user documentation, architecture, and validation evidence. |
 

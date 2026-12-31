@@ -125,10 +125,8 @@ describe("error_worker", () => {
   });
 });
 
-describe("error_gpu_lost and error_out_of_memory from solve and mesh failures", () => {
+describe("error_out_of_memory from solve and mesh failures", () => {
   test.each([
-    [{ name: "Error", message: "WebGPU device lost.", code: "webgpu-device-lost" }, "error_gpu_lost"],
-    [{ name: "Error", message: "WebGPU buffer allocation failed.", code: "webgpu-out-of-memory" }, "error_out_of_memory"],
     [{ name: "RangeError", message: "Array buffer allocation failed" }, "error_out_of_memory"],
     [{ name: "Error", message: "OpenFEA Core solve failed: Out of memory", code: "solve-failed" }, "error_out_of_memory"]
   ])("solve failure %o maps to %s", async (error, diagnostic) => {
