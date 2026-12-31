@@ -72,6 +72,35 @@ describe("labels of the view", () => {
     }
   });
 
+  test("make way for a target only where no other label pays for it", () => {
+    const targets = [{ x: 260, y: -20, width: 60, height: 29 }];
+    // Off the target the upper label would take the only spot of the lower one.
+    const view = { width: 360, height: 120, outline: [{ x: 12, y: 8 }, { x: 250, y: 8 }, { x: 250, y: 112 }, { x: 12, y: 112 }], obstacles: [{ x: 300, y: 48, width: 60, height: 72 }] };
+    const loads = [56, 87].map((y) => ({ id: `L${y}`, width: 80, height: 28, place: { x: 245, y }, isButton: true }));
+    for (const motion of ["resting", "turning"] as const) expect(layoutLabels(loads, { ...view, targets }, [], motion)).toEqual(layoutLabels(loads, view, [], motion));
+
+    // The same holds in any small view.
+    let seed = 7;
+    const between = (from: number, to: number) => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return Math.floor(from + (seed / 2147483648) * (to - from + 1));
+    };
+    const covered = (placed: readonly PlacedLabel[]) => placed.filter((spot) => spot.isButton && !apart(spot, targets[0]!)).map(({ id }) => id);
+    const total = { before: 0, now: 0 };
+    for (let turn = 0; turn < 400; turn += 1) {
+      const [left, top, right, bottom] = [between(5, 150), between(0, 60), between(200, 355), between(95, 200)] as const;
+      const small = { width: 360, height: between(100, 260), obstacles: [], outline: [{ x: left, y: top }, { x: right, y: top }, { x: right, y: bottom }, { x: left, y: bottom }] };
+      const labels = Array.from({ length: between(1, 5) }, (_, index) => ({ id: `L${index}`, width: between(50, 130), height: 28, place: { x: between(left, right), y: between(top, bottom) }, isButton: between(0, 2) > 0 }));
+      const before = layoutLabels(labels, small);
+      const now = layoutLabels(labels, { ...small, targets });
+      expect(now.map(({ id }) => id)).toEqual(expect.arrayContaining(before.map(({ id }) => id)));
+      expect(covered(before)).toEqual(expect.arrayContaining(covered(now)));
+      total.before += covered(before).length;
+      total.now += covered(now).length;
+    }
+    expect(total.now).toBeLessThan(total.before / 2);
+  });
+
   test("know when a moving part runs over them, which is no news to one that stands over it", () => {
     const [beside] = layoutLabels([label("L1", 310, 300)], room);
     expect(beside!.side).toBe("left");
