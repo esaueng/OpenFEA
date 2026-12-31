@@ -13,8 +13,12 @@ previous=
 while [ "$count" -gt 0 ]; do
   argument=$1
   shift
-  case $previous$argument in -Cmetadata=*) argument=metadata=$name ;; esac
-  previous=$argument
+  original=$argument
+  # Cargo passes it as two arguments.
+  if [ "$previous" = -C ]; then
+    case $argument in metadata=*) argument=metadata=$name ;; esac
+  fi
+  previous=$original
   set -- "$@" "$argument"
   count=$((count - 1))
 done
