@@ -282,7 +282,12 @@ export async function checkLayout({ cdp, callInPage, waitFor, restore }) {
     const { width, height, touch } = SIZES[size];
     await cdp.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: touch });
     await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: touch });
-    await waitFor(`the size of a ${size}`, () => callInPage(cdp, (width, touch) => document.documentElement.clientWidth === width && matchMedia("(pointer: coarse)").matches === touch, width, touch));
+    // The window has its size before the page is laid out for it, and what is asked of it next depends on that.
+    await waitFor(`the size of a ${size}`, () => callInPage(cdp, (width, touch) => {
+      const shell = document.querySelector(".app-shell");
+      const isLaidOut = !shell || shell.matches(".lean") === matchMedia("(min-width: 981px)").matches;
+      return document.documentElement.clientWidth === width && matchMedia("(pointer: coarse)").matches === touch && isLaidOut;
+    }, width, touch));
   }
 
   /** What is not as listed in one view. What still loads or moves gets time: only what stays is a problem. */
