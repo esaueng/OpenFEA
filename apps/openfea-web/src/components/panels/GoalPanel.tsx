@@ -1,11 +1,15 @@
+import { useState } from "react";
 import type { StudyGoal } from "@openfea/schema";
 import { STUDY_TYPES } from "@openfea/study-core";
 import { displayUnit, parseQuantity, toDisplayUnit, type UnitKind } from "@openfea/units";
 import { isAnalysisAnswer } from "../../state/answerRule";
 import { goalLinesOf, type GoalLine } from "../../state/answerWords";
+import { foundFactor, goalPositions } from "../../state/goalGauge";
 import { GOALS, STARTING_GOALS, askedLabel, goalOf, isStartingGoal, type GoalKey } from "../../state/goals";
 import { displayUnitText, type UnitSystem } from "../../unitDisplay";
+import { GoalBar } from "../GoalBar";
 import { sampleAnalysisOptionFor } from "../sampleAnalysisOptions";
+import { AskSlider } from "./AskSlider";
 import { HelpLabel, Panel } from "./PanelChrome";
 import { QuantityBox, quantityText } from "./QuantityField";
 import type { RightPanelProps } from "./RightPanelProps";
@@ -44,6 +48,7 @@ export function GoalPanel({ project, study, answer = null, judgesByMovement = fa
   const asksNothing = Object.keys(goal).length === 0;
   const isJudged = answer && answer.kind !== "outdated" && answer.kind !== "about" && !(isAnalysisAnswer(answer) && answer.figuresAreUnreal && answer.kind !== "no");
   const found = isJudged ? goalLinesOf(answer) : [];
+  const positions = isJudged ? goalPositions(answer) : {};
   const change = (key: GoalKey, value: StudyGoal[GoalKey]) => {
     const others: StudyGoal = { ...goal };
     delete others[key];
@@ -52,13 +57,13 @@ export function GoalPanel({ project, study, answer = null, judgesByMovement = fa
   };
   const startText = start?.safetyFactor ? `a safety factor of ${start.safetyFactor}` : `${start?.minLoadFactor} times the load`;
   return (
-    <Panel title="Goal" helper={yields ? "Does it carry the load once the material gives, and how far does it move?" : study.type === "static_stress" ? "What does the part have to meet, in every load case?" : sampleAnalysisOptionFor(study.type).question}>
+    <Panel step="goal" title="Goal" helper={yields ? "Does it carry the load once the material gives, and how far does it move?" : study.type === "static_stress" ? "What does the part have to meet, in every load case?" : sampleAnalysisOptionFor(study.type).question}>
       {keys.map((key) => (
         <div className="goal-field" data-goal={key} key={key}>
           {key === "clearBandHz"
             ? <BandField band={goal.clearBandHz} unitSystem={unitSystem} onStore={(band) => change(key, band)} />
-            : <NumberField goalKey={key} value={goal[key]} unitSystem={unitSystem} onStore={(value) => change(key, value)} />}
-          <FoundValue line={found.find((line) => line.key === key)} />
+            : <NumberField goalKey={key} value={goal[key]} found={isJudged ? foundFactor(answer, key) : undefined} unitSystem={unitSystem} onStore={(value) => change(key, value)} />}
+          <FoundValue line={found.find((line) => line.key === key)} position={positions[key]} />
           {key === "maxPlasticStrain" && judgesByMovement ? <p className="muted">It goes once you enter the largest movement.</p> : null}
           {key === "safetyFactor" && safetyFactorBasis ? <SafetyFactorBasisControl basis={safetyFactorBasis} unitSystem={unitSystem} onChange={onSafetyFactorBasisChange} /> : null}
         </div>
@@ -81,28 +86,41 @@ export function GoalPanel({ project, study, answer = null, judgesByMovement = fa
   );
 }
 
-function FoundValue({ line }: { line: GoalLine | undefined }) {
-  return line ? <p className="goal-found" data-state={line.state}><span>Found <strong>{displayUnitText(line.found)}</strong></span><span><GoalMark state={line.state} /></span></p> : null;
+function FoundValue({ line, position }: { line: GoalLine | undefined; position: number | undefined }) {
+  return line ? (
+    <p className="goal-found" data-state={line.state}>
+      <span>Found <strong>{displayUnitText(line.found)}</strong></span>
+      {position === undefined ? null : <GoalBar position={position} state={line.state} />}
+      <span><GoalMark state={line.state} /></span>
+    </p>
+  ) : null;
 }
 
-function NumberField({ goalKey, value, unitSystem, onStore }: { goalKey: NumberGoal; value: number | undefined; unitSystem: UnitSystem; onStore: (value: number | undefined) => void }) {
+/** A factor is asked in small steps up or down from the one there is, so it has a slider as well. */
+const FACTORS: ReadonlySet<NumberGoal> = new Set(["safetyFactor", "minLoadFactor"]);
+
+function NumberField({ goalKey, value, found, unitSystem, onStore }: { goalKey: NumberGoal; value: number | undefined; /** What the last run found, of a factor. */ found?: number; unitSystem: UnitSystem; onStore: (value: number | undefined) => void }) {
+  const [tried, setTried] = useState<number | null>(null);
   const { label, kind } = GOALS[goalKey];
   const example = Number(toDisplayUnit(EXAMPLES[goalKey], kind, unitSystem).toPrecision(1));
   const text = askedLabel(goalKey);
   return (
-    <StoredQuantityField
-      name={label}
-      label={goalKey === "safetyFactor" ? <HelpLabel helpId="goalSafetyFactor">{text}</HelpLabel> : <span>{text}</span>}
-      what={WHAT_TO_TYPE[kind] ?? "number"}
-      kind={kind}
-      value={value}
-      unitSystem={unitSystem}
-      example={`${example} ${displayUnit(kind, unitSystem).symbol}`.trim()}
-      placeholder={`e.g. ${example}`}
-      optional
-      check={(stored) => problemOf(kind, stored)}
-      onStore={onStore}
-    />
+    <>
+      <StoredQuantityField
+        name={label}
+        label={goalKey === "safetyFactor" ? <HelpLabel helpId="goalSafetyFactor">{text}</HelpLabel> : <span>{text}</span>}
+        what={WHAT_TO_TYPE[kind] ?? "number"}
+        kind={kind}
+        value={tried ?? value}
+        unitSystem={unitSystem}
+        example={`${example} ${displayUnit(kind, unitSystem).symbol}`.trim()}
+        placeholder={`e.g. ${example}`}
+        optional
+        check={(stored) => problemOf(kind, stored)}
+        onStore={onStore}
+      />
+      {FACTORS.has(goalKey) && value !== undefined ? <AskSlider name={label} asked={value} found={found} onTry={setTried} onStore={onStore} /> : null}
+    </>
   );
 }
 

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties, type Keyb
 import type { Load } from "@openfea/schema";
 import { toDisplayUnit } from "@openfea/units";
 import { pullStep } from "../../arrowPull";
+import { roundUp } from "../../roundUp";
 import { entryName, pullableQuantity, storedQuantity } from "../../state/entryCommands";
 import { valueText } from "../../state/goals";
 import { useWorkspace, useWorkspaceState } from "../../state/workspace";
@@ -13,13 +14,6 @@ import "../../styles/slider.css";
 const ROOM = { size: 2, limit: 1.2 };
 /** A part that is far from its goal would leave the load no more than a dot at the left. */
 const LONGEST = 6;
-
-/** One, two or five times a power of ten. */
-export function roundUp(value: number): number {
-  const power = 10 ** Math.floor(Math.log10(value));
-  const digit = value / power;
-  return Number(((digit <= 1 ? 1 : digit <= 2 ? 2 : digit <= 5 ? 5 : 10) * power).toPrecision(12));
-}
 
 /** Where the slider ends for a load of this size, with the size it holds to on it unless that is far off. */
 export function sliderEnd(size: number, limit: number | undefined): number {
@@ -112,7 +106,7 @@ function Slider({ load }: { load: Load }) {
         <span><b>{name}</b> {holdsTo ? <em>holds to {displayUnitText(holdsTo.text)}</em> : hasAnswer ? "Try another load" : "Drag to set it"}</span>
         <strong>{text}</strong>
       </div>
-      <div className="load-slider-track" style={{ "--at": share(size), "--limit": limit === undefined ? 2 : share(limit) } as CSSProperties}>
+      <div className="value-slider" style={{ "--at": share(size), "--limit": limit === undefined ? 2 : share(limit) } as CSSProperties}>
         {limit !== undefined && limit <= end ? <i aria-hidden="true" /> : null}
         <input
           type="range"

@@ -31,7 +31,7 @@ export function ConnectionsPanel({ project, study, displayModel, modelBodies = [
   const replace = (changed: MeshConnection) => onConnectionsChange?.(study.contacts.map((connection) => (connection.id === changed.id ? changed : connection)));
 
   return (
-    <Panel title="Connections" helper="How the bodies hold together. Without connections, bodies that touch are joined into one part. Once a study has a tie or contact, every body needs one.">
+    <Panel step="connections" title="Connections" helper="How the bodies hold together. Without connections, bodies that touch are joined into one part. Once a study has a tie or contact, every body needs one.">
       {study.contacts.length > 0 && (
         <ul className="panel-rows connection-list" aria-label="Connections in this study">
           {study.contacts.map((connection) => {

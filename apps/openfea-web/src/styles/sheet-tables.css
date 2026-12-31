@@ -68,6 +68,17 @@
   vertical-align: top;
 }
 
+.sheet-table .goal-bar {
+  width: 100%;
+  max-width: 120px;
+  margin: var(--sp-1) 0 0 auto;
+}
+
+/* Under a figure that stands at the left. */
+.sheet-table td:not(.is-number) .goal-bar {
+  margin-left: 0;
+}
+
 .sheet-table .is-number {
   text-align: right;
   white-space: nowrap;

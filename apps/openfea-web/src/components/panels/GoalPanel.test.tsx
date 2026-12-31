@@ -162,6 +162,30 @@ test("a new goal is judged on the run that is there", () => {
   expect([answerTo(1e6), answerTo(1e-3)]).toEqual(["no", expect.not.stringMatching(/^(no|outdated)$/)]);
 });
 
+test("a factor has a slider on the same number, which is stored once it is let go", async () => {
+  await show({ safetyFactor: 2, maxDisplacementMm: 1 });
+  const slider = screen.getByRole<HTMLInputElement>("slider");
+  fireEvent.change(slider, { target: { value: "2.6" } });
+  expect(factor().value).toBe("2.6");
+  expect(stored).toEqual([]);
+  fireEvent.pointerUp(slider);
+  expect(stored).toEqual([{ safetyFactor: 2.6, maxDisplacementMm: 1 }]);
+  cleanup();
+  // There is nothing to move where no factor is asked.
+  await show({ maxDisplacementMm: 1 });
+  expect(screen.queryByRole("slider")).toBeNull();
+});
+
+test("what was found stands on a bar beside its goal, where it can be measured", () => {
+  const bars = (container: HTMLElement) => [...container.querySelectorAll<HTMLElement>(".goal-bar")].map(({ dataset, style }) => [dataset.state, Number(style.getPropertyValue("--at")) >= 0.5]);
+  expect(bars(showOther({ run: "buckling5", other: "buckling", goal: { minLoadFactor: 1e-3 }, solved: true }))).toEqual([[expect.stringMatching(/^(met|open)$/), true]]);
+  cleanup();
+  expect(bars(showOther({ run: "buckling5", other: "buckling", goal: { minLoadFactor: 1e6 }, solved: true }))).toEqual([["missed", false]]);
+  cleanup();
+  // No true zero in °C to measure from.
+  expect(bars(showOther({ run: "heatFine", other: "heatMedium", goal: { maxTemperatureC: 1000 }, solved: true }))).toEqual([]);
+});
+
 test("says what to type where the text has no number in it", async () => {
   await show();
   type(factor(), "high");

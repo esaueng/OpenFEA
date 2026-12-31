@@ -55,7 +55,7 @@ describe("renderReportPdf", () => {
     variant.figures[0]!.png = capture;
     variant.provenanceTier = "analytical_benchmark";
     variant.provenanceLabel = "Analytical benchmark";
-    variant.statement = { sign: "missed", word: "No", sentence: "Safety factor 0.8, asked 2.", reasons: ["Highest stress 345 MPa, 138 MPa allowed."] };
+    variant.statement = { sign: "missed", word: "No", sentence: "Safety factor 0.8, asked 2.", reasons: ["Highest stress 345 MPa, 138 MPa allowed."], gauge: { found: "0.8", caption: "Safety factor", asked: "asked 2", position: 0.8 / 2.8, isSettled: true } };
     variant.charts = [responseChart];
     writeFileSync(qaOutput.replace(/\.pdf$/, "") + "-variant.pdf", new Uint8Array(await (await render(variant)).arrayBuffer()));
   });
@@ -95,6 +95,24 @@ describe("renderReportPdf", () => {
     const doubted = fixtureReport();
     doubted.resultQuality.rows[0]![2] = TRUST_LABELS.concern;
     expect(uses(await contentOf(doubted), REPORT_THEME.error, "rg")).toBe(true);
+  });
+
+  test("prints the figure of the answer beside it, on the card, and without one the words have its width", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline fixture")));
+    const reasons = ["The check with finer meshes was made for another setup, so it says nothing about this one."];
+    const withGauge = fixtureReport();
+    withGauge.statement = { ...withGauge.statement, reasons };
+    const { gauge: _gauge, ...plain } = withGauge.statement;
+    const print = (statement: ReportData["statement"]) => renderReportPdf({ ...fixtureReport(), statement });
+    const page = (await placedText(await print(withGauge.statement)))[0]!;
+    const at = (start: string) => page.find(({ text }) => text.startsWith(start))!;
+    const linesOfReason = async (statement: ReportData["statement"]) => (await streamsOf(await print(statement))).join("\n").split("BT\n").find((block) => block.includes("The check with finer"))!.match(/ Tj/g)!.length;
+    const caption = at("Safety factor, asked 2");
+    expect(caption.x).toBeGreaterThan(at("Undecided").x + 200);
+    // The words of the answer end before it, and what follows starts under it.
+    expect(await linesOfReason(withGauge.statement)).toBeGreaterThan(await linesOfReason(plain));
+    expect(page.filter(({ y, x }) => y < caption.y && x < caption.x).length).toBeGreaterThan(3);
+    expect((await placedText(await print(plain)))[0]!.some(({ text }) => text.startsWith("Safety factor, asked 2"))).toBe(false);
   });
 
   test("draws a response curve with its peak and what is asked, on the page of its caption", async () => {
@@ -451,7 +469,7 @@ function fixtureReport(): ReportData {
     studyName: "Dynamic Structural",
     provenanceTier: "production_fea",
     provenanceLabel: "OpenFEA Core Local (in-browser)",
-    statement: { sign: "undecided", word: "Undecided", sentence: "Safety factor 1.8 away from the sharp corner, asked 2.", reasons: ["The check with finer meshes was made for another setup."] },
+    statement: { sign: "undecided", word: "Undecided", sentence: "Safety factor 1.8 away from the sharp corner, asked 2.", reasons: ["The check with finer meshes was made for another setup."], gauge: { found: "1.8", caption: "Safety factor", asked: "asked 2", position: 1.8 / 3.8, isSettled: false } },
     goals: { headers: ["Asked", "Found", "Where", "Result"], rows: [["Safety factor, at least 2", "1.8", "Away from the sharp inside corner. Marked in figure 1", "Open"]], footnote: "This is the starting goal. The study has none of its own." },
     points: [{ title: "Sharp inside corner", state: "Open", notes: ["Stress at a sharp inside corner grows without limit with finer meshes."] }],
     computed: "42,381 nodes · 26,944 elements · quadratic tetrahedra (Tet10) · OpenFEA Core Local (in-browser), version 0.2.0 · computed on 2026-07-10 11:58",

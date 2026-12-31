@@ -37,10 +37,10 @@ const openTab = ({ store }: Workspace) => store.getState().sheet.tab;
 describe("the sheet under the part", () => {
   test("has one tab for each table, and only the log without a study", async () => {
     await show();
-    expect(tabs().map((item) => item.firstChild!.textContent)).toEqual(["Loads and cases", "Mesh check", "Runs", "Element shapes", "Log"]);
+    expect(tabs().map((item) => item.querySelector("svg")!.nextSibling!.textContent)).toEqual(["Loads and cases", "Mesh check", "Runs", "Element shapes", "Log"]);
     cleanup();
     await show({ withProject: false });
-    expect(tabs().map((item) => item.firstChild!.textContent)).toEqual(["Log"]);
+    expect(tabs().map((item) => item.querySelector("svg")!.nextSibling!.textContent)).toEqual(["Log"]);
   });
 
   test("says how many entries stand behind a tab", async () => {
@@ -122,7 +122,7 @@ describe("the sheet under the part", () => {
     const workspace = await show();
     const change = (patch: (study: Study) => object) => act(() => workspace.store.update((state) => patchSlice(state, "document", { project: { ...state.document.project!, studies: state.document.project!.studies.map((study) => ({ ...study, ...patch(study) }) as Study) } })));
     change((study) => ({ contacts: [{ id: "contact-1", type: "contact", separation: true, source: study.namedSelections[0]!.id, target: study.namedSelections[1]!.id }], solverSettings: { ...study.solverSettings, yielding: true } }));
-    expect(tabs().slice(0, 2).map((item) => item.firstChild!.textContent)).toEqual(["Contacts", "Load steps"]);
+    expect(tabs().slice(0, 2).map((item) => item.querySelector("svg")!.nextSibling!.textContent)).toEqual(["Contacts", "Load steps"]);
     act(() => workspace.openSheet("load_steps"));
     change(() => ({ contacts: [] }));
     expect(screen.getByRole("region", { name: "Load steps" })).toBeTruthy();

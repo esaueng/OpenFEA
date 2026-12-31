@@ -12,6 +12,7 @@ import { isSolverRunning, type SheetTab, type WorkspaceState } from "../../state
 import { lazyPart } from "../LazyPart";
 import { OpenEditsContext } from "../panels/useOpenEdit";
 import { SheetEdge, useTypedFieldInSight } from "./SheetEdge";
+import { TABLE_ICONS } from "./tableIcons";
 import "../../styles/sheet.css";
 import { loadModule } from "../../lib/loadModule";
 
@@ -93,9 +94,11 @@ function SheetTabs({ tabs, openTab, staysOpen = false }: { tabs: ReturnType<type
 
 function SheetTabButton({ id, label, open, staysOpen }: { id: SheetTab; label: string; open: boolean; staysOpen: boolean }) {
   const { openSheet, select } = useWorkspace();
+  const Icon = TABLE_ICONS[id];
   const shown = useWorkspaceState((state) => (id === "comparison" ? null : COUNTS[id](state, select)), shallowEqual);
   return (
     <button type="button" data-sheet-tab={id} {...(staysOpen ? { "aria-pressed": open } : { "aria-expanded": open, "aria-controls": open ? "table-sheet" : undefined })} title={shown ? `${label}: ${shown.value.toLocaleString()} ${shown.of}` : undefined} onClick={() => openSheet(open && !staysOpen ? null : id)}>
+      <Icon size={15} aria-hidden="true" />
       {label}
       {shown ? <span className="count-pill">{shown.value.toLocaleString()}<span className="visually-hidden"> {shown.of}</span></span> : null}
     </button>

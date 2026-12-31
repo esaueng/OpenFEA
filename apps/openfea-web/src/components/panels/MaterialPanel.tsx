@@ -10,11 +10,13 @@ import { inferGlobalCriticalPrintAxis, MATERIAL_PROPERTIES, STUDY_TYPES, type Ma
 
 import { displayUnitText, formatDensity, formatMaterialProperty, formatMaterialStress, type UnitSystem } from "../../unitDisplay";
 
+import { USUAL_MATERIALS } from "../../state/materialCommands";
 import { MaterialLibraryModal } from "../SimulationWorkflow";
 import { handleRadioGroupKeyDown, radioTabIndex } from "../radioGroupKeyboard";
 
 import type { RightPanelProps } from "./RightPanelProps";
 import { OpenEditsContext, useOpenEdit } from "./useOpenEdit";
+import { MaterialStanding } from "./MaterialStanding";
 import { Panel } from "./PanelChrome";
 import { SettingNumberField } from "./solver/SettingNumberField";
 import { EMPTY_PARAMETERS } from "./RightPanelProps";
@@ -23,6 +25,8 @@ import { HelpLabel, Info, PanelWarning, SectionTitle, materialForId } from "./Pa
 /** What the card shows: the properties each kind of analysis reads, then the ones that help choose. */
 const THERMAL_CARD: readonly MaterialProperty[] = ["thermalConductivity", "density", "thermalExpansionCoefficient"];
 const STRUCTURAL_CARD: readonly MaterialProperty[] = ["youngsModulus", "density", "yieldStrength", "poissonRatio", "thermalExpansionCoefficient"];
+/** What sets one material apart from another at a glance. */
+const COMPARED: ReadonlySet<MaterialProperty> = new Set(["youngsModulus", "density", "yieldStrength", "thermalConductivity"]);
 
 const INFILL_LIMITS: NumberLimits = { lower: { value: 1 }, upper: { value: 100 } };
 const WALL_LIMITS: NumberLimits = { lower: { value: 1 }, upper: { value: 12 } };
@@ -93,7 +97,7 @@ export function MaterialPanel({ project, displayModel, study, onAssignMaterial, 
   }
 
   return (
-    <Panel title="Material" helper="Choose the material, then how it is made.">
+    <Panel step="material" title="Material" helper="Choose the material, then how it is made.">
       {multiBody ? (
         <>
           <SectionTitle helpId="bodyMaterials">Bodies</SectionTitle>
@@ -149,9 +153,23 @@ export function MaterialPanel({ project, displayModel, study, onAssignMaterial, 
           <span className="base-material-change">{material ? "Change" : "Choose"}</span>
         </button>
       </div>
-      {material ? (STUDY_TYPES[study.type].physics === "thermal" ? THERMAL_CARD : STRUCTURAL_CARD).map((property) => (
-        <Info key={property} label={MATERIAL_PROPERTIES[property].label} value={displayUnitText(formatMaterialProperty(material, property, project.unitSystem))} />
-      )) : null}
+      <div className="usual-materials" role="group" aria-label="Usual materials">
+        {USUAL_MATERIALS.map((id) => {
+          const usual = materialForId(id, materials)!;
+          return <button key={id} type="button" aria-pressed={id === material?.id} onClick={() => { if (id !== material?.id) chooseMaterial(id); }}><i data-material={id} aria-hidden="true" />{usual.name}</button>;
+        })}
+      </div>
+      {material ? (
+        <div className="material-card">
+          {(STUDY_TYPES[study.type].physics === "thermal" ? THERMAL_CARD : STRUCTURAL_CARD).map((property) => (
+            <div key={property}>
+              <Info label={MATERIAL_PROPERTIES[property].label} value={displayUnitText(formatMaterialProperty(material, property, project.unitSystem))} />
+              {COMPARED.has(property) ? <MaterialStanding material={material} property={property} materials={materials} /> : null}
+            </div>
+          ))}
+          <p className="field-note">Each mark is a material of the library.</p>
+        </div>
+      ) : null}
       {currentAssignment && !material ? <PanelWarning>The project names a material that this app does not know: “{currentAssignment.materialId}”. Choose another one.</PanelWarning> : null}
 
       {material && parameters && process ? (

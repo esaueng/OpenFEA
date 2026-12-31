@@ -1,24 +1,12 @@
 import { useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent } from "react";
-import { AlertTriangle, Anchor, ArrowDownToLine, ArrowLeft, Box, ChartColumn, Check, ChevronDown, ChevronRight, Circle, Clock, Contrast, Ellipsis, EqualApproximately, Grid3x3, Layers3, Link2, LoaderCircle, Plus, SlidersHorizontal, Target, X, type LucideIcon } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Check, ChevronDown, ChevronRight, Circle, Clock, Contrast, Ellipsis, EqualApproximately, LoaderCircle, Plus, X, type LucideIcon } from "lucide-react";
 import { isDestructive, openRow, rowCommands, type WorkspaceCommand } from "../../state/commands";
 import type { OutlineRow, OutlineStatus } from "../../state/outline";
 import { useWorkspace, useWorkspaceState } from "../../state/workspace";
 import type { WorkspaceState } from "../../state/workspaceState";
-import type { StepId } from "../../state/steps";
+import { STEP_ICONS } from "../stepIcons";
 import { PopupMenu } from "../ui/PopupMenu";
 import { RenameField } from "../ui/RenameField";
-
-export const SECTION_ICONS: Record<StepId, LucideIcon> = {
-  model: Box,
-  material: Layers3,
-  supports: Anchor,
-  loads: ArrowDownToLine,
-  connections: Link2,
-  mesh: Grid3x3,
-  run: SlidersHorizontal,
-  goal: Target,
-  results: ChartColumn
-};
 
 export const STATUS_ICONS: Record<OutlineStatus, { icon: LucideIcon; words: string } | null> = {
   done: { icon: Check, words: "complete" },
@@ -179,7 +167,7 @@ function Row({ row, selected, tabStop, renaming, onOpen, onFocus, onKeyDown, onM
   const isStudy = target.kind === "study";
   const expanded = useWorkspaceState((state) => isStudy && state.document.activeStudyId === target.studyId);
   const status = STATUS_ICONS[row.status];
-  const Icon = target.kind === "step" ? SECTION_ICONS[target.step] : null;
+  const Icon = target.kind === "step" ? STEP_ICONS[target.step] : null;
   const hasMenu = target.kind === "step" ? target.step === "mesh" : target.kind !== "load_cases";
   const openMenuAt = (event: MouseEvent) => {
     event.preventDefault();

@@ -143,6 +143,8 @@ export interface Answer {
   judgedStress?: Deciding;
   /** How many times larger the loads can be until the first goal is only just met. Absent where something else decides before that. */
   loadMultiplier?: number;
+  /** The part gave way before its full load was on, so the goals hold what it had at the last state that held. */
+  isOfPartLoad?: true;
   /** What finer meshes say, as one of the checks of the result. Only a solve of this part has it. */
   meshes?: QualityLine;
   /** How far the stress is from yield, as another one. Absent where the run or the material does not say. */
@@ -500,6 +502,7 @@ export function answerFor({ project, study, displayModel, result }: AnswerInput)
     return judged("no", "No", `${title}${forCase(gaveWay.name)}.`, {
       reasons: [message, ...notes],
       decides: { ...last, value: `${last.value} at ${formatPercent(gaveWay.summary.nonlinear!.loadFraction)} of the load` },
+      isOfPartLoad: true,
       next: [{ id: "go_to", step: "loads" }, { id: "report" }]
     }, () => "missed");
   }

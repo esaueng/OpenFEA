@@ -11,7 +11,7 @@ import { lowerFirst } from "../textCase";
 import { displayUnitText } from "../unitDisplay";
 import { placeOfAsked } from "../valueCurve";
 import type { ReportChart, ReportData, ReportFigure, ReportRow, ReportTable } from "./reportTypes";
-import { REPORT_LAYOUT, REPORT_THEME, REPORT_TYPE } from "./reportTheme";
+import { REPORT_GAUGE_SIDES, REPORT_LAYOUT, REPORT_THEME, REPORT_TYPE } from "./reportTheme";
 
 const FONT_FAMILY = "Archivo";
 /** Has the Greek and Cyrillic letters that Archivo lacks. jsPDF leaves out a letter that its font does not have. */
@@ -35,6 +35,8 @@ const CELL_GAP = 3;
 /** The corners of a card in the app, 14 px at the size of print. */
 const CARD_RADIUS = 3.5;
 const CARD_PADDING = 4.5;
+/** The gauge at the right of the answer. */
+const GAUGE = { width: 44, gap: 7, height: 17, bar: 1.3, dot: 1.7 };
 const HEADING_HEIGHT = 9;
 const SUBHEADING_HEIGHT = 6;
 /** Plot area of a curve, the room its value labels take on the left and its frequency labels below. */
@@ -217,7 +219,8 @@ class PdfReport {
   private answerCard(reasons: readonly string[], provenance: string | undefined): void {
     const { sign } = this.data.statement;
     const color = sign && SIGN_COLORS[sign];
-    const inside = this.contentWidth - CARD_PADDING * 2;
+    const { gauge } = this.data.statement;
+    const inside = this.contentWidth - CARD_PADDING * 2 - (gauge ? GAUGE.width + GAUGE.gap : 0);
     const indent = color ? 6 : 0;
     const text = statementText(this.data.statement);
     const linesAt = (width: number) => this.lines(text, width - indent, REPORT_TYPE.heading, "bold");
@@ -229,12 +232,16 @@ class PdfReport {
       ...(provenance ? [{ lines: this.lines(provenance, inside, REPORT_TYPE.body, "bold"), size: REPORT_TYPE.body, weight: "bold" as const, color: REPORT_THEME.ink, indent: 0 }] : []),
       ...reasons.map((reason) => ({ lines: this.lines(reason, inside), size: REPORT_TYPE.body, weight: "normal" as const, color: REPORT_THEME.muted, indent: 0 }))
     ];
-    const height = parts.reduce((sum, part) => sum + this.heightOf(part.lines, part.size), CARD_PADDING * 2 + (parts.length > 1 ? 1 : 0));
+    const height = Math.max(
+      parts.reduce((sum, part) => sum + this.heightOf(part.lines, part.size), CARD_PADDING * 2 + (parts.length > 1 ? 1 : 0)),
+      gauge ? GAUGE.height + CARD_PADDING * 2 : 0
+    );
     this.ensureSpace(height);
     this.doc.setFillColor(REPORT_THEME.card);
     this.doc.roundedRect(REPORT_LAYOUT.margin, this.y, this.contentWidth, height, CARD_RADIUS, CARD_RADIUS, "F");
     const bottom = this.y + height;
     this.y += CARD_PADDING;
+    if (gauge) this.gauge(gauge, this.pageWidth - REPORT_LAYOUT.margin - CARD_PADDING - GAUGE.width, this.y, color ?? REPORT_THEME.ink);
     const x = REPORT_LAYOUT.margin + CARD_PADDING;
     if (color) this.sign(sign, x, this.y + 0.8, color);
     for (const [index, part] of parts.entries()) {
@@ -242,6 +249,25 @@ class PdfReport {
       this.y += this.heightOf(part.lines, part.size) + (index === 0 ? 1 : 0);
     }
     this.y = bottom + 4;
+  }
+
+  /** The gauge of the app laid flat: missed at the left, met at the right, the goal in the middle. Hollow until it is settled. */
+  private gauge({ found, caption, asked, position, isSettled }: NonNullable<ReportData["statement"]["gauge"]>, x: number, y: number, color: string): void {
+    const middle = x + GAUGE.width / 2;
+    const [barY, half] = [y + 9.2, GAUGE.width / 2 - 0.6];
+    this.text(displayUnitText(found), middle, y + 5, REPORT_TYPE.title, isSettled ? color : REPORT_THEME.ink, "bold", "center");
+    this.doc.setFillColor(REPORT_GAUGE_SIDES.missed);
+    this.doc.rect(x, barY, half, GAUGE.bar, "F");
+    this.doc.setFillColor(REPORT_GAUGE_SIDES.met);
+    this.doc.rect(middle + 0.6, barY, half, GAUGE.bar, "F");
+    this.doc.setFillColor(REPORT_THEME.ink);
+    this.doc.rect(middle - 0.2, barY - 1.1, 0.4, GAUGE.bar + 2.2, "F");
+    const at = x + GAUGE.dot + position * (GAUGE.width - 2 * GAUGE.dot);
+    this.doc.setDrawColor(isSettled ? color : REPORT_THEME.ink);
+    this.doc.setFillColor(isSettled ? color : "#ffffff");
+    this.doc.setLineWidth(0.6);
+    this.doc.circle(at, barY + GAUGE.bar / 2, GAUGE.dot - 0.3, "FD");
+    this.text(this.lines(`${caption}, ${displayUnitText(asked)}`, GAUGE.width, REPORT_TYPE.caption).slice(0, 2), middle, y + 15.4, REPORT_TYPE.caption, REPORT_THEME.muted, "normal", "center");
   }
 
   /** The signs of the strip, 3.6 mm wide. Each has its own shape, so none needs its color. */

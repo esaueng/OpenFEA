@@ -94,7 +94,7 @@ export function EntryBox({ entryRef, element, labels }: { entryRef: EntryRef; el
           takesCursor={wantsCursor}
           onCursorTaken={() => viewer.setDraft({ cursor: null })}
         />
-        {inOneColumn ? load && displayModel && LOAD_DEFINITIONS[load.type].controls.includes("direction") ? <DirectionSelect load={load} study={study} displayModel={displayModel} typed={false} onChange={(direction) => entries.setDirection(entryRef, direction)} /> : null : <button className="icon-button entry-box-more" type="button" aria-label={`More of ${name}`} title={isLoad ? "Direction, faces and more" : "Faces and more"} onClick={() => {
+        {inOneColumn ? load && displayModel && LOAD_DEFINITIONS[load.type].controls.includes("direction") ? <DirectionSelect load={load} study={study} displayModel={displayModel} onChange={(direction) => entries.setDirection(entryRef, direction)} /> : null : <button className="icon-button entry-box-more" type="button" aria-label={`More of ${name}`} title={isLoad ? "Direction, faces and more" : "Faces and more"} onClick={() => {
           showForm();
           requestAnimationFrame(() => document.querySelector<HTMLElement>(".side-panel h2")?.focus());
         }}><Ellipsis size={16} aria-hidden="true" /></button>}

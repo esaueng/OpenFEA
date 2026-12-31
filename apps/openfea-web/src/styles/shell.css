@@ -447,7 +447,7 @@
   padding-top: var(--sp-1);
 }
 
-.popup-menu button:has(> .popup-menu-check) {
+.popup-menu button:has(> :is(.popup-menu-check, .popup-menu-icon)) {
   gap: var(--sp-2);
 }
 
@@ -462,6 +462,19 @@
 
 .popup-menu-check {
   flex: none;
+  color: var(--color-chosen);
+}
+
+.popup-menu-icon {
+  flex: none;
+  color: var(--color-text-muted);
+}
+
+.popup-menu [aria-checked="true"]:has(> .popup-menu-icon) {
+  background: var(--color-selected);
+}
+
+.popup-menu :is(:hover, [aria-checked="true"]) > .popup-menu-icon {
   color: var(--color-chosen);
 }
 

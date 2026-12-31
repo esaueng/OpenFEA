@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, test } from "vitest";
 import { SCENE_COLORS, STAGE_COLORS } from "../components/viewer/sceneColors";
-import { REPORT_THEME } from "../report/reportTheme";
+import { REPORT_GAUGE_SIDES, REPORT_THEME } from "../report/reportTheme";
 
 /* WCAG contrast for the colour tokens, computed from tokens.css itself so a token edit
    that drops a pair below its floor fails here rather than in an audit. */
@@ -48,6 +48,14 @@ function luminance(hex: string): number {
     return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
   }) as [number, number, number];
   return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+}
+
+/** As color-mix() in sRGB makes it. */
+function mixed(color: string, share: number, other: string): string {
+  return `#${[1, 3, 5].map((at) => {
+    const [first, second] = [color, other].map((hex) => Number.parseInt(hex.slice(at, at + 2), 16));
+    return Math.round(first! * share + second! * (1 - share)).toString(16).padStart(2, "0");
+  }).join("")}`;
 }
 
 export function contrastRatio(foreground: string, background: string): number {
@@ -98,6 +106,10 @@ describe("design token contrast", () => {
       }
       for (const axis of ["x", "y", "z"]) {
         expect(contrastRatio(token(theme, `--color-axis-${axis}`), token(theme, "--color-viewport-bg")), `${theme} ${axis}`).toBeGreaterThanOrEqual(4.5);
+        // On the buttons of a direction, chosen or not.
+        for (const ground of ["--color-segment", "--color-surface-2"]) {
+          expect(contrastRatio(mixed(token(theme, `--color-axis-${axis}`), 0.5, token(theme, "--color-text")), token(theme, ground)), `${theme} ${axis} on ${ground}`).toBeGreaterThanOrEqual(4.5);
+        }
       }
     }
   });
@@ -172,6 +184,9 @@ describe("design token contrast", () => {
       past: token("light", "--color-past"),
       error: token("light", "--color-error")
     });
+    // The bar of the answer is mixed by the browser in the app, and before it is printed here.
+    const onCard = (name: string) => mixed(token("light", name), 0.38, token("light", "--color-surface-2"));
+    expect(REPORT_GAUGE_SIDES).toEqual({ missed: onCard("--color-past"), met: onCard("--color-success") });
   });
 
   test("the fill of a chosen load case or view reaches 3:1 on the bar (WCAG 1.4.11)", () => {

@@ -247,7 +247,8 @@ describe("no", () => {
 
   test("a part that gave way under part of the load", () => {
     const answer = down({ stress: { rest: 60 }, summary: { nonlinear: { loadFraction: 0.62 } as StructuralResultSummary["nonlinear"] } });
-    expect(answer).toMatchObject({ kind: "no", sentence: "Gives way before the full load.", goals: [{ state: "missed" }] });
+    expect(answer).toMatchObject({ kind: "no", sentence: "Gives way before the full load.", goals: [{ state: "missed" }], isOfPartLoad: true });
+    expect(down({ stress: { rest: 60 } })).not.toHaveProperty("isOfPartLoad");
     expect(answer.reasons[0]).toContain("The part carries 62% of the applied load.");
   });
 

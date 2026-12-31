@@ -1,6 +1,6 @@
 import { onTestFinished } from "vitest";
 import { createRef } from "react";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { StudySchema, type Constraint, type DisplayFace, type DisplayModel, type Load, type Project, type Study } from "@openfea/schema";
 import { STUDY_TYPES } from "@openfea/study-core";
 import { faceSelectionForFace } from "../../../namedSelections";
@@ -104,6 +104,12 @@ export function enter(name: string | RegExp, text: string): void {
 }
 export const choose = (name: string | RegExp, value: string) => fireEvent.change(select(name), { target: { value } });
 export const choices = (name: string | RegExp) => [...select(name).options].map(({ value }) => value);
+const directions = () => within(screen.getByRole("group", { name: "Direction" }));
+/** A button of the direction in the form. */
+export const direction = (name: string) => directions().getByRole<HTMLButtonElement>("button", { name });
+const namesOf = (items: readonly HTMLElement[]) => items.map((item) => item.getAttribute("aria-label") ?? item.textContent);
+export const directionNames = ({ disabled }: { disabled?: true } = {}) => namesOf(directions().getAllByRole<HTMLButtonElement>("button").filter((item) => !disabled || item.disabled));
+export const chosenDirection = () => namesOf(directions().queryAllByRole("button", { pressed: true }));
 /** Takes an item from the menu of a button. */
 export function takeFrom(menu: string, item: string | RegExp): void {
   fireEvent.click(button(menu));

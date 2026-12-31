@@ -12,6 +12,7 @@ import { isOnePlainCase, loadTableRules, setLoadFactor, temperatureTimes } from 
 import { useWorkspace, useWorkspaceState } from "../../state/workspace";
 import { sessionOf } from "../../state/workspaceState";
 import { formatDisplayNumber } from "../../unitDisplay";
+import { GoalBar } from "../GoalBar";
 import { entryLines, entryTitle, type EntryContext } from "../panels/boundary/entryText";
 import { StoredQuantityField } from "../panels/StoredField";
 import { PopupMenu, type PopupMenuItem } from "../ui/PopupMenu";
@@ -372,8 +373,8 @@ function Figure({ row, columnId, figure, note }: { row: CaseResultRow; columnId:
   const workspace = useWorkspace();
   const cell = `figure:${row.id}:${columnId}`;
   if (!figure?.text) return <span data-cell={cell}><Nothing says={figure ? "not known" : "not solved"} />{note ? <small>{note}</small> : null}</span>;
-  const { text, isMissed, place } = figure;
-  const content = <>{isMissed ? <X className="missed" size={13} aria-hidden="true" /> : null}{text}{isMissed ? <span className="visually-hidden">, misses the goal</span> : null}{note ? <small>{note}</small> : null}</>;
+  const { text, isMissed, position, place } = figure;
+  const content = <>{isMissed ? <X className="missed" size={13} aria-hidden="true" /> : null}{text}{isMissed ? <span className="visually-hidden">, misses the goal</span> : null}{note ? <small>{note}</small> : null}{position === undefined ? null : <GoalBar position={position} state={isMissed ? "missed" : undefined} />}</>;
   return place && row.quantity
     ? <button type="button" data-cell={cell} title="Show it on the part" onClick={() => void showPlace(workspace, { ...place, quantity: row.quantity })}>{content}</button>
     : <span data-cell={cell}>{content}</span>;

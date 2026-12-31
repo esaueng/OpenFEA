@@ -4,6 +4,7 @@ import { columnOfResult, loadColumns, solvedColumns } from "@openfea/study-core"
 import { AWAY_FROM_OPEN_PLACES, formatPlasticStrain, restBehindPeak, supportForcesCancel, yieldsAnywhere } from "../resultAssessment";
 import { headlineReaction, isMovementRelative, structuralHeadlineLabels } from "../resultHeadlineLabels";
 import { resultTierChip } from "../resultProvenance";
+import { gaugePosition } from "../gaugePosition";
 import { formatDisplayNumber, formatResultNumber, formatStress, forceForUnits, lengthForUnits, stressForUnits } from "../unitDisplay";
 import { answerFor, factorText, goalResult, judgedPlaceText, movementMm, type AnswerPlace, type GoalResult } from "./answer";
 import { isAnalysisAnswer, judgedByRule, staticAnswerOf, type StudyAnswer } from "./answerRule";
@@ -16,6 +17,8 @@ export interface CaseFigure {
   /** Absent where the run does not tell. */
   text?: string;
   isMissed: boolean;
+  /** Where it stands to what is asked, from 0 to 1 with the goal at one half. */
+  position?: number;
   /** Where the part shows it. A reaction is no place on the part. */
   place?: AnswerPlace;
 }
@@ -94,10 +97,17 @@ export function caseResultsFor({ project, study, displayModel, data, outdatedBy,
     const textOf = quantity === "safety_factor" ? factorText : lengthText;
     return limit === undefined ? textOf(value) : goalResult(quantity, value, limit as number, textOf, {}).found;
   };
-  const figures = (of: (item: (typeof solved)[number]) => { text: string | undefined; goal?: GoalResult["quantity"]; place?: AnswerPlace }) => new Map(solved.map((item): [string, CaseFigure] => {
-    const { text, goal, place } = of(item);
+  /** None that would speak against the sign of a miss, nor of an answer that no longer holds, nor of a part of the load. */
+  const positionOf = ({ summary }: (typeof solved)[number], quantity: GoalResult["quantity"], value: number | undefined, isMissed: boolean) => {
+    const limit = asked[GOAL_KEYS[quantity]];
+    if (outdatedBy || (summary.nonlinear?.loadFraction ?? 1) < 1 || value === undefined || !(value >= 0) || limit === undefined) return {};
+    const position = gaugePosition(value, limit as number, quantity === "safety_factor" ? "at_least" : "at_most");
+    return isMissed && position > 0.5 ? {} : { position };
+  };
+  const figures = (of: (item: (typeof solved)[number]) => { text: string | undefined; goal?: GoalResult["quantity"]; value?: number; place?: AnswerPlace }) => new Map(solved.map((item): [string, CaseFigure] => {
+    const { text, goal, value, place } = of(item);
     const isMissed = !outdatedBy && goal !== undefined && isMissedBy(item, goal);
-    return [item.columnId, { text, isMissed, ...(text !== undefined && place ? { place: { ...place, variantId: item.variantId } } : {}) }];
+    return [item.columnId, { text, isMissed, ...(goal ? positionOf(item, goal, value, isMissed) : {}), ...(text !== undefined && place ? { place: { ...place, variantId: item.variantId } } : {}) }];
   }));
 
   const { maxStressUnits, reactionForceUnits } = first.summary;
@@ -140,7 +150,7 @@ export function caseResultsFor({ project, study, displayModel, data, outdatedBy,
         const judged = judgedOf(item);
         const byRule = foundBy(item, "safetyFactor");
         const factor = judged ? judged.safetyFactor : yieldsAnywhere(item.summary) ? undefined : byRule?.value ?? factorOf(item.summary);
-        return { text: factor === undefined ? undefined : goalText("safety_factor", factor), goal: "safety_factor", place: (judged ?? byRule)?.place ?? {} };
+        return { text: factor === undefined ? undefined : goalText("safety_factor", factor), goal: "safety_factor", value: factor, place: (judged ?? byRule)?.place ?? {} };
       })
     },
     {
@@ -160,7 +170,7 @@ export function caseResultsFor({ project, study, displayModel, data, outdatedBy,
       label: labels.movement,
       note: note(lengthForUnits(0, "mm", unitSystem).units, solved.some(({ summary }) => isMovementRelative(summary)) && "relative only", maxDisplacementMm !== undefined && `goal ${lengthText(maxDisplacementMm)} or less`),
       quantity: { resultMode: "displacement" },
-      figures: figures(({ summary }) => ({ text: goalText("movement", movementMm(summary)), goal: "movement", place: {} }))
+      figures: figures(({ summary }) => ({ text: goalText("movement", movementMm(summary)), goal: "movement", value: movementMm(summary), place: {} }))
     },
     ...(solved.every(({ summary }) => supportForcesCancel(study, summary, outdatedBy !== null)) ? [] : [{
       id: "reaction" as const,

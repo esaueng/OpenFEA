@@ -17,7 +17,7 @@ export function RunPanel({ project, study, displayModel, runProgress, solveElaps
   // From the unknowns, the shape of the part and the threads; see lib/runTimeEstimate.ts.
   const estimate = solveTimeEstimateForStudy(study, displayModel);
   return (
-    <Panel title="Solver settings" helper={solverSettingsDefinition(study).purpose}>
+    <Panel step="run" title="Solver settings" helper={solverSettingsDefinition(study).purpose}>
       <SolverSettingsForm
         key={study.id}
         study={study}
