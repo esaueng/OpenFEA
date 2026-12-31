@@ -66,3 +66,12 @@ node libs/openfea-cad/scripts/build-wasm.mjs --mesher /tmp/cad-mesher.wasm
 
 `--mesher-works` builds it without optimisation and meshes one file with it, as
 CI does.
+
+`accuracy/` solves the validation cases of the app on meshes of the WebAssembly
+build and compares them with theory:
+
+```sh
+pnpm build:core
+pnpm --filter @openfea/mesher build:wasm
+pnpm --filter @openfea/mesher test:accuracy
+```

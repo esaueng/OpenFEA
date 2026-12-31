@@ -218,7 +218,26 @@ importers:
         specifier: ^0.0.23
         version: 0.0.23
 
-  libs/openfea-mesher: {}
+  libs/openfea-mesher:
+    devDependencies:
+      '@openfea/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@openfea/core-adapter':
+        specifier: workspace:*
+        version: link:../openfea-core-adapter
+      '@openfea/mesh-intake':
+        specifier: workspace:*
+        version: link:../openfea-mesh-intake
+      '@openfea/schema':
+        specifier: workspace:*
+        version: link:../openfea-schema
+      '@openfea/solve-pipeline':
+        specifier: workspace:*
+        version: link:../openfea-solve-pipeline
+      occt-import-js:
+        specifier: ^0.0.23
+        version: 0.0.23
 
   libs/openfea-samples:
     dependencies:
