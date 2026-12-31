@@ -1,7 +1,7 @@
 import type { NormalizedOpenFEAModel } from "@openfea/core";
+import { collectElementCoordinates } from "./element";
 import { computeTet10PhysicalGradients, TET10_GAUSS_POINTS, TET10_GAUSS_WEIGHT, TET10_NODE_COUNT } from "./element-tet10";
 import { computeTet4Geometry } from "./geometry";
-import { collectElementCoordinates } from "./solver";
 import type { CpuSolverError } from "./types";
 
 /** Edge node between two corners of a Tet10; a corner itself on the diagonal. */

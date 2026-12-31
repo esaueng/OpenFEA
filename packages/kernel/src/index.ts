@@ -4,13 +4,19 @@ import { kernelMemoryBudget } from "./memory";
 
 export type { KernelHelperStart } from "./helper";
 
-const ABI_VERSION = 2;
+const ABI_VERSION = 3;
 const STATUS_OUT_OF_MEMORY = 1;
 const STATUS_STOPPED = 2;
+const STATUS_NOT_FINITE = 3;
+const FAULT_MEMORY = 1;
 const PAGE_BYTES = 65_536;
 const HELPER_STACK_BYTES = 1 << 20;
 
-/** A symmetric matrix in compressed sparse row form with both triangles stored. */
+/**
+ * A symmetric matrix in compressed sparse row form with both triangles stored.
+ * Columns may come in any order. Two coupled nodes must name each other, but
+ * single entries of their block may be left out where they are zero.
+ */
 export type SymmetricCsr = {
   rowCount: number;
   rowPtr: Int32Array;
@@ -37,7 +43,7 @@ export type FactorInfo = {
   negativePivots: number;
   /** Pivots that vanished relative to the matrix diagonal. Nonzero means singular. */
   perturbedPivots: number;
-  /** Unknown of the first vanished pivot, or undefined. */
+  /** Lowest-numbered unknown with a vanished pivot, or undefined. */
   firstPerturbedUnknown?: number;
   /** Smallest |pivot| / |diagonal| met. */
   minPivotRatio: number;
@@ -45,7 +51,7 @@ export type FactorInfo = {
 
 export type RefinedSolution = {
   solution: Float64Array;
-  /** True ‖b − Ax‖₂ / ‖b‖₂. */
+  /** True ‖b − Ax‖₂ / ‖b‖₂. NaN, like the backward error, when the load or the solution is not finite. */
   relativeResidual: number;
   /** Normwise backward error ‖b − Ax‖∞ / (‖A‖∞‖x‖∞ + ‖b‖∞). */
   backwardError: number;
@@ -131,8 +137,8 @@ export class KernelStoppedError extends Error {
 }
 
 /**
- * The compiled code aborted, in practice because memory ran out where it cannot
- * report it. The kernel instance is unusable afterwards; create a new one.
+ * The compiled code aborted because memory ran out where it cannot report it.
+ * The kernel instance is unusable afterwards; create a new one.
  */
 export class KernelTrapError extends Error {
   constructor(cause: unknown) {
@@ -142,16 +148,57 @@ export class KernelTrapError extends Error {
 }
 
 /**
+ * The compiled code aborted for any other reason, which is a bug in it. The
+ * kernel instance is unusable afterwards; create a new one.
+ */
+export class KernelFaultError extends Error {
+  constructor(
+    /** What went wrong and where in the sources, for a bug report. */
+    readonly detail: string,
+    cause?: unknown
+  ) {
+    super(`The solver stopped because of a fault in OpenFEA, not in your setup. Please report it: ${detail}`, { cause });
+    this.name = "KernelFaultError";
+  }
+}
+
+/** The kernel refused what it was given, because it would have read other memory or answered another question. */
+export class KernelInputError extends Error {
+  constructor(
+    /** `not-finite` for a NaN or an infinite value, `malformed` for a wrong length or a broken matrix pattern. */
+    readonly problem: "not-finite" | "malformed",
+    message: string
+  ) {
+    super(message);
+    this.name = "KernelInputError";
+  }
+}
+
+/**
  * Receives the finished fraction of a factorization or eigensolution. Return
- * true to stop it. It runs inside a kernel call, so it must not call the kernel.
+ * true to stop it. An exception stops it too, and is thrown again once the
+ * kernel has returned. It runs inside a kernel call, so it must not call the
+ * kernel.
  */
 export type KernelProgress = (fraction: number) => boolean | void;
 
 /** Imports of the compiled module that outlive a single call. */
-type KernelHost = { onProgress?: KernelProgress };
+type KernelHost = { onProgress?: KernelProgress; thrown?: { error: unknown } };
 
 function hostImports(host: KernelHost): { host_progress(fraction: number): number } {
-  return { host_progress: (fraction) => (host.onProgress?.(fraction) ? 1 : 0) };
+  return {
+    // An exception must not leave through the compiled code: that would leave
+    // its stack where it is, and helper threads at work on it.
+    host_progress: (fraction) => {
+      if (host.thrown) return 1;
+      try {
+        return host.onProgress?.(fraction) ? 1 : 0;
+      } catch (error) {
+        host.thrown = { error };
+        return 1;
+      }
+    }
+  };
 }
 
 type KernelExports = {
@@ -159,12 +206,17 @@ type KernelExports = {
   kernel_abi_version(): number;
   kernel_alloc(bytes: number): number;
   kernel_free(pointer: number, bytes: number): void;
+  fault_watch(): void;
+  fault_kind(): number;
+  fault_text(): number;
+  fault_text_length(): number;
   pool_threads(): number;
   pool_stop(): void;
   matrix_new(rows: number, entries: number): number;
   matrix_row_offsets(matrix: number): number;
   matrix_columns(matrix: number): number;
   matrix_values(matrix: number): number;
+  matrix_check(matrix: number, out: number): number;
   matrix_apply(matrix: number, x: number, out: number): void;
   matrix_free(matrix: number): void;
   matrix_entries(matrix: number): number;
@@ -182,7 +234,7 @@ type KernelExports = {
   solid_plastic_state(solid: number, out: number): void;
   solid_invalid_element(solid: number): number;
   solid_free(solid: number): void;
-  ldlt_new(matrix: number, blockOf: number, blockCount: number): number;
+  ldlt_new(matrix: number, blockOf: number, blockCount: number, oneSided: number): number;
   ldlt_stats(ldlt: number, out: number): void;
   ldlt_factorize(ldlt: number, matrix: number): number;
   ldlt_info(ldlt: number, out: number): void;
@@ -197,8 +249,8 @@ type KernelExports = {
   __tls_align?: WebAssembly.Global;
 };
 
-/** The exports with every trap reported to `onTrap` and thrown as a `KernelTrapError`. */
-function guardExports(exports: WebAssembly.Exports, onTrap: () => void): KernelExports {
+/** The exports with every trap passed to `onTrap`, which returns the error to throw. */
+function guardExports(exports: WebAssembly.Exports, onTrap: (cause: unknown) => Error): KernelExports {
   const guarded = Object.entries(exports).map(([name, value]) => {
     if (typeof value !== "function") return [name, value];
     const call = value as (...values: number[]) => number;
@@ -206,13 +258,26 @@ function guardExports(exports: WebAssembly.Exports, onTrap: () => void): KernelE
       try {
         return call(...values);
       } catch (error) {
-        if (!(error instanceof WebAssembly.RuntimeError)) throw error;
-        onTrap();
-        throw new KernelTrapError(error);
+        // Not only a `RuntimeError`: browsers report an exhausted stack as other types.
+        throw onTrap(error);
       }
     }];
   });
   return Object.fromEntries(guarded) as KernelExports;
+}
+
+/** Tells a lack of memory from a bug, by what the module recorded before it aborted. */
+function trapError(exports: KernelExports, memory: WebAssembly.Memory, cause: unknown): Error {
+  let detail = cause instanceof Error ? cause.message : String(cause);
+  try {
+    if (exports.fault_kind() === FAULT_MEMORY) return new KernelTrapError(cause);
+    // Copied because a decoder refuses shared memory.
+    const text = new Uint8Array(memory.buffer, exports.fault_text() >>> 0, exports.fault_text_length()).slice();
+    if (text.length) detail = new TextDecoder().decode(text);
+  } catch {
+    // What the engine says has to do.
+  }
+  return new KernelFaultError(detail, cause);
 }
 
 /**
@@ -234,16 +299,19 @@ export class Kernel {
     shared?: SharedKernelMemory,
     helpers: KernelHelper[] = []
   ) {
+    const exports = instance.exports as unknown as KernelExports;
+    this.memory = shared?.memory ?? exports.memory!;
     // Helpers may be parked inside the abandoned job; only termination frees them.
-    this.exports = guardExports(instance.exports, () => {
+    this.exports = guardExports(instance.exports, (cause) => {
       this.disposed = true;
       for (const helper of this.helpers) helper.terminate();
+      return trapError(exports, this.memory, cause);
     });
-    this.memory = shared?.memory ?? this.exports.memory!;
     this.maxMemoryBytes = shared?.maximumBytes ?? kernelMemoryBudget();
     this.helpers = helpers;
     const abi = this.exports.kernel_abi_version();
     if (abi !== ABI_VERSION) throw new Error(`OpenFEA kernel ABI ${abi} does not match its bindings (${ABI_VERSION}).`);
+    this.exports.fault_watch();
   }
 
   /** Threads used by a factorization, this one included. */
@@ -285,9 +353,12 @@ export class Kernel {
   run<T>(call: () => T, onProgress: KernelProgress | undefined): T {
     this.host.onProgress = onProgress;
     try {
-      return call();
+      const result = call();
+      if (this.host.thrown) throw this.host.thrown.error;
+      return result;
     } finally {
       this.host.onProgress = undefined;
+      this.host.thrown = undefined;
     }
   }
 
@@ -321,14 +392,28 @@ export class Kernel {
   }
 
   /** @internal */
-  uploadMatrix(matrix: SymmetricCsr): number {
-    const entries = matrix.rowPtr[matrix.rowCount];
-    const handle = this.raw.matrix_new(matrix.rowCount, entries);
+  uploadMatrix({ rowCount, rowPtr, colInd, values }: SymmetricCsr): number {
+    const entries = rowPtr[rowCount];
+    if (!(rowCount >= 0 && entries >= 0 && entries <= colInd.length && entries <= values.length)) {
+      throw new KernelInputError("malformed", `A matrix of ${rowCount} rows has ${rowPtr.length} row pointers, ${colInd.length} columns and ${values.length} values.`);
+    }
+    const handle = this.raw.matrix_new(rowCount, entries);
     if (handle === 0) throw new KernelMemoryError(entries * 12);
-    this.u32(this.exports.matrix_row_offsets(handle), matrix.rowCount + 1).set(matrix.rowPtr.subarray(0, matrix.rowCount + 1));
-    this.u32(this.exports.matrix_columns(handle), entries).set(matrix.colInd.subarray(0, entries));
-    this.f64(this.exports.matrix_values(handle), entries).set(matrix.values.subarray(0, entries));
-    return handle;
+    try {
+      this.u32(this.exports.matrix_row_offsets(handle), rowCount + 1).set(rowPtr.subarray(0, rowCount + 1));
+      this.u32(this.exports.matrix_columns(handle), entries).set(colInd.subarray(0, entries));
+      this.f64(this.exports.matrix_values(handle), entries).set(values.subarray(0, entries));
+      this.withScratch(8, (pointer) => {
+        const problem = this.exports.matrix_check(handle, pointer);
+        const [row, column] = this.u32(pointer, 2);
+        if (problem === 1) throw new KernelInputError("malformed", `The entries of matrix row ${row} are out of order.`);
+        if (problem === 2) throw new KernelInputError("malformed", `Matrix row ${row} has an entry in column ${column | 0}, outside the ${rowCount} columns.`);
+      });
+      return handle;
+    } catch (error) {
+      if (this.usable) this.exports.matrix_free(handle);
+      throw error;
+    }
   }
 
   /** @internal Copies a kernel matrix out and frees it. */
@@ -350,7 +435,7 @@ export class Kernel {
 /** Global operators of a tetrahedral solid, three unknowns per node. */
 export class SolidOperators {
   private readonly unknowns: number;
-  private solid: number;
+  private solid = 0;
   private yields = false;
 
   /** @internal Use `Kernel.createSolid`. */
@@ -364,6 +449,16 @@ export class SolidOperators {
       if (block.connectivity.length % block.nodesPerElement !== 0) throw new Error("Connectivity ends inside an element.");
       if (block.connectivity.some((node) => node >= nodeCount)) throw new Error("Connectivity refers to a missing node.");
     }
+    try {
+      this.upload(mesh, nodeCount);
+    } catch (error) {
+      this.dispose();
+      throw error;
+    }
+  }
+
+  private upload(mesh: SolidMesh, nodeCount: number): void {
+    const { kernel } = this;
     const { raw } = kernel;
     this.solid = raw.solid_new(nodeCount);
     kernel.f64(raw.solid_coordinates(this.solid), this.unknowns).set(mesh.coordinates);
@@ -514,21 +609,38 @@ export class SparseFactor {
   readonly plan: FactorPlan;
   readonly unknowns: number;
   private readonly entries: number;
-  private matrix: number;
-  private ldlt: number;
+  private matrix = 0;
+  private ldlt = 0;
   private factorInfo?: FactorInfo;
 
   /** @internal Use `Kernel.analyze`. */
   constructor(private readonly kernel: Kernel, matrix: SymmetricCsr, blockOf?: Int32Array | Uint32Array) {
     this.unknowns = matrix.rowCount;
     this.entries = matrix.rowPtr[matrix.rowCount];
+    if (blockOf) requireLength(blockOf, this.unknowns, "node numbers");
     this.matrix = kernel.uploadMatrix(matrix);
-    const { blocks, count } = denseBlocks(blockOf, matrix.rowCount);
-    this.ldlt = kernel.withScratch(Math.max(blocks.length, 1) * 4, (pointer) => {
-      kernel.u32(pointer, blocks.length).set(blocks);
-      return kernel.raw.ldlt_new(this.matrix, pointer, count);
+    try {
+      this.plan = this.analyze(blockOf);
+    } catch (error) {
+      this.dispose();
+      throw error;
+    }
+  }
+
+  private analyze(blockOf: Int32Array | Uint32Array | undefined): FactorPlan {
+    const { kernel, unknowns } = this;
+    const { blocks, count } = denseBlocks(blockOf, unknowns);
+    this.ldlt = kernel.withScratch(unknowns * 4 + 8, (pointer) => {
+      kernel.u32(pointer, unknowns).set(blocks);
+      const oneSidedAt = pointer + unknowns * 4;
+      const ldlt = kernel.raw.ldlt_new(this.matrix, pointer, count, oneSidedAt);
+      if (ldlt === 0) {
+        const [row, column] = Array.from(kernel.u32(oneSidedAt, 2), (block) => blocks.indexOf(block));
+        throw new KernelInputError("malformed", `The matrix is not symmetric: the node of unknown ${row} is coupled to that of unknown ${column}, but not the other way round.`);
+      }
+      return ldlt;
     });
-    this.plan = kernel.withScratch(32, (pointer) => {
+    return kernel.withScratch(32, (pointer) => {
       kernel.raw.ldlt_stats(this.ldlt, pointer);
       const [factorBytes, factorEntries, factorFlops, supernodes] = kernel.f64(pointer, 4);
       return { factorBytes, factorEntries, factorFlops, supernodes };
@@ -539,13 +651,14 @@ export class SparseFactor {
   factorize(values?: Float64Array, onProgress?: KernelProgress): FactorInfo {
     const kernel = this.kernel;
     if (values) {
-      if (values.length < this.entries) throw new Error("Factor values do not match the analysed pattern.");
+      if (values.length < this.entries) throw new KernelInputError("malformed", "Factor values do not match the analysed pattern.");
       kernel.f64(kernel.raw.matrix_values(this.matrix), this.entries).set(values.subarray(0, this.entries));
     }
     this.factorInfo = undefined;
     const status = kernel.run(() => kernel.raw.ldlt_factorize(this.ldlt, this.matrix), onProgress);
     if (status === STATUS_OUT_OF_MEMORY) throw new KernelMemoryError(this.plan.factorBytes);
     if (status === STATUS_STOPPED) throw new KernelStoppedError();
+    if (status === STATUS_NOT_FINITE) throw new KernelInputError("not-finite", "The matrix holds a value that is not a finite number.");
     this.factorInfo = kernel.withScratch(32, (pointer) => {
       kernel.raw.ldlt_info(this.ldlt, pointer);
       const [negativePivots, perturbedPivots, first, minPivotRatio] = kernel.f64(pointer, 4);
@@ -563,12 +676,13 @@ export class SparseFactor {
     return this.factorInfo;
   }
 
-  /** Solves with iterative refinement and reports the true residual. */
+  /** Solves with iterative refinement and reports the true residual, NaN when `rhs` is not finite. */
   solveRefined(rhs: Float64Array, maxSteps = 3): RefinedSolution {
     this.requireFactor();
+    requireLength(rhs, this.unknowns, "loads");
     const { kernel, unknowns } = this;
     return kernel.withScratch(unknowns * 16 + 32, (pointer) => {
-      kernel.f64(pointer, unknowns).set(rhs.subarray(0, unknowns));
+      kernel.f64(pointer, unknowns).set(rhs);
       const x = pointer + unknowns * 8;
       const out = x + unknowns * 8;
       kernel.raw.ldlt_solve_refined(this.ldlt, this.matrix, pointer, x, maxSteps, out);
@@ -583,9 +697,10 @@ export class SparseFactor {
     const { kernel, unknowns } = this;
     const count = rightHandSides.length;
     if (count === 0) return [];
+    for (const rhs of rightHandSides) requireLength(rhs, unknowns, "loads");
     return kernel.withScratch(unknowns * count * 8, (pointer) => {
       const view = kernel.f64(pointer, unknowns * count);
-      rightHandSides.forEach((rhs, index) => view.set(rhs.subarray(0, unknowns), index * unknowns));
+      rightHandSides.forEach((rhs, index) => view.set(rhs, index * unknowns));
       kernel.raw.ldlt_solve(this.ldlt, pointer, count);
       const solved = kernel.f64(pointer, unknowns * count);
       return rightHandSides.map((_, index) => solved.slice(index * unknowns, (index + 1) * unknowns));
@@ -596,6 +711,11 @@ export class SparseFactor {
   eigen(request: EigenRequest): EigenSolution {
     this.requireFactor();
     const { kernel, unknowns } = this;
+    for (const matrix of [request.operator, request.innerProduct]) {
+      if (matrix instanceof Float64Array) requireLength(matrix, unknowns, "diagonal entries");
+      else if (matrix && matrix.rowCount !== unknowns) throw new KernelInputError("malformed", `A matrix of ${matrix.rowCount} rows does not fit the ${unknowns} unknowns.`);
+    }
+    if (!(Number.isInteger(request.count) && request.count >= 0)) throw new KernelInputError("malformed", `${request.count} is not a number of eigenvectors.`);
     const count = Math.min(request.count, unknowns);
     const maxBasis = Math.min(request.maxBasis ?? Math.max(10 * count, 240), unknowns);
     const operatorMatrix = request.operator instanceof Float64Array ? 0 : kernel.uploadMatrix(request.operator);
@@ -610,12 +730,14 @@ export class SparseFactor {
         const diagonalAt = pointer + header * 8;
         const vectorsAt = diagonalAt + diagonalLength * 8;
         kernel.f64(pointer, header).fill(0);
-        if (request.operator instanceof Float64Array) kernel.f64(diagonalAt, unknowns).set(request.operator.subarray(0, unknowns));
+        if (request.operator instanceof Float64Array) kernel.f64(diagonalAt, unknowns).set(request.operator);
         const convergedCount = kernel.run(() => kernel.raw.eigen_solve(
           this.ldlt, operatorMatrix, diagonalLength ? diagonalAt : 0, innerMatrix, count,
           request.tolerance ?? 1e-8, maxBasis, pointer, residualsAt, vectorsAt, basisAt
         ), request.onProgress);
-        if (convergedCount < 0) throw new KernelStoppedError();
+        if (convergedCount === -1) throw new KernelStoppedError();
+        if (convergedCount === -2) throw new KernelMemoryError(2 * maxBasis * unknowns * 8);
+        if (convergedCount < 0) throw new KernelInputError("not-finite", "A matrix of the eigenvalue problem holds a value that is not a finite number.");
         const [basisSize, returned] = kernel.f64(basisAt, 2);
         const vectors = kernel.f64(vectorsAt, returned * unknowns);
         return {
@@ -643,6 +765,10 @@ export class SparseFactor {
   private requireFactor(): void {
     if (!this.factorInfo) throw new Error("Call factorize() before solving.");
   }
+}
+
+function requireLength(values: ArrayLike<number>, length: number, what: string): void {
+  if (values.length !== length) throw new KernelInputError("malformed", `Expected ${length} ${what}, received ${values.length}.`);
 }
 
 /** Renumbers arbitrary block ids to 0..count-1 in order of first appearance. */

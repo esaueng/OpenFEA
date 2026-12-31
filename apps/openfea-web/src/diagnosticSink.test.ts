@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { WEBGPU_DEVICE_LOST_CODE, WEBGPU_OUT_OF_MEMORY_CODE } from "@openfea/core-adapter";
 import { isAllocationFailure, reportFailureDiagnostic, setFailureDiagnosticSink } from "./diagnosticSink";
 
 class InternalError extends Error { override name = "InternalError"; }
@@ -14,10 +13,6 @@ describe("failure diagnostic sink", () => {
     setFailureDiagnosticSink(sink);
     reportFailureDiagnostic("error_worker");
     expect(sink).toHaveBeenCalledExactlyOnceWith("error_worker");
-  });
-
-  it("uses the WebGPU solver's fixed failure codes", () => {
-    expect([WEBGPU_DEVICE_LOST_CODE, WEBGPU_OUT_OF_MEMORY_CODE]).toEqual(["webgpu-device-lost", "webgpu-out-of-memory"]);
   });
 });
 

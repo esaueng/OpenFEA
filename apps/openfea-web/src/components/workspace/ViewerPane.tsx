@@ -7,9 +7,8 @@ import { isStructuralStudy } from "../../safetyFactorBasis";
 import { meshArtifacts } from "../../state/derived";
 import { compareParts } from "../../state/comparison";
 import { shallowEqual } from "../../state/store";
-import type { StepId } from "../../state/steps";
 import { useWorkspace, useWorkspaceState, type Workspace } from "../../state/workspace";
-import { dimensionsShown, studyOf, type WorkspaceState } from "../../state/workspaceState";
+import { dimensionsShown, settingsView, studyOf, type WorkspaceState } from "../../state/workspaceState";
 import { WorkspaceNoticeBanner } from "../panels/PanelChrome";
 import { PlayRow } from "./PlayRow";
 import { ResultBar } from "./ResultBar";
@@ -59,9 +58,6 @@ export function ViewerPane({ displayModel, study }: { displayModel: DisplayModel
   );
 }
 
-/** The sections whose forms speak of X, Y and Z. */
-const NAMES_AXES: ReadonlySet<StepId> = new Set(["model", "material", "supports", "loads", "connections"]);
-
 function viewerData({ select, playback: player, liveFrames }: Workspace) {
   return (state: WorkspaceState) => {
     const { viewer, navigation, drafts, selection, playback, exports } = state;
@@ -96,7 +92,8 @@ function viewerData({ select, playback: player, liveFrames }: Workspace) {
       showElementEdges: viewer.showElementEdges,
       showLabels: viewer.showLabels,
       showHiddenFaces: viewer.showHiddenFaces,
-      showAxes: state.settings.showsForm && NAMES_AXES.has(navigation.activeStep),
+      isLeftCovered: settingsView(state) !== null,
+      pointedStep: viewer.pointedStep,
       resultVolumeField: select.sectionContours(state)?.field,
       resultFields: select.visibleFields(state),
       resultColorScale: select.colorScale(state).scale,

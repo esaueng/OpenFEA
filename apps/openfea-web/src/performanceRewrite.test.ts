@@ -23,7 +23,7 @@ describe("Worker UI performance rewrite boundaries", () => {
     expect(firstLoad).not.toContain("lib/api.ts");
     expect(firstLoad.filter((name) => name.startsWith("state/") || name.startsWith("workers/"))).toEqual([]);
     // Only React, the icons, the names of the analysis types and the page's styles: no three.js, no STEP writer, no schema, no registry, no solver.
-    expect(firstLoad.filter((name) => !/\.tsx?$/u.test(name)).sort()).toEqual(["@openfea/schema/analysisTypes", "@openfea/study-core/studyTypeLabels", "lucide-react", "react", "react-dom", "styles/start.css"]);
+    expect(firstLoad.filter((name) => !/\.tsx?$/u.test(name)).sort()).toEqual(["@openfea/schema/analysisTypes", "@openfea/study-core/studyTypeLabels", "lucide-react", "react", "react-dom", "styles/demo.css", "styles/gauge.css", "styles/slider.css", "styles/start.css"]);
   });
 
   test("loads the viewer through a lazy boundary inside the workspace", () => {
@@ -38,14 +38,14 @@ describe("Worker UI performance rewrite boundaries", () => {
   });
 
   test("keeps the solvers out of the page: studies are described there and solved in the worker", () => {
-    const solvers = /^@openfea\/(kernel|solver-cpu|solver-webgpu|solve-pipeline|core-adapter\/solve)$/u;
+    const solvers = /^@openfea\/(kernel|solver-cpu|solve-pipeline|core-adapter\/solve)$/u;
 
     expect([...staticImportsOf("WorkspaceApp.tsx")].filter((name) => solvers.test(name))).toEqual([]);
     expect([...staticImportsOf("workers/solveWorker.ts")].filter((name) => solvers.test(name)).sort()).toEqual(["@openfea/core-adapter/solve", "@openfea/kernel"]);
     // The study description itself must not reach them either.
     const description = ["index", "backend", "entryLabels", "faceMapping", "frames", "pressureAction", "studyConditions", "studyModel", "topology-policy", "unitLoads"]
       .map((name) => readFileSync(resolve(__dirname, `../../../libs/openfea-core-adapter/src/${name}.ts`), "utf8")).join("\n");
-    expect(description).not.toMatch(/from "@openfea\/(kernel|solver-cpu|solver-webgpu|solve-pipeline)"/u);
+    expect(description).not.toMatch(/from "@openfea\/(kernel|solver-cpu|solve-pipeline)"/u);
     expect(description).not.toContain('from "./solve"');
   });
 
@@ -76,7 +76,7 @@ describe("Worker UI performance rewrite boundaries", () => {
     for (const entry of ["workers/performanceWorker.ts", "workers/performanceClient.ts"]) {
       const imports = [...staticImportsOf(entry)];
       expect(imports).toContain("workers/performanceProtocol.ts");
-      expect(imports.filter((name) => /^@openfea\/(core-adapter|solve-pipeline|solver-cpu|solver-webgpu|study-core)\b|^@openfea\/schema$|^three\b/u.test(name))).toEqual([]);
+      expect(imports.filter((name) => /^@openfea\/(core-adapter|solve-pipeline|solver-cpu|study-core)\b|^@openfea\/schema$|^three\b/u.test(name))).toEqual([]);
     }
     expect(performanceProtocolSource).not.toContain("solveLocalStudy");
   });

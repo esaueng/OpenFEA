@@ -4,27 +4,39 @@ OpenFEA Core meshes and solves entirely in the browser. The application has no
 network solve path and does not fall back to a remote service when local
 meshing or solving fails.
 
-```text
-geometry / saved project
-  |
-  +-- WebAssembly Gmsh worker --> Tet4/Tet10 Core volume model
-  |                                  |
-  +-- existing Core mesh ------------+
-                                     v
-                              validation + preflight
-                                     |
-                                     v
-                           dedicated browser solve worker
-                              |                  |
-                              |                  +-- WebGPU matrix-free Tet4 CG (experiments only)
-                              +-- CPU Core solvers --> Rust kernel (WebAssembly, threads)
-                                     |
-                                     v
-                      local result fields + solver provenance
-                                     |
-                                     v
-               web app solver-surface renderer (CadViewer)
+```mermaid
+flowchart TB
+  page["Page<br/>study setup, CadViewer, reports"]
+  subgraph solving["Solve worker"]
+    adapter["core-adapter<br/>study to Core model"]
+    pipeline["solve-pipeline<br/>limits, version stamps, validation"]
+    solver["solver-cpu<br/>assembly and analyses"]
+    kernel["kernel in WebAssembly<br/>factorization, eigenvalues, elements"]
+  end
+  subgraph meshing["Mesh worker"]
+    intake["mesh-intake<br/>Gmsh in WebAssembly"]
+  end
+  helpers["Kernel helper workers"]
+
+  page -->|"study with its stored mesh"| adapter
+  adapter -->|"Core model"| pipeline
+  pipeline --> solver
+  solver --> kernel
+  kernel <-->|"shared memory"| helpers
+  pipeline -.->|"checked result"| adapter
+  adapter -.->|"fields with provenance"| page
+  page -->|"geometry and mesh settings"| intake
+  intake -.->|"volume mesh with CAD face ids"| page
 ```
+
+Solid arrows carry work out, dotted ones carry the answer back. The page does
+not import the solvers, which `performanceRewrite.test.ts` checks; it loads them
+on demand only where workers do not exist.
+
+The preview shown while a load changes is not on this path. It has a worker of
+its own (`apps/openfea-web/src/workers/liveSolve.ts`), which goes from
+`core-adapter` straight to `solver-cpu`, without the checks of
+`solve-pipeline`.
 
 The Cloudflare Worker hosts the static application and may support unrelated
 product storage features, but its retired solve routes return HTTP 410. No
@@ -44,11 +56,12 @@ geometry, mesh, load, or result is sent to a server for computation.
   single-threaded and a multithreaded build. It holds the sparse factorization,
   the eigenvalue solver and the element matrices. See
   [numerical-kernel.md](../architecture/numerical-kernel.md).
-- `@openfea/solver-webgpu` provides the matrix-free WebGPU Tet4 static route for
-  eligible large models.
 - `@openfea/mesh-intake` provides WebAssembly Gmsh geometry-to-volume-mesh
   execution. It returns the mesh with the CAD face id of every boundary facet
   and knows nothing about materials, supports or loads.
+- `@openfea/solve-pipeline` is the way from a Core model to a result that may be
+  shown. It applies the browser limits, runs the solver, stamps the versions
+  and refuses a result that `validateCoreResult` finds incomplete.
 - `@openfea/core-adapter` is the only place a study becomes a Core model. It
   applies materials, supports, loads and connections to the stored mesh on
   every run, so changes made after meshing count. Faces are found by their id
@@ -66,8 +79,14 @@ geometry, mesh, load, or result is sent to a server for computation.
 The solve worker accepts only the normalized `opencae_core_local` backend.
 Static CPU results identify `opencae-core-sparse-tet`, dynamic results identify
 `opencae-core-mdof-tet`, modal results identify `opencae-core-modal-tet`, and
-thermal results identify `opencae-core-steady-thermal`. Eligible large static
-Tet4 models may identify `opencae-core-webgpu-matrix-free-tet4`.
+thermal results identify `opencae-core-steady-thermal`. Saved results may name
+`opencae-core-webgpu-matrix-free-tet4`, a solver that was removed; they still
+open.
+
+Thermal studies take the same way through `@openfea/solve-pipeline` as the
+others: browser limits, solve, version stamps, then `validateCoreResult`, which
+refuses a result with a missing or non-finite value at any node. A temperature
+load that reads another study solves it on the same route.
 
 Old project files containing `opencae_core_cloud` are accepted only as a
 migration alias and are routed locally. Historical cloud results remain
@@ -119,19 +138,16 @@ DOF at the least; Firefox and Safari do not report it. A larger model is
 refused with `max-dofs-exceeded`.
 
 An allocation the browser refuses at any other point ends the solve with
-`out-of-memory` and a message in words. Only a tab that the operating system
-closes cannot report anything. Measurements:
+`out-of-memory` and a message in words. A fault of the kernel itself is reported
+as `kernel-fault` and never as a lack of memory
+([numerical-kernel.md](../architecture/numerical-kernel.md#when-the-kernel-cannot-answer)).
+Only a tab that the operating system closes cannot report anything. Measurements:
 [solve-ladder.md](../validation/solve-ladder.md).
 
 The mesher plans with the same limits. `structuralDofBudget` estimates from the
 volume, surface and length of the part how many unknowns the direct solver has
 room for, less a fifth for the error of the estimate. `fine` and `ultra` meshes
 use a share of that; `coarse` and `medium` do not grow with it and stay quick.
-
-The experimental WebGPU operator supports connection-free static Tet4 models
-with zero prescribed displacement, but automatic routing is disabled until CG
-vectors/reductions stay GPU-resident and benchmark-derived browser limits
-replace the provisional cap.
 
 Strains, rotations and sliding are taken as small, so contact normals never
 change. Radiation, transient thermal response, large deformation, kinematic

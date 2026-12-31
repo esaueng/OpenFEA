@@ -1,0 +1,107 @@
+/* A figure beside what is asked of it. */
+
+.answer-gauge {
+  position: relative;
+  width: 124px;
+  display: grid;
+  justify-items: center;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+.answer-gauge svg {
+  width: 112px;
+  height: 62px;
+  overflow: visible;
+}
+
+.answer-gauge path {
+  fill: none;
+  stroke: var(--color-surface-2);
+  stroke-width: 7;
+  stroke-linecap: round;
+}
+
+.answer-gauge .gauge-miss {
+  stroke: color-mix(in srgb, var(--color-past) 38%, var(--color-surface));
+}
+
+.answer-gauge .gauge-meet {
+  stroke: color-mix(in srgb, var(--color-success) 38%, var(--color-surface));
+}
+
+.answer-gauge .gauge-fill {
+  stroke: var(--color-chosen);
+  transition: stroke-dasharray 200ms linear;
+}
+
+.gauge-goal {
+  stroke: var(--color-text-muted);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.gauge-needle {
+  transition: transform 520ms var(--ease-out);
+}
+
+.answer-gauge:is([data-tone="live"], [data-tone="past"]) .gauge-needle {
+  transition-duration: 120ms;
+}
+
+.gauge-needle circle {
+  fill: var(--color-surface);
+  stroke: var(--color-text);
+  stroke-width: 3;
+}
+
+.gauge-needle circle.settled {
+  fill: var(--color-text);
+}
+
+.answer-gauge[data-tone="live"] .gauge-needle circle {
+  stroke: var(--color-chosen);
+}
+
+.answer-gauge[data-tone="past"] .gauge-needle circle {
+  stroke: var(--color-past);
+}
+
+.answer-gauge > strong {
+  margin-top: -30px;
+  color: var(--color-text);
+  font-size: var(--fs-xl);
+  font-weight: var(--fw-semibold);
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.answer-gauge:is([data-tone="met"], [data-tone="probable"]) > strong {
+  color: var(--color-success);
+}
+
+.answer-gauge:is([data-tone="missed"], [data-tone="past"]) > strong {
+  color: var(--color-past);
+}
+
+.answer-gauge:is([data-tone="before"], [data-tone="waiting"]) > strong {
+  color: var(--color-text-muted);
+}
+
+.answer-gauge[data-tone="before"] svg {
+  opacity: 0.5;
+}
+
+.answer-gauge > small {
+  margin-top: 2px;
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+  text-align: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gauge-needle,
+  .answer-gauge .gauge-fill {
+    transition: none;
+  }
+}

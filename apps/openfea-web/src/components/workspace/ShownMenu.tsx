@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
-import { ChevronDown, X } from "lucide-react";
+import { Activity, Box, ChevronDown, Grid3x3, MoveDiagonal, Palette, ShieldCheck, Thermometer, X, type LucideIcon } from "lucide-react";
 import { PREVIEW_GEOMETRY_WARNING } from "../../resultProvenance";
 import { REPORT_CAPTURE_BUSY_TITLE } from "../../state/resultView";
+import type { ResultQuantity } from "../../state/resultView";
 import { shallowEqual } from "../../state/store";
 import { useWorkspace, useWorkspaceState } from "../../state/workspace";
 import { MenuButton, type PopupMenuItem } from "../ui/PopupMenu";
@@ -27,7 +28,33 @@ function PartMenu() {
     ...viewItems(workspace),
     ...helpItems(workspace)
   ];
-  return <ShownButton shown={shown} items={items} />;
+  const noMesh = useWorkspaceState((state) => whyNoMesh(state, select));
+  return (
+    <>
+      <div className="shown-switch" role="group" aria-label="What the part shows">
+        <SwitchButton icon={Box} name="Part" isOn={!showsMesh} onPress={() => viewer.setPlainView(null)} />
+        <SwitchButton icon={Grid3x3} name="Mesh" isOn={showsMesh} unavailable={noMesh} onPress={() => viewer.setPlainView("mesh")} />
+      </div>
+      <ShownButton shown={shown} isInSwitch items={items} />
+    </>
+  );
+}
+
+/** What most results are looked at for. The others are in the menu. */
+const MOST_IN_SWITCH = 3;
+const ICONS: Partial<Record<ResultQuantity["resultMode"], LucideIcon>> = { stress: Activity, displacement: MoveDiagonal, safety_factor: ShieldCheck, temperature: Thermometer };
+
+/** The first of each kind: of the measures of stress only the usual one. */
+function inSwitch(quantities: readonly ResultQuantity[]): readonly ResultQuantity[] {
+  return quantities.filter((item, index) => quantities.findIndex(({ resultMode }) => resultMode === item.resultMode) === index).slice(0, MOST_IN_SWITCH);
+}
+
+function SwitchButton({ icon: Icon, name, isOn, disabled, unavailable, onPress }: { icon: LucideIcon; name: string; isOn: boolean; disabled?: boolean; /** Why it cannot be shown now. */ unavailable?: string; onPress: () => void }) {
+  return (
+    <button type="button" aria-pressed={isOn} aria-disabled={unavailable ? true : undefined} title={unavailable} disabled={disabled} onClick={() => { if (!unavailable) onPress(); }}>
+      <Icon size={15} aria-hidden="true" /><span>{name}</span>
+    </button>
+  );
 }
 
 function ResultMenus() {
@@ -86,9 +113,15 @@ function ResultMenus() {
   const caseNote = activeCase ? worstNote(cases, activeCase) : "not solved";
   const caseName = activeCase?.name ?? unsolvedCase ?? "";
 
+  const quick = inSwitch(quantities);
+  const isInSwitch = viewMode === "model" || (colored && quick.includes(quantity!));
   return (
     <>
-      <ShownButton shown={shown} items={items} busy={busy} />
+      <div className="shown-switch" role="group" aria-label="What the part shows">
+        <SwitchButton icon={Box} name="Part" isOn={viewMode === "model"} disabled={busy} onPress={() => viewer.setPlainView("model")} />
+        {quick.map((item) => <SwitchButton key={item.id} icon={ICONS[item.resultMode] ?? Palette} name={shortName(item.label)} isOn={colored && item === quantity} disabled={busy} onPress={() => viewer.showQuantity(item)} />)}
+      </div>
+      <ShownButton shown={shown} isInSwitch={isInSwitch} items={items} busy={busy} />
       {cases.length ? (
         <MenuButton className="shown-button" label={[`Load case: ${caseName}`, caseNote, activeCase?.missed && "misses the goal"].filter(Boolean).join(", ")} menuLabel="Load case" items={caseItems} disabled={busy}>
           {activeCase?.missed ? <X className="missed" size={13} aria-hidden="true" /> : null}
@@ -122,10 +155,13 @@ function ResultMenus() {
   );
 }
 
-function ShownButton({ shown, items, busy = false }: { shown: string; items: () => readonly PopupMenuItem[]; busy?: boolean }) {
+const shortName = (name: string) => name.replace(", von Mises", "");
+
+/** The menu with all there is to show. It names what is shown where the switch does not have it. */
+function ShownButton({ shown, isInSwitch, items, busy = false }: { shown: string; isInSwitch: boolean; items: () => readonly PopupMenuItem[]; busy?: boolean }) {
   return (
     <MenuButton className="shown-button" label={`The part shows: ${shown}`} title={busy ? REPORT_CAPTURE_BUSY_TITLE : "What the part shows, and how it is drawn"} menuLabel="The part shows" items={items} disabled={busy}>
-      <span className={nameSize(shown)}>{shown.replace(", von Mises", "")}</span>
+      <span className={isInSwitch ? "whole" : nameSize(shown)}>{isInSwitch ? "More" : shortName(shown)}</span>
       <ChevronDown size={14} aria-hidden="true" />
     </MenuButton>
   );

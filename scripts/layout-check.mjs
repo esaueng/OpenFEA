@@ -59,8 +59,8 @@ function measure({ layer, minTarget, known }) {
   }
 
   const controls = [...root.querySelectorAll("button, a[href], input, select, textarea, summary, [role=button], [role=treeitem], [role=slider], [role=separator][tabindex]")]
-    // The skip link is above the window until it has the focus.
-    .filter((control) => isShown(control) && !control.matches(".skip-link"));
+    // The skip link is above the window until it has the focus. The view cube is no row of boxes: cubeGeometry.test.ts measures its targets.
+    .filter((control) => isShown(control) && !control.closest(".skip-link, .view-cube"));
 
   for (const control of controls) {
     // The label of a tick belongs to its target.
@@ -138,7 +138,8 @@ function measure({ layer, minTarget, known }) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   while (walker.nextNode()) {
     const element = walker.currentNode.parentElement;
-    if (!walker.currentNode.data.trim() || !isShown(element) || element.closest("option, script, style")) continue;
+    // The names on the cube lie on its sides, and are measured there too.
+    if (!walker.currentNode.data.trim() || !isShown(element) || element.closest("option, script, style, .view-cube")) continue;
     const range = document.createRange();
     range.selectNodeContents(walker.currentNode);
     const rects = [...range.getClientRects()].filter(({ width }) => width > 1);
@@ -282,7 +283,12 @@ export async function checkLayout({ cdp, callInPage, waitFor, restore }) {
     const { width, height, touch } = SIZES[size];
     await cdp.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: touch });
     await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: touch });
-    await waitFor(`the size of a ${size}`, () => callInPage(cdp, (width, touch) => document.documentElement.clientWidth === width && matchMedia("(pointer: coarse)").matches === touch, width, touch));
+    // The window has its size before the page is laid out for it, and what is asked of it next depends on that.
+    await waitFor(`the size of a ${size}`, () => callInPage(cdp, (width, touch) => {
+      const shell = document.querySelector(".app-shell");
+      const isLaidOut = !shell || shell.matches(".lean") === matchMedia("(min-width: 981px)").matches;
+      return document.documentElement.clientWidth === width && matchMedia("(pointer: coarse)").matches === touch && isLaidOut;
+    }, width, touch));
   }
 
   /** What is not as listed in one view. What still loads or moves gets time: only what stays is a problem. */
@@ -305,11 +311,12 @@ export async function checkLayout({ cdp, callInPage, waitFor, restore }) {
     }, 30_000, 100);
   }
 
-  /** A click or a tap on the upright of the bracket, right of the middle and over it. */
+  /** A click or a tap on the upright of the bracket, right of the middle and over it. In a wide window the part stands between the cards. */
   async function pickFace(isTouch) {
     const [x, y] = await callInPage(cdp, () => {
       const { left, top, width, height } = document.querySelector(".viewer-canvas").getBoundingClientRect();
-      return [left + width / 2 + height * 0.13, top + height * 0.3];
+      const beside = document.querySelector(".lean") ? ((document.querySelector(".settings-card") ? 284 : 0) - 64) / 2 : 0;
+      return [left + width / 2 + beside + height * 0.13, top + height * 0.3];
     });
     if (isTouch) return tapAt(x, y);
     for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await cdp.send("Input.dispatchMouseEvent", { type, x, y, ...(type === "mouseMoved" ? {} : { button: "left", clickCount: 1 }) });
@@ -330,12 +337,12 @@ export async function checkLayout({ cdp, callInPage, waitFor, restore }) {
     for (const type of ["rawKeyDown", "keyUp"]) await cdp.send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
   };
 
-  /** A wide window has the settings under the name of the project, and what else is asked for at their foot. */
+  /** A wide window has the setup at the left of the part, and what else is asked for at its foot. */
   const isWide = () => callInPage(cdp, () => Boolean(document.querySelector(".app-shell.lean")));
   const openSettings = () => waitFor("the settings", () => callInPage(cdp, () => {
     if (document.querySelector(".settings-foot")) return true;
     const back = document.querySelector(".settings-form-head .text-button");
-    (back ?? document.querySelector(".work-bar .outline-button")).click();
+    (back ?? document.querySelector(".settings-open")).click();
     return false;
   }));
   const openAllSettings = async () => {
@@ -343,10 +350,7 @@ export async function checkLayout({ cdp, callInPage, waitFor, restore }) {
     if (!await callInPage(cdp, () => Boolean(document.querySelector(".outline")))) await pressed(".settings-foot [aria-pressed=false]");
     await shown(".outline-tree");
   };
-  const openProject = async () => {
-    if (await isWide()) await openSettings();
-    await pressed("[aria-controls=workspace-project-menu]");
-  };
+  const openProject = () => pressed("[aria-controls=workspace-project-menu]");
   const openStorage = async () => {
     await openProject();
     await pressed(".project-menu-storage");
@@ -365,7 +369,7 @@ export async function checkLayout({ cdp, callInPage, waitFor, restore }) {
   }
 
   await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
-  await shown(".sample-rows button");
+  await shown(".sample-cards button");
   await check("start page");
 
   const { setup, solved } = await callInPage(cdp, solveBracket, "static_stress");
@@ -380,6 +384,7 @@ export async function checkLayout({ cdp, callInPage, waitFor, restore }) {
   await check("settings", { sizes: WIDE, open: openSettings });
   await check("all settings", { sizes: WIDE, open: openAllSettings });
   await pressed(".settings-foot [aria-pressed=true]");
+  await check("closed setup", { sizes: WIDE, open: () => pressed(".settings-head .icon-button"), close: openSettings });
   await check("project menu", { layer: ".project-menu-popover", sizes: ["desktop", "phone"], open: openProject, close: "[aria-label='Close project menu']" });
   await check("storage card", { layer: ".storage-recovery-card", sizes: ["desktop", "phone"], open: openStorage, close: "[aria-label='Close project storage']" });
 

@@ -1,7 +1,7 @@
 import type { NormalizedOpenFEAModel } from "@openfea/core";
-import { countNegativePivots, sharedKernel, stageHooks, type LinearSolverDiagnostics } from "./linear-system";
+import { countNegativePivots, LinearSystem, nodesOfFreeDofs, sharedKernel, stageHooks, type LinearSolverDiagnostics } from "./linear-system";
 import { interruptionError } from "./memory";
-import { getNormalizedModel, prepareStaticLinearTetSystem, solvePreparedStaticLoadCase, type PreparedStaticLinearTetSystem } from "./solver";
+import { getNormalizedModel, prepareStaticLinearTetSystem, pushesFreePart, solvePreparedStaticLoadCase, type PreparedStaticLinearTetSystem } from "./solver";
 import { reduceCsrSystem, type CsrMatrix } from "./sparse";
 import { addCsrMatrices, solidMeshForKernel } from "./stiffness-assembly";
 import { expandFreeVector } from "./structural-system";
@@ -57,8 +57,20 @@ export function solveLinearBuckling(input: CpuSolverInput, request: BucklingRequ
   const prepared = prepareStaticLinearTetSystem(model, request.boundaryConditions, solving, "hold");
   if (!prepared.ok) return prepared;
   const { system } = prepared;
+  const hooks = stageHooks(options.hooks, 0, 0.5);
   try {
-    const reference = solvePreparedStaticLoadCase(system, request.loads, { ...solving, hooks: stageHooks(options.hooks, 0, 0.5) });
+    // Factored here, because the static solve does not know that modes follow and need memory too.
+    if (!pushesFreePart(system, request.loads)) {
+      const created = LinearSystem.create(system.reducedStiffness, nodesOfFreeDofs(system.free), {
+        linearSolver: "direct",
+        kernel: options.kernel,
+        hooks,
+        modeCount: soughtModes(request.modeCount, system)
+      });
+      if (!created.ok) return created;
+      system.linearSystem = created.system;
+    }
+    const reference = solvePreparedStaticLoadCase(system, request.loads, { ...solving, hooks });
     if (!reference.ok) return reference;
     return solveModes(model, system, reference.result, request.modeCount, options);
   } catch (error) {
@@ -69,6 +81,10 @@ export function solveLinearBuckling(input: CpuSolverInput, request: BucklingRequ
     system.linearSystem?.dispose();
     system.linearSystem = undefined;
   }
+}
+
+function soughtModes(requested: number, system: PreparedStaticLinearTetSystem): number {
+  return Math.min(requested + GUARD_MODES, system.free.length);
 }
 
 function solveModes(
@@ -86,7 +102,7 @@ function solveModes(
   }
   const destabilizing = reducedDestabilizingStiffness(model, system, reference, options);
   const free = system.free.length;
-  const count = Math.min(requestedModeCount + GUARD_MODES, free);
+  const count = soughtModes(requestedModeCount, system);
   const solved = destabilizing.values.some((value) => value !== 0)
     ? factor.eigen({
         operator: destabilizing,

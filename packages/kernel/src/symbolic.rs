@@ -3,6 +3,7 @@
 
 use crate::graph::Graph;
 use crate::ordering::nested_dissection;
+use crate::pattern::{check_symmetric, OneSided};
 
 pub const NONE: u32 = u32::MAX;
 /// Supernodes wider than this are split, so a panel's packed rows stay in L1
@@ -74,15 +75,17 @@ pub struct Symbolic {
     pub panel_flops: Vec<f64>,
 }
 
+/// The pattern must have passed `check_pattern`.
 pub fn analyze(
     row_offsets: &[u32],
     columns: &[u32],
     block_of: &[u32],
     block_count: usize,
-) -> Symbolic {
+) -> Result<Symbolic, OneSided> {
     let graph = Graph::from_blocks(row_offsets, columns, block_of, block_count);
+    check_symmetric(&graph)?;
     let order = nested_dissection(&graph);
-    analyze_ordered(&graph, order, block_of)
+    Ok(analyze_ordered(&graph, order, block_of))
 }
 
 pub fn analyze_ordered(graph: &Graph, order: Vec<u32>, block_of: &[u32]) -> Symbolic {

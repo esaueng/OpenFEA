@@ -1,6 +1,6 @@
-import { KernelMemoryError, KernelStoppedError, KernelTrapError, type FactorPlan, type Kernel } from "@openfea/kernel";
+import { KernelFaultError, KernelInputError, KernelMemoryError, KernelStoppedError, KernelTrapError, type FactorPlan, type Kernel } from "@openfea/kernel";
 import { directSolveBytes, SMALLER_MESH } from "./limits";
-import type { CsrMatrix } from "./sparse";
+import { NON_FINITE_ERROR, type CsrMatrix } from "./sparse";
 import type { CpuSolverError } from "./types";
 
 export type MemoryShortage = { requiredBytes: number; availableBytes: number };
@@ -14,7 +14,8 @@ export function memoryShortage(kernel: Kernel, plan: FactorPlan, matrix: CsrMatr
 /**
  * Vectors of the Lanczos iteration: about 30 and 9 more per mode, measured for
  * 3 to 100 modes of a block, a bracket and a slender bar (0.7 to 1.8 times as
- * many as were used).
+ * many as were used). The iteration may take more where modes converge slowly.
+ * It then ends with a `KernelMemoryError` if the memory does not suffice.
  */
 function eigensolverBytes(unknowns: number, modeCount: number): number {
   return modeCount > 0 ? 8 * unknowns * (30 + 9 * modeCount) : 0;
@@ -41,9 +42,17 @@ export function isMemoryShortage({ code }: CpuSolverError): boolean {
   return code === "factor-exceeds-memory" || code === "out-of-memory";
 }
 
-/** The failure behind an interrupted solve, whether the user stopped it or memory ran out. */
+/** The failure behind an error for which neither the memory nor the supports are to blame. Undefined for every other error. */
+export function faultError(error: unknown): CpuSolverError | undefined {
+  if (error instanceof KernelInputError && error.problem === "not-finite") return NON_FINITE_ERROR;
+  // Only a fault in this package hands the kernel a matrix or an array that is malformed.
+  const fault = error instanceof KernelInputError ? new KernelFaultError(error.message) : error;
+  return fault instanceof KernelFaultError ? { code: "kernel-fault", message: fault.message } : undefined;
+}
+
+/** The failure behind a solve that ended early: the user stopped it, memory ran out, or the kernel could not go on. */
 export function interruptionError(error: unknown): CpuSolverError | undefined {
-  return error instanceof KernelStoppedError ? { code: "cancelled", message: "Solve cancelled." } : outOfMemoryError(error);
+  return error instanceof KernelStoppedError ? { code: "cancelled", message: "Solve cancelled." } : faultError(error) ?? outOfMemoryError(error);
 }
 
 /** Browsers have no error type for a refused array or an overfull collection, so the message has to tell. */

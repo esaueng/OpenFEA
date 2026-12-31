@@ -5,13 +5,16 @@ import { useWorkspace, useWorkspaceState } from "../../state/workspace";
 import { settingsView } from "../../state/workspaceState";
 import { resultTierChip } from "../../resultProvenance";
 import { displayUnitText } from "../../unitDisplay";
+import { AnswerGauge } from "./AnswerGauge";
 import { ActionButton, AnswerProgress, MissingButton, SIGN_ICONS, useOpenPlace } from "./AnswerStrip";
+import { LoadSlider } from "./LoadSlider";
 import "../../styles/answer.css";
+import "../../styles/bench.css";
 
 /** Below this height of the view the open answer and the settings do not fit over each other. */
 const ROOM_FOR_BOTH = 560;
 
-/** The answer in one line over a corner of the part, with its main button. A press on it shows the figures. */
+/** The answer under the part: the figure that decides it, what it says, the load to try, and the main button. A press on it shows the figures. */
 export function AnswerCard() {
   const workspace = useWorkspace();
   const { select, selection, showForm, hideSettings, openSheet } = workspace;
@@ -44,6 +47,7 @@ export function AnswerCard() {
   const title = word ? <strong>{Icon ? <Icon size={16} aria-hidden="true" /> : null}{word}{!isOpen && short ? (brief ? "," : ".") : null}</strong> : null;
   return (
     <section ref={card} className={`answer-strip answer-card${isOpen ? " open" : ""}`} data-sign={sign} aria-label="Answer" data-over-part>
+      {isWhole ? null : <AnswerGauge />}
       {isWhole ? null : (
         <button className="answer-toggle" type="button" aria-expanded={isOpen} aria-controls={isOpen ? textId : undefined} title={isOpen ? "Show less" : "Show the figures behind it"} onClick={() => {
           if (!isOpened && card.current!.closest(".cards")!.clientHeight < ROOM_FOR_BOTH) hideSettings();
@@ -85,6 +89,7 @@ export function AnswerCard() {
           </div>
         ) : null}
       </div>
+      {isWhole ? null : <LoadSlider />}
       {shown.length ? (
         <div className="answer-actions">
           {/* In the one line the main one keeps its place at the end. */}

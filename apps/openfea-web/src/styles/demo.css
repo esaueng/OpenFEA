@@ -1,0 +1,397 @@
+/* A sample part as it answers a question: its picture, and on the stage of the start page the strip under it. */
+
+/* ---- The picture ---- */
+
+.part-picture {
+  position: relative;
+  width: 100%;
+  aspect-ratio: var(--shape);
+}
+
+.part-picture > * {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* Its box may have another shape than the picture, as on a phone. */
+.part-picture > canvas {
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.part-arrows {
+  overflow: visible;
+}
+
+/* What moves is drawn apart from what stands still. */
+.demo-stage :is(canvas, .part-arrows) {
+  will-change: transform;
+}
+
+/* It goes on beyond the picture and fades out. */
+.part-picture > .part-floor {
+  inset: -12% -35%;
+  width: 170%;
+  height: 124%;
+  mask-image: radial-gradient(ellipse 50% 50%, #000 25%, transparent 96%);
+  pointer-events: none;
+}
+
+.part-floor > path {
+  fill: none;
+  stroke: var(--color-text-muted);
+  stroke-width: 1;
+  opacity: 0.3;
+}
+
+.part-floor > polygon {
+  fill: #0b1220;
+  opacity: 0.3;
+  filter: blur(9px);
+}
+
+.part-arrow > :is(line, polygon) {
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.part-arrow > line {
+  stroke: var(--color-load);
+}
+
+.part-arrow > .outline {
+  stroke: var(--color-bg);
+}
+
+.part-arrow > polygon {
+  fill: var(--color-load);
+  stroke: var(--color-bg);
+  stroke-width: 2;
+  paint-order: stroke;
+}
+
+.part-arrow > circle {
+  fill: var(--color-on-action);
+  stroke: var(--color-load);
+  stroke-width: 4;
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.part-arrow[data-pulls] {
+  cursor: grab;
+  touch-action: none;
+}
+
+.part-arrow[data-pulls]:active {
+  cursor: grabbing;
+}
+
+.part-arrow[data-pulls]:hover > circle {
+  transform: scale(1.18);
+}
+
+/* What a finger can take hold of. */
+.part-arrow > .reach {
+  stroke: transparent;
+  stroke-width: 44;
+}
+
+/* ---- The stage of the start page ---- */
+
+/* It stays in view beside a list that is longer. */
+.demo-stage {
+  grid-area: stage;
+  position: sticky;
+  top: 0;
+  align-self: start;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-4);
+  container-type: inline-size;
+}
+
+.demo-picture {
+  width: min(100%, (100vh - 270px) * 1.617);
+}
+
+.demo-picture:not([data-kept]) {
+  animation: demo-in 280ms var(--ease-out);
+}
+
+@keyframes demo-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.demo-strip {
+  position: relative;
+  max-width: 100%;
+  display: grid;
+  grid-template-columns: 124px minmax(200px, 300px) 200px auto;
+  align-items: center;
+  gap: var(--sp-3) var(--sp-4);
+  padding: var(--sp-3) var(--sp-4);
+  background: var(--color-surface);
+  border-radius: var(--radius-overlay);
+  box-shadow: var(--shadow-panel);
+}
+
+.demo-words {
+  min-height: 78px;
+  margin: 0;
+  align-content: center;
+  font-size: var(--fs-md);
+  line-height: var(--lh-tight);
+}
+
+.demo-words > small {
+  display: block;
+  margin-top: var(--sp-1);
+  color: var(--color-text-muted);
+}
+
+.demo-figure {
+  width: 124px;
+  display: grid;
+  justify-items: center;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+.demo-figure > svg {
+  width: 116px;
+  height: 46px;
+}
+
+.demo-figure path {
+  fill: none;
+  stroke: var(--color-chosen);
+  stroke-width: 2.4;
+  stroke-linejoin: round;
+}
+
+.demo-figure .ground {
+  stroke: var(--color-border-strong);
+  stroke-width: 1;
+}
+
+.demo-figure circle {
+  fill: var(--color-surface);
+  stroke: var(--color-chosen);
+  stroke-width: 3;
+}
+
+.demo-figure > strong {
+  font-size: var(--fs-xl);
+  font-weight: var(--fw-semibold);
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.demo-figure > small {
+  color: var(--color-text-muted);
+  text-align: center;
+}
+
+.demo-slider > p {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 var(--sp-2);
+  margin: 0 0 var(--sp-15);
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+.demo-slider strong {
+  color: var(--color-text);
+  font-size: var(--fs-md);
+  font-weight: var(--fw-medium);
+  font-variant-numeric: tabular-nums;
+}
+
+.demo-pause {
+  position: absolute;
+  top: 0;
+  right: 0;
+}
+
+@container (max-width: 860px) {
+  .demo-strip {
+    grid-template: "figure words words" auto "slider slider open" auto / 124px minmax(0, 1fr) auto;
+  }
+
+  .demo-strip > :first-child { grid-area: figure; }
+  .demo-words { grid-area: words; }
+  .demo-slider { grid-area: slider; }
+  .demo-strip > button { grid-area: open; }
+}
+
+@container (max-width: 420px) {
+  .demo-strip {
+    padding: var(--sp-2) var(--sp-3);
+  }
+
+  .demo-words > small > span {
+    display: none;
+  }
+}
+
+/* ---- The samples as cards ---- */
+
+.sample-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(212px, 1fr));
+  gap: var(--sp-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sample-cards > li {
+  display: grid;
+}
+
+.sample-cards button {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto auto 1fr;
+  align-items: baseline;
+  gap: 2px var(--sp-2);
+  padding: 0 var(--sp-3) var(--sp-3);
+  overflow: hidden;
+  text-align: left;
+  background: var(--color-surface);
+  border-radius: var(--radius-overlay);
+  box-shadow: var(--shadow-card);
+  transition: box-shadow var(--dur-fast), transform 160ms var(--ease-out);
+}
+
+.sample-cards button:hover {
+  box-shadow: var(--shadow-panel);
+  transform: translateY(-2px);
+}
+
+.sample-cards .part-picture {
+  grid-column: 1 / -1;
+  width: auto;
+  margin: 0 calc(-1 * var(--sp-3)) var(--sp-2);
+  overflow: hidden;
+  background: radial-gradient(ellipse 70% 80% at 50% 45%, var(--color-stage-lit), var(--color-viewport-bg));
+}
+
+.sample-cards strong {
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semibold);
+}
+
+.sample-cards em {
+  position: absolute;
+  top: var(--sp-2);
+  left: var(--sp-2);
+  padding: 2px var(--sp-2);
+  color: var(--color-link);
+  background: var(--color-selected);
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-xs);
+  font-style: normal;
+}
+
+.sample-cards small {
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+.sample-cards button > span {
+  grid-column: 1 / -1;
+  margin-top: 2px;
+  align-self: start;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-snug);
+}
+
+.sample-cards span > small {
+  display: block;
+  margin-top: var(--sp-1);
+}
+
+.sample-cards b {
+  font-weight: var(--fw-semibold);
+}
+
+/* ---- A phone and an upright tablet ---- */
+
+@media (max-width: 980px) {
+  .demo-stage {
+    position: relative;
+    gap: var(--sp-2);
+  }
+
+  .demo-picture {
+    width: min(100%, 38vh);
+  }
+}
+
+@media (max-width: 980px) and (min-height: 760px) {
+  /* Nothing that takes the focus ends up under the stage. */
+  .start-scroll:has(.demo-stage) {
+    scroll-padding-top: calc(38vh / 1.617 + 200px);
+  }
+
+  .demo-stage {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    margin-inline: -24px;
+    padding: 0 24px var(--sp-2);
+    background: radial-gradient(ellipse 90% 60% at 50% 42%, var(--color-stage-lit), transparent), linear-gradient(var(--color-bg) 94%, transparent);
+  }
+}
+
+/* The picture beside the words, or the twelve would be a long way down. */
+@media (max-width: 640px) {
+  .demo-stage {
+    margin-inline: -14px;
+    padding-inline: 14px;
+  }
+
+  .sample-cards {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--sp-2);
+  }
+
+  .sample-cards button {
+    grid-template: auto 1fr / 116px minmax(0, 1fr) auto;
+    padding: var(--sp-2) var(--sp-3) var(--sp-2) 0;
+    column-gap: var(--sp-3);
+  }
+
+  .sample-cards .part-picture {
+    grid-area: 1 / 1 / -1 / auto;
+    align-self: stretch;
+    aspect-ratio: auto;
+    margin: calc(-1 * var(--sp-2)) 0;
+  }
+
+  .sample-cards button > span {
+    grid-column: 2 / -1;
+  }
+
+  .sample-cards span > small {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sample-cards button:hover {
+    transform: none;
+  }
+}

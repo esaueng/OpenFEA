@@ -1,4 +1,4 @@
-/* The start page and the rows it shares with the inspector. */
+/* The start page, and the rows of samples in the inspector. The picture of a part and what stands around it is in demo.css. */
 .start-page {
   height: 100%;
   padding-right: env(safe-area-inset-right);
@@ -27,9 +27,7 @@
   display: flex;
   align-items: center;
   gap: var(--sp-2);
-  padding: 0 var(--sp-3);
-  border-bottom: var(--border-thin);
-  background: var(--color-surface);
+  padding: 0 var(--sp-3) 0 var(--sp-5);
 }
 
 .start-bar img {
@@ -81,13 +79,13 @@
 
 .start-scroll > main,
 .start-footer {
-  width: min(1160px, 100% - 48px);
+  width: min(1440px, 100% - 48px);
   margin: 0 auto;
 }
 
 .start-scroll > main {
   flex: 1 0 auto;
-  padding: var(--sp-6) 0;
+  padding-bottom: var(--sp-6);
 }
 
 /* It only holds the focus so that the keys named on its buttons work; it is not a control. */
@@ -96,10 +94,11 @@
 }
 
 .start-page h1 {
-  margin: 0 0 var(--sp-5);
+  margin: 0;
   font-size: var(--fs-display);
   font-weight: var(--fw-semibold);
-  line-height: 1.25;
+  line-height: 1.2;
+  letter-spacing: -0.015em;
 }
 
 .start-page h2 {
@@ -154,7 +153,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-2) var(--sp-3);
-  margin-bottom: var(--sp-5);
+  margin-top: var(--sp-3);
 }
 
 .start-continue button {
@@ -162,39 +161,78 @@
   overflow-wrap: anywhere;
 }
 
-.start-new {
+/* The questions and the own part at the left, and at the right the sample that answers the one that is picked. */
+.start-hero {
+  position: relative;
   display: grid;
-  grid-template-columns: 380px minmax(0, 1fr);
-  gap: 48px;
+  grid-template: "title stage" auto "card stage" 1fr / 420px minmax(0, 1fr);
+  gap: var(--sp-4) var(--sp-5);
+  padding: var(--sp-4) 0 var(--sp-2);
 }
 
-.start-new > section {
-  display: flex;
-  flex-direction: column;
+/* The light on the ground the part stands on. It reaches from edge to edge of the window. */
+.start-hero::before {
+  content: "";
+  position: absolute;
+  inset: 0 calc(50% - 50vw) -40px;
+  background: radial-gradient(ellipse 60% 50% at 64% 50%, var(--color-stage-lit), transparent);
+  pointer-events: none;
 }
 
-.start-new > section > h2 {
-  margin-bottom: var(--sp-2);
+.start-title {
+  grid-area: title;
+  position: relative;
+}
+
+.start-card {
+  grid-area: card;
+  position: relative;
+  align-self: start;
+  background: var(--color-surface);
+  border-radius: var(--radius-overlay);
+  box-shadow: var(--shadow-panel);
+}
+
+.start-card > section {
+  padding: var(--sp-3) var(--sp-4);
+}
+
+.start-card > .start-questions {
+  padding: var(--sp-3) var(--sp-2) var(--sp-2);
+}
+
+.start-questions > .start-heading {
+  padding-inline: var(--sp-2);
+}
+
+.start-card .start-heading {
+  justify-content: space-between;
 }
 
 .start-part {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: center;
-  gap: var(--sp-3);
-  padding: var(--sp-5) 28px;
-  /* Ends level with the questions, which keep a line for a note under them. */
-  margin-bottom: calc(var(--sp-5) + var(--sp-1));
-  border: 1.5px dashed var(--color-border-input);
-  border-radius: var(--radius-overlay);
-  background: var(--color-surface);
+  display: grid;
+  gap: var(--sp-2);
+  justify-items: start;
+  border-top: var(--border-thin);
 }
 
-.start-part > p {
+.start-part > .start-heading {
+  width: 100%;
+  margin-bottom: 0;
+}
+
+.start-file {
   max-width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-3);
+}
+
+.start-file > p {
+  min-width: 0;
   margin: 0;
+  color: var(--color-text-muted);
   overflow-wrap: anywhere;
 }
 
@@ -202,22 +240,12 @@
   width: 100%;
 }
 
-/* The lists of the page lie on it as cards. */
-.start-question-list,
-.start-scroll :is(.project-table, .sample-rows) {
+/* The list of the page lies on it as a card. */
+.start-scroll .project-table {
   overflow: hidden;
   background: var(--color-surface);
   border-radius: var(--radius-overlay);
   box-shadow: var(--shadow-card);
-}
-
-.start-question-list label:first-child,
-.start-scroll .sample-rows li:first-child button {
-  border-top-color: transparent;
-}
-
-.start-scroll .sample-rows button {
-  padding-inline: var(--sp-3);
 }
 
 .start-scroll .project-table :is(th, td):first-child {
@@ -228,39 +256,64 @@
   border-bottom: 0;
 }
 
-.start-question-list label {
-  min-height: 40px;
+.start-question-list {
   display: grid;
-  grid-template-columns: auto 52px minmax(0, 1fr) auto;
+  gap: 2px;
+}
+
+.start-question {
+  display: flex;
+  border-radius: var(--radius-md);
+  transition: background-color var(--dur-fast);
+}
+
+.start-question:not(:has(:disabled)):hover {
+  background: var(--color-surface-2);
+}
+
+.start-question:has([type="radio"]:checked) {
+  background: var(--color-selected);
+  box-shadow: inset 0 0 0 1.5px var(--color-chosen);
+}
+
+.start-question:has([type="radio"]:focus-visible) {
+  outline: 2px solid var(--color-text);
+  outline-offset: 1px;
+}
+
+.start-question label {
+  position: relative;
+  min-height: var(--control-h-xl);
+  display: flex;
   align-items: center;
-  gap: 0 14px;
-  padding: 3px var(--sp-3);
-  border-top: var(--border-thin);
   cursor: pointer;
 }
 
-.start-question-list label:not(:has(:disabled)):hover {
-  background: var(--color-surface-hover);
+.start-question label:first-child {
+  flex: 1;
+  min-width: 0;
+  gap: var(--sp-3);
+  padding: 3px 0 3px var(--sp-2);
+  line-height: var(--lh-tight);
 }
 
-.start-question-list label:has(:checked) > span {
-  font-weight: var(--fw-semibold);
+.start-question .analysis-drawing {
+  flex: none;
 }
 
-.start-question-list small {
+.start-question small {
+  display: block;
   color: var(--color-text-muted);
   font-size: var(--fs-sm);
-  font-weight: var(--fw-regular);
 }
 
-.start-question-list span small {
-  display: block;
+.start-question:has([type="radio"]:checked) .analysis-drawing {
+  stroke: var(--color-text);
 }
 
-.start-questions-kept {
-  min-height: var(--sp-5);
-  margin: var(--sp-1) 0 0;
-  font-size: var(--fs-sm);
+.start-question-tick {
+  flex: none;
+  padding: 0 var(--sp-3);
 }
 
 .analysis-drawing {
@@ -405,70 +458,6 @@
   font-size: var(--fs-sm);
 }
 
-.sample-rows .first-sample button {
-  grid-template-columns: 200px minmax(0, 1fr) auto;
-  grid-template-rows: 1fr auto auto 1fr;
-  gap: var(--sp-1) var(--sp-5);
-  padding: var(--sp-3);
-}
-
-/* The part on its stage, as it opens. */
-.pulled-bracket {
-  grid-area: 1 / 1 / -1 / auto;
-  width: 100%;
-  padding: var(--sp-2);
-  background: var(--color-viewport-bg);
-  border-radius: var(--radius-md);
-  stroke-linejoin: round;
-}
-
-.pulled-bracket path {
-  stroke: var(--color-surface);
-  stroke-width: 0.8;
-}
-
-.pulled-bracket .side { fill: color-mix(in srgb, var(--color-text-muted) 72%, var(--color-viewport-bg)); }
-.pulled-bracket .top { fill: color-mix(in srgb, var(--color-text-muted) 50%, var(--color-viewport-bg)); }
-.pulled-bracket .end { fill: color-mix(in srgb, var(--color-text-muted) 88%, var(--color-viewport-bg)); }
-.pulled-bracket .head { fill: var(--color-load); stroke: none; }
-
-.pulled-bracket .arrow {
-  fill: none;
-  stroke: var(--color-load);
-  stroke-width: 3.5;
-}
-
-.first-sample strong {
-  grid-area: 2 / 2;
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  font-size: var(--fs-title);
-}
-
-.first-sample em {
-  padding: 2px var(--sp-2);
-  color: var(--color-link);
-  background: var(--color-selected);
-  border-radius: var(--radius-sm);
-  font-size: var(--fs-sm);
-  font-style: normal;
-}
-
-.first-sample button > span {
-  grid-area: 3 / 2;
-}
-
-.first-sample button > small {
-  grid-area: 1 / 3 / -1 / auto;
-}
-
-.first-sample b {
-  display: block;
-  margin-bottom: 2px;
-  font-weight: var(--fw-semibold);
-}
-
 /* A phone and the inspector: the names above, the lesson under them. */
 @container (max-width: 640px) {
   .sample-rows button {
@@ -481,27 +470,6 @@
 
   .sample-rows button > span {
     grid-area: 2 / 1 / auto / span 2;
-  }
-
-  .sample-rows .first-sample button {
-    grid-template: auto auto auto / 1fr auto;
-  }
-
-  .first-sample .pulled-bracket {
-    grid-area: 1 / 1 / auto / span 2;
-    margin-bottom: var(--sp-1);
-  }
-
-  .first-sample strong {
-    grid-area: 2 / 1;
-  }
-
-  .first-sample button > small {
-    grid-area: 2 / 2;
-  }
-
-  .first-sample button > span {
-    grid-area: 3 / 1 / auto / span 2;
   }
 }
 
@@ -548,16 +516,19 @@
   font-weight: var(--fw-semibold);
 }
 
+/* One under the other, with the picture between the title and the questions. It stays in view, so that a press on a question is seen to do something. */
+@media (max-width: 980px) {
+  .start-hero {
+    grid-template: "title" auto "stage" auto "card" auto / minmax(0, 1fr);
+    padding-top: 0;
+  }
+
+  .start-hero::before {
+    background: radial-gradient(ellipse 90% 36% at 50% 26%, var(--color-stage-lit), transparent);
+  }
+}
+
 @media (max-width: 900px) {
-  .start-new {
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--sp-5);
-  }
-
-  .start-part {
-    margin-bottom: 0;
-  }
-
   .project-table thead {
     display: none;
   }
@@ -587,12 +558,7 @@
     width: calc(100% - 28px);
   }
 
-  .start-scroll > main {
-    padding-top: var(--sp-4);
-  }
-
   .start-page h1 {
-    margin-bottom: var(--sp-4);
     font-size: 21px;
   }
 
@@ -600,23 +566,10 @@
     margin-top: var(--sp-6);
   }
 
-  .start-question-list label {
-    min-height: 46px;
-    padding-inline: var(--sp-3);
-  }
-
-  /* The question says it in plain words already. */
-  .start-question-list label > small {
-    display: none;
-  }
 }
 
 @media (max-width: 640px), (pointer: coarse) {
   .start-footer a {
     min-width: var(--control-h-touch);
-  }
-
-  .start-question-list label {
-    min-height: var(--control-h-touch);
   }
 }

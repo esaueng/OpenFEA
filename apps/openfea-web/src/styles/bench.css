@@ -1,0 +1,116 @@
+/* The instruments around the part of a wide window: the tools of the view and the slider of a load.
+   lean.css has the frame they stand in, gauge.css and slider.css what they share with the start page. */
+
+/* ---- How the part is looked at ---- */
+
+.view-tools {
+  display: grid;
+  gap: 2px;
+  padding: var(--sp-1);
+  background: var(--color-surface);
+  border-radius: var(--radius-overlay);
+  box-shadow: var(--shadow-panel);
+  pointer-events: auto;
+}
+
+/* Under the view cube. */
+.workspace:has(> .viewer-pane .with-cube) > .cards > .view-tools {
+  margin-top: 148px;
+}
+
+.view-tools button {
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  color: var(--color-text-muted);
+  border-radius: var(--radius-md);
+  transition: color var(--dur-fast), background-color var(--dur-fast);
+}
+
+.view-tools button:hover:not(:disabled, [aria-pressed="true"]) {
+  color: var(--color-text);
+  background: var(--color-surface-2);
+}
+
+.view-tools button:disabled {
+  opacity: 0.5;
+}
+
+/* ---- The load under the answer ---- */
+
+.load-slider {
+  width: 226px;
+  display: grid;
+  gap: var(--sp-15);
+  padding-left: var(--sp-4);
+  border-left: var(--border-thin);
+}
+
+.load-slider-words {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-tight);
+}
+
+.load-slider-words > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.load-slider-words b {
+  color: var(--color-load);
+  font-weight: var(--fw-medium);
+}
+
+.load-slider-words em {
+  font-style: normal;
+}
+
+.load-slider-words strong {
+  flex: none;
+  color: var(--color-text);
+  font-size: var(--fs-md);
+  font-weight: var(--fw-medium);
+  font-variant-numeric: tabular-nums;
+}
+
+.load-slider[data-passed] .load-slider-words em {
+  color: var(--color-past);
+}
+
+/* ---- They come in from their edge ---- */
+
+@keyframes from-left {
+  from { opacity: 0; transform: translateX(-12px); }
+}
+
+@keyframes from-below {
+  from { opacity: 0; transform: translateY(12px); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .cards > .settings-card {
+    animation: from-left 260ms var(--ease-out);
+  }
+
+  .lean .answer-card {
+    animation: from-below 260ms var(--ease-out);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .settings-row > .settings-row-icon {
+    transition: none;
+  }
+
+  .settings-row:is(:hover, :focus-visible) > .settings-row-icon {
+    transform: none;
+  }
+}

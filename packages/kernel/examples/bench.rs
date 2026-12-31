@@ -72,7 +72,7 @@ fn main() {
         assemble
     );
     let t = Instant::now();
-    let s = symbolic::analyze(&ro, &ci, &block_of, free_nodes.len());
+    let s = symbolic::analyze(&ro, &ci, &block_of, free_nodes.len()).expect("symmetric pattern");
     println!(
         "analyze {:?}: panels {} nnz(L) {:.1}M stored {:.1}M flops {:.2}G",
         t.elapsed(),

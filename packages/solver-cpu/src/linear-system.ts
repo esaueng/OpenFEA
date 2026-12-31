@@ -1,9 +1,13 @@
-import { createKernelSync, KernelStoppedError, type FactorInfo, type Kernel, type SparseFactor } from "@openfea/kernel";
+import { createKernelSync, KernelFaultError, KernelInputError, KernelStoppedError, type FactorInfo, type Kernel, type RefinedSolution, type SparseFactor } from "@openfea/kernel";
 import { FREE_MOTION_ERROR, FREE_MOTION_WARNING } from "./free-motion";
-import { interruptionError, memoryShortage, outOfMemoryError, shortageError } from "./memory";
+import { faultError, interruptionError, memoryShortage, outOfMemoryError, shortageError } from "./memory";
 import {
+  allFinite,
   conjugateGradient,
   conjugateGradientConvergenceDiagnostics,
+  NON_FINITE_ERROR,
+  norm,
+  withMirrorEntries,
   type ConjugateGradientConvergenceDiagnostics,
   type ConjugateGradientConvergenceSample,
   type ConjugateGradientResult,
@@ -61,7 +65,9 @@ export type LinearSolverDiagnostics = {
    */
   unconstrainedMotionWarning?: string;
   /** Why `auto` fell back to the iterative solver. */
-  fallbackReason?: "factor-exceeds-memory";
+  fallbackReason?: "factor-exceeds-memory" | "kernel-fault";
+  /** What went wrong in the direct solver, for a bug report. Only with `kernel-fault`. */
+  fallbackDetail?: string;
   /** Memory the direct solver would have needed, and had. */
   requiredBytes?: number;
   availableBytes?: number;
@@ -121,9 +127,9 @@ export class LinearSystem {
   private info?: FactorInfo;
   private worstBackwardError = 0;
   private refinementSteps = 0;
-  private fallback?: Pick<LinearSolverDiagnostics, "fallbackReason" | "requiredBytes" | "availableBytes">;
+  private fallback?: Pick<LinearSolverDiagnostics, "fallbackReason" | "fallbackDetail" | "requiredBytes" | "availableBytes">;
 
-  private constructor(readonly matrix: CsrMatrix, private readonly options: LinearSystemOptions) {}
+  private constructor(private matrix: CsrMatrix, private readonly options: LinearSystemOptions) {}
 
   /**
    * `nodeOfUnknown` groups unknowns of one mesh node; the ordering works on
@@ -132,6 +138,7 @@ export class LinearSystem {
   static create(matrix: CsrMatrix, nodeOfUnknown: Int32Array | undefined, options: LinearSystemOptions = {}): Create {
     const system = new LinearSystem(matrix, options);
     const method = options.linearSolver ?? "auto";
+    if (!allFinite(matrix.values)) return { ok: false, error: NON_FINITE_ERROR };
     if (method === "iterative" || matrix.rowCount === 0) return { ok: true, system };
     const error = system.prepareFactor(nodeOfUnknown, method);
     return error ? { ok: false, error } : { ok: true, system };
@@ -166,18 +173,28 @@ export class LinearSystem {
         hooks: request.hooks ?? this.options.hooks
       });
     }
-    const refined = this.factor.solveRefined(rhs);
+    if (!allFinite(rhs)) return unsolved(NON_FINITE_ERROR);
+    let refined: RefinedSolution;
+    try {
+      refined = this.factor.solveRefined(rhs);
+    } catch (error) {
+      const fault = faultError(error);
+      if (!fault) throw error;
+      return unsolved(fault);
+    }
+    // Without a vanishing pivot only an overflow leads here.
+    if (Number.isNaN(refined.relativeResidual) && !this.singular) return unsolved(NON_FINITE_ERROR);
     this.worstBackwardError = Math.max(this.worstBackwardError, refined.backwardError);
     this.refinementSteps += refined.refinementSteps;
     const { solution, relativeResidual } = refined;
     if (!(relativeResidual <= (this.singular ? SINGULAR_RELATIVE_RESIDUAL : UNBALANCED_RELATIVE_RESIDUAL))) {
-      return { ok: false, error: FREE_MOTION_ERROR, iterations: 0, residualNorm: relativeResidual * euclideanNorm(rhs), relativeResidual };
+      return { ok: false, error: FREE_MOTION_ERROR, iterations: 0, residualNorm: relativeResidual * norm(rhs), relativeResidual };
     }
     return {
       ok: true,
       solution,
       iterations: 0,
-      residualNorm: relativeResidual * euclideanNorm(rhs),
+      residualNorm: relativeResidual * norm(rhs),
       relativeResidual,
       trueRelativeResidual: relativeResidual,
       recursiveRelativeResidual: relativeResidual,
@@ -271,7 +288,7 @@ export class LinearSystem {
     const { hooks } = this.options;
     let factor: SparseFactor | undefined;
     try {
-      factor = kernel.analyze(matrix, nodeOfUnknown);
+      ({ factor, matrix: this.matrix } = analyzeSymmetric(kernel, matrix, nodeOfUnknown));
       const shortage = memoryShortage(kernel, factor.plan, matrix, this.options.modeCount);
       if (shortage) {
         factor.dispose();
@@ -294,10 +311,34 @@ export class LinearSystem {
       const failure = interruptionError(error);
       if (!failure) throw error;
       if (method === "direct" || failure.code === "cancelled") return failure;
+      if (error instanceof KernelFaultError) {
+        this.fallback = { fallbackReason: "kernel-fault", fallbackDetail: error.detail };
+        return undefined;
+      }
+      // Iterating would not make sense of these equations either.
+      if (error instanceof KernelInputError) return failure;
       // The browser gave less memory than it promised.
       this.fallback = { fallbackReason: "factor-exceeds-memory" };
       return undefined;
     }
+  }
+}
+
+function unsolved(error: CpuSolverError): LinearSolveResult {
+  return { ok: false, error, iterations: 0, residualNorm: NaN, relativeResidual: NaN };
+}
+
+/**
+ * Orders a matrix for factorization. The kernel refuses one that couples two
+ * nodes in one direction only, which rounding can do to a valid model.
+ */
+function analyzeSymmetric(kernel: Kernel, matrix: CsrMatrix, nodeOfUnknown: Int32Array | undefined): { factor: SparseFactor; matrix: CsrMatrix } {
+  try {
+    return { factor: kernel.analyze(matrix, nodeOfUnknown), matrix };
+  } catch (error) {
+    const whole = error instanceof KernelInputError ? withMirrorEntries(matrix) : matrix;
+    if (whole === matrix) throw error;
+    return { factor: kernel.analyze(whole, nodeOfUnknown), matrix: whole };
   }
 }
 
@@ -309,7 +350,7 @@ export function countNegativePivots(matrix: CsrMatrix, free: Int32Array, options
   const kernel = options.kernel?.usable ? options.kernel : sharedKernel();
   let factor: SparseFactor | undefined;
   try {
-    factor = kernel.analyze(matrix, nodesOfFreeDofs(free));
+    ({ factor } = analyzeSymmetric(kernel, matrix, nodesOfFreeDofs(free)));
     if (factor.plan.factorFlops > MAX_COUNT_CHECK_FLOPS || memoryShortage(kernel, factor.plan, matrix)) return undefined;
     const { negativePivots, perturbedPivots } = factor.factorize(undefined, () => options.hooks?.shouldCancel?.() ?? false);
     return perturbedPivots === 0 ? negativePivots : undefined;
@@ -337,10 +378,4 @@ export function stageHooks(hooks: SolverHooks | undefined, from: number, to: num
 /** Mesh node of each free structural unknown. */
 export function nodesOfFreeDofs(free: Int32Array): Int32Array {
   return free.map((dof) => Math.floor(dof / 3));
-}
-
-function euclideanNorm(values: Float64Array): number {
-  let sum = 0;
-  for (const value of values) sum += value * value;
-  return Math.sqrt(sum);
 }

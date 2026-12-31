@@ -56,7 +56,7 @@ export type StudyConditions = Required<Pick<OpenFEAModelJson, "surfaceSets" | "e
   coreLoadNameByStudyLoadId: ReadonlyMap<string, string>;
   selectionMapping: SelectionMappingDiagnostic[];
   /** Approximations made while applying a load, by study load id, for the summaries of the cases that use it. */
-  diagnosticsByLoadId: ReadonlyMap<string, Diagnostic>;
+  diagnosticsByLoadId: ReadonlyMap<string, readonly Diagnostic[]>;
 };
 
 export function payloadContactKey(load: Pick<Load, "parameters">): string {
@@ -91,7 +91,7 @@ export function studyConditionsOnMesh(study: Study, displayModel: DisplayModel, 
   const { model } = context;
   const surfaces = createSurfaceSetResolver(model, study);
   const elementSets = [...model.elementSets];
-  const diagnosticsByLoadId = new Map<string, Diagnostic>();
+  const diagnosticsByLoadId = new Map<string, readonly Diagnostic[]>();
   const { nodeSets, boundaryConditions } = supportsOnMesh(study, displayModel, model, surfaces);
   const loads: LoadJson[] = [];
   const coreLoadNameByStudyLoadId = new Map<string, string>();
@@ -218,7 +218,7 @@ function loadOnMesh(
   context: StudyMeshContext,
   surfaces: SurfaceSetResolver,
   elementSets: OpenFEAModelJson["elementSets"],
-  diagnosticsByLoadId: Map<string, Diagnostic>
+  diagnosticsByLoadId: Map<string, readonly Diagnostic[]>
 ): LoadJson | undefined {
   const { model } = context;
   const label = loadLabel(study, load);
@@ -287,7 +287,7 @@ function loadOnMesh(
       if (action.kind === "normal") {
         return { name: `pressure${index}`, type: "pressure", surfaceSet: surfaceSet.name, pressure: action.sense * pressure };
       }
-      diagnosticsByLoadId.set(load.id, tractionWarning(label, load));
+      diagnosticsByLoadId.set(load.id, [tractionWarning(label, load)]);
       return { name: `pressure${index}`, type: "surfaceTraction", surfaceSet: surfaceSet.name, traction: scaled(action.direction, pressure) };
     }
     case "remote_force": {
@@ -306,7 +306,7 @@ function loadOnMesh(
       const pressure = bearingPressureOnModel(model, surfaceSet.facets, totalForce);
       if (!pressure.ok) throw new Error(`${label} ${pressure.problem.message}.`);
       const { sidewaysForce } = pressure.bearing;
-      if (sidewaysForce) diagnosticsByLoadId.set(load.id, oneSidedBearingNote(label, Math.hypot(...sidewaysForce) / magnitude));
+      if (sidewaysForce) diagnosticsByLoadId.set(load.id, [oneSidedBearingNote(label, Math.hypot(...sidewaysForce) / magnitude)]);
       return { name: `bearingLoad${index}`, type: "bearingLoad", surfaceSet: surfaceSet.name, totalForce };
     }
     case "bolt_preload":

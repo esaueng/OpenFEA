@@ -155,7 +155,7 @@ describe("pressure and remote forces on a bored block", { timeout: 240_000 }, ()
     const meshed = await mesh(part, study(part, bottom, [pressure]), 6);
     const { model, diagnosticsByLoadId } = buildOpenFeaCoreModelForStudy(meshed, part.displayModel);
     expect(model.loads).toMatchObject([{ type: "surfaceTraction", traction: [1e6, 0, 0] }]);
-    expect(diagnosticsByLoadId.get("p")?.message).toContain("applied as a traction");
+    expect(diagnosticsByLoadId.get("p")).toEqual([expect.objectContaining({ message: expect.stringContaining("applied as a traction") })]);
   });
 
   it("applies a remote force at its point on the part, not at the viewer's coordinates", async () => {
