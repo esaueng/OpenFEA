@@ -128,7 +128,7 @@ Sizes are in mm. Those of the bars and of the pipe are what the app chooses with
 | `validation-cantilever` | 9.16 | 2,154 | Tip displacement | 0.1771 mm | 0.1782 mm | -0.61% | 1.00% | -0.67% to -0.55% | -0.92% | -0.45% |
 | `validation-cantilever` | 9.16 | 2,154 | Bending stress | 19.55 MPa | 19.53 MPa | 0.08% | 2.00% | -0.03% to 0.08% | 0.00% | 0.02% |
 | `validation-plate` | 6, 1.5 at the hole | 4,549 | Net-section Kt | 2.431 | 2.422 | 0.37% | 3.00% | -0.34% to 1.42% | -2.20% | 0.67% |
-| `validation-plate` | 6, 1.5 on the face of the hole | 5,428 | Net-section Kt | 2.456 | 2.422 | 1.43% | 3.00% | -0.31% to 1.43% | -0.55% | 1.34% |
+| `validation-plate` | 6, 1.5 on the face of the hole | 5,506 | Net-section Kt | 2.449 | 2.422 | 1.11% | 3.00% | -0.20% to 1.11% | -0.21% | 1.25% |
 | `thick-pipe` | 4.12 | 10,438 | Hoop stress inside | 16.58 MPa | 16.67 MPa | -0.50% | 1.00% | -0.62% to -0.43% | -1.23% | -0.20% |
 | `thick-pipe` | 4.12 | 10,438 | Hoop stress outside | 6.659 MPa | 6.667 MPa | -0.12% | 1.00% | -0.13% to -0.10% | -0.32% | -0.03% |
 | `thick-pipe` | 4.12 | 10,438 | Radial stress inside | -9.423 MPa | -10.00 MPa | 5.77% | 11.32% | 5.16% to 6.23% | 11.12% | 3.10% |
@@ -152,8 +152,8 @@ A mean can hide two faults that cancel, so Kt is also read on each side of the h
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `validation-plate` | Kt, side of smaller y | 2.416 | 2.422 | -0.23% | 3.67% | -0.86% to 1.58% | -0.66% | 0.62% |
 | `validation-plate` | Kt, side of larger y | 2.446 | 2.422 | 0.98% | 3.67% | 0.09% to 1.40% | -3.75% | 0.73% |
-| `validation-plate`, size on the face | Kt, side of smaller y | 2.461 | 2.422 | 1.61% | 3.67% | -1.53% to 1.61% | -1.02% | 1.25% |
-| `validation-plate`, size on the face | Kt, side of larger y | 2.452 | 2.422 | 1.24% | 3.67% | -0.03% to 1.24% | -0.07% | 1.44% |
+| `validation-plate`, size on the face | Kt, side of smaller y | 2.448 | 2.422 | 1.07% | 3.67% | -0.86% to 1.07% | -0.98% | 1.15% |
+| `validation-plate`, size on the face | Kt, side of larger y | 2.450 | 2.422 | 1.15% | 3.67% | 0.46% to 1.15% | 0.56% | 1.34% |
 | `thick-pipe` | Hoop stress inside | 16.57 MPa | 16.67 MPa | -0.57% | 1.00% | -0.78% to -0.50% | -1.46% | -0.23% |
 | `thick-pipe` | Hoop stress outside | 6.658 MPa | 6.667 MPa | -0.13% | 1.00% | -0.16% to -0.12% | -0.41% | -0.04% |
 | `thick-pipe` | Radial stress inside | -9.392 MPa | -10.00 MPa | 6.08% | 11.32% | 5.52% to 6.61% | 11.65% | 3.33% |
@@ -497,12 +497,15 @@ A wider set are 1,474 requests for 494 long parts: pipes, bars, angles, channels
 
 Elements can be smaller at chosen faces: at a hole, in a fillet, where a load acts. Each of these faces has a size, and the rule is the one that the app uses with Gmsh and that its estimate of the nodes is made for (`localSizing.ts`). On the face the elements have that size, and from there it grows by 0.5 for each unit of distance until it is the general one. This holds on the surface and inside.
 
+**Inside** each element is asked for the size in its middle too, not only at its corners. Those can all be on coarse walls far away while the size between them is small, as in a block with a narrow pocket. Its longest edge there is up to 1.8 times that size in four such blocks, where it was 2.1 times before. In an octahedron with edges 14 times as long as the size asked for inside, 99% of the elements stay below 2.5 times and the worst below 4 times. In a block with one size everywhere the worst is 2.45 times. An element may get longer than that only where a flat one beside it gets better by it.
+
 **The distance is that to the face**, not to points on it, so the size is the same all over a face however large it is. The face is held as the triangles of the first triangulation and the pieces of its edges, in a box tree. Where they are further from the exact face than a tenth of the size, they are halved, up to 4,000 times for each face, and what is left of that distance counts as none.
 
 **With everything else that has a say:**
 
 - **Curvature, thin walls, narrow strips and short edges.** The smallest size wins. So a size on a face never makes its elements larger.
 - **The least size** (a fifth of the general one) is a limit for what curvature and walls may ask for. A size on a face may be below it, and does not change it elsewhere.
+- **A general size far above the part** counts as one of the part. The sizes on faces get larger with it in proportion, so it has to stay a number.
 - **A size that is not below the general one** is not applied. Nor is one for a number that no face has, or the larger one of two for the same face. The answer says which of these it was, and the mesh is the same as without, to the last bit.
 - **Longer elements along straight pieces.** Next to a face with a size of its own nothing is drawn out as far as that size is felt. If the face runs along the straight piece itself, as the inner wall of a pipe does, that would leave nothing to draw out. There the elements keep the size around the piece and get longer along it.
 
@@ -516,27 +519,27 @@ A part without straight pieces starts with the third. So the sizes on faces are 
 
 **What the answer says.** `faceSizes` in its head has one entry for each size asked for, in the same order: `face`, `requestedSize`, then `usedSize` (the requested one times the factor), `meanEdge` and `longestEdge`, measured on the face between the corners of the elements, and `unused`, which is null or `not-finer`, `no-such-face` or `finer-rule`. A longest edge several times the used size says that the face runs along a straight piece whose elements are longer. `faceSizes` is left out if none were asked for.
 
-**What comes out.** Each of 64 parts of the qualification list was meshed five times with sizes on faces: three times on one face, at 0.25, 0.4 and 0.15 times its medium size, once on all faces at 0.6 times, and once on one face at 0.2 times with a limit of 6,000 nodes. 315 of the 320 have a mesh. The other five, the swept elbow, the seed holder tray, the tapped block, the threaded rod and the spring with 6,000 nodes, are refused at that limit without a size on a face too. Where the elements have equal sides the mean edge on the face is at most 1.14 times the used size, and in the median of the single faces 0.98 times. The longest edge is at most 1.55 times that size but in eight meshes, of a rod and a block with a thread and of a block with a tangent ball, where it goes up to 3 times. Such edges are where faces meet at an angle of nearly zero or where smaller elements were needed around edges that had to stay straight.
+**What comes out.** Each of 64 parts of the qualification list was meshed five times with sizes on faces: three times on one face, at 0.25, 0.4 and 0.15 times its medium size, once on all faces at 0.6 times, and once on one face at 0.2 times with a limit of 6,000 nodes. 315 of the 320 have a mesh. The other five, the swept elbow, the seed holder tray, the tapped block, the threaded rod and the spring with 6,000 nodes, are refused at that limit without a size on a face too. Where the elements have equal sides the mean edge on the face is at most 1.14 times the used size, and in the median of the single faces 0.98 times. The longest edge is at most 1.55 times that size but in nine meshes, of a rod and a block with a thread and of a block with a tangent ball, where it goes up to 3 times. Such edges are where faces meet at an angle of nearly zero or where smaller elements were needed around edges that had to stay straight.
 
-One mesh has an element that the app refuses: the block with a tangent ball, with 0.15 times the size on one face, has a lowest SICN of 0.012. The mesher returns such a mesh and says so in `minSicn`, as it does without sizes on faces. With elements small everywhere that part stays above 0.08.
+One mesh has an element that the app refuses: the block with a tangent ball, with 0.15 times the size on one face, has a lowest SICN of 0.01. The mesher returns such a mesh and says so in `minSicn`, as it does without sizes on faces. With elements small everywhere that part stays above 0.08.
 
 **Against the estimate of the app.** It was fitted to meshes of Gmsh. The nodes of ten-node meshes, with sizes in mm, and in the last column how many nodes the sizes on the faces add, as a multiple of what they add to the estimate:
 
 | Part | Size | Nodes | Estimate | Sizes on faces | Nodes | Estimate | Added |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `validation-plate` | 6 | 3,084 | 3,165 | 1.5 on face 5 | 5,428 | 4,671 | 1.56 |
-| `validation-plate` | 6 | 3,084 | 3,165 | 0.75 on face 5 | 11,852 | 9,787 | 1.32 |
-| `validation-plate` | 4 | 10,539 | 7,230 | 1 on face 4 | 16,216 | 11,078 | 1.48 |
-| `validation-cantilever` | 9.16 | 2,154 | 1,518 | 3 on face 2 | 7,930 | 6,120 | 1.26 |
-| `validation-cantilever` | 9.16 | 2,154 | 1,518 | 1 on face 4 | 11,709 | 8,455 | 1.38 |
-| `beam-mm` | 6 | 5,349 | 3,824 | 2 on face 0 | 18,348 | 13,350 | 1.36 |
-| `demo-bracket` | 4.89 | 12,287 | 4,409 | 1 on face 1, 1 on face 2 | 16,566 | 8,835 | 0.97 |
-| `thick-pipe` | 4.12 | 10,438 | 7,830 | 1.5 on face 3 | 33,800 | 24,321 | 1.42 |
-| `tiny-details` | 18.1 | 13,677 | 2,953 | 6 on face 0 | 34,267 | 18,187 | 1.35 |
+| `validation-plate` | 6 | 3,084 | 3,165 | 1.5 on face 5 | 5,506 | 4,671 | 1.61 |
+| `validation-plate` | 6 | 3,084 | 3,165 | 0.75 on face 5 | 12,151 | 9,787 | 1.37 |
+| `validation-plate` | 4 | 10,539 | 7,230 | 1 on face 4 | 16,291 | 11,078 | 1.49 |
+| `validation-cantilever` | 9.16 | 2,154 | 1,518 | 3 on face 2 | 8,256 | 6,120 | 1.33 |
+| `validation-cantilever` | 9.16 | 2,154 | 1,518 | 1 on face 4 | 11,902 | 8,455 | 1.41 |
+| `beam-mm` | 6 | 5,349 | 3,824 | 2 on face 0 | 18,645 | 13,350 | 1.40 |
+| `demo-bracket` | 4.89 | 12,287 | 4,409 | 1 on face 1, 1 on face 2 | 16,901 | 8,835 | 1.04 |
+| `thick-pipe` | 4.12 | 10,438 | 7,830 | 1.5 on face 3 | 34,525 | 24,321 | 1.46 |
+| `tiny-details` | 18.1 | 13,677 | 2,953 | 6 on face 0 | 34,839 | 18,187 | 1.39 |
 
 So the sizes on faces add up to 1.6 times as many nodes as the app expects, 1.4 times in the median, and never far fewer. The rest of a mesh is above the estimate by as much on plain parts, and by more where details or thin walls decide, which it does not know. The app should raise its factors when it changes to this mesher. If the estimate is too low nothing breaks: the node limit holds, and the elements get larger. `estimate.accuracy.ts` checks that the added nodes stay between half and twice the estimate.
 
-**Against theory.** `validation-plate`, the plate with a hole of [Solver accuracy on these meshes](#solver-accuracy-on-these-meshes) but with 1.5 mm asked for on the wall of the hole in place of more elements around a circle, has Kt 1.4% above the fit of Heywood with 5,428 nodes. Nearby meshes are between -0.3% and 1.4%, one with elements 1.5 times smaller is at 1.3%, and the true value for this part is about 1.4% above the fit. The same plate with 1.5 mm everywhere has 149,970 nodes.
+**Against theory.** `validation-plate`, the plate with a hole of [Solver accuracy on these meshes](#solver-accuracy-on-these-meshes) but with 1.5 mm asked for on the wall of the hole in place of more elements around a circle, has Kt 1.1% above the fit of Heywood with 5,506 nodes. Nearby meshes are between -0.2% and 1.1%, one with elements 1.5 times smaller is at 1.3%, and the true value for this part is about 1.4% above the fit. The same plate with 1.5 mm everywhere has 149,970 nodes.
 
 ## Qualification list
 
@@ -645,15 +648,15 @@ The parts with sizes on faces, from a later run of all 148 tries on the same day
 
 | Part | Size | Sizes on faces | Nodes | Elements | Lowest SICN | Time, s |
 | --- | --- | --- | --- | --- | --- | --- |
-| validation-plate-fine-hole | 6 / 4 | 1.5 on face 5 | 5,418 / 12,347 | 2,794 / 6,958 | 0.500 / 0.530 | 0.1 / 0.1 |
-| demo-bracket-fine-holes | 4.89 / 3.26 | 1 on faces 1 and 2 | 16,609 / 26,529 | 9,495 / 15,889 | 0.447 / 0.302 | 0.4 / 0.4 |
-| pipe-tee-fine-branch | 3.04 / 2 | 1 on face 5 | 31,938 / 57,591 | 17,908 / 33,976 | 0.362 / 0.465 | 1.0 / 1.4 |
-| ring-torus-fine | 3.57 / 2.38 | 1.2 on face 0 | 32,270 / 33,621 | 19,263 / 20,113 | 0.488 / 0.439 | 1.1 / 1.4 |
-| fillet-variable-fine-fillet | 3.74 / 2.49 | 0.8 on face 6 | 22,228 / 45,112 | 14,070 / 30,113 | 0.498 / 0.507 | 1.8 / 2.2 |
-| spur-gear-fine-tooth | 2.84 / 1.9 | 0.3 on faces 2 and 4 | 45,449 / 73,068 | 25,829 / 42,765 | 0.218 / 0.104 | 3.7 / 4.6 |
-| boss-root-fillet-inch-fine-root | 0.1516 / 0.1012 inch | 0.03 on face 8 | 24,135 / 34,743 | 15,147 / 21,897 | 0.453 / 0.300 | 0.6 / 0.7 |
-| thin-tray-fine-floor | 3.88 / 1.94 | 1.2 on face 5 | 51,562 / 72,863 | 25,874 / 36,492 | 0.306 / 0.304 | 0.8 / 1.9 |
-| box-with-bore-fine-bore | 3.74 / 2.49 | 0.8 on face 6 | 31,797 / 53,752 | 20,130 / 35,301 | 0.496 / 0.442 | 0.8 / 1.1 |
+| validation-plate-fine-hole | 6 / 4 | 1.5 on face 5 | 5,494 / 12,439 | 2,850 / 7,026 | 0.509 / 0.499 | 0.1 / 0.3 |
+| demo-bracket-fine-holes | 4.89 / 3.26 | 1 on faces 1 and 2 | 16,907 / 26,778 | 9,717 / 16,074 | 0.446 / 0.303 | 0.8 / 0.8 |
+| pipe-tee-fine-branch | 3.04 / 2 | 1 on face 5 | 32,352 / 57,939 | 18,210 / 34,236 | 0.362 / 0.470 | 1.9 / 3.9 |
+| ring-torus-fine | 3.57 / 2.38 | 1.2 on face 0 | 33,098 / 34,219 | 19,865 / 20,553 | 0.482 / 0.370 | 2.2 / 1.6 |
+| fillet-variable-fine-fillet | 3.74 / 2.49 | 0.8 on face 6 | 22,893 / 45,732 | 14,567 / 30,577 | 0.450 / 0.486 | 3.4 / 6.5 |
+| spur-gear-fine-tooth | 2.84 / 1.9 | 0.3 on faces 2 and 4 | 45,653 / 73,252 | 25,979 / 42,905 | 0.223 / 0.104 | 5.4 / 8.1 |
+| boss-root-fillet-inch-fine-root | 0.1516 / 0.1012 inch | 0.03 on face 8 | 25,225 / 35,315 | 15,963 / 22,317 | 0.320 / 0.451 | 0.9 / 1.3 |
+| thin-tray-fine-floor | 3.88 / 1.94 | 1.2 on face 5 | 51,693 / 73,075 | 25,971 / 36,650 | 0.306 / 0.304 | 1.0 / 1.4 |
+| box-with-bore-fine-bore | 3.74 / 2.49 | 0.8 on face 6 | 32,294 / 53,436 | 20,499 / 35,063 | 0.329 / 0.461 | 1.4 / 1.8 |
 
 **Close to the limit.** Rounding decides ties, so all meshed parts were made again in 12 variants whose sines, cosines and arcs differ in the last digit. None of the 1,536 meshes was below 0.05. The lowest and highest values of the parts that were below 0.1 in any of them:
 
