@@ -49,12 +49,12 @@ geometry, mesh, load, or result is sent to a server for computation.
 - `@openfea/solver-cpu` owns sparse static elasticity, implicit Newmark MDOF
   dynamics, modal analysis, buckling, harmonic response, nonlinear statics and
   steady-state conduction. They factor the stiffness or conductivity matrix
-  directly with the kernel. SSOR-preconditioned conjugate gradients remain for
-  single static load cases and thermal studies whose factor does not fit in
-  memory.
+  directly with the kernel. Linear statics and conduction from 30,000 unknowns
+  use its multigrid solver instead. SSOR-preconditioned conjugate gradients
+  remain for a single load case that neither can solve.
 - `@openfea/kernel` is a Rust crate compiled to WebAssembly, with a
   single-threaded and a multithreaded build. It holds the sparse factorization,
-  the eigenvalue solver and the element matrices. See
+  the multigrid solver, the eigenvalue solver and the element matrices. See
   [numerical-kernel.md](../architecture/numerical-kernel.md).
 - `@openfea/mesh-intake` provides WebAssembly Gmsh geometry-to-volume-mesh
   execution. It returns the mesh with the CAD face id of every boundary facet
@@ -114,15 +114,18 @@ dependency. See [cloud-retirement.md](../cloud-retirement.md).
 
 Two limits decide whether a model is solved.
 
-**Memory of the factorization.** Once the matrix is assembled, the kernel
+**Memory of the factorization.** It binds every study but linear statics and
+conduction, which are solved by multigrid in little more than twice the memory of
+their matrix: 0.9 GB at 500,000 DOF. Once the matrix is assembled, the kernel
 analyzes its pattern and knows the size of the factor before computing it.
 `memoryShortage` (`packages/solver-cpu/src/memory.ts`) adds the matrix copy, the
 working arrays and the eigenvectors, and compares the sum with what the kernel
 may use: 4 GiB, the WebAssembly address space, or half the memory the browser
 reports for the device if that is less. A model that does not fit
 
-- is solved by conjugate gradients if it is a linear static study with one load
-  case or a thermal study, with a warning that names both numbers;
+- is solved by multigrid if it is a linear static or a thermal study;
+- is solved by plain conjugate gradients, with a warning that names both numbers,
+  if multigrid gives up too and there is one load case;
 - is refused otherwise (`factor-exceeds-memory`), with both numbers and what
   helps: a coarser mesh or local sizes.
 

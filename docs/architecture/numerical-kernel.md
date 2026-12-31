@@ -8,10 +8,10 @@ What should run the numerics if OpenFEA is to come close to paid FEA systems whi
 
 ## Decision
 
-1. **Write our own kernel, limited to numerics.** `packages/kernel` is a dependency-free Rust crate compiled to WebAssembly. It holds sparse factorization, eigenvalues and element matrices.
+1. **Write our own kernel, limited to numerics.** `packages/kernel` is a dependency-free Rust crate compiled to WebAssembly. It holds sparse factorization, a multigrid solver, eigenvalues and element matrices.
 2. **Keep TypeScript for everything else.** Model validation, boundary conditions, provenance, reports and the interface stay where they are.
 3. **Keep Gmsh and OpenCASCADE** for meshing and CAD for now. On 2026-12-25 we decided to replace both with our own software, one step at a time: see [STEP reader](step-reader.md).
-4. **Keep the TypeScript conjugate-gradient solver.** It checks the kernel independently in tests and takes over for a single static or thermal solve whose factor does not fit in memory.
+4. **Keep the TypeScript conjugate-gradient solver.** It checks the kernel independently in tests and takes over for a single static or thermal solve where neither solver of the kernel can go on.
 
 ## Why not rewrite the whole project?
 
@@ -39,9 +39,31 @@ Measured in Node on the same machine with one thread (`docs/validation/solve-lad
 
 CalculiX, run natively and outside the product, remains useful as a validation reference.
 
+## Multigrid for large models
+
+Added on 2026-12-31. The work of a factorization grows with the square of the unknowns and its memory with the power 4/3. Multigrid, as the preconditioner of conjugate gradients, needs both in proportion to the unknowns. `packages/kernel/src/multigrid.rs` has it:
+
+- **Levels.** A Tet10 mesh goes to its corner nodes first: a mid-edge node moves with the mean of the two ends of its edge. Every further level comes from the matrix alone, by smoothed aggregation (Vaněk, Mandel and Brezina 1996). Clusters of nodes move as rigid bodies, or share one temperature. At 3,000 unknowns the factorization solves the rest.
+- **Smoother.** Three steps of a fourth-kind Chebyshev polynomial in block-Jacobi ([Lottes 2022](https://arxiv.org/abs/2202.08830)). Gauss-Seidel would make the result depend on how rows are split across threads; this does not, so the rule of equal bits still holds.
+- **When it stops.** At the relative residual asked for (1e-10), once the last step has changed the solution by less than 1e-8. The true residual decides, not the one that is updated along the way. Rounding keeps it above 1e-10 on slender parts, so each equation is first allowed the rounding of its own terms, 8 times the machine precision. One allowance for the whole model would let a stiff part hide an error in a soft one. The backward error then is near 3e-16, as with the direct solver.
+- **Who takes it.** `prefersMultigrid`: a static or heat study from 30,000 unknowns with at most 10 right-hand sides. Everything else needs the factorization itself or solves with it hundreds of times.
+- **When it gives up.** After 300 iterations, when the residual stops falling, on a pivot below 1e-12 in the coarsest level or an empty row (something is free to move), or on a matrix that is not positive definite. The direct solver then takes the matrix and starts over. The other way round, multigrid takes a matrix whose factor does not fit.
+
+| Case | Iterations |
+| --- | ---: |
+| Block, bracket and slender bar of the solve ladder, 75,000 to 500,000 unknowns | 17 to 23 |
+| Block of 1,000,000 unknowns | 18 |
+| Plate, 50 times as wide as thick | 44 |
+| Five STEP parts, one with elements as poor as minSICN 0.05 | 18 to 75 |
+| Poisson's ratio 0.49 / 0.499 | 62 / 184 |
+| Steel tied to steel / to aluminium, meshes that do not match | 76 / 92 |
+| Steel tied to plastic, a hundred times softer | gives up |
+
+The last row is a real limit. A tie is a penalty of 100 times the stiffest material, so on the soft side it is 10,000 times as stiff as the elements behind it, and no coarse level follows both. Such a part still needs the memory for a factorization.
+
 ## Limits
 
-- **The factor sets the ceiling, not the number of unknowns.** WebAssembly addresses 4 GB. A block reaches that just above 300,000 unknowns, an L-bracket just below 500,000, a 50:1 bar above that ([measurements](../validation/solve-ladder.md)). A cube with a million unknowns needs an 18 GB factor.
+- **The factor sets the ceiling of every study but static and heat.** WebAssembly addresses 4 GB. A block reaches that just above 300,000 unknowns, an L-bracket just below 500,000, a 50:1 bar above that ([measurements](../validation/solve-ladder.md)). A cube with a million unknowns needs an 18 GB factor.
 - **No pivoting.** The factorization is safe for supported structures and for eigenvalue shifts. Lagrange-multiplier contact and mixed displacement-pressure elements need pivoting first, or a penalty or augmented form.
 - **Loss of the last digits.** Slender parts leave a relative residual near 1e-7 whatever the solver. The kernel therefore accepts a solution by its backward error (1e-13), which measures what the solver can control.
 
@@ -60,7 +82,7 @@ A wrong answer shown as converged is the worst result a solver can give, so the 
 | The caller asked to stop | `KernelStoppedError` | `cancelled` |
 
 - **Telling a fault from a lack of memory.** Both end in the same WebAssembly trap. A panic hook and an allocation hook therefore write the first cause into fixed memory, which the bindings read after the trap. A trap without a recorded cause counts as a fault. After either the instance is unusable, and the next solve gets a new one.
-- **Falling back.** `auto` still hands a single static or thermal solve to conjugate gradients after a fault. The diagnostics then give `kernel-fault` as the reason, with the panic's text in `fallbackDetail`, and not a lack of memory.
+- **Falling back.** After a fault `auto` goes on with the other solver of the kernel, and with plain conjugate gradients if that fails too and there is one right-hand side. The diagnostics then give `kernel-fault` as the reason, with the panic's text in `fallbackDetail`, and not a lack of memory.
 - **Checking the pattern.** The factorization reads one triangle and orders whole nodes, so what has to be symmetric is which nodes are coupled. The check runs once per analysis, in time proportional to the entries: 4% of the CPU time of an analysis with 26,000 unknowns, and too little to measure with 202,000. A pair with some of its nine entries missing is fine.
 - **Entries that cancel.** Assembly drops sums that are exactly zero. Rounding can let a[i][j] cancel and leave 1e-34 in a[j][i], which happens where quadratic meshes are tied. If that ever leaves a whole pair of nodes one-sided, `withMirrorEntries` adds the missing zeros and the analysis runs again. It leaves anything larger than rounding alone, and the kernel refuses it.
 - **Exceptions from `onProgress`.** An exception must not unwind through compiled code, where it would leave locks held and stack memory claimed. The bindings catch it, stop the kernel, and throw it again once the kernel has returned.
@@ -70,11 +92,12 @@ A wrong answer shown as converged is the worst result a solver can give, so the 
 
 ## What comes next in the kernel
 
-1. Conjugate gradients with p-multigrid (Tet10 → Tet4 → algebraic). Prototype measurements: 18–31 iterations up to 305,000 unknowns, five times faster than factorization for one load on a chunky part, for 9% more memory than the matrix. This is the way past 300,000 unknowns. Near-incompressible materials (ν > 0.48) stay with the direct solver.
-2. A single-precision factor with double-precision refinement, which halves memory.
-3. A 64-bit build for large models. Safari has supported it only since version 27.3.
+Nothing is planned. Two things would raise the ceiling of the studies that need a factorization:
 
-After the first item, stop. Large rotations, shells and published benchmarks separate OpenFEA from paid tools more than solver speed does.
+1. A single-precision factor with double-precision refinement, which halves memory.
+2. A 64-bit build for large models. Safari has supported it only since version 27.3.
+
+Large rotations, shells and published benchmarks separate OpenFEA from paid tools more than solver speed does.
 
 ## Maintenance
 

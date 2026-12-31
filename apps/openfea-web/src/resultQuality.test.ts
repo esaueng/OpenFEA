@@ -164,7 +164,7 @@ describe("result quality", () => {
     const warning = (id: string, message: string) => ({ id, message, severity: "warning" as const, source: "solver" as const, suggestedActions: [] });
     const linesOf = (diagnostics: StructuralResultSummary["diagnostics"]) => assess(structural({ diagnostics }), settled).lines.filter(({ status }) => status !== "pass");
     expect(linesOf([])).toEqual([]);
-    expect(linesOf([warning("kernel-fault", "A fault."), warning("kernel-fault", "Heating: A fault.")])).toEqual([{ id: "solver_fault", label: "Direct solver", value: "Stopped by a fault", status: "check", detail: "A fault. Heating: A fault." }]);
+    expect(linesOf([warning("kernel-fault", "A fault."), warning("kernel-fault", "Heating: A fault.")])).toEqual([{ id: "solver_fault", label: "Solver", value: "Stopped by a fault", status: "check", detail: "A fault. Heating: A fault." }]);
     expect(linesOf([warning("iterative-solver", "It needs 5.2 GB.")])).toEqual([{ id: "solver_memory", label: "Direct solver", value: "Too little memory", status: "check", detail: "It needs 5.2 GB." }]);
   });
 

@@ -11,6 +11,7 @@ use crate::assembly::{
 use crate::eigen::{block_lanczos, csr_apply, Operator, Unfinished};
 use crate::factor::{CsrView, Factor};
 use crate::fault;
+use crate::multigrid::{Failure, Finest, Multigrid, Nodes};
 use crate::pattern::{check_pattern, InvalidPattern, OneSided};
 use crate::plasticity::{Hardening, PlasticPoint};
 use crate::pool;
@@ -18,7 +19,7 @@ use crate::refine::solve_refined;
 use crate::symbolic::{analyze, Symbolic};
 use std::alloc::{alloc, dealloc, Layout};
 
-pub const ABI_VERSION: u32 = 3;
+pub const ABI_VERSION: u32 = 4;
 
 pub struct Matrix {
     row_offsets: Vec<u32>,
@@ -45,6 +46,8 @@ const STATUS_OK: i32 = 0;
 const STATUS_OUT_OF_MEMORY: i32 = 1;
 const STATUS_STOPPED: i32 = 2;
 const STATUS_NOT_FINITE: i32 = 3;
+const STATUS_UNSUITABLE: i32 = 4;
+const STATUS_MALFORMED: i32 = 5;
 
 fn all_finite(values: &[f64]) -> bool {
     values.iter().all(|value| value.is_finite())
@@ -305,6 +308,97 @@ pub unsafe extern "C" fn ldlt_solve_refined(
 #[no_mangle]
 pub unsafe extern "C" fn ldlt_free(ldlt: *mut Ldlt) {
     drop(Box::from_raw(ldlt));
+}
+
+/// Prepares multigrid for `matrix`, which this call consumes. `fields` is 3 for
+/// displacements and 1 for a temperature. Unknown `i` is `node * fields + axis`
+/// in `unknowns`; `coordinates` holds x, y and z per node and `ends` the two
+/// ends of the edge each node is the middle of, or twice `u32::MAX`.
+///
+/// Null, with the reason in `status`, when it cannot be done.
+#[no_mangle]
+pub unsafe extern "C" fn multigrid_new(
+    matrix: *mut Matrix,
+    unknowns: *const u32,
+    fields: usize,
+    node_count: usize,
+    coordinates: *const f64,
+    ends: *const u32,
+    status: *mut i32,
+) -> *mut Multigrid {
+    // Freed before the coarse levels are made, which then take its place.
+    let matrix = Box::from_raw(matrix);
+    let build = || {
+        if !all_finite(&matrix.values) {
+            return Err(STATUS_NOT_FINITE);
+        }
+        let nodes = Nodes {
+            fields,
+            unknowns: core::slice::from_raw_parts(unknowns, matrix.row_offsets.len() - 1),
+            coordinates: core::slice::from_raw_parts(coordinates, node_count * 3),
+            ends: core::slice::from_raw_parts(ends, node_count * 2),
+        };
+        let finest = Finest::new(matrix.view(), nodes).map_err(status_of)?;
+        drop(matrix);
+        Multigrid::new(finest).map_err(status_of)
+    };
+    match build() {
+        Ok(multigrid) => Box::into_raw(Box::new(multigrid)),
+        Err(reason) => {
+            *status = reason;
+            core::ptr::null_mut()
+        }
+    }
+}
+
+fn status_of(failure: Failure) -> i32 {
+    match failure {
+        Failure::OutOfMemory => STATUS_OUT_OF_MEMORY,
+        Failure::Stopped => STATUS_STOPPED,
+        Failure::Unsuitable => STATUS_UNSUITABLE,
+        Failure::Malformed => STATUS_MALFORMED,
+    }
+}
+
+/// Writes: levels, smallest pivot ratio of the coarsest one.
+#[no_mangle]
+pub unsafe extern "C" fn multigrid_info(multigrid: *const Multigrid, out: *mut f64) {
+    *out = (*multigrid).depth() as f64;
+    *out.add(1) = (*multigrid).min_pivot_ratio();
+}
+
+/// Writes: relative residual, backward error, iterations, whether it converged.
+#[no_mangle]
+pub unsafe extern "C" fn multigrid_solve(
+    multigrid: *mut Multigrid,
+    b: *const f64,
+    x: *mut f64,
+    tolerance: f64,
+    max_iterations: u32,
+    out: *mut f64,
+) -> i32 {
+    let multigrid = &mut *multigrid;
+    let rows = multigrid.unknowns();
+    match multigrid.solve(
+        core::slice::from_raw_parts(b, rows),
+        core::slice::from_raw_parts_mut(x, rows),
+        tolerance,
+        max_iterations,
+    ) {
+        Ok(solved) => {
+            *out = solved.relative_residual;
+            *out.add(1) = solved.backward_error;
+            *out.add(2) = solved.iterations as f64;
+            *out.add(3) = solved.converged as u32 as f64;
+            STATUS_OK
+        }
+        Err(failure) => status_of(failure),
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn multigrid_free(multigrid: *mut Multigrid) {
+    drop(Box::from_raw(multigrid));
 }
 
 /// Largest eigenvalues of `A⁻¹ B`. `B` is `diagonal` when that is not null,

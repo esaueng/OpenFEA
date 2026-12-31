@@ -4,10 +4,11 @@ import { kernelMemoryBudget } from "./memory";
 
 export type { KernelHelperStart } from "./helper";
 
-const ABI_VERSION = 3;
+const ABI_VERSION = 4;
 const STATUS_OUT_OF_MEMORY = 1;
 const STATUS_STOPPED = 2;
 const STATUS_NOT_FINITE = 3;
+const STATUS_MALFORMED = 5;
 const FAULT_MEMORY = 1;
 const PAGE_BYTES = 65_536;
 const HELPER_STACK_BYTES = 1 << 20;
@@ -80,6 +81,36 @@ export type EigenRequest = {
   tolerance?: number;
   /** Upper bound on the Krylov basis; the solver stops earlier once converged. */
   maxBasis?: number;
+  onProgress?: KernelProgress;
+};
+
+/** The mesh behind a matrix, from which multigrid makes its coarse levels. */
+export type NodeLayout = {
+  /** Unknowns of a free node: three displacements, or one temperature. */
+  fields: 1 | 3;
+  /** `node * fields + axis` of every unknown. */
+  unknowns: ArrayLike<number>;
+  /** x, y, z per node. */
+  coordinates: ArrayLike<number>;
+  /** Per node the two ends of the edge it is the middle of, or -1 twice. Absent without mid-edge nodes. */
+  ends?: Int32Array;
+};
+
+export type MultigridSolution = {
+  solution: Float64Array;
+  iterations: number;
+  /** True ‖b − Ax‖ / ‖b‖. */
+  relativeResidual: number;
+  /** ‖b − Ax‖∞ / (‖A‖∞‖x‖∞ + ‖b‖∞), at rounding level where the residual cannot fall further. */
+  backwardError: number;
+  /** The residual met the tolerance, or is down to rounding. */
+  converged: boolean;
+};
+
+export type MultigridRequest = {
+  /** Residual to reach, relative to the right-hand side. Defaults to 1e-10. */
+  tolerance?: number;
+  maxIterations?: number;
   onProgress?: KernelProgress;
 };
 
@@ -174,8 +205,16 @@ export class KernelInputError extends Error {
   }
 }
 
+/** Multigrid is no use for this matrix: it is too small, not positive definite, or has no coarser version. */
+export class MultigridUnsuitableError extends Error {
+  constructor() {
+    super("The matrix is not suited to the multigrid solver.");
+    this.name = "MultigridUnsuitableError";
+  }
+}
+
 /**
- * Receives the finished fraction of a factorization or eigensolution. Return
+ * Receives the finished fraction of one long call. Return
  * true to stop it. An exception stops it too, and is thrown again once the
  * kernel has returned. It runs inside a kernel call, so it must not call the
  * kernel.
@@ -241,6 +280,10 @@ type KernelExports = {
   ldlt_solve(ldlt: number, rhs: number, count: number): void;
   ldlt_solve_refined(ldlt: number, matrix: number, b: number, x: number, maxSteps: number, out: number): void;
   ldlt_free(ldlt: number): void;
+  multigrid_new(matrix: number, unknowns: number, fields: number, nodes: number, coordinates: number, ends: number, status: number): number;
+  multigrid_info(multigrid: number, out: number): void;
+  multigrid_solve(multigrid: number, b: number, x: number, tolerance: number, maxIterations: number, out: number): number;
+  multigrid_free(multigrid: number): void;
   eigen_solve(
     ldlt: number, bMatrix: number, diagonal: number, innerMatrix: number, wanted: number, tolerance: number,
     maxBasis: number, values: number, residuals: number, vectors: number, basis: number
@@ -314,7 +357,7 @@ export class Kernel {
     this.exports.fault_watch();
   }
 
-  /** Threads used by a factorization, this one included. */
+  /** Threads used by a solve, this one included. */
   get threadCount(): number {
     return this.exports.pool_threads();
   }
@@ -329,6 +372,15 @@ export class Kernel {
    */
   analyze(matrix: SymmetricCsr, blockOf?: Int32Array | Uint32Array): SparseFactor {
     return new SparseFactor(this, matrix, blockOf);
+  }
+
+  /**
+   * Prepares conjugate gradients with a multigrid preconditioner for a
+   * positive definite matrix. Throws a `MultigridUnsuitableError` for one it
+   * cannot help with.
+   */
+  createMultigrid(matrix: SymmetricCsr, nodes: NodeLayout, onProgress?: KernelProgress): Multigrid {
+    return new Multigrid(this, matrix, nodes, onProgress);
   }
 
   /** Copies a tetrahedral solid mesh into the kernel for assembling its operators. */
@@ -764,6 +816,83 @@ export class SparseFactor {
 
   private requireFactor(): void {
     if (!this.factorInfo) throw new Error("Call factorize() before solving.");
+  }
+}
+
+/**
+ * Conjugate gradients with a multigrid preconditioner, reusable for further
+ * right-hand sides. It takes two to three times the memory of the matrix.
+ */
+export class Multigrid {
+  readonly unknowns: number;
+  /** Levels, the finest and the factorized coarsest one included. */
+  readonly levels: number;
+  /**
+   * Smallest pivot of the coarsest level relative to its diagonal. Free motion
+   * of a whole body leaves one near 1e-13; it is 0 for a matrix that is not
+   * positive definite.
+   */
+  readonly minPivotRatio: number;
+  private readonly matrixBytes: number;
+  private multigrid = 0;
+
+  /** @internal Use `Kernel.createMultigrid`. */
+  constructor(private readonly kernel: Kernel, matrix: SymmetricCsr, nodes: NodeLayout, onProgress: KernelProgress | undefined) {
+    this.unknowns = matrix.rowCount;
+    this.matrixBytes = matrix.rowPtr[matrix.rowCount] * 12;
+    requireLength(nodes.unknowns, this.unknowns, "node numbers");
+    const nodeCount = nodes.coordinates.length / 3;
+    if (!Number.isInteger(nodeCount)) throw new KernelInputError("malformed", "Coordinates must hold x, y and z for every node.");
+    if (nodes.ends) requireLength(nodes.ends, nodeCount * 2, "edge ends");
+    this.multigrid = kernel.withScratch(nodeCount * 32 + this.unknowns * 4 + 4, (coordinates) => {
+      const ends = coordinates + nodeCount * 24;
+      const unknowns = ends + nodeCount * 8;
+      const status = unknowns + this.unknowns * 4;
+      kernel.f64(coordinates, nodeCount * 3).set(nodes.coordinates);
+      // As unsigned numbers -1 is the kernel's mark for "none".
+      if (nodes.ends) kernel.u32(ends, nodeCount * 2).set(nodes.ends);
+      else kernel.u32(ends, nodeCount * 2).fill(-1);
+      kernel.u32(unknowns, this.unknowns).set(nodes.unknowns);
+      // The call takes the matrix over, whatever comes of it.
+      const uploaded = kernel.uploadMatrix(matrix);
+      const multigrid = kernel.run(() => kernel.raw.multigrid_new(uploaded, unknowns, nodes.fields, nodeCount, coordinates, ends, status), onProgress);
+      if (multigrid === 0) this.fail(kernel.u32(status, 1)[0]);
+      return multigrid;
+    });
+    [this.levels, this.minPivotRatio] = kernel.withScratch(16, (pointer) => {
+      kernel.raw.multigrid_info(this.multigrid, pointer);
+      return kernel.f64(pointer, 2).slice();
+    });
+  }
+
+  /** Solves from zero. A solution that did not converge is returned as such. */
+  solve(rhs: Float64Array, { tolerance = 1e-10, maxIterations = 500, onProgress }: MultigridRequest = {}): MultigridSolution {
+    if (!this.multigrid) throw new Error("The multigrid solver was disposed.");
+    requireLength(rhs, this.unknowns, "loads");
+    if (!(tolerance > 0 && tolerance < 1)) throw new KernelInputError("malformed", `${tolerance} is not a tolerance between 0 and 1.`);
+    const { kernel, unknowns } = this;
+    return kernel.withScratch(unknowns * 16 + 32, (pointer) => {
+      const x = pointer + unknowns * 8;
+      const out = x + unknowns * 8;
+      kernel.f64(pointer, unknowns).set(rhs);
+      const status = kernel.run(() => kernel.raw.multigrid_solve(this.multigrid, pointer, x, tolerance, maxIterations, out), onProgress);
+      if (status !== 0) this.fail(status);
+      const [relativeResidual, backwardError, iterations, converged] = kernel.f64(out, 4);
+      return { solution: kernel.f64(x, unknowns).slice(), iterations, relativeResidual, backwardError, converged: converged !== 0 };
+    });
+  }
+
+  dispose(): void {
+    if (this.multigrid && this.kernel.usable) this.kernel.raw.multigrid_free(this.multigrid);
+    this.multigrid = 0;
+  }
+
+  private fail(status: number): never {
+    if (status === STATUS_OUT_OF_MEMORY) throw new KernelMemoryError(2 * this.matrixBytes);
+    if (status === STATUS_STOPPED) throw new KernelStoppedError();
+    if (status === STATUS_NOT_FINITE) throw new KernelInputError("not-finite", "The matrix holds a value that is not a finite number.");
+    if (status === STATUS_MALFORMED) throw new KernelInputError("malformed", "The nodes do not fit the matrix, or a mid-edge node has no corners.");
+    throw new MultigridUnsuitableError();
   }
 }
 

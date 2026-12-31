@@ -1,7 +1,7 @@
 # @openfea/kernel
 
-The numerical core of OpenFEA: a sparse direct solver, an eigensolver and solid
-element operators, written in Rust without dependencies and compiled to
+The numerical core of OpenFEA: a sparse direct solver, a multigrid
+solver, an eigensolver and solid element operators, written in Rust without dependencies and compiled to
 WebAssembly. The TypeScript bindings embed the compiled module, so nothing is
 fetched at run time and web development does not need a Rust toolchain.
 
@@ -15,6 +15,7 @@ validation, boundary conditions, results and provenance stay in TypeScript.
 | Ordering | Multilevel nested dissection on the node graph, minimum degree at the leaves |
 | Factorization | Supernodal left-looking LDLᵀ with 128-bit SIMD, optionally multithreaded |
 | Solve | Iterative refinement; reports the true residual and the backward error |
+| Large models | Conjugate gradients with a multigrid preconditioner: corner nodes of quadratic elements, then smoothed aggregation |
 | Eigenpairs | Shift-invert block Lanczos with full reorthogonalization, for vibration and buckling |
 | Elements | Tet4 and Tet10 stiffness, geometric stiffness and thermal-strain load |
 
@@ -41,6 +42,11 @@ const factor = kernel.analyze(matrix, nodeOfUnknown);
 if (factor.factorize().perturbedPivots > 0) throw new Error("Singular");
 const { solution, relativeResidual } = factor.solveRefined(load);
 ```
+
+`kernel.createMultigrid(matrix, nodes)` is the way past the memory of the factor.
+It needs the mesh behind the matrix and throws `MultigridUnsuitableError` where
+it is no help; check `converged` and `minPivotRatio`, and go back to the
+factorization.
 
 Calls block the calling thread; run them in a worker. `createKernel` starts
 helper threads where the page is cross-origin isolated, and falls back to one

@@ -1,5 +1,5 @@
 import type { DisplayModel, DynamicSolverSettings, Study } from "@openfea/schema";
-import { estimateFactorCost, structuralDofBudget, type PartShape } from "@openfea/solve-pipeline/limits";
+import { estimateFactorCost, prefersMultigrid, structuralDofBudget, type PartShape } from "@openfea/solve-pipeline/limits";
 import { isNonlinearStudy, loadColumns, outputIntervalFor } from "@openfea/study-core";
 
 import { studyHasGeneratedMesh } from "../runReadiness";
@@ -11,10 +11,11 @@ import { solveThreadCount } from "./solveThreads";
  * APPROXIMATION. The solver first factors the stiffness matrix, then solves
  * once per time step or mode vector, and recovers stresses once per result.
  * What the factorization costs follows from the unknowns and the shape of the
- * part (`estimateFactorCost`, within a factor of about two). The speeds below
- * are PROVISIONAL: they come from runs in Node on a shared 4-core Xeon
- * (docs/validation/solve-ladder.md) and are not yet confirmed in a browser on a
- * quiet machine. Meshing is not included.
+ * part (`estimateFactorCost`, within a factor of about two). A large static or
+ * heat study is solved by multigrid instead, whose work goes with the number of
+ * unknowns. The speeds below are PROVISIONAL and lie between two machines that
+ * are two to five times apart, a shared 4-core Xeon and an Apple M5
+ * (docs/validation/solve-ladder.md). Meshing is not included.
  */
 
 export type EstimateAnalysis = "static" | "modal" | "dynamic" | "thermal";
@@ -23,9 +24,12 @@ export type EstimateElementOrder = "Tet4" | "Tet10";
 const FACTOR_OPERATIONS_PER_THREAD_SECOND = 8e9;
 /** A solve reads the factor twice, and memory sets its speed. */
 const FACTOR_BYTES_READ_PER_SECOND = 4e9;
+/** Of one thread, for about 20 iterations. Thin plates and joined parts take up to four times as many. */
+const MULTIGRID_SETUP_SECONDS_PER_DOF = 6e-6;
+const MULTIGRID_SOLVE_SECONDS_PER_DOF = 9e-6;
 const START_SECONDS = 1;
-const PREPARE_SECONDS_PER_DOF = 3e-5;
-const RECOVER_SECONDS_PER_DOF = 3e-5;
+const PREPARE_SECONDS_PER_DOF = 5e-6;
+const RECOVER_SECONDS_PER_DOF = 1e-5;
 
 /** Range around the central value, for the error of the cost estimate and the speed of the device. */
 const LOW_FACTOR = 0.4;
@@ -87,16 +91,10 @@ export function estimateSolveTime(input: SolveTimeInput): SolveTimeEstimate | nu
   if (!Number.isFinite(nodes) || nodes <= 0) return null;
   const thermal = analysis === "thermal";
   const dofs = Math.round(nodes * (thermal ? 1 : 3));
-  const structural = estimateFactorCost(3 * nodes, input.part ?? CUBE);
-  // With one unknown per node instead of three, every block of the factor is a third as wide and as high.
-  const factorBytes = structural.factorBytes / (thermal ? 9 : 1);
-  const factorFlops = structural.factorFlops / (thermal ? 27 : 1);
   const { solves, results } = workOf(input);
-
   const centralSeconds = START_SECONDS
     + PREPARE_SECONDS_PER_DOF * dofs
-    + factorFlops / (FACTOR_OPERATIONS_PER_THREAD_SECOND * threads)
-    + solves * 2 * factorBytes / FACTOR_BYTES_READ_PER_SECOND
+    + (usesMultigrid(input) ? multigridSeconds(dofs, solves, threads) : factorSeconds(input, solves))
     + results * RECOVER_SECONDS_PER_DOF * dofs;
   const uncertainties = uncertaintiesOf(input);
   return {
@@ -108,6 +106,29 @@ export function estimateSolveTime(input: SolveTimeInput): SolveTimeEstimate | nu
     highSeconds: centralSeconds * (uncertainties.length ? UNCERTAIN_HIGH_FACTOR : HIGH_FACTOR),
     uncertainties
   };
+}
+
+/** Only these studies can; the others need the factorization itself. */
+function usesMultigrid(input: SolveTimeInput): boolean {
+  switch (input.analysis) {
+    case "static":
+      return prefersMultigrid(3 * input.nodes, workOf(input).solves);
+    case "thermal":
+      return prefersMultigrid(input.nodes, 1);
+    default:
+      return false;
+  }
+}
+
+function multigridSeconds(dofs: number, solves: number, threads: number): number {
+  return (MULTIGRID_SETUP_SECONDS_PER_DOF + solves * MULTIGRID_SOLVE_SECONDS_PER_DOF) * dofs / threads;
+}
+
+function factorSeconds({ analysis, nodes, part, threads }: SolveTimeInput, solves: number): number {
+  const { factorBytes, factorFlops } = estimateFactorCost(3 * nodes, part ?? CUBE);
+  // With one unknown per node instead of three, every block of the factor is a third as wide and as high.
+  const [bytes, flops] = analysis === "thermal" ? [factorBytes / 9, factorFlops / 27] : [factorBytes, factorFlops];
+  return flops / (FACTOR_OPERATIONS_PER_THREAD_SECOND * threads) + solves * 2 * bytes / FACTOR_BYTES_READ_PER_SECOND;
 }
 
 /** Solves with the finished factor, and results whose stresses are recovered. */
@@ -123,13 +144,15 @@ function workOf({ analysis, loadCaseCount = 1, modeCount = 6, timeSteps = 1, fra
   }
 }
 
-function uncertaintiesOf({ analysis, nodes, part, modeCount }: SolveTimeInput): string[] {
+function uncertaintiesOf(input: SolveTimeInput): string[] {
+  const { analysis, nodes, part, modeCount } = input;
   const uncertainties: string[] = [];
   if (analysis === "thermal") uncertainties.push("Heat runs have not been timed. The estimate comes from stress runs.");
   if (analysis === "modal" && modeCount === undefined) uncertainties.push("The number of shapes depends on the frequency range.");
+  if (usesMultigrid(input)) return uncertainties;
   if (!part) uncertainties.push("The size of the part is unknown, so its shape is not accounted for.");
   if (analysis !== "thermal" && 3 * nodes > structuralDofBudget(part ?? CUBE)) {
-    uncertainties.push("The run may need more memory than the browser has. The run is then refused, or a slower solver takes over.");
+    uncertainties.push("The run may need more memory than the browser has. The run is then refused, or another solver takes over.");
   }
   return uncertainties;
 }

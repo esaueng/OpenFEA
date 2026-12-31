@@ -1,5 +1,5 @@
 import { KernelFaultError, KernelInputError, KernelMemoryError, KernelStoppedError, KernelTrapError, type FactorPlan, type Kernel } from "@openfea/kernel";
-import { directSolveBytes, SMALLER_MESH } from "./limits";
+import { directSolveBytes, multigridBytes, SMALLER_MESH } from "./limits";
 import { NON_FINITE_ERROR, type CsrMatrix } from "./sparse";
 import type { CpuSolverError } from "./types";
 
@@ -8,6 +8,12 @@ export type MemoryShortage = { requiredBytes: number; availableBytes: number };
 /** Set when a factorization, and `modeCount` eigenvectors found with it, will not fit in the kernel's memory. */
 export function memoryShortage(kernel: Kernel, plan: FactorPlan, matrix: CsrMatrix, modeCount = 0): MemoryShortage | undefined {
   const requiredBytes = directSolveBytes(plan.factorBytes, matrix.rowCount, matrix.values.length) + eigensolverBytes(matrix.rowCount, modeCount);
+  return requiredBytes > kernel.maxMemoryBytes ? { requiredBytes, availableBytes: kernel.maxMemoryBytes } : undefined;
+}
+
+/** Set when multigrid will not fit in the kernel's memory. */
+export function multigridShortage(kernel: Kernel, matrix: CsrMatrix): MemoryShortage | undefined {
+  const requiredBytes = multigridBytes(matrix.rowCount, matrix.values.length);
   return requiredBytes > kernel.maxMemoryBytes ? { requiredBytes, availableBytes: kernel.maxMemoryBytes } : undefined;
 }
 

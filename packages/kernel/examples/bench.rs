@@ -1,5 +1,6 @@
-//! Native timing of one structured bar: `cargo run --release --example bench -- slender 10 40`.
-use openfea_kernel::{assembly::*, elements::isotropic, factor::*, meshgen::bar, symbolic};
+//! Native timing of both solvers on one structured bar:
+//! `cargo run --release --example bench -- slender 10 40`.
+use openfea_kernel::{assembly::*, elements::*, factor::*, meshgen::bar, multigrid::*, symbolic};
 use std::time::Instant;
 
 fn main() {
@@ -41,10 +42,12 @@ fn main() {
         .collect();
     let mut map = vec![u32::MAX; nodes * 3];
     let mut block_of = Vec::new();
+    let mut unknowns = Vec::new();
     for (b, &node) in free_nodes.iter().enumerate() {
         for a in 0..3 {
             map[node * 3 + a] = (b * 3 + a) as u32;
             block_of.push(b as u32);
+            unknowns.push((node * 3 + a) as u32);
         }
     }
     let mut ro = vec![0u32];
@@ -122,5 +125,38 @@ fn main() {
         t.elapsed(),
         res(&many[..n]),
         res(&many[3 * n..])
+    );
+
+    let mut ends = vec![u32::MAX; nodes * 2];
+    if quadratic {
+        for element in mesh.connectivity.chunks_exact(10) {
+            for (edge, [a, b]) in TET10_EDGES.iter().enumerate() {
+                let middle = element[4 + edge] as usize;
+                ends[middle * 2] = element[*a];
+                ends[middle * 2 + 1] = element[*b];
+            }
+        }
+    }
+    let t = Instant::now();
+    let layout = Nodes {
+        fields: 3,
+        unknowns: &unknowns,
+        coordinates: &mesh.coordinates,
+        ends: &ends,
+    };
+    let finest = Finest::new(m, layout).expect("nodes that fit the matrix");
+    let Ok(mut multigrid) = Multigrid::new(finest) else {
+        return println!("multigrid: not for this matrix");
+    };
+    let setup = t.elapsed();
+    let t = Instant::now();
+    let solved = multigrid.solve(&b, &mut x, 1e-10, 300).expect("solution");
+    println!(
+        "multigrid setup {:?} solve {:?}: {} levels {} iterations residual {:.3e}",
+        setup,
+        t.elapsed(),
+        multigrid.depth(),
+        solved.iterations,
+        res(&x)
     );
 }

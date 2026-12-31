@@ -2,12 +2,12 @@
 
 Current priorities live in [plan 037](../../plans/037-professional-analysis-in-the-browser.md).
 This page records the OpenFEA Core phases and where each one stands as of
-2026-12-30.
+2026-12-31.
 
 The original plan made WebGPU the production solver. What ships is a sparse
-direct solver written in Rust and compiled to WebAssembly, running in a browser
-worker. Preconditioned conjugate gradients remain as a fallback and as an
-independent check.
+direct solver and a multigrid solver written in Rust and compiled to WebAssembly,
+running in a browser worker. Plain conjugate gradients remain as a fallback and
+as an independent check.
 
 ## Completed phases
 
@@ -24,13 +24,14 @@ independent check.
 | 10 | Trust and sharing | Done. In-app validation gallery with live worker reruns, offline HTML result viewer, PDF reports, selected-state CSV/VTU. |
 | 11 | Nonlinear statics | Done. Contact that opens, with friction and small sliding; yielding without hardening; both on one Newton loop with load steps. |
 | 12 | Direct solver and new analyses | Done. The [numerical kernel](../architecture/numerical-kernel.md), linear buckling, frequency response, thermal expansion and convection. |
+| 13 | Multigrid for large static and heat studies | Done. Seconds instead of minutes from 300,000 DOF on. |
 
 ## Not planned here
 
 GPU-resident conjugate gradients were phase 11 of the original plan. The direct
 solver removed the reason for them: slender parts, where conjugate gradients
-need the most iterations, now take seconds. Larger models are to come from
-multigrid on the CPU first (plan 037, item A10).
+need the most iterations, now take seconds. Large models take seconds too, with
+multigrid on the CPU (plan 037, item A10).
 
 The experimental WebGPU package (`packages/solver-webgpu`) was removed in
 December 2026. It solved only static Tet4 models without connections, in 32-bit

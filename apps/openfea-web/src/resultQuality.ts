@@ -105,7 +105,7 @@ function warningLines(summary: ResultSummary, study: Study): QualityLine[] {
   const messagesOf = (warningId: string) => (summary.diagnostics ?? []).filter(({ id }) => id === warningId).map(({ message }) => message).join(" ");
   const [fault, shortage] = [messagesOf("kernel-fault"), messagesOf("iterative-solver")];
   return [
-    ...(fault ? [{ id: "solver_fault", label: "Direct solver", value: "Stopped by a fault", status: "check", detail: fault } satisfies QualityLine] : []),
+    ...(fault ? [{ id: "solver_fault", label: "Solver", value: "Stopped by a fault", status: "check", detail: fault } satisfies QualityLine] : []),
     ...(shortage ? [{ id: "solver_memory", label: "Direct solver", value: "Too little memory", status: "check", detail: shortage } satisfies QualityLine] : []),
     ...(summary.diagnostics ?? []).filter(({ id }) => id === "partial-convergence").map(({ message }): QualityLine => ({ id: "partly_solved", label: "Solution found", value: "Only partly", status: "check", detail: message })),
     ...(hasInvalidReactionForce(summary, study) || hasUnavailableReactionDiagnostic(summary) ? [{ id: "reaction", label: "Force at the supports", value: "Not known", status: "check", detail: INVALID_REACTION_WARNING } satisfies QualityLine] : [])

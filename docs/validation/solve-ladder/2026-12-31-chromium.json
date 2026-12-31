@@ -1,0 +1,3922 @@
+{
+  "generatedBy": "scripts/verify-solve-ladder.mjs",
+  "date": "2026-12-31",
+  "machine": {
+    "cpu": "Apple M5 Pro",
+    "logicalCpus": 15,
+    "totalMemoryBytes": 51539607552,
+    "platform": "darwin-arm64",
+    "kernel": "27.2.0",
+    "node": "v22.23.4"
+  },
+  "engine": "chromium",
+  "runs": [
+    {
+      "engine": "chromium",
+      "browserVersion": "Chrome/159.0.8154.113",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "crossOriginIsolated": true,
+      "hardwareConcurrency": 15,
+      "result": {
+        "ok": true,
+        "caseId": "block-tet4-30k-static",
+        "fixture": {
+          "id": "block-tet4-30k",
+          "shape": "block",
+          "order": "Tet4",
+          "rung": "30k",
+          "grid": {
+            "nx": 33,
+            "ny": 16,
+            "nz": 16,
+            "nodes": 9826,
+            "dofs": 29478
+          },
+          "freeDofs": 28611,
+          "fingerprint": "a904199d",
+          "totalDofs": 29478,
+          "elements": 50688
+        },
+        "analysis": "static",
+        "appliedLimitMaxDofs": 500000,
+        "settings": {
+          "maxIterations": 50000,
+          "tolerance": 1e-10,
+          "preconditioner": "none (direct)"
+        },
+        "timings": {
+          "generateMs": 60.88499999791384,
+          "normalizeMs": 29.42500000447035,
+          "assembleMs": 41.99000000208616,
+          "solveMs": 331.3450000062585,
+          "recoverMs": 309.51499999314547,
+          "totalSolveMs": 712.2750000059605
+        },
+        "solver": {
+          "cgIterations": 0,
+          "finalRelativeResidual": 9.575576714672442e-13,
+          "matrixNonZeros": 1224900,
+          "estimatedMatrixBytes": 14816716,
+          "linearSolver": {
+            "method": "direct",
+            "threads": 8,
+            "factorEntries": 13956606,
+            "factorBytes": 120806784,
+            "factorFlops": 13127811453.000006,
+            "minPivotRatio": 0.2801458551268665,
+            "backwardError": 1.0740801408599698e-16,
+            "refinementSteps": 1
+          }
+        },
+        "parity": {
+          "tipMeanUz": -0.018215158170026304,
+          "maxDisplacement": 0.01928690341152177,
+          "reactionZ": 10000.000000033748,
+          "appliedZ": -10000,
+          "reactionBalanceRelError": 3.3747710403986274e-12
+        },
+        "coreResultValid": true,
+        "heap": {
+          "method": "unavailable"
+        },
+        "kernelBytes": 150274048
+      },
+      "wallMs": 828.6349999979138,
+      "uaMemory": {
+        "method": "performance.measureUserAgentSpecificMemory (main thread, includes workers; sampled ~1 s, resolves at GC)",
+        "samples": 1,
+        "peakBytes": 15497824
+      },
+      "processMemory": {
+        "method": "largest child process RSS (ps, polled 500 ms)",
+        "peakBytes": 590413824
+      },
+      "workerHeap": {
+        "method": "CDP Runtime.getHeapUsage on the worker target (usedSize + backingStorageSize, polled 250 ms)",
+        "peakBytes": 65841550,
+        "peakHeapUsedBytes": 22027600,
+        "peakArrayBufferBytes": 43813950,
+        "samples": 68
+      },
+      "evaluation": {
+        "passed": true,
+        "checks": [
+          "ok reaction balance 3.37e-12 (tol 0.000001)",
+          "ok residual 9.58e-13 (tol 0.000001)",
+          "ok tip uz vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok max |u| vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok reaction vs Node rel 0.00e+0 (tol 0.000001)"
+        ]
+      }
+    },
+    {
+      "engine": "chromium",
+      "browserVersion": "Chrome/159.0.8154.113",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "crossOriginIsolated": true,
+      "hardwareConcurrency": 15,
+      "result": {
+        "ok": true,
+        "caseId": "block-tet4-30k-modal",
+        "fixture": {
+          "id": "block-tet4-30k",
+          "shape": "block",
+          "order": "Tet4",
+          "rung": "30k",
+          "grid": {
+            "nx": 33,
+            "ny": 16,
+            "nz": 16,
+            "nodes": 9826,
+            "dofs": 29478
+          },
+          "freeDofs": 28611,
+          "fingerprint": "a904199d",
+          "totalDofs": 29478,
+          "elements": 50688
+        },
+        "analysis": "modal",
+        "appliedLimitMaxDofs": 500000,
+        "settings": {
+          "maxIterations": 50000,
+          "tolerance": 1e-10,
+          "preconditioner": "none (direct)"
+        },
+        "timings": {
+          "generateMs": 58.80000000447035,
+          "assembleMs": 0,
+          "totalSolveMs": 857.984999999404
+        },
+        "solver": {
+          "subspaceIterations": 1,
+          "convergedModeCount": 3,
+          "frequenciesHz": [
+            1779.8017496371936,
+            1787.6954344060348,
+            3655.7501288925205
+          ],
+          "linearSolver": {
+            "method": "direct",
+            "threads": 8,
+            "factorEntries": 13956606,
+            "factorBytes": 120806784,
+            "factorFlops": 13127811453.000006,
+            "minPivotRatio": 0.2801458551268665,
+            "backwardError": 1.8976479328789852e-16,
+            "refinementSteps": 4
+          }
+        },
+        "coreResultValid": true,
+        "heap": {
+          "method": "unavailable"
+        },
+        "kernelBytes": 169279488
+      },
+      "wallMs": 946.9799999967217,
+      "uaMemory": {
+        "method": "performance.measureUserAgentSpecificMemory (main thread, includes workers; sampled ~1 s, resolves at GC)",
+        "samples": 1,
+        "peakBytes": 15499020
+      },
+      "processMemory": {
+        "method": "largest child process RSS (ps, polled 500 ms)",
+        "peakBytes": 627736576
+      },
+      "workerHeap": {
+        "method": "CDP Runtime.getHeapUsage on the worker target (usedSize + backingStorageSize, polled 250 ms)",
+        "peakBytes": 79350538,
+        "peakHeapUsedBytes": 37271208,
+        "peakArrayBufferBytes": 42079330,
+        "samples": 44
+      },
+      "evaluation": {
+        "passed": true,
+        "checks": [
+          "ok f1 vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok f2 vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok f3 vs Node rel 0.00e+0 (tol 0.000001)"
+        ]
+      }
+    },
+    {
+      "engine": "chromium",
+      "browserVersion": "Chrome/159.0.8154.113",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "crossOriginIsolated": true,
+      "hardwareConcurrency": 15,
+      "result": {
+        "ok": true,
+        "caseId": "block-tet4-30k-dynamic",
+        "fixture": {
+          "id": "block-tet4-30k",
+          "shape": "block",
+          "order": "Tet4",
+          "rung": "30k",
+          "grid": {
+            "nx": 33,
+            "ny": 16,
+            "nz": 16,
+            "nodes": 9826,
+            "dofs": 29478
+          },
+          "freeDofs": 28611,
+          "fingerprint": "a904199d",
+          "totalDofs": 29478,
+          "elements": 50688
+        },
+        "analysis": "dynamic",
+        "appliedLimitMaxDofs": 500000,
+        "settings": {
+          "maxIterations": 50000,
+          "tolerance": 1e-10,
+          "preconditioner": "none (direct)"
+        },
+        "timings": {
+          "generateMs": 57.04000000655651,
+          "assembleMs": 0,
+          "totalSolveMs": 1675.7999999970198
+        },
+        "solver": {
+          "frameCount": 5,
+          "cgIterationsTotal": 0,
+          "cgIterationsMaxPerStep": 0,
+          "peakDisplacement": 0.01939473541208491,
+          "finalRelativeResidual": 9.515186289647924e-13,
+          "linearSolver": {
+            "method": "direct",
+            "threads": 8,
+            "factorEntries": 13956606,
+            "factorBytes": 120806784,
+            "factorFlops": 13127811453.000006,
+            "minPivotRatio": 0.2918304913402222,
+            "backwardError": 2.2152923551045374e-16,
+            "refinementSteps": 17
+          }
+        },
+        "coreResultValid": true,
+        "heap": {
+          "method": "unavailable"
+        },
+        "kernelBytes": 150274048
+      },
+      "wallMs": 1762.3149999976158,
+      "uaMemory": {
+        "method": "performance.measureUserAgentSpecificMemory (main thread, includes workers; sampled ~1 s, resolves at GC)",
+        "samples": 1,
+        "peakBytes": 15495545
+      },
+      "processMemory": {
+        "method": "largest child process RSS (ps, polled 500 ms)",
+        "peakBytes": 710836224
+      },
+      "workerHeap": {
+        "method": "CDP Runtime.getHeapUsage on the worker target (usedSize + backingStorageSize, polled 250 ms)",
+        "peakBytes": 125543166,
+        "peakHeapUsedBytes": 33171228,
+        "peakArrayBufferBytes": 92371938,
+        "samples": 67
+      },
+      "evaluation": {
+        "passed": true,
+        "checks": [
+          "ok peak |u| vs Node rel 0.00e+0 (tol 0.000001)"
+        ]
+      }
+    },
+    {
+      "engine": "chromium",
+      "browserVersion": "Chrome/159.0.8154.113",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "crossOriginIsolated": true,
+      "hardwareConcurrency": 15,
+      "result": {
+        "ok": true,
+        "caseId": "block-tet10-30k-static",
+        "fixture": {
+          "id": "block-tet10-30k",
+          "shape": "block",
+          "order": "Tet10",
+          "rung": "30k",
+          "grid": {
+            "nx": 16,
+            "ny": 8,
+            "nz": 8,
+            "nodes": 9537,
+            "dofs": 28611
+          },
+          "freeDofs": 27744,
+          "fingerprint": "c3769bdf",
+          "totalDofs": 28611,
+          "elements": 6144
+        },
+        "analysis": "static",
+        "appliedLimitMaxDofs": 500000,
+        "settings": {
+          "maxIterations": 50000,
+          "tolerance": 1e-10,
+          "preconditioner": "none (direct)"
+        },
+        "timings": {
+          "generateMs": 17.66499999910593,
+          "normalizeMs": 11.134999997913837,
+          "assembleMs": 52.98999999463558,
+          "solveMs": 432.8449999988079,
+          "recoverMs": 194.51000000536442,
+          "totalSolveMs": 691.4799999967217
+        },
+        "solver": {
+          "cgIterations": 0,
+          "finalRelativeResidual": 2.097702115600923e-12,
+          "matrixNonZeros": 2254473,
+          "estimatedMatrixBytes": 27168124,
+          "linearSolver": {
+            "method": "direct",
+            "threads": 8,
+            "factorEntries": 14309247,
+            "factorBytes": 123836928,
+            "factorFlops": 12953283065.999996,
+            "minPivotRatio": 0.1340481238459508,
+            "backwardError": 2.2593392853434435e-16,
+            "refinementSteps": 1
+          }
+        },
+        "parity": {
+          "tipMeanUz": -0.018536377743413122,
+          "maxDisplacement": 0.019651599289452096,
+          "reactionZ": 10000.000000001251,
+          "appliedZ": -10000,
+          "reactionBalanceRelError": 1.2514647096395493e-13
+        },
+        "coreResultValid": true,
+        "heap": {
+          "method": "unavailable"
+        },
+        "kernelBytes": 169017344
+      },
+      "wallMs": 740.6850000023842,
+      "uaMemory": {
+        "method": "performance.measureUserAgentSpecificMemory (main thread, includes workers; sampled ~1 s, resolves at GC)",
+        "samples": 1,
+        "peakBytes": 15499688
+      },
+      "processMemory": {
+        "method": "largest child process RSS (ps, polled 500 ms)",
+        "peakBytes": 563085312
+      },
+      "workerHeap": {
+        "method": "CDP Runtime.getHeapUsage on the worker target (usedSize + backingStorageSize, polled 250 ms)",
+        "peakBytes": 63375122,
+        "peakHeapUsedBytes": 7652620,
+        "peakArrayBufferBytes": 55722502,
+        "samples": 64
+      },
+      "evaluation": {
+        "passed": true,
+        "checks": [
+          "ok reaction balance 1.25e-13 (tol 0.000001)",
+          "ok residual 2.10e-12 (tol 0.000001)",
+          "ok tip uz vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok max |u| vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok reaction vs Node rel 0.00e+0 (tol 0.000001)"
+        ]
+      }
+    },
+    {
+      "engine": "chromium",
+      "browserVersion": "Chrome/159.0.8154.113",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "crossOriginIsolated": true,
+      "hardwareConcurrency": 15,
+      "result": {
+        "ok": true,
+        "caseId": "block-tet10-30k-modal",
+        "fixture": {
+          "id": "block-tet10-30k",
+          "shape": "block",
+          "order": "Tet10",
+          "rung": "30k",
+          "grid": {
+            "nx": 16,
+            "ny": 8,
+            "nz": 8,
+            "nodes": 9537,
+            "dofs": 28611
+          },
+          "freeDofs": 27744,
+          "fingerprint": "c3769bdf",
+          "totalDofs": 28611,
+          "elements": 6144
+        },
+        "analysis": "modal",
+        "appliedLimitMaxDofs": 500000,
+        "settings": {
+          "maxIterations": 50000,
+          "tolerance": 1e-10,
+          "preconditioner": "none (direct)"
+        },
+        "timings": {
+          "generateMs": 17.240000002086163,
+          "assembleMs": 0,
+          "totalSolveMs": 899.4700000062585
+        },
+        "solver": {
+          "subspaceIterations": 1,
+          "convergedModeCount": 3,
+          "frequenciesHz": [
+            1768.0218633293057,
+            1768.3356247772201,
+            3609.439453085245
+          ],
+          "linearSolver": {
+            "method": "direct",
+            "threads": 8,
+            "factorEntries": 14309247,
+            "factorBytes": 123836928,
+            "factorFlops": 12953283065.999996,
+            "minPivotRatio": 0.1340481238459508,
+            "backwardError": 3.659007323154092e-16,
+            "refinementSteps": 3
+          }
+        },
+        "coreResultValid": true,
+        "heap": {
+          "method": "unavailable"
+        },
+        "kernelBytes": 181927936
+      },
+      "wallMs": 946,
+      "uaMemory": {
+        "method": "performance.measureUserAgentSpecificMemory (main thread, includes workers; sampled ~1 s, resolves at GC)",
+        "samples": 1,
+        "peakBytes": 15498582
+      },
+      "processMemory": {
+        "method": "largest child process RSS (ps, polled 500 ms)",
+        "peakBytes": 565264384
+      },
+      "workerHeap": {
+        "method": "CDP Runtime.getHeapUsage on the worker target (usedSize + backingStorageSize, polled 250 ms)",
+        "peakBytes": 87263762,
+        "peakHeapUsedBytes": 4954424,
+        "peakArrayBufferBytes": 82309338,
+        "samples": 60
+      },
+      "evaluation": {
+        "passed": true,
+        "checks": [
+          "ok f1 vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok f2 vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok f3 vs Node rel 0.00e+0 (tol 0.000001)"
+        ]
+      }
+    },
+    {
+      "engine": "chromium",
+      "browserVersion": "Chrome/159.0.8154.113",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "crossOriginIsolated": true,
+      "hardwareConcurrency": 15,
+      "result": {
+        "ok": true,
+        "caseId": "block-tet10-30k-dynamic",
+        "fixture": {
+          "id": "block-tet10-30k",
+          "shape": "block",
+          "order": "Tet10",
+          "rung": "30k",
+          "grid": {
+            "nx": 16,
+            "ny": 8,
+            "nz": 8,
+            "nodes": 9537,
+            "dofs": 28611
+          },
+          "freeDofs": 27744,
+          "fingerprint": "c3769bdf",
+          "totalDofs": 28611,
+          "elements": 6144
+        },
+        "analysis": "dynamic",
+        "appliedLimitMaxDofs": 500000,
+        "settings": {
+          "maxIterations": 50000,
+          "tolerance": 1e-10,
+          "preconditioner": "none (direct)"
+        },
+        "timings": {
+          "generateMs": 18.725000001490116,
+          "assembleMs": 0,
+          "totalSolveMs": 1690.4199999943376
+        },
+        "solver": {
+          "frameCount": 5,
+          "cgIterationsTotal": 0,
+          "cgIterationsMaxPerStep": 0,
+          "peakDisplacement": 0.019766751874220063,
+          "finalRelativeResidual": 2.0491055410375782e-12,
+          "linearSolver": {
+            "method": "direct",
+            "threads": 8,
+            "factorEntries": 14309247,
+            "factorBytes": 123836928,
+            "factorFlops": 12953283065.999996,
+            "minPivotRatio": 0.14070220785666454,
+            "backwardError": 2.5630405816501596e-16,
+            "refinementSteps": 16
+          }
+        },
+        "coreResultValid": true,
+        "heap": {
+          "method": "unavailable"
+        },
+        "kernelBytes": 169017344
+      },
+      "wallMs": 1747.0499999970198,
+      "uaMemory": {
+        "method": "performance.measureUserAgentSpecificMemory (main thread, includes workers; sampled ~1 s, resolves at GC)",
+        "samples": 1,
+        "peakBytes": 15498679
+      },
+      "processMemory": {
+        "method": "largest child process RSS (ps, polled 500 ms)",
+        "peakBytes": 614793216
+      },
+      "workerHeap": {
+        "method": "CDP Runtime.getHeapUsage on the worker target (usedSize + backingStorageSize, polled 250 ms)",
+        "peakBytes": 100689486,
+        "peakHeapUsedBytes": 5852272,
+        "peakArrayBufferBytes": 94837214,
+        "samples": 56
+      },
+      "evaluation": {
+        "passed": true,
+        "checks": [
+          "ok peak |u| vs Node rel 0.00e+0 (tol 0.000001)"
+        ]
+      }
+    },
+    {
+      "engine": "chromium",
+      "browserVersion": "Chrome/159.0.8154.113",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "crossOriginIsolated": true,
+      "hardwareConcurrency": 15,
+      "result": {
+        "ok": true,
+        "caseId": "bracket-tet4-30k-static",
+        "fixture": {
+          "id": "bracket-tet4-30k",
+          "shape": "bracket",
+          "order": "Tet4",
+          "rung": "30k",
+          "grid": {
+            "nx": 44,
+            "ny": 22,
+            "nz": 44,
+            "wallCells": 4,
+            "nodes": 9775,
+            "dofs": 29325
+          },
+          "freeDofs": 26220,
+          "fingerprint": "eda15887",
+          "totalDofs": 29325,
+          "elements": 44352
+        },
+        "analysis": "static",
+        "appliedLimitMaxDofs": 500000,
+        "settings": {
+          "maxIterations": 50000,
+          "tolerance": 1e-10,
+          "preconditioner": "none (direct)"
+        },
+        "timings": {
+          "generateMs": 56.479999996721745,
+          "normalizeMs": 27.515000000596046,
+          "assembleMs": 39.2850000038743,
+          "solveMs": 201.42999999970198,
+          "recoverMs": 259.53999999910593,
+          "totalSolveMs": 527.7700000032783
+        },
+        "solver": {
+          "cgIterations": 0,
+          "finalRelativeResidual": 3.041819543126427e-11,
+          "matrixNonZeros": 1144035,
+          "estimatedMatrixBytes": 13845724,
+          "linearSolver": {
+            "method": "direct",
+            "threads": 8,
+            "factorEntries": 6499401,
+            "factorBytes": 59365376,
+            "factorFlops": 2413883951.999999,
+            "minPivotRatio": 0.021042591434529172,
+            "backwardError": 1.3631160312967015e-16,
+            "refinementSteps": 0
+          }
+        },
+        "parity": {
+          "tipMeanUz": -0.11094502753877974,
+          "maxDisplacement": 0.11164362593641536,
+          "reactionZ": 500.00000000234047,
+          "appliedZ": -500,
+          "reactionBalanceRelError": 4.680941856349818e-12
+        },
+        "coreResultValid": true,
+        "heap": {
+          "method": "unavailable"
+        },
+        "kernelBytes": 86310912
+      },
+      "wallMs": 612.0350000038743,
+      "uaMemory": {
+        "method": "performance.measureUserAgentSpecificMemory (main thread, includes workers; sampled ~1 s, resolves at GC)",
+        "samples": 1,
+        "peakBytes": 15499552
+      },
+      "processMemory": {
+        "method": "largest child process RSS (ps, polled 500 ms)",
+        "peakBytes": 577060864
+      },
+      "workerHeap": {
+        "method": "CDP Runtime.getHeapUsage on the worker target (usedSize + backingStorageSize, polled 250 ms)",
+        "peakBytes": 73366438,
+        "peakHeapUsedBytes": 30159372,
+        "peakArrayBufferBytes": 43207066,
+        "samples": 72
+      },
+      "evaluation": {
+        "passed": true,
+        "checks": [
+          "ok reaction balance 4.68e-12 (tol 0.000001)",
+          "ok residual 3.04e-11 (tol 0.000001)",
+          "ok tip uz vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok max |u| vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok reaction vs Node rel 0.00e+0 (tol 0.000001)"
+        ]
+      }
+    },
+    {
+      "engine": "chromium",
+      "browserVersion": "Chrome/159.0.8154.113",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "crossOriginIsolated": true,
+      "hardwareConcurrency": 15,
+      "result": {
+        "ok": true,
+        "caseId": "bracket-tet4-30k-modal",
+        "fixture": {
+          "id": "bracket-tet4-30k",
+          "shape": "bracket",
+          "order": "Tet4",
+          "rung": "30k",
+          "grid": {
+            "nx": 44,
+            "ny": 22,
+            "nz": 44,
+            "wallCells": 4,
+            "nodes": 9775,
+            "dofs": 29325
+          },
+          "freeDofs": 26220,
+          "fingerprint": "eda15887",
+          "totalDofs": 29325,
+          "elements": 44352
+        },
+        "analysis": "modal",
+        "appliedLimitMaxDofs": 500000,
+        "settings": {
+          "maxIterations": 50000,
+          "tolerance": 1e-10,
+          "preconditioner": "none (direct)"
+        },
+        "timings": {
+          "generateMs": 58.12999999523163,
+          "assembleMs": 0,
+          "totalSolveMs": 525.390000000596
+        },
+        "solver": {
+          "subspaceIterations": 1,
+          "convergedModeCount": 3,
+          "frequenciesHz": [
+            854.2351297386394,
+            2992.3741703166143,
+            3153.475763609741
+          ],
+          "linearSolver": {
+            "method": "direct",
+            "threads": 8,
+            "factorEntries": 6499401,
+            "factorBytes": 59365376,
+            "factorFlops": 2413883951.999999,
+            "minPivotRatio": 0.021042591434529172,
+            "backwardError": 1.8235225376569506e-16,
+            "refinementSteps": 0
+          }
+        },
+        "coreResultValid": true,
+        "heap": {
+          "method": "unavailable"
+        },
+        "kernelBytes": 100007936
+      },
+      "wallMs": 615.5099999979138,
+      "uaMemory": {
+        "method": "performance.measureUserAgentSpecificMemory (main thread, includes workers; sampled ~1 s, resolves at GC)",
+        "samples": 1,
+        "peakBytes": 15497301
+      },
+      "processMemory": {
+        "method": "largest child process RSS (ps, polled 500 ms)",
+        "peakBytes": 582762496
+      },
+      "workerHeap": {
+        "method": "CDP Runtime.getHeapUsage on the worker target (usedSize + backingStorageSize, polled 250 ms)",
+        "peakBytes": 77312434,
+        "peakHeapUsedBytes": 38344204,
+        "peakArrayBufferBytes": 38968230,
+        "samples": 64
+      },
+      "evaluation": {
+        "passed": true,
+        "checks": [
+          "ok f1 vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok f2 vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok f3 vs Node rel 0.00e+0 (tol 0.000001)"
+        ]
+      }
+    },
+    {
+      "engine": "chromium",
+      "browserVersion": "Chrome/159.0.8154.113",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "crossOriginIsolated": true,
+      "hardwareConcurrency": 15,
+      "result": {
+        "ok": true,
+        "caseId": "bracket-tet4-30k-dynamic",
+        "fixture": {
+          "id": "bracket-tet4-30k",
+          "shape": "bracket",
+          "order": "Tet4",
+          "rung": "30k",
+          "grid": {
+            "nx": 44,
+            "ny": 22,
+            "nz": 44,
+            "wallCells": 4,
+            "nodes": 9775,
+            "dofs": 29325
+          },
+          "freeDofs": 26220,
+          "fingerprint": "eda15887",
+          "totalDofs": 29325,
+          "elements": 44352
+        },
+        "analysis": "dynamic",
+        "appliedLimitMaxDofs": 500000,
+        "settings": {
+          "maxIterations": 50000,
+          "tolerance": 1e-10,
+          "preconditioner": "none (direct)"
+        },
+        "timings": {
+          "generateMs": 60.49000000208616,
+          "assembleMs": 0,
+          "totalSolveMs": 1232.5
+        },
+        "solver": {
+          "frameCount": 5,
+          "cgIterationsTotal": 0,
+          "cgIterationsMaxPerStep": 0,
+          "peakDisplacement": 0.1122428562275126,
+          "finalRelativeResidual": 2.9719236141361076e-11,
+          "linearSolver": {
+            "method": "direct",
+            "threads": 8,
+            "factorEntries": 6499401,
+            "factorBytes": 59365376,
+            "factorFlops": 2413883951.999999,
+            "minPivotRatio": 0.0280631276853134,
+            "backwardError": 2.1625205952620133e-16,
+            "refinementSteps": 2
+          }
+        },
+        "coreResultValid": true,
+        "heap": {
+          "method": "unavailable"
+        },
+        "kernelBytes": 86310912
+      },
+      "wallMs": 1326.5500000044703,
+      "uaMemory": {
+        "method": "performance.measureUserAgentSpecificMemory (main thread, includes workers; sampled ~1 s, resolves at GC)",
+        "samples": 1,
+        "peakBytes": 15499821
+      },
+      "processMemory": {
+        "method": "largest child process RSS (ps, polled 500 ms)",
+        "peakBytes": 621051904
+      },
+      "workerHeap": {
+        "method": "CDP Runtime.getHeapUsage on the worker target (usedSize + backingStorageSize, polled 250 ms)",
+        "peakBytes": 121564250,
+        "peakHeapUsedBytes": 28728228,
+        "peakArrayBufferBytes": 92836022,
+        "samples": 68
+      },
+      "evaluation": {
+        "passed": true,
+        "checks": [
+          "ok peak |u| vs Node rel 0.00e+0 (tol 0.000001)"
+        ]
+      }
+    },
+    {
+      "engine": "chromium",
+      "browserVersion": "Chrome/159.0.8154.113",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "crossOriginIsolated": true,
+      "hardwareConcurrency": 15,
+      "result": {
+        "ok": true,
+        "caseId": "bracket-tet10-30k-static",
+        "fixture": {
+          "id": "bracket-tet10-30k",
+          "shape": "bracket",
+          "order": "Tet10",
+          "rung": "30k",
+          "grid": {
+            "nx": 22,
+            "ny": 11,
+            "nz": 22,
+            "wallCells": 2,
+            "nodes": 9775,
+            "dofs": 29325
+          },
+          "freeDofs": 26220,
+          "fingerprint": "3b548bce",
+          "totalDofs": 29325,
+          "elements": 5544
+        },
+        "analysis": "static",
+        "appliedLimitMaxDofs": 500000,
+        "settings": {
+          "maxIterations": 50000,
+          "tolerance": 1e-10,
+          "preconditioner": "none (direct)"
+        },
+        "timings": {
+          "generateMs": 17.49499999731779,
+          "normalizeMs": 11.495000004768372,
+          "assembleMs": 51.10999999940395,
+          "solveMs": 282.7450000047684,
+          "recoverMs": 165.85000000149012,
+          "totalSolveMs": 511.2000000104308
+        },
+        "solver": {
+          "cgIterations": 0,
+          "finalRelativeResidual": 5.212639659923786e-11,
+          "matrixNonZeros": 2151801,
+          "estimatedMatrixBytes": 25938916,
+          "linearSolver": {
+            "method": "direct",
+            "threads": 8,
+            "factorEntries": 6956196,
+            "factorBytes": 63389056,
+            "factorFlops": 2637862830.000001,
+            "minPivotRatio": 0.011291612060009485,
+            "backwardError": 1.3593370222220366e-16,
+            "refinementSteps": 0
+          }
+        },
+        "parity": {
+          "tipMeanUz": -0.13737925786271898,
+          "maxDisplacement": 0.13812477270944926,
+          "reactionZ": 500.0000000027488,
+          "appliedZ": -500,
+          "reactionBalanceRelError": 5.497554411704186e-12
+        },
+        "coreResultValid": true,
+        "heap": {
+          "method": "unavailable"
+        },
+        "kernelBytes": 102957056
+      },
+      "wallMs": 561.8849999979138,
+      "uaMemory": {
+        "method": "performance.measureUserAgentSpecificMemory (main thread, includes workers; sampled ~1 s, resolves at GC)",
+        "samples": 1,
+        "peakBytes": 15497603
+      },
+      "processMemory": {
+        "method": "largest child process RSS (ps, polled 500 ms)",
+        "peakBytes": 474775552
+      },
+      "workerHeap": {
+        "method": "CDP Runtime.getHeapUsage on the worker target (usedSize + backingStorageSize, polled 250 ms)",
+        "peakBytes": 54822430,
+        "peakHeapUsedBytes": 4811568,
+        "peakArrayBufferBytes": 50010862,
+        "samples": 44
+      },
+      "evaluation": {
+        "passed": true,
+        "checks": [
+          "ok reaction balance 5.50e-12 (tol 0.000001)",
+          "ok residual 5.21e-11 (tol 0.000001)",
+          "ok tip uz vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok max |u| vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok reaction vs Node rel 0.00e+0 (tol 0.000001)"
+        ]
+      }
+    },
+    {
+      "engine": "chromium",
+      "browserVersion": "Chrome/159.0.8154.113",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "crossOriginIsolated": true,
+      "hardwareConcurrency": 15,
+      "result": {
+        "ok": true,
+        "caseId": "bracket-tet10-30k-modal",
+        "fixture": {
+          "id": "bracket-tet10-30k",
+          "shape": "bracket",
+          "order": "Tet10",
+          "rung": "30k",
+          "grid": {
+            "nx": 22,
+            "ny": 11,
+            "nz": 22,
+            "wallCells": 2,
+            "nodes": 9775,
+            "dofs": 29325
+          },
+          "freeDofs": 26220,
+          "fingerprint": "3b548bce",
+          "totalDofs": 29325,
+          "elements": 5544
+        },
+        "analysis": "modal",
+        "appliedLimitMaxDofs": 500000,
+        "settings": {
+          "maxIterations": 50000,
+          "tolerance": 1e-10,
+          "preconditioner": "none (direct)"
+        },
+        "timings": {
+          "generateMs": 19.804999999701977,
+          "assembleMs": 0,
+          "totalSolveMs": 571.5650000050664
+        },
+        "solver": {
+          "subspaceIterations": 1,
+          "convergedModeCount": 3,
+          "frequenciesHz": [
+            768.6416055012297,
+            2843.092487613159,
+            3032.6152495380543
+          ],
+          "linearSolver": {
+            "method": "direct",
+            "threads": 8,
+            "factorEntries": 6956196,
+            "factorBytes": 63389056,
+            "factorFlops": 2637862830.000001,
+            "minPivotRatio": 0.011291612060009485,
+            "backwardError": 1.8885112784911756e-16,
+            "refinementSteps": 0
+          }
+        },
+        "coreResultValid": true,
+        "heap": {
+          "method": "unavailable"
+        },
+        "kernelBytes": 116391936
+      },
+      "wallMs": 620.2000000029802,
+      "uaMemory": {
+        "method": "performance.measureUserAgentSpecificMemory (main thread, includes workers; sampled ~1 s, resolves at GC)",
+        "samples": 1,
+        "peakBytes": 15499731
+      },
+      "processMemory": {
+        "method": "largest child process RSS (ps, polled 500 ms)",
+        "peakBytes": 478740480
+      },
+      "workerHeap": {
+        "method": "CDP Runtime.getHeapUsage on the worker target (usedSize + backingStorageSize, polled 250 ms)",
+        "peakBytes": 57450374,
+        "peakHeapUsedBytes": 5870456,
+        "peakArrayBufferBytes": 51579918,
+        "samples": 71
+      },
+      "evaluation": {
+        "passed": true,
+        "checks": [
+          "ok f1 vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok f2 vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok f3 vs Node rel 0.00e+0 (tol 0.000001)"
+        ]
+      }
+    },
+    {
+      "engine": "chromium",
+      "browserVersion": "Chrome/159.0.8154.113",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "crossOriginIsolated": true,
+      "hardwareConcurrency": 15,
+      "result": {
+        "ok": true,
+        "caseId": "bracket-tet10-30k-dynamic",
+        "fixture": {
+          "id": "bracket-tet10-30k",
+          "shape": "bracket",
+          "order": "Tet10",
+          "rung": "30k",
+          "grid": {
+            "nx": 22,
+            "ny": 11,
+            "nz": 22,
+            "wallCells": 2,
+            "nodes": 9775,
+            "dofs": 29325
+          },
+          "freeDofs": 26220,
+          "fingerprint": "3b548bce",
+          "totalDofs": 29325,
+          "elements": 5544
+        },
+        "analysis": "dynamic",
+        "appliedLimitMaxDofs": 500000,
+        "settings": {
+          "maxIterations": 50000,
+          "tolerance": 1e-10,
+          "preconditioner": "none (direct)"
+        },
+        "timings": {
+          "generateMs": 17.355000004172325,
+          "assembleMs": 0,
+          "totalSolveMs": 1169.6750000044703
+        },
+        "solver": {
+          "frameCount": 5,
+          "cgIterationsTotal": 0,
+          "cgIterationsMaxPerStep": 0,
+          "peakDisplacement": 0.13900925287473448,
+          "finalRelativeResidual": 4.87106544102199e-11,
+          "linearSolver": {
+            "method": "direct",
+            "threads": 8,
+            "factorEntries": 6956196,
+            "factorBytes": 63389056,
+            "factorFlops": 2637862830.000001,
+            "minPivotRatio": 0.01603706225562761,
+            "backwardError": 1.8437522651216318e-16,
+            "refinementSteps": 1
+          }
+        },
+        "coreResultValid": true,
+        "heap": {
+          "method": "unavailable"
+        },
+        "kernelBytes": 102957056
+      },
+      "wallMs": 1227.6000000014901,
+      "uaMemory": {
+        "method": "performance.measureUserAgentSpecificMemory (main thread, includes workers; sampled ~1 s, resolves at GC)",
+        "samples": 1,
+        "peakBytes": 15500213
+      },
+      "processMemory": {
+        "method": "largest child process RSS (ps, polled 500 ms)",
+        "peakBytes": 536805376
+      },
+      "workerHeap": {
+        "method": "CDP Runtime.getHeapUsage on the worker target (usedSize + backingStorageSize, polled 250 ms)",
+        "peakBytes": 98242330,
+        "peakHeapUsedBytes": 8712276,
+        "peakArrayBufferBytes": 89530054,
+        "samples": 67
+      },
+      "evaluation": {
+        "passed": true,
+        "checks": [
+          "ok peak |u| vs Node rel 0.00e+0 (tol 0.000001)"
+        ]
+      }
+    },
+    {
+      "engine": "chromium",
+      "browserVersion": "Chrome/159.0.8154.113",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "crossOriginIsolated": true,
+      "hardwareConcurrency": 15,
+      "result": {
+        "ok": true,
+        "caseId": "slender-tet4-30k-static",
+        "fixture": {
+          "id": "slender-tet4-30k",
+          "shape": "slender",
+          "order": "Tet4",
+          "rung": "30k",
+          "grid": {
+            "nx": 276,
+            "ny": 5,
+            "nz": 5,
+            "nodes": 9972,
+            "dofs": 29916
+          },
+          "freeDofs": 29808,
+          "fingerprint": "2360ce8d",
+          "totalDofs": 29916,
+          "elements": 41400
+        },
+        "analysis": "static",
+        "appliedLimitMaxDofs": 500000,
+        "settings": {
+          "maxIterations": 50000,
+          "tolerance": 1e-10,
+          "preconditioner": "none (direct)"
+        },
+        "timings": {
+          "generateMs": 56.38000000268221,
+          "normalizeMs": 31.13000000268221,
+          "assembleMs": 38.63000000268221,
+          "solveMs": 223.13499999791384,
+          "recoverMs": 245.52499999850988,
+          "totalSolveMs": 538.4200000017881
+        },
+        "solver": {
+          "cgIterations": 0,
+          "finalRelativeResidual": 1.4277708857748167e-8,
+          "matrixNonZeros": 1114686,
+          "estimatedMatrixBytes": 13495900,
+          "linearSolver": {
+            "method": "direct",
+            "threads": 8,
+            "factorEntries": 5047389,
+            "factorBytes": 48191872,
+            "factorFlops": 1039117194,
+            "minPivotRatio": 0.00008335729641404151,
+            "backwardError": 1.6994820409190334e-16,
+            "refinementSteps": 0
+          }
+        },
+        "parity": {
+          "tipMeanUz": -10.764301402086113,
+          "maxDisplacement": 10.78027460432544,
+          "reactionZ": 100.00000802118524,
+          "appliedZ": -100,
+          "reactionBalanceRelError": 8.021185237794271e-8
+        },
+        "coreResultValid": true,
+        "heap": {
+          "method": "unavailable"
+        },
+        "kernelBytes": 74645504
+      },
+      "wallMs": 633.7100000008941,
+      "uaMemory": {
+        "method": "performance.measureUserAgentSpecificMemory (main thread, includes workers; sampled ~1 s, resolves at GC)",
+        "samples": 1,
+        "peakBytes": 15500529
+      },
+      "processMemory": {
+        "method": "largest child process RSS (ps, polled 500 ms)",
+        "peakBytes": 552337408
+      },
+      "workerHeap": {
+        "method": "CDP Runtime.getHeapUsage on the worker target (usedSize + backingStorageSize, polled 250 ms)",
+        "peakBytes": 61495005,
+        "peakHeapUsedBytes": 45903332,
+        "peakArrayBufferBytes": 15591673,
+        "samples": 52
+      },
+      "evaluation": {
+        "passed": true,
+        "checks": [
+          "ok reaction balance 8.02e-8 (tol 0.000001)",
+          "ok residual 1.43e-8 (tol 0.000001)",
+          "ok tip uz vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok max |u| vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok reaction vs Node rel 0.00e+0 (tol 0.000001)"
+        ]
+      }
+    },
+    {
+      "engine": "chromium",
+      "browserVersion": "Chrome/159.0.8154.113",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "crossOriginIsolated": true,
+      "hardwareConcurrency": 15,
+      "result": {
+        "ok": true,
+        "caseId": "slender-tet4-30k-modal",
+        "fixture": {
+          "id": "slender-tet4-30k",
+          "shape": "slender",
+          "order": "Tet4",
+          "rung": "30k",
+          "grid": {
+            "nx": 276,
+            "ny": 5,
+            "nz": 5,
+            "nodes": 9972,
+            "dofs": 29916
+          },
+          "freeDofs": 29808,
+          "fingerprint": "2360ce8d",
+          "totalDofs": 29916,
+          "elements": 41400
+        },
+        "analysis": "modal",
+        "appliedLimitMaxDofs": 500000,
+        "settings": {
+          "maxIterations": 50000,
+          "tolerance": 1e-10,
+          "preconditioner": "none (direct)"
+        },
+        "timings": {
+          "generateMs": 52.53000000119209,
+          "assembleMs": 0,
+          "totalSolveMs": 514.3149999976158
+        },
+        "solver": {
+          "subspaceIterations": 1,
+          "convergedModeCount": 3,
+          "frequenciesHz": [
+            17.155316833372446,
+            18.028401378585716,
+            107.30048290990653
+          ],
+          "linearSolver": {
+            "method": "direct",
+            "threads": 8,
+            "factorEntries": 5047389,
+            "factorBytes": 48191872,
+            "factorFlops": 1039117194,
+            "minPivotRatio": 0.00008335729641404151,
+            "backwardError": 1.9231076517736827e-16,
+            "refinementSteps": 0
+          }
+        },
+        "coreResultValid": true,
+        "heap": {
+          "method": "unavailable"
+        },
+        "kernelBytes": 88997888
+      },
+      "wallMs": 598.7999999970198,
+      "uaMemory": {
+        "method": "performance.measureUserAgentSpecificMemory (main thread, includes workers; sampled ~1 s, resolves at GC)",
+        "samples": 1,
+        "peakBytes": 15499428
+      },
+      "processMemory": {
+        "method": "largest child process RSS (ps, polled 500 ms)",
+        "peakBytes": 564592640
+      },
+      "workerHeap": {
+        "method": "CDP Runtime.getHeapUsage on the worker target (usedSize + backingStorageSize, polled 250 ms)",
+        "peakBytes": 62936246,
+        "peakHeapUsedBytes": 27735932,
+        "peakArrayBufferBytes": 35200314,
+        "samples": 44
+      },
+      "evaluation": {
+        "passed": true,
+        "checks": [
+          "ok f1 vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok f2 vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok f3 vs Node rel 0.00e+0 (tol 0.000001)"
+        ]
+      }
+    },
+    {
+      "engine": "chromium",
+      "browserVersion": "Chrome/159.0.8154.113",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "crossOriginIsolated": true,
+      "hardwareConcurrency": 15,
+      "result": {
+        "ok": true,
+        "caseId": "slender-tet4-30k-dynamic",
+        "fixture": {
+          "id": "slender-tet4-30k",
+          "shape": "slender",
+          "order": "Tet4",
+          "rung": "30k",
+          "grid": {
+            "nx": 276,
+            "ny": 5,
+            "nz": 5,
+            "nodes": 9972,
+            "dofs": 29916
+          },
+          "freeDofs": 29808,
+          "fingerprint": "2360ce8d",
+          "totalDofs": 29916,
+          "elements": 41400
+        },
+        "analysis": "dynamic",
+        "appliedLimitMaxDofs": 500000,
+        "settings": {
+          "maxIterations": 50000,
+          "tolerance": 1e-10,
+          "preconditioner": "none (direct)"
+        },
+        "timings": {
+          "generateMs": 54.84499999880791,
+          "assembleMs": 0,
+          "totalSolveMs": 1241.6150000020862
+        },
+        "solver": {
+          "frameCount": 5,
+          "cgIterationsTotal": 0,
+          "cgIterationsMaxPerStep": 0,
+          "peakDisplacement": 2.277485308162731,
+          "finalRelativeResidual": 1.1254735056580847e-10,
+          "linearSolver": {
+            "method": "direct",
+            "threads": 8,
+            "factorEntries": 5047389,
+            "factorBytes": 48191872,
+            "factorFlops": 1039117194,
+            "minPivotRatio": 0.010121983589309103,
+            "backwardError": 1.814190287197484e-16,
+            "refinementSteps": 1
+          }
+        },
+        "coreResultValid": true,
+        "heap": {
+          "method": "unavailable"
+        },
+        "kernelBytes": 74645504
+      },
+      "wallMs": 1324.609999999404,
+      "uaMemory": {
+        "method": "performance.measureUserAgentSpecificMemory (main thread, includes workers; sampled ~1 s, resolves at GC)",
+        "samples": 1,
+        "peakBytes": 15500210
+      },
+      "processMemory": {
+        "method": "largest child process RSS (ps, polled 500 ms)",
+        "peakBytes": 605650944
+      },
+      "workerHeap": {
+        "method": "CDP Runtime.getHeapUsage on the worker target (usedSize + backingStorageSize, polled 250 ms)",
+        "peakBytes": 103880778,
+        "peakHeapUsedBytes": 33778216,
+        "peakArrayBufferBytes": 70102562,
+        "samples": 44
+      },
+      "evaluation": {
+        "passed": true,
+        "checks": [
+          "ok peak |u| vs Node rel 0.00e+0 (tol 0.000001)"
+        ]
+      }
+    },
+    {
+      "engine": "chromium",
+      "browserVersion": "Chrome/159.0.8154.113",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "crossOriginIsolated": true,
+      "hardwareConcurrency": 15,
+      "result": {
+        "ok": true,
+        "caseId": "slender-tet10-30k-static",
+        "fixture": {
+          "id": "slender-tet10-30k",
+          "shape": "slender",
+          "order": "Tet10",
+          "rung": "30k",
+          "grid": {
+            "nx": 101,
+            "ny": 3,
+            "nz": 3,
+            "nodes": 9947,
+            "dofs": 29841
+          },
+          "freeDofs": 29694,
+          "fingerprint": "22054418",
+          "totalDofs": 29841,
+          "elements": 5454
+        },
+        "analysis": "static",
+        "appliedLimitMaxDofs": 500000,
+        "settings": {
+          "maxIterations": 50000,
+          "tolerance": 1e-10,
+          "preconditioner": "none (direct)"
+        },
+        "timings": {
+          "generateMs": 17.5,
+          "normalizeMs": 10.46000000089407,
+          "assembleMs": 46.32000000029802,
+          "solveMs": 305.7850000038743,
+          "recoverMs": 153.42499999701977,
+          "totalSolveMs": 515.9900000020862
+        },
+        "solver": {
+          "cgIterations": 0,
+          "finalRelativeResidual": 3.495433445754053e-8,
+          "matrixNonZeros": 2143953,
+          "estimatedMatrixBytes": 25846804,
+          "linearSolver": {
+            "method": "direct",
+            "threads": 8,
+            "factorEntries": 6677376,
+            "factorBytes": 61911808,
+            "factorFlops": 1834378253.9999995,
+            "minPivotRatio": 0.00003380677756974671,
+            "backwardError": 2.0713598395997213e-16,
+            "refinementSteps": 0
+          }
+        },
+        "parity": {
+          "tipMeanUz": -12.478205479048302,
+          "maxDisplacement": 12.47962087768222,
+          "reactionZ": 99.99999819695901,
+          "appliedZ": -100,
+          "reactionBalanceRelError": 1.8030409876246268e-8
+        },
+        "coreResultValid": true,
+        "heap": {
+          "method": "unavailable"
+        },
+        "kernelBytes": 105644032
+      },
+      "wallMs": 560.2100000008941,
+      "uaMemory": {
+        "method": "performance.measureUserAgentSpecificMemory (main thread, includes workers; sampled ~1 s, resolves at GC)",
+        "samples": 1,
+        "peakBytes": 15501007
+      },
+      "processMemory": {
+        "method": "largest child process RSS (ps, polled 500 ms)",
+        "peakBytes": 459358208
+      },
+      "workerHeap": {
+        "method": "CDP Runtime.getHeapUsage on the worker target (usedSize + backingStorageSize, polled 250 ms)",
+        "peakBytes": 64343522,
+        "peakHeapUsedBytes": 6381068,
+        "peakArrayBufferBytes": 57962454,
+        "samples": 59
+      },
+      "evaluation": {
+        "passed": true,
+        "checks": [
+          "ok reaction balance 1.80e-8 (tol 0.000001)",
+          "ok residual 3.50e-8 (tol 0.000001)",
+          "ok tip uz vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok max |u| vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok reaction vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok tip uz vs Timoshenko rel 2.05e-3 (tol 0.01)"
+        ]
+      }
+    },
+    {
+      "engine": "chromium",
+      "browserVersion": "Chrome/159.0.8154.113",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "crossOriginIsolated": true,
+      "hardwareConcurrency": 15,
+      "result": {
+        "ok": true,
+        "caseId": "slender-tet10-30k-modal",
+        "fixture": {
+          "id": "slender-tet10-30k",
+          "shape": "slender",
+          "order": "Tet10",
+          "rung": "30k",
+          "grid": {
+            "nx": 101,
+            "ny": 3,
+            "nz": 3,
+            "nodes": 9947,
+            "dofs": 29841
+          },
+          "freeDofs": 29694,
+          "fingerprint": "22054418",
+          "totalDofs": 29841,
+          "elements": 5454
+        },
+        "analysis": "modal",
+        "appliedLimitMaxDofs": 500000,
+        "settings": {
+          "maxIterations": 50000,
+          "tolerance": 1e-10,
+          "preconditioner": "none (direct)"
+        },
+        "timings": {
+          "generateMs": 14.780000001192093,
+          "assembleMs": 0,
+          "totalSolveMs": 580.125
+        },
+        "solver": {
+          "subspaceIterations": 1,
+          "convergedModeCount": 3,
+          "frequenciesHz": [
+            16.324199048753016,
+            16.324793833562964,
+            102.10735019199996
+          ],
+          "linearSolver": {
+            "method": "direct",
+            "threads": 8,
+            "factorEntries": 6677376,
+            "factorBytes": 61911808,
+            "factorFlops": 1834378253.9999995,
+            "minPivotRatio": 0.00003380677756974671,
+            "backwardError": 3.2026383713616374e-16,
+            "refinementSteps": 4
+          }
+        },
+        "coreResultValid": true,
+        "heap": {
+          "method": "unavailable"
+        },
+        "kernelBytes": 116588544
+      },
+      "wallMs": 622.515000000596,
+      "uaMemory": {
+        "method": "performance.measureUserAgentSpecificMemory (main thread, includes workers; sampled ~1 s, resolves at GC)",
+        "samples": 1,
+        "peakBytes": 15499716
+      },
+      "processMemory": {
+        "method": "largest child process RSS (ps, polled 500 ms)",
+        "peakBytes": 477544448
+      },
+      "workerHeap": {
+        "method": "CDP Runtime.getHeapUsage on the worker target (usedSize + backingStorageSize, polled 250 ms)",
+        "peakBytes": 60568486,
+        "peakHeapUsedBytes": 5873388,
+        "peakArrayBufferBytes": 54695098,
+        "samples": 63
+      },
+      "evaluation": {
+        "passed": true,
+        "checks": [
+          "ok f1 vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok f2 vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok f3 vs Node rel 0.00e+0 (tol 0.000001)"
+        ]
+      }
+    },
+    {
+      "engine": "chromium",
+      "browserVersion": "Chrome/159.0.8154.113",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "crossOriginIsolated": true,
+      "hardwareConcurrency": 15,
+      "result": {
+        "ok": true,
+        "caseId": "slender-tet10-30k-dynamic",
+        "fixture": {
+          "id": "slender-tet10-30k",
+          "shape": "slender",
+          "order": "Tet10",
+          "rung": "30k",
+          "grid": {
+            "nx": 101,
+            "ny": 3,
+            "nz": 3,
+            "nodes": 9947,
+            "dofs": 29841
+          },
+          "freeDofs": 29694,
+          "fingerprint": "22054418",
+          "totalDofs": 29841,
+          "elements": 5454
+        },
+        "analysis": "dynamic",
+        "appliedLimitMaxDofs": 500000,
+        "settings": {
+          "maxIterations": 50000,
+          "tolerance": 1e-10,
+          "preconditioner": "none (direct)"
+        },
+        "timings": {
+          "generateMs": 15.519999995827675,
+          "assembleMs": 0,
+          "totalSolveMs": 1228.5750000029802
+        },
+        "solver": {
+          "frameCount": 5,
+          "cgIterationsTotal": 0,
+          "cgIterationsMaxPerStep": 0,
+          "peakDisplacement": 2.3594619939217574,
+          "finalRelativeResidual": 2.2845517167529838e-10,
+          "linearSolver": {
+            "method": "direct",
+            "threads": 8,
+            "factorEntries": 6677376,
+            "factorBytes": 61911808,
+            "factorFlops": 1834378253.9999995,
+            "minPivotRatio": 0.0031539190869235823,
+            "backwardError": 2.80305434041848e-16,
+            "refinementSteps": 2
+          }
+        },
+        "coreResultValid": true,
+        "heap": {
+          "method": "unavailable"
+        },
+        "kernelBytes": 105644032
+      },
+      "wallMs": 1275.5049999952316,
+      "uaMemory": {
+        "method": "performance.measureUserAgentSpecificMemory (main thread, includes workers; sampled ~1 s, resolves at GC)",
+        "samples": 1,
+        "peakBytes": 15500112
+      },
+      "processMemory": {
+        "method": "largest child process RSS (ps, polled 500 ms)",
+        "peakBytes": 547667968
+      },
+      "workerHeap": {
+        "method": "CDP Runtime.getHeapUsage on the worker target (usedSize + backingStorageSize, polled 250 ms)",
+        "peakBytes": 98499276,
+        "peakHeapUsedBytes": 4616200,
+        "peakArrayBufferBytes": 93883076,
+        "samples": 55
+      },
+      "evaluation": {
+        "passed": true,
+        "checks": [
+          "ok peak |u| vs Node rel 0.00e+0 (tol 0.000001)"
+        ]
+      }
+    },
+    {
+      "engine": "chromium",
+      "browserVersion": "Chrome/159.0.8154.113",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "crossOriginIsolated": true,
+      "hardwareConcurrency": 15,
+      "result": {
+        "ok": true,
+        "caseId": "block-tet4-75k-static",
+        "fixture": {
+          "id": "block-tet4-75k",
+          "shape": "block",
+          "order": "Tet4",
+          "rung": "75k",
+          "grid": {
+            "nx": 46,
+            "ny": 22,
+            "nz": 22,
+            "nodes": 24863,
+            "dofs": 74589
+          },
+          "freeDofs": 73002,
+          "fingerprint": "c22075f3",
+          "totalDofs": 74589,
+          "elements": 133584
+        },
+        "analysis": "static",
+        "appliedLimitMaxDofs": 500000,
+        "settings": {
+          "maxIterations": 50000,
+          "tolerance": 1e-10,
+          "preconditioner": "multigrid"
+        },
+        "timings": {
+          "generateMs": 167.39000000059605,
+          "normalizeMs": 57.875,
+          "assembleMs": 90.77000000327826,
+          "solveMs": 174.2800000011921,
+          "recoverMs": 687.8500000014901,
+          "totalSolveMs": 1010.7750000059605
+        },
+        "solver": {
+          "cgIterations": 19,
+          "finalRelativeResidual": 2.2655160326781394e-11,
+          "matrixNonZeros": 3166083,
+          "estimatedMatrixBytes": 38291356,
+          "linearSolver": {
+            "method": "multigrid",
+            "threads": 8,
+            "levels": 3,
+            "backwardError": 8.771121322511837e-16
+          }
+        },
+        "parity": {
+          "tipMeanUz": -0.01837245632107007,
+          "maxDisplacement": 0.019466499045448882,
+          "reactionZ": 10000.000000014443,
+          "appliedZ": -10000,
+          "reactionBalanceRelError": 1.4442775864154101e-12
+        },
+        "coreResultValid": true,
+        "heap": {
+          "method": "unavailable"
+        },
+        "kernelBytes": 127926272
+      },
+      "wallMs": 1220.5249999985099,
+      "uaMemory": {
+        "method": "performance.measureUserAgentSpecificMemory (main thread, includes workers; sampled ~1 s, resolves at GC)",
+        "samples": 1,
+        "peakBytes": 15497494
+      },
+      "processMemory": {
+        "method": "largest child process RSS (ps, polled 500 ms)",
+        "peakBytes": 754483200
+      },
+      "workerHeap": {
+        "method": "CDP Runtime.getHeapUsage on the worker target (usedSize + backingStorageSize, polled 250 ms)",
+        "peakBytes": 209987310,
+        "peakHeapUsedBytes": 112414772,
+        "peakArrayBufferBytes": 97572538,
+        "samples": 44
+      },
+      "evaluation": {
+        "passed": true,
+        "checks": [
+          "ok reaction balance 1.44e-12 (tol 0.000001)",
+          "ok residual 2.27e-11 (tol 0.000001)",
+          "ok tip uz vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok max |u| vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok reaction vs Node rel 0.00e+0 (tol 0.000001)"
+        ]
+      }
+    },
+    {
+      "engine": "chromium",
+      "browserVersion": "Chrome/159.0.8154.113",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "crossOriginIsolated": true,
+      "hardwareConcurrency": 15,
+      "result": {
+        "ok": true,
+        "caseId": "block-tet10-75k-static",
+        "fixture": {
+          "id": "block-tet10-75k",
+          "shape": "block",
+          "order": "Tet10",
+          "rung": "75k",
+          "grid": {
+            "nx": 23,
+            "ny": 11,
+            "nz": 11,
+            "nodes": 24863,
+            "dofs": 74589
+          },
+          "freeDofs": 73002,
+          "fingerprint": "05963ebd",
+          "totalDofs": 74589,
+          "elements": 16698
+        },
+        "analysis": "static",
+        "appliedLimitMaxDofs": 500000,
+        "settings": {
+          "maxIterations": 50000,
+          "tolerance": 1e-10,
+          "preconditioner": "multigrid"
+        },
+        "timings": {
+          "generateMs": 43.28999999910593,
+          "normalizeMs": 22.50500000268221,
+          "assembleMs": 126.21500000357628,
+          "solveMs": 192.98000000417233,
+          "recoverMs": 398.429999999702,
+          "totalSolveMs": 740.1300000101328
+        },
+        "solver": {
+          "cgIterations": 17,
+          "finalRelativeResidual": 8.618835344665154e-11,
+          "matrixNonZeros": 6023637,
+          "estimatedMatrixBytes": 72582004,
+          "linearSolver": {
+            "method": "multigrid",
+            "threads": 8,
+            "levels": 3,
+            "backwardError": 1.946413230134862e-15
+          }
+        },
+        "parity": {
+          "tipMeanUz": -0.018553173256442738,
+          "maxDisplacement": 0.019678723957907453,
+          "reactionZ": 10000.000000030965,
+          "appliedZ": -10000,
+          "reactionBalanceRelError": 3.0964656616561113e-12
+        },
+        "coreResultValid": true,
+        "heap": {
+          "method": "unavailable"
+        },
+        "kernelBytes": 140443648
+      },
+      "wallMs": 816.1049999967217,
+      "uaMemory": {
+        "method": "performance.measureUserAgentSpecificMemory (main thread, includes workers; sampled ~1 s, resolves at GC)",
+        "samples": 1,
+        "peakBytes": 15500541
+      },
+      "processMemory": {
+        "method": "largest child process RSS (ps, polled 500 ms)",
+        "peakBytes": 686211072
+      },
+      "workerHeap": {
+        "method": "CDP Runtime.getHeapUsage on the worker target (usedSize + backingStorageSize, polled 250 ms)",
+        "peakBytes": 188165730,
+        "peakHeapUsedBytes": 18755120,
+        "peakArrayBufferBytes": 169410610,
+        "samples": 79
+      },
+      "evaluation": {
+        "passed": true,
+        "checks": [
+          "ok reaction balance 3.10e-12 (tol 0.000001)",
+          "ok residual 8.62e-11 (tol 0.000001)",
+          "ok tip uz vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok max |u| vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok reaction vs Node rel 0.00e+0 (tol 0.000001)"
+        ]
+      }
+    },
+    {
+      "engine": "chromium",
+      "browserVersion": "Chrome/159.0.8154.113",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "crossOriginIsolated": true,
+      "hardwareConcurrency": 15,
+      "result": {
+        "ok": true,
+        "caseId": "bracket-tet4-75k-static",
+        "fixture": {
+          "id": "bracket-tet4-75k",
+          "shape": "bracket",
+          "order": "Tet4",
+          "rung": "75k",
+          "grid": {
+            "nx": 60,
+            "ny": 30,
+            "nz": 60,
+            "wallCells": 6,
+            "nodes": 24955,
+            "dofs": 74865
+          },
+          "freeDofs": 69192,
+          "fingerprint": "5c960a8a",
+          "totalDofs": 74865,
+          "elements": 123120
+        },
+        "analysis": "static",
+        "appliedLimitMaxDofs": 500000,
+        "settings": {
+          "maxIterations": 50000,
+          "tolerance": 1e-10,
+          "preconditioner": "multigrid"
+        },
+        "timings": {
+          "generateMs": 158.8699999973178,
+          "normalizeMs": 60.7149999961257,
+          "assembleMs": 86.47000000625849,
+          "solveMs": 160.16999999433756,
+          "recoverMs": 633.2300000041723,
+          "totalSolveMs": 940.5850000008941
+        },
+        "solver": {
+          "cgIterations": 20,
+          "finalRelativeResidual": 9.913290626280162e-11,
+          "matrixNonZeros": 3044151,
+          "estimatedMatrixBytes": 36829276,
+          "linearSolver": {
+            "method": "multigrid",
+            "threads": 8,
+            "levels": 3,
+            "backwardError": 3.0569448961281693e-16
+          }
+        },
+        "parity": {
+          "tipMeanUz": -0.12373242212800901,
+          "maxDisplacement": 0.12442219381555414,
+          "reactionZ": 499.999999809757,
+          "appliedZ": -500,
+          "reactionBalanceRelError": 3.804859716183273e-10
+        },
+        "coreResultValid": true,
+        "heap": {
+          "method": "unavailable"
+        },
+        "kernelBytes": 119341056
+      },
+      "wallMs": 1144.164999999106,
+      "uaMemory": {
+        "method": "performance.measureUserAgentSpecificMemory (main thread, includes workers; sampled ~1 s, resolves at GC)",
+        "samples": 1,
+        "peakBytes": 15500550
+      },
+      "processMemory": {
+        "method": "largest child process RSS (ps, polled 500 ms)",
+        "peakBytes": 734429184
+      },
+      "workerHeap": {
+        "method": "CDP Runtime.getHeapUsage on the worker target (usedSize + backingStorageSize, polled 250 ms)",
+        "peakBytes": 170910082,
+        "peakHeapUsedBytes": 98125000,
+        "peakArrayBufferBytes": 72785082,
+        "samples": 64
+      },
+      "evaluation": {
+        "passed": true,
+        "checks": [
+          "ok reaction balance 3.80e-10 (tol 0.000001)",
+          "ok residual 9.91e-11 (tol 0.000001)",
+          "ok tip uz vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok max |u| vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok reaction vs Node rel 0.00e+0 (tol 0.000001)"
+        ]
+      }
+    },
+    {
+      "engine": "chromium",
+      "browserVersion": "Chrome/159.0.8154.113",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "crossOriginIsolated": true,
+      "hardwareConcurrency": 15,
+      "result": {
+        "ok": true,
+        "caseId": "bracket-tet10-75k-static",
+        "fixture": {
+          "id": "bracket-tet10-75k",
+          "shape": "bracket",
+          "order": "Tet10",
+          "rung": "75k",
+          "grid": {
+            "nx": 30,
+            "ny": 15,
+            "nz": 30,
+            "wallCells": 3,
+            "nodes": 24955,
+            "dofs": 74865
+          },
+          "freeDofs": 69192,
+          "fingerprint": "359cbf14",
+          "totalDofs": 74865,
+          "elements": 15390
+        },
+        "analysis": "static",
+        "appliedLimitMaxDofs": 500000,
+        "settings": {
+          "maxIterations": 50000,
+          "tolerance": 1e-10,
+          "preconditioner": "multigrid"
+        },
+        "timings": {
+          "generateMs": 38.96000000089407,
+          "normalizeMs": 21.589999996125698,
+          "assembleMs": 119.10499999672174,
+          "solveMs": 177.14999999850988,
+          "recoverMs": 366.6900000050664,
+          "totalSolveMs": 684.5349999964237
+        },
+        "solver": {
+          "cgIterations": 20,
+          "finalRelativeResidual": 1.265914450298186e-10,
+          "matrixNonZeros": 5758353,
+          "estimatedMatrixBytes": 69399700,
+          "linearSolver": {
+            "method": "multigrid",
+            "threads": 8,
+            "levels": 3,
+            "backwardError": 2.8357650135709413e-16
+          }
+        },
+        "parity": {
+          "tipMeanUz": -0.13824990086989306,
+          "maxDisplacement": 0.13899132107754128,
+          "reactionZ": 499.99999999758893,
+          "appliedZ": -500,
+          "reactionBalanceRelError": 4.822140908800065e-12
+        },
+        "coreResultValid": true,
+        "heap": {
+          "method": "unavailable"
+        },
+        "kernelBytes": 131727360
+      },
+      "wallMs": 766.0750000029802,
+      "uaMemory": {
+        "method": "performance.measureUserAgentSpecificMemory (main thread, includes workers; sampled ~1 s, resolves at GC)",
+        "samples": 1,
+        "peakBytes": 15500744
+      },
+      "processMemory": {
+        "method": "largest child process RSS (ps, polled 500 ms)",
+        "peakBytes": 661143552
+      },
+      "workerHeap": {
+        "method": "CDP Runtime.getHeapUsage on the worker target (usedSize + backingStorageSize, polled 250 ms)",
+        "peakBytes": 170559734,
+        "peakHeapUsedBytes": 16253168,
+        "peakArrayBufferBytes": 154306566,
+        "samples": 79
+      },
+      "evaluation": {
+        "passed": true,
+        "checks": [
+          "ok reaction balance 4.82e-12 (tol 0.000001)",
+          "ok residual 1.27e-10 (tol 0.000001)",
+          "ok tip uz vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok max |u| vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok reaction vs Node rel 0.00e+0 (tol 0.000001)"
+        ]
+      }
+    },
+    {
+      "engine": "chromium",
+      "browserVersion": "Chrome/159.0.8154.113",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "crossOriginIsolated": true,
+      "hardwareConcurrency": 15,
+      "result": {
+        "ok": true,
+        "caseId": "slender-tet4-75k-static",
+        "fixture": {
+          "id": "slender-tet4-75k",
+          "shape": "slender",
+          "order": "Tet4",
+          "rung": "75k",
+          "grid": {
+            "nx": 389,
+            "ny": 7,
+            "nz": 7,
+            "nodes": 24960,
+            "dofs": 74880
+          },
+          "freeDofs": 74688,
+          "fingerprint": "b4138b95",
+          "totalDofs": 74880,
+          "elements": 114366
+        },
+        "analysis": "static",
+        "appliedLimitMaxDofs": 500000,
+        "settings": {
+          "maxIterations": 50000,
+          "tolerance": 1e-10,
+          "preconditioner": "multigrid"
+        },
+        "timings": {
+          "generateMs": 144.98000000417233,
+          "normalizeMs": 59.07500000298023,
+          "assembleMs": 81.84999999403954,
+          "solveMs": 169.04999999701977,
+          "recoverMs": 600.1500000059605,
+          "totalSolveMs": 910.125
+        },
+        "solver": {
+          "cgIterations": 23,
+          "finalRelativeResidual": 4.1406606072483145e-8,
+          "matrixNonZeros": 2930310,
+          "estimatedMatrixBytes": 35463244,
+          "linearSolver": {
+            "method": "multigrid",
+            "threads": 8,
+            "levels": 3,
+            "backwardError": 2.795911795558954e-16
+          }
+        },
+        "parity": {
+          "tipMeanUz": -11.534493741058746,
+          "maxDisplacement": 11.540876031420293,
+          "reactionZ": 99.99999572818353,
+          "appliedZ": -100,
+          "reactionBalanceRelError": 4.27181646500685e-8
+        },
+        "coreResultValid": true,
+        "heap": {
+          "method": "unavailable"
+        },
+        "kernelBytes": 132907008
+      },
+      "wallMs": 1090.2300000041723,
+      "uaMemory": {
+        "method": "performance.measureUserAgentSpecificMemory (main thread, includes workers; sampled ~1 s, resolves at GC)",
+        "samples": 1,
+        "peakBytes": 15499841
+      },
+      "processMemory": {
+        "method": "largest child process RSS (ps, polled 500 ms)",
+        "peakBytes": 740245504
+      },
+      "workerHeap": {
+        "method": "CDP Runtime.getHeapUsage on the worker target (usedSize + backingStorageSize, polled 250 ms)",
+        "peakBytes": 168930934,
+        "peakHeapUsedBytes": 96574660,
+        "peakArrayBufferBytes": 72356274,
+        "samples": 63
+      },
+      "evaluation": {
+        "passed": true,
+        "checks": [
+          "ok reaction balance 4.27e-8 (tol 0.000001)",
+          "ok residual 4.14e-8 (tol 0.000001)",
+          "ok tip uz vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok max |u| vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok reaction vs Node rel 0.00e+0 (tol 0.000001)"
+        ]
+      }
+    },
+    {
+      "engine": "chromium",
+      "browserVersion": "Chrome/159.0.8154.113",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "crossOriginIsolated": true,
+      "hardwareConcurrency": 15,
+      "result": {
+        "ok": true,
+        "caseId": "slender-tet10-75k-static",
+        "fixture": {
+          "id": "slender-tet10-75k",
+          "shape": "slender",
+          "order": "Tet10",
+          "rung": "75k",
+          "grid": {
+            "nx": 153,
+            "ny": 4,
+            "nz": 4,
+            "nodes": 24867,
+            "dofs": 74601
+          },
+          "freeDofs": 74358,
+          "fingerprint": "7f95b582",
+          "totalDofs": 74601,
+          "elements": 14688
+        },
+        "analysis": "static",
+        "appliedLimitMaxDofs": 500000,
+        "settings": {
+          "maxIterations": 50000,
+          "tolerance": 1e-10,
+          "preconditioner": "multigrid"
+        },
+        "timings": {
+          "generateMs": 33.32000000029802,
+          "normalizeMs": 20.95499999821186,
+          "assembleMs": 110.66500000655651,
+          "solveMs": 182.9400000050664,
+          "recoverMs": 347.41999999433756,
+          "totalSolveMs": 661.9800000041723
+        },
+        "solver": {
+          "cgIterations": 23,
+          "finalRelativeResidual": 7.5270285371303e-8,
+          "matrixNonZeros": 5592321,
+          "estimatedMatrixBytes": 67406260,
+          "linearSolver": {
+            "method": "multigrid",
+            "threads": 8,
+            "levels": 3,
+            "backwardError": 3.2218566184368277e-16
+          }
+        },
+        "parity": {
+          "tipMeanUz": -12.482405110602341,
+          "maxDisplacement": 12.483818259457594,
+          "reactionZ": 100.00000331391331,
+          "appliedZ": -100,
+          "reactionBalanceRelError": 3.31391331087616e-8
+        },
+        "coreResultValid": true,
+        "heap": {
+          "method": "unavailable"
+        },
+        "kernelBytes": 132775936
+      },
+      "wallMs": 724.9200000017881,
+      "uaMemory": {
+        "method": "performance.measureUserAgentSpecificMemory (main thread, includes workers; sampled ~1 s, resolves at GC)",
+        "samples": 1,
+        "peakBytes": 15500583
+      },
+      "processMemory": {
+        "method": "largest child process RSS (ps, polled 500 ms)",
+        "peakBytes": 670859264
+      },
+      "workerHeap": {
+        "method": "CDP Runtime.getHeapUsage on the worker target (usedSize + backingStorageSize, polled 250 ms)",
+        "peakBytes": 164563506,
+        "peakHeapUsedBytes": 12688296,
+        "peakArrayBufferBytes": 151875210,
+        "samples": 52
+      },
+      "evaluation": {
+        "passed": true,
+        "checks": [
+          "ok reaction balance 3.31e-8 (tol 0.000001)",
+          "ok residual 7.53e-8 (tol 0.000001)",
+          "ok tip uz vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok max |u| vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok reaction vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok tip uz vs Timoshenko rel 1.71e-3 (tol 0.01)"
+        ]
+      }
+    },
+    {
+      "engine": "chromium",
+      "browserVersion": "Chrome/159.0.8154.113",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "crossOriginIsolated": true,
+      "hardwareConcurrency": 15,
+      "result": {
+        "ok": true,
+        "caseId": "block-tet4-150k-static",
+        "fixture": {
+          "id": "block-tet4-150k",
+          "shape": "block",
+          "order": "Tet4",
+          "rung": "150k",
+          "grid": {
+            "nx": 58,
+            "ny": 28,
+            "nz": 28,
+            "nodes": 49619,
+            "dofs": 148857
+          },
+          "freeDofs": 146334,
+          "fingerprint": "eae62c97",
+          "totalDofs": 148857,
+          "elements": 272832
+        },
+        "analysis": "static",
+        "appliedLimitMaxDofs": 500000,
+        "settings": {
+          "maxIterations": 50000,
+          "tolerance": 1e-10,
+          "preconditioner": "multigrid"
+        },
+        "timings": {
+          "generateMs": 342.9699999988079,
+          "normalizeMs": 127.73000000417233,
+          "assembleMs": 174.4350000023842,
+          "solveMs": 315.73499999940395,
+          "recoverMs": 1449.6999999955297,
+          "totalSolveMs": 2067.60000000149
+        },
+        "solver": {
+          "cgIterations": 18,
+          "finalRelativeResidual": 9.00242219128019e-11,
+          "matrixNonZeros": 6395823,
+          "estimatedMatrixBytes": 77345308,
+          "linearSolver": {
+            "method": "multigrid",
+            "threads": 8,
+            "levels": 3,
+            "backwardError": 2.6812384041605594e-15
+          }
+        },
+        "parity": {
+          "tipMeanUz": -0.018442376241553815,
+          "maxDisplacement": 0.019548555184389752,
+          "reactionZ": 9999.99999996428,
+          "appliedZ": -10000,
+          "reactionBalanceRelError": 3.5719494917429984e-12
+        },
+        "coreResultValid": true,
+        "heap": {
+          "method": "unavailable"
+        },
+        "kernelBytes": 250413056
+      },
+      "wallMs": 2446.9749999940395,
+      "uaMemory": {
+        "method": "performance.measureUserAgentSpecificMemory (main thread, includes workers; sampled ~1 s, resolves at GC)",
+        "samples": 1,
+        "peakBytes": 15500442
+      },
+      "processMemory": {
+        "method": "largest child process RSS (ps, polled 500 ms)",
+        "peakBytes": 1089929216
+      },
+      "workerHeap": {
+        "method": "CDP Runtime.getHeapUsage on the worker target (usedSize + backingStorageSize, polled 250 ms)",
+        "peakBytes": 420866682,
+        "peakHeapUsedBytes": 223686800,
+        "peakArrayBufferBytes": 197179882,
+        "samples": 48
+      },
+      "evaluation": {
+        "passed": true,
+        "checks": [
+          "ok reaction balance 3.57e-12 (tol 0.000001)",
+          "ok residual 9.00e-11 (tol 0.000001)",
+          "ok tip uz vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok max |u| vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok reaction vs Node rel 0.00e+0 (tol 0.000001)"
+        ]
+      }
+    },
+    {
+      "engine": "chromium",
+      "browserVersion": "Chrome/159.0.8154.113",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "crossOriginIsolated": true,
+      "hardwareConcurrency": 15,
+      "result": {
+        "ok": true,
+        "caseId": "block-tet10-150k-static",
+        "fixture": {
+          "id": "block-tet10-150k",
+          "shape": "block",
+          "order": "Tet10",
+          "rung": "150k",
+          "grid": {
+            "nx": 29,
+            "ny": 14,
+            "nz": 14,
+            "nodes": 49619,
+            "dofs": 148857
+          },
+          "freeDofs": 146334,
+          "fingerprint": "76418bb4",
+          "totalDofs": 148857,
+          "elements": 34104
+        },
+        "analysis": "static",
+        "appliedLimitMaxDofs": 500000,
+        "settings": {
+          "maxIterations": 50000,
+          "tolerance": 1e-10,
+          "preconditioner": "multigrid"
+        },
+        "timings": {
+          "generateMs": 76.875,
+          "normalizeMs": 37.625,
+          "assembleMs": 238.5949999988079,
+          "solveMs": 337.570000000298,
+          "recoverMs": 759.7049999982119,
+          "totalSolveMs": 1373.4949999973178
+        },
+        "solver": {
+          "cgIterations": 17,
+          "finalRelativeResidual": 9.719888096254591e-11,
+          "matrixNonZeros": 12187305,
+          "estimatedMatrixBytes": 146843092,
+          "linearSolver": {
+            "method": "multigrid",
+            "threads": 8,
+            "levels": 3,
+            "backwardError": 2.1633650530665047e-15
+          }
+        },
+        "parity": {
+          "tipMeanUz": -0.018560370668572534,
+          "maxDisplacement": 0.019690706587673915,
+          "reactionZ": 10000.000000024713,
+          "appliedZ": -10000,
+          "reactionBalanceRelError": 2.4712790036574007e-12
+        },
+        "coreResultValid": true,
+        "heap": {
+          "method": "unavailable"
+        },
+        "kernelBytes": 274595840
+      },
+      "wallMs": 1489.5799999982119,
+      "uaMemory": {
+        "method": "performance.measureUserAgentSpecificMemory (main thread, includes workers; sampled ~1 s, resolves at GC)",
+        "samples": 1,
+        "peakBytes": 15500272
+      },
+      "processMemory": {
+        "method": "largest child process RSS (ps, polled 500 ms)",
+        "peakBytes": 1055326208
+      },
+      "workerHeap": {
+        "method": "CDP Runtime.getHeapUsage on the worker target (usedSize + backingStorageSize, polled 250 ms)",
+        "peakBytes": 369930906,
+        "peakHeapUsedBytes": 31816044,
+        "peakArrayBufferBytes": 338114862,
+        "samples": 63
+      },
+      "evaluation": {
+        "passed": true,
+        "checks": [
+          "ok reaction balance 2.47e-12 (tol 0.000001)",
+          "ok residual 9.72e-11 (tol 0.000001)",
+          "ok tip uz vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok max |u| vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok reaction vs Node rel 0.00e+0 (tol 0.000001)"
+        ]
+      }
+    },
+    {
+      "engine": "chromium",
+      "browserVersion": "Chrome/159.0.8154.113",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "crossOriginIsolated": true,
+      "hardwareConcurrency": 15,
+      "result": {
+        "ok": true,
+        "caseId": "bracket-tet4-150k-static",
+        "fixture": {
+          "id": "bracket-tet4-150k",
+          "shape": "bracket",
+          "order": "Tet4",
+          "rung": "150k",
+          "grid": {
+            "nx": 75,
+            "ny": 37,
+            "nz": 75,
+            "wallCells": 8,
+            "nodes": 48906,
+            "dofs": 146718
+          },
+          "freeDofs": 138054,
+          "fingerprint": "3d510fff",
+          "totalDofs": 146718,
+          "elements": 252192
+        },
+        "analysis": "static",
+        "appliedLimitMaxDofs": 500000,
+        "settings": {
+          "maxIterations": 50000,
+          "tolerance": 1e-10,
+          "preconditioner": "multigrid"
+        },
+        "timings": {
+          "generateMs": 316.4950000047684,
+          "normalizeMs": 106.46000000089407,
+          "assembleMs": 170.1900000050664,
+          "solveMs": 308.625,
+          "recoverMs": 1350.0099999979138,
+          "totalSolveMs": 1935.2850000038743
+        },
+        "solver": {
+          "cgIterations": 19,
+          "finalRelativeResidual": 1.443594975624573e-10,
+          "matrixNonZeros": 6100596,
+          "estimatedMatrixBytes": 73794028,
+          "linearSolver": {
+            "method": "multigrid",
+            "threads": 8,
+            "levels": 3,
+            "backwardError": 3.1268362552152124e-16
+          }
+        },
+        "parity": {
+          "tipMeanUz": -0.12940728195104872,
+          "maxDisplacement": 0.13010656795781567,
+          "reactionZ": 500.0000001175611,
+          "appliedZ": -500,
+          "reactionBalanceRelError": 2.3512222924182426e-10
+        },
+        "coreResultValid": true,
+        "heap": {
+          "method": "unavailable"
+        },
+        "kernelBytes": 236322816
+      },
+      "wallMs": 2293.7150000035763,
+      "uaMemory": {
+        "method": "performance.measureUserAgentSpecificMemory (main thread, includes workers; sampled ~1 s, resolves at GC)",
+        "samples": 1,
+        "peakBytes": 15500943
+      },
+      "processMemory": {
+        "method": "largest child process RSS (ps, polled 500 ms)",
+        "peakBytes": 1046233088
+      },
+      "workerHeap": {
+        "method": "CDP Runtime.getHeapUsage on the worker target (usedSize + backingStorageSize, polled 250 ms)",
+        "peakBytes": 381066902,
+        "peakHeapUsedBytes": 196176476,
+        "peakArrayBufferBytes": 184890426,
+        "samples": 75
+      },
+      "evaluation": {
+        "passed": true,
+        "checks": [
+          "ok reaction balance 2.35e-10 (tol 0.000001)",
+          "ok residual 1.44e-10 (tol 0.000001)",
+          "ok tip uz vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok max |u| vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok reaction vs Node rel 0.00e+0 (tol 0.000001)"
+        ]
+      }
+    },
+    {
+      "engine": "chromium",
+      "browserVersion": "Chrome/159.0.8154.113",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "crossOriginIsolated": true,
+      "hardwareConcurrency": 15,
+      "result": {
+        "ok": true,
+        "caseId": "bracket-tet10-150k-static",
+        "fixture": {
+          "id": "bracket-tet10-150k",
+          "shape": "bracket",
+          "order": "Tet10",
+          "rung": "150k",
+          "grid": {
+            "nx": 37,
+            "ny": 19,
+            "nz": 37,
+            "wallCells": 4,
+            "nodes": 49491,
+            "dofs": 148473
+          },
+          "freeDofs": 139698,
+          "fingerprint": "cfc2716d",
+          "totalDofs": 148473,
+          "elements": 31920
+        },
+        "analysis": "static",
+        "appliedLimitMaxDofs": 500000,
+        "settings": {
+          "maxIterations": 50000,
+          "tolerance": 1e-10,
+          "preconditioner": "multigrid"
+        },
+        "timings": {
+          "generateMs": 70.76999999582767,
+          "normalizeMs": 36.30499999970198,
+          "assembleMs": 232.42499999701977,
+          "solveMs": 317.7450000047684,
+          "recoverMs": 709.6349999979138,
+          "totalSolveMs": 1296.109999999404
+        },
+        "solver": {
+          "cgIterations": 18,
+          "finalRelativeResidual": 2.3039467518528658e-10,
+          "matrixNonZeros": 11717109,
+          "estimatedMatrixBytes": 141199204,
+          "linearSolver": {
+            "method": "multigrid",
+            "threads": 8,
+            "levels": 3,
+            "backwardError": 3.128913316600352e-16
+          }
+        },
+        "parity": {
+          "tipMeanUz": -0.13864342019500267,
+          "maxDisplacement": 0.13938262533467244,
+          "reactionZ": 499.9999999993711,
+          "appliedZ": -500,
+          "reactionBalanceRelError": 1.2578311725519598e-12
+        },
+        "coreResultValid": true,
+        "heap": {
+          "method": "unavailable"
+        },
+        "kernelBytes": 260046848
+      },
+      "wallMs": 1403.015000000596,
+      "uaMemory": {
+        "method": "performance.measureUserAgentSpecificMemory (main thread, includes workers; sampled ~1 s, resolves at GC)",
+        "samples": 1,
+        "peakBytes": 15500492
+      },
+      "processMemory": {
+        "method": "largest child process RSS (ps, polled 500 ms)",
+        "peakBytes": 987561984
+      },
+      "workerHeap": {
+        "method": "CDP Runtime.getHeapUsage on the worker target (usedSize + backingStorageSize, polled 250 ms)",
+        "peakBytes": 330107910,
+        "peakHeapUsedBytes": 22110448,
+        "peakArrayBufferBytes": 307997462,
+        "samples": 44
+      },
+      "evaluation": {
+        "passed": true,
+        "checks": [
+          "ok reaction balance 1.26e-12 (tol 0.000001)",
+          "ok residual 2.30e-10 (tol 0.000001)",
+          "ok tip uz vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok max |u| vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok reaction vs Node rel 0.00e+0 (tol 0.000001)"
+        ]
+      }
+    },
+    {
+      "engine": "chromium",
+      "browserVersion": "Chrome/159.0.8154.113",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "crossOriginIsolated": true,
+      "hardwareConcurrency": 15,
+      "result": {
+        "ok": true,
+        "caseId": "slender-tet4-150k-static",
+        "fixture": {
+          "id": "slender-tet4-150k",
+          "shape": "slender",
+          "order": "Tet4",
+          "rung": "150k",
+          "grid": {
+            "nx": 499,
+            "ny": 9,
+            "nz": 9,
+            "nodes": 50000,
+            "dofs": 150000
+          },
+          "freeDofs": 149700,
+          "fingerprint": "c48df031",
+          "totalDofs": 150000,
+          "elements": 242514
+        },
+        "analysis": "static",
+        "appliedLimitMaxDofs": 500000,
+        "settings": {
+          "maxIterations": 50000,
+          "tolerance": 1e-10,
+          "preconditioner": "multigrid"
+        },
+        "timings": {
+          "generateMs": 298.0350000038743,
+          "normalizeMs": 115.13000000268221,
+          "assembleMs": 162.54500000178814,
+          "solveMs": 312.6000000014901,
+          "recoverMs": 1289.0900000035763,
+          "totalSolveMs": 1879.3650000095367
+        },
+        "solver": {
+          "cgIterations": 20,
+          "finalRelativeResidual": 6.004894293023825e-8,
+          "matrixNonZeros": 6041502,
+          "estimatedMatrixBytes": 73098028,
+          "linearSolver": {
+            "method": "multigrid",
+            "threads": 8,
+            "levels": 3,
+            "backwardError": 3.0023523031478256e-16
+          }
+        },
+        "parity": {
+          "tipMeanUz": -11.888069811623966,
+          "maxDisplacement": 11.891632350583917,
+          "reactionZ": 100.00000901133818,
+          "appliedZ": -100,
+          "reactionBalanceRelError": 9.011338178765982e-8
+        },
+        "coreResultValid": true,
+        "heap": {
+          "method": "unavailable"
+        },
+        "kernelBytes": 264110080
+      },
+      "wallMs": 2217.5,
+      "uaMemory": {
+        "method": "performance.measureUserAgentSpecificMemory (main thread, includes workers; sampled ~1 s, resolves at GC)",
+        "samples": 1,
+        "peakBytes": 15500518
+      },
+      "processMemory": {
+        "method": "largest child process RSS (ps, polled 500 ms)",
+        "peakBytes": 1063337984
+      },
+      "workerHeap": {
+        "method": "CDP Runtime.getHeapUsage on the worker target (usedSize + backingStorageSize, polled 250 ms)",
+        "peakBytes": 375337978,
+        "peakHeapUsedBytes": 188665328,
+        "peakArrayBufferBytes": 186672650,
+        "samples": 63
+      },
+      "evaluation": {
+        "passed": true,
+        "checks": [
+          "ok reaction balance 9.01e-8 (tol 0.000001)",
+          "ok residual 6.00e-8 (tol 0.000001)",
+          "ok tip uz vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok max |u| vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok reaction vs Node rel 0.00e+0 (tol 0.000001)"
+        ]
+      }
+    },
+    {
+      "engine": "chromium",
+      "browserVersion": "Chrome/159.0.8154.113",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "crossOriginIsolated": true,
+      "hardwareConcurrency": 15,
+      "result": {
+        "ok": true,
+        "caseId": "slender-tet10-150k-static",
+        "fixture": {
+          "id": "slender-tet10-150k",
+          "shape": "slender",
+          "order": "Tet10",
+          "rung": "150k",
+          "grid": {
+            "nx": 206,
+            "ny": 5,
+            "nz": 5,
+            "nodes": 49973,
+            "dofs": 149919
+          },
+          "freeDofs": 149556,
+          "fingerprint": "2fbfced6",
+          "totalDofs": 149919,
+          "elements": 30900
+        },
+        "analysis": "static",
+        "appliedLimitMaxDofs": 500000,
+        "settings": {
+          "maxIterations": 50000,
+          "tolerance": 1e-10,
+          "preconditioner": "multigrid"
+        },
+        "timings": {
+          "generateMs": 68.8449999988079,
+          "normalizeMs": 43,
+          "assembleMs": 225.4599999934435,
+          "solveMs": 343.58500000089407,
+          "recoverMs": 689.1200000047684,
+          "totalSolveMs": 1301.164999999106
+        },
+        "solver": {
+          "cgIterations": 21,
+          "finalRelativeResidual": 1.0406769730006633e-7,
+          "matrixNonZeros": 11539251,
+          "estimatedMatrixBytes": 139070692,
+          "linearSolver": {
+            "method": "multigrid",
+            "threads": 8,
+            "levels": 3,
+            "backwardError": 3.369160649772511e-16
+          }
+        },
+        "parity": {
+          "tipMeanUz": -12.484076634116462,
+          "maxDisplacement": 12.485489350307665,
+          "reactionZ": 100.00000496276822,
+          "appliedZ": -100,
+          "reactionBalanceRelError": 4.962768215932556e-8
+        },
+        "coreResultValid": true,
+        "heap": {
+          "method": "unavailable"
+        },
+        "kernelBytes": 262930432
+      },
+      "wallMs": 1421.9099999964237,
+      "uaMemory": {
+        "method": "performance.measureUserAgentSpecificMemory (main thread, includes workers; sampled ~1 s, resolves at GC)",
+        "samples": 1,
+        "peakBytes": 15499814
+      },
+      "processMemory": {
+        "method": "largest child process RSS (ps, polled 500 ms)",
+        "peakBytes": 1020887040
+      },
+      "workerHeap": {
+        "method": "CDP Runtime.getHeapUsage on the worker target (usedSize + backingStorageSize, polled 250 ms)",
+        "peakBytes": 370653618,
+        "peakHeapUsedBytes": 39882912,
+        "peakArrayBufferBytes": 330770706,
+        "samples": 71
+      },
+      "evaluation": {
+        "passed": true,
+        "checks": [
+          "ok reaction balance 4.96e-8 (tol 0.000001)",
+          "ok residual 1.04e-7 (tol 0.000001)",
+          "ok tip uz vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok max |u| vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok reaction vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok tip uz vs Timoshenko rel 1.58e-3 (tol 0.01)"
+        ]
+      }
+    },
+    {
+      "engine": "chromium",
+      "browserVersion": "Chrome/159.0.8154.113",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "crossOriginIsolated": true,
+      "hardwareConcurrency": 15,
+      "result": {
+        "ok": true,
+        "caseId": "block-tet4-300k-static",
+        "fixture": {
+          "id": "block-tet4-300k",
+          "shape": "block",
+          "order": "Tet4",
+          "rung": "300k",
+          "grid": {
+            "nx": 72,
+            "ny": 36,
+            "nz": 36,
+            "nodes": 99937,
+            "dofs": 299811
+          },
+          "freeDofs": 295704,
+          "fingerprint": "2a6bfd6b",
+          "totalDofs": 299811,
+          "elements": 559872
+        },
+        "analysis": "static",
+        "appliedLimitMaxDofs": 500000,
+        "settings": {
+          "maxIterations": 50000,
+          "tolerance": 1e-10,
+          "preconditioner": "multigrid"
+        },
+        "timings": {
+          "generateMs": 726.2250000014901,
+          "normalizeMs": 218.78999999910593,
+          "assembleMs": 343.8999999985099,
+          "solveMs": 621.2050000056624,
+          "recoverMs": 2940.5449999943376,
+          "totalSolveMs": 4124.439999997616
+        },
+        "solver": {
+          "cgIterations": 19,
+          "finalRelativeResidual": 6.955704078138718e-11,
+          "matrixNonZeros": 13009257,
+          "estimatedMatrixBytes": 157310332,
+          "linearSolver": {
+            "method": "multigrid",
+            "threads": 8,
+            "levels": 3,
+            "backwardError": 1.5963772219456034e-15
+          }
+        },
+        "parity": {
+          "tipMeanUz": -0.018488231414718392,
+          "maxDisplacement": 0.01960384653638737,
+          "reactionZ": 10000.000000026443,
+          "appliedZ": -10000,
+          "reactionBalanceRelError": 2.6442648959346115e-12
+        },
+        "coreResultValid": true,
+        "heap": {
+          "method": "unavailable"
+        },
+        "kernelBytes": 503447552
+      },
+      "wallMs": 4902.4749999940395,
+      "uaMemory": {
+        "method": "performance.measureUserAgentSpecificMemory (main thread, includes workers; sampled ~1 s, resolves at GC)",
+        "samples": 1,
+        "peakBytes": 15500255
+      },
+      "processMemory": {
+        "method": "largest child process RSS (ps, polled 500 ms)",
+        "peakBytes": 1802272768
+      },
+      "workerHeap": {
+        "method": "CDP Runtime.getHeapUsage on the worker target (usedSize + backingStorageSize, polled 250 ms)",
+        "peakBytes": 836481782,
+        "peakHeapUsedBytes": 432880596,
+        "peakArrayBufferBytes": 403601186,
+        "samples": 51
+      },
+      "evaluation": {
+        "passed": true,
+        "checks": [
+          "ok reaction balance 2.64e-12 (tol 0.000001)",
+          "ok residual 6.96e-11 (tol 0.000001)",
+          "ok tip uz vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok max |u| vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok reaction vs Node rel 0.00e+0 (tol 0.000001)"
+        ]
+      }
+    },
+    {
+      "engine": "chromium",
+      "browserVersion": "Chrome/159.0.8154.113",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "crossOriginIsolated": true,
+      "hardwareConcurrency": 15,
+      "result": {
+        "ok": true,
+        "caseId": "block-tet10-300k-static",
+        "fixture": {
+          "id": "block-tet10-300k",
+          "shape": "block",
+          "order": "Tet10",
+          "rung": "300k",
+          "grid": {
+            "nx": 36,
+            "ny": 18,
+            "nz": 18,
+            "nodes": 99937,
+            "dofs": 299811
+          },
+          "freeDofs": 295704,
+          "fingerprint": "3453180f",
+          "totalDofs": 299811,
+          "elements": 69984
+        },
+        "analysis": "static",
+        "appliedLimitMaxDofs": 500000,
+        "settings": {
+          "maxIterations": 50000,
+          "tolerance": 1e-10,
+          "preconditioner": "multigrid"
+        },
+        "timings": {
+          "generateMs": 145.12999999523163,
+          "normalizeMs": 65.63000000268221,
+          "assembleMs": 472.92499999701977,
+          "solveMs": 636.5749999955297,
+          "recoverMs": 1580.6200000047684,
+          "totalSolveMs": 2755.75
+        },
+        "solver": {
+          "cgIterations": 18,
+          "finalRelativeResidual": 4.804495391762047e-11,
+          "matrixNonZeros": 24820353,
+          "estimatedMatrixBytes": 299043484,
+          "linearSolver": {
+            "method": "multigrid",
+            "threads": 8,
+            "levels": 4,
+            "backwardError": 6.73965499400247e-16
+          }
+        },
+        "parity": {
+          "tipMeanUz": -0.018565292438391365,
+          "maxDisplacement": 0.019699857970740937,
+          "reactionZ": 10000.000000006788,
+          "appliedZ": -10000,
+          "reactionBalanceRelError": 6.788468454033136e-13
+        },
+        "coreResultValid": true,
+        "heap": {
+          "method": "unavailable"
+        },
+        "kernelBytes": 548864000
+      },
+      "wallMs": 2945.35000000149,
+      "uaMemory": {
+        "method": "performance.measureUserAgentSpecificMemory (main thread, includes workers; sampled ~1 s, resolves at GC)",
+        "samples": 1,
+        "peakBytes": 15500085
+      },
+      "processMemory": {
+        "method": "largest child process RSS (ps, polled 500 ms)",
+        "peakBytes": 1671397376
+      },
+      "workerHeap": {
+        "method": "CDP Runtime.getHeapUsage on the worker target (usedSize + backingStorageSize, polled 250 ms)",
+        "peakBytes": 682119454,
+        "peakHeapUsedBytes": 32375196,
+        "peakArrayBufferBytes": 649744258,
+        "samples": 71
+      },
+      "evaluation": {
+        "passed": true,
+        "checks": [
+          "ok reaction balance 6.79e-13 (tol 0.000001)",
+          "ok residual 4.80e-11 (tol 0.000001)",
+          "ok tip uz vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok max |u| vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok reaction vs Node rel 0.00e+0 (tol 0.000001)"
+        ]
+      }
+    },
+    {
+      "engine": "chromium",
+      "browserVersion": "Chrome/159.0.8154.113",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "crossOriginIsolated": true,
+      "hardwareConcurrency": 15,
+      "result": {
+        "ok": true,
+        "caseId": "bracket-tet4-300k-static",
+        "fixture": {
+          "id": "bracket-tet4-300k",
+          "shape": "bracket",
+          "order": "Tet4",
+          "rung": "300k",
+          "grid": {
+            "nx": 97,
+            "ny": 48,
+            "nz": 97,
+            "wallCells": 10,
+            "nodes": 99715,
+            "dofs": 299145
+          },
+          "freeDofs": 284739,
+          "fingerprint": "05c141d0",
+          "totalDofs": 299145,
+          "elements": 529920
+        },
+        "analysis": "static",
+        "appliedLimitMaxDofs": 500000,
+        "settings": {
+          "maxIterations": 50000,
+          "tolerance": 1e-10,
+          "preconditioner": "multigrid"
+        },
+        "timings": {
+          "generateMs": 761.5649999976158,
+          "normalizeMs": 211.39499999582767,
+          "assembleMs": 338.85499999672174,
+          "solveMs": 612.0049999952316,
+          "recoverMs": 2859,
+          "totalSolveMs": 4021.254999987781
+        },
+        "solver": {
+          "cgIterations": 19,
+          "finalRelativeResidual": 2.0651029701264558e-10,
+          "matrixNonZeros": 12632319,
+          "estimatedMatrixBytes": 152784412,
+          "linearSolver": {
+            "method": "multigrid",
+            "threads": 8,
+            "levels": 3,
+            "backwardError": 4.0118555069589733e-16
+          }
+        },
+        "parity": {
+          "tipMeanUz": -0.13279670631615217,
+          "maxDisplacement": 0.1335023742091017,
+          "reactionZ": 500.00000021165323,
+          "appliedZ": -500,
+          "reactionBalanceRelError": 4.233064601066872e-10
+        },
+        "coreResultValid": true,
+        "heap": {
+          "method": "unavailable"
+        },
+        "kernelBytes": 483065856
+      },
+      "wallMs": 4835.8450000062585,
+      "uaMemory": {
+        "method": "performance.measureUserAgentSpecificMemory (main thread, includes workers; sampled ~1 s, resolves at GC)",
+        "samples": 1,
+        "peakBytes": 15500706
+      },
+      "processMemory": {
+        "method": "largest child process RSS (ps, polled 500 ms)",
+        "peakBytes": 1807826944
+      },
+      "workerHeap": {
+        "method": "CDP Runtime.getHeapUsage on the worker target (usedSize + backingStorageSize, polled 250 ms)",
+        "peakBytes": 833979650,
+        "peakHeapUsedBytes": 447478276,
+        "peakArrayBufferBytes": 386501374,
+        "samples": 68
+      },
+      "evaluation": {
+        "passed": true,
+        "checks": [
+          "ok reaction balance 4.23e-10 (tol 0.000001)",
+          "ok residual 2.07e-10 (tol 0.000001)",
+          "ok tip uz vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok max |u| vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok reaction vs Node rel 0.00e+0 (tol 0.000001)"
+        ]
+      }
+    },
+    {
+      "engine": "chromium",
+      "browserVersion": "Chrome/159.0.8154.113",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "crossOriginIsolated": true,
+      "hardwareConcurrency": 15,
+      "result": {
+        "ok": true,
+        "caseId": "bracket-tet10-300k-static",
+        "fixture": {
+          "id": "bracket-tet10-300k",
+          "shape": "bracket",
+          "order": "Tet10",
+          "rung": "300k",
+          "grid": {
+            "nx": 48,
+            "ny": 24,
+            "nz": 48,
+            "wallCells": 5,
+            "nodes": 98637,
+            "dofs": 295911
+          },
+          "freeDofs": 281652,
+          "fingerprint": "2624e75e",
+          "totalDofs": 295911,
+          "elements": 65520
+        },
+        "analysis": "static",
+        "appliedLimitMaxDofs": 500000,
+        "settings": {
+          "maxIterations": 50000,
+          "tolerance": 1e-10,
+          "preconditioner": "multigrid"
+        },
+        "timings": {
+          "generateMs": 143.21000000089407,
+          "normalizeMs": 63.29999999701977,
+          "assembleMs": 453.14000000059605,
+          "solveMs": 605.6749999970198,
+          "recoverMs": 1505.280000001192,
+          "totalSolveMs": 2627.3949999958277
+        },
+        "solver": {
+          "cgIterations": 20,
+          "finalRelativeResidual": 3.2788726743550433e-10,
+          "matrixNonZeros": 23755275,
+          "estimatedMatrixBytes": 286246948,
+          "linearSolver": {
+            "method": "multigrid",
+            "threads": 8,
+            "levels": 4,
+            "backwardError": 2.6884978848630225e-16
+          }
+        },
+        "parity": {
+          "tipMeanUz": -0.13893839007965697,
+          "maxDisplacement": 0.13967596207637775,
+          "reactionZ": 499.9999999867619,
+          "appliedZ": -500,
+          "reactionBalanceRelError": 2.6476186576473992e-11
+        },
+        "coreResultValid": true,
+        "heap": {
+          "method": "unavailable"
+        },
+        "kernelBytes": 518914048
+      },
+      "wallMs": 2814.689999997616,
+      "uaMemory": {
+        "method": "performance.measureUserAgentSpecificMemory (main thread, includes workers; sampled ~1 s, resolves at GC)",
+        "samples": 1,
+        "peakBytes": 15499860
+      },
+      "processMemory": {
+        "method": "largest child process RSS (ps, polled 500 ms)",
+        "peakBytes": 1598636032
+      },
+      "workerHeap": {
+        "method": "CDP Runtime.getHeapUsage on the worker target (usedSize + backingStorageSize, polled 250 ms)",
+        "peakBytes": 664291666,
+        "peakHeapUsedBytes": 39097236,
+        "peakArrayBufferBytes": 625194430,
+        "samples": 52
+      },
+      "evaluation": {
+        "passed": true,
+        "checks": [
+          "ok reaction balance 2.65e-11 (tol 0.000001)",
+          "ok residual 3.28e-10 (tol 0.000001)",
+          "ok tip uz vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok max |u| vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok reaction vs Node rel 0.00e+0 (tol 0.000001)"
+        ]
+      }
+    },
+    {
+      "engine": "chromium",
+      "browserVersion": "Chrome/159.0.8154.113",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "crossOriginIsolated": true,
+      "hardwareConcurrency": 15,
+      "result": {
+        "ok": true,
+        "caseId": "slender-tet4-300k-static",
+        "fixture": {
+          "id": "slender-tet4-300k",
+          "shape": "slender",
+          "order": "Tet4",
+          "rung": "300k",
+          "grid": {
+            "nx": 590,
+            "ny": 12,
+            "nz": 12,
+            "nodes": 99879,
+            "dofs": 299637
+          },
+          "freeDofs": 299130,
+          "fingerprint": "d7202b38",
+          "totalDofs": 299637,
+          "elements": 509760
+        },
+        "analysis": "static",
+        "appliedLimitMaxDofs": 500000,
+        "settings": {
+          "maxIterations": 50000,
+          "tolerance": 1e-10,
+          "preconditioner": "multigrid"
+        },
+        "timings": {
+          "generateMs": 666.3449999988079,
+          "normalizeMs": 224.3800000026822,
+          "assembleMs": 332.17499999701977,
+          "solveMs": 587.070000000298,
+          "recoverMs": 2782.6900000050664,
+          "totalSolveMs": 3926.3150000050664
+        },
+        "solver": {
+          "cgIterations": 20,
+          "finalRelativeResidual": 9.199082799650709e-8,
+          "matrixNonZeros": 12387339,
+          "estimatedMatrixBytes": 149846620,
+          "linearSolver": {
+            "method": "multigrid",
+            "threads": 8,
+            "levels": 3,
+            "backwardError": 3.4995682548783987e-16
+          }
+        },
+        "parity": {
+          "tipMeanUz": -12.119530955367265,
+          "maxDisplacement": 12.121798869178793,
+          "reactionZ": 99.99998333692511,
+          "appliedZ": -100,
+          "reactionBalanceRelError": 1.666307488790153e-7
+        },
+        "coreResultValid": true,
+        "heap": {
+          "method": "unavailable"
+        },
+        "kernelBytes": 481951744
+      },
+      "wallMs": 4646.19999999553,
+      "uaMemory": {
+        "method": "performance.measureUserAgentSpecificMemory (main thread, includes workers; sampled ~1 s, resolves at GC)",
+        "samples": 1,
+        "peakBytes": 15499930
+      },
+      "processMemory": {
+        "method": "largest child process RSS (ps, polled 500 ms)",
+        "peakBytes": 1696186368
+      },
+      "workerHeap": {
+        "method": "CDP Runtime.getHeapUsage on the worker target (usedSize + backingStorageSize, polled 250 ms)",
+        "peakBytes": 784021918,
+        "peakHeapUsedBytes": 399080804,
+        "peakArrayBufferBytes": 384941114,
+        "samples": 48
+      },
+      "evaluation": {
+        "passed": true,
+        "checks": [
+          "ok reaction balance 1.67e-7 (tol 0.000001)",
+          "ok residual 9.20e-8 (tol 0.000001)",
+          "ok tip uz vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok max |u| vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok reaction vs Node rel 0.00e+0 (tol 0.000001)"
+        ]
+      }
+    },
+    {
+      "engine": "chromium",
+      "browserVersion": "Chrome/159.0.8154.113",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "crossOriginIsolated": true,
+      "hardwareConcurrency": 15,
+      "result": {
+        "ok": true,
+        "caseId": "slender-tet10-300k-static",
+        "fixture": {
+          "id": "slender-tet10-300k",
+          "shape": "slender",
+          "order": "Tet10",
+          "rung": "300k",
+          "grid": {
+            "nx": 295,
+            "ny": 6,
+            "nz": 6,
+            "nodes": 99879,
+            "dofs": 299637
+          },
+          "freeDofs": 299130,
+          "fingerprint": "717d9aa9",
+          "totalDofs": 299637,
+          "elements": 63720
+        },
+        "analysis": "static",
+        "appliedLimitMaxDofs": 500000,
+        "settings": {
+          "maxIterations": 50000,
+          "tolerance": 1e-10,
+          "preconditioner": "multigrid"
+        },
+        "timings": {
+          "generateMs": 138.4150000065565,
+          "normalizeMs": 64.56499999761581,
+          "assembleMs": 441.83500000089407,
+          "solveMs": 648.625,
+          "recoverMs": 1458.8849999979138,
+          "totalSolveMs": 2613.9099999964237
+        },
+        "solver": {
+          "cgIterations": 22,
+          "finalRelativeResidual": 1.3143157779138742e-7,
+          "matrixNonZeros": 23485977,
+          "estimatedMatrixBytes": 283030276,
+          "linearSolver": {
+            "method": "multigrid",
+            "threads": 8,
+            "levels": 4,
+            "backwardError": 3.06810331990154e-16
+          }
+        },
+        "parity": {
+          "tipMeanUz": -12.485203803606243,
+          "maxDisplacement": 12.48661655289036,
+          "reactionZ": 100.00000471375373,
+          "appliedZ": -100,
+          "reactionBalanceRelError": 4.7137537251273895e-8
+        },
+        "coreResultValid": true,
+        "heap": {
+          "method": "unavailable"
+        },
+        "kernelBytes": 524222464
+      },
+      "wallMs": 2787.2249999940395,
+      "uaMemory": {
+        "method": "performance.measureUserAgentSpecificMemory (main thread, includes workers; sampled ~1 s, resolves at GC)",
+        "samples": 1,
+        "peakBytes": 15500544
+      },
+      "processMemory": {
+        "method": "largest child process RSS (ps, polled 500 ms)",
+        "peakBytes": 1630748672
+      },
+      "workerHeap": {
+        "method": "CDP Runtime.getHeapUsage on the worker target (usedSize + backingStorageSize, polled 250 ms)",
+        "peakBytes": 709641446,
+        "peakHeapUsedBytes": 104944392,
+        "peakArrayBufferBytes": 604697054,
+        "samples": 56
+      },
+      "evaluation": {
+        "passed": true,
+        "checks": [
+          "ok reaction balance 4.71e-8 (tol 0.000001)",
+          "ok residual 1.31e-7 (tol 0.000001)",
+          "ok tip uz vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok max |u| vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok reaction vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok tip uz vs Timoshenko rel 1.49e-3 (tol 0.01)"
+        ]
+      }
+    },
+    {
+      "engine": "chromium",
+      "browserVersion": "Chrome/159.0.8154.113",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "crossOriginIsolated": true,
+      "hardwareConcurrency": 15,
+      "result": {
+        "ok": true,
+        "caseId": "block-tet4-500k-static",
+        "fixture": {
+          "id": "block-tet4-500k",
+          "shape": "block",
+          "order": "Tet4",
+          "rung": "500k",
+          "grid": {
+            "nx": 85,
+            "ny": 43,
+            "nz": 43,
+            "nodes": 166496,
+            "dofs": 499488
+          },
+          "freeDofs": 493680,
+          "fingerprint": "de35a6a9",
+          "totalDofs": 499488,
+          "elements": 942990
+        },
+        "analysis": "static",
+        "appliedLimitMaxDofs": 500000,
+        "settings": {
+          "maxIterations": 50000,
+          "tolerance": 1e-10,
+          "preconditioner": "multigrid"
+        },
+        "timings": {
+          "generateMs": 1340.4049999937415,
+          "normalizeMs": 387.820000000298,
+          "assembleMs": 596.0950000062585,
+          "solveMs": 1008.9799999967217,
+          "recoverMs": 5203.520000003278,
+          "totalSolveMs": 7196.4150000065565
+        },
+        "solver": {
+          "cgIterations": 19,
+          "finalRelativeResidual": 6.198556188656161e-11,
+          "matrixNonZeros": 21798918,
+          "estimatedMatrixBytes": 263584972,
+          "linearSolver": {
+            "method": "multigrid",
+            "threads": 8,
+            "levels": 3,
+            "backwardError": 1.251519513713858e-15
+          }
+        },
+        "parity": {
+          "tipMeanUz": -0.01851127758480393,
+          "maxDisplacement": 0.019632470542340682,
+          "reactionZ": 10000.000000053245,
+          "appliedZ": -10000,
+          "reactionBalanceRelError": 5.324545782059431e-12
+        },
+        "coreResultValid": true,
+        "heap": {
+          "method": "unavailable"
+        },
+        "kernelBytes": 839909376
+      },
+      "wallMs": 8603.44999999553,
+      "uaMemory": {
+        "method": "performance.measureUserAgentSpecificMemory (main thread, includes workers; sampled ~1 s, resolves at GC)",
+        "samples": 1,
+        "peakBytes": 15500168
+      },
+      "processMemory": {
+        "method": "largest child process RSS (ps, polled 500 ms)",
+        "peakBytes": 2573647872
+      },
+      "workerHeap": {
+        "method": "CDP Runtime.getHeapUsage on the worker target (usedSize + backingStorageSize, polled 250 ms)",
+        "peakBytes": 1354435374,
+        "peakHeapUsedBytes": 701433868,
+        "peakArrayBufferBytes": 653001506,
+        "samples": 44
+      },
+      "evaluation": {
+        "passed": true,
+        "checks": [
+          "ok reaction balance 5.32e-12 (tol 0.000001)",
+          "ok residual 6.20e-11 (tol 0.000001)",
+          "ok tip uz vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok max |u| vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok reaction vs Node rel 0.00e+0 (tol 0.000001)"
+        ]
+      }
+    },
+    {
+      "engine": "chromium",
+      "browserVersion": "Chrome/159.0.8154.113",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "crossOriginIsolated": true,
+      "hardwareConcurrency": 15,
+      "result": {
+        "ok": true,
+        "caseId": "block-tet10-500k-static",
+        "fixture": {
+          "id": "block-tet10-500k",
+          "shape": "block",
+          "order": "Tet10",
+          "rung": "500k",
+          "grid": {
+            "nx": 44,
+            "ny": 21,
+            "nz": 21,
+            "nodes": 164561,
+            "dofs": 493683
+          },
+          "freeDofs": 488136,
+          "fingerprint": "45269e31",
+          "totalDofs": 493683,
+          "elements": 116424
+        },
+        "analysis": "static",
+        "appliedLimitMaxDofs": 500000,
+        "settings": {
+          "maxIterations": 50000,
+          "tolerance": 1e-10,
+          "preconditioner": "multigrid"
+        },
+        "timings": {
+          "generateMs": 258.95000000298023,
+          "normalizeMs": 102.55499999970198,
+          "assembleMs": 759.2599999979138,
+          "solveMs": 1090.710000000894,
+          "recoverMs": 2652.7999999970198,
+          "totalSolveMs": 4605.32499999553
+        },
+        "solver": {
+          "cgIterations": 18,
+          "finalRelativeResidual": 6.600824783208608e-11,
+          "matrixNonZeros": 41120127,
+          "estimatedMatrixBytes": 495416260,
+          "linearSolver": {
+            "method": "multigrid",
+            "threads": 8,
+            "levels": 4,
+            "backwardError": 8.74565912401921e-16
+          }
+        },
+        "parity": {
+          "tipMeanUz": -0.01856826951319671,
+          "maxDisplacement": 0.019705552446823257,
+          "reactionZ": 9999.999999984759,
+          "appliedZ": -10000,
+          "reactionBalanceRelError": 1.5241312212310731e-12
+        },
+        "coreResultValid": true,
+        "heap": {
+          "method": "unavailable"
+        },
+        "kernelBytes": 915668992
+      },
+      "wallMs": 4914.554999999702,
+      "uaMemory": {
+        "method": "performance.measureUserAgentSpecificMemory (main thread, includes workers; sampled ~1 s, resolves at GC)",
+        "samples": 1,
+        "peakBytes": 15500740
+      },
+      "processMemory": {
+        "method": "largest child process RSS (ps, polled 500 ms)",
+        "peakBytes": 2523774976
+      },
+      "workerHeap": {
+        "method": "CDP Runtime.getHeapUsage on the worker target (usedSize + backingStorageSize, polled 250 ms)",
+        "peakBytes": 1141254242,
+        "peakHeapUsedBytes": 95889624,
+        "peakArrayBufferBytes": 1045364618,
+        "samples": 80
+      },
+      "evaluation": {
+        "passed": true,
+        "checks": [
+          "ok reaction balance 1.52e-12 (tol 0.000001)",
+          "ok residual 6.60e-11 (tol 0.000001)",
+          "ok tip uz vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok max |u| vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok reaction vs Node rel 0.00e+0 (tol 0.000001)"
+        ]
+      }
+    },
+    {
+      "engine": "chromium",
+      "browserVersion": "Chrome/159.0.8154.113",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "crossOriginIsolated": true,
+      "hardwareConcurrency": 15,
+      "result": {
+        "ok": true,
+        "caseId": "bracket-tet4-500k-static",
+        "fixture": {
+          "id": "bracket-tet4-500k",
+          "shape": "bracket",
+          "order": "Tet4",
+          "rung": "500k",
+          "grid": {
+            "nx": 115,
+            "ny": 57,
+            "nz": 115,
+            "wallCells": 12,
+            "nodes": 165126,
+            "dofs": 495378
+          },
+          "freeDofs": 475194,
+          "fingerprint": "e3caf43f",
+          "totalDofs": 495378,
+          "elements": 894672
+        },
+        "analysis": "static",
+        "appliedLimitMaxDofs": 500000,
+        "settings": {
+          "maxIterations": 50000,
+          "tolerance": 1e-10,
+          "preconditioner": "multigrid"
+        },
+        "timings": {
+          "generateMs": 1315.7449999973178,
+          "normalizeMs": 376.79499999433756,
+          "assembleMs": 586.6599999964237,
+          "solveMs": 1014.3150000050664,
+          "recoverMs": 4922.3349999934435,
+          "totalSolveMs": 6900.104999989271
+        },
+        "solver": {
+          "cgIterations": 17,
+          "finalRelativeResidual": 3.041793505650746e-10,
+          "matrixNonZeros": 21128616,
+          "estimatedMatrixBytes": 255524908,
+          "linearSolver": {
+            "method": "multigrid",
+            "threads": 8,
+            "levels": 3,
+            "backwardError": 3.5214067659916755e-16
+          }
+        },
+        "parity": {
+          "tipMeanUz": -0.13461049520421084,
+          "maxDisplacement": 0.1353225410877086,
+          "reactionZ": 499.9999997690928,
+          "appliedZ": -500,
+          "reactionBalanceRelError": 4.618143520929152e-10
+        },
+        "coreResultValid": true,
+        "heap": {
+          "method": "unavailable"
+        },
+        "kernelBytes": 815333376
+      },
+      "wallMs": 8286.280000001192,
+      "uaMemory": {
+        "method": "performance.measureUserAgentSpecificMemory (main thread, includes workers; sampled ~1 s, resolves at GC)",
+        "samples": 1,
+        "peakBytes": 15499665
+      },
+      "processMemory": {
+        "method": "largest child process RSS (ps, polled 500 ms)",
+        "peakBytes": 2717663232
+      },
+      "workerHeap": {
+        "method": "CDP Runtime.getHeapUsage on the worker target (usedSize + backingStorageSize, polled 250 ms)",
+        "peakBytes": 1354931026,
+        "peakHeapUsedBytes": 706565608,
+        "peakArrayBufferBytes": 648365418,
+        "samples": 76
+      },
+      "evaluation": {
+        "passed": true,
+        "checks": [
+          "ok reaction balance 4.62e-10 (tol 0.000001)",
+          "ok residual 3.04e-10 (tol 0.000001)",
+          "ok tip uz vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok max |u| vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok reaction vs Node rel 0.00e+0 (tol 0.000001)"
+        ]
+      }
+    },
+    {
+      "engine": "chromium",
+      "browserVersion": "Chrome/159.0.8154.113",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "crossOriginIsolated": true,
+      "hardwareConcurrency": 15,
+      "result": {
+        "ok": true,
+        "caseId": "bracket-tet10-500k-static",
+        "fixture": {
+          "id": "bracket-tet10-500k",
+          "shape": "bracket",
+          "order": "Tet10",
+          "rung": "500k",
+          "grid": {
+            "nx": 57,
+            "ny": 29,
+            "nz": 57,
+            "wallCells": 6,
+            "nodes": 166439,
+            "dofs": 499317
+          },
+          "freeDofs": 478962,
+          "fingerprint": "12763d02",
+          "totalDofs": 499317,
+          "elements": 112752
+        },
+        "analysis": "static",
+        "appliedLimitMaxDofs": 500000,
+        "settings": {
+          "maxIterations": 50000,
+          "tolerance": 1e-10,
+          "preconditioner": "multigrid"
+        },
+        "timings": {
+          "generateMs": 251.72999999672174,
+          "normalizeMs": 100.79999999701977,
+          "assembleMs": 752.4350000023842,
+          "solveMs": 1074.414999999106,
+          "recoverMs": 2534.009999997914,
+          "totalSolveMs": 4461.659999996424
+        },
+        "solver": {
+          "cgIterations": 20,
+          "finalRelativeResidual": 3.8637591919293356e-10,
+          "matrixNonZeros": 40546701,
+          "estimatedMatrixBytes": 488557684,
+          "linearSolver": {
+            "method": "multigrid",
+            "threads": 8,
+            "levels": 4,
+            "backwardError": 3.6667937180779136e-16
+          }
+        },
+        "parity": {
+          "tipMeanUz": -0.1391033627470119,
+          "maxDisplacement": 0.13983998947440152,
+          "reactionZ": 499.99999996575065,
+          "appliedZ": -500,
+          "reactionBalanceRelError": 6.849870715086581e-11
+        },
+        "coreResultValid": true,
+        "heap": {
+          "method": "unavailable"
+        },
+        "kernelBytes": 891682816
+      },
+      "wallMs": 4757.570000000298,
+      "uaMemory": {
+        "method": "performance.measureUserAgentSpecificMemory (main thread, includes workers; sampled ~1 s, resolves at GC)",
+        "samples": 1,
+        "peakBytes": 15487856
+      },
+      "processMemory": {
+        "method": "largest child process RSS (ps, polled 500 ms)",
+        "peakBytes": 2477948928
+      },
+      "workerHeap": {
+        "method": "CDP Runtime.getHeapUsage on the worker target (usedSize + backingStorageSize, polled 250 ms)",
+        "peakBytes": 1102427778,
+        "peakHeapUsedBytes": 86295116,
+        "peakArrayBufferBytes": 1016132662,
+        "samples": 64
+      },
+      "evaluation": {
+        "passed": true,
+        "checks": [
+          "ok reaction balance 6.85e-11 (tol 0.000001)",
+          "ok residual 3.86e-10 (tol 0.000001)",
+          "ok tip uz vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok max |u| vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok reaction vs Node rel 0.00e+0 (tol 0.000001)"
+        ]
+      }
+    },
+    {
+      "engine": "chromium",
+      "browserVersion": "Chrome/159.0.8154.113",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "crossOriginIsolated": true,
+      "hardwareConcurrency": 15,
+      "result": {
+        "ok": true,
+        "caseId": "slender-tet4-500k-static",
+        "fixture": {
+          "id": "slender-tet4-500k",
+          "shape": "slender",
+          "order": "Tet4",
+          "rung": "500k",
+          "grid": {
+            "nx": 739,
+            "ny": 14,
+            "nz": 14,
+            "nodes": 166500,
+            "dofs": 499500
+          },
+          "freeDofs": 498825,
+          "fingerprint": "bd5d1edc",
+          "totalDofs": 499500,
+          "elements": 869064
+        },
+        "analysis": "static",
+        "appliedLimitMaxDofs": 500000,
+        "settings": {
+          "maxIterations": 50000,
+          "tolerance": 1e-10,
+          "preconditioner": "multigrid"
+        },
+        "timings": {
+          "generateMs": 1245.109999999404,
+          "normalizeMs": 384.320000000298,
+          "assembleMs": 554.2550000026822,
+          "solveMs": 996.0499999970198,
+          "recoverMs": 4806.714999996126,
+          "totalSolveMs": 6741.339999996126
+        },
+        "solver": {
+          "cgIterations": 22,
+          "finalRelativeResidual": 1.1837935315922678e-7,
+          "matrixNonZeros": 20890602,
+          "estimatedMatrixBytes": 252685228,
+          "linearSolver": {
+            "method": "multigrid",
+            "threads": 8,
+            "levels": 3,
+            "backwardError": 3.3221228273075006e-16
+          }
+        },
+        "parity": {
+          "tipMeanUz": -12.224013913366798,
+          "maxDisplacement": 12.225938210072385,
+          "reactionZ": 99.99997164968654,
+          "appliedZ": -100,
+          "reactionBalanceRelError": 2.835031345682637e-7
+        },
+        "coreResultValid": true,
+        "heap": {
+          "method": "unavailable"
+        },
+        "kernelBytes": 809959424
+      },
+      "wallMs": 8059.729999996722,
+      "uaMemory": {
+        "method": "performance.measureUserAgentSpecificMemory (main thread, includes workers; sampled ~1 s, resolves at GC)",
+        "samples": 1,
+        "peakBytes": 15499572
+      },
+      "processMemory": {
+        "method": "largest child process RSS (ps, polled 500 ms)",
+        "peakBytes": 2614902784
+      },
+      "workerHeap": {
+        "method": "CDP Runtime.getHeapUsage on the worker target (usedSize + backingStorageSize, polled 250 ms)",
+        "peakBytes": 1353016346,
+        "peakHeapUsedBytes": 704269020,
+        "peakArrayBufferBytes": 648747326,
+        "samples": 72
+      },
+      "evaluation": {
+        "passed": true,
+        "checks": [
+          "ok reaction balance 2.84e-7 (tol 0.000001)",
+          "ok residual 1.18e-7 (tol 0.000001)",
+          "ok tip uz vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok max |u| vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok reaction vs Node rel 0.00e+0 (tol 0.000001)"
+        ]
+      }
+    },
+    {
+      "engine": "chromium",
+      "browserVersion": "Chrome/159.0.8154.113",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "crossOriginIsolated": true,
+      "hardwareConcurrency": 15,
+      "result": {
+        "ok": true,
+        "caseId": "slender-tet10-500k-static",
+        "fixture": {
+          "id": "slender-tet10-500k",
+          "shape": "slender",
+          "order": "Tet10",
+          "rung": "500k",
+          "grid": {
+            "nx": 369,
+            "ny": 7,
+            "nz": 7,
+            "nodes": 166275,
+            "dofs": 498825
+          },
+          "freeDofs": 498150,
+          "fingerprint": "212e11d2",
+          "totalDofs": 498825,
+          "elements": 108486
+        },
+        "analysis": "static",
+        "appliedLimitMaxDofs": 500000,
+        "settings": {
+          "maxIterations": 50000,
+          "tolerance": 1e-10,
+          "preconditioner": "multigrid"
+        },
+        "timings": {
+          "generateMs": 244.52000000327826,
+          "normalizeMs": 112.5949999988079,
+          "assembleMs": 722.6499999985099,
+          "solveMs": 1132.640000000596,
+          "recoverMs": 2455.7699999958277,
+          "totalSolveMs": 4423.6549999937415
+        },
+        "solver": {
+          "cgIterations": 23,
+          "finalRelativeResidual": 1.6803101910043502e-7,
+          "matrixNonZeros": 39614265,
+          "estimatedMatrixBytes": 477366484,
+          "linearSolver": {
+            "method": "multigrid",
+            "threads": 8,
+            "levels": 4,
+            "backwardError": 3.908687518787868e-16
+          }
+        },
+        "parity": {
+          "tipMeanUz": -12.485674661783937,
+          "maxDisplacement": 12.48708750570369,
+          "reactionZ": 100.0000028269061,
+          "appliedZ": -100,
+          "reactionBalanceRelError": 2.8269060976526817e-8
+        },
+        "coreResultValid": true,
+        "heap": {
+          "method": "unavailable"
+        },
+        "kernelBytes": 888537088
+      },
+      "wallMs": 4716.770000003278,
+      "uaMemory": {
+        "method": "performance.measureUserAgentSpecificMemory (main thread, includes workers; sampled ~1 s, resolves at GC)",
+        "samples": 1,
+        "peakBytes": 15499932
+      },
+      "processMemory": {
+        "method": "largest child process RSS (ps, polled 500 ms)",
+        "peakBytes": 2472165376
+      },
+      "workerHeap": {
+        "method": "CDP Runtime.getHeapUsage on the worker target (usedSize + backingStorageSize, polled 250 ms)",
+        "peakBytes": 1131293534,
+        "peakHeapUsedBytes": 111352444,
+        "peakArrayBufferBytes": 1019941090,
+        "samples": 56
+      },
+      "evaluation": {
+        "passed": true,
+        "checks": [
+          "ok reaction balance 2.83e-8 (tol 0.000001)",
+          "ok residual 1.68e-7 (tol 0.000001)",
+          "ok tip uz vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok max |u| vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok reaction vs Node rel 0.00e+0 (tol 0.000001)",
+          "ok tip uz vs Timoshenko rel 1.45e-3 (tol 0.01)"
+        ]
+      }
+    }
+  ]
+}
