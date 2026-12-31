@@ -35,7 +35,7 @@ import { watchStepModel } from "./stepModel";
 import { createStorageRecovery, defaultRecoveryServices, type RecoveryServices } from "./storageRecovery";
 import { useStore } from "./store";
 import { createViewerActions } from "./viewerActions";
-import { createWorkspaceStore, initialWorkspaceState, patchSlice, settingsView, settleSettings, withForm, type WorkspaceState } from "./workspaceState";
+import { createWorkspaceStore, initialWorkspaceState, patchSlice, settingsView, settleSettings, withForm, withOpenSheet, type WorkspaceState } from "./workspaceState";
 import { loadModule } from "../lib/loadModule";
 
 export interface WorkspaceOptions {
@@ -113,19 +113,16 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
 
   /** Shows the form of the open section. */
   function showForm(): void {
-    // What is typed in a table of a phone goes with it.
-    if (matchesMedia(ONE_COLUMN_QUERY)) openSheet(null);
-    store.update(withForm);
+    edits.change(withForm);
   }
 
   /** On a phone the setup takes the place of the form, which keeps what is typed in it, and of an open table. */
   function showSetup(): void {
     openSheet(null);
-    store.update((state) => {
-      const shown = patchSlice(patchSlice(state, "settings", { showsForm: false }), "sheet", { isFolded: false });
-      // The next pick would still choose a side, and nothing would say so.
-      return state.navigation.activeStep === "connections" ? navigateToStep(shown, "model") : shown;
-    });
+    const show = (state: WorkspaceState) => withOpenSheet(patchSlice(state, "settings", { showsForm: false }));
+    // The next pick would still choose a side, and nothing would say so. The form goes with its section.
+    if (store.getState().navigation.activeStep === "connections") edits.leave(() => store.update((state) => navigateToStep(show(state), "model")), IN_FORM);
+    else store.update(show);
   }
 
   /** Leaves what is typed in the form behind. Joining bodies ends with it, or the next pick would still choose a side. */

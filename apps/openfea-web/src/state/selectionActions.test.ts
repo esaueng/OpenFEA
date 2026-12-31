@@ -1,5 +1,6 @@
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { newConnection } from "../connections";
+import { ONE_COLUMN_QUERY, PHONE_QUERY } from "../hooks/useMediaQuery";
 import { createDocumentActions } from "./documentActions";
 import { createEntryActions } from "./entryActions";
 import { withPlainView } from "./navigation";
@@ -8,7 +9,7 @@ import { activeStudyOf, logOf, runtimeFor, sampleWorkspace, sessionFor, staticRe
 import { resultSessionReducer } from "./resultSession";
 import { runInputsSignature } from "./runInputs";
 import { selectionPatchForFace } from "./studyEdit";
-import { EMPTY_SELECTION, patchSlice, studyOf, withMessage } from "./workspaceState";
+import { EMPTY_SELECTION, patchSlice, studyOf, withMessage, type WorkspaceState } from "./workspaceState";
 
 async function workspace(step: "model" | "supports" | "loads" = "supports") {
   const runtime = runtimeFor(await sampleWorkspace("static_stress", { navigation: { activeStep: step } }));
@@ -17,6 +18,9 @@ async function workspace(step: "model" | "supports" | "loads" = "supports") {
   const entries = createEntryActions(runtime, documents);
   return { ...runtime, documents, entries, face, selection: createSelectionActions(runtime, documents, entries), selected: () => runtime.store.getState().selection };
 }
+
+afterEach(() => void vi.unstubAllGlobals());
+const onPhone = () => vi.stubGlobal("window", { matchMedia: (query: string) => ({ matches: query === ONE_COLUMN_QUERY || query === PHONE_QUERY }) });
 
 describe("picking a face", () => {
   test("only selects it; nothing is added until a type is chosen", async () => {
@@ -217,6 +221,21 @@ describe("joining two bodies", () => {
     expect(pair()).toEqual([null, null]);
     documents.undo();
     expect(activeStudyOf({ store }).contacts).toEqual([]);
+  });
+
+  test.each<[string, Partial<WorkspaceState["sheet"]>]>([
+    ["a table", { tab: "runs" }],
+    ["the folded sheet", { isFolded: true }]
+  ])("the form comes back from under %s of a phone before a pick chooses a side", async (_name, sheet) => {
+    onPhone();
+    const { store, select, selection, edits, face, pair, refOf } = await assembly();
+    store.update((state) => patchSlice(patchSlice(state, "settings", { showsForm: true }), "sheet", sheet));
+    expect(select.shownStep(store.getState())).toBeNull();
+    if (sheet.tab) edits.register({ inSheet: true, problem: "Type a force, such as 1.5 kN." });
+    selection.pickFace(face("face-web-front"));
+    expect(select.shownStep(store.getState())).toBe("connections");
+    expect(pair()).toEqual([refOf("face-web-front"), null]);
+    expect(logOf({ store }).some((message) => message.startsWith("What you typed was not taken."))).toBe(Boolean(sheet.tab));
   });
 
   test("a pair that is connected already, or lies on one body, stays chosen and marked", async () => {

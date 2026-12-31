@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import type { DisplayModel, Project, Study } from "@openfea/schema";
 import { bodyIdForFace } from "../../modelBodies";
-import { ONE_COLUMN_QUERY, PHONE_QUERY, useMediaQuery } from "../../hooks/useMediaQuery";
+import { LYING_PHONE_QUERY, ONE_COLUMN_QUERY, PHONE_QUERY, useMediaQuery } from "../../hooks/useMediaQuery";
 import { isStructuralStudy } from "../../safetyFactorBasis";
 import { doAnswerAction, showPlace } from "../../state/answerActions";
 import { shallowEqual } from "../../state/store";
@@ -20,7 +20,9 @@ export function InspectorPane({ project, displayModel, study }: { project: Proje
   const workspace = useWorkspace();
   const inPhoneFrame = useMediaQuery(ONE_COLUMN_QUERY);
   const isPhone = useMediaQuery(PHONE_QUERY);
-  const selectData = useMemo(() => panelData(workspace, inPhoneFrame, isPhone), [workspace, inPhoneFrame, isPhone]);
+  // A lying phone does not fold its sheet, so the same state can show the form there and not when it is upright.
+  const isLying = useMediaQuery(LYING_PHONE_QUERY);
+  const selectData = useMemo(() => panelData(workspace, inPhoneFrame, isPhone), [workspace, inPhoneFrame, isPhone, isLying]);
   const data = useWorkspaceState(selectData, shallowEqual);
   const handlers = useMemo(() => panelHandlers(workspace), [workspace]);
   return <RightPanel {...data} {...handlers} project={project} displayModel={displayModel} study={study} entries={workspace.entries} openEdits={workspace.edits}>{isPhone ? <SectionControls /> : null}</RightPanel>;
@@ -29,7 +31,7 @@ export function InspectorPane({ project, displayModel, study }: { project: Proje
 function panelData({ select }: Workspace, inPhoneFrame: boolean, isPhone: boolean): (state: WorkspaceState) => Omit<PanelData, "project" | "displayModel" | "study"> {
   return (state) => {
     const { navigation, viewer, drafts, exports, selection, mesh } = state;
-    const isCovered = inPhoneFrame && (!state.settings.showsForm || state.sheet.isFolded || state.sheet.tab !== null);
+    const isCovered = inPhoneFrame && select.shownStep(state) === null;
     const eligible = select.resultDisplayEligible(state);
     const outdated = Boolean(select.resultsOutdatedBy(state));
     const data = select.resultData(state);

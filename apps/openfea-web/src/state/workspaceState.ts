@@ -4,7 +4,7 @@ import { loadColumns, type ConnectionType } from "@openfea/study-core";
 import type { WorkspaceLogEntry } from "../runLog";
 import type { WorkingFaceSelection } from "../components/viewer/selection";
 import type { CloudBackupPreference } from "../cloudBackup";
-import { LOW_PHONE_QUERY, matchesMedia, ONE_COLUMN_QUERY } from "../hooks/useMediaQuery";
+import { LOW_PHONE_QUERY, LYING_PHONE_QUERY, matchesMedia, ONE_COLUMN_QUERY } from "../hooks/useMediaQuery";
 import { EMPTY_CONNECTION_PAIR, type ConnectionPair } from "../connections";
 import type { LiveRefusal } from "../workers/liveProtocol";
 import type { SampleAnalysisType, SampleModelId } from "../lib/api";
@@ -437,7 +437,12 @@ export function settingsView({ settings, preferences }: WorkspaceState): "list" 
   return settings.showsList ?? preferences.outlineDocked ?? true ? "list" : null;
 }
 
-/** The form of the open section takes the place of the setup, and on a phone also of a table. */
+/** Whether the sheet of an upright phone is folded away. A lying phone has it beside the part, and a comparison needs it. */
+export const isSheetFolded = ({ sheet, comparison }: WorkspaceState): boolean => sheet.isFolded && !comparison && matchesMedia(ONE_COLUMN_QUERY) && !matchesMedia(LYING_PHONE_QUERY);
+
+export const withOpenSheet = (state: WorkspaceState): WorkspaceState => (state.sheet.isFolded ? patchSlice(state, "sheet", { isFolded: false }) : state);
+
+/** The form of the open section takes the place of the setup, and on a phone also of a table: see `change` in openEdits.ts. */
 export function withForm(state: WorkspaceState): WorkspaceState {
   const { settings, sheet } = state;
   const shown = settings.showsForm ? state : patchSlice(state, "settings", { showsForm: true });

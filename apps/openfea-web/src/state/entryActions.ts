@@ -104,14 +104,14 @@ export function createEntryActions(runtime: WorkspaceRuntime, documents: Pick<Do
           return null;
         });
         if (!id) return false;
-        store.update((current) => opened(current, { kind, id }, cursor, state));
+        edits.change((current) => opened(current, { kind, id }, cursor, state));
       });
     },
 
     /** Opens one that lacks something, with the cursor in its number, also when it is open already: at its arrow, or else in its form. Without a cursor its form opens. */
     open(ref: EntryRef, cursor: DraftState["cursor"]): void {
       const { openEntry } = store.getState().navigation;
-      const open = () => store.update((state) => {
+      const open = () => edits.change((state) => {
         const next = opened(state, ref, cursor, state);
         return next.drafts.cursor === "box" ? next : withForm(next);
       });

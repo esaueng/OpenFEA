@@ -15,7 +15,7 @@ import "../../styles/phone-frame.css";
 
 /** The bar at the lower edge of a phone: what the sheet over it shows, and the one main button. A press on what is shown folds the sheet away. */
 export function PhoneBar({ study }: { study: Study }) {
-  const { select, foldSheet, openSheet, showForm, showSetup, selection: { closeCard } } = useWorkspace();
+  const { select, comparison, foldSheet, openSheet, showForm, showSetup, selection: { closeCard } } = useWorkspace();
   const table = useWorkspaceState((state) => openTable(state, study, select));
   const showsForm = useWorkspaceState((state) => state.settings.showsForm);
   const isComparing = useWorkspaceState((state) => state.comparison !== null);
@@ -34,6 +34,12 @@ export function PhoneBar({ study }: { study: Study }) {
     openSheet((tabs.find(({ id }) => id === lastTable.current) ?? tabs[0]!).id);
   }
 
+  /** Two compared results have all of the sheet but for their tables, so the comparison makes way. */
+  function leaveComparison(show: () => void): void {
+    if (isComparing) comparison.close();
+    show();
+  }
+
   const place = (name: string, id: "setup" | "form" | "tables", show: () => void) => (
     <button type="button" data-place={id} aria-pressed={shown === id} title={shown === id && canFold ? "Fold it away" : undefined} onClick={() => {
       closeCard();
@@ -45,8 +51,8 @@ export function PhoneBar({ study }: { study: Study }) {
   return (
     <footer className="phone-bar">
       <div className="phone-places" role="group" aria-label="Shown under the part">
-        {place("Setup", "setup", showSetup)}
-        {place("Details", "form", showForm)}
+        {place("Setup", "setup", () => leaveComparison(showSetup))}
+        {place("Details", "form", () => leaveComparison(showForm))}
         {place("Tables", "tables", showTables)}
       </div>
       <MainButton />

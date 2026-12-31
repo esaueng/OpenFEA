@@ -12,7 +12,7 @@ import { say, type WorkspaceRuntime } from "./runtime";
 import { stepRegistryOf } from "./stepRegistry";
 import type { StepId } from "./steps";
 import { patchedStudy } from "./studyEdit";
-import { EMPTY_SELECTION, patchSlice, studyOf, withMessage, withNews, type SelectionState, type WorkspaceState } from "./workspaceState";
+import { EMPTY_SELECTION, patchSlice, studyOf, withForm, withMessage, withNews, type SelectionState, type WorkspaceState } from "./workspaceState";
 
 type Point = [number, number, number];
 
@@ -73,7 +73,7 @@ export function createSelectionActions(runtime: WorkspaceRuntime, documentAction
     /**
      * Select, then act: a pick only chooses the face, and its card or a panel acts on it.
      * With Ctrl or Cmd it is added to the open entry, or taken off it, while something on screen says that it is open.
-     * While joining bodies, a pick without a card chooses one side of the connection.
+     * While joining bodies, a pick without a card chooses one side of the connection, and the form is there to say so.
      * While faces are added to the picked ones, every pick adds one or takes it away.
      */
     pickFace(face: DisplayFace, point?: Point, payloadObject?: PayloadObjectSelection, { intent, card = null }: FacePick = { intent: "replace" }): void {
@@ -85,6 +85,8 @@ export function createSelectionActions(runtime: WorkspaceRuntime, documentAction
         entries.toggleFace(openEntry, face);
         return;
       }
+      // On a phone the form that says which side it chose can be under a table or folded away.
+      if (!adding && !card && store.getState().navigation.activeStep === "connections" && runtime.select.shownStep(store.getState()) === null) edits.change(withForm);
       store.update((state) => {
         if (!adding) {
           if (state.navigation.activeStep === "connections" && !card) return pickedConnectionFace(state, face);

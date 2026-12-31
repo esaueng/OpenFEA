@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { LYING_PHONE_QUERY, ONE_COLUMN_QUERY, PHONE_QUERY } from "../../hooks/useMediaQuery";
+import type { ComparisonState } from "../../state/comparison";
 import { openDocument } from "../../state/projectDocument";
 import { sampleProject } from "../../state/testSupport";
 import { createWorkspace, useWorkspaceState, WorkspaceContext } from "../../state/workspace";
@@ -102,6 +103,18 @@ describe("the bar of a phone", () => {
     act(() => foldSheet(true));
     act(() => showForm());
     expect([height() > 0, shown()]).toEqual([true, ["Details"]]);
+  });
+
+  test.each([["Setup", "setup"], ["Details", "form"]])("%s ends a comparison, which has all of the sheet, and is shown then", async (name, id) => {
+    const { store } = await show();
+    press("Tables");
+    const { viewer: { resultMode }, sheet } = store.getState();
+    act(() => store.update((state) => ({ ...state, comparison: { before: { resultMode, tab: sheet.tab } } as unknown as ComparisonState })));
+    expect(shown()).not.toContain(name);
+    press(name);
+    expect(store.getState().comparison).toBeNull();
+    expect(shown()).toEqual([name]);
+    expect(document.querySelector(`[data-place="${id}"]`)?.getAttribute("aria-pressed")).toBe("true");
   });
 
   test("a lying phone has its sheet beside the part, where nothing is folded", async () => {

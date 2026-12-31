@@ -10,6 +10,7 @@ import { faceSelectionLookup, selectionFaceIds } from "../namedSelections";
 import { isResultDisplayEligible } from "../resultDisplayState";
 import { createPackedResultPlaybackCache, createResultFrameCache, synthesizeModalPhaseFields } from "../resultFields";
 import { structuralHeadlineLabels } from "../resultHeadlineLabels";
+import { matchesMedia, ONE_COLUMN_QUERY, PHONE_QUERY } from "../hooks/useMediaQuery";
 import type { MovementNote } from "../setupFindings";
 import type { SupportConflict } from "../supportConflicts";
 import { playbackOrdinalForSolverFramePosition } from "../resultPlaybackTimeline";
@@ -45,10 +46,11 @@ import { judgedCases, resultCases, resultQuantities, resultShapes, shapeQuantity
 import { outlineRows, type OutlineRow } from "./outline";
 import { columnForNewLoad, isOnePlainCase, loadTableRules } from "./loadTable";
 import { runInputsSignature } from "./runInputs";
+import { openTable } from "./sheetTabs";
 import { createSelector } from "./store";
 import { studyToTakeOver } from "./studyCommands";
 import { loadMarkersFor, loadMarkersInCase, resultLoadMarkersFor, supportMarkersFor } from "./viewerMarkers";
-import { isSolverRunning, sessionOf, studyOf, type WorkspaceState } from "./workspaceState";
+import { isSheetFolded, isSolverRunning, sessionOf, studyOf, type WorkspaceState } from "./workspaceState";
 
 export type WorkspaceSelectors = ReturnType<typeof createWorkspaceSelectors>;
 
@@ -582,10 +584,13 @@ export function createWorkspaceSelectors() {
     const entry = openEntry && current && entryOf(current, openEntry);
     return entry && quantityAtArrow(entry) ? openEntry : null;
   };
-  /** The section whose form is on screen. None is until it is asked for. */
-  const shownStep = (state: WorkspaceState) => (state.settings.showsForm ? state.navigation.activeStep : null);
-  /** The open entry, when its form or its box says that it is open. */
-  const shownEntry = (state: WorkspaceState) => (shownStep(state) !== null ? state.navigation.openEntry : boxedEntry(state));
+  /** The section whose form is on screen. None is until it is asked for, a comparison hides it, and on a phone a table takes its place and the sheet can be folded away. */
+  const shownStep = (state: WorkspaceState) => {
+    const isHidden = !state.settings.showsForm || state.comparison !== null || (matchesMedia(ONE_COLUMN_QUERY) && (isSheetFolded(state) || openTable(state, study(state), { resultData }) !== undefined));
+    return isHidden ? null : state.navigation.activeStep;
+  };
+  /** The open entry, when its form or its box says that it is open. A phone has no box. */
+  const shownEntry = (state: WorkspaceState) => (shownStep(state) !== null ? state.navigation.openEntry : matchesMedia(PHONE_QUERY) ? null : boxedEntry(state));
   /** The section that a pick on the part is for. With no form and no box on screen nothing says which is open, and a result gives its values. */
   const pickedFor = (state: WorkspaceState) => {
     const { activeStep } = state.navigation;

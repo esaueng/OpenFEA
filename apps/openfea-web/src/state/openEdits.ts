@@ -1,6 +1,6 @@
 import { matchesMedia, ONE_COLUMN_QUERY } from "../hooks/useMediaQuery";
 import { log, say } from "./runtime";
-import { patchSlice, withForm, type WorkspaceStore } from "./workspaceState";
+import { patchSlice, withForm, withOpenSheet, type WorkspaceState, type WorkspaceStore } from "./workspaceState";
 
 /** Text in a field that the study does not have yet. */
 export interface OpenEdit {
@@ -49,6 +49,20 @@ export function createOpenEdits(runtime: { store: WorkspaceStore }) {
     return edit ? `What you typed was not taken. ${edit.problem}` : null;
   }
 
+  /**
+   * Goes on to another section, entry or study. Text that cannot be used stays behind, and the user is told so.
+   * `open` returns false when it was refused: then the field stays, and so does its text.
+   * `which` are the fields that go: the sheet under the part stays open for another section or entry.
+   */
+  function leave(open: () => unknown, which: Which = OUTSIDE_SHEET): void {
+    const note = untaken(which);
+    const left = [...edits].filter(which);
+    const { status } = runtime.store.getState().messages;
+    if (open() === false) return;
+    left.forEach((edit) => edits.delete(edit));
+    if (note) sayBefore(runtime, note, status);
+  }
+
   return {
     /** Returns the function that takes the edit off the list. */
     register(edit: OpenEdit): () => void {
@@ -65,27 +79,24 @@ export function createOpenEdits(runtime: { store: WorkspaceStore }) {
     /** For what would go on with other numbers than the user reads on screen, such as a run. False when a text cannot be used: the user is at its field then, and reads why. */
     commit(): boolean {
       storeUsable();
-      const edit = refused();
+      // On a phone the form takes the place of an open table, and both can be folded away.
+      const isOneColumn = matchesMedia(ONE_COLUMN_QUERY);
+      const edit = (isOneColumn && refused(IN_SHEET)) || refused();
       if (!edit) return true;
-      // On a phone the setup and an open table hide the fields of the form.
-      if (!edit.inSheet && matchesMedia(ONE_COLUMN_QUERY)) runtime.store.update(withForm);
+      if (isOneColumn) runtime.store.update(edit.inSheet ? withOpenSheet : withForm);
       edit.showProblem?.();
       log(runtime, `Correct what is typed first. ${edit.problem}`);
       return false;
     },
 
-    /**
-     * Goes on to another section, entry or study. Text that cannot be used stays behind, and the user is told so.
-     * `open` returns false when it was refused: then the field stays, and so does its text.
-     * `which` are the fields that go: the sheet under the part stays open for another section or entry.
-     */
-    leave(open: () => unknown, which: Which = OUTSIDE_SHEET): void {
-      const note = untaken(which);
-      const left = [...edits].filter(which);
-      const { status } = runtime.store.getState().messages;
-      if (open() === false) return;
-      left.forEach((edit) => edits.delete(edit));
-      if (note) sayBefore(runtime, note, status);
+    leave,
+
+    /** For a change that can bring the form. On a phone that closes an open table, and what is typed there is left like that of a form. */
+    change(update: (state: WorkspaceState) => WorkspaceState): void {
+      const { store } = runtime;
+      const state = store.getState();
+      if (state.sheet.tab && !update(state).sheet.tab) leave(() => store.update(update), IN_SHEET);
+      else store.update(update);
     }
   };
 }
