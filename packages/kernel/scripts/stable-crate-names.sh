@@ -9,10 +9,12 @@ for argument; do
   previous=$argument
 done
 count=$#
+previous=
 while [ "$count" -gt 0 ]; do
   argument=$1
   shift
-  case $argument in metadata=*) argument=metadata=$name ;; esac
+  case $previous$argument in -Cmetadata=*) argument=metadata=$name ;; esac
+  previous=$argument
   set -- "$@" "$argument"
   count=$((count - 1))
 done
