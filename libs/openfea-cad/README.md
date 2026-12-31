@@ -34,6 +34,10 @@ const reader = await createCadReader(wasmBytes); // "@openfea/cad/cad.wasm"
 const bodies = reader.readStep(stepBytes, { chordRatio: 0.0001, angle: 0.12 });
 ```
 
+`reader.meshStep(stepBytes, { size: 5, maxNodes: 100_000 })` meshes a file with
+one body with [our own mesher](../openfea-mesher). Its faces have the numbers of
+`readStep`.
+
 Calls block the calling thread; run them in a worker.
 
 ## Change the Rust sources, or the version of Remus
@@ -46,7 +50,8 @@ pnpm --filter @openfea/cad build:wasm
 pnpm exec vitest run libs/openfea-cad
 ```
 
-`build:wasm` rewrites `src/generated`; commit it with the sources. The `cad`
+`build:wasm` rewrites `src/generated`; commit it with the sources, also after a
+change in `libs/openfea-mesher/crates`, which is part of the same file. The `cad`
 job in CI builds the same commit again and fails when the bytes differ.
 
 `stubs/getrandom` replaces one dependency. Remus can only be built with its 3MF

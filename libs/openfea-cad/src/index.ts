@@ -1,6 +1,7 @@
 /**
- * STEP files in, display triangles per B-rep face out. The work is done by
- * Remus, compiled to WebAssembly (see README.md).
+ * STEP files in, display triangles per B-rep face or a mesh for the analysis
+ * out. The work is done by Remus and by our mesher, compiled to one
+ * WebAssembly file (see README.md).
  */
 export type CadBody = {
   /** Product or solid name; empty when the file gives none. */
@@ -18,9 +19,9 @@ export type CadBody = {
 /** `origin` is a point on the axis. */
 export type CadSurface = { kind: "plane" } | { kind: "cylinder"; origin: [number, number, number]; axis: [number, number, number]; radius: number };
 
-export type CadRefusalCode = "not-solid" | "unreadable" | "no-solids" | "too-large" | "unmeasurable" | "untriangulated" | "not-closed" | "unsupported" | "stopped";
+export type CadRefusalCode = "not-solid" | "unreadable" | "no-solids" | "too-large" | "unmeasurable" | "untriangulated" | "not-closed" | "unsupported" | "unmeshed" | "stopped";
 
-/** The file was not read; nothing of it is returned. */
+/** The file was not read, or not meshed; nothing of it is returned. */
 export class CadRefusal extends Error {
   constructor(readonly code: CadRefusalCode, message: string) {
     super(message);
@@ -39,10 +40,43 @@ export type CadReadOptions = {
   maxTriangles?: number;
 };
 
+/** Lengths in millimetres. */
+export type MeshStepOptions = {
+  size: number;
+  /** How small the elements may get at curves and thin walls; a fifth of `size` without it. */
+  minSize?: number;
+  /** 12 without it. */
+  elementsPerCircle?: number;
+  /** Elements get longer or larger to stay within it. */
+  maxNodes?: number;
+};
+
+/** Ten-node tetrahedra that passed every check of the mesher (docs/architecture/mesher.md). */
+export type SolidMesh = {
+  /** Three per node, in millimetres. */
+  coordinates: Float64Array;
+  /** Ten per element, middle nodes in the order of `@openfea/core`. */
+  tets: Uint32Array;
+  /** Six per boundary triangle. Its corners turn counter-clockwise seen from outside. */
+  triangles: Uint32Array;
+  /** The face that each boundary triangle lies on, by the number that `readStep` gives it. */
+  faces: Uint32Array;
+  /** The worst shape of an element with its curved edges. */
+  minSicn: number;
+  /** Set when all elements had to be larger to fit the node limit. */
+  coarsening: { requestedSize: number; usedSize: number; factor: number; neededNodes: number | null; maxNodes: number } | null;
+  /** Set when they had to be longer along straight pieces. `Stretching` in `src/mesh.rs` says what each number means. */
+  stretching: { factor: number; across: number; twist: number; walls: number; panel: number; runs: Array<{ from: [number, number, number]; to: [number, number, number]; factor: number }>; neededNodes: number | null; maxNodes: number } | null;
+  /** Edges on curved faces that had to stay straight: where, and by how much they are off. */
+  straightened: Array<{ faces: [number, number]; at: [number, number, number]; by: number; length: number }>;
+};
+
 type Exports = {
   memory: WebAssembly.Memory;
   cad_alloc(length: number): number;
   cad_read_step(input: number, length: number, chordRatio: number, angle: number, bodies: number, faces: number, vertices: number, triangles: number): number;
+  cad_mesh_step(input: number, length: number, size: number, minSize: number, elementsPerCircle: number, maxNodes: number): number;
+  cad_mesh_arena(input: number, length: number, size: number, minSize: number, elementsPerCircle: number, maxNodes: number): number;
   cad_free(block: number): void;
 };
 
@@ -55,43 +89,82 @@ type Header = {
 export type CadReader = {
   /** Every solid of the file, or a `CadRefusal`. */
   readStep(content: Uint8Array, options: CadReadOptions): CadBody[];
+  /** A mesh of the only body of the file, or a `CadRefusal`. */
+  meshStep(content: Uint8Array, options: MeshStepOptions): SolidMesh;
+  /** The same for a body of Remus as it is, in the bytes of its `serializeSolids`. Lengths, also those of the options, are in its own unit. */
+  meshArena(content: Uint8Array, options: MeshStepOptions): SolidMesh;
 };
 
 /** `source` is what `cad.wasm` of this package compiles to, or its bytes. */
 export async function createCadReader(source: WebAssembly.Module | BufferSource): Promise<CadReader> {
   const module = source instanceof WebAssembly.Module ? source : await WebAssembly.compile(source);
   let exports: Exports | null = null;
-  return {
-    readStep(content, options) {
-      exports ??= new WebAssembly.Instance(module, {}).exports as unknown as Exports;
-      const { memory, cad_alloc, cad_read_step, cad_free } = exports;
-      try {
-        const input = cad_alloc(content.byteLength);
-        if (!input) throw new CadRefusal("too-large", "no memory for the file");
-        new Uint8Array(memory.buffer, input, content.byteLength).set(content);
-        const block = cad_read_step(
-          input, content.byteLength, options.chordRatio, options.angle,
-          options.maxBodies ?? 10_000, options.maxFaces ?? 20_000, options.maxVertices ?? 1_000_000, options.maxTriangles ?? 1_000_000
-        );
-        const [address, length] = new Uint32Array(memory.buffer, block, 2) as unknown as [number, number];
-        const answer = memory.buffer.slice(address, address + length);
-        cad_free(block);
-        return decode(answer);
-      } catch (error) {
-        if (error instanceof CadRefusal) throw error;
-        // A panic in Rust stops the module for good, so the next file gets a new one.
-        exports = null;
-        throw new CadRefusal("stopped", error instanceof Error ? error.message : String(error));
-      }
+
+  /** What `call` answers about the file, copied out of the memory of the module. */
+  function answerTo(content: Uint8Array, call: (exports: Exports, input: number) => number): ArrayBuffer {
+    exports ??= new WebAssembly.Instance(module, {}).exports as unknown as Exports;
+    const { memory, cad_alloc, cad_free } = exports;
+    try {
+      const input = cad_alloc(content.byteLength);
+      if (!input) throw new CadRefusal("too-large", "no memory for the file");
+      new Uint8Array(memory.buffer, input, content.byteLength).set(content);
+      const block = call(exports, input);
+      const [address, length] = new Uint32Array(memory.buffer, block, 2) as unknown as [number, number];
+      const answer = memory.buffer.slice(address, address + length);
+      cad_free(block);
+      return answer;
+    } catch (error) {
+      if (error instanceof CadRefusal) throw error;
+      // A panic in Rust stops the module for good, so the next file gets a new one.
+      exports = null;
+      throw new CadRefusal("stopped", error instanceof Error ? error.message : String(error));
     }
+  }
+
+  const mesh = (call: "cad_mesh_step" | "cad_mesh_arena", content: Uint8Array, { size, minSize = 0, elementsPerCircle = 0, maxNodes = 0 }: MeshStepOptions) =>
+    decodeMesh(answerTo(content, (exported, input) => exported[call](input, content.byteLength, size, minSize, elementsPerCircle, maxNodes)));
+
+  return {
+    readStep: (content, options) => decode(answerTo(content, ({ cad_read_step }, input) => cad_read_step(
+      input, content.byteLength, options.chordRatio, options.angle,
+      options.maxBodies ?? 10_000, options.maxFaces ?? 20_000, options.maxVertices ?? 1_000_000, options.maxTriangles ?? 1_000_000
+    ))),
+    meshStep: (content, options) => mesh("cad_mesh_step", content, options),
+    meshArena: (content, options) => mesh("cad_mesh_arena", content, options)
+  };
+}
+
+/** The head of an answer, and where its arrays start. Throws the refusal it may hold. */
+function headerOf<Header extends { refusal?: { code: CadRefusalCode; message: string } }>(answer: ArrayBuffer): { header: Header; start: number } {
+  const length = new DataView(answer).getUint32(0, true);
+  const header = JSON.parse(new TextDecoder().decode(new Uint8Array(answer, 4, length))) as Header;
+  if (header.refusal) throw new CadRefusal(header.refusal.code, header.refusal.message);
+  return { header, start: 4 + length };
+}
+
+type MeshHeader = Pick<SolidMesh, "minSicn" | "coarsening" | "stretching" | "straightened"> & {
+  refusal?: { code: CadRefusalCode; message: string };
+  nodes: number;
+  tets: number;
+  triangles: number;
+};
+
+function decodeMesh(answer: ArrayBuffer): SolidMesh {
+  const { header, start } = headerOf<MeshHeader>(answer);
+  const { nodes, tets, triangles, minSicn, coarsening, stretching, straightened } = header;
+  const tetStart = start + 24 * nodes;
+  const triangleStart = tetStart + 40 * tets;
+  return {
+    coordinates: new Float64Array(answer, start, 3 * nodes),
+    tets: new Uint32Array(answer, tetStart, 10 * tets),
+    triangles: new Uint32Array(answer, triangleStart, 6 * triangles),
+    faces: new Uint32Array(answer, triangleStart + 24 * triangles, triangles),
+    minSicn, coarsening, stretching, straightened
   };
 }
 
 function decode(answer: ArrayBuffer): CadBody[] {
-  const headerLength = new DataView(answer).getUint32(0, true);
-  const header = JSON.parse(new TextDecoder().decode(new Uint8Array(answer, 4, headerLength))) as Header;
-  if (header.refusal) throw new CadRefusal(header.refusal.code, header.refusal.message);
-  const start = 4 + headerLength;
+  const { header, start } = headerOf<Header>(answer);
   const floats = ({ offset, count }: ArrayHeader) => new Float32Array(answer.slice(start + offset, start + offset + count * 4));
   const words = ({ offset, count }: ArrayHeader) => new Uint32Array(answer.slice(start + offset, start + offset + count * 4));
   return header.bodies.map((body) => ({

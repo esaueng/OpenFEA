@@ -1,6 +1,6 @@
 //! Two more calls: a STEP file or an exact body of Remus in, a mesh of ten-node
 //! tetrahedra out. Behind the feature `mesher`, which the committed `cad.wasm`
-//! and the app do not have.
+//! has. The app calls the first one.
 //!
 //! The faces of a STEP file have the numbers that `read_step` gives them, and
 //! those of a body the place that they have in it. Only one body is meshed so

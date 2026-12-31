@@ -10,8 +10,8 @@ publish = false
 crate-type = ["cdylib", "rlib"]
 
 [features]
-# One more call, which meshes a part for the analysis. Not in the committed
-# cad.wasm and not used by the app: `node scripts/build-wasm.mjs --mesher FILE`.
+# The calls that mesh a part for the analysis. The committed cad.wasm has them.
+# Off by default, so that work on the reader alone does not compile the mesher.
 mesher = ["dep:openfea-mesher"]
 
 [dependencies]
