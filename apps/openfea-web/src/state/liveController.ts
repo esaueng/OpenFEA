@@ -21,8 +21,8 @@ function mostUnknowns(): number {
 }
 
 /**
- * Has the unit loads of the open study solved while one of its loads is open, so
- * that the answer follows it. The page keeps them. The worker with the
+ * Has the unit loads of the open study solved while one of its loads is open or
+ * about to be, so that the answer follows it. The page keeps them. The worker with the
  * factorization goes when a run or the mesher needs the memory, when nobody
  * looks, and a while after the last load was open.
  */
@@ -43,7 +43,7 @@ export function createLiveController({ store, select }: WorkspaceRuntime, servic
   function wanted(state: WorkspaceState): boolean {
     const study = studyOf(state);
     const { displayModel } = state.document;
-    return study?.type === "static_stress" && displayModel !== null && state.navigation.openEntry?.kind === "load" && !state.comparison && isMeshed(study, displayModel) && select.gaps(state).length === 0;
+    return study?.type === "static_stress" && displayModel !== null && (state.navigation.openEntry?.kind === "load" || state.live.isInvited) && !state.comparison && isMeshed(study, displayModel) && select.gaps(state).length === 0;
   }
 
   // Looking at a mesh takes milliseconds, and the store changes with every step of a load.

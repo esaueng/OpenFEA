@@ -9,7 +9,7 @@ import { sampleProject } from "../../state/testSupport";
 import type { StepFaceRegistry } from "../../stepFaces";
 import type { UnitSystem } from "../../unitDisplay";
 import { faceNames, faceNameText, nextFace } from "./faceNames";
-import { getViewCubeFaceDescriptors } from "./gizmo/viewCubeLayout";
+import { CUBE_SIDES } from "./gizmo/cubeGeometry";
 import { partFaces } from "./results/solvedFaces";
 
 /** Display units per millimetre. */
@@ -84,7 +84,7 @@ describe("the name of a face", () => {
   });
 
   test("of a sample's front and back is that of the view cube", () => {
-    const cube = Object.fromEntries(getViewCubeFaceDescriptors().map(({ label, normal }) => [label, new THREE.Vector3(...normal)]));
+    const cube = Object.fromEntries(CUBE_SIDES.map(({ label, normal }) => [label, new THREE.Vector3(...normal)]));
     for (const { label, normal } of [BRACKET_DISPLAY_FACES, ...Object.values(BLOCK_SAMPLE_FACES)].flat()) {
       const side = / (front|back|left|right) /.exec(label)?.[1];
       if (side) expect(modelDirectionToViewerSpace(new THREE.Vector3(...normal), bracketDisplayModel).dot(cube[side[0]!.toUpperCase() + side.slice(1)]!), label).toBeCloseTo(1);

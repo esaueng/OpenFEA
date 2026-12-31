@@ -114,8 +114,10 @@ function closeOnEscape(event: KeyboardEvent, tab: SheetTab | null, { store, comp
 /** The keyboard goes back to the tab, or where the tabs are in the sheet to what led there. */
 function close(tab: SheetTab, openSheet: Workspace["openSheet"]): void {
   const opener = document.querySelector<HTMLElement>(`.phone-bar [data-place="tables"], .sheet-row [data-sheet-tab="${tab}"], .settings-tables`);
-  (opener ?? document.querySelector<HTMLElement>(".work-bar .outline-button"))?.focus();
+  opener?.focus();
   openSheet(null);
+  // The setup, which made room for the table, is only there again after it.
+  if (!opener) requestAnimationFrame(() => (document.querySelector<HTMLElement>(".settings-tables") ?? document.querySelector<HTMLElement>(".settings-open"))?.focus());
 }
 
 /** One table under the part, or over the row of tabs. It takes its height from the part, which stays in view. On a phone it stands in the place of the panel. */

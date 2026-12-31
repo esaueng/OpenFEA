@@ -17,6 +17,7 @@ import { FirstStudyScreen } from "./components/workspace/StudyTypePicker";
 import { SheetRow, TableSheet, WorkspaceStatus } from "./components/workspace/TableSheet";
 import { TopBar } from "./components/workspace/TopBar";
 import { ViewerPane, WorkspaceNoticeOverlay } from "./components/workspace/ViewerPane";
+import { ViewTools } from "./components/workspace/ViewTools";
 import { WorkBar } from "./components/workspace/WorkBar";
 import { ReplacementQuestion, WorkspaceDialogs } from "./components/workspace/WorkspaceDialogs";
 import { WorkspaceRestoringShell } from "./components/WorkspaceRestoringShell";
@@ -79,7 +80,7 @@ function useOpenedWorkspace(initialAction: WorkspaceInitialAction | null): Works
 
 function runInitialAction({ projects }: Workspace, action: WorkspaceInitialAction): void {
   switch (action.type) {
-    case "loadSample": return void projects.loadSample(action.sample, action.analysisType);
+    case "loadSample": return void projects.loadSample(action.sample, action.analysisType, action.load);
     case "createProject": return void projects.create(action.file, action.analysisTypes);
     case "openProject": return void projects.openFile(action.file);
     case "openStored": return void projects.openStored(action.id);
@@ -123,7 +124,7 @@ function WorkspaceStart({ inputAtFirst }: { inputAtFirst: StartInput }) {
         onInputChange={setInput}
         reading={reading}
         onCreateProject={(file, analysisTypes) => void projects.create(file, analysisTypes)}
-        onLoadSample={(sample, analysisType) => void projects.loadSample(sample, analysisType)}
+        onLoadSample={(sample, analysisType, load) => void projects.loadSample(sample, analysisType, load)}
         onOpenProject={(file) => void projects.openFile(file)}
         onOpenStored={(id) => void projects.openStored(id)}
         library={library}
@@ -170,7 +171,7 @@ function HostedInspector({ host }: { host: HTMLElement }) {
   return <div ref={place} className="inspector-place" />;
 }
 
-/** The part fills a wide window, with a few cards over its corners; a phone has it above a sheet. The viewer shows the part's size in the project's unit; the panels calculate with the size as it is stored. */
+/** The part fills a wide window, with the setup at its left, the tools of the view at its right and the answer under it; a phone has it above a sheet. The viewer shows the part's size in the project's unit; the panels calculate with the size as it is stored. */
 function StudyWorkspace({ project, displayModel, viewerModel, study }: { project: Project; displayModel: DisplayModel; viewerModel: DisplayModel; study: Study }) {
   const themeMode = useWorkspaceState((state) => state.preferences.themeMode);
   const { showDetails } = useWorkspace();
@@ -217,6 +218,7 @@ function StudyWorkspace({ project, displayModel, viewerModel, study }: { project
         {inPhoneFrame ? null : (
           <div className="cards">
             <SettingsCard>{inspector}</SettingsCard>
+            {isComparing ? null : <ViewTools />}
             <div className="cards-foot">
               {isComparing ? null : <WorkspaceNoticeOverlay />}
               <PhoneNews />

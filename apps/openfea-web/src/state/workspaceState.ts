@@ -114,6 +114,8 @@ export interface ViewerState {
   markedElements: { by: string; indices: readonly number[] } | null;
   modelBodies: ModelBody[];
   highlightedBodyId: string | null;
+  /** The row of the setup under the pointer, whose faces the part shows. */
+  pointedStep: StepId | null;
 }
 
 export type PlaybackCacheState =
@@ -172,6 +174,8 @@ export interface CheckState {
 /** The answer that follows a load while it changes. It is not of a run, so nothing of it is stored. */
 export interface LiveState {
   isSolving: boolean;
+  /** Someone is about to move a load, so what follows it is made ready. */
+  isInvited: boolean;
   fields: LiveFields | null;
   /** Why nothing can be worked out for this stiffness. */
   refused: { stiffnessKey: string; refusal: LiveRefusal } | null;
@@ -268,11 +272,11 @@ export interface SheetState {
 export interface PreferenceState {
   themeMode: ThemeMode;
   singleKeyShortcuts: boolean;
-  /** Whether the settings stay open under the name of the project in a wide window. Null until someone opens or closes them. */
+  /** Whether the settings stay open at the left of a wide window. Null until someone opens or closes them, and then they are. */
   outlineDocked: boolean | null;
 }
 
-/** The card under the name of the project in a wide window: the settings, or in their place the form of the open section. Kept while the page is open. */
+/** The card at the left of a wide window: the settings, or in their place the form of the open section. Kept while the page is open. */
 export interface SettingsState {
   showsForm: boolean;
   /** Whether the list is shown for now, against the remembered choice. Null: as chosen. */
@@ -316,7 +320,7 @@ export interface WorkspaceState {
 export const EMPTY_SELECTION: SelectionState = { primaryFaceId: null, extraRefs: [], namedSelectionId: null, loadPoint: null, payloadObject: null, card: null };
 export const IDLE_RUN: RunState = { active: null, progress: 0, phase: "", timing: null, failure: null, stoppedStudyId: null };
 export const IDLE_MESH: MeshState = { active: null, failure: null, convergence: null };
-export const NO_LIVE: LiveState = { isSolving: false, fields: null, refused: null, before: null };
+export const NO_LIVE: LiveState = { isSolving: false, isInvited: false, fields: null, refused: null, before: null };
 
 export type WorkspaceSeed = { [Slice in keyof WorkspaceState]?: Partial<WorkspaceState[Slice]> | null };
 
@@ -367,7 +371,8 @@ export function initialWorkspaceState(seed: WorkspaceSeed = {}): WorkspaceState 
       pulled: null,
       markedElements: null,
       modelBodies: [],
-      highlightedBodyId: null
+      highlightedBodyId: null,
+      pointedStep: null
     }, seed.viewer),
     results: (seed.results as ResultSessions | undefined) ?? {},
     playback: slice({ frameIndex: 0, framePosition: 0, ordinalPosition: 0, playing: false, fps: 12, reverseLoop: false, cache: { status: "idle" } }, seed.playback),
@@ -434,10 +439,10 @@ export function settleSettings(state: WorkspaceState): WorkspaceState {
   return state.settings.showsForm === showsForm && state.settings.showsList === null ? state : patchSlice(state, "settings", { showsForm, showsList: null });
 }
 
-/** What the card under the name of the project shows. Of several studies one is chosen in it, so a project with several opens with it. */
-export function settingsView({ settings, preferences, document: { project } }: WorkspaceState): "list" | "form" | null {
+/** What stands at the left of a wide window. The setup is there until someone closes it. */
+export function settingsView({ settings, preferences }: WorkspaceState): "list" | "form" | null {
   if (settings.showsForm) return "form";
-  return settings.showsList ?? preferences.outlineDocked ?? (project?.studies.length ?? 0) > 1 ? "list" : null;
+  return settings.showsList ?? preferences.outlineDocked ?? true ? "list" : null;
 }
 
 export function isSolverRunning(state: WorkspaceState): boolean {
@@ -592,7 +597,7 @@ function settleStudySwitch(state: WorkspaceState): WorkspaceState {
     // A copied study has entries with the same ids.
     navigation: { ...state.navigation, openEntry: null },
     selection: EMPTY_SELECTION,
-    viewer: { ...state.viewer, shownCaseId: null, judgeLine: null, pulled: null, markedElements: null, highlightedBodyId: null, captureViewMode: null, opensOnGoal: false, modeIndex: firstModeIndex(sessionOf(state)?.data) },
+    viewer: { ...state.viewer, shownCaseId: null, judgeLine: null, pulled: null, markedElements: null, highlightedBodyId: null, pointedStep: null, captureViewMode: null, opensOnGoal: false, modeIndex: firstModeIndex(sessionOf(state)?.data) },
     playback: { ...state.playback, frameIndex: 0, framePosition: 0, ordinalPosition: 0, playing: false }
   };
 }

@@ -16,6 +16,8 @@
   /* The stage: what the part and the cards stand on. */
   --color-bg: #15181d;
   --color-viewport-bg: #15181d;
+  /* Where the light falls on it. STAGE_COLORS holds the same value for WebGL. */
+  --color-stage-lit: #262d37;
   --color-surface: #1f242b;
   /* The trough of a segmented control, a quiet button, a chip. */
   --color-surface-2: #2a3038;
@@ -55,6 +57,17 @@
   --color-error-tint: #3a2324;
   --color-success: #7ddb95;
   --color-success-tint: #1d3326;
+
+  /* ── View cube ────────────────────────────────────────── */
+  /* As in OpenZCAD: a side seen straight on, one seen from its edge, and the axes, which
+     have the red, green and blue they have in every CAD program. */
+  --color-cube: #3a4450;
+  --color-cube-turned: #222a34;
+  --color-cube-hover: #4a5767;
+  --color-cube-seam: #12161a;
+  --color-axis-x: #ef6a6a;
+  --color-axis-y: #6fd66f;
+  --color-axis-z: #5f8fef;
 
   /* ── Typography ───────────────────────────────────────── */
   --font-ui: 'Archivo', system-ui, -apple-system, sans-serif;
@@ -185,6 +198,7 @@
 .theme-light {
   --color-bg: #dfe4e8;
   --color-viewport-bg: #dfe4e8;
+  --color-stage-lit: #f6f8fa;
   --color-surface: #ffffff;
   --color-surface-2: #e9ecef;
   --color-surface-hover: #e2e6ea;
@@ -210,6 +224,13 @@
   --color-error-tint: #fae7e5;
   --color-success: #1d6b3a;
   --color-success-tint: #e4f3e8;
+  --color-cube: #ffffff;
+  --color-cube-turned: #d9d9d9;
+  --color-cube-hover: #e2e9f8;
+  --color-cube-seam: #8e8e93;
+  --color-axis-x: #a92c29;
+  --color-axis-y: #1b6a2e;
+  --color-axis-z: #2757ba;
   --shadow-card: 0 1px 3px rgba(18, 22, 29, 0.12);
   --shadow-panel: 0 6px 18px rgba(18, 22, 29, 0.16);
   color-scheme: light;

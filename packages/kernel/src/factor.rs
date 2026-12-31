@@ -28,7 +28,8 @@ pub struct FactorInfo {
     pub negative_pivots: u32,
     /// Pivots replaced because they vanished relative to the matrix diagonal.
     pub perturbed_pivots: u32,
-    /// Original index of the first perturbed pivot, or `u32::MAX`.
+    /// Lowest original index of a perturbed pivot, or `u32::MAX`. The first one
+    /// met would depend on how the work is split across threads.
     pub first_perturbed: u32,
     /// Smallest |pivot| / |original diagonal| seen. Near machine precision
     /// means the matrix is numerically singular.
@@ -319,6 +320,7 @@ impl Factor {
                     continue;
                 }
                 let local = local_row[row as usize] as usize;
+                assert!(local != NONE as usize, "entry outside the analysed pattern");
                 *base.add((local >> 2) * stride * GROUP + local_column * GROUP + (local & 3)) +=
                     matrix.values[entry];
                 if row == column {
@@ -486,9 +488,7 @@ impl Factor {
                     if !(ratio > PIVOT_THRESHOLD) {
                         info.perturbed_pivots += 1;
                         let old = symbolic.permutation[panel.begin as usize + global];
-                        if info.first_perturbed == NONE {
-                            info.first_perturbed = old;
-                        }
+                        info.first_perturbed = info.first_perturbed.min(old);
                         let magnitude =
                             PIVOT_THRESHOLD.sqrt() * if reference > 0.0 { reference } else { 1.0 };
                         pivot = if pivot < 0.0 { -magnitude } else { magnitude };
@@ -544,20 +544,23 @@ impl Factor {
 
     /// Solves `A x = b` in place for one right-hand side in original ordering.
     pub fn solve(&self, symbolic: &Symbolic, rhs: &mut [f64]) {
-        let mut work: Vec<f64> = symbolic
-            .permutation
-            .iter()
-            .map(|&old| rhs[old as usize])
-            .collect();
+        self.solve_with(symbolic, rhs, &mut vec![0.0; symbolic.unknowns]);
+    }
+
+    /// `solve` with scratch memory for one value per unknown.
+    fn solve_with(&self, symbolic: &Symbolic, rhs: &mut [f64], work: &mut [f64]) {
+        for (value, &old) in work.iter_mut().zip(&symbolic.permutation) {
+            *value = rhs[old as usize];
+        }
         unsafe {
             for index in 0..symbolic.panels.len() {
-                self.forward_one(symbolic, index, &mut work);
+                self.forward_one(symbolic, index, work);
             }
             for (value, pivot) in work.iter_mut().zip(&self.diagonal) {
                 *value /= pivot;
             }
             for index in (0..symbolic.panels.len()).rev() {
-                self.backward_one(symbolic, index, &mut work);
+                self.backward_one(symbolic, index, work);
             }
         }
         for (new, &old) in symbolic.permutation.iter().enumerate() {
@@ -567,9 +570,22 @@ impl Factor {
 
     /// Solves for many right-hand sides stored one after another.
     pub fn solve_many(&self, symbolic: &Symbolic, rhs: &mut [f64], count: usize) {
+        let lanes = if count > 1 { GROUP } else { 1 };
+        let mut work = vec![0.0; symbolic.unknowns * lanes];
+        self.solve_many_with(symbolic, rhs, count, &mut work);
+    }
+
+    /// `solve_many` with scratch memory for `GROUP` values per unknown, or one
+    /// for a single right-hand side.
+    pub fn solve_many_with(
+        &self,
+        symbolic: &Symbolic,
+        rhs: &mut [f64],
+        count: usize,
+        work: &mut [f64],
+    ) {
         let unknowns = symbolic.unknowns;
         let mut done = 0usize;
-        let mut work = vec![0.0f64; if count > 1 { unknowns * GROUP } else { 0 }];
         while count - done > 1 {
             let lanes = (count - done).min(GROUP);
             for (new, &old) in symbolic.permutation.iter().enumerate() {
@@ -583,7 +599,7 @@ impl Factor {
             }
             unsafe {
                 for index in 0..symbolic.panels.len() {
-                    self.forward_four(symbolic, index, &mut work);
+                    self.forward_four(symbolic, index, work);
                 }
                 for (row, pivot) in work.chunks_exact_mut(GROUP).zip(&self.diagonal) {
                     for value in row {
@@ -591,7 +607,7 @@ impl Factor {
                     }
                 }
                 for index in (0..symbolic.panels.len()).rev() {
-                    self.backward_four(symbolic, index, &mut work);
+                    self.backward_four(symbolic, index, work);
                 }
             }
             for (new, &old) in symbolic.permutation.iter().enumerate() {
@@ -602,7 +618,8 @@ impl Factor {
             done += lanes;
         }
         if done < count {
-            self.solve(symbolic, &mut rhs[done * unknowns..(done + 1) * unknowns]);
+            let last = &mut rhs[done * unknowns..(done + 1) * unknowns];
+            self.solve_with(symbolic, last, &mut work[..unknowns]);
         }
     }
 
@@ -799,7 +816,8 @@ fn map_rows(symbolic: &Symbolic, panel: &Panel, local_row: &mut [u32]) {
 }
 
 fn unmap_rows(symbolic: &Symbolic, panel: &Panel, local_row: &mut [u32]) {
-    // Only needed so stale positions are caught instead of silently reused.
+    // Only needed so that `scatter_matrix` catches a stale position instead of
+    // silently reusing it.
     for column in panel.begin..panel.end {
         local_row[column as usize] = NONE;
     }

@@ -32,9 +32,8 @@ vi.mock("@react-three/fiber", async (original) => ({
     return null;
   }
 }));
-// Glyph layout runs in a web worker, and the view cube draws in its own overlay scene.
+// Glyph layout runs in a web worker.
 vi.mock("./SceneLabelText", () => ({ SceneLabelText: () => null }));
-vi.mock("./viewer/gizmo/ViewCube", () => ({ CleanAxisGizmo: () => null }));
 vi.mock("./viewer/Html", () => ({ Html: () => null }));
 // The scene is made without effects, so a STEP part has to hand over its faces at once.
 vi.mock("./panels/useStepFaceRegistry", async () => {
@@ -101,7 +100,9 @@ function worldBounds(match: (object: THREE.Object3D) => boolean): THREE.Box3 {
 }
 const results = { activeStep: "results", viewMode: "results", resultsEligible: true, displayModel: cantileverDisplayModel, surfaceMesh, resultFields } as const;
 
+/** Of the part and what belongs to it. The stage of a wide window is around it. */
 const isDrawn = (object: THREE.Object3D) => {
+  if (object.parent?.name === "stage") return false;
   const material = (object as THREE.Mesh).material as THREE.Material | undefined;
   let shown = Boolean((object as THREE.Mesh).isMesh && material?.visible);
   object.traverseAncestors(({ visible }) => { shown &&= visible; });

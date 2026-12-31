@@ -18,6 +18,7 @@ static RUNNING: AtomicU32 = AtomicU32::new(0);
 static JOB: AtomicUsize = AtomicUsize::new(0);
 static DATA: AtomicUsize = AtomicUsize::new(0);
 static STOP: AtomicU32 = AtomicU32::new(0);
+static FAILED: AtomicU32 = AtomicU32::new(0);
 
 const SPINS: u32 = 20_000;
 
@@ -43,7 +44,19 @@ pub fn run<F: Fn(usize) + Sync>(job: F) {
     EPOCH.fetch_add(1, Release);
     notify_all(&EPOCH);
     job(0);
-    wait_until(&RUNNING, |running| running == 0);
+    wait_until(&RUNNING, |running| {
+        running == 0 || FAILED.load(Acquire) != 0
+    });
+    assert!(FAILED.load(Acquire) == 0, "a helper thread stopped");
+}
+
+/// Called for a helper that aborted, which would otherwise leave the caller of
+/// `run` waiting forever.
+pub fn helper_failed() {
+    FAILED.store(1, Release);
+    // The new value keeps the caller from falling asleep on the old one.
+    RUNNING.store(0, Release);
+    notify_all(&RUNNING);
 }
 
 /// Body of a helper thread. Returns only after `stop`.

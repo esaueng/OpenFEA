@@ -49,7 +49,7 @@ export type CoreStudyModel = {
   coreLoadNameByStudyLoadId: ReadonlyMap<string, string>;
   selectionMapping: SelectionMappingDiagnostic[];
   /** Approximations made while applying a load, by study load id. */
-  diagnosticsByLoadId: ReadonlyMap<string, Diagnostic>;
+  diagnosticsByLoadId: ReadonlyMap<string, readonly Diagnostic[]>;
   meshSource: ResultProvenance["meshSource"];
   meshConnectivity?: {
     connectedComponents: number;

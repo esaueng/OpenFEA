@@ -128,7 +128,7 @@ solver capability that already exists.
 | - | - | - | - |
 | 5.1 | Browser benchmark ladder at about 30k, 75k and 150k DOF in Chromium and WebKit: assembly time, solve time, iterations, peak memory, residual. Publish the envelope in `docs/validation/`. **Partial:** Chromium envelope published in `docs/validation/solve-ladder.md` (`4f9541b`, #197). WebKit not run; the proposed CI smoke rung is not wired. | M | Plan 024 Release 4. The 150k ceiling is benchmarked in Chromium only. Say so wherever the ceiling is quoted. |
 | 5.2 | Evaluate SSOR as the inner preconditioner for modal and dynamic, which use Jacobi today. | S–M | Switch only on a consistent win with numerical parity. Record the choice in diagnostics. |
-| 5.3 | GPU-resident CG: vectors, reductions and convergence checks on WebGPU. Then re-enable automatic Tet4 routing above the CPU envelope. | XL | Float32 dot products need compensated or mixed-precision reduction and parity against the CPU path at the relative tolerance. The ceiling is raised per device class, from 5.1 data. |
+| 5.3 | ~~GPU-resident CG: vectors, reductions and convergence checks on WebGPU. Then re-enable automatic Tet4 routing above the CPU envelope.~~ Closed: the direct solver removed the need, and the WebGPU package was removed in December 2026 (`docs/core/ROADMAP.md`). | XL | Float32 dot products need compensated or mixed-precision reduction and parity against the CPU path at the relative tolerance. The ceiling is raised per device class, from 5.1 data. |
 | 5.4 | IC(0) only if 5.1/5.2 miss the target. | M | Positive-pivot checks and a deterministic fallback, per plan 024. |
 
 ### R6 — Dynamics and contact breadth (later)

@@ -169,11 +169,11 @@
   grid-area: 3 / 1;
 }
 
-.viewer-shell.comparing > .viewer-fit {
+.viewer-shell.comparing > :is(.viewer-fit, .view-cube) {
   grid-area: 3 / 1 / 4 / -1;
 }
 
-.viewer-shell.comparing[data-in-scene="left"] > .viewer-fit {
+.viewer-shell.comparing[data-in-scene="left"] > :is(.viewer-fit, .view-cube) {
   grid-column: 1 / 2;
 }
 

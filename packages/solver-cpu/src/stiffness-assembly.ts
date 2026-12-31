@@ -4,7 +4,7 @@ import { computeTet10ElementStiffness } from "./element-tet10";
 import { computeTet4Geometry } from "./geometry";
 import { sharedKernel } from "./linear-system";
 import { computeLinearElasticDMatrix } from "./material";
-import { outOfMemoryError } from "./memory";
+import { interruptionError } from "./memory";
 import type { CsrMatrix } from "./sparse";
 import type { CpuSolverError } from "./types";
 
@@ -54,12 +54,12 @@ export function assembleElementStiffness(model: NormalizedOpenFEAModel, kernel: 
   }
 }
 
-/** The failure behind an error of a kernel assembly. Throws what is neither a bad element nor a lack of memory. */
+/** The failure behind an error of a kernel assembly. Throws what is neither a bad element nor the kernel's own failure. */
 export function assemblyError(error: unknown, mesh: SolidMesh): CpuSolverError {
   if (error instanceof InvalidElementError) return explainInvalidElement(mesh, error.elementIndex);
-  const outOfMemory = outOfMemoryError(error);
-  if (!outOfMemory) throw error;
-  return outOfMemory;
+  const interrupted = interruptionError(error);
+  if (!interrupted) throw error;
+  return interrupted;
 }
 
 /** Runs the reference element routine on a rejected element for its reason. */

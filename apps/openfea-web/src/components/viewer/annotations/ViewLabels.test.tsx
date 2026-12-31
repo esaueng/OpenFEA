@@ -4,7 +4,7 @@ import * as THREE from "three";
 import { afterEach, expect, test, vi } from "vitest";
 import { createStore } from "../../../state/store";
 import type { PlacedSceneLabel } from "./sceneLabels";
-import { type LabelView, NO_LABELS, obstaclesIn, ViewLabels, ViewLabelTracker } from "./ViewLabels";
+import { type LabelView, NO_LABELS, obstaclesIn, targetsReachingIn, ViewLabels, ViewLabelTracker } from "./ViewLabels";
 
 const fiber = vi.hoisted(() => ({ view: {} as Record<string, unknown>, afterFrame: () => {} }));
 vi.mock("@react-three/fiber", () => ({
@@ -61,7 +61,7 @@ test.each([false, true])("a label says that it is behind while the view still tu
   const camera = new THREE.PerspectiveCamera(50, 4 / 3, 0.1, 100);
   fiber.view = { camera, gl: { domElement: canvas }, invalidate: () => {}, scene };
   const store = createStore<LabelView>(NO_LABELS);
-  render(<ViewLabelTracker store={store} compact={false} playing={playing} interacting={false} reducedMotion={false} controlsRef={{ current: null }} box={{ current: null }} hasViewCube />);
+  render(<ViewLabelTracker store={store} playing={playing} interacting={false} reducedMotion={false} controlsRef={{ current: null }} box={{ current: null }} />);
 
   /** Half a turn, one frame each 16 ms without a rest. */
   const behindAt: number[] = [];
@@ -100,7 +100,7 @@ test("the box takes the place of its label, off the arrow", () => {
   box.dataset.label = "load:a";
   Object.defineProperties(box, { offsetWidth: { value: 365 }, offsetHeight: { value: 42 } });
   const store = createStore<LabelView>(NO_LABELS);
-  render(<ViewLabelTracker store={store} compact playing={false} interacting={false} reducedMotion controlsRef={{ current: null }} box={{ current: box }} hasViewCube />);
+  render(<ViewLabelTracker store={store} playing={false} interacting={false} reducedMotion controlsRef={{ current: null }} box={{ current: box }} />);
   fiber.afterFrame();
 
   const { labels, box: spot } = store.getState();
@@ -159,4 +159,58 @@ test("a notice over the viewer is in the way of the labels too", () => {
   area.appendChild(shell);
   area.appendChild(notice);
   expect(obstaclesIn(shell, new DOMRect(100, 200, 900, 600))).toEqual([{ x: 10, y: 20, width: 300, height: 60 }]);
+});
+
+test("a button of the scale above a small view keeps labels off what its target covers of the view", () => {
+  const shell = document.createElement("div");
+  shell.innerHTML = '<div class="legend-band"><button></button></div>';
+  // As on a small phone: the canvas begins 2 px under the button, whose target reaches 11 px down.
+  shell.querySelector("button")!.getBoundingClientRect = () => new DOMRect(268, 196, 44, 18);
+  const canvas = new DOMRect(0, 216, 360, 101);
+  const inset = vi.spyOn(window, "getComputedStyle");
+  const reach = (left: string, bottom: string) => inset.mockReturnValue({ left, bottom } as CSSStyleDeclaration);
+  reach("-8px", "-11px");
+  expect(targetsReachingIn(shell, canvas)).toEqual([{ x: 260, y: -20, width: 60, height: 29 }]);
+  // Without a finger it ends above the view.
+  reach("-2px", "-2px");
+  expect(targetsReachingIn(shell, canvas)).toEqual([]);
+  reach("auto", "auto");
+  expect(targetsReachingIn(shell, canvas)).toEqual([]);
+  inset.mockRestore();
+});
+
+test("on a touch screen only a label that can be pressed makes way for the target of the scale", () => {
+  vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(pointer: coarse)", addEventListener: () => {}, removeEventListener: () => {} }));
+  const shell = document.createElement("div");
+  shell.className = "viewer-shell";
+  shell.innerHTML = '<div class="legend-band"><button></button></div><div><canvas></canvas></div>';
+  const canvas = shell.querySelector("canvas")!;
+  canvas.getBoundingClientRect = () => new DOMRect(0, 216, 360, 160);
+  shell.querySelector("button")!.getBoundingClientRect = () => new DOMRect(0, 196, 360, 18);
+  const inset = vi.spyOn(window, "getComputedStyle").mockReturnValue({ left: "-8px", bottom: "-11px" } as CSSStyleDeclaration);
+  const part = new THREE.Mesh(new THREE.BoxGeometry(2, 4, 2));
+  part.userData.openfeaSectionClippable = true;
+  const topOf = (label: PlacedSceneLabel["label"]) => {
+    const place = new THREE.Object3D();
+    place.position.set(1, 1.6, 1);
+    place.userData.openfeaLabel = label;
+    const scene = new THREE.Scene().add(part, place);
+    const camera = new THREE.PerspectiveCamera(30, 360 / 160, 0.1, 100);
+    camera.position.set(0, 0, 9);
+    scene.updateMatrixWorld(true);
+    camera.updateMatrixWorld(true);
+    fiber.view = { camera, gl: { domElement: canvas }, invalidate: () => {}, scene };
+    const store = createStore<LabelView>(NO_LABELS);
+    render(<ViewLabelTracker store={store} playing={false} interacting={false} reducedMotion controlsRef={{ current: null }} box={{ current: null }} />);
+    fiber.afterFrame();
+    cleanup();
+    return store.getState().labels.map(({ y }) => y);
+  };
+  const [text] = topOf({ id: "peak", text: "Peak 146 MPa", peak: true });
+  const [button] = topOf({ id: "load:a", name: "L1", text: "1,000 N", tone: "load" });
+  // The target ends 9 px down.
+  expect(text).toBeLessThan(9);
+  expect(button).toBeGreaterThan(9);
+  inset.mockRestore();
+  vi.unstubAllGlobals();
 });

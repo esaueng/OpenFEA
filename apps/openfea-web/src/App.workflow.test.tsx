@@ -3,7 +3,7 @@ import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } f
 import type { DisplayFace, Study } from "@openfea/schema";
 import { IDBFactory } from "fake-indexeddb";
 import "fake-indexeddb/auto";
-import { StrictMode } from "react";
+import { StrictMode, useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { App } from "./App";
 import type { CadViewer } from "./components/CadViewer";
@@ -20,10 +20,12 @@ type ViewerProps = Parameters<typeof CadViewer>[0];
 
 const viewer = vi.hoisted(() => ({ props: null as unknown }));
 
-// The 3D view needs WebGL. Its props are what the workspace shows in it.
+// The 3D view needs WebGL. Its props are what the workspace shows in it. They
+// are passed on in an effect: while React still renders, nothing on the page
+// listens to the store yet, and a click made then shows only later.
 vi.mock("./components/CadViewer", () => ({
   CadViewer: (props: unknown) => {
-    viewer.props = props;
+    useEffect(() => { viewer.props = props; });
     return <section aria-label="3D view" />;
   }
 }));
@@ -59,12 +61,12 @@ async function openSample() {
 /** Chooses a part on the start page, which makes a project of it. */
 const newProject = () => fireEvent.change(screen.getByLabelText("Part file"), { target: { files: [new File(["solid a\nendsolid a"], "New part.stl")] } });
 
-const settingsButton = () => screen.getByRole("button", { name: /^Project: / });
+/** Opens the setup where it is closed, and closes it where it is open. */
+const toggleSetup = () => fireEvent.click(document.querySelector<HTMLElement>(".settings-open") ?? screen.getByRole("button", { name: "Close the setup" }));
 /** Goes where all settings are listed, from the form that takes their place in a wide window. */
 function outline() {
   if (!screen.queryByRole("tree", { name: "Project outline" }) && !document.querySelector(".phone-bar")) {
-    if (settingsButton().getAttribute("aria-expanded") === "false") fireEvent.click(settingsButton());
-    for (const name of [/^Back to all /, "Settings"]) {
+    for (const name of [/^Back to all /, /^Setup/]) {
       const back = screen.queryByRole("button", { name });
       if (back) fireEvent.click(back);
     }
@@ -73,16 +75,10 @@ function outline() {
   }
   return within(screen.getByRole("tree", { name: "Project outline" }));
 }
-function openProjectMenu() {
-  outline();
-  fireEvent.click(projectButton());
-}
-const projectButton = () => screen.getByRole("button", { name: /^Project(?!:)/ });
+const openProjectMenu = () => void fireEvent.click(projectButton());
+const projectButton = () => screen.getByRole("button", { name: /^Project: / });
 function backToStart() {
-  const inPhoneBar = screen.queryByRole("button", { name: "Back to start page" });
-  if (inPhoneBar) return void fireEvent.click(inPhoneBar);
-  openProjectMenu();
-  fireEvent.click(screen.getByRole("button", { name: /^New project/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Back to start page" }));
 }
 function openTable(name: RegExp) {
   outline();
@@ -852,7 +848,7 @@ describe("what is typed in a form", () => {
       const before = setup();
       edit();
       if (_form === "a number that is still typed") click("Redo last change");
-      expect(screen.queryByRole("button", { name: "Redo last change" })).toBeNull();
+      expect(screen.getByRole<HTMLButtonElement>("button", { name: "Redo last change" }).disabled).toBe(true);
       expect(setup()).not.toEqual(before);
       goTo(original);
       expect(setup()).toEqual(setupOfOriginal);
@@ -1087,7 +1083,16 @@ describe("the next step of the answer", () => {
     expect(strip().queryByRole("button", { name: "Check" })).toBeNull();
   });
 
-  test("the open answer says why it can be trusted, and is never cut off by the settings", async () => {
+  /** The view is 800 px high, and the answer as high as `answer` says. */
+  function giveHeights(answer: () => number): void {
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(800);
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(answer);
+    onTestFinished(() => void vi.restoreAllMocks());
+  }
+
+  test("the open answer says why it can be trusted, and puts the settings away where little of them would be left", async () => {
+    let height = 200;
+    giveHeights(() => height);
     await openSample();
     await startRun();
     await finishRun(3, (runId) => solvedStress(runId, { rest: 60 }));
@@ -1097,20 +1102,22 @@ describe("the next step of the answer", () => {
     expect(reasons.map(({ textContent }) => textContent)).toEqual(["Mesh checkNot compared", "Force balance errorless than 0.1%", "Stress against yield22%"]);
     expect(within(reasons[2]!).getByRole("img", { name: "Pass" })).toBeTruthy();
     fireEvent.click(strip().getByRole("button", { name: "All results" }));
-    expect([document.querySelector(".settings-card"), strip().queryByRole("list")].map(Boolean)).toEqual([true, false]);
-    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(400);
-    onTestFinished(() => void vi.restoreAllMocks());
+    const isShown = () => [document.querySelector(".settings-card"), strip().queryByRole("list")].map(Boolean);
+    expect(isShown()).toEqual([true, false]);
     toggle();
-    expect([document.querySelector(".settings-card"), strip().queryByRole("list")].map(Boolean)).toEqual([false, true]);
+    expect(isShown()).toEqual([true, true]);
+    toggle();
+    height = 500;
+    toggle();
+    expect(isShown()).toEqual([false, true]);
   });
 
   test.each([
     ["makes the settings go", false],
     ["never takes a form away from somebody who is in it", true]
   ])("an open answer that grows %s", async (_name, isInForm) => {
-    let height = 0;
-    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(() => height);
-    onTestFinished(() => void vi.restoreAllMocks());
+    let height = 100;
+    giveHeights(() => height);
     const isShown = () => ({ settings: document.querySelector(".settings-card") !== null, answer: document.querySelector(".answer-card.open") !== null });
     await openSample();
     outline();
@@ -1122,7 +1129,7 @@ describe("the next step of the answer", () => {
       field("Force").focus();
       type(field("Force"), "25");
     }
-    height = 400;
+    height = 500;
     await saveLocalRunResults("run-local-1", solvedStress("run-local-1", { rest: 60 }));
     await act(async () => { await solver.emit({ type: "complete", message: "Simulation complete.", elapsedMs: 900 }); });
     await waitFor(() => expect(isShown()).toEqual({ settings: isInForm, answer: !isInForm }));
@@ -1284,12 +1291,12 @@ describe("the outline", () => {
     expect(focused()).toMatch(/^load:/);
   });
 
-  test("is not there until the name of the project is pressed, which is remembered", async () => {
+  test("is there until it is closed, which is remembered", async () => {
     await openSample();
-    const settings = () => screen.queryByRole("complementary", { name: "Settings" });
-    for (const isOpen of [true, false]) {
+    const settings = () => screen.queryByRole("complementary", { name: "Setup" });
+    for (const isOpen of [false, true]) {
       expect(settings() !== null).toBe(!isOpen);
-      fireEvent.click(settingsButton());
+      toggleSetup();
       cleanup();
       await openSample();
       expect(settings() !== null).toBe(isOpen);
@@ -1298,28 +1305,28 @@ describe("the outline", () => {
 });
 
 describe("the cards over the part", () => {
-  const settings = () => screen.queryByRole("complementary", { name: "Settings" });
+  const settings = () => screen.queryByRole("complementary", { name: "Setup" });
   const row = (name: string) => within(settings()!).getByRole("button", { name: new RegExp(`^${name}\\b`) });
   const form = () => document.querySelector(".settings-card .side-panel h2")?.textContent;
   const escape = () => fireEvent.keyDown(document.body, { key: "Escape" });
 
   test("the form of a setting takes the place of the list, and leads back to it", async () => {
     await openSample();
-    fireEvent.click(settingsButton());
     fireEvent.click(row("Mesh"));
     expect([settings(), form()]).toEqual([null, "Mesh"]);
-    click("Settings");
+    click("Setup");
     expect(form()).toBeUndefined();
     fireEvent.click(row("Loads"));
     expect(openItem()).toBe("L1");
     click("Close the form");
     expect(settings()).toBeTruthy();
-    fireEvent.click(settingsButton());
+    toggleSetup();
     expect(settings()).toBeNull();
   });
 
-  test("Escape closes a form that was opened from the part, and leaves nothing in its place", async () => {
+  test("Escape closes a form that was opened from the part, and leaves nothing in the place of a closed setup", async () => {
     await openSample();
+    toggleSetup();
     act(() => viewerProps().onOpenEntry("support", viewerProps().supportMarkers[0]!.id));
     expect(openItem()).toBe("FS 1");
     escape();
@@ -1329,8 +1336,7 @@ describe("the cards over the part", () => {
 
   test("a form that closes gives the keyboard back to what opened it", async () => {
     await openSample();
-    fireEvent.click(settingsButton());
-    for (const [name, leave] of [["Mesh", escape], ["Goal", () => click("Close the form")], ["Material", () => click("Settings")]] as const) {
+    for (const [name, leave] of [["Mesh", escape], ["Goal", () => click("Close the form")], ["Material", () => click("Setup")]] as const) {
       row(name).focus();
       fireEvent.click(row(name));
       await waitFor(() => expect(document.activeElement?.closest(".settings-card.form")).toBeTruthy());
@@ -1341,7 +1347,6 @@ describe("the cards over the part", () => {
 
   test("Escape in a field takes back what is typed, and then closes the form", async () => {
     await openSample();
-    fireEvent.click(settingsButton());
     fireEvent.click(row("Goal"));
     const factor = () => document.querySelector<HTMLInputElement>("[data-goal] input")!;
     factor().focus();
@@ -1386,7 +1391,7 @@ describe("the cards over the part", () => {
     addStudy(/^Vibration/);
     window.dispatchEvent(new Event("pagehide"));
     cleanup();
-    window.localStorage.removeItem("opencae.outline.docked");
+    window.localStorage.removeItem("openfea.setup.docked");
     viewer.props = null;
     render(<App />);
     await waitFor(() => expect(viewerProps()).toBeTruthy());
@@ -1395,11 +1400,11 @@ describe("the cards over the part", () => {
     expect(row("Loads")).toBeTruthy();
   });
 
-  test("a table that is chosen from the settings takes their room, for now", async () => {
+  test("a table that is chosen from the setup takes its room, for now", async () => {
     await openSample();
     openTable(/^Log/);
     expect(settings()).toBeNull();
-    fireEvent.click(settingsButton());
+    toggleSetup();
     expect(settings()).toBeTruthy();
   });
 
@@ -1472,14 +1477,13 @@ describe("the top bar", () => {
 
   test("the project is renamed through a named field", async () => {
     await openSample();
-    outline();
     const menuButton = projectButton();
     menuButton.focus();
     fireEvent.click(menuButton);
     const field = screen.getByRole("textbox", { name: "Project name" });
     fireEvent.change(field, { target: { value: "Lift arm" } });
     fireEvent.keyDown(field, { key: "Enter" });
-    expect(settingsButton().textContent).toBe("Project: Lift arm");
+    expect(projectButton().textContent).toBe("Project: Lift arm");
     expect(document.activeElement).toBe(menuButton);
   });
 

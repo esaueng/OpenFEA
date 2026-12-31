@@ -7,10 +7,16 @@ import { settingsView } from "../../state/workspaceState";
 import { resultTierChip } from "../../resultProvenance";
 import { displayUnitText, unbrokenText } from "../../unitDisplay";
 import { TRUST_ICONS } from "../ui/trustIcons";
+import { AnswerGauge } from "./AnswerGauge";
 import { ActionButton, AnswerProgress, MissingButton, SIGN_ICONS, useOpenPlace } from "./AnswerStrip";
+import { LoadSlider } from "./LoadSlider";
 import "../../styles/answer.css";
+import "../../styles/bench.css";
 
-/** The answer in one line over a corner of the part, with its main button. A press on it shows the figures. */
+/** What the setup needs over the open answer, with the gap between them. */
+const ROOM_FOR_SETUP = 354;
+
+/** The answer under the part: the figure that decides it, what it says, the load to try, and the main button. A press on it shows the figures. */
 export function AnswerCard() {
   const workspace = useWorkspace();
   const { select, selection, showForm, hideSettings, openSheet } = workspace;
@@ -26,14 +32,17 @@ export function AnswerCard() {
   const [isOpened, setIsOpened] = useState(false);
   const textId = useId();
   const card = useRef<HTMLElement>(null);
+  const wasOpened = useRef(false);
   // It makes room for the settings, a form or a table that is asked for.
   useEffect(() => { if (settings) setIsOpened(false); }, [settings]);
   useEffect(() => { if (table) setIsOpened(false); }, [table]);
-  // And they for it, where it would be cut off. It grows when a solve ends, and then it leaves a form alone that somebody is in.
+  // And they for it, where too little of them would be left. It grows when a solve ends, and then it leaves a form alone that somebody is in.
   useLayoutEffect(() => {
-    const { scrollHeight = 0, clientHeight = 0 } = card.current ?? {};
-    if (!isOpened || scrollHeight <= clientHeight + 1) return;
-    if (document.activeElement?.closest(".settings-card")) setIsOpened(false);
+    const cards = card.current?.closest(".cards");
+    const hasGrown = wasOpened.current;
+    wasOpened.current = isOpened;
+    if (!isOpened || !cards || cards.clientHeight - card.current!.offsetHeight >= ROOM_FOR_SETUP) return;
+    if (hasGrown && document.activeElement?.closest(".settings-card")) setIsOpened(false);
     else hideSettings();
   }, [isOpened, strip, trust, hideSettings]);
   if (!strip) return null;
@@ -51,6 +60,7 @@ export function AnswerCard() {
   const title = word ? <strong>{Icon ? <Icon size={16} aria-hidden="true" /> : null}{word}{!isOpen && short ? (brief ? "," : ".") : null}</strong> : null;
   return (
     <section ref={card} className={`answer-strip answer-card${isOpen ? " open" : ""}`} data-sign={sign} aria-label="Answer" data-over-part>
+      {isWhole ? null : <AnswerGauge />}
       {isWhole ? null : (
         <button className="answer-toggle" type="button" aria-expanded={isOpen} aria-controls={isOpen ? textId : undefined} title={isOpen ? "Show less" : "Show the figures behind it"} onClick={() => setIsOpened(!isOpened)}>
           <span>{title}{isOpen ? (word ? null : "Answer") : <> <span>{displayUnitText(short)}</span></>}</span>
@@ -78,7 +88,6 @@ export function AnswerCard() {
             {reason ? <p className="answer-reason">{displayUnitText(reason)}</p> : null}
           </>
         )}
-        {isOpen && !figures && trust && saysResult(strip) ? <AnswerTrust lines={trust.lines} /> : null}
         {isOpen && !isQuestion && (hasResult || (hasOpenPlace && saysResult(strip))) ? (
           <div className="answer-links">
             {hasOpenPlace && saysResult(strip) ? <button className="text-button" type="button" onClick={() => openSheet("mesh_check")}>See how far it reaches</button> : null}
@@ -90,6 +99,8 @@ export function AnswerCard() {
           </div>
         ) : null}
       </div>
+      {isOpen && !figures && trust && saysResult(strip) ? <AnswerTrust lines={trust.lines} /> : null}
+      {isWhole ? null : <LoadSlider />}
       {shown.length ? (
         <div className="answer-actions">
           {/* In the one line the main one keeps its place at the end. */}

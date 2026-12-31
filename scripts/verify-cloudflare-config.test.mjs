@@ -79,7 +79,7 @@ describe("Cloudflare deployment config guard (post cloud retirement)", () => {
   });
 
   test("OpenFEA Core packages are in-repo and sibling bootstrap files stay deleted", () => {
-    for (const packageDir of ["core", "examples", "solver-cpu", "solver-webgpu"]) {
+    for (const packageDir of ["core", "examples", "kernel", "solver-cpu"]) {
       expect(existsSync(resolve(rootDir, "packages", packageDir, "package.json")), packageDir).toBe(true);
     }
     for (const retiredPath of [
@@ -279,5 +279,14 @@ describe("Cloudflare deployment config guard (post cloud retirement)", () => {
     expect(() => validateCloudflareConfigs({ defaultConfig, staticConfig, packageJson })).toThrow(
       /run_worker_first must include/
     );
+  });
+
+  test.each(["default", "static", "retired DO cleanup"])("fails when the %s config leaves the app page to the static assets, which refuse a repeated POST", (label) => {
+    const configs = readCloudflareConfigs(rootDir);
+    const key = { default: "defaultConfig", static: "staticConfig", "retired DO cleanup": "retiredDoCleanupConfig" }[label];
+    configs[key] = clone(configs[key]);
+    configs[key].assets.run_worker_first = ["/api/*", "/health", "/healthz"];
+
+    expect(() => validateCloudflareConfigs(configs)).toThrow(new RegExp(`${label} config assets.run_worker_first must include "/"`));
   });
 });

@@ -1,9 +1,8 @@
 import type { NormalizedElementBlock, NormalizedOpenFEAModel } from "@openfea/core";
-import { collectTetCoordinates, computeTet4Geometry, computeVonMisesStress, recoverStress, recoverTet4Strain } from "./element";
+import { collectElementCoordinates, collectTetCoordinates, computeTet4Geometry, computeVonMisesStress, recoverStress, recoverTet4Strain } from "./element";
 import { cyclicVonMises } from "./cycle";
 import { computeTet10Volume, recoverTet10CentroidStrain, recoverTet10GaussStrains, TET10_NODE_COUNT, TET10_NODE_FROM_GAUSS, TET10_NODE_FROM_NEAREST_GAUSS } from "./element-tet10";
 import { computeLinearElasticDMatrix } from "./material";
-import { collectElementCoordinates } from "./solver";
 import { elementThermalStrain } from "./thermal-strain";
 import type { CpuSolverDiagnostics, CpuSolverError, InterfaceNodalStress, StressErrorEstimate } from "./types";
 

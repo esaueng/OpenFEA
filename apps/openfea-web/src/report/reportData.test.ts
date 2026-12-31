@@ -1,7 +1,7 @@
 import { storedColumns } from "@openfea/study-core";
 import { describe, expect, test } from "vitest";
 import { bracketDemoProject, bracketDisplayModel } from "@openfea/samples";
-import type { MeshConvergenceRecord, Project, ResultField, ResultSummary, SolveRecord, StructuralResultSummary, Study } from "@openfea/schema";
+import type { MeshConvergenceRecord, Project, ResultField, ResultProvenance, ResultSummary, SolveRecord, StructuralResultSummary, Study } from "@openfea/schema";
 import { fromDisplayUnit } from "@openfea/units";
 import { buildReportData, suggestedReportFilename } from "./reportData";
 import type { ReportData } from "./reportTypes";
@@ -123,6 +123,17 @@ describe("buildReportData", () => {
     expect(data.resultParts[0]!.title).toBe("Heat balance");
     expect(data.resultParts[0]!.rows).toContainEqual({ label: "Heat out at fixed temperatures", value: "8 W" });
   });
+  test("names the solver version of a heat result, and leaves it out of one saved without", () => {
+    const study = { ...bracketDemoProject.studies[0]!, type: "steady_state_thermal" as const };
+    const solverOf = (versions: Partial<ResultProvenance>) => report({ study, resultSummary: {
+      analysisType: "steady_state_thermal", minTemperature: 20, maxTemperature: 24, temperatureUnits: "°C", maxHeatFlux: 10, heatFluxUnits: "W/m^2",
+      appliedHeat: 8, generatedHeat: 0, reactionHeat: -8, heatRateUnits: "W", energyBalanceRelativeError: 0,
+      provenance: { kind: "opencae_core_fea", solver: "opencae-core-steady-thermal", meshSource: "actual_volume_mesh", resultSource: "computed", units: "m-N-s-Pa", ...versions }
+    } }).solver.find(({ label }) => label === "Solver")?.value;
+    expect(solverOf({ coreVersion: "0.1.5", solverCpuVersion: "0.1.5", runnerVersion: "browser-0.1.0" })).toBe("OpenFEA Core Local (in-browser), version 0.1.5");
+    expect(solverOf({})).toBe("OpenFEA Core Local");
+  });
+
   test("captions the figure with the exaggeration applied, not the emphasis slider", () => {
     // The reported defect: the caption printed the panel's slider value (1-4) and called it
     // the exaggeration, while the shape was auto-fitted to 8% of model extent and THEN

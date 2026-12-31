@@ -1,7 +1,7 @@
 import { assembleNodalLoadVectorWithDiagnostics, type NormalizedOpenFEAModel } from "@openfea/core";
-import { ontoCylinder, radialAt, stripBeside, type CadFaces, type FaceEdge } from "./cad-faces";
+import { stripBeside, type CadFaces, type FaceEdge } from "./cad-faces";
 import type { FreeMotion } from "./free-motion";
-import { cross, distance, dot, scaled, subtract, unit, type Vec3 } from "./vectors";
+import { cross, distance, dot, ontoCylinder, radialAt, scaled, subtract, unit, type Vec3 } from "./vectors";
 
 type Load = NormalizedOpenFEAModel["loads"][number];
 

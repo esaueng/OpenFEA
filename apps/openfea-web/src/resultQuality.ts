@@ -11,7 +11,7 @@ import { formatResultMetric, lengthForUnits, type UnitSystem } from "./unitDispl
 export type QualityStatus = "pass" | "check" | "concern";
 
 export interface QualityLine {
-  id: "source" | "record" | "mesh" | "shape" | "equilibrium" | "residual" | "displacement_size" | "stress_jump" | "energy_error" | "convergence" | "peak_location" | "time_step" | "modes" | "effective_mass" | "load_applied" | "load_carried" | "contact" | "contact_settled" | "peak_in_sweep" | "partly_solved" | "reaction" | "yield";
+  id: "source" | "record" | "mesh" | "shape" | "equilibrium" | "residual" | "displacement_size" | "stress_jump" | "energy_error" | "convergence" | "peak_location" | "time_step" | "modes" | "effective_mass" | "load_applied" | "load_carried" | "contact" | "contact_settled" | "peak_in_sweep" | "partly_solved" | "solver_fault" | "solver_memory" | "reaction" | "yield";
   label: string;
   value: string;
   status: QualityStatus;
@@ -101,7 +101,12 @@ function finish(lines: QualityLine[]): ResultQuality {
 
 /** What the solve warned of, apart from what its record measures. */
 function warningLines(summary: ResultSummary, study: Study): QualityLine[] {
+  // Of the study itself, and of a heat study whose temperatures it uses.
+  const messagesOf = (warningId: string) => (summary.diagnostics ?? []).filter(({ id }) => id === warningId).map(({ message }) => message).join(" ");
+  const [fault, shortage] = [messagesOf("kernel-fault"), messagesOf("iterative-solver")];
   return [
+    ...(fault ? [{ id: "solver_fault", label: "Direct solver", value: "Stopped by a fault", status: "check", detail: fault } satisfies QualityLine] : []),
+    ...(shortage ? [{ id: "solver_memory", label: "Direct solver", value: "Too little memory", status: "check", detail: shortage } satisfies QualityLine] : []),
     ...(summary.diagnostics ?? []).filter(({ id }) => id === "partial-convergence").map(({ message }): QualityLine => ({ id: "partly_solved", label: "Solution found", value: "Only partly", status: "check", detail: message })),
     ...(hasInvalidReactionForce(summary, study) || hasUnavailableReactionDiagnostic(summary) ? [{ id: "reaction", label: "Force at the supports", value: "Not known", status: "check", detail: INVALID_REACTION_WARNING } satisfies QualityLine] : [])
   ];
