@@ -79,6 +79,31 @@ describe("the answer that follows a load", () => {
     expect(asked).toHaveLength(1);
   });
 
+  test("has them solved ahead where the pointer is at the slider of a load, and keeps them", async () => {
+    const { workspace, asked, ref } = await start();
+    await asked[0]!.answer();
+    workspace.selection.goToStep("mesh");
+    workspace.setLiveInvited(true);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(asked).toHaveLength(1);
+    // Another material needs others, though no load is open.
+    workspace.store.update((state) => {
+      const { project } = state.document;
+      const studies = project!.studies.map((study) => ({ ...study, materialAssignments: study.materialAssignments.map((item) => ({ ...item, materialId: "mat-aluminum-7075" })) }));
+      return patchSlice(state, "document", { project: { ...project!, studies } });
+    });
+    await vi.advanceTimersByTimeAsync(300);
+    expect(workspace.store.getState().navigation.openEntry).toBeNull();
+    expect(asked).toHaveLength(2);
+    await asked[1]!.answer();
+    workspace.setLiveInvited(false);
+    workspace.entries.open(ref, null);
+    pull(workspace, ref, 1000);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(asked).toHaveLength(2);
+    expect(workspace.select.liveAnswer(workspace.store.getState())!.figures).toMatchObject({ movementMm: { value: 1 } });
+  });
+
   test("solves again for another material, and reads nothing from the fields of the old one", async () => {
     const { workspace, asked, ref } = await start();
     await asked[0]!.answer();

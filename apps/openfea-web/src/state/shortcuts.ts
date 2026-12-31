@@ -69,7 +69,8 @@ export function listenForShortcuts({ store }: WorkspaceRuntime, actions: Shortcu
 }
 
 const SINGLE_KEY_STORAGE_KEY = "opencae.shortcuts.singleKey";
-const OUTLINE_STORAGE_KEY = "opencae.outline.docked";
+/** Before the setup had a place of its own it lay over the part, and closing it, which was kept under another name, said nothing about this place. */
+const OUTLINE_STORAGE_KEY = "openfea.setup.docked";
 
 export const readSingleKeyShortcuts = () => readSwitch(SINGLE_KEY_STORAGE_KEY);
 export const rememberSingleKeyShortcuts = (enabled: boolean) => rememberSwitch(SINGLE_KEY_STORAGE_KEY, enabled);

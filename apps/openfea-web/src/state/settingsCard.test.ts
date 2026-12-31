@@ -78,7 +78,7 @@ describe("the form of a section in a wide window", () => {
     expect(workspace.store.getState().navigation.activeStep).toBe(activeStep);
     isOneColumn = false;
     expect(workspace.closeForm()).toBe(true);
-    expect(view(workspace)).toBeNull();
+    expect(view(workspace)).toBe("list");
   });
 });
 
@@ -91,8 +91,8 @@ describe("a project that opens again", () => {
     };
     expect(reopened("connections", null)).toBe("form");
     expect(reopened("supports", support)).toBe("form");
-    expect(reopened("loads", load)).toBeNull();
-    expect(reopened("mesh", null)).toBeNull();
+    expect(reopened("loads", load)).toBe("list");
+    expect(reopened("mesh", null)).toBe("list");
   });
 });
 
@@ -116,20 +116,40 @@ describe("a pick on a result", () => {
   });
 });
 
-describe("the list of settings", () => {
-  test("gives way to a table, and is there again with the next project", async () => {
+describe("the setup", () => {
+  test("is there from the start", async () => {
+    expect(view(await open())).toBe("list");
+  });
+
+  test("gives way to a table, and is there again without it", async () => {
     const workspace = await open();
-    workspace.toggleOutline();
-    expect(view(workspace)).toBe("list");
+    workspace.openSheet("runs");
     workspace.hideSettings();
     expect(view(workspace)).toBeNull();
-    expect(workspace.store.getState().preferences.outlineDocked).toBe(true);
+    workspace.openSheet(null);
+    expect(view(workspace)).toBe("list");
+  });
+
+  test("stays closed after a table where it was closed before", async () => {
+    const workspace = await open();
+    workspace.toggleOutline();
+    workspace.openSheet("runs");
+    workspace.hideSettings();
+    workspace.openSheet(null);
+    expect(view(workspace)).toBeNull();
+  });
+
+  test("that made room is there again with the next project", async () => {
+    const workspace = await open();
+    workspace.hideSettings();
+    expect(view(workspace)).toBeNull();
     workspace.store.update((state) => patchSlice(state, "document", { project: { ...project, id: "another" } }));
     expect(view(workspace)).toBe("list");
   });
 
   test("is where the form leads back to, also when it was closed, and only for now", async () => {
     const workspace = await open();
+    workspace.toggleOutline();
     workspace.selection.goToStep("mesh");
     workspace.showForm();
     workspace.showSettings();

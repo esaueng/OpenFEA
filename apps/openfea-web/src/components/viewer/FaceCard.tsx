@@ -167,7 +167,7 @@ export function FaceButton({ face, picked, sized = true, nameOf, onPoint, onPick
 }
 
 /** Keeps the card beside its place on the part, after each frame. */
-export function FaceCardAnchor({ at, element, compact }: { at: readonly [number, number, number]; element: RefObject<HTMLDivElement | null>; compact: boolean }) {
+export function FaceCardAnchor({ at, element, compact, isCubeAtTop = false }: { at: readonly [number, number, number]; element: RefObject<HTMLDivElement | null>; compact: boolean; isCubeAtTop?: boolean }) {
   const anchor = useRef<THREE.Group>(null);
   const { camera, gl } = useThree();
   // Ends together with the anchor: a frame can be drawn before other effects do.
@@ -180,7 +180,7 @@ export function FaceCardAnchor({ at, element, compact }: { at: readonly [number,
       if (!card) return;
       const canvas = gl.domElement.getBoundingClientRect();
       const { x, y } = anchor.current!.getWorldPosition(point).project(camera);
-      const obstacles = [...obstaclesIn(shell, canvas, card), viewCubeBox(canvas, compact)];
+      const obstacles = [...obstaclesIn(shell, canvas, card), viewCubeBox(canvas, compact, isCubeAtTop)];
       const next = placeCard({ x: (x + 1) / 2 * canvas.width, y: (1 - y) / 2 * canvas.height }, { width: card.offsetWidth, height: card.offsetHeight }, { width: canvas.width, height: canvas.height, obstacles }, spot);
       spot = next.spot;
       const origin = shell.getBoundingClientRect();
@@ -188,6 +188,6 @@ export function FaceCardAnchor({ at, element, compact }: { at: readonly [number,
       card.classList.add("placed");
     };
     return addAfterEffect(place);
-  }, [camera, compact, element, gl]);
+  }, [camera, compact, element, gl, isCubeAtTop]);
   return <group ref={anchor} position={at} />;
 }

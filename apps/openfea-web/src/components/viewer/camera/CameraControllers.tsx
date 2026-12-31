@@ -4,7 +4,7 @@ import { type MutableRefObject, useEffect, useLayoutEffect, useRef } from "react
 import * as THREE from "three";
 import type { RotationAxis } from "../../../modelOrientation";
 import type { ProjectionMode } from "../../../workspaceViewTypes";
-import { applyViewerCameraPose, belowCovered, cameraForProjection, DEFAULT_HOME_FIT_MARGIN, fitOrthographicCamera, type GizmoViewRequest, panCamera, resizeProjectionCamera, VIEWER_FIT_MARGIN, VIEWER_ISOMETRIC_GIZMO_VIEW, viewerCameraResetPose, type ViewerOrbitControls } from "./cameraPoses";
+import { amidCovered, applyViewerCameraPose, cameraForProjection, type Covered, DEFAULT_HOME_FIT_MARGIN, fitOrthographicCamera, type GizmoViewRequest, NOTHING_COVERED, panCamera, resizeProjectionCamera, VIEWER_FIT_MARGIN, VIEWER_ISOMETRIC_GIZMO_VIEW, viewerCameraResetPose, type ViewerOrbitControls } from "./cameraPoses";
 
 /** A second fit once content that mounts a frame late, such as an edge overlay, is in place. */
 const VIEWER_FIT_RETRY_DELAY_MS = 120;
@@ -144,12 +144,12 @@ export function ShiftPanControls({ controlsRef, onInteractionChange, pane }: { c
  * Only a size that changes before the second fit counts: that fit then waits for the last one,
  * as a window that changes its layout has a size for one frame that no one sees.
  */
-export function BoundsCameraReset({ contentFitKey, signal, viewAxis, viewAxisSignal, controlsRef, isCapturing = false, homeMargin = DEFAULT_HOME_FIT_MARGIN, coveredTop = 0 }: { contentFitKey: string; signal: number; viewAxis: RotationAxis | null; viewAxisSignal: number; controlsRef: MutableRefObject<ViewerOrbitControls | null>; isCapturing?: boolean; homeMargin?: number; /** Pixels at the top of the view that something lies over. */ coveredTop?: number }) {
+export function BoundsCameraReset({ contentFitKey, signal, viewAxis, viewAxisSignal, controlsRef, isCapturing = false, homeMargin = DEFAULT_HOME_FIT_MARGIN, covered = NOTHING_COVERED, middle }: { contentFitKey: string; signal: number; viewAxis: RotationAxis | null; viewAxisSignal: number; controlsRef: MutableRefObject<ViewerOrbitControls | null>; isCapturing?: boolean; homeMargin?: number; /** Pixels at each edge of the view that something lies over. */ covered?: Covered; middle?: MiddleRef }) {
   const bounds = useBounds();
   const { camera, invalidate, size } = useThree();
-  const latest = useRef({ bounds, camera, invalidate, size, viewAxis, isCapturing, homeMargin, coveredTop });
+  const latest = useRef({ bounds, camera, invalidate, size, viewAxis, isCapturing, homeMargin, covered, middle });
   useLayoutEffect(() => {
-    latest.current = { bounds, camera, invalidate, size, viewAxis, isCapturing, homeMargin, coveredTop };
+    latest.current = { bounds, camera, invalidate, size, viewAxis, isCapturing, homeMargin, covered, middle };
   });
   const fitAgain = useRef<(() => void) | null>(null);
   useLayoutEffect(() => fitAgain.current?.(), [size.height, size.width]);
@@ -188,52 +188,117 @@ export function BoundsCameraReset({ contentFitKey, signal, viewAxis, viewAxisSig
   return null;
 }
 
-/** On a view that is hardly higher than what covers it, the part would vanish instead. */
-const MOST_COVERED = 0.35;
+/** On a view that is hardly larger than what covers it, the part would vanish instead. */
+const MOST_COVERED = 0.42;
+
+/** Two opposite edges as shares of the view between them. */
+function sharesOf(first: number, second: number, length: number): [number, number] {
+  const total = (first + second) / Math.max(length, 1);
+  const kept = total > MOST_COVERED ? MOST_COVERED / total : 1;
+  return [first, second].map((pixels) => pixels / Math.max(length, 1) * kept) as [number, number];
+}
+
+type Size = { width: number; height: number };
+
+function coveredShares({ top, right, bottom, left }: Covered, { width, height }: Size): Covered {
+  const [above, below] = sharesOf(top, bottom, height);
+  const [before, after] = sharesOf(left, right, width);
+  return { top: above, right: after, bottom: below, left: before };
+}
+
+/** The middle of what nothing lies over, from the middle of the view to the right and down, in heights of the view. */
+interface Middle { x: number; y: number }
+/** Where the camera has put it. */
+export type MiddleRef = MutableRefObject<Middle>;
+
+function middleOf({ top, right, bottom, left }: Covered, { width, height }: Size): Middle {
+  return { x: (left - right) / 2 * width / Math.max(height, 1), y: (top - bottom) / 2 };
+}
+
+const SLIDE_MS = 260;
+
+/** Slides the view as cards come and go at its edges, so that what was in the middle of the free part stays there. It does not turn or zoom. */
+export function KeepInMiddle({ covered, middle, controlsRef, isCapturing, reducedMotion }: { covered: Covered; middle: MiddleRef; controlsRef: MutableRefObject<ViewerOrbitControls | null>; isCapturing: boolean; reducedMotion: boolean }) {
+  const { camera, invalidate, size } = useThree();
+  const { width, height } = size;
+  const sizeBefore = useRef(size);
+  useEffect(() => {
+    const isResized = sizeBefore.current.width !== width || sizeBefore.current.height !== height;
+    sizeBefore.current = { width, height } as typeof size;
+    const controls = controlsRef.current;
+    if (isCapturing || !controls || !height) return;
+    const from = middle.current;
+    const to = middleOf(coveredShares(covered, { width, height }), { width, height });
+    if (Math.abs(to.x - from.x) + Math.abs(to.y - from.y) < 1e-4) return;
+    const slideTo = (x: number, y: number) => {
+      camera.updateMatrix();
+      panCamera(camera, controls.target, (x - middle.current.x) * height, (y - middle.current.y) * height, height);
+      middle.current = { x, y };
+      controls.update();
+      invalidate();
+    };
+    if (isResized || reducedMotion) return slideTo(to.x, to.y);
+    let frame = 0;
+    let start: number | null = null;
+    const step = (now: number) => {
+      start ??= now;
+      const left = (1 - Math.min(1, (now - start) / SLIDE_MS)) ** 3;
+      slideTo(to.x + (from.x - to.x) * left, to.y + (from.y - to.y) * left);
+      if (left > 0) frame = window.requestAnimationFrame(step);
+    };
+    frame = window.requestAnimationFrame(step);
+    return () => window.cancelAnimationFrame(frame);
+  }, [camera, controlsRef, covered, height, invalidate, isCapturing, middle, reducedMotion, width]);
+  return null;
+}
 
 function fitCameraToBounds({
   bounds,
   camera,
   controls,
-  coveredTop = 0,
+  covered: pixels = NOTHING_COVERED,
   homeMargin,
   invalidate,
   margin,
+  middle,
   size,
   viewAxis
 }: {
   bounds: ReturnType<typeof useBounds>;
   camera: THREE.Camera;
   controls: ViewerOrbitControls | null;
-  coveredTop?: number;
+  covered?: Covered;
   homeMargin?: number;
   invalidate: () => void;
   margin: number;
-  size: { width: number; height: number };
+  middle?: MiddleRef;
+  size: Size;
   viewAxis: Exclude<GizmoViewRequest, "iso"> | null;
 }) {
   const { box, center, distance } = bounds.refresh().clip().getSize();
-  const covered = Math.min(coveredTop / Math.max(size.height, 1), MOST_COVERED);
+  const aspect = size.width / Math.max(size.height, 1);
+  const covered = coveredShares(pixels, size);
   const pose = viewerCameraResetPose(
     box,
     center,
     distance,
     viewAxis,
     camera instanceof THREE.PerspectiveCamera ? camera.fov : undefined,
-    size.width / size.height,
+    aspect,
     homeMargin,
     covered
   );
   if (camera instanceof THREE.OrthographicCamera) {
-    fitOrthographicCamera(camera, box, pose.target, pose.position.clone().sub(pose.target), pose.up, size.width / Math.max(size.height, 1), margin, covered);
+    fitOrthographicCamera(camera, box, pose.target, pose.position.clone().sub(pose.target), pose.up, aspect, margin, covered);
   }
   const span = camera instanceof THREE.OrthographicCamera ? camera.top - camera.bottom
     : camera instanceof THREE.PerspectiveCamera ? 2 * pose.position.distanceTo(pose.target) * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) : 0;
-  applyViewerCameraPose(camera, controls, covered ? belowCovered(pose, span, covered) : pose);
+  applyViewerCameraPose(camera, controls, amidCovered(pose, span, aspect, covered));
+  if (middle) middle.current = middleOf(covered, size);
   invalidate();
 }
 
-export function GizmoCameraReset({ view, signal, controlsRef, coveredTop = 0 }: { view: GizmoViewRequest | null; signal: number; controlsRef: MutableRefObject<ViewerOrbitControls | null>; coveredTop?: number }) {
+export function GizmoCameraReset({ view, signal, controlsRef, covered, middle }: { view: GizmoViewRequest | null; signal: number; controlsRef: MutableRefObject<ViewerOrbitControls | null>; covered?: Covered; middle?: MiddleRef }) {
   const bounds = useBounds();
   const { camera, invalidate, size } = useThree();
   const appliedSignalRef = useRef(0);
@@ -244,12 +309,13 @@ export function GizmoCameraReset({ view, signal, controlsRef, coveredTop = 0 }: 
       bounds,
       camera,
       controls: controlsRef.current,
-      coveredTop,
+      covered,
       invalidate,
       margin: VIEWER_FIT_MARGIN,
+      middle,
       size,
       viewAxis: view === VIEWER_ISOMETRIC_GIZMO_VIEW ? null : view
     });
-  }, [bounds, camera, controlsRef, coveredTop, invalidate, signal, size, view]);
+  }, [bounds, camera, controlsRef, covered, invalidate, middle, signal, size, view]);
   return null;
 }

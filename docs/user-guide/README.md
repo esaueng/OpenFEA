@@ -48,36 +48,53 @@ the project that is still open.
 
 ## The workspace
 
-The part fills the window. Over it stand a bar at the top left, the answer at the
-bottom left and, on a result, the color scale at the bottom right. Everything
-else opens when you ask for it. A phone and an upright tablet have
+The part fills the window, on a floor that is there for depth and measures
+nothing. Around it stand the bar at the top, the setup at the left, the tools of
+the view at the right and the answer at the bottom. On a result the color scale is
+at the bottom right. A phone and an upright tablet have
 [a sheet under the part](#on-a-phone) instead.
 
-**The bar** has, from the left:
+**The bar** has three groups:
 
-- The project's name, which opens **the settings**.
-- [What the part shows](#what-the-part-shows), such as **Part** or **Stress**, and
-  how it is drawn. A result with several load cases or shapes has a menu for them
-  beside it.
-- Undo, redo once there is something to redo, and search.
+- The mark of OpenFEA, which leads back to the start page, and the project's name,
+  which opens **the Project menu**. That renames the project, starts, opens or
+  saves one, and chooses its storage, the units and the theme.
+- [What the part shows](#what-the-part-shows): **Part**, **Stress**, **Movement**
+  and so on, with everything else under **More**. A result with several load cases
+  or shapes has a menu for them beside it.
+- Undo, redo, search, and the light or dark theme.
 
-**The settings** say in a few lines how the open study is set up: its material,
-supports, loads, goal and mesh. Click a line and its form opens in the same place.
-A line that needs something says what to do, such as "Hold the part". With two
-studies or more they come first, to choose from, and the settings are open from
-the start. Below the lines:
+**The setup** says how the open study is set up: its material, supports, loads,
+goal and mesh, each with a sign for what is done and what is not. Point at
+**Supports** or **Loads** to see their faces through the part. Click a line and its
+form opens in the same place. A line that needs something says what to do, such as
+"Hold the part". With two studies or more they come first, to choose from. The
+button at its top folds it away, and **Setup** brings it back. Below the lines:
 
 - **All settings** lists the whole project as **the outline**: the part, every
   study, and everything in the open study with its value and state.
 - **Tables** opens a [table](#tables) under the part.
-- **Project** renames the project, starts, opens or saves one, and chooses its
-  storage, the units and the theme.
 
-**The answer strip** at the bottom left says where the open study stands: it asks
+**The tools of the view** are under the view cube: fit the part, cut it open, show
+all labels, and on a result draw it bent or with its elements. Click a side or a
+corner of the cube to look from there.
+
+**The answer strip** at the bottom says where the open study stands: it asks
 for [what is still missing](#what-is-missing), shows how far a run is, and after a
-run gives the [answer](#the-answer). The button beside it is always the next thing
-to do. It is one line; click it for the reason and the figures, for **All results**,
-and for how far a sharp corner reaches.
+run gives the [answer](#the-answer). It has, from the left:
+
+- **The gauge**: the figure that decides the answer, beside what you asked for. The
+  goal is always at the top of the arc, and further right is better. With two goals
+  a yes shows the one with less room, and any other answer the one that decides it. A
+  full mark is a settled answer, a ring one that is not.
+- The answer in a line. Click it for the reason and the figures, for **All
+  results**, and for how far a sharp corner reaches.
+- **The load** of a static stress study as a slider. It is the same value as the
+  arrow on the part and the number at it. After a run
+  [the answer follows it](#an-answer-that-follows-the-load), with a mark where the
+  part no longer holds. The study has the new size when you let go, and Esc takes
+  it back.
+- The button for the next thing to do.
 
 Clicking a load on the part, or its label, opens the box at its arrow, where you
 type its size. **⋯** in the box opens the whole form. So does a support with a
@@ -106,7 +123,7 @@ In the outline:
   removes.
 
 <a id="tables"></a>
-**The tables** open under the part, from **Tables** in the settings or from the
+**The tables** open under the part, from **Tables** in the setup or from the
 search: the [table of the analysis](#the-table-of-the-analysis),
 [Loads and cases](#load-cases), [Mesh check](#mesh), [Runs](#runs),
 [Element shapes](#mesh) and **Log**. The row at the top of a table leads to the others, and Esc closes
@@ -256,12 +273,13 @@ study has it when you let go; then the arrow is as long as before. Escape while
 you pull gives back the size it had. The direction stays: choose it in the form
 of the load. A pressure all round a hole has no arrow, so its size is typed.
 
-**The answer follows the load** in a static study while its form is open, once the
-part is meshed. The answer strip says **Holds so far** or **Misses your goal**
+<a id="an-answer-that-follows-the-load"></a>
+**The answer follows the load** in a static study while it is open or on its slider
+in the answer strip, once the part is meshed. The answer strip says **Holds so far** or **Misses your goal**
 with the safety factor and the movement. The colors follow too in von Mises stress and
 in movement; the other views keep showing the last run, and the strip says so. A
 ring on the line of the arrow shows the largest
-size that meets the goal. The answer names it, and a sharp corner that is left out of it. This is not
+size that meets the goal, and so does a mark on the slider. The answer names it, and a sharp corner that is left out of it. This is not
 a run: nothing of it is stored or exported, and **Run** gives the answer. It does not
 follow where parts can separate, the material can yield, a temperature comes from
 another study, or the mesh is very large. How exact it is stands in
@@ -303,7 +321,7 @@ pointed out.
   part; the next support or load you add then acts on them. Rename or delete a
   name beside it. One that a support, load or connection uses cannot be deleted,
   and its row says what uses it.
-- The menu of what the part shows switches between **Part** and **Mesh**, shows the
+- The bar switches between **Part** and **Mesh**. **More** beside them shows the
   dimensions, aims the camera along an axis, and cuts the part open along X, Y or
   Z. On a phone these are in **View** over the part.
 - The bracket sample is a simplified shape made for the solver, not a STEP file.
@@ -785,7 +803,8 @@ case, shape or moment that decides. Where nothing is asked, a load over time
 opens at its highest stress. A project you open shows what it was saved with.
 
 <a id="what-the-part-shows"></a>
-The menu beside the project's name says what the part shows, and changes it:
+The switch in the middle of the bar says what the part shows, and changes it. **More**
+beside it has the rest:
 
 - **Colours**, for example **Stress, von
   Mises**, **Movement** or **Safety factor**. It lists what this result has.

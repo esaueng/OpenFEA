@@ -3,8 +3,8 @@ import { act, useRef } from "react";
 import * as THREE from "three";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { mountScene, type TestScene } from "../sceneTestHarness";
-import { BoundsCameraReset } from "./CameraControllers";
-import type { ViewerOrbitControls } from "./cameraPoses";
+import { BoundsCameraReset, DemandOrbitControls, KeepInMiddle } from "./CameraControllers";
+import { type Covered, NOTHING_COVERED, type ViewerOrbitControls } from "./cameraPoses";
 
 let scene: TestScene | undefined;
 afterEach(async () => {
@@ -19,6 +19,20 @@ function Viewport({ contentFitKey = "part-a", signal = 0, viewAxis = null as "x"
       <mesh><boxGeometry args={[size, size, size]} /></mesh>
       {playing ? <group name="playback" /> : null}
       <BoundsCameraReset contentFitKey={contentFitKey} signal={signal} viewAxis={viewAxis} viewAxisSignal={viewAxisSignal} controlsRef={controls} isCapturing={isCapturing} />
+    </Bounds>
+  );
+}
+
+/** With cards over the edges of the view, and nothing that moves by itself. */
+function Bench({ covered, signal = 0 }: { covered: Covered; signal?: number }) {
+  const controls = useRef<ViewerOrbitControls | null>(null);
+  const middle = useRef({ x: 0, y: 0 });
+  return (
+    <Bounds margin={1.2}>
+      <mesh><boxGeometry args={[1, 1, 1]} /></mesh>
+      <DemandOrbitControls controlsRef={controls} reducedMotion />
+      <BoundsCameraReset contentFitKey="part-a" signal={signal} viewAxis={null} viewAxisSignal={0} controlsRef={controls} covered={covered} middle={middle} />
+      <KeepInMiddle covered={covered} middle={middle} controlsRef={controls} isCapturing={false} reducedMotion />
     </Bounds>
   );
 }
@@ -100,6 +114,43 @@ describe("camera framing", () => {
     await scene.render(<Viewport contentFitKey="part-b" size={10} />);
 
     expect(cameraPosition().length()).toBeGreaterThan(near * 3);
+  });
+
+  describe("cards over the edges", () => {
+    const setup = { top: 70, right: 64, bottom: 112, left: 284 };
+    const closed = { ...setup, left: 0 };
+    /** Where the middle of the part is in the view, in pixels from the middle of it. */
+    const seenAt = () => {
+      const { camera, size } = scene!.state;
+      camera.updateMatrixWorld(true);
+      const { x, y } = new THREE.Vector3().project(camera);
+      return [x * size.width / 2, -y * size.height / 2];
+    };
+    const expectAt = (across: number, down: number) => {
+      const [x, y] = seenAt();
+      expect(x).toBeCloseTo(across, 0);
+      expect(y).toBeCloseTo(down, 0);
+    };
+
+    test("the part goes to the middle of what is free as they come and go, and is not turned or zoomed", async () => {
+      scene = await mountScene(<Bench covered={setup} />, { width: 1440, height: 900 });
+      expectAt(110, -21);
+      const turned = scene.state.camera.quaternion.clone();
+      await scene.render(<Bench covered={closed} />);
+      expectAt(-32, -21);
+      expect(scene.state.camera.quaternion.angleTo(turned)).toBeLessThan(1e-6);
+      await scene.render(<Bench covered={setup} />);
+      expectAt(110, -21);
+      await scene.render(<Bench covered={closed} signal={1} />);
+      expectAt(-32, -21);
+    });
+
+    test("in a window that becomes a phone it is in the middle again", async () => {
+      scene = await mountScene(<Bench covered={setup} />, { width: 1440, height: 900 });
+      await scene.render(<Bench covered={NOTHING_COVERED} />);
+      await act(async () => scene!.state.setSize(390, 344));
+      expectAt(0, 0);
+    });
   });
 
   test("looks along a requested axis", async () => {

@@ -10,7 +10,7 @@ import type { WorkspaceRuntime } from "./runtime";
 import { dimensionsShown, patchSlice, withMessage, withNews, type DraftState, type PlainView, type ViewerState } from "./workspaceState";
 
 /** Fields a control sets directly, with nothing else to keep in step. */
-type ViewerSettings = Partial<Pick<ViewerState, "projectionMode" | "resultMode" | "stressComponent" | "sectionPlane" | "stressExaggeration" | "deformationScaleMode" | "highlightedBodyId" | "renderBounds" | "judgeLine" | "showLabels" | "showHiddenFaces">>;
+type ViewerSettings = Partial<Pick<ViewerState, "projectionMode" | "resultMode" | "stressComponent" | "sectionPlane" | "stressExaggeration" | "deformationScaleMode" | "highlightedBodyId" | "renderBounds" | "judgeLine" | "showLabels" | "showHiddenFaces" | "pointedStep">>;
 
 export function createViewerActions({ store, select }: WorkspaceRuntime) {
   return {
