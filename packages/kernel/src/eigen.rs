@@ -21,20 +21,6 @@ pub const BLOCK: usize = 4;
 /// belongs to it.
 const DEGENERATE: f64 = 1e-10;
 
-/// What rounding errors leave of a direction that the operator removes, as a
-/// share of the operator's size.
-const ROUNDING: f64 = 1e-14;
-
-/// Eigenvalues below this share of the largest may be what rounding errors make
-/// of zero, so the operator has to confirm them.
-const SMALL: f64 = 1e-8;
-
-/// A zero misses by more than this many times its computed eigenvalue. A mode
-/// may miss by more than once, because eigenvalues are more accurate than their
-/// vectors. Measured on random matrices with a condition of 1e4 to 1e12: zeros
-/// from 6e3, modes up to 3e2.
-const MISS: f64 = 1e3;
-
 /// A symmetric operator given as a sparse matrix or a diagonal.
 #[derive(Clone, Copy)]
 pub enum Operator<'a> {
@@ -52,6 +38,30 @@ impl Operator<'_> {
             }
             Operator::Sparse(matrix) => csr_apply(*matrix, x, out),
         }
+    }
+
+    /// `|x|ᵀ |B| |x|`, which the rounding errors of `xᵀ B x` are a share of.
+    fn magnitude(&self, x: &[f64]) -> f64 {
+        match self {
+            Operator::Diagonal(values) => values.iter().zip(x).map(|(v, x)| v.abs() * x * x).sum(),
+            Operator::Sparse(matrix) => (0..x.len())
+                .map(|row| {
+                    let entries =
+                        matrix.row_offsets[row] as usize..matrix.row_offsets[row + 1] as usize;
+                    let sum: f64 = entries
+                        .map(|entry| {
+                            (matrix.values[entry] * x[matrix.columns[entry] as usize]).abs()
+                        })
+                        .sum();
+                    sum * x[row].abs()
+                })
+                .sum(),
+        }
+    }
+
+    /// As the masses of a vibration. No vector gives zero, so no eigenvalue is.
+    fn is_positive_diagonal(&self) -> bool {
+        matches!(self, Operator::Diagonal(values) if values.iter().all(|v| *v > 0.0))
     }
 }
 
@@ -71,7 +81,7 @@ pub struct EigenResult {
     /// Vectors one after another, normalised in the inner product.
     pub vectors: Vec<f64>,
     /// `|op φ - θ φ| / |θ|` in the inner product, per returned pair. Infinite
-    /// for an eigenvalue that may as well be zero.
+    /// for a pair that may as well belong to a zero.
     pub residuals: Vec<f64>,
     pub converged: usize,
     pub basis: usize,
@@ -157,7 +167,7 @@ pub fn block_lanczos(
             symbolic,
             factor,
             b,
-            &mut block[..2 * n],
+            &mut block[..n],
             &mut basis,
             &mut images,
             inner,
@@ -173,7 +183,6 @@ pub fn block_lanczos(
     let mut coefficients: Vec<f64> = Vec::new();
     let mut order: Vec<usize> = Vec::new();
     let mut residuals: Vec<f64> = Vec::new();
-    let mut size = 0.0f64;
     let mut converged = 0usize;
     let mut solved = 0usize;
     let mut next_check = 0usize;
@@ -235,7 +244,6 @@ pub fn block_lanczos(
                 into_last.iter().map(|v| v * v).sum::<f64>().sqrt() + left_out
             })
             .collect();
-        size = values.iter().fold(0.0, |most, v| most.max(v.abs()));
         residuals = order
             .iter()
             .take(wanted)
@@ -268,24 +276,31 @@ pub fn block_lanczos(
                 *t += c * v;
             }
         }
-        // The residual holds what leaves the basis, not the rounding errors of
-        // the operator itself. They turn zeros into small eigenvalues of either
-        // sign, which are no modes; the worse the condition, the larger.
-        if theta[pair].abs() <= SMALL * size {
-            let error = &mut block[..n];
-            error.copy_from_slice(target);
-            apply_op(symbolic, factor, b, error, &mut image, &mut work);
-            for (e, t) in error.iter_mut().zip(target) {
-                *e -= theta[pair] * *t;
-            }
-            inner.apply(error, &mut image);
-            if !(dot(error, &image).max(0.0).sqrt() < MISS * theta[pair].abs()) {
-                residuals[slot] = f64::INFINITY;
-            }
-        }
     }
     residuals.truncate(count);
-    converged = residuals.iter().take_while(|&&r| r <= tolerance).count();
+    // The masses of a vibration leave no zeros. Its eigenvalues are far more
+    // accurate than this check can show, so all of them stay.
+    if !b.is_positive_diagonal() {
+        let refused = (0..converged).find(|&slot| {
+            let vector = &out[slot * n..(slot + 1) * n];
+            let error = &mut block[..n];
+            !is_no_zero(
+                symbolic,
+                factor,
+                b,
+                inner,
+                values[slot],
+                vector,
+                error,
+                &mut image,
+                &mut work,
+            )
+        });
+        if let Some(slot) = refused {
+            residuals[slot] = f64::INFINITY;
+            converged = slot;
+        }
+    }
     Ok(EigenResult {
         values,
         vectors: out,
@@ -293,6 +308,45 @@ pub fn block_lanczos(
         converged,
         basis: solved,
     })
+}
+
+/// Whether `op` has an eigenvalue of the sign of `theta`, and not just a zero.
+///
+/// The residual of the iteration holds what leaves the basis, not the rounding
+/// errors of `op` itself. They turn zeros into small eigenvalues of either
+/// sign, and buckling takes every positive one for a load factor. Two things
+/// have to hold, and each lets through what only the other stops:
+///
+/// - `φᵀ B φ` has the sign of `theta` beyond the rounding errors of the sum. It
+///   needs no solve, so the condition of the matrix does not matter. Without
+///   this, a zero passes when its rounding error happens to be parallel to `φ`.
+/// - `|op φ - θ φ| < |θ|`, because an eigenvalue lies within that distance of
+///   `theta`. Without this, a zero passes on the trace of another mode in `φ`.
+///
+/// Modes that are lost to the second lie far beyond the others. On random
+/// matrices they were below 1e-10 of the largest eigenvalue at a condition of
+/// 1e6, and below 1e-5 at 1e12.
+#[allow(clippy::too_many_arguments)]
+fn is_no_zero(
+    symbolic: &Symbolic,
+    factor: &Factor,
+    b: Operator,
+    inner: Operator,
+    theta: f64,
+    vector: &[f64],
+    error: &mut [f64],
+    image: &mut [f64],
+    work: &mut [f64],
+) -> bool {
+    b.apply(vector, error);
+    let rounding = (vector.len() + 8) as f64 * f64::EPSILON * b.magnitude(vector);
+    if !(dot(vector, error) * theta.signum() > rounding) {
+        return false;
+    }
+    factor.solve_many_with(symbolic, error, 1, work);
+    axpy(-theta, vector, error);
+    inner.apply(error, image);
+    dot(error, image).max(0.0).sqrt() < theta.abs()
 }
 
 fn apply_op(
@@ -318,13 +372,13 @@ fn apply_op(
 /// iteration would then end with that one pair, or find repeated ones only
 /// once. The dominant direction is therefore removed before the operator is
 /// applied, which would drown everything else in it, and not only afterwards.
-/// `pair` is scratch for two vectors.
+/// `vector` is scratch.
 #[allow(clippy::too_many_arguments)]
 fn append_start_vector(
     symbolic: &Symbolic,
     factor: &Factor,
     b: Operator,
-    pair: &mut [f64],
+    vector: &mut [f64],
     basis: &mut Vec<Vec<f64>>,
     images: &mut Vec<Vec<f64>>,
     inner: Operator,
@@ -332,25 +386,16 @@ fn append_start_vector(
     work: &mut [f64],
     random: &mut dyn FnMut() -> f64,
 ) -> Result<bool, Unfinished> {
-    let Some(dominant) = basis.first() else {
-        return Ok(false);
-    };
     let mut unused = vec![0.0; basis.len()];
-    let (known, vector) = pair.split_at_mut(image.len());
-    known.copy_from_slice(dominant);
     vector.fill_with(random);
     let (before, norm) = orthogonalize(vector, basis, images, inner, &mut unused, image);
     if !(norm > DEGENERATE * before) {
         return Ok(false);
     }
     vector.iter_mut().for_each(|v| *v /= norm);
-    apply_op(symbolic, factor, b, pair, image, work);
-
-    let (known, vector) = pair.split_at_mut(image.len());
-    inner.apply(known, image);
-    let size = dot(known, image).max(0.0).sqrt();
-    let (_, norm) = orthogonalize(vector, basis, images, inner, &mut unused, image);
-    if !(norm > ROUNDING * size) {
+    apply_op(symbolic, factor, b, vector, image, work);
+    let (before, norm) = orthogonalize(vector, basis, images, inner, &mut unused, image);
+    if !(norm > DEGENERATE * before) {
         return Ok(false);
     }
     basis.push(scaled(vector, 1.0 / norm)?);

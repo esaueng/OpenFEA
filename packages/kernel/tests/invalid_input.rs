@@ -344,6 +344,22 @@ impl Dense {
         values
     }
 
+    /// All modes with the given masses in place of `b`.
+    fn vibration(&self, masses: &[f64]) -> EigenResult {
+        let n = self.n;
+        let offsets: Vec<u32> = (0..=n).map(|row| (row * n) as u32).collect();
+        let columns: Vec<u32> = (0..n * n).map(|entry| (entry % n) as u32).collect();
+        let matrix = CsrView {
+            row_offsets: &offsets,
+            columns: &columns,
+            values: &self.a,
+        };
+        let symbolic = analyze(&offsets, &columns, &each_its_own_block(n), n).unwrap();
+        let factor = Factor::factorize(&symbolic, matrix);
+        let masses = Operator::Diagonal(masses);
+        block_lanczos(&symbolic, &factor, masses, masses, n, 1e-9, 240).unwrap()
+    }
+
     /// The result of the iteration in the inner product of A, and the true
     /// relative residual of every pair.
     fn lanczos(&self, wanted: usize, max_basis: usize) -> (EigenResult, Vec<f64>) {
@@ -441,26 +457,131 @@ fn a_basis_that_ends_within_a_block_hides_no_error() {
     assert!(unfinished > 50, "{unfinished}");
 }
 
-/// The operator amplifies rounding errors by the condition of the matrix.
+/// How many eigenvalues above zero count as converged.
+fn positive(result: &EigenResult) -> usize {
+    let found = &result.values[..result.converged];
+    found.iter().filter(|&&theta| theta > 0.0).count()
+}
+
+/// Rounding errors turn a zero into a small eigenvalue of either sign. The
+/// first case misses by only 188 times its value.
 #[test]
-fn ill_conditioned_matrices_turn_no_zeros_into_modes() {
-    for condition in [1e4, 1e8, 1e10, 1e12] {
-        for (n, rank) in [6, 12, 24]
+fn zeros_never_come_out_as_modes() {
+    let mut dense = Dense::random(13, 9, true, 15).conditioned(1e6, 1015);
+    dense.b.fill(0.0);
+    for i in 0..9 {
+        dense.b[i * 13 + i] = -10f64.powf(-6.0 * i as f64 / 8.0);
+    }
+    for wanted in [3, 6] {
+        let (result, _) = dense.lanczos(wanted, 240);
+        assert_eq!(positive(&result), 0, "{:?}", result.values);
+    }
+
+    for condition in [1.0, 1e2, 1e4, 1e6, 1e8, 1e10, 1e12] {
+        for (n, seed) in [2, 3, 4, 6, 9, 13, 24]
             .into_iter()
-            .flat_map(|n| [1, 2, 5].map(|r| (n, r)))
+            .flat_map(|n| (1..=12).map(move |s| (n, s)))
         {
-            for seed in 1..=20 {
-                for (negative, modes) in [(true, 0), (false, usize::div_ceil(rank, 2))] {
-                    let dense = Dense::random(n, rank, negative, seed);
-                    let (result, _) = dense.conditioned(condition, seed + 1000).lanczos(6, 240);
-                    let found = &result.values[..result.converged];
-                    let positive = found.iter().filter(|&&theta| theta > 0.0).count();
-                    assert_eq!(
-                        positive, modes,
-                        "condition {condition:e} n {n} rank {rank} seed {seed}: {:?}",
-                        result.values
-                    );
+            for rank in 1..n.min(8) {
+                // Of random directions, and graded over six decades.
+                let random = Dense::random(n, rank, true, seed).conditioned(condition, seed + 1000);
+                let mut graded = Dense {
+                    n,
+                    a: random.a.clone(),
+                    b: vec![0.0; n * n],
+                };
+                for i in 0..rank {
+                    graded.b[i * n + i] = -10f64.powf(-6.0 * i as f64 / rank as f64);
                 }
+                for mut dense in [random, graded] {
+                    for sign in [-1.0, 1.0] {
+                        let (result, _) = dense.lanczos(n, 240);
+                        let found = &result.values[..result.converged];
+                        assert!(
+                            found.iter().all(|theta| theta * sign > 0.0),
+                            "condition {condition:e} n {n} rank {rank} seed {seed}: {found:?}"
+                        );
+                        dense.b.iter_mut().for_each(|v| *v = -*v);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// With eigenvalues of both signs, a zero can also pass on the trace of a mode.
+#[test]
+fn modes_beside_zeros_are_found_and_counted_once() {
+    for condition in [1.0, 1e2, 1e4, 1e6, 1e8, 1e10, 1e12] {
+        for (n, seed) in [2, 3, 4, 6, 9, 13, 24]
+            .into_iter()
+            .flat_map(|n| (1..=12).map(move |s| (n, s)))
+        {
+            for rank in 1..=n.min(8) {
+                let dense = Dense::random(n, rank, false, seed).conditioned(condition, seed + 1000);
+                let modes = (n..n + rank).filter(|term| term % 2 == 0).count();
+                let (result, _) = dense.lanczos(n, 240);
+                let found = positive(&result);
+                let size = result
+                    .values
+                    .iter()
+                    .fold(0.0f64, |most, v| most.max(v.abs()));
+                assert!(
+                    found == modes || (found < modes && result.values[found] < 1e-5 * size),
+                    "condition {condition:e} n {n} rank {rank} seed {seed}: {found} of {modes} in {:?}",
+                    result.values
+                );
+                assert!(found == modes || condition > 1e4);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_mode_beside_one_far_larger_is_found() {
+    for spectrum in [[-1e14, 1.0], [-1.0, 1e-14], [1.0, 1e-14]] {
+        let (result, _) = Dense::diagonal(&spectrum).lanczos(2, 240);
+        let mut expected = spectrum;
+        expected.sort_by(|x, y| y.total_cmp(x));
+        assert_eq!((result.converged, &result.values[..]), (2, &expected[..]));
+    }
+}
+
+/// The masses of a vibration leave no zeros, however soft the lowest mode is.
+#[test]
+fn vibrations_lose_no_mode() {
+    let result = Dense::diagonal(&[0.0, 0.0]).vibration(&[1.0, 1e-20]);
+    assert_eq!(
+        (result.converged, &result.values[..]),
+        (2, &[1.0, 1e-20][..])
+    );
+
+    for condition in [1e2, 1e4, 1e6, 1e8, 1e10, 1e12] {
+        for (n, seed) in [2, 3, 5, 8, 13, 24]
+            .into_iter()
+            .flat_map(|n| (1..=12).map(move |s| (n, s)))
+        {
+            let mut dense = Dense::random(n, n, false, seed).conditioned(condition, seed + 1000);
+            let masses: Vec<f64> = (0..n)
+                .map(|i| 10f64.powi(-((i * 5 % n) as i32 % 4)))
+                .collect();
+            for (entry, value) in dense.a.iter_mut().enumerate() {
+                *value *= (masses[entry / n] * masses[entry % n]).sqrt();
+            }
+            let result = dense.vibration(&masses);
+            assert_eq!(
+                result.converged, n,
+                "condition {condition:e} n {n} seed {seed}"
+            );
+            for (pair, value) in result.values.iter().enumerate() {
+                let share = condition.powf(-(pair as f64) / (n - 1) as f64);
+                // The matrix itself only holds its softest modes this well.
+                let accuracy = 1e-8 + 1e-14 * condition * share;
+                let expected = condition * share;
+                assert!(
+                    (value / expected - 1.0).abs() < accuracy,
+                    "condition {condition:e} n {n} seed {seed} mode {pair}: {value:e} for {expected:e}"
+                );
             }
         }
     }
