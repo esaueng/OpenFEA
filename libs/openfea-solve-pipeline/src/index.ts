@@ -16,14 +16,17 @@
 import {
   MAX_MODE_COUNT,
   OPENFEA_CORE_VERSION,
+  normalizeModelJson,
   validateCoreResult,
   validateModelJson,
   type CoreResultValidationReport,
   type CoreStructuralSolveResult,
   type CoreSolveResult,
+  type CoreThermalSolveResult,
   type OpenFEAModelJson
 } from "@openfea/core";
 import {
+  boundedThermalMaxDofs,
   needsNonlinearSolve,
   solveDynamicLinearTetLoadCases,
   solveCoreBuckling,
@@ -33,6 +36,7 @@ import {
   solveCoreNonlinear,
   solveCoreStatic,
   solveStaticLinearTetLoadCases,
+  solveSteadyStateThermal,
   stageHooks,
   structuralDofLimitError,
   type CpuSolverOptions,
@@ -40,6 +44,7 @@ import {
   type SolverHooks
 } from "@openfea/solver-cpu";
 import { BROWSER_SOLVE_LIMITS, CLOUD_SOLVER_LIMITS, shortestOutputInterval, transientFrameBudget, type SolveLimits } from "./limits";
+import { heatFluxIssues, thermalCoreResult } from "./thermalResult";
 
 export type { SolveProgressEvent, SolverHooks } from "@openfea/solver-cpu";
 export { BROWSER_SOLVE_LIMITS, CLOUD_SOLVER_LIMITS, type SolveLimits } from "./limits";
@@ -154,6 +159,10 @@ export type DynamicPipelineCase = { id: string; stepIndex: number };
 export type DynamicVariantPipelineOutcome =
   | { ok: true; cases: Array<{ id: string; result: CoreStructuralSolveResult }> }
   | { ok: false; status: number; error: CorePipelineError; diagnostics?: unknown[]; caseId?: string };
+
+export type ThermalPipelineOutcome =
+  | { ok: true; result: CoreThermalSolveResult }
+  | { ok: false; status: number; error: CorePipelineError; diagnostics?: unknown[] };
 
 export type SolveStudyModelWithCorePipelineInput = {
   model: OpenFEAModelJson;
@@ -476,12 +485,49 @@ export function solveDynamicVariantsWithCorePipeline(input: {
   return { ok: true, cases: firstCompleted };
 }
 
+/**
+ * Steady heat conduction. It has no solver settings of its own, so the limits
+ * are the settings.
+ */
+export function solveThermalModelWithCorePipeline(input: {
+  model: OpenFEAModelJson;
+  limits?: SolveLimits;
+  hooks?: SolverHooks;
+  /** Numerical kernel to solve with, for example one with helper threads. */
+  kernel?: CpuSolverOptions["kernel"];
+  runnerVersion?: string;
+}): ThermalPipelineOutcome {
+  const normalized = normalizeModelJson(input.model);
+  if (!normalized.ok) {
+    return { ok: false, status: 422, error: { code: "validation-failed", message: "The setup did not pass the checks of the solver.", report: normalized.report } };
+  }
+  const limits = input.limits ?? BROWSER_SOLVE_LIMITS;
+  const settings = { maxDofs: boundedThermalMaxDofs(limits.maxDofs), maxIterations: limits.maxIterations, tolerance: limits.tolerance };
+  const limitsDeviation = browserLimitsDeviationDiagnostic(limits);
+  const diagnostics: unknown[] = [
+    resourceLimitsDiagnostic("steady_state_thermal", settings),
+    ...(limitsDeviation ? [limitsDeviation] : [])
+  ];
+  const solved = solveSteadyStateThermal(normalized.model, { ...settings, hooks: input.hooks, kernel: input.kernel });
+  if (!solved.ok) {
+    return { ok: false, status: solveFailureStatus(solved.error), error: solved.error, diagnostics: [...diagnostics, ...(solved.diagnostics ? [solved.diagnostics] : [])] };
+  }
+  const result = stampLocalBrowserProvenance(thermalCoreResult(input.model, solved), input.runnerVersion ?? BROWSER_RUNNER_VERSION, diagnostics);
+  const checked = validateCoreResult(result);
+  const errors = [...checked.errors, ...heatFluxIssues(solved.result)];
+  if (errors.length) {
+    const report = { ...checked, ok: false, errors };
+    return { ok: false, status: 500, error: { code: "result-validation-failed", message: coreResultValidationFailureMessage(report), report }, diagnostics: result.diagnostics };
+  }
+  return { ok: true, result };
+}
+
 function stampAndValidateStaticVariant(
   result: CoreStructuralSolveResult,
   runnerVersion: string,
   diagnostics: unknown[]
 ): CoreStructuralSolveResult {
-  const stamped = stampLocalBrowserProvenance(result, runnerVersion, diagnostics) as CoreStructuralSolveResult;
+  const stamped = stampLocalBrowserProvenance(result, runnerVersion, diagnostics);
   const validation = validateCoreResult(stamped);
   if (!validation.ok) throw new Error(coreResultValidationFailureMessage(validation));
   return stamped;
@@ -491,9 +537,13 @@ function sameStrings(left: string[], right: string[]): boolean {
   return left.length === right.length && left.every((value, index) => value === right[index]);
 }
 
+/** What the checks report when a value is missing, NaN or infinite. */
+const NON_FINITE_CODES = new Set(["non-finite-field-value", "non-finite-field-vector", "non-finite-field-tensor", "non-finite-volume-field", "non-finite-nodal-temperature", "non-finite-nodal-heat-flux", "non-finite-summary"]);
+
 export function coreResultValidationFailureMessage(report: CoreResultValidationReport): string {
-  return report.errors.some((error) => error.code === "surface-field-length-mismatch")
-    ? "Solver surface field length does not match surface mesh node count."
+  if (report.errors.some((error) => error.code === "surface-field-length-mismatch")) return "Solver surface field length does not match surface mesh node count.";
+  return report.errors.some((error) => NON_FINITE_CODES.has(error.code))
+    ? "The solver did not find a value for every point of the part, so there is no result to show. Check the values in the setup, then run the study again."
     : "The results do not fit the surface of the mesh, so they are not shown.";
 }
 
@@ -627,7 +677,7 @@ function meshCounts(model: OpenFEAModelJson): { nodes: number; elements: number 
 }
 
 function resourceLimitsDiagnostic(
-  analysisType: CorePipelineAnalysisType,
+  analysisType: CorePipelineAnalysisType | "steady_state_thermal",
   settings: CorePipelineSolverSettings
 ): Record<string, unknown> {
   return {
@@ -689,12 +739,12 @@ function dynamicBudgetGuard(
 }
 
 /** Stamp the actual local solver identity and browser worker version. */
-export function stampLocalBrowserProvenance(
-  result: CoreSolveResult,
+export function stampLocalBrowserProvenance<Result extends CoreSolveResult | CoreThermalSolveResult>(
+  result: Result,
   runnerVersion: string,
   diagnostics: unknown[] = [],
   artifacts: Record<string, unknown> = {}
-): CoreSolveResult {
+): Result {
   const provenance = {
     ...result.provenance,
     coreVersion: OPENFEA_CORE_VERSION,
@@ -715,14 +765,13 @@ export function stampLocalBrowserProvenance(
         runnerVersion
       };
     })];
-  // Spreading a union loses which summary goes with which analysis.
   return {
     ...result,
     summary: { ...result.summary, provenance },
     provenance,
     artifacts: stampedArtifacts,
     diagnostics: stampedDiagnostics
-  } as CoreSolveResult;
+  };
 }
 
 function positiveInteger(value: unknown): number | undefined {

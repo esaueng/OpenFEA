@@ -67,8 +67,9 @@ function meshCount(count: number, { source }: MeshSummary): string {
 
 function resultSourceLabel(resultSummary: ResultSummary): string {
   const label = formatResultProvenanceLabel(resultSummary.provenance);
-  // Thermal provenance reads "OpenFEA Core Local" without the suffix; both are the
-  // in-browser solver and read the same way the Run panel names it.
+  // Heat results saved before they carried a runner version read "OpenFEA Core Local"
+  // without the suffix; both are the in-browser solver and read the same way the
+  // Run panel names it.
   return label === "OpenFEA Core Local (in-browser)" || label === "OpenFEA Core Local" ? "Solved in this browser" : label;
 }
 
