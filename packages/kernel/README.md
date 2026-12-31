@@ -22,6 +22,12 @@ The factorization does not pivot. A vanished pivot is counted and reported,
 never hidden, and the number of negative pivots equals the number of
 eigenvalues below the shift, which lets callers prove no mode was missed.
 
+Input is checked: a value that is not finite, an array of the wrong length or a
+matrix that is not symmetric in its pattern is a `KernelInputError`. A
+`KernelFaultError` is a bug in this package and carries the panic's text; only
+`KernelMemoryError` and `KernelTrapError` mean that memory ran out. See
+[When the kernel cannot answer](../../docs/architecture/numerical-kernel.md#when-the-kernel-cannot-answer).
+
 Results have the same bits on every machine and for every thread count: the
 module uses fixed-width SIMD only and each thread owns disjoint output.
 

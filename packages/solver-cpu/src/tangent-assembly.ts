@@ -1,6 +1,6 @@
 import type { ContactForces } from "./contact";
 import type { PreparedStaticLinearTetSystem } from "./solver";
-import type { CsrMatrix } from "./sparse";
+import { withMirrorEntries, type CsrMatrix } from "./sparse";
 
 type Pattern = Pick<CsrMatrix, "rowCount" | "rowPtr" | "colInd">;
 
@@ -20,7 +20,8 @@ export class TangentAssembly {
 
   /** `solid` is the pattern of the full element stiffness, needed when materials yield. */
   constructor(system: PreparedStaticLinearTetSystem, private readonly contact: ContactForces | undefined, solid?: Pattern) {
-    const { reducedStiffness: base, free, dofs } = system;
+    const { free, dofs } = system;
+    const base = withMirrorEntries(system.reducedStiffness);
     const unknownOf = new Int32Array(dofs).fill(-1);
     free.forEach((dof, unknown) => { unknownOf[dof] = unknown; });
     this.unknownOf = unknownOf;

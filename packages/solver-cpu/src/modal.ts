@@ -6,7 +6,7 @@ import { directUnlessIterative, LinearSystem, nodesOfFreeDofs, stageHooks, type 
 import { boundedStructuralMaxDofs, structuralDofCount, structuralDofLimitError } from "./limits";
 import { interruptionError } from "./memory";
 import { getNormalizedModel } from "./solver";
-import { csrDiagonal, csrMatVec, norm, type CsrMatrix } from "./sparse";
+import { allFinite, csrDiagonal, csrMatVec, NON_FINITE_ERROR, norm, type CsrMatrix } from "./sparse";
 import { sparseRoundingGamma } from "./sparse-policy";
 import { expandFreeVector, prepareStructuralSystem, type PreparedStructuralSystem } from "./structural-system";
 import type {
@@ -191,12 +191,8 @@ export function solveModalSubspace(
 ): ModalSubspaceResult {
   const size = system.free.length;
   if (size === 0) return insufficientConstraints();
-  const diagonal = csrDiagonal(system.stiffness);
-  let maxDiagonal = 0;
-  for (const value of diagonal) maxDiagonal = Math.max(maxDiagonal, Math.abs(value));
-  if (!(maxDiagonal > 0) || diagonal.some((value) => !Number.isFinite(value))) {
-    return insufficientConstraints();
-  }
+  if (!allFinite(system.stiffness.values) || !allFinite(system.mass)) return { ok: false, error: NON_FINITE_ERROR };
+  if (csrDiagonal(system.stiffness).every((value) => value === 0)) return insufficientConstraints();
   const target = Math.min(clampModeCount(requestedModeCount), size);
   if (options.frequencyEstimateSeed) {
     if (target !== 1 || options.frequencyEstimateSeed.length !== size) return insufficientConstraints();
@@ -285,10 +281,7 @@ function iterateSubspace(
           maxSubspaceIterations
         )
       });
-      if (!solved.ok) {
-        if (solved.error.code === "cancelled") return { ok: false, error: solved.error };
-        return insufficientConstraints();
-      }
+      if (!solved.ok) return unsolvable(solved.error);
       inverseBlock.push(solved.solution);
     }
     if (!massOrthonormalize(inverseBlock, system.mass)) return insufficientConstraints();
@@ -526,10 +519,7 @@ function iterateFrequencyEstimate(
     const rhs = new Float64Array(size);
     for (let index = 0; index < size; index += 1) rhs[index] = (system.mass[index] * vector[index]) / massNorm;
     const solved = linearSystem.solve(rhs, { initialGuess: vector });
-    if (!solved.ok) {
-      if (solved.error.code === "cancelled") return { ok: false, error: solved.error };
-      return insufficientConstraints();
-    }
+    if (!solved.ok) return unsolvable(solved.error);
     vector = Float64Array.from(solved.solution);
   }
 
@@ -796,6 +786,11 @@ function positiveInteger(value: unknown): number | undefined {
 
 function finitePositive(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
+}
+
+/** Only equations without an answer point at the supports. A cancelled run or a fault has another cause. */
+function unsolvable(error: CpuSolverError): ModalSubspaceResult {
+  return error.code === "singular-system" || error.code === "cg-not-converged" ? insufficientConstraints() : { ok: false, error };
 }
 
 function insufficientConstraints(): ModalSubspaceResult {

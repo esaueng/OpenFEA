@@ -131,7 +131,8 @@ fn inertia_counts_eigenvalues_below_a_shift() {
         6,
         1e-9,
         60,
-    );
+    )
+    .expect("finished");
     assert_eq!(result.converged, 6, "{:?}", result.residuals);
     let lambda: Vec<f64> = result.values.iter().map(|t| 1.0 / t).collect();
     assert!(lambda.windows(2).all(|w| w[0] <= w[1] * (1.0 + 1e-12)));

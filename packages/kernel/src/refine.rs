@@ -6,7 +6,8 @@ use crate::symbolic::Symbolic;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Refined {
-    /// True `|b - Ax| / |b|`.
+    /// True `|b - Ax| / |b|`. NaN, like the backward error, when the numbers are
+    /// not finite.
     pub relative_residual: f64,
     /// Normwise backward error `|b - Ax|_inf / (|A|_inf |x|_inf + |b|_inf)`.
     ///
@@ -35,7 +36,7 @@ pub fn solve_refined(
                 .map(|v| v.abs())
                 .sum::<f64>()
         })
-        .fold(0.0, f64::max);
+        .fold(0.0, largest);
     let b_max = max_abs(b);
     let b_norm = b.iter().map(|v| v * v).sum::<f64>().sqrt();
     let mut residual = vec![0.0; b.len()];
@@ -44,17 +45,8 @@ pub fn solve_refined(
         for (r, b) in residual.iter_mut().zip(b) {
             *r = b - *r;
         }
-        let relative = if b_norm > 0.0 {
-            residual.iter().map(|v| v * v).sum::<f64>().sqrt() / b_norm
-        } else {
-            0.0
-        };
-        let scale = norm * max_abs(x) + b_max;
-        let backward = if scale > 0.0 {
-            max_abs(residual) / scale
-        } else {
-            0.0
-        };
+        let relative = share(residual.iter().map(|v| v * v).sum::<f64>().sqrt(), b_norm);
+        let backward = share(max_abs(residual), norm * max_abs(x) + b_max);
         (relative, backward)
     };
     let (mut relative, mut backward) = measure(x, &mut residual);
@@ -89,6 +81,27 @@ pub fn solve_refined(
     }
 }
 
+/// `part / whole`, which is 0 when both are and NaN when either is not finite:
+/// a solution that cannot be measured must never look exact.
+fn share(part: f64, whole: f64) -> f64 {
+    if !part.is_finite() || !whole.is_finite() {
+        f64::NAN
+    } else if whole > 0.0 {
+        part / whole
+    } else {
+        0.0
+    }
+}
+
 fn max_abs(values: &[f64]) -> f64 {
-    values.iter().fold(0.0, |max, v| f64::max(max, v.abs()))
+    values.iter().fold(0.0, |max, v| largest(max, v.abs()))
+}
+
+/// Unlike `f64::max`, keeps a NaN from either side.
+fn largest(max: f64, value: f64) -> f64 {
+    if value > max || value.is_nan() {
+        value
+    } else {
+        max
+    }
 }
