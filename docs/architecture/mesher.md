@@ -75,7 +75,7 @@ The feature `mesher` of `openfea-cad` adds four calls. All take a size and optio
 
 `cad_mesh_step_with` and `cad_mesh_arena_with` do the same and take the options as a JSON document in place of single numbers: `{"size": 6, "minSize": 1.2, "elementsPerCircle": 12, "maxNodes": 100000, "faceSizes": [{"face": 5, "size": 1.5}]}`. Only `size` is needed, and a name that is not known is refused. The document comes from `cad_alloc` like the file, and both are given back by the call. The two older calls give the same bytes as before.
 
-The head of the answer has `minSicn`, the lowest SICN of the curved elements. The committed `cad.wasm` is built with the feature, which makes it grow from 3.11 MB to 4.59 MB, and from 1.12 MB to 1.64 MB compressed.
+The head of the answer has `minSicn`, the lowest SICN of the curved elements. The committed `cad.wasm` is built with the feature, which makes it grow from 3.11 MB to 4.59 MB, and from 1.12 MB to 1.65 MB compressed.
 
 Times of one mesh in a worker of headless Chromium, in seconds, as processor time of the worker. The median of three runs, but one run for the three parts at the end, which had to be made coarser to fit the node limit of 166,666. Other work ran on the machine at the same time, for ours and for Gmsh alike. So they are higher than on a quiet machine, and only good for a comparison with each other.
 

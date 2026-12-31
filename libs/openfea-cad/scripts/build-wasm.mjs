@@ -12,11 +12,13 @@ import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+// The root of the Cargo workspace. Both this package and the mesher lie in it, which keeps the bytes the same in every checkout.
+const workspace = join(root, "..");
 const target = "wasm32-unknown-unknown";
 const rustup = process.env.RUSTUP_HOME ?? join(homedir(), ".rustup");
 const cargo = process.env.CARGO_HOME ?? join(homedir(), ".cargo");
 
-execFileSync("cargo", ["build", "--release", "--locked", "--lib", "--target", target, "--target-dir", join(root, "target"), "--features", "mesher"], {
+execFileSync("cargo", ["build", "--release", "--locked", "--lib", "--target", target, "--target-dir", join(workspace, "target"), "--features", "mesher"], {
   cwd: root,
   stdio: ["ignore", "inherit", "inherit"],
   env: {
@@ -26,14 +28,13 @@ execFileSync("cargo", ["build", "--release", "--locked", "--lib", "--target", ta
       // Remus walks deep shapes by recursion; the default is 1 MiB.
       "-Clink-arg=-zstack-size=8388608",
       // Panic messages embed source paths; map them so every machine builds the same bytes.
-      `--remap-path-prefix=${join(root, "../openfea-mesher")}=/mesher`,
-      `--remap-path-prefix=${root}=/cad`,
+      `--remap-path-prefix=${workspace}=/libs`,
       `--remap-path-prefix=${rustup}=/rustup`,
       `--remap-path-prefix=${cargo}=/cargo`
     ].join("\x1f")
   }
 });
-const bytes = readFileSync(join(root, "target", target, "release", "openfea_cad.wasm"));
+const bytes = readFileSync(join(workspace, "target", target, "release", "openfea_cad.wasm"));
 const sha256 = createHash("sha256").update(bytes).digest("hex");
 const file = join(root, "src/generated/cad.wasm");
 if (!process.argv.includes("--check")) {

@@ -68,7 +68,8 @@ jobs:
           fetch-depth: 2
       - id: sources
         # The file holds the mesher too, so a change of either one changes its bytes.
-        run: git diff --quiet HEAD^1 -- libs/openfea-cad libs/openfea-mesher/crates .github/workflows/ci.yml || echo "changed=true" >> "$GITHUB_OUTPUT"
+        # Both are one Cargo workspace, whose files are in libs.
+        run: git diff --quiet HEAD^1 -- libs/Cargo.toml libs/Cargo.lock libs/rust-toolchain.toml libs/openfea-cad libs/openfea-mesher/crates .github/workflows/ci.yml || echo "changed=true" >> "$GITHUB_OUTPUT"
       - if: steps.sources.outputs.changed
         run: |
           rustup toolchain install
@@ -93,7 +94,7 @@ jobs:
           fetch-depth: 2
       - id: sources
         run: |
-          mesher=(libs/openfea-mesher libs/openfea-cad libs/openfea-mesh-intake/fixtures .github/workflows/ci.yml)
+          mesher=(libs/Cargo.toml libs/Cargo.lock libs/rust-toolchain.toml libs/openfea-mesher libs/openfea-cad libs/openfea-mesh-intake/fixtures .github/workflows/ci.yml)
           mapfile -t solver < <(grep -v '^#' libs/openfea-mesher/accuracy/solved-with.txt)
           git diff --quiet HEAD^1 -- "${mesher[@]}" || echo "changed=true" >> "$GITHUB_OUTPUT"
           git diff --quiet HEAD^1 -- "${mesher[@]}" "${solver[@]}" || echo "accuracy=true" >> "$GITHUB_OUTPUT"

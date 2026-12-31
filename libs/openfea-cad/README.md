@@ -42,7 +42,7 @@ Calls block the calling thread; run them in a worker.
 
 ## Change the Rust sources, or the version of Remus
 
-`Cargo.toml` pins one commit of Remus. The first build downloads its history.
+`../Cargo.toml` pins one commit of Remus. The first build downloads its history.
 
 ```sh
 pnpm --filter @openfea/cad lint:rust

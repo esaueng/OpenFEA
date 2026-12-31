@@ -45,9 +45,8 @@ for the method, how accurate it is, and what is missing.
 
 ## Work on it
 
-`../openfea-cad/Cargo.toml` is the root of the Cargo workspace for both
-libraries, so there is one version of Remus and one `Cargo.lock`. Run Cargo from
-that folder.
+`../Cargo.toml` is the root of the Cargo workspace for this library and
+`openfea-cad`, so there is one version of Remus and one `Cargo.lock`.
 
 ```sh
 pnpm --filter @openfea/mesher lint:rust
