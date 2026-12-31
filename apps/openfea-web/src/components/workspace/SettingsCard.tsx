@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { STUDY_TYPES } from "@openfea/study-core";
-import { ArrowLeft, ChevronDown, FlaskConical, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
+import { ArrowLeft, ChevronDown, FlaskConical, ListTree, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
 import { openRow } from "../../state/commands";
 import { settingsRows, type OutlineRow } from "../../state/outline";
 import type { StepId } from "../../state/steps";
@@ -58,58 +58,80 @@ function SettingsHead() {
 }
 
 function SettingsList() {
-  const workspace = useWorkspace();
-  const { select, toggleAllSettings, viewer } = workspace;
-  const rows = useWorkspaceState(select.outline);
+  const { toggleAllSettings } = useWorkspace();
   const listsAll = useWorkspaceState((state) => state.settings.listsAll);
+  return (
+    <aside className="settings-card" id="workspace-outline" aria-label="Setup" data-over-part>
+      <SettingsHead />
+      {listsAll ? <OutlinePane onNavigate={() => focusForm()} /> : <ul className="settings-rows"><SettingsRows /></ul>}
+      <SettingsFoot listsAll={listsAll} onListAll={toggleAllSettings} />
+    </aside>
+  );
+}
+
+/** The setup in the sheet of a phone: the same rows as tiles, and the way to all of them. */
+export function PhoneSetup() {
+  const { toggleAllSettings } = useWorkspace();
+  const listsAll = useWorkspaceState((state) => state.settings.listsAll);
+  return (
+    <aside className="outline-dock" id="workspace-outline" aria-label="Setup">
+      {listsAll ? <OutlinePane onNavigate={() => focusForm()} onBack={toggleAllSettings} /> : (
+        <ul className="settings-rows">
+          <SettingsRows />
+          <li>
+            <button className="settings-row" type="button" data-row="all" aria-label="All settings" onClick={toggleAllSettings}>
+              <span className="settings-row-icon" aria-hidden="true"><ListTree size={17} /></span>
+              <span className="settings-row-words"><strong>All settings</strong><span>And new studies</span></span>
+            </button>
+          </li>
+        </ul>
+      )}
+    </aside>
+  );
+}
+
+function SettingsRows() {
+  const workspace = useWorkspace();
+  const { select, viewer } = workspace;
+  const rows = useWorkspaceState(select.outline);
   const openId = useWorkspaceState((state) => state.navigation.openEntry?.id);
   const activeStudyId = useWorkspaceState((state) => state.document.activeStudyId);
   const isOpen = (row: OutlineRow) => (row.target.kind === "study" ? row.target.studyId === activeStudyId : "entryId" in row.target && row.target.entryId === openId);
   // The faces of a row show on the part while it is pointed at, and no longer than the row is there.
   const point = (step: StepId | null) => viewer.setViewer({ pointedStep: step === "supports" || step === "loads" ? step : null });
   useEffect(() => () => viewer.setViewer({ pointedStep: null }), [viewer]);
-  return (
-    <aside className="settings-card" id="workspace-outline" aria-label="Setup" data-over-part>
-      <SettingsHead />
-      {listsAll ? <OutlinePane onNavigate={() => focusForm()} /> : (
-        <ul className="settings-rows">
-          {settingsRows(rows).map((row) => {
-            const status = STATUS_ICONS[row.status];
-            const step = stepOf(row);
-            const Icon = step ? SECTION_ICONS[step] : FlaskConical;
-            return (
-              <li key={row.id}>
-                <button
-                  className={`settings-row ${row.status}`}
-                  type="button"
-                  data-row={row.id}
-                  aria-current={isOpen(row) || undefined}
-                  aria-label={rowName(row)}
-                  title={row.note ?? row.detail}
-                  onPointerEnter={() => point(step)}
-                  onPointerLeave={() => point(null)}
-                  onFocus={() => point(step)}
-                  onBlur={() => point(null)}
-                  onClick={() => {
-                    openRow(workspace, row);
-                    if (row.target.kind !== "study") focusForm();
-                  }}
-                >
-                  <span className="settings-row-icon" data-step={step ?? "study"} aria-hidden="true"><Icon size={17} /></span>
-                  <span className="settings-row-words">
-                    <strong>{row.label}</strong>
-                    <span>{row.detail ?? (row.status === "none" && row.target.kind === "step" ? "None" : null)}</span>
-                  </span>
-                  {status ? <status.icon className="outline-row-status" aria-hidden="true" /> : null}
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      <SettingsFoot listsAll={listsAll} onListAll={toggleAllSettings} />
-    </aside>
-  );
+  return settingsRows(rows).map((row) => {
+    const status = STATUS_ICONS[row.status];
+    const step = stepOf(row);
+    const Icon = step ? SECTION_ICONS[step] : FlaskConical;
+    return (
+      <li key={row.id}>
+        <button
+          className={`settings-row ${row.status}`}
+          type="button"
+          data-row={row.id}
+          aria-current={isOpen(row) || undefined}
+          aria-label={rowName(row)}
+          title={row.note ?? row.detail}
+          onPointerEnter={() => point(step)}
+          onPointerLeave={() => point(null)}
+          onFocus={() => point(step)}
+          onBlur={() => point(null)}
+          onClick={() => {
+            openRow(workspace, row);
+            if (row.target.kind !== "study") focusForm();
+          }}
+        >
+          <span className="settings-row-icon" data-step={step ?? "study"} aria-hidden="true"><Icon size={17} /></span>
+          <span className="settings-row-words">
+            <strong>{row.label}</strong>
+            <span>{row.detail ?? (row.status === "none" && row.target.kind === "step" ? "None" : null)}</span>
+          </span>
+          {status ? <status.icon className="outline-row-status" aria-hidden="true" /> : null}
+        </button>
+      </li>
+    );
+  });
 }
 
 /** What a usual set-up does not need: every row and the tables. */

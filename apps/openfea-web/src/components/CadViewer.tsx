@@ -3,7 +3,6 @@ import { Canvas } from "@react-three/fiber";
 import { type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DisplayFace } from "@openfea/schema";
 import type { SolverSurfaceMesh } from "../projectFile";
-import { Maximize2 } from "lucide-react";
 import * as THREE from "three";
 import { watchWebGlContextLoss } from "../diagnosticSink";
 import { COARSE_POINTER_QUERY, ONE_COLUMN_QUERY, ONE_PICTURE_QUERY, PHONE_QUERY, REDUCED_MOTION_QUERY, useMediaQuery } from "../hooks/useMediaQuery";
@@ -102,8 +101,6 @@ export function CadViewer(props: CadViewerProps) {
   const isNarrow = useMediaQuery(ONE_PICTURE_QUERY);
   const compactViewer = isPhone || isSmall;
   const inPhoneFrame = useMediaQuery(ONE_COLUMN_QUERY);
-  // A wide window has it at the top.
-  const hasCubeBelow = inPhoneFrame && !isPhone && !isTooLowForCube;
   // The orbit hint teaches the three gestures once, then stays gone (per browser).
   const [orbitHintDismissed, setOrbitHintDismissed] = useState(() => {
     try { return window.localStorage.getItem(ORBIT_HINT_STORAGE_KEY) === "1"; } catch { return false; }
@@ -277,11 +274,19 @@ export function CadViewer(props: CadViewerProps) {
   const Compare = compared ? compareParts() : null;
   const places = compared && Compare ? Compare.placesOf(compared, isNarrow) : null;
   // In a wide window only cards lie over the part. Two compared pictures keep their frame.
-  const isLean = !inPhoneFrame && !compared;
-  // The bar of a wide window, under it the controls of a section, the setup at the left and the answer at the bottom. Matches lean.css.
+  const isCompared = Boolean(compared);
+  const isLean = !inPhoneFrame && !isCompared;
+  // The bar, under it the controls of a section, the setup at the left and the answer at the bottom. A phone has only the bar, and the scale at the bottom. Matches lean.css and results.css.
   const isLeftCovered = props.isLeftCovered === true;
-  const covered = useMemo(() => (isLean ? { top: sectionPlane.enabled ? 116 : 70, right: 64, bottom: 112, left: isLeftCovered ? 284 : 0 } : NOTHING_COVERED), [isLean, isLeftCovered, sectionPlane.enabled]);
-  const hasCubeAtTop = isLean && !isTooLowForCube && !isLow;
+  const isSectionCovering = sectionPlane.enabled && !isPhone;
+  const hasScaleBelow = compactViewer && effectiveViewMode === "results";
+  const covered = useMemo(() => {
+    if (isCompared) return NOTHING_COVERED;
+    if (isLean) return { top: isSectionCovering ? 116 : 70, right: 64, bottom: 112, left: isLeftCovered ? 284 : 0 };
+    return { top: isSectionCovering ? 110 : 60, right: isPhone ? 0 : 64, bottom: hasScaleBelow ? 50 : 0, left: 0 };
+  }, [hasScaleBelow, isCompared, isLean, isLeftCovered, isPhone, isSectionCovering]);
+  // On a phone nothing stands under it.
+  const hasCube = !compared && !isTooLowForCube && (inPhoneFrame || !isLow);
   const viewerStatsEnabled = isViewerRendererStatsEnabled();
   const handleViewerInteractionChange = (interacting: boolean) => {
     if (interacting && controlsRef.current) takeCamera(controlsRef.current.object);
@@ -303,7 +308,7 @@ export function CadViewer(props: CadViewerProps) {
       <SectionPlaneContext.Provider value={sectionClipPlane}>
     <section
       ref={shell}
-      className={`viewer-shell${effectiveViewMode === "results" ? " results-view" : ""}${compactViewer ? " compact" : ""}${isLow ? " low" : ""}${places ? " comparing" : ""}${isLean ? " lean-view" : ""}${hasCubeAtTop ? " with-cube" : ""}`}
+      className={`viewer-shell${effectiveViewMode === "results" ? " results-view" : ""}${compactViewer ? " compact" : ""}${isLow ? " low" : ""}${places ? " comparing" : ""}${isLean ? " lean-view" : ""}${hasCube ? " with-cube" : ""}`}
       data-in-scene={places ? (places.isSplit ? places.inScene : "alone") : undefined}
       aria-busy={props.importingModelFilename ? true : undefined}
       aria-label="3D view of the part"
@@ -345,7 +350,7 @@ export function CadViewer(props: CadViewerProps) {
         />
         <CaptureBridge register={props.onRegisterCapture} viewMode={effectiveViewMode} onViewReady={props.onViewReady} pictures={pictures} />
         <color attach="background" args={[SCENE_COLORS[props.themeMode].ground]} />
-        {isLean ? <Stage bounds={sectionBounds} isCut={sectionPlane.enabled} themeMode={props.themeMode} /> : null}
+        {!compared ? <Stage bounds={sectionBounds} isCut={sectionPlane.enabled} themeMode={props.themeMode} /> : null}
         <ambientLight intensity={lights.ambient} />
         <directionalLight position={lights.position} intensity={lights.directional} />
         {/* Only measures. Its own `fit` and `observe` would move the camera on resize, on a
@@ -487,7 +492,7 @@ export function CadViewer(props: CadViewerProps) {
         {/* Before the camera, which leaves a press on the handle alone. */}
         {props.arrowPull ? <PullControls controlsRef={controlsRef} pull={props.arrowPull} onInteractionChange={handleViewerInteractionChange} /> : null}
         <ShiftPanControls controlsRef={controlsRef} onInteractionChange={handleViewerInteractionChange} />
-        {hasCubeBelow || hasCubeAtTop ? <CubeCamera turn={turnCube} place={hasCubeAtTop ? "top" : compactViewer ? "compact" : "below"} /> : null}
+        {hasCube ? <CubeCamera turn={turnCube} place={isLean ? "top" : compactViewer ? "compact" : "below"} /> : null}
         {viewerStatsEnabled && <ViewerRendererStatsProbe />}
       </Canvas>
       <ViewLabels store={labels} themeMode={props.themeMode} onOpenEntry={props.onOpenEntry} onPointing={isLean && !props.showLabels} />
@@ -524,7 +529,7 @@ export function CadViewer(props: CadViewerProps) {
         </div>
       ) : null}
       <p className={walkedText && !adding ? "face-strip" : "visually-hidden"} role="status">{walkedText}</p>
-      {adding || (hiddenFaces.length && !walkedText && (inPhoneFrame || props.showHiddenFaces)) ? <HiddenFaces faces={walkedText ? [] : hiddenFaces} walkedText={walkedText} pickedFaceIds={pickedFaceIds} nameOf={nameOf} onPoint={setPointedFaceId} onPick={(face, event) => pickFace(face, { withKeyboard: event.detail === 0, intent: pickIntentForModifiers(event) })} onDone={adding ? (event) => endAdding(event.detail === 0) : undefined} /> : null}
+      {adding || (hiddenFaces.length && !walkedText && props.showHiddenFaces) ? <HiddenFaces faces={walkedText ? [] : hiddenFaces} walkedText={walkedText} pickedFaceIds={pickedFaceIds} nameOf={nameOf} onPoint={setPointedFaceId} onPick={(face, event) => pickFace(face, { withKeyboard: event.detail === 0, intent: pickIntentForModifiers(event) })} onDone={adding ? (event) => endAdding(event.detail === 0) : undefined} /> : null}
       {faceCard && !adding ? (
         <FaceCard
           // Another place is another card.
@@ -542,18 +547,13 @@ export function CadViewer(props: CadViewerProps) {
       {!orbitHintDismissed && !compared ? (
         <p className="viewer-orbit-hint">{viewerOrbitHint(coarsePointer)}</p>
       ) : null}
-      {hasCubeBelow || hasCubeAtTop ? (
+      {hasCube ? (
         <OrientationCube
           turn={turnCube}
           onSelectView={(view) => setGizmoViewRequest((request) => ({ view, signal: request.signal + 1 }))}
           onDrag={(x, y) => { if (controlsRef.current) turnByDrag(controlsRef.current, x, y, canvas.current?.clientHeight ?? 0); }}
           onDragging={handleViewerInteractionChange}
         />
-      ) : null}
-      {hasCubeBelow ? (
-        <button type="button" className="viewer-fit" title={`Fit the part in the view${props.singleKeys ? " (H)" : ""}`} aria-keyshortcuts={props.singleKeys ? "H" : undefined} onClick={props.onFitView}>
-          <Maximize2 size={14} aria-hidden="true" />Fit
-        </button>
       ) : null}
       {effectiveViewMode === "results" && (
         <ResultLegend

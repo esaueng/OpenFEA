@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode, type Ref } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode, type Ref } from "react";
 import { createPortal } from "react-dom";
 import type { DisplayModel, Project, Study } from "@openfea/schema";
 import type { WorkspaceInitialAction } from "./App";
@@ -9,10 +9,9 @@ import { NEW_START, StartScreen, type StartInput } from "./components/StartScree
 import { AnswerCard } from "./components/workspace/AnswerCard";
 import { AnswerStrip } from "./components/workspace/AnswerStrip";
 import { InspectorPane } from "./components/workspace/InspectorPane";
-import { OutlinePane } from "./components/workspace/OutlinePane";
 import { PhoneBar, PhoneNews, PhoneOverlay } from "./components/workspace/PhoneBar";
 import { PhoneSheetEdge, usePhoneSheetHeights } from "./components/workspace/SheetEdge";
-import { SettingsCard } from "./components/workspace/SettingsCard";
+import { PhoneSetup, SettingsCard } from "./components/workspace/SettingsCard";
 import { FirstStudyScreen } from "./components/workspace/StudyTypePicker";
 import { SheetRow, TableSheet, WorkspaceStatus } from "./components/workspace/TableSheet";
 import { TopBar } from "./components/workspace/TopBar";
@@ -22,8 +21,9 @@ import { WorkBar } from "./components/workspace/WorkBar";
 import { ReplacementQuestion, WorkspaceDialogs } from "./components/workspace/WorkspaceDialogs";
 import { WorkspaceRestoringShell } from "./components/WorkspaceRestoringShell";
 import { useKeepFocus } from "./hooks/useKeepFocus";
-import { ONE_COLUMN_QUERY, useMediaQuery } from "./hooks/useMediaQuery";
+import { ONE_COLUMN_QUERY, PHONE_QUERY, useMediaQuery } from "./hooks/useMediaQuery";
 import { createProjectStorage, type OpenedProject } from "./state/projectStorage";
+import { openTable } from "./state/sheetTabs";
 import { createWorkspace, useWorkspace, useWorkspaceState, WorkspaceContext, type Workspace } from "./state/workspace";
 import { isSolverRunning, patchSlice, studyOf, withMessage } from "./state/workspaceState";
 
@@ -174,10 +174,11 @@ function HostedInspector({ host }: { host: HTMLElement }) {
 /** The part fills a wide window, with the setup at its left, the tools of the view at its right and the answer under it; a phone has it above a sheet. The viewer shows the part's size in the project's unit; the panels calculate with the size as it is stored. */
 function StudyWorkspace({ project, displayModel, viewerModel, study }: { project: Project; displayModel: DisplayModel; viewerModel: DisplayModel; study: Study }) {
   const themeMode = useWorkspaceState((state) => state.preferences.themeMode);
-  const { showDetails } = useWorkspace();
+  const { select } = useWorkspace();
   const inPhoneFrame = useMediaQuery(ONE_COLUMN_QUERY);
-  const outlineShown = useWorkspaceState((state) => inPhoneFrame && state.popover === "outline");
+  const isPhone = useMediaQuery(PHONE_QUERY);
   const isComparing = useWorkspaceState((state) => state.comparison !== null);
+  const isSetupInSheet = useWorkspaceState((state) => inPhoneFrame && !state.comparison && !state.settings.showsForm && openTable(state, study, select) === undefined);
   const mainRef = useRef<HTMLElement>(null);
   const shellRef = useRef<HTMLDivElement>(null);
   useKeepFocus(shellRef, mainRef);
@@ -195,18 +196,6 @@ function StudyWorkspace({ project, displayModel, viewerModel, study }: { project
     mainRef.current?.focus();
   }
 
-  /** The row that was opened goes with the outline, and the keyboard goes on in the panel. */
-  function leaveOutline(): void {
-    showDetails();
-    requestAnimationFrame(() => document.querySelector<HTMLElement>(".side-panel h2")?.focus());
-  }
-
-  function leaveOutlineByKey(event: KeyboardEvent): void {
-    if (event.key !== "Escape" || (event.target as Element).matches("input")) return;
-    event.stopPropagation();
-    leaveOutline();
-  }
-
   return (
     <div ref={shellRef} className={`app-shell theme-${themeMode}${inPhoneFrame ? "" : " lean"}`}>
       <a className="skip-link" href="#workspace-main" onClick={skipToMain}>Skip to main content</a>
@@ -214,7 +203,6 @@ function StudyWorkspace({ project, displayModel, viewerModel, study }: { project
       {inPhoneFrame ? <TopBar project={project} hasStudy /> : isComparing ? null : <WorkBar project={project} />}
       <WorkspaceMain ref={mainRef} className={`workspace${isComparing ? " comparing" : ""}`}>
         <h1 className="visually-hidden">{project.name ? `OpenFEA: ${project.name}` : "OpenFEA workspace"}</h1>
-        {outlineShown ? <aside className="outline-dock" id="workspace-outline" aria-label="Project outline" onKeyDown={leaveOutlineByKey}><OutlinePane onNavigate={leaveOutline} /></aside> : null}
         {inPhoneFrame ? null : (
           <div className="cards">
             <SettingsCard>{inspector}</SettingsCard>
@@ -226,13 +214,22 @@ function StudyWorkspace({ project, displayModel, viewerModel, study }: { project
             </div>
           </div>
         )}
-        {inPhoneFrame || isComparing ? <AnswerStrip /> : null}
+        {isComparing ? <AnswerStrip /> : null}
         <ViewerPane displayModel={viewerModel} study={study} />
-        {inPhoneFrame ? <PhoneSheetEdge /> : null}
-        {inPhoneFrame ? inspector : null}
+        {inPhoneFrame ? (
+          <>
+            {/* A phone has them in the menu of what the part shows. */}
+            {isPhone || isComparing ? null : <ViewTools />}
+            <PhoneNews />
+            <PhoneSheetEdge />
+            {isComparing ? null : <AnswerStrip />}
+            {isSetupInSheet ? <PhoneSetup /> : null}
+            {inspector}
+          </>
+        ) : null}
         <TableSheet study={study} onPhone={inPhoneFrame} hasTabs />
         {/* Always there: a card that is open while the window gets narrow moves into it. */}
-        <PhoneOverlay hasNews={inPhoneFrame} />
+        <PhoneOverlay />
         {inPhoneFrame ? <PhoneBar study={study} /> : <div className="visually-hidden"><WorkspaceStatus /></div>}
       </WorkspaceMain>
       {/* One panel for both frames and behind a comparison, so that what is typed in it is not lost with its place. After its place, for what takes the keyboard. */}
@@ -245,5 +242,5 @@ function StudyWorkspace({ project, displayModel, viewerModel, study }: { project
 /** It has the height of the sheet of a phone, so that nothing in it is drawn again while that is dragged. */
 function WorkspaceMain({ ref, className, children }: { ref: Ref<HTMLElement>; className: string; children: ReactNode }) {
   const { height } = usePhoneSheetHeights();
-  return <main ref={ref} className={className} style={{ "--phone-sheet-h": `${height}px` } as CSSProperties} id="workspace-main" tabIndex={-1}>{children}</main>;
+  return <main ref={ref} className={className} data-folded={height === 0 || undefined} style={{ "--phone-sheet-h": `${height}px` } as CSSProperties} id="workspace-main" tabIndex={-1}>{children}</main>;
 }

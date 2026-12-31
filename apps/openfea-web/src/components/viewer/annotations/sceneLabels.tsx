@@ -35,6 +35,8 @@ export function LabelPlace({ position, label }: { position: Vec3; label: SceneLa
 interface LabelText {
   label: SceneLabel;
   behind: boolean;
+  /** It does not say in words that it is behind, for which there is no room. Its ring and its title still do. */
+  isShort?: boolean;
   /** The whole text, when not all of it is written. */
   title?: string;
 }
@@ -91,6 +93,8 @@ function onScreen(camera: THREE.Camera, { width, height }: Viewport): ScreenPoin
 
 /** With less of the view for each label than this, in square pixels, the labels that have a name show only that. */
 const AREA_FOR_TEXT = 14_000;
+/** In a view as wide as half of a phone a value that is cut tells nothing, so the word for the far side goes first. */
+const NARROW_VIEW = 400;
 
 /** The labels whose place is in the picture, ready for the layout. */
 export function labelsOnScreen(labels: ReturnType<typeof labelsOf>, sight: LabelSight, camera: THREE.Camera, viewport: Viewport, widest = Infinity) {
@@ -101,9 +105,10 @@ export function labelsOnScreen(labels: ReturnType<typeof labelsOf>, sight: Label
     const place = placeOnScreen(ends[seen?.end ?? 0] ?? ends[0]!, camera, viewport);
     if (!place || place.x < 0 || place.y < 0 || place.x > viewport.width || place.y > viewport.height) return [];
     const behind = seen?.behind === true;
-    const width = labelWidth(label, behind);
+    const isShort = behind && viewport.width < NARROW_VIEW && labelWidth(label, true) > widest;
+    const width = labelWidth(label, behind && !isShort);
     const title = label !== full || width > widest ? labelTitle(full) : undefined;
-    return [{ id: label.id, label, behind, title, place, width: Math.min(widest, width), height: LABEL_HEIGHT, first: label.peak }];
+    return [{ id: label.id, label, behind, isShort, title, place, width: Math.min(widest, width), height: LABEL_HEIGHT, first: label.peak }];
   });
 }
 
@@ -260,14 +265,14 @@ export function paintLabels(context: CanvasRenderingContext2D, labels: readonly 
     }
   }
   context.textBaseline = "middle";
-  for (const { label, behind, x, y, width, height } of labels) {
+  for (const { label, behind, isShort, x, y, width, height } of labels) {
     context.fillStyle = colors.ground;
     context.strokeStyle = labelColor(label, colors);
     context.lineWidth = 1;
     context.fillRect(x, y, width, height);
     context.strokeRect(x + 0.5, y + 0.5, width - 1, height - 1);
     let at = x + LABEL_PADDING + 1;
-    for (const { part, text } of labelRuns(label, behind)) {
+    for (const { part, text } of labelRuns(label, behind && !isShort)) {
       context.font = fontOf(part);
       context.fillStyle = part === "name" ? labelColor(label, colors) : part === "note" ? colors.muted : colors.text;
       context.fillText(text, at, y + height / 2 + 0.5);

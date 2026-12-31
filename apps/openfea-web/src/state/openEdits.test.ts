@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
-import { ONE_COLUMN_QUERY } from "../hooks/useMediaQuery";
+import { ONE_COLUMN_QUERY, PHONE_QUERY } from "../hooks/useMediaQuery";
 import { selectionFaceIds } from "../namedSelections";
 import { createDocumentActions } from "./documentActions";
 import { createEntryActions } from "./entryActions";
@@ -187,6 +187,39 @@ describe("a field in the sheet under the part", () => {
     workspace.edits.register({ commit: vi.fn(), problem, inSheet: true });
     expect(workspace.edits.commit()).toBe(false);
     expect(workspace.store.getState().sheet.tab).toBe("mesh_check");
+    vi.unstubAllGlobals();
+  });
+
+  test("unfolds on a phone for a field of its own that holds a run back, before one of the form behind it", async () => {
+    vi.stubGlobal("window", { matchMedia: (query: string) => ({ matches: query === ONE_COLUMN_QUERY || query === PHONE_QUERY }) });
+    const workspace = createWorkspace({ services: fakeSolver().services });
+    const [inForm, inSheet] = [vi.fn(), vi.fn()];
+    workspace.openSheet("mesh_check");
+    workspace.edits.register({ problem: "Force: mm measures length.", showProblem: inForm });
+    workspace.edits.register({ problem, inSheet: true, showProblem: inSheet });
+    workspace.foldSheet(true);
+    expect(workspace.edits.commit()).toBe(false);
+    expect(workspace.store.getState().sheet).toMatchObject({ tab: "mesh_check", isFolded: false });
+    expect([inForm.mock.calls.length, inSheet.mock.calls.length]).toEqual([0, 1]);
+    vi.unstubAllGlobals();
+  });
+
+  test.each<[string, (open: Editing) => void]>([
+    ["a new support, which has a form", ({ entries, selection, state }) => {
+      selection.pickFace(state().document.displayModel!.faces.find(({ id }) => id === "face-web-front")!);
+      entries.add("prescribed_displacement");
+    }],
+    ["an entry at its number", ({ entries, study }) => entries.open({ kind: "load", id: study.loads[0]!.id }, "form")]
+  ])("closes on a phone for %s, and says what was not taken there", async (_name, bring) => {
+    vi.stubGlobal("window", { matchMedia: (query: string) => ({ matches: query === ONE_COLUMN_QUERY || query === PHONE_QUERY }) });
+    const open = await editing();
+    open.selection.goToStep("mesh");
+    open.store.update((state) => patchSlice(state, "sheet", { tab: "loads_and_cases" }));
+    open.edits.register({ commit: vi.fn(), problem, inSheet: true });
+    bring(open);
+    expect(open.state().sheet.tab).toBeNull();
+    expect(open.edits.any()).toBe(false);
+    expect(logOf(open).filter((message) => message.startsWith(`What you typed was not taken. ${problem}`))).toHaveLength(1);
     vi.unstubAllGlobals();
   });
 });

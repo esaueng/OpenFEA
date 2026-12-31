@@ -1,16 +1,18 @@
 import { useEffect, useMemo, useState } from "react";
 import { Activity, Box, ChevronDown, Grid3x3, MoveDiagonal, Palette, ShieldCheck, Thermometer, X, type LucideIcon } from "lucide-react";
 import { PREVIEW_GEOMETRY_WARNING } from "../../resultProvenance";
-import { REPORT_CAPTURE_BUSY_TITLE } from "../../state/resultView";
-import type { ResultQuantity } from "../../state/resultView";
+import { formatDeformationFactor } from "../../resultDeformation";
+import { caseVerdicts } from "../../state/answerRule";
+import { offeredCases, offeredPair } from "../../state/comparison";
+import { REPORT_CAPTURE_BUSY_TITLE, type ResultCase, type ResultQuantity } from "../../state/resultView";
 import { shallowEqual } from "../../state/store";
-import { useWorkspace, useWorkspaceState } from "../../state/workspace";
+import { useWorkspace, useWorkspaceState, type Workspace } from "../../state/workspace";
+import { studyOf, type WorkspaceState } from "../../state/workspaceState";
 import { MenuButton, type PopupMenuItem } from "../ui/PopupMenu";
 import { BentScale } from "./BentScale";
-import { barData, CaseName, caseWords, compareCaseItem, nameSize, scaleWords, whyNoMesh, worstNote } from "./ResultBar";
 import { viewItems } from "./viewItems";
 
-/** In the bar of a wide window: what the part shows and how it is drawn in one menu, then the load case and the shape where there are several. */
+/** What the part shows, as a switch, and how it is drawn in one menu; then the load case and the shape where there are several. In the bar of a wide window, and over the part of a phone. */
 export function ShownMenus() {
   const { select } = useWorkspace();
   const hasResult = useWorkspaceState((state) => select.resultFields(state).length > 0);
@@ -50,9 +52,10 @@ function inSwitch(quantities: readonly ResultQuantity[]): readonly ResultQuantit
 }
 
 function SwitchButton({ icon: Icon, name, isOn, disabled, unavailable, onPress }: { icon: LucideIcon; name: string; isOn: boolean; disabled?: boolean; /** Why it cannot be shown now. */ unavailable?: string; onPress: () => void }) {
+  const [first, ...rest] = name.split(" ");
   return (
-    <button type="button" aria-pressed={isOn} aria-disabled={unavailable ? true : undefined} title={unavailable} disabled={disabled} onClick={() => { if (!unavailable) onPress(); }}>
-      <Icon size={15} aria-hidden="true" /><span>{name}</span>
+    <button type="button" aria-label={name} aria-pressed={isOn} aria-disabled={unavailable ? true : undefined} title={unavailable} disabled={disabled} onClick={() => { if (!unavailable) onPress(); }}>
+      <Icon size={15} aria-hidden="true" /><span>{first}{rest.length ? <span className="rest"> {rest.join(" ")}</span> : null}</span>
     </button>
   );
 }
@@ -174,4 +177,77 @@ function helpItems({ store, viewer }: ReturnType<typeof useWorkspace>): PopupMen
     { id: "labels", label: "All labels", detail: "Of supports, loads and the highest value", startsGroup: true, role: "menuitemcheckbox", checked: showLabels, run: () => viewer.setViewer({ showLabels: !showLabels }) },
     { id: "hidden-faces", label: "Faces not in sight", detail: "Their names, to pick them from", role: "menuitemcheckbox", checked: showHiddenFaces, run: () => viewer.setViewer({ showHiddenFaces: !showHiddenFaces }) }
   ];
+}
+
+/** Why the mesh cannot be drawn before a run. */
+function whyNoMesh(state: WorkspaceState, select: Workspace["select"]): string | undefined {
+  if (select.meshPreviewSurface(state)) return undefined;
+  return studyOf(state)?.meshSettings.summary?.source === "core_solver" ? "This mesh is drawn once the study has run" : "There is no mesh yet. Make one under Mesh";
+}
+
+function scaleWords(isShape: boolean, drawnFactor: number | null): { scaleLabel: string; scaleName: string } {
+  return {
+    scaleLabel: `${isShape ? "Drawn " : ""}${drawnFactor === null ? "Scale" : `× ${formatDeformationFactor(drawnFactor)}`}`,
+    scaleName: isShape ? "How far the shape is drawn" : "Scale of the bent shape"
+  };
+}
+
+/** The shown load case beside the one most worth comparing it with. */
+function compareCaseItem({ store, select, comparison }: Workspace): PopupMenuItem[] {
+  const state = store.getState();
+  const pair = offeredCases(state, caseVerdicts(select.answer(state)));
+  return pair ? [{ id: "compare", label: `Compare with ${pair.otherName}`, detail: "Both side by side", run: () => comparison.open(pair) }] : [];
+}
+
+function barData({ select }: Workspace) {
+  return (state: WorkspaceState) => ({
+    ...compareOffer(state, select),
+    quantities: select.quantities(state),
+    cases: select.cases(state),
+    activeCaseId: select.resultData(state)?.activeVariantId,
+    /** Its loads stand on the plain part, since the last run has no result for it. */
+    unsolvedCase: state.viewer.shownCaseId === null ? undefined : select.shownCase(state)?.name,
+    shapes: select.shapes(state),
+    modeIndex: state.viewer.modeIndex,
+    bentShape: select.bentShape(state),
+    viewMode: select.viewMode(state),
+    busy: state.exports.capturing,
+    singleKeys: state.preferences.singleKeyShortcuts,
+    drawnFactor: drawnFactorOf(state, select),
+    resultMode: state.viewer.resultMode,
+    stressComponent: state.viewer.stressComponent,
+    drawnBent: select.drawnBent(state),
+    showElementEdges: state.viewer.showElementEdges
+  });
+}
+
+function compareOffer(state: WorkspaceState, select: Workspace["select"]): { compareWith?: string; cannotCompare?: string } {
+  const offered = offeredPair(state, caseVerdicts(select.answer(state)));
+  return "otherName" in offered ? { compareWith: offered.otherName } : { cannotCompare: offered.unavailable };
+}
+
+/** What the bent shape is multiplied by; null while it is not known. */
+function drawnFactorOf(state: WorkspaceState, select: Workspace["select"]): number | null {
+  const { deformationScaleMode: mode, stressExaggeration } = state.viewer;
+  if (select.showsModes(state)) return stressExaggeration;
+  if (mode === "fit") return select.automaticDeformationFactor(state);
+  return mode === "true_scale" ? 1 : mode.factor;
+}
+
+function caseWords({ safetyFactor, found, worst, missed }: ResultCase): string {
+  return [found, safetyFactor && `Safety factor ${safetyFactor}`, worst && "the worst", missed && "misses the goal"].filter(Boolean).join(", ");
+}
+
+function worstNote(cases: readonly ResultCase[], { worst }: ResultCase): string | null {
+  if (worst) return "the worst";
+  return cases.some((item) => item.worst) ? "not the worst" : null;
+}
+
+/** Cut down to a few letters a short name says nothing. */
+export const nameSize = (name: string) => (name.length > 8 ? undefined : "whole");
+
+/** Names of cases often differ only at their end, so what does not fit is left out before it. A short one shows its start. */
+function CaseName({ name }: { name: string }) {
+  const end = name.length > 12 ? name.match(/\s.{1,12}$/)?.[0] ?? name.slice(-6) : "";
+  return <span className={["result-bar-case", nameSize(name)].filter(Boolean).join(" ")}><span>{name.slice(0, name.length - end.length)}</span><span>{end}</span></span>;
 }

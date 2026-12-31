@@ -41,7 +41,9 @@ const EDGE = 4;
 const GAP_TO_PART = 18;
 const GAP_TO_PLACE = 14;
 const GAP_BETWEEN = 6;
-const SHIFTS = Array.from({ length: 25 }, (_, step) => (step % 2 ? 1 : -1) * Math.ceil(step / 2) * 12);
+/** From one shift to the next. */
+const SHIFT = 12;
+const SHIFTS = Array.from({ length: 25 }, (_, step) => (step % 2 ? 1 : -1) * Math.ceil(step / 2) * SHIFT);
 const CROSSING_COST = 300;
 /** A label that finds no room beside the part belongs above its place. */
 const UNDER_THE_PLACE_COST = 500;
@@ -55,6 +57,15 @@ const MOVE_COST = 0.5;
 const LEAVE_COST = { turning: 300, resting: 60 };
 /** Room another side needs beyond the gaps while the view turns, or a label would change sides with every pixel. */
 const TURNING_SLACK = 8;
+const WIDEST_LABEL = 250;
+/** Enough for a value and what it is. */
+const NARROW_LABEL = 180;
+
+/**
+ * The most a label can take of a view of this width. In half of a phone that is all but the room to change
+ * sides while the view turns: without it the label would be gone until the view rests.
+ */
+export const widestLabelIn = (width: number) => Math.min(WIDEST_LABEL, Math.max(width * 0.6, Math.min(NARROW_LABEL, width - 2 * (EDGE + TURNING_SLACK) - SHIFT)));
 
 /**
  * Places all labels of the view together: beside the part and near what they are about, clear

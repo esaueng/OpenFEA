@@ -1,4 +1,4 @@
-/* The notice over the lower edge of the view, beside the view cube. */
+/* The notice over the lower edge of the view. */
 
 .workspace-notice {
   --notice-tone: var(--color-warning);
@@ -6,8 +6,7 @@
   left: var(--sp-3);
   bottom: var(--sp-3);
   z-index: var(--z-viewer-overlay);
-  /* The cube and its letters take 192px at the right edge. */
-  max-width: calc(100% - 192px - 2 * var(--sp-3));
+  max-width: calc(100% - 2 * var(--sp-3));
   display: flex;
   align-items: center;
   gap: var(--sp-2);

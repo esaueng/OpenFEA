@@ -728,10 +728,6 @@
 
 .cards .phone-news {
   max-width: 440px;
-  background: var(--color-surface);
-  border: 0;
-  border-radius: var(--radius-overlay);
-  box-shadow: var(--shadow-panel);
 }
 
 /* ---- Over the other corners ---- */
@@ -774,15 +770,6 @@
   bottom: calc(var(--edge) + 60px);
   left: auto;
   max-width: calc(100% - 520px);
-}
-
-.viewer-shell.lean-view.compact.results-view {
-  display: grid;
-  grid-template-rows: minmax(0, 1fr);
-}
-
-.viewer-shell.lean-view.compact > :is(.viewer-canvas, .face-strip) {
-  grid-row: 1;
 }
 
 .view-label {

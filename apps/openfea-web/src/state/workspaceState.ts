@@ -4,6 +4,7 @@ import { loadColumns, type ConnectionType } from "@openfea/study-core";
 import type { WorkspaceLogEntry } from "../runLog";
 import type { WorkingFaceSelection } from "../components/viewer/selection";
 import type { CloudBackupPreference } from "../cloudBackup";
+import { LOW_PHONE_QUERY, LYING_PHONE_QUERY, matchesMedia, ONE_COLUMN_QUERY } from "../hooks/useMediaQuery";
 import { EMPTY_CONNECTION_PAIR, type ConnectionPair } from "../connections";
 import type { LiveRefusal } from "../workers/liveProtocol";
 import type { SampleAnalysisType, SampleModelId } from "../lib/api";
@@ -267,6 +268,8 @@ export interface SheetState {
   height: number | null;
   /** Whether a person has opened, closed or resized a table. From then on none opens by itself. */
   isChosen: boolean;
+  /** On an upright phone only its edge and the answer are left of the sheet, and the part has the room. */
+  isFolded: boolean;
 }
 
 export interface PreferenceState {
@@ -276,7 +279,7 @@ export interface PreferenceState {
   outlineDocked: boolean | null;
 }
 
-/** The card at the left of a wide window: the settings, or in their place the form of the open section. Kept while the page is open. */
+/** The setup at the left of a wide window or in the sheet of a phone, or in its place the form of the open section. Kept while the page is open. */
 export interface SettingsState {
   showsForm: boolean;
   /** Whether the list is shown for now, against the remembered choice. Null: as chosen. */
@@ -313,8 +316,8 @@ export interface WorkspaceState {
   sheet: SheetState;
   /** Two runs or load cases side by side, in the place of the result. */
   comparison: ComparisonState | null;
-  /** What is open over the workspace. One value, so two can never be open together. The outline is one on a phone only, where it takes the place of the panel. */
-  popover: "project" | "outline" | "commands" | "newStudy" | "shortcuts" | "storage" | "gallery" | null;
+  /** What is open over the workspace. One value, so two can never be open together. */
+  popover: "project" | "commands" | "newStudy" | "shortcuts" | "storage" | "gallery" | null;
 }
 
 export const EMPTY_SELECTION: SelectionState = { primaryFaceId: null, extraRefs: [], namedSelectionId: null, loadPoint: null, payloadObject: null, card: null };
@@ -396,7 +399,7 @@ export function initialWorkspaceState(seed: WorkspaceSeed = {}): WorkspaceState 
     storage: slice({ preference: null, recoveryNeeded: false, backupBusy: false, saveFailed: false }, seed.storage),
     preferences: slice({ themeMode: "light", singleKeyShortcuts: true, outlineDocked: null }, seed.preferences),
     settings: slice({ showsForm: false, showsList: null, listsAll: false }, seed.settings),
-    sheet: slice({ tab: null, height: null, isChosen: false }, seed.sheet),
+    sheet: slice({ tab: null, height: null, isChosen: false, isFolded: matchesMedia(LOW_PHONE_QUERY) }, seed.sheet),
     copiesWritten: 0,
     comparison: null,
     popover: null
@@ -443,6 +446,18 @@ export function settleSettings(state: WorkspaceState): WorkspaceState {
 export function settingsView({ settings, preferences }: WorkspaceState): "list" | "form" | null {
   if (settings.showsForm) return "form";
   return settings.showsList ?? preferences.outlineDocked ?? true ? "list" : null;
+}
+
+/** Whether the sheet of an upright phone is folded away. A lying phone has it beside the part, and a comparison needs it. */
+export const isSheetFolded = ({ sheet, comparison }: WorkspaceState): boolean => sheet.isFolded && !comparison && matchesMedia(ONE_COLUMN_QUERY) && !matchesMedia(LYING_PHONE_QUERY);
+
+export const withOpenSheet = (state: WorkspaceState): WorkspaceState => (state.sheet.isFolded ? patchSlice(state, "sheet", { isFolded: false }) : state);
+
+/** The form of the open section takes the place of the setup, and on a phone also of a table: see `change` in openEdits.ts. */
+export function withForm(state: WorkspaceState): WorkspaceState {
+  const { settings, sheet } = state;
+  const shown = settings.showsForm ? state : patchSlice(state, "settings", { showsForm: true });
+  return matchesMedia(ONE_COLUMN_QUERY) && (sheet.tab || sheet.isFolded) ? patchSlice(shown, "sheet", { tab: null, isFolded: false }) : shown;
 }
 
 export function isSolverRunning(state: WorkspaceState): boolean {
