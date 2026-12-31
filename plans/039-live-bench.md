@@ -68,7 +68,8 @@ pressed, dragged or read.
     part bends, folds, swings or warms up, and follows a slider and a pull at its arrow. **Open this
     sample** takes that load into the workspace.
 12. **What the start page works out is an estimate and says so.** It comes from closed formulas for
-    bars, which a test compares with runs of the same samples. It never gets into a project or a report.
+    bars, which a test holds against figures noted from runs of the same samples. It never gets into
+    a project or a report.
 13. **Motion never holds up work.** The part is drawn on a canvas, stops while something loads or
     nobody can see it, and has a button to stop it. With reduced motion it stands at its farthest.
 
