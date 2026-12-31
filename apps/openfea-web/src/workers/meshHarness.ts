@@ -10,7 +10,7 @@ import {
   coreMeshModelFromVolumeMesh,
   type BracketGeometryDescriptor
 } from "@openfea/mesh-intake";
-import { unpackCoreVolumeMeshArtifact, type MeshWorkerPhase } from "./meshProtocol";
+import { unpackCoreVolumeMeshArtifact, type MesherName, type MeshWorkerPhase } from "./meshProtocol";
 import { meshGeoScriptInWorker, meshStepFileInWorker } from "./meshWorkerClient";
 import { loadModule } from "../lib/loadModule";
 import { loadKernel } from "@openfea/kernel";
@@ -101,7 +101,7 @@ export type StepProofResult = {
   surfaceFacetCount: number;
   connectedComponentCount: number;
   invertedElementCount: number;
-  algorithm3D: "delaunay" | "frontal";
+  mesher: MesherName;
   attributedSets: number;
   totalSets: number;
   supportFaceId: string;
@@ -139,7 +139,8 @@ async function runStepProof(): Promise<StepProofResult> {
         elementOrder: 2,
         units: "mm",
         meshSizeMm: 6,
-        attribution: stepAttributionForRegistry(registry)
+        attribution: stepAttributionForRegistry(registry),
+        ownMesher: { sizeMm: 6, maxNodes: 100_000 }
       },
       (progress) => phases.push({ phase: progress.phase, elapsedMs: Math.round(progress.elapsedMs) })
     );
@@ -158,7 +159,7 @@ async function runStepProof(): Promise<StepProofResult> {
       surfaceFacetCount: artifact.metadata.surfaceFacetCount,
       connectedComponentCount: artifact.metadata.connectedComponentCount,
       invertedElementCount: artifact.metadata.meshQuality.invertedElementCount,
-      algorithm3D: meshed.algorithm3D,
+      mesher: meshed.mesher,
       attributedSets: meshed.attribution?.attributedSetCount ?? 0,
       totalSets: meshed.attribution?.sets.length ?? 0,
       supportFaceId: scenario.faces.supportFace.faceId,

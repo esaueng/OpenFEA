@@ -44,10 +44,16 @@ export function meshPlanForStudy(study: Study, displayModel: DisplayModel, stepP
     : { sizeMm: cellSizeMm, nodes, exact: true };
 }
 
-function planForStepPart(study: Study, { part, solver, sizing, localSizing }: StepMeshPlan): MeshPlan {
+/**
+ * The estimate was fitted to meshes by Gmsh. In the median of the one-body STEP
+ * parts of this repository, at three presets, our mesher makes 1.4 times as many nodes.
+ */
+const OWN_NODES_OVER_ESTIMATE = 1.4;
+
+function planForStepPart(study: Study, { part, mesher, solver, sizing, localSizing }: StepMeshPlan): MeshPlan {
   const elementOrder = studyRequestedElementOrder(study.solverSettings as Record<string, unknown> | undefined);
   const estimate = localSizing?.estimate ?? sizing.estimate;
-  const nodes = elementOrder === 2 ? estimate.tet10Nodes : estimate.tet4Nodes;
+  const nodes = Math.round((elementOrder === 2 ? estimate.tet10Nodes : estimate.tet4Nodes) * (mesher === "openfea" ? OWN_NODES_OVER_ESTIMATE : 1));
   const maxNodes = meshNodeBudget(part, solver);
   return {
     sizeMm: sizing.size,

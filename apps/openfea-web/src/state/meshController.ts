@@ -73,7 +73,7 @@ export function createMeshController(runtime: WorkspaceRuntime, services: MeshSe
       dropAhead();
       store.update((current) => patchSlice(current, "mesh", {
         failure: null,
-        active: { studyId: study.id, progress: { phase: "load", phaseIndex: 0, phaseCount: 8, message: "Loading the mesher (Gmsh)." } }
+        active: { studyId: study.id, progress: { phase: "load", phaseIndex: 0, phaseCount: 4, message: "Loading the mesher." } }
       }));
       try {
         const meshed = await services.generateMesh(

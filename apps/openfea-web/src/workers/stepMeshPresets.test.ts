@@ -8,6 +8,7 @@ import { meshPlanForStudy } from "../meshPlan";
 import { readStepFileForDisplay } from "../stepDisplayTessellation";
 import { stepFaceRegistryFromBase64 } from "../stepFaces";
 import { planStepMesh } from "../stepMeshPlan";
+import { loadCadReaderFromDisk } from "../testing/cadReader";
 
 vi.stubGlobal("Worker", class {});
 vi.mock("./stepDisplayWorkerClient", () => ({
@@ -99,7 +100,10 @@ describe("mesh presets on a bracket", { timeout: 600_000 }, () => {
     expect(sizing).toMatchObject({ size: 5, basis: "requested" });
     const meshed = await meshStepToMshV2(step, { elementOrder: 2, meshSizeMm: sizing.size, curvatureSegments: sizing.curvatureSegments, solver: "multigrid" });
     const { nodeCount } = parseGmshMeshToCoreVolumeMesh(meshed.msh, { units: "mm" }).metadata;
-    // The number the Mesh panel shows before meshing.
+    // The number the Mesh panel shows before meshing, here for a mesh by our own mesher.
+    const own = (await loadCadReaderFromDisk()).meshStep(new TextEncoder().encode(step), { size: 5, elementsPerCircle: sizing.curvatureSegments });
+    expect(plan.nodes / (own.coordinates.length / 3)).toBeGreaterThan(0.8);
+    expect(plan.nodes / (own.coordinates.length / 3)).toBeLessThan(1.25);
     expect(plan).toMatchObject({ sizeMm: 5, exact: false });
     expect(plan.coarser).toBeUndefined();
     expect(plan.nodes / nodeCount).toBeGreaterThan(0.6);

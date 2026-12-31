@@ -5,13 +5,17 @@ import { structuralDofBudget, type StudySolver } from "@openfea/solve-pipeline/l
 import { studySolver } from "@openfea/study-core";
 import { meshSizingForPart, type MeshSizing, type PartMeasure } from "@openfea/mesh-intake/meshSizing";
 import { planMeshLocalSizing, stepCurvedFaces, stepPartMeasure, studyRequestedElementOrder, type MeshLocalSizingPlan } from "./meshLocalSizing";
+import { whyNotOurMesher } from "./meshMaker";
 import type { StepFaceRegistry } from "./stepFaces";
 import { planStepStructuralBodies, type StepStructuralBodyPlan } from "./stepStructuralBodies";
+import type { MesherName } from "./workers/meshProtocol";
 
 export type StepMeshPlan = {
   /** Set when some bodies are payloads and stay out of the mesh. */
   structuralBodies: StepStructuralBodyPlan | null;
   part: PartMeasure;
+  /** Who is asked for the mesh first. */
+  mesher: MesherName;
   /** What will solve the mesh. It decides how many nodes there may be. */
   solver: StudySolver;
   /** Global size and curvature, in STEP model millimetres. */
@@ -36,6 +40,7 @@ export function planStepMesh(study: Study, registry: StepFaceRegistry): StepMesh
   return {
     structuralBodies,
     part,
+    mesher: whyNotOurMesher(study, registry, "mm") ? "gmsh" : "openfea",
     solver,
     sizing,
     localSizing: planMeshLocalSizing({

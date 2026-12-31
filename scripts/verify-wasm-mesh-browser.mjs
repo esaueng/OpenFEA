@@ -115,12 +115,13 @@ if (!result) {
 }
 console.log(`MESHPROOF RESULT (${PROOF_MODE}):`);
 console.log(JSON.stringify(result, null, 2));
-// A-M3 STEP proof: byFace mapping (never geometric) plus a converged solve
-// with reaction ~= applied load are part of the pass criteria.
+// A-M3 STEP proof: a mesh by our own mesher, byFace mapping (never geometric)
+// and a converged solve with reaction ~= applied load are part of the pass
+// criteria.
 const stepGateFailed = PROOF_MODE === "step" && result.ok
-  && (!result.solve?.ok || result.solve?.reactionMatchesApplied === false);
+  && (result.mesher !== "openfea" || !result.solve?.ok || result.solve?.reactionMatchesApplied === false);
 if (stepGateFailed) {
-  console.log("STEPPROOF GATE FAILED: solve or reaction check failed.");
+  console.log("STEPPROOF GATE FAILED: not meshed by our own mesher, or the solve or reaction check failed.");
   process.exit(1);
 }
 // A-M4 run proof: a study with NO stored artifact must mesh (real phase

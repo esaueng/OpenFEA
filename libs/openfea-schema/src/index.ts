@@ -474,6 +474,12 @@ export const MeshLocalSizeSchema = z.object({
   sizeMm: finiteNumber.positive()
 });
 
+/** What made a mesh, and why it was Gmsh and not our own mesher. Meshes made before there were two have none. */
+export const MeshMakerSchema = z.object({
+  name: z.enum(["openfea", "gmsh"]),
+  reason: z.object({ code: z.string().max(64), message: z.string().max(2_000) }).optional()
+});
+
 export const MeshSettingsSchema = z.object({
   preset: MeshQualitySchema,
   status: z.enum(["not_started", "ready", "warning", "complete"]),
@@ -492,6 +498,7 @@ export const MeshSettingsSchema = z.object({
       analysisSampleCount: z.number().optional(),
       quality: MeshQualitySchema.optional(),
       source: z.string().optional(),
+      mesher: MeshMakerSchema.optional().catch(undefined),
       units: z.string().optional(),
       density: z.record(z.string(), z.unknown()).optional(),
       solverCoordinateSpace: z.string().optional(),
@@ -1220,7 +1227,8 @@ export const SolveRecordSchema = z.object({
     elementSizeMm: z.number().positive().optional(),
     preset: MeshQualitySchema.optional(),
     /** Elements outside the shape thresholds of the mesh quality report. */
-    flaggedElements: z.number().int().nonnegative().optional()
+    flaggedElements: z.number().int().nonnegative().optional(),
+    mesher: MeshMakerSchema.optional().catch(undefined)
   }),
   equations: z.object({
     /** Largest relative residual over every linear solve, or backward error when a direct solver reports that instead. */
@@ -1545,6 +1553,7 @@ export type StressComponent = z.infer<typeof StressComponentSchema>;
 export type ResultField = z.infer<typeof ResultFieldSchema>;
 export type ResultPeakLocation = z.infer<typeof ResultPeakLocationSchema>;
 export type GeometryFile = z.infer<typeof GeometryFileSchema>;
+export type MeshMaker = z.infer<typeof MeshMakerSchema>;
 export type MeshSummary = z.infer<typeof MeshSummarySchema>;
 export type MeshQualityMetrics = z.infer<typeof MeshQualityMetricsSchema>;
 export type StructuralResultSummary = Omit<z.infer<typeof StructuralResultSummarySchema>, "diagnostics"> & { diagnostics?: Diagnostic[] };

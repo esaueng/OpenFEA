@@ -46,7 +46,9 @@ describe("a mesh that is really there", () => {
 
   test("comes from the mesher, or is a stored volume mesh", () => {
     expect(studyHasGeneratedMesh(readyStaticStudy)).toBe(true);
-    expect(studyHasGeneratedMesh({ meshSettings: { preset: "medium", status: "complete", summary: { nodes: 1, elements: 1, warnings: [], source: "wasm_gmsh" } } })).toBe(true);
+    for (const source of ["wasm_gmsh", "wasm_openfea"] as const) {
+      expect(studyHasGeneratedMesh({ meshSettings: { preset: "medium", status: "complete", summary: { nodes: 1, elements: 1, warnings: [], source } } })).toBe(true);
+    }
     expect(studyHasGeneratedMesh({ meshSettings: { preset: "medium", status: "complete", summary: { nodes: 1, elements: 1, warnings: [], artifacts: { actualCoreModel: { model: {} } } } } as Study["meshSettings"] })).toBe(true);
     expect(studyHasGeneratedMesh({ meshSettings: { preset: "medium", status: "not_started", summary: { nodes: 1, elements: 1, warnings: [], source: "core_solver" } } })).toBe(false);
   });

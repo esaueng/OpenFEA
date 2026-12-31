@@ -1,4 +1,4 @@
-// Typed protocol for the in-browser gmsh-wasm meshing worker (plan A-M1 spike).
+// Typed protocol for the in-browser meshing worker, with our own mesher and gmsh-wasm (plan A-M1 spike).
 // Mirrors the request/response conventions of performanceProtocol.ts and adds
 // phase-based progress messages plus a transferable packed mesh artifact
 // (Float64Array coordinates + Uint32Array connectivity + JSON metadata).
@@ -20,9 +20,13 @@ import type {
   StepSurfacePreview
 } from "@openfea/mesh-intake";
 import type { MeshQualityMetricsSummary } from "@openfea/core";
+import type { SolidMesh } from "@openfea/cad";
 import type { StudySolver } from "@openfea/solve-pipeline/limits";
 
-export type MeshWorkerPhase = MeshPhase | "parse";
+/** Our own mesher does all of its work in one call, which is the phase "mesh". */
+export type MeshWorkerPhase = MeshPhase | "mesh" | "parse";
+
+export type MesherName = "openfea" | "gmsh";
 
 export type MeshWorkerPayloads = {
   meshGeoScript: {
@@ -34,6 +38,13 @@ export type MeshWorkerPayloads = {
   meshStepFile: {
     /** UTF-8 encoded STEP file content (transferable). */
     stepContent: ArrayBuffer;
+    /** Set to mesh with our own mesher, which refuses what it can not do. Without it Gmsh meshes. */
+    ownMesher?: {
+      /** The size asked for, but no larger than Gmsh would make the elements. */
+      sizeMm: number;
+      /** How many nodes the solver of the study has room for. */
+      maxNodes: number;
+    };
     elementOrder?: 1 | 2;
     units?: "mm" | "m";
     meshSizeMm?: number;
@@ -108,7 +119,11 @@ export type MeshWorkerResults = {
     packed: PackedCoreVolumeMeshArtifact;
     timings: MeshTimings;
     totalMs: number;
-    algorithm3D: "delaunay" | "frontal";
+    mesher: MesherName;
+    /** Which way of Gmsh gave the mesh. */
+    algorithm3D?: "delaunay" | "frontal";
+    /** Present when our mesher made the elements longer along straight pieces to fit the node limit. */
+    stretching?: Omit<NonNullable<SolidMesh["stretching"]>, "runs">;
     /** Display-only element-quality summary of the packed (solved) mesh; absent when it could not be computed. */
     qualityMetrics?: MeshQualityMetricsSummary;
     /** Tet10 mid-side node placement: gmsh's curved default, or straight edges where curving inverts elements. */
@@ -136,7 +151,7 @@ export type MeshWorkerResults = {
     /** Present when several touching/overlapping STEP solids were fused into fewer volumes before meshing. */
     multiBodyFusion?: { inputVolumeCount: number; fusedVolumeCount: number };
     /** Present when larger elements than requested were used to stay within the solver's DOF budget. */
-    budgetCoarsening?: MeshBudgetCoarsening;
+    budgetCoarsening?: Omit<MeshBudgetCoarsening, "requestedNodeCount"> & Partial<Pick<MeshBudgetCoarsening, "requestedNodeCount">>;
     /** Facet->B-rep-face attribution report (present when the request carried attribution inputs). */
     attribution?: FacetAttributionReport;
     /** Which local size rules reached which gmsh surfaces (present when the request carried localSizing). */
@@ -168,6 +183,8 @@ export interface MeshWorkerError {
   name: string;
   message: string;
   stack?: string;
+  /** Why our mesher refused a part, as a fixed word. */
+  code?: string;
 }
 
 export type MeshWorkerProgress = {
@@ -235,7 +252,8 @@ export function normalizeMeshWorkerError(error: unknown): MeshWorkerError {
     return {
       name: error.name || "Error",
       message: error.message || "The mesher stopped. Try again.",
-      ...(error.stack ? { stack: error.stack } : {})
+      ...(error.stack ? { stack: error.stack } : {}),
+      ...("code" in error && typeof error.code === "string" ? { code: error.code } : {})
     };
   }
   return {

@@ -1,6 +1,6 @@
 import type { Project, Study } from "@openfea/schema";
 import { describe, expect, test } from "vitest";
-import { meshInputsSignature, runInputsSignature, setupFingerprint, solvedInputsDigest, withoutFileContents } from "./runInputs";
+import { meshInputsSignature, runInputsSignature, setupFingerprint, solvedInputsDigest, stiffnessSignature, withoutFileContents } from "./runInputs";
 import { sampleProject } from "./testSupport";
 
 const { project, displayModel, study } = await sampleProject();
@@ -62,6 +62,27 @@ describe("runInputsSignature", () => {
     expect(withStudies(thermal("thermal-1", 90), thermal("thermal-2", 1))).not.toBe(solved);
     expect(withStudies(thermal("thermal-2", 1))).not.toBe(solved);
     expect(withStudies(thermal("thermal-1", 80), thermal("thermal-2", 2))).toBe(solved);
+  });
+});
+
+describe("the mesh of a mesher", () => {
+  const meshed = (source: string, nodes: number, change: object = {}) => patched({
+    meshSettings: { ...study.meshSettings, meshRef: "project-1/mesh/wasm-gmsh-mesh.json", summary: { nodes, elements: 2 * nodes, warnings: [], source }, ...change }
+  } as Partial<Study>);
+
+  test("leaves a result current when another mesher makes it again at the same size", () => {
+    expect(signature(meshed("wasm_openfea", 1_200))).toBe(signature(meshed("wasm_gmsh", 1_000)));
+  });
+
+  test("changes a result with its size", () => {
+    expect(signature(meshed("wasm_openfea", 1_200, { targetSizeMm: 4 }))).not.toBe(signature(meshed("wasm_gmsh", 1_000)));
+    expect(signature(meshed("wasm_openfea", 1_200, { preset: "fine" }))).not.toBe(signature(meshed("wasm_gmsh", 1_000)));
+  });
+
+  test("still counts by its nodes where solutions are added up, in records of runs and next to an estimate", () => {
+    expect(stiffnessSignature(project, meshed("wasm_openfea", 1_200), displayModel)).not.toBe(stiffnessSignature(project, meshed("wasm_gmsh", 1_000), displayModel));
+    expect(solvedInputsDigest(project, meshed("wasm_openfea", 1_200), displayModel)).not.toBe(solvedInputsDigest(project, meshed("wasm_gmsh", 1_000), displayModel));
+    expect(signature(meshed("preset_estimate", 1_200))).not.toBe(signature(meshed("preset_estimate", 1_000)));
   });
 });
 

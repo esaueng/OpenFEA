@@ -1,4 +1,4 @@
-// Main-thread client for the gmsh-wasm meshing worker (plan A-M1 spike skeleton).
+// Main-thread client for the meshing worker (plan A-M1 spike skeleton).
 // Mirrors performanceClient.ts, with three additions:
 //   - phase-based progress callbacks per request,
 //   - hard cancel via terminate + respawn (gmsh has no cooperative cancel), and
@@ -35,6 +35,9 @@ type PendingRequest<Operation extends MeshWorkerOperation = MeshWorkerOperation>
   onProgress?: MeshProgressListener;
   timeoutId: ReturnType<typeof globalThis.setTimeout>;
 };
+
+/** The `code` of the error when the time ran out, and nobody stopped the mesher. */
+const MESH_TIMEOUT_CODE = "timeout";
 
 let workerInstance: Worker | null = null;
 const pendingRequests = new Map<string, PendingRequest>();
@@ -89,7 +92,7 @@ export async function postMeshWorkerRequest<Operation extends MeshWorkerOperatio
   const request = createMeshWorkerRequest(operation, payload);
   return new Promise((resolve, reject) => {
     const timeoutMs = operation === "inspectStepFile" ? 30_000 : operation === "repairStepFile" ? 120_000 : 180_000;
-    const timeoutId = globalThis.setTimeout(() => cancelMeshWork(`The mesher took longer than ${timeoutMs / 1000} seconds and was stopped. Use a coarser mesh.`), timeoutMs);
+    const timeoutId = globalThis.setTimeout(() => cancelMeshWork(`The mesher took longer than ${timeoutMs / 1000} seconds and was stopped. Use a coarser mesh.`, MESH_TIMEOUT_CODE), timeoutMs);
     pendingRequests.set(request.id, { operation, resolve, reject, onProgress, timeoutId } as PendingRequest);
     try {
       worker.postMessage(request, transferablesForMeshWorkerRequest(request));
@@ -107,8 +110,8 @@ export async function postMeshWorkerRequest<Operation extends MeshWorkerOperatio
  * the worker, so the only reliable cancel is terminating the worker; the next
  * request spawns a fresh one (paying WASM init again, ~100 ms plus fetch).
  */
-export function cancelMeshWork(reason = "Meshing was stopped."): void {
-  const error = new Error(reason);
+export function cancelMeshWork(reason = "Meshing was stopped.", code?: string): void {
+  const error = Object.assign(new Error(reason), code ? { code } : {});
   error.name = "AbortError";
   for (const pending of pendingRequests.values()) {
     globalThis.clearTimeout(pending.timeoutId);
@@ -145,6 +148,7 @@ function handleMeshWorkerMessage(event: MessageEvent<MeshWorkerResponse>) {
     // distinguish quality-gate rejections (MeshQualityError) from transient
     // meshing failures.
     if (response.error.name) error.name = response.error.name;
+    if (response.error.code) Object.assign(error, { code: response.error.code });
     // Classified locally from the reply; only the fixed code is reported.
     if (isAllocationFailure(response.error)) reportFailureDiagnostic("error_out_of_memory");
     pending.reject(error);

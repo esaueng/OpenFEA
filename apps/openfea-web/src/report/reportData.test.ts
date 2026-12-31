@@ -288,6 +288,13 @@ describe("buildReportData", () => {
     expect(report({ runTiming: null }).solver).toContainEqual({ label: "Solve time", value: "Not recorded" });
   });
 
+  test("names the mesher of the solved mesh, and why it was Gmsh, where the run recorded it", () => {
+    const mesherOf = (mesher?: SolveRecord["mesh"]["mesher"]) => report({ resultSummary: { ...productionSummary, solveRecord: { ...bracketRecord, mesh: { ...bracketRecord.mesh, mesher } } } }).mesh.find(({ label }) => label === "Mesher")?.value;
+    expect(mesherOf({ name: "openfea" })).toBe("OpenFEA");
+    expect(mesherOf({ name: "gmsh", reason: { code: "several-bodies", message: "the file has several bodies" } })).toBe("Gmsh, because the file has several bodies");
+    expect(mesherOf()).toBeUndefined();
+  });
+
   test("carries the quality checks, and the verdict is the sentence of the answer", () => {
     const data = report({ resultSummary: { ...productionSummary, solveRecord: bracketRecord } });
     const status = Object.fromEntries(data.resultQuality.rows.map(([label, , grade]) => [label, grade]));

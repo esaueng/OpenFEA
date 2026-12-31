@@ -8,11 +8,12 @@ import { constraintsWithHold, freeMotionOf } from "./freeMotion";
 import { elastic, face, fixed, fixturePart, force, highestStress, moved, pressure, runOutcome, samplePart, stepPart, studyOf, symmetry, type Part, type Setup, type Vec3 } from "./freeMotion.testSupport";
 import { loadSampleProject } from "./lib/api";
 import { readStepFileForDisplay } from "./stepDisplayTessellation";
+import { loadCadReaderFromDisk } from "./testing/cadReader";
 import { runMeshOperation } from "./workers/meshOperations";
 
 vi.stubGlobal("Worker", class {});
 vi.mock("./workers/meshWorkerClient", () => ({
-  meshStepFileInWorker: (payload: never) => runMeshOperation(intake, { id: "1", operation: "meshStepFile", payload }, () => {}),
+  meshStepFileInWorker: (payload: never) => runMeshOperation(intake, { id: "1", operation: "meshStepFile", payload }, () => {}, loadCadReaderFromDisk),
   meshGeoScriptInWorker: (payload: never) => runMeshOperation(intake, { id: "1", operation: "meshGeoScript", payload }, () => {}),
   cancelMeshWork: () => {}
 }));
