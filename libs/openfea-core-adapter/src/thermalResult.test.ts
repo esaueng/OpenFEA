@@ -1,6 +1,6 @@
 import { beforeEach, expect, test, vi } from "vitest";
 import { solverSurfaceMeshFromModel } from "@openfea/core";
-import { createKernelSync } from "@openfea/kernel";
+import { createKernelSync, KernelFaultError } from "@openfea/kernel";
 import type { CpuSolverOptions, SteadyStateThermalSolveResult } from "@openfea/solver-cpu";
 import { ResultSummarySchema, StudySchema, type DisplayModel, type Study } from "@openfea/schema";
 import { trySolveOpenFeaCoreStudy } from "./solve";
@@ -123,4 +123,19 @@ test.each(Object.entries(callers))("%s reports its progress, can be stopped and 
   expect(trySolveOpenFeaCoreStudy({ ...input, displayModel: part, runId: "run", kernel }).ok).toBe(true);
   expect((solver.options as CpuSolverOptions).kernel).toBe(kernel);
   kernel.dispose();
+});
+
+test("a fault while a heat study is solved is told in each result that uses its temperatures", () => {
+  const [first, second] = [entry("temperature", "left", { sourceStudyId: "heat", referenceTemperature: 20 }), entry("temperature", "right", { sourceStudyId: "heat", referenceTemperature: 40 })];
+  const force = entry("force", "right", { value: 100, units: "N", direction: [0, -1, 0] });
+  const loadCases = [["hot", [first!.id, second!.id]], ["cold", [force.id]]].map(([id, loadIds]) => ({ id, name: id, loadIds, enabled: true }));
+  const kernel = createKernelSync();
+  // Only the heat study meets the fault: it is solved first, and the part after it as usual.
+  vi.spyOn(kernel, "analyze").mockImplementationOnce(() => { throw new KernelFaultError("index out of bounds"); });
+  const outcome = trySolveOpenFeaCoreStudy({ study: study("static_stress", { loads: [first, second, force], loadCases }), sourceStudies: [heat], displayModel: part, runId: "run", kernel });
+  kernel.dispose();
+  if (!outcome.ok) throw new Error(outcome.reason);
+  const warnings = new Map(outcome.result.variants!.map(({ id, summary }) => [id, ResultSummarySchema.parse(summary).diagnostics]));
+  expect(warnings.get("case:hot")).toEqual([expect.objectContaining({ severity: "warning", message: expect.stringMatching(/^Heating: The direct solver stopped because of a fault in OpenFEA.* index out of bounds$/) })]);
+  expect(warnings.get("case:cold")).toEqual([]);
 });

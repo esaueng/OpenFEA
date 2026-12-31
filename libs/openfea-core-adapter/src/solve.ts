@@ -98,7 +98,8 @@ export function trySolveOpenFeaCoreStudy({ study, sourceStudies = [], runId, dis
     }
     const sources = temperaturesFromThermalStudies(study, sourceStudies, displayModel, customMaterials, kernelOptions);
     if (!sources.ok) return sources;
-    const coreBuild = buildOpenFeaCoreModelForStudy(study, displayModel, customMaterials, sources.nodalTemperatures);
+    const structuralBuild = buildOpenFeaCoreModelForStudy(study, displayModel, customMaterials, sources.nodalTemperatures);
+    const coreBuild: CoreStudyModel = { ...structuralBuild, diagnosticsByLoadId: new Map([...structuralBuild.diagnosticsByLoadId, ...sources.warningsByLoadId]) };
     if (study.type === "static_stress") {
       const loadCases = structuralLoadCases(study);
       const enabledCombinations = structuralLoadCombinations(study).filter((combination) => combination.enabled);
@@ -240,7 +241,7 @@ export function trySolveOpenFeaCoreStudy({ study, sourceStudies = [], runId, dis
       result: {
         ...result,
         ...(volume ? { volumeMesh: volume.mesh, volumeStates: volume.states } : {}),
-        summary: { ...result.summary, diagnostics: [...solverWarnings(result.diagnostics ?? []), ...coreBuild.diagnosticsByLoadId.values()] },
+        summary: { ...result.summary, diagnostics: [...solverWarnings(result.diagnostics ?? []), ...new Set(coreBuild.diagnosticsByLoadId.values())] },
         artifacts: {
           ...(result.artifacts ?? {}),
           ...(coreBuild.meshConnectivity ? { meshConnectivity: coreBuild.meshConnectivity } : {}),
@@ -277,6 +278,7 @@ function solverOf(summary: ResultSummary, study: Study): string {
 /**
  * Solves the thermal studies that the study's temperature loads name, on the
  * study's own mesh, so their temperatures need no transfer between meshes.
+ * What their solver warns of holds for each load that takes temperatures from them.
  */
 function temperaturesFromThermalStudies(
   study: Study,
@@ -284,8 +286,9 @@ function temperaturesFromThermalStudies(
   displayModel: DisplayModel | undefined,
   customMaterials: readonly CustomMaterial[],
   options: Pick<CpuSolverOptions, "hooks" | "kernel">
-): { ok: true; nodalTemperatures: Map<string, readonly number[]> } | { ok: false; code?: string; reason: string } {
+): { ok: true; nodalTemperatures: Map<string, readonly number[]>; warningsByLoadId: Map<string, Diagnostic> } | { ok: false; code?: string; reason: string } {
   const nodalTemperatures = new Map<string, readonly number[]>();
+  const warningsBySourceId = new Map<string, Diagnostic>();
   for (const load of study.loads) {
     const sourceId = thermalSourceOf(load);
     if (sourceId === undefined || nodalTemperatures.has(sourceId)) continue;
@@ -300,8 +303,14 @@ function temperaturesFromThermalStudies(
     const solved = solveThermalModelWithCorePipeline({ model, limits: BROWSER_SOLVE_LIMITS, ...options });
     if (!solved.ok) return solveFailure(solved.error, `${source.name} could not be solved: `);
     nodalTemperatures.set(sourceId, Array.from(solved.result.nodalTemperatures));
+    const warnings = solverWarnings(solved.result.diagnostics).map(({ message }) => message);
+    if (warnings.length) warningsBySourceId.set(sourceId, solverWarning(`heat-study-${sourceId}`, `${source.name}: ${warnings.join(" ")}`));
   }
-  return { ok: true, nodalTemperatures };
+  const warningsByLoadId = new Map(study.loads.flatMap((load) => {
+    const warning = warningsBySourceId.get(thermalSourceOf(load) ?? "");
+    return warning ? [[load.id, warning] as const] : [];
+  }));
+  return { ok: true, nodalTemperatures, warningsByLoadId };
 }
 
 function thermalOutcome(coreBuild: CoreStudyModel, { summary, fields, surfaceMesh, volume, diagnostics, provenance }: CoreThermalSolveResult, runId: string): OpenFeaCoreSolveOutcome {
@@ -399,7 +408,8 @@ function solverWarning(id: string, message: string): Diagnostic {
 
 function loadDiagnosticsForCases(coreBuild: CoreStudyModel, ...loadCases: Array<LoadCase | undefined>): Diagnostic[] {
   const loadIds = new Set(loadCases.flatMap((loadCase) => loadCase?.loadIds ?? []));
-  return [...loadIds].flatMap((loadId) => coreBuild.diagnosticsByLoadId.get(loadId) ?? []);
+  // Loads that read the same heat study share its warning.
+  return [...new Set([...loadIds].flatMap((loadId) => coreBuild.diagnosticsByLoadId.get(loadId) ?? []))];
 }
 
 /**
