@@ -309,7 +309,9 @@ fn fill(
     // Half of the numbers there are, because dead tets keep theirs a while.
     let max_tets = options.max_tets.min(mesh::MAX_TETS / 2);
     refine::refine(mesh, &mut sizes, surface, max_tets)?;
-    improve::Improver::new(mesh, given, &[]).run(mesh, 6);
+    improve::Improver::new(mesh, given, &[])
+        .within(limit)
+        .run(mesh, 6);
     Ok(())
 }
 

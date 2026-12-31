@@ -358,3 +358,96 @@ fn part_faces(part: &RemusSolid<'_>, options: &MeshOptions) -> u32 {
     let round = plain.surface.carriers.iter().position(|c| !c.is_planar());
     round.unwrap() as u32
 }
+
+/// How much larger than the rule wants the elements inside get, most of all: their
+/// longest edge over the size at their middle, `size` and half the distance `away`
+/// from the face. Those with a side on the surface have the size of that.
+fn largest_inside(mesh: &SolidMesh<'_>, size: f64, away: impl Fn(Point3) -> f64) -> f64 {
+    let outer = mesh.surface.positions.len() as u32;
+    let inner = mesh
+        .tets
+        .iter()
+        .filter(|t| t.iter().filter(|v| **v < outer).count() < 3);
+    let part = |t: &[u32; 4]| {
+        let p = t.map(|v| mesh.positions[v as usize]);
+        let middle = p[0] + ((p[1] - p[0]) + (p[2] - p[0]) + (p[3] - p[0])) * 0.25;
+        let edges = [(0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3)];
+        let longest = edges
+            .map(|(i, j)| (p[j] - p[i]).length())
+            .into_iter()
+            .fold(0.0, f64::max);
+        longest / (0.5 * away(middle) + size).min(mesh.surface.size.max_size())
+    };
+    inner.map(part).fold(0.0, f64::max)
+}
+
+/// The end of a narrow pocket is small and in the middle of a block, whose walls
+/// are far away and coarse.
+#[test]
+fn a_size_on_a_face_holds_inside_between_coarse_walls() {
+    for (block, pocket, size) in [
+        ([40.0, 40.0, 40.0], 2.0, 0.5),
+        ([40.0, 40.0, 40.0], 2.0, 0.25),
+        ([60.0, 60.0, 24.0], 1.0, 0.25),
+        ([100.0, 30.0, 30.0], 3.0, 0.4),
+    ] {
+        let mut topo = Topology::new();
+        let [x, y, z] = block;
+        let solid = make_box(&mut topo, x, y, z).unwrap();
+        let tool = make_box(&mut topo, pocket, pocket, z).unwrap();
+        let to = Mat4::translation(0.5 * (x - pocket), 0.5 * (y - pocket), 0.5 * z);
+        transform_solid(&mut topo, tool, &to).unwrap();
+        let solid = boolean(&mut topo, BooleanOp::Cut, solid, tool).unwrap();
+        let part = RemusSolid::new(&topo, solid).unwrap();
+        let options = MeshOptions::new(x);
+        let plain = mesh_solid(&part, &options).unwrap();
+        let floor = face(&plain, |p| (p.0[2] - 0.5 * z).abs() < 1e-9);
+        let mesh = mesh_solid_with(&part, &options, &[rule(floor, size)]).unwrap();
+        let away = |p: Point3| {
+            let side = |k: usize, l: f64| ((p.0[k] - 0.5 * l).abs() - 0.5 * pocket).max(0.0);
+            side(0, x).hypot(side(1, y)).hypot(p.0[2] - 0.5 * z)
+        };
+        let most = largest_inside(&mesh, size, away);
+        // Up to 2.08 where only the corners of the elements were asked.
+        assert!(most < 1.8, "{block:?}: {most}");
+    }
+}
+
+/// A general size far above the part is as good as one of the part, and one that
+/// is hardly a number at all does not switch the others off.
+#[test]
+fn no_size_is_too_large_or_too_small_for_the_others() {
+    let mut topo = Topology::new();
+    let solid = make_box(&mut topo, 10.0, 10.0, 10.0).unwrap();
+    let part = RemusSolid::new(&topo, solid).unwrap();
+    let made = |size: f64, small: f64, nodes| {
+        mesh_solid_with(&part, &limited(size, nodes), &[rule(0, small)])
+    };
+    for general in [20.0, 1e30, 1.79e308, f64::MAX] {
+        let mesh = made(general, 0.1, 500).unwrap();
+        assert!(mesh.ten_node_count() <= 500);
+        let [used, mean, longest] = applied(&mesh);
+        let coarser = mesh.coarsened.unwrap();
+        assert!((used - 0.1 * coarser.factor).abs() < 1e-12 * used);
+        assert!(coarser.factor.is_finite() && coarser.used_size.is_finite());
+        assert!(mean < 1.3 * used, "{general}: {mean} for {used}");
+        assert!(longest < 2.0 * used, "{general}: {longest} for {used}");
+        // Without a limit it is there at once.
+        let mesh = made(general, 1.0, 100_000).unwrap();
+        let [used, mean, _] = applied(&mesh);
+        assert!((used - 1.0).abs() < 1e-12 && mean < 1.3 && mesh.coarsened.is_none());
+    }
+    for small in [1e-9, 1e-30, 1e-300, 5e-324] {
+        for general in [5.0, f64::MAX] {
+            match made(general, small, 500) {
+                Ok(mesh) => {
+                    let [used, mean, _] = applied(&mesh);
+                    assert!(mean < 1.3 * used, "{small} {general}: {mean} for {used}");
+                }
+                Err(e) => assert!(matches!(e, MeshError::TooManyNodes { .. }), "{e}"),
+            }
+            let all = mesh_solid_with(&part, &MeshOptions::new(general), &[rule(0, small)]);
+            assert!(all.is_err(), "{small} {general}");
+        }
+    }
+}

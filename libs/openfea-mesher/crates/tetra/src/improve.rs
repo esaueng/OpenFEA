@@ -15,9 +15,13 @@ use crate::geom::{V3, add, axpy, cross, norm, norm2, point, scale, sub, unit, xy
 use crate::math::{HashMap, orient3d};
 use crate::mesh::{EDGE, Mesh, NONE, Ring, code_tet, triple};
 use crate::quality::{sicn, tet_sicn};
+use crate::refine::{LARGE, Limit};
+
+/// Below this quality nothing counts but to get above it.
+const POOR: f64 = 0.3;
 
 /// Improvement state: qualities by tet slot and what may move.
-pub struct Improver {
+pub struct Improver<'l> {
     q: Vec<f64>,
     /// When a tet at each vertex last changed, and when each tet was last
     /// tried by flips and by [`Self::rebuild`]. A tet is not tried again
@@ -39,9 +43,11 @@ pub struct Improver {
     /// Star faces towards the vertex being moved.
     faces: Vec<[V3; 3]>,
     work: Vec<u32>,
+    /// The largest edge length at each place, if the caller has one.
+    limit: Option<Limit<'l>>,
 }
 
-impl Improver {
+impl<'l> Improver<'l> {
     pub fn new(mesh: &Mesh, fixed: u32, held: &[u32]) -> Self {
         let mut held = held.to_vec();
         held.sort_unstable();
@@ -59,9 +65,45 @@ impl Improver {
             star: Vec::new(),
             faces: Vec::new(),
             work: Vec::new(),
+            limit: None,
         };
         s.refresh(mesh);
         s
+    }
+
+    /// The same that makes no tet larger than `limit` allows, or not larger than
+    /// those it takes the place of.
+    pub fn within(self, limit: Option<Limit<'l>>) -> Self {
+        Self { limit, ..self }
+    }
+
+    /// The longest edge of a tet for the largest size in its middle.
+    fn part(limit: Limit<'_>, p: [V3; 4]) -> f64 {
+        let middle = scale(add(add(p[0], p[1]), add(p[2], p[3])), 0.25);
+        let edges = [(0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3)];
+        let longest = edges.map(|(i, j)| norm(sub(p[i], p[j])));
+        longest.into_iter().fold(0.0, f64::max) / limit(point(middle))
+    }
+
+    /// Whether the largest of the `new` tets is too large in place of the `old`.
+    ///
+    /// Only the largest of each count, and none if one of the old ones is poor:
+    /// next to a much coarser surface a flat tet often gets better only when
+    /// another gets longer, and that is worth it.
+    fn too_large<N>(&self, mesh: &Mesh, old: &[u32], new: N) -> bool
+    where
+        N: Iterator<Item = [V3; 4]>,
+    {
+        let Some(limit) = self.limit else {
+            return false;
+        };
+        if old.iter().any(|&t| self.q[t as usize] < POOR) {
+            return false;
+        }
+        let old = old.iter().map(|&t| mesh.tet(t).map(|v| xyz(mesh.p(v))));
+        let now = new.map(|p| Self::part(limit, p)).fold(0.0, f64::max);
+        // No longer than twice the largest radius of a tet that needs no point.
+        now > 2.0 * LARGE && now > old.map(|p| Self::part(limit, p)).fold(0.0, f64::max)
     }
 
     /// Recompute all qualities, after edits made elsewhere.
@@ -106,7 +148,8 @@ impl Improver {
 
     /// Replace tets and keep the qualities up to date.
     fn apply(&mut self, mesh: &mut Mesh, old: &[u32], new: &[[u32; 4]]) -> bool {
-        if !mesh.replace(old, new) {
+        let made = new.iter().map(|t| t.map(|v| xyz(mesh.p(v))));
+        if self.too_large(mesh, old, made) || !mesh.replace(old, new) {
             return false;
         }
         for &t in old {
@@ -300,6 +343,10 @@ impl Improver {
         if p == old {
             return false;
         }
+        let moved = |&t: &u32| mesh.tet(t).map(|w| if w == v { x } else { xyz(mesh.p(w)) });
+        if self.too_large(mesh, &self.star, self.star.iter().map(moved)) {
+            return false;
+        }
         mesh.pos[v as usize] = p;
         self.clock += 1;
         for i in 0..self.star.len() {
@@ -316,7 +363,7 @@ impl Improver {
             return false;
         }
         let x = xyz(mesh.p(v));
-        if gentle && worst > 0.3 {
+        if gentle && worst > POOR {
             let goal = self.ideal(x);
             let mean = |x: V3| {
                 self.faces
@@ -327,7 +374,7 @@ impl Improver {
             let now = mean(x);
             for w in [1.0, 0.5, 0.2] {
                 let y = axpy(x, w, sub(goal, x));
-                let floor = (worst - 0.02).max(0.3);
+                let floor = (worst - 0.02).max(POOR);
                 if worst_at(&self.faces, y, floor) > floor && mean(y) > now + GAIN {
                     return self.put(mesh, v, y);
                 }

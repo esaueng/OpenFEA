@@ -221,14 +221,31 @@ impl<'a> Prepared<'a> {
     /// No triangle has edges much longer than the size, which gives a lower
     /// bound for how many cover the part.
     pub(crate) fn within_reach(&self, options: &MeshOptions) -> Result<(), MeshError> {
-        let largest = 0.25 * 3.0_f64.sqrt() * (LONG * options.max_size).powi(2);
         // A size may be so small that its square is zero.
-        if self.area <= options.max_triangles as f64 * largest {
+        if self.area <= options.max_triangles as f64 * largest_triangle(options.max_size) {
             Ok(())
         } else {
             Err(MeshError::TooManyTriangles {
                 limit: options.max_triangles,
             })
+        }
+    }
+
+    /// The same for the sizes on single faces, for the general one of `asked`,
+    /// where the elements have equal sides.
+    pub(crate) fn rules_within_reach(
+        &self,
+        asked: &MeshOptions,
+        limit: usize,
+    ) -> Result<(), MeshError> {
+        let Some(rules) = &self.rules else {
+            return Ok(());
+        };
+        let least = rules.triangles(rules.factor(asked.max_size), largest_triangle);
+        if least <= limit as f64 {
+            Ok(())
+        } else {
+            Err(MeshError::TooManyTriangles { limit })
         }
     }
 
@@ -279,6 +296,11 @@ impl<'a> Prepared<'a> {
     }
 }
 
+/// Area of the largest triangle with elements of this size.
+fn largest_triangle(size: f64) -> f64 {
+    0.25 * 3.0_f64.sqrt() * (LONG * size).powi(2)
+}
+
 /// A triangulation whose coordinates can be calculated with.
 fn triangulate(part: &dyn Part, chord: f64) -> Result<Triangulation, MeshError> {
     let start = part.triangulate(chord, TURN)?;
@@ -302,11 +324,13 @@ fn unusable() -> KernelError {
 }
 
 fn area_of(all: &Triangulation) -> f64 {
-    let area = |t: &[u32; 3]| {
-        let [a, b, c] = t.map(|v| all.positions[v as usize]);
-        0.5 * (b - a).cross(c - a).length()
-    };
-    all.triangles.iter().map(area).sum()
+    all.triangles.iter().map(|t| triangle_area(all, t)).sum()
+}
+
+/// Area of one triangle.
+pub(crate) fn triangle_area(all: &Triangulation, t: &[u32; 3]) -> f64 {
+    let [a, b, c] = t.map(|v| all.positions[v as usize]);
+    0.5 * (b - a).cross(c - a).length()
 }
 
 fn extent_of(points: &[Point3]) -> f64 {

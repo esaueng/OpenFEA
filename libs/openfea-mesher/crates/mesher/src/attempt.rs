@@ -22,11 +22,32 @@ use crate::truer::{Found, GROWTH, truer, worst};
 use crate::volume::{SolidMesh, fill_surface, most_tets};
 use crate::{MeshError, MeshOptions};
 
+/// A part with sizes on single faces, and the options to mesh it with.
+///
+/// The sizes on the faces get larger together with the general one. If that is
+/// far above the part, it is taken as the largest that means anything there, so
+/// that it stays a number however much larger it gets.
+fn sized<'a>(
+    part: &'a dyn Part,
+    options: &MeshOptions,
+    faces: &[FaceSize],
+) -> Result<(Prepared<'a>, MeshOptions), MeshError> {
+    let prepared = Prepared::new(part)?;
+    if faces.is_empty() {
+        return Ok((prepared, *options));
+    }
+    let used = prepared.within_part(options);
+    Ok((prepared.with_sizes(&used, faces), used))
+}
+
 impl SolidMesh<'_> {
-    /// Say what became of the sizes on single faces.
-    fn measure(&mut self, faces: &[FaceSize], options: &MeshOptions) {
+    /// Say what became of the sizes, those of `asked` and those on single faces.
+    fn measure(&mut self, faces: &[FaceSize], asked: &MeshOptions, used: &MeshOptions) {
         let factor = self.coarsened.map_or(1.0, |made| made.factor);
-        self.sized_faces = local::outcomes(&self.surface, faces, options.max_size, factor);
+        self.sized_faces = local::outcomes(&self.surface, faces, used.max_size, factor);
+        if let Some(made) = self.coarsened {
+            self.coarsened = Coarsening::of(asked, made.factor, made.needed_nodes);
+        }
     }
 }
 
@@ -52,7 +73,7 @@ impl Coarsening {
     pub(crate) fn of(options: &MeshOptions, factor: f64, needed: Option<usize>) -> Option<Self> {
         (factor > 1.0).then(|| Self {
             requested_size: options.max_size,
-            used_size: options.max_size * factor,
+            used_size: (options.max_size * factor).min(f64::MAX),
             factor,
             needed_nodes: needed,
             max_nodes: options.max_nodes.unwrap_or(usize::MAX),
@@ -182,9 +203,9 @@ pub fn mesh_solid_with<'a>(
 ) -> Result<SolidMesh<'a>, MeshError> {
     options.validate()?;
     local::validate(faces)?;
-    let prepared = Prepared::new(part)?.with_sizes(options, faces);
-    let mut mesh = fitted(&prepared, options, &mut Search::new(), &mut None)?;
-    mesh.measure(faces, options);
+    let (prepared, used) = sized(part, options, faces)?;
+    let mut mesh = fitted(&prepared, &used, &mut Search::new(), &mut None)?;
+    mesh.measure(faces, options, &used);
     Ok(mesh)
 }
 
@@ -751,6 +772,7 @@ pub(crate) fn attempt<'a>(
         Some((longer, map))
     });
     let Some((longer, map)) = map else {
+        prepared.rules_within_reach(asked, options.max_triangles)?;
         let surface = mesh_surface_with(prepared, &options, local.map(Arc::new), extra, most)?;
         prepared.count(surface.triangles.len(), 0);
         let made = fill_surface(surface, &options)?;
@@ -813,9 +835,9 @@ pub fn mesh_quadratic_with<'a>(
 ) -> Result<(SolidMesh<'a>, QuadraticMesh), MeshError> {
     options.validate()?;
     local::validate(faces)?;
-    let prepared = Prepared::new(part)?.with_sizes(options, faces);
-    let (mut mesh, ten) = quadratic(&prepared, options)?;
-    mesh.measure(faces, options);
+    let (prepared, used) = sized(part, options, faces)?;
+    let (mut mesh, ten) = quadratic(&prepared, &used)?;
+    mesh.measure(faces, options, &used);
     Ok((mesh, ten))
 }
 

@@ -4,7 +4,9 @@
 mod support;
 
 use openfea_tetra::math::Point3;
-use openfea_tetra::{TetMesh, TetraError, TetraOptions, TriangleSurface, tetrahedralize};
+use openfea_tetra::{
+    TetMesh, TetraError, TetraOptions, TriangleSurface, tetrahedralize, tetrahedralize_within,
+};
 use support::check::{check, enclosed, pieces};
 
 fn sized(h: f64) -> TetraOptions {
@@ -437,4 +439,64 @@ fn shaken_boxes_come_back_whole() {
             .unwrap_or_else(|error| panic!("case {case}: {error}"));
         assert_eq!(check(&s, &m), Ok(()), "case {case}");
     });
+}
+
+/// Middle and longest edge of each tet.
+fn tets(m: &TetMesh) -> impl Iterator<Item = (Point3, f64)> + '_ {
+    m.tets.iter().map(|t| {
+        let p = t.map(|v| m.positions[v as usize]);
+        let middle = p[0] + ((p[1] - p[0]) + (p[2] - p[0]) + (p[3] - p[0])) * 0.25;
+        let edges = [(0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3)];
+        let longest = edges.map(|(i, j)| (p[j] - p[i]).length());
+        (middle, longest.into_iter().fold(0.0, f64::max))
+    })
+}
+
+/// The corners of this octahedron are all on its surface and far apart, and what
+/// they want is fulfilled by four tets around an edge of 2 through the middle.
+#[test]
+fn a_largest_edge_holds_where_all_corners_are_on_a_coarse_surface() {
+    let positions = [
+        [1.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0],
+        [-1.0, 0.0, 0.0],
+        [0.0, -1.0, 0.0],
+        [0.0, 0.0, 1.0],
+        [0.0, 0.0, -1.0],
+    ];
+    let around = (0..4).flat_map(|i| {
+        let j = (i + 1) % 4;
+        [[i, j, 4], [j, i, 5]]
+    });
+    let surface = TriangleSurface {
+        positions: positions.map(Point3).to_vec(),
+        triangles: around.collect(),
+        tags: vec![0; 8],
+    };
+    let options = TetraOptions::default();
+    assert_eq!(mesh(&surface, &options).tets.len(), 4);
+
+    let small = tetrahedralize_within(&surface, &options, &|_| 0.1).unwrap();
+    check(&surface, &small).unwrap();
+    // A regular one of this size has a volume of 0.00012.
+    assert!(small.tets.len() > 5_000, "{}", small.tets.len());
+    // The longest edges near the middle for the size there: that of all, and
+    // the one that 99% do not reach. A few get longer where a flat tet between
+    // the coarse triangles gets better by it.
+    let longest = |mesh: &TetMesh, near: f64, size: &dyn Fn(Point3) -> f64| {
+        let near = |p: Point3| p.0.map(f64::abs).iter().sum::<f64>() < near;
+        let inside = tets(mesh).filter(|(p, _)| near(*p));
+        let mut all: Vec<f64> = inside.map(|(p, edge)| edge / size(p)).collect();
+        all.sort_by(f64::total_cmp);
+        [all[all.len() * 99 / 100], all[all.len() - 1]]
+    };
+    let [most, all] = longest(&small, 0.6, &|_| 0.1);
+    assert!(most > 1.0 && most < 2.5 && all < 4.0, "{most} {all}");
+
+    // Small in the middle only, where no corner is.
+    let middle = |p: Point3| 0.1 + 0.5 * (p - Point3([0.0; 3])).length();
+    let graded = tetrahedralize_within(&surface, &options, &middle).unwrap();
+    check(&surface, &graded).unwrap();
+    let [most, all] = longest(&graded, 0.3, &middle);
+    assert!(most > 1.0 && most < 2.5 && all < 4.0, "{most} {all}");
 }

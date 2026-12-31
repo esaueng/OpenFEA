@@ -21,6 +21,7 @@ use remus_topology::explorer::solid_faces;
 use remus_topology::solid::SolidId;
 use remus_topology::Topology;
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 
 /// A mesh of the only body of a file, in millimetres, or of that of a document, in its unit.
 #[derive(Debug)]
@@ -111,8 +112,8 @@ pub fn mesh_step_with(
     let own = own_faces(sizes, &numbers);
     let every: Vec<FaceSize> = own.concat();
     let mut made = mesh_body(&topology, solid, options, &every)?;
+    made.face_sizes = in_numbers(sizes, &own, &made.face_sizes, &made.mesh);
     renumber(&mut made.mesh, &numbers);
-    made.face_sizes = in_numbers(sizes, &own, &made.face_sizes);
     Ok(made)
 }
 
@@ -227,37 +228,55 @@ fn own_faces(sizes: &[FaceSize], numbers: &[u32]) -> Vec<Vec<FaceSize>> {
     sizes.iter().map(own).collect()
 }
 
-/// What became of the sizes, from what became of those of [`own_faces`].
-fn in_numbers(sizes: &[FaceSize], own: &[Vec<FaceSize>], made: &[SizedFace]) -> Vec<SizedFace> {
+/// What became of the sizes, from what became of those of [`own_faces`] in
+/// `mesh`, whose faces have the numbers of the solid.
+fn in_numbers(
+    sizes: &[FaceSize],
+    own: &[Vec<FaceSize>],
+    made: &[SizedFace],
+    mesh: &QuadraticMesh,
+) -> Vec<SizedFace> {
     let mut made = made.iter();
-    let both = |a: Outcome, b: Outcome| match (a, b) {
-        (
-            Outcome::Applied {
-                used_size,
-                mean_edge: mean,
-                longest_edge: longest,
-            },
-            Outcome::Applied {
-                mean_edge,
-                longest_edge,
-                ..
-            },
-        ) => Outcome::Applied {
-            used_size,
-            mean_edge: f64::midpoint(mean, mean_edge),
-            longest_edge: longest.max(longest_edge),
-        },
-        _ => a,
-    };
     let one = |(size, own): (&FaceSize, &Vec<FaceSize>)| {
-        let parts = made.by_ref().take(own.len()).map(|made| made.outcome);
+        let mut outcome = made.by_ref().take(own.len()).next()?.outcome;
+        made.by_ref().take(own.len() - 1).for_each(drop);
+        if let Outcome::Applied {
+            mean_edge,
+            longest_edge,
+            ..
+        } = &mut outcome
+        {
+            if own.len() > 1 {
+                (*mean_edge, *longest_edge) = edges_on(mesh, own);
+            }
+        }
         Some(SizedFace {
             face: size.face,
             requested_size: size.size,
-            outcome: parts.reduce(both)?,
+            outcome,
         })
     };
     sizes.iter().zip(own).filter_map(one).collect()
+}
+
+/// Mean and largest length of the edges on these faces together, between the
+/// corners of the elements. One between two of the faces counts once.
+fn edges_on(mesh: &QuadraticMesh, faces: &[FaceSize]) -> (f64, f64) {
+    let is_there = |tag: &u32| faces.iter().any(|own| own.face == *tag);
+    let mut seen = HashSet::new();
+    let (mut sum, mut longest) = (0.0, 0.0_f64);
+    let all = mesh.triangles.iter().zip(&mesh.tags);
+    for (t, _) in all.filter(|(_, tag)| is_there(tag)) {
+        for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+            if seen.insert((a.min(b), a.max(b))) {
+                let [p, q] = [a, b].map(|v| mesh.positions[v as usize]);
+                let length = (q - p).length();
+                sum += length;
+                longest = longest.max(length);
+            }
+        }
+    }
+    (sum / seen.len().max(1) as f64, longest)
 }
 
 /// Give the faces of a mesh other numbers.
@@ -907,6 +926,34 @@ END-ISO"
         for (sum, count) in halves {
             assert!((0.8..=1.15).contains(&(sum / count)), "{}", sum / count);
         }
+    }
+
+    /// Every edge of such a face counts once, also where its two halves meet.
+    #[test]
+    fn the_edges_of_a_ball_are_measured_once_each() {
+        let rule = FaceSize { face: 0, size: 2.0 };
+        let made = mesh_step_with(BALL.as_bytes(), &MeshOptions::new(4.0), &[rule]).unwrap();
+        let mesh = &made.mesh;
+        let sides = mesh
+            .triangles
+            .iter()
+            .flat_map(|t| [(0, 1), (1, 2), (2, 0)].map(|(i, j)| (t[i].min(t[j]), t[i].max(t[j]))));
+        let sides: std::collections::BTreeSet<_> = sides.collect();
+        let length = |(a, b): &(u32, u32)| {
+            (mesh.positions[*b as usize] - mesh.positions[*a as usize]).length()
+        };
+        let mean = sides.iter().map(length).sum::<f64>() / sides.len() as f64;
+        let longest = sides.iter().map(length).fold(0.0, f64::max);
+        let Outcome::Applied {
+            mean_edge,
+            longest_edge,
+            ..
+        } = made.face_sizes[0].outcome
+        else {
+            panic!("applied")
+        };
+        assert!((mean_edge / mean - 1.0).abs() < 1e-12, "{mean_edge} {mean}");
+        assert_eq!(longest_edge, longest);
     }
 
     /// The bodies of a STEP file as an arena document.

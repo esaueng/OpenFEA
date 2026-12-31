@@ -20,7 +20,7 @@ use openfea_tetra::math::{HashMap, HashSet, Point3};
 
 use crate::carrier::{EdgeCarrier, FaceCarrier, distance};
 use crate::part::Foot;
-use crate::prepare::Prepared;
+use crate::prepare::{Prepared, triangle_area};
 use crate::stretch::Map;
 use crate::surface::SurfaceMesh;
 use crate::{MeshError, MeshOptions};
@@ -130,6 +130,8 @@ fn unused(wanted: &[FaceSize], faces: usize, general: f64) -> Vec<Option<Unused>
 pub struct Rules {
     /// One for each face at most, all below [`Self::general`].
     used: Vec<FaceSize>,
+    /// Area of each of these faces.
+    areas: Vec<f64>,
     /// The largest size as asked for. The sizes on the faces get larger with it.
     general: f64,
     growth: f64,
@@ -152,6 +154,7 @@ impl Rules {
             .collect();
         (!used.is_empty()).then(|| Self {
             pieces: used.iter().flat_map(|r| pieces(prepared, *r)).collect(),
+            areas: used.iter().map(|r| area(prepared, r.face)).collect(),
             used,
             general: options.max_size,
             growth: options.growth.min(GROWTH),
@@ -169,6 +172,13 @@ impl Rules {
             .iter()
             .map(|r| r.size)
             .fold(f64::INFINITY, f64::min)
+    }
+
+    /// Fewest triangles on these faces with sizes `factor` times as large, where
+    /// none is above the `largest` area for its size.
+    pub fn triangles(&self, factor: f64, largest: impl Fn(f64) -> f64) -> f64 {
+        let on = |(rule, area): (&FaceSize, &f64)| area / largest(rule.size * factor);
+        self.used.iter().zip(&self.areas).map(on).sum()
     }
 
     /// The sizes, each `factor` times as large.
@@ -344,6 +354,14 @@ impl PartialEq for Open<'_, '_> {
 }
 
 impl Eq for Open<'_, '_> {}
+
+/// Area of a face on the first triangulation.
+fn area(prepared: &Prepared<'_>, face: u32) -> f64 {
+    let start = &prepared.start;
+    let own = start.triangles.iter().zip(&start.faces);
+    let own = own.filter(|(_, tag)| **tag == face);
+    own.map(|(t, _)| triangle_area(start, t)).sum()
+}
 
 /// A face and its edges, close enough to the exact ones.
 fn pieces(prepared: &Prepared<'_>, rule: FaceSize) -> Vec<Piece> {
