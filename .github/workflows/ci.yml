@@ -78,6 +78,10 @@ jobs:
 
   # The mesher shares the workspace, and so the version of Remus, with the STEP
   # reader. It compiles much of Remus too. The app does not use it yet.
+  #
+  # Its accuracy checks solve on its meshes. They also run when only something
+  # they solve with changed (`solved-with.txt`), and then nothing but the
+  # mesher they need is compiled, without optimisation.
   mesher:
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -87,24 +91,32 @@ jobs:
           persist-credentials: false
           fetch-depth: 2
       - id: sources
-        run: git diff --quiet HEAD^1 -- libs/openfea-mesher libs/openfea-cad libs/openfea-mesh-intake/fixtures .github/workflows/ci.yml || echo "changed=true" >> "$GITHUB_OUTPUT"
+        run: |
+          mesher=(libs/openfea-mesher libs/openfea-cad libs/openfea-mesh-intake/fixtures .github/workflows/ci.yml)
+          mapfile -t solver < <(grep -v '^#' libs/openfea-mesher/accuracy/solved-with.txt)
+          git diff --quiet HEAD^1 -- "${mesher[@]}" || echo "changed=true" >> "$GITHUB_OUTPUT"
+          git diff --quiet HEAD^1 -- "${mesher[@]}" "${solver[@]}" || echo "accuracy=true" >> "$GITHUB_OUTPUT"
+      - if: steps.sources.outputs.accuracy
+        run: rustup toolchain install
+        working-directory: libs/openfea-cad
       - if: steps.sources.outputs.changed
         run: |
-          rustup toolchain install
-          npm --prefix ../openfea-mesher run lint:rust
-          npm --prefix ../openfea-mesher run test:rust
-          npm --prefix ../openfea-mesher run test:qualification
-          node scripts/build-wasm.mjs --mesher-works
+          npm run lint:rust
+          npm run test:rust
+          npm run test:qualification
+        working-directory: libs/openfea-mesher
+      - if: steps.sources.outputs.accuracy
+        run: node scripts/build-wasm.mjs --mesher-works
         working-directory: libs/openfea-cad
       # Solves on the meshes of the build that the step above made. Without
       # optimisation it takes a few times longer, but the meshes are the same.
-      - if: steps.sources.outputs.changed
+      - if: steps.sources.outputs.accuracy
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - if: steps.sources.outputs.changed
+      - if: steps.sources.outputs.accuracy
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-      - if: steps.sources.outputs.changed
+      - if: steps.sources.outputs.accuracy
         run: |
           pnpm install --frozen-lockfile --ignore-scripts
           pnpm build:core

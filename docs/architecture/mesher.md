@@ -117,7 +117,7 @@ pnpm --filter @openfea/mesher build:wasm
 pnpm --filter @openfea/mesher test:accuracy
 ```
 
-The second command takes a few minutes, the last one about a minute and a half. CI runs it in the job `mesher`, with the build without optimisation that this job makes anyway. The meshes of both builds are the same to the last bit.
+The second command takes a few minutes, the last one about a minute and a half. CI runs it in the job `mesher`, with the build without optimisation that this job makes anyway. It runs there when the mesher changed, and also when anything the checks solve with did: `accuracy/solved-with.txt` lists that, and `scripts/accuracy-imports.test.mjs` fails when they import something that is not on the list. The meshes of both builds are the same to the last bit.
 
 Sizes are in mm. Those of the bars and of the pipe are what the app chooses with its medium preset, that of the plate is what the app's own case asks of Gmsh, and the other plates have it in proportion to their holes. No size was chosen by its result. "Nearby" is the range of errors at 0.9, 0.95, 1, 1.05 and 1.1 times the size, which are other meshes of the same fineness. The last two columns have elements 1.5 times larger and smaller. All but the larger ones have to be within the tolerance, and an error may not grow with smaller elements by more than a small margin written beside it.
 
