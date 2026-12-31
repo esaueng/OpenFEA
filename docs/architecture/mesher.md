@@ -549,29 +549,32 @@ Without the option `bodies` a file with several bodies is refused, as before. Wi
 - `"only": [0, 2]` leaves out the others. The numbers are those that `read_step` gives the bodies, from 0.
 - `"fuse": "touching"` joins all bodies that touch or overlap before they are meshed. `"fuse": [[0, 1], [2, 4]]` joins those of each group, which have to become one piece, and nothing else.
 
+**Only a build with the feature `joining` can join.** The feature `mesher` alone is much smaller (see [In the browser](#in-the-browser)). It does all of the above but `fuse`, which it refuses with the code `no-joining` and "this build of the mesher can not join bodies, only mesh them apart". The checks in CI run on both, and the qualification list and the accuracy checks on the one that joins.
+
 **What the answer has.** The arrays are those of a single body, for all bodies one after another. After them comes one more, with the lowest number of the bodies that each element is in. The tag of a boundary triangle is a place in `faces` of the head, and there are the faces of the file that the triangle is on, counted over all bodies in the order of the reader. If nothing is joined or left out, that is the same number. `hiddenFaces` are the faces of meshed bodies that have no triangle, because they are inside a joined body. `bodies` says for each mesh which bodies it is made of, how many nodes, elements and triangles it has, its lowest SICN, and what was done to keep the node limit.
 
 **Joining** is the exact union of the kernel, two bodies at a time. What only touches at a point, along a line or not at all is no single piece. With `"touching"` such bodies stay apart, unless the kernel refuses to join them, and then the call is refused. Whether the kernel can make a union can depend on the order, so three orders are tried: that of the file, the largest first, and the last first.
 
-**Where a face comes from has to be certain**, because supports and loads are on faces of the file. The kernel records for every face of a union which face it was cut from. That is not enough where two bodies lie flush: such a face is on one of each, and the kernel names one. So at least 64 points spread over each face of the union are held against the exact faces of all bodies in it:
+**Where a face comes from has to be certain**, because supports and loads are on faces of the file. The kernel records for every face of a union which face it was cut from. That is not enough where two bodies lie flush: such a face is on one of each, and the kernel names one. So at least 64 points spread over each face of the union are held against the exact faces of all bodies in it, and then the borders of the two faces against each other:
 
 - A face of a body is named if all points are on it, with the body on the same side. The kernel cuts faces where the border of another one crosses them, so some points on it and some not is an error.
+- The points are not close to a border and can miss one. So points along the exact edges of both faces are looked at too: no edge of the face of the body may run inside the face of the union, and that one may not go beyond the other. On a flat face this is told by the edges alone. A face that ends within 1e-6 + 1e-9 times the size of the body (in the unit of the file) of another one still counts as ending there. Everything from 1.2 times that on was noticed, for blocks and rods of 1 to 10,000 and up to 1e6 from the origin.
 - The face that the kernel named has to be among these.
 - Points on every face of the bodies have to be on a face of the union that names it, or inside or against another body. So no face is lost without a word.
 
 If any of this does not hold there is no mesh. The areas of all faces and the volumes were compared with a count of cells for 1,500 random sets of blocks on a grid, most with flush faces: 841 were joined, all of them right, 206 were refused, all with bodies that touch at an edge or a corner.
 
-**The node limit is for all bodies together.** If the sizes asked for fit, each body has the mesh that it has alone, to the last bit. If not, the nodes are shared in proportion to what the bodies need. The one that needs the fewest is first, and what it leaves goes to the others.
+**The node limit is for all bodies together.** If the sizes asked for fit, each body has the mesh that it has alone, to the last bit. If not, the nodes are shared in proportion to what the bodies need. The one that needs the fewest is first, and what it leaves goes to the others. None gets less than 1.1 times what it needs with the largest elements, as long as there is enough for all.
 
 **Limits.**
 
 - Bodies that are not joined share no nodes, also where they touch. Something else has to hold them together, and nothing here says that they touch or overlap.
-- A size on a face counts in the mesh that this face is on. It does not make a separate body beside it finer. On a face that is gone or left out it says `"not-meshed"`.
+- A size on a face counts in the mesh that this face is on. Of several for one face each body only gets the finest. It does not make a separate body beside it finer. On a face that is gone or left out it says `"not-meshed"`.
 - A joined body has no walls inside, so it has one material.
 
 **A bar of two bodies.** `accuracy/bodies.accuracy.ts` joins two bars of 60 and 40 mm into one of 100 x 20 x 20 mm and bends it as `validation-cantilever` is bent. With elements of 5.2 mm the end moves 0.32% less than in theory, on nearby meshes 0.29 to 0.37% and with elements 1.5 times smaller 0.22%. The bending stress at mid-span, 10 mm beside the seam, is within 0.05%. The bars of one piece in [Solver accuracy on these meshes](#solver-accuracy-on-these-meshes) are 0.6 to 0.7% off.
 
-**Refusals.** If the bodies do not fit at the size asked for, a mesh of each with the largest elements there can be is made before the nodes are shared. A body that has too many nodes even then, or bodies whose sum times 0.65 is above the limit, end the call there. Of 53 bodies of the qualification list 47 had no mesh with fewer than 0.9 times the nodes of that one, and the lowest found has 0.65 times. So bodies at the very edge of what is possible could be refused although a mesh with elements as large as the part exists. Copies of a body are looked at once. This shows nothing for a body whose mesh loses its shape with such elements, as a spring does.
+**Refusals.** If the bodies do not fit at the size asked for, a mesh of each with the largest elements there can be is made before the nodes are shared. A body that has too many nodes even then, or bodies whose sum times 0.65 is above the limit, end the call there. Of 53 bodies of the qualification list 47 had no mesh with fewer than 0.9 times the nodes of that one, and the lowest found has 0.65 times. So bodies at the very edge of what is possible could be refused although a mesh with elements as large as the part exists. Copies of a body are looked at once. A copy has the same edges around the same faces, equal in length and area, its corners in the same places to each other, and the same sizes on its faces. This shows nothing for a body whose mesh loses its shape with such elements, as a spring does.
 
 Times in WebAssembly, in Node.js on a machine with other work:
 

@@ -72,8 +72,10 @@ browser, build a file of its own:
 node libs/openfea-cad/scripts/build-wasm.mjs --mesher /tmp/cad-mesher.wasm
 ```
 
-`--mesher-works` builds it without optimisation and meshes one file with it, as
-CI does.
+It meshes several bodies of a file apart. `--joining` after that adds the feature
+`joining`, which joins bodies first and makes the file more than twice as large.
+`--mesher-works` builds it without optimisation and meshes a few bodies with it,
+as CI does with and without `--joining`. `build:wasm` below has both features.
 
 `accuracy/` solves the validation cases of the app on meshes of the WebAssembly
 build and compares them with theory:
