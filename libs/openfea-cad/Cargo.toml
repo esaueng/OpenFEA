@@ -13,6 +13,11 @@ crate-type = ["cdylib", "rlib"]
 # The calls that mesh a part for the analysis. The committed cad.wasm has them.
 # Off by default, so that work on the reader alone does not compile the mesher.
 mesher = ["dep:openfea-mesher"]
+# Says whether a STEP file holds closed solids, and closes the gaps of a part.
+# It needs `check_step_solids` and `repair_step_solids`, which the commit of
+# Remus below does not have yet. So it does not compile, and the committed
+# cad.wasm is without it: the app then asks Gmsh.
+solids = []
 
 [dependencies]
 openfea-mesher = { workspace = true, optional = true }

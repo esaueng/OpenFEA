@@ -19,7 +19,7 @@ export type CadBody = {
 /** `origin` is a point on the axis. */
 export type CadSurface = { kind: "plane" } | { kind: "cylinder"; origin: [number, number, number]; axis: [number, number, number]; radius: number };
 
-export type CadRefusalCode = "not-solid" | "unreadable" | "no-solids" | "too-large" | "unmeasurable" | "untriangulated" | "not-closed" | "unsupported" | "unmeshed" | "stopped";
+export type CadRefusalCode = "not-solid" | "unreadable" | "no-solids" | "too-large" | "unmeasurable" | "untriangulated" | "not-closed" | "unsupported" | "unmeshed" | "stopped" | "damaged";
 
 /** The file was not read, or not meshed; nothing of it is returned. */
 export class CadRefusal extends Error {
@@ -29,15 +29,18 @@ export class CadRefusal extends Error {
   }
 }
 
-export type CadReadOptions = {
-  /** Largest distance between triangle and face, as a share of the mean side of the box around all bodies. */
-  chordRatio: number;
-  /** Largest turn of the surface normal between neighbours, in radians. */
-  angle: number;
+type TriangleLimits = {
   maxBodies?: number;
   maxFaces?: number;
   maxVertices?: number;
   maxTriangles?: number;
+};
+
+export type CadReadOptions = TriangleLimits & {
+  /** Largest distance between triangle and face, as a share of the mean side of the box around all bodies. */
+  chordRatio: number;
+  /** Largest turn of the surface normal between neighbours, in radians. */
+  angle: number;
 };
 
 /** Lengths in millimetres. */
@@ -73,8 +76,6 @@ export type SolidMesh = {
 
 /** What a file holds, whether or not its bodies are closed solids. */
 export type StepCheck = {
-  /** Set when the file is damaged, so that no program could read it: what is wrong. Nothing was counted then. */
-  damage: string | null;
   solids: number;
   /** Of all bodies, also of sheets and loose faces. */
   faces: number;
@@ -106,6 +107,9 @@ type Exports = {
   cad_read_step(input: number, length: number, chordRatio: number, angle: number, bodies: number, faces: number, vertices: number, triangles: number): number;
   cad_mesh_step(input: number, length: number, size: number, minSize: number, elementsPerCircle: number, maxNodes: number): number;
   cad_mesh_arena(input: number, length: number, size: number, minSize: number, elementsPerCircle: number, maxNodes: number): number;
+  /** These two only when it was compiled with the feature `solids`. */
+  cad_check_step?(input: number, length: number, bodies: number, faces: number, vertices: number, triangles: number): number;
+  cad_repair_step?(input: number, length: number): number;
   cad_free(block: number): void;
 };
 
@@ -122,9 +126,9 @@ export type CadReader = {
   meshStep(content: Uint8Array, options: MeshStepOptions): SolidMesh;
   /** The same for a body of Remus as it is, in the bytes of its `serializeSolids`. Lengths, also those of the options, are in its own unit. */
   meshArena(content: Uint8Array, options: MeshStepOptions): SolidMesh;
-  /** Whether the bodies of a file are closed solids. A `CadRefusal` says that this reader can not tell, for example because a face got no triangles, and not that the file is bad. */
+  /** Whether the bodies of a file are closed solids. A `CadRefusal` says that this reader can not tell, for example because a face got no triangles, and not that the file is bad. Missing when `cad.wasm` was compiled without it. */
   checkStep?(content: Uint8Array, options: { triangles: boolean }): StepCheck;
-  /** Joins faces that nearly meet and covers openings. A `CadRefusal` says that this reader can not do it, though another may. */
+  /** Joins faces that nearly meet and covers openings. A `CadRefusal` says that this reader can not do it, though another may. Missing like `checkStep`. */
   repairStep?(content: Uint8Array): StepRepair;
 };
 
@@ -157,11 +161,19 @@ export async function createCadReader(source: WebAssembly.Module | BufferSource)
   const mesh = (call: "cad_mesh_step" | "cad_mesh_arena", content: Uint8Array, { size, minSize = 0, elementsPerCircle = 0, maxNodes = 0 }: MeshStepOptions) =>
     decodeMesh(answerTo(content, (exported, input) => exported[call](input, content.byteLength, size, minSize, elementsPerCircle, maxNodes)));
 
+  const limitsOf = ({ maxBodies = 10_000, maxFaces = 20_000, maxVertices = 1_000_000, maxTriangles = 1_000_000 }: TriangleLimits) =>
+    [maxBodies, maxFaces, maxVertices, maxTriangles] as const;
+
+  const checkStep: CadReader["checkStep"] = (content, { triangles }) =>
+    decodeCheck(answerTo(content, ({ cad_check_step }, input) => cad_check_step!(input, content.byteLength, ...(triangles ? limitsOf({}) : [0, 0, 0, 0] as const))));
+  const repairStep: CadReader["repairStep"] = (content) =>
+    decodeRepair(answerTo(content, ({ cad_repair_step }, input) => cad_repair_step!(input, content.byteLength)));
+  const calls = new Set(WebAssembly.Module.exports(module).map(({ name }) => name));
+
   return {
-    readStep: (content, options) => decode(answerTo(content, ({ cad_read_step }, input) => cad_read_step(
-      input, content.byteLength, options.chordRatio, options.angle,
-      options.maxBodies ?? 10_000, options.maxFaces ?? 20_000, options.maxVertices ?? 1_000_000, options.maxTriangles ?? 1_000_000
-    ))),
+    ...(calls.has("cad_check_step") ? { checkStep } : {}),
+    ...(calls.has("cad_repair_step") ? { repairStep } : {}),
+    readStep: (content, options) => decode(answerTo(content, ({ cad_read_step }, input) => cad_read_step(input, content.byteLength, options.chordRatio, options.angle, ...limitsOf(options)))),
     meshStep: (content, options) => mesh("cad_mesh_step", content, options),
     meshArena: (content, options) => mesh("cad_mesh_arena", content, options)
   };
@@ -194,6 +206,26 @@ function decodeMesh(answer: ArrayBuffer): SolidMesh {
     faces: new Uint32Array(answer, triangleStart + 24 * triangles, triangles),
     minSicn, coarsening, stretching, straightened
   };
+}
+
+function decodeCheck(answer: ArrayBuffer): StepCheck {
+  const { header: { pictures, ...check }, start } = headerOf<Omit<StepCheck, "bodies"> & { refusal?: { code: CadRefusalCode; message: string }; pictures: Array<[positions: number, indices: number, faceOffsets: number]> }>(answer);
+  let offset = start;
+  // Copies, because the caller hands each array over on its own.
+  const next = (count: number) => answer.slice(offset, offset += 4 * count);
+  return {
+    ...check,
+    bodies: pictures.map(([positions, indices, faceOffsets]) => ({
+      positions: new Float32Array(next(positions)),
+      indices: new Uint32Array(next(indices)),
+      faceOffsets: new Uint32Array(next(faceOffsets))
+    }))
+  };
+}
+
+function decodeRepair(answer: ArrayBuffer): StepRepair {
+  const { header: { refusal: _, ...repair }, start } = headerOf<Omit<StepRepair, "step"> & { refusal?: { code: CadRefusalCode; message: string } }>(answer);
+  return { ...repair, step: new Uint8Array(answer.slice(start)) };
 }
 
 function decode(answer: ArrayBuffer): CadBody[] {
