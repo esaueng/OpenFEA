@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { roundUp } from "../../roundUp";
-import { fakeSolver, sampleWorkspace } from "../../state/testSupport";
+import { fakeSolver, sampleProject, sampleWorkspace } from "../../state/testSupport";
 import { createWorkspace, WorkspaceContext } from "../../state/workspace";
 import { patchSlice, studyOf } from "../../state/workspaceState";
 import { LoadSlider, sliderEnd } from "./LoadSlider";
@@ -35,6 +35,18 @@ describe("the end of the slider", () => {
 });
 
 describe("the load under the answer", () => {
+  test("promises an answer as soon as there is a mesh to work one out with", async () => {
+    const { state, store } = await show();
+    expect(words()).toContain("Drag to set it");
+    expect(slider().title).not.toContain("answer");
+    // A plain bar is solved without a mesh of its own.
+    const { displayModel } = await sampleProject("static_stress", "cantilever");
+    act(() => store.update((current) => patchSlice(current, "document", { displayModel })));
+    expect(state().results).toEqual({});
+    expect(words()).toContain("Try another load");
+    expect(slider().title).toContain("The answer follows it.");
+  });
+
   test("follows the hand on the part, and is stored once it is let go, as one step", async () => {
     const { state, size, undos } = await show();
     const [stored, before] = [size(), undos()];

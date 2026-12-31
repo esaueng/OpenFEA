@@ -47,8 +47,8 @@ pressed, dragged or read.
    that decides.** A goal without a true zero, such as a temperature in °C or a band,
    has no gauge.
 3. **The slider, the arrow and the number are one value.** The study gets it when it
-   is let go, as one undo step. A run that starts meanwhile solves what is on screen. Before the first run there is no mesh to work with,
-   so the slider does not promise an answer.
+   is let go, as one undo step. A run that starts meanwhile solves what is on screen. The slider
+   promises an answer once there is a mesh to work one out with, and not before.
 4. **Pointing at the slider starts the live solve**, so the answer is there when the
    drag begins. It takes no more memory than opening the load does.
 5. **Pointing at Supports or Loads shows their faces through the part.**
@@ -102,7 +102,16 @@ pressed, dragged or read.
 The choice to fold the setup is stored under a new name. In the old layout
 everybody closed that card to see the part, which says nothing about this one.
 
-## Next
+## The mesh of a sample made ahead
 
-- **The mesh of a sample made ahead**, so that the first drag already has an answer. It was
-  planned with increment 4 and touches the runs and not the look, so it comes on its own.
+The first drag on a sample has an answer without a run. It came on its own after increment 4,
+as it touches the runs and not the look.
+
+- A static stress sample is meshed as it opens. Only the bracket needs it: a plain bar is solved
+  on a grid of its own. A part of one's own is not meshed unasked, as that can take minutes.
+- It keeps nobody from anything. A run, a mesh or a mesh check that somebody asks for stops it and
+  makes its own, so a run is never later than it was without it.
+- It is no edit: there is no step to undo, and a sample that nobody touched is still dropped from
+  the library when another project opens.
+- It is not used once the element size changed or a run has started. Where it fails, only the log says so.
+- A browser that is set to save data does not load the mesher before somebody asks for it.

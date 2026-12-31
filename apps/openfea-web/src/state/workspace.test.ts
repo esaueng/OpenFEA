@@ -346,6 +346,41 @@ describe("opening another project", () => {
     expect((await names()).sort()).toEqual(["Beam Demo", "New part"]);
   });
 
+  test("a sample is meshed before its first run, and is still one that nobody changed", async () => {
+    const { workspace } = start();
+    await workspace.projects.loadSample();
+    await vi.waitFor(() => expect(activeStudyOf(workspace).meshSettings.summary?.source).toBe("core_solver"));
+    expect(workspace.select.canUndo(workspace.store.getState())).toBe(false);
+    expect(await workspace.persistence.unsavedWork()).toBeNull();
+    const { workspace: again } = await reload();
+    expect(activeStudyOf(again).meshSettings.summary?.source).toBe("core_solver");
+    await create(again);
+    await again.persistence.flush();
+    expect(await names()).toEqual(["New part"]);
+    // What somebody changed first stays theirs.
+    await again.projects.loadSample();
+    again.documents.renameProject("Mine");
+    await vi.waitFor(() => expect(activeStudyOf(again).meshSettings.summary?.source).toBe("core_solver"));
+    await create(again);
+    await again.persistence.flush();
+    expect(await names()).toContain("Mine");
+  });
+
+  test("only a sample whose answer can follow a load is meshed before its first run", async () => {
+    const generateMesh = vi.fn(() => new Promise(() => undefined));
+    const { workspace } = start({ services: { generateMesh: generateMesh as never } });
+    await workspace.projects.loadSample("bracket", "modal_analysis");
+    // A plain bar is solved on a grid of its own.
+    await workspace.projects.loadSample("cantilever", "static_stress");
+    await create(workspace);
+    expect(generateMesh).not.toHaveBeenCalled();
+    await workspace.projects.loadSample("bracket", "static_stress");
+    expect(generateMesh).toHaveBeenCalledTimes(1);
+    expect(workspace.store.getState().mesh.ahead).not.toBeNull();
+    await create(workspace);
+    expect(workspace.store.getState().mesh.ahead).toBeNull();
+  });
+
   test("the list says what the study that is open asks, and what its results say", async () => {
     const { workspace, solver } = start();
     const listed = async () => { await workspace.persistence.flush(); return (await shelf.list())[0]!.openStudy; };

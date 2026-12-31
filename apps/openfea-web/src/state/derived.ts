@@ -1,4 +1,5 @@
 import { solverSurfaceMeshFromModel } from "@openfea/core";
+import { hasActualCoreVolumeMesh, isComplexGeometry } from "@openfea/core-adapter";
 import { manufacturingProcessForId, normalizeManufacturingParameters, resolveMaterial } from "@openfea/materials";
 import { isBucklingResultSummary, isModeShapeResultSummary, isStructuralResultSummary, isThermalResultSummary } from "@openfea/schema";
 import type { Project, ResultField, Study } from "@openfea/schema";
@@ -497,6 +498,13 @@ export function createWorkspaceSelectors() {
     const missing = meshGaps(gaps(state));
     return missing.length ? `Missing before it can be meshed: ${missingText(missing)}` : null;
   };
+  /** Whether the solver needs no mesh for the part, or has it. Looking takes milliseconds, and the store changes with every step of a load. */
+  const isMeshed = createSelector(
+    (state: WorkspaceState) => [study(state), displayModel(state)],
+    (current, model) => Boolean(current && model && (!isComplexGeometry(model, current) || hasActualCoreVolumeMesh(current, model)))
+  );
+  /** Whether the answer can follow a load of the open study, also before its first run. */
+  const canFollowLoad = (state: WorkspaceState) => study(state)?.type === "static_stress" && isMeshed(state) && gaps(state).length === 0;
   const canUndo = (state: WorkspaceState) => state.document.undo.length > 0 && !isSolving(state);
   const canRedo = (state: WorkspaceState) => state.document.redo.length > 0 && !isSolving(state);
 
@@ -680,7 +688,7 @@ export function createWorkspaceSelectors() {
     frameIndexes, visualFramePosition, visualOrdinalPosition, visibleFields, playbackCacheKey,
     activeResultSelection, resultDisplayEligible, canonicalField, colorScaleKey, colorScale, pins, resolvedProbes, sectionContours, automaticDeformationFactor,
     viewMode, drawnView, quantities, cases, shownCase, newLoadCase, caseResults, shapes, positions, resultPositions, bentShape, drawnBent, showsModes,
-    modelBodyIds, gaps, movement, takeOver, answer, staticAnswer, awaitsRule, figuresAreUnreal, meshCheck, comparesTwoMeshes, trust, notJudgedWithin, outline, openRow, naturalFrequencies, canSolve, canRun, checkStep, canUndo, canRedo, runError, meshError, meshObstacle, runProgress, notice, liveNeeds, liveFigures, liveAnswer, holdsToText, livePicture, liveMovementPeak, openSetup, openSize, isBeyondRun, answerAtOpenSize, strip, answerActions, panelActions, phonePanelActions, reportDisabled,
+    modelBodyIds, gaps, movement, takeOver, answer, staticAnswer, awaitsRule, figuresAreUnreal, meshCheck, comparesTwoMeshes, trust, notJudgedWithin, outline, openRow, naturalFrequencies, canSolve, canRun, isMeshed, canFollowLoad, checkStep, canUndo, canRedo, runError, meshError, meshObstacle, runProgress, notice, liveNeeds, liveFigures, liveAnswer, holdsToText, livePicture, liveMovementPeak, openSetup, openSize, isBeyondRun, answerAtOpenSize, strip, answerActions, panelActions, phonePanelActions, reportDisabled,
     assignedFaceTints, loadMarkers, caseLoadMarkers, resultLoadMarkers, holeWallPicking, boxedEntry, shownStep, shownEntry, pickedFor, pulledLoadId, supportMarkers, printLayerOrientation, meshPreviewSurface
   };
 }

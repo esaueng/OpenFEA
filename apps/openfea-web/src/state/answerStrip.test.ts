@@ -73,6 +73,16 @@ describe("while something is being worked out", () => {
     expect(strip().sentence).toBe("Static stress: Meshing the volume.");
   });
 
+  test("a mesh that nobody asked for leaves the run on offer, and only says that it is being made", async () => {
+    const { store, studyId, strip, buttons, documents } = await open();
+    documents.setMeshSizing({ preset: "fine" });
+    expect(strip()).toMatchObject({ word: "Ready to run", sentence: "The mesh is made first." });
+    store.update((state) => patchSlice(state, "mesh", { ahead: { studyId } }));
+    expect(strip()).toMatchObject({ word: "Ready to run", sentence: "The part is being meshed." });
+    expect(strip().progress).toBeUndefined();
+    expect(buttons()).toEqual(["Run simulation"]);
+  });
+
   test("the mesher says its phase without the attempt it is at", async () => {
     const { store, studyId, strip } = await open();
     store.update((state) => patchSlice(state, "mesh", { active: { studyId, progress: { phase: "mesh3d", phaseIndex: 4, phaseCount: 8, message: "Meshing the volume (attempt 3 at 8 mm)." } } }));

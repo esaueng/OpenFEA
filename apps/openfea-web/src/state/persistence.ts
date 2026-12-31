@@ -232,6 +232,14 @@ export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectSto
       ].join(" and ") || null;
     },
 
+    /** Changes the project without the user. A sample nobody touched is still one after it. */
+    amend(change: () => void): void {
+      const target = open;
+      const wasUntouched = target && isUntouched(target, store.getState());
+      change();
+      if (wasUntouched) target.untouchedProject = store.getState().document.project;
+    },
+
     /** A file the user has holds the project in full, as it is in this state. */
     noteFile(state: WorkspaceState): void {
       if (open) open.inFile = projectContent(state);

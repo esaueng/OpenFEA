@@ -2,9 +2,9 @@ import { durationBucket, isAnalyticsEnabled, trackDetail, trackUsage } from "../
 import type { ConvergenceProbe } from "../meshConvergence";
 import { amendProject, replaceStudy, studyById } from "./projectDocument";
 import { meshInputsSignature, runInputsSignature } from "./runInputs";
-import { isAbortError, log, say, type WorkspaceRuntime } from "./runtime";
+import { errorMessage, isAbortError, log, say, type WorkspaceRuntime } from "./runtime";
 import type { WorkspaceServices } from "./services";
-import { isSolverRunning, patchSlice, reasonAfterMeshing, studyOf, withMessage, withNews } from "./workspaceState";
+import { isSolverRunning, isSolving, patchSlice, reasonAfterMeshing, studyOf, withLogNote, withMessage, withNews } from "./workspaceState";
 
 export type MeshController = ReturnType<typeof createMeshController>;
 
@@ -12,15 +12,55 @@ type MeshServices = Pick<WorkspaceServices, "generateMesh" | "cancelMeshing" | "
 
 export const MESH_INPUTS_CHANGED_MESSAGE = "The study changed while the mesh was being generated, so that mesh was not used. Generate the mesh again.";
 
-export function createMeshController(runtime: WorkspaceRuntime, services: MeshServices) {
+/** The mesher is a download of 12 MB. Somebody who pays for each one gets it when they ask for it. */
+const savesData = () => Boolean((navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData);
+
+export function createMeshController(runtime: WorkspaceRuntime, services: MeshServices, hooks: { /** Makes a change to the project that is none of the user's. */ amend?: (change: () => void) => void } = {}) {
   const { store, select, edits } = runtime;
   let convergenceAbort: AbortController | null = null;
+  // Each mesh made ahead takes a new number. One that holds an old number is not used.
+  let aheadGeneration = 0;
+
+  function dropAhead(): void {
+    aheadGeneration += 1;
+    store.update((state) => (state.mesh.ahead ? patchSlice(state, "mesh", { ahead: null }) : state));
+  }
 
   function fail(studyId: string, message: string, logMessage = message): void {
     store.update((state) => withMessage(patchSlice(state, "mesh", { active: null, failure: { studyId, message } }), logMessage));
   }
 
   return {
+    /**
+     * Meshes the open study before anybody asks for it, so that its answer can follow a load before the first run.
+     * A run and a mesh that somebody asks for stop it and make their own. Only the log says how it went: they will say it themselves.
+     */
+    async prepare(): Promise<void> {
+      const state = store.getState();
+      const { project, displayModel } = state.document;
+      const study = studyOf(state);
+      if (!project || !displayModel || !study || select.isMeshed(state) || isSolving(state) || state.mesh.active || select.meshObstacle(state) || savesData()) return;
+      const own = ++aheadGeneration;
+      store.update((current) => patchSlice(current, "mesh", { ahead: { studyId: study.id } }));
+      try {
+        const meshed = await services.generateMesh(study.id, study.meshSettings.preset, study, displayModel);
+        if (own !== aheadGeneration) return;
+        const { document } = store.getState();
+        const latest = studyById(document.project, study.id);
+        // A run that started meanwhile has a mesh of its own, and its results would be outdated with this one.
+        if (!document.project || latest?.meshSettings !== study.meshSettings || isSolving(store.getState()) || meshInputsSignature(document.project, latest) !== meshInputsSignature(project, study)) return;
+        const amend = hooks.amend ?? ((change) => change());
+        amend(() => store.update((current) => withLogNote({
+          ...current,
+          document: amendProject(current.document, reasonAfterMeshing(current, study.id), (latestProject) => replaceStudy(latestProject, { ...latest, meshSettings: meshed.study.meshSettings }))
+        }, meshed.message)));
+      } catch (error) {
+        if (own === aheadGeneration && !isAbortError(error)) store.update((current) => withLogNote(current, `The part could not be meshed before a run: ${errorMessage(error, "unknown reason")}`));
+      } finally {
+        if (own === aheadGeneration) dropAhead();
+      }
+    },
+
     /** Meshes the open study at its stored size. */
     async generate(): Promise<void> {
       if (!edits.commit()) return;
@@ -34,6 +74,7 @@ export function createMeshController(runtime: WorkspaceRuntime, services: MeshSe
 
       const startedAt = isAnalyticsEnabled() ? performance.now() : null;
       trackDetail("feature_category", "mesh");
+      dropAhead();
       store.update((current) => patchSlice(current, "mesh", {
         failure: null,
         active: { studyId: study.id, progress: { phase: "load", phaseIndex: 0, phaseCount: 8, message: "Loading the mesher (Gmsh)." } }
@@ -132,6 +173,7 @@ export function createMeshController(runtime: WorkspaceRuntime, services: MeshSe
     /** Stops everything because the project was closed. */
     abandon(reason: string): void {
       convergenceAbort?.abort();
+      dropAhead();
       services.cancelMeshing(reason);
     }
   };

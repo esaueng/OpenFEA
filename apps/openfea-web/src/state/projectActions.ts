@@ -32,7 +32,7 @@ type ProjectServices = Pick<WorkspaceServices, "loadSampleProject" | "createProj
 
 export interface ProjectCollaborators {
   runs: Pick<RunController, "abandon">;
-  meshes: Pick<MeshController, "abandon">;
+  meshes: Pick<MeshController, "abandon" | "prepare">;
   persistence: PersistenceController;
   storage: Pick<ProjectStorage, "open">;
   results: Pick<ResultLoader, "read">;
@@ -162,6 +162,7 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
         store.update((state) => patchSlice(state, "drafts", { sampleModel: sample, sampleAnalysisType: analysisType }));
         const isFirst = sample === FIRST_SAMPLE.id && analysisType === FIRST_SAMPLE.analysisType;
         if (isFirst || (load !== undefined && analysisType === "static_stress")) store.update(withLoadToPull);
+        if (analysisType === "static_stress") void meshes.prepare();
       }
       if (outcome === "edited") failToOpen(notOpened("The sample"));
     } catch (error) {
