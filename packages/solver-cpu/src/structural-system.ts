@@ -7,6 +7,7 @@ import {
 } from "@openfea/core";
 import type { Kernel } from "@openfea/kernel";
 import { CadFaces } from "./cad-faces";
+import { collectElementCoordinates } from "./element";
 import { findFreeMotions } from "./free-motion";
 import { computeTet4Geometry } from "./geometry";
 import {
@@ -16,7 +17,6 @@ import {
 import {
   assembleSparseStiffness,
   collectConstraints,
-  collectElementCoordinates,
   elementNodeCountForBlock,
   enumerateFreeDofs,
   hasAdvancedLoadPrimitives

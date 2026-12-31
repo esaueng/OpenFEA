@@ -1,9 +1,9 @@
 import { facetQuadrature, RigidResistance, type BearingCylinder, type NormalizedOpenFEAModel, type RigidPart, type RigidTerm } from "@openfea/core";
-import { radialAt, type CadFace, type CadFaces } from "./cad-faces";
+import type { CadFace, CadFaces } from "./cad-faces";
 import type { ContactPoints } from "./contact-geometry";
 import { activeElasticSupports } from "./elastic-support";
 import type { CpuSolverError } from "./types";
-import { along, dot as dotOf, subtract, unit, type Vec3 } from "./vectors";
+import { along, dot as dotOf, radialAt, subtract, unit, type Vec3 } from "./vectors";
 
 /**
  * Rigid motion of whole parts that no support, tie or contact resists, such as
