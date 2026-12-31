@@ -175,8 +175,7 @@
   display: flex;
   align-items: center;
   gap: var(--sp-1);
-  /* Up to the view cube. */
-  max-width: calc(100% - 212px);
+  max-width: calc(100% - 2 * var(--sp-3));
   min-height: var(--control-h-sm);
   margin: 0;
   padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-2);
@@ -205,13 +204,16 @@
   bottom: calc(2 * var(--sp-3) + var(--control-h-xl));
 }
 
-/* In a low view the strip would lie on the part at the lower edge. */
 .viewer-shell.compact .face-strip {
-  top: var(--sp-15);
-  bottom: auto;
+  bottom: var(--sp-2);
   left: var(--sp-2);
   max-width: calc(100% - 2 * var(--sp-2));
   padding-block: 0;
+}
+
+/* Over the scale. */
+.viewer-shell.compact:has(> .legend-band) .face-strip {
+  bottom: 54px;
 }
 
 .viewer-canvas:focus-visible {

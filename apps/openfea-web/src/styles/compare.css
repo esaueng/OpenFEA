@@ -169,14 +169,6 @@
   grid-area: 3 / 1;
 }
 
-.viewer-shell.comparing > :is(.viewer-fit, .view-cube) {
-  grid-area: 3 / 1 / 4 / -1;
-}
-
-.viewer-shell.comparing[data-in-scene="left"] > :is(.viewer-fit, .view-cube) {
-  grid-column: 1 / 2;
-}
-
 /* The unit takes a line of its own where the name needs the room. */
 .viewer-shell.comparing > .analysis-legend .legend-heading {
   flex-wrap: wrap;

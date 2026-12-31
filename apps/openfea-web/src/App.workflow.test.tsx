@@ -63,15 +63,15 @@ const newProject = () => fireEvent.change(screen.getByLabelText("Part file"), { 
 
 /** Opens the setup where it is closed, and closes it where it is open. */
 const toggleSetup = () => fireEvent.click(document.querySelector<HTMLElement>(".settings-open") ?? screen.getByRole("button", { name: "Close the setup" }));
-/** Goes where all settings are listed, from the form that takes their place in a wide window. */
+/** Goes where all settings are listed, from the form or on a phone the table that takes their place. */
 function outline() {
-  if (!screen.queryByRole("tree", { name: "Project outline" }) && !document.querySelector(".phone-bar")) {
+  if (!screen.queryByRole("tree", { name: "Project outline" })) {
     for (const name of [/^Back to all /, /^Setup/]) {
       const back = screen.queryByRole("button", { name });
-      if (back) fireEvent.click(back);
+      if (back && back.getAttribute("aria-pressed") !== "true") fireEvent.click(back);
     }
-    const all = screen.getByRole("button", { name: "All settings" });
-    if (all.getAttribute("aria-pressed") === "false") fireEvent.click(all);
+    const all = screen.queryByRole("button", { name: "All settings" });
+    if (all && all.getAttribute("aria-pressed") !== "true") fireEvent.click(all);
   }
   return within(screen.getByRole("tree", { name: "Project outline" }));
 }
@@ -1475,7 +1475,7 @@ describe("on a phone", () => {
   });
   afterEach(() => vi.restoreAllMocks());
 
-  const place = () => ["Outline", "Details", "Tables"].filter((name) => screen.getByRole("button", { name }).getAttribute("aria-pressed") === "true").join();
+  const place = () => ["Setup", "Details", "Tables"].filter((name) => screen.getByRole("button", { name }).getAttribute("aria-pressed") === "true").join();
   const escapeHere = () => fireEvent.keyDown(document.activeElement!, { key: "Escape" });
   const isIn = (selector: string) => document.activeElement!.closest(selector) !== null;
   const table = () => screen.queryByRole("region", { name: "Loads and cases" });
@@ -1490,41 +1490,40 @@ describe("on a phone", () => {
     await waitFor(() => expect(screen.queryByRole("button", { name: "Stop" })).toBeNull());
   };
 
-  test("a row of the outline leads to its form, with the keyboard in the panel", async () => {
+  test("a tile of the setup and a row of all settings lead to their form, with the keyboard in it", async () => {
     await openSample();
-    click("Outline");
-    expect(place()).toBe("Outline");
+    expect(place()).toBe("Setup");
+    click(/^Loads/);
+    expect(place()).toBe("Details");
+    await waitFor(() => expect(isIn(".side-panel h2")).toBe(true));
     goTo("L1");
     expect(place()).toBe("Details");
     expect(field("Force").value).toBe("1000");
     await waitFor(() => expect(isIn(".side-panel h2")).toBe(true));
   });
 
-  test("Escape leaves the outline, from a row and from the button that opened it", async () => {
+  test("Escape closes the form to the setup it was opened from", async () => {
     await openSample();
-    click("Outline");
-    item("L1").focus();
-    escapeHere();
-    expect(place()).toBe("Details");
+    goTo("L1");
     await waitFor(() => expect(isIn(".side-panel h2")).toBe(true));
-    click("Outline");
-    screen.getByRole("button", { name: "Outline" }).focus();
     escapeHere();
-    expect(place()).toBe("Details");
+    escapeHere();
+    expect(place()).toBe("Setup");
+    expect(screen.getByRole("tree", { name: "Project outline" })).toBeTruthy();
   });
 
-  test("a new study that is given up leads back to the outline", async () => {
+  test("a new study that is given up leads back to the button that asks for one", async () => {
     await openSample();
-    click("Outline");
+    outline();
+    screen.getByRole("button", { name: "New study" }).focus();
     click("New study");
     fireEvent.keyDown(screen.getByRole("dialog", { name: "New study" }), { key: "Escape" });
-    expect(place()).toBe("Outline");
+    expect(place()).toBe("Setup");
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "New study" })));
   });
 
   test("Escape in a table closes the table, not the form under it", async () => {
     await openSample();
-    click("Outline");
     goTo("L1");
     click("Tables");
     table()!.focus();
@@ -1549,7 +1548,6 @@ describe("on a phone", () => {
 
   test("a load put on a face while a table is open is asked for its size, with the cursor there", async () => {
     await openSample();
-    click("Outline");
     goTo("Loads");
     await waitFor(() => expect(isIn(".side-panel h2")).toBe(true));
     click("Tables");
@@ -1565,7 +1563,6 @@ describe("on a phone", () => {
     for (const stress of [3, 6]) {
       await startMainRun();
       await finishMainRun(stress);
-      click("Outline");
       goTo("L1");
       type(field("Force"), `${stress}00`);
       fireEvent.blur(field("Force"));
@@ -1582,14 +1579,14 @@ describe("on a phone", () => {
     });
     fireEvent.click(close);
     expect(screen.queryByRole("region", { name: "Comparison" })).toBeNull();
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Compare/ })));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: /^The part shows/ })));
   });
 
   test("a wide window takes over what is open, and gives it back", async () => {
     await setWindow(1440, 900);
     await openSample();
     await setWindow(390, 844);
-    click("Outline");
+    expect(place()).toBe("Setup");
     await setWindow(1440, 900);
     expect(document.querySelector(".phone-bar")).toBeNull();
     goTo("L1");
@@ -1605,7 +1602,6 @@ describe("on a phone", () => {
 
   test("what is typed stays when the window gets wide or narrow, also in the material library", async () => {
     await openSample();
-    click("Outline");
     goTo("L1");
     type(field("Force"), "2500");
     await setWindow(1440, 900);
@@ -1614,7 +1610,6 @@ describe("on a phone", () => {
     await setWindow(390, 844);
     expect(field("Force").value).toBe("abc");
     fireEvent.keyDown(field("Force"), { key: "Escape" });
-    click("Outline");
     goTo("Material");
     click(/^Change base material/);
     click(/Duplicate/);
@@ -1635,10 +1630,8 @@ describe("on a phone", () => {
 
   test("has the status in the bar, and what is refused also over the sheet", async () => {
     await openSample();
-    click("Outline");
     goTo("L1");
     type(field("Force"), "2 mm");
-    click("Outline");
     goTo("Material");
     expect(within(screen.getByRole("contentinfo")).getByRole("status").textContent).toMatch(/not taken/);
     expect(document.querySelector(".phone-news")!.textContent).toMatch(/not taken/);

@@ -79,13 +79,14 @@ describe("the moments of a load over time", () => {
     const bundle = overTime();
     const cases = (["Down", "Side"] as const).map((name) => ({ id: name, name, kind: "case" as const, summary: bundle.summary, fields: bundle.fields }));
     const { select, state } = await show({ ...bundle, variants: cases, variantRefs: cases.map(({ id, name, kind }) => ({ id, name, kind })), activeVariantId: "Down" } as LocalResultBundle);
-    const tabs = within(screen.getByRole("group", { name: "Load case" }));
     fireEvent.click(button("Last"));
-    await act(async () => fireEvent.click(tabs.getByRole("button", { name: /^Side/ })));
+    fireEvent.click(screen.getByRole("button", { name: /^Load case: Down/ }));
+    const side = screen.getByRole("menuitemradio", { name: /^Side/ });
+    await act(async () => fireEvent.click(side));
     expect(select.resultData(state())?.activeVariantId).toBe("Side");
     fireEvent.click(button("Largest swing"));
     expect(state().playback.frameIndex).toBe(4);
-    expect(tabs.getByRole("button", { name: /^Side/ }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: /^Load case: Side/ })).toBeTruthy();
   });
 
   test("play until one is chosen, at the chosen speed", async () => {

@@ -34,7 +34,7 @@ test("cuts along an axis, at a place and from either side, until it is closed", 
   fireEvent.click(screen.getByRole("button", { name: "Close the section" }));
   expect(plane()).toEqual({ enabled: false, axis: "z", offset: 0.37, flipped: true });
   // The row went with its button, so the focus is at the menu that brings it back.
-  expect(document.activeElement).toBe(screen.getByRole("button", { name: "View" }));
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: /^The part shows/ }));
 });
 
 test("on a phone the table makes way for the controls in the panel", async () => {

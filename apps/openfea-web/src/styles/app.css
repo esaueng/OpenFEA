@@ -334,52 +334,17 @@ img {
   overflow: hidden;
 }
 
-/* The keyboard has the same command in the menu "View" of the bar. */
-.viewer-fit {
-  position: absolute;
-  /* The middle of the view cube over it, see view-cube.css. */
-  right: 112px;
-  bottom: var(--sp-3);
-  z-index: var(--z-viewer-overlay);
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-1);
-  min-height: var(--control-h-md);
-  padding: 0 var(--sp-25);
-  color: var(--color-text);
-  background: var(--color-surface);
-  border: 0;
-  border-radius: var(--radius-overlay);
-  font-size: var(--fs-sm);
-  transform: translateX(50%);
-  box-shadow: var(--shadow-card);
-  font-weight: var(--fw-medium);
-}
-
-.viewer-fit:hover {
-  background: var(--color-surface-hover);
-}
-
-.viewer-shell.compact > .viewer-fit {
-  right: 74px;
-}
-
-@media (max-width: 640px), (pointer: coarse) {
-  .viewer-fit {
-    bottom: 2px;
-  }
-}
-
-/* Left of the view cube. */
+/* Under the bar. A wide window has its own place for it, see lean.css. */
 .viewer-orbit-hint {
   position: absolute;
-  right: 212px;
-  bottom: var(--sp-4);
+  top: 72px;
+  left: 50%;
   z-index: var(--z-viewer-overlay);
   margin: 0;
   color: var(--color-text-muted);
   font-size: var(--fs-sm);
-  text-align: right;
+  text-align: center;
+  transform: translateX(-50%);
   pointer-events: none;
 }
 

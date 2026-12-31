@@ -102,14 +102,15 @@ describe("buckling shapes", () => {
 
   test("a row, the bar and the part show one shape, and the arrows go on from it", async () => {
     const { state } = await show({ run: "buckling5", fields: shapeFields(3) });
-    const inBar = () => document.querySelector('.result-bar [aria-label^="Shape"][aria-pressed="true"]')?.getAttribute("aria-label");
+    const inBar = () => document.querySelector('.shown-bar [aria-label^="Shape"]')?.getAttribute("aria-label");
     expect([shownRow(), inBar()]).toEqual(["Shape 1", expect.stringMatching(/^Shape 1,/)]);
     row("Shape 2").focus();
     fireEvent.click(row("Shape 2"));
     expect([state().viewer.modeIndex, shownRow(), inBar()]).toEqual([2, "Shape 2", expect.stringMatching(/^Shape 2,/)]);
     fireEvent.keyDown(row("Shape 2"), { key: "ArrowDown" });
     expect([state().viewer.modeIndex, document.activeElement?.textContent]).toEqual([3, "Shape 3"]);
-    fireEvent.click(document.querySelector('.result-bar [aria-label^="Shape 1,"]')!);
+    fireEvent.click(document.querySelector('.shown-bar [aria-label^="Shape"]')!);
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /^Shape 1/ }));
     expect(shownRow()).toBe("Shape 1");
     expect([...table("Buckling shapes").querySelectorAll("button")].map(({ tabIndex }) => tabIndex)).toEqual([0, -1, -1]);
   });

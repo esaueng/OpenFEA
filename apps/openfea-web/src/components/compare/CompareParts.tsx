@@ -8,7 +8,8 @@ import { useWorkspace, useWorkspaceState } from "../../state/workspace";
 import { studyOf, type WorkspaceState } from "../../state/workspaceState";
 import { displayUnitText } from "../../unitDisplay";
 import { MenuButton, type PopupMenuItem } from "../ui/PopupMenu";
-import { nameSize, useFittingStep } from "../workspace/ResultBar";
+import { nameSize } from "../workspace/ShownMenu";
+import { useFittingStep } from "./useFittingStep";
 import { viewItems } from "../workspace/viewItems";
 import "../../styles/compare.css";
 
