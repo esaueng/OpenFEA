@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { describe, expect, test, vi } from "vitest";
+import { applyViewerCameraPose } from "../camera/cameraPoses";
 import { ResultSurfaceView } from "../results/resultSurfaceView";
 import { SCENE_COLORS } from "../sceneColors";
 import { atCaptureSize, captureExcludedObjects, createRenderedFrameCaptureController, opaqueContentCropRect, REPORT_CAPTURE_BACKGROUND, renderReportCapture, reportCaptureBounds } from "./reportCapture";
@@ -187,6 +188,23 @@ describe("report capture", () => {
     expect(capturedFrusta[1]).toEqual(originalFrustum);
     expectVectorCloseTo(camera.position, originalPosition.toArray());
     expect(camera.quaternion.angleTo(originalQuaternion)).toBeCloseTo(0);
+  });
+
+  test.each(["perspective", "orthographic"])("a %s picture from straight above has the same side up as the view, also when the part is beside the middle", (projection) => {
+    const scene = new THREE.Scene();
+    scene.add(new THREE.Mesh(new THREE.BoxGeometry(4, 2, 1)));
+    const camera = projection === "perspective" ? new THREE.PerspectiveCamera(42, 1.6, 0.1, 1000) : new THREE.OrthographicCamera(-12, 12, 8, -8, 0.1, 1000);
+    const target = new THREE.Vector3(1, -2, 0);
+    applyViewerCameraPose(camera, null, { position: new THREE.Vector3(1, -2, 30), target, up: new THREE.Vector3(-1, 0, 0) });
+    const upInPictures: number[] = [];
+    const gl = {
+      render: (_scene: THREE.Scene, eye: THREE.Camera) => void upInPictures.push(new THREE.Vector3(0, 1, 0).applyQuaternion(eye.quaternion).x),
+      domElement: { width: 800, height: 500, toDataURL: () => "" }
+    };
+    renderReportCapture(gl, scene, camera);
+    expect(upInPictures).toHaveLength(2);
+    for (const up of upInPictures) expect(up).toBeLessThan(-0.99);
+    expect(camera.up.toArray()).toEqual([0, 0, 1]);
   });
 
   test("report captures crop to their content so the PDF frame is not filled with page background", () => {

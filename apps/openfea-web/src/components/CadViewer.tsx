@@ -20,7 +20,7 @@ import { ModelDimensionOverlay, shouldShowDimensionOverlay } from "./viewer/anno
 import { FreeMotion } from "./viewer/annotations/freeMotion";
 import { type LabelView, NO_LABELS, ViewLabels, ViewLabelTracker } from "./viewer/annotations/ViewLabels";
 import { BoundsCameraReset, DemandOrbitControls, GizmoCameraReset, KeepInMiddle, ProjectionCameraController, ShiftPanControls } from "./viewer/camera/CameraControllers";
-import { DEFAULT_CAMERA_FOV, type GizmoViewRequest, ISO_CAMERA_UP, LEAN_HOME_FIT_MARGIN, NOTHING_COVERED, turnByDrag, VIEWER_FIT_MARGIN, viewerContentFitKey, type ViewerOrbitControls } from "./viewer/camera/cameraPoses";
+import { DEFAULT_CAMERA_FOV, type GizmoViewRequest, ISO_CAMERA_UP, LEAN_HOME_FIT_MARGIN, NOTHING_COVERED, stopGlide, turnByDrag, VIEWER_FIT_MARGIN, viewerContentFitKey, type ViewerOrbitControls } from "./viewer/camera/cameraPoses";
 import { CaptureBridge, type PictureSet } from "./viewer/capture/reportCapture";
 import { EntryBox } from "./viewer/EntryBox";
 import { PullControls } from "./viewer/PullControls";
@@ -284,6 +284,7 @@ export function CadViewer(props: CadViewerProps) {
   const hasCubeAtTop = isLean && !isTooLowForCube && !isLow;
   const viewerStatsEnabled = isViewerRendererStatsEnabled();
   const handleViewerInteractionChange = (interacting: boolean) => {
+    if (interacting && controlsRef.current) stopGlide(controlsRef.current.object);
     setViewerInteracting(interacting);
     props.onViewerInteractionChange?.(interacting);
   };
@@ -472,8 +473,8 @@ export function CadViewer(props: CadViewerProps) {
               {showDimensionOverlay && <ModelDimensionOverlay displayModel={props.displayModel} uploadedPreviewBounds={uploadedPreviewBounds} />}
             </group>
           </group>
-          <BoundsCameraReset contentFitKey={viewerContentFitKey(props.displayModel, uploadedPreviewBounds)} signal={props.fitSignal} viewAxis={props.viewAxis} viewAxisSignal={props.viewAxisSignal} controlsRef={controlsRef} isCapturing={props.captureBusy} homeMargin={isLean ? LEAN_HOME_FIT_MARGIN : undefined} covered={covered} middle={middle} />
-          <GizmoCameraReset view={gizmoViewRequest.view} signal={gizmoViewRequest.signal} controlsRef={controlsRef} covered={covered} middle={middle} />
+          <BoundsCameraReset contentFitKey={viewerContentFitKey(props.displayModel, uploadedPreviewBounds)} signal={props.fitSignal} viewAxis={props.viewAxis} viewAxisSignal={props.viewAxisSignal} controlsRef={controlsRef} isCapturing={props.captureBusy} homeMargin={isLean ? LEAN_HOME_FIT_MARGIN : undefined} covered={covered} middle={middle} glides={!prefersReducedMotion} />
+          <GizmoCameraReset view={gizmoViewRequest.view} signal={gizmoViewRequest.signal} controlsRef={controlsRef} covered={covered} middle={middle} glides={!prefersReducedMotion} />
           {/* After the fits, which put the part there themselves. */}
           <KeepInMiddle covered={covered} middle={middle} controlsRef={controlsRef} isCapturing={props.captureBusy === true} reducedMotion={prefersReducedMotion} />
         </Bounds>

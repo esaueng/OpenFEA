@@ -180,18 +180,116 @@ function cameraViewForRequest(viewRequest: GizmoViewRequest | null): { direction
   return { direction, up: up.projectOnPlane(direction).normalize() };
 }
 
-export function applyViewerCameraPose(camera: THREE.Camera, controls: ViewerOrbitControls | null, pose: ViewerCameraResetPose) {
+/**
+ * Where the camera stands around its target. It always stands upright: the controls turn the view about
+ * the `up` of the camera, so with any other one a drag would tilt the horizon.
+ */
+interface Standpoint { azimuth: number; polar: number }
+
+/** Straight above and below, the azimuth would be lost. This is as near as it gets, in radians. */
+const AT_POLE = 1e-5;
+
+/** The `up` counts only straight above and below, where it tells from which side the camera came there. */
+function standpointOf(direction: THREE.Vector3, up: THREE.Vector3): Standpoint {
+  const { x, y, z } = direction.clone().normalize();
+  const fromPole = Math.atan2(Math.hypot(x, y), Math.abs(z));
+  const side = fromPole > AT_POLE / 2 ? { x, y } : up.clone().multiplyScalar(z > 0 ? -1 : 1);
+  const kept = Math.max(fromPole, AT_POLE);
+  return { azimuth: Math.atan2(side.y, side.x), polar: z > 0 ? kept : Math.PI - kept };
+}
+
+/** By the short way round. The view stays upright, where a turn straight to the other orientation would roll it. */
+function standpointBetween(from: Standpoint, to: Standpoint, progress: number): Standpoint {
+  const round = THREE.MathUtils.euclideanModulo(to.azimuth - from.azimuth + Math.PI, 2 * Math.PI) - Math.PI;
+  return { azimuth: from.azimuth + round * progress, polar: THREE.MathUtils.lerp(from.polar, to.polar, progress) };
+}
+
+const directionFrom = ({ azimuth, polar }: Standpoint) => (
+  new THREE.Vector3(Math.sin(polar) * Math.cos(azimuth), Math.sin(polar) * Math.sin(azimuth), Math.cos(polar))
+);
+
+const orientationFrom = (standpoint: Standpoint) => (
+  new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(directionFrom(standpoint), new THREE.Vector3(), WORLD_UP))
+);
+
+/** What is up on the screen when the camera looks from this direction. Near the poles its own `up` does not say. */
+export function upOnScreen(camera: THREE.Camera, direction: THREE.Vector3): THREE.Vector3 {
+  return Math.abs(direction.dot(camera.up)) < 0.9 ? camera.up : new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
+}
+
+function place(camera: THREE.Camera, controls: ViewerOrbitControls | null, target: THREE.Vector3, standpoint: Standpoint, distance: number) {
   // What is left of a turn that still runs out would be added to the new pose.
   if (controls) updateAtOnce(controls);
-  camera.position.copy(pose.position);
-  camera.up.copy(pose.up);
-  camera.lookAt(pose.target);
+  camera.position.copy(target).addScaledVector(directionFrom(standpoint), distance);
+  camera.up.copy(WORLD_UP);
+  camera.lookAt(target);
   camera.updateMatrixWorld();
   if (camera instanceof THREE.PerspectiveCamera || camera instanceof THREE.OrthographicCamera) camera.updateProjectionMatrix();
   if (controls) {
-    controls.target.copy(pose.target);
+    controls.target.copy(target);
     updateAtOnce(controls);
   }
+}
+
+export function applyViewerCameraPose(camera: THREE.Camera, controls: ViewerOrbitControls | null, { position, target, up }: ViewerCameraResetPose) {
+  stopGlide(camera);
+  place(camera, controls, target, standpointOf(position.clone().sub(target), up), position.distanceTo(target));
+}
+
+interface Glide { pose: ViewerCameraResetPose; stop: () => void; finish: () => void }
+const glides = new WeakMap<THREE.Camera, Glide>();
+
+/** The view stays where it is, as when the user takes hold of it. */
+export const stopGlide = (camera: THREE.Camera): void => glides.get(camera)?.stop();
+/** The view is at once where it was going to. */
+export const finishGlide = (camera: THREE.Camera): void => glides.get(camera)?.finish();
+
+/** For a view from the same side, and what half a turn takes longer. */
+const GLIDE_MS = { least: 300, halfTurn: 300 };
+
+/** Takes the view to a pose instead of jumping there. */
+export function glideToPose(camera: THREE.Camera, controls: ViewerOrbitControls, pose: ViewerCameraResetPose, { about, span, onMove }: {
+  /** What the view turns about: on the screen this point goes straight to its new place. */
+  about: THREE.Vector3;
+  /** The height of an orthographic view at the end. */
+  span: number;
+  onMove: () => void;
+}): void {
+  const running = glides.get(camera);
+  if (running && running.pose.position.distanceTo(pose.position) + running.pose.target.distanceTo(pose.target) < 1e-6 * pose.position.distanceTo(pose.target)) return;
+  running?.stop();
+  updateAtOnce(controls);
+  const seen = (position: THREE.Vector3, target: THREE.Vector3, up: THREE.Vector3) => {
+    const standpoint = standpointOf(position.clone().sub(target), up);
+    const orientation = orientationFrom(standpoint);
+    return { standpoint, orientation, distance: Math.max(position.distanceTo(target), CAMERA_EPSILON), aside: target.clone().sub(about).applyQuaternion(orientation.clone().invert()) };
+  };
+  const from = seen(camera.position, controls.target, new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion));
+  const to = seen(pose.position, pose.target, pose.up);
+  const spanBefore = cameraVerticalSpanAtTarget(camera, controls.target);
+  const between = (before: number, after: number, progress: number) => before * (after / before) ** progress;
+  const moveTo = (progress: number) => {
+    const standpoint = standpointBetween(from.standpoint, to.standpoint, progress);
+    if (camera instanceof THREE.OrthographicCamera) setVerticalSpan(camera, between(spanBefore, span, progress), (camera.right - camera.left) / (camera.top - camera.bottom));
+    place(camera, controls, from.aside.clone().lerp(to.aside, progress).applyQuaternion(orientationFrom(standpoint)).add(about), standpoint, between(from.distance, to.distance, progress));
+    onMove();
+  };
+  const duration = GLIDE_MS.least + GLIDE_MS.halfTurn * from.orientation.angleTo(to.orientation) / Math.PI;
+  let start: number | null = null;
+  let frame = 0;
+  const stop = () => {
+    window.cancelAnimationFrame(frame);
+    glides.delete(camera);
+  };
+  const step = (now: number) => {
+    start ??= now;
+    const progress = Math.min(1, (now - start) / duration);
+    if (progress === 1) stop();
+    else frame = window.requestAnimationFrame(step);
+    moveTo(THREE.MathUtils.smootherstep(progress, 0, 1));
+  };
+  glides.set(camera, { pose, stop, finish: () => { stop(); moveTo(1); } });
+  frame = window.requestAnimationFrame(step);
 }
 
 function updateAtOnce(controls: ViewerOrbitControls): void {
@@ -203,6 +301,7 @@ function updateAtOnce(controls: ViewerOrbitControls): void {
 
 /** Turns the view as a drag of as many pixels over a view of this height does. Unlike such a drag it does not run on. */
 export function turnByDrag(controls: ViewerOrbitControls, deltaX: number, deltaY: number, viewportHeight: number): void {
+  stopGlide(controls.object);
   const previousDamping = controls.enableDamping;
   const angle = 2 * Math.PI / Math.max(viewportHeight, 1);
   controls.enableDamping = false;
@@ -268,6 +367,12 @@ export function orthographicVerticalSpanForBounds(
   return 2 * Math.max(halfHeight, halfWidth / safeAspect, CAMERA_EPSILON) * Math.max(margin, CAMERA_EPSILON);
 }
 
+/** The height of an orthographic view in which the part fits into what nothing lies over. */
+export function uncoveredVerticalSpan(bounds: THREE.Box3, { position, target, up }: ViewerCameraResetPose, aspect: number, margin: number, covered: Covered): number {
+  const left = uncovered(covered);
+  return orthographicVerticalSpanForBounds(bounds, target, position.clone().sub(target), up, Math.max(aspect, CAMERA_EPSILON) * left.width / left.height, margin) / left.height;
+}
+
 export function fitOrthographicCamera(
   camera: THREE.OrthographicCamera,
   bounds: THREE.Box3,
@@ -278,9 +383,11 @@ export function fitOrthographicCamera(
   margin: number,
   covered: Covered = NOTHING_COVERED
 ): void {
+  setVerticalSpan(camera, uncoveredVerticalSpan(bounds, { position: target.clone().add(direction), target, up }, aspect, margin, covered), aspect);
+}
+
+export function setVerticalSpan(camera: THREE.OrthographicCamera, verticalSpan: number, aspect: number): void {
   const safeAspect = Math.max(aspect, CAMERA_EPSILON);
-  const left = uncovered(covered);
-  const verticalSpan = orthographicVerticalSpanForBounds(bounds, target, direction, up, safeAspect * left.width / left.height, margin) / left.height;
   camera.left = -verticalSpan * safeAspect / 2;
   camera.right = verticalSpan * safeAspect / 2;
   camera.top = verticalSpan / 2;
@@ -348,16 +455,11 @@ export function orbitTurn(camera: THREE.Camera, target: THREE.Vector3, isSeenFro
   const seen = [...TURN_DIRECTIONS].sort((a, b) => b.dot(now) - a.dot(now)).find((direction) => isSeenFrom(eye(direction))) ?? now;
   const beyond = seen.clone().applyAxisAngle(now.clone().cross(seen).normalize(), TURN_STEP);
   const end = Math.abs(beyond.z) < 0.95 && isSeenFrom(eye(beyond)) ? beyond : seen;
-  const from = camera.quaternion.clone();
-  const to = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(end, new THREE.Vector3(), WORLD_UP));
+  const [from, to] = [now, end].map((direction) => standpointOf(direction, new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion))) as [Standpoint, Standpoint];
   return {
     apply(turned, controls, progress) {
-      const orientation = from.clone().slerp(to, THREE.MathUtils.smoothstep(progress, 0, 1));
-      applyViewerCameraPose(turned, controls, {
-        position: eye(new THREE.Vector3(0, 0, 1).applyQuaternion(orientation)),
-        target,
-        up: new THREE.Vector3(0, 1, 0).applyQuaternion(orientation)
-      });
+      stopGlide(turned);
+      place(turned, controls, target, standpointBetween(from, to, THREE.MathUtils.smoothstep(progress, 0, 1)), distance);
     }
   };
 }

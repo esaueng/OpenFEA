@@ -3,8 +3,8 @@ import { act, useRef } from "react";
 import * as THREE from "three";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { mountScene, type TestScene } from "../sceneTestHarness";
-import { BoundsCameraReset, DemandOrbitControls, KeepInMiddle } from "./CameraControllers";
-import { type Covered, NOTHING_COVERED, turnByDrag, type ViewerOrbitControls } from "./cameraPoses";
+import { BoundsCameraReset, DemandOrbitControls, GizmoCameraReset, KeepInMiddle, ProjectionCameraController } from "./CameraControllers";
+import { type Covered, type GizmoViewRequest, NOTHING_COVERED, stopGlide, turnByDrag, type ViewerOrbitControls } from "./cameraPoses";
 
 let scene: TestScene | undefined;
 afterEach(async () => {
@@ -60,6 +60,162 @@ test("a drag on the view cube turns the view at once by the angle of one on the 
   expect(seenFrom()).toEqual([0, 7.07, 7.07]);
   turnByDrag(controls.current!, 0, 900, 800);
   expect(seenFrom()).toEqual([0, 0, 10]);
+});
+
+const COVERED: Covered = { top: 70, right: 64, bottom: 112, left: 284 };
+const TOP: GizmoViewRequest = { direction: [0, 0, 1], up: [-1, 0, 0] };
+const LEFT: GizmoViewRequest = { direction: [1, 0, 0] };
+const RIGHT: GizmoViewRequest = { direction: [-1, 0, 0] };
+
+describe("a view that was asked for", () => {
+  const controls: { current: ViewerOrbitControls | null } = { current: null };
+  const middle = { current: { x: 0, y: 0 } };
+  /** The frames that wait, which `play` runs one after the other. */
+  const frames = new Map<number, FrameRequestCallback>();
+  let now = 0;
+  let last = 0;
+  afterEach(() => {
+    vi.restoreAllMocks();
+    frames.clear();
+  });
+
+  interface Asked { view?: GizmoViewRequest; signal?: number; fit?: number; part?: string; glides?: boolean; isFlat?: boolean; isCapturing?: boolean; covered?: Covered }
+  function Glided({ view, signal = 0, fit = 0, part = "part-a", glides = true, isFlat = false, isCapturing = false, covered = COVERED }: Asked) {
+    return (
+      <Bounds margin={1.2}>
+        <ProjectionCameraController projectionMode={isFlat ? "orthographic" : "perspective"} controlsRef={controls} />
+        <mesh position={[3, 1, 2]}><boxGeometry args={[4, 2, 1]} /></mesh>
+        <DemandOrbitControls controlsRef={controls} />
+        <BoundsCameraReset contentFitKey={part} signal={fit} viewAxis={null} viewAxisSignal={0} controlsRef={controls} covered={covered} middle={middle} glides={glides} isCapturing={isCapturing} />
+        <GizmoCameraReset view={view ?? null} signal={signal} controlsRef={controls} covered={covered} middle={middle} glides={glides} />
+        <KeepInMiddle covered={covered} middle={middle} controlsRef={controls} isCapturing={isCapturing} reducedMotion />
+      </Bounds>
+    );
+  }
+  const open = async (asked: Asked = {}) => {
+    const wait = (work: FrameRequestCallback) => { frames.set(++last, work); return last; };
+    const cancel = (id: number) => void frames.delete(id);
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation(wait);
+    vi.spyOn(window, "setTimeout").mockImplementation(wait as typeof window.setTimeout);
+    vi.spyOn(window, "cancelAnimationFrame").mockImplementation(cancel);
+    vi.spyOn(window, "clearTimeout").mockImplementation(cancel as typeof window.clearTimeout);
+    scene = await mountScene(<Glided {...asked} />, { width: 1440, height: 900 });
+    // The second fit of a new part.
+    await play(64);
+  };
+  const play = (milliseconds: number, each: () => void = () => {}) => act(async () => {
+    for (const end = now + milliseconds; now < end;) {
+      now += 16;
+      const due = [...frames.values()];
+      frames.clear();
+      for (const work of due) work(now);
+      controls.current!.update();
+      each();
+    }
+  });
+  const pose = () => {
+    const { camera } = scene!.state;
+    camera.updateMatrixWorld(true);
+    return [...camera.matrixWorld.elements, ...camera.projectionMatrix.elements, ...controls.current!.target];
+  };
+  const expectPose = (expected: number[]) => pose().forEach((value, index) => expect(value).toBeCloseTo(expected[index]!, 3));
+  /** How far the horizon is from level. */
+  const tilt = () => Math.abs(new THREE.Vector3(1, 0, 0).applyQuaternion(scene!.state.camera.quaternion).z);
+  const middleOfPart = () => new THREE.Vector3(3, 1, 2).project(scene!.state.camera);
+  const atOnce = async (asked: Asked) => {
+    await scene!.render(<Glided {...asked} glides={false} />);
+    return pose();
+  };
+
+  test.each([["perspective", false], ["orthographic", true]])("the %s view glides there upright, with the part where it is all the way", async (_, isFlat) => {
+    await open({ isFlat });
+    const home = await atOnce({ isFlat, fit: 1 });
+    await play(64);
+    let signal = 0;
+    for (const view of [TOP, LEFT, RIGHT, TOP]) {
+      const before = pose();
+      await scene!.render(<Glided isFlat={isFlat} fit={1} view={view} signal={++signal} />);
+      expectPose(before);
+      const { x, y } = middleOfPart();
+      let [farthest, turned] = [0, 0];
+      await play(150, () => {
+        farthest = Math.max(farthest, middleOfPart().sub(new THREE.Vector3(x, y, 0)).setZ(0).length());
+        turned = Math.max(turned, tilt());
+      });
+      const between = pose();
+      await play(700, () => { turned = Math.max(turned, tilt()); });
+      const after = pose();
+      const there = await atOnce({ isFlat, fit: 1, view, signal: ++signal });
+      expect(Math.hypot(...between.map((value, index) => value - before[index]!))).toBeGreaterThan(0.1);
+      expect(Math.hypot(...between.map((value, index) => value - after[index]!))).toBeGreaterThan(0.1);
+      expect(farthest).toBeLessThan(0.02);
+      expect(turned).toBeLessThan(1e-6);
+      expect(frames.size).toBe(0);
+      after.forEach((value, index) => expect(value).toBeCloseTo(there[index]!, 3));
+    }
+    // Its second fit does not start the way again.
+    await scene!.render(<Glided isFlat={isFlat} view={TOP} signal={signal} fit={2} />);
+    const steps: number[] = [];
+    let before = pose();
+    await play(700, () => {
+      const next = pose();
+      steps.push(Math.hypot(...next.map((value, index) => value - before[index]!)));
+      before = next;
+    });
+    expectPose(home);
+    const fastest = steps.indexOf(Math.max(...steps));
+    expect(steps.slice(1, fastest).every((step, index) => step >= steps[index]! - 1e-6)).toBe(true);
+  });
+
+  test("a new part is there at once, and so is every view when motion is reduced", async () => {
+    await open();
+    const home = pose();
+    await scene!.render(<Glided view={TOP} signal={1} glides={false} />);
+    const top = pose();
+    expect(Math.hypot(...top.map((value, index) => value - home[index]!))).toBeGreaterThan(1);
+    await scene!.render(<Glided view={TOP} signal={1} part="part-b" />);
+    expectPose(home);
+  });
+
+  test("stops where it is when the user takes hold of it, and another view goes on from there", async () => {
+    await open();
+    await scene!.render(<Glided view={LEFT} signal={1} />);
+    await play(150);
+    const held = pose();
+    stopGlide(scene!.state.camera);
+    await play(500);
+    expectPose(held);
+
+    await scene!.render(<Glided view={TOP} signal={2} />);
+    await play(150);
+    turnByDrag(controls.current!, 30, 0, 900);
+    const dragged = pose();
+    await play(500);
+    expectPose(dragged);
+  });
+
+  test.each<[string, Asked]>([
+    ["the pictures of a report are taken", { isCapturing: true }],
+    ["a card comes over the edge", { covered: { ...COVERED, left: 0 } }],
+    ["the projection changes", { isFlat: true }]
+  ])("is at its end before %s", async (_, change) => {
+    await open();
+    await scene!.render(<Glided view={LEFT} signal={1} />);
+    await play(150);
+    await scene!.render(<Glided view={LEFT} signal={1} {...change} />);
+    await play(500);
+    const direction = scene!.state.camera.getWorldDirection(new THREE.Vector3());
+    expect(direction.x).toBeCloseTo(-1, 6);
+  });
+
+  test.each<[string, GizmoViewRequest | undefined]>([["home", undefined], ["the top", TOP], ["a side", LEFT]])("a drag from %s keeps the horizon level", async (_, view) => {
+    await open({ glides: false });
+    if (view) await scene!.render(<Glided glides={false} view={view} signal={1} />);
+    for (const [x, y] of [[120, 0], [0, -200], [-300, 40], [50, 90]] as const) {
+      turnByDrag(controls.current!, x, y, 900);
+      expect(tilt()).toBeLessThan(1e-6);
+    }
+  });
 });
 
 describe("camera framing", () => {
