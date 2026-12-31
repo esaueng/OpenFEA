@@ -15,9 +15,9 @@
 // `!(a <= b)`, so that what is not a number is a fault too.
 #![allow(clippy::neg_cmp_op_on_partial_ord)]
 
-use openfea_cad::mesh::{mesh_arena, mesh_step, BodyMesh};
+use openfea_cad::mesh::{mesh_arena_with, mesh_step_with, BodyMesh};
 use openfea_cad::{read_step, Fineness, Limits, Refusal};
-use openfea_mesher::MeshOptions;
+use openfea_mesher::{FaceSize, MeshOptions, Outcome as Applied};
 use remus_io::arena_io::deserialize_solids;
 use remus_math::aabb::Aabb3;
 use remus_math::bvh::Bvh;
@@ -42,7 +42,7 @@ const MOST_NODES: usize = 166_666;
 
 /// What a part can stand for. The list has to have a part that is meshed for
 /// every one.
-const KINDS: [&str; 18] = [
+const KINDS: [&str; 19] = [
     "plain",
     "hole",
     "fillet",
@@ -61,6 +61,7 @@ const KINDS: [&str; 18] = [
     "tangent faces",
     "unit",
     "assembly",
+    "local size",
 ];
 
 /// Furthest a volume may be off, as a part of it. The mesher has the same limit.
@@ -91,15 +92,27 @@ pub struct List {
     pub parts: Vec<Part>,
 }
 
+/// On a face with a size of its own the mean side of the triangles may not be
+/// longer than this times that size, and no side longer than the second. The
+/// largest seen are 1.08 and 1.42 times the size.
+const MEAN_SIDE: f64 = 1.15;
+const LONGEST_SIDE: f64 = 1.8;
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Part {
     pub name: String,
     pub source: Source,
+    /// The name of its file without the ending, if that is not its own. A part can
+    /// be on the list again with sizes on faces.
+    pub file: Option<String>,
     pub stands_for: Vec<String>,
     /// Element sizes, in the unit of the part.
     pub sizes: BTreeMap<String, f64>,
     pub max_nodes: usize,
+    /// Sizes on single faces, by their numbers, at every one of `sizes`.
+    #[serde(default)]
+    pub face_sizes: Vec<LocalSize>,
     /// Volumes of the closed voids inside.
     #[serde(default)]
     pub voids: Vec<f64>,
@@ -108,6 +121,13 @@ pub struct Part {
     pub not_meshed_yet: Option<Open>,
     /// Why no mesher can be expected to mesh the part. It is not tried.
     pub excluded: Option<String>,
+}
+
+#[derive(Deserialize, Clone, Copy)]
+#[serde(deny_unknown_fields)]
+pub struct LocalSize {
+    pub face: u32,
+    pub size: f64,
 }
 
 #[derive(Deserialize)]
@@ -126,6 +146,13 @@ pub enum Source {
     Fixture,
     #[serde(rename = "OpenZCAD")]
     OpenZcad,
+}
+
+impl Part {
+    /// The name of its file, and of its body in `bodies.json`.
+    fn file(&self) -> &str {
+        self.file.as_ref().unwrap_or(&self.name)
+    }
 }
 
 impl Source {
@@ -147,7 +174,7 @@ impl Source {
 
 impl Part {
     pub fn bytes(&self) -> std::io::Result<Vec<u8>> {
-        let file = format!("{}{}", self.name, self.source.ending());
+        let file = format!("{}{}", self.file(), self.source.ending());
         std::fs::read(self.source.folder().join(file))
     }
 }
@@ -181,7 +208,7 @@ pub fn faults_of(list: &List, bodies: &[Body]) -> Vec<String> {
     let mut covered = BTreeSet::new();
     for part in &list.parts {
         let name = &part.name;
-        listed.insert((part.source, name.clone()));
+        listed.insert((part.source, part.file().to_owned()));
         // Also of two sources: the command line and the reports only have the name.
         if !names.insert(name) {
             faults.push(format!("two parts of the list are called {name}"));
@@ -199,7 +226,21 @@ pub fn faults_of(list: &List, bodies: &[Body]) -> Vec<String> {
                 "{name}: a cavity needs its volume, and only a cavity"
             ));
         }
-        if part.source == Source::OpenZcad && !bodies.iter().any(|body| body.name == *name) {
+        if part.face_sizes.is_empty() == part.stands_for.iter().any(|what| what == "local size") {
+            faults.push(format!(
+                "{name}: a local size needs its faces, and only a local size"
+            ));
+        }
+        let general = part.sizes.values().copied().fold(f64::INFINITY, f64::min);
+        for size in &part.face_sizes {
+            if !(size.size > 0.0 && size.size < general) {
+                faults.push(format!(
+                    "{name}: the size of face {} is not below all others",
+                    size.face
+                ));
+            }
+        }
+        if part.source == Source::OpenZcad && !bodies.iter().any(|body| body.name == part.file()) {
             faults.push(format!("{name} is not in bodies.json"));
         }
         if let Some(why) = &part.excluded {
@@ -618,6 +659,9 @@ pub struct Furthest {
     pub off_face: f64,
     /// Of the area with the straight edges as they are.
     pub area_as_is: f64,
+    /// The sides of the triangles on a face with a size of its own.
+    pub mean_side: f64,
+    pub longest_side: f64,
 }
 
 /// What came of a part at one size.
@@ -653,9 +697,14 @@ pub fn mesh(part: &Part, size: f64, bytes: &[u8]) -> Result<BodyMesh, Refusal> {
         max_nodes: Some(part.max_nodes),
         ..MeshOptions::new(size)
     };
+    let own = |size: &LocalSize| FaceSize {
+        face: size.face,
+        size: size.size,
+    };
+    let sizes: Vec<FaceSize> = part.face_sizes.iter().map(own).collect();
     match part.source {
-        Source::Fixture => mesh_step(bytes, &options),
-        Source::OpenZcad => mesh_arena(bytes, &options),
+        Source::Fixture => mesh_step_with(bytes, &options, &sizes),
+        Source::OpenZcad => mesh_arena_with(bytes, &options, &sizes),
     }
 }
 
@@ -828,6 +877,41 @@ fn check_boundary(made: &BodyMesh, faults: &mut Vec<String>) {
     }
 }
 
+/// Hold the triangles on faces with a size of their own against that size. The
+/// mesher has to say that it applied it, and is not believed how long they are.
+fn check_sizes(part: &Part, made: &BodyMesh, furthest: &mut Furthest, faults: &mut Vec<String>) {
+    let mesh = &made.mesh;
+    if made.face_sizes.len() != part.face_sizes.len() {
+        faults.push(format!(
+            "the mesher says something about {} sizes on faces, not {}",
+            made.face_sizes.len(),
+            part.face_sizes.len()
+        ));
+    }
+    for (LocalSize { face, size }, said) in part.face_sizes.iter().zip(&made.face_sizes) {
+        if said.face != *face || !matches!(said.outcome, Applied::Applied { .. }) {
+            faults.push(format!("the size of face {face} was not applied: {said:?}"));
+        }
+        let own = mesh.triangles.iter().zip(&mesh.tags);
+        let sides = own.filter(|(_, tag)| *tag == face).flat_map(|(t, _)| {
+            let at = |v: usize| mesh.positions[t[v] as usize].0;
+            [(0, 1), (1, 2), (2, 0)].map(|(a, b)| length(sub(at(a), at(b))))
+        });
+        let (count, sum, longest) = sides.fold((0, 0.0, 0.0_f64), |(count, sum, longest), side| {
+            (count + 1, sum + side, longest.max(side))
+        });
+        let mean = sum / f64::from(count);
+        furthest.mean_side = furthest.mean_side.max(mean / size / MEAN_SIDE);
+        furthest.longest_side = furthest.longest_side.max(longest / size / LONGEST_SIDE);
+        if !(mean <= MEAN_SIDE * size && longest <= LONGEST_SIDE * size) {
+            faults.push(format!(
+                "the sides of the triangles on face {face} are {mean:.3} long and up to \
+                 {longest:.3}, where {size} was asked for"
+            ));
+        }
+    }
+}
+
 /// Hold a mesh against what its part is.
 pub fn check(part: &Part, made: &BodyMesh, expected: &Expected) -> Row {
     let mesh = &made.mesh;
@@ -869,7 +953,8 @@ pub fn check(part: &Part, made: &BodyMesh, expected: &Expected) -> Row {
     }
 
     check_boundary(made, &mut faults);
-    let (furthest, off) = check_faces(made, expected, &mut faults);
+    let (mut furthest, off) = check_faces(made, expected, &mut faults);
+    check_sizes(part, made, &mut furthest, &mut faults);
 
     let filled: f64 = mesh
         .tets
@@ -986,7 +1071,7 @@ pub fn read_part(part: &Part, bodies: &[Body]) -> Result<(Vec<u8>, Expected), St
     let expected = match part.source {
         Source::Fixture => read(&bytes)?,
         Source::OpenZcad => {
-            let body = bodies.iter().find(|body| body.name == part.name);
+            let body = bodies.iter().find(|body| body.name == part.file());
             read_body(&bytes, body.ok_or("it is not in bodies.json")?)?
         }
     };
@@ -1010,7 +1095,7 @@ pub fn run_all(tries: &[Try], bodies: &[Body], threads: usize) -> BTreeMap<usize
         .collect();
     order.sort_by_key(|&(weight, i)| (std::cmp::Reverse(weight), i));
     type Read = OnceLock<Result<(Vec<u8>, Expected), String>>;
-    let key = |part: &Part| (part.source, part.name.clone());
+    let key = |part: &Part| (part.source, part.file().to_owned());
     let read: BTreeMap<_, Read> = tries
         .iter()
         .map(|job| (key(job.part), OnceLock::new()))
@@ -1070,7 +1155,7 @@ fn main() -> ExitCode {
     println!("| Part | Size | Nodes | Elements | Lowest quality | Of the corners | Straight edges | Time, s |");
     println!("| --- | --- | --- | --- | --- | --- | --- | --- |");
     let (mut warned, mut off) = (Vec::new(), Vec::new());
-    let mut largest: [(f64, String); 4] = Default::default();
+    let mut largest: [(f64, String); 6] = Default::default();
     for (place, outcome) in &outcomes {
         let Outcome::Meshed(row) = outcome else {
             continue;
@@ -1092,8 +1177,11 @@ fn main() -> ExitCode {
             centre,
             off_face,
             area_as_is,
+            mean_side,
+            longest_side,
         } = row.furthest;
-        for (most, value) in largest.iter_mut().zip([area, centre, off_face, area_as_is]) {
+        let values = [area, centre, off_face, area_as_is, mean_side, longest_side];
+        for (most, value) in largest.iter_mut().zip(values) {
             if value > most.0 {
                 *most = (value, name.clone());
             }
@@ -1136,6 +1224,8 @@ fn main() -> ExitCode {
         "centre",
         "triangle off its face",
         "area with straight edges",
+        "mean side with a size on the face",
+        "longest side with a size on the face",
     ];
     for (what, (value, name)) in what.iter().zip(&largest) {
         println!("  {what}: {value:.3}, {name}");

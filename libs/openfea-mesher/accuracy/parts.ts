@@ -22,7 +22,12 @@ export type Fault = { study?: (study: Study) => Study; model?: (model: OpenFEAMo
 function solved(name: string, sizes: MeshSizes, study: Study, acting: Acting, fault: Fault = {}) {
   const body = bodyNamed(name);
   const unit = mmPerUnit(body.units);
-  const mesh = meshArena(name, { size: sizes.size / unit, minSize: sizes.minSize / unit, elementsPerCircle: sizes.elementsPerCircle });
+  const mesh = meshArena(name, {
+    size: sizes.size / unit,
+    minSize: sizes.minSize / unit,
+    elementsPerCircle: sizes.elementsPerCircle,
+    faceSizes: sizes.faceSizes?.map(({ face, size }) => ({ face, size: size / unit }))
+  });
   const artifact = intake(mesh, unit);
   requireFaces(artifact, body.faces, unit);
   const [x0, y0, z0, x1, y1, z1] = body.box;
@@ -90,6 +95,14 @@ export const plateSizes = (hole: number, factor: number): MeshSizes => ({
   elementsPerCircle: (Math.PI * 15) / 1.5 / factor
 });
 
+/** The same size on the wall of the hole, asked for on that face. Its curvature alone would make the elements there 3.9 mm. */
+export const plateFaceSizes = (name: string, hole: number, factor: number): MeshSizes => ({
+  size: (factor * 6 * hole) / 15,
+  minSize: 0,
+  elementsPerCircle: 0,
+  faceSizes: [{ face: faceNamed(name, "hole.face.bore"), size: (factor * 1.5 * hole) / 15 }]
+});
+
 /**
  * How much the error in Kt may grow on a finer mesh. Heywood's fit is not the
  * limit of this part: with 80 elements around the hole Kt of
@@ -120,8 +133,8 @@ function sideTolerance(factor: number): number {
 }
 
 /** A plate along x, clamped at x = 0 and pulled at the other end, read as the app reads `plate-with-hole`, and on each side of the hole. */
-export function measurePlate(name: string, { length, width, thickness, hole, force }: { length: number; width: number; thickness: number; hole: number; force: number }, factor: number, fault?: Fault): Measured {
-  const result = solved(name, plateSizes(hole, factor), steelStudy(
+export function measurePlate(name: string, { length, width, thickness, hole, force }: { length: number; width: number; thickness: number; hole: number; force: number }, factor: number, fault?: Fault, sizes = plateSizes(hole, factor)): Measured {
+  const result = solved(name, sizes, steelStudy(
     [{ type: "fixed", face: faceNamed(name, "x-min") }],
     { type: "force", face: faceNamed(name, "x-max"), parameters: { value: force, units: "N", direction: [1, 0, 0] } }
   ), {

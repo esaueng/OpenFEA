@@ -591,7 +591,8 @@ mod tests {
         }
     }
 
-    /// On a round face the triangles are up to 0.02 off, a fifth of the size.
+    /// The triangles of the kernel are too far off a round face for a size this
+    /// small.
     #[test]
     fn a_face_has_its_size_all_over_and_half_the_distance_more_beside_it() {
         let shape = shapes::torus(8.0, 2.0);
@@ -600,6 +601,7 @@ mod tests {
         let rule = FaceSize { face: 0, size: 0.1 };
         let prepared = Prepared::new(&part).unwrap().with_sizes(&options, &[rule]);
         let field = prepared.local(&options).unwrap();
+        assert!(field.pieces.len() > prepared.start.triangles.len());
         for i in 0..3_000 {
             let p = place(i, [11.0, 11.0, 3.0]);
             let round = p.0[0].hypot(p.0[1]);

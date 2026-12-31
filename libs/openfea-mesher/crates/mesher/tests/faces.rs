@@ -105,7 +105,6 @@ fn between(all: &[(Point3, f64)], range: [f64; 2], away: impl Fn(Point3) -> f64)
     [sum / count, most]
 }
 
-/// Without the rule the mean edge on the face is 9.6.
 #[test]
 fn a_face_gets_its_size_and_it_grows_by_half_the_distance() {
     let mut topo = Topology::new();
@@ -131,6 +130,9 @@ fn a_face_gets_its_size_and_it_grows_by_half_the_distance() {
         );
         assert!(most < 1.75 * size(to), "{from}: {most}");
     }
+    // Without the rule the edges on the face are as long as everywhere.
+    let [before, _] = between(&edges(&plain), [0.0, 1e-9], |p| p.0[2]);
+    assert!(before > 8.0, "{before}");
     // Elsewhere it is as it was.
     let [before, _] = between(&edges(&plain), [30.0, 41.0], |p| p.0[2]);
     let [after, _] = between(&all, [30.0, 41.0], |p| p.0[2]);
@@ -254,8 +256,7 @@ fn sizes_that_can_not_be_applied_change_nothing_and_say_why() {
     }
 }
 
-/// Nothing is drawn out where the size of the end is felt. Without that the
-/// longer elements start 12 from it.
+/// Nothing is drawn out where the size of the end is felt.
 #[test]
 fn elements_get_longer_only_beyond_where_a_face_is_felt() {
     let mut topo = Topology::new();

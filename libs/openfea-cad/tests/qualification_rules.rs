@@ -7,7 +7,7 @@
 mod qualification;
 
 use openfea_cad::mesh::BodyMesh;
-use openfea_mesher::Straightened;
+use openfea_mesher::{Outcome as Applied, Straightened, Unused};
 use qualification::{
     check, faults_of, judge, mesh, read_lists, read_part, run_all, thread_count, tries, Expected,
     List, Outcome, Part, Row, Source,
@@ -225,6 +225,44 @@ fn the_boundary_is_all_of_the_outer_faces_once() {
     let found = faults(&mut list, &made, &expected);
     assert!(found.iter().any(|f| f == twice), "{found:?}");
     assert!(found.iter().any(|f| f == without), "{found:?}");
+}
+
+/// A size on a face has to be applied, and the triangles there have to be as small.
+#[test]
+fn a_size_on_a_face_has_to_be_met() {
+    let name = "validation-plate-fine-hole";
+    let (mut list, bodies) = read_lists();
+    let plate = part(&mut list, name);
+    let (bytes, expected) = read_part(plate, &bodies).unwrap();
+    let made = mesh(plate, plate.sizes["medium"], &bytes).unwrap();
+    assert_eq!(check(plate, &made, &expected).faults, Vec::<String>::new());
+
+    // Without them the hole has the size that its curvature asks for.
+    let sizes = std::mem::take(&mut plate.face_sizes);
+    let mut coarse = mesh(plate, plate.sizes["medium"], &bytes).unwrap();
+    plate.face_sizes = sizes;
+    let found = check(plate, &coarse, &expected).faults;
+    assert!(
+        found[0].contains("something about 0 sizes on faces"),
+        "{found:?}"
+    );
+    // The mesher is not believed.
+    coarse.face_sizes.clone_from(&made.face_sizes);
+    let found = check(plate, &coarse, &expected).faults;
+    assert!(
+        found.len() == 1 && found[0].contains("where 1.5 was asked for"),
+        "{found:?}"
+    );
+    let mut made = made;
+    made.face_sizes[0].outcome = Applied::Unused(Unused::NotFiner);
+    let found = check(plate, &made, &expected).faults;
+    assert!(found[0].contains("was not applied"), "{found:?}");
+
+    let faults = |list: &List| faults_of(list, &bodies);
+    part(&mut list, name).face_sizes[0].size = 4.0;
+    assert!(faults(&list)[0].contains("is not below all others"));
+    part(&mut list, name).face_sizes.clear();
+    assert!(faults(&list)[0].contains("a local size needs its faces"));
 }
 
 /// A fixture and a body of one name are two parts.
