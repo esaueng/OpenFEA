@@ -245,7 +245,7 @@ export function closingAction({ missing, entry, caseId, step }: Gap, { findings 
   return entry ? { id: "open_entry", entry, lacksFace: missing === "face" } : { id: "go_to", step };
 }
 
-function readyStrip({ study, displayModel, project, setup: { isChecking, findings } }: StripInput): Strip {
+function readyStrip({ study, displayModel, project, mesh, setup: { isChecking, findings } }: StripInput): Strip {
   const actions: StripAction[] = [{ id: "run" }];
   if (isChecking) return { sentence: "Checking what holds the part.", actions };
   const nodes = study.meshSettings.summary?.nodes;
@@ -253,7 +253,7 @@ function readyStrip({ study, displayModel, project, setup: { isChecking, finding
   const movement = findings?.movement;
   return {
     word: "Ready to run",
-    sentence: nodes && estimate ? `${nodes.toLocaleString()} nodes, ${formatSolveTimeRange(estimate)}.` : "The mesh is made first.",
+    sentence: nodes && estimate ? `${nodes.toLocaleString()} nodes, ${formatSolveTimeRange(estimate)}.` : mesh.ahead?.studyId === study.id ? "The part is being meshed." : "The mesh is made first.",
     reason: movement ? `${movement.title} ${movement.detail}` : goalReason(study, project.unitSystem),
     actions
   };

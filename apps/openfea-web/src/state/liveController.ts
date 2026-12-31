@@ -1,5 +1,4 @@
-import { hasActualCoreVolumeMesh, isComplexGeometry, studyOfUnitLoads } from "@openfea/core-adapter";
-import type { DisplayModel, Study } from "@openfea/schema";
+import { studyOfUnitLoads } from "@openfea/core-adapter";
 import type { LiveSolver } from "../workers/liveWorkerClient";
 import type { WorkspaceRuntime } from "./runtime";
 import { missingLoads, type LiveFields, type LiveNeeds } from "./liveSetup";
@@ -41,16 +40,7 @@ export function createLiveController({ store, select }: WorkspaceRuntime, servic
 
   /** Whether an answer that follows the load is wanted now and can be worked out. */
   function wanted(state: WorkspaceState): boolean {
-    const study = studyOf(state);
-    const { displayModel } = state.document;
-    return study?.type === "static_stress" && displayModel !== null && (state.navigation.openEntry?.kind === "load" || state.live.isInvited) && !state.comparison && isMeshed(study, displayModel) && select.gaps(state).length === 0;
-  }
-
-  // Looking at a mesh takes milliseconds, and the store changes with every step of a load.
-  let looked: { study: Study; displayModel: DisplayModel; isMeshed: boolean } | null = null;
-  function isMeshed(study: Study, displayModel: DisplayModel): boolean {
-    if (looked?.study !== study || looked.displayModel !== displayModel) looked = { study, displayModel, isMeshed: !isComplexGeometry(displayModel, study) || hasActualCoreVolumeMesh(study, displayModel) };
-    return looked.isMeshed;
+    return (state.navigation.openEntry?.kind === "load" || state.live.isInvited) && !state.comparison && select.canFollowLoad(state);
   }
 
   /** Results that make no sense have no answer, and must not stop whoever changes the store. */
