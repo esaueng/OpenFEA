@@ -11,14 +11,14 @@ use crate::demand::{FINEST, Slack, Wishes};
 use crate::error::{LastTry, SurfaceDefect, VolumeDefect};
 use crate::part::Part;
 use crate::prepare::Prepared;
-use crate::quadratic::{LARGEST_DENT, QuadraticMesh, Straightened};
+use crate::quadratic::{FLATTEST, LARGEST_DENT, QuadraticMesh, Straightened, curved_sicn};
 use crate::shorter::Shorter;
 use crate::size::SizeDemand;
 use crate::stretch::{Ends, Longer, Map, Places};
 use crate::surface::{mesh_shorter, mesh_surface_with, same_volume};
 use crate::sweep::{Made, TWISTED, whole};
 use crate::truer::{Found, GROWTH, truer, worst};
-use crate::volume::{SolidMesh, fill_surface, most_tets, sicn};
+use crate::volume::{SolidMesh, fill_surface, most_tets};
 use crate::{MeshError, MeshOptions};
 
 /// How the sizes were enlarged to stay within [`MeshOptions::max_nodes`].
@@ -119,10 +119,6 @@ const IDLE: f64 = 0.97;
 /// tried any more. The first one leads to other ends of the straight pieces.
 const MISFITS: usize = 3;
 
-/// Meshes with longer elements that have one with a lower SICN than this are
-/// not usable. The app refuses them too.
-const FLATTEST: f64 = 0.05;
-
 /// Rounds of smaller elements around edges that had to stay straight.
 const REFINEMENTS: usize = 3;
 /// Edges further off the surface than this part of their length get smaller
@@ -138,6 +134,9 @@ const HOPELESS: f64 = 0.3;
 /// wrong than this.
 const LAST: usize = 1_600_000;
 const LOST_CAUSE: f64 = 1.0;
+/// With more straightened edges than this it is not single places where the size
+/// asked for is too large for the walls, and longer elements are tried.
+const MANY: usize = 10;
 /// With more straightened edges than this a section that is drawn out folds, in
 /// every layer. If one round does not cure that, none does.
 const ALL: usize = 1000;
@@ -792,7 +791,7 @@ pub fn mesh_quadratic<'a>(
                 search.first = Some(e);
             }
             Err(e) => search.go_on(factor, e)?,
-            Ok(made) if made.cramped && search.lengthens(&prepared, options) => {
+            Ok(made) if made.is_poor() && search.lengthens(&prepared, options) => {
                 let longer = fitted(&prepared, options, &mut search, &mut plain)
                     .and_then(|mesh| curved(&prepared, options, search.longer, mesh));
                 return Ok(match longer {
@@ -813,15 +812,25 @@ struct Curved<'a> {
 }
 
 impl Curved<'_> {
-    /// Whether fewer edges are straight than in a mesh of the size asked for,
-    /// and the elements are not larger.
+    /// Whether longer elements may do better.
+    fn is_poor(&self) -> bool {
+        self.cramped || self.is_flat() || self.meshes.1.straightened.len() > MANY
+    }
+
+    fn is_flat(&self) -> bool {
+        self.meshes.1.report.min_sicn < FLATTEST
+    }
+
+    /// Whether fewer edges are straight than in a mesh of the size asked for, or
+    /// not more and none of its elements is too flat, and they are not larger.
     fn is_better(&self, than: &Self) -> bool {
-        self.meshes.0.coarsened.is_none()
-            && self.meshes.1.straightened.len() < than.meshes.1.straightened.len()
+        let straight = |made: &Self| made.meshes.1.straightened.len();
+        let cured = than.is_flat() && !self.is_flat();
+        self.meshes.0.coarsened.is_none() && straight(self) < straight(than) + usize::from(cured)
     }
 }
 
-/// Refuse elements whose SICN is below [`FLATTEST`].
+/// Refuse elements whose SICN is below [`FLATTEST`]. The app refuses them too.
 fn not_flat(shapes: impl Iterator<Item = f64>) -> Result<(), VolumeDefect> {
     let shapes = shapes.zip(0..);
     match shapes.min_by(|a, b| a.0.total_cmp(&b.0)) {
@@ -838,9 +847,9 @@ fn curved<'a>(
     mut mesh: SolidMesh<'a>,
 ) -> Result<Curved<'a>, MeshError> {
     let limit = options.max_nodes.unwrap_or(usize::MAX);
-    let mut cramped = mesh.unfold(limit);
+    let (bends, mut cramped) = mesh.unfold(limit);
     let exact = mesh.surface.report.exact_volume;
-    let mut ten = mesh.curve()?;
+    let mut ten = mesh.curve(&bends)?;
     let mut faults = Faults::of(&ten, exact);
     let used = options.coarser(mesh.coarsened.map_or(1.0, |c| c.factor));
     let mut extra = Vec::new();
@@ -866,8 +875,11 @@ fn curved<'a>(
             cramped = true;
             break;
         }
-        cramped |= finer.unfold(limit);
-        let Ok(next) = finer.curve() else { break };
+        let (bends, is_cramped) = finer.unfold(limit);
+        cramped |= is_cramped;
+        let Ok(next) = finer.curve(&bends) else {
+            break;
+        };
         let left = Faults::of(&next, exact);
         left.demands(&finer, &next, &used, &mut extra);
         // Between two faces that touch at an angle of zero smaller elements
@@ -894,8 +906,9 @@ fn curved<'a>(
     }
     let ten = ten.exact(exact)?;
     if longer.is_some() {
-        // Seen only where the elements got very much larger as well.
-        let shapes = (0..mesh.tets.len()).map(|t| sicn(mesh.corners(t)));
+        // Where one element goes round a small radius nothing may have cured it.
+        let shape = |t: &[u32; 10]| curved_sicn(&t.map(|v| ten.positions[v as usize]));
+        let shapes = ten.tets.iter().map(shape);
         not_flat(shapes).map_err(MeshError::BadVolume)?;
     }
     cramped &= !ten.straightened.is_empty();

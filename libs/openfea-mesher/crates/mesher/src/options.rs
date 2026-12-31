@@ -24,8 +24,11 @@ pub struct MeshOptions {
     /// strip width. Zero or less turns strip detection off.
     pub strip_factor: f64,
     /// Most nodes the mesh may have, counted with ten-node elements. When the
-    /// sizes above need more, all of them are made larger until the mesh fits,
-    /// and [`crate::SolidMesh::coarsened`] says by how much.
+    /// sizes above need more, elements are made longer along the straight
+    /// pieces of the part, which [`crate::SolidMesh::stretched`] describes.
+    /// If that is not enough all sizes are made larger until the mesh fits, and
+    /// [`crate::SolidMesh::coarsened`] says by how much. Longer elements are
+    /// also tried where curved edges of a mesh that fits had to stay straight.
     pub max_nodes: Option<usize>,
     /// Mesh a solid that is really several separate lumps of material. Off,
     /// such a solid is refused: a support on one lump does not hold the

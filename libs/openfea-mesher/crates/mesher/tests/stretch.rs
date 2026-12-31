@@ -58,6 +58,8 @@ fn longest(mesh: &SolidMesh<'_>, is_there: impl Fn(Point3) -> bool) -> (f64, f64
 fn check(mesh: &SolidMesh<'_>, ten: &QuadraticMesh, volume: f64, limit: usize) -> Stretching {
     assert!(ten.positions.len() <= limit, "{}", ten.positions.len());
     assert!(ten.report.min_jacobian > 0.0);
+    // The app refuses less.
+    assert!(ten.report.min_sicn >= 0.05, "{}", ten.report.min_sicn);
     let off = (ten.report.volume / volume - 1.0).abs();
     assert!(off < 1e-3, "{off}");
     let made = mesh.stretched.clone().unwrap();
@@ -163,8 +165,8 @@ fn walls_that_cross_get_smaller_elements() {
     assert!(across < 6.0, "{across}");
 }
 
-/// Here the mesh of the size asked for is finished, and only its curved
-/// elements cross. It has fewer nodes than allowed.
+/// Here the mesh of the size asked for is finished with fewer nodes than allowed,
+/// but the wall is so thin for it that many edges would have to stay straight.
 #[test]
 fn curved_walls_that_cross_get_smaller_elements_too() {
     let mut topo = Topology::new();
@@ -175,6 +177,7 @@ fn curved_walls_that_cross_get_smaller_elements_too() {
     let made = check(&mesh, &ten, PI * 26.5 * 1.5 * 1500.0, limit);
     assert!(mesh.coarsened.is_none() && ten.straightened.is_empty());
     assert!(made.needed_nodes.is_some_and(|n| n <= limit));
+    assert!(ten.report.min_sicn > 0.1, "{}", ten.report.min_sicn);
 }
 
 /// The limit of the app.
@@ -231,13 +234,13 @@ fn coarse_sizes_leave_no_edges_straight() {
 #[test]
 fn edges_do_not_stay_straight_for_want_of_nodes() {
     let mut topo = Topology::new();
-    let solid = tube(&mut topo, 6.0, 1.0, 300.0);
+    let solid = tube(&mut topo, 6.0, 0.8, 300.0);
     let part = RemusSolid::new(&topo, solid).unwrap();
     let (free, all) = mesh_quadratic(&part, &MeshOptions::new(20.0)).unwrap();
-    assert!(all.straightened.len() > 5, "{}", all.straightened.len());
-    let limit = 17_100;
+    assert!(all.straightened.len() > 2, "{}", all.straightened.len());
+    let limit = 8_900;
     let (mesh, ten) = mesh_quadratic(&part, &limited(20.0, limit)).unwrap();
-    let made = check(&mesh, &ten, PI * 11.0 * 300.0, limit);
+    let made = check(&mesh, &ten, PI * 11.2 * 0.8 * 300.0, limit);
     assert!(mesh.coarsened.is_none() && ten.straightened.is_empty());
     assert!(made.needed_nodes.is_some_and(|n| n <= limit));
     // With enough of them the mesh is the one without a limit.

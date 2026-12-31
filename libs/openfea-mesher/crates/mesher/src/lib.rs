@@ -23,8 +23,10 @@
 //!    oriented like the exact faces, on the surface, right volume.
 //! 5. `volume`: `openfea-tetra` fills the surface without touching it; the
 //!    result is checked again here.
-//! 6. `quadratic`: middle nodes on the exact surface, with a proof for every
-//!    element that it does not fold.
+//! 6. `quadratic`: middle nodes on the exact surface. Those of the edges beside
+//!    them move along (`follow`), and inside nodes make room for them where that
+//!    is not enough (`unfold`). There is a proof for every element that it does
+//!    not fold, and the result has the lowest quality of the curved elements.
 //! 7. `attempt`: the stages again where the mesh has more nodes than the caller
 //!    allows, or with smaller elements around those that would fold. Too many
 //!    nodes are first saved along the straight pieces of the part (`straight`,
@@ -74,6 +76,7 @@ pub mod crossing;
 pub mod demand;
 mod elements;
 pub mod error;
+mod follow;
 mod layer;
 pub mod measure;
 pub mod nearest;
@@ -102,7 +105,7 @@ pub mod work;
 pub use attempt::{Coarsening, mesh_quadratic, mesh_solid};
 pub use error::*;
 pub use options::MeshOptions;
-pub use quadratic::{QuadraticMesh, QuadraticReport, Straightened};
+pub use quadratic::{QuadraticMesh, QuadraticReport, Straightened, curved_sicn};
 pub use stretch::Stretching;
 pub use surface::{SurfaceMesh, SurfaceReport, mesh_surface};
 pub use volume::{SolidMesh, sicn};

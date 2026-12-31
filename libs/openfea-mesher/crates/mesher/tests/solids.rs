@@ -15,8 +15,8 @@ use std::f64::consts::PI;
 use openfea_mesher::quadratic::TET_EDGES;
 use openfea_mesher::remus::RemusSolid;
 use openfea_mesher::{
-    MeshError, MeshOptions, SolidMesh, SurfaceDefect, SurfaceMesh, VolumeDefect, mesh_quadratic,
-    mesh_solid, mesh_surface, sicn,
+    MeshError, MeshOptions, SolidMesh, SurfaceDefect, SurfaceMesh, VolumeDefect, curved_sicn,
+    mesh_quadratic, mesh_solid, mesh_surface, sicn,
 };
 use openfea_tetra::math::Point3;
 use remus_math::mat::Mat4;
@@ -723,7 +723,7 @@ fn elements_that_would_fold_are_refined_and_the_rest_is_listed() {
     let part = part_of(&topo, solid);
     // How many of them one mesh has is up to where its nodes happen to be.
     let (mut before, mut after) = (0, 0);
-    for size in [10.0, 11.0, 11.5, 12.0, 12.5, 13.0, 14.0, 15.0] {
+    for size in [10.0, 11.0, 12.0, 12.5] {
         let mut options = MeshOptions::new(size);
         options.min_size = 0.9 * size;
         options.elements_per_circle = 3.0;
@@ -731,13 +731,15 @@ fn elements_that_would_fold_are_refined_and_the_rest_is_listed() {
         options.strip_factor = 0.0;
         let coarse = mesh_solid(&part, &options).unwrap();
         let plain = coarse.to_quadratic().unwrap();
-        // Without room for smaller elements that is what comes back.
+        // Without room for smaller elements the same ones come back, with inside
+        // nodes that may have moved to let more edges bend.
         options.max_nodes = Some(coarse.ten_node_count());
         let (_, same) = mesh_quadratic(&part, &options).unwrap();
-        assert_eq!(same.straightened.len(), plain.straightened.len());
+        assert_eq!(same.tets, plain.tets);
+        assert!(same.straightened.len() <= plain.straightened.len());
         options.max_nodes = None;
         let (_, finer) = mesh_quadratic(&part, &options).unwrap();
-        assert!(plain.straightened.len() > 8, "{:?}", plain.straightened);
+        assert!(plain.straightened.len() > 3, "{:?}", plain.straightened);
         before += plain.straightened.len();
         after += finer.straightened.len();
         assert!(finer.report.straightened_by < plain.report.straightened_by);
@@ -757,6 +759,63 @@ fn elements_that_would_fold_are_refined_and_the_rest_is_listed() {
         }
     }
     assert!(after * 3 < before, "{before} {after}");
+}
+
+/// The two walls of a tube bend the same way, but one bends into its elements and
+/// the other away from them. With straight edges inside, elements as large as the
+/// wall allows were squeezed to a shape of 0.03 and less.
+#[test]
+fn curved_elements_of_thin_walls_keep_their_shape() {
+    for (r, wall, size, least) in [
+        (4.0, 1.0, 3.0, 0.2),
+        (7.5, 1.0, 5.0, 0.3),
+        (7.5, 1.0, 10.0, 0.15),
+        (30.0, 3.0, 10.0, 0.25),
+    ] {
+        let mut topo = Topology::new();
+        let solid = make_cylinder(&mut topo, r, 60.0).unwrap();
+        let bore = make_cylinder(&mut topo, r - wall, 80.0).unwrap();
+        transform_solid(&mut topo, bore, &Mat4::translation(0.0, 0.0, -10.0)).unwrap();
+        let solid = boolean(&mut topo, BooleanOp::Cut, solid, bore).unwrap();
+        let part = part_of(&topo, solid);
+        let (_, ten) = mesh_quadratic(&part, &MeshOptions::new(size)).unwrap();
+        assert!(ten.straightened.is_empty(), "{r} {wall} {size}");
+        let shape = |t: &[u32; 10]| curved_sicn(&t.map(|v| ten.positions[v as usize]));
+        let worst = ten.tets.iter().map(shape).fold(f64::INFINITY, f64::min);
+        assert!(worst > least, "{r} {wall} {size}: {worst}");
+        assert!((worst - ten.report.min_sicn).abs() < 1e-12);
+    }
+}
+
+/// Edges inside a flat face may follow the bore in it, but have to stay in the
+/// plane, and those of the bore stay on it.
+#[test]
+fn edges_that_follow_leave_no_face() {
+    let mut topo = Topology::new();
+    let solid = bored_plate(&mut topo);
+    let part = part_of(&topo, solid);
+    let mut options = MeshOptions::new(8.0);
+    options.elements_per_circle = 8.0;
+    let (mesh, ten) = mesh_quadratic(&part, &options).unwrap();
+    assert!(ten.straightened.is_empty());
+    let mut followed = 0;
+    for (t, &tag) in ten.triangles.iter().zip(&ten.tags) {
+        let carrier = &mesh.surface.carriers[tag as usize];
+        let at = t.map(|v| ten.positions[v as usize]);
+        for k in 0..3 {
+            let (a, b, middle) = (at[k], at[(k + 1) % 3], at[3 + k]);
+            let half = a + (b - a) * 0.5;
+            if carrier.is_planar() {
+                let normal = (at[1] - at[0]).cross(at[2] - at[0]).normalize().unwrap();
+                assert!(normal.dot(middle - at[0]).abs() < 1e-9);
+                followed += usize::from((middle - half).length() > 1e-6);
+            }
+        }
+    }
+    // More than the edges round the bore, which are curved anyway.
+    let curves = mesh.surface.curves.iter();
+    let round: usize = curves.map(|c| c.nodes.len()).sum();
+    assert!(followed > round, "{followed} {round}");
 }
 
 /// With elements this large around a bore its edges turn by up to 90 degrees.

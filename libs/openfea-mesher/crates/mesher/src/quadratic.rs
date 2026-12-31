@@ -25,8 +25,9 @@ use openfea_tetra::math::{Point3, Vec3};
 
 use crate::carrier::distance;
 use crate::crossing::curved_crossing_pairs;
+use crate::follow::{Bends, Edge, edge};
 use crate::surface::{curved_cone_volume, same_volume};
-use crate::volume::SolidMesh;
+use crate::volume::{SolidMesh, regular, shape_of, sicn, square};
 use crate::{MeshError, VolumeDefect};
 
 /// Corners of the edge that carries middle node `4 + i`.
@@ -40,6 +41,10 @@ pub(crate) const MIN_JACOBIAN: f64 = 0.05;
 /// length. An arc is this far from its chord if it turns by 67 degrees, more
 /// than any edge does whose elements have the size they should have.
 pub(crate) const LARGEST_DENT: f64 = 0.15;
+
+/// Lowest [`curved_sicn`] an element may have, unless its corners alone have a
+/// lower one. The app refuses meshes below that.
+pub(crate) const FLATTEST: f64 = 0.05;
 
 /// How often an element may be halved to decide the sign of its Jacobian.
 const MAX_HALVINGS: usize = 12;
@@ -100,6 +105,8 @@ pub struct QuadraticReport {
     /// Smallest proven lower bound of the Jacobian determinant over all
     /// elements, as a part of that of the straight element.
     pub min_jacobian: f64,
+    /// Lowest [`curved_sicn`] of all elements.
+    pub min_sicn: f64,
     /// Sum of the curved element volumes.
     pub volume: f64,
 }
@@ -111,48 +118,53 @@ impl SolidMesh<'_> {
     /// Refuses when the curved elements do not add up to the volume inside the
     /// curved boundary, or miss the exact volume of the solid.
     pub fn to_quadratic(&self) -> Result<QuadraticMesh, MeshError> {
-        self.curve()?.exact(self.surface.report.exact_volume)
+        self.curve(&self.bends())?
+            .exact(self.surface.report.exact_volume)
     }
 
     /// [`Self::to_quadratic`] without the comparison to the exact volume.
-    pub(crate) fn curve(&self) -> Result<QuadraticMesh, MeshError> {
+    pub(crate) fn curve(&self, bends: &Bends) -> Result<QuadraticMesh, MeshError> {
         let exact = &self.surface.middles;
         let mut positions = self.positions.clone();
-        let mut middle: HashMap<(u32, u32), u32> = HashMap::default();
+        let mut middle: HashMap<Edge, u32> = HashMap::default();
         // Per middle node: where the straight edge has it.
         let mut straight: Vec<Point3> = Vec::new();
-        let mut ends: Vec<(u32, u32)> = Vec::new();
+        let mut ends: Vec<Edge> = Vec::new();
         let first = positions.len();
         let mut tets = Vec::with_capacity(self.tets.len());
         for t in &self.tets {
             let mut ten = [0; 10];
             ten[..4].copy_from_slice(t);
             for (i, [a, b]) in TET_EDGES.into_iter().enumerate() {
-                let key = (t[a].min(t[b]), t[a].max(t[b]));
+                let key = edge(t[a], t[b]);
                 ten[4 + i] = *middle.entry(key).or_insert_with(|| {
                     let (p, q) = (positions[key.0 as usize], positions[key.1 as usize]);
                     let half = p + (q - p) * 0.5;
                     straight.push(half);
                     ends.push(key);
-                    positions.push(exact.get(&key).copied().unwrap_or(half));
+                    let following = bends.following.get(&key).map(|by| half + *by);
+                    let there = following.or_else(|| exact.get(&key).copied());
+                    positions.push(there.unwrap_or(half));
                     (positions.len() - 1) as u32
                 });
             }
             tets.push(ten);
         }
-        let mut report = QuadraticReport::default();
-        let mut around: HashMap<u32, Vec<u32>> = HashMap::default();
-        // Rounding puts the middle of a straight edge beside its line.
-        let slack = 1e-9 * self.surface.size.max_size();
-        let is_curved = |positions: &[Point3], v: u32| {
-            distance(positions[v as usize], straight[v as usize - first]) > slack
+        let mut report = QuadraticReport {
+            curved_edges: bends.given.len(),
+            ..QuadraticReport::default()
         };
+        // Middle nodes off the straight line, with the elements around them and
+        // whether they have to be there.
+        let mut around: HashMap<u32, (Vec<u32>, bool)> = HashMap::default();
         let mut queue = Vec::new();
         for (i, t) in tets.iter().enumerate() {
             let mut any = false;
             for &v in &t[4..] {
-                if is_curved(&positions, v) {
-                    around.entry(v).or_default().push(i as u32);
+                let key = ends[v as usize - first];
+                if bends.of(key).is_some() {
+                    let is_given = || (Vec::new(), bends.given.contains_key(&key));
+                    around.entry(v).or_insert_with(is_given).0.push(i as u32);
                     any = true;
                 }
             }
@@ -160,46 +172,56 @@ impl SolidMesh<'_> {
                 queue.push(i as u32);
             }
         }
-        report.curved_edges = around.len();
-        let mut bound = vec![1.0_f64; tets.len()];
+        let shapes = (0..self.tets.len()).map(|t| sicn(self.corners(t)));
+        let mut found: Vec<Shape> = shapes.map(Shape::straight).collect();
         let mut straightened: Vec<Straightened> = Vec::new();
-        let mut moved: HashMap<(u32, u32), usize> = HashMap::default();
+        let mut moved: HashMap<Edge, usize> = HashMap::default();
         while let Some(i) = queue.pop() {
             let t = tets[i as usize];
             let mut p = t.map(|v| positions[v as usize]);
-            let now = min_jacobian(&p);
-            bound[i as usize] = now;
-            if now >= MIN_JACOBIAN {
+            let now = Shape::of(&p);
+            found[i as usize] = now;
+            if now.lack(FLATTEST) <= 0.0 {
                 continue;
             }
-            // Straighten the one edge that helps most.
-            let mut best: Option<(f64, u32)> = None;
+            // Straighten the one edge that helps most: one that only follows if
+            // that is enough, and else one on the surface.
+            let mut best: Option<((u8, f64), u32)> = None;
             for k in 4..10 {
-                if is_curved(&positions, t[k]) {
-                    let curved = std::mem::replace(&mut p[k], straight[t[k] as usize - first]);
-                    let then = min_jacobian(&p);
-                    p[k] = curved;
-                    if best.is_none_or(|(b, _)| then > b) {
-                        best = Some((then, t[k]));
-                    }
+                let Some(&(_, is_given)) = around.get(&t[k]) else {
+                    continue;
+                };
+                let curved = std::mem::replace(&mut p[k], straight[t[k] as usize - first]);
+                let lack = Shape::of(&p).lack(FLATTEST);
+                p[k] = curved;
+                let turn = match (is_given, lack <= 0.0) {
+                    (false, true) => 0,
+                    (true, _) => 1,
+                    (false, false) => 2,
+                };
+                if best.is_none_or(|(least, _)| (turn, lack) < least) {
+                    best = Some(((turn, lack), t[k]));
                 }
             }
             // Without a curved edge the element is as good as its corners.
             let Some((_, v)) = best else { continue };
+            let Some((near, is_given)) = around.remove(&v) else {
+                continue;
+            };
             let to = straight[v as usize - first];
-            let (a, b) = ends[v as usize - first];
-            straightened.push(Straightened {
-                node: v,
-                faces: [u32::MAX; 2],
-                at: positions[v as usize],
-                by: distance(positions[v as usize], to),
-                length: distance(positions[a as usize], positions[b as usize]),
-            });
-            moved.insert((a, b), straightened.len() - 1);
-            positions[v as usize] = to;
-            if let Some(near) = around.get(&v) {
-                queue.extend(near);
+            if is_given {
+                let (a, b) = ends[v as usize - first];
+                moved.insert((a, b), straightened.len());
+                straightened.push(Straightened {
+                    node: v,
+                    faces: [u32::MAX; 2],
+                    at: positions[v as usize],
+                    by: distance(positions[v as usize], to),
+                    length: distance(positions[a as usize], positions[b as usize]),
+                });
             }
+            positions[v as usize] = to;
+            queue.extend(near);
         }
         // The first triangle on an edge gives the first face, the other one
         // the second.
@@ -217,7 +239,8 @@ impl SolidMesh<'_> {
         }
         report.straightened_edges = straightened.len();
         report.straightened_by = straightened.iter().map(|s| s.by).fold(0.0, f64::max);
-        report.min_jacobian = bound.iter().copied().fold(1.0, f64::min);
+        report.min_jacobian = found.iter().map(|s| s.jacobian).fold(1.0, f64::min);
+        report.min_sicn = found.iter().map(|s| s.curved).fold(1.0, f64::min);
         report.volume = tets
             .iter()
             .map(|t| volume(&t.map(|v| positions[v as usize])))
@@ -361,7 +384,72 @@ impl QuadraticMesh {
 /// `l[a] l[b] l[c] form[a][b][c]`.
 type Form = [[[f64; 4]; 4]; 4];
 
-fn jacobian_form(p: &[Point3; 10]) -> Form {
+/// How good a ten-node element is.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Shape {
+    /// [`min_jacobian`].
+    pub jacobian: f64,
+    /// [`sicn`] of its corners.
+    pub corners: f64,
+    /// [`curved_sicn`].
+    pub curved: f64,
+}
+
+impl Shape {
+    /// Of an element with straight edges, whose corners have this [`sicn`].
+    /// Its Jacobian is the same everywhere.
+    pub const fn straight(corners: f64) -> Self {
+        Self {
+            jacobian: if corners > 0.0 { 1.0 } else { -1.0 },
+            corners,
+            curved: corners,
+        }
+    }
+
+    /// Of an element with these corners, whose middle node between two of them is
+    /// so far off the straight edge.
+    pub fn bent(corners: [Point3; 4], off: impl Fn(usize, usize) -> Option<Vec3>) -> Self {
+        let mut p = [corners[0]; 10];
+        p[..4].copy_from_slice(&corners);
+        let mut is_bent = false;
+        for (i, [a, b]) in TET_EDGES.into_iter().enumerate() {
+            p[4 + i] = corners[a] + (corners[b] - corners[a]) * 0.5;
+            if let Some(by) = off(a, b) {
+                p[4 + i] = p[4 + i] + by;
+                is_bent = true;
+            }
+        }
+        if is_bent {
+            Self::of(&p)
+        } else {
+            Self::straight(sicn(corners))
+        }
+    }
+
+    pub fn of(p: &[Point3; 10]) -> Self {
+        Self {
+            jacobian: min_jacobian(p),
+            corners: sicn([p[0], p[1], p[2], p[3]]),
+            curved: curved_sicn(p),
+        }
+    }
+
+    /// What it lacks because of its curved edges, or zero. They may cost it half
+    /// the shape of its corners, but not more where that leaves less than `goal`,
+    /// and it has to keep [`FLATTEST`].
+    pub fn lack(&self, goal: f64) -> f64 {
+        let squeezed = if self.corners < FLATTEST {
+            0.0
+        } else {
+            (0.5 * self.corners).clamp(FLATTEST, goal) - self.curved
+        };
+        (MIN_JACOBIAN - self.jacobian).max(0.0) + squeezed.max(0.0)
+    }
+}
+
+/// Column `k` of the Jacobian matrix at barycentric coordinates `l` is the sum
+/// of `l[a] slopes[k][a]`.
+fn slopes(p: &[Point3; 10]) -> [[Vec3; 4]; 3] {
     // Bernstein control points of the quadratic map, relative to corner 0.
     let mut control = [[Vec3::new(0.0, 0.0, 0.0); 4]; 4];
     for a in 0..4 {
@@ -372,9 +460,71 @@ fn jacobian_form(p: &[Point3; 10]) -> Form {
         control[a][b] = c;
         control[b][a] = c;
     }
-    // Column k of the Jacobian is the sum of l[a] * slope[k][a].
-    let slope: [[Vec3; 4]; 3] = [1, 2, 3]
-        .map(|k: usize| [0, 1, 2, 3].map(|a: usize| (control[a][k] - control[a][0]) * 2.0));
+    [1, 2, 3].map(|k: usize| [0, 1, 2, 3].map(|a: usize| (control[a][k] - control[a][0]) * 2.0))
+}
+
+/// Parts of an edge between the places at which [`curved_sicn`] looks.
+const PARTS: usize = 4;
+/// How many places that are.
+const PLACES: usize = 35;
+/// Each barycentric coordinate of all of them.
+const AT: [[f64; PLACES]; 4] = {
+    let mut out = [[0.0; PLACES]; 4];
+    let (mut n, mut i) = (0, 0);
+    while i <= PARTS {
+        let mut j = 0;
+        while i + j <= PARTS {
+            let mut k = 0;
+            while i + j + k <= PARTS {
+                let l = [i, j, k, PARTS - i - j - k];
+                let mut a = 0;
+                while a < 4 {
+                    out[a][n] = l[a] as f64 / PARTS as f64;
+                    a += 1;
+                }
+                n += 1;
+                k += 1;
+            }
+            j += 1;
+        }
+        i += 1;
+    }
+    out
+};
+
+/// Lowest [`sicn`] in a ten-node tetrahedron as it is curved: at its nodes and
+/// at the 25 other places that divide its edges into four.
+///
+/// The checks of Gmsh and of the app look at the ten nodes only.
+#[must_use]
+pub fn curved_sicn(p: &[Point3; 10]) -> f64 {
+    let slope = slopes(p);
+    // What makes a regular element of them is linear, so once is enough.
+    let mut corners = [[Vec3::new(0.0, 0.0, 0.0); 3]; 4];
+    for (a, corner) in corners.iter_mut().enumerate() {
+        *corner = regular([slope[0][a], slope[1][a], slope[2][a]]);
+    }
+    // Most of the time goes into this, so it is laid out for vectors: all places
+    // of one number after another.
+    let mut s = [[[0.0; PLACES]; 3]; 3];
+    for (column, values) in s.iter_mut().enumerate() {
+        for (axis, values) in values.iter_mut().enumerate() {
+            let [a, b, c, d] = [0, 1, 2, 3].map(|a: usize| corners[a][column].0[axis]);
+            for n in 0..PLACES {
+                values[n] = a * AT[0][n] + b * AT[1][n] + c * AT[2][n] + d * AT[3][n];
+            }
+        }
+    }
+    let mut squares = [0.0; PLACES];
+    for (n, out) in squares.iter_mut().enumerate() {
+        let [x, y, z] = [&s[0], &s[1], &s[2]].map(|v| Vec3([v[0][n], v[1][n], v[2][n]]));
+        *out = square(&[x, y, z]);
+    }
+    shape_of(squares.into_iter().fold(f64::INFINITY, f64::min))
+}
+
+fn jacobian_form(p: &[Point3; 10]) -> Form {
+    let slope = slopes(p);
     let det = |x: usize, y: usize, z: usize| slope[0][x].dot(slope[1][y].cross(slope[2][z]));
     let mut form = [[[0.0; 4]; 4]; 4];
     for a in 0..4 {
@@ -499,8 +649,8 @@ mod tests {
         ])
     }
 
-    /// The determinant from the shape functions, by differences.
-    fn sampled(p: &[Point3; 10], x: [f64; 3]) -> f64 {
+    /// The columns of the Jacobian from the shape functions, by differences.
+    fn columns(p: &[Point3; 10], x: [f64; 3]) -> [Vec3; 3] {
         let at = |x: [f64; 3]| {
             let l = [1.0 - x[0] - x[1] - x[2], x[0], x[1], x[2]];
             let mut sum = Vec3::new(0.0, 0.0, 0.0);
@@ -514,13 +664,71 @@ mod tests {
             sum
         };
         let h = 1e-5;
-        let d = [0, 1, 2].map(|k| {
+        [0, 1, 2].map(|k| {
             let (mut up, mut down) = (x, x);
             up[k] += h;
             down[k] -= h;
             (at(up) - at(down)) * (0.5 / h)
-        });
+        })
+    }
+
+    /// Its determinant.
+    fn sampled(p: &[Point3; 10], x: [f64; 3]) -> f64 {
+        let d = columns(p, x);
         d[0].dot(d[1].cross(d[2]))
+    }
+
+    #[test]
+    fn the_shape_of_a_curved_element_is_the_worst_in_it() {
+        let height = (2.0_f64 / 3.0).sqrt();
+        let regular = straight([
+            Point3::new(0.0, 0.0, 0.0),
+            Point3::new(1.0, 0.0, 0.0),
+            Point3::new(0.5, 0.75_f64.sqrt(), 0.0),
+            Point3::new(0.5, 0.75_f64.sqrt() / 3.0, height),
+        ]);
+        assert!((curved_sicn(&regular) - 1.0).abs() < 1e-12);
+        let p = unit();
+        let corners = sicn([p[0], p[1], p[2], p[3]]);
+        assert!((curved_sicn(&p) - corners).abs() < 1e-12);
+
+        let mut p = unit();
+        p[4] = Point3::new(0.52, 0.13, -0.04);
+        p[5] = Point3::new(0.41, 0.48, 0.03);
+        let origin = Point3::new(0.0, 0.0, 0.0);
+        let mut low = f64::INFINITY;
+        for i in 0..=4 {
+            for j in 0..=(4 - i) {
+                for k in 0..=(4 - i - j) {
+                    let d = columns(&p, [i, j, k].map(|v| f64::from(v) / 4.0));
+                    low = low.min(sicn([origin, origin + d[0], origin + d[1], origin + d[2]]));
+                }
+            }
+        }
+        assert!((curved_sicn(&p) - low).abs() < 1e-8);
+        assert!(low > 0.0 && low < 0.6 * corners, "{low} {corners}");
+    }
+
+    #[test]
+    fn curved_edges_may_cost_an_element_half_its_shape() {
+        let lack = |jacobian, corners, curved, goal| {
+            let shape = Shape {
+                jacobian,
+                corners,
+                curved,
+            };
+            shape.lack(goal)
+        };
+        let is = |a: f64, b: f64| (a - b).abs() < 1e-12;
+        assert!(is(lack(0.5, 0.6, 0.1, 0.1), 0.0));
+        assert!(is(lack(0.5, 0.6, 0.08, 0.1), 0.02));
+        // Half of what the corners have is enough, but never less than the app.
+        assert!(is(lack(0.5, 0.16, 0.08, 0.1), 0.0));
+        assert!(is(lack(0.5, 0.07, 0.04, 0.1), 0.01));
+        assert!(is(lack(0.5, 0.6, 0.08, FLATTEST), 0.0));
+        // Flat corners are not the fault of the curved edges, a fold is.
+        assert!(is(lack(0.5, 0.04, 0.01, 0.1), 0.0));
+        assert!(is(lack(-0.1, 0.04, -0.1, 0.1), 0.15));
     }
 
     #[test]

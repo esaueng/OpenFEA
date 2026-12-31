@@ -77,21 +77,40 @@ pub fn fill_surface<'a>(
 /// the element condition number", 2002).
 #[must_use]
 pub fn sicn(p: [Point3; 4]) -> f64 {
-    let e = [p[1] - p[0], p[2] - p[0], p[3] - p[0]];
-    // Columns of S, from the inverse of W = [[1, 1/2, 1/2], [0, s3/2, s3/6],
-    // [0, 0, s6/3]].
+    shape_of(square(&regular([p[1] - p[0], p[2] - p[0], p[3] - p[0]])))
+}
+
+/// The columns of `S` from those of `J`.
+#[inline]
+pub(crate) fn regular(e: [Vec3; 3]) -> [Vec3; 3] {
+    // From the inverse of W = [[1, 1/2, 1/2], [0, s3/2, s3/6], [0, 0, s6/3]].
     let (s3, s6) = (3.0_f64.sqrt(), 6.0_f64.sqrt());
-    let s = [
+    [
         e[0],
         e[1] * (2.0 / s3) - e[0] * (1.0 / s3),
         e[2] * (3.0 / s6) - e[0] * (1.0 / s6) - e[1] * (1.0 / s6),
-    ];
-    let det = s[0].dot(s[1].cross(s[2]));
-    let norm = |v: [Vec3; 3]| v.iter().map(|x| x.dot(*x)).sum::<f64>().sqrt();
+    ]
+}
+
+/// The square of a third of [`sicn`] with its sign, from the columns of `S`.
+/// Where only the lowest of many counts, one root is enough.
+#[inline]
+pub(crate) fn square(s: &[Vec3; 3]) -> f64 {
     // The rows of the inverse are the cross products over the determinant.
     let adjugate = [s[1].cross(s[2]), s[2].cross(s[0]), s[0].cross(s[1])];
-    let scale = norm(s) * norm(adjugate);
-    if scale > 0.0 { 3.0 * det / scale } else { 0.0 }
+    let det = s[0].dot(adjugate[0]);
+    let square = |v: &[Vec3; 3]| v[0].dot(v[0]) + v[1].dot(v[1]) + v[2].dot(v[2]);
+    let scale = square(s) * square(&adjugate);
+    if scale > 0.0 {
+        det * det.abs() / scale
+    } else {
+        0.0
+    }
+}
+
+/// [`sicn`] from its [`square`].
+pub(crate) fn shape_of(square: f64) -> f64 {
+    3.0 * square.abs().sqrt().copysign(square)
 }
 
 impl SolidMesh<'_> {
