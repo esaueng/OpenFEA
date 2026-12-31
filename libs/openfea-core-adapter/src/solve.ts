@@ -241,7 +241,7 @@ export function trySolveOpenFeaCoreStudy({ study, sourceStudies = [], runId, dis
       result: {
         ...result,
         ...(volume ? { volumeMesh: volume.mesh, volumeStates: volume.states } : {}),
-        summary: { ...result.summary, diagnostics: [...solverWarnings(result.diagnostics ?? []), ...new Set(coreBuild.diagnosticsByLoadId.values())] },
+        summary: { ...result.summary, diagnostics: [...solverWarnings(result.diagnostics ?? []), ...new Set([...coreBuild.diagnosticsByLoadId.values()].flat())] },
         artifacts: {
           ...(result.artifacts ?? {}),
           ...(coreBuild.meshConnectivity ? { meshConnectivity: coreBuild.meshConnectivity } : {}),
@@ -278,7 +278,8 @@ function solverOf(summary: ResultSummary, study: Study): string {
 /**
  * Solves the thermal studies that the study's temperature loads name, on the
  * study's own mesh, so their temperatures need no transfer between meshes.
- * What their solver warns of holds for each load that takes temperatures from them.
+ * What their solver warns of holds for each load that takes temperatures from
+ * them, but not for a vibration, which has no use for loads.
  */
 function temperaturesFromThermalStudies(
   study: Study,
@@ -286,9 +287,9 @@ function temperaturesFromThermalStudies(
   displayModel: DisplayModel | undefined,
   customMaterials: readonly CustomMaterial[],
   options: Pick<CpuSolverOptions, "hooks" | "kernel">
-): { ok: true; nodalTemperatures: Map<string, readonly number[]>; warningsByLoadId: Map<string, Diagnostic> } | { ok: false; code?: string; reason: string } {
+): { ok: true; nodalTemperatures: Map<string, readonly number[]>; warningsByLoadId: Map<string, readonly Diagnostic[]> } | { ok: false; code?: string; reason: string } {
   const nodalTemperatures = new Map<string, readonly number[]>();
-  const warningsBySourceId = new Map<string, Diagnostic>();
+  const warningsBySourceId = new Map<string, readonly Diagnostic[]>();
   for (const load of study.loads) {
     const sourceId = thermalSourceOf(load);
     if (sourceId === undefined || nodalTemperatures.has(sourceId)) continue;
@@ -303,12 +304,12 @@ function temperaturesFromThermalStudies(
     const solved = solveThermalModelWithCorePipeline({ model, limits: BROWSER_SOLVE_LIMITS, ...options });
     if (!solved.ok) return solveFailure(solved.error, `${source.name} could not be solved: `);
     nodalTemperatures.set(sourceId, Array.from(solved.result.nodalTemperatures));
-    const warnings = solverWarnings(solved.result.diagnostics).map(({ message }) => message);
-    if (warnings.length) warningsBySourceId.set(sourceId, solverWarning(`heat-study-${sourceId}`, `${source.name}: ${warnings.join(" ")}`));
+    warningsBySourceId.set(sourceId, solverWarnings(solved.result.diagnostics).map((warning) => ({ ...warning, message: `${source.name}: ${warning.message}` })));
   }
-  const warningsByLoadId = new Map(study.loads.flatMap((load) => {
-    const warning = warningsBySourceId.get(thermalSourceOf(load) ?? "");
-    return warning ? [[load.id, warning] as const] : [];
+  const loads = STUDY_TYPES[study.type].usesLoads ? study.loads : [];
+  const warningsByLoadId = new Map(loads.flatMap((load) => {
+    const warnings = warningsBySourceId.get(thermalSourceOf(load) ?? "");
+    return warnings ? [[load.id, warnings] as const] : [];
   }));
   return { ok: true, nodalTemperatures, warningsByLoadId };
 }
@@ -390,7 +391,7 @@ export function solverWarnings(entries: readonly unknown[]): Diagnostic[] {
       add("iterative-solver", `${directSolverShortage(linearSolver)} An iterative solver was used instead. It is slower and less accurate on slender parts. To avoid it, use ${SMALLER_MESH}.`);
     }
     if (linearSolver?.fallbackReason === "kernel-fault") {
-      add("iterative-solver", `The direct solver stopped because of a fault in OpenFEA, not in your setup. An iterative solver was used instead. It is slower and less accurate on slender parts. Please report it: ${linearSolver.fallbackDetail ?? "no details"}`);
+      add("kernel-fault", `The direct solver stopped because of a fault in OpenFEA, not in your setup. An iterative solver was used instead. It is slower and less accurate on slender parts. Please report it: ${linearSolver.fallbackDetail ?? "no details"}`);
     }
   }
   return [...warnings.values()];
@@ -408,7 +409,7 @@ function solverWarning(id: string, message: string): Diagnostic {
 
 function loadDiagnosticsForCases(coreBuild: CoreStudyModel, ...loadCases: Array<LoadCase | undefined>): Diagnostic[] {
   const loadIds = new Set(loadCases.flatMap((loadCase) => loadCase?.loadIds ?? []));
-  // Loads that read the same heat study share its warning.
+  // Loads that read the same heat study share its warnings.
   return [...new Set([...loadIds].flatMap((loadId) => coreBuild.diagnosticsByLoadId.get(loadId) ?? []))];
 }
 
@@ -465,6 +466,9 @@ function runVariantFromCoreResult({ id, name, kind, caseId, combinationId, resul
     ...(result.volume ? { volumeStates: result.volume.states } : {})
   };
 }
+
+/** What a solver warns of that holds for the envelope of its cases as well. */
+const ENVELOPE_WARNING_IDS: ReadonlySet<string> = new Set(["partial-convergence", "iterative-solver", "kernel-fault"]);
 
 /** Pointwise static envelope; governing arrays index the compact variantIds table. */
 export function staticEnvelopeVariant(variants: RunVariantResult[], runId: string): RunVariantResult {
@@ -538,7 +542,7 @@ export function staticEnvelopeVariant(variants: RunVariantResult[], runId: strin
       provenance: structuralSummaries[0]?.provenance,
       ...(nonlinear ? { nonlinear } : {}),
       diagnostics: [...new Map(structuralSummaries.flatMap((summary) => (summary.diagnostics ?? [])
-        .filter((diagnostic) => diagnostic.id === "partial-convergence" || LOAD_DIAGNOSTIC_IDS.has(diagnostic.id))
+        .filter(({ id }) => ENVELOPE_WARNING_IDS.has(id) || LOAD_DIAGNOSTIC_IDS.has(id))
         .map((diagnostic) => [diagnostic.message, diagnostic] as const))).values()],
       ...(governingPeak ? { peakLocations: { ...peakLocations.peakLocations, stress: governingPeak } } : peakLocations)
     },
