@@ -181,16 +181,21 @@ async function run() {
     console.log(`${direction}: load restored; results marked outdated in the UI and absent from the saved file.`);
   }
   await restore(projectFile, ui);
-  // A press on the view cube moves the camera, and the camera turns the cube. The side that is seen straight on leads to the one behind it.
+  // A press on the view cube moves the camera, and the camera turns the cube. The side that is seen straight on leads to the one behind it,
+  // and the view glides, so a press before it rests would count for what is seen on the way.
   for (const [pressed, seen] of [["Left", "Left"], ["Left", "Right"], ["Right", "Left"]]) {
+    let [turnedBefore, looksAtRest] = [null, 0];
     await waitFor(`${pressed} on the view cube, and then the view from the ${seen}`, async () => {
-      const { isSeen, at } = await callInPage(cdp, (pressed, seen) => {
+      const { isSeen, at, turned } = await callInPage(cdp, (pressed, seen) => {
         const shown = (side) => [...document.querySelectorAll(".cube-facet")].find((facet) => facet.style.display !== "none" && facet.querySelector(".cube-name")?.textContent === side);
         const { left, top, width, height } = shown(pressed)?.querySelector(".cube-face").getBoundingClientRect() ?? {};
-        return { isSeen: shown(seen)?.style.getPropertyValue("--cube-facing") === "1.000", at: width ? { x: left + width / 2, y: top + height / 2 } : null };
+        return { isSeen: shown(seen)?.style.getPropertyValue("--cube-facing") === "1.000", at: width ? { x: left + width / 2, y: top + height / 2 } : null, turned: [...document.querySelectorAll(".cube-face")].map((face) => face.getAttribute("points")).join(" ") };
       }, pressed, seen);
       if (isSeen) return true;
-      if (at) for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await cdp.send("Input.dispatchMouseEvent", { type, ...at, ...(type === "mouseMoved" ? {} : { button: "left", clickCount: 1 }) });
+      looksAtRest = turned === turnedBefore ? looksAtRest + 1 : 0;
+      turnedBefore = turned;
+      // A slow machine may draw no frame between two looks.
+      if (at && looksAtRest % 4 === 3) for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await cdp.send("Input.dispatchMouseEvent", { type, ...at, ...(type === "mouseMoved" ? {} : { button: "left", clickCount: 1 }) });
       return false;
     });
   }

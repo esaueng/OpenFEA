@@ -61,6 +61,9 @@ pressed, dragged or read.
 9. **The view cube is that of OpenZCAD**, with the names of the sides from the setup.
    Its axes are red, green and blue as in every CAD program. They are the one color
    in the view that is neither a load nor a result.
+10. **The view glides to where it was asked to go, and the horizon stays level**, on the way
+    and in every drag. The part stays where it is on the screen. Whoever takes hold of the view
+    stops it. A new part is there at once, and with reduced motion so is every view.
 
 ## What is reversed
 
