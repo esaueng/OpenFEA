@@ -3,7 +3,10 @@ import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 /** Sizes in the unit of the part. Zero stands for the default of the mesher. */
-export type MeshSizes = { size: number; minSize: number; elementsPerCircle: number };
+export type MeshSizes = { size: number; minSize: number; elementsPerCircle: number; faceSizes?: readonly FaceSize[] };
+
+/** A size for the elements on one face, growing by half the distance from it. */
+export type FaceSize = { face: number; size: number };
 
 export type BodyMesh = {
   /** Three per node, in the unit of the part. */
@@ -21,7 +24,8 @@ type Exports = {
   memory: WebAssembly.Memory;
   cad_alloc(length: number): number;
   cad_free(block: number): void;
-} & Record<"cad_mesh_step" | "cad_mesh_arena", (input: number, length: number, size: number, minSize: number, elementsPerCircle: number, maxNodes: number) => number>;
+} & Record<"cad_mesh_step" | "cad_mesh_arena", (input: number, length: number, size: number, minSize: number, elementsPerCircle: number, maxNodes: number) => number>
+  & Record<"cad_mesh_step_with" | "cad_mesh_arena_with", (input: number, length: number, options: number, optionsLength: number) => number>;
 
 type Header = {
   refusal?: { code: string; message: string };
@@ -31,6 +35,7 @@ type Header = {
   minSicn: number;
   coarsening: unknown;
   stretching: unknown;
+  faceSizes?: { face: number; unused: string | null }[];
 };
 
 export const repositoryFile = (path: string) => fileURLToPath(new URL(`../../../${path}`, import.meta.url));
@@ -48,11 +53,19 @@ export function meshStep(content: Uint8Array, sizes: MeshSizes): BodyMesh {
   return mesh("cad_mesh_step", content, sizes);
 }
 
-function mesh(call: "cad_mesh_step" | "cad_mesh_arena", content: Uint8Array, { size, minSize, elementsPerCircle }: MeshSizes): BodyMesh {
+function mesh(call: "cad_mesh_step" | "cad_mesh_arena", content: Uint8Array, { size, minSize, elementsPerCircle, faceSizes = [] }: MeshSizes): BodyMesh {
   const exports = new WebAssembly.Instance(compiled, {}).exports as unknown as Exports;
-  const input = exports.cad_alloc(content.length);
-  new Uint8Array(exports.memory.buffer, input, content.length).set(content);
-  const block = exports[call](input, content.length, size, minSize, elementsPerCircle, 0);
+  const given = (bytes: Uint8Array) => {
+    const at = exports.cad_alloc(bytes.length);
+    new Uint8Array(exports.memory.buffer, at, bytes.length).set(bytes);
+    return at;
+  };
+  const input = given(content);
+  const withFaces = () => {
+    const options = new TextEncoder().encode(JSON.stringify({ size, minSize: minSize || undefined, elementsPerCircle: elementsPerCircle || undefined, faceSizes }));
+    return exports[`${call}_with`](input, content.length, given(options), options.length);
+  };
+  const block = faceSizes.length ? withFaces() : exports[call](input, content.length, size, minSize, elementsPerCircle, 0);
   const [address, length] = new Uint32Array(exports.memory.buffer, block, 2) as unknown as [number, number];
   const answer = exports.memory.buffer.slice(address, address + length);
   exports.cad_free(block);
@@ -61,6 +74,8 @@ function mesh(call: "cad_mesh_step" | "cad_mesh_arena", content: Uint8Array, { s
   if (header.refusal) throw new Error(`The mesher refused the part at size ${size}: ${header.refusal.message}`);
   // Without a node limit the mesh has the size asked for, or there is none.
   if (header.coarsening || header.stretching) throw new Error(`The mesher changed the size of the elements at size ${size}.`);
+  const unused = header.faceSizes?.filter((made) => made.unused);
+  if (unused?.length) throw new Error(`The mesher did not apply ${JSON.stringify(unused)}.`);
   const nodes = 4 + headerLength;
   const tets = nodes + 24 * header.nodes;
   const triangles = tets + 40 * header.tets;

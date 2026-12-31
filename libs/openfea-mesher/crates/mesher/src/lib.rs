@@ -14,7 +14,8 @@
 //!    run of triangle edges between two faces tied to its exact edge.
 //! 2. `demand` and `size`: how small the elements must be, from the curvature
 //!    of edges and faces, thin walls, narrow strips and short edges, spread
-//!    out as a field with limited growth.
+//!    out as a field with limited growth, and from the sizes asked for on single
+//!    faces (`local`).
 //! 3. `remesh` and `work`: local operations turn the triangulation into one of
 //!    the wanted size. Edges of the solid are divided first; then face edges
 //!    are split, merged, swapped and smoothed, with every new position
@@ -78,6 +79,7 @@ mod elements;
 pub mod error;
 mod follow;
 mod layer;
+mod local;
 pub mod measure;
 pub mod nearest;
 mod opposite;
@@ -102,8 +104,9 @@ pub mod unfold;
 pub mod volume;
 pub mod work;
 
-pub use attempt::{Coarsening, mesh_quadratic, mesh_solid};
+pub use attempt::{Coarsening, mesh_quadratic, mesh_quadratic_with, mesh_solid, mesh_solid_with};
 pub use error::*;
+pub use local::{FaceSize, Outcome, SizedFace, Unused};
 pub use options::MeshOptions;
 pub use quadratic::{QuadraticMesh, QuadraticReport, Straightened, curved_sicn};
 pub use stretch::Stretching;

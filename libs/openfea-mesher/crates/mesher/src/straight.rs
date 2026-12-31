@@ -45,6 +45,23 @@ struct Gap {
     middle: Point3,
 }
 
+impl Gap {
+    /// Leave out what is closer to a face than its distance, unless the face runs
+    /// through the piece. As no edge ends within, it does so from one end to the
+    /// other.
+    fn keep_off(&mut self, near: &[([f64; 2], f64)]) {
+        let [from, to] = self.ends;
+        let tiny = 1e-9 * (to - from);
+        for ([lo, hi], reach) in near {
+            if *hi <= from + tiny {
+                self.ends[0] = self.ends[0].max(hi + reach);
+            } else if *lo >= to - tiny {
+                self.ends[1] = self.ends[1].min(lo - reach);
+            }
+        }
+    }
+}
+
 impl Straights {
     pub fn new(prepared: &Prepared<'_>) -> Self {
         let start = &prepared.start;
@@ -72,8 +89,15 @@ impl Straights {
     /// `None` if there are no such pieces.
     ///
     /// Next to the ends of a piece nothing changes over what `ends` says, or an
-    /// element if that is longer.
-    pub fn map(&self, prepared: &Prepared<'_>, size: f64, ends: Ends) -> Option<Map> {
+    /// element if that is longer. The same holds next to the faces in `near`,
+    /// each with a distance.
+    pub fn map(
+        &self,
+        prepared: &Prepared<'_>,
+        size: f64,
+        ends: Ends,
+        near: &[(u32, f64)],
+    ) -> Option<Map> {
         let mut map = Map::default();
         let mut positions = prepared.start.positions.clone();
         let mut edges = self.edges.clone();
@@ -81,7 +105,9 @@ impl Straights {
             // A step moves what is beyond a piece as a whole, so the later
             // directions stay as they are.
             let mut cuts: Vec<Cut> = Vec::new();
-            for gap in self.gaps(prepared, &map, &positions, &edges, way) {
+            let near = extents(&prepared.start, &positions, way, near);
+            for mut gap in self.gaps(prepared, &map, &positions, &edges, way) {
+                gap.keep_off(&near);
                 if gap.ends[1] - gap.ends[0] < ends.slender * gap.width {
                     continue;
                 }
@@ -234,6 +260,27 @@ impl Straights {
     }
 }
 
+/// From where to where some faces are along `way`, with what comes with each.
+fn extents(
+    start: &Triangulation,
+    positions: &[Point3],
+    way: Vec3,
+    faces: &[(u32, f64)],
+) -> Vec<([f64; 2], f64)> {
+    let extent = |face: u32| {
+        let own = start.triangles.iter().zip(&start.faces);
+        own.filter(|(_, of)| **of == face)
+            .map(|(t, _)| range(t.map(|v| way.dot(Vec3(positions[v as usize].0)))))
+            .fold([f64::INFINITY, f64::NEG_INFINITY], |[lo, hi], [a, b]| {
+                [lo.min(a), hi.max(b)]
+            })
+    };
+    faces
+        .iter()
+        .map(|(face, reach)| (extent(*face), *reach))
+        .collect()
+}
+
 fn range<const N: usize>(all: [f64; N]) -> [f64; 2] {
     all.iter()
         .fold([f64::INFINITY, f64::NEG_INFINITY], |[lo, hi], x| {
@@ -347,6 +394,7 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use super::*;
+    use crate::MeshOptions;
     use crate::remus::shapes;
 
     #[test]
@@ -355,7 +403,7 @@ mod tests {
             let part = shape.part();
             let prepared = Prepared::new(&part).unwrap();
             for ends in [Ends::USUAL, Ends::SHORT] {
-                assert!(prepared.map(1.0, ends).is_none());
+                assert!(prepared.map(&MeshOptions::new(1.0), ends).is_none());
             }
         }
     }

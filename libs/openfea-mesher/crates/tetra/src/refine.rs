@@ -11,7 +11,7 @@
 //! The wanted edge length follows the surface triangles and goes to the
 //! target with a bounded slope: at a new point it is the value nearest the
 //! target that differs from no neighbour by more than `grading` times the
-//! distance to it.
+//! distance to it. The caller may give a largest one for every place besides.
 //!
 //! That leaves slender parts with a single layer of tets, all of whose corners
 //! are on the surface. Across a wall this is what is wanted. Across a bar,
@@ -19,7 +19,7 @@
 //! puts points in the middle of the edges that join two edges of the solid
 //! straight through the material.
 
-use crate::math::HashSet;
+use crate::math::{HashSet, Point3};
 use std::collections::VecDeque;
 
 use crate::error::TetraError;
@@ -29,18 +29,23 @@ use crate::mesh::{Mesh, NONE, code_tet};
 use crate::surface::TriangleSurface;
 
 /// Wanted edge length around vertices.
-pub struct Sizes {
+pub struct Sizes<'l> {
     pub at: Vec<f64>,
     target: f64,
     grading: f64,
+    limit: Option<Limit<'l>>,
 }
 
-impl Sizes {
-    pub const fn new(at: Vec<f64>, target: f64, grading: f64) -> Self {
+/// The largest edge length at each place, above zero.
+pub type Limit<'l> = &'l dyn Fn(Point3) -> f64;
+
+impl<'l> Sizes<'l> {
+    pub const fn new(at: Vec<f64>, target: f64, grading: f64, limit: Option<Limit<'l>>) -> Self {
         Self {
             at,
             target,
             grading,
+            limit,
         }
     }
 
@@ -53,11 +58,17 @@ impl Sizes {
             low = low.max(h - reach);
             high = high.min(h + reach);
         }
-        if low > high {
+        let size = if low > high {
             f64::midpoint(low, high)
         } else {
             self.target.clamp(low, high)
-        }
+        };
+        size.min(self.largest(x))
+    }
+
+    /// The largest edge length that the caller allows at `x`.
+    fn largest(&self, x: V3) -> f64 {
+        self.limit.map_or(f64::INFINITY, |limit| limit(point(x)))
     }
 
     /// Give vertices added by other stages a size from their neighbours.
@@ -72,6 +83,12 @@ impl Sizes {
                 .filter(|&w| w < known);
             let h = self.near(mesh, xyz(mesh.p(v)), around);
             self.at.push(h);
+        }
+        if self.limit.is_some() {
+            // The triangles of the surface may be larger than that.
+            for v in 0..self.at.len() {
+                self.at[v] = self.at[v].min(self.largest(xyz(mesh.p(v as u32))));
+            }
         }
     }
 }
@@ -104,7 +121,7 @@ fn triangle_circle(p: [V3; 3]) -> (V3, f64) {
 
 /// A tet is large enough to take a point when its circumradius exceeds this
 /// times the wanted edge length (0.612 for a regular tet).
-const LARGE: f64 = 0.85;
+pub const LARGE: f64 = 0.85;
 
 /// Closest a new point may come to a vertex, in wanted edge lengths.
 const CLOSE: f64 = 0.70;
@@ -123,9 +140,9 @@ enum State {
     Done,
 }
 
-struct Refiner<'a> {
+struct Refiner<'a, 'l> {
     mesh: &'a mut Mesh,
-    sizes: &'a mut Sizes,
+    sizes: &'a mut Sizes<'l>,
     state: Vec<State>,
     queue: VecDeque<u32>,
     cavity: Cavity,
@@ -142,7 +159,7 @@ struct Refiner<'a> {
 /// [`TetraError::WorkLimit`] when more than `max_tets` tets are needed.
 pub fn refine(
     mesh: &mut Mesh,
-    sizes: &mut Sizes,
+    sizes: &mut Sizes<'_>,
     surface: &TriangleSurface,
     max_tets: usize,
 ) -> Result<(), TetraError> {
@@ -158,10 +175,11 @@ pub fn refine(
         room: 1.0,
     };
     r.fill()?;
+    r.divide_large()?;
     r.split_bars(surface)
 }
 
-impl Refiner<'_> {
+impl Refiner<'_, '_> {
     fn fill(&mut self) -> Result<(), TetraError> {
         while let Some(t) = self.queue.pop_front() {
             if !self.mesh.alive(t) || self.state[t as usize] == State::Done {
@@ -170,8 +188,11 @@ impl Refiner<'_> {
             let v = self.mesh.tet(t);
             let p = v.map(|x| xyz(self.mesh.p(x)));
             let h = 0.25 * v.iter().map(|&x| self.sizes.at[x as usize]).sum::<f64>();
+            // The corners say nothing about the largest size between them.
+            let middle = scale(add(add(p[0], p[1]), add(p[2], p[3])), 0.25);
+            let largest = self.sizes.largest(middle);
             let centre = circumcentre(p);
-            if centre.is_some_and(|c| norm(c) <= LARGE * h) {
+            if centre.is_some_and(|c| norm(c) <= LARGE * h.min(largest)) {
                 self.finish(t);
                 continue;
             }
@@ -179,8 +200,45 @@ impl Refiner<'_> {
                 continue; // comes back when a neighbour is done
             };
             let centre = centre.map(|c| add(p[0], c));
-            if !self.place(t, f, centre)? {
-                self.finish(t);
+            if self.place(t, f, centre)? {
+                continue;
+            }
+            self.finish(t);
+        }
+        Ok(())
+    }
+
+    /// Put points into the tets that are larger than the caller allows.
+    ///
+    /// Next to a triangle of the surface that is much larger there is no room at
+    /// the height that [`Self::fill`] tries, but there may be further inside: at
+    /// the centre of the sphere, in the middle of the tet, or in that of its
+    /// longest edge.
+    fn divide_large(&mut self) -> Result<(), TetraError> {
+        if self.sizes.limit.is_none() {
+            return Ok(());
+        }
+        self.queue.extend(self.mesh.live_tets());
+        while let Some(t) = self.queue.pop_front() {
+            if !self.mesh.alive(t) {
+                continue;
+            }
+            let p = self.mesh.tet(t).map(|v| xyz(self.mesh.p(v)));
+            let middle = scale(add(add(p[0], p[1]), add(p[2], p[3])), 0.25);
+            let centre = circumcentre(p);
+            let largest = LARGE * self.sizes.largest(middle);
+            if centre.is_some_and(|c| norm(c) <= largest) {
+                continue;
+            }
+            let length = |(i, j): &(usize, usize)| norm2(sub(p[*i], p[*j]));
+            let edges = [(0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3)];
+            let longest = edges.iter().max_by(|a, b| length(a).total_cmp(&length(b)));
+            let half = longest.map(|&(i, j)| scale(add(p[i], p[j]), 0.5));
+            let centre = centre.map(|c| add(p[0], c));
+            for x in [centre, Some(middle), half].into_iter().flatten() {
+                if self.insert(x, t)? {
+                    break;
+                }
             }
         }
         Ok(())

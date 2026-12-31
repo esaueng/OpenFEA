@@ -9,6 +9,7 @@ use openfea_tetra::TetraError;
 use crate::carrier::distance;
 use crate::demand::{FINEST, Slack, Wishes};
 use crate::error::{LastTry, SurfaceDefect, VolumeDefect};
+use crate::local::{self, FaceSize};
 use crate::part::Part;
 use crate::prepare::Prepared;
 use crate::quadratic::{FLATTEST, LARGEST_DENT, QuadraticMesh, Straightened, curved_sicn};
@@ -20,6 +21,35 @@ use crate::sweep::{Made, TWISTED, whole};
 use crate::truer::{Found, GROWTH, truer, worst};
 use crate::volume::{SolidMesh, fill_surface, most_tets};
 use crate::{MeshError, MeshOptions};
+
+/// A part with sizes on single faces, and the options to mesh it with.
+///
+/// The sizes on the faces get larger together with the general one. If that is
+/// far above the part, it is taken as the largest that means anything there, so
+/// that it stays a number however much larger it gets.
+fn sized<'a>(
+    part: &'a dyn Part,
+    options: &MeshOptions,
+    faces: &[FaceSize],
+) -> Result<(Prepared<'a>, MeshOptions), MeshError> {
+    let prepared = Prepared::new(part)?;
+    if faces.is_empty() {
+        return Ok((prepared, *options));
+    }
+    let used = prepared.within_part(options);
+    Ok((prepared.with_sizes(&used, faces), used))
+}
+
+impl SolidMesh<'_> {
+    /// Say what became of the sizes, those of `asked` and those on single faces.
+    fn measure(&mut self, faces: &[FaceSize], asked: &MeshOptions, used: &MeshOptions) {
+        let factor = self.coarsened.map_or(1.0, |made| made.factor);
+        self.sized_faces = local::outcomes(&self.surface, faces, used.max_size, factor);
+        if let Some(made) = self.coarsened {
+            self.coarsened = Coarsening::of(asked, made.factor, made.needed_nodes);
+        }
+    }
+}
 
 /// How the sizes were enlarged to stay within [`MeshOptions::max_nodes`].
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -43,7 +73,7 @@ impl Coarsening {
     pub(crate) fn of(options: &MeshOptions, factor: f64, needed: Option<usize>) -> Option<Self> {
         (factor > 1.0).then(|| Self {
             requested_size: options.max_size,
-            used_size: options.max_size * factor,
+            used_size: (options.max_size * factor).min(f64::MAX),
             factor,
             needed_nodes: needed,
             max_nodes: options.max_nodes.unwrap_or(usize::MAX),
@@ -149,13 +179,34 @@ pub fn mesh_solid<'a>(
     part: &'a dyn Part,
     options: &MeshOptions,
 ) -> Result<SolidMesh<'a>, MeshError> {
+    mesh_solid_with(part, options, &[])
+}
+
+/// [`mesh_solid`] with sizes on single faces. [`SolidMesh::sized_faces`] says
+/// what became of them.
+///
+/// From such a face the size grows by half a unit for each unit of distance, or
+/// by [`MeshOptions::growth`] if that is less, up to the general one. Where
+/// curvature, a wall or a short edge needs less it is less, so a face never gets
+/// larger elements by a size of its own. To keep [`MeshOptions::max_nodes`]
+/// elements first get longer along straight pieces, only beyond where the size of
+/// a face is felt unless it runs along the piece itself, and then larger across
+/// those pieces, but not on these faces. If that is not enough all get larger,
+/// these too, by the same factor.
+///
+/// # Errors
+/// As [`mesh_solid`], and for a size that is not finite and positive.
+pub fn mesh_solid_with<'a>(
+    part: &'a dyn Part,
+    options: &MeshOptions,
+    faces: &[FaceSize],
+) -> Result<SolidMesh<'a>, MeshError> {
     options.validate()?;
-    fitted(
-        &Prepared::new(part)?,
-        options,
-        &mut Search::new(),
-        &mut None,
-    )
+    local::validate(faces)?;
+    let (prepared, used) = sized(part, options, faces)?;
+    let mut mesh = fitted(&prepared, &used, &mut Search::new(), &mut None)?;
+    mesh.measure(faces, options, &used);
+    Ok(mesh)
 }
 
 /// What is known about the sizes that were tried.
@@ -360,7 +411,7 @@ impl Search {
         if may {
             self.longer = [Ends::USUAL, Ends::SHORT]
                 .into_iter()
-                .find(|&ends| prepared.kept(options.max_size, ends) <= WORTH)
+                .find(|&ends| prepared.kept(options, ends) <= WORTH)
                 .map(|ends| Longer {
                     across: 1.0,
                     ends,
@@ -707,7 +758,9 @@ pub(crate) fn attempt<'a>(
     extra: &[SizeDemand],
     longer: Option<Longer>,
 ) -> Result<Made<'a>, MeshError> {
-    let mut options = prepared.within_part(options);
+    let asked = options;
+    let local = prepared.local(asked);
+    let mut options = prepared.within_part(asked);
     if let Some(nodes) = options.max_nodes {
         // Every closed surface of n triangles has about n / 2 corners and
         // 3 n / 2 edges, so ten-node elements need 2 n nodes on it alone.
@@ -715,11 +768,12 @@ pub(crate) fn attempt<'a>(
     }
     let most = most_tets(&options);
     let map = longer.and_then(|longer| {
-        let map = prepared.map(options.max_size, longer.ends)?;
+        let map = prepared.map(asked, longer.ends)?;
         Some((longer, map))
     });
     let Some((longer, map)) = map else {
-        let surface = mesh_surface_with(prepared, &options, extra, most)?;
+        prepared.rules_within_reach(asked, options.max_triangles)?;
+        let surface = mesh_surface_with(prepared, &options, local.map(Arc::new), extra, most)?;
         prepared.count(surface.triangles.len(), 0);
         let made = fill_surface(surface, &options)?;
         prepared.count(0, made.tets.len());
@@ -728,12 +782,13 @@ pub(crate) fn attempt<'a>(
     if longer.bulge.is_some() {
         options.growth = options.growth.max(GROWTH);
     }
-    let wishes = Wishes::near(options, &longer, slack(&map));
+    let shorter = local.as_ref().map(|local| Arc::new(local.along(&map)));
+    let wishes = Wishes::near(options, &longer, slack(&map)).with(shorter);
     let part = Shorter::new(prepared, &Arc::new(map))?;
     let shorter = Prepared::of_shorter(&part)?;
     let surface = mesh_shorter(prepared, &shorter, &wishes, extra, most)?;
     prepared.count(surface.triangles.len(), 0);
-    whole(prepared, &part, surface, &options, longer)
+    whole(prepared, &part, surface, &options, local.as_ref(), longer)
 }
 
 /// Where larger elements may be allowed: at the sections, up to the ends of the
@@ -766,19 +821,41 @@ pub fn mesh_quadratic<'a>(
     part: &'a dyn Part,
     options: &MeshOptions,
 ) -> Result<(SolidMesh<'a>, QuadraticMesh), MeshError> {
+    mesh_quadratic_with(part, options, &[])
+}
+
+/// [`mesh_quadratic`] with sizes on single faces, as in [`mesh_solid_with`].
+///
+/// # Errors
+/// As [`mesh_quadratic`], and for a size that is not finite and positive.
+pub fn mesh_quadratic_with<'a>(
+    part: &'a dyn Part,
+    options: &MeshOptions,
+    faces: &[FaceSize],
+) -> Result<(SolidMesh<'a>, QuadraticMesh), MeshError> {
     options.validate()?;
-    let prepared = Prepared::new(part)?;
+    local::validate(faces)?;
+    let (prepared, used) = sized(part, options, faces)?;
+    let (mut mesh, ten) = quadratic(&prepared, &used)?;
+    mesh.measure(faces, options, &used);
+    Ok((mesh, ten))
+}
+
+fn quadratic<'a>(
+    prepared: &Prepared<'a>,
+    options: &MeshOptions,
+) -> Result<(SolidMesh<'a>, QuadraticMesh), MeshError> {
     let mut search = Search::new();
     let mut plain = None;
     loop {
-        let mesh = fitted(&prepared, options, &mut search, &mut plain)?;
+        let mesh = fitted(prepared, options, &mut search, &mut plain)?;
         let factor = mesh.coarsened.map_or(1.0, |c| c.factor);
-        let mut made = curved(&prepared, options, search.longer, mesh);
+        let mut made = curved(prepared, options, search.longer, mesh);
         match (made.is_err(), plain.take()) {
             (true, Some(Plain::Mesh(first))) => {
                 let (mesh, longer) = *first;
                 search.longer = Some(longer);
-                made = curved(&prepared, options, search.longer, mesh);
+                made = curved(prepared, options, search.longer, mesh);
             }
             (true, Some(Plain::Longer(longer))) => {
                 search.longer = Some(longer);
@@ -787,13 +864,13 @@ pub fn mesh_quadratic<'a>(
             _ => {}
         }
         match made {
-            Err(e) if is_about_the_shape(&e) && search.lengthens(&prepared, options) => {
+            Err(e) if is_about_the_shape(&e) && search.lengthens(prepared, options) => {
                 search.first = Some(e);
             }
             Err(e) => search.go_on(factor, e)?,
-            Ok(made) if made.is_poor() && search.lengthens(&prepared, options) => {
-                let longer = fitted(&prepared, options, &mut search, &mut plain)
-                    .and_then(|mesh| curved(&prepared, options, search.longer, mesh));
+            Ok(made) if made.is_poor() && search.lengthens(prepared, options) => {
+                let longer = fitted(prepared, options, &mut search, &mut plain)
+                    .and_then(|mesh| curved(prepared, options, search.longer, mesh));
                 return Ok(match longer {
                     Ok(longer) if longer.is_better(&made) => longer.meshes,
                     _ => made.meshes,

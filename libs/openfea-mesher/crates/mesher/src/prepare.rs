@@ -12,6 +12,7 @@ use std::collections::hash_map::Entry;
 
 use crate::carrier::{EdgeCarrier, FaceCarrier};
 use crate::crease::refuse_creases;
+use crate::local::{FaceSize, Local, Rules};
 use crate::measure;
 use crate::part::{KernelError, Part, Triangulation};
 use crate::seed::Seed;
@@ -34,7 +35,8 @@ const LARGEST_CHORD: f64 = 0.05;
 /// nothing about the elements, but edges of the part would count as tiny.
 const LARGEST_SIZE: f64 = 10.0;
 
-/// A part with everything about it that no option changes.
+/// A part with everything about it that no option changes, and the sizes asked
+/// for on its faces.
 pub struct Prepared<'a> {
     pub(crate) part: &'a dyn Part,
     /// The faces in the order of the part.
@@ -49,6 +51,8 @@ pub struct Prepared<'a> {
     /// The first triangulation.
     pub(crate) start: Triangulation,
     straights: OnceCell<Straights>,
+    /// The sizes asked for on single faces.
+    rules: Option<Rules>,
     /// See [`Self::work`].
     work: Cell<usize>,
 }
@@ -98,8 +102,22 @@ impl<'a> Prepared<'a> {
             volume: OnceCell::new(),
             start,
             straights: OnceCell::new(),
+            rules: None,
             work: Cell::new(0),
         })
+    }
+
+    /// The same with sizes on single faces besides those of `options`.
+    pub(crate) fn with_sizes(mut self, options: &MeshOptions, wanted: &[FaceSize]) -> Self {
+        self.rules = Rules::new(&self, options, wanted);
+        self
+    }
+
+    /// The sizes on single faces for these options, which may be larger than
+    /// those asked for.
+    pub(crate) fn local(&self, options: &MeshOptions) -> Option<Local> {
+        let rules = self.rules.as_ref()?;
+        Some(rules.field(rules.factor(options.max_size)))
     }
 
     /// Count triangles and tetrahedra made for this part.
@@ -148,21 +166,27 @@ impl<'a> Prepared<'a> {
             volume: OnceCell::from(0.98 * volume.iter().sum::<f64>()),
             start,
             straights: OnceCell::new(),
+            rules: None,
             work: Cell::new(0),
         })
     }
 
-    /// What can be taken out of the straight pieces of the part for elements
-    /// of `size`, if it has any.
-    pub(crate) fn map(&self, size: f64, ends: Ends) -> Option<Map> {
+    /// What can be taken out of the straight pieces of the part for these
+    /// options, if it has any. Next to a face with a size of its own nothing is,
+    /// as far as that is felt.
+    pub(crate) fn map(&self, options: &MeshOptions, ends: Ends) -> Option<Map> {
+        let size = self.within_part(options).max_size;
+        let near = self.rules.as_ref().map_or_else(Vec::new, |rules| {
+            rules.reaches(size, rules.factor(options.max_size))
+        });
         self.straights
             .get_or_init(|| Straights::new(self))
-            .map(self, size, ends)
+            .map(self, size, ends, &near)
     }
 
     /// The part of its area that is left without what can be taken out.
-    pub(crate) fn kept(&self, size: f64, ends: Ends) -> f64 {
-        self.map(size, ends).map_or(1.0, |map| {
+    pub(crate) fn kept(&self, options: &MeshOptions, ends: Ends) -> f64 {
+        self.map(options, ends).map_or(1.0, |map| {
             let mut start = self.start.clone();
             for p in &mut start.positions {
                 *p = map.squeeze(*p);
@@ -185,7 +209,11 @@ impl<'a> Prepared<'a> {
     /// cut to the same largest one.
     pub(crate) fn is_coarsest(&self, options: &MeshOptions) -> bool {
         let least = MeshOptions::FEWEST_PER_CIRCLE;
-        options.min_size >= LARGEST_SIZE * self.extent && options.elements_per_circle <= least
+        let largest = LARGEST_SIZE * self.extent;
+        let on_faces = self.rules.as_ref().map_or(f64::INFINITY, |rules| {
+            rules.least() * rules.factor(options.max_size)
+        });
+        options.min_size.min(on_faces) >= largest && options.elements_per_circle <= least
     }
 
     /// Refuse sizes that are far too small for the part.
@@ -193,14 +221,31 @@ impl<'a> Prepared<'a> {
     /// No triangle has edges much longer than the size, which gives a lower
     /// bound for how many cover the part.
     pub(crate) fn within_reach(&self, options: &MeshOptions) -> Result<(), MeshError> {
-        let largest = 0.25 * 3.0_f64.sqrt() * (LONG * options.max_size).powi(2);
         // A size may be so small that its square is zero.
-        if self.area <= options.max_triangles as f64 * largest {
+        if self.area <= options.max_triangles as f64 * largest_triangle(options.max_size) {
             Ok(())
         } else {
             Err(MeshError::TooManyTriangles {
                 limit: options.max_triangles,
             })
+        }
+    }
+
+    /// The same for the sizes on single faces, for the general one of `asked`,
+    /// where the elements have equal sides.
+    pub(crate) fn rules_within_reach(
+        &self,
+        asked: &MeshOptions,
+        limit: usize,
+    ) -> Result<(), MeshError> {
+        let Some(rules) = &self.rules else {
+            return Ok(());
+        };
+        let least = rules.triangles(rules.factor(asked.max_size), largest_triangle);
+        if least <= limit as f64 {
+            Ok(())
+        } else {
+            Err(MeshError::TooManyTriangles { limit })
         }
     }
 
@@ -251,6 +296,11 @@ impl<'a> Prepared<'a> {
     }
 }
 
+/// Area of the largest triangle with elements of this size.
+fn largest_triangle(size: f64) -> f64 {
+    0.25 * 3.0_f64.sqrt() * (LONG * size).powi(2)
+}
+
 /// A triangulation whose coordinates can be calculated with.
 fn triangulate(part: &dyn Part, chord: f64) -> Result<Triangulation, MeshError> {
     let start = part.triangulate(chord, TURN)?;
@@ -274,11 +324,13 @@ fn unusable() -> KernelError {
 }
 
 fn area_of(all: &Triangulation) -> f64 {
-    let area = |t: &[u32; 3]| {
-        let [a, b, c] = t.map(|v| all.positions[v as usize]);
-        0.5 * (b - a).cross(c - a).length()
-    };
-    all.triangles.iter().map(area).sum()
+    all.triangles.iter().map(|t| triangle_area(all, t)).sum()
+}
+
+/// Area of one triangle.
+pub(crate) fn triangle_area(all: &Triangulation, t: &[u32; 3]) -> f64 {
+    let [a, b, c] = t.map(|v| all.positions[v as usize]);
+    0.5 * (b - a).cross(c - a).length()
 }
 
 fn extent_of(points: &[Point3]) -> f64 {

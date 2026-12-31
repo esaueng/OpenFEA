@@ -108,7 +108,7 @@ fn a_twisted_prism_through_the_stages() {
         assert!((volume(&m) - facts.volume).abs() < 1e-12);
 
         let before = m.len();
-        let mut sizes = refine::Sizes::new(vec![0.2; facts.size.len()], 0.2, 0.3);
+        let mut sizes = refine::Sizes::new(vec![0.2; facts.size.len()], 0.2, 0.3, None);
         refine::refine(&mut m, &mut sizes, &surface, 100_000).unwrap();
         sound(&m);
         assert!(m.len() > 2 * before);

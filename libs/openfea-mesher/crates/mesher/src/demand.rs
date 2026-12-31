@@ -1,11 +1,14 @@
 //! Where small elements are needed: curved faces and edges, thin walls,
 //! narrow strips of a face, and short edges of the solid.
 
+use std::sync::Arc;
+
 use openfea_tetra::math::{Point3, Vec3};
 
 use crate::MeshOptions;
 use crate::carrier::{EdgeCarrier, distance};
-use crate::size::SizeDemand;
+use crate::local::Local;
+use crate::size::{SizeDemand, SizeField};
 use crate::stretch::{Longer, Places};
 use crate::tree::{BoxTree, box_around};
 use crate::work::{Kind, Work};
@@ -45,6 +48,8 @@ pub struct Wishes {
     /// [`Longer::places`].
     pub(crate) places: Places,
     sections: Vec<Slack>,
+    /// The sizes on single faces. They are not larger at the sections.
+    local: Option<Arc<Local>>,
 }
 
 /// A section near which larger elements are allowed.
@@ -68,6 +73,7 @@ impl Wishes {
             bulge: None,
             places: Places::Own,
             sections: Vec::new(),
+            local: None,
         }
     }
 
@@ -82,7 +88,20 @@ impl Wishes {
             bulge: longer.bulge,
             places: longer.places,
             sections,
+            local: None,
         }
+    }
+
+    /// The same with sizes on single faces.
+    #[must_use]
+    pub(crate) fn with(self, local: Option<Arc<Local>>) -> Self {
+        Self { local, ..self }
+    }
+
+    /// The field of the sizes for these demands.
+    #[must_use]
+    pub(crate) fn field(&self, demands: Vec<SizeDemand>) -> SizeField {
+        SizeField::new(self.max_size(), self.options.growth, demands).with(self.local.clone())
     }
 
     /// The largest size anywhere.

@@ -38,13 +38,12 @@ pub fn remesh<'a>(
     wishes: &Wishes,
     extra: &[SizeDemand],
 ) -> Result<Work<'a>, MeshError> {
-    let options = &wishes.options;
     within_limits(seed.triangles.len(), seed.triangles.len(), MOST)?;
     let mut fixed_demands = extra.to_vec();
     for chain in &seed.chains {
         fixed_demands.extend(edge_demands(&chain.carrier, wishes));
     }
-    let field = SizeField::new(wishes.max_size(), options.growth, fixed_demands.clone());
+    let field = wishes.field(fixed_demands.clone());
     let mut work = Work::new(seed, field)?;
 
     let mut measured: Vec<SizeDemand> = Vec::new();
@@ -56,9 +55,9 @@ pub fn remesh<'a>(
         }
         let mut demands = fixed_demands.clone();
         demands.extend_from_slice(&measured);
-        let base = SizeField::new(wishes.max_size(), options.growth, demands.clone());
+        let base = wishes.field(demands.clone());
         short_edge_demands(&work, &base, wishes, &mut demands);
-        let field = SizeField::new(wishes.max_size(), options.growth, demands);
+        let field = wishes.field(demands);
         measured = field.demands().to_vec();
         measured.retain(|d| !redundant(&field, d));
         work.set_field(field);
