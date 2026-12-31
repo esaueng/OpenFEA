@@ -1,12 +1,12 @@
 {
   "generatedBy": "scripts/solve-ladder-node.ts",
   "runtime": {
-    "node": "v22.24.0",
+    "node": "v22.23.4",
     "v8": "12.4.254.21-node.57",
-    "platform": "linux-x64",
-    "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz",
-    "logicalCpus": 4,
-    "totalMemoryBytes": 16868700160
+    "platform": "darwin-arm64",
+    "cpu": "Apple M5 Pro",
+    "logicalCpus": 15,
+    "totalMemoryBytes": 51539607552
   },
   "cases": {
     "block-tet4-30k-static": {
@@ -37,12 +37,12 @@
         "preconditioner": "none (direct)"
       },
       "timings": {
-        "generateMs": 1529.298523,
-        "normalizeMs": 780.9295099999999,
-        "assembleMs": 689.573801,
-        "solveMs": 9901.518312,
-        "recoverMs": 7421.1458330000005,
-        "totalSolveMs": 18793.167456000003
+        "generateMs": 131.220792,
+        "normalizeMs": 38.303042000000005,
+        "assembleMs": 53.13787500000001,
+        "solveMs": 384.93850000000003,
+        "recoverMs": 499.1652919999999,
+        "totalSolveMs": 975.5447089999999
       },
       "solver": {
         "cgIterations": 0,
@@ -51,7 +51,7 @@
         "estimatedMatrixBytes": 14816716,
         "linearSolver": {
           "method": "direct",
-          "threads": 3,
+          "threads": 8,
           "factorEntries": 13956606,
           "factorBytes": 120806784,
           "factorFlops": 13127811453.000006,
@@ -70,11 +70,11 @@
       "coreResultValid": true,
       "heap": {
         "method": "process.memoryUsage heapUsed+arrayBuffers (sampled at progress events)",
-        "peakBytes": 180511999
+        "peakBytes": 180968363
       },
-      "kernelBytes": 144900096,
-      "processPeakBytes": 464134144,
-      "measuredAt": "2026-12-22T10:34:11.195Z"
+      "kernelBytes": 150274048,
+      "processPeakBytes": 549339136,
+      "measuredAt": "2026-12-31T10:10:39.579Z"
     },
     "block-tet4-30k-modal": {
       "ok": true,
@@ -104,9 +104,9 @@
         "preconditioner": "none (direct)"
       },
       "timings": {
-        "generateMs": 2525.7858980000005,
+        "generateMs": 129.43008299999997,
         "assembleMs": 0,
-        "totalSolveMs": 23960.781585
+        "totalSolveMs": 976.181167
       },
       "solver": {
         "subspaceIterations": 1,
@@ -118,7 +118,7 @@
         ],
         "linearSolver": {
           "method": "direct",
-          "threads": 3,
+          "threads": 8,
           "factorEntries": 13956606,
           "factorBytes": 120806784,
           "factorFlops": 13127811453.000006,
@@ -130,11 +130,11 @@
       "coreResultValid": true,
       "heap": {
         "method": "process.memoryUsage heapUsed+arrayBuffers (sampled at progress events)",
-        "peakBytes": 164624127
+        "peakBytes": 162093595
       },
-      "kernelBytes": 163905536,
-      "processPeakBytes": 466120704,
-      "measuredAt": "2026-12-22T10:34:41.182Z"
+      "kernelBytes": 169279488,
+      "processPeakBytes": 565067776,
+      "measuredAt": "2026-12-31T10:10:41.028Z"
     },
     "block-tet4-30k-dynamic": {
       "ok": true,
@@ -164,9 +164,9 @@
         "preconditioner": "none (direct)"
       },
       "timings": {
-        "generateMs": 2496.077443,
+        "generateMs": 113.87508400000002,
         "assembleMs": 0,
-        "totalSolveMs": 29108.101519999997
+        "totalSolveMs": 1774.8415
       },
       "solver": {
         "frameCount": 5,
@@ -176,7 +176,7 @@
         "finalRelativeResidual": 9.515186289647924e-13,
         "linearSolver": {
           "method": "direct",
-          "threads": 3,
+          "threads": 8,
           "factorEntries": 13956606,
           "factorBytes": 120806784,
           "factorFlops": 13127811453.000006,
@@ -188,11 +188,11 @@
       "coreResultValid": true,
       "heap": {
         "method": "process.memoryUsage heapUsed+arrayBuffers (sampled at progress events)",
-        "peakBytes": 163198623
+        "peakBytes": 174339811
       },
-      "kernelBytes": 144900096,
-      "processPeakBytes": 473825280,
-      "measuredAt": "2026-12-22T10:35:16.852Z"
+      "kernelBytes": 150274048,
+      "processPeakBytes": 566706176,
+      "measuredAt": "2026-12-31T10:10:43.094Z"
     },
     "block-tet10-30k-static": {
       "ok": true,
@@ -222,12 +222,12 @@
         "preconditioner": "none (direct)"
       },
       "timings": {
-        "generateMs": 259.03200400000014,
-        "normalizeMs": 85.57710500000007,
-        "assembleMs": 322.382695,
-        "solveMs": 3619.6641619999996,
-        "recoverMs": 1240.7565640000003,
-        "totalSolveMs": 5268.380526000001
+        "generateMs": 28.850791999999984,
+        "normalizeMs": 14.380416999999994,
+        "assembleMs": 61.32729200000003,
+        "solveMs": 454.499792,
+        "recoverMs": 208.36979199999996,
+        "totalSolveMs": 738.577293
       },
       "solver": {
         "cgIterations": 0,
@@ -236,7 +236,7 @@
         "estimatedMatrixBytes": 27168124,
         "linearSolver": {
           "method": "direct",
-          "threads": 3,
+          "threads": 8,
           "factorEntries": 14309247,
           "factorBytes": 123836928,
           "factorFlops": 12953283065.999996,
@@ -255,11 +255,11 @@
       "coreResultValid": true,
       "heap": {
         "method": "process.memoryUsage heapUsed+arrayBuffers (sampled at progress events)",
-        "peakBytes": 99756903
+        "peakBytes": 104251763
       },
-      "kernelBytes": 163643392,
-      "processPeakBytes": 393801728,
-      "measuredAt": "2026-12-22T10:35:23.846Z"
+      "kernelBytes": 169017344,
+      "processPeakBytes": 486113280,
+      "measuredAt": "2026-12-31T10:10:44.052Z"
     },
     "block-tet10-30k-modal": {
       "ok": true,
@@ -289,9 +289,9 @@
         "preconditioner": "none (direct)"
       },
       "timings": {
-        "generateMs": 282.8952549999999,
+        "generateMs": 28.662874999999985,
         "assembleMs": 0,
-        "totalSolveMs": 8352.445326
+        "totalSolveMs": 979.1859169999999
       },
       "solver": {
         "subspaceIterations": 1,
@@ -303,7 +303,7 @@
         ],
         "linearSolver": {
           "method": "direct",
-          "threads": 3,
+          "threads": 8,
           "factorEntries": 14309247,
           "factorBytes": 123836928,
           "factorFlops": 12953283065.999996,
@@ -315,11 +315,11 @@
       "coreResultValid": true,
       "heap": {
         "method": "process.memoryUsage heapUsed+arrayBuffers (sampled at progress events)",
-        "peakBytes": 96860195
+        "peakBytes": 92148751
       },
-      "kernelBytes": 176685056,
-      "processPeakBytes": 433172480,
-      "measuredAt": "2026-12-22T10:35:33.587Z"
+      "kernelBytes": 181927936,
+      "processPeakBytes": 522928128,
+      "measuredAt": "2026-12-31T10:10:45.233Z"
     },
     "block-tet10-30k-dynamic": {
       "ok": true,
@@ -349,9 +349,9 @@
         "preconditioner": "none (direct)"
       },
       "timings": {
-        "generateMs": 248.57736499999987,
+        "generateMs": 28.894832999999977,
         "assembleMs": 0,
-        "totalSolveMs": 11628.43909
+        "totalSolveMs": 1668.851958
       },
       "solver": {
         "frameCount": 5,
@@ -361,7 +361,7 @@
         "finalRelativeResidual": 2.0491055410375782e-12,
         "linearSolver": {
           "method": "direct",
-          "threads": 3,
+          "threads": 8,
           "factorEntries": 14309247,
           "factorBytes": 123836928,
           "factorFlops": 12953283065.999996,
@@ -373,11 +373,11 @@
       "coreResultValid": true,
       "heap": {
         "method": "process.memoryUsage heapUsed+arrayBuffers (sampled at progress events)",
-        "peakBytes": 125548679
+        "peakBytes": 147525091
       },
-      "kernelBytes": 163643392,
-      "processPeakBytes": 431255552,
-      "measuredAt": "2026-12-22T10:35:46.723Z"
+      "kernelBytes": 169017344,
+      "processPeakBytes": 551927808,
+      "measuredAt": "2026-12-31T10:10:47.109Z"
     },
     "bracket-tet4-30k-static": {
       "ok": true,
@@ -408,12 +408,12 @@
         "preconditioner": "none (direct)"
       },
       "timings": {
-        "generateMs": 765.3131890000002,
-        "normalizeMs": 338.04952100000014,
-        "assembleMs": 176.64647700000023,
-        "solveMs": 1035.7640499999998,
-        "recoverMs": 1882.8920540000004,
-        "totalSolveMs": 3433.3521020000007
+        "generateMs": 74.425083,
+        "normalizeMs": 45.00116700000001,
+        "assembleMs": 47.447333999999955,
+        "solveMs": 205.12487499999997,
+        "recoverMs": 253.80645800000002,
+        "totalSolveMs": 551.379834
       },
       "solver": {
         "cgIterations": 0,
@@ -422,7 +422,7 @@
         "estimatedMatrixBytes": 13845724,
         "linearSolver": {
           "method": "direct",
-          "threads": 3,
+          "threads": 8,
           "factorEntries": 6499401,
           "factorBytes": 59365376,
           "factorFlops": 2413883951.999999,
@@ -441,11 +441,11 @@
       "coreResultValid": true,
       "heap": {
         "method": "process.memoryUsage heapUsed+arrayBuffers (sampled at progress events)",
-        "peakBytes": 173228735
+        "peakBytes": 138358587
       },
-      "kernelBytes": 80936960,
-      "processPeakBytes": 389545984,
-      "measuredAt": "2026-12-22T10:35:52.334Z"
+      "kernelBytes": 86310912,
+      "processPeakBytes": 448102400,
+      "measuredAt": "2026-12-31T10:10:47.902Z"
     },
     "bracket-tet4-30k-modal": {
       "ok": true,
@@ -476,9 +476,9 @@
         "preconditioner": "none (direct)"
       },
       "timings": {
-        "generateMs": 632.0136520000001,
+        "generateMs": 81.24041699999998,
         "assembleMs": 0,
-        "totalSolveMs": 4054.8405979999998
+        "totalSolveMs": 571.0617090000001
       },
       "solver": {
         "subspaceIterations": 1,
@@ -490,7 +490,7 @@
         ],
         "linearSolver": {
           "method": "direct",
-          "threads": 3,
+          "threads": 8,
           "factorEntries": 6499401,
           "factorBytes": 59365376,
           "factorFlops": 2413883951.999999,
@@ -502,11 +502,11 @@
       "coreResultValid": true,
       "heap": {
         "method": "process.memoryUsage heapUsed+arrayBuffers (sampled at progress events)",
-        "peakBytes": 161801851
+        "peakBytes": 123397047
       },
-      "kernelBytes": 94896128,
-      "processPeakBytes": 393142272,
-      "measuredAt": "2026-12-22T10:35:58.279Z"
+      "kernelBytes": 100007936,
+      "processPeakBytes": 451756032,
+      "measuredAt": "2026-12-31T10:10:48.718Z"
     },
     "bracket-tet4-30k-dynamic": {
       "ok": true,
@@ -537,9 +537,9 @@
         "preconditioner": "none (direct)"
       },
       "timings": {
-        "generateMs": 885.4571419999997,
+        "generateMs": 75.525667,
         "assembleMs": 0,
-        "totalSolveMs": 8400.154218
+        "totalSolveMs": 1205.3408330000002
       },
       "solver": {
         "frameCount": 5,
@@ -549,7 +549,7 @@
         "finalRelativeResidual": 2.9719236141361076e-11,
         "linearSolver": {
           "method": "direct",
-          "threads": 3,
+          "threads": 8,
           "factorEntries": 6499401,
           "factorBytes": 59365376,
           "factorFlops": 2413883951.999999,
@@ -561,11 +561,11 @@
       "coreResultValid": true,
       "heap": {
         "method": "process.memoryUsage heapUsed+arrayBuffers (sampled at progress events)",
-        "peakBytes": 169444459
+        "peakBytes": 175851135
       },
-      "kernelBytes": 80936960,
-      "processPeakBytes": 395534336,
-      "measuredAt": "2026-12-22T10:36:08.867Z"
+      "kernelBytes": 86310912,
+      "processPeakBytes": 488144896,
+      "measuredAt": "2026-12-31T10:10:50.157Z"
     },
     "bracket-tet10-30k-static": {
       "ok": true,
@@ -596,12 +596,12 @@
         "preconditioner": "none (direct)"
       },
       "timings": {
-        "generateMs": 233.888098,
-        "normalizeMs": 84.22139199999992,
-        "assembleMs": 304.4904019999999,
-        "solveMs": 1128.3379209999998,
-        "recoverMs": 971.341782,
-        "totalSolveMs": 2488.3914969999996
+        "generateMs": 25.408709000000016,
+        "normalizeMs": 12.919749999999993,
+        "assembleMs": 56.156791999999996,
+        "solveMs": 295.110583,
+        "recoverMs": 165.3555,
+        "totalSolveMs": 529.542625
       },
       "solver": {
         "cgIterations": 0,
@@ -610,7 +610,7 @@
         "estimatedMatrixBytes": 25938916,
         "linearSolver": {
           "method": "direct",
-          "threads": 3,
+          "threads": 8,
           "factorEntries": 6956196,
           "factorBytes": 63389056,
           "factorFlops": 2637862830.000001,
@@ -629,11 +629,11 @@
       "coreResultValid": true,
       "heap": {
         "method": "process.memoryUsage heapUsed+arrayBuffers (sampled at progress events)",
-        "peakBytes": 88407091
+        "peakBytes": 95168335
       },
-      "kernelBytes": 97583104,
-      "processPeakBytes": 335515648,
-      "measuredAt": "2026-12-22T10:36:12.483Z"
+      "kernelBytes": 102957056,
+      "processPeakBytes": 417710080,
+      "measuredAt": "2026-12-31T10:10:50.877Z"
     },
     "bracket-tet10-30k-modal": {
       "ok": true,
@@ -664,9 +664,9 @@
         "preconditioner": "none (direct)"
       },
       "timings": {
-        "generateMs": 213.3672100000001,
+        "generateMs": 25.665042,
         "assembleMs": 0,
-        "totalSolveMs": 3239.9411789999995
+        "totalSolveMs": 600.630292
       },
       "solver": {
         "subspaceIterations": 1,
@@ -678,7 +678,7 @@
         ],
         "linearSolver": {
           "method": "direct",
-          "threads": 3,
+          "threads": 8,
           "factorEntries": 6956196,
           "factorBytes": 63389056,
           "factorFlops": 2637862830.000001,
@@ -690,11 +690,11 @@
       "coreResultValid": true,
       "heap": {
         "method": "process.memoryUsage heapUsed+arrayBuffers (sampled at progress events)",
-        "peakBytes": 89495895
+        "peakBytes": 95455339
       },
-      "kernelBytes": 110952448,
-      "processPeakBytes": 353361920,
-      "measuredAt": "2026-12-22T10:36:17.142Z"
+      "kernelBytes": 116391936,
+      "processPeakBytes": 451002368,
+      "measuredAt": "2026-12-31T10:10:51.662Z"
     },
     "bracket-tet10-30k-dynamic": {
       "ok": true,
@@ -725,9 +725,9 @@
         "preconditioner": "none (direct)"
       },
       "timings": {
-        "generateMs": 296.56355900000005,
+        "generateMs": 28.588875,
         "assembleMs": 0,
-        "totalSolveMs": 6975.137745
+        "totalSolveMs": 1279.005167
       },
       "solver": {
         "frameCount": 5,
@@ -737,7 +737,7 @@
         "finalRelativeResidual": 4.87106544102199e-11,
         "linearSolver": {
           "method": "direct",
-          "threads": 3,
+          "threads": 8,
           "factorEntries": 6956196,
           "factorBytes": 63389056,
           "factorFlops": 2637862830.000001,
@@ -749,11 +749,11 @@
       "coreResultValid": true,
       "heap": {
         "method": "process.memoryUsage heapUsed+arrayBuffers (sampled at progress events)",
-        "peakBytes": 123821467
+        "peakBytes": 142917843
       },
-      "kernelBytes": 97583104,
-      "processPeakBytes": 367337472,
-      "measuredAt": "2026-12-22T10:36:25.511Z"
+      "kernelBytes": 102957056,
+      "processPeakBytes": 471056384,
+      "measuredAt": "2026-12-31T10:10:53.136Z"
     },
     "slender-tet4-30k-static": {
       "ok": true,
@@ -783,12 +783,12 @@
         "preconditioner": "none (direct)"
       },
       "timings": {
-        "generateMs": 654.2342079999999,
-        "normalizeMs": 292.10066499999994,
-        "assembleMs": 241.09701400000017,
-        "solveMs": 1197.0251199999998,
-        "recoverMs": 2254.6207910000003,
-        "totalSolveMs": 3984.8435900000004
+        "generateMs": 87.04925,
+        "normalizeMs": 49.71054099999998,
+        "assembleMs": 46.42566700000003,
+        "solveMs": 233.34529200000003,
+        "recoverMs": 278.55837499999996,
+        "totalSolveMs": 608.0398749999999
       },
       "solver": {
         "cgIterations": 0,
@@ -797,7 +797,7 @@
         "estimatedMatrixBytes": 13495900,
         "linearSolver": {
           "method": "direct",
-          "threads": 3,
+          "threads": 8,
           "factorEntries": 5047389,
           "factorBytes": 48191872,
           "factorFlops": 1039117194,
@@ -816,11 +816,11 @@
       "coreResultValid": true,
       "heap": {
         "method": "process.memoryUsage heapUsed+arrayBuffers (sampled at progress events)",
-        "peakBytes": 164709503
+        "peakBytes": 79309223
       },
-      "kernelBytes": 69533696,
-      "processPeakBytes": 377995264,
-      "measuredAt": "2026-12-22T10:36:31.329Z"
+      "kernelBytes": 74645504,
+      "processPeakBytes": 417988608,
+      "measuredAt": "2026-12-31T10:10:54.026Z"
     },
     "slender-tet4-30k-modal": {
       "ok": true,
@@ -850,9 +850,9 @@
         "preconditioner": "none (direct)"
       },
       "timings": {
-        "generateMs": 480.3380820000001,
+        "generateMs": 73.704125,
         "assembleMs": 0,
-        "totalSolveMs": 2622.579125
+        "totalSolveMs": 560.048542
       },
       "solver": {
         "subspaceIterations": 1,
@@ -864,7 +864,7 @@
         ],
         "linearSolver": {
           "method": "direct",
-          "threads": 3,
+          "threads": 8,
           "factorEntries": 5047389,
           "factorBytes": 48191872,
           "factorFlops": 1039117194,
@@ -876,11 +876,11 @@
       "coreResultValid": true,
       "heap": {
         "method": "process.memoryUsage heapUsed+arrayBuffers (sampled at progress events)",
-        "peakBytes": 146169519
+        "peakBytes": 133575615
       },
-      "kernelBytes": 83689472,
-      "processPeakBytes": 379518976,
-      "measuredAt": "2026-12-22T10:36:35.511Z"
+      "kernelBytes": 88997888,
+      "processPeakBytes": 451936256,
+      "measuredAt": "2026-12-31T10:10:54.843Z"
     },
     "slender-tet4-30k-dynamic": {
       "ok": true,
@@ -910,9 +910,9 @@
         "preconditioner": "none (direct)"
       },
       "timings": {
-        "generateMs": 634.54297,
+        "generateMs": 76.683625,
         "assembleMs": 0,
-        "totalSolveMs": 6527.294105999999
+        "totalSolveMs": 1257.0548749999998
       },
       "solver": {
         "frameCount": 5,
@@ -922,7 +922,7 @@
         "finalRelativeResidual": 1.1254735056580847e-10,
         "linearSolver": {
           "method": "direct",
-          "threads": 3,
+          "threads": 8,
           "factorEntries": 5047389,
           "factorBytes": 48191872,
           "factorFlops": 1039117194,
@@ -934,11 +934,11 @@
       "coreResultValid": true,
       "heap": {
         "method": "process.memoryUsage heapUsed+arrayBuffers (sampled at progress events)",
-        "peakBytes": 161773551
+        "peakBytes": 167416975
       },
-      "kernelBytes": 69533696,
-      "processPeakBytes": 378490880,
-      "measuredAt": "2026-12-22T10:36:43.946Z"
+      "kernelBytes": 74645504,
+      "processPeakBytes": 480296960,
+      "measuredAt": "2026-12-31T10:10:56.357Z"
     },
     "slender-tet10-30k-static": {
       "ok": true,
@@ -968,12 +968,12 @@
         "preconditioner": "none (direct)"
       },
       "timings": {
-        "generateMs": 317.204974,
-        "normalizeMs": 154.53639700000008,
-        "assembleMs": 438.3492640000002,
-        "solveMs": 1687.1931599999998,
-        "recoverMs": 1546.4177180000001,
-        "totalSolveMs": 3826.496539
+        "generateMs": 29.513709000000006,
+        "normalizeMs": 14.899958999999996,
+        "assembleMs": 55.612875,
+        "solveMs": 322.97875000000005,
+        "recoverMs": 166.2785839999999,
+        "totalSolveMs": 559.770168
       },
       "solver": {
         "cgIterations": 0,
@@ -982,7 +982,7 @@
         "estimatedMatrixBytes": 25846804,
         "linearSolver": {
           "method": "direct",
-          "threads": 3,
+          "threads": 8,
           "factorEntries": 6677376,
           "factorBytes": 61911808,
           "factorFlops": 1834378253.9999995,
@@ -1001,11 +1001,11 @@
       "coreResultValid": true,
       "heap": {
         "method": "process.memoryUsage heapUsed+arrayBuffers (sampled at progress events)",
-        "peakBytes": 95302643
+        "peakBytes": 104423151
       },
-      "kernelBytes": 100335616,
-      "processPeakBytes": 338751488,
-      "measuredAt": "2026-12-22T10:36:49.442Z"
+      "kernelBytes": 105644032,
+      "processPeakBytes": 427786240,
+      "measuredAt": "2026-12-31T10:10:57.127Z"
     },
     "slender-tet10-30k-modal": {
       "ok": true,
@@ -1035,9 +1035,9 @@
         "preconditioner": "none (direct)"
       },
       "timings": {
-        "generateMs": 298.7599130000001,
+        "generateMs": 29.67420899999999,
         "assembleMs": 0,
-        "totalSolveMs": 4226.069879
+        "totalSolveMs": 668.188541
       },
       "solver": {
         "subspaceIterations": 1,
@@ -1049,7 +1049,7 @@
         ],
         "linearSolver": {
           "method": "direct",
-          "threads": 3,
+          "threads": 8,
           "factorEntries": 6677376,
           "factorBytes": 61911808,
           "factorFlops": 1834378253.9999995,
@@ -1061,11 +1061,11 @@
       "coreResultValid": true,
       "heap": {
         "method": "process.memoryUsage heapUsed+arrayBuffers (sampled at progress events)",
-        "peakBytes": 87774607
+        "peakBytes": 101009891
       },
-      "kernelBytes": 111476736,
-      "processPeakBytes": 362160128,
-      "measuredAt": "2026-12-22T10:36:55.249Z"
+      "kernelBytes": 116588544,
+      "processPeakBytes": 467943424,
+      "measuredAt": "2026-12-31T10:10:57.995Z"
     },
     "slender-tet10-30k-dynamic": {
       "ok": true,
@@ -1095,9 +1095,9 @@
         "preconditioner": "none (direct)"
       },
       "timings": {
-        "generateMs": 196.247707,
+        "generateMs": 28.450792000000007,
         "assembleMs": 0,
-        "totalSolveMs": 6000.519469
+        "totalSolveMs": 1267.1218339999998
       },
       "solver": {
         "frameCount": 5,
@@ -1107,7 +1107,7 @@
         "finalRelativeResidual": 2.2845517167529838e-10,
         "linearSolver": {
           "method": "direct",
-          "threads": 3,
+          "threads": 8,
           "factorEntries": 6677376,
           "factorBytes": 61911808,
           "factorFlops": 1834378253.9999995,
@@ -1119,11 +1119,11 @@
       "coreResultValid": true,
       "heap": {
         "method": "process.memoryUsage heapUsed+arrayBuffers (sampled at progress events)",
-        "peakBytes": 130742395
+        "peakBytes": 151997209
       },
-      "kernelBytes": 100335616,
-      "processPeakBytes": 385363968,
-      "measuredAt": "2026-12-22T10:37:02.176Z"
+      "kernelBytes": 105644032,
+      "processPeakBytes": 486064128,
+      "measuredAt": "2026-12-31T10:10:59.468Z"
     },
     "block-tet4-75k-static": {
       "ok": true,
@@ -1150,47 +1150,43 @@
       "settings": {
         "maxIterations": 50000,
         "tolerance": 1e-10,
-        "preconditioner": "none (direct)"
+        "preconditioner": "multigrid"
       },
       "timings": {
-        "generateMs": 1646.2014410000002,
-        "normalizeMs": 576.626237,
-        "assembleMs": 621.197111,
-        "solveMs": 13806.929975,
-        "recoverMs": 5763.725659000003,
-        "totalSolveMs": 20768.478982
+        "generateMs": 255.04762500000004,
+        "normalizeMs": 79.35791599999999,
+        "assembleMs": 109.16116599999998,
+        "solveMs": 181.48258299999998,
+        "recoverMs": 680.285042,
+        "totalSolveMs": 1050.286707
       },
       "solver": {
-        "cgIterations": 0,
-        "finalRelativeResidual": 1.5155879360256465e-12,
+        "cgIterations": 19,
+        "finalRelativeResidual": 2.2655160326781394e-11,
         "matrixNonZeros": 3166083,
         "estimatedMatrixBytes": 38291356,
         "linearSolver": {
-          "method": "direct",
-          "threads": 3,
-          "factorEntries": 51639108,
-          "factorBytes": 437273216,
-          "factorFlops": 81995081310.00012,
-          "minPivotRatio": 0.2817645947634145,
-          "backwardError": 1.1124830133844572e-16,
-          "refinementSteps": 1
+          "method": "multigrid",
+          "threads": 8,
+          "levels": 3,
+          "backwardError": 8.771121322511837e-16
         }
       },
       "parity": {
-        "tipMeanUz": -0.018372456321069434,
-        "maxDisplacement": 0.019466499045447856,
-        "reactionZ": 10000.000000007707,
+        "tipMeanUz": -0.01837245632107007,
+        "maxDisplacement": 0.019466499045448882,
+        "reactionZ": 10000.000000014443,
         "appliedZ": -10000,
-        "reactionBalanceRelError": 7.707058102823794e-13
+        "reactionBalanceRelError": 1.4442775864154101e-12
       },
       "coreResultValid": true,
       "heap": {
         "method": "process.memoryUsage heapUsed+arrayBuffers (sampled at progress events)",
-        "peakBytes": 300017227
+        "peakBytes": 309193327
       },
-      "kernelBytes": 482476032,
-      "processPeakBytes": 927633408,
-      "measuredAt": "2026-12-22T10:37:25.730Z"
+      "kernelBytes": 127926272,
+      "processPeakBytes": 672235520,
+      "measuredAt": "2026-12-31T10:11:00.951Z"
     },
     "block-tet10-75k-static": {
       "ok": true,
@@ -1217,47 +1213,43 @@
       "settings": {
         "maxIterations": 50000,
         "tolerance": 1e-10,
-        "preconditioner": "none (direct)"
+        "preconditioner": "multigrid"
       },
       "timings": {
-        "generateMs": 388.1394579999999,
-        "normalizeMs": 152.55672800000002,
-        "assembleMs": 675.8713539999999,
-        "solveMs": 18248.333773,
-        "recoverMs": 2170.2538099999983,
-        "totalSolveMs": 21247.015665
+        "generateMs": 58.928458000000006,
+        "normalizeMs": 30.586208999999997,
+        "assembleMs": 156.026417,
+        "solveMs": 198.92108400000006,
+        "recoverMs": 382.6095409999999,
+        "totalSolveMs": 768.143251
       },
       "solver": {
-        "cgIterations": 0,
-        "finalRelativeResidual": 3.377164341508409e-12,
+        "cgIterations": 17,
+        "finalRelativeResidual": 8.618835344665154e-11,
         "matrixNonZeros": 6023637,
         "estimatedMatrixBytes": 72582004,
         "linearSolver": {
-          "method": "direct",
-          "threads": 3,
-          "factorEntries": 58372872,
-          "factorBytes": 492377216,
-          "factorFlops": 104193307890.00005,
-          "minPivotRatio": 0.16363404054181158,
-          "backwardError": 2.5134375346943735e-16,
-          "refinementSteps": 1
+          "method": "multigrid",
+          "threads": 8,
+          "levels": 3,
+          "backwardError": 1.946413230134862e-15
         }
       },
       "parity": {
-        "tipMeanUz": -0.01855317325643584,
-        "maxDisplacement": 0.019678723957902596,
-        "reactionZ": 10000.000000002623,
+        "tipMeanUz": -0.018553173256442738,
+        "maxDisplacement": 0.019678723957907453,
+        "reactionZ": 10000.000000030965,
         "appliedZ": -10000,
-        "reactionBalanceRelError": 2.622982719913125e-13
+        "reactionBalanceRelError": 3.0964656616561113e-12
       },
       "coreResultValid": true,
       "heap": {
         "method": "process.memoryUsage heapUsed+arrayBuffers (sampled at progress events)",
-        "peakBytes": 208941491
+        "peakBytes": 212955883
       },
-      "kernelBytes": 594542592,
-      "processPeakBytes": 924078080,
-      "measuredAt": "2026-12-22T10:37:48.511Z"
+      "kernelBytes": 140443648,
+      "processPeakBytes": 582664192,
+      "measuredAt": "2026-12-31T10:11:01.957Z"
     },
     "bracket-tet4-75k-static": {
       "ok": true,
@@ -1285,47 +1277,43 @@
       "settings": {
         "maxIterations": 50000,
         "tolerance": 1e-10,
-        "preconditioner": "none (direct)"
+        "preconditioner": "multigrid"
       },
       "timings": {
-        "generateMs": 1452.428424,
-        "normalizeMs": 647.743101,
-        "assembleMs": 626.9628930000003,
-        "solveMs": 3939.158955,
-        "recoverMs": 4894.094177,
-        "totalSolveMs": 10107.959126
+        "generateMs": 241.33820799999998,
+        "normalizeMs": 82.15741700000001,
+        "assembleMs": 115.59416699999997,
+        "solveMs": 173.481625,
+        "recoverMs": 646.545958,
+        "totalSolveMs": 1017.779167
       },
       "solver": {
-        "cgIterations": 0,
-        "finalRelativeResidual": 6.572114025684774e-11,
+        "cgIterations": 20,
+        "finalRelativeResidual": 9.913290626280162e-11,
         "matrixNonZeros": 3044151,
         "estimatedMatrixBytes": 36829276,
         "linearSolver": {
-          "method": "direct",
-          "threads": 3,
-          "factorEntries": 26869257,
-          "factorBytes": 235903872,
-          "factorFlops": 18432368316.000015,
-          "minPivotRatio": 0.026932370958041282,
-          "backwardError": 2.155138060681265e-16,
-          "refinementSteps": 0
+          "method": "multigrid",
+          "threads": 8,
+          "levels": 3,
+          "backwardError": 3.0569448961281693e-16
         }
       },
       "parity": {
-        "tipMeanUz": -0.1237324221282536,
-        "maxDisplacement": 0.12442219381579382,
-        "reactionZ": 499.99999981065895,
+        "tipMeanUz": -0.12373242212800901,
+        "maxDisplacement": 0.12442219381555414,
+        "reactionZ": 499.999999809757,
         "appliedZ": -500,
-        "reactionBalanceRelError": 3.786821025641984e-10
+        "reactionBalanceRelError": 3.804859716183273e-10
       },
       "coreResultValid": true,
       "heap": {
         "method": "process.memoryUsage heapUsed+arrayBuffers (sampled at progress events)",
-        "peakBytes": 285788107
+        "peakBytes": 293628051
       },
-      "kernelBytes": 285671424,
-      "processPeakBytes": 697712640,
-      "measuredAt": "2026-12-22T10:38:01.659Z"
+      "kernelBytes": 119341056,
+      "processPeakBytes": 648413184,
+      "measuredAt": "2026-12-31T10:11:03.394Z"
     },
     "bracket-tet10-75k-static": {
       "ok": true,
@@ -1353,47 +1341,43 @@
       "settings": {
         "maxIterations": 50000,
         "tolerance": 1e-10,
-        "preconditioner": "none (direct)"
+        "preconditioner": "multigrid"
       },
       "timings": {
-        "generateMs": 357.5285379999999,
-        "normalizeMs": 138.03789400000005,
-        "assembleMs": 550.1912790000001,
-        "solveMs": 4439.863609,
-        "recoverMs": 2724.313571999999,
-        "totalSolveMs": 7852.406353999999
+        "generateMs": 53.265457999999995,
+        "normalizeMs": 24.93350000000001,
+        "assembleMs": 136.90437500000002,
+        "solveMs": 184.01716700000003,
+        "recoverMs": 350.88145799999995,
+        "totalSolveMs": 696.7365000000001
       },
       "solver": {
-        "cgIterations": 0,
-        "finalRelativeResidual": 1.0386942600622951e-10,
+        "cgIterations": 20,
+        "finalRelativeResidual": 1.265914450298186e-10,
         "matrixNonZeros": 5758353,
         "estimatedMatrixBytes": 69399700,
         "linearSolver": {
-          "method": "direct",
-          "threads": 3,
-          "factorEntries": 28770390,
-          "factorBytes": 252364416,
-          "factorFlops": 19718078507.999977,
-          "minPivotRatio": 0.019684107233854494,
-          "backwardError": 1.988819305818051e-16,
-          "refinementSteps": 0
+          "method": "multigrid",
+          "threads": 8,
+          "levels": 3,
+          "backwardError": 2.8357650135709413e-16
         }
       },
       "parity": {
-        "tipMeanUz": -0.13824990087090716,
-        "maxDisplacement": 0.1389913210785595,
-        "reactionZ": 500.00000000064205,
+        "tipMeanUz": -0.13824990086989306,
+        "maxDisplacement": 0.13899132107754128,
+        "reactionZ": 499.99999999758893,
         "appliedZ": -500,
-        "reactionBalanceRelError": 1.284092832065653e-12
+        "reactionBalanceRelError": 4.822140908800065e-12
       },
       "coreResultValid": true,
       "heap": {
         "method": "process.memoryUsage heapUsed+arrayBuffers (sampled at progress events)",
-        "peakBytes": 187010023
+        "peakBytes": 215503835
       },
-      "kernelBytes": 341966848,
-      "processPeakBytes": 677937152,
-      "measuredAt": "2026-12-22T10:38:11.021Z"
+      "kernelBytes": 131727360,
+      "processPeakBytes": 561037312,
+      "measuredAt": "2026-12-31T10:11:04.322Z"
     },
     "slender-tet4-75k-static": {
       "ok": true,
@@ -1420,47 +1404,43 @@
       "settings": {
         "maxIterations": 50000,
         "tolerance": 1e-10,
-        "preconditioner": "none (direct)"
+        "preconditioner": "multigrid"
       },
       "timings": {
-        "generateMs": 1418.185498,
-        "normalizeMs": 502.0862000000002,
-        "assembleMs": 488.9414059999999,
-        "solveMs": 2702.3841310000003,
-        "recoverMs": 3710.7172840000003,
-        "totalSolveMs": 7404.129021000001
+        "generateMs": 217.638292,
+        "normalizeMs": 78.56216599999999,
+        "assembleMs": 103.222084,
+        "solveMs": 182.56508300000007,
+        "recoverMs": 636.1641249999999,
+        "totalSolveMs": 1000.5134579999999
       },
       "solver": {
-        "cgIterations": 0,
-        "finalRelativeResidual": 2.920978469847582e-8,
+        "cgIterations": 23,
+        "finalRelativeResidual": 4.1406606072483145e-8,
         "matrixNonZeros": 2930310,
         "estimatedMatrixBytes": 35463244,
         "linearSolver": {
-          "method": "direct",
-          "threads": 3,
-          "factorEntries": 18886359,
-          "factorBytes": 172086144,
-          "factorFlops": 6510662730,
-          "minPivotRatio": 0.00010973031998302621,
-          "backwardError": 1.9770395279564107e-16,
-          "refinementSteps": 0
+          "method": "multigrid",
+          "threads": 8,
+          "levels": 3,
+          "backwardError": 2.795911795558954e-16
         }
       },
       "parity": {
-        "tipMeanUz": -11.534493797241355,
-        "maxDisplacement": 11.540876087597615,
-        "reactionZ": 99.99999639742231,
+        "tipMeanUz": -11.534493741058746,
+        "maxDisplacement": 11.540876031420293,
+        "reactionZ": 99.99999572818353,
         "appliedZ": -100,
-        "reactionBalanceRelError": 3.6025776921633226e-8
+        "reactionBalanceRelError": 4.27181646500685e-8
       },
       "coreResultValid": true,
       "heap": {
         "method": "process.memoryUsage heapUsed+arrayBuffers (sampled at progress events)",
-        "peakBytes": 279843359
+        "peakBytes": 281602151
       },
-      "kernelBytes": 218038272,
-      "processPeakBytes": 625303552,
-      "measuredAt": "2026-12-22T10:38:21.390Z"
+      "kernelBytes": 132907008,
+      "processPeakBytes": 640892928,
+      "measuredAt": "2026-12-31T10:11:05.716Z"
     },
     "slender-tet10-75k-static": {
       "ok": true,
@@ -1487,47 +1467,43 @@
       "settings": {
         "maxIterations": 50000,
         "tolerance": 1e-10,
-        "preconditioner": "none (direct)"
+        "preconditioner": "multigrid"
       },
       "timings": {
-        "generateMs": 352.455519,
-        "normalizeMs": 161.82292600000005,
-        "assembleMs": 528.9146049999999,
-        "solveMs": 3135.399662,
-        "recoverMs": 1788.8456640000004,
-        "totalSolveMs": 5614.982857
+        "generateMs": 51.872000000000014,
+        "normalizeMs": 26.03608299999999,
+        "assembleMs": 126.86429199999998,
+        "solveMs": 200.88508400000006,
+        "recoverMs": 395.86254099999996,
+        "totalSolveMs": 749.6479999999999
       },
       "solver": {
-        "cgIterations": 0,
-        "finalRelativeResidual": 4.740434494240558e-8,
+        "cgIterations": 23,
+        "finalRelativeResidual": 7.5270285371303e-8,
         "matrixNonZeros": 5592321,
         "estimatedMatrixBytes": 67406260,
         "linearSolver": {
-          "method": "direct",
-          "threads": 3,
-          "factorEntries": 23559849,
-          "factorBytes": 211261440,
-          "factorFlops": 10127951586,
-          "minPivotRatio": 0.000028365200930862345,
-          "backwardError": 1.845581973029085e-16,
-          "refinementSteps": 1
+          "method": "multigrid",
+          "threads": 8,
+          "levels": 3,
+          "backwardError": 3.2218566184368277e-16
         }
       },
       "parity": {
-        "tipMeanUz": -12.482405100032445,
-        "maxDisplacement": 12.483818248916192,
-        "reactionZ": 100.00000227927075,
+        "tipMeanUz": -12.482405110602341,
+        "maxDisplacement": 12.483818259457594,
+        "reactionZ": 100.00000331391331,
         "appliedZ": -100,
-        "reactionBalanceRelError": 2.2792707454755145e-8
+        "reactionBalanceRelError": 3.31391331087616e-8
       },
       "coreResultValid": true,
       "heap": {
         "method": "process.memoryUsage heapUsed+arrayBuffers (sampled at progress events)",
-        "peakBytes": 198726907
+        "peakBytes": 210261155
       },
-      "kernelBytes": 296878080,
-      "processPeakBytes": 644399104,
-      "measuredAt": "2026-12-22T10:38:28.497Z"
+      "kernelBytes": 132775936,
+      "processPeakBytes": 568885248,
+      "measuredAt": "2026-12-31T10:11:06.703Z"
     },
     "block-tet4-150k-static": {
       "ok": true,
@@ -1554,47 +1530,43 @@
       "settings": {
         "maxIterations": 50000,
         "tolerance": 1e-10,
-        "preconditioner": "none (direct)"
+        "preconditioner": "multigrid"
       },
       "timings": {
-        "generateMs": 3151.1978390000004,
-        "normalizeMs": 1231.5975230000004,
-        "assembleMs": 1151.3817689999996,
-        "solveMs": 66983.84824400001,
-        "recoverMs": 12281.081421999988,
-        "totalSolveMs": 81647.908958
+        "generateMs": 961.128166,
+        "normalizeMs": 173.28104199999984,
+        "assembleMs": 224.71858299999985,
+        "solveMs": 394.69687499999986,
+        "recoverMs": 1555.669209,
+        "totalSolveMs": 2348.3657089999997
       },
       "solver": {
-        "cgIterations": 0,
-        "finalRelativeResidual": 2.241083268346862e-12,
+        "cgIterations": 18,
+        "finalRelativeResidual": 9.00242219128019e-11,
         "matrixNonZeros": 6395823,
         "estimatedMatrixBytes": 77345308,
         "linearSolver": {
-          "method": "direct",
-          "threads": 3,
-          "factorEntries": 141163944,
-          "factorBytes": 1179577984,
-          "factorFlops": 366351232842.0007,
-          "minPivotRatio": 0.3425330286197629,
-          "backwardError": 1.0069800818337771e-16,
-          "refinementSteps": 1
+          "method": "multigrid",
+          "threads": 8,
+          "levels": 3,
+          "backwardError": 2.6812384041605594e-15
         }
       },
       "parity": {
-        "tipMeanUz": -0.0184423762415553,
-        "maxDisplacement": 0.019548555184392073,
-        "reactionZ": 9999.999999976884,
+        "tipMeanUz": -0.018442376241553815,
+        "maxDisplacement": 0.019548555184389752,
+        "reactionZ": 9999.99999996428,
         "appliedZ": -10000,
-        "reactionBalanceRelError": 2.3115717340260743e-12
+        "reactionBalanceRelError": 3.5719494917429984e-12
       },
       "coreResultValid": true,
       "heap": {
         "method": "process.memoryUsage heapUsed+arrayBuffers (sampled at progress events)",
-        "peakBytes": 585726955
+        "peakBytes": 611259135
       },
-      "kernelBytes": 1284505600,
-      "processPeakBytes": 2003734528,
-      "measuredAt": "2026-12-22T10:39:54.377Z"
+      "kernelBytes": 250413056,
+      "processPeakBytes": 1121386496,
+      "measuredAt": "2026-12-31T10:11:10.200Z"
     },
     "block-tet10-150k-static": {
       "ok": true,
@@ -1621,47 +1593,43 @@
       "settings": {
         "maxIterations": 50000,
         "tolerance": 1e-10,
-        "preconditioner": "none (direct)"
+        "preconditioner": "multigrid"
       },
       "timings": {
-        "generateMs": 891.7766410000002,
-        "normalizeMs": 502.1350849999999,
-        "assembleMs": 1799.4222369999998,
-        "solveMs": 74104.146493,
-        "recoverMs": 4777.454741000009,
-        "totalSolveMs": 81183.158556
+        "generateMs": 154.55520800000002,
+        "normalizeMs": 51.81458300000003,
+        "assembleMs": 302.318291,
+        "solveMs": 370.841084,
+        "recoverMs": 701.796208,
+        "totalSolveMs": 1426.7701659999998
       },
       "solver": {
-        "cgIterations": 0,
-        "finalRelativeResidual": 4.978934750432367e-12,
+        "cgIterations": 17,
+        "finalRelativeResidual": 9.719888096254591e-11,
         "matrixNonZeros": 12187305,
         "estimatedMatrixBytes": 146843092,
         "linearSolver": {
-          "method": "direct",
-          "threads": 3,
-          "factorEntries": 156629004,
-          "factorBytes": 1305460224,
-          "factorFlops": 438159463920.00116,
-          "minPivotRatio": 0.1478604544363349,
-          "backwardError": 2.838046255617362e-16,
-          "refinementSteps": 1
+          "method": "multigrid",
+          "threads": 8,
+          "levels": 3,
+          "backwardError": 2.1633650530665047e-15
         }
       },
       "parity": {
-        "tipMeanUz": -0.018560370668575334,
-        "maxDisplacement": 0.019690706587677027,
-        "reactionZ": 9999.999999999605,
+        "tipMeanUz": -0.018560370668572534,
+        "maxDisplacement": 0.019690706587673915,
+        "reactionZ": 10000.000000024713,
         "appliedZ": -10000,
-        "reactionBalanceRelError": 3.9472070056945087e-14
+        "reactionBalanceRelError": 2.4712790036574007e-12
       },
       "coreResultValid": true,
       "heap": {
         "method": "process.memoryUsage heapUsed+arrayBuffers (sampled at progress events)",
-        "peakBytes": 342499591
+        "peakBytes": 385113755
       },
-      "kernelBytes": 1482817536,
-      "processPeakBytes": 2019926016,
-      "measuredAt": "2026-12-22T10:41:18.711Z"
+      "kernelBytes": 274595840,
+      "processPeakBytes": 920944640,
+      "measuredAt": "2026-12-31T10:11:11.974Z"
     },
     "bracket-tet4-150k-static": {
       "ok": true,
@@ -1689,47 +1657,43 @@
       "settings": {
         "maxIterations": 50000,
         "tolerance": 1e-10,
-        "preconditioner": "none (direct)"
+        "preconditioner": "multigrid"
       },
       "timings": {
-        "generateMs": 5034.895085,
-        "normalizeMs": 1125.1564530000005,
-        "assembleMs": 914.9012590000002,
-        "solveMs": 16724.711642000002,
-        "recoverMs": 13486.969941000003,
-        "totalSolveMs": 32251.739295000007
+        "generateMs": 501.08612500000004,
+        "normalizeMs": 162.143417,
+        "assembleMs": 204.41441700000007,
+        "solveMs": 328.79941700000006,
+        "recoverMs": 1267.754208,
+        "totalSolveMs": 1963.1114590000002
       },
       "solver": {
-        "cgIterations": 0,
-        "finalRelativeResidual": 5.729468905434286e-11,
+        "cgIterations": 19,
+        "finalRelativeResidual": 1.443594975624573e-10,
         "matrixNonZeros": 6100596,
         "estimatedMatrixBytes": 73794028,
         "linearSolver": {
-          "method": "direct",
-          "threads": 3,
-          "factorEntries": 73836114,
-          "factorBytes": 634106240,
-          "factorFlops": 79608921695.99995,
-          "minPivotRatio": 0.031218954396711195,
-          "backwardError": 1.123807171045884e-16,
-          "refinementSteps": 1
+          "method": "multigrid",
+          "threads": 8,
+          "levels": 3,
+          "backwardError": 3.1268362552152124e-16
         }
       },
       "parity": {
-        "tipMeanUz": -0.1294072819510453,
-        "maxDisplacement": 0.13010656795780998,
-        "reactionZ": 500.00000011681675,
+        "tipMeanUz": -0.12940728195104872,
+        "maxDisplacement": 0.13010656795781567,
+        "reactionZ": 500.0000001175611,
         "appliedZ": -500,
-        "reactionBalanceRelError": 2.3363350010185967e-10
+        "reactionBalanceRelError": 2.3512222924182426e-10
       },
       "coreResultValid": true,
       "heap": {
         "method": "process.memoryUsage heapUsed+arrayBuffers (sampled at progress events)",
-        "peakBytes": 555941615
+        "peakBytes": 563616095
       },
-      "kernelBytes": 728301568,
-      "processPeakBytes": 1436921856,
-      "measuredAt": "2026-12-22T10:42:02.101Z"
+      "kernelBytes": 236322816,
+      "processPeakBytes": 1033486336,
+      "measuredAt": "2026-12-31T10:11:14.620Z"
     },
     "bracket-tet10-150k-static": {
       "ok": true,
@@ -1757,47 +1721,43 @@
       "settings": {
         "maxIterations": 50000,
         "tolerance": 1e-10,
-        "preconditioner": "none (direct)"
+        "preconditioner": "multigrid"
       },
       "timings": {
-        "generateMs": 774.134984,
-        "normalizeMs": 317.8911889999997,
-        "assembleMs": 1180.7308039999998,
-        "solveMs": 16276.107551000001,
-        "recoverMs": 5682.106958999997,
-        "totalSolveMs": 23456.836503
+        "generateMs": 109.86070800000002,
+        "normalizeMs": 48.29866700000002,
+        "assembleMs": 261.81250000000006,
+        "solveMs": 350.22062500000004,
+        "recoverMs": 665.4892500000001,
+        "totalSolveMs": 1325.8210420000003
       },
       "solver": {
-        "cgIterations": 0,
-        "finalRelativeResidual": 1.3296361534674654e-10,
+        "cgIterations": 18,
+        "finalRelativeResidual": 2.3039467518528658e-10,
         "matrixNonZeros": 11717109,
         "estimatedMatrixBytes": 141199204,
         "linearSolver": {
-          "method": "direct",
-          "threads": 3,
-          "factorEntries": 81654984,
-          "factorBytes": 699706112,
-          "factorFlops": 90683072585.99983,
-          "minPivotRatio": 0.016077371911762398,
-          "backwardError": 2.6245537195185223e-16,
-          "refinementSteps": 1
+          "method": "multigrid",
+          "threads": 8,
+          "levels": 3,
+          "backwardError": 3.128913316600352e-16
         }
       },
       "parity": {
-        "tipMeanUz": -0.138643420197226,
-        "maxDisplacement": 0.13938262533690463,
-        "reactionZ": 500.00000000871415,
+        "tipMeanUz": -0.13864342019500267,
+        "maxDisplacement": 0.13938262533467244,
+        "reactionZ": 499.9999999993711,
         "appliedZ": -500,
-        "reactionBalanceRelError": 1.7428305909561458e-11
+        "reactionBalanceRelError": 1.2578311725519598e-12
       },
       "coreResultValid": true,
       "heap": {
         "method": "process.memoryUsage heapUsed+arrayBuffers (sampled at progress events)",
-        "peakBytes": 398639043
+        "peakBytes": 334417779
       },
-      "kernelBytes": 874643456,
-      "processPeakBytes": 1371222016,
-      "measuredAt": "2026-12-22T10:42:28.773Z"
+      "kernelBytes": 260046848,
+      "processPeakBytes": 881688576,
+      "measuredAt": "2026-12-31T10:11:16.242Z"
     },
     "slender-tet4-150k-static": {
       "ok": true,
@@ -1824,47 +1784,43 @@
       "settings": {
         "maxIterations": 50000,
         "tolerance": 1e-10,
-        "preconditioner": "none (direct)"
+        "preconditioner": "multigrid"
       },
       "timings": {
-        "generateMs": 1728.5814410000003,
-        "normalizeMs": 489.464101,
-        "assembleMs": 419.3006009999999,
-        "solveMs": 3495.5431740000004,
-        "recoverMs": 5391.247187999999,
-        "totalSolveMs": 9795.555064
+        "generateMs": 424.866834,
+        "normalizeMs": 174.93116699999996,
+        "assembleMs": 193.56174999999996,
+        "solveMs": 350.4458340000001,
+        "recoverMs": 1260.519583,
+        "totalSolveMs": 1979.458334
       },
       "solver": {
-        "cgIterations": 0,
-        "finalRelativeResidual": 2.5164789282799694e-8,
+        "cgIterations": 20,
+        "finalRelativeResidual": 6.004894293023825e-8,
         "matrixNonZeros": 6041502,
         "estimatedMatrixBytes": 73098028,
         "linearSolver": {
-          "method": "direct",
-          "threads": 3,
-          "factorEntries": 50757702,
-          "factorBytes": 449117440,
-          "factorFlops": 26132059061.999954,
-          "minPivotRatio": 0.000136230646057475,
-          "backwardError": 1.0494410825394069e-16,
-          "refinementSteps": 1
+          "method": "multigrid",
+          "threads": 8,
+          "levels": 3,
+          "backwardError": 3.0023523031478256e-16
         }
       },
       "parity": {
-        "tipMeanUz": -11.88806983674565,
-        "maxDisplacement": 11.891632375673149,
-        "reactionZ": 100.0000093137198,
+        "tipMeanUz": -11.888069811623966,
+        "maxDisplacement": 11.891632350583917,
+        "reactionZ": 100.00000901133818,
         "appliedZ": -100,
-        "reactionBalanceRelError": 9.313719800729814e-8
+        "reactionBalanceRelError": 9.011338178765982e-8
       },
       "coreResultValid": true,
       "heap": {
         "method": "process.memoryUsage heapUsed+arrayBuffers (sampled at progress events)",
-        "peakBytes": 538091479
+        "peakBytes": 561891839
       },
-      "kernelBytes": 533790720,
-      "processPeakBytes": 1251549184,
-      "measuredAt": "2026-12-22T10:42:42.021Z"
+      "kernelBytes": 264110080,
+      "processPeakBytes": 1043611648,
+      "measuredAt": "2026-12-31T10:11:18.828Z"
     },
     "slender-tet10-150k-static": {
       "ok": true,
@@ -1891,181 +1847,169 @@
       "settings": {
         "maxIterations": 50000,
         "tolerance": 1e-10,
-        "preconditioner": "none (direct)"
+        "preconditioner": "multigrid"
       },
       "timings": {
-        "generateMs": 335.85485399999993,
-        "normalizeMs": 182.30930999999998,
-        "assembleMs": 694.885061,
-        "solveMs": 6882.385454,
-        "recoverMs": 3712.5152309999994,
-        "totalSolveMs": 11472.095056
+        "generateMs": 107.88662500000001,
+        "normalizeMs": 46.54216600000001,
+        "assembleMs": 254.04129100000006,
+        "solveMs": 386.18712500000004,
+        "recoverMs": 684.468667,
+        "totalSolveMs": 1371.2392490000002
       },
       "solver": {
-        "cgIterations": 0,
-        "finalRelativeResidual": 6.760711013588822e-8,
+        "cgIterations": 21,
+        "finalRelativeResidual": 1.0406769730006633e-7,
         "matrixNonZeros": 11539251,
         "estimatedMatrixBytes": 139070692,
         "linearSolver": {
-          "method": "direct",
-          "threads": 3,
-          "factorEntries": 62274561,
-          "factorBytes": 547131904,
-          "factorFlops": 38945052918,
-          "minPivotRatio": 0.00003913731570883179,
-          "backwardError": 3.3318779910860256e-16,
-          "refinementSteps": 1
+          "method": "multigrid",
+          "threads": 8,
+          "levels": 3,
+          "backwardError": 3.369160649772511e-16
         }
       },
       "parity": {
-        "tipMeanUz": -12.484076333810636,
-        "maxDisplacement": 12.48548904997373,
-        "reactionZ": 100.00000158137496,
+        "tipMeanUz": -12.484076634116462,
+        "maxDisplacement": 12.485489350307665,
+        "reactionZ": 100.00000496276822,
         "appliedZ": -100,
-        "reactionBalanceRelError": 1.5813749598692083e-8
+        "reactionBalanceRelError": 4.962768215932556e-8
       },
       "coreResultValid": true,
       "heap": {
         "method": "process.memoryUsage heapUsed+arrayBuffers (sampled at progress events)",
-        "peakBytes": 333968407
+        "peakBytes": 341366115
       },
-      "kernelBytes": 725221376,
-      "processPeakBytes": 1250525184,
-      "measuredAt": "2026-12-22T10:42:54.991Z"
+      "kernelBytes": 262930432,
+      "processPeakBytes": 903004160,
+      "measuredAt": "2026-12-31T10:11:20.493Z"
     },
-    "slender-tet4-300k-static": {
+    "block-tet4-300k-static": {
       "ok": true,
-      "caseId": "slender-tet4-300k-static",
+      "caseId": "block-tet4-300k-static",
       "fixture": {
-        "id": "slender-tet4-300k",
-        "shape": "slender",
+        "id": "block-tet4-300k",
+        "shape": "block",
         "order": "Tet4",
         "rung": "300k",
         "grid": {
-          "nx": 590,
-          "ny": 12,
-          "nz": 12,
-          "nodes": 99879,
-          "dofs": 299637
+          "nx": 72,
+          "ny": 36,
+          "nz": 36,
+          "nodes": 99937,
+          "dofs": 299811
         },
-        "freeDofs": 299130,
-        "fingerprint": "d7202b38",
-        "totalDofs": 299637,
-        "elements": 509760
+        "freeDofs": 295704,
+        "fingerprint": "2a6bfd6b",
+        "totalDofs": 299811,
+        "elements": 559872
       },
       "analysis": "static",
       "appliedLimitMaxDofs": 500000,
       "settings": {
         "maxIterations": 50000,
         "tolerance": 1e-10,
-        "preconditioner": "none (direct)"
+        "preconditioner": "multigrid"
       },
       "timings": {
-        "generateMs": 3823.564601,
-        "normalizeMs": 1248.6782270000003,
-        "assembleMs": 1349.1304559999999,
-        "solveMs": 16060.224876,
-        "recoverMs": 16406.249374999996,
-        "totalSolveMs": 35064.282933999995
+        "generateMs": 1254.275333,
+        "normalizeMs": 385.9133750000001,
+        "assembleMs": 467.4731669999999,
+        "solveMs": 702.8382500000002,
+        "recoverMs": 2814.7465829999996,
+        "totalSolveMs": 4370.971375
       },
       "solver": {
-        "cgIterations": 0,
-        "finalRelativeResidual": 3.761166704410784e-8,
-        "matrixNonZeros": 12387339,
-        "estimatedMatrixBytes": 149846620,
+        "cgIterations": 19,
+        "finalRelativeResidual": 6.955704078138718e-11,
+        "matrixNonZeros": 13009257,
+        "estimatedMatrixBytes": 157310332,
         "linearSolver": {
-          "method": "direct",
-          "threads": 3,
-          "factorEntries": 142825935,
-          "factorBytes": 1237929344,
-          "factorFlops": 119520079326.00037,
-          "minPivotRatio": 0.0001644390612269123,
-          "backwardError": 1.2253664745501504e-16,
-          "refinementSteps": 1
+          "method": "multigrid",
+          "threads": 8,
+          "levels": 3,
+          "backwardError": 1.5963772219456034e-15
         }
       },
       "parity": {
-        "tipMeanUz": -12.119530957158693,
-        "maxDisplacement": 12.121798870945733,
-        "reactionZ": 99.99998332540889,
-        "appliedZ": -100,
-        "reactionBalanceRelError": 1.6674591108767344e-7
+        "tipMeanUz": -0.018488231414718392,
+        "maxDisplacement": 0.01960384653638737,
+        "reactionZ": 10000.000000026443,
+        "appliedZ": -10000,
+        "reactionBalanceRelError": 2.6442648959346115e-12
       },
       "coreResultValid": true,
       "heap": {
         "method": "process.memoryUsage heapUsed+arrayBuffers (sampled at progress events)",
-        "peakBytes": 1080243027
+        "peakBytes": 1238369911
       },
-      "kernelBytes": 1429143552,
-      "processPeakBytes": 2675396608,
-      "measuredAt": "2026-12-22T10:43:35.287Z"
+      "kernelBytes": 503447552,
+      "processPeakBytes": 2031796224,
+      "measuredAt": "2026-12-31T10:11:26.367Z"
     },
-    "slender-tet10-300k-static": {
+    "block-tet10-300k-static": {
       "ok": true,
-      "caseId": "slender-tet10-300k-static",
+      "caseId": "block-tet10-300k-static",
       "fixture": {
-        "id": "slender-tet10-300k",
-        "shape": "slender",
+        "id": "block-tet10-300k",
+        "shape": "block",
         "order": "Tet10",
         "rung": "300k",
         "grid": {
-          "nx": 295,
-          "ny": 6,
-          "nz": 6,
-          "nodes": 99879,
-          "dofs": 299637
+          "nx": 36,
+          "ny": 18,
+          "nz": 18,
+          "nodes": 99937,
+          "dofs": 299811
         },
-        "freeDofs": 299130,
-        "fingerprint": "717d9aa9",
-        "totalDofs": 299637,
-        "elements": 63720
+        "freeDofs": 295704,
+        "fingerprint": "3453180f",
+        "totalDofs": 299811,
+        "elements": 69984
       },
       "analysis": "static",
       "appliedLimitMaxDofs": 500000,
       "settings": {
         "maxIterations": 50000,
         "tolerance": 1e-10,
-        "preconditioner": "none (direct)"
+        "preconditioner": "multigrid"
       },
       "timings": {
-        "generateMs": 605.4727889999999,
-        "normalizeMs": 275.05787199999986,
-        "assembleMs": 1394.236597,
-        "solveMs": 15084.420659,
-        "recoverMs": 5890.168781,
-        "totalSolveMs": 22643.883909
+        "generateMs": 215.14558300000002,
+        "normalizeMs": 81.533792,
+        "assembleMs": 516.3425,
+        "solveMs": 671.5563750000001,
+        "recoverMs": 1368.009,
+        "totalSolveMs": 2637.441667
       },
       "solver": {
-        "cgIterations": 0,
-        "finalRelativeResidual": 8.568237333953889e-8,
-        "matrixNonZeros": 23485977,
-        "estimatedMatrixBytes": 283030276,
+        "cgIterations": 18,
+        "finalRelativeResidual": 4.804495391762047e-11,
+        "matrixNonZeros": 24820353,
+        "estimatedMatrixBytes": 299043484,
         "linearSolver": {
-          "method": "direct",
-          "threads": 3,
-          "factorEntries": 155537958,
-          "factorBytes": 1344886784,
-          "factorFlops": 132438914586.00041,
-          "minPivotRatio": 0.000057122230452980524,
-          "backwardError": 2.4421051126960426e-16,
-          "refinementSteps": 1
+          "method": "multigrid",
+          "threads": 8,
+          "levels": 4,
+          "backwardError": 6.73965499400247e-16
         }
       },
       "parity": {
-        "tipMeanUz": -12.485203440085172,
-        "maxDisplacement": 12.486616189348549,
-        "reactionZ": 100.00000054319526,
-        "appliedZ": -100,
-        "reactionBalanceRelError": 5.431952558865305e-9
+        "tipMeanUz": -0.018565292438391365,
+        "maxDisplacement": 0.019699857970740937,
+        "reactionZ": 10000.000000006788,
+        "appliedZ": -10000,
+        "reactionBalanceRelError": 6.788468454033136e-13
       },
       "coreResultValid": true,
       "heap": {
         "method": "process.memoryUsage heapUsed+arrayBuffers (sampled at progress events)",
-        "peakBytes": 780256163
+        "peakBytes": 833232287
       },
-      "kernelBytes": 1679949824,
-      "processPeakBytes": 2624098304,
-      "measuredAt": "2026-12-22T10:44:00.126Z"
+      "kernelBytes": 548864000,
+      "processPeakBytes": 1602732032,
+      "measuredAt": "2026-12-31T10:11:29.429Z"
     },
     "bracket-tet4-300k-static": {
       "ok": true,
@@ -2093,47 +2037,43 @@
       "settings": {
         "maxIterations": 50000,
         "tolerance": 1e-10,
-        "preconditioner": "none (direct)"
+        "preconditioner": "multigrid"
       },
       "timings": {
-        "generateMs": 3348.979367,
-        "normalizeMs": 997.0901840000001,
-        "assembleMs": 963.2715879999996,
-        "solveMs": 24510.686165,
-        "recoverMs": 16609.075227,
-        "totalSolveMs": 43080.123164
+        "generateMs": 1087.089125,
+        "normalizeMs": 296.04112499999997,
+        "assembleMs": 419.864875,
+        "solveMs": 656.4599579999999,
+        "recoverMs": 2678.957125,
+        "totalSolveMs": 4051.3230829999998
       },
       "solver": {
-        "cgIterations": 0,
-        "finalRelativeResidual": 8.228351366968215e-11,
+        "cgIterations": 19,
+        "finalRelativeResidual": 2.0651029701264558e-10,
         "matrixNonZeros": 12632319,
         "estimatedMatrixBytes": 152784412,
         "linearSolver": {
-          "method": "direct",
-          "threads": 3,
-          "factorEntries": 200764812,
-          "factorBytes": 1699331200,
-          "factorFlops": 331733814759.0001,
-          "minPivotRatio": 0.03257994261721944,
-          "backwardError": 1.3790629624972975e-16,
-          "refinementSteps": 1
+          "method": "multigrid",
+          "threads": 8,
+          "levels": 3,
+          "backwardError": 4.0118555069589733e-16
         }
       },
       "parity": {
-        "tipMeanUz": -0.13279670631624682,
-        "maxDisplacement": 0.13350237420919697,
-        "reactionZ": 500.00000021168853,
+        "tipMeanUz": -0.13279670631615217,
+        "maxDisplacement": 0.1335023742091017,
+        "reactionZ": 500.00000021165323,
         "appliedZ": -500,
-        "reactionBalanceRelError": 4.2337705963291226e-10
+        "reactionBalanceRelError": 4.233064601066872e-10
       },
       "coreResultValid": true,
       "heap": {
         "method": "process.memoryUsage heapUsed+arrayBuffers (sampled at progress events)",
-        "peakBytes": 1153787147
+        "peakBytes": 1180688779
       },
-      "kernelBytes": 1869742080,
-      "processPeakBytes": 3209478144,
-      "measuredAt": "2026-12-22T10:44:47.588Z"
+      "kernelBytes": 483065856,
+      "processPeakBytes": 1935130624,
+      "measuredAt": "2026-12-31T10:11:34.793Z"
     },
     "bracket-tet10-300k-static": {
       "ok": true,
@@ -2161,245 +2101,295 @@
       "settings": {
         "maxIterations": 50000,
         "tolerance": 1e-10,
-        "preconditioner": "none (direct)"
+        "preconditioner": "multigrid"
       },
       "timings": {
-        "generateMs": 571.6276650000001,
-        "normalizeMs": 296.1247820000001,
-        "assembleMs": 1419.079045,
-        "solveMs": 49633.387886,
-        "recoverMs": 10618.840762,
-        "totalSolveMs": 61967.432474999994
+        "generateMs": 232.39741699999996,
+        "normalizeMs": 85.93041699999998,
+        "assembleMs": 505.484042,
+        "solveMs": 646.2364999999999,
+        "recoverMs": 1281.4539170000003,
+        "totalSolveMs": 2519.1048760000003
       },
       "solver": {
-        "cgIterations": 0,
-        "finalRelativeResidual": 1.8597377286285253e-10,
+        "cgIterations": 20,
+        "finalRelativeResidual": 3.2788726743550433e-10,
         "matrixNonZeros": 23755275,
         "estimatedMatrixBytes": 286246948,
         "linearSolver": {
-          "method": "direct",
-          "threads": 3,
-          "factorEntries": 215800428,
-          "factorBytes": 1823703040,
-          "factorFlops": 360118807812.0011,
-          "minPivotRatio": 0.011780621564232891,
-          "backwardError": 2.445021331162709e-16,
-          "refinementSteps": 1
+          "method": "multigrid",
+          "threads": 8,
+          "levels": 4,
+          "backwardError": 2.6884978848630225e-16
         }
       },
       "parity": {
-        "tipMeanUz": -0.13893839007957845,
-        "maxDisplacement": 0.13967596207630142,
-        "reactionZ": 499.9999999874452,
+        "tipMeanUz": -0.13893839007965697,
+        "maxDisplacement": 0.13967596207637775,
+        "reactionZ": 499.9999999867619,
         "appliedZ": -500,
-        "reactionBalanceRelError": 2.5109557100222448e-11
+        "reactionBalanceRelError": 2.6476186576473992e-11
       },
       "coreResultValid": true,
       "heap": {
         "method": "process.memoryUsage heapUsed+arrayBuffers (sampled at progress events)",
-        "peakBytes": 680595731
+        "peakBytes": 806648463
       },
-      "kernelBytes": 2135687168,
-      "processPeakBytes": 3031347200,
-      "measuredAt": "2026-12-22T10:45:51.601Z"
+      "kernelBytes": 518914048,
+      "processPeakBytes": 1522155520,
+      "measuredAt": "2026-12-31T10:11:37.751Z"
     },
-    "slender-tet10-500k-static": {
+    "slender-tet4-300k-static": {
       "ok": true,
-      "caseId": "slender-tet10-500k-static",
+      "caseId": "slender-tet4-300k-static",
       "fixture": {
-        "id": "slender-tet10-500k",
+        "id": "slender-tet4-300k",
         "shape": "slender",
-        "order": "Tet10",
-        "rung": "500k",
+        "order": "Tet4",
+        "rung": "300k",
         "grid": {
-          "nx": 369,
-          "ny": 7,
-          "nz": 7,
-          "nodes": 166275,
-          "dofs": 498825
+          "nx": 590,
+          "ny": 12,
+          "nz": 12,
+          "nodes": 99879,
+          "dofs": 299637
         },
-        "freeDofs": 498150,
-        "fingerprint": "212e11d2",
-        "totalDofs": 498825,
-        "elements": 108486
+        "freeDofs": 299130,
+        "fingerprint": "d7202b38",
+        "totalDofs": 299637,
+        "elements": 509760
       },
       "analysis": "static",
       "appliedLimitMaxDofs": 500000,
       "settings": {
         "maxIterations": 50000,
         "tolerance": 1e-10,
-        "preconditioner": "none (direct)"
+        "preconditioner": "multigrid"
       },
       "timings": {
-        "generateMs": 1882.6517239999998,
-        "normalizeMs": 834.7921509999996,
-        "assembleMs": 2763.137312,
-        "solveMs": 63649.544187,
-        "recoverMs": 12047.860364000007,
-        "totalSolveMs": 79295.33401400001
+        "generateMs": 989.4259159999999,
+        "normalizeMs": 339.02937499999985,
+        "assembleMs": 407.8810000000001,
+        "solveMs": 615.6134589999999,
+        "recoverMs": 2575.7617079999995,
+        "totalSolveMs": 3938.285541999999
       },
       "solver": {
-        "cgIterations": 0,
-        "finalRelativeResidual": 1.0815223645084633e-7,
-        "matrixNonZeros": 39614265,
-        "estimatedMatrixBytes": 477366484,
+        "cgIterations": 20,
+        "finalRelativeResidual": 9.199082799650709e-8,
+        "matrixNonZeros": 12387339,
+        "estimatedMatrixBytes": 149846620,
         "linearSolver": {
-          "method": "direct",
-          "threads": 3,
-          "factorEntries": 313590987,
-          "factorBytes": 2678125312,
-          "factorFlops": 351740506914.00146,
-          "minPivotRatio": 0.00007879681286862551,
-          "backwardError": 2.3741948782918866e-16,
-          "refinementSteps": 1
+          "method": "multigrid",
+          "threads": 8,
+          "levels": 3,
+          "backwardError": 3.4995682548783987e-16
         }
       },
       "parity": {
-        "tipMeanUz": -12.485674662699658,
-        "maxDisplacement": 12.487087506621418,
-        "reactionZ": 100.00000363869873,
+        "tipMeanUz": -12.119530955367265,
+        "maxDisplacement": 12.121798869178793,
+        "reactionZ": 99.99998333692511,
         "appliedZ": -100,
-        "reactionBalanceRelError": 3.638698728991585e-8
+        "reactionBalanceRelError": 1.666307488790153e-7
       },
       "coreResultValid": true,
       "heap": {
         "method": "process.memoryUsage heapUsed+arrayBuffers (sampled at progress events)",
-        "peakBytes": 1317008003
+        "peakBytes": 1115855743
       },
-      "kernelBytes": 3237216256,
-      "processPeakBytes": 4676784128,
-      "measuredAt": "2026-12-22T10:47:15.036Z"
+      "kernelBytes": 481951744,
+      "processPeakBytes": 1830420480,
+      "measuredAt": "2026-12-31T10:11:42.884Z"
     },
-    "slender-tet4-500k-static": {
+    "slender-tet10-300k-static": {
       "ok": true,
-      "caseId": "slender-tet4-500k-static",
+      "caseId": "slender-tet10-300k-static",
       "fixture": {
-        "id": "slender-tet4-500k",
+        "id": "slender-tet10-300k",
         "shape": "slender",
+        "order": "Tet10",
+        "rung": "300k",
+        "grid": {
+          "nx": 295,
+          "ny": 6,
+          "nz": 6,
+          "nodes": 99879,
+          "dofs": 299637
+        },
+        "freeDofs": 299130,
+        "fingerprint": "717d9aa9",
+        "totalDofs": 299637,
+        "elements": 63720
+      },
+      "analysis": "static",
+      "appliedLimitMaxDofs": 500000,
+      "settings": {
+        "maxIterations": 50000,
+        "tolerance": 1e-10,
+        "preconditioner": "multigrid"
+      },
+      "timings": {
+        "generateMs": 219.46833300000003,
+        "normalizeMs": 88.04066599999999,
+        "assembleMs": 487.288542,
+        "solveMs": 713.196,
+        "recoverMs": 1286.4718750000002,
+        "totalSolveMs": 2574.997083
+      },
+      "solver": {
+        "cgIterations": 22,
+        "finalRelativeResidual": 1.3143157779138742e-7,
+        "matrixNonZeros": 23485977,
+        "estimatedMatrixBytes": 283030276,
+        "linearSolver": {
+          "method": "multigrid",
+          "threads": 8,
+          "levels": 4,
+          "backwardError": 3.06810331990154e-16
+        }
+      },
+      "parity": {
+        "tipMeanUz": -12.485203803606243,
+        "maxDisplacement": 12.48661655289036,
+        "reactionZ": 100.00000471375373,
+        "appliedZ": -100,
+        "reactionBalanceRelError": 4.7137537251273895e-8
+      },
+      "coreResultValid": true,
+      "heap": {
+        "method": "process.memoryUsage heapUsed+arrayBuffers (sampled at progress events)",
+        "peakBytes": 743130795
+      },
+      "kernelBytes": 524222464,
+      "processPeakBytes": 1516044288,
+      "measuredAt": "2026-12-31T10:11:45.873Z"
+    },
+    "block-tet4-500k-static": {
+      "ok": true,
+      "caseId": "block-tet4-500k-static",
+      "fixture": {
+        "id": "block-tet4-500k",
+        "shape": "block",
         "order": "Tet4",
         "rung": "500k",
         "grid": {
-          "nx": 739,
-          "ny": 14,
-          "nz": 14,
-          "nodes": 166500,
-          "dofs": 499500
+          "nx": 85,
+          "ny": 43,
+          "nz": 43,
+          "nodes": 166496,
+          "dofs": 499488
         },
-        "freeDofs": 498825,
-        "fingerprint": "bd5d1edc",
-        "totalDofs": 499500,
-        "elements": 869064
+        "freeDofs": 493680,
+        "fingerprint": "de35a6a9",
+        "totalDofs": 499488,
+        "elements": 942990
       },
       "analysis": "static",
       "appliedLimitMaxDofs": 500000,
       "settings": {
         "maxIterations": 50000,
         "tolerance": 1e-10,
-        "preconditioner": "none (direct)"
+        "preconditioner": "multigrid"
       },
       "timings": {
-        "generateMs": 9469.985448,
-        "normalizeMs": 3872.1115549999995,
-        "assembleMs": 2462.0775270000013,
-        "solveMs": 38574.81535,
-        "recoverMs": 26836.680786999998,
-        "totalSolveMs": 71745.68521899999
+        "generateMs": 1981.375375,
+        "normalizeMs": 686.2044580000002,
+        "assembleMs": 673.68525,
+        "solveMs": 1130.935958,
+        "recoverMs": 4796.329667000001,
+        "totalSolveMs": 7287.155333000001
       },
       "solver": {
-        "cgIterations": 0,
-        "finalRelativeResidual": 4.816919118632784e-8,
-        "matrixNonZeros": 20890602,
-        "estimatedMatrixBytes": 252685228,
+        "cgIterations": 19,
+        "finalRelativeResidual": 6.198556188656161e-11,
+        "matrixNonZeros": 21798918,
+        "estimatedMatrixBytes": 263584972,
         "linearSolver": {
-          "method": "direct",
-          "threads": 3,
-          "factorEntries": 285952545,
-          "factorBytes": 2448641536,
-          "factorFlops": 313150428891.0008,
-          "minPivotRatio": 0.00019906258267944092,
-          "backwardError": 1.0467148498874754e-16,
-          "refinementSteps": 1
+          "method": "multigrid",
+          "threads": 8,
+          "levels": 3,
+          "backwardError": 1.251519513713858e-15
         }
       },
       "parity": {
-        "tipMeanUz": -12.224013854127527,
-        "maxDisplacement": 12.225938150846302,
-        "reactionZ": 99.9999709494703,
-        "appliedZ": -100,
-        "reactionBalanceRelError": 2.905052970447741e-7
+        "tipMeanUz": -0.01851127758480393,
+        "maxDisplacement": 0.019632470542340682,
+        "reactionZ": 10000.000000053245,
+        "appliedZ": -10000,
+        "reactionBalanceRelError": 5.324545782059431e-12
       },
       "coreResultValid": true,
       "heap": {
         "method": "process.memoryUsage heapUsed+arrayBuffers (sampled at progress events)",
-        "peakBytes": 1898969887
+        "peakBytes": 1021761463
       },
-      "kernelBytes": 2729705472,
-      "processPeakBytes": 4783738880,
-      "measuredAt": "2026-12-22T10:48:38.004Z"
+      "kernelBytes": 839909376,
+      "processPeakBytes": 2925412352,
+      "measuredAt": "2026-12-31T10:11:55.368Z"
     },
-    "bracket-tet10-500k-static": {
+    "block-tet10-500k-static": {
       "ok": true,
-      "caseId": "bracket-tet10-500k-static",
+      "caseId": "block-tet10-500k-static",
       "fixture": {
-        "id": "bracket-tet10-500k",
-        "shape": "bracket",
+        "id": "block-tet10-500k",
+        "shape": "block",
         "order": "Tet10",
         "rung": "500k",
         "grid": {
-          "nx": 57,
-          "ny": 29,
-          "nz": 57,
-          "wallCells": 6,
-          "nodes": 166439,
-          "dofs": 499317
+          "nx": 44,
+          "ny": 21,
+          "nz": 21,
+          "nodes": 164561,
+          "dofs": 493683
         },
-        "freeDofs": 478962,
-        "fingerprint": "12763d02",
-        "totalDofs": 499317,
-        "elements": 112752
+        "freeDofs": 488136,
+        "fingerprint": "45269e31",
+        "totalDofs": 493683,
+        "elements": 116424
       },
       "analysis": "static",
       "appliedLimitMaxDofs": 500000,
       "settings": {
         "maxIterations": 50000,
         "tolerance": 1e-10,
-        "preconditioner": "ssor"
+        "preconditioner": "multigrid"
       },
       "timings": {
-        "generateMs": 1850.0039399999998,
-        "normalizeMs": 835.467795,
-        "assembleMs": 2732.8355189999997,
-        "solveMs": 490860.705355,
-        "recoverMs": 9103.537424999988,
-        "totalSolveMs": 503532.546094
+        "generateMs": 384.21420900000004,
+        "normalizeMs": 161.21045800000002,
+        "assembleMs": 855.7570410000001,
+        "solveMs": 1171.643209,
+        "recoverMs": 2251.8184579999997,
+        "totalSolveMs": 4440.429166
       },
       "solver": {
-        "cgIterations": 1203,
-        "finalRelativeResidual": 1.9404645683627695e-10,
-        "matrixNonZeros": 40546701,
-        "estimatedMatrixBytes": 488557684,
+        "cgIterations": 18,
+        "finalRelativeResidual": 6.600824783208608e-11,
+        "matrixNonZeros": 41120127,
+        "estimatedMatrixBytes": 495416260,
         "linearSolver": {
-          "method": "iterative",
-          "fallbackReason": "factor-exceeds-memory",
-          "requiredBytes": 4379279616,
-          "availableBytes": 4294967296
+          "method": "multigrid",
+          "threads": 8,
+          "levels": 4,
+          "backwardError": 8.74565912401921e-16
         }
       },
       "parity": {
-        "tipMeanUz": -0.1391033627464197,
-        "maxDisplacement": 0.13983998947381468,
-        "reactionZ": 499.99999995646084,
-        "appliedZ": -500,
-        "reactionBalanceRelError": 8.707831966603407e-11
+        "tipMeanUz": -0.01856826951319671,
+        "maxDisplacement": 0.019705552446823257,
+        "reactionZ": 9999.999999984759,
+        "appliedZ": -10000,
+        "reactionBalanceRelError": 1.5241312212310731e-12
       },
       "coreResultValid": true,
       "heap": {
         "method": "process.memoryUsage heapUsed+arrayBuffers (sampled at progress events)",
-        "peakBytes": 1303786299
+        "peakBytes": 1219483503
       },
-      "kernelBytes": 646840320,
-      "processPeakBytes": 2066477056,
-      "measuredAt": "2026-12-22T10:57:05.709Z"
+      "kernelBytes": 915668992,
+      "processPeakBytes": 2470297600,
+      "measuredAt": "2026-12-31T10:12:00.430Z"
     },
     "bracket-tet4-500k-static": {
       "ok": true,
@@ -2427,307 +2417,233 @@
       "settings": {
         "maxIterations": 50000,
         "tolerance": 1e-10,
-        "preconditioner": "none (direct)"
+        "preconditioner": "multigrid"
       },
       "timings": {
-        "generateMs": 5192.195538,
-        "normalizeMs": 1697.087563,
-        "assembleMs": 1609.7193189999998,
-        "solveMs": 61723.439585,
-        "recoverMs": 23665.553392999995,
-        "totalSolveMs": 88695.79986
+        "generateMs": 1913.1206250000002,
+        "normalizeMs": 654.350042,
+        "assembleMs": 668.3555000000001,
+        "solveMs": 1094.6082079999996,
+        "recoverMs": 4798.574292000001,
+        "totalSolveMs": 7215.8880420000005
       },
       "solver": {
-        "cgIterations": 0,
-        "finalRelativeResidual": 1.055451443915534e-10,
+        "cgIterations": 17,
+        "finalRelativeResidual": 3.041793505650746e-10,
         "matrixNonZeros": 21128616,
         "estimatedMatrixBytes": 255524908,
         "linearSolver": {
-          "method": "direct",
-          "threads": 3,
-          "factorEntries": 415568589,
-          "factorBytes": 3484248192,
-          "factorFlops": 950022779040.0001,
-          "minPivotRatio": 0.04740506117093184,
-          "backwardError": 1.224643778198413e-16,
-          "refinementSteps": 1
+          "method": "multigrid",
+          "threads": 8,
+          "levels": 3,
+          "backwardError": 3.5214067659916755e-16
         }
       },
       "parity": {
-        "tipMeanUz": -0.13461049520380935,
-        "maxDisplacement": 0.13532254108730724,
-        "reactionZ": 499.9999997659172,
+        "tipMeanUz": -0.13461049520421084,
+        "maxDisplacement": 0.1353225410877086,
+        "reactionZ": 499.9999997690928,
         "appliedZ": -500,
-        "reactionBalanceRelError": 4.68165580969071e-10
+        "reactionBalanceRelError": 4.618143520929152e-10
       },
       "coreResultValid": true,
       "heap": {
         "method": "process.memoryUsage heapUsed+arrayBuffers (sampled at progress events)",
-        "peakBytes": 840486575
+        "peakBytes": 1948810455
       },
-      "kernelBytes": 3752067072,
-      "processPeakBytes": 5829652480,
-      "measuredAt": "2026-12-22T10:58:41.035Z"
+      "kernelBytes": 815333376,
+      "processPeakBytes": 3014098944,
+      "measuredAt": "2026-12-31T10:12:09.805Z"
     },
-    "block-tet10-300k-static": {
+    "bracket-tet10-500k-static": {
       "ok": true,
-      "caseId": "block-tet10-300k-static",
+      "caseId": "bracket-tet10-500k-static",
       "fixture": {
-        "id": "block-tet10-300k",
-        "shape": "block",
-        "order": "Tet10",
-        "rung": "300k",
-        "grid": {
-          "nx": 36,
-          "ny": 18,
-          "nz": 18,
-          "nodes": 99937,
-          "dofs": 299811
-        },
-        "freeDofs": 295704,
-        "fingerprint": "3453180f",
-        "totalDofs": 299811,
-        "elements": 69984
-      },
-      "analysis": "static",
-      "appliedLimitMaxDofs": 500000,
-      "settings": {
-        "maxIterations": 50000,
-        "tolerance": 1e-10,
-        "preconditioner": "none (direct)"
-      },
-      "timings": {
-        "generateMs": 625.50641,
-        "normalizeMs": 276.673358,
-        "assembleMs": 1228.9041589999997,
-        "solveMs": 75481.228592,
-        "recoverMs": 12689.45356200001,
-        "totalSolveMs": 89676.259671
-      },
-      "solver": {
-        "cgIterations": 0,
-        "finalRelativeResidual": 7.203894939155383e-12,
-        "matrixNonZeros": 24820353,
-        "estimatedMatrixBytes": 299043484,
-        "linearSolver": {
-          "method": "direct",
-          "threads": 3,
-          "factorEntries": 411530409,
-          "factorBytes": 3402022528,
-          "factorFlops": 1691278973244.0059,
-          "minPivotRatio": 0.16847207076554263,
-          "backwardError": 3.01641979446632e-16,
-          "refinementSteps": 2
-        }
-      },
-      "parity": {
-        "tipMeanUz": -0.01856529243839592,
-        "maxDisplacement": 0.019699857970746214,
-        "reactionZ": 10000.000000007642,
-        "appliedZ": -10000,
-        "reactionBalanceRelError": 7.641574484296143e-13
-      },
-      "coreResultValid": true,
-      "heap": {
-        "method": "process.memoryUsage heapUsed+arrayBuffers (sampled at progress events)",
-        "peakBytes": 816430227
-      },
-      "kernelBytes": 3741777920,
-      "processPeakBytes": 4692570112,
-      "measuredAt": "2026-12-22T11:00:12.695Z"
-    },
-    "block-tet4-300k-static": {
-      "ok": true,
-      "caseId": "block-tet4-300k-static",
-      "fixture": {
-        "id": "block-tet4-300k",
-        "shape": "block",
-        "order": "Tet4",
-        "rung": "300k",
-        "grid": {
-          "nx": 72,
-          "ny": 36,
-          "nz": 36,
-          "nodes": 99937,
-          "dofs": 299811
-        },
-        "freeDofs": 295704,
-        "fingerprint": "2a6bfd6b",
-        "totalDofs": 299811,
-        "elements": 559872
-      },
-      "analysis": "static",
-      "appliedLimitMaxDofs": 500000,
-      "settings": {
-        "maxIterations": 50000,
-        "tolerance": 1e-10,
-        "preconditioner": "none (direct)"
-      },
-      "timings": {
-        "generateMs": 3383.921046,
-        "normalizeMs": 1093.3667209999994,
-        "assembleMs": 1225.9976110000007,
-        "solveMs": 52457.053006,
-        "recoverMs": 20976.109095999993,
-        "totalSolveMs": 75752.526434
-      },
-      "solver": {
-        "cgIterations": 0,
-        "finalRelativeResidual": 3.321955314429006e-12,
-        "matrixNonZeros": 13009257,
-        "estimatedMatrixBytes": 157310332,
-        "linearSolver": {
-          "method": "direct",
-          "threads": 3,
-          "factorEntries": 376142202,
-          "factorBytes": 3113210880,
-          "factorFlops": 1482075713052.005,
-          "minPivotRatio": 0.3629592859410738,
-          "backwardError": 1.1995870580090237e-16,
-          "refinementSteps": 1
-        }
-      },
-      "parity": {
-        "tipMeanUz": -0.018488231414717986,
-        "maxDisplacement": 0.019603846536386742,
-        "reactionZ": 10000.000000024724,
-        "appliedZ": -10000,
-        "reactionBalanceRelError": 2.472370397299528e-12
-      },
-      "coreResultValid": true,
-      "heap": {
-        "method": "process.memoryUsage heapUsed+arrayBuffers (sampled at progress events)",
-        "peakBytes": 1199744107
-      },
-      "kernelBytes": 3291873280,
-      "processPeakBytes": 4689010688,
-      "measuredAt": "2026-12-22T11:01:32.852Z"
-    },
-    "block-tet10-500k-static": {
-      "ok": true,
-      "caseId": "block-tet10-500k-static",
-      "fixture": {
-        "id": "block-tet10-500k",
-        "shape": "block",
+        "id": "bracket-tet10-500k",
+        "shape": "bracket",
         "order": "Tet10",
         "rung": "500k",
         "grid": {
-          "nx": 44,
-          "ny": 21,
-          "nz": 21,
-          "nodes": 164561,
-          "dofs": 493683
+          "nx": 57,
+          "ny": 29,
+          "nz": 57,
+          "wallCells": 6,
+          "nodes": 166439,
+          "dofs": 499317
         },
-        "freeDofs": 488136,
-        "fingerprint": "45269e31",
-        "totalDofs": 493683,
-        "elements": 116424
+        "freeDofs": 478962,
+        "fingerprint": "12763d02",
+        "totalDofs": 499317,
+        "elements": 112752
       },
       "analysis": "static",
       "appliedLimitMaxDofs": 500000,
       "settings": {
         "maxIterations": 50000,
         "tolerance": 1e-10,
-        "preconditioner": "ssor"
+        "preconditioner": "multigrid"
       },
       "timings": {
-        "generateMs": 874.3350869999999,
-        "normalizeMs": 454.3867519999999,
-        "assembleMs": 2565.9654120000005,
-        "solveMs": 280611.502347,
-        "recoverMs": 5788.101940000022,
-        "totalSolveMs": 289419.956451
+        "generateMs": 359.902292,
+        "normalizeMs": 160.49079200000006,
+        "assembleMs": 850.8064579999999,
+        "solveMs": 1185.6249999999998,
+        "recoverMs": 2200.3519590000005,
+        "totalSolveMs": 4397.274209
       },
       "solver": {
-        "cgIterations": 716,
-        "finalRelativeResidual": 6.638271175890681e-11,
-        "matrixNonZeros": 41120127,
-        "estimatedMatrixBytes": 495416260,
+        "cgIterations": 20,
+        "finalRelativeResidual": 3.8637591919293356e-10,
+        "matrixNonZeros": 40546701,
+        "estimatedMatrixBytes": 488557684,
         "linearSolver": {
-          "method": "iterative",
-          "fallbackReason": "factor-exceeds-memory",
-          "requiredBytes": 7492493432,
-          "availableBytes": 4294967296
+          "method": "multigrid",
+          "threads": 8,
+          "levels": 4,
+          "backwardError": 3.6667937180779136e-16
         }
       },
       "parity": {
-        "tipMeanUz": -0.018568269513212332,
-        "maxDisplacement": 0.019705552446836295,
-        "reactionZ": 10000.00000001529,
-        "appliedZ": -10000,
-        "reactionBalanceRelError": 1.529042492620647e-12
+        "tipMeanUz": -0.1391033627470119,
+        "maxDisplacement": 0.13983998947440152,
+        "reactionZ": 499.99999996575065,
+        "appliedZ": -500,
+        "reactionBalanceRelError": 6.849870715086581e-11
       },
       "coreResultValid": true,
       "heap": {
         "method": "process.memoryUsage heapUsed+arrayBuffers (sampled at progress events)",
-        "peakBytes": 1167634131
+        "peakBytes": 1194347191
       },
-      "kernelBytes": 692977664,
-      "processPeakBytes": 2110566400,
-      "measuredAt": "2026-12-22T11:06:23.973Z"
+      "kernelBytes": 891682816,
+      "processPeakBytes": 2404876288,
+      "measuredAt": "2026-12-31T10:12:14.805Z"
     },
-    "block-tet4-500k-static": {
+    "slender-tet4-500k-static": {
       "ok": true,
-      "caseId": "block-tet4-500k-static",
+      "caseId": "slender-tet4-500k-static",
       "fixture": {
-        "id": "block-tet4-500k",
-        "shape": "block",
+        "id": "slender-tet4-500k",
+        "shape": "slender",
         "order": "Tet4",
         "rung": "500k",
         "grid": {
-          "nx": 85,
-          "ny": 43,
-          "nz": 43,
-          "nodes": 166496,
-          "dofs": 499488
+          "nx": 739,
+          "ny": 14,
+          "nz": 14,
+          "nodes": 166500,
+          "dofs": 499500
         },
-        "freeDofs": 493680,
-        "fingerprint": "de35a6a9",
-        "totalDofs": 499488,
-        "elements": 942990
+        "freeDofs": 498825,
+        "fingerprint": "bd5d1edc",
+        "totalDofs": 499500,
+        "elements": 869064
       },
       "analysis": "static",
       "appliedLimitMaxDofs": 500000,
       "settings": {
         "maxIterations": 50000,
         "tolerance": 1e-10,
-        "preconditioner": "ssor"
+        "preconditioner": "multigrid"
       },
       "timings": {
-        "generateMs": 7249.877979,
-        "normalizeMs": 2441.882852999999,
-        "assembleMs": 1772.5732069999995,
-        "solveMs": 105448.389148,
-        "recoverMs": 33934.701973,
-        "totalSolveMs": 143597.547181
+        "generateMs": 1884.2453329999998,
+        "normalizeMs": 704.5238340000001,
+        "assembleMs": 670.4105839999997,
+        "solveMs": 1092.2243329999997,
+        "recoverMs": 4902.65975,
+        "totalSolveMs": 7369.818500999999
       },
       "solver": {
-        "cgIterations": 560,
-        "finalRelativeResidual": 6.624674307089945e-11,
-        "matrixNonZeros": 21798918,
-        "estimatedMatrixBytes": 263584972,
+        "cgIterations": 22,
+        "finalRelativeResidual": 1.1837935315922678e-7,
+        "matrixNonZeros": 20890602,
+        "estimatedMatrixBytes": 252685228,
         "linearSolver": {
-          "method": "iterative",
-          "fallbackReason": "factor-exceeds-memory",
-          "requiredBytes": 6716830400,
-          "availableBytes": 4294967296
+          "method": "multigrid",
+          "threads": 8,
+          "levels": 3,
+          "backwardError": 3.3221228273075006e-16
         }
       },
       "parity": {
-        "tipMeanUz": -0.01851127758480417,
-        "maxDisplacement": 0.019632470542335644,
-        "reactionZ": 10000.00000006629,
-        "appliedZ": -10000,
-        "reactionBalanceRelError": 6.6289430833421645e-12
+        "tipMeanUz": -12.224013913366798,
+        "maxDisplacement": 12.225938210072385,
+        "reactionZ": 99.99997164968654,
+        "appliedZ": -100,
+        "reactionBalanceRelError": 2.835031345682637e-7
       },
       "coreResultValid": true,
       "heap": {
         "method": "process.memoryUsage heapUsed+arrayBuffers (sampled at progress events)",
-        "peakBytes": 1911209247
+        "peakBytes": 1955603819
       },
-      "kernelBytes": 351666176,
-      "processPeakBytes": 2427682816,
-      "measuredAt": "2026-12-22T11:08:56.272Z"
+      "kernelBytes": 809959424,
+      "processPeakBytes": 2952364032,
+      "measuredAt": "2026-12-31T10:12:24.302Z"
+    },
+    "slender-tet10-500k-static": {
+      "ok": true,
+      "caseId": "slender-tet10-500k-static",
+      "fixture": {
+        "id": "slender-tet10-500k",
+        "shape": "slender",
+        "order": "Tet10",
+        "rung": "500k",
+        "grid": {
+          "nx": 369,
+          "ny": 7,
+          "nz": 7,
+          "nodes": 166275,
+          "dofs": 498825
+        },
+        "freeDofs": 498150,
+        "fingerprint": "212e11d2",
+        "totalDofs": 498825,
+        "elements": 108486
+      },
+      "analysis": "static",
+      "appliedLimitMaxDofs": 500000,
+      "settings": {
+        "maxIterations": 50000,
+        "tolerance": 1e-10,
+        "preconditioner": "multigrid"
+      },
+      "timings": {
+        "generateMs": 347.705166,
+        "normalizeMs": 148.15012500000006,
+        "assembleMs": 806.7818330000001,
+        "solveMs": 1225.315084,
+        "recoverMs": 2172.913916,
+        "totalSolveMs": 4353.160958
+      },
+      "solver": {
+        "cgIterations": 23,
+        "finalRelativeResidual": 1.6803101910043502e-7,
+        "matrixNonZeros": 39614265,
+        "estimatedMatrixBytes": 477366484,
+        "linearSolver": {
+          "method": "multigrid",
+          "threads": 8,
+          "levels": 4,
+          "backwardError": 3.908687518787868e-16
+        }
+      },
+      "parity": {
+        "tipMeanUz": -12.485674661783937,
+        "maxDisplacement": 12.48708750570369,
+        "reactionZ": 100.0000028269061,
+        "appliedZ": -100,
+        "reactionBalanceRelError": 2.8269060976526817e-8
+      },
+      "coreResultValid": true,
+      "heap": {
+        "method": "process.memoryUsage heapUsed+arrayBuffers (sampled at progress events)",
+        "peakBytes": 1192996111
+      },
+      "kernelBytes": 888537088,
+      "processPeakBytes": 2444394496,
+      "measuredAt": "2026-12-31T10:12:29.242Z"
     }
   }
 }

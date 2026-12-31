@@ -90,7 +90,7 @@ const MULTIGRID_SOLVES = 10;
  * Whether multigrid should be faster than the factorization, whose work grows
  * with the square of the unknowns. The first right-hand side is, from this size
  * on. Each further one is cheaper with the factor at hand, which on a slender
- * bar, the easiest part to factorize, pays off after 11 of them at any size:
+ * bar, the easiest part to factorize, pays off after 10 to 19 of them:
  * docs/validation/solve-ladder.md.
  */
 export function prefersMultigrid(unknowns: number, solveCount: number): boolean {
