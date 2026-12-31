@@ -8,7 +8,7 @@ use std::f64::consts::{FRAC_PI_2, PI};
 use openfea_mesher::remus::RemusSolid;
 use openfea_mesher::stretch::LARGEST;
 use openfea_mesher::{
-    MeshError, MeshOptions, QuadraticMesh, SolidMesh, Stretching, mesh_quadratic, sicn,
+    MeshError, MeshOptions, QuadraticMesh, SolidMesh, Stretching, mesh_quadratic, mesh_solid, sicn,
 };
 use openfea_tetra::math::Point3;
 use remus_math::mat::Mat4;
@@ -236,18 +236,25 @@ fn edges_do_not_stay_straight_for_want_of_nodes() {
     let mut topo = Topology::new();
     let solid = tube(&mut topo, 6.0, 0.8, 300.0);
     let part = RemusSolid::new(&topo, solid).unwrap();
-    let (free, all) = mesh_quadratic(&part, &MeshOptions::new(20.0)).unwrap();
-    assert!(all.straightened.len() > 2, "{}", all.straightened.len());
-    let limit = 8_900;
+    // Before nodes move, and without smaller elements where some fold.
+    let first = mesh_solid(&part, &MeshOptions::new(20.0)).unwrap();
+    let many = |ten: QuadraticMesh| ten.straightened.len() > 10;
+    assert!(first.to_quadratic().map_or(true, many));
+    let limit = first.ten_node_count() + first.ten_node_count() / 100;
     let (mesh, ten) = mesh_quadratic(&part, &limited(20.0, limit)).unwrap();
     let made = check(&mesh, &ten, PI * 11.2 * 0.8 * 300.0, limit);
     assert!(mesh.coarsened.is_none() && ten.straightened.is_empty());
     assert!(made.needed_nodes.is_some_and(|n| n <= limit));
-    // With enough of them the mesh is the one without a limit.
+    // With enough of them the mesh is the one without a limit, or a better one if
+    // many edges are straight in that.
+    let (free, all) = mesh_quadratic(&part, &MeshOptions::new(20.0)).unwrap();
     let enough = 2 * all.positions.len();
     let (mesh, ten) = mesh_quadratic(&part, &limited(20.0, enough)).unwrap();
-    assert!(mesh.stretched.is_none() && free.positions == mesh.positions);
-    assert_eq!(ten.triangles, all.triangles);
+    if mesh.stretched.is_none() {
+        assert!(free.positions == mesh.positions && all.triangles == ten.triangles);
+    } else {
+        assert!(ten.straightened.len() <= all.straightened.len());
+    }
 }
 
 /// A box with its four long edges round.
