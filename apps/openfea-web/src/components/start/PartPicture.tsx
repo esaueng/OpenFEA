@@ -7,6 +7,8 @@ import { arrowTo, cornersOf, drawPart, floorOf, paint, partShape, viewOn, type D
 export interface Pull {
   /** From 0 to 1, how far it is pulled out. */
   share: number;
+  /** How far it is drawn, while it still comes on. */
+  drawn?: number;
   poseAt: (share: number) => Pose;
   onPull: (share: number) => void;
 }
@@ -58,7 +60,7 @@ export function PartPicture({ sample, pose, detail, width, height, arrow, pull }
       <canvas ref={canvas} width={width * sharpness} height={height * sharpness} />
       {arrow ? (
         <svg className="part-arrows" viewBox={`0 0 ${width} ${height}`}>
-          <LoadArrow kind={arrow.kind} picture={view.box} size={Math.max(0.5, Math.min(1, width / 480))} {...place(arrow, pose, pull?.share)} pull={pull} tailAt={(share) => place(arrow, (goesAlong && pull?.poseAt(share)) || pose, share).tail} />
+          <LoadArrow kind={arrow.kind} picture={view.box} size={Math.max(0.5, Math.min(1, width / 480))} {...place(arrow, pose, pull?.drawn ?? pull?.share)} pull={pull} tailAt={(share) => place(arrow, (goesAlong && pull?.poseAt(share)) || pose, share).tail} />
         </svg>
       ) : null}
     </div>

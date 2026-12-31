@@ -33,6 +33,8 @@ export interface Demo {
   arrow: Arrow;
   /** The load of the sample for this place of the slider, in its own units. */
   load?: (value: number) => number;
+  /** How the sample is set, where it cannot be set to this place of the slider. */
+  sampleIs?: (value: number) => string | undefined;
 }
 
 /** A formula is no more exact than this. */
@@ -102,15 +104,16 @@ const folds: Demo = {
   load: (force) => force
 };
 
-const NTH = ["lowest", "second", "third"];
+/** A square bar has each of them twice, one for each side, so the second shape is not the second frequency of a run. */
+const SHAPE_CAPTIONS = ["Its lowest frequency", "In the second shape", "In the third shape"];
 const rings: Demo = {
   type: "modal_analysis",
   sample: "cantilever",
   part: ALUMINUM_BAR,
-  slider: { name: "Vibration shape", min: 1, max: SHAPE_COUNT, step: 1, start: 1, text: (shape) => `${shape} of ${SHAPE_COUNT}` },
+  slider: { name: "Bending shape", min: 1, max: SHAPE_COUNT, step: 1, start: 1, text: (shape) => `${shape} of ${SHAPE_COUNT}` },
   read: (shape) => ({
     figure: `${rounded(vibratesAt(CANTILEVER, ALUMINUM, shape - 1))}\u00a0Hz`,
-    caption: `Its ${NTH[shape - 1]} frequency`,
+    caption: SHAPE_CAPTIONS[shape - 1]!,
     words: shape === 1 ? "Knock it, and it swings like this. A motor at this speed would shake it."
       : shape === 2 ? "Faster, it swings in an S, and one place on it stays still."
       : "Faster still, two places on it stay still."
@@ -134,14 +137,17 @@ const shakes: Demo = {
   slider: { name: "Shaken with", min: 0, max: SHAKEN_TO, step: 10, start: 450, text: (frequency) => `${whole(frequency)}\u00a0Hz` },
   read: (frequency) => {
     const share = shakesFree(shaking(CANTILEVER, ALUMINUM, frequency));
-    const isAbove = frequency > vibratesAt(CANTILEVER, ALUMINUM, 0);
+    const [lowest, second] = [0, 1].map((shape) => vibratesAt(CANTILEVER, ALUMINUM, shape)) as [number, number];
+    const isAbove = frequency > lowest;
     return {
       figure: `${rounded(share)}×`,
       caption: "of a steady push",
       words: share > 5 ? "This is one of its own frequencies. Even a small push shakes it far."
         : share > 1.3 ? `${isAbove ? "Just past" : "Close to"} one of its own frequencies, it swings farther already.`
-        : isAbove ? "This is too fast for it to follow, so it hardly moves."
-        : "Shaking this slow bends it like a steady push."
+        : !isAbove ? "Shaking this slow bends it like a steady push."
+        : Math.abs(frequency / second - 1) < 0.05 ? "Near the next of its own frequencies it moves more again, in an S."
+        : share > 0.3 ? "Past its own frequency, it follows the push less and less."
+        : "This is too fast for it to follow, so it hardly moves."
     };
   },
   pose: (frequency, time) => {
@@ -184,7 +190,9 @@ const swings: Demo = {
   },
   plays: "anew",
   plot: (rise) => ({ line: (across) => afterPush(across * 5, rise / SWING_MS) / 2.1 }),
-  arrow: { kind: "push", from: [-1, 0, 0], length: 80 }
+  arrow: { kind: "push", from: [-1, 0, 0], length: 80 },
+  // A study has no time over which its load builds up and then stays.
+  sampleIs: (rise) => (rise ? "pushed at once" : undefined)
 };
 
 const MOST_FLUX = 50;

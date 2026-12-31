@@ -9,6 +9,7 @@ import { DEMOS, farthestAt, type Demo, type Plot, type Reading } from "./demos";
 import { PartPicture } from "./PartPicture";
 import { FINE, type Pose } from "./partShapes";
 import { useClock } from "./useClock";
+import { useIsSeen } from "./useIsSeen";
 import "../../styles/demo.css";
 import "../../styles/slider.css";
 
@@ -42,6 +43,7 @@ function Stage({ type, isWaiting, value, onChange, onOpen }: DemoStageProps) {
   const demo = DEMOS[type];
   const { slider: { name, min, max, step, text }, sample, plays } = demo;
   const reading = demo.read(value);
+  const sampleIs = demo.sampleIs?.(value);
   const share = (value - min) / (max - min);
   const at = (share: number) => Math.min(max, Math.max(min, Math.round((min + share * (max - min)) / step) * step));
   const { question } = sampleAnalysisOptionFor(type);
@@ -55,7 +57,7 @@ function Stage({ type, isWaiting, value, onChange, onOpen }: DemoStageProps) {
         <Figure reading={reading} plot={demo.plot?.(value)} />
         <p className="demo-words">
           {reading.words}
-          <small>{demo.part}. Estimated with a formula, and a run solves the part itself.</small>
+          <small><span>{demo.part}. </span>Estimated<span> with a formula{sampleIs ? null : ", and a run solves the part itself"}</span>.{sampleIs ? ` The sample itself is ${sampleIs}.` : null}</small>
         </p>
         <div className="demo-slider">
           <p><span>{name}</span> <strong>{text(value)}</strong></p>
@@ -105,6 +107,11 @@ function MovingPart({ demo, value, share, isPaused, isStill, onPull }: MovingPar
   const grown = isStill || hasComeOn || isPaused || plays === "anew" ? 1 : eased(time / COMES_ON);
   const poseAt = (value: number) => (isStill && plays ? demo.pose(value, farthestAt((time) => demo.pose(value, time))) : demo.pose(value, time));
   const isPulled = arrow.longest !== undefined;
+  /** A hand takes the load as it is set, not as far as it has come on. */
+  const pullTo = (share: number) => {
+    setComeOn(true);
+    onPull(share);
+  };
   return (
     <div className="demo-picture" data-kept={isKept || undefined} ref={holder}>
       <PartPicture
@@ -113,25 +120,13 @@ function MovingPart({ demo, value, share, isPaused, isStill, onPull }: MovingPar
         detail={FINE}
         {...PICTURE}
         arrow={arrow}
-        pull={isPulled ? { share: share * grown, poseAt: (share) => poseAt(min + share * (max - min)), onPull } : undefined}
+        pull={isPulled ? { share, drawn: share * grown, poseAt: (share) => poseAt(min + share * (max - min)), onPull: pullTo } : undefined}
       />
     </div>
   );
 }
 
 const scaled = ({ aside, tint }: Pose, by: number): Pose => (by === 1 ? { aside, tint } : { aside: (at) => aside(at) * by, tint: (at, off) => tint(at, off) * by });
-
-/** Nothing moves where nobody looks. */
-function useIsSeen(element: { current: HTMLElement | null }): boolean {
-  const [isSeen, setSeen] = useState(true);
-  useEffect(() => {
-    if (!element.current || typeof IntersectionObserver === "undefined") return;
-    const observer = new IntersectionObserver(([entry]) => setSeen(entry?.isIntersecting ?? true));
-    observer.observe(element.current);
-    return () => observer.disconnect();
-  }, [element]);
-  return isSeen;
-}
 
 /** The text beside it says the same, so this is only to be seen. */
 function Figure({ reading: { figure, caption, verdict }, plot }: { reading: Reading; plot?: Plot }) {

@@ -239,7 +239,7 @@
     padding: var(--sp-2) var(--sp-3);
   }
 
-  .demo-words > small {
+  .demo-words > small > span {
     display: none;
   }
 }

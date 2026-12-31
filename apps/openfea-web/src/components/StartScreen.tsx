@@ -79,6 +79,7 @@ export function StartScreen({ themeMode, onThemeModeChange, input, onInputChange
   const stored = useProjectLibrary(useMemo(() => library ?? createProjectShelf(), [library]), setProblem, libraryVersion);
   const recentFiles = useRecentFiles(files, onOpenProject, setProblem);
   const readsPart = reading?.kind === "part";
+  const isWaiting = opening || reading !== null;
   const holdsWork = used || reading !== null || input !== NEW_START;
   // The keys on the buttons work at once, not only after a click on the page.
   useKeepFocus(pageRef, mainRef);
@@ -163,7 +164,7 @@ export function StartScreen({ themeMode, onThemeModeChange, input, onInputChange
         <h2 id="start-samples-title">Samples</h2>
         <p>Everything is set. Open one and press Run.</p>
       </div>
-      <SampleCards onOpen={anew(onLoadSample)} />
+      <SampleCards isWaiting={isWaiting} onOpen={anew(onLoadSample)} />
     </section>
   );
   return (
@@ -218,7 +219,7 @@ export function StartScreen({ themeMode, onThemeModeChange, input, onInputChange
             </div>
             <DemoStage
               type={shown}
-              isWaiting={opening || reading !== null}
+              isWaiting={isWaiting}
               value={tried[shown] ?? DEMOS[shown].slider.start}
               onChange={(value) => onInputChange({ ...input, tried: { ...tried, [shown]: value } })}
               onOpen={anew(onLoadSample)}

@@ -64,11 +64,32 @@ test("the words change where the answer does", () => {
   expect(read("linear_buckling", 3_000).words).toMatch(/^It stays straight/);
   expect(read("linear_buckling", 5_000).words).toMatch(/^It is still straight/);
   expect(read("linear_buckling", 13_000).words).toMatch(/^It folds sideways\. Its material alone would hold 120,000/);
-  expect([10, 450, 600, 700, 2_200].map((frequency) => read("harmonic_response", frequency).words.split(/[ ,.]/)[0])).toEqual(["Shaking", "Close", "This", "Just", "This"]);
+  expect([10, 450, 700, 800].map((frequency) => read("harmonic_response", frequency).words.split(/[ ,.]/)[0])).toEqual(["Shaking", "Close", "Just", "Past"]);
   expect(read("harmonic_response", 600).words).toMatch(/one of its own frequencies/);
+  expect(read("harmonic_response", 3_550).words).toMatch(/next of its own frequencies/);
   expect(read("dynamic_structural", 0).figure).toBe("1.9×");
   expect(read("dynamic_structural", 100).words).toMatch(/acts like a steady one/);
   expect(read("steady_state_thermal", 10).figure).toMatch(/^31\s°C$/);
+});
+
+test("the bar is only said to hardly move where it does", () => {
+  const { min, max, step } = DEMOS.harmonic_response.slider;
+  for (let frequency = min; frequency <= max; frequency += step) {
+    const { figure, words } = read("harmonic_response", frequency);
+    if (words.includes("hardly moves")) expect(parseFloat(figure), `${frequency} Hz`).toBeLessThanOrEqual(0.3);
+    if (words.includes("like a steady push")) expect(Math.abs(parseFloat(figure) - 1), `${frequency} Hz`).toBeLessThan(0.31);
+  }
+});
+
+test("a square bar bends in each shape to both sides, so no shape but the first is called by the number of its frequency", () => {
+  expect([1, 2, 3].map((shape) => read("modal_analysis", shape).caption)).toEqual(["Its lowest frequency", "In the second shape", "In the third shape"]);
+});
+
+test("a push that builds up is said to be no setting of the sample, which is pushed at once", () => {
+  const { sample, sampleIs, slider: { max } } = DEMOS.dynamic_structural;
+  expect(sampleStudySetup(sample, "dynamic_structural").solverSettings).toMatchObject({ loadProfile: "step" });
+  expect(sampleIs!(0)).toBeUndefined();
+  expect(sampleIs!(max)).toBe("pushed at once");
 });
 
 test("a load goes to the sample in the unit the sample has", () => {

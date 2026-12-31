@@ -307,6 +307,58 @@ describe("the sample that answers the question", () => {
     expect(frames).toHaveLength(1);
   });
 
+  test("says that it is an estimate, and where the sample is set in another way", () => {
+    start();
+    const note = () => document.querySelector(".demo-words > small")!;
+    /** What a phone leaves out is in elements of its own. */
+    const short = () => [...note().childNodes].filter(({ nodeType }) => nodeType === Node.TEXT_NODE).map(({ textContent }) => textContent).join("");
+    expect(note().textContent).toBe("Aluminum bar, 24 × 24 × 180 mm. Estimated with a formula, and a run solves the part itself.");
+    expect(short()).toBe("Estimated.");
+    fireEvent.click(screen.getByRole("radio", { name: /sudden or changing load/ }));
+    move(60);
+    expect(note().textContent).toMatch(/Estimated with a formula\. The sample itself is pushed at once\.$/);
+    expect(short()).toBe("Estimated. The sample itself is pushed at once.");
+  });
+
+  test("a hand on the arrow while the load still comes on takes all of the load", () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (frame: FrameRequestCallback) => frames.push(frame));
+    vi.stubGlobal("cancelAnimationFrame", () => { frames.length = 0; });
+    start();
+    for (const now of [0, 40, 80]) act(() => frames.shift()!(now));
+    const arrow = document.querySelector<SVGGElement>(".demo-picture .part-arrow")!;
+    arrow.setPointerCapture = vi.fn();
+    fireEvent.pointerDown(arrow, { clientX: 100, clientY: 100, button: 0, pointerId: 1 });
+    fireEvent.pointerMove(arrow, { clientX: 100, clientY: 99, pointerId: 1 });
+    expect(Number(slider().value)).toBeGreaterThanOrEqual(1_000);
+    expect(Number(slider().value)).toBeLessThan(1_150);
+  });
+
+  test("a card moves while it has the focus, but not out of sight or while something loads", () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (frame: FrameRequestCallback) => frames.push(frame));
+    vi.stubGlobal("cancelAnimationFrame", (frame: number) => { delete frames[frame - 1]; });
+    const seen = new Map<Element, (isIntersecting: boolean) => void>();
+    vi.stubGlobal("IntersectionObserver", class {
+      constructor(private readonly tell: (entries: { isIntersecting: boolean }[]) => void) {}
+      observe(element: Element) { seen.set(element, (isIntersecting) => this.tell([{ isIntersecting }])); }
+      disconnect() {}
+    });
+    const { update } = start();
+    act(() => seen.get(document.querySelector(".demo-picture")!)!(false));
+    const waiting = () => frames.filter(Boolean).length;
+    expect(waiting()).toBe(0);
+    const card = screen.getByRole("button", { name: "Bracket, Vibration" });
+    fireEvent.focus(card);
+    expect(waiting()).toBe(1);
+    act(() => seen.get(card)!(false));
+    expect(waiting()).toBe(0);
+    act(() => seen.get(card)!(true));
+    expect(waiting()).toBe(1);
+    update({ opening: true });
+    expect(waiting()).toBe(0);
+  });
+
   test("what moves by itself can be stopped", () => {
     start();
     expect(screen.queryByRole("button", { name: "Pause" })).toBeNull();
