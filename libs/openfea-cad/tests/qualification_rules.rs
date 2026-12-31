@@ -9,8 +9,8 @@ mod qualification;
 use openfea_cad::mesh::BodyMesh;
 use openfea_mesher::{Outcome as Applied, Straightened, Unused};
 use qualification::{
-    check, faults_of, judge, mesh, read_lists, read_part, run_all, thread_count, tries, Expected,
-    List, Outcome, Part, Row, Source,
+    check, check_pieces, faults_of, judge, mesh, mesh_together, read_lists, read_part, run_all,
+    thread_count, tries, Expected, List, Outcome, Part, Pieces, Row, Source,
 };
 use std::collections::BTreeMap;
 
@@ -263,6 +263,131 @@ fn a_size_on_a_face_has_to_be_met() {
     assert!(faults(&list)[0].contains("is not below all others"));
     part(&mut list, name).face_sizes.clear();
     assert!(faults(&list)[0].contains("a local size needs its faces"));
+}
+
+/// A part of several bodies at its medium size.
+fn several(name: &str) -> (List, BodyMesh, Pieces, Expected) {
+    let (mut list, bodies) = read_lists();
+    let part = part(&mut list, name);
+    let (bytes, expected) = read_part(part, &bodies).unwrap();
+    let (made, pieces) = mesh_together(part, part.sizes["medium"], &bytes).unwrap();
+    let found = check_pieces(part, &made, Some(&pieces), &expected).faults;
+    assert_eq!(found, Vec::<String>::new());
+    (list, made, pieces, expected)
+}
+
+/// What is said of the faces of joined bodies is not believed: which face of the
+/// file a triangle is on, which are gone, and how much is left of the others.
+#[test]
+fn the_faces_of_joined_bodies_are_those_of_the_file() {
+    let name = "overlapping-t-bar";
+    let (mut list, made, mut pieces, mut expected) = several(name);
+    let part = part(&mut list, name);
+    let faults = |pieces: &Pieces, expected: &Expected| {
+        check_pieces(part, &made, Some(pieces), expected).faults
+    };
+
+    // A face that is on one plane with another of the other body.
+    let both = pieces.faces.iter().position(|on| on.len() == 2).unwrap();
+    let second = pieces.faces[both].pop().unwrap();
+    let found = faults(&pieces, &expected);
+    let start = format!("face {second} has area");
+    assert!(
+        found.len() == 2 && found[0].starts_with(&start),
+        "{found:?}"
+    );
+    pieces.faces[both].push(second);
+
+    pieces.faces.swap(0, 1);
+    let found = faults(&pieces, &expected);
+    assert!(found.iter().any(|f| f.contains("not on it")), "{found:?}");
+    pieces.faces.swap(0, 1);
+
+    let gone = pieces.hidden.pop().unwrap();
+    let found = faults(&pieces, &expected);
+    assert!(
+        found.len() == 1 && found[0].contains("are said to be inside"),
+        "{found:?}"
+    );
+    pieces.hidden.push(gone);
+
+    // As large as before it was joined.
+    expected.faces[gone as usize].area = 200.0;
+    let found = faults(&pieces, &expected);
+    assert!(
+        found[0] == format!("face {gone} has no triangles"),
+        "{found:?}"
+    );
+    expected.faces[gone as usize].area = 0.0;
+
+    let other = (0..expected.faces.len())
+        .find(|face| expected.faces[*face].area > 0.0)
+        .unwrap();
+    expected.faces[other].area = 0.0;
+    let found = faults(&pieces, &expected);
+    assert!(
+        found[0] == format!("face {other} has still triangles"),
+        "{found:?}"
+    );
+}
+
+/// Each body has a piece of its own, with all of its volume and only its faces.
+#[test]
+fn bodies_that_are_not_joined_are_not_mixed_up() {
+    let name = "pin-in-block";
+    let (mut list, made, mut pieces, mut expected) = several(name);
+    let part = part(&mut list, name);
+    let faults = |pieces: &Pieces, expected: &Expected| {
+        check_pieces(part, &made, Some(pieces), expected).faults
+    };
+
+    let (first, second) = (pieces.bodies[0].0.clone(), pieces.bodies[1].0.clone());
+    pieces.bodies[0].0.clone_from(&second);
+    pieces.bodies[1].0 = first;
+    let found = faults(&pieces, &expected);
+    assert!(
+        found.len() == 2 && found.iter().all(|f| f.contains("of another body")),
+        "{found:?}"
+    );
+    pieces.bodies[1].0 = second;
+    let found = faults(&pieces, &expected);
+    assert!(
+        found[0].contains("are made of the bodies [1, 1]"),
+        "{found:?}"
+    );
+
+    let (_, _, pieces, _) = several(name);
+    // The sum is right.
+    expected.volumes[0] -= 1000.0;
+    expected.volumes[1] += 1000.0;
+    let found = faults(&pieces, &expected);
+    assert!(
+        found.len() == 1 && found[0].starts_with("the boundary encloses"),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn several_bodies_say_what_is_known_of_them() {
+    let (mut list, bodies) = read_lists();
+    let mut found = |name: &str, change: fn(&mut Part)| {
+        change(part(&mut list, name));
+        let found = faults_of(&list, &bodies);
+        list = read_lists().0;
+        assert_eq!(found.len(), 1, "{found:?}");
+        found[0].clone()
+    };
+    let together = |part: &mut Part| part.bodies = None;
+    assert!(found("pin-in-block", together).contains("only several bodies"));
+    let joined = "pin-in-block-joined";
+    let no_volume = |part: &mut Part| part.bodies.as_mut().unwrap().volumes.clear();
+    assert!(found(joined, no_volume).contains("only joined bodies"));
+    let no_place = |part: &mut Part| {
+        let left = &mut part.bodies.as_mut().unwrap().left;
+        let left = left.iter_mut().find(|left| left.area > 0.0);
+        left.unwrap().center = None;
+    };
+    assert!(found(joined, no_place).contains("needs a centre"));
 }
 
 /// A fixture and a body of one name are two parts.

@@ -7,7 +7,7 @@
 //! needs the fewest is first, and what it leaves goes to the others, as the
 //! largest can save the most.
 
-use crate::attempt::{Search, is_too_large, quadratic, sized};
+use crate::attempt::{Search, coarsest, is_too_large, quadratic, sized};
 use crate::local::{self, FaceSize};
 use crate::part::Part;
 use crate::prepare::Prepared;
@@ -20,14 +20,19 @@ const GIVEN: f64 = 0.5;
 /// If that is not more than this times its share, there is no use in it.
 const MORE: f64 = 1.2;
 
+/// No mesh of a part has fewer nodes than this times that with the largest elements
+/// there can be. Of 53 bodies of the qualification list, 47 had none below 0.9
+/// times, and the lowest was between 0.5 and 0.7 times.
+const FEWEST: f64 = 0.5;
+
 /// A mesh with four nodes for each element, and the same with ten.
 pub type Meshes<'a> = (SolidMesh<'a>, QuadraticMesh);
 
 /// [`mesh_quadratic_with`](crate::mesh_quadratic_with) for several parts, each
 /// with its own sizes on faces.
 ///
-/// [`MeshOptions::max_nodes`] is for all together. The parts know nothing of each other: where they touch or overlap, so do
-/// their meshes.
+/// [`MeshOptions::max_nodes`] is for all together. The parts know nothing of each
+/// other: where they touch or overlap, so do their meshes.
 ///
 /// # Errors
 /// As for one part, with its place in `parts`. Without a mesh for one there is
@@ -124,6 +129,7 @@ fn shared<'a>(
     if made.iter().all(Option::is_some) {
         return Ok(made.into_iter().flatten().collect());
     }
+    can_fit(parts, limit)?;
     // What the others need is only guessed, by how good the guesses were.
     let known: f64 = made
         .iter()
@@ -162,6 +168,32 @@ fn shared<'a>(
         left = left.saturating_sub(nodes);
     }
     Ok(made.into_iter().flatten().collect())
+}
+
+/// Whether the parts have a mesh within the limit at any size, as far as that shows
+/// at once. Each search that comes to nothing takes much longer.
+fn can_fit(parts: &[Ready<'_, '_>], limit: usize) -> Result<(), (usize, MeshError)> {
+    let (mut all, mut most) = (0.0, (0, 0));
+    for (k, part) in parts.iter().enumerate() {
+        let within = MeshOptions {
+            max_nodes: Some(limit),
+            ..part.used
+        };
+        let nodes = match coarsest(&part.prepared, &within) {
+            Ok(nodes) => nodes,
+            Err(error) if is_too_large(&error) => {
+                return Err((k, MeshError::TooManyNodes { limit, last: None }));
+            }
+            // Another size may be usable.
+            Err(_) => continue,
+        };
+        all += FEWEST * nodes as f64;
+        most = most.max((nodes, k));
+        if all > limit as f64 {
+            return Err((most.1, MeshError::TooManyNodes { limit, last: None }));
+        }
+    }
+    Ok(())
 }
 
 /// The same with the limit that the caller knows.

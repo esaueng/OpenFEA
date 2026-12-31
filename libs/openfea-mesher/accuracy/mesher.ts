@@ -8,6 +8,9 @@ export type MeshSizes = { size: number; minSize: number; elementsPerCircle: numb
 /** A size for the elements on one face, growing by half the distance from it. */
 export type FaceSize = { face: number; size: number };
 
+/** Which bodies of a file to mesh, and which of them to join before that. */
+export type Bodies = { only?: readonly number[]; fuse?: "touching" | readonly (readonly number[])[] };
+
 export type BodyMesh = {
   /** Three per node, in the unit of the part. */
   coordinates: Float64Array;
@@ -17,6 +20,8 @@ export type BodyMesh = {
   triangles: Uint32Array;
   /** The face of the part that each boundary triangle lies on. */
   faces: Uint32Array;
+  /** With several bodies: the faces of the file that each of these numbers stands for. */
+  sources?: number[][];
   minSicn: number;
 };
 
@@ -36,6 +41,7 @@ type Header = {
   coarsening: unknown;
   stretching: unknown;
   faceSizes?: { face: number; unused: string | null }[];
+  faces?: number[][];
 };
 
 export const repositoryFile = (path: string) => fileURLToPath(new URL(`../../../${path}`, import.meta.url));
@@ -49,11 +55,11 @@ export function meshArena(name: string, sizes: MeshSizes): BodyMesh {
   return mesh("cad_mesh_arena", readFileSync(repositoryFile(`libs/openfea-mesher/qualification/bodies/${name}.arena.json`)), sizes);
 }
 
-export function meshStep(content: Uint8Array, sizes: MeshSizes): BodyMesh {
-  return mesh("cad_mesh_step", content, sizes);
+export function meshStep(content: Uint8Array, sizes: MeshSizes, bodies?: Bodies): BodyMesh {
+  return mesh("cad_mesh_step", content, sizes, bodies);
 }
 
-function mesh(call: "cad_mesh_step" | "cad_mesh_arena", content: Uint8Array, { size, minSize, elementsPerCircle, faceSizes = [] }: MeshSizes): BodyMesh {
+function mesh(call: "cad_mesh_step" | "cad_mesh_arena", content: Uint8Array, { size, minSize, elementsPerCircle, faceSizes = [] }: MeshSizes, bodies?: Bodies): BodyMesh {
   const exports = new WebAssembly.Instance(compiled, {}).exports as unknown as Exports;
   const given = (bytes: Uint8Array) => {
     const at = exports.cad_alloc(bytes.length);
@@ -61,11 +67,11 @@ function mesh(call: "cad_mesh_step" | "cad_mesh_arena", content: Uint8Array, { s
     return at;
   };
   const input = given(content);
-  const withFaces = () => {
-    const options = new TextEncoder().encode(JSON.stringify({ size, minSize: minSize || undefined, elementsPerCircle: elementsPerCircle || undefined, faceSizes }));
+  const withOptions = () => {
+    const options = new TextEncoder().encode(JSON.stringify({ size, minSize: minSize || undefined, elementsPerCircle: elementsPerCircle || undefined, faceSizes, bodies }));
     return exports[`${call}_with`](input, content.length, given(options), options.length);
   };
-  const block = faceSizes.length ? withFaces() : exports[call](input, content.length, size, minSize, elementsPerCircle, 0);
+  const block = faceSizes.length || bodies ? withOptions() : exports[call](input, content.length, size, minSize, elementsPerCircle, 0);
   const [address, length] = new Uint32Array(exports.memory.buffer, block, 2) as unknown as [number, number];
   const answer = exports.memory.buffer.slice(address, address + length);
   exports.cad_free(block);
@@ -85,6 +91,7 @@ function mesh(call: "cad_mesh_step" | "cad_mesh_arena", content: Uint8Array, { s
     tets: new Uint32Array(answer, tets, 10 * header.tets),
     triangles: new Uint32Array(answer, triangles, 6 * header.triangles),
     faces: new Uint32Array(answer, faces, header.triangles),
+    sources: header.faces,
     minSicn: header.minSicn
   };
 }

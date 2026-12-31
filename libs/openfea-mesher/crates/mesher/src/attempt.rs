@@ -93,6 +93,12 @@ const LOST: usize = 300_000;
 /// times too small still lead to a mesh. The tries end before that when the
 /// elements can not get any larger.
 const UNFINISHED: usize = 64;
+/// After this many of them with equal sides the largest elements there can be are
+/// tried. If even those are far too many, as on a long thread, nothing between
+/// can fit, and each further try would take as long as the first.
+const HOPELESS_TRIES: usize = 3;
+/// Every size times this is far above any part.
+const HUGE: f64 = 1e12;
 /// The tries end after this much [`Prepared::work`], so that no refusal takes
 /// much longer than a minute in WebAssembly. Those given up early are not in
 /// it.
@@ -550,6 +556,7 @@ fn fitted<'a>(
     }
     // The mesh of the smallest factor known to fit.
     let mut best: Option<SolidMesh<'a>> = None;
+    let mut far_off = 0;
     while search.may_go_on(limit) && !search.took_long(prepared.work()) {
         if let Some(found) = search.alone(prepared, options, limit) {
             search.after = search.longer;
@@ -669,6 +676,13 @@ fn fitted<'a>(
                 if prepared.is_coarsest(&enlarged) {
                     break;
                 }
+                far_off += usize::from(nodes.is_none() && search.longer.is_none());
+                if far_off == HOPELESS_TRIES && nodes.is_none() {
+                    let largest = coarsest(prepared, options);
+                    if largest.is_err_and(|e| is_too_large(&e)) {
+                        break;
+                    }
+                }
                 // An unfinished mesh needs at least the limit; how much more
                 // is not known.
                 let excess = excess.unwrap_or(3.0);
@@ -719,6 +733,18 @@ fn fitted<'a>(
     };
     *plain = Some(Plain::Mesh(Box::new(first)));
     Ok(search.take(better))
+}
+
+/// Nodes of a mesh with the largest elements there can be, if those are usable.
+/// What it takes is not counted.
+pub(crate) fn coarsest(prepared: &Prepared<'_>, options: &MeshOptions) -> Result<usize, MeshError> {
+    let before = prepared.work();
+    let largest = attempt(prepared, &options.coarser(HUGE), &[], None);
+    prepared.forget(before);
+    largest.map(|made| match made {
+        Made::Mesh(mesh) => mesh.ten_node_count(),
+        Made::TooMany { nodes, .. } => nodes,
+    })
 }
 
 /// Whether the attempt ended because the mesh became too large.
