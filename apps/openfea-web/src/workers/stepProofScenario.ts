@@ -4,7 +4,7 @@
 // upload — real registry faceIds selected as support/load, a display-frame
 // study, and the wasm mesh summary that trySolveOpenFeaCoreStudy consumes.
 import type { DisplayModel, Study } from "@openfea/schema";
-import { mapStudySelections } from "@openfea/core-adapter";
+import { buildOpenFeaCoreModelForStudy, mapStudySelections } from "@openfea/core-adapter";
 import { coreMeshModelFromVolumeMesh, type CoreVolumeMeshArtifact } from "@openfea/mesh-intake";
 import type { StepFaceRecord, StepFaceRegistry } from "../stepFaces";
 
@@ -103,6 +103,25 @@ export function stepProofScenario(registry: StepFaceRegistry, options: {
   };
 
   return { study, displayModel, faces };
+}
+
+/** Where a support or a load of the proof acts on the mesh that is solved. `scripts/step-proof-gate.mjs` checks it. */
+export type StepProofMapping = { role: string; mode: string; matchedFacetCount: number; facetFaceIds: string[]; areaMm2: number };
+
+export function stepProofMappings(solvableStudy: Study, displayModel: DisplayModel): StepProofMapping[] {
+  const { model, selectionMapping } = buildOpenFeaCoreModelForStudy(solvableStudy, displayModel);
+  return selectionMapping.map(({ role, mode, surfaceSet, matchedFacetCount }) => {
+    const ids = new Set(model.surfaceSets?.find(({ name }) => name === surfaceSet)?.facets);
+    const facets = (model.surfaceFacets ?? []).filter(({ id }) => ids.has(id));
+    return {
+      role,
+      mode,
+      matchedFacetCount,
+      facetFaceIds: [...new Set(facets.map(({ sourceFaceId }) => sourceFaceId ?? "none"))].sort(),
+      // The model is in metres.
+      areaMm2: 1e6 * facets.reduce((total, { area }) => total + (area ?? 0), 0)
+    };
+  });
 }
 
 /** Mirror lib/wasmMeshing.ts: store the mesh as the study's wasm mesh summary, as the adapter reads it. */

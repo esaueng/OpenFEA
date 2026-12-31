@@ -1,6 +1,7 @@
 /* How fine the mesh is: a preset or a typed element size, and what that gives. */
 import { useMemo, useState } from "react";
 import type { DisplayModel, Study } from "@openfea/schema";
+import { isWithinLargestSize } from "@openfea/mesh-intake/meshSizing";
 import { meshPlanForStudy, type MeshPlan } from "../../meshPlan";
 import { MESH_PRESETS, type MeshSizing } from "../../state/meshCommands";
 import { capitalize } from "../../textCase";
@@ -28,19 +29,17 @@ export function useMeshSizeForm(study: Study, displayModel: DisplayModel, unitSy
   const [typedMm, setTypedMm] = useState<number | undefined | null>(null);
   const storedMm = study.meshSettings.targetSizeMm;
   const askedMm = typedMm === undefined || (typedMm !== null && typedMm > 0) ? typedMm : storedMm;
-  const planned = useMemo(() => askedMm === storedMm ? study : { ...study, meshSettings: { ...study.meshSettings, targetSizeMm: askedMm } } as Study, [study, askedMm, storedMm]);
+  // The mesh that is there says nothing of one at another size.
+  const planned = useMemo(() => askedMm === storedMm ? study : { ...study, meshSettings: { ...study.meshSettings, targetSizeMm: askedMm, summary: undefined } } as Study, [study, askedMm, storedMm]);
   const stepPlan = useStepMeshPlan(planned, displayModel);
   const plan = useMemo(() => meshPlanForStudy(planned, displayModel, stepPlan?.plan), [planned, displayModel, stepPlan]);
   const blocked = typeof typedMm === "number" && (Number.isNaN(typedMm) || sizeError(typedMm, plan?.largestSizeMm, unitSystem) !== null);
   return { typedMm, setTypedMm, askedMm, blocked, plan, stepPlan };
 }
 
-/** The limit is shown rounded, so the number on screen has to pass. */
-const ROUNDED_LIMIT_TOLERANCE = 1.001;
-
 function sizeError(typedMm: number, largestMm: number | undefined, unitSystem: UnitSystem): string | null {
   if (typedMm <= 0) return "Enter a size above zero.";
-  if (largestMm !== undefined && typedMm > largestMm * ROUNDED_LIMIT_TOLERANCE) return `The largest element size on this part is ${formatLength(largestMm, "mm", unitSystem)}.`;
+  if (largestMm !== undefined && !isWithinLargestSize(typedMm, largestMm)) return `The largest element size on this part is ${formatLength(largestMm, "mm", unitSystem)}.`;
   return null;
 }
 

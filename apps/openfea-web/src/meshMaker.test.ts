@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Study } from "@openfea/schema";
-import { hasCountedMesh, isFromMesher, refusalOf, stretchingNotes, wasStopped, whyNotOurMesher } from "./meshMaker";
+import { hasCountedMesh, mesherOf, refusalOf, stretchingNotes, wasStopped, whyNotOurMesher } from "./meshMaker";
 
 const oneBody = { meshes: [{ positions: [0, 0, 0] }] } as never;
 const study = (change: Partial<Study> = {}) => ({ contacts: [], meshSettings: {}, ...change }) as unknown as Study;
@@ -23,7 +23,7 @@ describe("whyNotOurMesher", () => {
 
 it("knows a mesh from an estimate, whichever mesher made it", () => {
   const sources = ["wasm_openfea", "wasm_gmsh", "core_solver", "preset_estimate", undefined];
-  expect(sources.map((source) => isFromMesher({ source }))).toEqual([true, true, false, false, false]);
+  expect(sources.map((source) => mesherOf({ source }))).toEqual(["openfea", "gmsh", undefined, undefined, undefined]);
   expect(sources.map((source) => hasCountedMesh({ source }))).toEqual([true, true, true, false, false]);
 });
 

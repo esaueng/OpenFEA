@@ -24,8 +24,18 @@ export function meshNodeBudget(part: PartShape, solver: StudySolver): number {
  */
 export const CURVATURE_MIN_SIZE_RATIO = 0.2;
 
-/** Gmsh never uses a size above this fraction of the bounding-box diagonal, whatever it is asked for. */
-export const LARGEST_MESHER_SIZE_RATIO = 0.1;
+/** Gmsh never uses a size above this fraction of the bounding-box diagonal, whatever it is asked for. Ours is not asked for more either. */
+const LARGEST_MESHER_SIZE_RATIO = 0.1;
+
+/** The largest size on a part, as the Mesh panel shows it and as our mesher gets it. */
+export function largestMeshSize(diagonal: number): number {
+  return roundSize(LARGEST_MESHER_SIZE_RATIO * diagonal);
+}
+
+/** Whether a size passes that limit. It is shown rounded, also in inches, so the number on screen has to pass. */
+export function isWithinLargestSize(size: number, largest: number): boolean {
+  return size <= 1.001 * largest;
+}
 
 type PresetRule = {
   /** Elements along the part's bounding-box diagonal. */
@@ -67,7 +77,10 @@ export type CurvedFace = {
 };
 
 export type MeshSizing = {
+  /** The size as asked for. */
   size: number;
+  /** The size the mesher works with: a size above the largest one becomes that. */
+  usedSize: number;
   /** The least size around tight radii. */
   minSize: number;
   curvatureSegments: number;
@@ -95,7 +108,16 @@ export function meshSizingForPart(input: {
     globalSize: Math.min(size, LARGEST_MESHER_SIZE_RATIO * part.diagonal),
     faces: (input.curvedFaces ?? []).map((face) => curvatureSizedFace(face, size, rule.curvatureSegments, minSize))
   });
-  const sizing = (size: number, basis: MeshSizing["basis"], minSize = CURVATURE_MIN_SIZE_RATIO * size): MeshSizing => ({ size, minSize, curvatureSegments: rule.curvatureSegments, basis, estimate: estimateAt(size, minSize) });
+  const largest = largestMeshSize(part.diagonal);
+  const usedSizeFor = (size: number) => {
+    if (input.mesher !== "openfea") return Math.min(size, LARGEST_MESHER_SIZE_RATIO * part.diagonal);
+    return isWithinLargestSize(size, largest) ? size : largest;
+  };
+  const sizing = (size: number, basis: MeshSizing["basis"], minSize = CURVATURE_MIN_SIZE_RATIO * size): MeshSizing => {
+    const usedSize = usedSizeFor(size);
+    const least = input.mesher === "openfea" && usedSize < size ? Math.min(minSize, CURVATURE_MIN_SIZE_RATIO * usedSize) : minSize;
+    return { size, usedSize, minSize: least, curvatureSegments: rule.curvatureSegments, basis, estimate: estimateAt(size, least) };
+  };
   if (requestedSize !== undefined) return sizing(requestedSize, "requested");
 
   const byLength = part.diagonal / rule.elementsAlongDiagonal;

@@ -44,7 +44,7 @@ async function meshAtPresets(lengthMm: number) {
   const registry = await stepFaceRegistryFromBase64(Buffer.from(step, "utf8").toString("base64"));
   const meshes = [];
   for (const preset of PRESETS) {
-    const { sizing, part } = planStepMesh(studyWith({ preset }), registry);
+    const { sizing, part } = planStepMesh(studyWith({ preset }), registry, "mm");
     expect(part.thinnestSection).toBeCloseTo(lengthMm / 10, 2);
     const meshed = await meshStepToMshV2(step, { elementOrder: 2, meshSizeMm: sizing.size, curvatureSegments: sizing.curvatureSegments, solver: "multigrid" });
     const { metadata, elements, nodes } = parseGmshMeshToCoreVolumeMesh(meshed.msh, { units: "mm" });
@@ -93,7 +93,7 @@ describe("mesh presets on a bracket", { timeout: 600_000 }, () => {
     const displayModel: DisplayModel = { id: "display-uploaded", name: "part.step", bodyCount: 1, faces: [], nativeCad: { format: "step", filename: "part.step", contentBase64 } };
     const at = (targetSizeMm: number) => {
       const study = studyWith({ targetSizeMm });
-      const stepPlan = planStepMesh(study, registry);
+      const stepPlan = planStepMesh(study, registry, "mm");
       return { part: stepPlan.part, sizing: stepPlan.sizing, plan: meshPlanForStudy(study, displayModel, stepPlan)! };
     };
     const { part, sizing, plan } = at(5);

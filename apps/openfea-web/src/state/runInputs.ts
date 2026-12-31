@@ -4,7 +4,7 @@ import { hasPerBodyMaterialAssignments } from "@openfea/materials";
 import { structuralDofBudget } from "@openfea/solve-pipeline/limits";
 import { holdsOneLoad, LOAD_DEFINITIONS, selectionRefsFor, studySolver } from "@openfea/study-core";
 import { CUBE } from "../lib/runTimeEstimate";
-import { isFromMesher } from "../meshMaker";
+import { mesherOf } from "../meshMaker";
 import { stepMeshIndexFromObjectId } from "../stepFaces";
 
 /**
@@ -18,12 +18,12 @@ export function runInputsSignature(project: Pick<Project, "customMaterials" | "g
   const cached = signatureCache.get(study);
   const thermalStudies = thermalStudiesRead(project, study);
   if (cached && thermalStudies.length === cached.thermalStudies.length && thermalStudies.every((thermal, index) => thermal === cached.thermalStudies[index]) && cached.customMaterials === project.customMaterials && cached.geometryFiles === project.geometryFiles && cached.coreCloudGeometry === displayModel?.coreCloudGeometry) return cached.signature;
-  const signature = solveInputs(project, withoutCaseNames(study), displayModel, loadInputs, askedMesh);
+  const signature = solveInputs(project, withoutCaseNames(study), displayModel, loadInputs);
   signatureCache.set(study, { signature, thermalStudies, customMaterials: project.customMaterials, geometryFiles: project.geometryFiles, coreCloudGeometry: displayModel?.coreCloudGeometry });
   return signature;
 }
 
-function solveInputs(project: Parameters<typeof runInputsSignature>[0], study: Study, displayModel: Parameters<typeof runInputsSignature>[2], inputsOf: (load: Load) => Load, meshOf: (study: Study) => object = countedMesh): string {
+function solveInputs(project: Parameters<typeof runInputsSignature>[0], study: Study, displayModel: Parameters<typeof runInputsSignature>[2], inputsOf: (load: Load) => Load): string {
   const thermalStudies = thermalStudiesRead(project, study);
   return stableStringify({
     type: study.type,
@@ -42,21 +42,18 @@ function solveInputs(project: Parameters<typeof runInputsSignature>[0], study: S
     loadCases: study.loadCases?.length ? study.loadCases.map((loadCase) => (holdsOneLoad(loadCase) ? { ...loadCase, name: undefined } : loadCase)) : undefined,
     loadCombinations: study.loadCombinations?.length ? study.loadCombinations : undefined,
     solverSettings: solverInputs(study),
-    mesh: { ...meshSizes(study), ...meshOf(study) },
+    mesh: { ...meshSizes(study), ...certainMesh(study) },
     selections: selectionInputs(study, [...study.materialAssignments.map((assignment) => assignment.selectionRef), ...boundaryRefs(study), ...connectionRefs(study)]),
     // Their temperatures are solved on this study's mesh, so their own mesh does not matter.
-    thermalStudies: thermalStudies.length ? thermalStudies.map((thermal) => solveInputs(project, { ...thermal, meshSettings: study.meshSettings }, displayModel, inputsOf, meshOf)) : undefined
+    thermalStudies: thermalStudies.length ? thermalStudies.map((thermal) => solveInputs(project, { ...thermal, meshSettings: study.meshSettings }, displayModel, inputsOf)) : undefined
   });
 }
 
-/** One certain mesh. */
-const countedMesh = ({ meshSettings: { meshRef, summary } }: Study) => ({ meshRef, nodes: summary?.nodes, elements: summary?.elements });
-
 /**
- * The mesh of the part as far as its results depend on it. Its size and the rest of the study decide what a mesher makes of it,
- * and another mesher makes other nodes for the same question. Results solved on a mesh by Gmsh stay current on that account.
+ * One certain mesh, as figures of a mesh stand beside those of a result. Two meshers make different ones at the same size.
+ * A mesh by Gmsh is not named, so that records of earlier runs still compare.
  */
-const askedMesh = (study: Study) => isFromMesher(study.meshSettings.summary) ? { meshRef: study.meshSettings.meshRef } : countedMesh(study);
+const certainMesh = ({ meshSettings: { meshRef, summary } }: Study) => ({ meshRef, nodes: summary?.nodes, elements: summary?.elements, mesher: mesherOf(summary) === "openfea" ? "openfea" : undefined });
 
 /** Everything that decides how stiff the part is and how it is held, as one comparable string: loads can be added up while it stays the same. */
 export function stiffnessSignature(project: Parameters<typeof runInputsSignature>[0], study: Study, displayModel?: Parameters<typeof runInputsSignature>[2]): string {

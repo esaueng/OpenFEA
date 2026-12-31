@@ -11,14 +11,14 @@ const MESHER_SOURCES: Record<MesherName, string> = { openfea: "wasm_openfea", gm
 
 export const meshSourceOf = (mesher: MesherName) => MESHER_SOURCES[mesher];
 
-/** Whether a mesher made this mesh of the part, ours or Gmsh. */
-export function isFromMesher(summary: { source?: string } | undefined): boolean {
-  return Object.values(MESHER_SOURCES).some((source) => source === summary?.source);
+/** Who made this mesh of the part. Undefined for a block grid and for an estimate. */
+export function mesherOf(summary: { source?: string } | undefined): MesherName | undefined {
+  return (Object.keys(MESHER_SOURCES) as MesherName[]).find((mesher) => MESHER_SOURCES[mesher] === summary?.source);
 }
 
 /** Whether the nodes and elements were counted on a mesh, and are no estimate. */
 export function hasCountedMesh(summary: { source?: string } | undefined): boolean {
-  return summary?.source === "core_solver" || isFromMesher(summary);
+  return summary?.source === "core_solver" || mesherOf(summary) !== undefined;
 }
 
 /** What our mesher can not do yet for this study. Null when it is worth asking. */

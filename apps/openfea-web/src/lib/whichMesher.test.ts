@@ -4,7 +4,8 @@ import { readFileSync } from "node:fs";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { CadRefusal } from "@openfea/cad";
 import * as intake from "@openfea/mesh-intake";
-import { StudySchema, type DisplayModel, type Study } from "@openfea/schema";
+import { StudySchema, type DisplayModel, type Project, type Study } from "@openfea/schema";
+import { runInputsSignature } from "../state/runInputs";
 import { readStepFileForDisplay } from "../stepDisplayTessellation";
 import { stepFaceRegistryFromBase64, type StepFaceRegistry } from "../stepFaces";
 import { loadCadReaderFromDisk } from "../testing/cadReader";
@@ -55,16 +56,21 @@ function studyOf({ displayModel }: Part, change: Partial<Study> = {}): Study {
 }
 
 async function mesh(part: Part, change: Partial<Study> = {}) {
+  const { study, log, phases } = await meshStudy(part, change);
+  return { summary: study.meshSettings.summary!, meshRef: study.meshSettings.meshRef, log, phases };
+}
+
+async function meshStudy(part: Part, change: Partial<Study> = {}) {
   const log: string[] = [];
   const phases: WasmMeshPhaseProgress[] = [];
   const result = await generateWasmMeshForStudy({
     study: studyOf(part, change),
     displayModel: part.displayModel,
-    geometry: { kind: "uploaded_cad", format: "step", filename: "part.step", contentBase64: part.contentBase64, units: "mm" } as never,
+    geometry: { kind: "uploaded_cad", format: "step", filename: "part.step", contentBase64: part.contentBase64, units: part.displayModel.dimensions?.units ?? "mm" } as never,
     onProgress: (message) => log.push(message),
     onPhaseProgress: (progress) => phases.push(progress)
   });
-  return { summary: result!.study.meshSettings.summary!, meshRef: result!.study.meshSettings.meshRef, log, phases };
+  return { study: result!.study, log, phases };
 }
 
 const GMSH_IS_NAMED = /^Gmsh makes this mesh, because /;
@@ -113,9 +119,20 @@ describe("the mesh of a STEP part", { timeout: 120_000 }, () => {
     expect(ours!.ownMesher!.sizeMm).toBe(3.37);
     expect(ours!.ownMesher!.minSizeMm).toBeCloseTo(0.2 * 3.74, 12);
     expect(summary.density).toMatchObject({ requestedMeshSizeMm: 3.74, actualMeshSizeMm: 3.74 });
-    await mesh(block);
-    expect(payloads[2]!.ownMesher).toMatchObject({ sizeMm: expect.closeTo(7.483, 3), minSizeMm: expect.closeTo(1.497, 3) });
+  });
+
+  it("is made at the size that was typed, up to the largest one, and says which it was", async () => {
+    const at = async (targetSizeMm: number) => (await mesh(block, { meshSettings: { preset: "medium", status: "not_started", targetSizeMm } })).summary.density;
+    // The field takes this one: 7.48 is the largest size it shows, rounded from 7.483.
+    expect(await at(7.485)).toMatchObject({ requestedMeshSizeMm: 7.485, actualMeshSizeMm: 7.485 });
+    expect(payloads[0]!.ownMesher).toMatchObject({ sizeMm: 7.485, minSizeMm: expect.closeTo(1.497, 12) });
+    // A project can hold a larger one.
+    expect(await at(8)).toMatchObject({ requestedMeshSizeMm: 8, actualMeshSizeMm: 7.48 });
+    expect(payloads[1]!.ownMesher).toMatchObject({ sizeMm: 7.48, minSizeMm: expect.closeTo(1.496, 12) });
+    answers.own = () => Promise.reject(new CadRefusal("unmeshed", "face 3 has no mesh."));
+    expect(await at(8)).toMatchObject({ requestedMeshSizeMm: 8, actualMeshSizeMm: expect.closeTo(7.483, 3) });
     expect(payloads[3]).toMatchObject({ meshSizeMm: 8 });
+    expect(requests).toEqual(["openfea", "openfea", "openfea", "gmsh"]);
   });
 
   it("says when our elements are as large as the thinnest wall is thick", async () => {
@@ -127,6 +144,23 @@ describe("the mesh of a STEP part", { timeout: 120_000 }, () => {
     answers.own = () => Promise.reject(new CadRefusal("unmeshed", "face 3 has no mesh."));
     expect(await notesAt(4)).toEqual([]);
     expect(requests).toEqual(["openfea", "openfea", "openfea", "gmsh"]);
+  });
+
+  it("is another one to the results when Gmsh makes it at the same settings", async () => {
+    const plate = await partOf(await intake.generateBoxWithBoreStep({ x: 60, y: 40, z: 4, boreDiameter: 10 }));
+    const project = { studies: [], geometryFiles: [] } as Pick<Project, "studies" | "geometryFiles">;
+    const signatureNow = async () => runInputsSignature(project, (await meshStudy(plate, { meshSettings: { preset: "medium", status: "not_started", targetSizeMm: 4 } })).study, plate.displayModel);
+    const solved = await signatureNow();
+    expect(await signatureNow()).toBe(solved);
+    answers.own = () => Promise.reject(Object.assign(new Error("It took too long."), { name: "AbortError", code: "timeout" }));
+    expect(await signatureNow()).not.toBe(solved);
+    expect(requests).toEqual(["openfea", "openfea", "openfea", "gmsh"]);
+  });
+
+  it("comes from Gmsh at once for a part in metres", async () => {
+    const { summary } = await mesh({ ...block, displayModel: { ...block.displayModel, dimensions: { x: 60, y: 40, z: 20, units: "m" } } }, { meshSettings: { preset: "medium", status: "not_started" } });
+    expect(requests).toEqual(["gmsh"]);
+    expect(summary).toMatchObject({ mesher: { name: "gmsh", reason: { code: "units" } }, density: { requestedMeshSizeMm: 3.74 } });
   });
 
   it("is not asked of Gmsh once the user has stopped it", async () => {

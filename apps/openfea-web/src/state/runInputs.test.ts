@@ -1,5 +1,6 @@
 import type { Project, Study } from "@openfea/schema";
 import { describe, expect, test } from "vitest";
+import { resultSessionReducer } from "./resultSession";
 import { meshInputsSignature, runInputsSignature, setupFingerprint, solvedInputsDigest, stiffnessSignature, withoutFileContents } from "./runInputs";
 import { sampleProject } from "./testSupport";
 
@@ -70,8 +71,27 @@ describe("the mesh of a mesher", () => {
     meshSettings: { ...study.meshSettings, meshRef: "project-1/mesh/wasm-gmsh-mesh.json", summary: { nodes, elements: 2 * nodes, warnings: [], source }, ...change }
   } as Partial<Study>);
 
-  test("leaves a result current when another mesher makes it again at the same size", () => {
-    expect(signature(meshed("wasm_openfea", 1_200))).toBe(signature(meshed("wasm_gmsh", 1_000)));
+  test("changes a result when another one is made at the same size, as its figures stand beside those of the result", () => {
+    const solved = signature(meshed("wasm_openfea", 1_200));
+    expect(signature(meshed("wasm_openfea", 1_200))).toBe(solved);
+    expect(signature(meshed("wasm_gmsh", 1_000))).not.toBe(solved);
+    expect(signature(meshed("wasm_openfea", 1_300))).not.toBe(solved);
+    // Two meshers can come out at the same counts.
+    expect(signature(meshed("wasm_gmsh", 1_200))).not.toBe(solved);
+  });
+
+  test("by Gmsh, in a project from before there was another mesher, opens with its results current", () => {
+    const old = meshed("wasm_gmsh", 1_000);
+    const session = { runId: "run-1", elapsedMs: 900, inputsSignature: "as an earlier version wrote it", outdatedBy: null };
+    const opened = resultSessionReducer({}, { type: "referenced", studyId: old.id, session, currentSignature: signature(old) });
+    const after = (now: Study) => resultSessionReducer(opened, { type: "inputsChanged", signatures: { [old.id]: signature(now) }, reason: "The part has a new mesh." })[old.id]?.outdatedBy;
+    expect(after({ ...old })).toBeNull();
+    // Once ours has made the mesh again, its figures are no longer those of the result.
+    expect(after(meshed("wasm_openfea", 1_200))).toBe("The part has a new mesh.");
+  });
+
+  test("by Gmsh reads as it did before there was another mesher, so records of earlier runs still compare", () => {
+    expect(solvedInputsDigest(project, meshed("wasm_gmsh", 1_000), displayModel)).toBe(solvedInputsDigest(project, meshed("core_solver", 1_000), displayModel));
   });
 
   test("changes a result with its size", () => {

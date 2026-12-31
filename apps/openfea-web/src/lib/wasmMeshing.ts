@@ -18,7 +18,7 @@ import {
   meshLocalSizingWarnings
 } from "../meshLocalSizing";
 import { geometrySourceForStudy, type CoreCloudGeometrySource } from "@openfea/core-adapter";
-import { meshSourceOf, refusalOf, stretchingNotes, wasStopped, whyNotOurMesher } from "../meshMaker";
+import { meshSourceOf, refusalOf, stretchingNotes, wasStopped } from "../meshMaker";
 import { unpackCoreVolumeMeshArtifact, type MeshWorkerPayloads } from "../workers/meshProtocol";
 import type { MeshProgressListener } from "../workers/meshWorkerClient";
 import { loadModule } from "./loadModule";
@@ -181,7 +181,7 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
   // Narrow subpaths, not the package barrel: the barrel also exports the gmsh
   // mesher, whose dynamic import of the Emscripten glue would otherwise emit a
   // main-thread copy of that glue (~72 kB gzip) that only the workers run.
-  const [client, bracketGeo, { bracketSizeWithinNodeBudget, CURVATURE_MIN_SIZE_RATIO, LARGEST_MESHER_SIZE_RATIO, meshNodeBudget }, elementOrders, coreModelFromMesh] = await Promise.all([
+  const [client, bracketGeo, { bracketSizeWithinNodeBudget, meshNodeBudget }, elementOrders, coreModelFromMesh] = await Promise.all([
     loadModule(() => import("../workers/meshWorkerClient")),
     loadModule(() => import("@openfea/mesh-intake/bracketGeo")),
     loadModule(() => import("@openfea/mesh-intake/meshSizing")),
@@ -262,10 +262,10 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
     }
     meshedStudy = remapStepFaceSelectionsInStudy(study, displayModel, registry);
     displayFrame = registry.normalization;
-    let reason = whyNotOurMesher(study, registry, geometry.units ?? "mm");
     // The plan includes the DOF preflight of the local sizes, so an over-limit
     // refinement is refused in milliseconds instead of after a long mesh.
-    let plan = planStepMesh(meshedStudy, registry, reason ? "gmsh" : "openfea");
+    let plan = planStepMesh(meshedStudy, registry, geometry.units ?? "mm");
+    let reason = plan.gmshReason;
     const { part, solver, localSizing: localSizingPlan, structuralBodies: structuralPlan } = plan;
     if (structuralPlan) {
       payloadContacts = structuralBodies.stepPayloadContacts(meshedStudy, structuralPlan);
@@ -295,11 +295,10 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
     });
     let stepResult: Awaited<ReturnType<MeshWorkerClientModule["meshStepFileInWorker"]>> | undefined;
     if (!reason) {
-      const { size, minSize } = plan.sizing;
-      const largest = LARGEST_MESHER_SIZE_RATIO * part.diagonal;
+      const { usedSize, minSize } = plan.sizing;
       try {
         stepResult = await client.meshStepFileInWorker(
-          { ...stepRequest(), ownMesher: { sizeMm: Math.min(size, largest), minSizeMm: Math.min(minSize, CURVATURE_MIN_SIZE_RATIO * largest), maxNodes: meshNodeBudget(part, solver) } },
+          { ...stepRequest(), ownMesher: { sizeMm: usedSize, minSizeMm: minSize, maxNodes: meshNodeBudget(part, solver) } },
           progressListener(OWN_PHASE_MESSAGES, OWN_PHASE_SEQUENCE)
         );
       } catch (error) {
@@ -311,7 +310,7 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
       throwIfMeshingCancelled(cancellationGeneration);
       if (reason) options.onProgress?.(`Gmsh makes this mesh, because ${reason.message}.`);
       // Each has its own size for a preset.
-      plan = planStepMesh(meshedStudy, registry, "gmsh");
+      plan = planStepMesh(meshedStudy, registry, geometry.units ?? "mm", "gmsh");
       stepResult = await client.meshStepFileInWorker(stepRequest(), onWorkerProgress);
     }
     stepPlan = plan;
@@ -322,7 +321,7 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
       localSizingNotes = [...localSizingNotes, ...meshLocalSizingWarnings(study.meshSettings.localSizing ?? [], localSizingPlan.unresolved, localSizingReport)];
     }
     requestedMeshSizeMm = sizing.size;
-    actualMeshSizeMm = stepResult.qualityRefinement?.usedMeshSizeMm ?? stepResult.budgetCoarsening?.usedMeshSizeMm ?? requestedMeshSizeMm;
+    actualMeshSizeMm = stepResult.qualityRefinement?.usedMeshSizeMm ?? stepResult.budgetCoarsening?.usedMeshSizeMm ?? sizing.usedSize;
     const { thinnestSection } = part;
     const isOwn = maker.name === "openfea";
     // Ours makes elements at a thin wall at most three times as long as it is thick.
@@ -356,7 +355,7 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
     if (stepResult.budgetCoarsening) {
       budgetNote = formatBudgetCoarseningNote(stepResult.budgetCoarsening, { elementOrder, localSizes: Boolean(localSizingPlan?.targets.length) });
     }
-    if (stepResult.stretching) longElementNotes = stretchingNotes(stepResult.stretching, study, sizing.size);
+    if (stepResult.stretching) longElementNotes = stretchingNotes(stepResult.stretching, study, sizing.usedSize);
   } else {
     // Structured blocks and the cantilever/beam samples keep their existing
     // paths; other sources are not wasm-meshable yet.
