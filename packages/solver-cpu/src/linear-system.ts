@@ -6,6 +6,7 @@ import {
   conjugateGradient,
   conjugateGradientConvergenceDiagnostics,
   NON_FINITE_ERROR,
+  norm,
   withMirrorEntries,
   type ConjugateGradientConvergenceDiagnostics,
   type ConjugateGradientConvergenceSample,
@@ -187,13 +188,13 @@ export class LinearSystem {
     this.refinementSteps += refined.refinementSteps;
     const { solution, relativeResidual } = refined;
     if (!(relativeResidual <= (this.singular ? SINGULAR_RELATIVE_RESIDUAL : UNBALANCED_RELATIVE_RESIDUAL))) {
-      return { ok: false, error: FREE_MOTION_ERROR, iterations: 0, residualNorm: relativeResidual * euclideanNorm(rhs), relativeResidual };
+      return { ok: false, error: FREE_MOTION_ERROR, iterations: 0, residualNorm: relativeResidual * norm(rhs), relativeResidual };
     }
     return {
       ok: true,
       solution,
       iterations: 0,
-      residualNorm: relativeResidual * euclideanNorm(rhs),
+      residualNorm: relativeResidual * norm(rhs),
       relativeResidual,
       trueRelativeResidual: relativeResidual,
       recursiveRelativeResidual: relativeResidual,
@@ -377,10 +378,4 @@ export function stageHooks(hooks: SolverHooks | undefined, from: number, to: num
 /** Mesh node of each free structural unknown. */
 export function nodesOfFreeDofs(free: Int32Array): Int32Array {
   return free.map((dof) => Math.floor(dof / 3));
-}
-
-function euclideanNorm(values: Float64Array): number {
-  let sum = 0;
-  for (const value of values) sum += value * value;
-  return Math.sqrt(sum);
 }

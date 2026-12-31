@@ -270,6 +270,8 @@ export function solveConjugateGradient(
   rhs: Float64Array,
   options: ConjugateGradientOptions = {}
 ): ConjugateGradientResult {
+  // Without a load the matrix would never be looked at.
+  if (!allFinite(matrix.values)) return { ok: false, error: NON_FINITE_ERROR, iterations: 0, residualNorm: NaN, relativeResidual: NaN };
   const tolerance = options.tolerance ?? SPARSE_ALGEBRA_POLICY.defaultRelativeResidualTolerance;
   const maxIterations = options.maxIterations ?? Math.max(100, matrix.rowCount * 20);
   const onProgress = options.hooks?.onProgress;
@@ -296,7 +298,8 @@ export function solveConjugateGradient(
   let rzOld = dot(r, z);
   const rhsNorm = norm(rhs);
   const initialResidualNorm = norm(r);
-  if (!Number.isFinite(rhsNorm) || !Number.isFinite(initialResidualNorm)) {
+  // Finite numbers can still be too large for the products.
+  if (![rhsNorm, initialResidualNorm, rzOld].every(Number.isFinite)) {
     return { ok: false, error: NON_FINITE_ERROR, iterations: 0, residualNorm: initialResidualNorm, relativeResidual: NaN };
   }
   const residualReference = rhsNorm > 0 ? rhsNorm : initialResidualNorm;
@@ -724,5 +727,9 @@ export function axpy(alpha: number, x: Float64Array, y: Float64Array): void {
 }
 
 export function norm(values: Float64Array): number {
-  return Math.sqrt(dot(values, values));
+  const plain = Math.sqrt(dot(values, values));
+  if (plain < Infinity) return plain;
+  // Only where the squares overflow, because dividing first changes the last digits.
+  const largest = values.reduce((most, value) => Math.max(most, Math.abs(value)), 0);
+  return largest < Infinity ? largest * Math.sqrt(values.reduce((sum, value) => sum + (value / largest) ** 2, 0)) : plain;
 }

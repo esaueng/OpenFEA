@@ -52,7 +52,8 @@ A wrong answer shown as converged is the worst result a solver can give, so the 
 | Situation | Kernel | Failure code of `solver-cpu` |
 | --- | --- | --- |
 | NaN or an infinite value in the matrix or in an eigenvalue problem | `KernelInputError` (`not-finite`) | `non-finite-values` |
-| NaN or an infinite value in a load | Both error measures are NaN, never 0 | `non-finite-values`, checked before the solve |
+| NaN or an infinite value in a load | Both error measures are NaN, never 0 | `non-finite-values`, checked before the supports are taken out of the equations: a force on a support is not in them and would only spoil the reaction |
+| An eigenvalue that rounding made of a zero | Residual infinite, so not converged | Not reported as a mode |
 | An array of the wrong length, a column out of range, rows out of order, or two nodes coupled in one direction only | `KernelInputError` (`malformed`) | `kernel-fault` |
 | Memory ran out | `KernelMemoryError`, or `KernelTrapError` where the compiled code cannot report it | `out-of-memory` |
 | A panic, or an access outside the memory | `KernelFaultError` with the panic's text and place in the sources | `kernel-fault` |
@@ -64,6 +65,7 @@ A wrong answer shown as converged is the worst result a solver can give, so the 
 - **Entries that cancel.** Assembly drops sums that are exactly zero. Rounding can let a[i][j] cancel and leave 1e-34 in a[j][i], which happens where quadratic meshes are tied. If that ever leaves a whole pair of nodes one-sided, `withMirrorEntries` adds the missing zeros and the analysis runs again. It leaves anything larger than rounding alone, and the kernel refuses it.
 - **Exceptions from `onProgress`.** An exception must not unwind through compiled code, where it would leave locks held and stack memory claimed. The bindings catch it, stop the kernel, and throw it again once the kernel has returned.
 - **Helper threads.** A fault on a helper stops the call that waits for it, which would otherwise never end.
+- **Eigenvalues that are zero.** Buckling takes every positive eigenvalue for a load factor, and stiffness with a poor condition turns a zero into a small one of either sign. The eigensolver therefore applies the operator once more to every pair below 1e-8 of the largest eigenvalue. A zero misses by thousands of times its computed value and is refused. On random matrices this told all zeros from modes up to a condition of 1e12.
 - **Vanished pivots.** `firstPerturbedUnknown` is the lowest one, whatever the number of threads.
 
 ## What comes next in the kernel

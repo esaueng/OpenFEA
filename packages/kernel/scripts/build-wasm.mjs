@@ -18,11 +18,18 @@ const target = "wasm32-unknown-unknown";
 const rustup = process.env.RUSTUP_HOME ?? join(homedir(), ".rustup");
 const cargo = process.env.CARGO_HOME ?? join(homedir(), ".cargo");
 
-// Panic messages embed source paths; map them so every machine builds the same bytes.
+// Run here, so rustup reads the pinned version from rust-toolchain.toml.
+const rustc = (...args) => execFileSync("rustc", args, { cwd: root, encoding: "utf8" }).trim();
+const host = /^host: (.+)$/m.exec(rustc("-vV"))[1];
+
+// Panic messages embed source paths; map them so every machine builds the same
+// bytes. The last match counts: the standard library lies in a folder named
+// after the host, so it comes after the folder that holds the toolchains.
 const remap = [
   `--remap-path-prefix=${root}=/kernel`,
   `--remap-path-prefix=${rustup}=/rustup`,
-  `--remap-path-prefix=${cargo}=/cargo`
+  `--remap-path-prefix=${cargo}=/cargo`,
+  `--remap-path-prefix=${join(rustc("--print", "sysroot"), "lib/rustlib/src/rust")}=/rust`
 ];
 
 const variants = [
@@ -67,6 +74,9 @@ for (const variant of variants) {
     }
   );
   const bytes = readFileSync(join(targetDir, target, "release", "openfea_kernel.wasm"));
+  for (const trace of [host, homedir()]) {
+    if (bytes.includes(trace)) throw new Error(`${variant.name}: the module names this machine ("${trace}"), so no other machine can build the same bytes. Map the path in \`remap\`.`);
+  }
   const sha256 = createHash("sha256").update(bytes).digest("hex");
   const file = join(root, "src/generated", `${variant.name}.ts`);
   const text = [

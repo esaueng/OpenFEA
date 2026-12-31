@@ -5,7 +5,8 @@ mod common;
 
 use common::clamped;
 use openfea_kernel::{
-    eigen::{block_lanczos, Operator},
+    dense::symmetric_eigen,
+    eigen::{block_lanczos, EigenResult, Operator},
     factor::{CsrView, Factor},
     meshgen::bar,
     pattern::{check_pattern, InvalidPattern, OneSided},
@@ -43,6 +44,35 @@ fn a_load_that_is_not_finite_has_no_small_residual() {
         let refined = solve_refined(&symbolic, &factor, system.view(), &b, &mut x, 3);
         assert!(refined.relative_residual.is_nan(), "{bad}: {refined:?}");
         assert!(refined.backward_error.is_nan(), "{bad}: {refined:?}");
+    }
+}
+
+/// The squares of these loads are too large for a floating-point number, but
+/// the solution is not.
+#[test]
+fn a_load_with_squares_out_of_range_is_still_measured() {
+    let n = 30;
+    let (offsets, columns, values) = chain(n);
+    let symbolic = analyze(&offsets, &columns, &each_its_own_block(n), n).unwrap();
+    let view = CsrView {
+        row_offsets: &offsets,
+        columns: &columns,
+        values: &values,
+    };
+    let factor = Factor::factorize(&symbolic, view);
+    let solve = |size: f64| {
+        let b: Vec<f64> = (0..n).map(|i| size * (1.0 + (i % 7) as f64)).collect();
+        let mut x = vec![0.0; n];
+        (solve_refined(&symbolic, &factor, view, &b, &mut x, 3), x)
+    };
+    let (_, unit) = solve(1.0);
+    for size in [1e155, 1e200, 1e306] {
+        let (refined, x) = solve(size);
+        assert!(refined.relative_residual < 1e-15, "{size}: {refined:?}");
+        assert!(refined.backward_error < 1e-15, "{size}: {refined:?}");
+        for (large, unit) in x.iter().zip(&unit) {
+            assert!((large / size / unit - 1.0).abs() < 1e-13);
+        }
     }
 }
 
@@ -195,5 +225,282 @@ fn an_operator_of_rank_one_has_one_eigenvalue() {
             "{:?}",
             result.values
         );
+    }
+}
+
+struct Dense {
+    n: usize,
+    a: Vec<f64>,
+    b: Vec<f64>,
+}
+
+impl Dense {
+    /// A positive definite `a` and a symmetric `b` of the given rank, with
+    /// eigenvalues of both signs or, when `negative`, none above zero.
+    fn random(n: usize, rank: usize, negative: bool, seed: u64) -> Dense {
+        let mut state = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+        let mut random = move || {
+            state ^= state >> 12;
+            state ^= state << 25;
+            state ^= state >> 27;
+            (state.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 11) as f64 / (1u64 << 53) as f64 - 0.5
+        };
+        let (mut a, mut b) = (vec![0.0; n * n], vec![0.0; n * n]);
+        for term in 0..n + rank {
+            let vector: Vec<f64> = (0..n).map(|_| random()).collect();
+            let (target, weight) = match term {
+                _ if term < n => (&mut a, 1.0),
+                _ if negative || term % 2 == 1 => (&mut b, -1.0),
+                _ => (&mut b, 1.0),
+            };
+            for i in 0..n {
+                for j in 0..n {
+                    target[i * n + j] += weight * vector[i] * vector[j];
+                }
+            }
+        }
+        for i in 0..n {
+            a[i * n + i] += 1.0;
+        }
+        Dense { n, a, b }
+    }
+
+    /// The same `b` with an `a` whose eigenvalues span the given condition.
+    fn conditioned(mut self, condition: f64, seed: u64) -> Dense {
+        let n = self.n;
+        let mirrors = Dense::random(n, n, false, seed).b;
+        self.a.fill(0.0);
+        for i in 0..n {
+            self.a[i * n + i] = condition.powf(-(i as f64) / (n - 1) as f64);
+        }
+        // Three reflections, each applied to the columns and then to the rows.
+        for mirror in mirrors.chunks(n).take(3).flat_map(|v| [v, v]) {
+            let square: f64 = mirror.iter().map(|v| v * v).sum();
+            let mut turned = vec![0.0; n * n];
+            for j in 0..n {
+                let along: f64 = (0..n).map(|i| mirror[i] * self.a[i * n + j]).sum();
+                for i in 0..n {
+                    turned[j * n + i] = self.a[i * n + j] - 2.0 * along / square * mirror[i];
+                }
+            }
+            self.a = turned;
+        }
+        for i in 0..n {
+            for j in 0..i {
+                self.a[j * n + i] = self.a[i * n + j];
+            }
+        }
+        self
+    }
+
+    fn diagonal(b: &[f64]) -> Dense {
+        let n = b.len();
+        let mut dense = Dense {
+            n,
+            a: vec![0.0; n * n],
+            b: vec![0.0; n * n],
+        };
+        for i in 0..n {
+            dense.a[i * n + i] = 1.0;
+            dense.b[i * n + i] = b[i];
+        }
+        dense
+    }
+
+    /// Eigenvalues of A⁻¹B, largest first, without the Lanczos iteration.
+    fn eigenvalues(&self) -> Vec<f64> {
+        let n = self.n;
+        let mut lower = self.a.clone();
+        for j in 0..n {
+            for k in 0..j {
+                for i in j..n {
+                    lower[i * n + j] -= lower[i * n + k] * lower[j * n + k];
+                }
+            }
+            let pivot = lower[j * n + j].sqrt();
+            for i in j..n {
+                lower[i * n + j] /= pivot;
+            }
+        }
+        // L⁻¹ B, then L⁻¹ (L⁻¹ B)ᵀ.
+        let mut reduced = self.b.clone();
+        for _ in 0..2 {
+            for column in 0..n {
+                for i in 0..n {
+                    for k in 0..i {
+                        reduced[i * n + column] -= lower[i * n + k] * reduced[k * n + column];
+                    }
+                    reduced[i * n + column] /= lower[i * n + i];
+                }
+            }
+            for i in 0..n {
+                for j in 0..i {
+                    reduced.swap(i * n + j, j * n + i);
+                }
+            }
+        }
+        let mut values = symmetric_eigen(&mut reduced, &mut vec![0.0; n * n], n);
+        values.sort_by(|x, y| y.total_cmp(x));
+        values
+    }
+
+    /// The result of the iteration in the inner product of A, and the true
+    /// relative residual of every pair.
+    fn lanczos(&self, wanted: usize, max_basis: usize) -> (EigenResult, Vec<f64>) {
+        let n = self.n;
+        let offsets: Vec<u32> = (0..=n).map(|row| (row * n) as u32).collect();
+        let columns: Vec<u32> = (0..n * n).map(|entry| (entry % n) as u32).collect();
+        let view = |values| CsrView {
+            row_offsets: &offsets,
+            columns: &columns,
+            values,
+        };
+        let symbolic = analyze(&offsets, &columns, &each_its_own_block(n), n).unwrap();
+        let factor = Factor::factorize(&symbolic, view(&self.a));
+        let (a, b) = (
+            Operator::Sparse(view(&self.a)),
+            Operator::Sparse(view(&self.b)),
+        );
+        let result = block_lanczos(&symbolic, &factor, b, a, wanted, 1e-8, max_basis).unwrap();
+        let residuals = result
+            .values
+            .iter()
+            .zip(result.vectors.chunks(n))
+            .map(|(theta, vector)| {
+                let (mut image, mut energy) = (vec![0.0; n], vec![0.0; n]);
+                b.apply(vector, &mut image);
+                factor.solve(&symbolic, &mut image);
+                for (i, v) in image.iter_mut().zip(vector) {
+                    *i -= theta * v;
+                }
+                a.apply(&image, &mut energy);
+                let square: f64 = image.iter().zip(&energy).map(|(x, y)| x * y).sum();
+                square.max(0.0).sqrt() / theta.abs()
+            })
+            .collect();
+        (result, residuals)
+    }
+}
+
+/// The dimension is rarely a multiple of the block, and the search must use all
+/// of it.
+#[test]
+fn small_problems_are_solved_completely() {
+    for n in 1..=12 {
+        for seed in 1..=20 {
+            let dense = Dense::random(n, n, false, seed);
+            let expected = dense.eigenvalues();
+            let size = expected.iter().fold(0.0f64, |most, v| most.max(v.abs()));
+            for wanted in 1..=n {
+                let (result, _) = dense.lanczos(wanted, 240);
+                assert_eq!(result.converged, wanted, "n {n} seed {seed}: {expected:?}");
+                for (value, expected) in result.values.iter().zip(&expected) {
+                    assert!((value - expected).abs() < 1e-12 * size, "n {n} seed {seed}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn small_modes_beside_a_large_one_are_all_found() {
+    let spectrum: Vec<f64> = (0..7)
+        .map(|i| if i == 0 { 1.0 } else { i as f64 * 1e-12 })
+        .collect();
+    let (result, _) = Dense::diagonal(&spectrum).lanczos(3, 240);
+    assert_eq!(result.converged, 3, "{:?}", result.values);
+    for (value, expected) in result.values.iter().zip([1.0, 6e-12, 5e-12]) {
+        assert!((value / expected - 1.0).abs() < 1e-8, "{:?}", result.values);
+    }
+}
+
+/// Where the basis ends within a block, what no longer fits still counts.
+#[test]
+fn a_basis_that_ends_within_a_block_hides_no_error() {
+    let mut unfinished = 0;
+    for seed in 1..=10 {
+        let dense = Dense::random(30, 30, false, seed);
+        let expected = dense.eigenvalues();
+        for max_basis in 7..=30 {
+            let (result, residuals) = dense.lanczos(3, max_basis);
+            assert_eq!(result.basis, max_basis.min(result.basis));
+            assert!(result.converged == 3 || result.basis == max_basis);
+            unfinished += (result.converged < 3) as usize;
+            for (pair, truth) in residuals.iter().enumerate() {
+                let claimed = result.residuals[pair];
+                assert!(
+                    *truth < 1.0001 * claimed + 1e-12,
+                    "seed {seed} basis {max_basis}: claimed {claimed:e}, is {truth:e}"
+                );
+                if pair < result.converged {
+                    assert!((result.values[pair] / expected[pair] - 1.0).abs() < 1e-7);
+                }
+            }
+        }
+    }
+    assert!(unfinished > 50, "{unfinished}");
+}
+
+/// The operator amplifies rounding errors by the condition of the matrix.
+#[test]
+fn ill_conditioned_matrices_turn_no_zeros_into_modes() {
+    for condition in [1e4, 1e8, 1e10, 1e12] {
+        for (n, rank) in [6, 12, 24]
+            .into_iter()
+            .flat_map(|n| [1, 2, 5].map(|r| (n, r)))
+        {
+            for seed in 1..=20 {
+                for (negative, modes) in [(true, 0), (false, usize::div_ceil(rank, 2))] {
+                    let dense = Dense::random(n, rank, negative, seed);
+                    let (result, _) = dense.conditioned(condition, seed + 1000).lanczos(6, 240);
+                    let found = &result.values[..result.converged];
+                    let positive = found.iter().filter(|&&theta| theta > 0.0).count();
+                    assert_eq!(
+                        positive, modes,
+                        "condition {condition:e} n {n} rank {rank} seed {seed}: {:?}",
+                        result.values
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Buckling takes every positive eigenvalue for a load factor, so rounding
+/// errors of the eigenvalues that are zero must never count as found.
+#[test]
+fn directions_the_operator_removes_are_no_modes() {
+    let mut cases: Vec<Dense> = [
+        vec![-1.0, -2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        vec![-1.0, 0.0, 0.0],
+        vec![-1.0, -1e-3, -1e-6, -1e-9, -1e-12, 0.0, 0.0, 0.0, 0.0],
+    ]
+    .iter()
+    .map(|b| Dense::diagonal(b))
+    .collect();
+    for n in 2..=12 {
+        for rank in 1..n {
+            cases.extend((1..=5).map(|seed| Dense::random(n, rank, true, seed)));
+        }
+    }
+    for (index, dense) in cases.iter().enumerate() {
+        for wanted in 1..=dense.n {
+            let (result, _) = dense.lanczos(wanted, 240);
+            let found = &result.values[..result.converged];
+            assert!(
+                found.iter().all(|&theta| theta < 0.0),
+                "case {index}, {wanted} wanted: {found:?}"
+            );
+        }
+    }
+    // The ones that are there are still found beside the zeros.
+    for n in 3..=12 {
+        for seed in 1..=5 {
+            let dense = Dense::random(n, 2, false, seed);
+            let expected = dense.eigenvalues();
+            let (result, _) = dense.lanczos(1, 240);
+            assert_eq!(result.converged, 1, "n {n} seed {seed}: {expected:?}");
+            assert!((result.values[0] / expected[0] - 1.0).abs() < 1e-10);
+        }
     }
 }

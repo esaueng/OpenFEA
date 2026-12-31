@@ -38,14 +38,14 @@ pub fn solve_refined(
         })
         .fold(0.0, largest);
     let b_max = max_abs(b);
-    let b_norm = b.iter().map(|v| v * v).sum::<f64>().sqrt();
+    let b_norm = euclidean(b);
     let mut residual = vec![0.0; b.len()];
     let measure = |x: &[f64], residual: &mut [f64]| {
         csr_apply(matrix, x, residual);
         for (r, b) in residual.iter_mut().zip(b) {
             *r = b - *r;
         }
-        let relative = share(residual.iter().map(|v| v * v).sum::<f64>().sqrt(), b_norm);
+        let relative = share(euclidean(residual), b_norm);
         let backward = share(max_abs(residual), norm * max_abs(x) + b_max);
         (relative, backward)
     };
@@ -91,6 +91,18 @@ fn share(part: f64, whole: f64) -> f64 {
     } else {
         0.0
     }
+}
+
+/// Only where the plain sum of squares overflows are the values divided by the
+/// largest one first, because that changes the last digits.
+fn euclidean(values: &[f64]) -> f64 {
+    let plain = values.iter().map(|v| v * v).sum::<f64>().sqrt();
+    let most = max_abs(values);
+    if plain.is_finite() || !most.is_finite() {
+        return plain;
+    }
+    let scaled = values.iter().map(|v| (v / most) * (v / most)).sum::<f64>();
+    most * scaled.sqrt()
 }
 
 fn max_abs(values: &[f64]) -> f64 {

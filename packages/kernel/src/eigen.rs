@@ -17,6 +17,24 @@ use crate::symbolic::{Symbolic, GROUP};
 
 pub const BLOCK: usize = 4;
 
+/// A vector that keeps less than this share of its norm outside the basis
+/// belongs to it.
+const DEGENERATE: f64 = 1e-10;
+
+/// What rounding errors leave of a direction that the operator removes, as a
+/// share of the operator's size.
+const ROUNDING: f64 = 1e-14;
+
+/// Eigenvalues below this share of the largest may be what rounding errors make
+/// of zero, so the operator has to confirm them.
+const SMALL: f64 = 1e-8;
+
+/// A zero misses by more than this many times its computed eigenvalue. A mode
+/// may miss by more than once, because eigenvalues are more accurate than their
+/// vectors. Measured on random matrices with a condition of 1e4 to 1e12: zeros
+/// from 6e3, modes up to 3e2.
+const MISS: f64 = 1e3;
+
 /// A symmetric operator given as a sparse matrix or a diagonal.
 #[derive(Clone, Copy)]
 pub enum Operator<'a> {
@@ -52,7 +70,8 @@ pub struct EigenResult {
     pub values: Vec<f64>,
     /// Vectors one after another, normalised in the inner product.
     pub vectors: Vec<f64>,
-    /// `|op φ - θ φ| / |θ|` in the inner product, per returned pair.
+    /// `|op φ - θ φ| / |θ|` in the inner product, per returned pair. Infinite
+    /// for an eigenvalue that may as well be zero.
     pub residuals: Vec<f64>,
     pub converged: usize,
     pub basis: usize,
@@ -107,6 +126,8 @@ pub fn block_lanczos(
     let mut images: Vec<Vec<f64>> = Vec::new();
     // projected[j][i] = <basis_i, op basis_j>
     let mut projected: Vec<Vec<f64>> = Vec::new();
+    // left_out[j] = norm of what `op basis_j` has outside a full basis
+    let mut left_out: Vec<f64> = Vec::new();
     let mut state = 0x2545_F491_4F6C_DD1Du64;
     let mut random = move || {
         state ^= state >> 12;
@@ -123,19 +144,36 @@ pub fn block_lanczos(
     apply_op(symbolic, factor, b, &mut block, &mut image, &mut work);
     let mut fresh = append_block(
         &mut block,
-        n,
         &mut basis,
         &mut images,
+        max_basis,
         inner,
-        None,
+        &mut vec![Vec::new(); BLOCK],
+        &mut [0.0; BLOCK],
         &mut image,
-        &mut random,
     )?;
+    while fresh < BLOCK.min(max_basis)
+        && append_start_vector(
+            symbolic,
+            factor,
+            b,
+            &mut block[..2 * n],
+            &mut basis,
+            &mut images,
+            inner,
+            &mut image,
+            &mut work,
+            &mut random,
+        )?
+    {
+        fresh += 1;
+    }
 
     let mut theta: Vec<f64> = Vec::new();
     let mut coefficients: Vec<f64> = Vec::new();
     let mut order: Vec<usize> = Vec::new();
     let mut residuals: Vec<f64> = Vec::new();
+    let mut size = 0.0f64;
     let mut converged = 0usize;
     let mut solved = 0usize;
     let mut next_check = 0usize;
@@ -149,29 +187,18 @@ pub fn block_lanczos(
         apply_op(symbolic, factor, b, next, &mut image, &mut work);
         let mut columns: Vec<Vec<f64>> = vec![Vec::new(); fresh];
         let known = basis.len();
-        let full = known + fresh > max_basis || known + fresh > n;
-        let coupling_rows;
-        if full {
-            // Last step: project without keeping the new directions.
-            coupling_rows =
-                residual_coupling(next, &basis, &images, inner, &mut columns, &mut image);
-            fresh = 0;
-        } else {
-            fresh = append_block(
-                next,
-                n,
-                &mut basis,
-                &mut images,
-                inner,
-                Some(&mut columns),
-                &mut image,
-                &mut random,
-            )?;
-            coupling_rows = columns
-                .iter()
-                .map(|column| column[known..].iter().map(|v| v * v).sum::<f64>().sqrt())
-                .collect::<Vec<_>>();
-        }
+        let first = projected.len();
+        left_out.resize(known, 0.0);
+        fresh = append_block(
+            next,
+            &mut basis,
+            &mut images,
+            max_basis,
+            inner,
+            &mut columns,
+            &mut left_out[first..],
+            &mut image,
+        )?;
         projected.extend(columns);
         solved = projected.len();
 
@@ -197,15 +224,25 @@ pub fn block_lanczos(
         let values = symmetric_eigen(&mut matrix, &mut vectors, solved);
         order = (0..solved).collect();
         order.sort_by(|&x, &y| values[y].total_cmp(&values[x]));
+        // What `op` takes out of the span of the vectors solved for: into the
+        // block appended last, and into what a full basis had no room for.
+        let coupling: Vec<f64> = projected
+            .iter()
+            .zip(&left_out)
+            .enumerate()
+            .map(|(j, (column, left_out))| {
+                let into_last = if j < first { &[] } else { &column[known..] };
+                into_last.iter().map(|v| v * v).sum::<f64>().sqrt() + left_out
+            })
+            .collect();
+        size = values.iter().fold(0.0, |most, v| most.max(v.abs()));
         residuals = order
             .iter()
             .take(wanted)
             .map(|&pair| {
-                // Residual lives only in the block appended last.
-                let last = solved - coupling_rows.len();
                 let mut sum = 0.0;
-                for (offset, coupling) in coupling_rows.iter().enumerate() {
-                    let term = coupling * vectors[(last + offset) * solved + pair];
+                for (j, coupling) in coupling.iter().enumerate() {
+                    let term = coupling * vectors[j * solved + pair];
                     sum += term.abs();
                 }
                 sum / values[pair].abs().max(f64::MIN_POSITIVE)
@@ -231,8 +268,24 @@ pub fn block_lanczos(
                 *t += c * v;
             }
         }
+        // The residual holds what leaves the basis, not the rounding errors of
+        // the operator itself. They turn zeros into small eigenvalues of either
+        // sign, which are no modes; the worse the condition, the larger.
+        if theta[pair].abs() <= SMALL * size {
+            let error = &mut block[..n];
+            error.copy_from_slice(target);
+            apply_op(symbolic, factor, b, error, &mut image, &mut work);
+            for (e, t) in error.iter_mut().zip(target) {
+                *e -= theta[pair] * *t;
+            }
+            inner.apply(error, &mut image);
+            if !(dot(error, &image).max(0.0).sqrt() < MISS * theta[pair].abs()) {
+                residuals[slot] = f64::INFINITY;
+            }
+        }
     }
     residuals.truncate(count);
+    converged = residuals.iter().take_while(|&&r| r <= tolerance).count();
     Ok(EigenResult {
         values,
         vectors: out,
@@ -258,50 +311,88 @@ fn apply_op(
     factor.solve_many_with(symbolic, block, block.len() / n, work);
 }
 
-/// Orthonormalises each vector of `block` against the basis and appends the
-/// survivors. `columns[j]` receives the projections, new directions included;
-/// it is absent for the start block. `image` is scratch for one vector.
+/// Adds one more start vector in place of a degenerate one. False when the
+/// operator has nothing to offer outside the basis.
+///
+/// One eigenvalue far above the others leaves all start vectors parallel. The
+/// iteration would then end with that one pair, or find repeated ones only
+/// once. The dominant direction is therefore removed before the operator is
+/// applied, which would drown everything else in it, and not only afterwards.
+/// `pair` is scratch for two vectors.
 #[allow(clippy::too_many_arguments)]
-fn append_block(
-    block: &mut [f64],
-    n: usize,
+fn append_start_vector(
+    symbolic: &Symbolic,
+    factor: &Factor,
+    b: Operator,
+    pair: &mut [f64],
     basis: &mut Vec<Vec<f64>>,
     images: &mut Vec<Vec<f64>>,
     inner: Operator,
-    mut columns: Option<&mut Vec<Vec<f64>>>,
     image: &mut [f64],
+    work: &mut [f64],
     random: &mut dyn FnMut() -> f64,
+) -> Result<bool, Unfinished> {
+    let Some(dominant) = basis.first() else {
+        return Ok(false);
+    };
+    let mut unused = vec![0.0; basis.len()];
+    let (known, vector) = pair.split_at_mut(image.len());
+    known.copy_from_slice(dominant);
+    vector.fill_with(random);
+    let (before, norm) = orthogonalize(vector, basis, images, inner, &mut unused, image);
+    if !(norm > DEGENERATE * before) {
+        return Ok(false);
+    }
+    vector.iter_mut().for_each(|v| *v /= norm);
+    apply_op(symbolic, factor, b, pair, image, work);
+
+    let (known, vector) = pair.split_at_mut(image.len());
+    inner.apply(known, image);
+    let size = dot(known, image).max(0.0).sqrt();
+    let (_, norm) = orthogonalize(vector, basis, images, inner, &mut unused, image);
+    if !(norm > ROUNDING * size) {
+        return Ok(false);
+    }
+    basis.push(scaled(vector, 1.0 / norm)?);
+    images.push(scaled(image, 1.0 / norm)?);
+    Ok(true)
+}
+
+/// Orthonormalises each vector of `block` against the basis and appends what is
+/// not degenerate, up to `limit` vectors in all. `columns[j]` receives the
+/// projections, new directions included, and `left_out[j]` the norm of the rest
+/// that no longer fits. `image` is scratch for one vector.
+#[allow(clippy::too_many_arguments)]
+fn append_block(
+    block: &mut [f64],
+    basis: &mut Vec<Vec<f64>>,
+    images: &mut Vec<Vec<f64>>,
+    limit: usize,
+    inner: Operator,
+    columns: &mut [Vec<f64>],
+    left_out: &mut [f64],
+    image: &mut [f64],
 ) -> Result<usize, Unfinished> {
     let known = basis.len();
-    let count = block.len() / n;
-    for (index, vector) in block.chunks_exact_mut(n).enumerate() {
+    let count = columns.len();
+    for (index, vector) in block.chunks_exact_mut(image.len()).enumerate() {
         let mut column = vec![0.0; known + count];
-        let mut norm = orthogonalize(vector, basis, images, inner, &mut column, image);
-        if norm.is_none() && columns.is_none() {
-            // One eigenvalue far above the others leaves all start vectors
-            // parallel. The iteration would then end with that one pair, or
-            // find repeated ones only once, so others take their place. Later
-            // on, a degenerate vector means that the Krylov space is already
-            // invariant.
-            vector.fill_with(&mut *random);
-            norm = orthogonalize(vector, basis, images, inner, &mut column, image);
-        }
-        if let Some(norm) = norm {
+        let (before, norm) = orthogonalize(vector, basis, images, inner, &mut column, image);
+        if basis.len() == limit {
+            left_out[index] = norm;
+        } else if norm > DEGENERATE * before {
             column[basis.len()] = norm;
             let scale = 1.0 / norm;
             basis.push(scaled(vector, scale)?);
             images.push(scaled(image, scale)?);
         }
-        if let Some(columns) = columns.as_deref_mut() {
-            columns[index] = column;
-        }
+        columns[index] = column;
     }
     Ok(basis.len() - known)
 }
 
 /// Removes the basis from `vector`, adds the projections to `column` and leaves
-/// the image of the rest in `image`. Returns its norm, or `None` when rounding
-/// errors are all that is left.
+/// the image of the rest in `image`. Returns the norms before and after.
 fn orthogonalize(
     vector: &mut [f64],
     basis: &[Vec<f64>],
@@ -309,13 +400,12 @@ fn orthogonalize(
     inner: Operator,
     column: &mut [f64],
     image: &mut [f64],
-) -> Option<f64> {
+) -> (f64, f64) {
     inner.apply(vector, image);
     let before = dot(vector, image).max(0.0).sqrt();
     project_out(vector, basis, images, column);
     inner.apply(vector, image);
-    let norm = dot(vector, image).max(0.0).sqrt();
-    (norm > 1e-10 * before && norm > 0.0).then_some(norm)
+    (before, dot(vector, image).max(0.0).sqrt())
 }
 
 /// Twice, because once leaves rounding errors of the size of what it removed.
@@ -327,26 +417,6 @@ fn project_out(vector: &mut [f64], basis: &[Vec<f64>], images: &[Vec<f64>], colu
             axpy(-projection, &basis[i], vector);
         }
     }
-}
-
-fn residual_coupling(
-    block: &mut [f64],
-    basis: &[Vec<f64>],
-    images: &[Vec<f64>],
-    inner: Operator,
-    columns: &mut [Vec<f64>],
-    image: &mut [f64],
-) -> Vec<f64> {
-    block
-        .chunks_exact_mut(image.len())
-        .zip(columns)
-        .map(|(vector, column)| {
-            *column = vec![0.0; basis.len()];
-            project_out(vector, basis, images, column);
-            inner.apply(vector, image);
-            dot(vector, image).max(0.0).sqrt()
-        })
-        .collect()
 }
 
 fn dot(a: &[f64], b: &[f64]) -> f64 {

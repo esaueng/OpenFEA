@@ -3,18 +3,21 @@ import { createKernelSync, KernelFaultError, KernelInputError, type Kernel } fro
 import { afterEach, describe, expect, test, vi } from "vitest";
 import {
   outOfMemoryError,
+  solveDynamicLinearTetLoadCases,
   solveDynamicLinearTetMDOF,
   solveHarmonicResponse,
   solveLinearBuckling,
   solveModalLinearTet,
   solveStaticLinearTet,
+  solveStaticLinearTetLoadCases,
   solveStaticNonlinear,
   solveSteadyStateThermal
 } from "../src";
 import { LinearSystem } from "../src/linear-system";
 import { interruptionError } from "../src/memory";
-import { prepareStaticLinearTetSystem } from "../src/solver";
+import { prepareStaticLinearTetSystem, solvePreparedStaticLoadCase } from "../src/solver";
 import { conjugateGradient, CooAccumulator, withMirrorEntries, type CsrMatrix } from "../src/sparse";
+import { UnitLoads } from "../src/unit-loads";
 import { assembly, barModel } from "./bar-model";
 
 afterEach(() => vi.restoreAllMocks());
@@ -88,6 +91,10 @@ describe.each([NaN, Infinity, -Infinity])("a value of %s", (value) => {
 
   test("is refused by conjugate gradients alone", () => {
     expect(conjugateGradient(matrix(system), Float64Array.of(1, value))).toMatchObject(notFinite);
+    const stiff = matrix(system);
+    stiff.values[1] = value;
+    // Without a load there is nothing to multiply the matrix with, which must not make it right.
+    for (const load of [0, 1]) expect(conjugateGradient(stiff, Float64Array.of(load, load))).toMatchObject(notFinite);
   });
 
   test("as a load is named as the cause by every analysis that takes one", () => {
@@ -112,6 +119,87 @@ describe.each([NaN, Infinity, -Infinity])("a value of %s", (value) => {
     expect(solveStaticNonlinear(touching, request).ok).toBe(true);
     expect(solveStaticNonlinear(withForce(touching, value), request)).toMatchObject(notFinite);
   });
+});
+
+describe("a value that is not finite where a support holds the part", () => {
+  // The first node lies on the clamp, so its force never reaches the reduced equations.
+  const held = (model: OpenFEAModelJson, value: number): NormalizedOpenFEAModel => {
+    const normalized = normalizeModelJson({ ...model, nodeSets: [...model.nodeSets, { name: "corner", nodes: [0] }], loads: [{ name: "end", type: "nodalForce", nodeSet: "corner", vector: [1, 0, 0] }] });
+    if (!normalized.ok) throw new Error("fixture");
+    return { ...normalized.model, loads: normalized.model.loads.map((load) => ({ ...load, vector: [value, 0, 0] })) as NormalizedOpenFEAModel["loads"] };
+  };
+
+  test.each([NaN, Infinity])("is refused as a load of %s by every analysis", (value) => {
+    expect(bar.nodes.coordinates.slice(0, 3)).toEqual([0, 0, 0]);
+    expect(solveStaticLinearTet(held(bar, 1)).ok).toBe(true);
+    for (const method of ["dense", "sparse"] as const) expect(solveStaticLinearTet(held(bar, value), { method })).toMatchObject(notFinite);
+    expect(solveStaticLinearTet(held(bar, value), { linearSolver: "iterative" })).toMatchObject(notFinite);
+    expect(solveStaticLinearTetLoadCases(held(bar, value), ["clamp"], [{ id: "a", loadNames: ["end"] }])).toMatchObject(notFinite);
+    expect(solveLinearBuckling(held(bar, value), { ...request, modeCount: 1 })).toMatchObject(notFinite);
+    expect(solveStaticNonlinear(held(yielding, value), request)).toMatchObject(notFinite);
+    expect(solveHarmonicResponse(held(bar, value), sweep)).toMatchObject(notFinite);
+    expect(solveDynamicLinearTetMDOF(held(transient, value))).toMatchObject(notFinite);
+    const unit = UnitLoads.create(bar, ["clamp"]);
+    if (!unit.ok) throw new Error(unit.error.message);
+    expect(unit.loads.solve(["end"], held(bar, value))).toMatchObject(notFinite);
+  });
+
+  test("is refused in every case of a batch over time", () => {
+    const model = held(transient, NaN);
+    const { loads, steps } = model;
+    const batch = { ...model, loads: [{ ...loads[0], name: "good", vector: [1, 0, 0] }, loads[0]], steps: [{ ...steps[0], loads: ["good"] }, steps[0]] } as NormalizedOpenFEAModel;
+    expect(solveDynamicLinearTetLoadCases(batch, [{ id: "a", stepIndex: 0 }, { id: "b", stepIndex: 1 }])).toMatchObject({ ...notFinite, caseId: "b" });
+  });
+
+  test("is refused when a factor takes a load out of range", () => {
+    const prepared = prepareStaticLinearTetSystem(bar, ["clamp"]);
+    if (!prepared.ok) throw new Error(prepared.error.message);
+    const system = { ...prepared.system, model: held(bar, 1e200) };
+    expect(solvePreparedStaticLoadCase(system, [{ name: "end", factor: 1e200 }])).toMatchObject(notFinite);
+  });
+
+  test("is refused as a prescribed displacement", () => {
+    const normalized = normalizeModelJson({
+      ...bar,
+      nodeSets: [...bar.nodeSets, { name: "corner", nodes: [0] }],
+      boundaryConditions: [
+        { name: "clamp", type: "fixed", nodeSet: "leftNodes", components: ["y", "z"] },
+        { name: "moved", type: "prescribedDisplacement", nodeSet: "leftNodes", component: "x", value: 0.1 }
+      ]
+    });
+    if (!normalized.ok) throw new Error("fixture");
+    const boundaryConditions = normalized.model.boundaryConditions.map((condition) => (condition.name === "moved" ? { ...condition, value: NaN } : condition));
+    const model = { ...normalized.model, boundaryConditions, steps: [{ ...normalized.model.steps[0], boundaryConditions: ["clamp", "moved"] }] } as NormalizedOpenFEAModel;
+    for (const method of ["dense", "sparse"] as const) expect(solveStaticLinearTet(model, { method })).toMatchObject(notFinite);
+  });
+
+  test("is refused as heat", () => {
+    const model = barModel({ size: [20, 10, 10], cells: [2, 1, 1] });
+    const normalized = normalizeModelJson({
+      ...model,
+      materials: model.materials.map((material) => ({ ...material, thermalConductivity: 0.05 })),
+      boundaryConditions: [{ name: "hot", type: "prescribedTemperature", nodeSet: "leftNodes", value: 100 }],
+      loads: [{ name: "flux", type: "surfaceHeatFlux", surfaceSet: "left", flux: 1 }],
+      steps: [{ name: "heat", type: "steadyStateThermal", boundaryConditions: ["hot"], loads: ["flux"] }]
+    });
+    if (!normalized.ok) throw new Error(JSON.stringify(normalized.report.errors));
+    const loads = normalized.model.loads.map((load) => ({ ...load, flux: NaN })) as NormalizedOpenFEAModel["loads"];
+    expect(solveSteadyStateThermal({ ...normalized.model, loads })).toMatchObject(notFinite);
+  });
+});
+
+test("a load with squares out of range is solved like any other", () => {
+  const rows = [[2, -1], [-1, 2]];
+  const load = Float64Array.of(1e155, 1e155);
+  const created = LinearSystem.create(matrix(rows), undefined, { linearSolver: "direct" });
+  if (!created.ok) throw new Error(created.error.message);
+  const solved = created.system.solve(load);
+  if (!solved.ok) throw new Error(solved.error.message);
+  expect(solved.converged).toBe(true);
+  expect(Number.isFinite(solved.residualNorm)).toBe(true);
+  for (const value of solved.solution) expect(value / 1e155).toBeCloseTo(1, 14);
+  // Conjugate gradients multiply two vectors of that size, and must not blame the supports.
+  expect(conjugateGradient(matrix(rows), load)).toMatchObject(notFinite);
 });
 
 test("a stiffness that is not a number does not blame the supports of a vibration study", () => {
