@@ -175,7 +175,7 @@ describe("Your projects", () => {
 });
 
 describe("the order of the page", () => {
-  const sections = () => within(screen.getByRole("main")).getAllByRole("region").slice(2).map((region) => region.querySelector("h2")!.textContent);
+  const sections = () => within(screen.getByRole("main")).getAllByRole("region").slice(3).map((region) => region.querySelector("h2")!.textContent);
 
   test("shows the samples first while there is no project", async () => {
     startScreen(shelfOf());

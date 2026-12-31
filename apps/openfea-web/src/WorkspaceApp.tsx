@@ -80,7 +80,7 @@ function useOpenedWorkspace(initialAction: WorkspaceInitialAction | null): Works
 
 function runInitialAction({ projects }: Workspace, action: WorkspaceInitialAction): void {
   switch (action.type) {
-    case "loadSample": return void projects.loadSample(action.sample, action.analysisType);
+    case "loadSample": return void projects.loadSample(action.sample, action.analysisType, action.load);
     case "createProject": return void projects.create(action.file, action.analysisTypes);
     case "openProject": return void projects.openFile(action.file);
     case "openStored": return void projects.openStored(action.id);
@@ -124,7 +124,7 @@ function WorkspaceStart({ inputAtFirst }: { inputAtFirst: StartInput }) {
         onInputChange={setInput}
         reading={reading}
         onCreateProject={(file, analysisTypes) => void projects.create(file, analysisTypes)}
-        onLoadSample={(sample, analysisType) => void projects.loadSample(sample, analysisType)}
+        onLoadSample={(sample, analysisType, load) => void projects.loadSample(sample, analysisType, load)}
         onOpenProject={(file) => void projects.openFile(file)}
         onOpenStored={(id) => void projects.openStored(id)}
         library={library}

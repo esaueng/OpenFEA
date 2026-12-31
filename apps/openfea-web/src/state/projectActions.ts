@@ -149,12 +149,16 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
     ask({ actionLabel, losses: [], unsavedProject: store.getState().document.project?.name, unsaved, proceed: () => void go() });
   }
 
-  async function openSample(sample: SampleModelId, analysisType: SampleAnalysisType): Promise<void> {
+  async function openSample(sample: SampleModelId, analysisType: SampleAnalysisType, load?: number): Promise<void> {
     try {
-      const outcome = await replace(() => services.loadSampleProject(sample, analysisType), (response) => show(response, { replaces: "new project", step: "model", untouched: true }));
+      const outcome = await replace(async () => {
+        const response = await services.loadSampleProject(sample, analysisType);
+        return load === undefined ? response : { ...response, project: withFirstLoad(response.project, load) };
+      }, (response) => show(response, { replaces: "new project", step: "model", untouched: true }));
       if (outcome === "shown") {
         store.update((state) => patchSlice(state, "drafts", { sampleModel: sample, sampleAnalysisType: analysisType }));
-        if (sample === FIRST_SAMPLE.id && analysisType === FIRST_SAMPLE.analysisType) store.update(withLoadToPull);
+        const isFirst = sample === FIRST_SAMPLE.id && analysisType === FIRST_SAMPLE.analysisType;
+        if (isFirst || (load !== undefined && analysisType === "static_stress")) store.update(withLoadToPull);
       }
       if (outcome === "edited") failToOpen(notOpened("The sample"));
     } catch (error) {
@@ -340,8 +344,9 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
   return {
     showStored,
 
-    loadSample: (sample = store.getState().drafts.sampleModel, analysisType = store.getState().drafts.sampleAnalysisType): Promise<void> =>
-      leaveFor(`Loading the ${sampleOptionFor(sample).title} sample`, () => openSample(sample, analysisType)),
+    /** A load takes the place of the one the sample has, in the same unit. */
+    loadSample: (sample = store.getState().drafts.sampleModel, analysisType = store.getState().drafts.sampleAnalysisType, load?: number): Promise<void> =>
+      leaveFor(`Loading the ${sampleOptionFor(sample).title} sample`, () => openSample(sample, analysisType, load)),
 
     /** A new project of the part in this file, with one study for each analysis, of which the first is open. */
     create: (file: File, analysisTypes: readonly SupportedStudyType[]): Promise<void> => leaveFor("Starting a new project", () => createFrom(file, analysisTypes)),
@@ -427,7 +432,18 @@ async function isStepOfAnotherProgram(file: File): Promise<boolean> {
   return /\.ste?p$/iu.test(file.name.trim()) && !(await file.slice(0, 2000).text()).includes("OpenFEA STEP writer");
 }
 
-/** Opens the load of the first sample, so that its arrow has its handle. */
+/** The project of a sample, which has one study, with another size of its load. */
+function withFirstLoad(project: Project, value: number): Project {
+  return {
+    ...project,
+    studies: project.studies.map((study) => ({
+      ...study,
+      loads: study.loads.map((load, index) => (index === 0 ? { ...load, parameters: { ...load.parameters, value } } : load))
+    }) as typeof study)
+  };
+}
+
+/** Opens the load of a sample, so that its arrow has its handle. */
 function withLoadToPull(state: WorkspaceState): WorkspaceState {
   const study = studyOf(state);
   const load = study?.loads[0];

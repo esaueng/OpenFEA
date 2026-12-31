@@ -17,14 +17,20 @@ responsible engineer.
 
 The start page asks what you want to know about your part.
 
-- **Your part**: choose a STEP file, or drop it anywhere on the page. **Build a
-  simple part from sizes** makes a plate, a ring, a cylinder or a coat hook
-  instead.
-- **Your questions**: tick one or more before you choose the part, which opens
-  at once. Each becomes a study of it, and the first one opens. The studies are
+- **Pick a question**: a press on a question answers it on a sample part beside
+  the list. Move the slider, or pull the arrow on the part, and the answer
+  follows. It is estimated with formulas for simple bars, so it is there at once.
+  **Open this sample** opens that part in the workspace, with the load you set
+  where the sample has one, and a run there solves the part itself.
+- The ticks at the right are what your own part is asked. As long as there is
+  only one, it goes along with the question you pick. Tick more to ask several.
+  Each becomes a study of your part, and the first one opens. The studies are
   separate: supports and loads set in one do not appear in the others. Parts
   that slide or lift off, and material that yields, are settings of a static
   stress study.
+- **Ask your part**: choose a STEP file, or drop it anywhere on the page. It
+  opens at once with the questions you ticked. **Build a simple part from
+  sizes** makes a plate, a ring, a cylinder or a coat hook instead.
 - **Samples** opens a part that is already set up. Press **Run simulation** to
   solve it. Each sample says what it teaches.
 - **Open a project file** loads a saved `.openfea.json` file with its part

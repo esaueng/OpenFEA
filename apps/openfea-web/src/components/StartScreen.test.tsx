@@ -126,9 +126,11 @@ describe("the part", () => {
     expect(problem()).toBeNull();
   });
 
-  test("says that choosing it opens the project, with the questions ticked in step 2", () => {
+  test("says with which studies it opens", () => {
     start();
-    expect(screen.getByText("It opens at once with the questions ticked in step 2.")).toBeTruthy();
+    expect(screen.getByText("Opens with: Static stress")).toBeTruthy();
+    fireEvent.click(question(/How warm/));
+    expect(screen.getByText("Opens with: Static stress, Heat")).toBeTruthy();
   });
 
   // The browser would leave the app to show the file, and take the open project with it.
@@ -183,15 +185,34 @@ describe("a new version of the app, which reloads the page", () => {
 });
 
 describe("the questions", () => {
-  test("are the six analyses by what they answer, the first ticked", () => {
+  const rows = (role: "radio" | "checkbox") => within(screen.getByRole("group", { name: "1. Pick a question" })).getAllByRole<HTMLInputElement>(role);
+  const picked = (role: "radio" | "checkbox") => rows(role).map((row) => row.checked);
+  const ONLY = (index: number) => SAMPLE_ANALYSIS_OPTIONS.map((_, other) => other === index);
+
+  test("are the six analyses by what they answer, the first picked and ticked", () => {
     start();
-    const rows = within(screen.getByRole("group", { name: "2. Your questions" })).getAllByRole<HTMLInputElement>("checkbox");
-    expect(rows.map((row) => row.checked)).toEqual([true, false, false, false, false, false]);
+    expect(picked("radio")).toEqual(ONLY(0));
+    expect(picked("checkbox")).toEqual(ONLY(0));
     for (const [index, { name, question: words }] of SAMPLE_ANALYSIS_OPTIONS.entries()) {
-      const text = rows[index]!.closest("label")!.textContent!;
-      expect(text.startsWith(words) && text.endsWith(name), text).toBe(true);
+      expect(rows("radio")[index]!.closest("label")!.textContent).toBe(`${words} ${name}`);
+      expect(rows("checkbox")[index]!.getAttribute("aria-label")).toBe(`Ask your part: ${words}`);
     }
-    expect(rows[0]!.closest("label")!.textContent).toContain("also: parts that slide or lift off, material that yields");
+  });
+
+  test("a press on one shows it on the sample, and takes the tick along while there is only one", () => {
+    const { onCreateProject } = start();
+    fireEvent.click(rows("radio")[1]!);
+    expect(screen.getByRole("slider", { name: "Load on the top" })).toBeTruthy();
+    expect(picked("checkbox")).toEqual(ONLY(1));
+    drop(part);
+    expect(onCreateProject).toHaveBeenLastCalledWith(part, ["linear_buckling"]);
+    fireEvent.click(question(/How warm/));
+    // What is ticked is shown as well, and what several were ticked for is not lost by looking at another one.
+    expect(picked("radio")).toEqual(ONLY(5));
+    fireEvent.click(rows("radio")[2]!);
+    expect(picked("radio")).toEqual(ONLY(2));
+    drop(part);
+    expect(onCreateProject).toHaveBeenLastCalledWith(part, ["linear_buckling", "steady_state_thermal"]);
   });
 
   test("the last one stays ticked, and that is said", () => {
@@ -226,7 +247,7 @@ describe("the samples", () => {
       "Column, Load over time", "Cantilever, Load over time",
       "Bracket, Heat", "Cantilever, Heat"
     ]);
-    expect(rows[0]!.textContent).toMatch(/^BracketStart herePull the arrow to change the load, then press Run\. /);
+    expect(rows[0]!.textContent).toMatch(/^Start hereBracketStatic stressPull the arrow to change the load, then press Run\. /);
     fireEvent.click(rows[1]!);
     fireEvent.click(rows[3]!);
     expect(onLoadSample.mock.calls).toEqual([["plate", "static_stress"], ["column", "linear_buckling"]]);
@@ -234,6 +255,64 @@ describe("the samples", () => {
     const described = (row: HTMLElement) => row.getAttribute("aria-describedby")!.split(" ").map((id) => document.getElementById(id)!.textContent).join(" ");
     expect(described(rows[0]!)).toMatch(/^Start here Pull the arrow/);
     expect(described(rows[3]!)).toBe("A slender post folds sideways long before its material is overstressed. Base held, 4,000 N down on the top.");
+  });
+});
+
+describe("the sample that answers the question", () => {
+  const slider = () => screen.getByRole<HTMLInputElement>("slider");
+  const move = (value: number) => fireEvent.change(slider(), { target: { value } });
+  const stage = () => within(screen.getByRole("region", { name: "Try it on a sample" }));
+
+  test("follows its slider, which says the answer as well", () => {
+    start();
+    expect(stage().getByText(/^It holds/)).toBeTruthy();
+    expect(slider().getAttribute("aria-valuetext")).toMatch(/^1,000\s?N\. Safety factor, asked 2: 3\.5\. It holds/);
+    move(4_000);
+    expect(stage().getByText(/^The material gives way/)).toBeTruthy();
+    expect(document.querySelector(".demo-strip .answer-gauge")!.getAttribute("data-tone")).toBe("past");
+  });
+
+  test("keeps where each slider was left", () => {
+    start();
+    move(2_000);
+    fireEvent.click(screen.getByRole("radio", { name: /slender part/ }));
+    expect(slider().value).toBe("3000");
+    fireEvent.click(screen.getByRole("radio", { name: /Does it hold/ }));
+    expect(slider().value).toBe("2000");
+  });
+
+  test("opens with the load it was given, where the sample has that load", () => {
+    const { onLoadSample } = start();
+    const open = () => fireEvent.click(screen.getByRole("button", { name: /^Open this sample/ }));
+    move(2_000);
+    open();
+    fireEvent.click(screen.getByRole("radio", { name: /How warm/ }));
+    move(20);
+    open();
+    fireEvent.click(screen.getByRole("radio", { name: /At which frequencies/ }));
+    open();
+    expect(onLoadSample.mock.calls).toEqual([["cantilever", "static_stress", 2_000], ["cantilever", "steady_state_thermal", 20_000], ["cantilever", "modal_analysis", undefined]]);
+  });
+
+  test("stands still while something loads, which would have to wait for it", () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (frame: FrameRequestCallback) => frames.push(frame));
+    vi.stubGlobal("cancelAnimationFrame", () => { frames.length = 0; });
+    const { update } = start();
+    fireEvent.click(screen.getByRole("radio", { name: /At which frequencies/ }));
+    expect(frames).toHaveLength(1);
+    update({ opening: true });
+    expect(frames).toHaveLength(0);
+    update({});
+    expect(frames).toHaveLength(1);
+  });
+
+  test("what moves by itself can be stopped", () => {
+    start();
+    expect(screen.queryByRole("button", { name: "Pause" })).toBeNull();
+    fireEvent.click(screen.getByRole("radio", { name: /At which frequencies/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Pause" }));
+    expect(screen.getByRole("button", { name: "Play" })).toBeTruthy();
   });
 });
 

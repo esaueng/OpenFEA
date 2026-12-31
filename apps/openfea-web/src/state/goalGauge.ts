@@ -4,6 +4,7 @@ import type { AnalysisAnswer } from "./analysisAnswers";
 import { factorText, type Answer } from "./answer";
 import { isAnalysisAnswer, type StudyAnswer } from "./answerRule";
 import type { StripSign } from "./answerStrip";
+import { gaugePosition } from "./gaugePosition";
 import { GOALS, goalOf, valueText, type GoalKey } from "./goals";
 import type { LiveFigures } from "./liveFigures";
 
@@ -21,13 +22,6 @@ export interface GaugeReading {
   tone: GaugeTone;
   /** Only an answer that is settled either way has a full mark. */
   isSettled: boolean;
-}
-
-/** Where a value stands to its limit. At the limit it is one half, at twice as good two thirds, and it never leaves the scale. */
-export function gaugePosition(value: number, limit: number, sense: "at_least" | "at_most"): number {
-  if (value === Number.POSITIVE_INFINITY) return sense === "at_least" ? 1 : 0;
-  const [good, needed] = sense === "at_least" ? [value, limit] : [limit, value];
-  return good + needed > 0 ? good / (good + needed) : 0.5;
 }
 
 type Asked = Omit<GaugeReading, "tone" | "isSettled"> & { position: number };

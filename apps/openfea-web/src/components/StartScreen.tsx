@@ -15,22 +15,26 @@ import { KofiLink } from "./KofiLink";
 import { OpenFeaLogoMark } from "./OpenFeaLogoMark";
 import type { PartDraft } from "./ParametricPartBuilder";
 import { ProjectTable } from "./ProjectTable";
-import { SampleRows } from "./SampleRows";
-import { StartQuestions } from "./StartQuestions";
+import { sampleAnalysisOptionFor } from "./sampleAnalysisOptions";
+import { DEMOS } from "./start/demos";
+import { DemoStage } from "./start/DemoStage";
+import { SampleCards } from "./start/SampleCards";
+import { StartQuestions, type PickedQuestions } from "./StartQuestions";
 import "../styles/start.css";
 import { loadModule } from "../lib/loadModule";
 
 const ParametricPartBuilder = lazy(() => loadModule(() => import("./ParametricPartBuilder")).then((module) => ({ default: module.ParametricPartBuilder })));
 
-/** What was ticked and typed. It is kept above the page, which is mounted anew while the workspace loads. */
-export interface StartInput {
-  questions: readonly SupportedStudyType[];
+/** What was picked and typed. It is kept above the page, which is mounted anew while the workspace loads. */
+export interface StartInput extends PickedQuestions {
+  /** Where the slider of a question was left. */
+  tried: Partial<Record<SampleAnalysisType, number>>;
   /** The part builder is open. */
   building: boolean;
   part?: PartDraft;
 }
 
-export const NEW_START: StartInput = { questions: ["static_stress"], building: false };
+export const NEW_START: StartInput = { questions: ["static_stress"], shown: "static_stress", tried: {}, building: false };
 
 interface StartScreenProps {
   themeMode: ThemeMode;
@@ -39,7 +43,8 @@ interface StartScreenProps {
   onInputChange: (input: StartInput) => void;
   /** Starts a project of the part in this file, with a study for each analysis. */
   onCreateProject: (file: File, analysisTypes: readonly SupportedStudyType[]) => void;
-  onLoadSample: (sample: SampleModelId, analysisType: SampleAnalysisType) => void;
+  /** Opens a sample, with this size of its load if there is one. */
+  onLoadSample: (sample: SampleModelId, analysisType: SampleAnalysisType, load?: number) => void;
   onOpenProject: (file: File) => void;
   /** Opens a project stored in this browser. */
   onOpenStored: (id: string) => void;
@@ -66,7 +71,7 @@ export function StartScreen({ themeMode, onThemeModeChange, input, onInputChange
   const mainRef = useRef<HTMLElement>(null);
   const partInputRef = useRef<HTMLInputElement>(null);
   const projectInputRef = useRef<HTMLInputElement>(null);
-  const { questions, building } = input;
+  const { questions, shown, tried, building } = input;
   const [dragging, setDragging] = useState(false);
   const [used, setUsed] = useState(false);
   /** The last thing that went wrong. */
@@ -158,7 +163,7 @@ export function StartScreen({ themeMode, onThemeModeChange, input, onInputChange
         <h2 id="start-samples-title">Samples</h2>
         <p>Everything is set. Open one and press Run.</p>
       </div>
-      <SampleRows showsFirst onOpen={anew(onLoadSample)} />
+      <SampleCards onOpen={anew(onLoadSample)} />
     </section>
   );
   return (
@@ -201,34 +206,47 @@ export function StartScreen({ themeMode, onThemeModeChange, input, onInputChange
             run();
           }}
         >
-          <h1>What do you want to know about your part?</h1>
-          {continueProject ? (
-            <p className="start-continue">
-              <button className={building ? "secondary" : "primary"} type="button" onClick={continueProject.onContinue}>Continue {continueProject.name}</button>
-              <span role="status">{continueProject.note}{continueProject.isUnsaved ? " This browser could not save it. Save it to a file before you close the page." : null}</span>
-            </p>
-          ) : null}
-          <div className="start-new">
-            <section aria-labelledby="start-part-title">
-              <h2 id="start-part-title">1. Your part</h2>
-              <div className="start-part">
-                <button className={buildsOrContinues ? "secondary" : "primary"} type="button" title="Key N" aria-keyshortcuts="N" onClick={() => partInputRef.current?.click()}>Choose a STEP file</button>
-                <p role="status">{readsPart ? `Reading ${reading.name}…` : "or drop it anywhere on this page"}</p>
-                <p className="start-note">It opens at once with the questions ticked in step 2.</p>
-                <p className="start-note">It is read and solved on this computer. Nothing is uploaded.</p>
+          <div className="start-hero">
+            <div className="start-title">
+              <h1>What do you want to know about your part?</h1>
+              {continueProject ? (
+                <p className="start-continue">
+                  <button className={building ? "secondary" : "primary"} type="button" onClick={continueProject.onContinue}>Continue {continueProject.name}</button>
+                  <span role="status">{continueProject.note}{continueProject.isUnsaved ? " This browser could not save it. Save it to a file before you close the page." : null}</span>
+                </p>
+              ) : null}
+            </div>
+            <DemoStage
+              type={shown}
+              isWaiting={opening || reading !== null}
+              value={tried[shown] ?? DEMOS[shown].slider.start}
+              onChange={(value) => onInputChange({ ...input, tried: { ...tried, [shown]: value } })}
+              onOpen={anew(onLoadSample)}
+            />
+            <div className="start-card">
+              <StartQuestions value={input} disabled={readsPart} onChange={(picked) => onInputChange({ ...input, ...picked })} />
+              <section className="start-part" aria-labelledby="start-part-title">
+                <div className="start-heading">
+                  <h2 id="start-part-title">2. Ask your part</h2>
+                  <p>Opens with: {questions.map((type) => sampleAnalysisOptionFor(type).name).join(", ")}</p>
+                </div>
+                <div className="start-file">
+                  <button className={buildsOrContinues ? "secondary" : "primary"} type="button" title="Key N" aria-keyshortcuts="N" onClick={() => partInputRef.current?.click()}>Choose a STEP file</button>
+                  <p role="status">{readsPart ? `Reading ${reading.name}…` : "or drop it anywhere on this page"}</p>
+                </div>
                 <button className="text-button" type="button" aria-expanded={building} onClick={() => onInputChange({ ...input, building: !building })}>Build a simple part from sizes</button>
                 {building ? (
                   <Suspense fallback={<p className="start-note">Loading…</p>}>
                     <ParametricPartBuilder unitSystem="SI" draftAtFirst={input.part} onDraftChange={(part) => onInputChange({ ...input, part })} onCreatePart={(file) => openFiles([file])} />
                   </Suspense>
                 ) : null}
-              </div>
-              <input ref={partInputRef} className="visually-hidden" type="file" aria-label="Part file" tabIndex={-1} accept={OPENABLE_FILE_ACCEPT} onChange={({ currentTarget }) => {
-                openFiles(currentTarget.files);
-                currentTarget.value = "";
-              }} />
-            </section>
-            <StartQuestions value={questions} disabled={readsPart} onChange={(next) => onInputChange({ ...input, questions: next })} />
+                <p className="start-note">It is read and solved on this computer. Nothing is uploaded.</p>
+                <input ref={partInputRef} className="visually-hidden" type="file" aria-label="Part file" tabIndex={-1} accept={OPENABLE_FILE_ACCEPT} onChange={({ currentTarget }) => {
+                  openFiles(currentTarget.files);
+                  currentTarget.value = "";
+                }} />
+              </section>
+            </div>
           </div>
 
           {isNewHere ? [samples, projects] : [projects, samples]}
