@@ -1,6 +1,6 @@
 import { DEFAULT_STRUCTURAL_MAX_DOFS } from "@openfea/solver-cpu/limits";
 
-export { boundedStructuralMaxDofs, estimateFactorCost, prefersMultigrid, structuralDofBudget, type FactorCost, type PartShape, type StudySolver } from "@openfea/solver-cpu/limits";
+export { boundedStructuralMaxDofs, estimateFactorCost, LARGEST_MODEL_DOFS, prefersMultigrid, structuralDofBudget, type FactorCost, type PartShape, type StudySolver } from "@openfea/solver-cpu/limits";
 
 /**
  * Resource limits applied by the browser pipeline's bounded solver settings.

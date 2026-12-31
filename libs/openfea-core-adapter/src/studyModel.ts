@@ -30,7 +30,7 @@ import {
   type LoadCombination,
   type Study
 } from "@openfea/schema";
-import { structuralDofBudget } from "@openfea/solve-pipeline/limits";
+import { LARGEST_MODEL_DOFS, structuralDofBudget } from "@openfea/solve-pipeline/limits";
 import { STUDY_TYPES, drivenByImposedMotion, inferGlobalCriticalPrintAxis, loadColumns, outputIntervalFor, reversedOneWayLoads, studySolver } from "@openfea/study-core";
 import type { SelectionMappingDiagnostic } from "./faceMapping";
 import { dimensionMeters, displayModelUsesUprightSolverFrame, vector3, type DisplayFrameTransform } from "./frames";
@@ -265,7 +265,9 @@ export function buildOpenFeaCoreModelForStudy(
   customMaterials: readonly CustomMaterial[] = [],
   nodalTemperatures?: ReadonlyMap<string, readonly number[]>,
   /** The study whose loads say across which layers a printed part is loaded, where the ones to solve are only parts of them. */
-  loadedAs: Study = study
+  loadedAs: Study = study,
+  /** The study whose mesh this is, where another one is solved on it. */
+  meshedFor: Study = study
 ): CoreStudyModel {
   if (!displayModel?.dimensions) throw new Error("The size of this part is not known. Upload it again.");
   const actualMesh = actualCoreVolumeMeshArtifact(study);
@@ -317,7 +319,7 @@ export function buildOpenFeaCoreModelForStudy(
       }
       throw new Error(OPENFEA_CORE_MESH_REQUIRED_REASON);
     }
-    const mesh = tetMeshForDisplayModel(displayModel, study);
+    const mesh = tetMeshForDisplayModel(displayModel, meshedFor);
     model = volumeMeshToModelJson({
       nodes: { coordinates: solverFrameCoordinates(mesh.solverCoordinates, displayModel) },
       materials: [coreMaterial],
@@ -415,13 +417,22 @@ export function coreMeshStatisticsForStudy(
   return meshStatisticsForCoreModel(buildOpenFeaCoreModelForStudy(study, displayModel, customMaterials));
 }
 
-/** The Tet10 grid the block solver builds for the mesh settings of a study: exact counts, without a material or boundary setup. */
+/** The Tet10 grid that a block would be meshed with for a study now: exact counts, without a material or boundary setup. */
 export function structuredBlockGrid(displayModel: DisplayModel, study: Study): StructuredBlockGrid {
+  return blockGridForDimensions(blockDimensionMeters(displayModel), study);
+}
+
+/** The cells along each display axis of the grid that the study of a block is solved on. */
+export function solvedBlockDivisions(displayModel: DisplayModel, study: Study): [number, number, number] {
+  return blockDivisionsForSolve(blockDimensionMeters(displayModel), study);
+}
+
+function blockDimensionMeters(displayModel: DisplayModel): [number, number, number] {
   const { dimensions } = displayModel;
   if (!dimensions || !positiveDimensions(dimensions) || displayModel.bodyCount !== 1 || isComplexGeometry(displayModel)) {
     throw new Error("Structured meshing requires block-like geometry.");
   }
-  return blockGridForDimensions(dimensionMeters(dimensions), study);
+  return dimensionMeters(dimensions);
 }
 
 function cloneModelForLocalSolve(model: OpenFEAModelJson): OpenFEAModelJson {
@@ -654,7 +665,7 @@ function tetMeshForDisplayModel(displayModel: DisplayModel, study: Study): CoreT
   const dimensions = displayModel.dimensions;
   if (!dimensions) throw new Error("The size of this part is not known. Upload it again.");
   const [physicalX, physicalY, physicalZ] = dimensionMeters(dimensions);
-  const [cellsX, cellsY, cellsZ] = blockGridForDimensions([physicalX, physicalY, physicalZ], study).divisions;
+  const [cellsX, cellsY, cellsZ] = blockDivisionsForSolve([physicalX, physicalY, physicalZ], study);
   const solverCoordinates: number[] = [];
   const nodeIndex = (i: number, j: number, k: number) => i + (cellsX + 1) * (j + (cellsY + 1) * k);
 
@@ -778,15 +789,37 @@ function blockGridForDimensions(dimensions: [number, number, number], study: Stu
   };
 }
 
-/** Cells no longer than the size asked for, at least two along each side, and coarser where they would exceed the node budget. */
+/**
+ * A block keeps the grid it was meshed with, like any other part its mesh. How
+ * far a typed size is coarsened depends on the solver of the study and on the
+ * device, and both can have changed since.
+ */
+function blockDivisionsForSolve(dimensions: [number, number, number], study: Study): [number, number, number] {
+  return divisionsOfTypedMesh(dimensions, study.meshSettings) ?? blockGridForDimensions(dimensions, study).divisions;
+}
+
+/** The grid of a mesh made at a typed size, from what its summary says of it. */
+function divisionsOfTypedMesh(dimensions: [number, number, number], { status, targetSizeMm, summary }: Study["meshSettings"]): [number, number, number] | null {
+  const { requestedMeshSizeMm, actualMeshSizeMm } = summary?.density ?? {};
+  if (status !== "complete" || targetSizeMm === undefined || requestedMeshSizeMm !== targetSizeMm || typeof actualMeshSizeMm !== "number") return null;
+  const divisions = divisionsAtSize(dimensions, actualMeshSizeMm / 1000);
+  const nodes = tet10GridNodes(divisions);
+  return nodes === summary?.nodes && 3 * nodes <= LARGEST_MODEL_DOFS.multigrid ? divisions : null;
+}
+
+/** Cells no longer than a size, at least two along each side. The longest side of a cell gives the same cells again. */
+function divisionsAtSize(dimensions: [number, number, number], size: number): [number, number, number] {
+  return dimensions.map((dimension) => Math.max(2, Math.ceil(dimension / size - 1e-9))) as [number, number, number];
+}
+
+/** Cells no longer than the size asked for, and coarser where they would exceed the node budget. */
 function divisionsForTypedSize(dimensions: [number, number, number], requestedSize: number, maxNodes: number): { divisions: [number, number, number]; requestedNodes: number; maxNodes: number } {
-  const divisionsAt = (size: number) => dimensions.map((dimension) => Math.max(2, Math.ceil(dimension / size - 1e-9))) as [number, number, number];
-  const requestedNodes = tet10GridNodes(divisionsAt(requestedSize));
   let size = requestedSize;
-  let divisions = divisionsAt(size);
+  let divisions = divisionsAtSize(dimensions, size);
+  const requestedNodes = tet10GridNodes(divisions);
   while (tet10GridNodes(divisions) > maxNodes) {
     size *= Math.max(1.01, Math.cbrt(tet10GridNodes(divisions) / maxNodes));
-    divisions = divisionsAt(size);
+    divisions = divisionsAtSize(dimensions, size);
   }
   return { divisions, requestedNodes, maxNodes };
 }

@@ -429,6 +429,25 @@ describe("api", () => {
     expect(tooFine.warnings).toEqual([expect.stringMatching(/^A mesh at 1 mm would need about 866,761 nodes, more than the [\d,]+ that can be solved here, so the elements were made [\d.]+ mm large\./)]);
   });
 
+  test("a block that was meshed is solved on that mesh when another solver or device would allow another one", async () => {
+    const sample = await loadSampleProject("cantilever");
+    const study = sample.project.studies[0]!;
+    const meshed = async (from: Study, solverSettings: Study["solverSettings"]) =>
+      (await generateMesh(study.id, "medium", { ...from, solverSettings, meshSettings: { ...from.meshSettings, targetSizeMm: 1 } } as Study, sample.displayModel)).study;
+    const solvedNodes = (of: Study) => coreMeshStatisticsForStudy(of, sample.displayModel).nodes;
+    vi.stubGlobal("navigator", { deviceMemory: 0.25 });
+    const forYielding = await meshed(study, { yielding: true });
+    const { nodes } = forYielding.meshSettings.summary!;
+    const linear = { ...forYielding, solverSettings: {} } as Study;
+    expect(solvedNodes(linear)).toBe(nodes);
+    vi.stubGlobal("navigator", { deviceMemory: 0.5 });
+    expect(solvedNodes(forYielding)).toBe(nodes);
+    // Meshing it again uses the room there is now.
+    const again = await meshed(linear, {});
+    expect(again.meshSettings.summary!.nodes).toBeGreaterThan(2 * nodes);
+    expect(solvedNodes(again)).toBe(again.meshSettings.summary!.nodes);
+  });
+
   test("regenerates structured counts when the mesh preset changes", async () => {
     const sample = await loadSampleProject("cantilever");
     const coarse = await generateMesh(sample.project.studies[0]!.id, "coarse", sample.project.studies[0]!, sample.displayModel);

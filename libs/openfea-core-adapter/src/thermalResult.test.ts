@@ -1,10 +1,10 @@
-import { beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { solverSurfaceMeshFromModel } from "@openfea/core";
 import { createKernelSync, KernelFaultError } from "@openfea/kernel";
 import type { CpuSolverOptions, SteadyStateThermalSolveResult } from "@openfea/solver-cpu";
 import { ResultSummarySchema, StudySchema, type DisplayModel, type Study } from "@openfea/schema";
 import { trySolveOpenFeaCoreStudy } from "./solve";
-import { buildOpenFeaCoreModelForStudy } from "./studyModel";
+import { buildOpenFeaCoreModelForStudy, structuredBlockGrid } from "./studyModel";
 
 type Solved = Extract<SteadyStateThermalSolveResult, { ok: true }>;
 
@@ -27,6 +27,7 @@ vi.mock("@openfea/solver-cpu", async (importOriginal) => {
 const spoil = (change: (solved: Solved) => void) => { solver.spoil = change as (solved: unknown) => void; };
 
 beforeEach(() => { solver.spoil = undefined; });
+afterEach(() => { vi.unstubAllGlobals(); });
 
 const part: DisplayModel = {
   id: "display-block",
@@ -124,6 +125,18 @@ test.each(Object.entries(callers))("%s reports its progress, can be stopped and 
   expect((solver.options as CpuSolverOptions).kernel).toBe(kernel);
   kernel.dispose();
 });
+
+test("temperatures are solved on the grid of the stress study, also where the heat study alone would get a finer one", () => {
+  vi.stubGlobal("navigator", { deviceMemory: 0.25 });
+  const sized = (input: Study): Study => ({ ...input, meshSettings: { ...input.meshSettings, targetSizeMm: 1 } });
+  const yielding = sized({ ...heated, solverSettings: { yielding: true } } as Study);
+  const { nodes } = structuredBlockGrid(part, yielding);
+  expect(structuredBlockGrid(part, sized(heat)).nodes).toBeGreaterThan(1.5 * nodes);
+  let solvedNodes = 0;
+  spoil(({ result }) => { solvedNodes = result.temperature.length; });
+  expect(solve({ study: yielding, sourceStudies: [sized(heat)] })).toMatchObject({ ok: true });
+  expect(solvedNodes).toBe(nodes);
+}, 60_000);
 
 /** Solves a study whose heat study, which is solved first, meets a fault of the kernel. */
 function warningsAfterHeatFault(input: Study) {

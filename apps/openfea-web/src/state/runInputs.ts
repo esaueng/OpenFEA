@@ -97,14 +97,19 @@ export function meshInputsSignature(project: Pick<Project, "geometryFiles">, stu
 
 /** Whether a mesh made for one study can be used for another, or for the same one after an edit. */
 export function meshFits(mesh: Study["meshSettings"], madeFor: StudyOfProject, now: StudyOfProject): boolean {
-  return meshInputsSignature(madeFor.project, madeFor.study) === meshInputsSignature(now.project, now.study) && !isMeshTooFine(mesh, madeFor.study, now.study);
+  return meshInputsSignature(madeFor.project, madeFor.study) === meshInputsSignature(now.project, now.study) && !isMeshOfOtherSolver(mesh, madeFor.study, now.study);
 }
 
 type StudyOfProject = { project: Pick<Project, "geometryFiles">; study: Study };
 
-/** Multigrid takes meshes that a factorization may have no memory for. One with room for a cube of as many nodes has room for any part. */
-export function isMeshTooFine({ summary }: Study["meshSettings"], madeFor: Study, study: Study): boolean {
-  return studySolver(madeFor) === "multigrid" && studySolver(study) === "factorization" && 3 * (summary?.nodes ?? 0) > structuralDofBudget(CUBE, "factorization");
+/**
+ * Whether a mesh suits only the solver it was made for. Multigrid takes meshes that a factorization may have no memory for: one with
+ * room for a cube of as many nodes has room for any part. And a mesh coarser than was asked for goes by what its solver has room for.
+ */
+export function isMeshOfOtherSolver({ summary }: Study["meshSettings"], madeFor: Study, study: Study): boolean {
+  const solver = studySolver(study);
+  if (studySolver(madeFor) === solver) return false;
+  return summary?.density?.isAtNodeBudget === true || (solver === "factorization" && 3 * (summary?.nodes ?? 0) > structuralDofBudget(CUBE, "factorization"));
 }
 
 function carriesStepBody({ type, parameters }: Load): boolean {

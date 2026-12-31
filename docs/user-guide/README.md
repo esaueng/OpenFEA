@@ -1159,7 +1159,9 @@ do not say how much there is, so OpenFEA cannot adapt to it there.
 **Fine** and **Ultra** meshes stay inside what the study allows. If a small
 element size asks for more, OpenFEA makes the elements larger or refuses the run,
 and says so. Use a coarser mesh, or small elements only where they matter (local
-sizes).
+sizes). When a change moves a study to another row, a mesh that is too large for
+it, or that had to be coarser than you asked, is discarded and the next run builds
+a new one.
 
 A static stress study of parts with different materials gets the mesh sizes of
 the last row. Where a stiff part is joined to a much softer one, such as steel to

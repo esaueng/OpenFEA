@@ -29,6 +29,7 @@ export {
   isComplexGeometry,
   isSimpleBlockLikeDisplayModel,
   openFeaCoreEligibility,
+  solvedBlockDivisions,
   structuredBlockGrid,
   type CoreCloudGeometrySource,
   type CoreMeshStatistics,

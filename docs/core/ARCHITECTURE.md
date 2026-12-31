@@ -153,7 +153,10 @@ The mesher plans with the same limits. `studySolver` in `libs/openfea-study-core
 says whether multigrid or a factorization will solve the study, and
 `structuralDofBudget` how many unknowns that has room for, less a fifth for the
 error of the estimate. For a factorization it goes by the volume, surface and
-length of the part. A stress study whose bodies have different materials is
+length of the part. A plain block is solved on the cells its mesh was made with,
+which its summary tells, and not on those that the solver or the device would
+allow now. A heat study that gives a stress study its temperatures is solved on
+the mesh of that study. A stress study whose bodies have different materials is
 planned for a factorization, because multigrid gives up on some of them. `fine`
 and `ultra` meshes use a share of the budget; `coarse` and `medium` do not grow
 with it and stay quick.

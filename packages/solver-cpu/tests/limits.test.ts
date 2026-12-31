@@ -158,4 +158,12 @@ describe("cost of a mesh that does not exist yet", () => {
     expect(factorized).toBeLessThan(mostFactorized / 2);
     expect(multigrid).toBeGreaterThan(3 * factorized);
   });
+
+  test.each([0.25, 0.5, 1, 2, 4, 8])("allows multigrid no less than a factorization on a device with %f GB, as that is what it falls back to", (deviceMemory) => {
+    vi.stubGlobal("navigator", { deviceMemory });
+    for (const part of [box(1000, 1, 1), box(50, 1, 1), box(30, 30, 1), box(1, 1, 1)]) {
+      // Within what the search for them stops at.
+      expect(structuralDofBudget(part, "multigrid")).toBeGreaterThanOrEqual(structuralDofBudget(part, "factorization") - 100);
+    }
+  });
 });

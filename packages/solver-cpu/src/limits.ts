@@ -21,7 +21,7 @@ export type StudySolver = "multigrid" | "factorization";
  * outside the kernel with Tet10 elements. The factor of a slender part still
  * fits in 4 GB at 500,000. Measurements: docs/validation/solve-ladder.md.
  */
-const LARGEST_MODEL_DOFS: Record<StudySolver, number> = { multigrid: 1_000_000, factorization: 500_000 };
+export const LARGEST_MODEL_DOFS: Record<StudySolver, number> = { multigrid: 1_000_000, factorization: 500_000 };
 const SMALL_DEVICE_DOFS = 150_000;
 /** Below this a device gets its share of `LARGEST_MODEL_DOFS`. */
 const FULL_SIZE_DEVICE_BYTES = 8 * 2 ** 30;
@@ -160,14 +160,17 @@ const TET10_ENTRIES_PER_ROW = 80;
 /** Room for the error of `estimateFactorCost`. */
 const ESTIMATE_MARGIN = 0.8;
 
-/** The most unknowns a part can be meshed with so that its study should still fit in memory. */
+/**
+ * The most unknowns a part can be meshed with so that its study should still
+ * fit in memory. A study planned for multigrid is factorized where only that
+ * fits, as for a very slender part on a small device.
+ */
 export function structuralDofBudget(part: PartShape, solver: StudySolver): number {
   const available = ESTIMATE_MARGIN * kernelMemoryBudget();
   const fits = (dofs: number) => {
     const entries = TET10_ENTRIES_PER_ROW * dofs;
-    return available >= (solver === "multigrid"
-      ? multigridBytes(dofs, entries)
-      : directSolveBytes(estimateFactorCost(dofs, part).factorBytes, dofs, entries));
+    const factorized = directSolveBytes(estimateFactorCost(dofs, part).factorBytes, dofs, entries);
+    return available >= (solver === "multigrid" ? Math.min(multigridBytes(dofs, entries), factorized) : factorized);
   };
   let low = 0;
   let high = STRUCTURAL_MAX_DOFS[solver];

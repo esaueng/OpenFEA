@@ -293,11 +293,11 @@ describe("connections", () => {
 });
 
 describe("a mesh of a linear static study, which can be larger than those of others", () => {
-  async function meshedWith(nodes: number) {
+  async function meshedWith(nodes: number, density?: { isAtNodeBudget: true }) {
     const { documents, store } = await workspace();
     store.update((state) => {
       const { project } = state.document;
-      return patchSlice(state, "document", { project: { ...project!, studies: project!.studies.map(({ meshSettings, ...study }) => ({ ...study, meshSettings: { ...meshSettings, summary: { ...meshSettings.summary!, nodes } } })) } as typeof project });
+      return patchSlice(state, "document", { project: { ...project!, studies: project!.studies.map(({ meshSettings, ...study }) => ({ ...study, meshSettings: { ...meshSettings, summary: { ...meshSettings.summary!, nodes, ...(density ? { density } : {}) } } })) } as typeof project });
     });
     const study = () => activeStudyOf({ store });
     expect(study()).toMatchObject({ type: "static_stress", meshSettings: { status: "complete" } });
@@ -338,6 +338,21 @@ describe("a mesh of a linear static study, which can be larger than those of oth
     meshed.documents.undo();
     meshed.documents.redo();
     expect(meshed.study()).toMatchObject({ solverSettings: { yielding: true }, meshSettings: { status: "not_started" } });
+  });
+
+  test("goes when it had to be coarser than was asked for and an edit leaves room for more", async () => {
+    const meshed = await meshedWith(60_000, { isAtNodeBudget: true });
+    const { meshSettings } = meshed.study();
+    addLoadCases(meshed, 10);
+    expect(meshed.study().meshSettings).toBe(meshSettings);
+    // As it is after a run with yielding, whose mesh had to be coarser.
+    const yielding = { ...meshed.study(), solverSettings: { yielding: true } } as Study;
+    meshed.store.update((state) => patchSlice(state, "document", { project: { ...state.document.project!, studies: [yielding] } }));
+    meshed.documents.updateSolverSettings({ yielding: false });
+    expect(meshed.study().meshSettings.status).toBe("not_started");
+    expect(logOf(meshed)[0]).toContain("The next run builds a new mesh.");
+    meshed.documents.undo();
+    expect(meshed.study().meshSettings).toBe(meshSettings);
   });
 
   test("stays while every solver has room for it", async () => {

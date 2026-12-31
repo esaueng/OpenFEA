@@ -300,7 +300,7 @@ function temperaturesFromThermalStudies(
     const onThisMesh: Study = { ...source, meshSettings: study.meshSettings };
     const eligibility = openFeaCoreEligibility(onThisMesh, displayModel, undefined, customMaterials);
     if (!eligibility.ok) return { ok: false, reason: `${loadLabel(study, load)}: ${source.name} cannot be solved. ${eligibility.reason}` };
-    const { model } = buildOpenFeaCoreModelForStudy(onThisMesh, displayModel, customMaterials);
+    const { model } = buildOpenFeaCoreModelForStudy(onThisMesh, displayModel, customMaterials, undefined, undefined, study);
     const solved = solveThermalModelWithCorePipeline({ model, limits: BROWSER_SOLVE_LIMITS, ...options });
     if (!solved.ok) return solveFailure(solved.error, `${source.name} could not be solved: `);
     nodalTemperatures.set(sourceId, Array.from(solved.result.nodalTemperatures));

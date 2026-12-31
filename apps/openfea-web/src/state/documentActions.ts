@@ -15,7 +15,7 @@ import { setMeshSizingInStudy, type MeshSizing } from "./meshCommands";
 import { withDefaultView, withoutPicks } from "./navigation";
 import { ALL_FIELDS } from "./openEdits";
 import { activeStudy, commitProject, redoDocument, replaceStudy, studyById, undoDocument } from "./projectDocument";
-import { isMeshTooFine, meshInputsSignature, setupFingerprint } from "./runInputs";
+import { isMeshOfOtherSolver, meshInputsSignature, setupFingerprint } from "./runInputs";
 import { say, stateOf, type WorkspaceRuntime } from "./runtime";
 import { updateSolverSettingsInStudy, type SolverSettingsPatch } from "./solverSettings";
 import { stepRegistryOf } from "./stepRegistry";
@@ -55,9 +55,9 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
     return refused;
   }
 
-  /** An edit can call for a solver that needs more memory, and a mesh it has no room for goes. */
+  /** An edit can call for a solver that has room for less or for more, and a mesh that was made for the other one goes. */
   function withMeshForSolver(study: Study, result: StudyEdit): StudyEdit {
-    if (result.study.meshSettings !== study.meshSettings || !studyHasGeneratedMesh(study) || !isMeshTooFine(study.meshSettings, study, result.study)) return result;
+    if (result.study.meshSettings !== study.meshSettings || !studyHasGeneratedMesh(study) || !isMeshOfOtherSolver(study.meshSettings, study, result.study)) return result;
     return { ...result, study: patchedStudy(result.study, { meshSettings: meshSettingsWithoutMesh(study.meshSettings) }), message: `${result.message} The next run builds a new mesh.` };
   }
 
