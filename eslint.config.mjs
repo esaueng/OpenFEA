@@ -16,7 +16,8 @@ export default tseslint.config(
       "apps/openfea-web/worker/**/*.ts",
       "packages/*/src/**/*.ts",
       "packages/*/tests/**/*.ts",
-      "libs/*/src/**/*.ts"
+      "libs/*/src/**/*.ts",
+      "libs/openfea-mesher/accuracy/**/*.ts"
     ],
     languageOptions: {
       parser: tseslint.parser,

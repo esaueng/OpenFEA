@@ -95,3 +95,18 @@ jobs:
           npm --prefix ../openfea-mesher run test:rust
           node scripts/build-wasm.mjs --mesher-works
         working-directory: libs/openfea-cad
+      # Solves on the meshes of the build that the step above made. Without
+      # optimisation it takes a few times longer, but the meshes are the same.
+      - if: steps.sources.outputs.changed
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - if: steps.sources.outputs.changed
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - if: steps.sources.outputs.changed
+        run: |
+          pnpm install --frozen-lockfile --ignore-scripts
+          pnpm build:core
+          pnpm --filter @openfea/mesher test:accuracy
+        env:
+          MESHER_WASM: ${{ github.workspace }}/libs/openfea-cad/target/unoptimised/wasm32-unknown-unknown/release/openfea_cad.wasm
