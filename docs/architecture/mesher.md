@@ -678,7 +678,7 @@ The curved elements of the first two are at the limit because the mesher works t
 - **A mesh much coarser than the node limit allows** can come out of the search, if the sizes in between do not work. A pipe tee with a fillet has 21,332 nodes with a limit of 166,666, when asked for 0.012 mm. Asked for 0.9 to 2 mm it is refused, with a limit of 166,666 nodes as without one, because a node there is up to 0.0005 mm off its face.
 - **Sizes much too small** are refused without a node limit. Seven parts at sizes of 0.05 to 0.0000001 mm took up to 1.3 seconds and 20 MB in WebAssembly, but one of them, a torus, at 0.05 mm 4.9 seconds and 213 MB, because its area alone does not show it. With one the elements are made larger until the mesh fits. That took 5 to 20 seconds and at most 122 MB for the same parts, and up to 30 seconds and 227 MB for others at a billionth of a millimetre, all on a busy machine. A request for 100 million elements around a circle took up to 19 seconds and 229 MB without a node limit and up to 106 seconds and 121 MB with one. For absurdly small sizes, such as 1e-100 mm, the 64 tries are not enough, and there is an error in place of a mesh.
 - **Absurdly small steps and chamfers** can keep the mesher busy without an end: a chamfer of 0.00001 mm and a step of 0.0001 mm did not finish.
-- **Checking and repairing** open or invalid solids, which Gmsh does today with the OpenCASCADE inside it.
+- **Checking and repairing** open or invalid solids, which Gmsh does today with the OpenCASCADE inside it. The app is ready for both from Remus. See [Checking and repairing](#checking-and-repairing).
 
 ## What still needs Gmsh
 
@@ -690,11 +690,42 @@ These features of the app call Gmsh, and each has to be replaced before it can l
 | Finer elements at chosen faces | `meshStepFile` | A size for each face in the mesher |
 | Connections in a study | `meshStepFile` | The same as several bodies. A file with one body has nothing to connect, but a study may still hold a connection |
 | Parts that ours refuses, or for which its elements are too flat | `meshStepFile` | See [What is missing](#what-is-missing) |
-| Whether an uploaded part is a closed solid | `inspectStepFile` | A check of the solid by Remus |
-| A picture of a part whose surface OpenCASCADE can not show | `inspectStepFile` | Files that Remus reads and OpenCASCADE does not show, or a message |
-| **Close the gaps** | `repairStepFile` | Repair by Remus, and writing the part as STEP |
+| Whether an uploaded part is a closed solid | `inspectStepFile` | A commit of Remus with `check_step_solids`, and a `cad.wasm` built with the feature `solids`. The app asks ours first already |
+| A picture of a part whose surface OpenCASCADE can not show | `inspectStepFile` | The same. The check returns the triangles of each face |
+| **Close the gaps** | `repairStepFile` | The same, with `repair_step_solids` |
 | The bracket sample | `meshGeoScript` | See below |
 | The validation page: the plate with a hole and the 100,000 unknowns | `runValidationBenchmark.ts` | Finer elements at the hole. The second case could use ours today |
+
+### Checking and repairing
+
+`apps/openfea-web/src/workers/stepGeometryAnswer.ts` decides who answers. It asks our own reader first. What ours finds wrong with the part, such as an open side or a solid without volume, is the answer, and Gmsh is not loaded. Gmsh is asked when ours says that it can not tell, when it breaks down or can not be loaded, and when `cad.wasm` has no such call. A file that ours calls damaged also goes to Gmsh, because that ends the upload and Gmsh reads some files in which a few statements are missing. The messages, the order in which faults are looked for, and the limits for a repair are the same for both (`libs/openfea-mesh-intake/src/stepGeometry.ts`).
+
+The committed `cad.wasm` can do neither yet, so today every check and every repair still goes to Gmsh. The code is in `check.rs` and `repair.rs` in `libs/openfea-cad/src`, behind the feature `solids`. It is off because the pinned commit of Remus does not have the two functions they call.
+
+A build with those functions was compared with Gmsh on 222 files: the parts of this repository, test files of `occt-import-js` and Remus, and parts made with gaps, missing faces and other faults. Status, fault and the numbers of solids, faces and loose faces were the same for 197. An empty file is refused before either is asked. These 15 still go to Gmsh:
+
+- ten files that ours calls damaged. In two of these a statement is missing that others refer to, and Gmsh reads what is left,
+- four files with several `DATA` sections, a solid built from primitives, only triangles and only wires,
+- one with a spline face whose edge is 0.00006 mm away from it, which is more than Remus allows.
+
+In nine ours differs and gives the answer:
+
+- A solid that is flat (one file) is a solid without volume, where Gmsh finds none.
+- A face whose border crosses itself (one file) is one face, as in the file, and not two.
+- A part with a gap in the border of a face (one file) is an open part, where Gmsh can not read it.
+- Four rounded parts of one to four faces are closed solids. Gmsh reads nothing of two, finds no volume in the third and an open face in the last. Our mesher meshes all four.
+- A solid of several pieces that do not touch (two files) counts as one, and not as one for each piece.
+
+Gmsh also counts the seams of round faces as open edges. Ours does not, and for a closed solid the number is only reported.
+
+**Close the gaps** gave a closed solid for 173 of the files with ours and for 117 with Gmsh. Most of the difference are healthy parts that Gmsh refuses, because it can not join their faces or measures them too large afterwards. All 173 files have only exact faces, are read back as closed solids, and open in OpenCASCADE with the same faces. Of the parts with a fault:
+
+- Both close gaps of 0.005 and 0.015 mm in a part of 17.5 mm, where the tolerance is 0.0175 mm, and neither one of 0.019 mm. Both cover 1 to 16 openings and not 17.
+- Only ours closes a box without two neighbouring sides, a box with a twisted opening, two open boxes, half a ball without its floor, and a rounded block without one of its round edges or corners. The cover over a missing round corner is a guess: the part gets 0.7% larger from corner to corner. The report counts every new face.
+- A side that was drawn 0.015 mm too high stays there, and the others are made longer. The block has 961.8 mm³ then, as drawn. Gmsh moves corners and gets 960.6.
+- These go to Gmsh, which repairs them: a gap of 0.1 mm beside a round face, a solid with a copy of one of its faces beside it, and the files above with a missing statement (one of the two), with two `DATA` sections and with the spline edge.
+
+In Node a check took 2 ms at the median and at most 1.3 seconds, against 1.3 and 28 seconds with Gmsh, which has to start each time. A repair took 5 ms and at most 2.8 seconds, against 1 second and 173. That build of `cad.wasm` is 2.7 MB larger, 0.98 MB compressed. That does not fit the limit for offline use as long as Gmsh is in the app too, by 0.67 MB. Most of what the check adds is the exact volume, which the app only needs for a repair.
 
 **The bracket sample.** Its exact solid can be a STEP file, with the seam between base and upright and the same faces, and our mesher meshes it. It is not used, because the recorded result that a test compares with (`bracket-static.json`) comes from one mesh of 611 nodes with linear elements, which is far from converged. The tolerance is 2%. Against that result, in displacement and peak stress:
 
