@@ -37,3 +37,17 @@ export function axisDistance(point: ArrayLike<number>, { center, axis }: { cente
   const arm = subtract(point, center);
   return Math.hypot(...along(arm, axis, -dot(arm, axis)));
 }
+
+export type Cylinder = { center: ArrayLike<number>; axis: ArrayLike<number>; radius: number };
+
+/** The nearest point of a cylinder. */
+export function ontoCylinder(point: ArrayLike<number>, cylinder: Cylinder): Vec3 {
+  const { center, axis, radius } = cylinder;
+  return along(along(center, axis, dot(subtract(point, center), axis)), radialAt(point, cylinder), radius);
+}
+
+/** Direction from the axis of a cylinder to a point. */
+export function radialAt(point: ArrayLike<number>, { center, axis }: Pick<Cylinder, "center" | "axis">): Vec3 {
+  const arm = subtract(point, center);
+  return unit(along(arm, axis, -dot(arm, axis)));
+}

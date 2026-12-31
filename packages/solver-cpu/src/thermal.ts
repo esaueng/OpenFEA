@@ -1,5 +1,6 @@
 import { facetQuadrature, integrateFacet, normalizeModelJson, type NormalizedOpenFEAModel } from "@openfea/core";
 import { assembleMeshConnectionConductance, type ConnectionAssemblyDiagnostics } from "./connections";
+import { collectElementCoordinates } from "./element";
 import { computeTet4Geometry } from "./geometry";
 import {
   computeTet10PhysicalGradients,
@@ -11,7 +12,7 @@ import {
 } from "./element-tet10";
 import { LinearSystem, type LinearSolverDiagnostics } from "./linear-system";
 import { boundedThermalMaxDofs } from "./limits";
-import { collectElementCoordinates, elementNodeCountForBlock } from "./solver";
+import { elementNodeCountForBlock } from "./solver";
 import {
   addSparseEntry,
   createSparseMatrixBuilder,

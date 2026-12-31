@@ -1,6 +1,6 @@
 import { cylinderOnModel, integrateFacet, type BearingCylinder, type NormalizedOpenFEAModel } from "@openfea/core";
 import { facetStrays } from "./contact-geometry";
-import { along, axisDistance, cross, distance, dot, mix, scaled, subtract, unit, type Vec3 } from "./vectors";
+import { along, axisDistance, cross, distance, dot, mix, ontoCylinder, radialAt, scaled, subtract, unit, type Vec3 } from "./vectors";
 
 /** The corner nodes of a mesh lie on the CAD surface. Farther off than this, relative to its size, the surface is another one. */
 const ON_SURFACE = 1e-4;
@@ -341,17 +341,6 @@ function steps(pointAt: (share: number) => Vec3): Vec3[] {
 
 function straight(from: Vec3, to: Vec3): Vec3[] {
   return steps((at) => mix(from, to, at));
-}
-
-/** The nearest point of a cylinder. */
-export function ontoCylinder(point: ArrayLike<number>, cylinder: BearingCylinder): Vec3 {
-  const { center, axis, radius } = cylinder;
-  return along(along(center, axis, dot(subtract(point, center), axis)), radialAt(point, cylinder), radius);
-}
-
-export function radialAt(point: ArrayLike<number>, { center, axis }: BearingCylinder): Vec3 {
-  const arm = subtract(point, center);
-  return unit(along(arm, axis, -dot(arm, axis)));
 }
 
 /** Where a plane through both corners cuts a cylinder. */
