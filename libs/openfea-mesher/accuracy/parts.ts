@@ -1,10 +1,10 @@
 /** The parts of the cases: how each is meshed, held, loaded and read. */
-import type { SolverSurfaceMesh } from "@openfea/core";
+import type { OpenFEAModelJson, SolverSurfaceMesh, SurfaceFacetJson } from "@openfea/core";
 import type { Study } from "@openfea/schema";
 import { validationBenchmark, type ValidationBenchmarkId } from "../../../apps/openfea-web/src/validation/benchmarkRegistry";
 import { sectionAverage } from "../../../apps/openfea-web/src/validation/surfaceSection";
 import { meshArena, type MeshSizes } from "./mesher";
-import { bodyNamed, faceId, intake, mmPerUnit, requireFaces, solve, steelStudy, uploadedPart, type Acting, type Point, type Solved } from "./solve";
+import { bodyNamed, faceId, intake, mmPerUnit, requireFaces, requireSame, solve, steelStudy, uploadedPart, type Acting, type Point, type Solved } from "./solve";
 import type { Measured, Reading } from "./sizes";
 import { cantilever, plateWithHole, thickPipe } from "./theory";
 
@@ -16,7 +16,7 @@ export function appTolerance(benchmark: ValidationBenchmarkId, metric: string): 
 }
 
 /** Something put wrong on purpose, for `faults.accuracy.ts`. */
-export type Fault = { study?: (study: Study) => Study; result?: (result: Solved) => Solved };
+export type Fault = { study?: (study: Study) => Study; model?: (model: OpenFEAModelJson) => OpenFEAModelJson; result?: (result: Solved) => Solved };
 
 /** `sizes` in mm. The part is meshed in its own unit. */
 function solved(name: string, sizes: MeshSizes, study: Study, acting: Acting, fault: Fault = {}) {
@@ -27,11 +27,11 @@ function solved(name: string, sizes: MeshSizes, study: Study, acting: Acting, fa
   requireFaces(artifact, body.faces, unit);
   const [x0, y0, z0, x1, y1, z1] = body.box;
   const part = uploadedPart([(x1 - x0) * unit, (y1 - y0) * unit, (z1 - z0) * unit]);
-  const result = solve(fault.study?.(study) ?? study, part, artifact, acting);
+  const result = solve(fault.study?.(study) ?? study, part, artifact, acting, fault.model);
   return {
     ...(fault.result?.(result) ?? result),
     nodes: artifact.metadata.nodeCount,
-    facetsOn: (face: number) => artifact.surfaceFacets.filter(({ sourceFaceId }) => sourceFaceId === faceId(face)).length
+    facetsOn: (face: number) => artifact.surfaceFacets.filter(({ sourceFaceId }) => sourceFaceId === faceId(face))
   };
 }
 
@@ -232,7 +232,7 @@ export function measurePipe(factor: number, fault?: Fault): Measured {
   };
   const readWall = (radius: number, face: number) => {
     const wall = trianglesOn(result.surface, (point) => Math.abs(Math.hypot(point[0], point[1]) * 1000 - radius) < 1e-4 * radius, valuesAt);
-    requireWholeWall(wall, result.facetsOn(face), { radius, length, size });
+    requireWholeWall(wall, result.surface.nodeMap, result.facetsOn(face), { radius, length, size });
     return {
       whole: averageOf(wall),
       parts: [
@@ -266,7 +266,7 @@ export function measurePipe(factor: number, fault?: Fault): Measured {
 }
 
 /** A flat triangle of the solved surface, its area in mm², and the mean of the values at its corners. */
-type Triangle = { area: number; center: Point; values: number[] };
+type Triangle = { nodes: readonly number[]; area: number; center: Point; values: number[] };
 
 /** The triangles whose corners are all on a face. */
 function trianglesOn(surface: SolverSurfaceMesh, onFace: (point: Point) => boolean, valuesAt: (node: number) => number[]): Triangle[] {
@@ -276,22 +276,27 @@ function trianglesOn(surface: SolverSurfaceMesh, onFace: (point: Point) => boole
     const [u, v] = [b, c].map((point) => point.map((value, axis) => value - a[axis]!)) as [Point, Point];
     const area = (Math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]) / 2) * 1e6;
     const values = nodes.map(valuesAt);
-    return [{ area, center: a.map((value, axis) => (value + b[axis]! + c[axis]!) / 3) as Point, values: values[0]!.map((_value, index) => values.reduce((sum, at) => sum + at[index]! / 3, 0)) }];
+    return [{ nodes, area, center: a.map((value, axis) => (value + b[axis]! + c[axis]!) / 3) as Point, values: values[0]!.map((_value, index) => values.reduce((sum, at) => sum + at[index]! / 3, 0)) }];
   });
 }
 
 /**
- * Four flat triangles stand for each curved one of the mesh, and none may be
- * missing. A chord over the angle t is t² / 24 shorter than its arc. The edges
+ * Four flat triangles stand for each curved one of the mesh, between its
+ * corners (0 to 2) and the middles of its edges (3 to 5). Each has to be read
+ * once, and no other. A chord over the angle t is t² / 24 shorter than its arc. The edges
  * of the flat ones are half as long as the elements, which are up to about √2
  * longer than the size asked for, so up to t² / 12 of the area is lost.
  */
-function requireWholeWall(wall: readonly Triangle[], facets: number, { radius, length, size }: { radius: number; length: number; size: number }): void {
+function requireWholeWall(wall: readonly Triangle[], nodeMap: readonly number[], facets: readonly SurfaceFacetJson[], { radius, length, size }: { radius: number; length: number; size: number }): void {
+  const named = (nodes: readonly number[]) => [...nodes].sort((left, right) => left - right).join();
+  requireSame(
+    `The wall of radius ${radius} mm was read on other triangles than its own`,
+    wall.map(({ nodes }) => named(nodes.map((node) => nodeMap[node]!))),
+    facets.flatMap(({ nodes }) => [[0, 3, 5], [3, 1, 4], [5, 4, 2], [3, 4, 5]].map((corners) => named(corners.map((corner) => nodes[corner]!))))
+  );
   const area = wall.reduce((sum, triangle) => sum + triangle.area, 0) / (2 * Math.PI * radius * length);
   const lost = (size / 2 / radius) ** 2 / 12;
-  if (wall.length !== 4 * facets || !(area > 1 - lost && area < 1 + 1e-6)) {
-    throw new Error(`The wall of radius ${radius} mm was read on ${wall.length} triangles instead of ${4 * facets}, and ${area} of its area.`);
-  }
+  if (!(area > 1 - lost && area < 1 + 1e-6)) throw new Error(`The wall of radius ${radius} mm was read on ${area} of its area.`);
 }
 
 /** Into `count` parts by where the middle of a triangle is, from 0 to 1. */

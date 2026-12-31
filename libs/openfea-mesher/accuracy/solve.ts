@@ -99,8 +99,13 @@ export function requireFaces(artifact: CoreVolumeMeshArtifact, faces: readonly F
   });
 }
 
-/** `place` in mm, the coordinates in m. */
-function requirePlace(what: string, coordinates: ArrayLike<number>, facets: readonly Pick<SurfaceFacetJson, "nodes">[], place: Face): void {
+function requirePlace(what: string, coordinates: ArrayLike<number>, facets: readonly SurfaceFacetJson[], place: Face): void {
+  const wrong = notAt(coordinates, facets, place);
+  if (wrong) throw new Error(`${what} is not where it should be: ${wrong}.`);
+}
+
+/** What is wrong with the place of the facets, if anything. `place` in mm, the coordinates in m. */
+function notAt(coordinates: ArrayLike<number>, facets: readonly SurfaceFacetJson[], place: Face): string | undefined {
   let area = 0;
   const moment: Point = [0, 0, 0];
   for (const { nodes } of facets) {
@@ -109,12 +114,22 @@ function requirePlace(what: string, coordinates: ArrayLike<number>, facets: read
     facet.centroid.forEach((value, axis) => (moment[axis]! += value * 1000 * facet.area * 1e6));
   }
   const off = Math.hypot(...moment.map((value, axis) => value / area - place.center[axis]!));
-  if (!(Math.abs(area / place.area - 1) < PLACE_TOLERANCE && off < PLACE_TOLERANCE * Math.sqrt(area))) {
-    throw new Error(`${what} is not where it should be: ${area} mm² instead of ${place.area} mm², its centre ${off} mm away.`);
-  }
+  if (Math.abs(area / place.area - 1) < PLACE_TOLERANCE && off < PLACE_TOLERANCE * Math.sqrt(area)) return undefined;
+  return `${area} mm² instead of ${place.area} mm², its centre ${off} mm away`;
 }
 
 const PLACE_TOLERANCE = 0.005;
+
+/** Both lists hold the same, each as often as the other. */
+export function requireSame(what: string, found: readonly (number | string)[], expected: readonly (number | string)[]): void {
+  const left = new Map<number | string, number>();
+  for (const one of expected) left.set(one, (left.get(one) ?? 0) + 1);
+  for (const one of found) left.set(one, (left.get(one) ?? 0) - 1);
+  const counts = [...left.values()];
+  const missing = counts.reduce((sum, count) => sum + Math.max(count, 0), 0);
+  const extra = counts.reduce((sum, count) => sum + Math.max(-count, 0), 0);
+  if (missing || extra) throw new Error(`${what}: ${missing} missing, ${extra} too many.`);
+}
 
 /** Where a case is loaded and held, in mm and N, written down apart from the study and its face numbers. */
 export type Acting = {
@@ -127,18 +142,26 @@ export type Acting = {
  * Looks at the model that the adapter makes of the study, which is what is
  * solved: whether the facets it loads, the nodes it holds and the force it
  * applies are those of the case. The reaction alone can not tell, because it
- * is the applied force wherever that acts.
+ * is the applied force wherever that acts. The place finds the face without
+ * its name, but does not notice a single facet, so the facets and the nodes
+ * are also compared one by one with those of the face at that place.
  */
 export function requireActing(model: OpenFEAModelJson, { load, supports }: Acting): void {
   const { coordinates } = model.nodes;
   const facets = model.surfaceFacets ?? [];
-  const inSet = (name: string) => {
-    const ids = new Set(model.surfaceSets?.find((set) => set.name === name)?.facets);
-    return facets.filter(({ id }) => ids.has(id));
+  const faces = [...new Set(facets.map(({ sourceFaceId }) => sourceFaceId))].map((name) => facets.filter(({ sourceFaceId }) => sourceFaceId === name));
+  const requireWholeFace = (what: string, ids: readonly number[], place: Face) => {
+    const found = new Set(ids);
+    requirePlace(what, coordinates, facets.filter(({ id }) => found.has(id)), place);
+    const [face, ...others] = faces.filter((candidate) => !notAt(coordinates, candidate, place));
+    if (!face || others.length) throw new Error(`${what} should be one face, but ${others.length + (face ? 1 : 0)} are there.`);
+    requireSame(`${what} is not the whole face, in facets`, ids, face.map(({ id }) => id));
+    return face;
   };
+  const facetsIn = (name: string) => model.surfaceSets?.find((set) => set.name === name)?.facets ?? [];
   const [applied, ...others] = model.loads;
   if (!applied || others.length || !("surfaceSet" in applied)) throw new Error("The model does not have one load on a face.");
-  requirePlace("The loaded surface", coordinates, inSet(applied.surfaceSet), load);
+  requireWholeFace("The loaded surface", facetsIn(applied.surfaceSet), load);
   const { totalAppliedForce } = assembleNodalLoadVectorWithDiagnostics(model, [applied.name]).diagnostics;
   // A pressure all around has no resultant, so the error is held against it over the whole face.
   const scale = Math.hypot(...load.force) || ("pressure" in applied ? applied.pressure * load.area * 1e-6 : 0);
@@ -149,14 +172,15 @@ export function requireActing(model: OpenFEAModelJson, { load, supports }: Actin
   supports.forEach(({ components, ...place }, index) => {
     const condition = model.boundaryConditions[index]!;
     if (condition.type === "elasticSupport" && !components) {
-      requirePlace("The bed", coordinates, inSet(condition.surfaceSet), place);
+      requireWholeFace("The bed", facetsIn(condition.surfaceSet), place);
       return;
     }
     if (condition.type !== "fixed" || condition.components.join() !== components?.join()) throw new Error(`Support ${index + 1} is not of the kind it should be.`);
-    const held = new Set(model.nodeSets.find((set) => set.name === condition.nodeSet)?.nodes);
+    const nodesHeld = model.nodeSets.find((set) => set.name === condition.nodeSet)?.nodes ?? [];
+    const held = new Set(nodesHeld);
     const between = facets.filter(({ nodes }) => nodes.every((node) => held.has(node)));
-    requirePlace(`Support ${index + 1}`, coordinates, between, place);
-    if (new Set(between.flatMap(({ nodes }) => nodes)).size !== held.size) throw new Error(`Support ${index + 1} also holds nodes elsewhere.`);
+    const face = requireWholeFace(`Support ${index + 1}`, between.map(({ id }) => id), place);
+    requireSame(`Support ${index + 1} does not hold the nodes of the face`, nodesHeld, [...new Set(face.flatMap(({ nodes }) => nodes))]);
   });
 }
 
@@ -206,10 +230,11 @@ export type Solved = {
   displacementAt: (node: number) => Readonly<Point>;
 };
 
-export function solve(study: Study, displayModel: DisplayModel, artifact: CoreVolumeMeshArtifact, acting: Acting): Solved {
+/** `spoil` puts a fault in the model that is checked, for `faults.accuracy.ts`. */
+export function solve(study: Study, displayModel: DisplayModel, artifact: CoreVolumeMeshArtifact, acting: Acting, spoil = (model: OpenFEAModelJson) => model): Solved {
   const meshed = studyWithWasmMeshSummary({ study, artifact });
   // The solve below builds the same model again and does not give it out.
-  requireActing(buildOpenFeaCoreModelForStudy(meshed, displayModel).model, acting);
+  requireActing(spoil(buildOpenFeaCoreModelForStudy(meshed, displayModel).model), acting);
   const outcome = trySolveOpenFeaCoreStudy({ study: meshed, runId: "run-accuracy", displayModel });
   if (!outcome.ok) throw new Error(outcome.reason);
   const { summary, fields, surfaceMesh } = outcome.result;

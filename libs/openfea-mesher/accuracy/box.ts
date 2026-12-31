@@ -31,12 +31,12 @@ const registry = buildStepFaceRegistry(occt.ReadStepFile(step, null).meshes ?? [
 const { study, displayModel } = stepProofScenario(registry, { filename: "box-with-bore.step", contentBase64: step.toString("base64") });
 const faces = registry.faces.map(({ area, centroid }) => ({ area, center: centroid }));
 
-export function measureBox(factor: number, fault: Pick<Fault, "study"> = {}): Measured {
+export function measureBox(factor: number, fault: Pick<Fault, "study" | "model"> = {}): Measured {
   const artifact = intake(meshStep(step, { size: SIZE * factor, minSize: 0, elementsPerCircle: 0 }), 1);
   requireFaces(artifact, faces, 1);
   const unknowns = artifact.nodes.coordinates.length;
   if (unknowns < LEAST_UNKNOWNS || unknowns > BROWSER_SOLVE_LIMITS.maxDofs) throw new Error(`The mesh has ${unknowns} unknowns, which is not what this case is about.`);
-  const { summary } = solve(fault.study?.(study as Study) ?? study, displayModel, artifact, ACTING);
+  const { summary } = solve(fault.study?.(study as Study) ?? study, displayModel, artifact, ACTING, fault.model);
   return {
     nodes: artifact.metadata.nodeCount,
     displacement: summary.maxDisplacement,
