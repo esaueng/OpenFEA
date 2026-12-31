@@ -143,12 +143,33 @@ Sizes are in mm. Those of the bars and of the pipe are what the app chooses with
 | `plate-hole-inch` | 8, 2 at the hole | 5,637 | Net-section Kt | 2.540 | 2.512 | 1.11% | 3.00% | -0.86% to 1.11% | -0.96% | 0.41% |
 | `plate-hole-m` | 8, 2 at the hole | 5,593 | Net-section Kt | 2.538 | 2.512 | 1.03% | 3.00% | -1.07% to 1.03% | -0.08% | 0.08% |
 
-The part of `scale-100k`, the box with a bore, has 147,633 unknowns at the 2.22 mm of the app, where Gmsh makes 99,345. In every case the reaction is the applied force to more than eight digits; 0.1% is allowed. In different units the largest displacement is the same to 0.1%. Every face of every mesh has the area and the centre of the face of the part with its number.
+A mean can hide two faults that cancel, so Kt is also read on each side of the hole alone, and the walls of the pipe in 8 sectors around and in 4 lengths along the axis. For the pipe, the part furthest from the theory is given:
+
+| Case | Result | Value | Theory | Error | Tolerance | Nearby | 1.5 times larger | 1.5 times smaller |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `validation-plate` | Kt, side of smaller y | 2.416 | 2.422 | -0.23% | 3.67% | -0.86% to 1.58% | -0.66% | 0.62% |
+| `validation-plate` | Kt, side of larger y | 2.446 | 2.422 | 0.98% | 3.67% | 0.09% to 1.40% | -3.75% | 0.73% |
+| `thick-pipe` | Hoop stress inside | 16.57 MPa | 16.67 MPa | -0.57% | 1.00% | -0.78% to -0.50% | -1.46% | -0.23% |
+| `thick-pipe` | Hoop stress outside | 6.658 MPa | 6.667 MPa | -0.13% | 1.00% | -0.16% to -0.12% | -0.41% | -0.04% |
+| `thick-pipe` | Radial stress inside | -9.392 MPa | -10.00 MPa | 6.08% | 11.32% | 5.52% to 6.61% | 11.65% | 3.33% |
+| `thick-pipe` | Radial stress outside | 0.05965 MPa | 0 MPa | 0.60% | 1.00% | 0.53% to 0.71% | 1.60% | 0.29% |
+| `thick-pipe` | Inner wall moves out | 0.0009492 mm | 0.0009503 mm | -0.11% | 0.30% | -0.17% to -0.09% | -0.36% | -0.04% |
+| `plate-hole` | Kt, side of smaller y | 2.539 | 2.512 | 1.06% | 3.67% | -3.69% to 1.41% | -4.06% | -0.53% |
+| `plate-hole` | Kt, side of larger y | 2.538 | 2.512 | 1.03% | 3.67% | -0.33% to 1.96% | -0.35% | 0.20% |
+| `plate-hole-inch` | Kt, side of smaller y | 2.541 | 2.512 | 1.15% | 3.67% | -1.18% to 1.15% | -1.15% | 0.51% |
+| `plate-hole-inch` | Kt, side of larger y | 2.539 | 2.512 | 1.06% | 3.67% | -2.24% to 1.33% | -0.78% | 0.31% |
+| `plate-hole-m` | Kt, side of smaller y | 2.538 | 2.512 | 1.02% | 3.67% | -0.40% to 1.02% | -1.52% | 0.73% |
+| `plate-hole-m` | Kt, side of larger y | 2.538 | 2.512 | 1.04% | 3.67% | -1.74% to 1.54% | 1.35% | -0.57% |
+
+The part of `scale-100k`, the box with a bore, has 147,633 unknowns at the 2.22 mm of the app, where Gmsh makes 99,345. In every case the reaction is the applied force to more than eight digits; 0.1% is allowed. In different units the largest displacement is the same to 0.1%.
+
+Every face of every mesh has the area and the centre of the face of the part with its number. The reaction does not show where a load acts, so the model that the adapter hands to the solver is checked too, in every case: the facets it loads and those between the nodes it holds have the area and the centre of the intended faces, no other node is held, and the sum of the nodal forces is the intended force. The lines along which Kt is read cover each side over the full thickness, and the walls of the pipe are read on every triangle of their faces and on their full area, but for what flat triangles lose of a round wall. `faults.accuracy.ts` puts in faults that a mean or a reaction does not show, and each has to be found.
 
 What the figures say, and what they do not:
 
-- **Tolerances.** Those of the bars and plates are the app's own, and are read from its list. Those of the pipe were chosen here. Its errors fall with about the square of the size, so 1% for the hoop stress and 0.3% for the displacement are above what nearby meshes give and below what elements 1.5 times larger give.
+- **Tolerances.** Those of the bars and plates are the app's own, and are read from its list. Those of the pipe were chosen here. Its errors fall with about the square of the size, so 1% for the hoop stress inside and 0.3% for the displacement are above what nearby meshes give and below what elements 1.5 times larger give. The hoop stress outside has the same 1%, but is only 0.32% off with those larger elements, so there the tolerance does not tell such a mesh from a good one. The parts of the walls have the tolerances of the whole.
 - **Radial stress where the pressure acts** is 5.8% off. Stress is linear in an element, and this one bends. The best straight line misses the end of a curve by h² s / 12, with h the size of the element and s the second derivative, here 11.3% of the pressure. That is the tolerance, and it falls with the square of the size.
+- **Kt on one side of the hole** may be off by the app's 3%, or by what the elements can miss of the peak if that is more. By the same rule and Kirsch's solution that is 3.67% with elements of a tenth of the hole's diameter, 4.44% with those 1.1 times larger, and less than 3% with those 1.5 times smaller. One side of one mesh comes near: `plate-hole` at 1.1 times the size is 3.69% low at the side of smaller y and 0.33% low at the other. The elements there reach 3.3 to 3.8 mm into the plate, where the size asked for is 2.2 mm; on the other side they reach 2.3 to 2.9 mm. The mean of both sides, which the app judges, is 2.01% low.
 - **The cantilever does not tend to the value of the theory.** The clamp also stops the bar from getting thinner or thicker at the wall, which the theory leaves out. With a Poisson's ratio of zero the deflection of the axis is within 0.02% of it; with that of steel it is 0.9% less on a fine mesh. The app compares the largest displacement of any point, which is 0.5% more than the deflection of the axis because the end also turns. Both together leave 0.4 to 0.7%.
 - **Kt does not tend to Heywood's formula either**, but to 1.4% above it for `validation-plate`: 1.34% and 1.36% with about 80 elements around the hole, on 12,136 and 48,079 nodes. Smaller errors on coarser meshes are chance. Kt is read along one line through the plate, which meets only a few nodes, and scatters by up to 2 points from mesh to mesh. Its margin is 1.5 points for the first reason.
 - **The pipe** has rollers on both ends, so the theory holds along all of it, and rests on a bed that takes a millionth of the load.

@@ -14,6 +14,8 @@ export type Reading = {
    * one with elements 1.5 times finer. Without it the reading is not compared.
    */
   margin?: number;
+  /** Of one part of the place that another reading covers. */
+  local?: boolean;
 };
 
 export type Measured = {
@@ -31,6 +33,11 @@ const FINER = 1 / 1.5;
 
 const errorOf = ({ value, reference, of = reference }: Reading) => (100 * (value - reference)) / Math.abs(of);
 
+/** What is not within its tolerance. */
+export const outside = ({ readings }: Measured) => readings
+  .filter((reading) => !(Math.abs(errorOf(reading)) <= reading.tolerance))
+  .map((reading) => `${reading.quantity}: ${reading.value} ${reading.units}, reference ${reading.reference}, ${errorOf(reading).toFixed(2)}% off where ${reading.tolerance.toFixed(2)}% is allowed`);
+
 /**
  * `measure(factor)` meshes and solves with every size `factor` times that of
  * the case. The result has to be within its tolerance on every mesh but the
@@ -45,10 +52,7 @@ export function sizes(name: string, size: string, measure: (factor: number) => M
   };
   describe(name, () => {
     test.each(refine ? [...nearby, FINER] : nearby)("is within its tolerances at %f times the size", (factor) => {
-      for (const reading of at(factor).readings) {
-        const { quantity, value, units, reference, tolerance } = reading;
-        expect(Math.abs(errorOf(reading)), `${quantity}: ${value} ${units}, reference ${reference}`).toBeLessThanOrEqual(tolerance);
-      }
+      expect(outside(at(factor))).toEqual([]);
     });
     if (refine) test("does not get worse with smaller elements", () => {
       for (const [coarse, fine] of [[COARSER, 1], [1, FINER]] as const) {
@@ -64,7 +68,7 @@ export function sizes(name: string, size: string, measure: (factor: number) => M
   return made;
 }
 
-/** Rows of the table in docs/architecture/mesher.md. */
+/** Rows of the tables in docs/architecture/mesher.md. */
 function print(name: string, size: string, made: ReadonlyMap<number, Measured>, nearby: readonly number[]): void {
   const nominal = made.get(1);
   if (!nominal) return;

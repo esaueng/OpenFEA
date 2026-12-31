@@ -1,6 +1,7 @@
 /** From a mesh to a result, through the packages the app uses and with its quality gate. */
 import { readFileSync } from "node:fs";
-import { integrateFacet, type SolverSurfaceMesh } from "@openfea/core";
+import { assembleNodalLoadVectorWithDiagnostics, integrateFacet, type OpenFEAModelJson, type SolverSurfaceMesh, type SurfaceFacetJson } from "@openfea/core";
+import { buildOpenFeaCoreModelForStudy } from "@openfea/core-adapter";
 import { trySolveOpenFeaCoreStudy } from "@openfea/core-adapter/solve";
 import { enforceWasmMeshQualityGate, parseGmshMeshToCoreVolumeMesh, type CoreVolumeMeshArtifact } from "@openfea/mesh-intake";
 import { isStructuralResultSummary, StudySchema, type DisplayModel, type ResultField, type StructuralResultSummary, type Study } from "@openfea/schema";
@@ -80,30 +81,84 @@ function trianglesOf(mesh: BodyMesh, face: number): Uint32Array {
 
 /**
  * Compares the size and the place of every face of the mesh with those of the
- * part, so a load can not sit on another face than the one it names. Triangles
- * for display give the centres, and the areas of some faces, so neither is
- * exact on a curved face.
+ * part. Triangles for display give the centres, and the areas of some faces,
+ * so neither is exact on a curved face.
  */
 export function requireFaces(artifact: CoreVolumeMeshArtifact, faces: readonly Face[], unitInMm: number): void {
-  const sums = faces.map(() => ({ area: 0, moment: [0, 0, 0] as Point }));
+  const facets = faces.map((): SurfaceFacetJson[] => []);
   for (const facet of artifact.surfaceFacets) {
-    const sum = sums[faces.findIndex((_face, number) => faceId(number) === facet.sourceFaceId)];
-    if (!sum) throw new Error(`The part has no face ${facet.sourceFaceId}.`);
-    const { area, centroid } = integrateFacet(artifact.nodes.coordinates, facet.nodes);
-    sum.area += area;
-    centroid.forEach((value, axis) => (sum.moment[axis]! += value * area));
+    const face = facets[faces.findIndex((_face, number) => faceId(number) === facet.sourceFaceId)];
+    if (!face) throw new Error(`The part has no face ${facet.sourceFaceId}.`);
+    face.push(facet);
   }
-  const unitInM = unitInMm / 1000;
-  sums.forEach(({ area, moment }, number) => {
-    const { area: exact, center } = faces[number]!;
-    const off = Math.hypot(...moment.map((value, axis) => value / area - center[axis]! * unitInM));
-    if (!(Math.abs(area / (exact * unitInM ** 2) - 1) < FACE_TOLERANCE && off < FACE_TOLERANCE * Math.sqrt(area))) {
-      throw new Error(`Face ${number} of the mesh is not that of the part: ${area * 1e6} mm², its centre ${off * 1000} mm away.`);
-    }
+  faces.forEach(({ area, center }, number) => {
+    requirePlace(`Face ${number} of the mesh`, artifact.nodes.coordinates, facets[number]!, {
+      area: area * unitInMm ** 2,
+      center: center.map((value) => value * unitInMm) as Point
+    });
   });
 }
 
-const FACE_TOLERANCE = 0.005;
+/** `place` in mm, the coordinates in m. */
+function requirePlace(what: string, coordinates: ArrayLike<number>, facets: readonly Pick<SurfaceFacetJson, "nodes">[], place: Face): void {
+  let area = 0;
+  const moment: Point = [0, 0, 0];
+  for (const { nodes } of facets) {
+    const facet = integrateFacet(coordinates, nodes);
+    area += facet.area * 1e6;
+    facet.centroid.forEach((value, axis) => (moment[axis]! += value * 1000 * facet.area * 1e6));
+  }
+  const off = Math.hypot(...moment.map((value, axis) => value / area - place.center[axis]!));
+  if (!(Math.abs(area / place.area - 1) < PLACE_TOLERANCE && off < PLACE_TOLERANCE * Math.sqrt(area))) {
+    throw new Error(`${what} is not where it should be: ${area} mm² instead of ${place.area} mm², its centre ${off} mm away.`);
+  }
+}
+
+const PLACE_TOLERANCE = 0.005;
+
+/** Where a case is loaded and held, in mm and N, written down apart from the study and its face numbers. */
+export type Acting = {
+  load: Face & { force: Readonly<Point> };
+  /** In the order of the constraints. Without components the face rests on a bed. */
+  supports: (Face & { components?: readonly ("x" | "y" | "z")[] })[];
+};
+
+/**
+ * Looks at the model that the adapter makes of the study, which is what is
+ * solved: whether the facets it loads, the nodes it holds and the force it
+ * applies are those of the case. The reaction alone can not tell, because it
+ * is the applied force wherever that acts.
+ */
+export function requireActing(model: OpenFEAModelJson, { load, supports }: Acting): void {
+  const { coordinates } = model.nodes;
+  const facets = model.surfaceFacets ?? [];
+  const inSet = (name: string) => {
+    const ids = new Set(model.surfaceSets?.find((set) => set.name === name)?.facets);
+    return facets.filter(({ id }) => ids.has(id));
+  };
+  const [applied, ...others] = model.loads;
+  if (!applied || others.length || !("surfaceSet" in applied)) throw new Error("The model does not have one load on a face.");
+  requirePlace("The loaded surface", coordinates, inSet(applied.surfaceSet), load);
+  const { totalAppliedForce } = assembleNodalLoadVectorWithDiagnostics(model, [applied.name]).diagnostics;
+  // A pressure all around has no resultant, so the error is held against it over the whole face.
+  const scale = Math.hypot(...load.force) || ("pressure" in applied ? applied.pressure * load.area * 1e-6 : 0);
+  const off = Math.hypot(...totalAppliedForce.map((value, axis) => value - load.force[axis]!));
+  if (!(off < 1e-6 * scale)) throw new Error(`The applied force is ${totalAppliedForce.join(", ")} N instead of ${load.force.join(", ")} N.`);
+
+  if (model.boundaryConditions.length !== supports.length) throw new Error(`The model has ${model.boundaryConditions.length} supports instead of ${supports.length}.`);
+  supports.forEach(({ components, ...place }, index) => {
+    const condition = model.boundaryConditions[index]!;
+    if (condition.type === "elasticSupport" && !components) {
+      requirePlace("The bed", coordinates, inSet(condition.surfaceSet), place);
+      return;
+    }
+    if (condition.type !== "fixed" || condition.components.join() !== components?.join()) throw new Error(`Support ${index + 1} is not of the kind it should be.`);
+    const held = new Set(model.nodeSets.find((set) => set.name === condition.nodeSet)?.nodes);
+    const between = facets.filter(({ nodes }) => nodes.every((node) => held.has(node)));
+    requirePlace(`Support ${index + 1}`, coordinates, between, place);
+    if (new Set(between.flatMap(({ nodes }) => nodes)).size !== held.size) throw new Error(`Support ${index + 1} also holds nodes elsewhere.`);
+  });
+}
 
 /** A study of a steel part whose supports and loads name faces by number. */
 export function steelStudy(constraints: { type: Study["constraints"][number]["type"]; face: number; parameters?: object }[], load: { type: "force" | "pressure"; face: number; parameters: object }): Study {
@@ -151,8 +206,11 @@ export type Solved = {
   displacementAt: (node: number) => Readonly<Point>;
 };
 
-export function solve(study: Study, displayModel: DisplayModel, artifact: CoreVolumeMeshArtifact): Solved {
-  const outcome = trySolveOpenFeaCoreStudy({ study: studyWithWasmMeshSummary({ study, artifact }), runId: "run-accuracy", displayModel });
+export function solve(study: Study, displayModel: DisplayModel, artifact: CoreVolumeMeshArtifact, acting: Acting): Solved {
+  const meshed = studyWithWasmMeshSummary({ study, artifact });
+  // The solve below builds the same model again and does not give it out.
+  requireActing(buildOpenFeaCoreModelForStudy(meshed, displayModel).model, acting);
+  const outcome = trySolveOpenFeaCoreStudy({ study: meshed, runId: "run-accuracy", displayModel });
   if (!outcome.ok) throw new Error(outcome.reason);
   const { summary, fields, surfaceMesh } = outcome.result;
   if (!isStructuralResultSummary(summary)) throw new Error("The result is not a structural one.");
