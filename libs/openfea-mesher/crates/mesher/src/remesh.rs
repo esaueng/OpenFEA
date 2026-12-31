@@ -373,12 +373,17 @@ fn fit_chain(work: &mut Work<'_>, c: usize, plan: &[f64]) {
     }
     let mut barred = 0;
     while work.chains[c].nodes.len() > plan.len() {
-        // Merge the nodes whose neighbours are closest together in the plan.
+        // Merge the nodes whose neighbours are closest together in the plan. One
+        // node too many does less harm than a piece as long as those that are
+        // split above. Between two curved edges that meet at a few degrees, as in
+        // a thread, the nodes next to the tip can not be merged. The one that was
+        // just made in a long piece then went again, and the piece stayed.
         let run = &work.chains[c];
         let mut order: Vec<(f64, f64)> = run
             .s
             .windows(3)
             .map(|s| (rank(plan, s[2]) - rank(plan, s[0]), s[1]))
+            .filter(|gap| gap.0 <= WIDEST)
             .collect();
         order.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
         // A merge brings its neighbours further apart. They wait for the next
@@ -695,6 +700,28 @@ mod tests {
         }
         assert!(refused_untouched(along(0.3, &all), 1_500));
         assert!(!refused_untouched(along(0.3, &all), 50_000));
+    }
+
+    /// The faces of this thread end in tips of a few degrees between two curved
+    /// edges. The nodes crowded there can not be merged, so a chain with enough
+    /// nodes lost those just made in its long pieces, and these stayed.
+    #[test]
+    fn long_pieces_of_a_crowded_chain_stay_divided() {
+        let shape = shapes::of_the_list("tapped-block");
+        let part = shape.part();
+        let wishes = Wishes::new(MeshOptions::new(1.45));
+        let seed = seed_solid(&Prepared::new(&part).unwrap(), 1.45).unwrap();
+        let mut work = remesh(seed, &wishes, &[]).unwrap();
+        let mut long = 0;
+        for c in 0..work.chains.len() {
+            let plan = plan(&work, c, false, &wishes).unwrap();
+            fit_chain(&mut work, c, &plan);
+            let steps = |s: &[f64]| rank(&plan, s[1]) - rank(&plan, s[0]);
+            let pieces = work.chains[c].s.windows(2);
+            long += pieces.filter(|s| steps(s) > WIDEST + 1e-9).count();
+        }
+        // Where a triangle would turn over there is no room for a node.
+        assert!(long <= 3, "{long}");
     }
 
     #[test]
