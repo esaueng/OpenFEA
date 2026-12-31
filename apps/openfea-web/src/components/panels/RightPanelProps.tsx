@@ -154,6 +154,8 @@ export interface RightPanelProps {
   /** Stops a running convergence ladder (its in-flight mesh or solve worker); no record is saved. */
   onCancelMeshConvergence?: () => void;
   convergenceBusy?: boolean;
+  /** A check of the answer goes on, between its solves too. */
+  isCheckingAnswer?: boolean;
   convergenceProgress?: string;
   onUpdateSolverSettings?: (settings: SolverSettingsPatch) => void;
   onChangeStudyType?: (type: SupportedStudyType) => void;

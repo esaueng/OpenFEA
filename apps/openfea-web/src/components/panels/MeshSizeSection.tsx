@@ -44,13 +44,15 @@ function sizeError(typedMm: number, largestMm: number | undefined, unitSystem: U
   return null;
 }
 
-export function MeshSizeSection({ study, unitSystem, form, meshed, disabled, onChange }: {
+export function MeshSizeSection({ study, unitSystem, form, meshed, disabled, isCheckingAnswer, onChange }: {
   study: Study;
   unitSystem: UnitSystem;
   form: MeshSizeForm;
   /** The panel shows the counts of a finished mesh, so the plan does not repeat them. */
   meshed: boolean;
   disabled: boolean;
+  /** The study can take a finer mesh by itself, while somebody types a size here. */
+  isCheckingAnswer?: boolean;
   onChange?: (sizing: MeshSizing) => void;
 }) {
   const { preset, targetSizeMm } = study.meshSettings;
@@ -85,6 +87,7 @@ export function MeshSizeSection({ study, unitSystem, form, meshed, disabled, onC
         example={unitSystem === "US" ? "0.1 in" : "2 mm"}
         placeholder={askedMm === undefined && plan ? quantityText(Number(plan.sizeMm.toPrecision(4)), "length", unitSystem) : "From the preset"}
         optional
+        keepsText={isCheckingAnswer}
         check={(sizeMm) => sizeError(sizeMm, plan?.largestSizeMm, unitSystem)}
         disabled={disabled}
         onTyped={setTypedMm}

@@ -49,6 +49,7 @@ function line(quality: ResultQuality, id: QualityLine["id"]): QualityLine {
   return found;
 }
 
+const belowYield: QualityLine = { id: "yield", label: "Stress against yield", value: "22%", status: "pass", detail: "It stays below yield." };
 const assess = (summary: StructuralResultSummary, meshes: QualityLine = uncompared, rest: Partial<ResultQualityInput> = {}) =>
   assessResultQuality({ summary, study, displayModel: null, unitSystem: "SI", meshes, ...rest });
 
@@ -60,6 +61,13 @@ describe("result quality", () => {
     expect(assess(structural(), settled)).toMatchObject({ status: "pass", headline: "All checks passed" });
     // The answer names the place of the highest stress, so it is not a check of its own.
     expect(assess(structural({}, { ...solveRecord, stress: { elementPeak: 40, peakSite: "inside_corner" } }), settled).lines.some(({ id }) => id === "peak_location")).toBe(false);
+  });
+
+  test("a static solve has yield beside its mesh and its balance, as one more thing to check where it is passed", () => {
+    const assessWith = (yields: QualityLine) => assess(structural(), settled, { yields });
+    expect(assessWith(belowYield).lines.map(({ id }) => id)).toEqual(expect.arrayContaining(["equilibrium", "convergence", "yield"]));
+    expect(assessWith(belowYield)).toMatchObject({ status: "pass", headline: "All checks passed" });
+    expect(assessWith({ ...belowYield, value: "109%", status: "check" })).toMatchObject({ status: "check", headline: "1 to check" });
   });
 
   test("the other analyses can not be compared here, and say what a finer mesh changes", () => {

@@ -79,8 +79,9 @@ export function createMeshController(runtime: WorkspaceRuntime, services: MeshSe
       services.cancelMeshing("Mesh generation stopped.");
     },
 
-    async runConvergence(caseId: string, probe?: ConvergenceProbe): Promise<void> {
-      if (!edits.commit()) return;
+    /** Without `commits` what somebody types at the moment stays in its field. */
+    async runConvergence(caseId: string, probe?: ConvergenceProbe, { commits = true } = {}): Promise<void> {
+      if (commits && !edits.commit()) return;
       const state = store.getState();
       const { project, displayModel } = state.document;
       const study = studyOf(state);

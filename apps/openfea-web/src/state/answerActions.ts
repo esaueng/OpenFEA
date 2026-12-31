@@ -20,6 +20,7 @@ import { patchSlice, sessionOf, studyOf, withMessage, withoutComparison } from "
 
 export type StripAction = (
   | AnalysisAction
+  | { id: "check_answer" }
   | { id: "stop" }
   | { id: "size_is_right" }
   | { id: "size_is_wrong" }
@@ -65,7 +66,7 @@ export function answerButtons(actions: readonly StripAction[], context: AnswerBu
 
 export const HOLD_TOO = "Hold it there too";
 
-const NEEDS_RUN: ReadonlySet<StripAction["id"]> = new Set(["run", "run_again", "run_with_settings", "run_on_mesh", "check_finer_meshes"]);
+const NEEDS_RUN: ReadonlySet<StripAction["id"]> = new Set(["run", "run_again", "run_with_settings", "run_on_mesh", "check_finer_meshes", "check_answer"]);
 
 /** The section an action opens, for the ones that only do that. */
 function sectionOf(action: StripAction, { study, canRun }: AnswerButtonContext): StepId | null {
@@ -83,6 +84,7 @@ function buttonText(action: StripAction, step: StepId | null, { study, unitSyste
   switch (action.id) {
     case "run": return { label: "Run simulation" };
     case "run_again": return { label: "Run again" };
+    case "check_answer": return { label: "Check this answer" };
     case "stop": return { label: "Stop" };
     case "go_to": return { label: `Go to ${stepLabel(action.step, study)}` };
     case "use_part_with_fillets": return { label: "Use a part with fillets" };
@@ -101,7 +103,7 @@ function buttonText(action: StripAction, step: StepId | null, { study, unitSyste
   }
 }
 
-type ActionWorkspace = Pick<Workspace, "store" | "select" | "edits" | "documents" | "entries" | "selection" | "viewer" | "runs" | "meshes" | "playback" | "exports" | "openSheet" | "showForm">;
+type ActionWorkspace = Pick<Workspace, "store" | "select" | "edits" | "documents" | "entries" | "selection" | "viewer" | "runs" | "meshes" | "answerCheck" | "playback" | "exports" | "openSheet" | "showForm">;
 
 export const focusNext = (selector: string) => void requestAnimationFrame(() => document.querySelector<HTMLElement>(selector)?.focus());
 
@@ -139,7 +141,9 @@ function act(workspace: ActionWorkspace, action: StripAction): void {
     case "run":
     case "run_again":
       return void runs.start();
+    case "check_answer": return void workspace.answerCheck.start();
     case "stop":
+      if (state.check) return workspace.answerCheck.stop();
       if (state.run.active) return void runs.stop();
       return state.mesh.convergence ? meshes.cancelConvergence() : meshes.cancel();
     case "go_to": return open(action.step);
@@ -180,7 +184,7 @@ function act(workspace: ActionWorkspace, action: StripAction): void {
       return showLoadCase(workspace, action.caseId);
     case "hold_too": return documents.holdThePart();
     case "check_finer_meshes": return void meshes.runConvergence(action.caseId);
-    case "accept": return open("results", openAcceptForm);
+    case "accept": return askForReason(workspace);
     case "report":
       // The report takes its pictures from the view of the results.
       selection.goToStep("results");
@@ -277,6 +281,13 @@ export async function showPlace({ store, runs, viewer, playback }: Pick<Workspac
 }
 
 export const ACCEPT_FORM_ID = "accept-point";
+
+/** Opens the question whether the stress at a point matters, with the cursor in the reason. */
+export function askForReason({ selection, showForm }: Pick<Workspace, "selection" | "showForm">): void {
+  selection.goToStep("results");
+  showForm();
+  requestAnimationFrame(openAcceptForm);
+}
 
 function openAcceptForm(): void {
   const form = document.getElementById(ACCEPT_FORM_ID);

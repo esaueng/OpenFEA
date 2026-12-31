@@ -4,6 +4,8 @@ import { readCloudBackupPreference, restoreEncryptedCloudBackup } from "../cloud
 import { LYING_PHONE_QUERY, matchesMedia, ONE_COLUMN_QUERY, PHONE_QUERY } from "../hooks/useMediaQuery";
 import { createProjectShelf, type ProjectShelf } from "../lib/projectShelf";
 import type { ThemeMode } from "../workspaceViewTypes";
+import { askForReason } from "./answerActions";
+import { createAnswerCheck } from "./answerCheck";
 import { loadAnswerRule } from "./answerRule";
 import { resultViewCommands } from "./commands";
 import { createWorkspaceSelectors } from "./derived";
@@ -78,13 +80,23 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
     }
   });
   const meshes = createMeshController(runtime, services);
+  const answerCheck = createAnswerCheck(runtime, { runs, meshes }, () => askForReason({ selection, showForm }));
   const live = createLiveController(runtime, services);
   const liveSurface = createLiveSurface(runtime, clock ?? browserClock);
   const playback = createPlaybackController(runtime, services, clock);
   const exports = createExportController(runtime, services, playback);
   const comparison = createComparisonActions(runtime);
   const results = createResultLoader(runtime, { getResults: services.getResults, loadStored: storage.loadResults, restoreBackup: restoreEncryptedCloudBackup }, runs.showVariant);
-  const projects = createProjectActions(runtime, services, { runs, meshes, persistence, storage, results });
+  const projects = createProjectActions(runtime, services, {
+    runs: {
+      abandon() {
+        // Before its run ends, which it would take for a stop.
+        answerCheck.abandon();
+        runs.abandon();
+      }
+    },
+    meshes, persistence, storage, results
+  });
   if (opened) persistence.adopt(opened);
 
   /** The stored projects, where the open one is edited through the workspace instead of behind its back. */
@@ -175,6 +187,7 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
     persistence,
     runs,
     meshes,
+    answerCheck,
     playback,
     /** The pointer is at the slider of a load, or has left it. */
     setLiveInvited(isInvited: boolean): void {

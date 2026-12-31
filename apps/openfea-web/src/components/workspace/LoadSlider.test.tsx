@@ -159,7 +159,7 @@ describe("the load under the answer", () => {
     expect(state().live.isInvited).toBe(false);
   });
 
-  test("is not there where no answer can follow a load, nor while a run has the study", async () => {
+  test("is not there where no answer can follow a load, nor while a run or a check has the study", async () => {
     await show("modal_analysis");
     expect(screen.queryByRole("slider")).toBeNull();
     cleanup();
@@ -167,5 +167,10 @@ describe("the load under the answer", () => {
     expect(slider()).toBeTruthy();
     act(() => store.update((current) => patchSlice(current, "run", { active: { studyId: studyOf(state())!.id, runId: "run-2" } as never })));
     expect(screen.queryByRole("slider")).toBeNull();
+    // Between the solves of a check it does not come back.
+    act(() => store.update((current) => ({ ...patchSlice(current, "run", { active: null }), check: { studyId: studyOf(current)!.id, number: 1, step: { id: "solve" } } })));
+    expect(screen.queryByRole("slider")).toBeNull();
+    act(() => store.update((current) => ({ ...current, check: null })));
+    expect(slider()).toBeTruthy();
   });
 });

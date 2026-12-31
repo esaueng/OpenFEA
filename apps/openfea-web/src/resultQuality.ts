@@ -11,7 +11,7 @@ import { formatResultMetric, lengthForUnits, type UnitSystem } from "./unitDispl
 export type QualityStatus = "pass" | "check" | "concern";
 
 export interface QualityLine {
-  id: "source" | "record" | "mesh" | "shape" | "equilibrium" | "residual" | "displacement_size" | "stress_jump" | "energy_error" | "convergence" | "peak_location" | "time_step" | "modes" | "effective_mass" | "load_applied" | "load_carried" | "contact" | "contact_settled" | "peak_in_sweep" | "partly_solved" | "solver_fault" | "solver_memory" | "reaction";
+  id: "source" | "record" | "mesh" | "shape" | "equilibrium" | "residual" | "displacement_size" | "stress_jump" | "energy_error" | "convergence" | "peak_location" | "time_step" | "modes" | "effective_mass" | "load_applied" | "load_carried" | "contact" | "contact_settled" | "peak_in_sweep" | "partly_solved" | "solver_fault" | "solver_memory" | "reaction" | "yield";
   label: string;
   value: string;
   status: QualityStatus;
@@ -30,8 +30,9 @@ export interface ResultQualityInput {
   study: Study;
   displayModel: Pick<DisplayModel, "coreCloudGeometry" | "dimensions"> | null | undefined;
   unitSystem: UnitSystem;
-  /** What finer meshes say of a static study, which only its answer knows. */
+  /** What finer meshes say of a static study, and how far its stress is from yield. Only its answer knows both. */
   meshes?: QualityLine;
+  yields?: QualityLine;
 }
 
 /** Upper limits for pass and check; anything above the second is a concern. */
@@ -69,7 +70,7 @@ export function assessResultQuality(input: ResultQualityInput): ResultQuality {
     ...warningLines(summary, input.study),
     ...(isStructuralResultSummary(summary) && summary.nonlinear ? nonlinearLines(summary.nonlinear) : []),
     ...(isStructuralResultSummary(summary) && summary.frequencyResponse ? [sweepLine(summary.frequencyResponse)] : []),
-    ...(input.study.type === "static_stress" ? (input.meshes ? [input.meshes] : []) : [notCompared(summary)])
+    ...(input.study.type === "static_stress" ? [input.meshes, input.yields].filter((line) => line !== undefined) : [notCompared(summary)])
   ];
   return finish(input.meshes?.status === "pass" ? lines.map(settledByMeshes) : lines);
 }

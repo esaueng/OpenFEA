@@ -6,7 +6,7 @@ import { roundUp } from "../../roundUp";
 import { entryName, pullableQuantity, storedQuantity } from "../../state/entryCommands";
 import { valueText } from "../../state/goals";
 import { useWorkspace, useWorkspaceState } from "../../state/workspace";
-import { isSolverRunning, studyOf } from "../../state/workspaceState";
+import { isSolving, studyOf } from "../../state/workspaceState";
 import { displayUnitText } from "../../unitDisplay";
 import "../../styles/slider.css";
 
@@ -26,7 +26,7 @@ export function LoadSlider() {
   const { select } = useWorkspace();
   const load = useWorkspaceState((state) => {
     const study = studyOf(state);
-    if (study?.type !== "static_stress" || state.comparison || state.exports.capturing || isSolverRunning(state) || state.mesh.active || state.mesh.convergence) return undefined;
+    if (study?.type !== "static_stress" || state.comparison || state.exports.capturing || isSolving(state) || state.mesh.active) return undefined;
     const openId = select.pulledLoadId(state);
     return study.loads.find(({ id }) => id === openId) ?? study.loads.find((item) => pullableQuantity(item));
   });

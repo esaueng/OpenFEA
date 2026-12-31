@@ -517,22 +517,35 @@
   grid-row-end: span 2;
 }
 
+.answer-card.open:not([data-sign="question"], [data-sign="problem"]) {
+  grid-template-rows: auto 1fr auto;
+}
+
 .answer-card.open:not([data-sign="question"], [data-sign="problem"]) > .answer-text {
-  grid-area: 2 / 2;
+  grid-area: 2 / 2 / span 2;
+  align-self: start;
+}
+
+/* Over the load and the buttons, where the open card has the room. */
+.answer-card > .answer-trust {
+  grid-area: 1 / 3 / span 2 / -1;
+  align-self: start;
+  min-width: 240px;
 }
 
 .answer-card > .load-slider {
   grid-area: 1 / 3 / span 2;
 }
 
-/* They stay where they are as the card opens. */
-.answer-card.open > :is(.answer-gauge, .load-slider, .answer-actions) {
-  align-self: end;
-}
-
 .answer-card:not([data-sign="question"], [data-sign="problem"]) > .answer-actions {
   grid-area: 1 / 4 / span 2;
   flex-direction: column;
+}
+
+/* They stay where they are as the card opens. */
+.answer-card.open:not([data-sign="question"], [data-sign="problem"]) > :is(.answer-gauge, .load-slider, .answer-actions) {
+  grid-row: 3;
+  align-self: end;
 }
 
 .answer-card:not(.open) > .answer-text {
@@ -627,6 +640,47 @@
 .answer-figures dd {
   margin: 0;
   text-align: right;
+}
+
+.answer-trust {
+  margin: 0 0 var(--sp-2);
+  padding: var(--sp-15) 0 var(--sp-2);
+  border-bottom: var(--border-thin);
+  list-style: none;
+}
+
+.answer-trust > li {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: 2px 0;
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.answer-trust svg {
+  flex: none;
+  color: var(--color-warning);
+}
+
+.answer-trust [data-status="pass"] svg {
+  color: var(--color-success);
+}
+
+.answer-trust [data-status="info"] svg {
+  color: var(--color-text-muted);
+}
+
+.answer-trust [data-status="concern"] svg {
+  color: var(--color-error);
+}
+
+/* The word of the answer has the color of its sign, these do not. */
+.answer-card[data-sign] .answer-trust strong {
+  margin-left: auto;
+  color: var(--color-text);
+  font-weight: var(--fw-medium);
 }
 
 .answer-links {

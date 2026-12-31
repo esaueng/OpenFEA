@@ -12,13 +12,15 @@ export type Typed = { store: () => void } | { problem: string; at?: number } | n
 /**
  * The text of one or more boxes that are stored together. `stored` stands for
  * what the study has: once that changes, by undo or by another field on the same
- * value, the text is dropped. Spread `group` around the boxes.
+ * value, the text is dropped. With `keepsText` it stays, for a value that changes
+ * without a press of the user's. Spread `group` around the boxes.
  */
-export function useStoredText({ name, stored, shown, read }: { name: string; stored: unknown; shown: readonly string[]; read: (texts: readonly string[]) => Typed }) {
+export function useStoredText({ name, stored, shown, read, keepsText = false }: { name: string; stored: unknown; shown: readonly string[]; read: (texts: readonly string[]) => Typed; keepsText?: boolean }) {
   const group = useRef<HTMLDivElement>(null);
   const [typed, setTyped] = useState<{ texts: readonly string[]; over: string; left: boolean } | null>(null);
   const over = JSON.stringify(stored) ?? "";
-  const current = typed?.over === over ? typed : null;
+  if (typed && typed.over !== over && keepsText) setTyped({ ...typed, over });
+  const current = typed && (keepsText || typed.over === over) ? typed : null;
   const reading = current && read(current.texts);
   const refused = reading && "problem" in reading ? reading : null;
   const problem = refused?.problem ?? null;
@@ -123,7 +125,7 @@ function useNumberKeys(steps: NumberSteps | undefined, isTyped: boolean) {
 }
 
 /** One number with its unit. It takes other units too, such as "5 kN" or "2 in". */
-export function StoredQuantityField({ name, label = name, what = name, kind, value, unitSystem, example, placeholder = example, plain = (text) => text, optional = false, check, steps, onStore, onTyped, takesCursor = false, onCursorTaken, ...box }: {
+export function StoredQuantityField({ name, label = name, what = name, kind, value, unitSystem, example, placeholder = example, plain = (text) => text, optional = false, keepsText, check, steps, onStore, onTyped, takesCursor = false, onCursorTaken, ...box }: {
   /** Names the field in messages, and on screen where no `label` does. */
   name: string;
   label?: ReactNode;
@@ -142,6 +144,8 @@ export function StoredQuantityField({ name, label = name, what = name, kind, val
   plain?: (text: string) => string;
   /** An emptied field stores that there is no value. */
   optional?: boolean;
+  /** What is typed outlives another stored value. */
+  keepsText?: boolean;
   /** Why a number that can be read cannot be stored, or null. */
   check?: (stored: number) => string | null;
   /** Lets the arrow keys change it. */
@@ -159,6 +163,7 @@ export function StoredQuantityField({ name, label = name, what = name, kind, val
     name,
     stored: value,
     shown: [shown],
+    keepsText,
     read([text = ""]) {
       const parsed = parse(text);
       if (!parsed.ok) {

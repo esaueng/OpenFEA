@@ -10,6 +10,8 @@ export interface HistoryEntry {
   label: string;
   project: Project;
   activeStudyId: string | null;
+  /** The check of the answer made it, and not the user. */
+  byCheck?: true;
 }
 
 /**
@@ -50,7 +52,7 @@ export function studyById(project: Project | null, studyId: string | null | unde
 /** An undoable edit. `label` names it in the Undo and Redo tooltips; `change` says what happened. */
 export function commitProject(
   document: DocumentState,
-  { label, change = `${label}.` }: { label: string; change?: string },
+  { label, change = `${label}.`, byCheck }: { label: string; change?: string; byCheck?: true },
   project: Project,
   activeStudyId: string | null = document.activeStudyId
 ): DocumentState {
@@ -59,7 +61,7 @@ export function commitProject(
     ...document,
     project,
     activeStudyId: resolveActiveStudyId(project, activeStudyId),
-    undo: [...document.undo, { label, project: document.project, activeStudyId: document.activeStudyId }].slice(-HISTORY_LIMIT),
+    undo: [...document.undo, { label, project: document.project, activeStudyId: document.activeStudyId, ...(byCheck ? { byCheck } : {}) }].slice(-HISTORY_LIMIT),
     redo: [],
     lastChange: change
   };

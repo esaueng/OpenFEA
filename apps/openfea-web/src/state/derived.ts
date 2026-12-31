@@ -30,6 +30,8 @@ import { answerButtons, type AnswerButton } from "./answerActions";
 import { isAnalysisAnswer, judgedByRule, staticAnswerOf, type StudyAnswer } from "./answerRule";
 import { answerStrip, phoneButtons, resultStatement, statementText, type Strip } from "./answerStrip";
 import { resultColorScaleFor } from "./colorScale";
+import { nextCheckStep, type CheckStep } from "./checkSteps";
+import { trustOf } from "./trust";
 import { gapsOf, meshGaps, missingText, type Gap } from "./gaps";
 import { goalOf } from "./goals";
 import { entryOf, pullableQuantity, quantityAtArrow, storedQuantity } from "./entryCommands";
@@ -50,7 +52,7 @@ import { openTable } from "./sheetTabs";
 import { createSelector } from "./store";
 import { studyToTakeOver } from "./studyCommands";
 import { loadMarkersFor, loadMarkersInCase, resultLoadMarkersFor, supportMarkersFor } from "./viewerMarkers";
-import { isSheetFolded, isSolverRunning, sessionOf, studyOf, type WorkspaceState } from "./workspaceState";
+import { isSheetFolded, isSolverRunning, isSolving, sessionOf, studyOf, type WorkspaceState } from "./workspaceState";
 
 export type WorkspaceSelectors = ReturnType<typeof createWorkspaceSelectors>;
 
@@ -421,6 +423,11 @@ export function createWorkspaceSelectors() {
   /** That of the open study; null before its first run, and while the rule that judges it is loaded. */
   const answer = (state: WorkspaceState) => answers(state).get(state.document.activeStudyId ?? "") ?? null;
   const staticAnswer = (state: WorkspaceState) => staticAnswerOf(answer(state));
+  /** What a shown answer rests on, for the card over the part. */
+  const trust = createSelector(
+    (state: WorkspaceState) => [resultSummaryForUi(state), study(state), displayModel(state), unitSystem(state), answer(state)],
+    (summary, current, model, units, said) => (summary && current && said && said.kind !== "outdated" && said.kind !== "about" ? trustOf({ summary, study: current, displayModel: model, unitSystem: units, answer: said }) : null)
+  );
   const awaitsRule = (state: WorkspaceState) => {
     const current = study(state);
     return current !== null && !state.answerRule.judge && judgedByRule(current, sessionOf(state));
@@ -474,15 +481,24 @@ export function createWorkspaceSelectors() {
       ? knownNaturalFrequencies(sessions, current, currentStudy, model)
       : null)
   );
-  const canRun = (state: WorkspaceState) => Boolean(study(state)) && gaps(state).length === 0 && !isSolverRunning(state) && !state.mesh.convergence;
+  /** Whether nothing is missing and nothing else is being solved. A check starts its own runs. */
+  const canSolve = (state: WorkspaceState) => Boolean(study(state)) && gaps(state).length === 0 && !isSolverRunning(state) && !state.mesh.convergence;
+  const canRun = (state: WorkspaceState) => canSolve(state) && !state.check;
+  /** What a check of the answer solves next, after what it has done. */
+  const checkStep = (state: WorkspaceState, done?: readonly CheckStep[]): CheckStep | null => {
+    const current = study(state);
+    const said = answer(state);
+    if (!current || (!said && awaitsRule(state) && resultData(state))) return null;
+    return nextCheckStep(said, current, done);
+  };
   /** Why the part cannot be meshed yet. The mesher builds the whole solver model, so it needs the setup of a run. */
   const meshObstacle = (state: WorkspaceState) => {
     if (isSolverRunning(state)) return "Wait for the running simulation to finish before generating a mesh.";
     const missing = meshGaps(gaps(state));
     return missing.length ? `Missing before it can be meshed: ${missingText(missing)}` : null;
   };
-  const canUndo = (state: WorkspaceState) => state.document.undo.length > 0 && !isSolverRunning(state) && !state.mesh.convergence;
-  const canRedo = (state: WorkspaceState) => state.document.redo.length > 0 && !isSolverRunning(state) && !state.mesh.convergence;
+  const canUndo = (state: WorkspaceState) => state.document.undo.length > 0 && !isSolving(state);
+  const canRedo = (state: WorkspaceState) => state.document.redo.length > 0 && !isSolving(state);
 
   const failureFor = (state: WorkspaceState, failure: { studyId: string; message: string } | null) => (failure && failure.studyId === state.document.activeStudyId ? failure.message : null);
   const runError = (state: WorkspaceState) => failureFor(state, state.run.failure);
@@ -572,9 +588,9 @@ export function createWorkspaceSelectors() {
   );
   /** What the strip over the view says of the open study, and what it offers. */
   const strip = createSelector(
-    (state: WorkspaceState) => [project(state), study(state), displayModel(state), gaps(state), state.imports.sizeQuestion, state.setup, takeOver(state), state.run, state.mesh, sessionOf(state), answer(state), awaitsRule(state) ? state.answerRule : null, viewMode(state) === "results", live(state)],
-    (current, active, model, found, sizeQuestion, setup, takesOver, run, mesh, session, currentAnswer, awaitedRule, isOnResult, currentLive) => (current && active && model
-      ? answerStrip({ project: current, study: active, displayModel: model, gaps: found, sizeQuestion, setup, takeOver: takesOver, run, mesh, session, answer: currentAnswer, awaitedRule, isOnResult, live: currentLive })
+    (state: WorkspaceState) => [project(state), study(state), displayModel(state), gaps(state), state.imports.sizeQuestion, state.setup, takeOver(state), state.run, state.mesh, state.check, sessionOf(state), answer(state), awaitsRule(state) ? state.answerRule : null, viewMode(state) === "results", live(state)],
+    (current, active, model, found, sizeQuestion, setup, takesOver, run, mesh, check, session, currentAnswer, awaitedRule, isOnResult, currentLive) => (current && active && model
+      ? answerStrip({ project: current, study: active, displayModel: model, gaps: found, sizeQuestion, setup, takeOver: takesOver, run, mesh, check, session, answer: currentAnswer, awaitedRule, isOnResult, live: currentLive })
       : null)
   );
   /** The open entry, when it has a number that is typed at its arrow. */
@@ -664,7 +680,7 @@ export function createWorkspaceSelectors() {
     frameIndexes, visualFramePosition, visualOrdinalPosition, visibleFields, playbackCacheKey,
     activeResultSelection, resultDisplayEligible, canonicalField, colorScaleKey, colorScale, pins, resolvedProbes, sectionContours, automaticDeformationFactor,
     viewMode, drawnView, quantities, cases, shownCase, newLoadCase, caseResults, shapes, positions, resultPositions, bentShape, drawnBent, showsModes,
-    modelBodyIds, gaps, movement, takeOver, answer, staticAnswer, awaitsRule, figuresAreUnreal, meshCheck, comparesTwoMeshes, notJudgedWithin, outline, openRow, naturalFrequencies, canRun, canUndo, canRedo, runError, meshError, meshObstacle, runProgress, notice, liveNeeds, liveFigures, liveAnswer, holdsToText, livePicture, liveMovementPeak, openSetup, openSize, isBeyondRun, answerAtOpenSize, strip, answerActions, panelActions, phonePanelActions, reportDisabled,
+    modelBodyIds, gaps, movement, takeOver, answer, staticAnswer, awaitsRule, figuresAreUnreal, meshCheck, comparesTwoMeshes, trust, notJudgedWithin, outline, openRow, naturalFrequencies, canSolve, canRun, checkStep, canUndo, canRedo, runError, meshError, meshObstacle, runProgress, notice, liveNeeds, liveFigures, liveAnswer, holdsToText, livePicture, liveMovementPeak, openSetup, openSize, isBeyondRun, answerAtOpenSize, strip, answerActions, panelActions, phonePanelActions, reportDisabled,
     assignedFaceTints, loadMarkers, caseLoadMarkers, resultLoadMarkers, holeWallPicking, boxedEntry, shownStep, shownEntry, pickedFor, pulledLoadId, supportMarkers, printLayerOrientation, meshPreviewSurface
   };
 }

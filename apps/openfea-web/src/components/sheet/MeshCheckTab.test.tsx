@@ -113,14 +113,17 @@ describe("around a sharp corner", () => {
   test.each([
     ["past the check where stress still rises", true],
     ["on from the run where that one is too coarse to tell the rest from the corner", false]
-  ])("a finer mesh goes %s, as the strip offers it", async (_name, goesOn) => {
+  ])("a finer mesh goes %s, as the check of the answer does", async (_name, goesOn) => {
     const rungs = rungsOf().map((rung) => ({ ...rung, ...(rung.requestedPreset === "fine" ? { regions: regionsOf([240, 130, 100]), rawElementPeakVonMises: 240 } : {}) }));
     const { answer, workspace } = await show({ record: { rungs }, knowsRest: goesOn });
     expect(text()).toContain("do not agree yet");
     expect(answer().next.find(({ id }) => id === "use_finer_mesh")).toEqual({ id: "use_finer_mesh", ...(goesOn ? { beyondCheck: true } : {}) });
     expect(text()!.includes("goes on where this check ended")).toBe(goesOn);
-    const [offered] = workspace.select.answerActions(workspace.store.getState()).filter(({ action }) => action.id === "use_finer_mesh");
-    expect(screen.getByRole("button", { name: /^Run with/ }).textContent).toBe(offered!.label);
+    const finer = goesOn ? "ultra" : "fine";
+    expect(screen.getByRole("button", { name: /^Run with/ }).textContent).toBe(`Run with the ${finer} mesh`);
+    // The strip has one button for all solves on finer meshes, and that one is next in it.
+    expect(workspace.select.answerActions(workspace.store.getState())[0]!.label).toBe("Check this answer");
+    expect(workspace.select.checkStep(workspace.store.getState())).toEqual({ id: "refine", sizing: { preset: finer } });
   });
 
   test("the line follows the arrow keys and is stored once, when the key is let go", async () => {
