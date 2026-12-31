@@ -19,12 +19,12 @@ as an independent check.
 | 3–5 | WebGPU infrastructure, matrix-free Tet4 operator, CG | Built in part, switched off for product solves in July 2026, and removed in December 2026. See below. |
 | 6 | Post-processing and visualization | Done. Stress measures, displacement, safety factor, smoothing that is display-only. |
 | 7 | Product MVP workflow | Done. The OpenFEA web app. |
-| 8 | Performance pass | Partial. A ~100k-DOF browser checkpoint exists, and the solve ladder measures memory and accuracy up to the 500k ceiling in Node ([solve-ladder.md](../validation/solve-ladder.md)). The Chromium run of the direct solver and any WebKit run are outstanding. |
+| 8 | Performance pass | Partial. A ~100k-DOF browser checkpoint exists, and the solve ladder measures memory and accuracy up to the 1,000k ceiling in Node and Chromium ([solve-ladder.md](../validation/solve-ladder.md)). A WebKit run is outstanding. |
 | 9 | Solver expansion | Done on `main`. Direct solving to a guarded 500k DOF (less for compact parts), transient Newmark dynamics, modal analysis, steady-state Tet4/Tet10 conduction, tie/fuse connections and initially closed linear frictionless contact. |
 | 10 | Trust and sharing | Done. In-app validation gallery with live worker reruns, offline HTML result viewer, PDF reports, selected-state CSV/VTU. |
 | 11 | Nonlinear statics | Done. Contact that opens, with friction and small sliding; yielding without hardening; both on one Newton loop with load steps. |
 | 12 | Direct solver and new analyses | Done. The [numerical kernel](../architecture/numerical-kernel.md), linear buckling, frequency response, thermal expansion and convection. |
-| 13 | Multigrid for large static and heat studies | Done. Seconds instead of minutes from 300,000 DOF on. |
+| 13 | Multigrid for large static and heat studies | Done. Seconds instead of minutes from 300,000 DOF on, and models of up to 1,000,000 DOF. |
 
 ## Not planned here
 

@@ -43,7 +43,8 @@ export {
   structuralDofCount,
   structuralDofLimitError,
   type FactorCost,
-  type PartShape
+  type PartShape,
+  type StudySolver
 } from "./limits";
 export { outOfMemoryError } from "./memory";
 export { computeLinearElasticDMatrix } from "./material";

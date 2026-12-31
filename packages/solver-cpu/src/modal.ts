@@ -95,7 +95,7 @@ export function solveModalLinearTet(input: CpuSolverInput, options: ModalCpuOpti
   if (!normalized.ok) return normalized;
   const { model } = normalized;
   const dofs = structuralDofCount(model);
-  const maxDofs = boundedStructuralMaxDofs(options.maxDofs);
+  const maxDofs = boundedStructuralMaxDofs(options.maxDofs, "factorization");
   const limitError = structuralDofLimitError(dofs, maxDofs);
   const dofLimit = { maximum: maxDofs, appliedTo: "solve_model" as const, sourceDofs: dofs, solveDofs: dofs };
   if (limitError) return failure(limitError.code, limitError.message, { dofs, sourceDofs: dofs, dofLimit });

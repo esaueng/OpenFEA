@@ -1,7 +1,7 @@
 import { durationBucket, isAnalyticsEnabled, trackDetail, trackUsage } from "../analytics";
 import type { ConvergenceProbe } from "../meshConvergence";
 import { amendProject, replaceStudy, studyById } from "./projectDocument";
-import { meshInputsSignature, runInputsSignature } from "./runInputs";
+import { meshFits, runInputsSignature } from "./runInputs";
 import { errorMessage, isAbortError, log, say, type WorkspaceRuntime } from "./runtime";
 import type { WorkspaceServices } from "./services";
 import { isSolverRunning, isSolving, patchSlice, reasonAfterMeshing, studyOf, withLogNote, withMessage, withNews } from "./workspaceState";
@@ -44,7 +44,7 @@ export function createMeshController(runtime: WorkspaceRuntime, services: MeshSe
         const { document } = store.getState();
         const latest = studyById(document.project, study.id);
         // A run that started meanwhile has a mesh of its own, and its results would be outdated with this one.
-        if (!isWanted() || !document.project || !latest || isSolving(store.getState()) || meshInputsSignature(document.project, latest) !== meshInputsSignature(project, study)) return;
+        if (!isWanted() || !document.project || !latest || isSolving(store.getState()) || !meshFits(meshed.study.meshSettings, { project, study }, { project: document.project, study: latest })) return;
         const amend = hooks.amend ?? ((change) => change());
         amend(() => store.update((current) => withLogNote({
           ...current,
@@ -89,7 +89,7 @@ export function createMeshController(runtime: WorkspaceRuntime, services: MeshSe
           const latest = studyById(current.document.project, study.id);
           const idle = patchSlice(current, "mesh", { active: null });
           if (!current.document.project || !latest) return idle;
-          const inputsChanged = meshInputsSignature(current.document.project, latest) !== meshInputsSignature(project, study);
+          const inputsChanged = !meshFits(meshed.study.meshSettings, { project, study }, { project: current.document.project, study: latest });
           if (inputsChanged) return withMessage(patchSlice(idle, "mesh", { failure: { studyId: study.id, message: MESH_INPUTS_CHANGED_MESSAGE } }), MESH_INPUTS_CHANGED_MESSAGE);
           used = true;
           return withMessage({

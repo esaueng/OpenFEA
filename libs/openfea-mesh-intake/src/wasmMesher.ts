@@ -15,7 +15,7 @@ import {
   type LocalSizeTarget,
   type LocalSizingReport
 } from "./localSizing";
-import type { PartShape } from "@openfea/solve-pipeline/limits";
+import type { PartShape, StudySolver } from "@openfea/solve-pipeline/limits";
 import type { GmshElementBlock, GmshMesh, GmshPhysicalName } from "./gmshMeshParser";
 import { MESH_QUALITY_REJECT_MIN_SICN } from "./meshQualityGate";
 import { CURVATURE_MIN_SIZE_RATIO, meshNodeBudget, sizeWithinNodeBudget } from "./meshSizing";
@@ -66,6 +66,8 @@ export type StepMeshWasmOptions = MeshWasmOptions & {
    * instead of fused into one volume that would lose body identity.
    */
   bodyIdentities?: StepBodyIdentity[];
+  /** What will solve the mesh, which limits its nodes. A factorization, which allows the fewer, when omitted. */
+  solver?: StudySolver;
 };
 
 export type StepBodyIdentity = {
@@ -843,7 +845,7 @@ function meshStepSession(
       // parser collapses the whole boundary into one set.
       if (bodyNames && entityTags(gmsh, 3).some((tag) => !bodyNames.has(tag))) throw unidentifiedBodyError("missing");
       addPerSurfacePhysicalGroups(gmsh, bodyNames);
-      if (options.meshSizeMm !== undefined) assertEstimateWithinNodeBudget(gmsh, options.meshSizeMm, options.elementOrder ?? 1);
+      if (options.meshSizeMm !== undefined) assertEstimateWithinNodeBudget(gmsh, options.meshSizeMm, options.elementOrder ?? 1, options.solver);
       // Local sizing runs on the final topology (after fuse/fragment/repair),
       // so the fields reference the surface tags gmsh actually meshes.
       if (options.localSizing?.length) localSizing = applyLocalSizeFields(gmsh, options.localSizing);
@@ -854,7 +856,7 @@ function meshStepSession(
       throw new StepGeometryError("The inside of the part could not be filled with elements.");
     }
     const elementOrder = options.elementOrder ?? 1;
-    assertWithinNodeBudget(gmsh, options.meshSizeMm, elementOrder);
+    assertWithinNodeBudget(gmsh, options.meshSizeMm, elementOrder, options.solver);
 
     // Thin walls leave a tiny tail of sliver tets in the LINEAR mesh (often a
     // single element out of thousands) that no global size change reliably
@@ -867,7 +869,7 @@ function meshStepSession(
     let linearQuality = minSICNQuality(gmsh);
     if (allowNetgen && !preferQualityRepair && linearQuality !== undefined && linearQuality < MESH_QUALITY_REJECT_MIN_SICN) {
       optimizeLinearMeshWithNetgen(gmsh);
-      assertWithinNodeBudget(gmsh, options.meshSizeMm, elementOrder);
+      assertWithinNodeBudget(gmsh, options.meshSizeMm, elementOrder, options.solver);
       optimizer = "netgen";
       linearQuality = minSICNQuality(gmsh);
     }
@@ -893,7 +895,7 @@ function meshStepSession(
       // elements; a WASM crash must use the existing fresh-module retry.
       gmsh.model.mesh.setOrder(1);
       optimizeLinearMeshWithNetgen(gmsh);
-      assertWithinNodeBudget(gmsh, options.meshSizeMm, elementOrder);
+      assertWithinNodeBudget(gmsh, options.meshSizeMm, elementOrder, options.solver);
       optimizer = "netgen";
       gmsh.model.mesh.setOrder(2);
       qualityMinSICN = minSICNQuality(gmsh);
@@ -1773,14 +1775,15 @@ function optimizeLinearMeshWithNetgen(gmsh: GmshApi): void {
 }
 
 /** Refuses before meshing only what the estimate puts well past the budget; the generated mesh decides the rest. */
-function assertEstimateWithinNodeBudget(gmsh: GmshApi, sizeMm: number, elementOrder: 1 | 2): void {
+function assertEstimateWithinNodeBudget(gmsh: GmshApi, sizeMm: number, elementOrder: 1 | 2, solver?: StudySolver): void {
   const part = partShape(gmsh);
   const estimate = estimateMeshSize({ ...part, globalSize: sizeMm });
   const nodeCount = elementOrder === 2 ? estimate.tet10Nodes : estimate.tet4Nodes;
-  if (nodeCount > BUDGET_ESTIMATE_TOLERANCE * meshNodeBudget(part)) throw nodeBudgetError(part, nodeCount, sizeMm, elementOrder);
+  const maxNodes = meshNodeBudget(part, solver ?? "factorization");
+  if (nodeCount > BUDGET_ESTIMATE_TOLERANCE * maxNodes) throw nodeBudgetError(part, nodeCount, sizeMm, elementOrder, maxNodes);
 }
 
-function assertWithinNodeBudget(gmsh: GmshApi, sizeMm: number | undefined, elementOrder: 1 | 2): void {
+function assertWithinNodeBudget(gmsh: GmshApi, sizeMm: number | undefined, elementOrder: 1 | 2, solver?: StudySolver): void {
   const cornerNodes = gmsh.model.mesh.getNodes().nodeTags.length;
   // A quadratic mesh adds one node per edge, and a tetrahedral mesh has
   // nodes + tetrahedra + half its boundary triangles edges (Euler).
@@ -1788,13 +1791,14 @@ function assertWithinNodeBudget(gmsh: GmshApi, sizeMm: number | undefined, eleme
     ? cornerNodes
     : 2 * cornerNodes + tetElementCount(gmsh) + Math.round(gmsh.model.mesh.getElementsByType(2).elementTags.length / 2);
   const part = partShape(gmsh);
-  if (nodeCount > meshNodeBudget(part)) throw nodeBudgetError(part, nodeCount, sizeMm ?? part.diagonal / 10, elementOrder);
+  const maxNodes = meshNodeBudget(part, solver ?? "factorization");
+  if (nodeCount > maxNodes) throw nodeBudgetError(part, nodeCount, sizeMm ?? part.diagonal / 10, elementOrder, maxNodes);
 }
 
 const BUDGET_ESTIMATE_TOLERANCE = 1.3;
 
-function nodeBudgetError(part: PartShape, nodeCount: number, sizeMm: number, elementOrder: 1 | 2): MeshNodeBudgetError {
-  return new MeshNodeBudgetError(nodeCount, meshNodeBudget(part), sizeMm, sizeWithinNodeBudget(part, sizeMm, elementOrder, nodeCount));
+function nodeBudgetError(part: PartShape, nodeCount: number, sizeMm: number, elementOrder: 1 | 2, maxNodes: number): MeshNodeBudgetError {
+  return new MeshNodeBudgetError(nodeCount, maxNodes, sizeMm, sizeWithinNodeBudget(part, sizeMm, elementOrder, nodeCount, maxNodes));
 }
 
 function partShape(gmsh: GmshApi): PartShape {

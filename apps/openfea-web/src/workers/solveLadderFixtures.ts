@@ -20,7 +20,7 @@ export type LadderOrder = "Tet4" | "Tet10";
 export type LadderAnalysis = "static" | "modal" | "dynamic";
 
 /** Total-DOF targets, constrained DOFs included. */
-export const LADDER_RUNG_TARGET_DOFS = { "30k": 30_000, "75k": 75_000, "150k": 150_000, "300k": 300_000, "500k": 500_000 } as const;
+export const LADDER_RUNG_TARGET_DOFS = { "30k": 30_000, "75k": 75_000, "150k": 150_000, "300k": 300_000, "500k": 500_000, "750k": 750_000, "1000k": 1_000_000 } as const;
 export type LadderRung = keyof typeof LADDER_RUNG_TARGET_DOFS;
 
 /**

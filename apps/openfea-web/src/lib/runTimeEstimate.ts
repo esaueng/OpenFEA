@@ -44,7 +44,7 @@ export const SLENDER_ASPECT_RATIO_THRESHOLD = 20;
 export const LONG_RUN_WARNING_SECONDS = 120;
 
 /** The shape that costs the most, for a part whose size is unknown. */
-const CUBE: PartShape = { volume: 1, surfaceArea: 6, diagonal: Math.sqrt(3) };
+export const CUBE: PartShape = { volume: 1, surfaceArea: 6, diagonal: Math.sqrt(3) };
 
 export interface SolveTimeInput {
   analysis: EstimateAnalysis;
@@ -151,7 +151,7 @@ function uncertaintiesOf(input: SolveTimeInput): string[] {
   if (analysis === "modal" && modeCount === undefined) uncertainties.push("The number of shapes depends on the frequency range.");
   if (usesMultigrid(input)) return uncertainties;
   if (!part) uncertainties.push("The size of the part is unknown, so its shape is not accounted for.");
-  if (analysis !== "thermal" && 3 * nodes > structuralDofBudget(part ?? CUBE)) {
+  if (analysis !== "thermal" && 3 * nodes > structuralDofBudget(part ?? CUBE, "factorization")) {
     uncertainties.push("The run may need more memory than the browser has. The run is then refused, or another solver takes over.");
   }
   return uncertainties;

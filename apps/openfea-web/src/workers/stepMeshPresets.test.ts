@@ -45,7 +45,7 @@ async function meshAtPresets(lengthMm: number) {
   for (const preset of PRESETS) {
     const { sizing, part } = planStepMesh(studyWith({ preset }), registry);
     expect(part.thinnestSection).toBeCloseTo(lengthMm / 10, 2);
-    const meshed = await meshStepToMshV2(step, { elementOrder: 2, meshSizeMm: sizing.size, curvatureSegments: sizing.curvatureSegments });
+    const meshed = await meshStepToMshV2(step, { elementOrder: 2, meshSizeMm: sizing.size, curvatureSegments: sizing.curvatureSegments, solver: "multigrid" });
     const { metadata, elements, nodes } = parseGmshMeshToCoreVolumeMesh(meshed.msh, { units: "mm" });
     // Corner nodes on the rim of one bolt hole, in metres.
     const radius = lengthMm * 0.05e-3;
@@ -66,7 +66,7 @@ describe("mesh presets on a bracket", { timeout: 600_000 }, () => {
     for (const meshes of [small, large]) {
       meshes.forEach(({ part, sizing, meshed, elementType, nodeCount, rim }, index) => {
         expect(elementType).toBe("Tet10");
-        expect(nodeCount).toBeLessThanOrEqual(meshNodeBudget(part));
+        expect(nodeCount).toBeLessThanOrEqual(meshNodeBudget(part, "multigrid"));
         // The size came out as planned: no rescue and no coarsening.
         expect(meshed.budgetCoarsening).toBeUndefined();
         expect(meshed.qualityRefinement).toBeUndefined();
@@ -97,14 +97,14 @@ describe("mesh presets on a bracket", { timeout: 600_000 }, () => {
     };
     const { part, sizing, plan } = at(5);
     expect(sizing).toMatchObject({ size: 5, basis: "requested" });
-    const meshed = await meshStepToMshV2(step, { elementOrder: 2, meshSizeMm: sizing.size, curvatureSegments: sizing.curvatureSegments });
+    const meshed = await meshStepToMshV2(step, { elementOrder: 2, meshSizeMm: sizing.size, curvatureSegments: sizing.curvatureSegments, solver: "multigrid" });
     const { nodeCount } = parseGmshMeshToCoreVolumeMesh(meshed.msh, { units: "mm" }).metadata;
     // The number the Mesh panel shows before meshing.
     expect(plan).toMatchObject({ sizeMm: 5, exact: false });
     expect(plan.coarser).toBeUndefined();
     expect(plan.nodes / nodeCount).toBeGreaterThan(0.6);
     expect(plan.nodes / nodeCount).toBeLessThan(1.3);
-    expect(at(0.5).plan.coarser).toMatchObject({ maxNodes: meshNodeBudget(part) });
+    expect(at(0.5).plan.coarser).toMatchObject({ maxNodes: meshNodeBudget(part, "multigrid") });
     expect(at(0.5).plan.coarser!.sizeMm).toBeGreaterThan(0.5);
   });
 });

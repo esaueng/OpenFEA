@@ -33,10 +33,10 @@ function fixtureModel(name: string): OpenFEAModelJson {
 describe("browser solve limits", () => {
   test("browser limits deviate from historical reference limits only where documented", () => {
     // The retired cloud runner remains pinned at 100k for golden parity.
-    expect(BROWSER_SOLVE_LIMITS.maxDofs).toBe(500000);
+    expect(BROWSER_SOLVE_LIMITS.maxDofs).toBe(1_000_000);
     expect(BROWSER_SOLVE_LIMITS).toEqual({
       ...CLOUD_SOLVER_LIMITS,
-      maxDofs: 500000,
+      maxDofs: 1_000_000,
       minTimeStepSeconds: 1e-6,
       minOutputIntervalSeconds: 1e-6,
       transientFieldBytes: 256e6,
@@ -57,7 +57,7 @@ describe("browser solve limits", () => {
     ) as { deviations?: Record<string, { applied: number; reference: number }> } | undefined;
     expect(deviation).toBeDefined();
     expect(deviation?.deviations).toEqual({
-      maxDofs: { applied: 500_000, reference: 100_000 },
+      maxDofs: { applied: 1_000_000, reference: 100_000 },
       minTimeStepSeconds: { applied: 1e-6, reference: 1e-4 },
       minOutputIntervalSeconds: { applied: 1e-6, reference: 5e-4 },
       transientFieldBytes: { applied: 256e6, reference: 1.5e9 },
@@ -66,8 +66,11 @@ describe("browser solve limits", () => {
   });
 
   test("solver settings cannot raise maxDofs above the browser limit", () => {
-    const settings = boundedSolverSettings("static_stress", { maxDofs: 750000 }, fixtureModel("beam-static"), BROWSER_SOLVE_LIMITS);
-    expect(settings.maxDofs).toBe(500000);
+    const settings = boundedSolverSettings("static_stress", { maxDofs: 1_500_000 }, fixtureModel("beam-static"), BROWSER_SOLVE_LIMITS);
+    expect(settings.maxDofs).toBe(1_000_000);
+    const yielding = fixtureModel("beam-static");
+    yielding.materials[0]!.hardening = [[2.5e8, 0], [4e8, 0.1]];
+    expect(boundedSolverSettings("static_stress", { maxDofs: 1_500_000 }, yielding, BROWSER_SOLVE_LIMITS).maxDofs).toBe(500_000);
   });
 
   test("bounds dynamic frames against raw and converted result fields", () => {
@@ -140,18 +143,20 @@ describe("browser solve limits", () => {
     expect(resource).toMatchObject({ maxDofs: 500_000, modeCount: 2 });
   });
 
-  test("a static model above the ceiling fails fast with the actionable max-dofs error", { timeout: 120_000 }, () => {
-    const model = structuredTet10BlockModel(28); // (2*28+1)^3 = 185,193 nodes = 555,579 DOFs
-    expect(Math.floor(model.nodes.coordinates.length / 3) * 3).toBeGreaterThan(BROWSER_SOLVE_LIMITS.maxDofs);
+  // (2*28+1)^3 = 185,193 nodes = 555,579 DOFs, and (2*35+1)^3 = 357,911 nodes = 1,073,733 DOFs.
+  test.each([
+    ["linear_buckling", 28, "185,193 nodes, more than the 166,666"],
+    ["static_stress", 35, "357,911 nodes, more than the 333,333"]
+  ] as const)("a %s model above its ceiling fails fast with the actionable max-dofs error", { timeout: 120_000 }, (analysisType, divisions, message) => {
     const outcome = solveStudyModelWithCorePipeline({
-      model,
-      analysisType: "static_stress",
+      model: structuredTet10BlockModel(divisions),
+      analysisType,
       limits: BROWSER_SOLVE_LIMITS
     });
     expect(outcome.ok).toBe(false);
     if (outcome.ok) return;
     expect(outcome.error.code).toBe("max-dofs-exceeded");
-    expect(outcome.error.message).toContain("185,193 nodes, more than the 166,666");
+    expect(outcome.error.message).toContain(message);
   });
 
   test("running at cloud limits emits no deviation diagnostic (parity mode)", () => {

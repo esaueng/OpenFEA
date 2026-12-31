@@ -1,13 +1,13 @@
 # Solve ladder: how large a model the browser can solve
 
-The solve ladder runs the CPU solver on generated test parts from about 30,000 to 500,000 degrees of freedom (DOF, three per mesh node). It records memory, accuracy and time, and it is the evidence for the size limits in `packages/solver-cpu/src/limits.ts`.
+The solve ladder runs the CPU solver on generated test parts from about 30,000 to 1,000,000 degrees of freedom (DOF, three per mesh node). It records memory, accuracy and time, and it is the evidence for the size limits in `packages/solver-cpu/src/limits.ts`.
 
 ## State of the numbers
 
 - **Kernel memory, iterations, residuals and reactions** are final. They do not depend on what else the machine does, and the displacements and reactions from Chromium equal those from Node bit for bit.
 - **JavaScript and process memory** vary a little between runs with garbage collection. The JavaScript figures are samples, so they can miss a short peak.
 - **Times** come from an Apple M5 Pro with 48 GB, taken on 2026-12-31 while other work ran on it. Read them as an upper bound for that machine. An ordinary laptop is slower.
-- **Chromium has run all 42 cases** with this solver, and every one passed its gates ([below](#in-chromium)). WebKit and Firefox have not run at all.
+- **Chromium has run all 54 cases** with this solver, and every one passed its gates ([below](#in-chromium)). WebKit and Firefox have not run at all.
 
 ## Results
 
@@ -39,14 +39,26 @@ Static solves in Node with three threads. From 30,000 unknowns they use [multigr
 | Bracket Tet10 | 499,317 | 20 | 0.89 | 1.19 | 2.40 | 4e-10 | 7e-11 | 1.2 | 4.4 |
 | Slender Tet4 | 499,500 | 22 | 0.81 | 1.96 | 2.95 | 1e-7 | 3e-7 | 1.1 | 7.4 |
 | Slender Tet10 | 498,825 | 23 | 0.89 | 1.19 | 2.44 | 2e-7 | 3e-8 | 1.2 | 4.4 |
+| Block Tet4 | 750,000 | 19 | 1.24 | 1.85 | 4.40 | 8e-11 | 8e-13 | 1.9 | 10.6 |
+| Block Tet10 | 741,909 | 18 | 1.34 | 2.02 | 3.53 | 7e-11 | 2e-12 | 2.1 | 6.9 |
+| Bracket Tet4 | 741,888 | 22 | 1.33 | 3.01 | 4.51 | 3e-10 | 5e-10 | 1.9 | 10.5 |
+| Bracket Tet10 | 744,705 | 20 | 1.30 | 1.64 | 3.31 | 5e-10 | 1e-11 | 2.0 | 6.6 |
+| Slender Tet4 | 749,955 | 25 | 1.36 | 3.00 | 4.54 | 2e-7 | 2e-7 | 2.1 | 10.7 |
+| Slender Tet10 | 749,955 | 22 | 1.30 | 1.82 | 3.37 | 2e-7 | 4e-8 | 2.1 | 6.7 |
+| Block Tet4 | 998,250 | 20 | 1.69 | 2.33 | 5.66 | 8e-11 | 1e-11 | 2.5 | 14.6 |
+| Block Tet10 | 989,175 | 18 | 1.83 | 2.74 | 4.69 | 9e-11 | 1e-12 | 2.7 | 9.0 |
+| Bracket Tet4 | 994,560 | 21 | 1.66 | 1.69 | 5.66 | 4e-10 | 4e-10 | 2.6 | 14.4 |
+| Bracket Tet10 | 980,595 | 19 | 1.76 | 2.67 | 4.50 | 5e-10 | 2e-11 | 2.7 | 8.8 |
+| Slender Tet4 | 999,609 | 24 | 1.80 | 1.68 | 5.69 | 2e-7 | 7e-8 | 2.6 | 14.5 |
+| Slender Tet10 | 999,609 | 21 | 1.79 | 2.73 | 4.65 | 2e-7 | 2e-7 | 2.9 | 9.1 |
 
-*Residual* is ‖Ku − f‖/‖f‖ over the free DOF. *Reaction error* is the difference between load and reaction, relative to the load. On the slender bar both stop near 1e-7, the rounding floor of its matrix; the backward error, which measures what a solver can control, is at most 3e-15 in every case. Displacements and reactions agree with those of the factorization within 4e-8 on the slender bar and 1e-10 elsewhere. The tip of the slender Tet10 bar moves 12.486 mm at 500k, against 12.504 mm from Timoshenko beam theory.
+*Residual* is ‖Ku − f‖/‖f‖ over the free DOF. *Reaction error* is the difference between load and reaction, relative to the load. On the slender bar both stop near 1e-7, the rounding floor of its matrix; the backward error, which measures what a solver can control, is at most 3e-15 in every case. Displacements and reactions agree with those of the factorization within 4e-8 on the slender bar and 1e-10 elsewhere. The tip of the slender Tet10 bar moves 12.486 mm at 500k and at 1,000k, against 12.504 mm from Timoshenko beam theory.
 
 **One thread or several.** Browsers without shared memory use the single-threaded kernel. The result does not depend on the number of threads: the runs above had three, those in Chromium eight, and `packages/kernel/tests/threads.rs` compares one with four.
 
 ### In Chromium
 
-All 42 cases ran in Chromium 159 on the same machine with eight threads. Every case passed its gates and gave the same displacement, reaction or frequencies as Node, bit for bit. *Process* is the largest single browser process, the one that runs the page and the solver. Raw results: [`solve-ladder/2026-12-31-chromium.json`](solve-ladder/2026-12-31-chromium.json).
+All 54 cases ran in Chromium 159 on the same machine with eight threads. Every case passed its gates and gave the same displacement, reaction or frequencies as Node, bit for bit. *Process* is the largest single browser process, the one that runs the page and the solver. Raw results: [`solve-ladder/2026-12-31-chromium.json`](solve-ladder/2026-12-31-chromium.json) and, from 750k, [`solve-ladder/2026-12-31-chromium-large.json`](solve-ladder/2026-12-31-chromium-large.json).
 
 | Case | DOF | Solver | Kernel GB | JavaScript GB | Process GB | Seconds |
 |---|---:|---|---:|---:|---:|---:|
@@ -92,6 +104,18 @@ All 42 cases ran in Chromium 159 on the same machine with eight threads. Every c
 | `bracket-tet10-500k-static` | 499,317 | multigrid | 0.89 | 1.10 | 2.48 | 4.5 |
 | `slender-tet4-500k-static` | 499,500 | multigrid | 0.81 | 1.35 | 2.61 | 6.7 |
 | `slender-tet10-500k-static` | 498,825 | multigrid | 0.89 | 1.13 | 2.47 | 4.4 |
+| `block-tet4-750k-static` | 750,000 | multigrid | 1.24 | 2.09 | 3.77 | 11.0 |
+| `block-tet10-750k-static` | 741,909 | multigrid | 1.34 | 1.80 | 3.61 | 6.8 |
+| `bracket-tet4-750k-static` | 741,888 | multigrid | 1.33 | 1.85 | 3.69 | 10.3 |
+| `bracket-tet10-750k-static` | 744,705 | multigrid | 1.31 | 1.76 | 3.51 | 6.6 |
+| `slender-tet4-750k-static` | 749,955 | multigrid | 1.37 | 2.08 | 3.89 | 11.0 |
+| `slender-tet10-750k-static` | 749,955 | multigrid | 1.31 | 1.81 | 3.56 | 6.6 |
+| `block-tet4-1000k-static` | 998,250 | multigrid | 1.69 | 2.82 | 4.96 | 14.3 |
+| `block-tet10-1000k-static` | 989,175 | multigrid | 1.84 | 2.44 | 4.66 | 9.0 |
+| `bracket-tet4-1000k-static` | 994,560 | multigrid | 1.66 | 2.47 | 4.67 | 14.5 |
+| `bracket-tet10-1000k-static` | 980,595 | multigrid | 1.76 | 2.36 | 4.48 | 8.6 |
+| `slender-tet4-1000k-static` | 999,609 | multigrid | 1.80 | 2.75 | 5.02 | 13.8 |
+| `slender-tet10-1000k-static` | 999,609 | multigrid | 1.80 | 2.40 | 4.61 | 8.8 |
 
 ### With a factorization
 
@@ -122,17 +146,33 @@ Modal analysis needs the same factor and the vectors of the eigenvalue solver. T
 | Slender Tet10 | 498,825 | 3.51 | 5.01 | 16.318, 16.318, 102.07 |
 | Block Tet10 | 299,811 | 3.94 | 4.92 | 1767.1, 1767.2, 3619.3 |
 
-A thermal study has one unknown per node and uses multigrid too. If it has to be factorized, a block just below the thermal limit of 166,666 nodes needs 0.5 GB (Tet4, 166,496 nodes) or 0.9 GB (Tet10, 164,561 nodes) in the kernel.
+A thermal study has one unknown per node and uses multigrid too. If it has to be factorized, a block of about 166,000 nodes, half of what a thermal study may have, needs 0.5 GB (Tet4, 166,496 nodes) or 0.9 GB (Tet10, 164,561 nodes) in the kernel.
 
 ## The limits that follow
 
-**Memory of multigrid.** The solver predicts 14 bytes per matrix entry and 1,250 bytes per unknown before it allocates anything. That is 1% to 34% above the measured memory in the cases of the table, none of which took more than 0.92 GB.
+**Memory of multigrid.** The solver predicts 14 bytes per matrix entry and 1,250 bytes per unknown before it allocates anything. That is 1% to 36% above the measured memory in the cases of the table, none of which took more than 1.84 GB.
 
 **Memory of the factorization.** WebAssembly addresses 4 GiB (4.3 GB). The kernel knows the size of the factor once it has analyzed the matrix, before it computes anything. The solver adds the matrix copy (12 bytes per entry), 256 bytes per unknown of working arrays and the eigenvectors, and compares the sum with what the kernel may use. The sum was 1% to 4% above the measured memory in every case from 300k up. The kernel may use 4 GiB, or half the memory the browser reports for the device if that is less. What happens to a model that does not fit is described in [Architecture](../core/ARCHITECTURE.md#resource-boundaries-and-limitations).
 
-**Number of unknowns.** The ceiling of 500,000 DOF protects the memory outside the kernel, which the solver cannot predict as well: 1.2 GB with Tet10 and 2.0 GB with Tet4 elements at that size. A study with a stored mesh of that size, solved the way the app does it and checked against the result schema, peaked at 5.0 GB for the whole process with either element when static studies were still factorized. Studies that factorize would gain little from a higher ceiling: the 50:1 bar, the cheapest shape tested, would reach 4 GiB near 610,000 DOF with Tet10 elements. Static and heat studies would gain; a block of 1,000,000 DOF has been solved in Node with 1.8 GB in the kernel and 4.7 GB for the process.
+**Number of unknowns.** A ceiling protects the memory outside the kernel, which the solver cannot predict as well.
 
-**What this does not cover.** A browser can refuse memory it has promised, and the solver then says so. The operating system can also close a tab that uses too much. No code can report that, and it is most likely with 8 GB of memory or less and Ultra meshes of compact parts.
+- *Studies that factorize: 500,000 DOF.* They need 1.2 GB outside the kernel with Tet10 and 2.0 GB with Tet4 elements at that size. A study with a stored mesh of that size, solved the way the app does it and checked against the result schema, peaked at 5.0 GB for the whole process with either element when static studies were still factorized. They would gain little from a higher ceiling: the 50:1 bar, the cheapest shape tested, would reach 4 GiB near 610,000 DOF with Tet10 elements.
+- *Linear static and heat studies: 1,000,000 DOF.* They need up to 1.8 GB in the kernel and 3.0 GB outside it. The process stays below what a factorized study of half the size may need.
+- *Linear static studies with more than 10 load cases and combinations: 500,000 DOF.* The results of one case take about 0.25 GB at 1,000,000 DOF until they are stored, and the app allows 128 of them.
+
+These are runs of the app itself in headless Chrome, development build, on the same machine. *Time* goes from the click on **Run simulation** to the results on screen, *process* is the largest browser process. Every result was there again after a reload, and the page never stood still for longer than 0.7 s.
+
+| Study | DOF | Time, s | Process GB |
+|---|---:|---:|---:|
+| Block, 1.4 mm elements, the highest of three runs | about 1,000,000 | 14.1 | 4.90 |
+| The same with 5 load cases | about 1,000,000 | 40.3 | 5.67 |
+| The same with 10 load cases | about 1,000,000 | 72.4 | 5.64 |
+| STEP part with a bore, 0.8 mm elements, meshing included | 738,816 | 21.1 | 3.93 |
+| Heat in the block, 1.4 mm elements | about 333,000 | 10.1 | 1.85 |
+
+The page took 6.3 GB for a moment when the results of the 5 load cases were opened again. A project file with the results of several load cases of this size would be larger than the 96 MiB a file may have, so it is saved without them and says so.
+
+**What this does not cover.** A browser can refuse memory it has promised, and the solver then says so. The operating system can also close a tab that uses too much. No code can report that, and it is most likely with 8 GB of memory or less, and either an Ultra mesh of a compact part in a study that factorizes or a typed element size near the ceiling.
 
 ## Predicting the cost from the shape
 
@@ -146,7 +186,9 @@ The mesh presets and the time estimate need the cost before there is a matrix. `
 | 11 generated shapes, 30,000 to 600,000 DOF (the fit) | 0.83 to 1.33 | 0.47 to 1.54 |
 | 9 STEP parts, Fine and Ultra meshes from Gmsh (not in the fit) | 0.97 to 1.44 | 0.97 to 1.78 |
 
-The presets plan with 80% of the memory. With 4.3 GB that allows a cube 280,000 DOF, an L-bracket 376,000, a thin tray 460,000 and a 50:1 bar the full 500,000. Fine uses up to 30% of the allowance and Ultra up to 80%. Meshed at Ultra, the nine STEP parts came to 198,000 to 396,000 DOF and needed 1.9 to 2.3 GB.
+The presets plan with 80% of the memory. In a study that factorizes, 4.3 GB allow a cube 280,000 DOF, an L-bracket 376,000, a thin tray 460,000 and a 50:1 bar the full 500,000. Linear static and heat studies are allowed 1,000,000 DOF whatever the shape. A linear static study whose bodies have different materials counts as one that factorizes, because multigrid gives up where a stiff body is tied to a much softer one. Fine uses up to 30% of the allowance and Ultra up to 80%, and most parts need less for the element size these presets aim at. Meshed at Ultra with the allowance of a factorization, the nine STEP parts came to 198,000 to 396,000 DOF and needed 1.9 to 2.3 GB.
+
+A mesh of a linear static study can be too large for a factorization. If it has more nodes than a cube is allowed there, 94,000 with 4.3 GB, the app discards it when an edit calls for a factorization, for example when the material may yield, and does not hand it to a study of another type.
 
 ## What is measured
 
@@ -159,8 +201,8 @@ The presets plan with 80% of the memory. With 4.3 GB that allows a cube 280,000 
 - **Gates**, applied by `scripts/verify-solve-ladder.mjs`:
   - load and reaction agree within 1e-6, and the residual is at most 1e-6;
   - the browser agrees with Node within 1e-6 (`solve-ladder/reference-node.json`);
-  - the slender Tet10 tip is within 1% of beam theory. Tet4 is too stiff in bending: 14% at 30k, 8% at 75k, 2% at 500k;
-  - JavaScript memory stays under 2.5 GB and the largest process under 7 GB.
+  - the slender Tet10 tip is within 1% of beam theory. Tet4 is too stiff in bending: 14% at 30k, 8% at 75k, 2% at 500k, 1.4% at 1,000k;
+  - JavaScript memory stays under 3.5 GB and the largest process under 7 GB. It was 2.5 GB for JavaScript up to 500k; a model twice as large needs up to 3.0 GB, while its kernel needs less than half of the 4.3 GB that a factorization may take.
 - **Memory methods**: *kernel* is the size of the WebAssembly memory, which never shrinks. In Chromium the worker's memory comes from `Runtime.getHeapUsage`, polled during the solve, and the process peak is the highest of any one process of a browser started for that case alone, read twice a second: `VmHWM` on Linux, resident memory from `ps` elsewhere. Runs before December 2026 read it once at the end, which can miss the peak, so the process memory in their raw results may be too low.
 
 ## Running it
@@ -172,7 +214,7 @@ pnpm verify:solve-ladder --cases=block-tet10-300k-static
 pnpm exec tsx scripts/solve-ladder-node.ts               # the Node reference, after `pnpm build:core`
 ```
 
-Run the Node reference again only when the solver or the parts change. It takes `--cases`, `--rungs` and `--threads`, and each case runs in its own process. The largest cases need 3 GB of free memory.
+Run the Node reference again only when the solver or the parts change. It takes `--cases`, `--rungs` and `--threads`, and each case runs in its own process. The largest cases need 6 GB of free memory.
 
 `CHROME_BIN` overrides browser discovery, and `PORT` and `CDP_PORT` the ports. For WebKit, set `PLAYWRIGHT_WEBKIT_DIR` to a scratch directory that has `playwright-webkit` and its browser. Results go to `docs/validation/solve-ladder/<date>-<engine>.json` (`LADDER_OUT`), a table is printed, and the script fails when a case misses a gate.
 
@@ -180,7 +222,7 @@ It is manual and not part of CI: the large cases need more memory than a CI runn
 
 ## What the times show
 
-- **The shape no longer matters for static studies.** Block, bracket and slender bar take the same time at the same size, and the time grows in proportion to the unknowns. The solver is less than a third of the whole study at 500k; assembly, stress recovery and the checks of the model take the rest.
+- **The shape no longer matters for static studies.** Block, bracket and slender bar take the same time at the same size, and the time grows in proportion to the unknowns. The solver is less than a third of the whole study from 500k on; assembly, stress recovery and the checks of the model take the rest.
 - **Multigrid against the factorization**, static, Tet10, three threads, on one machine. The first solve includes the setup or the factorization; every further one only repeats the last step.
 
   | Part | DOF | Factorization, first / each further | Multigrid, first / each further |

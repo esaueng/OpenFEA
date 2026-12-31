@@ -62,9 +62,9 @@ describe("solve-ladder fixtures", () => {
 
   it("covers static at every rung and the modal/dynamic baseline at 30k", () => {
     const cases = ladderCases();
-    expect(cases.filter((entry) => entry.analysis === "static")).toHaveLength(30);
+    expect(cases.filter((entry) => entry.analysis === "static")).toHaveLength(42);
     expect(cases.filter((entry) => entry.analysis !== "static").every((entry) => entry.rung === "30k")).toBe(true);
-    expect(cases).toHaveLength(42);
+    expect(cases).toHaveLength(54);
   });
 
   it("uses the hand-checked Timoshenko reference for the slender cantilever", () => {

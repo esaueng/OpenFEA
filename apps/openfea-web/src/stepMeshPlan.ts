@@ -1,7 +1,8 @@
 // What the mesher is asked for on a STEP part. The mesh request and the Mesh
 // panel both plan with this, so the panel shows the size that will be used.
 import type { Study } from "@openfea/schema";
-import { structuralDofBudget } from "@openfea/solve-pipeline/limits";
+import { structuralDofBudget, type StudySolver } from "@openfea/solve-pipeline/limits";
+import { studySolver } from "@openfea/study-core";
 import { meshSizingForPart, type MeshSizing, type PartMeasure } from "@openfea/mesh-intake/meshSizing";
 import { planMeshLocalSizing, stepCurvedFaces, stepPartMeasure, studyRequestedElementOrder, type MeshLocalSizingPlan } from "./meshLocalSizing";
 import type { StepFaceRegistry } from "./stepFaces";
@@ -11,6 +12,8 @@ export type StepMeshPlan = {
   /** Set when some bodies are payloads and stay out of the mesh. */
   structuralBodies: StepStructuralBodyPlan | null;
   part: PartMeasure;
+  /** What will solve the mesh. It decides how many nodes there may be. */
+  solver: StudySolver;
   /** Global size and curvature, in STEP model millimetres. */
   sizing: MeshSizing;
   /** Set when the study has local sizes. */
@@ -22,8 +25,10 @@ export function planStepMesh(study: Study, registry: StepFaceRegistry): StepMesh
   const meshIndices = structuralBodies?.structuralMeshIndices;
   const { preset, targetSizeMm, localSizing } = study.meshSettings;
   const part = stepPartMeasure(registry, meshIndices);
+  const solver = studySolver(study);
   const sizing = meshSizingForPart({
     part,
+    solver,
     preset,
     ...(targetSizeMm !== undefined ? { requestedSize: targetSizeMm } : {}),
     curvedFaces: stepCurvedFaces(registry, meshIndices)
@@ -31,6 +36,7 @@ export function planStepMesh(study: Study, registry: StepFaceRegistry): StepMesh
   return {
     structuralBodies,
     part,
+    solver,
     sizing,
     localSizing: planMeshLocalSizing({
       rules: localSizing,
@@ -38,7 +44,7 @@ export function planStepMesh(study: Study, registry: StepFaceRegistry): StepMesh
       globalSizeMm: sizing.size,
       curvatureSegments: sizing.curvatureSegments,
       elementOrder: studyRequestedElementOrder(study.solverSettings as Record<string, unknown> | undefined),
-      maxDofs: structuralDofBudget(part),
+      maxDofs: structuralDofBudget(part, solver),
       meshIndices
     })
   };

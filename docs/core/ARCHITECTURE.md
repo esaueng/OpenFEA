@@ -116,7 +116,7 @@ Two limits decide whether a model is solved.
 
 **Memory of the factorization.** It binds every study but linear statics and
 conduction, which are solved by multigrid in little more than twice the memory of
-their matrix: 0.9 GB at 500,000 DOF. Once the matrix is assembled, the kernel
+their matrix: 1.8 GB at 1,000,000 DOF. Once the matrix is assembled, the kernel
 analyzes its pattern and knows the size of the factor before computing it.
 `memoryShortage` (`packages/solver-cpu/src/memory.ts`) adds the matrix copy, the
 working arrays and the eigenvectors, and compares the sum with what the kernel
@@ -133,12 +133,14 @@ The need depends on the shape. A block reaches 4 GiB just above 300,000 DOF, an
 L-bracket just below 500,000, a 50:1 bar above that.
 
 **Number of unknowns.** `DEFAULT_STRUCTURAL_MAX_DOFS`
-(`packages/solver-cpu/src/limits.ts`) stops at 500,000 DOF, or 166,666 nodes for
-a thermal study, because the mesh, the matrices and the results also need
-memory outside the kernel, up to about 2 GB with Tet4 elements. On a device that
-reports less than 8 GB the structural limit shrinks in proportion, to 150,000
-DOF at the least; Firefox and Safari do not report it. A larger model is
-refused with `max-dofs-exceeded`.
+(`packages/solver-cpu/src/limits.ts`) stops at 1,000,000 DOF, or 333,333 nodes
+for a thermal study, because the mesh, the matrices and the results also need
+memory outside the kernel, up to about 3 GB. Studies that need a factorization
+stop at 500,000 DOF, and so does a static study with more than 10 load cases
+and combinations, whose results need that memory. On a device that reports less
+than 8 GB these limits shrink in proportion, to 150,000 DOF at the least, and to
+166,666 nodes for a thermal study; Firefox and Safari do not report it. A larger
+model is refused with `max-dofs-exceeded`.
 
 An allocation the browser refuses at any other point ends the solve with
 `out-of-memory` and a message in words. A fault of the kernel itself is reported
@@ -147,10 +149,14 @@ as `kernel-fault` and never as a lack of memory
 Only a tab that the operating system closes cannot report anything. Measurements:
 [solve-ladder.md](../validation/solve-ladder.md).
 
-The mesher plans with the same limits. `structuralDofBudget` estimates from the
-volume, surface and length of the part how many unknowns the direct solver has
-room for, less a fifth for the error of the estimate. `fine` and `ultra` meshes
-use a share of that; `coarse` and `medium` do not grow with it and stay quick.
+The mesher plans with the same limits. `studySolver` in `libs/openfea-study-core`
+says whether multigrid or a factorization will solve the study, and
+`structuralDofBudget` how many unknowns that has room for, less a fifth for the
+error of the estimate. For a factorization it goes by the volume, surface and
+length of the part. A stress study whose bodies have different materials is
+planned for a factorization, because multigrid gives up on some of them. `fine`
+and `ultra` meshes use a share of the budget; `coarse` and `medium` do not grow
+with it and stay quick.
 
 Strains, rotations and sliding are taken as small, so contact normals never
 change. Radiation, transient thermal response, large deformation, kinematic

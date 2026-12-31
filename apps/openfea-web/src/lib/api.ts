@@ -440,7 +440,7 @@ export async function generateMesh(studyId: string, preset: MeshQuality, current
   // remains available in wasm opt-out builds. No solve or result is implied.
   if (currentStudy && displayModel && !isComplexGeometry(displayModel, currentStudy) && geometrySourceForStudy(currentStudy, displayModel)?.kind === "structured_block") {
     const { targetSizeMm } = currentStudy.meshSettings;
-    const { nodes, elements, cellSizeMm, coarsened } = structuredBlockGrid(displayModel, { preset, targetSizeMm });
+    const { nodes, elements, cellSizeMm, coarsened } = structuredBlockGrid(displayModel, { ...currentStudy, meshSettings: { ...currentStudy.meshSettings, preset } });
     const budgetNote = coarsened && formatBudgetCoarseningNote({
       requestedMeshSizeMm: coarsened.requestedSizeMm,
       usedMeshSizeMm: cellSizeMm,

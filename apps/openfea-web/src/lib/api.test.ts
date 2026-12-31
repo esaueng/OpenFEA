@@ -421,7 +421,7 @@ describe("api", () => {
     expect([solved.nodes, solved.elements]).toEqual([typed.meshSettings.summary!.nodes, typed.meshSettings.summary!.elements]);
     const tooFine = (await at(1)).meshSettings.summary!;
     const { x, y, z } = sample.displayModel.dimensions!;
-    const maxNodes = meshNodeBudget({ volume: x * y * z, surfaceArea: 2 * (x * y + y * z + x * z), diagonal: Math.hypot(x, y, z) });
+    const maxNodes = meshNodeBudget({ volume: x * y * z, surfaceArea: 2 * (x * y + y * z + x * z), diagonal: Math.hypot(x, y, z) }, "multigrid");
     expect(tooFine.nodes).toBeLessThanOrEqual(maxNodes);
     expect(tooFine.nodes).toBeGreaterThan(0.8 * maxNodes);
     // For the check of the answer, which asks for no smaller size then.

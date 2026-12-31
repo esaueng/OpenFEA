@@ -6,7 +6,7 @@ import { selectionFaceIds } from "../namedSelections";
 import { boundariesFor } from "../studyTypeSwitch";
 import { capitalize, joinWords } from "../textCase";
 import { commitProject, type DocumentState } from "./projectDocument";
-import { meshInputsSignature } from "./runInputs";
+import { meshFits } from "./runInputs";
 import type { StudyEdit } from "./studyEdit";
 
 export const MAX_STUDY_NAME_LENGTH = 80;
@@ -71,7 +71,7 @@ export function deriveStudyForType(source: Study, type: SupportedStudyType, { id
   } as Study;
   // Both studies are of the same model, so only what they ask of it can differ.
   const sameModel = { geometryFiles: [] };
-  return meshInputsSignature(sameModel, derived) === meshInputsSignature(sameModel, source)
+  return meshFits(source.meshSettings, { project: sameModel, study: source }, { project: sameModel, study: derived })
     ? derived
     : { ...derived, meshSettings: meshSettingsWithoutMesh(source.meshSettings) };
 }

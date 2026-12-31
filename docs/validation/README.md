@@ -29,7 +29,7 @@ The golden parity suite replays every recorded OpenCAE Core Cloud solve fixture 
 
 ## Browser Solve Envelope
 
-[solve-ladder.md](solve-ladder.md) records memory, accuracy and time of the CPU solver from about 30k to 500k DOF for a block, a bracket and a slender bar (`pnpm verify:solve-ladder --build`, manual, not CI), and explains the size limits that follow.
+[solve-ladder.md](solve-ladder.md) records memory, accuracy and time of the CPU solver from about 30k to 1,000k DOF for a block, a bracket and a slender bar (`pnpm verify:solve-ladder --build`, manual, not CI), and explains the size limits that follow.
 
 [live-answer.md](live-answer.md) says when the answer that follows a load is exact, how it is checked against runs, and what it costs.
 
@@ -91,9 +91,9 @@ Dynamic case validation requires one K/M assembly, shared damping calibration, i
 
 The automatic convergence ladder is available only for a selected static load case and always runs `coarse`, `medium`, then `fine`; `ultra` is intentionally manual. It tracks the maximum displacement and the unaveraged element peak von Mises stress, the same two peaks the results panel and report print. An extra displacement probe is optional. Its coordinates are millimetres in the solver frame, converted with the solved mesh's declared unit and never inferred from their size, and it must lie within 1% of the part's diagonal of the solver surface. A probe that misses leaves a reason on the rung; it does not fail the rung.
 
-Each rung records actual generated node/element counts, element type, total/free DOF, actual mesh size, both peaks and where the stress peak sits. A generated mesh above the current 500,000-DOF guarded product ceiling from `BROWSER_SOLVE_LIMITS` is marked skipped before a solve begins, and later rungs are still attempted so failures and caps remain visible.
+Each rung records actual generated node/element counts, element type, total/free DOF, actual mesh size, both peaks and where the stress peak sits. A generated mesh above the current 1,000,000-DOF guarded product ceiling (500,000 for a nonlinear study) is marked skipped before a solve begins, and later rungs are still attempted so failures and caps remain visible.
 
-The approximately 100,000-DOF Chromium/WebKit benchmark is the existing cross-browser validation checkpoint. It does not establish a runtime or memory envelope at the 500,000-DOF product ceiling.
+The approximately 100,000-DOF Chromium/WebKit benchmark is the existing cross-browser validation checkpoint. It does not establish a runtime or memory envelope at the product ceiling; the [solve ladder](solve-ladder.md) does, in Chromium.
 
 With three completed rungs of one element type, each at least 10% finer than the last, element size is taken as (element count)^(-1/3) and the observed order `p` is solved from `(f1 - f2) / (f2 - f3) = (h1^p - h2^p) / (h2^p - h3^p)`. The Richardson estimate is `f3 + (f3 - f2) / ((h2/h3)^p - 1)`, with `p` limited to the element's theoretical order. A fitted `p` more than 0.1 above that limit means that the steps shrink faster than the element can converge, so the last one is small by luck. The verdict and the check of a run still use the limited estimate, but no estimate is printed: a converged value is only said to pass the check, with the change in the last step. The verdicts are:
 

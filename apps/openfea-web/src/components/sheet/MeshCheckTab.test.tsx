@@ -315,13 +315,13 @@ describe("a part without a corner or held edge", () => {
 
   test("a mesh that was not solved leaves its reason, and what is not known reads --", async () => {
     const [coarse, medium, fine] = rungsOf({ withCorner: false });
-    const skipped = { requestedPreset: "fine", status: "skipped", actualNodeCount: 170_000, actualElementCount: 510_000, totalDofs: 510_000, freeDofs: 509_970, actualMeshSizeMm: fine!.actualMeshSizeMm, skipReason: "Generated mesh exceeds the 500,000 DOF cap." } as MeshConvergenceRung;
+    const skipped = { requestedPreset: "fine", status: "skipped", actualNodeCount: 340_000, actualElementCount: 1_020_000, totalDofs: 1_020_000, freeDofs: 1_019_970, actualMeshSizeMm: fine!.actualMeshSizeMm, skipReason: "Generated mesh exceeds the 1,000,000 DOF cap." } as MeshConvergenceRung;
     const { totalDofs: _total, freeDofs: _free, actualNodeCount: _nodes, actualMeshSizeMm: _size, ...sparse } = coarse!;
     await show({ record: { classification: "inconclusive", rungs: [sparse, medium!, skipped] }, withCorner: false, unitSystem: "US" });
     const [, first, second, last] = within(table("Meshes of the check")).getAllByRole("row");
     expect(cells(first!).slice(0, 5)).toEqual(["--", "350Tet10", "--", "--", "--"]);
     expect(cells(second!)).toContain("1.000 in");
-    expect(cells(last!)).toContain("Generated mesh exceeds the 500,000 DOF cap.");
+    expect(cells(last!)).toContain("Generated mesh exceeds the 1,000,000 DOF cap.");
     expect(text()).toContain("The fine mesh is too large to solve in the browser. Simplify the part and check again.");
     expect(text()).not.toMatch(/ mm\b|—/);
   });

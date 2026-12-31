@@ -20,6 +20,7 @@ import type {
   StepSurfacePreview
 } from "@openfea/mesh-intake";
 import type { MeshQualityMetricsSummary } from "@openfea/core";
+import type { StudySolver } from "@openfea/solve-pipeline/limits";
 
 export type MeshWorkerPhase = MeshPhase | "parse";
 
@@ -38,6 +39,8 @@ export type MeshWorkerPayloads = {
     meshSizeMm?: number;
     /** Elements around a full circle on curved faces. */
     curvatureSegments?: number;
+    /** What will solve the mesh. It decides how many nodes there may be. */
+    solver?: StudySolver;
     /** Bounds of STEP bodies that participate structurally; disconnected payload/visual bodies are removed before meshing. */
     structuralBodies?: StepBodyShape[];
     /** Exact connected groups selected by pairwise Boolean-fuse assembly connections. */

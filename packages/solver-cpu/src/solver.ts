@@ -11,7 +11,7 @@ import { collectElementCoordinates, collectTetCoordinates, computeTet4ElementSti
 import { computeTet10ElementStiffness, TET10_NODE_COUNT } from "./element-tet10";
 import { solveDenseLinearSystem } from "./linear-solve";
 import { LinearSystem, nodesOfFreeDofs, type LinearSolveResult, type LinearSystemOptions } from "./linear-system";
-import { boundedStructuralMaxDofs, structuralDofCount, structuralDofLimitError } from "./limits";
+import { boundedStructuralMaxDofs, loadCaseLimitError, staticStudySolver, structuralDofCount, structuralDofLimitError } from "./limits";
 import { computeLinearElasticDMatrix } from "./material";
 import { nodeLayout } from "./node-layout";
 import { assembleMeshConnectionStiffness, separableContacts, type ConnectionAssemblyDiagnostics } from "./connections";
@@ -97,6 +97,11 @@ export type StaticLoadCaseBatchSolveResult =
   | { ok: true; prepared: PreparedStaticLinearTetSystem; cases: StaticLoadCaseSolve[] }
   | { ok: false; error: CpuSolverError; diagnostics?: Partial<CpuSolverDiagnostics>; caseId?: string };
 
+/** The studies that need a factorization ask for one. */
+function staticMaxDofs({ maxDofs, linearSolver }: CpuSolverOptions, loadCaseCount = 1): number {
+  return boundedStructuralMaxDofs(maxDofs, linearSolver === "direct" ? "factorization" : staticStudySolver(loadCaseCount));
+}
+
 export function solveStaticLinearTet4Cpu(
   input: CpuSolverInput,
   options: CpuSolverOptions = {}
@@ -111,7 +116,7 @@ export function solveStaticLinearTet4Cpu(
 
   const model = modelResult.model;
   const dofs = structuralDofCount(model);
-  const maxDofs = boundedStructuralMaxDofs(options.maxDofs);
+  const maxDofs = staticMaxDofs(options);
   const limitError = structuralDofLimitError(dofs, maxDofs);
   if (limitError) return failure(limitError.code, limitError.message, { dofs });
 
@@ -209,7 +214,7 @@ export function prepareStaticLinearTetSystem(
   const refused = contacts === "refuse" ? refuseSeparableContacts(model) : undefined;
   if (refused) return preparedFailure(refused.code, refused.message);
   const dofs = structuralDofCount(model);
-  const maxDofs = boundedStructuralMaxDofs(options.maxDofs);
+  const maxDofs = staticMaxDofs(options);
   const limitError = structuralDofLimitError(dofs, maxDofs);
   if (limitError) return preparedFailure(limitError.code, limitError.message, { dofs });
   const constraints = collectConstraints(model, boundaryConditionNames);
@@ -348,7 +353,12 @@ export function solveStaticLinearTetLoadCases(
   cases: StaticLoadCaseInput[],
   options: CpuSolverOptions = {}
 ): StaticLoadCaseBatchSolveResult {
-  const prepared = prepareStaticLinearTetSystem(input, boundaryConditionNames, options);
+  const normalized = getNormalizedModel(input);
+  if (!normalized.ok) return normalized;
+  const dofs = structuralDofCount(normalized.model);
+  const maxDofs = staticMaxDofs(options, cases.length);
+  if (dofs > maxDofs && dofs <= staticMaxDofs(options)) return { ok: false, error: loadCaseLimitError(dofs, maxDofs), diagnostics: { dofs } };
+  const prepared = prepareStaticLinearTetSystem(normalized.model, boundaryConditionNames, options);
   if (!prepared.ok) return prepared;
   const solvedCases: StaticLoadCaseSolve[] = [];
   let initialGuess: Float64Array | undefined;

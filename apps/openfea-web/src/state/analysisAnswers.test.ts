@@ -371,7 +371,7 @@ describe("another mesh of the same setup", () => {
     const { buttons } = analysisAnswerFor({ ...medium, project: [...alike, now].reduce(withRunRecord, setup.project), result: { runId: "run-now", summary, fields: [], variants: [], variantRefs: [], activeVariantId: "", outdatedBy: null } })!;
     expect(buttons).toEqual([{ action: { id: "run_on_mesh", preset: "medium", targetSizeMm: expect.any(Number) }, label: expect.stringMatching(/^Run with [\d.]+ mm elements$/) }]);
     const { action } = buttons[0]!;
-    const elements = (meshSettings: Parameters<typeof structuredBlockGrid>[1]) => structuredBlockGrid(setup.displayModel, meshSettings).elements;
+    const elements = (meshSettings: Pick<Study["meshSettings"], "preset" | "targetSizeMm">) => structuredBlockGrid(setup.displayModel, { ...medium.project.studies[0]!, meshSettings: { ...meshSettings, status: "not_started" } }).elements;
     expect(elements(action as { preset: "medium"; targetSizeMm: number })).toBeGreaterThan(1.1 ** 3 * elements({ preset: "medium" }));
   });
 

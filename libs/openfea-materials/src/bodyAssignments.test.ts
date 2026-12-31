@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import {
   addDistinctMaterial,
+  bodiesDifferInMaterial,
   bodyElementBlockName,
   bodyIdFromElementBlockName,
   bodyLabelForId,
@@ -28,6 +29,16 @@ describe("per-body material assignments", () => {
     expect(materialAssignmentForBody(mixed, "step-object-2")?.id).toBe("b2");
     expect(materialAssignmentForBody(mixed, "step-object-1")?.id).toBe("default");
     expect(materialAssignmentForBody([mixed[1]!], "step-object-1")).toBeUndefined();
+  });
+
+  test("bodies differ when their material or its print settings do", () => {
+    const plastic = (bodyId: string, parameters?: Record<string, unknown>) => ({ materialId: "mat-pla", bodyId, parameters });
+    expect(bodiesDifferInMaterial([])).toBe(false);
+    expect(bodiesDifferInMaterial(legacy)).toBe(false);
+    expect(bodiesDifferInMaterial(mixed)).toBe(true);
+    expect(bodiesDifferInMaterial([plastic("a"), plastic("b", {})])).toBe(false);
+    expect(bodiesDifferInMaterial([plastic("a", { infill: 20, walls: 3 }), plastic("b", { walls: 3, infill: 20 })])).toBe(false);
+    expect(bodiesDifferInMaterial([plastic("a", { infill: 20 }), plastic("b", { infill: 60 })])).toBe(true);
   });
 
   test("element block names round-trip body ids", () => {

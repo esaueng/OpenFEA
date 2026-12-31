@@ -14,7 +14,7 @@ import {
   bodyIdFromElementBlockName,
   bodyLabelForId,
   effectiveMaterialProperties,
-  hasPerBodyMaterialAssignments,
+  bodiesDifferInMaterial,
   materialAssignmentForBody,
   resolveMaterial
 } from "@openfea/materials";
@@ -31,7 +31,7 @@ import {
   type Study
 } from "@openfea/schema";
 import { structuralDofBudget } from "@openfea/solve-pipeline/limits";
-import { STUDY_TYPES, drivenByImposedMotion, inferGlobalCriticalPrintAxis, loadColumns, outputIntervalFor, reversedOneWayLoads } from "@openfea/study-core";
+import { STUDY_TYPES, drivenByImposedMotion, inferGlobalCriticalPrintAxis, loadColumns, outputIntervalFor, reversedOneWayLoads, studySolver } from "@openfea/study-core";
 import type { SelectionMappingDiagnostic } from "./faceMapping";
 import { dimensionMeters, displayModelUsesUprightSolverFrame, vector3, type DisplayFrameTransform } from "./frames";
 import { displayFaceSurfaceSets, loadActs, studyConditionsOnMesh, type PayloadContact } from "./studyConditions";
@@ -317,7 +317,7 @@ export function buildOpenFeaCoreModelForStudy(
       }
       throw new Error(OPENFEA_CORE_MESH_REQUIRED_REASON);
     }
-    const mesh = tetMeshForDisplayModel(displayModel, study.meshSettings);
+    const mesh = tetMeshForDisplayModel(displayModel, study);
     model = volumeMeshToModelJson({
       nodes: { coordinates: solverFrameCoordinates(mesh.solverCoordinates, displayModel) },
       materials: [coreMaterial],
@@ -415,13 +415,13 @@ export function coreMeshStatisticsForStudy(
   return meshStatisticsForCoreModel(buildOpenFeaCoreModelForStudy(study, displayModel, customMaterials));
 }
 
-/** The Tet10 grid the block solver builds for these mesh settings: exact counts, without a material or boundary setup. */
-export function structuredBlockGrid(displayModel: DisplayModel, meshSettings: BlockMeshSettings): StructuredBlockGrid {
+/** The Tet10 grid the block solver builds for the mesh settings of a study: exact counts, without a material or boundary setup. */
+export function structuredBlockGrid(displayModel: DisplayModel, study: Study): StructuredBlockGrid {
   const { dimensions } = displayModel;
   if (!dimensions || !positiveDimensions(dimensions) || displayModel.bodyCount !== 1 || isComplexGeometry(displayModel)) {
     throw new Error("Structured meshing requires block-like geometry.");
   }
-  return blockGridForDimensions(dimensionMeters(dimensions), meshSettings);
+  return blockGridForDimensions(dimensionMeters(dimensions), study);
 }
 
 function cloneModelForLocalSolve(model: OpenFEAModelJson): OpenFEAModelJson {
@@ -574,12 +574,7 @@ function materialResolutionForAssignment(
  * has one block, which would silently give every body the same material.
  */
 export function perBodyMaterialMeshMismatch(study: Study, model: OpenFEAModelJson): string | undefined {
-  if (!hasPerBodyMaterialAssignments(study.materialAssignments)) return undefined;
-  const distinct = new Set(study.materialAssignments.map((assignment) => JSON.stringify([
-    assignment.materialId,
-    Object.entries(assignment.parameters ?? {}).filter(([, value]) => value !== undefined).sort(([a], [b]) => a.localeCompare(b))
-  ])));
-  if (distinct.size <= 1) return undefined;
+  if (!bodiesDifferInMaterial(study.materialAssignments)) return undefined;
   if (model.elementBlocks.some((block) => bodyIdFromElementBlockName(block.name) !== undefined)) return undefined;
   return "The mesh was generated before the bodies had their own materials. Generate the mesh again so each body carries its material.";
 }
@@ -655,11 +650,11 @@ function representativeElementSizeMm(model: OpenFEAModelJson): number {
   return count ? (total / count) * lengthScale : Number.EPSILON;
 }
 
-function tetMeshForDisplayModel(displayModel: DisplayModel, meshSettings: BlockMeshSettings): CoreTetMesh {
+function tetMeshForDisplayModel(displayModel: DisplayModel, study: Study): CoreTetMesh {
   const dimensions = displayModel.dimensions;
   if (!dimensions) throw new Error("The size of this part is not known. Upload it again.");
   const [physicalX, physicalY, physicalZ] = dimensionMeters(dimensions);
-  const [cellsX, cellsY, cellsZ] = blockGridForDimensions([physicalX, physicalY, physicalZ], meshSettings).divisions;
+  const [cellsX, cellsY, cellsZ] = blockGridForDimensions([physicalX, physicalY, physicalZ], study).divisions;
   const solverCoordinates: number[] = [];
   const nodeIndex = (i: number, j: number, k: number) => i + (cellsX + 1) * (j + (cellsY + 1) * k);
 
@@ -752,12 +747,10 @@ const LOCAL_MAX_DIVISIONS_PER_AXIS = 32;
 // Structured-block tier for simple geometry with no separate geometry source:
 // ~8000 Tet10 nodes (~24000 DOFs), kept below the guarded local CPU ceiling.
 const LOCAL_STRUCTURED_BLOCK_TET10_NODE_BUDGET = 8000;
-/** A typed element size may ask for more than the presets do: as much as the direct solver has memory for. */
-function typedSizeNodeBudget([x, y, z]: [number, number, number]): number {
-  return Math.floor(structuralDofBudget({ volume: x * y * z, surfaceArea: 2 * (x * y + y * z + x * z), diagonal: Math.hypot(x, y, z) }) / 3);
+/** A typed element size may ask for more than the presets do: as much as the solver of the study has memory for. */
+function typedSizeNodeBudget([x, y, z]: [number, number, number], study: Study): number {
+  return Math.floor(structuralDofBudget({ volume: x * y * z, surfaceArea: 2 * (x * y + y * z + x * z), diagonal: Math.hypot(x, y, z) }, studySolver(study)) / 3);
 }
-
-type BlockMeshSettings = Pick<Study["meshSettings"], "preset" | "targetSizeMm">;
 
 export type StructuredBlockGrid = {
   /** Cells along each display axis; every cell is six Tet10 elements. */
@@ -770,8 +763,9 @@ export type StructuredBlockGrid = {
   coarsened?: { requestedSizeMm: number; requestedNodes: number; maxNodes: number };
 };
 
-function blockGridForDimensions(dimensions: [number, number, number], { preset, targetSizeMm }: BlockMeshSettings): StructuredBlockGrid {
-  const typed = targetSizeMm === undefined ? null : divisionsForTypedSize(dimensions, targetSizeMm / 1000);
+function blockGridForDimensions(dimensions: [number, number, number], study: Study): StructuredBlockGrid {
+  const { preset, targetSizeMm } = study.meshSettings;
+  const typed = targetSizeMm === undefined ? null : divisionsForTypedSize(dimensions, targetSizeMm / 1000, typedSizeNodeBudget(dimensions, study));
   const divisions = typed?.divisions ?? meshDivisionsForDimensions(dimensions, preset, LOCAL_STRUCTURED_BLOCK_TET10_NODE_BUDGET);
   return {
     divisions,
@@ -785,10 +779,9 @@ function blockGridForDimensions(dimensions: [number, number, number], { preset, 
 }
 
 /** Cells no longer than the size asked for, at least two along each side, and coarser where they would exceed the node budget. */
-function divisionsForTypedSize(dimensions: [number, number, number], requestedSize: number): { divisions: [number, number, number]; requestedNodes: number; maxNodes: number } {
+function divisionsForTypedSize(dimensions: [number, number, number], requestedSize: number, maxNodes: number): { divisions: [number, number, number]; requestedNodes: number; maxNodes: number } {
   const divisionsAt = (size: number) => dimensions.map((dimension) => Math.max(2, Math.ceil(dimension / size - 1e-9))) as [number, number, number];
   const requestedNodes = tet10GridNodes(divisionsAt(requestedSize));
-  const maxNodes = typedSizeNodeBudget(dimensions);
   let size = requestedSize;
   let divisions = divisionsAt(size);
   while (tet10GridNodes(divisions) > maxNodes) {

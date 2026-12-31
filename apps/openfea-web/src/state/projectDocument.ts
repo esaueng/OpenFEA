@@ -1,7 +1,7 @@
 import type { DisplayModel, Project, Study } from "@openfea/schema";
 import { withRunHistory, withRunNumbers } from "../runHistory";
 import { studyHasGeneratedMesh } from "../runReadiness";
-import { meshInputsSignature } from "./runInputs";
+import { meshFits } from "./runInputs";
 
 export const HISTORY_LIMIT = 30;
 
@@ -126,7 +126,7 @@ function withLaterResults(restored: Project, current: Project): Project {
 function withLaterMesh(restored: Project, study: Study, current: Project): Study {
   const later = studyById(current, study.id);
   if (!later || later.meshSettings === study.meshSettings || !studyHasGeneratedMesh(later)) return study;
-  return meshInputsSignature(restored, study) === meshInputsSignature(current, later) ? { ...study, meshSettings: later.meshSettings } : study;
+  return meshFits(later.meshSettings, { project: current, study: later }, { project: restored, study }) ? { ...study, meshSettings: later.meshSettings } : study;
 }
 
 function recordsMissingFrom<Entry extends { studyId: string }>(project: Project, known: readonly Entry[] = [], current: readonly Entry[] = [], idOf: (record: Entry) => string): Entry[] {

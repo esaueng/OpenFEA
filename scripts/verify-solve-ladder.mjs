@@ -2,9 +2,8 @@
 // Manual, not CI — see docs/validation/solve-ladder.md for why.
 //
 // Drives the ?solveLadder=1 harness (apps/openfea-web/src/workers/solveLadderHarness.ts)
-// through deterministic structured fixtures at about 30k, 75k, 150k, 300k and
-// 500k total DOF: a stocky block, an L-bracket and a slender bar, Tet4 and Tet10
-// static, plus modal and dynamic at 30k. Every case runs in a FRESH browser
+// through deterministic structured fixtures from about 30k to 1,000k total DOF: a
+// stocky block, an L-bracket and a slender bar, Tet4 and Tet10 static, plus modal and dynamic at 30k. Every case runs in a FRESH browser
 // process so the kernel peak-RSS reading belongs to that case alone.
 //
 // Per case it records assembly / solve / recovery time, the solver that was
@@ -43,8 +42,12 @@ const LADDER_REACTION_BALANCE_REL_TOL = 1e-6;
 const LADDER_RESIDUAL_REL_TOL = 1e-6;
 /** Slender Tet10 tip deflection vs Timoshenko beam theory (L/H = 50; clamp end effects < 1%). */
 const LADDER_BEAM_THEORY_REL_TOL = 0.01;
-/** JavaScript values and arrays, and the whole process: those, the kernel's 4.3 GB and the page. */
-const MEMORY_BUDGET_HEAP_BYTES = 2.5e9;
+/**
+ * JavaScript values and arrays, and the whole process: those, the kernel and the
+ * page. A model of 500,000 unknowns may need all 4.3 GB of the kernel and 2 GB
+ * beside it, one of 1,000,000 up to 2 GB and 3 GB.
+ */
+const MEMORY_BUDGET_HEAP_BYTES = 3.5e9;
 const MEMORY_BUDGET_PROCESS_BYTES = 7e9;
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
@@ -53,7 +56,7 @@ const referencePath = join(repoRoot, "docs/validation/solve-ladder/reference-nod
 const argument = (name) => process.argv.find((arg) => arg.startsWith(`--${name}=`))?.slice(name.length + 3).split(",").filter(Boolean);
 
 // Mirrors ladderCases() in apps/openfea-web/src/workers/solveLadderFixtures.ts.
-const RUNGS = ["30k", "75k", "150k", "300k", "500k"];
+const RUNGS = ["30k", "75k", "150k", "300k", "500k", "750k", "1000k"];
 const ALL_CASES = RUNGS.flatMap((rung) =>
   ["block", "bracket", "slender"].flatMap((shape) =>
     ["tet4", "tet10"].flatMap((order) =>

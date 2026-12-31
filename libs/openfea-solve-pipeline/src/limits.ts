@@ -1,6 +1,6 @@
 import { DEFAULT_STRUCTURAL_MAX_DOFS } from "@openfea/solver-cpu/limits";
 
-export { estimateFactorCost, prefersMultigrid, structuralDofBudget, type FactorCost, type PartShape } from "@openfea/solver-cpu/limits";
+export { boundedStructuralMaxDofs, estimateFactorCost, prefersMultigrid, structuralDofBudget, type FactorCost, type PartShape, type StudySolver } from "@openfea/solver-cpu/limits";
 
 /**
  * Resource limits applied by the browser pipeline's bounded solver settings.
@@ -37,10 +37,12 @@ export const CLOUD_SOLVER_LIMITS: SolveLimits = {
 };
 
 /**
- * Active CPU browser limits. maxDofs only protects the browser while it holds
- * the mesh, the matrices and the results; the solver itself refuses a model
- * whose factorization needs more memory than there is, which can happen far
- * below this count (docs/validation/solve-ladder.md).
+ * Active CPU browser limits. maxDofs is for linear static studies; those that
+ * need a factorization may have half as many (`boundedStructuralMaxDofs`). It
+ * only protects the browser while it holds the mesh, the matrices and the
+ * results; the solver itself refuses a model whose factorization needs more
+ * memory than there is, which can happen far below this count
+ * (docs/validation/solve-ladder.md).
  * Memory and integration-step ceilings remain tighter than the retired runner
  * because the browser has no external wall-clock supervisor. The number of steps
  * bounds the work, so a step may be as short as the integrator takes: small

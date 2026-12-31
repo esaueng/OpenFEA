@@ -1,4 +1,6 @@
+import { bodiesDifferInMaterial } from "@openfea/materials";
 import { MAX_LOAD_STEPS, MAX_MODE_COUNT, MAX_SWEEP_FREQUENCIES, type DynamicSolverSettings, type MeshConnection, type StaticSolverSettings, type Study, type StudyType } from "@openfea/schema";
+import { loadColumns } from "./loadColumns";
 
 /** What the browser solver allows a run over time. `@openfea/solve-pipeline` and the core adapter enforce the same numbers. */
 export const TRANSIENT_LIMITS = {
@@ -259,4 +261,23 @@ export function yields(study: Study): boolean {
 /** Whether doubling the loads no longer doubles the answer, so the solver has to find it step by step. */
 export function isNonlinearStudy(study: Study): boolean {
   return study.type === "static_stress" && (yields(study) || openingContacts(study).length > 0);
+}
+
+/** The most load cases and combinations a static study can have on the largest meshes, as in `@openfea/solver-cpu/limits`. */
+const MULTIGRID_LOAD_CASES = 10;
+
+/**
+ * What the mesh of a study has to leave memory for. Multigrid solves linear
+ * static and heat studies. It gives up where a stiff material is joined to a
+ * much softer one, and a factorization stands in, so a stress study with
+ * different materials is planned for that.
+ */
+export function studySolver(study: Study): "multigrid" | "factorization" {
+  if (study.type === "steady_state_thermal") return "multigrid";
+  return study.type === "static_stress"
+    && !isNonlinearStudy(study)
+    && !bodiesDifferInMaterial(study.materialAssignments)
+    && loadColumns(study).filter(({ enabled }) => enabled).length <= MULTIGRID_LOAD_CASES
+    ? "multigrid"
+    : "factorization";
 }
