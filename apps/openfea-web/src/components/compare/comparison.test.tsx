@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { RunVariantResult, Study } from "@openfea/schema";
 import { IDBFactory } from "fake-indexeddb";
 import "fake-indexeddb/auto";
@@ -409,12 +409,15 @@ describe("the view of a comparison", () => {
 });
 
 describe("the screen of a comparison", () => {
+  const more = () => fireEvent.click(screen.getByRole("button", { name: /^The part shows/ }));
   const show = (workspace: Workspace) => render(<WorkspaceContext value={workspace}><AnswerStrip /><ResultBar /><TableSheet study={activeStudyOf(workspace)} /></WorkspaceContext>);
 
   test("says how the two differ and never whether either holds", async () => {
     const { workspace } = await twoRuns();
     show(workspace);
-    await opened(workspace, () => fireEvent.click(screen.getByRole("button", { name: "Compare with Run 1" })));
+    more();
+    expect(screen.getByRole("menuitem", { name: /^Compare/ }).textContent).toContain("With Run 1");
+    await opened(workspace, () => fireEvent.click(screen.getByRole("menuitem", { name: /^Compare/ })));
     const strip = within(screen.getByRole("region", { name: "Comparison" }));
     expect(strip.getByRole("status").textContent).toMatch(/^Run 2 is stressed 1\.5 times as high as Run 1/);
     expect(strip.getByText(/^Changed from Run 1 to Run 2: L1: Force 1,000 N → Force 1,500 N\./)).toBeTruthy();
@@ -432,7 +435,7 @@ describe("the screen of a comparison", () => {
 
     fireEvent.click(strip.getByRole("button", { name: /^Close/ }));
     expect(screen.queryByRole("region", { name: "Comparison" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Compare with Run 1" })).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: /^The part shows/ })));
   });
 
   test("has both sides in the bar, each a menu that says what was different", async () => {
@@ -462,20 +465,20 @@ describe("the screen of a comparison", () => {
     await solve(20, cases(20, 30, 90));
     await solve(40, cases(40, 60, 180));
     show(workspace);
-    const tab = () => screen.getByRole("button", { name: /^Side(?! by)/ });
     await opened(workspace);
     expect(within(screen.getByRole("group", { name: "Load case of both" })).getAllByRole("button").map((item) => [item.textContent, item.getAttribute("aria-pressed")])).toEqual([["Down", "true"], ["Side", "false"], ["Wind", "false"]]);
     await act(async () => {
-      fireEvent.click(tab());
+      fireEvent.click(screen.getByRole("button", { name: /^Side(?! by)/ }));
       await vi.waitFor(() => expect(comparisonOf(workspace)!.right.caseId).toBe("case-2"));
     });
     expect(comparisonOf(workspace)!.shown.left.caseId).toBe("case-2");
     act(() => workspace.comparison.close());
 
-    // Ctrl-click takes a load case beside the shown one.
-    await opened(workspace, () => fireEvent.click(tab(), { ctrlKey: true }));
-    expect(comparisonOf(workspace)!.shown).toMatchObject({ left: { name: "Down" }, right: { name: "Side" }, cases: [] });
-    fireEvent.click(screen.getByRole("button", { name: "Second: Run 2, Side" }));
+    // The menu of the load cases puts the worst one beside the shown one.
+    fireEvent.click(screen.getByRole("button", { name: /^Load case: Down/ }));
+    await opened(workspace, () => fireEvent.click(screen.getByRole("menuitem", { name: /^Compare with Wind/ })));
+    expect(comparisonOf(workspace)!.shown).toMatchObject({ left: { name: "Down" }, right: { name: "Wind" }, cases: [] });
+    fireEvent.click(screen.getByRole("button", { name: "Second: Run 2, Wind" }));
     expect(screen.getByRole("menuitemradio", { name: /^Down/ }).getAttribute("aria-disabled")).toBe("true");
   });
 
@@ -486,18 +489,6 @@ describe("the screen of a comparison", () => {
     expect([command(workspace, "compare").label, command(workspace, "compare-cases").label]).toEqual(["Compare with Run 1", "Compare with Wind"]);
     const { left, right, shown } = await opened(workspace, () => command(workspace, "compare-cases").run());
     expect([left.runId, shown.left.name, shown.right.name]).toEqual([right.runId, "Down", "Wind"]);
-  });
-
-  test("leaves the shown load case alone when it is pressed with Ctrl or for long", async () => {
-    const { workspace, solve } = await start();
-    await solve(20, cases(20, 30));
-    show(workspace);
-    const shownCase = screen.getByRole("button", { name: /^Down(?!load)/ });
-    fireEvent.click(shownCase, { ctrlKey: true });
-    expect(fireEvent.contextMenu(shownCase)).toBe(true);
-    await new Promise((resolve) => { setTimeout(resolve, 50); });
-    expect(comparisonOf(workspace)).toBeNull();
-    await opened(workspace, () => expect(fireEvent.contextMenu(screen.getByRole("button", { name: /^Side/ }))).toBe(false));
   });
 
   test("has what differs and what to beware of in lines of their own", async () => {

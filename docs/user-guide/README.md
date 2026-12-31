@@ -119,13 +119,13 @@ you choose from a list is stored at once. Each stored change is one undo step.
   number in another unit.
 - Text that cannot be used stays in its field with the reason under it, and the
   old value goes on. When you leave the form, a message
-  over the part, or on a phone over the sheet, says that it was not taken. What needs the number waits until it is put right: a run, a mesh,
+  over the part says that it was not taken. What needs the number waits until it is put right: a run, a mesh,
   a mesh check, accepting an open place, or moving where the stress
   is judged from.
 - Escape does one thing at a time. It takes back what you typed in the field,
   then what is picked with its card, then it closes the open load or support, then
-  the open table, and last the form of a section. On a phone a table or the outline
-  closes before the form it covers.
+  the open table, and last the form of a section. On a phone a table closes before
+  the form it covers.
 
 In the outline:
 
@@ -144,17 +144,25 @@ how many shapes, moments, load steps, load cases, meshes, runs, poor elements or
 **Log** keeps what OpenFEA said; it can be copied and cleared.
 
 <a id="on-a-phone"></a>
-**On a phone or an upright tablet** the outline, the panel and the tables take
-turns in one sheet under the part, or beside it when the phone lies. **Outline**,
-**Details** and **Tables** in the bar at the lower edge choose between them, and
-what you typed in a form stays there. Opening a section, a load or a support
-shows Details. At the right of the bar is the next step: what is missing, run,
-stop, or what the answer asks for. Drag the upper edge of the sheet for more or
-less room. What is refused or fails is said for a few seconds over the sheet;
-**Log** keeps it.
+**On a phone or an upright tablet** the part stands over a sheet, or beside it when
+the phone lies. The view has the same switch of what the part shows and the same view
+cube. A tablet also has the tools of the view under the cube; on a phone they are
+under **More**.
 
-**The Project menu** opens there from the project's name in the top bar, with Redo
-in it, and the menus of what the part shows stand in a row over the part.
+- At the top of the sheet is the answer, with its gauge and the load as a slider. It
+  keeps its height, so nothing moves while you drag. Tap **›** for all results.
+- Under it is one of three things, chosen in the bar at the lower edge. **Setup** has a
+  tile for each section and **All settings** for the outline. **Details** is the form of
+  the open section, load or support, and opens by itself with one of them. What you
+  typed in it stays while you look at something else. **Tables** has the tables.
+- Tap the upper edge of the sheet, or press what is chosen in the bar again, to fold
+  the sheet away and give the part the room. Drag the edge for more or less. In a very
+  low window it is folded at first.
+- At the right of the bar is the next step: what is missing, run, stop, or what the
+  answer asks for.
+
+What is refused or fails is said for a few seconds over the part; **Log** keeps it.
+**The Project menu** opens from the project's name in the top bar, with Redo in it.
 
 **Search** (Ctrl K, ⌘K on macOS) finds every command, section, load and support
 by name.
@@ -334,7 +342,7 @@ pointed out.
   and its row says what uses it.
 - The bar switches between **Part** and **Mesh**. **More** beside them shows the
   dimensions, aims the camera along an axis, and cuts the part open along X, Y or
-  Z. On a phone these are in **View** over the part.
+  Z.
 - The bracket sample is a simplified shape made for the solver, not a STEP file.
   The beam, cantilever and column are plain rectangular bars.
 
@@ -842,9 +850,6 @@ beside it has the rest:
 - **All labels** keeps the labels of supports, loads and the highest value on the
   part.
 
-On a phone all of this stands in a row over the part: a menu for the colours, tabs
-or a menu for load cases and shapes, and **View** for the rest.
-
 The row under the part is there when the result has more than one position:
 
 - **Load over time.** Play the run, go to the moment before or after, or drag the
@@ -872,7 +877,7 @@ At the view you also find:
   scale lists both. The **⋯** menu switches between continuous colours and 8
   bands. The scale stands at the bottom right and shows its highest value; point at it,
   or go to it with Tab, for the others and these choices. On a phone it is a band
-  above the part, and that menu also has the ends. A report names the limit its colours end at.
+  under the part, and that menu also has the ends. A report names the limit its colours end at.
 - **Loads and supports.** An arrow shows each load of the case you see, with
   its factor, such as **L1 1,000 N × 1.35**. A negative factor
   turns the arrow round, and the label says **reversed**. The envelope shows
@@ -984,8 +989,7 @@ The list is saved in the project file, and undo does not remove it.
 
 **Compare**, in the menu of what the part shows, or C, sets the shown run beside the one before it.
 With one run and several load cases it takes the shown case and the worst other
-one. You can also tick two runs under **Runs**, or press a load case in the row
-over the part of a phone long to set it beside the shown one.
+one. You can also tick two runs under **Runs**.
 The command search and the menu of the load cases offer the shown case with the
 worst other one too. After a new run the button
 offers the run before.

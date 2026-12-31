@@ -112,7 +112,6 @@ export interface CadViewerProps extends Partial<LegendScaleActions> {
   unitSystem: UnitSystem;
   themeMode: ThemeMode;
   projectionMode?: ProjectionMode;
-  onFitView?: () => void;
   fitSignal: number;
   viewAxis: RotationAxis | null;
   viewAxisSignal: number;

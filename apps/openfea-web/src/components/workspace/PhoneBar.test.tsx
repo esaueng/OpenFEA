@@ -1,17 +1,21 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { ONE_COLUMN_QUERY } from "../../hooks/useMediaQuery";
+import { LYING_PHONE_QUERY, ONE_COLUMN_QUERY, PHONE_QUERY } from "../../hooks/useMediaQuery";
 import { openDocument } from "../../state/projectDocument";
 import { sampleProject } from "../../state/testSupport";
 import { createWorkspace, useWorkspaceState, WorkspaceContext } from "../../state/workspace";
 import { studyOf, withMessage, withNews } from "../../state/workspaceState";
-import { PhoneBar, PhoneOverlay } from "./PhoneBar";
-import { phoneSheetHeights } from "./SheetEdge";
+import { PhoneBar, PhoneNews } from "./PhoneBar";
+import { PhoneSetup } from "./SettingsCard";
+import { PhoneSheetEdge, phoneSheetHeights } from "./SheetEdge";
 import { TableSheet } from "./TableSheet";
 
+let queries: string[];
+
 beforeEach(() => {
-  vi.spyOn(window, "matchMedia").mockImplementation((query) => ({ matches: query === ONE_COLUMN_QUERY, media: query, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList);
+  queries = [ONE_COLUMN_QUERY, PHONE_QUERY];
+  vi.spyOn(window, "matchMedia").mockImplementation((query) => ({ matches: queries.includes(query), media: query, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList);
 });
 
 afterEach(() => {
@@ -21,7 +25,7 @@ afterEach(() => {
 
 function Phone() {
   const study = useWorkspaceState(studyOf)!;
-  return <><TableSheet study={study} onPhone /><PhoneOverlay hasNews /><PhoneBar study={study} /></>;
+  return <><PhoneNews /><PhoneSheetEdge /><PhoneSetup /><TableSheet study={study} onPhone /><PhoneBar study={study} /></>;
 }
 
 async function show() {
@@ -32,17 +36,29 @@ async function show() {
   return workspace;
 }
 
-const shown = () => ["Outline", "Details", "Tables"].filter((name) => screen.getByRole("button", { name }).getAttribute("aria-pressed") === "true");
+const places = () => within(screen.getByRole("group", { name: "Shown under the part" }));
+const shown = () => places().getAllByRole("button").filter((item) => item.getAttribute("aria-pressed") === "true").map((item) => item.textContent);
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+const edge = () => screen.getByRole("separator", { name: "Height of the lower part" });
+const height = () => Number(edge().getAttribute("aria-valuenow"));
+/** Presses the edge, moves it down by each of these and lets go. */
+function drag(...moves: number[]): void {
+  Object.assign(edge(), { setPointerCapture() {}, hasPointerCapture: () => false });
+  let y = 500;
+  fireEvent.pointerDown(edge(), { pointerId: 1, clientY: y });
+  for (const move of moves) fireEvent.pointerMove(edge(), { pointerId: 1, clientY: (y += move) });
+  fireEvent.pointerUp(edge(), { pointerId: 1, clientY: y });
+}
 
 describe("the bar of a phone", () => {
-  test("shows one of the outline, the panel and the tables at a time", async () => {
+  test("shows one of the setup, the form and the tables at a time", async () => {
     await show();
-    expect(shown()).toEqual(["Details"]);
+    expect(shown()).toEqual(["Setup"]);
     press("Tables");
     expect(shown()).toEqual(["Tables"]);
-    press("Outline");
-    expect(shown()).toEqual(["Outline"]);
+    press("Setup");
+    expect(shown()).toEqual(["Setup"]);
+    press("Tables");
     press("Details");
     expect(shown()).toEqual(["Details"]);
     expect(screen.queryByRole("region", { name: "Loads and cases" })).toBeNull();
@@ -57,19 +73,43 @@ describe("the bar of a phone", () => {
     press("Details");
     press("Tables");
     expect(screen.getByRole("region", { name: "Runs" })).toBeTruthy();
-    press("Outline");
+    press("Setup");
     press("Tables");
     expect(screen.getByRole("region", { name: "Runs" })).toBeTruthy();
   });
 
-  test("shows the panel when an entry or a section opens", async () => {
-    const { selection, openPopover, openSheet, store } = await show();
+  test("shows the form of an entry that is opened on the part, over a table and over the setup", async () => {
+    const { openEntryOnPart, openSheet, store } = await show();
+    const { id } = studyOf(store.getState())!.loads[0]!;
     act(() => openSheet("runs"));
-    act(() => selection.openEntry("load", studyOf(store.getState())!.loads[0]!.id));
+    act(() => openEntryOnPart("load", id));
     expect(shown()).toEqual(["Details"]);
-    act(() => openPopover("outline"));
-    act(() => void selection.goToStep("material"));
+    press("Setup");
+    act(() => openEntryOnPart("load", id));
     expect(shown()).toEqual(["Details"]);
+  });
+
+  test("folds the sheet away at a second press, and opens it with any place", async () => {
+    const { foldSheet, showForm } = await show();
+    for (const name of ["Setup", "Details", "Tables"]) {
+      if (shown()[0] !== name) press(name);
+      expect(height()).toBeGreaterThan(0);
+      press(name);
+      expect([height(), shown()]).toEqual([0, []]);
+      press(name);
+      expect([height() > 0, shown()]).toEqual([true, [name]]);
+    }
+    act(() => foldSheet(true));
+    act(() => showForm());
+    expect([height() > 0, shown()]).toEqual([true, ["Details"]]);
+  });
+
+  test("a lying phone has its sheet beside the part, where nothing is folded", async () => {
+    queries.push(LYING_PHONE_QUERY);
+    const { foldSheet } = await show();
+    press("Setup");
+    act(() => foldSheet(true));
+    expect([height() > 0, shown()]).toEqual([true, ["Setup"]]);
   });
 
   test("shows for a while what nothing else on the screen shows, and reads every message out", async () => {
@@ -94,7 +134,7 @@ describe("the bar of a phone", () => {
   test("puts the card of a face away with the place under it", async () => {
     const { store, selection } = await show();
     const face = store.getState().document.displayModel!.faces[0]!;
-    for (const name of ["Outline", "Details", "Tables"]) {
+    for (const name of ["Setup", "Details", "Tables"]) {
       act(() => selection.pickFace(face, undefined, undefined, { intent: "replace", card: { at: [0, 0, 0], behind: [] } }));
       expect(store.getState().selection.card).not.toBeNull();
       press(name);
@@ -108,11 +148,73 @@ describe("the bar of a phone", () => {
   });
 });
 
+describe("the edge of the sheet", () => {
+  test("folds it away at a tap and brings it back as high as it was", async () => {
+    await show();
+    drag(-40);
+    const before = height();
+    drag();
+    expect(height()).toBe(0);
+    // A finger is never quite still.
+    drag(2);
+    expect(height()).toBe(before);
+  });
+
+  test("is dragged to a height, and to its end to fold", async () => {
+    await show();
+    const before = height();
+    drag(-30, -30);
+    expect(height()).toBe(before + 60);
+    drag(before, 60);
+    expect(height()).toBe(0);
+    drag(-150);
+    expect(height()).toBe(150);
+  });
+
+  test("has the same from the keyboard", async () => {
+    await show();
+    const before = height();
+    const key = (name: string) => fireEvent.keyDown(edge(), { key: name });
+    key("ArrowUp");
+    expect(height()).toBe(before + 24);
+    for (const name of ["Enter", " "]) {
+      key(name);
+      expect(height()).toBe(0);
+      key(name);
+      expect(height()).toBe(before + 24);
+    }
+    key("Home");
+    expect(height()).toBe(88);
+  });
+});
+
+describe("the setup of a phone", () => {
+  const tile = (name: string) => screen.getByRole("button", { name: new RegExp(`^${name}`) });
+
+  test("has a tile for each setting, which opens its form", async () => {
+    const { store } = await show();
+    for (const name of ["Material", "Supports", "Loads", "Goal", "Mesh"]) expect(tile(name)).toBeTruthy();
+    fireEvent.click(tile("Material"));
+    expect(store.getState().navigation.activeStep).toBe("material");
+    expect(shown()).toEqual(["Details"]);
+  });
+
+  test("leads to all settings and back", async () => {
+    await show();
+    fireEvent.click(tile("All settings"));
+    expect(screen.getByRole("tree", { name: "Project outline" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "New study" })).toBeTruthy();
+    press("Back to the setup");
+    expect(screen.queryByRole("tree")).toBeNull();
+    expect(tile("All settings")).toBeTruthy();
+  });
+});
+
 test("the sheet leaves room for the answer and the part, and is large enough to read in", () => {
-  expect(phoneSheetHeights(844, null).height).toBe(260);
+  expect(phoneSheetHeights(844, null).height).toBe(204);
   expect(phoneSheetHeights(640, null).height).toBe(160);
-  expect(phoneSheetHeights(1024, null).height).toBe(360);
-  expect(phoneSheetHeights(844, 2000)).toEqual({ min: 88, max: 450, height: 450 });
+  expect(phoneSheetHeights(1024, null).height).toBe(260);
+  expect(phoneSheetHeights(844, 2000)).toEqual({ min: 88, max: 420, height: 420 });
   // With the keyboard open.
   expect(phoneSheetHeights(352, 400)).toEqual({ min: 88, max: 160, height: 160 });
   // At four times the size of a desktop window the bars, with Run in them, stay in it.

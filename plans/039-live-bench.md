@@ -8,7 +8,7 @@ Started on 2026-12-30 against `main` at `fc3981ed`.
 | - | - |
 | 1 The wide workspace | Done with this plan |
 | 2 Start screen | Done |
-| 3 Phone and upright tablet | Open |
+| 3 Phone and upright tablet | Done |
 | 4 Forms, tables and report | Open |
 
 ## Brief
@@ -72,6 +72,13 @@ pressed, dragged or read.
     a project or a report.
 13. **Motion never holds up work.** The part is drawn on a canvas, stops while something loads or
     nobody can see it, and has a button to stop it. With reduced motion it stands at its farthest.
+14. **A phone has the same instruments, not others.** The switch and the cube stand over the part, the
+    gauge and the slider at the head of the sheet, and the setup is the same tiles. An upright tablet
+    has the tools of the view as well.
+15. **Nothing in the sheet of a phone moves by itself.** The answer has one height whatever it says, and
+    a longer one ends in a way to all of it. A drag of the slider leaves the sheet as it is.
+16. **The sheet folds away** at a tap on its edge or a second press on what is chosen, so that the part
+    has the room. The answer and the next step stay. A very low window starts that way.
 
 ## What is reversed
 
@@ -81,12 +88,13 @@ pressed, dragged or read.
 | The settings open from the name of the project | The setup is open and can be folded; the name opens the Project menu |
 | No view cube | Back, at the top right, with the tools under it. Since then it is the cube of OpenZCAD |
 | The answer in one line | The answer with a gauge and the load |
+| A phone opens on the panel, with menus and tabs in a row over the part | It opens on the setup, with the switch of a wide window |
+| A long press on a load case of a phone compares it | The menu of the load cases does, as in a wide window |
 
 The choice to fold the setup is stored under a new name. In the old layout
 everybody closed that card to see the part, which says nothing about this one.
 
 ## Next
 
-- **3, phone:** the gauge and the slider over the sheet, and the same switch.
 - **4, forms, tables and report:** the rest in the same shapes, and the mesh of a
   sample made ahead, so that the first drag already has an answer.

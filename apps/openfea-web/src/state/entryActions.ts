@@ -2,13 +2,13 @@ import type { DisplayFace, Study, SupportComponent } from "@openfea/schema";
 import { boundaryDefinition } from "@openfea/study-core";
 import { fromDisplayUnit, toDisplayUnit } from "@openfea/units";
 import { pulledSize, steppedSize } from "../arrowPull";
-import { inPointerWords } from "../hooks/useMediaQuery";
+import { inPointerWords, matchesMedia, PHONE_QUERY } from "../hooks/useMediaQuery";
 import type { LoadDirectionChoice } from "../loadPreview";
 import type { DocumentActions } from "./documentActions";
 import { addEntryToStudy, addFacesToEntry, changeEntryType, entryOf, entryName, kindOfType, moveEntryToFace, pullableQuantity, quantityAtArrow, quantityProblem, removeEntryFromStudy, setDisplacementComponent, setEntryParameters, setEntryQuantity, setHeldComponents, setLoadDirection, setOpposingFace, setPayloadMass, STEP_OF, storedQuantity, toggleEntryFace, weighsItsMaterial, type EntryRef, type EntryType } from "./entryCommands";
 import { navigateToEntry, navigateToStep, trackStep, withoutPicks } from "./navigation";
 import { say, type WorkspaceRuntime } from "./runtime";
-import { patchSlice, studyOf, type DraftState, type WorkspaceState } from "./workspaceState";
+import { patchSlice, studyOf, withForm, type DraftState, type WorkspaceState } from "./workspaceState";
 
 export type EntryActions = ReturnType<typeof createEntryActions>;
 
@@ -113,7 +113,7 @@ export function createEntryActions(runtime: WorkspaceRuntime, documents: Pick<Do
       const { openEntry } = store.getState().navigation;
       const open = () => store.update((state) => {
         const next = opened(state, ref, cursor, state);
-        return next.drafts.cursor === "box" ? next : patchSlice(next, "settings", { showsForm: true });
+        return next.drafts.cursor === "box" ? next : withForm(next);
       });
       if (openEntry?.kind === ref.kind && openEntry.id === ref.id) open();
       else edits.leave(open);
@@ -185,9 +185,10 @@ function opened(state: WorkspaceState, ref: EntryRef, wanted: DraftState["cursor
   if (!study || !entry) return state;
   const made = !entryOf(studyOf(before)!, ref);
   const typed = boundaryDefinition(entry.type).quantities.length > 0 && !weighsItsMaterial(entry);
-  const cursor: DraftState["cursor"] = typed ? wanted === "box" && !quantityAtArrow(entry) ? "form" : wanted : null;
+  const hasBox = quantityAtArrow(entry) && !matchesMedia(PHONE_QUERY);
+  const cursor: DraftState["cursor"] = typed ? wanted === "box" && !hasBox ? "form" : wanted : null;
   const next = navigateToEntry(state, study, ref.kind, ref.id);
   // What has a number at its arrow is set up there. A plain fixed support asks for nothing more.
-  const needsForm = cursor === "form" || (made && !quantityAtArrow(entry) && boundaryDefinition(entry.type).controls.length > 0);
-  return patchSlice(needsForm ? patchSlice(next, "settings", { showsForm: true }) : next, "drafts", { nextType: null, cursor, madeEntryId: made || state.drafts.madeEntryId === ref.id ? ref.id : null });
+  const needsForm = cursor === "form" || (made && !hasBox && boundaryDefinition(entry.type).controls.length > 0);
+  return patchSlice(needsForm ? withForm(next) : next, "drafts", { nextType: null, cursor, madeEntryId: made || state.drafts.madeEntryId === ref.id ? ref.id : null });
 }

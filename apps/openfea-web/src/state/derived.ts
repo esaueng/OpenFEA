@@ -3,7 +3,6 @@ import { manufacturingProcessForId, normalizeManufacturingParameters, resolveMat
 import { isBucklingResultSummary, isModeShapeResultSummary, isStructuralResultSummary, isThermalResultSummary } from "@openfea/schema";
 import type { Project, ResultField, Study } from "@openfea/schema";
 import { columnOfResult, loadColumns, type LoadColumn } from "@openfea/study-core";
-import { matchesMedia, ONE_COLUMN_QUERY } from "../hooks/useMediaQuery";
 import { printLayerOrientationForViewer } from "../appShellState";
 import { assignedFaceTintsForStudy } from "../assignedFaceTints";
 import { workingSelectionFaceIds } from "../components/viewer/selection";
@@ -583,8 +582,8 @@ export function createWorkspaceSelectors() {
     const entry = openEntry && current && entryOf(current, openEntry);
     return entry && quantityAtArrow(entry) ? openEntry : null;
   };
-  /** The section whose form is on screen. A wide window shows none until it is asked for. */
-  const shownStep = (state: WorkspaceState) => (state.settings.showsForm || matchesMedia(ONE_COLUMN_QUERY) ? state.navigation.activeStep : null);
+  /** The section whose form is on screen. None is until it is asked for. */
+  const shownStep = (state: WorkspaceState) => (state.settings.showsForm ? state.navigation.activeStep : null);
   /** The open entry, when its form or its box says that it is open. */
   const shownEntry = (state: WorkspaceState) => (shownStep(state) !== null ? state.navigation.openEntry : boxedEntry(state));
   /** The section that a pick on the part is for. With no form and no box on screen nothing says which is open, and a result gives its values. */

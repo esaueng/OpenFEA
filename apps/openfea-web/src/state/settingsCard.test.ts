@@ -24,6 +24,7 @@ async function open(): Promise<Workspace> {
   workspace.store.update(() => ready);
   return workspace;
 }
+const twoBodies = [1, 2].map((number) => ({ id: `body-${number}`, label: `Body ${number}`, meshIndex: number - 1, faceIds: new Set<string>() }));
 const view = ({ store }: Workspace) => settingsView(store.getState());
 const labels = ({ store, select }: Workspace) => select.answerActions(store.getState()).map(({ label }) => label);
 
@@ -44,8 +45,10 @@ describe("the form of a section in a wide window", () => {
     workspace.closeForm();
     expect(select.shownStep(store.getState())).toBeNull();
     expect(lead()).toEqual(offered);
-    // Under the part of a narrow window the panel is always there.
+    // The same under the part of a phone.
     isOneColumn = true;
+    expect(select.shownStep(store.getState())).toBeNull();
+    workspace.showForm();
     expect(select.shownStep(store.getState())).toBe("loads");
   });
 
@@ -67,18 +70,20 @@ describe("the form of a section in a wide window", () => {
     expect(store.getState().navigation.openEntry).toEqual(load);
   });
 
-  test("Escape closes it, and leaves the panel of one column alone", async () => {
+  test("closes back to where it was opened from, on a phone to the setup in its place", async () => {
     const workspace = await open();
     workspace.selection.goToStep("connections");
     workspace.showForm();
-    workspace.store.update((state) => patchSlice(state, "settings", { showsForm: true }));
-    isOneColumn = true;
-    const { activeStep } = workspace.store.getState().navigation;
-    expect(workspace.closeForm()).toBe(false);
-    expect(workspace.store.getState().navigation.activeStep).toBe(activeStep);
-    isOneColumn = false;
-    expect(workspace.closeForm()).toBe(true);
+    workspace.closeForm();
     expect(view(workspace)).toBe("list");
+    isOneColumn = true;
+    workspace.store.update((state) => patchSlice(patchSlice(state, "viewer", { modelBodies: twoBodies }), "navigation", { activeStep: "connections", openEntry: null }));
+    workspace.showForm();
+    expect(view(workspace)).toBe("form");
+    workspace.closeForm();
+    expect(view(workspace)).toBe("list");
+    // The next pick would still choose a side of the joint.
+    expect(workspace.store.getState().navigation.activeStep).toBe("model");
   });
 });
 

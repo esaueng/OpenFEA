@@ -63,15 +63,15 @@
   vertical-align: -2px;
 }
 
-.answer-strip:is([data-sign="met"], [data-sign="probable"]) strong {
+.answer-strip:is([data-sign="met"], [data-sign="probable"]) > :is(.answer-text, .answer-toggle) strong {
   color: var(--color-success);
 }
 
-.answer-strip:is([data-sign="undecided"], [data-sign="outdated"]) strong {
+.answer-strip:is([data-sign="undecided"], [data-sign="outdated"]) > :is(.answer-text, .answer-toggle) strong {
   color: var(--color-warning);
 }
 
-.answer-strip[data-sign="missed"] strong {
+.answer-strip[data-sign="missed"] > :is(.answer-text, .answer-toggle) strong {
   color: var(--color-past);
 }
 
@@ -80,7 +80,7 @@
   color: var(--color-text-muted);
 }
 
-.answer-strip[data-sign="problem"] strong {
+.answer-strip[data-sign="problem"] > .answer-text strong {
   color: var(--color-error);
 }
 
@@ -90,27 +90,6 @@
   font-size: var(--fs-base);
   line-height: var(--lh-tight);
   font-variant-numeric: tabular-nums;
-}
-
-/* Two lines at most where the result panel has all of it. What has no other place is never cut. */
-.answer-strip:is([data-sign="met"], [data-sign="probable"], [data-sign="undecided"], [data-sign="missed"], [data-sign="outdated"], [data-sign="holding"], [data-sign="before"]) .answer-reason {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-
-.answer-why {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0 var(--sp-2);
-}
-
-.answer-why .text-button {
-  min-height: var(--control-h-sm);
-  padding: 0;
-  font-size: var(--fs-sm);
 }
 
 .answer-actions {
@@ -147,61 +126,164 @@
   }
 }
 
-/* A phone: the text has all of the width, and what its reason is cut to the panel has whole. */
+/* A phone: how two results differ has all of the width. */
 @media (max-width: 640px), (max-width: 980px) and (max-height: 640px) and (orientation: landscape) {
-  .answer-strip {
+  .answer-strip.comparing {
     min-height: 0;
     flex-wrap: wrap;
     padding: var(--sp-2) var(--sp-3);
   }
 
-  .answer-text {
+  .answer-strip.comparing > .answer-text {
     flex: 1 1 100%;
-  }
-
-  .answer-strip:is([data-sign="met"], [data-sign="probable"], [data-sign="undecided"], [data-sign="missed"], [data-sign="outdated"], [data-sign="holding"], [data-sign="before"]) .answer-reason {
-    -webkit-line-clamp: 3;
   }
 
   .answer-sentence {
     font-size: var(--fs-lg);
   }
+}
 
-  .answer-actions {
-    flex: 0 1 auto;
-    flex-wrap: wrap;
+/* ---- On a phone, at the head of the sheet ---- */
+
+/* Its height is fixed, so that the part and the sheet stay where they are whatever it says. */
+.phone-answer {
+  --row: 88px;
+
+  min-height: 0;
+  display: grid;
+  grid-template: var(--row) / 112px minmax(0, 1fr) auto;
+  gap: 0 var(--sp-3);
+  padding: 0 var(--sp-3) var(--sp-1);
+}
+
+.phone-answer[data-has-load] {
+  grid-template-rows: var(--row) 48px;
+}
+
+.phone-answer > .answer-gauge {
+  grid-area: 1 / 1;
+  width: 112px;
+}
+
+.phone-answer > .answer-gauge > svg {
+  width: 96px;
+  height: 53px;
+}
+
+.phone-answer > .answer-gauge > strong {
+  margin-top: -28px;
+}
+
+.phone-answer > .answer-gauge > small {
+  line-height: 15px;
+}
+
+.phone-answer > .answer-text {
+  grid-area: 1 / 1 / 2 / 3;
+}
+
+.phone-answer > .answer-gauge + .answer-text {
+  grid-column-start: 2;
+}
+
+/* Four lines, and all of it on the panel of the results. */
+.phone-answer:not(.whole) .answer-sentence {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: var(--fs-base);
+  font-weight: var(--fw-regular);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+
+.phone-answer .answer-reason {
+  font-weight: var(--fw-regular);
+}
+
+.phone-answer.whole {
+  grid-template: auto / minmax(0, 1fr);
+  gap: var(--sp-25);
+  padding-bottom: var(--sp-3);
+}
+
+.phone-answer.whole > .answer-text {
+  grid-area: auto;
+}
+
+.phone-answer.whole .answer-reason {
+  display: block;
+}
+
+.phone-answer > .answer-actions {
+  flex-wrap: wrap;
+}
+
+/* The gauge and the words are one thing to press. */
+.answer-more {
+  grid-area: 1 / 1 / 2 / 4;
+  z-index: 1;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  margin-right: calc(-1 * var(--sp-1));
+  color: var(--color-text-muted);
+  border-radius: var(--radius-md);
+}
+
+.phone-answer:has(> .answer-more) > .answer-text {
+  margin-right: 22px;
+}
+
+.phone-answer > .load-slider {
+  grid-area: 2 / 1 / 3 / 4;
+  width: auto;
+  padding: 0;
+  border: 0;
+}
+
+/* An upright tablet has it all in one row. */
+@media (min-width: 641px) and (max-width: 980px) and (min-height: 641px), (min-width: 641px) and (max-width: 980px) and (orientation: portrait) {
+  .phone-answer:not(.whole) {
+    grid-template: var(--row) / 112px minmax(0, 1fr) 32%;
+    padding-inline: var(--sp-4);
+  }
+
+  .phone-answer:not(.whole) > .answer-more {
+    grid-column-end: 3;
+  }
+
+  .phone-answer:not(.whole) .answer-sentence {
+    font-size: var(--fs-md);
+  }
+
+  .phone-answer > .load-slider {
+    grid-area: 1 / 3;
+    padding-left: var(--sp-4);
+    border-left: var(--border-thin);
   }
 }
 
-/* Lying, or small, the panel has the reason of a result. */
-@media (max-width: 980px) and (max-height: 640px) and (orientation: landscape), (max-width: 640px) and (max-height: 700px) {
-  .answer-strip:is([data-sign="met"], [data-sign="undecided"], [data-sign="missed"], [data-sign="outdated"], [data-sign="holding"], [data-sign="before"]) .answer-why {
+/* With the keyboard of the phone open only the words have room, in one line. */
+@media (max-width: 560px) and (max-height: 560px) {
+  .phone-answer:not(.whole) {
+    grid-template: auto / minmax(0, 1fr);
+  }
+
+  .phone-answer:not(.whole) > :is(.answer-gauge, .load-slider, .answer-more) {
     display: none;
   }
 
-  /* What a probable answer still asks for stays, in one line. */
-  .answer-strip[data-sign="probable"] .answer-reason {
+  .phone-answer:not(.whole) > .answer-text {
+    grid-area: auto;
+    margin: 0;
+  }
+
+  .phone-answer:not(.whole) .answer-sentence {
     -webkit-line-clamp: 1;
   }
-}
 
-/* A lying phone has its panel in view beside it. */
-@media (max-width: 980px) and (max-height: 400px) and (orientation: landscape) {
-  .answer-strip[data-sign="probable"] .answer-why {
-    display: none;
-  }
-}
-
-/* With the keyboard of the phone open the window can be wider than high. The two columns of a lying phone start at 561 px. */
-@media (max-width: 560px) and (max-height: 560px) {
-  .answer-sentence {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  /* Why nothing came of a run stands nowhere else. */
-  .answer-strip:not([data-sign="problem"]) :is(.answer-reason, .answer-why) {
+  .phone-answer[data-sign="question"] .answer-reason {
     display: none;
   }
 }
