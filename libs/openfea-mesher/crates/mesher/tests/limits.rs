@@ -346,6 +346,37 @@ fn parts_that_can_not_fit_together_are_refused_at_once() {
     assert!(tries <= 12, "{tries} tries");
 }
 
+/// A cube of many flush pillars is no larger than a plain one, but it needs a node
+/// at each of their corners. It says nothing about how many the others need.
+#[test]
+fn a_part_with_more_faces_is_no_copy_of_one_with_the_same_size() {
+    const SIDE: usize = 4;
+    let mut topo = Topology::new();
+    let width = 100.0 / SIDE as f64;
+    let pillars = (0..SIDE * SIDE).map(|k| {
+        let pillar = make_box(&mut topo, width, width, 100.0).unwrap();
+        let [x, y] = [k / SIDE, k % SIDE].map(|at| width * at as f64);
+        transform_solid(&mut topo, pillar, &Mat4::translation(x, y, 0.0)).unwrap();
+        pillar
+    });
+    let pillars: Vec<_> = pillars.collect();
+    let join = |all: SolidId, one| boolean(&mut topo, BooleanOp::Fuse, all, one).unwrap();
+    let split = pillars.into_iter().reduce(join).unwrap();
+    let plain = make_box(&mut topo, 100.0, 100.0, 100.0).unwrap();
+    let [split, plain] = [split, plain].map(|solid| RemusSolid::new(&topo, solid).unwrap());
+    assert!(split.face_count() > SIDE * SIDE, "{}", split.face_count());
+    let mut parts: Vec<(&dyn Part, _)> = vec![(&plain, &[][..]); 41];
+    parts[0].0 = &split;
+    // With large elements the first needs 294 nodes and each of the others 26. That is
+    // 1,334 for all, but 12,054 if they were like the first.
+    let limit = 5_000;
+    let mut options = MeshOptions::new(20.0);
+    options.max_nodes = Some(limit);
+    let made = mesh_several_with(&parts, &options).unwrap();
+    let sum: usize = made.iter().map(|mesh| mesh.1.positions.len()).sum();
+    assert!(sum <= limit, "{sum} of {limit}");
+}
+
 /// A bore close to the side of a block. For some sizes the curved elements
 /// would lose its shape, and the nodes hardly get fewer over a wide range of
 /// sizes. Neither ends the search as long as larger elements would do.
