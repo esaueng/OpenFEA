@@ -4,7 +4,7 @@ import * as THREE from "three";
 import { afterEach, expect, test, vi } from "vitest";
 import { createStore } from "../../../state/store";
 import type { PlacedSceneLabel } from "./sceneLabels";
-import { type LabelView, NO_LABELS, obstaclesIn, ViewLabels, ViewLabelTracker } from "./ViewLabels";
+import { type LabelView, NO_LABELS, obstaclesIn, targetsReachingIn, ViewLabels, ViewLabelTracker } from "./ViewLabels";
 
 const fiber = vi.hoisted(() => ({ view: {} as Record<string, unknown>, afterFrame: () => {} }));
 vi.mock("@react-three/fiber", () => ({
@@ -159,4 +159,22 @@ test("a notice over the viewer is in the way of the labels too", () => {
   area.appendChild(shell);
   area.appendChild(notice);
   expect(obstaclesIn(shell, new DOMRect(100, 200, 900, 600))).toEqual([{ x: 10, y: 20, width: 300, height: 60 }]);
+});
+
+test("a button of the scale above a small view keeps labels off what its target covers of the view", () => {
+  const shell = document.createElement("div");
+  shell.innerHTML = '<div class="legend-band"><button></button></div>';
+  // As on a small phone: the canvas begins 2 px under the button, whose target reaches 11 px down.
+  shell.querySelector("button")!.getBoundingClientRect = () => new DOMRect(268, 196, 44, 18);
+  const canvas = new DOMRect(0, 216, 360, 101);
+  const inset = vi.spyOn(window, "getComputedStyle");
+  const reach = (left: string, bottom: string) => inset.mockReturnValue({ left, bottom } as CSSStyleDeclaration);
+  reach("-8px", "-11px");
+  expect(targetsReachingIn(shell, canvas)).toEqual([{ x: 260, y: -20, width: 60, height: 29 }]);
+  // Without a finger it ends above the view.
+  reach("-2px", "-2px");
+  expect(targetsReachingIn(shell, canvas)).toEqual([]);
+  reach("auto", "auto");
+  expect(targetsReachingIn(shell, canvas)).toEqual([]);
+  inset.mockRestore();
 });

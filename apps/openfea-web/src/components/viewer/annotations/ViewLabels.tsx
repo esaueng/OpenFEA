@@ -73,7 +73,7 @@ export function ViewLabelTracker({ store, playing, interacting, reducedMotion, c
         .map((label) => (isTouched ? { ...label, height: TOUCHED_LABEL_HEIGHT } : label));
       const boxed = all.find(({ id }) => id === boxId);
       const labels = all.filter((label) => label !== boxed);
-      const obstacles = shell ? obstaclesIn(shell, bounds, floating) : [];
+      const obstacles = shell ? [...obstaclesIn(shell, bounds, floating), ...(isTouched ? targetsReachingIn(shell, bounds) : [])] : [];
       // Rounded, because the controls let the camera drift by less than anyone sees.
       const cameraPose = [...camera.matrixWorld.elements, ...camera.projectionMatrix.elements].map((value) => Number(value.toFixed(6)));
       const nextView = JSON.stringify([cameraPose, obstacles]);
@@ -174,6 +174,22 @@ export function obstaclesIn(shell: HTMLElement, canvas: DOMRect, placed?: Elemen
     const isOver = left < canvas.right && top < canvas.bottom && left + width > canvas.left && top + height > canvas.top;
     return isOver && width * height > 0 && width * height < canvas.width * canvas.height / 2
       ? [{ x: left - canvas.left, y: top - canvas.top, width, height }]
+      : [];
+  });
+}
+
+/**
+ * In a small view the scale is a band above the canvas. For a finger its
+ * buttons are larger than they look, and reach over the edge of the canvas,
+ * where they would take the press on a label.
+ */
+export function targetsReachingIn(shell: HTMLElement, canvas: DOMRect): ScreenBox[] {
+  return [...shell.querySelectorAll(".legend-band button")].flatMap((button) => {
+    const { left, top, right, bottom } = button.getBoundingClientRect();
+    const target = getComputedStyle(button, "::after");
+    const [across, down] = [target.left, target.bottom].map((inset) => Math.max(0, -parseFloat(inset) || 0)) as [number, number];
+    return bottom + down > canvas.top && top < canvas.top
+      ? [{ x: left - across - canvas.left, y: top - canvas.top, width: right - left + 2 * across, height: bottom + down - top }]
       : [];
   });
 }
