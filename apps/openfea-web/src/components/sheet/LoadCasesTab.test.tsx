@@ -380,6 +380,20 @@ describe("after a run", () => {
     expect(grid().querySelector(".cases-results.is-outdated")).toBeTruthy();
   });
 
+  test("a figure with a goal has a bar, which is gone once the figures are of another setup", () => {
+    const app = show(asked, solved);
+    const bar = (row: string, id: string) => cell(`figure:${row}:${id}`).querySelector<HTMLElement>(".goal-bar");
+    const isMet = (row: string, id: string) => Number(bar(row, id)!.style.getPropertyValue("--at")) > 0.5;
+    expect([isMet("safety_factor", "down"), isMet("safety_factor", "wind"), isMet("movement", "down"), isMet("movement", "wind")]).toEqual([true, false, true, false]);
+    expect([bar("movement", "down")!.dataset.state, bar("movement", "wind")!.dataset.state]).toEqual([undefined, "missed"]);
+    // Nothing is asked of these.
+    expect([bar("stress", "down"), bar("reaction", "down")]).toEqual([null, null]);
+    fireEvent.click(cell("factor|down|l1"));
+    type("3");
+    expect(figure("movement", "down")).toBe("0.05");
+    expect(grid().querySelector(".goal-bar")).toBeNull();
+  });
+
   test("another name for a case is taken over by its results, which stay valid", () => {
     const app = show(asked, solved);
     act(() => void app.documents.loadTable.rename("wind", "Storm"));

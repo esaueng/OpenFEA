@@ -397,23 +397,7 @@
   font-weight: var(--fw-medium);
 }
 
-.settings-row-icon {
-  flex: none;
-  width: 34px;
-  height: 34px;
-  display: grid;
-  place-items: center;
-  color: var(--color-text-muted);
-  background: var(--color-surface-2);
-  border-radius: var(--radius-sm);
-  transition: color var(--dur-fast), background-color var(--dur-fast), transform var(--dur-fast) var(--ease-out);
-}
-
-.settings-row-icon[data-step="loads"] {
-  color: var(--color-load);
-}
-
-.settings-row:is(:hover, :focus-visible) > .settings-row-icon {
+.settings-row:is(:hover, :focus-visible) > .step-tile {
   color: var(--color-chosen);
   background: var(--color-selected);
   transform: scale(1.06);

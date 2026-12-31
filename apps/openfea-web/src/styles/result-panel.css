@@ -24,12 +24,6 @@
   color: var(--color-text-muted);
 }
 
-.panel-header:has(> .result-source) {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
 .result-source {
   color: var(--color-warning);
   font-size: var(--fs-sm);

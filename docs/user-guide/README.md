@@ -352,6 +352,10 @@ Pick a material from the library. A 3D-printing material also has print
 settings; layer orientation changes the effective properties the solver uses.
 A material and its settings are stored as soon as you choose them.
 
+- The four usual ones take one press. **Change** opens the whole library.
+- The lines under the stiffness, the density and the strength show where the
+  material stands. Each mark is a material of the library, from the least to the
+  most, and equal steps are equal factors.
 - **Duplicate & edit** makes a material for this project only. Ultimate
   strength, thermal conductivity and thermal expansion are optional: leave a
   field empty if you do not know the value. Your own materials are always
@@ -456,8 +460,9 @@ neighbouring faces the run itself says so.
   count. The form and the list say so.
 - A payload mass asks for the body the part carries: click it. A body force, a
   temperature and heat generation act on the whole part.
-- A direction is a side of the face, a global axis, or any direction you give as
-  X, Y and Z along the global axes. Its length does not matter, so the form shows
+- Each direction is a button: the two sides of the face, and the global axes in the
+  colors of the view cube. **Other: X, Y and Z** takes any direction, along the
+  global axes. Its length does not matter, so the form shows
   the largest of the three as 1. When you move the load to another face, a side
   of the face turns with it, and an axis or a direction you typed stays.
 - A bearing load has to point across the axis of its hole or pin. The form
@@ -525,7 +530,8 @@ that the load has in it:
 After a run, the lowest safety factor, the highest stress that is judged, the largest
 movement and the force at the supports stand under each case, with what the goal asks.
 The case the answer hangs on is marked **worst**, without a goal the one with the lowest
-safety factor, and a figure that misses the goal has a cross. Click a figure to see it
+safety factor, and a figure that misses the goal has a cross. The bar under a figure shows
+how far it is from what you ask, with the goal in the middle. Click a figure to see it
 on the part, with a pin where it was judged. When a run ends, the part shows the case you
 looked at before, or else the worst. After a change the figures are in italics and
 marked **Outdated** until the next run.
@@ -569,7 +575,8 @@ and links to the section where you can hold it.
 You can skip this section: **Run simulation** builds the mesh it needs. Open it
 to choose how fine the mesh is.
 
-- **Quality preset** or **Element size.** A typed size replaces the preset's. The
+- **Quality preset** or **Element size.** The picture of a preset shows how fine it
+  is beside the others, not the mesh of your part. A typed size replaces the preset's. The
   line below says how many nodes the mesh will have: counted for the plain bars,
   estimated for other parts, where the real count is usually within 40%.
 - On a STEP part a preset takes the smaller of a share of the part's length
@@ -691,6 +698,13 @@ what the last run found and whether that meets it:
 | Frequency response | **Largest movement** at any frequency of the range | Nothing |
 | Load over time | **Safety factor** and **Largest movement**, both at any time of the run | Safety factor 2 |
 | Heat | **Warmest place** and **Coldest place** | Nothing |
+
+- A bar beside the found figure shows how far it is from what you ask: the goal is in
+  the middle, and further right is better. A temperature and a range of frequencies
+  have no bar.
+- The slider under a factor changes it in steps of 0.1. The mark on it is what the
+  last run found, so past the mark is more than the part has. The study has the new
+  factor when you let go, and Esc takes it back.
 
 An empty field asks for nothing. **Measured against**, below a safety factor, is
 the strength it divides: see [safety factor](#safety-factor).
@@ -985,6 +999,10 @@ part** under a figure means that only the highest value of the whole part is
 known of that run. It is not set against a judged one. **No picture** marks a
 run of which this browser has only the figures left.
 
+Except on a phone, a bar under a figure shows how it stands to what you ask for today,
+with the goal in the middle. A safety factor has one where it was judged against the
+strength you measure against now.
+
 The list is saved in the project file, and undo does not remove it.
 
 ### Compare two runs or load cases
@@ -1030,7 +1048,8 @@ run.
 - **Download report** in the answer strip, or **Report (PDF)** under **Export**,
   builds a PDF, usually of three or four pages, on A4 or, in a project with US
   units, on Letter paper.
-  - Page one answers: the sentence of the strip in the same words, what you asked
+  - Page one answers: the sentence of the strip in the same words, with its figure on
+    a bar that has the goal in the middle, what you asked
     against what was found, the open places, the reason for the one you accepted,
     and one picture of the load case that decides, with the place marked.
     While the answer is undecided, it is the case and the place that keep it

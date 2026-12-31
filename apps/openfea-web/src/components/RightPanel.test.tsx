@@ -310,12 +310,13 @@ describe("RightPanel payload mass controls", () => {
 
   test("offers into-face, out-of-face, axis and typed directions over the unchanged stored values", () => {
     const axis = formOf(force);
-    expect(axis).toMatch(/Direction<\/span><select><option value="Opposite normal">Into face<\/option><option value="Normal">Out of face<\/option>/);
-    expect(axis).toContain('<option value="-Y">Global -Y</option>');
-    expect(axis).toContain('<option value="-Z" selected="">Global -Z</option>');
-    expect(axis).toContain('<option value="typed">Other: X, Y and Z</option>');
-    expect(formOf({ ...force, parameters: { ...force.parameters, directionMode: "Opposite normal" } })).toContain('<option value="Opposite normal" selected="">Into face</option>');
-    expect(formOf({ ...force, parameters: { ...force.parameters, direction: [0, 0, 1], directionMode: "Normal" } })).toContain('<option value="Normal" selected="">Out of face</option>');
+    const pressed = (html: string) => [...html.match(/aria-label="Direction">[\s\S]*?<\/div>(?=<label|<fieldset|<p|<div class="panel|$)/)![0].matchAll(/aria-pressed="true"(?: aria-label="([^"]+)")?[^>]*>(?:<svg.*?<\/svg>)?([^<]*)/g)].map(([, label, text]) => label ?? text);
+    for (const name of ["Global -Y", "Global +X"]) expect(axis).toContain(`aria-pressed="false" aria-label="${name}"`);
+    expect(axis).toMatch(/<\/svg>Into face<\/button>.*?<\/svg>Out of face<\/button>/);
+    expect(axis).toContain(">Other: X, Y and Z</button>");
+    expect(pressed(axis)).toEqual(["Global -Z"]);
+    expect(pressed(formOf({ ...force, parameters: { ...force.parameters, directionMode: "Opposite normal" } }))).toEqual(["Into face"]);
+    expect(pressed(formOf({ ...force, parameters: { ...force.parameters, direction: [0, 0, 1], directionMode: "Normal" } }))).toEqual(["Out of face"]);
   });
 
   test("leads a form with its name and one sentence on what the type does", () => {
@@ -678,7 +679,7 @@ describe("RightPanel payload mass controls", () => {
     ];
 
     for (const item of steps) {
-      expect(renderPanel(item.id)).toContain(`<div class="panel-header"><h2 tabindex="-1">${item.title}</h2>`);
+      expect(renderPanel(item.id)).toMatch(new RegExp(`<div class="panel-header"><span class="step-tile" data-step="${item.id}" aria-hidden="true"><svg.*?</svg></span><h2 tabindex="-1">${item.title}</h2>`));
     }
     // Thermal studies talk about temperature and heat, not supports and force.
     const thermalStudy: Study = { ...study, name: "Steady Thermal", type: "steady_state_thermal" };
@@ -1689,7 +1690,7 @@ describe("run readiness, tier labels and result capture locks", () => {
 
   test("holds the goal of a static study against what was found, and names the place that is still open", () => {
     const html = renderPanel("results", { resultSummary: solvedSummary({ corner: 150, rest: 60 }) });
-    expect(html).toMatch(/<tr data-state="open"><th scope="row">Safety factor, at least 2<small>Away from the sharp inside corner<\/small><button class="text-button" type="button">Show where<\/button><\/th><td>4\.6<\/td><td><svg[^>]*>.*?<\/svg>Open<\/td><\/tr>/);
+    expect(html).toMatch(/<tr data-state="open"><th scope="row">Safety factor, at least 2<span class="goal-bar" data-state="open" style="--at:0\.\d+" aria-hidden="true"><i><\/i><\/span><small>Away from the sharp inside corner<\/small><button class="text-button" type="button">Show where<\/button><\/th><td>4\.6<\/td><td><svg[^>]*>.*?<\/svg>Open<\/td><\/tr>/);
     // The corner decides before the loads are 2.3 times larger.
     expect(html).not.toContain("Load multiplier");
     expect(renderPanel("results", { resultSummary: solvedSummary({ rest: 60 }) })).toMatch(/Load multiplier to the goal<\/span><strong>2\.3×, 1,150\sN<\/strong>/);
@@ -1773,7 +1774,7 @@ describe("run readiness, tier labels and result capture locks", () => {
     // There it is one of the checks that passed.
     expect(computed).toMatch(/data-check="source".*?<strong>Computed FEA<\/strong>/);
     const outdated = renderPanel("results", { resultSummary: { ...resultSummary, provenance: computedProvenance }, resultsOutdated: true });
-    expect(outdated).toMatch(/<div class="panel-header"><h2 tabindex="-1">Results<\/h2>.*?<span class="result-source" title="[^"]+">Outdated<\/span>/);
+    expect(outdated).toMatch(/<div class="panel-header"><span class="step-tile" .*?<\/span><h2 tabindex="-1">Results<\/h2>.*?<span class="result-source" title="[^"]+">Outdated<\/span>/);
 
     const estimate = renderPanel("results", { resultSummary: { ...resultSummary, provenance: estimateProvenance } });
     expect(estimate).toMatch(/<span class="result-source approximation" title="[^"]+">Estimate, not FEA<\/span>/);

@@ -6,7 +6,7 @@ import { afterEach, describe, expect, test } from "vitest";
 import { directionVectorFor } from "../../../loadPreview";
 import { sampleProject } from "../../../state/testSupport";
 import { entryTitle } from "./entryText";
-import { bore, button, choose, enter, face, field, FS1, L1, load, onPhone, part, select, showPart, side, studyWith, support, takeFrom, top, type } from "./testPart";
+import { bore, button, choose, direction, enter, face, field, FS1, L1, load, onPhone, part, select, showPart, side, studyWith, support, takeFrom, top, type } from "./testPart";
 
 afterEach(cleanup);
 
@@ -62,7 +62,7 @@ describe("adding a load", () => {
     act(() => app.pick(bore));
     fireEvent.click(button("Force"));
     expect(app.study().loads[1]!.parameters).toMatchObject({ direction: [0, 0, -1], directionMode: "-Z" });
-    choose("Direction", "Opposite normal");
+    fireEvent.click(direction("Into face"));
     expect(screen.getByRole("alert").textContent).toMatch(/no single direction\. Choose a global axis\./);
     expect(app.study().loads[1]!.parameters.directionMode).toBe("-Z");
   });

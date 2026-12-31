@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { roundUp } from "../../roundUp";
 import { fakeSolver, sampleWorkspace } from "../../state/testSupport";
 import { createWorkspace, WorkspaceContext } from "../../state/workspace";
 import { patchSlice, studyOf } from "../../state/workspaceState";
-import { LoadSlider, roundUp, sliderEnd } from "./LoadSlider";
+import { LoadSlider, sliderEnd } from "./LoadSlider";
 
 beforeEach(() => { vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })); });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });

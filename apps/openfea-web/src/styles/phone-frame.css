@@ -76,7 +76,7 @@
     background: var(--color-surface-2);
   }
 
-  .outline-dock > .settings-rows .settings-row-icon {
+  .outline-dock > .settings-rows .step-tile {
     background: var(--color-surface);
   }
 

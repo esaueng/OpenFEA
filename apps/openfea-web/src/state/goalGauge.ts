@@ -65,6 +65,41 @@ function analysisGoals(goals: AnalysisAnswer["goals"], study: Study): Asked[] {
   });
 }
 
+/** Exactly met, a figure that the solver rounded is still at the goal. */
+const AT_GOAL = 1e-6;
+
+/** Where the figures stand to what is asked of them, for rows that say in words whether each holds. None that would speak against its word. */
+export function goalPositions(answer: StudyAnswer): Partial<Record<GoalKey, number>> {
+  const goals = isAnalysisAnswer(answer)
+    ? answer.goals.map(({ key, value, state }) => ({ key, value, limit: answer.goal[key], state }))
+    : answer.goals.map(({ quantity, value, limit, state }) => ({ key: quantity === "safety_factor" ? "safetyFactor" as const : "maxDisplacementMm" as const, value, limit, state }));
+  return Object.fromEntries(goals.flatMap(({ key, value, limit, state }) => {
+    const { sense } = GOALS[key];
+    if (!HAS_MEASURE.has(key) || sense === "outside" || typeof limit !== "number" || value === undefined || !(value >= 0)) return [];
+    const position = gaugePosition(value, limit, sense);
+    return (state === "met" && position < 0.5 - AT_GOAL) || (state === "missed" && position > 0.5 + AT_GOAL) ? [] : [[key, position]];
+  }));
+}
+
+/** Which goal asks for a figure that each run leaves in the history. */
+const RUN_GOALS: Partial<Record<string, GoalKey>> = { safety_factor: "safetyFactor", displacement: "maxDisplacementMm", frequency: "minFrequencyHz", load_factor: "minLoadFactor" };
+
+/** Where a figure of an earlier run stands to what the study asks for today. */
+export function runPosition(study: Study, figure: { id: string; value: number }): number | undefined {
+  const key = RUN_GOALS[figure.id];
+  const limit = key && goalOf(study)[key];
+  if (!key || typeof limit !== "number" || !(figure.value >= 0)) return undefined;
+  return gaugePosition(figure.value, limit, GOALS[key].sense === "at_least" ? "at_least" : "at_most");
+}
+
+/** The factor that the last run found for a goal that asks for one. */
+export function foundFactor(answer: StudyAnswer, key: GoalKey): number | undefined {
+  const value = isAnalysisAnswer(answer)
+    ? answer.goals.find((goal) => goal.key === key)?.value
+    : key === "safetyFactor" ? answer.goals.find(({ quantity }) => quantity === "safety_factor")?.value : undefined;
+  return Number.isFinite(value) ? value : undefined;
+}
+
 /** Before there is anything to say: what is asked, and no figure. */
 export function gaugeOfGoal(study: Study, unitSystem: UnitSystem): GaugeReading | null {
   const limits = goalOf(study);

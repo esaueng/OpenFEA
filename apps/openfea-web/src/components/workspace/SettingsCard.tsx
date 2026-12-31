@@ -8,7 +8,9 @@ import { sheetTabsFor } from "../../state/sheetTabs";
 import { useWorkspace, useWorkspaceState } from "../../state/workspace";
 import { settingsView, studyOf } from "../../state/workspaceState";
 import { MenuButton } from "../ui/PopupMenu";
-import { OutlinePane, rowName, SECTION_ICONS, STATUS_ICONS } from "./OutlinePane";
+import { STEP_ICONS } from "../stepIcons";
+import { OutlinePane, rowName, STATUS_ICONS } from "./OutlinePane";
+import { TABLE_ICONS } from "./tableIcons";
 import { tableCount } from "./TableSheet";
 
 /** At the left of the part: how the study is set up, or in its place the form of one setting. */
@@ -80,7 +82,7 @@ export function PhoneSetup() {
           <SettingsRows />
           <li>
             <button className="settings-row" type="button" data-row="all" aria-label="All settings" onClick={toggleAllSettings}>
-              <span className="settings-row-icon" aria-hidden="true"><ListTree size={17} /></span>
+              <span className="step-tile" aria-hidden="true"><ListTree size={17} /></span>
               <span className="settings-row-words"><strong>All settings</strong><span>And new studies</span></span>
             </button>
           </li>
@@ -103,7 +105,7 @@ function SettingsRows() {
   return settingsRows(rows).map((row) => {
     const status = STATUS_ICONS[row.status];
     const step = stepOf(row);
-    const Icon = step ? SECTION_ICONS[step] : FlaskConical;
+    const Icon = step ? STEP_ICONS[step] : FlaskConical;
     return (
       <li key={row.id}>
         <button
@@ -122,7 +124,7 @@ function SettingsRows() {
             if (row.target.kind !== "study") focusForm();
           }}
         >
-          <span className="settings-row-icon" data-step={step ?? "study"} aria-hidden="true"><Icon size={17} /></span>
+          <span className="step-tile" data-step={step ?? "study"} aria-hidden="true"><Icon size={17} /></span>
           <span className="settings-row-words">
             <strong>{row.label}</strong>
             <span>{row.detail ?? (row.status === "none" && row.target.kind === "step" ? "None" : null)}</span>
@@ -144,6 +146,7 @@ function SettingsFoot({ listsAll, onListAll }: { listsAll: boolean; onListAll: (
       return {
         id,
         label,
+        icon: TABLE_ICONS[id],
         detail: tableCount(id, state, select),
         role: "menuitemcheckbox" as const,
         checked: isShown,

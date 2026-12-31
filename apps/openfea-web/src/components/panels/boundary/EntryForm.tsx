@@ -16,7 +16,7 @@ import { Panel, PanelWarning } from "../PanelChrome";
 import { RemotePointField } from "../RemotePointField";
 import type { RightPanelProps } from "../RightPanelProps";
 import { StoredQuantityField } from "../StoredField";
-import { DirectionSelect } from "./DirectionSelect";
+import { DirectionField } from "./DirectionSelect";
 import { EntryFaces } from "./EntryFaces";
 import { casesText, entryEffect, entryTitle, forceAsWeight, loadWarnings, restOfHole, unknownEffect, withTyped, type EntryContext } from "./entryText";
 import { HeldDirections } from "./HeldDirections";
@@ -98,7 +98,7 @@ export function EntryForm({ entry, entryRef, project, context, entries, takesCur
           </label>
         );
       case "direction":
-        return <DirectionSelect key={kind} load={load!} study={study} displayModel={displayModel} onChange={(direction) => onResult(entries.setDirection(entryRef, direction))} />;
+        return <DirectionField key={kind} load={load!} study={study} displayModel={displayModel} onChange={(direction) => onResult(entries.setDirection(entryRef, direction))} />;
       case "remote_point":
         return <RemotePointField key={kind} point={(entry.parameters.remotePoint ?? [0, 0, 0]) as LoadApplicationPoint} displayModel={displayModel} unitSystem={unitSystem} onChange={(point) => onResult(entries.setRemotePoint(entryRef, point))} />;
       case "payload_object":
@@ -123,6 +123,7 @@ export function EntryForm({ entry, entryRef, project, context, entries, takesCur
       }}
     >
       <Panel
+        step={load ? "loads" : "supports"}
         title={<><span className={load ? "load-mark" : undefined}>{name}</span> {entryTitle(entry.type)}</>}
         aside={(
           <div className="entry-form-actions">
@@ -192,7 +193,7 @@ function TemperatureSource({ project, sourceStudyId, onChange }: { project: Proj
 }
 
 /** Offers the direction across a leaning hole or pin that is nearest to the one the load has. */
-function NearestDirection({ load, context: { study, displayModel }, onChange }: { load: Load; context: EntryContext; onChange: Parameters<typeof DirectionSelect>[0]["onChange"] }) {
+function NearestDirection({ load, context: { study, displayModel }, onChange }: { load: Load; context: EntryContext; onChange: Parameters<typeof DirectionField>[0]["onChange"] }) {
   const axis = LOAD_DEFINITIONS[load.type].acrossCylinder ? bearingAxis(displayFacesForEntry(study, displayModel, load)) : null;
   const direction = storedLoadDirectionVector(load);
   const nearest = axis && direction && runsAlongAxis(direction, axis) ? nearestDirectionAcross(direction, axis) : null;

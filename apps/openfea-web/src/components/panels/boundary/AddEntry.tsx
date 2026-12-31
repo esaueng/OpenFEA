@@ -5,6 +5,7 @@ import type { EntryActions } from "../../../state/entryActions";
 import { placeProblem, type EntryType } from "../../../state/entryCommands";
 import type { EntryKind } from "../../../state/outline";
 import { SectionTitle } from "../PanelChrome";
+import { ENTRY_ICONS } from "./entryIcons";
 import { entryTitle, faceText, type EntryContext } from "./entryText";
 import { FaceMenu } from "./FaceMenu";
 
@@ -38,9 +39,10 @@ export function AddEntry({ kind, context, pickedFaces, pickedName, nextType, ent
       <div className="add-entry-types">
         {types.map((type) => {
           const { help, selection } = boundaryDefinition(type);
+          const Icon = ENTRY_ICONS[type];
           const problem = first && selection === "face" ? placeProblem(study, { type, parameters: {} }, pickedFaces, displayModel) : null;
           return (
-            <button key={type} type="button" className="outline-action" title={problem ?? help} aria-disabled={problem ? true : undefined} aria-pressed={type === waiting || undefined} onClick={() => entries.add(type)}>{entryTitle(type)}</button>
+            <button key={type} type="button" className="outline-action" title={problem ?? help} aria-disabled={problem ? true : undefined} aria-pressed={type === waiting || undefined} onClick={() => entries.add(type)}><Icon size={16} aria-hidden="true" />{entryTitle(type)}</button>
           );
         })}
       </div>

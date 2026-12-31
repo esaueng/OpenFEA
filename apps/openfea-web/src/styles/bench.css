@@ -125,11 +125,11 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .settings-row > .settings-row-icon {
+  .settings-row > .step-tile {
     transition: none;
   }
 
-  .settings-row:is(:hover, :focus-visible) > .settings-row-icon {
+  .settings-row:is(:hover, :focus-visible) > .step-tile {
     transform: none;
   }
 }

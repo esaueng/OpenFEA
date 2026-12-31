@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { History } from "lucide-react";
 import { afterEach, expect, test, vi } from "vitest";
 import { MenuButton } from "./PopupMenu";
 
@@ -26,6 +27,15 @@ test("a menu says once what holds several items back, and under a single one wha
   expect(run).not.toHaveBeenCalled();
   fireEvent.click(project!);
   expect(run).toHaveBeenCalledOnce();
+});
+
+test("an item can have a sign before its name, which is not part of the name", () => {
+  render(<MenuButton label="Tables" items={() => [{ id: "runs", label: "Runs", icon: History, run: () => {} }, { id: "log", label: "Log", run: () => {} }]}>Tables</MenuButton>);
+  fireEvent.click(screen.getByRole("button", { name: "Tables" }));
+  const [runs, log] = screen.getAllByRole("menuitem");
+  expect(runs!.querySelector("svg")!.getAttribute("aria-hidden")).toBe("true");
+  expect(screen.getByRole("menuitem", { name: "Runs" })).toBe(runs);
+  expect(log!.querySelector("svg")).toBeNull();
 });
 
 test("a menu stays at its button, and in the window, when a phone is turned", () => {

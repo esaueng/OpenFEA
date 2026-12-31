@@ -5,6 +5,7 @@ import { meshPlanForStudy, type MeshPlan } from "../../meshPlan";
 import { MESH_PRESETS, type MeshSizing } from "../../state/meshCommands";
 import { capitalize } from "../../textCase";
 import { formatLength, type UnitSystem } from "../../unitDisplay";
+import { MeshPresetPicture } from "./MeshPresetPicture";
 import { HelpLabel, meshPresetDescription } from "./PanelChrome";
 import { quantityText } from "./QuantityField";
 import { StoredQuantityField } from "./StoredField";
@@ -70,7 +71,7 @@ export function MeshSizeSection({ study, unitSystem, form, meshed, disabled, onC
           {MESH_PRESETS.map((option) => {
             const active = askedMm === undefined && preset === option;
             return (
-              <button key={option} className={active ? "active" : ""} type="button" aria-pressed={active} disabled={disabled} onClick={() => takePreset(option)}>{capitalize(option)}</button>
+              <button key={option} className={active ? "active" : ""} type="button" aria-pressed={active} disabled={disabled} onClick={() => takePreset(option)}><MeshPresetPicture preset={option} />{capitalize(option)}</button>
             );
           })}
         </div>

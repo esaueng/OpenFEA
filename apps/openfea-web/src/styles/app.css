@@ -502,8 +502,32 @@ img {
 /* The name it has in the outline, then one helper sentence. */
 .panel-header {
   display: grid;
-  gap: var(--sp-15);
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--sp-15) var(--sp-25);
   padding: var(--sp-4) var(--sp-4) var(--sp-2);
+}
+
+/* The sign of a section, at its row in the setup and at the head of its form. */
+.step-tile {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  color: var(--color-text-muted);
+  background: var(--color-surface-2);
+  border-radius: var(--radius-sm);
+  transition: color var(--dur-fast), background-color var(--dur-fast), transform var(--dur-fast) var(--ease-out);
+}
+
+.panel-header > .step-tile {
+  color: var(--color-chosen);
+  background: var(--color-selected);
+}
+
+.step-tile[data-step="loads"] {
+  color: var(--color-load);
 }
 
 .panel-section h2 {
@@ -515,6 +539,7 @@ img {
 }
 
 .panel-header .helper {
+  grid-column: 1 / -1;
   line-height: 1.38;
 }
 

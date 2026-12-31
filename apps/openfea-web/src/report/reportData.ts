@@ -36,6 +36,7 @@ import type { AnalysisAnswer } from "../state/analysisAnswers";
 import { wholePartText, isAnalysisAnswer, staticAnswerOf, type StudyAnswer } from "../state/answerRule";
 import type { Strip } from "../state/answerStrip";
 import { GOAL_STATE_WORDS, POINT_TITLES, askedText, goalLinesOf, pointDetails, pointStateText, reasonsOf, type GoalLine } from "../state/answerWords";
+import { gaugeOfAnswer } from "../state/goalGauge";
 import { hasMissingUnits, loadCapacity, resultFigures, type ResultFigure } from "../state/resultFigures";
 import { shapeQuantityLabel } from "../state/resultView";
 import { TRUST_LABELS, TRUST_ORDER, trustOf, type Trust } from "../state/trust";
@@ -281,11 +282,15 @@ function shapeFigure({ captures, openMode }: BuildReportDataInput, summary: Buck
   });
 }
 
-function reportStatement({ statement: { sign, word, sentence, reason }, answer }: BuildReportDataInput): ReportStatement {
+function reportStatement({ statement: { sign, word, sentence, reason }, answer, study }: BuildReportDataInput): ReportStatement {
   const reasons = answer ? reasonsOf(answer) : [];
   // The strip says the first of them, and at times something of its own.
   const [first] = answer && isAnalysisAnswer(answer) && reason ? [reason] : [];
-  return { sign, word, sentence, reasons: [...(first ? [first] : []), ...reasons.filter((item) => !first?.includes(item))] };
+  const reading = gaugeOfAnswer(answer, study, sign);
+  return {
+    sign, word, sentence, reasons: [...(first ? [first] : []), ...reasons.filter((item) => !first?.includes(item))],
+    ...(reading?.position != null ? { gauge: { found: reading.found, caption: reading.caption, asked: reading.asked, isSettled: reading.isSettled, position: reading.position } } : {})
+  };
 }
 
 /** Whether something is held against a goal. */

@@ -3,7 +3,7 @@ import { describe, expect, test } from "vitest";
 import { gaugePosition } from "../gaugePosition";
 import type { AnalysisAnswer, AnalysisGoal } from "./analysisAnswers";
 import type { Answer, GoalResult } from "./answer";
-import { gaugeOfAnswer, gaugeOfGoal, gaugeOfLive } from "./goalGauge";
+import { foundFactor, gaugeOfAnswer, gaugeOfGoal, gaugeOfLive, goalPositions, runPosition } from "./goalGauge";
 import type { LiveFigures } from "./liveFigures";
 import { sampleProject } from "./testSupport";
 
@@ -76,6 +76,47 @@ describe("the figure beside an answer", () => {
   test("before a run it has what is asked, and no figure", () => {
     expect(gaugeOfGoal(asking({ safetyFactor: 3 }), "SI")).toMatchObject({ found: "?", asked: "asked 3", position: null, isSettled: false });
     expect(gaugeOfGoal(asking({ maxDisplacementMm: 1 }), "SI")).toMatchObject({ caption: "Moves", asked: "allowed 1 mm" });
+  });
+});
+
+describe("the bars of rows", () => {
+  test("every goal that can be measured has a place, met at the right of the middle and missed at the left", () => {
+    const missed = { ...movement, value: 2, state: "missed" } as GoalResult;
+    const { safetyFactor, maxDisplacementMm } = goalPositions(answerOf(factor, missed));
+    expect(safetyFactor).toBeGreaterThan(0.5);
+    expect(maxDisplacementMm).toBeLessThan(0.5);
+  });
+
+  test("none speaks against its word, and one that is open may stand on either side", () => {
+    // It gave way at a part of the load, where it had not moved far yet.
+    expect(goalPositions(answerOf({ ...movement, state: "missed" }))).toEqual({});
+    expect(goalPositions(answerOf({ ...factor, value: 1, state: "met" }))).toEqual({});
+    for (const value of [1, 4]) expect(goalPositions(answerOf({ ...factor, value, state: "open" }))).toHaveProperty("safetyFactor");
+    // Rounded by the solver, exactly met is met.
+    expect(goalPositions(answerOf({ ...factor, value: 2 - 1e-9, state: "met" })).safetyFactor).toBeCloseTo(0.5);
+  });
+
+  test("a band, a temperature and a goal without a figure have none", () => {
+    const goal = { minFrequencyHz: 50, clearBandHz: [125, 135], maxTemperatureC: 80 };
+    const goals = [{ key: "minFrequencyHz", value: 120, state: "met" }, { key: "clearBandHz", value: 130, state: "missed" }, { key: "maxTemperatureC", value: 60, state: "met" }, { key: "minLoadFactor", state: "open" }];
+    expect(Object.keys(goalPositions({ figuresAreUnreal: false, goal, goals } as unknown as AnalysisAnswer))).toEqual(["minFrequencyHz"]);
+  });
+
+  test("a figure of an earlier run is held against what is asked today", () => {
+    const asked = asking({ safetyFactor: 2, maxDisplacementMm: 1 });
+    expect(runPosition(asked, { id: "safety_factor", value: 2 })).toBe(0.5);
+    expect(runPosition(asked, { id: "displacement", value: 2 })).toBeLessThan(0.5);
+    expect(runPosition(asking({ minFrequencyHz: 50 }, "modal_analysis"), { id: "frequency", value: 80 })).toBeGreaterThan(0.5);
+    // Nothing is asked of a stress, nor of a movement here.
+    expect(runPosition(asked, { id: "stress", value: 100 })).toBeUndefined();
+    expect(runPosition(asking({ safetyFactor: 2 }), { id: "displacement", value: 2 })).toBeUndefined();
+  });
+
+  test("the factor that was found is there only for a goal that asks for one", () => {
+    expect(foundFactor(answerOf(factor, movement), "safetyFactor")).toBe(4);
+    expect(foundFactor(answerOf(factor, movement), "maxDisplacementMm")).toBeUndefined();
+    expect(foundFactor(answerOf({ ...factor, value: Infinity }), "safetyFactor")).toBeUndefined();
+    expect(foundFactor({ figuresAreUnreal: false, goals: [{ key: "minLoadFactor", value: 4.2 }] } as unknown as AnalysisAnswer, "minLoadFactor")).toBe(4.2);
   });
 });
 

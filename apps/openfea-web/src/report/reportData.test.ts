@@ -296,7 +296,10 @@ describe("buildReportData", () => {
     // No factor stands for a stress without a settled value, but what was asked is said.
     expect(data.goals!.rows).toEqual([["Safety factor, at least 2", "--", "--", "Open"]]);
     const placed = report({ resultSummary: placedSummary });
-    expect(placed.statement).toMatchObject({ sign: "missed", word: "No" });
+    expect(placed.statement).toMatchObject({ sign: "missed", word: "No", gauge: { found: "1.8", caption: "Safety factor", asked: "asked 2", isSettled: true } });
+    expect(placed.statement.gauge!.position).toBeLessThan(0.5);
+    // Nor has it a gauge.
+    expect(data.statement).not.toHaveProperty("gauge");
     expect(placed.goals).toEqual({
       headers: ["Asked", "Found", "Where", "Result"],
       rows: [["Safety factor, at least 2", "1.8", "--", "Missed"]],
@@ -314,7 +317,7 @@ describe("buildReportData", () => {
     const goal = { safetyFactor: 3, maxDisplacementMm: 0.2 };
     const study = { ...bracketDemoProject.studies[0]!, goal } as Study;
     const open = report({ study, resultSummary });
-    expect(open.statement).toMatchObject({ word: "Undecided", sentence: "Safety factor 4.6 away from the sharp corner, asked 3. Moves 0.184 mm, allowed 0.2 mm." });
+    expect(open.statement).toMatchObject({ word: "Undecided", sentence: "Safety factor 4.6 away from the sharp corner, asked 3. Moves 0.184 mm, allowed 0.2 mm.", gauge: { found: "4.6", asked: "asked 3", isSettled: false } });
     expect(open.keyResults[0]).toEqual({ label: "Highest stress, whole part", value: "150 MPa" });
     expect(open.goals!.rows.map((row) => [row[0], row[1], row.at(-1)])).toEqual([["Safety factor, at least 3", "4.6", "Open"], ["Movement, at most 0.2\u00a0mm", "0.184 mm", "Met"]]);
     expect(open.goals!.rows[0]![2]).toBe("Away from the sharp inside corner");
