@@ -57,5 +57,6 @@ pnpm --filter @openfea/kernel build:wasm
 `build:wasm` rewrites `src/generated`; commit it with the sources. The build is
 reproducible, and `verify:wasm` fails when the committed module does not match.
 Panic messages hold source paths, which the build maps to names without the
-machine; it stops when the host or the home directory still shows up.
+machine; it stops when the host or one of those folders still shows up. On
+Windows, run it in WSL.
 `rustup` reads the pinned toolchain from `rust-toolchain.toml`.
