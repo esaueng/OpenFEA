@@ -167,12 +167,36 @@ dependencies = [
 name = "openfea-cad"
 version = "0.1.0"
 dependencies = [
+ "openfea-mesher",
  "remus-io",
  "remus-math",
  "remus-operations",
  "remus-topology",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "openfea-mesher"
+version = "0.1.0"
+dependencies = [
+ "openfea-tetra",
+ "remus-io",
+ "remus-math",
+ "remus-operations",
+ "remus-topology",
+ "serde_json",
+ "smallvec",
+ "thiserror",
+]
+
+[[package]]
+name = "openfea-tetra"
+version = "0.1.0"
+dependencies = [
+ "robust",
+ "serde_json",
+ "thiserror",
 ]
 
 [[package]]
