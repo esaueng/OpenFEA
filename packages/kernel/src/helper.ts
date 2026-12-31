@@ -19,6 +19,7 @@ type HelperExports = {
   __stack_pointer: WebAssembly.Global;
   __wasm_init_tls(base: number): void;
   pool_helper_main(): void;
+  pool_helper_failed(): void;
 };
 
 export function runKernelHelper(start: KernelHelperStart): void {
@@ -29,5 +30,11 @@ export function runKernelHelper(start: KernelHelperStart): void {
   const exports = instance.exports as unknown as HelperExports;
   exports.__stack_pointer.value = start.stackTop;
   exports.__wasm_init_tls(start.tlsBase);
-  exports.pool_helper_main();
+  try {
+    exports.pool_helper_main();
+  } catch {
+    // The calling thread waits for this one. Told so, it reports the cause.
+    exports.__stack_pointer.value = start.stackTop;
+    exports.pool_helper_failed();
+  }
 }

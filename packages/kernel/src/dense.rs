@@ -1,9 +1,9 @@
 //! Small dense symmetric eigenproblem used by the projected Lanczos system.
 
-/// Cyclic Jacobi. `matrix` is `n x n` and is destroyed. Returns eigenvalues and
-/// column eigenvectors (`vectors[row * n + column]`), unsorted.
-pub fn symmetric_eigen(matrix: &mut [f64], n: usize) -> (Vec<f64>, Vec<f64>) {
-    let mut vectors = vec![0.0; n * n];
+/// Cyclic Jacobi. `matrix` is `n x n` and is destroyed. Returns the eigenvalues,
+/// unsorted, and fills `vectors`, which must be zero, with the column
+/// eigenvectors (`vectors[row * n + column]`).
+pub fn symmetric_eigen(matrix: &mut [f64], vectors: &mut [f64], n: usize) -> Vec<f64> {
     for i in 0..n {
         vectors[i * n + i] = 1.0;
     }
@@ -53,5 +53,5 @@ pub fn symmetric_eigen(matrix: &mut [f64], n: usize) -> (Vec<f64>, Vec<f64>) {
             }
         }
     }
-    ((0..n).map(|i| matrix[i * n + i]).collect(), vectors)
+    (0..n).map(|i| matrix[i * n + i]).collect()
 }

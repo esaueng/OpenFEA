@@ -152,6 +152,13 @@ describe("result quality", () => {
     expect(assess(structural({ diagnostics: [first!] }), settled).lines.filter(({ status }) => status !== "pass").map(({ id }) => id)).toEqual(["load_applied"]);
   });
 
+  test("tells of a fault that the direct solver met, in one line", () => {
+    const fault = (message: string) => ({ id: "kernel-fault", message, severity: "warning" as const, source: "solver" as const, suggestedActions: [] });
+    const linesOf = (diagnostics: StructuralResultSummary["diagnostics"]) => assess(structural({ diagnostics }), settled).lines.filter(({ status }) => status !== "pass");
+    expect(linesOf([])).toEqual([]);
+    expect(linesOf([fault("A fault."), fault("Heating: A fault.")])).toEqual([{ id: "solver_fault", label: "Direct solver", value: "Stopped by a fault", status: "check", detail: "A fault. Heating: A fault." }]);
+  });
+
   test("a time step longer than a twentieth of the first period is called out", () => {
     const transient = { analysisType: "dynamic_structural" as const, startTime: 0, endTime: 0.1, timeStep: 0.005, outputInterval: 0.005, frameCount: 21, peakDisplacementTimeSeconds: 0.1, peakDisplacement: 1 };
     const at = (timeStep: number, outputInterval: number, fundamentalFrequencyHz?: number, loadProfile = "step") => assessResultQuality({

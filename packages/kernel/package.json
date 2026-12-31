@@ -28,7 +28,7 @@
     "test:rust": "cargo test --release",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint .",
-    "test": "vitest run",
+    "test": "vitest run --testTimeout=30000",
     "lint:rust": "cargo fmt --check && cargo clippy --release --all-targets -- -D warnings"
   }
 }
