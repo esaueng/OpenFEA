@@ -150,6 +150,8 @@ Works in today's layout.
 
 #### Increment 4 as built
 
+[Plan 039](039-live-bench.md) replaces this layout.
+
 The first version of this layout, with an outline, a panel and an answer strip,
 still read as crowded. The maintainer asked for less, and for the most room for
 the part, and chose this on 2026-12-28 for windows wider than 980 px:

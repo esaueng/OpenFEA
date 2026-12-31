@@ -10,7 +10,7 @@ import type { Store } from "../../state/store";
 import type { SolverSurfaceMesh } from "../../projectFile";
 import { type LabelView, ViewLabelTracker } from "../viewer/annotations/ViewLabels";
 import { ShiftPanControls } from "../viewer/camera/CameraControllers";
-import { applyViewerCameraPose, resizeProjectionCamera, type ViewerOrbitControls } from "../viewer/camera/cameraPoses";
+import { applyViewerCameraPose, finishGlide, resizeProjectionCamera, type ViewerOrbitControls } from "../viewer/camera/cameraPoses";
 import type { PictureSet } from "../viewer/capture/reportCapture";
 import { NotJudgedLabels, placesNotJudged } from "../viewer/results/notJudged";
 import type { ResultSurfaceMesh } from "../viewer/results/ResultSurfaceMesh";
@@ -34,7 +34,6 @@ interface ComparedSceneProps {
   view: Pick<CadViewerProps, "deformationScaleMode" | "stressExaggeration" | "showDeformed" | "showElementEdges">;
   isNarrow: boolean;
   isCompact: boolean;
-  hasViewCube: boolean;
   isTurning: boolean;
   reducedMotion: boolean;
   onInteractionChange: (interacting: boolean) => void;
@@ -45,7 +44,7 @@ interface ComparedSceneProps {
  * the scene shows the one, and a frame of the other is copied beside it: a second WebGL context would hold
  * every surface twice.
  */
-export function ComparedScene({ compared, own, copy, labels, pictures, controlsRef, footprintOf, view, isNarrow, isCompact, hasViewCube, isTurning, reducedMotion, onInteractionChange }: ComparedSceneProps) {
+export function ComparedScene({ compared, own, copy, labels, pictures, controlsRef, footprintOf, view, isNarrow, isCompact, isTurning, reducedMotion, onInteractionChange }: ComparedSceneProps) {
   const { gl, scene, camera, invalidate } = useThree();
   const { shown, own: ownSide } = compared;
   const { inScene, isSplit } = placesOf(compared, isNarrow);
@@ -92,7 +91,7 @@ export function ComparedScene({ compared, own, copy, labels, pictures, controlsR
     if (beside.current && controlsRef.current) beside.current.target = controlsRef.current.target;
   }, -2);
 
-  // Before the view cube, which draws the scene under itself. With a priority the scene is not drawn by itself.
+  // With a priority the scene is not drawn by itself.
   useFrame(() => {
     if (copy && isCopied) {
       withinRight(() => gl.render(scene, camera));
@@ -100,8 +99,8 @@ export function ComparedScene({ compared, own, copy, labels, pictures, controlsR
       if (copy.width !== width || copy.height !== height) Object.assign(copy, { width, height });
       copy.getContext("2d")!.drawImage(gl.domElement, 0, 0);
     }
-    if (!hasViewCube) gl.render(scene, camera);
-  }, 0.5);
+    gl.render(scene, camera);
+  }, 1);
 
   useCameraOfHalves(controlsRef);
   const otherPicture = shown[otherSide(ownSide)].picture;
@@ -112,7 +111,7 @@ export function ComparedScene({ compared, own, copy, labels, pictures, controlsR
         <>
           <OrbitControls ref={beside} domElement={copy} enableDamping={!reducedMotion} dampingFactor={0.08} zoomToCursor onChange={() => invalidate()} onStart={() => onInteractionChange(true)} onEnd={() => onInteractionChange(false)} />
           <ShiftPanControls controlsRef={beside} pane={copy} onInteractionChange={onInteractionChange} />
-          <ViewLabelTracker store={labels} compact={isCompact} playing={false} interacting={isTurning} reducedMotion={reducedMotion} controlsRef={beside} box={NO_BOX} hasViewCube={false} pane={copy} within={withinRight} />
+          <ViewLabelTracker store={labels} playing={false} interacting={isTurning} reducedMotion={reducedMotion} controlsRef={beside} box={NO_BOX} pane={copy} within={withinRight} />
         </>
       ) : null}
     </>
@@ -163,6 +162,7 @@ function useCameraOfHalves(controlsRef: RefObject<ViewerOrbitControls | null>): 
   useLayoutEffect(() => {
     const before = latest.current.camera;
     if (!controlsRef.current) return undefined;
+    finishGlide(before);
     const pose = { position: before.position.clone(), up: before.up.clone(), target: controlsRef.current.target.clone() };
     const zoom = before instanceof THREE.OrthographicCamera ? before.zoom : null;
     return () => {

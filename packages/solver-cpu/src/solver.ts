@@ -7,7 +7,7 @@ import {
   type NormalizedOpenFEAModel,
 } from "@openfea/core";
 import type { Kernel } from "@openfea/kernel";
-import { collectTetCoordinates, computeTet4ElementStiffness, computeTet4Geometry } from "./element";
+import { collectElementCoordinates, collectTetCoordinates, computeTet4ElementStiffness, computeTet4Geometry } from "./element";
 import { computeTet10ElementStiffness, TET10_NODE_COUNT } from "./element-tet10";
 import { solveDenseLinearSystem } from "./linear-solve";
 import { directUnlessIterative, LinearSystem, nodesOfFreeDofs, type LinearSolveResult, type LinearSystemOptions } from "./linear-system";
@@ -23,9 +23,11 @@ import { staticCoreResultFromSolve } from "./results";
 import { SPARSE_ALGEBRA_POLICY } from "./sparse-policy";
 import { nodalTemperatureChange, thermalStrainForces } from "./thermal-strain";
 import {
+  allFinite,
   createSparseMatrixBuilder,
   csrMatVec,
   estimateCsrMemoryBytes,
+  NON_FINITE_ERROR,
   reduceCsrRhs,
   reduceCsrSystem,
   toCsrMatrix,
@@ -528,10 +530,14 @@ export function assembleNodalForcesWithDiagnostics(model: NormalizedOpenFEAModel
     };
   }
   const temperatureChange = nodalTemperatureChange(model, loadNames);
-  if (!temperatureChange) return { ok: true, forces: result.vector, diagnostics: result.diagnostics, temperatureChange };
-  const thermal = thermalStrainForces(model, temperatureChange, kernel);
-  if (!thermal.ok) return thermal;
-  const forces = result.vector.map((force, dof) => force + thermal.forces[dof]);
+  let forces = result.vector;
+  if (temperatureChange) {
+    const thermal = thermalStrainForces(model, temperatureChange, kernel);
+    if (!thermal.ok) return thermal;
+    forces = forces.map((force, dof) => force + thermal.forces[dof]);
+  }
+  // Checked before the equations are reduced: a force on a support is not in them, only in the reaction.
+  if (!allFinite(forces)) return { ok: false, error: NON_FINITE_ERROR };
   return { ok: true, forces, diagnostics: result.diagnostics, temperatureChange };
 }
 
@@ -562,6 +568,7 @@ export function assembleLoadTerms(model: NormalizedOpenFEAModel, terms: readonly
     temperatureChange ??= new Float64Array(model.counts.nodes);
     for (let node = 0; node < temperatureChange.length; node += 1) temperatureChange[node] += factor * part.temperatureChange[node];
   }
+  if (!allFinite(forces)) return { ok: false, error: NON_FINITE_ERROR };
   return { ok: true, forces, temperatureChange };
 }
 
@@ -588,6 +595,7 @@ export function collectConstraints(model: NormalizedOpenFEAModel, boundaryCondit
         }
       }
     } else if (boundaryCondition.type === "prescribedDisplacement") {
+      if (!Number.isFinite(boundaryCondition.value)) return { ok: false, error: NON_FINITE_ERROR };
       for (const node of nodes) {
         const conflict = setConstraint(
           values,
@@ -820,22 +828,6 @@ export function elementNodeCountForBlock(block: NormalizedElementBlock): number 
   if (block.type === "Tet4") return 4;
   if (block.type === "Tet10") return TET10_NODE_COUNT;
   return undefined;
-}
-
-export function collectElementCoordinates(
-  coordinates: Float64Array,
-  connectivity: Uint32Array,
-  elementOffset: number,
-  nodeCount: number
-): Float64Array {
-  const elementCoordinates = new Float64Array(nodeCount * 3);
-  for (let localNode = 0; localNode < nodeCount; localNode += 1) {
-    const node = connectivity[elementOffset + localNode];
-    elementCoordinates[localNode * 3] = coordinates[node * 3];
-    elementCoordinates[localNode * 3 + 1] = coordinates[node * 3 + 1];
-    elementCoordinates[localNode * 3 + 2] = coordinates[node * 3 + 2];
-  }
-  return elementCoordinates;
 }
 
 function assembleElementStiffnesses(

@@ -5,7 +5,7 @@ import { modelDirectionToViewerSpace } from "../../modelOrientation";
 import { remotePointFrame } from "../../remotePointFrame";
 import type { StepFaceRegistry } from "../../stepFaces";
 import { formatArea, formatDisplayNumber, formatLength, lengthForUnits, type UnitSystem } from "../../unitDisplay";
-import { getViewCubeFaceDescriptors } from "./gizmo/viewCubeLayout";
+import { CUBE_SIDES } from "./gizmo/cubeGeometry";
 import { faceTriangles, type PartFaces } from "./results/solvedFaces";
 import { viewerFaceLabel } from "./viewerText";
 
@@ -69,7 +69,7 @@ export function nextFace<Face extends { id: string }>(key: string, faces: readon
 /** The word on the side of the view cube the face has, when it is the outermost one there. */
 function sideName(face: DisplayFace, displayModel: DisplayModel, part: PartFaces | null): string | undefined {
   const inView = modelDirectionToViewerSpace(new THREE.Vector3(...face.normal), displayModel);
-  const side = getViewCubeFaceDescriptors().find(({ normal }) => inView.dot(new THREE.Vector3(...normal)) > 0.999)?.label;
+  const side = CUBE_SIDES.find(({ normal }) => inView.dot(new THREE.Vector3(...normal)) > 0.999)?.label;
   if (!side || !part) return side;
   const { tessellation: { positions, unitScale }, offset } = part;
   const [x, y, z] = face.normal;

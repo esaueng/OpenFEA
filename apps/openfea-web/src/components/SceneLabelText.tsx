@@ -7,13 +7,13 @@ import { sceneLabelText } from "../sceneLabelText";
 
 // Troika's worker-based typesetter rehydrates its code with new Function()
 // inside a blob worker, which the production CSP (script-src 'self') forbids —
-// the gizmo labels would suspend forever and hide the whole viewer behind the
+// the labels would suspend forever and hide the whole viewer behind the
 // Suspense fallback. Typeset on the main thread instead.
 configureTextBuilder({ useWorker: false });
 
 /**
  * The face every in-scene label (load and support callouts, probes, dimensions,
- * snap rulers, the axis triad and the view cube) uses. Self-hosted and
+ * snap rulers) uses. Self-hosted and
  * precached; WOFF because troika 0.52 rejects WOFF2. Weight 500 because scene
  * labels render at ~9-12px.
  */

@@ -8,6 +8,9 @@
 #![allow(clippy::needless_range_loop, clippy::neg_cmp_op_on_partial_ord)]
 // The C interface is private to the TypeScript bindings, which own its rules.
 #![allow(clippy::missing_safety_doc)]
+// Unstable features are safe to use here: `scripts/build-wasm.mjs` allows them
+// and `rust-toolchain.toml` pins the compiler.
+#![cfg_attr(target_arch = "wasm32", feature(alloc_error_hook))]
 #![cfg_attr(
     all(target_arch = "wasm32", target_feature = "atomics"),
     feature(stdarch_wasm_atomic_wait)
@@ -17,11 +20,13 @@ pub mod dense;
 pub mod eigen;
 pub mod elements;
 pub mod factor;
+pub mod fault;
 pub mod ffi;
 pub mod graph;
 pub mod host;
 pub mod meshgen;
 pub mod ordering;
+pub mod pattern;
 pub mod plasticity;
 pub mod pool;
 pub mod refine;

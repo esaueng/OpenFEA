@@ -1,13 +1,13 @@
 /** Solves a study. Kept apart from `studyModel.ts`, so the page can describe a study without loading the solvers. */
-import { assembleNodalLoadVectorWithDiagnostics, finiteExtrema, solverSurfaceMeshFromModel, solverVolumeWithOwners, type CoreElementPeaks, type CoreVolumeResult, type OpenFEAModelJson, type CoreStructuralSolveResult } from "@openfea/core";
-import { outOfMemoryError, solveSteadyStateThermal, type CpuSolverOptions, type DynamicLoadProfile, type LinearSolverDiagnostics } from "@openfea/solver-cpu";
+import { assembleNodalLoadVectorWithDiagnostics, finiteExtrema, type CoreElementPeaks, type CoreThermalSolveResult, type CoreVolumeResult, type OpenFEAModelJson, type CoreStructuralSolveResult } from "@openfea/core";
+import { outOfMemoryError, type CpuSolverOptions, type DynamicLoadProfile, type LinearSolverDiagnostics } from "@openfea/solver-cpu";
 import { SMALLER_MESH } from "@openfea/solver-cpu/limits";
-import { CPU_TET_DOF_THRESHOLD, MAX_WEBGPU_TET4_DOFS, WEBGPU_TET4_AUTOMATIC_ENABLED, solveStaticTet4ModelWebGpu } from "@openfea/solver-webgpu";
 import {
   BROWSER_SOLVE_LIMITS,
   solveDynamicVariantsWithCorePipeline,
   solveStaticVariantsWithCorePipeline,
   solveStudyModelWithCorePipeline,
+  solveThermalModelWithCorePipeline,
   type SolverHooks
 } from "@openfea/solve-pipeline";
 import {
@@ -29,7 +29,6 @@ import {
 } from "@openfea/schema";
 import { STUDY_TYPES } from "@openfea/study-core";
 import { loadLabel } from "./entryLabels";
-import { type Vec3 } from "./frames";
 import { LOAD_DIAGNOSTIC_IDS, thermalSourceOf } from "./studyConditions";
 import { type OpenFeaCoreSolveOutcome } from "./backend";
 import {
@@ -94,12 +93,13 @@ export function trySolveOpenFeaCoreStudy({ study, sourceStudies = [], runId, dis
     const kernelOptions = { hooks, kernel };
     if (study.type === "steady_state_thermal") {
       const coreBuild = buildOpenFeaCoreModelForStudy(study, displayModel, customMaterials);
-      const solved = solveThermalModel(coreBuild.model, kernelOptions);
-      return solved.ok ? thermalOutcome(coreBuild, solved, runId) : solveFailure(solved.error);
+      const solved = solveThermalModelWithCorePipeline({ model: coreBuild.model, limits: BROWSER_SOLVE_LIMITS, ...kernelOptions });
+      return solved.ok ? thermalOutcome(coreBuild, solved.result, runId) : solveFailure(solved.error);
     }
     const sources = temperaturesFromThermalStudies(study, sourceStudies, displayModel, customMaterials, kernelOptions);
     if (!sources.ok) return sources;
-    const coreBuild = buildOpenFeaCoreModelForStudy(study, displayModel, customMaterials, sources.nodalTemperatures);
+    const structuralBuild = buildOpenFeaCoreModelForStudy(study, displayModel, customMaterials, sources.nodalTemperatures);
+    const coreBuild: CoreStudyModel = { ...structuralBuild, diagnosticsByLoadId: new Map([...structuralBuild.diagnosticsByLoadId, ...sources.warningsByLoadId]) };
     if (study.type === "static_stress") {
       const loadCases = structuralLoadCases(study);
       const enabledCombinations = structuralLoadCombinations(study).filter((combination) => combination.enabled);
@@ -241,7 +241,7 @@ export function trySolveOpenFeaCoreStudy({ study, sourceStudies = [], runId, dis
       result: {
         ...result,
         ...(volume ? { volumeMesh: volume.mesh, volumeStates: volume.states } : {}),
-        summary: { ...result.summary, diagnostics: [...solverWarnings(result.diagnostics ?? []), ...coreBuild.diagnosticsByLoadId.values()] },
+        summary: { ...result.summary, diagnostics: [...solverWarnings(result.diagnostics ?? []), ...new Set([...coreBuild.diagnosticsByLoadId.values()].flat())] },
         artifacts: {
           ...(result.artifacts ?? {}),
           ...(coreBuild.meshConnectivity ? { meshConnectivity: coreBuild.meshConnectivity } : {}),
@@ -275,14 +275,11 @@ function solverOf(summary: ResultSummary, study: Study): string {
   return summary.provenance?.solver ?? STUDY_TYPES[study.type].solver?.id ?? "opencae-core-sparse-tet";
 }
 
-function solveThermalModel(model: OpenFEAModelJson, options: Pick<CpuSolverOptions, "hooks" | "kernel">) {
-  const { maxDofs, maxIterations, tolerance } = BROWSER_SOLVE_LIMITS;
-  return solveSteadyStateThermal(model, { maxDofs, maxIterations, tolerance, ...options });
-}
-
 /**
  * Solves the thermal studies that the study's temperature loads name, on the
  * study's own mesh, so their temperatures need no transfer between meshes.
+ * What their solver warns of holds for each load that takes temperatures from
+ * them, but not for a vibration, which has no use for loads.
  */
 function temperaturesFromThermalStudies(
   study: Study,
@@ -290,8 +287,9 @@ function temperaturesFromThermalStudies(
   displayModel: DisplayModel | undefined,
   customMaterials: readonly CustomMaterial[],
   options: Pick<CpuSolverOptions, "hooks" | "kernel">
-): { ok: true; nodalTemperatures: Map<string, readonly number[]> } | { ok: false; code?: string; reason: string } {
+): { ok: true; nodalTemperatures: Map<string, readonly number[]>; warningsByLoadId: Map<string, readonly Diagnostic[]> } | { ok: false; code?: string; reason: string } {
   const nodalTemperatures = new Map<string, readonly number[]>();
+  const warningsBySourceId = new Map<string, readonly Diagnostic[]>();
   for (const load of study.loads) {
     const sourceId = thermalSourceOf(load);
     if (sourceId === undefined || nodalTemperatures.has(sourceId)) continue;
@@ -302,152 +300,35 @@ function temperaturesFromThermalStudies(
     const onThisMesh: Study = { ...source, meshSettings: study.meshSettings };
     const eligibility = openFeaCoreEligibility(onThisMesh, displayModel, undefined, customMaterials);
     if (!eligibility.ok) return { ok: false, reason: `${loadLabel(study, load)}: ${source.name} cannot be solved. ${eligibility.reason}` };
-    const solved = solveThermalModel(buildOpenFeaCoreModelForStudy(onThisMesh, displayModel, customMaterials).model, options);
+    const { model } = buildOpenFeaCoreModelForStudy(onThisMesh, displayModel, customMaterials);
+    const solved = solveThermalModelWithCorePipeline({ model, limits: BROWSER_SOLVE_LIMITS, ...options });
     if (!solved.ok) return solveFailure(solved.error, `${source.name} could not be solved: `);
-    nodalTemperatures.set(sourceId, Array.from(solved.result.temperature));
+    nodalTemperatures.set(sourceId, Array.from(solved.result.nodalTemperatures));
+    warningsBySourceId.set(sourceId, solverWarnings(solved.result.diagnostics).map((warning) => ({ ...warning, message: `${source.name}: ${warning.message}` })));
   }
-  return { ok: true, nodalTemperatures };
+  const loads = STUDY_TYPES[study.type].usesLoads ? study.loads : [];
+  const warningsByLoadId = new Map(loads.flatMap((load) => {
+    const warnings = warningsBySourceId.get(thermalSourceOf(load) ?? "");
+    return warnings ? [[load.id, warnings] as const] : [];
+  }));
+  return { ok: true, nodalTemperatures, warningsByLoadId };
 }
 
-function thermalOutcome(coreBuild: CoreStudyModel, { result, diagnostics }: Extract<ReturnType<typeof solveSteadyStateThermal>, { ok: true }>, runId: string): OpenFeaCoreSolveOutcome {
-  const surfaceMesh = solverSurfaceMeshFromModel(coreBuild.model, `${runId}-surface`);
-  const nodeMap = surfaceMesh.nodeMap ?? [];
-  const temperature = nodeMap.map((node) => result.temperature[node] ?? 0);
-  const heatFlux = nodeMap.map((node) => result.heatFluxMagnitude[node] ?? 0);
-  const heatFluxVectors = nodeMap.map((node) => [result.heatFlux[node * 3] ?? 0, result.heatFlux[node * 3 + 1] ?? 0, result.heatFlux[node * 3 + 2] ?? 0] as Vec3);
-  const { min: minTemperature, max: maxTemperature } = finiteExtrema(temperature) ?? { min: 0, max: 0 };
-  const { min: minHeatFlux, max: maxHeatFlux } = finiteExtrema(heatFlux) ?? { min: 0, max: 0 };
-  const warnings = solverWarnings([diagnostics]);
-  const { convectionExchange } = diagnostics;
-  const solver = "opencae-core-steady-thermal";
-  const provenance = { kind: "opencae_core_fea" as const, solver, meshSource: coreBuild.meshSource, resultSource: "computed" as const, units: coreBuild.model.coordinateSystem?.solverUnits ?? "m-N-s-Pa" };
-  const field = { runId, location: "node" as const, surfaceMeshRef: surfaceMesh.id, provenance };
+function thermalOutcome(coreBuild: CoreStudyModel, { summary, fields, surfaceMesh, volume, diagnostics, provenance }: CoreThermalSolveResult, runId: string): OpenFeaCoreSolveOutcome {
+  const warnings = solverWarnings(diagnostics);
+  const surfaceMeshRef = `${runId}-surface`;
   return {
     ok: true,
-    solverBackend: solver,
+    solverBackend: provenance.solver,
     result: {
-      summary: {
-        analysisType: "steady_state_thermal",
-        minTemperature,
-        maxTemperature,
-        temperatureUnits: "°C",
-        maxHeatFlux,
-        heatFluxUnits: result.units.heatFlux,
-        appliedHeat: diagnostics.appliedSurfaceHeatW,
-        generatedHeat: diagnostics.generatedHeatW,
-        reactionHeat: diagnostics.reactionHeatW,
-        ...(convectionExchange ? { convectedHeat: { gained: convectionExchange.gainedW, lost: convectionExchange.lostW, share: convectionExchange.share } } : {}),
-        heatRateUnits: "W",
-        energyBalanceRelativeError: diagnostics.energyBalanceRelativeError,
-        ...(warnings.length ? { diagnostics: warnings } : {}),
-        provenance
-      },
-      fields: [
-        { ...field, id: `${runId}-temperature`, type: "temperature", values: temperature, min: minTemperature, max: maxTemperature, units: "°C" },
-        { ...field, id: `${runId}-heat-flux`, type: "heat_flux", values: heatFlux, vectors: heatFluxVectors, min: minHeatFlux, max: maxHeatFlux, units: result.units.heatFlux }
-      ],
-      surfaceMesh,
-      ...thermalVolume(coreBuild.model, result),
-      diagnostics: [diagnostics],
+      summary: { ...summary, ...(warnings.length ? { diagnostics: warnings } : {}) },
+      fields: fields.map((field) => ({ ...field, id: `${runId}-${field.id}`, runId, surfaceMeshRef, provenance })) as ResultField[],
+      surfaceMesh: { ...surfaceMesh, id: surfaceMeshRef },
+      ...(volume ? { volumeMesh: volume.mesh, volumeStates: volume.states } : {}),
+      diagnostics,
       artifacts: { ...(coreBuild.meshConnectivity ? { meshConnectivity: coreBuild.meshConnectivity } : {}), meshStatistics: meshStatisticsForCoreModel(coreBuild) }
     }
   };
-}
-
-function thermalVolume(
-  model: OpenFEAModelJson,
-  { temperature, heatFluxMagnitude, units }: Extract<ReturnType<typeof solveSteadyStateThermal>, { ok: true }>["result"]
-): Pick<LocalSolveResult, "volumeMesh" | "volumeStates"> {
-  const volume = solverVolumeWithOwners(model);
-  if (!volume) return {};
-  const inside = (values: ArrayLike<number>) => Float32Array.from(volume.nodeMap, (node) => values[node] ?? 0);
-  return {
-    volumeMesh: volume.volumeMesh,
-    volumeStates: [{
-      fields: [
-        { type: "temperature", units: "°C", values: inside(temperature) },
-        { type: "heat_flux", units: units.heatFlux, values: inside(heatFluxMagnitude) }
-      ]
-    }]
-  };
-}
-
-/** Automatic browser route: the CPU solver. The experimental WebGPU
- * matrix-free operator is gated until its CG loop is GPU-resident and the
- * end-to-end large-model route has a benchmark-derived release ceiling. */
-export async function trySolveOpenFeaCoreStudyAutomatic(args: {
-  study: Study;
-  sourceStudies?: readonly Study[];
-  runId: string;
-  displayModel?: DisplayModel;
-  customMaterials?: readonly CustomMaterial[];
-  hooks?: SolverHooks;
-  /** Numerical kernel to solve with, for example one with helper threads. */
-  kernel?: CpuSolverOptions["kernel"];
-  onVariantComplete?: (variant: RunVariantResult, result: Pick<CoreStructuralSolveResult, "surfaceMesh" | "diagnostics" | "elementPeaks">) => void;
-}): Promise<OpenFeaCoreSolveOutcome> {
-  const { study, runId, displayModel, customMaterials = [], hooks, onVariantComplete } = args;
-  if (study.type !== "static_stress" || !WEBGPU_TET4_AUTOMATIC_ENABLED) return trySolveOpenFeaCoreStudy(args);
-  const eligibility = openFeaCoreEligibility(study, displayModel, undefined, customMaterials);
-  if (!eligibility.ok) return eligibility;
-  try {
-    const coreBuild = buildOpenFeaCoreModelForStudy(study, displayModel, customMaterials);
-    const dofs = coreBuild.model.nodes.coordinates.length;
-    if (dofs <= CPU_TET_DOF_THRESHOLD) return trySolveOpenFeaCoreStudy(args);
-    if (dofs > MAX_WEBGPU_TET4_DOFS) {
-      return { ok: false, code: "max-dofs-exceeded", reason: `Model has ${dofs.toLocaleString()} DOFs, above the WebGPU Tet4 ceiling of ${MAX_WEBGPU_TET4_DOFS.toLocaleString()}.` };
-    }
-    if (coreBuild.model.elementBlocks.some((block) => block.type !== "Tet4")) {
-      return { ok: false, code: "webgpu-tet4-required", reason: `Models above ${CPU_TET_DOF_THRESHOLD.toLocaleString()} DOFs require an all-Tet4 mesh for automatic WebGPU execution.` };
-    }
-    if ((coreBuild.model.meshConnections?.length ?? 0) > 0) {
-      return { ok: false, code: "webgpu-connections-unsupported", reason: "Large tie/contact assembly models currently require the CPU penalty-operator route; the WebGPU matrix-free operator does not omit connection stiffness." };
-    }
-    const enabledCombinations = structuralLoadCombinations(study).filter((combination) => combination.enabled);
-    if (enabledCombinations.length) {
-      return { ok: false, code: "webgpu-combinations-unsupported", reason: "WebGPU matrix-free execution currently supports independent static load cases, not load combinations." };
-    }
-    const loadCases = structuralLoadCases(study).filter((loadCase) => loadCase.enabled);
-    if (!loadCases.length) return { ok: false, code: "missing-load-cases", reason: "Switch on a load case that has loads." };
-    const variants: RunVariantResult[] = [];
-    let firstCore: CoreStructuralSolveResult | undefined;
-    for (const loadCase of loadCases) {
-      if (hooks?.shouldCancel?.()) return { ok: false, code: "cancelled", reason: "The run was stopped." };
-      const stepIndex = coreStepIndexForLoadCase(coreBuild.model, loadCase.id);
-      const solved = await solveStaticTet4ModelWebGpu(coreBuild.model, stepIndex, {
-        tolerance: Math.max(BROWSER_SOLVE_LIMITS.tolerance, 1e-6),
-        maxIterations: BROWSER_SOLVE_LIMITS.maxIterations,
-        hooks
-      });
-      if (!solved.ok) return { ok: false, code: solved.error.code, reason: `OpenFEA Core WebGPU solve failed: ${solved.error.message}` };
-      firstCore ??= solved.result;
-      const variant = runVariantFromCoreResult({ id: `case:${loadCase.id}`, name: loadCase.name, kind: "case", caseId: loadCase.id, result: solved.result, runId, loadDiagnostics: loadDiagnosticsForCases(coreBuild, loadCase) });
-      variants.push(variant);
-      onVariantComplete?.(variant, solved.result);
-    }
-    const active = variants[0];
-    if (!active || !firstCore) return { ok: false, code: "missing-load-cases", reason: "WebGPU solve returned no completed load case." };
-    return {
-      ok: true,
-      solverBackend: "opencae-core-webgpu-matrix-free-tet4",
-      result: {
-        summary: active.summary,
-        fields: active.fields,
-        variants,
-        activeVariantId: active.id,
-        surfaceMesh: firstCore.surfaceMesh,
-        ...volumeOf(firstCore.volume, active),
-        diagnostics: firstCore.diagnostics,
-        artifacts: {
-          ...(firstCore.artifacts ?? {}),
-          ...(coreBuild.meshConnectivity ? { meshConnectivity: coreBuild.meshConnectivity } : {}),
-          meshStatistics: meshStatisticsForCoreModel(coreBuild)
-        }
-      }
-    };
-  } catch (error) {
-    return { ok: false, reason: error instanceof Error ? error.message : "The run failed." };
-  }
 }
 
 /**
@@ -509,6 +390,9 @@ export function solverWarnings(entries: readonly unknown[]): Diagnostic[] {
     if (linearSolver?.fallbackReason === "factor-exceeds-memory") {
       add("iterative-solver", `${directSolverShortage(linearSolver)} An iterative solver was used instead. It is slower and less accurate on slender parts. To avoid it, use ${SMALLER_MESH}.`);
     }
+    if (linearSolver?.fallbackReason === "kernel-fault") {
+      add("kernel-fault", `The direct solver stopped because of a fault in OpenFEA, not in your setup. An iterative solver was used instead. It is slower and less accurate on slender parts. Please report it: ${linearSolver.fallbackDetail ?? "no details"}`);
+    }
   }
   return [...warnings.values()];
 }
@@ -525,7 +409,8 @@ function solverWarning(id: string, message: string): Diagnostic {
 
 function loadDiagnosticsForCases(coreBuild: CoreStudyModel, ...loadCases: Array<LoadCase | undefined>): Diagnostic[] {
   const loadIds = new Set(loadCases.flatMap((loadCase) => loadCase?.loadIds ?? []));
-  return [...loadIds].flatMap((loadId) => coreBuild.diagnosticsByLoadId.get(loadId) ?? []);
+  // Loads that read the same heat study share its warnings.
+  return [...new Set([...loadIds].flatMap((loadId) => coreBuild.diagnosticsByLoadId.get(loadId) ?? []))];
 }
 
 /**
@@ -581,6 +466,9 @@ function runVariantFromCoreResult({ id, name, kind, caseId, combinationId, resul
     ...(result.volume ? { volumeStates: result.volume.states } : {})
   };
 }
+
+/** What a solver warns of that holds for the envelope of its cases as well. */
+const ENVELOPE_WARNING_IDS: ReadonlySet<string> = new Set(["partial-convergence", "iterative-solver", "kernel-fault"]);
 
 /** Pointwise static envelope; governing arrays index the compact variantIds table. */
 export function staticEnvelopeVariant(variants: RunVariantResult[], runId: string): RunVariantResult {
@@ -654,7 +542,7 @@ export function staticEnvelopeVariant(variants: RunVariantResult[], runId: strin
       provenance: structuralSummaries[0]?.provenance,
       ...(nonlinear ? { nonlinear } : {}),
       diagnostics: [...new Map(structuralSummaries.flatMap((summary) => (summary.diagnostics ?? [])
-        .filter((diagnostic) => diagnostic.id === "partial-convergence" || LOAD_DIAGNOSTIC_IDS.has(diagnostic.id))
+        .filter(({ id }) => ENVELOPE_WARNING_IDS.has(id) || LOAD_DIAGNOSTIC_IDS.has(id))
         .map((diagnostic) => [diagnostic.message, diagnostic] as const))).values()],
       ...(governingPeak ? { peakLocations: { ...peakLocations.peakLocations, stress: governingPeak } } : peakLocations)
     },

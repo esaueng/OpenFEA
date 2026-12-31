@@ -31,7 +31,7 @@ test("a word from before a change does not hide the picture that is there now", 
   const picture = { fields: [], data: { surfaceMesh: { id: "surface", nodes: [], triangles: [] } } };
   const compared = (leftPicture: object | null) => ({ alone: null, own: "right", shown: { mode: "stress", left: { picture: leftPicture }, right: { picture } } as unknown as ShownComparison }) satisfies ComparedView;
   const show = (view: ComparedView) => (
-    <ComparedScene compared={view} own={own} copy={document.createElement("canvas")} labels={{} as never} pictures={createRef<PictureSet>()} controlsRef={{ current: null }} footprintOf={() => ({ scale: 1, position: [0, 0, 0] })} view={{ stressExaggeration: 1, showDeformed: false }} isNarrow={false} isCompact={false} hasViewCube isTurning={false} reducedMotion onInteractionChange={() => undefined} />
+    <ComparedScene compared={view} own={own} copy={document.createElement("canvas")} labels={{} as never} pictures={createRef<PictureSet>()} controlsRef={{ current: null }} footprintOf={() => ({ scale: 1, position: [0, 0, 0] })} view={{ stressExaggeration: 1, showDeformed: false }} isNarrow={false} isCompact={false} isTurning={false} reducedMotion onInteractionChange={() => undefined} />
   );
   const page = render(show(compared(picture)));
   expect(own.current.visible).toBe(false);
@@ -44,8 +44,7 @@ test("a word from before a change does not hide the picture that is there now", 
   expect(own.current.visible).toBe(true);
 });
 
-// The cube draws the scene under itself, and a phone has none.
-test.each([[true, true, 0], [false, true, 1], [true, false, 1], [false, false, 2]])("draws each picture once, on one place %s, with the view cube %s", (isNarrow, hasViewCube, times) => {
+test.each([[true, 1], [false, 2]])("draws each picture once, on one place %s", (isNarrow, times) => {
   const own = { current: new THREE.Group() };
   const picture = { fields: [], data: { surfaceMesh: { id: "surface", nodes: [], triangles: [] } } };
   const compared = { alone: null, own: "left", shown: { mode: "stress", left: { picture }, right: { picture } } as unknown as ShownComparison } satisfies ComparedView;
@@ -54,10 +53,10 @@ test.each([[true, true, 0], [false, true, 1], [true, false, 1], [false, false, 2
   vi.spyOn(copy, "getContext").mockReturnValue({ drawImage } as never);
   const drawn: boolean[] = [];
   scene.render.mockImplementation(() => drawn.push(own.current.visible));
-  render(<ComparedScene compared={compared} own={own} copy={copy} labels={{} as never} pictures={createRef<PictureSet>()} controlsRef={{ current: null }} footprintOf={() => ({ scale: 1, position: [0, 0, 0] })} view={{ stressExaggeration: 1, showDeformed: false }} isNarrow={isNarrow} isCompact={false} hasViewCube={hasViewCube} isTurning={false} reducedMotion onInteractionChange={() => undefined} />);
+  render(<ComparedScene compared={compared} own={own} copy={copy} labels={{} as never} pictures={createRef<PictureSet>()} controlsRef={{ current: null }} footprintOf={() => ({ scale: 1, position: [0, 0, 0] })} view={{ stressExaggeration: 1, showDeformed: false }} isNarrow={isNarrow} isCompact={false} isTurning={false} reducedMotion onInteractionChange={() => undefined} />);
   scene.drawing();
   expect(drawn).toHaveLength(times);
   expect(drawImage).toHaveBeenCalledTimes(isNarrow ? 0 : 1);
   // The canvas of the scene ends with the left picture.
-  if (!hasViewCube) expect(drawn.at(-1)).toBe(true);
+  expect(drawn.at(-1)).toBe(true);
 });

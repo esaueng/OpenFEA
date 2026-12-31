@@ -1,0 +1,92 @@
+# 039 — Live bench: a workspace with instruments
+
+## Status
+
+Started on 2026-12-30 against `main` at `fc3981ed`.
+
+| Increment | Status |
+| - | - |
+| 1 The wide workspace | Done with this plan |
+| 2 Start screen | Done |
+| 3 Phone and upright tablet | Open |
+| 4 Forms, tables and report | Open |
+
+## Brief
+
+- **Goal:** simple, but not so plain that there is nothing on the screen. Easy to
+  use without being taught, and it answers to every touch.
+- **Why now:** increment 4 of [plan 038](038-live-workbench-with-pull-arrow.md)
+  took everything off the part. The live answer of increments 1 and 2 was then
+  hard to find: a grey part on a grey ground, the setup behind the name of the
+  project, and the figure that decides everything in a line of small text.
+- **Kept:** the honest-results rules and the answer words, the pull arrow, the
+  meaning of the colors, the stress ramp, stored files, units and solver behavior.
+
+## The idea
+
+The part is still the hero and still fills the window. It now stands on a stage,
+and what sets it up, turns it and answers for it are instruments around it that
+stay in one place. Nothing on the screen is only decoration: each thing can be
+pressed, dragged or read.
+
+| Place | What stands there |
+| - | - |
+| Behind the part | A ground that is lighter behind it, a floor with lines, and its shadow |
+| Top | Three groups: the project; what the part shows, as a switch; undo, redo, search and theme |
+| Left | The setup, open from the start: a tile, a value and a state for each section |
+| Right | The view cube, and under it fit, section, labels, bent shape and elements |
+| Bottom | The answer: a gauge, the sentence, the load as a slider, and the next step |
+
+## Rules
+
+1. **The gauge says no more than the word beside it.** Its scale is a ratio: the
+   goal is always at the top, twice as good is at two thirds, and it never leaves
+   the scale. Only Yes and No have a full mark. An answer that follows a load has a
+   color of its own, and before a run there is a question mark and no figure.
+2. **For a yes the gauge shows the goal with the least room, for any other word the one
+   that decides.** A goal without a true zero, such as a temperature in °C or a band,
+   has no gauge.
+3. **The slider, the arrow and the number are one value.** The study gets it when it
+   is let go, as one undo step. A run that starts meanwhile solves what is on screen. Before the first run there is no mesh to work with,
+   so the slider does not promise an answer.
+4. **Pointing at the slider starts the live solve**, so the answer is there when the
+   drag begins. It takes no more memory than opening the load does.
+5. **Pointing at Supports or Loads shows their faces through the part.**
+6. **The part is in the middle of what is free.** The view slides as the setup opens
+   and closes. It does not turn or zoom.
+7. **The stage is never in a picture of a report or an export**, takes no click, and
+   has no shadow while the part is cut open.
+8. **Motion shows what changed**: the needle, the count, a card that comes in from
+   its edge. With reduced motion there is none.
+9. **The view cube is that of OpenZCAD**, with the names of the sides from the setup.
+   Its axes are red, green and blue as in every CAD program. They are the one color
+   in the view that is neither a load nor a result.
+10. **The view glides to where it was asked to go, and the horizon stays level**, on the way
+    and in every drag. The part stays where it is on the screen. Whoever takes hold of the view
+    stops it. A new part is there at once, and with reduced motion so is every view.
+11. **The start page is a bench as well.** A press on a question answers it on a sample at once: the
+    part bends, folds, swings or warms up, and follows a slider and a pull at its arrow. **Open this
+    sample** takes that load into the workspace.
+12. **What the start page works out is an estimate and says so.** It comes from closed formulas for
+    bars, which a test holds against figures noted from runs of the same samples. It never gets into
+    a project or a report.
+13. **Motion never holds up work.** The part is drawn on a canvas, stops while something loads or
+    nobody can see it, and has a button to stop it. With reduced motion it stands at its farthest.
+
+## What is reversed
+
+| Plan 038, increment 4 | This plan |
+| - | - |
+| Four things over the part at rest | Five groups, each at its edge |
+| The settings open from the name of the project | The setup is open and can be folded; the name opens the Project menu |
+| No view cube | Back, at the top right, with the tools under it. Since then it is the cube of OpenZCAD |
+| The answer in one line | The answer with a gauge and the load |
+
+The choice to fold the setup is stored under a new name. In the old layout
+everybody closed that card to see the part, which says nothing about this one.
+
+## Next
+
+- **3, phone:** the gauge and the slider over the sheet, and the same switch.
+- **4, forms, tables and report:** the rest in the same shapes, and the mesh of a
+  sample made ahead, so that the first drag already has an answer.

@@ -692,6 +692,15 @@ describe("per-model solver backend resolution", () => {
     });
   });
 
+  test("says when a fault, and not the memory, kept the direct solver from finishing", () => {
+    const warnings = solverWarnings([{ linearSolver: { method: "iterative", fallbackReason: "kernel-fault", fallbackDetail: "index out of bounds (src/factor.rs:320)" } }]);
+    expect(warnings).toEqual([expect.objectContaining({
+      id: "kernel-fault",
+      message: "The direct solver stopped because of a fault in OpenFEA, not in your setup. An iterative solver was used instead. " +
+        "It is slower and less accurate on slender parts. Please report it: index out of bounds (src/factor.rs:320)"
+    })]);
+  });
+
   test("lets a stored result hold one value per element of the largest mesh", () => {
     expect(MAX_RESULT_FIELD_VALUES).toBeGreaterThanOrEqual(MAX_CORE_MODEL_ELEMENTS);
   });

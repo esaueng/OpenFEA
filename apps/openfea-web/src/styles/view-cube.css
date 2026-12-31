@@ -1,0 +1,132 @@
+/* The view cube, drawn by OrientationCube.tsx in units of its own: its box is 88 wide. */
+
+.view-cube {
+  --cube-size: 112px;
+  position: absolute;
+  /* Its middle, over that of the button "Fit" in app.css. */
+  right: 112px;
+  bottom: 124px;
+  z-index: var(--z-viewer-overlay);
+  /* What the axes reach past the box at some turns. The labels of the view keep off all of it. */
+  padding: 14px;
+  transform: translate(50%, 50%);
+  pointer-events: none;
+}
+
+.viewer-shell.compact > .view-cube {
+  --cube-size: 88px;
+  right: 74px;
+  bottom: 96px;
+}
+
+/* In a wide window at the top right, over the tools of the view. */
+.viewer-shell.lean-view > .view-cube {
+  top: 142px;
+  right: 78px;
+  bottom: auto;
+  transform: translate(50%, -50%);
+}
+
+/* Without a part in that half there is nothing to turn. */
+.viewer-canvas[aria-hidden="true"] ~ .view-cube {
+  visibility: hidden;
+}
+
+.view-cube > svg {
+  display: block;
+  width: var(--cube-size);
+  height: var(--cube-size);
+  overflow: visible;
+  touch-action: none;
+  user-select: none;
+}
+
+/* Lit by its angle alone: --cube-facing is 1 where it is seen straight on. */
+.cube-facet {
+  --cube-facing: 1;
+}
+
+.cube-face {
+  fill: color-mix(in srgb, var(--color-cube) calc(var(--cube-facing) * 100%), var(--color-cube-turned));
+  stroke: var(--color-cube-seam);
+  stroke-width: 2.5px;
+  stroke-linejoin: round;
+}
+
+/* A thinner seam leaves more of a small facet. */
+.cube-facet.corner > .cube-face {
+  stroke-width: 1.8px;
+}
+
+.cube-facet:hover > .cube-face,
+.cube-facet:has(> .cube-target:focus-visible) > .cube-face {
+  fill: var(--color-cube-hover);
+}
+
+.cube-target {
+  fill: transparent;
+  cursor: grab;
+  pointer-events: all;
+}
+
+.cube-letter {
+  fill: transparent;
+  cursor: pointer;
+  pointer-events: all;
+}
+
+.view-cube > svg:active :is(.cube-target, .cube-letter) {
+  cursor: grabbing;
+}
+
+/* The ring follows the shape of the facet. It is drawn last, or the facets beside it would cover a part of it. */
+.view-cube .cube-target:focus {
+  outline: none;
+}
+
+.cube-focus {
+  display: none;
+  fill: none;
+  stroke: var(--color-text);
+  stroke-width: 2px;
+  stroke-linejoin: round;
+}
+
+.view-cube > svg:has(.cube-target:focus-visible) > .cube-focus {
+  display: inline;
+}
+
+/* 10.3 of 88 is 13px at the full size. */
+.cube-name,
+.cube-axis > text {
+  font-size: 10.3px;
+  font-weight: var(--fw-semibold);
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+
+.cube-name {
+  fill: var(--color-text);
+}
+
+.cube-axis {
+  --axis: var(--color-axis-x);
+}
+
+.cube-axis.y {
+  --axis: var(--color-axis-y);
+}
+
+.cube-axis.z {
+  --axis: var(--color-axis-z);
+}
+
+.cube-axis > line {
+  stroke: var(--axis);
+  stroke-width: 2.2px;
+  stroke-linecap: round;
+}
+
+.cube-axis > text {
+  fill: var(--axis);
+}

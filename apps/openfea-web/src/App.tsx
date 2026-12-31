@@ -10,7 +10,7 @@ import type { ThemeMode } from "./workspaceViewTypes";
 import { loadModule } from "./lib/loadModule";
 
 export type WorkspaceInitialAction =
-  | { type: "loadSample"; sample: SampleModelId; analysisType: SampleAnalysisType }
+  | { type: "loadSample"; sample: SampleModelId; analysisType: SampleAnalysisType; load?: number }
   | { type: "createProject"; file: File; analysisTypes: readonly SupportedStudyType[] }
   | { type: "openProject"; file: File }
   | { type: "openStored"; id: string };
@@ -62,7 +62,7 @@ function WorkspaceRoute() {
         reading={initialAction && "file" in initialAction ? { kind: initialAction.type === "createProject" ? "part" : "project", name: initialAction.file.name } : null}
         opening={initialAction !== null}
         onCreateProject={(file, analysisTypes) => setInitialAction({ type: "createProject", file, analysisTypes })}
-        onLoadSample={(sample, analysisType) => setInitialAction({ type: "loadSample", sample, analysisType })}
+        onLoadSample={(sample, analysisType, load) => setInitialAction({ type: "loadSample", sample, analysisType, load })}
         onOpenProject={(file) => setInitialAction({ type: "openProject", file })}
         onOpenStored={(id) => setInitialAction({ type: "openStored", id })}
       />

@@ -7,6 +7,7 @@ import {
 } from "@openfea/core";
 import type { Kernel } from "@openfea/kernel";
 import { CadFaces } from "./cad-faces";
+import { collectElementCoordinates } from "./element";
 import { findFreeMotions } from "./free-motion";
 import { computeTet4Geometry } from "./geometry";
 import {
@@ -16,12 +17,11 @@ import {
 import {
   assembleSparseStiffness,
   collectConstraints,
-  collectElementCoordinates,
   elementNodeCountForBlock,
   enumerateFreeDofs,
   hasAdvancedLoadPrimitives
 } from "./solver";
-import { reduceCsrSystem, type CsrMatrix } from "./sparse";
+import { allFinite, NON_FINITE_ERROR, reduceCsrSystem, type CsrMatrix } from "./sparse";
 import type { CpuSolverError, ElasticSupportDiagnostics, SolverHooks } from "./types";
 
 export type PreparedStructuralSystem = {
@@ -83,6 +83,8 @@ export function prepareStructuralSystem(
     };
   }
   const fullLoad = loadAssembly.vector;
+  // A force on a support is not in the reduced equations, only in the reaction.
+  if (!allFinite(fullLoad)) return { ok: false, error: NON_FINITE_ERROR };
   const reduced = reduceCsrSystem(stiffness.stiffness, fullLoad, free, constraints.values);
   const lumpedMass = assembleLumpedMass(model, analysisLabel);
   if (!lumpedMass.ok) return lumpedMass;

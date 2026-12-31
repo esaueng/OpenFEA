@@ -1,5 +1,6 @@
 import { facetQuadrature, integrateFacet, normalizeModelJson, type NormalizedOpenFEAModel } from "@openfea/core";
 import { assembleMeshConnectionConductance, type ConnectionAssemblyDiagnostics } from "./connections";
+import { collectElementCoordinates } from "./element";
 import { computeTet4Geometry } from "./geometry";
 import {
   computeTet10PhysicalGradients,
@@ -11,12 +12,14 @@ import {
 } from "./element-tet10";
 import { LinearSystem, type LinearSolverDiagnostics } from "./linear-system";
 import { boundedThermalMaxDofs } from "./limits";
-import { collectElementCoordinates, elementNodeCountForBlock } from "./solver";
+import { elementNodeCountForBlock } from "./solver";
 import {
   addSparseEntry,
+  allFinite,
   createSparseMatrixBuilder,
   csrMatVec,
   estimateCsrMemoryBytes,
+  NON_FINITE_ERROR,
   reduceCsrSystem,
   toCsrMatrix,
   type ConjugateGradientConvergenceDiagnostics,
@@ -94,6 +97,8 @@ export function solveSteadyStateThermal(
   const film = assembleConvection(model, step.boundaryConditions);
   const matrix = film ? addCsrMatrices(assembled.matrix, film.matrix) : assembled.matrix;
   const heat = film ? loads.vector.map((value, node) => value + film.ambientHeat[node]) : loads.vector;
+  // Heat where the temperature is given is not in the reduced equations, only in the balance.
+  if (!allFinite(heat)) return fail(NON_FINITE_ERROR.code, NON_FINITE_ERROR.message);
 
   const free = enumerateFreeNodes(nodeCount, constraints.values);
   const reduced = reduceCsrSystem(matrix, heat, free, constraints.values);
@@ -252,6 +257,7 @@ function collectTemperatureConstraints(model: NormalizedOpenFEAModel, names: str
   const values = new Map<number, number>();
   for (const boundary of model.boundaryConditions) {
     if (!active.has(boundary.name) || boundary.type !== "prescribedTemperature") continue;
+    if (!Number.isFinite(boundary.value)) return fail(NON_FINITE_ERROR.code, NON_FINITE_ERROR.message);
     const nodeSetName = "nodeSet" in boundary ? boundary.nodeSet : undefined;
     const surfaceSetName = "surfaceSet" in boundary ? boundary.surfaceSet : undefined;
     const nodes = nodeSetName

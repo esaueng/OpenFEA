@@ -29,7 +29,6 @@ solution within 0.5% on the medium grid; reaction balances the applied load exac
 Future benchmark categories:
 - model validation cost
 - CPU reference solve time
-- WebGPU setup time
 - matrix-free operator throughput
 - CG iteration time
 - result post-processing time

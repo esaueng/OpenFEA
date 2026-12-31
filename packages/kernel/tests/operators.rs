@@ -203,7 +203,8 @@ fn cantilever_column_buckles_at_the_euler_load() {
         2,
         1e-9,
         120,
-    );
+    )
+    .expect("finished");
     assert_eq!(result.converged, 2, "{:?}", result.residuals);
     let inertia = side.powi(4) / 12.0;
     let euler = std::f64::consts::PI.powi(2) * 200e3 * inertia / (4.0 * length * length);

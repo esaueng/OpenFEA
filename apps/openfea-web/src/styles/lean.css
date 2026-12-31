@@ -28,71 +28,129 @@
   grid-area: 2 / 1;
 }
 
-/* ---- The bar ---- */
+/* ---- The bar, in three groups ---- */
 
 .work-bar {
   position: absolute;
   z-index: calc(var(--z-face-card) + 1);
   top: var(--edge);
+  right: var(--edge);
   left: var(--edge);
-  max-width: calc(100% - 2 * var(--edge));
   height: var(--bar-h);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: var(--sp-2);
+  padding: 0;
+  background: none;
+  border: 0;
+  /* Between the groups a press goes to the part. */
+  pointer-events: none;
+}
+
+.bar-card {
+  position: relative;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  align-items: center;
   gap: 2px;
   padding: 0 var(--sp-1);
-  border: 0;
+  background: var(--color-surface);
   border-radius: var(--radius-overlay);
   box-shadow: var(--shadow-panel);
+  pointer-events: auto;
 }
 
-.work-bar > button {
+.bar-project {
+  justify-self: start;
+  max-width: 100%;
+}
+
+.bar-tools {
+  justify-self: end;
+}
+
+.bar-card > button,
+.shown-switch > button {
   flex: none;
   min-height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-15);
+  color: var(--color-text-muted);
+  border-radius: var(--radius-md);
+  font-size: var(--fs-base);
+  transition: color var(--dur-fast), background-color var(--dur-fast);
 }
 
-.work-bar > .icon-button {
+.bar-card > .icon-button {
   width: 34px;
   min-width: 34px;
-  color: var(--color-text-muted);
 }
 
-.work-bar > .icon-button:disabled {
+.bar-card > .icon-button svg {
+  width: 17px;
+  height: 17px;
+}
+
+.bar-card > .bar-home svg,
+.bar-card > .bar-home img {
+  width: 22px;
+  height: 22px;
+}
+
+.bar-card > .icon-button:disabled {
   color: var(--color-text-subtle);
   opacity: 0.5;
 }
 
-.work-bar > .icon-button svg {
-  width: 16px;
-  height: 16px;
-}
-
-.work-bar > :is(.outline-button, .shown-button) {
+.bar-card > .project-button {
   min-width: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-15);
+  flex: 0 1 auto;
   padding: 0 var(--sp-25);
   color: var(--color-text);
-  border-radius: var(--radius-md);
-  font-size: var(--fs-base);
-}
-
-.work-bar > .outline-button {
-  flex: 0 1 auto;
   font-weight: var(--fw-medium);
 }
 
-.work-bar > :is(.outline-button, .shown-button) > svg {
-  color: var(--color-text-muted);
+.bar-card > .shown-button {
+  min-width: 0;
+  padding: 0 var(--sp-25);
 }
 
-.work-bar > .shown-button {
-  color: var(--color-text-muted);
-}
-
-.work-bar > button:hover:not(:disabled),
-.work-bar > button[aria-expanded="true"] {
+.bar-card > button:is(:hover:not(:disabled), [aria-expanded="true"]),
+.shown-switch > button:hover:not(:disabled, [aria-disabled="true"], [aria-pressed="true"]) {
   color: var(--color-text);
   background: var(--color-surface-2);
+}
+
+.bar-card > :is(.project-menu-popover, .bent-scale) {
+  top: calc(100% + var(--sp-2));
+  right: auto;
+  left: 0;
+}
+
+.bar-card > .project-menu-popover {
+  max-height: calc(100dvh - var(--under-bar) - var(--edge));
+}
+
+.shown-switch {
+  display: flex;
+  gap: 2px;
+}
+
+.shown-switch > button {
+  padding: 0 var(--sp-3) 0 var(--sp-25);
+}
+
+.shown-switch button[aria-pressed="true"],
+.view-tools button[aria-pressed="true"] {
+  color: var(--color-chosen);
+  background: var(--color-selected);
+}
+
+.shown-switch button[aria-disabled="true"] {
+  opacity: 0.5;
 }
 
 .work-bar .result-bar-case {
@@ -110,70 +168,60 @@
   font-size: var(--fs-xs);
 }
 
-.work-bar-line {
-  flex: none;
-  width: 1px;
-  height: 20px;
-  margin: 0 var(--sp-1);
-  background: var(--color-border);
-}
-
-.work-bar > :is(.project-menu-popover, .bent-scale) {
-  top: calc(100% + var(--sp-2));
-  right: auto;
-  left: 0;
-}
-
-.work-bar > .project-menu-popover {
-  max-height: calc(100dvh - var(--under-bar) - var(--edge));
-}
-
 .lean .popup-menu {
   max-height: calc(100vh - 2 * var(--sp-2));
 }
 
-/* ---- The cards at the left ---- */
+/* ---- What stands around the part: the setup, the tools of the view, and the answer under them ---- */
 
 /* Over the view by its order and not by a layer of its own, which would keep the dialogs of a form in it. */
 .cards {
   position: relative;
   order: 1;
   grid-area: 1 / 1;
-  justify-self: start;
   min-width: 0;
   min-height: 0;
-  max-width: calc(100% - 2 * var(--edge));
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-2);
+  display: grid;
+  grid-template: minmax(0, 1fr) fit-content(70%) / auto minmax(0, 1fr) auto;
+  gap: var(--sp-3) 0;
   margin: var(--under-bar) var(--edge) var(--edge);
   /* Between the cards a press goes to the part. */
   pointer-events: none;
 }
 
-.cards > .settings-card,
+.cards > :not(.cards-foot),
 .cards-foot > * {
   pointer-events: auto;
 }
 
+.cards > :is(.settings-card, .settings-open) {
+  grid-area: 1 / 1;
+  align-self: start;
+  max-height: 100%;
+}
+
+.cards > .view-tools {
+  grid-area: 1 / 3;
+  align-self: start;
+}
+
 .cards-foot {
-  flex: none;
+  grid-area: 2 / 1 / auto / -1;
+  justify-self: center;
+  width: min(900px, 100% - 250px);
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: center;
   gap: var(--sp-2);
-  min-height: 0;
-  margin-top: auto;
 }
 
-/* An open answer gives way before a form does, and scrolls. */
-.cards-foot:has(> .answer-card.open) {
-  flex: 0 1000 auto;
-  min-height: 60px;
-}
-
-.cards-foot:has(> .answer-card.open):has(> :not(.answer-card)) {
-  min-height: 150px;
+/* In the middle it would reach the opened scale at the right. */
+@media (max-width: 1310px) {
+  .cards-foot {
+    justify-self: start;
+    width: calc(100% - 196px);
+  }
 }
 
 .cards-foot > * {
@@ -221,6 +269,77 @@
   border: 0;
 }
 
+.settings-head {
+  flex: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0 var(--sp-1);
+  padding: var(--sp-1) 0 var(--sp-15) var(--sp-2);
+}
+
+.settings-head h2 {
+  margin: 0;
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-medium);
+  line-height: var(--lh-tight);
+}
+
+.settings-head > span {
+  grid-area: 2 / 1;
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-tight);
+}
+
+.settings-head small {
+  grid-area: 1 / 2 / span 2;
+  padding: 3px var(--sp-2);
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-medium);
+}
+
+.settings-head small.todo {
+  color: var(--color-warning);
+  background: var(--color-warning-tint);
+}
+
+.settings-head small.ready {
+  color: var(--color-success);
+  background: var(--color-success-tint);
+}
+
+.settings-head .icon-button {
+  grid-area: 1 / 3 / span 2;
+  width: var(--control-h-md);
+  height: var(--control-h-md);
+  color: var(--color-text-muted);
+}
+
+.settings-open {
+  min-height: var(--control-h-xl);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: 0 var(--sp-3);
+  color: var(--color-text);
+  background: var(--color-surface);
+  border-radius: var(--radius-overlay);
+  box-shadow: var(--shadow-panel);
+  font-size: var(--fs-base);
+  font-weight: var(--fw-medium);
+}
+
+.settings-open:hover {
+  background: var(--color-surface-2);
+}
+
+.settings-open small {
+  color: var(--color-warning);
+  font-size: var(--fs-sm);
+}
+
 .settings-form-head {
   flex: none;
   display: flex;
@@ -251,14 +370,15 @@
 
 .settings-row {
   width: 100%;
-  min-height: var(--control-h-lg);
+  min-height: 48px;
   display: flex;
   align-items: center;
-  gap: var(--sp-2);
-  padding: 0 var(--sp-25);
+  gap: var(--sp-25);
+  padding: var(--sp-1) var(--sp-2) var(--sp-1) var(--sp-15);
   color: var(--color-text);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   text-align: left;
+  transition: background-color var(--dur-fast);
 }
 
 .settings-row:hover,
@@ -274,29 +394,57 @@
 }
 
 .settings-row strong {
-  flex: none;
-  max-width: 60%;
-  overflow: hidden;
   font-weight: var(--fw-medium);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
-.settings-row > span {
+.settings-row-icon {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  color: var(--color-text-muted);
+  background: var(--color-surface-2);
+  border-radius: var(--radius-sm);
+  transition: color var(--dur-fast), background-color var(--dur-fast), transform var(--dur-fast) var(--ease-out);
+}
+
+.settings-row-icon[data-step="loads"] {
+  color: var(--color-load);
+}
+
+.settings-row:is(:hover, :focus-visible) > .settings-row-icon {
+  color: var(--color-chosen);
+  background: var(--color-selected);
+  transform: scale(1.06);
+}
+
+.settings-row-words {
   min-width: 0;
   flex: 1;
+  display: grid;
+  line-height: var(--lh-tight);
+}
+
+.settings-row-words > * {
+  min-width: 0;
   overflow: hidden;
-  color: var(--color-text-muted);
-  text-align: right;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.settings-row:is(.todo, .problem) > span {
+.settings-row-words > span {
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+.settings-row:is(.todo, .problem) .settings-row-words > span {
   color: var(--color-warning);
 }
 
 .settings-row > svg {
+  flex: none;
+  width: 15px;
   color: var(--color-warning);
 }
 
@@ -304,7 +452,7 @@
   color: var(--color-past);
 }
 
-.settings-row.probable > svg {
+.settings-row:is(.done, .probable) > svg {
   color: var(--color-success);
 }
 
@@ -353,21 +501,54 @@
 /* ---- The answer ---- */
 
 .answer-strip.answer-card {
-  max-width: min(520px, 100%);
-  min-height: 44px;
-  gap: var(--sp-3);
-  padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3);
+  width: 100%;
+  max-width: 100%;
+  min-height: 84px;
+  display: grid;
+  grid-template: auto 1fr / auto minmax(180px, 1fr) auto auto;
+  align-items: center;
+  gap: 0 var(--sp-4);
+  padding: var(--sp-25) var(--sp-3) var(--sp-25) var(--sp-4);
   border: 0;
   border-radius: var(--radius-overlay);
   box-shadow: var(--shadow-panel);
 }
 
-.answer-card.open {
-  width: 340px;
+.answer-strip.answer-card:is([data-sign="question"], [data-sign="problem"]) {
+  max-width: 520px;
+  grid-template: auto auto / minmax(0, 1fr);
+  gap: var(--sp-3);
+  padding: var(--sp-4);
+}
+
+.answer-card > .answer-gauge {
+  grid-area: 1 / 1 / span 2;
+}
+
+.answer-card > .answer-toggle {
+  grid-area: 1 / 2;
+}
+
+.answer-card:not(.open) > .answer-toggle {
+  grid-row-end: span 2;
+}
+
+.answer-card.open:not([data-sign="question"], [data-sign="problem"]) > .answer-text {
+  grid-area: 2 / 2;
+}
+
+.answer-card > .load-slider {
+  grid-area: 1 / 3 / span 2;
+}
+
+/* They stay where they are as the card opens. */
+.answer-card.open > :is(.answer-gauge, .load-slider, .answer-actions) {
+  align-self: end;
+}
+
+.answer-card:not([data-sign="question"], [data-sign="problem"]) > .answer-actions {
+  grid-area: 1 / 4 / span 2;
   flex-direction: column;
-  align-items: stretch;
-  gap: var(--sp-2);
-  padding: var(--sp-25) var(--sp-3) var(--sp-3);
 }
 
 .answer-card:not(.open) > .answer-text {
@@ -476,19 +657,9 @@
   font-size: var(--fs-sm);
 }
 
-.answer-card.open .answer-actions {
-  flex-wrap: wrap;
-}
-
-.answer-card.open .answer-actions button {
-  flex: 1 1 auto;
-  white-space: normal;
-}
-
+/* The gauge shows it, and this says it. */
 .answer-card .answer-progress {
-  right: var(--radius-overlay);
-  bottom: 0;
-  left: var(--radius-overlay);
+  clip-path: inset(100%);
 }
 
 .lean .workspace-notice {
@@ -514,24 +685,15 @@
 .lean .section-controls {
   position: absolute;
   z-index: var(--z-viewer-overlay);
-  top: var(--edge);
-  right: var(--edge);
+  top: var(--under-bar);
+  right: auto;
+  left: 50%;
   width: 420px;
-  max-width: calc(100% - 2 * var(--edge));
+  max-width: calc(100% - 640px);
+  min-width: 300px;
   margin: 0;
   box-shadow: var(--shadow-panel);
-}
-
-/* The bar can reach that far. */
-@media (max-width: 1240px) {
-  .lean .section-controls {
-    top: var(--under-bar);
-    width: 340px;
-  }
-
-  .lean .viewer-pane:has(.section-controls) .lean-view > .analysis-legend {
-    max-height: calc(100% - var(--under-bar) - 60px);
-  }
+  transform: translateX(-50%);
 }
 
 .lean .play-row {
@@ -539,10 +701,11 @@
 }
 
 .viewer-shell.lean-view > .viewer-orbit-hint {
-  right: 130px;
-  bottom: var(--edge);
-  left: auto;
-  transform: none;
+  top: calc(var(--under-bar) + var(--sp-1));
+  right: auto;
+  bottom: auto;
+  left: 50%;
+  transform: translateX(-50%);
 }
 
 /* The opened scale would cover its end. */
