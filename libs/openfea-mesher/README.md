@@ -28,6 +28,10 @@ for the method, how accurate it is, and what is missing.
   `mesh_quadratic_with`). The result says for each one whether it was applied,
   or why not, and they are the last to give way to `max_nodes`. Without them the
   mesh is the same to the last bit.
+- Several parts can be meshed in one call (`mesh_several_with`), with one
+  `max_nodes` for all. They share no nodes. `openfea-cad` chooses the bodies of a
+  file, joins those that it is asked to, and says for each face from which faces
+  of the file it comes, or refuses.
 - `max_nodes` is kept by making elements longer along the straight pieces of a
   long part, and all larger where that is not enough. The result says by how
   much, and which edges had to stay straight. It also says how much too stiff

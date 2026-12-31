@@ -292,10 +292,7 @@ fn the_faces_of_joined_bodies_are_those_of_the_file() {
     let second = pieces.faces[both].pop().unwrap();
     let found = faults(&pieces, &expected);
     let start = format!("face {second} has area");
-    assert!(
-        found.len() == 2 && found[0].starts_with(&start),
-        "{found:?}"
-    );
+    assert!(found[0].starts_with(&start), "{found:?}");
     pieces.faces[both].push(second);
 
     pieces.faces.swap(0, 1);

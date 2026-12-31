@@ -22,8 +22,11 @@ const MORE: f64 = 1.2;
 
 /// No mesh of a part has fewer nodes than this times that with the largest elements
 /// there can be. Of 53 bodies of the qualification list, 47 had none below 0.9
-/// times, and the lowest was between 0.5 and 0.7 times.
-const FEWEST: f64 = 0.5;
+/// times, and the lowest that was found has 0.65 times.
+const FEWEST: f64 = 0.65;
+
+/// Parts whose area and volume differ by less than this part of them count as copies.
+const ALIKE: f64 = 1e-6;
 
 /// A mesh with four nodes for each element, and the same with ten.
 pub type Meshes<'a> = (SolidMesh<'a>, QuadraticMesh);
@@ -171,22 +174,38 @@ fn shared<'a>(
 }
 
 /// Whether the parts have a mesh within the limit at any size, as far as that shows
-/// at once. Each search that comes to nothing takes much longer.
+/// at once. Each search that comes to nothing takes much longer. Copies of a part,
+/// like the bolts of a flange, are looked at once.
 fn can_fit(parts: &[Ready<'_, '_>], limit: usize) -> Result<(), (usize, MeshError)> {
     let (mut all, mut most) = (0.0, (0, 0));
+    let mut seen: Vec<([f64; 2], usize, Option<usize>)> = Vec::new();
     for (k, part) in parts.iter().enumerate() {
+        let shape = [part.prepared.area(), part.prepared.start_volume()];
+        let like = |other: &[f64; 2]| {
+            let near = |(a, b): (&f64, &f64)| (a - b).abs() <= ALIKE * a.abs();
+            shape.iter().zip(other).all(near)
+        };
+        let faces = part.faces.len();
+        let copy = seen.iter().find(|(s, f, _)| like(s) && *f == faces);
         let within = MeshOptions {
             max_nodes: Some(limit),
             ..part.used
         };
-        let nodes = match coarsest(&part.prepared, &within) {
-            Ok(nodes) => nodes,
-            Err(error) if is_too_large(&error) => {
-                return Err((k, MeshError::TooManyNodes { limit, last: None }));
-            }
-            // Another size may be usable.
-            Err(_) => continue,
+        let nodes = match copy {
+            Some(copy) => copy.2,
+            None => match coarsest(&part.prepared, &within) {
+                Ok(nodes) => Some(nodes),
+                Err(error) if is_too_large(&error) => {
+                    return Err((k, MeshError::TooManyNodes { limit, last: None }));
+                }
+                // Another size may be usable.
+                Err(_) => None,
+            },
         };
+        if copy.is_none() {
+            seen.push((shape, faces, nodes));
+        }
+        let nodes = nodes.unwrap_or(0);
         all += FEWEST * nodes as f64;
         most = most.max((nodes, k));
         if all > limit as f64 {
