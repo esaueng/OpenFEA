@@ -2,6 +2,7 @@ import { elementNodeCount, extractBoundarySurfaceFacets } from "./mesh";
 import { finiteExtrema } from "./numeric";
 import { MAX_MODE_COUNT } from "./model-json";
 import type {
+  CoordinateSystemJson,
   ElementBlockJson,
   NormalizedOpenFEAModel,
   OpenFEAModelJson,
@@ -54,7 +55,7 @@ export type CoreVolumeResult = { mesh: CoreVolumeMesh; states: CoreVolumeState[]
 
 export type CoreResultField = {
   id: string;
-  type: "stress" | "displacement" | "velocity" | "acceleration" | "safety_factor" | "mode_shape" | "contact_pressure" | "plastic_strain";
+  type: "stress" | "displacement" | "velocity" | "acceleration" | "safety_factor" | "mode_shape" | "contact_pressure" | "plastic_strain" | "temperature" | "heat_flux";
   component?: "von_mises" | "principal_max" | "principal_min" | "max_shear";
   location: "node" | "element" | "integration_point";
   values: number[];
@@ -277,6 +278,24 @@ export type CoreBucklingSolveSummary = {
   provenance: CoreSolveProvenance;
 };
 
+/** Temperatures are in °C and heat rates in W, whatever the units of the model. */
+export type CoreThermalSolveSummary = {
+  analysisType: "steady_state_thermal";
+  minTemperature: number;
+  maxTemperature: number;
+  temperatureUnits: "°C";
+  maxHeatFlux: number;
+  heatFluxUnits: "W/m^2" | "W/mm^2";
+  appliedHeat: number;
+  generatedHeat: number;
+  reactionHeat: number;
+  /** Heat gained from and lost to fluids, and the larger of them as a share of the heat that passes through the part. */
+  convectedHeat?: { gained: number; lost: number; share: number };
+  heatRateUnits: "W";
+  energyBalanceRelativeError: number;
+  provenance: CoreThermalSolveProvenance;
+};
+
 export type CoreSolveSummary = CoreStructuralSolveSummary | CoreModalSolveSummary | CoreBucklingSolveSummary;
 
 const CORE_SOLVERS = [
@@ -291,6 +310,8 @@ const CORE_SOLVERS = [
   "opencae-core-webgpu-matrix-free-tet4"
 ] as const;
 
+const CORE_THERMAL_SOLVER = "opencae-core-steady-thermal";
+
 export type CoreSolveProvenance = {
   kind: "opencae_core_fea";
   solver: (typeof CORE_SOLVERS)[number];
@@ -301,6 +322,12 @@ export type CoreSolveProvenance = {
   coreVersion?: string;
   solverCpuVersion?: string;
   runnerVersion?: string;
+};
+
+/** Heat results stay in the units of the model; all others are converted to mm-N-s-MPa. */
+export type CoreThermalSolveProvenance = Omit<CoreSolveProvenance, "solver" | "units"> & {
+  solver: typeof CORE_THERMAL_SOLVER;
+  units: CoordinateSystemJson["solverUnits"];
 };
 
 export type CoreSolveDiagnostics = {
@@ -372,6 +399,15 @@ export type CoreModalSolveResult = CoreSolveResultBase & {
 export type CoreBucklingSolveResult = CoreSolveResultBase & {
   analysisType: "linear_buckling";
   summary: CoreBucklingSolveSummary;
+};
+
+/** Kept out of `CoreSolveResult`, whose consumers count on the units of the structural results. */
+export type CoreThermalSolveResult = Omit<CoreSolveResultBase, "provenance"> & {
+  analysisType: "steady_state_thermal";
+  summary: CoreThermalSolveSummary;
+  provenance: CoreThermalSolveProvenance;
+  /** In °C, one per node of the model, for loads of other studies on the same mesh. Not to be saved. */
+  nodalTemperatures: ArrayLike<number>;
 };
 
 export type CoreSolveResult = CoreStructuralSolveResult | CoreModalSolveResult | CoreBucklingSolveResult;
@@ -540,7 +576,8 @@ export function createCoreResultField(
   };
 }
 
-export function validateCoreResult(result: CoreSolveResult): CoreResultValidationReport {
+export function validateCoreResult(result: CoreSolveResult | CoreThermalSolveResult): CoreResultValidationReport {
+  if (result.analysisType === "steady_state_thermal") return validateThermalCoreResult(result);
   if (result.analysisType === "modal_analysis") return validateModalCoreResult(result);
   if (result.analysisType === "linear_buckling") return validateBucklingCoreResult(result);
   const errors: CoreResultValidationIssue[] = [];
@@ -837,20 +874,36 @@ function validateRequiredDiagnostics(result: CoreStructuralSolveResult, errors: 
 }
 
 function validateProvenance(provenance: CoreSolveProvenance, errors: CoreResultValidationIssue[]): void {
+  validateCoreOrigin(provenance, CORE_SOLVERS, errors);
+  if (provenance.units !== "mm-N-s-MPa") {
+    errors.push(issue("invalid-provenance-units", "Production Core result provenance units must be mm-N-s-MPa.", "provenance.units"));
+  }
+}
+
+function validateThermalProvenance(provenance: CoreThermalSolveProvenance, errors: CoreResultValidationIssue[]): void {
+  validateCoreOrigin(provenance, [CORE_THERMAL_SOLVER], errors);
+  if (provenance.units !== "m-N-s-Pa" && provenance.units !== "mm-N-s-MPa") {
+    errors.push(issue("invalid-provenance-units", "Thermal Core result provenance units must be the units of the model.", "provenance.units"));
+  }
+}
+
+/** Only a computed result of a Core solver on a real mesh may pass as one. */
+function validateCoreOrigin(
+  provenance: CoreSolveProvenance | CoreThermalSolveProvenance,
+  solvers: readonly string[],
+  errors: CoreResultValidationIssue[]
+): void {
   if (provenance.kind !== "opencae_core_fea") {
     errors.push(issue("invalid-provenance", "Core result provenance kind must be opencae_core_fea.", "provenance.kind"));
   }
   if (provenance.resultSource !== "computed") {
     errors.push(issue("invalid-provenance", "Production Core result provenance must be computed.", "provenance.resultSource"));
   }
-  if (!CORE_SOLVERS.includes(provenance.solver)) {
+  if (!solvers.includes(provenance.solver)) {
     errors.push(issue("invalid-provenance", "Production Core result solver must be an OpenFEA Core solver.", "provenance.solver"));
   }
   if (provenance.meshSource !== "actual_volume_mesh" && provenance.meshSource !== "structured_block_core") {
     errors.push(issue("invalid-provenance", "Production Core result meshSource must be actual Core mesh data.", "provenance.meshSource"));
-  }
-  if (provenance.units !== "mm-N-s-MPa") {
-    errors.push(issue("invalid-provenance-units", "Production Core result provenance units must be mm-N-s-MPa.", "provenance.units"));
   }
 }
 
@@ -941,6 +994,52 @@ function validateBucklingCoreResult(result: CoreBucklingSolveResult): CoreResult
   }
   validateVolume(result.volume, errors);
   return { ok: errors.length === 0, errors, warnings: [] };
+}
+
+function validateThermalCoreResult(result: CoreThermalSolveResult): CoreResultValidationReport {
+  const errors: CoreResultValidationIssue[] = [];
+  const { summary, fields, surfaceMesh, nodalTemperatures } = result;
+  validateThermalProvenance(result.provenance, errors);
+  validateThermalSummary(summary, errors);
+  if (!surfaceMesh) {
+    errors.push(issue("missing-surface-mesh", "Thermal results must include the solver surface mesh.", "surfaceMesh"));
+  } else {
+    validateSurfaceMesh(surfaceMesh, errors);
+  }
+  fields.forEach((field, index) => validateField(field, index, surfaceMesh, errors));
+  for (const type of ["temperature", "heat_flux"] as const) {
+    if (!fields.some((field) => field.type === type && field.location === "node" && field.surfaceMeshRef === surfaceMesh?.id)) {
+      errors.push(issue("missing-required-result-field", `Thermal results must include a node ${type} field on the solver surface mesh.`, "fields"));
+    }
+  }
+  if (surfaceMesh?.volumeNodeCount !== undefined && nodalTemperatures.length !== surfaceMesh.volumeNodeCount) {
+    errors.push(issue("nodal-temperature-length-mismatch", "Thermal results must have one temperature per node of the model.", "nodalTemperatures"));
+  }
+  // The surface does not have the nodes inside, and a mesh of mixed elements has no volume fields.
+  if (!Array.prototype.every.call(nodalTemperatures, Number.isFinite)) {
+    errors.push(issue("non-finite-nodal-temperature", "Temperatures must be finite at every node of the model.", "nodalTemperatures"));
+  }
+  validateVolume(result.volume, errors);
+  return { ok: errors.length === 0, errors, warnings: [] };
+}
+
+function validateThermalSummary(summary: CoreThermalSolveSummary, errors: CoreResultValidationIssue[]): void {
+  const { minTemperature, maxTemperature, maxHeatFlux, appliedHeat, generatedHeat, reactionHeat, energyBalanceRelativeError, convectedHeat } = summary;
+  const figures = { minTemperature, maxTemperature, maxHeatFlux, appliedHeat, generatedHeat, reactionHeat, energyBalanceRelativeError, ...convectedHeat };
+  for (const [name, value] of Object.entries(figures)) {
+    if (!Number.isFinite(value)) errors.push(issue("non-finite-summary", `Summary ${name} must be finite.`, `summary.${name in summary ? name : `convectedHeat.${name}`}`));
+  }
+  if (minTemperature > maxTemperature || maxHeatFlux < 0 || energyBalanceRelativeError < 0) {
+    errors.push(issue("invalid-thermal-summary", "Summary temperatures must be ordered, and the heat flux and the balance error at least 0.", "summary"));
+  }
+  if (summary.temperatureUnits !== "°C" || !["W/m^2", "W/mm^2"].includes(summary.heatFluxUnits) || summary.heatRateUnits !== "W") {
+    errors.push(issue("missing-summary-units", "Thermal summaries must be in °C, W/m^2 or W/mm^2, and W.", "summary"));
+  }
+  if (!summary.provenance) {
+    errors.push(issue("missing-summary-provenance", "Summary provenance must be present.", "summary.provenance"));
+  } else {
+    validateThermalProvenance(summary.provenance, errors);
+  }
 }
 
 /** What natural frequencies and buckling modes have in common: one normalized shape per reported mode. */
@@ -1142,9 +1241,12 @@ function validateVolume(volume: CoreVolumeResult | undefined, errors: CoreResult
     errors.push(issue("misaligned-volume-field", "Yield strengths must have one value per volume node.", "volume.mesh.yieldStrengths"));
   }
   volume.states.forEach(({ fields, displacement }, index) => {
-    const aligned = fields.every(({ values }) => values.length === nodeCount && values.every(Number.isFinite))
-      && (!displacement || (displacement.length === nodeCount * 3 && displacement.every(Number.isFinite)));
-    if (!aligned) errors.push(issue("misaligned-volume-field", "Volume fields must have one finite value per volume node.", `volume.states[${index}]`));
+    if (fields.some(({ values }) => values.length !== nodeCount) || (displacement && displacement.length !== nodeCount * 3)) {
+      errors.push(issue("misaligned-volume-field", "Volume fields must have one value per volume node.", `volume.states[${index}]`));
+    }
+    if (!fields.every(({ values }) => values.every(Number.isFinite)) || (displacement && !displacement.every(Number.isFinite))) {
+      errors.push(issue("non-finite-volume-field", "Volume field values must be finite.", `volume.states[${index}]`));
+    }
   });
 }
 
