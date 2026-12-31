@@ -79,5 +79,6 @@ async function meshOneFile(bytes) {
   const isRight = !header.refusal && header.nodes > 500 && header.nodes <= 2500 && header.coarsening?.requestedSize === 6
     && header.coarsening.maxNodes === 2500 && length === 4 + answer.readUInt32LE(0) + data;
   if (!isRight) throw new Error(`The mesher does not work in WebAssembly: ${JSON.stringify(header)}`);
+  if (!instance.exports.cad_mesh_arena) throw new Error("The call for a body of Remus is missing.");
   console.log(`The mesher works in WebAssembly: ${header.nodes} nodes, ${header.tets} elements.`);
 }

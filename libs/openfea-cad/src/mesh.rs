@@ -1,14 +1,16 @@
-//! One more call, for measuring the mesher in a browser: a STEP file in, a
-//! mesh of ten-node tetrahedra out. Behind the feature `mesher`, which the
-//! committed `cad.wasm` and the app do not have.
+//! Two more calls: a STEP file or an exact body of Remus in, a mesh of ten-node
+//! tetrahedra out. Behind the feature `mesher`, which the committed `cad.wasm`
+//! and the app do not have.
 //!
-//! Faces have the numbers that `read_step` gives them. Only files with one
-//! body are meshed so far, and that is body 0.
+//! The faces of a STEP file have the numbers that `read_step` gives them, and
+//! those of a body the place that they have in it. Only one body is meshed so
+//! far, and that is body 0.
 
 use crate::contents::Contents;
 use crate::{decode, is_whole_ball, refusal, shells_of, Refusal};
 use openfea_mesher::remus::RemusSolid;
 use openfea_mesher::{mesh_quadratic, MeshError, MeshOptions, QuadraticMesh};
+use remus_io::arena_io::deserialize_solids;
 use remus_io::limits::ImportLimits;
 use remus_io::step::read_step_structure_with_limits;
 use remus_operations::tessellate::tessellate_solid_grouped_with_tolerance;
@@ -17,10 +19,10 @@ use remus_topology::solid::SolidId;
 use remus_topology::Topology;
 use serde::Serialize;
 
-/// A mesh of the only body of a file, in millimetres.
+/// A mesh of the only body of a file, in millimetres, or of that of a document, in its unit.
 #[derive(Debug)]
 pub struct BodyMesh {
-    /// Boundary triangles have the face numbers of `read_step` as tags.
+    /// Boundary triangles have the face numbers of the call as tags.
     pub mesh: QuadraticMesh,
     pub coarsening: Option<Coarsening>,
     pub stretching: Option<Stretching>,
@@ -80,24 +82,61 @@ pub struct Run {
 /// Refuses options that make no sense, a file that `read_step` refuses before it looks at triangles, one
 /// that does not hold exactly one body, and a body that the mesher refuses.
 pub fn mesh_step(bytes: &[u8], options: &MeshOptions) -> Result<BodyMesh, Refusal> {
-    options
-        .validate()
-        .map_err(|error| refusal("unmeshed", error))?;
+    check(options)?;
     let text = decode(bytes);
     let contents = Contents::of(&text);
     contents.check()?;
     let mut topology = Topology::new();
     let read = read_step_structure_with_limits(&text, &mut topology, ImportLimits::default())
         .map_err(|error| refusal("unreadable", error))?;
-    let [solid] = read.solids[..] else {
-        return Err(refusal(
-            "unsupported",
-            format!("the file holds {} bodies", read.solids.len()),
-        ));
-    };
+    let solid = only(&read.solids, "file")?;
     let numbers = face_numbers(&topology, solid, &contents)?;
-    let part = RemusSolid::new(&topology, solid).map_err(|error| refusal("unreadable", error))?;
-    let (solid_mesh, mut mesh) = mesh_quadratic(&part, options).map_err(|error| {
+    let mut made = mesh_body(&topology, solid, options)?;
+    renumber(&mut made.mesh, &numbers);
+    Ok(made)
+}
+
+/// Mesh the body of an arena document (`remus_io::arena_io`), which holds a solid as a program with
+/// the same kernel has it, to the last bit. Nothing is converted on the way.
+///
+/// The document does not say what its unit of length is. The sizes in `options` are taken to be in the
+/// same one, and so is the mesh. A face has its place in `solid_faces` as its number.
+///
+/// # Errors
+/// Refuses options that make no sense, bytes that are not such a document, one that does not hold
+/// exactly one solid and nothing else, and a body that the mesher refuses.
+pub fn mesh_arena(bytes: &[u8], options: &MeshOptions) -> Result<BodyMesh, Refusal> {
+    check(options)?;
+    let mut topology = Topology::new();
+    let solids =
+        deserialize_solids(bytes, &mut topology).map_err(|error| refusal("unreadable", error))?;
+    mesh_body(&topology, only(&solids, "document")?, options)
+}
+
+fn check(options: &MeshOptions) -> Result<(), Refusal> {
+    options
+        .validate()
+        .map_err(|error| refusal("unmeshed", error))
+}
+
+fn only(solids: &[SolidId], source: &str) -> Result<SolidId, Refusal> {
+    match solids {
+        [solid] => Ok(*solid),
+        _ => Err(refusal(
+            "unsupported",
+            format!("the {source} holds {} bodies", solids.len()),
+        )),
+    }
+}
+
+/// Mesh a solid whose faces are numbered by their place in `solid_faces`.
+fn mesh_body(
+    topology: &Topology,
+    solid: SolidId,
+    options: &MeshOptions,
+) -> Result<BodyMesh, Refusal> {
+    let part = RemusSolid::new(topology, solid).map_err(|error| refusal("unreadable", error))?;
+    let (solid_mesh, mesh) = mesh_quadratic(&part, options).map_err(|error| {
         let code = match error {
             MeshError::TooManyNodes { .. } | MeshError::TooManyTriangles { .. } => "too-large",
             MeshError::SeparateLumps { .. } => "unsupported",
@@ -105,7 +144,6 @@ pub fn mesh_step(bytes: &[u8], options: &MeshOptions) -> Result<BodyMesh, Refusa
         };
         refusal(code, error)
     })?;
-    renumber(&mut mesh, &numbers);
     Ok(BodyMesh {
         mesh,
         coarsening: solid_mesh.coarsened.map(|made| Coarsening {
@@ -199,6 +237,8 @@ struct Header<'a> {
     nodes: usize,
     tets: usize,
     triangles: usize,
+    /// The worst shape of an element with its curved edges (`curved_sicn`).
+    min_sicn: f64,
     coarsening: Option<Coarsening>,
     stretching: Option<Stretching>,
     straightened: Vec<StraightEdge>,
@@ -227,6 +267,7 @@ fn encode(answer: &Result<BodyMesh, Refusal>) -> Vec<u8> {
                 nodes: mesh.positions.len(),
                 tets: mesh.tets.len(),
                 triangles: mesh.triangles.len(),
+                min_sicn: mesh.report.min_sicn,
                 coarsening: *coarsening,
                 stretching: stretching.clone(),
                 straightened: mesh
@@ -268,6 +309,22 @@ fn options(size: f64, min_size: f64, elements_per_circle: f64, max_nodes: usize)
     options
 }
 
+/// Reads `input`, which is given back, and leaks the answer of `mesh`.
+///
+/// # Safety
+/// `input` must come from `cad_alloc(length)` and hold `length` bytes.
+unsafe fn answer(
+    input: *mut u8,
+    length: usize,
+    mesh: impl FnOnce(&[u8]) -> Result<BodyMesh, Refusal>,
+) -> *mut [usize; 2] {
+    let bytes = std::slice::from_raw_parts(input, length).to_vec();
+    let layout = std::alloc::Layout::from_size_align_unchecked(length.max(1), 8);
+    std::alloc::dealloc(input, layout);
+    let encoded = Box::leak(encode(&mesh(&bytes)).into_boxed_slice());
+    Box::into_raw(Box::new([encoded.as_mut_ptr() as usize, encoded.len()]))
+}
+
 /// Meshes the STEP file in `input`, which came from `cad_alloc(length)` and is
 /// given back here. Zero for an option other than `size` means its default,
 /// and no limit for `max_nodes`. Returns a block like `cad_read_step`.
@@ -283,18 +340,34 @@ pub unsafe extern "C" fn cad_mesh_step(
     elements_per_circle: f64,
     max_nodes: usize,
 ) -> *mut [usize; 2] {
-    let bytes = std::slice::from_raw_parts(input, length).to_vec();
-    let layout = std::alloc::Layout::from_size_align_unchecked(length.max(1), 8);
-    std::alloc::dealloc(input, layout);
     let options = options(size, min_size, elements_per_circle, max_nodes);
-    let encoded = Box::leak(encode(&mesh_step(&bytes, &options)).into_boxed_slice());
-    Box::into_raw(Box::new([encoded.as_mut_ptr() as usize, encoded.len()]))
+    answer(input, length, |bytes| mesh_step(bytes, &options))
+}
+
+/// The same for the arena document in `input`, with sizes in its unit.
+///
+/// # Safety
+/// `input` must come from `cad_alloc(length)` and hold `length` bytes.
+#[no_mangle]
+pub unsafe extern "C" fn cad_mesh_arena(
+    input: *mut u8,
+    length: usize,
+    size: f64,
+    min_size: f64,
+    elements_per_circle: f64,
+    max_nodes: usize,
+) -> *mut [usize; 2] {
+    let options = options(size, min_size, elements_per_circle, max_nodes);
+    answer(input, length, |bytes| mesh_arena(bytes, &options))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{read_step, Fineness, Limits};
+    use remus_io::arena_io::serialize_solids;
+    use remus_operations::boolean::{boolean, BooleanOp};
+    use remus_operations::primitives::make_box;
 
     const BALL: &str = "ISO-10303-21;
 HEADER;
@@ -454,34 +527,108 @@ END-ISO"
         }
     }
 
-    /// Every argument has a place of its own in the call.
+    /// Every argument has a place of its own in both calls.
     #[test]
-    fn the_call_takes_its_arguments_in_the_order_it_says() {
-        let bytes = fixture("box-with-bore");
-        let call = |size: f64, min_size: f64, circle: f64, max_nodes: usize| unsafe {
-            let input = crate::ffi::cad_alloc(bytes.len());
-            input.copy_from_nonoverlapping(bytes.as_ptr(), bytes.len());
-            let block = cad_mesh_step(input, bytes.len(), size, min_size, circle, max_nodes);
-            let [at, length] = *Box::from_raw(block);
-            let answer = std::slice::from_raw_parts_mut(at as *mut u8, length);
-            Box::from_raw(answer).to_vec()
-        };
+    fn the_calls_take_their_arguments_in_the_order_they_say() {
+        type Call = unsafe extern "C" fn(*mut u8, usize, f64, f64, f64, usize) -> *mut [usize; 2];
         let options = MeshOptions {
             min_size: 2.0,
             elements_per_circle: 9.0,
             max_nodes: Some(2_500),
             ..MeshOptions::new(7.0)
         };
-        let made = encode(&mesh_step(&bytes, &options));
-        assert!(made == call(7.0, 2.0, 9.0, 2_500));
-        for other in [
-            call(8.0, 2.0, 9.0, 2_500),
-            call(7.0, 1.0, 9.0, 2_500),
-            call(7.0, 2.0, 24.0, 2_500),
-            call(7.0, 2.0, 9.0, 600),
+        let step = fixture("box-with-bore");
+        let arena = document(&step);
+        for (call, bytes, made) in [
+            (cad_mesh_step as Call, &step, mesh_step(&step, &options)),
+            (cad_mesh_arena, &arena, mesh_arena(&arena, &options)),
         ] {
-            assert!(made != other);
+            let call = |size: f64, min_size: f64, circle: f64, max_nodes: usize| unsafe {
+                let input = crate::ffi::cad_alloc(bytes.len());
+                input.copy_from_nonoverlapping(bytes.as_ptr(), bytes.len());
+                let block = call(input, bytes.len(), size, min_size, circle, max_nodes);
+                let [at, length] = *Box::from_raw(block);
+                let answer = std::slice::from_raw_parts_mut(at as *mut u8, length);
+                Box::from_raw(answer).to_vec()
+            };
+            assert!(made.is_ok());
+            let made = encode(&made);
+            assert!(made == call(7.0, 2.0, 9.0, 2_500));
+            for other in [
+                call(8.0, 2.0, 9.0, 2_500),
+                call(7.0, 1.0, 9.0, 2_500),
+                call(7.0, 2.0, 24.0, 2_500),
+                call(7.0, 2.0, 9.0, 600),
+            ] {
+                assert!(made != other);
+            }
         }
+    }
+
+    /// The bodies of a STEP file as an arena document.
+    fn document(step: &[u8]) -> Vec<u8> {
+        let mut topology = Topology::new();
+        let text = decode(step);
+        let limits = ImportLimits::default();
+        let read = read_step_structure_with_limits(&text, &mut topology, limits).unwrap();
+        serialize_solids(&topology, &read.solids).unwrap()
+    }
+
+    /// A body comes out of a document as it went in, so its mesh is the same to
+    /// the last bit, and so are its faces.
+    #[test]
+    fn a_document_gives_the_mesh_of_the_body_in_it() {
+        for name in ["box-with-bore", "filleted-block", "l-bracket-gusset"] {
+            let step = fixture(name);
+            let options = MeshOptions::new(6.0);
+            let ours = mesh_arena(&document(&step), &options).unwrap();
+            let theirs = mesh_step(&step, &options).unwrap();
+            assert_eq!(ours.mesh, theirs.mesh, "{name}");
+        }
+    }
+
+    /// The document has no unit. Whatever it is, sizes are in it, and so is the mesh.
+    #[test]
+    fn a_document_is_meshed_in_its_own_unit() {
+        let mesh = |unit: f64| {
+            let mut topology = Topology::new();
+            let part = |topology: &mut Topology, [x, y, z]: [f64; 3]| {
+                make_box(topology, x * unit, y * unit, z * unit).unwrap()
+            };
+            let solid = part(&mut topology, [40.0, 30.0, 6.0]);
+            let slot = part(&mut topology, [10.0, 50.0, 3.0]);
+            let solid = boolean(&mut topology, BooleanOp::Cut, solid, slot).unwrap();
+            let document = serialize_solids(&topology, &[solid]).unwrap();
+            let faces = solid_faces(&topology, solid).unwrap().len();
+            let made = mesh_arena(&document, &MeshOptions::new(5.0 * unit)).unwrap();
+            assert_eq!(made.mesh.tags.iter().max(), Some(&(faces as u32 - 1)));
+            made.mesh
+        };
+        let volume = 40.0 * 30.0 * 6.0 - 10.0 * 30.0 * 3.0;
+        for unit in [1.0, 0.1, 1e-3, 1.0 / 25.4] {
+            let made = mesh(unit);
+            let off = made.report.volume / (volume * unit.powi(3)) - 1.0;
+            assert!(off.abs() < 1e-9, "{unit}: {off}");
+            assert!(made.tets.len() > 200 && made.tets.len() < 2_000);
+        }
+    }
+
+    #[test]
+    fn documents_that_cannot_be_meshed_are_refused_by_name() {
+        let options = MeshOptions::new(5.0);
+        let refused = |bytes: &[u8]| mesh_arena(bytes, &options).unwrap_err();
+        let two = refused(&document(two_balls(false).as_bytes()));
+        assert_eq!(
+            (two.code, &*two.message),
+            ("unsupported", "the document holds 2 bodies")
+        );
+        let whole = document(&fixture("box-with-bore"));
+        for bytes in [&b""[..], b"{}", &whole[..whole.len() / 2], BALL.as_bytes()] {
+            assert_eq!(refused(bytes).code, "unreadable");
+        }
+        let refused = |options: &MeshOptions| mesh_arena(&whole, options).unwrap_err().code;
+        assert_eq!(refused(&MeshOptions::new(-5.0)), "unmeshed");
+        assert_eq!(refused(&MeshOptions::new(1e-4)), "too-large");
     }
 
     /// Reads an answer the way JavaScript does.
@@ -506,6 +653,7 @@ END-ISO"
         );
         assert!(header.get("refusal").is_none());
         assert_eq!(header["body"], 0);
+        assert_eq!(header["minSicn"], mesh.report.min_sicn);
         assert_eq!(header["coarsening"]["maxNodes"], 2_000);
         assert!(header["stretching"].is_null());
         let corners = start + 24 * nodes;
