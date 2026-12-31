@@ -7,7 +7,7 @@ Started on 2026-12-30 against `main` at `fc3981ed`.
 | Increment | Status |
 | - | - |
 | 1 The wide workspace | Done with this plan |
-| 2 Start screen | Open |
+| 2 Start screen | Done |
 | 3 Phone and upright tablet | Open |
 | 4 Forms, tables and report | Open |
 
@@ -64,6 +64,14 @@ pressed, dragged or read.
 10. **The view glides to where it was asked to go, and the horizon stays level**, on the way
     and in every drag. The part stays where it is on the screen. Whoever takes hold of the view
     stops it. A new part is there at once, and with reduced motion so is every view.
+11. **The start page is a bench as well.** A press on a question answers it on a sample at once: the
+    part bends, folds, swings or warms up, and follows a slider and a pull at its arrow. **Open this
+    sample** takes that load into the workspace.
+12. **What the start page works out is an estimate and says so.** It comes from closed formulas for
+    bars, which a test holds against figures noted from runs of the same samples. It never gets into
+    a project or a report.
+13. **Motion never holds up work.** The part is drawn on a canvas, stops while something loads or
+    nobody can see it, and has a button to stop it. With reduced motion it stands at its farthest.
 
 ## What is reversed
 
@@ -79,8 +87,6 @@ everybody closed that card to see the part, which says nothing about this one.
 
 ## Next
 
-- **2, start screen:** the samples as pictures with the question each one answers,
-  and one press from there to a part that can be pulled.
 - **3, phone:** the gauge and the slider over the sheet, and the same switch.
 - **4, forms, tables and report:** the rest in the same shapes, and the mesh of a
   sample made ahead, so that the first drag already has an answer.

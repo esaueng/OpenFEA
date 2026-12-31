@@ -7,6 +7,7 @@ import { valueText } from "../../state/goals";
 import { useWorkspace, useWorkspaceState } from "../../state/workspace";
 import { isSolverRunning, studyOf } from "../../state/workspaceState";
 import { displayUnitText } from "../../unitDisplay";
+import "../../styles/slider.css";
 
 /** Of the size a load has, and of the size it holds to. */
 const ROOM = { size: 2, limit: 1.2 };

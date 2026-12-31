@@ -318,6 +318,20 @@ describe("opening another project", () => {
     expect(workspace.select.canUndo(workspace.store.getState())).toBe(true);
   });
 
+  test("a sample opens with the load it was tried with, a static one ready to pull it further", async () => {
+    const { workspace } = start();
+    const opened = () => {
+      const { document, navigation } = workspace.store.getState();
+      return { loads: document.project!.studies[0]!.loads.map(({ parameters }) => parameters.value), open: navigation.openEntry?.kind };
+    };
+    await workspace.projects.loadSample("cantilever", "static_stress", 1_500);
+    expect(opened()).toEqual({ loads: [1_500], open: "load" });
+    await workspace.projects.loadSample("column", "linear_buckling", 5_000);
+    expect(opened()).toEqual({ loads: [5_000], open: undefined });
+    await workspace.projects.loadSample("cantilever", "static_stress");
+    expect(opened()).toEqual({ loads: [500], open: undefined });
+  });
+
   test("samples nobody changed do not pile up, and a part of one's own is kept", async () => {
     const { workspace } = start();
     await workspace.projects.loadSample();

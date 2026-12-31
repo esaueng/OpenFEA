@@ -4,26 +4,39 @@ OpenFEA Core meshes and solves entirely in the browser. The application has no
 network solve path and does not fall back to a remote service when local
 meshing or solving fails.
 
-```text
-geometry / saved project
-  |
-  +-- WebAssembly Gmsh worker --> Tet4/Tet10 Core volume model
-  |                                  |
-  +-- existing Core mesh ------------+
-                                     v
-                              validation + preflight
-                                     |
-                                     v
-                           dedicated browser solve worker
-                              |
-                              +-- CPU Core solvers --> Rust kernel (WebAssembly, threads)
-                                     |
-                                     v
-                      local result fields + solver provenance
-                                     |
-                                     v
-               web app solver-surface renderer (CadViewer)
+```mermaid
+flowchart TB
+  page["Page<br/>study setup, CadViewer, reports"]
+  subgraph solving["Solve worker"]
+    adapter["core-adapter<br/>study to Core model"]
+    pipeline["solve-pipeline<br/>limits, version stamps, validation"]
+    solver["solver-cpu<br/>assembly and analyses"]
+    kernel["kernel in WebAssembly<br/>factorization, eigenvalues, elements"]
+  end
+  subgraph meshing["Mesh worker"]
+    intake["mesh-intake<br/>Gmsh in WebAssembly"]
+  end
+  helpers["Kernel helper workers"]
+
+  page -->|"study with its stored mesh"| adapter
+  adapter -->|"Core model"| pipeline
+  pipeline --> solver
+  solver --> kernel
+  kernel <-->|"shared memory"| helpers
+  pipeline -.->|"checked result"| adapter
+  adapter -.->|"fields with provenance"| page
+  page -->|"geometry and mesh settings"| intake
+  intake -.->|"volume mesh with CAD face ids"| page
 ```
+
+Solid arrows carry work out, dotted ones carry the answer back. The page does
+not import the solvers, which `performanceRewrite.test.ts` checks; it loads them
+on demand only where workers do not exist.
+
+The preview shown while a load changes is not on this path. It has a worker of
+its own (`apps/openfea-web/src/workers/liveSolve.ts`), which goes from
+`core-adapter` straight to `solver-cpu`, without the checks of
+`solve-pipeline`.
 
 The Cloudflare Worker hosts the static application and may support unrelated
 product storage features, but its retired solve routes return HTTP 410. No
@@ -46,6 +59,9 @@ geometry, mesh, load, or result is sent to a server for computation.
 - `@openfea/mesh-intake` provides WebAssembly Gmsh geometry-to-volume-mesh
   execution. It returns the mesh with the CAD face id of every boundary facet
   and knows nothing about materials, supports or loads.
+- `@openfea/solve-pipeline` is the way from a Core model to a result that may be
+  shown. It applies the browser limits, runs the solver, stamps the versions
+  and refuses a result that `validateCoreResult` finds incomplete.
 - `@openfea/core-adapter` is the only place a study becomes a Core model. It
   applies materials, supports, loads and connections to the stored mesh on
   every run, so changes made after meshing count. Faces are found by their id
