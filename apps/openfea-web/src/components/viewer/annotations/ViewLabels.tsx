@@ -24,6 +24,10 @@ export const NO_LABELS: LabelView = { frame: { x: 0, y: 0, width: 0, height: 0 }
 /** Of two labels one over the other a finger then finds each: their targets, in results.css, end where the next label begins. */
 const TOUCHED_LABEL_HEIGHT = 28;
 const WIDEST_LABEL = 250;
+/** Up to this a label is as wide as a narrow view: half of a phone that lies down. */
+const WHOLE_LABEL = 180;
+const BESIDE_LABEL = 8;
+const widestIn = (width: number) => Math.min(WIDEST_LABEL, Math.max(width * 0.6, Math.min(WHOLE_LABEL, width - BESIDE_LABEL)));
 /** How often the labels are asked whether the part hides their place while something moves. After one such time without a move the view rests. */
 const LOOK_MS = 200;
 const TURN_MS = 420;
@@ -69,7 +73,7 @@ export function ViewLabelTracker({ store, playing, interacting, reducedMotion, c
       const boxId = floating?.dataset.label;
       const boxSize = { width: floating?.offsetWidth ?? 0, height: floating?.offsetHeight ?? 0 };
       const isTouched = matchesMedia(COARSE_POINTER_QUERY);
-      const all = labelsOnScreen(found, sight, camera, viewport, Math.min(WIDEST_LABEL, viewport.width * 0.6))
+      const all = labelsOnScreen(found, sight, camera, viewport, widestIn(viewport.width))
         .map((label) => (isTouched ? { ...label, height: TOUCHED_LABEL_HEIGHT } : label));
       const boxed = all.find(({ id }) => id === boxId);
       const labels = all.filter((label) => label !== boxed);
@@ -276,12 +280,12 @@ export function ViewLabels({ store, themeMode, onOpenEntry, onPointing = false }
         })}
       </svg>
       {labels.map((placed) => {
-        const { id, label, behind, title, x, y, width: labelled, height: tall } = placed;
+        const { id, label, behind, isShort, title, x, y, width: labelled, height: tall } = placed;
         if (id === box?.id) return null;
         const className = waits(placed) ? "view-label waiting" : "view-label";
         const place = { transform: `translate(${Math.round(x)}px, ${Math.round(y)}px)`, width: labelled, height: tall, ...(isRaised(label) ? { borderColor: labelColor(label, colors) } : {}) };
         // The space is for whoever hears or copies the text; on screen there is a gap.
-        const text = labelRuns(label, behind).map((run) => (
+        const text = labelRuns(label, behind && !isShort).map((run) => (
           <Fragment key={run.part}>{" "}<span className={`view-label-${run.part}`} style={run.part === "name" ? { color: labelColor(label, colors) } : undefined}>{run.text}</span></Fragment>
         ));
         const entry = entryOf(id);

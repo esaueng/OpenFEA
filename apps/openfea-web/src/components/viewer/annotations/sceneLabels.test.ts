@@ -46,9 +46,9 @@ function cubeWith(places: Array<{ at: [number, number, number]; label: SceneLabe
   camera.position.set(0, 0, 10);
   scene.updateMatrixWorld(true);
   camera.updateMatrixWorld(true);
-  const shown = () => {
+  const shown = (widest?: number) => {
     const labels = labelsOf(scene);
-    return labelsOnScreen(labels, sightOf(labels, scene, camera), camera, viewport);
+    return labelsOnScreen(labels, sightOf(labels, scene, camera), camera, viewport, widest);
   };
   return { scene, camera, shown };
 }
@@ -77,6 +77,16 @@ describe("the place of a label", () => {
     expect(shown()[0]!.behind).toBe(false);
     expect(sightOf(labelsOf(scene), scene, camera, new Map([["support", { end: 2, behind: false }]])).get("support")!.end).toBe(2);
     expect(sightOf(labelsOf(scene), scene, camera, new Map([["support", { end: 0, behind: true }]])).get("support")!.end).not.toBe(0);
+  });
+
+  test("gives up the word for the far side before a part of its value", () => {
+    const { shown } = cubeWith([{ at: [0, 0, -1], label: { id: "peak", text: "Highest 13.52 MPa", peak: true } }]);
+    const [whole] = shown();
+    expect(whole).toMatchObject({ behind: true, isShort: false });
+    const [narrow] = shown(whole!.width - 1);
+    expect(narrow).toMatchObject({ behind: true, isShort: true, title: undefined });
+    expect(narrow!.width).toBeLessThan(whole!.width - 1);
+    expect(shown(narrow!.width - 1)[0]).toMatchObject({ isShort: true, title: "Highest 13.52 MPa", width: narrow!.width - 1 });
   });
 
   test("keeps only its name in a crowded view, with the whole text in the title", () => {
