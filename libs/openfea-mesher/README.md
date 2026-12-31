@@ -24,6 +24,10 @@ for the method, how accurate it is, and what is missing.
   corners, then the middles of the edges 01, 12, 02, 03, 13 and 23. The corners
   of a boundary triangle turn counter-clockwise seen from outside.
 - Each boundary triangle has the number of its face.
+- Single faces can have a size of their own (`mesh_solid_with`,
+  `mesh_quadratic_with`). The result says for each one whether it was applied,
+  or why not, and they are the last to give way to `max_nodes`. Without them the
+  mesh is the same to the last bit.
 - `max_nodes` is kept by making elements longer along the straight pieces of a
   long part, and all larger where that is not enough. The result says by how
   much, and which edges had to stay straight. It also says how much too stiff

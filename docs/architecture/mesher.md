@@ -18,7 +18,7 @@ The code was written as a prototype in the Remus repository and moved here with 
 
 1. **Look at the part once**, on a triangulation as fine as the part is large: its size, its area, its volume and whether it has a sharp edge inside a face. How many triangles the wanted size needs at least follows from the area, and is checked before the kernel is asked for a finer triangulation. How many tetrahedra it needs at least follows from the volume, and is checked before the surface is made. Sizes above ten times the part are taken as that.
 2. **Start** from the kernel's closed triangulation, where neighbouring faces already share their nodes. Working on it, and not in the plane of each face's parameters, means that seams, trimmed faces and the poles of analytic surfaces need no special treatment. A pole or tip of a spline does: the search for the nearest point knows it, but if the kernel triangulates it badly the part is refused.
-3. **Element size.** The requested size, made smaller by the curvature of faces and edges (12 elements around a circle), thin walls and narrow strips, down to a fifth of the requested size. Short edges, and bends that would turn by more than 0.8 radians within one element, may go down to a fiftieth. It grows by at most 0.7 per unit of distance (Persson, 2006).
+3. **Element size.** The requested size, made smaller by the curvature of faces and edges (12 elements around a circle), thin walls and narrow strips, down to a fifth of the requested size. Short edges, and bends that would turn by more than 0.8 radians within one element, may go down to a fiftieth. It grows by at most 0.7 per unit of distance (Persson, 2006). Single faces can have a smaller size of their own, from which it grows by 0.5 (see [Sizes on faces](#sizes-on-faces)).
 4. **Surface.** Edges of the part are divided first. A corner inside an edge that is one spline keeps a node. Then triangle edges are split, merged, swapped and smoothed until they have the wanted size (Botsch and Kobbelt, 2004), and every new node is put on the exact face. Only the longest side of a triangle is split (Rivara, 1984), and a triangle whose longest side has to wait waits too. The start has triangles as long as the part and as narrow as a bend asks for. Splitting their other sides as well made many times more of them than the finished mesh has.
 5. **Inside.** A Delaunay mesh of the surface nodes, in which missing edges and triangles are recovered, then new nodes from the surface inwards (Rebay, 1993), then flips and smoothing for quality. The surface stays exactly as it was.
 6. **Ten nodes.** Middle nodes go onto the exact face, to the place between the two corner nodes along the face, so that they can not land on the other side of a slot. For each element a bound on its Jacobian determinant proves that it does not fold (Johnen, Remacle and Geuzaine, 2013). The edges beside the curved ones follow them: the middle nodes of inside edges freely, and those of edges inside a flat face in its plane, by at most a tenth of their length. How far is the smoothest way in, an equation of Laplace for the displacements in place of that of an elastic body, which is the usual one (Persson and Peraire, 2009). Without that an element takes the whole bend in the space between its curved and its straight edges, and is squeezed there. Where an element still folds, or its SICN as it is curved is below 0.05, inside nodes and middle nodes near it are moved, or a node is added. After that the same is done for those below 0.1 whose corners are at least twice as good, but not in a mesh with longer elements. Where an element would fold all the same, the edge stays straight, and the result says which edges and by how much. `min_sicn` in the result is the lowest SICN of the curved elements, at 35 places in each. If such an edge is further off the surface than a tenth of its length, or the curved boundary crosses itself there, the elements around it are made smaller, in up to six rounds.
@@ -73,6 +73,8 @@ The feature `mesher` of `openfea-cad` adds two calls. Both take a size and optio
 - `cad_mesh_step` takes a STEP file. Lengths are in millimetres, and the faces have the numbers that the STEP reader gives them.
 - `cad_mesh_arena` takes a body of Remus as it is, in the bytes of its `serializeSolids`. OpenZCAD has such a body at hand, so nothing is written to STEP and read again. Lengths, the size among them, are in the unit of the document. The number of a face is its place in the list `solidFaces` of the body, which is how the caller knows it. The same body as a STEP file and as a document gives the same mesh. Remus of the caller has to write a version of the format that the pinned commit can read. Another one is refused.
 
+`cad_mesh_step_with` and `cad_mesh_arena_with` do the same and take the options as a JSON document in place of single numbers: `{"size": 6, "minSize": 1.2, "elementsPerCircle": 12, "maxNodes": 100000, "faceSizes": [{"face": 5, "size": 1.5}]}`. Only `size` is needed, and a name that is not known is refused. The document comes from `cad_alloc` like the file, and both are given back by the call. The two older calls give the same bytes as before.
+
 The head of the answer has `minSicn`, the lowest SICN of the curved elements. The feature is off, and the committed `cad.wasm` is built without it. With it the file grows from 3.11 MB to 4.47 MB, and from 1.12 MB to 1.60 MB compressed.
 
 Times of one mesh in a worker of headless Chromium, in seconds, as processor time of the worker. The median of three runs, but one run for the three parts at the end, which had to be made coarser to fit the node limit of 166,666. Other work ran on the machine at the same time, for ours and for Gmsh alike. So they are higher than on a quiet machine, and only good for a comparison with each other.
@@ -117,7 +119,7 @@ pnpm --filter @openfea/mesher build:wasm
 pnpm --filter @openfea/mesher test:accuracy
 ```
 
-The second command takes a few minutes, the last one about a minute and a half. CI runs it in the job `mesher`, with the build without optimisation that this job makes anyway. The meshes of both builds are the same to the last bit.
+The second command takes a few minutes, the last one about two and a half minutes. CI runs it in the job `mesher`, with the build without optimisation that this job makes anyway. The meshes of both builds are the same to the last bit.
 
 Sizes are in mm. Those of the bars and of the pipe are what the app chooses with its medium preset, that of the plate is what the app's own case asks of Gmsh, and the other plates have it in proportion to their holes. No size was chosen by its result. "Nearby" is the range of errors at 0.9, 0.95, 1, 1.05 and 1.1 times the size, which are other meshes of the same fineness. The last two columns have elements 1.5 times larger and smaller. All but the larger ones have to be within the tolerance, and an error may not grow with smaller elements by more than a small margin written beside it.
 
@@ -126,6 +128,7 @@ Sizes are in mm. Those of the bars and of the pipe are what the app chooses with
 | `validation-cantilever` | 9.16 | 2,154 | Tip displacement | 0.1771 mm | 0.1782 mm | -0.61% | 1.00% | -0.67% to -0.55% | -0.92% | -0.45% |
 | `validation-cantilever` | 9.16 | 2,154 | Bending stress | 19.55 MPa | 19.53 MPa | 0.08% | 2.00% | -0.03% to 0.08% | 0.00% | 0.02% |
 | `validation-plate` | 6, 1.5 at the hole | 4,549 | Net-section Kt | 2.431 | 2.422 | 0.37% | 3.00% | -0.34% to 1.42% | -2.20% | 0.67% |
+| `validation-plate` | 6, 1.5 on the face of the hole | 5,428 | Net-section Kt | 2.456 | 2.422 | 1.43% | 3.00% | -0.31% to 1.43% | -0.55% | 1.34% |
 | `thick-pipe` | 4.12 | 10,438 | Hoop stress inside | 16.58 MPa | 16.67 MPa | -0.50% | 1.00% | -0.62% to -0.43% | -1.23% | -0.20% |
 | `thick-pipe` | 4.12 | 10,438 | Hoop stress outside | 6.659 MPa | 6.667 MPa | -0.12% | 1.00% | -0.13% to -0.10% | -0.32% | -0.03% |
 | `thick-pipe` | 4.12 | 10,438 | Radial stress inside | -9.423 MPa | -10.00 MPa | 5.77% | 11.32% | 5.16% to 6.23% | 11.12% | 3.10% |
@@ -149,6 +152,8 @@ A mean can hide two faults that cancel, so Kt is also read on each side of the h
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `validation-plate` | Kt, side of smaller y | 2.416 | 2.422 | -0.23% | 3.67% | -0.86% to 1.58% | -0.66% | 0.62% |
 | `validation-plate` | Kt, side of larger y | 2.446 | 2.422 | 0.98% | 3.67% | 0.09% to 1.40% | -3.75% | 0.73% |
+| `validation-plate`, size on the face | Kt, side of smaller y | 2.461 | 2.422 | 1.61% | 3.67% | -1.53% to 1.61% | -1.02% | 1.25% |
+| `validation-plate`, size on the face | Kt, side of larger y | 2.452 | 2.422 | 1.24% | 3.67% | -0.03% to 1.24% | -0.07% | 1.44% |
 | `thick-pipe` | Hoop stress inside | 16.57 MPa | 16.67 MPa | -0.57% | 1.00% | -0.78% to -0.50% | -1.46% | -0.23% |
 | `thick-pipe` | Hoop stress outside | 6.658 MPa | 6.667 MPa | -0.13% | 1.00% | -0.16% to -0.12% | -0.41% | -0.04% |
 | `thick-pipe` | Radial stress inside | -9.392 MPa | -10.00 MPa | 6.08% | 11.32% | 5.52% to 6.61% | 11.65% | 3.33% |
@@ -488,6 +493,51 @@ A wider set are 1,474 requests for 494 long parts: pipes, bars, angles, channels
 
 **Time.** In WebAssembly, on a machine with other work, a pipe of 6,000 or 12,000 mm at 5 or 10 mm took 3 to 10 seconds, and the hollow sections above without holes at most 8 seconds and 120 MB. Open sections of 3,000 to 6,000 mm with a second search for the twist took 4 to 10 seconds, and a sigma section 27. Sections with holes took 6 to 22 seconds, and the slotted strut 19 to 48. Parts with many holes or slots close together, and thin open sections with a few holes, take the longest: 36 to 111 seconds were seen for a mesh. Refusals took 23 to 142 seconds, the longest ones while the machine was busy. All these are times that were measured, and not limits. The slowest mesh found, a pipe of 48.3 x 2.6 x 6,000 mm with seven holes at 15 mm and 60,000 nodes, took 85 seconds, and it has equal sides. A tube of 12 x 1 x 3,000 mm at 20 mm, where a mesh with equal sides is made first, took 49 seconds. A ladder of two rods of 20 mm that are 3,000 mm long with six rungs, at 10 mm and with a limit of 60,000 nodes, took 22 seconds and 184 MB. In an ordinary native build the slightly curved pipes under [What is missing](#what-is-missing) take the longest, up to 173 seconds, and the tapered ones up to 68. They get the same meshes as before.
 
+## Sizes on faces
+
+Elements can be smaller at chosen faces: at a hole, in a fillet, where a load acts. Each of these faces has a size, and the rule is the one that the app uses with Gmsh and that its estimate of the nodes is made for (`localSizing.ts`). On the face the elements have that size, and from there it grows by 0.5 for each unit of distance until it is the general one. This holds on the surface and inside.
+
+**The distance is that to the face**, not to points on it, so the size is the same all over a face however large it is. The face is held as the triangles of the first triangulation and the pieces of its edges, in a box tree. Where they are further from the exact face than a tenth of the size, they are halved, up to 4,000 times for each face, and what is left of that distance counts as none.
+
+**With everything else that has a say:**
+
+- **Curvature, thin walls, narrow strips and short edges.** The smallest size wins. So a size on a face never makes its elements larger.
+- **The least size** (a fifth of the general one) is a limit for what curvature and walls may ask for. A size on a face may be below it, and does not change it elsewhere.
+- **A size that is not below the general one** is not applied. Nor is one for a number that no face has, or the larger one of two for the same face. The answer says which of these it was, and the mesh is the same as without, to the last bit.
+- **Longer elements along straight pieces.** Next to a face with a size of its own nothing is drawn out as far as that size is felt. If the face runs along the straight piece itself, as the inner wall of a pipe does, that would leave nothing to draw out. There the elements keep the size around the piece and get longer along it.
+
+**What gives way first** when the mesh has more nodes than allowed:
+
+1. Elements get longer along straight pieces, where no size on a face is felt but for faces that run along the piece.
+2. They get larger across these pieces, up to 2.5 times, but not on the faces with a size of their own, and longer closer to the ends.
+3. All elements get larger by the same factor, those on the faces too. This is what the app does today with Gmsh, and what it tells the user.
+
+A part without straight pieces starts with the third. So the sizes on faces are the last to give way, and never alone. The factor is `coarsening.factor`.
+
+**What the answer says.** `faceSizes` in its head has one entry for each size asked for, in the same order: `face`, `requestedSize`, then `usedSize` (the requested one times the factor), `meanEdge` and `longestEdge`, measured on the face between the corners of the elements, and `unused`, which is null or `not-finer`, `no-such-face` or `finer-rule`. A longest edge several times the used size says that the face runs along a straight piece whose elements are longer. `faceSizes` is left out if none were asked for.
+
+**What comes out.** Each of 64 parts of the qualification list was meshed five times with sizes on faces: three times on one face, at 0.25, 0.4 and 0.15 times its medium size, once on all faces at 0.6 times, and once on one face at 0.2 times with a limit of 6,000 nodes. 315 of the 320 have a mesh. The other five, the swept elbow, the seed holder tray, the tapped block, the threaded rod and the spring with 6,000 nodes, are refused at that limit without a size on a face too. Where the elements have equal sides the mean edge on the face is at most 1.14 times the used size, and in the median of the single faces 0.98 times. The longest edge is at most 1.55 times that size but in eight meshes, of a rod and a block with a thread and of a block with a tangent ball, where it goes up to 3 times. Such edges are where faces meet at an angle of nearly zero or where smaller elements were needed around edges that had to stay straight.
+
+One mesh has an element that the app refuses: the block with a tangent ball, with 0.15 times the size on one face, has a lowest SICN of 0.012. The mesher returns such a mesh and says so in `minSicn`, as it does without sizes on faces. With elements small everywhere that part stays above 0.08.
+
+**Against the estimate of the app.** It was fitted to meshes of Gmsh. The nodes of ten-node meshes, with sizes in mm, and in the last column how many nodes the sizes on the faces add, as a multiple of what they add to the estimate:
+
+| Part | Size | Nodes | Estimate | Sizes on faces | Nodes | Estimate | Added |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `validation-plate` | 6 | 3,084 | 3,165 | 1.5 on face 5 | 5,428 | 4,671 | 1.56 |
+| `validation-plate` | 6 | 3,084 | 3,165 | 0.75 on face 5 | 11,852 | 9,787 | 1.32 |
+| `validation-plate` | 4 | 10,539 | 7,230 | 1 on face 4 | 16,216 | 11,078 | 1.48 |
+| `validation-cantilever` | 9.16 | 2,154 | 1,518 | 3 on face 2 | 7,930 | 6,120 | 1.26 |
+| `validation-cantilever` | 9.16 | 2,154 | 1,518 | 1 on face 4 | 11,709 | 8,455 | 1.38 |
+| `beam-mm` | 6 | 5,349 | 3,824 | 2 on face 0 | 18,348 | 13,350 | 1.36 |
+| `demo-bracket` | 4.89 | 12,287 | 4,409 | 1 on face 1, 1 on face 2 | 16,566 | 8,835 | 0.97 |
+| `thick-pipe` | 4.12 | 10,438 | 7,830 | 1.5 on face 3 | 33,800 | 24,321 | 1.42 |
+| `tiny-details` | 18.1 | 13,677 | 2,953 | 6 on face 0 | 34,267 | 18,187 | 1.35 |
+
+So the sizes on faces add up to 1.6 times as many nodes as the app expects, 1.4 times in the median, and never far fewer. The rest of a mesh is above the estimate by as much on plain parts, and by more where details or thin walls decide, which it does not know. The app should raise its factors when it changes to this mesher. If the estimate is too low nothing breaks: the node limit holds, and the elements get larger. `estimate.accuracy.ts` checks that the added nodes stay between half and twice the estimate.
+
+**Against theory.** `validation-plate`, the plate with a hole of [Solver accuracy on these meshes](#solver-accuracy-on-these-meshes) but with 1.5 mm asked for on the wall of the hole in place of more elements around a circle, has Kt 1.4% above the fit of Heywood with 5,428 nodes. Nearby meshes are between -0.3% and 1.4%, one with elements 1.5 times smaller is at 1.3%, and the true value for this part is about 1.4% above the fit. The same plate with 1.5 mm everywhere has 149,970 nodes.
+
 ## Qualification list
 
 The mesher may take the place of Gmsh in the app only while it meshes the parts of one list: `libs/openfea-mesher/qualification/list.json`. It has the six STEP fixtures of this repository and the 59 bodies that OpenZCAD built, and says for each what it stands for: holes, fillets, lofts, thin walls, closed voids, threads and so on. A check meshes them all, through the calls that the app would use (`mesh_step` and `mesh_arena`), and CI runs it in the job `mesher`:
@@ -497,6 +547,8 @@ pnpm --filter @openfea/mesher test:qualification
 pnpm --filter @openfea/mesher test:qualification threaded-rod spring
 ```
 
+Nine of the parts are on the list a second time with sizes on some faces, under a name of their own and with `file` for that of the file: holes, a fillet that is a spline, a rounded root, the flank of a tooth, the wall of a branch, a whole ring and the floor of a tray. `faceSizes` has the numbers of the faces and the sizes, which hold at both sizes of the part.
+
 With names it meshes only these parts. `QUALIFICATION_THREADS` sets how many are meshed at the same time.
 
 **Sizes and node limits.** Each part is meshed at the size that the app's default preset, medium, gives it, and at that of fine. Its node limit is the one the app has for its shape on a device with enough memory, in a study that needs a factorization. That is 94,198 to 166,666 nodes, and only six parts have the highest. The values were worked out once with `meshSizing.ts` and are written in the list. If the presets of the app change, the list has to follow by hand.
@@ -504,6 +556,7 @@ With names it meshes only these parts. `QUALIFICATION_THREADS` sets how many are
 **What is checked** for each part and size:
 
 - There is a mesh within the node limit, with elements no larger and no longer than asked for.
+- With sizes on faces, each one was applied, and on its face the mean side of the triangles is at most 1.15 times the size and no side is longer than 1.8 times. The check measures them itself.
 - No element has a SICN below 0.05 as it is curved, by `min_sicn` and by a second calculation at the ten nodes, where the app measures it. Below 0.2, where the app warns, the check says so and passes.
 - The boundary triangles are the outer faces of the elements: each face that only one element has is there once, with the same six nodes in the same places and turned outwards, and there are no others. So the quality of the elements counts for the boundary too, and it can not fold where they do not.
 - Each boundary triangle lies on the face whose number it has: its six nodes and its middle are no further from it than 1% of its longest side and twice the chord of the triangulation it is compared with. The kernel makes that one, with a chord of 0.001 to 0.003% of the size of the part, and it ends at the edges of the face. So all types of faces are covered, and also two that lie on one plane or one cylinder. A triangle with the wrong number is only missed if all of it is that close to the other face.
@@ -518,7 +571,7 @@ It also fails if a file in one of the two folders is not on the list or a listed
 - `notMeshedYet` is for a part that should be meshed and is not, with the sizes at which it is not, the text of the refusal and its cause. The check fails when one of these sizes is refused for another reason, and also when it is meshed, so that it is taken out and has to work from then on. Sizes that are not named have to work already. One part has this state, at both sizes. `loft-square-to-round` turns by 135 degrees on its way up. Remus triangulates each of its 32 twisted faces with four triangles, however fine a triangulation is asked for, so the mesher starts from triangles that face the wrong way and refuses the part.
 - `excluded` is for a part that no mesher can be expected to handle, with the reason. No part has it.
 
-**Results.** An ordinary native build on 2026-12-31, medium before the slash and fine after it, sizes in mm where no unit is given. All 130 tries and their checks took 39 seconds with six threads, on a machine with other work. The time in the table is that of the mesh alone.
+**Results.** An ordinary native build on 2026-12-31, medium before the slash and fine after it, sizes in mm where no unit is given. All 130 tries of the parts without sizes on faces and their checks took 39 seconds with six threads, on a machine with other work. The time in the table is that of the mesh alone.
 
 | Part | Size | Nodes | Elements | Lowest SICN | Time, s |
 | --- | --- | --- | --- | --- | --- |
@@ -588,6 +641,20 @@ It also fails if a file in one of the two folders is not on the list or a listed
 | thin-fin-block | 2.98 / 2.16 | 24,423 / 50,774 | 14,981 / 33,251 | 0.310 / 0.320 | 0.2 / 0.4 |
 | tiny-details | 18.1 / 12 | 13,636 / 21,301 | 7,962 / 12,568 | 0.134 / 0.124 | 0.2 / 0.3 |
 
+The parts with sizes on faces, from a later run of all 148 tries on the same day:
+
+| Part | Size | Sizes on faces | Nodes | Elements | Lowest SICN | Time, s |
+| --- | --- | --- | --- | --- | --- | --- |
+| validation-plate-fine-hole | 6 / 4 | 1.5 on face 5 | 5,418 / 12,347 | 2,794 / 6,958 | 0.500 / 0.530 | 0.1 / 0.1 |
+| demo-bracket-fine-holes | 4.89 / 3.26 | 1 on faces 1 and 2 | 16,609 / 26,529 | 9,495 / 15,889 | 0.447 / 0.302 | 0.4 / 0.4 |
+| pipe-tee-fine-branch | 3.04 / 2 | 1 on face 5 | 31,938 / 57,591 | 17,908 / 33,976 | 0.362 / 0.465 | 1.0 / 1.4 |
+| ring-torus-fine | 3.57 / 2.38 | 1.2 on face 0 | 32,270 / 33,621 | 19,263 / 20,113 | 0.488 / 0.439 | 1.1 / 1.4 |
+| fillet-variable-fine-fillet | 3.74 / 2.49 | 0.8 on face 6 | 22,228 / 45,112 | 14,070 / 30,113 | 0.498 / 0.507 | 1.8 / 2.2 |
+| spur-gear-fine-tooth | 2.84 / 1.9 | 0.3 on faces 2 and 4 | 45,449 / 73,068 | 25,829 / 42,765 | 0.218 / 0.104 | 3.7 / 4.6 |
+| boss-root-fillet-inch-fine-root | 0.1516 / 0.1012 inch | 0.03 on face 8 | 24,135 / 34,743 | 15,147 / 21,897 | 0.453 / 0.300 | 0.6 / 0.7 |
+| thin-tray-fine-floor | 3.88 / 1.94 | 1.2 on face 5 | 51,562 / 72,863 | 25,874 / 36,492 | 0.306 / 0.304 | 0.8 / 1.9 |
+| box-with-bore-fine-bore | 3.74 / 2.49 | 0.8 on face 6 | 31,797 / 53,752 | 20,130 / 35,301 | 0.496 / 0.442 | 0.8 / 1.1 |
+
 **Close to the limit.** Rounding decides ties, so all meshed parts were made again in 12 variants whose sines, cosines and arcs differ in the last digit. None of the 1,536 meshes was below 0.05. The lowest and highest values of the parts that were below 0.1 in any of them:
 
 | Part, size in mm | Lowest SICN | Of the corners alone | Straight edges |
@@ -610,7 +677,7 @@ The curved elements of the first two are at the limit because the mesher works t
 ## What is missing
 
 - **Files with several bodies.** Touching bodies have to share the nodes where they touch.
-- **Finer elements at chosen places**, and the presets of the app.
+- **The presets of the app.** It passes a size on a face to Gmsh only: see [Sizes on faces](#sizes-on-faces) for what our mesher takes and answers.
 - **Three test files are refused** although they hold a solid: `openzcad_e_nurbs_fillet_plate`, whose edges are 0.9 mm off a face, `shapr_untrimmed_nurbs_domain`, whose surface crosses itself, and `mambo_b1_untrimmed_nurbs`, which the STEP reader refuses because an edge starts 0.00006 mm beside its curve.
 - **A solid in separate pieces** is refused, because a support on one does not hold the other. With `separate_lumps` it is meshed.
 - **Edges that stay straight.** In the seed holder tray, whose pocket walls touch at an angle of zero, 236 at 12 mm, 228 at 5 mm and 315 at 2 mm with the node limit. In WebAssembly, three other files have 2 each, at 12 or 5 mm. An ordinary native build has them in other places: the filleted block has none in WebAssembly and 6 there, at 12 mm.
