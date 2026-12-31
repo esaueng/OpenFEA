@@ -50,8 +50,22 @@ describe("the figure beside an answer", () => {
     expect(gaugeOfAnswer(answerOf(short, movement), study, "missed")).toMatchObject({ found: "1.5", tone: "missed", isSettled: true });
   });
 
+  test("a figure at a part of the load has no place on the scale, though it is missed there already", () => {
+    const partly = { ...answerOf({ ...factor, value: 0.5, state: "missed" }), isOfPartLoad: true } as Answer;
+    expect(gaugeOfAnswer(partly, study, "missed")).toBeNull();
+    expect(goalPositions(partly)).toEqual({});
+    expect(foundFactor(partly, "safetyFactor")).toBeUndefined();
+    const moved = { key: "maxDisplacementMm", value: 2.4, found: "2.4 mm", asked: "1.5 mm", state: "missed", decides: true } as unknown as AnalysisGoal;
+    const yielding = (goal: AnalysisGoal) => ({ figuresAreUnreal: true, goal: { maxDisplacementMm: 1.5 }, goals: [goal] }) as unknown as AnalysisAnswer;
+    const asked = asking({ maxDisplacementMm: 1.5 });
+    expect(gaugeOfAnswer(yielding({ ...moved, loadFraction: 0.875 }), asked, "missed")).toBeNull();
+    expect(goalPositions(yielding({ ...moved, loadFraction: 0.875 }))).toEqual({});
+    // With the whole load on it has one.
+    expect(gaugeOfAnswer(yielding(moved), asked, "missed")).toMatchObject({ found: "2.4 mm" });
+    expect(goalPositions(yielding(moved)).maxDisplacementMm).toBeLessThan(0.5);
+  });
+
   test("a goal that is met is never shown as missed", () => {
-    // It gave way at a part of the load, where it had not moved far yet.
     expect(gaugeOfAnswer(answerOf(movement), study, "missed")).toBeNull();
     // The run found no balance, so its figures mean nothing.
     expect(gaugeOfAnswer({ ...answerOf(movement), decides: { quantity: "movement", place: {} } }, study, "undecided")).toBeNull();
@@ -88,7 +102,6 @@ describe("the bars of rows", () => {
   });
 
   test("none speaks against its word, and one that is open may stand on either side", () => {
-    // It gave way at a part of the load, where it had not moved far yet.
     expect(goalPositions(answerOf({ ...movement, state: "missed" }))).toEqual({});
     expect(goalPositions(answerOf({ ...factor, value: 1, state: "met" }))).toEqual({});
     for (const value of [1, 4]) expect(goalPositions(answerOf({ ...factor, value, state: "open" }))).toHaveProperty("safetyFactor");

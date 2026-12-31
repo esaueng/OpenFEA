@@ -6,11 +6,13 @@ import "../../styles/slider.css";
 const STEP = 0.1;
 /** The scale has room for more than is asked, and has what the part has on it unless that is far off. */
 const ROOM = { asked: 2, found: 1.15 };
+/** Any shorter and it has too few steps to choose from. */
+const SHORTEST = 1;
 const LONGEST = 5;
 
 export function askEnd(asked: number, found: number | undefined): number {
   const most = found !== undefined && found * ROOM.found <= asked * LONGEST ? found * ROOM.found : 0;
-  return roundUp(Math.max(asked * ROOM.asked, most));
+  return roundUp(Math.max(asked * ROOM.asked, most, SHORTEST));
 }
 
 /**
@@ -57,12 +59,15 @@ export function AskSlider({ name, asked, found, onTry, onStore }: {
         step={STEP}
         value={moved ?? asked}
         aria-label={`${name}, slider`}
+        // The browser rounds what was typed finer than a step.
+        aria-valuetext={String(moved ?? asked)}
         title="Drag to ask for more or less"
         onChange={({ currentTarget }) => { if (!isSpent.current) move(Math.max(STEP, Number(Number(currentTarget.value).toFixed(1)))); }}
         onPointerDown={() => { isSpent.current = false; }}
         onPointerUp={letGo}
         onPointerCancel={() => move(null)}
-        onKeyUp={letGo}
+        // That of Escape does not end the press which it took back.
+        onKeyUp={({ key }) => { if (key !== "Escape") letGo(); }}
         onKeyDown={(event) => {
           if (event.key !== "Escape" || moved === null) return;
           event.stopPropagation();

@@ -17,6 +17,8 @@ function show(asked: number, found?: number) {
 describe("where the scale ends", () => {
   test("leaves room above what is asked, on a round number", () => {
     expect([askEnd(1, undefined), askEnd(2, undefined), askEnd(3, undefined)]).toEqual([2, 5, 10]);
+    // Steps of 0.1 need some length to be steps at all.
+    expect(askEnd(0.02, undefined)).toBe(1);
   });
 
   test("has what the part has on it, unless that is far off", () => {
@@ -38,6 +40,15 @@ describe("the slider of a factor", () => {
     expect(onStore.mock.calls).toEqual([[2.7]]);
   });
 
+  test("a key stores when it comes up", () => {
+    const { onStore } = show(2, 4);
+    slideTo("2.1");
+    slideTo("2.2");
+    expect(onStore).not.toHaveBeenCalled();
+    fireEvent.keyUp(slider(), { key: "ArrowRight" });
+    expect(onStore.mock.calls).toEqual([[2.2]]);
+  });
+
   test("stores nothing where it ends up at the number it had", () => {
     const { onStore } = show(2, 4);
     slideTo("2.4");
@@ -53,6 +64,13 @@ describe("the slider of a factor", () => {
     expect(onStore).toHaveBeenCalledWith(0.1);
   });
 
+  test("a number that was typed finer than a step is read out as it is", () => {
+    show(0.02);
+    expect(slider().getAttribute("aria-valuetext")).toBe("0.02");
+    slideTo("0.3");
+    expect(slider().getAttribute("aria-valuetext")).toBe("0.3");
+  });
+
   test("Escape takes the move back, and the rest of the same press moves nothing", () => {
     const onKeyDown = vi.fn();
     const [onTry, onStore] = [vi.fn(), vi.fn()];
@@ -62,6 +80,8 @@ describe("the slider of a factor", () => {
     // It ends the move and not the form around it.
     expect(onKeyDown).not.toHaveBeenCalled();
     expect(slider().value).toBe("2");
+    // The key comes up while the slider is still held.
+    fireEvent.keyUp(slider(), { key: "Escape" });
     slideTo("3.5");
     fireEvent.pointerUp(slider());
     expect(onStore).not.toHaveBeenCalled();

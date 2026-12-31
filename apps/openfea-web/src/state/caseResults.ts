@@ -97,17 +97,17 @@ export function caseResultsFor({ project, study, displayModel, data, outdatedBy,
     const textOf = quantity === "safety_factor" ? factorText : lengthText;
     return limit === undefined ? textOf(value) : goalResult(quantity, value, limit as number, textOf, {}).found;
   };
-  /** None that would speak against the sign of a miss, nor of an answer that no longer holds. */
-  const positionOf = (quantity: GoalResult["quantity"], value: number | undefined, isMissed: boolean) => {
+  /** None that would speak against the sign of a miss, nor of an answer that no longer holds, nor of a part of the load. */
+  const positionOf = ({ summary }: (typeof solved)[number], quantity: GoalResult["quantity"], value: number | undefined, isMissed: boolean) => {
     const limit = asked[GOAL_KEYS[quantity]];
-    if (outdatedBy || value === undefined || !(value >= 0) || limit === undefined) return {};
+    if (outdatedBy || (summary.nonlinear?.loadFraction ?? 1) < 1 || value === undefined || !(value >= 0) || limit === undefined) return {};
     const position = gaugePosition(value, limit as number, quantity === "safety_factor" ? "at_least" : "at_most");
     return isMissed && position > 0.5 ? {} : { position };
   };
   const figures = (of: (item: (typeof solved)[number]) => { text: string | undefined; goal?: GoalResult["quantity"]; value?: number; place?: AnswerPlace }) => new Map(solved.map((item): [string, CaseFigure] => {
     const { text, goal, value, place } = of(item);
     const isMissed = !outdatedBy && goal !== undefined && isMissedBy(item, goal);
-    return [item.columnId, { text, isMissed, ...(goal ? positionOf(goal, value, isMissed) : {}), ...(text !== undefined && place ? { place: { ...place, variantId: item.variantId } } : {}) }];
+    return [item.columnId, { text, isMissed, ...(goal ? positionOf(item, goal, value, isMissed) : {}), ...(text !== undefined && place ? { place: { ...place, variantId: item.variantId } } : {}) }];
   }));
 
   const { maxStressUnits, reactionForceUnits } = first.summary;

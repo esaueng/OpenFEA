@@ -394,6 +394,14 @@ describe("after a run", () => {
     expect(grid().querySelector(".goal-bar")).toBeNull();
   });
 
+  test("a case that carried only a part of its load has no bar", () => {
+    const nonlinear = { loadFraction: 0.6, loadSteps: 8 } as never;
+    show(asked, [solved[0]!, { ...solved[1]!, summary: { ...solved[1]!.summary, nonlinear } as Partial<ResultSummary> }]);
+    const bars = (id: string) => ["safety_factor", "movement"].map((row) => Boolean(cell(`figure:${row}:${id}`).querySelector(".goal-bar")));
+    expect(figure("movement", "wind")).toContain("0.2");
+    expect([bars("down"), bars("wind")]).toEqual([[true, true], [false, false]]);
+  });
+
   test("another name for a case is taken over by its results, which stay valid", () => {
     const app = show(asked, solved);
     act(() => void app.documents.loadTable.rename("wind", "Storm"));
