@@ -4,7 +4,7 @@ import * as THREE from "three";
 import { layoutLabels } from "../../../calloutLabelLayout";
 import type { ViewMode } from "../../../workspaceViewTypes";
 import { drawnOutline, labelsOf, labelsOnScreen, paintLabels, type SceneColors, sightOf } from "../annotations/sceneLabels";
-import { CAMERA_EPSILON, cameraDistanceForBounds, fitOrthographicCamera, ISO_CAMERA_DIRECTION, ISO_CAMERA_UP } from "../camera/cameraPoses";
+import { CAMERA_EPSILON, cameraDistanceForBounds, fitOrthographicCamera, ISO_CAMERA_DIRECTION, upOnScreen } from "../camera/cameraPoses";
 import { HATCH_SPACING } from "../results/resultMaterials";
 import { ResultSurfaceMesh } from "../results/ResultSurfaceMesh";
 import { PAPER_COLORS, SCENE_COLORS } from "../sceneColors";
@@ -227,9 +227,7 @@ export function renderReportCapture(gl: ReportCaptureRenderer, scene: THREE.Scen
       const center = bounds.getCenter(new THREE.Vector3());
       const offset = camera.position.clone().sub(center);
       const viewDirection = offset.lengthSq() > 1e-12 ? offset.normalize() : ISO_CAMERA_DIRECTION.clone();
-      const up = new THREE.Vector3().crossVectors(viewDirection, camera.up).lengthSq() > 1e-6
-        ? camera.up
-        : ISO_CAMERA_UP;
+      const up = upOnScreen(camera, viewDirection);
       const distance = cameraDistanceForBounds(
         bounds,
         viewDirection,
@@ -239,15 +237,14 @@ export function renderReportCapture(gl: ReportCaptureRenderer, scene: THREE.Scen
         REPORT_CAPTURE_FIT_MARGIN
       );
       camera.position.copy(center).addScaledVector(viewDirection, distance);
+      camera.up.copy(up);
       camera.lookAt(center);
       camera.updateMatrixWorld();
     } else if (bounds && orthographicCamera) {
       const center = bounds.getCenter(new THREE.Vector3());
       const offset = camera.position.clone().sub(center);
       const viewDirection = offset.lengthSq() > CAMERA_EPSILON * CAMERA_EPSILON ? offset.normalize() : ISO_CAMERA_DIRECTION.clone();
-      const up = new THREE.Vector3().crossVectors(viewDirection, camera.up).lengthSq() > CAMERA_EPSILON * CAMERA_EPSILON
-        ? camera.up
-        : ISO_CAMERA_UP;
+      const up = upOnScreen(camera, viewDirection);
       const aspect = typeof canvas.width === "number" && typeof canvas.height === "number" && canvas.height > 0
         ? canvas.width / canvas.height
         : Math.abs(orthographicCamera.right - orthographicCamera.left) / Math.max(Math.abs(orthographicCamera.top - orthographicCamera.bottom), CAMERA_EPSILON);

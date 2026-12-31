@@ -10,7 +10,7 @@ import type { Store } from "../../state/store";
 import type { SolverSurfaceMesh } from "../../projectFile";
 import { type LabelView, ViewLabelTracker } from "../viewer/annotations/ViewLabels";
 import { ShiftPanControls } from "../viewer/camera/CameraControllers";
-import { applyViewerCameraPose, resizeProjectionCamera, type ViewerOrbitControls } from "../viewer/camera/cameraPoses";
+import { applyViewerCameraPose, finishGlide, resizeProjectionCamera, type ViewerOrbitControls } from "../viewer/camera/cameraPoses";
 import type { PictureSet } from "../viewer/capture/reportCapture";
 import { NotJudgedLabels, placesNotJudged } from "../viewer/results/notJudged";
 import type { ResultSurfaceMesh } from "../viewer/results/ResultSurfaceMesh";
@@ -162,6 +162,7 @@ function useCameraOfHalves(controlsRef: RefObject<ViewerOrbitControls | null>): 
   useLayoutEffect(() => {
     const before = latest.current.camera;
     if (!controlsRef.current) return undefined;
+    finishGlide(before);
     const pose = { position: before.position.clone(), up: before.up.clone(), target: controlsRef.current.target.clone() };
     const zoom = before instanceof THREE.OrthographicCamera ? before.zoom : null;
     return () => {

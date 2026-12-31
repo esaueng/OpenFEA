@@ -15,8 +15,7 @@ geometry / saved project
                                      |
                                      v
                            dedicated browser solve worker
-                              |                  |
-                              |                  +-- WebGPU matrix-free Tet4 CG (experiments only)
+                              |
                               +-- CPU Core solvers --> Rust kernel (WebAssembly, threads)
                                      |
                                      v
@@ -44,8 +43,6 @@ geometry, mesh, load, or result is sent to a server for computation.
   single-threaded and a multithreaded build. It holds the sparse factorization,
   the eigenvalue solver and the element matrices. See
   [numerical-kernel.md](../architecture/numerical-kernel.md).
-- `@openfea/solver-webgpu` provides the matrix-free WebGPU Tet4 static route for
-  eligible large models.
 - `@openfea/mesh-intake` provides WebAssembly Gmsh geometry-to-volume-mesh
   execution. It returns the mesh with the CAD face id of every boundary facet
   and knows nothing about materials, supports or loads.
@@ -66,8 +63,9 @@ geometry, mesh, load, or result is sent to a server for computation.
 The solve worker accepts only the normalized `opencae_core_local` backend.
 Static CPU results identify `opencae-core-sparse-tet`, dynamic results identify
 `opencae-core-mdof-tet`, modal results identify `opencae-core-modal-tet`, and
-thermal results identify `opencae-core-steady-thermal`. Eligible large static
-Tet4 models may identify `opencae-core-webgpu-matrix-free-tet4`.
+thermal results identify `opencae-core-steady-thermal`. Saved results may name
+`opencae-core-webgpu-matrix-free-tet4`, a solver that was removed; they still
+open.
 
 Thermal studies take the same way through `@openfea/solve-pipeline` as the
 others: browser limits, solve, version stamps, then `validateCoreResult`, which
@@ -132,11 +130,6 @@ The mesher plans with the same limits. `structuralDofBudget` estimates from the
 volume, surface and length of the part how many unknowns the direct solver has
 room for, less a fifth for the error of the estimate. `fine` and `ultra` meshes
 use a share of that; `coarse` and `medium` do not grow with it and stay quick.
-
-The experimental WebGPU operator supports connection-free static Tet4 models
-with zero prescribed displacement, but automatic routing is disabled until CG
-vectors/reductions stay GPU-resident and benchmark-derived browser limits
-replace the provisional cap.
 
 Strains, rotations and sliding are taken as small, so contact normals never
 change. Radiation, transient thermal response, large deformation, kinematic

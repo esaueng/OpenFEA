@@ -1,11 +1,11 @@
-import { trySolveOpenFeaCoreStudyAutomatic } from "@openfea/core-adapter/solve";
+import { trySolveOpenFeaCoreStudy } from "@openfea/core-adapter/solve";
 import { loadKernel } from "@openfea/kernel";
 import type { ResultSummary, RunVariantResult } from "@openfea/schema";
 import { createSolveRecorder } from "../solveRecord";
 import type { LocalSolveResult } from "./performanceProtocol";
 import type { SolveWorkerSolvePayload } from "./solveProtocol";
 
-type SolveOptions = Pick<Parameters<typeof trySolveOpenFeaCoreStudyAutomatic>[0], "hooks" | "kernel"> & {
+type SolveOptions = Pick<Parameters<typeof trySolveOpenFeaCoreStudy>[0], "hooks" | "kernel"> & {
   onVariantComplete?: (variant: RunVariantResult, surfaceMesh?: unknown) => void;
 };
 
@@ -22,7 +22,7 @@ export async function solveRecorded(
   /** Of the cases that leave this solve one by one. */
   const summaries = new Map<string, ResultSummary>();
   const startedAt = performance.now();
-  const outcome = await trySolveOpenFeaCoreStudyAutomatic({
+  const outcome = trySolveOpenFeaCoreStudy({
     study: payload.study,
     sourceStudies: payload.sourceStudies,
     runId: payload.runId,
