@@ -13,6 +13,9 @@ crate-type = ["cdylib", "rlib"]
 # One more call, which meshes a part for the analysis. Not in the committed
 # cad.wasm and not used by the app: `node scripts/build-wasm.mjs --mesher FILE`.
 mesher = ["dep:openfea-mesher"]
+# It can join bodies before that. The boolean operations of the kernel make the
+# file more than twice as large: `--mesher FILE --joining`.
+joining = ["mesher"]
 
 [dependencies]
 openfea-mesher = { workspace = true, optional = true }
@@ -27,14 +30,14 @@ serde_json.workspace = true
 # `pnpm --filter @openfea/mesher test:qualification`.
 [[test]]
 name = "qualification"
-required-features = ["mesher"]
+required-features = ["joining"]
 harness = false
 test = false
 
 # Tests of the rules of that check, with `test:rust`.
 [[test]]
 name = "qualification_rules"
-required-features = ["mesher"]
+required-features = ["joining"]
 
 # The mesher is part of this workspace so that both use one commit of Remus and
 # one lockfile. The workspace starts here, not one directory up, because the

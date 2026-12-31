@@ -3,7 +3,8 @@
 //   node scripts/build-wasm.mjs           rebuild and write src/generated
 //   node scripts/build-wasm.mjs --check   rebuild and fail if the bytes differ
 //   node scripts/build-wasm.mjs --mesher FILE   build with the mesher too and write FILE
-//   node scripts/build-wasm.mjs --mesher-works   build that without optimisation and mesh one file
+//   node scripts/build-wasm.mjs --mesher-works   build that without optimisation and mesh two files
+//   ... --joining   with either of the last two: the mesher can join bodies too
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -20,10 +21,12 @@ const withMesher = process.argv.includes("--mesher") ? process.argv[process.argv
 if (withMesher === undefined) throw new Error("--mesher needs the file to write.");
 const tryMesher = process.argv.includes("--mesher-works");
 const mesher = withMesher !== null || tryMesher;
+const joining = process.argv.includes("--joining");
+if (joining && !mesher) throw new Error("--joining needs --mesher or --mesher-works.");
 // Unoptimised code goes to a folder of its own, so that neither build throws the other away.
 const folder = join(root, tryMesher ? "target/unoptimised" : "target");
 
-execFileSync("cargo", ["build", "--release", "--locked", "--lib", "--target", target, "--target-dir", folder, ...(mesher ? ["--features", "mesher"] : [])], {
+execFileSync("cargo", ["build", "--release", "--locked", "--lib", "--target", target, "--target-dir", folder, ...(mesher ? ["--features", joining ? "joining" : "mesher"] : [])], {
   cwd: root,
   stdio: ["ignore", "inherit", "inherit"],
   env: {
@@ -43,7 +46,9 @@ execFileSync("cargo", ["build", "--release", "--locked", "--lib", "--target", ta
 });
 const bytes = readFileSync(join(folder, target, "release", "openfea_cad.wasm"));
 if (tryMesher) {
-  await meshOneFile(bytes);
+  const { instance } = await WebAssembly.instantiate(bytes, {});
+  meshOneFile(instance.exports);
+  meshTwoBodies(instance.exports);
   process.exit(0);
 }
 const sha256 = createHash("sha256").update(bytes).digest("hex");
@@ -64,21 +69,40 @@ if (withMesher) {
 }
 
 /** Calls `cad_mesh_step` as a browser would: a size of 6 mm, 2 mm at least, 9 elements around a circle, 2,500 nodes at most. */
-async function meshOneFile(bytes) {
+function meshOneFile(exports) {
   const step = readFileSync(join(root, "../openfea-mesh-intake/fixtures/box-with-bore.step"));
-  const { instance } = await WebAssembly.instantiate(bytes, {});
-  const { cad_alloc, cad_mesh_step, memory } = instance.exports;
-  const input = cad_alloc(step.length);
-  new Uint8Array(memory.buffer, input, step.length).set(step);
-  // The call makes the memory grow, which replaces the buffer.
-  const block = cad_mesh_step(input, step.length, 6, 2, 9, 2500);
-  const [at, length] = new Uint32Array(memory.buffer, block, 2);
-  const answer = Buffer.from(memory.buffer, at, length);
-  const header = JSON.parse(answer.toString("utf8", 4, 4 + answer.readUInt32LE(0)));
+  const { header, headerLength, length } = answerOf(exports, exports.cad_mesh_step(given(exports, step), step.length, 6, 2, 9, 2500));
   const data = 24 * header.nodes + 40 * header.tets + 28 * header.triangles;
   const isRight = !header.refusal && header.nodes > 500 && header.nodes <= 2500 && header.coarsening?.requestedSize === 6
-    && header.coarsening.maxNodes === 2500 && length === 4 + answer.readUInt32LE(0) + data;
+    && header.coarsening.maxNodes === 2500 && length === 4 + headerLength + data;
   if (!isRight) throw new Error(`The mesher does not work in WebAssembly: ${JSON.stringify(header)}`);
-  if (!instance.exports.cad_mesh_arena) throw new Error("The call for a body of Remus is missing.");
+  if (!exports.cad_mesh_arena) throw new Error("The call for a body of Remus is missing.");
   console.log(`The mesher works in WebAssembly: ${header.nodes} nodes, ${header.tets} elements.`);
+}
+
+/** A pin in the bore of a block: two meshes, or one with `--joining`. Without it the call has to say that it can not join them. */
+function meshTwoBodies(exports) {
+  const step = readFileSync(join(root, "../openfea-mesh-intake/fixtures/pin-in-block.step"));
+  const mesh = (bodies) => {
+    const options = Buffer.from(JSON.stringify({ size: 6, bodies }));
+    return answerOf(exports, exports.cad_mesh_step_with(given(exports, step), step.length, given(exports, options), options.length)).header;
+  };
+  const [apart, joined] = [mesh({}), mesh({ fuse: "touching" })];
+  const isRight = apart.bodies?.length === 2 && (joining ? joined.bodies?.length === 1 : joined.refusal?.code === "no-joining");
+  if (!isRight) throw new Error(`Two bodies are not meshed as they should be: ${JSON.stringify([apart.refusal ?? apart.bodies, joined.refusal ?? joined.bodies])}`);
+  console.log(joining ? "It joins two bodies." : `It meshes two bodies apart, and says to joining: ${JSON.stringify(joined.refusal)}`);
+}
+
+function given({ cad_alloc, memory }, bytes) {
+  const at = cad_alloc(bytes.length);
+  new Uint8Array(memory.buffer, at, bytes.length).set(bytes);
+  return at;
+}
+
+function answerOf({ memory }, block) {
+  // The call makes the memory grow, which replaces the buffer.
+  const [at, length] = new Uint32Array(memory.buffer, block, 2);
+  const answer = Buffer.from(memory.buffer, at, length);
+  const headerLength = answer.readUInt32LE(0);
+  return { header: JSON.parse(answer.toString("utf8", 4, 4 + headerLength)), headerLength, length };
 }

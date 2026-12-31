@@ -8,6 +8,9 @@
 //! ([`Selection`]).
 
 mod bodies;
+#[cfg(feature = "joining")]
+mod joining;
+#[cfg(feature = "joining")]
 mod origins;
 mod several;
 

@@ -4,7 +4,9 @@
 //! Those that are not joined have a mesh each and share no nodes, also where
 //! they touch or overlap.
 
-use super::bodies::{bodies_of, join, names, Body};
+use super::bodies::{bodies_of, names, Body};
+#[cfg(feature = "joining")]
+use super::joining::join;
 use super::{
     encoded, finished, in_numbers, own_faces, refused, straight_edges, words, BodyMesh, Coarsening,
     FaceSizeMade, Header, StraightEdge, Stretching,
@@ -120,6 +122,22 @@ impl Selection {
     }
 }
 
+/// Never gets here, as [`mesh_bodies`] refuses it first.
+#[cfg(not(feature = "joining"))]
+fn join(_: &mut Topology, _: Vec<Body>) -> Result<Vec<Body>, Refusal> {
+    Err(can_not_join())
+}
+
+/// What a build without the feature `joining` says to `fuse`. It must not mesh the
+/// bodies apart, as if that were the same.
+#[cfg(not(feature = "joining"))]
+fn can_not_join() -> Refusal {
+    refusal(
+        "no-joining",
+        "this build of the mesher can not join bodies, only mesh them apart",
+    )
+}
+
 pub(super) fn mesh_bodies(
     topology: &mut Topology,
     solids: &[SolidId],
@@ -128,6 +146,10 @@ pub(super) fn mesh_bodies(
     sizes: &[FaceSize],
     selection: &Selection,
 ) -> Result<BodiesMesh, Refusal> {
+    #[cfg(not(feature = "joining"))]
+    if selection.fuse.is_some() {
+        return Err(can_not_join());
+    }
     let all = bodies_of(topology, solids, balls)?;
     if all.is_empty() {
         return Err(refusal("no-solids", "the file holds no solids"));
@@ -362,7 +384,9 @@ impl BodiesMesh {
     }
 }
 
+// Some of what is here only serves the tests that join bodies.
 #[cfg(test)]
+#[cfg_attr(not(feature = "joining"), allow(dead_code, unused_imports))]
 mod tests {
     use super::super::{mesh_arena_bodies, mesh_arena_with, mesh_step_bodies};
     use super::*;
@@ -522,6 +546,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "joining")]
     fn two_blocks_that_touch_become_one() {
         let [x0, x1, y0, y1, z0, z1] = block_faces().map(|k| k as u32);
         for fuse in [r#"{"fuse": "touching"}"#, r#"{"fuse": [[1, 0]]}"#] {
@@ -553,6 +578,7 @@ mod tests {
     /// Where they overlap their sides lie on each other, and a load on either
     /// one acts there. The kernel names one of the two.
     #[test]
+    #[cfg(feature = "joining")]
     fn faces_that_lie_on_each_other_are_both_named() {
         let [x0, x1, y0, y1, z0, z1] = block_faces().map(|k| k as u32);
         let parts = Parts::new()
@@ -576,6 +602,7 @@ mod tests {
 
     /// Joined bodies with round faces, and what is known of each.
     #[test]
+    #[cfg(feature = "joining")]
     fn round_bodies_are_joined_too() {
         let plate = || Parts::new().block([0.0; 3], [40.0, 40.0, 5.0]);
         let circle = PI * 36.0;
@@ -635,6 +662,7 @@ mod tests {
 
     /// Both rods have a wall there, and only the two together are the wall.
     #[test]
+    #[cfg(feature = "joining")]
     fn walls_that_lie_on_each_other_are_both_named() {
         let parts = Parts::new()
             .rod([0.0; 3], 6.0, 12.0)
@@ -649,6 +677,7 @@ mod tests {
     /// Sines and cosines are off in the last digit, so no two faces are flush to
     /// the last bit.
     #[test]
+    #[cfg(feature = "joining")]
     fn rounding_does_not_change_what_is_joined() {
         for k in 0..12 {
             let angle = 0.1 + 0.27 * f64::from(k);
@@ -673,6 +702,7 @@ mod tests {
 
     /// Only the bodies of a group are joined, others that touch are not.
     #[test]
+    #[cfg(feature = "joining")]
     fn groups_say_what_is_joined() {
         let three = || two_blocks().block([100.0, 0.0, 0.0], [10.0, 20.0, 20.0]);
         let made = three().mesh(10.0, r#"{"fuse": [[1, 2]]}"#).unwrap();
@@ -690,6 +720,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "joining")]
     fn what_can_not_be_joined_is_refused() {
         let said = |parts: Parts, selection: &str| {
             let refusal = parts.mesh(10.0, selection).unwrap_err();
@@ -800,6 +831,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "joining")]
     fn sizes_on_faces_follow_the_faces_of_the_file() {
         let [_, x1, _, _, _, z1] = block_faces().map(|k| k as u32);
         let parts = Parts::new()
@@ -973,6 +1005,7 @@ mod tests {
 
     /// Every face comes from where the squares say, or the blocks are refused.
     #[test]
+    #[cfg(feature = "joining")]
     fn blocks_on_a_grid_are_joined_as_counted() {
         let mut state = 7_u64;
         let mut below = |n: u64| {
@@ -1024,5 +1057,16 @@ mod tests {
             same(&areas(&made), &known);
         }
         assert!(joined > 50 && refused < 25, "{joined} {refused}");
+    }
+
+    /// No mesh of the bodies apart, which would look like an answer.
+    #[test]
+    #[cfg(not(feature = "joining"))]
+    fn a_build_that_can_not_join_says_so() {
+        for fuse in [r#"{"fuse": "touching"}"#, r#"{"fuse": [[0, 1]]}"#] {
+            let said = two_blocks().mesh(10.0, fuse).unwrap_err();
+            assert_eq!(said.code, "no-joining");
+            assert!(said.message.contains("can not join bodies"));
+        }
     }
 }

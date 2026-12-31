@@ -348,7 +348,8 @@ fn from_triangle(p: Point3, t: &[Point3; 3]) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mesh::bodies::{bodies_of, join};
+    use crate::mesh::bodies::bodies_of;
+    use crate::mesh::joining::join;
     use remus_math::mat::Mat4;
     use remus_operations::primitives::make_box;
     use remus_operations::transform::transform_solid;
