@@ -371,7 +371,7 @@ fn a_section_with_four_chambers_keeps_the_size_asked_for() {
 /// Here such nodes are a little too many, also with the shortest ends.
 #[test]
 fn a_section_with_three_chambers_keeps_the_size_asked_for() {
-    let walls = chambers([60.0, 20.0], 1.5, [3, 1], [1.0, 0.5], [2000.0, 12.0]);
+    let walls = chambers([60.0, 20.0], 1.5, [3, 1], [1.0, 0.5], [1900.0, 12.0]);
     assert!(walls > 0.0 && walls < 0.35, "{walls}");
 }
 
