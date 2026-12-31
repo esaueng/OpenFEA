@@ -1,6 +1,8 @@
 // Decides who checks a STEP part and who closes its gaps, for all callers: our
 // own reader first, and Gmsh only when ours can not tell. What ours finds
-// wrong with the part itself is an answer, and Gmsh is not asked again.
+// wrong with the part itself is an answer, and Gmsh is not asked again. Only
+// that a file is damaged is asked twice: it ends the upload, and Gmsh reads
+// some files in which a few statements are missing.
 // docs/architecture/mesher.md lists what still goes to Gmsh.
 import { CadRefusal, type CadReader, type StepCheck, type StepRepair } from "@openfea/cad";
 import type { StepGeometryInspectionWithPreview, StepGeometryRepairResult, StepSurfacePreview } from "@openfea/mesh-intake";
@@ -48,7 +50,7 @@ async function checked(content: Uint8Array, triangles: boolean, loadCadReader?: 
 }
 
 function inspectionOf(intake: Intake, check: StepCheck, withPreview: boolean): StepGeometryInspectionWithPreview {
-  const inspection = intake.stepGeometryInspection(check.damage !== null ? "unreadable" : {
+  const inspection = intake.stepGeometryInspection({
     volumeCount: check.solids,
     surfaceCount: check.faces,
     orphanSurfaceCount: check.looseFaces,

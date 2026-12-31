@@ -1,7 +1,7 @@
 // Who checks a STEP part and closes its gaps: our own reader, and Gmsh only
-// when ours can not tell. Our reader is replaced here; Gmsh is the real one.
+// when ours can not tell. Most tests replace our reader; Gmsh is the real one.
 import { readFileSync } from "node:fs";
-import { CadRefusal, type CadReader, type StepCheck, type StepRepair } from "@openfea/cad";
+import { CadRefusal, createCadReader, type CadReader, type StepCheck, type StepRepair } from "@openfea/cad";
 import * as intake from "@openfea/mesh-intake";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { runMeshOperation } from "./meshOperations";
@@ -14,7 +14,7 @@ afterAll(() => intake.configureGmshWasmModuleOptions(null));
 beforeEach(() => { gmsh.loads = 0; });
 
 const BLOCK = readFileSync(new URL("../../../../libs/openfea-mesh-intake/fixtures/box-with-bore.step", import.meta.url));
-const HEALTHY: StepCheck = { damage: null, solids: 1, faces: 7, looseFaces: 0, openEdges: 0, hasSolidWithoutVolume: false, bodies: [] };
+const HEALTHY: StepCheck = { solids: 1, faces: 7, looseFaces: 0, openEdges: 0, hasSolidWithoutVolume: false, bodies: [] };
 const CLOSED: StepRepair = {
   step: new Uint8Array([1, 2, 3]), tolerance: 0.0175, caps: 1,
   before: { solids: 0, openEdges: 4, looseFaces: 5, volume: null, diagonal: 17.5 },
@@ -39,7 +39,7 @@ describe("the check of a STEP part", { timeout: 60_000 }, () => {
   });
 
   it.each([
-    ["damage", { damage: "it ends in the middle" }, "import_failed"],
+    ["an empty file", { solids: 0, faces: 0 }, "import_failed"],
     ["no solid", { solids: 0, looseFaces: 7 }, "no_solid_volume"],
     ["a flat solid", { hasSolidWithoutVolume: true }, "degenerate_volume"],
     ["a loose face", { looseFaces: 1 }, "orphan_surfaces"]
@@ -52,6 +52,7 @@ describe("the check of a STEP part", { timeout: 60_000 }, () => {
 
   it.each<[string, (() => Promise<CadReader>) | undefined, string]>([
     ["does not support the file", readerThat({ checkStep: () => { throw new CadRefusal("unsupported", "the file holds a BLOCK"); } }), "unsupported"],
+    ["calls the file damaged", readerThat({ checkStep: () => { throw new CadRefusal("damaged", "#53 refers to #52, which the file does not state"); } }), "damaged"],
     ["could not read the file", readerThat({ checkStep: () => { throw new CadRefusal("unreadable", "unknown surface"); } }), "unreadable"],
     ["gave a face no triangles", readerThat({ checkStep: () => { throw new CadRefusal("untriangulated", "face 3"); } }), "untriangulated"],
     ["broke down", readerThat({ checkStep: () => { throw new WebAssembly.RuntimeError("unreachable"); } }), "stopped"],
@@ -84,6 +85,32 @@ describe("the check of a STEP part", { timeout: 60_000 }, () => {
     await expect(inspect(load, { content: new Uint8Array(0) })).rejects.toMatchObject({ name: "StepGeometryError", message: "STEP input must be between 1 byte and 32 MiB." });
     expect(load).not.toHaveBeenCalled();
     expect(gmsh.loads).toBe(0);
+  });
+});
+
+// The committed cad.wasm can not check or repair a part yet (libs/openfea-cad/Cargo.toml).
+const wasm = await WebAssembly.compile(readFileSync(new URL("../../../../libs/openfea-cad/src/generated/cad.wasm", import.meta.url)));
+const canCheck = WebAssembly.Module.exports(wasm).some(({ name }) => name === "cad_check_step");
+describe("a healthy STEP part with the committed cad.wasm", { timeout: 60_000 }, () => {
+  it.each([
+    ["box-with-bore.step", 7],
+    ["filleted-block.step", 26],
+    ["seed-holder-tray.step", 67]
+  ])(`${canCheck ? "does not load" : "still asks"} Gmsh for %s`, async (name, surfaceCount) => {
+    const content = readFileSync(new URL(`../../../../libs/openfea-mesh-intake/fixtures/${name}`, import.meta.url));
+    const { inspection, answeredBy } = await inspect(() => createCadReader(wasm), { content });
+    expect(inspection).toMatchObject({ status: "solid", volumeCount: 1, surfaceCount, orphanSurfaceCount: 0 });
+    expect(answeredBy.name).toBe(canCheck ? "openfea" : "gmsh");
+    expect(gmsh.loads).toBe(canCheck ? 0 : 1);
+  });
+
+  it(`${canCheck ? "does not load" : "still asks"} Gmsh to close the gaps of a part`, async () => {
+    const { answeredBy, inspection, repair: report } = await repair(() => createCadReader(wasm));
+    expect(answeredBy.name).toBe(canCheck ? "openfea" : "gmsh");
+    expect(gmsh.loads).toBe(canCheck ? 0 : 1);
+    expect(inspection).toMatchObject({ status: "solid", volumeCount: 1, surfaceCount: 7 });
+    expect(report).toMatchObject({ method: "heal", cappedSurfaceCount: 0, originalVolumeCount: 1, repairedVolumeCount: 1 });
+    expect(report.relativeVolumeChange).toBeCloseTo(0, 6);
   });
 });
 

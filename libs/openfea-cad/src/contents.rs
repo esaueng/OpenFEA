@@ -222,3 +222,28 @@ fn for_each_statement(text: &str, mut visit: impl FnMut(&str)) {
         };
     }
 }
+
+// At the end, because the line numbers of the code above are in the committed
+// cad.wasm.
+#[cfg(feature = "solids")]
+impl Contents {
+    /// Whether a representation lists a body with exact faces. The triangles of a
+    /// tessellated one and a body that nothing lists are no part to analyse.
+    pub fn lists_exact_body(&self) -> bool {
+        let is_exact = |item: &u64| {
+            self.solids.contains(item)
+                || self
+                    .others
+                    .get(item)
+                    .is_some_and(|name| !name.starts_with("TESSELLATED_"))
+        };
+        let mut items = self.representations.iter().flatten();
+        items.any(|item| {
+            is_exact(item)
+                || self
+                    .sets
+                    .get(item)
+                    .is_some_and(|set| set.iter().any(is_exact))
+        })
+    }
+}
