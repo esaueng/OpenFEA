@@ -4,7 +4,7 @@
     "Checked by libs/openfea-cad/tests/qualification.rs: pnpm --filter @openfea/mesher test:qualification",
     "sizes: the element sizes of the app's presets medium, its default, and fine for the part, in the unit of the part.",
     "maxNodes: the most nodes the app takes for the part. voids: the volumes of closed voids inside.",
-    "notMeshedYet: a part that should be meshed and is not. The check fails once it is, and then this goes.",
+    "notMeshedYet: a part that should be meshed and is not, with the sizes at which it is not. The check fails once one of them is meshed, and then that size goes.",
     "excluded: the reason why no mesher can be expected to mesh the part. How both came about: docs/architecture/mesher.md"
   ],
   "parts": [
@@ -56,6 +56,7 @@
     {"name": "fillet-variable", "source": "OpenZCAD", "standsFor": ["fillet"], "sizes": {"medium": 3.74, "fine": 2.49}, "maxNodes": 100586},
     {"name": "loft-square-to-round", "source": "OpenZCAD", "standsFor": ["loft"], "sizes": {"medium": 2.61, "fine": 1.84}, "maxNodes": 113302,
       "notMeshedYet": {
+        "sizes": ["medium", "fine"],
         "refusal": "the surface mesh is not usable",
         "cause": "the loft turns by 135 degrees on its way up, and Remus triangulates each of its 32 twisted faces with 4 triangles at any accuracy, so the mesher starts from triangles that face the wrong way"
       }},

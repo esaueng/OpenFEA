@@ -1,0 +1,265 @@
+//! Tests of the rules in `qualification.rs`: each one has to find the fault that
+//! it is there for.
+
+#![allow(clippy::unwrap_used)]
+
+#[allow(dead_code)]
+mod qualification;
+
+use openfea_cad::mesh::BodyMesh;
+use openfea_mesher::Straightened;
+use qualification::{
+    check, faults_of, judge, mesh, read_lists, read_part, thread_count, tries, Expected, List,
+    Outcome, Part, Row,
+};
+use std::collections::BTreeMap;
+
+fn list() -> List {
+    read_lists().0
+}
+
+fn part<'a>(list: &'a mut List, name: &str) -> &'a mut Part {
+    list.parts
+        .iter_mut()
+        .find(|part| part.name == name)
+        .unwrap()
+}
+
+/// The bar of 200 x 20 x 20 mm at its medium size.
+fn bar() -> (List, BodyMesh, Expected) {
+    let (mut list, bodies) = read_lists();
+    let bar = part(&mut list, "beam-mm");
+    let (bytes, expected) = read_part(bar, &bodies).unwrap();
+    let made = mesh(bar, bar.sizes["medium"], &bytes).unwrap();
+    assert_eq!(check(bar, &made, &expected).faults, Vec::<String>::new());
+    (list, made, expected)
+}
+
+fn faults(list: &mut List, made: &BodyMesh, expected: &Expected) -> Vec<String> {
+    check(part(list, "beam-mm"), made, expected).faults
+}
+
+/// Corners of a boundary triangle.
+fn corners(made: &BodyMesh, triangle: usize) -> [[f64; 3]; 3] {
+    let [a, b, c, ..] = made.mesh.triangles[triangle];
+    [a, b, c].map(|v| made.mesh.positions[v as usize].0)
+}
+
+/// A straight edge between two triangles of one face takes nothing from the
+/// face, so the area has to be as right as without it.
+#[test]
+fn a_straight_edge_inside_a_face_excuses_no_area() {
+    let (mut list, mut made, mut expected) = bar();
+    // An edge inside face 0, which is flat, and a place beside its middle.
+    let of_face = |k: &usize| made.mesh.tags[*k] == 0;
+    let mut seen = BTreeMap::new();
+    let mut inside = None;
+    for k in (0..made.mesh.tags.len()).filter(of_face) {
+        let nodes = made.mesh.triangles[k];
+        for side in 0..3 {
+            if let Some(ends) = seen.insert(nodes[3 + side], (k, side)) {
+                inside = inside.or(Some((nodes[3 + side], ends)));
+            }
+        }
+    }
+    let (node, (k, side)) = inside.unwrap();
+    let ends = [side, (side + 1) % 3].map(|i| corners(&made, k)[i]);
+    let [along, over] = [0, 1].map(|i| ends[1][i] - ends[0][i]);
+    let length = along.hypot(over);
+    // A tenth of its length to the side, on the face.
+    let mut at = made.mesh.positions[node as usize];
+    at.0[0] -= 0.1 * over;
+    at.0[1] += 0.1 * along;
+    assert!(ends.iter().all(|end| end[2] == 0.0), "{ends:?}");
+    made.mesh.straightened.push(Straightened {
+        node,
+        faces: [0, 0],
+        at,
+        by: 0.1 * length,
+        length,
+    });
+    assert_eq!(faults(&mut list, &made, &expected), Vec::<String>::new());
+
+    // Half of what was allowed for such an edge before.
+    let excused = 0.1 * length * length * 2.0 / 3.0 / expected.faces[0].area;
+    expected.faces[0].area *= 1.0 + 0.005 + excused;
+    let found = faults(&mut list, &made, &expected);
+    assert!(
+        found.len() == 1 && found[0].starts_with("face 0 has area"),
+        "{found:?}"
+    );
+}
+
+/// The mesher can not excuse an area with a place that is not on the face.
+#[test]
+fn a_straight_edge_belongs_on_its_face() {
+    let (mut list, mut made, expected) = bar();
+    let node = made.mesh.triangles[0][3];
+    let mut at = made.mesh.positions[node as usize];
+    at.0.iter_mut().for_each(|x| *x += 1.0);
+    let mut edge = Straightened {
+        node,
+        faces: [made.mesh.tags[0]; 2],
+        at,
+        by: 3.0_f64.sqrt(),
+        length: 10.0,
+    };
+    made.mesh.straightened.push(edge);
+    let found = faults(&mut list, &made, &expected);
+    assert!(found.iter().any(|f| f.contains("not on it")), "{found:?}");
+    edge.by = 0.1;
+    made.mesh.straightened = vec![edge];
+    let found = faults(&mut list, &made, &expected);
+    assert!(
+        found[0].contains("is not where it is said to be"),
+        "{found:?}"
+    );
+}
+
+/// Two patches of the same size on opposite faces with each other's number leave
+/// the area and the centre of both faces as they are.
+#[test]
+fn every_triangle_is_on_its_own_face() {
+    let (mut list, mut made, expected) = bar();
+    let area = |k: usize| {
+        let [a, b, c] = corners(&made, k);
+        let [u, v] = [b, c].map(|p| [0, 1, 2].map(|i| p[i] - a[i]));
+        let normal = [0, 1, 2].map(|i| {
+            let (j, k) = ((i + 1) % 3, (i + 2) % 3);
+            u[j] * v[k] - u[k] * v[j]
+        });
+        normal.iter().map(|x| x * x).sum::<f64>().sqrt() / 2.0
+    };
+    // The bottom and the face across from it.
+    let across = (0..expected.faces.len())
+        .find(|&f| {
+            let [from, to] = [0, f].map(|f| expected.faces[f].center);
+            from[..2] == to[..2] && from[2] != to[2]
+        })
+        .unwrap() as u32;
+    let of = |face: u32| -> Vec<usize> {
+        let all = 0..made.mesh.tags.len();
+        all.filter(|&k| made.mesh.tags[k] == face).collect()
+    };
+    let (below, above) = (of(0), of(across));
+    // The two triangles that are most alike.
+    let pairs = below
+        .iter()
+        .flat_map(|&i| above.iter().map(move |&k| (i, k)));
+    let unlike = |&(i, k): &(usize, usize)| {
+        let [a, b] = [i, k].map(|t| corners(&made, t));
+        let apart = |i: usize| (0..3).map(|c| a[c][i] - b[c][i]).sum::<f64>().abs() / 3.0;
+        (area(i) - area(k)).abs() + apart(0) + apart(1)
+    };
+    let (i, k) = pairs
+        .min_by(|a, b| unlike(a).total_cmp(&unlike(b)))
+        .unwrap();
+    made.mesh.tags.swap(i, k);
+    let found = faults(&mut list, &made, &expected);
+    assert!(
+        found.len() == 2
+            && found
+                .iter()
+                .all(|f| f.starts_with("1 triangles have the number")),
+        "{found:?}"
+    );
+}
+
+fn meshed() -> Outcome {
+    let (mut list, made, expected) = bar();
+    Outcome::Meshed(check(part(&mut list, "beam-mm"), &made, &expected))
+}
+
+fn row(outcome: &mut Outcome) -> &mut Row {
+    match outcome {
+        Outcome::Meshed(row) => row,
+        _ => unreachable!(),
+    }
+}
+
+#[test]
+fn no_try_is_left_out() {
+    let list = list();
+    let only = ["beam-mm".to_owned()];
+    let tries = tries(&list, &only);
+    assert_eq!(tries.len(), 2);
+    let mut outcomes = BTreeMap::from([(0, meshed()), (1, meshed())]);
+    assert_eq!(judge(&tries, &outcomes), Vec::<String>::new());
+
+    row(outcomes.get_mut(&0).unwrap()).faults.push("bad".into());
+    assert_eq!(judge(&tries, &outcomes), ["beam-mm at 6.73 (fine): bad"]);
+
+    outcomes.insert(0, Outcome::Unreadable("no access".into()));
+    let found = judge(&tries, &outcomes);
+    assert_eq!(found, ["beam-mm at 6.73 (fine): no access"]);
+
+    outcomes.remove(&0);
+    let found = judge(&tries, &outcomes);
+    assert_eq!(found, ["beam-mm at 6.73 (fine) was not tried"]);
+
+    assert_eq!(judge(&[], &BTreeMap::new()), ["no part was tried"]);
+}
+
+#[test]
+fn a_file_that_can_not_be_read_is_a_fault() {
+    let (mut list, bodies) = read_lists();
+    let bar = part(&mut list, "beam-mm");
+    // A folder in place of a file is there and can not be read.
+    bar.name = "../bodies".into();
+    let missing = read_part(bar, &bodies).err().unwrap();
+    assert!(missing.contains("can not be read"), "{missing}");
+}
+
+#[test]
+fn no_threads_are_refused() {
+    assert_eq!(thread_count("6"), Ok(6));
+    for text in ["0", "", "-1", "all", "1.5"] {
+        assert!(thread_count(text).is_err(), "{text}");
+    }
+}
+
+#[test]
+fn an_open_part_is_followed_by_size() {
+    const REFUSAL: &str = "the surface mesh is not usable: triangle 1 (unmeshed)";
+    let mut list = list();
+    let (_, bodies) = read_lists();
+    let name = "loft-square-to-round";
+    let refused = || Outcome::Refused(REFUSAL.into());
+    let only = [name.to_owned()];
+    // Fine comes before medium.
+    let judged = |list: &List, fine, medium| {
+        let outcomes = BTreeMap::from([(0, fine), (1, medium)]);
+        judge(&tries(list, &only), &outcomes)
+    };
+    assert_eq!(judged(&list, refused(), refused()), Vec::<String>::new());
+
+    let found = judged(&list, refused(), meshed());
+    assert!(
+        found.len() == 1 && found[0].contains("(medium) is meshed now"),
+        "{found:?}"
+    );
+    let found = judged(&list, refused(), Outcome::Refused("too large".into()));
+    assert!(
+        found.len() == 1 && found[0].contains("(medium): no mesh"),
+        "{found:?}"
+    );
+
+    // Once the list says that only the fine size is open, the other one counts.
+    let open = part(&mut list, name).not_meshed_yet.as_mut().unwrap();
+    open.sizes.remove("medium");
+    assert_eq!(faults_of(&list, &bodies), Vec::<String>::new());
+    assert_eq!(judged(&list, refused(), meshed()), Vec::<String>::new());
+    let found = judged(&list, refused(), refused());
+    assert!(
+        found.len() == 1 && found[0].contains("(medium): no mesh"),
+        "{found:?}"
+    );
+
+    let open = part(&mut list, name).not_meshed_yet.as_mut().unwrap();
+    open.sizes.clear();
+    let found = faults_of(&list, &bodies);
+    assert!(found[0].contains("at which of its sizes"), "{found:?}");
+    let open = part(&mut list, name).not_meshed_yet.as_mut().unwrap();
+    open.sizes.insert("huge".into());
+    assert_eq!(faults_of(&list, &bodies).len(), 1);
+}
