@@ -1,0 +1,23 @@
+[package]
+name = "openfea-mesher"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+description = "Finite-element meshes of exact solids: a sized surface mesh and ten-node tetrahedra."
+publish = false
+workspace = "../../../openfea-cad"
+
+[dependencies]
+openfea-tetra.workspace = true
+remus-math.workspace = true
+remus-operations.workspace = true
+remus-topology.workspace = true
+smallvec = "1"
+thiserror.workspace = true
+
+[dev-dependencies]
+remus-io.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true
