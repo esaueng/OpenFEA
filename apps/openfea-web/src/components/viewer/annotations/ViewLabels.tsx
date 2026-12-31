@@ -70,13 +70,14 @@ export function ViewLabelTracker({ store, playing, interacting, reducedMotion, c
       const boxSize = { width: floating?.offsetWidth ?? 0, height: floating?.offsetHeight ?? 0 };
       const isTouched = matchesMedia(COARSE_POINTER_QUERY);
       const all = labelsOnScreen(found, sight, camera, viewport, Math.min(WIDEST_LABEL, viewport.width * 0.6))
-        .map((label) => (isTouched ? { ...label, height: TOUCHED_LABEL_HEIGHT } : label));
+        .map((label) => (isTouched ? { ...label, height: TOUCHED_LABEL_HEIGHT, isButton: isButton(label) } : label));
       const boxed = all.find(({ id }) => id === boxId);
       const labels = all.filter((label) => label !== boxed);
       const obstacles = shell ? obstaclesIn(shell, bounds, floating) : [];
+      const targets = shell && isTouched ? targetsReachingIn(shell, bounds) : [];
       // Rounded, because the controls let the camera drift by less than anyone sees.
       const cameraPose = [...camera.matrixWorld.elements, ...camera.projectionMatrix.elements].map((value) => Number(value.toFixed(6)));
-      const nextView = JSON.stringify([cameraPose, obstacles]);
+      const nextView = JSON.stringify([cameraPose, obstacles, targets]);
       const nextShown = JSON.stringify(all.map(({ id, behind }) => [id, behind]));
       const arrows = arrowsOnScreen(scene, camera, viewport);
       const outline = convexOutline([...drawnOutline(scene, camera, viewport), ...arrows]);
@@ -90,7 +91,7 @@ export function ViewLabelTracker({ store, playing, interacting, reducedMotion, c
       const frame = { x: bounds.left - origin.left, y: bounds.top - origin.top, ...viewport };
       const spot = boxSpot();
       const boxLabel = boxed && spot ? { ...boxed, ...spot, side: "over" as const, shift: 0 } : undefined;
-      const room = { ...viewport, outline: swept, obstacles: spot ? [...obstacles, spot] : obstacles, box: boxLabel };
+      const room = { ...viewport, outline: swept, obstacles: spot ? [...obstacles, spot] : obstacles, targets, box: boxLabel };
       const placed = still && nextShown === shown && !before.some((label) => isRunOver(label, swept))
         ? before.map((label) => ({ ...label, ...labels.find(({ id }) => id === label.id)! }))
         : layoutLabels(labels, room, before, motion);
@@ -107,7 +108,7 @@ export function ViewLabelTracker({ store, playing, interacting, reducedMotion, c
         if (!end) return null;
         return placeBox(
           { place: boxed?.place ?? placeOnScreen(end, camera, viewport) ?? { x: viewport.width / 2, y: 0 }, ...boxSize },
-          { ...viewport, outline: swept, obstacles, marks: [...arrows, ...all.map(({ place }) => place)], places: labels.map(({ place }) => place) },
+          { ...viewport, outline: swept, obstacles: [...obstacles, ...targets], marks: [...arrows, ...all.map(({ place }) => place)], places: labels.map(({ place }) => place) },
           boxBefore?.id === boxId ? { x: boxBefore.x - frame.x, y: boxBefore.y - frame.y } : undefined,
           motion
         );
@@ -178,6 +179,22 @@ export function obstaclesIn(shell: HTMLElement, canvas: DOMRect, placed?: Elemen
   });
 }
 
+/**
+ * In a small view the scale is a band above the canvas. For a finger its
+ * buttons are larger than they look, and reach over the edge of the canvas,
+ * where they would take the press on a label.
+ */
+export function targetsReachingIn(shell: HTMLElement, canvas: DOMRect): ScreenBox[] {
+  return [...shell.querySelectorAll(".legend-band button")].flatMap((button) => {
+    const { left, top, right, bottom } = button.getBoundingClientRect();
+    const target = getComputedStyle(button, "::after");
+    const [across, down] = [target.left, target.bottom].map((inset) => Math.max(0, -parseFloat(inset) || 0)) as [number, number];
+    return bottom + down > canvas.top && top < canvas.top
+      ? [{ x: left - across - canvas.left, y: top - canvas.top, width: right - left + 2 * across, height: bottom + down - top }]
+      : [];
+  });
+}
+
 /** The notice and the cards stand over the viewer from outside it. */
 const cardsOver = (shell: HTMLElement) => [
   ...(shell.parentElement?.querySelectorAll(":scope > .workspace-notice") ?? []),
@@ -243,6 +260,9 @@ function entryOf(labelId: string): { kind: EntryKind; id: string } | null {
   return kind && id ? { kind: kind as EntryKind, id } : null;
 }
 
+/** One that opens its load or support, or turns the part to a place on its far side. The others are text. */
+const isButton = ({ id, behind }: Pick<PlacedSceneLabel, "id" | "behind">) => entryOf(id) !== null || behind;
+
 /** Only what is past the goal or still open has an edge in its colour. The others are plain cards. */
 const isRaised = ({ tone }: SceneLabel) => tone === "over" || tone === "warning";
 
@@ -285,7 +305,7 @@ export function ViewLabels({ store, themeMode, onOpenEntry, onPointing = false }
           <Fragment key={run.part}>{" "}<span className={`view-label-${run.part}`} style={run.part === "name" ? { color: labelColor(label, colors) } : undefined}>{run.text}</span></Fragment>
         ));
         const entry = entryOf(id);
-        if (!entry && !behind && pressed !== id) return <span key={id} className={className} style={place} title={title}>{text}</span>;
+        if (!isButton(placed) && pressed !== id) return <span key={id} className={className} style={place} title={title}>{text}</span>;
         const full = title ?? labelTitle(label);
         return (
           <button
