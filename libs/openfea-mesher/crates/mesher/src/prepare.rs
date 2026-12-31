@@ -282,6 +282,17 @@ impl<'a> Prepared<'a> {
     }
 
     /// Volume of the part, if it was measured.
+    /// Area of its faces on the first triangulation.
+    pub(crate) const fn area(&self) -> f64 {
+        self.area
+    }
+
+    /// Volume inside the first triangulation.
+    pub(crate) fn start_volume(&self) -> f64 {
+        let shells = shell_volumes(&self.start.positions, &self.start.triangles);
+        shells.iter().sum()
+    }
+
     pub(crate) fn known_volume(&self) -> Option<f64> {
         self.volume.get().copied()
     }

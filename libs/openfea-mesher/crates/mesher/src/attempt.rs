@@ -27,7 +27,7 @@ use crate::{MeshError, MeshOptions};
 /// The sizes on the faces get larger together with the general one. If that is
 /// far above the part, it is taken as the largest that means anything there, so
 /// that it stays a number however much larger it gets.
-fn sized<'a>(
+pub(crate) fn sized<'a>(
     part: &'a dyn Part,
     options: &MeshOptions,
     faces: &[FaceSize],
@@ -42,7 +42,7 @@ fn sized<'a>(
 
 impl SolidMesh<'_> {
     /// Say what became of the sizes, those of `asked` and those on single faces.
-    fn measure(&mut self, faces: &[FaceSize], asked: &MeshOptions, used: &MeshOptions) {
+    pub(crate) fn measure(&mut self, faces: &[FaceSize], asked: &MeshOptions, used: &MeshOptions) {
         let factor = self.coarsened.map_or(1.0, |made| made.factor);
         self.sized_faces = local::outcomes(&self.surface, faces, used.max_size, factor);
         if let Some(made) = self.coarsened {
@@ -210,7 +210,7 @@ pub fn mesh_solid_with<'a>(
 }
 
 /// What is known about the sizes that were tried.
-struct Search {
+pub(crate) struct Search {
     /// The next one, as a factor for the sizes asked for.
     factor: f64,
     /// The largest factor known to need too many nodes, or to lead to no
@@ -260,15 +260,37 @@ struct Search {
     before: Option<usize>,
     /// What to go on with if a mesh with them turns out not to be usable.
     after: Option<Longer>,
-    /// The search ends after this much work.
-    most: usize,
+    /// The search ends after this much work, or with none with the first mesh that
+    /// has too many nodes.
+    most: Option<usize>,
     /// What is wrong with the mesh of the size asked for, if it lost the shape
     /// of the part with equal sides.
     first: Option<MeshError>,
 }
 
 impl Search {
-    fn new() -> Self {
+    /// One that only finds a mesh of the size asked for.
+    pub(crate) fn once() -> Self {
+        Self {
+            most: None,
+            ..Self::new()
+        }
+    }
+
+    /// One that ends sooner, as so much work was done for the same mesh.
+    pub(crate) fn with_less(spent: usize) -> Self {
+        Self {
+            most: Some(WORK.saturating_sub(spent)),
+            ..Self::new()
+        }
+    }
+
+    /// Nodes that the sizes asked for need, if that is known.
+    pub(crate) const fn needed(&self) -> Option<usize> {
+        self.needed
+    }
+
+    pub(crate) fn new() -> Self {
         Self {
             factor: 1.0,
             above: 1.0,
@@ -290,7 +312,7 @@ impl Search {
             turn: VecDeque::new(),
             before: None,
             after: None,
-            most: WORK,
+            most: Some(WORK),
             first: None,
         }
     }
@@ -305,7 +327,8 @@ impl Search {
     /// Whether this much [`Prepared::work`] is enough, given what came out.
     fn took_long(&self, work: usize) -> bool {
         let failed = self.failure.as_ref().is_some_and(|last| last.1 > 1.0);
-        work >= if failed { LATE } else { self.most }
+        let most = self.most.unwrap_or(WORK);
+        work >= if failed { LATE } else { most }
     }
 
     /// Go on with larger elements after this fault of a mesh with `factor`.
@@ -580,6 +603,9 @@ fn fitted<'a>(
                 break;
             }
         } else {
+            if search.most.is_none() {
+                return Err(search.refusal(limit));
+            }
             if factor <= 1.0 && search.longer.is_some() {
                 search.least = search.least.into_iter().chain(nodes).min();
             }
@@ -629,7 +655,7 @@ fn fitted<'a>(
                         if is_less && share > FULL {
                             search.spare = excess.map(|excess| (longer, excess));
                             search.longer = Some(fewest);
-                            search.most = LESS;
+                            search.most = Some(LESS);
                             excess = Some(part);
                         } else {
                             search.spare = Some((fewest, part));
@@ -696,7 +722,7 @@ fn fitted<'a>(
 }
 
 /// Whether the attempt ended because the mesh became too large.
-const fn is_too_large(e: &MeshError) -> bool {
+pub(crate) const fn is_too_large(e: &MeshError) -> bool {
     matches!(
         e,
         MeshError::TooManyTriangles { .. } | MeshError::Fill(TetraError::WorkLimit { .. })
@@ -836,19 +862,19 @@ pub fn mesh_quadratic_with<'a>(
     options.validate()?;
     local::validate(faces)?;
     let (prepared, used) = sized(part, options, faces)?;
-    let (mut mesh, ten) = quadratic(&prepared, &used)?;
+    let (mut mesh, ten) = quadratic(&prepared, &used, &mut Search::new())?;
     mesh.measure(faces, options, &used);
     Ok((mesh, ten))
 }
 
-fn quadratic<'a>(
+pub(crate) fn quadratic<'a>(
     prepared: &Prepared<'a>,
     options: &MeshOptions,
+    search: &mut Search,
 ) -> Result<(SolidMesh<'a>, QuadraticMesh), MeshError> {
-    let mut search = Search::new();
     let mut plain = None;
     loop {
-        let mesh = fitted(prepared, options, &mut search, &mut plain)?;
+        let mesh = fitted(prepared, options, search, &mut plain)?;
         let factor = mesh.coarsened.map_or(1.0, |c| c.factor);
         let mut made = curved(prepared, options, search.longer, mesh);
         match (made.is_err(), plain.take()) {
@@ -869,7 +895,7 @@ fn quadratic<'a>(
             }
             Err(e) => search.go_on(factor, e)?,
             Ok(made) if made.is_poor() && search.lengthens(prepared, options) => {
-                let longer = fitted(prepared, options, &mut search, &mut plain)
+                let longer = fitted(prepared, options, search, &mut plain)
                     .and_then(|mesh| curved(prepared, options, search.longer, mesh));
                 return Ok(match longer {
                     Ok(longer) if longer.is_better(&made) => longer.meshes,

@@ -3,15 +3,20 @@
 //! and the app do not have.
 //!
 //! The faces of a STEP file have the numbers that `read_step` gives them, and
-//! those of a body the place that they have in it. Only one body is meshed so
-//! far, and that is body 0.
+//! those of a body the place that they have in it. A file with several bodies is
+//! refused unless the caller says which of them to mesh, and which to join first
+//! ([`Selection`]).
+
+mod bodies;
+mod origins;
+mod several;
 
 use crate::contents::Contents;
 use crate::{decode, is_whole_ball, refusal, shells_of, Refusal};
 use openfea_mesher::remus::RemusSolid;
 use openfea_mesher::{
     mesh_quadratic_with, FaceSize, MeshError, MeshOptions, Outcome, QuadraticMesh, SizedFace,
-    Unused,
+    SolidMesh, Unused,
 };
 use remus_io::arena_io::deserialize_solids;
 use remus_io::limits::ImportLimits;
@@ -21,7 +26,10 @@ use remus_topology::explorer::solid_faces;
 use remus_topology::solid::SolidId;
 use remus_topology::Topology;
 use serde::{Deserialize, Serialize};
+use several::BodyMade;
 use std::collections::HashSet;
+
+pub use several::{BodiesMesh, Fuse, MeshedBody, Selection, Touching};
 
 /// A mesh of the only body of a file, in millimetres, or of that of a document, in its unit.
 #[derive(Debug)]
@@ -109,7 +117,7 @@ pub fn mesh_step_with(
         .map_err(|error| refusal("unreadable", error))?;
     let solid = only(&read.solids, "file")?;
     let numbers = face_numbers(&topology, solid, &contents)?;
-    let own = own_faces(sizes, &numbers);
+    let own = own_faces(sizes, numbers.len(), |face, number| numbers[face] == number);
     let every: Vec<FaceSize> = own.concat();
     let mut made = mesh_body(&topology, solid, options, &every)?;
     made.face_sizes = in_numbers(sizes, &own, &made.face_sizes, &made.mesh);
@@ -146,6 +154,54 @@ pub fn mesh_arena_with(
     mesh_body(&topology, only(&solids, "document")?, options, sizes)
 }
 
+/// Mesh several bodies of a STEP file. A solid of the file in several pieces is as
+/// many bodies, and all faces are counted over the whole file.
+///
+/// # Errors
+/// As [`mesh_step_with`] for each body, for a selection that the file has no
+/// bodies for, and where bodies can not be joined or it is not certain which
+/// face of the file a face of joined bodies is on.
+pub fn mesh_step_bodies(
+    bytes: &[u8],
+    options: &MeshOptions,
+    sizes: &[FaceSize],
+    selection: &Selection,
+) -> Result<BodiesMesh, Refusal> {
+    check(options)?;
+    let text = decode(bytes);
+    let contents = Contents::of(&text);
+    contents.check()?;
+    let mut topology = Topology::new();
+    let read = read_step_structure_with_limits(&text, &mut topology, ImportLimits::default())
+        .map_err(|error| refusal("unreadable", error))?;
+    let balls = contents.has_balls();
+    several::mesh_bodies(
+        &mut topology,
+        &read.solids,
+        balls,
+        options,
+        sizes,
+        selection,
+    )
+}
+
+/// The same for the solids of an arena document.
+///
+/// # Errors
+/// As [`mesh_step_bodies`], and for bytes that are not such a document.
+pub fn mesh_arena_bodies(
+    bytes: &[u8],
+    options: &MeshOptions,
+    sizes: &[FaceSize],
+    selection: &Selection,
+) -> Result<BodiesMesh, Refusal> {
+    check(options)?;
+    let mut topology = Topology::new();
+    let solids =
+        deserialize_solids(bytes, &mut topology).map_err(|error| refusal("unreadable", error))?;
+    several::mesh_bodies(&mut topology, &solids, false, options, sizes, selection)
+}
+
 fn check(options: &MeshOptions) -> Result<(), Refusal> {
     options
         .validate()
@@ -170,15 +226,22 @@ fn mesh_body(
     sizes: &[FaceSize],
 ) -> Result<BodyMesh, Refusal> {
     let part = RemusSolid::new(topology, solid).map_err(|error| refusal("unreadable", error))?;
-    let (solid_mesh, mesh) = mesh_quadratic_with(&part, options, sizes).map_err(|error| {
-        let code = match error {
-            MeshError::TooManyNodes { .. } | MeshError::TooManyTriangles { .. } => "too-large",
-            MeshError::SeparateLumps { .. } => "unsupported",
-            _ => "unmeshed",
-        };
-        refusal(code, error)
-    })?;
-    Ok(BodyMesh {
+    let (solid_mesh, mesh) = mesh_quadratic_with(&part, options, sizes).map_err(refused)?;
+    Ok(finished(solid_mesh, mesh))
+}
+
+/// Why the mesher has no mesh.
+fn refused(error: MeshError) -> Refusal {
+    let code = match error {
+        MeshError::TooManyNodes { .. } | MeshError::TooManyTriangles { .. } => "too-large",
+        MeshError::SeparateLumps { .. } => "unsupported",
+        _ => "unmeshed",
+    };
+    refusal(code, error)
+}
+
+fn finished(solid_mesh: SolidMesh<'_>, mesh: QuadraticMesh) -> BodyMesh {
+    BodyMesh {
         mesh,
         coarsening: solid_mesh.coarsened.map(|made| Coarsening {
             requested_size: made.requested_size,
@@ -206,17 +269,24 @@ fn mesh_body(
             max_nodes: made.max_nodes,
         }),
         face_sizes: solid_mesh.sized_faces,
-    })
+    }
 }
 
-/// The sizes for the faces of the solid that have the number of each. Those are
-/// both halves of a ball. A number that no face has stays one that none has.
-fn own_faces(sizes: &[FaceSize], numbers: &[u32]) -> Vec<Vec<FaceSize>> {
+/// The sizes for those of the `count` faces of the solid that are on the face
+/// with the number of each, as both halves of a ball are. A number that no face
+/// has stays one that none has.
+fn own_faces(
+    sizes: &[FaceSize],
+    count: usize,
+    is_on: impl Fn(usize, u32) -> bool,
+) -> Vec<Vec<FaceSize>> {
     let own = |size: &FaceSize| {
-        let faces = (0..)
-            .zip(numbers)
-            .filter(|(_, number)| **number == size.face);
-        let mut own: Vec<FaceSize> = faces.map(|(face, _)| FaceSize { face, ..*size }).collect();
+        let faces = (0..count).filter(|&face| is_on(face, size.face));
+        let own = faces.map(|face| FaceSize {
+            face: face as u32,
+            ..*size
+        });
+        let mut own: Vec<FaceSize> = own.collect();
         if own.is_empty() {
             own.push(FaceSize {
                 face: u32::MAX,
@@ -238,8 +308,14 @@ fn in_numbers(
 ) -> Vec<SizedFace> {
     let mut made = made.iter();
     let one = |(size, own): (&FaceSize, &Vec<FaceSize>)| {
-        let mut outcome = made.by_ref().take(own.len()).next()?.outcome;
-        made.by_ref().take(own.len() - 1).for_each(drop);
+        let made: Vec<Outcome> = made
+            .by_ref()
+            .take(own.len())
+            .map(|made| made.outcome)
+            .collect();
+        let is_applied = |outcome: &Outcome| matches!(outcome, Outcome::Applied { .. });
+        // On a face that another size asked for as well only the smaller is.
+        let mut outcome = *made.iter().find(|made| is_applied(made)).or(made.first())?;
         if let Outcome::Applied {
             mean_edge,
             longest_edge,
@@ -247,7 +323,9 @@ fn in_numbers(
         } = &mut outcome
         {
             if own.len() > 1 {
-                (*mean_edge, *longest_edge) = edges_on(mesh, own);
+                let on = own.iter().zip(&made).filter(|(_, made)| is_applied(made));
+                let on: Vec<u32> = on.map(|(own, _)| own.face).collect();
+                (*mean_edge, *longest_edge) = edges_on(mesh, &on);
             }
         }
         Some(SizedFace {
@@ -261,12 +339,11 @@ fn in_numbers(
 
 /// Mean and largest length of the edges on these faces together, between the
 /// corners of the elements. One between two of the faces counts once.
-fn edges_on(mesh: &QuadraticMesh, faces: &[FaceSize]) -> (f64, f64) {
-    let is_there = |tag: &u32| faces.iter().any(|own| own.face == *tag);
+fn edges_on(mesh: &QuadraticMesh, faces: &[u32]) -> (f64, f64) {
     let mut seen = HashSet::new();
     let (mut sum, mut longest) = (0.0, 0.0_f64);
     let all = mesh.triangles.iter().zip(&mesh.tags);
-    for (t, _) in all.filter(|(_, tag)| is_there(tag)) {
+    for (t, _) in all.filter(|(_, tag)| faces.contains(tag)) {
         for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
             if seen.insert((a.min(b), a.max(b))) {
                 let [p, q] = [a, b].map(|v| mesh.positions[v as usize]);
@@ -381,7 +458,9 @@ impl From<&SizedFace> for FaceSizeMade {
 struct Header<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     refusal: Option<&'a Refusal>,
-    body: u32,
+    /// Zero, or left out where there is a list of bodies.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    body: Option<u32>,
     nodes: usize,
     tets: usize,
     triangles: usize,
@@ -393,15 +472,42 @@ struct Header<'a> {
     /// Left out if no sizes on faces were asked for.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     face_sizes: Vec<FaceSizeMade>,
+    /// These three only where the caller says which bodies to mesh.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    bodies: Option<Vec<BodyMade<'a>>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    faces: Option<&'a [Vec<u32>]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    hidden_faces: Option<&'a [u32]>,
+}
+
+impl<'a> Header<'a> {
+    fn refused(refusal: &'a Refusal) -> Self {
+        Self {
+            refusal: Some(refusal),
+            body: Some(0),
+            ..Self::default()
+        }
+    }
+}
+
+fn words(data: &mut Vec<u8>, all: impl Iterator<Item = u32>) {
+    all.for_each(|value| data.extend(value.to_le_bytes()));
+}
+
+fn straight_edges(mesh: &QuadraticMesh) -> impl Iterator<Item = StraightEdge> + '_ {
+    mesh.straightened.iter().map(|edge| StraightEdge {
+        faces: edge.faces,
+        at: edge.at.0,
+        by: edge.by,
+        length: edge.length,
+    })
 }
 
 fn encode(answer: &Result<BodyMesh, Refusal>) -> Vec<u8> {
     let mut data: Vec<u8> = Vec::new();
     let header = match answer {
-        Err(refusal) => Header {
-            refusal: Some(refusal),
-            ..Header::default()
-        },
+        Err(refusal) => Header::refused(refusal),
         Ok(BodyMesh {
             mesh,
             coarsening,
@@ -411,33 +517,27 @@ fn encode(answer: &Result<BodyMesh, Refusal>) -> Vec<u8> {
             let coordinates = mesh.positions.iter().flat_map(|point| point.0);
             coordinates.for_each(|value| data.extend(value.to_le_bytes()));
             let corners = mesh.tets.iter().flatten();
-            let words = corners.chain(mesh.triangles.iter().flatten());
-            words
-                .chain(&mesh.tags)
-                .for_each(|value| data.extend(value.to_le_bytes()));
+            let corners = corners.chain(mesh.triangles.iter().flatten());
+            words(&mut data, corners.chain(&mesh.tags).copied());
             Header {
+                body: Some(0),
                 nodes: mesh.positions.len(),
                 tets: mesh.tets.len(),
                 triangles: mesh.triangles.len(),
                 min_sicn: mesh.report.min_sicn,
                 coarsening: *coarsening,
                 stretching: stretching.clone(),
-                straightened: mesh
-                    .straightened
-                    .iter()
-                    .map(|edge| StraightEdge {
-                        faces: edge.faces,
-                        at: edge.at.0,
-                        by: edge.by,
-                        length: edge.length,
-                    })
-                    .collect(),
+                straightened: straight_edges(mesh).collect(),
                 face_sizes: face_sizes.iter().map(FaceSizeMade::from).collect(),
                 ..Header::default()
             }
         }
     };
-    let mut header = serde_json::to_vec(&header).unwrap_or_default();
+    encoded(&header, data)
+}
+
+fn encoded(header: &Header<'_>, data: Vec<u8>) -> Vec<u8> {
+    let mut header = serde_json::to_vec(header).unwrap_or_default();
     // The coordinates start at a multiple of eight bytes.
     header.resize((header.len() + 4).next_multiple_of(8) - 4, b' ');
     let mut out = Vec::with_capacity(4 + header.len() + data.len());
@@ -472,6 +572,7 @@ struct Wanted {
     max_nodes: Option<usize>,
     #[serde(default)]
     face_sizes: Vec<WantedFaceSize>,
+    bodies: Option<Selection>,
 }
 
 #[derive(Deserialize)]
@@ -481,8 +582,8 @@ struct WantedFaceSize {
     size: f64,
 }
 
-/// The options and the sizes on faces from such a document.
-fn wanted(bytes: &[u8]) -> Result<(MeshOptions, Vec<FaceSize>), Refusal> {
+/// The options, the sizes on faces and the bodies from such a document.
+fn wanted(bytes: &[u8]) -> Result<(MeshOptions, Vec<FaceSize>, Option<Selection>), Refusal> {
     let wanted: Wanted = serde_json::from_slice(bytes)
         .map_err(|error| refusal("unmeshed", format!("the options can not be read: {error}")))?;
     let usual = MeshOptions::new(wanted.size);
@@ -498,20 +599,21 @@ fn wanted(bytes: &[u8]) -> Result<(MeshOptions, Vec<FaceSize>), Refusal> {
         face: rule.face,
         size: rule.size,
     };
-    Ok((options, wanted.face_sizes.iter().map(size).collect()))
+    let sizes = wanted.face_sizes.iter().map(size).collect();
+    Ok((options, sizes, wanted.bodies))
 }
 
-/// Reads `input`, which is given back, and leaks the answer of `mesh`.
+/// Reads `input`, which is given back, and leaks the encoded answer of `mesh`.
 ///
 /// # Safety
 /// `input` must come from `cad_alloc(length)` and hold `length` bytes.
 unsafe fn answer(
     input: *mut u8,
     length: usize,
-    mesh: impl FnOnce(&[u8]) -> Result<BodyMesh, Refusal>,
+    mesh: impl FnOnce(&[u8]) -> Vec<u8>,
 ) -> *mut [usize; 2] {
     let bytes = take(input, length);
-    let encoded = Box::leak(encode(&mesh(&bytes)).into_boxed_slice());
+    let encoded = Box::leak(mesh(&bytes).into_boxed_slice());
     Box::into_raw(Box::new([encoded.as_mut_ptr() as usize, encoded.len()]))
 }
 
@@ -542,7 +644,7 @@ pub unsafe extern "C" fn cad_mesh_step(
     max_nodes: usize,
 ) -> *mut [usize; 2] {
     let options = options(size, min_size, elements_per_circle, max_nodes);
-    answer(input, length, |bytes| mesh_step(bytes, &options))
+    answer(input, length, |bytes| encode(&mesh_step(bytes, &options)))
 }
 
 /// The same for the arena document in `input`, with sizes in its unit.
@@ -559,7 +661,7 @@ pub unsafe extern "C" fn cad_mesh_arena(
     max_nodes: usize,
 ) -> *mut [usize; 2] {
     let options = options(size, min_size, elements_per_circle, max_nodes);
-    answer(input, length, |bytes| mesh_arena(bytes, &options))
+    answer(input, length, |bytes| encode(&mesh_arena(bytes, &options)))
 }
 
 /// As `cad_mesh_step`, with the options as a JSON document in `options`, which
@@ -571,13 +673,21 @@ pub unsafe extern "C" fn cad_mesh_arena(
 ///   "minSize": 1.6,
 ///   "elementsPerCircle": 12,
 ///   "maxNodes": 100000,
-///   "faceSizes": [{ "face": 4, "size": 1.5 }]
+///   "faceSizes": [{ "face": 4, "size": 1.5 }],
+///   "bodies": { "only": [0, 1, 3], "fuse": [[0, 1]] }
 /// }
 /// ```
 ///
 /// Only `size` is needed. A name that is not known is refused. With `faceSizes`
 /// the header of the answer has a list of the same name that says what became of
 /// each.
+///
+/// Without `bodies` a file with more than one is refused. With it `only` has the
+/// bodies to mesh, or all if it is left out, and `fuse` the groups to join
+/// first, or `"touching"` for all that touch or overlap. The header of the answer
+/// then has `bodies` with what is in it for each mesh, `faces` with the faces of
+/// the file for each tag of a triangle, and `hiddenFaces`. The first body that
+/// each tetrahedron is in follows the other arrays, as one `u32` each.
 ///
 /// # Safety
 /// `input` must come from `cad_alloc(length)` and hold `length` bytes, and
@@ -590,9 +700,12 @@ pub unsafe extern "C" fn cad_mesh_step_with(
     options_length: usize,
 ) -> *mut [usize; 2] {
     let options = wanted(&take(options, options_length));
-    answer(input, length, |bytes| {
-        let (options, sizes) = options?;
-        mesh_step_with(bytes, &options, &sizes)
+    answer(input, length, |bytes| match options {
+        Err(refusal) => encode(&Err(refusal)),
+        Ok((options, sizes, None)) => encode(&mesh_step_with(bytes, &options, &sizes)),
+        Ok((options, sizes, Some(selection))) => {
+            several::encode(&mesh_step_bodies(bytes, &options, &sizes, &selection))
+        }
     })
 }
 
@@ -609,9 +722,12 @@ pub unsafe extern "C" fn cad_mesh_arena_with(
     options_length: usize,
 ) -> *mut [usize; 2] {
     let options = wanted(&take(options, options_length));
-    answer(input, length, |bytes| {
-        let (options, sizes) = options?;
-        mesh_arena_with(bytes, &options, &sizes)
+    answer(input, length, |bytes| match options {
+        Err(refusal) => encode(&Err(refusal)),
+        Ok((options, sizes, None)) => encode(&mesh_arena_with(bytes, &options, &sizes)),
+        Ok((options, sizes, Some(selection))) => {
+            several::encode(&mesh_arena_bodies(bytes, &options, &sizes, &selection))
+        }
     })
 }
 
@@ -1216,5 +1332,21 @@ END-ISO"
         assert!(made.mesh.positions.len() <= 2_000 && coarsening.factor > 1.0);
         let refused = mesh_step(b"ISO-10303-21;", &limited).unwrap_err();
         assert_eq!(refused.code, "unreadable");
+    }
+
+    /// Each ball of the file has one face, which the kernel cuts in two.
+    #[test]
+    fn two_balls_are_two_bodies_with_a_face_each() {
+        let file = two_balls(false);
+        let options = MeshOptions::new(4.0);
+        let made = mesh_step_bodies(file.as_bytes(), &options, &[], &Selection::default()).unwrap();
+        assert_eq!(made.faces, [[0], [1]]);
+        for (k, body) in made.bodies.iter().enumerate() {
+            assert_eq!(body.bodies, [k as u32]);
+            assert!(body.mesh.mesh.tags.iter().all(|tag| *tag == k as u32));
+        }
+        // Without a selection it is refused as before.
+        let refusal = mesh_step(file.as_bytes(), &options).unwrap_err();
+        assert_eq!(refusal.code, "unsupported");
     }
 }
