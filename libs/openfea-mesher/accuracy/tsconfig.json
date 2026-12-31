@@ -1,0 +1,7 @@
+{
+  // On its own, because the parts of the app that the check imports need the
+  // types of Vite, which the libraries do without.
+  "extends": "../../tsconfig.json",
+  "include": [".", "../../../apps/openfea-web/src/occt-import-js.d.ts"],
+  "files": ["../../../apps/openfea-web/node_modules/vite/client.d.ts"]
+}
