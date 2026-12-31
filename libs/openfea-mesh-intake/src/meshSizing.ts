@@ -24,7 +24,7 @@ export function meshNodeBudget(part: PartShape, solver: StudySolver): number {
  */
 export const CURVATURE_MIN_SIZE_RATIO = 0.2;
 
-/** Gmsh never uses a size above this fraction of the bounding-box diagonal, whatever it is asked for. Ours is not asked for more either. */
+/** Gmsh uses no size above this fraction of the bounding-box diagonal, unless its least size is larger. Ours is not asked for more either. */
 const LARGEST_MESHER_SIZE_RATIO = 0.1;
 
 /** The largest size on a part, as the Mesh panel shows it and as our mesher gets it. */
@@ -102,17 +102,18 @@ export function meshSizingForPart(input: {
 }): MeshSizing {
   const { part, requestedSize } = input;
   const rule = PRESET_RULES[input.preset];
+  const largest = largestMeshSize(part.diagonal);
+  const usedSizeFor = (size: number) => {
+    // Its least size wins over its largest one.
+    if (input.mesher !== "openfea") return Math.max(Math.min(size, LARGEST_MESHER_SIZE_RATIO * part.diagonal), CURVATURE_MIN_SIZE_RATIO * size);
+    return isWithinLargestSize(size, largest) ? size : largest;
+  };
   const estimateAt = (size: number, minSize?: number) => estimateMeshSize({
     volume: part.volume,
     surfaceArea: part.surfaceArea,
-    globalSize: Math.min(size, LARGEST_MESHER_SIZE_RATIO * part.diagonal),
+    globalSize: usedSizeFor(size),
     faces: (input.curvedFaces ?? []).map((face) => curvatureSizedFace(face, size, rule.curvatureSegments, minSize))
   });
-  const largest = largestMeshSize(part.diagonal);
-  const usedSizeFor = (size: number) => {
-    if (input.mesher !== "openfea") return Math.min(size, LARGEST_MESHER_SIZE_RATIO * part.diagonal);
-    return isWithinLargestSize(size, largest) ? size : largest;
-  };
   const sizing = (size: number, basis: MeshSizing["basis"], minSize = CURVATURE_MIN_SIZE_RATIO * size): MeshSizing => {
     const usedSize = usedSizeFor(size);
     const least = input.mesher === "openfea" && usedSize < size ? Math.min(minSize, CURVATURE_MIN_SIZE_RATIO * usedSize) : minSize;

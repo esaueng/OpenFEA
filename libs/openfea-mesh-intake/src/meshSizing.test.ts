@@ -144,6 +144,18 @@ describe("preset sizes", () => {
     expect(sizing).toMatchObject({ size: 0.123, basis: "requested", curvatureSegments: 12 });
   });
 
+  it("say which size Gmsh works with: up to a tenth of the diagonal, but never below its least size", () => {
+    const part = measurePart([box(60, 40, 20)]);
+    const at = (requestedSize: number) => meshSizingForPart({ part, solver: "multigrid", preset: "medium", requestedSize });
+    // Gmsh divides the 60 mm edge into 9 up to a size of 37 mm, into 8 at 40 mm and into 7 at 45 mm.
+    expect(at(37).usedSize).toBeCloseTo(7.483, 3);
+    expect(at(40)).toMatchObject({ size: 40, usedSize: 8, minSize: 8 });
+    expect(at(45).usedSize).toBe(9);
+    expect(at(40).estimate).toEqual(estimateMeshSize({ volume: part.volume, surfaceArea: part.surfaceArea, globalSize: 8, faces: [] }));
+    // A size that a preset or a user would ask for stays as it is.
+    for (const size of [2, 3.74, 7.48]) expect(at(size)).toMatchObject({ size, usedSize: size, minSize: 0.2 * size });
+  });
+
   it("count the elements curved faces need", () => {
     const part = parts["500 mm block"]!;
     const holes = { part, solver: "multigrid" as const, preset: "medium" as const, curvedFaces: [{ area: 2 * Math.PI * 10 * 300, radius: 10 }] };
