@@ -27,7 +27,7 @@ export function meshWithOwnMesher(intake: Intake, reader: CadReader, payload: Pa
   onPhase("mesh");
   const mesh = reader.meshStep(content, {
     size: ownMesher.sizeMm,
-    minSize: intake.CURVATURE_MIN_SIZE_RATIO * ownMesher.sizeMm,
+    minSize: ownMesher.minSizeMm,
     ...(payload.curvatureSegments ? { elementsPerCircle: payload.curvatureSegments } : {}),
     maxNodes: elementOrder === 1 ? NODES_PER_CORNER * ownMesher.maxNodes : ownMesher.maxNodes
   });

@@ -16,12 +16,13 @@ import { cancelWasmMeshing, generateWasmMeshForStudy, type WasmMeshPhaseProgress
 type StepPayload = MeshWorkerPayloads["meshStepFile"];
 type Answer = (payload: StepPayload) => Promise<MeshWorkerResults["meshStepFile"]>;
 
-const { answers, requests } = vi.hoisted(() => ({ answers: { own: null as Answer | null }, requests: [] as string[] }));
+const { answers, requests, payloads } = vi.hoisted(() => ({ answers: { own: null as Answer | null }, requests: [] as string[], payloads: [] as StepPayload[] }));
 
 vi.stubGlobal("Worker", class {});
 vi.mock("../workers/meshWorkerClient", () => ({
   meshStepFileInWorker: (payload: StepPayload, onProgress?: (progress: { phase: MeshWorkerPhase }) => void) => {
     requests.push(payload.ownMesher ? "openfea" : "gmsh");
+    payloads.push(payload);
     if (payload.ownMesher && answers.own) return answers.own(payload);
     return runMeshOperation(intake, { id: "1", operation: "meshStepFile", payload }, (phase) => onProgress?.({ phase }), loadCadReaderFromDisk);
   },
@@ -74,6 +75,7 @@ beforeAll(async () => {
 beforeEach(() => {
   answers.own = null;
   requests.length = 0;
+  payloads.length = 0;
 });
 
 describe("the mesh of a STEP part", { timeout: 120_000 }, () => {
@@ -99,6 +101,32 @@ describe("the mesh of a STEP part", { timeout: 120_000 }, () => {
     expect(summary).toMatchObject({ source: "wasm_gmsh", mesher: { name: "gmsh", reason } });
     expect(log).toContain(`Gmsh makes this mesh, because ${reason.message}.`);
     expect(summary.warnings).toEqual([]);
+  });
+
+  it("is asked of each mesher at its own size for a preset, and at the size that was typed", async () => {
+    answers.own = () => Promise.reject(new CadRefusal("unmeshed", "face 3 has no mesh."));
+    const { summary } = await mesh(block, { meshSettings: { preset: "medium", status: "not_started" } });
+    const [ours, gmsh] = payloads;
+    // The part is 60x40x20 mm: a twentieth of its diagonal, and nine tenths of that.
+    expect(gmsh).toMatchObject({ meshSizeMm: 3.74 });
+    expect(gmsh!.ownMesher).toBeUndefined();
+    expect(ours!.ownMesher!.sizeMm).toBe(3.37);
+    expect(ours!.ownMesher!.minSizeMm).toBeCloseTo(0.2 * 3.74, 12);
+    expect(summary.density).toMatchObject({ requestedMeshSizeMm: 3.74, actualMeshSizeMm: 3.74 });
+    await mesh(block);
+    expect(payloads[2]!.ownMesher).toMatchObject({ sizeMm: expect.closeTo(7.483, 3), minSizeMm: expect.closeTo(1.497, 3) });
+    expect(payloads[3]).toMatchObject({ meshSizeMm: 8 });
+  });
+
+  it("says when our elements are as large as the thinnest wall is thick", async () => {
+    const plate = await partOf(await intake.generateBoxWithBoreStep({ x: 60, y: 40, z: 4, boreDiameter: 10 }));
+    const notesAt = async (targetSizeMm: number) => (await mesh(plate, { meshSettings: { preset: "medium", status: "not_started", targetSizeMm } })).summary.warnings;
+    expect(await notesAt(4)).toEqual(["The thinnest walls (about 4 mm) get one layer of 4 mm elements. Use a finer preset or local sizes where a load or support acts on them or their bending stress matters."]);
+    expect(await notesAt(3)).toEqual([]);
+    // Gmsh keeps the limit it had.
+    answers.own = () => Promise.reject(new CadRefusal("unmeshed", "face 3 has no mesh."));
+    expect(await notesAt(4)).toEqual([]);
+    expect(requests).toEqual(["openfea", "openfea", "openfea", "gmsh"]);
   });
 
   it("is not asked of Gmsh once the user has stopped it", async () => {

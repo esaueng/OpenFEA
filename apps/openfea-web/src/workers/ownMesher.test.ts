@@ -32,7 +32,7 @@ async function mesh(step: string, attribution: StepAttributionTessellation, opti
     elementOrder: 2,
     meshSizeMm: sizeMm,
     attribution,
-    ownMesher: { sizeMm, maxNodes: 100_000 },
+    ownMesher: { sizeMm, minSizeMm: sizeMm / 5, maxNodes: 100_000 },
     ...payload
   }, () => {});
 }
@@ -159,7 +159,7 @@ describe("elements of a mesh by our own mesher", { timeout: 240_000 }, () => {
   it.each([1, 2] as const)("of order %s stay within the node limit", async (elementOrder) => {
     const step = await partNamed("box-with-bore.step");
     const attribution = stepAttributionForRegistry(await registryOf(step));
-    const { artifact, mesh: made } = await mesh(step, attribution, { sizeMm: 1, elementOrder, ownMesher: { sizeMm: 1, maxNodes: 4_000 } });
+    const { artifact, mesh: made } = await mesh(step, attribution, { sizeMm: 1, elementOrder, ownMesher: { sizeMm: 1, minSizeMm: 0.2, maxNodes: 4_000 } });
     expect(artifact.metadata.nodeCount).toBeLessThanOrEqual(4_000);
     expect(made.coarsening ?? made.stretching).not.toBeNull();
   });

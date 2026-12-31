@@ -140,7 +140,7 @@ async function runStepProof(): Promise<StepProofResult> {
         units: "mm",
         meshSizeMm: 6,
         attribution: stepAttributionForRegistry(registry),
-        ownMesher: { sizeMm: 6, maxNodes: 100_000 }
+        ownMesher: { sizeMm: 6, minSizeMm: 1.2, maxNodes: 100_000 }
       },
       (progress) => phases.push({ phase: progress.phase, elapsedMs: Math.round(progress.elapsedMs) })
     );

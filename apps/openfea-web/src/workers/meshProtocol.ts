@@ -42,6 +42,8 @@ export type MeshWorkerPayloads = {
     ownMesher?: {
       /** The size asked for, but no larger than Gmsh would make the elements. */
       sizeMm: number;
+      /** The least size around tight radii. */
+      minSizeMm: number;
       /** How many nodes the solver of the study has room for. */
       maxNodes: number;
     };

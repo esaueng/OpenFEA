@@ -112,6 +112,33 @@ describe("preset sizes", () => {
     expect(meshSizingForPart({ part: parts["500 mm sheet, 2 mm thick"]!, solver: "factorization", preset: "medium" }).basis).toBe("dof_budget");
   });
 
+  it("ask our own mesher for smaller elements across a thin wall, within a limit, and leave the least size", () => {
+    const sizes = (part: PartMeasure, preset: MeshSizePreset) => (["gmsh", "openfea"] as const).map((mesher) => meshSizingForPart({ part, solver: "multigrid", preset, mesher }));
+    const bar = measurePart([box(300, 3, 3)]);
+    for (const preset of PRESETS) {
+      const [gmsh, ours] = sizes(bar, preset);
+      expect(ours!.size, preset).toBeLessThan(0.85 * gmsh!.size);
+      expect(ours).toMatchObject({ minSize: gmsh!.minSize, basis: "section", curvatureSegments: gmsh!.curvatureSegments });
+    }
+    // A block has no thin wall.
+    expect(sizes(parts["500 mm block"]!, "medium").map(({ size }) => size)).toEqual([35.4, 31.9]);
+    expect(sizes(parts["500 mm block"]!, "fine").map(({ size }) => size)).toEqual([23.6, 23.6]);
+    // A large sheet would need too many elements for that.
+    const [gmsh, ours] = sizes(parts["500 mm sheet, 2 mm thick"]!, "medium");
+    expect(ours!.basis).toBe("dof_budget");
+    expect(ours!.size).toBeLessThan(gmsh!.size);
+    expect(ours!.estimate.tet10Dofs).toBeLessThanOrEqual(1.02 * 75_000);
+    const [fine, ownFine] = sizes(parts["500 mm sheet, 2 mm thick"]!, "fine");
+    expect(ownFine!.size).toBe(fine!.size);
+  });
+
+  it("get finer with every preset for our own mesher too", () => {
+    for (const part of Object.values(parts)) {
+      const sizings = PRESETS.map((preset) => meshSizingForPart({ part, solver: "multigrid", preset, mesher: "openfea" }));
+      sizings.slice(1).forEach(({ size }, index) => expect(size).toBeLessThan(sizings[index]!.size));
+    }
+  });
+
   it("use a typed size as it is, and keep the preset's curvature", () => {
     const sizing = meshSizingForPart({ part: parts["10 mm block"]!, solver: "multigrid", preset: "fine", requestedSize: 0.123 });
     expect(sizing).toMatchObject({ size: 0.123, basis: "requested", curvatureSegments: 12 });

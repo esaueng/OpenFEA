@@ -14,7 +14,7 @@ export type StepMeshPlan = {
   /** Set when some bodies are payloads and stay out of the mesh. */
   structuralBodies: StepStructuralBodyPlan | null;
   part: PartMeasure;
-  /** Who is asked for the mesh first. */
+  /** Who makes the mesh. The size depends on it. */
   mesher: MesherName;
   /** What will solve the mesh. It decides how many nodes there may be. */
   solver: StudySolver;
@@ -24,7 +24,8 @@ export type StepMeshPlan = {
   localSizing: MeshLocalSizingPlan | null;
 };
 
-export function planStepMesh(study: Study, registry: StepFaceRegistry): StepMeshPlan {
+/** `mesher` is who makes the mesh. Without it, the one that is asked first. */
+export function planStepMesh(study: Study, registry: StepFaceRegistry, mesher: MesherName = whyNotOurMesher(study, registry, "mm") ? "gmsh" : "openfea"): StepMeshPlan {
   const structuralBodies = planStepStructuralBodies(study, registry);
   const meshIndices = structuralBodies?.structuralMeshIndices;
   const { preset, targetSizeMm, localSizing } = study.meshSettings;
@@ -35,12 +36,13 @@ export function planStepMesh(study: Study, registry: StepFaceRegistry): StepMesh
     solver,
     preset,
     ...(targetSizeMm !== undefined ? { requestedSize: targetSizeMm } : {}),
-    curvedFaces: stepCurvedFaces(registry, meshIndices)
+    curvedFaces: stepCurvedFaces(registry, meshIndices),
+    mesher
   });
   return {
     structuralBodies,
     part,
-    mesher: whyNotOurMesher(study, registry, "mm") ? "gmsh" : "openfea",
+    mesher,
     solver,
     sizing,
     localSizing: planMeshLocalSizing({

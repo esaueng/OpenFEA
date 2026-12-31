@@ -181,7 +181,7 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
   // Narrow subpaths, not the package barrel: the barrel also exports the gmsh
   // mesher, whose dynamic import of the Emscripten glue would otherwise emit a
   // main-thread copy of that glue (~72 kB gzip) that only the workers run.
-  const [client, bracketGeo, { bracketSizeWithinNodeBudget, LARGEST_MESHER_SIZE_RATIO, meshNodeBudget }, elementOrders, coreModelFromMesh] = await Promise.all([
+  const [client, bracketGeo, { bracketSizeWithinNodeBudget, CURVATURE_MIN_SIZE_RATIO, LARGEST_MESHER_SIZE_RATIO, meshNodeBudget }, elementOrders, coreModelFromMesh] = await Promise.all([
     loadModule(() => import("../workers/meshWorkerClient")),
     loadModule(() => import("@openfea/mesh-intake/bracketGeo")),
     loadModule(() => import("@openfea/mesh-intake/meshSizing")),
@@ -262,11 +262,11 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
     }
     meshedStudy = remapStepFaceSelectionsInStudy(study, displayModel, registry);
     displayFrame = registry.normalization;
+    let reason = whyNotOurMesher(study, registry, geometry.units ?? "mm");
     // The plan includes the DOF preflight of the local sizes, so an over-limit
     // refinement is refused in milliseconds instead of after a long mesh.
-    const plan = planStepMesh(meshedStudy, registry);
-    stepPlan = plan;
-    const { sizing, part, solver, localSizing: localSizingPlan, structuralBodies: structuralPlan } = plan;
+    let plan = planStepMesh(meshedStudy, registry, reason ? "gmsh" : "openfea");
+    const { part, solver, localSizing: localSizingPlan, structuralBodies: structuralPlan } = plan;
     if (structuralPlan) {
       payloadContacts = structuralBodies.stepPayloadContacts(meshedStudy, structuralPlan);
       structuralBodyNote = structuralBodies.stepStructuralBodyWarning(structuralPlan);
@@ -283,8 +283,8 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
       stepContent: base64ToArrayBuffer(contentBase64),
       elementOrder,
       units: geometry.units ?? "mm",
-      meshSizeMm: sizing.size,
-      curvatureSegments: sizing.curvatureSegments,
+      meshSizeMm: plan.sizing.size,
+      curvatureSegments: plan.sizing.curvatureSegments,
       solver,
       structuralBodies: structuralPlan?.structuralBodies,
       ...(fuseBodyGroups.length ? { fuseBodyGroups } : {}),
@@ -294,11 +294,12 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
       ...(localSizingPlan?.targets.length ? { localSizing: localSizingPlan.targets } : {})
     });
     let stepResult: Awaited<ReturnType<MeshWorkerClientModule["meshStepFileInWorker"]>> | undefined;
-    let reason = whyNotOurMesher(study, registry, geometry.units ?? "mm");
     if (!reason) {
+      const { size, minSize } = plan.sizing;
+      const largest = LARGEST_MESHER_SIZE_RATIO * part.diagonal;
       try {
         stepResult = await client.meshStepFileInWorker(
-          { ...stepRequest(), ownMesher: { sizeMm: Math.min(sizing.size, LARGEST_MESHER_SIZE_RATIO * part.diagonal), maxNodes: meshNodeBudget(part, solver) } },
+          { ...stepRequest(), ownMesher: { sizeMm: Math.min(size, largest), minSizeMm: Math.min(minSize, CURVATURE_MIN_SIZE_RATIO * largest), maxNodes: meshNodeBudget(part, solver) } },
           progressListener(OWN_PHASE_MESSAGES, OWN_PHASE_SEQUENCE)
         );
       } catch (error) {
@@ -309,21 +310,26 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
     if (!stepResult) {
       throwIfMeshingCancelled(cancellationGeneration);
       if (reason) options.onProgress?.(`Gmsh makes this mesh, because ${reason.message}.`);
+      // Each has its own size for a preset.
+      plan = planStepMesh(meshedStudy, registry, "gmsh");
       stepResult = await client.meshStepFileInWorker(stepRequest(), onWorkerProgress);
     }
+    stepPlan = plan;
+    const { sizing } = plan;
     maker = { name: stepResult.mesher, ...(reason ? { reason } : {}) };
-    // Ours makes elements at a thin wall at most three times as long as it is thick.
-    const { thinnestSection } = part;
-    const wallSize = maker.name === "openfea" ? Math.max(Math.min(sizing.size, OWN_LENGTH_OVER_WALL * thinnestSection), sizing.size * OWN_SMALLEST_SIZE_RATIO) : sizing.size;
-    if (wallSize > THIN_WALL_NOTE_RATIO * thinnestSection) {
-      thinWallNote = `The thinnest walls (about ${formatMeshSizeMm(thinnestSection)} mm) get one layer of ${formatMeshSizeMm(wallSize)} mm elements. Use a finer preset or local sizes where their bending stress matters.`;
-    }
     localSizingReport = stepResult.localSizing;
     if (localSizingPlan) {
       localSizingNotes = [...localSizingNotes, ...meshLocalSizingWarnings(study.meshSettings.localSizing ?? [], localSizingPlan.unresolved, localSizingReport)];
     }
     requestedMeshSizeMm = sizing.size;
     actualMeshSizeMm = stepResult.qualityRefinement?.usedMeshSizeMm ?? stepResult.budgetCoarsening?.usedMeshSizeMm ?? requestedMeshSizeMm;
+    const { thinnestSection } = part;
+    const isOwn = maker.name === "openfea";
+    // Ours makes elements at a thin wall at most three times as long as it is thick.
+    const wallSize = isOwn ? Math.max(Math.min(actualMeshSizeMm, OWN_LENGTH_OVER_WALL * thinnestSection), sizing.minSize) : actualMeshSizeMm;
+    if (wallSize > (isOwn ? OWN_THIN_WALL_NOTE_RATIO : THIN_WALL_NOTE_RATIO) * thinnestSection) {
+      thinWallNote = `The thinnest walls (about ${formatMeshSizeMm(thinnestSection)} mm) get one layer of ${formatMeshSizeMm(wallSize)} mm elements. Use a finer preset or local sizes where a load or support acts on them or their bending stress matters.`;
+    }
     meshedPacked = stepResult;
     if (stepResult.algorithm3D === "frontal") {
       algorithmNote = "The usual way of meshing gave no good mesh, so another one made it (Frontal instead of Delaunay).";
@@ -457,9 +463,10 @@ export function formatBudgetCoarseningNote(coarsening: Omit<MeshBudgetCoarsening
 
 /** Above this size-to-wall ratio a wall gets a single, stretched layer of elements. */
 const THIN_WALL_NOTE_RATIO = 2;
-/** What our mesher asks for at a thin wall, down to a share of the size (docs/architecture/mesher.md). */
+/** From about here on our mesher puts hardly any nodes inside a wall, and a load on the wall moves it about a tenth too little (docs/architecture/mesher.md). */
+const OWN_THIN_WALL_NOTE_RATIO = 0.95;
+/** What our mesher asks for at a thin wall, down to the least size (docs/architecture/mesher.md). */
 const OWN_LENGTH_OVER_WALL = 3;
-const OWN_SMALLEST_SIZE_RATIO = 0.2;
 
 function base64ToArrayBuffer(contentBase64: string): ArrayBuffer {
   const binary = atob(contentBase64);
