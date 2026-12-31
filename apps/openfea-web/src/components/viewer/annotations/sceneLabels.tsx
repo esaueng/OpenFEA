@@ -93,6 +93,8 @@ function onScreen(camera: THREE.Camera, { width, height }: Viewport): ScreenPoin
 
 /** With less of the view for each label than this, in square pixels, the labels that have a name show only that. */
 const AREA_FOR_TEXT = 14_000;
+/** In a view as wide as half of a phone a value that is cut tells nothing, so the word for the far side goes first. */
+const NARROW_VIEW = 400;
 
 /** The labels whose place is in the picture, ready for the layout. */
 export function labelsOnScreen(labels: ReturnType<typeof labelsOf>, sight: LabelSight, camera: THREE.Camera, viewport: Viewport, widest = Infinity) {
@@ -103,8 +105,7 @@ export function labelsOnScreen(labels: ReturnType<typeof labelsOf>, sight: Label
     const place = placeOnScreen(ends[seen?.end ?? 0] ?? ends[0]!, camera, viewport);
     if (!place || place.x < 0 || place.y < 0 || place.x > viewport.width || place.y > viewport.height) return [];
     const behind = seen?.behind === true;
-    // A value that is cut tells nothing, so the word for the far side goes first.
-    const isShort = behind && labelWidth(label, true) > widest;
+    const isShort = behind && viewport.width < NARROW_VIEW && labelWidth(label, true) > widest;
     const width = labelWidth(label, behind && !isShort);
     const title = label !== full || width > widest ? labelTitle(full) : undefined;
     return [{ id: label.id, label, behind, isShort, title, place, width: Math.min(widest, width), height: LABEL_HEIGHT, first: label.peak }];

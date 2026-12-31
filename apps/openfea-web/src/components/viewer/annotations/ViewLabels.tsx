@@ -1,7 +1,7 @@
 import { addAfterEffect, useFrame, useThree } from "@react-three/fiber";
 import { Fragment, type RefObject, useEffect, useRef, useState } from "react";
 import * as THREE from "three";
-import { convexOutline, isRunOver, layoutLabels, placeBox, type ScreenBox, type ScreenPoint } from "../../../calloutLabelLayout";
+import { convexOutline, isRunOver, layoutLabels, placeBox, type ScreenBox, type ScreenPoint, widestLabelIn } from "../../../calloutLabelLayout";
 import { COARSE_POINTER_QUERY, matchesMedia } from "../../../hooks/useMediaQuery";
 import type { EntryKind } from "../../../state/outline";
 import { type Store, useStore } from "../../../state/store";
@@ -23,11 +23,6 @@ export const NO_LABELS: LabelView = { frame: { x: 0, y: 0, width: 0, height: 0 }
 
 /** Of two labels one over the other a finger then finds each: their targets, in results.css, end where the next label begins. */
 const TOUCHED_LABEL_HEIGHT = 28;
-const WIDEST_LABEL = 250;
-/** Up to this a label is as wide as a narrow view: half of a phone that lies down. */
-const WHOLE_LABEL = 180;
-const BESIDE_LABEL = 8;
-const widestIn = (width: number) => Math.min(WIDEST_LABEL, Math.max(width * 0.6, Math.min(WHOLE_LABEL, width - BESIDE_LABEL)));
 /** How often the labels are asked whether the part hides their place while something moves. After one such time without a move the view rests. */
 const LOOK_MS = 200;
 const TURN_MS = 420;
@@ -73,7 +68,7 @@ export function ViewLabelTracker({ store, playing, interacting, reducedMotion, c
       const boxId = floating?.dataset.label;
       const boxSize = { width: floating?.offsetWidth ?? 0, height: floating?.offsetHeight ?? 0 };
       const isTouched = matchesMedia(COARSE_POINTER_QUERY);
-      const all = labelsOnScreen(found, sight, camera, viewport, widestIn(viewport.width))
+      const all = labelsOnScreen(found, sight, camera, viewport, widestLabelIn(viewport.width))
         .map((label) => (isTouched ? { ...label, height: TOUCHED_LABEL_HEIGHT, isButton: isButton(label) } : label));
       const boxed = all.find(({ id }) => id === boxId);
       const labels = all.filter((label) => label !== boxed);
@@ -317,7 +312,7 @@ export function ViewLabels({ store, themeMode, onOpenEntry, onPointing = false }
             type="button"
             className={className}
             style={place}
-            title={entry ? `Open ${full}` : behind ? `${full}. It is on the far side: press to turn the part to it` : title}
+            title={entry ? `Open ${full}${isShort ? ", on the far side" : ""}` : behind ? `${full}. It is on the far side: press to turn the part to it` : title}
             onClick={() => {
               if (entry) return onOpenEntry(entry.kind, entry.id);
               setPressed(id);
