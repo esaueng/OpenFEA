@@ -4,7 +4,7 @@ import * as THREE from "three";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { mountScene, type TestScene } from "../sceneTestHarness";
 import { BoundsCameraReset, DemandOrbitControls, GizmoCameraReset, KeepInMiddle, ProjectionCameraController } from "./CameraControllers";
-import { type Covered, type GizmoViewRequest, NOTHING_COVERED, stopGlide, turnByDrag, type ViewerOrbitControls } from "./cameraPoses";
+import { type Covered, type GizmoViewRequest, NOTHING_COVERED, orbitTurn, takeCamera, turnByDrag, type ViewerOrbitControls } from "./cameraPoses";
 
 let scene: TestScene | undefined;
 afterEach(async () => {
@@ -79,12 +79,12 @@ describe("a view that was asked for", () => {
     frames.clear();
   });
 
-  interface Asked { view?: GizmoViewRequest; signal?: number; fit?: number; part?: string; glides?: boolean; isFlat?: boolean; isCapturing?: boolean; covered?: Covered }
-  function Glided({ view, signal = 0, fit = 0, part = "part-a", glides = true, isFlat = false, isCapturing = false, covered = COVERED }: Asked) {
+  interface Asked { box?: [number, number, number]; view?: GizmoViewRequest; signal?: number; fit?: number; part?: string; glides?: boolean; isFlat?: boolean; isCapturing?: boolean; covered?: Covered }
+  function Glided({ box = [4, 2, 1], view, signal = 0, fit = 0, part = "part-a", glides = true, isFlat = false, isCapturing = false, covered = COVERED }: Asked) {
     return (
       <Bounds margin={1.2}>
         <ProjectionCameraController projectionMode={isFlat ? "orthographic" : "perspective"} controlsRef={controls} />
-        <mesh position={[3, 1, 2]}><boxGeometry args={[4, 2, 1]} /></mesh>
+        <mesh position={[3, 1, 2]}><boxGeometry args={box} /></mesh>
         <DemandOrbitControls controlsRef={controls} />
         <BoundsCameraReset contentFitKey={part} signal={fit} viewAxis={null} viewAxisSignal={0} controlsRef={controls} covered={covered} middle={middle} glides={glides} isCapturing={isCapturing} />
         <GizmoCameraReset view={view ?? null} signal={signal} controlsRef={controls} covered={covered} middle={middle} glides={glides} />
@@ -167,6 +167,58 @@ describe("a view that was asked for", () => {
     expect(steps.slice(1, fastest).every((step, index) => step >= steps[index]! - 1e-6)).toBe(true);
   });
 
+  test.each([["perspective", false], ["orthographic", true]])("the part of a %s view stays in its place also when it comes much nearer", async (_, isFlat) => {
+    const bar: Asked = { box: [40, 2, 2], isFlat };
+    await open(bar);
+    await atOnce({ ...bar, view: { direction: [0, 1, 0] }, signal: 1 });
+    await scene!.render(<Glided {...bar} view={LEFT} signal={2} />);
+    const { x, y } = middleOfPart();
+    let farthest = 0;
+    await play(700, () => { farthest = Math.max(farthest, middleOfPart().sub(new THREE.Vector3(x, y, 0)).setZ(0).length()); });
+    expect(farthest).toBeLessThan(0.01);
+  });
+
+  test("the second fit is left out when the user takes hold of the view before it, and when another view was asked for", async () => {
+    for (const glides of [true, false]) {
+      await open({ glides });
+      await scene!.render(<Glided glides={glides} fit={1} />);
+      turnByDrag(controls.current!, 200, 0, 900);
+      const dragged = pose();
+      await play(700);
+      expectPose(dragged);
+
+      await scene!.render(<Glided glides={glides} fit={2} />);
+      await scene!.render(<Glided glides={glides} fit={2} view={LEFT} signal={1} />);
+      await play(700);
+      expect(scene!.state.camera.getWorldDirection(new THREE.Vector3()).x).toBeCloseTo(-1, 6);
+      await scene!.unmount();
+    }
+  });
+
+  test("the second fit counts for an orthographic view that got narrower meanwhile", async () => {
+    const wide: Asked = { box: [40, 2, 2], isFlat: true, covered: NOTHING_COVERED };
+    await open(wide);
+    await scene!.render(<Glided {...wide} view={{ direction: [0, 1, 0] }} signal={1} fit={1} />);
+    await scene!.render(<Glided {...wide} view={{ direction: [0, 1, 0] }} signal={1} fit={2} />);
+    await act(async () => scene!.state.setSize(500, 900));
+    await play(900);
+    const { camera } = scene!.state;
+    camera.updateMatrixWorld(true);
+    for (const x of [-17, 23]) expect(Math.abs(new THREE.Vector3(x, 1, 2).project(camera).x)).toBeLessThan(1);
+  });
+
+  test("a turn to a label ends when another view is asked for", async () => {
+    await open();
+    const { camera } = scene!.state;
+    const turn = orbitTurn(camera, controls.current!.target, (eye) => eye.x < -3);
+    expect(turn.apply(camera, controls.current!, 0.3)).toBe(true);
+    await scene!.render(<Glided view={LEFT} signal={1} />);
+    await play(100);
+    expect(turn.apply(camera, controls.current!, 0.6)).toBe(false);
+    await play(700);
+    expect(camera.getWorldDirection(new THREE.Vector3()).x).toBeCloseTo(-1, 6);
+  });
+
   test("a new part is there at once, and so is every view when motion is reduced", async () => {
     await open();
     const home = pose();
@@ -182,7 +234,7 @@ describe("a view that was asked for", () => {
     await scene!.render(<Glided view={LEFT} signal={1} />);
     await play(150);
     const held = pose();
-    stopGlide(scene!.state.camera);
+    takeCamera(scene!.state.camera);
     await play(500);
     expectPose(held);
 

@@ -190,12 +190,12 @@ describe("report capture", () => {
     expect(camera.quaternion.angleTo(originalQuaternion)).toBeCloseTo(0);
   });
 
-  test.each(["perspective", "orthographic"])("a %s picture from straight above has the same side up as the view, also when the part is beside the middle", (projection) => {
+  test.each([["perspective", 2], ["orthographic", 2], ["perspective", 15], ["orthographic", 15]])("a %s picture from straight above has the same side up as the view, also when the part is %i beside the middle", (projection, beside) => {
     const scene = new THREE.Scene();
     scene.add(new THREE.Mesh(new THREE.BoxGeometry(4, 2, 1)));
     const camera = projection === "perspective" ? new THREE.PerspectiveCamera(42, 1.6, 0.1, 1000) : new THREE.OrthographicCamera(-12, 12, 8, -8, 0.1, 1000);
-    const target = new THREE.Vector3(1, -2, 0);
-    applyViewerCameraPose(camera, null, { position: new THREE.Vector3(1, -2, 30), target, up: new THREE.Vector3(-1, 0, 0) });
+    const target = new THREE.Vector3(1, beside, 0);
+    applyViewerCameraPose(camera, null, { position: new THREE.Vector3(1, beside, 30), target, up: new THREE.Vector3(-1, 0, 0) });
     const upInPictures: number[] = [];
     const gl = {
       render: (_scene: THREE.Scene, eye: THREE.Camera) => void upInPictures.push(new THREE.Vector3(0, 1, 0).applyQuaternion(eye.quaternion).x),

@@ -4,7 +4,7 @@ import { type MutableRefObject, useEffect, useLayoutEffect, useRef } from "react
 import * as THREE from "three";
 import type { RotationAxis } from "../../../modelOrientation";
 import type { ProjectionMode } from "../../../workspaceViewTypes";
-import { amidCovered, applyViewerCameraPose, cameraForProjection, type Covered, DEFAULT_HOME_FIT_MARGIN, finishGlide, type GizmoViewRequest, glideToPose, NOTHING_COVERED, panCamera, resizeProjectionCamera, setVerticalSpan, uncoveredVerticalSpan, VIEWER_FIT_MARGIN, viewerCameraResetPose, type ViewerOrbitControls } from "./cameraPoses";
+import { amidCovered, applyViewerCameraPose, cameraForProjection, type Covered, DEFAULT_HOME_FIT_MARGIN, finishGlide, type GizmoViewRequest, glideToPose, NOTHING_COVERED, panCamera, resizeProjectionCamera, setVerticalSpan, timesTaken, uncoveredVerticalSpan, VIEWER_FIT_MARGIN, viewerCameraResetPose, type ViewerOrbitControls } from "./cameraPoses";
 
 /** A second fit once content that mounts a frame late, such as an edge overlay, is in place. */
 const VIEWER_FIT_RETRY_DELAY_MS = 120;
@@ -144,7 +144,8 @@ export function ShiftPanControls({ controlsRef, onInteractionChange, pane }: { c
  * the pictures of a report, for which an opened project may load its part for the first time.
  * A new part is in its place at once, and to the one that is there the view glides.
  * Only a size that changes before the second fit counts: that fit then waits for the last one,
- * as a window that changes its layout has a size for one frame that no one sees.
+ * as a window that changes its layout has a size for one frame that no one sees. It is left out
+ * when the user or another request has moved the view meanwhile.
  */
 export function BoundsCameraReset({ contentFitKey, signal, viewAxis, viewAxisSignal, controlsRef, isCapturing = false, homeMargin = DEFAULT_HOME_FIT_MARGIN, covered = NOTHING_COVERED, middle, glides = false }: { contentFitKey: string; signal: number; viewAxis: RotationAxis | null; viewAxisSignal: number; controlsRef: MutableRefObject<ViewerOrbitControls | null>; isCapturing?: boolean; homeMargin?: number; /** Pixels at each edge of the view that something lies over. */ covered?: Covered; middle?: MiddleRef; glides?: boolean }) {
   const bounds = useBounds();
@@ -168,6 +169,8 @@ export function BoundsCameraReset({ contentFitKey, signal, viewAxis, viewAxisSig
       const { viewAxis: axis } = latest.current;
       fitCameraToBounds({ ...latest.current, controls: controlsRef.current, viewAxis: axis, margin: axis ? VIEWER_FIT_MARGIN : latest.current.homeMargin, glides: isThere && latest.current.glides });
     };
+    let fittedAt: { camera: THREE.Camera; taken: number } | null = null;
+    const isTaken = () => fittedAt?.camera === latest.current.camera && fittedAt.taken !== timesTaken(fittedAt.camera);
     const cancel = () => {
       window.clearTimeout(timerId);
       window.cancelAnimationFrame(frameId);
@@ -179,13 +182,14 @@ export function BoundsCameraReset({ contentFitKey, signal, viewAxis, viewAxisSig
         frameId = window.requestAnimationFrame(() => {
           retryFrameId = window.requestAnimationFrame(() => {
             fitAgain.current = null;
-            fit();
+            if (!isTaken()) fit();
           });
         });
       }, VIEWER_FIT_RETRY_DELAY_MS);
     };
     fitAgain.current();
     fit();
+    fittedAt = { camera: latest.current.camera, taken: timesTaken(latest.current.camera) };
     return () => {
       cancel();
       fitAgain.current = null;
