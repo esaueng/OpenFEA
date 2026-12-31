@@ -1,8 +1,9 @@
 import type { Study } from "@openfea/schema";
 import { describe, expect, test } from "vitest";
+import { gaugePosition } from "../gaugePosition";
 import type { AnalysisAnswer, AnalysisGoal } from "./analysisAnswers";
 import type { Answer, GoalResult } from "./answer";
-import { gaugeOfAnswer, gaugeOfGoal, gaugeOfLive, gaugePosition } from "./goalGauge";
+import { gaugeOfAnswer, gaugeOfGoal, gaugeOfLive } from "./goalGauge";
 import type { LiveFigures } from "./liveFigures";
 import { sampleProject } from "./testSupport";
 

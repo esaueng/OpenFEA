@@ -16,6 +16,8 @@
   /* The stage: what the part and the cards stand on. */
   --color-bg: #15181d;
   --color-viewport-bg: #15181d;
+  /* Where the light falls on it. STAGE_COLORS holds the same value for WebGL. */
+  --color-stage-lit: #262d37;
   --color-surface: #1f242b;
   /* The trough of a segmented control, a quiet button, a chip. */
   --color-surface-2: #2a3038;
@@ -196,6 +198,7 @@
 .theme-light {
   --color-bg: #dfe4e8;
   --color-viewport-bg: #dfe4e8;
+  --color-stage-lit: #f6f8fa;
   --color-surface: #ffffff;
   --color-surface-2: #e9ecef;
   --color-surface-hover: #e2e6ea;
