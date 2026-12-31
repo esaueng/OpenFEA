@@ -79,7 +79,7 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
       }).catch(() => undefined).then(() => store.update((state) => ({ ...state, copiesWritten: state.copiesWritten + 1 })));
     }
   });
-  const meshes = createMeshController(runtime, services);
+  const meshes = createMeshController(runtime, services, { amend: persistence.amend });
   const answerCheck = createAnswerCheck(runtime, { runs, meshes }, () => askForReason({ selection, showForm }));
   const live = createLiveController(runtime, services);
   const liveSurface = createLiveSurface(runtime, clock ?? browserClock);

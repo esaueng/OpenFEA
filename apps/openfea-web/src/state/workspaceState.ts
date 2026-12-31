@@ -186,6 +186,8 @@ export interface LiveState {
 
 export interface MeshState {
   active: { studyId: string; progress: WasmMeshPhaseProgress } | null;
+  /** The study whose part is meshed before anybody asked for it. It keeps nobody from anything. */
+  ahead: { studyId: string } | null;
   failure: StudyFailure | null;
   convergence: { studyId: string; caseId: string; progress: string } | null;
 }
@@ -322,7 +324,7 @@ export interface WorkspaceState {
 
 export const EMPTY_SELECTION: SelectionState = { primaryFaceId: null, extraRefs: [], namedSelectionId: null, loadPoint: null, payloadObject: null, card: null };
 export const IDLE_RUN: RunState = { active: null, progress: 0, phase: "", timing: null, failure: null, stoppedStudyId: null };
-export const IDLE_MESH: MeshState = { active: null, failure: null, convergence: null };
+export const IDLE_MESH: MeshState = { active: null, ahead: null, failure: null, convergence: null };
 export const NO_LIVE: LiveState = { isSolving: false, isInvited: false, fields: null, refused: null, before: null };
 
 export type WorkspaceSeed = { [Slice in keyof WorkspaceState]?: Partial<WorkspaceState[Slice]> | null };
@@ -476,6 +478,7 @@ export function settleWorkspace(previous: WorkspaceState, next: WorkspaceState):
     state = settleResultCurrency(state);
   }
   state = settleFailures(previous, state);
+  state = settleMeshAhead(previous, state);
   if (state.imports.sizeQuestion && isSetUp(state)) state = patchSlice(state, "imports", { sizeQuestion: null });
   const study = studyOf(state);
   const previousStudy = studyOf(previous);
@@ -550,6 +553,14 @@ function settleFailures(previous: WorkspaceState, state: WorkspaceState): Worksp
   return run === state.run && mesh === state.mesh ? state : { ...state, run, mesh };
 }
 
+/** A mesh made ahead is for the size the study had. With another one it is not used, so nothing speaks of it any more. */
+function settleMeshAhead(previous: WorkspaceState, state: WorkspaceState): WorkspaceState {
+  const { ahead } = state.mesh;
+  if (!ahead || previous.document.project === state.document.project) return state;
+  const meshOf = ({ document }: WorkspaceState) => studyById(document.project, ahead.studyId)?.meshSettings;
+  return meshOf(previous) === meshOf(state) ? state : patchSlice(state, "mesh", { ahead: null });
+}
+
 /** Why results are outdated once their study has a new mesh: the edit before it, where there was one. */
 export const reasonAfterMeshing = ({ results }: WorkspaceState, studyId: string) => results[studyId]?.outdatedBy ?? "The part has a new mesh.";
 
@@ -567,10 +578,8 @@ function settleResultCurrency(state: WorkspaceState): WorkspaceState {
   if (results === state.results) return state;
   const newlyOutdated = Object.entries(results).some(([studyId, session]) => session.outdatedBy && !state.results[studyId]?.outdatedBy);
   if (!newlyOutdated) return { ...state, results };
-  // Below the message that says what was edited, which stays in the status bar.
-  const [latest, ...older] = state.messages.logs;
-  const logs = [...(latest ? [latest] : []), { message: "Results are now outdated: the study changed since the last run.", at: Date.now() }, ...older].slice(0, WORKSPACE_LOG_LIMIT);
-  return { ...state, results, messages: { ...state.messages, logs } };
+  // What was edited stays in the status bar.
+  return withLogNote({ ...state, results }, "Results are now outdated: the study changed since the last run.");
 }
 
 /** A load case keeps its results under another name, and everything reads the name there. */
@@ -679,6 +688,12 @@ function probeTopology(state: WorkspaceState): string {
 
 export function withMessage(state: WorkspaceState, message: string, at = Date.now()): WorkspaceState {
   return patchSlice(state, "messages", { status: message, logs: [{ message, at }, ...state.messages.logs].slice(0, WORKSPACE_LOG_LIMIT) });
+}
+
+/** For the log only. It goes below the last message, which stays in the status bar. */
+export function withLogNote(state: WorkspaceState, message: string): WorkspaceState {
+  const [latest, ...older] = state.messages.logs;
+  return patchSlice(state, "messages", { logs: [...(latest ? [latest] : []), { message, at: Date.now() }, ...older].slice(0, WORKSPACE_LOG_LIMIT) });
 }
 
 /** For what the user would not see otherwise. */

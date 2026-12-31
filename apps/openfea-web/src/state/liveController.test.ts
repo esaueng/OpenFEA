@@ -31,7 +31,17 @@ afterEach(() => {
 
 type Asked = Omit<LiveRequest, "id"> & { answer: (outcome?: LiveOutcome) => Promise<void> };
 
-async function start() {
+/** The bracket with a mesh of one element. Where it lies does not matter here. */
+const ONE_ELEMENT = {
+  schema: "opencae.model", schemaVersion: "0.1.0",
+  nodes: { coordinates: [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1] },
+  elementBlocks: [{ name: "part", type: "Tet4", material: "m", connectivity: [0, 1, 2, 3] }],
+  materials: [], nodeSets: [], elementSets: [], boundaryConditions: [], loads: [], steps: [],
+  meshProvenance: { meshSource: "actual_volume_mesh" }
+};
+const meshed = (study: Study) => ({ study: { ...study, meshSettings: { ...study.meshSettings, status: "complete", summary: { nodes: 4, elements: 1, warnings: [], source: "wasm_gmsh", artifacts: { actualCoreModel: { model: ONE_ELEMENT } } } } }, message: "Meshed." });
+
+async function start(sample: "cantilever" | "bracket" = "cantilever") {
   const asked: Asked[] = [];
   const end = vi.fn();
   const solver = fakeSolver();
@@ -44,9 +54,10 @@ async function start() {
       } });
     })
   }));
-  const workspace = createWorkspace({ services: { ...defaultWorkspaceServices, ...solver.services, startLiveSolver } });
+  const generateMesh = (async (_id: string, _preset: string, study: Study) => meshed(study)) as never;
+  const workspace = createWorkspace({ services: { ...defaultWorkspaceServices, ...solver.services, startLiveSolver, generateMesh } });
   stops.push(workspace.start());
-  await workspace.projects.loadSample("cantilever", "static_stress");
+  await workspace.projects.loadSample(sample, "static_stress");
   const load = activeStudyOf(workspace).loads[0]!;
   const ref = { kind: "load", id: load.id } as const;
   workspace.entries.open(ref, null);
@@ -77,6 +88,18 @@ describe("the answer that follows a load", () => {
     expect(select.liveAnswer(store.getState())!.figures.movementMm.value).toBeCloseTo(2, 9);
     await vi.advanceTimersByTimeAsync(1000);
     expect(asked).toHaveLength(1);
+  });
+
+  test("is there for the first pull on a sample, before any run", async () => {
+    const { workspace, solver, asked, ref } = await start("bracket");
+    const { select, store } = workspace;
+    expect(asked).toHaveLength(1);
+    await asked[0]!.answer();
+    pull(workspace, ref, 3000);
+    expect(select.liveAnswer(store.getState())!.figures).toMatchObject({ movementMm: { value: 3 } });
+    expect(select.strip(store.getState())).toMatchObject({ sentence: "This follows the load. Run it for the answer.", actions: [{ id: "run" }] });
+    expect(store.getState().results).toEqual({});
+    expect(solver.calls).toEqual([]);
   });
 
   test("has them solved ahead where the pointer is at the slider of a load, and keeps them", async () => {
