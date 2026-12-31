@@ -30,6 +30,10 @@ const tightest = (readings: readonly Asked[]) => readings.reduce<Asked | null>((
 
 const TONES: Partial<Record<StripSign, GaugeTone>> = { met: "met", probable: "probable", undecided: "undecided", missed: "missed" };
 
+/** A figure that was read before the whole load was on has no place on a scale for all of it. The words say at what share it was read. */
+const goalsAtFullLoad = (answer: StudyAnswer) => (isAnalysisAnswer(answer) ? answer.goals.filter(({ loadFraction }) => loadFraction === undefined) : []);
+const staticGoalsAtFullLoad = ({ isOfPartLoad, goals }: Answer) => (isOfPartLoad ? [] : goals);
+
 /**
  * What the last run found. A yes hangs on every goal, and the one with the least room is
  * shown. Any other word hangs on one: another figure beside it would speak against it, so
@@ -40,9 +44,9 @@ export function gaugeOfAnswer(answer: StudyAnswer | null, study: Study, sign: St
   if (!answer || !tone) return null;
   const isYes = tone === "met";
   const reading = tightest(isAnalysisAnswer(answer)
-    ? analysisGoals(answer.goals.filter(({ decides }) => isYes || decides), study)
-    : staticGoals(answer.goals.filter(({ quantity }) => isYes || (answer.decides?.value !== undefined && answer.decides.quantity === quantity))));
-  // A part that gave way before its full load can still be within what is allowed.
+    ? analysisGoals(goalsAtFullLoad(answer).filter(({ decides }) => isYes || decides), study)
+    : staticGoals(staticGoalsAtFullLoad(answer).filter(({ quantity }) => isYes || (answer.decides?.value !== undefined && answer.decides.quantity === quantity))));
+  // A miss never stands beside a figure that is within what is allowed.
   if (!reading || (tone === "missed" && reading.position > 0.5)) return null;
   return { ...reading, tone, isSettled: isYes || tone === "missed" };
 }
@@ -63,6 +67,41 @@ function analysisGoals(goals: AnalysisAnswer["goals"], study: Study): Asked[] {
     if (!HAS_MEASURE.has(key) || sense === "outside" || typeof limit !== "number" || value === undefined || !(value >= 0)) return [];
     return [{ found, caption: CAPTIONS[key] ?? label, asked: `${sense === "at_least" ? "asked" : "allowed"} ${asked}`, position: gaugePosition(value, limit, sense) }];
   });
+}
+
+/** Exactly met, a figure that the solver rounded is still at the goal. */
+const AT_GOAL = 1e-6;
+
+/** Where the figures stand to what is asked of them, for rows that say in words whether each holds. None that would speak against its word. */
+export function goalPositions(answer: StudyAnswer): Partial<Record<GoalKey, number>> {
+  const goals = isAnalysisAnswer(answer)
+    ? goalsAtFullLoad(answer).map(({ key, value, state }) => ({ key, value, limit: answer.goal[key], state }))
+    : staticGoalsAtFullLoad(answer).map(({ quantity, value, limit, state }) => ({ key: quantity === "safety_factor" ? "safetyFactor" as const : "maxDisplacementMm" as const, value, limit, state }));
+  return Object.fromEntries(goals.flatMap(({ key, value, limit, state }) => {
+    const { sense } = GOALS[key];
+    if (!HAS_MEASURE.has(key) || sense === "outside" || typeof limit !== "number" || value === undefined || !(value >= 0)) return [];
+    const position = gaugePosition(value, limit, sense);
+    return (state === "met" && position < 0.5 - AT_GOAL) || (state === "missed" && position > 0.5 + AT_GOAL) ? [] : [[key, position]];
+  }));
+}
+
+/** Which goal asks for a figure that each run leaves in the history. */
+const RUN_GOALS: Partial<Record<string, GoalKey>> = { safety_factor: "safetyFactor", displacement: "maxDisplacementMm", frequency: "minFrequencyHz", load_factor: "minLoadFactor" };
+
+/** Where a figure of an earlier run stands to what the study asks for today. */
+export function runPosition(study: Study, figure: { id: string; value: number }): number | undefined {
+  const key = RUN_GOALS[figure.id];
+  const limit = key && goalOf(study)[key];
+  if (!key || typeof limit !== "number" || !(figure.value >= 0)) return undefined;
+  return gaugePosition(figure.value, limit, GOALS[key].sense === "at_least" ? "at_least" : "at_most");
+}
+
+/** The factor that the last run found for a goal that asks for one. */
+export function foundFactor(answer: StudyAnswer, key: GoalKey): number | undefined {
+  const value = isAnalysisAnswer(answer)
+    ? goalsAtFullLoad(answer).find((goal) => goal.key === key)?.value
+    : key === "safetyFactor" ? staticGoalsAtFullLoad(answer).find(({ quantity }) => quantity === "safety_factor")?.value : undefined;
+  return Number.isFinite(value) ? value : undefined;
 }
 
 /** Before there is anything to say: what is asked, and no figure. */

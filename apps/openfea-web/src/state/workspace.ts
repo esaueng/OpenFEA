@@ -1,9 +1,11 @@
 import { createContext, useContext } from "react";
 import { readAutosavedThemeMode } from "../autosaveStorage";
 import { readCloudBackupPreference, restoreEncryptedCloudBackup } from "../cloudBackup";
-import { matchesMedia, ONE_COLUMN_QUERY, PHONE_QUERY } from "../hooks/useMediaQuery";
+import { LYING_PHONE_QUERY, matchesMedia, ONE_COLUMN_QUERY, PHONE_QUERY } from "../hooks/useMediaQuery";
 import { createProjectShelf, type ProjectShelf } from "../lib/projectShelf";
 import type { ThemeMode } from "../workspaceViewTypes";
+import { askForReason } from "./answerActions";
+import { createAnswerCheck } from "./answerCheck";
 import { loadAnswerRule } from "./answerRule";
 import { resultViewCommands } from "./commands";
 import { createWorkspaceSelectors } from "./derived";
@@ -33,9 +35,9 @@ import { listenForShortcuts, readOutlineDocked, readSingleKeyShortcuts, remember
 import { watchSetup } from "./setupCheck";
 import { watchStepModel } from "./stepModel";
 import { createStorageRecovery, defaultRecoveryServices, type RecoveryServices } from "./storageRecovery";
-import { useStore } from "./store";
+import { shallowEqual, useStore } from "./store";
 import { createViewerActions } from "./viewerActions";
-import { createWorkspaceStore, initialWorkspaceState, patchSlice, settingsView, settleSettings, type WorkspaceState } from "./workspaceState";
+import { createWorkspaceStore, initialWorkspaceState, patchSlice, settingsView, settleSettings, withForm, withOpenSheet, type WorkspaceState } from "./workspaceState";
 import { loadModule } from "../lib/loadModule";
 
 export interface WorkspaceOptions {
@@ -78,13 +80,23 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
     }
   });
   const meshes = createMeshController(runtime, services);
+  const answerCheck = createAnswerCheck(runtime, { runs, meshes }, () => askForReason({ selection, showForm }));
   const live = createLiveController(runtime, services);
   const liveSurface = createLiveSurface(runtime, clock ?? browserClock);
   const playback = createPlaybackController(runtime, services, clock);
   const exports = createExportController(runtime, services, playback);
   const comparison = createComparisonActions(runtime);
   const results = createResultLoader(runtime, { getResults: services.getResults, loadStored: storage.loadResults, restoreBackup: restoreEncryptedCloudBackup }, runs.showVariant);
-  const projects = createProjectActions(runtime, services, { runs, meshes, persistence, storage, results });
+  const projects = createProjectActions(runtime, services, {
+    runs: {
+      abandon() {
+        // Before its run ends, which it would take for a stop.
+        answerCheck.abandon();
+        runs.abandon();
+      }
+    },
+    meshes, persistence, storage, results
+  });
   if (opened) persistence.adopt(opened);
 
   /** The stored projects, where the open one is edited through the workspace instead of behind its back. */
@@ -103,27 +115,26 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
 
   function openSheet(tab: WorkspaceState["sheet"]["tab"]): void {
     const { sheet } = store.getState();
-    if (sheet.tab === tab && (sheet.isChosen || tab === null)) return;
+    if (sheet.tab === tab && (tab === null || (sheet.isChosen && !sheet.isFolded))) return;
     edits.leave(() => store.update((state) => {
-      const shown = patchSlice(state, "sheet", { tab, isChosen: true });
+      const shown = patchSlice(state, "sheet", { tab, isChosen: true, isFolded: tab === null && sheet.isFolded });
       // The setup made room for it, and has its place back.
       return tab === null && state.settings.showsList === false ? patchSlice(shown, "settings", { showsList: null }) : shown;
     }), IN_SHEET);
   }
 
-  /** On a phone the outline and the tables are in the place of the panel, and make way for it. Returns whether one did. */
-  function showDetails(): boolean {
-    const { popover, sheet } = store.getState();
-    if (!matchesMedia(ONE_COLUMN_QUERY) || (popover !== "outline" && !sheet.tab)) return false;
-    if (popover === "outline") store.update((state) => ({ ...state, popover: null }));
-    openSheet(null);
-    return true;
+  /** Shows the form of the open section. */
+  function showForm(): void {
+    edits.change(withForm);
   }
 
-  /** The form of the open section: in a wide window it takes the place of the setup. */
-  function showForm(): void {
-    if (matchesMedia(ONE_COLUMN_QUERY)) showDetails();
-    else if (!store.getState().settings.showsForm) store.update((state) => patchSlice(state, "settings", { showsForm: true }));
+  /** On a phone the setup takes the place of the form, which keeps what is typed in it, and of an open table. */
+  function showSetup(): void {
+    openSheet(null);
+    const show = (state: WorkspaceState) => withOpenSheet(patchSlice(state, "settings", { showsForm: false }));
+    // The next pick would still choose a side, and nothing would say so. The form goes with its section.
+    if (store.getState().navigation.activeStep === "connections") edits.leave(() => store.update((state) => navigateToStep(show(state), "model")), IN_FORM);
+    else store.update(show);
   }
 
   /** Leaves what is typed in the form behind. Joining bodies ends with it, or the next pick would still choose a side. */
@@ -137,22 +148,28 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
     }), IN_FORM);
   }
 
-  /** Back to where the form was opened from. Returns whether one was open. On a phone it stays. */
-  function closeForm(): boolean {
+  /** Back to where the form was opened from. */
+  function closeForm(): void {
     const { settings } = store.getState();
-    if (!settings.showsForm || matchesMedia(ONE_COLUMN_QUERY)) return false;
-    leaveForm(settings.showsList);
-    return true;
+    if (!settings.showsForm) return;
+    if (matchesMedia(ONE_COLUMN_QUERY)) showSetup();
+    else leaveForm(settings.showsList);
   }
 
-  /** A window that gets wide shows the panel only as the open form, so one in use stays open. So does joining bodies, or a pick would choose a side unseen. A resize is told before the change of a media query. */
+  /**
+   * What is on screen depends on the window too, and what is read of a state is kept for as long as that state is: so another frame makes another state.
+   * A window that gets wide shows the panel only as the open form, so one in use stays open. So does joining bodies, or no pick would choose a side.
+   * A resize is told before the change of a media query.
+   */
   function watchFrame(): () => void {
-    let wasOneColumn = matchesMedia(ONE_COLUMN_QUERY);
+    const frameNow = () => [ONE_COLUMN_QUERY, PHONE_QUERY, LYING_PHONE_QUERY].map((query) => matchesMedia(query));
+    let frame = frameNow();
     const check = () => {
-      const isOneColumn = matchesMedia(ONE_COLUMN_QUERY);
-      if (isOneColumn === wasOneColumn) return;
-      wasOneColumn = isOneColumn;
-      if (!isOneColumn && (edits.any(IN_FORM) || store.getState().navigation.activeStep === "connections")) store.update((state) => patchSlice(state, "settings", { showsForm: true }));
+      const [before, now] = [frame, frameNow()];
+      if (shallowEqual(before, now)) return;
+      frame = now;
+      const keepsForm = before[0] && !now[0] && (edits.any(IN_FORM) || store.getState().navigation.activeStep === "connections");
+      store.update((state) => (keepsForm ? patchSlice(state, "settings", { showsForm: true }) : { ...state }));
     };
     globalThis.addEventListener?.("resize", check);
     return () => globalThis.removeEventListener?.("resize", check);
@@ -170,6 +187,7 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
     persistence,
     runs,
     meshes,
+    answerCheck,
     playback,
     /** The pointer is at the slider of a load, or has left it. */
     setLiveInvited(isInvited: boolean): void {
@@ -215,7 +233,7 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
     /** From the part: its number is typed at its arrow, and what has none there in its form. */
     openEntryOnPart(kind: EntryKind, id: string): void {
       selection.openEntry(kind, id);
-      if (matchesMedia(ONE_COLUMN_QUERY) || !select.boxedEntry(store.getState())) showForm();
+      if (matchesMedia(PHONE_QUERY) || !select.boxedEntry(store.getState())) showForm();
     },
 
     togglePopover(popover: NonNullable<WorkspaceState["popover"]>): void {
@@ -229,16 +247,21 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
     /** Opens a table under the part, or closes the sheet. */
     openSheet,
 
-    showDetails,
+    showSetup,
 
     toggleSection(): void {
       store.update((state) => patchSlice(state, "viewer", { sectionPlane: { ...state.viewer.sectionPlane, enabled: !state.viewer.sectionPlane.enabled } }));
       // A phone has its controls in the panel.
-      if (store.getState().viewer.sectionPlane.enabled && matchesMedia(PHONE_QUERY)) showDetails();
+      if (store.getState().viewer.sectionPlane.enabled && matchesMedia(PHONE_QUERY)) showForm();
     },
 
     resizeSheet(height: number): void {
-      store.update((state) => patchSlice(state, "sheet", { height, isChosen: true }));
+      store.update((state) => patchSlice(state, "sheet", { height, isChosen: true, isFolded: false }));
+    },
+
+    /** On a phone: leaves the part all the room but that of the answer, or brings back what was open. */
+    foldSheet(isFolded: boolean): void {
+      store.update((state) => (state.sheet.isFolded === isFolded ? state : patchSlice(state, "sheet", { isFolded })));
     },
 
     dismissNotice(dismissedKey: string): void {
@@ -283,7 +306,9 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
           escape() {
             if (store.getState().comparison) comparison.close();
             else if (comparison.cancel()) return;
-            else if (!showDetails() && !selection.escape()) {
+            // On a phone a table covers what is open in the form.
+            else if (matchesMedia(ONE_COLUMN_QUERY) && store.getState().sheet.tab) openSheet(null);
+            else if (!selection.escape()) {
               if (store.getState().sheet.tab) openSheet(null);
               else closeForm();
             }

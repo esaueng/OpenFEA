@@ -13,9 +13,10 @@ import { describeRunFailure } from "../runFailure";
 import { formatResultNumber } from "../unitDisplay";
 import { entryOf } from "./entryCommands";
 import { missingText } from "./gaps";
+import { setMeshSizingInStudy, type MeshSizing } from "./meshCommands";
 import { navigateToStep, withPlainView } from "./navigation";
 import { ALL_FIELDS, OUTSIDE_SHEET } from "./openEdits";
-import { amendProject, replaceStudy, studyById } from "./projectDocument";
+import { amendProject, commitProject, replaceStudy, studyById, type DocumentState } from "./projectDocument";
 import { firstModeIndex, isUnstoredRun, resultsCameWithFile, resultSessionReducer, type ResultData } from "./resultSession";
 import { meshInputsSignature, runInputsSignature } from "./runInputs";
 import { errorMessage, log, say, type WorkspaceRuntime } from "./runtime";
@@ -31,6 +32,8 @@ interface RunInputs {
   project: Project;
   study: Study;
   displayModel: DisplayModel;
+  /** For a run on another mesh than the study has: the mesh settings of the study itself, which takes that mesh only once it is solved. */
+  unsized?: Study["meshSettings"];
 }
 
 export interface FinishedRun extends RunInputs {
@@ -67,13 +70,20 @@ export function createRunController(runtime: WorkspaceRuntime, services: RunServ
     return `Missing before it can run: ${missingText(gaps)}`;
   }
 
-  async function start(): Promise<void> {
-    if (!edits.commit()) return;
+  /**
+   * Without `commits` what somebody types at the moment stays in its field: for a run that no press of theirs started.
+   * With a `sizing` it solves the study on that mesh. The study takes the mesh and the results together at the end,
+   * so until then, and wherever the run does not come to its end, nothing of the project is changed.
+   */
+  async function start({ commits = true, sizing }: { commits?: boolean; sizing?: MeshSizing } = {}): Promise<void> {
+    if (commits && !edits.commit()) return;
     const state = store.getState();
     const { project, displayModel } = state.document;
-    const study = studyOf(state);
-    if (!project || !displayModel || !study) return;
-    if (!select.canRun(state)) return say(runtime, whyNotReady(state));
+    const own = studyOf(state);
+    if (!project || !displayModel || !own) return;
+    const resized = sizing && setMeshSizingInStudy(own, sizing, project.unitSystem)?.study;
+    const study = resized ?? own;
+    if (!select.canSolve(state)) return say(runtime, whyNotReady(state));
     // Solver eligibility reads the display dimensions, which the viewer
     // measures after its first frame.
     if (!displayModel.dimensions) {
@@ -83,7 +93,9 @@ export function createRunController(runtime: WorkspaceRuntime, services: RunServ
     }
     detach();
     const run = generation;
-    const inputs: RunInputs = { project, study, displayModel };
+    const inputs: RunInputs = resized
+      ? { project: replaceStudy(project, study), study, displayModel, unsized: own.meshSettings }
+      : { project, study, displayModel };
     const startedAt = isAnalyticsEnabled() ? performance.now() : null;
     trackDetail("feature_category", "solve");
     store.update((current) => withMessage(withMessage({
@@ -188,6 +200,7 @@ export function createRunController(runtime: WorkspaceRuntime, services: RunServ
     const stay = edits.any(matchesMedia(ONE_COLUMN_QUERY) ? ALL_FIELDS : OUTSIDE_SHEET) || asksForNumber(store.getState());
     const before = store.getState();
     store.update((state) => completeRun(state, { runId, inputs, bundle, elapsedMs: timing?.elapsedMs ?? null, stay }, select));
+    if (inputs.unsized !== undefined && store.getState().results[studyId]?.runId !== runId) return;
     hooks.onFinished?.({ ...inputs, runId, bundle }, before);
     if (isUnstoredRun(bundle)) {
       trackDetail("error_storage");
@@ -269,13 +282,36 @@ function asksForNumber(state: WorkspaceState): boolean {
   return Boolean(entry && missingQuantity(entry));
 }
 
+/**
+ * The document once its study has the mesh it was solved on. That is one undo step, and only while nobody touched
+ * the mesh settings since the run started: a size that was chosen again is a choice too, although it is the one from before.
+ * Somebody who chose the solved size made that step already. Null where the study was changed otherwise:
+ * what was solved is neither the study before the change nor the one after it.
+ */
+function withSolvedMesh(state: WorkspaceState, { project: solvedProject, study: solved, displayModel, unsized }: RunInputs): DocumentState | null {
+  const { document } = state;
+  const { project } = document;
+  const study = studyById(project, solved.id);
+  if (!project || !study) return null;
+  const meshed = replaceStudy(project, { ...study, meshSettings: solved.meshSettings });
+  if (runInputsSignature(meshed, studyById(meshed, solved.id)!, document.displayModel) !== runInputsSignature(solvedProject, solved, displayModel)) return null;
+  if (study.meshSettings === unsized) return commitProject(document, { label: "Edit mesh size", byCheck: true }, meshed);
+  const isChosen = meshInputsSignature(project, study) === meshInputsSignature(solvedProject, solved);
+  return isChosen ? amendProject(document, reasonAfterMeshing(state, study.id), () => meshed) : null;
+}
+
 /** With `stay`, a form is in use in the open step, so the results are only announced. */
 function completeRun(state: WorkspaceState, { runId, inputs, bundle, elapsedMs, stay }: { runId: string; inputs: RunInputs; bundle: LocalResultBundle; elapsedMs: number | null; stay: boolean }, select: WorkspaceRuntime["select"]): WorkspaceState {
-  const { project, displayModel, activeStudyId } = state.document;
-  const study = studyById(project, inputs.study.id);
-  if (!project || !study || study.type !== inputs.study.type) {
+  const before = studyById(state.document.project, inputs.study.id);
+  if (!before || before.type !== inputs.study.type) {
     return withNews({ ...state, run: IDLE_RUN }, "The run is done, but its study was deleted meanwhile, so its results are not kept.");
   }
+  const solvedDocument = inputs.unsized === undefined ? state.document : withSolvedMesh(state, inputs);
+  const study = studyById(solvedDocument?.project ?? null, inputs.study.id);
+  if (!solvedDocument?.project || !study) {
+    return withNews({ ...state, run: IDLE_RUN }, "The finer mesh is solved, but the study was changed meanwhile, so its results are not kept.");
+  }
+  const { project, displayModel, activeStudyId } = solvedDocument;
   const results = resultSessionReducer(state.results, {
     type: "completed",
     studyId: study.id,
@@ -286,7 +322,7 @@ function completeRun(state: WorkspaceState, { runId, inputs, bundle, elapsedMs, 
     elapsedMs
   });
   const record = createRunRecord({ runId, project: inputs.project, study: inputs.study, displayModel: inputs.displayModel, bundle });
-  const document = record ? { ...state.document, project: withRunRecord(withCopyKey(project, study.id, state.results[study.id]), record) } : state.document;
+  const document = record ? { ...solvedDocument, project: withRunRecord(withCopyKey(project, study.id, state.results[study.id]), record) } : solvedDocument;
   const finished = withPlainView({ ...state, document, results, run: IDLE_RUN }, null, study.id);
   if (study.id !== activeStudyId) return withNews(finished, `Results for ${study.name} are ready.`);
   const data = results[study.id]?.data ?? null;

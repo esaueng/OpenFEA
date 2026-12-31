@@ -11,6 +11,7 @@ import { runMeshOperation } from "../workers/meshOperations";
 import type { MeshWorkerPayloads } from "../workers/meshProtocol";
 import { solveRecorded } from "../workers/recordedSolve";
 import { answerFor } from "./answer";
+import { nextCheckStep, type CheckStep } from "./checkSteps";
 import { setupFingerprint } from "./runInputs";
 
 vi.stubGlobal("Worker", class {});
@@ -77,5 +78,34 @@ describe("the answer to a solved sample", { timeout: 120_000 }, () => {
     expect(bracket.answer(result, [record], accepted)).toMatchObject({ kind: "probably", next: [{ id: "use_finer_mesh", beyondCheck: true }, { id: "report" }], openPoints: [{ blocks: false, acceptedReason: "The casting has a fillet there" }] });
     // The run it asks for is one more mesh of the check, and settles it.
     expect(bracket.answer(await bracket.run("ultra"), [record], accepted)).toMatchObject({ kind: "yes" });
+  });
+
+  /** Does what the check asks for, step by step, with the study on the mesh it is solved on. */
+  async function checked(sample: SampleModelId, preset: MeshQuality) {
+    const part = await openSample(sample);
+    let mesh = preset;
+    let result = await part.run(mesh);
+    const records: MeshConvergenceRecord[] = [];
+    const done: CheckStep[] = [];
+    const onMesh = () => ({ ...part.study, meshSettings: { ...part.study.meshSettings, preset: mesh } });
+    for (let step = nextCheckStep(part.answer(result, records), onMesh()); step; step = nextCheckStep(part.answer(result, records), onMesh(), done)) {
+      done.push(step);
+      if (step.id === "compare") records.push(await part.check());
+      else if (step.id === "refine") result = await part.run(mesh = step.sizing.preset);
+    }
+    return { done, answer: part.answer(result, records) };
+  }
+
+  test("a check of the bar needs only the comparison, and ends with yes", async () => {
+    const { done, answer } = await checked("cantilever", "medium");
+    expect(done).toEqual([{ id: "compare", caseId: "case-default" }]);
+    expect(answer).toMatchObject({ kind: "yes", yields: { id: "yield", status: "pass" } });
+  });
+
+  test("a check of the bracket goes on to the ultra mesh, and leaves only the question about its corner", async () => {
+    const { done, answer } = await checked("bracket", "medium");
+    expect(done).toEqual([{ id: "compare", caseId: "case-default" }, { id: "refine", sizing: { preset: "ultra" } }]);
+    expect(answer).toMatchObject({ kind: "undecided", meshSteps: [], meshes: { status: "pass" }, openPoints: [{ id: "corner", blocks: true }] });
+    expect(answer.next.map(({ id }) => id)).toEqual(["use_part_with_fillets", "accept", "report"]);
   });
 });

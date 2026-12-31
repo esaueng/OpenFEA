@@ -1,5 +1,5 @@
-/* A slider for the size of a load: --at is where it stands and --limit what the part holds, both from 0 to 1. */
-.load-slider-track {
+/* A slider for a load, or for what is asked of the part: --at is where it stands and --limit what the part has, both from 0 to 1. */
+.value-slider {
   --thumb: 20px;
   --length: calc(100% - var(--thumb));
 
@@ -8,7 +8,7 @@
 }
 
 /* What is reached, what the part holds, and what is past that. */
-.load-slider-track::before {
+.value-slider::before {
   content: "";
   position: absolute;
   top: 9px;
@@ -24,7 +24,7 @@
   border-radius: 3px;
 }
 
-.load-slider-track > i {
+.value-slider > i {
   position: absolute;
   top: 4px;
   left: calc(var(--thumb) / 2 + var(--length) * var(--limit) - 1px);
@@ -34,7 +34,7 @@
   border-radius: 1px;
 }
 
-.load-slider-track > input {
+.value-slider > input {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -48,16 +48,16 @@
   touch-action: none;
 }
 
-.load-slider-track > input:active {
+.value-slider > input:active {
   cursor: grabbing;
 }
 
-.load-slider-track > input::-webkit-slider-runnable-track {
+.value-slider > input::-webkit-slider-runnable-track {
   height: 24px;
   background: none;
 }
 
-.load-slider-track > input::-webkit-slider-thumb {
+.value-slider > input::-webkit-slider-thumb {
   width: var(--thumb);
   height: var(--thumb);
   margin-top: 2px;
@@ -69,7 +69,7 @@
   transition: transform var(--dur-fast) var(--ease-out);
 }
 
-.load-slider-track > input::-moz-range-thumb {
+.value-slider > input::-moz-range-thumb {
   width: var(--thumb);
   height: var(--thumb);
   background: var(--color-on-action);
@@ -78,28 +78,28 @@
   box-shadow: var(--shadow-card);
 }
 
-.load-slider-track > input:is(:hover, :focus-visible)::-webkit-slider-thumb {
+.value-slider > input:is(:hover, :focus-visible)::-webkit-slider-thumb {
   transform: scale(1.12);
 }
 
 /* A finger gets more to take hold of than what is seen. */
 @media (max-width: 640px), (pointer: coarse) {
-  .load-slider-track > input {
+  .value-slider > input {
     inset: -8px 0;
     height: var(--control-h-touch);
   }
 
-  .load-slider-track > input::-webkit-slider-runnable-track {
+  .value-slider > input::-webkit-slider-runnable-track {
     height: var(--control-h-touch);
   }
 
-  .load-slider-track > input::-webkit-slider-thumb {
+  .value-slider > input::-webkit-slider-thumb {
     margin-top: 10px;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .load-slider-track > input::-webkit-slider-thumb {
+  .value-slider > input::-webkit-slider-thumb {
     transition: none;
   }
 }

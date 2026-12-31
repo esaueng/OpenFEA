@@ -1,4 +1,107 @@
-/* ---- The bar over the part ---- */
+/* ---- Over the part of a phone: what it shows. The switch itself is in lean.css. ---- */
+
+.shown-bar {
+  position: absolute;
+  z-index: calc(var(--z-viewer-overlay) + 1);
+  top: var(--sp-2);
+  left: 50%;
+  width: max-content;
+  max-width: calc(100% - 2 * var(--sp-2));
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  color: var(--color-text);
+  background: var(--color-surface);
+  border-radius: var(--radius-overlay);
+  box-shadow: var(--shadow-card);
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+/* Under it on an upright tablet. A phone has them in the sheet. */
+.shown-bar ~ .section-controls {
+  position: absolute;
+  z-index: var(--z-viewer-overlay);
+  top: calc(var(--control-h-xl) + 6px + 2 * var(--sp-2));
+  left: 50%;
+  width: min(420px, calc(100% - 2 * 124px));
+  margin: 0;
+  transform: translateX(-50%);
+}
+
+/* On an upright tablet the scale at the left keeps under it, and under the controls of a section. */
+.shown-bar ~ .viewer-column .analysis-legend {
+  --above: calc(var(--control-h-xl) + 6px + 2 * var(--sp-2));
+
+  top: var(--above);
+  max-height: calc(100% - var(--above) - var(--sp-3));
+}
+
+.shown-bar ~ .section-controls ~ .viewer-column .analysis-legend {
+  --above: calc(2 * var(--control-h-xl) + 6px + 3 * var(--sp-2));
+}
+
+@media (pointer: coarse) {
+  .shown-bar > .shown-switch > button {
+    min-height: var(--control-h-touch);
+  }
+}
+
+.shown-bar > .shown-button {
+  min-width: 0;
+  min-height: var(--control-h-xl);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  padding: 0 var(--sp-2);
+  color: var(--color-text-muted);
+  border-radius: var(--radius-md);
+  font-size: var(--fs-sm);
+}
+
+.shown-bar > .shown-button > :is(svg, small) {
+  flex: none;
+}
+
+.shown-bar > .shown-button[aria-expanded="true"] {
+  color: var(--color-text);
+  background: var(--color-surface-2);
+}
+
+.shown-bar > .bent-scale {
+  top: calc(100% + var(--sp-15));
+  right: 0;
+}
+
+.shown-bar .missed {
+  color: var(--color-past);
+}
+
+.shown-bar small {
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Each with its name under its sign, so that nothing moves as another one is chosen. */
+@media (max-width: 640px), (max-width: 980px) and (max-height: 640px) and (orientation: landscape) {
+  .shown-bar .shown-switch > button {
+    min-width: 50px;
+    min-height: var(--control-h-xl);
+    flex-direction: column;
+    gap: 1px;
+    padding: 0 var(--sp-15);
+    font-size: var(--fs-xs);
+    line-height: 16px;
+  }
+
+  .shown-bar .shown-switch .rest {
+    display: none;
+  }
+}
+
+/* ---- The bar over two compared parts ---- */
 
 .viewer-pane {
   position: relative;
@@ -66,7 +169,8 @@
   opacity: 0.6;
 }
 
-.result-bar .result-bar-case {
+.result-bar-case {
+  min-width: 0;
   display: flex;
   white-space: pre;
 }
@@ -78,11 +182,6 @@
 
 .result-bar-case > :last-child {
   flex: none;
-}
-
-/* The shown case keeps its whole name for longer. */
-.result-bar.short button[aria-pressed="false"] > .result-bar-case {
-  max-width: 150px;
 }
 
 .result-bar > .result-bar-menu {
@@ -117,30 +216,6 @@
   color: var(--color-text);
 }
 
-.result-bar small {
-  color: var(--color-text-muted);
-  font-size: var(--fs-xs);
-  font-variant-numeric: tabular-nums;
-}
-
-.result-bar-cases .missed,
-.result-bar-cases .missed small {
-  color: var(--color-past);
-}
-
-.result-bar-cases [aria-pressed="true"] small {
-  color: inherit;
-}
-
-.result-bar-note {
-  align-self: center;
-}
-
-/* "× 200" with its arrow. */
-.result-bar-room {
-  width: 66px;
-}
-
 /* Everything that can move has moved: names give way last. */
 .result-bar.tight > .result-bar-menu,
 .result-bar.tight > .result-bar-cases,
@@ -167,10 +242,8 @@
 
 .bent-scale {
   position: absolute;
-  top: calc(var(--control-h-lg) + 6px + 2 * var(--sp-2));
-  right: var(--sp-3);
   z-index: var(--z-popover);
-  width: min(300px, calc(100% - 2 * var(--sp-2)));
+  width: min(300px, calc(100vw - 2 * var(--sp-2)));
   display: grid;
   gap: var(--sp-2);
   padding: var(--sp-3);
@@ -192,11 +265,6 @@
     gap: var(--sp-1);
     margin: var(--sp-15) var(--sp-2) 0;
     padding: 2px;
-  }
-
-  .bent-scale {
-    top: calc(var(--control-h-touch) + 4px + 2 * var(--sp-15));
-    right: var(--sp-2);
   }
 }
 
@@ -579,14 +647,20 @@
   }
 }
 
-/* In a small view the scale is a band between the bar and the part. */
-.viewer-shell.compact.results-view {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+/* In a small view the scale is a band under the part, on the same ground. Over two compared parts it has a row of its own. */
+.viewer-shell:not(.comparing) > .legend-band {
+  position: absolute;
+  inset: auto 0 0;
+  background: none;
+  pointer-events: none;
+  text-shadow:
+    0 0 2px var(--color-viewport-bg),
+    0 0 2px var(--color-viewport-bg),
+    0 0 4px var(--color-viewport-bg);
 }
 
-.viewer-shell.compact :is(.viewer-canvas, .face-strip) {
-  grid-row: 2;
+.viewer-shell:not(.comparing) > .legend-band :is(button, input) {
+  pointer-events: auto;
 }
 
 .viewer-shell.compact .viewer-orbit-hint {
@@ -601,7 +675,6 @@
 }
 
 .legend-band {
-  grid-row: 1;
   position: relative;
   z-index: 1;
   display: grid;
@@ -670,9 +743,21 @@
   transform: translateX(-100%);
 }
 
+/* The band stands at the lower edge of the view, so the target reaches up over the colors, which take no press. */
 .legend-band .legend-end {
-  top: 1px;
-  height: 18px;
+  top: auto;
+  bottom: 1px;
+  height: 24px;
+  align-items: flex-end;
+  padding-bottom: 1px;
+}
+
+.legend-band .legend-end:hover:not(:disabled) {
+  background: none;
+}
+
+.legend-band .legend-end::after {
+  inset: 0 -8px;
 }
 
 .legend-band .legend-end.lowest {
@@ -739,6 +824,10 @@ button.view-label::after {
 }
 
 @media (pointer: coarse) {
+  .legend-band .legend-end {
+    height: var(--control-h-touch);
+  }
+
   button.view-label::after {
     inset: -6px;
   }

@@ -1,30 +1,22 @@
 /* The view cube, drawn by OrientationCube.tsx in units of its own: its box is 88 wide. */
 
+/* At the top right, in a wide window over the tools of the view. */
 .view-cube {
   --cube-size: 112px;
   position: absolute;
-  /* Its middle, over that of the button "Fit" in app.css. */
-  right: 112px;
-  bottom: 124px;
+  top: 142px;
+  right: 78px;
   z-index: var(--z-viewer-overlay);
   /* What the axes reach past the box at some turns. The labels of the view keep off all of it. */
   padding: 14px;
-  transform: translate(50%, 50%);
+  transform: translate(50%, -50%);
   pointer-events: none;
 }
 
-.viewer-shell.compact > .view-cube {
+.viewer-shell:not(.lean-view) > .view-cube {
   --cube-size: 88px;
-  right: 74px;
-  bottom: 96px;
-}
-
-/* In a wide window at the top right, over the tools of the view. */
-.viewer-shell.lean-view > .view-cube {
-  top: 142px;
-  right: 78px;
-  bottom: auto;
-  transform: translate(50%, -50%);
+  top: 116px;
+  right: 58px;
 }
 
 /* Without a part in that half there is nothing to turn. */

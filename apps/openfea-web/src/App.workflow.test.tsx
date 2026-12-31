@@ -1,16 +1,16 @@
 // @vitest-environment happy-dom
 import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { DisplayFace, SolveRecord, Study } from "@openfea/schema";
+import type { DisplayFace, Study } from "@openfea/schema";
 import { IDBFactory } from "fake-indexeddb";
 import "fake-indexeddb/auto";
 import { StrictMode, useEffect } from "react";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { App } from "./App";
 import type { CadViewer } from "./components/CadViewer";
 import { loadLocalRunResults, saveLocalRunResults } from "./lib/localResultsStore";
 import { buildLocalProjectFile, type LocalResultBundle } from "./projectFile";
 import { defaultWorkspaceServices } from "./state/services";
-import { computedResults, fakeSolver, sampleProject, staticResults, withGeneratedMesh } from "./state/testSupport";
+import { computedResults, fakeSolver, meshCheckRecord, sampleProject, solvedStress, staticResults, withGeneratedMesh } from "./state/testSupport";
 
 // The first test also loads the whole workspace, which takes seconds on a busy machine.
 configure({ asyncUtilTimeout: 15_000 });
@@ -63,15 +63,15 @@ const newProject = () => fireEvent.change(screen.getByLabelText("Part file"), { 
 
 /** Opens the setup where it is closed, and closes it where it is open. */
 const toggleSetup = () => fireEvent.click(document.querySelector<HTMLElement>(".settings-open") ?? screen.getByRole("button", { name: "Close the setup" }));
-/** Goes where all settings are listed, from the form that takes their place in a wide window. */
+/** Goes where all settings are listed, from the form or on a phone the table that takes their place. */
 function outline() {
-  if (!screen.queryByRole("tree", { name: "Project outline" }) && !document.querySelector(".phone-bar")) {
+  if (!screen.queryByRole("tree", { name: "Project outline" })) {
     for (const name of [/^Back to all /, /^Setup/]) {
       const back = screen.queryByRole("button", { name });
-      if (back) fireEvent.click(back);
+      if (back && back.getAttribute("aria-pressed") !== "true") fireEvent.click(back);
     }
-    const all = screen.getByRole("button", { name: "All settings" });
-    if (all.getAttribute("aria-pressed") === "false") fireEvent.click(all);
+    const all = screen.queryByRole("button", { name: "All settings" });
+    if (all && all.getAttribute("aria-pressed") !== "true") fireEvent.click(all);
   }
   return within(screen.getByRole("tree", { name: "Project outline" }));
 }
@@ -132,20 +132,6 @@ async function finishRun(maxStress = 3, results = staticResults) {
   await saveLocalRunResults(runId, results(runId, maxStress));
   await act(async () => { await solver.emit({ type: "complete", message: "Simulation complete.", elapsedMs: 900 }); });
   await waitFor(() => expect(openItem()).toBe("Results"));
-}
-
-/** Results of a solve that tells apart where the stress is, in MPa. */
-function solvedStress(runId: string, stresses: { corner?: number; rest: number }, meshTooCoarse = false): LocalResultBundle {
-  const bundle = computedResults(runId);
-  const peak = (stress: number) => ({ stress, safetyFactor: 276 / stress, pointMm: [0, 0, 0] as [number, number, number] });
-  const maxStress = Math.max(...Object.values(stresses));
-  const solveRecord: SolveRecord = {
-    version: 1,
-    mesh: { elementType: "Tet10", nodes: 2_000, elements: 900, totalDofs: 6_000, freeDofs: 5_900 },
-    equations: { residual: 1e-10, residualKind: "relative_residual", equilibriumError: 1e-10 },
-    stress: { elementPeak: maxStress, regions: { ...(stresses.corner ? { corner: { ...peak(stresses.corner), bandMm: 5, ...(meshTooCoarse ? { meshTooCoarse } : {}) } } : {}), rest: peak(stresses.rest) } }
-  };
-  return { ...bundle, summary: { ...bundle.summary, maxStress, safetyFactor: 276 / maxStress, solveRecord } as LocalResultBundle["summary"] };
 }
 
 async function solveSample() {
@@ -592,7 +578,7 @@ describe("running", () => {
     expect(main()).toEqual(["Run simulation"]);
     await startRun();
     await finishRun(3, (runId) => solvedStress(runId, { rest: 60 }));
-    expect(main()).toEqual(["Check with finer meshes"]);
+    expect(main()).toEqual(["Check"]);
     goTo("Mesh");
     fireEvent.change(screen.getByRole("textbox", { name: "Element size" }), { target: { value: "6" } });
     fireEvent.blur(screen.getByRole("textbox", { name: "Element size" }));
@@ -1043,19 +1029,21 @@ describe("the next step of the answer", () => {
   const coarsely = (runId: string) => solvedStress(runId, { corner: 180, rest: 60 }, true);
   const mainButton = () => document.querySelector<HTMLButtonElement>(".answer-actions .primary")!;
 
-  test("is one button: a finer mesh, solved again", async () => {
+  const failedCheck = async () => { throw new Error("The fine mesh has no volume."); };
+
+  test("is one button, that checks the answer with finer meshes", async () => {
+    defaultWorkspaceServices.runMeshConvergence = failedCheck;
     await openSample();
     await startRun();
     await finishRun(3, coarsely);
     expect(strip().getByRole("status").textContent).toMatch(/^Undecided\. Safety factor 4\.6 away from the sharp corner, asked 2\.$/);
-    expect(mainButton().textContent).toBe("Run with the fine mesh");
+    expect(mainButton().textContent).toBe("Check");
+    expect(mainButton().title).toBe("Check this answer");
     fireEvent.click(mainButton());
-    await waitFor(() => expect(solver.calls).toHaveLength(2));
-    expect(solver.calls[1]!.study.meshSettings.preset).toBe("fine");
-    await waitFor(() => expect(solver.isListening()).toBe(true));
-    await finishRun(3, coarsely);
-    // Results is open from the first run, so it does not tell that the second has ended.
-    await waitFor(() => expect(mainButton()?.textContent).toBe("Run with the ultra mesh"));
+    // One that fails ends it there, says why, and can be asked for again.
+    expect(await screen.findByText(/The fine mesh has no volume\./, { selector: ".workspace-notice *" })).toBeTruthy();
+    expect(solver.calls).toHaveLength(1);
+    expect(mainButton().textContent).toBe("Check");
     // Results that no longer belong to the study offer nothing but a new run.
     goTo("L1");
     fireEvent.change(screen.getByRole("textbox", { name: "Force" }), { target: { value: "2500" } });
@@ -1072,13 +1060,80 @@ describe("the next step of the answer", () => {
     await openSample();
     await startRun();
     await finishRun(3, (runId) => solvedStress(runId, { rest: 60 }));
-    fireEvent.click(strip().getByRole("button", { name: "Check with finer meshes" }));
+    fireEvent.click(strip().getByRole("button", { name: "Check" }));
     await waitFor(() => expect(checks).toHaveLength(1));
-    expect(strip().getByRole("status").textContent).toBe("Checking with finer meshes. Mesh 1 of 3: meshing.");
+    expect(strip().getByRole("status").textContent).toBe("Checking this answer. Step 1: comparing three meshes. Mesh 1 of 3: meshing.");
+    expect(strip().getByRole("button", { expanded: false }).textContent).toBe("Checking this answer, step 1, mesh 1 of 3");
     expect(isOutdated()).toBe(false);
     fireEvent.click(strip().getByRole("button", { name: "Stop" }));
     expect(checks[0]!.signal.aborted).toBe(true);
-    await waitFor(() => expect(strip().getByRole("button", { name: "Check with finer meshes" })).toBeTruthy());
+    await waitFor(() => expect(strip().getByRole("button", { name: "Check" })).toBeTruthy());
+  });
+
+  test("the check ends with the question about the corner, with the cursor in its reason", async () => {
+    defaultWorkspaceServices.runMeshConvergence = async (study, caseId, _probe, displayModel, { project }) =>
+      meshCheckRecord({ study: study as never, caseId, project: project!, displayModel: displayModel! }, [{ corner: 100, rest: 58 }, { corner: 140, rest: 60 }, { corner: 200, rest: 60 }]);
+    await openSample();
+    await startRun();
+    await finishRun(3, (runId) => solvedStress(runId, { corner: 140, rest: 60 }));
+    fireEvent.click(strip().getByRole("button", { name: "Check" }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Why does the stress there not matter?" })));
+    expect(strip().getByRole("status").textContent).toMatch(/^Undecided\./);
+    // Nothing is left to check, so the answer offers what is.
+    expect(strip().queryByRole("button", { name: "Check" })).toBeNull();
+  });
+
+  /** The view is 800 px high, and the answer as high as `answer` says. */
+  function giveHeights(answer: () => number): void {
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(800);
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(answer);
+    onTestFinished(() => void vi.restoreAllMocks());
+  }
+
+  test("the open answer says why it can be trusted, and puts the settings away where little of them would be left", async () => {
+    let height = 200;
+    giveHeights(() => height);
+    await openSample();
+    await startRun();
+    await finishRun(3, (runId) => solvedStress(runId, { rest: 60 }));
+    const toggle = () => fireEvent.click(document.querySelector(".answer-toggle")!);
+    toggle();
+    const reasons = within(strip().getByRole("list", { name: "Can it be trusted?" })).getAllByRole("listitem");
+    expect(reasons.map(({ textContent }) => textContent)).toEqual(["Mesh checkNot compared", "Force balance errorless than 0.1%", "Stress against yield22%"]);
+    expect(within(reasons[2]!).getByRole("img", { name: "Pass" })).toBeTruthy();
+    fireEvent.click(strip().getByRole("button", { name: "All results" }));
+    const isShown = () => [document.querySelector(".settings-card"), strip().queryByRole("list")].map(Boolean);
+    expect(isShown()).toEqual([true, false]);
+    toggle();
+    expect(isShown()).toEqual([true, true]);
+    toggle();
+    height = 500;
+    toggle();
+    expect(isShown()).toEqual([false, true]);
+  });
+
+  test.each([
+    ["makes the settings go", false],
+    ["never takes a form away from somebody who is in it", true]
+  ])("an open answer that grows %s", async (_name, isInForm) => {
+    let height = 100;
+    giveHeights(() => height);
+    const isShown = () => ({ settings: document.querySelector(".settings-card") !== null, answer: document.querySelector(".answer-card.open") !== null });
+    await openSample();
+    outline();
+    if (isInForm) goTo("L1");
+    await startRun();
+    fireEvent.click(document.querySelector(".answer-toggle")!);
+    expect(isShown()).toEqual({ settings: true, answer: true });
+    if (isInForm) {
+      field("Force").focus();
+      type(field("Force"), "25");
+    }
+    height = 500;
+    await saveLocalRunResults("run-local-1", solvedStress("run-local-1", { rest: 60 }));
+    await act(async () => { await solver.emit({ type: "complete", message: "Simulation complete.", elapsedMs: 900 }); });
+    await waitFor(() => expect(isShown()).toEqual({ settings: isInForm, answer: !isInForm }));
+    if (isInForm) expect(field("Force").value).toBe("25");
   });
 
   test("an open point is accepted with a reason, which counts until it is taken back", async () => {
@@ -1475,7 +1530,7 @@ describe("on a phone", () => {
   });
   afterEach(() => vi.restoreAllMocks());
 
-  const place = () => ["Outline", "Details", "Tables"].filter((name) => screen.getByRole("button", { name }).getAttribute("aria-pressed") === "true").join();
+  const place = () => ["Setup", "Details", "Tables"].filter((name) => screen.getByRole("button", { name }).getAttribute("aria-pressed") === "true").join();
   const escapeHere = () => fireEvent.keyDown(document.activeElement!, { key: "Escape" });
   const isIn = (selector: string) => document.activeElement!.closest(selector) !== null;
   const table = () => screen.queryByRole("region", { name: "Loads and cases" });
@@ -1490,41 +1545,40 @@ describe("on a phone", () => {
     await waitFor(() => expect(screen.queryByRole("button", { name: "Stop" })).toBeNull());
   };
 
-  test("a row of the outline leads to its form, with the keyboard in the panel", async () => {
+  test("a tile of the setup and a row of all settings lead to their form, with the keyboard in it", async () => {
     await openSample();
-    click("Outline");
-    expect(place()).toBe("Outline");
+    expect(place()).toBe("Setup");
+    click(/^Loads/);
+    expect(place()).toBe("Details");
+    await waitFor(() => expect(isIn(".side-panel h2")).toBe(true));
     goTo("L1");
     expect(place()).toBe("Details");
     expect(field("Force").value).toBe("1000");
     await waitFor(() => expect(isIn(".side-panel h2")).toBe(true));
   });
 
-  test("Escape leaves the outline, from a row and from the button that opened it", async () => {
+  test("Escape closes the form to the setup it was opened from", async () => {
     await openSample();
-    click("Outline");
-    item("L1").focus();
-    escapeHere();
-    expect(place()).toBe("Details");
+    goTo("L1");
     await waitFor(() => expect(isIn(".side-panel h2")).toBe(true));
-    click("Outline");
-    screen.getByRole("button", { name: "Outline" }).focus();
     escapeHere();
-    expect(place()).toBe("Details");
+    escapeHere();
+    expect(place()).toBe("Setup");
+    expect(screen.getByRole("tree", { name: "Project outline" })).toBeTruthy();
   });
 
-  test("a new study that is given up leads back to the outline", async () => {
+  test("a new study that is given up leads back to the button that asks for one", async () => {
     await openSample();
-    click("Outline");
+    outline();
+    screen.getByRole("button", { name: "New study" }).focus();
     click("New study");
     fireEvent.keyDown(screen.getByRole("dialog", { name: "New study" }), { key: "Escape" });
-    expect(place()).toBe("Outline");
+    expect(place()).toBe("Setup");
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "New study" })));
   });
 
   test("Escape in a table closes the table, not the form under it", async () => {
     await openSample();
-    click("Outline");
     goTo("L1");
     click("Tables");
     table()!.focus();
@@ -1549,7 +1603,6 @@ describe("on a phone", () => {
 
   test("a load put on a face while a table is open is asked for its size, with the cursor there", async () => {
     await openSample();
-    click("Outline");
     goTo("Loads");
     await waitFor(() => expect(isIn(".side-panel h2")).toBe(true));
     click("Tables");
@@ -1565,7 +1618,6 @@ describe("on a phone", () => {
     for (const stress of [3, 6]) {
       await startMainRun();
       await finishMainRun(stress);
-      click("Outline");
       goTo("L1");
       type(field("Force"), `${stress}00`);
       fireEvent.blur(field("Force"));
@@ -1582,14 +1634,14 @@ describe("on a phone", () => {
     });
     fireEvent.click(close);
     expect(screen.queryByRole("region", { name: "Comparison" })).toBeNull();
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Compare/ })));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: /^The part shows/ })));
   });
 
   test("a wide window takes over what is open, and gives it back", async () => {
     await setWindow(1440, 900);
     await openSample();
     await setWindow(390, 844);
-    click("Outline");
+    expect(place()).toBe("Setup");
     await setWindow(1440, 900);
     expect(document.querySelector(".phone-bar")).toBeNull();
     goTo("L1");
@@ -1605,7 +1657,6 @@ describe("on a phone", () => {
 
   test("what is typed stays when the window gets wide or narrow, also in the material library", async () => {
     await openSample();
-    click("Outline");
     goTo("L1");
     type(field("Force"), "2500");
     await setWindow(1440, 900);
@@ -1614,7 +1665,6 @@ describe("on a phone", () => {
     await setWindow(390, 844);
     expect(field("Force").value).toBe("abc");
     fireEvent.keyDown(field("Force"), { key: "Escape" });
-    click("Outline");
     goTo("Material");
     click(/^Change base material/);
     click(/Duplicate/);
@@ -1635,10 +1685,8 @@ describe("on a phone", () => {
 
   test("has the status in the bar, and what is refused also over the sheet", async () => {
     await openSample();
-    click("Outline");
     goTo("L1");
     type(field("Force"), "2 mm");
-    click("Outline");
     goTo("Material");
     expect(within(screen.getByRole("contentinfo")).getByRole("status").textContent).toMatch(/not taken/);
     expect(document.querySelector(".phone-news")!.textContent).toMatch(/not taken/);

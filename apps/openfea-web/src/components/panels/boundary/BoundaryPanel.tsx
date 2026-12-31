@@ -27,7 +27,7 @@ export function BoundaryPanel({ kind, project, study, displayModel, openEntry, e
   const offers = kind === "support" ? constraintTypes.length : loadTypes.length;
   const cases = loadColumns(study);
   return (
-    <Panel title={kind === "support" ? terms.supportsTitle : terms.loadsTitle} helper={offers ? HELPERS[kind][physics === "thermal" ? "thermal" : "structural"] : description}>
+    <Panel step={kind === "support" ? "supports" : "loads"} title={kind === "support" ? terms.supportsTitle : terms.loadsTitle} helper={offers ? HELPERS[kind][physics === "thermal" ? "thermal" : "structural"] : description}>
       {kind === "load" && loadTableRules(study).hasColumns && (cases.length > 1 || study.loads.length > 1) ? (
         <p className="load-cases-line">
           <span>{isOnePlainCase(study) ? "All loads act together." : `${cases.length} load case${cases.length > 1 ? "s" : ""}. New loads go into ${newLoadCase}.`}</span>

@@ -97,6 +97,18 @@ describe("while something is being worked out", () => {
     expect(strip().reason).toBe(`${column!.name} is solved on a coarse, a medium and a fine mesh. The results stay as they are. 2 more load cases are not checked yet.`);
   });
 
+  test("a check of the answer says which of its solves it is at, and what that one does", async () => {
+    const { store, studyId, strip, buttons, documents } = await open("static_stress", staticResults("run-1"));
+    store.update((state) => ({ ...state, check: { studyId, number: 3, step: { id: "refine", sizing: { preset: "ultra" } } } }));
+    // Between two solves.
+    expect(strip()).toMatchObject({ word: "Checking this answer", sentence: "Step 3: solving with the ultra mesh.", brief: "step 3" });
+    expect(buttons()).toEqual(["Stop"]);
+    store.update((state) => patchSlice(state, "run", { active: { studyId, runId: "run-2" } as never, progress: 42.4, phase: "Solving the equations (CG iteration 120).", timing: { estimatedRemainingMs: 8000 } }));
+    expect(strip()).toMatchObject({ sentence: "Step 3: solving with the ultra mesh. Solving the equations.", brief: "step 3, 42%, about 8 s left", progress: { share: 0.42 } });
+    documents.duplicateStudy(studyId);
+    expect(strip().sentence).toBe("Static stress: Step 3: solving with the ultra mesh. Solving the equations.");
+  });
+
   test("the phase has no counters, so a screen reader hears each phase once", () => {
     expect(phaseText("Solving the equations (CG iteration 12, residual 1.0e-3).")).toBe(phaseText("Solving the equations (CG iteration 13, residual 9.0e-4)."));
     expect(phaseText("Writing dynamic result frames 3 / 40.")).toBe("Writing dynamic result frames.");

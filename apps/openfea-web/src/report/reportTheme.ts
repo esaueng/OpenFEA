@@ -15,6 +15,9 @@ export const REPORT_THEME = {
   error: "#b0261d"
 } as const;
 
+/** The two sides of the gauge: `past` and `success` at 38 % on the card, as in the app. */
+export const REPORT_GAUGE_SIDES = { missed: "#d2a898", met: "#9bbbaa" } as const;
+
 /** In millimetres. */
 export const REPORT_LAYOUT = {
   margin: 18,

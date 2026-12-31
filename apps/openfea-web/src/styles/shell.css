@@ -37,6 +37,10 @@
   font-size: var(--fs-sm);
 }
 
+.outline-header .text-button + .text-button {
+  margin-left: auto;
+}
+
 .outline-tree {
   min-height: 0;
   flex: 1;
@@ -382,6 +386,8 @@
 .popup-menu {
   position: fixed;
   z-index: var(--z-popover);
+  /* As wide as its words need, also where it is opened near the right edge. */
+  width: max-content;
   min-width: 176px;
   max-width: min(360px, 100vw - 2 * var(--sp-2));
   max-height: min(420px, 100vh - 2 * var(--sp-2));
@@ -441,7 +447,7 @@
   padding-top: var(--sp-1);
 }
 
-.popup-menu button:has(> .popup-menu-check) {
+.popup-menu button:has(> :is(.popup-menu-check, .popup-menu-icon)) {
   gap: var(--sp-2);
 }
 
@@ -456,6 +462,19 @@
 
 .popup-menu-check {
   flex: none;
+  color: var(--color-chosen);
+}
+
+.popup-menu-icon {
+  flex: none;
+  color: var(--color-text-muted);
+}
+
+.popup-menu [aria-checked="true"]:has(> .popup-menu-icon) {
+  background: var(--color-selected);
+}
+
+.popup-menu :is(:hover, [aria-checked="true"]) > .popup-menu-icon {
   color: var(--color-chosen);
 }
 

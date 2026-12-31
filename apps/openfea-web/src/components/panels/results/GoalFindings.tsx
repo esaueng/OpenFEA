@@ -4,7 +4,9 @@ import type { GoalState, OpenPoint } from "../../../state/answer";
 import { ACCEPT_FORM_ID } from "../../../state/answerActions";
 import { isAnalysisAnswer, staticAnswerOf, type StudyAnswer } from "../../../state/answerRule";
 import { GOAL_STATE_WORDS, POINT_TITLES, goalLinesOf, pointDetails, pointStateText, reasonsOf, type GoalLine } from "../../../state/answerWords";
+import { goalPositions } from "../../../state/goalGauge";
 import { unbrokenText } from "../../../unitDisplay";
+import { GoalBar } from "../../GoalBar";
 import { SectionTitle } from "../PanelChrome";
 import type { RightPanelProps } from "../RightPanelProps";
 
@@ -13,6 +15,7 @@ const STATE_ICONS: Record<GoalState, LucideIcon> = { met: Check, missed: X, open
 /** What the goal asks against what the run found, and the places that stand between the two. `children` follow the table. */
 export function GoalFindings({ answer, onStepSelect, onShowPlace, onAcceptPoint, onWithdrawAcceptance, onAnswerAction, onOpenSheet, children }: { answer: StudyAnswer; children?: ReactNode } & Pick<RightPanelProps, "onStepSelect" | "onShowPlace" | "onAcceptPoint" | "onWithdrawAcceptance" | "onAnswerAction" | "onOpenSheet">) {
   const goals = goalLinesOf(answer);
+  const positions = goalPositions(answer);
   const staticAnswer = staticAnswerOf(answer);
   const meshes = staticAnswer?.meshes?.detail;
   // A plain static answer has this among its reasons.
@@ -32,7 +35,7 @@ export function GoalFindings({ answer, onStepSelect, onShowPlace, onAcceptPoint,
               </tr>
             </thead>
             <tbody>
-              {goals.map((goal) => <GoalRow key={goal.key} goal={goal} onShowPlace={onShowPlace} />)}
+              {goals.map((goal) => <GoalRow key={goal.key} goal={goal} position={positions[goal.key]} onShowPlace={onShowPlace} />)}
             </tbody>
           </table>
         ) : <SectionTitle>Goal</SectionTitle>}
@@ -65,12 +68,13 @@ export const GoalMark = ({ state }: { state: GoalState }) => {
   return <><Icon size={15} aria-hidden="true" />{GOAL_STATE_WORDS[state]}</>;
 };
 
-function GoalRow({ goal: { asked, found, state, place, where }, onShowPlace }: { goal: GoalLine } & Pick<RightPanelProps, "onShowPlace">) {
+function GoalRow({ goal: { asked, found, state, place, where }, position, onShowPlace }: { goal: GoalLine; position: number | undefined } & Pick<RightPanelProps, "onShowPlace">) {
   const inCase = place.caseName ? `${where ? "in" : "In"} ${place.caseName}` : "";
   return (
     <tr data-state={state}>
       <th scope="row">
         {unbrokenText(asked)}
+        {position === undefined ? null : <GoalBar position={position} state={state} />}
         {where || inCase ? <small>{unbrokenText([where, inCase].filter(Boolean).join(", "))}</small> : null}
         {place.pointMm ? <button className="text-button" type="button" onClick={() => onShowPlace?.(place)}>Show where</button> : null}
       </th>

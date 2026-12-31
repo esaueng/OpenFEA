@@ -1,0 +1,63 @@
+/* The gauge of the answer laid flat, in the rows of goals, runs and load cases: --at is from 0 to 1, with the goal at one half. */
+.goal-bar {
+  --dot: 10px;
+
+  position: relative;
+  display: block;
+  min-width: 72px;
+  height: 14px;
+}
+
+.goal-bar::before {
+  content: "";
+  position: absolute;
+  inset: 5px 0;
+  background: linear-gradient(
+    to right,
+    color-mix(in srgb, var(--color-past) 38%, var(--color-surface)) calc(50% - 2px),
+    transparent 0 calc(50% + 2px),
+    color-mix(in srgb, var(--color-success) 38%, var(--color-surface)) 0
+  );
+  border-radius: 2px;
+}
+
+.goal-bar::after {
+  content: "";
+  position: absolute;
+  top: 1px;
+  left: calc(50% - 1px);
+  width: 2px;
+  height: 12px;
+  background: var(--color-text-muted);
+  border-radius: 1px;
+}
+
+/* Hollow until it is settled either way. */
+.goal-bar > i {
+  position: absolute;
+  z-index: 1;
+  top: 2px;
+  left: calc((100% - var(--dot)) * var(--at));
+  width: var(--dot);
+  height: var(--dot);
+  background: var(--color-surface);
+  border: 2.5px solid var(--color-text);
+  border-radius: 50%;
+  transition: left 520ms var(--ease-out);
+}
+
+.goal-bar[data-state="met"] > i {
+  background: var(--color-success);
+  border-color: var(--color-success);
+}
+
+.goal-bar[data-state="missed"] > i {
+  background: var(--color-past);
+  border-color: var(--color-past);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .goal-bar > i {
+    transition: none;
+  }
+}

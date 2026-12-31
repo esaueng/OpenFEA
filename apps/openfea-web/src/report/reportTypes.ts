@@ -1,6 +1,7 @@
 import type { ResultProvenanceTier } from "@openfea/schema";
 import type { ValueCurve } from "../valueCurve";
 import type { Strip } from "../state/answerStrip";
+import type { GaugeReading } from "../state/goalGauge";
 
 /** Printed where the study or the result does not hold the value. */
 export const MISSING = "--";
@@ -29,6 +30,8 @@ export interface TitledReportTable extends ReportTable {
 /** What the report says first, in the words of the strip above the part. */
 export interface ReportStatement extends Pick<Strip, "sign" | "word" | "sentence"> {
   reasons: string[];
+  /** The figure it hangs on beside what is asked, where there is one. */
+  gauge?: Pick<GaugeReading, "found" | "caption" | "asked" | "isSettled"> & { position: number };
 }
 
 /** A place whose stress has no settled value, and what became of it. */

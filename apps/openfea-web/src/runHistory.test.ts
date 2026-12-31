@@ -102,9 +102,9 @@ describe("the table", () => {
     const { columns, rows } = runHistoryTable(history, study.id);
     expect(columns.map(({ label, units }) => `${label} ${units}`.trim())).toEqual(["Highest stress MPa", "Largest movement mm", "Safety factor, yield"]);
     expect(rows.map((row) => [row.runId, row.cells[0], row.setupChanges?.length ?? null])).toEqual([
-      ["run-3", { value: "82", change: "same" }, 0],
-      ["run-2", { value: "82", change: "−18%" }, 1],
-      ["run-1", { value: "100", change: null }, null]
+      ["run-3", { value: "82", stored: 82, change: "same" }, 0],
+      ["run-2", { value: "82", stored: 82, change: "−18%" }, 1],
+      ["run-1", { value: "100", stored: 100, change: null }, null]
     ]);
     expect(rows[1]!.cells[2]!.change).toBe("+22%");
     expect(rows[1]!.setupChanges![0]).toMatch(/^Part: .+ → thicker\.step$/);
@@ -113,6 +113,8 @@ describe("the table", () => {
   test("shows figures in the project's units with the same relative change", () => {
     const { columns, rows } = runHistoryTable({ ...history, unitSystem: "US" }, study.id);
     expect(columns[0]!.units).toBe("ksi");
+    // What a goal is held against stays in the unit the study stores it in.
+    expect(rows[2]!.cells[0]!.stored).toBe(100);
     expect(rows[2]!.cells[0]!.value).toBe("14.5");
     expect(rows[1]!.cells[0]!.change).toBe("−18%");
   });
@@ -120,8 +122,8 @@ describe("the table", () => {
   test("gives a temperature change in degrees, not as a share", () => {
     const heat = (runId: string, value: number) => recordOf(runId, 1, { patch: { figures: [{ id: "temperature", value, units: "°C" }] } });
     const heated = withRecords(heat("run-1", 80), heat("run-2", 92.5));
-    expect(runHistoryTable(heated, study.id).rows[0]!.cells).toEqual([{ value: "92.5", change: "+12.5°" }]);
-    expect(runHistoryTable({ ...heated, unitSystem: "US" }, study.id).rows[0]!.cells).toEqual([{ value: "198.5", change: "+22.5°" }]);
+    expect(runHistoryTable(heated, study.id).rows[0]!.cells).toEqual([{ value: "92.5", stored: 92.5, change: "+12.5°" }]);
+    expect(runHistoryTable({ ...heated, unitSystem: "US" }, study.id).rows[0]!.cells).toEqual([{ value: "198.5", stored: 92.5, change: "+22.5°" }]);
   });
 
   test("has no column for a figure that is only kept to compare meshes", () => {
@@ -149,9 +151,9 @@ describe("the table", () => {
     const { columns, rows } = runHistoryTable(history, study.id, new Map([["run-3", judged(30, "−25%")], ["run-2", judged(40)]]));
     expect(columns.map(({ label }) => label)).toEqual(["Highest stress, judged", "Largest movement"]);
     expect(rows.map(({ cells }) => cells[0])).toEqual([
-      { value: "30", change: "−25%" },
-      { value: "40", change: null },
-      { value: "100", change: null, wholePart: true }
+      { value: "30", stored: 30, change: "−25%" },
+      { value: "40", stored: 40, change: null },
+      { value: "100", stored: 100, change: null, wholePart: true }
     ]);
     expect(rows[1]!.cells[1]!.change).toBe("+100%");
     // Also where none is known, but not where the answers leave nothing out.

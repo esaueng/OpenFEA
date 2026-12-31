@@ -107,6 +107,21 @@ test("nothing is assigned or suggested until a material is chosen", async () => 
   expect(screen.getByRole("radio", { name: /^CNC/ })).toBeTruthy();
 });
 
+test("a usual material takes one press, for the body that is open", async () => {
+  const { assigned, steps } = await materialStep();
+  const usual = (name: string) => within(screen.getByRole("group", { name: "Usual materials" })).getByRole("button", { name });
+  const before = steps();
+  expect(usual("Aluminum 6061").getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(usual("Aluminum 6061"));
+  expect(steps()).toBe(before);
+  fireEvent.click(row("Body 2"));
+  fireEvent.click(usual("Steel"));
+  expect(assigned()).toEqual({ model: "mat-aluminum-6061", "step-object-2": "mat-steel" });
+  expect(steps()).toBe(before + 1);
+  expect([usual("Steel"), usual("Aluminum 6061")].map((item) => item.getAttribute("aria-pressed"))).toEqual(["true", "false"]);
+  expect(shown()).toContain("Steel");
+});
+
 test("choosing the process or the material it already has stores nothing", async () => {
   // As the samples store it: without the process, which then is the usual one.
   const { steps } = await materialStep([{ id: "one", bodyId: "step-object-1", materialId: "mat-aluminum-6061", selectionRef: "selection-body", status: "complete" } as Study["materialAssignments"][number]]);

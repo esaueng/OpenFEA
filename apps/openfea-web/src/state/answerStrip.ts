@@ -12,10 +12,11 @@ import type { Gap } from "./gaps";
 import { liveStrip, type LiveStripInput } from "./liveAnswer";
 import { goalOf, goalText, isStartingGoal } from "./goals";
 import { USUAL_MATERIALS } from "./materialCommands";
+import { checkStepText, withCheck } from "./checkSteps";
 import { checkableCases } from "./meshCheck";
 import { studyById } from "./projectDocument";
 import type { ResultSession } from "./resultSession";
-import type { ImportState, MeshState, RunState, SetupState, StudyFailure, WorkspaceState } from "./workspaceState";
+import type { CheckState, ImportState, MeshState, RunState, SetupState, StudyFailure, WorkspaceState } from "./workspaceState";
 
 export type StripSign = "met" | "probable" | "undecided" | "missed" | "problem" | "outdated" | "question" | "holding" | "before";
 
@@ -49,6 +50,7 @@ export interface StripInput {
   takeOver: Study | null;
   run: Pick<RunState, "active" | "progress" | "phase" | "timing" | "failure" | "stoppedStudyId">;
   mesh: MeshState;
+  check?: CheckState | null;
   session: ResultSession | null;
   answer: StudyAnswer | null;
   /** While the rule for this result is not there yet. */
@@ -83,7 +85,8 @@ export function answerStrip(input: StripInput): Strip {
   if (run.stoppedStudyId === study.id) return stoppedStrip(input);
   if (!isShown) return readyStrip(input);
   if (awaitedRule) return awaitedRule.failed ? RULE_MISSING : OPENING;
-  const statement = resultStatement(input);
+  const said = resultStatement(input);
+  const statement = { ...said, actions: withCheck(said.actions, input.answer, study) };
   return session?.outdatedBy && !input.isOnResult ? { ...statement, sentence: session.outdatedBy } : statement;
 }
 
@@ -133,7 +136,25 @@ function stoppedStrip({ session, answer }: StripInput): Strip {
 /** Word and sentence in one line, where the two do not stand apart. */
 export const statementText = ({ word, sentence }: Pick<Strip, "word" | "sentence">) => [word && `${word}.`, sentence].filter(Boolean).join(" ");
 
-function workInProgress({ project, study, displayModel, run, mesh }: StripInput): Strip | null {
+/** A check says which of its solves it is at, and what that one does. */
+function workInProgress(input: StripInput): Strip | null {
+  const { project, study, run, mesh, check } = input;
+  if (!check) return solveInProgress(input);
+  const elsewhere = check.studyId === study.id ? "" : `${studyById(project, check.studyId)?.name}: `;
+  const doing = run.active ? phaseText(run.phase) : mesh.convergence?.progress;
+  const { progress, reason } = solveInProgress(input) ?? {};
+  // "Mesh 2 of 3: solving." is in the card over the part "mesh 2 of 3".
+  const [briefly] = (mesh.convergence ? lowerFirst(mesh.convergence.progress) : progress?.text ?? "").split(":");
+  return {
+    word: "Checking this answer",
+    sentence: [`${elsewhere}Step ${check.number}: ${checkStepText(check.step, project.unitSystem)}.`, doing].filter(Boolean).join(" "),
+    brief: [`step ${check.number}`, briefly].filter(Boolean).join(", "),
+    progress, reason,
+    actions: STOP
+  };
+}
+
+function solveInProgress({ project, study, displayModel, run, mesh }: StripInput): Strip | null {
   const { studyId } = run.active ?? mesh.convergence ?? mesh.active ?? {};
   const elsewhere = studyId === undefined || studyId === study.id ? "" : `${studyById(project, studyId)?.name}: `;
   if (run.active) {

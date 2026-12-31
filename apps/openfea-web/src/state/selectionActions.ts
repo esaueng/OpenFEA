@@ -1,6 +1,7 @@
 import type { DisplayFace, Study } from "@openfea/schema";
 import { connectionProblem, EMPTY_CONNECTION_PAIR, isConnected, newConnection, pickConnectionFace, type ConnectionPair } from "../connections";
 import { applyFacePick, selectionCountLabel, workingSelectionFaceIds, type FacePick } from "../components/viewer/selection";
+import { inPointerWords } from "../hooks/useMediaQuery";
 import { createNamedFaceSelection, deleteNamedSelection, faceSelectionForFace, faceSelectionLookup, managedNamedSelections, namedSelectionFacesFor, renameNamedSelection, selectionFaceIds, workingSelectionForNamedSelection } from "../namedSelections";
 import { stepFaceRecordForId } from "../stepFaces";
 import type { PayloadObjectSelection } from "../workspaceViewTypes";
@@ -12,7 +13,7 @@ import { say, type WorkspaceRuntime } from "./runtime";
 import { stepRegistryOf } from "./stepRegistry";
 import type { StepId } from "./steps";
 import { patchedStudy } from "./studyEdit";
-import { EMPTY_SELECTION, patchSlice, studyOf, withMessage, withNews, type SelectionState, type WorkspaceState } from "./workspaceState";
+import { EMPTY_SELECTION, patchSlice, studyOf, withForm, withMessage, withNews, type SelectionState, type WorkspaceState } from "./workspaceState";
 
 type Point = [number, number, number];
 
@@ -73,7 +74,7 @@ export function createSelectionActions(runtime: WorkspaceRuntime, documentAction
     /**
      * Select, then act: a pick only chooses the face, and its card or a panel acts on it.
      * With Ctrl or Cmd it is added to the open entry, or taken off it, while something on screen says that it is open.
-     * While joining bodies, a pick without a card chooses one side of the connection.
+     * While joining bodies, a pick without a card chooses one side of the connection. Where the form that says so is out of sight, it only brings that back.
      * While faces are added to the picked ones, every pick adds one or takes it away.
      */
     pickFace(face: DisplayFace, point?: Point, payloadObject?: PayloadObjectSelection, { intent, card = null }: FacePick = { intent: "replace" }): void {
@@ -84,6 +85,9 @@ export function createSelectionActions(runtime: WorkspaceRuntime, documentAction
         store.update((state) => withDisplayFace(state, face));
         entries.toggleFace(openEntry, face);
         return;
+      }
+      if (!adding && !card && store.getState().navigation.activeStep === "connections" && runtime.select.shownStep(store.getState()) === null) {
+        return edits.change((state) => withMessage(withForm(state), inPointerWords("Click the two faces to connect.")));
       }
       store.update((state) => {
         if (!adding) {

@@ -247,7 +247,8 @@ describe("no", () => {
 
   test("a part that gave way under part of the load", () => {
     const answer = down({ stress: { rest: 60 }, summary: { nonlinear: { loadFraction: 0.62 } as StructuralResultSummary["nonlinear"] } });
-    expect(answer).toMatchObject({ kind: "no", sentence: "Gives way before the full load.", goals: [{ state: "missed" }] });
+    expect(answer).toMatchObject({ kind: "no", sentence: "Gives way before the full load.", goals: [{ state: "missed" }], isOfPartLoad: true });
+    expect(down({ stress: { rest: 60 } })).not.toHaveProperty("isOfPartLoad");
     expect(answer.reasons[0]).toContain("The part carries 62% of the applied load.");
   });
 
@@ -737,6 +738,12 @@ describe("the distance from which the stress is judged", () => {
     return { ...record, rungs: record.rungs.map((rung, mesh) => ({ ...rung, regions: meshes[mesh]!, rawElementPeakVonMises: meshes[mesh]!.corner!.stress })) };
   };
 
+  test("does not pass the stress against yield where what lies nearer than the chosen distance is past it", () => {
+    const study = { ...accept("corner", studyWith({ goal: { safetyFactor: 1.2 } })), judgedFromMm: { corner: 8 } };
+    const { yields } = down(withCurves(corner([[0, 500], [4, 300], [8, 200]], 300)), [], study);
+    expect(yields).toMatchObject({ value: "109%", status: "check" });
+  });
+
   test("nobody chose one: the answer is the one without the curve", () => {
     const { curve: _curve, ...without } = curved(STEEP);
     expect(onCorner(baseStudy)).toEqual(down(withCurves({ corner: without, rest: at(60) })));
@@ -884,5 +891,77 @@ describe("the distance from which the stress is judged", () => {
     const study = { ...accept("corner"), goal: { safetyFactor: 0.5, maxDisplacementMm: 1 } };
     const values = withCurves(corner([[0, 500], [4, 300], [8, 200]], 300));
     expect(down(values, [], from({ corner: 8 }, study))).toMatchObject({ kind: "undecided", sentence: "The material yields before this load, so the part moves more than calculated." });
+  });
+});
+
+describe("what a check with finer meshes solves", () => {
+  test("is named also while the answer asks for something else first", () => {
+    const held = down({ stress: { corner: 180, rest: 60 } });
+    expect(actions(held)).toEqual(["use_part_with_fillets", "accept", "check_finer_meshes", "report"]);
+    expect(held.meshSteps).toEqual([{ id: "check_finer_meshes", caseId: "down" }]);
+    // The corner hides that the rest still rises.
+    const rising = down({ stress: { corner: 180, rest: 60 } }, [check("down", [[100, 140, 180], [50, 56, 60]], ["corner", "rest"])]);
+    expect(actions(rising)).toEqual(["use_part_with_fillets", "accept", "report"]);
+    expect(rising.meshSteps).toEqual([{ id: "use_finer_mesh", beyondCheck: true }]);
+  });
+
+  test("has the comparisons of all load cases first, and one finer mesh for all of them", () => {
+    const result = resultOf(variant("down", { stress: { rest: 60 } }), variant("side", { stress: { rest: 40 } }));
+    const answer = ask({ result, project: projectWith([check("down", [[50, 56, 60]], ["rest"])]) });
+    expect(answer.meshSteps).toEqual([{ id: "check_finer_meshes", caseId: "side" }, { id: "use_finer_mesh", beyondCheck: true }]);
+  });
+
+  test("goes past the comparison where its last two meshes differ, whatever mesh this run is on", () => {
+    // The finest meets the goal and this run misses it.
+    const answer = down({ stress: { rest: 150 } }, [check("down", [[150, 145, 130]], ["rest"])]);
+    expect(answer).toMatchObject({ kind: "undecided", meshSteps: [{ id: "use_finer_mesh", beyondCheck: true }] });
+  });
+
+  test("knows which typed element size the comparison has reached", () => {
+    const records = [check("down", [[50, 56, 60]], ["rest"])];
+    // As many elements as the medium mesh of 1242, where the fine one has 2880.
+    const typed = studyWith({ meshSettings: { ...baseStudy.meshSettings, targetSizeMm: 10 } });
+    expect(down({ stress: { rest: 60 }, record: { mesh: { elementType: "Tet10", nodes: 2_500, elements: 1_242, totalDofs: 7_500, freeDofs: 7_000 } } }, records, typed).comparedSizeMm).toBeCloseTo(7.555, 3);
+    expect(down({ stress: { rest: 60 } }, records).comparedSizeMm).toBeUndefined();
+    // Also where the meshes are too alike to be compared.
+    const alike = { ...records[0]!, rungs: records[0]!.rungs.map((rung, mesh) => ({ ...rung, actualElementCount: [1_200, 1_242, 2_880][mesh]! })) };
+    const answer = down({ stress: { rest: 60 }, record: { mesh: { elementType: "Tet10", nodes: 2_500, elements: 1_242, totalDofs: 7_500, freeDofs: 7_000 } } }, [alike], typed);
+    expect(answer.meshSteps).toEqual([{ id: "use_finer_mesh", beyondCheck: true }]);
+    expect(answer.comparedSizeMm).toBeCloseTo(7.555, 3);
+  });
+
+  test("is nothing once the meshes agree, only a comparison for a shortfall, and absent where a figure means nothing", () => {
+    expect(down({ stress: { rest: 60 } }, [check("down", [SETTLED], ["rest"])]).meshSteps).toBeUndefined();
+    expect(down({ stress: { rest: 200 } })).toMatchObject({ kind: "no", meshSteps: [{ id: "check_finer_meshes", caseId: "down" }] });
+    expect(down({ stress: { rest: 60 }, record: { equations: { residual: 1, residualKind: "relative_residual", equilibriumError: 1 } } })).toMatchObject({ kind: "undecided", next: [{ id: "go_to" }] });
+    expect(down({ stress: { rest: 60 }, record: { equations: { residual: 1, residualKind: "relative_residual", equilibriumError: 1 } } }).meshSteps).toBeUndefined();
+  });
+});
+
+describe("how far the stress is from yield", () => {
+  test("is one of the checks, away from the places that have no settled stress", () => {
+    expect(down({ stress: { corner: 300, rest: 60 } }).yields).toEqual({ id: "yield", label: "Stress against yield", value: "22%", status: "pass", detail: "Closest to yield is 60 MPa away from the sharp corner. The material there yields at 276 MPa." });
+    expect(down({ stress: { rest: 300 } }).yields).toMatchObject({ value: "109%", status: "check", detail: "Closest to yield is 300 MPa. The material there yields at 276 MPa. The material yields before this load, so the part moves more than calculated." });
+  });
+
+  test("counts a place that finer meshes have settled, as the safety factor beside it does", () => {
+    const edge = down({ stress: { held_edge: 180, rest: 60 } }, [check("down", [[176, 179, 180], [57, 59, 60]], ["held_edge", "rest"])], studyWith({ goal: { safetyFactor: 1.5 } }));
+    expect(edge).toMatchObject({ kind: "yes", sentence: "Safety factor 1.533, asked 1.5.", settledPlaces: ["held_edge"], yields: { value: "65%", status: "pass" } });
+    const corner = down({ stress: { corner: 400, rest: 60 } }, [check("down", [[390, 398, 400], [57, 59, 60]], ["corner", "rest"])], studyWith({ goal: { safetyFactor: 0.5 } }));
+    expect(corner.yields).toMatchObject({ value: "145%", status: "check", detail: "Closest to yield is 400 MPa. The material there yields at 276 MPa." });
+  });
+
+  test("says that it leaves places out where no stress is asked for", () => {
+    const moves = down({ stress: { corner: 400, held_edge: 500, rest: 60 } }, [], studyWith({ goal: { maxDisplacementMm: 1 } }));
+    expect(moves.yields).toMatchObject({ value: "22%", detail: "Closest to yield is 60 MPa away from sharp corners and held edges. The material there yields at 276 MPa." });
+  });
+
+  test("names the load case, and speaks of the place with the least room rather than of the highest stress", () => {
+    const answer = ask({ result: resultOf(variant("down", { stress: { rest: 60 } }), variant("side", { stress: { rest: 200 } })) });
+    expect(answer.yields).toMatchObject({ value: "72%", detail: "Closest to yield is 200 MPa for Side. The material there yields at 276 MPa." });
+  });
+
+  test("is left out where the run does not say", () => {
+    expect(down({ stress: { rest: 60 }, record: null }).yields).toBeUndefined();
   });
 });

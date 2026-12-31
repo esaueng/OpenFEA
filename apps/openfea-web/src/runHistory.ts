@@ -203,7 +203,7 @@ export interface RunHistoryRow {
   /** What the safety factor is held against, where that differs in the table. */
   strength?: string;
   /** One cell for each column; null where the run has no such figure. `wholePart` where a judged one is not known. */
-  cells: Array<{ value: string; change: string | null; wholePart?: boolean } | null>;
+  cells: Array<{ value: string; /** In mm, or in the one unit it has. */ stored: number; change: string | null; wholePart?: boolean } | null>;
   number?: number;
   /** What the setup did differently from the run it is compared with; null when there is none. */
   setupChanges: string[] | null;
@@ -277,6 +277,7 @@ export function runHistoryTable(project: Pick<Project, "runHistory" | "unitSyste
       const isAlike = earlier && earlier.loadFraction === record.loadFraction && (!isJudgedFigure(id) || judged?.has(earlier.runId) === judged?.has(record.runId));
       return {
         value: formatResultNumber(value),
+        stored: figureForUnits(after, "SI").value,
         change: compared ? compared[id] ?? null : before && isAlike ? figureChange(figureForUnits(before, project.unitSystem).value, value, definitionOf(id).change) : null,
         ...(judged && isJudgedFigure(id) && !judged.has(record.runId) && !record.figures.some((figure) => figure.id === "plastic_strain" && figure.value > 0) ? { wholePart: true } : {})
       };

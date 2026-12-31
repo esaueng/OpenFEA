@@ -5,6 +5,7 @@ import { directionComponents, directionOptionLabel, directionProblem, loadDirect
 import { AXIS_DIRECTION_VECTORS, axisCrossesFace, LOAD_DIRECTION_LABELS, type LoadDirectionChoice, type LoadDirectionLabel } from "../../../loadPreview";
 import { displayFacesForEntry } from "../../../supportDescriptions";
 import { StoredVectorField } from "../StoredField";
+import { DirectionButtons, type FaceSide } from "./DirectionButtons";
 
 type AxisLabel = keyof typeof AXIS_DIRECTION_VECTORS;
 
@@ -12,49 +13,49 @@ const AXES = LOAD_DIRECTION_LABELS.filter((label): label is AxisLabel => label i
 const TYPED = "typed";
 const FIXED = "fixed";
 
-/**
- * The direction of a load: a side of its face, a global axis, or typed
- * components. A pressure has only the two sides, and a bearing load crosses the
- * axis of its hole or pin. Without `typed` the components are not asked for here.
- */
-export function DirectionSelect({ load, study, displayModel, typed = true, onChange }: {
+interface DirectionProps {
   load: Load;
   study: Study;
   displayModel: DisplayModel;
-  typed?: boolean;
   onChange: (direction: LoadDirectionChoice) => void;
-}) {
-  const [asksComponents, setAsksComponents] = useState(false);
+}
+
+/**
+ * What the direction of a load can be: a side of its face, a global axis, or typed components. A pressure
+ * has only the two sides, and a bearing load crosses the axis of its hole or pin.
+ */
+function directionChoices({ load, study, displayModel }: Omit<DirectionProps, "onChange">) {
   const { alongFaceNormal, acrossCylinder } = LOAD_DEFINITIONS[load.type];
   const { choice } = loadDirectionOnFaces(load, study, displayModel);
   const face = displayFacesForEntry(study, displayModel, load)[0];
-  const showsComponents = asksComponents || Array.isArray(choice);
-  const value = showsComponents ? TYPED : choice === null ? FIXED : choice as string;
-  const sides: ReadonlyArray<[LoadDirectionLabel, string]> = alongFaceNormal
+  const sides: ReadonlyArray<[FaceSide, string]> = alongFaceNormal
     ? [["Opposite normal", "Into the face"], ["Normal", "Out of the face (suction)"]]
     : acrossCylinder ? [] : [["Opposite normal", directionOptionLabel("Opposite normal")], ["Normal", directionOptionLabel("Normal")]];
+  const crossesHole = (axis: AxisLabel) => !acrossCylinder || axisCrossesFace(axis, face, displayModel);
+  return { choice, face, sides, axes: alongFaceNormal ? null : crossesHole };
+}
+
+/** The direction in the form of a load, each with one press. The components are typed in the same place. */
+export function DirectionField({ onChange, ...about }: DirectionProps) {
+  const { load, displayModel } = about;
+  const [asksComponents, setAsksComponents] = useState(false);
+  const { choice, face, sides, axes } = directionChoices(about);
+  const isTyped = asksComponents || Array.isArray(choice);
   return (
     <>
-      <label className="field">
-        <span>Direction</span>
-        <select
-          value={value}
-          onChange={(event) => {
-            const next = event.currentTarget.value;
-            setAsksComponents(next === TYPED);
-            if (next !== TYPED) onChange(next as LoadDirectionLabel);
-          }}
-        >
-          {choice === null && <option value={FIXED} disabled>Fixed, not square to the face</option>}
-          {sides.map(([side, label]) => <option key={side} value={side}>{label}</option>)}
-          {!alongFaceNormal && AXES.map((axis) => {
-            const usable = !acrossCylinder || axisCrossesFace(axis, face, displayModel);
-            return <option key={axis} value={axis} disabled={!usable}>{directionOptionLabel(axis)}{usable ? "" : " (along the hole or pin)"}</option>;
-          })}
-          {!alongFaceNormal && (typed || showsComponents) && <option value={TYPED}>Other: X, Y and Z</option>}
-        </select>
-      </label>
-      {typed && showsComponents && (
+      <DirectionButtons
+        chosen={isTyped || choice === null ? null : choice as LoadDirectionLabel}
+        sides={sides}
+        axes={axes}
+        isTyped={isTyped}
+        onChoose={(direction) => {
+          setAsksComponents(false);
+          onChange(direction);
+        }}
+        onType={() => setAsksComponents(true)}
+      />
+      {choice === null && !isTyped ? <p className="field-note">Fixed, not square to the face.</p> : null}
+      {isTyped ? (
         <>
           <StoredVectorField
             name="Direction components"
@@ -66,7 +67,27 @@ export function DirectionSelect({ load, study, displayModel, typed = true, onCha
           />
           <p className="field-note">Along the global axes. Only the direction counts, not the length: 1, 0, -1 points halfway between +X and -Z.</p>
         </>
-      )}
+      ) : null}
     </>
+  );
+}
+
+/** The same in one row, for the box at the arrow. One with typed components says so, and they are typed in the form. */
+export function DirectionSelect({ onChange, ...about }: DirectionProps) {
+  const { choice, sides, axes } = directionChoices(about);
+  const isTyped = Array.isArray(choice);
+  return (
+    <label className="field">
+      <span>Direction</span>
+      <select value={isTyped ? TYPED : choice === null ? FIXED : choice as string} onChange={(event) => onChange(event.currentTarget.value as LoadDirectionLabel)}>
+        {choice === null && <option value={FIXED} disabled>Fixed, not square to the face</option>}
+        {sides.map(([side, label]) => <option key={side} value={side}>{label}</option>)}
+        {axes && AXES.map((axis) => {
+          const usable = axes(axis);
+          return <option key={axis} value={axis} disabled={!usable}>{directionOptionLabel(axis)}{usable ? "" : " (along the hole or pin)"}</option>;
+        })}
+        {isTyped && <option value={TYPED}>Other: X, Y and Z</option>}
+      </select>
+    </label>
   );
 }

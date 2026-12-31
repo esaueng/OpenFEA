@@ -53,7 +53,7 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
   /**
    * Runs one replacement. It is dropped when another starts or the user edits
    * the project before it finishes, so late work never overwrites newer work.
-   * What a run or the mesher writes into the project meanwhile goes with it.
+   * What a run, the mesher or the check of the answer writes into the project meanwhile goes with it.
    */
   async function replace<Loaded>(load: (signal: AbortSignal, isCurrent: () => boolean) => Promise<Loaded>, show: (loaded: Loaded) => void, startingFrom: ImportState["startingFrom"] = null): Promise<ReplacementOutcome> {
     current?.abort();
@@ -61,12 +61,15 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
     const controller = new AbortController();
     current = controller;
     const edits = (state: WorkspaceState) => state.document.undo;
-    const source = edits(store.getState());
+    let source = edits(store.getState());
     /** Without a project there is nothing to overwrite: the open one was deleted meanwhile. */
     const isUnedited = (state: WorkspaceState) => !state.document.project || edits(state) === source;
     const isCurrent = () => current === controller && !controller.signal.aborted && isUnedited(store.getState());
     const dropped = () => (current === controller && store.getState().document.project ? "edited" : "overtaken");
     const stopWatching = watch(store, edits, () => {
+      const now = edits(store.getState());
+      // The check of the answer took a finer mesh, which is no edit of the user's.
+      if (now.at(-1)?.byCheck && now.at(-2) === source.at(-1)) source = now;
       if (!isUnedited(store.getState())) controller.abort();
     });
     try {

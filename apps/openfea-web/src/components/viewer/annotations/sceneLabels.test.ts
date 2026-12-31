@@ -27,10 +27,10 @@ describe("scene label colours", () => {
   });
 });
 
-const viewport = { width: 800, height: 600 };
+const WIDE = { width: 800, height: 600 };
 
 /** A cube of side 2 seen from +Z, with the places of labels around it. */
-function cubeWith(places: Array<{ at: [number, number, number]; label: SceneLabel }>) {
+function cubeWith(places: Array<{ at: [number, number, number]; label: SceneLabel }>, viewport = WIDE) {
   const scene = new THREE.Scene();
   const part = new THREE.Group();
   part.userData.openfeaSectionClippable = true;
@@ -46,9 +46,9 @@ function cubeWith(places: Array<{ at: [number, number, number]; label: SceneLabe
   camera.position.set(0, 0, 10);
   scene.updateMatrixWorld(true);
   camera.updateMatrixWorld(true);
-  const shown = () => {
+  const shown = (widest?: number) => {
     const labels = labelsOf(scene);
-    return labelsOnScreen(labels, sightOf(labels, scene, camera), camera, viewport);
+    return labelsOnScreen(labels, sightOf(labels, scene, camera), camera, viewport, widest);
   };
   return { scene, camera, shown };
 }
@@ -79,6 +79,18 @@ describe("the place of a label", () => {
     expect(sightOf(labelsOf(scene), scene, camera, new Map([["support", { end: 0, behind: true }]])).get("support")!.end).not.toBe(0);
   });
 
+  test("gives up the word for the far side before a part of its value, in a narrow view", () => {
+    const places = [{ at: [0, 0, -1] as [number, number, number], label: { id: "peak", text: "Highest 13.52 MPa", peak: true } }];
+    expect(cubeWith(places).shown(60)[0]).toMatchObject({ behind: true, isShort: false, width: 60 });
+    const { shown } = cubeWith(places, { width: 184, height: 220 });
+    const [whole] = shown();
+    expect(whole).toMatchObject({ behind: true, isShort: false });
+    const [narrow] = shown(whole!.width - 1);
+    expect(narrow).toMatchObject({ behind: true, isShort: true, title: undefined });
+    expect(narrow!.width).toBeLessThan(whole!.width - 1);
+    expect(shown(narrow!.width - 1)[0]).toMatchObject({ isShort: true, title: "Highest 13.52 MPa", width: narrow!.width - 1 });
+  });
+
   test("keeps only its name in a crowded view, with the whole text in the title", () => {
     const loads = (count: number) => Array.from({ length: count }, (_, index) => ({ at: [0, 0, 1] as [number, number, number], label: { id: `load:${index}`, name: `L${index + 1}`, text: "1,000 N" } }));
     expect(cubeWith(loads(8)).shown()[0]).toMatchObject({ label: { text: "1,000 N" }, title: undefined });
@@ -87,7 +99,7 @@ describe("the place of a label", () => {
 
   test("has the outline of all that is drawn to stay clear of", () => {
     const { scene, camera } = cubeWith([]);
-    const reach = () => Math.max(...drawnOutline(scene, camera, viewport).map(({ x }) => x));
+    const reach = () => Math.max(...drawnOutline(scene, camera, WIDE).map(({ x }) => x));
     const part = reach();
     const arrow = new THREE.Mesh(new THREE.BoxGeometry(1, 0.1, 0.1), new THREE.MeshBasicMaterial());
     arrow.position.x = 2;

@@ -149,7 +149,7 @@ export function createComparisonActions(runtime: WorkspaceRuntime) {
   function close(): void {
     if (cancel() || !store.getState().comparison) return;
     edits.leave(() => store.update((state) => withMessage(withoutComparison(state), "The comparison is closed.")), IN_SHEET);
-    focusIfLost(".result-bar [aria-keyshortcuts='C'], .work-bar .shown-button");
+    focusIfLost(".result-bar [aria-keyshortcuts='C'], .shown-button");
   }
 
   return {
@@ -212,7 +212,7 @@ function withNames(state: WorkspaceState, { left, right, otherCase }: ShownCompa
 function enter(state: WorkspaceState, read: ComparedPair & { shown: ShownComparison }): WorkspaceState {
   const { sheet: { tab }, viewer: { showDeformed, showElementEdges } } = state;
   return {
-    ...patchSlice(patchSlice(withNames(state, read.shown), "sheet", { tab: matchesMedia(ONE_COLUMN_QUERY) ? "comparison" : null }), "playback", { playing: false }),
+    ...patchSlice(patchSlice(withNames(state, read.shown), "sheet", { tab: matchesMedia(ONE_COLUMN_QUERY) ? "comparison" : null, isFolded: false }), "playback", { playing: false }),
     comparison: { ...read, alone: null, before: { tab, showDeformed, showElementEdges } }
   };
 }

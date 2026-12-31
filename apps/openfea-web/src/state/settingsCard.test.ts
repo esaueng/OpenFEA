@@ -24,6 +24,7 @@ async function open(): Promise<Workspace> {
   workspace.store.update(() => ready);
   return workspace;
 }
+const twoBodies = [1, 2].map((number) => ({ id: `body-${number}`, label: `Body ${number}`, meshIndex: number - 1, faceIds: new Set<string>() }));
 const view = ({ store }: Workspace) => settingsView(store.getState());
 const labels = ({ store, select }: Workspace) => select.answerActions(store.getState()).map(({ label }) => label);
 
@@ -44,8 +45,10 @@ describe("the form of a section in a wide window", () => {
     workspace.closeForm();
     expect(select.shownStep(store.getState())).toBeNull();
     expect(lead()).toEqual(offered);
-    // Under the part of a narrow window the panel is always there.
+    // The same under the part of a phone.
     isOneColumn = true;
+    expect(select.shownStep(store.getState())).toBeNull();
+    workspace.showForm();
     expect(select.shownStep(store.getState())).toBe("loads");
   });
 
@@ -67,18 +70,60 @@ describe("the form of a section in a wide window", () => {
     expect(store.getState().navigation.openEntry).toEqual(load);
   });
 
-  test("Escape closes it, and leaves the panel of one column alone", async () => {
+  test("closes back to where it was opened from, on a phone to the setup in its place", async () => {
     const workspace = await open();
     workspace.selection.goToStep("connections");
     workspace.showForm();
-    workspace.store.update((state) => patchSlice(state, "settings", { showsForm: true }));
-    isOneColumn = true;
-    const { activeStep } = workspace.store.getState().navigation;
-    expect(workspace.closeForm()).toBe(false);
-    expect(workspace.store.getState().navigation.activeStep).toBe(activeStep);
-    isOneColumn = false;
-    expect(workspace.closeForm()).toBe(true);
+    workspace.closeForm();
     expect(view(workspace)).toBe("list");
+    isOneColumn = true;
+    workspace.store.update((state) => patchSlice(patchSlice(state, "viewer", { modelBodies: twoBodies }), "navigation", { activeStep: "connections", openEntry: null }));
+    workspace.showForm();
+    expect(view(workspace)).toBe("form");
+    workspace.closeForm();
+    expect(view(workspace)).toBe("list");
+    // The next pick would still choose a side of the joint.
+    expect(workspace.store.getState().navigation.activeStep).toBe("model");
+  });
+
+  test("on a phone the setup leaves the joint with its form, and says what was not taken there", async () => {
+    isOneColumn = true;
+    const workspace = await open();
+    const { store, edits } = workspace;
+    store.update((state) => patchSlice(patchSlice(state, "viewer", { modelBodies: twoBodies }), "navigation", { activeStep: "connections", openEntry: null }));
+    workspace.showForm();
+    const commit = vi.fn();
+    edits.register({ commit });
+    edits.register({ problem: "Friction: type a number, such as 0.2." });
+    workspace.showSetup();
+    expect(commit).toHaveBeenCalledTimes(1);
+    expect(edits.any()).toBe(false);
+    expect(store.getState().messages.status).toContain("What you typed was not taken. Friction: type a number, such as 0.2.");
+  });
+
+  test("on a phone a pick changes the faces of an open entry only while its form is there to show it", async () => {
+    isOneColumn = true;
+    const workspace = await open();
+    const { store, select, selection } = workspace;
+    const facesOf = () => JSON.stringify(activeStudyOf(workspace).loads.concat(activeStudyOf(workspace).namedSelections as never));
+    const face = displayModel.faces.find(({ id }) => id === "face-base-left") ?? displayModel.faces[0]!;
+    const toggle = () => selection.pickFace(face, undefined, undefined, { intent: "toggle" });
+    workspace.openEntryOnPart(load.kind, load.id);
+    workspace.showForm();
+    for (const hide of [() => workspace.showSetup(), () => workspace.openSheet("runs")]) {
+      workspace.showForm();
+      expect(select.shownEntry(store.getState())).toEqual(load);
+      hide();
+      expect(select.shownEntry(store.getState())).toBeNull();
+      const before = facesOf();
+      toggle();
+      expect(facesOf()).toBe(before);
+      selection.clearPicks();
+    }
+    workspace.showForm();
+    const before = facesOf();
+    toggle();
+    expect(facesOf()).not.toBe(before);
   });
 });
 

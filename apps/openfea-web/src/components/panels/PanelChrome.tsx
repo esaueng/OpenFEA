@@ -18,6 +18,7 @@ import { SETTING_HELP, type SettingHelpId } from "../../settingHelp";
 
 import { getViewportTooltipPosition } from "../../tooltipPosition";
 import { displayUnitText, forceForUnits, formatDisplayNumber, type UnitSystem } from "../../unitDisplay";
+import { STEP_ICONS } from "../stepIcons";
 import "../../styles/notice.css";
 
 export const useIsomorphicLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
@@ -58,10 +59,12 @@ export function selectionLabelForPanel(study: Study, selectionRef: string): stri
  * A panel without a question (Results, where the verdict is the answer) keeps its
  * title as the heading.
  */
-export function Panel({ title, helper, aside, children }: { title: ReactNode; helper?: string; aside?: ReactNode; children: ReactNode }) {
+export function Panel({ step, title, helper, aside, children }: { /** The section it belongs to, for the sign at its head. */ step: StepId; title: ReactNode; helper?: string; aside?: ReactNode; children: ReactNode }) {
+  const Icon = STEP_ICONS[step];
   return (
     <div className="panel-section">
       <div className="panel-header">
+        <span className="step-tile" data-step={step} aria-hidden="true"><Icon size={18} /></span>
         <h2 tabIndex={-1}>{title}</h2>
         {aside}
         {helper ? <p className="helper">{helper}</p> : null}

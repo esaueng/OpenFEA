@@ -2,59 +2,58 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import type { Study } from "@openfea/schema";
 import type { WorkspaceLogEntry } from "../../runLog";
+import { LYING_PHONE_QUERY, useMediaQuery } from "../../hooks/useMediaQuery";
 import type { AnswerButton } from "../../state/answerActions";
 import { phoneButtons } from "../../state/answerStrip";
 import { COMPARISON_TAB, openTable, sheetTabsFor } from "../../state/sheetTabs";
 import { useWorkspace, useWorkspaceState } from "../../state/workspace";
 import type { SheetTab } from "../../state/workspaceState";
 import { ActionButton, MissingButton } from "./AnswerStrip";
+import { usePhoneSheetHeights } from "./SheetEdge";
 import { WorkspaceStatus } from "./TableSheet";
 import "../../styles/phone-frame.css";
 
-/** The bar at the lower edge of a phone: what the sheet over it shows, and the one main button. */
+/** The bar at the lower edge of a phone: what the sheet over it shows, and the one main button. A press on what is shown folds the sheet away. */
 export function PhoneBar({ study }: { study: Study }) {
-  const { store, select, openPopover, openSheet, showDetails, selection: { closeCard } } = useWorkspace();
-  const isOutline = useWorkspaceState((state) => state.popover === "outline");
+  const { select, comparison, foldSheet, openSheet, showForm, showSetup, selection: { closeCard } } = useWorkspace();
   const table = useWorkspaceState((state) => openTable(state, study, select));
-  const isTable = !isOutline && table !== undefined && table !== COMPARISON_TAB;
+  const showsForm = useWorkspaceState((state) => state.settings.showsForm);
+  const isComparing = useWorkspaceState((state) => state.comparison !== null);
+  const isFolded = usePhoneSheetHeights().height === 0;
+  const canFold = !useMediaQuery(LYING_PHONE_QUERY) && !isComparing;
+  const isTable = table !== undefined && table !== COMPARISON_TAB;
+  const shown = isFolded ? null : isTable ? "tables" : isComparing ? null : showsForm ? "form" : "setup";
   const lastTable = useRef<SheetTab | null>(null);
   useEffect(() => { if (isTable) lastTable.current = table.id; }, [isTable, table]);
-  // A wide window has the outline beside the part.
-  useEffect(() => () => { if (store.getState().popover === "outline") openPopover(null); }, [openPopover, store]);
-
-  // What opens in the panel is shown, from its start.
-  const place = useWorkspaceState(({ navigation: { activeStep, openEntry } }) => `${activeStep} ${openEntry?.id ?? ""}`);
-  const placeBefore = useRef(place);
-  useLayoutEffect(() => { document.querySelector(".side-panel")?.scrollTo(0, 0); }, [place]);
-  useEffect(() => {
-    if (placeBefore.current === place) return;
-    placeBefore.current = place;
-    showDetails();
-  }, [place, showDetails]);
-
-  function showOutline(): void {
-    closeCard();
-    openPopover("outline");
-  }
-
-  function showPanel(): void {
-    closeCard();
-    showDetails();
-  }
+  // What opens in the form is shown from its start.
+  const opened = useWorkspaceState(({ navigation: { activeStep, openEntry } }) => `${activeStep} ${openEntry?.id ?? ""}`);
+  useLayoutEffect(() => { document.querySelector(".side-panel")?.scrollTo(0, 0); }, [opened]);
 
   function showTables(): void {
     const tabs = sheetTabsFor(study, false);
-    closeCard();
-    openPopover(null);
-    openSheet((tabs.find(({ id }) => id === (isOutline && table ? table.id : lastTable.current)) ?? tabs[0]!).id);
+    openSheet((tabs.find(({ id }) => id === lastTable.current) ?? tabs[0]!).id);
   }
+
+  /** Two compared results have all of the sheet but for their tables, so the comparison makes way. */
+  function leaveComparison(show: () => void): void {
+    if (isComparing) comparison.close();
+    show();
+  }
+
+  const place = (name: string, id: "setup" | "form" | "tables", show: () => void) => (
+    <button type="button" data-place={id} aria-pressed={shown === id} title={shown === id && canFold ? "Fold it away" : undefined} onClick={() => {
+      closeCard();
+      if (shown === id && canFold) foldSheet(true);
+      else show();
+    }}>{name}</button>
+  );
 
   return (
     <footer className="phone-bar">
       <div className="phone-places" role="group" aria-label="Shown under the part">
-        <button type="button" aria-pressed={isOutline} onClick={showOutline}>Outline</button>
-        <button type="button" aria-pressed={!isOutline && !isTable} onClick={showPanel}>Details</button>
-        <button type="button" data-place="tables" aria-pressed={isTable} onClick={showTables}>Tables</button>
+        {place("Setup", "setup", () => leaveComparison(showSetup))}
+        {place("Details", "form", () => leaveComparison(showForm))}
+        {place("Tables", "tables", showTables)}
       </div>
       <MainButton />
       <div className="visually-hidden"><WorkspaceStatus /></div>
@@ -62,9 +61,9 @@ export function PhoneBar({ study }: { study: Study }) {
   );
 }
 
-/** Lies over the lower end of the sheet: what was just said, and the card of a tapped face, which the view puts here. */
-export function PhoneOverlay({ hasNews }: { /** A wide window has it among its cards. */ hasNews: boolean }) {
-  return <div className="phone-over">{hasNews ? <PhoneNews /> : null}</div>;
+/** Lies over the lower end of the sheet: the card of a tapped face, which the view puts here. */
+export function PhoneOverlay() {
+  return <div className="phone-over" />;
 }
 
 /** Long enough for three lines. The log keeps it. */

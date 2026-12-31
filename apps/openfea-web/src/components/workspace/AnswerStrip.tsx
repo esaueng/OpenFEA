@@ -1,61 +1,71 @@
-import { AlertTriangle, Check, ChevronDown, Clock, Contrast, EqualApproximately, Gauge, X, type LucideIcon } from "lucide-react";
-import { ONE_COLUMN_QUERY, useMediaQuery } from "../../hooks/useMediaQuery";
+import { AlertTriangle, Check, ChevronDown, ChevronRight, Clock, Contrast, EqualApproximately, Gauge, X, type LucideIcon } from "lucide-react";
 import { doAnswerAction, HOLD_TOO, type AnswerButton } from "../../state/answerActions";
 import { closingAction, phoneButtons, saysResult, type Strip, type StripSign } from "../../state/answerStrip";
 import { compareParts } from "../../state/comparison";
+import { pullableQuantity } from "../../state/entryCommands";
 import type { Gap } from "../../state/gaps";
 import { useWorkspace, useWorkspaceState } from "../../state/workspace";
+import { studyOf } from "../../state/workspaceState";
 import { displayUnitText } from "../../unitDisplay";
 import { MenuButton } from "../ui/PopupMenu";
+import { AnswerGauge } from "./AnswerGauge";
+import { LoadSlider } from "./LoadSlider";
 import "../../styles/answer.css";
 
 export const SIGN_ICONS: Partial<Record<StripSign, LucideIcon>> = { met: Check, probable: EqualApproximately, undecided: Contrast, missed: X, problem: AlertTriangle, outdated: Clock, holding: Gauge };
 
-/** The answer of the open study, or the way to one, above the part of a phone, or how two compared results differ. It never scrolls away. */
+/** On a phone the answer of the open study at the head of the sheet, and in both frames how two compared results differ. It never scrolls away. */
 export function AnswerStrip() {
   const isComparing = useWorkspaceState((state) => state.comparison !== null);
-  if (!isComparing) return <StudyAnswer />;
+  if (!isComparing) return <PhoneAnswer />;
   const { CompareStrip } = compareParts();
   return <CompareStrip />;
 }
 
-function StudyAnswer() {
-  const workspace = useWorkspace();
-  const strip = useWorkspaceState(workspace.select.strip);
-  const buttons = useWorkspaceState(workspace.select.answerActions);
-  const inPhoneFrame = useMediaQuery(ONE_COLUMN_QUERY);
-  const hasOpenPlace = useOpenPlace();
+/** The figure that decides it, what it says, and the load to try. It keeps its height, so that nothing moves under a finger, and its buttons are in the bar and the form. */
+function PhoneAnswer() {
+  const { select, selection, showForm } = useWorkspace();
+  const strip = useWorkspaceState(select.strip);
+  const buttons = useWorkspaceState(select.answerActions);
+  const hasResult = useWorkspaceState((state) => Boolean(select.resultData(state)));
+  const hasLoadToTry = useWorkspaceState((state) => {
+    const study = studyOf(state);
+    return study?.type === "static_stress" && study.loads.some((load) => pullableQuantity(load));
+  });
   if (!strip) return null;
-  const { sign, word, sentence, reason, progress, actions, gaps } = strip;
+  const { sign, word, sentence, reason, brief, progress } = strip;
   const Icon = sign && SIGN_ICONS[sign];
-  const isQuestion = sign === "question";
-  const shown = inPhoneFrame ? phoneButtons(strip, buttons).strip : isQuestion ? buttons : buttons.slice(0, 2);
-  const main = isQuestion ? actions[0] : buttons[0]?.action;
+  // What is asked, and what went wrong, stands nowhere else.
+  const isWhole = sign === "question" || sign === "problem";
+  const shown = phoneButtons(strip, buttons).strip;
+  const said = brief ? `${brief}.` : sentence;
+  const more = [progress?.text, reason].filter(Boolean).join(" ");
   return (
-    <section className="answer-strip" data-sign={sign} aria-label="Answer">
+    <section className={`answer-strip phone-answer${isWhole ? " whole" : ""}`} data-sign={sign} data-has-load={(!isWhole && hasLoadToTry) || undefined} aria-label="Answer">
+      {isWhole ? null : <AnswerGauge />}
       <div className="answer-text">
-        <div className="answer-line">
+        <p className="answer-sentence" title={isWhole ? undefined : displayUnitText([word && `${word}.`, said, more].filter(Boolean).join(" "))}>
           {/* Only what is new to hear: the numbers of a running solve change with every step. */}
-          <p className="answer-sentence" role="status" aria-atomic="true">
-            {word ? <strong>{Icon ? <Icon size={18} aria-hidden="true" /> : null}{word}.</strong> : null}
-            {word && sentence ? " " : null}
-            {sentence ? <span>{displayUnitText(sentence)}</span> : null}
-          </p>
-          {gaps && !inPhoneFrame ? <MissingButton className="answer-gaps" gaps={gaps} /> : null}
-        </div>
-        {progress ? <p className="answer-reason">{progress.text}</p> : null}
-        {reason ? (
-          <div className="answer-why">
-            <p className="answer-reason" title={displayUnitText(reason)}>{displayUnitText(reason)}</p>
-            {/* On a phone the panel has it. */}
-            {hasOpenPlace && saysResult(strip) && !inPhoneFrame ? <button className="text-button" type="button" onClick={() => workspace.openSheet("mesh_check")}>See how far it reaches</button> : null}
-          </div>
-        ) : null}
+          <span role="status" aria-atomic="true">
+            {word ? <strong>{Icon ? <Icon size={16} aria-hidden="true" /> : null}{word}{brief ? "," : "."}</strong> : null}
+            {word && said ? " " : null}
+            {said ? displayUnitText(said) : null}
+          </span>
+          {more ? <span className="answer-reason"> {displayUnitText(more)}</span> : null}
+        </p>
       </div>
+      {hasResult && saysResult(strip) ? (
+        <button className="answer-more" type="button" aria-label="All results" title="Show all results" onClick={() => {
+          selection.goToStep("results");
+          showForm();
+          requestAnimationFrame(() => document.querySelector<HTMLElement>(".side-panel h2")?.focus());
+        }}><ChevronRight size={18} aria-hidden="true" /></button>
+      ) : null}
+      {isWhole ? null : <LoadSlider />}
       {shown.length ? (
         <div className="answer-actions">
           {/* The main one is at the end, where it stays when there is no other. Materials are read as a list. */}
-          {(shown.some(({ action }) => action.id === "give_material") ? shown : [...shown].reverse()).map((button) => <ActionButton key={button.label} button={button} isMain={button.action === main} />)}
+          {(shown.some(({ action }) => action.id === "give_material") ? shown : [...shown].reverse()).map((button) => <ActionButton key={button.label} button={button} isMain={sign === "question" && button.action === strip.actions[0]} />)}
         </div>
       ) : null}
       <AnswerProgress word={word} progress={progress} />
