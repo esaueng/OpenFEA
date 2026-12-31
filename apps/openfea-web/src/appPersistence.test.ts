@@ -12,6 +12,7 @@ import {
 } from "./appPersistence";
 import type { AutosavedWorkspace, WorkspaceUiSnapshot } from "./appPersistence";
 import { BRACKET_CORE_CLOUD_GEOMETRY, BRACKET_GEOMETRY_MIGRATION_NOTE } from "./bracketGeometryMigration";
+import { formatResultProvenanceLabel } from "./unitDisplay";
 
 const project = {
   id: "project-1",
@@ -909,6 +910,19 @@ describe("thermal workspace restore", () => {
       const payload = JSON.stringify(buildAutosavedWorkspace({ project, displayModel, ui: { ...baseUi, resultMode } }));
       expect(parseAutosavedWorkspacePayload(payload)?.ui).toMatchObject({ resultMode });
     }
+  });
+
+  test("opens a heat result that was saved before results named their versions", () => {
+    // What a heat run stored until it went through the solve pipeline: no version field of any kind.
+    const { solverVersion: _none, ...unversioned } = thermalSummary.provenance;
+    const summary = { ...thermalSummary, provenance: unversioned };
+    const stored = JSON.parse(JSON.stringify({ activeRunId: "run-1", completedRunId: "run-1", summary, fields: thermalFields.map((field) => ({ ...field, provenance: unversioned })) }));
+    const bundle = parseResultBundle(stored, { provenance: "keep" });
+    expect(bundle?.summary).toMatchObject(summary);
+    expect(bundle?.summary.provenance).toEqual(unversioned);
+    expect(bundle?.fields[0]).toMatchObject({ values: [20, 80], units: "°C", provenance: unversioned });
+    expect(classifyResultProvenance(bundle?.summary.provenance)).toBe("production_fea");
+    expect(formatResultProvenanceLabel(bundle?.summary.provenance)).toBe("OpenFEA Core Local");
   });
 
   test("does not invent a load case for a thermal result", () => {

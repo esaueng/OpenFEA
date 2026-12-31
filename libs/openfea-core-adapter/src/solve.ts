@@ -1,6 +1,6 @@
 /** Solves a study. Kept apart from `studyModel.ts`, so the page can describe a study without loading the solvers. */
-import { assembleNodalLoadVectorWithDiagnostics, finiteExtrema, solverSurfaceMeshFromModel, solverVolumeWithOwners, type CoreElementPeaks, type CoreVolumeResult, type OpenFEAModelJson, type CoreStructuralSolveResult } from "@openfea/core";
-import { outOfMemoryError, solveSteadyStateThermal, type CpuSolverOptions, type DynamicLoadProfile, type LinearSolverDiagnostics } from "@openfea/solver-cpu";
+import { assembleNodalLoadVectorWithDiagnostics, finiteExtrema, type CoreElementPeaks, type CoreThermalSolveResult, type CoreVolumeResult, type OpenFEAModelJson, type CoreStructuralSolveResult } from "@openfea/core";
+import { outOfMemoryError, type CpuSolverOptions, type DynamicLoadProfile, type LinearSolverDiagnostics } from "@openfea/solver-cpu";
 import { SMALLER_MESH } from "@openfea/solver-cpu/limits";
 import { CPU_TET_DOF_THRESHOLD, MAX_WEBGPU_TET4_DOFS, WEBGPU_TET4_AUTOMATIC_ENABLED, solveStaticTet4ModelWebGpu } from "@openfea/solver-webgpu";
 import {
@@ -8,6 +8,7 @@ import {
   solveDynamicVariantsWithCorePipeline,
   solveStaticVariantsWithCorePipeline,
   solveStudyModelWithCorePipeline,
+  solveThermalModelWithCorePipeline,
   type SolverHooks
 } from "@openfea/solve-pipeline";
 import {
@@ -29,7 +30,6 @@ import {
 } from "@openfea/schema";
 import { STUDY_TYPES } from "@openfea/study-core";
 import { loadLabel } from "./entryLabels";
-import { type Vec3 } from "./frames";
 import { LOAD_DIAGNOSTIC_IDS, thermalSourceOf } from "./studyConditions";
 import { type OpenFeaCoreSolveOutcome } from "./backend";
 import {
@@ -94,8 +94,8 @@ export function trySolveOpenFeaCoreStudy({ study, sourceStudies = [], runId, dis
     const kernelOptions = { hooks, kernel };
     if (study.type === "steady_state_thermal") {
       const coreBuild = buildOpenFeaCoreModelForStudy(study, displayModel, customMaterials);
-      const solved = solveThermalModel(coreBuild.model, kernelOptions);
-      return solved.ok ? thermalOutcome(coreBuild, solved, runId) : solveFailure(solved.error);
+      const solved = solveThermalModelWithCorePipeline({ model: coreBuild.model, limits: BROWSER_SOLVE_LIMITS, ...kernelOptions });
+      return solved.ok ? thermalOutcome(coreBuild, solved.result, runId) : solveFailure(solved.error);
     }
     const sources = temperaturesFromThermalStudies(study, sourceStudies, displayModel, customMaterials, kernelOptions);
     if (!sources.ok) return sources;
@@ -275,11 +275,6 @@ function solverOf(summary: ResultSummary, study: Study): string {
   return summary.provenance?.solver ?? STUDY_TYPES[study.type].solver?.id ?? "opencae-core-sparse-tet";
 }
 
-function solveThermalModel(model: OpenFEAModelJson, options: Pick<CpuSolverOptions, "hooks" | "kernel">) {
-  const { maxDofs, maxIterations, tolerance } = BROWSER_SOLVE_LIMITS;
-  return solveSteadyStateThermal(model, { maxDofs, maxIterations, tolerance, ...options });
-}
-
 /**
  * Solves the thermal studies that the study's temperature loads name, on the
  * study's own mesh, so their temperatures need no transfer between meshes.
@@ -302,73 +297,28 @@ function temperaturesFromThermalStudies(
     const onThisMesh: Study = { ...source, meshSettings: study.meshSettings };
     const eligibility = openFeaCoreEligibility(onThisMesh, displayModel, undefined, customMaterials);
     if (!eligibility.ok) return { ok: false, reason: `${loadLabel(study, load)}: ${source.name} cannot be solved. ${eligibility.reason}` };
-    const solved = solveThermalModel(buildOpenFeaCoreModelForStudy(onThisMesh, displayModel, customMaterials).model, options);
+    const { model } = buildOpenFeaCoreModelForStudy(onThisMesh, displayModel, customMaterials);
+    const solved = solveThermalModelWithCorePipeline({ model, limits: BROWSER_SOLVE_LIMITS, ...options });
     if (!solved.ok) return solveFailure(solved.error, `${source.name} could not be solved: `);
-    nodalTemperatures.set(sourceId, Array.from(solved.result.temperature));
+    nodalTemperatures.set(sourceId, Array.from(solved.result.nodalTemperatures));
   }
   return { ok: true, nodalTemperatures };
 }
 
-function thermalOutcome(coreBuild: CoreStudyModel, { result, diagnostics }: Extract<ReturnType<typeof solveSteadyStateThermal>, { ok: true }>, runId: string): OpenFeaCoreSolveOutcome {
-  const surfaceMesh = solverSurfaceMeshFromModel(coreBuild.model, `${runId}-surface`);
-  const nodeMap = surfaceMesh.nodeMap ?? [];
-  const temperature = nodeMap.map((node) => result.temperature[node] ?? 0);
-  const heatFlux = nodeMap.map((node) => result.heatFluxMagnitude[node] ?? 0);
-  const heatFluxVectors = nodeMap.map((node) => [result.heatFlux[node * 3] ?? 0, result.heatFlux[node * 3 + 1] ?? 0, result.heatFlux[node * 3 + 2] ?? 0] as Vec3);
-  const { min: minTemperature, max: maxTemperature } = finiteExtrema(temperature) ?? { min: 0, max: 0 };
-  const { min: minHeatFlux, max: maxHeatFlux } = finiteExtrema(heatFlux) ?? { min: 0, max: 0 };
-  const warnings = solverWarnings([diagnostics]);
-  const { convectionExchange } = diagnostics;
-  const solver = "opencae-core-steady-thermal";
-  const provenance = { kind: "opencae_core_fea" as const, solver, meshSource: coreBuild.meshSource, resultSource: "computed" as const, units: coreBuild.model.coordinateSystem?.solverUnits ?? "m-N-s-Pa" };
-  const field = { runId, location: "node" as const, surfaceMeshRef: surfaceMesh.id, provenance };
+function thermalOutcome(coreBuild: CoreStudyModel, { summary, fields, surfaceMesh, volume, diagnostics, provenance }: CoreThermalSolveResult, runId: string): OpenFeaCoreSolveOutcome {
+  const warnings = solverWarnings(diagnostics);
+  const surfaceMeshRef = `${runId}-surface`;
   return {
     ok: true,
-    solverBackend: solver,
+    solverBackend: provenance.solver,
     result: {
-      summary: {
-        analysisType: "steady_state_thermal",
-        minTemperature,
-        maxTemperature,
-        temperatureUnits: "°C",
-        maxHeatFlux,
-        heatFluxUnits: result.units.heatFlux,
-        appliedHeat: diagnostics.appliedSurfaceHeatW,
-        generatedHeat: diagnostics.generatedHeatW,
-        reactionHeat: diagnostics.reactionHeatW,
-        ...(convectionExchange ? { convectedHeat: { gained: convectionExchange.gainedW, lost: convectionExchange.lostW, share: convectionExchange.share } } : {}),
-        heatRateUnits: "W",
-        energyBalanceRelativeError: diagnostics.energyBalanceRelativeError,
-        ...(warnings.length ? { diagnostics: warnings } : {}),
-        provenance
-      },
-      fields: [
-        { ...field, id: `${runId}-temperature`, type: "temperature", values: temperature, min: minTemperature, max: maxTemperature, units: "°C" },
-        { ...field, id: `${runId}-heat-flux`, type: "heat_flux", values: heatFlux, vectors: heatFluxVectors, min: minHeatFlux, max: maxHeatFlux, units: result.units.heatFlux }
-      ],
-      surfaceMesh,
-      ...thermalVolume(coreBuild.model, result),
-      diagnostics: [diagnostics],
+      summary: { ...summary, ...(warnings.length ? { diagnostics: warnings } : {}) },
+      fields: fields.map((field) => ({ ...field, id: `${runId}-${field.id}`, runId, surfaceMeshRef, provenance })) as ResultField[],
+      surfaceMesh: { ...surfaceMesh, id: surfaceMeshRef },
+      ...(volume ? { volumeMesh: volume.mesh, volumeStates: volume.states } : {}),
+      diagnostics,
       artifacts: { ...(coreBuild.meshConnectivity ? { meshConnectivity: coreBuild.meshConnectivity } : {}), meshStatistics: meshStatisticsForCoreModel(coreBuild) }
     }
-  };
-}
-
-function thermalVolume(
-  model: OpenFEAModelJson,
-  { temperature, heatFluxMagnitude, units }: Extract<ReturnType<typeof solveSteadyStateThermal>, { ok: true }>["result"]
-): Pick<LocalSolveResult, "volumeMesh" | "volumeStates"> {
-  const volume = solverVolumeWithOwners(model);
-  if (!volume) return {};
-  const inside = (values: ArrayLike<number>) => Float32Array.from(volume.nodeMap, (node) => values[node] ?? 0);
-  return {
-    volumeMesh: volume.volumeMesh,
-    volumeStates: [{
-      fields: [
-        { type: "temperature", units: "°C", values: inside(temperature) },
-        { type: "heat_flux", units: units.heatFlux, values: inside(heatFluxMagnitude) }
-      ]
-    }]
   };
 }
 
