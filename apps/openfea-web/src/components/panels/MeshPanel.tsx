@@ -9,6 +9,7 @@ import { convergenceHeadline } from "../../meshConvergenceAnalysis";
 
 import { formatLength } from "../../unitDisplay";
 
+import { hasCountedMesh } from "../../meshMaker";
 import { foldedElementsText } from "../../meshQualityDisplay";
 import type { RightPanelProps } from "./RightPanelProps";
 import { MeshLocalSizingSection } from "./MeshLocalSizingSection";
@@ -22,7 +23,7 @@ export function MeshPanel({ project, displayModel, study, selectedFace, meshShow
   const meshing = Boolean(meshPhaseProgress);
   const meshSummary = study.meshSettings.summary;
   const askedSizeMm = typeof meshSummary?.density?.requestedMeshSizeMm === "number" ? meshSummary.density.requestedMeshSizeMm : sizeForm.plan?.sizeMm;
-  const hasVerifiedMeshSummary = meshSummary?.source === "core_solver" || meshSummary?.source === "wasm_gmsh";
+  const hasVerifiedMeshSummary = hasCountedMesh(meshSummary);
   const isMeshed = Boolean(meshSummary?.artifacts?.actualCoreModel);
   const folded = hasVerifiedMeshSummary && meshSummary?.qualityMetrics ? foldedElementsText(meshSummary.qualityMetrics) : null;
   const obstacle = meshing ? null : meshObstacle;

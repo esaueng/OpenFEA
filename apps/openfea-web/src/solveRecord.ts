@@ -115,7 +115,8 @@ function meshRecord({ model, entries, study }: RecordContext, summary: ResultSum
     freeDofs: Math.min(freeDofs, totalDofs),
     ...(elementSizeMm !== undefined ? { elementSizeMm } : {}),
     preset: study.meshSettings.preset,
-    ...(flaggedElements !== undefined ? { flaggedElements } : {})
+    ...(flaggedElements !== undefined ? { flaggedElements } : {}),
+    ...(study.meshSettings.summary?.mesher ? { mesher: study.meshSettings.summary.mesher } : {})
   };
 }
 

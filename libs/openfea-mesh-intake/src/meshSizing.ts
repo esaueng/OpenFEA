@@ -24,8 +24,18 @@ export function meshNodeBudget(part: PartShape, solver: StudySolver): number {
  */
 export const CURVATURE_MIN_SIZE_RATIO = 0.2;
 
-/** Gmsh never uses a size above this fraction of the bounding-box diagonal, whatever it is asked for. */
-export const LARGEST_MESHER_SIZE_RATIO = 0.1;
+/** Gmsh uses no size above this fraction of the bounding-box diagonal, unless its least size is larger. Ours is not asked for more either. */
+const LARGEST_MESHER_SIZE_RATIO = 0.1;
+
+/** The largest size on a part, as the Mesh panel shows it and as our mesher gets it. */
+export function largestMeshSize(diagonal: number): number {
+  return roundSize(LARGEST_MESHER_SIZE_RATIO * diagonal);
+}
+
+/** Whether a size passes that limit. It is shown rounded, also in inches, so the number on screen has to pass. */
+export function isWithinLargestSize(size: number, largest: number): boolean {
+  return size <= 1.001 * largest;
+}
 
 type PresetRule = {
   /** Elements along the part's bounding-box diagonal. */
@@ -38,13 +48,21 @@ type PresetRule = {
   budgetShare: number;
   /** Keeps the quick presets quick on parts with a large budget. */
   maxDofs?: number;
+  /** What makes a mesh by our own mesher as exact as one by Gmsh (docs/architecture/mesher.md). */
+  own: {
+    /** Its size as a share of the one for Gmsh. */
+    sizeRatio: number;
+    elementsThroughSection: number;
+    /** No smaller elements than for Gmsh where the part needs more unknowns than this. */
+    maxDofs: number;
+  };
 };
 
 const PRESET_RULES: Record<MeshSizePreset, PresetRule> = {
-  coarse: { elementsAlongDiagonal: 12, elementsThroughSection: 2 / 3, curvatureSegments: 8, budgetShare: 0.1, maxDofs: 15_000 },
-  medium: { elementsAlongDiagonal: 20, elementsThroughSection: 1, curvatureSegments: 10, budgetShare: 0.25, maxDofs: 37_500 },
-  fine: { elementsAlongDiagonal: 30, elementsThroughSection: 1.5, curvatureSegments: 12, budgetShare: 0.3 },
-  ultra: { elementsAlongDiagonal: 45, elementsThroughSection: 2, curvatureSegments: 16, budgetShare: 0.8 }
+  coarse: { elementsAlongDiagonal: 12, elementsThroughSection: 2 / 3, curvatureSegments: 8, budgetShare: 0.1, maxDofs: 15_000, own: { sizeRatio: 0.85, elementsThroughSection: 1.1, maxDofs: 30_000 } },
+  medium: { elementsAlongDiagonal: 20, elementsThroughSection: 1, curvatureSegments: 10, budgetShare: 0.25, maxDofs: 37_500, own: { sizeRatio: 0.9, elementsThroughSection: 1.35, maxDofs: 75_000 } },
+  fine: { elementsAlongDiagonal: 30, elementsThroughSection: 1.5, curvatureSegments: 12, budgetShare: 0.3, own: { sizeRatio: 1, elementsThroughSection: 2.1, maxDofs: 150_000 } },
+  ultra: { elementsAlongDiagonal: 45, elementsThroughSection: 2, curvatureSegments: 16, budgetShare: 0.8, own: { sizeRatio: 1, elementsThroughSection: 2.5, maxDofs: 250_000 } }
 };
 
 export type PartMeasure = PartShape & {
@@ -59,7 +77,12 @@ export type CurvedFace = {
 };
 
 export type MeshSizing = {
+  /** The size as asked for. */
   size: number;
+  /** The size the mesher works with: a size above the largest one becomes that. */
+  usedSize: number;
+  /** The least size around tight radii. */
+  minSize: number;
   curvatureSegments: number;
   /** What set the size: the part's length, its thinnest section, the preset's DOF share, or the user. */
   basis: "length" | "section" | "dof_budget" | "requested";
@@ -74,27 +97,50 @@ export function meshSizingForPart(input: {
   /** A size the user typed; it replaces the preset's, and the preset still sets the elements around curves. */
   requestedSize?: number;
   curvedFaces?: readonly CurvedFace[];
+  /** Who makes the mesh. The presets were chosen with Gmsh, and ours needs a smaller size to be as exact. */
+  mesher?: "gmsh" | "openfea";
 }): MeshSizing {
   const { part, requestedSize } = input;
   const rule = PRESET_RULES[input.preset];
-  const estimateAt = (size: number) => estimateMeshSize({
+  const largest = largestMeshSize(part.diagonal);
+  const usedSizeFor = (size: number) => {
+    // Its least size wins over its largest one.
+    if (input.mesher !== "openfea") return Math.max(Math.min(size, LARGEST_MESHER_SIZE_RATIO * part.diagonal), CURVATURE_MIN_SIZE_RATIO * size);
+    return isWithinLargestSize(size, largest) ? size : largest;
+  };
+  const estimateAt = (size: number, minSize?: number) => estimateMeshSize({
     volume: part.volume,
     surfaceArea: part.surfaceArea,
-    globalSize: Math.min(size, LARGEST_MESHER_SIZE_RATIO * part.diagonal),
-    faces: (input.curvedFaces ?? []).map((face) => curvatureSizedFace(face, size, rule.curvatureSegments))
+    globalSize: usedSizeFor(size),
+    faces: (input.curvedFaces ?? []).map((face) => curvatureSizedFace(face, size, rule.curvatureSegments, minSize))
   });
-  const sizing = (size: number, basis: MeshSizing["basis"]): MeshSizing => ({ size, curvatureSegments: rule.curvatureSegments, basis, estimate: estimateAt(size) });
+  const sizing = (size: number, basis: MeshSizing["basis"], minSize = CURVATURE_MIN_SIZE_RATIO * size): MeshSizing => {
+    const usedSize = usedSizeFor(size);
+    const least = input.mesher === "openfea" && usedSize < size ? Math.min(minSize, CURVATURE_MIN_SIZE_RATIO * usedSize) : minSize;
+    return { size, usedSize, minSize: least, curvatureSegments: rule.curvatureSegments, basis, estimate: estimateAt(size, least) };
+  };
   if (requestedSize !== undefined) return sizing(requestedSize, "requested");
 
   const byLength = part.diagonal / rule.elementsAlongDiagonal;
   const bySection = part.thinnestSection / rule.elementsThroughSection;
   const wanted = Math.min(byLength, bySection);
   const affordable = sizeForCount((size) => estimateAt(size).tet10Dofs, presetDofs(rule, structuralDofBudget(part, input.solver)), wanted);
-  if (affordable > wanted) return sizing(roundSize(affordable), "dof_budget");
-  return sizing(roundSize(wanted), bySection < byLength ? "section" : "length");
+  const basis = affordable > wanted ? "dof_budget" : bySection < byLength ? "section" : "length";
+  const size = roundSize(affordable);
+  if (input.mesher !== "openfea") return sizing(size, basis);
+
+  const { sizeRatio, elementsThroughSection, maxDofs } = rule.own;
+  const byOwnSection = part.thinnestSection / elementsThroughSection;
+  const ownWanted = Math.min(sizeRatio * size, byOwnSection);
+  // The least size around tight radii stays as it was.
+  const minSizeAt = (at: number) => Math.min(CURVATURE_MIN_SIZE_RATIO * size, at);
+  const ownDofs = presetDofs({ ...rule, maxDofs }, structuralDofBudget(part, input.solver));
+  const ownSize = roundSize(Math.min(size, sizeForCount((at) => estimateAt(at, minSizeAt(at)).tet10Dofs, ownDofs, ownWanted)));
+  const ownBasis = ownSize === size ? basis : ownSize > roundSize(ownWanted) ? "dof_budget" : byOwnSection < sizeRatio * size ? "section" : basis;
+  return sizing(ownSize, ownBasis, minSizeAt(ownSize));
 }
 
-function presetDofs({ budgetShare, maxDofs = Infinity }: PresetRule, budget: number): number {
+function presetDofs({ budgetShare, maxDofs = Infinity }: Pick<PresetRule, "budgetShare" | "maxDofs">, budget: number): number {
   return Math.min(budgetShare * budget, maxDofs);
 }
 
@@ -119,8 +165,8 @@ export function bracketSizeWithinNodeBudget(descriptor: BracketGeometryDescripto
 }
 
 /** The size curvature sizing gives a curved face. */
-export function curvatureSizedFace({ area, radius }: CurvedFace, globalSize: number, segments: number): LocalSizeEstimateFace {
-  return { area, size: Math.max(2 * Math.PI * radius / segments, CURVATURE_MIN_SIZE_RATIO * globalSize), growthRate: CURVATURE_GROWTH_RATE };
+export function curvatureSizedFace({ area, radius }: CurvedFace, globalSize: number, segments: number, minSize = CURVATURE_MIN_SIZE_RATIO * globalSize): LocalSizeEstimateFace {
+  return { area, size: Math.max(2 * Math.PI * radius / segments, minSize), growthRate: CURVATURE_GROWTH_RATE };
 }
 
 /** Gmsh only sizes the curved face itself; the mesh coarsens over about this rate behind it. Fitted on filleted and drilled parts. */

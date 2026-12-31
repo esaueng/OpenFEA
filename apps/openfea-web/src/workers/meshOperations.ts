@@ -1,16 +1,23 @@
 // What the mesh worker does for each request, apart from the message plumbing
 // and the browser's WASM loading (meshWorker.ts).
 import { computeTetMeshQuality, type MeshQualityMetricsSummary } from "@openfea/core";
+import { CadRefusal, type CadReader } from "@openfea/cad";
 import type { MeshAttemptContext } from "@openfea/mesh-intake";
-import { packCoreVolumeMeshArtifact, type MeshWorkerPhase, type MeshWorkerRequest, type MeshWorkerResults } from "./meshProtocol";
+import { packCoreVolumeMeshArtifact, type MeshWorkerPayloads, type MeshWorkerPhase, type MeshWorkerRequest, type MeshWorkerResults } from "./meshProtocol";
+import { meshWithOwnMesher } from "./ownMesher";
 
 export type ReportMeshPhase = (phase: MeshWorkerPhase, elapsedMs?: number, attempt?: MeshAttemptContext) => void;
 
-/** Runs one mesh worker request with the meshing library the caller loaded and configured. */
+/**
+ * Runs one mesh worker request with the meshing library the caller loaded and
+ * configured. `loadCadReader` gives our own mesher, which is only loaded for a
+ * request that asks for it.
+ */
 export async function runMeshOperation(
   intake: typeof import("@openfea/mesh-intake"),
   request: MeshWorkerRequest,
-  reportPhase: ReportMeshPhase
+  reportPhase: ReportMeshPhase,
+  loadCadReader?: () => Promise<CadReader>
 ): Promise<MeshWorkerResults[MeshWorkerRequest["operation"]]> {
   const onPhase = (event: { phase: MeshWorkerPhase; elapsedMs: number; attempt?: MeshAttemptContext }) => reportPhase(event.phase, event.elapsedMs, event.attempt);
 
@@ -54,6 +61,8 @@ export async function runMeshOperation(
     return intake.repairStepGeometry(new Uint8Array(request.payload.stepContent));
   }
 
+  if (request.payload.ownMesher) return meshStepFileOurselves(intake, request.payload, reportPhase, loadCadReader);
+
   const meshed = await intake.meshStepToMshV2(new Uint8Array(request.payload.stepContent), {
     elementOrder: request.payload.elementOrder,
     meshSizeMm: request.payload.meshSizeMm,
@@ -84,6 +93,7 @@ export async function runMeshOperation(
     packed,
     timings: meshed.timings,
     totalMs: meshed.totalMs,
+    mesher: "gmsh",
     algorithm3D: meshed.algorithm3D,
     ...(qualityMetrics ? { qualityMetrics } : {}),
     ...(meshed.elevation ? { elevation: meshed.elevation } : {}),
@@ -96,6 +106,55 @@ export async function runMeshOperation(
     ...(meshed.budgetCoarsening ? { budgetCoarsening: meshed.budgetCoarsening } : {}),
     ...(attribution ? { attribution } : {}),
     ...(meshed.localSizing ? { localSizing: meshed.localSizing } : {})
+  };
+}
+
+async function meshStepFileOurselves(
+  intake: typeof import("@openfea/mesh-intake"),
+  payload: MeshWorkerPayloads["meshStepFile"],
+  reportPhase: ReportMeshPhase,
+  loadCadReader?: () => Promise<CadReader>
+): Promise<MeshWorkerResults["meshStepFile"]> {
+  if (!loadCadReader) throw new CadRefusal("stopped", "it is not there");
+  const start = performance.now();
+  reportPhase("load");
+  const { artifact, mesh, attribution } = meshWithOwnMesher(intake, await loadCadReader(), payload, reportPhase);
+  const packed = packCoreVolumeMeshArtifact(artifact);
+  const qualityMetrics = meshQualityMetricsForPacked(packed);
+  const { coarsening, stretching, straightened } = mesh;
+  const isLinear = packed.elementType === "Tet4";
+  // It counts the middle nodes too, which linear elements do not have.
+  const neededNodes = (needed: number | null) => isLinear ? null : needed;
+  const { maxNodes } = payload.ownMesher!;
+  return {
+    packed,
+    timings: {},
+    totalMs: performance.now() - start,
+    mesher: "openfea",
+    attribution,
+    ...(qualityMetrics ? { qualityMetrics } : {}),
+    ...(isLinear ? {} : { elevation: straightened.length ? "partly_straight" as const : "curved" as const }),
+    ...(straightened.length && !isLinear ? { straightenedEdgeCount: straightened.length } : {}),
+    ...(coarsening ? {
+      budgetCoarsening: {
+        requestedMeshSizeMm: coarsening.requestedSize,
+        usedMeshSizeMm: coarsening.usedSize,
+        sizeFactor: coarsening.factor,
+        requestedNodeCount: neededNodes(coarsening.neededNodes) ?? undefined,
+        maxNodeCount: maxNodes
+      }
+    } : {}),
+    ...(stretching ? {
+      stretching: {
+        factor: stretching.factor,
+        across: stretching.across,
+        twist: stretching.twist,
+        walls: stretching.walls,
+        panel: stretching.panel,
+        neededNodes: neededNodes(stretching.neededNodes),
+        maxNodes
+      }
+    } : {})
   };
 }
 

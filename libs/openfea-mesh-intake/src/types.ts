@@ -24,7 +24,7 @@ export type CoreVolumeMeshArtifact = {
     renderCoordinateSpace: "solver";
   };
   metadata: {
-    source: "gmsh" | "structured_block" | "uploaded_mesh";
+    source: "openfea" | "gmsh" | "structured_block" | "uploaded_mesh";
     nodeCount: number;
     elementCount: number;
     surfaceFacetCount: number;

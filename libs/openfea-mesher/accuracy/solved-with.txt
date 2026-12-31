@@ -1,0 +1,34 @@
+# What the accuracy checks solve with, apart from the mesher itself. The job
+# `mesher` in .github/workflows/ci.yml runs them when one of these changed, and
+# scripts/accuracy-imports.test.mjs fails if they import something that is not
+# here. One path in each line.
+.github/workflows/ci.yml
+package.json
+pnpm-lock.yaml
+pnpm-workspace.yaml
+tsconfig.base.json
+libs/openfea-cad/src
+libs/openfea-core-adapter
+libs/openfea-materials
+libs/openfea-mesh-intake
+libs/openfea-schema
+libs/openfea-solve-pipeline
+libs/openfea-study-core
+libs/openfea-units
+packages/core
+packages/kernel
+packages/solver-cpu
+apps/openfea-web/src/diagnosticSink.ts
+apps/openfea-web/src/formatDisplayNumber.ts
+apps/openfea-web/src/lib/loadModule.ts
+apps/openfea-web/src/stepDisplayTessellation.ts
+apps/openfea-web/src/stepFaceLabels.ts
+apps/openfea-web/src/stepFaces.ts
+apps/openfea-web/src/stepReader.ts
+apps/openfea-web/src/stepReaderChoice.ts
+apps/openfea-web/src/stepSurfacePreviewFallback.ts
+apps/openfea-web/src/unitDisplay.ts
+apps/openfea-web/src/validation
+apps/openfea-web/src/workers/stepDisplayWorkerClient.ts
+apps/openfea-web/src/workers/stepProofScenario.ts
+apps/openfea-web/src/workers/stepRemusWorkerClient.ts

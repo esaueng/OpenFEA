@@ -1,7 +1,7 @@
 // The app's own mesh-then-solve path on real STEP parts: face registry ->
 // generateWasmMeshForStudy -> stored mesh -> adapter solve. Only the worker
 // message plumbing is replaced; every request runs in this process.
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import * as intake from "@openfea/mesh-intake";
 import { generateBoxWithBoreStep } from "@openfea/mesh-intake";
 import { generateDiagonalWedgesStep, generateSmallBossStep, generateStripOnPlateStep } from "../../../../libs/openfea-mesh-intake/src/stepFixtures";
@@ -12,13 +12,16 @@ import { generateWasmMeshForStudy } from "../lib/wasmMeshing";
 import { deriveStudyForType } from "../state/studyCommands";
 import { readStepFileForDisplay } from "../stepDisplayTessellation";
 import { stepBodyShapeForMesh, stepFaceRegistryFromBase64, type StepFaceRecord, type StepFaceRegistry } from "../stepFaces";
+import { loadCadReaderFromDisk } from "../testing/cadReader";
 import { runMeshOperation } from "./meshOperations";
 import type { MeshWorkerPayloads } from "./meshProtocol";
 import { geometrySourceForStudy } from "@openfea/core-adapter";
 
+/** Whether our own mesher is there. Without it every mesh comes from Gmsh. */
+const own = vi.hoisted(() => ({ isThere: true }));
 vi.stubGlobal("Worker", class {});
 vi.mock("./meshWorkerClient", () => ({
-  meshStepFileInWorker: (payload: MeshWorkerPayloads["meshStepFile"]) => runMeshOperation(intake, { id: "1", operation: "meshStepFile", payload }, () => {}),
+  meshStepFileInWorker: (payload: MeshWorkerPayloads["meshStepFile"]) => runMeshOperation(intake, { id: "1", operation: "meshStepFile", payload }, () => {}, own.isThere ? loadCadReaderFromDisk : undefined),
   cancelMeshWork: () => {}
 }));
 vi.mock("./stepDisplayWorkerClient", () => ({
@@ -60,7 +63,14 @@ describe("a load on a face the mesh splits", { timeout: 240_000 }, () => {
 });
 
 describe("a load added after meshing", { timeout: 240_000 }, () => {
-  it("lands on the small face it names, even when two triangles cover it", async () => {
+  afterEach(() => { own.isThere = true; });
+
+  it.each([
+    // Gmsh covers the side of the boss with a few triangles, and ours makes smaller ones there.
+    ["Gmsh", 4],
+    ["our own mesher", 40]
+  ])("lands on the small face it names on a mesh by %s, even when two triangles cover it", async (mesher, mostTriangles) => {
+    own.isThere = mesher !== "Gmsh";
     const part = await stepPart(await generateSmallBossStep());
     const bottom = faceAt(part, [0, 0, -1], [undefined, undefined, 0]);
     const meshed = await mesh(part, study(part, bottom, [force(faceAt(part, [1, 0, 0], [100, undefined, undefined]), 100)]), 12);
@@ -73,7 +83,8 @@ describe("a load added after meshing", { timeout: 240_000 }, () => {
     if (load?.type !== "surfaceForce") throw new Error("Expected a surface force.");
     const facets = new Set(model.surfaceSets!.find((set) => set.name === load.surfaceSet)!.facets);
     const loaded = model.surfaceFacets!.filter((facet) => facets.has(facet.id));
-    expect(loaded.length).toBeLessThanOrEqual(4);
+    expect(later.meshSettings.summary!.source).toBe(own.isThere ? "wasm_openfea" : "wasm_gmsh");
+    expect(loaded.length).toBeLessThanOrEqual(mostTriangles);
     expect(loaded.reduce((total, facet) => total + facet.area! * 1e6, 0)).toBeCloseTo(16, 6);
     for (const facet of loaded) expect(facet.center![0]).toBeCloseTo(0.054, 9);
   });

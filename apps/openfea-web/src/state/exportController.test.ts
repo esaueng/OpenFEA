@@ -8,11 +8,11 @@ import { selectedCanonicalResultFields, selectedResultExportFilename } from "../
 import { createExportController, STALE_RESULTS_EXPORT_MESSAGE, nearestFrameIndex, selectedStateForExport } from "./exportController";
 import { buildReportData } from "./exportTools";
 import { withPlainView } from "./navigation";
-import { replaceStudy } from "./projectDocument";
+import { amendProject, replaceStudy } from "./projectDocument";
 import { resultSessionReducer } from "./resultSession";
 import { runInputsSignature } from "./runInputs";
 import { activeStudyOf, computedResults, dynamicResults, logOf, runtimeFor, sampleWorkspace, settled, staticResults } from "./testSupport";
-import { patchSlice, studyOf } from "./workspaceState";
+import { patchSlice, reasonAfterMeshing, sessionOf, studyOf, type WorkspaceState } from "./workspaceState";
 
 vi.mock("./exportTools", async (importOriginal) => {
   const tools = await importOriginal<typeof import("./exportTools")>();
@@ -21,9 +21,19 @@ vi.mock("./exportTools", async (importOriginal) => {
 
 const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4XmOQz7/wHwAEbQJe8AlDgQAAAABJRU5ErkJggg==";
 
-async function workspace({ dynamic = false, type = dynamic ? "dynamic_structural" : "static_stress", bundle = dynamic ? dynamicResults("run-1") : staticResults("run-1"), goal }: { dynamic?: boolean; type?: StudyAnalysisType; bundle?: LocalResultBundle; goal?: StudyGoal } = {}) {
+type Mesher = "wasm_openfea" | "wasm_gmsh";
+
+/** The open study with the mesh that this mesher makes of it, as meshing stores it. */
+function withMeshBy(state: WorkspaceState, source: Mesher): WorkspaceState {
+  const study = studyOf(state)!;
+  const summary = { nodes: source === "wasm_openfea" ? 2_053 : 1_700, elements: 1_000, warnings: [], source };
+  return { ...state, document: amendProject(state.document, reasonAfterMeshing(state, study.id), (project) => replaceStudy(project, { ...study, meshSettings: { ...study.meshSettings, status: "complete", summary } } as Study)) };
+}
+
+async function workspace({ dynamic = false, type = dynamic ? "dynamic_structural" : "static_stress", bundle = dynamic ? dynamicResults("run-1") : staticResults("run-1"), goal, meshedBy }: { dynamic?: boolean; type?: StudyAnalysisType; bundle?: LocalResultBundle; goal?: StudyGoal; meshedBy?: Mesher } = {}) {
   const sample = await sampleWorkspace(type, { navigation: { activeStep: "results" } });
-  const opened = goal ? patchSlice(sample, "document", { project: replaceStudy(sample.document.project!, { ...studyOf(sample)!, goal } as Study) }) : sample;
+  const meshed = meshedBy ? withMeshBy(sample, meshedBy) : sample;
+  const opened = goal ? patchSlice(meshed, "document", { project: replaceStudy(meshed.document.project!, { ...studyOf(meshed)!, goal } as Study) }) : meshed;
   const study = studyOf(opened)!;
   const signature = runInputsSignature(opened.document.project!, study, opened.document.displayModel);
   const session = { runId: "run-1", elapsedMs: 900, inputsSignature: signature, outdatedBy: null };
@@ -51,6 +61,17 @@ describe("exports", () => {
     await exports.generateReport();
     const { png, html, data, report } = store.getState().exports;
     expect([png.error, html.error, data.error, report.error]).toEqual(Array.from({ length: 4 }, () => STALE_RESULTS_EXPORT_MESSAGE));
+    expect(services.prepareBlobSaveToDisk).not.toHaveBeenCalled();
+  });
+
+  test("nor do results of a mesh that another one has taken the place of, at the same settings", async () => {
+    const { store, exports, services } = await workspace({ meshedBy: "wasm_openfea" });
+    expect(sessionOf(store.getState())?.outdatedBy).toBeNull();
+    store.update((state) => withMeshBy(state, "wasm_gmsh"));
+    await exports.exportData("csv");
+    await exports.generateReport();
+    const { data, report } = store.getState().exports;
+    expect([data.error, report.error]).toEqual([STALE_RESULTS_EXPORT_MESSAGE, STALE_RESULTS_EXPORT_MESSAGE]);
     expect(services.prepareBlobSaveToDisk).not.toHaveBeenCalled();
   });
 

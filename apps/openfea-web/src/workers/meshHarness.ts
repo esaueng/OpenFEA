@@ -7,19 +7,18 @@
 import {
   bracketGeoScript,
   bracketGeometrySourceMetadata,
-  coreMeshModelFromVolumeMesh,
   type BracketGeometryDescriptor
 } from "@openfea/mesh-intake";
-import { unpackCoreVolumeMeshArtifact, type MeshWorkerPhase } from "./meshProtocol";
+import { unpackCoreVolumeMeshArtifact, type MesherName, type MeshWorkerPhase } from "./meshProtocol";
 import { meshGeoScriptInWorker, meshStepFileInWorker } from "./meshWorkerClient";
 import { loadModule } from "../lib/loadModule";
 import { loadKernel } from "@openfea/kernel";
-import { buildOpenFeaCoreModelForStudy, mapStudySelections } from "@openfea/core-adapter";
+import { buildOpenFeaCoreModelForStudy } from "@openfea/core-adapter";
 import { trySolveOpenFeaCoreStudy } from "@openfea/core-adapter/solve";
 import { stepAttributionForRegistry, stepFaceRegistryFromBase64 } from "../stepFaces";
 import { meshLocalSizeForFace, planMeshLocalSizing } from "../meshLocalSizing";
 import { BROWSER_SOLVE_LIMITS } from "@openfea/solve-pipeline/limits";
-import { STEP_PROOF_LOAD_NEWTONS, stepProofScenario, studyWithWasmMeshSummary } from "./stepProofScenario";
+import { STEP_PROOF_LOAD_NEWTONS, stepProofMappings, stepProofScenario, studyWithWasmMeshSummary, type StepProofMapping } from "./stepProofScenario";
 import { isStructuralResultSummary } from "@openfea/schema";
 // The corpus STEP fixture ships inline in the (flag-on-only) harness chunk so
 // the browser proof runs the real upload path without network fetches.
@@ -101,12 +100,12 @@ export type StepProofResult = {
   surfaceFacetCount: number;
   connectedComponentCount: number;
   invertedElementCount: number;
-  algorithm3D: "delaunay" | "frontal";
+  mesher: MesherName;
   attributedSets: number;
   totalSets: number;
   supportFaceId: string;
   loadFaceId: string;
-  mappingModes: Array<{ role: string; mode: string; surfaceSet: string; matchedFacetCount: number }>;
+  mappings: StepProofMapping[];
   phases: Array<{ phase: MeshWorkerPhase; elapsedMs: number }>;
   totalMs: number;
   solve: {
@@ -139,13 +138,13 @@ async function runStepProof(): Promise<StepProofResult> {
         elementOrder: 2,
         units: "mm",
         meshSizeMm: 6,
-        attribution: stepAttributionForRegistry(registry)
+        attribution: stepAttributionForRegistry(registry),
+        ownMesher: { sizeMm: 6, minSizeMm: 1.2, maxNodes: 100_000 }
       },
       (progress) => phases.push({ phase: progress.phase, elapsedMs: Math.round(progress.elapsedMs) })
     );
     const artifact = unpackCoreVolumeMeshArtifact(meshed.packed);
     const solvableStudy = studyWithWasmMeshSummary({ study: scenario.study, artifact });
-    const mapping = mapStudySelections(scenario.study, { model: coreMeshModelFromVolumeMesh(artifact) });
     await loadKernel();
     const outcome = trySolveOpenFeaCoreStudy({ study: solvableStudy, runId: "run-meshproof-step", displayModel: scenario.displayModel });
     const summary = outcome.ok && isStructuralResultSummary(outcome.result.summary) ? outcome.result.summary : undefined;
@@ -158,17 +157,12 @@ async function runStepProof(): Promise<StepProofResult> {
       surfaceFacetCount: artifact.metadata.surfaceFacetCount,
       connectedComponentCount: artifact.metadata.connectedComponentCount,
       invertedElementCount: artifact.metadata.meshQuality.invertedElementCount,
-      algorithm3D: meshed.algorithm3D,
+      mesher: meshed.mesher,
       attributedSets: meshed.attribution?.attributedSetCount ?? 0,
       totalSets: meshed.attribution?.sets.length ?? 0,
       supportFaceId: scenario.faces.supportFace.faceId,
       loadFaceId: scenario.faces.loadFace.faceId,
-      mappingModes: mapping.map((diagnostic) => ({
-        role: diagnostic.role,
-        mode: diagnostic.mode,
-        surfaceSet: diagnostic.surfaceSet,
-        matchedFacetCount: diagnostic.matchedFacetCount
-      })),
+      mappings: stepProofMappings(solvableStudy, scenario.displayModel),
       phases,
       totalMs: Math.round(meshed.totalMs),
       solve: outcome.ok && summary
@@ -404,7 +398,7 @@ if (meshProofMode === "1") {
     window.__openfeaMeshProof!.lastStepResult = result;
     const title = result.ok
       ? `STEPPROOF ${!result.solve.ok ? "FAIL" : "OK"} nodes=${result.nodeCount} elements=${result.elementCount} ` +
-        `mapping=${result.mappingModes.map((entry) => `${entry.role}:${entry.mode}`).join(",")} reaction=${result.solve.reactionForce ?? "n/a"}`
+        `mapping=${result.mappings.map((entry) => `${entry.role}:${entry.mode}`).join(",")} reaction=${result.solve.reactionForce ?? "n/a"}`
       : `STEPPROOF FAIL ${result.error.split("\n")[0]}`;
     document.title = title;
     console.log(`[meshProof:step] ${title}`, result);

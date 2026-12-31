@@ -26,7 +26,7 @@ not change the license of OpenFEA source code.
   `libs/openfea-cad/src/generated/cad.wasm`. The hash in
   `libs/openfea-mesher/crates/tetra/src/math.rs` follows its `remus-math` crate.
 - Source: https://github.com/esaueng/remus, at the commit in
-  `libs/openfea-cad/Cargo.toml`.
+  `libs/Cargo.toml`.
 - From its NOTICE file: "This product includes software developed by the
   brepkit contributors. This distribution contains modifications maintained by
   Esau Engineering. [...] This product includes modified portions of Truck's
@@ -34,7 +34,7 @@ not change the license of OpenFEA source code.
   (https://github.com/ricosjp/truck), distributed under the Apache License,
   Version 2.0."
 - License: Apache-2.0. The Rust crates compiled with it are under MIT,
-  Apache-2.0 or similar permissive licenses; `libs/openfea-cad/Cargo.lock`
+  Apache-2.0 or similar permissive licenses; `libs/Cargo.lock`
   lists them.
 
 ## Meshing Components

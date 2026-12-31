@@ -1,7 +1,7 @@
 import { defineConfig } from "vitest/config";
 
-// The files are not called `*.test.ts`, because they need a WebAssembly build
-// with the mesher, which `pnpm test` does not have.
+// The files are not called `*.test.ts`, because they solve for over a minute.
+// CI runs them when the mesher or the solver changed, not with `pnpm test`.
 export default defineConfig({
   test: {
     root: import.meta.dirname,

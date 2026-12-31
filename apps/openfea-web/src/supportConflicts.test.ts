@@ -6,11 +6,12 @@ import { elastic, face, fixed, fixturePart, force, moved, runOutcome, samplePart
 import { partShape } from "./partShape";
 import { readStepFileForDisplay } from "./stepDisplayTessellation";
 import { supportConflictOf } from "./supportConflicts";
+import { loadCadReaderFromDisk } from "./testing/cadReader";
 import { runMeshOperation } from "./workers/meshOperations";
 
 vi.stubGlobal("Worker", class {});
 vi.mock("./workers/meshWorkerClient", () => ({
-  meshStepFileInWorker: (payload: never) => runMeshOperation(intake, { id: "1", operation: "meshStepFile", payload }, () => {}),
+  meshStepFileInWorker: (payload: never) => runMeshOperation(intake, { id: "1", operation: "meshStepFile", payload }, () => {}, loadCadReaderFromDisk),
   meshGeoScriptInWorker: (payload: never) => runMeshOperation(intake, { id: "1", operation: "meshGeoScript", payload }, () => {}),
   cancelMeshWork: () => {}
 }));
