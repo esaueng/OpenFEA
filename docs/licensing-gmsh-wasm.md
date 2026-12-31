@@ -17,6 +17,10 @@ exception) statically linked inside the `.wasm`.
   "GPL-2.0-or-later" grant lets the combination be conveyed under GPLv3.
   Anyone receiving the bundle receives it under terms no more restrictive
   than the GPL requires.
+- Since December 2026 STEP parts with one body are meshed by our own
+  Apache-2.0 mesher. Gmsh is still shipped for the rest, so nothing here
+  changes until it leaves the bundle. See
+  [What still needs Gmsh](architecture/mesher.md#what-still-needs-gmsh).
 - The root `LICENSE` file (Apache-2.0 for OpenFEA source) is unchanged;
   licensing text there is reviewed by the project owner personally.
 

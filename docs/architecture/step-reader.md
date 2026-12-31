@@ -8,7 +8,7 @@ OpenFEA is to run on Esau Engineering's own software, without OpenCASCADE and Gm
 
 1. Read STEP files for the 3D view and for picking faces with Remus, behind a switch. This is what is built here.
 2. Mesh the surface of a part on Remus geometry.
-3. Fill it with tetrahedra. Both exist in `libs/openfea-mesher`, but the app does not use them yet. See [Mesher](mesher.md).
+3. Fill it with tetrahedra. Both are in `libs/openfea-mesher`. The app meshes parts with one body with it. See [Mesher](mesher.md).
 4. Remove `occt-import-js` and `gmsh-wasm` from the app once the results match. Gmsh stays as a test reference that is not shipped.
 
 React, three.js and jsPDF stay. They are not engineering tools, and writing them again would improve no result.
@@ -33,11 +33,11 @@ Files from other CAD systems are harder. Of the 55 test files that come with `oc
 
 The view and the faces to pick are made at different times and count the same triangles. `stepReader.ts` therefore never changes the reader of a file while the page is open.
 
-The reader is 3 MB of WebAssembly, 1.1 MB compressed, against 7.6 MB and 3.1 MB for `occt-import-js`. A build ships it compressed (`cadWasmAsset.ts`), and every install stores it for use offline.
+The reader and our mesher are one file of 4.5 MB of WebAssembly, 1.6 MB compressed (3.1 and 1.1 MB without the mesher), against 7.6 MB and 3.1 MB for `occt-import-js`. A build ships it compressed (`cadWasmAsset.ts`), and every install stores it for use offline.
 
 ## What Remus does not replace yet
 
-- **Meshing.** Gmsh reads the STEP file itself, with the OpenCASCADE inside it.
+- **Meshing of what our own mesher can not do yet**, such as several bodies. Gmsh then reads the STEP file itself, with the OpenCASCADE inside it. See [What still needs Gmsh](mesher.md#what-still-needs-gmsh).
 - **Checking and repairing** open or invalid solids, which also runs in Gmsh.
 - **Files with bodies of another kind than closed exact solids**: sheets, open shells, loose faces, faceted, tessellated and CSG solids. Remus passes over some of these without an error, so `src/contents.rs` looks for them first and refuses the file. It lets datum axes and points pass, and triangles that are a copy of a solid in the file.
 - **Files with several `DATA` sections.** Refused too.
