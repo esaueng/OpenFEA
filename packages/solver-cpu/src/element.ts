@@ -163,6 +163,22 @@ export function computePrincipalStressMeasures(stress: ArrayLike<number>): Princ
   };
 }
 
+export function collectElementCoordinates(
+  coordinates: Float64Array,
+  connectivity: Uint32Array,
+  elementOffset: number,
+  nodeCount: number
+): Float64Array {
+  const elementCoordinates = new Float64Array(nodeCount * 3);
+  for (let localNode = 0; localNode < nodeCount; localNode += 1) {
+    const node = connectivity[elementOffset + localNode];
+    elementCoordinates[localNode * 3] = coordinates[node * 3];
+    elementCoordinates[localNode * 3 + 1] = coordinates[node * 3 + 1];
+    elementCoordinates[localNode * 3 + 2] = coordinates[node * 3 + 2];
+  }
+  return elementCoordinates;
+}
+
 export function collectTetCoordinates(
   coordinates: Float64Array,
   connectivity: Uint32Array,
