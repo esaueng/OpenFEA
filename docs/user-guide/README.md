@@ -21,7 +21,9 @@ The start page asks what you want to know about your part.
   the list. Move the slider, or pull the arrow on the part, and the answer
   follows. It is estimated with formulas for simple bars, so it is there at once.
   **Open this sample** opens that part in the workspace, with the load you set
-  where the sample has one, and a run there solves the part itself.
+  where the sample has one, and a run there solves the part itself. The part of a
+  static stress sample is meshed as it opens, so its answer follows the load a few
+  seconds later, [before any run](#an-answer-that-follows-the-load).
 - The ticks at the right are what your own part is asked. As long as there is
   only one, it goes along with the question you pick. Tick more to ask several.
   Each becomes a study of your part, and the first one opens. The studies are
@@ -294,7 +296,10 @@ of the load. A pressure all round a hole has no arrow, so its size is typed.
 
 <a id="an-answer-that-follows-the-load"></a>
 **The answer follows the load** in a static study while it is open or on its slider
-in the answer strip, once the part is meshed. The answer strip says **Holds so far** or **Misses your goal**
+in the answer strip, once the part is meshed. That can be before the first run: a sample
+is meshed as it opens, and your own part when you press **Generate mesh**. Where the browser
+is set to save data, a sample waits for its first run too, as the mesher is a download of about 12 MB.
+The answer strip says **Holds so far** or **Misses your goal**
 with the safety factor and the movement. The colors follow too in von Mises stress and
 in movement; the other views keep showing the last run, and the strip says so. A
 ring on the line of the arrow shows the largest

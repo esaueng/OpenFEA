@@ -57,6 +57,9 @@ export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectSto
 
   const isChanged = (target: OpenSlot, state: WorkspaceState) => !shallowEqual<ProjectContent | null>(projectContent(state), target.stored);
 
+  /** Whether a journal holds more than the library has. What the app itself adds to a stored sample can be made again, and leaves it one that nobody touched. */
+  const holdsEdits = (target: OpenSlot, state: WorkspaceState) => isChanged(target, state) && !(target.stored && isUntouched(target, state));
+
   function writePointer(): void {
     const projectId = open?.slot.id ?? null;
     storage.showOpen(projectId);
@@ -107,7 +110,7 @@ export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectSto
       if (store.getState().storage.saveFailed) store.update((current) => patchSlice(current, "storage", { saveFailed: false }));
     } catch (error) {
       if (open === target) unsaved = true;
-      storage.writeJournal(target.slot, record, changed);
+      storage.writeJournal(target.slot, record, holdsEdits(target, state));
       if (store.getState().storage.saveFailed) return;
       store.update((current) => patchSlice(current, "storage", { saveFailed: true }));
       log(runtime, `Autosave failed: ${errorMessage(error, "browser storage is full or unavailable.")}`);
@@ -232,6 +235,14 @@ export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectSto
       ].join(" and ") || null;
     },
 
+    /** Changes the project without the user. A sample nobody touched is still one after it. */
+    amend(change: () => void): void {
+      const target = open;
+      const wasUntouched = target && isUntouched(target, store.getState());
+      change();
+      if (wasUntouched) target.untouchedProject = store.getState().document.project;
+    },
+
     /** A file the user has holds the project in full, as it is in this state. */
     noteFile(state: WorkspaceState): void {
       if (open) open.inFile = projectContent(state);
@@ -307,7 +318,7 @@ export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectSto
         edits.storeUsable();
         const state = store.getState();
         const record = open && (unsaved || pendingSaves) ? projectRecordOf(state) : null;
-        if (record && open) storage.writeJournal(open.slot, record, isChanged(open, state));
+        if (record && open) storage.writeJournal(open.slot, record, holdsEdits(open, state));
       };
       const saveWhenHidden = () => {
         if (document.visibilityState === "hidden") void flush();
