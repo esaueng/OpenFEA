@@ -1,6 +1,7 @@
 import type { NormalizedOpenFEAModel } from "@openfea/core";
-import { ontoCylinder, radialAt, type CadFaces } from "./cad-faces";
+import type { CadFaces } from "./cad-faces";
 import { facetIndex, trianglesNear, type Bounds, type Triangle } from "./facet-index";
+import { ontoCylinder, radialAt } from "./vectors";
 
 type Vec3 = [number, number, number];
 

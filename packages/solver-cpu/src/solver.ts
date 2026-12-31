@@ -7,7 +7,7 @@ import {
   type NormalizedOpenFEAModel,
 } from "@openfea/core";
 import type { Kernel } from "@openfea/kernel";
-import { collectTetCoordinates, computeTet4ElementStiffness, computeTet4Geometry } from "./element";
+import { collectElementCoordinates, collectTetCoordinates, computeTet4ElementStiffness, computeTet4Geometry } from "./element";
 import { computeTet10ElementStiffness, TET10_NODE_COUNT } from "./element-tet10";
 import { solveDenseLinearSystem } from "./linear-solve";
 import { directUnlessIterative, LinearSystem, nodesOfFreeDofs, type LinearSolveResult, type LinearSystemOptions } from "./linear-system";
@@ -820,22 +820,6 @@ export function elementNodeCountForBlock(block: NormalizedElementBlock): number 
   if (block.type === "Tet4") return 4;
   if (block.type === "Tet10") return TET10_NODE_COUNT;
   return undefined;
-}
-
-export function collectElementCoordinates(
-  coordinates: Float64Array,
-  connectivity: Uint32Array,
-  elementOffset: number,
-  nodeCount: number
-): Float64Array {
-  const elementCoordinates = new Float64Array(nodeCount * 3);
-  for (let localNode = 0; localNode < nodeCount; localNode += 1) {
-    const node = connectivity[elementOffset + localNode];
-    elementCoordinates[localNode * 3] = coordinates[node * 3];
-    elementCoordinates[localNode * 3 + 1] = coordinates[node * 3 + 1];
-    elementCoordinates[localNode * 3 + 2] = coordinates[node * 3 + 2];
-  }
-  return elementCoordinates;
 }
 
 function assembleElementStiffnesses(
