@@ -1,7 +1,6 @@
 import type { SolveProgressEvent } from "@openfea/solve-pipeline";
 import type { RunVariantResult } from "@openfea/schema";
 import { isAllocationFailure, reportFailureDiagnostic } from "../diagnosticSink";
-import { WEBGPU_DEVICE_LOST_CODE, WEBGPU_OUT_OF_MEMORY_CODE } from "@openfea/core-adapter";
 import type { LocalSolveResult } from "./performanceProtocol";
 import {
   createSolveWorkerRequestId,
@@ -124,13 +123,11 @@ export function startLocalSolve(
 }
 
 /**
- * Maps a solve failure to a Glimpse diagnostic code: fixed WebGPU solver codes,
- * or an allocation failure recognised locally from the error. Only the code is
- * reported; the message never leaves the page.
+ * Reports a solve that ran out of memory as a Glimpse diagnostic code. The
+ * failure is recognised here from the error; the message never leaves the page.
  */
-function trackSolveFailureDiagnostic(error: { name?: string; message: string; code?: string }): void {
-  if (error.code === WEBGPU_DEVICE_LOST_CODE) reportFailureDiagnostic("error_gpu_lost");
-  else if (error.code === WEBGPU_OUT_OF_MEMORY_CODE || isAllocationFailure(error)) reportFailureDiagnostic("error_out_of_memory");
+function trackSolveFailureDiagnostic(error: { name?: string; message: string }): void {
+  if (isAllocationFailure(error)) reportFailureDiagnostic("error_out_of_memory");
 }
 
 function rejectedSolveHandle(error: Error): LocalSolveHandle {
@@ -158,7 +155,7 @@ function startInlineSolve(
         const { solveRecorded } = await loadModule(() => import("./recordedSolve"));
         const outcome = await solveRecorded(payload, { hooks: { onProgress, shouldCancel: () => cancelled }, onVariantComplete });
         if (!outcome.ok) {
-          trackSolveFailureDiagnostic({ name: "Error", message: outcome.reason, code: outcome.code });
+          trackSolveFailureDiagnostic({ name: "Error", message: outcome.reason });
           reject(new LocalSolveError(outcome.reason, outcome.code));
           return;
         }
