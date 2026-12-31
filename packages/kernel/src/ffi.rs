@@ -8,15 +8,17 @@ use crate::assembly::{
     add_thermal_load, assemble_geometric, assemble_stiffness, assemble_tangent, quadrature_points,
     update_plastic_strain, Csr, ElementBlock, Fields, InvalidElement,
 };
-use crate::eigen::{block_lanczos, csr_apply, Operator};
+use crate::eigen::{block_lanczos, csr_apply, Operator, Unfinished};
 use crate::factor::{CsrView, Factor};
+use crate::fault;
+use crate::pattern::{check_pattern, InvalidPattern, OneSided};
 use crate::plasticity::{Hardening, PlasticPoint};
 use crate::pool;
 use crate::refine::solve_refined;
 use crate::symbolic::{analyze, Symbolic};
 use std::alloc::{alloc, dealloc, Layout};
 
-pub const ABI_VERSION: u32 = 2;
+pub const ABI_VERSION: u32 = 3;
 
 pub struct Matrix {
     row_offsets: Vec<u32>,
@@ -42,6 +44,11 @@ pub struct Ldlt {
 const STATUS_OK: i32 = 0;
 const STATUS_OUT_OF_MEMORY: i32 = 1;
 const STATUS_STOPPED: i32 = 2;
+const STATUS_NOT_FINITE: i32 = 3;
+
+fn all_finite(values: &[f64]) -> bool {
+    values.iter().all(|value| value.is_finite())
+}
 
 fn zeroed<T: Clone + Default>(length: usize) -> Option<Vec<T>> {
     let mut values = Vec::new();
@@ -70,9 +77,38 @@ pub unsafe extern "C" fn kernel_free(pointer: *mut u8, bytes: usize) {
     );
 }
 
+/// Starts recording why this module aborts. One call covers all threads.
+#[no_mangle]
+pub extern "C" fn fault_watch() {
+    fault::watch();
+}
+
+/// After a trap: 1 when memory ran out, 2 when a panic was recorded, else 0.
+/// Only the `fault_*` functions may still be called then.
+#[no_mangle]
+pub extern "C" fn fault_kind() -> u32 {
+    fault::kind()
+}
+
+#[no_mangle]
+pub extern "C" fn fault_text() -> *const u8 {
+    fault::text().0
+}
+
+#[no_mangle]
+pub extern "C" fn fault_text_length() -> usize {
+    fault::text().1
+}
+
 #[no_mangle]
 pub extern "C" fn pool_helper_main() {
     pool::helper_main();
+}
+
+/// Called on a helper thread whose `pool_helper_main` trapped.
+#[no_mangle]
+pub extern "C" fn pool_helper_failed() {
+    pool::helper_failed();
 }
 
 #[no_mangle]
@@ -117,6 +153,25 @@ pub unsafe extern "C" fn matrix_values(matrix: *mut Matrix) -> *mut f64 {
     (*matrix).values.as_mut_ptr()
 }
 
+/// Checks the pattern the host has filled in, which every other function relies
+/// on. Returns 0, or writes the row and the column at fault and returns 1 for
+/// bad row offsets and 2 for a column outside the matrix.
+#[no_mangle]
+pub unsafe extern "C" fn matrix_check(matrix: *const Matrix, out: *mut u32) -> i32 {
+    match check_pattern(&(*matrix).row_offsets, &(*matrix).columns) {
+        Ok(()) => 0,
+        Err(InvalidPattern::Offsets { row }) => {
+            *out = row as u32;
+            1
+        }
+        Err(InvalidPattern::Column { row, column }) => {
+            *out = row as u32;
+            *out.add(1) = column;
+            2
+        }
+    }
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn matrix_apply(matrix: *const Matrix, x: *const f64, out: *mut f64) {
     let rows = (*matrix).row_offsets.len() - 1;
@@ -133,25 +188,33 @@ pub unsafe extern "C" fn matrix_free(matrix: *mut Matrix) {
 }
 
 /// Orders and analyses the pattern. `block_of[i]` is the mesh node of unknown
-/// `i`, numbered densely from zero.
+/// `i`, numbered densely from zero. Null when a node is coupled to another that
+/// is not coupled back; both are written to `one_sided`.
 #[no_mangle]
 pub unsafe extern "C" fn ldlt_new(
     matrix: *const Matrix,
     block_of: *const u32,
     block_count: usize,
+    one_sided: *mut u32,
 ) -> *mut Ldlt {
     let matrix = &*matrix;
     let rows = matrix.row_offsets.len() - 1;
-    let symbolic = analyze(
+    match analyze(
         &matrix.row_offsets,
         &matrix.columns,
         core::slice::from_raw_parts(block_of, rows),
         block_count,
-    );
-    Box::into_raw(Box::new(Ldlt {
-        symbolic,
-        factor: None,
-    }))
+    ) {
+        Ok(symbolic) => Box::into_raw(Box::new(Ldlt {
+            symbolic,
+            factor: None,
+        })),
+        Err(OneSided { row, column }) => {
+            *one_sided = row;
+            *one_sided.add(1) = column;
+            core::ptr::null_mut()
+        }
+    }
 }
 
 /// Writes: factor bytes, strict factor entries, flops, panel count.
@@ -168,6 +231,11 @@ pub unsafe extern "C" fn ldlt_stats(ldlt: *const Ldlt, out: *mut f64) {
 #[no_mangle]
 pub unsafe extern "C" fn ldlt_factorize(ldlt: *mut Ldlt, matrix: *const Matrix) -> i32 {
     let ldlt = &mut *ldlt;
+    // Only one triangle enters the factor, so a bad value in the other one
+    // would leave no trace in it.
+    if !all_finite(&(*matrix).values) {
+        return STATUS_NOT_FINITE;
+    }
     if ldlt.factor.is_none() {
         match Factor::allocate(&ldlt.symbolic) {
             Some(factor) => ldlt.factor = Some(factor),
@@ -182,7 +250,7 @@ pub unsafe extern "C" fn ldlt_factorize(ldlt: *mut Ldlt, matrix: *const Matrix) 
     STATUS_OK
 }
 
-/// Writes: negative pivots, perturbed pivots, first perturbed unknown (or -1),
+/// Writes: negative pivots, perturbed pivots, lowest perturbed unknown (or -1),
 /// smallest pivot ratio.
 #[no_mangle]
 pub unsafe extern "C" fn ldlt_info(ldlt: *const Ldlt, out: *mut f64) {
@@ -243,8 +311,9 @@ pub unsafe extern "C" fn ldlt_free(ldlt: *mut Ldlt) {
 /// else `b_matrix`. The inner product is `B`, or `inner_matrix` when given.
 ///
 /// Writes `wanted` values and residuals, `wanted` vectors, and the basis size
-/// to `basis_out`. Returns the number of leading converged pairs, or -1 when
-/// memory runs out.
+/// to `basis_out`. Returns the number of leading converged pairs, -1 when the
+/// host stopped it, -2 when memory runs out and -3 when `B` or the inner
+/// product holds a value that is not finite.
 #[no_mangle]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn eigen_solve(
@@ -272,7 +341,14 @@ pub unsafe extern "C" fn eigen_solve(
     } else {
         Operator::Sparse((*inner_matrix).view())
     };
-    let result = block_lanczos(
+    let finite = |operator: Operator| match operator {
+        Operator::Diagonal(values) => all_finite(values),
+        Operator::Sparse(matrix) => all_finite(matrix.values),
+    };
+    if !finite(b) || !finite(inner) {
+        return -3;
+    }
+    let result = match block_lanczos(
         &ldlt.symbolic,
         ldlt.factor.as_ref().expect("factorized"),
         b,
@@ -280,10 +356,11 @@ pub unsafe extern "C" fn eigen_solve(
         wanted,
         tolerance,
         max_basis,
-    );
-    if result.stopped {
-        return -1;
-    }
+    ) {
+        Ok(result) => result,
+        Err(Unfinished::Stopped) => return -1,
+        Err(Unfinished::OutOfMemory) => return -2,
+    };
     for (index, value) in result.values.iter().enumerate() {
         *values_out.add(index) = *value;
         *residuals_out.add(index) = result.residuals[index];

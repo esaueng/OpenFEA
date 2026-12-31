@@ -1,4 +1,4 @@
-import type { SolverHooks } from "./types";
+import type { CpuSolverError, SolverHooks } from "./types";
 import {
   retainSparseAssemblyValue,
   sparseCurvatureTolerance,
@@ -270,6 +270,8 @@ export function solveConjugateGradient(
   rhs: Float64Array,
   options: ConjugateGradientOptions = {}
 ): ConjugateGradientResult {
+  // Without a load the matrix would never be looked at.
+  if (!allFinite(matrix.values)) return { ok: false, error: NON_FINITE_ERROR, iterations: 0, residualNorm: NaN, relativeResidual: NaN };
   const tolerance = options.tolerance ?? SPARSE_ALGEBRA_POLICY.defaultRelativeResidualTolerance;
   const maxIterations = options.maxIterations ?? Math.max(100, matrix.rowCount * 20);
   const onProgress = options.hooks?.onProgress;
@@ -296,6 +298,10 @@ export function solveConjugateGradient(
   let rzOld = dot(r, z);
   const rhsNorm = norm(rhs);
   const initialResidualNorm = norm(r);
+  // Finite numbers can still be too large for the products.
+  if (![rhsNorm, initialResidualNorm, rzOld].every(Number.isFinite)) {
+    return { ok: false, error: NON_FINITE_ERROR, iterations: 0, residualNorm: initialResidualNorm, relativeResidual: NaN };
+  }
   const residualReference = rhsNorm > 0 ? rhsNorm : initialResidualNorm;
   const relativeResidualFor = (residualNorm: number): number =>
     residualReference > 0 ? residualNorm / residualReference : 0;
@@ -648,6 +654,62 @@ function applySsorPreconditionerInto(
   }
 }
 
+export const NON_FINITE_ERROR: CpuSolverError = {
+  code: "non-finite-values",
+  message: "A value in this run is not a finite number, so there is nothing to solve. Check the loads, supports and materials for missing or extremely large values."
+};
+
+export function allFinite(values: Float64Array): boolean {
+  for (let index = 0; index < values.length; index += 1) if (!Number.isFinite(values[index])) return false;
+  return true;
+}
+
+/** Largest entry, relative to the larger diagonal of its two unknowns, that rounding can leave where the exact sum is zero. */
+const CANCELLED = 1e-12;
+
+/**
+ * Adds zeros where only one of a[i][j] and a[j][i] is stored. Assembly drops
+ * sums that cancel to exactly zero, and rounding can let one of the two cancel
+ * and not the other. An entry too large for that is left alone, because the
+ * matrix is then not symmetric. Returns the same matrix when nothing is added.
+ */
+export function withMirrorEntries(matrix: CsrMatrix): CsrMatrix {
+  const { rowCount, rowPtr, colInd, values } = matrix;
+  const diagonal = csrDiagonal(matrix);
+  const added = new Map<number, number[]>();
+  // Rows ascend, so the mirror images of one row's entries are asked for in order.
+  const next = rowPtr.slice(0, rowCount);
+  let count = 0;
+  for (let row = 0; row < rowCount; row += 1) {
+    for (let entry = rowPtr[row]; entry < rowPtr[row + 1]; entry += 1) {
+      const column = colInd[entry];
+      while (next[column] < rowPtr[column + 1] && colInd[next[column]] < row) next[column] += 1;
+      if (next[column] < rowPtr[column + 1] && colInd[next[column]] === row) continue;
+      if (Math.abs(values[entry]) > CANCELLED * Math.max(Math.abs(diagonal[row]), Math.abs(diagonal[column]))) continue;
+      const columns = added.get(column);
+      if (columns) columns.push(row);
+      else added.set(column, [row]);
+      count += 1;
+    }
+  }
+  if (count === 0) return matrix;
+  const whole: CsrMatrix = { ...matrix, rowPtr: new Int32Array(rowCount + 1), colInd: new Int32Array(colInd.length + count), values: new Float64Array(values.length + count) };
+  let used = 0;
+  for (let row = 0; row < rowCount; row += 1) {
+    const extra = added.get(row) ?? [];
+    let taken = 0;
+    for (let entry = rowPtr[row]; entry <= rowPtr[row + 1]; entry += 1) {
+      const column = entry < rowPtr[row + 1] ? colInd[entry] : rowCount;
+      while (taken < extra.length && extra[taken] < column) whole.colInd[used++] = extra[taken++];
+      if (column === rowCount) break;
+      whole.colInd[used] = column;
+      whole.values[used++] = values[entry];
+    }
+    whole.rowPtr[row + 1] = used;
+  }
+  return whole;
+}
+
 export function estimateCsrMemoryBytes(matrix: CsrMatrix): number {
   return matrix.rowPtr.byteLength + matrix.colInd.byteLength + matrix.values.byteLength;
 }
@@ -665,5 +727,9 @@ export function axpy(alpha: number, x: Float64Array, y: Float64Array): void {
 }
 
 export function norm(values: Float64Array): number {
-  return Math.sqrt(dot(values, values));
+  const plain = Math.sqrt(dot(values, values));
+  if (plain < Infinity) return plain;
+  // Only where the squares overflow, because dividing first changes the last digits.
+  const largest = values.reduce((most, value) => Math.max(most, Math.abs(value)), 0);
+  return largest < Infinity ? largest * Math.sqrt(values.reduce((sum, value) => sum + (value / largest) ** 2, 0)) : plain;
 }

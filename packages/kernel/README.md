@@ -22,6 +22,12 @@ The factorization does not pivot. A vanished pivot is counted and reported,
 never hidden, and the number of negative pivots equals the number of
 eigenvalues below the shift, which lets callers prove no mode was missed.
 
+Input is checked: a value that is not finite, an array of the wrong length or a
+matrix that is not symmetric in its pattern is a `KernelInputError`. A
+`KernelFaultError` is a bug in this package and carries the panic's text; only
+`KernelMemoryError` and `KernelTrapError` mean that memory ran out. See
+[When the kernel cannot answer](../../docs/architecture/numerical-kernel.md#when-the-kernel-cannot-answer).
+
 Results have the same bits on every machine and for every thread count: the
 module uses fixed-width SIMD only and each thread owns disjoint output.
 
@@ -50,4 +56,7 @@ pnpm --filter @openfea/kernel build:wasm
 
 `build:wasm` rewrites `src/generated`; commit it with the sources. The build is
 reproducible, and `verify:wasm` fails when the committed module does not match.
+Panic messages hold source paths, which the build maps to names without the
+machine; it stops when the host or one of those folders still shows up. On
+Windows, run it in WSL.
 `rustup` reads the pinned toolchain from `rust-toolchain.toml`.

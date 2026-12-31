@@ -1,6 +1,6 @@
 import { beforeEach, expect, test, vi } from "vitest";
 import { solverSurfaceMeshFromModel } from "@openfea/core";
-import { createKernelSync } from "@openfea/kernel";
+import { createKernelSync, KernelFaultError } from "@openfea/kernel";
 import type { CpuSolverOptions, SteadyStateThermalSolveResult } from "@openfea/solver-cpu";
 import { ResultSummarySchema, StudySchema, type DisplayModel, type Study } from "@openfea/schema";
 import { trySolveOpenFeaCoreStudy } from "./solve";
@@ -123,4 +123,33 @@ test.each(Object.entries(callers))("%s reports its progress, can be stopped and 
   expect(trySolveOpenFeaCoreStudy({ ...input, displayModel: part, runId: "run", kernel }).ok).toBe(true);
   expect((solver.options as CpuSolverOptions).kernel).toBe(kernel);
   kernel.dispose();
+});
+
+/** Solves a study whose heat study, which is solved first, meets a fault of the kernel. */
+function warningsAfterHeatFault(input: Study) {
+  const kernel = createKernelSync();
+  vi.spyOn(kernel, "analyze").mockImplementationOnce(() => { throw new KernelFaultError("index out of bounds"); });
+  const outcome = trySolveOpenFeaCoreStudy({ study: input, sourceStudies: [heat], displayModel: part, runId: "run", kernel });
+  expect(kernel.analyze).toHaveBeenCalled();
+  kernel.dispose();
+  if (!outcome.ok) throw new Error(outcome.reason);
+  const warningsOf = (summary: unknown) => ResultSummarySchema.parse(summary).diagnostics;
+  return { summary: warningsOf(outcome.result.summary), variants: Object.fromEntries((outcome.result.variants ?? []).map(({ id, summary }) => [id, warningsOf(summary)])) };
+}
+
+const HEAT_FAULT = expect.objectContaining({ id: "kernel-fault", severity: "warning", message: expect.stringMatching(/^Heating: The direct solver stopped because of a fault in OpenFEA.* index out of bounds$/) });
+
+test("a fault in a heat study is told once in each result that uses its temperatures", () => {
+  const [first, second] = [entry("temperature", "left", { sourceStudyId: "heat", referenceTemperature: 20 }), entry("temperature", "right", { sourceStudyId: "heat", referenceTemperature: 40 })];
+  const force = entry("force", "right", { value: 100, units: "N", direction: [0, -1, 0] });
+  const loadCases = [["hot", [first!.id, second!.id]], ["cold", [force.id]]].map(([id, loadIds]) => ({ id, name: id, loadIds, enabled: true }));
+  const loadCombinations = [["both", 1], ["without", 0]].map(([id, factor]) => ({ id, name: id, enabled: true, factors: [{ caseId: "hot", factor }, { caseId: "cold", factor: 1 }] }));
+  expect(warningsAfterHeatFault(study("static_stress", { loads: [first, second, force], loadCases, loadCombinations })).variants).toEqual({
+    "case:hot": [HEAT_FAULT], "case:cold": [], "combination:both": [HEAT_FAULT], "combination:without": [], envelope: [HEAT_FAULT]
+  });
+  expect(warningsAfterHeatFault(study("linear_buckling", { loads: [first] })).summary).toEqual([HEAT_FAULT]);
+});
+
+test("a vibration, which has no use for loads, does not tell of the heat study of one", () => {
+  expect(warningsAfterHeatFault(study("modal_analysis", { loads: heated.loads })).summary).toEqual([]);
 });

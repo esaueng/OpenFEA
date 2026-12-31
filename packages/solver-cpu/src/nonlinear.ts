@@ -10,7 +10,7 @@ import { DEFAULT_LOAD_STEPS } from "./limits";
 import { interruptionError, isMemoryShortage, memoryShortage, shortageError } from "./memory";
 import { averageAtNodes } from "./recovery";
 import { assembleLoadTerms, finishStaticSolve, freeMotionWarning, getNormalizedModel, prepareStaticLinearTetSystem, pushesFreePart, type AppliedLoads, type LoadTerm, type PreparedStaticLinearTetSystem } from "./solver";
-import { csrMatVec } from "./sparse";
+import { csrMatVec, NON_FINITE_ERROR } from "./sparse";
 import { solidMeshForKernel } from "./stiffness-assembly";
 import { TangentAssembly } from "./tangent-assembly";
 import type { CpuSolverDiagnostics, CpuSolverError, CpuSolverInput, CpuSolverOptions, StaticLinearTet4CpuResult } from "./types";
@@ -122,8 +122,9 @@ export function solveStaticNonlinear(input: CpuSolverInput, request: NonlinearRe
   removeFreeMotions(prepared.system.freeMotions, loads.forces);
   const steps = request.loadSteps ?? (yields ? DEFAULT_LOAD_STEPS.yielding : DEFAULT_LOAD_STEPS.contactOnly);
   if (!Number.isInteger(steps) || steps < 1) return failure("invalid-load-steps", "The number of load steps must be a positive whole number.");
-  const problem = new NonlinearProblem(model, prepared.system, loads, found && new ContactForces(model, pairs, found.points), yields, options);
+  let problem: NonlinearProblem | undefined;
   try {
+    problem = new NonlinearProblem(model, prepared.system, loads, found && new ContactForces(model, pairs, found.points), yields, options);
     const failed = problem.solve(1 / steps);
     return failed ? { ok: false, error: failed } : problem.finish();
   } catch (error) {
@@ -131,7 +132,7 @@ export function solveStaticNonlinear(input: CpuSolverInput, request: NonlinearRe
     if (!interrupted) throw error;
     return { ok: false, error: interrupted };
   } finally {
-    problem.dispose();
+    problem?.dispose();
   }
 }
 
@@ -146,10 +147,15 @@ class Yielding {
     const mesh = solidMeshForKernel(model);
     if (!mesh.ok) throw new Error(mesh.error.message);
     this.solid = kernel.createSolid(mesh.mesh);
-    const stiffness = this.solid.stiffness();
-    this.assembly = new TangentAssembly(system, contact, stiffness);
-    this.positions = this.assembly.locate(stiffness);
-    this.elastic = stiffness.values;
+    try {
+      const stiffness = this.solid.stiffness();
+      this.assembly = new TangentAssembly(system, contact, stiffness);
+      this.positions = this.assembly.locate(stiffness);
+      this.elastic = stiffness.values;
+    } catch (error) {
+      this.solid.dispose();
+      throw error;
+    }
   }
 
   softening(displacement: Float64Array, temperatureChange: Float64Array | undefined): { positions: Int32Array; change: Float64Array } {
@@ -310,6 +316,7 @@ class NonlinearProblem {
         residual[index] = forces[dof] + push - carried;
         scale = Math.max(scale, Math.abs(forces[dof]), Math.abs(push), Math.abs(carried));
       });
+      if (!Number.isFinite(scale)) return NON_FINITE_ERROR;
       this.relativeResidual = scale > 0 ? Math.sqrt(dot(residual, residual)) / (scale * Math.sqrt(free.length)) : 0;
       // The first step also has to find out which touching points stay closed.
       if (this.relativeResidual <= FORCE_TOLERANCE && (this.iterations > 0 || scale === 0)) return undefined;
@@ -360,7 +367,11 @@ class NonlinearProblem {
         if (shortage) return shortageError(shortage);
       }
       const info = this.factor.factorize(matrix.values, stop);
-      if (!hasVanishingPivot(info)) return { solution: this.factor.solveRefined(residual).solution };
+      if (!hasVanishingPivot(info)) {
+        const { solution, relativeResidual } = this.factor.solveRefined(residual);
+        // An inexact direction only costs steps, because `equilibrate` measures the balance it leaves.
+        return Number.isFinite(relativeResidual) ? { solution } : NON_FINITE_ERROR;
+      }
       if (this.proximal) return { code: "singular-system", message: "The supports and contacts leave something free to move." };
       this.proximal = true;
     }

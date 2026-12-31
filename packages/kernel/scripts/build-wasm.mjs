@@ -7,7 +7,7 @@
 //   node scripts/build-wasm.mjs --check   rebuild and fail if the bytes differ
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,12 +18,24 @@ const target = "wasm32-unknown-unknown";
 const rustup = process.env.RUSTUP_HOME ?? join(homedir(), ".rustup");
 const cargo = process.env.CARGO_HOME ?? join(homedir(), ".cargo");
 
-// Panic messages embed source paths; map them so every machine builds the same bytes.
-const remap = [
-  `--remap-path-prefix=${root}=/kernel`,
-  `--remap-path-prefix=${rustup}=/rustup`,
-  `--remap-path-prefix=${cargo}=/cargo`
+// Run here, so rustup reads the pinned version from rust-toolchain.toml.
+const rustc = (...args) => execFileSync("rustc", args, { cwd: root, encoding: "utf8" }).trim();
+const host = /^host: (.+)$/m.exec(rustc("-vV"))[1];
+
+// Panic messages embed source paths; map them so every machine builds the same
+// bytes. The last match counts: the standard library lies in a folder named
+// after the host, so it comes after the folder that holds the toolchains.
+const folders = [
+  [root, "/kernel"],
+  [rustup, "/rustup"],
+  [cargo, "/cargo"],
+  [join(rustc("--print", "sysroot"), "lib/rustlib/src/rust"), "/rust"]
 ];
+const remap = folders.map(([folder, name]) => `--remap-path-prefix=${folder}=${name}`);
+
+// Cargo marks each crate with a hash that takes in the host, and the order of
+// the functions follows from it.
+const wrapper = join(root, "scripts/stable-crate-names.sh");
 
 const variants = [
   {
@@ -53,6 +65,8 @@ let stale = false;
 mkdirSync(join(root, "src/generated"), { recursive: true });
 for (const variant of variants) {
   const targetDir = join(root, "target", `wasm-${variant.name}`);
+  // What an earlier compiler left there can change the bytes.
+  rmSync(targetDir, { recursive: true, force: true });
   execFileSync(
     "cargo",
     ["build", "--release", "--lib", "--target", target, "--target-dir", targetDir, ...variant.args],
@@ -62,11 +76,15 @@ for (const variant of variants) {
       env: {
         ...process.env,
         RUSTC_BOOTSTRAP: "1",
+        RUSTC_WRAPPER: wrapper,
         CARGO_ENCODED_RUSTFLAGS: [...variant.flags, ...remap].join("\x1f")
       }
     }
   );
   const bytes = readFileSync(join(targetDir, target, "release", "openfea_kernel.wasm"));
+  for (const trace of [host, ...folders.map(([folder]) => folder)]) {
+    if (bytes.includes(trace)) throw new Error(`${variant.name}: the module names this machine ("${trace}"), so no other machine can build the same bytes. Add the path to \`folders\`.`);
+  }
   const sha256 = createHash("sha256").update(bytes).digest("hex");
   const file = join(root, "src/generated", `${variant.name}.ts`);
   const text = [

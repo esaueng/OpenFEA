@@ -30,6 +30,7 @@ impl System {
             &self.block_of,
             self.free_nodes.len(),
         )
+        .expect("symmetric pattern")
     }
 }
 

@@ -11,7 +11,7 @@ import { formatResultMetric, lengthForUnits, type UnitSystem } from "./unitDispl
 export type QualityStatus = "pass" | "check" | "concern";
 
 export interface QualityLine {
-  id: "source" | "record" | "mesh" | "shape" | "equilibrium" | "residual" | "displacement_size" | "stress_jump" | "energy_error" | "convergence" | "peak_location" | "time_step" | "modes" | "effective_mass" | "load_applied" | "load_carried" | "contact" | "contact_settled" | "peak_in_sweep" | "partly_solved" | "reaction";
+  id: "source" | "record" | "mesh" | "shape" | "equilibrium" | "residual" | "displacement_size" | "stress_jump" | "energy_error" | "convergence" | "peak_location" | "time_step" | "modes" | "effective_mass" | "load_applied" | "load_carried" | "contact" | "contact_settled" | "peak_in_sweep" | "partly_solved" | "solver_fault" | "reaction";
   label: string;
   value: string;
   status: QualityStatus;
@@ -100,7 +100,9 @@ function finish(lines: QualityLine[]): ResultQuality {
 
 /** What the solve warned of, apart from what its record measures. */
 function warningLines(summary: ResultSummary, study: Study): QualityLine[] {
+  const faults = (summary.diagnostics ?? []).filter(({ id }) => id === "kernel-fault").map(({ message }) => message);
   return [
+    ...(faults.length ? [{ id: "solver_fault", label: "Direct solver", value: "Stopped by a fault", status: "check", detail: faults.join(" ") } satisfies QualityLine] : []),
     ...(summary.diagnostics ?? []).filter(({ id }) => id === "partial-convergence").map(({ message }): QualityLine => ({ id: "partly_solved", label: "Solution found", value: "Only partly", status: "check", detail: message })),
     ...(hasInvalidReactionForce(summary, study) || hasUnavailableReactionDiagnostic(summary) ? [{ id: "reaction", label: "Force at the supports", value: "Not known", status: "check", detail: INVALID_REACTION_WARNING } satisfies QualityLine] : [])
   ];

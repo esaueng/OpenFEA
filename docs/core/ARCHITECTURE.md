@@ -138,8 +138,10 @@ DOF at the least; Firefox and Safari do not report it. A larger model is
 refused with `max-dofs-exceeded`.
 
 An allocation the browser refuses at any other point ends the solve with
-`out-of-memory` and a message in words. Only a tab that the operating system
-closes cannot report anything. Measurements:
+`out-of-memory` and a message in words. A fault of the kernel itself is reported
+as `kernel-fault` and never as a lack of memory
+([numerical-kernel.md](../architecture/numerical-kernel.md#when-the-kernel-cannot-answer)).
+Only a tab that the operating system closes cannot report anything. Measurements:
 [solve-ladder.md](../validation/solve-ladder.md).
 
 The mesher plans with the same limits. `structuralDofBudget` estimates from the
