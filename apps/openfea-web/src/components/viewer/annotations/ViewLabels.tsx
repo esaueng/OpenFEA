@@ -160,8 +160,7 @@ export function ViewLabelTracker({ store, playing, interacting, reducedMotion, c
     if (!turn.current || !controls) return;
     turn.current.start ??= clock.elapsedTime;
     const progress = reducedMotion ? 1 : Math.min(1, (clock.elapsedTime - turn.current.start) * 1000 / TURN_MS);
-    turn.current.apply(camera, controls, progress);
-    if (progress === 1) turn.current = null;
+    if (!turn.current.apply(camera, controls, progress)) turn.current = null;
     invalidate();
   });
   return null;

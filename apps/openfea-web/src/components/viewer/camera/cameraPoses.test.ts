@@ -29,6 +29,28 @@ describe("setting a pose", () => {
   });
 });
 
+describe("the way up", () => {
+  const pose = (direction: number[], up: number[]) => ({ position: new THREE.Vector3(...direction).multiplyScalar(50).add(new THREE.Vector3(7, 8, 9)), up: new THREE.Vector3(...up), target: new THREE.Vector3(7, 8, 9) });
+  test.each([
+    ["the top", [0, 0, 1], [-1, 0, 0]],
+    ["the top with another side up", [0, 0, 1], [0.6, 0.8, 0]],
+    ["below", [0, 0, -1], [-1, 0, 0]],
+    ["below with another side up", [0, 0, -1], [0, 1, 0]],
+    ["a side", [0, 1, 0], [0, 0, 1]]
+  ])("from %s is as asked, and the camera stands upright", (_, direction, up) => {
+    const camera = new THREE.PerspectiveCamera();
+    applyViewerCameraPose(camera, null, pose(direction, up));
+    expect(camera.up.toArray()).toEqual([0, 0, 1]);
+    const seen = (axis: number[]) => new THREE.Vector3(...axis).applyQuaternion(camera.quaternion);
+    expect(seen([0, 1, 0]).distanceTo(new THREE.Vector3(...up))).toBeLessThan(1e-4);
+    expect(seen([0, 0, 1]).distanceTo(new THREE.Vector3(...direction))).toBeLessThan(1e-4);
+    // The same view, set again from what the camera says of itself.
+    const { position, quaternion } = camera.clone();
+    applyViewerCameraPose(camera, null, { position: position.clone(), up: camera.up.clone(), target: new THREE.Vector3(7, 8, 9) });
+    expect(camera.quaternion.angleTo(quaternion)).toBeLessThan(1e-6);
+  });
+});
+
 describe("projection switching", () => {
   test("projection switching preserves the target, direction, and apparent scale", () => {
     const target = new THREE.Vector3(1, -2, 0.5);
