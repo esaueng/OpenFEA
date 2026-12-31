@@ -1,0 +1,474 @@
+# Mesher: our own beside Gmsh
+
+Date: 2026-12-27, last measured 2026-12-31. Status: works on files with one body, not used by the app.
+
+## Decision
+
+OpenFEA is to run without OpenCASCADE and Gmsh ([STEP reader](step-reader.md) has the order of steps). This is the replacement for the mesher in Gmsh.
+
+- **It lives here and not in the geometry kernel.** A kernel makes triangles to look at. What an analysis needs from a mesh is another matter, and the kernel may be replaced. The mesher therefore asks for a part through a few traits (`crates/mesher/src/part.rs`): faces and edges with stable numbers, the nearest point on a face with its normal and curvature, a point between two others along a spline, points on an edge, and a closed triangulation. Only `remus.rs` beside it names Remus. The crate that fills the inside knows no kernel at all.
+- **No code of another mesher was read or used.** Every method comes from a published paper named in the module that uses it.
+- **A mesh is returned only if it passed every check.** Otherwise there is an error with the reason.
+
+The code was written as a prototype in the Remus repository and moved here with its tests. The move changed no byte of the 144 meshes described below; changes made since then did.
+
+**Which figures are of which day.** On 2026-12-31 the edges beside curved ones began to follow them (step 6 below). What was measured after that is in [Shape of the curved elements](#shape-of-the-curved-elements), and the sizes of the WebAssembly file are new too. All other figures here, and all lists of what is refused, are from before. The corners of the elements are the same in nearly all meshes, so node numbers, `twist`, `walls` and the shape on the corners are close to what they were. Times are up to a few times longer where many elements fold.
+
+## Method
+
+1. **Look at the part once**, on a triangulation as fine as the part is large: its size, its area, its volume and whether it has a sharp edge inside a face. How many triangles the wanted size needs at least follows from the area, and is checked before the kernel is asked for a finer triangulation. How many tetrahedra it needs at least follows from the volume, and is checked before the surface is made. Sizes above ten times the part are taken as that.
+2. **Start** from the kernel's closed triangulation, where neighbouring faces already share their nodes. Working on it, and not in the plane of each face's parameters, means that seams, trimmed faces and the poles of analytic surfaces need no special treatment. A pole or tip of a spline does: the search for the nearest point knows it, but if the kernel triangulates it badly the part is refused.
+3. **Element size.** The requested size, made smaller by the curvature of faces and edges (12 elements around a circle), thin walls and narrow strips, down to a fifth of the requested size. Short edges, and bends that would turn by more than 0.8 radians within one element, may go down to a fiftieth. It grows by at most 0.7 per unit of distance (Persson, 2006).
+4. **Surface.** Edges of the part are divided first. A corner inside an edge that is one spline keeps a node. Then triangle edges are split, merged, swapped and smoothed until they have the wanted size (Botsch and Kobbelt, 2004), and every new node is put on the exact face. Only the longest side of a triangle is split (Rivara, 1984), and a triangle whose longest side has to wait waits too. The start has triangles as long as the part and as narrow as a bend asks for. Splitting their other sides as well made many times more of them than the finished mesh has.
+5. **Inside.** A Delaunay mesh of the surface nodes, in which missing edges and triangles are recovered, then new nodes from the surface inwards (Rebay, 1993), then flips and smoothing for quality. The surface stays exactly as it was.
+6. **Ten nodes.** Middle nodes go onto the exact face, to the place between the two corner nodes along the face, so that they can not land on the other side of a slot. For each element a bound on its Jacobian determinant proves that it does not fold (Johnen, Remacle and Geuzaine, 2013). The edges beside the curved ones follow them: the middle nodes of inside edges freely, and those of edges inside a flat face in its plane, by at most a tenth of their length. How far is the smoothest way in, an equation of Laplace for the displacements in place of that of an elastic body, which is the usual one (Persson and Peraire, 2009). Without that an element takes the whole bend in the space between its curved and its straight edges, and is squeezed there. Where an element still folds, or its SICN as it is curved is below 0.05, inside nodes and middle nodes near it are moved, or a node is added. After that the same is done for those below 0.1 whose corners are at least twice as good, but not in a mesh with longer elements. Where an element would fold all the same, the edge stays straight, and the result says which edges and by how much. `min_sicn` in the result is the lowest SICN of the curved elements, at 35 places in each. If such an edge is further off the surface than a tenth of its length, or the curved boundary crosses itself there, the elements around it are made smaller, in up to six rounds.
+7. **Node limit.** If the mesh has more nodes than allowed, the elements are first made longer along the straight pieces of the part, up to twelve times, then larger across these pieces, up to 2.5 times, and closer to their ends, and only then larger everywhere. Where long elements make a thin open section too stiff in twist, those around its curves are made shorter again, and those on its flat walls up to four times larger (see [Long thin parts](#long-thin-parts)). If the part has no such pieces, all elements are made larger until it fits. The result says what was done and by how much. A size at which no usable mesh comes out does not end this: the elements are made a quarter larger and it goes on. The search ends when the elements can not get any larger, after eight finished meshes, after 64 that were given up early, or after a fixed amount of work: 2.65 million, counted as the tetrahedra and four times the triangles of all meshes made. From 1.2 million on it is hurried. Longer elements then get at least twice as large where the last step hardly saved nodes, and the first larger mesh that is not usable is the last. The work is counted and not the time, so the answer does not depend on how fast the machine is. It ends sooner after large meshes with larger but not longer elements that lost the shape of the part, because their surface crosses itself or curved edges had to stay too straight: after two with a limit of 166,666 nodes, after three with 100,000. Three unusable meshes with longer elements end the tries with those. If nothing works, the error names the node limit, and either how many nodes the longest elements still need at the size asked for, or what was wrong with the last mesh. A fault at the size asked for is reported as it is, but with a node limit only after longer elements were tried, if the part has straight pieces.
+
+The checks:
+
+- The surface is closed, does not cross itself, lies on the exact faces and faces outwards.
+- Every middle node lies on its face, on the side that faces the way of the corner nodes, and near the middle. This looks for the nearest point on the face anew and does not use the way the node was placed.
+- No face has a sharp edge inside it. A spline can have one, and the mesh would cut it off. For every line between two pieces of the spline, the control points tell which way the surface leaves the line on both sides, and bound how much that turns along the whole line. So the answer depends neither on the size of the elements nor on places picked along the line, nor on how much the weights of a rational spline differ along it. Knots or control points so close that the piece between them is shorter than a millionth of the part count as one. A turn of less than 0.1 radians (5.7 degrees) counts as smooth. The error names the face and a place.
+- No element is inverted, and none is flat (SICN of its corners below 0.000001). With longer elements none has a SICN below 0.05 as it is curved.
+- No edge that stayed straight is further off the surface than 0.15 of its length. An arc that turns by 67 degrees is as far off its chord.
+- The curved boundary does not cross itself. Triangles without a common corner are all tested. Those with one are tested around the edges that stayed straight, but not right at that corner.
+- The volume of the ten-node mesh is within 1% of the exact one.
+
+The exact volume is integrated here, over the exact faces, starting from the kernel's triangulation. It is compared with a finer one, and the part is refused if they differ by more than a quarter of the 1%. Against the integration of Remus, on 76 parts at both sizes, the median difference is 2e-11 and the largest 0.017%, on a cone on a hemisphere where Remus is the one further from the true value. A triangulation that left out a whole face would not be noticed by the volume, but it would not be closed.
+
+Work is limited by counts and not by a clock, so the same file is refused on every machine: 400,000 triangles and 5 million tetrahedra, both compared with the least number needed before the work starts and counted during it, and a number of steps for recovering edges and triangles. The limit for triangles is for the finished surface. While triangles are split, as many as that may be added to those of the start. The surfaces of the 144 meshes need at most 2% of those steps. Surfaces made by hand from long needles can need more, and are refused although they could be filled.
+
+## Accuracy
+
+These are the meshes of the WebAssembly build, for the parts of this repository and the test files of Remus, at sizes 12 and 5 mm. Gmsh stands for what the app does today, with the same size and 12 elements around a circle.
+
+The solutions were computed on meshes of a native build that gives the same bytes. It needs the target `x86_64-unknown-linux-musl`, whose sine and cosine are those of WebAssembly, and the functions `hypot`, `cbrt`, `exp`, `log` and `pow` of Rust's own `libm` in place of those of musl. The nodes and elements of all 144 meshes are then the same. In two of them the face numbers differ, because the call for the browser gives both halves of a ball one number, as the STEP reader does.
+
+- **Validity.** All 144 meshes of 72 files are valid, checked by a separate program. Thirteen files hold a part that another one holds too, so these are 59 parts. The volume is at most 0.48% off, on a small cone on a hemisphere, and 0.24% on the others.
+- **Number of elements.** 1.23 times that of Gmsh in the median of 27 parts at both sizes. At 12 mm it is 4.2 times on a thin sheet and 3.9 times on a thin shell, where the energy of Gmsh's coarser meshes is 18% and 34% off, against 3% and 8%. On a hemisphere with a cone it is 8.9 times at 12 mm (338 against 38) and 38 times at 5 mm (415 against 11).
+- **Worst element.** Better than Gmsh's in 49 of 54 meshes (SICN, median 0.46 over all 144). The lowest value, 0.0015, is at a slot 0.01 mm wide. Gmsh leaves out three of the eleven faces of that block. The lowest one elsewhere is 0.25.
+- **Error of the solution**, as a multiple of Gmsh's at the same number of nodes, averaged over three to five sizes:
+
+| Case | Error in | Ratio |
+| --- | --- | --- |
+| Block with slot, bent and opened | energy | 1.17, 0.86 |
+| Long bar | energy | 1.54 |
+| Thin sheet | energy | 0.75 |
+| Thin shell | energy | 0.95 |
+| Bracket with gusset | energy | 0.94 |
+| Filleted block, clamped and pulled | energy | 0.92, 0.55 (one size only) |
+| Tray, and its ridge | energy | 0.89, 0.84 |
+| Strip with hole | energy | 0.83 |
+| Plate with hole | hoop stress, mean and largest | 0.95, 0.93 |
+| Thick tube under pressure | hoop stress, mean | 0.63 |
+
+It is about as accurate as Gmsh. The bar is worse, though its ratio is rough, because the error of Gmsh does not fall steadily there. The meshes are coarser than those of the prototype before its defaults were changed, which had the better ratios on plates with a hole.
+
+Rounding decides ties between equal choices, so a build with another sine makes other meshes. Eight variants whose coordinates differ in the last digit, on 13 sensitive parts, have at most 1.20 times as many elements as each other on 10 of them. On three with fewer than 480 elements it is up to 1.30, 1.49 and 2.03 times, because a few elements that would fold there lead to finer ones around them in some variants and not in others. All of them passed the checks above.
+
+## In the browser
+
+The feature `mesher` of `openfea-cad` adds two calls. Both take a size and options and give the mesh.
+
+- `cad_mesh_step` takes a STEP file. Lengths are in millimetres, and the faces have the numbers that the STEP reader gives them.
+- `cad_mesh_arena` takes a body of Remus as it is, in the bytes of its `serializeSolids`. OpenZCAD has such a body at hand, so nothing is written to STEP and read again. Lengths, the size among them, are in the unit of the document. The number of a face is its place in the list `solidFaces` of the body, which is how the caller knows it. The same body as a STEP file and as a document gives the same mesh. Remus of the caller has to write a version of the format that the pinned commit can read. Another one is refused.
+
+The head of the answer has `minSicn`, the lowest SICN of the curved elements. The feature is off, and the committed `cad.wasm` is built without it. With it the file grows from 3.11 MB to 4.47 MB, and from 1.12 MB to 1.60 MB compressed.
+
+Times of one mesh in a worker of headless Chromium, in seconds, as processor time of the worker. The median of three runs, but one run for the three parts at the end, which had to be made coarser to fit the node limit of 166,666. Other work ran on the machine at the same time, for ours and for Gmsh alike. So they are higher than on a quiet machine, and only good for a comparison with each other.
+
+| Part, size in mm | Ours: time | nodes | Gmsh: time | nodes |
+| --- | --- | --- | --- | --- |
+| Seed holder tray, 12 | 4.3 | 25,119 | 4.1 | 23,938 |
+| Seed holder tray, 5 | 5.7 | 47,811 | 9.7 | 49,773 |
+| Bracket with gusset, 12 | 0.12 | 1,434 | 0.72 | 1,758 |
+| Bracket with gusset, 5 | 0.25 | 12,642 | 1.2 | 10,114 |
+| Plate with holes, 12 | 0.20 | 3,578 | 1.0 | 4,086 |
+| Plate with holes, 5 | 0.24 | 6,821 | 0.86 | 6,204 |
+| Block with slot, 12 | 0.32 | 4,151 | 6.1 | 2,481 |
+| Block with slot, 5 | 0.65 | 11,915 | 14.8 | 3,937 |
+| Seed holder tray, 2 | 10.3 | 140,570 | 34.1 | 136,986 |
+| Block with slot, 1 | 6.9 | 146,910 | 50.8 | 55,037 |
+| Scale platform, 3 | 6.3 | 136,045 | 7.0 | 91,445 |
+
+Gmsh tries the block with the slot again and again until a mesh is good enough. It uses threads of its own beside the worker, which are not in the table. Its times do not include finding the face of each triangle, which the app does afterwards and our mesher does not need.
+
+The WebAssembly memory grew to at most 65 MB with ours. Each Gmsh module starts with 64 MB, and the app makes a new one for each try, up to ten for the block. The process of the page reached 224 MB with ours and 727 MB with Gmsh.
+
+An ordinary native build has another sine and cosine, whose last digit differs, and makes other meshes. The tests of the crates run on such a build. Differences between browsers are not expected, because WebAssembly brings its own functions, but only Chromium was tried.
+
+## Solving
+
+Three parts were meshed by the WebAssembly build and solved through the adapter and the solver the app uses. The node order and the turning of all 5,298 boundary triangles are those of `packages/core`, the reaction is the applied 500 N, and all 29 faces have the numbers the app finds with its own comparison. Largest displacement in mm:
+
+| Part, size in mm | Ours | Gmsh |
+| --- | --- | --- |
+| Box with bore, 6 | 0.008703 | 0.008692 |
+| Bracket with gusset, 5 | 0.0002158 | 0.0002160 |
+| Plate with holes, 5 | 0.40678 | 0.40625 |
+
+## Shape of the curved elements
+
+The app refuses a mesh whose lowest SICN is below 0.05 and warns below 0.2. It measures the ten-node elements as they are curved, at their nodes. `min_sicn` looks at 25 more places, so it is never higher. Before edges followed the curved ones, most long thin parts and a fifth of the ordinary ones were below 0.05.
+
+All in a native build, with a limit of 166,666 nodes. "Before" is the same program one commit earlier.
+
+| Parts | Meshes | Lowest SICN, before | now | Below 0.05, before | now | Straight edges, before | now |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 68 STEP files with one body, at 5 and 12 mm | 126 | 0.019 | 0.057 | 25 | 0 | 461 | 449 |
+| 26 bodies made with OpenZCAD, at three sizes each | 78 | 0.011 | 0.050 | 3 | 0 | 68 | 149 |
+| 31 tubes and hollow sections, some with chambers, 200 to 12,000 mm long | 29, now 31 | 0.004 | 0.050 | 24 | 0 | 1,218 | 58 |
+
+- **The STEP files.** The median of the lowest values rose from 0.394 to 0.423, and 20 meshes are below 0.2 where 36 were. The median number of nodes did not change, and that of single meshes by at most 10%. The same 10 of the 136 requests are refused. Nearly all straight edges are in the seed holder tray, whose pocket walls touch at an angle of zero.
+- **The bodies of OpenZCAD.** All but two are at 0.25 or above at every size. A flange has 0.12 at 12 mm, where it had 0.056, and 0.033 in WebAssembly. A threaded rod has all the straight edges, 37 to 58 where it had 8 to 32, and 0.050 where it had 0.011: its thread runs out to nothing, and there more edges stay straight so that no element is too flat.
+- **The long parts.** Half of them are between 0.050 and 0.056, just above what the app refuses, because the elements are as long as the limits for their corners allow. The app will warn there. Two that were refused have a mesh: a section of 120 x 40 x 1.2 x 2,000 mm with two chambers at 10 mm, and one of 35 x 35 x 2 x 12,000 mm with an inner radius of 0.5 mm at 15 mm, with elements 30 times larger. One is worse: 92 x 32 x 1.5 x 1,500 mm with three chambers at 10 mm has 52 straight edges in place of none. Its lowest SICN was 0.006 and is 0.050.
+- **Sections that need nearly all nodes** still keep the size asked for or not by the last digit of their coordinates. One of 60 x 20 x 1.5 x 2,000 mm with three chambers at 12 mm did so in 24 of 28 variants that differ only in that, and got elements 2.3 times larger in the others. Before, it did in 3 of 6. With 1,900 mm it did in all of 18.
+
+**Accuracy.** Tubes under pressure inside, free to widen, in meshes of the WebAssembly build, against Lamé's formulas, in percent. The hoop stress is the root mean square of the error at the nodes, and after the slash the largest one. Before and now have the same corner nodes, but for the two sizes with two numbers of nodes.
+
+| Tube, length, size in mm | Nodes | Hoop stress, before | now | Widening, before | now |
+| --- | --- | --- | --- | --- | --- |
+| 8 x 1 x 40, 2 | 3,845 | 1.84 / 6.1 | 1.58 / 4.6 | -0.09 | -0.16 |
+| The same, 3 | 3,782 | 1.86 / 5.8 | 1.57 / 4.4 | -0.09 | -0.15 |
+| The same, 5 | 3,916 | 1.79 / 6.1 | 1.52 / 4.6 | -0.09 | -0.15 |
+| The same, 10 | 2,813, 2,800 | 2.63 / 9.2 | 2.05 / 7.5 | -0.16 | -0.24 |
+| 15 x 1 x 60, 3 | 4,480 | 1.37 / 3.8 | 0.99 / 2.8 | -0.03 | -0.04 |
+| The same, 5 | 5,994 | 1.07 / 3.7 | 0.78 / 2.6 | -0.02 | -0.03 |
+| The same, 10 | 5,752 | 1.14 / 3.6 | 0.83 / 2.6 | -0.03 | -0.03 |
+| The same, 20 | 3,221, 2,396 | 2.31 / 32 | 2.11 / 6.1 | -0.48 | -0.14 |
+| 60 x 3 x 120, 6 | 8,417 | 0.30 / 1.0 | 0.24 / 0.7 | -0.01 | -0.01 |
+| The same, 10 | 3,957 | 0.82 / 2.9 | 0.60 / 1.8 | -0.03 | -0.03 |
+| The same, 20 | 5,708 | 0.47 / 1.9 | 0.35 / 1.3 | -0.01 | -0.01 |
+
+The stress is better in all of them, by 9 to 28%. The widening is a little worse in the narrow tube with a thick wall. The deflection of a beam and the peak stress at a hole in a plate, both made with OpenZCAD, did not change.
+
+**Time.** The seed holder tray took 5.3 seconds at 12 mm and 6.5 at 5 mm, where it took 2.6 to 3.3, because each of its 220 straight edges is one that nothing could cure. Most of the long parts took 3 to 25 seconds, as before. The slowest one, 92 x 32 x 1.5 x 1,500 mm with three chambers, took 69 seconds and before that 29.
+
+## Long thin parts
+
+A pipe of 22 x 1 mm that is 12,000 mm long needs more than 800,000 nodes at 5 mm if all elements have equal sides, because they have to be small around it. The app allows 166,666. Larger elements are no way out, because the inner and the outer wall then cross. So where the mesh has too many nodes, or its walls cross, elements are made longer along the straight pieces of the part.
+
+**This is an approximation that was chosen, and not one that the solution asked for:** it takes for granted that stresses change slowly along a straight piece, away from its ends. A load or support in the middle of a pipe, on no edge of its own, does not make the elements shorter there. A load that changes the shape of the section over a short length is not followed well: see [Loads on the walls](#loads-on-the-walls).
+
+- **Where.** A straight piece is a part of the body between two planes in which all faces and edges run along one direction, to a millionth of a radian. It is used from six times its width on, and from three times with short ends (see below). Each leg of a frame or a bent pipe has its own. If the part keeps more than 80% of its area without its straight pieces, nothing is made longer.
+- **How.** The straight pieces are taken out, all but 1.05 widths at each end, or one element if that is longer, but at most three widths. What is left, with a flat section where something is missing, is meshed like any other part. The triangles of the section, whose sides are those of the surface mesh there, are then drawn out over the missing length in layers of prisms, and each prism is three tetrahedra. All nodes of a layer are on the exact faces, because every section of a straight piece is the same. The whole mesh goes through the same checks as any other, on the part itself.
+- **How much.** The first layer is as high as the sides of the section are long, and each further one 1.3 times higher. The largest height is the smallest with which the mesh has 60% of the nodes allowed, if that is at most four times the mean side, or else 90%. It is at most twelve times the mean side, and never so high that an element has a SICN below 0.08.
+- **If that is not enough,** the elements in the middle of the straight pieces may get larger across as well, in at most three steps up to 2.5 times the size elsewhere, and less so towards the ends. Above 1.5 times they may turn by up to 92 degrees around a small radius, where 46 are the rule, and the lowest SICN allowed falls to 0.06. The last try before all elements get larger has a quarter of a width at each end, layers divided where the section is curved, and elements up to four times larger on flat walls. All elements of the part get larger only after that. If more than 30% of the nodes allowed are on the surface of the ends and that last try needed the fewest nodes, it is the one whose elements get larger. If one of the two ways leads to nothing, the other one gets its turn, unless the search has taken long by then.
+- **Short ends.** Where many holes or slots divide a part, the nodes are not in the middle of the straight pieces but at their ends. Then only half a width stays as it is at each end, whatever the size of the elements. That happens after the first step across if the surface of what is left between the longer elements needs more than a fifth of the nodes allowed, else after the last step, or after the first mesh that is not usable. It is so from the start if more than 80% of the area would be left with the usual ends.
+- **If that fails too,** the part is refused. Three meshes with longer elements that are not usable end these tries. If the elements had to be larger across or everywhere by then, the search ends with the node limit as the reason, because with equal sides they would have to be larger still. If not, it goes on with equal sides. If the longest elements had too many nodes at the size asked for, the error says how many they need at least. That is the real reason then, and not what was wrong with a mesh of much larger elements. If a mesh fits but folds, and the smaller elements that might cure that do not fit, the error names the edge that would have to stay straight, and not the nodes these need.
+- **What keeps edges from staying straight.** In a thin curved wall an element folds if the square of its size is much more than the thickness times the radius. With longer elements the size around the pipe stays below 1.2 times that, for any size asked for. No triangle of a section has two sides on a round outline. Next to a section, at an inner corner that one element goes around, up to three elements fold together, and no single inside node can be moved to cure that. There all inside nodes around the curved edge are moved in turn, down to a SICN of 0.1 where it is 0.25 elsewhere. Without that, ordinary thin hollow sections were refused or not depending on the size asked for.
+- **Walls that bend.** The nodes on the two sides of a flat wall face each other on a section, because a wall is much too stiff if they take turns. How stiff it is comes with the result (see [Loads on the walls](#loads-on-the-walls)). In some sections that leaves no good place for the node next to an inner corner, and the one element that goes around the corner folds, at every size alike. So elements that failed at the size asked for, or needed less than 10% too many nodes, are tried once more with nodes that have places of their own on each side. With the shortest ends that is done for the one with the fewest nodes, if these were less than 8% too many. Their turn comes when the tries above gave no mesh of that size, before all elements get larger. If the last of those tries gave a mesh, but with walls more than 15% or a twist more than 3% too stiff, it is compared with them, and the less stiff one is taken.
+- **Twist.** Long elements around a curve make an open section too stiff in twist. What each mesh costs there is worked out before it is returned, and above 3% other lengths and sizes are tried (see [Open sections in twist](#open-sections-in-twist)).
+- **Too flat.** A mesh with longer elements that has an element with a SICN below 0.05 as it is curved is not usable, because the app refuses it too. The search goes on then. A mesh with equal sides is returned all the same, and `min_sicn` says how flat it is.
+- **What the result says.** `stretching` has the largest length along a piece as a multiple of the size across (`factor`), how much larger than elsewhere the size across was allowed to be (`across`, 1 if not at all), how much too stiff in twist the longest elements make a straight piece (`twist`, 0.02 for 2%, the most for any piece), how much too stiff its walls are where they bend across it (`walls`, the same), how long the longest elements are for the width of the widest thin flat wall (`panel`, see [Walls that buckle](#walls-that-buckle)), the two ends of each piece with its own factor, the nodes needed without all this if that is known, and the limit. It is `null` if nothing was made longer.
+
+Without a node limit nothing changes, nor where a usable mesh fits the limit, with one exception. The 93 test files at 5, 8 and 12 mm without a limit give the same 216 meshes to the last bit and the same 63 refusals as before there were longer elements. So do they at 5 mm with a limit of 166,666 nodes, where one of them needs larger elements and none gets longer ones. The exception is none of these files. If a mesh with equal sides fits the limit, but no nodes are left to keep its elements from folding, or it has more than ten straight edges or an element with a SICN below 0.05, and the part has straight pieces, it is meshed with longer elements as well. The mesh with fewer straight edges is kept.
+
+**Accuracy**, against beam theory with shear and Lamé's formulas, in percent. The pipes are held at one end, with an end load, a pull and a twist at the other, or free with a pressure of 10 MPa inside. Stresses are the root mean square of the error at the nodes away from the ends, and after the slash the largest error at any single node there. For bending and twist that is a part of the largest stress.
+
+| Pipe, size in mm | Factor | Across | Nodes | Deflection | Bending stress | Twist | Shear stress | Widening | Hoop stress |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 8 x 1 x 400, 5 | 1 | 1 | 37,612 | -0.11 | 0.38 / 2.3 | -0.02 | 0.88 / 3.1 | -0.11 | 1.26 / 5.5 |
+| 8 x 1 x 400, 5 | 3.8 | 1 | 12,715 | -0.18 | 0.31 / 2.1 | -0.28 | 0.87 / 1.8 | -0.08 | 1.12 / 4.3 |
+| 8 x 1 x 400, 5 | 5.8 | 1 | 9,637 | -0.26 | 0.42 / 2.2 | -0.62 | 1.02 / 2.2 | -0.08 | 1.13 / 4.2 |
+| 8 x 1 x 400, 5 | 11.7 | 1 | 7,045 | -0.59 | 0.81 / 3.1 | -2.12 | 2.06 / 4.4 | -0.08 | 1.14 / 4.2 |
+| 28 x 1.5 x 900, 8 | 1 | 1 | 63,724 | -0.13 | 0.15 / 0.9 | 0.00 | 0.35 / 1.2 | -0.01 | 0.69 / 2.5 |
+| 28 x 1.5 x 900, 8 | 4.0 | 1 | 19,248 | -0.15 | 0.16 / 0.7 | -0.08 | 0.37 / 1.0 | -0.01 | 0.79 / 2.1 |
+| 28 x 1.5 x 900, 8 | 7.5 | 1 | 13,956 | -0.20 | 0.29 / 1.1 | -0.26 | 0.45 / 1.0 | -0.01 | 0.77 / 2.1 |
+| 28 x 1.5 x 900, 8 | 8.8 | 1 | 13,200 | -0.22 | 0.35 / 1.3 | -0.34 | 0.49 / 1.1 | -0.01 | 0.77 / 2.1 |
+| 15 x 1 x 6000, 20 | 4.0 | 1 | 108,307 | -0.09 | 0.30 / 1.5 | -0.29 | 0.67 / 1.4 | -0.02 | 1.42 / 3.5 |
+| 15 x 1 x 6000, 40 | 4.0 | 1 | 111,470 | -0.10 | 0.28 / 1.4 | -0.29 | 0.66 / 1.9 | -0.02 | 1.41 / 3.4 |
+| 22 x 1 x 12000, 5 | 8.8 | 1 | 164,968 | -0.09 | 0.25 / 0.9 | -0.22 | 0.38 / 0.8 | 0.00 | 0.58 / 1.5 |
+| 22 x 1 x 12000, 10 | 8.3 | 1 | 158,965 | -0.17 | 0.27 / 1.0 | -0.25 | 0.40 / 0.8 | 0.00 | 0.65 / 1.9 |
+| 28 x 1 x 12000, 5 | 7.1 | 1.3 | 158,816 | -0.09 | 0.23 / 0.9 | -0.20 | 0.35 / 0.7 | 0.00 | 0.65 / 2.1 |
+| 28 x 1 x 12000, 10 | 7.1 | 1.3 | 158,887 | -0.09 | 0.23 / 0.9 | -0.20 | 0.35 / 0.8 | 0.00 | 0.65 / 1.9 |
+| 35 x 1 x 12000, 5 | 6.1 | 1.8 | 149,268 | -0.11 | 0.25 / 1.0 | -0.21 | 0.33 / 0.7 | 0.00 | 0.69 / 2.1 |
+| 35 x 1 x 12000, 10 | 6.1 | 1.8 | 143,581 | -0.11 | 0.24 / 1.1 | -0.23 | 0.39 / 0.8 | 0.00 | 0.70 / 2.0 |
+| 28 x 1 x 6000, limit 60,000, 10 | 7.5 | 2.5 | 53,183 | -0.28 | 0.57 / 2.2 | -0.76 | 0.85 / 1.7 | -0.01 | 1.09 / 3.2 |
+
+- **What a large factor costs** is stiffness in twist, where the pipe has few elements around it: 2.1% at a factor of 11.7 for 8 x 1 mm, 0.3% at 8.8 for 28 x 1.5 mm. The deflection is up to 0.6% low, of which 0.1% is there with equal sides too, because beam theory lets the held end change its section. Pull and pressure do not depend on it.
+- **No edge stayed straight in any of these meshes,** and no single node is more than 5% off, except with equal sides. A thicker wall for its size does worse: in a tube of 3 x 0.5 x 1000 mm at 8 mm with a limit of 60,000 nodes (37,673 nodes, factor 4.0) the hoop stress is 2.0% off in the root mean square and 10.8% at one node, the twist 1.5% low and the deflection 0.4% low. Before the elements were chosen this way, 500 to 860 edges stayed straight in the pipes of 12,000 mm at 10 mm and in 15 x 1 x 6000 at 20 and 40 mm, and the hoop stress at single nodes was 45 to 58% off, also where nothing was longer.
+- **At ends, holes, bends and flanges** the elements are those of a mesh without longer ones. Largest von Mises stress at a node there, on parts short enough to be solved both ways:
+
+| Part, size in mm | Load and place | Equal sides: MPa (nodes) | Longer elements: MPa (nodes; factor) |
+| --- | --- | --- | --- |
+| Pipe 15 x 1 x 1000 with a 5 mm hole, 4 | pulled, at the hole | 81.5 (78,582), 81.8 (100,915 at 2.5 mm) | 82.4 (26,524; 3.8) |
+| The same | bent, at the hole | 102.8 and 103.1 | 104.5 |
+| Pipe 28 x 1.5 with a bend, 4 | pushed sideways, in the bend | 91.8 (71,357) | 91.7 (26,716; 7.7) |
+| Pipe 28 x 1.5 with a flange, 5 | bent and pulled, at the flange | 105.3 (45,368) | 106.5 (26,534; 4.3) |
+
+The stress at a hole can also be too low. In a hollow section of 60 x 40 x 3 x 600 mm with a hole of 7 mm through two walls, at 8 mm, the largest von Mises stress at the hole was 65.3 to 67.5 MPa with longer elements and 70.2 MPa with equal sides, 4 to 7% less. The deflection was the same within 0.02%. In other parts the largest stress at a hole or notch was 6 to 10% less.
+
+In a bent hollow section of 40 x 40 x 3 x 1000 mm with inner radii of 1.5 mm, all three meshes compared had longer elements. Against the one with 99,378 nodes and a factor of 2.7, the one with 44,621 nodes and a factor of 8.2 has the same deflection within 0.01%, and the largest stress along the bar is 0.4% lower, at the held end 3% higher. With short ends, 20,557 nodes, a factor of 8.3 and sides 2.5 times as large across, so that one element turns by 90 degrees around the inner radius, the deflection is 0.04% lower, the largest stress along the bar 0.6% and at the held end 4%. Under pressure inside, where the inner corner is what matters, its largest stress is 2.6% lower and the largest displacement 1.3%. That says how these three meshes differ, and not how far they are from the truth: against equal sides the error at such a corner is larger (see [Loads on the walls](#loads-on-the-walls)).
+
+**Thin hollow sections**, pulled and bent along their whole length, against the exact solution, in percent. After the slash the largest error of the stress along the bar at any node, next to the ends. All have sides 2.5 times as large across, and one element around each inner corner.
+
+| Section in mm, size | Factor | Nodes | Stretching, stress | Bending, stress |
+| --- | --- | --- | --- | --- |
+| 40 x 40 x 2 x 12000, 12 | 8.3 | 148,603 | -0.01 / 1.0 | -0.04 / 1.3 |
+| 50 x 50 x 1.5 x 6000, 10 | 6.1 | 145,867 | 0.00 / 0.8 | -0.01 / 1.0 |
+| 20 x 20 x 1.5 x 12000, 40 | 10.8 | 149,393 | -0.01 / 0.9 | -0.02 / 1.5 |
+
+One element around a small inner corner leaves the area of that face about 0.54% wrong. The volume is within 0.01%.
+
+**What short ends cost.** A hollow section of 40 x 40 x 3 x 700 mm with a hole of 11 mm through two walls, at 7 mm, solved with the usual ends and with short ones:
+
+| Ends, limit | Nodes; factor; across | Deflection | Largest stress at the hole, bent and pulled | At the held end | Largest displacement under pressure inside |
+| --- | --- | --- | --- | --- | --- |
+| Usual, 90,000 | 80,483; 4.4; 1 | 1.7077 mm | 52.0 MPa | 94.5 MPa | 0.10917 mm |
+| Short, 60,000 | 57,044; 4.3; 1.5 | 1.7077 mm | 53.9 MPa | 92.2 MPa | 0.10916 mm |
+| Short, 45,000 | 42,184; 6.7; 1.5 | 1.7077 mm | 53.9 MPa | 91.1 MPa | 0.10911 mm |
+| Short, 38,000 | 34,030; 5.0; 2.5 | 1.7073 mm | 53.3 MPa | 91.7 MPa | 0.10910 mm |
+| Short, 32,000 | 31,780; 8.2; 2.5 | 1.7071 mm | 53.3 MPa | 92.2 MPa | 0.10906 mm |
+
+The held end has a sharp edge, where the stress grows with every finer mesh.
+
+### Loads on the walls
+
+Pressure inside a hollow section, or a load on two opposite walls, bends the walls across the piece, and there the longer elements are at their worst. Nothing else shows it: bending, pull and twist of the same bars were right.
+
+**Cause.** A wall has one element through its thickness. If the nodes on its two sides take turns, all sides of the triangles between them lean. Such an element can not bend without shear, and the wall gets stiffer with the square of the length of the elements over its thickness. Before, chance decided how the nodes lay, and the largest stress in the middle of a wall was up to 45% too low without a word.
+
+**Remedy.** Two straight edges of a section with a thin wall between them get the same places for their nodes, so that every second side is square to the wall. The longer edge takes over the places of the shorter one. If up to 8% too many nodes are left after the last step across, or with the shortest ends, there is another try, in which it leaves out places that are close together. The section can have a few nodes more than before, and the elements then get a little longer or, at times, larger. What is left is measured: one layer of the longest elements and the section alone, with each triangle divided into sixteen, get the same loads. How much stiffer the layer is under the worst of them is `walls`. The loads are
+
+- forces that grow in proportion to the distance from the middle, outwards on all sides, and outwards one way and inwards the other,
+- pressure in each hollow by itself,
+- for each flat wall without a hollow beside it that is at least 20 times as wide as thick, forces square to it, one way at both ends and the other way in the middle.
+
+Against bars of 1,000 mm that were solved as a whole under the first of these loads, by a separate program, it was 0.42 for 0.43, 0.13 for 0.14, 0.09 for 0.09, 0.12 for 0.12 and 0.02 for 0.02. **A caller has to show it where something presses on the walls.**
+
+The other loads are there because the first ones are judged by the work on the whole section. A thin flange that sticks out of a hollow section gives so much more than the walls that it hid them. Long bars under pressure inside, solved as a whole, with 166,666 nodes. The fin is at half the height of one side, and the loss of work is turned into what `walls` should be:
+
+| Hollow section, fin, in mm, length 6,000; size | `walls` before, needed | `walls` now, needed |
+| --- | --- | --- |
+| 50 x 50 x 2, 80 x 1; 10 | 0.057, 0.256 | 0.249, 0.256 |
+| The same; 15 | 0.049, 0.188 | 0.186, 0.188 |
+| The same without fillets at the fin; 10 | 0.053, 0.161 | 0.159, 0.161 |
+| 50 x 50 x 2, 40 x 1; 10 | 0.174, 0.206 | 0.202, 0.206 |
+| 50 x 50 x 2, 60 x 1.5; 10 | 0.062, 0.082 | 0.079, 0.082 |
+| 40 x 40 x 2, 50 x 1; 15 | 0.039, 0.174 | 0.158, 0.160 |
+
+In plain hollow sections pressure inside was the worst of the loads on whole bars in nearly all cases, and `walls` is hardly changed by the new ones.
+
+Against short bars with equal sides, in percent, in the middle of the bar. The stress is the one across the bar on the outside of a wall, and the work is that of the load, which says how much the section changes its shape.
+
+| Hollow section in mm, size | Limit | Inside: stress before, now | Inside: work before, now | Two walls: stress before, now | Two walls: work before, now |
+| --- | --- | --- | --- | --- | --- |
+| 60 x 40 x 2 x 6,000, inner radius 0.5; 10 | 166,666 | -42.1, -6.3 | -26.4, -10.6 | -34.5, -5.0 | -14.2, -5.3 |
+| 60 x 40 x 2 x 6,000, inner radius 2; 10 | 166,666 | -0.5, -0.6 | -1.0, -0.7 | -0.4, -0.5 | -0.8, -0.6 |
+| 50 x 50 x 1.5 x 6,000; 10 | 166,666 | -35.1, -11.9 | -16.7, -5.1 | -17.3, -5.7 | -4.7, -1.7 |
+| 50 x 50 x 2 x 6,000; 10 | 166,666 | -22.0, -12.2 | -8.0, -2.7 | -11.1, -6.2 | -2.6, -1.2 |
+| 50 x 50 x 2 x 12,000; 10 | 166,666 | -22.2, -13.1 | -10.3, -5.4 | -10.9, -6.3 | -2.9, -1.7 |
+| 40 x 40 x 3 x 12,000; 10 | 166,666 | +0.9, -5.7 | -1.6, -1.4 | +0.5, -3.0 | -1.0, -0.9 |
+| 60 x 60 x 3 x 12,000; 10 | 166,666 | -16.0, +4.2 | -4.8, -1.5 | -8.0, +2.1 | -1.8, -1.0 |
+| 80 x 40 x 3 x 12,000; 10 | 166,666 | -17.5, -9.0 | -5.3, -1.8 | -16.2, -8.4 | -4.1, -1.5 |
+| 80 x 80 x 3 x 12,000, inner radius 3; 15 | 166,666 | -7.6, -5.7 | -4.3, -1.8 | -3.7, -2.7 | -1.6, -1.0 |
+| 100 x 50 x 2 x 6,000; 10 | 166,666 | -12.8, -1.6 | -6.4, -1.4 | -11.7, -1.4 | -4.8, -1.2 |
+| 80 x 80 x 2.5 x 3,000; 10 | 60,000 | -26.2, -9.5 | -11.3, -3.2 | -12.9, -4.6 | -3.4, -1.3 |
+| 60 x 40 x 2 x 3,000, inner radius 0.5; 10 | 60,000 | -1.9, -1.3 | -8.0, -5.2 | -1.3, -0.9 | -4.3, -2.7 |
+
+The stress is the mean of the values at the nodes in the middle fifth of a wall.
+
+- **The stress in the middle of a wall can still be much too low,** by more than `walls` says. In the table it is up to 13%, where `walls` was 0.07. In other sections with rounded corners it was 15 to 28% with 166,666 nodes, 25% in a tube with eight sides of 46 mm, a wall of 2 mm and 5,000 mm long, and 40% with 100,000 nodes in 60 x 60 x 2.5 x 3,000 mm with two by two chambers. With a thin fin on a section of 60 x 40 x 2 mm it was 48%, and 64% with 60,000 nodes, where `walls` was 0.38 and 2.1. These are the largest that were found, and not a limit. There a wall has about three elements from corner to corner, and the bending moment changes within each of them, which the stress in such an element can not follow. A smaller size with a higher limit helps.
+- **Sections with sharp corners** depend more on the size. With 40 x 40 x 3 x 6,000 mm at 10 mm the stress under pressure inside is 22% too low and was 18% too low before, which is what equal sides of that size give as well. With 50 x 50 x 2 x 6,000 mm at 30 mm it is 5.5% too low and was 2.7%. `walls` is 0.43 and 0.26, which is more than the loss of work, 26 and 8%.
+- **At the inner corners** the largest von Mises stress under pressure inside was 1 to 36% too low in the sections of the table and up to 53% in others, and that did not get better: in the first section of the table it was 18% too low before and is 36% too low now. One or two elements go around the corner there. That holds with sides of the size asked for as well: 10% in a section of 60 x 40 x 2 mm with an inner radius of 2 mm. It is worst with an inner radius of 0.5 mm, 29 to 36%.
+- **Loads that change along the bar and the shape of its section** are followed less well the more suddenly they do. A channel of 100 x 50 x 2 x 700 mm with pressure over a length of 350 mm took up 4.6% less work with 60,000 nodes, and 18% less with 40,000. The end of a section of 60 x 40 x 2 x 6,000 mm that a torque deforms moved 37% less. The mesher does not know the loads. An edge where the load ends makes the elements short there.
+
+### Walls that buckle
+
+**A linear buckling analysis of a thin-walled part needs shorter elements than these.** Pushed along the bar, thin flat walls buckle in half waves about as long as they are wide. Elements longer than about a tenth of that do not follow them well, and the load comes out too high, which is the unsafe side. Nothing else in the result shows it. So `panel` says how long the longest elements are, as a part of the width of the widest flat wall between its corners. Only walls at least 20 times as wide as thick count, because thicker ones that are held along both edges do not buckle below the yield stress of steel. By plate theory a flange with a free edge can from about 15 times on, in waves longer than it is wide. `panel` leaves those out, and none was measured. It is 0 without such a wall.
+
+The lowest buckling stress of bars held at both ends, by a separate program, against what is right for that section and length, for steel. The right value is that of a very long bar, plus what the held ends add in shorter ones: 3 to 8% at 400 to 600 mm and about 1% at 1,500 mm. Finite strips and whole bars of 400 to 900 mm with equal sides gave the same within 0.5%.
+
+| Section in mm | Length, size | Limit | `panel` | Stress in MPa | Right | Too high by |
+| --- | --- | --- | --- | --- | --- | --- |
+| 100 x 100 x 2 | 600; 13 | 166,666 | 0.09 | 326 | 323 | 1% |
+| The same | 1,000; 13 | 166,666 | 0.20 | 351 | 317 | 11% |
+| The same | 1,500; 13 | 166,666 | 0.20 | 350 | 315 | 11% |
+| The same | 1,500; 13 | 100,000 | 0.35 | 384 | 315 | 22% |
+| The same | 3,000; 13 | 166,666 | 0.34 | 378 | 313 | 21% |
+| The same | 6,000; 13 | 166,666 | 0.42 | 362 | 313 | 16% |
+| The same | 3,000; 13 | 60,000 | 0.58 | 487 | 313 | 56% |
+| 150 x 50 x 2 | 1,500; 13 | 166,666 | 0.22 | 221 | 189 | 17% |
+| The same | 4,000; 13 | 166,666 | 0.22 | 244 | 188 | 30% |
+| Lipped channel 100 x 50 x 1.5 | 1,000; 10 | 166,666 | 0.13 | 260 | 243 | 7% |
+| The same | 2,000; 10 | 166,666 | 0.20 | 292 | 241 | 21% |
+| The same | 2,000; 10 | 60,000 | 0.38 | 398 | 241 | 65% |
+| 120 x 120 x 3 | 1,500; 15 | 166,666 | 0.22 | 559 | 496 | 13% |
+| The same | 4,000; 15 | 166,666 | 0.24 | 596 | 494 | 21% |
+| The same | 4,000; 15 | 60,000 | 0.57 | 817 | 494 | 65% |
+
+- **`panel` is no estimate of the error.** At 0.2 the load was 11% too high in one section and 21% in another, because the thickness of the wall and the size across count as well. The largest error seen was 72%, at 0.56, in a section of 80 x 80 x 1.5 x 2,500 mm with 60,000 nodes. Below 0.1 the one bar measured was right within 1%.
+- **Walls of different thickness.** `panel` looks at the widest wall. If a narrower and thinner one buckles first, its waves are shorter and `panel` is too small. A section of 120 x 60 x 1,500 mm with walls of 4 mm along the wide sides and 1.2 mm along the others had 0.15 and a load 21% too high with 166,666 nodes, and 0.23 and 52% with 60,000.
+- **Curved walls** are left out too, also slightly curved ones, which buckle as well, and in shorter waves. A flat profile of 80 x 17 x 0.8 x 600 mm whose wide sides bulge by 3.4 mm buckles in half waves of 27 mm. It has a `panel` of 0, and its load was 11% too high with 60,000 nodes and 5% with 166,666.
+- **Where the whole bar buckles and not its walls, the load is right,** however long the elements are. A section of 40 x 40 x 3 x 1,500 mm with a factor of 8.7 had 808.8 MPa, and 808.5 with 386,397 nodes and equal sides. `panel` can not tell which of the two comes first.
+- **What helps** is a higher limit or a shorter part, because the node limit is what makes the elements long. A piece a few times as long as its walls are wide is enough for the buckling of the walls, and not for that of the whole bar. In such a short piece the held ends raise the load by a few percent.
+
+### Open sections in twist
+
+**Cause.** When a bar twists, a point of its section moves along the bar by a part that depends on its place in the section, and around it by its height times its distance from the axis. The second part is a product of two coordinates. A ten-node element follows it exactly if its sides are straight. If a side is curved it can not, and is too stiff. The error grows with the square of the height of the element and the square of the distance between the curved side and its chord. In a pipe or a closed section the stiffness is that of the whole ring, and the error is small beside it. A thin open section has almost none of its own, so the few elements around its corners decide. With the middle nodes of all sides moved onto their chords, the torsion constant of the same meshes was right at any length. Flat bars and other sections without curves are not affected.
+
+**Remedy.** It looks at no list of shapes. For each straight piece the torsion constant of its section is computed twice with the triangles of the finished mesh: from the warping of the section alone, and from one layer of the longest elements, held as in a long bar that twists evenly. What the second is above the first is `twist`. So a tube with a slit counts as open, and a strut counts as open between its slots, where it is. If it is above 3% and the section has curved sides, more meshes are made. In them
+
+- the sides around curves are so short that their distance from the curve is what 2% allow,
+- the layers are divided into up to eight elements along the piece where the section is curved, and into fewer away from there,
+- the elements on flat walls are up to four times larger, and they may grow by two per unit of distance instead of 0.7,
+- a quarter of the width stays as it is at each end, and 97% of the nodes allowed are used,
+- if more than 3% are left, the layers are also divided at small triangles, such as those at the round toes of an angle, whose elements would be too flat in a high layer.
+
+If more than 5% are left, all elements are also made 1.5, 2.25, 3.4 and 5 times larger, unless the search has taken long by then. If they had to be larger everywhere before, all this starts from there, but only for an open section: one whose torsion constant is less than a tenth of its second moment of area about its middle. A pipe has all of that. Still larger elements would do it more harm than a little too much stiffness. The mesh that is least too stiff is taken, where walls that are too stiff across the piece count a fifth as much as twist. If not one gets below 3% there is still a mesh, and `twist` says what is left. **A caller has to show that, or the result in twist is wrong without a word.** `twist` and `walls` are for a Poisson's ratio of 0.3. With a higher one the elements are stiffer: a lipped channel of 60 x 40 x 2 x 3,000 mm with 3.3% at 0.3 had 8.4% at 0.45 and 27% at 0.49, and a hat with 8.8% at 0.33 had 19% at 0.45 and 60% at 0.49. They are also for four places of integration in an element, as the solver has. With more places the excess is about twice as large. `twist` does not have what the coarse section itself costs, which is 0.1 to 0.9% in the table with 166,666 nodes, and up to 4.9% in thick sections with 60,000, or what the elements at the ends cost.
+
+The torsion constant of bars that were solved as a whole with a twist at both ends, by a separate program, against that of a very fine mesh of the section, in percent. The column before is that of the longest layer, with elements up to twelve times longer and no look at the twist.
+
+| Section in mm, size | Limit | Before | Now | `twist` |
+| --- | --- | --- | --- | --- |
+| Lipped channel 60 x 40 x 2, lip 12, x 3,000; 12 | 166,666 | 3.9 | 2.2 | 0.023 |
+| The same | 60,000 | 47.2 | 3.1 | 0.033 |
+| The same; 5 | 60,000 | 47.2 | 2.8 | 0.030 |
+| Lipped channel 100 x 50 x 1.5, lip 15, x 6,000; 10 | 166,666 | 15.1 | 2.3 | 0.023 |
+| Z 100 x 50 x 2 x 6,000; 10 | 166,666 | 6.8 | 0.9 | 0.009 |
+| The same | 60,000 | 59.9 | 2.1 | 0.021 |
+| Channel 50 x 25 x 2 x 6,000; 10 | 166,666 | 3.0 | 2.8 | 0.028 |
+| The same | 60,000 | 48.6 | 3.1 | 0.032 |
+| Channel 30 x 15 x 1.5 x 3,000; 5 | 60,000 | 10.0 | 1.9 | 0.020 |
+| I beam 120 x 64 x 12,000; 12 | 166,666 | 2.1 | 1.5 | 0.016 |
+| The same | 60,000 | 20.0 | 3.5 | 0.035 |
+| IPE 100 x 6,000; 10 | 60,000 | 9.4 | 2.7 | 0.029 |
+| HEA 100 x 12,000; 12 | 60,000 | 9.6 | 2.9 | 0.029 |
+| Channel 60 x 30 x 6 x 12,000; 8 | 60,000 | 5.5 | 3.8 | 0.041 |
+| Angle 40 x 40 x 4 x 6,000; 10 | 60,000 | 5.4 | 2.2 | 0.024 |
+| Tube 48.3 x 3.2 x 3,000 with a slit of 4 mm; 8 | 60,000 | 11.2 | 2.9 | 0.031 |
+| Half a tube 60.3 x 2.9 x 3,000; 8 | 60,000 | 4.8 | 1.9 | 0.020 |
+
+**Long bars with thin walls stay too stiff with 166,666 nodes as well.** The same measure, at 10 mm:
+
+| Section in mm | Now | `twist` | All elements larger by |
+| --- | --- | --- | --- |
+| Sigma section 140 x 50 x 2 x 6,000 | 5.8 | 0.060 | 1.5 |
+| Hat 60 x 100 x 1 x 6,000 | 9.7 | 0.099 | 3.4 |
+| Hat 40 x 40 x 20 x 2 x 12,000 | 9.0 | 0.091 | 1.0 |
+| Lipped channel 80 x 40 x 1.5 x 12,000 | 11.1 | 0.111 | 1.5 |
+| Lipped channel 75 x 35 x 1 x 8,000 | 12.0 | 0.120 | 18.8 |
+| Lipped channel 120 x 50 x 1.5 x 12,000 | 14.4 | 0.146 | 3.9 |
+| Lipped channel 75 x 40 x 1.5 x 12,000 | 21.5 | 0.216 | 3.4 |
+| Tube 60 x 1 x 6,000 with a slit | 28.9 | 0.295 | 1.0 |
+| Lipped channel 150 x 65 x 1.2 x 12,000 | 42.9 | 0.434 | 2.3 |
+| Tube 150 x 2 x 12,000 with a slit | 46.8 | 0.479 | 1.0 |
+
+The size makes a difference, and larger is not always worse. A sigma section of 6,000 mm was 78 to 82% too stiff at 5 to 30 mm before, and 4 to 6% now.
+
+- **Shorter bars.** A lipped channel of 60 x 40 x 2 x 400 mm at 8 mm has a constant of 383.5 mm⁴ with equal sides (124,087 nodes), which is below the 401.7 of the section because the ends are free. With a limit of 25,000 nodes it was 450.0 and is 386.6, and with 19,000 it was 498.5 and is 391.6.
+- **Bent off the shear centre.** A lipped channel of 60 x 30 x 2 x 500 mm with a force of 100 and 300 N beside its shear centre moves by 1.5042 mm with 98,413 nodes. With a limit of 25,000 nodes it was 6.7% less, and is 0.6% less now. The largest stress away from the ends was 17% too high and is 0.2% too high.
+- **Not every section gets there.** A tube of 40 x 2 x 3,000 mm with a slit of 2 mm is round everywhere, so there are no flat walls to save nodes on. With 60,000 nodes it is 9% too stiff. With few nodes for the length the loss can be large. With 60,000 nodes, by `twist`: 8% for a lipped channel of 80 x 40 x 2 x 6,000 mm at 15 mm, 9% for an angle of 25 x 25 x 3 x 12,000 mm at 5 mm and for a profile of 20 x 20 x 3,000 mm with T slots at 11 mm, 11% for an angle of 30 x 30 x 2 x 3,000 mm at 40 mm, 12% for a hat of 80 x 40 x 2 x 6,000 mm at 12 mm, 15% for a lipped channel of 175 x 65 x 2 x 4,300 mm at 10 and 12 mm, 21% for an angle of 30 x 30 x 3 x 10,000 mm at 40 mm, 22% for a profile of 40 x 40 x 6,000 mm with T slots at 8 mm, and 28% for a lipped channel of 41 x 41 x 2 x 8,500 mm at 6 mm. Most of these also needed elements 14 to 57 times larger everywhere. With 20,000 nodes round bars and pipes are up to 10% too stiff as well. With 166,666 nodes the largest of the wider set below is 5.4%, for a slotted strut, but that set has few long bars with thin walls: see the table above. Holes make it worse, because they leave fewer nodes: 80% for a lipped channel of 100 x 50 x 2 x 4,000 mm with four holes at 5 mm, with elements 20 times larger, 29% at 10 mm and 4% at 20 mm. These are the largest that were found, and not a limit. If a caller gets a high `twist`, another size can help.
+- **Stress in twist.** The largest shear stress at a single node of a rounded corner was up to 26% too high in the parts measured, and at the inner fillets of angles, T and I beams 5 to 10% too low. `twist` is about the stiffness and does not show that.
+- **Pipes** keep the mesh they had, node for node, with one exception: one of 12 x 1.5 x 10,000 mm at 20 mm with 60,000 nodes, 3.6% too stiff in twist, now has the least stiff mesh that was found. Closed sections with flat walls have other meshes than before, because their nodes face each other. Where all elements had to be larger everywhere, the last try before that now often keeps the size asked for, as in a section of 120 x 60 x 3 x 6,000 mm with an inner radius of 0.5 mm at 5 mm, whose elements were 8.8 times larger.
+
+**Parts at the limit of the app,** 166,666 nodes, in WebAssembly. Before there were longer elements none of those with a time in the last column had a mesh. The others were not timed then.
+
+| Part in mm | Size | Nodes | Time in s | Time before |
+| --- | --- | --- | --- | --- |
+| Pipe 22 x 1 x 12000 | 5 | 158,682 | 3 | 33, refused |
+| Pipe 22 x 1 x 12000 | 10 | 151,530 | 5 | 40, refused |
+| Pipe 28 x 1 x 12000 | 5 | 164,665 | 3 | 36, refused |
+| Pipe 28 x 1 x 12000 | 10 | 158,820 | 5 | 31, refused |
+| Pipe 35 x 1 x 12000 | 5 | 153,107 | 4 | 31, refused |
+| Pipe 35 x 1 x 12000 | 10 | 147,668 | 7 | 35, refused |
+| Hollow section 40 x 40 x 3 x 6000 | 5 | 144,083 | 4 | 167, refused |
+| Hollow section 40 x 40 x 3 x 6000 | 10 | 144,008 | 5 | 184, refused |
+| Hollow section 60 x 40 x 4 x 6000 | 10 | 144,548 | 5 | 162, refused |
+| Hollow section 100 x 50 x 2 x 3000 | 10 | 158,413 | 11 | 166, refused |
+| Hollow section 20 x 20 x 1.5 x 12000 | 10 | 146,643 | 8 | 209, refused |
+| Hollow section 40 x 40 x 3 x 3000, three holes across | 10 | 159,193 | 6 | 128, refused |
+| Hollow section 40 x 40 x 2 x 12000 | 8 | 151,286 | 5 | - |
+| Hollow section 40 x 40 x 2 x 12000 | 40 | 145,691 | 5 | - |
+| Hollow section 50 x 50 x 1.5 x 6000 | 10 | 150,786 | 7 | - |
+| Hollow section 50 x 50 x 1.5 x 6000 | 30 | 146,350 | 5 | - |
+| Hollow section 40 x 40 x 1.5 x 6000 | 5 | 145,302 | 4 | - |
+| Hollow section 100 x 50 x 2 x 6000 | 8 | 160,641 | 6 | - |
+| Hollow section 20 x 20 x 1.5 x 12000 | 40 | 149,393 | 6 | - |
+| Hollow section 30 x 30 x 1.5 x 6000 | 30 | 148,667 | 5 | - |
+| Hollow section 50 x 50 x 3 x 6000, four holes across | 10 | 149,510 | 16 | - |
+| Hollow section 60 x 40 x 4 x 6000, seven holes across | 10 | 158,128 | 22 | - |
+| The same | 40 | 159,906 | 18 | - |
+| Slotted strut 41 x 41 x 2.5 x 2000 | 5 | 165,388 | 19 | - |
+| The same | 8 | 165,757 | 48 | - |
+| The same | 20 | 159,443 | 23 | - |
+
+The hollow sections have an outer radius of 1.5 times the wall and an inner one of half the wall. The slotted strut has seven short pieces between its slots, and nearly all its nodes are around these. It kept the size asked for. Before elements could be larger on flat walls only, they had to be 4 to 19 times larger everywhere.
+
+**Tubes of 6,000 mm** with a limit of 166,666 nodes, in an ordinary native build. Each entry has the nodes and the factor along the tube. All sizes were kept.
+
+| Tube in mm | 2 mm | 5 mm | 10 mm | 20 mm | 40 mm |
+| --- | --- | --- | --- | --- | --- |
+| 8 x 1 | 143,726; 4.3 | 143,629; 4.3 | 130,346; 4.0 | 111,778; 4.0 | 112,165; 4.0 |
+| 10 x 1 | 136,257; 4.0 | 118,056; 4.0 | 118,100; 4.0 | 110,963; 4.0 | 112,226; 4.0 |
+| 10 x 2 | 145,499; 5.5 | 148,583; 4.3 | 155,824; 9.3 | 95,185; 2.8 | 95,892; 2.8 |
+| 12 x 1.5 | 145,282; 4.5 | 101,523; 4.0 | 101,503; 4.0 | 95,837; 3.1 | 95,383; 3.5 |
+| 15 x 1 | 149,186; 5.8 | 114,403; 4.0 | 114,468; 4.0 | 122,564; 4.0 | 111,244; 4.0 |
+| 18 x 1 | 145,726; 7.5 | 138,841; 4.0 | 132,151; 4.0 | 112,701; 4.0 | 115,703; 4.0 |
+| 20 x 2 | 147,814; 7.9 | 98,891; 2.4 | 98,818; 2.4 | 98,799; 2.4 | 97,461; 2.3 |
+| 21.3 x 2 | 144,095; 8.8 | 97,165; 2.3 | 98,926; 2.4 | 97,112; 2.3 | 97,975; 2.3 |
+| 22 x 1 | 147,851; 9.3 | 146,195; 4.7 | 146,907; 4.5 | 113,032; 4.0 | 115,746; 4.0 |
+| 22 x 1.5 | 149,540; 8.8 | 99,656; 3.0 | 96,290; 3.3 | 99,885; 3.0 | 96,325; 3.1 |
+| 26.9 x 2.3 | 145,413; 11.4 | 95,951; 2.4 | 97,231; 2.1 | 95,402; 2.0 | 148,593; 1.0 (234 straight) |
+| 28 x 1.5 | 148,875; 12.0 | 99,307; 3.6 | 99,667; 3.6 | 99,732; 3.6 | 97,282; 3.1 |
+
+No edge stayed straight in the tubes that got longer elements, and their volume is within 0.03%. The one that needed none, 26.9 x 2.3 at 40 mm, has 234 (see [What is missing](#what-is-missing)).
+
+A wider set are 1,474 requests for 494 long parts: pipes, bars, angles, channels, beams, hollow sections, struts and frames, with bends, tees, flanges, holes, slots, ribs and tapers, up to 12,000 mm long, at 3 to 40 mm, in a native build. Many were picked to be hard, with thin walls, small inner radii, holes and slots. A separate program checked every mesh, and none was invalid. With 166,666 nodes 1,126 of 1,152 have a mesh, with 60,000 257 of 306, with 20,000 14 of 16, and [What is missing](#what-is-missing) names the refused ones. Of the 1,224 meshes with longer elements, 1,202 have no straight edge, 15 have 1 to 10, and seven have 16 to 306. 75 have larger elements everywhere as well. The error in volume is at most 0.22%, except for the pipe with a branch named under [What is missing](#what-is-missing). The lowest SICN measured on the corners is 0.053. With 166,666 nodes `walls` is below 0.05 in half of the meshes with longer elements, below 0.1 in 90%, and above 0.3 in 16. Those have sharp corners or very small inner radii. The largest is 2.3.
+
+**Very large elements.** If all elements have to be larger as well, the search can end far from the size asked for, because it takes the first size at which a mesh fits and passes the checks. In the set above 35 meshes have elements more than 8 times larger than asked for, up to 189 times, or 1,135 mm in place of 6. Such a mesh has one element around each small corner, and long elements that are only as good as the straight pieces allow. It is not refused, because bending, pull and the stress along the bar away from the ends are those of the section, but it is not the mesh that was asked for, and its walls can be far too stiff: `walls` is up to 2.3 there. `coarsened` gives the size used, and a caller has to show it. Heat sinks with many thin fins get such meshes too. With 40 fins of 1 x 22 mm that are 2,000 mm long the elements are 61 and 16 times larger at 5 and 20 mm, and with 60 fins of 0.8 x 18 mm that are 1,000 mm long 31 and 8 times. With 30 fins on 600 mm the size asked for is kept.
+
+**Time.** In WebAssembly, on a machine with other work, a pipe of 6,000 or 12,000 mm at 5 or 10 mm took 3 to 10 seconds, and the hollow sections above without holes at most 8 seconds and 120 MB. Open sections of 3,000 to 6,000 mm with a second search for the twist took 4 to 10 seconds, and a sigma section 27. Sections with holes took 6 to 22 seconds, and the slotted strut 19 to 48. Parts with many holes or slots close together, and thin open sections with a few holes, take the longest: 36 to 111 seconds were seen for a mesh. Refusals took 23 to 142 seconds, the longest ones while the machine was busy. All these are times that were measured, and not limits. The slowest mesh found, a pipe of 48.3 x 2.6 x 6,000 mm with seven holes at 15 mm and 60,000 nodes, took 85 seconds, and it has equal sides. A tube of 12 x 1 x 3,000 mm at 20 mm, where a mesh with equal sides is made first, took 49 seconds. A ladder of two rods of 20 mm that are 3,000 mm long with six rungs, at 10 mm and with a limit of 60,000 nodes, took 22 seconds and 184 MB. In an ordinary native build the slightly curved pipes under [What is missing](#what-is-missing) take the longest, up to 173 seconds, and the tapered ones up to 68. They get the same meshes as before.
+
+## What is missing
+
+- **Files with several bodies.** Touching bodies have to share the nodes where they touch.
+- **Finer elements at chosen places**, and the presets of the app.
+- **Three test files are refused** although they hold a solid: `openzcad_e_nurbs_fillet_plate`, whose edges are 0.9 mm off a face, `shapr_untrimmed_nurbs_domain`, whose surface crosses itself, and `mambo_b1_untrimmed_nurbs`, which the STEP reader refuses because an edge starts 0.00006 mm beside its curve.
+- **A solid in separate pieces** is refused, because a support on one does not hold the other. With `separate_lumps` it is meshed.
+- **Edges that stay straight.** In the seed holder tray, whose pocket walls touch at an angle of zero, 236 at 12 mm, 228 at 5 mm and 315 at 2 mm with the node limit. In WebAssembly, three other files have 2 each, at 12 or 5 mm. An ordinary native build has them in other places: the filleted block has none in WebAssembly and 6 there, at 12 mm.
+- **Splines with a sharp edge inside a face** are refused. The mesh would have to keep that edge like one between two faces.
+- **Bends of a very small radius inside a spline** are cut off without a word, unless they are so short that they count as a sharp edge. In a block of 60 mm whose top bends by 46 degrees within 0.0003 to 0.01 mm, meshes of 5 and 12 mm were up to 0.3 to 0.4 and 0.6 to 0.7 mm off the bend. A bend that turns by less than 0.8 radians within one element asks for no elements below a fifth of the size.
+- **Thin spiral walls written as splines** can be refused at some sizes, because the surface would cross itself or a middle node has no safe place. Of three such parts, tried at seven sizes from 4 to 30 mm, one was refused at one size.
+- **An edge up to a ten-thousandth of the part beside a sharp line of a spline** counts as running along it, so a sharp edge with less of the face than that on one side is not reported.
+- **Spline faces that the kernel's triangulation follows badly** are refused, because the volume measured on it does not settle. That is so for a cone written as a spline, whose volume is 15% short at the start; cones written as cones are meshed. It is also so for a smooth spline face with small raised spots at ordinary and coarse sizes: a block of 300 mm with two spots 3 mm high is refused from 10 to 60 mm and meshed from 2 to 8 mm, one of 60 mm with two spots 5 mm high is refused from 15 to 40 mm and meshed at 60 mm and from 2 to 10 mm.
+- **Parts that can not fit the node limit** are refused with it, and with the least number of nodes for the longest elements or what was wrong with the last mesh. With 166,666 nodes at 5 and 10 mm, pipes of 12 x 1, 15 x 1 and 22 x 1 mm work up to a length of 24 m and not at 36 m, 35 x 1 mm up to 18 m and not at 24 m, and 28 x 1.5 mm up to 36 m, the longest one tried. These refusals took 0.5 to 22 seconds in a native build.
+- **Thin open sections with a few holes far apart.** Cold-formed lipped channels and hats that mesh in a few seconds without holes can be refused with two to six, although these are meters apart. The section has many small radii, so the short pieces around the holes and at the ends need nearly all nodes. With 166,666 nodes, most of these at 5, 10, 20 and 35 mm:
+  - refused at each size tried: lipped channels of 100 x 50 x 1.5 x 6,000 mm with two holes of 14 mm 5.4 m apart (without them it has a mesh at 10 mm after 7 seconds), and of 150 x 60 x 2 x 6,000 mm with six holes,
+  - refused at some: a lipped channel of 150 x 60 x 2 x 6,000 mm with three holes (at 20 and 35 mm; at 5 and 10 mm it has elements 1.7 and 5.2 times larger and is 17 and 6% too stiff in twist), one of 200 x 75 x 2.5 x 5,000 mm with four holes of 18 mm (at 10 mm; elsewhere 2.1 to 2.7 times larger), and a hat of 80 x 40 x 2 x 6,000 mm with four holes (at 10 mm; at 20 mm 6.8 times larger),
+  - with a mesh at each size tried, but larger elements: lipped channels of 75 x 40 x 2 x 4,300 mm with four holes (1.3 to 12 times), and of 100 x 50 x 2 x 4,000 mm with four holes (1.5 to 20 times, and up to 80% too stiff in twist).
+
+  Which sizes work is chance, and not the same in WebAssembly as in a native build: 150 x 60 x 2 mm with three holes has a mesh at 20 mm there. Refusals took 25 to 57 seconds in a native build and 39 to 104 in WebAssembly in these parts, and up to 142 in others. Shorter and smaller ones have a mesh, such as 75 x 40 x 2 x 3,000 and 60 x 40 x 2 x 2,000 mm, and so do plain channels, Z sections and angles with holes. A higher limit, shorter pieces or leaving the holes out helps.
+- **Thin open sections of 8 to 12 m** are refused with 166,666 nodes at some or all sizes, without any hole: a sigma section of 140 x 50 x 2 mm that is 12,000 mm long at 5, 10 and 30 mm and one of 8,000 mm at 20 mm, and at 10 mm a hat of 60 x 100 x 1 and lipped channels of 100 x 50 x 1 and 75 x 35 x 1 mm, all 12,000 mm long. These refusals took 21 to 44 seconds in a native build, and up to 49 in WebAssembly. Others of that length have a mesh, but some with elements up to 70 times larger, or far too stiff in twist (see [Open sections in twist](#open-sections-in-twist)).
+- **Many holes or slots close together.** The longer elements need straight pieces between the holes, and nearly all nodes are around these. With 166,666 nodes these were refused at every size tried: a strut of 41 x 21 x 2.5 x 1,500 mm with 14 slots of 14 x 28 mm (eight sizes from 5 to 40 mm), and a strut of 41 x 21 mm that is 2,000 mm long with a slot every 100 mm (5, 10, 20 and 30 mm). One that is 3,000 mm long with a slot every 200 mm is refused at 5, 10 and 20 mm, and at 30 mm in WebAssembly only. Struts of 41 x 21 and 41 x 41 mm that are 1,000 mm long with a slot every 50 mm work at one of the four sizes, with elements 10 to 23 times larger. Hollow sections of 60 x 60 x 3 x 6,000 mm with eight holes are refused at 5 mm and work from 10 to 30. One with twelve holes of 13 mm through two walls was refused at every size before. It now has a mesh at all twelve sizes from 4 to 40 mm, with elements 1.2 to 2 times larger. One of 50 x 50 x 2.5 x 4,500 mm with nine holes is refused at 10 mm in a native build, and has elements 11 times larger in WebAssembly. The refusals took 22 to 62 seconds in a native build, and 52 to 92 in WebAssembly. With 60,000 nodes fewer holes are enough: one in 40 x 40 x 2 x 6,000 mm, four in 80 x 40 x 3 x 6,000 mm, seven in 60 x 40 x 4 x 6,000 mm, nine in 50 x 50 x 2.5 x 4,500 mm, eight slots in a strut of 41 x 41 x 2.5 x 2,000 mm. Those refusals took up to 76 seconds in a native build.
+- **Sizes many times the width of a pipe** are refused, also where a smaller size works. A pipe of 57 x 2 x 3,500 mm has a mesh at 500 mm and none at 1,000 mm. That refusal took 15 seconds in a native build and 21 in WebAssembly, where it had taken minutes.
+- **Very small inner radii.** Whether a long section with an inner radius of 0.5 mm, or of a quarter of the wall, has a mesh is chance, because one element has to go around each corner. With 166,666 nodes, sections of 40 x 40 x 2, 60 x 30 x 2 and 35 x 35 x 2 mm with an outer radius of 1.25 times the wall, all 12,000 mm long, are refused at some sizes: the first at 3, 5 and 8 mm, the second at 35, the third at 8. At others they have a mesh, with elements 39 to 89 times larger and walls far too stiff where they bend across the bar, by 49 to 232%. One of 60 x 40 x 3 mm with an inner radius of 0.5 mm has a mesh at 6, 15 and 20 mm, with elements 43 to 145 times larger and walls 55% too stiff. The refusals took 10 to 31 seconds in a native build.
+- **Sections with several chambers** and rounded inner corners need many nodes, because an element goes around each corner. With 166,666 nodes, 66 sections of two to eight chambers, with walls of 1.5 to 3 mm and 1,000 to 6,000 mm long, were tried at up to five sizes each, most of them at 5 to 25 mm. 32 have a mesh of the size asked for at every size tried. Twelve are refused at some sizes, or have elements 1.25 to 46 times larger. In one of them, 80 x 40 x 2 x 6,000 mm with two chambers, they are up to 697 times larger, and `walls` is up to 3.6. 22 are refused at every size tried:
+  - because of the nodes (the least that any size needed): with two by two chambers, 80 x 80 x 2 x 4,000 (221,693) and x 6,000 mm (310,595); with three chambers in a row or two rows of three, 120 x 40 x 2.5 x 6,000 (216,704), 100 x 60 x 2.5 x 2,000 (183,859) and 120 x 60 x 2.5 x 2,600 (186,609); with four in a row or two rows of four, 120 x 40 x 2 x 3,000 (169,345), 160 x 40 x 2.5 x 3,000 (168,679), 80 x 40 x 2 x 1,000 (167,501) and 100 x 50 x 2 x 1,000 (167,553); with five to eight in a row, 100 x 20 x 2 x 1,000 (183,729) and x 6,000 (484,648) with an inner radius of 0.5 mm (with 1 mm the shorter one has a mesh at every size tried), 100 x 25 x 1.5 x 3,200 (238,004), 150 x 30 x 2.5 x 3,000 (206,752), 200 x 40 x 3 x 3,000 (171,200), 150 x 30 x 2 x 2,000 (283,297) and 200 x 25 x 2 x 2,000 (396,811),
+  - because an element at an inner corner folds: with two by two chambers 40 x 40 x 1.5 x 2,000, 50 x 50 x 2.5 x 2,000, 60 x 60 x 2 x 2,000 with an outer radius of 1.5 mm, 60 x 60 x 3 x 3,000 and 100 x 100 x 3 x 3,000, and with three in a row 90 x 30 x 2 x 2,000.
+
+  Two chambers in a row can be refused as well if the walls are thin and the inner radius is about as large as the wall. The nodes fit then, but an element folds at an inner corner, and smaller ones there need too many nodes or do not help. With 166,666 nodes 102 x 52 x 1.5 x 1,500 mm is refused at seven sizes from 4 to 25 mm and has a mesh at 40, 115 x 39 x 1.2 x 3,500 mm is refused at five sizes from 6 to 40 mm, and 120 x 40 x 1.2 and 100 x 50 x 1.2 x 2,000 mm at some. At 20 mm the first of these is refused with 220,000 nodes too, and with 260,000 it has a mesh with elements 1.25 times larger.
+
+  Some sections had a mesh of the size asked for before nodes faced each other across the walls, and are refused now, among them 120 x 40 x 1.2 x 2,000 mm at 5, 6 and 25 mm and 100 x 50 x 1.2 x 2,000 mm at 20 mm with two chambers in a row, 92 x 32 x 1.5 x 1,500 mm at 3 and 5 mm and 120 x 40 x 1.5 x 1,500 mm at 5 mm with three, and 154 x 40 x 1.8 x 1,000 mm at 4 mm with four. At other sizes it is the other way round. 102 x 52 x 1.5 x 1,500 mm had one at 8 to 20 mm too, but with 138 to 168 edges left straight at the inner corners.
+
+  The refusals took 14 to 92 seconds in a native build and up to 128 in WebAssembly. 24 of the 74 refused requests for the 66 sections had a mesh before nodes faced each other across the walls, with elements 1.6 to 27 times larger than asked for. Nodes with places of their own are tried at the size asked for only. Sharp inner corners need fewer nodes: all sections with those have a mesh. A higher limit or shorter pieces help.
+- **Channels with hollow flanges** are refused for the same reason. One of 200 x 60 x 2 x 6,000 mm needs 167,010 to 171,634 nodes at 5, 10 and 20 mm, and one of 150 x 45 x 1.6 x 4,000 mm 167,191 to 180,394, a little more than the 166,666 of the app. These refusals took 21 to 35 seconds in a native build. Hollow sections with a thin flange that is curved or has a T at its end can be refused too: 50 x 50 x 2 x 6,000 mm with a flange of 1 mm bent to a quarter circle needs 198,708 nodes at 10 mm and 185,412 at 20 mm, and 50 x 50 x 2 x 5,000 mm with a T-shaped one 181,801 at 10 mm. At 20 mm the second one has a mesh, with elements 4.8 times larger. These refusals took 38 to 76 seconds.
+- **With 60,000 nodes** long thin sections of ordinary kinds are refused as well, each at the one size tried, after 1 to 22 seconds in a native build where nothing else is said:
+  - pipes of 22 x 1, 28 x 1, 35 x 1, 42 x 1.2, 66.7 x 1.2 and 76.1 x 1.5 mm that are 12,000 mm long, 54 x 1.2 x 8,000, and bent ones of 28 x 1 mm and of 22 x 1.5 mm with legs of 2,000 mm at 120 degrees, the last after 31 to 38 seconds,
+  - square sections of 15 x 15 x 1.5 (5,000 and 12,000 long), 20 x 20 x 1 x 8,000, 20 x 20 x 1.5 x 12,000, 20 x 20 x 2 x 10,000, 25 x 25 x 1.5 x 12,000, 35 x 35 x 2 x 12,000, 40 x 40 x 2 (6,000 and 12,000), 45 x 45 x 2 x 8,000, 50 x 50 x 1.5 x 6,000, 50 x 50 x 2 x 6,000, 50 x 50 x 3 x 12,000, 70 x 70 x 3 x 12,000 and 120 x 120 x 3 x 6,000,
+  - flat ones of 25 x 15 x 1.5 x 6,000, 30 x 20 x 1.5 x 6,000, 60 x 30 x 2 x 12,000, 60 x 40 x 2.5 x 12,000, 60 x 40 x 3 x 12,000, 70 x 50 x 2 x 10,000, 100 x 20 x 1.5 (6,000 and 12,000), 100 x 40 x 2 x 12,000, 120 x 40 x 3 x 12,000, 120 x 60 x 3 x 6,000 and 200 x 100 x 4 x 12,000,
+  - a lipped channel of 100 x 50 x 1.5 x 6,000.
+
+  With 20,000 nodes at 20 mm, pipes of 17.2 x 2 x 6,000 and 28 x 1 x 6,000 mm are refused.
+- **Tubes with a wall much thinner than the elements** can be refused, because inner and outer surface would cross. Of 92 long or thin parts at 5, 10, 20 and 40 mm with a limit of 166,666 nodes, 367 of 368 meshes worked. Longer elements need a straight piece at least three times as long as wide, so they do not help a short wide tube: with a wall of 0.2 mm and 100 x 200 mm it is refused at 40 and 50 mm, and with 0.5 mm and 200 x 30 mm at 50 and 100 mm. Without a node limit nothing is made longer, so a tube of 22 x 1 x 6,000 mm at 40 mm is refused then.
+- **Edges that stay straight at large sizes.** Before edges followed, 39 of the meshes just named had more than five straight ones, among them bars of 2 and 3 mm with up to 982. A tube of 25 x 1.5 x 3,000 mm at 40 mm had 344 of them and 0.58% too much volume, and the hoop stress at a single node was up to 39% off. It has none now, and neither has any other tube tried again, except one with a wall of 0.2 mm. Where such edges are left the result says where. After a thousand elements that can not be kept from folding, with hardly one that could, the mesher stops trying. The same happened with longer elements if all had to be larger as well: a pipe of 42.4 x 2.6 mm with a branch at 45 degrees has 306 straight edges and 0.68% too much volume at 9 mm, and 93 and 0.17% at 20 mm, with elements 4 to 5 times larger, with a limit of 60,000 nodes. At 12 mm it is refused. The hoop stress away from the joint was within 5.9% there.
+- **Tapered pipes** get no longer elements along the taper, only in straight pieces, and are made coarser as before. One of 6,000 mm that narrows from 40 to 29 mm, with a wall of 2 mm, has 729 straight edges at 5 mm and a limit of 166,666 nodes. The same goes for curved pipes: one of 22 x 1.5 mm that is 2,000 mm long and turns by a thousandth of a radian took 133 to 173 seconds in a native build and has 153.
+- **Very thin walls can still squeeze an element too much.** Only longer elements are refused below a SICN of 0.05. A tube of 100 x 0.2 x 200 mm at 20 mm, too short for them, has 0.050 and 6 straight edges, and had 0.046 before a small change to how nodes are moved. The app refuses such a mesh if it falls below.
+- **Long tubes with a hole across them** take long. The kernel divides such a tube into 580,000 needles before the first element is made. A tube of 15 x 1 x 6,000 mm with one hole took 42 seconds and 364 MB in WebAssembly at 5 mm. Before there were longer elements it was refused after 717 seconds.
+- **A coarser size can give more elements on a thin wall.** The wall asks for elements three times as long as it is thick, and each triangle asks for that over its own area, but only as far as that length reaches. Large triangles cover the wall without a gap. Between small ones, at a size near what the wall asks for, the elements grow a little. A tube of 33.7 by 2.6 by 6,000 mm has 211,527 nodes at 16.85 mm and 150,260 at 8.4 mm. With three quarters of the reach it had 10% fewer at 16.85 mm in a native build, and 16 straight edges in place of 9. With half of it, it had 22% fewer and 22 straight edges, but a plate 1.5 mm thick had edges longer than its wall allows. So the reach was left as it is.
+- **Slots much narrower than the elements** can be refused, because the kernel's triangulation is not closed there or the surface would cross itself. In a block 130 mm wide with a curved slot of 0.25, 0.5, 1 or 2 mm, the sizes from 4 to 10 mm all worked. Of those from 12 to 30 mm, eight of 20 were refused, all with the two narrowest slots. Whether one size works says little about the next.
+- **A mesh much coarser than the node limit allows** can come out of the search, if the sizes in between do not work. A pipe tee with a fillet has 21,332 nodes with a limit of 166,666, when asked for 0.012 mm. Asked for 0.9 to 2 mm it is refused, with a limit of 166,666 nodes as without one, because a node there is up to 0.0005 mm off its face.
+- **Sizes much too small** are refused without a node limit. Seven parts at sizes of 0.05 to 0.0000001 mm took up to 1.3 seconds and 20 MB in WebAssembly, but one of them, a torus, at 0.05 mm 4.9 seconds and 213 MB, because its area alone does not show it. With one the elements are made larger until the mesh fits. That took 5 to 20 seconds and at most 122 MB for the same parts, and up to 30 seconds and 227 MB for others at a billionth of a millimetre, all on a busy machine. A request for 100 million elements around a circle took up to 19 seconds and 229 MB without a node limit and up to 106 seconds and 121 MB with one. For absurdly small sizes, such as 1e-100 mm, the 64 tries are not enough, and there is an error in place of a mesh.
+- **Absurdly small steps and chamfers** can keep the mesher busy without an end: a chamfer of 0.00001 mm and a step of 0.0001 mm did not finish.
+- **Checking and repairing** open or invalid solids, which Gmsh does today with the OpenCASCADE inside it.

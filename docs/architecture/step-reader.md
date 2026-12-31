@@ -8,7 +8,7 @@ OpenFEA is to run on Esau Engineering's own software, without OpenCASCADE and Gm
 
 1. Read STEP files for the 3D view and for picking faces with Remus, behind a switch. This is what is built here.
 2. Mesh the surface of a part on Remus geometry.
-3. Fill it with tetrahedra.
+3. Fill it with tetrahedra. Both exist in `libs/openfea-mesher`, but the app does not use them yet. See [Mesher](mesher.md).
 4. Remove `occt-import-js` and `gmsh-wasm` from the app once the results match. Gmsh stays as a test reference that is not shipped.
 
 React, three.js and jsPDF stay. They are not engineering tools, and writing them again would improve no result.

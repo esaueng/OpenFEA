@@ -9,16 +9,86 @@ publish = false
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+[features]
+# One more call, which meshes a part for the analysis. Not in the committed
+# cad.wasm and not used by the app: `node scripts/build-wasm.mjs --mesher FILE`.
+mesher = ["dep:openfea-mesher"]
+
+[dependencies]
+openfea-mesher = { workspace = true, optional = true }
+remus-io.workspace = true
+remus-math.workspace = true
+remus-operations.workspace = true
+remus-topology.workspace = true
+serde = { version = "1", features = ["derive"] }
+serde_json.workspace = true
+
+# The mesher is part of this workspace so that both use one commit of Remus and
+# one lockfile. The workspace starts here, not one directory up, because the
+# committed cad.wasm depends on the paths Cargo sees.
+[workspace]
+members = ["../openfea-mesher/crates/mesher", "../openfea-mesher/crates/tetra"]
+
 # Remus (Apache-2.0) is not on crates.io. One commit for all of it, and the
 # lockfile pins what it needs in turn. `pnpm --filter @openfea/cad build:wasm`
 # after a change here.
-[dependencies]
+[workspace.dependencies]
+openfea-mesher = { path = "../openfea-mesher/crates/mesher" }
+openfea-tetra = { path = "../openfea-mesher/crates/tetra" }
 remus-io = { git = "https://github.com/esaueng/remus", rev = "0fe94c39f907afdccdfa64fd9d9eba037901f723" }
 remus-math = { git = "https://github.com/esaueng/remus", rev = "0fe94c39f907afdccdfa64fd9d9eba037901f723" }
 remus-operations = { git = "https://github.com/esaueng/remus", rev = "0fe94c39f907afdccdfa64fd9d9eba037901f723" }
 remus-topology = { git = "https://github.com/esaueng/remus", rev = "0fe94c39f907afdccdfa64fd9d9eba037901f723" }
-serde = { version = "1", features = ["derive"] }
+robust = "1"
 serde_json = "1"
+thiserror = "2"
+
+# For the mesher's crates.
+[workspace.lints.rust]
+missing_docs = "warn"
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+dbg_macro = "deny"
+expect_used = "warn"
+nursery = { level = "warn", priority = -1 }
+panic = "deny"
+pedantic = { level = "warn", priority = -1 }
+print_stderr = "deny"
+print_stdout = "deny"
+todo = "warn"
+unwrap_used = "deny"
+# Numeric/math code commonly needs these
+bool_to_int_with_if = "allow"
+branches_sharing_code = "allow"
+cast_lossless = "allow"
+cast_possible_truncation = "allow"
+cast_precision_loss = "allow"
+cast_sign_loss = "allow"
+derive_partial_eq_without_eq = "allow"
+doc_markdown = "allow"
+if_same_then_else = "allow"
+imprecise_flops = "allow"
+iter_over_hash_type = "allow"
+manual_let_else = "allow"
+manual_slice_fill = "allow"
+many_single_char_names = "allow"
+map_unwrap_or = "allow"
+match_same_arms = "allow"
+missing_const_for_fn = "allow"
+module_name_repetitions = "allow"
+needless_pass_by_value = "allow"
+needless_range_loop = "allow"
+option_if_let_else = "allow"
+redundant_else = "allow"
+similar_names = "allow"
+suboptimal_flops = "allow"
+suspicious_operation_groupings = "allow"
+too_many_lines = "allow"
+tuple_array_conversions = "allow"
+uninlined_format_args = "allow"
+used_underscore_binding = "allow"
 
 # Only for the encryption of 3MF files, which this crate does not read.
 [patch.crates-io]
@@ -31,3 +101,8 @@ codegen-units = 1
 panic = "abort"
 debug = false
 strip = true
+
+# The mesher's tests make some hundred meshes.
+[profile.test]
+opt-level = 2
+debug = false
