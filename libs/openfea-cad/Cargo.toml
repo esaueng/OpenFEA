@@ -23,6 +23,19 @@ remus-topology.workspace = true
 serde = { version = "1", features = ["derive"] }
 serde_json.workspace = true
 
+# Meshes the parts of the mesher's qualification list, on their own:
+# `pnpm --filter @openfea/mesher test:qualification`.
+[[test]]
+name = "qualification"
+required-features = ["mesher"]
+harness = false
+test = false
+
+# Tests of the rules of that check, with `test:rust`.
+[[test]]
+name = "qualification_rules"
+required-features = ["mesher"]
+
 # The mesher is part of this workspace so that both use one commit of Remus and
 # one lockfile. The workspace starts here, not one directory up, because the
 # committed cad.wasm depends on the paths Cargo sees.

@@ -120,7 +120,7 @@ All in a native build, with a limit of 166,666 nodes. "Before" is the same progr
 | 31 tubes and hollow sections, some with chambers, 200 to 12,000 mm long | 29, now 31 | 0.004 | 0.050 | 24 | 0 | 1,218 | 58 |
 
 - **The STEP files.** The median of the lowest values rose from 0.394 to 0.423, and 20 meshes are below 0.2 where 36 were. The median number of nodes did not change, and that of single meshes by at most 10%. The same 10 of the 136 requests are refused. Nearly all straight edges are in the seed holder tray, whose pocket walls touch at an angle of zero.
-- **The bodies of OpenZCAD.** All but two are at 0.25 or above at every size. A flange has 0.12 at 12 mm, where it had 0.056, and 0.033 in WebAssembly. A threaded rod has all the straight edges, 37 to 58 where it had 8 to 32, and 0.050 where it had 0.011: its thread runs out to nothing, and there more edges stay straight so that no element is too flat.
+- **The bodies of OpenZCAD.** All but two are at 0.25 or above at every size. A flange has 0.12 at 12 mm, where it had 0.056, and 0.033 in WebAssembly. A threaded rod has all the straight edges, 37 to 58 where it had 8 to 32, and 0.050 where it had 0.011: the faces of its thread end in tips of a few degrees, and there more edges stay straight so that no element is too flat. It has fewer since (see [Qualification list](#qualification-list)).
 - **The long parts.** Half of them are between 0.050 and 0.056, just above what the app refuses, because the elements are as long as the limits for their corners allow. The app will warn there. Two that were refused have a mesh: a section of 120 x 40 x 1.2 x 2,000 mm with two chambers at 10 mm, and one of 35 x 35 x 2 x 12,000 mm with an inner radius of 0.5 mm at 15 mm, with elements 30 times larger. One is worse: 92 x 32 x 1.5 x 1,500 mm with three chambers at 10 mm has 52 straight edges in place of none. Its lowest SICN was 0.006 and is 0.050.
 - **Sections that need nearly all nodes** still keep the size asked for or not by the last digit of their coordinates. One of 60 x 20 x 1.5 x 2,000 mm with three chambers at 12 mm did so in 24 of 28 variants that differ only in that, and got elements 2.3 times larger in the others. Before, it did in 3 of 6. With 1,900 mm it did in all of 18.
 
@@ -421,6 +421,125 @@ A wider set are 1,474 requests for 494 long parts: pipes, bars, angles, channels
 
 **Time.** In WebAssembly, on a machine with other work, a pipe of 6,000 or 12,000 mm at 5 or 10 mm took 3 to 10 seconds, and the hollow sections above without holes at most 8 seconds and 120 MB. Open sections of 3,000 to 6,000 mm with a second search for the twist took 4 to 10 seconds, and a sigma section 27. Sections with holes took 6 to 22 seconds, and the slotted strut 19 to 48. Parts with many holes or slots close together, and thin open sections with a few holes, take the longest: 36 to 111 seconds were seen for a mesh. Refusals took 23 to 142 seconds, the longest ones while the machine was busy. All these are times that were measured, and not limits. The slowest mesh found, a pipe of 48.3 x 2.6 x 6,000 mm with seven holes at 15 mm and 60,000 nodes, took 85 seconds, and it has equal sides. A tube of 12 x 1 x 3,000 mm at 20 mm, where a mesh with equal sides is made first, took 49 seconds. A ladder of two rods of 20 mm that are 3,000 mm long with six rungs, at 10 mm and with a limit of 60,000 nodes, took 22 seconds and 184 MB. In an ordinary native build the slightly curved pipes under [What is missing](#what-is-missing) take the longest, up to 173 seconds, and the tapered ones up to 68. They get the same meshes as before.
 
+## Qualification list
+
+The mesher may take the place of Gmsh in the app only while it meshes the parts of one list: `libs/openfea-mesher/qualification/list.json`. It has the six STEP fixtures of this repository and the 59 bodies that OpenZCAD built, and says for each what it stands for: holes, fillets, lofts, thin walls, closed voids, threads and so on. A check meshes them all, through the calls that the app would use (`mesh_step` and `mesh_arena`), and CI runs it in the job `mesher`:
+
+```sh
+pnpm --filter @openfea/mesher test:qualification
+pnpm --filter @openfea/mesher test:qualification threaded-rod spring
+```
+
+With names it meshes only these parts. `QUALIFICATION_THREADS` sets how many are meshed at the same time.
+
+**Sizes and node limits.** Each part is meshed at the size that the app's default preset, medium, gives it, and at that of fine. Its node limit is the one the app has for its shape on a device with enough memory. That is 94,198 to 166,666 nodes, and only six parts have the highest. The values were worked out once with `meshSizing.ts` and are written in the list. If the presets of the app change, the list has to follow by hand.
+
+**What is checked** for each part and size:
+
+- There is a mesh within the node limit, with elements no larger and no longer than asked for.
+- No element has a SICN below 0.05 as it is curved, by `min_sicn` and by a second calculation at the ten nodes, where the app measures it. Below 0.2, where the app warns, the check says so and passes.
+- The boundary triangles are the outer faces of the elements: each face that only one element has is there once, with the same six nodes in the same places and turned outwards, and there are no others. So the quality of the elements counts for the boundary too, and it can not fold where they do not.
+- Each boundary triangle lies on the face whose number it has: its six nodes and its middle are no further from it than 1% of its longest side and twice the chord of the triangulation it is compared with. The kernel makes that one, with a chord of 0.001 to 0.003% of the size of the part, and it ends at the edges of the face. So all types of faces are covered, and also two that lie on one plane or one cylinder. A triangle with the wrong number is only missed if all of it is that close to the other face.
+- Each face has its area within 0.5% and its centre within 1% of the root of its area. The areas and centres are those of `bodies.json`, for the fixtures those of the STEP reader.
+- An edge that had to stay straight excuses nothing in these two. The mesher says where on the face the middle node of such an edge belongs. It is put back there for them, that place is checked to be on the face like every other node, and the area then has to be right. Where an edge put back folds its triangle, which is why it had to stay straight, the folded part counts as less than nothing, because a neighbour covers it too. In all other triangles a fold counts in full. With the edges straight, as they are, no face may be more than 15% off, and faces more than 2% off are named.
+- The volume is within 1%. The boundary has as many closed surfaces as the part, and each encloses its volume within 1%. A closed void therefore has to be there and empty.
+
+It also fails if a file in one of the two folders is not on the list or a listed one is missing, if two parts have the same name, if something the list has to stand for has no part that is meshed, if a part is left out without a reason, if a file can not be read, or if one of the tries gave neither a mesh nor a refusal. Numbers of nodes are not compared, because they change with the last digit of a sine.
+
+**Two states for parts that are not meshed.**
+
+- `notMeshedYet` is for a part that should be meshed and is not, with the sizes at which it is not, the text of the refusal and its cause. The check fails when one of these sizes is refused for another reason, and also when it is meshed, so that it is taken out and has to work from then on. Sizes that are not named have to work already. One part has this state, at both sizes. `loft-square-to-round` turns by 135 degrees on its way up. Remus triangulates each of its 32 twisted faces with four triangles, however fine a triangulation is asked for, so the mesher starts from triangles that face the wrong way and refuses the part.
+- `excluded` is for a part that no mesher can be expected to handle, with the reason. No part has it.
+
+**Results.** An ordinary native build on 2026-12-31, medium before the slash and fine after it, sizes in mm where no unit is given. All 130 tries and their checks took 39 seconds with six threads, on a machine with other work. The time in the table is that of the mesh alone.
+
+| Part | Size | Nodes | Elements | Lowest SICN | Time, s |
+| --- | --- | --- | --- | --- | --- |
+| box-with-bore | 3.74 / 2.49 | 11,349 / 35,460 | 7,211 / 23,870 | 0.443 / 0.513 | 0.1 / 0.3 |
+| filleted-block | 3.74 / 2.49 | 19,038 / 40,989 | 11,316 / 27,114 | 0.347 / 0.449 | 0.3 / 0.5 |
+| l-bracket-gusset | 7.07 / 4.71 | 5,680 / 15,452 | 3,140 / 9,287 | 0.422 / 0.291 | 0.0 / 0.1 |
+| multi-hole-plate | 5.84 / 3.9 | 5,793 / 11,393 | 3,035 / 6,507 | 0.360 / 0.282 | 0.1 / 0.1 |
+| seed-holder-tray | 7.98 / 3.98 | 26,737 / 58,123 | 14,577 / 34,033 | 0.071 / 0.100 | 4.1 / 5.0 |
+| thin-walled-tray | 2.97 / 1.55 | 14,293 / 63,007 | 7,324 / 35,439 | 0.469 / 0.344 | 0.1 / 0.6 |
+| beam-mm | 10.1 / 6.73 | 1,053 / 4,293 | 496 / 2,412 | 0.627 / 0.508 | 0.0 / 0.0 |
+| beam-cm | 1.01 / 0.673 cm | 1,053 / 4,336 | 496 / 2,434 | 0.627 / 0.509 | 0.0 / 0.0 |
+| beam-m | 0.0101 / 0.00673 m | 1,053 / 4,333 | 496 / 2,428 | 0.627 / 0.519 | 0.0 / 0.0 |
+| beam-inch | 0.3976 / 0.265 inch | 1,053 / 4,330 | 496 / 2,425 | 0.627 / 0.529 | 0.0 / 0.0 |
+| plate-hole | 4.82 / 2.67 | 12,178 / 61,732 | 5,891 / 35,739 | 0.427 / 0.506 | 0.1 / 0.6 |
+| plate-hole-m | 0.00482 / 0.00267 m | 11,990 / 62,529 | 5,811 / 36,241 | 0.431 / 0.505 | 0.1 / 0.6 |
+| plate-hole-inch | 0.1898 / 0.1051 inch | 12,012 / 62,882 | 5,824 / 36,406 | 0.409 / 0.520 | 0.1 / 0.6 |
+| validation-cantilever | 9.16 / 6.11 | 2,154 / 5,897 | 1,163 / 3,528 | 0.616 / 0.524 | 0.0 / 0.0 |
+| validation-plate | 6 / 4 | 3,160 / 10,518 | 1,486 / 5,901 | 0.387 / 0.527 | 0.0 / 0.1 |
+| thick-pipe | 4.12 / 2.75 | 10,494 / 34,663 | 6,472 / 22,688 | 0.448 / 0.508 | 0.1 / 0.4 |
+| two-fillet-cylinder | 6.71 / 4.47 | 22,247 / 39,715 | 12,911 / 25,323 | 0.387 / 0.443 | 0.4 / 0.5 |
+| filleted-corner | 2.79 / 1.86 | 11,687 / 33,763 | 7,232 / 22,394 | 0.471 / 0.451 | 0.1 / 0.3 |
+| rounded-block | 2.46 / 1.85 | 18,136 / 39,637 | 11,977 / 27,214 | 0.443 / 0.484 | 0.2 / 0.3 |
+| rounded-corner-box | 2.69 / 1.91 | 14,955 / 39,690 | 9,906 / 27,292 | 0.513 / 0.446 | 0.1 / 0.3 |
+| chamfer-4 | 2.12 / 1.56 | 16,572 / 39,344 | 11,030 / 27,053 | 0.529 / 0.502 | 0.1 / 0.3 |
+| curved-chain | 1.95 / 1.38 | 14,825 / 39,675 | 9,787 / 27,246 | 0.523 / 0.518 | 0.1 / 0.3 |
+| counterbore | 2.12 / 1.54 | 16,399 / 40,922 | 10,826 / 27,870 | 0.457 / 0.471 | 0.1 / 0.3 |
+| loft-ruled | 4.64 / 3.09 | 7,735 / 24,471 | 5,002 / 16,648 | 0.526 / 0.507 | 0.2 / 0.6 |
+| loft-smooth | 6.96 / 4.64 | 5,976 / 12,195 | 3,308 / 7,487 | 0.389 / 0.501 | 0.4 / 0.5 |
+| lofted-duct | 2.71 / 1.43 | 13,499 / 66,892 | 6,758 / 38,531 | 0.338 / 0.483 | 0.1 / 0.6 |
+| swept-elbow | 4.96 / 3.31 | 12,263 / 12,581 | 6,201 / 6,453 | 0.421 / 0.405 | 0.3 / 0.4 |
+| thin-tray | 3.88 / 1.94 | 14,989 / 54,638 | 7,683 / 27,604 | 0.355 / 0.302 | 0.2 / 0.6 |
+| cavity-box | 3.91 / 2.65 | 14,112 / 42,651 | 9,021 / 28,657 | 0.504 / 0.511 | 0.1 / 0.3 |
+| cavity-ball | 3.5 / 2.59 | 17,891 / 41,046 | 11,693 / 27,862 | 0.483 / 0.531 | 0.2 / 0.4 |
+| cavity-channel | 4.53 / 3.02 | 10,437 / 29,257 | 6,449 / 19,328 | 0.322 / 0.493 | 0.1 / 0.3 |
+| threaded-rod | 3.15 / 0.775 | 48,405 / 70,910 | 29,677 / 45,306 | 0.050 / 0.050 | 17.1 / 24.1 |
+| demo-bracket | 4.89 / 3.26 | 12,261 / 22,683 | 6,661 / 13,420 | 0.211 / 0.272 | 0.2 / 0.3 |
+| demo-flange | 6.5 / 4.33 | 11,289 / 18,932 | 6,289 / 11,251 | 0.299 / 0.242 | 0.2 / 0.3 |
+| demo-heatsink | 4.39 / 2.5 | 16,619 / 62,083 | 8,893 / 36,291 | 0.313 / 0.435 | 0.2 / 0.6 |
+| demo-scissors | 2.4 / 1.6 | 7,607 / 23,453 | 3,506 / 12,860 | 0.372 / 0.515 | 0.1 / 0.2 |
+| demo-scissors-1 | 2.4 / 1.6 | 7,514 / 22,602 | 3,487 / 12,381 | 0.413 / 0.490 | 0.1 / 0.2 |
+| demo-scissors-2 | 0.876 / 0.584 | 8,408 / 23,153 | 5,028 / 14,880 | 0.537 / 0.504 | 0.1 / 0.2 |
+| boss-root-fillet-inch | 0.1516 / 0.1012 inch | 7,847 / 20,165 | 4,479 / 12,526 | 0.325 / 0.299 | 0.1 / 0.2 |
+| cavity-two | 3.67 / 2.45 | 11,968 / 39,661 | 7,436 / 26,028 | 0.498 / 0.491 | 0.2 / 0.4 |
+| countersunk-plate-inch | 0.224 / 0.1492 inch | 5,851 / 10,783 | 3,045 / 5,983 | 0.338 / 0.379 | 0.1 / 0.1 |
+| drafted-cup | 2.69 / 1.37 | 14,647 / 52,590 | 7,531 / 26,572 | 0.357 / 0.312 | 0.1 / 0.5 |
+| embossed-text | 2.7 / 1.8 | 11,725 / 17,470 | 6,830 / 10,444 | 0.287 / 0.288 | 0.4 / 0.5 |
+| fillet-face | 2.61 / 1.74 | 13,952 / 40,404 | 8,878 / 27,525 | 0.286 / 0.344 | 0.4 / 0.7 |
+| fillet-into-fillet | 3 / 2 | 7,151 / 16,328 | 3,997 / 10,053 | 0.453 / 0.499 | 0.1 / 0.2 |
+| fillet-variable | 3.74 / 2.49 | 12,273 / 36,883 | 7,845 / 25,038 | 0.483 / 0.514 | 0.4 / 0.7 |
+| loft-square-to-round | 2.61 / 1.84 | not meshed yet | | | |
+| mirrored-clevis | 3.98 / 2.66 | 6,484 / 20,474 | 3,639 / 12,610 | 0.293 / 0.474 | 0.1 / 0.2 |
+| perforated-plate | 3 / 2 | 9,920 / 17,889 | 4,427 / 9,171 | 0.296 / 0.435 | 0.2 / 0.2 |
+| pipe-tee | 3.04 / 2 | 13,733 / 44,368 | 6,814 / 25,915 | 0.350 / 0.506 | 0.3 / 0.7 |
+| revolved-dome | 2.06 / 1.37 | 11,484 / 37,544 | 7,683 / 26,088 | 0.518 / 0.508 | 0.2 / 0.4 |
+| revolved-sector | 2.15 / 1.43 | 5,279 / 15,236 | 3,187 / 9,889 | 0.364 / 0.392 | 0.1 / 0.1 |
+| ribbed-bracket | 2 / 1.33 | 13,328 / 43,595 | 7,930 / 28,053 | 0.343 / 0.517 | 0.1 / 0.3 |
+| ring-torus | 3.57 / 2.38 | 5,337 / 9,660 | 2,913 / 5,907 | 0.468 / 0.480 | 0.2 / 0.2 |
+| sharp-wedge | 1.58 / 1.05 | 21,911 / 59,871 | 12,937 / 38,273 | 0.139 / 0.129 | 0.2 / 0.6 |
+| sheet-bracket-inch | 0.07362 / 0.04173 inch | 14,535 / 57,609 | 7,350 / 33,398 | 0.262 / 0.488 | 0.2 / 0.6 |
+| shell-three-openings | 2.3 / 1.33 | 12,999 / 57,900 | 6,453 / 33,680 | 0.358 / 0.526 | 0.1 / 0.5 |
+| shelled-filleted-box | 2.86 / 1.44 | 22,063 / 69,630 | 12,198 / 40,487 | 0.180 / 0.390 | 0.4 / 0.8 |
+| spring | 1.94 / 1.29 | 43,832 / 45,253 | 22,319 / 23,157 | 0.399 / 0.406 | 10.6 / 12.6 |
+| spur-gear | 2.84 / 1.9 | 37,407 / 66,037 | 20,737 / 38,335 | 0.217 / 0.122 | 2.0 / 2.8 |
+| tangent-cylinder | 2.8 / 1.86 | 8,461 / 26,737 | 5,400 / 17,989 | 0.558 / 0.509 | 0.1 / 0.2 |
+| tangent-sphere | 2.45 / 1.63 | 11,768 / 39,021 | 7,747 / 26,727 | 0.150 / 0.149 | 0.3 / 0.8 |
+| tapped-block | 1.45 / 0.964 | 23,838 / 42,225 | 14,967 / 27,327 | 0.051 / 0.051 | 4.8 / 5.0 |
+| thin-fin-block | 2.98 / 2.16 | 24,423 / 50,774 | 14,981 / 33,251 | 0.310 / 0.320 | 0.2 / 0.4 |
+| tiny-details | 18.1 / 12 | 13,636 / 21,301 | 7,962 / 12,568 | 0.134 / 0.124 | 0.2 / 0.3 |
+
+**Close to the limit.** Rounding decides ties, so all meshed parts were made again in 12 variants whose sines, cosines and arcs differ in the last digit. None of the 1,536 meshes was below 0.05. The lowest and highest values of the parts that were below 0.1 in any of them:
+
+| Part, size in mm | Lowest SICN | Of the corners alone | Straight edges |
+| --- | --- | --- | --- |
+| threaded-rod, 3.15 | 0.050 to 0.052 | 0.084 to 0.097 | 23 to 42 |
+| threaded-rod, 0.775 | 0.050 to 0.053 | 0.095 to 0.104 | 5 to 13 |
+| tapped-block, 1.45 | 0.051 to 0.059 | 0.076 to 0.086 | 11 to 15 |
+| tapped-block, 0.964 | 0.052 to 0.073 | 0.078 to 0.088 | 9 to 12 |
+| seed-holder-tray, 7.98 | 0.052 to 0.103 | 0.253 to 0.346 | 214 to 228 |
+| seed-holder-tray, 3.98 | 0.054 to 0.141 | 0.280 to 0.373 | 210 to 227 |
+
+The curved elements of the first two are at the limit because the mesher works towards it: where a curved edge would squeeze an element below 0.05, the edge stays straight. That works as long as the element with straight edges is good enough, so the third column is the real margin. It is smallest in the threads, whose faces end in tips of about 3 degrees between two curved edges.
+
+**Straight edges in threads.** The nodes that crowd at such a tip can not be merged. An edge of the part that had enough nodes in all then lost the ones just made in its long pieces, again and again, and pieces twice as long as they should be were left. They bend too much for the elements beside them and had to stay straight. A node is no longer merged where that leaves a piece as long as those that are split. The threaded rod now has 28 and 8 straight edges at medium and fine where it had 60 and 55, and the tapped block 13 and 7 where it had 19 and 16.
+
+**Faces.** The largest error of an area is 0.27%, on curved sides of `loft-smooth`, and that of a centre 0.15% of the root of the area, in `embossed-text`. The threads are within 0.09% for both in this build and in the 12 variants above. These are the values with straight edges put back in place.
+
+**Faces that straight edges change.** Four small corner faces of `fillet-face`, of 1.9 mm² each, are 11% off at both sizes, because the fillet touches its neighbour there at an angle of zero. Faces of the threads are up to 2.3% off in this build. In the 12 variants it was up to 7.3% in the tapped block, and in the threaded rod mostly below 4%, but once 13.0%, on a strip at the root of the thread with an area of 4.9 mm². That is not far from the 15% at which the check fails, so another build could fail there.
+
 ## What is missing
 
 - **Files with several bodies.** Touching bodies have to share the nodes where they touch.
@@ -428,6 +547,7 @@ A wider set are 1,474 requests for 494 long parts: pipes, bars, angles, channels
 - **Three test files are refused** although they hold a solid: `openzcad_e_nurbs_fillet_plate`, whose edges are 0.9 mm off a face, `shapr_untrimmed_nurbs_domain`, whose surface crosses itself, and `mambo_b1_untrimmed_nurbs`, which the STEP reader refuses because an edge starts 0.00006 mm beside its curve.
 - **A solid in separate pieces** is refused, because a support on one does not hold the other. With `separate_lumps` it is meshed.
 - **Edges that stay straight.** In the seed holder tray, whose pocket walls touch at an angle of zero, 236 at 12 mm, 228 at 5 mm and 315 at 2 mm with the node limit. In WebAssembly, three other files have 2 each, at 12 or 5 mm. An ordinary native build has them in other places: the filleted block has none in WebAssembly and 6 there, at 12 mm.
+- **Lofts that turn far on their way** can be refused, because the kernel triangulates their twisted faces too coarsely (see [Qualification list](#qualification-list)).
 - **Splines with a sharp edge inside a face** are refused. The mesh would have to keep that edge like one between two faces.
 - **Bends of a very small radius inside a spline** are cut off without a word, unless they are so short that they count as a sharp edge. In a block of 60 mm whose top bends by 46 degrees within 0.0003 to 0.01 mm, meshes of 5 and 12 mm were up to 0.3 to 0.4 and 0.6 to 0.7 mm off the bend. A bend that turns by less than 0.8 radians within one element asks for no elements below a fifth of the size.
 - **Thin spiral walls written as splines** can be refused at some sizes, because the surface would cross itself or a middle node has no safe place. Of three such parts, tried at seven sizes from 4 to 30 mm, one was refused at one size.
