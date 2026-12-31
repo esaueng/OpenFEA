@@ -206,7 +206,7 @@ describe("joining two bodies", () => {
       const study = studyOf(state)!;
       const named = displayModel!.faces.map((face) => selectionPatchForFace(study, face).selection);
       const project = { ...state.document.project!, studies: [{ ...study, namedSelections: named }] };
-      return patchSlice(patchSlice(patchSlice(state, "document", { project }), "viewer", { modelBodies: twoBodies }), "navigation", { activeStep: "connections" });
+      return patchSlice(patchSlice(patchSlice(patchSlice(state, "document", { project }), "viewer", { modelBodies: twoBodies }), "navigation", { activeStep: "connections" }), "settings", { showsForm: true });
     });
     return { ...base, pair: () => base.store.getState().drafts.connectionPair, refOf: (id: string) => activeStudyOf(base).namedSelections.find((item) => item.geometryRefs[0]!.entityId === id)!.id };
   }
@@ -226,15 +226,20 @@ describe("joining two bodies", () => {
   test.each<[string, Partial<WorkspaceState["sheet"]>]>([
     ["a table", { tab: "runs" }],
     ["the folded sheet", { isFolded: true }]
-  ])("the form comes back from under %s of a phone before a pick chooses a side", async (_name, sheet) => {
+  ])("a pick only brings the form back from under %s of a phone, and the next one chooses a side", async (_name, sheet) => {
     onPhone();
     const { store, select, selection, edits, face, pair, refOf } = await assembly();
-    store.update((state) => patchSlice(patchSlice(state, "settings", { showsForm: true }), "sheet", sheet));
+    selection.pickFace(face("face-load-top"));
+    store.update((state) => patchSlice(state, "sheet", sheet));
     expect(select.shownStep(store.getState())).toBeNull();
     if (sheet.tab) edits.register({ inSheet: true, problem: "Type a force, such as 1.5 kN." });
     selection.pickFace(face("face-web-front"));
     expect(select.shownStep(store.getState())).toBe("connections");
-    expect(pair()).toEqual([refOf("face-web-front"), null]);
+    expect(pair()).toEqual([refOf("face-load-top"), null]);
+    expect(activeStudyOf({ store }).contacts).toEqual([]);
+    expect(store.getState().messages.status).toMatch(/Click the two faces to connect\.$/);
+    selection.pickFace(face("face-web-front"));
+    expect(activeStudyOf({ store }).contacts).toHaveLength(1);
     expect(logOf({ store }).some((message) => message.startsWith("What you typed was not taken."))).toBe(Boolean(sheet.tab));
   });
 

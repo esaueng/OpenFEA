@@ -1,6 +1,7 @@
 import type { DisplayFace, Study } from "@openfea/schema";
 import { connectionProblem, EMPTY_CONNECTION_PAIR, isConnected, newConnection, pickConnectionFace, type ConnectionPair } from "../connections";
 import { applyFacePick, selectionCountLabel, workingSelectionFaceIds, type FacePick } from "../components/viewer/selection";
+import { inPointerWords } from "../hooks/useMediaQuery";
 import { createNamedFaceSelection, deleteNamedSelection, faceSelectionForFace, faceSelectionLookup, managedNamedSelections, namedSelectionFacesFor, renameNamedSelection, selectionFaceIds, workingSelectionForNamedSelection } from "../namedSelections";
 import { stepFaceRecordForId } from "../stepFaces";
 import type { PayloadObjectSelection } from "../workspaceViewTypes";
@@ -73,7 +74,7 @@ export function createSelectionActions(runtime: WorkspaceRuntime, documentAction
     /**
      * Select, then act: a pick only chooses the face, and its card or a panel acts on it.
      * With Ctrl or Cmd it is added to the open entry, or taken off it, while something on screen says that it is open.
-     * While joining bodies, a pick without a card chooses one side of the connection, and the form is there to say so.
+     * While joining bodies, a pick without a card chooses one side of the connection. Where the form that says so is out of sight, it only brings that back.
      * While faces are added to the picked ones, every pick adds one or takes it away.
      */
     pickFace(face: DisplayFace, point?: Point, payloadObject?: PayloadObjectSelection, { intent, card = null }: FacePick = { intent: "replace" }): void {
@@ -85,8 +86,9 @@ export function createSelectionActions(runtime: WorkspaceRuntime, documentAction
         entries.toggleFace(openEntry, face);
         return;
       }
-      // On a phone the form that says which side it chose can be under a table or folded away.
-      if (!adding && !card && store.getState().navigation.activeStep === "connections" && runtime.select.shownStep(store.getState()) === null) edits.change(withForm);
+      if (!adding && !card && store.getState().navigation.activeStep === "connections" && runtime.select.shownStep(store.getState()) === null) {
+        return edits.change((state) => withMessage(withForm(state), inPointerWords("Click the two faces to connect.")));
+      }
       store.update((state) => {
         if (!adding) {
           if (state.navigation.activeStep === "connections" && !card) return pickedConnectionFace(state, face);

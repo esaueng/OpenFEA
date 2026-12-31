@@ -1,7 +1,7 @@
 import { createContext, useContext } from "react";
 import { readAutosavedThemeMode } from "../autosaveStorage";
 import { readCloudBackupPreference, restoreEncryptedCloudBackup } from "../cloudBackup";
-import { matchesMedia, ONE_COLUMN_QUERY, PHONE_QUERY } from "../hooks/useMediaQuery";
+import { LYING_PHONE_QUERY, matchesMedia, ONE_COLUMN_QUERY, PHONE_QUERY } from "../hooks/useMediaQuery";
 import { createProjectShelf, type ProjectShelf } from "../lib/projectShelf";
 import type { ThemeMode } from "../workspaceViewTypes";
 import { loadAnswerRule } from "./answerRule";
@@ -33,7 +33,7 @@ import { listenForShortcuts, readOutlineDocked, readSingleKeyShortcuts, remember
 import { watchSetup } from "./setupCheck";
 import { watchStepModel } from "./stepModel";
 import { createStorageRecovery, defaultRecoveryServices, type RecoveryServices } from "./storageRecovery";
-import { useStore } from "./store";
+import { shallowEqual, useStore } from "./store";
 import { createViewerActions } from "./viewerActions";
 import { createWorkspaceStore, initialWorkspaceState, patchSlice, settingsView, settleSettings, withForm, withOpenSheet, type WorkspaceState } from "./workspaceState";
 import { loadModule } from "../lib/loadModule";
@@ -144,14 +144,20 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
     else leaveForm(settings.showsList);
   }
 
-  /** A window that gets wide shows the panel only as the open form, so one in use stays open. So does joining bodies, or a pick would choose a side unseen. A resize is told before the change of a media query. */
+  /**
+   * What is on screen depends on the window too, and what is read of a state is kept for as long as that state is: so another frame makes another state.
+   * A window that gets wide shows the panel only as the open form, so one in use stays open. So does joining bodies, or no pick would choose a side.
+   * A resize is told before the change of a media query.
+   */
   function watchFrame(): () => void {
-    let wasOneColumn = matchesMedia(ONE_COLUMN_QUERY);
+    const frameNow = () => [ONE_COLUMN_QUERY, PHONE_QUERY, LYING_PHONE_QUERY].map((query) => matchesMedia(query));
+    let frame = frameNow();
     const check = () => {
-      const isOneColumn = matchesMedia(ONE_COLUMN_QUERY);
-      if (isOneColumn === wasOneColumn) return;
-      wasOneColumn = isOneColumn;
-      if (!isOneColumn && (edits.any(IN_FORM) || store.getState().navigation.activeStep === "connections")) store.update((state) => patchSlice(state, "settings", { showsForm: true }));
+      const [before, now] = [frame, frameNow()];
+      if (shallowEqual(before, now)) return;
+      frame = now;
+      const keepsForm = before[0] && !now[0] && (edits.any(IN_FORM) || store.getState().navigation.activeStep === "connections");
+      store.update((state) => (keepsForm ? patchSlice(state, "settings", { showsForm: true }) : { ...state }));
     };
     globalThis.addEventListener?.("resize", check);
     return () => globalThis.removeEventListener?.("resize", check);

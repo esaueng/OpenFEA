@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import type { DisplayModel, Project, Study } from "@openfea/schema";
 import { bodyIdForFace } from "../../modelBodies";
-import { LYING_PHONE_QUERY, ONE_COLUMN_QUERY, PHONE_QUERY, useMediaQuery } from "../../hooks/useMediaQuery";
+import { ONE_COLUMN_QUERY, PHONE_QUERY, useMediaQuery } from "../../hooks/useMediaQuery";
 import { isStructuralStudy } from "../../safetyFactorBasis";
 import { doAnswerAction, showPlace } from "../../state/answerActions";
 import { shallowEqual } from "../../state/store";
@@ -20,9 +20,7 @@ export function InspectorPane({ project, displayModel, study }: { project: Proje
   const workspace = useWorkspace();
   const inPhoneFrame = useMediaQuery(ONE_COLUMN_QUERY);
   const isPhone = useMediaQuery(PHONE_QUERY);
-  // A lying phone does not fold its sheet, so the same state can show the form there and not when it is upright.
-  const isLying = useMediaQuery(LYING_PHONE_QUERY);
-  const selectData = useMemo(() => panelData(workspace, inPhoneFrame, isPhone), [workspace, inPhoneFrame, isPhone, isLying]);
+  const selectData = useMemo(() => panelData(workspace, inPhoneFrame, isPhone), [workspace, inPhoneFrame, isPhone]);
   const data = useWorkspaceState(selectData, shallowEqual);
   const handlers = useMemo(() => panelHandlers(workspace), [workspace]);
   return <RightPanel {...data} {...handlers} project={project} displayModel={displayModel} study={study} entries={workspace.entries} openEdits={workspace.edits}>{isPhone ? <SectionControls /> : null}</RightPanel>;

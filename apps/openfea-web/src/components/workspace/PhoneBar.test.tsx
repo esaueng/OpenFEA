@@ -117,6 +117,24 @@ describe("the bar of a phone", () => {
     expect(document.querySelector(`[data-place="${id}"]`)?.getAttribute("aria-pressed")).toBe("true");
   });
 
+  test("turned on its side a phone shows the folded form, and all that acts on it knows at once", async () => {
+    const workspace = await show();
+    const Step = () => <output>{useWorkspaceState(workspace.select.shownStep) ?? "none"}</output>;
+    render(<WorkspaceContext value={workspace}><Step /></WorkspaceContext>);
+    const stop = workspace.start();
+    act(() => workspace.showForm());
+    act(() => workspace.foldSheet(true));
+    expect(document.querySelector("output")!.textContent).toBe("none");
+    const turn = () => act(() => void window.dispatchEvent(new Event("resize")));
+    queries.push(LYING_PHONE_QUERY);
+    turn();
+    expect(document.querySelector("output")!.textContent).toBe("mesh");
+    queries.pop();
+    turn();
+    expect(document.querySelector("output")!.textContent).toBe("none");
+    stop();
+  });
+
   test("a lying phone has its sheet beside the part, where nothing is folded", async () => {
     queries.push(LYING_PHONE_QUERY);
     const { foldSheet } = await show();

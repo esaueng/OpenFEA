@@ -3,7 +3,6 @@ import { loadColumns } from "@openfea/study-core";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { StructuralResultSummary, Study, StudyGoal } from "@openfea/schema";
-import { harmonicSummary } from "../../newAnalysisFixtures";
 import type { LocalResultBundle } from "../../projectFile";
 import { showLoadCase } from "../../state/answerActions";
 import { analysisAnswerFor } from "../../state/analysisAnswers";
