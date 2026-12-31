@@ -387,6 +387,7 @@ impl Curve for RemusEdge<'_> {
 pub(crate) mod shapes {
     #![allow(clippy::unwrap_used)]
     use super::RemusSolid;
+    use remus_io::arena_io::deserialize_solids;
     use remus_math::mat::Mat4;
     use remus_operations::OperationsError;
     use remus_operations::blend_ops::fillet_v2;
@@ -411,6 +412,13 @@ pub(crate) mod shapes {
         pub fn part(&self) -> RemusSolid<'_> {
             RemusSolid::new(&self.0, self.1).unwrap()
         }
+    }
+
+    /// A body of OpenZCAD on the qualification list.
+    pub fn of_the_list(name: &str) -> Shape {
+        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../qualification/bodies");
+        let bytes = std::fs::read(format!("{folder}/{name}.arena.json")).unwrap();
+        Shape::made(|t| Ok(deserialize_solids(&bytes, t).unwrap()[0]))
     }
 
     pub fn block([x, y, z]: [f64; 3]) -> Shape {
