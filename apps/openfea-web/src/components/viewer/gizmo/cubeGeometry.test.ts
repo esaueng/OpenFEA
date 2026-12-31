@@ -73,6 +73,30 @@ describe("the view cube", () => {
     }
   });
 
+  test("lets the arrow keys reach every facet that shows from every other, also round a side that is seen straight on", () => {
+    const views = [...CUBE_SIDES.map(({ normal, up }) => seenFrom({ direction: normal, up }))];
+    // Spread evenly over all directions, and closer together round each side.
+    for (let step = 0; step < 400; step += 1) {
+      const z = 1 - (2 * step + 1) / 400;
+      const [across, turn] = [Math.sqrt(1 - z * z), step * 2.399963];
+      const away: [number, number, number] = [across * Math.cos(turn), across * Math.sin(turn), z];
+      const { normal, up } = CUBE_SIDES[step % 6]!;
+      views.push(seenFrom({ direction: away, up: Math.abs(z) > 0.99 ? [1, 0, 0] : undefined }));
+      views.push(seenFrom({ direction: normal.map((value, axis) => value + away[axis]! * 0.3 * (step % 7) / 7) as [number, number, number], up }));
+    }
+    for (const [view, picture] of views.entries()) {
+      const shown = picture.facets.flatMap((facet, at) => (facet ? [at] : []));
+      for (const start of shown) {
+        const reached = new Set([start]);
+        for (const at of reached) for (const key of Object.values(ARROW_KEYS)) {
+          const next = facetToward(picture, at, key);
+          if (next !== null) reached.add(next);
+        }
+        expect(reached.size, `view ${view} from ${CUBE_FACETS[start]!.name}`).toBe(shown.length);
+      }
+    }
+  });
+
   test("goes from one facet to the next as they lie on the screen", () => {
     const picture = seenFrom(null);
     const from = (name: string, key: string) => {

@@ -69,7 +69,13 @@
   pointer-events: all;
 }
 
-.view-cube > svg:active .cube-target {
+.cube-letter {
+  fill: transparent;
+  cursor: pointer;
+  pointer-events: all;
+}
+
+.view-cube > svg:active :is(.cube-target, .cube-letter) {
   cursor: grabbing;
 }
 

@@ -152,7 +152,11 @@ export function projectCube(orientation: THREE.Quaternion): CubePicture {
 
 export const ARROW_KEYS: Readonly<Record<string, CubePoint>> = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 
-/** The next facet in a direction on the screen, or null. One straight ahead comes before a nearer one to the side. */
+/**
+ * The next facet in a direction on the screen, or null. From every facet that shows, the arrow keys reach every
+ * other: the side in the middle comes before the corner beyond it, and of two that lie at the same angle to the
+ * left and the right each key takes another, or one of the four corners round a side would be out of reach.
+ */
 export function facetToward({ facets }: CubePicture, from: number, [dx, dy]: CubePoint): number | null {
   const start = facets[from]?.middle;
   if (!start) return null;
@@ -160,9 +164,9 @@ export function facetToward({ facets }: CubePicture, from: number, [dx, dy]: Cub
   for (const [index, facet] of facets.entries()) {
     if (!facet || index === from) continue;
     const [x, y] = [facet.middle[0] - start[0], facet.middle[1] - start[1]];
-    const [ahead, aside] = [x * dx + y * dy, Math.abs(x * dy - y * dx)];
-    if (ahead <= 1 || aside > ahead) continue;
-    const score = ahead + 2 * aside;
+    const [ahead, aside] = [x * dx + y * dy, x * dy - y * dx];
+    if (ahead <= 1 || Math.abs(aside) > 1.1 * ahead) continue;
+    const score = ahead + 0.8 * Math.abs(aside) - 0.01 * aside;
     if (!best || score < best.score) best = { index, score };
   }
   return best?.index ?? null;

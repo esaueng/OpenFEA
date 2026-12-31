@@ -10,7 +10,8 @@ export type TurnCube = (orientation: THREE.Quaternion) => void;
 
 /** A press may waver by this many pixels before it is a drag. */
 const STILL_A_PRESS = 4;
-const AXES = ["x", "y", "z"] as const;
+/** Each with the side at its end. */
+const AXES = [{ axis: "x", side: "Left" }, { axis: "y", side: "Front" }, { axis: "z", side: "Top" }] as const;
 
 const nameOf = (facet: number) => `Look from the ${CUBE_FACETS[facet]!.name}`;
 const pointsOf = (points: readonly CubePoint[]) => points.map((point) => point.join()).join(" ");
@@ -58,6 +59,7 @@ export function OrientationCube({ turn, onSelectView, onDrag, onDragging }: {
     const svg = root.current!;
     const groups = svg.querySelectorAll<SVGGElement>(".cube-facet");
     const axes = svg.querySelectorAll<SVGGElement>(".cube-axis");
+    const letters = svg.querySelectorAll<SVGCircleElement>(".cube-letter");
     const [behind, inFront] = svg.querySelectorAll<SVGGElement>(".cube-axes");
     const shown = new THREE.Quaternion(0, 0, 0, 0);
     turn.current = (orientation) => {
@@ -83,6 +85,8 @@ export function OrientationCube({ turn, onSelectView, onDrag, onDragging }: {
         group.setAttribute("opacity", String(opacity));
         for (const [name, value] of Object.entries({ x1: from[0], y1: from[1], x2: to[0], y2: to[1] })) group.querySelector("line")!.setAttribute(name, String(value));
         for (const [name, value] of Object.entries({ x: letter[0], y: letter[1] })) group.querySelector("text")!.setAttribute(name, String(value));
+        for (const [name, value] of Object.entries({ cx: letter[0], cy: letter[1] })) letters[index]!.setAttribute(name, String(value));
+        letters[index]!.style.display = opacity > 0 ? "" : "none";
       }
       if (next.facets[stop.current]) return markStop(svg, stop.current, next);
       // The facet with the focus has turned away, and the focus stays on the cube.
@@ -107,6 +111,11 @@ export function OrientationCube({ turn, onSelectView, onDrag, onDragging }: {
   useLayoutEffect(() => { latestEnd.current = endPress; });
   useEffect(() => () => latestEnd.current(), []);
 
+  /** Another finger does not end the drag. */
+  const letGo = (event: PointerEvent) => {
+    if (press.current?.id === event.pointerId) endPress();
+  };
+
   const startPress = (event: PointerEvent<SVGSVGElement>) => {
     if (event.button !== 0 || !event.isPrimary) return;
     endPress();
@@ -129,6 +138,11 @@ export function OrientationCube({ turn, onSelectView, onDrag, onDragging }: {
     }
     [from.x, from.y] = [event.clientX, event.clientY];
     onDrag(x, y);
+  };
+
+  /** Not for the click that ends a drag. */
+  const click = (facet: number) => {
+    if (!wasDragged.current) lookFrom(facet);
   };
 
   const lookFrom = (facet: number) => {
@@ -157,13 +171,15 @@ export function OrientationCube({ turn, onSelectView, onDrag, onDragging }: {
         viewBox={`0 0 ${CUBE_BOX} ${CUBE_BOX}`}
         onPointerDown={startPress}
         onPointerMove={movePress}
-        onPointerUp={endPress}
-        onPointerCancel={endPress}
-        onLostPointerCapture={(event) => { if (event.target === event.currentTarget) endPress(); }}
+        onPointerUp={letGo}
+        onPointerCancel={letGo}
+        onLostPointerCapture={(event) => { if (event.target === event.currentTarget) letGo(event); }}
       >
+        {/* The letters lead to the side at the end of their axis. A facet that comes over one takes the press. */}
+        {AXES.map(({ axis, side }) => <circle key={axis} className="cube-letter" r="10" aria-hidden="true" onClick={() => click(CUBE_FACETS.findIndex((facet) => facet.side?.label === side))} />)}
         {/* The facets cover what lies in this layer, up to the outline of the cube. */}
         <g className="cube-axes" aria-hidden="true">
-          {AXES.map((axis) => (
+          {AXES.map(({ axis }) => (
             <g key={axis} className={`cube-axis ${axis}`}>
               <line />
               <text>{axis.toUpperCase()}</text>
@@ -179,7 +195,7 @@ export function OrientationCube({ turn, onSelectView, onDrag, onDragging }: {
               role="button"
               tabIndex={-1}
               aria-label={nameOf(index)}
-              onClick={() => { if (!wasDragged.current) lookFrom(index); }}
+              onClick={() => click(index)}
               onFocus={() => {
                 stop.current = index;
                 markStop(root.current!, index, picture.current);

@@ -78,6 +78,29 @@ test("a drag turns the view and is no press, also when its facet turns away, and
   expect(onSelectView).toHaveBeenCalledTimes(1);
 });
 
+test("a second finger neither turns the view nor ends the drag of the first", () => {
+  const { onDrag, onDragging, container } = show();
+  const cube = container.querySelector("svg")!;
+  const second = { isPrimary: false, pointerId: 8 };
+  point("pointerDown", facet("front"), 100, 100);
+  point("pointerMove", facet("front"), 110, 100);
+  point("pointerDown", facet("left"), 60, 100, second);
+  point("pointerMove", facet("left"), 80, 100, second);
+  point("pointerUp", facet("left"), 80, 100, second);
+  point("pointerMove", cube, 120, 100);
+  expect(onDrag.mock.calls).toEqual([[10, 0], [10, 0]]);
+  expect(onDragging.mock.calls).toEqual([[true]]);
+});
+
+test("the letter of an axis leads to the side at its end, and is gone when the axis points at the camera", () => {
+  const { container, onSelectView, lookFrom } = show();
+  const letters = [...container.querySelectorAll<SVGCircleElement>(".cube-letter")];
+  letters.forEach((letter) => fireEvent.click(letter));
+  expect(onSelectView.mock.calls.map(([{ direction }]) => direction)).toEqual([[1, 0, 0], [0, 1, 0], [0, 0, 1]]);
+  lookFrom(5, 0, 0);
+  expect(letters.map(({ style }) => style.display)).toEqual(["none", "", ""]);
+});
+
 test("another button or a second finger does not turn the view", () => {
   const { onDrag } = show();
   for (const more of [{ button: 2 }, { isPrimary: false }]) {
