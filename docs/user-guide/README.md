@@ -940,7 +940,9 @@ and the element shapes lead to their tables. It also compares the largest
 movement with the size of the part: every solve is written for small movements,
 so past 5% of the longest side take the numbers as approximate, and past 10% do
 not rely on them. When the solver had to assume something about a load, such as
-half of a symmetric part under a bearing load, it says what. The word in the
+half of a symmetric part under a bearing load, it says what. **Direct solver**
+stands there when a slower, iterative method had to solve the equations, and
+why: too little memory for the mesh, or a fault in OpenFEA. The word in the
 strip rests on this list: a check that keeps it from **Yes** stands in it as
 open, with a button where a new run or setting helps. **Assumed** marks what no
 run can show, such as a perfect shape or a damping that was not measured, and

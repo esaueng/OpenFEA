@@ -3,7 +3,7 @@ import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } f
 import type { DisplayFace, SolveRecord, Study } from "@openfea/schema";
 import { IDBFactory } from "fake-indexeddb";
 import "fake-indexeddb/auto";
-import { StrictMode } from "react";
+import { StrictMode, useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { App } from "./App";
 import type { CadViewer } from "./components/CadViewer";
@@ -20,10 +20,12 @@ type ViewerProps = Parameters<typeof CadViewer>[0];
 
 const viewer = vi.hoisted(() => ({ props: null as unknown }));
 
-// The 3D view needs WebGL. Its props are what the workspace shows in it.
+// The 3D view needs WebGL. Its props are what the workspace shows in it. They
+// are passed on in an effect: while React still renders, nothing on the page
+// listens to the store yet, and a click made then shows only later.
 vi.mock("./components/CadViewer", () => ({
   CadViewer: (props: unknown) => {
-    viewer.props = props;
+    useEffect(() => { viewer.props = props; });
     return <section aria-label="3D view" />;
   }
 }));
