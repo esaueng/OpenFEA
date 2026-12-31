@@ -2,7 +2,6 @@
 import { assembleNodalLoadVectorWithDiagnostics, finiteExtrema, solverSurfaceMeshFromModel, solverVolumeWithOwners, type CoreElementPeaks, type CoreVolumeResult, type OpenFEAModelJson, type CoreStructuralSolveResult } from "@openfea/core";
 import { outOfMemoryError, solveSteadyStateThermal, type CpuSolverOptions, type DynamicLoadProfile, type LinearSolverDiagnostics } from "@openfea/solver-cpu";
 import { SMALLER_MESH } from "@openfea/solver-cpu/limits";
-import { CPU_TET_DOF_THRESHOLD, MAX_WEBGPU_TET4_DOFS, WEBGPU_TET4_AUTOMATIC_ENABLED, solveStaticTet4ModelWebGpu } from "@openfea/solver-webgpu";
 import {
   BROWSER_SOLVE_LIMITS,
   solveDynamicVariantsWithCorePipeline,
@@ -370,84 +369,6 @@ function thermalVolume(
       ]
     }]
   };
-}
-
-/** Automatic browser route: the CPU solver. The experimental WebGPU
- * matrix-free operator is gated until its CG loop is GPU-resident and the
- * end-to-end large-model route has a benchmark-derived release ceiling. */
-export async function trySolveOpenFeaCoreStudyAutomatic(args: {
-  study: Study;
-  sourceStudies?: readonly Study[];
-  runId: string;
-  displayModel?: DisplayModel;
-  customMaterials?: readonly CustomMaterial[];
-  hooks?: SolverHooks;
-  /** Numerical kernel to solve with, for example one with helper threads. */
-  kernel?: CpuSolverOptions["kernel"];
-  onVariantComplete?: (variant: RunVariantResult, result: Pick<CoreStructuralSolveResult, "surfaceMesh" | "diagnostics" | "elementPeaks">) => void;
-}): Promise<OpenFeaCoreSolveOutcome> {
-  const { study, runId, displayModel, customMaterials = [], hooks, onVariantComplete } = args;
-  if (study.type !== "static_stress" || !WEBGPU_TET4_AUTOMATIC_ENABLED) return trySolveOpenFeaCoreStudy(args);
-  const eligibility = openFeaCoreEligibility(study, displayModel, undefined, customMaterials);
-  if (!eligibility.ok) return eligibility;
-  try {
-    const coreBuild = buildOpenFeaCoreModelForStudy(study, displayModel, customMaterials);
-    const dofs = coreBuild.model.nodes.coordinates.length;
-    if (dofs <= CPU_TET_DOF_THRESHOLD) return trySolveOpenFeaCoreStudy(args);
-    if (dofs > MAX_WEBGPU_TET4_DOFS) {
-      return { ok: false, code: "max-dofs-exceeded", reason: `Model has ${dofs.toLocaleString()} DOFs, above the WebGPU Tet4 ceiling of ${MAX_WEBGPU_TET4_DOFS.toLocaleString()}.` };
-    }
-    if (coreBuild.model.elementBlocks.some((block) => block.type !== "Tet4")) {
-      return { ok: false, code: "webgpu-tet4-required", reason: `Models above ${CPU_TET_DOF_THRESHOLD.toLocaleString()} DOFs require an all-Tet4 mesh for automatic WebGPU execution.` };
-    }
-    if ((coreBuild.model.meshConnections?.length ?? 0) > 0) {
-      return { ok: false, code: "webgpu-connections-unsupported", reason: "Large tie/contact assembly models currently require the CPU penalty-operator route; the WebGPU matrix-free operator does not omit connection stiffness." };
-    }
-    const enabledCombinations = structuralLoadCombinations(study).filter((combination) => combination.enabled);
-    if (enabledCombinations.length) {
-      return { ok: false, code: "webgpu-combinations-unsupported", reason: "WebGPU matrix-free execution currently supports independent static load cases, not load combinations." };
-    }
-    const loadCases = structuralLoadCases(study).filter((loadCase) => loadCase.enabled);
-    if (!loadCases.length) return { ok: false, code: "missing-load-cases", reason: "Switch on a load case that has loads." };
-    const variants: RunVariantResult[] = [];
-    let firstCore: CoreStructuralSolveResult | undefined;
-    for (const loadCase of loadCases) {
-      if (hooks?.shouldCancel?.()) return { ok: false, code: "cancelled", reason: "The run was stopped." };
-      const stepIndex = coreStepIndexForLoadCase(coreBuild.model, loadCase.id);
-      const solved = await solveStaticTet4ModelWebGpu(coreBuild.model, stepIndex, {
-        tolerance: Math.max(BROWSER_SOLVE_LIMITS.tolerance, 1e-6),
-        maxIterations: BROWSER_SOLVE_LIMITS.maxIterations,
-        hooks
-      });
-      if (!solved.ok) return { ok: false, code: solved.error.code, reason: `OpenFEA Core WebGPU solve failed: ${solved.error.message}` };
-      firstCore ??= solved.result;
-      const variant = runVariantFromCoreResult({ id: `case:${loadCase.id}`, name: loadCase.name, kind: "case", caseId: loadCase.id, result: solved.result, runId, loadDiagnostics: loadDiagnosticsForCases(coreBuild, loadCase) });
-      variants.push(variant);
-      onVariantComplete?.(variant, solved.result);
-    }
-    const active = variants[0];
-    if (!active || !firstCore) return { ok: false, code: "missing-load-cases", reason: "WebGPU solve returned no completed load case." };
-    return {
-      ok: true,
-      solverBackend: "opencae-core-webgpu-matrix-free-tet4",
-      result: {
-        summary: active.summary,
-        fields: active.fields,
-        variants,
-        activeVariantId: active.id,
-        surfaceMesh: firstCore.surfaceMesh,
-        ...volumeOf(firstCore.volume, active),
-        diagnostics: firstCore.diagnostics,
-        artifacts: {
-          ...(firstCore.artifacts ?? {}),
-          ...(coreBuild.meshConnectivity ? { meshConnectivity: coreBuild.meshConnectivity } : {}),
-          meshStatistics: meshStatisticsForCoreModel(coreBuild)
-        }
-      }
-    };
-  } catch (error) {
-    return { ok: false, reason: error instanceof Error ? error.message : "The run failed." };
-  }
 }
 
 /**
