@@ -103,9 +103,18 @@ An ordinary native build has another sine and cosine, whose last digit differs, 
 
 **Which face is which.** Projects keep the faces of supports and loads by number, as OpenCASCADE counts them. Our mesher counts as Remus does. The worker reads the file with Remus as well and compares the faces with those of the project, with `stepReaderDifference` ([STEP reader](step-reader.md#how-the-switch-works)). If they are the same in the same order, the numbers of the mesh are used. If not, each face of the mesh looks for the one it lies on, as for a mesh by Gmsh. The faces of Remus are then put in that order and compared again. If one still differs, the mesh is not used. `workers/ownMesher.test.ts` checks this on every STEP file of the repository, with the area and the centre of each face and with the vote by place, and on files whose faces are counted in another order.
 
-**What is asked for** is what the presets say: the size, a fifth of it as the smallest one, the elements around a circle, and the node limit of the solver of the study. Linear elements keep the corners of the quadratic ones. Four times as many nodes are allowed for those, because a mesh with ten nodes per element has at least about four times as many as it has corners.
+**What is asked for** follows the presets, which were chosen with Gmsh. At their sizes ours was too stiff on thin parts ([why](#both-meshers-in-the-app)), so `meshSizingForPart` gives ours a smaller size:
 
-**What the user is told.** Longer elements are named with their factor. From 5% on, `twist` and `walls` are named with what they do to the result, and `panel` in a buckling study. Coarser elements and edges that stay straight have the notes they have for Gmsh.
+| Preset | Share of the size for Gmsh | Elements through the thinnest wall, at least | With Gmsh | Up to this many unknowns, estimated | With Gmsh |
+| --- | --- | --- | --- | --- | --- |
+| Coarse | 0.85 | 1.1 | 2/3 | 30,000 | 15,000 |
+| Medium | 0.9 | 1.35 | 1 | 75,000 | 37,500 |
+| Fine | 1 | 2.1 | 1.5 | 150,000 | |
+| Ultra | 1 | 2.5 | 2 | 250,000 | |
+
+Where a part would need more unknowns than that, the size is what they allow, but never larger than the one for Gmsh. The smallest size stays a fifth of the one for Gmsh, and the elements around a circle and the node limit of the solver stay too. A size that the user typed is used as it is. If Gmsh has to make the mesh after all, it is asked for its own size. The Mesh panel shows the size of the mesher that is asked first. Linear elements keep the corners of the quadratic ones. Four times as many nodes are allowed for those, because a mesh with ten nodes per element has at least about four times as many as it has corners.
+
+**What the user is told.** The note about thin walls comes when our elements are at least 0.95 times as long as the wall is thick, and with Gmsh from twice the thickness on. Longer elements are named with their factor. From 5% on, `twist` and `walls` are named with what they do to the result, and `panel` in a buckling study. Coarser elements and edges that stay straight have the notes they have for Gmsh.
 
 **Old projects.** A result does not go out of date because another mesher makes the mesh again at the same size: the number of nodes no longer counts in the comparison (`runInputsSignature`). It still counts where solutions are added up, and in the record of a run.
 
@@ -130,7 +139,7 @@ pnpm --filter @openfea/mesher test:accuracy
 
 The second command takes about a minute and a half. CI runs it in the job `mesher` when the mesher changed, and also when anything the checks solve with did: `accuracy/solved-with.txt` lists that, and `scripts/accuracy-imports.test.mjs` fails when they import something that is not on the list. No Rust is compiled for it: the job `cad` checks that the committed file is what the sources compile to.
 
-Sizes are in mm. Those of the bars and of the pipe are what the app chooses with its medium preset, that of the plate is what the app's own case asks of Gmsh, and the other plates have it in proportion to their holes. No size was chosen by its result. "Nearby" is the range of errors at 0.9, 0.95, 1, 1.05 and 1.1 times the size, which are other meshes of the same fineness. The last two columns have elements 1.5 times larger and smaller. All but the larger ones have to be within the tolerance, and an error may not grow with smaller elements by more than a small margin written beside it.
+Sizes are in mm. Those of the bars and of the pipe are what the app asks of Gmsh with its medium preset, and ours gets smaller ones there. That of the plate is what the app's own case asks of Gmsh, and the other plates have it in proportion to their holes. No size was chosen by its result. "Nearby" is the range of errors at 0.9, 0.95, 1, 1.05 and 1.1 times the size, which are other meshes of the same fineness. The last two columns have elements 1.5 times larger and smaller. All but the larger ones have to be within the tolerance, and an error may not grow with smaller elements by more than a small margin written beside it.
 
 | Case | Size | Nodes | Result | Value | Theory | Error | Tolerance | Nearby | 1.5 times larger | 1.5 times smaller |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -700,43 +709,90 @@ With finer elements both meshers agree with each other and not with the record. 
 
 ### Both meshers in the app
 
-Every STEP part went through the app's own path twice, once with each mesher, at the sizes and node limits of the presets coarse, medium and fine. The load case at medium is the same for all: steel, held at the largest flat face, 100 N on the face furthest from it. Times are of a busy machine in Node, and only good for a comparison. In the last two columns ours is compared with Gmsh, not with an exact value. The stress is the largest at a single node, often beside the held face, where it grows with every finer mesh.
+Every STEP part went through the app's own path twice, once with each mesher, at the sizes and node limits of the presets. Two load cases of 100 N, in steel:
 
-The parts of this repository with one body, at medium:
+- **Push:** held at the largest flat face, with a slanted force on the face furthest from it. On a thin part the wall itself carries this load, close to the held face.
+- **Bend:** held at one end of the longest side, and pushed at the other end across the thinnest one.
 
-| Part | Size, mm | Ours: nodes | SICN | s | Gmsh: nodes | SICN | s | Displacement | Peak stress |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| l-bracket-gusset | 7.07 | 5,680 | 0.42 | 0.6 | 4,588 | 0.24 | 1.5 | +1.2% | +7.3% |
-| box-with-bore | 3.74 | 11,252 | 0.35 | 0.9 | 7,907 | 0.28 | 1.5 | -0.0% | -0.5% |
-| filleted-block | 3.74 | 15,840 | 0.50 | 1.7 | 13,276 | 0.26 | 2.1 | +0.9% | +2.1% |
-| thin-walled-tray | 2.97 | 14,293 | 0.47 | 0.3 | 13,413 | 0.31 | 1.6 | +0.6% | +13.0% |
-| multi-hole-plate | 5.84 | 5,062 | 0.22 | 0.2 | 4,556 | 0.28 | 0.8 | +0.2% | +20.6% |
-| ThinSheetStand | 3.7 | 14,149 | 0.34 | 0.4 | 14,201 | 0.05 | 1.3 | +0.2% | +13.1% |
-| BentShellStand | 3.38 | 13,611 | 0.32 | 0.5 | 13,616 | 0.27 | 1.2 | +0.5% | +1.1% |
-| seed-holder-tray | 8 | 25,342 | 0.07 | 12.0 | 27,365 | 0.05 | 5.3 | -0.3% | -6.3% |
-| LongBar | 3 | 3,675 | 0.34 | 0.1 | 6,338 | 0.11 | 1.1 | -10.8% | -19.4% |
-| ThinClipStand | 3.65 | 13,734 | 0.33 | 0.5 | 13,955 | 0.06 | 1.2 | +0.1% | +15.3% |
-| SmallBoss | 5.5 | 6,667 | 0.52 | 0.2 | 4,800 | 0.28 | 1.0 | -0.4% | -6.2% |
-| BoltedBracket | 8.49 | 5,652 | 0.17 | 0.2 | 4,886 | 0.29 | 1.2 | +0.8% | +0.3% |
-| SplitBorePlate | 4.5 | 4,756 | 0.38 | 0.4 | 4,159 | 0.23 | 1.2 | -0.5% | -15.7% |
-| SlottedBlock | 3.74 | Refused |  |  | 8,733 | 0.30 | 34.7 |  |  |
+The errors are against a converged value and not against the other mesher. For the 48 parts where the two meshers differed by more than 2% in some value, each made a mesh of 65,000 to 171,000 nodes. The displacements on those agree within 1.4%, mostly within 0.8%. For each part the displacement is the mean movement of the loaded face along the load, which is the work of the load. It comes from below, so the larger of the two is the reference. The stress is the von Mises stress that 98% of the surface stays under, at least a tenth of the diagonal away from the held and the loaded face, and its reference is the mean of the two. The largest stress at a node is not compared, because it grows with every finer mesh at a sharp corner.
 
-`LongBar` has one element across its 3 mm here. At 0.75 mm both give 0.00075 mm, 0.1% apart.
+Error of the displacement in the push case:
 
-The 59 bodies of the [Qualification list](#qualification-list) were written as STEP files by Remus and meshed at medium and fine:
+| Part | Coarse: ours | Gmsh | Medium: ours | Gmsh | Nodes: ours | Gmsh | Fine: ours | Gmsh |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| BentShellStand | -1.0% | -2.4% | -0.2% | -1.3% | 33,127 | 13,616 | -0.1% | -0.4% |
+| BoltedBracket | -1.1% | -3.3% | -0.5% | -1.4% | 6,743 | 4,886 | -0.2% | -0.5% |
+| box-with-bore | -0.8% | -1.0% | -0.3% | -0.4% | 15,330 | 7,907 | -0.1% | -0.1% |
+| filleted-block | -2.7% | -1.9% | -1.2% | -1.2% | 19,120 | 13,276 | -0.5% | -0.8% |
+| l-bracket-gusset | -4.1% | -4.4% | -1.7% | -3.3% | 6,861 | 4,588 | -0.9% | -1.4% |
+| LongBar | -8.4% | -10.5% | -5.8% | -4.1% | 7,277 | 6,338 | -3.2% | -5.3% |
+| multi-hole-plate | -8.2% | -10.6% | -4.5% | -6.0% | 5,837 | 4,556 | -3.1% | -2.9% |
+| seed-holder-tray | -1.8% | -2.2% | -1.4% | -1.0% | 28,190 | 27,365 | -1.0% | -0.7% |
+| SmallBoss | -1.6% | -1.9% | -0.6% | -0.8% | 8,592 | 4,800 | -0.3% | -0.4% |
+| SplitBorePlate | -4.5% | -6.0% | -2.1% | -2.7% | 6,659 | 4,159 | -1.1% | -1.2% |
+| thin-walled-tray | -3.4% | -5.6% | -2.2% | -3.3% | 26,558 | 13,413 | -0.2% | -1.5% |
+| ThinClipStand | -1.6% | -2.7% | -0.6% | -1.6% | 26,792 | 13,955 | 0.0% | -0.2% |
+| ThinSheetStand | -1.6% | -4.2% | -0.6% | -1.5% | 25,973 | 14,201 | -0.2% | -0.3% |
+| beam-cm | -7.7% | -6.2% | -3.2% | -3.5% | 1,253 | 998 | -1.6% | -1.8% |
+| beam-inch | -7.7% | -5.7% | -3.8% | -3.6% | 1,253 | 998 | -2.1% | -1.8% |
+| beam-m | -5.6% | -6.0% | -3.9% | -3.8% | 1,254 | 998 | -2.1% | -2.3% |
+| beam-mm | -5.7% | -6.1% | -3.3% | -3.3% | 1,245 | 1,010 | -2.1% | -1.9% |
+| cavity-box | -0.7% | -1.2% | -0.2% | -0.4% | 18,953 | 9,923 | -0.1% | -0.2% |
+| cavity-channel | -0.8% | -0.9% | -0.3% | -0.5% | 12,483 | 7,362 | -0.1% | -0.2% |
+| chamfer-4 | -1.2% | -1.7% | -0.4% | -0.7% | 21,864 | 10,892 | -0.1% | -0.2% |
+| countersunk-plate-inch | -4.8% | -8.1% | -3.0% | -5.4% | 7,152 | 4,775 | -1.8% | -3.6% |
+| demo-bracket | -4.5% | -6.2% | -2.1% | -4.9% | 11,982 | 9,135 | -1.2% | -2.0% |
+| demo-flange | -3.0% | -3.0% | -1.6% | -2.5% | 10,319 | 8,262 | -0.5% | -1.2% |
+| demo-heatsink | -3.3% | -2.0% | -2.2% | -1.0% | 34,029 | 17,847 | -0.5% | 0.0% |
+| demo-scissors | -10.0% | -13.2% | -8.9% | -7.6% | 18,565 | 11,092 | -3.0% | -1.4% |
+| demo-scissors-1 | -6.7% | -9.1% | -2.5% | -5.4% | 18,072 | 8,609 | -2.2% | +0.1% |
+| fillet-face | -22.1% | -21.2% | -11.0% | -8.1% | 18,017 | 10,130 | -7.0% | -7.6% |
+| fillet-variable | -0.7% | -0.6% | -0.2% | -0.4% | 16,229 | 8,334 | -0.1% | -0.1% |
+| filleted-corner | -1.2% | -1.9% | -0.4% | -1.7% | 14,711 | 8,156 | -0.1% | -0.6% |
+| mirrored-clevis | -3.3% | -5.6% | -1.8% | -2.5% | 8,627 | 6,600 | -0.8% | -1.4% |
+| perforated-plate | -4.0% | -11.6% | -2.6% | -2.3% | 15,269 | 14,637 | -1.3% | -2.0% |
+| plate-hole | -11.7% | -15.5% | -2.8% | -8.8% | 30,875 | 13,655 | -0.8% | +0.6% |
+| plate-hole-inch | -10.0% | -4.5% | -2.6% | -7.7% | 30,312 | 13,580 | -0.6% | -1.7% |
+| plate-hole-m | -9.4% | -4.6% | -2.6% | -7.2% | 32,304 | 13,630 | -0.6% | -1.9% |
+| revolved-dome | -0.3% | -0.5% | -0.1% | -0.2% | 16,186 | 7,447 | -0.1% | -0.1% |
+| revolved-sector | -0.4% | -0.7% | -0.2% | -0.2% | 6,673 | 4,173 | -0.1% | -0.1% |
+| rounded-block | -2.1% | -1.2% | -0.5% | -0.9% | 23,515 | 11,943 | -0.3% | -0.5% |
+| rounded-corner-box | -1.2% | -1.5% | -0.4% | -0.8% | 19,612 | 9,998 | -0.1% | -0.2% |
+| sheet-bracket-inch | -1.4% | -2.6% | -0.4% | -2.3% | 33,567 | 14,018 | -0.2% | -1.1% |
+| shelled-filleted-box | -2.7% | -6.1% | -1.7% | -4.5% | 33,046 | 16,611 | -0.1% | -2.6% |
+| swept-elbow | -0.1% | -0.2% | -0.1% | -0.1% | 12,217 | 11,127 | -0.1% | -0.1% |
+| tangent-cylinder | -0.9% | -1.1% | -0.4% | -0.5% | 11,164 | 5,836 | -0.1% | -0.2% |
+| tangent-sphere | -8.7% | -12.7% | -4.7% | -5.1% | 15,919 | 8,559 | -1.6% | -1.7% |
+| tapped-block | -1.0% | -1.0% | -0.4% | -0.3% | 26,677 | 10,644 | -0.2% | -0.1% |
+| thin-fin-block | -0.1% | -8.3% | +0.1% | -2.2% | 42,374 | 12,399 | -0.1% | -0.1% |
+| thin-tray | -5.8% | -13.4% | -1.6% | -5.0% | 27,156 | 13,336 | +0.2% | -0.1% |
+| tiny-details | -9.7% | -0.2% | -5.2% | -3.2% | 16,318 | 4,623 | -2.9% | -3.3% |
+| validation-plate | -7.2% | -5.2% | -4.1% | -9.4% | 8,674 | 3,615 | -2.6% | -5.2% |
 
-- **55 are meshed by ours in the app**, and 57 by Gmsh. In the 109 meshes that both made, ours has 1.4 times as many nodes in the median and takes 0.4 times as long. The lowest SICN is higher in 97, with a median of 0.43 against 0.25. `ring-torus` is not in these numbers: it has one face, so it can not be held and pushed. Ours meshes it when called directly.
-- **The largest displacement** differs by 0.5% in the median of the 54 parts that both solved, by less than 2% in 42 and less than 5% in 50. The five largest differences get smaller with finer elements, so they come from the size and not from a fault:
+- **Displacement.** Ours is at least as close as Gmsh for 37 of the 48 parts at coarse and 38 at medium and at fine. The median error is 3.2, 1.7 and 0.5%, and 4.3, 2.4 and 0.8% with Gmsh.
+- **More than 2 points worse than Gmsh** are five of the 144 pairs. `plate-hole-inch` and `plate-hole-m` at coarse are the same part as `plate-hole` in other units: Gmsh is 4.5, 4.6 and 15.5% off on the three, ours 10.0, 9.4 and 11.7%, so there Gmsh was lucky twice. On `tiny-details` at coarse Gmsh made 50,775 nodes, more than at medium and fine, and ours 9,624. `fillet-face` at medium is 2.9 points worse and `demo-scissors-1` at fine 2.1. The largest displacement at a single node is more than 2 points worse in two cases, by 3.5 on `filleted-block` at coarse and 2.8 on `demo-scissors` at medium.
+- **Bending** is never more than 0.6 points worse in displacement. Both are far off only on `swept-elbow`, ours by 16 to 18% and Gmsh by 23 to 31%.
+- **Stress in bending** is at most 2.3 points worse, with a median error of 0.8, 0.5 and 0.2% against 0.6, 0.6 and 0.3% with Gmsh. In the push case it is compared only where it is more than a tenth of that in bending. Elsewhere, as on the bars, next to nothing reaches the places where it is read. It is more than 2 points worse in five of these cases, by 3.9 at most: `filleted-corner` at coarse, `l-bracket-gusset`, `demo-bracket` and `tangent-sphere` at medium, and `demo-bracket` at fine.
+- **Nodes and time.** Ours has 1.7 times as many nodes as Gmsh in the median at coarse, 1.9 times at medium and 1.5 times at fine. With the sizes for Gmsh it was 1.1, 1.2 and 1.4 times. Meshing and solving six parts of this repository at coarse took 8.1 s in all, against 10.5 s with Gmsh. Five of them at medium took 17.0 s against 14.4 s. The times are of a busy machine in Node. The lowest SICN is higher with ours in 57 of the 67 meshes at medium, with a median of 0.41 against 0.26.
 
-  | Part | At medium | With finer elements |
-  | --- | --- | --- |
-  | `validation-plate` | -10.0% | -0.2% at 1.8 mm |
-  | `demo-scissors` | -8.2% | -1.7% at 1 mm |
-  | `tiny-details` | +5.6% | +1.5% at 5 mm |
-  | `perforated-plate` | -5.2% | +1.0% at 1.6 mm |
-  | `plate-hole` | -4.0% | -0.3% at 2.2 mm |
+**Why ours needs a smaller size.** It puts a node inside a wall only where that is far enough from both sides, so from a size of about the thickness on there are hardly any, and every tetrahedron reaches from side to side or lies on one. Gmsh puts some there at the same size: at medium, where the size is the thickness, 29% of the corners of `perforated-plate` were inside with Gmsh and 2% with ours. The parts with a wall thinner than a tenth of their diagonal, at all the sizes that were tried, without `swept-elbow`:
 
-  Medium is coarse for some of them with either mesher. On `validation-plate` ours is 18% below the value at 1.8 mm, and Gmsh 10%.
+| Size over thickness | Meshes | Corners inside, median | Push: median error | A quarter is worse than | Bend: median error | Worst |
+| --- | --- | --- | --- | --- | --- | --- |
+| up to 0.5 | 36 | 32% | -2.1% | -2.5% | -0.2% | -0.8% |
+| to 0.65 | 37 | 22% | -3.4% | -4.7% | -0.3% | -1.9% |
+| to 0.8 | 47 | 21% | -4.1% | -5.7% | -0.4% | -1.6% |
+| to 0.95 | 55 | 9% | -4.7% | -8.2% | -0.6% | -3.5% |
+| to 1.1 | 34 | 3% | -8.2% | -11.4% | -0.7% | -4.4% |
+| to 1.5 | 48 | 4% | -10.7% | -12.2% | -1.0% | -5.7% |
+
+One layer of quadratic elements bends nearly as it should. What it can not follow is a load that goes into the wall beside a support. That is where the note about thin walls begins.
+
+`lib/ownMesherAccuracy.test.ts` holds a bar and a plate at coarse and medium to 2 points more than the error of Gmsh. With the sizes for Gmsh all four fail.
+
+Of the 59 bodies of the [Qualification list](#qualification-list), written as STEP files by Remus and meshed at medium and fine:
+
+- **55 are meshed by ours in the app**, and 57 by Gmsh. `ring-torus` is not in these numbers: it has one face, so it can not be held and pushed. Ours meshes it when called directly.
 - **Only Gmsh:** `loft-square-to-round`, which ours refuses, and `spur-gear`. Ours meshes the gear, but OpenCASCADE does not show all its faces as they are, so the app can not tell which is which.
 - **Only ours:** `embossed-text` at medium, where the worst element of Gmsh is too flat.
 - **Neither:** `pipe-tee`. OpenCASCADE shows two of its faces with no area. Ours meshes it, but the app can not tell its faces apart, and Gmsh takes them for damaged.
