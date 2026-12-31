@@ -1,5 +1,6 @@
-import type { DisplayModel, Project, ResultField, RunEvent, Study } from "@openfea/schema";
+import type { DisplayModel, MeshConvergenceRecord, Project, ResultField, RunEvent, SolveRecord, StressRegions, Study } from "@openfea/schema";
 import { loadSampleProject, type SampleAnalysisType, type SampleModelId } from "../lib/api";
+import { convergenceSetupFingerprint, type ConvergenceSetup } from "../meshConvergence";
 import type { LocalResultBundle, SolverSurfaceMesh } from "../projectFile";
 import { analysisAnswerFor, type AnalysisAnswerInput } from "./analysisAnswers";
 import { answerFor } from "./answer";
@@ -85,6 +86,39 @@ export function computedResults(runId: string, maxStress = 3): LocalResultBundle
   const bundle = staticResults(runId, maxStress);
   const provenance = { kind: "opencae_core_fea", solver: "opencae-core-sparse-tet", solverVersion: "0.1.4", meshSource: "actual_volume_mesh", resultSource: "computed", units: "mm-N-s-MPa" };
   return { ...bundle, summary: { ...bundle.summary, provenance } as LocalResultBundle["summary"] };
+}
+
+/** The highest stress in each region, in MPa. */
+export type RegionStresses = { corner?: number; rest: number };
+
+function regionsFor({ corner, rest }: RegionStresses, meshTooCoarse = false): StressRegions {
+  const peak = (stress: number) => ({ stress, safetyFactor: 276 / stress, pointMm: [0, 0, 0] as [number, number, number] });
+  return { ...(corner ? { corner: { ...peak(corner), bandMm: 5, ...(meshTooCoarse ? { meshTooCoarse } : {}) } } : {}), rest: peak(rest) };
+}
+
+/** Results of a solve that tells apart where the stress is. */
+export function solvedStress(runId: string, stresses: RegionStresses, meshTooCoarse = false): LocalResultBundle {
+  const bundle = computedResults(runId);
+  const maxStress = Math.max(...Object.values(stresses));
+  const solveRecord: SolveRecord = {
+    version: 1,
+    mesh: { elementType: "Tet10", nodes: 2_000, elements: 900, totalDofs: 6_000, freeDofs: 5_900 },
+    equations: { residual: 1e-10, residualKind: "relative_residual", equilibriumError: 1e-10 },
+    stress: { elementPeak: maxStress, regions: regionsFor(stresses, meshTooCoarse) }
+  };
+  return { ...bundle, summary: { ...bundle.summary, maxStress, safetyFactor: 276 / maxStress, solveRecord } as LocalResultBundle["summary"] };
+}
+
+/** A finished check with what the coarse, the medium and the fine mesh give. The medium one is that of `solvedStress`. */
+export function meshCheckRecord(setup: ConvergenceSetup, stresses: readonly [RegionStresses, RegionStresses, RegionStresses]): MeshConvergenceRecord {
+  return {
+    id: `check-${setup.study.id}-${setup.caseId}`, studyId: setup.study.id, caseId: setup.caseId, createdAt: "", completedAt: "", classification: "unconverged",
+    setupFingerprint: convergenceSetupFingerprint(setup),
+    rungs: (["coarse", "medium", "fine"] as const).map((requestedPreset, mesh) => ({
+      requestedPreset, status: "complete", elementType: "Tet10", actualElementCount: [300, 900, 2_700][mesh]!, actualNodeCount: [600, 2_000, 6_000][mesh]!, totalDofs: [1_800, 6_000, 18_000][mesh]!, freeDofs: 1_000, actualMeshSizeMm: [12, 8, 5][mesh]!,
+      maxDisplacement: 0.01, displacementUnits: "mm", rawElementPeakVonMises: Math.max(...Object.values(stresses[mesh]!)), stressUnits: "MPa", regions: regionsFor(stresses[mesh]!)
+    }))
+  };
 }
 
 /** Five output frames, 5 ms apart, with the highest stress in frame 3. */

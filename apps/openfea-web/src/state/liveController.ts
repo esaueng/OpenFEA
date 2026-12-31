@@ -5,7 +5,7 @@ import type { WorkspaceRuntime } from "./runtime";
 import { missingLoads, type LiveFields, type LiveNeeds } from "./liveSetup";
 import type { WorkspaceServices } from "./services";
 import { shallowEqual, watch } from "./store";
-import { NO_LIVE, patchSlice, sessionOf, studyOf, type LiveState, type WorkspaceState } from "./workspaceState";
+import { NO_LIVE, isSolving, patchSlice, sessionOf, studyOf, type LiveState, type WorkspaceState } from "./workspaceState";
 
 /** Typing and stepping settle before a solve starts. */
 const SETTLE_MS = 250;
@@ -65,7 +65,7 @@ export function createLiveController({ store, select }: WorkspaceRuntime, servic
   let hidden = false;
   /** The unit loads that are wanted, or whether the factorization is to go at once or after a while. */
   function next(state: WorkspaceState): LiveNeeds | "stop" | "rest" {
-    if (hidden || state.run.active || state.mesh.active || state.mesh.convergence) return "stop";
+    if (hidden || isSolving(state) || state.mesh.active) return "stop";
     return (wanted(state) && select.liveNeeds(state)) || "rest";
   }
 

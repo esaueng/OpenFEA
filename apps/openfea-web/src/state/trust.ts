@@ -35,10 +35,10 @@ export function trustOf(input: TrustInput): Trust {
   return trust.lines.some(({ id }) => id === "source") ? trust : { ...trust, lines: [...trust.lines, sourceLine(input.summary, "pass")] };
 }
 
-type TrustInput = Omit<ResultQualityInput, "meshes"> & { answer: StudyAnswer | null };
+type TrustInput = Omit<ResultQualityInput, "meshes" | "yields"> & { answer: StudyAnswer | null };
 
 function judgedTrust({ answer, ...input }: TrustInput): Trust {
-  if (!answer || !isAnalysisAnswer(answer)) return assessResultQuality({ ...input, meshes: answer?.meshes });
+  if (!answer || !isAnalysisAnswer(answer)) return assessResultQuality({ ...input, meshes: answer?.meshes, yields: answer?.yields });
   if (!answer.checks.length) return assessResultQuality(input);
   const lines: TrustLine[] = [
     // An estimate has no word that rests on checks, so what it is stands first.
