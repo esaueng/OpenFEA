@@ -32,9 +32,8 @@ vi.mock("@react-three/fiber", async (original) => ({
     return null;
   }
 }));
-// Glyph layout runs in a web worker, and the view cube draws in its own overlay scene.
+// Glyph layout runs in a web worker.
 vi.mock("./SceneLabelText", () => ({ SceneLabelText: () => null }));
-vi.mock("./viewer/gizmo/ViewCube", () => ({ CleanAxisGizmo: () => null }));
 vi.mock("./viewer/Html", () => ({ Html: () => null }));
 // The scene is made without effects, so a STEP part has to hand over its faces at once.
 vi.mock("./panels/useStepFaceRegistry", async () => {

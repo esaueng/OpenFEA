@@ -2,7 +2,7 @@ import type { Workspace } from "../../state/workspace";
 import { dimensionsShown } from "../../state/workspaceState";
 import type { PopupMenuItem } from "../ui/PopupMenu";
 
-/** The menu "View" at the end of the bar. The view cube takes no keyboard focus and a phone has none, so the camera is here too. */
+/** The menu "View" at the end of the bar. A phone has no view cube, so the camera is here too. */
 export function viewItems({ store, select, viewer, toggleSection }: Workspace): PopupMenuItem[] {
   const state = store.getState();
   const { projectionMode, sectionPlane } = state.viewer;

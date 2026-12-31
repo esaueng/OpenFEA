@@ -46,8 +46,8 @@ export function CaptureBridge({ register, viewMode, onViewReady, pictures }: {
           return atCaptureSize(gl, () => (set ? { set, pictures: set.photograph(take) } : take()));
         } finally {
           gl.render(scene, camera);
-          // The report pass repaints the live frame itself, but overlay passes
-          // (view gizmo) render outside it — schedule a full frame to redraw them.
+          // The report pass repaints the live frame itself, but not what follows a
+          // frame, such as the other picture of a comparison: schedule a full one.
           invalidate();
         }
       },

@@ -7,7 +7,6 @@ import type { EntryKind } from "../../../state/outline";
 import { type Store, useStore } from "../../../state/store";
 import type { ThemeMode } from "../../../workspaceViewTypes";
 import { orbitTurn, type OrbitTurn, type ViewerOrbitControls } from "../camera/cameraPoses";
-import { viewCubeBox } from "../gizmo/viewCubeLayout";
 import { SCENE_COLORS } from "../sceneColors";
 import { arrowsOnScreen, drawnOutline, isHidden, labelColor, labelRuns, labelsOf, labelsOnScreen, type LabelSight, labelTitle, leaderOf, placeOnScreen, type PlacedSceneLabel, type SceneLabel, sightOf } from "./sceneLabels";
 
@@ -32,9 +31,8 @@ const TURN_MS = 420;
 const asItIs = <Result,>(work: () => Result) => work();
 
 /** Lays the labels out after each frame in which the camera or the scene has changed. */
-export function ViewLabelTracker({ store, compact, playing, interacting, reducedMotion, controlsRef, box, hasViewCube, isCubeAtTop = false, pane, within = asItIs }: {
+export function ViewLabelTracker({ store, playing, interacting, reducedMotion, controlsRef, box, pane, within = asItIs }: {
   store: Store<LabelView>;
-  compact: boolean;
   /** While the part moves by itself the labels stand still where it does not reach them, and only their lines follow. */
   playing: boolean;
   /** Someone is turning the view, which ends a turn it makes by itself. */
@@ -43,8 +41,6 @@ export function ViewLabelTracker({ store, compact, playing, interacting, reduced
   controlsRef: RefObject<ViewerOrbitControls | null>;
   /** The box of the open entry. It takes the room of the label that it names. */
   box: RefObject<HTMLElement | null>;
-  hasViewCube: boolean;
-  isCubeAtTop?: boolean;
   /** Another canvas that shows a picture of this scene, which is there `within` a call only. */
   pane?: HTMLCanvasElement;
   within?: <Result>(work: () => Result) => Result;
@@ -77,7 +73,7 @@ export function ViewLabelTracker({ store, compact, playing, interacting, reduced
         .map((label) => (isTouched ? { ...label, height: TOUCHED_LABEL_HEIGHT } : label));
       const boxed = all.find(({ id }) => id === boxId);
       const labels = all.filter((label) => label !== boxed);
-      const obstacles = [...(shell ? obstaclesIn(shell, bounds, floating) : []), ...(hasViewCube ? [viewCubeBox(viewport, compact, isCubeAtTop)] : [])];
+      const obstacles = shell ? obstaclesIn(shell, bounds, floating) : [];
       // Rounded, because the controls let the camera drift by less than anyone sees.
       const cameraPose = [...camera.matrixWorld.elements, ...camera.projectionMatrix.elements].map((value) => Number(value.toFixed(6)));
       const nextView = JSON.stringify([cameraPose, obstacles]);
@@ -153,7 +149,7 @@ export function ViewLabelTracker({ store, compact, playing, interacting, reduced
       unsubscribe();
       unwatch?.();
     };
-  }, [box, camera, compact, controlsRef, gl, invalidate, hasViewCube, isCubeAtTop, pane, playing, scene, store, within]);
+  }, [box, camera, controlsRef, gl, invalidate, pane, playing, scene, store, within]);
 
   useEffect(() => {
     if (interacting) turn.current = null;

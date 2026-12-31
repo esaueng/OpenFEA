@@ -12,11 +12,9 @@ export const CAMERA_EPSILON = 1e-9;
 export const ISO_CAMERA_DIRECTION = new THREE.Vector3(1, 1, 1).normalize();
 export const ISO_CAMERA_UP = WORLD_UP.clone().projectOnPlane(ISO_CAMERA_DIRECTION).normalize();
 export type ViewerOrbitControls = ElementRef<typeof OrbitControls>;
-export type ViewCubeCornerDirection = [number, number, number];
-export type GizmoViewRequest = RotationAxis | "iso" | { kind: "corner"; direction: ViewCubeCornerDirection };
-export type ViewCubeFaceLabel = "Front" | "Back" | "Right" | "Left" | "Top" | "Bottom";
-export type GizmoViewTarget = "+x" | "+y" | "+z" | "front" | "right" | "top" | "iso";
-export const VIEWER_ISOMETRIC_GIZMO_VIEW = "iso";
+export type ViewDirection = readonly [number, number, number];
+/** An axis to look along, or where to look from. What is up on the screen is needed only from straight above and below. */
+export type GizmoViewRequest = RotationAxis | { direction: ViewDirection; up?: ViewDirection };
 export const VIEWER_FIT_MARGIN = 1.28;
 export const DEFAULT_HOME_FIT_MARGIN = 1.46;
 /** Where cards lie over the edges, which the fit leaves out. The arrow of a load still has its place over the part. */
@@ -176,16 +174,10 @@ export function amidCovered(pose: ViewerCameraResetPose, verticalSpan: number, a
 
 function cameraViewForRequest(viewRequest: GizmoViewRequest | null): { direction: THREE.Vector3; up: THREE.Vector3 } {
   if (!viewRequest) return { direction: ISO_CAMERA_DIRECTION, up: ISO_CAMERA_UP };
-  if (viewRequest === VIEWER_ISOMETRIC_GIZMO_VIEW) return { direction: ISO_CAMERA_DIRECTION, up: ISO_CAMERA_UP };
-  if (isCornerGizmoViewRequest(viewRequest)) {
-    const direction = new THREE.Vector3(...viewRequest.direction).normalize();
-    return { direction, up: WORLD_UP.clone().projectOnPlane(direction).normalize() };
-  }
-  return cameraViewForAxis(viewRequest);
-}
-
-function isCornerGizmoViewRequest(viewRequest: GizmoViewRequest): viewRequest is { kind: "corner"; direction: ViewCubeCornerDirection } {
-  return typeof viewRequest === "object" && viewRequest.kind === "corner";
+  if (typeof viewRequest === "string") return cameraViewForAxis(viewRequest);
+  const direction = new THREE.Vector3(...viewRequest.direction).normalize();
+  const up = viewRequest.up ? new THREE.Vector3(...viewRequest.up) : WORLD_UP.clone();
+  return { direction, up: up.projectOnPlane(direction).normalize() };
 }
 
 export function applyViewerCameraPose(camera: THREE.Camera, controls: ViewerOrbitControls | null, pose: ViewerCameraResetPose) {
@@ -209,11 +201,14 @@ function updateAtOnce(controls: ViewerOrbitControls): void {
   controls.enableDamping = previousDamping;
 }
 
-export function gizmoViewTargetToRequest(target: GizmoViewTarget): GizmoViewRequest {
-  if (target === "+x" || target === "right") return "x";
-  if (target === "+y" || target === "front") return "y";
-  if (target === "+z" || target === "top") return "z";
-  return VIEWER_ISOMETRIC_GIZMO_VIEW;
+/** Turns the view as a drag of as many pixels over a view of this height does. Unlike such a drag it does not run on. */
+export function turnByDrag(controls: ViewerOrbitControls, deltaX: number, deltaY: number, viewportHeight: number): void {
+  const previousDamping = controls.enableDamping;
+  const angle = 2 * Math.PI / Math.max(viewportHeight, 1);
+  controls.enableDamping = false;
+  controls.setAzimuthalAngle(controls.getAzimuthalAngle() - deltaX * angle);
+  controls.setPolarAngle(THREE.MathUtils.clamp(controls.getPolarAngle() - deltaY * angle, 0, Math.PI));
+  controls.enableDamping = previousDamping;
 }
 
 export function cameraViewForAxis(axis: RotationAxis): { direction: THREE.Vector3; up: THREE.Vector3 } {

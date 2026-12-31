@@ -337,7 +337,7 @@ img {
 /* The keyboard has the same command in the menu "View" of the bar. */
 .viewer-fit {
   position: absolute;
-  /* The middle of the view cube over it, see viewCubeLayout.ts. */
+  /* The middle of the view cube over it, see view-cube.css. */
   right: 112px;
   bottom: var(--sp-3);
   z-index: var(--z-viewer-overlay);

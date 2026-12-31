@@ -58,6 +58,9 @@ pressed, dragged or read.
    has no shadow while the part is cut open.
 8. **Motion shows what changed**: the needle, the count, a card that comes in from
    its edge. With reduced motion there is none.
+9. **The view cube is that of OpenZCAD**, with the names of the sides from the setup.
+   Its axes are red, green and blue as in every CAD program. They are the one color
+   in the view that is neither a load nor a result.
 
 ## What is reversed
 
@@ -65,7 +68,7 @@ pressed, dragged or read.
 | - | - |
 | Four things over the part at rest | Five groups, each at its edge |
 | The settings open from the name of the project | The setup is open and can be folded; the name opens the Project menu |
-| No view cube | Back, at the top right, with the tools under it |
+| No view cube | Back, at the top right, with the tools under it. Since then it is the cube of OpenZCAD |
 | The answer in one line | The answer with a gauge and the load |
 
 The choice to fold the setup is stored under a new name. In the old layout

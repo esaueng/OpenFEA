@@ -4,7 +4,7 @@ import { type MutableRefObject, useEffect, useLayoutEffect, useRef } from "react
 import * as THREE from "three";
 import type { RotationAxis } from "../../../modelOrientation";
 import type { ProjectionMode } from "../../../workspaceViewTypes";
-import { amidCovered, applyViewerCameraPose, cameraForProjection, type Covered, DEFAULT_HOME_FIT_MARGIN, fitOrthographicCamera, type GizmoViewRequest, NOTHING_COVERED, panCamera, resizeProjectionCamera, VIEWER_FIT_MARGIN, VIEWER_ISOMETRIC_GIZMO_VIEW, viewerCameraResetPose, type ViewerOrbitControls } from "./cameraPoses";
+import { amidCovered, applyViewerCameraPose, cameraForProjection, type Covered, DEFAULT_HOME_FIT_MARGIN, fitOrthographicCamera, type GizmoViewRequest, NOTHING_COVERED, panCamera, resizeProjectionCamera, VIEWER_FIT_MARGIN, viewerCameraResetPose, type ViewerOrbitControls } from "./cameraPoses";
 
 /** A second fit once content that mounts a frame late, such as an edge overlay, is in place. */
 const VIEWER_FIT_RETRY_DELAY_MS = 120;
@@ -273,7 +273,7 @@ function fitCameraToBounds({
   margin: number;
   middle?: MiddleRef;
   size: Size;
-  viewAxis: Exclude<GizmoViewRequest, "iso"> | null;
+  viewAxis: GizmoViewRequest | null;
 }) {
   const { box, center, distance } = bounds.refresh().clip().getSize();
   const aspect = size.width / Math.max(size.height, 1);
@@ -314,7 +314,7 @@ export function GizmoCameraReset({ view, signal, controlsRef, covered, middle }:
       margin: VIEWER_FIT_MARGIN,
       middle,
       size,
-      viewAxis: view === VIEWER_ISOMETRIC_GIZMO_VIEW ? null : view
+      viewAxis: view
     });
   }, [bounds, camera, controlsRef, covered, invalidate, middle, signal, size, view]);
   return null;
