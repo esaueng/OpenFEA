@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Check } from "lucide-react";
+import { Check, type LucideIcon } from "lucide-react";
 
 export interface PopupMenuItem {
   id: string;
@@ -10,6 +10,8 @@ export interface PopupMenuItem {
   /** One of several choices, or a switch of its own; `checked` is its state. */
   role?: "menuitemradio" | "menuitemcheckbox";
   checked?: boolean;
+  /** Stands in the place of the check mark. One that is chosen has the ground of a choice then. */
+  icon?: LucideIcon;
   shortcut?: string;
   /** Why it cannot be chosen now. */
   unavailable?: string;
@@ -106,7 +108,7 @@ export function PopupMenu({ label, items, at, anchor, onClose }: PopupMenuProps)
                   item.run(event.detail === 0);
                 }}
               >
-                {item.role ? <Check className="popup-menu-check" size={14} aria-hidden="true" /> : null}
+                {item.icon ? <item.icon className="popup-menu-icon" size={16} aria-hidden="true" /> : item.role ? <Check className="popup-menu-check" size={14} aria-hidden="true" /> : null}
                 <span>{item.label}{item.detail ? <small>{item.detail}</small> : null}{item.unavailable && !isShared ? <small>{item.unavailable}</small> : null}</span>
                 {item.shortcut ? <kbd>{item.shortcut}</kbd> : null}
               </button>

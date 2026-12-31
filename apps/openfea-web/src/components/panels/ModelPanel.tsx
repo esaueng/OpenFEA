@@ -41,6 +41,7 @@ export function ModelPanel({ project, displayModel, study, sampleModel, sampleAn
 
   return (
     <Panel
+      step="model"
       title="Part"
       helper={lesson
         ? "What this sample shows, and the part it uses."

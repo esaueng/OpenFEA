@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-libra
 import type { DisplayFace, DisplayModel, Load, Study } from "@openfea/schema";
 import { afterEach, describe, expect, test } from "vitest";
 import { sampleProject } from "../../../state/testSupport";
-import { bore, button, choices, choose, enter, face, field, FS1, L1, load, onPhone, part, select, showPart, side, studyWith, support, takeFrom, top, type } from "./testPart";
+import { bore, button, choices, choose, chosenDirection, direction, directionNames, enter, face, field, FS1, L1, load, onPhone, part, select, showPart, side, studyWith, support, takeFrom, top, type } from "./testPart";
 
 afterEach(cleanup);
 
@@ -104,8 +104,8 @@ describe("Escape", () => {
 
   test("closes the form from any of its controls, with the focus on its row", async () => {
     const app = open(studyWith({ loads: [force] }));
-    choose("Direction", "+X");
-    escape(select("Direction"));
+    fireEvent.click(direction("Global +X"));
+    escape(direction("Global +X"));
     expect(app.openEntry()).toBeNull();
     expect(parameters(app).direction).toEqual([1, 0, 0]);
     await waitFor(() => expect(document.activeElement).toBe(button(/^L1 · Force/)));
@@ -151,7 +151,7 @@ test("Escape never takes back what was stored, though a number is still missing"
   act(() => app.selection.goToStep("loads"));
   act(() => app.pick(top));
   fireEvent.click(button("Force"));
-  fireEvent.keyDown(select("Direction"), { key: "Escape" });
+  fireEvent.keyDown(direction("Global -Z"), { key: "Escape" });
   expect(app.openEntry()).toBeNull();
   expect(app.study().loads).toHaveLength(1);
 });
@@ -190,9 +190,10 @@ describe("what a size means stands beside it", () => {
 describe("a pressure", () => {
   test("acts into or out of its face, and along no axis", () => {
     const app = open(studyWith({ loads: [load("L1", "pressure", intoTop)] }));
-    expect([...select("Direction").options].map(({ text }) => text)).toEqual(["Into the face", "Out of the face (suction)"]);
-    expect(select("Direction").value).toBe("Opposite normal");
-    choose("Direction", "Normal");
+    expect(directionNames()).toEqual(["Into the face", "Out of the face (suction)"]);
+    expect(chosenDirection()).toEqual(["Into the face"]);
+    fireEvent.click(direction("Out of the face (suction)"));
+    expect(chosenDirection()).toEqual(["Out of the face (suction)"]);
     expect(parameters(app)).toMatchObject({ direction: [0, 0, 1], directionMode: "Normal" });
     expect(app.status()).toBe("L1 acts out of the face.");
   });
@@ -208,12 +209,14 @@ describe("a pressure", () => {
 
   test("with a fixed direction says that it is a traction, and keeps the direction with a new size", () => {
     const app = open(studyWith({ loads: [fixed] }));
-    expect(select("Direction").selectedOptions[0]!.text).toBe("Fixed, not square to the face");
+    expect(chosenDirection()).toEqual([]);
+    expect(screen.getByText("Fixed, not square to the face.")).toBeTruthy();
     expect(screen.getByText(/acts in the fixed direction -Z, which is not square to its face, so the run applies it as a traction\. Choose a side/)).toBeTruthy();
     enter("Pressure", "250");
     expect(parameters(app)).toMatchObject({ value: 250, direction: [0, 0, -1], directionMode: "-Z" });
-    choose("Direction", "Opposite normal");
+    fireEvent.click(direction("Into the face"));
     expect(parameters(app)).toMatchObject({ direction: [-1, 0, 0], directionMode: "Opposite normal" });
+    expect(screen.queryByText("Fixed, not square to the face.")).toBeNull();
     expect(screen.queryByText(/as a traction/)).toBeNull();
   });
 });
@@ -225,13 +228,19 @@ describe("a direction in X, Y and Z", () => {
   test("starts from the direction there is, and is stored at length 1 once one component is changed", () => {
     const app = open(studyWith({ loads: [force] }));
     expect(screen.queryByRole("group", { name: "Direction components" })).toBeNull();
-    choose("Direction", "typed");
+    expect(chosenDirection()).toEqual(["Global -Z"]);
+    fireEvent.click(direction("Other: X, Y and Z"));
     expect(shown()).toEqual(["0", "0", "-1"]);
     expect(app.steps()).toBe(0);
     enter("Y", "1");
     expect(parameters(app)).toMatchObject({ direction: [expect.closeTo(0, 12), expect.closeTo(Math.SQRT1_2, 12), expect.closeTo(-Math.SQRT1_2, 12)], directionMode: "XYZ" });
-    expect(select("Direction").value).toBe("typed");
+    expect(chosenDirection()).toEqual(["Other: X, Y and Z"]);
     expect(app.steps()).toBe(1);
+    // An axis puts the fields away again.
+    fireEvent.click(direction("Global +Y"));
+    expect(screen.queryByRole("group", { name: "Direction components" })).toBeNull();
+    expect(parameters(app)).toMatchObject({ direction: [0, 1, 0], directionMode: "+Y" });
+    expect(app.steps()).toBe(2);
   });
 
   test("is refused while it is no direction, at the component that is at fault", () => {
@@ -312,9 +321,9 @@ describe("a bearing load", () => {
     act(() => app.pick(right));
     fireEvent.click(button("Bearing load"));
     // Along the split it would need both halves, so it starts against this one.
-    expect(select("Direction").value).toBe("+X");
-    expect(choices("Direction")).not.toContain("Opposite normal");
-    expect([...select("Direction").options].filter(({ disabled }) => disabled).map(({ value }) => value)).toEqual(["+Z", "-Z"]);
+    expect(chosenDirection()).toEqual(["Global +X"]);
+    expect(directionNames()).not.toContain("Into face");
+    expect(directionNames({ disabled: true })).toEqual(["Global +Z", "Global -Z"]);
   });
 
   test("adds the other half of a split hole with one click, and shows the highest pressure", () => {
@@ -331,11 +340,11 @@ describe("a bearing load", () => {
 
   test("says when its direction points away from its face; the faces and the direction can be changed in any order", () => {
     const app = openHole(across);
-    choose("Direction", "-X");
+    fireEvent.click(direction("Global -X"));
     expect(screen.getByText(/points away from this side of the hole or pin/)).toBeTruthy();
     expect(screen.queryByText(/Pressure up to/)).toBeNull();
     expect(parameters(app).direction).toEqual([-1, 0, 0]);
-    choose("Direction", "+X");
+    fireEvent.click(direction("Global +X"));
     expect(screen.queryByText(/points away/)).toBeNull();
   });
 
@@ -507,7 +516,7 @@ describe("another type", () => {
     thermal("SI");
     // Cooling is a heat load too.
     expect(field("Inward heat flux").value).toBe("-5000");
-    expect(screen.queryByLabelText("Direction")).toBeNull();
+    expect(screen.queryByRole("group", { name: "Direction" })).toBeNull();
     expect(screen.queryByLabelText("Type")).toBeNull();
     expect(alerts()).toEqual([]);
     cleanup();
@@ -548,7 +557,7 @@ describe("temperatures", () => {
   test("a temperature load asks for both, in the project's unit, and they have to differ", () => {
     const app = open(heated());
     expect([field("Temperature").value, field("Stress-free temperature").value]).toEqual(["80", "20"]);
-    expect(screen.queryByLabelText("Direction")).toBeNull();
+    expect(screen.queryByRole("group", { name: "Direction" })).toBeNull();
     expect(screen.getByText("Add a heat study to this project to use the temperatures it finds.")).toBeTruthy();
     // Freezing is a temperature, not a missing number.
     enter("Temperature", "0");

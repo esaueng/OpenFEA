@@ -21,8 +21,13 @@ async function renderMeshPanel(sample: "bracket" | "cantilever", { unitSystem = 
     study: { ...study, meshSettings: { preset: "medium", status: "not_started", ...meshSettings } },
     ...handlers
   } as unknown as RightPanelProps;
-  render(<MeshPanel {...props} />);
-  return handlers;
+  const { rerender } = render(<MeshPanel {...props} />);
+  /** The study gets another size, from a check of the answer or by an edit. */
+  const resize = (targetSizeMm: number, isCheckingAnswer: boolean) => {
+    const study = { ...props.study, meshSettings: { ...props.study.meshSettings, targetSizeMm } } as Study;
+    rerender(<MeshPanel {...props} study={study} isCheckingAnswer={isCheckingAnswer} />);
+  };
+  return { ...handlers, resize };
 }
 
 const size = () => screen.getByRole<HTMLInputElement>("textbox", { name: "Element size" });
@@ -46,6 +51,29 @@ describe("element size", () => {
     expect(effect()).toBe("Medium is a good balance between accuracy and speed: target element size 8 mm.");
     type("3");
     expect(effect()).toContain("34,969 nodes");
+  });
+
+  test("a size that is being typed stays while a check of the answer takes a finer mesh", async () => {
+    const { onMeshSizingChange, resize } = await renderMeshPanel("cantilever", { meshSettings: { targetSizeMm: 10 } });
+    resize(10, true);
+    type("6");
+    resize(4.9, true);
+    expect(size().value).toBe("6");
+    // The check is over, and the text is about the size it left.
+    resize(4.9, false);
+    expect(size().value).toBe("6");
+    fireEvent.keyDown(size(), { key: "Escape" });
+    expect(size().value).toBe("4.9");
+    type("6");
+    fireEvent.blur(size());
+    expect(onMeshSizingChange.mock.calls).toEqual([[{ preset: "medium", targetSizeMm: 6 }]]);
+  });
+
+  test("a size that is being typed goes with an edit of the stored one", async () => {
+    const { resize } = await renderMeshPanel("cantilever", { meshSettings: { targetSizeMm: 10 } });
+    type("6");
+    resize(8, false);
+    expect(size().value).toBe("8");
   });
 
   test("a typed size is planned while typing and stored when the field is left", async () => {

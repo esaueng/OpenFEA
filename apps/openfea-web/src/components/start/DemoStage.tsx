@@ -61,7 +61,7 @@ function Stage({ type, isWaiting, value, onChange, onOpen }: DemoStageProps) {
         </p>
         <div className="demo-slider">
           <p><span>{name}</span> <strong>{text(value)}</strong></p>
-          <div className="load-slider-track" style={{ "--at": share.toFixed(4), "--limit": 2 } as CSSProperties}>
+          <div className="value-slider" style={{ "--at": share.toFixed(4), "--limit": 2 } as CSSProperties}>
             <input
               type="range"
               min={min}

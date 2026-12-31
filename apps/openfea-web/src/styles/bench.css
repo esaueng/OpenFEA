@@ -1,4 +1,4 @@
-/* The instruments around the part of a wide window: the tools of the view and the slider of a load.
+/* The instruments around the part of a wide window, and of an upright tablet: the tools of the view and the slider of a load.
    lean.css has the frame they stand in, gauge.css and slider.css what they share with the start page. */
 
 /* ---- How the part is looked at ---- */
@@ -26,6 +26,25 @@
   color: var(--color-text-muted);
   border-radius: var(--radius-md);
   transition: color var(--dur-fast), background-color var(--dur-fast);
+}
+
+/* The same on an upright tablet, where the view is high enough for both. */
+.workspace > .view-tools {
+  z-index: var(--z-viewer-overlay);
+  grid-area: 1 / 1;
+  place-self: start end;
+  margin: 178px var(--sp-3) 0 0;
+}
+
+.workspace:has(.viewer-shell.compact) > .view-tools {
+  display: none;
+}
+
+@media (pointer: coarse) {
+  .view-tools button {
+    width: var(--control-h-touch);
+    height: var(--control-h-touch);
+  }
 }
 
 .view-tools button:hover:not(:disabled, [aria-pressed="true"]) {
@@ -106,11 +125,11 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .settings-row > .settings-row-icon {
+  .settings-row > .step-tile {
     transition: none;
   }
 
-  .settings-row:is(:hover, :focus-visible) > .settings-row-icon {
+  .settings-row:is(:hover, :focus-visible) > .step-tile {
     transform: none;
   }
 }

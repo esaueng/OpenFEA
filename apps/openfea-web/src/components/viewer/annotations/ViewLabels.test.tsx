@@ -43,6 +43,10 @@ test("a label is text beside the part; one that is behind is a button that turns
   fireEvent.click(button);
   expect(turnTo).toHaveBeenCalledWith("peak");
 
+  // In a narrow view only its title says it.
+  act(() => store.update((view) => ({ ...view, labels: [load, { ...peak, isShort: true }] })));
+  expect(screen.getByRole("button", { name: "Peak 146 MPa over the limit" }).title).toMatch(/far side/);
+
   // In sight again it keeps the focus of the person who pressed it.
   act(() => store.update((view) => ({ ...view, labels: [load, { ...peak, behind: false }] })));
   expect(document.activeElement).toBe(screen.getByRole("button", { name: "Peak 146 MPa over the limit" }));

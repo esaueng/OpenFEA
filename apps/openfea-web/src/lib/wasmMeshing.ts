@@ -341,6 +341,8 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
     density: {
       ...(requestedMeshSizeMm ? { requestedMeshSizeMm } : {}),
       ...(actualMeshSizeMm ? { actualMeshSizeMm } : {}),
+      // A smaller size gives the same mesh again. After a change for the shape of the elements it does not.
+      ...(budgetNote ? { isAtNodeBudget: true } : {}),
       elementOrder: actualElementOrder,
       // Plan 036 R2.2: which rules reached the mesh, and the pre-mesh estimate
       // they were admitted on (sizes in STEP model mm).

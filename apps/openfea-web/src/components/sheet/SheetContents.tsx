@@ -1,5 +1,6 @@
 import { memo, useEffect, useMemo, useState } from "react";
 import type { Study } from "@openfea/schema";
+import { strengthText } from "../../runHistory";
 import { runsOnRecord, type RunsOnRecord } from "../../state/comparedRuns";
 import { compareParts } from "../../state/comparison";
 import { shallowEqual } from "../../state/store";
@@ -37,7 +38,8 @@ function MeshCheckOfStudy({ study }: { study: Study }) {
 }
 
 function RunsOfStudy({ study }: { study: Study }) {
-  const { store, comparison: { open, close, choose } } = useWorkspace();
+  const { store, select, comparison: { open, close, choose } } = useWorkspace();
+  const strength = useWorkspaceState((state) => strengthText(select.safetyFactorBasis(state)));
   const project = useWorkspaceState((state) => state.document.project)!;
   const readFrom = useWorkspaceState(useMemo(() => (state: WorkspaceState) => runsReadFrom(state, study.id), [study.id]), shallowEqual);
   const shownRunId = useWorkspaceState((state) => sessionOf(state)?.runId);
@@ -55,6 +57,7 @@ function RunsOfStudy({ study }: { study: Study }) {
       study={study}
       shownRunId={shownRunId}
       judged={study.type === "static_stress" ? onRecord?.judged : undefined}
+      strength={strength}
       pictured={onRecord?.pictured}
       compared={comparison ? [comparison.left.runId, comparison.right.runId] : undefined}
       onCompare={(older, newer) => open({ left: { studyId: study.id, runId: older }, right: { studyId: study.id, runId: newer } })}

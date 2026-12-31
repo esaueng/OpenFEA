@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { convexOutline, isRunOver, layoutLabels, placeBox, type LabelRoom, type LabelToPlace, type PlacedLabel, type ScreenBox } from "./calloutLabelLayout";
+import { convexOutline, isRunOver, layoutLabels, placeBox, widestLabelIn, type LabelRoom, type LabelToPlace, type PlacedLabel, type ScreenBox } from "./calloutLabelLayout";
 
 const part = [{ x: 300, y: 200 }, { x: 600, y: 150 }, { x: 650, y: 400 }, { x: 350, y: 480 }];
 const room: LabelRoom = { width: 960, height: 640, outline: part, obstacles: [] };
@@ -158,6 +158,23 @@ describe("labels of the view", () => {
       before = now;
     }
     expect(jumps).toBeLessThan(15);
+  });
+
+  test("stay in sight while half of a phone turns the view, also as wide as they get there", () => {
+    const half = { width: 184, height: 220, obstacles: [] };
+    // It turns about the middle, from side to side and in depth.
+    const seen = (turn: number, x: number, y: number) => ({ x: 92 + x * Math.cos(turn), y: 120 + y + 0.3 * x * Math.sin(turn) });
+    const corners = [-60, 60].flatMap((x) => [-28, 28].map((y) => [x, y] as const));
+    for (const [x, y] of [[-60, -28], [0, -28], [40, 10], [60, 28]] as const) {
+      let before: PlacedLabel[] = [];
+      for (let step = 0; step <= 240; step += 1) {
+        const turn = step / 240 * Math.PI;
+        before = layoutLabels([{ ...label("peak", 0, 0, widestLabelIn(half.width)), place: seen(turn, x, y) }], { ...half, outline: convexOutline(corners.map(([a, b]) => seen(turn, a, b))) }, before, "turning");
+        expect(before, `${x}, ${y} at step ${step}`).toHaveLength(1);
+      }
+    }
+    // Room for a value and what it is, and what a wide window has always given.
+    expect([184, 390, 960].map(widestLabelIn)).toEqual([148, 234, 250]);
   });
 
   test("leave a spot that something else has taken", () => {

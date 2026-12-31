@@ -3,6 +3,8 @@ import { RUN_HISTORY_LIMIT, type Project, type Study } from "@openfea/schema";
 import { PHONE_QUERY, useMediaQuery } from "../../hooks/useMediaQuery";
 import { formatLoadReached } from "../../resultAssessment";
 import { runHistoryTable, runName, runRecordsOf, setupChangesText, type JudgedFigures, type RunHistoryRow } from "../../runHistory";
+import { runPosition } from "../../state/goalGauge";
+import { GoalBar } from "../GoalBar";
 import { SettingHelpTrigger } from "../panels/PanelChrome";
 
 interface RunsTabProps {
@@ -11,6 +13,8 @@ interface RunsTabProps {
   shownRunId?: string;
   /** The runs of which the figures that the answer judges are known. */
   judged?: ReadonlyMap<string, JudgedFigures>;
+  /** What the study holds a safety factor against now. */
+  strength?: string;
   /** The runs that still have a picture, once that is known. */
   pictured?: ReadonlySet<string>;
   /** The two that stand side by side now. */
@@ -23,7 +27,7 @@ interface RunsTabProps {
 }
 
 /** The figures of this study's finished runs, with what changed from one to the next. Two that are ticked are compared. */
-export function RunsTab({ project, study, shownRunId, judged, pictured, compared, onCompare, onReplace, onStopComparing }: RunsTabProps) {
+export function RunsTab({ project, study, shownRunId, judged, strength, pictured, compared, onCompare, onReplace, onStopComparing }: RunsTabProps) {
   const [chosen, setChosen] = useState<readonly string[] | null>(null);
   // There the figures fill the width, so the words stand under them.
   const isPhone = useMediaQuery(PHONE_QUERY);
@@ -34,6 +38,15 @@ export function RunsTab({ project, study, shownRunId, judged, pictured, compared
   const part = project.geometryFiles.map(({ filename }) => filename).join(", ");
   const ranPart = runRecordsOf(project, study.id).at(-1)!.setup.find(({ key }) => key === "geometry")?.parts[0];
   const hasWholePart = table.rows.some(({ cells }) => cells.some((cell) => cell?.wholePart));
+
+  /** Where each figure stands to the goal of today. A factor only where it was judged as one is now, and none of a part that gave way. */
+  const positionsOf = ({ runId, loadFraction = 1, cells }: RunHistoryRow) => cells.map((cell, index) => {
+    const { id } = table.columns[index]!;
+    if (!cell || cell.wholePart || loadFraction < 1 || (id === "safety_factor" && (strength === undefined || judged?.get(runId)?.strength !== strength))) return undefined;
+    return runPosition(study, { id, value: cell.stored });
+  });
+
+  const hasGauge = !isPhone && table.rows.some((row) => positionsOf(row).some((position) => position !== undefined));
 
   function tick(runId: string): void {
     if (ticked.includes(runId)) {
@@ -65,7 +78,7 @@ export function RunsTab({ project, study, shownRunId, judged, pictured, compared
         </thead>
         <tbody>
           {table.rows.map((row) => (
-            <RunRow key={row.runId} row={row} isPhone={isPhone} name={runName(project, { studyId: study.id, runId: row.runId }, study.id)} shown={row.runId === shownRunId} withoutPicture={pictured?.has(row.runId) === false} ticked={isComparable ? ticked.includes(row.runId) : null} onTick={() => tick(row.runId)} />
+            <RunRow key={row.runId} row={row} positions={isPhone ? [] : positionsOf(row)} isPhone={isPhone} name={runName(project, { studyId: study.id, runId: row.runId }, study.id)} shown={row.runId === shownRunId} withoutPicture={pictured?.has(row.runId) === false} ticked={isComparable ? ticked.includes(row.runId) : null} onTick={() => tick(row.runId)} />
           ))}
         </tbody>
       </table>
@@ -73,13 +86,14 @@ export function RunsTab({ project, study, shownRunId, judged, pictured, compared
         {isComparable
           ? `Tick two runs to see them side by side. The latest runs keep their pictures in this browser, and all keep these figures, up to ${RUN_HISTORY_LIMIT} runs for each study.`
           : "Change the setup and run again to see here what it did to the result."}
+        {hasGauge ? " The bars show how each figure stands to what you ask for today, with the goal in the middle." : null}
         {hasWholePart ? " Where “whole part” stands, the stress away from a sharp corner or held edge is not known any more." : null}
       </p>
     </div>
   );
 }
 
-function RunRow({ row, isPhone, name, shown, withoutPicture, ticked, onTick }: { row: RunHistoryRow; isPhone: boolean; name: string; shown: boolean; withoutPicture: boolean; ticked: boolean | null; onTick: () => void }) {
+function RunRow({ row, positions, isPhone, name, shown, withoutPicture, ticked, onTick }: { row: RunHistoryRow; positions: ReadonlyArray<number | undefined>; isPhone: boolean; name: string; shown: boolean; withoutPicture: boolean; ticked: boolean | null; onTick: () => void }) {
   const about = [formatRunTime(row.finishedAt), ...(shown ? ["shown on the part"] : []), ...(row.fromFile ? ["from file"] : []), ...(withoutPicture ? ["no picture"] : [])];
   const notes = runNotes(row);
   const nodes = row.nodes?.toLocaleString();
@@ -93,6 +107,7 @@ function RunRow({ row, isPhone, name, shown, withoutPicture, ticked, onTick }: {
           {cell?.value ?? "--"}
           {cell?.wholePart ? <small>whole part</small> : null}
           {cell?.change ? <small>{cell.change}</small> : null}
+          {positions[index] === undefined ? null : <GoalBar position={positions[index]} />}
         </td>
       ))}
       {isPhone ? null : <td className="is-number">{nodes ?? "--"}</td>}

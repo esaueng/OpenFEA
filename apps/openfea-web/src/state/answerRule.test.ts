@@ -4,8 +4,9 @@ import { resultStatement } from "./answerStrip";
 import { askRun, setupOf, summaryOf, type AskedRun } from "./analysisAnswers.testSupport";
 import type { AnalysisAnswer } from "./analysisAnswers";
 import { caseVerdicts, judgedByRule, loadAnswerRule } from "./answerRule";
+import { withCheck } from "./checkSteps";
 import { openDocument } from "./projectDocument";
-import { patchSlice, type WorkspaceState } from "./workspaceState";
+import { patchSlice, studyOf, type WorkspaceState } from "./workspaceState";
 import { resultSessionReducer } from "./resultSession";
 import { activeStudyOf, computedResults, dynamicResults, fakeSolver, runtimeFor, sampleWorkspace } from "./testSupport";
 import { createWorkspace } from "./workspace";
@@ -124,7 +125,8 @@ describe("one word everywhere", () => {
     const strip = select.strip(state)!;
     expect(answer.word).not.toBe("");
     expect(strip).toMatchObject({ word: answer.word, sentence: answer.sentence });
-    expect(resultStatement({ answer: select.answer(state) })).toEqual(strip);
+    const statement = resultStatement({ answer: select.answer(state) });
+    expect({ ...statement, actions: withCheck(statement.actions, select.answer(state), studyOf(state)!) }).toEqual(strip);
     expect(select.outline(state).find(({ target }) => target.kind === "study")!.note).toMatch(/^(Goal |Answer: )/);
   });
 

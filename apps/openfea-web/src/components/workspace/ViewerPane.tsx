@@ -153,7 +153,6 @@ function viewerHandlers({ store, viewer, selection, entries, playback, exports, 
     onFacesAdded: () => selection.collectFaces(false),
     onOpenEntry: openEntryOnPart,
     onAddResultProbe: viewer.addProbe,
-    onFitView: viewer.fitDefaultView,
     onColorScaleChange: viewer.setColorScale,
     onScaleEnd: viewer.setScaleEnd,
     onMeasureDisplayModelDimensions: (dimensions) => {

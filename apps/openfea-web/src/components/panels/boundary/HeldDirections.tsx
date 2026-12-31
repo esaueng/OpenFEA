@@ -35,7 +35,7 @@ export function HeldDirections({ support, displayModel, onChange }: {
                 onChange(swapComponentFrame(next, displayModel), next.length === SUPPORT_COMPONENTS.length ? "all directions" : next.map((axis) => axis.toUpperCase()).join(" and "));
               }}
             >
-              {component.toUpperCase()}
+              <b data-axis={component.toUpperCase()}>{component.toUpperCase()}</b>
             </button>
           );
         })}

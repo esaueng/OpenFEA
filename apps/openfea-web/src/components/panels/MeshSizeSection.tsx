@@ -5,6 +5,7 @@ import { meshPlanForStudy, type MeshPlan } from "../../meshPlan";
 import { MESH_PRESETS, type MeshSizing } from "../../state/meshCommands";
 import { capitalize } from "../../textCase";
 import { formatLength, type UnitSystem } from "../../unitDisplay";
+import { MeshPresetPicture } from "./MeshPresetPicture";
 import { HelpLabel, meshPresetDescription } from "./PanelChrome";
 import { quantityText } from "./QuantityField";
 import { StoredQuantityField } from "./StoredField";
@@ -43,13 +44,15 @@ function sizeError(typedMm: number, largestMm: number | undefined, unitSystem: U
   return null;
 }
 
-export function MeshSizeSection({ study, unitSystem, form, meshed, disabled, onChange }: {
+export function MeshSizeSection({ study, unitSystem, form, meshed, disabled, isCheckingAnswer, onChange }: {
   study: Study;
   unitSystem: UnitSystem;
   form: MeshSizeForm;
   /** The panel shows the counts of a finished mesh, so the plan does not repeat them. */
   meshed: boolean;
   disabled: boolean;
+  /** The study can take a finer mesh by itself, while somebody types a size here. */
+  isCheckingAnswer?: boolean;
   onChange?: (sizing: MeshSizing) => void;
 }) {
   const { preset, targetSizeMm } = study.meshSettings;
@@ -70,7 +73,7 @@ export function MeshSizeSection({ study, unitSystem, form, meshed, disabled, onC
           {MESH_PRESETS.map((option) => {
             const active = askedMm === undefined && preset === option;
             return (
-              <button key={option} className={active ? "active" : ""} type="button" aria-pressed={active} disabled={disabled} onClick={() => takePreset(option)}>{capitalize(option)}</button>
+              <button key={option} className={active ? "active" : ""} type="button" aria-pressed={active} disabled={disabled} onClick={() => takePreset(option)}><MeshPresetPicture preset={option} />{capitalize(option)}</button>
             );
           })}
         </div>
@@ -84,6 +87,7 @@ export function MeshSizeSection({ study, unitSystem, form, meshed, disabled, onC
         example={unitSystem === "US" ? "0.1 in" : "2 mm"}
         placeholder={askedMm === undefined && plan ? quantityText(Number(plan.sizeMm.toPrecision(4)), "length", unitSystem) : "From the preset"}
         optional
+        keepsText={isCheckingAnswer}
         check={(sizeMm) => sizeError(sizeMm, plan?.largestSizeMm, unitSystem)}
         disabled={disabled}
         onTyped={setTypedMm}

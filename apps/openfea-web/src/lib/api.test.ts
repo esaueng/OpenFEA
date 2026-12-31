@@ -424,6 +424,8 @@ describe("api", () => {
     const maxNodes = meshNodeBudget({ volume: x * y * z, surfaceArea: 2 * (x * y + y * z + x * z), diagonal: Math.hypot(x, y, z) });
     expect(tooFine.nodes).toBeLessThanOrEqual(maxNodes);
     expect(tooFine.nodes).toBeGreaterThan(0.8 * maxNodes);
+    // For the check of the answer, which asks for no smaller size then.
+    expect([typed.meshSettings.summary!.density, tooFine.density].map((density) => density?.isAtNodeBudget)).toEqual([undefined, true]);
     expect(tooFine.warnings).toEqual([expect.stringMatching(/^A mesh at 1 mm would need about 866,761 nodes, more than the [\d,]+ that can be solved here, so the elements were made [\d.]+ mm large\./)]);
   });
 

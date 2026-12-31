@@ -16,7 +16,7 @@ import { MeshSizeSection, useMeshSizeForm } from "./MeshSizeSection";
 import { OpenGaps } from "./OpenGaps";
 import { Info, Panel, PanelWarning, SectionTitle } from "./PanelChrome";
 
-export function MeshPanel({ project, displayModel, study, selectedFace, meshShown, onShowMesh, onGenerateMesh, onMeshSizingChange, onMeshLocalSizingChange, onCancelMesh, meshPhaseProgress, meshError, meshObstacle, onRepairModel, isRepairingModel = false, meshCheck, onOpenSheet, onRunMeshConvergence, onCancelMeshConvergence, convergenceBusy = false, convergenceProgress = "", finerMeshAsked, onFinerMeshMade }: RightPanelProps) {
+export function MeshPanel({ project, displayModel, study, selectedFace, meshShown, onShowMesh, onGenerateMesh, onMeshSizingChange, onMeshLocalSizingChange, onCancelMesh, meshPhaseProgress, meshError, meshObstacle, onRepairModel, isRepairingModel = false, meshCheck, onOpenSheet, onRunMeshConvergence, onCancelMeshConvergence, convergenceBusy = false, isCheckingAnswer, convergenceProgress = "", finerMeshAsked, onFinerMeshMade }: RightPanelProps) {
   const unitSystem = project.unitSystem;
   const sizeForm = useMeshSizeForm(study, displayModel, unitSystem);
   const meshing = Boolean(meshPhaseProgress);
@@ -30,8 +30,8 @@ export function MeshPanel({ project, displayModel, study, selectedFace, meshShow
   const previewOnlyGeometry = isPreviewOnlyGeometry(displayModel) && !isMeshed;
 
   return (
-    <Panel title="Mesh" helper="The mesh divides the part into small elements. Smaller elements follow the result more closely and take longer to solve.">
-      <MeshSizeSection study={study} unitSystem={unitSystem} form={sizeForm} meshed={hasVerifiedMeshSummary} disabled={meshing || convergenceBusy} onChange={onMeshSizingChange} />
+    <Panel step="mesh" title="Mesh" helper="The mesh divides the part into small elements. Smaller elements follow the result more closely and take longer to solve.">
+      <MeshSizeSection study={study} unitSystem={unitSystem} form={sizeForm} meshed={hasVerifiedMeshSummary} disabled={meshing || convergenceBusy} isCheckingAnswer={isCheckingAnswer} onChange={onMeshSizingChange} />
       <MeshLocalSizingSection
         study={study}
         displayModel={displayModel}

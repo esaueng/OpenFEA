@@ -149,6 +149,22 @@ describe("the runs of a study", () => {
     vi.unstubAllGlobals();
   });
 
+  test("have bars for what is asked today, and a safety factor only where it was judged against today's strength", () => {
+    const asking = { ...study, goal: { safetyFactor: 2, maxDisplacementMm: 0.005 } } as Study;
+    const own = withRun(withRun(project, "run-1", 200), "run-2", 82);
+    const figures = (factor: number) => [{ id: "stress", value: 40, units: "MPa" }, { id: "displacement", value: 0.01, units: "mm" }, { id: "safety_factor", value: factor, units: "" }];
+    const judged = new Map([["run-2", { figures: figures(3), strength: "yield" }], ["run-1", { figures: figures(1.4), strength: "allowable 100 MPa" }]]);
+    const draw = (props: Partial<ComponentProps<typeof RunsTab>>) => renderToStaticMarkup(show(own, { study: asking, judged, ...props }));
+    const bars = (html: string) => rows(html).map((row) => [...row.matchAll(/class="goal-bar" style="--at:([\d.]+)"/g)].map(([, at]) => Number(at) > 0.5));
+    // The movement is past what is allowed, in both.
+    expect(bars(draw({ strength: "yield" }))).toEqual([[false, true], [false]]);
+    expect(bars(draw({}))).toEqual([[false], [false]]);
+    expect(draw({ strength: "yield" })).toContain("The bars show how each figure stands to what you ask for today, with the goal in the middle.");
+    const unasked = draw({ study: { ...study, goal: {} } as Study, strength: "yield" });
+    expect(unasked).not.toContain("goal-bar");
+    expect(unasked).not.toContain("The bars show");
+  });
+
   test("have no tick where there is only one", () => {
     expect(render(withRun(project, "run-1", 100), "run-1")).not.toContain("checkbox");
   });

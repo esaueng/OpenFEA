@@ -119,13 +119,13 @@ you choose from a list is stored at once. Each stored change is one undo step.
   number in another unit.
 - Text that cannot be used stays in its field with the reason under it, and the
   old value goes on. When you leave the form, a message
-  over the part, or on a phone over the sheet, says that it was not taken. What needs the number waits until it is put right: a run, a mesh,
+  over the part says that it was not taken. What needs the number waits until it is put right: a run, a mesh,
   a mesh check, accepting an open place, or moving where the stress
   is judged from.
 - Escape does one thing at a time. It takes back what you typed in the field,
   then what is picked with its card, then it closes the open load or support, then
-  the open table, and last the form of a section. On a phone a table or the outline
-  closes before the form it covers.
+  the open table, and last the form of a section. On a phone a table closes before
+  the form it covers.
 
 In the outline:
 
@@ -144,17 +144,25 @@ how many shapes, moments, load steps, load cases, meshes, runs, poor elements or
 **Log** keeps what OpenFEA said; it can be copied and cleared.
 
 <a id="on-a-phone"></a>
-**On a phone or an upright tablet** the outline, the panel and the tables take
-turns in one sheet under the part, or beside it when the phone lies. **Outline**,
-**Details** and **Tables** in the bar at the lower edge choose between them, and
-what you typed in a form stays there. Opening a section, a load or a support
-shows Details. At the right of the bar is the next step: what is missing, run,
-stop, or what the answer asks for. Drag the upper edge of the sheet for more or
-less room. What is refused or fails is said for a few seconds over the sheet;
-**Log** keeps it.
+**On a phone or an upright tablet** the part stands over a sheet, or beside it when
+the phone lies. The view has the same switch of what the part shows and the same view
+cube. A tablet also has the tools of the view under the cube; on a phone they are
+under **More**.
 
-**The Project menu** opens there from the project's name in the top bar, with Redo
-in it, and the menus of what the part shows stand in a row over the part.
+- At the top of the sheet is the answer, with its gauge and the load as a slider. It
+  keeps its height, so nothing moves while you drag. Tap **›** for all results.
+- Under it is one of three things, chosen in the bar at the lower edge. **Setup** has a
+  tile for each section and **All settings** for the outline. **Details** is the form of
+  the open section, load or support, and opens by itself with one of them. What you
+  typed in it stays while you look at something else. **Tables** has the tables.
+- Tap the upper edge of the sheet, or press what is chosen in the bar again, to fold
+  the sheet away and give the part the room. Drag the edge for more or less. In a very
+  low window it is folded at first.
+- At the right of the bar is the next step: what is missing, run, stop, or what the
+  answer asks for.
+
+What is refused or fails is said for a few seconds over the part; **Log** keeps it.
+**The Project menu** opens from the project's name in the top bar, with Redo in it.
 
 **Search** (Ctrl K, ⌘K on macOS) finds every command, section, load and support
 by name.
@@ -334,7 +342,7 @@ pointed out.
   and its row says what uses it.
 - The bar switches between **Part** and **Mesh**. **More** beside them shows the
   dimensions, aims the camera along an axis, and cuts the part open along X, Y or
-  Z. On a phone these are in **View** over the part.
+  Z.
 - The bracket sample is a simplified shape made for the solver, not a STEP file.
   The beam, cantilever and column are plain rectangular bars.
 
@@ -344,6 +352,10 @@ Pick a material from the library. A 3D-printing material also has print
 settings; layer orientation changes the effective properties the solver uses.
 A material and its settings are stored as soon as you choose them.
 
+- The four usual ones take one press. **Change** opens the whole library.
+- The lines under the stiffness, the density and the strength show where the
+  material stands. Each mark is a material of the library, from the least to the
+  most, and equal steps are equal factors.
 - **Duplicate & edit** makes a material for this project only. Ultimate
   strength, thermal conductivity and thermal expansion are optional: leave a
   field empty if you do not know the value. Your own materials are always
@@ -448,8 +460,9 @@ neighbouring faces the run itself says so.
   count. The form and the list say so.
 - A payload mass asks for the body the part carries: click it. A body force, a
   temperature and heat generation act on the whole part.
-- A direction is a side of the face, a global axis, or any direction you give as
-  X, Y and Z along the global axes. Its length does not matter, so the form shows
+- Each direction is a button: the two sides of the face, and the global axes in the
+  colors of the view cube. **Other: X, Y and Z** takes any direction, along the
+  global axes. Its length does not matter, so the form shows
   the largest of the three as 1. When you move the load to another face, a side
   of the face turns with it, and an axis or a direction you typed stays.
 - A bearing load has to point across the axis of its hole or pin. The form
@@ -517,7 +530,8 @@ that the load has in it:
 After a run, the lowest safety factor, the highest stress that is judged, the largest
 movement and the force at the supports stand under each case, with what the goal asks.
 The case the answer hangs on is marked **worst**, without a goal the one with the lowest
-safety factor, and a figure that misses the goal has a cross. Click a figure to see it
+safety factor, and a figure that misses the goal has a cross. The bar under a figure shows
+how far it is from what you ask, with the goal in the middle. Click a figure to see it
 on the part, with a pin where it was judged. When a run ends, the part shows the case you
 looked at before, or else the worst. After a change the figures are in italics and
 marked **Outdated** until the next run.
@@ -561,7 +575,8 @@ and links to the section where you can hold it.
 You can skip this section: **Run simulation** builds the mesh it needs. Open it
 to choose how fine the mesh is.
 
-- **Quality preset** or **Element size.** A typed size replaces the preset's. The
+- **Quality preset** or **Element size.** The picture of a preset shows how fine it
+  is beside the others, not the mesh of your part. A typed size replaces the preset's. The
   line below says how many nodes the mesh will have: counted for the plain bars,
   estimated for other parts, where the real count is usually within 40%.
 - On a STEP part a preset takes the smaller of a share of the part's length
@@ -588,7 +603,8 @@ exception to the limits: the solver does not take it, and the mesh needs another
 
 **Mesh check** says whether the result still depends on the mesh. For static stress
 of a material that does not yield it solves one load case on the coarse, medium and
-fine presets: press **Check with finer meshes** there or under **Mesh**. The
+fine presets: press **Check with finer meshes** there or under **Mesh**.
+[Check this answer](#check-this-answer) does it for every load case. The
 table has what each mesh found, and what changes from mesh to mesh.
 
 A part with a sharp inside corner or an edge of a held face gets a chart of the
@@ -684,6 +700,13 @@ what the last run found and whether that meets it:
 | Load over time | **Safety factor** and **Largest movement**, both at any time of the run | Safety factor 2 |
 | Heat | **Warmest place** and **Coldest place** | Nothing |
 
+- A bar beside the found figure shows how far it is from what you ask: the goal is in
+  the middle, and further right is better. A temperature and a range of frequencies
+  have no bar.
+- The slider under a factor changes it in steps of 0.1. The mark on it is what the
+  last run found, so past the mark is more than the part has. The study has the new
+  factor when you let go, and Esc takes it back.
+
 An empty field asks for nothing. **Measured against**, below a safety factor, is
 the strength it divides: see [safety factor](#safety-factor).
 
@@ -711,7 +734,7 @@ The strip answers the goal, over all load cases:
 | Answer | Means |
 | - | - |
 | **Yes** | Every goal is met, the forces balance, the equations are solved, finer meshes agree, and no place is open |
-| **Probably** | Every goal is met on this mesh and nothing speaks against it, but one thing is not shown yet. The strip names it and offers it, for example **Check with finer meshes** or **Run with the fine mesh**, or a load that is in no load case and was not solved |
+| **Probably** | Every goal is met on this mesh and nothing speaks against it, but one thing is not shown yet. The strip names it and offers it: [**Check this answer**](#check-this-answer) where finer meshes can show it, or a load that is in no load case and was not solved |
 | **No** | A goal is missed. The strip names the value and the load case |
 | **Undecided** | The run cannot tell: one place has no settled stress, the mesh is too coarse, the forces do not balance, the value is too close to the goal, or an earlier version saved the result |
 
@@ -842,9 +865,6 @@ beside it has the rest:
 - **All labels** keeps the labels of supports, loads and the highest value on the
   part.
 
-On a phone all of this stands in a row over the part: a menu for the colours, tabs
-or a menu for load cases and shapes, and **View** for the rest.
-
 The row under the part is there when the result has more than one position:
 
 - **Load over time.** Play the run, go to the moment before or after, or drag the
@@ -872,7 +892,7 @@ At the view you also find:
   scale lists both. The **⋯** menu switches between continuous colours and 8
   bands. The scale stands at the bottom right and shows its highest value; point at it,
   or go to it with Tab, for the others and these choices. On a phone it is a band
-  above the part, and that menu also has the ends. A report names the limit its colours end at.
+  under the part, and that menu also has the ends. A report names the limit its colours end at.
 - **Loads and supports.** An arrow shows each load of the case you see, with
   its factor, such as **L1 1,000 N × 1.35**. A negative factor
   turns the arrow round, and the label says **reversed**. The envelope shows
@@ -966,6 +986,43 @@ report and export names the basis.
   The result then names the body with the lowest factor, which need not be the
   one with the highest stress.
 
+### Check this answer
+
+**Check** beside the answer solves what it still needs, one after the other. It is
+there where finer meshes can settle the answer. **Check this answer** in the
+search does the same for every answer, such as one of a study without a goal:
+
+1. The study itself, if it has not run or its results are outdated.
+2. In a static stress study, each load case on the coarse, medium and fine
+   presets: the [mesh check](#mesh).
+3. The study on a finer mesh, while the last two meshes do not agree or the
+   study's own result is off from them. It ends at the ultra preset, after making
+   a typed element size smaller twice, or at the finest mesh the browser can solve.
+
+The strip shows which step it is on, and **Stop** ends it. Nothing can be undone
+and no other run started until then.
+
+The study takes a finer mesh once it is solved, together with its results; undo
+goes back to the one before. If a finer mesh cannot be solved, or you stop there,
+the study and its answer stay as they are. You can go on editing. A change that
+outdates the results, such as another load, ends the check once the solve that is
+running has finished. The results of a finer mesh are then not kept, because they
+are about the study before the change. What you type is not stored until you leave
+the field, and stays there while the check goes on.
+
+The check never accepts an open place. If one is left, it ends with the question
+why the stress there does not matter, and only your reason closes it. It ends
+with **Undecided** or **Probably** too where the finest mesh still changes the
+result.
+
+Open the answer to see why it can be trusted: whether the meshes agree, how well
+the forces balance, how much of yield the stress reaches that is held against the
+goal, and how many other points are left to look at. The results list all of them.
+
+In the other analyses the check solves on another mesh and compares the two runs,
+and goes on where they still differ or the value is close to the goal. A large
+part or many load cases take that many solves more; **Stop** keeps what is done.
+
 ### Runs
 
 **Runs**, one of the [tables](#tables), lists the last 20 finished runs of a study, one row each:
@@ -980,14 +1037,17 @@ part** under a figure means that only the highest value of the whole part is
 known of that run. It is not set against a judged one. **No picture** marks a
 run of which this browser has only the figures left.
 
+Except on a phone, a bar under a figure shows how it stands to what you ask for today,
+with the goal in the middle. A safety factor has one where it was judged against the
+strength you measure against now.
+
 The list is saved in the project file, and undo does not remove it.
 
 ### Compare two runs or load cases
 
 **Compare**, in the menu of what the part shows, or C, sets the shown run beside the one before it.
 With one run and several load cases it takes the shown case and the worst other
-one. You can also tick two runs under **Runs**, or press a load case in the row
-over the part of a phone long to set it beside the shown one.
+one. You can also tick two runs under **Runs**.
 The command search and the menu of the load cases offer the shown case with the
 worst other one too. After a new run the button
 offers the run before.
@@ -1026,7 +1086,8 @@ run.
 - **Download report** in the answer strip, or **Report (PDF)** under **Export**,
   builds a PDF, usually of three or four pages, on A4 or, in a project with US
   units, on Letter paper.
-  - Page one answers: the sentence of the strip in the same words, what you asked
+  - Page one answers: the sentence of the strip in the same words, with its figure on
+    a bar that has the goal in the middle, what you asked
     against what was found, the open places, the reason for the one you accepted,
     and one picture of the load case that decides, with the place marked.
     While the answer is undecided, it is the case and the place that keep it

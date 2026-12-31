@@ -1,7 +1,6 @@
 import type { Study } from "@openfea/schema";
 import { openingContacts, yields } from "@openfea/study-core";
 import { loadTableRules } from "./loadTable";
-import type { WorkspaceSelectors } from "./derived";
 import type { SheetTab, WorkspaceState } from "./workspaceState";
 
 interface SheetTabWords { id: SheetTab; label: string; needsStudy: boolean; keywords: string }
@@ -45,7 +44,7 @@ export const sheetTabsFor = (study: Study | null, isComparing: boolean): SheetTa
 ];
 
 /** The table that is open, where the study has it. That of an analysis goes over to the next study that has one. One that opened by itself waits for the first result there. */
-export function openTable(state: WorkspaceState, study: Study | null, select: Pick<WorkspaceSelectors, "resultData">): SheetTabWords | undefined {
+export function openTable(state: WorkspaceState, study: Study | null, select: { resultData(state: WorkspaceState): unknown }): SheetTabWords | undefined {
   const { sheet: { tab, isChosen }, comparison } = state;
   if (tab !== "analysis" && tab !== "load_steps") return sheetTabsFor(study, comparison !== null).find(({ id }) => id === tab);
   if (!study || (!isChosen && !select.resultData(state))) return undefined;

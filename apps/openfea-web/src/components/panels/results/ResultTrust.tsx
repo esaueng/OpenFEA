@@ -1,8 +1,9 @@
-import { AlertTriangle, ChevronDown, CircleAlert, CircleCheck, Contrast, Info } from "lucide-react";
+import { ChevronDown, CircleCheck } from "lucide-react";
 import type { AnswerButton } from "../../../state/answerActions";
-import { TRUST_LABELS, TRUST_ORDER, type Trust, type TrustLine, type TrustStatus } from "../../../state/trust";
+import { TRUST_LABELS, TRUST_ORDER, type Trust, type TrustLine } from "../../../state/trust";
 import type { SheetTab } from "../../../state/workspaceState";
 import { unbrokenText } from "../../../unitDisplay";
+import { TRUST_ICONS } from "../../ui/trustIcons";
 import { SectionTitle } from "../PanelChrome";
 
 /** The checks that a table under the part tells more about. */
@@ -12,8 +13,6 @@ const TABLES: Partial<Record<string, { tab: SheetTab; label: string }>> = {
   meshes: { tab: "mesh_check", label: "Open the mesh check" },
   shape: { tab: "element_shapes", label: "Open the element shapes" }
 };
-
-const STATUS_ICONS: Record<TrustStatus, typeof CircleCheck> = { pass: CircleCheck, info: Info, assumed: Contrast, check: CircleAlert, concern: AlertTriangle };
 
 /** Whether the numbers can be relied on. The first line sums up, the open checks follow, and the passed ones fold away. Each row opens to what it means. */
 export function ResultTrust({ trust, buttons = [], onAction, onOpenSheet }: { trust: Trust; buttons?: readonly AnswerButton[] } & RowActions) {
@@ -52,7 +51,7 @@ function TrustList({ lines, onAction, onOpenSheet }: { lines: readonly TrustLine
   return (
     <ul>
       {lines.map((line) => {
-        const Icon = STATUS_ICONS[line.status];
+        const Icon = TRUST_ICONS[line.status];
         const table = TABLES[line.id];
         return (
           <li key={line.id} data-status={line.status} data-check={line.id}>

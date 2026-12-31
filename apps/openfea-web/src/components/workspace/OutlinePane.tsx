@@ -1,24 +1,12 @@
 import { useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent } from "react";
-import { AlertTriangle, Anchor, ArrowDownToLine, Box, ChartColumn, Check, ChevronDown, ChevronRight, Circle, Clock, Contrast, Ellipsis, EqualApproximately, Grid3x3, Layers3, Link2, LoaderCircle, Plus, SlidersHorizontal, Target, X, type LucideIcon } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Check, ChevronDown, ChevronRight, Circle, Clock, Contrast, Ellipsis, EqualApproximately, LoaderCircle, Plus, X, type LucideIcon } from "lucide-react";
 import { isDestructive, openRow, rowCommands, type WorkspaceCommand } from "../../state/commands";
 import type { OutlineRow, OutlineStatus } from "../../state/outline";
 import { useWorkspace, useWorkspaceState } from "../../state/workspace";
 import type { WorkspaceState } from "../../state/workspaceState";
-import type { StepId } from "../../state/steps";
+import { STEP_ICONS } from "../stepIcons";
 import { PopupMenu } from "../ui/PopupMenu";
 import { RenameField } from "../ui/RenameField";
-
-export const SECTION_ICONS: Record<StepId, LucideIcon> = {
-  model: Box,
-  material: Layers3,
-  supports: Anchor,
-  loads: ArrowDownToLine,
-  connections: Link2,
-  mesh: Grid3x3,
-  run: SlidersHorizontal,
-  goal: Target,
-  results: ChartColumn
-};
 
 export const STATUS_ICONS: Record<OutlineStatus, { icon: LucideIcon; words: string } | null> = {
   done: { icon: Check, words: "complete" },
@@ -34,9 +22,11 @@ export const STATUS_ICONS: Record<OutlineStatus, { icon: LucideIcon; words: stri
 };
 
 /** The project as a tree. It is how every part of a study is found, opened, renamed and removed. */
-export function OutlinePane({ onNavigate }: {
+export function OutlinePane({ onNavigate, onBack }: {
   /** Called before a row opens what it stands for. */
   onNavigate?: () => void;
+  /** Where nothing else on the screen leads back to the short list. */
+  onBack?: () => void;
 }) {
   const workspace = useWorkspace();
   const { select, openPopover } = workspace;
@@ -82,7 +72,7 @@ export function OutlinePane({ onNavigate }: {
   return (
     <div className="outline">
       <div className="outline-header">
-        <h2>Outline</h2>
+        {onBack ? <button className="text-button" type="button" aria-label="Back to the setup" onClick={onBack}><ArrowLeft size={15} aria-hidden="true" />Setup</button> : <h2>Outline</h2>}
         <button className="text-button" type="button" onClick={() => openPopover("newStudy")}>
           <Plus size={14} aria-hidden="true" />New study
         </button>
@@ -177,7 +167,7 @@ function Row({ row, selected, tabStop, renaming, onOpen, onFocus, onKeyDown, onM
   const isStudy = target.kind === "study";
   const expanded = useWorkspaceState((state) => isStudy && state.document.activeStudyId === target.studyId);
   const status = STATUS_ICONS[row.status];
-  const Icon = target.kind === "step" ? SECTION_ICONS[target.step] : null;
+  const Icon = target.kind === "step" ? STEP_ICONS[target.step] : null;
   const hasMenu = target.kind === "step" ? target.step === "mesh" : target.kind !== "load_cases";
   const openMenuAt = (event: MouseEvent) => {
     event.preventDefault();

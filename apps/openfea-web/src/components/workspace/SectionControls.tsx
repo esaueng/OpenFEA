@@ -26,7 +26,7 @@ export function SectionControls() {
       <button type="button" className="section-close" aria-label="Close the section" title="Close the section" onClick={() => {
         toggleSection();
         // This button goes with the row.
-        document.querySelector<HTMLElement>(".result-bar-end > button:last-of-type, .work-bar .shown-button")?.focus();
+        document.querySelector<HTMLElement>(".result-bar-end > button:last-of-type, .shown-button")?.focus();
       }}><X size={14} aria-hidden="true" /></button>
       {note ? <p role="status">{note}</p> : null}
     </div>

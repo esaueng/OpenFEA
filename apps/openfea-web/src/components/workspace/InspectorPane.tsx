@@ -29,7 +29,7 @@ export function InspectorPane({ project, displayModel, study }: { project: Proje
 function panelData({ select }: Workspace, inPhoneFrame: boolean, isPhone: boolean): (state: WorkspaceState) => Omit<PanelData, "project" | "displayModel" | "study"> {
   return (state) => {
     const { navigation, viewer, drafts, exports, selection, mesh } = state;
-    const isCovered = inPhoneFrame && (state.popover === "outline" || state.sheet.tab !== null);
+    const isCovered = inPhoneFrame && select.shownStep(state) === null;
     const eligible = select.resultDisplayEligible(state);
     const outdated = Boolean(select.resultsOutdatedBy(state));
     const data = select.resultData(state);
@@ -86,6 +86,7 @@ function panelData({ select }: Workspace, inPhoneFrame: boolean, isPhone: boolea
       meshError: select.meshError(state),
       meshObstacle: select.meshObstacle(state),
       convergenceBusy: mesh.convergence !== null,
+      isCheckingAnswer: state.check !== null,
       convergenceProgress: mesh.convergence?.progress ?? "",
       canCancelSimulation: isSolverRunning(state),
       resultsPending: state.run.active?.studyId === state.document.activeStudyId,

@@ -42,9 +42,9 @@ describe("app CSS", () => {
   test("floats the workspace notice over the viewer without taking layout space", () => {
     const notice = baseRule(".workspace-notice", noticeCss);
     expect(notice).toMatch(/position:\s*absolute;/);
-    // At the lower edge, beside the view cube: 112px from the edge to its middle, 80px to its corner.
+    // At the lower edge, where nothing else is: the view cube is at the top.
     expect(notice).toMatch(/bottom:\s*var\(--sp-3\);/);
-    expect(notice).toMatch(/max-width:\s*calc\(100% - 192px - 2 \* var\(--sp-3\)\);/);
+    expect(notice).toMatch(/max-width:\s*calc\(100% - 2 \* var\(--sp-3\)\);/);
     // Under a small view it has a row of its own.
     expect(baseRule(".workspace-notice:has(~ .viewer-shell:is(.compact, .low))", noticeCss)).toMatch(/position:\s*static;/);
     expect(notice).not.toMatch(/margin:/);
@@ -230,12 +230,14 @@ describe("app CSS", () => {
     expect(mozFocusThumb).toMatch(/0 0 0 5px var\(--color-text\)/);
   });
 
-  test("cuts the answer short for the keyboard of an upright phone only, and never the reason of a failure", () => {
+  test("cuts the answer short for the keyboard of an upright phone only, and never a question or a failure", () => {
     const [, media, block] = answerCss.match(/With the keyboard of the phone open[^@]*@media ([^{]+)\{([\s\S]*)$/)!;
     // With the keyboard open its window can be wider than high.
     expect(media!.trim()).toBe("(max-width: 560px) and (max-height: 560px)");
     expect(phoneFrameCss).toContain("@media (min-width: 561px) and (max-width: 980px)");
-    expect(block).toMatch(/\.answer-strip:not\(\[data-sign="problem"\]\) :is\(\.answer-reason, \.answer-why\) \{\s*display: none/);
+    // A question and a failure have the whole strip.
+    expect(block).toMatch(/\.phone-answer:not\(\.whole\) \.answer-sentence \{\s*-webkit-line-clamp: 1;/);
+    expect(block).not.toMatch(/^\s*\.phone-answer \.answer-(sentence|text)/m);
   });
 
   test("marks the largest movement under the slider, where its thumb stands at that moment", () => {
@@ -321,7 +323,7 @@ describe("app CSS", () => {
       [".shortcut-popover-close", "height"],
       [".tooltip-trigger", "height"], [".segmented button", "min-height"], [".text-button", "min-height"],
       [".remove-glyph", "height"], [".sheet-tabs button", "min-height"],
-      [".viewer-fit", "min-height"], [".section-controls button", "min-height"]
+      [".section-controls button", "min-height"]
     ];
     for (const [selector, property] of controls) {
       expect(baseRule(selector, css + sheetCss + topBarCss + resultsCss), `${selector} ${property}`).toMatch(new RegExp(`(?:^|\\s)${property}:\\s*var\\(--control-h-(sm|md|lg|xl|touch)\\);`));

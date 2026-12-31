@@ -45,6 +45,10 @@
   box-shadow: inset 0 0 0 1.5px var(--color-chosen);
 }
 
+.sheet-tabs button:is([aria-expanded="true"], [aria-pressed="true"]) > svg {
+  color: var(--color-chosen);
+}
+
 .count-pill {
   position: relative;
   color: var(--color-text-subtle);

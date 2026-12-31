@@ -95,6 +95,7 @@ function studyCommands(workspace: Workspace, state: WorkspaceState, study: Study
   const others = state.document.project?.studies.filter((item) => item.id !== study.id) ?? [];
   return [
     runCommand(workspace, state),
+    checkCommand(workspace, state),
     meshCommand(workspace, state),
     ...others.map((item): WorkspaceCommand => ({ id: `open-study:${item.id}`, label: `Open study: ${item.name}`, group: "Study", keywords: `switch ${STUDY_TYPES[item.type].label} ${STUDY_TYPES[item.type].term} ${ANALYSIS_KEYWORDS[item.type]}`, run: () => workspace.documents.activateStudy(item.id) })),
     { id: "new-study", label: "New study…", group: "Study", keywords: "add analysis fea finite element", run: () => workspace.openPopover("newStudy") },
@@ -122,6 +123,19 @@ function runCommand({ runs, select }: Workspace, state: WorkspaceState): Workspa
     shortcut: "Ctrl/Cmd Enter",
     unavailable: select.canRun(state) ? undefined : missing.length ? stillToDo(missing) : "Another calculation is running",
     run: () => void runs.start()
+  };
+}
+
+function checkCommand({ answerCheck, select }: Workspace, state: WorkspaceState): WorkspaceCommand {
+  if (state.check) return { id: "stop-check", label: "Stop the check of this answer", group: "Study", keywords: "cancel", run: answerCheck.stop };
+  const missing = select.gaps(state);
+  return {
+    id: "check-answer",
+    label: "Check this answer",
+    group: "Study",
+    keywords: "verify trust converge convergence finer mesh accuracy",
+    unavailable: missing.length ? stillToDo(missing) : !select.canRun(state) ? "Another calculation is running" : select.checkStep(state) ? undefined : "It has nothing more to solve",
+    run: () => void answerCheck.start()
   };
 }
 

@@ -28,7 +28,7 @@ export function ResultsPanel(props: RightPanelProps) {
   const { resultSummary, study, project } = props;
   if (resultSummary) return <ShownResult {...props} resultSummary={resultSummary} />;
   return (
-    <Panel title="Results">
+    <Panel step="results" title="Results">
       {props.resultsPending
         ? <p className="panel-copy">The simulation is running. Its results open here when it is done.</p>
         : <BeforeRun study={study} unitSystem={project.unitSystem} gaps={props.gaps ?? []} setup={props.setup ?? { isChecking: false, findings: null }} onAnswerAction={props.onAnswerAction} />}
@@ -64,7 +64,7 @@ function ShownResult(props: ShownResultProps) {
   const capacity = structural ? loadCapacity({ ...input, summary: structural, displayModel, fields: resultFields, caseCount: resultVariants.length }) : null;
   const capacityLines = capacity && <><Info label={capacity.label} value={capacity.value} /><p className="muted">{capacity.note}</p></>;
   return (
-    <Panel title="Results" aside={<ResultSource summary={summary} isOutdated={Boolean(props.resultsOutdated)} />}>
+    <Panel step="results" title="Results" aside={<ResultSource summary={summary} isOutdated={Boolean(props.resultsOutdated)} />}>
       {resultsNote ? <p className="muted">{resultsNote}</p> : null}
       {isHeld && <GoalFindings {...props} answer={answer}>{isStatic ? capacityLines : null}</GoalFindings>}
       <ResultTrust trust={trustOf({ summary, study, displayModel, unitSystem: project.unitSystem, answer })} buttons={props.answerActions} onAction={props.onAnswerAction} onOpenSheet={props.onOpenSheet} />

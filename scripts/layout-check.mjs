@@ -5,6 +5,7 @@
 const SIZES = {
   desktop: { width: 1440, height: 900, touch: false },
   tablet: { width: 1024, height: 768, touch: false },
+  "upright tablet": { width: 820, height: 1180, touch: true },
   phone: { width: 390, height: 844, touch: true },
   "low window": { width: 700, height: 560, touch: false },
   "lying phone": { width: 844, height: 390, touch: true },
@@ -311,22 +312,26 @@ export async function checkLayout({ cdp, callInPage, waitFor, restore }) {
     }, 30_000, 100);
   }
 
-  /** A click or a tap on the upright of the bracket, right of the middle and over it. In a wide window the part stands between the cards. */
-  async function pickFace(isTouch) {
-    const [x, y] = await callInPage(cdp, () => {
+  /** A click or a tap on the upright of the bracket, right of the middle and over it. In a wide window the part stands between the cards, and on a phone between the switch and the scale, which leave it so little room that each try is a little lower. */
+  async function pickFace(isTouch, attempt) {
+    const [x, y] = await callInPage(cdp, (attempt) => {
       const { left, top, width, height } = document.querySelector(".viewer-canvas").getBoundingClientRect();
-      const beside = document.querySelector(".lean") ? ((document.querySelector(".settings-card") ? 284 : 0) - 64) / 2 : 0;
+      if (!document.querySelector(".lean")) return [left + width / 2 + (height - 110) * 0.16, top + 60 + (height - 110) * (0.25 + (attempt % 4) * 0.1)];
+      const beside = ((document.querySelector(".settings-card") ? 284 : 0) - 64) / 2;
       return [left + width / 2 + beside + height * 0.13, top + height * 0.3];
-    });
+    }, attempt);
     if (isTouch) return tapAt(x, y);
     for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await cdp.send("Input.dispatchMouseEvent", { type, x, y, ...(type === "mouseMoved" ? {} : { button: "left", clickCount: 1 }) });
   }
 
-  const openFaceCard = (selector, isTouch) => waitFor("the card of a face", async () => {
-    if (await callInPage(cdp, (selector) => Boolean(document.querySelector(selector)), selector)) return true;
-    await pickFace(isTouch);
-    return false;
-  });
+  const openFaceCard = (selector, isTouch) => {
+    let attempt = 0;
+    return waitFor("the card of a face", async () => {
+      if (await callInPage(cdp, (selector) => Boolean(document.querySelector(selector)), selector)) return true;
+      await pickFace(isTouch, attempt++);
+      return false;
+    });
+  };
 
   async function tapAt(x, y) {
     await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
@@ -337,25 +342,38 @@ export async function checkLayout({ cdp, callInPage, waitFor, restore }) {
     for (const type of ["rawKeyDown", "keyUp"]) await cdp.send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
   };
 
-  /** A wide window has the setup at the left of the part, and what else is asked for at its foot. */
+  /** A wide window has the setup at the left of the part, and what else is asked for at its foot. A phone has it in the sheet. */
   const isWide = () => callInPage(cdp, () => Boolean(document.querySelector(".app-shell.lean")));
   const openSettings = () => waitFor("the settings", () => callInPage(cdp, () => {
-    if (document.querySelector(".settings-foot")) return true;
-    const back = document.querySelector(".settings-form-head .text-button");
+    if (document.querySelector(".settings-foot, .outline-dock")?.checkVisibility()) return true;
+    const back = document.querySelector(".settings-form-head .text-button, .phone-places [data-place=setup]");
     (back ?? document.querySelector(".settings-open")).click();
     return false;
   }));
   const openAllSettings = async () => {
     await openSettings();
-    if (!await callInPage(cdp, () => Boolean(document.querySelector(".outline")))) await pressed(".settings-foot [aria-pressed=false]");
+    if (!await callInPage(cdp, () => Boolean(document.querySelector(".outline")))) await pressed(":is(.settings-foot [aria-pressed=false], .outline-dock [data-row=all])");
     await shown(".outline-tree");
   };
+  /** A second press would fold the sheet away. */
+  const place = (id) => () => waitFor(`the ${id} of a phone`, () => callInPage(cdp, (id) => {
+    const button = document.querySelector(`.phone-places [data-place=${id}]`);
+    if (button?.getAttribute("aria-pressed") === "false") button.click();
+    return button?.getAttribute("aria-pressed") === "true";
+  }, id));
+  const menuOfPart = () => pressed("[aria-label^='The part shows']");
+  const choose = (name) => waitFor(`${name} in the menu`, () => callInPage(cdp, (name) => {
+    const item = [...document.querySelectorAll(".popup-menu button")].find(({ textContent }) => textContent.startsWith(name));
+    item?.click();
+    return Boolean(item);
+  }, name));
   const openProject = () => pressed("[aria-controls=workspace-project-menu]");
   const openStorage = async () => {
     await openProject();
     await pressed(".project-menu-storage");
   };
   const WIDE = ["desktop", "tablet"];
+  const IN_SHEET = ["phone", "upright tablet", "small phone", "small lying phone"];
 
   async function check(place, { layer = null, open, close, sizes = USUAL_SIZES } = {}) {
     for (const size of sizes) {
@@ -380,9 +398,10 @@ export async function checkLayout({ cdp, callInPage, waitFor, restore }) {
   await pressed(".entry-rows .row-main");
   await shown(".entry-form input");
   await shown(".view-label");
-  await check("workspace");
-  await check("settings", { sizes: WIDE, open: openSettings });
-  await check("all settings", { sizes: WIDE, open: openAllSettings });
+  await check("workspace", { sizes: [...USUAL_SIZES, "upright tablet"] });
+  await check("settings", { sizes: [...WIDE, ...IN_SHEET], open: openSettings });
+  await check("folded sheet", { sizes: ["phone"], open: () => pressed(".phone-places [data-place=setup][aria-pressed=true]"), close: place("setup") });
+  await check("all settings", { sizes: [...WIDE, ...IN_SHEET], open: openAllSettings });
   await pressed(".settings-foot [aria-pressed=true]");
   await check("closed setup", { sizes: WIDE, open: () => pressed(".settings-head .icon-button"), close: openSettings });
   await check("project menu", { layer: ".project-menu-popover", sizes: ["desktop", "phone"], open: openProject, close: "[aria-label='Close project menu']" });
@@ -426,9 +445,9 @@ export async function checkLayout({ cdp, callInPage, waitFor, restore }) {
 
   await restore(solved, { ...ui, themeMode: "light", activeStep: "results", viewMode: "results", resultMode: "stress", runProgress: 100, completedRunId: solved.results.completedRunId });
   await shown(".view-label");
-  await check("result", { sizes: [...USUAL_SIZES, "low window", "small lying phone"] });
+  await check("result", { sizes: [...USUAL_SIZES, "upright tablet", "low window", "small lying phone"] });
   await check("opened answer", { sizes: WIDE, open: () => pressed(".answer-toggle"), close: ".answer-toggle" });
-  await check("menu of the bar", { layer: ".popup-menu", sizes: WIDE, open: () => pressed(".work-bar [aria-label^='The part shows']"), close: escape });
+  await check("menu of the bar", { layer: ".popup-menu", sizes: [...WIDE, "phone", "upright tablet"], open: menuOfPart, close: escape });
   await check("table under the part", {
     sizes: WIDE,
     open: async () => {
@@ -439,28 +458,26 @@ export async function checkLayout({ cdp, callInPage, waitFor, restore }) {
     },
     close: ".sheet-close"
   });
-  const viewMenu = () => pressed(".result-bar-end > .result-bar-menu:last-child");
-  await check("view menu", { layer: ".popup-menu", sizes: ["phone"], open: viewMenu, close: ".popup-menu [role=menuitemcheckbox]:last-child" });
-  // The menu went with the choice of its last item, the section.
-  await check("section", { layer: ".section-controls", sizes: ["phone", "tablet"] });
+  await menuOfPart();
+  await choose("Section");
+  // A phone has its controls in the form.
+  await check("section", { layer: ".section-controls", sizes: ["tablet", "upright tablet", "phone"], open: async () => { if (await callInPage(cdp, () => innerWidth < 561)) await place("form")(); } });
   await pressed(".section-close");
   await openAllSettings();
   await pressed("[data-row='step:results']");
-  const place = (nth) => () => pressed(`.phone-places button:nth-child(${nth})`);
   const openTable = async () => {
-    await place(3)();
+    await place("tables")();
     // The table loads after its sheet, and opens at the case on the part. Its texts are compared where nothing is under the names.
     await shown(".sheet .cases-table");
     await callInPage(cdp, () => document.querySelector(".sheet-body").scrollTo(0, 0));
   };
-  await check("outline", { layer: ".outline-dock", sizes: ["phone"], open: place(1), close: ".phone-places button:nth-child(2)" });
-  await check("table", { layer: ".sheet", sizes: ["lying phone", "phone", "small phone"], open: openTable, close: ".phone-places button:nth-child(2)" });
+  await check("table", { layer: ".sheet", sizes: ["lying phone", "phone", "small phone", "upright tablet"], open: openTable, close: place("form") });
   await check("export menu", { layer: ".popup-menu", open: () => pressed(".panel-footer [aria-haspopup=menu]"), close: escape });
 
-  await pressed(".work-bar [aria-label^='The part shows']");
-  await callInPage(cdp, () => [...document.querySelectorAll(".popup-menu button")].find((item) => item.textContent.startsWith("Compare")).click());
+  await menuOfPart();
+  await choose("Compare");
   await shown(".answer-strip.comparing");
-  await check("comparison", { sizes: ["phone", "small lying phone", ...WIDE], open: async () => { if (!await isWide()) await shown(".compare-table"); } });
+  await check("comparison", { sizes: ["phone", "small lying phone", "upright tablet", ...WIDE], open: async () => { if (!await isWide()) await shown(".compare-table"); } });
   await pressed(".answer-strip.comparing button:last-child");
 
   // The first load case of a table: no cell may move from under the finger that ends the naming.
