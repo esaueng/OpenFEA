@@ -8,17 +8,19 @@ use super::bodies::{bodies_of, names, Body};
 #[cfg(feature = "joining")]
 use super::joining::join;
 use super::{
-    encoded, finished, in_numbers, own_faces, refused, straight_edges, words, BodyMesh, Coarsening,
+    encoded, finished, in_numbers, refused, straight_edges, words, BodyMesh, Coarsening,
     FaceSizeMade, Header, StraightEdge, Stretching,
 };
 use crate::{refusal, Refusal};
 use openfea_mesher::part::Part;
 use openfea_mesher::remus::RemusSolid;
-use openfea_mesher::{mesh_several_with, FaceSize, MeshOptions, Outcome, SizedFace, Unused};
+use openfea_mesher::{
+    check_face_sizes, mesh_several_with, FaceSize, MeshOptions, Outcome, SizedFace, Unused,
+};
 use remus_topology::solid::SolidId;
 use remus_topology::Topology;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// Which bodies of a file to mesh, by the numbers that `read_step` gives them.
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -85,8 +87,10 @@ impl Selection {
                 return wrong("the bodies to mesh are none, or one is named twice".to_owned());
             }
         }
+        // Not with `names`, which counts from one: the caller has to find it again.
+        let missing = |body: u32| format!("there is no body {body} among {count}, counted from 0");
         if let Some(body) = wanted.iter().find(|body| **body >= count) {
-            return wrong(format!("{} is not one of {count}", names(&[*body])));
+            return wrong(missing(*body));
         }
         let take = |of: &BTreeSet<u32>| -> Vec<Body> {
             let is_there = |body: &&Body| of.contains(&body.bodies[0]);
@@ -102,6 +106,9 @@ impl Selection {
             let own: BTreeSet<u32> = group.iter().copied().collect();
             if own.is_empty() || own.len() < group.len() {
                 return wrong("a group to join is empty, or names a body twice".to_owned());
+            }
+            if let Some(body) = own.iter().find(|body| **body >= count) {
+                return wrong(missing(*body));
             }
             if let Some(body) = own.iter().find(|body| !wanted.remove(body)) {
                 return wrong(format!(
@@ -138,6 +145,46 @@ fn can_not_join() -> Refusal {
     )
 }
 
+/// The place of the finest size for each face of the file, of equal ones the first.
+/// No other can be applied.
+fn finest(sizes: &[FaceSize]) -> HashMap<u32, usize> {
+    let mut finest: HashMap<u32, usize> = HashMap::new();
+    for (k, size) in sizes.iter().enumerate() {
+        let best = finest.entry(size.face).or_insert(k);
+        if size.size < sizes[*best].size {
+            *best = k;
+        }
+    }
+    finest
+}
+
+/// The sizes for the faces of one body, and none for others. With many bodies and
+/// many sizes there would be no memory for all of them at each body.
+struct Sizes {
+    /// By the numbers of the file, in the order asked for.
+    asked: Vec<FaceSize>,
+    /// Each of them for the faces of the body that are on that face.
+    each: Vec<Vec<FaceSize>>,
+}
+
+impl Sizes {
+    fn on(body: &Body, sizes: &[FaceSize], finest: &HashMap<u32, usize>) -> Self {
+        let mut found: BTreeMap<usize, Vec<FaceSize>> = BTreeMap::new();
+        for (face, set) in (0..).zip(&body.faces) {
+            for &k in set.iter().filter_map(|number| finest.get(number)) {
+                found.entry(k).or_default().push(FaceSize {
+                    face,
+                    size: sizes[k].size,
+                });
+            }
+        }
+        Self {
+            asked: found.keys().map(|&k| sizes[k]).collect(),
+            each: found.into_values().collect(),
+        }
+    }
+}
+
 pub(super) fn mesh_bodies(
     topology: &mut Topology,
     solids: &[SolidId],
@@ -159,17 +206,20 @@ pub(super) fn mesh_bodies(
         .flat_map(|body| body.faces.iter().flatten())
         .max();
     let count = count.map_or(0, |last| last + 1);
+    check_face_sizes(sizes).map_err(refused)?;
     let ready = selection.of(topology, all.clone())?;
 
     let mut parts = Vec::with_capacity(ready.len());
-    let mut own = Vec::with_capacity(ready.len());
     for body in &ready {
         let part = RemusSolid::new(topology, body.solid);
         parts.push(part.map_err(|error| refusal("unreadable", error))?);
-        let is_on = |face: usize, number: u32| body.faces[face].contains(&number);
-        own.push(own_faces(sizes, body.faces.len(), is_on));
     }
-    let every: Vec<Vec<FaceSize>> = own.iter().map(|own| own.concat()).collect();
+    let finest = finest(sizes);
+    let own: Vec<Sizes> = ready
+        .iter()
+        .map(|body| Sizes::on(body, sizes, &finest))
+        .collect();
+    let every: Vec<Vec<FaceSize>> = own.iter().map(|own| own.each.concat()).collect();
     let asked: Vec<(&dyn Part, &[FaceSize])> = parts
         .iter()
         .zip(&every)
@@ -193,23 +243,13 @@ pub(super) fn mesh_bodies(
         .copied()
         .collect();
 
-    let mut face_sizes: Vec<(SizedFace, bool)> = Vec::new();
+    let mut on_faces: HashMap<u32, SizedFace> = HashMap::new();
     let mut bodies = Vec::with_capacity(ready.len());
     for ((body, own), (solid_mesh, mesh)) in ready.iter().zip(&own).zip(made) {
         let mut mesh = finished(solid_mesh, mesh);
-        let sized = in_numbers(sizes, own, &mesh.face_sizes, &mesh.mesh);
+        let sized = in_numbers(&own.asked, &own.each, &mesh.face_sizes, &mesh.mesh);
         mesh.face_sizes.clear();
-        for (k, sized) in sized.into_iter().enumerate() {
-            let is_missing =
-                |sized: &SizedFace| matches!(sized.outcome, Outcome::Unused(Unused::NoSuchFace));
-            match face_sizes.get_mut(k) {
-                Some(known) if is_missing(&known.0) => known.0 = sized,
-                Some(_) => {}
-                None => face_sizes.push((sized, false)),
-            }
-            let known = &mut face_sizes[k];
-            known.1 = is_missing(&known.0) && known.0.face < count;
-        }
+        on_faces.extend(sized.into_iter().map(|sized| (sized.face, sized)));
         let place = |set: &Vec<u32>| faces.binary_search(set).unwrap_or_default() as u32;
         let numbers: Vec<u32> = body.faces.iter().map(place).collect();
         super::renumber(&mut mesh.mesh, &numbers);
@@ -218,6 +258,23 @@ pub(super) fn mesh_bodies(
             mesh,
         });
     }
+    let became = |(k, size): (usize, &FaceSize)| {
+        let found = on_faces.get(&size.face);
+        let outcome = match found.map(|sized| sized.outcome) {
+            None => Outcome::Unused(Unused::NoSuchFace),
+            Some(outcome) if finest[&size.face] == k => outcome,
+            Some(Outcome::Unused(Unused::NotFiner)) => Outcome::Unused(Unused::NotFiner),
+            Some(_) if size.size >= options.max_size => Outcome::Unused(Unused::NotFiner),
+            Some(_) => Outcome::Unused(Unused::FinerRule),
+        };
+        let sized = SizedFace {
+            face: size.face,
+            requested_size: size.size,
+            outcome,
+        };
+        (sized, found.is_none() && size.face < count)
+    };
+    let face_sizes = sizes.iter().enumerate().map(became).collect();
     Ok(BodiesMesh {
         bodies,
         faces,
@@ -397,7 +454,6 @@ mod tests {
     use remus_operations::boolean::{boolean, BooleanOp};
     use remus_operations::primitives::{make_box, make_cylinder, make_sphere};
     use remus_operations::transform::transform_solid;
-    use std::collections::BTreeMap;
     use std::f64::consts::PI;
 
     /// Bodies to put into a file.
@@ -1057,6 +1113,70 @@ mod tests {
             same(&areas(&made), &known);
         }
         assert!(joined > 50 && refused < 25, "{joined} {refused}");
+    }
+
+    /// A face of a body inside another, too close below its top for the kernel to tell
+    /// them apart. The top stays in one piece, and only a part of it is on that face.
+    /// Within a gap of a millionth and a bit it counts as all.
+    #[test]
+    #[cfg(feature = "joining")]
+    fn a_face_that_covers_a_part_of_another_is_not_named_for_all_of_it() {
+        let two = |parts: Parts, size: f64| {
+            let made = parts.mesh(size, r#"{"fuse": "touching"}"#);
+            made.is_ok_and(|made| made.faces.iter().any(|set| set.len() > 1))
+        };
+        for from in [[0.0; 3], [1e5, -2e5, 3e5]] {
+            let [x, y, z] = from;
+            for (size, depth) in [(10_000.0, 1e-5), (100.0, 5e-7)] {
+                let near = 1e-6 + 1e-9 * size * 3.0_f64.sqrt();
+                let half = 0.5 * size;
+                let gaps = [0.05, 0.005, 5e-4, 5e-6].map(|part| part * size);
+                for gap in gaps.into_iter().chain([10.0 * near, 1.2 * near]) {
+                    let inner = [size - 2.0 * gap, size - 2.0 * gap, half - depth];
+                    let blocks = Parts::new()
+                        .block(from, [size; 3])
+                        .block([x + gap, y + gap, z + half], inner);
+                    assert!(!two(blocks, size), "{gap} of {size} at {from:?}");
+                    let rods = Parts::new().rod(from, half, size);
+                    let rods = rods.rod([x, y, z + half], half - gap, half - depth);
+                    assert!(!two(rods, size), "{gap} round {size} at {from:?}");
+                }
+            }
+            let rods = Parts::new().rod(from, 50.0, 100.0);
+            assert!(two(rods.rod([x, y, z + 50.0], 50.0, 50.0), 100.0));
+        }
+    }
+
+    /// The kernel covers the notch in a side of the first block with triangles there,
+    /// and takes them away again with others that are turned over.
+    #[test]
+    #[cfg(feature = "joining")]
+    fn a_face_with_a_notch_is_told_far_from_the_origin_too() {
+        let to = Mat4::translation(1e5, 2e4, -3e4) * Mat4::rotation_z(0.3) * Mat4::rotation_y(0.2);
+        let parts = Parts::new()
+            .block([15.0, 10.0, 5.0], [20.0, 10.0, 15.0])
+            .block([5.0, 15.0, 10.0], [15.0, 10.0, 5.0])
+            .moved(&to);
+        let made = parts.mesh(10.0, r#"{"fuse": "touching"}"#).unwrap();
+        assert_eq!(made.faces, (0..12).map(|k| vec![k]).collect::<Vec<_>>());
+    }
+
+    /// The number after the largest one there is.
+    #[test]
+    fn a_body_that_is_not_there_is_named_as_it_was_asked_for() {
+        let said = |selection: &str| two_blocks().mesh(10.0, selection).unwrap_err().message;
+        for number in [2, u32::MAX] {
+            let what = said(&format!(r#"{{"only": [0, {number}]}}"#));
+            assert_eq!(
+                what,
+                format!("there is no body {number} among 2, counted from 0")
+            );
+            #[cfg(feature = "joining")]
+            {
+                let what = said(&format!(r#"{{"fuse": [[1, {number}]]}}"#));
+                assert!(what.contains(&number.to_string()), "{what}");
+            }
+        }
     }
 
     /// No mesh of the bodies apart, which would look like an answer.

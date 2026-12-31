@@ -88,6 +88,9 @@ pub enum Unused {
 }
 
 /// Refuse sizes that are none.
+///
+/// # Errors
+/// For one that is not finite and positive.
 pub fn validate(wanted: &[FaceSize]) -> Result<(), MeshError> {
     match wanted
         .iter()

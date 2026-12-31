@@ -108,7 +108,7 @@ pub mod work;
 
 pub use attempt::{Coarsening, mesh_quadratic, mesh_quadratic_with, mesh_solid, mesh_solid_with};
 pub use error::*;
-pub use local::{FaceSize, Outcome, SizedFace, Unused};
+pub use local::{FaceSize, Outcome, SizedFace, Unused, validate as check_face_sizes};
 pub use openfea_tetra::math::{Point3, Vec3};
 pub use options::MeshOptions;
 pub use quadratic::{QuadraticMesh, QuadraticReport, Straightened, curved_sicn};

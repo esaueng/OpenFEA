@@ -6,15 +6,22 @@
 //! The kernel cuts faces where the border of another crosses them, so a face is
 //! on another with all of its points or with none. Anything else is refused, and
 //! so is a face whose points do not confirm what the kernel said.
+//!
+//! Points do not show a border that runs between them. So the exact borders of
+//! both faces are followed too. A face in one piece is on another with all of it
+//! if no border of the other runs inside it and its own never leaves the other.
 
 use super::bodies::Body;
-use openfea_mesher::part::{Part, Surface, Triangulation};
+use openfea_mesher::part::{Curve, Part, Surface, Triangulation};
 use openfea_mesher::remus::RemusSolid;
 use openfea_mesher::{Point3, Vec3};
 use remus_operations::classify::{classify_points, PointClassification};
 use remus_topology::solid::SolidId;
 use remus_topology::Topology;
+use std::borrow::Cow;
+use std::collections::hash_map::Entry;
 use std::collections::{BTreeSet, HashMap};
+use std::f64::consts::TAU;
 use std::sync::Arc;
 
 /// Triangles of a face are this close to it, for the size of its body.
@@ -23,6 +30,8 @@ const CHORD: f64 = 1e-3;
 const TURN: f64 = 0.1;
 /// Points looked at on each face, at least. Those close to its border do not count.
 const POINTS: usize = 64;
+/// Steps along each edge of a face whose border is followed, at least.
+const STEPS: usize = 64;
 
 /// A solid with what is needed to tell whether a point is on one of its faces.
 pub struct Look<'t> {
@@ -46,6 +55,29 @@ struct Face {
 struct Place {
     at: Point3,
     out: Vec3,
+}
+
+/// Where a point on the surface of a face is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Within {
+    Inside,
+    Border,
+    Outside,
+    Unclear,
+}
+
+/// The exact curves around a face.
+struct Border<'l> {
+    curves: Vec<Bent<'l>>,
+    /// Points along all of them.
+    points: Vec<Point3>,
+}
+
+/// A curve, points along it that are close enough to it, and a box around it.
+struct Bent<'l> {
+    curve: Arc<dyn Curve + 'l>,
+    line: Vec<Point3>,
+    around: [Point3; 2],
 }
 
 /// Where a point is, seen from a face.
@@ -122,6 +154,151 @@ impl<'t> Look<'t> {
             .collect())
     }
 
+    /// The curves around a face. The seam of a round face has triangles on both sides
+    /// and is none of them. It does not help to look for edges that other faces have
+    /// too: the kernel may give each face a copy of its own.
+    fn border(&self, face: usize) -> Result<Border<'_>, String> {
+        let own = &self.faces[face];
+        let is_flat = self.surface(face)?.is_planar();
+        let mut border = Border {
+            curves: Vec::new(),
+            points: Vec::new(),
+        };
+        for &edge in self.part.face_edges(face as u32) {
+            let curve = self.part.curve(edge).map_err(|error| error.to_string())?;
+            let points = along(&*curve);
+            if !is_flat && own.to_border(points[points.len() / 2]) > 2.0 * own.off {
+                continue;
+            }
+            let [low, high] = box_of(points.iter());
+            // Between two of the points it may leave their box, by far less than this.
+            let more = 0.1 * size_of([low, high]) + self.near;
+            let more = Vec3([more; 3]);
+            let line = if curve.pieces() == 1 {
+                curve.ends().to_vec()
+            } else {
+                points.clone()
+            };
+            border.curves.push(Bent {
+                curve,
+                line,
+                around: [low - more, high + more],
+            });
+            border.points.extend(points);
+        }
+        Ok(border)
+    }
+
+    /// Where a point on another face is on this one, by the exact curves around it.
+    /// Both have a surface in common.
+    fn within(&self, face: usize, surface: &dyn Surface, border: &Border<'_>, p: Point3) -> Within {
+        let own = &self.faces[face];
+        let reach = 3.0 * (own.off + self.near);
+        let foot = || {
+            let foot = surface.project(p, None)?;
+            Some((foot.point, foot.normal?))
+        };
+        if surface.is_planar() {
+            return foot().map_or(Within::Unclear, |(at, out)| {
+                self.within_flat(border, at, out, 2.0 * reach)
+            });
+        }
+        if own.to_triangles(p) > reach {
+            return Within::Outside;
+        }
+        if own.to_border(p) > reach {
+            return Within::Inside;
+        }
+        let Some((p, out)) = foot() else {
+            return Within::Unclear;
+        };
+        // Beside a curve the triangles can not tell.
+        let far = |q: Point3| (q - p).length();
+        let close = border.curves.iter().filter(|b| b.is_near(p, 2.0 * reach));
+        let nearest = close
+            .map(|bent| nearest_on(&*bent.curve, p).1)
+            .min_by(|a, b| far(*a).total_cmp(&far(*b)));
+        // Only the seam of a round face is near.
+        let Some(nearest) = nearest else {
+            return Within::Inside;
+        };
+        let Some(way) = (p - nearest).normalize() else {
+            return Within::Border;
+        };
+        if far(nearest) <= self.near {
+            return Within::Border;
+        }
+        // The face is to the left of its sides. Where one ends and the next begins it
+        // is between the two, from the next one to the left.
+        let closest = own.to_border(nearest) + self.near;
+        let sides = own.border.iter();
+        let mut sides = sides.filter(|side| from_side(nearest, side) <= closest);
+        let (comes, goes) = match (sides.next(), sides.next(), sides.next()) {
+            (Some(one), None, _) => (one, one),
+            (Some(a), Some(b), None) if (a[1] - nearest).length() < (a[0] - nearest).length() => {
+                (a, b)
+            }
+            (Some(a), Some(b), None) => (b, a),
+            _ => return Within::Unclear,
+        };
+        let goes = goes[1] - goes[0];
+        let to_left = |way: Vec3| {
+            let turn = f64::atan2(goes.cross(way).dot(out), goes.dot(way));
+            if turn < 0.0 {
+                turn + TAU
+            } else {
+                turn
+            }
+        };
+        let (all, turn) = (to_left(comes[0] - comes[1]), to_left(way));
+        if turn > TURN && turn < all - TURN {
+            Within::Inside
+        } else if turn > all + TURN && turn < TAU - TURN {
+            Within::Outside
+        } else {
+            Within::Unclear
+        }
+    }
+
+    /// The same on a flat face, by how often a ray crosses the border. The triangles
+    /// are not needed: far from the origin the kernel may cover a notch with some of
+    /// them and take it away again with others that are turned over.
+    fn within_flat(&self, border: &Border<'_>, p: Point3, out: Vec3, reach: f64) -> Within {
+        let mut lines = Vec::with_capacity(border.curves.len());
+        for bent in &border.curves {
+            let mut line = Cow::Borrowed(&bent.line);
+            if bent.is_near(p, reach) {
+                let (after, nearest) = nearest_on(&*bent.curve, p);
+                if (nearest - p).length() <= self.near {
+                    return Within::Border;
+                }
+                // Between a curve and the line along it the ray would be wrong.
+                if line.len() > 2 {
+                    line.to_mut().insert(after + 1, nearest);
+                }
+            }
+            lines.push(line);
+        }
+        // In directions that no edge is likely to have, so that no ray meets a corner.
+        // If one does, the other tells something else.
+        let is_inside = [Vec3([0.36, 0.48, 0.8]), Vec3([-0.71, 0.13, 0.69])].map(|way| {
+            let across = out.cross(way + Vec3([0.017, -0.023, 0.011]));
+            let along = across.cross(out);
+            let sides = lines.iter().flat_map(|line| line.windows(2));
+            let crossed = sides.filter(|side| {
+                let [a, b] = [side[0] - p, side[1] - p].map(|q| [q.dot(along), q.dot(across)]);
+                (a[1] > 0.0) != (b[1] > 0.0)
+                    && (b[0] - a[0]).mul_add(-a[1] / (b[1] - a[1]), a[0]) > 0.0
+            });
+            crossed.count() % 2 == 1
+        });
+        match is_inside {
+            [true, true] => Within::Inside,
+            [false, false] => Within::Outside,
+            _ => Within::Unclear,
+        }
+    }
+
     /// Where a place on another body is, seen from a face.
     fn sees(&self, face: usize, surface: &dyn Surface, place: &Place) -> Seen {
         let own = &self.faces[face];
@@ -150,6 +327,13 @@ impl<'t> Look<'t> {
     }
 }
 
+impl Bent<'_> {
+    fn is_near(&self, p: Point3, reach: f64) -> bool {
+        let [low, high] = self.around;
+        (0..3).all(|k| p.0[k] >= low.0[k] - reach && p.0[k] <= high.0[k] + reach)
+    }
+}
+
 impl Face {
     fn to_border(&self, p: Point3) -> f64 {
         let sides = self.border.iter().map(|side| from_side(p, side));
@@ -162,6 +346,50 @@ impl Face {
     }
 }
 
+/// A face of a body, with all there is to know about it.
+struct Known<'l> {
+    look: &'l Look<'l>,
+    face: usize,
+    surface: Arc<dyn Surface + 'l>,
+    border: Border<'l>,
+}
+
+impl<'l> Known<'l> {
+    fn new(look: &'l Look<'_>, face: usize) -> Result<Self, String> {
+        Ok(Self {
+            look,
+            face,
+            surface: look.surface(face)?,
+            border: look.border(face)?,
+        })
+    }
+
+    /// Whether this face is on another with all of it, once some of it is. Or none
+    /// if that is not clear.
+    fn is_all_on(&self, other: &Self) -> Option<bool> {
+        let none = |known: &Self, points: &[Point3], what: Within| {
+            let within = |p: &Point3| {
+                known
+                    .look
+                    .within(known.face, &*known.surface, &known.border, *p)
+            };
+            let seen: Vec<Within> = points.iter().map(within).collect();
+            if seen.contains(&what) {
+                Some(false)
+            } else {
+                (!seen.contains(&Within::Unclear)).then_some(true)
+            }
+        };
+        let leaves = none(other, &self.border.points, Within::Outside);
+        let crossed = none(self, &other.border.points, Within::Inside);
+        match (leaves, crossed) {
+            (Some(false), _) | (_, Some(false)) => Some(false),
+            (Some(true), Some(true)) => Some(true),
+            _ => None,
+        }
+    }
+}
+
 /// The faces of the file that each face of `whole` is on, from the bodies that it
 /// was made of.
 pub fn origins(
@@ -170,11 +398,13 @@ pub fn origins(
     parts: &[(&Body, &Look<'_>)],
 ) -> Result<Vec<Vec<u32>>, String> {
     let look = Look::new(topology, whole.solid)?;
+    let mut known: HashMap<(usize, usize), Known<'_>> = HashMap::new();
     let mut found = Vec::with_capacity(whole.faces.len());
     for (face, said) in whole.faces.iter().enumerate() {
         let places = look.places(face)?;
+        let here = Known::new(&look, face)?;
         let mut on: BTreeSet<u32> = BTreeSet::new();
-        for (part, own) in parts {
+        for (k, (part, own)) in parts.iter().enumerate() {
             for (other, number) in part.faces.iter().enumerate() {
                 let number = number[0];
                 let surface = own.surface(other)?;
@@ -187,19 +417,23 @@ pub fn origins(
                 if is(Seen::On { same: false }) {
                     return Err(format!("face {number} is on a border and turned inwards"));
                 }
+                let partly = format!("only a part of a face comes from face {number}");
+                let unclear = format!("whether a face comes from face {number} is not clear");
                 match (is(Seen::On { same: true }), is(Seen::Off)) {
-                    (true, true) => {
-                        return Err(format!("only a part of a face comes from face {number}"))
-                    }
                     (true, false) => {
-                        on.insert(number);
+                        let there = match known.entry((k, other)) {
+                            Entry::Occupied(known) => known.into_mut(),
+                            Entry::Vacant(new) => new.insert(Known::new(own, other)?),
+                        };
+                        match here.is_all_on(there) {
+                            Some(true) => on.insert(number),
+                            Some(false) => return Err(partly),
+                            None => return Err(unclear),
+                        };
                     }
+                    (true, true) => return Err(partly),
                     // A face that is small for the triangles of the other.
-                    (false, false) if !is_said => {
-                        return Err(format!(
-                            "whether a face comes from face {number} is not clear"
-                        ))
-                    }
+                    (false, false) if !is_said => return Err(unclear),
                     (false, false) => {
                         on.insert(number);
                     }
@@ -274,6 +508,50 @@ fn nothing_lost(
         }
     }
     Ok(())
+}
+
+/// Points along a curve, with both ends.
+fn along(curve: &dyn Curve) -> Vec<Point3> {
+    let (from, to) = curve.range();
+    let steps = STEPS.max(curve.pieces());
+    let at = |i: usize| curve.at((to - from).mul_add(i as f64 / steps as f64, from));
+    let mut points: Vec<Point3> = (0..=steps).map(at).collect();
+    [points[0], points[steps]] = curve.ends();
+    points
+}
+
+/// The point of a curve that is closest to `p`: the best of those along it, and
+/// then by thirds between its two neighbours. With the place in [`along`] of the
+/// one before it.
+fn nearest_on(curve: &dyn Curve, p: Point3) -> (usize, Point3) {
+    let (from, to) = curve.range();
+    let steps = STEPS.max(curve.pieces());
+    let step = (to - from) / steps as f64;
+    let far = |q: Point3| (q - p).length();
+    let at = |i: usize| step.mul_add(i as f64, from);
+    let best = (0..=steps).min_by(|&i, &j| far(curve.at(at(i))).total_cmp(&far(curve.at(at(j)))));
+    let best = best.unwrap_or(0);
+    // Where a closed curve starts it also ends, and `p` may be beside either.
+    let is_end = best == 0 || best == steps;
+    let other = is_end.then_some(steps - best);
+    let refined = [Some(best), other].into_iter().flatten().map(|best| {
+        let (mut low, mut high) = (at(best.saturating_sub(1)), at((best + 1).min(steps)));
+        for _ in 0..80 {
+            let third = (high - low) / 3.0;
+            if far(curve.at(low + third)) <= far(curve.at(high - third)) {
+                high -= third;
+            } else {
+                low += third;
+            }
+        }
+        let t = 0.5 * (low + high);
+        let before = ((t - from) / step).clamp(0.0, (steps - 1) as f64);
+        (before as usize, curve.at(t))
+    });
+    let [start, end] = curve.ends();
+    let all = [(0, start), (steps - 1, end)].into_iter().chain(refined);
+    let nearest = all.min_by(|a, b| far(a.1).total_cmp(&far(b.1)));
+    nearest.unwrap_or((0, p))
 }
 
 fn faces_of(all: &Triangulation, count: usize, chord: f64, near: f64) -> Vec<Face> {
