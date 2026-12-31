@@ -36,7 +36,7 @@ describe("the end of the slider", () => {
 
 describe("the load under the answer", () => {
   test("promises an answer as soon as there is a mesh to work one out with", async () => {
-    const { state, store } = await show();
+    const { state, store, select } = await show();
     expect(words()).toContain("Drag to set it");
     expect(slider().title).not.toContain("answer");
     // A plain bar is solved without a mesh of its own.
@@ -45,6 +45,10 @@ describe("the load under the answer", () => {
     expect(state().results).toEqual({});
     expect(words()).toContain("Try another load");
     expect(slider().title).toContain("The answer follows it.");
+    // The mesh is too large to keep the answer ready.
+    act(() => store.update((current) => patchSlice(current, "live", { refused: { stiffnessKey: select.liveNeeds(current)!.stiffnessKey, refusal: "too_large" } })));
+    expect(words()).toContain("Drag to set it");
+    expect(slider().title).not.toContain("answer");
   });
 
   test("follows the hand on the part, and is stored once it is let go, as one step", async () => {

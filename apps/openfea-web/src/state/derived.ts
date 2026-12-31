@@ -590,8 +590,10 @@ export function createWorkspaceSelectors() {
     const picture = livePicture(state);
     return picture ? picture.perMm * liveAnswer(state)!.figures.movementMm.value : undefined;
   };
+  /** Why the answer cannot follow a load of the open study, once that was tried. */
+  const liveRefusal = (state: WorkspaceState) => (state.live.refused && state.live.refused.stiffnessKey === liveNeeds(state)?.stiffnessKey ? state.live.refused.refusal : null);
   const live = createSelector(
-    (state: WorkspaceState) => [isBeyondRun(state) ? liveAnswer(state) : null, state.live.isSolving, state.live.refused?.stiffnessKey === liveNeeds(state)?.stiffnessKey ? state.live.refused?.refusal ?? null : null, answerAtOpenSize(state) ?? (state.live.before?.setup === openSetup(state) ? state.live.before?.text : null) ?? null, state.viewer.pulled !== null, viewMode(state) === "results" && resultFields(state).length > 0 && !livePicture(state)],
+    (state: WorkspaceState) => [isBeyondRun(state) ? liveAnswer(state) : null, state.live.isSolving, liveRefusal(state), answerAtOpenSize(state) ?? (state.live.before?.setup === openSetup(state) ? state.live.before?.text : null) ?? null, state.viewer.pulled !== null, viewMode(state) === "results" && resultFields(state).length > 0 && !livePicture(state)],
     (said, isSolving, refusal, before, isPulled, showsLastRun) => ({ answer: said, isSolving, refusal, before, isPulled, showsLastRun })
   );
   /** What the strip over the view says of the open study, and what it offers. */
@@ -688,7 +690,7 @@ export function createWorkspaceSelectors() {
     frameIndexes, visualFramePosition, visualOrdinalPosition, visibleFields, playbackCacheKey,
     activeResultSelection, resultDisplayEligible, canonicalField, colorScaleKey, colorScale, pins, resolvedProbes, sectionContours, automaticDeformationFactor,
     viewMode, drawnView, quantities, cases, shownCase, newLoadCase, caseResults, shapes, positions, resultPositions, bentShape, drawnBent, showsModes,
-    modelBodyIds, gaps, movement, takeOver, answer, staticAnswer, awaitsRule, figuresAreUnreal, meshCheck, comparesTwoMeshes, trust, notJudgedWithin, outline, openRow, naturalFrequencies, canSolve, canRun, isMeshed, canFollowLoad, checkStep, canUndo, canRedo, runError, meshError, meshObstacle, runProgress, notice, liveNeeds, liveFigures, liveAnswer, holdsToText, livePicture, liveMovementPeak, openSetup, openSize, isBeyondRun, answerAtOpenSize, strip, answerActions, panelActions, phonePanelActions, reportDisabled,
+    modelBodyIds, gaps, movement, takeOver, answer, staticAnswer, awaitsRule, figuresAreUnreal, meshCheck, comparesTwoMeshes, trust, notJudgedWithin, outline, openRow, naturalFrequencies, canSolve, canRun, isMeshed, canFollowLoad, liveRefusal, checkStep, canUndo, canRedo, runError, meshError, meshObstacle, runProgress, notice, liveNeeds, liveFigures, liveAnswer, holdsToText, livePicture, liveMovementPeak, openSetup, openSize, isBeyondRun, answerAtOpenSize, strip, answerActions, panelActions, phonePanelActions, reportDisabled,
     assignedFaceTints, loadMarkers, caseLoadMarkers, resultLoadMarkers, holeWallPicking, boxedEntry, shownStep, shownEntry, pickedFor, pulledLoadId, supportMarkers, printLayerOrientation, meshPreviewSurface
   };
 }

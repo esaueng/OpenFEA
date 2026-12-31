@@ -137,6 +137,8 @@ describe("a mesh nobody asked for", () => {
     const { store, meshes, requests, documents, services } = made;
     void meshes.prepare();
     documents.setMeshSizing({ preset: "fine" });
+    // Nothing says any more that the part is being meshed.
+    expect(store.getState().mesh.ahead).toBeNull();
     await requests[0]!.finish();
     expect(nodes(made)).not.toBe(4242);
     expect(store.getState().mesh).toMatchObject({ ahead: null, failure: null });

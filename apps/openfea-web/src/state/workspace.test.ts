@@ -366,6 +366,25 @@ describe("opening another project", () => {
     expect(await names()).toContain("Mine");
   });
 
+  test("a sample whose page closes before its mesh is saved is still one that nobody changed", async () => {
+    let finish = () => undefined as void;
+    const generateMesh = async (_id: string, _preset: string, study: Study) => {
+      await new Promise<void>((resolve) => { finish = resolve; });
+      return { study: withGeneratedMesh(study), message: "" };
+    };
+    const { workspace } = start({ services: { generateMesh: generateMesh as never } });
+    await workspace.projects.loadSample();
+    await workspace.persistence.flush();
+    finish();
+    await vi.waitFor(() => expect(activeStudyOf(workspace).meshSettings.summary?.source).toBe("core_solver"));
+    window.dispatchEvent(new Event("pagehide"));
+    const { workspace: again } = start({ opened: await createProjectStorage().openLast() });
+    expect(activeStudyOf(again).meshSettings.summary?.source).toBe("core_solver");
+    await create(again);
+    await again.persistence.flush();
+    expect(await names()).toEqual(["New part"]);
+  });
+
   test("only a sample whose answer can follow a load is meshed before its first run", async () => {
     const generateMesh = vi.fn(() => new Promise(() => undefined));
     const { workspace } = start({ services: { generateMesh: generateMesh as never } });

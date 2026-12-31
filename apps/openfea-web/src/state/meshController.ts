@@ -18,13 +18,8 @@ const savesData = () => Boolean((navigator as Navigator & { connection?: { saveD
 export function createMeshController(runtime: WorkspaceRuntime, services: MeshServices, hooks: { /** Makes a change to the project that is none of the user's. */ amend?: (change: () => void) => void } = {}) {
   const { store, select, edits } = runtime;
   let convergenceAbort: AbortController | null = null;
-  // Each mesh made ahead takes a new number. One that holds an old number is not used.
-  let aheadGeneration = 0;
 
-  function dropAhead(): void {
-    aheadGeneration += 1;
-    store.update((state) => (state.mesh.ahead ? patchSlice(state, "mesh", { ahead: null }) : state));
-  }
+  const dropAhead = () => store.update((state) => (state.mesh.ahead ? patchSlice(state, "mesh", { ahead: null }) : state));
 
   function fail(studyId: string, message: string, logMessage = message): void {
     store.update((state) => withMessage(patchSlice(state, "mesh", { active: null, failure: { studyId, message } }), logMessage));
@@ -40,24 +35,25 @@ export function createMeshController(runtime: WorkspaceRuntime, services: MeshSe
       const { project, displayModel } = state.document;
       const study = studyOf(state);
       if (!project || !displayModel || !study || select.isMeshed(state) || isSolving(state) || state.mesh.active || select.meshObstacle(state) || savesData()) return;
-      const own = ++aheadGeneration;
-      store.update((current) => patchSlice(current, "mesh", { ahead: { studyId: study.id } }));
+      const own = { studyId: study.id };
+      // Another one, or none, is there once this one is not to be used any more.
+      const isWanted = () => store.getState().mesh.ahead === own;
+      store.update((current) => patchSlice(current, "mesh", { ahead: own }));
       try {
         const meshed = await services.generateMesh(study.id, study.meshSettings.preset, study, displayModel);
-        if (own !== aheadGeneration) return;
         const { document } = store.getState();
         const latest = studyById(document.project, study.id);
         // A run that started meanwhile has a mesh of its own, and its results would be outdated with this one.
-        if (!document.project || latest?.meshSettings !== study.meshSettings || isSolving(store.getState()) || meshInputsSignature(document.project, latest) !== meshInputsSignature(project, study)) return;
+        if (!isWanted() || !document.project || !latest || isSolving(store.getState()) || meshInputsSignature(document.project, latest) !== meshInputsSignature(project, study)) return;
         const amend = hooks.amend ?? ((change) => change());
         amend(() => store.update((current) => withLogNote({
           ...current,
           document: amendProject(current.document, reasonAfterMeshing(current, study.id), (latestProject) => replaceStudy(latestProject, { ...latest, meshSettings: meshed.study.meshSettings }))
         }, meshed.message)));
       } catch (error) {
-        if (own === aheadGeneration && !isAbortError(error)) store.update((current) => withLogNote(current, `The part could not be meshed before a run: ${errorMessage(error, "unknown reason")}`));
+        if (isWanted() && !isAbortError(error)) store.update((current) => withLogNote(current, `The part could not be meshed before a run: ${errorMessage(error, "unknown reason")}`));
       } finally {
-        if (own === aheadGeneration) dropAhead();
+        if (isWanted()) dropAhead();
       }
     },
 

@@ -478,6 +478,7 @@ export function settleWorkspace(previous: WorkspaceState, next: WorkspaceState):
     state = settleResultCurrency(state);
   }
   state = settleFailures(previous, state);
+  state = settleMeshAhead(previous, state);
   if (state.imports.sizeQuestion && isSetUp(state)) state = patchSlice(state, "imports", { sizeQuestion: null });
   const study = studyOf(state);
   const previousStudy = studyOf(previous);
@@ -550,6 +551,14 @@ function settleFailures(previous: WorkspaceState, state: WorkspaceState): Worksp
   const settledRun = settled(previous.run, state.run);
   const run = stoppedStudyId && studyById(before, stoppedStudyId) !== studyById(now, stoppedStudyId) ? { ...settledRun, stoppedStudyId: null } : settledRun;
   return run === state.run && mesh === state.mesh ? state : { ...state, run, mesh };
+}
+
+/** A mesh made ahead is for the size the study had. With another one it is not used, so nothing speaks of it any more. */
+function settleMeshAhead(previous: WorkspaceState, state: WorkspaceState): WorkspaceState {
+  const { ahead } = state.mesh;
+  if (!ahead || previous.document.project === state.document.project) return state;
+  const meshOf = ({ document }: WorkspaceState) => studyById(document.project, ahead.studyId)?.meshSettings;
+  return meshOf(previous) === meshOf(state) ? state : patchSlice(state, "mesh", { ahead: null });
 }
 
 /** Why results are outdated once their study has a new mesh: the edit before it, where there was one. */

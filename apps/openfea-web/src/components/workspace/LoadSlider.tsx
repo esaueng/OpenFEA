@@ -42,8 +42,9 @@ function Slider({ load }: { load: Load }) {
   const stored = storedQuantity(load, "value")!;
   const onScreen = useWorkspaceState((state) => (state.viewer.pulled?.ref.id === load.id ? state.viewer.pulled.stored : stored));
   const holdsTo = useWorkspaceState((state) => (select.pulledLoadId(state) === load.id ? select.liveAnswer(state)?.holdsTo : undefined));
+  const isRefused = useWorkspaceState((state) => select.liveRefusal(state) !== null);
   // Without a run and without a mesh there is nothing to work out an answer with.
-  const hasAnswer = useWorkspaceState((state) => Boolean(select.resultData(state)) || select.canFollowLoad(state));
+  const hasAnswer = useWorkspaceState((state) => Boolean(select.resultData(state)) || (select.canFollowLoad(state) && !isRefused));
   /** What moves the load and has not let go of it: a press, or held keys. */
   const hold = useRef<{ by: "hand" | "keys"; forget: () => void } | null>(null);
   /** The browser goes on with a press after Escape, or after a run took the size. It moves nothing any more. */
@@ -116,7 +117,7 @@ function Slider({ load }: { load: Load }) {
           value={size}
           aria-label={`${name}, size`}
           aria-valuetext={holdsTo ? `${text}, holds to ${holdsTo.text}` : text}
-          title={hasAnswer ? `Drag to try another size of ${name}. The answer follows it.` : `Drag to set the size of ${name}`}
+          title={hasAnswer && !isRefused ? `Drag to try another size of ${name}. The answer follows it.` : `Drag to set the size of ${name}`}
           onFocus={() => {
             isSpent.current = false;
             setLiveInvited(true);
