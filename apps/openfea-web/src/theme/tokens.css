@@ -56,6 +56,17 @@
   --color-success: #7ddb95;
   --color-success-tint: #1d3326;
 
+  /* ── View cube ────────────────────────────────────────── */
+  /* As in OpenZCAD: a side seen straight on, one seen from its edge, and the axes, which
+     have the red, green and blue they have in every CAD program. */
+  --color-cube: #3a4450;
+  --color-cube-turned: #222a34;
+  --color-cube-hover: #4a5767;
+  --color-cube-seam: #12161a;
+  --color-axis-x: #ef6a6a;
+  --color-axis-y: #6fd66f;
+  --color-axis-z: #5f8fef;
+
   /* ── Typography ───────────────────────────────────────── */
   --font-ui: 'Archivo', system-ui, -apple-system, sans-serif;
   /* Only for the log and the names of keys. */
@@ -210,6 +221,13 @@
   --color-error-tint: #fae7e5;
   --color-success: #1d6b3a;
   --color-success-tint: #e4f3e8;
+  --color-cube: #ffffff;
+  --color-cube-turned: #d9d9d9;
+  --color-cube-hover: #e2e9f8;
+  --color-cube-seam: #8e8e93;
+  --color-axis-x: #a92c29;
+  --color-axis-y: #1b6a2e;
+  --color-axis-z: #2757ba;
   --shadow-card: 0 1px 3px rgba(18, 22, 29, 0.12);
   --shadow-panel: 0 6px 18px rgba(18, 22, 29, 0.16);
   color-scheme: light;

@@ -181,6 +181,15 @@ async function run() {
     console.log(`${direction}: load restored; results marked outdated in the UI and absent from the saved file.`);
   }
   await restore(projectFile, ui);
+  // A press on the view cube moves the camera, and the camera turns the cube. The side that is seen straight on leads to the one behind it.
+  for (const [pressed, seen] of [["Left", "Left"], ["Left", "Right"], ["Right", "Left"]]) {
+    await waitFor(`${pressed} on the view cube, and then the view from the ${seen}`, () => callInPage(cdp, (pressed, seen) => {
+      const shown = (side) => [...document.querySelectorAll(".cube-facet")].find((facet) => facet.style.display !== "none" && facet.querySelector(".cube-name")?.textContent === side);
+      if (shown(seen)?.style.getPropertyValue("--cube-facing") === "1.000") return true;
+      shown(pressed)?.querySelector(".cube-target").dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      return false;
+    }, pressed, seen));
+  }
   await callInPage(cdp, async variant => {
     const store = await import('/src/lib/localResultsStore.ts');
     await store.saveLocalRunVariantResult('run-local-history-proof', 'Side', variant);

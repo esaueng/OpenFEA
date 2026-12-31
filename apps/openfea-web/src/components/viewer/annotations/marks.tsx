@@ -1,5 +1,5 @@
 import { Line } from "@react-three/drei";
-import { getRootState, type ThreeEvent, useThree } from "@react-three/fiber";
+import { type ThreeEvent, useThree } from "@react-three/fiber";
 import { type ReactNode, useEffect } from "react";
 import * as THREE from "three";
 import { isPickClick } from "../selection";
@@ -17,9 +17,9 @@ export function MarkButton({ onOpen, children }: { onOpen: () => void; children:
   const interaction = useThree((state) => state.internal.interaction);
   useEffect(() => () => { canvas.style.cursor = ""; }, [canvas]);
 
-  /** The part can lie in front of the mark, and is then what a click picks. The view cube has a raycaster of its own. */
+  /** The part can lie in front of the mark, and is then what a click picks. */
   function isFirst(mark: THREE.Object3D): boolean {
-    let object: THREE.Object3D | null | undefined = raycaster.intersectObjects(interaction.filter((each) => getRootState(each)?.raycaster === raycaster))[0]?.object;
+    let object: THREE.Object3D | null | undefined = raycaster.intersectObjects(interaction)[0]?.object;
     while (object && object !== mark) object = object.parent;
     return Boolean(object);
   }

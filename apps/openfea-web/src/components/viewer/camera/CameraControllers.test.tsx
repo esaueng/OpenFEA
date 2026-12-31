@@ -4,7 +4,7 @@ import * as THREE from "three";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { mountScene, type TestScene } from "../sceneTestHarness";
 import { BoundsCameraReset, DemandOrbitControls, KeepInMiddle } from "./CameraControllers";
-import { type Covered, NOTHING_COVERED, type ViewerOrbitControls } from "./cameraPoses";
+import { type Covered, NOTHING_COVERED, turnByDrag, type ViewerOrbitControls } from "./cameraPoses";
 
 let scene: TestScene | undefined;
 afterEach(async () => {
@@ -38,6 +38,29 @@ function Bench({ covered, signal = 0 }: { covered: Covered; signal?: number }) {
 }
 
 const cameraPosition = () => scene!.state.camera.position.clone();
+
+test("a drag on the view cube turns the view at once by the angle of one on the part, up to the pole, and does not run on", async () => {
+  const controls: { current: ViewerOrbitControls | null } = { current: null };
+  scene = await mountScene(<DemandOrbitControls controlsRef={controls} />);
+  const { camera } = scene.state;
+  const { target } = controls.current!;
+  camera.up.set(0, 0, 1);
+  camera.position.copy(target).add(new THREE.Vector3(10, 0, 0));
+  controls.current!.update();
+  const seenFrom = () => camera.position.clone().sub(target).toArray().map((value) => Math.round(value * 100) / 100 + 0);
+
+  // A quarter of the height is a quarter of a turn.
+  turnByDrag(controls.current!, -200, 0, 800);
+  expect(seenFrom()).toEqual([0, 10, 0]);
+  expect(controls.current!.enableDamping).toBe(true);
+  for (let frame = 0; frame < 5; frame += 1) await scene.frame();
+  expect(seenFrom()).toEqual([0, 10, 0]);
+
+  turnByDrag(controls.current!, 0, 100, 800);
+  expect(seenFrom()).toEqual([0, 7.07, 7.07]);
+  turnByDrag(controls.current!, 0, 900, 800);
+  expect(seenFrom()).toEqual([0, 0, 10]);
+});
 
 describe("camera framing", () => {
   test("leaves the view alone until the part changes or the user asks", async () => {

@@ -91,6 +91,17 @@ describe("design token contrast", () => {
     }
   });
 
+  test("the names on the view cube and the letters of its axes stay legible", () => {
+    for (const theme of THEMES) {
+      for (const side of ["--color-cube", "--color-cube-turned", "--color-cube-hover"]) {
+        expect(contrastRatio(token(theme, "--color-text"), token(theme, side)), `${theme} name on ${side}`).toBeGreaterThanOrEqual(4.5);
+      }
+      for (const axis of ["x", "y", "z"]) {
+        expect(contrastRatio(token(theme, `--color-axis-${axis}`), token(theme, "--color-viewport-bg")), `${theme} ${axis}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
   test("each status and the text beside it stay legible on its tint", () => {
     for (const theme of THEMES) {
       // A missed goal is told by its word and its colour, on no ground of its own.
@@ -184,7 +195,8 @@ describe("design token contrast", () => {
       .filter((match) => isBlue(channels(match[2]!)))
       .map((match) => match[1]!))];
     expect(blueTokens).toContain("--color-action");
-    expect(blueTokens.filter((name) => !COBALT.includes(name))).toEqual([]);
+    // Z is blue in every CAD program.
+    expect(blueTokens.filter((name) => !COBALT.includes(name))).toEqual(["--color-axis-z"]);
 
     const written = sheets.slice(1).flatMap((sheet) => [...sheet.matchAll(/#([0-9a-fA-F]{6})\b|#([0-9a-fA-F]{3})\b|rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)/g)]).filter((match) => {
       const hex = match[1] ?? (match[2] ? [...match[2]].map((digit) => digit + digit).join("") : undefined);

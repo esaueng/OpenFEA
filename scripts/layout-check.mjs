@@ -59,8 +59,8 @@ function measure({ layer, minTarget, known }) {
   }
 
   const controls = [...root.querySelectorAll("button, a[href], input, select, textarea, summary, [role=button], [role=treeitem], [role=slider], [role=separator][tabindex]")]
-    // The skip link is above the window until it has the focus.
-    .filter((control) => isShown(control) && !control.matches(".skip-link"));
+    // The skip link is above the window until it has the focus. The view cube is no row of boxes: cubeGeometry.test.ts measures its targets.
+    .filter((control) => isShown(control) && !control.closest(".skip-link, .view-cube"));
 
   for (const control of controls) {
     // The label of a tick belongs to its target.
@@ -138,7 +138,8 @@ function measure({ layer, minTarget, known }) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   while (walker.nextNode()) {
     const element = walker.currentNode.parentElement;
-    if (!walker.currentNode.data.trim() || !isShown(element) || element.closest("option, script, style")) continue;
+    // The names on the cube lie on its sides, and are measured there too.
+    if (!walker.currentNode.data.trim() || !isShown(element) || element.closest("option, script, style, .view-cube")) continue;
     const range = document.createRange();
     range.selectNodeContents(walker.currentNode);
     const rects = [...range.getClientRects()].filter(({ width }) => width > 1);

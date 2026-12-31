@@ -76,8 +76,12 @@ button at its top folds it away, and **Setup** brings it back. Below the lines:
 - **Tables** opens a [table](#tables) under the part.
 
 **The tools of the view** are under the view cube: fit the part, cut it open, show
-all labels, and on a result draw it bent or with its elements. Click a side or a
-corner of the cube to look from there.
+all labels, and on a result draw it bent or with its elements.
+
+**The view cube** turns with the part and shows where X, Y and Z point. Click a side
+or a corner to look from there, click the side you look at for the one behind it, or
+drag the cube to turn the view. With the keyboard, go to the cube with Tab, from one
+side or corner to the next with the arrow keys, and press Enter.
 
 **The answer strip** at the bottom says where the open study stands: it asks
 for [what is still missing](#what-is-missing), shows how far a run is, and after a
