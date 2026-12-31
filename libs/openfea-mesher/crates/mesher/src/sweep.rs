@@ -16,12 +16,13 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use openfea_tetra::math::{HashMap, HashSet, Point3, Vec3};
-use openfea_tetra::{TetraOptions, TetraReport, TriangleSurface, summarize, tetrahedralize};
+use openfea_tetra::{TetraOptions, TetraReport, TriangleSurface, summarize};
 
 use crate::bend;
 use crate::demand::ease;
 use crate::elements::{Layer, Sheet};
 use crate::layer::{Corner, Leaning};
+use crate::local::Local;
 use crate::prepare::Prepared;
 use crate::section::{Flat, Section, Wall, fill, folded};
 use crate::shorter::{Joint, Line, Shorter};
@@ -29,7 +30,7 @@ use crate::straight::across;
 use crate::stretch::{LARGEST, Longer, Stretching, layers};
 use crate::surface::{CurveNodes, SurfaceMesh, SurfaceReport};
 use crate::twist;
-use crate::volume::{SolidMesh, most_tets, sicn};
+use crate::volume::{self, SolidMesh, most_tets, sicn};
 use crate::work::{Side, Sides};
 use crate::{MeshError, MeshOptions, SurfaceDefect};
 
@@ -612,7 +613,8 @@ const fn ten_nodes(nodes: usize, tets: usize, outer: usize, triangles: usize) ->
     nodes + (4 * (nodes + tets) + 3 * triangles - 2 * outer) / 4
 }
 
-/// The mesh of the whole part, from the surface of the shorter one.
+/// The mesh of the whole part, from the surface of the shorter one. `local` are
+/// the sizes on single faces of the whole one.
 ///
 /// # Errors
 /// Refuses a mesh that fails a check, as everywhere.
@@ -621,6 +623,7 @@ pub fn whole<'a>(
     part: &Shorter<'a>,
     short: SurfaceMesh<'_>,
     options: &MeshOptions,
+    local: Option<&Local>,
     longer: Longer,
 ) -> Result<Made<'a>, MeshError> {
     let limit = options.max_nodes.unwrap_or(usize::MAX);
@@ -650,7 +653,7 @@ pub fn whole<'a>(
             least = least.min(count);
             continue;
         }
-        let filled = Filled::new(&pieces, &sweeps, &short, options)?;
+        let filled = Filled::new(&pieces, &sweeps, &short, options, local)?;
         prepared.count(0, filled.tets.len());
         match plan(&mut sweeps, filled.ten_nodes, true) {
             Ok(factor) => {
@@ -730,6 +733,7 @@ pub fn whole<'a>(
             bulge,
             open,
         }),
+        sized_faces: Vec::new(),
     };
     Ok(Made::Mesh(Box::new(mesh.checked()?)))
 }
@@ -752,6 +756,7 @@ impl Filled {
         sweeps: &[Sweep],
         short: &SurfaceMesh<'_>,
         options: &MeshOptions,
+        local: Option<&Local>,
     ) -> Result<Self, MeshError> {
         let mut input = TriangleSurface {
             positions: pieces.positions.clone(),
@@ -790,7 +795,7 @@ impl Filled {
             max_tets: most_tets(options),
             ..TetraOptions::default()
         };
-        let made = tetrahedralize(&input, &wanted)?;
+        let made = volume::fill(&input, &wanted, local)?;
         Ok(Self {
             ten_nodes: ten_nodes(made.positions.len(), made.tets.len(), outer, triangles),
             positions: made.positions,

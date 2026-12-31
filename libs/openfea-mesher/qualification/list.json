@@ -3,6 +3,8 @@
     "The parts that OpenFEA's own mesher has to mesh before it may take the place of Gmsh.",
     "Checked by libs/openfea-cad/tests/qualification.rs: pnpm --filter @openfea/mesher test:qualification",
     "sizes: the element sizes of the app's presets medium, its default, and fine for the part, in the unit of the part.",
+    "file: the name of its file, if that is not its own name: a part can be on the list again with other sizes.",
+    "faceSizes: sizes on single faces, by the numbers of the faces and in the unit of the part. They hold at every one of its sizes.",
     "maxNodes: the most nodes the app takes for the part. voids: the volumes of closed voids inside.",
     "notMeshedYet: a part that should be meshed and is not, with the sizes at which it is not. The check fails once one of them is meshed, and then that size goes.",
     "excluded: the reason why no mesher can be expected to mesh the part. How both came about: docs/architecture/mesher.md"
@@ -77,6 +79,15 @@
     {"name": "tangent-sphere", "source": "OpenZCAD", "standsFor": ["tangent faces"], "sizes": {"medium": 2.45, "fine": 1.63}, "maxNodes": 97982},
     {"name": "tapped-block", "source": "OpenZCAD", "standsFor": ["thread"], "sizes": {"medium": 1.45, "fine": 0.964}, "maxNodes": 111043},
     {"name": "thin-fin-block", "source": "OpenZCAD", "standsFor": ["thin wall"], "sizes": {"medium": 2.98, "fine": 2.16}, "maxNodes": 104614},
-    {"name": "tiny-details", "source": "OpenZCAD", "standsFor": ["fine detail"], "sizes": {"medium": 18.1, "fine": 12.0}, "maxNodes": 131877}
+    {"name": "tiny-details", "source": "OpenZCAD", "standsFor": ["fine detail"], "sizes": {"medium": 18.1, "fine": 12.0}, "maxNodes": 131877},
+    {"name": "validation-plate-fine-hole", "file": "validation-plate", "source": "OpenZCAD", "standsFor": ["local size"], "sizes": {"medium": 6.0, "fine": 4.0}, "faceSizes": [{"face": 5, "size": 1.5}], "maxNodes": 138916},
+    {"name": "demo-bracket-fine-holes", "file": "demo-bracket", "source": "OpenZCAD", "standsFor": ["local size"], "sizes": {"medium": 4.89, "fine": 3.26}, "faceSizes": [{"face": 1, "size": 1.0}, {"face": 2, "size": 1.0}], "maxNodes": 122314},
+    {"name": "pipe-tee-fine-branch", "file": "pipe-tee", "source": "OpenZCAD", "standsFor": ["local size"], "sizes": {"medium": 3.04, "fine": 2.0}, "faceSizes": [{"face": 5, "size": 1.0}], "maxNodes": 148743},
+    {"name": "ring-torus-fine", "file": "ring-torus", "source": "OpenZCAD", "standsFor": ["local size"], "sizes": {"medium": 3.57, "fine": 2.38}, "faceSizes": [{"face": 0, "size": 1.2}], "maxNodes": 120260},
+    {"name": "fillet-variable-fine-fillet", "file": "fillet-variable", "source": "OpenZCAD", "standsFor": ["local size"], "sizes": {"medium": 3.74, "fine": 2.49}, "faceSizes": [{"face": 6, "size": 0.8}], "maxNodes": 100586},
+    {"name": "spur-gear-fine-tooth", "file": "spur-gear", "source": "OpenZCAD", "standsFor": ["local size"], "sizes": {"medium": 2.84, "fine": 1.9}, "faceSizes": [{"face": 2, "size": 0.3}, {"face": 4, "size": 0.3}], "maxNodes": 121867},
+    {"name": "boss-root-fillet-inch-fine-root", "file": "boss-root-fillet-inch", "source": "OpenZCAD", "standsFor": ["local size"], "sizes": {"medium": 0.1516, "fine": 0.1012}, "faceSizes": [{"face": 8, "size": 0.03}], "maxNodes": 119181},
+    {"name": "thin-tray-fine-floor", "file": "thin-tray", "source": "OpenZCAD", "standsFor": ["local size"], "sizes": {"medium": 3.88, "fine": 1.94}, "faceSizes": [{"face": 5, "size": 1.2}], "maxNodes": 166666},
+    {"name": "box-with-bore-fine-bore", "file": "box-with-bore", "source": "OpenFEA fixture", "standsFor": ["local size"], "sizes": {"medium": 3.74, "fine": 2.49}, "faceSizes": [{"face": 6, "size": 0.8}], "maxNodes": 103434}
   ]
 }

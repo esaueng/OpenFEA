@@ -49,7 +49,12 @@ export type MeshStepOptions = {
   elementsPerCircle?: number;
   /** Elements get longer or larger to stay within it. */
   maxNodes?: number;
+  /** Sizes for the elements on single faces, by the numbers that `readStep` gives them. From the face they grow by half the distance. */
+  faceSizes?: ReadonlyArray<{ face: number; size: number }>;
 };
+
+/** What became of a size on a face: `docs/architecture/mesher.md` says what each number means. */
+export type FaceSizeMade = { face: number; requestedSize: number; usedSize: number | null; meanEdge: number | null; longestEdge: number | null; unused: "not-finer" | "no-such-face" | "finer-rule" | null };
 
 /** Ten-node tetrahedra that passed every check of the mesher (docs/architecture/mesher.md). */
 export type SolidMesh = {
@@ -69,6 +74,8 @@ export type SolidMesh = {
   stretching: { factor: number; across: number; twist: number; walls: number; panel: number; runs: Array<{ from: [number, number, number]; to: [number, number, number]; factor: number }>; neededNodes: number | null; maxNodes: number } | null;
   /** Edges on curved faces that had to stay straight: where, and by how much they are off. */
   straightened: Array<{ faces: [number, number]; at: [number, number, number]; by: number; length: number }>;
+  /** One for each size asked for on a face, in the same order. */
+  faceSizes: FaceSizeMade[];
 };
 
 type Exports = {
@@ -77,6 +84,8 @@ type Exports = {
   cad_read_step(input: number, length: number, chordRatio: number, angle: number, bodies: number, faces: number, vertices: number, triangles: number): number;
   cad_mesh_step(input: number, length: number, size: number, minSize: number, elementsPerCircle: number, maxNodes: number): number;
   cad_mesh_arena(input: number, length: number, size: number, minSize: number, elementsPerCircle: number, maxNodes: number): number;
+  cad_mesh_step_with(input: number, length: number, options: number, optionsLength: number): number;
+  cad_mesh_arena_with(input: number, length: number, options: number, optionsLength: number): number;
   cad_free(block: number): void;
 };
 
@@ -91,7 +100,7 @@ export type CadReader = {
   readStep(content: Uint8Array, options: CadReadOptions): CadBody[];
   /** A mesh of the only body of the file, or a `CadRefusal`. */
   meshStep(content: Uint8Array, options: MeshStepOptions): SolidMesh;
-  /** The same for a body of Remus as it is, in the bytes of its `serializeSolids`. Lengths, also those of the options, are in its own unit. */
+  /** The same for a body of Remus as it is, in the bytes of its `serializeSolids`. Lengths, also those of the options, are in its own unit, and a face has its place in the body as its number. */
   meshArena(content: Uint8Array, options: MeshStepOptions): SolidMesh;
 };
 
@@ -103,12 +112,9 @@ export async function createCadReader(source: WebAssembly.Module | BufferSource)
   /** What `call` answers about the file, copied out of the memory of the module. */
   function answerTo(content: Uint8Array, call: (exports: Exports, input: number) => number): ArrayBuffer {
     exports ??= new WebAssembly.Instance(module, {}).exports as unknown as Exports;
-    const { memory, cad_alloc, cad_free } = exports;
+    const { memory, cad_free } = exports;
     try {
-      const input = cad_alloc(content.byteLength);
-      if (!input) throw new CadRefusal("too-large", "no memory for the file");
-      new Uint8Array(memory.buffer, input, content.byteLength).set(content);
-      const block = call(exports, input);
+      const block = call(exports, given(exports, content));
       const [address, length] = new Uint32Array(memory.buffer, block, 2) as unknown as [number, number];
       const answer = memory.buffer.slice(address, address + length);
       cad_free(block);
@@ -121,8 +127,14 @@ export async function createCadReader(source: WebAssembly.Module | BufferSource)
     }
   }
 
-  const mesh = (call: "cad_mesh_step" | "cad_mesh_arena", content: Uint8Array, { size, minSize = 0, elementsPerCircle = 0, maxNodes = 0 }: MeshStepOptions) =>
-    decodeMesh(answerTo(content, (exported, input) => exported[call](input, content.byteLength, size, minSize, elementsPerCircle, maxNodes)));
+  const mesh = (call: "cad_mesh_step" | "cad_mesh_arena", content: Uint8Array, options: MeshStepOptions) =>
+    decodeMesh(answerTo(content, (exported, input) => {
+      const { size, minSize = 0, elementsPerCircle = 0, maxNodes = 0, faceSizes } = options;
+      if (!faceSizes?.length) return exported[call](input, content.byteLength, size, minSize, elementsPerCircle, maxNodes);
+      // Zero stands for the default, which a document leaves out.
+      const document = new TextEncoder().encode(JSON.stringify({ size, minSize: minSize || undefined, elementsPerCircle: elementsPerCircle || undefined, maxNodes: maxNodes || undefined, faceSizes }));
+      return exported[`${call}_with`](input, content.byteLength, given(exported, document), document.byteLength);
+    }));
 
   return {
     readStep: (content, options) => decode(answerTo(content, ({ cad_read_step }, input) => cad_read_step(
@@ -132,6 +144,14 @@ export async function createCadReader(source: WebAssembly.Module | BufferSource)
     meshStep: (content, options) => mesh("cad_mesh_step", content, options),
     meshArena: (content, options) => mesh("cad_mesh_arena", content, options)
   };
+}
+
+/** Puts bytes into the memory of the module, for a call that gives them back. */
+function given({ memory, cad_alloc }: Exports, bytes: Uint8Array): number {
+  const at = cad_alloc(bytes.byteLength);
+  if (!at) throw new CadRefusal("too-large", "no memory for the file");
+  new Uint8Array(memory.buffer, at, bytes.byteLength).set(bytes);
+  return at;
 }
 
 /** The head of an answer, and where its arrays start. Throws the refusal it may hold. */
@@ -147,11 +167,13 @@ type MeshHeader = Pick<SolidMesh, "minSicn" | "coarsening" | "stretching" | "str
   nodes: number;
   tets: number;
   triangles: number;
+  /** Left out where none were asked for. */
+  faceSizes?: FaceSizeMade[];
 };
 
 function decodeMesh(answer: ArrayBuffer): SolidMesh {
   const { header, start } = headerOf<MeshHeader>(answer);
-  const { nodes, tets, triangles, minSicn, coarsening, stretching, straightened } = header;
+  const { nodes, tets, triangles, minSicn, coarsening, stretching, straightened, faceSizes = [] } = header;
   const tetStart = start + 24 * nodes;
   const triangleStart = tetStart + 40 * tets;
   return {
@@ -159,7 +181,7 @@ function decodeMesh(answer: ArrayBuffer): SolidMesh {
     tets: new Uint32Array(answer, tetStart, 10 * tets),
     triangles: new Uint32Array(answer, triangleStart, 6 * triangles),
     faces: new Uint32Array(answer, triangleStart + 24 * triangles, triangles),
-    minSicn, coarsening, stretching, straightened
+    minSicn, coarsening, stretching, straightened, faceSizes
   };
 }
 

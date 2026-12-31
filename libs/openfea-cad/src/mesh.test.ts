@@ -39,6 +39,17 @@ describe("the mesher in cad.wasm", () => {
   it("meshes a body of Remus as it is", () => {
     const body = file("../../openfea-mesher/qualification/bodies/validation-cantilever.arena.json");
     expect(nodesIn(reader.meshArena(body, { size: 9.16 }))).toBeGreaterThan(500);
+    expect(reader.meshArena(body, { size: 9.16, faceSizes: [{ face: 0, size: 3 }] }).faceSizes).toMatchObject([{ face: 0, usedSize: 3 }]);
+  });
+
+  it("makes smaller elements on a single face, and says what became of each size", () => {
+    const without = reader.meshStep(box, { size: 6, minSize: 1.2, elementsPerCircle: 9 });
+    const finer = reader.meshStep(box, { size: 6, minSize: 1.2, elementsPerCircle: 9, faceSizes: [{ face: 0, size: 1.5 }, { face: 99, size: 1 }] });
+    const trianglesOn = ({ faces }: SolidMesh, face: number) => faces.filter((of) => of === face).length;
+    expect(trianglesOn(finer, 0)).toBeGreaterThan(4 * trianglesOn(without, 0));
+    expect(without.faceSizes).toEqual([]);
+    expect(finer.faceSizes).toMatchObject([{ face: 0, requestedSize: 1.5, usedSize: 1.5, unused: null }, { face: 99, requestedSize: 1, usedSize: null, unused: "no-such-face" }]);
+    expect(finer.faceSizes[0]!.meanEdge).toBeLessThan(2);
   });
 
   it("refuses what it can not mesh, with a reason, and works on afterwards", () => {

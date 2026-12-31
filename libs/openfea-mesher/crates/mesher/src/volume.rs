@@ -3,10 +3,14 @@
 use openfea_tetra::math::HashSet;
 use openfea_tetra::math::orient3d;
 use openfea_tetra::math::{Point3, Vec3};
-use openfea_tetra::{FLATTEST, TetraOptions, TetraReport, TriangleSurface, tetrahedralize};
+use openfea_tetra::{
+    FLATTEST, TetMesh, TetraError, TetraOptions, TetraReport, TriangleSurface, tetrahedralize,
+    tetrahedralize_within,
+};
 
 use crate::attempt::Coarsening;
 use crate::carrier::distance;
+use crate::local::{Local, SizedFace};
 use crate::stretch::Stretching;
 use crate::surface::{SurfaceMesh, root};
 use crate::{MeshError, MeshOptions, VolumeDefect};
@@ -27,6 +31,8 @@ pub struct SolidMesh<'a> {
     /// Set when the elements were made longer along straight pieces of the
     /// part for the same reason.
     pub stretched: Option<Stretching>,
+    /// What became of each size asked for on a face, in the same order.
+    pub sized_faces: Vec<SizedFace>,
 }
 
 /// Most tetrahedra a mesh with these options can have.
@@ -56,7 +62,7 @@ pub fn fill_surface<'a>(
         max_tets: most_tets(options),
         ..TetraOptions::default()
     };
-    let filled = tetrahedralize(&input, &wanted)?;
+    let filled = fill(&input, &wanted, surface.size.local().map(AsRef::as_ref))?;
     SolidMesh {
         surface,
         positions: filled.positions,
@@ -64,8 +70,21 @@ pub fn fill_surface<'a>(
         fill: filled.report,
         coarsened: None,
         stretched: None,
+        sized_faces: Vec::new(),
     }
     .checked()
+}
+
+/// Fill a closed surface, inside with no larger edges than `local` allows.
+pub(crate) fn fill(
+    surface: &TriangleSurface,
+    options: &TetraOptions,
+    local: Option<&Local>,
+) -> Result<TetMesh, TetraError> {
+    let Some(local) = local else {
+        return tetrahedralize(surface, options);
+    };
+    tetrahedralize_within(surface, options, &|p| local.at(p, f64::INFINITY))
 }
 
 /// Signed inverse condition number of a tetrahedron: 1 for a regular one, 0
