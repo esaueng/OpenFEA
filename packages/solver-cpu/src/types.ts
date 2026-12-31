@@ -26,7 +26,7 @@ export type CpuSolverOptions = {
   singularTolerance?: number;
   solverMode?: "auto" | "dense" | "sparse";
   method?: "auto" | "dense" | "sparse";
-  /** How sparse systems are solved. Defaults to "auto": direct unless the factor does not fit in memory. */
+  /** How sparse systems are solved. Defaults to "auto", which goes by the size of the model. */
   linearSolver?: LinearSolverMethod;
   /** Numerical kernel to use, for example one with helper threads. Defaults to a shared single-threaded one. */
   kernel?: Kernel;

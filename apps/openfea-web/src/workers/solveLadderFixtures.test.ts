@@ -62,9 +62,9 @@ describe("solve-ladder fixtures", () => {
 
   it("covers static at every rung and the modal/dynamic baseline at 30k", () => {
     const cases = ladderCases();
-    expect(cases.filter((entry) => entry.analysis === "static")).toHaveLength(30);
+    expect(cases.filter((entry) => entry.analysis === "static")).toHaveLength(42);
     expect(cases.filter((entry) => entry.analysis !== "static").every((entry) => entry.rung === "30k")).toBe(true);
-    expect(cases).toHaveLength(42);
+    expect(cases).toHaveLength(54);
   });
 
   it("uses the hand-checked Timoshenko reference for the slender cantilever", () => {
@@ -80,5 +80,10 @@ describe("solve-ladder fixtures", () => {
     expect(result.settings.preconditioner).toBe(linearSolver === "auto" ? "none (direct)" : "ssor");
     expect(result.parity?.reactionBalanceRelError).toBeLessThan(1e-6);
     expect(result.coreResultValid).toBe(true);
+    expect(result.appliedLimitMaxDofs).toBe(1_000_000);
+  }, 60_000);
+
+  it.each(["modal", "dynamic"] as const)("records the lower limit that a %s run has", (analysis) => {
+    expect(runLadderCase({ shape: "slender", order: "Tet4", rung: "30k", analysis })).toMatchObject({ ok: true, appliedLimitMaxDofs: 500_000 });
   }, 60_000);
 });

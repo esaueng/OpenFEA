@@ -112,7 +112,7 @@ export function solveStaticNonlinear(input: CpuSolverInput, request: NonlinearRe
   }));
   const found = pairs.length ? findContactPoints(model, pairs, new CadFaces(model)) : undefined;
   if (found && !found.ok) return found;
-  const prepared = prepareStaticLinearTetSystem(model, request.boundaryConditions, options, {
+  const prepared = prepareStaticLinearTetSystem(model, request.boundaryConditions, { ...options, linearSolver: "direct" }, {
     solvedApart: found && { points: found.points, holdsSliding: (pair) => (pairs[pair].friction ?? 0) > 0 }
   });
   if (!prepared.ok) return prepared;

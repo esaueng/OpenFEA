@@ -8,25 +8,42 @@ export const DEFAULT_LOAD_STEPS = { yielding: 10, contactOnly: 1 } as const;
 export const SMALLER_MESH = "a coarser mesh, or a fine mesh only where it matters (local sizes)";
 
 /**
- * The most unknowns any model may have. The memory of the factorization is the
- * real limit and depends on the shape (`memoryShortage`); this one protects
- * what comes before and after it. At this size the mesh, the matrices and the
- * results take about 1.3 GB outside the kernel with Tet10 elements, and the
- * factor of the most slender part still fits in 4 GB. Measurements:
- * docs/validation/solve-ladder.md.
+ * What solves the equations of a study. Linear static and heat studies take
+ * multigrid, whose memory grows with the mesh. The others need a factorization,
+ * whose memory grows faster.
  */
-const LARGEST_MODEL_DOFS = 500_000;
+export type StudySolver = "multigrid" | "factorization";
+
+/**
+ * The most unknowns a model may have. What the kernel needs is checked for each
+ * model (`memory.ts`); this protects what comes before and after it. At these
+ * sizes the mesh, the matrices and the results take about 2.7 GB and 1.3 GB
+ * outside the kernel with Tet10 elements. The factor of a slender part still
+ * fits in 4 GB at 500,000. Measurements: docs/validation/solve-ladder.md.
+ */
+export const LARGEST_MODEL_DOFS: Record<StudySolver, number> = { multigrid: 1_000_000, factorization: 500_000 };
 const SMALL_DEVICE_DOFS = 150_000;
 /** Below this a device gets its share of `LARGEST_MODEL_DOFS`. */
 const FULL_SIZE_DEVICE_BYTES = 8 * 2 ** 30;
 
-export const DEFAULT_STRUCTURAL_MAX_DOFS = structuralDofCeiling();
-/** Temperature has one unknown per node, so this is the same mesh as the largest structural model. */
-export const DEFAULT_THERMAL_MAX_DOFS = Math.floor(LARGEST_MODEL_DOFS / 3);
+const STRUCTURAL_MAX_DOFS: Record<StudySolver, number> = {
+  multigrid: structuralDofCeiling("multigrid"),
+  factorization: structuralDofCeiling("factorization")
+};
 
-function structuralDofCeiling(): number {
+/** The most of any stress study. */
+export const DEFAULT_STRUCTURAL_MAX_DOFS = STRUCTURAL_MAX_DOFS.multigrid;
+/**
+ * Temperature has one unknown per node, so this is the same mesh as the largest
+ * structural model. On a small device it is more, because the matrix takes far
+ * less memory.
+ */
+export const DEFAULT_THERMAL_MAX_DOFS = Math.floor(Math.max(DEFAULT_STRUCTURAL_MAX_DOFS, LARGEST_MODEL_DOFS.factorization) / 3);
+
+function structuralDofCeiling(solver: StudySolver): number {
+  const largest = LARGEST_MODEL_DOFS[solver];
   const share = (deviceMemoryBytes() ?? FULL_SIZE_DEVICE_BYTES) / FULL_SIZE_DEVICE_BYTES;
-  return Math.min(LARGEST_MODEL_DOFS, Math.max(SMALL_DEVICE_DOFS, share * LARGEST_MODEL_DOFS));
+  return Math.min(largest, Math.max(SMALL_DEVICE_DOFS, share * largest));
 }
 
 type StructuralNodeModel = {
@@ -41,12 +58,10 @@ export function structuralDofCount(model: StructuralNodeModel): number {
 
 /** A caller may lower the structural cap but cannot raise the solver-owned product ceiling. */
 export function boundedStructuralMaxDofs(
-  requested: unknown
+  requested: unknown,
+  solver: StudySolver
 ): number {
-  const requestedLimit = positiveInteger(requested);
-  return requestedLimit === undefined
-    ? DEFAULT_STRUCTURAL_MAX_DOFS
-    : Math.min(requestedLimit, DEFAULT_STRUCTURAL_MAX_DOFS);
+  return Math.min(positiveInteger(requested) ?? Infinity, STRUCTURAL_MAX_DOFS[solver]);
 }
 
 /** A caller may lower the thermal temperature-DOF cap but cannot raise the solver-owned ceiling. */
@@ -63,6 +78,15 @@ export function structuralDofLimitError(dofs: number, maxDofs: number): CpuSolve
   return dofs > maxDofs
     ? { code: "max-dofs-exceeded", message: `The mesh has ${count(dofs / 3)} nodes, more than the ${count(Math.floor(maxDofs / 3))} that can be solved here. Use ${SMALLER_MESH}.` }
     : undefined;
+}
+
+/** For a mesh that fits with fewer load cases. */
+export function loadCaseLimitError(dofs: number, maxDofs: number): CpuSolverError {
+  return {
+    code: "max-dofs-exceeded",
+    message: `The mesh has ${count(dofs / 3)} nodes, more than the ${count(Math.floor(maxDofs / 3))} that can be solved with more than ${MULTIGRID_SOLVES} load cases. ` +
+      `Switch some off, or use ${SMALLER_MESH}.`
+  };
 }
 
 /** What factoring the stiffness matrix of a mesh costs. */
@@ -94,7 +118,16 @@ const MULTIGRID_SOLVES = 10;
  * docs/validation/solve-ladder.md.
  */
 export function prefersMultigrid(unknowns: number, solveCount: number): boolean {
-  return unknowns >= MULTIGRID_UNKNOWNS && solveCount <= MULTIGRID_SOLVES;
+  return unknowns >= MULTIGRID_UNKNOWNS && staticStudySolver(solveCount) === "multigrid";
+}
+
+/**
+ * What a linear static study is planned for, by its number of load cases. With
+ * many of them their results need the memory that a larger mesh would take,
+ * about 0.25 GB each at 1,000,000 unknowns.
+ */
+export function staticStudySolver(loadCaseCount: number): StudySolver {
+  return loadCaseCount <= MULTIGRID_SOLVES ? "multigrid" : "factorization";
 }
 
 /** Size of a part, in any one length unit. */
@@ -127,12 +160,20 @@ const TET10_ENTRIES_PER_ROW = 80;
 /** Room for the error of `estimateFactorCost`. */
 const ESTIMATE_MARGIN = 0.8;
 
-/** The most unknowns a part can be meshed with so that the direct solver should still fit. */
-export function structuralDofBudget(part: PartShape): number {
+/**
+ * The most unknowns a part can be meshed with so that its study should still
+ * fit in memory. A study planned for multigrid is factorized where only that
+ * fits, as for a very slender part on a small device.
+ */
+export function structuralDofBudget(part: PartShape, solver: StudySolver): number {
   const available = ESTIMATE_MARGIN * kernelMemoryBudget();
-  const fits = (dofs: number) => directSolveBytes(estimateFactorCost(dofs, part).factorBytes, dofs, TET10_ENTRIES_PER_ROW * dofs) <= available;
+  const fits = (dofs: number) => {
+    const entries = TET10_ENTRIES_PER_ROW * dofs;
+    const factorized = directSolveBytes(estimateFactorCost(dofs, part).factorBytes, dofs, entries);
+    return available >= (solver === "multigrid" ? Math.min(multigridBytes(dofs, entries), factorized) : factorized);
+  };
   let low = 0;
-  let high = DEFAULT_STRUCTURAL_MAX_DOFS;
+  let high = STRUCTURAL_MAX_DOFS[solver];
   if (fits(high)) return high;
   while (high - low > 100) {
     const middle = Math.round((low + high) / 2);

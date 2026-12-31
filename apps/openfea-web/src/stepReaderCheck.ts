@@ -47,13 +47,14 @@ function derivedDifference(reference: StepFaceRegistry, candidate: StepFaceRegis
   return other < 0 ? null : `the size of the elements of body ${other + 1}`;
 }
 
-/** Whether each preset gives these bodies elements of the same size. */
+/** Whether each preset gives these bodies elements of the same size, in any kind of study. */
 function sameSizes(reference: StepFaceRegistry, candidate: StepFaceRegistry, bodies?: readonly number[]): boolean {
   const inputs = [reference, candidate].map((registry) => ({ part: stepPartMeasure(registry, bodies), curvedFaces: stepCurvedFaces(registry, bodies) })) as [SizeInput, SizeInput];
   // The search for a size is slow with many round faces.
   if (sameInput(...inputs)) return true;
-  const sizes = inputs.map((input) => (["coarse", "medium", "fine", "ultra"] as const).map((preset) => meshSizingForPart({ ...input, preset }).size));
-  return sizes[0]!.every((size, preset) => Math.abs(sizes[1]![preset]! - size) <= MESH_SIZE_TOLERANCE * size);
+  const sizes = inputs.map((input) => (["multigrid", "factorization"] as const).flatMap((solver) =>
+    (["coarse", "medium", "fine", "ultra"] as const).map((preset) => meshSizingForPart({ ...input, solver, preset }).size)));
+  return sizes[0]!.every((size, index) => Math.abs(sizes[1]![index]! - size) <= MESH_SIZE_TOLERANCE * size);
 }
 
 type SizeInput = { part: ReturnType<typeof stepPartMeasure>; curvedFaces: ReturnType<typeof stepCurvedFaces> };

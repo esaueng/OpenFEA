@@ -58,6 +58,7 @@ export async function runMeshOperation(
     elementOrder: request.payload.elementOrder,
     meshSizeMm: request.payload.meshSizeMm,
     curvatureSegments: request.payload.curvatureSegments,
+    solver: request.payload.solver,
     structuralBodies: request.payload.structuralBodies,
     fuseBodyGroups: request.payload.fuseBodyGroups,
     bodyIdentities: request.payload.bodyIdentities,

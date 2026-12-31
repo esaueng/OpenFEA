@@ -1,8 +1,8 @@
 import { convergenceDisplacements, isStructuralResultSummary } from "@openfea/schema";
 import type { DisplayModel, MeshConvergenceRecord, MeshConvergenceRung, Project, ResultField, ResultSummary, RunVariantRef, RunVariantResult, StructuralResultSummary, Study } from "@openfea/schema";
 import { displayDirectionToSolverFrame } from "@openfea/core-adapter";
-import { columnOfResult, drivenByImposedMotion, loadColumns, storedColumns } from "@openfea/study-core";
-import { BROWSER_SOLVE_LIMITS } from "@openfea/solve-pipeline/limits";
+import { columnOfResult, drivenByImposedMotion, isNonlinearStudy, loadColumns, storedColumns } from "@openfea/study-core";
+import { boundedStructuralMaxDofs } from "@openfea/solve-pipeline/limits";
 import { isRefined } from "./meshConvergenceAnalysis";
 import { solverUnitsToMm } from "./peakStressSite";
 import { barycentricVector } from "./resultSelection";
@@ -83,7 +83,7 @@ export async function runStaticMeshConvergence(input: MeshConvergenceRunInput): 
   const createdAt = now();
   const isolated = convergenceStudyForCase(input.study, input.caseId);
   const rungs: MeshConvergenceRung[] = [];
-  const maxDofs = input.maxDofs ?? BROWSER_SOLVE_LIMITS.maxDofs;
+  const maxDofs = input.maxDofs ?? boundedStructuralMaxDofs(undefined, isNonlinearStudy(input.study) ? "factorization" : "multigrid");
 
   for (const preset of CONVERGENCE_PRESETS) {
     throwIfConvergenceCancelled(input.signal);

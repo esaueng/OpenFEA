@@ -6,15 +6,15 @@
 // Pure helpers, like localSizing.ts: the app calls them on the main thread to
 // show the size before meshing, and nothing here imports gmsh. All lengths are
 // in one consistent model unit (mm for STEP).
-import { structuralDofBudget, type PartShape } from "@openfea/solve-pipeline/limits";
+import { structuralDofBudget, type PartShape, type StudySolver } from "@openfea/solve-pipeline/limits";
 import { bracketMeasure, DEFAULT_BORE_SEGMENTS, type BracketGeometryDescriptor } from "./bracketGeo";
 import { estimateMeshSize, type LocalSizeEstimateFace, type MeshSizeEstimate } from "./localSizing";
 
 export type MeshSizePreset = "coarse" | "medium" | "fine" | "ultra";
 
-/** The one cap on what the mesher may produce: no more than the direct solver should have memory for. */
-export function meshNodeBudget(part: PartShape): number {
-  return Math.floor(structuralDofBudget(part) / 3);
+/** The one cap on what the mesher may produce: no more than the solver of the study should have memory for. */
+export function meshNodeBudget(part: PartShape, solver: StudySolver): number {
+  return Math.floor(structuralDofBudget(part, solver) / 3);
 }
 
 /**
@@ -69,6 +69,7 @@ export type MeshSizing = {
 
 export function meshSizingForPart(input: {
   part: PartMeasure;
+  solver: StudySolver;
   preset: MeshSizePreset;
   /** A size the user typed; it replaces the preset's, and the preset still sets the elements around curves. */
   requestedSize?: number;
@@ -88,13 +89,13 @@ export function meshSizingForPart(input: {
   const byLength = part.diagonal / rule.elementsAlongDiagonal;
   const bySection = part.thinnestSection / rule.elementsThroughSection;
   const wanted = Math.min(byLength, bySection);
-  const affordable = sizeForCount((size) => estimateAt(size).tet10Dofs, presetDofs(rule, part), wanted);
+  const affordable = sizeForCount((size) => estimateAt(size).tet10Dofs, presetDofs(rule, structuralDofBudget(part, input.solver)), wanted);
   if (affordable > wanted) return sizing(roundSize(affordable), "dof_budget");
   return sizing(roundSize(wanted), bySection < byLength ? "section" : "length");
 }
 
-function presetDofs({ budgetShare, maxDofs = Infinity }: PresetRule, part: PartShape): number {
-  return Math.min(budgetShare * structuralDofBudget(part), maxDofs);
+function presetDofs({ budgetShare, maxDofs = Infinity }: PresetRule, budget: number): number {
+  return Math.min(budgetShare * budget, maxDofs);
 }
 
 /** What meshing the bracket sample at `size` gives; nodes within about 25% of gmsh's from 18 mm down to 1.4 mm. */
@@ -109,12 +110,12 @@ export function bracketMeshEstimate(descriptor: BracketGeometryDescriptor, size:
 }
 
 /** The size nearest to `size` whose bracket mesh stays inside the node budget of the part. */
-export function bracketSizeWithinNodeBudget(descriptor: BracketGeometryDescriptor, size: number, elementOrder: 1 | 2): { size: number; requestedNodes: number; maxNodes: number } {
+export function bracketSizeWithinNodeBudget(descriptor: BracketGeometryDescriptor, size: number, elementOrder: 1 | 2, solver: StudySolver): { size: number; requestedNodes: number; maxNodes: number } {
   const part = bracketMeasure(descriptor);
-  const maxNodes = meshNodeBudget(part);
+  const maxNodes = meshNodeBudget(part, solver);
   const estimate = bracketMeshEstimate(descriptor, size);
   const requestedNodes = elementOrder === 2 ? estimate.tet10Nodes : estimate.tet4Nodes;
-  return { requestedNodes, maxNodes, size: requestedNodes > maxNodes ? sizeWithinNodeBudget(part, size, elementOrder, requestedNodes) : size };
+  return { requestedNodes, maxNodes, size: requestedNodes > maxNodes ? sizeWithinNodeBudget(part, size, elementOrder, requestedNodes, maxNodes) : size };
 }
 
 /** The size curvature sizing gives a curved face. */
@@ -144,14 +145,14 @@ function sizeForCount(count: (size: number) => number, limit: number, from: numb
 
 /**
  * The size to retry with after `size` gave `nodeCount` nodes: the estimate,
- * calibrated by what the mesher actually produced, inverted for the budget.
+ * calibrated by what the mesher actually produced, inverted for `maxNodes`.
  */
-export function sizeWithinNodeBudget(part: PartShape, size: number, elementOrder: 1 | 2, nodeCount: number): number {
+export function sizeWithinNodeBudget(part: PartShape, size: number, elementOrder: 1 | 2, nodeCount: number, maxNodes: number): number {
   const estimateAt = (globalSize: number) => {
     const estimate = estimateMeshSize({ volume: part.volume, surfaceArea: part.surfaceArea, globalSize });
     return elementOrder === 2 ? estimate.tet10Nodes : estimate.tet4Nodes;
   };
-  const target = estimateAt(size) * NODE_BUDGET_MARGIN * meshNodeBudget(part) / nodeCount;
+  const target = estimateAt(size) * NODE_BUDGET_MARGIN * maxNodes / nodeCount;
   return roundSize(sizeForCount(estimateAt, target, size * MINIMUM_COARSENING_STEP));
 }
 

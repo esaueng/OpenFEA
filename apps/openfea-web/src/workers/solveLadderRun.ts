@@ -208,7 +208,7 @@ export function runLadderCase(request: LadderCaseRequest, kernel?: CpuSolverOpti
       caseId,
       fixture: fixtureSummary,
       analysis: "static",
-      appliedLimitMaxDofs: BROWSER_SOLVE_LIMITS.maxDofs,
+      appliedLimitMaxDofs: bounded.maxDofs!,
       settings: { maxIterations: options.maxIterations, tolerance: options.tolerance, preconditioner: diagnostics.preconditioner ?? (diagnostics.linearSolver?.method === "multigrid" ? "multigrid" : "none (direct)") },
       timings: {
         generateMs,
@@ -245,7 +245,7 @@ export function runLadderCase(request: LadderCaseRequest, kernel?: CpuSolverOpti
       caseId,
       fixture: fixtureSummary,
       analysis: "modal",
-      appliedLimitMaxDofs: BROWSER_SOLVE_LIMITS.maxDofs,
+      appliedLimitMaxDofs: bounded.maxDofs!,
       settings: { maxIterations: options.maxIterations, tolerance: options.tolerance, preconditioner: diagnostics.linearSolver?.method === "direct" ? "none (direct)" : options.preconditioner ?? "jacobi (modal default)" },
       timings: { generateMs, ...assembleSpan(progress), totalSolveMs },
       solver: {
@@ -272,7 +272,7 @@ export function runLadderCase(request: LadderCaseRequest, kernel?: CpuSolverOpti
     caseId,
     fixture: fixtureSummary,
     analysis: "dynamic",
-    appliedLimitMaxDofs: BROWSER_SOLVE_LIMITS.maxDofs,
+    appliedLimitMaxDofs: bounded.maxDofs!,
     settings: { maxIterations: options.maxIterations, tolerance: options.tolerance, preconditioner: diagnostics.linearSolver?.method === "direct" ? "none (direct)" : options.preconditioner ?? "jacobi (dynamic default)" },
     timings: { generateMs, ...assembleSpan(progress), totalSolveMs },
     solver: {

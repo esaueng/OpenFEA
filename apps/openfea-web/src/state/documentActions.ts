@@ -15,7 +15,7 @@ import { setMeshSizingInStudy, type MeshSizing } from "./meshCommands";
 import { withDefaultView, withoutPicks } from "./navigation";
 import { ALL_FIELDS } from "./openEdits";
 import { activeStudy, commitProject, redoDocument, replaceStudy, studyById, undoDocument } from "./projectDocument";
-import { meshInputsSignature, setupFingerprint } from "./runInputs";
+import { isMeshOfOtherSolver, meshInputsSignature, setupFingerprint } from "./runInputs";
 import { say, stateOf, type WorkspaceRuntime } from "./runtime";
 import { updateSolverSettingsInStudy, type SolverSettingsPatch } from "./solverSettings";
 import { stepRegistryOf } from "./stepRegistry";
@@ -42,16 +42,23 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
     store.update((state) => {
       const study = studyOf(state);
       const { project } = state.document;
-      const result = study && project ? edit(study, state) : null;
-      if (!result || !project) return state;
-      if ("rejected" in result) {
-        refused = result.rejected;
+      const edited = study && project ? edit(study, state) : null;
+      if (!study || !edited || !project) return state;
+      if ("rejected" in edited) {
+        refused = edited.rejected;
         return withNews(state, refused);
       }
+      const result = withMeshForSolver(study, edited);
       const next = (result.tells ? withNews : withMessage)({ ...state, document: commitProject(state.document, { label, change: result.message }, replaceStudy(project, result.study)) }, result.message);
       return after ? after(next) : next;
     });
     return refused;
+  }
+
+  /** An edit can call for a solver that has room for less or for more, and a mesh that was made for the other one goes. */
+  function withMeshForSolver(study: Study, result: StudyEdit): StudyEdit {
+    if (result.study.meshSettings !== study.meshSettings || !studyHasGeneratedMesh(study) || !isMeshOfOtherSolver(study.meshSettings, study, result.study)) return result;
+    return { ...result, study: patchedStudy(result.study, { meshSettings: meshSettingsWithoutMesh(study.meshSettings) }), message: `${result.message} The next run builds a new mesh.` };
   }
 
   /** An edit of a support or load. Those can decide which bodies are meshed, and a mesh of other bodies does not fit any more. */

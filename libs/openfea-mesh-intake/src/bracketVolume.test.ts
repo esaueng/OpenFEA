@@ -108,9 +108,9 @@ describe("bracket mesh estimate", () => {
   });
 
   it("uses larger elements where the size needs more nodes than the budget", () => {
-    expect(bracketSizeWithinNodeBudget(SAMPLE_BRACKET, 3, 2)).toMatchObject({ size: 3 });
-    const { size, requestedNodes, maxNodes } = bracketSizeWithinNodeBudget(SAMPLE_BRACKET, 0.3, 2);
-    expect(maxNodes).toBe(meshNodeBudget(bracketMeasure(SAMPLE_BRACKET)));
+    expect(bracketSizeWithinNodeBudget(SAMPLE_BRACKET, 3, 2, "multigrid")).toMatchObject({ size: 3 });
+    const { size, requestedNodes, maxNodes } = bracketSizeWithinNodeBudget(SAMPLE_BRACKET, 0.3, 2, "multigrid");
+    expect(maxNodes).toBe(meshNodeBudget(bracketMeasure(SAMPLE_BRACKET), "multigrid"));
     expect(requestedNodes).toBeGreaterThan(maxNodes);
     expect(size).toBeGreaterThan(0.3);
     const nodes = bracketMeshEstimate(SAMPLE_BRACKET, size).tet10Nodes;

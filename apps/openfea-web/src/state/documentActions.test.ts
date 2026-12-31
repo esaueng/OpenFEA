@@ -292,6 +292,80 @@ describe("connections", () => {
   });
 });
 
+describe("a mesh of a linear static study, which can be larger than those of others", () => {
+  async function meshedWith(nodes: number, density?: { isAtNodeBudget: true }) {
+    const { documents, store } = await workspace();
+    store.update((state) => {
+      const { project } = state.document;
+      return patchSlice(state, "document", { project: { ...project!, studies: project!.studies.map(({ meshSettings, ...study }) => ({ ...study, meshSettings: { ...meshSettings, summary: { ...meshSettings.summary!, nodes, ...(density ? { density } : {}) } } })) } as typeof project });
+    });
+    const study = () => activeStudyOf({ store });
+    expect(study()).toMatchObject({ type: "static_stress", meshSettings: { status: "complete" } });
+    return { documents, store, study };
+  }
+  type Meshed = Awaited<ReturnType<typeof meshedWith>>;
+  function addLoadCases({ documents, study }: Meshed, count: number) {
+    while (loadColumns(study()).filter(({ enabled }) => enabled).length < count) documents.loadTable.add();
+  }
+
+  test("goes when an edit needs a solver without the memory for it", async () => {
+    const meshed = await meshedWith(200_000);
+    const { meshSettings } = meshed.study();
+    meshed.documents.updateSolverSettings({ yielding: true });
+    expect(meshed.study().meshSettings).toEqual({ preset: meshSettings.preset, status: "not_started" });
+    expect(logOf(meshed)[0]).toContain("The next run builds a new mesh.");
+    meshed.documents.undo();
+    expect(meshed.study().meshSettings).toBe(meshSettings);
+
+    addLoadCases(meshed, 10);
+    expect(meshed.study().meshSettings).toBe(meshSettings);
+    addLoadCases(meshed, 11);
+    expect(meshed.study().meshSettings.status).toBe("not_started");
+  });
+
+  test("goes from a study of another type made from it, but not from a copy", async () => {
+    const meshed = await meshedWith(200_000);
+    const { id, meshSettings } = meshed.study();
+    meshed.documents.duplicateStudy(id);
+    expect(meshed.study().meshSettings).toBe(meshSettings);
+    meshed.documents.createStudyFromActive("modal_analysis");
+    expect(meshed.study().meshSettings.status).toBe("not_started");
+  });
+
+  test("does not come back to a study that has no room for it, however the edits are undone and redone", async () => {
+    const meshed = await meshedWith(200_000);
+    meshed.documents.updateSolverSettings({ yielding: true });
+    meshed.documents.undo();
+    meshed.documents.redo();
+    expect(meshed.study()).toMatchObject({ solverSettings: { yielding: true }, meshSettings: { status: "not_started" } });
+  });
+
+  test("goes when it had to be coarser than was asked for and an edit leaves room for more", async () => {
+    const meshed = await meshedWith(60_000, { isAtNodeBudget: true });
+    const { meshSettings } = meshed.study();
+    addLoadCases(meshed, 10);
+    expect(meshed.study().meshSettings).toBe(meshSettings);
+    // As it is after a run with yielding, whose mesh had to be coarser.
+    const yielding = { ...meshed.study(), solverSettings: { yielding: true } } as Study;
+    meshed.store.update((state) => patchSlice(state, "document", { project: { ...state.document.project!, studies: [yielding] } }));
+    meshed.documents.updateSolverSettings({ yielding: false });
+    expect(meshed.study().meshSettings.status).toBe("not_started");
+    expect(logOf(meshed)[0]).toContain("The next run builds a new mesh.");
+    meshed.documents.undo();
+    expect(meshed.study().meshSettings).toBe(meshSettings);
+  });
+
+  test("stays while every solver has room for it", async () => {
+    const meshed = await meshedWith(60_000);
+    const { meshSettings } = meshed.study();
+    meshed.documents.updateSolverSettings({ yielding: true });
+    addLoadCases(meshed, 11);
+    expect(meshed.study().meshSettings).toBe(meshSettings);
+    meshed.documents.createStudyFromActive("modal_analysis");
+    expect(meshed.study().meshSettings).toBe(meshSettings);
+  });
+});
+
 describe("loads and supports that decide which bodies are meshed", () => {
   /** A tray (step-face-0) that carries a motor (step-face-1). Only the tray is meshed: it has the support, and the motor is a payload. */
   async function meshedTray(payloadId = "step-object-2") {

@@ -26,6 +26,7 @@ import {
   type OpenFEAModelJson
 } from "@openfea/core";
 import {
+  boundedStructuralMaxDofs,
   boundedThermalMaxDofs,
   needsNonlinearSolve,
   solveDynamicLinearTetLoadCases,
@@ -591,9 +592,10 @@ export function boundedSolverSettings(
 ): CorePipelineSolverSettings {
   const selectedStep = model.steps?.[positiveInteger(input?.stepIndex) ?? 0];
   const dynamicStep = selectedStep?.type === "dynamicLinear" ? selectedStep : undefined;
+  const solver = analysisType === "static_stress" && !needsNonlinearSolve(model) ? "multigrid" : "factorization";
   const settings: CorePipelineSolverSettings = {
     ...input,
-    maxDofs: Math.min(positiveInteger(input?.maxDofs) ?? limits.maxDofs, limits.maxDofs),
+    maxDofs: Math.min(boundedStructuralMaxDofs(input?.maxDofs, solver), limits.maxDofs),
     maxIterations: Math.min(positiveInteger(input?.maxIterations) ?? limits.maxIterations, limits.maxIterations),
     tolerance: Math.max(finiteNumber(input?.tolerance) ?? limits.tolerance, limits.tolerance)
   };

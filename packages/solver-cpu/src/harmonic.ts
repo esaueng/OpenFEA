@@ -100,7 +100,7 @@ export function solveHarmonicResponse(input: CpuSolverInput, request: HarmonicRe
     return failure("unsupported-model", `${pushing.name} is a bearing load, which can only push. A load that swings pulls half of the time. Use a force instead.`);
   }
   const dofs = structuralDofCount(model);
-  const limitError = structuralDofLimitError(dofs, boundedStructuralMaxDofs(options.maxDofs));
+  const limitError = structuralDofLimitError(dofs, boundedStructuralMaxDofs(options.maxDofs, "factorization"));
   if (limitError) return { ok: false, error: limitError };
   const prepared = prepareStructuralSystem(model, request.boundaryConditions, request.loads, options.hooks, "Modal", undefined, options.kernel);
   if (!prepared.ok) return prepared;

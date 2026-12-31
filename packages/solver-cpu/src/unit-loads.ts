@@ -60,7 +60,7 @@ export class UnitLoads {
    * and one whose factor does not fit in memory.
    */
   static create(input: CpuSolverInput, boundaryConditionNames: string[], options: CpuSolverOptions = {}): { ok: true; loads: UnitLoads } | { ok: false; error: CpuSolverError } {
-    const prepared = prepareStaticLinearTetSystem(input, boundaryConditionNames, options);
+    const prepared = prepareStaticLinearTetSystem(input, boundaryConditionNames, { ...options, linearSolver: "direct" });
     if (!prepared.ok) return prepared;
     const { system } = prepared;
     if (system.freeMotions.length > 0) return { ok: false, error: FREE_MOTION_ERROR };

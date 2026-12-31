@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { STUDY_ANALYSIS_TYPES, StudySchema, type Study, type SupportedStudyType } from "@openfea/schema";
-import { createConstraint, createLoad, createStudy, isNonlinearStudy, loadProfileLabel, outputIntervalFor, SOLVER_SETTINGS, solverSettingsDefinition, storedFrames, STUDY_TYPES, validateStudy, type NumberLimits, type NumberSetting, type NumberSettingKey } from "./index";
+import { createConstraint, createLoad, createStudy, isNonlinearStudy, loadProfileLabel, outputIntervalFor, SOLVER_SETTINGS, solverSettingsDefinition, storedFrames, studySolver, STUDY_TYPES, validateStudy, type NumberLimits, type NumberSetting, type NumberSettingKey } from "./index";
 
 const faces: Study["namedSelections"] = ["a", "b"].map((id) => ({
   id: `face-${id}`,
@@ -125,6 +125,30 @@ describe("solver settings", () => {
     expect(isNonlinearStudy(readyStudy("static_stress", {}, { contacts: openContact }))).toBe(true);
     expect(isNonlinearStudy(readyStudy("static_stress", {}, { contacts: openContact.map((contact) => ({ ...contact, separation: false })) }))).toBe(false);
     expect(isNonlinearStudy(readyStudy("modal_analysis", {}, { contacts: openContact }))).toBe(false);
+  });
+});
+
+describe("what the mesh of a study has to leave memory for", () => {
+  it("is multigrid for linear static and heat studies, and a factorization for the others", () => {
+    const solvers = Object.fromEntries(STUDY_ANALYSIS_TYPES.map((type) => [type, studySolver(readyStudy(type))]));
+    expect(solvers).toEqual({
+      static_stress: "multigrid",
+      steady_state_thermal: "multigrid",
+      modal_analysis: "factorization",
+      dynamic_structural: "factorization",
+      harmonic_response: "factorization",
+      linear_buckling: "factorization"
+    });
+    expect(studySolver(readyStudy("static_stress", { yielding: true }))).toBe("factorization");
+    expect(studySolver(readyStudy("static_stress", {}, { contacts: openContact }))).toBe("factorization");
+  });
+
+  it("is a factorization where bodies of a stress study have different materials", () => {
+    const bodies = (...materials: string[]) => ({ materialAssignments: materials.map((materialId, index) => ({ id: `assign-${index}`, materialId, bodyId: `step-object-${index + 1}`, selectionRef: "face-a", status: "complete" })) }) as Partial<Study>;
+    const mixed = bodies("mat-steel", "mat-pla");
+    expect(studySolver(readyStudy("static_stress", {}, bodies("mat-steel", "mat-steel")))).toBe("multigrid");
+    expect(studySolver(readyStudy("static_stress", {}, mixed))).toBe("factorization");
+    expect(studySolver(readyStudy("steady_state_thermal", {}, mixed))).toBe("multigrid");
   });
 });
 

@@ -17,8 +17,8 @@ import { computeTet4SignedVolume, connectedComponents, nodesPerElement } from ".
 const COMPONENTS = new Set(["x", "y", "z"]);
 const ELEMENT_TYPES = new Set(["Tet4", "Tet10"]);
 const DYNAMIC_PROFILES = new Set(["step", "ramp", "quasi_static", "half_sine", "sinusoidal"]);
-/** Room for a Tet4 mesh of the largest model the solvers take: 500,000 DOF have about 900,000 elements. */
-export const MAX_CORE_MODEL_ELEMENTS = 1_200_000;
+/** Room for a Tet4 mesh of the largest model the solvers take: 1,000,000 DOF have about 1,900,000 elements. */
+export const MAX_CORE_MODEL_ELEMENTS = 2_400_000;
 
 export function validateModelJson(input: unknown): ValidationReport {
   const errors: ValidationIssue[] = [];

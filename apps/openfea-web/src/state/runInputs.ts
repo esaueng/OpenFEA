@@ -1,7 +1,9 @@
 import type { DisplayModel, Load, Project, Study } from "@openfea/schema";
 import { payloadContactKey, thermalSourceOf } from "@openfea/core-adapter";
 import { hasPerBodyMaterialAssignments } from "@openfea/materials";
-import { holdsOneLoad, LOAD_DEFINITIONS, selectionRefsFor } from "@openfea/study-core";
+import { structuralDofBudget } from "@openfea/solve-pipeline/limits";
+import { holdsOneLoad, LOAD_DEFINITIONS, selectionRefsFor, studySolver } from "@openfea/study-core";
+import { CUBE } from "../lib/runTimeEstimate";
 import { stepMeshIndexFromObjectId } from "../stepFaces";
 
 /**
@@ -91,6 +93,23 @@ export function meshInputsSignature(project: Pick<Project, "geometryFiles">, stu
     supported: carriesBodies ? study.constraints.flatMap(selectionRefsFor) : undefined,
     selections: selectionInputs(study, [...connectionRefs(study), ...(carriesBodies ? boundaryRefs(study) : [])])
   });
+}
+
+/** Whether a mesh made for one study can be used for another, or for the same one after an edit. */
+export function meshFits(mesh: Study["meshSettings"], madeFor: StudyOfProject, now: StudyOfProject): boolean {
+  return meshInputsSignature(madeFor.project, madeFor.study) === meshInputsSignature(now.project, now.study) && !isMeshOfOtherSolver(mesh, madeFor.study, now.study);
+}
+
+type StudyOfProject = { project: Pick<Project, "geometryFiles">; study: Study };
+
+/**
+ * Whether a mesh suits only the solver it was made for. Multigrid takes meshes that a factorization may have no memory for: one with
+ * room for a cube of as many nodes has room for any part. And a mesh coarser than was asked for goes by what its solver has room for.
+ */
+export function isMeshOfOtherSolver({ summary }: Study["meshSettings"], madeFor: Study, study: Study): boolean {
+  const solver = studySolver(study);
+  if (studySolver(madeFor) === solver) return false;
+  return summary?.density?.isAtNodeBudget === true || (solver === "factorization" && 3 * (summary?.nodes ?? 0) > structuralDofBudget(CUBE, "factorization"));
 }
 
 function carriesStepBody({ type, parameters }: Load): boolean {

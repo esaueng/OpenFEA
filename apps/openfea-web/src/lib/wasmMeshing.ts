@@ -11,6 +11,7 @@ import type { DisplayModel, Study } from "@openfea/schema";
 import type { CoreVolumeMeshArtifact, MeshBudgetCoarsening } from "@openfea/mesh-intake";
 import { mapStudySelections, type DisplayFrameTransform, type PayloadContact } from "@openfea/core-adapter";
 import { hasPerBodyMaterialAssignments } from "@openfea/materials";
+import { studySolver } from "@openfea/study-core";
 import {
   MeshLocalSizingPreflightError,
   meshLocalSizingWarnings
@@ -207,7 +208,7 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
     requestedMeshSizeMm = finitePositive(geometry.descriptor?.meshSize);
     actualMeshSizeMm = requestedMeshSizeMm;
     if (requestedMeshSizeMm) {
-      const { size, requestedNodes, maxNodes } = bracketSizeWithinNodeBudget(geometry.descriptor ?? {}, requestedMeshSizeMm, elementOrder);
+      const { size, requestedNodes, maxNodes } = bracketSizeWithinNodeBudget(geometry.descriptor ?? {}, requestedMeshSizeMm, elementOrder, studySolver(study));
       if (size > requestedMeshSizeMm) {
         actualMeshSizeMm = size;
         budgetNote = formatBudgetCoarseningNote(
@@ -270,6 +271,7 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
         units: geometry.units ?? "mm",
         meshSizeMm: sizing.size,
         curvatureSegments: sizing.curvatureSegments,
+        solver: stepPlan.solver,
         structuralBodies: structuralPlan?.structuralBodies,
         ...(fuseBodyGroups.length ? { fuseBodyGroups } : {}),
         ...(hasPerBodyMaterialAssignments(study.materialAssignments) ? { bodyIdentities: structuralBodies.stepMaterialBodyIdentities(meshedStudy, registry) } : {}),

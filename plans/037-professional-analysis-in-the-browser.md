@@ -68,8 +68,8 @@ Taken from vendor documentation in December 2026.
 | A6 | Frequency response by modal superposition. | **Done.** |
 | A7 | Thermal expansion, convection. | **Done.** One-way coupling. |
 | A8 | Stress error estimate (Zienkiewicz–Zhu). | **Done** as an indicator. |
-| A9 | Limit the model by predicted factor memory instead of a count of unknowns. | **Done.** A count of 500,000 unknowns still ends it, for the memory that everything else needs. |
-| A10 | p-multigrid conjugate gradients for chunky parts above 300,000 unknowns. | **Done** for static and heat studies, from 30,000 unknowns ([the method](../docs/architecture/numerical-kernel.md#multigrid-for-large-models)). The count of A9 and the mesh sizes offered still follow the direct solver. |
+| A9 | Limit the model by predicted factor memory instead of a count of unknowns. | **Done.** A count of unknowns still ends it, for the memory that everything else needs: 500,000, and 1,000,000 with A10. |
+| A10 | p-multigrid conjugate gradients for chunky parts above 300,000 unknowns. | **Done** for static and heat studies, from 30,000 unknowns ([the method](../docs/architecture/numerical-kernel.md#multigrid-for-large-models)). They go up to 1,000,000 unknowns, and the mesh sizes offered follow. |
 | A11 | Large displacement and rotation, total Lagrangian, on the same Newton loop. | After D1 and B3. |
 | A12 | Shells, then beams, with a mid-surface workflow. | Needs its own plan; the geometry side is the hard part. |
 | A13 | Bolt pretension with a real section and contact, replacing the equivalent load. | After A11. |

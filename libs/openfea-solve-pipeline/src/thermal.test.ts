@@ -85,8 +85,8 @@ describe("the thermal route", () => {
     });
     expect(summary.provenance).toEqual(provenance);
     expect(solved({ model: heatedBeam(), runnerVersion: "browser-test" }).provenance.runnerVersion).toBe("browser-test");
-    expect(diagnostics[0]).toEqual({ id: "core-local-resource-limits", maxDofs: 166_666, maxIterations: 50_000, tolerance: 1e-10 });
-    expect(solver.options).toMatchObject({ maxDofs: 166_666, maxIterations: 50_000, tolerance: 1e-10 });
+    expect(diagnostics[0]).toEqual({ id: "core-local-resource-limits", maxDofs: 333_333, maxIterations: 50_000, tolerance: 1e-10 });
+    expect(solver.options).toMatchObject({ maxDofs: 333_333, maxIterations: 50_000, tolerance: 1e-10 });
   });
 
   test("keeps the units of a model in millimetres", () => {

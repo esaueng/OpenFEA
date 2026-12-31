@@ -1,4 +1,4 @@
-import { geometrySourceForStudy, structuredBlockGrid } from "@openfea/core-adapter";
+import { geometrySourceForStudy, solvedBlockDivisions } from "@openfea/core-adapter";
 import { materialCatalog } from "@openfea/materials";
 import { classifyResultProvenance, isStructuralResultSummary } from "@openfea/schema";
 import type { DisplayModel, Project, ResultSummary, RunHistoryRecord, RunVariantRef, Study, StudyGoal } from "@openfea/schema";
@@ -413,7 +413,7 @@ function otherMeshButton({ fromFile, refused }: ReturnType<typeof secondMesh>, r
 function elementSizeMm({ summary, study, displayModel }: SolvedRun): number | undefined {
   if (geometrySourceForStudy(study, displayModel)?.kind !== "structured_block") return summary.solveRecord?.mesh.elementSizeMm;
   const { x, y, z, units } = displayModel.dimensions!;
-  const [along, across, up] = structuredBlockGrid(displayModel, study.meshSettings).divisions;
+  const [along, across, up] = solvedBlockDivisions(displayModel, study);
   return Math.cbrt((x * y * z) / (along * across * up)) * (units === "m" ? 1000 : 1);
 }
 

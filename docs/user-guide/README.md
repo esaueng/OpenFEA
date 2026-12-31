@@ -1143,21 +1143,30 @@ run.
 Everything runs on your computer, in one browser tab. A run is refused with
 the reason when it does not fit; it is never solved in part.
 
-The solver keeps its working data in memory. How much it needs depends on the
-shape of the part as well as on the number of nodes. With the 4.3 GB a browser
-gives it, a solid block fits up to about 100,000 nodes and a slender bar up to
-the overall limit of 166,666 (300,000 and 500,000 degrees of freedom, three for
-each node). On a computer with less than 8 GB of memory both limits are
-lower; Firefox and Safari do not say how much there is, so OpenFEA cannot adapt
-to it there.
+| Study | Largest mesh |
+|---|---|
+| Static stress with up to 10 load cases, and heat | 333,333 nodes (1,000,000 degrees of freedom, three for each node) |
+| Static stress with more load cases | 166,666 nodes |
+| All others, also static stress with yielding or a contact that may open | 166,666 nodes for a slender part, about 100,000 for a solid block |
 
-**Fine** and **Ultra** meshes stay inside what the part allows. If a small
-element size asks for more, OpenFEA says how much memory the run needs and how
-much there is. Static stress and heat studies use a solver that needs far less, so
-they run all the same. The exception is a part joined to one of a much softer
-material, such as steel to plastic: with one load case it is solved by a slower
-method, with a warning. Other studies are refused. Use a coarser mesh, or small
-elements only where they matter (local sizes).
+The studies in the last row need more memory for the same mesh, and how much
+depends on the shape of the part. A browser gives the solver 4.3 GB for it.
+
+The largest meshes take 4.5 to 6.5 GB of memory in all, so close other programs on a
+computer with 8 GB. With less than 8 GB the limits are lower. Firefox and Safari
+do not say how much there is, so OpenFEA cannot adapt to it there.
+
+**Fine** and **Ultra** meshes stay inside what the study allows. If a small
+element size asks for more, OpenFEA makes the elements larger or refuses the run,
+and says so. Use a coarser mesh, or small elements only where they matter (local
+sizes). When a change moves a study to another row, a mesh that is too large for
+it, or that had to be coarser than you asked, is discarded and the next run builds
+a new one.
+
+A static stress study of parts with different materials gets the mesh sizes of
+the last row. Where a stiff part is joined to a much softer one, such as steel to
+plastic, it needs as much memory as those studies. If that is not there, one load
+case is solved by a slower method, with a warning, and several are refused.
 
 **Solver settings** shows an estimated range for the solve time. The
 [solve ladder](../validation/solve-ladder.md) lists what was measured.

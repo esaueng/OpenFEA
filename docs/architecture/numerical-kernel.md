@@ -51,8 +51,7 @@ Added on 2026-12-31. The work of a factorization grows with the square of the un
 
 | Case | Iterations |
 | --- | ---: |
-| Block, bracket and slender bar of the solve ladder, 75,000 to 500,000 unknowns | 17 to 23 |
-| Block of 1,000,000 unknowns | 18 |
+| Block, bracket and slender bar of the solve ladder, 75,000 to 1,000,000 unknowns | 17 to 25 |
 | Plate, 50 times as wide as thick | 44 |
 | Five STEP parts, one with elements as poor as minSICN 0.05 | 18 to 75 |
 | Poisson's ratio 0.49 / 0.499 | 62 / 184 |

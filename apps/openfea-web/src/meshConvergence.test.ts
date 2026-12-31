@@ -154,12 +154,12 @@ describe("static mesh convergence", () => {
       caseId: "case-a",
       prepareMesh: async (preset, isolatedStudy) => ({
         study: isolatedStudy,
-        statistics: { ...statistics(preset === "coarse" ? 0 : preset === "medium" ? 1 : 2), ...(preset === "fine" ? { nodes: 170_000, totalDofs: 510_000, freeDofs: 509_970 } : {}) }
+        statistics: { ...statistics(preset === "coarse" ? 0 : preset === "medium" ? 1 : 2), ...(preset === "fine" ? { nodes: 340_000, totalDofs: 1_020_000, freeDofs: 1_019_970 } : {}) }
       }),
       solve
     });
 
-    expect(record.rungs[2]).toMatchObject({ status: "skipped", totalDofs: 510_000, skipReason: expect.stringContaining("170,000 nodes, more than the 166,666") });
+    expect(record.rungs[2]).toMatchObject({ status: "skipped", totalDofs: 1_020_000, skipReason: expect.stringContaining("340,000 nodes, more than the 333,333") });
     expect(solve).toHaveBeenCalledTimes(2);
     expect(record.classification).toBe("inconclusive");
   });

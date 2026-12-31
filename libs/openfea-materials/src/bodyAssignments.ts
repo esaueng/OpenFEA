@@ -6,6 +6,7 @@
  * resolving to the same single material.
  */
 export type BodyScopedAssignment = { bodyId?: string };
+export type MaterialChoice = BodyScopedAssignment & { materialId: string; parameters?: Record<string, unknown> };
 
 /** Element blocks (and element sets) that carry one body's elements are named `body:<bodyId>`. */
 export const BODY_ELEMENT_BLOCK_PREFIX = "body:";
@@ -22,6 +23,14 @@ export function bodyIdFromElementBlockName(name: string): string | undefined {
 
 export function hasPerBodyMaterialAssignments(assignments: readonly BodyScopedAssignment[]): boolean {
   return assignments.some((assignment) => typeof assignment.bodyId === "string" && assignment.bodyId.length > 0);
+}
+
+/** Whether some bodies differ in their material, or in how it is printed. */
+export function bodiesDifferInMaterial(assignments: readonly MaterialChoice[]): boolean {
+  return hasPerBodyMaterialAssignments(assignments) && new Set(assignments.map((assignment) => JSON.stringify([
+    assignment.materialId,
+    Object.entries(assignment.parameters ?? {}).filter(([, value]) => value !== undefined).sort(([a], [b]) => a.localeCompare(b))
+  ]))).size > 1;
 }
 
 /** The body's own assignment, else the whole-model default, else none. */

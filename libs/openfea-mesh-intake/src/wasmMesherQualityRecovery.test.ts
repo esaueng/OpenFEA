@@ -163,7 +163,7 @@ vi.mock("@loumalouomega/gmsh-wasm", () => ({
 import { meshNodeBudget } from "./meshSizing";
 
 /** Budget of the fake part above. */
-const MAX_MESH_NODES = meshNodeBudget({ volume: 1_000, surfaceArea: 1_000, diagonal: Math.hypot(10, 10, 10) });
+const MAX_MESH_NODES = meshNodeBudget({ volume: 1_000, surfaceArea: 1_000, diagonal: Math.hypot(10, 10, 10) }, "factorization");
 import { meshStepToMshV2 } from "./wasmMesher";
 
 describe("STEP quality recovery orchestration", () => {

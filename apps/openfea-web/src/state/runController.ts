@@ -18,7 +18,7 @@ import { navigateToStep, withPlainView } from "./navigation";
 import { ALL_FIELDS, OUTSIDE_SHEET } from "./openEdits";
 import { amendProject, commitProject, replaceStudy, studyById, type DocumentState } from "./projectDocument";
 import { firstModeIndex, isUnstoredRun, resultsCameWithFile, resultSessionReducer, type ResultData } from "./resultSession";
-import { meshInputsSignature, runInputsSignature } from "./runInputs";
+import { meshFits, meshInputsSignature, runInputsSignature } from "./runInputs";
 import { errorMessage, log, say, type WorkspaceRuntime } from "./runtime";
 import type { WorkspaceServices } from "./services";
 import { IDLE_RUN, patchSlice, reasonAfterMeshing, sessionOf, studyOf, withMessage, withNews, type WorkspaceState } from "./workspaceState";
@@ -148,7 +148,7 @@ export function createRunController(runtime: WorkspaceRuntime, services: RunServ
       ...state,
       document: amendProject(state.document, reasonAfterMeshing(state, before.id), (project) => {
         const current = studyById(project, before.id);
-        return current && meshInputsSignature(project, current) === meshInputsSignature(inputs.project, before)
+        return current && meshFits(meshed.meshSettings, { project: inputs.project, study: before }, { project, study: current })
           ? replaceStudy(project, { ...current, meshSettings: meshed.meshSettings })
           : project;
       })

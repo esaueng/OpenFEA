@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { parseGmshMeshToCoreVolumeMesh } from "./gmshMeshParser";
 import { estimateMeshSize } from "./localSizing";
-import { structuralDofBudget } from "@openfea/solve-pipeline/limits";
+import { structuralDofBudget, type StudySolver } from "@openfea/solve-pipeline/limits";
 import { curvatureRadius, measurePart, meshNodeBudget, meshSizingForPart, sizeWithinNodeBudget, type MeshSizePreset, type PartMeasure, type SurfaceTriangles } from "./meshSizing";
 import { generateBoxWithBoreStep, meshStepToMshV2 } from "./wasmMesher";
 
 const PRESETS: MeshSizePreset[] = ["coarse", "medium", "fine", "ultra"];
+const SOLVERS: StudySolver[] = ["multigrid", "factorization"];
 const BUDGET_SHARES = { coarse: 0.1, medium: 0.25, fine: 0.3, ultra: 0.8 };
 
 function box(x: number, y: number, z: number): SurfaceTriangles {
@@ -73,10 +74,10 @@ describe("preset sizes", () => {
     "1 m bar": measurePart([box(1000, 20, 20)])
   };
 
-  it.each(Object.entries(parts))("get finer with every preset and stay inside its DOF share: %s", (_name, part) => {
-    const sizings = PRESETS.map((preset) => meshSizingForPart({ part, preset }));
+  it.each(Object.entries(parts).flatMap(([name, part]) => SOLVERS.map((solver) => [name, solver, part] as const)))("get finer with every preset and stay inside its DOF share: %s, %s", (_name, solver, part) => {
+    const sizings = PRESETS.map((preset) => meshSizingForPart({ part, solver, preset }));
     sizings.forEach((sizing, index) => {
-      expect(sizing.estimate.tet10Dofs).toBeLessThanOrEqual(1.02 * BUDGET_SHARES[PRESETS[index]!] * structuralDofBudget(part));
+      expect(sizing.estimate.tet10Dofs).toBeLessThanOrEqual(1.02 * BUDGET_SHARES[PRESETS[index]!] * structuralDofBudget(part, solver));
       if (index > 0) {
         expect(sizing.size).toBeLessThan(sizings[index - 1]!.size);
         expect(sizing.estimate.tet10Dofs).toBeGreaterThan(sizings[index - 1]!.estimate.tet10Dofs);
@@ -84,12 +85,14 @@ describe("preset sizes", () => {
     });
   });
 
-  it("let a slender part have a finer mesh than a block, and keep the quick presets as quick", () => {
-    const dofs = (part: PartMeasure, preset: MeshSizePreset) => meshSizingForPart({ part, preset }).estimate.tet10Dofs;
+  it.each(SOLVERS)("keep the quick presets as quick, and use the budget at the finest: %s", (solver) => {
+    const dofs = (part: PartMeasure, preset: MeshSizePreset) => meshSizingForPart({ part, solver, preset }).estimate.tet10Dofs;
     const wire = measurePart([box(1000, 10, 10)]);
     const cube = measurePart([box(100, 100, 100)]);
     const thin = measurePart([box(100, 100, 1)]);
-    expect(meshNodeBudget(wire)).toBeGreaterThan(1.5 * meshNodeBudget(cube));
+    // A factorization takes less memory for a slender part; multigrid does not.
+    if (solver === "factorization") expect(meshNodeBudget(wire, solver)).toBeGreaterThan(1.5 * meshNodeBudget(cube, solver));
+    else expect(meshNodeBudget(wire, solver)).toBe(meshNodeBudget(cube, solver));
     expect(dofs(thin, "coarse")).toBeLessThanOrEqual(1.02 * 15_000);
     expect(dofs(thin, "medium")).toBeLessThanOrEqual(1.02 * 37_500);
     expect(dofs(thin, "ultra")).toBeGreaterThan(200_000);
@@ -97,38 +100,38 @@ describe("preset sizes", () => {
 
   it("scale with the part", () => {
     for (const preset of PRESETS) {
-      const small = meshSizingForPart({ part: measurePart([box(10, 8, 6)]), preset });
-      const large = meshSizingForPart({ part: measurePart([box(500, 400, 300)]), preset });
+      const small = meshSizingForPart({ part: measurePart([box(10, 8, 6)]), solver: "multigrid", preset });
+      const large = meshSizingForPart({ part: measurePart([box(500, 400, 300)]), solver: "multigrid", preset });
       expect(large.size / small.size).toBeCloseTo(50, 0);
       expect(large.basis).toBe(small.basis);
     }
   });
 
   it("put an element through a thin wall when the budget allows, and say when it does not", () => {
-    expect(meshSizingForPart({ part: measurePart([box(60, 40, 3)]), preset: "medium" })).toMatchObject({ size: 3, basis: "section" });
-    expect(meshSizingForPart({ part: parts["500 mm sheet, 2 mm thick"]!, preset: "medium" }).basis).toBe("dof_budget");
+    expect(meshSizingForPart({ part: measurePart([box(60, 40, 3)]), solver: "factorization", preset: "medium" })).toMatchObject({ size: 3, basis: "section" });
+    expect(meshSizingForPart({ part: parts["500 mm sheet, 2 mm thick"]!, solver: "factorization", preset: "medium" }).basis).toBe("dof_budget");
   });
 
   it("use a typed size as it is, and keep the preset's curvature", () => {
-    const sizing = meshSizingForPart({ part: parts["10 mm block"]!, preset: "fine", requestedSize: 0.123 });
+    const sizing = meshSizingForPart({ part: parts["10 mm block"]!, solver: "multigrid", preset: "fine", requestedSize: 0.123 });
     expect(sizing).toMatchObject({ size: 0.123, basis: "requested", curvatureSegments: 12 });
   });
 
   it("count the elements curved faces need", () => {
     const part = parts["500 mm block"]!;
-    const holes = { part, preset: "medium" as const, curvedFaces: [{ area: 2 * Math.PI * 10 * 300, radius: 10 }] };
-    expect(meshSizingForPart(holes).estimate.elements).toBeGreaterThan(meshSizingForPart({ part, preset: "medium" }).estimate.elements);
+    const holes = { part, solver: "multigrid" as const, preset: "medium" as const, curvedFaces: [{ area: 2 * Math.PI * 10 * 300, radius: 10 }] };
+    expect(meshSizingForPart(holes).estimate.elements).toBeGreaterThan(meshSizingForPart({ part, solver: "multigrid", preset: "medium" }).estimate.elements);
   });
 });
 
 describe("the DOF budget", () => {
   it("retries with a size that should fit, calibrated by the mesh that did not", () => {
     const part = { volume: 60_000, surfaceArea: 12_000, diagonal: 75 };
-    const maxNodes = meshNodeBudget(part);
+    const maxNodes = meshNodeBudget(part, "factorization");
     const estimated = estimateMeshSize({ ...part, globalSize: 1 }).tet10Nodes;
-    const size = sizeWithinNodeBudget(part, 1, 2, 2 * estimated);
+    const size = sizeWithinNodeBudget(part, 1, 2, 2 * estimated, maxNodes);
     expect(2 * estimateMeshSize({ ...part, globalSize: size }).tet10Nodes).toBeLessThan(0.92 * maxNodes);
-    expect(sizeWithinNodeBudget(part, 1, 2, maxNodes + 1)).toBeGreaterThan(1.04);
+    expect(sizeWithinNodeBudget(part, 1, 2, maxNodes + 1, maxNodes)).toBeGreaterThan(1.04);
   });
 
   it("keeps a real mesh quadratic and enlarges its elements", { timeout: 240_000 }, async () => {
@@ -138,7 +141,7 @@ describe("the DOF budget", () => {
     expect(artifact.elements.every((element) => element.type === "Tet10")).toBe(true);
     const { maxNodeCount } = meshed.budgetCoarsening!;
     const bored = { volume: 60 * 40 * 20 - Math.PI * 25 * 20, surfaceArea: 8_800 + Math.PI * 10 * 20 - 2 * Math.PI * 25, diagonal: Math.hypot(60, 40, 20) };
-    expect(Math.abs(maxNodeCount - meshNodeBudget(bored))).toBeLessThan(100);
+    expect(Math.abs(maxNodeCount - meshNodeBudget(bored, "factorization"))).toBeLessThan(100);
     expect(artifact.metadata.nodeCount).toBeLessThanOrEqual(maxNodeCount);
     // The budget is used, not abandoned.
     expect(artifact.metadata.nodeCount).toBeGreaterThan(0.6 * maxNodeCount);

@@ -81,7 +81,7 @@ export function solveDynamicMdofTet4Cpu(
   if (!modelResult.ok) return { ok: false, error: modelResult.error };
   const model = modelResult.model;
   const dofs = structuralDofCount(model);
-  const maxDofs = boundedStructuralMaxDofs(options.maxDofs);
+  const maxDofs = boundedStructuralMaxDofs(options.maxDofs, "factorization");
   const limitError = structuralDofLimitError(dofs, maxDofs);
   if (limitError) return { ok: false, error: limitError, diagnostics: { dofs } };
   const settings = dynamicSettings(model, options);
@@ -121,7 +121,7 @@ export function solveDynamicLinearTetLoadCases(
   if (!modelResult.ok) return { ok: false, error: modelResult.error };
   const model = modelResult.model;
   const dofs = structuralDofCount(model);
-  const maxDofs = boundedStructuralMaxDofs(options.maxDofs);
+  const maxDofs = boundedStructuralMaxDofs(options.maxDofs, "factorization");
   const limitError = structuralDofLimitError(dofs, maxDofs);
   if (limitError) return { ok: false, error: limitError, diagnostics: { dofs } };
   if (!cases.length) return { ok: false, error: { code: "missing-load-cases", message: "At least one enabled dynamic load case is required." } };

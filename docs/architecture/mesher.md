@@ -213,7 +213,7 @@ The stress is better in all of them, by 9 to 28%. The widening is a little worse
 
 ## Long thin parts
 
-A pipe of 22 x 1 mm that is 12,000 mm long needs more than 800,000 nodes at 5 mm if all elements have equal sides, because they have to be small around it. The app allows 166,666. Larger elements are no way out, because the inner and the outer wall then cross. So where the mesh has too many nodes, or its walls cross, elements are made longer along the straight pieces of the part.
+A pipe of 22 x 1 mm that is 12,000 mm long needs more than 800,000 nodes at 5 mm if all elements have equal sides, because they have to be small around it. The app allows 333,333 for linear static and heat studies and 166,666 for the others. Larger elements are no way out, because the inner and the outer wall then cross. So where the mesh has too many nodes, or its walls cross, elements are made longer along the straight pieces of the part.
 
 **This is an approximation that was chosen, and not one that the solution asked for:** it takes for granted that stresses change slowly along a straight piece, away from its ends. A load or support in the middle of a pipe, on no edge of its own, does not make the elements shorter there. A load that changes the shape of the section over a short length is not followed well: see [Loads on the walls](#loads-on-the-walls).
 
@@ -430,7 +430,7 @@ The size makes a difference, and larger is not always worse. A sigma section of 
 - **Stress in twist.** The largest shear stress at a single node of a rounded corner was up to 26% too high in the parts measured, and at the inner fillets of angles, T and I beams 5 to 10% too low. `twist` is about the stiffness and does not show that.
 - **Pipes** keep the mesh they had, node for node, with one exception: one of 12 x 1.5 x 10,000 mm at 20 mm with 60,000 nodes, 3.6% too stiff in twist, now has the least stiff mesh that was found. Closed sections with flat walls have other meshes than before, because their nodes face each other. Where all elements had to be larger everywhere, the last try before that now often keeps the size asked for, as in a section of 120 x 60 x 3 x 6,000 mm with an inner radius of 0.5 mm at 5 mm, whose elements were 8.8 times larger.
 
-**Parts at the limit of the app,** 166,666 nodes, in WebAssembly. Before there were longer elements none of those with a time in the last column had a mesh. The others were not timed then.
+**Parts at the lower limit of the app,** 166,666 nodes, in WebAssembly. Before there were longer elements none of those with a time in the last column had a mesh. The others were not timed then.
 
 | Part in mm | Size | Nodes | Time in s | Time before |
 | --- | --- | --- | --- | --- |
@@ -499,7 +499,7 @@ pnpm --filter @openfea/mesher test:qualification threaded-rod spring
 
 With names it meshes only these parts. `QUALIFICATION_THREADS` sets how many are meshed at the same time.
 
-**Sizes and node limits.** Each part is meshed at the size that the app's default preset, medium, gives it, and at that of fine. Its node limit is the one the app has for its shape on a device with enough memory. That is 94,198 to 166,666 nodes, and only six parts have the highest. The values were worked out once with `meshSizing.ts` and are written in the list. If the presets of the app change, the list has to follow by hand.
+**Sizes and node limits.** Each part is meshed at the size that the app's default preset, medium, gives it, and at that of fine. Its node limit is the one the app has for its shape on a device with enough memory, in a study that needs a factorization. That is 94,198 to 166,666 nodes, and only six parts have the highest. The values were worked out once with `meshSizing.ts` and are written in the list. If the presets of the app change, the list has to follow by hand.
 
 **What is checked** for each part and size:
 
