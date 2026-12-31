@@ -380,6 +380,9 @@ export function solverWarnings(entries: readonly unknown[]): Diagnostic[] {
     if (linearSolver?.fallbackReason === "factor-exceeds-memory") {
       add("iterative-solver", `${directSolverShortage(linearSolver)} An iterative solver was used instead. It is slower and less accurate on slender parts. To avoid it, use ${SMALLER_MESH}.`);
     }
+    if (linearSolver?.fallbackReason === "kernel-fault") {
+      add("iterative-solver", `The direct solver stopped because of a fault in OpenFEA, not in your setup. An iterative solver was used instead. It is slower and less accurate on slender parts. Please report it: ${linearSolver.fallbackDetail ?? "no details"}`);
+    }
   }
   return [...warnings.values()];
 }
