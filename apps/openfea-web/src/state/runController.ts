@@ -32,8 +32,8 @@ interface RunInputs {
   project: Project;
   study: Study;
   displayModel: DisplayModel;
-  /** For a run on another mesh than the study has: the inputs of the study itself, which takes that mesh only once it is solved. */
-  unsized?: string;
+  /** For a run on another mesh than the study has: the mesh settings of the study itself, which takes that mesh only once it is solved. */
+  unsized?: Study["meshSettings"];
 }
 
 export interface FinishedRun extends RunInputs {
@@ -94,7 +94,7 @@ export function createRunController(runtime: WorkspaceRuntime, services: RunServ
     detach();
     const run = generation;
     const inputs: RunInputs = resized
-      ? { project: replaceStudy(project, study), study, displayModel, unsized: runInputsSignature(project, own, displayModel) }
+      ? { project: replaceStudy(project, study), study, displayModel, unsized: own.meshSettings }
       : { project, study, displayModel };
     const startedAt = isAnalyticsEnabled() ? performance.now() : null;
     trackDetail("feature_category", "solve");
@@ -283,9 +283,10 @@ function asksForNumber(state: WorkspaceState): boolean {
 }
 
 /**
- * The document once its study has the mesh it was solved on. That is one undo step, and only while the study
- * is as it was when the run started. Somebody who chose the same size meanwhile made that step already.
- * Null where the study was changed otherwise: what was solved is neither the study before the change nor the one after it.
+ * The document once its study has the mesh it was solved on. That is one undo step, and only while nobody touched
+ * the mesh settings since the run started: a size that was chosen again is a choice too, although it is the one from before.
+ * Somebody who chose the solved size made that step already. Null where the study was changed otherwise:
+ * what was solved is neither the study before the change nor the one after it.
  */
 function withSolvedMesh(state: WorkspaceState, { project: solvedProject, study: solved, displayModel, unsized }: RunInputs): DocumentState | null {
   const { document } = state;
@@ -294,7 +295,7 @@ function withSolvedMesh(state: WorkspaceState, { project: solvedProject, study: 
   if (!project || !study) return null;
   const meshed = replaceStudy(project, { ...study, meshSettings: solved.meshSettings });
   if (runInputsSignature(meshed, studyById(meshed, solved.id)!, document.displayModel) !== runInputsSignature(solvedProject, solved, displayModel)) return null;
-  if (runInputsSignature(project, study, document.displayModel) === unsized) return commitProject(document, { label: "Edit mesh size", byCheck: true }, meshed);
+  if (study.meshSettings === unsized) return commitProject(document, { label: "Edit mesh size", byCheck: true }, meshed);
   const isChosen = meshInputsSignature(project, study) === meshInputsSignature(solvedProject, solved);
   return isChosen ? amendProject(document, reasonAfterMeshing(state, study.id), () => meshed) : null;
 }

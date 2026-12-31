@@ -403,6 +403,20 @@ describe("a check that does not come to its end", () => {
     expect(sessionFor(workspace)!.outdatedBy).toBeNull();
   });
 
+  test("leaves a mesh size alone that was chosen again meanwhile, although it is the one from before", async () => {
+    workspace.documents.setMeshSizing({ preset: "fine" });
+    await unsettled();
+    const { runId } = sessionFor(workspace)!;
+    workspace.documents.setMeshSizing({ preset: "medium" });
+    workspace.documents.setMeshSizing({ preset: "fine" });
+    await lastRun();
+    expect(solver.calls.at(-1)!.study.meshSettings.preset).toBe("ultra");
+    expect(activeStudyOf(workspace).meshSettings.preset).toBe("fine");
+    expect(sessionFor(workspace)).toMatchObject({ runId, outdatedBy: null });
+    expect(state().document.undo).toHaveLength(3);
+    expect(state().check).toBeNull();
+  });
+
   test("has solved a mesh that was chosen meanwhile, when it is the same", async () => {
     runs = [{ rest: 60 }, { rest: 71 }];
     await unsettled();
