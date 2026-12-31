@@ -386,6 +386,19 @@ describe("RightPanel payload mass controls", () => {
     expect(html).not.toContain("OpenFEA Core Local (in-browser)");
   });
 
+  test.each([["today", { runnerVersion: "browser-0.1.0" }], ["before heat results named their versions", {}]])("names the browser as the source of a heat result saved %s", (_when, versions) => {
+    const html = renderPanel("results", {
+      study: { ...study, type: "steady_state_thermal" },
+      resultSummary: {
+        analysisType: "steady_state_thermal", minTemperature: 20, maxTemperature: 25, temperatureUnits: "°C", maxHeatFlux: 1, heatFluxUnits: "W/m^2",
+        appliedHeat: 1, generatedHeat: 0, reactionHeat: -1, heatRateUnits: "W", energyBalanceRelativeError: 0,
+        provenance: { kind: "opencae_core_fea", solver: "opencae-core-steady-thermal", meshSource: "actual_volume_mesh", resultSource: "computed", units: "m-N-s-Pa", ...versions }
+      } as ResultSummary
+    });
+    expect(html).toContain("Solved in this browser");
+    expect(html).toMatch(/data-check="source".*?<strong>Computed FEA<\/strong>/);
+  });
+
   test("says how far the applied load may go until it just meets the goal", () => {
     const html = renderPanel("results", { resultSummary: solvedSummary({ rest: 276 / 1.8 }) });
 

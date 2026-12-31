@@ -67,6 +67,11 @@ thermal results identify `opencae-core-steady-thermal`. Saved results may name
 `opencae-core-webgpu-matrix-free-tet4`, a solver that was removed; they still
 open.
 
+Thermal studies take the same way through `@openfea/solve-pipeline` as the
+others: browser limits, solve, version stamps, then `validateCoreResult`, which
+refuses a result with a missing or non-finite value at any node. A temperature
+load that reads another study solves it on the same route.
+
 Old project files containing `opencae_core_cloud` are accepted only as a
 migration alias and are routed locally. Historical cloud results remain
 readable with their original provenance; they are never reused as new solve
