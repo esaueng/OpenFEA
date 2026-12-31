@@ -3,7 +3,7 @@ import { type KeyboardEvent, type PointerEvent, type RefObject, useEffect, useLa
 import * as THREE from "three";
 import type { GizmoViewRequest } from "../camera/cameraPoses";
 import "../../../styles/view-cube.css";
-import { ARROW_KEYS, CUBE_BOX, CUBE_FACETS, type CubePicture, type CubePoint, facetToward, projectCube } from "./cubeGeometry";
+import { CUBE_BOX, CUBE_FACETS, type CubePicture, type CubePoint, facetToward, isArrowKey, projectCube } from "./cubeGeometry";
 
 /** Shows the cube as a camera with this orientation sees it. */
 export type TurnCube = (orientation: THREE.Quaternion) => void;
@@ -152,9 +152,8 @@ export function OrientationCube({ turn, onSelectView, onDrag, onDragging }: {
 
   const handleKey = (event: KeyboardEvent, facet: number) => {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
-    const direction = ARROW_KEYS[event.key];
-    if (direction && picture.current) {
-      const next = facetToward(picture.current, facet, direction);
+    if (isArrowKey(event.key) && picture.current) {
+      const next = facetToward(picture.current, facet, event.key);
       if (next !== null) targetsIn(root.current!)[next]!.focus();
     } else if (event.key === "Enter" || event.key === " ") {
       lookFrom(facet);

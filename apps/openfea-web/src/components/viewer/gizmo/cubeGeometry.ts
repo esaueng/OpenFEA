@@ -150,24 +150,46 @@ export function projectCube(orientation: THREE.Quaternion): CubePicture {
   return { facets, axes };
 }
 
-export const ARROW_KEYS: Readonly<Record<string, CubePoint>> = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+const ARROWS = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as const satisfies Record<string, CubePoint>;
+export type ArrowKey = keyof typeof ARROWS;
+export const ARROW_KEYS = Object.keys(ARROWS) as ArrowKey[];
+export const isArrowKey = (key: string): key is ArrowKey => Object.hasOwn(ARROWS, key);
+
+/** A corner and one of its three sides. */
+const isBeside = (a: CubeFacet, b: CubeFacet) => Boolean(a.side) !== Boolean(b.side) && a.normal.reduce((sum, value, axis) => sum + value * b.normal[axis]!, 0) > 0;
+
+/** Every way to give each of these facets a key of its own. */
+function waysToShare(facets: readonly number[], keys: readonly ArrowKey[]): Map<ArrowKey, number>[] {
+  const [first, ...others] = facets;
+  if (first === undefined) return [new Map()];
+  return keys.flatMap((key) => waysToShare(others, keys.filter((other) => other !== key)).map((way) => way.set(key, first)));
+}
 
 /**
- * The next facet in a direction on the screen, or null. From every facet that shows, the arrow keys reach every
- * other: the side in the middle comes before the corner beyond it, and of two that lie at the same angle to the
- * left and the right each key takes another, or one of the four corners round a side would be out of reach.
+ * The facet that an arrow key goes on to, or null. A side leads to each of its corners that show, and a corner to
+ * each of its sides, with the key that comes nearest to the way there on the screen. So every facet that shows is
+ * within reach of every other, however the cube is turned. A key that is left over goes to what lies ahead.
  */
-export function facetToward({ facets }: CubePicture, from: number, [dx, dy]: CubePoint): number | null {
+export function facetToward({ facets }: CubePicture, from: number, key: ArrowKey): number | null {
   const start = facets[from]?.middle;
   if (!start) return null;
-  let best: { index: number; score: number } | null = null;
-  for (const [index, facet] of facets.entries()) {
-    if (!facet || index === from) continue;
-    const [x, y] = [facet.middle[0] - start[0], facet.middle[1] - start[1]];
-    const [ahead, aside] = [x * dx + y * dy, x * dy - y * dx];
-    if (ahead <= 1 || Math.abs(aside) > 1.1 * ahead) continue;
-    const score = ahead + 0.8 * Math.abs(aside) - 0.01 * aside;
-    if (!best || score < best.score) best = { index, score };
-  }
-  return best?.index ?? null;
+  const shown = facets.flatMap((facet, index) => (facet && index !== from ? [{ index, x: facet.middle[0] - start[0], y: facet.middle[1] - start[1] }] : []));
+  /** 1 for a key that points straight there, and -1 for one that points away. */
+  const fit = ([arrow, facet]: [ArrowKey, number]) => {
+    const { x, y } = shown.find(({ index }) => index === facet)!;
+    return (x * ARROWS[arrow][0] + y * ARROWS[arrow][1]) / Math.hypot(x, y);
+  };
+  const beside = shown.filter(({ index }) => isBeside(CUBE_FACETS[from]!, CUBE_FACETS[index]!)).map(({ index }) => index);
+  const [best] = waysToShare(beside, ARROW_KEYS)
+    .map((way) => ({ way, fit: [...way].reduce((sum, pair) => sum + fit(pair), 0) }))
+    .sort((a, b) => b.fit - a.fit);
+  const next = best!.way.get(key);
+  if (next !== undefined) return next;
+
+  const [dx, dy] = ARROWS[key];
+  const [nearest] = shown
+    .map(({ index, x, y }) => ({ index, ahead: x * dx + y * dy, aside: Math.abs(x * dy - y * dx) }))
+    .filter(({ ahead, aside }) => ahead > 1 && aside <= ahead)
+    .sort((a, b) => a.ahead + 2 * a.aside - b.ahead - 2 * b.aside);
+  return nearest?.index ?? null;
 }

@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import * as THREE from "three";
 import { describe, expect, test } from "vitest";
 import { type GizmoViewRequest, viewerCameraResetPose } from "../camera/cameraPoses";
-import { ARROW_KEYS, CUBE_BOX, CUBE_FACETS, CUBE_SIDES, type CubePoint, type CubeSide, facetToward, projectCube } from "./cubeGeometry";
+import { ARROW_KEYS, type ArrowKey, CUBE_BOX, CUBE_FACETS, CUBE_SIDES, type CubePoint, type CubeSide, facetToward, projectCube } from "./cubeGeometry";
 
 /** What the cube shows once the camera has gone where a press asks for. */
 function seenFrom(view: GizmoViewRequest | null) {
@@ -73,34 +73,41 @@ describe("the view cube", () => {
     }
   });
 
-  test("lets the arrow keys reach every facet that shows from every other, also round a side that is seen straight on", () => {
-    const views = [...CUBE_SIDES.map(({ normal, up }) => seenFrom({ direction: normal, up }))];
-    // Spread evenly over all directions, and closer together round each side.
-    for (let step = 0; step < 400; step += 1) {
-      const z = 1 - (2 * step + 1) / 400;
+  test("lets the arrow keys reach every facet that shows from every other, however the cube is turned", () => {
+    const camera = (x: number, y: number, z: number, up: readonly [number, number, number] = [0, 0, 1]) => {
+      const seen = new THREE.PerspectiveCamera();
+      seen.position.set(x, y, z);
+      seen.up.set(...up);
+      seen.lookAt(0, 0, 0);
+      return projectCube(seen.quaternion);
+    };
+    // A little off the top, one corner was out of reach.
+    const views = [camera(0.02, 0.00078, 1), ...CUBE_SIDES.map(({ normal, up }) => camera(...normal, up))];
+    // Spread evenly over all directions, and closer together round each side, from almost nothing to a sixth of a turn.
+    for (let step = 0; step < 600; step += 1) {
+      const z = 1 - (2 * step + 1) / 600;
       const [across, turn] = [Math.sqrt(1 - z * z), step * 2.399963];
-      const away: [number, number, number] = [across * Math.cos(turn), across * Math.sin(turn), z];
+      const away = [across * Math.cos(turn), across * Math.sin(turn), z] as const;
       const { normal, up } = CUBE_SIDES[step % 6]!;
-      views.push(seenFrom({ direction: away, up: Math.abs(z) > 0.99 ? [1, 0, 0] : undefined }));
-      views.push(seenFrom({ direction: normal.map((value, axis) => value + away[axis]! * 0.3 * (step % 7) / 7) as [number, number, number], up }));
+      const [x, y, height] = normal.map((value, axis) => value + away[axis]! * 10 ** (-4 * (step % 11) / 10)) as [number, number, number];
+      views.push(camera(...away), camera(x, y, height), camera(x, y, height, up));
     }
     for (const [view, picture] of views.entries()) {
       const shown = picture.facets.flatMap((facet, at) => (facet ? [at] : []));
+      const leadsTo = new Map(shown.map((at) => [at, new Set(ARROW_KEYS.map((key) => facetToward(picture, at, key)))]));
       for (const start of shown) {
+        const name = `view ${view} from ${CUBE_FACETS[start]!.name}`;
         const reached = new Set([start]);
-        for (const at of reached) for (const key of Object.values(ARROW_KEYS)) {
-          const next = facetToward(picture, at, key);
-          if (next !== null) reached.add(next);
-        }
-        expect(reached.size, `view ${view} from ${CUBE_FACETS[start]!.name}`).toBe(shown.length);
+        for (const at of reached) for (const next of leadsTo.get(at)!) if (next !== null) reached.add(next);
+        expect(reached.size, name).toBe(shown.length);
       }
     }
   });
 
   test("goes from one facet to the next as they lie on the screen", () => {
     const picture = seenFrom(null);
-    const from = (name: string, key: string) => {
-      const next = facetToward(picture, index(name), ARROW_KEYS[key]!);
+    const from = (name: string, key: ArrowKey) => {
+      const next = facetToward(picture, index(name), key);
       return next === null ? null : CUBE_FACETS[next]!.name;
     };
     expect(from("left", "ArrowUp")).toBe("top back left corner");
@@ -108,6 +115,8 @@ describe("the view cube", () => {
     expect(from("top front left corner", "ArrowUp")).toBe("top");
     expect(from("top front left corner", "ArrowLeft")).toBe("left");
     expect(from("top front left corner", "ArrowRight")).toBe("front");
+    // Not one of its sides, but straight ahead.
+    expect(from("top front left corner", "ArrowDown")).toBe("bottom front left corner");
     expect(from("top", "ArrowUp")).toBeNull();
   });
 });
