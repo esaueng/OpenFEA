@@ -1,10 +1,10 @@
 import type { Study } from "@openfea/schema";
+import { gaugePosition } from "../gaugePosition";
 import { formatDisplayNumber, formatLength, type UnitSystem } from "../unitDisplay";
 import type { AnalysisAnswer } from "./analysisAnswers";
 import { factorText, type Answer } from "./answer";
 import { isAnalysisAnswer, type StudyAnswer } from "./answerRule";
 import type { StripSign } from "./answerStrip";
-import { gaugePosition } from "./gaugePosition";
 import { GOALS, goalOf, valueText, type GoalKey } from "./goals";
 import type { LiveFigures } from "./liveFigures";
 

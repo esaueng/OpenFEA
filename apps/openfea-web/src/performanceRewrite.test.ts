@@ -23,7 +23,7 @@ describe("Worker UI performance rewrite boundaries", () => {
     expect(firstLoad).not.toContain("lib/api.ts");
     expect(firstLoad.filter((name) => name.startsWith("state/") || name.startsWith("workers/"))).toEqual([]);
     // Only React, the icons, the names of the analysis types and the page's styles: no three.js, no STEP writer, no schema, no registry, no solver.
-    expect(firstLoad.filter((name) => !/\.tsx?$/u.test(name)).sort()).toEqual(["@openfea/schema/analysisTypes", "@openfea/study-core/studyTypeLabels", "lucide-react", "react", "react-dom", "styles/start.css"]);
+    expect(firstLoad.filter((name) => !/\.tsx?$/u.test(name)).sort()).toEqual(["@openfea/schema/analysisTypes", "@openfea/study-core/studyTypeLabels", "lucide-react", "react", "react-dom", "styles/demo.css", "styles/gauge.css", "styles/slider.css", "styles/start.css"]);
   });
 
   test("loads the viewer through a lazy boundary inside the workspace", () => {

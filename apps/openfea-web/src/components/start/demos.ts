@@ -1,5 +1,5 @@
+import { gaugePosition } from "../../gaugePosition";
 import type { SampleAnalysisType, SampleModelId } from "../../lib/api";
-import { gaugePosition } from "../../state/gaugePosition";
 import { ACRYLIC, afterPush, ALUMINUM, bending, CANTILEVER, COLUMN, crushesAt, farthestAfterPush, foldsAt, HELD_AT_CELSIUS, SHAPE_COUNT, shakesFree, shaking, vibratesAt, vibrationShape, warmerBy } from "./barFormulas";
 import type { Point, Pose } from "./partShapes";
 
