@@ -31,8 +31,7 @@ export type ProjectActions = ReturnType<typeof createProjectActions>;
 type ProjectServices = Pick<WorkspaceServices, "loadSampleProject" | "createProject" | "importLocalProject" | "uploadModel" | "repairUploadedStepModel" | "getRunVariant" | "prepareBlobSaveToDisk">;
 
 export interface ProjectCollaborators {
-  /** `isCheckWriting`: whether it is the check of the answer that changes the project now. */
-  runs: Pick<RunController, "abandon"> & { isCheckWriting: () => boolean };
+  runs: Pick<RunController, "abandon">;
   meshes: Pick<MeshController, "abandon">;
   persistence: PersistenceController;
   storage: Pick<ProjectStorage, "open">;
@@ -68,7 +67,9 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
     const isCurrent = () => current === controller && !controller.signal.aborted && isUnedited(store.getState());
     const dropped = () => (current === controller && store.getState().document.project ? "edited" : "overtaken");
     const stopWatching = watch(store, edits, () => {
-      if (runs.isCheckWriting() && !controller.signal.aborted) source = edits(store.getState());
+      const now = edits(store.getState());
+      // The check of the answer took a finer mesh, which is no edit of the user's.
+      if (now.at(-1)?.byCheck && now.at(-2) === source.at(-1)) source = now;
       if (!isUnedited(store.getState())) controller.abort();
     });
     try {

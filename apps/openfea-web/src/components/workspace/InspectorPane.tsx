@@ -86,6 +86,7 @@ function panelData({ select }: Workspace, inPhoneFrame: boolean, isPhone: boolea
       meshError: select.meshError(state),
       meshObstacle: select.meshObstacle(state),
       convergenceBusy: mesh.convergence !== null,
+      isCheckingAnswer: state.check !== null,
       convergenceProgress: mesh.convergence?.progress ?? "",
       canCancelSimulation: isSolverRunning(state),
       resultsPending: state.run.active?.studyId === state.document.activeStudyId,

@@ -983,11 +983,13 @@ search does the same for every answer, such as one of a study without a goal:
 The strip shows which step it is on, and **Stop** ends it. Nothing can be undone
 and no other run started until then.
 
-The study stays on the mesh the check ends with; undo goes back to the one
-before. If a finer mesh cannot be solved, or you stop there, the study gets the
-mesh from before again, and the answer stays. You can go on editing. A change that
+The study takes a finer mesh once it is solved, together with its results; undo
+goes back to the one before. If a finer mesh cannot be solved, or you stop there,
+the study and its answer stay as they are. You can go on editing. A change that
 outdates the results, such as another load, ends the check once the solve that is
-running has finished. What you type is not stored until you leave the field.
+running has finished. The results of a finer mesh are then not kept, because they
+are about the study before the change. What you type is not stored until you leave
+the field, and stays there while the check goes on.
 
 The check never accepts an open place. If one is left, it ends with the question
 why the stress there does not matter, and only your reason closes it. It ends

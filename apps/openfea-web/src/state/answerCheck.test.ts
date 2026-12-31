@@ -1,7 +1,8 @@
 import type { DisplayModel, Project, SolveRecord, Study } from "@openfea/schema";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import type { LocalResultBundle } from "../projectFile";
-import { activeStudyOf, fakeSolver, meshCheckRecord, sampleWorkspace, sessionFor, settled, solvedStress, type RegionStresses } from "./testSupport";
+import { projectRecordOf } from "./projectRecord";
+import { activeStudyOf, fakeSolver, meshCheckRecord, sampleWorkspace, sessionFor, settled, solvedStress, withGeneratedMesh, type RegionStresses } from "./testSupport";
 import { createWorkspace, type Workspace } from "./workspace";
 import { patchSlice } from "./workspaceState";
 
@@ -24,6 +25,11 @@ const strip = () => workspace.select.strip(state())!;
 const lastRun = async () => {
   await solver.emit({ type: "complete" });
   await settled();
+};
+/** The mesher is done, and the solver goes on with its mesh. */
+const meshed = (nodes: number) => {
+  const { study, options } = solver.calls.at(-1)!;
+  options!.onStudyMeshed!(withGeneratedMesh(study, nodes));
 };
 
 beforeEach(async () => {
@@ -80,6 +86,46 @@ describe("a check of the answer", () => {
     expect(solver.calls.map(({ study }) => study.meshSettings.preset)).toEqual(["medium", "ultra"]);
     expect(said().kind).toBe("yes");
     expect(state().document.undo.map(({ label }) => label)).toEqual(["Edit mesh size"]);
+  });
+
+  test("gives the study the finer mesh together with its results", async () => {
+    ladder = [{ rest: 50 }, { rest: 60 }, { rest: 70 }];
+    runs = [{ rest: 60 }, { rest: 71 }];
+    void workspace.answerCheck.start();
+    await settled();
+    meshed(2000);
+    await lastRun();
+    const { runId } = sessionFor(workspace)!;
+    const { document } = state();
+    meshed(9000);
+    // Neither the project nor what is said of its results changes before.
+    expect(state().document).toBe(document);
+    expect(sessionFor(workspace)).toMatchObject({ runId, outdatedBy: null });
+    await lastRun();
+    const last = sessionFor(workspace)!;
+    expect(last).toMatchObject({ outdatedBy: null });
+    expect(last.runId).not.toBe(runId);
+    expect(activeStudyOf(workspace).meshSettings).toMatchObject({ preset: "ultra", summary: { nodes: 9000 } });
+    workspace.documents.undo();
+    expect(activeStudyOf(workspace).meshSettings).toMatchObject({ preset: "medium", summary: { nodes: 2000 } });
+    expect(state().document.project!.runHistory).toHaveLength(2);
+    expect(sessionFor(workspace)!.outdatedBy).toBe("Undid: Edit mesh size.");
+    workspace.documents.redo();
+    expect(activeStudyOf(workspace).meshSettings.summary!.nodes).toBe(9000);
+    expect(sessionFor(workspace)!.outdatedBy).toBeNull();
+  });
+
+  test("takes the finer mesh over an edit that its results do not depend on", async () => {
+    ladder = [{ rest: 50 }, { rest: 60 }, { rest: 70 }];
+    runs = [{ rest: 60 }, { rest: 71 }];
+    void workspace.answerCheck.start();
+    await settled();
+    await lastRun();
+    workspace.documents.setGoal({ safetyFactor: 3 });
+    await lastRun();
+    expect(activeStudyOf(workspace)).toMatchObject({ goal: { safetyFactor: 3 }, meshSettings: { preset: "ultra" } });
+    expect(sessionFor(workspace)!.outdatedBy).toBeNull();
+    expect(state().document.undo.map(({ label }) => label)).toEqual(["Change goal", "Edit mesh size"]);
   });
 
   test("ends at the finest mesh where the answer never settles", async () => {
@@ -190,43 +236,78 @@ describe("a check that does not come to its end", () => {
     expect(said().kind).toBe("probably");
   });
 
-  test("takes a finer mesh back that it did not solve, by Stop or by a failure", async () => {
+  test("leaves the study as it is where a finer mesh is not solved, by Stop or by a failure", async () => {
     await unsettled();
-    const first = sessionFor(workspace)!.runId;
-    expect(sessionFor(workspace)!.outdatedBy).not.toBeNull();
+    const { runId } = sessionFor(workspace)!;
+    const { document } = state();
+    meshed(9000);
     workspace.answerCheck.stop();
     await settled();
+    expect(state().document).toBe(document);
     expect(activeStudyOf(workspace).meshSettings.preset).toBe("medium");
-    expect(sessionFor(workspace)).toMatchObject({ runId: first, outdatedBy: null });
-    expect(state().messages.news?.message).toBe("The check was stopped. The study has the mesh from before again.");
-    expect(state().document.undo).toHaveLength(0);
+    expect(sessionFor(workspace)).toMatchObject({ runId, outdatedBy: null });
+    expect(state().check).toBeNull();
+    expect(state().messages.news?.message).toBe("The check was stopped. The study keeps the mesh it had.");
+    expect(strip().word).toBe("Probably");
 
     void workspace.answerCheck.start();
     await settled();
     expect(state().check).toMatchObject({ number: 1, step: { id: "refine" } });
     await solver.emit({ type: "error", message: "There is not enough memory." });
     await settled();
-    expect(activeStudyOf(workspace).meshSettings.preset).toBe("medium");
-    expect(sessionFor(workspace)).toMatchObject({ runId: first, outdatedBy: null });
+    expect(state().document).toBe(document);
+    expect(sessionFor(workspace)).toMatchObject({ runId, outdatedBy: null });
     expect(workspace.select.notice(state())).toMatchObject({ tone: "error", title: "The finer mesh could not be solved", message: expect.stringContaining("There is not enough memory.") });
     expect(said().kind).toBe("probably");
     expect(strip().word).toBe("Probably");
   });
 
-  test("ends where the study is edited meanwhile, and keeps the edit", async () => {
+  test("stores no finer mesh that is not solved", async () => {
     await unsettled();
-    const [load] = activeStudyOf(workspace).loads;
-    workspace.entries.remove({ kind: "load", id: load!.id });
+    meshed(9000);
+    const { project, results } = projectRecordOf(state())!;
+    expect(project.studies[0]!.meshSettings.preset).toBe("medium");
+    expect(Object.values(results)).toMatchObject([{ runId: "run-local-1", outdatedBy: null }]);
+  });
+
+  test("leaves what can be redone, until a finer mesh is solved", async () => {
+    workspace.documents.setGoal({ safetyFactor: 3 });
+    workspace.documents.undo();
+    await unsettled();
+    workspace.answerCheck.stop();
+    await settled();
+    workspace.documents.redo();
+    expect(activeStudyOf(workspace)).toMatchObject({ goal: { safetyFactor: 3 }, meshSettings: { preset: "medium" } });
+    workspace.documents.undo();
+    void workspace.answerCheck.start();
+    await settled();
+    expect(state().check?.step.id).toBe("refine");
+    await lastRun();
+    expect(activeStudyOf(workspace).meshSettings.preset).toBe("ultra");
+    expect(state().document.redo).toEqual([]);
+  });
+
+  test("ends where the study is edited meanwhile, and leaves the edit and the results before it", async () => {
+    await unsettled();
+    const { runId } = sessionFor(workspace)!;
+    workspace.entries.remove({ kind: "load", id: activeStudyOf(workspace).loads[0]!.id });
+    const { document } = state();
     await lastRun();
     expect(state().check).toBeNull();
-    expect(activeStudyOf(workspace)).toMatchObject({ loads: [], meshSettings: { preset: "ultra" } });
+    expect(state().document).toBe(document);
+    expect(activeStudyOf(workspace)).toMatchObject({ loads: [], meshSettings: { preset: "medium" } });
+    expect(sessionFor(workspace)).toMatchObject({ runId, outdatedBy: expect.stringMatching(/L1/) });
+    expect(state().messages.news?.message).toBe("The finer mesh is solved, but the study was changed meanwhile, so its results are not kept.");
     expect(solver.calls).toHaveLength(2);
+    // The edit undone, the answer from before it stands again.
+    workspace.documents.undo();
+    expect(sessionFor(workspace)).toMatchObject({ runId, outdatedBy: null });
   });
 
   test.each<[string, () => Promise<void>]>([
     ["Stop", async () => workspace.answerCheck.stop()],
     ["a failure", () => solver.emit({ type: "error", message: "There is not enough memory." })]
-  ])("takes only the finer mesh back after %s, not what was edited meanwhile", async (_name, end) => {
+  ])("keeps what was edited meanwhile after %s, each as its own step to undo", async (_name, end) => {
     await unsettled();
     const { runId } = sessionFor(workspace)!;
     workspace.documents.setGoal({ safetyFactor: 3 });
@@ -241,22 +322,6 @@ describe("a check that does not come to its end", () => {
     expect(activeStudyOf(workspace)).not.toHaveProperty("goal");
     expect(activeStudyOf(workspace).meshSettings.preset).toBe("medium");
     expect(sessionFor(workspace)!.outdatedBy).toBeNull();
-  });
-
-  test("takes only its own entry from the history, where an edit before it left the studies alone", async () => {
-    void workspace.runs.start();
-    await settled();
-    await lastRun();
-    workspace.documents.setUnitSystem("US");
-    ladder = [{ rest: 50 }, { rest: 60 }, { rest: 70 }];
-    void workspace.answerCheck.start();
-    await settled();
-    expect(state().document.undo.map(({ label }) => label)).toEqual(["Change units", "Edit mesh size"]);
-    workspace.answerCheck.stop();
-    await settled();
-    expect(activeStudyOf(workspace).meshSettings.preset).toBe("medium");
-    expect(sessionFor(workspace)!.outdatedBy).toBeNull();
-    expect(state().document.undo.map(({ label }) => label)).toEqual(["Change units"]);
   });
 
   test("keeps saying what outdated the results, whatever was edited after it", async () => {
@@ -315,6 +380,8 @@ describe("a check that does not come to its end", () => {
       await settled();
       await lastRun();
       expect(opened.store.getState().check?.step.id).toBe("refine");
+      await lastRun();
+      expect(activeStudyOf(opened).meshSettings.preset).toBe("ultra");
       if (isEdited) opened.documents.setGoal({ safetyFactor: 3 });
       read();
       await opening;
@@ -324,14 +391,44 @@ describe("a check that does not come to its end", () => {
     }
   });
 
-  test("leaves a mesh size alone that was chosen meanwhile", async () => {
+  test.each(["fine", "ultra"] as const)("leaves the %s mesh alone that was chosen meanwhile, also where it is the one being solved", async (preset) => {
     await unsettled();
-    workspace.documents.setMeshSizing({ preset: "fine" });
+    workspace.documents.setMeshSizing({ preset });
     workspace.answerCheck.stop();
     await settled();
-    expect(activeStudyOf(workspace).meshSettings.preset).toBe("fine");
+    expect(activeStudyOf(workspace).meshSettings.preset).toBe(preset);
+    expect(state().document.undo).toHaveLength(1);
     workspace.documents.undo();
     expect(activeStudyOf(workspace).meshSettings.preset).toBe("medium");
+    expect(sessionFor(workspace)!.outdatedBy).toBeNull();
+  });
+
+  test("has solved a mesh that was chosen meanwhile, when it is the same", async () => {
+    runs = [{ rest: 60 }, { rest: 71 }];
+    await unsettled();
+    meshed(9000);
+    workspace.documents.setMeshSizing({ preset: "ultra" });
+    await lastRun();
+    expect(activeStudyOf(workspace).meshSettings).toMatchObject({ preset: "ultra", summary: { nodes: 9000 } });
+    expect(sessionFor(workspace)).toMatchObject({ runId: "run-local-2", outdatedBy: null });
+    expect(state().document.undo).toHaveLength(1);
+    expect(state().check).toBeNull();
+    expect(said().kind).toBe("yes");
+  });
+
+  test("gives another part the mesh size that the study has, and not the one being solved", async () => {
+    const uploadModel = vi.fn((_id: string, _file: File, project: Project) => Promise.resolve({ project, displayModel: state().document.displayModel!, message: "Read." }));
+    workspace = createWorkspace({ services: { ...solver.services, runMeshConvergence, uploadModel: uploadModel as never } });
+    const ready = await sampleWorkspace();
+    workspace.store.update(() => ready);
+    await unsettled();
+    meshed(9000);
+    workspace.projects.uploadModel(new File(["solid part"], "part.stl"));
+    state().imports.pendingReplacement!.proceed();
+    await settled();
+    expect(uploadModel.mock.calls[0]![2].studies[0]!.meshSettings.preset).toBe("medium");
+    expect(activeStudyOf(workspace).meshSettings.preset).toBe("medium");
+    expect(state().check).toBeNull();
   });
 
   test("never stores what somebody is typing: only the press that starts it does", async () => {
@@ -364,13 +461,13 @@ describe("a check that does not come to its end", () => {
 
   test("is over at once when its project or part goes, and the study is as it was", async () => {
     await unsettled();
+    const { document } = state();
     workspace.answerCheck.abandon();
     workspace.runs.abandon();
     await settled();
     expect(state().check).toBeNull();
-    expect(activeStudyOf(workspace).meshSettings.preset).toBe("medium");
+    expect(state().document).toBe(document);
     expect(sessionFor(workspace)!.outdatedBy).toBeNull();
-    expect(state().document.undo).toHaveLength(0);
   });
 
   test("does not start over text that cannot be used, or while something is missing", async () => {

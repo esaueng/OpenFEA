@@ -187,9 +187,11 @@ Up to 980 px the frame of a phone stays as it was; increment 7 looks at it.
   once the answer has no such step left, at the ultra preset, or after making a
   typed element size smaller twice. "No longer changes" keeps the limits of the
   mesh check: 2% of movement and 5% of stress.
-- The study keeps the finer mesh it ends on, as one undo step for each. One that
-  was stopped or could not be solved is taken back, so the answer before it stays.
-  Text that is being typed meanwhile stays in its field.
+- A finer mesh is solved on a copy of the study. The study takes the mesh and its
+  results together, as one undo step for each, if nothing the results depend on was
+  changed meanwhile. Until then the project is not touched, so stopping, a failure,
+  a reload or another part has nothing to take back. Text that is being typed
+  meanwhile stays in its field.
 - On the bracket sample in Chrome, four cores and software WebGL: 9.7 s for the
   comparison and 9 s for the ultra mesh, after the first run. Then it asks about
   the sharp corner.
