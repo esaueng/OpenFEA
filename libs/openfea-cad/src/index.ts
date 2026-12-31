@@ -71,6 +71,35 @@ export type SolidMesh = {
   straightened: Array<{ faces: [number, number]; at: [number, number, number]; by: number; length: number }>;
 };
 
+/** What a file holds, whether or not its bodies are closed solids. */
+export type StepCheck = {
+  /** Set when the file is damaged, so that no program could read it: what is wrong. Nothing was counted then. */
+  damage: string | null;
+  solids: number;
+  /** Of all bodies, also of sheets and loose faces. */
+  faces: number;
+  /** Faces that belong to no solid. */
+  looseFaces: number;
+  /** Edges with a face on one side only. */
+  openEdges: number;
+  hasSolidWithoutVolume: boolean;
+  /** The triangles of each body, when they were asked for. Bodies that are no solids come last, as one. */
+  bodies: Array<Pick<CadBody, "positions" | "indices" | "faceOffsets">>;
+};
+
+type StepMeasures = { solids: number; openEdges: number; looseFaces: number; /** Cubic millimetres. */ volume: number | null; /** Of the box around everything. */ diagonal: number };
+
+/** A part before and after its gaps were closed. Whether that is good enough is for the caller to say. */
+export type StepRepair = {
+  /** The part as an exact STEP file. Empty when there is no solid to write. */
+  step: Uint8Array;
+  tolerance: number;
+  /** New faces over openings. */
+  caps: number;
+  before: StepMeasures;
+  after: StepMeasures & { faces: number; hasSolidWithoutVolume: boolean };
+};
+
 type Exports = {
   memory: WebAssembly.Memory;
   cad_alloc(length: number): number;
@@ -93,6 +122,10 @@ export type CadReader = {
   meshStep(content: Uint8Array, options: MeshStepOptions): SolidMesh;
   /** The same for a body of Remus as it is, in the bytes of its `serializeSolids`. Lengths, also those of the options, are in its own unit. */
   meshArena(content: Uint8Array, options: MeshStepOptions): SolidMesh;
+  /** Whether the bodies of a file are closed solids. A `CadRefusal` says that this reader can not tell, for example because a face got no triangles, and not that the file is bad. */
+  checkStep?(content: Uint8Array, options: { triangles: boolean }): StepCheck;
+  /** Joins faces that nearly meet and covers openings. A `CadRefusal` says that this reader can not do it, though another may. */
+  repairStep?(content: Uint8Array): StepRepair;
 };
 
 /** `source` is what `cad.wasm` of this package compiles to, or its bytes. */

@@ -5,13 +5,14 @@ import { CadRefusal, type CadReader } from "@openfea/cad";
 import type { MeshAttemptContext } from "@openfea/mesh-intake";
 import { packCoreVolumeMeshArtifact, type MeshWorkerPayloads, type MeshWorkerPhase, type MeshWorkerRequest, type MeshWorkerResults } from "./meshProtocol";
 import { meshWithOwnMesher } from "./ownMesher";
+import { inspectStep, repairStep } from "./stepGeometryAnswer";
 
 export type ReportMeshPhase = (phase: MeshWorkerPhase, elapsedMs?: number, attempt?: MeshAttemptContext) => void;
 
 /**
  * Runs one mesh worker request with the meshing library the caller loaded and
- * configured. `loadCadReader` gives our own mesher, which is only loaded for a
- * request that asks for it.
+ * configured. `loadCadReader` gives our own reader and mesher, which are only
+ * loaded for a request that needs them.
  */
 export async function runMeshOperation(
   intake: typeof import("@openfea/mesh-intake"),
@@ -49,16 +50,12 @@ export async function runMeshOperation(
 
   if (request.operation === "inspectStepFile") {
     reportPhase("import");
-    const stepContent = new Uint8Array(request.payload.stepContent);
-    const inspected = request.payload.includeSurfacePreview
-      ? await intake.inspectStepGeometryWithPreview(stepContent)
-      : { inspection: await intake.inspectStepGeometry(stepContent) };
-    return inspected;
+    return inspectStep(intake, new Uint8Array(request.payload.stepContent), request.payload.includeSurfacePreview === true, loadCadReader);
   }
 
   if (request.operation === "repairStepFile") {
     reportPhase("import");
-    return intake.repairStepGeometry(new Uint8Array(request.payload.stepContent));
+    return repairStep(intake, new Uint8Array(request.payload.stepContent), loadCadReader);
   }
 
   if (request.payload.ownMesher) return meshStepFileOurselves(intake, request.payload, reportPhase, loadCadReader);

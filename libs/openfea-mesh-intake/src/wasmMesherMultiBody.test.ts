@@ -8,7 +8,8 @@ import { describe, expect, it } from "vitest";
 import { parseGmshMeshToCoreVolumeMesh } from "./gmshMeshParser";
 import { generateDisjointBarsStep, generateOverlappingTBarStep, generateSeriesBarsStep, generateTouchingTBarStep } from "./stepFixtures";
 import { coreModelOnMesh, studyFixture } from "./testStudy";
-import { diagnoseStepMeshFailure, loadGmshWasm, meshStepToMshV2, StepGeometryError } from "./wasmMesher";
+import { diagnoseStepMeshFailure, loadGmshWasm, meshStepToMshV2 } from "./wasmMesher";
+import { StepGeometryError } from "./stepGeometry";
 
 describe("multi-body STEP fusion", () => {
   it("fuses two overlapping solids into one meshable part", { timeout: 300_000 }, async () => {

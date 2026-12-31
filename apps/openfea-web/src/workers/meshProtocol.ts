@@ -21,6 +21,7 @@ import type {
 } from "@openfea/mesh-intake";
 import type { MeshQualityMetricsSummary } from "@openfea/core";
 import type { SolidMesh } from "@openfea/cad";
+import type { MeshMaker } from "@openfea/schema";
 import type { StudySolver } from "@openfea/solve-pipeline/limits";
 
 /** Our own mesher does all of its work in one call, which is the phase "mesh". */
@@ -160,11 +161,14 @@ export type MeshWorkerResults = {
     localSizing?: LocalSizingReport;
   };
   inspectStepFile: {
+    /** Who answered, and why it was Gmsh. It is not kept in the project. */
+    answeredBy: MeshMaker;
     inspection: StepGeometryInspection;
     /** Surface tessellation retained from topology inspection for preview fallback. */
     surfacePreview?: StepSurfacePreview;
   };
   repairStepFile: {
+    answeredBy: MeshMaker;
     stepContent: Uint8Array;
     inspection: StepGeometryInspection;
     repair: StepGeometryRepairReport;
