@@ -25,7 +25,7 @@ use remus_math::vec::Point3;
 use remus_operations::tessellate::{tessellate_solid_grouped_with_tolerance, TriangleMesh};
 use remus_topology::Topology;
 use serde::Deserialize;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::env::VarError;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -177,11 +177,14 @@ pub struct Expected {
 pub fn faults_of(list: &List, bodies: &[Body]) -> Vec<String> {
     let mut faults = Vec::new();
     let mut listed = BTreeSet::new();
+    let mut names = BTreeSet::new();
     let mut covered = BTreeSet::new();
     for part in &list.parts {
         let name = &part.name;
-        if !listed.insert((part.source, name.clone())) {
-            faults.push(format!("{name} is on the list twice"));
+        listed.insert((part.source, name.clone()));
+        // Also of two sources: the command line and the reports only have the name.
+        if !names.insert(name) {
+            faults.push(format!("two parts of the list are called {name}"));
         }
         if part.stands_for.is_empty() {
             faults.push(format!("the list does not say what {name} stands for"));
@@ -673,7 +676,9 @@ fn check_faces(
     let mesh = &made.mesh;
     let as_is: Vec<[f64; 3]> = mesh.positions.iter().map(|p| p.0).collect();
     let mut put_back = as_is.clone();
+    let mut moved = vec![false; as_is.len()];
     for edge in &mesh.straightened {
+        moved[edge.node as usize] = true;
         let node = &mut put_back[edge.node as usize];
         // Or the mesher says of the wrong node that it was moved.
         if !((length(sub(*node, edge.at.0)) - edge.by).abs() <= 1e-9 * edge.length) {
@@ -694,7 +699,10 @@ fn check_faces(
             continue;
         };
         let nodes = triangle.map(|v| put_back[v as usize]);
-        add_curved(back, nodes, true);
+        // Only what is put back may turn over. A fold in the mesh itself counts in
+        // full.
+        let turns = triangle.iter().any(|&v| moved[v as usize]);
+        add_curved(back, nodes, turns);
         add_curved(is, triangle.map(|v| as_is[v as usize]), false);
         let [a, b, c, ab, bc, ca] = nodes;
         let sides = [sub(b, a), sub(c, b), sub(a, c)].map(length);
@@ -761,6 +769,65 @@ fn check_faces(
     (furthest, off)
 }
 
+/// Hold the boundary triangles against the elements. They have to be the faces
+/// that only one element has, each of them once, with the same nodes in the same
+/// places and turned outwards. What holds for the shape of the elements then holds
+/// for the boundary, so that it can not fold where they do not.
+fn check_boundary(made: &BodyMesh, faults: &mut Vec<String>) {
+    // Corners, then the middles of the edges 01, 12 and 20, starting with the
+    // corner of the lowest number.
+    fn turned([a, b, c, ab, bc, ca]: [u32; 6]) -> [u32; 6] {
+        if a <= b && a <= c {
+            [a, b, c, ab, bc, ca]
+        } else if b <= c {
+            [b, c, a, bc, ca, ab]
+        } else {
+            [c, a, b, ca, ab, bc]
+        }
+    }
+    // The faces of an element seen from outside. Its middle nodes are those of the
+    // edges 01, 12, 02, 03, 13 and 23.
+    const FACES: [[usize; 6]; 4] = [
+        [0, 2, 1, 6, 5, 4],
+        [0, 1, 3, 4, 8, 7],
+        [1, 2, 3, 5, 9, 8],
+        [0, 3, 2, 7, 9, 6],
+    ];
+    let mesh = &made.mesh;
+    let faces = mesh
+        .tets
+        .iter()
+        .flat_map(|tet| FACES.map(|f| f.map(|i| tet[i])));
+    let mut count: HashMap<[u32; 6], usize> = HashMap::new();
+    for face in faces.map(turned) {
+        *count.entry(face).or_default() += 1;
+    }
+    let overlapping = count.values().filter(|&&times| times > 1).count();
+    if overlapping > 0 {
+        faults.push(format!(
+            "{overlapping} faces have more than one element on the same side"
+        ));
+    }
+    let mut outer: HashSet<[u32; 6]> = count.keys().copied().collect();
+    outer.retain(|&[a, b, c, ab, bc, ca]| !count.contains_key(&turned([a, c, b, ca, bc, ab])));
+    let strays = mesh
+        .triangles
+        .iter()
+        .filter(|t| !outer.remove(&turned(**t)));
+    let strays = strays.count();
+    if strays > 0 {
+        faults.push(format!(
+            "{strays} boundary triangles are not outer faces of the elements, or there twice"
+        ));
+    }
+    if !outer.is_empty() {
+        faults.push(format!(
+            "{} outer faces of the elements have no boundary triangle",
+            outer.len()
+        ));
+    }
+}
+
 /// Hold a mesh against what its part is.
 pub fn check(part: &Part, made: &BodyMesh, expected: &Expected) -> Row {
     let mesh = &made.mesh;
@@ -801,6 +868,7 @@ pub fn check(part: &Part, made: &BodyMesh, expected: &Expected) -> Row {
         faults.push(format!("lowest quality {quality:.4}, the app refuses it"));
     }
 
+    check_boundary(made, &mut faults);
     let (furthest, off) = check_faces(made, expected, &mut faults);
 
     let filled: f64 = mesh
@@ -933,7 +1001,7 @@ pub fn read_part(part: &Part, bodies: &[Body]) -> Result<(Vec<u8>, Expected), St
 }
 
 /// Mesh them all, `threads` at the same time.
-fn run_all(tries: &[Try], bodies: &[Body], threads: usize) -> BTreeMap<usize, Outcome> {
+pub fn run_all(tries: &[Try], bodies: &[Body], threads: usize) -> BTreeMap<usize, Outcome> {
     // The largest files take longest, so they go first. Both sizes of a part
     // share what is expected of it.
     let weight = |part: &Part| part.bytes().map_or(0, |bytes| bytes.len());
@@ -942,9 +1010,10 @@ fn run_all(tries: &[Try], bodies: &[Body], threads: usize) -> BTreeMap<usize, Ou
         .collect();
     order.sort_by_key(|&(weight, i)| (std::cmp::Reverse(weight), i));
     type Read = OnceLock<Result<(Vec<u8>, Expected), String>>;
-    let read: BTreeMap<&str, Read> = tries
+    let key = |part: &Part| (part.source, part.name.clone());
+    let read: BTreeMap<_, Read> = tries
         .iter()
-        .map(|job| (&*job.part.name, OnceLock::new()))
+        .map(|job| (key(job.part), OnceLock::new()))
         .collect();
     let next = AtomicUsize::new(0);
     let outcomes = Mutex::new(BTreeMap::new());
@@ -953,7 +1022,7 @@ fn run_all(tries: &[Try], bodies: &[Body], threads: usize) -> BTreeMap<usize, Ou
             scope.spawn(|| {
                 while let Some(&(_, place)) = order.get(next.fetch_add(1, Ordering::Relaxed)) {
                     let Try { part, size, .. } = tries[place];
-                    let outcome = match read[&*part.name].get_or_init(|| read_part(part, bodies)) {
+                    let outcome = match read[&key(part)].get_or_init(|| read_part(part, bodies)) {
                         Ok((bytes, expected)) => run(part, size, bytes, expected),
                         Err(why) => Outcome::Unreadable(why.clone()),
                     };

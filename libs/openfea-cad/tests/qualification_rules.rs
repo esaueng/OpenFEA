@@ -9,8 +9,8 @@ mod qualification;
 use openfea_cad::mesh::BodyMesh;
 use openfea_mesher::Straightened;
 use qualification::{
-    check, faults_of, judge, mesh, read_lists, read_part, thread_count, tries, Expected, List,
-    Outcome, Part, Row,
+    check, faults_of, judge, mesh, read_lists, read_part, run_all, thread_count, tries, Expected,
+    List, Outcome, Part, Row, Source,
 };
 use std::collections::BTreeMap;
 
@@ -161,6 +161,108 @@ fn every_triangle_is_on_its_own_face() {
             && found
                 .iter()
                 .all(|f| f.starts_with("1 triangles have the number")),
+        "{found:?}"
+    );
+}
+
+/// A boundary triangle that is not the outer face of an element can fold without
+/// changing area, centre, volume or the shape of the elements by much.
+#[test]
+fn a_folded_boundary_triangle_is_no_face_of_an_element() {
+    let (mut list, mut made, expected) = bar();
+    made.mesh.triangles[0][3] = made.mesh.triangles[0][0];
+    let found = faults(&mut list, &made, &expected);
+    assert_eq!(
+        found,
+        [
+            "1 boundary triangles are not outer faces of the elements, or there twice",
+            "1 outer faces of the elements have no boundary triangle"
+        ]
+    );
+}
+
+/// What is folded counts in full where no edge was put back.
+#[test]
+fn folds_in_the_mesh_add_to_the_area() {
+    let (mut list, mut made, expected) = bar();
+    for (nodes, tag) in made.mesh.triangles.iter_mut().zip(&made.mesh.tags) {
+        if *tag == 0 {
+            nodes[3] = nodes[0];
+        }
+    }
+    let found = faults(&mut list, &made, &expected);
+    assert!(
+        found.iter().any(|f| f.starts_with("face 0 has area")),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn the_boundary_is_all_of_the_outer_faces_once() {
+    let twice = "1 boundary triangles are not outer faces of the elements, or there twice";
+    let without = "1 outer faces of the elements have no boundary triangle";
+    let (mut list, mut made, expected) = bar();
+    let whole = made.mesh.triangles.clone();
+    let tags = made.mesh.tags.clone();
+
+    made.mesh.triangles.pop();
+    made.mesh.tags.pop();
+    let found = faults(&mut list, &made, &expected);
+    assert!(found.iter().any(|f| f == without), "{found:?}");
+    assert!(found.iter().all(|f| f != twice), "{found:?}");
+
+    (made.mesh.triangles, made.mesh.tags) = (whole.clone(), tags.clone());
+    made.mesh.triangles.push(whole[0]);
+    made.mesh.tags.push(tags[0]);
+    let found = faults(&mut list, &made, &expected);
+    assert!(found.iter().any(|f| f == twice), "{found:?}");
+    assert!(found.iter().all(|f| f != without), "{found:?}");
+
+    // Turned inwards.
+    (made.mesh.triangles, made.mesh.tags) = (whole.clone(), tags);
+    let [a, b, c, ab, bc, ca] = whole[0];
+    made.mesh.triangles[0] = [a, c, b, ca, bc, ab];
+    let found = faults(&mut list, &made, &expected);
+    assert!(found.iter().any(|f| f == twice), "{found:?}");
+    assert!(found.iter().any(|f| f == without), "{found:?}");
+}
+
+/// A fixture and a body of one name are two parts.
+#[test]
+fn a_part_is_known_by_its_source_too() {
+    let name = "l-bracket-gusset";
+    let (mut list, bodies) = read_lists();
+    let mut other = read_lists().0;
+    let at = other.parts.iter().position(|p| p.name == name).unwrap();
+    let mut body = other.parts.swap_remove(at);
+    // There is no such body, so it must not get the file of the fixture.
+    body.source = Source::OpenZcad;
+    list.parts.push(body);
+    let tries = tries(&list, &[name.to_owned()]);
+    let outcomes = run_all(&tries, &bodies, 2);
+    for (place, job) in tries.iter().enumerate() {
+        let is_fixture = job.part.source == Source::Fixture;
+        assert_eq!(matches!(outcomes[&place], Outcome::Meshed(_)), is_fixture);
+        assert_eq!(
+            matches!(outcomes[&place], Outcome::Unreadable(_)),
+            !is_fixture
+        );
+    }
+    assert_eq!(tries.len(), 4);
+}
+
+/// The command line and the reports have the name alone.
+#[test]
+fn a_name_is_given_once() {
+    let (mut list, bodies) = read_lists();
+    assert_eq!(faults_of(&list, &bodies), Vec::<String>::new());
+    let at = list.parts.iter().position(|p| p.name == "beam-mm").unwrap();
+    let mut fixture = read_lists().0.parts.swap_remove(at);
+    fixture.source = Source::Fixture;
+    list.parts.push(fixture);
+    let found = faults_of(&list, &bodies);
+    assert!(
+        found.contains(&"two parts of the list are called beam-mm".to_owned()),
         "{found:?}"
     );
 }
