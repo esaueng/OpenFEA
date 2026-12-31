@@ -122,8 +122,13 @@ describe("a view that was asked for", () => {
   /** How far the horizon is from level. */
   const tilt = () => Math.abs(new THREE.Vector3(1, 0, 0).applyQuaternion(scene!.state.camera.quaternion).z);
   const middleOfPart = () => new THREE.Vector3(3, 1, 2).project(scene!.state.camera);
+  /** Twice, as the scene says only with the next one that it has another camera. */
+  const ask = async (asked: Asked) => {
+    await scene!.render(<Glided {...asked} />);
+    await scene!.render(<Glided {...asked} />);
+  };
   const atOnce = async (asked: Asked) => {
-    await scene!.render(<Glided {...asked} glides={false} />);
+    await ask({ ...asked, glides: false });
     return pose();
   };
 
@@ -205,6 +210,37 @@ describe("a view that was asked for", () => {
     const { camera } = scene!.state;
     camera.updateMatrixWorld(true);
     for (const x of [-17, 23]) expect(Math.abs(new THREE.Vector3(x, 1, 2).project(camera).x)).toBeLessThan(1);
+  });
+
+  test("a new projection keeps the second fit, unless the view was taken hold of after it", async () => {
+    const wide: Asked = { box: [40, 2, 2], covered: NOTHING_COVERED };
+    await open(wide);
+    await atOnce({ ...wide, isFlat: true, fit: 1 });
+    await play(64);
+    const flatHome = pose();
+    await atOnce({ ...wide, fit: 2 });
+    await ask({ ...wide, fit: 3, isFlat: true });
+    await play(700);
+    expectPose(flatHome);
+
+    await ask({ ...wide, fit: 3 });
+    await play(64);
+    await scene!.render(<Glided {...wide} fit={4} />);
+    await ask({ ...wide, fit: 4, isFlat: true });
+    turnByDrag(controls.current!, 200, 0, 900);
+    const dragged = pose();
+    await play(700);
+    expectPose(dragged);
+  });
+
+  test("a turn to a label goes on in a new projection, and ends there when another view is asked for", async () => {
+    await open();
+    const turn = orbitTurn(scene!.state.camera, controls.current!.target, (eye) => eye.x < -3);
+    await ask({ isFlat: true });
+    const { camera } = scene!.state;
+    expect(turn.apply(camera, controls.current!, 0.3)).toBe(true);
+    await scene!.render(<Glided isFlat view={LEFT} signal={1} />);
+    expect(turn.apply(camera, controls.current!, 0.6)).toBe(false);
   });
 
   test("a turn to a label ends when another view is asked for", async () => {

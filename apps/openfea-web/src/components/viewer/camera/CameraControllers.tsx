@@ -169,8 +169,7 @@ export function BoundsCameraReset({ contentFitKey, signal, viewAxis, viewAxisSig
       const { viewAxis: axis } = latest.current;
       fitCameraToBounds({ ...latest.current, controls: controlsRef.current, viewAxis: axis, margin: axis ? VIEWER_FIT_MARGIN : latest.current.homeMargin, glides: isThere && latest.current.glides });
     };
-    let fittedAt: { camera: THREE.Camera; taken: number } | null = null;
-    const isTaken = () => fittedAt?.camera === latest.current.camera && fittedAt.taken !== timesTaken(fittedAt.camera);
+    let taken = 0;
     const cancel = () => {
       window.clearTimeout(timerId);
       window.cancelAnimationFrame(frameId);
@@ -182,14 +181,14 @@ export function BoundsCameraReset({ contentFitKey, signal, viewAxis, viewAxisSig
         frameId = window.requestAnimationFrame(() => {
           retryFrameId = window.requestAnimationFrame(() => {
             fitAgain.current = null;
-            if (!isTaken()) fit();
+            if (timesTaken(latest.current.camera) === taken) fit();
           });
         });
       }, VIEWER_FIT_RETRY_DELAY_MS);
     };
     fitAgain.current();
     fit();
-    fittedAt = { camera: latest.current.camera, taken: timesTaken(latest.current.camera) };
+    taken = timesTaken(latest.current.camera);
     return () => {
       cancel();
       fitAgain.current = null;

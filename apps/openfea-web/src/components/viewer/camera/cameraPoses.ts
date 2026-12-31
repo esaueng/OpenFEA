@@ -92,6 +92,8 @@ export function cameraForProjection(
   next.up.copy(camera.up);
   next.layers.mask = camera.layers.mask;
   next.lookAt(target);
+  // It takes the place of the other one, also for what is still about to move that one.
+  takes.set(next, takesOf(camera));
   next.updateProjectionMatrix();
   next.updateMatrixWorld();
   return next;
@@ -239,16 +241,19 @@ export function applyViewerCameraPose(camera: THREE.Camera, controls: ViewerOrbi
 
 interface Glide { pose: ViewerCameraResetPose; span: number; stop: () => void; finish: () => void }
 const glides = new WeakMap<THREE.Camera, Glide>();
-const takes = new WeakMap<THREE.Camera, number>();
+const takes = new WeakMap<THREE.Camera, { times: number }>();
+function takesOf(camera: THREE.Camera): { times: number } {
+  const found = takes.get(camera) ?? { times: 0 };
+  takes.set(camera, found);
+  return found;
+}
 
 /** Tells whether something else has moved the camera or taken hold of it since, so that of two movements the later one goes on. */
-export const timesTaken = (camera: THREE.Camera): number => takes.get(camera) ?? 0;
+export const timesTaken = (camera: THREE.Camera): number => takesOf(camera).times;
 /** Ends what moves the camera, as when the user takes hold of the view. It stays where it is. */
 export function takeCamera(camera: THREE.Camera): number {
   glides.get(camera)?.stop();
-  const times = timesTaken(camera) + 1;
-  takes.set(camera, times);
-  return times;
+  return takesOf(camera).times += 1;
 }
 /** The view is at once where it was going to. */
 export const finishGlide = (camera: THREE.Camera): void => glides.get(camera)?.finish();
@@ -475,7 +480,7 @@ export function orbitTurn(camera: THREE.Camera, target: THREE.Vector3, isSeenFro
   const taken = takeCamera(camera);
   return {
     apply(turned, controls, progress) {
-      if (timesTaken(camera) !== taken) return false;
+      if (timesTaken(turned) !== taken) return false;
       place(turned, controls, target, standpointBetween(from, to, THREE.MathUtils.smoothstep(progress, 0, 1)), distance);
       return progress < 1;
     }
