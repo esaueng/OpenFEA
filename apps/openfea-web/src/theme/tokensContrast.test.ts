@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, test } from "vitest";
-import { SCENE_COLORS } from "../components/viewer/sceneColors";
+import { SCENE_COLORS, STAGE_COLORS } from "../components/viewer/sceneColors";
 import { REPORT_THEME } from "../report/reportTheme";
 
 /* WCAG contrast for the colour tokens, computed from tokens.css itself so a token edit
@@ -157,6 +157,7 @@ describe("design token contrast", () => {
         load: token(theme, "--color-load"),
         warning: token(theme, "--color-warning")
       });
+      expect(STAGE_COLORS[theme].inner).toBe(token(theme, "--color-stage-lit"));
     }
   });
 

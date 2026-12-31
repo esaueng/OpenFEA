@@ -369,7 +369,7 @@ export async function checkLayout({ cdp, callInPage, waitFor, restore }) {
   }
 
   await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
-  await shown(".sample-rows button");
+  await shown(".sample-cards button");
   await check("start page");
 
   const { setup, solved } = await callInPage(cdp, solveBracket, "static_stress");
