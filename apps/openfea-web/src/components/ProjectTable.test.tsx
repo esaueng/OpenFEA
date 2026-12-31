@@ -37,7 +37,8 @@ async function choose(project: string, item: string) {
 describe("Your projects", () => {
   test("shows what each was asked and what was answered, the last saved first", async () => {
     startScreen(shelfOf(
-      entry("a", "Lift arm", { savedAt: Date.UTC(2026, 0, 1), openStudy: { type: "static_stress", answer: { word: "No", sentence: "Safety factor 0.8, asked 2.", tone: "bad" } } }),
+      // Not the first of the year, which is still the last of the one before west of Greenwich.
+      entry("a", "Lift arm", { savedAt: Date.UTC(2026, 0, 2), openStudy: { type: "static_stress", answer: { word: "No", sentence: "Safety factor 0.8, asked 2.", tone: "bad" } } }),
       entry("b", "Shaft", { savedAt: Date.UTC(2026, 2, 1), openStudy: { type: "modal_analysis", answer: { word: "Solved", tone: "plain" } } }),
       entry("c", "Lid", { savedAt: Date.UTC(2026, 1, 1), openStudy: { type: "steady_state_thermal" } }),
       entry("d", "Saved by an earlier version", { savedAt: 0 })
