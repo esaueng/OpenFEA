@@ -8,6 +8,8 @@ export interface LabelToPlace {
   place: ScreenPoint;
   /** Is placed before all others. */
   first?: boolean;
+  /** Can be pressed, so it keeps clear of the targets of the view where it can. */
+  isButton?: boolean;
 }
 
 /** Four sides beside the part, and "over" for a label that found no room there. */
@@ -29,6 +31,8 @@ export interface LabelRoom {
   outline: readonly ScreenPoint[];
   /** What else stands in the view: the color scale, the view cube, the button under it. */
   obstacles: readonly ScreenBox[];
+  /** What takes a press without being seen there. A label may stand on it, but one that is a button had better not. */
+  targets?: readonly ScreenBox[];
   /** The box of the open entry where it stands for a label: no other line runs across it. */
   box?: PlacedLabel;
 }
@@ -41,6 +45,8 @@ const SHIFTS = Array.from({ length: 25 }, (_, step) => (step % 2 ? 1 : -1) * Mat
 const CROSSING_COST = 300;
 /** A label that finds no room beside the part belongs above its place. */
 const UNDER_THE_PLACE_COST = 500;
+/** A button that a target covers in part is still better than none. */
+const ON_A_TARGET_COST = 1000;
 /** What a move costs, per pixel: a label that has to leave its spot goes to one nearby. */
 const MOVE_COST = 0.5;
 /** How much better another spot has to be before a label leaves the one it has. */
@@ -140,13 +146,15 @@ function distanceToLine(point: ScreenPoint, start: ScreenPoint, end: ScreenPoint
 function bestSpot(label: LabelToPlace, room: LabelRoom, others: readonly PlacedLabel[], before: PlacedLabel | undefined, motion: "turning" | "resting"): Spot | null {
   let best: Spot | null = null;
   let bestCost = Infinity;
+  const isOnTarget = (spot: Spot) => label.isButton === true && (room.targets ?? []).some((target) => overlaps(spot, target, GAP_BETWEEN));
   for (const side of ["left", "right", "above", "below", "over"] as const) {
-    if (side === "over" && best) break;
+    if (side === "over" && best && !isOnTarget(best)) break;
     for (const shift of SHIFTS) {
       const spot = spotAt(label, side, shift, room);
       if (!isFree(spot, room, others, motion === "turning" && before && before.side !== side ? TURNING_SLACK : 0)) continue;
       const cost = distance(spot.lineStart, label.place) + Math.abs(shift) / 2
         + (side === "over" && shift > 0 ? UNDER_THE_PLACE_COST : 0)
+        + (isOnTarget(spot) ? ON_A_TARGET_COST : 0)
         + CROSSING_COST * others.filter((other) => crosses({ ...spot, place: label.place }, other)).length
         + (before && (before.side !== side || before.shift !== shift) ? LEAVE_COST[motion] + MOVE_COST * distance(spot, before) : 0);
       if (cost < bestCost) [best, bestCost] = [spot, cost];

@@ -178,3 +178,39 @@ test("a button of the scale above a small view keeps labels off what its target 
   expect(targetsReachingIn(shell, canvas)).toEqual([]);
   inset.mockRestore();
 });
+
+test("on a touch screen only a label that can be pressed makes way for the target of the scale", () => {
+  vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(pointer: coarse)", addEventListener: () => {}, removeEventListener: () => {} }));
+  const shell = document.createElement("div");
+  shell.className = "viewer-shell";
+  shell.innerHTML = '<div class="legend-band"><button></button></div><div><canvas></canvas></div>';
+  const canvas = shell.querySelector("canvas")!;
+  canvas.getBoundingClientRect = () => new DOMRect(0, 216, 360, 160);
+  shell.querySelector("button")!.getBoundingClientRect = () => new DOMRect(0, 196, 360, 18);
+  const inset = vi.spyOn(window, "getComputedStyle").mockReturnValue({ left: "-8px", bottom: "-11px" } as CSSStyleDeclaration);
+  const part = new THREE.Mesh(new THREE.BoxGeometry(2, 4, 2));
+  part.userData.openfeaSectionClippable = true;
+  const topOf = (label: PlacedSceneLabel["label"]) => {
+    const place = new THREE.Object3D();
+    place.position.set(1, 1.5, 1);
+    place.userData.openfeaLabel = label;
+    const scene = new THREE.Scene().add(part, place);
+    const camera = new THREE.PerspectiveCamera(30, 360 / 160, 0.1, 100);
+    camera.position.set(0, 0, 9);
+    scene.updateMatrixWorld(true);
+    camera.updateMatrixWorld(true);
+    fiber.view = { camera, gl: { domElement: canvas }, invalidate: () => {}, scene };
+    const store = createStore<LabelView>(NO_LABELS);
+    render(<ViewLabelTracker store={store} playing={false} interacting={false} reducedMotion controlsRef={{ current: null }} box={{ current: null }} />);
+    fiber.afterFrame();
+    cleanup();
+    return store.getState().labels.map(({ y }) => y);
+  };
+  const [text] = topOf({ id: "peak", text: "Peak 146 MPa", peak: true });
+  const [button] = topOf({ id: "load:a", name: "L1", text: "1,000 N", tone: "load" });
+  // The target ends 9 px down.
+  expect(text).toBeLessThan(9 + 6);
+  expect(button).toBeGreaterThanOrEqual(9 + 6);
+  inset.mockRestore();
+  vi.unstubAllGlobals();
+});

@@ -55,6 +55,20 @@ describe("labels of the view", () => {
     expect(layoutLabels([label("wide", 100, 100, 500)], { ...room, width: 390 })).toEqual([]);
   });
 
+  test("keep a button off a target that reaches into the view, and never go away for one", () => {
+    const targets = [{ x: 260, y: -20, width: 60, height: 29 }];
+    const low = (from: number, to: number): LabelRoom => ({ width: 360, height: 101, obstacles: [], targets, outline: [{ x: from, y: 8 }, { x: to, y: 8 }, { x: to, y: 93 }, { x: from, y: 93 }] });
+    // Beside the part there is room under the target.
+    const load = { id: "load", width: 80, height: 28, place: { x: 245, y: 20 } };
+    expect(layoutLabels([load], low(100, 250))).toMatchObject([{ side: "right", x: 268, y: 6 }]);
+    expect(layoutLabels([{ ...load, isButton: true }], low(100, 250))).toMatchObject([{ side: "right", x: 268, y: 18 }]);
+    // Over the part this is the only spot in a view as low as that.
+    const peak = { id: "peak", width: 90, height: 28, place: { x: 290, y: 60 } };
+    for (const isButton of [false, true]) {
+      for (const motion of ["resting", "turning"] as const) expect(layoutLabels([{ ...peak, isButton }], low(12, 348), [], motion)).toMatchObject([{ side: "over", x: 245, y: 14 }]);
+    }
+  });
+
   test("know when a moving part runs over them, which is no news to one that stands over it", () => {
     const [beside] = layoutLabels([label("L1", 310, 300)], room);
     expect(beside!.side).toBe("left");
