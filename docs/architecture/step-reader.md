@@ -38,7 +38,7 @@ The reader and our mesher are one file of 4.5 MB of WebAssembly, 1.6 MB compress
 ## What Remus does not replace yet
 
 - **Meshing of what our own mesher can not do yet**, such as several bodies. Gmsh then reads the STEP file itself, with the OpenCASCADE inside it. See [What still needs Gmsh](mesher.md#what-still-needs-gmsh).
-- **Checking and repairing** open or invalid solids, which also runs in Gmsh.
+- **Checking and repairing** open or invalid solids, which also runs in Gmsh until the pinned commit of Remus can do it. See [Checking and repairing](mesher.md#checking-and-repairing).
 - **Files with bodies of another kind than closed exact solids**: sheets, open shells, loose faces, faceted, tessellated and CSG solids. Remus passes over some of these without an error, so `src/contents.rs` looks for them first and refuses the file. It lets datum axes and points pass, and triangles that are a copy of a solid in the file.
 - **Files with several `DATA` sections.** Refused too.
 - **The order of the bodies in some files.** OpenCASCADE follows the lists in the file and Remus the numbers of the entities. A file whose representation lists its solids out of order is refused. Solids of one part spread over several representations or occurrences can still come in another order. Today only the comparison with OpenCASCADE sees that, so Remus has to keep the order itself before OpenCASCADE goes.
