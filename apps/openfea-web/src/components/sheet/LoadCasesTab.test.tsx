@@ -381,7 +381,7 @@ describe("after a run", () => {
   });
 
   test("a figure with a goal has a bar, which is gone once the figures are of another setup", () => {
-    const app = show(asked, solved);
+    show(asked, solved);
     const bar = (row: string, id: string) => cell(`figure:${row}:${id}`).querySelector<HTMLElement>(".goal-bar");
     const isMet = (row: string, id: string) => Number(bar(row, id)!.style.getPropertyValue("--at")) > 0.5;
     expect([isMet("safety_factor", "down"), isMet("safety_factor", "wind"), isMet("movement", "down"), isMet("movement", "wind")]).toEqual([true, false, true, false]);

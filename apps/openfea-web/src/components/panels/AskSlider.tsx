@@ -65,7 +65,10 @@ export function AskSlider({ name, asked, found, onTry, onStore }: {
         onChange={({ currentTarget }) => { if (!isSpent.current) move(Math.max(STEP, Number(Number(currentTarget.value).toFixed(1)))); }}
         onPointerDown={() => { isSpent.current = false; }}
         onPointerUp={letGo}
-        onPointerCancel={() => move(null)}
+        onPointerCancel={() => {
+          isSpent.current = false;
+          move(null);
+        }}
         // That of Escape does not end the press which it took back.
         onKeyUp={({ key }) => { if (key !== "Escape") letGo(); }}
         onKeyDown={(event) => {

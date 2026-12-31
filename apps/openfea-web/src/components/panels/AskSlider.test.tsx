@@ -103,6 +103,17 @@ describe("the slider of a factor", () => {
     expect(onStore).toHaveBeenCalledWith(3.5);
   });
 
+  test("so does a key, with no press before it", () => {
+    const { onStore } = show(2, 4);
+    slideTo("3");
+    fireEvent.keyDown(slider(), { key: "Escape" });
+    fireEvent.keyUp(slider(), { key: "Escape" });
+    fireEvent.pointerCancel(slider());
+    slideTo("2.1");
+    fireEvent.keyUp(slider(), { key: "ArrowRight" });
+    expect(onStore.mock.calls).toEqual([[2.1]]);
+  });
+
   test("marks what the run found, where that is on the scale", () => {
     expect(show(2, 4).track.querySelector("i")).toBeTruthy();
     cleanup();

@@ -6,7 +6,7 @@ import { afterEach, describe, expect, test } from "vitest";
 import { directionVectorFor } from "../../../loadPreview";
 import { sampleProject } from "../../../state/testSupport";
 import { entryTitle } from "./entryText";
-import { bore, button, choose, direction, enter, face, field, FS1, L1, load, onPhone, part, select, showPart, side, studyWith, support, takeFrom, top, type } from "./testPart";
+import { bore, button, direction, enter, face, field, FS1, L1, load, onPhone, part, select, showPart, side, studyWith, support, takeFrom, top, type } from "./testPart";
 
 afterEach(cleanup);
 
