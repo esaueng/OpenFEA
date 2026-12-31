@@ -47,8 +47,14 @@ that folder.
 ```sh
 pnpm --filter @openfea/mesher lint:rust
 pnpm --filter @openfea/mesher test:rust
+pnpm --filter @openfea/mesher test:qualification
 cd libs/openfea-cad && cargo run --release -p openfea-mesher --example mesh_step -- --size 5 part.step
 ```
+
+The last but one meshes every part of `qualification/list.json`, which the mesher
+has to pass before it may take the place of Gmsh. A new body in
+`qualification/bodies` or a new STEP fixture has to go on that list. See
+[Qualification list](../../docs/architecture/mesher.md#qualification-list).
 
 The feature `mesher` of `openfea-cad` adds a call that meshes a STEP file. It is
 off, and the committed `cad.wasm` is built without it. To try the mesher in a
