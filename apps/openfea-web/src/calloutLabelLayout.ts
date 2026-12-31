@@ -47,6 +47,8 @@ const CROSSING_COST = 300;
 const UNDER_THE_PLACE_COST = 500;
 /** A button that a target covers in part is still better than none. */
 const ON_A_TARGET_COST = 1000;
+/** Labels are drawn on whole pixels. */
+const GAP_TO_TARGET = 1;
 /** What a move costs, per pixel: a label that has to leave its spot goes to one nearby. */
 const MOVE_COST = 0.5;
 /** How much better another spot has to be before a label leaves the one it has. */
@@ -146,7 +148,7 @@ function distanceToLine(point: ScreenPoint, start: ScreenPoint, end: ScreenPoint
 function bestSpot(label: LabelToPlace, room: LabelRoom, others: readonly PlacedLabel[], before: PlacedLabel | undefined, motion: "turning" | "resting"): Spot | null {
   let best: Spot | null = null;
   let bestCost = Infinity;
-  const isOnTarget = (spot: Spot) => label.isButton === true && (room.targets ?? []).some((target) => overlaps(spot, target, GAP_BETWEEN));
+  const isOnTarget = (spot: Spot) => label.isButton === true && (room.targets ?? []).some((target) => overlaps(spot, target, GAP_TO_TARGET));
   for (const side of ["left", "right", "above", "below", "over"] as const) {
     if (side === "over" && best && !isOnTarget(best)) break;
     for (const shift of SHIFTS) {

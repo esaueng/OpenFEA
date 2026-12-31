@@ -192,7 +192,7 @@ test("on a touch screen only a label that can be pressed makes way for the targe
   part.userData.openfeaSectionClippable = true;
   const topOf = (label: PlacedSceneLabel["label"]) => {
     const place = new THREE.Object3D();
-    place.position.set(1, 1.5, 1);
+    place.position.set(1, 1.6, 1);
     place.userData.openfeaLabel = label;
     const scene = new THREE.Scene().add(part, place);
     const camera = new THREE.PerspectiveCamera(30, 360 / 160, 0.1, 100);
@@ -209,8 +209,8 @@ test("on a touch screen only a label that can be pressed makes way for the targe
   const [text] = topOf({ id: "peak", text: "Peak 146 MPa", peak: true });
   const [button] = topOf({ id: "load:a", name: "L1", text: "1,000 N", tone: "load" });
   // The target ends 9 px down.
-  expect(text).toBeLessThan(9 + 6);
-  expect(button).toBeGreaterThanOrEqual(9 + 6);
+  expect(text).toBeLessThan(9);
+  expect(button).toBeGreaterThan(9);
   inset.mockRestore();
   vi.unstubAllGlobals();
 });

@@ -62,10 +62,13 @@ describe("labels of the view", () => {
     const load = { id: "load", width: 80, height: 28, place: { x: 245, y: 20 } };
     expect(layoutLabels([load], low(100, 250))).toMatchObject([{ side: "right", x: 268, y: 6 }]);
     expect(layoutLabels([{ ...load, isButton: true }], low(100, 250))).toMatchObject([{ side: "right", x: 268, y: 18 }]);
+    // Near the target is not on it, and the whole label takes the press there.
+    const narrow = { ...low(12, 250), obstacles: [{ x: 300, y: 48, width: 60, height: 53 }] };
+    expect(layoutLabels([{ ...load, place: { x: 245, y: 52 }, isButton: true }], narrow)).toMatchObject([{ side: "right", x: 268, y: 14 }]);
     // Over the part this is the only spot in a view as low as that.
-    const peak = { id: "peak", width: 90, height: 28, place: { x: 290, y: 60 } };
-    for (const isButton of [false, true]) {
-      for (const motion of ["resting", "turning"] as const) expect(layoutLabels([{ ...peak, isButton }], low(12, 348), [], motion)).toMatchObject([{ side: "over", x: 245, y: 14 }]);
+    const peak = { id: "peak", width: 90, height: 28 };
+    for (const [place, y] of [[60, 14], [52, 6]] as const) for (const isButton of [false, true]) for (const motion of ["resting", "turning"] as const) {
+      expect(layoutLabels([{ ...peak, isButton, place: { x: 290, y: place } }], low(12, 348), [], motion)).toMatchObject([{ side: "over", x: 245, y }]);
     }
   });
 
