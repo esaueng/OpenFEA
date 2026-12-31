@@ -818,6 +818,41 @@ fn edges_that_follow_leave_no_face() {
     assert!(followed > round, "{followed} {round}");
 }
 
+/// Around a bore in so few elements the smoothest way in would slide the middle
+/// nodes of the flat faces beside it further than the surface may have them.
+#[test]
+fn edges_that_follow_keep_their_middle_node_near_the_middle() {
+    let mut topo = Topology::new();
+    let block = make_box(&mut topo, 40.0, 30.0, 20.0).unwrap();
+    let bore = make_cylinder(&mut topo, 5.0, 60.0).unwrap();
+    transform_solid(&mut topo, bore, &Mat4::translation(20.0, 5.3, -5.0)).unwrap();
+    let solid = boolean(&mut topo, BooleanOp::Cut, block, bore).unwrap();
+    let mut options = MeshOptions::new(10.0);
+    options.min_size = 9.0;
+    options.elements_per_circle = 3.0;
+    options.thickness_factor = 0.0;
+    options.strip_factor = 0.0;
+    let part = part_of(&topo, solid);
+    let (mut mesh, ten) = mesh_quadratic(&part, &options).unwrap();
+    assert!(ten.straightened.is_empty());
+    let mut most = 0.0_f64;
+    for (t, &tag) in ten.triangles.iter().zip(&ten.tags) {
+        for k in 0..3 {
+            let (a, b) = (t[k], t[(k + 1) % 3]);
+            let [from, to, middle] = [a, b, t[3 + k]].map(|v| ten.positions[v as usize]);
+            let key = (a.min(b), a.max(b));
+            let before = mesh.surface.middles.insert(key, middle).unwrap();
+            if mesh.surface.carriers[tag as usize].is_planar() {
+                most = most.max((middle - before).length() / (to - from).length());
+            }
+        }
+    }
+    // The surface with these nodes passes all of its own checks, and some of
+    // them are as far as they may be.
+    mesh.surface.check().unwrap();
+    assert!(most > 0.098, "{most}");
+}
+
 /// With elements this large around a bore its edges turn by up to 90 degrees.
 /// Straight, they are too far off it.
 #[test]

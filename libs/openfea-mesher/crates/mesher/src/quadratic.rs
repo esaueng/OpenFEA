@@ -1,7 +1,7 @@
 //! Ten-node tetrahedra with middle nodes on the exact surface.
 //!
-//! The middle nodes of boundary edges go onto the exact edge or face, all
-//! others stay in the middle. A ten-node tetrahedron with one curved side can
+//! The middle nodes of boundary edges go onto the exact edge or face, and those
+//! of the edges beside them move along (`follow`). A ten-node tetrahedron with one curved side can
 //! fold over even though its corners are fine, so every one is checked: the
 //! determinant of its Jacobian is a cubic polynomial, and a cubic polynomial
 //! in Bernstein form is positive wherever all its coefficients are, with
@@ -222,6 +222,20 @@ impl SolidMesh<'_> {
             }
             positions[v as usize] = to;
             queue.extend(near);
+        }
+        // Those that slid in a flat face have not been checked since.
+        for (t, &tag) in self.surface.triangles.iter().zip(&self.surface.tags) {
+            for k in 0..3 {
+                let (a, b) = (t[k], t[(k + 1) % 3]);
+                let side = edge(a, b);
+                if bends.flat.contains_key(&side) && bends.following.contains_key(&side) {
+                    let corners = t.map(|v| positions[v as usize]);
+                    let out = (corners[1] - corners[0]).cross(corners[2] - corners[0]);
+                    let at = middle.get(&side).map(|&v| positions[v as usize]);
+                    let checked = self.surface.check_middle([a, b], tag, out, at);
+                    checked.map_err(MeshError::BadSurface)?;
+                }
+            }
         }
         // The first triangle on an edge gives the first face, the other one
         // the second.

@@ -100,9 +100,11 @@ pub(crate) fn square(s: &[Vec3; 3]) -> f64 {
     let adjugate = [s[1].cross(s[2]), s[2].cross(s[0]), s[0].cross(s[1])];
     let det = s[0].dot(adjugate[0]);
     let square = |v: &[Vec3; 3]| v[0].dot(v[0]) + v[1].dot(v[1]) + v[2].dot(v[2]);
-    let scale = square(s) * square(&adjugate);
-    if scale > 0.0 {
-        det * det.abs() / scale
+    let (s, adjugate) = (square(s), square(&adjugate));
+    if s > 0.0 && adjugate > 0.0 {
+        // One after the other, as the product of both leaves the range of the
+        // numbers much sooner.
+        (det / s) * (det.abs() / adjugate)
     } else {
         0.0
     }
@@ -269,6 +271,11 @@ mod tests {
             "{}",
             sicn(corner)
         );
+        // The same at any size.
+        for by in [1e-60, 1e60] {
+            let scaled = sicn(corner.map(|p| Point3(p.0.map(|x| x * by))));
+            assert!((scaled - sicn(corner)).abs() < 1e-14, "{scaled} {by}");
+        }
         let flat = [
             Point3::new(0.0, 0.0, 0.0),
             Point3::new(1.0, 0.0, 0.0),

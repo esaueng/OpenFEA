@@ -25,7 +25,7 @@ const OFF_SURFACE_TOL: f64 = 0.01;
 
 /// How far along the face a middle node may be from its place, as a part of
 /// the length of its edge.
-const ASIDE_TOL: f64 = 0.1;
+pub(crate) const ASIDE_TOL: f64 = 0.1;
 
 /// Mesh edges along one edge of the solid.
 #[derive(Debug, Clone)]
@@ -361,7 +361,7 @@ impl SurfaceMesh<'_> {
                 });
             }
             for k in 0..3 {
-                let off = self.check_middle([t[k], t[(k + 1) % 3]], tag, normal)?;
+                let off = self.check_middle([t[k], t[(k + 1) % 3]], tag, normal, None)?;
                 furthest = furthest.max(off);
             }
         }
@@ -417,7 +417,15 @@ impl SurfaceMesh<'_> {
     /// halfway. The point halfway along the straight edge has its foot there,
     /// so the way between them is square to the face, or at least to the
     /// mesh edge where two faces meet. Returns the distance from the face.
-    fn check_middle(&self, ends: [u32; 2], tag: u32, out: Vec3) -> Result<f64, SurfaceDefect> {
+    ///
+    /// The node is `middle`, or else the one that this mesh has.
+    pub(crate) fn check_middle(
+        &self,
+        ends: [u32; 2],
+        tag: u32,
+        out: Vec3,
+        middle: Option<Point3>,
+    ) -> Result<f64, SurfaceDefect> {
         let [a, b] = ends.map(|v| self.positions[v as usize]);
         let key = (ends[0].min(ends[1]), ends[0].max(ends[1]));
         let failed = |off: f64, aside: f64| SurfaceDefect::MiddleNode {
@@ -426,7 +434,7 @@ impl SurfaceMesh<'_> {
             off,
             aside,
         };
-        let Some(&middle) = self.middles.get(&key) else {
+        let Some(middle) = middle.or_else(|| self.middles.get(&key).copied()) else {
             return Err(failed(f64::INFINITY, 0.0));
         };
         // Looked for from everywhere, as a search can end too early or on

@@ -311,15 +311,17 @@ impl Elements<'_> {
                 if let Some(normal) = self.bends.flat.get(key) {
                     axes = axes.map(|axis| axis - *normal * normal.dot(axis));
                 }
-                let step = 0.1 * distance(ends[0], ends[1]);
+                let length = distance(ends[0], ends[1]);
+                let step = 0.1 * length;
                 let (_, to) = searched(from, step, axes, |to, than| {
+                    let by = self.bends.held(*key, to - middle, length);
                     let all = around.iter().map(|&t| {
                         let t = self.tets[t as usize];
                         let corners = t.map(|v| self.positions[v as usize]);
                         let shape = Shape::bent(corners, |i, j| {
                             let side = edge(t[i], t[j]);
                             if side == *key {
-                                Some(to - middle)
+                                Some(by)
                             } else {
                                 self.bends.of(side)
                             }
@@ -328,7 +330,8 @@ impl Elements<'_> {
                     });
                     Worth::of(all, than)
                 });
-                self.bends.following.insert(*key, to - middle);
+                let by = self.bends.held(*key, to - middle, length);
+                self.bends.following.insert(*key, by);
             }
             let after = lacks(self);
             if after.0 < before.0 && after.1 < before.1 {

@@ -13,13 +13,19 @@
 
 use openfea_tetra::math::{HashMap, HashSet, Point3, Vec3};
 
+use crate::carrier::distance;
 use crate::quadratic::TET_EDGES;
+use crate::surface::ASIDE_TOL;
 use crate::volume::SolidMesh;
 
 /// Steps of the conjugate gradients at most, and to which part the residual has
 /// to fall. The places need not be exact: every element is measured afterwards.
 const STEPS: usize = 200;
 const ENOUGH: f64 = 1e-4;
+
+/// How far a middle node may slide in a flat face, as a part of the length of its
+/// edge: a little less than the check of the surface allows.
+const SLIDE: f64 = 0.99 * ASIDE_TOL;
 
 /// The corners of an edge in ascending order.
 pub type Edge = (u32, u32);
@@ -44,6 +50,16 @@ impl Bends {
     pub fn of(&self, edge: Edge) -> Option<Vec3> {
         let given = self.given.get(&edge);
         given.or_else(|| self.following.get(&edge)).copied()
+    }
+
+    /// The displacement nearest to `by` that an edge of this length may have.
+    pub fn held(&self, edge: Edge, by: Vec3, length: f64) -> Vec3 {
+        let most = SLIDE * length;
+        if self.flat.contains_key(&edge) && by.length() > most {
+            by * (most / by.length())
+        } else {
+            by
+        }
     }
 }
 
@@ -130,12 +146,18 @@ impl SolidMesh<'_> {
             parts.push(part);
         }
         let by = solved(&parts, &free.normals, load);
-        let following = free.edges.into_iter().zip(by);
-        Bends {
-            following: following.filter(|(_, by)| by.length() > slack).collect(),
+        let mut out = Bends {
+            following: HashMap::default(),
             given,
             flat,
+        };
+        for (side, by) in free.edges.into_iter().zip(by) {
+            let by = out.held(side, by, distance(at(side.0), at(side.1)));
+            if by.length() > slack {
+                out.following.insert(side, by);
+            }
         }
+        out
     }
 
     /// The edges with the same flat face on both sides, and its normal.
