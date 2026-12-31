@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { OPENFEA_CORE_VERSION, OPENFEA_MODEL_SCHEMA_VERSION, type OpenFEAModelJson } from "@openfea/core";
+import { OPENFEA_CORE_VERSION, OPENFEA_MODEL_SCHEMA_VERSION, solverSurfaceMeshFromModel, type OpenFEAModelJson } from "@openfea/core";
 import { solveSteadyStateThermal, type CpuSolverOptions, type SteadyStateThermalSolveResult } from "@openfea/solver-cpu";
 import { BROWSER_RUNNER_VERSION, BROWSER_SOLVE_LIMITS, SOLVER_CPU_VERSION, solveThermalModelWithCorePipeline } from "./index";
 
@@ -37,6 +37,13 @@ function heatedBeam(): OpenFEAModelJson {
     loads: [{ name: "heater", type: "surfaceHeatFlux", surfaceSet: "load_surface", flux: 5000 }],
     steps: [{ name: "heat", type: "steadyStateThermal", boundaryConditions: ["cold"], loads: ["heater"] }]
   };
+}
+
+/** A node that no field on the surface shows. */
+function innerNode(): number {
+  const model = heatedBeam();
+  const onSurface = new Set(solverSurfaceMeshFromModel(model).nodeMap);
+  return Array.from({ length: model.nodes.coordinates.length / 3 }, (_, node) => node).find((node) => !onSurface.has(node))!;
 }
 
 function solved(input: Parameters<typeof solveThermalModelWithCorePipeline>[0]) {
@@ -122,7 +129,8 @@ describe("the thermal route", () => {
     ["temperatures that are not numbers", ({ result }) => { result.temperature.fill(Number.NaN); }, "non-finite-field-value"],
     ["an infinite heat flux", ({ result }) => { result.heatFluxMagnitude.fill(Number.POSITIVE_INFINITY); }, "non-finite-field-value"],
     ["an energy balance without a value", ({ diagnostics }) => { diagnostics.energyBalanceRelativeError = Number.NaN; }, "non-finite-summary"],
-    ["fewer temperatures than nodes", ({ result }) => { result.temperature = result.temperature.slice(0, 10); }, "nodal-temperature-length-mismatch"]
+    ["fewer temperatures than nodes", ({ result }) => { result.temperature = result.temperature.slice(0, 10); }, "nodal-temperature-length-mismatch"],
+    ["one heat flux vector inside the part that is not a number", ({ result }) => { result.heatFlux[innerNode() * 3] = Number.NaN; }, "non-finite-nodal-heat-flux"]
   ])("refuses %s although the solver calls them a solution", (_what, change, code) => {
     solver.spoil = change as (solved: unknown) => void;
     const outcome = solveThermalModelWithCorePipeline({ model: heatedBeam() });
@@ -132,5 +140,15 @@ describe("the thermal route", () => {
     });
     if (outcome.ok) return;
     expect((outcome.error.report as { errors: { code: string }[] }).errors.map((error) => error.code)).toContain(code);
+  });
+
+  test.each<[string, (solved: Solved) => void]>([
+    ["more magnitudes than nodes", ({ result }) => { result.heatFluxMagnitude = Float64Array.from([...result.heatFluxMagnitude, 0]); }],
+    ["more vectors than nodes", ({ result }) => { result.heatFlux = Float64Array.from([...result.heatFlux, 0, 0, 0]); }]
+  ])("refuses a heat flux with %s", (_what, change) => {
+    solver.spoil = change as (solved: unknown) => void;
+    expect(solveThermalModelWithCorePipeline({ model: heatedBeam() })).toMatchObject({
+      ok: false, error: { code: "result-validation-failed", message: "The results do not fit the surface of the mesh, so they are not shown.", report: { errors: [{ code: "nodal-heat-flux-length-mismatch" }] } }
+    });
   });
 });

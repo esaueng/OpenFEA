@@ -44,7 +44,7 @@ import {
   type SolverHooks
 } from "@openfea/solver-cpu";
 import { BROWSER_SOLVE_LIMITS, CLOUD_SOLVER_LIMITS, shortestOutputInterval, transientFrameBudget, type SolveLimits } from "./limits";
-import { thermalCoreResult } from "./thermalResult";
+import { heatFluxIssues, thermalCoreResult } from "./thermalResult";
 
 export type { SolveProgressEvent, SolverHooks } from "@openfea/solver-cpu";
 export { BROWSER_SOLVE_LIMITS, CLOUD_SOLVER_LIMITS, type SolveLimits } from "./limits";
@@ -513,8 +513,10 @@ export function solveThermalModelWithCorePipeline(input: {
     return { ok: false, status: solveFailureStatus(solved.error), error: solved.error, diagnostics: [...diagnostics, ...(solved.diagnostics ? [solved.diagnostics] : [])] };
   }
   const result = stampLocalBrowserProvenance(thermalCoreResult(input.model, solved), input.runnerVersion ?? BROWSER_RUNNER_VERSION, diagnostics);
-  const report = validateCoreResult(result);
-  if (!report.ok) {
+  const checked = validateCoreResult(result);
+  const errors = [...checked.errors, ...heatFluxIssues(solved.result)];
+  if (errors.length) {
+    const report = { ...checked, ok: false, errors };
     return { ok: false, status: 500, error: { code: "result-validation-failed", message: coreResultValidationFailureMessage(report), report }, diagnostics: result.diagnostics };
   }
   return { ok: true, result };
@@ -536,7 +538,7 @@ function sameStrings(left: string[], right: string[]): boolean {
 }
 
 /** What the checks report when a value is missing, NaN or infinite. */
-const NON_FINITE_CODES = new Set(["non-finite-field-value", "non-finite-field-vector", "non-finite-field-tensor", "non-finite-volume-field", "non-finite-nodal-temperature", "non-finite-summary"]);
+const NON_FINITE_CODES = new Set(["non-finite-field-value", "non-finite-field-vector", "non-finite-field-tensor", "non-finite-volume-field", "non-finite-nodal-temperature", "non-finite-nodal-heat-flux", "non-finite-summary"]);
 
 export function coreResultValidationFailureMessage(report: CoreResultValidationReport): string {
   if (report.errors.some((error) => error.code === "surface-field-length-mismatch")) return "Solver surface field length does not match surface mesh node count.";

@@ -2,6 +2,7 @@ import {
   createCoreResultField,
   solverSurfaceMeshFromModel,
   solverVolumeWithOwners,
+  type CoreResultValidationIssue,
   type CoreThermalSolveProvenance,
   type CoreThermalSolveResult,
   type CoreVolumeResult,
@@ -68,6 +69,21 @@ export function thermalCoreResult(model: OpenFEAModelJson, { result, diagnostics
     diagnostics: [diagnostics],
     provenance
   };
+}
+
+/**
+ * What is wrong with the heat flux as the solver gave it. The result only takes
+ * over what it shows, so a value that is off elsewhere is gone from it.
+ */
+export function heatFluxIssues({ temperature, heatFlux, heatFluxMagnitude }: SolvedHeat["result"]): CoreResultValidationIssue[] {
+  const issues: CoreResultValidationIssue[] = [];
+  if (heatFlux.length !== temperature.length * 3 || heatFluxMagnitude.length !== temperature.length) {
+    issues.push({ code: "nodal-heat-flux-length-mismatch", message: "Thermal results must have one heat flux per node of the model.", path: "heatFlux" });
+  }
+  if (!heatFlux.every(Number.isFinite) || !heatFluxMagnitude.every(Number.isFinite)) {
+    issues.push({ code: "non-finite-nodal-heat-flux", message: "The heat flux must be finite at every node of the model.", path: "heatFlux" });
+  }
+  return issues;
 }
 
 function thermalVolume(model: OpenFEAModelJson, { temperature, heatFluxMagnitude, units }: SolvedHeat["result"]): CoreVolumeResult | undefined {
