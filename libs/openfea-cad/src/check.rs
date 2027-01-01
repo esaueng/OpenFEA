@@ -1,9 +1,11 @@
 //! Whether a STEP file holds closed solids, and its triangles if asked for.
 //!
 //! Remus counts and measures. This module says which of its answers are about
-//! the part. Everything else is refused with a reason.
+//! the part, and takes them only where the rest of this crate agrees
+//! (`stated.rs`). Everything else is refused with a reason.
 
 use crate::contents::Contents;
+use crate::stated::{agrees, is_known};
 use crate::{decode, refusal, Limits, Refusal};
 use remus_io::step::{
     check_step_solids, StepCheckOptions, StepFaceTriangles, StepSolidCheck, StepSolidOutcome,
@@ -38,7 +40,8 @@ pub struct Picture {
 /// Say what a STEP file holds. With `limits`, also show it.
 ///
 /// # Errors
-/// Refuses a file of which this reader can not tell what it holds.
+/// Refuses a file of which this reader can not tell what it holds, and one of
+/// which the check and the reader say different things.
 pub fn check_step(bytes: &[u8], limits: Option<&Limits>) -> Result<Check, Refusal> {
     let options = StepCheckOptions::default().with_triangles(limits.is_some());
     let found = check_step_solids(bytes, &options);
@@ -77,6 +80,9 @@ pub fn check_step(bytes: &[u8], limits: Option<&Limits>) -> Result<Check, Refusa
             ),
         ));
     }
+    is_known(&decode(bytes))?;
+    let closed = found.outcome == StepSolidOutcome::ClosedSolids;
+    agrees(bytes, closed, found.faces, &found.diagnostics)?;
     Ok(Check {
         solids: found.solids.len(),
         faces: found.faces,

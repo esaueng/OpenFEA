@@ -97,4 +97,50 @@ describe("the check of a STEP file with Remus", () => {
     // And reads the next one.
     expect(refusalOf(block)).toBe("none");
   });
+
+  /** A plane with a 10 x 10 mm face 300 mm away, as #9000 to #9019. */
+  const LOOSE = `#9000=CARTESIAN_POINT('',(300.,0.,0.));#9001=DIRECTION('',(0.,0.,1.));#9002=DIRECTION('',(1.,0.,0.));#9003=AXIS2_PLACEMENT_3D('',#9000,#9001,#9002);#9004=PLANE('',#9003);#9005=RECTANGULAR_TRIMMED_SURFACE('',#9004,0.,10.,0.,10.,.T.,.T.);#9006=CIRCLE('',#9003,5.);`;
+  const [, axes, solid] = /=\s*ADVANCED_BREP_SHAPE_REPRESENTATION\('',\((#\d+),(#\d+)\)/.exec(block)!;
+  /** The block, and beside it what `more` adds to the list of the file. */
+  const beside = (listed: string, more = "") => changed(
+    changed(block, /ADVANCED_BREP_SHAPE_REPRESENTATION\('',\([^)]*\)/, `SHAPE_REPRESENTATION('',(${axes!},${solid!},${listed})`),
+    /ENDSEC;\s*END-ISO/, (end) => `${LOOSE}${more}\n${end}`
+  );
+  const reordered = changed(block, /(#19\s*=\s*EDGE_LOOP\('',\()#20,#55,#83,#111/, (_, head) => `${head!}#20,#83,#55,#111`);
+  const turnedFace = changed(block, /(#17\s*=\s*ADVANCED_FACE\([^;]*)\.F\.\)/, (_, head) => `${head!}.T.)`);
+  const otherPlane = changed(block, /(#17\s*=\s*ADVANCED_FACE\('',\(#18\),)#32/, (_, head) => `${head!}#44`);
+  const openToo = (step: string) => changed(step, SHELL, (_, head, faces, tail) => `${head!}${faces!.split(",").slice(0, -1).join(",")}${tail!}`);
+
+  it.each<[string, string, string]>([
+    ["the edges of a face are out of order", reordered, "unsupported"],
+    ["they are, and a face is missing", openToo(reordered), "unsupported"],
+    ["the normal of a face looks inwards", turnedFace, "unsupported"],
+    ["a face lies on another plane than its edges", otherPlane, "unsupported"],
+    ["it does, and a face is missing", openToo(otherPlane), "unsupported"],
+    ["a trimmed surface lies beside the solid", beside("#9010", "#9010=GEOMETRIC_SET('',(#9005));"), "unsupported"],
+    ["it is listed by itself", beside("#9005"), "unsupported"],
+    ["it is in a set of curves", beside("#9010", "#9010=GEOMETRIC_CURVE_SET('',(#9005));"), "unsupported"],
+    ["it is in a set of a set", beside("#9011", "#9010=GEOMETRIC_SET('',(#9005));#9011=GEOMETRIC_SET('',(#9010));"), "unsupported"],
+    ["something of an unknown type is listed", beside("#9010", "#9010=SPHERE('',5.,#9000);"), "unsupported"]
+  ])("does not answer when %s", (_, step, code) => {
+    expect(refusalOf(step)).toBe(code);
+    expect(() => check(step, true)).toThrowError(CadRefusal);
+  });
+
+  it("answers when only points, curves and axes lie beside the solid", () => {
+    expect(counts(beside("#9010,#9003,#9000", "#9010=GEOMETRIC_SET('',(#9006,#9000));"))).toMatchObject({ solids: 1, faces: 7, looseFaces: 0 });
+  });
+
+  it("calls closed only what the reader reads, with as many faces", () => {
+    for (const step of [block, reordered, turnedFace, otherPlane, beside("#9005"), openToo(block)]) {
+      let closed = -1;
+      try {
+        const { solids, faces, looseFaces } = check(step);
+        closed = solids > 0 && looseFaces === 0 ? faces : 0;
+      } catch { /* Gmsh is asked. */ }
+      let read = 0;
+      try { read = reader.readStep(new TextEncoder().encode(step), { chordRatio: 1e-4, angle: 0.12 }).flatMap(({ faceOffsets }) => [...faceOffsets.slice(1)]).length; } catch { /* Not closed. */ }
+      if (closed >= 0) expect(closed).toBe(read);
+    }
+  });
 });

@@ -4,8 +4,9 @@
 //! for the app to say, with the limits it has for every repair, so this module
 //! hands over the measures of before and after and sets no limit of its own.
 
-use crate::check::{answer_with, is_exact, taken, unreadable};
-use crate::{refusal, Refusal};
+use crate::check::{answer_with, check_step, is_exact, taken, unreadable};
+use crate::stated::is_known;
+use crate::{decode, refusal, Refusal};
 use remus_io::step::{
     repair_step_solids, StepRepairDoubt, StepRepairOptions, StepRepairRefusal, StepShapeCounts,
     StepUnreadable,
@@ -56,7 +57,16 @@ pub fn repair_step(bytes: &[u8]) -> Result<Repair, Refusal> {
     let error = match repair_step_solids(bytes, &options) {
         Ok(repaired) => {
             is_exact(bytes)?;
+            is_known(&decode(bytes))?;
             let report = &repaired.report;
+            // The new file is closed only if the check says so as well.
+            let check = check_step(repaired.step.as_bytes(), None)?;
+            if check.solids != report.after.solids
+                || check.loose_faces + check.unread_faces > 0
+                || check.has_solid_without_volume
+            {
+                return Err(refusal("unsupported", "the repaired file is not closed"));
+            }
             return Ok(Repair {
                 tolerance: report.tolerance_mm,
                 caps: report.new_faces,
@@ -78,6 +88,7 @@ pub fn repair_step(bytes: &[u8]) -> Result<Repair, Refusal> {
         });
     };
     is_exact(bytes)?;
+    is_known(&decode(bytes))?;
     let mut after = measures(&before);
     match error.refusal {
         // These are about the part.

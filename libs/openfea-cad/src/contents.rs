@@ -181,7 +181,7 @@ fn body_type(record: &str) -> Option<&str> {
 }
 
 /// `NAME(...)`, or a complex record `(... NAME(...) ...)` that includes it.
-fn is_a(record: &str, name: &str) -> bool {
+pub(crate) fn is_a(record: &str, name: &str) -> bool {
     record.match_indices(name).any(|(at, _)| {
         matches!(
             record[..at].bytes().next_back(),
@@ -190,7 +190,7 @@ fn is_a(record: &str, name: &str) -> bool {
     })
 }
 
-fn references(record: &str) -> impl Iterator<Item = u64> + '_ {
+pub(crate) fn references(record: &str) -> impl Iterator<Item = u64> + '_ {
     record.split('#').skip(1).filter_map(|rest| {
         let end = rest
             .bytes()
@@ -201,7 +201,7 @@ fn references(record: &str) -> impl Iterator<Item = u64> + '_ {
 }
 
 /// Calls `visit` with each statement, without spaces, comments and the text of strings.
-fn for_each_statement(text: &str, mut visit: impl FnMut(&str)) {
+pub(crate) fn for_each_statement(text: &str, mut visit: impl FnMut(&str)) {
     let mut statement = String::new();
     let mut rest = text;
     while let Some(at) = rest.find(['\'', ';', '/']) {

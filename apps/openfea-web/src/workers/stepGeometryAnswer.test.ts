@@ -105,6 +105,41 @@ describe("a healthy STEP part with the committed cad.wasm", { timeout: 60_000 },
   });
 
   // There is no room for our repair in the app as long as Gmsh is in it.
+  const damaged = (from: RegExp, to: string) => {
+    const text = BLOCK.toString("utf8");
+    const result = text.replace(from, to);
+    expect(result).not.toBe(text);
+    return Buffer.from(result);
+  };
+  const areaOf = ({ positions, indices, faceRanges }: { positions: ArrayLike<number>; indices: ArrayLike<number>; faceRanges: Array<{ first: number; last: number }> }, face: number) => {
+    let area = 0;
+    for (let triangle = faceRanges[face]!.first; triangle <= faceRanges[face]!.last; triangle++) {
+      const [a, b, c] = [0, 1, 2].map((corner) => [0, 1, 2].map((axis) => positions[3 * indices[3 * triangle + corner]! + axis]!)) as [number[], number[], number[]];
+      const [u, v] = [b.map((value, axis) => value - a[axis]!), c.map((value, axis) => value - a[axis]!)] as [number[], number[]];
+      area += Math.hypot(u[1]! * v[2]! - u[2]! * v[1]!, u[2]! * v[0]! - u[0]! * v[2]!, u[0]! * v[1]! - u[1]! * v[0]!) / 2;
+    }
+    return area;
+  };
+
+  it("leaves a part to Gmsh in which the edges of a face are out of order, and takes its picture from there", async () => {
+    const content = damaged(/(#19\s*=\s*EDGE_LOOP\('',\()#20,#55,#83,#111/, "$1#20,#83,#55,#111");
+    const { inspection, surfacePreview, answeredBy } = await inspect(load, { content, preview: true });
+    expect(answeredBy).toMatchObject({ name: "gmsh", reason: { code: "unsupported" } });
+    expect(gmsh.loads).toBeGreaterThan(0);
+    // Gmsh sorts them. Ours drew 1,200 mm² for the face of 20 x 40 mm.
+    expect(inspection).toMatchObject({ status: "solid", surfaceCount: 7 });
+    expect(areaOf(surfacePreview!.meshes[0]!, 0)).toBeCloseTo(800, 3);
+  });
+
+  it("leaves a part to Gmsh with a surface beside the solid that ours does not count", async () => {
+    const content = damaged(/ADVANCED_BREP_SHAPE_REPRESENTATION\('',\(#11,#15\),#429\);/, `SHAPE_REPRESENTATION('',(#11,#15,#9006),#429);
+#9000=CARTESIAN_POINT('',(100.,0.,0.));#9001=DIRECTION('',(0.,0.,1.));#9002=DIRECTION('',(1.,0.,0.));#9003=AXIS2_PLACEMENT_3D('',#9000,#9001,#9002);
+#9004=PLANE('',#9003);#9005=RECTANGULAR_TRIMMED_SURFACE('',#9004,0.,10.,0.,10.,.T.,.T.);#9006=GEOMETRIC_SET('',(#9005));`);
+    const { inspection, answeredBy } = await inspect(load, { content });
+    expect(answeredBy).toMatchObject({ name: "gmsh", reason: { code: "unsupported" } });
+    expect(inspection).toMatchObject({ status: "open_shell", issue: "orphan_surfaces", surfaceCount: 8, orphanSurfaceCount: 1 });
+  });
+
   it("still asks Gmsh to close the gaps of a part", async () => {
     const { answeredBy, repair: report } = await repair(load);
     expect(answeredBy).toMatchObject({ name: "gmsh", reason: { code: "unsupported" } });

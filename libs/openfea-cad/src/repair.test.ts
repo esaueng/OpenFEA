@@ -94,6 +94,12 @@ describe.runIf(compiled)("closing the gaps of a STEP part with Remus", () => {
     expect(answer.step).toHaveLength(0);
   });
 
+  it("refuses a part in which the edges of a face are out of order", () => {
+    const step = boxOf(5).replace(/EDGE_LOOP\('',\((#\d+),(#\d+),(#\d+),/, "EDGE_LOOP('',($1,$3,$2,");
+    expect(step).not.toBe(boxOf(5));
+    expect(() => repair(step)).toThrowError(expect.objectContaining({ code: "unsupported" }));
+  });
+
   it("refuses a file it can not read", () => {
     expect(() => repair("not a STEP file")).toThrowError(expect.objectContaining({ code: "damaged" }));
   });
