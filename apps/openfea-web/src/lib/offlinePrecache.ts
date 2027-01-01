@@ -9,8 +9,8 @@
 //   compressGmshWasmForDeploy plugin in vite.config.ts, which DELETES the raw
 //   gmsh-core-<hash>.wasm).
 // - occt-import-js: shipped raw (assets/occt-import-js-<hash>.wasm, ~7.4 MiB).
-// - Remus STEP reader: shipped as assets/openfea-cad-<hash>.wasm.gz, ~1 MiB
-//   (cadWasmAsset.ts).
+// - Remus STEP reader and our own mesher: shipped as one file,
+//   assets/openfea-cad-<hash>.wasm.gz, ~1.5 MiB (cadWasmAsset.ts).
 //
 // This module is pure and shared between vite.config.ts (Workbox glob
 // options) and unit tests (precache-entry derivation), so the "what must be

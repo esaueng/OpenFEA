@@ -3,7 +3,7 @@ import type { OpenFEAModelJson, SolverSurfaceMesh, SurfaceFacetJson } from "@ope
 import type { Study } from "@openfea/schema";
 import { validationBenchmark, type ValidationBenchmarkId } from "../../../apps/openfea-web/src/validation/benchmarkRegistry";
 import { sectionAverage } from "../../../apps/openfea-web/src/validation/surfaceSection";
-import { meshArena, meshStep, type BodyMesh, type MeshSizes } from "./mesher";
+import { meshArena, type BodyMesh, type MeshSizes } from "./mesher";
 import { bodyNamed, faceId, intake, mmPerUnit, requireFaces, requireSame, solve, steelStudy, uploadedPart, type Acting, type Body, type Point, type Solved } from "./solve";
 import type { Measured, Reading } from "./sizes";
 import { cantilever, plateWithHole, thickPipe } from "./theory";
@@ -94,10 +94,10 @@ const BOX_FACES = ["x-min", "x-max", "y-min", "y-max", "z-min", "z-max"] as cons
 
 /**
  * A square bar along x whose file has it in two bodies, `lengths` long, that
- * only touch. They are joined before they are meshed. What is left of the
+ * only touch. `join` joins them before it meshes them. What is left of the
  * faces is known by hand: all but the two between the bodies.
  */
-export function joinedBar(content: Uint8Array, lengths: readonly [number, number], side: number): Part {
+export function joinedBar(join: (sizes: MeshSizes) => BodyMesh, lengths: readonly [number, number], side: number): Part {
   const length = lengths[0] + lengths[1];
   const left = lengths.flatMap((own, body) => BOX_FACES.flatMap((name, face) => {
     if (name === (body ? "x-min" : "x-max")) return [];
@@ -110,7 +110,7 @@ export function joinedBar(content: Uint8Array, lengths: readonly [number, number
   return {
     body: { units: "mm", box: [0, 0, 0, length, side, side], faces: left },
     mesh: (sizes) => {
-      const mesh = meshStep(content, sizes, { fuse: "touching" });
+      const mesh = join(sizes);
       requireSame("The mesh is on other faces of the file", mesh.sources!.map(String), left.map(({ source }) => String(source)));
       return mesh;
     }

@@ -14,7 +14,8 @@
 //    health/API navigations still reach the fixture origin as uncached JSON,
 //    rather than the service-worker app shell. Then KILL the
 //    server, force CDP network emulation offline, reload ?meshProof=run and
-//    run the bracket study end-to-end (wasm mesh -> local solve) while
+//    run the bracket study end-to-end (wasm mesh -> local solve), then
+//    ?meshProof=step, a STEP part that our own mesher meshes, while
 //    logging every network event. Pass requires zero successful fetches from
 //    the network (every response served by the SW) and the solve's reaction
 //    matching the 1,000 N the bracket sample applies.
@@ -346,21 +347,22 @@ export default { ...config, plugins: [...config.plugins, {
   console.log("[offline] preview server killed + CDP network emulation offline:true");
 
   // Offline pass: reload straight into the production run proof.
-  await cdp.send("Page.navigate", { url: `http://localhost:${PORT}/?meshProof=run` });
-  const result = await waitFor(
-    "offline bracket mesh+solve run",
-    async () => {
-      const value = await evaluate(
-        cdp,
-        `window.__openfeaMeshProof && window.__openfeaMeshProof.lastRunResult ? JSON.stringify(window.__openfeaMeshProof.lastRunResult) : null`
-      );
-      return value ? JSON.parse(value) : null;
-    },
-    TIMEOUT_MS,
-    1_000
-  );
-
+  const proofOffline = async (label, mode, field) => {
+    await cdp.send("Page.navigate", { url: `http://localhost:${PORT}/?meshProof=${mode}` });
+    return waitFor(
+      label,
+      async () => {
+        const value = await evaluate(cdp, `window.__openfeaMeshProof?.${field} ? JSON.stringify(window.__openfeaMeshProof.${field}) : null`);
+        return value ? JSON.parse(value) : null;
+      },
+      TIMEOUT_MS,
+      1_000
+    );
+  };
+  const result = await proofOffline("offline bracket mesh+solve run", "run", "lastRunResult");
   console.log("[offline] run result:", JSON.stringify(result, null, 2));
+  const step = await proofOffline("offline STEP mesh+solve", "step", "lastStepResult");
+  console.log(`[offline] STEP part: mesher ${step.mesher}, ${step.nodeCount} nodes, reaction ${step.solve?.reactionForce} N${step.ok ? "" : `, ${step.error}`}`);
   const networkServed = postOfflineResponses.filter((entry) => !entry.fromServiceWorker && /^https?:/.test(entry.url));
   console.log(`[offline] responses: ${postOfflineResponses.length} total, ${postOfflineResponses.filter((entry) => entry.fromServiceWorker).length} from SW, ${networkServed.length} from network`);
   console.log(`[offline] failed fetches (expected for third-party beacons): ${postOfflineFailures.length}`);
@@ -369,6 +371,7 @@ export default { ...config, plugins: [...config.plugins, {
   const gates = [];
   if (networkServed.length) gates.push(`network-served responses after offline flip: ${networkServed.map((entry) => entry.url).join(", ")}`);
   if (!result.ok || !result.completed) gates.push(`run did not complete offline: ${result.error ?? "unknown"}`);
+  if (!step.ok || step.mesher !== "openfea" || step.solve?.reactionMatchesApplied !== true) gates.push(`the STEP part was not meshed by our own mesher and solved offline: ${step.error ?? step.solve?.reason ?? step.mesher}`);
   if (!result.sawMeshingEvents) gates.push("no meshing phase events (wasm mesh did not run)");
   if (!result.sawSolveEvents) gates.push("no solve phase events");
   if (result.results?.labeledLocal !== true) gates.push("results not labeled as local browser solve");
@@ -381,7 +384,7 @@ export default { ...config, plugins: [...config.plugins, {
   rmSync(profileDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   if (gates.length) throw new Error(gates.join(" | "));
 
-  console.log(`OFFLINEPROOF OK: shell + meshWorker + gmsh-wasm + solve all served by the service worker with the server dead;` +
+  console.log(`OFFLINEPROOF OK: shell + meshWorker + gmsh-wasm + our own mesher + solve all served by the service worker with the server dead;` +
     ` reaction ${reaction.toFixed(1)}/${APPLIED_NEWTONS} N, maxStress ${result.results?.maxStress?.toFixed(2)} ${result.results?.maxStressUnits ?? ""}.`);
 }
 

@@ -4,7 +4,8 @@ Meshes an exact solid for the analysis: triangles with every node on the exact
 faces and edges, filled with ten-node tetrahedra. Two Rust crates of our own,
 without OpenCASCADE and Gmsh.
 
-The app does not use it yet. See [Mesher](../../docs/architecture/mesher.md)
+The app meshes STEP parts with one body with it, and the rest with Gmsh. See
+[Mesher](../../docs/architecture/mesher.md)
 for the method, how accurate it is, and what is missing.
 
 ## Crates
@@ -48,9 +49,8 @@ for the method, how accurate it is, and what is missing.
 
 ## Work on it
 
-`../openfea-cad/Cargo.toml` is the root of the Cargo workspace for both
-libraries, so there is one version of Remus and one `Cargo.lock`. Run Cargo from
-that folder.
+`../Cargo.toml` is the root of the Cargo workspace for this library and
+`openfea-cad`, so there is one version of Remus and one `Cargo.lock`.
 
 ```sh
 pnpm --filter @openfea/mesher lint:rust
@@ -64,24 +64,28 @@ has to pass before it may take the place of Gmsh. A new body in
 `qualification/bodies` or a new STEP fixture has to go on that list. See
 [Qualification list](../../docs/architecture/mesher.md#qualification-list).
 
-The feature `mesher` of `openfea-cad` adds a call that meshes a STEP file. It is
-off, and the committed `cad.wasm` is built without it. To try the mesher in a
-browser, build a file of its own:
+The feature `mesher` of `openfea-cad` adds the calls that mesh a STEP file and a
+document, and `cad.wasm` is built with it. After a change here, build that file
+again and commit it:
 
 ```sh
-node libs/openfea-cad/scripts/build-wasm.mjs --mesher /tmp/cad-mesher.wasm
+pnpm --filter @openfea/cad build:wasm
 ```
 
-It meshes several bodies of a file apart. `--joining` after that adds the feature
-`joining`, which joins bodies first and makes the file more than twice as large.
-`--mesher-works` builds it without optimisation and meshes a few bodies with it,
-as CI does with and without `--joining`. `build:wasm` below has both features.
-
-`accuracy/` solves the validation cases of the app on meshes of the WebAssembly
-build and compares them with theory:
+`accuracy/` solves the validation cases of the app on meshes of that file and
+compares them with theory:
 
 ```sh
 pnpm build:core
-pnpm --filter @openfea/mesher build:wasm
 pnpm --filter @openfea/mesher test:accuracy
+```
+
+With the feature `joining` it can join the bodies of a file too, which makes the
+file more than twice as large. `cad.wasm` does not have that and refuses `fuse`
+with the code `no-joining`. `build:joining` compiles a file of its own that has
+it, without optimisation, and the last check bends a bar of two joined bodies:
+
+```sh
+pnpm --filter @openfea/mesher build:joining
+pnpm --filter @openfea/mesher test:accuracy:joining
 ```

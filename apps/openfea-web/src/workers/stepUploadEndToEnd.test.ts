@@ -23,6 +23,7 @@ import {
   STEP_PROOF_LOAD_NEWTONS,
   STEP_PROOF_LOAD_SELECTION,
   STEP_PROOF_SUPPORT_SELECTION,
+  stepProofMappings,
   stepProofScenario,
   studyWithWasmMeshSummary
 } from "./stepProofScenario";
@@ -76,6 +77,13 @@ describe("STEP upload end-to-end (registry -> selection -> mesh -> attribution -
   it("HARD GATE: the support and the load map by their face ids", () => {
     expect(selectionMapping.map(({ role, mode }) => [role, mode])).toEqual([["fixed_support", "byFace"], ["load_surface", "byFace"]]);
     for (const diagnostic of selectionMapping) expect(diagnostic.matchedFacetCount).toBeGreaterThan(0);
+  });
+
+  it("tells the browser proof the faces and areas they act on", () => {
+    expect(stepProofMappings(solvableStudy, displayModel)).toEqual([
+      { role: "fixed_support", mode: "byFace", matchedFacetCount: expect.any(Number), facetFaceIds: ["step-face-0"], areaMm2: expect.closeTo(800, 6) },
+      { role: "load_surface", mode: "byFace", matchedFacetCount: expect.any(Number), facetFaceIds: ["step-face-2"], areaMm2: expect.closeTo(2_301, 0) }
+    ]);
   });
 
   it("maps the fixed support onto the x=0 face and the load onto the bored top face", () => {

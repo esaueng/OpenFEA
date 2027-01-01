@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import type { Study } from "@openfea/schema";
 import { elementMeasures, elementsOfBar } from "../../elementShapes";
+import { hasCountedMesh } from "../../meshMaker";
 import { foldedElementsText, formatMeshQualityValue, meshQualityElementLabel, meshQualityMetricRows, type MeshQualityMetricRow } from "../../meshQualityDisplay";
 import { meshArtifacts } from "../../state/derived";
 import { useWorkspace, useWorkspaceState } from "../../state/workspace";
@@ -22,7 +23,7 @@ export function ElementShapesTab({ study }: { study: Study }) {
     const measure = row?.key;
     return () => (measures ??= model && measure ? elementMeasures(model, measure) : []);
   }, [model, row?.key]);
-  if (!quality || !row) return summary?.source === "wasm_gmsh" || summary?.source === "core_solver" ? <p className="sheet-empty">The shapes of this mesh were not measured. Make the mesh again to see them.</p> : <NoMesh />;
+  if (!quality || !row) return hasCountedMesh(summary) ? <p className="sheet-empty">The shapes of this mesh were not measured. Make the mesh again to see them.</p> : <NoMesh />;
 
   const worst = quality.worstElements;
   const poor = quality.flagged.any;

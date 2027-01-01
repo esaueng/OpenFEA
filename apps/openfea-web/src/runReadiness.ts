@@ -3,6 +3,7 @@ import type { Constraint, CustomMaterial, DisplayModel, Load, Project, Study } f
 import { bearingProblem } from "./bearingFaces";
 import { isPreviewOnlyGeometry, PREVIEW_ONLY_GEOMETRY_NOTICE } from "./geometryFormats";
 import { storedLoadDirectionVector } from "./loadPreview";
+import { hasCountedMesh } from "./meshMaker";
 import { stepGeometryMetadataForProject, stepGeometryNeedsRepair } from "./stepGeometryState";
 import { displayFacesForEntry } from "./supportDescriptions";
 import { loadDisplayLabels, storedEntryLabel, supportDisplayLabels } from "./supportLabels";
@@ -11,12 +12,12 @@ import { loadDisplayLabels, storedEntryLabel, supportDisplayLabels } from "./sup
  * Whether a real mesh exists for the study's current inputs. A study can carry
  * `status: "complete"` with only a preset estimate or a seeded sample summary
  * (no counts from a mesher), which is no mesh. Only a mesher-produced summary
- * (structured Core grid or in-browser Gmsh) or a stored volume mesh counts.
+ * (structured Core grid, our own mesher or Gmsh) or a stored volume mesh counts.
  */
 export function studyHasGeneratedMesh(study: Pick<Study, "meshSettings">): boolean {
   if (study.meshSettings.status !== "complete") return false;
   const summary = study.meshSettings.summary;
-  if (summary?.source === "core_solver" || summary?.source === "wasm_gmsh") return true;
+  if (hasCountedMesh(summary)) return true;
   const artifacts = summary?.artifacts as Record<string, unknown> | undefined;
   return Boolean(artifacts?.actualCoreModel);
 }

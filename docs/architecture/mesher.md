@@ -1,6 +1,6 @@
 # Mesher: our own beside Gmsh
 
-Date: 2026-12-27, last measured 2026-12-31. Status: works on files with one or several bodies, not used by the app.
+Date: 2026-12-27, last measured 2026-12-31. Status: meshes STEP parts with one body in the app. Gmsh makes the other meshes. Files with several bodies work too, but the app does not use that yet.
 
 ## Decision
 
@@ -68,14 +68,14 @@ Rounding decides ties between equal choices, so a build with another sine makes 
 
 ## In the browser
 
-The feature `mesher` of `openfea-cad` adds two calls. Both take a size and options and give the mesh.
+The feature `mesher` of `openfea-cad` adds four calls. All take a size and options and give the mesh.
 
 - `cad_mesh_step` takes a STEP file. Lengths are in millimetres, and the faces have the numbers that the STEP reader gives them.
 - `cad_mesh_arena` takes a body of Remus as it is, in the bytes of its `serializeSolids`. OpenZCAD has such a body at hand, so nothing is written to STEP and read again. Lengths, the size among them, are in the unit of the document. The number of a face is its place in the list `solidFaces` of the body, which is how the caller knows it. The same body as a STEP file and as a document gives the same mesh. Remus of the caller has to write a version of the format that the pinned commit can read. Another one is refused.
 
 `cad_mesh_step_with` and `cad_mesh_arena_with` do the same and take the options as a JSON document in place of single numbers: `{"size": 6, "minSize": 1.2, "elementsPerCircle": 12, "maxNodes": 100000, "faceSizes": [{"face": 5, "size": 1.5}]}`. Only `size` is needed, and a name that is not known is refused. A file with several bodies needs `bodies` too (see [Several bodies](#several-bodies)). The document comes from `cad_alloc` like the file, and both are given back by the call. The two older calls give the same bytes as before.
 
-The head of the answer has `minSicn`, the lowest SICN of the curved elements. The feature is off, and the committed `cad.wasm` is built without it. With it the file grew from 3.11 MB to 4.47 MB, and from 1.12 MB to 1.60 MB compressed. Since it can join bodies it has 11.11 MB, 4.01 MB compressed, because the boolean operations of the kernel come with it. Gmsh has 41.5 MB, 11.6 MB compressed.
+The head of the answer has `minSicn`, the lowest SICN of the curved elements. The committed `cad.wasm` is built with the feature, which makes it grow from 3.11 MB to 4.70 MB, and from 1.12 MB to 1.69 MB compressed. It meshes several bodies of a file apart. What joins bodies is not in it, as the boolean operations of the kernel would make it 11.15 MB, 4.02 MB compressed (see [Several bodies](#several-bodies)).
 
 Times of one mesh in a worker of headless Chromium, in seconds, as processor time of the worker. The median of three runs, but one run for the three parts at the end, which had to be made coarser to fit the node limit of 166,666. Other work ran on the machine at the same time, for ours and for Gmsh alike. So they are higher than on a quiet machine, and only good for a comparison with each other.
 
@@ -99,6 +99,27 @@ The WebAssembly memory grew to at most 65 MB with ours. Each Gmsh module starts 
 
 An ordinary native build has another sine and cosine, whose last digit differs, and makes other meshes. The tests of the crates run on such a build. Differences between browsers are not expected, because WebAssembly brings its own functions, but only Chromium was tried.
 
+## In the app
+
+`lib/wasmMeshing.ts` asks our mesher first, in the mesh worker (`workers/ownMesher.ts`). `whyNotOurMesher` in `meshMaker.ts` sends some studies to Gmsh without asking: those with several bodies, local sizes or connections. If ours refuses the part, fails, or runs out of its three minutes, a second request goes to Gmsh, in a new worker with three minutes of its own. Only a stop by the user ends both. The mesh keeps who made it, and why it was Gmsh (`summary.mesher`). The log says it, and so does the report, in the section about the mesh. `source` is `wasm_openfea` or `wasm_gmsh`.
+
+**Which face is which.** Projects keep the faces of supports and loads by number, as OpenCASCADE counts them. Our mesher counts as Remus does. The worker reads the file with Remus as well and compares the faces with those of the project, with `stepReaderDifference` ([STEP reader](step-reader.md#how-the-switch-works)). If they are the same in the same order, the numbers of the mesh are used. If not, each face of the mesh looks for the one it lies on, as for a mesh by Gmsh. The faces of Remus are then put in that order and compared again. If one still differs, the mesh is not used. `workers/ownMesher.test.ts` checks this on every STEP file of the repository, with the area and the centre of each face and with the vote by place, and on files whose faces are counted in another order.
+
+**What is asked for** follows the presets, which were chosen with Gmsh. At their sizes ours was too stiff on thin parts ([why](#both-meshers-in-the-app)), so `meshSizingForPart` gives ours a smaller size:
+
+| Preset | Share of the size for Gmsh | Elements through the thinnest wall, at least | With Gmsh | Up to this many unknowns, estimated | With Gmsh |
+| --- | --- | --- | --- | --- | --- |
+| Coarse | 0.85 | 1.1 | 2/3 | 30,000 | 15,000 |
+| Medium | 0.9 | 1.35 | 1 | 75,000 | 37,500 |
+| Fine | 1 | 2.1 | 1.5 | 150,000 | |
+| Ultra | 1 | 2.5 | 2 | 250,000 | |
+
+Where a part would need more unknowns than that, the size is what they allow, but never larger than the one for Gmsh. The smallest size stays a fifth of the one for Gmsh, and the elements around a circle and the node limit of the solver stay too. A size that the user typed is used as it is, up to a tenth of the longest diagonal of the part, which is also the most that Gmsh makes. The field in the Mesh panel and the request take that limit from the same function (`largestMeshSize`). A project that holds a larger size gets the largest one, and `actualMeshSizeMm` says so. If Gmsh has to make the mesh after all, it is asked for its own size. The Mesh panel shows the size of the mesher that is asked first, and once there is a mesh, the size of the one that made it. Both the panel and the request plan with `planStepMesh`, which also decides who is asked. Linear elements keep the corners of the quadratic ones. Four times as many nodes are allowed for those, because a mesh with ten nodes per element has at least about four times as many as it has corners.
+
+**What the user is told.** The note about thin walls comes when our elements are at least 0.95 times as long as the wall is thick, and with Gmsh from twice the thickness on. Longer elements are named with their factor. From 5% on, `twist` and `walls` are named with what they do to the result, and `panel` in a buckling study. Coarser elements and edges that stay straight have the notes they have for Gmsh.
+
+**Results and their mesh.** A result goes out of date when the part gets another mesh, also at the same settings: who made it and its numbers of nodes and elements count in the comparison (`runInputsSignature`). So the figures of a mesh in a report or an export are always those of the mesh that was solved. A project with results on a mesh by Gmsh opens with these results current. They go out of date when the user has the part meshed again.
+
 ## Solving
 
 Three parts were meshed by the WebAssembly build and solved through the adapter and the solver the app uses. The node order and the turning of all 5,298 boundary triangles are those of `packages/core`, the reaction is the applied 500 N, and all 29 faces have the numbers the app finds with its own comparison. Largest displacement in mm:
@@ -111,17 +132,16 @@ Three parts were meshed by the WebAssembly build and solved through the adapter 
 
 ## Solver accuracy on these meshes
 
-The app checks its solver on a cantilever, on a plate with a hole and on a part with 100,000 unknowns. `libs/openfea-mesher/accuracy` does the same on meshes of this mesher, and adds beams and plates in several units and a pipe with pressure inside. It meshes with the WebAssembly build, reads the mesh through the intake of the app with its quality gate, and solves through `@openfea/core-adapter`, as the app will. The results are compared with theory and not with another mesher.
+The app checks its solver on a cantilever, on a plate with a hole and on a part with 100,000 unknowns. `libs/openfea-mesher/accuracy` does the same on meshes of this mesher, and adds beams and plates in several units and a pipe with pressure inside. It meshes with the committed `cad.wasm`, reads the mesh through the intake of the app with its quality gate, and solves through `@openfea/core-adapter`, as the app does. The results are compared with theory and not with another mesher.
 
 ```sh
 pnpm build:core
-pnpm --filter @openfea/mesher build:wasm
 pnpm --filter @openfea/mesher test:accuracy
 ```
 
-The second command takes a few minutes, the last one about two and a half minutes. CI runs it in the job `mesher`, with the build without optimisation that this job makes anyway. The meshes of both builds are the same to the last bit.
+The second command takes about a minute and a half. CI runs it in the job `mesher` when the mesher changed, and also when anything the checks solve with did: `accuracy/solved-with.txt` lists that, and `scripts/accuracy-imports.test.mjs` fails when they import something that is not on the list. No Rust is compiled for it: the job `cad` checks that the committed file is what the sources compile to.
 
-Sizes are in mm. Those of the bars and of the pipe are what the app chooses with its medium preset, that of the plate is what the app's own case asks of Gmsh, and the other plates have it in proportion to their holes. No size was chosen by its result. "Nearby" is the range of errors at 0.9, 0.95, 1, 1.05 and 1.1 times the size, which are other meshes of the same fineness. The last two columns have elements 1.5 times larger and smaller. All but the larger ones have to be within the tolerance, and an error may not grow with smaller elements by more than a small margin written beside it.
+Sizes are in mm. Those of the bars and of the pipe are what the app asks of Gmsh with its medium preset, and ours gets smaller ones there. That of the plate is what the app's own case asks of Gmsh, and the other plates have it in proportion to their holes. No size was chosen by its result. "Nearby" is the range of errors at 0.9, 0.95, 1, 1.05 and 1.1 times the size, which are other meshes of the same fineness. The last two columns have elements 1.5 times larger and smaller. All but the larger ones have to be within the tolerance, and an error may not grow with smaller elements by more than a small margin written beside it.
 
 | Case | Size | Nodes | Result | Value | Theory | Error | Tolerance | Nearby | 1.5 times larger | 1.5 times smaller |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -549,7 +569,7 @@ Without the option `bodies` a file with several bodies is refused, as before. Wi
 - `"only": [0, 2]` leaves out the others. The numbers are those that `read_step` gives the bodies, from 0.
 - `"fuse": "touching"` joins all bodies that touch or overlap before they are meshed. `"fuse": [[0, 1], [2, 4]]` joins those of each group, which have to become one piece, and nothing else.
 
-**Only a build with the feature `joining` can join.** The feature `mesher` alone is much smaller (see [In the browser](#in-the-browser)). It does all of the above but `fuse`, which it refuses with the code `no-joining` and "this build of the mesher can not join bodies, only mesh them apart". The checks in CI run on both, and the qualification list and the accuracy checks on the one that joins.
+**Only a build with the feature `joining` can join.** The feature `mesher` alone is much smaller (see [In the browser](#in-the-browser)). It does all of the above but `fuse`, which it refuses with the code `no-joining` and "this build of the mesher can not join bodies, only mesh them apart". The Rust tests run on both in CI. The qualification list is checked with `joining`, the accuracy with the committed file, and the bar of two bodies below with a file that `build:joining` makes.
 
 **What the answer has.** The arrays are those of a single body, for all bodies one after another. After them comes one more, with the lowest number of the bodies that each element is in. The tag of a boundary triangle is a place in `faces` of the head, and there are the faces of the file that the triangle is on, counted over all bodies in the order of the reader. If nothing is joined or left out, that is the same number. `hiddenFaces` are the faces of meshed bodies that have no triangle, because they are inside a joined body. `bodies` says for each mesh which bodies it is made of, how many nodes, elements and triangles it has, its lowest SICN, and what was done to keep the node limit.
 
@@ -572,7 +592,7 @@ If any of this does not hold there is no mesh. The areas of all faces and the vo
 - A size on a face counts in the mesh that this face is on. Of several for one face each body only gets the finest. It does not make a separate body beside it finer. On a face that is gone or left out it says `"not-meshed"`.
 - A joined body has no walls inside, so it has one material.
 
-**A bar of two bodies.** `accuracy/bodies.accuracy.ts` joins two bars of 60 and 40 mm into one of 100 x 20 x 20 mm and bends it as `validation-cantilever` is bent. With elements of 5.2 mm the end moves 0.32% less than in theory, on nearby meshes 0.29 to 0.37% and with elements 1.5 times smaller 0.22%. The bending stress at mid-span, 10 mm beside the seam, is within 0.05%. The bars of one piece in [Solver accuracy on these meshes](#solver-accuracy-on-these-meshes) are 0.6 to 0.7% off.
+**A bar of two bodies.** `accuracy/joining/bodies.accuracy.ts` joins two bars of 60 and 40 mm into one of 100 x 20 x 20 mm and bends it as `validation-cantilever` is bent. With elements of 5.2 mm the end moves 0.32% less than in theory, on nearby meshes 0.29 to 0.37% and with elements 1.5 times smaller 0.22%. The bending stress at mid-span, 10 mm beside the seam, is within 0.05%. The bars of one piece in [Solver accuracy on these meshes](#solver-accuracy-on-these-meshes) are 0.6 to 0.7% off.
 
 **Refusals.** If the bodies do not fit at the size asked for, a mesh of each with the largest elements there can be is made before the nodes are shared. A body that has too many nodes even then, or bodies whose sum times 0.65 is above the limit, end the call there. Of 53 bodies of the qualification list 47 had no mesh with fewer than 0.9 times the nodes of that one, and the lowest found has 0.65 times. So bodies at the very edge of what is possible could be refused although a mesh with elements as large as the part exists. Copies of a body are looked at once. A copy has the same edges around the same faces, equal in length and area, its corners in the same places to each other, and the same sizes on its faces. This shows nothing for a body whose mesh loses its shape with such elements, as a spring does.
 
@@ -739,7 +759,7 @@ The curved elements of the first two are at the limit because the mesher works t
 ## What is missing
 
 - **Bodies of different materials that touch.** They have to share the nodes where they touch. Bodies can be meshed apart or joined to one (see [Several bodies](#several-bodies)), but not that.
-- **The presets of the app.** It passes a size on a face to Gmsh only: see [Sizes on faces](#sizes-on-faces) for what our mesher takes and answers.
+- **Finer elements at chosen faces in the app.** The mesher makes them, but the app passes a size on a face to Gmsh only: see [Sizes on faces](#sizes-on-faces) for what our mesher takes and answers.
 - **Three test files are refused** although they hold a solid: `openzcad_e_nurbs_fillet_plate`, whose edges are 0.9 mm off a face, `shapr_untrimmed_nurbs_domain`, whose surface crosses itself, and `mambo_b1_untrimmed_nurbs`, which the STEP reader refuses because an edge starts 0.00006 mm beside its curve.
 - **A solid in separate pieces** is refused, because a support on one does not hold the other. With `separate_lumps` it is meshed.
 - **Edges that stay straight.** In the seed holder tray, whose pocket walls touch at an angle of zero, 236 at 12 mm, 228 at 5 mm and 315 at 2 mm with the node limit. In WebAssembly, three other files have 2 each, at 12 or 5 mm. An ordinary native build has them in other places: the filleted block has none in WebAssembly and 6 there, at 12 mm.
@@ -788,3 +808,126 @@ The curved elements of the first two are at the limit because the mesher works t
 - **Sizes much too small** are refused without a node limit. Seven parts at sizes of 0.05 to 0.0000001 mm took up to 1.3 seconds and 20 MB in WebAssembly, but one of them, a torus, at 0.05 mm 4.9 seconds and 213 MB, because its area alone does not show it. With one the elements are made larger until the mesh fits. That took 5 to 20 seconds and at most 122 MB for the same parts, and up to 30 seconds and 227 MB for others at a billionth of a millimetre, all on a busy machine. A request for 100 million elements around a circle took up to 19 seconds and 229 MB without a node limit and up to 106 seconds and 121 MB with one. For absurdly small sizes, such as 1e-100 mm, the 64 tries are not enough, and there is an error in place of a mesh.
 - **Absurdly small steps and chamfers** can keep the mesher busy without an end: a chamfer of 0.00001 mm and a step of 0.0001 mm did not finish.
 - **Checking and repairing** open or invalid solids, which Gmsh does today with the OpenCASCADE inside it.
+
+## What still needs Gmsh
+
+These features of the app call Gmsh, and each has to be replaced before it can leave the bundle:
+
+| Feature | Where | What it needs |
+| --- | --- | --- |
+| Files with several bodies: fused, tied, in contact or carried | `meshStepFile` | Bodies that share the nodes where they touch, or a boolean union by Remus, with the faces of the file kept |
+| Finer elements at chosen faces | `meshStepFile` | Our mesher can do it; the app does not pass the sizes yet |
+| Connections in a study | `meshStepFile` | The same as several bodies. A file with one body has nothing to connect, but a study may still hold a connection |
+| Parts that ours refuses, or for which its elements are too flat | `meshStepFile` | See [What is missing](#what-is-missing) |
+| Whether an uploaded part is a closed solid | `inspectStepFile` | A check of the solid by Remus |
+| A picture of a part whose surface OpenCASCADE can not show | `inspectStepFile` | Files that Remus reads and OpenCASCADE does not show, or a message |
+| **Close the gaps** | `repairStepFile` | Repair by Remus, and writing the part as STEP |
+| The bracket sample | `meshGeoScript` | See below |
+| The validation page: the plate with a hole and the 100,000 unknowns | `runValidationBenchmark.ts` | Finer elements at the hole. The second case could use ours today |
+
+**The bracket sample.** Its exact solid can be a STEP file, with the seam between base and upright and the same faces, and our mesher meshes it. It is not used, because the recorded result that a test compares with (`bracket-static.json`) comes from one mesh of 611 nodes with linear elements, which is far from converged. The tolerance is 2%. Against that result, in displacement and peak stress:
+
+| Elements, size in mm | Ours | Gmsh |
+| --- | --- | --- |
+| Linear, 12 (as recorded) | +10.3%, +26% | +0.0%, -2.2% |
+| Linear, 6 | +13.9%, +27% | +9.1%, +24% |
+| Quadratic, 12 | +21.9%, +107% | +16.5%, +84% |
+| Quadratic, 6 | +21.7%, +106% | +21.3%, +104% |
+
+With finer elements both meshers agree with each other and not with the record. It needs a new recorded result before the mesher can change.
+
+### Both meshers in the app
+
+Every STEP part went through the app's own path twice, once with each mesher, at the sizes and node limits of the presets. Two load cases of 100 N, in steel:
+
+- **Push:** held at the largest flat face, with a slanted force on the face furthest from it. On a thin part the wall itself carries this load, close to the held face.
+- **Bend:** held at one end of the longest side, and pushed at the other end across the thinnest one.
+
+The errors are against a converged value and not against the other mesher. For the 48 parts where the two meshers differed by more than 2% in some value, each made a mesh of 65,000 to 171,000 nodes. The displacements on those agree within 1.4%, mostly within 0.8%. For each part the displacement is the mean movement of the loaded face along the load, which is the work of the load. It comes from below, so the larger of the two is the reference. The stress is the von Mises stress that 98% of the surface stays under, at least a tenth of the diagonal away from the held and the loaded face, and its reference is the mean of the two. The largest stress at a node is not compared, because it grows with every finer mesh at a sharp corner.
+
+Error of the displacement in the push case:
+
+| Part | Coarse: ours | Gmsh | Medium: ours | Gmsh | Nodes: ours | Gmsh | Fine: ours | Gmsh |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| BentShellStand | -1.0% | -2.4% | -0.2% | -1.3% | 33,127 | 13,616 | -0.1% | -0.4% |
+| BoltedBracket | -1.1% | -3.3% | -0.5% | -1.4% | 6,743 | 4,886 | -0.2% | -0.5% |
+| box-with-bore | -0.8% | -1.0% | -0.3% | -0.4% | 15,330 | 7,907 | -0.1% | -0.1% |
+| filleted-block | -2.7% | -1.9% | -1.2% | -1.2% | 19,120 | 13,276 | -0.5% | -0.8% |
+| l-bracket-gusset | -4.1% | -4.4% | -1.7% | -3.3% | 6,861 | 4,588 | -0.9% | -1.4% |
+| LongBar | -8.4% | -10.5% | -5.8% | -4.1% | 7,277 | 6,338 | -3.2% | -5.3% |
+| multi-hole-plate | -8.2% | -10.6% | -4.5% | -6.0% | 5,837 | 4,556 | -3.1% | -2.9% |
+| seed-holder-tray | -1.8% | -2.2% | -1.4% | -1.0% | 28,190 | 27,365 | -1.0% | -0.7% |
+| SmallBoss | -1.6% | -1.9% | -0.6% | -0.8% | 8,592 | 4,800 | -0.3% | -0.4% |
+| SplitBorePlate | -4.5% | -6.0% | -2.1% | -2.7% | 6,659 | 4,159 | -1.1% | -1.2% |
+| thin-walled-tray | -3.4% | -5.6% | -2.2% | -3.3% | 26,558 | 13,413 | -0.2% | -1.5% |
+| ThinClipStand | -1.6% | -2.7% | -0.6% | -1.6% | 26,792 | 13,955 | 0.0% | -0.2% |
+| ThinSheetStand | -1.6% | -4.2% | -0.6% | -1.5% | 25,973 | 14,201 | -0.2% | -0.3% |
+| beam-cm | -7.7% | -6.2% | -3.2% | -3.5% | 1,253 | 998 | -1.6% | -1.8% |
+| beam-inch | -7.7% | -5.7% | -3.8% | -3.6% | 1,253 | 998 | -2.1% | -1.8% |
+| beam-m | -5.6% | -6.0% | -3.9% | -3.8% | 1,254 | 998 | -2.1% | -2.3% |
+| beam-mm | -5.7% | -6.1% | -3.3% | -3.3% | 1,245 | 1,010 | -2.1% | -1.9% |
+| cavity-box | -0.7% | -1.2% | -0.2% | -0.4% | 18,953 | 9,923 | -0.1% | -0.2% |
+| cavity-channel | -0.8% | -0.9% | -0.3% | -0.5% | 12,483 | 7,362 | -0.1% | -0.2% |
+| chamfer-4 | -1.2% | -1.7% | -0.4% | -0.7% | 21,864 | 10,892 | -0.1% | -0.2% |
+| countersunk-plate-inch | -4.8% | -8.1% | -3.0% | -5.4% | 7,152 | 4,775 | -1.8% | -3.6% |
+| demo-bracket | -4.5% | -6.2% | -2.1% | -4.9% | 11,982 | 9,135 | -1.2% | -2.0% |
+| demo-flange | -3.0% | -3.0% | -1.6% | -2.5% | 10,319 | 8,262 | -0.5% | -1.2% |
+| demo-heatsink | -3.3% | -2.0% | -2.2% | -1.0% | 34,029 | 17,847 | -0.5% | 0.0% |
+| demo-scissors | -10.0% | -13.2% | -8.9% | -7.6% | 18,565 | 11,092 | -3.0% | -1.4% |
+| demo-scissors-1 | -6.7% | -9.1% | -2.5% | -5.4% | 18,072 | 8,609 | -2.2% | +0.1% |
+| fillet-face | -22.1% | -21.2% | -11.0% | -8.1% | 18,017 | 10,130 | -7.0% | -7.6% |
+| fillet-variable | -0.7% | -0.6% | -0.2% | -0.4% | 16,229 | 8,334 | -0.1% | -0.1% |
+| filleted-corner | -1.2% | -1.9% | -0.4% | -1.7% | 14,711 | 8,156 | -0.1% | -0.6% |
+| mirrored-clevis | -3.3% | -5.6% | -1.8% | -2.5% | 8,627 | 6,600 | -0.8% | -1.4% |
+| perforated-plate | -4.0% | -11.6% | -2.6% | -2.3% | 15,269 | 14,637 | -1.3% | -2.0% |
+| plate-hole | -11.7% | -15.5% | -2.8% | -8.8% | 30,875 | 13,655 | -0.8% | +0.6% |
+| plate-hole-inch | -10.0% | -4.5% | -2.6% | -7.7% | 30,312 | 13,580 | -0.6% | -1.7% |
+| plate-hole-m | -9.4% | -4.6% | -2.6% | -7.2% | 32,304 | 13,630 | -0.6% | -1.9% |
+| revolved-dome | -0.3% | -0.5% | -0.1% | -0.2% | 16,186 | 7,447 | -0.1% | -0.1% |
+| revolved-sector | -0.4% | -0.7% | -0.2% | -0.2% | 6,673 | 4,173 | -0.1% | -0.1% |
+| rounded-block | -2.1% | -1.2% | -0.5% | -0.9% | 23,515 | 11,943 | -0.3% | -0.5% |
+| rounded-corner-box | -1.2% | -1.5% | -0.4% | -0.8% | 19,612 | 9,998 | -0.1% | -0.2% |
+| sheet-bracket-inch | -1.4% | -2.6% | -0.4% | -2.3% | 33,567 | 14,018 | -0.2% | -1.1% |
+| shelled-filleted-box | -2.7% | -6.1% | -1.7% | -4.5% | 33,046 | 16,611 | -0.1% | -2.6% |
+| swept-elbow | -0.1% | -0.2% | -0.1% | -0.1% | 12,217 | 11,127 | -0.1% | -0.1% |
+| tangent-cylinder | -0.9% | -1.1% | -0.4% | -0.5% | 11,164 | 5,836 | -0.1% | -0.2% |
+| tangent-sphere | -8.7% | -12.7% | -4.7% | -5.1% | 15,919 | 8,559 | -1.6% | -1.7% |
+| tapped-block | -1.0% | -1.0% | -0.4% | -0.3% | 26,677 | 10,644 | -0.2% | -0.1% |
+| thin-fin-block | -0.1% | -8.3% | +0.1% | -2.2% | 42,374 | 12,399 | -0.1% | -0.1% |
+| thin-tray | -5.8% | -13.4% | -1.6% | -5.0% | 27,156 | 13,336 | +0.2% | -0.1% |
+| tiny-details | -9.7% | -0.2% | -5.2% | -3.2% | 16,318 | 4,623 | -2.9% | -3.3% |
+| validation-plate | -7.2% | -5.2% | -4.1% | -9.4% | 8,674 | 3,615 | -2.6% | -5.2% |
+
+- **Displacement.** Ours is at least as close as Gmsh for 37 of the 48 parts at coarse and 38 at medium and at fine. The median error is 3.2, 1.7 and 0.5%, and 4.3, 2.4 and 0.8% with Gmsh.
+- **More than 2 points worse than Gmsh** are six of the 144 pairs, where 24 were with the sizes for Gmsh. `plate-hole-inch` and `plate-hole-m` at coarse are the same part as `plate-hole` in other units: Gmsh is 4.5, 4.6 and 15.5% off on the three, ours 10.0, 9.4 and 11.7%, so there Gmsh was lucky twice. On `tiny-details` at coarse Gmsh made 50,775 nodes, more than at medium and fine, and ours 9,624. `fillet-face` at medium is 2.9 points worse, `demo-scissors-1` at fine 2.1 and `beam-inch` at coarse 2.0. The largest displacement at a single node is more than 2 points worse in two cases, by 3.5 on `filleted-block` at coarse and 2.8 on `demo-scissors` at medium.
+- **Bending** is never more than 0.6 points worse in displacement. Both are far off only on `swept-elbow`, ours by 16 to 18% and Gmsh by 23 to 31%.
+- **Stress in bending** is at most 2.3 points worse, with a median error of 0.8, 0.5 and 0.2% against 0.6, 0.6 and 0.3% with Gmsh. In the push case it is compared only where it is more than a tenth of that in bending. Elsewhere, as on the bars, next to nothing reaches the places where it is read. It is more than 2 points worse in five of these cases, by 3.9 at most: `filleted-corner` at coarse, `l-bracket-gusset`, `demo-bracket` and `tangent-sphere` at medium, and `demo-bracket` at fine.
+- **Nodes and time.** Ours has 1.7 times as many nodes as Gmsh in the median at coarse, 1.9 times at medium and 1.5 times at fine. With the sizes for Gmsh it was 1.1, 1.2 and 1.4 times. Meshing and solving six parts of this repository at coarse took 8.1 s in all, against 10.5 s with Gmsh. Five of them at medium took 17.0 s against 14.4 s. The times are of a busy machine in Node. The lowest SICN is higher with ours in 57 of the 67 meshes at medium, with a median of 0.41 against 0.26.
+
+**Why ours needs a smaller size.** It puts a node inside a wall only where that is far enough from both sides, so from a size of about the thickness on there are hardly any, and every tetrahedron reaches from side to side or lies on one. Gmsh puts some there at the same size: at medium, where the size is the thickness, 29% of the corners of `perforated-plate` were inside with Gmsh and 2% with ours. The parts with a wall thinner than a tenth of their diagonal, at all the sizes that were tried, without `swept-elbow`:
+
+| Size over thickness | Meshes | Corners inside, median | Push: median error | A quarter is worse than | Bend: median error | Worst |
+| --- | --- | --- | --- | --- | --- | --- |
+| up to 0.5 | 36 | 32% | -2.1% | -2.5% | -0.2% | -0.8% |
+| to 0.65 | 37 | 22% | -3.4% | -4.7% | -0.3% | -1.9% |
+| to 0.8 | 47 | 21% | -4.1% | -5.7% | -0.4% | -1.6% |
+| to 0.95 | 55 | 9% | -4.7% | -8.2% | -0.6% | -3.5% |
+| to 1.1 | 34 | 3% | -8.2% | -11.4% | -0.7% | -4.4% |
+| to 1.5 | 48 | 4% | -10.7% | -12.2% | -1.0% | -5.7% |
+
+One layer of quadratic elements bends nearly as it should. What it can not follow is a load that goes into the wall beside a support. That is where the note about thin walls begins.
+
+`lib/ownMesherAccuracy.test.ts` holds a bar and a plate at coarse and medium to 2 points more than the error of Gmsh. With the sizes for Gmsh all four fail.
+
+Of the 59 bodies of the [Qualification list](#qualification-list), written as STEP files by Remus and meshed at medium and fine:
+
+- **55 are meshed by ours in the app**, and 57 by Gmsh. `ring-torus` is not in these numbers: it has one face, so it can not be held and pushed. Ours meshes it when called directly.
+- **Only Gmsh:** `loft-square-to-round`, which ours refuses, and `spur-gear`. Ours meshes the gear, but OpenCASCADE does not show all its faces as they are, so the app can not tell which is which.
+- **Only ours:** `embossed-text` at medium, where the worst element of Gmsh is too flat.
+- **Neither:** `pipe-tee`. OpenCASCADE shows two of its faces with no area. Ours meshes it, but the app can not tell its faces apart, and Gmsh takes them for damaged.
+
+In this repository only Gmsh meshes `SlottedBlock`, whose slot is 0.01 mm wide, and all files with several bodies: `OverlappingTBar`, `TouchingTBar`, `SeriesBars`, `StripOnPlate`, `PinInBlock`, `SteppedPin`, `HeadedPin`, `LappedPlates`, `RollerOnPlate` and `DiagonalWedges`. `DisjointBars` is meshed by neither until its bars are connected, and then by Gmsh.
+
+### At a million unknowns
+
+With the limit of 333,333 nodes that studies solved with multigrid have, at sizes that ask for more: 10 to 29 seconds and 93 to 111 MB of WebAssembly memory for a box with a bore, a bracket and a thin tray, with 277,000 to 298,000 nodes. Linear elements may have four times as many before the middle nodes are dropped. The box took 44 seconds and 344 MB then, and the tray 67 seconds and 271 MB, on a busy machine. The app stops the mesher after 180 seconds.

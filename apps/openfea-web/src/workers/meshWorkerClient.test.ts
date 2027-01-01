@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { cancelMeshWork, meshGeoScriptInWorker } from "./meshWorkerClient";
+import { cancelMeshWork, meshGeoScriptInWorker, meshStepFileInWorker } from "./meshWorkerClient";
 
 describe("mesh worker cancellation", () => {
   afterEach(() => {
@@ -28,6 +28,23 @@ describe("mesh worker cancellation", () => {
       message: "Mesh generation stopped."
     });
     expect(terminate).toHaveBeenCalledOnce();
+  });
+
+  test("tells a request that ran out of time from one that was stopped", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal("Worker", class { addEventListener() {} postMessage() {} terminate() {} });
+      const pending = meshStepFileInWorker({ stepContent: new ArrayBuffer(1), units: "mm" });
+      const failure = pending.then(() => null, (error: unknown) => error);
+      await vi.advanceTimersByTimeAsync(180_000);
+      expect(await failure).toMatchObject({ name: "AbortError", code: "timeout" });
+
+      const stopped = meshStepFileInWorker({ stepContent: new ArrayBuffer(1), units: "mm" }).then(() => null, (error: unknown) => error);
+      cancelMeshWork("Mesh generation stopped.");
+      expect(await stopped).not.toHaveProperty("code");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

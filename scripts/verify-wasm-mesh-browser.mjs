@@ -20,6 +20,8 @@
 //   PROOF=localsizing node scripts/verify-wasm-mesh-browser.mjs # local sizing proof (plan 036 R2.2)
 //
 // Exit codes: 0 proof ok, 1 harness reported failure, 2 timeout.
+import { stepProofFaults } from "./step-proof-gate.mjs";
+
 const DEBUG_PORT = Number(process.env.CDP_PORT ?? 9333);
 const PROOF_MODE = ["step", "run", "localsizing"].includes(process.env.PROOF) ? process.env.PROOF : "bracket";
 const PAGE_URL = process.env.PAGE_URL
@@ -115,12 +117,12 @@ if (!result) {
 }
 console.log(`MESHPROOF RESULT (${PROOF_MODE}):`);
 console.log(JSON.stringify(result, null, 2));
-// A-M3 STEP proof: byFace mapping (never geometric) plus a converged solve
-// with reaction ~= applied load are part of the pass criteria.
-const stepGateFailed = PROOF_MODE === "step" && result.ok
-  && (!result.solve?.ok || result.solve?.reactionMatchesApplied === false);
-if (stepGateFailed) {
-  console.log("STEPPROOF GATE FAILED: solve or reaction check failed.");
+// A-M3 STEP proof: a mesh by our own mesher, a support and a load that act on
+// their own faces by face id, and a solve with reaction ~= applied load are
+// part of the pass criteria.
+const stepFaults = PROOF_MODE === "step" && result.ok ? stepProofFaults(result) : [];
+if (stepFaults.length) {
+  console.log(`STEPPROOF GATE FAILED: ${stepFaults.join("; ")}.`);
   process.exit(1);
 }
 // A-M4 run proof: a study with NO stored artifact must mesh (real phase

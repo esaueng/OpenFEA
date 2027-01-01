@@ -46,7 +46,9 @@ export function ResultPart({ title, helpId, outdated = false, children }: { titl
 
 /** How the figures were made. `children` are what one analysis has besides. */
 export function RunDetails({ summary, study, displayModel, solverMeshSummary, children }: { summary: ResultSummary; study: Study; displayModel: DisplayModel; solverMeshSummary?: MeshSummary; children?: ReactNode }) {
-  const mesh = solverMeshSummary ?? study.meshSettings.summary;
+  // The study can have another mesh by now. Only results from before the record have no other figures.
+  const recorded = summary.solveRecord?.mesh;
+  const mesh = solverMeshSummary ?? (recorded ? { ...recorded, source: "core_solver" } : study.meshSettings.summary);
   const method = solverMethodLabel(solverMethodForResult(summary, study));
   return (
     <Collapsible title="Run details" subtitle={method}>
@@ -61,7 +63,7 @@ export function RunDetails({ summary, study, displayModel, solverMeshSummary, ch
 }
 
 /** Before a mesh is made its preset only plans the counts. */
-function meshCount(count: number, { source }: MeshSummary): string {
+function meshCount(count: number, { source }: Pick<MeshSummary, "source">): string {
   return `${count.toLocaleString()}${source === "core_solver" ? "" : " (est.)"}`;
 }
 

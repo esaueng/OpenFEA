@@ -7,7 +7,7 @@ import {
   isThermalResultSummary,
   studyTypeOfResult
 } from "@openfea/schema";
-import type { BucklingResultSummary, DisplayModel, MeshConvergenceRung, ModalResultSummary, Project, ResultField, ResultSummary, RunTimingEstimate, RunVariantRef, StructuralResultSummary, Study } from "@openfea/schema";
+import type { BucklingResultSummary, DisplayModel, MeshConvergenceRung, MeshMaker, ModalResultSummary, Project, ResultField, ResultSummary, RunTimingEstimate, RunVariantRef, StructuralResultSummary, Study } from "@openfea/schema";
 import { columnOfResult, STUDY_TYPES, inferGlobalCriticalPrintAxis, loadColumns, loadProfileLabel } from "@openfea/study-core";
 import { IMPORTED_RESULT_DIAGNOSTIC_ID } from "../appPersistence";
 import { convergenceRecordForCase, runAsFinerMesh, solvedLoadCaseId } from "../meshConvergence";
@@ -462,9 +462,12 @@ function meshRows(input: BuildReportDataInput, summary: ResultSummary): ReportRo
     ...(record ? [{ label: "Degrees of freedom", value: `${record.totalDofs.toLocaleString()} (${record.freeDofs.toLocaleString()} free)` }] : []),
     ...(size ? [{ label: "Element size", value: formatResultMetric(size.value, size.units) }] : []),
     { label: "Source", value: formatMeshSourceLabel(summary.provenance?.meshSource, input.displayModel ?? undefined) },
+    ...(record?.mesher ? [{ label: "Mesher", value: mesherText(record.mesher) }] : []),
     { label: "Mesher warnings", value: warnings.length ? warnings.join("; ") : "None recorded" }
   ];
 }
+
+const mesherText = ({ name, reason }: MeshMaker) => name === "openfea" ? "OpenFEA" : `Gmsh${reason ? `, because ${reason.message}` : ""}`;
 
 /** Placeholder text in sample projects saved before they were meshed; no solve simplified anything. */
 const SEEDED_SAMPLE_WARNINGS: ReadonlySet<string> = new Set([

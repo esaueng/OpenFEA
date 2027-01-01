@@ -4,6 +4,7 @@ import { hasPerBodyMaterialAssignments } from "@openfea/materials";
 import { structuralDofBudget } from "@openfea/solve-pipeline/limits";
 import { holdsOneLoad, LOAD_DEFINITIONS, selectionRefsFor, studySolver } from "@openfea/study-core";
 import { CUBE } from "../lib/runTimeEstimate";
+import { mesherOf } from "../meshMaker";
 import { stepMeshIndexFromObjectId } from "../stepFaces";
 
 /**
@@ -41,17 +42,18 @@ function solveInputs(project: Parameters<typeof runInputsSignature>[0], study: S
     loadCases: study.loadCases?.length ? study.loadCases.map((loadCase) => (holdsOneLoad(loadCase) ? { ...loadCase, name: undefined } : loadCase)) : undefined,
     loadCombinations: study.loadCombinations?.length ? study.loadCombinations : undefined,
     solverSettings: solverInputs(study),
-    mesh: {
-      ...meshSizes(study),
-      meshRef: study.meshSettings.meshRef,
-      nodes: study.meshSettings.summary?.nodes,
-      elements: study.meshSettings.summary?.elements
-    },
+    mesh: { ...meshSizes(study), ...certainMesh(study) },
     selections: selectionInputs(study, [...study.materialAssignments.map((assignment) => assignment.selectionRef), ...boundaryRefs(study), ...connectionRefs(study)]),
     // Their temperatures are solved on this study's mesh, so their own mesh does not matter.
     thermalStudies: thermalStudies.length ? thermalStudies.map((thermal) => solveInputs(project, { ...thermal, meshSettings: study.meshSettings }, displayModel, inputsOf)) : undefined
   });
 }
+
+/**
+ * One certain mesh, as figures of a mesh stand beside those of a result. Two meshers make different ones at the same size.
+ * A mesh by Gmsh is not named, so that records of earlier runs still compare.
+ */
+const certainMesh = ({ meshSettings: { meshRef, summary } }: Study) => ({ meshRef, nodes: summary?.nodes, elements: summary?.elements, mesher: mesherOf(summary) === "openfea" ? "openfea" : undefined });
 
 /** Everything that decides how stiff the part is and how it is held, as one comparable string: loads can be added up while it stays the same. */
 export function stiffnessSignature(project: Parameters<typeof runInputsSignature>[0], study: Study, displayModel?: Parameters<typeof runInputsSignature>[2]): string {

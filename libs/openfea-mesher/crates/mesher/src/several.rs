@@ -227,7 +227,9 @@ fn shared<'a>(
     let mut kept: f64 = least.iter().sum();
     if kept > limit as f64 {
         let by = limit as f64 / kept;
-        least.iter_mut().for_each(|nodes| *nodes *= by);
+        for nodes in &mut least {
+            *nodes *= by;
+        }
         kept = limit as f64;
     }
     // What the others need is only guessed, by how good the guesses were.
@@ -330,31 +332,20 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use super::*;
-    use crate::remus::RemusSolid;
-    use remus_math::mat::Mat4;
-    use remus_operations::primitives::{make_box, make_cylinder};
-    use remus_operations::transform::transform_solid;
-    use remus_topology::Topology;
-    use remus_topology::solid::SolidId;
+    use crate::remus::shapes::{self, Shape as Made};
 
     /// It has to be the same in every length and with every size on a face, but not
     /// in the same place.
     #[test]
     fn a_copy_is_the_same_part_with_the_same_sizes() {
-        let mut topo = Topology::new();
-        let to = Mat4::translation(300.0, -70.0, 9.0) * Mat4::rotation_z(0.7);
-        let to = to * Mat4::rotation_y(1.1);
-        let block = make_box(&mut topo, 30.0, 20.0, 10.0).unwrap();
-        let copy = make_box(&mut topo, 30.0, 20.0, 10.0).unwrap();
-        let other = make_box(&mut topo, 30.0, 20.0, 10.001).unwrap();
-        let rod = make_cylinder(&mut topo, 5.0, 40.0).unwrap();
-        let second = make_cylinder(&mut topo, 5.0, 40.0).unwrap();
-        for solid in [copy, second] {
-            transform_solid(&mut topo, solid, &to).unwrap();
-        }
+        let block = shapes::block([30.0, 20.0, 10.0]);
+        let copy = shapes::block([30.0, 20.0, 10.0]).elsewhere();
+        let other = shapes::block([30.0, 20.0, 10.001]);
+        let rod = shapes::cylinder(5.0, 40.0);
+        let second = shapes::cylinder(5.0, 40.0).elsewhere();
         let options = MeshOptions::new(5.0);
-        let is_copy = |a: (SolidId, &[FaceSize]), b: (SolidId, &[FaceSize])| {
-            let [one, two] = [a, b].map(|(solid, _)| RemusSolid::new(&topo, solid).unwrap());
+        let is_copy = |a: (&Made, &[FaceSize]), b: (&Made, &[FaceSize])| {
+            let [one, two] = [a, b].map(|(made, _)| made.part());
             let ready = |part, faces| {
                 let (prepared, used) = sized(part, &options, faces).unwrap();
                 Ready {
@@ -366,14 +357,14 @@ mod tests {
             let (one, two) = (ready(&one, a.1), ready(&two, b.1));
             Shape::of(&one).unwrap().is_copy(&Shape::of(&two).unwrap())
         };
-        assert!(is_copy((block, &[]), (copy, &[])));
-        assert!(is_copy((rod, &[]), (second, &[])));
-        assert!(!is_copy((block, &[]), (other, &[])));
-        assert!(!is_copy((block, &[]), (rod, &[])));
+        assert!(is_copy((&block, &[]), (&copy, &[])));
+        assert!(is_copy((&rod, &[]), (&second, &[])));
+        assert!(!is_copy((&block, &[]), (&other, &[])));
+        assert!(!is_copy((&block, &[]), (&rod, &[])));
         let on = |face, size| [FaceSize { face, size }];
-        assert!(is_copy((block, &on(1, 2.0)), (copy, &on(1, 2.0))));
-        assert!(!is_copy((block, &on(1, 2.0)), (copy, &on(1, 1.0))));
-        assert!(!is_copy((block, &on(1, 2.0)), (copy, &on(2, 2.0))));
-        assert!(!is_copy((block, &on(1, 2.0)), (copy, &[])));
+        assert!(is_copy((&block, &on(1, 2.0)), (&copy, &on(1, 2.0))));
+        assert!(!is_copy((&block, &on(1, 2.0)), (&copy, &on(1, 1.0))));
+        assert!(!is_copy((&block, &on(1, 2.0)), (&copy, &on(2, 2.0))));
+        assert!(!is_copy((&block, &on(1, 2.0)), (&copy, &[])));
     }
 }

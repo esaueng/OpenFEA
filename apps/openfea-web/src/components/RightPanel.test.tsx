@@ -1347,7 +1347,13 @@ describe("RightPanel payload mass controls", () => {
     const details = (counts: Partial<Parameters<typeof renderPanel>[1]>) => renderPanel("results", { resultSummary: solvedSummary({ corner: 150, rest: 60 }), ...counts }).split("Run details")[1]!.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
     expect(details({ solverMeshSummary: { nodes: 5132, elements: 18345, warnings: [], source: "core_solver" } })).toContain("Nodes 5,132 Elements 18,345 Solver");
     expect(details({ solverMeshSummary: { nodes: 182400, elements: 119808, warnings: [], analysisSampleCount: 45000, quality: "ultra" } })).toContain("Nodes 182,400 (est.) Elements 119,808 (est.)");
-    expect(details({})).not.toMatch(/ (Nodes|Elements) /);
+    expect(details({ resultSummary: { ...solvedSummary({ rest: 60 }), solveRecord: undefined } })).not.toMatch(/ (Nodes|Elements) /);
+  });
+
+  test("says it of the mesh that was solved, also once the part has another one", () => {
+    const summary = { nodes: 2_053, elements: 1_104, warnings: [], source: "wasm_openfea" };
+    const html = renderPanel("results", { study: { ...study, meshSettings: { ...study.meshSettings, status: "complete", summary } } as Study, resultSummary: solvedSummary({ rest: 60 }) });
+    expect(html.split("Run details")[1]!.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ")).toContain("Nodes 4,941 Elements 2,880 Solver");
   });
 
   test("says why the colors can end below the peak, where they are averages", () => {

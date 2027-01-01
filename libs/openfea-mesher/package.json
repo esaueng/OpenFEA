@@ -2,16 +2,18 @@
   "name": "@openfea/mesher",
   "version": "0.1.0",
   "private": true,
-  "description": "Meshes exact solids for the analysis, in Rust. Not used by the app yet.",
+  "description": "Meshes exact solids for the analysis, in Rust. The app calls it through @openfea/cad.",
   "scripts": {
-    "lint:rust": "cd ../openfea-cad && cargo fmt --check -p openfea-tetra -p openfea-mesher && cargo clippy --locked --all-targets -p openfea-tetra -p openfea-mesher -p openfea-cad --features openfea-cad/joining -- -D warnings && cargo clippy --locked --all-targets -p openfea-cad --features openfea-cad/mesher -- -D warnings",
-    "test:rust": "cd ../openfea-cad && cargo test --locked -p openfea-tetra -p openfea-mesher -p openfea-cad --features openfea-cad/joining && cargo test --locked -p openfea-cad --features openfea-cad/mesher",
-    "build:wasm": "node ../openfea-cad/scripts/build-wasm.mjs --mesher ../openfea-cad/target/mesher.wasm --joining",
+    "lint:rust": "cd ../openfea-cad && cargo fmt --check -p openfea-tetra -p openfea-mesher && cargo clippy --locked --all-targets -p openfea-tetra -p openfea-mesher -p openfea-cad --features openfea-cad/joining -- -D warnings && cargo clippy --locked --all-targets -p openfea-cad --features mesher -- -D warnings",
+    "test:rust": "cd ../openfea-cad && cargo test --locked -p openfea-tetra -p openfea-mesher -p openfea-cad --features openfea-cad/joining && cargo test --locked -p openfea-cad --features mesher",
     "test:qualification": "cd ../openfea-cad && cargo test --locked --features joining --test qualification --",
-    "test:accuracy": "vitest run --config accuracy/vitest.config.ts"
+    "build:joining": "node ../openfea-cad/scripts/build-wasm.mjs --joining ../target/joining.wasm --quick",
+    "test:accuracy": "vitest run --config accuracy/vitest.config.ts",
+    "test:accuracy:joining": "vitest run --config accuracy/joining/vitest.config.ts"
   },
   "type": "module",
   "devDependencies": {
+    "@openfea/cad": "workspace:*",
     "@openfea/core": "workspace:*",
     "@openfea/core-adapter": "workspace:*",
     "@openfea/mesh-intake": "workspace:*",
