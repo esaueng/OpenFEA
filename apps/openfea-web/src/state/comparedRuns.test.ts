@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import * as intake from "@openfea/mesh-intake";
 import type { SampleAnalysisType, SampleModelId } from "../lib/api";
 import { deleteRunCopies, loadRunCopy } from "../lib/runCopyStore";
+import { loadCadReaderFromDisk } from "../testing/cadReader";
 import { runMeshOperation } from "../workers/meshOperations";
 import type { MeshWorkerPayloads } from "../workers/meshProtocol";
 import { compareRuns, sharedCases, type ComparedRun } from "./compare";
@@ -19,7 +20,7 @@ import { createWorkspace, type Workspace } from "./workspace";
 class NoWorker {}
 vi.stubGlobal("Worker", NoWorker);
 vi.mock("../workers/meshWorkerClient", () => ({
-  meshGeoScriptInWorker: (payload: MeshWorkerPayloads["meshGeoScript"]) => runMeshOperation(intake, { id: "1", operation: "meshGeoScript", payload }, () => {}),
+  meshStepFileInWorker: (payload: MeshWorkerPayloads["meshStepFile"]) => runMeshOperation(intake, { id: "1", operation: "meshStepFile", payload }, () => {}, loadCadReaderFromDisk),
   cancelMeshWork: () => {}
 }));
 vi.mock("../workers/solveWorkerClient", async (original) => {

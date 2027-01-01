@@ -21,13 +21,6 @@ export function wasmMeshingEnabled(): boolean {
   return false;
 }
 
-export async function meshGeoScriptInWorker(
-  _payload: MeshWorkerPayloads["meshGeoScript"],
-  _onProgress?: MeshProgressListener
-): Promise<MeshWorkerResults["meshGeoScript"]> {
-  throw new Error(DISABLED_MESSAGE);
-}
-
 export async function meshStepFileInWorker(
   _payload: MeshWorkerPayloads["meshStepFile"],
   _onProgress?: MeshProgressListener

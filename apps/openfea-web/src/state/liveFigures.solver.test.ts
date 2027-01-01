@@ -6,6 +6,7 @@ import * as intake from "@openfea/mesh-intake";
 import type { DisplayModel, Load, Project, Study } from "@openfea/schema";
 import { studyOfUnitLoads } from "@openfea/core-adapter";
 import { generateMesh, loadSampleProject, type SampleModelId } from "../lib/api";
+import { loadCadReaderFromDisk } from "../testing/cadReader";
 import { runMeshOperation } from "../workers/meshOperations";
 import type { MeshWorkerPayloads } from "../workers/meshProtocol";
 import { packedPreparedPlaybackFieldSlot } from "../resultPlaybackCache";
@@ -22,7 +23,7 @@ import { hasSameMaterialAt, liveNeedsOf, liveSetupOf, missingLoads, type LiveFie
 
 vi.stubGlobal("Worker", class {});
 vi.mock("../workers/meshWorkerClient", () => ({
-  meshGeoScriptInWorker: (payload: MeshWorkerPayloads["meshGeoScript"]) => runMeshOperation(intake, { id: "1", operation: "meshGeoScript", payload }, () => {}),
+  meshStepFileInWorker: (payload: MeshWorkerPayloads["meshStepFile"]) => runMeshOperation(intake, { id: "1", operation: "meshStepFile", payload }, () => {}, loadCadReaderFromDisk),
   cancelMeshWork: () => {}
 }));
 

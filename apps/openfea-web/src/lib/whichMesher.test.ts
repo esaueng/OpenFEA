@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { CadRefusal } from "@openfea/cad";
 import * as intake from "@openfea/mesh-intake";
-import { StudySchema, type DisplayModel, type Project, type Study } from "@openfea/schema";
+import { StudySchema, type DisplayModel, type MeshMaker, type Project, type Study } from "@openfea/schema";
 import { runInputsSignature } from "../state/runInputs";
 import { readStepFileForDisplay } from "../stepDisplayTessellation";
 import { stepFaceRegistryFromBase64, type StepFaceRegistry } from "../stepFaces";
@@ -17,9 +17,10 @@ import { cancelWasmMeshing, generateWasmMeshForStudy, type WasmMeshPhaseProgress
 type StepPayload = MeshWorkerPayloads["meshStepFile"];
 type Answer = (payload: StepPayload) => Promise<MeshWorkerResults["meshStepFile"]>;
 
-const { answers, requests, payloads } = vi.hoisted(() => ({ answers: { own: null as Answer | null }, requests: [] as string[], payloads: [] as StepPayload[] }));
+const { answers, requests, payloads, makers } = vi.hoisted(() => ({ answers: { own: null as Answer | null }, requests: [] as string[], payloads: [] as StepPayload[], makers: [] as MeshMaker[] }));
 
 vi.stubGlobal("Worker", class {});
+vi.mock("../analytics", () => ({ countMeshMaker: (maker: MeshMaker) => makers.push(maker) }));
 vi.mock("../workers/meshWorkerClient", () => ({
   meshStepFileInWorker: (payload: StepPayload, onProgress?: (progress: { phase: MeshWorkerPhase }) => void) => {
     requests.push(payload.ownMesher ? "openfea" : "gmsh");
@@ -82,6 +83,7 @@ beforeEach(() => {
   answers.own = null;
   requests.length = 0;
   payloads.length = 0;
+  makers.length = 0;
 });
 
 describe("the mesh of a STEP part", { timeout: 120_000 }, () => {
@@ -90,6 +92,7 @@ describe("the mesh of a STEP part", { timeout: 120_000 }, () => {
     expect(requests).toEqual(["openfea"]);
     expect(summary).toMatchObject({ source: "wasm_openfea", mesher: { name: "openfea" }, warnings: [] });
     expect(summary.mesher).not.toHaveProperty("reason");
+    expect(makers).toEqual([{ name: "openfea" }]);
     expect(meshRef).toBe("project-1/mesh/wasm-gmsh-mesh.json");
     expect(log).toEqual(["Loading the mesher.", "Reading the part.", "Meshing the part.", "Preparing the mesh for the solver."]);
     expect(phases.map(({ phaseIndex, phaseCount }) => `${phaseIndex + 1}/${phaseCount}`)).toEqual(["1/4", "2/4", "3/4", "4/4"]);
@@ -105,6 +108,7 @@ describe("the mesh of a STEP part", { timeout: 120_000 }, () => {
     const { summary, log } = await mesh(block);
     expect(requests).toEqual(["openfea", "gmsh"]);
     expect(summary).toMatchObject({ source: "wasm_gmsh", mesher: { name: "gmsh", reason } });
+    expect(makers).toEqual([summary.mesher]);
     expect(log).toContain(`Gmsh makes this mesh, because ${reason.message}.`);
     expect(summary.warnings).toEqual([]);
   });

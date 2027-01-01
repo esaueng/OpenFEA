@@ -1,10 +1,11 @@
 // What meshing a study would give, worked out before meshing, for the Mesh panel.
 import type { DisplayModel, Study } from "@openfea/schema";
 import { geometrySourceForStudy, isComplexGeometry, structuredBlockGrid } from "@openfea/core-adapter";
-import { bracketSizeWithinNodeBudget, largestMeshSize, meshNodeBudget, sizeWithinNodeBudget } from "@openfea/mesh-intake/meshSizing";
-import { studySolver } from "@openfea/study-core";
-import { bracketDescriptorForMesh } from "./lib/meshEstimates";
+import { largestMeshSize, meshNodeBudget, sizeWithinNodeBudget } from "@openfea/mesh-intake/meshSizing";
+import { isSampleBracket } from "./bracketGeometryMigration";
+import { planBracketMesh } from "./bracketMeshPlan";
 import { studyRequestedElementOrder } from "./meshLocalSizing";
+import { mesherOf } from "./meshMaker";
 import type { StepMeshPlan } from "./stepMeshPlan";
 
 export type MeshPlan = {
@@ -25,17 +26,12 @@ export function meshPlanForStudy(study: Study, displayModel: DisplayModel, stepP
   if (displayModel.nativeCad?.format === "step") return stepPlan ? planForStepPart(study, stepPlan) : null;
   const geometry = geometrySourceForStudy(study, displayModel);
   if (geometry?.kind === "sample_procedural" && geometry.sampleId === "bracket") {
-    const descriptor = bracketDescriptorForMesh(geometry.descriptor ?? {}, study.meshSettings);
-    const sizeMm = descriptor.meshSize;
-    const { size: fitting, requestedNodes, maxNodes } = bracketSizeWithinNodeBudget(descriptor, sizeMm, studyRequestedElementOrder(study.solverSettings as Record<string, unknown> | undefined), studySolver(study));
-    const { x, y, z } = displayModel.dimensions ?? { x: Number.NaN, y: 0, z: 0 };
-    return {
-      sizeMm,
-      nodes: requestedNodes,
-      exact: false,
-      ...(fitting > sizeMm ? { coarser: { sizeMm: fitting, maxNodes } } : {}),
-      ...(Number.isFinite(x) ? { largestSizeMm: largestMeshSize(Math.hypot(x, y, z)) } : {})
-    };
+    if (!isSampleBracket(geometry, displayModel)) return null;
+    const plan = planForStepPart(study, planBracketMesh(study));
+    // Gmsh used to mesh this sample at other sizes, and a saved project can hold such a mesh.
+    const { summary } = study.meshSettings;
+    const storedMm = mesherOf(summary) === "gmsh" ? summary?.density?.requestedMeshSizeMm : undefined;
+    return typeof storedMm === "number" ? { sizeMm: storedMm, nodes: summary!.nodes, exact: false, largestSizeMm: plan.largestSizeMm } : plan;
   }
   if (geometry?.kind !== "structured_block" || isComplexGeometry(displayModel, study)) return null;
   const { cellSizeMm, nodes, coarsened } = structuredBlockGrid(displayModel, study);

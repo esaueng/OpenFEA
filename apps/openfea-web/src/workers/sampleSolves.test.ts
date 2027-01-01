@@ -10,13 +10,14 @@ import { sampleStudiesFor } from "../components/sampleOptions";
 import { BLOCK_SAMPLE_DIMENSIONS, type BlockSampleId } from "../blockSampleGeometry";
 import { generateMesh, loadSampleProject, type SampleAnalysisType, type SampleModelId } from "../lib/api";
 import { meshPlanForStudy } from "../meshPlan";
+import { loadCadReaderFromDisk } from "../testing/cadReader";
 import { runMeshOperation } from "./meshOperations";
 import type { MeshWorkerPayloads } from "./meshProtocol";
 import { solveRecorded } from "./recordedSolve";
 
 vi.stubGlobal("Worker", class {});
 vi.mock("./meshWorkerClient", () => ({
-  meshGeoScriptInWorker: (payload: MeshWorkerPayloads["meshGeoScript"]) => runMeshOperation(intake, { id: "1", operation: "meshGeoScript", payload }, () => {}),
+  meshStepFileInWorker: (payload: MeshWorkerPayloads["meshStepFile"]) => runMeshOperation(intake, { id: "1", operation: "meshStepFile", payload }, () => {}, loadCadReaderFromDisk),
   cancelMeshWork: () => {}
 }));
 

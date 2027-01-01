@@ -7,6 +7,8 @@ import type { MeshConvergenceRecord, MeshQuality, Study } from "@openfea/schema"
 import { generateMesh, loadSampleProject, type SampleModelId } from "../lib/api";
 import { runStaticMeshConvergence } from "../meshConvergence";
 import { analyzeRegionStress } from "../meshConvergenceAnalysis";
+import { bracketStudyByGmsh } from "../testing/bracketByGmsh";
+import { loadCadReaderFromDisk } from "../testing/cadReader";
 import { runMeshOperation } from "../workers/meshOperations";
 import type { MeshWorkerPayloads } from "../workers/meshProtocol";
 import { solveRecorded } from "../workers/recordedSolve";
@@ -16,16 +18,19 @@ import { setupFingerprint } from "./runInputs";
 
 vi.stubGlobal("Worker", class {});
 vi.mock("../workers/meshWorkerClient", () => ({
-  meshGeoScriptInWorker: (payload: MeshWorkerPayloads["meshGeoScript"]) => runMeshOperation(intake, { id: "1", operation: "meshGeoScript", payload }, () => {}),
+  meshStepFileInWorker: (payload: MeshWorkerPayloads["meshStepFile"]) => runMeshOperation(intake, { id: "1", operation: "meshStepFile", payload }, () => {}, loadCadReaderFromDisk),
   cancelMeshWork: () => {}
 }));
 
 type StaticStudy = Extract<Study, { type: "static_stress" }>;
 
-async function openSample(sample: SampleModelId) {
+type MeshedBy = (from: StaticStudy, preset: MeshQuality) => Promise<StaticStudy>;
+
+/** `byGiven` meshes the sample instead of the app. */
+async function openSample(sample: SampleModelId, byGiven?: MeshedBy) {
   const { project, displayModel } = await loadSampleProject(sample, "static_stress");
   const study = project.studies[0] as StaticStudy;
-  const meshed = async (preset: MeshQuality, from: StaticStudy) => (await generateMesh(from.id, preset, from, displayModel)).study as StaticStudy;
+  const meshed = async (preset: MeshQuality, from: StaticStudy) => byGiven ? byGiven(from, preset) : (await generateMesh(from.id, preset, from, displayModel)).study as StaticStudy;
   const solved = async (from: StaticStudy) => {
     const outcome = await solveRecorded({ study: from, displayModel, runId: "run" }, {});
     if (!outcome.ok) throw new Error(outcome.reason);
@@ -63,6 +68,19 @@ describe("the answer to a solved sample", { timeout: 120_000 }, () => {
   test("the bracket is undecided because of its sharp corner, until its user accepts it", async () => {
     const bracket = await openSample("bracket");
     const result = await bracket.run("medium");
+    expect(bracket.answer(result)).toMatchObject({ kind: "undecided", goals: [{ state: "open", place: { region: "rest" } }], openPoints: [{ id: "corner", blocks: true }] });
+    expect(bracket.answer(result).sentence).toMatch(/^Safety factor 7\.\d+ away from the sharp corner, asked 2\.$/);
+
+    const record = await bracket.check();
+    expect(analyzeRegionStress(record, ["rest"])!.lastChange).toBeLessThan(0.05);
+    expect(analyzeRegionStress(record, ["corner"])!.lastChange).toBeGreaterThan(0.05);
+    expect(bracket.answer(result, [record])).toMatchObject({ kind: "undecided", openPoints: [{ id: "corner", blocks: true }] });
+    expect(bracket.answer(result, [record], bracket.accepting("The casting has a fillet there"))).toMatchObject({ kind: "yes", openPoints: [{ blocks: false, acceptedReason: "The casting has a fillet there" }] });
+  });
+
+  test("a bracket whose stress still changes with the mesh asks for one more mesh, also once its corner is accepted", async () => {
+    const bracket = await openSample("bracket", bracketStudyByGmsh);
+    const result = await bracket.run("medium");
     const onOneMesh = bracket.answer(result);
     expect(onOneMesh).toMatchObject({ kind: "undecided", goals: [{ state: "open", place: { region: "rest" } }], openPoints: [{ id: "corner", blocks: true }] });
     expect(onOneMesh.sentence).toMatch(/^Safety factor 7\.\d+ away from the sharp corner, asked 2\.$/);
@@ -81,8 +99,8 @@ describe("the answer to a solved sample", { timeout: 120_000 }, () => {
   });
 
   /** Does what the check asks for, step by step, with the study on the mesh it is solved on. */
-  async function checked(sample: SampleModelId, preset: MeshQuality) {
-    const part = await openSample(sample);
+  async function checked(sample: SampleModelId, preset: MeshQuality, byGiven?: MeshedBy) {
+    const part = await openSample(sample, byGiven);
     let mesh = preset;
     let result = await part.run(mesh);
     const records: MeshConvergenceRecord[] = [];
@@ -102,8 +120,15 @@ describe("the answer to a solved sample", { timeout: 120_000 }, () => {
     expect(answer).toMatchObject({ kind: "yes", yields: { id: "yield", status: "pass" } });
   });
 
-  test("a check of the bracket goes on to the ultra mesh, and leaves only the question about its corner", async () => {
+  test("a check of the bracket leaves only the question about its corner", async () => {
     const { done, answer } = await checked("bracket", "medium");
+    expect(done).toEqual([{ id: "compare", caseId: "case-default" }]);
+    expect(answer).toMatchObject({ kind: "undecided", meshSteps: [], meshes: { status: "pass" }, openPoints: [{ id: "corner", blocks: true }] });
+    expect(answer.next.map(({ id }) => id)).toEqual(["use_part_with_fillets", "accept", "report"]);
+  });
+
+  test("a check whose meshes do not agree yet goes on to the ultra mesh", async () => {
+    const { done, answer } = await checked("bracket", "medium", bracketStudyByGmsh);
     expect(done).toEqual([{ id: "compare", caseId: "case-default" }, { id: "refine", sizing: { preset: "ultra" } }]);
     expect(answer).toMatchObject({ kind: "undecided", meshSteps: [], meshes: { status: "pass" }, openPoints: [{ id: "corner", blocks: true }] });
     expect(answer.next.map(({ id }) => id)).toEqual(["use_part_with_fillets", "accept", "report"]);

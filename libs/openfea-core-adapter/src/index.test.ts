@@ -4,7 +4,7 @@ import { MAX_CORE_MODEL_ELEMENTS, solverSurfaceMeshFromModel, type OpenFEAModelJ
 import { solveCoreStatic } from "@openfea/solver-cpu";
 import { createStructuredCantileverModel } from "../../../packages/solver-cpu/tests/helpers";
 import { MAX_RESULT_FIELD_VALUES, ResultSummarySchema, StudySchema, type DisplayModel, type Load, type RunVariantResult, type StructuralResultSummary, type Study } from "@openfea/schema";
-import { autoSolverBackend, bracketMeshSizeMmForPreset, buildOpenFeaCoreModelForStudy, geometrySourceForStudy, displayComponentToSolverFrame, displayPointToSolverFrame, displayDirectionToSolverFrame, explicitSolverBackend, openFeaCoreEligibility, resolveSolverBackend, topologySpanIsUsable, type CoreMeshStatistics } from "./index";
+import { autoSolverBackend, buildOpenFeaCoreModelForStudy, geometrySourceForStudy, displayComponentToSolverFrame, displayPointToSolverFrame, displayDirectionToSolverFrame, explicitSolverBackend, openFeaCoreEligibility, resolveSolverBackend, topologySpanIsUsable, type CoreMeshStatistics } from "./index";
 import { solverWarnings, staticEnvelopeVariant, trySolveOpenFeaCoreStudy } from "./solve";
 
 function studyFixture(overrides: Partial<Study> = {}): Study {
@@ -79,49 +79,14 @@ describe("topology mapping tolerance policy", () => {
   });
 });
 
-describe("bracket mesh preset sizing", () => {
-  test("maps each mesh preset to a distinct gmsh characteristic size", () => {
-    expect(bracketMeshSizeMmForPreset("coarse")).toBe(18);
-    expect(bracketMeshSizeMmForPreset("medium")).toBe(12);
-    expect(bracketMeshSizeMmForPreset("fine")).toBe(9);
-    expect(bracketMeshSizeMmForPreset("ultra")).toBe(7);
-    expect(new Set([
-      bracketMeshSizeMmForPreset("coarse"),
-      bracketMeshSizeMmForPreset("medium"),
-      bracketMeshSizeMmForPreset("fine"),
-      bracketMeshSizeMmForPreset("ultra")
-    ]).size).toBe(4);
+describe("geometry of the bracket sample", () => {
+  test("is known by what the model is called where it does not say", () => {
+    expect(geometrySourceForStudy(studyFixture(), bracketDisplayModelFixture())).toEqual({ kind: "sample_procedural", sampleId: "bracket", units: "mm" });
   });
 
-  test("applies the study mesh preset to the procedural bracket descriptor", () => {
-    const study = studyFixture({ meshSettings: { preset: "fine", status: "complete" } });
-    const geometry = geometrySourceForStudy(study, bracketDisplayModelFixture());
-    expect(geometry?.kind).toBe("sample_procedural");
-    expect(geometry?.sampleId).toBe("bracket");
-    expect(geometry?.descriptor?.meshSize).toBe(9);
-  });
-
-  test("overrides the static meshSize on explicit bracket geometry artifacts", () => {
-    const study = studyFixture({ meshSettings: { preset: "ultra", status: "complete" } });
-    const displayModel = {
-      ...bracketDisplayModelFixture(),
-      coreCloudGeometry: {
-        kind: "sample_procedural",
-        sampleId: "bracket",
-        units: "mm",
-        descriptor: { base: { length: 120, width: 34, height: 10 }, meshSize: 18 }
-      }
-    } as DisplayModel;
-    const geometry = geometrySourceForStudy(study, displayModel);
-    expect(geometry?.descriptor?.meshSize).toBe(7);
-    expect(geometry?.descriptor?.base).toEqual({ length: 120, width: 34, height: 10 });
-  });
-
-  test("leaves non-bracket geometry descriptors untouched", () => {
-    const study = studyFixture({ meshSettings: { preset: "ultra", status: "complete" } });
-    const geometry = geometrySourceForStudy(study, cantileverDisplayModel());
-    expect(geometry?.kind).toBe("structured_block");
-    expect(geometry?.descriptor?.meshSize).toBeUndefined();
+  test("is passed on as the model has it", () => {
+    const coreCloudGeometry = { kind: "sample_procedural" as const, sampleId: "bracket" as const, units: "mm" as const, descriptor: { base: { length: 120, width: 34, height: 10 }, meshSize: 18 } };
+    expect(geometrySourceForStudy(studyFixture(), { ...bracketDisplayModelFixture(), coreCloudGeometry })).toEqual(coreCloudGeometry);
   });
 });
 

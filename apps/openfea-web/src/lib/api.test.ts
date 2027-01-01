@@ -6,7 +6,7 @@ import type { DisplayModel, Project, RunEvent, Study } from "@openfea/schema";
 import { readStepFileForDisplay } from "../stepDisplayTessellation";
 import { coreMeshStatisticsForStudy } from "@openfea/core-adapter";
 import { meshNodeBudget } from "@openfea/mesh-intake/meshSizing";
-import { cancelRun, createProject, generateMesh, geometryWithMeshPreset, getResults, importLocalProject, loadSampleProject, runSimulation, subscribeToRun, uploadModel, withDerivedSafetyFactorSurfaceField, withFieldRunIds } from "./api";
+import { cancelRun, createProject, generateMesh, getResults, importLocalProject, loadSampleProject, runSimulation, subscribeToRun, uploadModel, withDerivedSafetyFactorSurfaceField, withFieldRunIds } from "./api";
 
 const TestFile = globalThis.File ?? class extends Blob {
   name: string;
@@ -998,27 +998,5 @@ describe("api", () => {
     expect(apiSource).not.toContain("fetchJsonWithFallback");
     expect(apiSource).not.toContain("/api/");
     expect(apiSource).toContain("run-cloud-core-");
-  });
-});
-
-// Ported from the retired api.cloudSolveRequest.test.ts (B4a): mesh preset
-// sizing on procedural geometry now feeds the in-browser wasm mesher.
-describe("mesh preset sizing for procedural geometry", () => {
-  test("applies the study mesh preset to procedural bracket geometry", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => new Response("missing", { status: 404 })));
-    const sample = await loadSampleProject("bracket");
-    const bracketStudy = sample.project.studies[0]!;
-    const { geometrySourceForStudy } = await import("@openfea/core-adapter");
-    const geometry = geometrySourceForStudy(bracketStudy, sample.displayModel);
-    expect(geometry).not.toBeNull();
-
-    const medium = geometryWithMeshPreset(geometry!, bracketStudy);
-    expect(medium.descriptor).toMatchObject({ meshSize: 7.5, boreSegments: 16 });
-
-    const fineStudy = { ...bracketStudy, meshSettings: { ...bracketStudy.meshSettings, preset: "fine" as const } };
-    expect(geometryWithMeshPreset(geometry!, fineStudy).descriptor).toMatchObject({ meshSize: 5, boreSegments: 20 });
-
-    const coarseStudy = { ...bracketStudy, meshSettings: { ...bracketStudy.meshSettings, preset: "coarse" as const } };
-    expect(geometryWithMeshPreset(geometry!, coarseStudy).descriptor).toMatchObject({ meshSize: 12.5, boreSegments: 12 });
   });
 });

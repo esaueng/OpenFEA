@@ -3,7 +3,7 @@
 // in-process, and does the mirrored parser accept the result?
 import { connectedComponents } from "@openfea/core";
 import { describe, expect, it } from "vitest";
-import { bracketGeoScript, bracketGeometrySourceMetadata } from "./bracketGeo";
+import { bracketGeoScript, bracketGeometrySourceMetadata } from "./bracketScriptFixture";
 import { parseGmshMeshToCoreVolumeMesh } from "./gmshMeshParser";
 import { meshGeoScriptToMshV2 } from "./wasmMesher";
 import type { CoreVolumeMeshArtifact } from "./types";

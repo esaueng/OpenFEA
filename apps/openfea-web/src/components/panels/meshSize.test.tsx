@@ -38,12 +38,12 @@ const type = (text: string) => fireEvent.change(size(), { target: { value: text 
 describe("element size", () => {
   test("a preset states the size and nodes it gives on this model", async () => {
     await renderMeshPanel("cantilever");
-    // The block has its own grid: 24 mm divided by three, not the bracket's 7.5 mm.
+    // The block has its own grid: 24 mm divided by three, not the bracket's 6.87 mm.
     expect(effect()).toBe("Medium is a good balance between accuracy and speed: target element size 8 mm, 2,303 nodes.");
     expect(size().placeholder).toBe("8");
     cleanup();
     await renderMeshPanel("bracket");
-    expect(effect()).toMatch(/target element size 7.5 mm, about [\d,]+ nodes \(estimate\)\.$/);
+    expect(effect()).toMatch(/target element size 6.87 mm, about [\d,]+ nodes \(estimate\)\.$/);
   });
 
   test("a finished mesh shows its own counts, so the plan does not repeat them", async () => {
@@ -51,6 +51,14 @@ describe("element size", () => {
     expect(effect()).toBe("Medium is a good balance between accuracy and speed: target element size 8 mm.");
     type("3");
     expect(effect()).toContain("34,969 nodes");
+  });
+
+  test("a mesh that Gmsh made of the bracket before keeps its size on the screen", async () => {
+    await renderMeshPanel("bracket", { meshSettings: { status: "complete", summary: { nodes: 6_996, elements: 4_100, warnings: [], source: "wasm_gmsh", density: { requestedMeshSizeMm: 7.5, actualMeshSizeMm: 7.5 } } } });
+    expect(effect()).toBe("Medium is a good balance between accuracy and speed: target element size 7.5 mm.");
+    expect(size().placeholder).toBe("7.5");
+    type("5");
+    expect(effect()).toMatch(/^Target element size 5 mm, about [\d,]+ nodes \(estimate\)\./);
   });
 
   test("a size that is being typed stays while a check of the answer takes a finer mesh", async () => {

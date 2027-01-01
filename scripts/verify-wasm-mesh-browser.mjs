@@ -1,10 +1,10 @@
-// Browser proof for in-browser gmsh-wasm meshing (plan A-M2/A-M3): drives
-// real headless Chrome via CDP, loads the built app with ?meshProof=1 (A-M2
-// bracket .geo proof) or ?meshProof=step (A-M3 STEP end-to-end: face
+// Browser proof for in-browser meshing (plan A-M2/A-M3): drives real headless
+// Chrome via CDP, loads the built app with ?meshProof=1 (A-M2, the bracket
+// sample with our own mesher) or ?meshProof=step (A-M3 STEP end-to-end: face
 // registry -> attribution -> byFace mapping -> in-browser solve), captures
 // console output, and polls window.__openfeaMeshProof for evidence.
-// Verified 2026-07-06: bracket 1,140 nodes / 562 Tet10 (matches the A-M1
-// Node spike); STEP proof reports mapping modes + reaction-vs-applied load.
+// The STEP proof reports mapping modes + reaction-vs-applied load. Gmsh makes
+// the meshes of the local sizing proof.
 //
 // Usage (manual; needs Node >= 22 for global WebSocket, plus Chrome).
 // Wasm meshing is the production default (A-M4), so a plain build carries it:
@@ -117,6 +117,11 @@ if (!result) {
 }
 console.log(`MESHPROOF RESULT (${PROOF_MODE}):`);
 console.log(JSON.stringify(result, null, 2));
+// The bracket sample: a mesh by our own mesher that names all of its 17 faces.
+if (PROOF_MODE === "bracket" && result.ok && (result.mesher !== "openfea" || result.faceIds.length !== 17 || !result.faceIds.every((id) => id.startsWith("face-")))) {
+  console.log("BRACKETPROOF GATE FAILED: not meshed by our own mesher, or faces without a name.");
+  process.exit(1);
+}
 // A-M3 STEP proof: a mesh by our own mesher, a support and a load that act on
 // their own faces by face id, and a solve with reaction ~= applied load are
 // part of the pass criteria.

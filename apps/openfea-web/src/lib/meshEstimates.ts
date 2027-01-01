@@ -10,39 +10,6 @@ import type { AnalysisMesh, MeshQuality, Study } from "@openfea/schema";
 
 export const MESH_PRESET_ESTIMATE_WARNING = "The counts of nodes and elements are estimates for this preset, not a mesh. A run reports the real ones.";
 
-/**
- * Element sizes of the procedural bracket sample, whose dimensions are fixed:
- * the length rule of meshSizing.ts at its 153 mm diagonal. STEP parts get
- * theirs from stepMeshPlan.ts.
- */
-export const PROCEDURAL_MESH_SIZE_MM: Record<MeshQuality, number> = {
-  coarse: 12.5,
-  medium: 7.5,
-  fine: 5,
-  ultra: 3.5
-};
-
-/**
- * Mesh points around each bore of the bracket sample, where its peak stress is.
- * With 12, neighbouring elements disagreed there by a third even at 5 mm.
- */
-export const PROCEDURAL_BORE_SEGMENTS: Record<MeshQuality, number> = {
-  coarse: 12,
-  medium: 16,
-  fine: 20,
-  ultra: 24
-};
-
-/** What the bracket sample's mesh settings ask of the mesher. */
-export function bracketDescriptorForMesh<Descriptor extends object>(descriptor: Descriptor, { preset, targetSizeMm }: Study["meshSettings"]): Descriptor & { meshSize: number; boreSegments: number } {
-  return { ...descriptor, meshSize: targetSizeMm ?? PROCEDURAL_MESH_SIZE_MM[preset], boreSegments: PROCEDURAL_BORE_SEGMENTS[preset] };
-}
-
-/** The target element size a preset asks for on the bracket sample (shown in the Mesh panel). */
-export function meshTargetSizeMmForPreset(preset: MeshQuality): number {
-  return PROCEDURAL_MESH_SIZE_MM[preset] ?? PROCEDURAL_MESH_SIZE_MM.medium;
-}
-
 export function meshSummaryForPreset(preset: MeshQuality, analysisMesh?: AnalysisMesh) {
   const sampleCount = analysisMesh?.samples.length;
   const summaryByPreset: Record<MeshQuality, NonNullable<Study["meshSettings"]["summary"]>> = {

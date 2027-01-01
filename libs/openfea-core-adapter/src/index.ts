@@ -20,7 +20,6 @@ export { UnmappedFaceError, type SelectionMappingDiagnostic, type SelectionMappi
 export { pressureActionForLoad, type PressureAction, type PressureFacet } from "./pressureAction";
 export { forceDensityNewtonsPerCubicMeter, LOAD_DIAGNOSTIC_IDS, mapStudySelections, payloadContactKey, thermalSourceOf, type PayloadContact } from "./studyConditions";
 export {
-  bracketMeshSizeMmForPreset,
   buildOpenFeaCoreModelForStudy,
   coreMeshStatisticsForStudy,
   geometrySourceForStudy,
