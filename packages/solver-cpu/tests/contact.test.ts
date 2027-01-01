@@ -234,7 +234,7 @@ describe("contact that can separate", () => {
   });
 
   // The upper block ends behind the row of nodes at 8 mm, and the shear presses it down there. The rows further out, which the rim cuts
-  // off, hold it: with 5% of their surroundings as with 15%. Joined to the row at 8 mm they let it tip, at twice to eight times this.
+  // off, hold it: with 5% of their surroundings as with 15%. Joined to the row at 8 mm they let it tip, or move up to eight times as far.
   const SHEARED: Array<[shear: number, widths: Array<[width: number, displacement: number]>]> = [
     [1900, [[8.5, 0.15683], [8.62, 0.15286], [8.63245, 0.152509], [8.63246, 0.152509], [8.7, 0.150634], [8.88, 0.146249], [8.89, 0.146029], [8.9, 0.14582], [8.91, 0.145604], [9, 0.143753], [9.5, 0.135969], [9.99, 0.131396], [10, 0.131333]]],
     [1950, [[8.3, 0.178363], [8.5, 0.166959], [8.62, 0.162095], [8.63245, 0.161648], [8.63246, 0.161647], [8.7, 0.159355], [8.88, 0.154162], [8.89, 0.153904], [8.9, 0.153649], [8.91, 0.153397], [9, 0.151237], [9.5, 0.14181], [9.99, 0.136484], [10, 0.136416]]]
