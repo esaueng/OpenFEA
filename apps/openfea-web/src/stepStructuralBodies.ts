@@ -10,6 +10,7 @@ import {
   stepMeshIndexFromObjectId,
   type StepFaceRegistry
 } from "./stepFaces";
+import type { OwnBodies } from "./workers/meshProtocol";
 
 /**
  * Internal meshing plan for a STEP assembly whose disconnected carried parts
@@ -58,6 +59,25 @@ export function stepMaterialBodyIdentities(study: Study, registry: StepFaceRegis
     const shape = stepBodyShapeForMesh(registry, meshIndex);
     return shape ? [{ name: bodyElementBlockName(`step-object-${meshIndex + 1}`), shape }] : [];
   });
+}
+
+/**
+ * What our mesher does with the bodies of a file, which is what Gmsh's path does
+ * (docs/architecture/mesher.md). Undefined for a file with one.
+ * - Fused bodies are one piece, and nothing else is.
+ * - With a tie or a contact every body has nodes of its own: the solver joins the
+ *   two faces, and needs elements on both.
+ * - Without connections all bodies that touch are one piece.
+ */
+export function stepOwnBodies(study: Study, registry: StepFaceRegistry, structural: StepStructuralBodyPlan | null): OwnBodies | undefined {
+  if (registry.meshes.length < 2) return undefined;
+  const groups = stepFuseMeshIndexGroups(study, registry);
+  const only = structural?.structuralMeshIndices;
+  return {
+    faceCounts: registry.meshes.map((_, meshIndex) => registry.faces.filter((face) => face.meshIndex === meshIndex).length),
+    ...(only ? { only } : {}),
+    share: groups.length ? groups : !study.contacts?.length && only?.length !== 1
+  };
 }
 
 function stepFuseMeshIndexGroups(study: Study, registry: StepFaceRegistry): number[][] {

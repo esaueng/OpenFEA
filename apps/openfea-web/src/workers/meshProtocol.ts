@@ -27,6 +27,16 @@ export type MeshWorkerPhase = MeshPhase | "mesh" | "parse";
 
 export type MesherName = "openfea" | "gmsh";
 
+/** What our mesher does with the bodies of a file. They are numbered as the project counts them, from zero. */
+export type OwnBodies = {
+  /** How many faces each has. */
+  faceCounts: readonly number[];
+  /** The ones to mesh, without those that are only carried. All without it. */
+  only?: readonly number[];
+  /** Which of them are one piece where they touch: all, those of each group, or none. The others have nodes of their own. */
+  share: boolean | ReadonlyArray<readonly number[]>;
+};
+
 export type MeshWorkerPayloads = {
   meshStepFile: {
     /** UTF-8 encoded STEP file content (transferable). */
@@ -41,6 +51,8 @@ export type MeshWorkerPayloads = {
       maxNodes: number;
       /** The names of the faces in the order of the file, for a file of ours. Those of an upload come with `attribution`. */
       faceIds?: readonly string[];
+      /** For a file with several bodies. `attribution` has the faces of all of them then. */
+      bodies?: OwnBodies;
     };
     elementOrder?: 1 | 2;
     units?: "mm" | "m";

@@ -85,7 +85,8 @@ bucket}`, and why Gmsh did. The code is `openfea`, or one of these:
 
 | Code | Why Gmsh made the mesh |
 | --- | --- |
-| `gmsh_several_bodies`, `gmsh_local_sizes`, `gmsh_connections`, `gmsh_units` | The study has something our mesher is not asked for |
+| `gmsh_units` | The part is not in millimetres, and ours is not asked |
+| `gmsh_several_bodies`, `gmsh_local_sizes`, `gmsh_connections` | The same, for these. Ours is asked for them now, so no new mesh has such a code. Counts of older ones do |
 | `gmsh_unmeshed`, `gmsh_unsupported`, `gmsh_too_large` | Ours refused the part |
 | `gmsh_not_solid`, `gmsh_not_closed`, `gmsh_no_solids`, `gmsh_unreadable`, `gmsh_unmeasurable`, `gmsh_untriangulated` | Ours could not use the file |
 | `gmsh_flat_elements`, `gmsh_timeout`, `gmsh_stopped` | Its elements were too flat, its time ran out, or it broke down |

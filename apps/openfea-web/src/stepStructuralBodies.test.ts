@@ -7,6 +7,7 @@ import {
   planStepStructuralBodies,
   stepFuseBodyGroups,
   stepMaterialBodyIdentities,
+  stepOwnBodies,
   stepPayloadContacts,
   stepStructuralBodyWarning
 } from "./stepStructuralBodies";
@@ -112,6 +113,31 @@ describe("STEP structural body planning", () => {
     expect(() => stepMaterialBodyIdentities(study, registry)).toThrow(/Body 1, Body 2 are fused into one solid/);
     study.materialAssignments = [assignment, { ...assignment, id: "b2", bodyId: "step-object-2" }];
     expect(stepMaterialBodyIdentities(study, registry)).toHaveLength(2);
+  });
+
+  it("tells our mesher which bodies are one piece", () => {
+    const registry = buildStepFaceRegistry([0, 2, 4].map((x) => oneFaceBody([[x, 0, 0], [x + 2, 0, 0], [x, 2, 0]], [x, 0, 1])));
+    const connected = (...pairs: Array<[type: "fuse" | "tie" | "contact", source: number, target: number]>): Study => ({
+      ...payloadStudy(),
+      loads: [],
+      namedSelections: [0, 1, 2].map((face) => faceSelection(`on-${face}`, `step-face-${face}`)),
+      contacts: pairs.map(([type, source, target], at) => ({ id: `connection-${at}`, status: "ready", type, source: `on-${source}`, target: `on-${target}`, kinematics: "small_sliding" }))
+    });
+    const share = (...pairs: Parameters<typeof connected>) => stepOwnBodies(connected(...pairs), registry, null)!.share;
+    // Nothing is said, so all that touch are one.
+    expect(stepOwnBodies(connected(), registry, null)).toEqual({ faceCounts: [1, 1, 1], share: true });
+    // The solver joins the faces of these, and needs both.
+    expect(share(["tie", 0, 1])).toBe(false);
+    expect(share(["contact", 1, 2])).toBe(false);
+    expect(share(["fuse", 0, 1])).toEqual([[0, 1]]);
+    expect(share(["fuse", 0, 1], ["tie", 1, 2])).toEqual([[0, 1]]);
+    expect(share(["contact", 0, 1], ["fuse", 2, 1])).toEqual([[2, 1]]);
+    expect(share(["fuse", 0, 1], ["fuse", 1, 2])).toEqual([[0, 1, 2]]);
+
+    const study = payloadStudy();
+    expect(stepOwnBodies(study, registry, planStepStructuralBodies(study, registry))).toEqual({ faceCounts: [1, 1, 1], only: [0], share: false });
+    const single = buildStepFaceRegistry([oneFaceBody([[0, 0, 0], [2, 0, 0], [0, 2, 0]], [0, 0, 1])]);
+    expect(stepOwnBodies(study, single, null)).toBeUndefined();
   });
 
   it("groups long fuse chains without recursion depth limits", () => {

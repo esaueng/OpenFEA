@@ -1,17 +1,24 @@
-// Meshes a STEP part of one body with our own mesher (docs/architecture/mesher.md)
+// Meshes the bodies of a STEP file with our own mesher (docs/architecture/mesher.md)
 // and hands the mesh to the intake that Gmsh's meshes go through, with the same
 // quality gate. Throws when it can not, or can not tell which face is which;
 // wasmMeshing.ts then asks for a mesh by Gmsh.
 import { CadRefusal, type CadReader, type SolidMesh } from "@openfea/cad";
-import { displayMeshOf, stepReaderDifference, type DisplayMesh } from "@openfea/cad/agreement";
-import type { CoreVolumeMeshArtifact, FacetAttributionReport, StepAttributionTessellation } from "@openfea/mesh-intake";
+import { displayMeshOf, stepFacePlaces, type DisplayMesh, type FacePlaces } from "@openfea/cad/agreement";
+import type { CoreVolumeMeshArtifact, FacetAttributionReport, LocalSizeTarget, LocalSizingReport, StepAttributionTessellation } from "@openfea/mesh-intake";
 import { stepDisplayTessellationParameters } from "../stepDisplayTessellation";
-import type { MeshWorkerPayloads, MeshWorkerPhase } from "./meshProtocol";
+import type { MeshWorkerPayloads, MeshWorkerPhase, MeshWorkerResults } from "./meshProtocol";
 
 type Intake = typeof import("@openfea/mesh-intake");
 type Payload = MeshWorkerPayloads["meshStepFile"];
 
-export type OwnMesh = { artifact: CoreVolumeMeshArtifact; mesh: SolidMesh; attribution: FacetAttributionReport };
+export type OwnMesh = {
+  artifact: CoreVolumeMeshArtifact;
+  mesh: SolidMesh;
+  attribution: FacetAttributionReport;
+  localSizing?: LocalSizingReport;
+  /** Set when bodies were made one piece without materials of their own, as the report of a union by Gmsh is. */
+  multiBodyFusion?: MeshWorkerResults["meshStepFile"]["multiBodyFusion"];
+};
 
 export function meshWithOwnMesher(intake: Intake, reader: CadReader, payload: Payload, onPhase: (phase: MeshWorkerPhase) => void): OwnMesh {
   const { ownMesher, elementOrder = 2 } = payload;
@@ -19,40 +26,80 @@ export function meshWithOwnMesher(intake: Intake, reader: CadReader, payload: Pa
   const content = new Uint8Array(payload.stepContent);
 
   onPhase("import");
-  const { by, facesOf } = facesByName(intake, reader, content, payload);
+  const part = partOf(reader, content, payload);
 
   onPhase("mesh");
   const mesh = reader.meshStep(content, {
     size: ownMesher.sizeMm,
     minSize: ownMesher.minSizeMm,
     ...(payload.curvatureSegments ? { elementsPerCircle: payload.curvatureSegments } : {}),
-    maxNodes: elementOrder === 1 ? NODES_PER_CORNER * ownMesher.maxNodes : ownMesher.maxNodes
+    maxNodes: elementOrder === 1 ? NODES_PER_CORNER * ownMesher.maxNodes : ownMesher.maxNodes,
+    ...(payload.localSizing?.length ? { faceSizes: payload.localSizing.map(({ faceId, size }) => ({ face: part.numberOf(faceId), size })) } : {}),
+    ...(part.selection ? { bodies: part.selection } : {})
   });
 
   onPhase("parse");
-  const faceIds = facesOf(mesh);
-  const artifact = intakeOf(intake, mesh, {
-    elementOrder,
-    faceIds,
-    // Without materials of its own the body has no name.
-    body: payload.bodyIdentities?.[0]?.name,
-    diagnostics: [`openfea mesher meshStepFile (faces by ${by})`]
-  });
+  const artifact = intakeOf(intake, mesh, { elementOrder, part });
   intake.enforceWasmMeshQualityGate(artifact, elementOrder === 1 ? lowestSicnOfCorners(mesh) : mesh.minSicn);
-  return { artifact, mesh, attribution: attributionOf(artifact) };
+  const multiBodyFusion = fusionOf(mesh, payload);
+  return {
+    artifact,
+    mesh,
+    attribution: attributionOf(artifact),
+    ...(payload.localSizing?.length ? { localSizing: localSizingOf(intake, mesh, payload.localSizing, ownMesher.sizeMm) } : {}),
+    ...(multiBodyFusion ? { multiBodyFusion } : {})
+  };
 }
 
-/** How the faces of the mesh get the names that the project has for them. */
-function facesByName(intake: Intake, reader: CadReader, content: Uint8Array, { ownMesher, attribution: part }: Payload): { by: "number" | "place"; facesOf: (mesh: SolidMesh) => readonly string[] } {
-  const known = ownMesher?.faceIds;
-  if (known) return { by: "number", facesOf: () => known };
-  if (!part) throw new CadRefusal("unsupported", "the faces of the part are not known");
+/** The bodies and faces of the project in the numbers of the mesher, which counts as Remus does. */
+type Part = {
+  by: FacePlaces["by"];
+  /** What the project calls each face of the file. */
+  faceIds: readonly string[];
+  /** The faces that have to be on the mesh, without those of bodies that are left out. */
+  meshed: ReadonlySet<number>;
+  numberOf: (faceId: string) => number;
+  /** What the elements of each body of the file are called, if its material is its own. */
+  bodyNames?: readonly string[];
+  selection?: { only: number[]; share: boolean | number[][] };
+};
+
+function partOf(reader: CadReader, content: Uint8Array, { ownMesher, attribution: shown, bodyIdentities }: Payload): Part {
+  const { faceIds: known, bodies } = ownMesher!;
+  if (!known && !shown) throw new CadRefusal("unsupported", "the faces of the part are not known");
+  const names = known ?? shown!.faceIds;
+  const faceCounts = bodies?.faceCounts ?? [names.length];
+  const places = known ? null : placesOf(reader, content, shown!, faceCounts);
+  const faceIds = new Array<string>(names.length);
+  names.forEach((faceId, face) => { faceIds[places?.faces[face] ?? face] = faceId; });
+  const numbers = new Map(faceIds.map((faceId, number) => [faceId, number]));
+  const bodyOf = (body: number) => places?.bodies[body] ?? body;
+  const only = bodies?.only ?? faceCounts.map((_, body) => body);
+  const starts = faceCounts.map((_, body) => faceCounts.slice(0, body).reduce((sum, count) => sum + count, 0));
+  const meshed = only.flatMap((body) => names.slice(starts[body]!, starts[body]! + faceCounts[body]!)).map((faceId) => numbers.get(faceId)!);
+  if (bodyIdentities && bodyIdentities.length !== faceCounts.length) throw new CadRefusal("unsupported", "its bodies could not be told apart");
+  const bodyNames: string[] = [];
+  bodyIdentities?.forEach(({ name }, body) => { bodyNames[bodyOf(body)] = name; });
+  return {
+    by: places?.by ?? "number",
+    faceIds,
+    meshed: new Set(meshed),
+    numberOf: (faceId) => numbers.get(faceId) ?? NO_FACE,
+    ...(bodyIdentities ? { bodyNames } : {}),
+    ...(bodies ? { selection: { only: only.map(bodyOf).sort((left, right) => left - right), share: typeof bodies.share === "boolean" ? bodies.share : bodies.share.map((group) => group.map(bodyOf)) } } : {})
+  };
+}
+
+/** A number that no face has. The mesher says so then, and leaves that size out. */
+const NO_FACE = 0xffff_ffff;
+
+/** Where the faces of the project are among those that the mesher counts. */
+function placesOf(reader: CadReader, content: Uint8Array, shown: StepAttributionTessellation, faceCounts: readonly number[]): FacePlaces {
   const { linearDeflection, angularDeflection } = stepDisplayTessellationParameters("detailed");
   const read = reader.readStep(content, { chordRatio: linearDeflection!, angle: angularDeflection! }).map(displayMeshOf);
-  const shown = displayMeshOfPart(part);
-  return stepReaderDifference([shown], read) === null
-    ? { by: "number", facesOf: () => part.faceIds }
-    : { by: "place", facesOf: (mesh) => faceIdsByPlace(intake, mesh, part, shown, read) };
+  const places = stepFacePlaces(displayMeshesOf(shown, faceCounts), read);
+  if (!places) throw new CadRefusal("unsupported", "its faces could not be told apart");
+  return places;
 }
 
 /**
@@ -62,43 +109,64 @@ function facesByName(intake: Intake, reader: CadReader, content: Uint8Array, { o
  */
 const NODES_PER_CORNER = 4;
 
-type IntakeOptions = { elementOrder: 1 | 2; faceIds?: readonly string[]; body?: string; diagnostics?: string[] };
-
-/** The mesh as the app keeps it, with a surface set per face. Without `faceIds` the faces have no names. */
-function intakeOf(intake: Intake, mesh: SolidMesh, { elementOrder, faceIds, body, diagnostics }: IntakeOptions): CoreVolumeMeshArtifact {
-  const numbers = [...new Set(mesh.faces)].sort((left, right) => left - right);
-  // Face numbers follow each other from zero, so one that is missing has no triangles.
-  if (faceIds && (numbers.length !== faceIds.length || numbers.at(-1) !== faceIds.length - 1)) {
-    throw new CadRefusal("unmeshed", `the mesh covers ${numbers.length} of the ${faceIds.length} faces`);
+/** The mesh as the app keeps it, with a surface set per face. A wall where two bodies are one piece is inside, as in a fused part. */
+function intakeOf(intake: Intake, mesh: SolidMesh, { elementOrder, part }: { elementOrder: 1 | 2; part: Part }): CoreVolumeMeshArtifact {
+  const { sources, walls = [] } = mesh;
+  const onWalls = walls.reduce((sum, wall) => sum + wall.triangles, 0);
+  const trianglesByFace = new Map<number, number[]>();
+  // Those on walls come last.
+  mesh.faces.subarray(0, mesh.faces.length - onWalls).forEach((tag, triangle) => {
+    const [face, ...others] = sources?.[tag] ?? [tag];
+    if (face === undefined || others.length) throw new CadRefusal("unmeshed", "a triangle of the surface is on no face, or on several");
+    const own = trianglesByFace.get(face);
+    if (own) own.push(triangle);
+    else trianglesByFace.set(face, [triangle]);
+  });
+  const numbers = [...trianglesByFace.keys()].sort((left, right) => left - right);
+  const covered = new Set([...numbers, ...walls.flatMap((wall) => wall.faces.flat())]);
+  if (covered.size !== part.meshed.size || [...covered].some((face) => !part.meshed.has(face))) {
+    throw new CadRefusal("unmeshed", `the mesh covers ${[...covered].filter((face) => part.meshed.has(face)).length} of the ${part.meshed.size} faces`);
   }
-  const trianglesByFace = new Map(numbers.map((face) => [face, [] as number[]]));
-  mesh.faces.forEach((face, triangle) => trianglesByFace.get(face)!.push(triangle));
   const isLinear = elementOrder === 1;
   const nodeTags = isLinear ? cornersOf(mesh) : Uint32Array.from({ length: mesh.coordinates.length / 3 }, (_, node) => node);
+  const bodies = bodyBlocksOf(mesh, part);
   const artifact = intake.parseGmshMeshToCoreVolumeMesh({
     nodeTags,
     coordinates: isLinear ? Float64Array.from({ length: 3 * nodeTags.length }, (_, at) => mesh.coordinates[3 * nodeTags[Math.floor(at / 3)]! + at % 3]!) : mesh.coordinates,
     physicalNames: [
-      ...(body ? [{ dimension: 3 as const, tag: 1, name: body }] : []),
+      ...bodies.flatMap(({ name }, body) => name ? [{ dimension: 3 as const, tag: body + 1, name }] : []),
       ...numbers.map((face) => ({ dimension: 2 as const, tag: face + 1, name: surfaceSetOf(face) }))
     ],
     blocks: [
-      { typeCode: isLinear ? 4 : 11, ...(body ? { physicalTag: 1 } : {}), nodes: isLinear ? firstOfEach(mesh.tets, 10, 4) : inGmshOrder(mesh.tets) },
-      ...[...trianglesByFace].map(([face, triangles]) => ({
+      ...bodies.map(({ name, tets }, body) => ({ typeCode: isLinear ? 4 : 11, ...(name ? { physicalTag: body + 1 } : {}), nodes: isLinear ? firstOfEach(tets, 10, 4) : inGmshOrder(tets) })),
+      ...numbers.map((face) => ({
         typeCode: isLinear ? 2 : 9,
         physicalTag: face + 1,
-        nodes: triangles.flatMap((triangle) => Array.from(mesh.triangles.subarray(6 * triangle, 6 * triangle + (isLinear ? 3 : 6))))
+        nodes: trianglesByFace.get(face)!.flatMap((triangle) => Array.from(mesh.triangles.subarray(6 * triangle, 6 * triangle + (isLinear ? 3 : 6))))
       }))
     ]
   }, {
     units: "mm",
     source: "openfea",
-    ...(diagnostics ? { diagnostics } : {}),
-    ...(faceIds ? { sourceSelectionRefs: Object.fromEntries(numbers.map((face) => [surfaceSetOf(face), { sourceFaceId: faceIds[face]! }])) } : {})
+    diagnostics: [`openfea mesher meshStepFile (faces by ${part.by})`],
+    sourceSelectionRefs: Object.fromEntries(numbers.map((face) => [surfaceSetOf(face), { sourceFaceId: part.faceIds[face]! }]))
   });
   // The intake passes over a triangle that is not the outside of an element.
-  if (artifact.surfaceFacets.length !== mesh.faces.length) throw new CadRefusal("unmeshed", "some triangles of the surface belong to no element");
+  if (artifact.surfaceFacets.length !== mesh.faces.length - onWalls) throw new CadRefusal("unmeshed", "some triangles of the surface belong to no element");
   return artifact;
+}
+
+/** The elements of each body, or of all where none has a name. */
+function bodyBlocksOf({ tets, tetBodies, bodies }: SolidMesh, { bodyNames }: Part): Array<{ name?: string; tets: Uint32Array }> {
+  if (!bodyNames) return [{ tets }];
+  if (!bodies || !tetBodies) return [{ name: bodyNames[0], tets }];
+  let first = 0;
+  return bodies.map((body) => {
+    const block = { name: bodyNames[body.bodies[0]!], tets: tets.subarray(10 * first, 10 * (first + body.tets)) };
+    if (!block.name) throw new CadRefusal("unmeshed", "a body of the mesh has no name");
+    first += body.tets;
+    return block;
+  });
 }
 
 const surfaceSetOf = (face: number) => `surface_${face + 1}`;
@@ -126,36 +194,51 @@ function inGmshOrder(tets: Uint32Array): Uint32Array {
   return turned;
 }
 
-/** The faces that the project counts, as triangles in the form the comparison of the STEP readers takes. */
-function displayMeshOfPart({ positions, indices, triangleFaceIndex, faceIds }: StepAttributionTessellation): DisplayMesh {
+/** The bodies that the project counts, in the form the comparison of the STEP readers takes. */
+function displayMeshesOf({ positions, indices, triangleFaceIndex, faceIds }: StepAttributionTessellation, faceCounts: readonly number[]): DisplayMesh[] {
   const ranges = faceIds.map(() => ({ first: 0, last: -1, color: null }));
   triangleFaceIndex.forEach((face, triangle) => {
     const range = ranges[face]!;
     if (range.last < range.first) range.first = triangle;
     range.last = triangle;
   });
-  return { attributes: { position: { array: positions } }, index: { array: indices }, brep_faces: ranges };
+  // Only its corners count for the size of a body, so each gets those of its own triangles.
+  let next = 0;
+  return faceCounts.map((count) => {
+    const own = ranges.slice(next, next += count);
+    const [from, to] = [3 * (own[0]?.first ?? 0), 3 * ((own.at(-1)?.last ?? -1) + 1)];
+    const corners = indices.subarray(from, to);
+    return {
+      attributes: { position: { array: Float64Array.from({ length: 3 * corners.length }, (_, at) => positions[3 * corners[Math.floor(at / 3)]! + at % 3]!) } },
+      index: { array: corners.map((_, corner) => corner) },
+      brep_faces: own.map(({ first, last, color }) => ({ first: first - from / 3, last: last - from / 3, color }))
+    };
+  });
 }
 
-/**
- * The project's name for each face of the mesh where the two count the faces
- * in another order. Each face takes the name of the one it lies on, as for a mesh
- * by Gmsh. `read` has the faces as the mesher counts them. They are put in the
- * order of the project and compared again, and the mesh is refused if one differs.
- */
-function faceIdsByPlace(intake: Intake, mesh: SolidMesh, part: StepAttributionTessellation, shown: DisplayMesh, read: DisplayMesh[]): string[] {
-  const { sets } = intake.attributeFacetsToStepFaces(intakeOf(intake, mesh, { elementOrder: 2 }), part);
-  const found = new Map(sets.map(({ surfaceSet, faceId }) => [surfaceSet, faceId]));
-  const faceIds = Array.from({ length: sets.length }, (_, face) => found.get(surfaceSetOf(face)) ?? null);
-  const numberOf = new Map(faceIds.map((faceId, face) => [faceId, face]));
-  const order = part.faceIds.map((faceId) => numberOf.get(faceId));
-  if (faceIds.length !== part.faceIds.length || order.includes(undefined)) {
-    throw new CadRefusal("unsupported", "its faces could not be told apart");
+/** What became of each size on a face, as Gmsh's path reports it. */
+function localSizingOf(intake: Intake, { faceSizes }: SolidMesh, targets: readonly LocalSizeTarget[], globalSize: number): LocalSizingReport {
+  const report: LocalSizingReport = { globalSize, growthRate: intake.LOCAL_MESH_SIZE_GROWTH_RATE, applied: [], unmatched: [] };
+  targets.forEach(({ id: targetId, faceId, size }, at) => {
+    const { face, unused } = faceSizes[at]!;
+    // Under a finer size on the same face this one holds too.
+    if (unused === null || unused === "finer-rule") report.applied.push({ targetId, faceId, size, surfaceTags: [face + 1], mode: "exact" });
+    else report.unmatched.push({ targetId, faceId, reason: unused === "not-finer" ? "not_finer_than_global" : "no_matching_surface" });
+  });
+  return report;
+}
+
+function fusionOf({ bodies, walls }: SolidMesh, { ownMesher, bodyIdentities }: Payload): OwnMesh["multiBodyFusion"] {
+  const share = ownMesher?.bodies?.share;
+  // With materials of their own all stay bodies, and nobody is told that they hang together.
+  if (!share || !bodies || !walls || (share === true && bodyIdentities)) return undefined;
+  const piece = new Map(bodies.map(({ bodies: [body] }) => [body!, body!]));
+  for (const { bodies: [left, right] } of walls) {
+    const [kept, joined] = [piece.get(left)!, piece.get(right)!];
+    for (const [body, of] of piece) if (of === joined) piece.set(body, kept);
   }
-  const inOrder = read.map((body) => ({ ...body, brep_faces: order.flatMap((face) => body.brep_faces?.[face!] ?? []) }));
-  const difference = stepReaderDifference([shown], inOrder);
-  if (difference) throw new CadRefusal("unsupported", `its faces could not be told apart (${difference})`);
-  return faceIds as string[];
+  const fusedVolumeCount = new Set(piece.values()).size;
+  return fusedVolumeCount < bodies.length ? { inputVolumeCount: bodies.length, fusedVolumeCount } : undefined;
 }
 
 /**

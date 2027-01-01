@@ -307,8 +307,14 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
       ...(localSizingPlan?.targets.length ? { localSizing: localSizingPlan.targets } : {})
     });
     const { usedSize, minSize } = plan.sizing;
+    const bodies = structuralBodies.stepOwnBodies(meshedStudy, registry, structuralPlan);
     stepResult = await oursOrGmsh(
-      () => ({ ...stepRequest(), ownMesher: { sizeMm: usedSize, minSizeMm: minSize, maxNodes: meshNodeBudget(part, solver) } }),
+      () => ({
+        ...stepRequest(),
+        // It looks for the bodies to mesh among all of them.
+        attribution: stepFaces.stepAttributionForRegistry(registry),
+        ownMesher: { sizeMm: usedSize, minSizeMm: minSize, maxNodes: meshNodeBudget(part, solver), ...(bodies ? { bodies } : {}) }
+      }),
       () => {
         plan = planStepMesh(meshedStudy, registry, geometry.units ?? "mm", "gmsh");
         return stepRequest();
@@ -349,7 +355,11 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
   }
   if (stepResult.multiBodyFusion) {
     const { inputVolumeCount, fusedVolumeCount } = stepResult.multiBodyFusion;
-    multiBodyFusionNote = fusedVolumeCount === 1
+    // Ours leaves the bodies as they are, so there is no new shape to check.
+    if (isOwn) multiBodyFusionNote = fusedVolumeCount === 1
+      ? `The STEP file contains ${inputVolumeCount} solid bodies that touch. They were meshed as one piece.`
+      : `The STEP file contains ${inputVolumeCount} solid bodies. Those that touch were joined, which leaves ${fusedVolumeCount} pieces for the mesh.`;
+    else multiBodyFusionNote = fusedVolumeCount === 1
       ? `The STEP file contains ${inputVolumeCount} solid bodies that touch or overlap. They were fused into one for the mesh. Check the fused shape before you rely on the results.`
       : `The STEP file contains ${inputVolumeCount} solid bodies. Those that touch or overlap were fused, which leaves ${fusedVolumeCount} for the mesh. Check the fused shape before you rely on the results.`;
   }

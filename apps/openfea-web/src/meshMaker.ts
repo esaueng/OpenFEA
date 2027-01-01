@@ -1,7 +1,6 @@
 // Which mesher makes the mesh of a study, and what the mesh of ours needs said.
 // docs/architecture/mesher.md lists what still goes to Gmsh.
 import type { MeshMaker, Study } from "@openfea/schema";
-import type { StepFaceRegistry } from "./stepFaces";
 import type { MesherName, MeshWorkerResults } from "./workers/meshProtocol";
 
 /** Why Gmsh made a mesh: a fixed word, and the end of a sentence that starts with "because". */
@@ -21,11 +20,8 @@ export function hasCountedMesh(summary: { source?: string } | undefined): boolea
   return summary?.source === "core_solver" || mesherOf(summary) !== undefined;
 }
 
-/** What our mesher can not do yet for this study. Null when it is worth asking. */
-export function whyNotOurMesher(study: Study, registry: Pick<StepFaceRegistry, "meshes">, units: "mm" | "m"): GmshReason | null {
-  if (registry.meshes.filter(({ positions }) => positions.length >= 3).length !== 1) return { code: "several-bodies", message: "the file has several bodies" };
-  if (study.meshSettings.localSizing?.length) return { code: "local-sizes", message: "the study has local sizes" };
-  if (study.contacts.length) return { code: "connections", message: "the study has connections" };
+/** What our mesher can not do yet for this part. Null when it is worth asking. Projects can hold older reasons: `several-bodies`, `connections` and `local-sizes`. */
+export function whyNotOurMesher(units: "mm" | "m"): GmshReason | null {
   if (units !== "mm") return { code: "units", message: "the part is not in millimetres" };
   return null;
 }

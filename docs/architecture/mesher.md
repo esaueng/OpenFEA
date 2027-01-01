@@ -1,6 +1,6 @@
 # Mesher: our own beside Gmsh
 
-Date: 2026-12-27, last measured 2026-12-31. Status: meshes STEP parts with one body and the bracket sample in the app. Gmsh makes the other meshes. Files with several bodies work too, but the app does not use that yet.
+Date: 2026-12-27, last measured 2026-12-31. Status: the app asks it first for every STEP file in millimetres, with one body or several, with connections and with finer elements at chosen faces, and for the bracket sample. Gmsh makes the meshes that it refuses. The app uses it for several bodies since 2027-01-01.
 
 ## Decision
 
@@ -101,9 +101,9 @@ An ordinary native build has another sine and cosine, whose last digit differs, 
 
 ## In the app
 
-`lib/wasmMeshing.ts` asks our mesher first, in the mesh worker (`workers/ownMesher.ts`). `whyNotOurMesher` in `meshMaker.ts` sends some studies to Gmsh without asking: those with several bodies, local sizes or connections. If ours refuses the part, fails, or runs out of its three minutes, a second request goes to Gmsh, in a new worker with three minutes of its own. Only a stop by the user ends both. The mesh keeps who made it, and why it was Gmsh (`summary.mesher`). The log says it, and so does the report, in the section about the mesh. `source` is `wasm_openfea` or `wasm_gmsh`.
+`lib/wasmMeshing.ts` asks our mesher first, in the mesh worker (`workers/ownMesher.ts`). Only a part that is not in millimetres goes to Gmsh without asking (`whyNotOurMesher` in `meshMaker.ts`). If ours refuses the part, fails, or runs out of its three minutes, a second request goes to Gmsh, in a new worker with three minutes of its own. Only a stop by the user ends both. The mesh keeps who made it, and why it was Gmsh (`summary.mesher`). Meshes of older projects stay as they are, with their results, and can have the reasons `several-bodies`, `connections` and `local-sizes`, which no new mesh gets. The log says it, and so does the report, in the section about the mesh. `source` is `wasm_openfea` or `wasm_gmsh`.
 
-**Which face is which.** Projects keep the faces of supports and loads by number, as OpenCASCADE counts them. Our mesher counts as Remus does. The worker reads the file with Remus as well and compares the faces with those of the project, with `stepReaderDifference` ([STEP reader](step-reader.md#how-the-switch-works)). If they are the same in the same order, the numbers of the mesh are used. If not, each face of the mesh looks for the one it lies on, as for a mesh by Gmsh. The faces of Remus are then put in that order and compared again. If one still differs, the mesh is not used. `workers/ownMesher.test.ts` checks this on every STEP file of the repository, with the area and the centre of each face and with the vote by place, and on files whose faces are counted in another order.
+**Which face is which.** Projects keep the faces of supports and loads by number, as OpenCASCADE counts them. Our mesher counts as Remus does. The worker reads the file with Remus as well and compares the faces with those of the project (`stepFacePlaces` in `@openfea/cad/agreement`). If they are the same in the same order, the numbers of the mesh are used. If not, each face of the project looks for the one of Remus in the same place, with the same size and area, over all bodies of the file. The faces of Remus are then put in that order and compared again with `stepReaderDifference` ([STEP reader](step-reader.md#how-the-switch-works)). If a face finds none, or the faces of one body are on two, or one still differs, the mesh is not used. So two bodies that touch are told apart by the whole of their faces, where a vote by place could take the wrong side of the wall. `workers/ownMesher.test.ts` checks this on every STEP file of the repository, with the area and the centre of each face and with the vote by place, and on files whose faces are counted in another order.
 
 **What is asked for** follows the presets, which were chosen with Gmsh. At their sizes ours was too stiff on thin parts ([why](#both-meshers-in-the-app)), so `meshSizingForPart` gives ours a smaller size:
 
@@ -119,6 +119,79 @@ Where a part would need more unknowns than that, the size is what they allow, bu
 **What the user is told.** The note about thin walls comes when our elements are at least 0.95 times as long as the wall is thick, and with Gmsh from twice the thickness on. Longer elements are named with their factor. From 5% on, `twist` and `walls` are named with what they do to the result, and `panel` in a buckling study. Coarser elements and edges that stay straight have the notes they have for Gmsh.
 
 **Results and their mesh.** A result goes out of date when the part gets another mesh, also at the same settings: who made it and its numbers of nodes and elements count in the comparison (`runInputsSignature`). So the figures of a mesh in a report or an export are always those of the mesh that was solved. A project with results on a mesh by Gmsh opens with these results current. They go out of date when the user has the part meshed again.
+
+### Several bodies and connections in the app
+
+`stepOwnBodies` in `stepStructuralBodies.ts` says what ours does with the bodies of a file. It is what the path of Gmsh does in each case:
+
+| The study has | Our mesher | Gmsh |
+| --- | --- | --- |
+| No connection | `share: true`: all bodies that touch are one piece | Joins all bodies that touch or overlap, up to 32 |
+| No connection, and materials for each body | The same. Each element has the name of its body | Cuts the bodies at their common walls, with the same nodes there |
+| A tie or a contact | Every body has nodes of its own, also where others touch | The same |
+| Fused pairs, with or without ties and contacts beside them | `share: [[0, 1], ...]`: each group is one piece, every other body is on its own | Joins each group, and nothing else |
+| A body that is only carried | `only`: the one that is held | The same |
+
+- **Shared nodes are as good as a union.** With one material on both sides the stiffness is the same: the elements on both sides of a wall have the same nodes, as elements inside a part do. The wall has no facets in the mesh that the solver gets, as it has none inside a joined body. A face that is covered in part keeps its free part, with its number. On a face that is covered whole there is nothing to hold or load, and the run stops with the same words with either mesher.
+- **A tie does not share nodes.** It joins the two faces that were picked, and they need not be the whole wall, nor the only one. The solver ties or presses facets of both, so both need them. With shared nodes these facets would be gone, and a contact would be a tie without a word.
+- **Groups, not pairs.** A union joins everything that touches within its group, so the mesher does too. A group that does not hold together is refused: a body of it would be loose.
+- **Bodies that nothing holds** stop the run, as before: the mesh counts its pieces.
+
+`lib/severalBodies.test.ts` solves 28 studies on the meshes of ours and compares displacement, stress and reaction with fine meshes of Gmsh, and two more that ours refuses. Both meshers have the same size, 3 to 5 mm. Stress is the equivalent one at a point away from corners and walls. The reactions of the two agree within 0.001%:
+
+| Study | Displacement, ours to Gmsh | Stress | Nodes, Gmsh | Nodes, ours | Time, Gmsh, s | Time, ours, s |
+| --- | --- | --- | --- | --- | --- | --- |
+| `TouchingTBar`, no connection or fused | +0.02% | 0.00% | 4,292 | 4,195 | 1.6 | 0.3 |
+| the same, tied | +0.16% | +0.05% | 4,307 | 4,196 | 1.7 | 0.2 |
+| the same, fused, finer at the bore | +0.02% | 0.00% | 5,677 | 6,218 | 2.2 | 0.4 |
+| `SeriesBars`, steel and aluminum | +0.02% | +0.06% | 3,482 | 4,251 | 1.0 | 0.1 |
+| the same, tied | +0.02% | +0.08% | 3,634 | 4,299 | 1.0 | 0.1 |
+| `SeriesBars`, in contact, pushed together | +0.01% | 0.00% | 3,634 | 4,299 | 0.9 | 0.1 |
+| `ThreeBars`, two fused and one tied | +0.06% | -0.03% | 3,309 | 4,257 | 0.7 | 0.1 |
+| the same, the third in contact | +0.02% | +0.03% | 3,309 | 4,257 | 0.8 | 0.1 |
+| `StripOnPlate`, no connection | +0.10% | +0.30% | 4,032 | 4,508 | 1.0 | 0.1 |
+| the same, tied | +0.13% | -0.10% | 4,114 | 4,619 | 0.7 | 0.1 |
+| the same, in contact | +0.13% | -0.10% | 4,114 | 4,619 | 0.7 | 0.1 |
+| `PinInBlock`, no connection | **+2.77%** | +0.79% | 5,133 | 7,646 | 1.0 | 0.4 |
+| the same, tied | +0.50% | -1.82% | 6,467 | 7,745 | 1.2 | 0.2 |
+| the same, in contact | -0.12% | **-2.11%** | 6,467 | 7,745 | 1.3 | 0.2 |
+| the same with a gap of 0.1 mm, tied | +1.42% | **-4.26%** | 5,779 | 7,733 | 0.9 | 0.2 |
+| `HeadedPin`, no connection | **+6.80%** | **-4.29%** | 5,164 | 8,727 | 0.8 | 0.3 |
+| `SteppedPin`, no connection | -0.10% | -0.28% | 5,743 | 10,775 | 1.0 | 0.6 |
+| `LappedPlates` by 20 mm, no connection | +0.33% | -0.05% | 4,923 | 6,818 | 0.8 | 0.2 |
+| the same, tied | +0.21% | -0.27% | 5,188 | 6,960 | 1.0 | 0.1 |
+| `LappedPlates` by 5 mm, no connection | **+2.64%** | +0.09% | 5,186 | 7,066 | 1.0 | 0.2 |
+| `DiagonalWedges`, no connection | +0.08% | -0.18% | 2,647 | 3,524 | 0.5 | 0.1 |
+| the same, steel and aluminum | +0.03% | -0.78% | 2,800 | 3,524 | 0.8 | 0.1 |
+| the same, tied | +0.07% | -0.32% | 3,025 | 3,792 | 0.8 | 0.1 |
+| `RollerOnPlate`, tied along its line | +0.96% | -0.09% | 3,564 | 4,476 | 0.8 | 0.1 |
+| `DisjointBars`, one held and one carried | +0.02% | -0.07% | 3,184 | 4,129 | 2.7 | 0.4 |
+| `box-with-bore`, finer at the bore | +0.08% | -0.50% | 8,246 | 10,639 | 5.2 | 0.4 |
+| the same, finer at the held face and the top | +0.08% | +0.01% | 7,476 | 9,434 | 3.3 | 0.3 |
+
+**Where they differ by more than 2%** the size is too coarse for one of them, and with elements 0.5 and 0.3 times as large the two meet within 1%. In displacement ours was the closer one at the first size each time:
+
+| Displacement, mm | Gmsh | at 0.5 | at 0.3 | Ours | at 0.5 | at 0.3 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `PinInBlock`, no connection | 0.004559 | 0.004723 | 0.004815 | 0.004685 | 0.004790 | 0.004844 |
+| `HeadedPin`, no connection | 0.002248 | 0.002342 | 0.002380 | 0.002400 | 0.002392 | 0.002402 |
+| `LappedPlates` by 5 mm, no connection | 0.05253 | 0.05493 | 0.05557 | 0.05391 | 0.05522 | 0.05572 |
+
+The stress of `HeadedPin` goes from 7.37 to 6.95 MPa with Gmsh and from 7.05 to 6.94 with ours. The pin with a gap ends at 4.22 MPa with both, from 4.49 and 4.30, and the pin in contact at 4.33 with both, from 4.47 and 4.38. A roller tied along a line has no limit to go to with either mesher: a line takes no force without sinking in, so finer elements give more.
+
+**Contacts that can open** are solved in passes, each with a new factorization, until the faces hardly overlap. On meshes of ours a thin pin in its hole took all 40 passes and then ended with a warning. The facets of the two meshes end at slightly different places at the rim, so some points of the contact hold only a sliver, down to 0.01% of their surroundings, and had as little stiffness. This can happen with any two meshes that do not match. Such points now have the stiffness of a whole one (`PENALTY` in `packages/solver-cpu/src/contact.ts`), which the result does not depend on. `PinInBlock` with a contact that can open, in seconds for the solve:
+
+| Radius of the pin, mm | Size, mm | Ours before | Passes | Ours now | Passes | Gmsh |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | 5 | 93 | 40 | 15 | 2 | 5 |
+| 1 | 12 | 56 to 58 | 40 | 9 | 2 | 1 |
+| 1.5 | 24 | 42 | 40 | 7 | 2 | |
+| 2 | 4 | 11 | not counted | 10 | 2 | 12 |
+| 5 | 4 | 5 | 2 | 4 | 2 | 5 |
+
+What is left at the thinnest pin is from the nodes: 9,696 against 6,436 at 5 mm, and 7,651 against 2,309 at 12 mm.
+
+**The estimate of the nodes** was fitted to Gmsh ([Sizes on faces](#sizes-on-faces)). Ours has 1.3 to 1.4 times as many with finer faces. The limit holds in any case, for all bodies together, and the note about larger elements says so when they had to be. With many bodies ours can take long, 22 seconds for 64 tight pins. It runs in the worker that a stop ends, with the same three minutes as before.
 
 ## Solving
 
@@ -557,7 +630,7 @@ One mesh has an element that the app refuses: the block with a tangent ball, wit
 | `thick-pipe` | 4.12 | 10,438 | 7,830 | 1.5 on face 3 | 34,525 | 24,321 | 1.46 |
 | `tiny-details` | 18.1 | 13,677 | 2,953 | 6 on face 0 | 34,839 | 18,187 | 1.39 |
 
-So the sizes on faces add up to 1.6 times as many nodes as the app expects, 1.4 times in the median, and never far fewer. The rest of a mesh is above the estimate by as much on plain parts, and by more where details or thin walls decide, which it does not know. The app should raise its factors when it changes to this mesher. If the estimate is too low nothing breaks: the node limit holds, and the elements get larger. `estimate.accuracy.ts` checks that the added nodes stay between half and twice the estimate.
+So the sizes on faces add up to 1.6 times as many nodes as the app expects, 1.4 times in the median, and never far fewer. The rest of a mesh is above the estimate by as much on plain parts, and by more where details or thin walls decide, which it does not know. The app keeps its factors, which are for both meshers. If the estimate is too low nothing breaks: the node limit holds, and the elements get larger. `estimate.accuracy.ts` checks that the added nodes stay between half and twice the estimate.
 
 **Against theory.** `validation-plate`, the plate with a hole of [Solver accuracy on these meshes](#solver-accuracy-on-these-meshes) but with 1.5 mm asked for on the wall of the hole in place of more elements around a circle, has Kt 1.1% above the fit of Heywood with 5,506 nodes. Nearby meshes are between -0.2% and 1.1%, one with elements 1.5 times smaller is at 1.3%, and the true value for this part is about 1.4% above the fit. The same plate with 1.5 mm everywhere has 149,970 nodes.
 
@@ -567,7 +640,7 @@ Without the option `bodies` a file with several bodies is refused, as before. Wi
 
 - `"bodies": {}` gives each body a mesh of its own, all in one answer.
 - `"only": [0, 2]` leaves out the others. The numbers are those that `read_step` gives the bodies, from 0.
-- `"share": true` gives bodies that touch the same nodes there ([below](#bodies-that-share-nodes)).
+- `"share": true` gives bodies that touch the same nodes there ([below](#bodies-that-share-nodes)). `"share": [[0, 1], [2, 4]]` does so within each group, and all other bodies keep nodes of their own.
 - `"fuse": "touching"` joins all bodies that touch or overlap before they are meshed. `"fuse": [[0, 1], [2, 4]]` joins those of each group, which have to become one piece, and nothing else.
 
 **Only a build with the feature `joining` can join.** The feature `mesher` alone is much smaller (see [In the browser](#in-the-browser)). It does all of the above but `fuse`, which it refuses with the code `no-joining` and "this build of the mesher can not join bodies, only mesh them apart". The Rust tests run on both in CI. The qualification list is checked with `joining`, the accuracy with the committed file, and the bar of two bodies below with a file that `build:joining` makes.
@@ -611,6 +684,8 @@ The coarsest mesh of the rod still has 46,128 nodes, because its thread needs th
 ### Bodies that share nodes
 
 With `"bodies": {"share": true}` bodies that touch have the same nodes and the same triangles where they do, and every element keeps the number of its body. So they hold together without anything else, and each can have its own material. It works in the build of the app and needs no union. `only` can be used with it, and `fuse` in a build that can join: then the groups are joined first. Without `share`, and with `"share": false`, every answer is byte for byte what it was.
+
+**Groups.** With a list of groups only bodies of the same group share nodes. Nothing is asked of two bodies in different groups: they may touch, overlap or lie along a line, as without `share`, and each has its own nodes and triangles there. A group has to be one piece in the end, or the call is refused with the two bodies that do not hang together. A body can be in one group only. The code is `unmeshed`. Node limit and sizes on faces count for all bodies together, as with `true`.
 
 **The method.** A common wall is where two faces are on the same surface and turn their backs to each other.
 
@@ -877,8 +952,7 @@ The curved elements of the first two are at the limit because the mesher works t
 
 ## What is missing
 
-- **Bodies that share nodes where they overlap or touch along a line.** They are refused. The app does not ask for shared nodes yet (see [Bodies that share nodes](#bodies-that-share-nodes)).
-- **Finer elements at chosen faces in the app.** The mesher makes them, but the app passes a size on a face to Gmsh only: see [Sizes on faces](#sizes-on-faces) for what our mesher takes and answers.
+- **Bodies that share nodes where they overlap or touch along a line.** They are refused. See [Bodies that share nodes](#bodies-that-share-nodes). The app asks for it without a connection and for fused bodies, and Gmsh then makes the mesh.
 - **Three test files are refused** although they hold a solid: `openzcad_e_nurbs_fillet_plate`, whose edges are 0.9 mm off a face, `shapr_untrimmed_nurbs_domain`, whose surface crosses itself, and `mambo_b1_untrimmed_nurbs`, which the STEP reader refuses because an edge starts 0.00006 mm beside its curve.
 - **A solid in separate pieces** is refused, because a support on one does not hold the other. With `separate_lumps` it is meshed.
 - **Edges that stay straight.** In the seed holder tray, whose pocket walls touch at an angle of zero, 236 at 12 mm, 228 at 5 mm and 315 at 2 mm with the node limit. In WebAssembly, three other files have 2 each, at 12 or 5 mm. An ordinary native build has them in other places: the filleted block has none in WebAssembly and 6 there, at 12 mm.
@@ -934,14 +1008,15 @@ These features of the app call Gmsh, and each has to be replaced before it can l
 
 | Feature | Where | What it needs |
 | --- | --- | --- |
-| Files with several bodies: fused, tied, in contact or carried | `meshStepFile` | Our mesher meshes them apart or with the same nodes where they touch ([Several bodies](#several-bodies)). It joins them only in a build that is not in the app. The app does not ask ours yet |
-| Finer elements at chosen faces | `meshStepFile` | Our mesher can do it; the app does not pass the sizes yet |
-| Connections in a study | `meshStepFile` | The same as several bodies. A file with one body has nothing to connect, but a study may still hold a connection |
+| Bodies that overlap, without a connection or fused | `meshStepFile` | A union. The build in the app can not join, as that would more than double it ([In the browser](#in-the-browser)). `OverlappingTBar` is one |
+| Bodies that touch only along a line or at a point, without a connection or fused | `meshStepFile` | The same. `RollerOnPlate` without a connection is one. Tied or in contact it is meshed by ours |
+| Bodies with a gap of 4 to 40 millionths of the smaller one, without a connection or fused | `meshStepFile` | A rule whether they touch. Gmsh leaves them apart, so the run stops because one is loose |
+| Fused bodies that do not touch each other | `meshStepFile` | Nothing: Gmsh refuses them too |
 | Parts that ours refuses, or for which its elements are too flat | `meshStepFile` | See [What is missing](#what-is-missing) |
 | Whether an uploaded part is a closed solid | `inspectStepFile` | A check of the solid by Remus |
 | A picture of a part whose surface OpenCASCADE can not show | `inspectStepFile` | Files that Remus reads and OpenCASCADE does not show, or a message |
 | **Close the gaps** | `repairStepFile` | Repair by Remus, and writing the part as STEP |
-| The validation page: the plate with a hole and the 100,000 unknowns | `runValidationBenchmark.ts` | Finer elements at the hole. The second case could use ours today |
+| The validation page: the plate with a hole and the 100,000 unknowns | `runValidationBenchmark.ts` | The change itself, and new values to compare with. The second case could use ours today |
 
 ### The bracket sample
 
@@ -1066,7 +1141,7 @@ Of the 59 bodies of the [Qualification list](#qualification-list), written as ST
 - **Only ours:** `embossed-text` at medium, where the worst element of Gmsh is too flat.
 - **Neither:** `pipe-tee`. OpenCASCADE shows two of its faces with no area. Ours meshes it, but the app can not tell its faces apart, and Gmsh takes them for damaged.
 
-Of the files in this repository the app meshes `SlottedBlock`, whose slot is 0.01 mm wide, only with Gmsh, and all files with several bodies: `OverlappingTBar`, `TouchingTBar`, `SeriesBars`, `StripOnPlate`, `PinInBlock`, `SteppedPin`, `HeadedPin`, `LappedPlates`, `RollerOnPlate` and `DiagonalWedges`. `DisjointBars` is meshed by neither until its bars are connected, and then by Gmsh.
+Of the files in this repository only Gmsh meshes `SlottedBlock`, whose slot is 0.01 mm wide, `OverlappingTBar`, and `RollerOnPlate` while nothing connects its two bodies. `DisjointBars` is meshed by neither as one piece, since its bars are 5 mm apart.
 
 ### At a million unknowns
 

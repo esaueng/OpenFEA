@@ -6,7 +6,7 @@ import * as intake from "@openfea/mesh-intake";
 import type { CoreVolumeMeshArtifact, StepAttributionTessellation } from "@openfea/mesh-intake";
 import { stepCurvedFaces, stepPartMeasure } from "../meshLocalSizing";
 import { readStepFileForDisplay } from "../stepDisplayTessellation";
-import { stepAttributionForRegistry, stepFaceRegistryFromBase64, type StepFaceRegistry } from "../stepFaces";
+import { stepAttributionForRegistry, stepBodyShapeForMesh, stepFaceRegistryFromBase64, type StepFaceRegistry } from "../stepFaces";
 import { loadCadReaderFromDisk } from "../testing/cadReader";
 import { stepParts } from "../testing/stepParts";
 import type { MeshWorkerPayloads } from "./meshProtocol";
@@ -21,10 +21,11 @@ vi.mock("./stepDisplayWorkerClient", () => ({
 }));
 
 type Vec3 = [number, number, number];
+type Payload = MeshWorkerPayloads["meshStepFile"];
 
 const registryOf = (step: string) => stepFaceRegistryFromBase64(Buffer.from(step, "utf8").toString("base64"));
 
-async function mesh(step: string, attribution: StepAttributionTessellation, options: Partial<MeshWorkerPayloads["meshStepFile"]> & { sizeMm: number }, library: typeof intake = intake) {
+async function mesh(step: string, attribution: StepAttributionTessellation, options: Omit<Partial<Payload>, "ownMesher"> & { sizeMm: number; ownMesher?: Partial<Payload["ownMesher"]> }, library: typeof intake = intake) {
   const { sizeMm, ...payload } = options;
   const bytes = new TextEncoder().encode(step);
   return meshWithOwnMesher(library, await loadCadReaderFromDisk(), {
@@ -32,8 +33,8 @@ async function mesh(step: string, attribution: StepAttributionTessellation, opti
     elementOrder: 2,
     meshSizeMm: sizeMm,
     attribution,
-    ownMesher: { sizeMm, minSizeMm: sizeMm / 5, maxNodes: 100_000 },
-    ...payload
+    ...payload,
+    ownMesher: { sizeMm, minSizeMm: sizeMm / 5, maxNodes: 100_000, ...payload.ownMesher }
   }, () => {});
 }
 
@@ -51,13 +52,13 @@ function facesOf({ surfaceFacets }: CoreVolumeMeshArtifact): Map<string, { area:
 }
 
 /** Each face id of the mesh is on the face that has it in the project. The facets are flat, so round faces differ a little. */
-function expectFacesInPlace(artifact: CoreVolumeMeshArtifact, registry: StepFaceRegistry, sizeMm: number) {
+function expectFacesInPlace(artifact: CoreVolumeMeshArtifact, registry: StepFaceRegistry, sizeMm: number, flatWithin = 0.06) {
   const found = facesOf(artifact);
   expect([...found.keys()].sort()).toEqual(registry.faces.map(({ faceId }) => faceId).sort());
   for (const face of registry.faces) {
     const { area, centroid } = found.get(face.faceId)!;
     const isPlane = face.surfaceType === "planar";
-    expect(Math.abs(area / face.area - 1), `area of ${face.faceId}`).toBeLessThan(isPlane ? 0.06 : 0.25);
+    expect(Math.abs(area / face.area - 1), `area of ${face.faceId}`).toBeLessThan(isPlane ? flatWithin : 0.25);
     expect(Math.hypot(...centroid.map((value, axis) => value - face.centroid[axis]!)), `centre of ${face.faceId}`).toBeLessThan(0.35 * sizeMm);
   }
 }
@@ -73,6 +74,8 @@ function countedInOrder(part: StepAttributionTessellation, order: readonly numbe
   };
 }
 
+const faceCountsOf = ({ meshes, faces }: StepFaceRegistry) => meshes.map((_, body) => faces.filter(({ meshIndex }) => meshIndex === body).length);
+
 const partNamed = (name: string) => stepParts.find(([candidate]) => candidate === name)![1]();
 
 describe("faces of a mesh by our own mesher", { timeout: 240_000 }, () => {
@@ -84,14 +87,14 @@ describe("faces of a mesh by our own mesher", { timeout: 240_000 }, () => {
     const attribution = stepAttributionForRegistry(registry);
     // Its worst element is refused, but its faces count too.
     const isFlat = name === "SlottedBlock";
-    const making = mesh(step, attribution, { sizeMm: size, curvatureSegments }, isFlat ? { ...intake, enforceWasmMeshQualityGate: () => ({}) as never } : intake);
-    if (registry.meshes.length > 1) {
-      await expect(making).rejects.toMatchObject({ name: "CadRefusal" });
-      return;
-    }
+    const several = registry.meshes.length > 1;
+    const making = mesh(step, attribution, { sizeMm: size, curvatureSegments, ...(several ? { ownMesher: { bodies: { faceCounts: faceCountsOf(registry), share: false } } } : {}) }, isFlat ? { ...intake, enforceWasmMeshQualityGate: () => ({}) as never } : intake);
     const { artifact } = await making;
     expect(artifact.metadata.diagnostics).toContain("openfea mesher meshStepFile (faces by number)");
-    expectFacesInPlace(artifact, registry, size);
+    // The round ends of pins are polygons here, and one with eight sides has 10% less area.
+    expectFacesInPlace(artifact, registry, size, several ? 0.1 : 0.06);
+    // Where two bodies touch, the vote can not tell their faces apart.
+    if (several) return;
     // The vote by place, which Gmsh's meshes go by, gives every face the same id.
     const byNumber = artifact.surfaceFacets.map(({ sourceFaceId }) => sourceFaceId);
     const { sets } = intake.attributeFacetsToStepFaces(artifact, attribution);
@@ -125,6 +128,91 @@ describe("faces of a mesh by our own mesher", { timeout: 240_000 }, () => {
     const attribution = stepAttributionForRegistry(await registryOf(step));
     const joined = { ...attribution, faceIds: attribution.faceIds.slice(0, -1), triangleFaceIndex: attribution.triangleFaceIndex.map((face) => Math.min(face, attribution.faceIds.length - 2)) };
     await expect(mesh(step, joined, { sizeMm: 5 })).rejects.toMatchObject({ name: "CadRefusal", code: "unsupported" });
+  });
+});
+
+describe("several bodies in a mesh by our own mesher", { timeout: 240_000 }, () => {
+  const named = (registry: StepFaceRegistry) => registry.meshes.map((_, body) => ({ name: `body:step-object-${body + 1}`, shape: stepBodyShapeForMesh(registry, body)! }));
+  /** The volume in mm³ of the elements with each name. */
+  const volumes = ({ elements, nodes: { coordinates } }: CoreVolumeMeshArtifact) => {
+    const found: Record<string, number> = {};
+    for (const { connectivity, physicalName = "none" } of elements) {
+      const [o, a, b, c] = [0, 1, 2, 3].map((corner) => coordinates.slice(3 * connectivity[corner]!, 3 * connectivity[corner]! + 3)) as [number[], number[], number[], number[]];
+      const [u, v, w] = [a, b, c].map((point) => point.map((value, axis) => value - o[axis]!)) as [number[], number[], number[]];
+      found[physicalName] = (found[physicalName] ?? 0) + 1e9 / 6 * (u[0]! * (v[1]! * w[2]! - v[2]! * w[1]!) - u[1]! * (v[0]! * w[2]! - v[2]! * w[0]!) + u[2]! * (v[0]! * w[1]! - v[1]! * w[0]!));
+    }
+    return found;
+  };
+  const pieces = ({ artifact }: { artifact: CoreVolumeMeshArtifact }) => artifact.metadata.connectedComponentCount;
+
+  it("have nodes of their own, or are one piece where they touch, all or in groups", async () => {
+    const step = await partNamed("ThreeBars");
+    const registry = await registryOf(step);
+    const attribution = stepAttributionForRegistry(registry);
+    const shared = (share: boolean | number[][]) => mesh(step, attribution, { sizeMm: 8, ownMesher: { bodies: { faceCounts: [6, 6, 6], share } } });
+    const [apart, all, two, others] = [await shared(false), await shared(true), await shared([[1, 0]]), await shared([[1, 2]])];
+    expect([apart, all, two, others].map(pieces)).toEqual([3, 1, 2, 2]);
+    expect([apart, all, two, others].map(({ multiBodyFusion }) => multiBodyFusion)).toEqual([undefined, { inputVolumeCount: 3, fusedVolumeCount: 1 }, { inputVolumeCount: 3, fusedVolumeCount: 2 }, { inputVolumeCount: 3, fusedVolumeCount: 2 }]);
+    // Only the faces inside a piece are gone. Those of a tie or a contact stay, on both bodies.
+    const ends = (x: number) => registry.faces.filter(({ centroid }) => Math.abs(centroid[0] - x) < 1e-6).map(({ faceId }) => faceId);
+    expect([ends(30), ends(60)].map((faces) => faces.length)).toEqual([2, 2]);
+    const gone = ({ artifact }: { artifact: CoreVolumeMeshArtifact }) => registry.faces.map(({ faceId }) => faceId).filter((faceId) => !facesOf(artifact).has(faceId));
+    expect([apart, all, two, others].map(gone)).toEqual([[], [...ends(30), ...ends(60)].sort((left, right) => registry.faces.findIndex(({ faceId }) => faceId === left) - registry.faces.findIndex(({ faceId }) => faceId === right)), ends(30), ends(60)]);
+    await expect(shared([[0, 2]])).rejects.toMatchObject({ name: "CadRefusal", code: "unmeshed", message: expect.stringContaining("do not touch") });
+  });
+
+  it("keep the part of a face that no other body covers", async () => {
+    const step = await partNamed("StripOnPlate");
+    const registry = await registryOf(step);
+    const { artifact } = await mesh(step, stepAttributionForRegistry(registry), { sizeMm: 8, ownMesher: { bodies: { faceCounts: [6, 6], share: true } } });
+    const top = registry.faces.find(({ meshIndex, centroid }) => meshIndex === 0 && centroid[2] === 10)!;
+    expect(top.area).toBeCloseTo(4_000, 3);
+    expect(facesOf(artifact).get(top.faceId)!.area).toBeCloseTo(3_600, 6);
+  });
+
+  it("are called what the project calls them, also where it counts bodies and faces in another order", async () => {
+    const step = await partNamed("SeriesBars");
+    const registry = await registryOf(step);
+    const attribution = stepAttributionForRegistry(registry);
+    const options = { sizeMm: 8, bodyIdentities: named(registry) };
+    const inOrder = await mesh(step, attribution, { ...options, ownMesher: { bodies: { faceCounts: [6, 6], share: true } } });
+    expect(volumes(inOrder.artifact)).toEqual({ "body:step-object-1": expect.closeTo(24_000, 3), "body:step-object-2": expect.closeTo(16_000, 3) });
+    expect(pieces(inOrder)).toBe(1);
+    // Nobody is told that bodies with materials of their own were joined.
+    expect(inOrder.multiBodyFusion).toBeUndefined();
+    const reversed = countedInOrder(attribution, attribution.faceIds.map((_, face) => 11 - face));
+    const turned = await mesh(step, reversed, { ...options, ownMesher: { bodies: { faceCounts: [6, 6], share: true } } });
+    expect(turned.artifact.metadata.diagnostics).toContain("openfea mesher meshStepFile (faces by place)");
+    expect(volumes(turned.artifact)).toEqual({ "body:step-object-1": expect.closeTo(16_000, 3), "body:step-object-2": expect.closeTo(24_000, 3) });
+    expect(facesOf(turned.artifact)).toEqual(facesOf(inOrder.artifact));
+    // The first body of the project is the second of the file, and its faces are where they were.
+    const long = Math.max(...registry.faces.map(({ centroid }) => centroid[0]));
+    const end = registry.faces.find(({ centroid }) => centroid[0] === long)!;
+    const only = await mesh(step, reversed, { ...options, localSizing: [{ id: "end", faceId: end.faceId, size: 2 } as never], ownMesher: { bodies: { faceCounts: [6, 6], only: [0], share: false } } });
+    expect(volumes(only.artifact)).toEqual({ "body:step-object-1": expect.closeTo(16_000, 3) });
+    expect([...facesOf(only.artifact).keys()].sort()).toEqual(registry.faces.filter(({ meshIndex }) => meshIndex === 1).map(({ faceId }) => faceId).sort());
+    expect(only.localSizing).toMatchObject({ applied: [{ targetId: "end", faceId: end.faceId, size: 2 }], unmatched: [] });
+    const facets = (faceId: string) => only.artifact.surfaceFacets.filter(({ sourceFaceId }) => sourceFaceId === faceId).length;
+    expect(facets(end.faceId)).toBeGreaterThan(4 * facets(registry.faces.find(({ meshIndex, centroid }) => meshIndex === 1 && centroid[0] === 60)!.faceId));
+  });
+
+  it("are not guessed where two lie in the same place", async () => {
+    const step = await partNamed("SeriesBars");
+    const attribution = stepAttributionForRegistry(await registryOf(step));
+    // The project has the first body twice.
+    const first = attribution.indices.length / 2;
+    const twice = { ...attribution, indices: Uint32Array.from([...attribution.indices.subarray(0, first), ...attribution.indices.subarray(0, first)]) };
+    await expect(mesh(step, twice, { sizeMm: 8, ownMesher: { bodies: { faceCounts: [6, 6], share: true } } })).rejects.toMatchObject({ name: "CadRefusal", code: "unsupported" });
+  });
+
+  it.each([false, true])("stay within the node limit together, as one piece: %s", async (share) => {
+    const step = await partNamed("SeriesBars");
+    const attribution = stepAttributionForRegistry(await registryOf(step));
+    for (const elementOrder of [1, 2] as const) {
+      const { artifact, mesh: made } = await mesh(step, attribution, { sizeMm: 1.5, elementOrder, ownMesher: { maxNodes: 5_000, bodies: { faceCounts: [6, 6], share } } });
+      expect(artifact.metadata.nodeCount).toBeLessThanOrEqual(5_000);
+      expect(made.coarsening ?? made.stretching).not.toBeNull();
+    }
   });
 });
 

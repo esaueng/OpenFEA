@@ -2,23 +2,9 @@ import { describe, expect, it } from "vitest";
 import type { Study } from "@openfea/schema";
 import { hasCountedMesh, mesherOf, refusalOf, stretchingNotes, wasStopped, whyNotOurMesher } from "./meshMaker";
 
-const oneBody = { meshes: [{ positions: [0, 0, 0] }] } as never;
-const study = (change: Partial<Study> = {}) => ({ contacts: [], meshSettings: {}, ...change }) as unknown as Study;
-
-describe("whyNotOurMesher", () => {
-  it("finds nothing against one body in millimetres", () => {
-    expect(whyNotOurMesher(study(), oneBody, "mm")).toBeNull();
-  });
-
-  it.each<[string, Parameters<typeof whyNotOurMesher>]>([
-    ["several-bodies", [study(), { meshes: [{ positions: [0, 0, 0] }, { positions: [0, 0, 0] }] } as never, "mm"]],
-    ["several-bodies", [study(), { meshes: [] }, "mm"]],
-    ["local-sizes", [study({ meshSettings: { localSizing: [{}] } } as never), oneBody, "mm"]],
-    ["connections", [study({ contacts: [{}] } as never), oneBody, "mm"]],
-    ["units", [study(), oneBody, "m"]]
-  ])("says %s", (code, given) => {
-    expect(whyNotOurMesher(...given)?.code).toBe(code);
-  });
+it("is only against parts that are not in millimetres", () => {
+  expect(whyNotOurMesher("mm")).toBeNull();
+  expect(whyNotOurMesher("m")?.code).toBe("units");
 });
 
 it("knows a mesh from an estimate, whichever mesher made it", () => {

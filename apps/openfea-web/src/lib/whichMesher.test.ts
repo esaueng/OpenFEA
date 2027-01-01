@@ -11,7 +11,7 @@ import { stepFaceRegistryFromBase64, type StepFaceRegistry } from "../stepFaces"
 import { loadCadReaderFromDisk } from "../testing/cadReader";
 import { runMeshOperation } from "../workers/meshOperations";
 import type { MeshWorkerPayloads, MeshWorkerPhase, MeshWorkerResults } from "../workers/meshProtocol";
-import { generateTouchingTBarStep } from "../../../../libs/openfea-mesh-intake/src/stepFixtures";
+import { generateOverlappingTBarStep, generateTouchingTBarStep } from "../../../../libs/openfea-mesh-intake/src/stepFixtures";
 import { cancelWasmMeshing, generateWasmMeshForStudy, type WasmMeshPhaseProgress } from "./wasmMeshing";
 
 type StepPayload = MeshWorkerPayloads["meshStepFile"];
@@ -182,16 +182,32 @@ describe("the mesh of a STEP part", { timeout: 120_000 }, () => {
     expect(requests).toEqual(["openfea"]);
   });
 
-  it("comes from Gmsh at once for a study with local sizes or several bodies", async () => {
-    const face = block.registry.faces.find(({ cylinder }) => cylinder?.interior)!;
+  it("has the sizes on faces that ours was given, and says which it could not use", async () => {
     const { meshLocalSizeForFace } = await import("../meshLocalSizing");
-    const rule = meshLocalSizeForFace({ id: face.faceId, label: "Bore" }, 4, block.registry, "size-1");
-    const sized = await mesh(block, { meshSettings: { preset: "medium", status: "not_started", targetSizeMm: 8, localSizing: [rule] } });
-    expect(sized.summary.mesher).toEqual({ name: "gmsh", reason: { code: "local-sizes", message: "the study has local sizes" } });
+    const bore = block.registry.faces.find(({ cylinder }) => cylinder?.interior)!;
+    const end = block.registry.faces.find(({ centroid }) => centroid[0] === 0)!;
+    const rules = [meshLocalSizeForFace({ id: bore.faceId, label: "Bore" }, 2, block.registry, "size-1"), meshLocalSizeForFace({ id: end.faceId, label: "End" }, 9, block.registry, "size-2"), { ...meshLocalSizeForFace({ id: end.faceId, label: "Lost" }, 2, block.registry, "size-3"), faceId: "step-face-99", fingerprint: "" }];
+    const plain = await mesh(block);
+    const { summary, log } = await mesh(block, { meshSettings: { preset: "medium", status: "not_started", targetSizeMm: 7, localSizing: rules } });
+    expect(requests).toEqual(["openfea", "openfea"]);
+    expect(summary.mesher).toEqual({ name: "openfea" });
+    expect(summary.nodes).toBeGreaterThan(1.5 * plain.summary.nodes!);
+    expect(summary.density!.localSizing).toMatchObject({ requested: 3, applied: [{ id: "size-1", faceId: bore.faceId, sizeMm: 2 }] });
+    expect(summary.warnings).toEqual([
+      "Local size on Lost was not applied: the face is not on this part. Pick the face again.",
+      "Local size on End was not applied: it is not finer than the element size of the rest of the part."
+    ]);
+    expect(log.some((line) => GMSH_IS_NAMED.test(line))).toBe(false);
+  });
+
+  it("is one piece of bodies that touch, and comes from Gmsh where they overlap", async () => {
     const joined = await mesh(await partOf(await generateTouchingTBarStep()));
-    expect(joined.summary.mesher).toEqual({ name: "gmsh", reason: { code: "several-bodies", message: "the file has several bodies" } });
-    expect(requests).toEqual(["gmsh", "gmsh"]);
-    expect(joined.log.filter((line) => GMSH_IS_NAMED.test(line))).toHaveLength(1);
+    expect(joined.summary).toMatchObject({ mesher: { name: "openfea" }, warnings: ["The STEP file contains 2 solid bodies that touch. They were meshed as one piece."] });
+    expect(payloads[0]!.ownMesher!.bodies).toEqual({ faceCounts: [7, 6], share: true });
+    const overlapping = await mesh(await partOf(await generateOverlappingTBarStep()));
+    expect(requests).toEqual(["openfea", "openfea", "gmsh"]);
+    expect(overlapping.summary.mesher).toMatchObject({ name: "gmsh", reason: { code: "unsupported", message: expect.stringContaining("they overlap") } });
+    expect(overlapping.log.filter((line) => GMSH_IS_NAMED.test(line))).toHaveLength(1);
   });
 
   it("says that longer elements change the results, where they do", async () => {

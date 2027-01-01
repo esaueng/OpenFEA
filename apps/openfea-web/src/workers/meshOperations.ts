@@ -92,7 +92,7 @@ async function meshStepFileOurselves(
   if (!loadCadReader) throw new CadRefusal("stopped", "it is not there");
   const start = performance.now();
   reportPhase("load");
-  const { artifact, mesh, attribution } = meshWithOwnMesher(intake, await loadCadReader(), payload, reportPhase);
+  const { artifact, mesh, attribution, localSizing, multiBodyFusion } = meshWithOwnMesher(intake, await loadCadReader(), payload, reportPhase);
   const packed = packCoreVolumeMeshArtifact(artifact);
   const qualityMetrics = meshQualityMetricsForPacked(packed);
   const { coarsening, stretching, straightened } = mesh;
@@ -106,6 +106,8 @@ async function meshStepFileOurselves(
     totalMs: performance.now() - start,
     mesher: "openfea",
     attribution,
+    ...(localSizing ? { localSizing } : {}),
+    ...(multiBodyFusion ? { multiBodyFusion } : {}),
     ...(qualityMetrics ? { qualityMetrics } : {}),
     ...(isLinear ? {} : { elevation: straightened.length ? "partly_straight" as const : "curved" as const }),
     ...(straightened.length && !isLinear ? { straightenedEdgeCount: straightened.length } : {}),
