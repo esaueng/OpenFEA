@@ -21,7 +21,11 @@ export type ContactPairResult = {
   initialAdjustment: number;
 };
 
-/** Contact stiffness relative to E / facet size, with E of the softer of the two parts. Augmentation makes the answer independent of it. */
+/**
+ * Contact stiffness relative to E / facet size, with E of the softer of the two parts. Augmentation makes the answer independent of it.
+ * A point that only holds a sliver, beside the rim of the other surface, gets as much more as it has less area. With little stiffness
+ * of its own every pass would take away only a small part of its overlap, and one such point kept all passes going.
+ */
 const PENALTY = 10;
 /** Pressures below this share of contact stiffness times displacement are rounding errors. */
 const ROUNDING = 1e-12;
@@ -63,7 +67,7 @@ export class ContactForces {
   constructor(model: NormalizedOpenFEAModel, private readonly pairs: ContactPair[], readonly points: ContactPoints) {
     const modulus = softestAtNodes(model);
     this.nodeCount = model.counts.nodes;
-    this.penalty = points.facetSize.map((size, point) => (PENALTY * points.nodes[point].reduce((least, node) => Math.min(least, modulus[node]), Infinity)) / size);
+    this.penalty = points.facetSize.map((size, point) => (PENALTY * points.nodes[point].reduce((least, node) => Math.min(least, modulus[node]), Infinity)) / (size * points.coverage[point]));
     this.pressure = new Float64Array(points.count);
     this.shear = new Float64Array(points.count * 3);
     this.slipOrigin = new Float64Array(points.count * 3);

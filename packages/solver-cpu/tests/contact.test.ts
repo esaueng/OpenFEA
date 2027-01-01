@@ -185,6 +185,26 @@ describe("contact that can separate", () => {
     expect(highest(10.06) / highest(10)).toBeLessThan(1.5);
   });
 
+  test("a sliver at the rim does not keep the passes going", () => {
+    // The rim of the smaller block ends so close behind a row of nodes of the larger one that they hold 1.5 to 0.01% of their
+    // surroundings. Each pass took away as small a part of their overlap, so there were 40 of them.
+    for (const over of [0.06, 0.01, 0.002, 0.0005]) {
+      const model = assembly([
+        { prefix: "base.", offset: [0, 0, 0], model: barModel({ size: [20, 12, 12], cells: [2, 6, 6], order: "Tet10" }) },
+        { prefix: "top.", offset: [20, 0, 0], model: barModel({ size: [20, 10 + over, 10 + over], cells: [2, 3, 3], order: "Tet10" }) }
+      ]);
+      const { diagnostics } = solved(push({
+        ...model,
+        boundaryConditions: [{ name: "clamp", type: "fixed", nodeSet: "base.leftNodes", components: ["x", "y", "z"] }],
+        meshConnections: [{ type: "contact", source: "top.left", target: "base.right", separation: true }]
+      }, [-10_000, 0, 0]));
+      const { augmentations, pairs: [pair] } = diagnostics.nonlinear.contact!;
+      expect(augmentations, `${over} mm`).toBeLessThanOrEqual(6);
+      expect(diagnostics.nonlinear.warning).toBeUndefined();
+      expect(pair.force[0]).toBeCloseTo(-10_000, 0);
+    }
+  });
+
   test("matches Hertz pressure under a crowned punch", () => {
     // Plane strain, half of the width by symmetry at y = 0.
     const [radius, force, poissonRatio] = [100, 400, 0.3];
