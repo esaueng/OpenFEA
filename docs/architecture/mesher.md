@@ -75,7 +75,7 @@ The feature `mesher` of `openfea-cad` adds four calls. All take a size and optio
 
 `cad_mesh_step_with` and `cad_mesh_arena_with` do the same and take the options as a JSON document in place of single numbers: `{"size": 6, "minSize": 1.2, "elementsPerCircle": 12, "maxNodes": 100000, "faceSizes": [{"face": 5, "size": 1.5}]}`. Only `size` is needed, and a name that is not known is refused. A file with several bodies needs `bodies` too (see [Several bodies](#several-bodies)). The document comes from `cad_alloc` like the file, and both are given back by the call. The two older calls give the same bytes as before.
 
-The head of the answer has `minSicn`, the lowest SICN of the curved elements. The committed `cad.wasm` is built with the feature, which makes it grow from 3.11 MB to 5.02 MB, and from 1.12 MB to 1.80 MB compressed. It meshes several bodies of a file apart or with the same nodes where they touch. What joins bodies is not in it, as the boolean operations of the kernel would make it 11.46 MB, 4.13 MB compressed (see [Several bodies](#several-bodies)).
+The head of the answer has `minSicn`, the lowest SICN of the curved elements. The committed `cad.wasm` is built with the feature, which makes it grow from 3.11 MB to 5.06 MB, and from 1.12 MB to 1.81 MB compressed. It meshes several bodies of a file apart or with the same nodes where they touch. What joins bodies is not in it, as the boolean operations of the kernel would make it 11.48 MB, 4.14 MB compressed (see [Several bodies](#several-bodies)).
 
 Times of one mesh in a worker of headless Chromium, in seconds, as processor time of the worker. The median of three runs, but one run for the three parts at the end, which had to be made coarser to fit the node limit of 166,666. Other work ran on the machine at the same time, for ours and for Gmsh alike. So they are higher than on a quiet machine, and only good for a comparison with each other.
 
@@ -621,6 +621,11 @@ With `"bodies": {"share": true}` bodies that touch have the same nodes and the s
 5. Each body is filled by itself, which leaves its surface as it is.
 6. The middle nodes get their places in one mesh of all bodies, so an edge on a wall is curved or straight for both.
 7. Every body then has to pass all the checks of a body alone. The walls are found again by their nodes alone, and two nodes in one place that are not the same one are an error. `apart` looks for everything else: wherever two bodies share no node, their exact faces have to be far enough from each other. It knows nothing of how the walls were found.
+8. `clash` looks at the finished curved boundary of all bodies, because elements that are large against a small gap reach into each other though the exact faces do not. See below.
+
+**Small gaps.** A curved element is a little off its face. Round a bore of 10 mm with eight elements that is up to 0.004 mm, so with a clearance of 0.002 mm the elements of the pin and of the block would overlap. `clash` holds every boundary triangle against all those of other bodies near it, with its six nodes. Two without common nodes are quartered until a plane is between the hulls of their Bernstein control points, or a parabola, which fits two faces that run beside each other, or until they are flat and have a distance. What is not known after 100,000 pieces of a pair, or 20 million in all, counts as an overlap, so nothing is passed over for lack of time. Two with a common node, where a face leaves a wall, may not be behind each other by more than what counts as touching. That is looked at in places that get closer to the common nodes by halves.
+
+Where two faces overlap all of their triangles that are further off them than a quarter of the gap get smaller ones, and all is meshed again, up to six times. If the elements still overlap after that, or if the node limit has no room for smaller ones, the bodies are refused.
 
 **What was looked at and not done:**
 
@@ -638,7 +643,7 @@ With `"bodies": {"share": true}` bodies that touch have the same nodes and the s
 | from there to 40 millionths | to 0.0016 mm | Refused, with the distance and both limits |
 | from 40 millionths on | from 0.0016 mm | They are apart and share nothing, and a mesh has the gap between them |
 
-To each limit comes a millionth of a millionth of the largest coordinate, for what numbers lose far from the origin. The first limit can not be higher, because the triangulation that a mesh starts from has to have a node within 5 millionths of every corner. The refusal in between is there so that a fault in a file is not taken for a gap that is meant, nor a fine gap for a fault. A distance just beside a limit is known to 2% of it. Bodies that are apart are in the same mesh, each in its own piece.
+Far from the origin numbers lose places. What they lose is taken as eight units in the last place of the largest coordinate, and as two millionths of a millionth of it for bodies with spline faces, where the search for the closest point ends at that. It makes the first limit smaller and the second one larger, so a gap never closes because the file is somewhere else. Once it is more than a quarter of the first limit, two bodies near each other are refused. For a body of 40 mm that is at 22,500 km, and at 20 km with a spline. The first limit can not be higher, because the triangulation that a mesh starts from has to have a node within 5 millionths of every corner. The refusal in between is there so that a fault in a file is not taken for a gap that is meant, nor a fine gap for a fault. A distance just beside a limit is known to 2% of it. Bodies that are apart are in the same mesh, each in its own piece.
 
 **What the answer has.** Every node is there once, also those on walls. The elements come body by body as before. The triangles on the outside of all bodies come first, and after them those of the walls, each once. `walls` of the head, and of `SolidMesh` in TypeScript, says for each wall:
 
@@ -653,8 +658,10 @@ A triangle on the outside has the number of its face in the file. Where a wall c
 - Bodies that overlap. They can be joined, in a build that can.
 - Bodies that touch only along a line or in a point, such as a roller on a plate. They would have single nodes in common there, and no wall.
 - Bodies in the gap between the two limits.
+- Bodies that are so far from the origin that rounding hides whether they touch.
 - Edges of two bodies that run so close to each other, or cross at such a small angle, that it is not known where the wall ends.
-- A wall whose nodes did not become the same for both. This is the last check, and none of the parts below fails it. It has the code `unmeshed`, because another size can help. The others have `unsupported`.
+- Bodies in a gap that is too small for the elements, as above, with the distance. It has the code `unmeshed`, because another size or a higher node limit can help.
+- A wall whose nodes did not become the same for both. None of the parts below fails this check. It has the code `unmeshed` too. The others have `unsupported`.
 
 **Limits.**
 
@@ -673,10 +680,29 @@ Times of the committed file in Node.js, in seconds, the best of three on a machi
 | a pin in its hole | 2 | 0.46 | 49,784 | 0.66 | 49,078 | 0.499 |
 | a pin with a step | 2 | 0.58 | 53,712 | 1.04 | 52,905 | 0.346 |
 | a pin with a head | 2 | 0.47 | 51,474 | 0.70 | 50,610 | 0.383 |
-| six bodies, bolted with clearance | 4 | 0.37 | 23,737 | 2.04 | 27,680 | 0.291 |
-| 27 blocks in a cube | 4 | 0.42 | 50,790 | 0.88 | 43,072 | 0.456 |
+| six bodies, bolted with clearance | 4 | 0.37 | 23,737 | 1.43 | 27,680 | 0.291 |
+| 27 blocks in a cube | 4 | 0.42 | 50,790 | 0.99 | 43,072 | 0.456 |
 
 With bolts it takes longest, because the surfaces are made again for the narrow strips between shank and rim. The memory grew to at most 32 MB.
+
+A pin in a bore through a block of 40 x 40 x 20 mm, with the sizes that the app uses for it by default (3.11 mm, and ten elements per circle). Where the nodes of the first mesh are given too, its elements overlapped:
+
+| Diameter of the bore | Clearance on each side | Nodes | Time in s | Lowest SICN |
+| --- | --- | --- | --- | --- |
+| 5 | 0.002 | 16,918 (first 16,203) | 0.75 | 0.278 |
+| 5 | 0.01 | 16,258 | 0.33 | 0.194 |
+| 5 | 0.05 | 16,359 | 0.33 | 0.329 |
+| 5 | 0.2 | 16,288 | 0.31 | 0.195 |
+| 10 | 0.002 | 15,520 (first 14,489) | 0.54 | 0.476 |
+| 10 | 0.01 | 14,590 | 0.22 | 0.341 |
+| 10 | 0.05 | 14,399 | 0.21 | 0.341 |
+| 10 | 0.2 | 14,616 | 0.23 | 0.463 |
+| 20 | 0.002 | 16,671 | 0.32 | 0.482 |
+| 20 | 0.01 | 16,973 | 0.27 | 0.482 |
+| 20 | 0.05 | 16,643 | 0.26 | 0.482 |
+| 20 | 0.2 | 16,712 | 0.26 | 0.426 |
+
+With many bodies the time grows with the number of nodes. At 6 mm a plate with 16 pins that have a clearance of 0.002 mm takes 3.6 s (23,011 nodes), and one with 64 pins 22 s (91,912 nodes, made three times). The same 64 pins with 0.2 mm take 5.9 s, and 125 blocks in a cube 2.2 s.
 
 **Two bars against theory.** `shared.accuracy.ts` meshes a file with bars of 60 and 40 mm that touch, with their common wall, and bends them as one bar of 100 x 20 x 20 mm, as in the case of the joined bars. The model of the solver gets the bodies with their numbers, and in the second case the first is of steel and the second of aluminium.
 
