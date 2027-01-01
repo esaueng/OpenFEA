@@ -19,6 +19,8 @@ pub struct Check {
     pub faces: usize,
     pub loose_faces: usize,
     pub open_edges: usize,
+    /// Faces of which the file does not hold all, and which are in no other count.
+    pub unread_faces: usize,
     pub has_solid_without_volume: bool,
     #[serde(skip)]
     pub pictures: Vec<Picture>,
@@ -51,6 +53,12 @@ pub fn check_step(bytes: &[u8], limits: Option<&Limits>) -> Result<Check, Refusa
                 format!("{} faces, the first is #{}", faces.len(), faces[0]),
             ));
         }
+        StepSolidOutcome::SolidVolumeUndecided => {
+            return Err(refusal(
+                "unmeasurable",
+                "whether a solid has a volume can not be told",
+            ));
+        }
         StepSolidOutcome::NoSolid
         | StepSolidOutcome::SolidWithoutVolume
         | StepSolidOutcome::LooseFaces
@@ -59,12 +67,26 @@ pub fn check_step(bytes: &[u8], limits: Option<&Limits>) -> Result<Check, Refusa
         other => return Err(refusal("unsupported", format!("{other:?}"))),
     }
     is_exact(bytes)?;
+    // They may stand in the wrong place, or be missing where they stand twice.
+    if found.unplaced_bodies > 0 {
+        return Err(refusal(
+            "unsupported",
+            format!(
+                "the file does not say where {} of its bodies belong",
+                found.unplaced_bodies
+            ),
+        ));
+    }
     Ok(Check {
         solids: found.solids.len(),
         faces: found.faces,
         loose_faces: found.loose_faces,
         open_edges: found.open_edges,
-        has_solid_without_volume: found.solids.iter().any(|solid| !solid.has_volume),
+        unread_faces: found.unread_faces.len(),
+        has_solid_without_volume: found
+            .solids
+            .iter()
+            .any(|solid| solid.has_volume == Some(false)),
         pictures: match limits {
             Some(limits) => pictures(&found, limits)?,
             None => Vec::new(),

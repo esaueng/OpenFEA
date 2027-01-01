@@ -7,7 +7,8 @@
 use crate::check::{answer_with, is_exact, taken, unreadable};
 use crate::{refusal, Refusal};
 use remus_io::step::{
-    repair_step_solids, StepRepairOptions, StepRepairRefusal, StepShapeCounts, StepUnreadable,
+    repair_step_solids, StepRepairDoubt, StepRepairOptions, StepRepairRefusal, StepShapeCounts,
+    StepUnreadable,
 };
 use serde::Serialize;
 
@@ -34,6 +35,8 @@ pub struct Repair {
     pub tolerance: f64,
     /// New faces over openings.
     pub caps: usize,
+    /// Why the result may not be the part that was meant.
+    pub doubts: Vec<&'static str>,
     pub before: Measures,
     pub after: Measures,
     /// Empty when the part could not be closed. `after` then says what is left.
@@ -57,6 +60,7 @@ pub fn repair_step(bytes: &[u8]) -> Result<Repair, Refusal> {
             return Ok(Repair {
                 tolerance: report.tolerance_mm,
                 caps: report.new_faces,
+                doubts: report.doubts().iter().map(word_for).collect(),
                 before: measures(&report.before),
                 after: measures(&report.after),
                 step: repaired.step,
@@ -97,10 +101,25 @@ pub fn repair_step(bytes: &[u8]) -> Result<Repair, Refusal> {
     Ok(Repair {
         tolerance,
         caps: 0,
+        doubts: Vec::new(),
         before: measures(&before),
         after,
         step: String::new(),
     })
+}
+
+/// The app says each of these in a sentence.
+fn word_for(doubt: &StepRepairDoubt) -> &'static str {
+    match doubt {
+        StepRepairDoubt::SeveralNewFaces => "several-new-faces",
+        StepRepairDoubt::CurvedFace => "curved-face",
+        StepRepairDoubt::SeparatePieces => "separate-pieces",
+        StepRepairDoubt::SeveralSolids => "several-solids",
+        StepRepairDoubt::UnreadFaces => "unread-faces",
+        StepRepairDoubt::UnplacedBodies => "unplaced-bodies",
+        // The enum may grow with the kernel.
+        _ => "other",
+    }
 }
 
 fn measures(counts: &StepShapeCounts) -> Measures {

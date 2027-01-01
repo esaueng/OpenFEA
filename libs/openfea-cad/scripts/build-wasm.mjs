@@ -3,7 +3,8 @@
 //
 //   node scripts/build-wasm.mjs           rebuild and write src/generated
 //   node scripts/build-wasm.mjs --check   rebuild and fail if the bytes differ
-//   node scripts/build-wasm.mjs --joining FILE   build with what joins bodies too and write FILE
+//   node scripts/build-wasm.mjs --repair FILE    build with what closes gaps too and write FILE
+//   node scripts/build-wasm.mjs --joining FILE   the same with what joins bodies too
 //   ... --quick     without optimisation: it compiles faster and runs slower
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -19,14 +20,22 @@ const workspace = join(root, "..");
 const target = "wasm32-unknown-unknown";
 const rustup = process.env.RUSTUP_HOME ?? join(homedir(), ".rustup");
 const cargo = process.env.CARGO_HOME ?? join(homedir(), ".cargo");
-const joining = process.argv.includes("--joining") ? process.argv[process.argv.indexOf("--joining") + 1] : null;
-if (joining === undefined || joining?.startsWith("--")) throw new Error("--joining needs the file to write.");
+// What the app has no room for yet.
+const more = { "--repair": "mesher,repair", "--joining": "joining,repair" };
+const option = Object.keys(more).find((name) => process.argv.includes(name));
+const other = option ? process.argv[process.argv.indexOf(option) + 1] : null;
+if (other === undefined || other?.startsWith("--")) throw new Error(`${option} needs the file to write.`);
 const isQuick = process.argv.includes("--quick");
-if (isQuick && !joining) throw new Error("--quick is only for --joining: the committed file is optimised.");
+if (isQuick && !other) throw new Error("--quick is only for another file: the committed one is optimised.");
 // Code without optimisation has a folder of its own, so that neither build throws the other away.
 const folder = join(workspace, isQuick ? "target/quick" : "target");
+// Remus is compiled for a small file, because every install stores it for use
+// offline. The mesher stays at the speed of the workspace's profile: nearly all
+// the time of a mesh is spent there. The meshes are the same bytes either way.
+const kernel = [...new Set([...readFileSync(join(workspace, "Cargo.lock"), "utf8").matchAll(/^name = "(remus-[^"]+)"$/gm)].map(([, name]) => name))];
+const small = isQuick ? [] : kernel.flatMap((name) => ["--config", `profile.release.package.${name}.opt-level="z"`]);
 
-execFileSync("cargo", ["build", "--release", "--locked", "--lib", "--target", target, "--target-dir", folder, "--features", joining ? "joining" : "mesher"], {
+execFileSync("cargo", [...small, "build", "--release", "--locked", "--lib", "--target", target, "--target-dir", folder, "--features", option ? more[option] : "mesher,solids"], {
   cwd: root,
   stdio: ["ignore", "inherit", "inherit"],
   env: {
@@ -46,9 +55,9 @@ execFileSync("cargo", ["build", "--release", "--locked", "--lib", "--target", ta
 const bytes = readFileSync(join(folder, target, "release", "openfea_cad.wasm"));
 const sha256 = createHash("sha256").update(bytes).digest("hex");
 const file = join(root, "src/generated/cad.wasm");
-if (joining) {
-  writeFileSync(joining, bytes);
-  console.log(`${joining}: ${bytes.length} bytes, ${gzipSync(bytes, { level: 9 }).length} compressed.`);
+if (other) {
+  writeFileSync(other, bytes);
+  console.log(`${other}: ${bytes.length} bytes, ${gzipSync(bytes, { level: 9 }).length} compressed.`);
 } else if (!process.argv.includes("--check")) {
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, bytes);

@@ -17,11 +17,12 @@ mesher = ["dep:openfea-mesher"]
 # boolean operations of the kernel would make more than twice as large:
 # `node scripts/build-wasm.mjs --joining FILE`.
 joining = ["mesher"]
-# Says whether a STEP file holds closed solids, and closes the gaps of a part.
-# It needs `check_step_solids` and `repair_step_solids`, which the commit of
-# Remus below does not have yet. So it does not compile, and the committed
-# cad.wasm is without it: the app then asks Gmsh.
+# Says whether a STEP file holds closed solids. In the committed cad.wasm.
 solids = []
+# Closes the gaps of a part. Not in the committed cad.wasm, because the app has
+# no room for it offline as long as Gmsh is in it:
+# `node scripts/build-wasm.mjs --repair FILE`.
+repair = ["solids"]
 
 [dependencies]
 openfea-mesher = { workspace = true, optional = true }

@@ -38,6 +38,19 @@ const bodies = reader.readStep(stepBytes, { chordRatio: 0.0001, angle: 0.12 });
 one body with [our own mesher](../openfea-mesher). Its faces have the numbers of
 `readStep`.
 
+`reader.checkStep(stepBytes, { triangles: false })` says whether the file holds
+closed solids, and counts loose and unreadable faces and open edges. It throws a
+`CadRefusal` where it can not tell.
+
+`reader.repairStep(stepBytes)` closes the gaps and writes a new STEP file with
+exact faces. `doubts` says what of it is a guess. Only a build with the feature
+`repair` has it; the committed file does not, and then `repairStep` is undefined:
+
+```sh
+node libs/openfea-cad/scripts/build-wasm.mjs --repair libs/target/repair.wasm
+CAD_REPAIR_WASM=libs/target/repair.wasm pnpm exec vitest run libs/openfea-cad/src/repair.test.ts
+```
+
 Calls block the calling thread; run them in a worker.
 
 ## Change the Rust sources, or the version of Remus
@@ -53,6 +66,9 @@ pnpm exec vitest run libs/openfea-cad
 `build:wasm` rewrites `src/generated`; commit it with the sources, also after a
 change in `libs/openfea-mesher/crates`, which is part of the same file. The `cad`
 job in CI builds the same commit again and fails when the bytes differ.
+
+The script compiles Remus for a small file and the mesher for speed, because every
+install stores the file for use offline.
 
 `stubs/getrandom` replaces one dependency. Remus can only be built with its 3MF
 reader, whose ZIP library needs random numbers for encryption, and in a browser

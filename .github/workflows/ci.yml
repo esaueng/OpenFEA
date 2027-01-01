@@ -74,7 +74,7 @@ jobs:
         run: |
           rustup toolchain install
           cargo fmt --check
-          cargo clippy --release --locked --all-targets -- -D warnings
+          cargo clippy --release --locked --all-targets --features mesher,repair -- -D warnings
           node scripts/build-wasm.mjs --check
         working-directory: libs/openfea-cad
 
@@ -120,3 +120,8 @@ jobs:
       # Meshes with the build that joins bodies, which is only made when the mesher changed.
       - if: steps.sources.outputs.changed
         run: pnpm --filter @openfea/mesher test:accuracy:joining
+      # That build closes gaps too, which the committed file does not.
+      - if: steps.sources.outputs.changed
+        run: pnpm exec vitest run libs/openfea-cad/src/repair.test.ts
+        env:
+          CAD_REPAIR_WASM: libs/target/joining.wasm

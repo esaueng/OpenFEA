@@ -118,12 +118,17 @@ export type StepCheck = {
   looseFaces: number;
   /** Edges with a face on one side only. */
   openEdges: number;
+  /** Faces that the file names without holding all of them. They are in no other count, and a body that lost one is no solid. */
+  unreadFaces: number;
   hasSolidWithoutVolume: boolean;
   /** The triangles of each body, when they were asked for. Bodies that are no solids come last, as one. */
   bodies: Array<Pick<CadBody, "positions" | "indices" | "faceOffsets">>;
 };
 
-type StepMeasures = { solids: number; openEdges: number; looseFaces: number; /** Cubic millimetres. */ volume: number | null; /** Of the box around everything. */ diagonal: number };
+type StepMeasures = { solids: number; openEdges: number; looseFaces: number; /** Cubic millimetres, from triangles: up to about 1% low on round parts. Only for comparing before with after. */ volume: number | null; /** Of the box around everything. */ diagonal: number };
+
+/** Why a closed part may not be the one that was meant. */
+export type StepRepairDoubt = "several-new-faces" | "curved-face" | "separate-pieces" | "several-solids" | "unread-faces" | "unplaced-bodies" | "other";
 
 /** A part before and after its gaps were closed. Whether that is good enough is for the caller to say. */
 export type StepRepair = {
@@ -132,6 +137,8 @@ export type StepRepair = {
   tolerance: number;
   /** New faces over openings. */
   caps: number;
+  /** Empty when gaps were only joined, or one flat side was missing. */
+  doubts: StepRepairDoubt[];
   before: StepMeasures;
   after: StepMeasures & { faces: number; hasSolidWithoutVolume: boolean };
 };
@@ -144,8 +151,9 @@ type Exports = {
   cad_mesh_arena(input: number, length: number, size: number, minSize: number, elementsPerCircle: number, maxNodes: number): number;
   cad_mesh_step_with(input: number, length: number, options: number, optionsLength: number): number;
   cad_mesh_arena_with(input: number, length: number, options: number, optionsLength: number): number;
-  /** These two only when it was compiled with the feature `solids`. */
+  /** Only when it was compiled with the feature `solids`, as the committed one is. */
   cad_check_step?(input: number, length: number, bodies: number, faces: number, vertices: number, triangles: number): number;
+  /** Only with the feature `repair`. */
   cad_repair_step?(input: number, length: number): number;
   cad_free(block: number): void;
 };
@@ -165,7 +173,7 @@ export type CadReader = {
   meshArena(content: Uint8Array, options: MeshStepOptions): SolidMesh;
   /** Whether the bodies of a file are closed solids. A `CadRefusal` says that this reader can not tell, for example because a face got no triangles, and not that the file is bad. Missing when `cad.wasm` was compiled without it. */
   checkStep?(content: Uint8Array, options: { triangles: boolean }): StepCheck;
-  /** Joins faces that nearly meet and covers openings. A `CadRefusal` says that this reader can not do it, though another may. Missing like `checkStep`. */
+  /** Joins faces that nearly meet and covers openings. A `CadRefusal` says that this reader can not do it, though another may. Missing from the committed `cad.wasm`. */
   repairStep?(content: Uint8Array): StepRepair;
 };
 

@@ -491,5 +491,5 @@ pub mod mesh;
 
 #[cfg(feature = "solids")]
 pub mod check;
-#[cfg(feature = "solids")]
+#[cfg(feature = "repair")]
 pub mod repair;
