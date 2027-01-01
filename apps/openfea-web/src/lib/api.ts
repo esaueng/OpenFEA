@@ -444,7 +444,7 @@ export async function generateMesh(studyId: string, preset: MeshQuality, current
       sizeFactor: cellSizeMm / coarsened.requestedSizeMm,
       requestedNodeCount: coarsened.requestedNodes,
       maxNodeCount: coarsened.maxNodes
-    }, { elementOrder: 2, localSizes: false });
+    }, { elementOrder: 2, localFactors: [] });
     return {
       study: {
         ...currentStudy,

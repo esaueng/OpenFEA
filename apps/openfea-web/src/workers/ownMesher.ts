@@ -216,13 +216,15 @@ function displayMeshesOf({ positions, indices, triangleFaceIndex, faceIds }: Ste
   });
 }
 
-/** What became of each size on a face, as Gmsh's path reports it. */
+/** What became of each size on a face, as Gmsh's path reports it: with the size that was used, which to fit the node limit can be larger than the one asked for. */
 function localSizingOf(intake: Intake, { faceSizes }: SolidMesh, targets: readonly LocalSizeTarget[], globalSize: number): LocalSizingReport {
   const report: LocalSizingReport = { globalSize, growthRate: intake.LOCAL_MESH_SIZE_GROWTH_RATE, applied: [], unmatched: [] };
+  // Bodies that share no nodes are made coarser each on its own.
+  const factors = new Map(faceSizes.flatMap(({ face, requestedSize, usedSize }) => usedSize === null ? [] : [[face, usedSize / requestedSize]]));
   targets.forEach(({ id: targetId, faceId, size }, at) => {
-    const { face, unused } = faceSizes[at]!;
+    const { face, usedSize, unused } = faceSizes[at]!;
     // Under a finer size on the same face this one holds too.
-    if (unused === null || unused === "finer-rule") report.applied.push({ targetId, faceId, size, surfaceTags: [face + 1], mode: "exact" });
+    if (unused === null || unused === "finer-rule") report.applied.push({ targetId, faceId, size: usedSize ?? size * (factors.get(face) ?? 1), surfaceTags: [face + 1], mode: "exact" });
     else report.unmatched.push({ targetId, faceId, reason: unused === "not-finer" ? "not_finer_than_global" : "no_matching_surface" });
   });
   return report;

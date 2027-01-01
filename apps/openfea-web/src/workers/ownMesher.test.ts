@@ -1,5 +1,6 @@
 // The faces of supports and loads on a mesh by our own mesher. A project keeps
 // them by number, counted by OpenCASCADE, and the mesher counts them as Remus does.
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { TET10_EDGE_VERTEX_PAIRS } from "@openfea/core";
 import * as intake from "@openfea/mesh-intake";
@@ -9,7 +10,8 @@ import { readStepFileForDisplay } from "../stepDisplayTessellation";
 import { stepAttributionForRegistry, stepBodyShapeForMesh, stepFaceRegistryFromBase64, type StepFaceRegistry } from "../stepFaces";
 import { loadCadReaderFromDisk } from "../testing/cadReader";
 import { stepParts } from "../testing/stepParts";
-import type { MeshWorkerPayloads } from "./meshProtocol";
+import { runMeshOperation } from "./meshOperations";
+import type { MeshWorkerPayloads, MeshWorkerResults } from "./meshProtocol";
 import { meshWithOwnMesher } from "./ownMesher";
 
 vi.stubGlobal("Worker", class {});
@@ -194,6 +196,24 @@ describe("several bodies in a mesh by our own mesher", { timeout: 240_000 }, () 
     expect(only.localSizing).toMatchObject({ applied: [{ targetId: "end", faceId: end.faceId, size: 2 }], unmatched: [] });
     const facets = (faceId: string) => only.artifact.surfaceFacets.filter(({ sourceFaceId }) => sourceFaceId === faceId).length;
     expect(facets(end.faceId)).toBeGreaterThan(4 * facets(registry.faces.find(({ meshIndex, centroid }) => meshIndex === 1 && centroid[0] === 60)!.faceId));
+  });
+
+  it("keep the sizes that were used, where bodies with nodes of their own are made coarser each on its own", async () => {
+    const step = readFileSync(new URL("../../../../libs/openfea-mesh-intake/fixtures/touching-t-bar.step", import.meta.url), "utf8");
+    const registry = await registryOf(step);
+    const [inOne, inOther] = [registry.faces[0]!.faceId, registry.faces[8]!.faceId];
+    const payload = {
+      localSizing: [{ id: "one", faceId: inOne, size: 2 }, { id: "other", faceId: inOther, size: 2 }, { id: "coarser", faceId: inOther, size: 3 }] as never,
+      ownMesher: { sizeMm: 5, minSizeMm: 1, maxNodes: 5_000, faceIds: undefined, bodies: { faceCounts: [7, 6], share: false } }
+    };
+    const { localSizing, mesh: { faceSizes, coarsening } } = await mesh(step, stepAttributionForRegistry(registry), { sizeMm: 5, ...payload });
+    expect(coarsening!.factor).toBeGreaterThan(1.4);
+    expect(faceSizes.map(({ usedSize }) => usedSize)).toEqual([2, expect.closeTo(2 * coarsening!.factor, 6), null]);
+    expect(localSizing!.applied.map(({ targetId, size }) => [targetId, size])).toEqual([["one", 2], ["other", faceSizes[1]!.usedSize], ["coarser", expect.closeTo(3 * coarsening!.factor, 6)]]);
+    const asked = { stepContent: new TextEncoder().encode(step).buffer as ArrayBuffer, attribution: stepAttributionForRegistry(registry), meshSizeMm: 5, ...payload };
+    const answer = async (share: boolean) => (await runMeshOperation(intake, { id: "1", operation: "meshStepFile", payload: { ...asked, ownMesher: { ...payload.ownMesher, bodies: { faceCounts: [7, 6], share } } } }, () => {}, loadCadReaderFromDisk) as MeshWorkerResults["meshStepFile"]).budgetCoarsening;
+    expect(await answer(false)).toMatchObject({ sizeFactor: coarsening!.factor, perBody: true });
+    expect(await answer(true)).not.toHaveProperty("perBody");
   });
 
   it("are not guessed where two lie in the same place", async () => {

@@ -117,7 +117,9 @@ async function meshStepFileOurselves(
         usedMeshSizeMm: coarsening.usedSize,
         sizeFactor: coarsening.factor,
         requestedNodeCount: neededNodes(coarsening.neededNodes) ?? undefined,
-        maxNodeCount: maxNodes
+        maxNodeCount: maxNodes,
+        // Bodies with the same nodes on their walls are one mesh.
+        ...((mesh.bodies?.length ?? 1) > 1 && payload.ownMesher!.bodies?.share !== true ? { perBody: true } : {})
       }
     } : {}),
     ...(stretching ? {
