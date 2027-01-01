@@ -78,6 +78,27 @@ accept a code yet rejects it at its RPC boundary; the relay drops that collector
 failure and still answers 204, and the client never retries, so the app is
 unaffected.
 
+### Which mesher made a mesh
+
+The downloaded report also counts who made each mesh, as `{event: "mesh_maker",
+bucket}`, and why Gmsh did. The code is `openfea`, or one of these:
+
+| Code | Why Gmsh made the mesh |
+| --- | --- |
+| `gmsh_several_bodies`, `gmsh_local_sizes`, `gmsh_connections`, `gmsh_units` | The study has something our mesher is not asked for |
+| `gmsh_unmeshed`, `gmsh_unsupported`, `gmsh_too_large` | Ours refused the part |
+| `gmsh_not_solid`, `gmsh_not_closed`, `gmsh_no_solids`, `gmsh_unreadable`, `gmsh_unmeasurable`, `gmsh_untriangulated` | Ours could not use the file |
+| `gmsh_flat_elements`, `gmsh_timeout`, `gmsh_stopped` | Its elements were too flat, its time ran out, or it broke down |
+| `gmsh_other` | Any reason without a code of its own |
+
+These counts are in the report alone, under the same opt-in. The app does not
+send them and the relay refuses them (`expandedMetric`), so the consent text is
+unchanged. Sending them needs a Glimpse privacy review first. The words of a
+reason, and names, faces and sizes, are never in the report: `parseReport`
+rejects everything that is not on the list. A Glimpse without `MESH_MAKERS` in
+its copy of `glimpseContract.ts` rejects the whole report of a page that made a
+mesh, so its copy has to be updated first.
+
 OpenFEA has no registered cloud-account system or server-side project inventory.
 Do not manufacture cloud accounts or storage totals from encrypted backup tokens.
 Local project-file saves supply coarse file-size/body-count observations; encrypted

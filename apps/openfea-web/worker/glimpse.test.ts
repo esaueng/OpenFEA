@@ -61,6 +61,17 @@ it('relays the four approved diagnostic codes as bare optional codes only', () =
   }
 });
 
+it('refuses the codes that only the downloaded report holds', async () => {
+  const client=await import('../src/glimpseContract');
+  const relay=await import('./glimpseContract');
+  expect(relay.MESH_MAKERS).toEqual(client.MESH_MAKERS);
+  for (const bucket of relay.MESH_MAKERS) {
+    const {record,env}=setup();
+    expect((await handleGlimpseUsage(request({event:'mesh_maker',bucket}),env)).status).toBe(400);
+    expect(record).not.toHaveBeenCalled();
+  }
+});
+
 it('answers 204 without retrying when an older Glimpse rejects a newer code', async () => {
   const {record,env}=setup(); record.mockRejectedValue(new Error('Invalid metric'));
   const response=await handleGlimpseUsage(request({event:'error_gpu_lost',bucket:'none'}),env);

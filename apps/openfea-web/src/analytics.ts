@@ -1,4 +1,5 @@
-import { expandedMetric, type Report } from './glimpseContract';
+import type { MeshMaker } from '@openfea/schema';
+import { expandedMetric, MESH_MAKERS, type MeshMakerCode, type Report } from './glimpseContract';
 import { setFailureDiagnosticSink } from './diagnosticSink';
 // Glimpse analytics: a basic count of app opens, and optional events under an app-scoped
 // consent preference. Never a visitor ID.
@@ -82,14 +83,15 @@ export function durationBucket(ms: number): string | null {
   return ms < 100 ? 'lt_100ms' : ms < 1000 ? '100ms_1s' : ms < 10000 ? '1s_10s' : ms < 60000 ? '10s_60s' : 'gte_60s';
 }
 const reportCounts = new Map<string, { event: string; bucket: string; count: number }>();
+function countForReport(event: string, bucket: string): void {
+  const key = `${event}:${bucket}`;
+  const prior = reportCounts.get(key);
+  if (prior) prior.count = Math.min(10000000, prior.count + 1);
+  else if (reportCounts.size < 128) reportCounts.set(key, { event, bucket, count: 1 });
+}
 function sendMetric(event: string, bucket: string, detailed = false): void {
   if (!isAnalyticsEnabled()) return;
-  if (detailed) {
-    const key = `${event}:${bucket}`;
-    const prior = reportCounts.get(key);
-    if (prior) prior.count = Math.min(10000000, prior.count + 1);
-    else if (reportCounts.size < 128) reportCounts.set(key, { event, bucket, count: 1 });
-  }
+  if (detailed) countForReport(event, bucket);
   if (pending.size >= 4) return;
   const controller = new AbortController();
   pending.add(controller);
@@ -107,6 +109,15 @@ export function trackUsage(event: UsageEvent, elapsedMs?: number): void {
 }
 export function trackDetail(event: string, bucket = 'none'): void {
   if (expandedMetric(event, bucket, 'openfea')) sendMetric(event, bucket, true);
+}
+/** The code of a mesher and its reason. The reason's own words stay behind, and a code that is not on the list becomes "other". */
+export function meshMakerCode({ name, reason }: MeshMaker): MeshMakerCode {
+  const code = name === 'openfea' ? name : `gmsh_${reason?.code.replaceAll('-', '_')}`;
+  return MESH_MAKERS.find((known) => known === code) ?? 'gmsh_other';
+}
+/** Counts who made a mesh, for the report alone: nothing is sent. */
+export function countMeshMaker(maker: MeshMaker): void {
+  if (isAnalyticsEnabled()) countForReport('mesh_maker', meshMakerCode(maker));
 }
 export function sizeBucket(bytes: number): string | null {
   if (!Number.isSafeInteger(bytes) || bytes < 0) return null;

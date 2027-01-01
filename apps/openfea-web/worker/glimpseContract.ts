@@ -107,6 +107,36 @@ export const EXPANDED: Readonly<Record<string, readonly string[]>> = {
   ],
   ...Object.fromEntries(DIAGNOSTICS.map((event) => [event, ["none"]])),
 };
+// Which mesher made a mesh, and why Gmsh did. Only in the report that a user
+// downloads: these codes are not sent, and expandedMetric refuses them.
+export const MESH_MAKERS = [
+  "openfea",
+  "gmsh_several_bodies",
+  "gmsh_local_sizes",
+  "gmsh_connections",
+  "gmsh_units",
+  "gmsh_flat_elements",
+  "gmsh_timeout",
+  "gmsh_stopped",
+  "gmsh_unmeshed",
+  "gmsh_unsupported",
+  "gmsh_too_large",
+  "gmsh_not_solid",
+  "gmsh_not_closed",
+  "gmsh_no_solids",
+  "gmsh_unreadable",
+  "gmsh_unmeasurable",
+  "gmsh_untriangulated",
+  "gmsh_other",
+] as const;
+export type MeshMakerCode = (typeof MESH_MAKERS)[number];
+function reportOnlyMetric(event: string, bucket: string, app: string): boolean {
+  return (
+    app === "openfea" &&
+    event === "mesh_maker" &&
+    (MESH_MAKERS as readonly string[]).includes(bucket)
+  );
+}
 export function expandedMetric(
   event: unknown,
   bucket: unknown,
@@ -163,7 +193,8 @@ export function parseReport(value: unknown): Report | null {
       Object.keys(r).sort().join(",") !== "bucket,count,event" ||
       typeof r.event !== "string" ||
       typeof r.bucket !== "string" ||
-      !expandedMetric(r.event, r.bucket, String(v.app)) ||
+      (!expandedMetric(r.event, r.bucket, v.app) &&
+        !reportOnlyMetric(r.event, r.bucket, v.app)) ||
       typeof r.count !== "number" ||
       !Number.isSafeInteger(r.count) ||
       r.count < 1 ||

@@ -18,6 +18,7 @@ import {
   meshLocalSizingWarnings
 } from "../meshLocalSizing";
 import { geometrySourceForStudy, type CoreCloudGeometrySource } from "@openfea/core-adapter";
+import { countMeshMaker } from "../analytics";
 import { meshSourceOf, refusalOf, stretchingNotes, wasStopped } from "../meshMaker";
 import { unpackCoreVolumeMeshArtifact, type MeshWorkerPayloads } from "../workers/meshProtocol";
 import type { MeshProgressListener } from "../workers/meshWorkerClient";
@@ -306,6 +307,7 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
 
   const { part, sizing, localSizing: localSizingPlan } = stepPlan;
   const maker: MeshMaker = { name: stepResult.mesher, ...(reason ? { reason } : {}) };
+  countMeshMaker(maker);
   const localSizingReport = stepResult.localSizing;
   if (localSizingPlan) {
     localSizingNotes = [...localSizingNotes, ...meshLocalSizingWarnings(study.meshSettings.localSizing ?? [], localSizingPlan.unresolved, localSizingReport)];
