@@ -6,7 +6,7 @@ import { createCadReader, type MeshStepOptions, type SolidMesh } from "@openfea/
 /** Sizes in the unit of the part. Zero stands for the default of the mesher. */
 export type MeshSizes = Required<Pick<MeshStepOptions, "size" | "minSize" | "elementsPerCircle">> & Pick<MeshStepOptions, "faceSizes">;
 
-export type BodyMesh = Pick<SolidMesh, "coordinates" | "tets" | "triangles" | "faces" | "sources" | "minSicn">;
+export type BodyMesh = Pick<SolidMesh, "coordinates" | "tets" | "triangles" | "faces" | "sources" | "bodies" | "hiddenFaces" | "minSicn">;
 
 export const repositoryFile = (path: string) => fileURLToPath(new URL(`../../../${path}`, import.meta.url));
 

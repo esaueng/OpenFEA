@@ -76,16 +76,34 @@ export type SolidMesh = {
   faces: Uint32Array;
   /** Only with `bodies`: each of the numbers in `faces` is a place in this list, and there are the faces of the file, two or more where joined bodies lie flush. */
   sources?: number[][];
+  /** Only with `bodies`: one for each mesh in the answer, in the order in which the arrays hold them. They share no nodes. */
+  bodies?: MeshedBody[];
+  /** Only with `bodies`: for each element the body it is in, by the place that `readStep` gives it, and the lowest of those that were joined. */
+  tetBodies?: Uint32Array;
+  /** Only with `bodies`: the faces of the meshed bodies, by their number in the file, that have no triangle because they are inside a joined body. */
+  hiddenFaces?: number[];
   /** The worst shape of an element with its curved edges. */
   minSicn: number;
-  /** Set when all elements had to be larger to fit the node limit. */
+  /** Set when all elements had to be larger to fit the node limit. Of several bodies that of the one with the largest factor, with the nodes of all. */
   coarsening: { requestedSize: number; usedSize: number; factor: number; neededNodes: number | null; maxNodes: number } | null;
-  /** Set when they had to be longer along straight pieces. `Stretching` in `src/mesh.rs` says what each number means. */
+  /** Set when they had to be longer along straight pieces. Of several bodies all pieces, with the largest of each number. `Stretching` in `src/mesh.rs` says what each number means. */
   stretching: { factor: number; across: number; twist: number; walls: number; panel: number; runs: Array<{ from: [number, number, number]; to: [number, number, number]; factor: number }>; neededNodes: number | null; maxNodes: number } | null;
-  /** Edges on curved faces that had to stay straight: where, and by how much they are off. */
+  /** Edges on curved faces that had to stay straight: where, and by how much they are off. `faces` has the numbers that `faces` of the mesh has. */
   straightened: Array<{ faces: [number, number]; at: [number, number, number]; by: number; length: number }>;
   /** One for each size asked for on a face, in the same order. */
   faceSizes: FaceSizeMade[];
+};
+
+/** One of the meshes of an answer with several: that of a body, or of some that were joined. */
+export type MeshedBody = Pick<SolidMesh, "minSicn" | "coarsening" | "stretching" | "straightened"> & {
+  /** The bodies of the file that it is made of, by the place that `readStep` gives them, the lowest first. */
+  bodies: number[];
+  /** How many of the nodes of the answer are its own. Those of the meshes before it come first, and so with the next two. */
+  nodes: number;
+  /** How many of the elements. */
+  tets: number;
+  /** How many of the boundary triangles. */
+  triangles: number;
 };
 
 type Exports = {
@@ -179,21 +197,24 @@ type MeshHeader = Pick<SolidMesh, "minSicn" | "coarsening" | "stretching" | "str
   triangles: number;
   /** Left out where none were asked for. */
   faceSizes?: FaceSizeMade[];
-  /** Only with `bodies`. */
+  /** These three only with `bodies`. One more array follows the others then. */
   faces?: number[][];
+  bodies?: MeshedBody[];
+  hiddenFaces?: number[];
 };
 
 function decodeMesh(answer: ArrayBuffer): SolidMesh {
   const { header, start } = headerOf<MeshHeader>(answer);
-  const { nodes, tets, triangles, minSicn, coarsening, stretching, straightened, faceSizes = [], faces } = header;
+  const { nodes, tets, triangles, minSicn, coarsening, stretching, straightened, faceSizes = [], faces, bodies, hiddenFaces } = header;
   const tetStart = start + 24 * nodes;
   const triangleStart = tetStart + 40 * tets;
+  const faceStart = triangleStart + 24 * triangles;
   return {
     coordinates: new Float64Array(answer, start, 3 * nodes),
     tets: new Uint32Array(answer, tetStart, 10 * tets),
     triangles: new Uint32Array(answer, triangleStart, 6 * triangles),
-    faces: new Uint32Array(answer, triangleStart + 24 * triangles, triangles),
-    ...(faces && { sources: faces }),
+    faces: new Uint32Array(answer, faceStart, triangles),
+    ...(bodies && { sources: faces, bodies, tetBodies: new Uint32Array(answer, faceStart + 4 * triangles, tets), hiddenFaces }),
     minSicn, coarsening, stretching, straightened, faceSizes
   };
 }

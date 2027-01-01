@@ -112,6 +112,9 @@ export function joinedBar(join: (sizes: MeshSizes) => BodyMesh, lengths: readonl
     mesh: (sizes) => {
       const mesh = join(sizes);
       requireSame("The mesh is on other faces of the file", mesh.sources!.map(String), left.map(({ source }) => String(source)));
+      requireSame("The bodies were not joined to one", mesh.bodies!.map(({ bodies }) => String(bodies)), ["0,1"]);
+      // The two between them: x-max of the first body and x-min of the second.
+      requireSame("Other faces are gone", mesh.hiddenFaces!.map(String), ["1", String(BOX_FACES.length)]);
       return mesh;
     }
   };
