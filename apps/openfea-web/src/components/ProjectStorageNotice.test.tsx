@@ -88,6 +88,8 @@ describe("ProjectStorageNotice", () => {
     expect(html).toContain("stop collection immediately");
     expect(html).toContain("This expanded scope requires a fresh choice");
     expect(html).toContain("Download diagnostic report");
+    expect(html).toContain("which mesher made each mesh and, where it was Gmsh, a fixed code for the reason");
+    expect(html).toContain("only in the report and are never sent");
     expect(html).toContain("No automatic upload");
     expect(html).toContain('type="checkbox"');
     expect(optedOut).toContain("Optional usage analytics");

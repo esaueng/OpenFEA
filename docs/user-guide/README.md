@@ -348,7 +348,7 @@ pointed out.
 - The bar switches between **Part** and **Mesh**. **More** beside them shows the
   dimensions, aims the camera along an axis, and cuts the part open along X, Y or
   Z.
-- The bracket sample is a simplified shape made for the solver, not a STEP file.
+- The bracket sample is a simplified shape that comes with the app.
   The beam, cantilever and column are plain rectangular bars.
 
 ### Material

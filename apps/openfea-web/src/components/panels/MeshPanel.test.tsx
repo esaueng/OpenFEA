@@ -52,9 +52,9 @@ const renderMesh = (overrides: Partial<RightPanelProps> = {}) => renderToStaticM
 
 describe("in the units of the project", () => {
   test("mesh element sizes read in project units", () => {
-    expect(renderMesh()).toContain("target element size 0.295 in");
-    expect(renderMesh()).not.toContain("element size 7.5 mm");
-    expect(renderMesh({ project: metricProject })).toContain("target element size 7.5 mm");
+    expect(renderMesh()).toContain("target element size 0.27 in");
+    expect(renderMesh()).not.toContain("element size 6.87 mm");
+    expect(renderMesh({ project: metricProject })).toContain("target element size 6.87 mm");
 
     const meshed: Study = {
       ...study,

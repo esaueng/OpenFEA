@@ -7,7 +7,6 @@
 // show the size before meshing, and nothing here imports gmsh. All lengths are
 // in one consistent model unit (mm for STEP).
 import { structuralDofBudget, type PartShape, type StudySolver } from "@openfea/solve-pipeline/limits";
-import { bracketMeasure, DEFAULT_BORE_SEGMENTS, type BracketGeometryDescriptor } from "./bracketGeo";
 import { estimateMeshSize, type LocalSizeEstimateFace, type MeshSizeEstimate } from "./localSizing";
 
 export type MeshSizePreset = "coarse" | "medium" | "fine" | "ultra";
@@ -97,11 +96,14 @@ export function meshSizingForPart(input: {
   /** A size the user typed; it replaces the preset's, and the preset still sets the elements around curves. */
   requestedSize?: number;
   curvedFaces?: readonly CurvedFace[];
+  /** Elements around a full circle; the preset's without it. */
+  curvatureSegments?: number;
   /** Who makes the mesh. The presets were chosen with Gmsh, and ours needs a smaller size to be as exact. */
   mesher?: "gmsh" | "openfea";
 }): MeshSizing {
   const { part, requestedSize } = input;
   const rule = PRESET_RULES[input.preset];
+  const { curvatureSegments = rule.curvatureSegments } = input;
   const largest = largestMeshSize(part.diagonal);
   const usedSizeFor = (size: number) => {
     // Its least size wins over its largest one.
@@ -112,12 +114,12 @@ export function meshSizingForPart(input: {
     volume: part.volume,
     surfaceArea: part.surfaceArea,
     globalSize: usedSizeFor(size),
-    faces: (input.curvedFaces ?? []).map((face) => curvatureSizedFace(face, size, rule.curvatureSegments, minSize))
+    faces: (input.curvedFaces ?? []).map((face) => curvatureSizedFace(face, size, curvatureSegments, minSize))
   });
   const sizing = (size: number, basis: MeshSizing["basis"], minSize = CURVATURE_MIN_SIZE_RATIO * size): MeshSizing => {
     const usedSize = usedSizeFor(size);
     const least = input.mesher === "openfea" && usedSize < size ? Math.min(minSize, CURVATURE_MIN_SIZE_RATIO * usedSize) : minSize;
-    return { size, usedSize, minSize: least, curvatureSegments: rule.curvatureSegments, basis, estimate: estimateAt(size, least) };
+    return { size, usedSize, minSize: least, curvatureSegments, basis, estimate: estimateAt(size, least) };
   };
   if (requestedSize !== undefined) return sizing(requestedSize, "requested");
 
@@ -142,26 +144,6 @@ export function meshSizingForPart(input: {
 
 function presetDofs({ budgetShare, maxDofs = Infinity }: Pick<PresetRule, "budgetShare" | "maxDofs">, budget: number): number {
   return Math.min(budgetShare * budget, maxDofs);
-}
-
-/** What meshing the bracket sample at `size` gives; nodes within about 25% of gmsh's from 18 mm down to 1.4 mm. */
-export function bracketMeshEstimate(descriptor: BracketGeometryDescriptor, size: number): MeshSizeEstimate {
-  const { volume, surfaceArea, bores } = bracketMeasure(descriptor);
-  return estimateMeshSize({
-    volume,
-    surfaceArea,
-    globalSize: size,
-    faces: bores.map(({ area, radius }) => ({ area, size: 2 * Math.PI * radius / (descriptor.boreSegments ?? DEFAULT_BORE_SEGMENTS), growthRate: 0.5 }))
-  });
-}
-
-/** The size nearest to `size` whose bracket mesh stays inside the node budget of the part. */
-export function bracketSizeWithinNodeBudget(descriptor: BracketGeometryDescriptor, size: number, elementOrder: 1 | 2, solver: StudySolver): { size: number; requestedNodes: number; maxNodes: number } {
-  const part = bracketMeasure(descriptor);
-  const maxNodes = meshNodeBudget(part, solver);
-  const estimate = bracketMeshEstimate(descriptor, size);
-  const requestedNodes = elementOrder === 2 ? estimate.tet10Nodes : estimate.tet4Nodes;
-  return { requestedNodes, maxNodes, size: requestedNodes > maxNodes ? sizeWithinNodeBudget(part, size, elementOrder, requestedNodes, maxNodes) : size };
 }
 
 /** The size curvature sizing gives a curved face. */

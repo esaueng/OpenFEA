@@ -2,14 +2,14 @@
 // bracketSolidVolumeMm3. Mesh the same descriptor with gmsh-wasm and check the
 // analytic volume against the solved mesh, so the two cannot drift apart.
 import { describe, expect, it } from "vitest";
-import { bracketGeoScript, bracketGeometrySourceMetadata, bracketMeasure, bracketSolidVolumeMm3, type BracketGeometryDescriptor } from "./bracketGeo";
+import { bracketMeasure, bracketSolidVolumeMm3 } from "./bracketGeo";
+import { bracketGeoScript, bracketGeometrySourceMetadata, type BracketScript } from "./bracketScriptFixture";
 import { parseGmshMeshToCoreVolumeMesh } from "./gmshMeshParser";
-import { bracketMeshEstimate, bracketSizeWithinNodeBudget, meshNodeBudget } from "./meshSizing";
 import type { CoreVolumeMeshArtifact } from "./types";
 import { meshGeoScriptToMshV2 } from "./wasmMesher";
 
 // The shipped Bracket Demo descriptor (apps/openfea-web/src/bracketGeometryMigration.ts).
-const SAMPLE_BRACKET: BracketGeometryDescriptor = {
+const SAMPLE_BRACKET: BracketScript = {
   base: { length: 120, width: 34, height: 10 },
   upright: { height: 88, width: 18, thickness: 34 },
   gusset: { length: 40, height: 40, thickness: 12 },
@@ -80,7 +80,7 @@ describe("bracket solid volume", () => {
     expect(bracketSolidVolumeMm3()).toBeCloseTo(120 * 34 * 10 + 18 * 34 * 78 + (72 * 58 / 2) * 34, 6);
   });
 
-  it("matches the volume of the mesh gmsh-wasm builds from the same descriptor", { timeout: 180_000 }, async () => {
+  it("matches the volume and surface of the mesh gmsh-wasm builds from the same descriptor", { timeout: 180_000 }, async () => {
     const meshed = await meshGeoScriptToMshV2(bracketGeoScript(SAMPLE_BRACKET), { elementOrder: 1 });
     const artifact = parseGmshMeshToCoreVolumeMesh(meshed.msh, {
       units: "mm",
@@ -91,31 +91,8 @@ describe("bracket solid volume", () => {
     // Faceted bores remove slightly less material than true cylinders.
     expect(meshVolumeMm3 / bracketSolidVolumeMm3(SAMPLE_BRACKET)).toBeGreaterThan(0.995);
     expect(meshVolumeMm3 / bracketSolidVolumeMm3(SAMPLE_BRACKET)).toBeLessThan(1.01);
-  });
-});
-
-describe("bracket mesh estimate", () => {
-  it("says before meshing about how many nodes gmsh makes, and how large the surface is", { timeout: 180_000 }, async () => {
-    for (const size of [18, 12, 8, 6, 3]) {
-      const meshed = await meshGeoScriptToMshV2(bracketGeoScript({ ...SAMPLE_BRACKET, meshSize: size }), { elementOrder: 1 });
-      const artifact = parseGmshMeshToCoreVolumeMesh(meshed.msh, { units: "mm", sourceSelectionRefs: bracketGeometrySourceMetadata() });
-      const ratio = bracketMeshEstimate(SAMPLE_BRACKET, size).tet4Nodes / artifact.metadata.nodeCount;
-      expect(ratio, `${size} mm`).toBeGreaterThan(0.75);
-      expect(ratio, `${size} mm`).toBeLessThan(1.25);
-      const meshArea = artifact.surfaceFacets.reduce((total, facet) => total + facet.area! * 1e6, 0);
-      expect(meshArea / bracketMeasure(SAMPLE_BRACKET).surfaceArea, `${size} mm`).toBeCloseTo(1, 2);
-    }
-  });
-
-  it("uses larger elements where the size needs more nodes than the budget", () => {
-    expect(bracketSizeWithinNodeBudget(SAMPLE_BRACKET, 3, 2, "multigrid")).toMatchObject({ size: 3 });
-    const { size, requestedNodes, maxNodes } = bracketSizeWithinNodeBudget(SAMPLE_BRACKET, 0.3, 2, "multigrid");
-    expect(maxNodes).toBe(meshNodeBudget(bracketMeasure(SAMPLE_BRACKET), "multigrid"));
-    expect(requestedNodes).toBeGreaterThan(maxNodes);
-    expect(size).toBeGreaterThan(0.3);
-    const nodes = bracketMeshEstimate(SAMPLE_BRACKET, size).tet10Nodes;
-    expect(nodes).toBeLessThan(maxNodes);
-    expect(nodes).toBeGreaterThan(0.7 * maxNodes);
+    const meshArea = artifact.surfaceFacets.reduce((total, facet) => total + facet.area! * 1e6, 0);
+    expect(meshArea / bracketMeasure(SAMPLE_BRACKET).surfaceArea).toBeCloseTo(1, 2);
   });
 });
 

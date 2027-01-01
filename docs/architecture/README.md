@@ -23,7 +23,7 @@ Factorization, multigrid, eigenvalues and element matrices run in `@openfea/kern
 
 ## Mesher
 
-`@openfea/mesher`, written in Rust, meshes STEP parts with one body. Gmsh does what it can not do yet: several bodies, local sizes, connections, the bracket sample, and parts it refuses. [Mesher](mesher.md) has the method, the measured accuracy, how the app chooses, and what still needs Gmsh.
+`@openfea/mesher`, written in Rust, meshes STEP parts with one body. Gmsh does what it can not do yet: several bodies, local sizes, connections, and parts it refuses. [Mesher](mesher.md) has the method, the measured accuracy, how the app chooses, and what still needs Gmsh.
 
 ## Solver Boundaries
 

@@ -5,10 +5,16 @@
 import { describe, expect, it } from "vitest";
 import type { DisplayFace, DisplayModel, Study } from "@openfea/schema";
 import { buildOpenFeaCoreModelForStudy, displayDirectionToSolverFrame } from "@openfea/core-adapter";
-import { bracketGeoScript, bracketGeometrySourceMetadata, meshGeoScriptToMshV2, parseGmshMeshToCoreVolumeMesh, type BracketGeometryDescriptor } from "@openfea/mesh-intake";
+import * as intake from "@openfea/mesh-intake";
+import type { BracketGeometryDescriptor, CoreVolumeMeshArtifact } from "@openfea/mesh-intake";
+import { bracketMeasure } from "@openfea/mesh-intake/bracketGeo";
+import { planBracketMesh } from "../bracketMeshPlan";
+import { BRACKET_FACE_IDS, BRACKET_STEP } from "../bracketSolid";
 import { createLocalSampleProject } from "../localProjectFactory";
 import type { SampleModelId } from "../lib/api";
 import { remotePointFrame } from "../remotePointFrame";
+import { loadCadReaderFromDisk } from "../testing/cadReader";
+import { meshWithOwnMesher } from "./ownMesher";
 import { studyWithWasmMeshSummary } from "./stepProofScenario";
 
 const NOW = "2026-07-06T00:00:00.000Z";
@@ -59,17 +65,33 @@ describe("sample faces", () => {
     }
   });
 
-  it("match the meshed faces on the bracket sample", { timeout: 180_000 }, async () => {
+  it("match the meshed faces on the bracket sample, each by its own name", { timeout: 60_000 }, async () => {
     const { study, displayModel } = await sample("bracket");
-    const { msh } = await meshGeoScriptToMshV2(bracketGeoScript(displayModel.coreCloudGeometry!.descriptor as BracketGeometryDescriptor), { elementOrder: 1 });
-    const artifact = parseGmshMeshToCoreVolumeMesh(msh, { units: "mm", sourceSelectionRefs: bracketGeometrySourceMetadata() });
+    const { usedSize, minSize } = planBracketMesh(study).sizing;
+    const { artifact } = meshWithOwnMesher(intake, await loadCadReaderFromDisk(), {
+      stepContent: new TextEncoder().encode(BRACKET_STEP).buffer,
+      curvatureSegments: 48,
+      ownMesher: { sizeMm: usedSize, minSizeMm: minSize / 2, maxNodes: 100_000, faceIds: BRACKET_FACE_IDS }
+    }, () => {});
+    expect(displayModel.faces.map(({ id }) => id).sort()).toEqual([...BRACKET_FACE_IDS].sort());
+    expect(new Set(artifact.surfaceFacets.map(({ sourceFaceId }) => sourceFaceId))).toEqual(new Set(BRACKET_FACE_IDS));
+
     const meshed = studyWithWasmMeshSummary({ study, artifact });
     for (const face of displayModel.faces) {
-      // Straight facets follow a bore: its wall is up to 10% short, and the plane it cuts up to 1% off.
+      // Straight facets follow a bore: with 48 around it, its wall is 0.07% short.
       const loaded = loadedFace(meshed, displayModel, face);
-      const tolerance = face.surfaceType === "cylindrical" ? 0.1 : 0.01;
-      expect(Math.abs(loaded.areaMm2 / face.area! - 1), face.label).toBeLessThan(tolerance);
+      expect(Math.abs(loaded.areaMm2 / face.area! - 1), face.label).toBeLessThan(0.002);
       if (face.surfaceType !== "cylindrical") expectMarkerOnFace(loaded, displayModel, face);
+      // The two holes of the base have the same wall, so only their place tells them apart.
+      else remotePointFrame(displayModel)!.toMm(face.center).forEach((value, axis) => expect(Math.abs(loaded.centreMm[axis]! - value), face.label).toBeLessThan(0.05));
     }
+    const { volume, surfaceArea } = bracketMeasure(displayModel.coreCloudGeometry!.descriptor as BracketGeometryDescriptor);
+    expect(artifact.surfaceFacets.reduce((total, { area }) => total + area! * 1e6, 0) / surfaceArea).toBeCloseTo(1, 3);
+    expect(enclosedMm3(artifact) / volume).toBeCloseTo(1, 3);
   });
 });
+
+/** The volume inside the facets, by the divergence theorem. */
+function enclosedMm3({ surfaceFacets }: CoreVolumeMeshArtifact): number {
+  return surfaceFacets.reduce((total, { area, center, normal }) => total + area! * center!.reduce((sum, value, axis) => sum + value * normal![axis]!, 0) / 3, 0) * 1e9;
+}

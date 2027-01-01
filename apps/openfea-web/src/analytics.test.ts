@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { CadRefusalCode } from '@openfea/cad';
+import type { MeshMaker } from '@openfea/schema';
 import type * as Analytics from './analytics';
+import { MESH_MAKERS, parseReport } from './glimpseContract';
 let analytics: typeof Analytics;
 let store: Map<string,string>;
 let send: ReturnType<typeof vi.fn<typeof fetch>>;
@@ -144,6 +147,46 @@ describe('Glimpse diagnostic codes approved 13 Nov 2026', () => {
     expect(send).toHaveBeenCalledTimes(2);
     analytics.trackDetail('error_worker');
     expect(send).toHaveBeenCalledTimes(3);
+  });
+});
+describe('which mesher made a mesh', () => {
+  const byGmsh = (code: string, message = 'ours gave none: face 3 of private.step has no mesh'): MeshMaker => ({name:'gmsh', reason:{code, message}});
+  // Typed, so that a new reason to refuse a part needs a code here.
+  const REFUSALS: Record<CadRefusalCode, string> = {
+    'not-solid':'gmsh_not_solid', unreadable:'gmsh_unreadable', 'no-solids':'gmsh_no_solids', 'too-large':'gmsh_too_large', unmeasurable:'gmsh_unmeasurable',
+    untriangulated:'gmsh_untriangulated', 'not-closed':'gmsh_not_closed', unsupported:'gmsh_unsupported', unmeshed:'gmsh_unmeshed', stopped:'gmsh_stopped'
+  };
+  const OTHERS = {'several-bodies':'gmsh_several_bodies', 'local-sizes':'gmsh_local_sizes', connections:'gmsh_connections', units:'gmsh_units', 'flat-elements':'gmsh_flat_elements', timeout:'gmsh_timeout'};
+  it('is counted in the report after opt-in only, as a code, and is never sent', () => {
+    analytics.countMeshMaker({name:'openfea'});
+    analytics.setAnalyticsEnabled(true);
+    expect(analytics.diagnosticReport().rows).toEqual([]);
+    analytics.countMeshMaker({name:'openfea'}); analytics.countMeshMaker({name:'openfea'});
+    analytics.countMeshMaker(byGmsh('several-bodies'));
+    vi.stubGlobal('navigator',{globalPrivacyControl:true}); analytics.countMeshMaker({name:'openfea'});
+    vi.stubGlobal('navigator',{});
+    const report = analytics.diagnosticReport();
+    expect(report.rows).toEqual([{event:'mesh_maker',bucket:'openfea',count:2},{event:'mesh_maker',bucket:'gmsh_several_bodies',count:1}]);
+    expect(parseReport(JSON.parse(JSON.stringify(report)))).toEqual(report);
+    for (const bucket of MESH_MAKERS) analytics.trackDetail('mesh_maker', bucket);
+    expect(send).not.toHaveBeenCalled();
+    analytics.setAnalyticsEnabled(false);
+    expect(analytics.diagnosticReport().rows).toEqual([]);
+  });
+  it('has a code for every reason the app gives, and "other" for what is not on the list', () => {
+    const reasons = Object.entries({...REFUSALS, ...OTHERS});
+    for (const [code, bucket] of reasons) expect(analytics.meshMakerCode(byGmsh(code))).toBe(bucket);
+    expect(new Set(MESH_MAKERS)).toEqual(new Set(['openfea', 'gmsh_other', ...reasons.map(([, bucket]) => bucket)]));
+    for (const code of ['private.step', 'face-upload-3', '7.5 mm', 'other', '', 'openfea', 'constructor']) expect(analytics.meshMakerCode(byGmsh(code))).toBe('gmsh_other');
+    expect(analytics.meshMakerCode({name:'gmsh'})).toBe('gmsh_other');
+  });
+  it('keeps everything that is not on the list out of a report', () => {
+    const report = (row: object, app = 'openfea') => parseReport({schema:2, app, rows:[{event:'mesh_maker', bucket:'gmsh_units', count:1, ...row}]});
+    expect(report({})).not.toBeNull();
+    for (const bucket of ['none', 'gmsh', 'several-bodies', 'gmsh_several-bodies', 'gmsh_private.step', 'private.step', 'face-upload-3', '7.5', 'ours gave none: face 3 has no mesh', '', null, 3]) expect(report({bucket}), String(bucket)).toBeNull();
+    for (const event of ['mesh_makers', 'mesher', 'private.step', 'constructor']) expect(report({event}), event).toBeNull();
+    for (const key of ['message', 'reason', 'file', 'face', 'part', 'sizeMm', 'nodes']) expect(report({[key]:'x'}), key).toBeNull();
+    expect(report({}, 'openzcad')).toBeNull();
   });
 });
 describe('error_unresponsive watchdog', () => {
