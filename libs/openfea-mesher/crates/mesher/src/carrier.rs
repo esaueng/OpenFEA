@@ -192,6 +192,20 @@ impl<'a> EdgeCarrier<'a> {
             .collect()
     }
 
+    /// The curve that it follows.
+    pub(crate) fn curve(&self) -> Arc<dyn Curve + 'a> {
+        Arc::clone(&self.curve)
+    }
+
+    /// A piece of it between two arc lengths.
+    ///
+    /// # Errors
+    /// As [`Self::new`].
+    pub(crate) fn piece(&self, s: [f64; 2], edge: u32) -> Result<Self, MeshError> {
+        let [from, to] = s.map(|s| self.param_at(s));
+        Self::over(self.curve(), (from, to), edge)
+    }
+
     fn over(
         curve: Arc<dyn Curve + 'a>,
         (t0, t1): (f64, f64),

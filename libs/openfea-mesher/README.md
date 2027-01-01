@@ -33,6 +33,11 @@ for the method, how accurate it is, and what is missing.
   `max_nodes` for all. They share no nodes. `openfea-cad` chooses the bodies of a
   file, joins those that it is asked to, and says for each face from which faces
   of the file it comes, or refuses.
+- Parts that touch can have the same nodes and triangles there
+  (`mesh_shared_with`). The result says where each common wall is. Parts that
+  overlap, touch only along a line, or are so close that it is not known what is
+  meant, are refused. [Mesher](../../docs/architecture/mesher.md#bodies-that-share-nodes)
+  says how close that is.
 - `max_nodes` is kept by making elements longer along the straight pieces of a
   long part, and all larger where that is not enough. The result says by how
   much, and which edges had to stay straight. It also says how much too stiff

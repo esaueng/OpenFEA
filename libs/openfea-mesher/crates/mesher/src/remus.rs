@@ -413,6 +413,20 @@ pub(crate) mod shapes {
             RemusSolid::new(&self.0, self.1).unwrap()
         }
 
+        fn to(mut self, to: &Mat4) -> Self {
+            transform_solid(&mut self.0, self.1, to).unwrap();
+            self
+        }
+
+        pub fn moved(self, [x, y, z]: [f64; 3]) -> Self {
+            self.to(&Mat4::translation(x, y, z))
+        }
+
+        /// With its z axis along x.
+        pub fn turned(self) -> Self {
+            self.to(&Mat4::rotation_y(std::f64::consts::FRAC_PI_2))
+        }
+
         /// The same one, moved and turned.
         pub fn elsewhere(mut self) -> Self {
             let to = Mat4::translation(300.0, -70.0, 9.0) * Mat4::rotation_z(0.7);
@@ -455,6 +469,30 @@ pub(crate) mod shapes {
             let tool = make_cylinder(t, 4.0, 8.0)?;
             transform_solid(t, tool, &Mat4::translation(9.0, 8.0, -2.0))?;
             boolean(t, BooleanOp::Cut, plate, tool)
+        })
+    }
+
+    /// A block whose edges at the bottom are round.
+    pub fn foot([x, y, z]: [f64; 3], radius: f64) -> Shape {
+        Shape::made(|t| {
+            let solid = make_box(t, x, y, z)?;
+            let mut below = solid_edges(t, solid).unwrap();
+            below.retain(|&edge| {
+                let edge = t.edge(edge).unwrap();
+                let ends = [edge.start(), edge.end()].map(|v| t.vertex(v).unwrap().point());
+                ends.iter().all(|p| p.z().abs() < 1e-9)
+            });
+            Ok(fillet_v2(t, solid, &below, radius).unwrap().solid)
+        })
+    }
+
+    /// A pin of 8 with this radius up to 2, which then goes to another one.
+    pub fn tapered(radius: f64, end: f64) -> Shape {
+        Shape::made(|t| {
+            let straight = make_cylinder(t, radius, 2.0)?;
+            let rest = make_cone(t, radius, end, 6.0)?;
+            transform_solid(t, rest, &Mat4::translation(0.0, 0.0, 2.0))?;
+            boolean(t, BooleanOp::Fuse, straight, rest)
         })
     }
 

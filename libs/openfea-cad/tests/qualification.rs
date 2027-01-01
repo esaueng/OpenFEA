@@ -45,7 +45,7 @@ const MOST_NODES: usize = 166_666;
 
 /// What a part can stand for. The list has to have a part that is meshed for
 /// every one.
-const KINDS: [&str; 21] = [
+const KINDS: [&str; 22] = [
     "plain",
     "hole",
     "fillet",
@@ -67,6 +67,7 @@ const KINDS: [&str; 21] = [
     "local size",
     "several bodies",
     "joined bodies",
+    "shared walls",
 ];
 
 /// Furthest a volume may be off, as a part of it. The mesher has the same limit.
@@ -154,6 +155,17 @@ pub struct Bodies {
     /// other faces have to be as large as before.
     #[serde(default)]
     pub left: Vec<Left>,
+    /// Where bodies that have the same nodes touch: the face of each, and how large
+    /// that place is. There may be no others.
+    #[serde(default)]
+    pub share: Vec<Touch>,
+}
+
+#[derive(Deserialize, Clone, Copy)]
+#[serde(deny_unknown_fields)]
+pub struct Touch {
+    pub faces: [u32; 2],
+    pub area: f64,
 }
 
 #[derive(Deserialize, Clone, Copy)]
@@ -281,7 +293,8 @@ pub fn faults_of(list: &List, bodies: &[Body]) -> Vec<String> {
             ));
         }
         let is = |kind: &str| part.stands_for.iter().any(|what| what == kind);
-        if part.bodies.is_some() != (is("several bodies") || is("joined bodies")) {
+        let kinds = ["several bodies", "joined bodies", "shared walls"];
+        if part.bodies.is_some() != kinds.into_iter().any(is) {
             faults.push(format!(
                 "{name}: several bodies need \"bodies\", and only several bodies"
             ));
@@ -296,6 +309,11 @@ pub fn faults_of(list: &List, bodies: &[Body]) -> Vec<String> {
             if !is_joined && !bodies.left.is_empty() {
                 faults.push(format!(
                     "{name}: nothing covers the faces of bodies that are not joined"
+                ));
+            }
+            if bodies.share.is_empty() == is("shared walls") {
+                faults.push(format!(
+                    "{name}: shared walls need their faces, and only shared walls"
                 ));
             }
             for left in &bodies.left {
@@ -788,27 +806,63 @@ pub struct Pieces {
     pub hidden: Vec<u32>,
     /// The bodies that each piece is made of, and how many triangles it has.
     pub bodies: Vec<(Vec<u32>, usize)>,
+    /// Which nodes are said to be the same, if the bodies share any.
+    pub shared: Option<Common>,
 }
 
+pub struct Common {
+    /// For each node of the mesh the number it has for all bodies.
+    pub numbers: Vec<u32>,
+    pub walls: Vec<Wall>,
+}
+
+/// The faces of both bodies on a common wall, and the triangles of each.
+pub type Wall = ([Vec<u32>; 2], [Vec<usize>; 2]);
+
 /// Mesh a part of several bodies through the call that the app would use. All
-/// pieces are put into one mesh, in which they share no nodes.
+/// pieces are put into one mesh, in which they share no nodes. What they have in
+/// common is in `Pieces`.
 pub fn mesh_together(part: &Part, size: f64, bytes: &[u8]) -> Result<(BodyMesh, Pieces), Refusal> {
     let (options, sizes) = asked(part, size);
     let selection = Selection {
         only: None,
         fuse: part.bodies.as_ref().and_then(|bodies| bodies.fuse.clone()),
+        share: part
+            .bodies
+            .as_ref()
+            .is_some_and(|bodies| !bodies.share.is_empty()),
     };
     let BodiesMesh {
         bodies,
         faces,
         hidden_faces: hidden,
         face_sizes,
+        shared,
         ..
     } = match part.source {
         Source::Fixture => mesh_step_bodies(bytes, &options, &sizes, &selection),
         Source::OpenZcad => mesh_arena_bodies(bytes, &options, &sizes, &selection),
     }?;
     let triangles = |mesh: &BodyMesh| mesh.mesh.triangles.len();
+    let before = |k: usize| -> usize { bodies[..k].iter().map(|b| triangles(&b.mesh)).sum() };
+    let shared = shared.map(|shared| Common {
+        numbers: shared.nodes.concat(),
+        walls: shared
+            .walls
+            .into_iter()
+            .map(|wall| {
+                let own = |side: usize| {
+                    let first = before(wall.meshes[side]);
+                    let own = wall.triangles[side].iter();
+                    own.map(|t| first + *t as usize).collect()
+                };
+                (
+                    [0, 1].map(|side| wall.faces[side].clone()),
+                    [own(0), own(1)],
+                )
+            })
+            .collect(),
+    });
     let pieces = Pieces {
         faces,
         hidden,
@@ -816,6 +870,7 @@ pub fn mesh_together(part: &Part, size: f64, bytes: &[u8]) -> Result<(BodyMesh, 
             .iter()
             .map(|piece| (piece.bodies.clone(), triangles(&piece.mesh)))
             .collect(),
+        shared,
     };
     let whole = bodies.into_iter().map(|piece| piece.mesh);
     let mut whole = whole
@@ -1134,6 +1189,74 @@ fn check_bodies(made: &BodyMesh, pieces: &Pieces, expected: &Expected, faults: &
     }
 }
 
+/// Hold what the bodies have in common against what is known of it. A number stands
+/// for one place and a place has one number, both bodies have the same triangles
+/// on each wall, and all of them together are as large as it is.
+fn check_shared(part: &Part, made: &BodyMesh, shared: &Common, faults: &mut Vec<String>) {
+    let mesh = &made.mesh;
+    let mut places: BTreeMap<u32, [f64; 3]> = BTreeMap::new();
+    if shared.numbers.len() != mesh.positions.len() {
+        faults.push("not every node has a number for all bodies".to_owned());
+        return;
+    }
+    for (number, p) in shared.numbers.iter().zip(&mesh.positions) {
+        if *places.entry(*number).or_insert(p.0) != p.0 {
+            faults.push(format!("the node {number} is in two places"));
+        }
+    }
+    let mut sorted: Vec<[f64; 3]> = places.into_values().collect();
+    sorted.sort_by(|a, b| a[0].total_cmp(&b[0]));
+    let size = part.sizes.values().copied().fold(f64::INFINITY, f64::min);
+    let near = 1e-4 * size;
+    for (k, p) in sorted.iter().enumerate() {
+        let beside = sorted[k + 1..].iter().take_while(|q| q[0] - p[0] < near);
+        if beside.into_iter().any(|q| length(sub(*p, *q)) < near) {
+            faults.push(format!("there are two nodes at {p:?}"));
+        }
+    }
+
+    let mut places: Vec<[f64; 3]> = mesh.positions.iter().map(|p| p.0).collect();
+    for edge in &mesh.straightened {
+        places[edge.node as usize] = edge.at.0;
+    }
+    let known = part.bodies.as_ref().map_or(&[][..], |bodies| &bodies.share);
+    let mut missing: Vec<&Touch> = known.iter().collect();
+    for (faces, [own, other]) in &shared.walls {
+        let set = |t: usize| {
+            let mut nodes = mesh.triangles[t].map(|v| shared.numbers[v as usize]);
+            nodes.sort_unstable();
+            nodes
+        };
+        let same =
+            own.len() == other.len() && own.iter().zip(other).all(|(s, t)| set(*s) == set(*t));
+        if !same {
+            faults.push(format!(
+                "the bodies have other triangles on their faces {faces:?}"
+            ));
+        }
+        let is_it = |touch: &&Touch| faces.iter().zip(touch.faces).all(|(f, t)| *f == [t]);
+        let Some(at) = missing.iter().position(is_it) else {
+            faults.push(format!("the faces {faces:?} do not touch"));
+            continue;
+        };
+        let touch = missing.remove(at);
+        let mut sum = Sum::default();
+        for t in own {
+            let nodes = mesh.triangles[*t].map(|v| places[v as usize]);
+            add_curved(&mut sum, nodes, true);
+        }
+        if !is_near(sum.area, touch.area, AREA) {
+            faults.push(format!(
+                "the faces {faces:?} touch on {}, not {}",
+                sum.area, touch.area
+            ));
+        }
+    }
+    for touch in missing {
+        faults.push(format!("the faces {:?} share no nodes", touch.faces));
+    }
+}
+
 /// Hold a mesh of one body against what its part is.
 pub fn check(part: &Part, made: &BodyMesh, expected: &Expected) -> Row {
     check_pieces(part, made, None, expected)
@@ -1150,7 +1273,11 @@ pub fn check_pieces(
     let at = |v: u32| mesh.positions[v as usize].0;
     let mut faults = Vec::new();
 
-    let nodes = mesh.positions.len();
+    let shared = pieces.and_then(|pieces| pieces.shared.as_ref());
+    let nodes = shared.map_or(mesh.positions.len(), |shared| {
+        let numbers: BTreeSet<u32> = shared.numbers.iter().copied().collect();
+        numbers.len()
+    });
     if nodes > part.max_nodes {
         faults.push(format!(
             "{nodes} nodes where {} are allowed",
@@ -1188,6 +1315,9 @@ pub fn check_pieces(
     let (mut furthest, off) = check_faces(made, pieces, expected, &mut faults);
     if let Some(pieces) = pieces {
         check_bodies(made, pieces, expected, &mut faults);
+    }
+    if let Some(shared) = shared {
+        check_shared(part, made, shared, &mut faults);
     }
     check_sizes(part, made, pieces, &mut furthest, &mut faults);
 

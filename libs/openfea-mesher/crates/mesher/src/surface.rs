@@ -11,7 +11,7 @@ use crate::demand::Wishes;
 use crate::local::Local;
 use crate::part::Part;
 use crate::prepare::Prepared;
-use crate::remesh::remesh;
+use crate::remesh::{Held, remesh, remesh_held};
 use crate::seed::{Seed, seed_solid, split_node};
 use crate::size::{SizeDemand, SizeField};
 use crate::work::{Kind, Sides, Work, settle_point, shape};
@@ -119,6 +119,20 @@ pub(crate) fn mesh_surface_with<'a>(
     settled(work, exact).with_middles()
 }
 
+/// The edited mesh of a part with the places of the nodes on some edges given. They
+/// are not moved there, and nothing is checked yet.
+pub(crate) fn held_work<'a>(
+    prepared: &Prepared<'a>,
+    options: &MeshOptions,
+    local: Option<Arc<Local>>,
+    extra: &[SizeDemand],
+    most_tets: usize,
+    held: Held<'_>,
+) -> Result<Work<'a>, MeshError> {
+    let seed = start(prepared, options, most_tets)?;
+    remesh_held(seed, &Wishes::new(*options).with(local), extra, held)
+}
+
 /// The mesh of a shorter part, not checked yet, with the volume of the whole
 /// one.
 pub(crate) fn mesh_shorter<'b>(
@@ -158,7 +172,7 @@ fn start<'a>(
 
 /// The edited mesh with its last moves, compacted. It has no middle nodes yet
 /// and is not checked.
-fn settled(mut work: Work<'_>, exact: f64) -> SurfaceMesh<'_> {
+pub(crate) fn settled(mut work: Work<'_>, exact: f64) -> SurfaceMesh<'_> {
     for v in 0..work.pos.len() {
         if matches!(work.kind[v], Kind::Fixed | Kind::Curve { .. }) {
             work.settle(v as u32);
@@ -229,7 +243,7 @@ impl SurfaceMesh<'_> {
         self.checked()
     }
 
-    fn middle_nodes(&self) -> HashMap<(u32, u32), Point3> {
+    pub(crate) fn middle_nodes(&self) -> HashMap<(u32, u32), Point3> {
         let mut out = HashMap::default();
         for curve in &self.curves {
             for i in 1..curve.nodes.len() {
@@ -267,8 +281,8 @@ impl SurfaceMesh<'_> {
     }
 
     /// The mesh itself if it passes its check. The only way out of this
-    /// module.
-    fn checked(mut self) -> Result<Self, MeshError> {
+    /// module, except to `shared`, which changes it and then asks for this.
+    pub(crate) fn checked(mut self) -> Result<Self, MeshError> {
         #[cfg(test)]
         crate::surface::tests::CHECKS.with(|c| c.borrow_mut()[0] += 1);
         self.check().map_err(MeshError::BadSurface)?;
