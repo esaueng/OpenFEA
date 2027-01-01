@@ -1297,8 +1297,12 @@ describe("the outline", () => {
     for (const isOpen of [false, true]) {
       expect(settings() !== null).toBe(!isOpen);
       toggleSetup();
+      // A reload opens the project again, whether it was saved by then or not.
+      window.dispatchEvent(new Event("pagehide"));
       cleanup();
-      await openSample();
+      viewer.props = null;
+      render(<App />);
+      await waitFor(() => expect(viewerProps()).toBeTruthy());
       expect(settings() !== null).toBe(isOpen);
     }
   });
