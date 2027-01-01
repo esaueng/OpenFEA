@@ -11,7 +11,9 @@ describe("what a check of a STEP part says", () => {
     ["there is no solid", { ...HEALTHY, volumeCount: 0, orphanSurfaceCount: 6, openBoundaryCurveCount: 4 }, { status: "open_shell", issue: "no_solid_volume", surfaceMeshValid: true, orphanSurfaceCount: 6, openBoundaryCurveCount: 4 }],
     ["a solid is flat, before its loose faces", { ...HEALTHY, orphanSurfaceCount: 1, hasBodyWithoutVolume: true }, { status: "invalid", issue: "degenerate_volume" }],
     ["one face is loose", { ...HEALTHY, orphanSurfaceCount: 1 }, { status: "open_shell", issue: "orphan_surfaces", message: "The STEP file has 1 open surface that belongs to no solid body." }],
-    ["1,200 faces are loose", { ...HEALTHY, orphanSurfaceCount: 1200 }, { message: "The STEP file has 1,200 open surfaces that belong to no solid body." }]
+    ["1,200 faces are loose", { ...HEALTHY, orphanSurfaceCount: 1200 }, { message: "The STEP file has 1,200 open surfaces that belong to no solid body." }],
+    ["a face beside a solid is not complete in the file", { ...HEALTHY, unreadSurfaceCount: 1 }, { status: "open_shell", issue: "orphan_surfaces", message: "1 face is not complete in the file. It may be damaged; export it again if you can." }],
+    ["the faces that are left are open", { ...HEALTHY, volumeCount: 0, unreadSurfaceCount: 2 }, { issue: "no_solid_volume", message: "The part has gaps between its faces, so it is not a closed solid yet. 2 faces are not complete in the file. It may be damaged; export it again if you can." }]
   ])("when %s", (_, findings, expected) => {
     expect(stepGeometryInspection(findings)).toMatchObject({ repairable: false, ...expected });
   });

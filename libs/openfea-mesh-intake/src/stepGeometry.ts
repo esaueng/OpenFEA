@@ -50,6 +50,8 @@ export type StepGeometryRepairReport = {
   repairedVolumeMm3?: number;
   relativeVolumeChange?: number;
   relativeBoundsChange: number;
+  /** Why the closed part may not be the one that was meant. Only our own repair says it. */
+  doubts?: string[];
 };
 
 export type StepGeometryRepairResult = {
@@ -78,6 +80,8 @@ export type StepGeometryFindings = "unreadable" | {
   surfaceCount: number;
   orphanSurfaceCount: number;
   openBoundaryCurveCount: number;
+  /** Faces that the file names without holding all of them. They are in no other count. */
+  unreadSurfaceCount?: number;
   /** What is wrong with a face that cannot be meshed. */
   surfaceFault?: string;
   hasBodyWithoutVolume: boolean;
@@ -86,24 +90,26 @@ export type StepGeometryFindings = "unreadable" | {
 /** Whether the part is a closed solid. The first thing that is wrong counts. */
 export function stepGeometryInspection(findings: StepGeometryFindings): StepGeometryInspection {
   if (findings === "unreadable") return notImported("This STEP file could not be read. It may be damaged; export it again.");
-  const { volumeCount, surfaceCount, orphanSurfaceCount, openBoundaryCurveCount, surfaceFault, hasBodyWithoutVolume } = findings;
+  const { volumeCount, surfaceCount, orphanSurfaceCount, openBoundaryCurveCount, unreadSurfaceCount = 0, surfaceFault, hasBodyWithoutVolume } = findings;
   if (volumeCount === 0 && surfaceCount === 0) return notImported("The STEP file has no solid body and no faces.");
   const counted = { volumeCount, surfaceCount, orphanSurfaceCount, openBoundaryCurveCount, surfaceMeshValid: surfaceFault === undefined, repairable: false };
+  const unread = unreadSurfaceCount === 0 ? "" : `${unreadSurfaceCount.toLocaleString()} ${unreadSurfaceCount === 1 ? "face is" : "faces are"} not complete in the file. It may be damaged; export it again if you can.`;
   if (surfaceFault !== undefined) {
     return { status: "open_shell", ...counted, issue: "invalid_surface_loop", message: `The part has an open or damaged face: ${surfaceFault}` };
   }
   if (volumeCount === 0) {
-    return { status: "open_shell", ...counted, issue: "no_solid_volume", message: "The part has gaps between its faces, so it is not a closed solid yet." };
+    return { status: "open_shell", ...counted, issue: "no_solid_volume", message: ["The part has gaps between its faces, so it is not a closed solid yet.", unread].filter(Boolean).join(" ") };
   }
   if (hasBodyWithoutVolume) {
     return { status: "invalid", ...counted, issue: "degenerate_volume", message: "The STEP file has a solid body without volume." };
   }
-  if (orphanSurfaceCount > 0) {
+  if (orphanSurfaceCount > 0 || unread) {
+    const loose = orphanSurfaceCount === 0 ? "" : `The STEP file has ${orphanSurfaceCount.toLocaleString()} open ${orphanSurfaceCount === 1 ? "surface that belongs" : "surfaces that belong"} to no solid body.`;
     return {
       status: "open_shell",
       ...counted,
       issue: "orphan_surfaces",
-      message: `The STEP file has ${orphanSurfaceCount.toLocaleString()} open ${orphanSurfaceCount === 1 ? "surface that belongs" : "surfaces that belong"} to no solid body.`
+      message: [loose, unread].filter(Boolean).join(" ")
     };
   }
   // Seams on otherwise valid solids do not always cancel out in Gmsh. A real

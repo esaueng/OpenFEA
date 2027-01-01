@@ -14,9 +14,9 @@ afterAll(() => intake.configureGmshWasmModuleOptions(null));
 beforeEach(() => { gmsh.loads = 0; });
 
 const BLOCK = readFileSync(new URL("../../../../libs/openfea-mesh-intake/fixtures/box-with-bore.step", import.meta.url));
-const HEALTHY: StepCheck = { solids: 1, faces: 7, looseFaces: 0, openEdges: 0, hasSolidWithoutVolume: false, bodies: [] };
+const HEALTHY: StepCheck = { solids: 1, faces: 7, looseFaces: 0, openEdges: 0, unreadFaces: 0, hasSolidWithoutVolume: false, bodies: [] };
 const CLOSED: StepRepair = {
-  step: new Uint8Array([1, 2, 3]), tolerance: 0.0175, caps: 1,
+  step: new Uint8Array([1, 2, 3]), tolerance: 0.0175, caps: 1, doubts: [],
   before: { solids: 0, openEdges: 4, looseFaces: 5, volume: null, diagonal: 17.5 },
   after: { solids: 1, openEdges: 0, looseFaces: 0, volume: 960, diagonal: 17.5, faces: 6, hasSolidWithoutVolume: false }
 };
@@ -42,7 +42,8 @@ describe("the check of a STEP part", { timeout: 60_000 }, () => {
     ["an empty file", { solids: 0, faces: 0 }, "import_failed"],
     ["no solid", { solids: 0, looseFaces: 7 }, "no_solid_volume"],
     ["a flat solid", { hasSolidWithoutVolume: true }, "degenerate_volume"],
-    ["a loose face", { looseFaces: 1 }, "orphan_surfaces"]
+    ["a loose face", { looseFaces: 1 }, "orphan_surfaces"],
+    ["a face that is not complete in the file", { unreadFaces: 1 }, "orphan_surfaces"]
   ])("takes %s as an answer about the part, without Gmsh", async (_, change, issue) => {
     const { inspection, answeredBy } = await inspect(readerThat({ checkStep: () => ({ ...HEALTHY, ...change }) }));
     expect(inspection.issue).toBe(issue);
@@ -88,29 +89,27 @@ describe("the check of a STEP part", { timeout: 60_000 }, () => {
   });
 });
 
-// The committed cad.wasm can not check or repair a part yet (libs/openfea-cad/Cargo.toml).
-const wasm = await WebAssembly.compile(readFileSync(new URL("../../../../libs/openfea-cad/src/generated/cad.wasm", import.meta.url)));
-const canCheck = WebAssembly.Module.exports(wasm).some(({ name }) => name === "cad_check_step");
 describe("a healthy STEP part with the committed cad.wasm", { timeout: 60_000 }, () => {
+  const load = () => createCadReader(readFileSync(new URL("../../../../libs/openfea-cad/src/generated/cad.wasm", import.meta.url)));
+
   it.each([
     ["box-with-bore.step", 7],
     ["filleted-block.step", 26],
     ["seed-holder-tray.step", 67]
-  ])(`${canCheck ? "does not load" : "still asks"} Gmsh for %s`, async (name, surfaceCount) => {
+  ])("does not load Gmsh for %s", async (name, surfaceCount) => {
     const content = readFileSync(new URL(`../../../../libs/openfea-mesh-intake/fixtures/${name}`, import.meta.url));
-    const { inspection, answeredBy } = await inspect(() => createCadReader(wasm), { content });
+    const { inspection, answeredBy } = await inspect(load, { content });
     expect(inspection).toMatchObject({ status: "solid", volumeCount: 1, surfaceCount, orphanSurfaceCount: 0 });
-    expect(answeredBy.name).toBe(canCheck ? "openfea" : "gmsh");
-    expect(gmsh.loads).toBe(canCheck ? 0 : 1);
+    expect(answeredBy).toEqual({ name: "openfea" });
+    expect(gmsh.loads).toBe(0);
   });
 
-  it(`${canCheck ? "does not load" : "still asks"} Gmsh to close the gaps of a part`, async () => {
-    const { answeredBy, inspection, repair: report } = await repair(() => createCadReader(wasm));
-    expect(answeredBy.name).toBe(canCheck ? "openfea" : "gmsh");
-    expect(gmsh.loads).toBe(canCheck ? 0 : 1);
-    expect(inspection).toMatchObject({ status: "solid", volumeCount: 1, surfaceCount: 7 });
-    expect(report).toMatchObject({ method: "heal", cappedSurfaceCount: 0, originalVolumeCount: 1, repairedVolumeCount: 1 });
-    expect(report.relativeVolumeChange).toBeCloseTo(0, 6);
+  // There is no room for our repair in the app as long as Gmsh is in it.
+  it("still asks Gmsh to close the gaps of a part", async () => {
+    const { answeredBy, repair: report } = await repair(load);
+    expect(answeredBy).toMatchObject({ name: "gmsh", reason: { code: "unsupported" } });
+    expect(gmsh.loads).toBe(1);
+    expect(report).toMatchObject({ method: "heal", originalVolumeCount: 1, repairedVolumeCount: 1 });
   });
 });
 
@@ -126,6 +125,13 @@ describe("closing the gaps of a STEP part", { timeout: 60_000 }, () => {
         repairedVolumeMm3: 960, relativeBoundsChange: 0
       }
     });
+    expect(gmsh.loads).toBe(0);
+  });
+
+  it("accepts a guess, and says what it guessed", async () => {
+    const answer = await repair(readerThat({ repairStep: () => ({ ...CLOSED, doubts: ["curved-face"] }) }));
+    expect(answer.repair.doubts).toEqual(["curved-face"]);
+    expect(answer.inspection.status).toBe("solid");
     expect(gmsh.loads).toBe(0);
   });
 

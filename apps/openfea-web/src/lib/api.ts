@@ -14,6 +14,7 @@ import { cancelWasmMeshing, canMeshStudyOnDemand, formatBudgetCoarseningNote, ge
 import { coreMeshStatisticsForStudy, structuredBlockGrid, geometrySourceForStudy, hasActualCoreVolumeMesh, isComplexGeometry, openFeaCoreEligibility, thermalSourceOf, OPENFEA_CORE_MESH_REQUIRED_REASON } from "@openfea/core-adapter";
 import { CONVERGENCE_PRESETS, runStaticMeshConvergence, type ConvergenceProbe, type ConvergenceSetup } from "../meshConvergence";
 import { meshSettingsWithoutMesh } from "../meshLocalSizing";
+import { REPAIRED_PART_NOTE, repairDoubtSentences } from "../repairDoubts";
 import { SUPPORTED_GEOMETRY_FORMAT_LABEL, isSupportedGeometryExtension } from "../geometryFormats";
 import { RESULTS_READY } from "../state/statusText";
 import { meshSummaryForPreset } from "./meshEstimates";
@@ -322,11 +323,12 @@ export async function repairUploadedStepModel(
     status: "repaired",
     inspection: repaired.inspection,
     repair: repaired.repair,
-    message: "The gaps of this part were closed here. Compare its shape with the real one before you rely on the results."
+    message: REPAIRED_PART_NOTE
   }, mutationOptions);
+  const isGuess = repairDoubtSentences(repaired.repair.doubts).length > 0;
   return {
     ...response,
-    message: `The gaps are closed${repaired.repair.method === "heal_and_cap" ? `, with ${repaired.repair.cappedSurfaceCount} new face${repaired.repair.cappedSurfaceCount === 1 ? "" : "s"}` : ""}. Material, supports, loads, the mesh and earlier runs were taken off, because the faces can have changed.`
+    message: `The gaps are closed${repaired.repair.method === "heal_and_cap" ? `, with ${repaired.repair.cappedSurfaceCount} new face${repaired.repair.cappedSurfaceCount === 1 ? "" : "s"}` : ""}.${isGuess ? " Some of the shape is a guess, so look at the part." : ""} Material, supports, loads, the mesh and earlier runs were taken off, because the faces can have changed.`
   };
 }
 

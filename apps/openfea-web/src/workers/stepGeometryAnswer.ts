@@ -55,6 +55,7 @@ function inspectionOf(intake: Intake, check: StepCheck, withPreview: boolean): S
     surfaceCount: check.faces,
     orphanSurfaceCount: check.looseFaces,
     openBoundaryCurveCount: check.openEdges,
+    unreadSurfaceCount: check.unreadFaces,
     hasBodyWithoutVolume: check.hasSolidWithoutVolume
   });
   return { inspection, ...(withPreview && check.bodies.length ? { surfacePreview: previewOf(check) } : {}) };
@@ -72,7 +73,7 @@ function previewOf({ bodies, solids }: StepCheck): StepSurfacePreview {
   };
 }
 
-function repairOf(intake: Intake, { step, tolerance, caps, before, after }: StepRepair): StepGeometryRepairResult {
+function repairOf(intake: Intake, { step, tolerance, caps, doubts, before, after }: StepRepair): StepGeometryRepairResult {
   const measures = ({ solids, openEdges, looseFaces, volume, diagonal }: StepRepair["before"]) => ({
     volumeCount: solids,
     openBoundaryCurveCount: openEdges,
@@ -89,7 +90,7 @@ function repairOf(intake: Intake, { step, tolerance, caps, before, after }: Step
   });
   return {
     stepContent: step,
-    repair,
+    repair: { ...repair, ...(doubts.length ? { doubts } : {}) },
     inspection: intake.stepGeometryInspection({
       volumeCount: repair.repairedVolumeCount,
       surfaceCount: after.faces,
