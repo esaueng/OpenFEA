@@ -131,6 +131,35 @@ describe("the check of a STEP file with Remus", () => {
     expect(counts(beside("#9010,#9003,#9000", "#9010=GEOMETRIC_SET('',(#9006,#9000));"))).toMatchObject({ solids: 1, faces: 7, looseFaces: 0 });
   });
 
+  /** The block, with `more` before everything else in the file. */
+  const after = (more: string) => changed(block, /DATA;/, (data) => `${data}${LOOSE}${more}`);
+  const many = (count: number, make: (index: number) => string) => Array.from({ length: count }, (_, index) => make(index)).join("");
+  const secondsOf = (run: () => void) => {
+    const start = performance.now();
+    run();
+    return (performance.now() - start) / 1000;
+  };
+
+  it("looks once at a set that thousands of representations list", () => {
+    const COUNT = 30_000;
+    const step = after(
+      many(COUNT, (index) => `#${100_000 + index}=CARTESIAN_POINT('',(${index}.,0.,0.));`)
+      + `#9010=GEOMETRIC_SET('',(${many(COUNT, (index) => `${index ? "," : ""}#${100_000 + index}`)}));`
+      + many(COUNT, (index) => `#${200_000 + index}=SHAPE_REPRESENTATION('',(#9010),#9003);`)
+    );
+    // Gmsh has to be asked within 30 seconds from the start. One look for each took longer.
+    expect(secondsOf(() => expect(counts(step)).toMatchObject({ solids: 1, faces: 7, looseFaces: 0 }))).toBeLessThan(10);
+    expect(secondsOf(() => expect(reader.readStep(new TextEncoder().encode(step), { chordRatio: 2e-3, angle: 0.5 })).toHaveLength(1))).toBeLessThan(5);
+  }, 120_000);
+
+  it.each<[string, string]>([
+    ["a long chain of sets in sets", many(50_000, (index) => `#${100_000 + index}=GEOMETRIC_SET('',(#${100_001 + index},#${100_001 + index}));`) + "#150000=GEOMETRIC_SET('',(#9000));#9011=SHAPE_REPRESENTATION('',(#100000),#9003);"],
+    ["sets that hold each other", "#9010=GEOMETRIC_SET('',(#9012));#9012=GEOMETRIC_SET('',(#9010));#9011=SHAPE_REPRESENTATION('',(#9010,#9012),#9003);"]
+  ])("does not answer for %s, and reads the next file", (_, more) => {
+    expect(secondsOf(() => expect(refusalOf(after(more))).toBe("unsupported"))).toBeLessThan(10);
+    expect(refusalOf(block)).toBe("none");
+  }, 60_000);
+
   it("calls closed only what the reader reads, with as many faces", () => {
     for (const step of [block, reordered, turnedFace, otherPlane, beside("#9005"), openToo(block)]) {
       let closed = -1;

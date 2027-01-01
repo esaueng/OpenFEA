@@ -10,7 +10,7 @@
 use crate::contents::{for_each_statement, is_a, references};
 use crate::{read_step, refusal, Fineness, Limits, Refusal};
 use remus_io::step::StepImportDiagnostic;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// Coarse, because the reader only has to say whether the triangles close.
 const FINENESS: Fineness = Fineness {
@@ -101,6 +101,8 @@ impl Entity {
 pub fn is_known(text: &str) -> Result<(), Refusal> {
     let mut entities = HashMap::new();
     let mut loops = Vec::new();
+    // Each item once: a file can list a large set in as many representations.
+    let mut seen = HashSet::new();
     let mut listed = Vec::new();
     for_each_statement(text, |statement| {
         let Some((id, record)) = statement
@@ -117,7 +119,8 @@ pub fn is_known(text: &str) -> Result<(), Refusal> {
             // context. A record that places a part in another has no list.
             let items = record.split_once(",(#").map_or("", |(_, rest)| rest);
             let items = items.split(')').next().unwrap_or_default();
-            listed.extend(references(&format!("#{items}")));
+            let items = format!("#{items}");
+            listed.extend(references(&items).filter(|&item| seen.insert(item)));
         } else if let Some(entity) = Entity::of(record) {
             entities.insert(id, entity);
         }

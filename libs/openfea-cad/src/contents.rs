@@ -125,12 +125,19 @@ impl Contents {
             .map(String::as_str)
     }
 
+    /// The items of all representations, each once: a file can list a large set
+    /// in as many of them.
+    fn listed(&self) -> impl Iterator<Item = u64> + '_ {
+        let mut seen = HashSet::new();
+        let items = self.representations.iter().flatten().copied();
+        items.filter(move |&item| seen.insert(item))
+    }
+
     pub fn check(&self) -> Result<(), Refusal> {
         if self.sections > 1 {
             return Err(refusal("unsupported", "the file has several DATA sections"));
         }
-        let mut items = self.representations.iter().flatten();
-        if let Some(name) = items.find_map(|&item| self.unread(item)) {
+        if let Some(name) = self.listed().find_map(|item| self.unread(item)) {
             let code = if name == FACETED {
                 "unsupported"
             } else {
@@ -237,12 +244,11 @@ impl Contents {
                     .get(item)
                     .is_some_and(|name| !name.starts_with("TESSELLATED_"))
         };
-        let mut items = self.representations.iter().flatten();
-        items.any(|item| {
-            is_exact(item)
+        self.listed().any(|item| {
+            is_exact(&item)
                 || self
                     .sets
-                    .get(item)
+                    .get(&item)
                     .is_some_and(|set| set.iter().any(is_exact))
         })
     }
