@@ -95,9 +95,10 @@ These counts are in the report alone, under the same opt-in. The app does not
 send them and the relay refuses them (`expandedMetric`), so the consent text is
 unchanged. Sending them needs a Glimpse privacy review first. The words of a
 reason, and names, faces and sizes, are never in the report: `parseReport`
-rejects everything that is not on the list. A Glimpse without `MESH_MAKERS` in
-its copy of `glimpseContract.ts` rejects the whole report of a page that made a
-mesh, so its copy has to be updated first.
+rejects everything that is not on the list. Glimpse has no `MESH_MAKERS` in its
+copy of `glimpseContract.ts`. It opens such a report, leaves these rows out and
+says how many it left out. Showing them there needs a change of its own, with
+that review.
 
 OpenFEA has no registered cloud-account system or server-side project inventory.
 Do not manufacture cloud accounts or storage totals from encrypted backup tokens.
