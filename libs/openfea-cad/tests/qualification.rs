@@ -17,7 +17,7 @@
 
 use openfea_cad::mesh::{
     mesh_arena_bodies, mesh_arena_with, mesh_step_bodies, mesh_step_with, BodiesMesh, BodyMesh,
-    Fuse, Selection,
+    Fuse, Selection, Share,
 };
 use openfea_cad::{read_step, Fineness, Limits, Refusal};
 use openfea_mesher::{FaceSize, MeshOptions, Outcome as Applied};
@@ -827,10 +827,11 @@ pub fn mesh_together(part: &Part, size: f64, bytes: &[u8]) -> Result<(BodyMesh, 
     let selection = Selection {
         only: None,
         fuse: part.bodies.as_ref().and_then(|bodies| bodies.fuse.clone()),
-        share: part
-            .bodies
-            .as_ref()
-            .is_some_and(|bodies| !bodies.share.is_empty()),
+        share: Share::All(
+            part.bodies
+                .as_ref()
+                .is_some_and(|bodies| !bodies.share.is_empty()),
+        ),
     };
     let BodiesMesh {
         bodies,

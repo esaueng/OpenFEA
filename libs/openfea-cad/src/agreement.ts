@@ -89,6 +89,61 @@ export function stepReaderDifference(reference: readonly DisplayMesh[], candidat
   return null;
 }
 
+/** Where the bodies and faces of a project are in the other reader's list, and how that was found. */
+export type FacePlaces = {
+  by: "number" | "place";
+  /** For each body of the project its place there. */
+  bodies: number[];
+  /** For each face of the project, counted over all bodies, its number there. */
+  faces: number[];
+};
+
+/**
+ * The number that each face of `reference` has in `candidate`, which may count
+ * bodies and faces in another order. Null unless every face has one of its own
+ * and `stepReaderDifference` finds nothing once they are put in that order.
+ */
+export function stepFacePlaces(reference: readonly DisplayMesh[], candidate: readonly DisplayMesh[]): FacePlaces | null {
+  const starts = startsOf(candidate);
+  if (stepReaderDifference(reference, candidate) === null) {
+    return { by: "number", bodies: reference.map((_, body) => body), faces: Array.from({ length: starts.at(-1)! }, (_, face) => face) };
+  }
+  const { min, max } = boundsOf(reference);
+  const rounding = ROUNDING * distance(min, max);
+  const open = candidate.flatMap((mesh, body) => (mesh.brep_faces ?? []).map((range, place) => ({ body, place, found: faceOf(mesh, range) })))
+    .sort((left, right) => left.found.centroid[0] - right.found.centroid[0]);
+  const bodies: number[] = [];
+  const faces: number[] = [];
+  const inOrder: DisplayMesh[] = [];
+  for (const mesh of reference) {
+    const own: Array<{ body: number; place: number }> = [];
+    for (const range of mesh.brep_faces ?? []) {
+      const expected = faceOf(mesh, range);
+      const near = POSITION_TOLERANCE * expected.size * (1 + 2 * SIZE_TOLERANCE) + rounding;
+      let best: { at: number; apart: number } | null = null;
+      for (let at = firstFrom(open, expected.centroid[0] - near); at < open.length && open[at]!.found.centroid[0] <= expected.centroid[0] + near; at += 1) {
+        const apart = howFarApart(expected, open[at]!.found, rounding);
+        if (apart <= (best?.apart ?? 1)) best = { at, apart };
+      }
+      if (!best) return null;
+      own.push(...open.splice(best.at, 1));
+    }
+    const body = own[0]?.body;
+    if (body === undefined || bodies.includes(body) || own.some((face) => face.body !== body)) return null;
+    bodies.push(body);
+    faces.push(...own.map(({ place }) => starts[body]! + place));
+    inOrder.push({ ...candidate[body]!, brep_faces: own.map(({ place }) => candidate[body]!.brep_faces![place]!) });
+  }
+  return open.length === 0 && stepReaderDifference(reference, inOrder) === null ? { by: "place", bodies, faces } : null;
+}
+
+/** The number of the first face of each body, and then how many there are. */
+function startsOf(meshes: readonly DisplayMesh[]): number[] {
+  const starts = [0];
+  for (const { brep_faces } of meshes) starts.push(starts.at(-1)! + (brep_faces?.length ?? 0));
+  return starts;
+}
+
 /** 0 for the same face up to rounding, and over 1 for another one. */
 function howFarApart(left: Face, right: Face, rounding: number): number {
   const size = Math.max(left.size, right.size);

@@ -58,9 +58,9 @@ export type MeshStepOptions = {
 /**
  * Which bodies to mesh, by the place that `readStep` gives them: all without `only`. Each has a mesh of its own in the answer.
  * `fuse` joins those of each group first, or all that touch. The committed `cad.wasm` can not do that and refuses it with `no-joining`.
- * With `share` bodies that touch on a wall have the same nodes and triangles there. Bodies that overlap, or touch only along a line or in a point, are refused.
+ * With `share` bodies that touch on a wall have the same nodes and triangles there: all of them, or those of each group among themselves. Of these, bodies that overlap, or touch only along a line or in a point, are refused, and so is a group that is not one piece. Nothing is asked of bodies in different groups or in none, which have nodes of their own.
  */
-export type BodySelection = { only?: readonly number[]; fuse?: "touching" | ReadonlyArray<readonly number[]>; share?: boolean };
+export type BodySelection = { only?: readonly number[]; fuse?: "touching" | ReadonlyArray<readonly number[]>; share?: boolean | ReadonlyArray<readonly number[]> };
 
 /** What became of a size on a face: `docs/architecture/mesher.md` says what each number means. */
 export type FaceSizeMade = { face: number; requestedSize: number; usedSize: number | null; meanEdge: number | null; longestEdge: number | null; unused: "not-finer" | "no-such-face" | "finer-rule" | "not-meshed" | null };

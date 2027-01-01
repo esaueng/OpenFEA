@@ -32,7 +32,7 @@ use serde::{Deserialize, Serialize};
 use several::{BodyMade, WallMade};
 use std::collections::HashSet;
 
-pub use several::{BodiesMesh, Fuse, MeshedBody, Selection, Shared, SharedWall, Touching};
+pub use several::{BodiesMesh, Fuse, MeshedBody, Selection, Share, Shared, SharedWall, Touching};
 
 /// A mesh of the only body of a file, in millimetres, or of that of a document, in its unit.
 #[derive(Debug)]
@@ -703,7 +703,9 @@ pub unsafe extern "C" fn cad_mesh_arena(
 /// the file for each tag of a triangle, and `hiddenFaces`. The first body that
 /// each tetrahedron is in follows the other arrays, as one `u32` each.
 ///
-/// With `share` bodies that touch have the same nodes and triangles there. The
+/// With `share` bodies that touch have the same nodes and triangles there. A list
+/// of groups in place of `true` does so within each group, which has to be one piece
+/// then, and every other body keeps nodes of its own. The
 /// triangles of each such wall follow those on the outside of all bodies, once and
 /// seen from the first of the two. `walls` of the header says which they are, and the
 /// bodies and faces on both sides. Each of `bodies` then counts all nodes that its

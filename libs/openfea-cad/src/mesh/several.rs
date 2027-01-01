@@ -15,7 +15,7 @@ use crate::{refusal, Refusal};
 use openfea_mesher::part::Part;
 use openfea_mesher::remus::RemusSolid;
 use openfea_mesher::{
-    check_face_sizes, mesh_several_with, mesh_shared_with, too_far, FaceSize, MeshError,
+    check_face_sizes, mesh_several_with, mesh_shared_within, too_far, FaceSize, MeshError,
     MeshOptions, Outcome, Point3, SharedMesh, SizedFace, Unused,
 };
 use remus_topology::explorer::solid_vertices;
@@ -32,9 +32,87 @@ pub struct Selection {
     pub only: Option<Vec<u32>>,
     /// Which of them to join first, or none.
     pub fuse: Option<Fuse>,
-    /// Whether they have the same nodes where they touch.
+    /// Which of them have the same nodes where they touch.
     #[serde(default)]
-    pub share: bool,
+    pub share: Share,
+}
+
+/// The bodies that share nodes.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(untagged)]
+pub enum Share {
+    /// All or none.
+    All(bool),
+    /// Those of each group among themselves, which have to be one piece then.
+    Groups(Vec<Vec<u32>>),
+}
+
+impl Default for Share {
+    fn default() -> Self {
+        Self::All(false)
+    }
+}
+
+impl Share {
+    const fn is_wanted(&self) -> bool {
+        match self {
+            Self::All(all) => *all,
+            Self::Groups(groups) => !groups.is_empty(),
+        }
+    }
+
+    /// A number for each of these bodies, the same for those of one group.
+    fn groups(&self, ready: &[Body]) -> Result<Vec<u32>, Refusal> {
+        let Self::Groups(groups) = self else {
+            return Ok(vec![0; ready.len()]);
+        };
+        let wrong = |what: String| Err(refusal("unmeshed", what));
+        let mut of: Vec<Option<u32>> = vec![None; ready.len()];
+        for (number, group) in (0..).zip(groups) {
+            if group.len() < 2 {
+                return wrong("a group to share nodes has less than two bodies".to_owned());
+            }
+            for body in group {
+                let Some(k) = ready.iter().position(|own| own.bodies.contains(body)) else {
+                    return wrong(format!("body {body}, counted from 0, is not meshed"));
+                };
+                if of[k].is_some() {
+                    let twice = names(&[*body]);
+                    return wrong(format!("{twice} is named twice to share nodes"));
+                }
+                of[k] = Some(number);
+            }
+        }
+        let alone = groups.len() as u32..;
+        let all = of.into_iter().zip(alone);
+        Ok(all.map(|(group, own)| group.unwrap_or(own)).collect())
+    }
+
+    /// Refuse a group that is in pieces: one of them would be loose.
+    fn hold(&self, groups: &[u32], made: &Shared, ready: &[Body]) -> Result<(), Refusal> {
+        if matches!(self, Self::All(_)) {
+            return Ok(());
+        }
+        let mut piece: Vec<usize> = (0..ready.len()).collect();
+        for wall in &made.walls {
+            let [a, b] = wall.meshes.map(|k| piece[k]);
+            piece
+                .iter_mut()
+                .filter(|own| **own == b)
+                .for_each(|own| *own = a);
+        }
+        for (k, group) in groups.iter().enumerate() {
+            let first = groups.iter().position(|own| own == group).unwrap_or(k);
+            if piece[first] != piece[k] {
+                let (one, other) = (names(&ready[first].bodies), names(&ready[k].bodies));
+                return Err(refusal(
+                    "unmeshed",
+                    format!("these do not touch: {one}; {other}"),
+                ));
+            }
+        }
+        Ok(())
+    }
 }
 
 /// The bodies to join before they are meshed.
@@ -246,7 +324,10 @@ pub(super) fn mesh_bodies(
     let all = bodies_of(topology, solids, balls);
     let all = all.map_err(|error| {
         // Where the places of the bodies count, rounding of them is the better reason.
-        let far = selection.share.then(|| far_away(topology, solids));
+        let far = selection
+            .share
+            .is_wanted()
+            .then(|| far_away(topology, solids));
         far.flatten().unwrap_or(error)
     })?;
     if all.is_empty() {
@@ -288,9 +369,12 @@ pub(super) fn mesh_bodies(
         }
         refusal(code, format!("{}: {message}", names(&bodies)))
     };
-    let (made, mut shared): (Vec<BodyMesh>, _) = if selection.share {
-        let made = mesh_shared_with(&asked, options).map_err(|(which, error)| of(&which, error))?;
+    let (made, mut shared): (Vec<BodyMesh>, _) = if selection.share.is_wanted() {
+        let groups = selection.share.groups(&ready)?;
+        let made = mesh_shared_within(&asked, &groups, options);
+        let made = made.map_err(|(which, error)| of(&which, error))?;
         let (made, shared) = apart(made, &ready);
+        selection.share.hold(&groups, &shared, &ready)?;
         (made, Some(shared))
     } else {
         let made = mesh_several_with(&asked, options).map_err(|(k, error)| of(&[k], error))?;
@@ -864,6 +948,44 @@ mod tests {
         assert_eq!(sum("triangles") as usize + on_it, triangles);
         assert_eq!(sum("tets") as usize, tets);
         assert!(sum("nodes") as usize > nodes);
+    }
+
+    /// Groups share nodes among themselves and with nobody else.
+    #[test]
+    fn groups_of_bodies_share_nodes() {
+        let row = || two_blocks().block([100.0, 0.0, 0.0], [40.0, 20.0, 20.0]);
+        let walls = |selection: &str| -> Vec<[usize; 2]> {
+            let made = row().mesh(10.0, selection).unwrap();
+            assert_eq!(made.bodies.len(), 3);
+            let shared = made.shared.iter().flat_map(|shared| &shared.walls);
+            shared.map(|wall| wall.meshes).collect()
+        };
+        assert_eq!(walls(r#"{"share": true}"#), [[0, 1], [1, 2]]);
+        assert_eq!(walls(r#"{"share": [[0, 1]]}"#), [[0, 1]]);
+        assert_eq!(walls(r#"{"share": [[2, 1]]}"#), [[1, 2]]);
+        assert_eq!(walls(r#"{"share": [[0, 2, 1]]}"#), [[0, 1], [1, 2]]);
+        assert_eq!(walls(r#"{"share": []}"#), [[0; 2]; 0]);
+        for (selection, known) in [
+            // The one between them is not in the group.
+            (
+                r#"{"share": [[0, 2]]}"#,
+                "these do not touch: body 1; body 3",
+            ),
+            (r#"{"share": [[0]]}"#, "less than two"),
+            (r#"{"share": [[0, 1], [1, 2]]}"#, "body 2 is named twice"),
+            (
+                r#"{"share": [[0, 3]]}"#,
+                "body 3, counted from 0, is not meshed",
+            ),
+            (
+                r#"{"only": [0, 1], "share": [[1, 2]]}"#,
+                "body 2, counted from 0, is not",
+            ),
+        ] {
+            let Refusal { code, message } = row().mesh(10.0, selection).unwrap_err();
+            assert_eq!(code, "unmeshed");
+            assert!(message.contains(known), "{message}");
+        }
     }
 
     #[test]

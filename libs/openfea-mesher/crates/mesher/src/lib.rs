@@ -118,7 +118,7 @@ pub use openfea_tetra::math::{Point3, Vec3};
 pub use options::MeshOptions;
 pub use quadratic::{QuadraticMesh, QuadraticReport, Straightened, curved_sicn};
 pub use several::{Meshes, mesh_several_with};
-pub use shared::{SharedMesh, SharedPart, Wall, mesh_shared_with};
+pub use shared::{SharedMesh, SharedPart, Wall, mesh_shared_with, mesh_shared_within};
 pub use stretch::Stretching;
 pub use surface::{SurfaceMesh, SurfaceReport, mesh_surface};
 pub use touch::too_far;

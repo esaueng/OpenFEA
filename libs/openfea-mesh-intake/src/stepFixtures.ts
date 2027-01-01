@@ -261,6 +261,14 @@ export async function generateSeriesBarsStep(): Promise<string> {
   });
 }
 
+/** Three UNFUSED 20x20 mm bars of 30 mm in series along X, each end on the next. */
+export async function generateThreeBarsStep(): Promise<string> {
+  return withOccSession((gmsh) => {
+    for (const x of [0, 30, 60]) gmsh.model.occ.addBox(x, 0, 0, 30, 20, 20);
+    gmsh.model.occ.synchronize();
+  });
+}
+
 /**
  * A small boss on a block: 100x40x20 mm block with an 8x8 mm boss centred on
  * its top. A coarse mesh covers each 8 x `bossHeightMm` boss side with two
