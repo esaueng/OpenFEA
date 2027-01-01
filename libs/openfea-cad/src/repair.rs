@@ -51,13 +51,14 @@ pub struct Repair {
 /// Refuses a file that this kernel can not read or a part that it can not
 /// close, although another may.
 pub fn repair_step(bytes: &[u8]) -> Result<Repair, Refusal> {
+    // First, as an attempt can take seconds.
+    is_known(&decode(bytes))?;
     let options = StepRepairOptions::default()
         .with_max_openings(MOST_OPENINGS)
         .with_max_changes(f64::MAX, f64::MAX);
     let error = match repair_step_solids(bytes, &options) {
         Ok(repaired) => {
             is_exact(bytes)?;
-            is_known(&decode(bytes))?;
             let report = &repaired.report;
             // The new file is closed only if the check says so as well.
             let check = check_step(repaired.step.as_bytes(), None)?;
@@ -88,7 +89,6 @@ pub fn repair_step(bytes: &[u8]) -> Result<Repair, Refusal> {
         });
     };
     is_exact(bytes)?;
-    is_known(&decode(bytes))?;
     let mut after = measures(&before);
     match error.refusal {
         // These are about the part.
