@@ -3,8 +3,8 @@ import type { OpenFEAModelJson, SolverSurfaceMesh, SurfaceFacetJson } from "@ope
 import type { Study } from "@openfea/schema";
 import { validationBenchmark, type ValidationBenchmarkId } from "../../../apps/openfea-web/src/validation/benchmarkRegistry";
 import { sectionAverage } from "../../../apps/openfea-web/src/validation/surfaceSection";
-import { meshArena, type MeshSizes } from "./mesher";
-import { bodyNamed, faceId, intake, mmPerUnit, requireFaces, requireSame, solve, steelStudy, uploadedPart, type Acting, type Point, type Solved } from "./solve";
+import { meshArena, type BodyMesh, type MeshSizes } from "./mesher";
+import { bodyNamed, faceId, intake, mmPerUnit, requireFaces, requireSame, solve, steelStudy, uploadedPart, type Acting, type Body, type Point, type Solved } from "./solve";
 import type { Measured, Reading } from "./sizes";
 import { cantilever, plateWithHole, thickPipe } from "./theory";
 
@@ -18,11 +18,15 @@ export function appTolerance(benchmark: ValidationBenchmarkId, metric: string): 
 /** Something put wrong on purpose, for `faults.accuracy.ts`. */
 export type Fault = { study?: (study: Study) => Study; model?: (model: OpenFEAModelJson) => OpenFEAModelJson; result?: (result: Solved) => Solved };
 
+/** A part, and how it is meshed. */
+export type Part = { body: Pick<Body, "units" | "box" | "faces">; mesh: (sizes: MeshSizes) => BodyMesh };
+
+const partNamed = (name: string): Part => ({ body: bodyNamed(name), mesh: (sizes) => meshArena(name, sizes) });
+
 /** `sizes` in mm. The part is meshed in its own unit. */
-function solved(name: string, sizes: MeshSizes, study: Study, acting: Acting, fault: Fault = {}) {
-  const body = bodyNamed(name);
+function solved({ body, mesh: meshed }: Part, sizes: MeshSizes, study: Study, acting: Acting, fault: Fault = {}) {
   const unit = mmPerUnit(body.units);
-  const mesh = meshArena(name, {
+  const mesh = meshed({
     size: sizes.size / unit,
     minSize: sizes.minSize / unit,
     elementsPerCircle: sizes.elementsPerCircle,
@@ -40,7 +44,7 @@ function solved(name: string, sizes: MeshSizes, study: Study, acting: Acting, fa
   };
 }
 
-const faceNamed = (body: string, name: string) => bodyNamed(body).faces.findIndex((face) => face.name.endsWith(name));
+const faceNamed = (part: string | Part, name: string) => (typeof part === "string" ? bodyNamed(part) : part.body).faces.findIndex((face) => face.name.endsWith(name));
 
 const reaction = ({ summary }: Solved, force: number): Reading => (
   { quantity: "Reaction", value: summary.reactionForce, units: "N", reference: force, tolerance: appTolerance("cantilever-static", "reaction") }
@@ -62,10 +66,11 @@ function requireFullLine(length: number, expected: number): void {
  * is read as the app reads `cantilever-static`: the largest displacement, and
  * the bending stress across the top face at mid-span.
  */
-export function measureBeam(name: string, { length, side, force }: { length: number; side: number; force: number }, size: number, fault?: Fault): Measured {
-  const result = solved(name, { size, minSize: 0, elementsPerCircle: 0 }, steelStudy(
-    [{ type: "fixed", face: faceNamed(name, "x-min") }],
-    { type: "force", face: faceNamed(name, "x-max"), parameters: { value: force, units: "N", direction: [0, 0, -1] } }
+export function measureBeam(named: string | Part, { length, side, force }: { length: number; side: number; force: number }, size: number, fault?: Fault): Measured {
+  const part = typeof named === "string" ? partNamed(named) : named;
+  const result = solved(part, { size, minSize: 0, elementsPerCircle: 0 }, steelStudy(
+    [{ type: "fixed", face: faceNamed(part, "x-min") }],
+    { type: "force", face: faceNamed(part, "x-max"), parameters: { value: force, units: "N", direction: [0, 0, -1] } }
   ), {
     load: { area: side ** 2, center: [length, side / 2, side / 2], force: [0, 0, -force] },
     supports: [{ area: side ** 2, center: [0, side / 2, side / 2], components: EVERY_WAY }]
@@ -81,6 +86,37 @@ export function measureBeam(name: string, { length, side, force }: { length: num
       { quantity: "Bending stress", value: top.average, units: "MPa", reference: theory.bendingAt(length / 2), tolerance: appTolerance("cantilever-static", "bending-stress"), margin: 0.25 },
       reaction(result, force)
     ]
+  };
+}
+
+/** Faces of a box of the kernel that writes the STEP files, in their order. */
+const BOX_FACES = ["x-min", "x-max", "y-min", "y-max", "z-min", "z-max"] as const;
+
+/**
+ * A square bar along x whose file has it in two bodies, `lengths` long, that
+ * only touch. `join` joins them before it meshes them. What is left of the
+ * faces is known by hand: all but the two between the bodies.
+ */
+export function joinedBar(join: (sizes: MeshSizes) => BodyMesh, lengths: readonly [number, number], side: number): Part {
+  const length = lengths[0] + lengths[1];
+  const left = lengths.flatMap((own, body) => BOX_FACES.flatMap((name, face) => {
+    if (name === (body ? "x-min" : "x-max")) return [];
+    const start = body ? lengths[0] : 0;
+    const half = side / 2;
+    const center: Point = name === "x-min" ? [start, half, half] : name === "x-max" ? [start + own, half, half] : [start + own / 2, half, half];
+    if (!name.startsWith("x")) center[name.startsWith("y") ? 1 : 2] = name.endsWith("min") ? 0 : side;
+    return [{ source: body * BOX_FACES.length + face, type: "plane", name, center, area: (name.startsWith("x") ? side : own) * side }];
+  }));
+  return {
+    body: { units: "mm", box: [0, 0, 0, length, side, side], faces: left },
+    mesh: (sizes) => {
+      const mesh = join(sizes);
+      requireSame("The mesh is on other faces of the file", mesh.sources!.map(String), left.map(({ source }) => String(source)));
+      requireSame("The bodies were not joined to one", mesh.bodies!.map(({ bodies }) => String(bodies)), ["0,1"]);
+      // The two between them: x-max of the first body and x-min of the second.
+      requireSame("Other faces are gone", mesh.hiddenFaces!.map(String), ["1", String(BOX_FACES.length)]);
+      return mesh;
+    }
   };
 }
 
@@ -134,7 +170,7 @@ function sideTolerance(factor: number): number {
 
 /** A plate along x, clamped at x = 0 and pulled at the other end, read as the app reads `plate-with-hole`, and on each side of the hole. */
 export function measurePlate(name: string, { length, width, thickness, hole, force }: { length: number; width: number; thickness: number; hole: number; force: number }, factor: number, fault?: Fault, sizes = plateSizes(hole, factor)): Measured {
-  const result = solved(name, sizes, steelStudy(
+  const result = solved(partNamed(name), sizes, steelStudy(
     [{ type: "fixed", face: faceNamed(name, "x-min") }],
     { type: "force", face: faceNamed(name, "x-max"), parameters: { value: force, units: "N", direction: [1, 0, 0] } }
   ), {
@@ -215,7 +251,7 @@ export function measurePipe(factor: number, fault?: Fault): Measured {
   const size = PIPE_SIZE * factor;
   const [bore, outside] = ["operand.1.primitive.cylinder.face.wall", "operand.0.primitive.cylinder.face.wall"].map((face) => faceNamed(name, face)) as [number, number];
   const cap = Math.PI * (outer ** 2 - inner ** 2);
-  const result = solved(name, { size, minSize: 0, elementsPerCircle: PIPE_ELEMENTS_PER_CIRCLE / factor }, steelStudy(
+  const result = solved(partNamed(name), { size, minSize: 0, elementsPerCircle: PIPE_ELEMENTS_PER_CIRCLE / factor }, steelStudy(
     [
       { type: "symmetry", face: faceNamed(name, "cap.start") },
       { type: "symmetry", face: faceNamed(name, "cap.end") },

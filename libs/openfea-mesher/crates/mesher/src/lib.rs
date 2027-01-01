@@ -2,7 +2,8 @@
 //!
 //! Finite-element meshes from exact solids: a sized triangle mesh of the
 //! boundary with every node on the exact faces and edges, filled with
-//! tetrahedra of four or ten nodes. One solid at a time.
+//! tetrahedra of four or ten nodes. One solid at a time, or several that share
+//! the nodes allowed ([`mesh_several_with`]).
 //!
 //! [`mesh_solid`] either returns a mesh that passed every check or a
 //! [`MeshError`]; it never returns a doubtful mesh. The result depends only
@@ -91,6 +92,7 @@ pub mod remesh;
 pub mod remus;
 mod section;
 pub mod seed;
+mod several;
 mod shorter;
 pub mod size;
 mod straight;
@@ -106,9 +108,11 @@ pub mod work;
 
 pub use attempt::{Coarsening, mesh_quadratic, mesh_quadratic_with, mesh_solid, mesh_solid_with};
 pub use error::*;
-pub use local::{FaceSize, Outcome, SizedFace, Unused};
+pub use local::{FaceSize, Outcome, SizedFace, Unused, validate as check_face_sizes};
+pub use openfea_tetra::math::{Point3, Vec3};
 pub use options::MeshOptions;
 pub use quadratic::{QuadraticMesh, QuadraticReport, Straightened, curved_sicn};
+pub use several::{Meshes, mesh_several_with};
 pub use stretch::Stretching;
 pub use surface::{SurfaceMesh, SurfaceReport, mesh_surface};
 pub use volume::{SolidMesh, sicn};

@@ -15,10 +15,13 @@
 // `!(a <= b)`, so that what is not a number is a fault too.
 #![allow(clippy::neg_cmp_op_on_partial_ord)]
 
-use openfea_cad::mesh::{mesh_arena_with, mesh_step_with, BodyMesh};
+use openfea_cad::mesh::{
+    mesh_arena_bodies, mesh_arena_with, mesh_step_bodies, mesh_step_with, BodiesMesh, BodyMesh,
+    Fuse, Selection,
+};
 use openfea_cad::{read_step, Fineness, Limits, Refusal};
 use openfea_mesher::{FaceSize, MeshOptions, Outcome as Applied};
-use remus_io::arena_io::deserialize_solids;
+use remus_io::arena_io::{deserialize_solids, serialize_solids};
 use remus_math::aabb::Aabb3;
 use remus_math::bvh::Bvh;
 use remus_math::vec::Point3;
@@ -42,7 +45,7 @@ const MOST_NODES: usize = 166_666;
 
 /// What a part can stand for. The list has to have a part that is meshed for
 /// every one.
-const KINDS: [&str; 19] = [
+const KINDS: [&str; 21] = [
     "plain",
     "hole",
     "fillet",
@@ -62,6 +65,8 @@ const KINDS: [&str; 19] = [
     "unit",
     "assembly",
     "local size",
+    "several bodies",
+    "joined bodies",
 ];
 
 /// Furthest a volume may be off, as a part of it. The mesher has the same limit.
@@ -113,6 +118,8 @@ pub struct Part {
     /// Sizes on single faces, by their numbers, at every one of `sizes`.
     #[serde(default)]
     pub face_sizes: Vec<LocalSize>,
+    /// Set for a part of several bodies.
+    pub bodies: Option<Bodies>,
     /// Volumes of the closed voids inside.
     #[serde(default)]
     pub voids: Vec<f64>,
@@ -128,6 +135,34 @@ pub struct Part {
 pub struct LocalSize {
     pub face: u32,
     pub size: f64,
+}
+
+/// A part of several bodies: those of its file and of the files after it, in one
+/// document.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Bodies {
+    #[serde(default)]
+    pub with: Vec<String>,
+    /// Which of them are joined, as the app says it. Without it each has a mesh of
+    /// its own.
+    pub fuse: Option<Fuse>,
+    /// What is known by hand of bodies that are joined: the volumes of all pieces,
+    #[serde(default)]
+    pub volumes: Vec<f64>,
+    /// and what is left of the faces that are inside others in part or whole. All
+    /// other faces have to be as large as before.
+    #[serde(default)]
+    pub left: Vec<Left>,
+}
+
+#[derive(Deserialize, Clone, Copy)]
+#[serde(deny_unknown_fields)]
+pub struct Left {
+    pub face: u32,
+    pub area: f64,
+    /// Unless nothing is left.
+    pub center: Option<[f64; 3]>,
 }
 
 #[derive(Deserialize)]
@@ -153,6 +188,12 @@ impl Part {
     fn file(&self) -> &str {
         self.file.as_ref().unwrap_or(&self.name)
     }
+
+    /// That and the names of the files whose bodies come after it.
+    fn files(&self) -> impl Iterator<Item = &str> {
+        let more = self.bodies.iter().flat_map(|bodies| &bodies.with);
+        std::iter::once(self.file()).chain(more.map(String::as_str))
+    }
 }
 
 impl Source {
@@ -173,9 +214,13 @@ impl Source {
 }
 
 impl Part {
-    pub fn bytes(&self) -> std::io::Result<Vec<u8>> {
-        let file = format!("{}{}", self.file(), self.source.ending());
-        std::fs::read(self.source.folder().join(file))
+    /// The files, one after another.
+    pub fn bytes(&self) -> std::io::Result<Vec<Vec<u8>>> {
+        let read = |file| {
+            let file = format!("{file}{}", self.source.ending());
+            std::fs::read(self.source.folder().join(file))
+        };
+        self.files().map(read).collect()
     }
 }
 
@@ -195,7 +240,11 @@ pub struct Face {
 
 /// What the mesh of a part has to come out as.
 pub struct Expected {
-    pub volume: f64,
+    /// The volumes of its pieces.
+    pub volumes: Vec<f64>,
+    /// How many of the faces each of its bodies has.
+    pub counts: Vec<usize>,
+    /// A face of which nothing is left has no area.
     pub faces: Vec<Face>,
     pub exact: Exact,
 }
@@ -208,7 +257,7 @@ pub fn faults_of(list: &List, bodies: &[Body]) -> Vec<String> {
     let mut covered = BTreeSet::new();
     for part in &list.parts {
         let name = &part.name;
-        listed.insert((part.source, part.file().to_owned()));
+        listed.extend(part.files().map(|file| (part.source, file.to_owned())));
         // Also of two sources: the command line and the reports only have the name.
         if !names.insert(name) {
             faults.push(format!("two parts of the list are called {name}"));
@@ -231,6 +280,33 @@ pub fn faults_of(list: &List, bodies: &[Body]) -> Vec<String> {
                 "{name}: a local size needs its faces, and only a local size"
             ));
         }
+        let is = |kind: &str| part.stands_for.iter().any(|what| what == kind);
+        if part.bodies.is_some() != (is("several bodies") || is("joined bodies")) {
+            faults.push(format!(
+                "{name}: several bodies need \"bodies\", and only several bodies"
+            ));
+        }
+        if let Some(bodies) = &part.bodies {
+            let is_joined = bodies.fuse.is_some();
+            if is_joined != is("joined bodies") || is_joined == bodies.volumes.is_empty() {
+                faults.push(format!(
+                    "{name}: joined bodies need \"fuse\" and volumes, and only joined bodies"
+                ));
+            }
+            if !is_joined && !bodies.left.is_empty() {
+                faults.push(format!(
+                    "{name}: nothing covers the faces of bodies that are not joined"
+                ));
+            }
+            for left in &bodies.left {
+                if left.area < 0.0 || (left.area > 0.0) != left.center.is_some() {
+                    faults.push(format!(
+                        "{name}: what is left of face {} needs a centre, and only that",
+                        left.face
+                    ));
+                }
+            }
+        }
         let general = part.sizes.values().copied().fold(f64::INFINITY, f64::min);
         for size in &part.face_sizes {
             if !(size.size > 0.0 && size.size < general) {
@@ -240,8 +316,10 @@ pub fn faults_of(list: &List, bodies: &[Body]) -> Vec<String> {
                 ));
             }
         }
-        if part.source == Source::OpenZcad && !bodies.iter().any(|body| body.name == part.file()) {
-            faults.push(format!("{name} is not in bodies.json"));
+        for file in part.files().filter(|_| part.source == Source::OpenZcad) {
+            if !bodies.iter().any(|body| body.name == file) {
+                faults.push(format!("{file} is not in bodies.json"));
+            }
         }
         if let Some(why) = &part.excluded {
             if why.trim().is_empty() {
@@ -444,11 +522,11 @@ fn sicn_at_nodes(p: [[f64; 3]; 10]) -> f64 {
 /// mesh. Nothing of it comes from the mesher.
 pub struct Exact {
     faces: Vec<ExactFace>,
-    /// How far the triangles may be off the exact faces.
-    pub chord: f64,
 }
 
 struct ExactFace {
+    /// How far the triangles may be off the exact face.
+    chord: f64,
     triangles: Vec<[[f64; 3]; 3]>,
     tree: Bvh,
 }
@@ -465,13 +543,13 @@ impl Exact {
                 (i, Aabb3::from_points(corners))
             });
             ExactFace {
+                chord,
                 tree: Bvh::build(&boxes.collect::<Vec<_>>()),
                 triangles,
             }
         });
         Self {
             faces: faces.collect(),
-            chord,
         }
     }
 
@@ -537,18 +615,22 @@ const OF_A_BODY: Fineness = Fineness {
     angle: 0.12,
 };
 
-/// What the STEP reader says of a part.
-fn read(bytes: &[u8]) -> Result<Expected, String> {
+/// What the STEP reader says of each body of a part.
+fn read(bytes: &[u8], is_one: bool) -> Result<Vec<Expected>, String> {
     let limits = Limits {
-        bodies: 1,
+        bodies: 100,
         faces: 10_000,
         vertices: 10_000_000,
         triangles: 10_000_000,
     };
     let bodies = read_step(bytes, OF_A_FIXTURE, limits).map_err(|refusal| refusal.message)?;
-    let [body] = &bodies[..] else {
+    if (bodies.len() == 1) != is_one {
         return Err(format!("the reader finds {} bodies", bodies.len()));
-    };
+    }
+    Ok(bodies.iter().map(of_a_fixture).collect())
+}
+
+fn of_a_fixture(body: &openfea_cad::Body) -> Expected {
     let positions = body.positions.chunks_exact(3);
     let positions: Vec<_> = positions
         .map(|p| [0, 1, 2].map(|i| f64::from(p[i])))
@@ -568,11 +650,13 @@ fn read(bytes: &[u8]) -> Result<Expected, String> {
             center: sum.centre(),
         }
     });
-    Ok(Expected {
-        faces: faces.collect(),
-        volume,
+    let faces: Vec<Face> = faces.collect();
+    Expected {
+        counts: vec![faces.len()],
+        faces,
+        volumes: vec![volume],
         exact,
-    })
+    }
 }
 
 /// What `bodies.json` says of a body, with its faces from the kernel.
@@ -590,7 +674,8 @@ fn read_body(bytes: &[u8], body: &Body) -> Result<Expected, String> {
     let chord = OF_A_BODY.chord_ratio * mean_side(&places(&triangulate(1e9)?.0));
     let (mesh, offsets) = triangulate(chord)?;
     Ok(Expected {
-        volume: body.volume,
+        volumes: vec![body.volume],
+        counts: vec![body.faces.len()],
         faces: body.faces.clone(),
         exact: Exact::new(&places(&mesh), &mesh.indices, &offsets, chord),
     })
@@ -680,19 +765,87 @@ fn is_near(value: f64, expected: f64, by: f64) -> bool {
 /// Mesh a part at one size through the call that the app would use.
 fn run(part: &Part, size: f64, bytes: &[u8], expected: &Expected) -> Outcome {
     let start = Instant::now();
-    match mesh(part, size, bytes) {
-        Ok(made) => {
+    let made = match &part.bodies {
+        None => mesh(part, size, bytes).map(|made| (made, None)),
+        Some(_) => mesh_together(part, size, bytes).map(|(made, pieces)| (made, Some(pieces))),
+    };
+    match made {
+        Ok((made, pieces)) => {
             let seconds = start.elapsed().as_secs_f64();
             Outcome::Meshed(Row {
                 seconds,
-                ..check(part, &made, expected)
+                ..check_pieces(part, &made, pieces.as_ref(), expected)
             })
         }
         Err(refusal) => Outcome::Refused(format!("{} ({})", refusal.message, refusal.code)),
     }
 }
 
-pub fn mesh(part: &Part, size: f64, bytes: &[u8]) -> Result<BodyMesh, Refusal> {
+/// What a mesh of several bodies says of its pieces.
+pub struct Pieces {
+    /// The faces that each tag stands for.
+    pub faces: Vec<Vec<u32>>,
+    pub hidden: Vec<u32>,
+    /// The bodies that each piece is made of, and how many triangles it has.
+    pub bodies: Vec<(Vec<u32>, usize)>,
+}
+
+/// Mesh a part of several bodies through the call that the app would use. All
+/// pieces are put into one mesh, in which they share no nodes.
+pub fn mesh_together(part: &Part, size: f64, bytes: &[u8]) -> Result<(BodyMesh, Pieces), Refusal> {
+    let (options, sizes) = asked(part, size);
+    let selection = Selection {
+        only: None,
+        fuse: part.bodies.as_ref().and_then(|bodies| bodies.fuse.clone()),
+    };
+    let BodiesMesh {
+        bodies,
+        faces,
+        hidden_faces: hidden,
+        face_sizes,
+        ..
+    } = match part.source {
+        Source::Fixture => mesh_step_bodies(bytes, &options, &sizes, &selection),
+        Source::OpenZcad => mesh_arena_bodies(bytes, &options, &sizes, &selection),
+    }?;
+    let triangles = |mesh: &BodyMesh| mesh.mesh.triangles.len();
+    let pieces = Pieces {
+        faces,
+        hidden,
+        bodies: bodies
+            .iter()
+            .map(|piece| (piece.bodies.clone(), triangles(&piece.mesh)))
+            .collect(),
+    };
+    let whole = bodies.into_iter().map(|piece| piece.mesh);
+    let mut whole = whole
+        .reduce(|mut whole, piece| {
+            let (all, mut mesh) = (&mut whole.mesh, piece.mesh);
+            let start = all.positions.len() as u32;
+            let nodes = mesh.tets.iter_mut().flatten();
+            let nodes = nodes.chain(mesh.triangles.iter_mut().flatten());
+            nodes
+                .chain(mesh.straightened.iter_mut().map(|edge| &mut edge.node))
+                .for_each(|node| *node += start);
+            all.positions.append(&mut mesh.positions);
+            all.tets.append(&mut mesh.tets);
+            all.triangles.append(&mut mesh.triangles);
+            all.tags.append(&mut mesh.tags);
+            all.straightened.append(&mut mesh.straightened);
+            all.report.min_sicn = all.report.min_sicn.min(mesh.report.min_sicn);
+            BodyMesh {
+                coarsening: whole.coarsening.or(piece.coarsening),
+                stretching: whole.stretching.or(piece.stretching),
+                ..whole
+            }
+        })
+        .expect("a mesh of no body");
+    whole.face_sizes = face_sizes.into_iter().map(|(sized, _)| sized).collect();
+    Ok((whole, pieces))
+}
+
+/// What the app would ask for.
+fn asked(part: &Part, size: f64) -> (MeshOptions, Vec<FaceSize>) {
     let options = MeshOptions {
         max_nodes: Some(part.max_nodes),
         ..MeshOptions::new(size)
@@ -701,7 +854,11 @@ pub fn mesh(part: &Part, size: f64, bytes: &[u8]) -> Result<BodyMesh, Refusal> {
         face: size.face,
         size: size.size,
     };
-    let sizes: Vec<FaceSize> = part.face_sizes.iter().map(own).collect();
+    (options, part.face_sizes.iter().map(own).collect())
+}
+
+pub fn mesh(part: &Part, size: f64, bytes: &[u8]) -> Result<BodyMesh, Refusal> {
+    let (options, sizes) = asked(part, size);
     match part.source {
         Source::Fixture => mesh_step_with(bytes, &options, &sizes),
         Source::OpenZcad => mesh_arena_with(bytes, &options, &sizes),
@@ -710,7 +867,7 @@ pub fn mesh(part: &Part, size: f64, bytes: &[u8]) -> Result<BodyMesh, Refusal> {
 
 /// Hold the boundary of a mesh against the faces of its part: every triangle
 /// against the face whose number it has, and all of a face together against its
-/// area and centre.
+/// area and centre. Where joined bodies lie flush a triangle is on a face of each.
 ///
 /// The mesher says of an edge that had to stay straight where on the face its
 /// middle node belongs. All this is done with these nodes put back there, so such
@@ -719,6 +876,7 @@ pub fn mesh(part: &Part, size: f64, bytes: &[u8]) -> Result<BodyMesh, Refusal> {
 /// edge really cuts off or adds is the difference to the mesh as it is.
 fn check_faces(
     made: &BodyMesh,
+    pieces: Option<&Pieces>,
     expected: &Expected,
     faults: &mut Vec<String>,
 ) -> (Furthest, Vec<String>) {
@@ -742,7 +900,14 @@ fn check_faces(
     let mut sums = vec![[Sum::default(); 2]; expected.faces.len()];
     let mut strays: BTreeMap<u32, usize> = BTreeMap::new();
     let mut wrong: BTreeMap<u32, (usize, f64, [f64; 3])> = BTreeMap::new();
-    for (triangle, &face) in mesh.triangles.iter().zip(&mesh.tags) {
+    let own: Vec<_> = (0..sums.len() as u32).map(|face| vec![face]).collect();
+    let names = pieces.map_or(&own, |pieces| &pieces.faces);
+    // No face has the last number.
+    let nowhere = vec![u32::MAX];
+    let on = |tag: u32| names.get(tag as usize).unwrap_or(&nowhere);
+    let on_faces = mesh.triangles.iter().zip(&mesh.tags);
+    let on_faces = on_faces.flat_map(|(t, &tag)| on(tag).iter().map(move |&face| (t, face)));
+    for (triangle, face) in on_faces {
         let Some([back, is]) = sums.get_mut(face as usize) else {
             *strays.entry(face).or_default() += 1;
             continue;
@@ -755,7 +920,8 @@ fn check_faces(
         add_curved(is, triangle.map(|v| as_is[v as usize]), false);
         let [a, b, c, ab, bc, ca] = nodes;
         let sides = [sub(b, a), sub(c, b), sub(a, c)].map(length);
-        let may = 2.0 * expected.exact.chord + OFF_FACE * sides.into_iter().fold(0.0, f64::max);
+        let chord = expected.exact.faces[face as usize].chord;
+        let may = 2.0 * chord + OFF_FACE * sides.into_iter().fold(0.0, f64::max);
         // The nodes alone can all be on the border of another face.
         let middle = [0, 1, 2].map(|i| (4.0 * (ab[i] + bc[i] + ca[i]) - a[i] - b[i] - c[i]) / 9.0);
         let distance = |at: &[f64; 3]| expected.exact.distance(face as usize, *at);
@@ -784,8 +950,11 @@ fn check_faces(
 
     let mut off = Vec::new();
     for (number, ([back, is], face)) in sums.iter().zip(&expected.faces).enumerate() {
-        if is.area == 0.0 {
-            faults.push(format!("face {number} has no triangles"));
+        if (is.area == 0.0) != (face.area == 0.0) {
+            let what = if is.area == 0.0 { "no" } else { "still" };
+            faults.push(format!("face {number} has {what} triangles"));
+        }
+        if is.area == 0.0 || face.area == 0.0 {
             continue;
         }
         let by = back.area / face.area - 1.0;
@@ -879,8 +1048,20 @@ fn check_boundary(made: &BodyMesh, faults: &mut Vec<String>) {
 
 /// Hold the triangles on faces with a size of their own against that size. The
 /// mesher has to say that it applied it, and is not believed how long they are.
-fn check_sizes(part: &Part, made: &BodyMesh, furthest: &mut Furthest, faults: &mut Vec<String>) {
+fn check_sizes(
+    part: &Part,
+    made: &BodyMesh,
+    pieces: Option<&Pieces>,
+    furthest: &mut Furthest,
+    faults: &mut Vec<String>,
+) {
     let mesh = &made.mesh;
+    let is_on = |tag: u32, face: u32| {
+        pieces.map_or(tag == face, |pieces| {
+            let faces = pieces.faces.get(tag as usize);
+            faces.is_some_and(|faces| faces.contains(&face))
+        })
+    };
     if made.face_sizes.len() != part.face_sizes.len() {
         faults.push(format!(
             "the mesher says something about {} sizes on faces, not {}",
@@ -893,10 +1074,12 @@ fn check_sizes(part: &Part, made: &BodyMesh, furthest: &mut Furthest, faults: &m
             faults.push(format!("the size of face {face} was not applied: {said:?}"));
         }
         let own = mesh.triangles.iter().zip(&mesh.tags);
-        let sides = own.filter(|(_, tag)| *tag == face).flat_map(|(t, _)| {
-            let at = |v: usize| mesh.positions[t[v] as usize].0;
-            [(0, 1), (1, 2), (2, 0)].map(|(a, b)| length(sub(at(a), at(b))))
-        });
+        let sides = own
+            .filter(|(_, tag)| is_on(**tag, *face))
+            .flat_map(|(t, _)| {
+                let at = |v: usize| mesh.positions[t[v] as usize].0;
+                [(0, 1), (1, 2), (2, 0)].map(|(a, b)| length(sub(at(a), at(b))))
+            });
         let (count, sum, longest) = sides.fold((0, 0.0, 0.0_f64), |(count, sum, longest), side| {
             (count + 1, sum + side, longest.max(side))
         });
@@ -912,8 +1095,57 @@ fn check_sizes(part: &Part, made: &BodyMesh, furthest: &mut Furthest, faults: &m
     }
 }
 
-/// Hold a mesh against what its part is.
+/// Hold what is said of the pieces against the bodies: each body is in one piece,
+/// a piece has only faces of its own bodies, and all faces that are on no triangle
+/// are named.
+fn check_bodies(made: &BodyMesh, pieces: &Pieces, expected: &Expected, faults: &mut Vec<String>) {
+    let mut bodies: Vec<u32> = pieces.bodies.iter().flat_map(|p| p.0.clone()).collect();
+    bodies.sort_unstable();
+    if !bodies.iter().copied().eq(0..expected.counts.len() as u32) {
+        faults.push(format!("the pieces are made of the bodies {bodies:?}"));
+    }
+    let counts = expected.counts.iter().zip(0..);
+    let owner: Vec<u32> = counts
+        .flat_map(|(&count, body)| std::iter::repeat_n(body, count))
+        .collect();
+    let mut tags = made.mesh.tags.iter();
+    for (bodies, count) in &pieces.bodies {
+        let faces = tags.by_ref().take(*count);
+        let faces = faces.flat_map(|&tag| pieces.faces.get(tag as usize).into_iter().flatten());
+        let is_own =
+            |face: &u32| matches!(owner.get(*face as usize), Some(body) if bodies.contains(body));
+        let others = faces.filter(|face| !is_own(face)).count();
+        if others > 0 {
+            faults.push(format!(
+                "{others} triangles of the bodies {bodies:?} are on a face of another body"
+            ));
+        }
+    }
+    let gone = expected.faces.iter().zip(0..);
+    let gone: Vec<u32> = gone
+        .filter(|(face, _)| face.area == 0.0)
+        .map(|(_, number)| number)
+        .collect();
+    if pieces.hidden != gone {
+        faults.push(format!(
+            "the faces {:?} are said to be inside, not {gone:?}",
+            pieces.hidden
+        ));
+    }
+}
+
+/// Hold a mesh of one body against what its part is.
 pub fn check(part: &Part, made: &BodyMesh, expected: &Expected) -> Row {
+    check_pieces(part, made, None, expected)
+}
+
+/// Hold a mesh against what its part is.
+pub fn check_pieces(
+    part: &Part,
+    made: &BodyMesh,
+    pieces: Option<&Pieces>,
+    expected: &Expected,
+) -> Row {
     let mesh = &made.mesh;
     let at = |v: u32| mesh.positions[v as usize].0;
     let mut faults = Vec::new();
@@ -953,16 +1185,20 @@ pub fn check(part: &Part, made: &BodyMesh, expected: &Expected) -> Row {
     }
 
     check_boundary(made, &mut faults);
-    let (mut furthest, off) = check_faces(made, expected, &mut faults);
-    check_sizes(part, made, &mut furthest, &mut faults);
+    let (mut furthest, off) = check_faces(made, pieces, expected, &mut faults);
+    if let Some(pieces) = pieces {
+        check_bodies(made, pieces, expected, &mut faults);
+    }
+    check_sizes(part, made, pieces, &mut furthest, &mut faults);
 
     let filled: f64 = mesh
         .tets
         .iter()
         .map(|tet| openfea_mesher::quadratic::volume(&tet.map(|v| mesh.positions[v as usize])))
         .sum();
-    if !is_near(filled, expected.volume, VOLUME) {
-        faults.push(format!("the volume is {filled}, not {}", expected.volume));
+    let volume: f64 = expected.volumes.iter().sum();
+    if !is_near(filled, volume, VOLUME) {
+        faults.push(format!("the volume is {filled}, not {volume}"));
     }
     let shells = shells(made);
     let corners = mesh.tets.iter().map(|tet| {
@@ -971,10 +1207,10 @@ pub fn check(part: &Part, made: &BodyMesh, expected: &Expected) -> Row {
     });
     let mut voids = part.voids.clone();
     voids.sort_by(f64::total_cmp);
-    let outside = expected.volume + voids.iter().sum::<f64>();
-    let wanted: Vec<f64> = std::iter::once(outside)
-        .chain(voids.iter().map(|v| -v))
-        .collect();
+    let mut wanted = expected.volumes.clone();
+    wanted.sort_by(|a, b| b.total_cmp(a));
+    wanted[0] += voids.iter().sum::<f64>();
+    wanted.extend(voids.iter().map(|v| -v));
     if shells.len() != wanted.len()
         || !shells
             .iter()
@@ -1065,16 +1301,28 @@ pub fn read_lists() -> (List, Vec<Body>) {
 
 /// The file of a part and what its mesh has to come out as.
 pub fn read_part(part: &Part, bodies: &[Body]) -> Result<(Vec<u8>, Expected), String> {
-    let bytes = part
+    let mut files = part
         .bytes()
         .map_err(|error| format!("its file can not be read: {error}"))?;
-    let expected = match part.source {
-        Source::Fixture => read(&bytes)?,
+    let each = match part.source {
+        Source::Fixture => read(&files[0], part.bodies.is_none())?,
         Source::OpenZcad => {
-            let body = bodies.iter().find(|body| body.name == part.file());
-            read_body(&bytes, body.ok_or("it is not in bodies.json")?)?
+            let of = |(file, bytes): (&str, &Vec<u8>)| {
+                let body = bodies.iter().find(|body| body.name == file);
+                read_body(bytes, body.ok_or("it is not in bodies.json")?)
+            };
+            part.files()
+                .zip(&files)
+                .map(of)
+                .collect::<Result<_, String>>()?
         }
     };
+    let bytes = if files.len() == 1 {
+        files.remove(0)
+    } else {
+        one_document(&files)?
+    };
+    let expected = together(each, part.bodies.as_ref())?;
     if expected.exact.faces.len() != expected.faces.len() {
         return Err(format!(
             "the kernel has {} faces of it, and {} are expected",
@@ -1085,17 +1333,57 @@ pub fn read_part(part: &Part, bodies: &[Body]) -> Result<(Vec<u8>, Expected), St
     Ok((bytes, expected))
 }
 
+/// The bodies of several arena documents in one.
+fn one_document(files: &[Vec<u8>]) -> Result<Vec<u8>, String> {
+    let mut topology = Topology::new();
+    let mut solids = Vec::new();
+    for bytes in files {
+        let own = deserialize_solids(bytes, &mut topology).map_err(|error| error.to_string())?;
+        solids.extend(own);
+    }
+    serialize_solids(&topology, &solids).map_err(|error| error.to_string())
+}
+
+/// What is expected of several bodies, of which some may be joined.
+fn together(each: Vec<Expected>, bodies: Option<&Bodies>) -> Result<Expected, String> {
+    let all = each.into_iter().reduce(|mut all, mut one| {
+        all.volumes.append(&mut one.volumes);
+        all.counts.append(&mut one.counts);
+        all.faces.append(&mut one.faces);
+        all.exact.faces.append(&mut one.exact.faces);
+        all
+    });
+    let mut all = all.ok_or("it has no body")?;
+    let Some(bodies) = bodies else {
+        return Ok(all);
+    };
+    if bodies.fuse.is_some() {
+        all.volumes.clone_from(&bodies.volumes);
+    }
+    for left in &bodies.left {
+        let face = all.faces.get_mut(left.face as usize);
+        *face.ok_or_else(|| format!("there is no face {}", left.face))? = Face {
+            area: left.area,
+            center: left.center.unwrap_or_default(),
+        };
+    }
+    Ok(all)
+}
+
 /// Mesh them all, `threads` at the same time.
 pub fn run_all(tries: &[Try], bodies: &[Body], threads: usize) -> BTreeMap<usize, Outcome> {
     // The largest files take longest, so they go first. Both sizes of a part
     // share what is expected of it.
-    let weight = |part: &Part| part.bytes().map_or(0, |bytes| bytes.len());
+    let weight = |part: &Part| {
+        let files = part.bytes().unwrap_or_default();
+        files.iter().map(Vec::len).sum::<usize>()
+    };
     let mut order: Vec<_> = (0..tries.len())
         .map(|i| (weight(tries[i].part), i))
         .collect();
     order.sort_by_key(|&(weight, i)| (std::cmp::Reverse(weight), i));
     type Read = OnceLock<Result<(Vec<u8>, Expected), String>>;
-    let key = |part: &Part| (part.source, part.file().to_owned());
+    let key = |part: &Part| (part.source, part.name.clone());
     let read: BTreeMap<_, Read> = tries
         .iter()
         .map(|job| (key(job.part), OnceLock::new()))

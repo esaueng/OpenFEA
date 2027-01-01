@@ -10,7 +10,8 @@ use std::sync::{Arc, Mutex};
 use openfea_mesher::part::{Curve, KernelError, Part, Surface, Triangulation};
 use openfea_mesher::remus::RemusSolid;
 use openfea_mesher::{
-    LastTry, MeshError, MeshOptions, SurfaceDefect, mesh_quadratic, mesh_solid, mesh_surface,
+    LastTry, MeshError, MeshOptions, SurfaceDefect, mesh_quadratic, mesh_several_with, mesh_solid,
+    mesh_surface,
 };
 use openfea_tetra::math::Point3;
 use remus_math::mat::Mat4;
@@ -306,7 +307,74 @@ fn an_impossible_node_limit_ends_the_search() {
         let factor: f64 = 5.0 * 1000.0 / size;
         let most = factor.log(1.67).ceil() + 3.0;
         assert!((tries as f64) <= most, "{tries} tries, not {most}");
+        // After three that were given up early the largest size is tried, and
+        // nothing in between. Without that there were 13 tries at 20.
+        assert!(tries <= 5, "{tries} tries at {size}");
     }
+}
+
+/// Each of these fits into the limit alone, and all together can not at any size.
+/// That is said before the nodes are shared and a mesh is looked for in each share.
+#[test]
+fn parts_that_can_not_fit_together_are_refused_at_once() {
+    let mut topo = Topology::new();
+    let solid = bored_block(&mut topo);
+    let kernel = RemusSolid::new(&topo, solid).unwrap();
+    let mut options = MeshOptions::new(20.0);
+    options.max_nodes = Some(200);
+    assert!(mesh_quadratic(&kernel, &options).is_ok());
+    let part = Watched {
+        part: &kernel,
+        made: Mutex::default(),
+    };
+    let four: [(&dyn Part, _); 4] = [(&part, &[][..]); 4];
+    let refused = mesh_several_with(&four, &options).map(|made| made.len());
+    assert!(
+        matches!(
+            refused,
+            Err((
+                _,
+                MeshError::TooManyNodes {
+                    limit: 200,
+                    last: None
+                }
+            ))
+        ),
+        "{refused:?}"
+    );
+    let tries = part.made.into_inner().unwrap().len();
+    assert!(tries <= 12, "{tries} tries");
+}
+
+/// A cube of many flush pillars is no larger than a plain one, but it needs a node
+/// at each of their corners. It says nothing about how many the others need.
+#[test]
+fn a_part_with_more_faces_is_no_copy_of_one_with_the_same_size() {
+    const SIDE: usize = 4;
+    let mut topo = Topology::new();
+    let width = 100.0 / SIDE as f64;
+    let pillars = (0..SIDE * SIDE).map(|k| {
+        let pillar = make_box(&mut topo, width, width, 100.0).unwrap();
+        let [x, y] = [k / SIDE, k % SIDE].map(|at| width * at as f64);
+        transform_solid(&mut topo, pillar, &Mat4::translation(x, y, 0.0)).unwrap();
+        pillar
+    });
+    let pillars: Vec<_> = pillars.collect();
+    let join = |all: SolidId, one| boolean(&mut topo, BooleanOp::Fuse, all, one).unwrap();
+    let split = pillars.into_iter().reduce(join).unwrap();
+    let plain = make_box(&mut topo, 100.0, 100.0, 100.0).unwrap();
+    let [split, plain] = [split, plain].map(|solid| RemusSolid::new(&topo, solid).unwrap());
+    assert!(split.face_count() > SIDE * SIDE, "{}", split.face_count());
+    let mut parts: Vec<(&dyn Part, _)> = vec![(&plain, &[][..]); 41];
+    parts[0].0 = &split;
+    // With large elements the first needs 294 nodes and each of the others 26. That is
+    // 1,334 for all, but 12,054 if they were like the first.
+    let limit = 5_000;
+    let mut options = MeshOptions::new(20.0);
+    options.max_nodes = Some(limit);
+    let made = mesh_several_with(&parts, &options).unwrap();
+    let sum: usize = made.iter().map(|mesh| mesh.1.positions.len()).sum();
+    assert!(sum <= limit, "{sum} of {limit}");
 }
 
 /// A bore close to the side of a block. For some sizes the curved elements

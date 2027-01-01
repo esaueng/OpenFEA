@@ -3,6 +3,8 @@
 //
 //   node scripts/build-wasm.mjs           rebuild and write src/generated
 //   node scripts/build-wasm.mjs --check   rebuild and fail if the bytes differ
+//   node scripts/build-wasm.mjs --joining FILE   build with what joins bodies too and write FILE
+//   ... --quick     without optimisation: it compiles faster and runs slower
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -17,12 +19,19 @@ const workspace = join(root, "..");
 const target = "wasm32-unknown-unknown";
 const rustup = process.env.RUSTUP_HOME ?? join(homedir(), ".rustup");
 const cargo = process.env.CARGO_HOME ?? join(homedir(), ".cargo");
+const joining = process.argv.includes("--joining") ? process.argv[process.argv.indexOf("--joining") + 1] : null;
+if (joining === undefined || joining?.startsWith("--")) throw new Error("--joining needs the file to write.");
+const isQuick = process.argv.includes("--quick");
+if (isQuick && !joining) throw new Error("--quick is only for --joining: the committed file is optimised.");
+// Code without optimisation has a folder of its own, so that neither build throws the other away.
+const folder = join(workspace, isQuick ? "target/quick" : "target");
 
-execFileSync("cargo", ["build", "--release", "--locked", "--lib", "--target", target, "--target-dir", join(workspace, "target"), "--features", "mesher"], {
+execFileSync("cargo", ["build", "--release", "--locked", "--lib", "--target", target, "--target-dir", folder, "--features", joining ? "joining" : "mesher"], {
   cwd: root,
   stdio: ["ignore", "inherit", "inherit"],
   env: {
     ...process.env,
+    ...(isQuick ? { CARGO_PROFILE_RELEASE_OPT_LEVEL: "0", CARGO_PROFILE_RELEASE_LTO: "off", CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "256" } : {}),
     CARGO_ENCODED_RUSTFLAGS: [
       "-Ctarget-feature=+simd128,+bulk-memory",
       // Remus walks deep shapes by recursion; the default is 1 MiB.
@@ -34,10 +43,13 @@ execFileSync("cargo", ["build", "--release", "--locked", "--lib", "--target", ta
     ].join("\x1f")
   }
 });
-const bytes = readFileSync(join(workspace, "target", target, "release", "openfea_cad.wasm"));
+const bytes = readFileSync(join(folder, target, "release", "openfea_cad.wasm"));
 const sha256 = createHash("sha256").update(bytes).digest("hex");
 const file = join(root, "src/generated/cad.wasm");
-if (!process.argv.includes("--check")) {
+if (joining) {
+  writeFileSync(joining, bytes);
+  console.log(`${joining}: ${bytes.length} bytes, ${gzipSync(bytes, { level: 9 }).length} compressed.`);
+} else if (!process.argv.includes("--check")) {
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, bytes);
   console.log(`cad.wasm: ${bytes.length} bytes, ${gzipSync(bytes, { level: 9 }).length} compressed, ${sha256}.`);

@@ -154,7 +154,9 @@ describe('which mesher made a mesh', () => {
   // Typed, so that a new reason to refuse a part needs a code here.
   const REFUSALS: Record<CadRefusalCode, string> = {
     'not-solid':'gmsh_not_solid', unreadable:'gmsh_unreadable', 'no-solids':'gmsh_no_solids', 'too-large':'gmsh_too_large', unmeasurable:'gmsh_unmeasurable',
-    untriangulated:'gmsh_untriangulated', 'not-closed':'gmsh_not_closed', unsupported:'gmsh_unsupported', unmeshed:'gmsh_unmeshed', stopped:'gmsh_stopped'
+    untriangulated:'gmsh_untriangulated', 'not-closed':'gmsh_not_closed', unsupported:'gmsh_unsupported', unmeshed:'gmsh_unmeshed', stopped:'gmsh_stopped',
+    // Only for a request to join bodies, which the app does not make.
+    'no-joining':'gmsh_other'
   };
   const OTHERS = {'several-bodies':'gmsh_several_bodies', 'local-sizes':'gmsh_local_sizes', connections:'gmsh_connections', units:'gmsh_units', 'flat-elements':'gmsh_flat_elements', timeout:'gmsh_timeout'};
   it('is counted in the report after opt-in only, as a code, and is never sent', () => {

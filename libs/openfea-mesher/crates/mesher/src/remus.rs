@@ -412,6 +412,13 @@ pub(crate) mod shapes {
         pub fn part(&self) -> RemusSolid<'_> {
             RemusSolid::new(&self.0, self.1).unwrap()
         }
+
+        /// The same one, moved and turned.
+        pub fn elsewhere(mut self) -> Self {
+            let to = Mat4::translation(300.0, -70.0, 9.0) * Mat4::rotation_z(0.7);
+            transform_solid(&mut self.0, self.1, &(to * Mat4::rotation_y(1.1))).unwrap();
+            self
+        }
     }
 
     /// A body of OpenZCAD on the qualification list.

@@ -1,6 +1,6 @@
 # Mesher: our own beside Gmsh
 
-Date: 2026-12-27, last measured 2026-12-31. Status: meshes STEP parts with one body and the bracket sample in the app. Gmsh makes the other meshes.
+Date: 2026-12-27, last measured 2026-12-31. Status: meshes STEP parts with one body and the bracket sample in the app. Gmsh makes the other meshes. Files with several bodies work too, but the app does not use that yet.
 
 ## Decision
 
@@ -22,7 +22,7 @@ The code was written as a prototype in the Remus repository and moved here with 
 4. **Surface.** Edges of the part are divided first. A corner inside an edge that is one spline keeps a node. Then triangle edges are split, merged, swapped and smoothed until they have the wanted size (Botsch and Kobbelt, 2004), and every new node is put on the exact face. Only the longest side of a triangle is split (Rivara, 1984), and a triangle whose longest side has to wait waits too. The start has triangles as long as the part and as narrow as a bend asks for. Splitting their other sides as well made many times more of them than the finished mesh has.
 5. **Inside.** A Delaunay mesh of the surface nodes, in which missing edges and triangles are recovered, then new nodes from the surface inwards (Rebay, 1993), then flips and smoothing for quality. The surface stays exactly as it was.
 6. **Ten nodes.** Middle nodes go onto the exact face, to the place between the two corner nodes along the face, so that they can not land on the other side of a slot. For each element a bound on its Jacobian determinant proves that it does not fold (Johnen, Remacle and Geuzaine, 2013). The edges beside the curved ones follow them: the middle nodes of inside edges freely, and those of edges inside a flat face in its plane, by at most a tenth of their length. How far is the smoothest way in, an equation of Laplace for the displacements in place of that of an elastic body, which is the usual one (Persson and Peraire, 2009). Without that an element takes the whole bend in the space between its curved and its straight edges, and is squeezed there. Where an element still folds, or its SICN as it is curved is below 0.05, inside nodes and middle nodes near it are moved, or a node is added. After that the same is done for those below 0.1 whose corners are at least twice as good, but not in a mesh with longer elements. Where an element would fold all the same, the edge stays straight, and the result says which edges and by how much. `min_sicn` in the result is the lowest SICN of the curved elements, at 35 places in each. If such an edge is further off the surface than a tenth of its length, or the curved boundary crosses itself there, the elements around it are made smaller, in up to six rounds.
-7. **Node limit.** If the mesh has more nodes than allowed, the elements are first made longer along the straight pieces of the part, up to twelve times, then larger across these pieces, up to 2.5 times, and closer to their ends, and only then larger everywhere. Where long elements make a thin open section too stiff in twist, those around its curves are made shorter again, and those on its flat walls up to four times larger (see [Long thin parts](#long-thin-parts)). If the part has no such pieces, all elements are made larger until it fits. The result says what was done and by how much. A size at which no usable mesh comes out does not end this: the elements are made a quarter larger and it goes on. The search ends when the elements can not get any larger, after eight finished meshes, after 64 that were given up early, or after a fixed amount of work: 2.65 million, counted as the tetrahedra and four times the triangles of all meshes made. From 1.2 million on it is hurried. Longer elements then get at least twice as large where the last step hardly saved nodes, and the first larger mesh that is not usable is the last. The work is counted and not the time, so the answer does not depend on how fast the machine is. It ends sooner after large meshes with larger but not longer elements that lost the shape of the part, because their surface crosses itself or curved edges had to stay too straight: after two with a limit of 166,666 nodes, after three with 100,000. Three unusable meshes with longer elements end the tries with those. If nothing works, the error names the node limit, and either how many nodes the longest elements still need at the size asked for, or what was wrong with the last mesh. A fault at the size asked for is reported as it is, but with a node limit only after longer elements were tried, if the part has straight pieces.
+7. **Node limit.** If the mesh has more nodes than allowed, the elements are first made longer along the straight pieces of the part, up to twelve times, then larger across these pieces, up to 2.5 times, and closer to their ends, and only then larger everywhere. Where long elements make a thin open section too stiff in twist, those around its curves are made shorter again, and those on its flat walls up to four times larger (see [Long thin parts](#long-thin-parts)). If the part has no such pieces, all elements are made larger until it fits. The result says what was done and by how much. A size at which no usable mesh comes out does not end this: the elements are made a quarter larger and it goes on. The search ends when the elements can not get any larger, after eight finished meshes, after 64 that were given up early, or after a fixed amount of work: 2.65 million, counted as the tetrahedra and four times the triangles of all meshes made. After three tries with equal sides that were given up early, the largest elements there can be are tried once, and if even those are far too many the search ends there. From 1.2 million on it is hurried. Longer elements then get at least twice as large where the last step hardly saved nodes, and the first larger mesh that is not usable is the last. The work is counted and not the time, so the answer does not depend on how fast the machine is. It ends sooner after large meshes with larger but not longer elements that lost the shape of the part, because their surface crosses itself or curved edges had to stay too straight: after two with a limit of 166,666 nodes, after three with 100,000. Three unusable meshes with longer elements end the tries with those. If nothing works, the error names the node limit, and either how many nodes the longest elements still need at the size asked for, or what was wrong with the last mesh. A fault at the size asked for is reported as it is, but with a node limit only after longer elements were tried, if the part has straight pieces.
 
 The checks:
 
@@ -73,9 +73,9 @@ The feature `mesher` of `openfea-cad` adds four calls. All take a size and optio
 - `cad_mesh_step` takes a STEP file. Lengths are in millimetres, and the faces have the numbers that the STEP reader gives them.
 - `cad_mesh_arena` takes a body of Remus as it is, in the bytes of its `serializeSolids`. OpenZCAD has such a body at hand, so nothing is written to STEP and read again. Lengths, the size among them, are in the unit of the document. The number of a face is its place in the list `solidFaces` of the body, which is how the caller knows it. The same body as a STEP file and as a document gives the same mesh. Remus of the caller has to write a version of the format that the pinned commit can read. Another one is refused.
 
-`cad_mesh_step_with` and `cad_mesh_arena_with` do the same and take the options as a JSON document in place of single numbers: `{"size": 6, "minSize": 1.2, "elementsPerCircle": 12, "maxNodes": 100000, "faceSizes": [{"face": 5, "size": 1.5}]}`. Only `size` is needed, and a name that is not known is refused. The document comes from `cad_alloc` like the file, and both are given back by the call. The two older calls give the same bytes as before.
+`cad_mesh_step_with` and `cad_mesh_arena_with` do the same and take the options as a JSON document in place of single numbers: `{"size": 6, "minSize": 1.2, "elementsPerCircle": 12, "maxNodes": 100000, "faceSizes": [{"face": 5, "size": 1.5}]}`. Only `size` is needed, and a name that is not known is refused. A file with several bodies needs `bodies` too (see [Several bodies](#several-bodies)). The document comes from `cad_alloc` like the file, and both are given back by the call. The two older calls give the same bytes as before.
 
-The head of the answer has `minSicn`, the lowest SICN of the curved elements. The committed `cad.wasm` is built with the feature, which makes it grow from 3.11 MB to 4.59 MB, and from 1.12 MB to 1.65 MB compressed.
+The head of the answer has `minSicn`, the lowest SICN of the curved elements. The committed `cad.wasm` is built with the feature, which makes it grow from 3.11 MB to 4.70 MB, and from 1.12 MB to 1.69 MB compressed. It meshes several bodies of a file apart. What joins bodies is not in it, as the boolean operations of the kernel would make it 11.15 MB, 4.02 MB compressed (see [Several bodies](#several-bodies)).
 
 Times of one mesh in a worker of headless Chromium, in seconds, as processor time of the worker. The median of three runs, but one run for the three parts at the end, which had to be made coarser to fit the node limit of 166,666. Other work ran on the machine at the same time, for ours and for Gmsh alike. So they are higher than on a quiet machine, and only good for a comparison with each other.
 
@@ -561,9 +561,55 @@ So the sizes on faces add up to 1.6 times as many nodes as the app expects, 1.4 
 
 **Against theory.** `validation-plate`, the plate with a hole of [Solver accuracy on these meshes](#solver-accuracy-on-these-meshes) but with 1.5 mm asked for on the wall of the hole in place of more elements around a circle, has Kt 1.1% above the fit of Heywood with 5,506 nodes. Nearby meshes are between -0.2% and 1.1%, one with elements 1.5 times smaller is at 1.3%, and the true value for this part is about 1.4% above the fit. The same plate with 1.5 mm everywhere has 149,970 nodes.
 
+## Several bodies
+
+Without the option `bodies` a file with several bodies is refused, as before. With it `cad_mesh_step_with` and `cad_mesh_arena_with` mesh them in one call:
+
+- `"bodies": {}` gives each body a mesh of its own, all in one answer.
+- `"only": [0, 2]` leaves out the others. The numbers are those that `read_step` gives the bodies, from 0.
+- `"fuse": "touching"` joins all bodies that touch or overlap before they are meshed. `"fuse": [[0, 1], [2, 4]]` joins those of each group, which have to become one piece, and nothing else.
+
+**Only a build with the feature `joining` can join.** The feature `mesher` alone is much smaller (see [In the browser](#in-the-browser)). It does all of the above but `fuse`, which it refuses with the code `no-joining` and "this build of the mesher can not join bodies, only mesh them apart". The Rust tests run on both in CI. The qualification list is checked with `joining`, the accuracy with the committed file, and the bar of two bodies below with a file that `build:joining` makes.
+
+**What the answer has.** The arrays are those of a single body, for all bodies one after another. After them comes one more, with the lowest number of the bodies that each element is in. The tag of a boundary triangle is a place in `faces` of the head, and there are the faces of the file that the triangle is on, counted over all bodies in the order of the reader. If nothing is joined or left out, that is the same number. `hiddenFaces` are the faces of meshed bodies that have no triangle, because they are inside a joined body. `bodies` says for each mesh which bodies it is made of, how many nodes, elements and triangles it has, its lowest SICN, and what was done to keep the node limit. In TypeScript (`SolidMesh` of `@openfea/cad`) `faces` of the head is `sources`, and the last array is `tetBodies`.
+
+**Joining** is the exact union of the kernel, two bodies at a time. What only touches at a point, along a line or not at all is no single piece. With `"touching"` such bodies stay apart, unless the kernel refuses to join them, and then the call is refused. Whether the kernel can make a union can depend on the order, so three orders are tried: that of the file, the largest first, and the last first.
+
+**Where a face comes from has to be certain**, because supports and loads are on faces of the file. The kernel records for every face of a union which face it was cut from. That is not enough where two bodies lie flush: such a face is on one of each, and the kernel names one. So at least 64 points spread over each face of the union are held against the exact faces of all bodies in it, and then the borders of the two faces against each other:
+
+- A face of a body is named if all points are on it, with the body on the same side. The kernel cuts faces where the border of another one crosses them, so some points on it and some not is an error.
+- The points are not close to a border and can miss one. So points along the exact edges of both faces are looked at too: no edge of the face of the body may run inside the face of the union, and that one may not go beyond the other. On a flat face this is told by the edges alone. A face that ends within 1e-6 + 1e-9 times the size of the body (in the unit of the file) of another one still counts as ending there. Everything from 1.2 times that on was noticed, for blocks and rods of 1 to 10,000 and up to 1e6 from the origin.
+- The face that the kernel named has to be among these.
+- Points on every face of the bodies have to be on a face of the union that names it, or inside or against another body. So no face is lost without a word.
+
+If any of this does not hold there is no mesh. The areas of all faces and the volumes were compared with a count of cells for 1,500 random sets of blocks on a grid, most with flush faces: 841 were joined, all of them right, 206 were refused, all with bodies that touch at an edge or a corner.
+
+**The node limit is for all bodies together.** If the sizes asked for fit, each body has the mesh that it has alone, to the last bit. If not, the nodes are shared in proportion to what the bodies need. The one that needs the fewest is first, and what it leaves goes to the others. None gets less than 1.1 times what it needs with the largest elements, as long as there is enough for all.
+
+**Limits.**
+
+- Bodies that are not joined share no nodes, also where they touch. Something else has to hold them together, and nothing here says that they touch or overlap.
+- A size on a face counts in the mesh that this face is on. Of several for one face each body only gets the finest. It does not make a separate body beside it finer. On a face that is gone or left out it says `"not-meshed"`.
+- A joined body has no walls inside, so it has one material.
+
+**A bar of two bodies.** `accuracy/joining/bodies.accuracy.ts` joins two bars of 60 and 40 mm into one of 100 x 20 x 20 mm and bends it as `validation-cantilever` is bent. With elements of 5.2 mm the end moves 0.32% less than in theory, on nearby meshes 0.29 to 0.37% and with elements 1.5 times smaller 0.22%. The bending stress at mid-span, 10 mm beside the seam, is within 0.05%. The bars of one piece in [Solver accuracy on these meshes](#solver-accuracy-on-these-meshes) are 0.6 to 0.7% off.
+
+**Refusals.** If the bodies do not fit at the size asked for, a mesh of each with the largest elements there can be is made before the nodes are shared. A body that has too many nodes even then, or bodies whose sum times 0.65 is above the limit, end the call there. Of 53 bodies of the qualification list 47 had no mesh with fewer than 0.9 times the nodes of that one, and the lowest found has 0.65 times. So bodies at the very edge of what is possible could be refused although a mesh with elements as large as the part exists. Copies of a body are looked at once. A copy has the same edges around the same faces, equal in length and area, its corners in the same places to each other, and the same sizes on its faces. This shows nothing for a body whose mesh loses its shape with such elements, as a spring does.
+
+Times in WebAssembly, in Node.js on a machine with other work:
+
+| Bodies | Size | Node limit | Time to the refusal, s |
+| --- | --- | --- | --- |
+| two threaded rods | 3.15 | 12,000 | 22 |
+| a threaded rod, a tapped block and a spring | 3 | 18,000 | 62 |
+| two springs | 1.94 | 12,000 | 114 |
+| eight threaded rods | 3.15 | 110,000 | 133 |
+
+The coarsest mesh of the rod still has 46,128 nodes, because its thread needs them, and takes longer to make than a finer one. A mesh of such bodies takes as long too: four springs of 1.94 mm within 110,000 nodes took 159 seconds. The caller has to run this in a worker that it can stop.
+
 ## Qualification list
 
-The mesher may take the place of Gmsh in the app only while it meshes the parts of one list: `libs/openfea-mesher/qualification/list.json`. It has the six STEP fixtures of this repository and the 59 bodies that OpenZCAD built, and says for each what it stands for: holes, fillets, lofts, thin walls, closed voids, threads and so on. A check meshes them all, through the calls that the app would use (`mesh_step` and `mesh_arena`), and CI runs it in the job `mesher`:
+The mesher may take the place of Gmsh in the app only while it meshes the parts of one list: `libs/openfea-mesher/qualification/list.json`. It has the eight STEP fixtures of this repository and the 59 bodies that OpenZCAD built, and says for each what it stands for: holes, fillets, lofts, thin walls, closed voids, threads and so on. A check meshes them all, through the calls that the app would use (`mesh_step` and `mesh_arena`), and CI runs it in the job `mesher`:
 
 ```sh
 pnpm --filter @openfea/mesher test:qualification
@@ -571,6 +617,8 @@ pnpm --filter @openfea/mesher test:qualification threaded-rod spring
 ```
 
 Nine of the parts are on the list a second time with sizes on some faces, under a name of their own and with `file` for that of the file: holes, a fillet that is a spline, a rounded root, the flank of a tooth, the wall of a branch, a whole ring and the floor of a tray. `faceSizes` has the numbers of the faces and the sizes, which hold at both sizes of the part.
+
+Four entries have several bodies. `bodies` says so, with the option `fuse` as the app gives it and in `with` the files whose bodies come after those of its own. The three bodies of the scissors are meshed apart in one call. A pin in the bore of a block, which it fills, is meshed apart and joined. A T-bar of two bars that overlap is joined. For joined bodies the list has what follows by hand from their dimensions: the `volumes` of the pieces, and in `left` the area and centre of what is left of each face that is covered in part or whole. All other faces have to be as large as before.
 
 With names it meshes only these parts. `QUALIFICATION_THREADS` sets how many are meshed at the same time.
 
@@ -586,6 +634,8 @@ With names it meshes only these parts. `QUALIFICATION_THREADS` sets how many are
 - Each face has its area within 0.5% and its centre within 1% of the root of its area. The areas and centres are those of `bodies.json`, for the fixtures those of the STEP reader.
 - An edge that had to stay straight excuses nothing in these two. The mesher says where on the face the middle node of such an edge belongs. It is put back there for them, that place is checked to be on the face like every other node, and the area then has to be right. Where an edge put back folds its triangle, which is why it had to stay straight, the folded part counts as less than nothing, because a neighbour covers it too. In all other triangles a fold counts in full. With the edges straight, as they are, no face may be more than 15% off, and faces more than 2% off are named.
 - The volume is within 1%. The boundary has as many closed surfaces as the part, and each encloses its volume within 1%. A closed void therefore has to be there and empty.
+
+- Of several bodies, each is in one piece, a piece has triangles only on the faces of its own bodies, and the faces that are gone are the ones said to be gone. A triangle on two faces that lie flush has to be on both. Each piece encloses its volume within 1%.
 
 It also fails if a file in one of the two folders is not on the list or a listed one is missing, if two parts have the same name, if something the list has to stand for has no part that is meshed, if a part is left out without a reason, if a file can not be read, or if one of the tries gave neither a mesh nor a refusal. Numbers of nodes are not compared, because they change with the last digit of a sine.
 
@@ -678,6 +728,15 @@ The parts with sizes on faces, from a later run of all 148 tries on the same day
 | thin-tray-fine-floor | 3.88 / 1.94 | 1.2 on face 5 | 51,693 / 73,075 | 25,971 / 36,650 | 0.306 / 0.304 | 1.0 / 1.4 |
 | box-with-bore-fine-bore | 3.74 / 2.49 | 0.8 on face 6 | 32,294 / 53,436 | 20,499 / 35,063 | 0.329 / 0.461 | 1.4 / 1.8 |
 
+The parts with several bodies, from another run on the same day:
+
+| Part | Size | Nodes | Elements | Lowest SICN | Time, s |
+| --- | --- | --- | --- | --- | --- |
+| scissors-together | 2.4 / 1.6 | 16,158 / 47,654 | 7,522 / 26,053 | 0.341 / 0.321 | 0.2 / 0.5 |
+| pin-in-block | 3.46 / 2.31 | 11,311 / 32,414 | 7,014 / 21,620 | 0.465 / 0.409 | 0.1 / 0.3 |
+| pin-in-block-joined | 3.46 / 2.31 | 10,653 / 31,888 | 6,814 / 21,603 | 0.534 / 0.495 | 0.1 / 0.3 |
+| overlapping-t-bar | 9.03 / 6.02 | 2,403 / 3,842 | 1,248 / 2,007 | 0.223 / 0.318 | 0.0 / 0.0 |
+
 **Close to the limit.** Rounding decides ties, so all meshed parts were made again in 12 variants whose sines, cosines and arcs differ in the last digit. None of the 1,536 meshes was below 0.05. The lowest and highest values of the parts that were below 0.1 in any of them:
 
 | Part, size in mm | Lowest SICN | Of the corners alone | Straight edges |
@@ -699,7 +758,7 @@ The curved elements of the first two are at the limit because the mesher works t
 
 ## What is missing
 
-- **Files with several bodies.** Touching bodies have to share the nodes where they touch.
+- **Bodies of different materials that touch.** They have to share the nodes where they touch. Bodies can be meshed apart or joined to one (see [Several bodies](#several-bodies)), but not that.
 - **Finer elements at chosen faces in the app.** The mesher makes them, but the app passes a size on a face to Gmsh only: see [Sizes on faces](#sizes-on-faces) for what our mesher takes and answers.
 - **Three test files are refused** although they hold a solid: `openzcad_e_nurbs_fillet_plate`, whose edges are 0.9 mm off a face, `shapr_untrimmed_nurbs_domain`, whose surface crosses itself, and `mambo_b1_untrimmed_nurbs`, which the STEP reader refuses because an edge starts 0.00006 mm beside its curve.
 - **A solid in separate pieces** is refused, because a support on one does not hold the other. With `separate_lumps` it is meshed.
@@ -756,7 +815,7 @@ These features of the app call Gmsh, and each has to be replaced before it can l
 
 | Feature | Where | What it needs |
 | --- | --- | --- |
-| Files with several bodies: fused, tied, in contact or carried | `meshStepFile` | Bodies that share the nodes where they touch, or a boolean union by Remus, with the faces of the file kept |
+| Files with several bodies: fused, tied, in contact or carried | `meshStepFile` | Our mesher meshes them apart, and joins them in a build that is not in the app ([Several bodies](#several-bodies)). Bodies that share the nodes where they touch are missing, and the app does not ask ours yet |
 | Finer elements at chosen faces | `meshStepFile` | Our mesher can do it; the app does not pass the sizes yet |
 | Connections in a study | `meshStepFile` | The same as several bodies. A file with one body has nothing to connect, but a study may still hold a connection |
 | Parts that ours refuses, or for which its elements are too flat | `meshStepFile` | See [What is missing](#what-is-missing) |
@@ -888,7 +947,7 @@ Of the 59 bodies of the [Qualification list](#qualification-list), written as ST
 - **Only ours:** `embossed-text` at medium, where the worst element of Gmsh is too flat.
 - **Neither:** `pipe-tee`. OpenCASCADE shows two of its faces with no area. Ours meshes it, but the app can not tell its faces apart, and Gmsh takes them for damaged.
 
-In this repository only Gmsh meshes `SlottedBlock`, whose slot is 0.01 mm wide, and all files with several bodies: `OverlappingTBar`, `TouchingTBar`, `SeriesBars`, `StripOnPlate`, `PinInBlock`, `SteppedPin`, `HeadedPin`, `LappedPlates`, `RollerOnPlate` and `DiagonalWedges`. `DisjointBars` is meshed by neither until its bars are connected, and then by Gmsh.
+Of the files in this repository the app meshes `SlottedBlock`, whose slot is 0.01 mm wide, only with Gmsh, and all files with several bodies: `OverlappingTBar`, `TouchingTBar`, `SeriesBars`, `StripOnPlate`, `PinInBlock`, `SteppedPin`, `HeadedPin`, `LappedPlates`, `RollerOnPlate` and `DiagonalWedges`. `DisjointBars` is meshed by neither until its bars are connected, and then by Gmsh.
 
 ### At a million unknowns
 

@@ -104,6 +104,7 @@ jobs:
           npm run lint:rust
           npm run test:rust
           npm run test:qualification
+          npm run build:joining
         working-directory: libs/openfea-mesher
       - if: steps.sources.outputs.accuracy
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -116,3 +117,6 @@ jobs:
           pnpm install --frozen-lockfile --ignore-scripts
           pnpm build:core
           pnpm --filter @openfea/mesher test:accuracy
+      # Meshes with the build that joins bodies, which is only made when the mesher changed.
+      - if: steps.sources.outputs.changed
+        run: pnpm --filter @openfea/mesher test:accuracy:joining

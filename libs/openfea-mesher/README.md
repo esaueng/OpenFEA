@@ -29,6 +29,10 @@ for the method, how accurate it is, and what is missing.
   `mesh_quadratic_with`). The result says for each one whether it was applied,
   or why not, and they are the last to give way to `max_nodes`. Without them the
   mesh is the same to the last bit.
+- Several parts can be meshed in one call (`mesh_several_with`), with one
+  `max_nodes` for all. They share no nodes. `openfea-cad` chooses the bodies of a
+  file, joins those that it is asked to, and says for each face from which faces
+  of the file it comes, or refuses.
 - `max_nodes` is kept by making elements longer along the straight pieces of a
   long part, and all larger where that is not enough. The result says by how
   much, and which edges had to stay straight. It also says how much too stiff
@@ -74,4 +78,14 @@ compares them with theory:
 ```sh
 pnpm build:core
 pnpm --filter @openfea/mesher test:accuracy
+```
+
+With the feature `joining` it can join the bodies of a file too, which makes the
+file more than twice as large. `cad.wasm` does not have that and refuses `fuse`
+with the code `no-joining`. `build:joining` compiles a file of its own that has
+it, without optimisation, and the last check bends a bar of two joined bodies:
+
+```sh
+pnpm --filter @openfea/mesher build:joining
+pnpm --filter @openfea/mesher test:accuracy:joining
 ```

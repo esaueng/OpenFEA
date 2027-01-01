@@ -13,6 +13,10 @@ crate-type = ["cdylib", "rlib"]
 # The calls that mesh a part for the analysis. The committed cad.wasm has them.
 # Off by default, so that work on the reader alone does not compile the mesher.
 mesher = ["dep:openfea-mesher"]
+# They can join bodies before that. Not in the committed cad.wasm, which the
+# boolean operations of the kernel would make more than twice as large:
+# `node scripts/build-wasm.mjs --joining FILE`.
+joining = ["mesher"]
 
 [dependencies]
 openfea-mesher = { workspace = true, optional = true }
@@ -27,11 +31,11 @@ serde_json.workspace = true
 # `pnpm --filter @openfea/mesher test:qualification`.
 [[test]]
 name = "qualification"
-required-features = ["mesher"]
+required-features = ["joining"]
 harness = false
 test = false
 
 # Tests of the rules of that check, with `test:rust`.
 [[test]]
 name = "qualification_rules"
-required-features = ["mesher"]
+required-features = ["joining"]
