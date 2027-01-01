@@ -21,6 +21,7 @@ import { geometrySourceForStudy, type CoreCloudGeometrySource } from "@openfea/c
 import { countMeshMaker } from "../analytics";
 import { meshSourceOf, refusalOf, stretchingNotes, wasStopped } from "../meshMaker";
 import { unpackCoreVolumeMeshArtifact, type MeshWorkerPayloads } from "../workers/meshProtocol";
+import type { StepMeshPlan } from "../stepMeshPlan";
 import type { MeshProgressListener } from "../workers/meshWorkerClient";
 import { loadModule } from "./loadModule";
 
@@ -208,27 +209,53 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
   let meshedStudy = study;
   let displayFrame: DisplayFrameTransform | undefined;
   let payloadContacts: PayloadContact[] = [];
-  let stepPlan: import("../stepMeshPlan").StepMeshPlan | undefined;
+  let stepPlan: StepMeshPlan | undefined;
   let localSizingNotes: string[] = [];
 
+  /** Asks our mesher, unless there is a reason not to, and Gmsh where it gives no mesh. Each has its own size for a preset. */
+  const oursOrGmsh = async (ours: () => MeshWorkerPayloads["meshStepFile"], byGmsh: () => MeshWorkerPayloads["meshStepFile"] | Promise<MeshWorkerPayloads["meshStepFile"]>) => {
+    if (!reason) {
+      try {
+        return await client.meshStepFileInWorker(ours(), onOwnMesherProgress);
+      } catch (error) {
+        if (wasStopped(error)) throw error;
+        reason = refusalOf(error);
+      }
+    }
+    throwIfMeshingCancelled(cancellationGeneration);
+    options.onProgress?.(`Gmsh makes this mesh, because ${reason.message}.`);
+    const request = await byGmsh();
+    throwIfMeshingCancelled(cancellationGeneration);
+    return client.meshStepFileInWorker(request, onWorkerProgress);
+  };
+
   if (geometry.kind === "sample_procedural" && geometry.sampleId === "bracket") {
-    const [{ planBracketMesh }, { BRACKET_STEP, BRACKET_FACE_IDS }] = await Promise.all([
+    const [{ isSampleBracket }, { planBracketMesh }, { BRACKET_STEP, BRACKET_FACE_IDS }] = await Promise.all([
+      loadModule(() => import("../bracketGeometryMigration")),
       loadModule(() => import("../bracketMeshPlan")),
       loadModule(() => import("../bracketSolid"))
     ]);
+    // Its name keeps generateMesh from showing an estimate instead.
+    if (!isSampleBracket(geometry, displayModel)) throw Object.assign(new Error(OTHER_BRACKET), { name: "StepGeometryError" });
     throwIfMeshingCancelled(cancellationGeneration);
-    stepPlan = planBracketMesh(study);
-    const { part, solver, sizing } = stepPlan;
-    stepResult = await client.meshStepFileInWorker(
-      {
-        stepContent: new TextEncoder().encode(BRACKET_STEP).buffer,
-        elementOrder,
-        units: "mm",
-        curvatureSegments: sizing.curvatureSegments,
-        solver,
-        ownMesher: { sizeMm: sizing.usedSize, minSizeMm: sizing.minSize, maxNodes: meshNodeBudget(part, solver), faceIds: BRACKET_FACE_IDS }
-      },
-      onOwnMesherProgress
+    const ours = planBracketMesh(study);
+    stepPlan = ours;
+    const request = ({ sizing, solver }: StepMeshPlan): MeshWorkerPayloads["meshStepFile"] => ({
+      stepContent: new TextEncoder().encode(BRACKET_STEP).buffer,
+      elementOrder,
+      units: "mm",
+      meshSizeMm: sizing.size,
+      curvatureSegments: sizing.curvatureSegments,
+      solver
+    });
+    stepResult = await oursOrGmsh(
+      () => ({ ...request(ours), ownMesher: { sizeMm: ours.sizing.usedSize, minSizeMm: ours.sizing.minSize, maxNodes: meshNodeBudget(ours.part, ours.solver), faceIds: BRACKET_FACE_IDS } }),
+      async () => {
+        stepPlan = planBracketMesh(study, "gmsh");
+        const stepFaces = await loadModule(() => import("../stepFaces"));
+        const attribution = stepFaces.stepAttributionForRegistry(await stepFaces.stepFaceRegistryFromBase64(btoa(BRACKET_STEP)));
+        return { ...request(stepPlan), attribution: { ...attribution, faceIds: [...BRACKET_FACE_IDS] } };
+      }
     );
   } else if (geometry.kind === "uploaded_cad" && geometry.format === "step" && geometry.contentBase64) {
     // A-M3: send the STEP display tessellation + faceIds so the worker can
@@ -279,25 +306,14 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
       attribution: stepFaces.stepAttributionForRegistry(registry, structuralPlan?.structuralMeshIndices),
       ...(localSizingPlan?.targets.length ? { localSizing: localSizingPlan.targets } : {})
     });
-    if (!reason) {
-      const { usedSize, minSize } = plan.sizing;
-      try {
-        stepResult = await client.meshStepFileInWorker(
-          { ...stepRequest(), ownMesher: { sizeMm: usedSize, minSizeMm: minSize, maxNodes: meshNodeBudget(part, solver) } },
-          onOwnMesherProgress
-        );
-      } catch (error) {
-        if (wasStopped(error)) throw error;
-        reason = refusalOf(error);
+    const { usedSize, minSize } = plan.sizing;
+    stepResult = await oursOrGmsh(
+      () => ({ ...stepRequest(), ownMesher: { sizeMm: usedSize, minSizeMm: minSize, maxNodes: meshNodeBudget(part, solver) } }),
+      () => {
+        plan = planStepMesh(meshedStudy, registry, geometry.units ?? "mm", "gmsh");
+        return stepRequest();
       }
-    }
-    if (!stepResult) {
-      throwIfMeshingCancelled(cancellationGeneration);
-      if (reason) options.onProgress?.(`Gmsh makes this mesh, because ${reason.message}.`);
-      // Each has its own size for a preset.
-      plan = planStepMesh(meshedStudy, registry, geometry.units ?? "mm", "gmsh");
-      stepResult = await client.meshStepFileInWorker(stepRequest(), onWorkerProgress);
-    }
+    );
     stepPlan = plan;
   } else {
     // Structured blocks and the cantilever/beam samples keep their existing
@@ -443,6 +459,8 @@ export function formatBudgetCoarseningNote(coarsening: Omit<MeshBudgetCoarsening
   const local = mesh.localSizes ? ` Local sizes were increased by the same factor (${coarsening.sizeFactor.toFixed(2)}).` : "";
   return `A mesh at ${formatMeshSizeMm(coarsening.requestedMeshSizeMm)} mm would need ${coarsening.requestedNodeCount ? `about ${count(coarsening.requestedNodeCount)} nodes, more than the ${count(coarsening.maxNodeCount)}` : `more than the ${count(coarsening.maxNodeCount)} nodes`} that can be solved here, so the elements were made ${formatMeshSizeMm(coarsening.usedMeshSizeMm)} mm large.${local}${quadratic}`;
 }
+
+const OTHER_BRACKET = "This bracket has other dimensions than the sample that comes with the app, so it cannot be meshed here. Upload the part as a STEP file.";
 
 /** Above this size-to-wall ratio a wall gets a single, stretched layer of elements. */
 const THIN_WALL_NOTE_RATIO = 2;

@@ -38,6 +38,24 @@ export const BRACKET_CORE_CLOUD_GEOMETRY = {
   }
 };
 
+/**
+ * Whether a project means the solid that comes with the app (bracketSolid.ts).
+ * A file can hold a bracket of other dimensions, and the mesh of the sample
+ * would answer for another part. The first projects have no descriptor; the
+ * size of their part is in the display model.
+ */
+export function isSampleBracket({ descriptor, units }: { descriptor?: unknown; units?: string }, displayModel?: Pick<DisplayModel, "dimensions">): boolean {
+  const { base, upright } = BRACKET_CORE_CLOUD_GEOMETRY.descriptor;
+  if (!descriptor) return !displayModel?.dimensions || deepEquals(displayModel.dimensions, { x: base.length, y: upright.height, z: base.width, units: "mm" });
+  return (units ?? "mm") === "mm" && deepEquals(shapeOf(descriptor), shapeOf(BRACKET_CORE_CLOUD_GEOMETRY.descriptor));
+}
+
+/** All of a descriptor but the element size and the names of faces and holes. What is not known counts as shape. */
+function shapeOf(descriptor: unknown): object {
+  const { meshSize: _size, surfaces: _surfaces, supportFaceId: _support, loadFaceId: _load, holes, ...solid } = descriptor as Record<string, unknown>;
+  return { ...solid, holes: Array.isArray(holes) ? holes.map((hole) => ({ ...Object(hole), id: null })) : holes };
+}
+
 export const BRACKET_GEOMETRY_MIGRATION_NOTE =
   "Note: this project had an old shape of the sample bracket. It has the corrected shape now, and its mesh was taken off. The next run builds a new one.";
 

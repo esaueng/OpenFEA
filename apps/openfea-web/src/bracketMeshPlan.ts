@@ -7,6 +7,7 @@ import { meshSizingForPart, type PartMeasure } from "@openfea/mesh-intake/meshSi
 import { studySolver } from "@openfea/study-core";
 import { BRACKET_CORE_CLOUD_GEOMETRY } from "./bracketGeometryMigration";
 import type { StepMeshPlan } from "./stepMeshPlan";
+import type { MesherName } from "./workers/meshProtocol";
 
 const { base, upright, gusset, holes } = BRACKET_CORE_CLOUD_GEOMETRY.descriptor;
 const { bores, ...shape } = bracketMeasure({
@@ -22,13 +23,14 @@ const PART: PartMeasure = { ...shape, thinnestSection: Math.min(base.height, upr
  */
 const ELEMENTS_AROUND_HOLE: Record<MeshQuality, number> = { coarse: 12, medium: 24, fine: 28, ultra: 32 };
 
-export function planBracketMesh(study: Study): StepMeshPlan {
+/** For our mesher, or for Gmsh where ours gave no mesh. */
+export function planBracketMesh(study: Study, mesher: MesherName = "openfea"): StepMeshPlan {
   const { preset, targetSizeMm } = study.meshSettings;
   const solver = studySolver(study);
   return {
     structuralBodies: null,
     part: PART,
-    mesher: "openfea",
+    mesher,
     gmshReason: null,
     solver,
     sizing: meshSizingForPart({
@@ -38,7 +40,7 @@ export function planBracketMesh(study: Study): StepMeshPlan {
       ...(targetSizeMm !== undefined ? { requestedSize: targetSizeMm } : {}),
       curvedFaces: bores,
       curvatureSegments: ELEMENTS_AROUND_HOLE[preset],
-      mesher: "openfea"
+      mesher
     }),
     localSizing: null
   };

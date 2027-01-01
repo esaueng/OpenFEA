@@ -2,6 +2,7 @@
 import type { DisplayModel, Study } from "@openfea/schema";
 import { geometrySourceForStudy, isComplexGeometry, structuredBlockGrid } from "@openfea/core-adapter";
 import { largestMeshSize, meshNodeBudget, sizeWithinNodeBudget } from "@openfea/mesh-intake/meshSizing";
+import { isSampleBracket } from "./bracketGeometryMigration";
 import { planBracketMesh } from "./bracketMeshPlan";
 import { studyRequestedElementOrder } from "./meshLocalSizing";
 import { mesherOf } from "./meshMaker";
@@ -25,6 +26,7 @@ export function meshPlanForStudy(study: Study, displayModel: DisplayModel, stepP
   if (displayModel.nativeCad?.format === "step") return stepPlan ? planForStepPart(study, stepPlan) : null;
   const geometry = geometrySourceForStudy(study, displayModel);
   if (geometry?.kind === "sample_procedural" && geometry.sampleId === "bracket") {
+    if (!isSampleBracket(geometry, displayModel)) return null;
     const plan = planForStepPart(study, planBracketMesh(study));
     // Gmsh used to mesh this sample at other sizes, and a saved project can hold such a mesh.
     const { summary } = study.meshSettings;

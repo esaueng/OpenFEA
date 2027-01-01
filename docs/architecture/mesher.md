@@ -769,6 +769,8 @@ These features of the app call Gmsh, and each has to be replaced before it can l
 
 Since 2026-12-31 our mesher makes this one too. Its solid comes with the app as a STEP file (`bracketSolid.step`), with the seam between base and upright and with the faces of the display model. The worker knows their names in the order of the file (`BRACKET_FACE_IDS`), so it compares nothing with OpenCASCADE. `sampleFaceAreas.test.ts` checks the name, area and place of all 17.
 
+Where our mesher gives no mesh, or its program cannot be loaded, Gmsh meshes the same file, as for an uploaded part, and the faces get their names by place. The next mesh asks for ours again. A project can hold a bracket of other dimensions, in a file written by hand. It is refused (`isSampleBracket`), since the mesh of the sample would answer for another part. Where the project says that it is the sample, its shape is corrected when it opens, and that is said.
+
 Before, a test compared its result with `bracket-static.json`, the answer of a retired server on one mesh of 611 nodes with linear elements. That is 18% below the converged displacement, so it says whether the solver still gives the same on that mesh and nothing about a mesher. It is kept for that. The reference for the mesh is now a converged result, from six meshes of each mesher (`testdata/bracket-reference.json`). Aluminium, held at the base, 1,000 N sideways on the top, quadratic elements:
 
 | Size in mm | Around a hole | Ours: nodes | Displacement, mm | Stress at 40 mm, MPa | At 30 mm | Highest | Gmsh: nodes | Displacement | At 40 mm | At 30 mm | Highest |
@@ -781,7 +783,7 @@ Before, a test compared its result with `bracket-static.json`, the answer of a r
 | 1.6, Gmsh 1.65 | 64, Gmsh 60 | 320,080 | 0.07307 | 18.29 | 15.03 | 100.5 | 246,287 | 0.07301 | 18.27 | 15.03 | 94.6 |
 | **Reference** | | | **0.0731** | **18.29** | **15.03** | none | | **0.0731** | **18.29** | **15.03** | none |
 
-- On the finest meshes the two agree within 0.1% in displacement and in both stresses. The reaction is the applied 1,000 N on every mesh.
+- On the finest meshes the two agree within 0.1% in displacement and in both stresses. The reaction is the applied 1,000 N on every mesh. The test compares the part of the displacement along the load and the reaction with their signs, so a load turned around does not pass.
 - **The highest stress is not compared.** It sits at the sharp inside corner on top of the rib, where it grows with every finer mesh and has no end. The stresses compared are on the outer side of the upright, 40 and 30 mm above the ground, away from corners, holes and edges. They settle.
 - The displacement is compared within 2%, the tolerance the recorded result had, and both stresses too (`bracketReference.test.ts`). With `BRACKET_LADDER=1` that test solves the twelve meshes again.
 
