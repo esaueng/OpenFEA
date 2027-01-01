@@ -75,7 +75,7 @@ The feature `mesher` of `openfea-cad` adds four calls. All take a size and optio
 
 `cad_mesh_step_with` and `cad_mesh_arena_with` do the same and take the options as a JSON document in place of single numbers: `{"size": 6, "minSize": 1.2, "elementsPerCircle": 12, "maxNodes": 100000, "faceSizes": [{"face": 5, "size": 1.5}]}`. Only `size` is needed, and a name that is not known is refused. A file with several bodies needs `bodies` too (see [Several bodies](#several-bodies)). The document comes from `cad_alloc` like the file, and both are given back by the call. The two older calls give the same bytes as before.
 
-The head of the answer has `minSicn`, the lowest SICN of the curved elements. The committed `cad.wasm` is built with the feature, which made it grow from 3.11 MB to 5.06 MB, and from 1.12 MB to 1.81 MB compressed. With the [check](#checking-and-repairing) and Remus compiled for a small file it has 5.28 MB, 1.82 MB compressed. It meshes several bodies of a file apart or with the same nodes where they touch. What joins bodies is not in it, as the boolean operations of the kernel and the repair, which that build has too, would make it 10.39 MB, 3.55 MB compressed (see [Several bodies](#several-bodies)).
+The head of the answer has `minSicn`, the lowest SICN of the curved elements. The committed `cad.wasm` is built with the feature, which made it grow from 3.11 MB to 5.06 MB, and from 1.12 MB to 1.81 MB compressed. With the [check](#checking-and-repairing) and Remus compiled for a small file it has 5.45 MB, 1.88 MB compressed. It meshes several bodies of a file apart or with the same nodes where they touch. What joins bodies is not in it, as the boolean operations of the kernel and the repair, which that build has too, would make it 10.62 MB, 3.63 MB compressed (see [Several bodies](#several-bodies)).
 
 Times of one mesh in a worker of headless Chromium, in seconds, as processor time of the worker. The median of three runs, but one run for the three parts at the end, which had to be made coarser to fit the node limit of 166,666. Other work ran on the machine at the same time, for ours and for Gmsh alike. So they are higher than on a quiet machine, and only good for a comparison with each other.
 
@@ -860,7 +860,7 @@ It also fails if a file in one of the two folders is not on the list or a listed
 
 **Two states for parts that are not meshed.**
 
-- `notMeshedYet` is for a part that should be meshed and is not, with the sizes at which it is not, the text of the refusal and its cause. The check fails when one of these sizes is refused for another reason, and also when it is meshed, so that it is taken out and has to work from then on. Sizes that are not named have to work already. One part has this state, at both sizes. `loft-square-to-round` turns by 135 degrees on its way up. Remus triangulates each of its 32 twisted faces with four triangles, however fine a triangulation is asked for, so the mesher starts from triangles that face the wrong way and refuses the part.
+- `notMeshedYet` is for a part that should be meshed and is not, with the sizes at which it is not, the text of the refusal and its cause. The check fails when one of these sizes is refused for another reason, and also when it is meshed, so that it is taken out and has to work from then on. Sizes that are not named have to work already. No part has this state. `loft-square-to-round` was the last: it turns by 135 degrees on its way up, and Remus cut each of its 32 twisted faces into four triangles at any accuracy, so the mesher started from triangles that faced the wrong way. Since Remus 2026.3.65 such a face has as many as the accuracy needs. The meshes of the other 80 parts are the same bit for bit, at both sizes.
 - `excluded` is for a part that no mesher can be expected to handle, with the reason. No part has it.
 
 **Results.** An ordinary native build on 2026-12-31, medium before the slash and fine after it, sizes in mm where no unit is given. All 130 tries of the parts without sizes on faces and their checks took 39 seconds with six threads, on a machine with other work. The time in the table is that of the mesh alone.
@@ -913,7 +913,7 @@ It also fails if a file in one of the two folders is not on the list or a listed
 | fillet-face | 2.61 / 1.74 | 13,952 / 40,404 | 8,878 / 27,525 | 0.286 / 0.344 | 0.4 / 0.7 |
 | fillet-into-fillet | 3 / 2 | 7,151 / 16,328 | 3,997 / 10,053 | 0.453 / 0.499 | 0.1 / 0.2 |
 | fillet-variable | 3.74 / 2.49 | 12,273 / 36,883 | 7,845 / 25,038 | 0.483 / 0.514 | 0.4 / 0.7 |
-| loft-square-to-round | 2.61 / 1.84 | not meshed yet | | | |
+| loft-square-to-round | 2.61 / 1.84 | 19,699 / 48,381 | 12,593 / 32,449 | 0.228 / 0.264 | 1.1 / 1.1 |
 | mirrored-clevis | 3.98 / 2.66 | 6,484 / 20,474 | 3,639 / 12,610 | 0.293 / 0.474 | 0.1 / 0.2 |
 | perforated-plate | 3 / 2 | 9,920 / 17,889 | 4,427 / 9,171 | 0.296 / 0.435 | 0.2 / 0.2 |
 | pipe-tee | 3.04 / 2 | 13,733 / 44,368 | 6,814 / 25,915 | 0.350 / 0.506 | 0.3 / 0.7 |
@@ -964,7 +964,7 @@ Those that share nodes, each node counted once, from a run of all 162 tries:
 | stepped-pin-shared | 3.2 / 2.13 | 18,108 / 45,535 | 11,940 / 31,128 | 0.210 / 0.255 | 0.5 / 0.8 |
 | touching-t-bar-shared | 9.03 / 6.02 | 2,101 / 3,537 | 1,054 / 1,810 | 0.351 / 0.364 | 0.1 / 0.1 |
 
-**Close to the limit.** Rounding decides ties, so all meshed parts were made again in 12 variants whose sines, cosines and arcs differ in the last digit. None of the 1,536 meshes was below 0.05. The lowest and highest values of the parts that were below 0.1 in any of them:
+**Close to the limit.** Rounding decides ties, so all meshed parts were made again in 12 variants whose sines, cosines and arcs differ in the last digit. None of the 1,536 meshes was below 0.05. `loft-square-to-round` was not among them, as it could not be meshed then. The lowest and highest values of the parts that were below 0.1 in any of them:
 
 | Part, size in mm | Lowest SICN | Of the corners alone | Straight edges |
 | --- | --- | --- | --- |
@@ -989,7 +989,6 @@ The curved elements of the first two are at the limit because the mesher works t
 - **Three test files are refused** although they hold a solid: `openzcad_e_nurbs_fillet_plate`, whose edges are 0.9 mm off a face, `shapr_untrimmed_nurbs_domain`, whose surface crosses itself, and `mambo_b1_untrimmed_nurbs`, which the STEP reader refuses because an edge starts 0.00006 mm beside its curve.
 - **A solid in separate pieces** is refused, because a support on one does not hold the other. With `separate_lumps` it is meshed.
 - **Edges that stay straight.** In the seed holder tray, whose pocket walls touch at an angle of zero, 236 at 12 mm, 228 at 5 mm and 315 at 2 mm with the node limit. In WebAssembly, three other files have 2 each, at 12 or 5 mm. An ordinary native build has them in other places: the filleted block has none in WebAssembly and 6 there, at 12 mm.
-- **Lofts that turn far on their way** can be refused, because the kernel triangulates their twisted faces too coarsely (see [Qualification list](#qualification-list)).
 - **Splines with a sharp edge inside a face** are refused. The mesh would have to keep that edge like one between two faces.
 - **Bends of a very small radius inside a spline** are cut off without a word, unless they are so short that they count as a sharp edge. In a block of 60 mm whose top bends by 46 degrees within 0.0003 to 0.01 mm, meshes of 5 and 12 mm were up to 0.3 to 0.4 and 0.6 to 0.7 mm off the bend. A bend that turns by less than 0.8 radians within one element asks for no elements below a fifth of the size.
 - **Thin spiral walls written as splines** can be refused at some sizes, because the surface would cross itself or a middle node has no safe place. Of three such parts, tried at seven sizes from 4 to 30 mm, one was refused at one size.
@@ -1068,15 +1067,17 @@ What the check can answer, and what the app does with it:
 | A volume that can not be told, bodies without a known place, a part of the file that it does not read, more work than it allows, faces without triangles | Gmsh is asked |
 | A damaged file | Gmsh is asked, and only what Gmsh says ends the upload |
 
-**Ours answers only where nothing of ours speaks against it** (`stated.rs`). Remus calls a solid closed when its edges are used as often as they should be. It does not see that the edges of a face are out of order, and it passes over some surfaces beside a solid without a word. So three things have to hold, or Gmsh is asked:
+**Ours answers only where nothing of ours speaks against it** (`stated.rs`). Remus calls a solid closed when its edges are used as often as they should be. It passes over items that it does not know beside a solid without a word, and it puts some things right in its own answer that other readers take as the file says them, such as a solid that is inside out. So three things have to hold, or Gmsh is asked:
 
 1. The reader that the display uses (`read_step`) finds the file closed or not as the check does, with as many faces. It reads the file again and looks whether the triangles close.
-2. Every item that a shape representation lists is of a known type: a body, a point, a curve, an axis, a placed part, or a set of points, curves and axes. In every loop each edge starts at the vertex where the one before it ends.
-3. Remus noticed nothing about the part but changes within its accuracy. Edges that do not lie on their face count for open parts too, because the triangles of that face are wrong.
+2. Every item that a shape representation lists is of a known type: a body, a point, a curve, an axis, a placed part, or a set of points, curves and axes.
+3. Remus noticed nothing about the part but changes within its accuracy. Three things count for open parts too: edges that do not lie on their face and edges that Remus had to put in order, because the triangles of that face are wrong or not those of other readers, and surfaces that it did not read, because they are in none of its numbers.
 
-Each item and each loop is looked at once, however often the file refers to it, so the time grows with the size of the file. A part to be repaired has to meet the second point before the repair starts. A repaired file has to pass the whole check before it is handed over.
+Until Remus 2026.3.65 our own code also looked whether the edges of a loop follow one another. Remus does that now for every loop that a face of the part uses, and by place and not by vertex: two vertices within 1e-8 mm of each other are one.
 
-This was tried on 595 files damaged on purpose: edges out of order, turned, used twice or missing, bounds and faces missing, doubled or turned, vertices and surfaces moved, and surfaces, curves, points and bodies beside a solid in nine kinds of representation. Before the rule the check called 333 closed, and the reader refused 88 of them. With it 182 are called closed and 56 open, and the reader agrees on each. Our mesher meshes all 182. The other 357 go to Gmsh. In 169 files with one of these faults and a missing face too it holds as well. A surface in a representation that is not one of shape, such as construction geometry, is no part of it, for Gmsh neither. In a file without a solid nothing tells that a face lies on another surface than its edges. It is called open, which it is, but its picture can be wrong.
+Each item is looked at once, however often the file refers to it, so the time grows with the size of the file. A part to be repaired has to meet the second point before the repair starts. A repaired file has to pass the whole check before it is handed over.
+
+This was tried on 595 files damaged on purpose: edges out of order, turned, used twice or missing, bounds and faces missing, doubled or turned, vertices and surfaces moved, and surfaces, curves, points and bodies beside a solid in nine kinds of representation. Before the rule the check called 333 closed, and the reader refused 88 of them. With it 182 are called closed and 56 open, and the reader agrees on each. Our mesher meshes all 182. The other 357 go to Gmsh. In 169 files with one of these faults and a missing face too it holds as well: 62 are called open and 107 go to Gmsh. A surface in a representation that is not one of shape, such as construction geometry, is no part of it, for Gmsh neither. In a file without a solid nothing tells that a face lies on another surface than its edges. It is called open, which it is, but its picture can be wrong.
 
 The committed file was compared with Gmsh on 222 files: the parts of this repository, test files of `occt-import-js` and Remus, and parts made with gaps, missing faces and other faults. Status, fault and the numbers of solids, faces and loose faces were the same for 191. An empty file is refused before either is asked. These 21 go to Gmsh:
 
@@ -1096,14 +1097,14 @@ In nine ours differs and gives the answer. In four of them ours says closed and 
 
 Gmsh also counts the seams of round faces as open edges. Ours does not, and for a closed solid the number is only reported.
 
-**Close the gaps**, in the build that has it, gave a closed solid for 168 of the files and for 117 with Gmsh. Most of the difference are healthy parts that Gmsh refuses, because it can not join their faces or measures them too large afterwards. All 168 files have only exact faces, are read back as closed solids, and open in OpenCASCADE with the same faces. Of the parts with a fault:
+**Close the gaps**, in the build that has it, gave a closed solid for 171 of the files and for 117 with Gmsh. Most of the difference are healthy parts that Gmsh refuses, because it can not join their faces or measures them too large afterwards. All 171 files have only exact faces, are read back as closed solids, and open in OpenCASCADE with the same faces. Of the parts with a fault:
 
 - Both close gaps of 0.005 and 0.015 mm in a part of 17.5 mm, where the tolerance is 0.0175 mm, and neither one of 0.019 mm. Both cover 1 to 16 openings and not 17.
 - Only ours closes a box without two neighbouring sides, a box with a twisted opening, two open boxes, half a ball without its floor, and a rounded block without one of its round edges or corners.
 - A side that was drawn 0.015 mm too high stays there, and the others are made longer. The block has 961.8 mm³ then, as drawn. Gmsh moves corners and gets 960.6.
-- Eight go to Gmsh, which repairs them: a gap of 0.1 mm beside a round face, a solid with a copy of one of its faces beside it, the files above with two `DATA` sections, with the spline edge and with drawing notes, and two with edges off their faces.
+- Seven go to Gmsh, which repairs them: a gap of 0.1 mm beside a round face, a solid with a copy of one of its faces beside it, the files above with two `DATA` sections, with the spline edge and with drawing notes, and one with edges about 1 mm off a face.
 
-**Some repairs are a guess**, and ours says so (`doubts`): more than one new face, a new curved face, open faces in separate pieces, more than one solid, faces that were not complete in the file, and bodies without a known place. That was so for 11 of the 168. The part is used all the same. The Model panel says in words what was guessed and asks the user to compare the part with the real one (`repairDoubts.ts`), and the message after the repair says to look at it. A cover over a missing round corner makes the part 0.7% larger from corner to corner, for example.
+**Some repairs are a guess**, and ours says so (`doubts`): more than one new face, a new curved face, open faces in separate pieces, more than one solid, faces that were not complete in the file, and bodies without a known place. That was so for 11 of the 171. The part is used all the same. The Model panel says in words what was guessed and asks the user to compare the part with the real one (`repairDoubts.ts`), and the message after the repair says to look at it. A cover over a missing round corner makes the part 0.7% larger from corner to corner, for example.
 
 The volumes in the report of a repair are an approximation: they come from triangles and are up to about 1% low on round parts. They only serve to compare the part before with the part after, and the app shows them nowhere.
 
@@ -1121,7 +1122,14 @@ In Node a check took 7 ms at the median and at most 5.4 seconds, for 18,000 tria
 | `remus-math` at 3 | 1,853,587 | 12,442 | 11.0 | 0.18 | 0.11 |
 | All of Remus at 3 | 2,169,297 | does not fit | 10.4 | 0.18 | 0.11 |
 
-`"s"` is used, because it leaves 10 kB more for the rest of the app than 2 and costs a tenth of the time. The free bytes are those of the limit for offline use.
+`"s"` is used, because it leaves 10 kB more for the rest of the app than 2 and costs a tenth of the time. The free bytes are those of the limit for offline use. The table is from before Remus 2026.3.65, which made the file larger:
+
+| With Remus 2026.3.65 | Bytes compressed | Offline, of 27,262,976 | Assembly, s |
+| --- | --- | --- | --- |
+| **`remus-math` at `"s"`** | 1,876,708 | 10,972 too many | 7.6 |
+| Nothing for speed (`"z"`) | 1,863,765 | 1,971 free | 17.3 |
+
+The times are from Node on a quiet machine, where the build before took 7.7 s. So the file fits at `"s"` only once Gmsh is no longer in the app.
 
 ### The bracket sample
 
@@ -1241,8 +1249,8 @@ One layer of quadratic elements bends nearly as it should. What it can not follo
 
 Of the 59 bodies of the [Qualification list](#qualification-list), written as STEP files by Remus and meshed at medium and fine:
 
-- **55 are meshed by ours in the app**, and 57 by Gmsh. `ring-torus` is not in these numbers: it has one face, so it can not be held and pushed. Ours meshes it when called directly.
-- **Only Gmsh:** `loft-square-to-round`, which ours refuses, and `spur-gear`. Ours meshes the gear, but OpenCASCADE does not show all its faces as they are, so the app can not tell which is which.
+- **56 are meshed by ours in the app**, and 57 by Gmsh. `ring-torus` is not in these numbers: it has one face, so it can not be held and pushed. Ours meshes it when called directly.
+- **Only Gmsh:** `spur-gear`. Ours meshes it, but OpenCASCADE does not show all its faces as they are, so the app can not tell which is which.
 - **Only ours:** `embossed-text` at medium, where the worst element of Gmsh is too flat.
 - **Neither:** `pipe-tee`. OpenCASCADE shows two of its faces with no area. Ours meshes it, but the app can not tell its faces apart, and Gmsh takes them for damaged.
 

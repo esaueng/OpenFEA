@@ -127,6 +127,13 @@ describe("the check of a STEP file with Remus", () => {
     expect(() => check(step, true)).toThrowError(CadRefusal);
   });
 
+  it("answers when two edges end in vertices of their own at one place", () => {
+    const [edge, vertex] = /=\s*EDGE_CURVE\('',(#\d+)/.exec(block)!;
+    const point = new RegExp(`${vertex!}\\s*=\\s*VERTEX_POINT\\('',(#\\d+)\\)`).exec(block)![1]!;
+    const twin = changed(changed(block, edge, edge.replace(vertex!, "#9000")), "DATA;", `DATA;#9000=VERTEX_POINT('',${point});`);
+    expect(counts(twin)).toMatchObject({ solids: 1, faces: 7, looseFaces: 0 });
+  });
+
   it("answers when only points, curves and axes lie beside the solid", () => {
     expect(counts(beside("#9010,#9003,#9000", "#9010=GEOMETRIC_SET('',(#9006,#9000));"))).toMatchObject({ solids: 1, faces: 7, looseFaces: 0 });
   });

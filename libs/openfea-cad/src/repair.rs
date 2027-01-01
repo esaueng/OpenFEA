@@ -60,6 +60,16 @@ pub fn repair_step(bytes: &[u8]) -> Result<Repair, Refusal> {
         Ok(repaired) => {
             is_exact(bytes)?;
             let report = &repaired.report;
+            // The check refuses these as well (`stated.rs`).
+            let is_wrong = |doubt: &&StepRepairDoubt| {
+                matches!(
+                    doubt,
+                    StepRepairDoubt::ReorderedLoops | StepRepairDoubt::EdgesOffFaces
+                )
+            };
+            if let Some(doubt) = report.doubts().iter().find(is_wrong) {
+                return Err(refusal("unsupported", format!("{doubt:?}")));
+            }
             // The new file is closed only if the check says so as well.
             let check = check_step(repaired.step.as_bytes(), None)?;
             if check.solids != report.after.solids

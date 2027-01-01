@@ -100,10 +100,11 @@ describe.runIf(compiled)("closing the gaps of a STEP part with Remus", () => {
     expect(() => repair(step)).toThrowError(expect.objectContaining({ code: "unsupported" }));
   });
 
-  it("looks at the edges of each face before it tries a repair", () => {
+  it("looks at what the file lists before it tries a repair", () => {
     // An attempt would end at the missing unit.
-    const step = boxOf(5).replace(/EDGE_LOOP\('',\((#\d+),(#\d+),(#\d+),/, "EDGE_LOOP('',($1,$3,$2,").replace(/LENGTH_UNIT\(\)/, "");
-    expect(() => repair(step)).toThrowError(expect.objectContaining({ code: "unsupported", message: expect.stringContaining("do not follow one another") as string }));
+    const step = boxOf(5).replace(/(SHAPE_REPRESENTATION\('[^']*',\()(#\d+)/, "$1#9000,$2").replace(/LENGTH_UNIT\(\)/, "").replace("DATA;", "DATA;#9000=SPHERE('',5.,#1);");
+    expect(step).toContain("(#9000,#");
+    expect(() => repair(step)).toThrowError(expect.objectContaining({ code: "unsupported", message: expect.stringContaining("of no known type") as string }));
   });
 
   it("refuses a file it can not read", () => {

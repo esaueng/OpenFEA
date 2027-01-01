@@ -33,7 +33,7 @@ Files from other CAD systems are harder. Of the 55 test files that come with `oc
 
 The view and the faces to pick are made at different times and count the same triangles. `stepReader.ts` therefore never changes the reader of a file while the page is open.
 
-The reader, our mesher and the check for closed solids are one file of 5.3 MB of WebAssembly, 1.8 MB compressed, against 7.6 MB and 3.1 MB for `occt-import-js`. A build ships it compressed (`cadWasmAsset.ts`), and every install stores it for use offline.
+The reader, our mesher and the check for closed solids are one file of 5.4 MB of WebAssembly, 1.9 MB compressed, against 7.6 MB and 3.1 MB for `occt-import-js`. A build ships it compressed (`cadWasmAsset.ts`), and every install stores it for use offline.
 
 ## What Remus does not replace yet
 
