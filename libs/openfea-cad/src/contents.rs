@@ -125,12 +125,19 @@ impl Contents {
             .map(String::as_str)
     }
 
+    /// The items of all representations, each once: a file can list a large set
+    /// in as many of them.
+    fn listed(&self) -> impl Iterator<Item = u64> + '_ {
+        let mut seen = HashSet::new();
+        let items = self.representations.iter().flatten().copied();
+        items.filter(move |&item| seen.insert(item))
+    }
+
     pub fn check(&self) -> Result<(), Refusal> {
         if self.sections > 1 {
             return Err(refusal("unsupported", "the file has several DATA sections"));
         }
-        let mut items = self.representations.iter().flatten();
-        if let Some(name) = items.find_map(|&item| self.unread(item)) {
+        if let Some(name) = self.listed().find_map(|item| self.unread(item)) {
             let code = if name == FACETED {
                 "unsupported"
             } else {
@@ -181,7 +188,7 @@ fn body_type(record: &str) -> Option<&str> {
 }
 
 /// `NAME(...)`, or a complex record `(... NAME(...) ...)` that includes it.
-fn is_a(record: &str, name: &str) -> bool {
+pub(crate) fn is_a(record: &str, name: &str) -> bool {
     record.match_indices(name).any(|(at, _)| {
         matches!(
             record[..at].bytes().next_back(),
@@ -190,7 +197,7 @@ fn is_a(record: &str, name: &str) -> bool {
     })
 }
 
-fn references(record: &str) -> impl Iterator<Item = u64> + '_ {
+pub(crate) fn references(record: &str) -> impl Iterator<Item = u64> + '_ {
     record.split('#').skip(1).filter_map(|rest| {
         let end = rest
             .bytes()
@@ -201,7 +208,7 @@ fn references(record: &str) -> impl Iterator<Item = u64> + '_ {
 }
 
 /// Calls `visit` with each statement, without spaces, comments and the text of strings.
-fn for_each_statement(text: &str, mut visit: impl FnMut(&str)) {
+pub(crate) fn for_each_statement(text: &str, mut visit: impl FnMut(&str)) {
     let mut statement = String::new();
     let mut rest = text;
     while let Some(at) = rest.find(['\'', ';', '/']) {
@@ -220,5 +227,29 @@ fn for_each_statement(text: &str, mut visit: impl FnMut(&str)) {
                 None => after,
             },
         };
+    }
+}
+
+// At the end, because the line numbers of the code above are in the committed
+// cad.wasm.
+#[cfg(feature = "solids")]
+impl Contents {
+    /// Whether a representation lists a body with exact faces. The triangles of a
+    /// tessellated one and a body that nothing lists are no part to analyse.
+    pub fn lists_exact_body(&self) -> bool {
+        let is_exact = |item: &u64| {
+            self.solids.contains(item)
+                || self
+                    .others
+                    .get(item)
+                    .is_some_and(|name| !name.starts_with("TESSELLATED_"))
+        };
+        self.listed().any(|item| {
+            is_exact(&item)
+                || self
+                    .sets
+                    .get(&item)
+                    .is_some_and(|set| set.iter().any(is_exact))
+        })
     }
 }

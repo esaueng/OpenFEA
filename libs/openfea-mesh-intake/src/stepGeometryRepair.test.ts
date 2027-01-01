@@ -5,12 +5,10 @@ import {
   loadGmshWasm,
   meshStepToMshV2,
   repairStepGeometry,
-  STEP_GEOMETRY_REPAIR_LOST_VOLUME_ERROR_NAME,
-  stepGeometryNoRepairedVolumeError,
   stepMeshFailureAfterRepairAttempt,
-  StepGeometryError,
   type GmshApi
 } from "./wasmMesher";
+import { STEP_GEOMETRY_REPAIR_LOST_VOLUME_ERROR_NAME, StepGeometryError, stepGeometryNoRepairedVolumeError } from "./stepGeometry";
 
 type Point3 = readonly [x: number, y: number, z: number];
 

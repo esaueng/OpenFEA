@@ -488,3 +488,10 @@ fn unit(vector: [f64; 3]) -> Option<[f64; 3]> {
 // committed cad.wasm.
 #[cfg(feature = "mesher")]
 pub mod mesh;
+
+#[cfg(feature = "solids")]
+pub mod check;
+#[cfg(feature = "repair")]
+pub mod repair;
+#[cfg(feature = "solids")]
+mod stated;

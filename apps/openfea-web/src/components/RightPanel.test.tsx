@@ -1541,6 +1541,15 @@ describe("RightPanel payload mass controls", () => {
     expect(html).not.toContain("Close the gaps");
   });
 
+  test("says what of a repaired part is a guess", () => {
+    const repaired = uploadedStepProject("repaired");
+    Object.assign(repaired.geometryFiles[0]!.metadata.stepGeometry as object, { repair: { doubts: ["curved-face", "several-new-faces", "from-a-newer-version"] } });
+    const html = renderPanel("model", { project: repaired });
+
+    for (const sentence of ["A new face is curved", "More than one face was missing", "Some of its shape is a guess.", "Look at the part and compare it with the real one"]) expect(html).toContain(sentence);
+    expect(html).toContain("panel-warning");
+  });
+
   test("shows an unrepairable STEP warning without offering an automatic fix", () => {
     const html = renderPanel("model", {
       project: uploadedStepProject("unrepairable", "Automatic repair could not close every surface.")

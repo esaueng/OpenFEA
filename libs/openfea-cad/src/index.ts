@@ -19,7 +19,7 @@ export type CadBody = {
 /** `origin` is a point on the axis. */
 export type CadSurface = { kind: "plane" } | { kind: "cylinder"; origin: [number, number, number]; axis: [number, number, number]; radius: number };
 
-export type CadRefusalCode = "not-solid" | "unreadable" | "no-solids" | "too-large" | "unmeasurable" | "untriangulated" | "not-closed" | "unsupported" | "unmeshed" | "no-joining" | "stopped";
+export type CadRefusalCode = "not-solid" | "unreadable" | "no-solids" | "too-large" | "unmeasurable" | "untriangulated" | "not-closed" | "unsupported" | "unmeshed" | "no-joining" | "stopped" | "damaged";
 
 /** The file was not read, or not meshed; nothing of it is returned. */
 export class CadRefusal extends Error {
@@ -29,15 +29,18 @@ export class CadRefusal extends Error {
   }
 }
 
-export type CadReadOptions = {
-  /** Largest distance between triangle and face, as a share of the mean side of the box around all bodies. */
-  chordRatio: number;
-  /** Largest turn of the surface normal between neighbours, in radians. */
-  angle: number;
+type TriangleLimits = {
   maxBodies?: number;
   maxFaces?: number;
   maxVertices?: number;
   maxTriangles?: number;
+};
+
+export type CadReadOptions = TriangleLimits & {
+  /** Largest distance between triangle and face, as a share of the mean side of the box around all bodies. */
+  chordRatio: number;
+  /** Largest turn of the surface normal between neighbours, in radians. */
+  angle: number;
 };
 
 /** Lengths in millimetres. */
@@ -121,6 +124,40 @@ export type SharedWall = {
   triangles: number;
 };
 
+/** What a file holds, whether or not its bodies are closed solids. */
+export type StepCheck = {
+  solids: number;
+  /** Of all bodies, also of sheets and loose faces. */
+  faces: number;
+  /** Faces that belong to no solid. */
+  looseFaces: number;
+  /** Edges with a face on one side only. */
+  openEdges: number;
+  /** Faces that the file names without holding all of them. They are in no other count, and a body that lost one is no solid. */
+  unreadFaces: number;
+  hasSolidWithoutVolume: boolean;
+  /** The triangles of each body, when they were asked for. Bodies that are no solids come last, as one. */
+  bodies: Array<Pick<CadBody, "positions" | "indices" | "faceOffsets">>;
+};
+
+type StepMeasures = { solids: number; openEdges: number; looseFaces: number; /** Cubic millimetres, from triangles: up to about 1% low on round parts. Only for comparing before with after. */ volume: number | null; /** Of the box around everything. */ diagonal: number };
+
+/** Why a closed part may not be the one that was meant. */
+export type StepRepairDoubt = "several-new-faces" | "curved-face" | "separate-pieces" | "several-solids" | "unread-faces" | "unplaced-bodies" | "other";
+
+/** A part before and after its gaps were closed. Whether that is good enough is for the caller to say. */
+export type StepRepair = {
+  /** The part as an exact STEP file. Empty when there is no solid to write. */
+  step: Uint8Array;
+  tolerance: number;
+  /** New faces over openings. */
+  caps: number;
+  /** Empty when gaps were only joined, or one flat side was missing. */
+  doubts: StepRepairDoubt[];
+  before: StepMeasures;
+  after: StepMeasures & { faces: number; hasSolidWithoutVolume: boolean };
+};
+
 type Exports = {
   memory: WebAssembly.Memory;
   cad_alloc(length: number): number;
@@ -129,6 +166,10 @@ type Exports = {
   cad_mesh_arena(input: number, length: number, size: number, minSize: number, elementsPerCircle: number, maxNodes: number): number;
   cad_mesh_step_with(input: number, length: number, options: number, optionsLength: number): number;
   cad_mesh_arena_with(input: number, length: number, options: number, optionsLength: number): number;
+  /** Only when it was compiled with the feature `solids`, as the committed one is. */
+  cad_check_step?(input: number, length: number, bodies: number, faces: number, vertices: number, triangles: number): number;
+  /** Only with the feature `repair`. */
+  cad_repair_step?(input: number, length: number): number;
   cad_free(block: number): void;
 };
 
@@ -145,6 +186,10 @@ export type CadReader = {
   meshStep(content: Uint8Array, options: MeshStepOptions): SolidMesh;
   /** The same for a body of Remus as it is, in the bytes of its `serializeSolids`. Lengths, also those of the options, are in its own unit, and a face has its place in the body as its number. */
   meshArena(content: Uint8Array, options: MeshStepOptions): SolidMesh;
+  /** Whether the bodies of a file are closed solids. A `CadRefusal` says that this reader can not tell, for example because a face got no triangles, and not that the file is bad. Missing when `cad.wasm` was compiled without it. */
+  checkStep?(content: Uint8Array, options: { triangles: boolean }): StepCheck;
+  /** Joins faces that nearly meet and covers openings. A `CadRefusal` says that this reader can not do it, though another may. Missing from the committed `cad.wasm`. */
+  repairStep?(content: Uint8Array): StepRepair;
 };
 
 /** `source` is what `cad.wasm` of this package compiles to, or its bytes. */
@@ -179,11 +224,19 @@ export async function createCadReader(source: WebAssembly.Module | BufferSource)
       return exported[`${call}_with`](input, content.byteLength, given(exported, document), document.byteLength);
     }));
 
+  const limitsOf = ({ maxBodies = 10_000, maxFaces = 20_000, maxVertices = 1_000_000, maxTriangles = 1_000_000 }: TriangleLimits) =>
+    [maxBodies, maxFaces, maxVertices, maxTriangles] as const;
+
+  const checkStep: CadReader["checkStep"] = (content, { triangles }) =>
+    decodeCheck(answerTo(content, ({ cad_check_step }, input) => cad_check_step!(input, content.byteLength, ...(triangles ? limitsOf({}) : [0, 0, 0, 0] as const))));
+  const repairStep: CadReader["repairStep"] = (content) =>
+    decodeRepair(answerTo(content, ({ cad_repair_step }, input) => cad_repair_step!(input, content.byteLength)));
+  const calls = new Set(WebAssembly.Module.exports(module).map(({ name }) => name));
+
   return {
-    readStep: (content, options) => decode(answerTo(content, ({ cad_read_step }, input) => cad_read_step(
-      input, content.byteLength, options.chordRatio, options.angle,
-      options.maxBodies ?? 10_000, options.maxFaces ?? 20_000, options.maxVertices ?? 1_000_000, options.maxTriangles ?? 1_000_000
-    ))),
+    ...(calls.has("cad_check_step") ? { checkStep } : {}),
+    ...(calls.has("cad_repair_step") ? { repairStep } : {}),
+    readStep: (content, options) => decode(answerTo(content, ({ cad_read_step }, input) => cad_read_step(input, content.byteLength, options.chordRatio, options.angle, ...limitsOf(options)))),
     meshStep: (content, options) => mesh("cad_mesh_step", content, options),
     meshArena: (content, options) => mesh("cad_mesh_arena", content, options)
   };
@@ -235,6 +288,26 @@ function decodeMesh(answer: ArrayBuffer): SolidMesh {
     ...(walls && { walls }),
     minSicn, coarsening, stretching, straightened, faceSizes
   };
+}
+
+function decodeCheck(answer: ArrayBuffer): StepCheck {
+  const { header: { pictures, ...check }, start } = headerOf<Omit<StepCheck, "bodies"> & { refusal?: { code: CadRefusalCode; message: string }; pictures: Array<[positions: number, indices: number, faceOffsets: number]> }>(answer);
+  let offset = start;
+  // Copies, because the caller hands each array over on its own.
+  const next = (count: number) => answer.slice(offset, offset += 4 * count);
+  return {
+    ...check,
+    bodies: pictures.map(([positions, indices, faceOffsets]) => ({
+      positions: new Float32Array(next(positions)),
+      indices: new Uint32Array(next(indices)),
+      faceOffsets: new Uint32Array(next(faceOffsets))
+    }))
+  };
+}
+
+function decodeRepair(answer: ArrayBuffer): StepRepair {
+  const { header: { refusal: _, ...repair }, start } = headerOf<Omit<StepRepair, "step"> & { refusal?: { code: CadRefusalCode; message: string } }>(answer);
+  return { ...repair, step: new Uint8Array(answer.slice(start)) };
 }
 
 function decode(answer: ArrayBuffer): CadBody[] {
