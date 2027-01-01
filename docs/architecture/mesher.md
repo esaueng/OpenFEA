@@ -75,7 +75,7 @@ The feature `mesher` of `openfea-cad` adds four calls. All take a size and optio
 
 `cad_mesh_step_with` and `cad_mesh_arena_with` do the same and take the options as a JSON document in place of single numbers: `{"size": 6, "minSize": 1.2, "elementsPerCircle": 12, "maxNodes": 100000, "faceSizes": [{"face": 5, "size": 1.5}]}`. Only `size` is needed, and a name that is not known is refused. A file with several bodies needs `bodies` too (see [Several bodies](#several-bodies)). The document comes from `cad_alloc` like the file, and both are given back by the call. The two older calls give the same bytes as before.
 
-The head of the answer has `minSicn`, the lowest SICN of the curved elements. The committed `cad.wasm` is built with the feature, which made it grow from 3.11 MB to 4.70 MB, and from 1.12 MB to 1.69 MB compressed. With the [check](#checking-and-repairing) and Remus compiled for a small file it has 4.90 MB, 1.69 MB compressed. It meshes several bodies of a file apart. What joins bodies is not in it, as the boolean operations of the kernel and the repair, which that build has too, would make it 10.04 MB, 3.42 MB compressed (see [Several bodies](#several-bodies)).
+The head of the answer has `minSicn`, the lowest SICN of the curved elements. The committed `cad.wasm` is built with the feature, which made it grow from 3.11 MB to 4.70 MB, and from 1.12 MB to 1.69 MB compressed. With the [check](#checking-and-repairing) and Remus compiled for a small file it has 4.92 MB, 1.70 MB compressed. It meshes several bodies of a file apart. What joins bodies is not in it, as the boolean operations of the kernel and the repair, which that build has too, would make it 10.04 MB, 3.42 MB compressed (see [Several bodies](#several-bodies)).
 
 Times of one mesh in a worker of headless Chromium, in seconds, as processor time of the worker. The median of three runs, but one run for the three parts at the end, which had to be made coarser to fit the node limit of 166,666. Other work ran on the machine at the same time, for ours and for Gmsh alike. So they are higher than on a quiet machine, and only good for a comparison with each other.
 
@@ -837,40 +837,52 @@ What the check can answer, and what the app does with it:
 | Closed solids | The part is used |
 | No solid, loose faces, or a solid without volume | The part is open or invalid, with the same messages as from Gmsh |
 | Faces that the file names but does not hold in full (`unreadFaces`) | The part is open. The message gives their number, and says that the file may be damaged |
+| An answer that the reader or the file speaks against, as said below | Gmsh is asked, for the picture too |
 | A volume that can not be told, bodies without a known place, a part of the file that it does not read, more work than it allows, faces without triangles | Gmsh is asked |
 | A damaged file | Gmsh is asked, and only what Gmsh says ends the upload |
 
-The committed file was compared with Gmsh on 222 files: the parts of this repository, test files of `occt-import-js` and Remus, and parts made with gaps, missing faces and other faults. Status, fault and the numbers of solids, faces and loose faces were the same for 198. An empty file is refused before either is asked. These 13 still go to Gmsh:
+**Ours answers only where nothing of ours speaks against it** (`stated.rs`). Remus calls a solid closed when its edges are used as often as they should be. It does not see that the edges of a face are out of order, and it passes over some surfaces beside a solid without a word. So three things have to hold, or Gmsh is asked:
+
+1. The reader that the display uses (`read_step`) finds the file closed or not as the check does, with as many faces. It reads the file again and looks whether the triangles close.
+2. Every item that a shape representation lists is of a known type: a body, a point, a curve, an axis, a placed part, or a set of points, curves and axes. In every loop each edge starts at the vertex where the one before it ends.
+3. Remus noticed nothing about the part but changes within its accuracy. Edges that do not lie on their face count for open parts too, because the triangles of that face are wrong.
+
+A repaired file has to pass the same check before it is handed over.
+
+This was tried on 595 files damaged on purpose: edges out of order, turned, used twice or missing, bounds and faces missing, doubled or turned, vertices and surfaces moved, and surfaces, curves, points and bodies beside a solid in nine kinds of representation. Before the rule the check called 333 closed, and the reader refused 88 of them. With it 182 are called closed and 56 open, and the reader agrees on each. Our mesher meshes all 182. The other 357 go to Gmsh. In 169 files with one of these faults and a missing face too it holds as well. A surface in a representation that is not one of shape, such as construction geometry, is no part of it, for Gmsh neither. In a file without a solid nothing tells that a face lies on another surface than its edges. It is called open, which it is, but its picture can be wrong.
+
+The committed file was compared with Gmsh on 222 files: the parts of this repository, test files of `occt-import-js` and Remus, and parts made with gaps, missing faces and other faults. Status, fault and the numbers of solids, faces and loose faces were the same for 191. An empty file is refused before either is asked. These 21 go to Gmsh:
 
 - eight files that ours calls damaged. Gmsh reads none of them,
 - a file with two `DATA` sections, which Gmsh finds closed, and a solid built from primitives, only triangles and only wires, which it can not read,
-- one with a spline face whose edge is 0.00006 mm away from it, which is more than Remus allows. Gmsh finds it closed.
+- one with a spline face whose edge is 0.00006 mm away from it, which is more than Remus allows. Gmsh finds it closed,
+- seven that ours called closed before the rule, as Gmsh does: two with edges 0.05 and 1.1 mm off their faces, two with flat faces that have no edges of their own, two with drawing notes among the shape, and a solid that is inside out,
+- a part with a gap in the border of a face, which Gmsh can not read.
 
-In ten ours differs and gives the answer. In four of them ours says closed and Gmsh does not. The other way round there is none.
+In nine ours differs and gives the answer. In four of them ours says closed and Gmsh does not. The other way round there is none.
 
 - **Closed only with ours:** a half cylinder of splines and a band of a torus, of which Gmsh reads nothing, and two caps of a ball, where Gmsh finds no volume in one and an open face in the other. They have two to four faces, and our mesher meshes all four.
 - A solid that is flat (one file) is a solid without volume, where Gmsh finds none.
 - A face whose border crosses itself (one file) is one face, as in the file, and not two.
-- A part with a gap in the border of a face (one file) is an open part, where Gmsh can not read it.
 - Two faces that refer to a missing curve (one file) are counted as not complete, and Gmsh counts them as faces. Both call the part open.
 - A solid of several pieces that do not touch (two files) counts as one, and not as one for each piece.
 
 Gmsh also counts the seams of round faces as open edges. Ours does not, and for a closed solid the number is only reported.
 
-**Close the gaps**, in the build that has it, gave a closed solid for 175 of the files and for 117 with Gmsh. Most of the difference are healthy parts that Gmsh refuses, because it can not join their faces or measures them too large afterwards. All 175 files have only exact faces, are read back as closed solids, and open in OpenCASCADE with the same faces. Of the parts with a fault:
+**Close the gaps**, in the build that has it, gave a closed solid for 168 of the files and for 117 with Gmsh. Most of the difference are healthy parts that Gmsh refuses, because it can not join their faces or measures them too large afterwards. All 168 files have only exact faces, are read back as closed solids, and open in OpenCASCADE with the same faces. Of the parts with a fault:
 
 - Both close gaps of 0.005 and 0.015 mm in a part of 17.5 mm, where the tolerance is 0.0175 mm, and neither one of 0.019 mm. Both cover 1 to 16 openings and not 17.
 - Only ours closes a box without two neighbouring sides, a box with a twisted opening, two open boxes, half a ball without its floor, and a rounded block without one of its round edges or corners.
 - A side that was drawn 0.015 mm too high stays there, and the others are made longer. The block has 961.8 mm³ then, as drawn. Gmsh moves corners and gets 960.6.
-- Four go to Gmsh, which repairs them: a gap of 0.1 mm beside a round face, a solid with a copy of one of its faces beside it, and the files above with two `DATA` sections and with the spline edge.
+- Eight go to Gmsh, which repairs them: a gap of 0.1 mm beside a round face, a solid with a copy of one of its faces beside it, the files above with two `DATA` sections, with the spline edge and with drawing notes, and two with edges off their faces.
 
-**Some repairs are a guess**, and ours says so (`doubts`): more than one new face, a new curved face, open faces in separate pieces, more than one solid, faces that were not complete in the file, and bodies without a known place. That was so for 11 of the 175. The part is used all the same. The Model panel says in words what was guessed and asks the user to compare the part with the real one (`repairDoubts.ts`), and the message after the repair says to look at it. A cover over a missing round corner makes the part 0.7% larger from corner to corner, for example.
+**Some repairs are a guess**, and ours says so (`doubts`): more than one new face, a new curved face, open faces in separate pieces, more than one solid, faces that were not complete in the file, and bodies without a known place. That was so for 11 of the 168. The part is used all the same. The Model panel says in words what was guessed and asks the user to compare the part with the real one (`repairDoubts.ts`), and the message after the repair says to look at it. A cover over a missing round corner makes the part 0.7% larger from corner to corner, for example.
 
 The volumes in the report of a repair are an approximation: they come from triangles and are up to about 1% low on round parts. They only serve to compare the part before with the part after, and the app shows them nowhere.
 
-In Node a check took 4 ms at the median and at most 2.8 seconds, for 18,000 triangles as faces, against 1.3 and 28 seconds with Gmsh, which has to start each time. A repair took 9 ms and at most 5.6 seconds, against 1 second and 173.
+In Node a check took 7 ms at the median and at most 5.4 seconds, for 18,000 triangles as faces, against 1.3 and 28 seconds with Gmsh, which has to start each time. About half of that is the second reading. A repair took 17 ms and at most 11.2 seconds, against 1 second and 173.
 
-**Size.** The commit of Remus that has the check made `cad.wasm` 0.26 MB larger compressed before the check was even in it, and the check adds 0.09 MB. Most of the first part is a test of every imported solid for faces that are inside out, which needs to know whether a point is inside a solid. The limit for offline use had 0.19 MB left. So `build-wasm.mjs` compiles Remus for a small file and not for speed (`opt-level = "z"`), and our mesher as before. That takes off as much as both add: 1.69 MB compressed before and after. 100 meshes of 33 parts are the same byte for byte as with the commit before, and take 3 to 5% longer. Reading a part and checking it take about twice as long, at most 0.6 and 0.2 seconds for those parts. With the repair the file has 2.14 MB compressed, which does not fit as long as Gmsh is in the app too.
+**Size.** The commit of Remus that has the check made `cad.wasm` 0.26 MB larger compressed before the check was even in it, and the check adds 0.09 MB. Most of the first part is a test of every imported solid for faces that are inside out, which needs to know whether a point is inside a solid. The limit for offline use had 0.19 MB left. So `build-wasm.mjs` compiles Remus for a small file and not for speed (`opt-level = "z"`), and our mesher as before. That takes off as much as both add: 1.69 MB compressed before and 1.70 MB after. 100 meshes of 33 parts are the same byte for byte as with the commit before, and take 3 to 5% longer. Reading a part takes about twice as long, at most 0.6 seconds for those parts. With the repair the file has 2.14 MB compressed, which does not fit as long as Gmsh is in the app too.
 
 ### The bracket sample
 
