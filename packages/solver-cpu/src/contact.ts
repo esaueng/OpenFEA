@@ -23,10 +23,14 @@ export type ContactPairResult = {
 
 /**
  * Contact stiffness relative to E / facet size, with E of the softer of the two parts. Augmentation makes the answer independent of it.
- * A point that only holds a sliver, beside the rim of the other surface, gets as much more as it has less area. With little stiffness
- * of its own every pass would take away only a small part of its overlap, and one such point kept all passes going.
  */
 const PENALTY = 10;
+/**
+ * A point that faces the other surface with only part of its surroundings gets as much more stiffness as it has less area, up to this
+ * factor. Otherwise each pass takes away only a small part of its overlap. With more, friction needs more passes to settle, because such
+ * a point averages over nearly the same places as its neighbours. What holds less than `SLIVER` has been joined to them before.
+ */
+const STIFFEST_PART = 4;
 /** Pressures below this share of contact stiffness times displacement are rounding errors. */
 const ROUNDING = 1e-12;
 /** Friction of one pair, as a share of all friction, that matters to the result. */
@@ -67,7 +71,7 @@ export class ContactForces {
   constructor(model: NormalizedOpenFEAModel, private readonly pairs: ContactPair[], readonly points: ContactPoints) {
     const modulus = softestAtNodes(model);
     this.nodeCount = model.counts.nodes;
-    this.penalty = points.facetSize.map((size, point) => (PENALTY * points.nodes[point].reduce((least, node) => Math.min(least, modulus[node]), Infinity)) / (size * points.coverage[point]));
+    this.penalty = points.facetSize.map((size, point) => (PENALTY * points.nodes[point].reduce((least, node) => Math.min(least, modulus[node]), Infinity)) / (size * Math.max(1 / STIFFEST_PART, points.coverage[point])));
     this.pressure = new Float64Array(points.count);
     this.shear = new Float64Array(points.count * 3);
     this.slipOrigin = new Float64Array(points.count * 3);
@@ -323,7 +327,7 @@ export class ContactForces {
     for (const result of results) {
       if (result.slidingFraction !== undefined && result.areaInContact > 0) result.slidingFraction /= result.areaInContact;
     }
-    for (const { node, point, share } of points.targetPressure) contactPressure[node] += share * meanPressure[point];
+    for (const { node, point, share } of points.seenPressure) contactPressure[node] += share * meanPressure[point];
     for (const { node, ends } of points.midsides) contactPressure[node] = (contactPressure[ends[0]] + contactPressure[ends[1]]) / 2;
     return { pairs: results, nodalPressure: contactPressure };
   }

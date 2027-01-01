@@ -29,7 +29,7 @@ export type ContactPair = {
 export type ContactPoints = {
   count: number;
   pair: Int32Array;
-  /** Source node that carries the constraint's pressure. */
+  /** Source node that carries the constraint's pressure. One whose constraint was joined to others has none. */
   owner: Int32Array;
   /** Facets of both surfaces that the average is taken over. */
   facets: number[][];
@@ -45,8 +45,8 @@ export type ContactPoints = {
   facetSize: Float64Array;
   /** How far the curved facets stray from the true surface. */
   stray: Float64Array;
-  /** Corner nodes of the target surface with the constraints whose pressure they see, and how much of it. */
-  targetPressure: Array<{ node: number; point: number; share: number }>;
+  /** Corner nodes that own no constraint, of the target and of slivers, with the constraints whose pressure they see, and how much of it. */
+  seenPressure: Array<{ node: number; point: number; share: number }>;
   /** Midside nodes of both surfaces with the corners they lie between. */
   midsides: Array<{ node: number; ends: [number, number] }>;
   /** Largest gap or overlap that was treated as touching, per pair. */
@@ -55,7 +55,7 @@ export type ContactPoints = {
   uncoveredNodes: number;
 };
 
-type Constraint = { pair: number; owner: number; facets: Set<number>; area: number; surroundings: number; gap: number; roundGap: number; size: number; stray: number; normal: Vec3; weights: Map<number, number> };
+type Constraint = { pair: number; owner: number; facets: Set<number>; corners: Set<number>; area: number; surroundings: number; gap: number; roundGap: number; size: number; stray: number; normal: Vec3; weights: Map<number, number> };
 
 type Facet = Triangle & { id: number; nodes: number[]; normal: Vec3; size: number; stray: number };
 
@@ -65,8 +65,11 @@ const QUADRATIC_RULE = [
   ...symmetricPoints(0.091576213509771, 0.109951743655322)
 ];
 
-/** With `faces`, a gap between round faces that is more than the facets explain is taken from the faces. */
-export function findContactPoints(model: NormalizedOpenFEAModel, pairs: ContactPair[], faces?: CadFaces):
+/**
+ * With `faces`, a gap between round faces that is more than the facets explain is taken from the faces.
+ * With `joinSlivers` no constraint is left that holds next to nothing, which matters where each has to be held exactly.
+ */
+export function findContactPoints(model: NormalizedOpenFEAModel, pairs: ContactPair[], faces?: CadFaces, options: { joinSlivers?: boolean } = {}):
   | { ok: true; points: ContactPoints }
   | { ok: false; error: { code: string; message: string } } {
   const surfaceSets = new Map(model.surfaceSets.map((surface) => [surface.name, surface]));
@@ -124,11 +127,12 @@ export function findContactPoints(model: NormalizedOpenFEAModel, pairs: ContactP
             let index = constraintOf.get(owner);
             if (index === undefined) {
               constraintOf.set(owner, (index = constraints.length));
-              constraints.push({ pair: pairIndex, owner, facets: new Set(), area: 0, surroundings: surroundings.get(owner)!, gap: 0, roundGap: 0, size: 0, stray: 0, normal: [0, 0, 0], weights: new Map() });
+              constraints.push({ pair: pairIndex, owner, facets: new Set(), corners: new Set(), area: 0, surroundings: surroundings.get(owner)!, gap: 0, roundGap: 0, size: 0, stray: 0, normal: [0, 0, 0], weights: new Map() });
             }
             const constraint = constraints[index];
             constraint.area += share;
             constraint.facets.add(facet.id).add(partner.id);
+            for (const near of facet.nodes.slice(0, 3)) constraint.corners.add(near);
             constraint.gap += share * gap;
             constraint.roundGap += share * roundGap;
             constraint.size += share * facet.size;
@@ -151,8 +155,9 @@ export function findContactPoints(model: NormalizedOpenFEAModel, pairs: ContactP
       return failure("contact-surfaces-apart", `${definition.source} and ${definition.target} are too far apart, or do not face each other.`);
     }
   }
-  // A sliver at the rim holds too little of the surface to average over.
-  for (const constraint of constraints) {
+  const joined = options.joinSlivers ? joinSlivers(constraints) : new Map<number, Share[]>();
+  for (const [index, constraint] of constraints.entries()) {
+    if (joined.has(index)) continue;
     const adjust = pairs[constraint.pair].adjustDistance ?? (1e-4 * constraint.size + constraint.stray) / constraint.area;
     const gap = Math.abs(constraint.gap / constraint.area);
     if (gap === 0) continue;
@@ -166,7 +171,8 @@ export function findContactPoints(model: NormalizedOpenFEAModel, pairs: ContactP
     constraint.gap = 0;
   }
   const largestArea = constraints.reduce((largest, constraint) => Math.max(largest, constraint.area), 0);
-  const kept = constraints.map((constraint) => constraint.area > 1e-6 * largestArea);
+  // So little of the surface is rounding, and too little to average over.
+  const kept = constraints.map((constraint, index) => constraint.area > 1e-6 * largestArea && !joined.has(index));
   const keptIndex = Int32Array.from(kept);
   for (let index = 0, next = 0; index < kept.length; index += 1) keptIndex[index] = kept[index] ? next++ : -1;
   const used = constraints.filter((_, index) => kept[index]);
@@ -185,15 +191,61 @@ export function findContactPoints(model: NormalizedOpenFEAModel, pairs: ContactP
       gap: Float64Array.from(used, (constraint) => constraint.gap / constraint.area),
       facetSize: Float64Array.from(used, (constraint) => constraint.size / constraint.area),
       stray: Float64Array.from(used, (constraint) => constraint.stray / constraint.area),
-      targetPressure: targetShares.flatMap((shares) => [...shares].flatMap(([node, seen]) => {
-        const total = [...seen.values()].reduce((sum, share) => sum + share, 0);
-        return [...seen].flatMap(([index, share]) => (keptIndex[index] >= 0 && total > 0 ? [{ node, point: keptIndex[index], share: share / total }] : []));
-      })),
+      seenPressure: [
+        ...targetShares.flatMap((shares) => [...shares].flatMap(([node, seen]) => {
+          const total = [...seen.values()].reduce((sum, share) => sum + share, 0);
+          return [...seen].flatMap(([index, share]) => (joined.get(index) ?? [{ index, share: 1 }]).map((part) => ({ node, index: part.index, share: share * part.share / total })));
+        })),
+        ...[...joined].flatMap(([sliver, parts]) => parts.map((part) => ({ node: constraints[sliver].owner, ...part })))
+      ].flatMap(({ node, index, share }) => (keptIndex[index] >= 0 && share > 0 ? [{ node, point: keptIndex[index], share }] : [])),
       midsides: [...midsides].map(([node, ends]) => ({ node, ends })),
       largestAdjustment,
       uncoveredNodes
     }
   };
+}
+
+/** A constraint that takes over part of another one. */
+type Share = { index: number; share: number };
+
+/** Below this share of its surroundings a constraint holds a sliver, and its neighbours take it over. */
+const SLIVER = 0.05;
+
+/**
+ * Adds constraints that hold a sliver, beside the rim of the target, to their neighbours on the same facets. A sliver and its
+ * neighbours average over nearly the same places, so to hold each of them exactly takes huge pressures of opposite effect.
+ * Friction never settles with those, and with little stiffness it takes dozens of passes to get there. Shared out by area a
+ * uniform pressure stays exact. This is how unfitted meshes extend the functions of cells that are cut off (Höllig, Reif and
+ * Wipper, 2001). A sliver without a better neighbour stays as it is.
+ */
+function joinSlivers(constraints: Constraint[]): Map<number, Share[]> {
+  const isSliver = constraints.map(({ area, surroundings }) => area < SLIVER * surroundings);
+  const normals = constraints.map(({ normal }) => unit(normal));
+  const at = new Map(constraints.map(({ pair, owner }, index) => [`${pair} ${owner}`, index]));
+  const joined = new Map<number, Share[]>();
+  constraints.forEach(({ pair, corners }, index) => {
+    if (!isSliver[index]) return;
+    const near = [...corners].flatMap((node) => at.get(`${pair} ${node}`) ?? [])
+      .filter((other) => !isSliver[other] && dot(normals[index], normals[other]) > SAME_SURFACE_COSINE);
+    const total = near.reduce((sum, other) => sum + constraints[other].area, 0);
+    if (near.length) joined.set(index, near.map((other) => ({ index: other, share: constraints[other].area / total })));
+  });
+  for (const [index, parts] of joined) {
+    const sliver = constraints[index];
+    for (const { index: other, share } of parts) {
+      const into = constraints[other];
+      into.area += share * sliver.area;
+      into.gap += share * sliver.gap;
+      // Part of the sliver may be on a face that is not round.
+      into.roundGap += share * (Number.isNaN(sliver.roundGap) ? sliver.gap : sliver.roundGap);
+      into.size += share * sliver.size;
+      into.stray += share * sliver.stray;
+      for (let axis = 0; axis < 3; axis += 1) into.normal[axis] += share * sliver.normal[axis];
+      for (const id of sliver.facets) into.facets.add(id);
+      for (const [node, weight] of sliver.weights) addTo(into.weights, node, share * weight);
+    }
+  }
+  return joined;
 }
 
 /** The gap where a point of one round face looks at another, NaN where one of them is not round. */

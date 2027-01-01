@@ -8,6 +8,7 @@ import { removeFreeMotions } from "./free-motion";
 import { hasVanishingPivot, nodesOfFreeDofs, sharedKernel } from "./linear-system";
 import { DEFAULT_LOAD_STEPS } from "./limits";
 import { interruptionError, isMemoryShortage, memoryShortage, shortageError } from "./memory";
+import { solveWithNearbyFactor } from "./nearby-factor";
 import { averageAtNodes } from "./recovery";
 import { assembleLoadTerms, finishStaticSolve, freeMotionWarning, getNormalizedModel, prepareStaticLinearTetSystem, pushesFreePart, type AppliedLoads, type LoadTerm, type PreparedStaticLinearTetSystem } from "./solver";
 import { csrMatVec, NON_FINITE_ERROR } from "./sparse";
@@ -110,7 +111,7 @@ export function solveStaticNonlinear(input: CpuSolverInput, request: NonlinearRe
     friction: connection.frictionCoefficient,
     searchDistance: connection.searchTolerance
   }));
-  const found = pairs.length ? findContactPoints(model, pairs, new CadFaces(model)) : undefined;
+  const found = pairs.length ? findContactPoints(model, pairs, new CadFaces(model), { joinSlivers: true }) : undefined;
   if (found && !found.ok) return found;
   const prepared = prepareStaticLinearTetSystem(model, request.boundaryConditions, { ...options, linearSolver: "direct" }, {
     solvedApart: found && { points: found.points, holdsSliding: (pair) => (pairs[pair].friction ?? 0) > 0 }
@@ -175,6 +176,8 @@ class NonlinearProblem {
   private readonly assembly: TangentAssembly;
   private readonly yielding?: Yielding;
   private factor?: SparseFactor;
+  /** Whether `factor` holds the tangent of an earlier state that left nothing free to move. */
+  private reusable = false;
   private proximal = false;
   private iterations = 0;
   private augmentations = 0;
@@ -346,6 +349,7 @@ class NonlinearProblem {
   private leavesPartFree(): boolean {
     if (!this.proximal || !this.factor) return false;
     const matrix = this.assembly.matrix(this.displacement, { touching: false, proximal: 0, softening: undefined });
+    this.reusable = false;
     return hasVanishingPivot(this.factor.factorize(matrix.values));
   }
 
@@ -366,8 +370,12 @@ class NonlinearProblem {
         const shortage = memoryShortage(this.kernel, this.factor.plan, matrix);
         if (shortage) return shortageError(shortage);
       }
+      const solution = this.reusable && !this.yielding ? solveWithNearbyFactor(matrix, this.factor, residual) : undefined;
+      if (solution) return { solution };
+      this.reusable = false;
       const info = this.factor.factorize(matrix.values, stop);
       if (!hasVanishingPivot(info)) {
+        this.reusable = true;
         const { solution, relativeResidual } = this.factor.solveRefined(residual);
         // An inexact direction only costs steps, because `equilibrate` measures the balance it leaves.
         return Number.isFinite(relativeResidual) ? { solution } : NON_FINITE_ERROR;

@@ -205,6 +205,34 @@ describe("contact that can separate", () => {
     }
   });
 
+  // The rim of the block ends behind a row of nodes of the base. Too little stiffness there took 40 passes, and enough to hold each
+  // of these points exactly kept the friction from settling.
+  test.each([
+    { over: 0.1, friction: 0.2, shear: 500, most: 10 },
+    { over: 0.1, friction: 0.1, shear: 500, loadSteps: 4, most: 26 },
+    { over: 0.3, friction: 0.2, shear: 0, most: 7 },
+    { over: 0.05, friction: 0.2, shear: 500, order: "Tet10", most: 10 },
+    { over: 1, friction: 0.5, shear: 500, order: "Tet10", high: true, most: 10 }
+  ] as Array<{ over: number; friction: number; shear: number; order?: BarOptions["order"]; loadSteps?: number; high?: boolean; most: number }>)("friction settles beside a rim: %o", ({ over, friction, shear, order, loadSteps, high, most }) => {
+    const model = assembly([
+      { prefix: "base.", offset: [0, 0, 0], model: barModel({ size: [20, 12, 12], cells: [2, 3, 3], order }) },
+      { prefix: "top.", offset: [20, 0, 0], model: barModel({ size: [20, 8 + over, high ? 8 + over : 12], cells: [2, 2, 2], order }) }
+    ]);
+    const { result, diagnostics } = solved(push({
+      ...model,
+      boundaryConditions: [{ name: "clamp", type: "fixed", nodeSet: "base.leftNodes", components: ["x", "y", "z"] }],
+      meshConnections: [{ type: "contact", source: "top.left", target: "base.right", separation: true, frictionCoefficient: friction }]
+    }, [-10_000, shear, 0]), loadSteps);
+    const { augmentations, pairs: [{ force, maximumPressure }] } = diagnostics.nonlinear.contact!;
+    expect(diagnostics.nonlinear.warning).toBeUndefined();
+    expect(augmentations).toBeLessThanOrEqual(most);
+    expect(force[0]).toBeCloseTo(-10_000, 0);
+    expect(force[1]).toBeCloseTo(shear, 0);
+    // The mean is 10,000 N on the face of the block. Two points that held against each other once had thousands of times that.
+    expect(maximumPressure).toBeLessThan(6 * 10_000 / ((8 + over) * (high ? 8 + over : 12)));
+    expect(Math.max(...result.contactPressure!)).toBeCloseTo(maximumPressure, 6);
+  });
+
   test("matches Hertz pressure under a crowned punch", () => {
     // Plane strain, half of the width by symmetry at y = 0.
     const [radius, force, poissonRatio] = [100, 400, 0.3];

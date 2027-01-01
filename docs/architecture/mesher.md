@@ -179,17 +179,35 @@ Where a part would need more unknowns than that, the size is what they allow, bu
 
 The stress of `HeadedPin` goes from 7.37 to 6.95 MPa with Gmsh and from 7.05 to 6.94 with ours. The pin with a gap ends at 4.22 MPa with both, from 4.49 and 4.30, and the pin in contact at 4.33 with both, from 4.47 and 4.38. A roller tied along a line has no limit to go to with either mesher: a line takes no force without sinking in, so finer elements give more.
 
-**Contacts that can open** are solved in passes, each with a new factorization, until the faces hardly overlap. On meshes of ours a thin pin in its hole took all 40 passes and then ended with a warning. The facets of the two meshes end at slightly different places at the rim, so some points of the contact hold only a sliver, down to 0.01% of their surroundings, and had as little stiffness. This can happen with any two meshes that do not match. Such points now have the stiffness of a whole one (`PENALTY` in `packages/solver-cpu/src/contact.ts`), which the result does not depend on. `PinInBlock` with a contact that can open, in seconds for the solve:
+**Contacts that can open** are solved in passes, until the faces hardly overlap and the friction has settled. Where the rim of one surface ends just behind a row of nodes of the other, some points of the contact face it with only a sliver of their surroundings, down to 0.01%. This can happen with any two meshes that do not match. With as little stiffness as area, such a point kept all 40 passes going, and the run ended with a warning. With the full stiffness of a whole point it was held so exactly against its neighbours, which average over nearly the same places, that pressures of opposite effect and up to 2 million MPa came out, and friction did not settle. So a point with less than 5% of its surroundings is now joined to its neighbours (`joinSlivers` in `packages/solver-cpu/src/contact-geometry.ts`), and one with more gets up to four times the stiffness for its area (`STIFFEST_PART` in `contact.ts`).
 
-| Radius of the pin, mm | Size, mm | Ours before | Passes | Ours now | Passes | Gmsh |
-| --- | --- | --- | --- | --- | --- | --- |
-| 1 | 5 | 93 | 40 | 15 | 2 | 5 |
-| 1 | 12 | 56 to 58 | 40 | 9 | 2 | 1 |
-| 1.5 | 24 | 42 | 40 | 7 | 2 | |
-| 2 | 4 | 11 | not counted | 10 | 2 | 12 |
-| 5 | 4 | 5 | 2 | 4 | 2 | 5 |
+Two blocks pressed together with 10,000 N, of which the rim of one ends 0.0005 to 4 mm behind a row of nodes of the other, in one direction or in two. Friction of 0 to 0.5, linear and quadratic elements, one and four load steps, with and without 500 N across:
 
-What is left at the thinnest pin is from the nodes: 9,696 against 6,436 at 5 mm, and 7,651 against 2,309 at 12 mm.
+| 728 cases | Before | Full stiffness | Now |
+| --- | --- | --- | --- |
+| With a warning | 220 | not all tried | 0 |
+| Passes | 29,686 | not all tried | 7,170 |
+| 252 of them: with a warning | 74 | 4 | 0 |
+| 252 of them: passes | 9,540 | 2,661 | 2,146 |
+| 252 of them: more than two passes more than before | | 18 | 0 |
+
+The displacement is within 0.3% of that before where that had converged. Contacts that can not open are not touched by this.
+
+**The highest pressure at a rim has no limit to converge to.** The edge of the smaller block is sharp, and the pressure under it grows with every finer mesh, as it does in theory. So the highest pressure of such a contact says how fine the mesh is, and not more. Away from the rim the pressure converges by theory, which was not measured here. A node whose point was joined shows the pressure of its neighbours.
+
+**Time of these solves.** Every step of Newton's method had a new factorization. Now it uses the last one, with conjugate gradients for the few points that opened, closed or slid since (`nearby-factor.ts`), and makes a new one only where that would take longer. `PinInBlock` with a contact that can open and no friction, in seconds for the solve, with two or three passes each:
+
+| Radius of the pin, size, mm | Nodes, ours | Gmsh | Factorizations before and now, ours | Seconds before and now, ours | Gmsh | Highest stress, MPa, ours | Gmsh |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1, 12 | 7,651 | 2,309 | 6, 1 | 12.5, 4.8 | 1.1, 0.7 | 0.308 | 0.309 |
+| 1.5, 24 | 5,541 | 1,576 | 6, 1 | 5.6, 2.6 | 0.5, 0.3 | 0.304 | 0.273 |
+| 2, 12 | 4,898 | 2,700 | 5, 1 | 6.6, 2.6 | 1.0, 0.8 | 0.273 | 0.232 |
+| 3, 12 | 4,092 | 3,164 | 8, 1 | 8.0, 2.5 | 2.0, 1.3 | 0.262 | 0.271 |
+| 1, 5 | 9,696 | 6,436 | 6, 1 | 13.6, 6.4 | 4.8, 2.4 | 0.290 | 0.244 |
+| 2, 4 | 10,257 | 8,722 | 5, 1 | 9.8, 5.5 | 12.4, 5.2 | 0.258 | 0.246 |
+| 5, 4 | 7,745 | 6,467 | 4, 1 | 3.9, 2.8 | 6.2, 3.0 | 0.283 | 0.302 |
+
+At ordinary sizes both take as long. On a pin much thinner than the elements asked for ours has up to 3.5 times the nodes, because one element turns by at most 0.8 rad and has sides of about one length, so it is as short along the pin as around it. Gmsh puts seven elements around such a pin and makes them several times longer along it. How far the two ends move apart is the same within 0.1% with both.
 
 **The estimate of the nodes** was fitted to Gmsh ([Sizes on faces](#sizes-on-faces)). Ours has 1.3 to 1.4 times as many with finer faces. The limit holds in any case, for all bodies together, and the note about larger elements says so when they had to be. With many bodies ours can take long, 22 seconds for 64 tight pins. It runs in the worker that a stop ends, with the same three minutes as before.
 
@@ -606,7 +624,7 @@ Elements can be smaller at chosen faces: at a hole, in a fillet, where a load ac
 
 1. Elements get longer along straight pieces, where no size on a face is felt but for faces that run along the piece.
 2. They get larger across these pieces, up to 2.5 times, but not on the faces with a size of their own, and longer closer to the ends.
-3. All elements get larger by the same factor, those on the faces too. This is what the app does today with Gmsh, and what it tells the user.
+3. All elements get larger by the same factor, those on the faces too. This is what the app does today with Gmsh, and what it tells the user. Bodies that share no nodes are made larger each by its own factor, and the app then names the range.
 
 A part without straight pieces starts with the third. So the sizes on faces are the last to give way, and never alone. The factor is `coarsening.factor`.
 
