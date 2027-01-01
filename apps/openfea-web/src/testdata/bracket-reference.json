@@ -1,18 +1,18 @@
 {
-  "about": "The bracket sample as it opens: aluminium, held at the base, 1,000 N sideways on the top. Quadratic elements. Displacement in mm, von Mises stress in MPa on the outer side of the upright, 40 and 30 mm above the ground. docs/architecture/mesher.md says why there.",
-  "reference": { "displacement": 0.0731, "stressAt40": 18.29, "stressAt30": 15.03, "reaction": 1000 },
+  "about": "The bracket sample as it opens: aluminium, held at the base, 1,000 N sideways on the top. Quadratic elements. Largest displacement and its part along x, the way the load pushes, in mm, von Mises stress in MPa on the outer side of the upright, 40 and 30 mm above the ground. docs/architecture/mesher.md says why there.",
+  "reference": { "displacement": 0.0731, "displacementX": 0.07125, "stressAt40": 18.29, "stressAt30": 15.03, "reactionX": -1000 },
   "meshes": [
-    { "mesher": "openfea", "sizeMm": 7.5, "aroundHole": 16, "nodes": 8103, "displacement": 0.07237, "stressAt40": 18.312, "stressAt30": 15.014, "highestStress": 59.0 },
-    { "mesher": "openfea", "sizeMm": 5, "aroundHole": 16, "nodes": 13150, "displacement": 0.07251, "stressAt40": 18.203, "stressAt30": 14.992, "highestStress": 63.3 },
-    { "mesher": "openfea", "sizeMm": 3.5, "aroundHole": 32, "nodes": 43533, "displacement": 0.07287, "stressAt40": 18.264, "stressAt30": 15.025, "highestStress": 76.9 },
-    { "mesher": "openfea", "sizeMm": 2.5, "aroundHole": 40, "nodes": 93774, "displacement": 0.07298, "stressAt40": 18.290, "stressAt30": 15.022, "highestStress": 76.4 },
-    { "mesher": "openfea", "sizeMm": 1.8, "aroundHole": 56, "nodes": 229392, "displacement": 0.07305, "stressAt40": 18.293, "stressAt30": 15.026, "highestStress": 88.1 },
-    { "mesher": "openfea", "sizeMm": 1.6, "aroundHole": 64, "nodes": 320080, "displacement": 0.07307, "stressAt40": 18.291, "stressAt30": 15.028, "highestStress": 100.5 },
-    { "mesher": "gmsh", "sizeMm": 7.5, "aroundHole": 16, "nodes": 6996, "displacement": 0.07150, "stressAt40": 18.187, "stressAt30": 15.026, "highestStress": 52.9 },
-    { "mesher": "gmsh", "sizeMm": 5, "aroundHole": 16, "nodes": 12312, "displacement": 0.07223, "stressAt40": 17.999, "stressAt30": 15.056, "highestStress": 65.2 },
-    { "mesher": "gmsh", "sizeMm": 3.5, "aroundHole": 32, "nodes": 39407, "displacement": 0.07261, "stressAt40": 18.377, "stressAt30": 15.004, "highestStress": 71.7 },
-    { "mesher": "gmsh", "sizeMm": 2.5, "aroundHole": 40, "nodes": 80514, "displacement": 0.07286, "stressAt40": 18.287, "stressAt30": 15.013, "highestStress": 79.9 },
-    { "mesher": "gmsh", "sizeMm": 1.8, "aroundHole": 56, "nodes": 197159, "displacement": 0.07299, "stressAt40": 18.300, "stressAt30": 15.031, "highestStress": 91.7 },
-    { "mesher": "gmsh", "sizeMm": 1.65, "aroundHole": 60, "nodes": 246287, "displacement": 0.07301, "stressAt40": 18.274, "stressAt30": 15.029, "highestStress": 94.6 }
+    { "mesher": "openfea", "sizeMm": 7.5, "aroundHole": 16, "nodes": 8103, "displacement": 0.07237, "displacementX": 0.07055, "stressAt40": 18.312, "stressAt30": 15.014, "highestStress": 59.0 },
+    { "mesher": "openfea", "sizeMm": 5, "aroundHole": 16, "nodes": 13150, "displacement": 0.07251, "displacementX": 0.07068, "stressAt40": 18.203, "stressAt30": 14.992, "highestStress": 63.3 },
+    { "mesher": "openfea", "sizeMm": 3.5, "aroundHole": 32, "nodes": 43533, "displacement": 0.07287, "displacementX": 0.07104, "stressAt40": 18.264, "stressAt30": 15.025, "highestStress": 76.9 },
+    { "mesher": "openfea", "sizeMm": 2.5, "aroundHole": 40, "nodes": 93774, "displacement": 0.07298, "displacementX": 0.07115, "stressAt40": 18.290, "stressAt30": 15.022, "highestStress": 76.4 },
+    { "mesher": "openfea", "sizeMm": 1.8, "aroundHole": 56, "nodes": 229392, "displacement": 0.07305, "displacementX": 0.07122, "stressAt40": 18.293, "stressAt30": 15.026, "highestStress": 88.1 },
+    { "mesher": "openfea", "sizeMm": 1.6, "aroundHole": 64, "nodes": 320080, "displacement": 0.07307, "displacementX": 0.07124, "stressAt40": 18.291, "stressAt30": 15.028, "highestStress": 100.5 },
+    { "mesher": "gmsh", "sizeMm": 7.5, "aroundHole": 16, "nodes": 6996, "displacement": 0.07150, "displacementX": 0.06967, "stressAt40": 18.187, "stressAt30": 15.026, "highestStress": 52.9 },
+    { "mesher": "gmsh", "sizeMm": 5, "aroundHole": 16, "nodes": 12312, "displacement": 0.07223, "displacementX": 0.07041, "stressAt40": 17.999, "stressAt30": 15.056, "highestStress": 65.2 },
+    { "mesher": "gmsh", "sizeMm": 3.5, "aroundHole": 32, "nodes": 39407, "displacement": 0.07261, "displacementX": 0.07078, "stressAt40": 18.377, "stressAt30": 15.004, "highestStress": 71.7 },
+    { "mesher": "gmsh", "sizeMm": 2.5, "aroundHole": 40, "nodes": 80514, "displacement": 0.07286, "displacementX": 0.07103, "stressAt40": 18.287, "stressAt30": 15.013, "highestStress": 79.9 },
+    { "mesher": "gmsh", "sizeMm": 1.8, "aroundHole": 56, "nodes": 197159, "displacement": 0.07299, "displacementX": 0.07116, "stressAt40": 18.300, "stressAt30": 15.031, "highestStress": 91.7 },
+    { "mesher": "gmsh", "sizeMm": 1.65, "aroundHole": 60, "nodes": 246287, "displacement": 0.07301, "displacementX": 0.07118, "stressAt40": 18.274, "stressAt30": 15.029, "highestStress": 94.6 }
   ]
 }

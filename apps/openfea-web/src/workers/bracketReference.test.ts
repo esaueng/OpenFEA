@@ -20,7 +20,8 @@ type MeshOf = { mesher: string; sizeMm: number; minSizeMm?: number; aroundHole: 
 type Point = readonly [number, number, number];
 
 const { reference, meshes } = recorded;
-const COMPARED = ["displacement", "stressAt40", "stressAt30"] as const;
+// `displacementX` has a sign, as the reaction has: a load turned around changes nothing else.
+const COMPARED = ["displacement", "displacementX", "stressAt40", "stressAt30"] as const;
 
 const percentOff = (actual: number, expected: number) => Math.abs(actual / expected - 1) * 100;
 
@@ -38,17 +39,21 @@ async function solve(mesh: MeshOf) {
   const study: Study = studyWithWasmMeshSummary({ study: project.studies[0]!, artifact: await meshOf(mesh) });
   const outcome = trySolveOpenFeaCoreStudy({ study, runId: "run-bracket", displayModel });
   if (!outcome.ok) throw new Error(outcome.reason);
-  const { summary, fields, surfaceMesh } = outcome.result;
+  const { summary, fields, surfaceMesh, diagnostics } = outcome.result;
   if (!isStructuralResultSummary(summary) || !surfaceMesh) throw new Error("Expected stresses and displacements.");
   const tensors = fields.find(({ tensorValues }) => tensorValues?.length)!.tensorValues!;
   const { model } = (study.meshSettings.summary!.artifacts as { actualCoreModel: { model: SolvedModel } }).actualCoreModel;
+  const moved = fields.find(({ type, vectors }) => type === "displacement" && vectors?.length)!;
+  const furthest = moved.vectors![moved.values.indexOf(Math.max(...moved.values))]!;
+  const balance = (diagnostics as Array<{ reactionBalance?: { reaction: number[] } }>).find(({ reactionBalance }) => reactionBalance)!.reactionBalance!;
   const stressAt = (point: Point) => vonMises(tensorAt(point, model, (surfaceMesh as { nodeMap: number[] }).nodeMap, tensors));
   return {
     nodes: model.nodes.coordinates.length / 3,
     displacement: summary.maxDisplacement,
+    displacementX: furthest[0]!,
     stressAt40: stressAt([0, 17, 40]),
     stressAt30: stressAt([0, 17, 30]),
-    reaction: summary.reactionForce,
+    reactionX: balance.reaction[0]!,
     highestStress: summary.maxStress
   };
 }
@@ -96,7 +101,7 @@ describe("the converged result of the bracket sample", () => {
 describe("the bracket sample", { timeout: 120_000 }, () => {
   const expectConverged = (result: Awaited<ReturnType<typeof solve>>) => {
     for (const value of COMPARED) expect(percentOff(result[value], reference[value]), `${value} ${result[value]}`).toBeLessThan(2);
-    expect(percentOff(result.reaction, reference.reaction)).toBeLessThan(0.1);
+    expect(percentOff(result.reactionX, reference.reactionX)).toBeLessThan(0.1);
   };
 
   it.each<MeshQuality>(["coarse", "medium", "fine", "ultra"])("comes within 2 percent of its converged result at the %s preset", async (preset) => {
