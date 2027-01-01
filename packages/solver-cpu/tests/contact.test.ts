@@ -2,6 +2,7 @@ import type { MeshConnectionJson, OpenFEAModelJson } from "@openfea/core";
 import { describe, expect, test } from "vitest";
 import { solveStaticLinearTet, solveStaticLinearTetLoadCases, solveStaticNonlinear } from "../src";
 import { assembly, barModel, type BarOptions } from "./bar-model";
+import { overhang, tilted, type Tilted } from "./contact-blocks";
 
 const E = 210_000;
 const AREA = 100;
@@ -235,41 +236,36 @@ describe("contact that can separate", () => {
 
   // The upper block ends behind the row of nodes at 8 mm, and the shear presses it down there. The rows further out, which the rim cuts
   // off, hold it: with 5% of their surroundings as with 15%. Joined to the row at 8 mm they let it tip, or move up to eight times as far.
-  const SHEARED: Array<[shear: number, widths: Array<[width: number, displacement: number]>]> = [
-    [1900, [[8.5, 0.15683], [8.62, 0.15286], [8.63245, 0.152509], [8.63246, 0.152509], [8.7, 0.150634], [8.88, 0.146249], [8.89, 0.146029], [8.9, 0.14582], [8.91, 0.145604], [9, 0.143753], [9.5, 0.135969], [9.99, 0.131396], [10, 0.131333]]],
-    [1950, [[8.3, 0.178363], [8.5, 0.166959], [8.62, 0.162095], [8.63245, 0.161648], [8.63246, 0.161647], [8.7, 0.159355], [8.88, 0.154162], [8.89, 0.153904], [8.9, 0.153649], [8.91, 0.153397], [9, 0.151237], [9.5, 0.14181], [9.99, 0.136484], [10, 0.136416]]]
+  const SHEARED: Array<[order: "Tet4" | "Tet10", shear: number, widths: Array<[width: number, displacement: number]>]> = [
+    ["Tet4", 1900, [[8.5, 0.070242], [8.62, 0.06946], [8.63245, 0.069398], [8.63246, 0.069398], [8.7, 0.069011], [8.88, 0.068185], [8.89, 0.068146], [8.9, 0.068108], [8.91, 0.068076], [9, 0.06777], [9.5, 0.066982], [9.99, 0.067465], [10, 0.067485]]],
+    ["Tet4", 1950, [[8.3, 0.074847], [8.5, 0.073067], [8.62, 0.072223], [8.63245, 0.072141], [8.63246, 0.072141], [8.7, 0.071735], [8.88, 0.070841], [8.89, 0.070797], [8.9, 0.070775], [8.91, 0.07073], [9, 0.070382], [9.5, 0.069461], [9.99, 0.069865], [10, 0.069888]]],
+    ["Tet10", 1900, [[8.5, 0.15683], [8.62, 0.15286], [8.63245, 0.152509], [8.63246, 0.152509], [8.7, 0.150634], [8.88, 0.146249], [8.89, 0.146029], [8.9, 0.14582], [8.91, 0.145604], [9, 0.143753], [9.5, 0.135969], [9.99, 0.131396], [10, 0.131333]]],
+    ["Tet10", 1950, [[8.3, 0.178363], [8.5, 0.166959], [8.62, 0.162095], [8.63245, 0.161648], [8.63246, 0.161647], [8.7, 0.159355], [8.88, 0.154162], [8.89, 0.153904], [8.9, 0.153649], [8.91, 0.153397], [9, 0.151237], [9.5, 0.14181], [9.99, 0.136484], [10, 0.136416]]]
   ];
-  const sheared = (width: number, shear: number, friction = 0.4) => {
-    const model = assembly([
-      { prefix: "base.", offset: [0, 0, 0], model: barModel({ size: [20, 12, 12], cells: [2, 6, 6] }) },
-      { prefix: "top.", offset: [20, 0, 0], model: barModel({ size: [20, width, 12], cells: [2, 2, 2] }) }
-    ]);
-    const full = push({
-      ...model,
-      boundaryConditions: [{ name: "clamp", type: "fixed", nodeSet: "base.leftNodes", components: ["x", "y", "z"] }],
-      meshConnections: [{ type: "contact", source: "top.left", target: "base.right", separation: true, frictionCoefficient: friction }]
-    }, [-10_000, shear, 0]);
-    return { model: full, ...solved(full, 1) };
+  const sheared = (order: "Tet4" | "Tet10", width: number, shear: number) => {
+    const model = overhang({ width, base: 6, friction: 0.4, shear, order });
+    return { model, ...solved(model, 1) };
   };
-  test.each(SHEARED.flatMap(([shear, widths]) => widths.map(([width, displacement]) => ({ shear, width, displacement }))))("the points that the rim cuts off hold a block against shear: %o", ({ shear, width, displacement }) => {
-    const { diagnostics } = sheared(width, shear);
+  test.each(SHEARED.flatMap(([order, shear, widths]) => widths.map(([width, displacement]) => ({ order, shear, width, displacement }))))("the points that the rim cuts off hold a block against shear: %o", ({ order, shear, width, displacement }) => {
+    const { diagnostics } = sheared(order, width, shear);
     const { augmentations, pairs: [{ force }] } = diagnostics.nonlinear.contact!;
     expect(diagnostics.nonlinear.warning).toBeUndefined();
-    expect(augmentations).toBeLessThanOrEqual(8);
-    // What these blocks gave when such points had as little stiffness as area, which took up to 33 passes.
+    expect(augmentations).toBeLessThanOrEqual(12);
+    // What these blocks gave when such points had as little stiffness as area, which took up to 39 passes.
     expect(Math.abs(diagnostics.maxDisplacement / displacement - 1)).toBeLessThan(0.001);
     expect(force[1]).toBeCloseTo(shear, 0);
   });
 
-  test.each([1900, 1950].flatMap((shear) => [8.1, 8.5, 9, 9.5].map((from) => [shear, from])))("the displacement under %d N of shear changes steadily with the width of a block from %d mm", (shear, from) => {
+  test.each((["Tet4", "Tet10"] as const).flatMap((order) => [1900, 1950].flatMap((shear) => [8.1, 8.5, 9, 9.5].map((from) => ({ order, shear, from })))))("the displacement under shear changes steadily with the width of a block: %o", ({ order, shear, from }) => {
     let last: number | undefined;
     for (let step = 0; step <= 5; step += 1) {
       const width = from + 0.1 * step - (from === 9.5 ? 0.01 : 0);
-      const { maxDisplacement, nonlinear } = sheared(width, shear).diagnostics;
+      const { maxDisplacement, nonlinear } = sheared(order, width, shear).diagnostics;
       expect(nonlinear.warning, `${width} mm`).toBeUndefined();
       if (last !== undefined) {
-        expect(maxDisplacement / last, `${width} mm`).toBeLessThan(1);
-        expect(maxDisplacement / last, `${width} mm`).toBeGreaterThan(0.94);
+        // With linear elements it grows again a little from 9.5 mm on, also with as little stiffness as area.
+        expect(maxDisplacement / last, `${width} mm`).toBeLessThan(order === "Tet4" ? 1.01 : 1);
+        expect(maxDisplacement / last, `${width} mm`).toBeGreaterThan(order === "Tet4" ? 0.97 : 0.94);
       }
       last = maxDisplacement;
     }
@@ -287,51 +283,16 @@ describe("contact that can separate", () => {
     { angle: 0, width: 8.5, order: "Tet10", cells: 3, base: 6, friction: 0, at: [0.85, 0], displacement: 0.0879698 },
     { angle: 0.3, width: 8.5, order: "Tet4", cells: 2, base: 3, friction: 0, at: [0, 0.85], displacement: 0.0404503 },
     { angle: 0.3, width: 8.5, order: "Tet10", cells: 2, base: 3, friction: 0, at: [0.6, 0.6], displacement: 0.0846075 }
-  ] as Array<{ angle: number; width: number; order: BarOptions["order"]; cells: number; base: number; friction: number; at: [number, number]; displacement: number }>)("a contact holds a block that is about to tip: %o", ({ angle, width, order, cells, base, friction, at, displacement }) => {
-    const [pressing, height] = [10_000, 12];
-    const top = barModel({ size: [height, width, width], cells: [2, cells, cells], order });
-    const { coordinates } = top.nodes;
-    const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
-    for (let index = 0; index < coordinates.length; index += 3) {
-      const [y, z] = [coordinates[index + 1] - 6, coordinates[index + 2] - 6];
-      coordinates[index + 1] = 6 + cos * y - sin * z;
-      coordinates[index + 2] = 6 + sin * y + cos * z;
-    }
-    const model = assembly([
-      { prefix: "base.", offset: [0, 0, 0], model: barModel({ size: [12, 12, 12], cells: [2, base, base], order }) },
-      { prefix: "top.", offset: [12, 0, 0], model: top }
-    ]);
-    const moment = at.map((part) => pressing * part * width / 2);
-    const loaded = push({
-      ...model,
-      boundaryConditions: [
-        { name: "clamp", type: "fixed", nodeSet: "base.leftNodes", components: ["x", "y", "z"] },
-        ...(friction ? [] : [{ name: "guide", type: "fixed" as const, nodeSet: "top.leftNodes", components: ["y" as const, "z" as const] }])
-      ],
-      meshConnections: [{ type: "contact", source: "top.left", target: "base.right", separation: true, ...(friction ? { frictionCoefficient: friction } : {}) }]
-    }, friction ? [-pressing, moment[0] / height, moment[1] / height] : [-pressing, 0, 0]);
-    if (!friction) {
-      // Forces along the block that grow over its far end and have these moments and no sum.
-      const nodes = model.nodeSets.find((set) => set.name === "top.rightNodes")!.nodes;
-      const middle = [1, 2].map((axis) => nodes.reduce((sum, node) => sum + model.nodes.coordinates[3 * node + axis], 0) / nodes.length);
-      const places = nodes.map((node) => [1, 2].map((axis) => model.nodes.coordinates[3 * node + axis] - middle[axis - 1]));
-      const product = (one: number, other: number) => places.reduce((sum, place) => sum + place[one] * place[other], 0);
-      const [yy, yz, zz] = [product(0, 0), product(0, 1), product(1, 1)];
-      const slope = [(moment[0] * zz - moment[1] * yz) / (yy * zz - yz * yz), (moment[1] * yy - moment[0] * yz) / (yy * zz - yz * yz)];
-      loaded.nodeSets = [...loaded.nodeSets, ...nodes.map((node) => ({ name: `end ${node}`, nodes: [node] }))];
-      loaded.loads = [...loaded.loads, ...nodes.map((node, index) => ({
-        name: `moment ${node}`, type: "nodalForce" as const, nodeSet: `end ${node}`, vector: [-(slope[0] * places[index][0] + slope[1] * places[index][1]), 0, 0] as [number, number, number]
-      }))];
-    }
-    const { diagnostics } = solved(loaded, 1);
+  ] as Array<Tilted & { displacement: number }>)("a contact holds a block that is about to tip: %o", ({ displacement, ...block }) => {
+    const { diagnostics } = solved(tilted(block), 1);
     expect(diagnostics.nonlinear.warning).toBeUndefined();
     expect(diagnostics.nonlinear.contact!.augmentations).toBeLessThanOrEqual(18);
     expect(Math.abs(diagnostics.maxDisplacement / displacement - 1)).toBeLessThan(0.006);
-    expect(diagnostics.nonlinear.contact!.pairs[0].force[0]).toBeCloseTo(-pressing, 0);
+    expect(diagnostics.nonlinear.contact!.pairs[0].force[0]).toBeCloseTo(-10_000, 0);
   });
 
   test("shows the pressure beside a rim although a sliver holds the force there", () => {
-    const { model, result } = sheared(8.6, 1900);
+    const { model, result } = sheared("Tet10", 8.6, 1900);
     const { coordinates } = model.nodes;
     const row = (y: number) => {
       const nodes = model.nodeSets.find((set) => set.name === "base.rightNodes")!.nodes.filter((node) => Math.abs(coordinates[3 * node + 1] - y) < 1e-9 && coordinates[3 * node + 2] > 1 && coordinates[3 * node + 2] < 11);
@@ -341,6 +302,44 @@ describe("contact that can separate", () => {
     expect(row(8)).toBeGreaterThan(300);
     expect(row(8)).toBeLessThan(500);
     expect(row(6)).toBeLessThan(row(8));
+  });
+
+  /** The same mesh with its nodes and the facets of its surfaces in another order. `now` has the new number of each node. */
+  const reordered = (model: OpenFEAModelJson) => {
+    const count = model.nodes.coordinates.length / 3;
+    let stride = Math.floor(count * 0.382);
+    const divisor = (left: number, right: number): number => (right ? divisor(right, left % right) : left);
+    while (divisor(stride, count) !== 1) stride += 1;
+    const now = Array.from({ length: count }, (_, node) => (node * stride + 5) % count);
+    const coordinates = new Array<number>(3 * count);
+    now.forEach((to, from) => { for (let axis = 0; axis < 3; axis += 1) coordinates[3 * to + axis] = model.nodes.coordinates[3 * from + axis]; });
+    return {
+      now,
+      model: {
+        ...model,
+        nodes: { ...model.nodes, coordinates },
+        elementBlocks: model.elementBlocks.map((block) => ({ ...block, connectivity: block.connectivity.map((node) => now[node]) })),
+        nodeSets: model.nodeSets.map((set) => ({ ...set, nodes: set.nodes.map((node) => now[node]) })),
+        surfaceFacets: model.surfaceFacets!.map((facet) => ({ ...facet, nodes: facet.nodes.map((node) => now[node]) })),
+        surfaceSets: model.surfaceSets!.map((set) => ({ ...set, facets: [...set.facets].reverse() }))
+      } as OpenFEAModelJson
+    };
+  };
+
+  // Many points that the rim cuts off have the same share of their surroundings but for rounding. Which of them passed its force to the
+  // other depended on that, and the highest pressure jumped by up to 7%.
+  test.each((["Tet4", "Tet10"] as const).flatMap((order) => [8.6, 9.2, 9.35, 10.6].map((width) => ({ order, width }))))("the pressure of a block does not depend on rounding: %o", ({ order, width }) => {
+    const { model, result, diagnostics } = sheared(order, width, 1900);
+    const peak = diagnostics.nonlinear.contact!.pairs[0].maximumPressure;
+    for (const change of [-1e-8, 1e-8, 1e-7]) {
+      const other = sheared(order, width + change, 1900);
+      expect(Math.abs(other.diagnostics.nonlinear.contact!.pairs[0].maximumPressure / peak - 1), `${change} mm`).toBeLessThan(1e-5);
+      other.result.contactPressure!.forEach((pressure, node) => expect(Math.abs(pressure - result.contactPressure![node])).toBeLessThan(1e-5 * peak));
+    }
+    const { now, model: same } = reordered(model);
+    const other = solved(same, 1);
+    expect(Math.abs(other.diagnostics.nonlinear.contact!.pairs[0].maximumPressure / peak - 1)).toBeLessThan(1e-5);
+    now.forEach((to, from) => expect(Math.abs(other.result.contactPressure![to] - result.contactPressure![from])).toBeLessThan(1e-5 * peak));
   });
 
   test("matches Hertz pressure under a crowned punch", () => {
