@@ -364,6 +364,73 @@ fn bodies_that_are_not_joined_are_not_mixed_up() {
     );
 }
 
+/// What is said of common walls is not believed either.
+#[test]
+fn bodies_that_share_nodes_have_one_wall() {
+    let name = "stepped-pin-shared";
+    let (mut list, mut made, mut pieces, expected) = several(name);
+    let faults = |list: &mut List, made: &BodyMesh, pieces: &Pieces| {
+        check_pieces(part(list, name), made, Some(pieces), &expected).faults
+    };
+    let shared = |pieces: &mut Pieces| pieces.shared.take().unwrap();
+
+    // A node that is there twice, with a number for each body.
+    let mut common = shared(&mut pieces);
+    let on_wall = made.mesh.triangles[common.walls[0].1[1][0]][0] as usize;
+    let number = common.numbers[on_wall];
+    common.numbers[on_wall] = u32::MAX;
+    pieces.shared = Some(common);
+    let found = faults(&mut list, &made, &pieces);
+    assert!(
+        found.len() == 2
+            && found[0].starts_with("there are two nodes at")
+            && found[1].starts_with("the bodies have other triangles"),
+        "{found:?}"
+    );
+    let mut common = shared(&mut pieces);
+    common.numbers[on_wall] = number;
+
+    // A wall that is not named, and one that no faces have.
+    let wall = common.walls.remove(0);
+    pieces.shared = Some(common);
+    let found = faults(&mut list, &made, &pieces);
+    assert!(
+        found.len() == 1 && found[0].ends_with("share no nodes"),
+        "{found:?}"
+    );
+    let mut common = shared(&mut pieces);
+    common.walls.insert(0, wall);
+    common.walls[0].0[0] = vec![0];
+    pieces.shared = Some(common);
+    let found = faults(&mut list, &made, &pieces);
+    assert!(
+        found.len() == 2 && found[0].ends_with("do not touch"),
+        "{found:?}"
+    );
+    let mut common = shared(&mut pieces);
+    common.walls[0].0[0] = vec![part(&mut list, name).bodies.as_ref().unwrap().share[0].faces[0]];
+
+    // Half of it.
+    let half = common.walls[0].1[0].len() / 2;
+    for own in &mut common.walls[0].1 {
+        own.truncate(half);
+    }
+    pieces.shared = Some(common);
+    let found = faults(&mut list, &made, &pieces);
+    assert!(
+        found.len() == 1 && found[0].contains("touch on"),
+        "{found:?}"
+    );
+
+    // One number in two places.
+    made.mesh.positions[on_wall].0[0] += 1e-9;
+    let found = faults(&mut list, &made, &pieces);
+    assert!(
+        found.iter().any(|f| f.ends_with("is in two places")),
+        "{found:?}"
+    );
+}
+
 #[test]
 fn several_bodies_say_what_is_known_of_them() {
     let (mut list, bodies) = read_lists();
@@ -376,6 +443,8 @@ fn several_bodies_say_what_is_known_of_them() {
     };
     let together = |part: &mut Part| part.bodies = None;
     assert!(found("pin-in-block", together).contains("only several bodies"));
+    let no_walls = |part: &mut Part| part.bodies.as_mut().unwrap().share.clear();
+    assert!(found("pin-in-block-shared", no_walls).contains("only shared walls"));
     let joined = "pin-in-block-joined";
     let no_volume = |part: &mut Part| part.bodies.as_mut().unwrap().volumes.clear();
     assert!(found(joined, no_volume).contains("only joined bodies"));

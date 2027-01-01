@@ -4,18 +4,27 @@
 
 /** `mat-steel` of the app, which every case but the 100k one uses. */
 export const STEEL = { youngModulus: 200_000, poissonRatio: 0.29 };
+/** `mat-aluminum-6061` of the app. */
+export const ALUMINUM = { youngModulus: 68_900, poissonRatio: 0.33 };
 
 /**
  * A square bar clamped at x = 0 with a force across it at x = length.
  * Timoshenko: deflection F L³ / (3 E I) + F L / (κ G A) with κ = 5/6 and
  * G = E / (2 (1 + ν)); bending stress F (L − x) c / I at the surface.
+ *
+ * Of a bar in pieces of other materials each adds its part of both terms: the
+ * first is F ∫ (L − x)² dx / (E I) over the piece. The stress is the same.
  */
-export function cantilever({ length, side, force }: { length: number; side: number; force: number }) {
-  const { youngModulus, poissonRatio } = STEEL;
+export function cantilever({ length, side, force, pieces = [{ length, ...STEEL }] }: { length: number; side: number; force: number; pieces?: readonly { length: number; youngModulus: number; poissonRatio: number }[] }) {
   const inertia = side ** 4 / 12;
-  const shearModulus = youngModulus / (2 * (1 + poissonRatio));
+  let [tip, left] = [0, length];
+  for (const piece of pieces) {
+    const shearModulus = piece.youngModulus / (2 * (1 + piece.poissonRatio));
+    tip += (force * (left ** 3 - (left - piece.length) ** 3)) / (3 * piece.youngModulus * inertia) + (force * piece.length) / ((5 / 6) * shearModulus * side ** 2);
+    left -= piece.length;
+  }
   return {
-    tip: (force * length ** 3) / (3 * youngModulus * inertia) + (force * length) / ((5 / 6) * shearModulus * side ** 2),
+    tip,
     bendingAt: (x: number) => (force * (length - x) * (side / 2)) / inertia
   };
 }

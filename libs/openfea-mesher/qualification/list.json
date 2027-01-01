@@ -5,7 +5,7 @@
     "sizes: the element sizes of the app's presets medium, its default, and fine for the part, in the unit of the part.",
     "file: the name of its file, if that is not its own name: a part can be on the list again with other sizes.",
     "faceSizes: sizes on single faces, by the numbers of the faces and in the unit of the part. They hold at every one of its sizes.",
-    "bodies: a part of several bodies. with: files whose bodies come after those of its own. fuse: which of them are joined, as the app says it. volumes: of the pieces that joined bodies become, and left: what is left of the faces that are covered in part or whole, both worked out by hand from the dimensions.",
+    "bodies: a part of several bodies. with: files whose bodies come after those of its own. fuse: which of them are joined, as the app says it. volumes: of the pieces that joined bodies become, and left: what is left of the faces that are covered in part or whole, both worked out by hand from the dimensions. share: they have the same nodes where they touch, on the face of each and as large as said, also by hand.",
     "maxNodes: the most nodes the app takes for the part. voids: the volumes of closed voids inside.",
     "notMeshedYet: a part that should be meshed and is not, with the sizes at which it is not. The check fails once one of them is meshed, and then that size goes.",
     "excluded: the reason why no mesher can be expected to mesh the part. How both came about: docs/architecture/mesher.md"
@@ -93,6 +93,9 @@
     {"name": "scissors-together", "file": "demo-scissors", "source": "OpenZCAD", "standsFor": ["several bodies", "assembly"], "sizes": {"medium": 2.4, "fine": 1.6}, "bodies": {"with": ["demo-scissors-1", "demo-scissors-2"]}, "maxNodes": 166666},
     {"name": "pin-in-block", "source": "OpenFEA fixture", "standsFor": ["several bodies"], "sizes": {"medium": 3.46, "fine": 2.31}, "bodies": {}, "maxNodes": 106323},
     {"name": "pin-in-block-joined", "file": "pin-in-block", "source": "OpenFEA fixture", "standsFor": ["joined bodies"], "sizes": {"medium": 3.46, "fine": 2.31}, "bodies": {"fuse": "touching", "volumes": [33570.7963], "left": [{"face": 6, "area": 0}, {"face": 7, "area": 628.3185, "center": [20, 20, 10]}]}, "maxNodes": 106323},
-    {"name": "overlapping-t-bar", "source": "OpenFEA fixture", "standsFor": ["joined bodies"], "sizes": {"medium": 9.03, "fine": 6.02}, "bodies": {"fuse": "touching", "volumes": [41497.3452], "left": [{"face": 0, "area": 0}, {"face": 1, "area": 1500, "center": [85, -10, 5]}, {"face": 3, "area": 1500, "center": [85, 10, 5]}, {"face": 8, "area": 400, "center": [10, 0, 5]}]}, "maxNodes": 142578}
+    {"name": "overlapping-t-bar", "source": "OpenFEA fixture", "standsFor": ["joined bodies"], "sizes": {"medium": 9.03, "fine": 6.02}, "bodies": {"fuse": "touching", "volumes": [41497.3452], "left": [{"face": 0, "area": 0}, {"face": 1, "area": 1500, "center": [85, -10, 5]}, {"face": 3, "area": 1500, "center": [85, 10, 5]}, {"face": 8, "area": 400, "center": [10, 0, 5]}]}, "maxNodes": 142578},
+    {"name": "pin-in-block-shared", "file": "pin-in-block", "source": "OpenFEA fixture", "standsFor": ["shared walls"], "sizes": {"medium": 3.46, "fine": 2.31}, "bodies": {"share": [{"faces": [6, 7], "area": 628.3185}]}, "maxNodes": 106323},
+    {"name": "stepped-pin-shared", "file": "stepped-pin", "source": "OpenFEA fixture", "standsFor": ["shared walls"], "sizes": {"medium": 3.2, "fine": 2.13}, "bodies": {"share": [{"faces": [6, 9], "area": 100.531}, {"faces": [7, 12], "area": 62.8319}, {"faces": [8, 11], "area": 4.9009}]}, "maxNodes": 100606},
+    {"name": "touching-t-bar-shared", "file": "touching-t-bar", "source": "OpenFEA fixture", "standsFor": ["shared walls"], "sizes": {"medium": 9.03, "fine": 6.02}, "bodies": {"share": [{"faces": [0, 8], "area": 200}]}, "maxNodes": 144063}
   ]
 }

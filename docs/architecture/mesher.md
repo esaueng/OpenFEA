@@ -75,7 +75,7 @@ The feature `mesher` of `openfea-cad` adds four calls. All take a size and optio
 
 `cad_mesh_step_with` and `cad_mesh_arena_with` do the same and take the options as a JSON document in place of single numbers: `{"size": 6, "minSize": 1.2, "elementsPerCircle": 12, "maxNodes": 100000, "faceSizes": [{"face": 5, "size": 1.5}]}`. Only `size` is needed, and a name that is not known is refused. A file with several bodies needs `bodies` too (see [Several bodies](#several-bodies)). The document comes from `cad_alloc` like the file, and both are given back by the call. The two older calls give the same bytes as before.
 
-The head of the answer has `minSicn`, the lowest SICN of the curved elements. The committed `cad.wasm` is built with the feature, which made it grow from 3.11 MB to 4.70 MB, and from 1.12 MB to 1.69 MB compressed. With the [check](#checking-and-repairing) and Remus compiled for a small file it has 4.92 MB, 1.70 MB compressed. It meshes several bodies of a file apart. What joins bodies is not in it, as the boolean operations of the kernel and the repair, which that build has too, would make it 10.04 MB, 3.42 MB compressed (see [Several bodies](#several-bodies)).
+The head of the answer has `minSicn`, the lowest SICN of the curved elements. The committed `cad.wasm` is built with the feature, which made it grow from 3.11 MB to 5.06 MB, and from 1.12 MB to 1.81 MB compressed. With the [check](#checking-and-repairing) and Remus compiled for a small file it has 5.27 MB, 1.82 MB compressed. It meshes several bodies of a file apart or with the same nodes where they touch. What joins bodies is not in it, as the boolean operations of the kernel and the repair, which that build has too, would make it 10.39 MB, 3.55 MB compressed (see [Several bodies](#several-bodies)).
 
 Times of one mesh in a worker of headless Chromium, in seconds, as processor time of the worker. The median of three runs, but one run for the three parts at the end, which had to be made coarser to fit the node limit of 166,666. Other work ran on the machine at the same time, for ours and for Gmsh alike. So they are higher than on a quiet machine, and only good for a comparison with each other.
 
@@ -567,6 +567,7 @@ Without the option `bodies` a file with several bodies is refused, as before. Wi
 
 - `"bodies": {}` gives each body a mesh of its own, all in one answer.
 - `"only": [0, 2]` leaves out the others. The numbers are those that `read_step` gives the bodies, from 0.
+- `"share": true` gives bodies that touch the same nodes there ([below](#bodies-that-share-nodes)).
 - `"fuse": "touching"` joins all bodies that touch or overlap before they are meshed. `"fuse": [[0, 1], [2, 4]]` joins those of each group, which have to become one piece, and nothing else.
 
 **Only a build with the feature `joining` can join.** The feature `mesher` alone is much smaller (see [In the browser](#in-the-browser)). It does all of the above but `fuse`, which it refuses with the code `no-joining` and "this build of the mesher can not join bodies, only mesh them apart". The Rust tests run on both in CI. The qualification list is checked with `joining`, the accuracy with the committed file, and the bar of two bodies below with a file that `build:joining` makes.
@@ -588,9 +589,9 @@ If any of this does not hold there is no mesh. The areas of all faces and the vo
 
 **Limits.**
 
-- Bodies that are not joined share no nodes, also where they touch. Something else has to hold them together, and nothing here says that they touch or overlap.
-- A size on a face counts in the mesh that this face is on. Of several for one face each body only gets the finest. It does not make a separate body beside it finer. On a face that is gone or left out it says `"not-meshed"`.
-- A joined body has no walls inside, so it has one material.
+- Bodies that are not joined share no nodes, also where they touch, unless `share` asks for it. Without it something else has to hold them together, and nothing here says that they touch or overlap.
+- A size on a face counts in the mesh that this face is on. Of several for one face each body only gets the finest. It does not make a separate body beside it finer, except with `share`. On a face that is gone or left out it says `"not-meshed"`.
+- A joined body has no walls inside, so it has one material. Bodies of different materials need `share`.
 
 **A bar of two bodies.** `accuracy/joining/bodies.accuracy.ts` joins two bars of 60 and 40 mm into one of 100 x 20 x 20 mm and bends it as `validation-cantilever` is bent. With elements of 5.2 mm the end moves 0.32% less than in theory, on nearby meshes 0.29 to 0.37% and with elements 1.5 times smaller 0.22%. The bending stress at mid-span, 10 mm beside the seam, is within 0.05%. The bars of one piece in [Solver accuracy on these meshes](#solver-accuracy-on-these-meshes) are 0.6 to 0.7% off.
 
@@ -607,9 +608,118 @@ Times in WebAssembly, in Node.js on a machine with other work:
 
 The coarsest mesh of the rod still has 46,128 nodes, because its thread needs them, and takes longer to make than a finer one. A mesh of such bodies takes as long too: four springs of 1.94 mm within 110,000 nodes took 159 seconds. The caller has to run this in a worker that it can stop.
 
+### Bodies that share nodes
+
+With `"bodies": {"share": true}` bodies that touch have the same nodes and the same triangles where they do, and every element keeps the number of its body. So they hold together without anything else, and each can have its own material. It works in the build of the app and needs no union. `only` can be used with it, and `fuse` in a build that can join: then the groups are joined first. Without `share`, and with `"share": false`, every answer is byte for byte what it was.
+
+**The method.** A common wall is where two faces are on the same surface and turn their backs to each other.
+
+1. The exact edges of all bodies are laid on each other (`touch`). An edge is cut where a corner or an edge of another body meets it, two pieces that lie on each other become one, and what then runs inside a face of another body cuts that face too. Only points on curves and the closest points of surfaces are needed for that, so it is the same for planes, cylinders and splines.
+2. The triangulations that the mesher starts from are cut along the new edges (`cut`). The region where two bodies touch is then a face of each, with the same border. The faces stay on their exact surfaces, and the pieces keep the number of the face in the file.
+3. Each body is meshed once to see how small its elements have to be. All of these sizes hold for all bodies, so they are the same on both sides of a wall.
+4. The surfaces are made one after another (`shared`). An edge that an earlier body has too gets its nodes, and a common wall all of its triangles. If a later body needs more nodes on a common edge than the earlier one, as in the narrow strip between a bolt and the rim of its hole, all get these and the surfaces are made again, up to four times.
+5. Each body is filled by itself, which leaves its surface as it is.
+6. The middle nodes get their places in one mesh of all bodies, so an edge on a wall is curved or straight for both.
+7. Every body then has to pass all the checks of a body alone. The walls are found again by their nodes alone, and two nodes in one place that are not the same one are an error. `apart` looks for everything else: wherever two bodies share no node, their exact faces have to be far enough from each other. It knows nothing of how the walls were found.
+8. `clash` looks at the finished curved boundary of all bodies, because elements that are large against a small gap reach into each other though the exact faces do not. See below.
+
+**Small gaps.** A curved element is a little off its face. Round a bore of 10 mm with eight elements that is up to 0.004 mm, so with a clearance of 0.002 mm the elements of the pin and of the block would overlap. `clash` holds every boundary triangle against all those of other bodies near it, with its six nodes. Two without common nodes are quartered until a plane is between the hulls of their Bernstein control points, or a parabola, which fits two faces that run beside each other, or until they are flat and have a distance. What is not known after 100,000 pieces of a pair, or 20 million in all, counts as an overlap, so nothing is passed over for lack of time. Two with a common node, where a face leaves a wall, may not be behind each other by more than what counts as touching. That is looked at in places that get closer to the common nodes by halves.
+
+Where two faces overlap all of their triangles that are further off them than a quarter of the gap get smaller ones, and all is meshed again, up to six times. If the elements still overlap after that, or if the node limit has no room for smaller ones, the bodies are refused.
+
+**What was looked at and not done:**
+
+- *Cutting the bodies with each other in the kernel* (a union that keeps the inner walls). It needs the boolean operations, which add 6.4 MB to the file, 2.3 MB compressed, when compiled for speed, and the app has no room for that. The crate that cuts the faces is 2.7 MB of it by itself. A wall would then also depend on a union of the bodies that nobody asked for.
+- *Meshing each body alone and gluing the walls.* Two finished meshes have different triangles on a wall. To make them the same, one of them has to be made again there, which is what step 4 does from the start.
+- *A remesher for surfaces where three or more sheets meet in one edge.* It would do all bodies at once. But the remesher relies on two triangles at every edge in all of its steps. To change that puts every mesh of a single body at risk, and these have to stay as they are.
+- *One hull around all bodies, with the walls as faces inside it*, filled at once. The part that fills a hull would have to keep given triangles inside it, and the quality next to a wall would depend on it. Filled apart, each body is a case that is already checked.
+- *Nodes of each body alone in the last step*, with those on walls held. The middles on a wall would have to be right for a body that is not there yet.
+
+**How close is touching.** The distances are parts of the largest side of the smaller of the two bodies.
+
+| Distance | For a body of 40 mm | What happens |
+| --- | --- | --- |
+| up to 4 millionths | 0.00016 mm | They touch. Both get the nodes of the first body |
+| from there to 40 millionths | to 0.0016 mm | Refused, with the distance and both limits |
+| from 40 millionths on | from 0.0016 mm | They are apart and share nothing, and a mesh has the gap between them |
+
+Far from the origin numbers lose places. What they lose is taken as eight units in the last place of the largest coordinate, and as two millionths of a millionth of it for bodies with spline faces, where the search for the closest point ends at that. It makes the first limit smaller and the second one larger, so a gap never closes because the file is somewhere else. Once it is more than a quarter of the first limit, two bodies near each other are refused. For a body of 40 mm that is at 22,500 km, and at 20 km with a spline. The first limit can not be higher, because the triangulation that a mesh starts from has to have a node within 5 millionths of every corner. The refusal in between is there so that a fault in a file is not taken for a gap that is meant, nor a fine gap for a fault. A distance just beside a limit is known to 2% of it. Bodies that are apart are in the same mesh, each in its own piece.
+
+**What the answer has.** Every node is there once, also those on walls. The elements come body by body as before. The triangles on the outside of all bodies come first, and after them those of the walls, each once. `walls` of the head, and of `SolidMesh` in TypeScript, says for each wall:
+
+- `bodies`: the two bodies, as `tetBodies` names them,
+- `faces`: the faces of the file that lie on each other there, of each of the two,
+- `first` and `triangles`: where its triangles are. They turn counter-clockwise seen from outside the first body.
+
+A triangle on the outside has the number of its face in the file. Where a wall covers only part of a face, the rest of that face keeps its number. A triangle on a wall stands for the faces of both bodies. `nodes` of a body counts all nodes of its elements, so those on a wall count for both, and `triangles` only those outside. A solver gets the triangles before the first wall as its surface. Those on the walls are inside.
+
+**What is refused**, always with the two bodies and a place:
+
+- Bodies that overlap. They can be joined, in a build that can.
+- Bodies that touch only along a line or in a point, such as a roller on a plate. They would have single nodes in common there, and no wall.
+- Bodies in the gap between the two limits.
+- Bodies that are so far from the origin that rounding hides whether they touch.
+- Edges of two bodies that run so close to each other, or cross at such a small angle, that it is not known where the wall ends.
+- Bodies in a gap that is too small for the elements, as above, with the distance. It has the code `unmeshed`, because another size or a higher node limit can help.
+- A wall whose nodes did not become the same for both. None of the parts below fails this check. It has the code `unmeshed` too. The others have `unsupported`.
+
+**Limits.**
+
+- The node limit is for all nodes, each counted once. To keep it all elements get larger. Longer elements along straight pieces are not made with `share`, so long thin bodies need more nodes than alone, or are refused.
+- A size on a face also makes the other body finer beside a wall.
+- A narrow strip between the border of a wall and another edge has to be filled with narrow elements. With a strip of 0.02 to 0.4 mm the lowest SICN seen was 0.031, and the app does not take a mesh below 0.05. The same goes for a narrow face of a single body.
+
+**What was tried.** All parts of this repository with bodies that touch (`sharedWalls.test.ts`, on the committed file): bars end to end, a T-bar, a strip on a plate, plates that lap, wedges on a diagonal, a pin in its hole, one with a step and one with a head. For each of them every body ends exactly where its own triangles and the walls are, and walls and volumes are those worked out by hand. Then 60 random assemblies of two to six bodies, at six sizes from 3 to 15 mm: stacks of blocks that cover each other in part, plates with bolts with and without clearance, sleeves in each other, ribs on the side of a block, and round and square feet near the edges of a plate. All 360 have a mesh. At one sleeve whose border leaves a narrow strip the lowest SICN is 0.031 to 0.041, which the app would not take. In all others it is above 0.05.
+
+Times of the committed file in Node.js, in seconds, the best of three on a machine with other work:
+
+| Bodies | Size in mm | Apart: time | nodes | With shared nodes: time | nodes | Lowest SICN |
+| --- | --- | --- | --- | --- | --- | --- |
+| two bars end to end | 3 | 0.15 | 19,181 | 0.23 | 18,957 | 0.524 |
+| a strip on a plate | 3 | 0.18 | 21,606 | 0.25 | 20,920 | 0.535 |
+| a pin in its hole | 2 | 0.46 | 49,784 | 0.66 | 49,078 | 0.499 |
+| a pin with a step | 2 | 0.58 | 53,712 | 1.04 | 52,905 | 0.346 |
+| a pin with a head | 2 | 0.47 | 51,474 | 0.70 | 50,610 | 0.383 |
+| six bodies, bolted with clearance | 4 | 0.37 | 23,737 | 1.43 | 27,680 | 0.291 |
+| 27 blocks in a cube | 4 | 0.42 | 50,790 | 0.99 | 43,072 | 0.456 |
+
+With bolts it takes longest, because the surfaces are made again for the narrow strips between shank and rim. The memory grew to at most 32 MB.
+
+A pin in a bore through a block of 40 x 40 x 20 mm, with the sizes that the app uses for it by default (3.11 mm, and ten elements per circle). Where the nodes of the first mesh are given too, its elements overlapped:
+
+| Diameter of the bore | Clearance on each side | Nodes | Time in s | Lowest SICN |
+| --- | --- | --- | --- | --- |
+| 5 | 0.002 | 16,918 (first 16,203) | 0.75 | 0.278 |
+| 5 | 0.01 | 16,258 | 0.33 | 0.194 |
+| 5 | 0.05 | 16,359 | 0.33 | 0.329 |
+| 5 | 0.2 | 16,288 | 0.31 | 0.195 |
+| 10 | 0.002 | 15,520 (first 14,489) | 0.54 | 0.476 |
+| 10 | 0.01 | 14,590 | 0.22 | 0.341 |
+| 10 | 0.05 | 14,399 | 0.21 | 0.341 |
+| 10 | 0.2 | 14,616 | 0.23 | 0.463 |
+| 20 | 0.002 | 16,671 | 0.32 | 0.482 |
+| 20 | 0.01 | 16,973 | 0.27 | 0.482 |
+| 20 | 0.05 | 16,643 | 0.26 | 0.482 |
+| 20 | 0.2 | 16,712 | 0.26 | 0.426 |
+
+With many bodies the time grows with the number of nodes. At 6 mm a plate with 16 pins that have a clearance of 0.002 mm takes 3.6 s (23,011 nodes), and one with 64 pins 22 s (91,912 nodes, made three times). The same 64 pins with 0.2 mm take 5.9 s, and 125 blocks in a cube 2.2 s.
+
+**Two bars against theory.** `shared.accuracy.ts` meshes a file with bars of 60 and 40 mm that touch, with their common wall, and bends them as one bar of 100 x 20 x 20 mm, as in the case of the joined bars. The model of the solver gets the bodies with their numbers, and in the second case the first is of steel and the second of aluminium.
+
+| Bars | Nodes | Result | Value | Theory | Error | Tolerance | Nearby | 1.5 times larger | 1.5 times smaller |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| both of steel | 4,033 | Tip displacement | 0.06422 mm | 0.06444 mm | -0.33% | 1.00% | -0.37% to -0.27% | -0.49% | -0.22% |
+| both of steel | 4,033 | Bending stress | 18.76 MPa | 18.75 MPa | 0.05% | 2.00% | -0.03% to 0.07% | -0.24% | 0.00% |
+| steel and aluminium | 4,033 | Tip displacement | 0.07363 mm | 0.07359 mm | 0.05% | 1.00% | 0.02% to 0.12% | -0.14% | 0.18% |
+| steel and aluminium | 4,033 | Bending stress | 18.88 MPa | 18.75 MPa | 0.70% | 2.00% | 0.46% to 0.78% | 0.95% | 0.44% |
+
+Elements are 5.2 mm. Both bars of steel are as far off as the joined bars.
+
+With two materials the theory is that of a beam whose stiffness changes at the wall. It lets each piece get narrower and wider as it likes, and the wall does not. So the tip does not tend to it but to about 0.3% above it: 0.25% with 52,093 nodes and 0.26% with 78,976. The margin for finer meshes is 0.3 points there, for that reason. The tolerances are the same as for the other bars. With the two materials the other way round the check fails, and a mesh whose bodies have nodes of their own on the wall is refused by the intake.
+
 ## Qualification list
 
-The mesher may take the place of Gmsh in the app only while it meshes the parts of one list: `libs/openfea-mesher/qualification/list.json`. It has the eight STEP fixtures of this repository and the 59 bodies that OpenZCAD built, and says for each what it stands for: holes, fillets, lofts, thin walls, closed voids, threads and so on. A check meshes them all, through the calls that the app would use (`mesh_step` and `mesh_arena`), and CI runs it in the job `mesher`:
+The mesher may take the place of Gmsh in the app only while it meshes the parts of one list: `libs/openfea-mesher/qualification/list.json`. It has the ten STEP fixtures of this repository and the 59 bodies that OpenZCAD built, and says for each what it stands for: holes, fillets, lofts, thin walls, closed voids, threads and so on. A check meshes them all, through the calls that the app would use (`mesh_step` and `mesh_arena`), and CI runs it in the job `mesher`:
 
 ```sh
 pnpm --filter @openfea/mesher test:qualification
@@ -618,7 +728,7 @@ pnpm --filter @openfea/mesher test:qualification threaded-rod spring
 
 Nine of the parts are on the list a second time with sizes on some faces, under a name of their own and with `file` for that of the file: holes, a fillet that is a spline, a rounded root, the flank of a tooth, the wall of a branch, a whole ring and the floor of a tray. `faceSizes` has the numbers of the faces and the sizes, which hold at both sizes of the part.
 
-Four entries have several bodies. `bodies` says so, with the option `fuse` as the app gives it and in `with` the files whose bodies come after those of its own. The three bodies of the scissors are meshed apart in one call. A pin in the bore of a block, which it fills, is meshed apart and joined. A T-bar of two bars that overlap is joined. For joined bodies the list has what follows by hand from their dimensions: the `volumes` of the pieces, and in `left` the area and centre of what is left of each face that is covered in part or whole. All other faces have to be as large as before.
+Seven entries have several bodies. `bodies` says so, with the options `fuse` and `share` as the app gives them and in `with` the files whose bodies come after those of its own. The three bodies of the scissors are meshed apart in one call. A pin in the bore of a block, which it fills, is meshed apart and joined. A T-bar of two bars that overlap is joined. For joined bodies the list has what follows by hand from their dimensions: the `volumes` of the pieces, and in `left` the area and centre of what is left of each face that is covered in part or whole. All other faces have to be as large as before. Three entries share the nodes where their bodies touch: the pin in the bore, a pin with a step in a block, and a T-bar of two bars that touch. `share` has for each of their walls the faces of both bodies and the area, worked out by hand.
 
 With names it meshes only these parts. `QUALIFICATION_THREADS` sets how many are meshed at the same time.
 
@@ -636,6 +746,7 @@ With names it meshes only these parts. `QUALIFICATION_THREADS` sets how many are
 - The volume is within 1%. The boundary has as many closed surfaces as the part, and each encloses its volume within 1%. A closed void therefore has to be there and empty.
 
 - Of several bodies, each is in one piece, a piece has triangles only on the faces of its own bodies, and the faces that are gone are the ones said to be gone. A triangle on two faces that lie flush has to be on both. Each piece encloses its volume within 1%.
+- Of bodies that share nodes, both have the same triangles with the same nodes on each wall, and no two nodes are in one place. The walls are those of the list and no others, each with its area within 0.5%.
 
 It also fails if a file in one of the two folders is not on the list or a listed one is missing, if two parts have the same name, if something the list has to stand for has no part that is meshed, if a part is left out without a reason, if a file can not be read, or if one of the tries gave neither a mesh nor a refusal. Numbers of nodes are not compared, because they change with the last digit of a sine.
 
@@ -737,6 +848,14 @@ The parts with several bodies, from another run on the same day:
 | pin-in-block-joined | 3.46 / 2.31 | 10,653 / 31,888 | 6,814 / 21,603 | 0.534 / 0.495 | 0.1 / 0.3 |
 | overlapping-t-bar | 9.03 / 6.02 | 2,403 / 3,842 | 1,248 / 2,007 | 0.223 / 0.318 | 0.0 / 0.0 |
 
+Those that share nodes, each node counted once, from a run of all 162 tries:
+
+| Part | Size | Nodes | Elements | Lowest SICN | Time, s |
+| --- | --- | --- | --- | --- | --- |
+| pin-in-block-shared | 3.46 / 2.31 | 11,205 / 31,787 | 7,195 / 21,514 | 0.488 / 0.409 | 0.2 / 0.4 |
+| stepped-pin-shared | 3.2 / 2.13 | 18,108 / 45,535 | 11,940 / 31,128 | 0.210 / 0.255 | 0.5 / 0.8 |
+| touching-t-bar-shared | 9.03 / 6.02 | 2,101 / 3,537 | 1,054 / 1,810 | 0.351 / 0.364 | 0.1 / 0.1 |
+
 **Close to the limit.** Rounding decides ties, so all meshed parts were made again in 12 variants whose sines, cosines and arcs differ in the last digit. None of the 1,536 meshes was below 0.05. The lowest and highest values of the parts that were below 0.1 in any of them:
 
 | Part, size in mm | Lowest SICN | Of the corners alone | Straight edges |
@@ -758,7 +877,7 @@ The curved elements of the first two are at the limit because the mesher works t
 
 ## What is missing
 
-- **Bodies of different materials that touch.** They have to share the nodes where they touch. Bodies can be meshed apart or joined to one (see [Several bodies](#several-bodies)), but not that.
+- **Bodies that share nodes where they overlap or touch along a line.** They are refused. The app does not ask for shared nodes yet (see [Bodies that share nodes](#bodies-that-share-nodes)).
 - **Finer elements at chosen faces in the app.** The mesher makes them, but the app passes a size on a face to Gmsh only: see [Sizes on faces](#sizes-on-faces) for what our mesher takes and answers.
 - **Three test files are refused** although they hold a solid: `openzcad_e_nurbs_fillet_plate`, whose edges are 0.9 mm off a face, `shapr_untrimmed_nurbs_domain`, whose surface crosses itself, and `mambo_b1_untrimmed_nurbs`, which the STEP reader refuses because an edge starts 0.00006 mm beside its curve.
 - **A solid in separate pieces** is refused, because a support on one does not hold the other. With `separate_lumps` it is meshed.
@@ -815,7 +934,7 @@ These features of the app call Gmsh, and each has to be replaced before it can l
 
 | Feature | Where | What it needs |
 | --- | --- | --- |
-| Files with several bodies: fused, tied, in contact or carried | `meshStepFile` | Our mesher meshes them apart, and joins them in a build that is not in the app ([Several bodies](#several-bodies)). Bodies that share the nodes where they touch are missing, and the app does not ask ours yet |
+| Files with several bodies: fused, tied, in contact or carried | `meshStepFile` | Our mesher meshes them apart or with the same nodes where they touch ([Several bodies](#several-bodies)). It joins them only in a build that is not in the app. The app does not ask ours yet |
 | Finer elements at chosen faces | `meshStepFile` | Our mesher can do it; the app does not pass the sizes yet |
 | Connections in a study | `meshStepFile` | The same as several bodies. A file with one body has nothing to connect, but a study may still hold a connection |
 | Parts that ours refuses, or for which its elements are too flat | `meshStepFile` | See [What is missing](#what-is-missing) |
@@ -882,7 +1001,7 @@ The volumes in the report of a repair are an approximation: they come from trian
 
 In Node a check took 7 ms at the median and at most 5.4 seconds, for 18,000 triangles as faces, against 1.3 and 28 seconds with Gmsh, which has to start each time. About half of that is the second reading. A repair took 17 ms and at most 11.2 seconds, against 1 second and 173.
 
-**Size.** The commit of Remus that has the check made `cad.wasm` 0.26 MB larger compressed before the check was even in it, and the check adds 0.09 MB. Most of the first part is a test of every imported solid for faces that are inside out, which needs to know whether a point is inside a solid. The limit for offline use had 0.19 MB left. So `build-wasm.mjs` compiles Remus for a small file and not for speed (`opt-level = "z"`), and our mesher as before. That takes off as much as both add: 1.69 MB compressed before and 1.70 MB after. 100 meshes of 33 parts are the same byte for byte as with the commit before, and take 3 to 5% longer. Reading a part takes about twice as long, at most 0.6 seconds for those parts. With the repair the file has 2.14 MB compressed, which does not fit as long as Gmsh is in the app too.
+**Size.** The commit of Remus that has the check made `cad.wasm` 0.26 MB larger compressed before the check was even in it, and the check adds 0.09 MB. Most of the first part is a test of every imported solid for faces that are inside out, which needs to know whether a point is inside a solid. The limit for offline use had 0.19 MB left. So `build-wasm.mjs` compiles Remus for a small file and not for speed (`opt-level = "z"`), and our mesher as before. That takes off as much as both add: 1.69 MB compressed before and 1.70 MB after. 100 meshes of 33 parts are the same byte for byte as with the commit before, and take 3 to 5% longer. Reading a part takes about twice as long, at most 0.6 seconds for those parts. What the kernel does most of the work for gets slower in the same way: an assembly of 18 bodies, meshed apart, took 17 seconds and not 7. With the walls that bodies share the file has 1.82 MB compressed, and 144 meshes of 20 files with several bodies, 64 of them with shared nodes, are the same byte for byte as before. With the repair it would have 2.26 MB, which does not fit as long as Gmsh is in the app too.
 
 ### The bracket sample
 

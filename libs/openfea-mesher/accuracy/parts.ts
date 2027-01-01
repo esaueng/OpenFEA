@@ -4,9 +4,9 @@ import type { Study } from "@openfea/schema";
 import { validationBenchmark, type ValidationBenchmarkId } from "../../../apps/openfea-web/src/validation/benchmarkRegistry";
 import { sectionAverage } from "../../../apps/openfea-web/src/validation/surfaceSection";
 import { meshArena, type BodyMesh, type MeshSizes } from "./mesher";
-import { bodyNamed, faceId, intake, mmPerUnit, requireFaces, requireSame, solve, steelStudy, uploadedPart, type Acting, type Body, type Point, type Solved } from "./solve";
+import { bodyNamed, faceId, intake, mmPerUnit, requireFaces, requireSame, solve, steelStudy, uploadedPart, withMaterials, type Acting, type Body, type Point, type Solved } from "./solve";
 import type { Measured, Reading } from "./sizes";
-import { cantilever, plateWithHole, thickPipe } from "./theory";
+import { ALUMINUM, cantilever, plateWithHole, STEEL, thickPipe } from "./theory";
 
 /** What the app itself allows this result to be off, in percent. */
 export function appTolerance(benchmark: ValidationBenchmarkId, metric: string): number {
@@ -18,13 +18,13 @@ export function appTolerance(benchmark: ValidationBenchmarkId, metric: string): 
 /** Something put wrong on purpose, for `faults.accuracy.ts`. */
 export type Fault = { study?: (study: Study) => Study; model?: (model: OpenFEAModelJson) => OpenFEAModelJson; result?: (result: Solved) => Solved };
 
-/** A part, and how it is meshed. */
-export type Part = { body: Pick<Body, "units" | "box" | "faces">; mesh: (sizes: MeshSizes) => BodyMesh };
+/** A part, how it is meshed, and the material of each of its bodies if they are not all of steel. */
+export type Part = { body: Pick<Body, "units" | "box" | "faces">; mesh: (sizes: MeshSizes) => BodyMesh; materials?: readonly string[] };
 
 const partNamed = (name: string): Part => ({ body: bodyNamed(name), mesh: (sizes) => meshArena(name, sizes) });
 
 /** `sizes` in mm. The part is meshed in its own unit. */
-function solved({ body, mesh: meshed }: Part, sizes: MeshSizes, study: Study, acting: Acting, fault: Fault = {}) {
+function solved({ body, mesh: meshed, materials }: Part, sizes: MeshSizes, study: Study, acting: Acting, fault: Fault = {}) {
   const unit = mmPerUnit(body.units);
   const mesh = meshed({
     size: sizes.size / unit,
@@ -32,11 +32,12 @@ function solved({ body, mesh: meshed }: Part, sizes: MeshSizes, study: Study, ac
     elementsPerCircle: sizes.elementsPerCircle,
     faceSizes: sizes.faceSizes?.map(({ face, size }) => ({ face, size: size / unit }))
   });
-  const artifact = intake(mesh, unit);
+  const artifact = intake(mesh, unit, Boolean(materials));
   requireFaces(artifact, body.faces, unit);
   const [x0, y0, z0, x1, y1, z1] = body.box;
   const part = uploadedPart([(x1 - x0) * unit, (y1 - y0) * unit, (z1 - z0) * unit]);
-  const result = solve(fault.study?.(study) ?? study, part, artifact, acting, fault.model);
+  const own = materials ? withMaterials(study, materials) : study;
+  const result = solve(fault.study?.(own) ?? own, part, artifact, acting, fault.model);
   return {
     ...(fault.result?.(result) ?? result),
     nodes: artifact.metadata.nodeCount,
@@ -62,11 +63,20 @@ function requireFullLine(length: number, expected: number): void {
 }
 
 /**
+ * How much the error of the tip may grow on a finer mesh where the bar is of two
+ * materials. The theory of beams lets each piece get narrower and wider as it
+ * likes, and the wall between them does not. So the theory is not the limit: the
+ * tip settles 0.3% above it (0.25% with 52,093 nodes, 0.26% with 78,976), and an
+ * error near zero on a coarser mesh is chance, and has to grow to that.
+ */
+const TWO_MATERIALS_MARGIN = 0.3;
+
+/**
  * A square bar along x, clamped at x = 0 and pushed down at the other end. It
  * is read as the app reads `cantilever-static`: the largest displacement, and
  * the bending stress across the top face at mid-span.
  */
-export function measureBeam(named: string | Part, { length, side, force }: { length: number; side: number; force: number }, size: number, fault?: Fault): Measured {
+export function measureBeam(named: string | Part, { length, side, force, pieces }: Parameters<typeof cantilever>[0], size: number, fault?: Fault): Measured {
   const part = typeof named === "string" ? partNamed(named) : named;
   const result = solved(part, { size, minSize: 0, elementsPerCircle: 0 }, steelStudy(
     [{ type: "fixed", face: faceNamed(part, "x-min") }],
@@ -75,14 +85,14 @@ export function measureBeam(named: string | Part, { length, side, force }: { len
     load: { area: side ** 2, center: [length, side / 2, side / 2], force: [0, 0, -force] },
     supports: [{ area: side ** 2, center: [0, side / 2, side / 2], components: EVERY_WAY }]
   }, fault);
-  const theory = cantilever({ length, side, force });
+  const theory = cantilever({ length, side, force, pieces });
   const top = sectionAverage(result.surface, (node) => result.stressAt(node)[0]!, length / 2000, ([, , z]) => Math.abs(z * 1000 - side) < ON_FACE * side);
   requireFullLine(top.length * 1000, side);
   return {
     nodes: result.nodes,
     displacement: result.summary.maxDisplacement,
     readings: [
-      { quantity: "Tip displacement", value: result.summary.maxDisplacement, units: "mm", reference: theory.tip, tolerance: appTolerance("cantilever-static", "tip-displacement"), margin: 0.1 },
+      { quantity: "Tip displacement", value: result.summary.maxDisplacement, units: "mm", reference: theory.tip, tolerance: appTolerance("cantilever-static", "tip-displacement"), margin: pieces ? TWO_MATERIALS_MARGIN : 0.1 },
       { quantity: "Bending stress", value: top.average, units: "MPa", reference: theory.bendingAt(length / 2), tolerance: appTolerance("cantilever-static", "bending-stress"), margin: 0.25 },
       reaction(result, force)
     ]
@@ -92,14 +102,9 @@ export function measureBeam(named: string | Part, { length, side, force }: { len
 /** Faces of a box of the kernel that writes the STEP files, in their order. */
 const BOX_FACES = ["x-min", "x-max", "y-min", "y-max", "z-min", "z-max"] as const;
 
-/**
- * A square bar along x whose file has it in two bodies, `lengths` long, that
- * only touch. `join` joins them before it meshes them. What is left of the
- * faces is known by hand: all but the two between the bodies.
- */
-export function joinedBar(join: (sizes: MeshSizes) => BodyMesh, lengths: readonly [number, number], side: number): Part {
-  const length = lengths[0] + lengths[1];
-  const left = lengths.flatMap((own, body) => BOX_FACES.flatMap((name, face) => {
+/** The faces on the outside of a bar whose file has it in two bodies, by hand: all but the two between them. */
+function facesOfTwo(lengths: readonly [number, number], side: number) {
+  return lengths.flatMap((own, body) => BOX_FACES.flatMap((name, face) => {
     if (name === (body ? "x-min" : "x-max")) return [];
     const start = body ? lengths[0] : 0;
     const half = side / 2;
@@ -107,15 +112,48 @@ export function joinedBar(join: (sizes: MeshSizes) => BodyMesh, lengths: readonl
     if (!name.startsWith("x")) center[name.startsWith("y") ? 1 : 2] = name.endsWith("min") ? 0 : side;
     return [{ source: body * BOX_FACES.length + face, type: "plane", name, center, area: (name.startsWith("x") ? side : own) * side }];
   }));
+}
+
+/** The faces between them: x-max of the first body and x-min of the second. */
+const BETWEEN = [1, BOX_FACES.length] as const;
+
+/** A square bar along x whose file has it in two bodies, `lengths` long, that only touch. `join` joins them before it meshes them. */
+export function joinedBar(join: (sizes: MeshSizes) => BodyMesh, lengths: readonly [number, number], side: number): Part {
+  const length = lengths[0] + lengths[1];
+  const left = facesOfTwo(lengths, side);
   return {
     body: { units: "mm", box: [0, 0, 0, length, side, side], faces: left },
     mesh: (sizes) => {
       const mesh = join(sizes);
       requireSame("The mesh is on other faces of the file", mesh.sources!.map(String), left.map(({ source }) => String(source)));
       requireSame("The bodies were not joined to one", mesh.bodies!.map(({ bodies }) => String(bodies)), ["0,1"]);
-      // The two between them: x-max of the first body and x-min of the second.
-      requireSame("Other faces are gone", mesh.hiddenFaces!.map(String), ["1", String(BOX_FACES.length)]);
+      requireSame("Other faces are gone", mesh.hiddenFaces!.map(String), BETWEEN.map(String));
       return mesh;
+    }
+  };
+}
+
+/** What the two bodies of `sharedBar` are made of, as the app and as theory have it. */
+export const TWO_MATERIALS = { ids: ["mat-steel", "mat-aluminum-6061"], values: [STEEL, ALUMINUM] } as const;
+
+/**
+ * The same bar, still of two bodies, which have the same nodes where they touch.
+ * It goes to the solver as it is: only the triangles on the outside are its surface.
+ */
+export function sharedBar(share: (sizes: MeshSizes) => BodyMesh, lengths: readonly [number, number], side: number, materials?: readonly string[]): Part {
+  const length = lengths[0] + lengths[1];
+  const left = facesOfTwo(lengths, side);
+  return {
+    body: { units: "mm", box: [0, 0, 0, length, side, side], faces: left },
+    materials,
+    mesh: (sizes) => {
+      const mesh = share(sizes);
+      requireSame("The bodies are not two", mesh.bodies!.map(({ bodies }) => String(bodies)), ["0", "1"]);
+      requireSame("They touch on other faces", mesh.walls!.map(({ faces }) => String(faces)), [String(BETWEEN)]);
+      const outside = mesh.walls![0]!.first;
+      // The mesher names a list of faces for each triangle, and here every one is a single face of the file.
+      const places = mesh.sources!.map((of) => left.findIndex(({ source }) => String(source) === String(of)));
+      return { ...mesh, triangles: mesh.triangles.subarray(0, 6 * outside), faces: mesh.faces.subarray(0, outside).map((tag) => places[tag]!) };
     }
   };
 }

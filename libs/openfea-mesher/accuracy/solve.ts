@@ -40,18 +40,28 @@ export function mmPerUnit(units: string): number {
 /** The name that the app gives face `number` of a part. */
 export const faceId = (number: number) => `step-face-${number}`;
 
+/** The name that the app gives body `number` of a file, and its elements. */
+const bodyId = (number: number) => `step-object-${number + 1}`;
+
 /**
  * The mesh as the app keeps it, after its quality gate. The nodes are turned
- * into mm here, because the mesher leaves them in the unit of the part.
+ * into mm here, because the mesher leaves them in the unit of the part. With
+ * `byBody` the elements of each body are apart, as for bodies of other materials.
  */
-export function intake(mesh: BodyMesh, unitInMm: number): CoreVolumeMeshArtifact {
+export function intake(mesh: BodyMesh, unitInMm: number, byBody = false): CoreVolumeMeshArtifact {
+  const bodies = byBody ? mesh.bodies!.map(({ bodies: [first] }) => first!) : [];
   const faceNumbers = [...new Set(mesh.faces)].sort((left, right) => left - right);
   const artifact = parseGmshMeshToCoreVolumeMesh({
     nodeTags: Uint32Array.from({ length: mesh.coordinates.length / 3 }, (_value, node) => node),
     coordinates: mesh.coordinates.map((value) => value * unitInMm),
-    physicalNames: faceNumbers.map((face) => ({ dimension: 2, tag: face, name: faceId(face) })),
+    physicalNames: [
+      ...faceNumbers.map((face) => ({ dimension: 2 as const, tag: face, name: faceId(face) })),
+      ...bodies.map((body) => ({ dimension: 3 as const, tag: body, name: `body:${bodyId(body)}` }))
+    ],
     blocks: [
-      { typeCode: 11, nodes: inGmshOrder(mesh.tets) },
+      ...(byBody
+        ? bodies.map((body) => ({ typeCode: 11, physicalTag: body, nodes: inGmshOrder(mesh.tets.filter((_node, at) => mesh.tetBodies![Math.floor(at / 10)] === body)) }))
+        : [{ typeCode: 11, nodes: inGmshOrder(mesh.tets) }]),
       ...faceNumbers.map((face) => ({ typeCode: 9, physicalTag: face, nodes: trianglesOf(mesh, face) }))
     ]
   }, { units: "mm", sourceSelectionRefs: Object.fromEntries(faceNumbers.map((face) => [faceId(face), { sourceFaceId: faceId(face) }])) });
@@ -183,6 +193,12 @@ export function requireActing(model: OpenFEAModelJson, { load, supports }: Actin
     requireSame(`Support ${index + 1} does not hold the nodes of the face`, nodesHeld, [...new Set(face.flatMap(({ nodes }) => nodes))]);
   });
 }
+
+/** The study with a material for each body of its file. */
+export const withMaterials = (study: Study, materials: readonly string[]): Study => StudySchema.parse({
+  ...study,
+  materialAssignments: materials.map((materialId, body) => ({ ...study.materialAssignments[0]!, id: `material-${body}`, materialId, bodyId: bodyId(body) }))
+});
 
 /** A study of a steel part whose supports and loads name faces by number. */
 export function steelStudy(constraints: { type: Study["constraints"][number]["type"]; face: number; parameters?: object }[], load: { type: "force" | "pressure"; face: number; parameters: object }): Study {

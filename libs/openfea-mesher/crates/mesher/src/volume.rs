@@ -249,7 +249,7 @@ impl SolidMesh<'_> {
 }
 
 /// Rotate a triangle so that its lowest node comes first.
-fn first_low(t: [u32; 3]) -> [u32; 3] {
+pub(crate) fn first_low(t: [u32; 3]) -> [u32; 3] {
     if t[0] < t[1] && t[0] < t[2] {
         t
     } else if t[1] < t[2] {

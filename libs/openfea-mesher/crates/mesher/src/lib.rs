@@ -70,11 +70,14 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
+mod apart;
 pub mod attempt;
 mod bend;
 pub mod carrier;
+mod clash;
 pub mod crease;
 pub mod crossing;
+mod cut;
 pub mod demand;
 mod elements;
 pub mod error;
@@ -93,12 +96,14 @@ pub mod remus;
 mod section;
 pub mod seed;
 mod several;
+mod shared;
 mod shorter;
 pub mod size;
 mod straight;
 pub mod stretch;
 pub mod surface;
 mod sweep;
+mod touch;
 pub mod tree;
 mod truer;
 mod twist;
@@ -113,6 +118,8 @@ pub use openfea_tetra::math::{Point3, Vec3};
 pub use options::MeshOptions;
 pub use quadratic::{QuadraticMesh, QuadraticReport, Straightened, curved_sicn};
 pub use several::{Meshes, mesh_several_with};
+pub use shared::{SharedMesh, SharedPart, Wall, mesh_shared_with};
 pub use stretch::Stretching;
 pub use surface::{SurfaceMesh, SurfaceReport, mesh_surface};
+pub use touch::too_far;
 pub use volume::{SolidMesh, sicn};

@@ -2,7 +2,7 @@
 //!
 //! Any of the bodies can be left out, and any can be joined to one before that.
 //! Those that are not joined have a mesh each and share no nodes, also where
-//! they touch or overlap.
+//! they touch or overlap, unless the caller asks for the same nodes where they touch.
 
 use super::bodies::{bodies_of, names, Body};
 #[cfg(feature = "joining")]
@@ -15,12 +15,14 @@ use crate::{refusal, Refusal};
 use openfea_mesher::part::Part;
 use openfea_mesher::remus::RemusSolid;
 use openfea_mesher::{
-    check_face_sizes, mesh_several_with, FaceSize, MeshOptions, Outcome, SizedFace, Unused,
+    check_face_sizes, mesh_several_with, mesh_shared_with, too_far, FaceSize, MeshError,
+    MeshOptions, Outcome, Point3, SharedMesh, SizedFace, Unused,
 };
+use remus_topology::explorer::solid_vertices;
 use remus_topology::solid::SolidId;
 use remus_topology::Topology;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// Which bodies of a file to mesh, by the numbers that `read_step` gives them.
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -30,6 +32,9 @@ pub struct Selection {
     pub only: Option<Vec<u32>>,
     /// Which of them to join first, or none.
     pub fuse: Option<Fuse>,
+    /// Whether they have the same nodes where they touch.
+    #[serde(default)]
+    pub share: bool,
 }
 
 /// The bodies to join before they are meshed.
@@ -49,7 +54,7 @@ pub enum Touching {
     Touching,
 }
 
-/// The meshes of the bodies, which share no nodes.
+/// The meshes of the bodies, each with nodes of its own.
 #[derive(Debug)]
 pub struct BodiesMesh {
     /// In the order of the first body of each.
@@ -65,6 +70,33 @@ pub struct BodiesMesh {
     pub face_sizes: Vec<(SizedFace, bool)>,
     /// The most nodes allowed, for all of them.
     pub max_nodes: Option<usize>,
+    /// Which nodes are the same, if that was asked for.
+    pub shared: Option<Shared>,
+}
+
+/// How the meshes of bodies that share nodes are one.
+#[derive(Debug)]
+pub struct Shared {
+    /// All nodes, each once.
+    pub positions: Vec<Point3>,
+    /// Where the nodes of each body are in that list.
+    pub nodes: Vec<Vec<u32>>,
+    pub walls: Vec<SharedWall>,
+    /// The elements of all bodies were made larger together.
+    pub coarsening: Option<Coarsening>,
+}
+
+/// Where two bodies touch.
+#[derive(Debug)]
+pub struct SharedWall {
+    /// Places in [`BodiesMesh::bodies`].
+    pub meshes: [usize; 2],
+    /// The faces of the file that are there, those of each body.
+    pub faces: [Vec<u32>; 2],
+    /// The place of all of them in [`BodiesMesh::faces`].
+    pub tag: u32,
+    /// The boundary triangles of each body there, in the same order.
+    pub triangles: [Vec<u32>; 2],
 }
 
 /// A body, or several that were joined.
@@ -185,6 +217,20 @@ impl Sizes {
     }
 }
 
+/// The reason where a solid is too far from the origin for a mesh.
+#[cold]
+#[inline(never)]
+fn far_away(topology: &Topology, solids: &[SolidId]) -> Option<Refusal> {
+    solids.iter().find_map(|solid| {
+        let corners = solid_vertices(topology, *solid).ok()?.into_iter();
+        let place = |corner| {
+            let at = topology.vertex(corner).ok()?.point();
+            Some(Point3::new(at.x(), at.y(), at.z()))
+        };
+        too_far(&corners.map(place).collect::<Option<Vec<_>>>()?).map(refused)
+    })
+}
+
 pub(super) fn mesh_bodies(
     topology: &mut Topology,
     solids: &[SolidId],
@@ -197,7 +243,12 @@ pub(super) fn mesh_bodies(
     if selection.fuse.is_some() {
         return Err(can_not_join());
     }
-    let all = bodies_of(topology, solids, balls)?;
+    let all = bodies_of(topology, solids, balls);
+    let all = all.map_err(|error| {
+        // Where the places of the bodies count, rounding of them is the better reason.
+        let far = selection.share.then(|| far_away(topology, solids));
+        far.flatten().unwrap_or(error)
+    })?;
     if all.is_empty() {
         return Err(refusal("no-solids", "the file holds no solids"));
     }
@@ -225,13 +276,41 @@ pub(super) fn mesh_bodies(
         .zip(&every)
         .map(|(part, sizes)| (part as &dyn Part, &sizes[..]))
         .collect();
-    let made = mesh_several_with(&asked, options).map_err(|(k, error)| {
+    let of = |which: &[usize], error: MeshError| {
         let Refusal { code, message } = refused(error);
-        refusal(code, format!("{}: {message}", names(&ready[k].bodies)))
-    })?;
+        let bodies: BTreeSet<u32> = which
+            .iter()
+            .flat_map(|&k| ready[k].bodies.clone())
+            .collect();
+        let bodies: Vec<u32> = bodies.into_iter().collect();
+        if bodies.is_empty() {
+            return refusal(code, message);
+        }
+        refusal(code, format!("{}: {message}", names(&bodies)))
+    };
+    let (made, mut shared): (Vec<BodyMesh>, _) = if selection.share {
+        let made = mesh_shared_with(&asked, options).map_err(|(which, error)| of(&which, error))?;
+        let (made, shared) = apart(made, &ready);
+        (made, Some(shared))
+    } else {
+        let made = mesh_several_with(&asked, options).map_err(|(k, error)| of(&[k], error))?;
+        (
+            made.into_iter()
+                .map(|(solid_mesh, mesh)| finished(solid_mesh, mesh))
+                .collect(),
+            None,
+        )
+    };
 
-    let faces: BTreeSet<&Vec<u32>> = ready.iter().flat_map(|body| &body.faces).collect();
-    let faces: Vec<Vec<u32>> = faces.into_iter().cloned().collect();
+    let mut faces: BTreeSet<Vec<u32>> =
+        ready.iter().flat_map(|body| &body.faces).cloned().collect();
+    let walls = || shared.iter().flat_map(|shared| &shared.walls);
+    faces.extend(walls().map(SharedWall::both));
+    let faces: Vec<Vec<u32>> = faces.into_iter().collect();
+    let place = |set: &Vec<u32>| faces.binary_search(set).unwrap_or_default() as u32;
+    for wall in shared.iter_mut().flat_map(|shared| &mut shared.walls) {
+        wall.tag = place(&wall.both());
+    }
     let seen: BTreeSet<u32> = faces.iter().flatten().copied().collect();
     let is_meshed = |body: &&Body| ready.iter().any(|r| r.bodies.contains(&body.bodies[0]));
     let theirs = all
@@ -245,12 +324,10 @@ pub(super) fn mesh_bodies(
 
     let mut on_faces: HashMap<u32, SizedFace> = HashMap::new();
     let mut bodies = Vec::with_capacity(ready.len());
-    for ((body, own), (solid_mesh, mesh)) in ready.iter().zip(&own).zip(made) {
-        let mut mesh = finished(solid_mesh, mesh);
+    for ((body, own), mut mesh) in ready.iter().zip(&own).zip(made) {
         let sized = in_numbers(&own.asked, &own.each, &mesh.face_sizes, &mesh.mesh);
         mesh.face_sizes.clear();
         on_faces.extend(sized.into_iter().map(|sized| (sized.face, sized)));
-        let place = |set: &Vec<u32>| faces.binary_search(set).unwrap_or_default() as u32;
         let numbers: Vec<u32> = body.faces.iter().map(place).collect();
         super::renumber(&mut mesh.mesh, &numbers);
         bodies.push(MeshedBody {
@@ -281,7 +358,59 @@ pub(super) fn mesh_bodies(
         hidden_faces: hidden.into_iter().collect(),
         face_sizes,
         max_nodes: options.max_nodes,
+        shared,
     })
+}
+
+/// The mesh of each body, and what they have in common.
+fn apart(made: SharedMesh, ready: &[Body]) -> (Vec<BodyMesh>, Shared) {
+    let coarsening = made.coarsened.map(Coarsening::from);
+    let walls = made.walls.into_iter().map(|wall| SharedWall {
+        meshes: wall.parts,
+        faces: [0, 1].map(|k| ready[wall.parts[k]].faces[wall.faces[k] as usize].clone()),
+        tag: 0,
+        triangles: wall.triangles,
+    });
+    let walls = walls.collect();
+    let (mut meshes, mut nodes) = (Vec::new(), Vec::new());
+    for part in made.parts {
+        nodes.push(part.nodes);
+        meshes.push(BodyMesh {
+            mesh: part.mesh,
+            coarsening,
+            stretching: None,
+            face_sizes: part.sized_faces,
+        });
+    }
+    let shared = Shared {
+        positions: made.positions,
+        nodes,
+        walls,
+        coarsening,
+    };
+    (meshes, shared)
+}
+
+impl SharedWall {
+    /// The faces of both bodies, in ascending order.
+    fn both(&self) -> Vec<u32> {
+        let mut both = self.faces.concat();
+        both.sort_unstable();
+        both
+    }
+}
+
+/// What the answer says about each common wall.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct WallMade<'a> {
+    /// The two bodies, as the elements name them.
+    bodies: [u32; 2],
+    /// The faces of the file there, those of each.
+    faces: &'a [Vec<u32>; 2],
+    /// Its first triangle and how many there are.
+    first: usize,
+    triangles: usize,
 }
 
 /// What the answer says about each of the meshes.
@@ -307,6 +436,9 @@ pub(super) fn encode(answer: &Result<BodiesMesh, Refusal>) -> Vec<u8> {
         Ok(made) => made,
         Err(refusal) => return encoded(&Header::refused(refusal), Vec::new()),
     };
+    if let Some(shared) = &made.shared {
+        return encode_shared(made, shared);
+    }
     let meshes = || made.bodies.iter().map(|body| &body.mesh.mesh);
     let mut data = Vec::new();
     for mesh in meshes() {
@@ -341,13 +473,6 @@ pub(super) fn encode(answer: &Result<BodiesMesh, Refusal>) -> Vec<u8> {
     let bodies: Vec<BodyMade<'_>> = made.bodies.iter().map(BodyMade::from).collect();
     let sum = |of: fn(&BodyMade<'_>) -> usize| bodies.iter().map(of).sum();
     let sicn = bodies.iter().map(|body| body.min_sicn);
-    let face_sizes = made.face_sizes.iter().map(|(sized, is_hidden)| {
-        let mut said = FaceSizeMade::from(sized);
-        if *is_hidden {
-            said.unused = Some("not-meshed");
-        }
-        said
-    });
     let header = Header {
         nodes: sum(|body| body.nodes),
         tets: sum(|body| body.tets),
@@ -356,10 +481,93 @@ pub(super) fn encode(answer: &Result<BodiesMesh, Refusal>) -> Vec<u8> {
         coarsening: made.coarsening(),
         stretching: made.stretching(),
         straightened: meshes().flat_map(straight_edges).collect(),
-        face_sizes: face_sizes.collect(),
+        face_sizes: made.said_of_sizes(),
         faces: Some(&made.faces),
         hidden_faces: Some(&made.hidden_faces),
         bodies: Some(bodies),
+        ..Header::default()
+    };
+    encoded(&header, data)
+}
+
+/// The answer where bodies share nodes. Every node is in it once. The triangles are
+/// those on the outside of each body, and then those of each common wall, once and
+/// seen from the first of its two bodies.
+fn encode_shared(made: &BodiesMesh, shared: &Shared) -> Vec<u8> {
+    let mut data = Vec::new();
+    let coordinates = shared.positions.iter().flat_map(|point| point.0);
+    coordinates.for_each(|value| data.extend(value.to_le_bytes()));
+    let meshes = || {
+        let meshes = made.bodies.iter().map(|body| &body.mesh.mesh);
+        meshes.zip(&shared.nodes)
+    };
+    for (mesh, nodes) in meshes() {
+        let corners = mesh.tets.iter().flatten();
+        words(&mut data, corners.map(|node| nodes[*node as usize]));
+    }
+    let mut on_walls: Vec<HashSet<u32>> = vec![HashSet::new(); made.bodies.len()];
+    for wall in &shared.walls {
+        for (mesh, triangles) in wall.meshes.iter().zip(&wall.triangles) {
+            on_walls[*mesh].extend(triangles);
+        }
+    }
+    let mut bodies: Vec<BodyMade<'_>> = made.bodies.iter().map(BodyMade::from).collect();
+    let mut tags = Vec::new();
+    let six = |k: usize, t: u32| {
+        let own = made.bodies[k].mesh.mesh.triangles[t as usize];
+        own.map(|node| shared.nodes[k][node as usize])
+    };
+    for (k, body) in bodies.iter_mut().enumerate() {
+        let before = tags.len();
+        for (t, tag) in (0..).zip(&made.bodies[k].mesh.mesh.tags) {
+            if !on_walls[k].contains(&t) {
+                words(&mut data, six(k, t).into_iter());
+                tags.push(*tag);
+            }
+        }
+        body.triangles = tags.len() - before;
+    }
+    let mut walls = Vec::with_capacity(shared.walls.len());
+    for wall in &shared.walls {
+        walls.push(WallMade {
+            bodies: wall.meshes.map(|k| made.bodies[k].bodies[0]),
+            faces: &wall.faces,
+            first: tags.len(),
+            triangles: wall.triangles[0].len(),
+        });
+        for t in &wall.triangles[0] {
+            words(&mut data, six(wall.meshes[0], *t).into_iter());
+            tags.push(wall.tag);
+        }
+    }
+    words(&mut data, tags.iter().copied());
+    for body in &made.bodies {
+        let own = std::iter::repeat(body.bodies[0]);
+        words(&mut data, own.take(body.mesh.mesh.tets.len()));
+    }
+    // An edge on a common wall is one for both.
+    let mut seen = HashSet::new();
+    let straightened = meshes().flat_map(|(mesh, nodes)| {
+        let edges = mesh.straightened.iter().zip(straight_edges(mesh));
+        edges.map(|(edge, said)| (nodes[edge.node as usize], said))
+    });
+    let straightened = straightened.filter(|(node, _)| seen.insert(*node));
+    let straightened = straightened.map(|(_, said)| said).collect();
+    let header = Header {
+        nodes: shared.positions.len(),
+        tets: bodies.iter().map(|body| body.tets).sum(),
+        triangles: tags.len(),
+        min_sicn: bodies
+            .iter()
+            .map(|body| body.min_sicn)
+            .fold(f64::INFINITY, f64::min),
+        coarsening: shared.coarsening,
+        straightened,
+        face_sizes: made.said_of_sizes(),
+        faces: Some(&made.faces),
+        hidden_faces: Some(&made.hidden_faces),
+        bodies: Some(bodies),
+        walls: Some(walls),
         ..Header::default()
     };
     encoded(&header, data)
@@ -387,6 +595,17 @@ impl<'a> From<&'a MeshedBody> for BodyMade<'a> {
 }
 
 impl BodiesMesh {
+    fn said_of_sizes(&self) -> Vec<FaceSizeMade> {
+        let all = self.face_sizes.iter().map(|(sized, is_hidden)| {
+            let mut said = FaceSizeMade::from(sized);
+            if *is_hidden {
+                said.unused = Some("not-meshed");
+            }
+            said
+        });
+        all.collect()
+    }
+
     /// Nodes that all bodies need at the sizes asked for, if that is known.
     fn needed(&self) -> Option<usize> {
         let needed = |body: &MeshedBody| {
@@ -599,6 +818,130 @@ mod tests {
             let tags: Vec<u32> = alone.tags.iter().map(|tag| tag + 6 * k as u32).collect();
             assert_eq!(mesh.tags, tags);
         }
+    }
+
+    /// One list of nodes, the wall once, and both bodies name their faces as before.
+    #[test]
+    fn bodies_share_the_nodes_of_their_common_wall() {
+        let [x0, x1, ..] = block_faces().map(|k| k as u32);
+        let made = two_blocks().mesh(10.0, r#"{"share": true}"#).unwrap();
+        assert!(near(volumes(&made)[0], 24_000.0) && near(volumes(&made)[1], 16_000.0));
+        assert!(made.hidden_faces.is_empty());
+        let shared = made.shared.as_ref().unwrap();
+        let [wall] = &shared.walls[..] else {
+            panic!("{:?}", shared.walls)
+        };
+        assert_eq!(wall.meshes, [0, 1]);
+        assert_eq!(wall.faces, [vec![x1], vec![6 + x0]]);
+        let mut both = vec![x1, 6 + x0];
+        both.sort_unstable();
+        assert_eq!(made.faces[wall.tag as usize], both);
+        // The mesh of each body still has all of its faces.
+        let areas = areas(&made);
+        assert!(near(areas[&vec![x1]], 400.0) && near(areas[&vec![6 + x0]], 400.0));
+
+        let answer = encode(&Ok(made));
+        let length = u32::from_le_bytes(answer[..4].try_into().unwrap()) as usize;
+        let header: serde_json::Value = serde_json::from_slice(&answer[4..4 + length]).unwrap();
+        let count = |name: &str| header[name].as_u64().unwrap() as usize;
+        let (nodes, tets, triangles) = (count("nodes"), count("tets"), count("triangles"));
+        assert_eq!(
+            answer.len(),
+            4 + length + 24 * nodes + 40 * tets + 28 * triangles + 4 * tets
+        );
+        let wall = &header["walls"][0];
+        assert_eq!(wall["bodies"], serde_json::json!([0, 1]));
+        assert_eq!(wall["faces"], serde_json::json!([[x1], [6 + x0]]));
+        let on_it = wall["triangles"].as_u64().unwrap() as usize;
+        assert_eq!(wall["first"].as_u64().unwrap() as usize + on_it, triangles);
+        let bodies = header["bodies"].as_array().unwrap();
+        let sum = |name: &str| {
+            bodies
+                .iter()
+                .map(|b| b[name].as_u64().unwrap())
+                .sum::<u64>()
+        };
+        assert_eq!(sum("triangles") as usize + on_it, triangles);
+        assert_eq!(sum("tets") as usize, tets);
+        assert!(sum("nodes") as usize > nodes);
+    }
+
+    #[test]
+    fn bodies_with_no_common_wall_are_refused_by_number() {
+        let refused = |parts: Parts, selection: &str| {
+            let Refusal { code, message } = parts.mesh(10.0, selection).unwrap_err();
+            (code, message)
+        };
+        let share = r#"{"share": true}"#;
+        let block = || Parts::new().block([0.0; 3], [60.0, 20.0, 20.0]);
+        let over = || block().block([50.0, 0.0, 0.0], [40.0, 20.0, 20.0]);
+        let (code, message) = refused(over(), share);
+        assert_eq!(code, "unsupported");
+        assert!(
+            message.starts_with("bodies 1 and 2: they overlap at ("),
+            "{message}"
+        );
+        // Only what is meshed has to fit.
+        assert!(over().mesh(10.0, r#"{"only": [1], "share": true}"#).is_ok());
+        let (code, message) = refused(block().block([60.001, 0.0, 0.0], [40.0, 20.0, 20.0]), share);
+        assert_eq!(code, "unsupported");
+        assert!(message.contains("they are 1.00e-3 apart"), "{message}");
+        let (code, message) = refused(block().block([60.0, 20.0, 0.0], [40.0, 20.0, 20.0]), share);
+        assert_eq!(code, "unsupported");
+        assert!(
+            message.contains("only along a line or at a point"),
+            "{message}"
+        );
+        let without = two_blocks().mesh(10.0, r#"{"share": false}"#).unwrap();
+        assert!(without.shared.is_none());
+    }
+
+    /// Bolts thinner than their holes touch the plate with their heads. Each keeps more
+    /// nodes around the narrow strip between its shank and the rim of the hole than
+    /// the plate has there, which then gets them too.
+    #[test]
+    fn a_bolt_with_clearance_shares_what_is_under_its_head() {
+        let mut parts = Parts::new();
+        let topology = &mut parts.0;
+        let mut plate = make_box(topology, 110.0, 30.0, 14.0).unwrap();
+        let mut bolts = Vec::new();
+        for k in 0..3 {
+            let to = |z: f64| Mat4::translation(20.0 + 35.0 * f64::from(k), 15.0, z);
+            let mut rod = |radius: f64, height: f64, z: f64| {
+                let solid = make_cylinder(topology, radius, height).unwrap();
+                transform_solid(topology, solid, &to(z)).unwrap();
+                solid
+            };
+            let (hole, shank, head) = (
+                rod(4.0, 16.0, -1.0),
+                rod(3.8, 16.0, 0.0),
+                rod(7.0, 5.0, 14.0),
+            );
+            plate = boolean(topology, BooleanOp::Cut, plate, hole).unwrap();
+            bolts.push(boolean(topology, BooleanOp::Fuse, shank, head).unwrap());
+        }
+        parts.1 = vec![plate];
+        parts.1.extend(bolts);
+        for size in [4.0, 6.0, 8.0] {
+            let made = parts.mesh(size, r#"{"share": true}"#).unwrap();
+            let walls = &made.shared.as_ref().unwrap().walls;
+            let pairs: Vec<_> = walls.iter().map(|wall| wall.meshes).collect();
+            assert_eq!(pairs, [[0, 1], [0, 2], [0, 3]], "{size}");
+        }
+    }
+
+    /// Groups are joined first, and then share the walls that are left.
+    #[test]
+    #[cfg(feature = "joining")]
+    fn joined_bodies_share_nodes_with_the_others() {
+        let three = two_blocks().block([0.0, 20.0, 0.0], [100.0, 10.0, 20.0]);
+        let made = three
+            .mesh(10.0, r#"{"fuse": [[0, 1]], "share": true}"#)
+            .unwrap();
+        assert_eq!(made.bodies.len(), 2);
+        let walls = &made.shared.as_ref().unwrap().walls;
+        assert!(!walls.is_empty() && walls.iter().all(|wall| wall.meshes == [0, 1]));
+        assert!(near(volumes(&made)[0], 40_000.0) && near(volumes(&made)[1], 20_000.0));
     }
 
     #[test]

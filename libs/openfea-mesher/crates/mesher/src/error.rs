@@ -151,6 +151,89 @@ pub enum MeshError {
     /// The solid mesh failed its own checks.
     #[error("the solid mesh is not usable: {0}")]
     BadVolume(VolumeDefect),
+
+    /// Two parts can not share the nodes where they touch.
+    #[error(transparent)]
+    Wall(#[from] WallDefect),
+}
+
+/// Why parts can not share the nodes where they touch.
+#[derive(Debug, Clone, Copy, PartialEq, thiserror::Error)]
+pub enum WallDefect {
+    /// There is material of both in one place.
+    #[error("they overlap at ({}, {}, {})", at.0[0], at.0[1], at.0[2])]
+    Overlap {
+        /// Such a place.
+        at: Point3,
+    },
+    /// They are too far apart to touch and too close to be apart.
+    #[error(
+        "they are {distance:.2e} apart at ({}, {}, {}): up to {touching:.2e} they \
+         would count as touching, and from {apart:.2e} on as apart",
+        at.0[0], at.0[1], at.0[2]
+    )]
+    Gap {
+        /// A place where they are as close as that.
+        at: Point3,
+        /// The distance.
+        distance: f64,
+        /// Up to this they touch.
+        touching: f64,
+        /// From this on they are apart.
+        apart: f64,
+    },
+    /// They touch where neither has a face on the other.
+    #[error(
+        "they touch only along a line or at a point, at ({}, {}, {}), and have no \
+         wall in common there",
+        at.0[0], at.0[1], at.0[2]
+    )]
+    Line {
+        /// A place there.
+        at: Point3,
+    },
+    /// Edges of two parts are so close to each other, or cross at such a small
+    /// angle, that it is not known where a common wall ends.
+    #[error(
+        "their edges run too close to each other at ({}, {}, {}) to tell where the \
+         common wall ends",
+        at.0[0], at.0[1], at.0[2]
+    )]
+    Unclear {
+        /// A place there.
+        at: Point3,
+    },
+    /// They are apart, and their elements would not be.
+    #[error(
+        "their elements would overlap at ({}, {}, {}), where they are {gap:.2e} apart: \
+         the elements are too coarse for that gap",
+        at.0[0], at.0[1], at.0[2]
+    )]
+    Coarse {
+        /// A place there.
+        at: Point3,
+        /// The distance of their faces.
+        gap: f64,
+    },
+    /// Rounding of their coordinates is about as large as the distance at which they
+    /// would count as touching.
+    #[error(
+        "too far from the origin to tell what touches: places are only known to \
+         {rounding:.2e} there"
+    )]
+    Far {
+        /// How exact their places are.
+        rounding: f64,
+    },
+    /// The nodes of a common wall did not come out the same for both.
+    #[error(
+        "the nodes of their common wall at ({}, {}, {}) are not the same for both",
+        at.0[0], at.0[1], at.0[2]
+    )]
+    Uneven {
+        /// A place on it.
+        at: Point3,
+    },
 }
 
 /// A mesh with larger or longer elements than asked for that was not usable.
