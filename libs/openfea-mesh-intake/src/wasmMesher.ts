@@ -20,6 +20,20 @@ import type { GmshElementBlock, GmshMesh, GmshPhysicalName } from "./gmshMeshPar
 import { MESH_QUALITY_REJECT_MIN_SICN } from "./meshQualityGate";
 import { CURVATURE_MIN_SIZE_RATIO, meshNodeBudget, sizeWithinNodeBudget } from "./meshSizing";
 import { matchStepBodies, StepBodyMatchError, type StepBodyBounds, type StepBodyShape } from "./stepBodyMatching";
+import {
+  acceptedStepRepair,
+  assertBoundedStepInput,
+  leastVolumeMm3,
+  STEP_GEOMETRY_REPAIR_LOST_VOLUME_ERROR_NAME,
+  StepGeometryError,
+  stepGeometryInspection,
+  type StepGeometryInspection,
+  type StepGeometryInspectionWithPreview,
+  type StepGeometryRepairReport,
+  type StepGeometryRepairResult,
+  type StepSurfacePreview,
+  type StepSurfacePreviewMesh
+} from "./stepGeometry";
 
 type GmshWasmModule = typeof import("@loumalouomega/gmsh-wasm");
 export type GmshApi = Awaited<ReturnType<GmshWasmModule["default"]>>;
@@ -151,69 +165,6 @@ export type StepMultiBodyFusionReport = {
   fusedVolumeCount: number;
 };
 
-export type StepGeometryInspection = {
-  status: "solid" | "open_shell" | "invalid";
-  volumeCount: number;
-  surfaceCount: number;
-  orphanSurfaceCount: number;
-  openBoundaryCurveCount: number;
-  surfaceMeshValid: boolean;
-  repairable: boolean;
-  issue?: "no_solid_volume" | "open_boundaries" | "orphan_surfaces" | "degenerate_volume" | "invalid_surface_loop" | "import_failed";
-  message?: string;
-};
-
-/**
- * Renderable surface tessellation produced by the same Gmsh/OCC import used
- * for STEP topology inspection. Face ranges use inclusive triangle ordinals,
- * matching occt-import-js' `brep_faces` contract.
- */
-export type StepSurfacePreviewMesh = {
-  name: string;
-  positions: Float32Array;
-  indices: Uint32Array;
-  faceRanges: Array<{ first: number; last: number }>;
-};
-
-export type StepSurfacePreview = {
-  meshes: StepSurfacePreviewMesh[];
-};
-
-export type StepGeometryInspectionWithPreview = {
-  inspection: StepGeometryInspection;
-  surfacePreview?: StepSurfacePreview;
-};
-
-export type StepGeometryRepairReport = {
-  method: "heal" | "heal_and_cap";
-  profile: "automatic" | "quality" | "explicit";
-  toleranceMm: number;
-  cappedSurfaceCount: number;
-  originalVolumeCount: number;
-  repairedVolumeCount: number;
-  originalOpenBoundaryCurveCount: number;
-  repairedOpenBoundaryCurveCount: number;
-  originalOrphanSurfaceCount: number;
-  repairedOrphanSurfaceCount: number;
-  originalVolumeMm3?: number;
-  repairedVolumeMm3?: number;
-  relativeVolumeChange?: number;
-  relativeBoundsChange: number;
-};
-
-export type StepGeometryRepairResult = {
-  stepContent: Uint8Array;
-  inspection: StepGeometryInspection;
-  repair: StepGeometryRepairReport;
-};
-
-export class StepGeometryError extends Error {
-  override name = "StepGeometryError";
-}
-
-/** Stable marker for the repair path that starts with a volume but loses it while sewing. */
-export const STEP_GEOMETRY_REPAIR_LOST_VOLUME_ERROR_NAME = "StepGeometryRepairLostVolume";
-
 /** Per-body identity failures are not open-surface problems; their own action replaces that advice. */
 const ONE_MATERIAL_ACTION = "use one material for the whole part.";
 const CLOSE_THE_GAPS_ACTION =
@@ -321,7 +272,6 @@ export async function meshGeoScriptToMshV2(geoScript: string, options: MeshWasmO
 const QUALITY_SIZE_MULTIPLIERS = [1, 3 / 2, 2 / 3, 4 / 9] as const;
 /** Sizes tried when the requested one needs more nodes than the solver takes. */
 const MAX_BUDGET_ATTEMPTS = 5;
-const MAX_STEP_INPUT_BYTES = 32 * 1024 * 1024;
 const MAX_AUTOMATIC_FUSION_VOLUMES = 32;
 const MAX_EXPLICIT_FUSION_VOLUMES = 32;
 /**
@@ -568,17 +518,6 @@ export function stepMeshFailureAfterRepairAttempt(standardError: unknown, repair
   return new StepGeometryError(
     `${messageOf(standardError)} Joining its faces within 0.05 mm was tried too, but did not close the part. ${CLOSE_THE_GAPS_ACTION}`
   );
-}
-
-export function stepGeometryNoRepairedVolumeError(originalVolumeCount: number, toleranceMm: number): StepGeometryError {
-  if (originalVolumeCount <= 0) {
-    return new StepGeometryError("The part still has open faces after its gaps were closed, so it is not a solid body.");
-  }
-  const error = new StepGeometryError(
-    `The faces of this part could not be joined within ${formatToleranceMm(toleranceMm)} mm, so it was left as it was.`
-  );
-  error.name = STEP_GEOMETRY_REPAIR_LOST_VOLUME_ERROR_NAME;
-  return error;
 }
 
 /**
@@ -1128,111 +1067,25 @@ async function inspectStepGeometrySession(
       gmsh.model.occ.importShapes("/inspect.step", false);
       gmsh.model.occ.synchronize();
     } catch {
-      return { inspection: {
-        status: "invalid",
-        volumeCount: 0,
-        surfaceCount: 0,
-        orphanSurfaceCount: 0,
-        openBoundaryCurveCount: 0,
-        surfaceMeshValid: false,
-        repairable: false,
-        issue: "import_failed",
-        message: "This STEP file could not be read. It may be damaged; export it again."
-      } };
+      return { inspection: stepGeometryInspection("unreadable") };
     }
-
-    const volumeCount = entityTags(gmsh, 3).length;
-    const surfaceCount = entityTags(gmsh, 2).length;
-    if (volumeCount === 0 && surfaceCount === 0) {
-      return { inspection: {
-        status: "invalid",
-        volumeCount: 0,
-        surfaceCount: 0,
-        orphanSurfaceCount: 0,
-        openBoundaryCurveCount: 0,
-        surfaceMeshValid: false,
-        repairable: false,
-        issue: "import_failed",
-        message: "The STEP file has no solid body and no faces."
-      } };
-    }
-    const orphanSurfaceCount = orphanSurfaceTags(gmsh).length;
-    const openBoundaryCurveCount = openBoundaryCurveTags(gmsh).length;
-    let surfaceMeshValid = true;
-    let surfaceMeshError = "";
+    const counted = {
+      volumeCount: entityTags(gmsh, 3).length,
+      surfaceCount: entityTags(gmsh, 2).length,
+      orphanSurfaceCount: orphanSurfaceTags(gmsh).length,
+      openBoundaryCurveCount: openBoundaryCurveTags(gmsh).length,
+      hasBodyWithoutVolume: hasDegenerateVolumes(gmsh)
+    };
+    if (counted.volumeCount === 0 && counted.surfaceCount === 0) return { inspection: stepGeometryInspection(counted) };
     try {
       gmsh.model.mesh.generate(2);
     } catch (error) {
-      surfaceMeshValid = false;
-      surfaceMeshError = messageOf(error);
+      return { inspection: stepGeometryInspection({ ...counted, surfaceFault: messageOf(error) }) };
     }
-
-    if (!surfaceMeshValid) {
-      return { inspection: {
-        status: "open_shell",
-        volumeCount,
-        surfaceCount,
-        orphanSurfaceCount,
-        openBoundaryCurveCount,
-        surfaceMeshValid,
-        repairable: false,
-        issue: "invalid_surface_loop",
-        message: `The part has an open or damaged face: ${surfaceMeshError}`
-      } };
-    }
-    const surfacePreview = includePreview ? stepSurfacePreviewFromGmsh(gmsh) : undefined;
-    if (volumeCount === 0) {
-      return { inspection: {
-        status: "open_shell",
-        volumeCount,
-        surfaceCount,
-        orphanSurfaceCount,
-        openBoundaryCurveCount,
-        surfaceMeshValid,
-        repairable: false,
-        issue: "no_solid_volume",
-        message: "The part has gaps between its faces, so it is not a closed solid yet."
-      }, ...(surfacePreview ? { surfacePreview } : {}) };
-    }
-    if (hasDegenerateVolumes(gmsh)) {
-      return { inspection: {
-        status: "invalid",
-        volumeCount,
-        surfaceCount,
-        orphanSurfaceCount,
-        openBoundaryCurveCount,
-        surfaceMeshValid,
-        repairable: false,
-        issue: "degenerate_volume",
-        message: "The STEP file has a solid body without volume."
-      }, ...(surfacePreview ? { surfacePreview } : {}) };
-    }
-    if (orphanSurfaceCount > 0) {
-      return { inspection: {
-        status: "open_shell",
-        volumeCount,
-        surfaceCount,
-        orphanSurfaceCount,
-        openBoundaryCurveCount,
-        surfaceMeshValid,
-        repairable: false,
-        issue: "orphan_surfaces",
-        message: `The STEP file has ${orphanSurfaceCount.toLocaleString()} open ${orphanSurfaceCount === 1 ? "surface that belongs" : "surfaces that belong"} to no solid body.`
-      }, ...(surfacePreview ? { surfacePreview } : {}) };
-    }
-    return { inspection: {
-      status: "solid",
-      volumeCount,
-      surfaceCount,
-      orphanSurfaceCount: 0,
-      // Periodic/seam curves on otherwise valid OCC solids do not always
-      // cancel in getBoundary(combined=true). A real volume plus a successful
-      // 2D mesh is the authoritative health gate; retain the count only as a
-      // diagnostic instead of false-flagging healthy fillets/cylinders.
-      openBoundaryCurveCount,
-      surfaceMeshValid: true,
-      repairable: false
-    }, ...(surfacePreview ? { surfacePreview } : {}) };
+    return {
+      inspection: stepGeometryInspection(counted),
+      ...(includePreview ? { surfacePreview: stepSurfacePreviewFromGmsh(gmsh) } : {})
+    };
   } finally {
     safeFinalize(gmsh);
   }
@@ -1375,18 +1228,14 @@ function repairImportedStepGeometry(
   profile: StepGeometryRepairReport["profile"],
   allowSurfacePatches: boolean
 ): StepGeometryRepairReport {
-  const originalVolumeCount = entityTags(gmsh, 3).length;
-  const originalOpenBoundaryCurveCount = openBoundaryCurveTags(gmsh).length;
-  const originalOrphanSurfaceCount = orphanSurfaceTags(gmsh).length;
-  const originalVolumeMm3 = occVolume(gmsh);
-  const originalBoundsDiagonal = modelBoundingBoxDiagonal(gmsh);
+  const before = measures(gmsh);
   // STEP coordinates in this app are millimetres. Ordinary automatic repair
   // only closes exporter-scale cracks. Quality repair may remove sliver edges
   // up to 0.05 mm, but retains the strict automatic bounds/volume-change
   // guards and never invents a cap. The explicit profile is user-requested.
   const toleranceMm = profile === "automatic"
-    ? Math.min(0.01, Math.max(1e-8, originalBoundsDiagonal * 1e-5))
-    : Math.min(0.05, Math.max(1e-7, originalBoundsDiagonal * 1e-3));
+    ? Math.min(0.01, Math.max(1e-8, before.diagonalMm * 1e-5))
+    : Math.min(0.05, Math.max(1e-7, before.diagonalMm * 1e-3));
   gmsh.model.occ.healShapes([], toleranceMm, true, true, true, true, true);
   gmsh.model.occ.synchronize();
 
@@ -1420,53 +1269,22 @@ function repairImportedStepGeometry(
     }
   }
 
-  const repairedVolumeCount = entityTags(gmsh, 3).length;
-  const repairedOpenBoundaryCurveCount = openBoundaryCurveTags(gmsh).length;
-  const repairedOrphanSurfaceCount = orphanSurfaceTags(gmsh).length;
-  if (repairedVolumeCount === 0) {
-    throw stepGeometryNoRepairedVolumeError(originalVolumeCount, toleranceMm);
-  }
-  if (repairedOrphanSurfaceCount > 0) {
-    throw new StepGeometryError(`Closing the gaps left ${repairedOrphanSurfaceCount.toLocaleString()} open ${repairedOrphanSurfaceCount === 1 ? "surface" : "surfaces"} outside the solid body.`);
-  }
-  if (hasDegenerateVolumes(gmsh)) {
-    throw new StepGeometryError("Closing the gaps left a solid body without volume.");
-  }
-  const repairedVolumeMm3 = occVolume(gmsh);
-  const repairedBoundsDiagonal = modelBoundingBoxDiagonal(gmsh);
-  const minimumMeaningfulVolumeMm3 = Math.max(repairedBoundsDiagonal ** 3 * 1e-12, 1e-12);
-  if (repairedVolumeMm3 === undefined || repairedVolumeMm3 <= minimumMeaningfulVolumeMm3) {
-    throw new StepGeometryError("Closing the gaps left a solid body without volume, so the part cannot be used.");
-  }
-  const relativeBoundsChange = relativeChange(originalBoundsDiagonal, repairedBoundsDiagonal);
-  const relativeVolumeChange = originalVolumeMm3 !== undefined
-    ? relativeChange(originalVolumeMm3, repairedVolumeMm3)
-    : undefined;
-  const isAutomatic = profile !== "explicit";
-  const maxBoundsChange = isAutomatic ? 0.005 : 0.02;
-  const maxVolumeChange = isAutomatic ? 0.01 : 0.05;
-  if (relativeBoundsChange > maxBoundsChange || (relativeVolumeChange !== undefined && relativeVolumeChange > maxVolumeChange)) {
-    throw new StepGeometryError(
-      `Closing the gaps changed the part too much (size ${(relativeBoundsChange * 100).toFixed(2)}%` +
-        `${relativeVolumeChange !== undefined ? `, volume ${(relativeVolumeChange * 100).toFixed(2)}%` : ""}). ` +
-        "Close the gaps in your CAD program and upload the part again."
-    );
-  }
-  return {
-    method: cappedSurfaceCount > 0 ? "heal_and_cap" : "heal",
+  return acceptedStepRepair({
     profile,
     toleranceMm,
     cappedSurfaceCount,
-    originalVolumeCount,
-    repairedVolumeCount,
-    originalOpenBoundaryCurveCount,
-    repairedOpenBoundaryCurveCount,
-    originalOrphanSurfaceCount,
-    repairedOrphanSurfaceCount,
-    ...(originalVolumeMm3 !== undefined ? { originalVolumeMm3 } : {}),
-    repairedVolumeMm3,
-    ...(relativeVolumeChange !== undefined ? { relativeVolumeChange } : {}),
-    relativeBoundsChange
+    before,
+    after: { ...measures(gmsh), hasBodyWithoutVolume: hasDegenerateVolumes(gmsh) }
+  });
+}
+
+function measures(gmsh: GmshApi) {
+  return {
+    volumeCount: entityTags(gmsh, 3).length,
+    openBoundaryCurveCount: openBoundaryCurveTags(gmsh).length,
+    orphanSurfaceCount: orphanSurfaceTags(gmsh).length,
+    volumeMm3: occVolume(gmsh),
+    diagonalMm: modelBoundingBoxDiagonal(gmsh)
   };
 }
 
@@ -1483,17 +1301,12 @@ function occVolume(gmsh: GmshApi): number | undefined {
 function hasDegenerateVolumes(gmsh: GmshApi): boolean {
   const volumes = entityTags(gmsh, 3);
   if (volumes.length === 0) return false;
-  const minimumMeaningfulVolume = Math.max(modelBoundingBoxDiagonal(gmsh) ** 3 * 1e-12, 1e-12);
+  const minimumMeaningfulVolume = leastVolumeMm3(modelBoundingBoxDiagonal(gmsh));
   try {
     return volumes.some((tag) => Math.abs(gmsh.model.occ.getMass(3, tag).mass) <= minimumMeaningfulVolume);
   } catch {
     return true;
   }
-}
-
-function relativeChange(before: number, after: number): number {
-  if (!Number.isFinite(before) || !Number.isFinite(after)) return Infinity;
-  return Math.abs(after - before) / Math.max(Math.abs(before), 1e-12);
 }
 
 function modelBoundingBoxDiagonal(gmsh: GmshApi): number {
@@ -1906,11 +1719,6 @@ function pairedTags(dimTags: readonly number[]): Array<[number, number]> {
   return Array.from({ length: dimTags.length / 2 }, (_, index) => [dimTags[index * 2]!, dimTags[index * 2 + 1]!]);
 }
 
-function assertBoundedStepInput(stepContent: Uint8Array | string): void {
-  const byteLength = typeof stepContent === "string" ? stepContent.length : stepContent.byteLength;
-  if (byteLength <= 0 || byteLength > MAX_STEP_INPUT_BYTES) throw new StepGeometryError("STEP input must be between 1 byte and 32 MiB.");
-}
-
 function overlappingVolumeGroups(candidates: Array<{ tag: number; bounds: StepBodyBounds }>): number[][] {
   const remaining = new Set(candidates.map((candidate) => candidate.tag));
   const byTag = new Map(candidates.map((candidate) => [candidate.tag, candidate.bounds]));
@@ -1947,10 +1755,6 @@ function quietLogger(gmsh: GmshApi): void {
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
-}
-
-function formatToleranceMm(toleranceMm: number): string {
-  return Number(toleranceMm.toPrecision(6)).toString();
 }
 
 function safeFinalize(gmsh: GmshApi): void {

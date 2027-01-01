@@ -75,11 +75,8 @@ export {
   meshGeoScriptToMshV2,
   meshStepToMshV2,
   repairStepGeometry,
-  STEP_GEOMETRY_REPAIR_LOST_VOLUME_ERROR_NAME,
-  stepGeometryNoRepairedVolumeError,
   stepMeshFailureAfterRepairAttempt,
   stepSurfacePreviewFromGmsh,
-  StepGeometryError,
   type GeoMeshResult,
   type GmshApi,
   type MeshAttemptContext,
@@ -91,14 +88,24 @@ export {
   type StepMeshWasmOptions,
   type StepMultiBodyFusionReport,
   type MeshBudgetCoarsening,
-  type StepBodyIdentity,
+  type StepBodyIdentity
+} from "./wasmMesher";
+export {
+  acceptedStepRepair,
+  assertBoundedStepInput,
+  STEP_GEOMETRY_REPAIR_LOST_VOLUME_ERROR_NAME,
+  StepGeometryError,
+  stepGeometryInspection,
+  stepGeometryNoRepairedVolumeError,
+  type StepGeometryFindings,
   type StepGeometryInspection,
   type StepGeometryInspectionWithPreview,
   type StepGeometryRepairReport,
   type StepGeometryRepairResult,
+  type StepRepairMeasures,
   type StepSurfacePreview,
   type StepSurfacePreviewMesh
-} from "./wasmMesher";
+} from "./stepGeometry";
 export type {
   CloudVolumeElement,
   CoreVolumeMeshArtifact,
