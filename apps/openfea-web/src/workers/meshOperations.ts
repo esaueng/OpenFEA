@@ -21,32 +21,6 @@ export async function runMeshOperation(
 ): Promise<MeshWorkerResults[MeshWorkerRequest["operation"]]> {
   const onPhase = (event: { phase: MeshWorkerPhase; elapsedMs: number; attempt?: MeshAttemptContext }) => reportPhase(event.phase, event.elapsedMs, event.attempt);
 
-  if (request.operation === "meshGeoScript") {
-    const meshed = await intake.meshGeoScriptToMshV2(request.payload.geoScript, {
-      elementOrder: request.payload.elementOrder,
-      onPhase
-    });
-    reportPhase("parse");
-    const artifact = intake.parseGmshMeshToCoreVolumeMesh(meshed.msh, {
-      units: request.payload.units ?? "mm",
-      sourceSelectionRefs: request.payload.sourceSelectionRefs,
-      diagnostics: ["gmsh-wasm worker meshGeoScript"]
-    });
-    // First-class wasm-session quality gate (A-M4): reject near-degenerate
-    // meshes, record marginal quality onto artifact metadata.
-    intake.enforceWasmMeshQualityGate(artifact, meshed.qualityMinSICN);
-    const packed = packCoreVolumeMeshArtifact(artifact);
-    const qualityMetrics = meshQualityMetricsForPacked(packed);
-    return {
-      packed,
-      timings: meshed.timings,
-      totalMs: meshed.totalMs,
-      ...(qualityMetrics ? { qualityMetrics } : {}),
-      ...(meshed.elevation ? { elevation: meshed.elevation } : {}),
-      ...(meshed.straightenedEdgeCount !== undefined ? { straightenedEdgeCount: meshed.straightenedEdgeCount } : {})
-    };
-  }
-
   if (request.operation === "inspectStepFile") {
     reportPhase("import");
     const stepContent = new Uint8Array(request.payload.stepContent);

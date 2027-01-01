@@ -16,10 +16,7 @@ import { CONVERGENCE_PRESETS, runStaticMeshConvergence, type ConvergenceProbe, t
 import { meshSettingsWithoutMesh } from "../meshLocalSizing";
 import { SUPPORTED_GEOMETRY_FORMAT_LABEL, isSupportedGeometryExtension } from "../geometryFormats";
 import { RESULTS_READY } from "../state/statusText";
-import {
-  meshSummaryForPreset,
-  bracketDescriptorForMesh
-} from "./meshEstimates";
+import { meshSummaryForPreset } from "./meshEstimates";
 import {
   createLocalRunStore,
   emitLocalRunEvent,
@@ -483,7 +480,7 @@ export async function generateMesh(studyId: string, preset: MeshQuality, current
       const wasmMeshed = await generateWasmMeshForStudy({
         study: presetStudy,
         displayModel,
-        geometry: geometry ? geometryWithMeshPreset(geometry, presetStudy) : null,
+        geometry,
         onProgress,
         onPhaseProgress
       });
@@ -776,16 +773,6 @@ function messageFromUnknownError(error: unknown): string {
   return error instanceof Error ? error.message : typeof error === "string" ? error : "";
 }
 
-// Gmsh characteristic length (mm) per mesh preset for procedural sample
-// geometry (bracket). Shared by the mesh step and the run flow's mesh-first
-// path; STEP uploads get their size from the part (stepMeshPlan.ts).
-export { meshTargetSizeMmForPreset, PROCEDURAL_MESH_SIZE_MM } from "./meshEstimates";
-
-export function geometryWithMeshPreset(geometry: NonNullable<ReturnType<typeof geometrySourceForStudy>>, study: Study) {
-  if (geometry.kind !== "sample_procedural" || !geometry.descriptor) return geometry;
-  return { ...geometry, descriptor: bracketDescriptorForMesh(geometry.descriptor, study.meshSettings) };
-}
-
 /** The thermal studies this study's temperature loads read. They are solved on this study's mesh, so their own stays behind. */
 function thermalSourceStudies(study: Study, projectStudies: readonly Study[] = []): Study[] {
   const sourceIds = new Set(study.loads.map(thermalSourceOf));
@@ -964,7 +951,7 @@ async function meshStudyForLocalRun(record: LocalRunRecord, study: Study, displa
   const meshed = await generateWasmMeshForStudy({
     study,
     displayModel,
-    geometry: geometry ? geometryWithMeshPreset(geometry, study) : null,
+    geometry,
     onProgress: (message) => {
       if (record.status !== "running") return;
       meshPhaseCount += 1;

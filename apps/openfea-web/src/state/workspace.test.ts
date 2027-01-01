@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { AUTOSAVE_STORAGE_KEY, readWorkspacePointer } from "../autosaveStorage";
 import { BRACKET_CORE_CLOUD_GEOMETRY } from "../bracketGeometryMigration";
 import { sampleOptionFor } from "../components/sampleOptions";
+import { createLocalSampleProject } from "../localProjectFactory";
 import { deleteLocalRunResults, loadLocalRunResults, saveLocalRunResults } from "../lib/localResultsStore";
 import { createProjectShelf, projectJournalKey } from "../lib/projectShelf";
 import { keptRuns, saveRunCopy } from "../lib/runCopyStore";
@@ -965,6 +966,14 @@ describe("a project file", () => {
     localStorage.setItem(AUTOSAVE_STORAGE_KEY, legacyAutosave(old.project, old.displayModel, { results: staticResults("run-old") }));
     const { workspace: restored } = await reload();
     expect(sessionFor(restored)).toMatchObject({ runId: "run-old", outdatedBy: reason });
+  });
+
+  test("results of the bracket on a mesh by Gmsh open as current", async () => {
+    const { project, displayModel } = await createLocalSampleProject("bracket", "static_stress");
+    const studies = project.studies.map((study) => ({ ...study, meshSettings: { ...study.meshSettings, status: "complete", meshRef: `${project.id}/mesh/wasm-gmsh-mesh.json`, summary: { nodes: 6_996, elements: 4_100, warnings: [], source: "wasm_gmsh" } } }) as Study);
+    const { workspace } = start();
+    await workspace.projects.openFile(new File([JSON.stringify(buildLocalProjectFile({ ...project, studies }, displayModel, undefined, staticResults("run-gmsh")))], "bracket.json"));
+    expect(sessionFor(workspace)).toMatchObject({ runId: "run-gmsh", outdatedBy: null });
   });
 
   test("that would be too large to open again is saved without results, and that is said", () => {

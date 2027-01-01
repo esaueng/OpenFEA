@@ -55,7 +55,8 @@ last answer stays, in grey and with its load, until the next run.
 
 Measured on 2026-12-28 in a cloud container with 4 cores and no graphics card.
 Drawing there is done by the processor, so times on a computer with a graphics
-card are lower. Chromium, production build, bracket sample.
+card are lower. Chromium, production build, bracket sample on the meshes Gmsh
+made of it then. Its presets have about twice as many unknowns now.
 
 | Mesh | Unknowns | From opening the load to a live answer | Page script for each step |
 | - | - | - | - |

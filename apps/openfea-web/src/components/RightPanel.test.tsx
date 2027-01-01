@@ -823,7 +823,7 @@ describe("RightPanel payload mass controls", () => {
     // The heuristic sample count meant nothing to a user; the element size does (2026-09 review F5).
     expect(meshHtml).not.toContain("Analysis samples");
     expect(meshHtml).toContain("Target element size");
-    expect(meshHtml).toContain("3.5 mm");
+    expect(meshHtml).toContain("3.39 mm");
   });
 
   test("does not present preset fallback counts as geometry-specific mesh estimates", () => {
@@ -1656,7 +1656,7 @@ describe("workspace notice (2026-09 review F7)", () => {
 
 describe("mesh step shows the size it asks for and the mesh it made (2026-09 review D13, F5)", () => {
   test("states the target element size for the preset", () => {
-    expect(renderPanel("mesh", { displayModel: bracketModel })).toContain("target element size 7.5 mm");
+    expect(renderPanel("mesh", { displayModel: bracketModel })).toContain("target element size 6.87 mm");
     // A model the app cannot mesh has no size of its own to state.
     expect(renderPanel("mesh")).not.toContain("element size 7.5 mm");
   });

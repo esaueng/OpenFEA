@@ -119,7 +119,8 @@ Highest stress in MPa at the coarse, medium and fine presets, with the change fr
 
 | Part (corner band, held band in mm) | Corner | Held edge | Rest |
 | --- | --- | --- | --- |
-| Bracket sample (2.4 to 4.8, 4 to 7.2) | 46.6!, 52.9!, 62.6 (15%) | 10.9, 10.7, 11.2 | 27.0, 37.4, 40.4 (7.4%) |
+| Bracket sample, by our mesher (2.4 to 4.8, 4 to 7.2) | 53.3, 59.3, 65.5 (9.4%) | 11.2, 11.2, 11.8 | 30.3, 35.9, 36.7 (2.2%) |
+| The same by Gmsh, as the app made it before | 46.6!, 52.9!, 62.6 (15%) | 10.9, 10.7, 11.2 | 27.0, 37.4, 40.4 (7.4%) |
 | L section, 10 mm plates (4, 4 to 24) | 43.0!, 43.6, 59.2 (26%) | 45.5, 45.8, 49.3 | 40.4, 39.6, 39.7 (0.3%) |
 | Shaft shoulder, 30 to 20 mm (5.0 to 5.2, 12) | 79.2, 81.5, 92.8 (12%) | 47.2, 50.8, 50.2 | 71.4, 69.2, 67.9 (1.9%) |
 | Stepped flat bar, 25 MPa nominal (8, 4 to 16) | 40.0, 46.0, 55.7 (17%) | 15.5, 18.4, 21.6 | 25.4, 25.4, 25.8 (1.6%) |
@@ -133,7 +134,7 @@ Highest stress in MPa at the coarse, medium and fine presets, with the change fr
 | Block on a pad held in one direction (8) | none | 30.5, 40.3, 52.0 (22%) | 17.0, 17.5, 17.6 (0.6%) |
 | L of two tied 10 mm plates (4, 4 to 8) | 57.6, 62.4, 67.2 (7.2%) | 52.9, 51.5, 53.4 | 54.1, 56.7, 48.3 (17%) |
 
-The last four are the hard ones: the bending of a thin rib or the edge of a hole must not count as the corner, nor the edge of a pad or of a tie as the rest. A fourth mesh (`ultra`) of the first nine moved the rest of six by at most 1.1%, the bracket's by 1.5%, the fillet's by 3.0% and the plate's by 4.3%. So the last two presets agreeing within 5% bounds the error of the rest loosely, not strictly. `apps/openfea-web/src/state/answerOfSamples.test.ts` repeats the bracket and the cantilever up to `fine`.
+The last four are the hard ones: the bending of a thin rib or the edge of a hole must not count as the corner, nor the edge of a pad or of a tie as the rest. A fourth mesh (`ultra`) of the first nine moved the rest of six by at most 1.1%, the bracket's by 1.5% (1.5% with Gmsh too), the fillet's by 3.0% and the plate's by 4.3%. So the last two presets agreeing within 5% bounds the error of the rest loosely, not strictly. The rest of the bracket depends on where the elements fall at its band, whatever their size ([measured](../architecture/mesher.md#the-bracket-sample)). `apps/openfea-web/src/state/answerOfSamples.test.ts` repeats the bracket and the cantilever up to `fine`.
 
 ## Local Mesh Sizing
 

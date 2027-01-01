@@ -118,7 +118,7 @@ export function geometrySourceForStudy(study: Study, displayModel?: DisplayModel
   const explicit = coreCloudGeometryFromUnknown((displayModel as { coreCloudGeometry?: unknown } | undefined)?.coreCloudGeometry)
     ?? coreCloudGeometryFromUnknown((study.meshSettings.summary as { artifacts?: { coreCloudGeometry?: unknown; geometry?: unknown } } | undefined)?.artifacts?.coreCloudGeometry)
     ?? coreCloudGeometryFromUnknown((study.meshSettings.summary as { artifacts?: { coreCloudGeometry?: unknown; geometry?: unknown } } | undefined)?.artifacts?.geometry);
-  if (explicit) return withMeshPresetSize(explicit, study.meshSettings.preset);
+  if (explicit) return explicit;
 
   if (displayModel?.nativeCad) {
     return {
@@ -144,8 +144,7 @@ export function geometrySourceForStudy(study: Study, displayModel?: DisplayModel
     return {
       kind: "sample_procedural",
       sampleId: "bracket",
-      units: "mm",
-      descriptor: bracketProceduralGeometryDescriptor(study.meshSettings.preset)
+      units: "mm"
     };
   }
 
@@ -907,47 +906,6 @@ function recordOrUndefined(value: unknown): Record<string, unknown> | undefined 
 function isBracketDemoGeometry(study: Study, displayModel: DisplayModel): boolean {
   const text = `${displayModelText(displayModel)} ${study.geometryScope.map((scope) => scope.label).join(" ")}`;
   return /\bbracket\b/i.test(text) && /\b(gusset|rib|upright|mounting|hole|holes)\b/i.test(text);
-}
-
-function bracketProceduralGeometryDescriptor(preset: Study["meshSettings"]["preset"] = "medium"): Record<string, unknown> {
-  return {
-    base: { length: 120, width: 34, height: 10 },
-    upright: { height: 88, width: 18, thickness: 34 },
-    gusset: { length: 72, height: 58, thickness: 34 },
-    rib: { length: 72, height: 58, thickness: 34 },
-    holes: [
-      { id: "hole-base-1", center: [32, 17, 5], diameter: 12 },
-      { id: "hole-base-2", center: [88, 17, 5], diameter: 12 },
-      { id: "hole-upright-1", center: [9, 17, 56], diameter: 10 }
-    ],
-    surfaces: {
-      fixedSupport: { selectionRef: "FS1", sourceSelectionRef: "selection-fixed-face", sourceFaceId: "face-base-left", name: "fixed_support" },
-      loadSurface: { selectionRef: "L1", sourceSelectionRef: "selection-load-face", sourceFaceId: "face-load-top", name: "load_surface" }
-    },
-    supportFaceId: "face-base-left",
-    loadFaceId: "face-load-top",
-    meshSize: bracketMeshSizeMmForPreset(preset)
-  };
-}
-
-// Characteristic gmsh element size (mm) for the 120 x 88 x 34 mm bracket sample.
-// The mesh quality preset must change the solve mesh, not just the preset label.
-export function bracketMeshSizeMmForPreset(preset: Study["meshSettings"]["preset"]): number {
-  if (preset === "ultra") return 7;
-  if (preset === "fine") return 9;
-  if (preset === "coarse") return 18;
-  return 12;
-}
-
-function withMeshPresetSize(geometry: CoreCloudGeometrySource, preset: Study["meshSettings"]["preset"]): CoreCloudGeometrySource {
-  if (geometry.kind !== "sample_procedural" || geometry.sampleId !== "bracket") return geometry;
-  return {
-    ...geometry,
-    descriptor: {
-      ...(geometry.descriptor ?? {}),
-      meshSize: bracketMeshSizeMmForPreset(preset)
-    }
-  };
 }
 
 function selectionSurfaceDescriptor(study: Study, role: "fixed" | "load", fallbackSelectionRef: string): Record<string, unknown> {

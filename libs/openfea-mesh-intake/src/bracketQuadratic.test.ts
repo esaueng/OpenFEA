@@ -1,12 +1,12 @@
-// The shipped bracket has coarse elements around its bores, where curving the
-// element edges onto the hole turns some of them inside out.
+// Gmsh makes coarse elements around the bores of the sample bracket, where
+// curving the element edges onto the hole turns some of them inside out.
 import { describe, expect, it } from "vitest";
-import { bracketGeoScript, bracketGeometrySourceMetadata, type BracketGeometryDescriptor } from "./bracketGeo";
+import { bracketGeoScript, bracketGeometrySourceMetadata, type BracketScript } from "./bracketScriptFixture";
 import { parseGmshMeshToCoreVolumeMesh } from "./gmshMeshParser";
 import { meshGeoScriptToMshV2 } from "./wasmMesher";
 import { enforceWasmMeshQualityGate } from "./meshQualityGate";
 
-const SAMPLE_BRACKET: BracketGeometryDescriptor = {
+const SAMPLE_BRACKET: BracketScript = {
   base: { length: 120, width: 34, height: 10 },
   upright: { height: 88, width: 18, thickness: 34 },
   gusset: { length: 40, height: 40, thickness: 12 },

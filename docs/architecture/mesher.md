@@ -1,6 +1,6 @@
 # Mesher: our own beside Gmsh
 
-Date: 2026-12-27, last measured 2026-12-31. Status: meshes STEP parts with one body in the app. Gmsh makes the other meshes.
+Date: 2026-12-27, last measured 2026-12-31. Status: meshes STEP parts with one body and the bracket sample in the app. Gmsh makes the other meshes.
 
 ## Decision
 
@@ -763,19 +763,38 @@ These features of the app call Gmsh, and each has to be replaced before it can l
 | Whether an uploaded part is a closed solid | `inspectStepFile` | A check of the solid by Remus |
 | A picture of a part whose surface OpenCASCADE can not show | `inspectStepFile` | Files that Remus reads and OpenCASCADE does not show, or a message |
 | **Close the gaps** | `repairStepFile` | Repair by Remus, and writing the part as STEP |
-| The bracket sample | `meshGeoScript` | See below |
 | The validation page: the plate with a hole and the 100,000 unknowns | `runValidationBenchmark.ts` | Finer elements at the hole. The second case could use ours today |
 
-**The bracket sample.** Its exact solid can be a STEP file, with the seam between base and upright and the same faces, and our mesher meshes it. It is not used, because the recorded result that a test compares with (`bracket-static.json`) comes from one mesh of 611 nodes with linear elements, which is far from converged. The tolerance is 2%. Against that result, in displacement and peak stress:
+### The bracket sample
 
-| Elements, size in mm | Ours | Gmsh |
-| --- | --- | --- |
-| Linear, 12 (as recorded) | +10.3%, +26% | +0.0%, -2.2% |
-| Linear, 6 | +13.9%, +27% | +9.1%, +24% |
-| Quadratic, 12 | +21.9%, +107% | +16.5%, +84% |
-| Quadratic, 6 | +21.7%, +106% | +21.3%, +104% |
+Since 2026-12-31 our mesher makes this one too. Its solid comes with the app as a STEP file (`bracketSolid.step`), with the seam between base and upright and with the faces of the display model. The worker knows their names in the order of the file (`BRACKET_FACE_IDS`), so it compares nothing with OpenCASCADE. `sampleFaceAreas.test.ts` checks the name, area and place of all 17.
 
-With finer elements both meshers agree with each other and not with the record. It needs a new recorded result before the mesher can change.
+Before, a test compared its result with `bracket-static.json`, the answer of a retired server on one mesh of 611 nodes with linear elements. That is 18% below the converged displacement, so it says whether the solver still gives the same on that mesh and nothing about a mesher. It is kept for that. The reference for the mesh is now a converged result, from six meshes of each mesher (`testdata/bracket-reference.json`). Aluminium, held at the base, 1,000 N sideways on the top, quadratic elements:
+
+| Size in mm | Around a hole | Ours: nodes | Displacement, mm | Stress at 40 mm, MPa | At 30 mm | Highest | Gmsh: nodes | Displacement | At 40 mm | At 30 mm | Highest |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 7.5 | 16 | 8,103 | 0.07237 | 18.31 | 15.01 | 59.0 | 6,996 | 0.07150 | 18.19 | 15.03 | 52.9 |
+| 5 | 16 | 13,150 | 0.07251 | 18.20 | 14.99 | 63.3 | 12,312 | 0.07223 | 18.00 | 15.06 | 65.2 |
+| 3.5 | 32 | 43,533 | 0.07287 | 18.26 | 15.03 | 76.9 | 39,407 | 0.07261 | 18.38 | 15.00 | 71.7 |
+| 2.5 | 40 | 93,774 | 0.07298 | 18.29 | 15.02 | 76.4 | 80,514 | 0.07286 | 18.29 | 15.01 | 79.9 |
+| 1.8 | 56 | 229,392 | 0.07305 | 18.29 | 15.03 | 88.1 | 197,159 | 0.07299 | 18.30 | 15.03 | 91.7 |
+| 1.6, Gmsh 1.65 | 64, Gmsh 60 | 320,080 | 0.07307 | 18.29 | 15.03 | 100.5 | 246,287 | 0.07301 | 18.27 | 15.03 | 94.6 |
+| **Reference** | | | **0.0731** | **18.29** | **15.03** | none | | **0.0731** | **18.29** | **15.03** | none |
+
+- On the finest meshes the two agree within 0.1% in displacement and in both stresses. The reaction is the applied 1,000 N on every mesh.
+- **The highest stress is not compared.** It sits at the sharp inside corner on top of the rib, where it grows with every finer mesh and has no end. The stresses compared are on the outer side of the upright, 40 and 30 mm above the ground, away from corners, holes and edges. They settle.
+- The displacement is compared within 2%, the tolerance the recorded result had, and both stresses too (`bracketReference.test.ts`). With `BRACKET_LADDER=1` that test solves the twelve meshes again.
+
+**Presets.** The sizes are those of a STEP part, with more elements around the holes:
+
+| Preset | Size in mm | Around a hole | Nodes | Displacement, from the reference | Away from the corner, MPa | Before, with Gmsh: size | Nodes | Displacement | Away from the corner |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Coarse | 9.09 | 12 | 5,096 | -1.4% | 30.3 | 12.5 | 3,302 | -5.7% | 27.0 |
+| Medium | 6.87 | 24 | 13,235 | -0.8% | 35.9 | 7.5 | 6,996 | -2.2% | 37.4 |
+| Fine | 4.76 | 28 | 24,056 | -0.5% | 36.7 | 5 | 14,301 | -1.2% | 40.4 |
+| Ultra | 3.39 | 32 | 46,081 | -0.3% | 36.1 | 3.5 | 32,270 | -0.7% | 39.8 |
+
+**The stress away from the corner has not settled**, with either mesher. It is the highest stress outside a band of 2.4 mm around the corner, and an element belongs to the band when one of its corners lies in it. So the value depends on where the edges of the elements fall: 30 to 43.5 MPa over the sizes and numbers around a hole that were tried with ours, 27 to 40.4 with Gmsh. From medium to fine it changes by 2.2% at these presets, which passes the 5% of the mesh check, and by 7.4% with Gmsh. The numbers around a hole were chosen for the stress on the wall of the upright's hole, which comes within 5% of its converged 33.5 MPa from medium on, but other numbers would have failed the check. That it passes here does not prove that this value is right within 5%. A better measure of the region would be the cure.
 
 ### Both meshers in the app
 

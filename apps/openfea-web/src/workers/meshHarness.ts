@@ -1,16 +1,11 @@
-// Browser proof harness for the gmsh-wasm meshing worker (plan A-M2).
+// Browser proof harness for the meshing worker (plan A-M2).
 // Loaded (dynamically) from main.tsx by default since A-M4 (its own lazy
 // chunk; VITE_WASM_MESHING=0 opt-out builds carry none of this). It exposes
 // window.__openfeaMeshProof so a headless
-// browser can drive a real end-to-end mesh (worker -> gmsh-wasm -> parser ->
+// browser can drive a real end-to-end mesh (worker -> mesher -> parser ->
 // packed transfer -> core model build) and read structured evidence back.
-import {
-  bracketGeoScript,
-  bracketGeometrySourceMetadata,
-  type BracketGeometryDescriptor
-} from "@openfea/mesh-intake";
 import { unpackCoreVolumeMeshArtifact, type MesherName, type MeshWorkerPhase } from "./meshProtocol";
-import { meshGeoScriptInWorker, meshStepFileInWorker } from "./meshWorkerClient";
+import { meshStepFileInWorker } from "./meshWorkerClient";
 import { loadModule } from "../lib/loadModule";
 import { loadKernel } from "@openfea/kernel";
 import { buildOpenFeaCoreModelForStudy } from "@openfea/core-adapter";
@@ -26,13 +21,15 @@ import boxWithBoreStep from "../../../../libs/openfea-mesh-intake/fixtures/box-w
 
 export type MeshProofResult = {
   ok: true;
+  mesher: MesherName;
   nodeCount: number;
   elementCount: number;
   elementType: string;
   surfaceFacetCount: number;
   connectedComponentCount: number;
   invertedElementCount: number;
-  surfaceSetNames: string[];
+  /** The faces that the mesh has triangles of. */
+  faceIds: string[];
   phases: Array<{ phase: MeshWorkerPhase; elapsedMs: number }>;
   totalMs: number;
   coreModel: {
@@ -45,32 +42,38 @@ export type MeshProofResult = {
   };
 } | { ok: false; error: string };
 
-async function runBracketProof(options: { elementOrder?: 1 | 2; descriptor?: BracketGeometryDescriptor } = {}): Promise<MeshProofResult> {
+async function runBracketProof(): Promise<MeshProofResult> {
   try {
     const phases: Array<{ phase: MeshWorkerPhase; elapsedMs: number }> = [];
-    const geoScript = bracketGeoScript(options.descriptor ?? {});
-    const meshed = await meshGeoScriptInWorker(
+    const [{ createLocalSampleProject }, { planBracketMesh }, { BRACKET_STEP, BRACKET_FACE_IDS }] = await Promise.all([
+      loadModule(() => import("../localProjectFactory")),
+      loadModule(() => import("../bracketMeshPlan")),
+      loadModule(() => import("../bracketSolid"))
+    ]);
+    const { project, displayModel } = await createLocalSampleProject("bracket", "static_stress");
+    const { usedSize, minSize, curvatureSegments } = planBracketMesh(project.studies[0]!).sizing;
+    const meshed = await meshStepFileInWorker(
       {
-        geoScript,
-        elementOrder: options.elementOrder ?? 2,
+        stepContent: new TextEncoder().encode(BRACKET_STEP).buffer,
+        elementOrder: 2,
         units: "mm",
-        sourceSelectionRefs: bracketGeometrySourceMetadata()
+        curvatureSegments,
+        ownMesher: { sizeMm: usedSize, minSizeMm: minSize, maxNodes: BROWSER_SOLVE_LIMITS.maxDofs / 3, faceIds: BRACKET_FACE_IDS }
       },
       (progress) => phases.push({ phase: progress.phase, elapsedMs: Math.round(progress.elapsedMs) })
     );
     const artifact = unpackCoreVolumeMeshArtifact(meshed.packed);
-    const { createLocalSampleProject } = await loadModule(() => import("../localProjectFactory"));
-    const { project, displayModel } = await createLocalSampleProject("bracket", "static_stress");
     const { model: coreModel } = buildOpenFeaCoreModelForStudy(studyWithWasmMeshSummary({ study: project.studies[0]!, artifact }), displayModel);
     return {
       ok: true,
+      mesher: meshed.mesher,
       nodeCount: artifact.metadata.nodeCount,
       elementCount: artifact.metadata.elementCount,
       elementType: artifact.elements[0]?.type ?? "none",
       surfaceFacetCount: artifact.metadata.surfaceFacetCount,
       connectedComponentCount: artifact.metadata.connectedComponentCount,
       invertedElementCount: artifact.metadata.meshQuality.invertedElementCount,
-      surfaceSetNames: artifact.surfaceSets.map((set) => set.name),
+      faceIds: [...new Set(artifact.surfaceFacets.map(({ sourceFaceId }) => sourceFaceId ?? "none"))].sort(),
       phases,
       totalMs: Math.round(meshed.totalMs),
       coreModel: {

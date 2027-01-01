@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { cancelMeshWork, meshGeoScriptInWorker, meshStepFileInWorker } from "./meshWorkerClient";
+import { cancelMeshWork, meshStepFileInWorker } from "./meshWorkerClient";
 
 describe("mesh worker cancellation", () => {
   afterEach(() => {
@@ -16,11 +16,7 @@ describe("mesh worker cancellation", () => {
     }
     vi.stubGlobal("Worker", PendingMeshWorker);
 
-    const pending = meshGeoScriptInWorker({
-      geoScript: "SetFactory(\"OpenCASCADE\");",
-      elementOrder: 1,
-      units: "mm"
-    });
+    const pending = meshStepFileInWorker({ stepContent: new ArrayBuffer(1), units: "mm" });
     cancelMeshWork("Mesh generation stopped.");
 
     await expect(pending).rejects.toMatchObject({
@@ -65,7 +61,7 @@ describe("mesh worker failure messages", () => {
     vi.stubGlobal("Worker", FailingMeshWorker);
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 
-    const pending = meshGeoScriptInWorker({ geoScript: "SetFactory(\"OpenCASCADE\");", elementOrder: 1, units: "mm" });
+    const pending = meshStepFileInWorker({ stepContent: new ArrayBuffer(1), units: "mm" });
     const raw = "Failed to fetch dynamically imported module: http://localhost:5173/@fs/home/alice/src/OpenFEA/node_modules/.pnpm/@loumalouomega+gmsh-wasm@0.4.0/node_modules/@loumalouomega/gmsh-wasm/dist/gmsh-core.mjs?v=a562feab";
     listeners.get("error")?.({ message: raw });
 

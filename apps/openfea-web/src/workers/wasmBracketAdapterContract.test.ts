@@ -1,7 +1,7 @@
 // A-M2 adapter contract at the coordinate-frame boundary (plan 016): the app's
 // study is in the DISPLAY frame and only the adapter turns its directions into
-// the mesh's solver frame, so the sample bracket meshed in the browser must
-// reproduce the recorded result.
+// the mesh's solver frame, so the recorded
+// bracket meshed again must reproduce the recorded result.
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,13 +9,9 @@ import { isStructuralResultSummary } from "@openfea/schema";
 import type { DisplayModel, Study } from "@openfea/schema";
 import { buildOpenFeaCoreModelForStudy, hasActualCoreVolumeMesh, openFeaCoreEligibility } from "@openfea/core-adapter";
 import { trySolveOpenFeaCoreStudy } from "@openfea/core-adapter/solve";
-import {
-  bracketGeoScript,
-  bracketGeometrySourceMetadata,
-  meshGeoScriptToMshV2,
-  parseGmshMeshToCoreVolumeMesh
-} from "@openfea/mesh-intake";
+import { meshGeoScriptToMshV2, parseGmshMeshToCoreVolumeMesh } from "@openfea/mesh-intake";
 import { beforeAll, describe, expect, it } from "vitest";
+import { bracketGeoScript, bracketGeometrySourceMetadata } from "../../../../libs/openfea-mesh-intake/src/bracketScriptFixture";
 import { createLocalSampleProject } from "../localProjectFactory";
 import { studyWithWasmMeshSummary } from "./stepProofScenario";
 
@@ -25,7 +21,8 @@ type GoldenFixture = {
     solverSettings: Record<string, unknown> & { elementOrder?: number };
   };
   response: {
-    summary: { maxStress: number; maxDisplacement: number };
+    summary: { maxStress: number; maxDisplacement: number; reactionForce: number };
+    artifacts: { meshSummary: { nodeCount: number; elementCount: number } };
   };
 };
 
@@ -56,8 +53,8 @@ describe("wasm-meshed bracket through the adapter (display-frame contract)", () 
     displayModel = sample.displayModel;
 
     // Mesh with the golden's recorded settings, stored as lib/wasmMeshing.ts does.
-    // The recorded run merged the coplanar sides of base and upright; the
-    // product keeps their seam (bracketGoldenParity.test.ts compares the two).
+    // The recorded run merged the coplanar sides of base and upright, where the
+    // sample has a seam.
     const recordedScript = bracketGeoScript(golden.request.geometry.descriptor).replace("Geometry.OCCUnionUnify = 0;", "Geometry.OCCUnionUnify = 1;");
     const meshed = await meshGeoScriptToMshV2(recordedScript, {
       elementOrder: golden.request.solverSettings.elementOrder as 1
@@ -69,6 +66,13 @@ describe("wasm-meshed bracket through the adapter (display-frame contract)", () 
     });
     study = studyWithWasmMeshSummary({ study: displayStudy, artifact });
   }, 180_000);
+
+  it("meshes the recorded script to about the recorded counts", () => {
+    const { nodeCount, elementCount } = golden.response.artifacts.meshSummary;
+    const { nodes, elements } = study.meshSettings.summary!;
+    expect(Math.abs(nodes / nodeCount - 1)).toBeLessThan(0.1);
+    expect(Math.abs(elements / elementCount - 1)).toBeLessThan(0.1);
+  });
 
   it("turns a viewer-down load into the mesh's -Z and leaves the study alone", () => {
     const before = structuredClone(displayStudy);
@@ -92,5 +96,6 @@ describe("wasm-meshed bracket through the adapter (display-frame contract)", () 
     const goldenSummary = golden.response.summary;
     expect(Math.abs(outcome.result.summary.maxStress - goldenSummary.maxStress) / goldenSummary.maxStress).toBeLessThan(0.02);
     expect(Math.abs(outcome.result.summary.maxDisplacement - goldenSummary.maxDisplacement) / goldenSummary.maxDisplacement).toBeLessThan(0.02);
+    expect(Math.abs(outcome.result.summary.reactionForce / goldenSummary.reactionForce - 1)).toBeLessThan(0.001);
   });
 });

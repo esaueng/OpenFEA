@@ -49,13 +49,6 @@ export function wasmMeshingEnabled(): boolean {
   return import.meta.env.VITE_WASM_MESHING !== "0";
 }
 
-export async function meshGeoScriptInWorker(
-  payload: MeshWorkerPayloads["meshGeoScript"],
-  onProgress?: MeshProgressListener
-): Promise<MeshWorkerResults["meshGeoScript"]> {
-  return postMeshWorkerRequest("meshGeoScript", payload, onProgress);
-}
-
 export async function meshStepFileInWorker(
   payload: MeshWorkerPayloads["meshStepFile"],
   onProgress?: MeshProgressListener

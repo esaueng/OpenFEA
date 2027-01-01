@@ -11,7 +11,6 @@ import type {
   MeshBudgetCoarsening,
   MeshPhase,
   MeshTimings,
-  SourceSelectionMetadata,
   StepBodyIdentity,
   StepBodyShape,
   StepAttributionTessellation,
@@ -29,12 +28,6 @@ export type MeshWorkerPhase = MeshPhase | "mesh" | "parse";
 export type MesherName = "openfea" | "gmsh";
 
 export type MeshWorkerPayloads = {
-  meshGeoScript: {
-    geoScript: string;
-    elementOrder?: 1 | 2;
-    units?: "mm" | "m";
-    sourceSelectionRefs?: Record<string, SourceSelectionMetadata>;
-  };
   meshStepFile: {
     /** UTF-8 encoded STEP file content (transferable). */
     stepContent: ArrayBuffer;
@@ -46,6 +39,8 @@ export type MeshWorkerPayloads = {
       minSizeMm: number;
       /** How many nodes the solver of the study has room for. */
       maxNodes: number;
+      /** The names of the faces in the order of the file, for a file of ours. Those of an upload come with `attribution`. */
+      faceIds?: readonly string[];
     };
     elementOrder?: 1 | 2;
     units?: "mm" | "m";
@@ -106,17 +101,6 @@ export type PackedArtifactMetadata = {
 };
 
 export type MeshWorkerResults = {
-  meshGeoScript: {
-    packed: PackedCoreVolumeMeshArtifact;
-    timings: MeshTimings;
-    totalMs: number;
-    /** Display-only element-quality summary of the packed (solved) mesh; absent when it could not be computed. */
-    qualityMetrics?: MeshQualityMetricsSummary;
-    /** Tet10 mid-side node placement: gmsh's curved default, or straight edges where curving inverts elements. */
-    elevation?: "curved" | "partly_straight" | "straight_edge";
-    /** Edges kept straight by "partly_straight". */
-    straightenedEdgeCount?: number;
-  };
   meshStepFile: {
     packed: PackedCoreVolumeMeshArtifact;
     timings: MeshTimings;

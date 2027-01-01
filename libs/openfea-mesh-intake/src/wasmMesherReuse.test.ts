@@ -5,7 +5,7 @@
 // fresh module per call — this test proves back-to-back meshes survive, which
 // is exactly what a long-lived mesh worker will do.
 import { describe, expect, it } from "vitest";
-import { bracketGeoScript } from "./bracketGeo";
+import { bracketGeoScript } from "./bracketScriptFixture";
 import { parseGmshMeshToCoreVolumeMesh } from "./gmshMeshParser";
 import { loadGmshWasm, meshGeoScriptToMshV2, meshStepToMshV2 } from "./wasmMesher";
 import { readFileSync } from "node:fs";

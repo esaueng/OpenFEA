@@ -21,7 +21,7 @@ export function bracketDisplayPoint([x, y, z]: readonly [number, number, number]
   return [alongX(x), alongY(z), acrossZ(y)];
 }
 
-// The mesher drills a hole through the base when its centre lies in the base, and across the
+// A hole goes through the base when its centre lies in the base, and across the
 // upright otherwise (bracketHoles in bracketGeo.ts).
 const isBaseHole = ({ center }: { center: number[] }) => center[2]! <= base.height;
 

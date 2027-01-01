@@ -245,8 +245,9 @@ async function solveBracket(type) {
     study.loads.push({ ...load, id: "load-half", parameters: { ...load.parameters, value: load.parameters.value / 2 } });
     study.loadCases = [{ id: "case-full", name: "Full load", enabled: true, loadIds: [load.id] }, { id: "case-half", name: "Half load", enabled: true, loadIds: ["load-half"] }];
   } else {
-    // Three moments: the page keeps a project of up to 5 MB.
+    // Three moments on large elements: the page keeps a project of up to 5 MB.
     study.solverSettings.outputInterval = study.solverSettings.endTime / 2;
+    study.meshSettings = { ...study.meshSettings, targetSizeMm: 12.5 };
   }
   const now = new Date().toISOString();
   const setup = buildLocalProjectFile(project, displayModel, now);

@@ -5,6 +5,8 @@ import type { BucklingResultSummary, DisplayModel, MeshQuality, ModalResultSumma
 import { generateMesh, loadSampleProject, type SampleAnalysisType, type SampleModelId } from "../lib/api";
 import type { LocalResultBundle } from "../projectFile";
 import { createRunRecord, withRunRecord } from "../runHistory";
+import { bracketStudyByGmsh } from "../testing/bracketByGmsh";
+import { loadCadReaderFromDisk } from "../testing/cadReader";
 import { runMeshOperation } from "../workers/meshOperations";
 import type { MeshWorkerPayloads } from "../workers/meshProtocol";
 import { solveRecorded } from "../workers/recordedSolve";
@@ -13,7 +15,7 @@ import { said } from "./analysisAnswers.testSupport";
 
 vi.stubGlobal("Worker", class {});
 vi.mock("../workers/meshWorkerClient", () => ({
-  meshGeoScriptInWorker: (payload: MeshWorkerPayloads["meshGeoScript"]) => runMeshOperation(intake, { id: "1", operation: "meshGeoScript", payload }, () => {}),
+  meshStepFileInWorker: (payload: MeshWorkerPayloads["meshStepFile"]) => runMeshOperation(intake, { id: "1", operation: "meshStepFile", payload }, () => {}, loadCadReaderFromDisk),
   cancelMeshWork: () => {}
 }));
 
@@ -23,6 +25,8 @@ interface Asked {
   settings?: object;
   /** Another bar than the one of the cantilever: length, height and width in mm. */
   dimensions?: [number, number, number];
+  /** The bracket on the mesh Gmsh made of it: these runs are about what such a mesh leaves open. */
+  byGmsh?: boolean;
   change?: (study: Study) => Study;
 }
 
@@ -38,7 +42,7 @@ function withDimensions({ displayModel, project }: Loaded, [x, y, z]: [number, n
 }
 
 /** Solves one setup on each mesh in turn, by preset or element size in mm, and answers by the last run. */
-async function solveOn<Summary>(meshes: Array<MeshQuality | number>, { sample, type, settings, dimensions, change = (study) => study }: Asked) {
+async function solveOn<Summary>(meshes: Array<MeshQuality | number>, { sample, type, settings, dimensions, byGmsh, change = (study) => study }: Asked) {
   const loaded = await loadSampleProject(sample, type);
   const { displayModel, project: opened } = dimensions ? withDimensions(loaded, dimensions) : loaded;
   let project = opened;
@@ -47,7 +51,7 @@ async function solveOn<Summary>(meshes: Array<MeshQuality | number>, { sample, t
   for (const mesh of meshes) {
     const preset = typeof mesh === "number" ? "medium" : mesh;
     study = { ...study, meshSettings: { ...study.meshSettings, preset, ...(typeof mesh === "number" ? { targetSizeMm: mesh } : {}) } } as Study;
-    study = (await generateMesh(study.id, preset, study, displayModel)).study;
+    study = byGmsh ? await bracketStudyByGmsh(study, preset) : (await generateMesh(study.id, preset, study, displayModel)).study;
     const outcome = await solveRecorded({ study, displayModel, runId: `run-${mesh}` }, {});
     if (!outcome.ok) throw new Error(outcome.reason);
     result = outcome.result as LocalResultBundle;
@@ -182,7 +186,7 @@ test("load over time: each of two load cases counts, though only one is in memor
 }, 60_000);
 
 test("yielding: carries the load, and the strain of one mesh says little", async () => {
-  const { answer, summary: { maxDisplacement, nonlinear, solveRecord } } = await solveOn<StructuralResultSummary>(["coarse"], { sample: "bracket", type: "static_stress", settings: { yielding: true, loadSteps: 6 }, change: times(18) });
+  const { answer, summary: { maxDisplacement, nonlinear, solveRecord } } = await solveOn<StructuralResultSummary>(["coarse"], { sample: "bracket", byGmsh: true, type: "static_stress", settings: { yielding: true, loadSteps: 6 }, change: times(18) });
   const { yieldedElements, elementCount } = nonlinear!.plasticity!;
   expect([nonlinear!.loadFraction, yieldedElements > 0]).toEqual([1, true]);
   expect(said(answer({}))).toBe(`Carries the whole load. The material yields. | ${yieldedElements} of ${elementCount.toLocaleString("en-US")} elements yield. Moves ${shown(maxDisplacement)} mm.`);
@@ -197,7 +201,7 @@ test("yielding: carries the load, and the strain of one mesh says little", async
 }, 60_000);
 
 test("heat: what still changes with the mesh is said", async () => {
-  const { answer, summary: { maxTemperature } } = await solveOn<ThermalResultSummary>(["coarse", "medium"], { sample: "bracket", type: "steady_state_thermal" });
+  const { answer, summary: { maxTemperature } } = await solveOn<ThermalResultSummary>(["coarse", "medium"], { sample: "bracket", byGmsh: true, type: "steady_state_thermal" });
   expect(said(answer({ maxTemperatureC: 80 }))).toMatch(new RegExp(`^Probably\\. Warmest place ${shown(maxTemperature)} °C, asked at most 80 °C\\. \\| It still changes by \\d\\.\\d% from mesh to mesh\\. \\[Run with the fine mesh\\]$`));
   expect(answer({ maxTemperatureC: maxTemperature - 0.01 }).kind).toBe("undecided");
   expect(answer({ maxTemperatureC: maxTemperature - 1 }).kind).toBe("no");

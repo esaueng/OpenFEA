@@ -14,15 +14,12 @@ type Payload = MeshWorkerPayloads["meshStepFile"];
 export type OwnMesh = { artifact: CoreVolumeMeshArtifact; mesh: SolidMesh; attribution: FacetAttributionReport };
 
 export function meshWithOwnMesher(intake: Intake, reader: CadReader, payload: Payload, onPhase: (phase: MeshWorkerPhase) => void): OwnMesh {
-  const { attribution: part, ownMesher, elementOrder = 2 } = payload;
-  if (!part || !ownMesher) throw new CadRefusal("unsupported", "the faces of the part are not known");
+  const { ownMesher, elementOrder = 2 } = payload;
+  if (!ownMesher) throw new CadRefusal("unsupported", "the faces of the part are not known");
   const content = new Uint8Array(payload.stepContent);
 
   onPhase("import");
-  const { linearDeflection, angularDeflection } = stepDisplayTessellationParameters("detailed");
-  const read = reader.readStep(content, { chordRatio: linearDeflection!, angle: angularDeflection! }).map(displayMeshOf);
-  const shown = displayMeshOfPart(part);
-  const isSameOrder = stepReaderDifference([shown], read) === null;
+  const { by, facesOf } = facesByName(intake, reader, content, payload);
 
   onPhase("mesh");
   const mesh = reader.meshStep(content, {
@@ -33,16 +30,29 @@ export function meshWithOwnMesher(intake: Intake, reader: CadReader, payload: Pa
   });
 
   onPhase("parse");
-  const faceIds = isSameOrder ? part.faceIds : faceIdsByPlace(intake, mesh, part, shown, read);
+  const faceIds = facesOf(mesh);
   const artifact = intakeOf(intake, mesh, {
     elementOrder,
     faceIds,
     // Without materials of its own the body has no name.
     body: payload.bodyIdentities?.[0]?.name,
-    diagnostics: [`openfea mesher meshStepFile (faces by ${isSameOrder ? "number" : "place"})`]
+    diagnostics: [`openfea mesher meshStepFile (faces by ${by})`]
   });
   intake.enforceWasmMeshQualityGate(artifact, elementOrder === 1 ? lowestSicnOfCorners(mesh) : mesh.minSicn);
   return { artifact, mesh, attribution: attributionOf(artifact) };
+}
+
+/** How the faces of the mesh get the names that the project has for them. */
+function facesByName(intake: Intake, reader: CadReader, content: Uint8Array, { ownMesher, attribution: part }: Payload): { by: "number" | "place"; facesOf: (mesh: SolidMesh) => readonly string[] } {
+  const known = ownMesher?.faceIds;
+  if (known) return { by: "number", facesOf: () => known };
+  if (!part) throw new CadRefusal("unsupported", "the faces of the part are not known");
+  const { linearDeflection, angularDeflection } = stepDisplayTessellationParameters("detailed");
+  const read = reader.readStep(content, { chordRatio: linearDeflection!, angle: angularDeflection! }).map(displayMeshOf);
+  const shown = displayMeshOfPart(part);
+  return stepReaderDifference([shown], read) === null
+    ? { by: "number", facesOf: () => part.faceIds }
+    : { by: "place", facesOf: (mesh) => faceIdsByPlace(intake, mesh, part, shown, read) };
 }
 
 /**
@@ -64,9 +74,10 @@ function intakeOf(intake: Intake, mesh: SolidMesh, { elementOrder, faceIds, body
   const trianglesByFace = new Map(numbers.map((face) => [face, [] as number[]]));
   mesh.faces.forEach((face, triangle) => trianglesByFace.get(face)!.push(triangle));
   const isLinear = elementOrder === 1;
+  const nodeTags = isLinear ? cornersOf(mesh) : Uint32Array.from({ length: mesh.coordinates.length / 3 }, (_, node) => node);
   const artifact = intake.parseGmshMeshToCoreVolumeMesh({
-    nodeTags: Uint32Array.from({ length: mesh.coordinates.length / 3 }, (_, node) => node),
-    coordinates: mesh.coordinates,
+    nodeTags,
+    coordinates: isLinear ? Float64Array.from({ length: 3 * nodeTags.length }, (_, at) => mesh.coordinates[3 * nodeTags[Math.floor(at / 3)]! + at % 3]!) : mesh.coordinates,
     physicalNames: [
       ...(body ? [{ dimension: 3 as const, tag: 1, name: body }] : []),
       ...numbers.map((face) => ({ dimension: 2 as const, tag: face + 1, name: surfaceSetOf(face) }))
@@ -91,6 +102,13 @@ function intakeOf(intake: Intake, mesh: SolidMesh, { elementOrder, faceIds, body
 }
 
 const surfaceSetOf = (face: number) => `surface_${face + 1}`;
+
+/** The nodes that linear elements keep. The intake counts what it gets, and stops at 500,000. */
+function cornersOf({ coordinates, tets }: SolidMesh): Uint32Array {
+  const isCorner = new Uint8Array(coordinates.length / 3);
+  for (const node of firstOfEach(tets, 10, 4)) isCorner[node] = 1;
+  return Uint32Array.from(isCorner.keys()).filter((node) => isCorner[node]);
+}
 
 function firstOfEach(values: Uint32Array, stride: number, kept: number): Uint32Array {
   const out = new Uint32Array(values.length / stride * kept);

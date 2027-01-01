@@ -84,24 +84,14 @@ describe("OpenFEA Core browser solver adapter", () => {
     expect(eligibility.reason).toMatch(/needs a mesh before it can be solved, and no mesh can be made here/i);
   });
 
-  test("treats the Bracket Demo as cloud-meshable without an actual Core volume mesh", () => {
+  test("takes the Bracket Demo as meshable without an actual Core volume mesh", () => {
     const bracketStudy = bracketDemoProject.studies[0]!;
     const geometry = geometrySourceForStudy(bracketStudy, bracketDisplayModel);
 
     expect(hasActualCoreVolumeMesh(bracketStudy, bracketDisplayModel)).toBe(false);
     expect(hasMeshableGeometrySource(bracketStudy, bracketDisplayModel)).toBe(true);
-    expect(geometry).toMatchObject({
-      kind: "sample_procedural",
-      sampleId: "bracket",
-      units: "mm",
-      descriptor: expect.objectContaining({
-        base: expect.any(Object),
-        upright: expect.any(Object),
-        gusset: expect.any(Object),
-        holes: expect.any(Array),
-        surfaces: expect.any(Object)
-      })
-    });
+    // Its solid comes with the app (bracketSolid.ts), so the source only names it.
+    expect(geometry).toEqual({ kind: "sample_procedural", sampleId: "bracket", units: "mm" });
   });
 
   test("solves eligible static studies through the production Core pipeline", { timeout: 60000 }, () => {
