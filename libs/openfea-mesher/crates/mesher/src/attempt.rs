@@ -756,7 +756,7 @@ pub(crate) const fn is_too_large(e: &MeshError) -> bool {
 }
 
 /// Whether no element size would have led to a mesh.
-const fn is_about_the_part(e: &MeshError) -> bool {
+pub(crate) const fn is_about_the_part(e: &MeshError) -> bool {
     matches!(
         e,
         MeshError::SeparateLumps { .. }
@@ -765,6 +765,7 @@ const fn is_about_the_part(e: &MeshError) -> bool {
             | MeshError::NonManifold { .. }
             | MeshError::UnmatchedEdge { .. }
             | MeshError::InsideOut { .. }
+            | MeshError::Wall(_)
             | MeshError::Kernel(_)
     )
 }
@@ -1048,16 +1049,16 @@ fn curved<'a>(
 }
 
 /// What smaller elements should cure, and may have the mesh refused.
-struct Faults {
-    crossings: Vec<[u32; 2]>,
+pub(crate) struct Faults {
+    pub crossings: Vec<[u32; 2]>,
     /// The number of them, and by how much edges are too far off the surface.
-    amount: f64,
+    pub amount: f64,
     /// Whether the mesh is of no use with them.
-    refused: bool,
+    pub refused: bool,
 }
 
 impl Faults {
-    fn of(mesh: &QuadraticMesh, exact: f64) -> Self {
+    pub(crate) fn of(mesh: &QuadraticMesh, exact: f64) -> Self {
         let crossings = mesh.crossings();
         let dents = || mesh.straightened.iter().map(Straightened::dent);
         let excess: f64 = dents().map(|d| (d - WANTED_DENT).max(0.0)).sum();
@@ -1085,17 +1086,7 @@ impl Faults {
         out: &mut Vec<SizeDemand>,
     ) {
         let before = out.len();
-        out.extend(mesh.straightened.iter().map(|s| demand(s, options)));
-        for t in self.crossings.iter().flatten() {
-            let [a, b, c, ..] = mesh.triangles[*t as usize];
-            let [a, b, c] = [a, b, c].map(|v| mesh.positions[v as usize]);
-            let longest = distance(a, b).max(distance(b, c)).max(distance(c, a));
-            out.push(SizeDemand {
-                at: a + ((b - a) + (c - a)) * (1.0 / 3.0),
-                size: 0.5 * longest,
-                reach: 0.5 * longest,
-            });
-        }
+        self.places(mesh, options, out);
         // With longer elements the next mesh is made on the shorter part, and
         // the length across the straight piece is the one to change.
         let sizes = &solid.surface.size;
@@ -1106,6 +1097,26 @@ impl Faults {
                 demand.reach *= part;
                 demand.at = map.shorten(demand.at);
             }
+        }
+    }
+
+    /// The same on the part as it is.
+    pub(crate) fn places(
+        &self,
+        mesh: &QuadraticMesh,
+        options: &MeshOptions,
+        out: &mut Vec<SizeDemand>,
+    ) {
+        out.extend(mesh.straightened.iter().map(|s| demand(s, options)));
+        for t in self.crossings.iter().flatten() {
+            let [a, b, c, ..] = mesh.triangles[*t as usize];
+            let [a, b, c] = [a, b, c].map(|v| mesh.positions[v as usize]);
+            let longest = distance(a, b).max(distance(b, c)).max(distance(c, a));
+            out.push(SizeDemand {
+                at: a + ((b - a) + (c - a)) * (1.0 / 3.0),
+                size: 0.5 * longest,
+                reach: 0.5 * longest,
+            });
         }
     }
 }

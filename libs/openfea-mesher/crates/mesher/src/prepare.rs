@@ -12,6 +12,7 @@ use std::collections::hash_map::Entry;
 
 use crate::carrier::{EdgeCarrier, FaceCarrier};
 use crate::crease::refuse_creases;
+use crate::cut::CutPart;
 use crate::local::{FaceSize, Local, Rules};
 use crate::measure;
 use crate::part::{KernelError, Part, Triangulation};
@@ -171,6 +172,63 @@ impl<'a> Prepared<'a> {
         })
     }
 
+    /// The same for a part whose faces are cut where others touch it, with the sizes
+    /// on its faces. They are on the same surfaces as those of `whole`.
+    ///
+    /// # Errors
+    /// The kernel can not give an edge again.
+    pub(crate) fn of_cut(part: &'a CutPart<'_, '_>) -> Result<Self, MeshError> {
+        let count = part.face_count() as u32;
+        let faces = (0..count)
+            .map(|face| FaceCarrier::new(part, face))
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut owner: HashMap<u32, u32> = HashMap::default();
+        let mut edges = HashMap::default();
+        for face in 0..count {
+            for &edge in part.face_edges(face) {
+                let first = *owner.entry(edge).or_insert(face);
+                if first != face && !edges.contains_key(&edge) {
+                    edges.insert(edge, EdgeCarrier::pieces(part, edge)?);
+                }
+            }
+        }
+        let whole = part.whole();
+        let volume = whole.volume.get().copied();
+        Ok(Self {
+            part,
+            faces,
+            edges,
+            extent: whole.extent,
+            area: whole.area,
+            volume: volume.map_or_else(OnceCell::new, OnceCell::from),
+            start: part.start.clone(),
+            straights: OnceCell::new(),
+            rules: None,
+            work: Cell::new(0),
+        })
+    }
+
+    /// Longest side of the box around the part.
+    pub(crate) const fn extent(&self) -> f64 {
+        self.extent
+    }
+
+    /// The largest coordinate of the part.
+    pub(crate) fn far(&self) -> f64 {
+        let all = self.start.positions.iter().flat_map(|p| p.0);
+        all.fold(0.0, |far, c| far.max(c.abs()))
+    }
+
+    /// How far the first triangulation is from the faces at most.
+    pub(crate) fn start_chord(&self) -> f64 {
+        CHORD * self.extent
+    }
+
+    /// The sizes on single faces.
+    pub(crate) const fn rules(&self) -> Option<&Rules> {
+        self.rules.as_ref()
+    }
+
     /// What can be taken out of the straight pieces of the part for these
     /// options, if it has any. Next to a face with a size of its own nothing is,
     /// as far as that is felt.
@@ -291,6 +349,11 @@ impl<'a> Prepared<'a> {
     pub(crate) fn start_volume(&self) -> f64 {
         let shells = shell_volumes(&self.start.positions, &self.start.triangles);
         shells.iter().sum()
+    }
+
+    /// Take over the volume of a part with the same surface.
+    pub(crate) fn take_volume(&self, volume: f64) {
+        let _ = self.volume.set(volume);
     }
 
     pub(crate) fn known_volume(&self) -> Option<f64> {

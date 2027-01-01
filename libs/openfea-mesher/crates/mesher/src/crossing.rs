@@ -284,7 +284,7 @@ fn bent_cross(p: &Piece, q: &Piece, shared: [[bool; 3]; 2], flat: f64) -> bool {
     }
 }
 
-fn flat_cross(p: [Point3; 3], q: [Point3; 3]) -> bool {
+pub(crate) fn flat_cross(p: [Point3; 3], q: [Point3; 3]) -> bool {
     if separated(p, q) || separated(q, p) {
         return false;
     }

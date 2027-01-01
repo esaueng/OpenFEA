@@ -297,13 +297,13 @@ fn is_apex(
 }
 
 /// Grid lookup of the mesh node at a vertex of the solid.
-struct NearestNode {
+pub(crate) struct NearestNode {
     cells: HashMap<[i64; 3], Vec<u32>>,
     cell: f64,
 }
 
 impl NearestNode {
-    fn new(positions: &[Point3]) -> Self {
+    pub(crate) fn new(positions: &[Point3]) -> Self {
         let (mut low, mut high) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
         for p in positions {
             for k in 0..3 {
@@ -329,7 +329,7 @@ impl NearestNode {
         Self { cells, cell }
     }
 
-    fn find(&self, positions: &[Point3], p: Point3) -> Option<u32> {
+    pub(crate) fn find(&self, positions: &[Point3], p: Point3) -> Option<u32> {
         let base = p.0.map(|c| (c / self.cell).round() as i64);
         let mut best: Option<(f64, u32)> = None;
         for dx in -1..=1 {
@@ -355,7 +355,7 @@ impl NearestNode {
 /// A kernel may sample a circle that several edges share as one curve, as Remus
 /// does, and then the vertices between those edges may have none. The nearest node
 /// of the curve moves there, or the curve gets a new one.
-fn place_vertices(
+pub(crate) fn place_vertices(
     ends: &[([u32; 2], Point3)],
     positions: &mut Vec<Point3>,
     triangles: &mut Vec<[u32; 3]>,

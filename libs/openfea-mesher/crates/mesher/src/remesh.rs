@@ -16,7 +16,7 @@ use openfea_tetra::math::{HashSet, Point3};
 use crate::carrier::{EdgeCarrier, distance};
 use crate::demand::{FINEST, Wishes, edge_demands, face_demands, strip_demands, wall_demands};
 use crate::opposite::align;
-use crate::seed::Seed;
+use crate::seed::{Chain, Seed};
 use crate::size::{SizeDemand, SizeField};
 use crate::work::{Kind, LONG, SHORT, Work};
 use crate::{MeshError, MeshOptions};
@@ -37,6 +37,19 @@ pub fn remesh<'a>(
     seed: Seed<'a>,
     wishes: &Wishes,
     extra: &[SizeDemand],
+) -> Result<Work<'a>, MeshError> {
+    remesh_held(seed, wishes, extra, &|_| None)
+}
+
+/// The places of the nodes on a chain, if they are not free.
+pub(crate) type Held<'h> = &'h dyn Fn(&Chain<'_>) -> Option<Vec<f64>>;
+
+/// [`remesh`] with the arc lengths of the nodes on some edges given.
+pub(crate) fn remesh_held<'a>(
+    seed: Seed<'a>,
+    wishes: &Wishes,
+    extra: &[SizeDemand],
+    held: Held<'_>,
 ) -> Result<Work<'a>, MeshError> {
     within_limits(seed.triangles.len(), seed.triangles.len(), MOST)?;
     let mut fixed_demands = extra.to_vec();
@@ -63,7 +76,7 @@ pub fn remesh<'a>(
         work.set_field(field);
         let last = round + 1 == ROUNDS;
         let passes = if last { 8 } else { 4 };
-        adapt(&mut work, wishes, passes)?;
+        adapt(&mut work, wishes, passes, held)?;
         if last {
             polish(&mut work);
         }
@@ -221,7 +234,12 @@ fn least_triangles(work: &Work<'_>, limit: f64) -> f64 {
 const TOO_FAR: f64 = 1.25;
 
 /// One adaptation of the mesh to the field in force.
-fn adapt(work: &mut Work<'_>, wishes: &Wishes, passes: usize) -> Result<(), MeshError> {
+fn adapt(
+    work: &mut Work<'_>,
+    wishes: &Wishes,
+    passes: usize,
+    held: Held<'_>,
+) -> Result<(), MeshError> {
     let options = &wishes.options;
     let mut ends: Vec<[u32; 2]> = work
         .chains
@@ -241,6 +259,11 @@ fn adapt(work: &mut Work<'_>, wishes: &Wishes, passes: usize) -> Result<(), Mesh
         })
         .collect::<Result<_, _>>()?;
     align(work, wishes, &mut plans);
+    for (chain, plan) in work.chains.iter().zip(&mut plans) {
+        if let Some(given) = held(chain) {
+            *plan = given;
+        }
+    }
     let limit = options.max_triangles as f64;
     if least_triangles(work, limit) >= limit {
         return Err(MeshError::TooManyTriangles {
@@ -641,7 +664,7 @@ mod tests {
         options.max_triangles = limit;
         let before = work.tris.len();
         let refused = matches!(
-            adapt(&mut work, &Wishes::new(options), 1),
+            adapt(&mut work, &Wishes::new(options), 1, &|_| None),
             Err(MeshError::TooManyTriangles { .. })
         );
         assert!(!refused || work.tris.len() == before, "{}", work.tris.len());

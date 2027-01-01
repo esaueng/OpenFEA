@@ -413,6 +413,20 @@ pub(crate) mod shapes {
             RemusSolid::new(&self.0, self.1).unwrap()
         }
 
+        fn to(mut self, to: &Mat4) -> Self {
+            transform_solid(&mut self.0, self.1, to).unwrap();
+            self
+        }
+
+        pub fn moved(self, [x, y, z]: [f64; 3]) -> Self {
+            self.to(&Mat4::translation(x, y, z))
+        }
+
+        /// With its z axis along x.
+        pub fn turned(self) -> Self {
+            self.to(&Mat4::rotation_y(std::f64::consts::FRAC_PI_2))
+        }
+
         /// The same one, moved and turned.
         pub fn elsewhere(mut self) -> Self {
             let to = Mat4::translation(300.0, -70.0, 9.0) * Mat4::rotation_z(0.7);

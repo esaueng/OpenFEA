@@ -210,7 +210,32 @@ pub fn outcomes(
     general: f64,
     factor: f64,
 ) -> Vec<SizedFace> {
-    let why = unused(wanted, mesh.carriers.len(), general);
+    let on = Triangles {
+        faces: mesh.carriers.len(),
+        positions: &mesh.positions,
+        triangles: &mesh.triangles,
+        tags: &mesh.tags,
+    };
+    outcomes_on(&on, wanted, general, factor)
+}
+
+/// A surface mesh as far as the sizes on its faces are concerned.
+pub struct Triangles<'m> {
+    /// How many faces there are.
+    pub faces: usize,
+    pub positions: &'m [Point3],
+    pub triangles: &'m [[u32; 3]],
+    pub tags: &'m [u32],
+}
+
+/// [`outcomes`] on these triangles.
+pub fn outcomes_on(
+    mesh: &Triangles<'_>,
+    wanted: &[FaceSize],
+    general: f64,
+    factor: f64,
+) -> Vec<SizedFace> {
+    let why = unused(wanted, mesh.faces, general);
     let outcome = |(rule, why): (&FaceSize, Option<Unused>)| SizedFace {
         face: rule.face,
         requested_size: rule.size,
@@ -230,8 +255,8 @@ pub fn outcomes(
 }
 
 /// Mean and largest edge length on a face.
-fn edges(mesh: &SurfaceMesh<'_>, face: u32) -> (f64, f64) {
-    let own = mesh.triangles.iter().zip(&mesh.tags);
+fn edges(mesh: &Triangles<'_>, face: u32) -> (f64, f64) {
+    let own = mesh.triangles.iter().zip(mesh.tags);
     let mut seen: HashSet<(u32, u32)> = HashSet::default();
     let (mut sum, mut longest) = (0.0, 0.0_f64);
     for (t, _) in own.filter(|(_, tag)| **tag == face) {
@@ -433,6 +458,16 @@ struct Node {
 }
 
 impl Local {
+    /// Those of several parts together, with `larger` times the sizes of each.
+    pub fn joined<'r>(all: impl Iterator<Item = (&'r Rules, f64)>) -> Option<Self> {
+        let (mut growth, mut pieces) = (GROWTH, Vec::new());
+        for (rules, larger) in all {
+            growth = growth.min(rules.growth);
+            pieces.extend(rules.field(larger).pieces);
+        }
+        (!pieces.is_empty()).then(|| Self::new(growth, pieces))
+    }
+
     fn new(growth: f64, pieces: Vec<Piece>) -> Self {
         let count = pieces.len();
         let mut out = Self {
@@ -537,7 +572,7 @@ impl Local {
 /// The nearest place is the foot on the plane if that is within the triangle,
 /// and on one of its sides otherwise (C. Ericson, "Real-Time Collision
 /// Detection", 2005, section 5.1.5).
-fn away(p: Point3, [a, b, c]: [Point3; 3]) -> f64 {
+pub(crate) fn away(p: Point3, [a, b, c]: [Point3; 3]) -> f64 {
     let (u, v, w) = (b - a, c - a, p - a);
     let n = u.cross(v);
     let square = n.dot(n);
