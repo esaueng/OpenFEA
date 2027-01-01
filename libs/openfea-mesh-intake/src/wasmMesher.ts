@@ -23,7 +23,6 @@ import { matchStepBodies, StepBodyMatchError, type StepBodyBounds, type StepBody
 import {
   acceptedStepRepair,
   assertBoundedStepInput,
-  formatToleranceMm,
   leastVolumeMm3,
   STEP_GEOMETRY_REPAIR_LOST_VOLUME_ERROR_NAME,
   StepGeometryError,
