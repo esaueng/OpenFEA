@@ -16,7 +16,7 @@ export type StepMeshPlan = {
   part: PartMeasure;
   /** Who makes the mesh. The size depends on it. */
   mesher: MesherName;
-  /** Why ours is not asked for this study. */
+  /** Why ours is not asked for this part. */
   gmshReason: GmshReason | null;
   /** What will solve the mesh. It decides how many nodes there may be. */
   solver: StudySolver;
@@ -28,7 +28,7 @@ export type StepMeshPlan = {
 
 /** `madeBy` is who made the mesh, or who has to make it after the other one could not. Without it, the plan is for the one that is asked first. */
 export function planStepMesh(study: Study, registry: StepFaceRegistry, units: "mm" | "m", madeBy?: MesherName): StepMeshPlan {
-  const gmshReason = whyNotOurMesher(study, registry, units);
+  const gmshReason = whyNotOurMesher(units);
   const mesher = madeBy ?? (gmshReason ? "gmsh" : "openfea");
   const structuralBodies = planStepStructuralBodies(study, registry);
   const meshIndices = structuralBodies?.structuralMeshIndices;

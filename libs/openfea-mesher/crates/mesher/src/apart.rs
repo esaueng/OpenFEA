@@ -238,8 +238,10 @@ fn winding(surface: &SurfaceMesh<'_>, p: Point3) -> f64 {
 
 /// Refuse parts that are closer to each other than they may be where they do not
 /// share nodes, or that overlap. `ids` has the number of each node for all parts.
+/// Parts of different groups may be anywhere.
 pub fn check(
     parts: &[Prepared<'_>],
+    groups: &[u32],
     surfaces: &[SurfaceMesh<'_>],
     ids: &[Vec<u32>],
     positions: &[Point3],
@@ -252,7 +254,7 @@ pub fn check(
     let boxes: Vec<_> = (0..parts.len()).map(boxes).collect();
     let trees: Vec<BoxTree> = boxes.iter().map(|all| BoxTree::new(all.clone())).collect();
     for b in 1..parts.len() {
-        for a in 0..b {
+        for a in (0..b).filter(|a| groups[*a] == groups[b]) {
             let least = apart(&parts[a], &parts[b]);
             if !grown(trees[a].bounds(), least).intersects(trees[b].bounds()) {
                 continue;

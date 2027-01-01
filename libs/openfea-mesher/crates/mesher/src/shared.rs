@@ -114,6 +114,25 @@ pub fn mesh_shared_with(
     parts: &[(&dyn Part, &[FaceSize])],
     options: &MeshOptions,
 ) -> Result<SharedMesh, Fault> {
+    mesh_shared_within(parts, &vec![0; parts.len()], options)
+}
+
+/// The same where only parts with the same number in `groups` share nodes.
+///
+/// Nothing is asked of the place of the others: they may touch or overlap, and so may
+/// their elements, as with [`mesh_several_with`](crate::mesh_several_with).
+///
+/// # Errors
+/// As [`mesh_shared_with`], for parts of one group.
+///
+/// # Panics
+/// Without a group for each part.
+pub fn mesh_shared_within(
+    parts: &[(&dyn Part, &[FaceSize])],
+    groups: &[u32],
+    options: &MeshOptions,
+) -> Result<SharedMesh, Fault> {
+    assert_eq!(parts.len(), groups.len(), "each part needs a group");
     options.validate().map_err(|error| (Vec::new(), error))?;
     let mut whole = Vec::with_capacity(parts.len());
     for (k, (part, faces)) in parts.iter().enumerate() {
@@ -121,7 +140,7 @@ pub fn mesh_shared_with(
         let prepared = Prepared::new(*part);
         whole.push(prepared.map_err(|error| (vec![k], too_far(part.vertices()).unwrap_or(error)))?);
     }
-    let layout = Layout::new(&whole)?;
+    let layout = Layout::new(&whole, groups)?;
     let mut cuts = Vec::with_capacity(parts.len());
     for (k, whole) in whole.iter().enumerate() {
         let cut = CutPart::new(whole, &layout, k);
@@ -454,7 +473,7 @@ impl<'c> Parts<'c, '_, '_, '_> {
             if max_nodes.is_some_and(|limit| made.positions.len() > limit) {
                 return Ok(made);
             }
-            let Some(found) = clash(self.whole, &made.skin(), extra) else {
+            let Some(found) = clash(self.whole, &self.layout.groups, &made.skin(), extra) else {
                 return Ok(made);
             };
             let Clash { parts, at, gap } = found;
@@ -551,7 +570,13 @@ impl<'c> Parts<'c, '_, '_, '_> {
             match self.in_turn(factor, max_nodes, &demands, &given, again == AGAIN)? {
                 Ok(mut out) => {
                     out.demands = demands;
-                    apart::check(self.whole, &out.all, &out.ids, &out.positions)?;
+                    apart::check(
+                        self.whole,
+                        &self.layout.groups,
+                        &out.all,
+                        &out.ids,
+                        &out.positions,
+                    )?;
                     return Ok(out);
                 }
                 Err(more) => given.extend(more),
@@ -938,9 +963,11 @@ impl<'c> Parts<'c, '_, '_, '_> {
         Ok(walls)
     }
 
-    /// Refuse two nodes where one was meant to be.
+    /// Refuse two nodes of parts of one group where one was meant to be.
     fn refuse_double_nodes(&self, positions: &[Point3], parts: &[SharedPart]) -> Result<(), Fault> {
+        let groups = &self.layout.groups;
         let pairs = (1..self.whole.len()).flat_map(|b| (0..b).map(move |a| (a, b)));
+        let pairs = pairs.filter(|(a, b)| groups[*a] == groups[*b]);
         let near = pairs.map(|(a, b)| touching(&self.whole[a], &self.whole[b]));
         let near = near.fold(0.0, f64::max);
         if near <= 0.0 {
@@ -971,7 +998,8 @@ impl<'c> Parts<'c, '_, '_, '_> {
                             let (a, b) = (&owner[id as usize], &owner[other as usize]);
                             for (a, b) in a.iter().flat_map(|a| b.iter().map(move |b| (*a, *b))) {
                                 let most = touching(&self.whole[a], &self.whole[b]);
-                                if a != b && distance(*p, positions[other as usize]) <= most {
+                                let is_one = a != b && groups[a] == groups[b];
+                                if is_one && distance(*p, positions[other as usize]) <= most {
                                     let defect = WallDefect::Uneven { at: *p };
                                     return Err((vec![a.min(b), a.max(b)], defect.into()));
                                 }
@@ -1283,6 +1311,67 @@ mod tests {
             Err((parts, MeshError::Wall(defect))) => (parts, defect),
             Err((parts, error)) => panic!("{parts:?}: {error}"),
             Ok(made) => panic!("a mesh with {} nodes", made.positions.len()),
+        }
+    }
+
+    fn mesh_within(shapes: &[Shape], groups: &[u32]) -> Result<SharedMesh, Fault> {
+        let parts: Vec<_> = shapes.iter().map(Shape::part).collect();
+        let parts = parts.iter().map(|part| (part as &dyn Part, &[][..]));
+        mesh_shared_within(&parts.collect::<Vec<_>>(), groups, &MeshOptions::new(6.0))
+    }
+
+    /// Three bars in a row, each end on the next.
+    fn a_row() -> [Shape; 3] {
+        [
+            shapes::block([30.0, 20.0, 20.0]),
+            shapes::block([30.0, 20.0, 20.0]).moved([30.0, 0.0, 0.0]),
+            shapes::block([30.0, 20.0, 20.0]).moved([60.0, 0.0, 0.0]),
+        ]
+    }
+
+    #[test]
+    fn parts_of_other_groups_have_nodes_of_their_own() {
+        for (groups, known) in [
+            ([0, 0, 0], vec![[0, 1], [1, 2]]),
+            ([0, 0, 1], vec![[0, 1]]),
+            ([0, 1, 1], vec![[1, 2]]),
+            ([0, 1, 0], vec![]),
+        ] {
+            let made = mesh_within(&a_row(), &groups).unwrap();
+            let found = walls(&made);
+            let parts: Vec<_> = found.iter().map(|wall| wall.0).collect();
+            assert_eq!(parts, known, "{groups:?}");
+            for (_, area) in found {
+                about(area, 400.0, 1e-9);
+            }
+            let all: usize = made.parts.iter().map(|part| part.nodes.len()).sum();
+            let common: HashSet<u32> = {
+                let mut seen = HashSet::default();
+                let nodes = made.parts.iter().flat_map(|part| &part.nodes);
+                nodes.copied().filter(|node| !seen.insert(*node)).collect()
+            };
+            assert_eq!(made.positions.len() + common.len(), all);
+            assert_eq!(common.is_empty(), known.is_empty(), "{groups:?}");
+        }
+    }
+
+    /// What is refused within a group is no matter between two.
+    #[test]
+    fn parts_of_other_groups_may_be_anywhere() {
+        // Over an end of both, across their edges, and a hair away from the second.
+        for other in [
+            shapes::block([20.0, 20.0, 20.0]).moved([20.0, 5.0, 5.0]),
+            shapes::block([20.0, 20.0, 20.0]).moved([20.0, 5.0, 20.0]),
+            shapes::block([20.0, 20.0, 20.0]).moved([60.0005, 0.0, 0.0]),
+            shapes::block([20.0, 20.0, 20.0]).moved([60.0, 20.0, 0.0]),
+            shapes::cylinder(8.0, 20.0).moved([45.0, 10.0, 20.0]),
+        ] {
+            let [one, two, _] = a_row();
+            let shapes = [one, two, other];
+            let found = walls(&mesh_within(&shapes, &[3, 3, 7]).unwrap());
+            assert_eq!(found.len(), 1);
+            assert_eq!(found[0].0, [0, 1]);
+            about(found[0].1, 400.0, 1e-9);
         }
     }
 

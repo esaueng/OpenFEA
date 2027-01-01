@@ -31,9 +31,12 @@ if (isQuick && !other) throw new Error("--quick is only for another file: the co
 const folder = join(workspace, isQuick ? "target/quick" : "target");
 // Remus is compiled for a small file, because every install stores it for use
 // offline. The mesher stays at the speed of the workspace's profile: nearly all
-// the time of a mesh is spent there. The meshes are the same bytes either way.
+// the time of a mesh is spent there. Three quarters of it can go to splines in
+// `remus-math`, as in an assembly of 18 bodies, which "z" makes more than twice
+// as slow. "s" is within a tenth of 2 and 3 there, and smaller. The meshes are
+// the same bytes either way (docs/architecture/mesher.md, Checking and repairing).
 const kernel = [...new Set([...readFileSync(join(workspace, "Cargo.lock"), "utf8").matchAll(/^name = "(remus-[^"]+)"$/gm)].map(([, name]) => name))];
-const small = isQuick ? [] : kernel.flatMap((name) => ["--config", `profile.release.package.${name}.opt-level="z"`]);
+const small = isQuick ? [] : kernel.flatMap((name) => ["--config", `profile.release.package.${name}.opt-level="${name === "remus-math" ? "s" : "z"}"`]);
 
 execFileSync("cargo", [...small, "build", "--release", "--locked", "--lib", "--target", target, "--target-dir", folder, "--features", option ? more[option] : "mesher,solids"], {
   cwd: root,

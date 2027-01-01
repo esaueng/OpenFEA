@@ -55,9 +55,11 @@ pub struct Clash {
     pub gap: f64,
 }
 
-/// A place where elements overlap, if there is any, and the sizes that should help.
+/// A place where elements of parts of one group overlap, if there is any, and the
+/// sizes that should help.
 pub fn clash(
     parts: &[Prepared<'_>],
+    groups: &[u32],
     skin: &Skin<'_>,
     demands: &mut Vec<SizeDemand>,
 ) -> Option<Clash> {
@@ -74,7 +76,8 @@ pub fn clash(
         let own = skin.owners[i];
         near.clear();
         tree.visit(bounds, |j| {
-            if skin.owners[j as usize].0 > own.0 {
+            let other = skin.owners[j as usize].0;
+            if other > own.0 && groups[other] == groups[own.0] {
                 near.push(j);
             }
         });

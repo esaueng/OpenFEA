@@ -2,6 +2,7 @@ import type { MeshConnectionJson, OpenFEAModelJson } from "@openfea/core";
 import { describe, expect, test } from "vitest";
 import { solveStaticLinearTet, solveStaticLinearTetLoadCases, solveStaticNonlinear } from "../src";
 import { assembly, barModel, type BarOptions } from "./bar-model";
+import { overhang, tilted, type Tilted } from "./contact-blocks";
 
 const E = 210_000;
 const AREA = 100;
@@ -183,6 +184,162 @@ describe("contact that can separate", () => {
     };
     // The rim of the smaller block ends right behind a row of nodes of the larger one.
     expect(highest(10.06) / highest(10)).toBeLessThan(1.5);
+  });
+
+  test("a sliver at the rim does not keep the passes going", () => {
+    // The rim of the smaller block ends so close behind a row of nodes of the larger one that they hold 1.5 to 0.01% of their
+    // surroundings. Each pass took away as small a part of their overlap, so there were 40 of them.
+    for (const over of [0.06, 0.01, 0.002, 0.0005]) {
+      const model = assembly([
+        { prefix: "base.", offset: [0, 0, 0], model: barModel({ size: [20, 12, 12], cells: [2, 6, 6], order: "Tet10" }) },
+        { prefix: "top.", offset: [20, 0, 0], model: barModel({ size: [20, 10 + over, 10 + over], cells: [2, 3, 3], order: "Tet10" }) }
+      ]);
+      const { diagnostics } = solved(push({
+        ...model,
+        boundaryConditions: [{ name: "clamp", type: "fixed", nodeSet: "base.leftNodes", components: ["x", "y", "z"] }],
+        meshConnections: [{ type: "contact", source: "top.left", target: "base.right", separation: true }]
+      }, [-10_000, 0, 0]));
+      const { augmentations, pairs: [pair] } = diagnostics.nonlinear.contact!;
+      expect(augmentations, `${over} mm`).toBeLessThanOrEqual(6);
+      expect(diagnostics.nonlinear.warning).toBeUndefined();
+      expect(pair.force[0]).toBeCloseTo(-10_000, 0);
+    }
+  });
+
+  // The rim of the block ends behind a row of nodes of the base. Too little stiffness there took 40 passes, and enough to hold each
+  // of these points exactly kept the friction from settling.
+  test.each([
+    { over: 0.1, friction: 0.2, shear: 500, most: 10 },
+    { over: 0.1, friction: 0.1, shear: 500, loadSteps: 4, most: 26 },
+    { over: 0.3, friction: 0.2, shear: 0, most: 7 },
+    { over: 0.05, friction: 0.2, shear: 500, order: "Tet10", most: 10 },
+    { over: 1, friction: 0.5, shear: 500, order: "Tet10", high: true, most: 10 }
+  ] as Array<{ over: number; friction: number; shear: number; order?: BarOptions["order"]; loadSteps?: number; high?: boolean; most: number }>)("friction settles beside a rim: %o", ({ over, friction, shear, order, loadSteps, high, most }) => {
+    const model = assembly([
+      { prefix: "base.", offset: [0, 0, 0], model: barModel({ size: [20, 12, 12], cells: [2, 3, 3], order }) },
+      { prefix: "top.", offset: [20, 0, 0], model: barModel({ size: [20, 8 + over, high ? 8 + over : 12], cells: [2, 2, 2], order }) }
+    ]);
+    const { result, diagnostics } = solved(push({
+      ...model,
+      boundaryConditions: [{ name: "clamp", type: "fixed", nodeSet: "base.leftNodes", components: ["x", "y", "z"] }],
+      meshConnections: [{ type: "contact", source: "top.left", target: "base.right", separation: true, frictionCoefficient: friction }]
+    }, [-10_000, shear, 0]), loadSteps);
+    const { augmentations, pairs: [{ force, maximumPressure }] } = diagnostics.nonlinear.contact!;
+    expect(diagnostics.nonlinear.warning).toBeUndefined();
+    expect(augmentations).toBeLessThanOrEqual(most);
+    expect(force[0]).toBeCloseTo(-10_000, 0);
+    expect(force[1]).toBeCloseTo(shear, 0);
+    // The mean is 10,000 N on the face of the block. Two points that held against each other once had thousands of times that.
+    expect(maximumPressure).toBeLessThan(6 * 10_000 / ((8 + over) * (high ? 8 + over : 12)));
+    expect(Math.max(...result.contactPressure!)).toBeCloseTo(maximumPressure, 6);
+  });
+
+  // The upper block ends behind the row of nodes at 8 mm, and the shear presses it down there. The rows further out, which the rim cuts
+  // off, hold it: with 5% of their surroundings as with 15%. Joined to the row at 8 mm they let it tip, or move up to eight times as far.
+  const SHEARED: Array<[order: "Tet4" | "Tet10", shear: number, widths: Array<[width: number, displacement: number]>]> = [
+    ["Tet4", 1900, [[8.5, 0.070242], [8.62, 0.06946], [8.63245, 0.069398], [8.63246, 0.069398], [8.7, 0.069011], [8.88, 0.068185], [8.89, 0.068146], [8.9, 0.068108], [8.91, 0.068076], [9, 0.06777], [9.5, 0.066982], [9.99, 0.067465], [10, 0.067485]]],
+    ["Tet4", 1950, [[8.3, 0.074847], [8.5, 0.073067], [8.62, 0.072223], [8.63245, 0.072141], [8.63246, 0.072141], [8.7, 0.071735], [8.88, 0.070841], [8.89, 0.070797], [8.9, 0.070775], [8.91, 0.07073], [9, 0.070382], [9.5, 0.069461], [9.99, 0.069865], [10, 0.069888]]],
+    ["Tet10", 1900, [[8.5, 0.15683], [8.62, 0.15286], [8.63245, 0.152509], [8.63246, 0.152509], [8.7, 0.150634], [8.88, 0.146249], [8.89, 0.146029], [8.9, 0.14582], [8.91, 0.145604], [9, 0.143753], [9.5, 0.135969], [9.99, 0.131396], [10, 0.131333]]],
+    ["Tet10", 1950, [[8.3, 0.178363], [8.5, 0.166959], [8.62, 0.162095], [8.63245, 0.161648], [8.63246, 0.161647], [8.7, 0.159355], [8.88, 0.154162], [8.89, 0.153904], [8.9, 0.153649], [8.91, 0.153397], [9, 0.151237], [9.5, 0.14181], [9.99, 0.136484], [10, 0.136416]]]
+  ];
+  const sheared = (order: "Tet4" | "Tet10", width: number, shear: number) => {
+    const model = overhang({ width, base: 6, friction: 0.4, shear, order });
+    return { model, ...solved(model, 1) };
+  };
+  test.each(SHEARED.flatMap(([order, shear, widths]) => widths.map(([width, displacement]) => ({ order, shear, width, displacement }))))("the points that the rim cuts off hold a block against shear: %o", ({ order, shear, width, displacement }) => {
+    const { diagnostics } = sheared(order, width, shear);
+    const { augmentations, pairs: [{ force }] } = diagnostics.nonlinear.contact!;
+    expect(diagnostics.nonlinear.warning).toBeUndefined();
+    expect(augmentations).toBeLessThanOrEqual(12);
+    // What these blocks gave when such points had as little stiffness as area, which took up to 39 passes.
+    expect(Math.abs(diagnostics.maxDisplacement / displacement - 1)).toBeLessThan(0.001);
+    expect(force[1]).toBeCloseTo(shear, 0);
+  });
+
+  test.each((["Tet4", "Tet10"] as const).flatMap((order) => [1900, 1950].flatMap((shear) => [8.1, 8.5, 9, 9.5].map((from) => ({ order, shear, from })))))("the displacement under shear changes steadily with the width of a block: %o", ({ order, shear, from }) => {
+    let last: number | undefined;
+    for (let step = 0; step <= 5; step += 1) {
+      const width = from + 0.1 * step - (from === 9.5 ? 0.01 : 0);
+      const { maxDisplacement, nonlinear } = sheared(order, width, shear).diagnostics;
+      expect(nonlinear.warning, `${width} mm`).toBeUndefined();
+      if (last !== undefined) {
+        // With linear elements it grows again a little from 9.5 mm on, also with as little stiffness as area.
+        expect(maxDisplacement / last, `${width} mm`).toBeLessThan(order === "Tet4" ? 1.01 : 1);
+        expect(maxDisplacement / last, `${width} mm`).toBeGreaterThan(order === "Tet4" ? 0.97 : 0.94);
+      }
+      last = maxDisplacement;
+    }
+  });
+
+  // The resultant lies at these parts of half the width from the middle of the upper block. Displacements are what these blocks gave
+  // when a point that the rim cuts off had as little stiffness as area.
+  test.each([
+    { angle: 0, width: 8.5, order: "Tet10", cells: 2, base: 6, friction: 0.4, at: [0.85, 0], displacement: 0.0956426 },
+    { angle: 0, width: 8.5, order: "Tet10", cells: 2, base: 6, friction: 0.4, at: [0, 0.85], displacement: 0.0956426 },
+    { angle: 0.3, width: 8.5, order: "Tet4", cells: 2, base: 3, friction: 0.4, at: [0, 0.85], displacement: 0.0537913 },
+    { angle: 0.3, width: 8.5, order: "Tet10", cells: 1, base: 3, friction: 0.4, at: [0.6, 0.6], displacement: 0.0750865 },
+    { angle: 0.3, width: 8.5, order: "Tet10", cells: 2, base: 3, friction: 0.4, at: [0, 0.85], displacement: 0.1157477 },
+    { angle: 0.3, width: 8.1, order: "Tet10", cells: 2, base: 3, friction: 0.4, at: [0.6, 0.6], displacement: 0.0971471 },
+    { angle: 0, width: 8.5, order: "Tet10", cells: 3, base: 6, friction: 0, at: [0.85, 0], displacement: 0.0879698 },
+    { angle: 0.3, width: 8.5, order: "Tet4", cells: 2, base: 3, friction: 0, at: [0, 0.85], displacement: 0.0404503 },
+    { angle: 0.3, width: 8.5, order: "Tet10", cells: 2, base: 3, friction: 0, at: [0.6, 0.6], displacement: 0.0846075 }
+  ] as Array<Tilted & { displacement: number }>)("a contact holds a block that is about to tip: %o", ({ displacement, ...block }) => {
+    const { diagnostics } = solved(tilted(block), 1);
+    expect(diagnostics.nonlinear.warning).toBeUndefined();
+    expect(diagnostics.nonlinear.contact!.augmentations).toBeLessThanOrEqual(18);
+    expect(Math.abs(diagnostics.maxDisplacement / displacement - 1)).toBeLessThan(0.006);
+    expect(diagnostics.nonlinear.contact!.pairs[0].force[0]).toBeCloseTo(-10_000, 0);
+  });
+
+  test("shows the pressure beside a rim although a sliver holds the force there", () => {
+    const { model, result } = sheared("Tet10", 8.6, 1900);
+    const { coordinates } = model.nodes;
+    const row = (y: number) => {
+      const nodes = model.nodeSets.find((set) => set.name === "base.rightNodes")!.nodes.filter((node) => Math.abs(coordinates[3 * node + 1] - y) < 1e-9 && coordinates[3 * node + 2] > 1 && coordinates[3 * node + 2] < 11);
+      return nodes.reduce((sum, node) => sum + result.contactPressure![node], 0) / nodes.length;
+    };
+    // A fine mesh has 387 MPa at 8 mm. Nearly all of it is held by the next row, which the block hardly reaches, and 0 MPa were shown.
+    expect(row(8)).toBeGreaterThan(300);
+    expect(row(8)).toBeLessThan(500);
+    expect(row(6)).toBeLessThan(row(8));
+  });
+
+  /** The same mesh with its nodes and the facets of its surfaces in another order. `now` has the new number of each node. */
+  const reordered = (model: OpenFEAModelJson) => {
+    const count = model.nodes.coordinates.length / 3;
+    let stride = Math.floor(count * 0.382);
+    const divisor = (left: number, right: number): number => (right ? divisor(right, left % right) : left);
+    while (divisor(stride, count) !== 1) stride += 1;
+    const now = Array.from({ length: count }, (_, node) => (node * stride + 5) % count);
+    const coordinates = new Array<number>(3 * count);
+    now.forEach((to, from) => { for (let axis = 0; axis < 3; axis += 1) coordinates[3 * to + axis] = model.nodes.coordinates[3 * from + axis]; });
+    return {
+      now,
+      model: {
+        ...model,
+        nodes: { ...model.nodes, coordinates },
+        elementBlocks: model.elementBlocks.map((block) => ({ ...block, connectivity: block.connectivity.map((node) => now[node]) })),
+        nodeSets: model.nodeSets.map((set) => ({ ...set, nodes: set.nodes.map((node) => now[node]) })),
+        surfaceFacets: model.surfaceFacets!.map((facet) => ({ ...facet, nodes: facet.nodes.map((node) => now[node]) })),
+        surfaceSets: model.surfaceSets!.map((set) => ({ ...set, facets: [...set.facets].reverse() }))
+      } as OpenFEAModelJson
+    };
+  };
+
+  // Many points that the rim cuts off have the same share of their surroundings but for rounding. Which of them passed its force to the
+  // other depended on that, and the highest pressure jumped by up to 7%.
+  test.each((["Tet4", "Tet10"] as const).flatMap((order) => [8.6, 9.2, 9.35, 10.6].map((width) => ({ order, width }))))("the pressure of a block does not depend on rounding: %o", ({ order, width }) => {
+    const { model, result, diagnostics } = sheared(order, width, 1900);
+    const peak = diagnostics.nonlinear.contact!.pairs[0].maximumPressure;
+    for (const change of [-1e-8, 1e-8, 1e-7]) {
+      const other = sheared(order, width + change, 1900);
+      expect(Math.abs(other.diagnostics.nonlinear.contact!.pairs[0].maximumPressure / peak - 1), `${change} mm`).toBeLessThan(1e-5);
+      other.result.contactPressure!.forEach((pressure, node) => expect(Math.abs(pressure - result.contactPressure![node])).toBeLessThan(1e-5 * peak));
+    }
+    const { now, model: same } = reordered(model);
+    const other = solved(same, 1);
+    expect(Math.abs(other.diagnostics.nonlinear.contact!.pairs[0].maximumPressure / peak - 1)).toBeLessThan(1e-5);
+    now.forEach((to, from) => expect(Math.abs(other.result.contactPressure![to] - result.contactPressure![from])).toBeLessThan(1e-5 * peak));
   });
 
   test("matches Hertz pressure under a crowned punch", () => {

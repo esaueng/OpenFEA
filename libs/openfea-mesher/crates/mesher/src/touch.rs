@@ -88,6 +88,9 @@ pub struct Layout<'a> {
     pub backs: Vec<Backs>,
     /// A box around each part.
     pub boxes: Vec<Box3>,
+    /// The number of the group that each part is in. Only parts of one group are
+    /// compared with each other.
+    pub groups: Vec<u32>,
 }
 
 /// What is wrong, and between which parts.
@@ -157,6 +160,7 @@ struct Edge<'a> {
 
 struct Arrangement<'p, 'a> {
     parts: &'p [Prepared<'a>],
+    groups: &'p [u32],
     corners: Vec<Point3>,
     /// The parts with a corner or an edge there, and where they have it.
     at_corner: Vec<Vec<(usize, Point3)>>,
@@ -169,7 +173,7 @@ impl<'a> Layout<'a> {
     /// # Errors
     /// Where parts overlap with a common face, and where edges are so close that it
     /// is not known whether they meet.
-    pub fn new(parts: &[Prepared<'a>]) -> Result<Self, Fault> {
+    pub fn new(parts: &[Prepared<'a>], groups: &[u32]) -> Result<Self, Fault> {
         let boxes: Vec<Box3> = parts
             .iter()
             .map(|part| around(part.start.positions.iter().copied()))
@@ -178,7 +182,8 @@ impl<'a> Layout<'a> {
             for a in 0..b {
                 let rounding = rounding(&parts[a]).max(rounding(&parts[b]));
                 let extent = parts[a].extent().min(parts[b].extent());
-                if rounding > KNOWN * TOUCHING * extent
+                if groups[a] == groups[b]
+                    && rounding > KNOWN * TOUCHING * extent
                     && grown(boxes[a], extent).intersects(boxes[b])
                 {
                     return Err((vec![a, b], WallDefect::Far { rounding }.into()));
@@ -187,6 +192,7 @@ impl<'a> Layout<'a> {
         }
         let mut all = Arrangement {
             parts,
+            groups,
             corners: Vec::new(),
             at_corner: Vec::new(),
             edges: Vec::new(),
@@ -205,10 +211,11 @@ impl<'a> Layout<'a> {
             cuts,
             backs: Vec::new(),
             boxes: Vec::new(),
+            groups: groups.to_vec(),
         };
         let faces: Vec<Vec<Box3>> = parts.iter().map(face_boxes).collect();
         for b in 1..parts.len() {
-            for a in 0..b {
+            for a in (0..b).filter(|a| groups[*a] == groups[b]) {
                 let near = touching(&parts[a], &parts[b]);
                 // The triangles are a little off the faces.
                 let slack = near + 0.02 * parts[a].extent().max(parts[b].extent());
@@ -338,6 +345,10 @@ impl<'a> Arrangement<'_, 'a> {
         touching(&self.parts[a], &self.parts[b])
     }
 
+    fn are_together(&self, a: usize, b: usize) -> bool {
+        self.groups[a] == self.groups[b]
+    }
+
     /// The number of a corner of this part.
     fn corner(&mut self, part: usize, p: Point3) -> u32 {
         // Two corners of one part stay two, however close they are.
@@ -345,6 +356,9 @@ impl<'a> Arrangement<'_, 'a> {
         let mut best: Option<(f64, usize)> = None;
         for (k, at) in self.corners.iter().enumerate() {
             let parts = &self.at_corner[k];
+            if parts.iter().any(|own| !self.are_together(own.0, part)) {
+                continue;
+            }
             let (d, most) = if let Some((_, own)) = parts.iter().find(|own| own.0 == part) {
                 (distance(*own, p), same)
             } else {
@@ -376,13 +390,15 @@ impl<'a> Arrangement<'_, 'a> {
     fn cut(&mut self) -> Result<(), Fault> {
         let tree = BoxTree::new(self.edges.iter().map(|edge| edge.bounds).collect());
         for corner in 0..self.corners.len() {
-            self.cut_at(&tree, corner as u32)?;
+            let part = self.at_corner[corner][0].0;
+            self.cut_at(&tree, corner as u32, part)?;
         }
         for first in 0..self.edges.len() {
             let mut near = Vec::new();
             tree.visit(self.edges[first].bounds, |other| {
                 let other = other as usize;
-                if other > first && self.edges[other].part != self.edges[first].part {
+                let parts = [first, other].map(|edge| self.edges[edge].part);
+                if other > first && parts[0] != parts[1] && self.are_together(parts[0], parts[1]) {
                     near.push(other);
                 }
             });
@@ -392,7 +408,8 @@ impl<'a> Arrangement<'_, 'a> {
                     self.corners.push(p);
                     self.at_corner.push(Vec::new());
                     let before = self.edges[first].cuts.len() + self.edges[other].cuts.len();
-                    self.cut_at(&tree, self.corners.len() as u32 - 1)?;
+                    let part = self.edges[first].part;
+                    self.cut_at(&tree, self.corners.len() as u32 - 1, part)?;
                     if self.edges[first].cuts.len() + self.edges[other].cuts.len() < before + 2 {
                         return Err(self.unclear([first, other], p));
                     }
@@ -407,14 +424,18 @@ impl<'a> Arrangement<'_, 'a> {
         (parts.to_vec(), WallDefect::Unclear { at }.into())
     }
 
-    /// Cut the edges that run through a corner of another part.
-    fn cut_at(&mut self, tree: &BoxTree, corner: u32) -> Result<(), Fault> {
+    /// Cut the edges that run through a corner of another part. `with` is a part of
+    /// the group that it belongs to.
+    fn cut_at(&mut self, tree: &BoxTree, corner: u32, with: usize) -> Result<(), Fault> {
         let p = self.corners[corner as usize];
         let mut near = Vec::new();
         tree.visit(box_around([p]), |edge| near.push(edge as usize));
         near.sort_unstable();
         for edge in near {
             let part = self.edges[edge].part;
+            if !self.are_together(part, with) {
+                continue;
+            }
             let parts = &self.at_corner[corner as usize];
             // A new one is where two edges cross and has no part yet.
             let most = parts.iter().map(|own| self.touching(part, own.0));

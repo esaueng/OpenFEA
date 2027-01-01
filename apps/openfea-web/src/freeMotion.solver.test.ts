@@ -272,30 +272,36 @@ test("a stepped pin slides in its hole although one contact holds all of it", as
 });
 
 // The mesh of a thin pin and that of its hole lie apart, which once held a joined assembly that turns.
-test.each([
+const TURNED = [
   ["a tied pin", () => generatePinInBlockStep(0, 1), [20, 12, 8], join("tie", 6, 7), "refused", "accepted"],
   ["a pin with friction that can open", () => generatePinInBlockStep(0, 1), [20, 12], join("contact", 6, 7, { separation: true, friction: 0.2 }), "refused", "nothing"],
   ["a pin tied to its hole and below its head", () => generateHeadedPinStep(), [30, 16, 12], [...join("tie", 6, 7), ...join("tie", 2, 8)], "nothing", "nothing"]
-] as const)("%s turns with its block when the loads turn both", async (_name, generate, sizes, contacts, turned, balanced) => {
-  const step = await generate();
-  for (const size of sizes) {
-    const part = await stepPart(step, size);
-    const setup = (one: Vec3, other: Vec3): Study => studyOf(part, { supports: [symmetry(face(4))], loads: [force(face(1), one), force(face(3), other)], contacts: [...contacts] });
-    await expectAgreement(part, setup(X, [-1, 0, 0]), turned, "refused");
-    await expectAgreement(part, setup(Y, [0, -1, 0]), balanced, "accepted");
-  }
+] as const;
+test.each(TURNED.flatMap(([name, generate, sizes, contacts, turned, balanced]) => sizes.map((size) => ({ name, generate, size, contacts, turned, balanced }))))("$name turns with its block when the loads turn both, on $size mm elements", async ({ generate, size, contacts, turned, balanced }) => {
+  const part = await stepPart(await generate(), size);
+  const setup = (one: Vec3, other: Vec3): Study => studyOf(part, { supports: [symmetry(face(4))], loads: [force(face(1), one), force(face(3), other)], contacts: [...contacts] });
+  await expectAgreement(part, setup(X, [-1, 0, 0]), turned, "refused");
+  await expectAgreement(part, setup(Y, [0, -1, 0]), balanced, "accepted");
 });
 
 // Some edges of so coarse a hole stay straight and reach into the pin, which was then solved as a press fit.
-test.each([[1.5, 24], [2, 12], [1, 12], [3, 12]])("a contact that can open on a pin of radius %d mm has the stress of its load on %d mm elements", async (radius, size) => {
-  const part = await stepPart(await generatePinInBlockStep(0, radius), size);
-  const stress = (type: "tie" | "contact", newtons: number) => highestStress(part, studyOf(part, {
-    supports: [symmetry(face(4))], loads: [force(face(1), Y, newtons), force(face(3), [0, -1, 0], newtons)], contacts: join(type, 6, 7, type === "contact" ? { separation: true } : {})
-  }));
-  const [tied, open] = [await stress("tie", 100), await stress("contact", 100)];
-  expect(open).toBeGreaterThan(tied / 3);
-  expect(open).toBeLessThan(5 * tied);
-  expect(await stress("contact", 1) / open).toBeCloseTo(0.01, 3);
+describe.each([[1.5, 24], [2, 12], [1, 12], [3, 12]])("a contact that can open on a pin of radius %d mm on %d mm elements", (radius, size) => {
+  const stress = async (type: "tie" | "contact", newtons: number) => {
+    const part = await stepPart(await generatePinInBlockStep(0, radius), size);
+    return highestStress(part, studyOf(part, {
+      supports: [symmetry(face(4))], loads: [force(face(1), Y, newtons), force(face(3), [0, -1, 0], newtons)], contacts: join(type, 6, 7, type === "contact" ? { separation: true } : {})
+    }));
+  };
+  let open: number | undefined;
+  const opened = async () => (open ??= await stress("contact", 100));
+  test("has the stress of its load", async () => {
+    const tied = await stress("tie", 100);
+    expect(await opened()).toBeGreaterThan(tied / 3);
+    expect(await opened()).toBeLessThan(5 * tied);
+  });
+  test("has a hundredth of it under a hundredth of the load", async () => {
+    expect(await stress("contact", 1) / await opened()).toBeCloseTo(0.01, 3);
+  });
 });
 
 // The solver joins every face of one side with every face of the other, also across the gap below the head.
