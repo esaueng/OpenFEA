@@ -709,7 +709,7 @@ impl Surface for MovedSurface<'_> {
 
 /// A piece of an edge of the part, moved.
 #[derive(Debug)]
-pub(crate) struct MovedCurve<'a> {
+pub struct MovedCurve<'a> {
     pub curve: Arc<dyn Curve + 'a>,
     pub range: (f64, f64),
     pub moved: Vec3,

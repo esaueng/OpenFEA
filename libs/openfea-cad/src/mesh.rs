@@ -19,7 +19,7 @@ use crate::{decode, is_whole_ball, refusal, shells_of, Refusal};
 use openfea_mesher::remus::RemusSolid;
 use openfea_mesher::{
     mesh_quadratic_with, FaceSize, MeshError, MeshOptions, Outcome, QuadraticMesh, SizedFace,
-    SolidMesh, Unused,
+    SolidMesh, Unused, WallDefect,
 };
 use remus_io::arena_io::deserialize_solids;
 use remus_io::limits::ImportLimits;
@@ -29,10 +29,10 @@ use remus_topology::explorer::solid_faces;
 use remus_topology::solid::SolidId;
 use remus_topology::Topology;
 use serde::{Deserialize, Serialize};
-use several::BodyMade;
+use several::{BodyMade, WallMade};
 use std::collections::HashSet;
 
-pub use several::{BodiesMesh, Fuse, MeshedBody, Selection, Touching};
+pub use several::{BodiesMesh, Fuse, MeshedBody, Selection, Shared, SharedWall, Touching};
 
 /// A mesh of the only body of a file, in millimetres, or of that of a document, in its unit.
 #[derive(Debug)]
@@ -233,11 +233,25 @@ fn mesh_body(
     Ok(finished(solid_mesh, mesh))
 }
 
+impl From<openfea_mesher::Coarsening> for Coarsening {
+    fn from(made: openfea_mesher::Coarsening) -> Self {
+        Self {
+            requested_size: made.requested_size,
+            used_size: made.used_size,
+            factor: made.factor,
+            needed_nodes: made.needed_nodes,
+            max_nodes: made.max_nodes,
+        }
+    }
+}
+
 /// Why the mesher has no mesh.
 fn refused(error: MeshError) -> Refusal {
     let code = match error {
         MeshError::TooManyNodes { .. } | MeshError::TooManyTriangles { .. } => "too-large",
         MeshError::SeparateLumps { .. } => "unsupported",
+        MeshError::Wall(WallDefect::Uneven { .. }) => "unmeshed",
+        MeshError::Wall(_) => "unsupported",
         _ => "unmeshed",
     };
     refusal(code, error)
@@ -246,13 +260,7 @@ fn refused(error: MeshError) -> Refusal {
 fn finished(solid_mesh: SolidMesh<'_>, mesh: QuadraticMesh) -> BodyMesh {
     BodyMesh {
         mesh,
-        coarsening: solid_mesh.coarsened.map(|made| Coarsening {
-            requested_size: made.requested_size,
-            used_size: made.used_size,
-            factor: made.factor,
-            needed_nodes: made.needed_nodes,
-            max_nodes: made.max_nodes,
-        }),
+        coarsening: solid_mesh.coarsened.map(Coarsening::from),
         stretching: solid_mesh.stretched.map(|made| Stretching {
             factor: made.factor,
             across: made.across,
@@ -482,6 +490,9 @@ struct Header<'a> {
     faces: Option<&'a [Vec<u32>]>,
     #[serde(skip_serializing_if = "Option::is_none")]
     hidden_faces: Option<&'a [u32]>,
+    /// Only where the bodies share nodes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    walls: Option<Vec<WallMade<'a>>>,
 }
 
 impl<'a> Header<'a> {
@@ -677,7 +688,7 @@ pub unsafe extern "C" fn cad_mesh_arena(
 ///   "elementsPerCircle": 12,
 ///   "maxNodes": 100000,
 ///   "faceSizes": [{ "face": 4, "size": 1.5 }],
-///   "bodies": { "only": [0, 1, 3], "fuse": [[0, 1]] }
+///   "bodies": { "only": [0, 1, 3], "fuse": [[0, 1]], "share": true }
 /// }
 /// ```
 ///
@@ -691,6 +702,12 @@ pub unsafe extern "C" fn cad_mesh_arena(
 /// then has `bodies` with what is in it for each mesh, `faces` with the faces of
 /// the file for each tag of a triangle, and `hiddenFaces`. The first body that
 /// each tetrahedron is in follows the other arrays, as one `u32` each.
+///
+/// With `share` bodies that touch have the same nodes and triangles there. The
+/// triangles of each such wall follow those on the outside of all bodies, once and
+/// seen from the first of the two. `walls` of the header says which they are, and the
+/// bodies and faces on both sides. Each of `bodies` then counts all nodes that its
+/// elements have and its triangles on the outside.
 ///
 /// # Safety
 /// `input` must come from `cad_alloc(length)` and hold `length` bytes, and

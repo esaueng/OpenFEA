@@ -24,7 +24,7 @@ use crate::attempt::{Coarsening, Faults, is_about_the_part, is_too_large};
 use crate::carrier::distance;
 use crate::cut::CutPart;
 use crate::error::WallDefect;
-use crate::local::{self, FaceSize, Local, SizedFace, Triangles, outcomes_on};
+use crate::local::{self, FaceSize, Local, OnFaces, SizedFace, outcomes_on};
 use crate::part::Part;
 use crate::prepare::Prepared;
 use crate::quadratic::{
@@ -51,6 +51,12 @@ const FALL: f64 = 2.3;
 const OTHERS: [f64; 3] = [0.9, 0.8, 0.7];
 /// Rounds of smaller elements around edges that had to stay straight.
 const ROUNDS: usize = 3;
+/// How often the surfaces are made again because a part has more nodes on a common
+/// edge than the first part with that edge.
+const AGAIN: usize = 4;
+
+/// The number of a node that has none yet.
+const NEW: u32 = u32::MAX;
 
 /// One mesh of several parts.
 #[derive(Debug)]
@@ -165,7 +171,7 @@ fn regions(layout: &Layout<'_>, cuts: &[CutPart<'_, '_>]) -> Vec<Region> {
             patches.filter(move |(_, patch)| patch.face == pair.faces[k])
         };
         for (p, patch) in own(0) {
-            let behind = patch.from_behind();
+            let behind = patch.seen_from_behind();
             out.extend(own(1).filter(|(_, other)| other.border == behind).map(
                 |(q, _): (u32, _)| Region {
                     parts: pair.parts,
@@ -466,7 +472,39 @@ impl<'c> Parts<'c, '_, '_, '_> {
                 demands.extend_from_slice(work.field.demands());
             }
         }
+        let mut given = HashMap::default();
+        for again in 0..=AGAIN {
+            let found = self.in_turn(factor, max_nodes, &demands, &given, again == AGAIN)?;
+            match found {
+                Ok(mut out) => {
+                    out.demands = demands;
+                    apart::check(self.whole, &out.all, &out.ids, &out.positions)?;
+                    return Ok(out);
+                }
+                Err(more) => given.extend(more),
+            }
+        }
+        // The last round has no nodes left to give.
+        let at = Point3::new(f64::NAN, f64::NAN, f64::NAN);
+        Err((Vec::new(), WallDefect::Uneven { at }.into()))
+    }
+
+    /// The surfaces of the parts one after another, with these nodes on some edges.
+    /// Or the nodes of a part that can not do with as few on an edge as an earlier one
+    /// has there: in a narrow strip beside the edge merging them would fold triangles.
+    /// The earlier one can take them, because more nodes always fit in.
+    fn in_turn(
+        &self,
+        factor: f64,
+        max_nodes: Option<usize>,
+        demands: &[SizeDemand],
+        given: &HashMap<Start, Vec<f64>>,
+        is_last: bool,
+    ) -> Result<Result<Surfaces<'c>, HashMap<Start, Vec<f64>>>, Fault> {
+        let local = self.local(factor).map(Arc::new);
+        let count = self.ready.len();
         let mut common = Common::default();
+        let mut missing: HashMap<Start, Vec<f64>> = HashMap::default();
         let mut out = Surfaces {
             all: Vec::with_capacity(count),
             ids: Vec::with_capacity(count),
@@ -480,19 +518,35 @@ impl<'c> Parts<'c, '_, '_, '_> {
             let prepared = &self.ready[k].prepared;
             let held = |chain: &crate::seed::Chain<'_>| {
                 let start = (chain.edge, chain.carrier.range()[0].to_bits());
-                common.runs.get(&start).map(|run| run.s.clone())
+                let run = common.runs.get(&start).map(|run| &run.s);
+                run.or_else(|| given.get(&start)).cloned()
             };
-            let work = held_work(prepared, &options, local.clone(), &demands, most, &held)
+            let work = held_work(prepared, &options, local.clone(), demands, most, &held)
                 .map_err(fault)?;
             let exact = prepared.known_volume().unwrap_or(f64::NAN);
-            let (surface, ids) = self.take_over(k, settled(work, exact), &mut common)?;
+            let surface = settled(work, exact);
+            if !is_last {
+                let more = surface.curves.iter().filter_map(|curve| {
+                    let start = (curve.edge, curve.carrier.range()[0].to_bits());
+                    let run = common.runs.get(&start)?;
+                    (curve.s.len() > run.s.len()).then(|| (start, curve.s.clone()))
+                });
+                let before = missing.len();
+                missing.extend(more);
+                if missing.len() > before {
+                    // The others may have such edges too, and are made again as well.
+                    continue;
+                }
+            }
+            let (surface, ids) = self.take_over(k, surface, &mut common)?;
             out.all.push(surface.checked().map_err(fault)?);
             out.ids.push(ids);
         }
+        if !missing.is_empty() {
+            return Ok(Err(missing));
+        }
         out.positions = common.positions;
-        out.demands = demands;
-        apart::check(self.whole, &out.all, &out.ids, &out.positions)?;
-        Ok(out)
+        Ok(Ok(out))
     }
 
     /// Give the surface of a part the nodes and triangles that earlier ones have
@@ -508,9 +562,8 @@ impl<'c> Parts<'c, '_, '_, '_> {
             parts.retain(|part| *part <= k);
             (parts, MeshError::from(WallDefect::Uneven { at }))
         };
-        const NEW: u32 = u32::MAX;
         let mut ids = vec![NEW; surface.positions.len()];
-        for curve in &surface.curves {
+        for curve in &mut surface.curves {
             let piece = &self.layout.pieces[curve.edge as usize];
             let range = curve.carrier.range();
             if let Some(run) = common.runs.get(&(curve.edge, range[0].to_bits())) {
@@ -523,6 +576,8 @@ impl<'c> Parts<'c, '_, '_, '_> {
                 for (v, id) in curve.nodes.iter().zip(&run.nodes) {
                     ids[*v as usize] = *id;
                 }
+                // They move to where the earlier part has them, if they are not there yet.
+                curve.s.clone_from(&run.s);
             }
             let all = piece.carrier.range();
             let ends = [(0, curve.nodes.first()), (1, curve.nodes.last())];
@@ -721,7 +776,7 @@ impl<'c> Parts<'c, '_, '_, '_> {
             let mesh = mesh.exact(exact).map_err(|error| (vec![k], error))?;
             let corners: Vec<[u32; 3]> =
                 mesh.triangles.iter().map(|t| [t[0], t[1], t[2]]).collect();
-            let on = Triangles {
+            let on = OnFaces {
                 faces: self.whole[k].faces.len(),
                 positions: &mesh.positions,
                 triangles: &corners,
@@ -767,21 +822,17 @@ impl<'c> Parts<'c, '_, '_, '_> {
                     parts[other].mesh.tags[first as usize],
                     part.mesh.tags[number as usize],
                 ];
-                let same = |wall: &&mut Wall| wall.parts == [other, k] && wall.faces == faces;
-                let triangles = match walls.iter_mut().rev().find(same) {
-                    Some(wall) => &mut wall.triangles,
-                    None => {
-                        walls.push(Wall {
-                            parts: [other, k],
-                            faces,
-                            triangles: [Vec::new(), Vec::new()],
-                        });
-                        let last = walls.len() - 1;
-                        &mut walls[last].triangles
-                    }
-                };
-                triangles[0].push(first);
-                triangles[1].push(number);
+                let same = |wall: &Wall| wall.parts == [other, k] && wall.faces == faces;
+                let wall = walls.iter().rposition(same).unwrap_or_else(|| {
+                    walls.push(Wall {
+                        parts: [other, k],
+                        faces,
+                        triangles: [Vec::new(), Vec::new()],
+                    });
+                    walls.len() - 1
+                });
+                walls[wall].triangles[0].push(first);
+                walls[wall].triangles[1].push(number);
             }
         }
         let meant = |region: &Region| {
@@ -895,7 +946,7 @@ impl<'c> Joined<'c> {
             let number = |v: u32| {
                 let v = v as usize;
                 let id = ids.get(v).copied();
-                id.unwrap_or((inside + v - ids.len().min(v)) as u32)
+                id.unwrap_or_else(|| (inside + v - ids.len().min(v)) as u32)
             };
             tets.extend(solid.tets.iter().map(|t| t.map(number)));
             let triangles = own.triangles.iter();
@@ -925,7 +976,7 @@ impl<'c> Joined<'c> {
             sized_faces: Vec::new(),
         };
         Self {
-            beside: count as isize - mesh.ten_node_count() as isize,
+            beside: count.cast_signed() - mesh.ten_node_count().cast_signed(),
             mesh,
             starts,
             exact,
@@ -1276,6 +1327,122 @@ mod tests {
         }
         let found = defect(apart(-5e-3));
         assert!(!matches!(found.1, WallDefect::Gap { .. }), "{found:?}");
+    }
+
+    /// The pin is 10 mm long: up to 0.00004 it touches, and from 0.0004 on it is apart.
+    /// The gap is far smaller than what the triangles are off the round edges.
+    #[test]
+    fn a_pin_with_clearance_is_apart_from_its_hole() {
+        let with = |clearance: f64, size: f64| {
+            let parts = [
+                shapes::bored_plate(),
+                shapes::cylinder(4.0 - clearance, 10.0).moved([9.0, 8.0, -3.0]),
+            ];
+            mesh(&parts, &MeshOptions::new(size))
+        };
+        for size in [1.5, 3.0, 6.0] {
+            let made = with(3e-5, size).unwrap();
+            assert_eq!(walls(&made).len(), 1, "{size}");
+            for clearance in [5e-4, 0.01, 0.1] {
+                let made = with(clearance, size);
+                let made = made.unwrap_or_else(|(_, error)| panic!("{clearance}, {size}: {error}"));
+                assert!(walls(&made).is_empty(), "{clearance}, {size}");
+            }
+            for clearance in [5e-5, 2e-4] {
+                let found = defect(with(clearance, size));
+                let WallDefect::Gap { distance, .. } = found.1 else {
+                    panic!("{clearance}, {size}: {found:?}")
+                };
+                about(distance, clearance, 0.5);
+            }
+            let found = defect(with(-2e-3, size));
+            assert!(!matches!(found.1, WallDefect::Gap { .. }), "{found:?}");
+        }
+    }
+
+    /// The rim of the wall runs beside the edges of the plate, over triangles as long as
+    /// the plate and as narrow as the strip between them.
+    #[test]
+    fn a_round_foot_stands_close_to_the_edges_of_a_plate() {
+        for k in 0..8 {
+            let radius = 4.5 + 0.06 * f64::from(k);
+            let parts = [
+                shapes::block([70.0, 50.0, 5.0]).moved([0.0, 0.0, 10.0]),
+                shapes::cylinder(radius, 10.0).moved([5.0, 5.0, 0.0]),
+                shapes::cylinder(radius, 10.0).moved([5.0, 45.0, 0.0]),
+            ];
+            for size in [4.0, 8.0] {
+                let made = mesh(&parts, &MeshOptions::new(size));
+                let made = made.unwrap_or_else(|(_, e)| panic!("{radius}, {size}: {e}"));
+                let found = walls(&made);
+                assert_eq!(found.len(), 2, "{radius}, {size}");
+                about(found[0].1, PI * radius * radius, 0.06);
+            }
+        }
+    }
+
+    /// The limit is for the nodes of all parts, and both get larger elements.
+    #[test]
+    fn the_node_limit_is_for_all_parts_together() {
+        let bars = || {
+            [
+                shapes::block([60.0, 20.0, 20.0]),
+                shapes::block([40.0, 20.0, 20.0]).moved([60.0, 0.0, 0.0]),
+            ]
+        };
+        let free = mesh(&bars(), &MeshOptions::new(4.0)).unwrap();
+        assert!(free.coarsened.is_none());
+        let limit = free.positions.len() / 2;
+        let options = MeshOptions {
+            max_nodes: Some(limit),
+            ..MeshOptions::new(4.0)
+        };
+        let made = mesh(&bars(), &options).unwrap();
+        assert!(made.positions.len() <= limit);
+        assert!(made.positions.len() > limit / 2, "{}", made.positions.len());
+        assert_eq!(walls(&made).len(), 1);
+        let coarsened = made.coarsened.unwrap();
+        assert!(coarsened.factor > 1.0);
+        assert_eq!(coarsened.max_nodes, limit);
+        let few = MeshOptions {
+            max_nodes: Some(20),
+            ..MeshOptions::new(4.0)
+        };
+        let (_, error) = mesh(&bars(), &few).unwrap_err();
+        assert!(matches!(error, MeshError::TooManyNodes { .. }), "{error}");
+    }
+
+    /// A size on a common wall holds on both sides of it, whichever part has it.
+    #[test]
+    fn a_size_on_a_common_wall_is_one_for_both_parts() {
+        let bars = [
+            shapes::block([60.0, 20.0, 20.0]),
+            shapes::block([40.0, 20.0, 20.0]).moved([60.0, 0.0, 0.0]),
+        ];
+        let options = MeshOptions::new(8.0);
+        let plain = mesh(&bars, &options).unwrap();
+        let wall = &plain.walls[0];
+        let parts = bars.each_ref().map(Shape::part);
+        for k in 0..2 {
+            let size = [FaceSize {
+                face: wall.faces[k],
+                size: 2.0,
+            }];
+            let mut asked: [(&dyn Part, &[FaceSize]); 2] = [(&parts[0], &[]), (&parts[1], &[])];
+            asked[k].1 = &size;
+            let made = mesh_shared_with(&asked, &options).unwrap();
+            let count = |made: &SharedMesh| made.walls[0].triangles[0].len();
+            assert!(count(&made) > 8 * count(&plain), "{}", count(&made));
+            let crate::local::Outcome::Applied { mean_edge, .. } =
+                made.parts[k].sized_faces[0].outcome
+            else {
+                panic!("{:?}", made.parts[k].sized_faces)
+            };
+            assert!((1.0..2.5).contains(&mean_edge), "{mean_edge}");
+            for (part, plain) in made.parts.iter().zip(&plain.parts) {
+                assert!(part.mesh.tets.len() > 2 * plain.mesh.tets.len());
+            }
+        }
     }
 
     /// Every case at many sizes, as it is and turned in space, where nothing is exact.

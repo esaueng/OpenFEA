@@ -49,7 +49,7 @@ pub struct Patch {
 
 impl Patch {
     /// The border of the same region on a face with its back to this one.
-    pub fn from_behind(&self) -> Vec<Side> {
+    pub fn seen_from_behind(&self) -> Vec<Side> {
         let mut out: Vec<Side> = self.border.iter().map(|&(e, left)| (e, !left)).collect();
         out.sort_unstable();
         out
@@ -372,6 +372,45 @@ struct Drawing<'d, 'a> {
     curve: &'d EdgeCarrier<'a>,
 }
 
+impl Drawing<'_, '_> {
+    /// Where the curve goes over a side of a triangle, as an arc length and as a part
+    /// of the side. It is before or soon after the second of the arc lengths.
+    ///
+    /// The place on the curve that is nearest to the side will not do for a new node
+    /// there: it is beside the side by as much as the curve bends, and that turns over
+    /// the next triangle if it is a long and thin one.
+    fn over(
+        &self,
+        [a, b]: [Point3; 2],
+        normal: Vec3,
+        [done, near]: [f64; 2],
+    ) -> Option<(f64, f64)> {
+        let length = self.curve.length();
+        let side = |s: f64| normal.dot((b - a).cross(self.curve.at(s) - a));
+        let before = side(done);
+        let is_over = |s: f64| side(s) * before <= 0.0;
+        let (mut low, mut high) = (done, near);
+        let mut step = 1e-3 * (near - done);
+        while !is_over(high) {
+            if high >= length {
+                return None;
+            }
+            (low, high) = (high, (high + step).min(length));
+            step *= 2.0;
+        }
+        for _ in 0..60 {
+            let middle = f64::midpoint(low, high);
+            if is_over(middle) {
+                high = middle;
+            } else {
+                low = middle;
+            }
+        }
+        let part = (self.curve.at(high) - a).dot(b - a) / (b - a).dot(b - a);
+        (high > done && high < length && part > 1e-9 && part < 1.0 - 1e-9).then_some((high, part))
+    }
+}
+
 /// Triangles that edges are drawn on.
 struct Sheet {
     at: Vec<Point3>,
@@ -682,12 +721,15 @@ impl Sheet {
             }
             let [p, q] = exit.side;
             let [a, b] = [p, q].map(|v| self.at[v as usize]);
-            let (s, _) = d.curve.locate(a + (b - a) * exit.at);
-            if s <= done || s >= length {
+            let (near, _) = d.curve.locate(a + (b - a) * exit.at);
+            if near <= done || near >= length {
                 return Err(failed("an edge turns back"));
             }
+            let (s, part) = d
+                .over([a, b], normal, [done, near])
+                .unwrap_or((near, exit.at));
             let place = d.curve.at(s);
-            let near = [(p, exit.at), (q, 1.0 - exit.at)];
+            let near = [(p, part), (q, 1.0 - part)];
             let near = near.into_iter().find(|(_, off)| *off < BESIDE);
             let next = match near.filter(|(v, _)| self.moved(*v, place)) {
                 Some((v, _)) => v,

@@ -58,8 +58,9 @@ export type MeshStepOptions = {
 /**
  * Which bodies to mesh, by the place that `readStep` gives them: all without `only`. Each has a mesh of its own in the answer.
  * `fuse` joins those of each group first, or all that touch. The committed `cad.wasm` can not do that and refuses it with `no-joining`.
+ * With `share` bodies that touch on a wall have the same nodes and triangles there. Bodies that overlap, or touch only along a line or in a point, are refused.
  */
-export type BodySelection = { only?: readonly number[]; fuse?: "touching" | ReadonlyArray<readonly number[]> };
+export type BodySelection = { only?: readonly number[]; fuse?: "touching" | ReadonlyArray<readonly number[]>; share?: boolean };
 
 /** What became of a size on a face: `docs/architecture/mesher.md` says what each number means. */
 export type FaceSizeMade = { face: number; requestedSize: number; usedSize: number | null; meanEdge: number | null; longestEdge: number | null; unused: "not-finer" | "no-such-face" | "finer-rule" | "not-meshed" | null };
@@ -72,16 +73,18 @@ export type SolidMesh = {
   tets: Uint32Array;
   /** Six per boundary triangle. Its corners turn counter-clockwise seen from outside. */
   triangles: Uint32Array;
-  /** The face that each boundary triangle lies on, by the number that `readStep` gives it. */
+  /** The face that each boundary triangle lies on, by the number that `readStep` gives it. Of a triangle in `walls` the faces of both bodies. */
   faces: Uint32Array;
   /** Only with `bodies`: each of the numbers in `faces` is a place in this list, and there are the faces of the file, two or more where joined bodies lie flush. */
   sources?: number[][];
-  /** Only with `bodies`: one for each mesh in the answer, in the order in which the arrays hold them. They share no nodes. */
+  /** Only with `bodies`: one for each mesh in the answer, in the order in which the arrays hold them. They share no nodes unless `share` asks for it. */
   bodies?: MeshedBody[];
   /** Only with `bodies`: for each element the body it is in, by the place that `readStep` gives it, and the lowest of those that were joined. */
   tetBodies?: Uint32Array;
   /** Only with `bodies`: the faces of the meshed bodies, by their number in the file, that have no triangle because they are inside a joined body. */
   hiddenFaces?: number[];
+  /** Only with `share`: where two bodies touch. Each such triangle is in `triangles` once, after those on the outside of all bodies, and turns counter-clockwise seen from outside the first of the two. */
+  walls?: SharedWall[];
   /** The worst shape of an element with its curved edges. */
   minSicn: number;
   /** Set when all elements had to be larger to fit the node limit. Of several bodies that of the one with the largest factor, with the nodes of all. */
@@ -98,11 +101,23 @@ export type SolidMesh = {
 export type MeshedBody = Pick<SolidMesh, "minSicn" | "coarsening" | "stretching" | "straightened"> & {
   /** The bodies of the file that it is made of, by the place that `readStep` gives them, the lowest first. */
   bodies: number[];
-  /** How many of the nodes of the answer are its own. Those of the meshes before it come first, and so with the next two. */
+  /** How many of the nodes of the answer are its own. Those of the meshes before it come first, and so with the next two. With `share` how many its elements have, in no order, and a node on a common wall counts for both bodies. */
   nodes: number;
   /** How many of the elements. */
   tets: number;
-  /** How many of the boundary triangles. */
+  /** How many of the boundary triangles. With `share` only those on the outside, without `walls`. */
+  triangles: number;
+};
+
+/** Where two bodies touch and have the same nodes. */
+export type SharedWall = {
+  /** The two bodies, as `tetBodies` names them. */
+  bodies: [number, number];
+  /** The faces of the file that lie on each other there, those of each of the two. */
+  faces: [number[], number[]];
+  /** Its first triangle in `triangles`. The others follow it. */
+  first: number;
+  /** How many triangles it has. */
   triangles: number;
 };
 
@@ -201,11 +216,13 @@ type MeshHeader = Pick<SolidMesh, "minSicn" | "coarsening" | "stretching" | "str
   faces?: number[][];
   bodies?: MeshedBody[];
   hiddenFaces?: number[];
+  /** Only with `share`. */
+  walls?: SharedWall[];
 };
 
 function decodeMesh(answer: ArrayBuffer): SolidMesh {
   const { header, start } = headerOf<MeshHeader>(answer);
-  const { nodes, tets, triangles, minSicn, coarsening, stretching, straightened, faceSizes = [], faces, bodies, hiddenFaces } = header;
+  const { nodes, tets, triangles, minSicn, coarsening, stretching, straightened, faceSizes = [], faces, bodies, hiddenFaces, walls } = header;
   const tetStart = start + 24 * nodes;
   const triangleStart = tetStart + 40 * tets;
   const faceStart = triangleStart + 24 * triangles;
@@ -215,6 +232,7 @@ function decodeMesh(answer: ArrayBuffer): SolidMesh {
     triangles: new Uint32Array(answer, triangleStart, 6 * triangles),
     faces: new Uint32Array(answer, faceStart, triangles),
     ...(bodies && { sources: faces, bodies, tetBodies: new Uint32Array(answer, faceStart + 4 * triangles, tets), hiddenFaces }),
+    ...(walls && { walls }),
     minSicn, coarsening, stretching, straightened, faceSizes
   };
 }

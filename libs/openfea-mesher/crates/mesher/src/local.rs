@@ -210,7 +210,7 @@ pub fn outcomes(
     general: f64,
     factor: f64,
 ) -> Vec<SizedFace> {
-    let on = Triangles {
+    let on = OnFaces {
         faces: mesh.carriers.len(),
         positions: &mesh.positions,
         triangles: &mesh.triangles,
@@ -220,7 +220,7 @@ pub fn outcomes(
 }
 
 /// A surface mesh as far as the sizes on its faces are concerned.
-pub struct Triangles<'m> {
+pub struct OnFaces<'m> {
     /// How many faces there are.
     pub faces: usize,
     pub positions: &'m [Point3],
@@ -230,7 +230,7 @@ pub struct Triangles<'m> {
 
 /// [`outcomes`] on these triangles.
 pub fn outcomes_on(
-    mesh: &Triangles<'_>,
+    mesh: &OnFaces<'_>,
     wanted: &[FaceSize],
     general: f64,
     factor: f64,
@@ -255,7 +255,7 @@ pub fn outcomes_on(
 }
 
 /// Mean and largest edge length on a face.
-fn edges(mesh: &Triangles<'_>, face: u32) -> (f64, f64) {
+fn edges(mesh: &OnFaces<'_>, face: u32) -> (f64, f64) {
     let own = mesh.triangles.iter().zip(mesh.tags);
     let mut seen: HashSet<(u32, u32)> = HashSet::default();
     let (mut sum, mut longest) = (0.0, 0.0_f64);
@@ -572,7 +572,7 @@ impl Local {
 /// The nearest place is the foot on the plane if that is within the triangle,
 /// and on one of its sides otherwise (C. Ericson, "Real-Time Collision
 /// Detection", 2005, section 5.1.5).
-pub(crate) fn away(p: Point3, [a, b, c]: [Point3; 3]) -> f64 {
+pub fn away(p: Point3, [a, b, c]: [Point3; 3]) -> f64 {
     let (u, v, w) = (b - a, c - a, p - a);
     let n = u.cross(v);
     let square = n.dot(n);

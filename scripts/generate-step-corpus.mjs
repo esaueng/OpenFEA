@@ -17,7 +17,9 @@ const corpus = [
   ["thin-walled-tray.step", generators.generateThinWalledTrayStep],
   // Two bodies each, for the qualification list of our mesher.
   ["overlapping-t-bar.step", generators.generateOverlappingTBarStep],
-  ["pin-in-block.step", generators.generatePinInBlockStep]
+  ["pin-in-block.step", generators.generatePinInBlockStep],
+  ["stepped-pin.step", generators.generateSteppedPinStep],
+  ["touching-t-bar.step", generators.generateTouchingTBarStep]
 ];
 
 for (const [filename, generate] of corpus) {

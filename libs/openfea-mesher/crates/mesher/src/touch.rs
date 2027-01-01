@@ -152,7 +152,7 @@ impl<'a> Layout<'a> {
         };
         all.take_edges()?;
         all.cut()?;
-        let (pieces, mut cuts) = all.joined()?;
+        let (pieces, mut cuts) = all.joined();
         let Arrangement { corners, .. } = all;
         for (part, cuts) in parts.iter().zip(&mut cuts) {
             cuts.inside = vec![Vec::new(); part.faces.len()];
@@ -302,12 +302,11 @@ impl<'a> Arrangement<'_, 'a> {
         let mut best: Option<(f64, usize)> = None;
         for (k, at) in self.corners.iter().enumerate() {
             let parts = &self.at_corner[k];
-            let (d, most) = match parts.iter().find(|own| own.0 == part) {
-                Some((_, own)) => (distance(*own, p), same),
-                None => {
-                    let most = parts.iter().map(|own| self.touching(part, own.0));
-                    (distance(*at, p), most.fold(f64::INFINITY, f64::min))
-                }
+            let (d, most) = if let Some((_, own)) = parts.iter().find(|own| own.0 == part) {
+                (distance(*own, p), same)
+            } else {
+                let most = parts.iter().map(|own| self.touching(part, own.0));
+                (distance(*at, p), most.fold(f64::INFINITY, f64::min))
             };
             if d <= most && best.is_none_or(|(least, _)| d < least) {
                 best = Some((d, k));
@@ -441,8 +440,7 @@ impl<'a> Arrangement<'_, 'a> {
 
     /// The pieces of all edges, those that lie on each other as one, and which of
     /// them each edge has.
-    #[allow(clippy::type_complexity)]
-    fn joined(&mut self) -> Result<(Vec<Piece<'a>>, Vec<Cuts>), Fault> {
+    fn joined(&mut self) -> (Vec<Piece<'a>>, Vec<Cuts>) {
         let mut pieces: Vec<Piece<'a>> = Vec::new();
         let mut cuts: Vec<Cuts> = self.parts.iter().map(|_| Cuts::default()).collect();
         let mut between: HashMap<[u32; 2], Vec<u32>> = HashMap::default();
@@ -476,7 +474,7 @@ impl<'a> Arrangement<'_, 'a> {
             }
             cuts[edge.part].edges.insert(edge.number, own);
         }
-        Ok((pieces, cuts))
+        (pieces, cuts)
     }
 }
 

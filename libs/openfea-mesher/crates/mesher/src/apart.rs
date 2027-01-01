@@ -4,17 +4,18 @@
 //! were found. Every triangle of one part is held against those of the others near
 //! it. Triangles with common nodes may not cross. All others have to keep a distance
 //! on the exact faces: a curved triangle is quartered, with its new corners on the
-//! face, until what it is off the face is small against the distance.
+//! face or its edges, until what it is off the face is small against the distance. A
+//! flat face has such triangles too, along its curved edges.
 //!
 //! What is inside another part without touching it is told by the winding number, the
 //! solid angle that the surface fills around a place (Jacobson, Kavan and
 //! Sorkine-Hornung, "Robust inside-outside segmentation using generalized winding
 //! numbers", 2013).
 
-use openfea_tetra::math::Point3;
+use openfea_tetra::math::{HashMap, Point3};
 
 use crate::MeshError;
-use crate::carrier::{FaceCarrier, distance};
+use crate::carrier::{EdgeCarrier, FaceCarrier, distance};
 use crate::crossing::{cross, flat_cross};
 use crate::error::WallDefect;
 use crate::local::away;
@@ -28,13 +29,18 @@ use crate::tree::{BoxTree, box_around};
 const BULGE: f64 = 1.5;
 /// A distance is known when the triangles are off their faces by less than this part
 /// of the least one that is allowed.
-const KNOWN: f64 = 0.2;
+const KNOWN: f64 = 0.02;
 /// Most pairs of triangles that are held against each other for two parts.
 const MOST: usize = 20_000_000;
+/// The same once two are too close. After that only the distance gets more exact.
+const MORE: usize = 200_000;
 /// Places where two parts are too close that are looked at to tell why.
 const LOOKED_AT: usize = 24;
 /// Nodes among which one far from the other part is looked for.
 const TRIED: usize = 64;
+
+/// A side of a triangle on an edge of the part: where it begins and ends there.
+type OnEdge<'s, 'a> = Option<(&'s EdgeCarrier<'a>, [f64; 2])>;
 
 /// A triangle with its corners on a face.
 #[derive(Clone, Copy)]
@@ -45,10 +51,18 @@ struct Facet<'s, 'a> {
     off: f64,
     /// The feet of the middles of its sides.
     middles: [Point3; 3],
+    /// That of its own middle.
+    center: Point3,
+    edges: [OnEdge<'s, 'a>; 3],
 }
 
 impl<'s, 'a> Facet<'s, 'a> {
-    fn new(at: [Point3; 3], face: &'s FaceCarrier<'a>, near: Option<(f64, f64)>) -> Self {
+    fn new(
+        at: [Point3; 3],
+        face: &'s FaceCarrier<'a>,
+        near: Option<(f64, f64)>,
+        edges: [OnEdge<'s, 'a>; 3],
+    ) -> Self {
         let [a, b, c] = at;
         let middles = [(a, b), (b, c), (c, a)].map(|(p, q)| p + (q - p) * 0.5);
         let mut out = Self {
@@ -57,24 +71,63 @@ impl<'s, 'a> Facet<'s, 'a> {
             near,
             off: 0.0,
             middles,
+            center: a + ((b - a) + (c - a)) * (1.0 / 3.0),
+            edges,
         };
-        if !face.is_planar() {
-            let middle = a + ((b - a) + (c - a)) * (1.0 / 3.0);
-            let foot = |p: Point3| face.project(p, near).map_or(p, |foot| foot.point);
-            out.off = distance(foot(middle), middle);
-            for p in &mut out.middles {
-                let there = foot(*p);
-                out.off = out.off.max(distance(there, *p));
-                *p = there;
-            }
-            out.off *= BULGE;
+        let foot = |p: Point3| {
+            let foot = || face.project(p, near).map_or(p, |foot| foot.point);
+            if face.is_planar() { p } else { foot() }
+        };
+        let center = foot(out.center);
+        out.off = distance(center, out.center);
+        out.center = center;
+        for (p, edge) in out.middles.iter_mut().zip(&edges) {
+            let there =
+                edge.map_or_else(|| foot(*p), |(edge, [from, to])| edge.at(0.5 * (from + to)));
+            out.off = out.off.max(distance(there, *p));
+            *p = there;
         }
+        out.off *= BULGE;
         out
+    }
+
+    /// Whether all of it is further than `enough` from the face of another one. How
+    /// far its corners and middles are from there tells that much sooner than smaller
+    /// triangles do where two faces run beside each other, as a pin and its hole.
+    fn stays_off(&self, other: &Self, enough: f64) -> bool {
+        let to = |p: Point3| {
+            let foot = other.face.project(p, other.near);
+            foot.map_or(f64::NAN, |foot| distance(foot.point, p))
+        };
+        let (corners, center) = (self.at.map(to), to(self.center));
+        let middles = self.middles.map(to);
+        let all = || corners.iter().chain(&middles).chain([&center]);
+        if !all().all(|d| d.is_finite()) {
+            return false;
+        }
+        let mut off = (center - corners.iter().sum::<f64>() / 3.0).abs();
+        for (k, d) in middles.iter().enumerate() {
+            off = off.max((d - 0.5 * (corners[k] + corners[(k + 1) % 3])).abs());
+        }
+        all().all(|d| d - BULGE * off > enough)
     }
 
     fn quarters(&self) -> [Self; 4] {
         let ([a, b, c], [x, y, z]) = (self.at, self.middles);
-        [[a, x, z], [x, b, y], [z, y, c], [x, y, z]].map(|at| Self::new(at, self.face, self.near))
+        let half = |k: usize, second: bool| {
+            self.edges[k].map(|(edge, [from, to])| {
+                let middle = 0.5 * (from + to);
+                let half = if second { [middle, to] } else { [from, middle] };
+                (edge, half)
+            })
+        };
+        [
+            ([a, x, z], [half(0, false), None, half(2, true)]),
+            ([x, b, y], [half(0, true), half(1, false), None]),
+            ([z, y, c], [None, half(1, true), half(2, false)]),
+            ([x, y, z], [None; 3]),
+        ]
+        .map(|(at, edges)| Self::new(at, self.face, self.near, edges))
     }
 }
 
@@ -122,31 +175,36 @@ fn distance_of(s: [Point3; 3], t: [Point3; 3]) -> f64 {
 /// The least distance between two triangles as they are on their faces, if it is not
 /// more than `enough`, and where. `left` is how much may still be looked at.
 fn nearest(
-    s: Facet<'_, '_>,
-    t: Facet<'_, '_>,
+    s: &Facet<'_, '_>,
+    t: &Facet<'_, '_>,
     enough: f64,
     left: &mut usize,
 ) -> Option<(f64, Point3)> {
-    let mut open = vec![(s, t)];
+    let mut open = vec![(*s, *t)];
     let mut best: Option<(f64, Point3)> = None;
     while let Some((s, t)) = open.pop() {
-        *left = left.saturating_sub(1);
+        if *left == 0 {
+            break;
+        }
+        *left -= 1;
         let d = distance_of(s.at, t.at);
         if d - s.off - t.off > best.map_or(enough, |(least, _)| least.min(enough)) {
             continue;
         }
-        if s.off + t.off <= KNOWN * enough || *left == 0 {
-            if best.is_none_or(|(least, _)| d < least) {
+        if s.off + t.off <= KNOWN * enough {
+            if d <= best.map_or(enough, |(least, _)| least) {
                 let [a, b, c] = if s.off < t.off { t.at } else { s.at };
                 best = Some((d, a + ((b - a) + (c - a)) * (1.0 / 3.0)));
             }
             if d <= 0.0 {
                 break;
             }
-        } else if s.off >= t.off {
-            open.extend(s.quarters().map(|s| (s, t)));
-        } else {
-            open.extend(t.quarters().map(|t| (s, t)));
+        } else if !s.stays_off(&t, enough) && !t.stays_off(&s, enough) {
+            if s.off >= t.off {
+                open.extend(s.quarters().map(|s| (s, t)));
+            } else {
+                open.extend(t.quarters().map(|t| (s, t)));
+            }
         }
     }
     best
@@ -209,13 +267,14 @@ pub fn check(
                         }
                         continue;
                     }
-                    let found = nearest(facets[a][i], facets[b][j], best, &mut left);
+                    let found = nearest(&facets[a][i], &facets[b][j], best, &mut left);
                     if let Some((d, at)) = found {
                         // Those as close as the closest one so far.
                         best = best.min(d.max(0.1 * least));
                         close.push((d, at, [i, j]));
+                        left = left.min(MORE);
                     }
-                    if left == 0 {
+                    if left == 0 && close.is_empty() {
                         let at = positions[own[0] as usize];
                         return Err(fault(WallDefect::Unclear { at }));
                     }
@@ -261,6 +320,13 @@ pub fn check(
 }
 
 fn facets<'s, 'a>(surface: &'s SurfaceMesh<'a>) -> Vec<Facet<'s, 'a>> {
+    let mut on_edges: HashMap<[u32; 2], OnEdge<'s, 'a>> = HashMap::default();
+    for curve in &surface.curves {
+        for (v, s) in curve.nodes.windows(2).zip(curve.s.windows(2)) {
+            on_edges.insert([v[0], v[1]], Some((&curve.carrier, [s[0], s[1]])));
+            on_edges.insert([v[1], v[0]], Some((&curve.carrier, [s[1], s[0]])));
+        }
+    }
     let all = surface.triangles.iter().zip(&surface.tags);
     all.map(|(t, &tag)| {
         let side = surface.sides[t[0] as usize]
@@ -268,7 +334,9 @@ fn facets<'s, 'a>(surface: &'s SurfaceMesh<'a>) -> Vec<Facet<'s, 'a>> {
             .find(|side| side.tag == tag);
         let at = t.map(|v| surface.positions[v as usize]);
         let face = &surface.carriers[tag as usize];
-        Facet::new(at, face, side.map(|side| side.uv))
+        let edges = [[t[0], t[1]], [t[1], t[2]], [t[2], t[0]]];
+        let edges = edges.map(|side| on_edges.get(&side).copied().flatten());
+        Facet::new(at, face, side.map(|side| side.uv), edges)
     })
     .collect()
 }
