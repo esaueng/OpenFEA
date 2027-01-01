@@ -250,7 +250,7 @@ fn refused(error: MeshError) -> Refusal {
     let code = match error {
         MeshError::TooManyNodes { .. } | MeshError::TooManyTriangles { .. } => "too-large",
         MeshError::SeparateLumps { .. } => "unsupported",
-        MeshError::Wall(WallDefect::Uneven { .. }) => "unmeshed",
+        MeshError::Wall(WallDefect::Uneven { .. } | WallDefect::Coarse { .. }) => "unmeshed",
         MeshError::Wall(_) => "unsupported",
         _ => "unmeshed",
     };

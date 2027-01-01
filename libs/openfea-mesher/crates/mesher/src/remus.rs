@@ -472,6 +472,30 @@ pub(crate) mod shapes {
         })
     }
 
+    /// A block whose edges at the bottom are round.
+    pub fn foot([x, y, z]: [f64; 3], radius: f64) -> Shape {
+        Shape::made(|t| {
+            let solid = make_box(t, x, y, z)?;
+            let mut below = solid_edges(t, solid).unwrap();
+            below.retain(|&edge| {
+                let edge = t.edge(edge).unwrap();
+                let ends = [edge.start(), edge.end()].map(|v| t.vertex(v).unwrap().point());
+                ends.iter().all(|p| p.z().abs() < 1e-9)
+            });
+            Ok(fillet_v2(t, solid, &below, radius).unwrap().solid)
+        })
+    }
+
+    /// A pin of 8 with this radius up to 2, which then goes to another one.
+    pub fn tapered(radius: f64, end: f64) -> Shape {
+        Shape::made(|t| {
+            let straight = make_cylinder(t, radius, 2.0)?;
+            let rest = make_cone(t, radius, end, 6.0)?;
+            transform_solid(t, rest, &Mat4::translation(0.0, 0.0, 2.0))?;
+            boolean(t, BooleanOp::Fuse, straight, rest)
+        })
+    }
+
     /// Round about the z axis, and from the middle of its length.
     fn upright(t: &mut Topology, radius: f64, length: f64) -> Result<SolidId, OperationsError> {
         let solid = make_cylinder(t, radius, length)?;

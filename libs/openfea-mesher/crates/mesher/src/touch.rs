@@ -20,7 +20,7 @@ use crate::carrier::{EdgeCarrier, FaceCarrier, distance};
 use crate::error::WallDefect;
 use crate::local::away;
 use crate::part::Triangulation;
-use crate::prepare::{Prepared, TURN};
+use crate::prepare::{Prepared, TURN, extent_of};
 use crate::tree::{Box3, BoxTree, box_around};
 use crate::{MeshError, Vec3};
 
@@ -31,8 +31,13 @@ pub const TOUCHING: f64 = 4e-6;
 /// They are apart from this part of it on. In between it is not known what is
 /// meant, and they are refused.
 pub const APART: f64 = 4e-5;
-/// What coordinates lose far from the origin, as a part of them.
-const ROUNDING: f64 = 1e-12;
+/// What places lose far from the origin, as a part of their coordinates: some units
+/// in the last place.
+const ROUNDING: f64 = 8.0 * f64::EPSILON;
+/// The same on splines, where the search for the closest point ends at that.
+const ROUNDING_ON_SPLINES: f64 = 2e-12;
+/// Most that it may be, as a part of the distance at which two parts touch.
+const KNOWN: f64 = 0.25;
 /// Most places of one edge that are held against another one. More are only needed
 /// where two run beside each other for long, almost as close as if they touched.
 const MOST: usize = 20_000;
@@ -81,22 +86,47 @@ pub struct Layout<'a> {
     pub pieces: Vec<Piece<'a>>,
     pub cuts: Vec<Cuts>,
     pub backs: Vec<Backs>,
+    /// A box around each part.
+    pub boxes: Vec<Box3>,
 }
 
 /// What is wrong, and between which parts.
 pub type Fault = (Vec<usize>, MeshError);
 
-/// How far two parts may be apart where they touch.
+/// How exact the places of a part are.
+fn rounding(part: &Prepared<'_>) -> f64 {
+    let is_spline = part.faces.iter().any(|face| face.patch().is_some());
+    if is_spline {
+        ROUNDING_ON_SPLINES * part.far()
+    } else {
+        ROUNDING * part.far()
+    }
+}
+
+/// The reason where a part with these corners can not even be triangulated because it is
+/// so far from the origin: [`WallDefect::Far`].
+#[must_use]
+#[inline(never)]
+pub fn too_far(corners: &[Point3]) -> Option<MeshError> {
+    let far = corners.iter().flat_map(|p| p.0);
+    let rounding = far.fold(0.0, |far, c| c.abs().max(far)) * ROUNDING;
+    let is_far = rounding > KNOWN * TOUCHING * extent_of(corners);
+    is_far.then(|| WallDefect::Far { rounding }.into())
+}
+
+/// How far two parts may be apart where they touch. Rounding makes that less and
+/// never more, so that a gap does not close because the parts are somewhere else.
+#[inline(never)]
 pub fn touching(a: &Prepared<'_>, b: &Prepared<'_>) -> f64 {
-    TOUCHING.mul_add(a.extent().min(b.extent()), ROUNDING * a.far().max(b.far()))
+    let rounding = rounding(a).max(rounding(b));
+    let most = TOUCHING * a.extent().min(b.extent());
+    (most - rounding).max((1.0 - KNOWN) * most)
 }
 
 /// How far they have to be where they do not.
+#[inline(never)]
 pub fn apart(a: &Prepared<'_>, b: &Prepared<'_>) -> f64 {
-    APART.mul_add(
-        a.extent().min(b.extent()),
-        10.0 * ROUNDING * a.far().max(b.far()),
-    )
+    APART.mul_add(a.extent().min(b.extent()), rounding(a).max(rounding(b)))
 }
 
 /// The box with this much more on every side.
@@ -144,6 +174,17 @@ impl<'a> Layout<'a> {
             .iter()
             .map(|part| around(part.start.positions.iter().copied()))
             .collect();
+        for b in 1..parts.len() {
+            for a in 0..b {
+                let rounding = rounding(&parts[a]).max(rounding(&parts[b]));
+                let extent = parts[a].extent().min(parts[b].extent());
+                if rounding > KNOWN * TOUCHING * extent
+                    && grown(boxes[a], extent).intersects(boxes[b])
+                {
+                    return Err((vec![a, b], WallDefect::Far { rounding }.into()));
+                }
+            }
+        }
         let mut all = Arrangement {
             parts,
             corners: Vec::new(),
@@ -163,6 +204,7 @@ impl<'a> Layout<'a> {
             pieces,
             cuts,
             backs: Vec::new(),
+            boxes: Vec::new(),
         };
         let faces: Vec<Vec<Box3>> = parts.iter().map(face_boxes).collect();
         for b in 1..parts.len() {
@@ -193,6 +235,7 @@ impl<'a> Layout<'a> {
                 inside.dedup();
             }
         }
+        out.boxes = boxes;
         Ok(out)
     }
 
@@ -298,7 +341,7 @@ impl<'a> Arrangement<'_, 'a> {
     /// The number of a corner of this part.
     fn corner(&mut self, part: usize, p: Point3) -> u32 {
         // Two corners of one part stay two, however close they are.
-        let same = 1e-4 * self.nearest(part);
+        let same = 1e-4f64.mul_add(self.nearest(part), rounding(&self.parts[part]));
         let mut best: Option<(f64, usize)> = None;
         for (k, at) in self.corners.iter().enumerate() {
             let parts = &self.at_corner[k];

@@ -13,8 +13,11 @@
 //! 5. The middle nodes get their places in the mesh of all parts together. So an
 //!    edge on a common wall is curved or straight for both.
 //! 6. The mesh is taken apart again, and every part has to pass the checks of a part
-//!    alone. `apart` looks that there is nothing else where they are close.
+//!    alone. `apart` looks that there is nothing else where they are close, and
+//!    `clash` that their elements do not overlap in a small gap. Where they would the
+//!    faces there get smaller elements.
 
+use std::cell::Cell;
 use std::sync::Arc;
 
 use openfea_tetra::math::{HashMap, HashSet, Point3};
@@ -22,6 +25,7 @@ use openfea_tetra::math::{HashMap, HashSet, Point3};
 use crate::apart;
 use crate::attempt::{Coarsening, Faults, is_about_the_part, is_too_large};
 use crate::carrier::distance;
+use crate::clash::{Clash, Skin, clash};
 use crate::cut::CutPart;
 use crate::error::WallDefect;
 use crate::local::{self, FaceSize, Local, OnFaces, SizedFace, outcomes_on};
@@ -33,7 +37,8 @@ use crate::quadratic::{
 use crate::seed::seed_solid;
 use crate::size::{SizeDemand, SizeField};
 use crate::surface::{SurfaceMesh, SurfaceReport, held_work, root, settled};
-use crate::touch::{Fault, Layout, together, touching};
+use crate::touch::{Fault, Layout, grown, together, too_far, touching};
+use crate::tree::box_around;
 use crate::volume::{SolidMesh, fill_surface, first_low, most_tets};
 use crate::work::{Side, Sides};
 use crate::{MeshError, MeshOptions};
@@ -54,6 +59,9 @@ const ROUNDS: usize = 3;
 /// How often the surfaces are made again because a part has more nodes on a common
 /// edge than the first part with that edge.
 const AGAIN: usize = 4;
+/// How often faces get smaller elements because those of two parts overlap in the gap
+/// between them.
+const CLOSER: usize = 6;
 
 /// The number of a node that has none yet.
 const NEW: u32 = u32::MAX;
@@ -110,7 +118,8 @@ pub fn mesh_shared_with(
     let mut whole = Vec::with_capacity(parts.len());
     for (k, (part, faces)) in parts.iter().enumerate() {
         local::validate(faces).map_err(|error| (vec![k], error))?;
-        whole.push(Prepared::new(*part).map_err(|error| (vec![k], error))?);
+        let prepared = Prepared::new(*part);
+        whole.push(prepared.map_err(|error| (vec![k], too_far(part.vertices()).unwrap_or(error)))?);
     }
     let layout = Layout::new(&whole)?;
     let mut cuts = Vec::with_capacity(parts.len());
@@ -141,6 +150,7 @@ pub fn mesh_shared_with(
         whole: &whole,
         ready,
         regions,
+        clash: Cell::new(None),
     };
     all.search(options)
 }
@@ -244,6 +254,8 @@ struct Parts<'c, 'p, 'a, 'f> {
     whole: &'p [Prepared<'a>],
     ready: Vec<Ready<'c, 'p, 'a, 'f>>,
     regions: Vec<Region>,
+    /// The last place where elements of two parts overlapped.
+    clash: Cell<Option<Fault>>,
 }
 
 /// The nodes that an edge has in the first part with it.
@@ -291,6 +303,21 @@ struct Made {
 }
 
 impl Made {
+    /// Its boundary.
+    fn skin(&self) -> Skin<'_> {
+        let parts = || self.parts.iter().enumerate();
+        let triangles = parts().flat_map(|(_, (mesh, nodes, _))| {
+            let all = mesh.triangles.iter();
+            all.map(|t| t.map(|v| nodes[v as usize]))
+        });
+        let owners = parts().flat_map(|(k, (mesh, ..))| mesh.tags.iter().map(move |t| (k, *t)));
+        Skin {
+            positions: &self.positions,
+            triangles: triangles.collect(),
+            owners: owners.collect(),
+        }
+    }
+
     fn faults(&self) -> Vec<Faults> {
         let all = self.parts.iter();
         all.map(|(mesh, _, exact)| Faults::of(mesh, *exact))
@@ -308,9 +335,11 @@ impl<'c> Parts<'c, '_, '_, '_> {
         let limit = options.max_nodes.unwrap_or(usize::MAX);
         let (mut factor, mut needed, mut others) = (1.0_f64, None, 0);
         let mut last: Option<(f64, Fault)> = None;
+        // Sizes for small gaps, which hold for larger elements elsewhere too.
+        let mut extra = Vec::new();
         for _ in 0..TRIES {
             let by = if others == 0 { 1.0 } else { OTHERS[others - 1] };
-            let found = self.cured(by * factor, options.max_nodes);
+            let found = self.cured(by * factor, options.max_nodes, &mut extra);
             match found {
                 Ok(made) if made.positions.len() <= limit => {
                     let used = (by * factor).max(1.0);
@@ -342,7 +371,7 @@ impl<'c> Parts<'c, '_, '_, '_> {
                     others = 0;
                     continue;
                 }
-                Err(fault) if is_about_the_part(&fault.1) && !is_uneven(&fault.1) => {
+                Err(fault) if is_about_the_part(&fault.1) && !is_about_the_size(&fault.1) => {
                     return Err(fault);
                 }
                 Err(fault) => last = Some((by * factor, fault)),
@@ -354,7 +383,10 @@ impl<'c> Parts<'c, '_, '_, '_> {
         }
         Err(match last {
             Some((_, fault)) => fault,
-            None => (Vec::new(), MeshError::TooManyNodes { limit, last: None }),
+            None => match self.clash.take() {
+                Some(clash) => clash,
+                None => (Vec::new(), MeshError::TooManyNodes { limit, last: None }),
+            },
         })
     }
 
@@ -371,9 +403,15 @@ impl<'c> Parts<'c, '_, '_, '_> {
     }
 
     /// A mesh with smaller elements where edges had to stay straight.
-    fn cured(&self, factor: f64, max_nodes: Option<usize>) -> Result<Made, Fault> {
-        let mut extra = Vec::new();
-        let mut best = self.attempt(factor, max_nodes, &extra)?;
+    /// `small` has the sizes for small gaps, and gets those that are found.
+    fn cured(
+        &self,
+        factor: f64,
+        max_nodes: Option<usize>,
+        small: &mut Vec<SizeDemand>,
+    ) -> Result<Made, Fault> {
+        let mut best = self.attempt(factor, max_nodes, small)?;
+        let mut extra = small.clone();
         let mut faults = best.faults();
         let limit = max_nodes.unwrap_or(usize::MAX);
         let amount = |made: &Made, faults: &[Faults]| {
@@ -390,7 +428,7 @@ impl<'c> Parts<'c, '_, '_, '_> {
             for (k, ((mesh, ..), fault)) in best.parts.iter().zip(&faults).enumerate() {
                 fault.places(mesh, &self.options(k, factor, max_nodes), &mut extra);
             }
-            let Ok(next) = self.attempt(factor, max_nodes, &extra) else {
+            let Ok(next) = self.attempt(factor, max_nodes, &mut extra) else {
                 break;
             };
             let left = next.faults();
@@ -402,7 +440,35 @@ impl<'c> Parts<'c, '_, '_, '_> {
         Ok(best)
     }
 
+    /// A mesh in which no elements of two parts overlap. The sizes that it took are
+    /// added to `extra`.
     fn attempt(
+        &self,
+        factor: f64,
+        max_nodes: Option<usize>,
+        extra: &mut Vec<SizeDemand>,
+    ) -> Result<Made, Fault> {
+        let mut round = 0;
+        loop {
+            let made = self.filled(factor, max_nodes, extra)?;
+            if max_nodes.is_some_and(|limit| made.positions.len() > limit) {
+                return Ok(made);
+            }
+            let Some(found) = clash(self.whole, &made.skin(), extra) else {
+                return Ok(made);
+            };
+            let Clash { parts, at, gap } = found;
+            let fault = || (parts.to_vec(), WallDefect::Coarse { at, gap }.into());
+            if round == CLOSER {
+                return Err(fault());
+            }
+            // For the case that there is no room for smaller elements.
+            self.clash.set(Some(fault()));
+            round += 1;
+        }
+    }
+
+    fn filled(
         &self,
         factor: f64,
         max_nodes: Option<usize>,
@@ -446,6 +512,12 @@ impl<'c> Parts<'c, '_, '_, '_> {
         extra: &[SizeDemand],
     ) -> Result<Surfaces<'c>, Fault> {
         let local = self.local(factor).map(Arc::new);
+        // Every part gives back those that it was given.
+        let bits = |d: &SizeDemand| {
+            let [x, y, z] = d.at.0;
+            [x, y, z, d.size, d.reach].map(f64::to_bits)
+        };
+        let mut seen: HashSet<[u64; 5]> = extra.iter().map(bits).collect();
         let mut demands = extra.to_vec();
         let count = self.ready.len();
         for k in 0..count {
@@ -467,15 +539,16 @@ impl<'c> Parts<'c, '_, '_, '_> {
             if count > 1 {
                 let most = most_tets(&options);
                 let free = &|_: &crate::seed::Chain<'_>| None;
-                let work = held_work(&ready.prepared, &options, local.clone(), extra, most, free)
+                let extra = self.near(k, &options, extra);
+                let work = held_work(&ready.prepared, &options, local.clone(), &extra, most, free)
                     .map_err(fault)?;
-                demands.extend_from_slice(work.field.demands());
+                let own = work.field.demands().iter().copied();
+                demands.extend(own.filter(|d| seen.insert(bits(d))));
             }
         }
         let mut given = HashMap::default();
         for again in 0..=AGAIN {
-            let found = self.in_turn(factor, max_nodes, &demands, &given, again == AGAIN)?;
-            match found {
+            match self.in_turn(factor, max_nodes, &demands, &given, again == AGAIN)? {
                 Ok(mut out) => {
                     out.demands = demands;
                     apart::check(self.whole, &out.all, &out.ids, &out.positions)?;
@@ -487,6 +560,18 @@ impl<'c> Parts<'c, '_, '_, '_> {
         // The last round has no nodes left to give.
         let at = Point3::new(f64::NAN, f64::NAN, f64::NAN);
         Err((Vec::new(), WallDefect::Uneven { at }.into()))
+    }
+
+    /// The sizes that make a difference on a part. With many parts that is a small
+    /// part of all.
+    fn near(&self, k: usize, options: &MeshOptions, demands: &[SizeDemand]) -> Vec<SizeDemand> {
+        // The first triangulation is a little smaller than the part.
+        let own = grown(self.layout.boxes[k], 0.05 * self.whole[k].extent());
+        let counts = |d: &&SizeDemand| {
+            let free = (options.max_size - d.size) / options.growth;
+            grown(own, free.max(0.0) + d.reach).intersects(box_around([d.at]))
+        };
+        demands.iter().filter(counts).copied().collect()
     }
 
     /// The surfaces of the parts one after another, with these nodes on some edges.
@@ -521,7 +606,8 @@ impl<'c> Parts<'c, '_, '_, '_> {
                 let run = common.runs.get(&start).map(|run| &run.s);
                 run.or_else(|| given.get(&start)).cloned()
             };
-            let work = held_work(prepared, &options, local.clone(), demands, most, &held)
+            let demands = self.near(k, &options, demands);
+            let work = held_work(prepared, &options, local.clone(), &demands, most, &held)
                 .map_err(fault)?;
             let exact = prepared.known_volume().unwrap_or(f64::NAN);
             let surface = settled(work, exact);
@@ -899,8 +985,12 @@ impl<'c> Parts<'c, '_, '_, '_> {
     }
 }
 
-const fn is_uneven(error: &MeshError) -> bool {
-    matches!(error, MeshError::Wall(WallDefect::Uneven { .. }))
+/// Whether another size can help although it is about the wall.
+const fn is_about_the_size(error: &MeshError) -> bool {
+    matches!(
+        error,
+        MeshError::Wall(WallDefect::Uneven { .. } | WallDefect::Coarse { .. })
+    )
 }
 
 /// The meshes of all parts as one.
@@ -1357,6 +1447,307 @@ mod tests {
             }
             let found = defect(with(-2e-3, size));
             assert!(!matches!(found.1, WallDefect::Gap { .. }), "{found:?}");
+        }
+    }
+
+    /// How deep a place is inside a curved element, as the least of its barycentric
+    /// coordinates there, by Newton's method from the middle.
+    fn depth(p: &[Point3; 10], at: Point3) -> f64 {
+        let mut l = [0.25; 3];
+        for _ in 0..7 {
+            let [b, c, d] = l;
+            let a = 1.0 - b - c - d;
+            let weights = [
+                a * (2.0 * a - 1.0),
+                b * (2.0 * b - 1.0),
+                c * (2.0 * c - 1.0),
+                d * (2.0 * d - 1.0),
+                4.0 * a * b,
+                4.0 * b * c,
+                4.0 * a * c,
+                4.0 * a * d,
+                4.0 * b * d,
+                4.0 * c * d,
+            ];
+            let low = 1.0 - 4.0 * a;
+            let slopes = [
+                [
+                    low,
+                    4.0 * b - 1.0,
+                    0.0,
+                    0.0,
+                    4.0 * (a - b),
+                    4.0 * c,
+                    -4.0 * c,
+                    -4.0 * d,
+                    4.0 * d,
+                    0.0,
+                ],
+                [
+                    low,
+                    0.0,
+                    4.0 * c - 1.0,
+                    0.0,
+                    -4.0 * b,
+                    4.0 * b,
+                    4.0 * (a - c),
+                    -4.0 * d,
+                    0.0,
+                    4.0 * d,
+                ],
+                [
+                    low,
+                    0.0,
+                    0.0,
+                    4.0 * d - 1.0,
+                    -4.0 * b,
+                    0.0,
+                    -4.0 * c,
+                    4.0 * (a - d),
+                    4.0 * b,
+                    4.0 * c,
+                ],
+            ];
+            let sum = |w: &[f64; 10]| {
+                let all = w.iter().zip(p);
+                all.fold(crate::Vec3::new(0.0, 0.0, 0.0), |v, (w, q)| {
+                    v + (*q - at) * *w
+                })
+            };
+            let off = sum(&weights) * -1.0;
+            // The slopes of each add up to nothing, so that `at` falls out of them.
+            let [x, y, z] = slopes.each_ref().map(sum);
+            let all = x.dot(y.cross(z));
+            l[0] += off.dot(y.cross(z)) / all;
+            l[1] += x.dot(off.cross(z)) / all;
+            l[2] += x.dot(y.cross(off)) / all;
+        }
+        let least = l
+            .iter()
+            .copied()
+            .fold(1.0 - l.iter().sum::<f64>(), f64::min);
+        if least.is_finite() { least } else { -1.0 }
+    }
+
+    /// A place on the boundary of one part that is inside an element of another one by
+    /// more than `most`. It knows nothing of how the mesher looks for that.
+    fn overlap(made: &SharedMesh, most: f64) -> Option<Point3> {
+        use crate::tree::{BoxTree, box_around};
+        for (k, other) in made.parts.iter().enumerate() {
+            let p = &other.mesh.positions;
+            let tets = other.mesh.tets.iter();
+            let tets: Vec<[Point3; 10]> = tets.map(|t| t.map(|v| p[v as usize])).collect();
+            let boxes = tets.iter().map(|t| box_around(*t));
+            let tree = BoxTree::new(boxes.collect());
+            for (_, part) in made.parts.iter().enumerate().filter(|(l, _)| *l != k) {
+                for t in &part.mesh.triangles {
+                    let [a, b, c, x, y, z] = t.map(|v| part.mesh.positions[v as usize]);
+                    for (i, j) in (0..=8).flat_map(|i| (0..=8 - i).map(move |j| (i, j))) {
+                        let (v, w) = (f64::from(i) / 8.0, f64::from(j) / 8.0);
+                        let u = 1.0 - v - w;
+                        let at = a
+                            + (b - a) * (v * (2.0 * v - 1.0))
+                            + (c - a) * (w * (2.0 * w - 1.0))
+                            + (x - a) * (4.0 * u * v)
+                            + (y - a) * (4.0 * v * w)
+                            + (z - a) * (4.0 * w * u);
+                        let mut is_inside = false;
+                        tree.visit(box_around([at]), |t| {
+                            let t = &tets[t as usize];
+                            let size = distance(t[0], t[1]).max(distance(t[2], t[3]));
+                            is_inside |= depth(t, at) * size > most.max(1e-9);
+                        });
+                        if is_inside {
+                            return Some(at);
+                        }
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    /// The elements of a pin and of its hole are further off their faces than a small
+    /// gap is wide, unless they are made for it.
+    #[test]
+    fn elements_do_not_overlap_in_a_small_gap() {
+        for (clearance, size, around) in [
+            (0.002, 20.0, 12.0),
+            (0.002, 6.0, 8.0),
+            (0.002, 3.0, 12.0),
+            (5e-4, 6.0, 12.0),
+            (0.01, 6.0, 8.0),
+            (0.1, 20.0, 6.0),
+        ] {
+            let parts = [
+                shapes::bored_plate(),
+                shapes::cylinder(4.0 - clearance, 10.0).moved([9.0, 8.0, -3.0]),
+            ];
+            let options = MeshOptions {
+                elements_per_circle: around,
+                ..MeshOptions::new(size)
+            };
+            let made = mesh(&parts, &options);
+            let made = made.unwrap_or_else(|(_, e)| panic!("{clearance}, {size}: {e}"));
+            assert!(walls(&made).is_empty());
+            let found = overlap(&made, 0.0);
+            assert!(found.is_none(), "{clearance}, {size}: {found:?}");
+        }
+    }
+
+    /// With too few nodes for that the parts are refused, with the gap.
+    #[test]
+    fn a_small_gap_needs_enough_nodes() {
+        let parts = [
+            shapes::bored_plate(),
+            shapes::cylinder(3.998, 10.0).moved([9.0, 8.0, -3.0]),
+        ];
+        let within = |max_nodes: usize| {
+            let options = MeshOptions {
+                max_nodes: Some(max_nodes),
+                ..MeshOptions::new(4.0)
+            };
+            mesh(&parts, &options)
+        };
+        let whole = within(20_000).unwrap();
+        assert!(overlap(&whole, 0.0).is_none());
+        let mut refused = 0;
+        for tenths in 4..10 {
+            let limit = whole.positions.len() * tenths / 10;
+            match within(limit) {
+                Ok(made) => {
+                    assert!(made.positions.len() <= limit);
+                    assert!(overlap(&made, 0.0).is_none(), "{limit}");
+                }
+                Err((parts, MeshError::Wall(WallDefect::Coarse { gap, .. }))) => {
+                    about(gap, 0.002, 0.01);
+                    assert_eq!(parts, [0, 1]);
+                    refused += 1;
+                }
+                Err((_, MeshError::TooManyNodes { .. })) => {}
+                Err(other) => panic!("{other:?}"),
+            }
+        }
+        assert!(refused > 0);
+    }
+
+    /// A face that leaves a common wall at a small angle or at none has elements that
+    /// meet those of the other part there. They may be behind them by what counts as
+    /// touching and no more.
+    #[test]
+    fn a_curved_face_that_leaves_a_wall_does_not_overlap() {
+        let mut faults = Vec::new();
+        for size in [4.0, 20.0] {
+            for around in [6.0, 12.0] {
+                let options = MeshOptions {
+                    elements_per_circle: around,
+                    ..MeshOptions::new(size)
+                };
+                let mut look = |name: &str, parts: &[Shape], extent: f64| {
+                    let case = format!("{name}, {size}, {around}");
+                    match mesh(parts, &options) {
+                        Ok(made) => {
+                            assert_eq!(walls(&made).len(), 1, "{case}");
+                            if let Some(at) = overlap(&made, 1.1 * crate::touch::TOUCHING * extent)
+                            {
+                                faults.push(format!("{case}: {at:?}"));
+                            }
+                        }
+                        Err((_, error)) => faults.push(format!("{case}: {error}")),
+                    }
+                };
+                for radius in [0.5, 2.0, 5.0] {
+                    let foot = shapes::foot([24.0, 20.0, 12.0], radius).moved([8.0, 9.0, 5.0]);
+                    let plate = shapes::block([40.0, 40.0, 5.0]);
+                    look(&format!("foot {radius}"), &[plate, foot], 24.0);
+                }
+                for less in [0.01, 0.04] {
+                    let pin = shapes::tapered(4.0, 4.0 - less).moved([9.0, 8.0, 0.0]);
+                    look(&format!("pin {less}"), &[shapes::bored_plate(), pin], 8.0);
+                }
+            }
+        }
+        assert!(faults.is_empty(), "{}", faults.join("\n"));
+    }
+
+    /// A pin that gets wider after a common wall is in the plate there.
+    #[test]
+    fn parts_that_overlap_beside_a_wall_are_refused() {
+        for more in [5e-4, 0.002, 0.01, 0.05, 0.3] {
+            for size in [2.0, 6.0, 20.0] {
+                let pin = shapes::tapered(4.0, 4.0 + more).moved([9.0, 8.0, 0.0]);
+                let found = defect(mesh(&[shapes::bored_plate(), pin], &MeshOptions::new(size)));
+                assert_eq!(found.0, [0, 1]);
+            }
+        }
+    }
+
+    /// Far away places are rounded. That may make it unknown whether parts touch, but
+    /// never give them a wall that they do not have here, nor take one from them.
+    #[test]
+    fn far_from_the_origin_a_gap_stays_a_gap() {
+        let state = |found: Result<SharedMesh, Fault>| match found {
+            Ok(made) => format!("{} walls", walls(&made).len()),
+            Err((_, MeshError::Wall(WallDefect::Gap { .. }))) => "gap".to_owned(),
+            Err((_, MeshError::Wall(WallDefect::Far { .. }))) => "far".to_owned(),
+            Err((_, error)) => format!("refused: {error}"),
+        };
+        // The smaller part is 10 long: 0.00004 and 0.0004 are the limits.
+        for (gap, known) in [
+            (0.0, "1 walls"),
+            (3e-5, "1 walls"),
+            (5e-5, "gap"),
+            (2e-4, "gap"),
+            (3.9e-4, "gap"),
+            (5e-4, "0 walls"),
+            (2e-3, "0 walls"),
+        ] {
+            for away in [0.0, 1e3, 1e6, 1e8, 1e9, 2e9, 1e10, 1e12] {
+                for to in [[1.0, 0.0, 0.0], [0.3, -1.0, 0.7]] {
+                    let to = to.map(|c| c * away);
+                    let pin = shapes::cylinder(4.0 - gap, 10.0).moved([9.0, 8.0, -3.0]);
+                    let bored = [shapes::bored_plate(), pin].map(|shape| shape.moved(to));
+                    let blocks = [
+                        shapes::block([10.0, 8.0, 6.0]),
+                        shapes::block([10.0, 8.0, 6.0]).moved([10.0 + gap, 0.0, 0.0]),
+                    ]
+                    .map(|shape| shape.moved(to));
+                    for (name, parts) in [("pin", bored), ("blocks", blocks)] {
+                        let found = state(mesh(&parts, &MeshOptions::new(4.0)));
+                        let is_known = found == known;
+                        // Two units in the last place are 0.0000004 at 1e9.
+                        let may_not_be = away > 1e9 || (away > 0.0 && gap > 3.8e-4 && gap < 4.2e-4);
+                        let is_refused = !found.ends_with("walls");
+                        assert!(
+                            is_known || (may_not_be && is_refused),
+                            "{name}, {gap} at {away}: {found} in place of {known}"
+                        );
+                        assert!(away < 1e12 || found == "far", "{name}, {gap}: {found}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// The closest point on a spline is not as exact as on a plane, so a part with one
+    /// is too far away sooner.
+    #[test]
+    fn a_part_with_a_spline_is_too_far_away_sooner() {
+        for (gap, count) in [(0.0, 1), (0.002, 0)] {
+            for (away, is_known) in [(0.0, true), (1e6, true), (1e9, false), (1e12, false)] {
+                let parts = [
+                    shapes::of_the_list("fillet-variable"),
+                    shapes::block([30.0, 20.0, 10.0]).moved([10.0, 15.0, 20.0 + gap]),
+                ]
+                .map(|shape| shape.moved([away, 0.0, 0.0]));
+                let found = mesh(&parts, &MeshOptions::new(10.0));
+                if is_known {
+                    assert_eq!(walls(&found.unwrap()).len(), count, "{gap} at {away}");
+                } else {
+                    let found = defect(found).1;
+                    assert!(matches!(found, WallDefect::Far { .. }), "{found:?}");
+                }
+            }
         }
     }
 

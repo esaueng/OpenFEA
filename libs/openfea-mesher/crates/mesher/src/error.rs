@@ -203,6 +203,28 @@ pub enum WallDefect {
         /// A place there.
         at: Point3,
     },
+    /// They are apart, and their elements would not be.
+    #[error(
+        "their elements would overlap at ({}, {}, {}), where they are {gap:.2e} apart: \
+         the elements are too coarse for that gap",
+        at.0[0], at.0[1], at.0[2]
+    )]
+    Coarse {
+        /// A place there.
+        at: Point3,
+        /// The distance of their faces.
+        gap: f64,
+    },
+    /// Rounding of their coordinates is about as large as the distance at which they
+    /// would count as touching.
+    #[error(
+        "too far from the origin to tell what touches: places are only known to \
+         {rounding:.2e} there"
+    )]
+    Far {
+        /// How exact their places are.
+        rounding: f64,
+    },
     /// The nodes of a common wall did not come out the same for both.
     #[error(
         "the nodes of their common wall at ({}, {}, {}) are not the same for both",

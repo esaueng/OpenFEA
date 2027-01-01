@@ -112,6 +112,18 @@ impl<'s, 'a> Facet<'s, 'a> {
         all().all(|d| d - BULGE * off > enough)
     }
 
+    /// One of its places on the exact face that is inside another part.
+    fn inside(
+        &self,
+        surface: &SurfaceMesh<'_>,
+        facets: &[Facet<'_, '_>],
+        least: f64,
+    ) -> Option<Point3> {
+        let all = self.at.iter().chain(&self.middles).chain([&self.center]);
+        let mut all = all.copied();
+        all.find(|p| winding(surface, *p) > 0.5 && is_clear(facets, *p, least))
+    }
+
     fn quarters(&self) -> [Self; 4] {
         let ([a, b, c], [x, y, z]) = (self.at, self.middles);
         let half = |k: usize, second: bool| {
@@ -157,7 +169,8 @@ fn between([p, q]: [Point3; 2], [r, s]: [Point3; 2]) -> f64 {
 }
 
 /// Distance between two triangles.
-fn distance_of(s: [Point3; 3], t: [Point3; 3]) -> f64 {
+#[inline(never)]
+pub fn distance_of(s: [Point3; 3], t: [Point3; 3]) -> f64 {
     if flat_cross(s, t) {
         return 0.0;
     }
@@ -211,6 +224,7 @@ fn nearest(
 }
 
 /// How often a surface goes round a place: one inside, zero outside.
+#[inline(never)]
 fn winding(surface: &SurfaceMesh<'_>, p: Point3) -> f64 {
     let angle = |t: &[u32; 3]| {
         let [a, b, c] = t.map(|v| surface.positions[v as usize] - p);
@@ -261,9 +275,18 @@ pub fn check(
                     }
                     if shared > 0 {
                         if cross(positions, own, other) {
-                            return Err(fault(WallDefect::Overlap {
-                                at: positions[own[0] as usize],
-                            }));
+                            let (s, t) = (&facets[a][i], &facets[b][j]);
+                            let is_flat = s.off <= 0.0 && t.off <= 0.0;
+                            // Curved ones can leave each other at a small angle, and
+                            // then only these flat ones cross.
+                            let inside = || {
+                                s.inside(&surfaces[b], &facets[b], least)
+                                    .or_else(|| t.inside(&surfaces[a], &facets[a], least))
+                            };
+                            let at = if is_flat { Some(s.at[0]) } else { inside() };
+                            if let Some(at) = at {
+                                return Err(fault(WallDefect::Overlap { at }));
+                            }
                         }
                         continue;
                     }
@@ -342,6 +365,7 @@ fn facets<'s, 'a>(surface: &'s SurfaceMesh<'a>) -> Vec<Facet<'s, 'a>> {
 }
 
 /// Whether a place is further from a surface than it may be off its triangles.
+#[inline(never)]
 fn is_clear(facets: &[Facet<'_, '_>], p: Point3, least: f64) -> bool {
     facets.iter().all(|f| away(p, f.at) > least + f.off)
 }

@@ -407,7 +407,7 @@ pub(crate) fn triangle_area(all: &Triangulation, t: &[u32; 3]) -> f64 {
     0.5 * (b - a).cross(c - a).length()
 }
 
-fn extent_of(points: &[Point3]) -> f64 {
+pub(crate) fn extent_of(points: &[Point3]) -> f64 {
     (0..3)
         .map(|k| {
             let ends = points

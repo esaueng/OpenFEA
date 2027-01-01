@@ -15,9 +15,10 @@ use crate::{refusal, Refusal};
 use openfea_mesher::part::Part;
 use openfea_mesher::remus::RemusSolid;
 use openfea_mesher::{
-    check_face_sizes, mesh_several_with, mesh_shared_with, FaceSize, MeshError, MeshOptions,
-    Outcome, Point3, SharedMesh, SizedFace, Unused,
+    check_face_sizes, mesh_several_with, mesh_shared_with, too_far, FaceSize, MeshError,
+    MeshOptions, Outcome, Point3, SharedMesh, SizedFace, Unused,
 };
+use remus_topology::explorer::solid_vertices;
 use remus_topology::solid::SolidId;
 use remus_topology::Topology;
 use serde::{Deserialize, Serialize};
@@ -216,6 +217,20 @@ impl Sizes {
     }
 }
 
+/// The reason where a solid is too far from the origin for a mesh.
+#[cold]
+#[inline(never)]
+fn far_away(topology: &Topology, solids: &[SolidId]) -> Option<Refusal> {
+    solids.iter().find_map(|solid| {
+        let corners = solid_vertices(topology, *solid).ok()?.into_iter();
+        let place = |corner| {
+            let at = topology.vertex(corner).ok()?.point();
+            Some(Point3::new(at.x(), at.y(), at.z()))
+        };
+        too_far(&corners.map(place).collect::<Option<Vec<_>>>()?).map(refused)
+    })
+}
+
 pub(super) fn mesh_bodies(
     topology: &mut Topology,
     solids: &[SolidId],
@@ -228,7 +243,12 @@ pub(super) fn mesh_bodies(
     if selection.fuse.is_some() {
         return Err(can_not_join());
     }
-    let all = bodies_of(topology, solids, balls)?;
+    let all = bodies_of(topology, solids, balls);
+    let all = all.map_err(|error| {
+        // Where the places of the bodies count, rounding of them is the better reason.
+        let far = selection.share.then(|| far_away(topology, solids));
+        far.flatten().unwrap_or(error)
+    })?;
     if all.is_empty() {
         return Err(refusal("no-solids", "the file holds no solids"));
     }
