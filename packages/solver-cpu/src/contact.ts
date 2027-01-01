@@ -23,14 +23,14 @@ export type ContactPairResult = {
 
 /**
  * Contact stiffness relative to E / facet size, with E of the softer of the two parts. Augmentation makes the answer independent of it.
+ * A point that faces the other surface with only part of its surroundings gets as much more as it has less area. Otherwise each pass
+ * takes away only a small part of its overlap, and one such point keeps all passes going.
  */
 const PENALTY = 10;
-/**
- * A point that faces the other surface with only part of its surroundings gets as much more stiffness as it has less area, up to this
- * factor. Otherwise each pass takes away only a small part of its overlap. With more, friction needs more passes to settle, because such
- * a point averages over nearly the same places as its neighbours. What holds less than `SLIVER` has been joined to them before.
- */
-const STIFFEST_PART = 4;
+/** Below this share of its surroundings a point only holds a sliver beside the rim of the other surface. */
+const SLIVER = 0.1;
+/** Points whose normals differ by more than this lie on faces that meet at an edge. */
+const SAME_FACE_COSINE = Math.cos(Math.PI / 6);
 /** Pressures below this share of contact stiffness times displacement are rounding errors. */
 const ROUNDING = 1e-12;
 /** Friction of one pair, as a share of all friction, that matters to the result. */
@@ -67,11 +67,14 @@ export class ContactForces {
   /** Limit under which the last pass held, or the friction it took where there was none. */
   private readonly heldLimit: Float64Array;
   private readonly nodeCount: number;
+  /** The neighbours of each point that holds a sliver. */
+  private readonly besides: Map<number, Share[]>;
 
   constructor(model: NormalizedOpenFEAModel, private readonly pairs: ContactPair[], readonly points: ContactPoints) {
     const modulus = softestAtNodes(model);
     this.nodeCount = model.counts.nodes;
-    this.penalty = points.facetSize.map((size, point) => (PENALTY * points.nodes[point].reduce((least, node) => Math.min(least, modulus[node]), Infinity)) / (size * Math.max(1 / STIFFEST_PART, points.coverage[point])));
+    this.penalty = points.facetSize.map((size, point) => (PENALTY * points.nodes[point].reduce((least, node) => Math.min(least, modulus[node]), Infinity)) / (size * points.coverage[point]));
+    this.besides = neighboursOfSlivers(points);
     this.pressure = new Float64Array(points.count);
     this.shear = new Float64Array(points.count * 3);
     this.slipOrigin = new Float64Array(points.count * 3);
@@ -233,7 +236,7 @@ export class ContactForces {
     const relative = this.relativeDisplacement(displacement);
     const traction = [0, 0, 0];
     let penetration = 0;
-    const change = new Float64Array(this.pairs.length);
+    const changes = new Float64Array(points.count);
     const size = new Float64Array(this.pairs.length);
     const rounding = new Float64Array(this.pairs.length);
     const turned = new Float64Array(this.pairs.length);
@@ -253,7 +256,7 @@ export class ContactForces {
         this.sliding[point] = pressure > 0 && shear >= limit * (1 - 1e-6) ? 1 : 0;
         this.heldLimit[point] = limit < Infinity ? limit : Math.max(bound, shear);
         const before = Math.min(limit, 1e300);
-        change[pair] += points.area[point] * Math.abs(bound - before);
+        changes[point] = points.area[point] * (bound - before);
         const step = limit < Infinity ? bound - limit : 0;
         turned[pair] += points.area[point] * step * this.lastChange[point];
         this.lastChange[point] = step;
@@ -263,6 +266,14 @@ export class ContactForces {
       }
     }
     this.damp(turned);
+    // A sliver and the points beside it average over nearly the same places. Force can go back and forth between them for dozens of passes
+    // and change nothing else, so it counts where it leaves them as a whole.
+    for (const [sliver, near] of this.besides) {
+      for (const { point, share } of near) changes[point] += share * changes[sliver];
+      changes[sliver] = 0;
+    }
+    const change = new Float64Array(this.pairs.length);
+    changes.forEach((value, point) => { change[points.pair[point]] += Math.abs(value); });
     // A pair that hardly touches counts against a small share of all friction.
     // Where all contact is lost, the friction of the last pass still has to go.
     const least = SMALL_PAIR * size.reduce((sum, value) => sum + value, 0);
@@ -327,33 +338,67 @@ export class ContactForces {
     for (const result of results) {
       if (result.slidingFraction !== undefined && result.areaInContact > 0) result.slidingFraction /= result.areaInContact;
     }
-    for (const { node, point, share } of points.seenPressure) contactPressure[node] += share * meanPressure[point];
+    for (const { node, point, share } of points.targetPressure) contactPressure[node] += share * meanPressure[point];
     for (const { node, ends } of points.midsides) contactPressure[node] = (contactPressure[ends[0]] + contactPressure[ends[1]]) / 2;
     return { pairs: results, nodalPressure: contactPressure };
   }
 
   /**
-   * Pressure at each constraint. Where the rim of the target cuts off more than half of its surroundings,
-   * a small force on a sliver would pass for a high pressure, so the constraints around it fill that half up.
+   * Pressure at each constraint. Where the rim of the target cuts off more than half of its surroundings, a small force on a sliver
+   * would pass for a high pressure. As far as that half is missing, its force and its area count to the constraints around it, which
+   * the force may have left for the sliver, and it shows their pressure.
    */
   private meanPressure(): Float64Array {
     const { pair, owner, nodes, area, coverage } = this.points;
     const pointAt = this.pairs.map(() => new Map<number, number>());
     owner.forEach((node, point) => pointAt[pair[point]].set(node, point));
-    return this.pressure.map((pressure, point) => {
-      const own = Math.min(1, 2 * coverage[point]);
-      if (own === 1) return pressure;
-      let force = 0;
-      let total = 0;
-      for (const node of nodes[point]) {
-        const near = pointAt[pair[point]].get(node);
-        if (near === undefined) continue;
-        force += area[near] * this.pressure[near];
-        total += area[near];
+    const force = this.pressure.map((pressure, point) => pressure * area[point]);
+    const seen = area.slice();
+    const around = new Map<number, number[]>();
+    for (let point = 0; point < this.points.count; point += 1) {
+      if (coverage[point] >= 0.5) continue;
+      const near = Array.from(nodes[point]).flatMap((node) => pointAt[pair[point]].get(node) ?? []).filter((other) => coverage[other] > coverage[point]);
+      if (near.length) around.set(point, near);
+    }
+    // The smallest first, so that what they leave to others goes on from there.
+    for (const point of [...around.keys()].sort((left, right) => coverage[left] - coverage[right])) {
+      const near = around.get(point)!;
+      const total = near.reduce((sum, other) => sum + area[other], 0);
+      const left = 1 - 2 * coverage[point];
+      for (const other of near) {
+        force[other] += (left * area[other] / total) * force[point];
+        seen[other] += (left * area[other] / total) * seen[point];
       }
-      return own * pressure + (1 - own) * (force / total);
-    });
+      force[point] *= 1 - left;
+      seen[point] *= 1 - left;
+    }
+    const shown = force.map((value, point) => value / seen[point]);
+    for (const point of [...around.keys()].sort((left, right) => coverage[right] - coverage[left])) {
+      const near = around.get(point)!;
+      const total = near.reduce((sum, other) => sum + area[other], 0);
+      const own = 2 * coverage[point];
+      shown[point] = own * shown[point] + (1 - own) * near.reduce((sum, other) => sum + area[other] * shown[other], 0) / total;
+    }
+    return shown;
   }
+}
+
+/** A point, and how much of another one counts to it. */
+type Share = { point: number; share: number };
+
+/** For each point that holds a sliver those on the same facets that hold more, by their area. */
+function neighboursOfSlivers({ count, pair, owner, nodes, normal, area, coverage }: ContactPoints): Map<number, Share[]> {
+  const pointAt = new Map<string, number>();
+  owner.forEach((node, point) => pointAt.set(`${pair[point]} ${node}`, point));
+  const found = new Map<number, Share[]>();
+  for (let sliver = 0; sliver < count; sliver += 1) {
+    if (coverage[sliver] >= SLIVER) continue;
+    const near = Array.from(nodes[sliver]).flatMap((node) => pointAt.get(`${pair[sliver]} ${node}`) ?? [])
+      .filter((point) => coverage[point] >= SLIVER && dot3(normal, 3 * sliver, normal, 3 * point) > SAME_FACE_COSINE);
+    const total = near.reduce((sum, point) => sum + area[point], 0);
+    if (near.length) found.set(sliver, near.map((point) => ({ point, share: area[point] / total })));
+  }
+  return found;
 }
 
 /** Young's modulus of the softest element at each node. */

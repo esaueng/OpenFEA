@@ -179,21 +179,35 @@ Where a part would need more unknowns than that, the size is what they allow, bu
 
 The stress of `HeadedPin` goes from 7.37 to 6.95 MPa with Gmsh and from 7.05 to 6.94 with ours. The pin with a gap ends at 4.22 MPa with both, from 4.49 and 4.30, and the pin in contact at 4.33 with both, from 4.47 and 4.38. A roller tied along a line has no limit to go to with either mesher: a line takes no force without sinking in, so finer elements give more.
 
-**Contacts that can open** are solved in passes, until the faces hardly overlap and the friction has settled. Where the rim of one surface ends just behind a row of nodes of the other, some points of the contact face it with only a sliver of their surroundings, down to 0.01%. This can happen with any two meshes that do not match. With as little stiffness as area, such a point kept all 40 passes going, and the run ended with a warning. With the full stiffness of a whole point it was held so exactly against its neighbours, which average over nearly the same places, that pressures of opposite effect and up to 2 million MPa came out, and friction did not settle. So a point with less than 5% of its surroundings is now joined to its neighbours (`joinSlivers` in `packages/solver-cpu/src/contact-geometry.ts`), and one with more gets up to four times the stiffness for its area (`STIFFEST_PART` in `contact.ts`).
+**Contacts that can open** are solved in passes, until the faces hardly overlap and the friction has settled. Where the rim of one surface ends just behind a row of nodes of the other, some points of the contact face it with only a sliver of their surroundings, down to 0.01%. This can happen with any two meshes that do not match. With as little stiffness as area, each pass took away only a small part of the overlap of such a point. It kept all 40 passes going, and the run ended with a warning.
 
-Two blocks pressed together with 10,000 N, of which the rim of one ends 0.0005 to 4 mm behind a row of nodes of the other, in one direction or in two. Friction of 0 to 0.5, linear and quadratic elements, one and four load steps, with and without 500 N across:
+- Every point now has the stiffness of a whole one (`PENALTY` in `packages/solver-cpu/src/contact.ts`), so its overlap is gone after a pass or two.
+- Then friction did not settle in a few cases. Force went back and forth between a sliver and the point beside it, by 1 to 2% of all friction with each pass, and changed nearly nothing else. So for the question whether friction has settled, a point with less than 10% of its surroundings (`SLIVER`) counts together with its neighbours. This changes no force.
 
-| 728 cases | Before | Full stiffness | Now |
-| --- | --- | --- | --- |
-| With a warning | 220 | not all tried | 0 |
-| Passes | 29,686 | not all tried | 7,170 |
-| 252 of them: with a warning | 74 | 4 | 0 |
-| 252 of them: passes | 9,540 | 2,661 | 2,146 |
-| 252 of them: more than two passes more than before | | 18 | 0 |
+A sliver keeps its own force, because it can be the outermost support of a block that is about to tip. Joined to its neighbours it let blocks tip that do not: 161 of 1,152 tilted blocks had no solution that have one, and others moved twice to eight times as far. Joining by extrapolation would keep a pressure that grows towards the rim, but not with pressures that may not be negative. Sharing only the friction was up to 9% off.
 
-The displacement is within 0.3% of that before where that had converged. Contacts that can not open are not touched by this.
+Two blocks pressed together with 10,000 N, of which the rim of one ends 0.0005 to 4 mm behind a row of nodes of the other, in one direction or in two. Friction of 0 to 0.5, linear and quadratic elements, one and four load steps, with and without 500 N across. The displacement is within 0.4% of that before where that had converged:
 
-**The highest pressure at a rim has no limit to converge to.** The edge of the smaller block is sharp, and the pressure under it grows with every finer mesh, as it does in theory. So the highest pressure of such a contact says how fine the mesh is, and not more. Away from the rim the pressure converges by theory, which was not measured here. A node whose point was joined shows the pressure of its neighbours.
+| 728 cases | Before | Now |
+| --- | --- | --- |
+| With a warning | 220 | 0 |
+| Passes | 29,686 | 6,381 |
+| More than two passes more than before | | 0 |
+
+The same with the force 0.5 to 0.85 of the way from the middle to the rim, in six directions, on straight meshes and on ones turned by 0.3 rad, with one to three rows of elements in the contact, with and without friction:
+
+| 1,152 cases | Before | Now |
+| --- | --- | --- |
+| No solution | 167 | 160, all of them also before |
+| With a warning | 686 | 0 |
+| Converged | 299 | 992 |
+| More than 1% from before, where that had converged | | 2, by 2% at most |
+
+A fine mesh, with nine rows, solves all of them. All 160 without a solution have a base with three elements across, where each point of the contact averages over so much that even the outermost ones lie further in than the force. Where the rim passes a row of nodes, a point appears, and the displacement steps by about 1%.
+
+Before, a point with little stiffness could also slide with hardly any friction, as nothing asks whether a point that should stick does. So some results that had converged were wrong. In three of 900 random cases the block moved up to 3,000 times as far as it does.
+
+**The highest pressure at a rim has no limit to converge to.** The edge of the smaller block is sharp, and the pressure under it grows with every finer mesh, as it does in theory. So the highest pressure of such a contact says how fine the mesh is, and not more. Away from the rim the pressure converges by theory, which was not measured here. A point with less than half of its surroundings passes a part of its force to its neighbours for the pressure that is shown, and shows a part of theirs. Without that a small force on a sliver would pass for a high pressure, and the point beside it for one without any.
 
 **Time of these solves.** Every step of Newton's method had a new factorization. Now it uses the last one, with conjugate gradients for the few points that opened, closed or slid since (`nearby-factor.ts`), and makes a new one only where that would take longer. `PinInBlock` with a contact that can open and no friction, in seconds for the solve, with two or three passes each:
 
