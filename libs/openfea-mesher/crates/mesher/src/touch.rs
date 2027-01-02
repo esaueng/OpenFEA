@@ -312,6 +312,24 @@ impl<'a> Layout<'a> {
             }
             .into());
         }
+        // With the same borders they are the same region, or what is on both sides of
+        // these, as two halves of a ball.
+        let [one, two] = borders.map(|mut border| {
+            border.sort_unstable();
+            border.dedup();
+            border
+        });
+        if one == two {
+            let border: Vec<&EdgeCarrier<'a>> = one
+                .iter()
+                .map(|&piece| &self.pieces[piece as usize].carrier)
+                .collect();
+            let middles = Region::new(&parts[a], f).middles();
+            let inside = Region::new(&parts[b], g).furthest_inside(middles, &border, near)?;
+            if let Some(at) = inside {
+                return Err(WallDefect::Overlap { at }.into());
+            }
+        }
         Ok(())
     }
 }
@@ -731,21 +749,46 @@ impl<'p, 'a> Region<'p, 'a> {
         &self.part.faces[self.face as usize]
     }
 
+    /// The middles of the triangles of the face, on the exact surface.
+    fn middles(&self) -> Vec<Point3> {
+        let start = &self.part.start;
+        let own = start.triangles.iter().zip(&start.faces);
+        let own = own.filter(|(_, face)| **face == self.face);
+        own.filter_map(|(t, _)| {
+            let [a, b, c] = t.map(|v| start.positions[v as usize]);
+            let middle = a + ((b - a) + (c - a)) * (1.0 / 3.0);
+            Some(self.carrier().project(middle, None)?.point)
+        })
+        .collect()
+    }
+
     /// Whether a piece of an edge that is on the surface and crosses no border is
-    /// inside. It is asked at the place furthest from the borders.
+    /// inside.
     fn holds(
         &mut self,
         piece: &EdgeCarrier<'_>,
         border: &[&EdgeCarrier<'_>],
         near: f64,
     ) -> Result<bool, MeshError> {
+        let places = PLACES.map(|f| piece.at(f * piece.length()));
+        let inside = self.furthest_inside(places, border, near)?;
+        Ok(inside.is_some())
+    }
+
+    /// Of some places with no border between them the one furthest from the borders,
+    /// if all are on the surface and it is inside.
+    fn furthest_inside(
+        &mut self,
+        places: impl IntoIterator<Item = Point3>,
+        border: &[&EdgeCarrier<'_>],
+        near: f64,
+    ) -> Result<Option<Point3>, MeshError> {
         let mut best: Option<(f64, Point3)> = None;
-        for f in PLACES {
-            let p = piece.at(f * piece.length());
+        for p in places {
             let foot = self.carrier().project(p, None);
             // On a spline that ends before this it is no border either.
             if foot.is_none_or(|foot| distance(foot.point, p) > 2.0 * near) {
-                return Ok(false);
+                return Ok(None);
             }
             let off = border.iter().map(|edge| edge.locate(p).1);
             let off = off.fold(f64::INFINITY, f64::min);
@@ -754,7 +797,7 @@ impl<'p, 'a> Region<'p, 'a> {
             }
         }
         let Some((off, p)) = best else {
-            return Ok(false);
+            return Ok(None);
         };
         if off <= near {
             return Err(WallDefect::Unclear { at: p }.into());
@@ -784,7 +827,7 @@ impl<'p, 'a> Region<'p, 'a> {
         let least = own
             .map(|(t, _)| away(p, t.map(|v| used.positions[v as usize])))
             .fold(f64::INFINITY, f64::min);
-        Ok(least < 0.5 * off)
+        Ok((least < 0.5 * off).then_some(p))
     }
 }
 

@@ -49,7 +49,10 @@ const MOST_BEHIND: usize = 2_000_000;
 /// One that goes in further than this is there at this depth too.
 const DEEP: f64 = 4.0;
 /// How exact that has to be, in parts of what counts as touching.
-const EXACT: f64 = 0.1;
+const EXACT: f64 = 0.05;
+/// From this depth on it is looked for, in the same parts. What is as deep as what
+/// counts as touching is found for certain then, and some of what is a little less deep.
+const FROM: f64 = 1.0 - 2.0 * EXACT;
 /// What is nearer to a corner than this, in times what counts as touching, is not
 /// looked at: the faces beyond are not known there.
 const RIM: f64 = 40.0;
@@ -268,7 +271,8 @@ fn clipped(piece: &Places, m: Vec3, from: Point3, more: f64) -> Places {
     kept
 }
 
-/// A place of `s` that is behind `t` by more than what counts as touching.
+/// A place of `s` that is behind `t` by more than what counts as touching, or by as
+/// good as that ([`FROM`]).
 ///
 /// # Errors
 /// There is too much to look at.
@@ -282,7 +286,7 @@ fn sunk(
     while let Some((s, t)) = open.pop() {
         *left = left.checked_sub(1).ok_or(())?;
         let off = s.off + t.off;
-        let depths = [touching, DEEP * touching];
+        let depths = [FROM * touching, DEEP * touching];
         let possible = [depths[0] - off, depths[1] + off];
         if behind(s.at, &t, possible, off, None).is_empty() {
             continue;
