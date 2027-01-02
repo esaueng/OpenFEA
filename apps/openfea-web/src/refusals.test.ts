@@ -28,6 +28,11 @@ describe("a part that gets no mesh", () => {
     expect(wordsOf(meshFailure(new CadRefusal("unsupported", "x".repeat(5_000)))).length).toBeLessThan(700);
   });
 
+  it("gives places and lengths in few digits", () => {
+    expect(wordsOf(meshFailure(new CadRefusal("unsupported", "bodies 3 and 10: they overlap at (-7.995897104808559, 0, 56.11)")))).toContain("at (-8, 0, 56.11).");
+    expect(wordsOf(meshFailure(new CadRefusal("unreadable", "the edge misses its curve by 6.164947e-5 mm")))).toContain("by 0.000062 mm.");
+  });
+
   it("is told when the program broke down, without its own words", () => {
     const broke = meshFailure(new WebAssembly.RuntimeError("unreachable"));
     expect(broke).toMatchObject({ code: "stopped", message: "The mesher broke down on this part. Try a finer or a coarser mesh." });

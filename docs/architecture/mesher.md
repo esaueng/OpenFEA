@@ -1095,14 +1095,14 @@ In nine ours differs and gives the answer. In four of them ours says closed and 
 
 Gmsh also counts the seams of round faces as open edges. Ours does not, and for a closed solid the number is only reported.
 
-**Close the gaps** gave a closed solid for 171 of the files and for 117 with Gmsh. Most of the difference are healthy parts that Gmsh refuses, because it can not join their faces or measures them too large afterwards. All 171 files have only exact faces, are read back as closed solids, and open in OpenCASCADE with the same faces. Of the parts with a fault:
+**Close the gaps** gave a closed solid for 173 of the files and for 117 with Gmsh. Most of the difference are healthy parts that Gmsh refuses, because it can not join their faces or measures them too large afterwards. All 173 files have only exact faces, are read back as closed solids, and open in OpenCASCADE with the same faces. Of the parts with a fault:
 
 - Both close gaps of 0.005 and 0.015 mm in a part of 17.5 mm, where the tolerance is 0.0175 mm, and neither one of 0.019 mm. Both cover 1 to 16 openings and not 17.
 - Only ours closes a box without two neighbouring sides, a box with a twisted opening, two open boxes, half a ball without its floor, and a rounded block without one of its round edges or corners.
 - A side that was drawn 0.015 mm too high stays there, and the others are made longer. The block has 961.8 mm³ then, as drawn. Gmsh moves corners and gets 960.6.
-- Only Gmsh repaired these: a gap of 0.1 mm beside a round face, a solid with a copy of one of its faces beside it, the files above with two `DATA` sections, with the spline edge and with drawing notes, and one with edges about 1 mm off a face.
+- Only Gmsh repaired these: a gap of 0.1 mm beside a round face, a solid with a copy of one of its faces beside it, the files above with two `DATA` sections and with the spline edge, and one with edges about 1 mm off a face.
 
-**Some repairs are a guess**, and ours says so (`doubts`): more than one new face, a new curved face, open faces in separate pieces, more than one solid, faces that were not complete in the file, and bodies without a known place. That was so for 11 of the 171. The part is used all the same. The Model panel says in words what was guessed and asks the user to compare the part with the real one (`repairDoubts.ts`), and the message after the repair says to look at it. A cover over a missing round corner makes the part 0.7% larger from corner to corner, for example.
+**Some repairs are a guess**, and ours says so (`doubts`): more than one new face, a new curved face, open faces in separate pieces, more than one solid, faces that were not complete in the file, and bodies without a known place. That was so for 11 of the 173. The part is used all the same. The Model panel says in words what was guessed and asks the user to compare the part with the real one (`repairDoubts.ts`), and the message after the repair says to look at it. A cover over a missing round corner makes the part 0.7% larger from corner to corner, for example.
 
 The volumes in the report of a repair are an approximation: they come from triangles and are up to about 1% low on round parts. They only serve to compare the part before with the part after, and the app shows them nowhere.
 

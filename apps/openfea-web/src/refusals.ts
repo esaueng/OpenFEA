@@ -36,8 +36,12 @@ function refusalIn(error: unknown): { code: CadRefusalCode; why: string } | null
   const { name, code, message } = Object(error) as { name?: unknown; code?: unknown; message?: unknown };
   if (name === "RuntimeError") return { code: "stopped", why: "" };
   if (name !== "CadRefusal" || !Object.hasOwn(NO_MESH, String(code))) return null;
-  return { code: code as CadRefusalCode, why: String(message).replace(/^parse error: /, "").replace(/\.$/, "").slice(0, 600) };
+  return { code: code as CadRefusalCode, why: readable(String(message)).slice(0, 600) };
 }
+
+/** Places and lengths come with all their digits. */
+const readable = (words: string) => words.replace(/^parse error: /, "").replace(/\.$/, "")
+  .replace(/-?\d+\.\d{3,}(?:e[+-]?\d+)?/g, (number) => String(Math.abs(Number(number)) < 0.01 ? Number(Number(number).toPrecision(2)) : Number(Number(number).toFixed(2))));
 
 /** The same error, in words for somebody who waits for a mesh. */
 export function meshFailure(error: unknown): unknown {
