@@ -5,10 +5,11 @@
 // the initial bundle stays untouched.
 //
 // What it does, all through REAL production pieces:
-//   1. Meshes the box-with-bore STEP fixture with gmsh-wasm in the mesh worker
-//      at a characteristic size calibrated to land just under 100k DOFs
-//      (2.22 mm -> 33,115 Tet10 nodes = 99,345 DOFs, measured in Node/V8 and
-//      deterministic across engines: identical wasm binary + input). An
+//   1. Meshes the box-with-bore STEP fixture with our own mesher in the mesh
+//      worker at a size that lands just under 100k DOFs
+//      (2.56 mm -> 32,604 Tet10 nodes = 97,812 DOFs, measured in Node/V8 and
+//      deterministic across engines: identical wasm binary + input). The
+//      validation page takes 2.54 mm, which is just above 100k. An
 //      adaptive retry re-scales the size by cbrt(nodes/target) if an engine
 //      ever lands outside the 90k..100k band.
 //   2. Stores the mesh exactly like the A-M3 STEP path (face registry ->
@@ -26,20 +27,22 @@
 // WebKit and hard-gates on both engines succeeding with matching results. It
 // does not certify performance at the guarded product ceiling.
 import { BROWSER_SOLVE_LIMITS, type SolveProgressEvent } from "@openfea/solve-pipeline";
-import { unpackCoreVolumeMeshArtifact, type MeshWorkerPhase } from "./meshProtocol";
+import { unpackCoreVolumeMeshArtifact, type MesherName, type MeshWorkerPhase } from "./meshProtocol";
 import { meshStepFileInWorker } from "./meshWorkerClient";
 import { startLocalSolve } from "./solveWorkerClient";
 import { stepAttributionForRegistry, stepFaceRegistryFromBase64 } from "../stepFaces";
 import { STEP_PROOF_LOAD_NEWTONS, stepProofScenario, studyWithWasmMeshSummary } from "./stepProofScenario";
 import boxWithBoreStep from "../../../../libs/openfea-mesh-intake/fixtures/box-with-bore.step?raw";
 
-/** Calibrated for box-with-bore.step: 33,115 Tet10 nodes = 99,345 DOFs (Node/V8 gmsh-wasm). */
-export const DEFAULT_BENCH_MESH_SIZE_MM = 2.22;
+/** Calibrated for box-with-bore.step: 32,604 Tet10 nodes = 97,812 DOFs. */
+export const DEFAULT_BENCH_MESH_SIZE_MM = 2.56;
 const TARGET_NODE_COUNT = 32000;
 const MIN_BENCH_DOFS = 90000;
 const MAX_BENCH_DOFS = 100000;
 const MAX_MESH_ATTEMPTS = 3;
 const MAIN_HEAP_SAMPLE_INTERVAL_MS = 250;
+/** Chrome asks every thread, and never answers while those of the solver sleep. */
+const UA_MEMORY_WAIT_MS = 2_000;
 
 type PhaseTiming = {
   /** First progress event of the phase relative to solve dispatch (ms). */
@@ -53,6 +56,7 @@ export type SolveBenchResult = {
   ok: true;
   userAgent: string;
   appliedLimitMaxDofs: number;
+  mesher: MesherName;
   meshSizeMm: number;
   meshAttempts: Array<{ meshSizeMm: number; nodeCount: number; dofs: number }>;
   nodeCount: number;
@@ -86,7 +90,7 @@ export type SolveBenchResult = {
     /**
      * Injected by scripts/verify-100k-solve.mjs (not measurable from page JS):
      * peak RSS of the largest Chrome child process polled during the bench —
-     * the renderer hosting the solve worker heap + gmsh wasm memory.
+     * the renderer hosting the solve worker heap + the mesher's wasm memory.
      */
     rendererPeakRssBytes?: number;
     /** Injected by the driver: kernel phys_footprint_peak of that renderer at bench end (macOS). */
@@ -123,7 +127,10 @@ async function measureUaSpecificMemoryBytes(): Promise<number | undefined> {
     .measureUserAgentSpecificMemory;
   if (typeof measure !== "function") return undefined;
   try {
-    const measured = await measure.call(performance);
+    const measured = await Promise.race([
+      measure.call(performance),
+      new Promise<undefined>((resolve) => setTimeout(resolve, UA_MEMORY_WAIT_MS, undefined))
+    ]);
     return typeof measured?.bytes === "number" ? measured.bytes : undefined;
   } catch {
     return undefined;
@@ -152,7 +159,7 @@ export async function runSolveBench(options: { meshSizeMm?: number; minDofs?: nu
     const stepBytes = new TextEncoder().encode(boxWithBoreStep);
 
     // Mesh at the calibrated size; adaptively re-scale if the node count lands
-    // outside the 90k..100k DOF band (never observed with the pinned gmsh-wasm,
+    // outside the 90k..100k DOF band (never observed with the committed cad.wasm,
     // but the gate must fail loudly rather than silently benching off-scale).
     let meshSizeMm = options.meshSizeMm ?? DEFAULT_BENCH_MESH_SIZE_MM;
     const meshAttempts: Array<{ meshSizeMm: number; nodeCount: number; dofs: number }> = [];
@@ -168,7 +175,7 @@ export async function runSolveBench(options: { meshSizeMm?: number; minDofs?: nu
       // buffers, detaching them from this thread.
       const attribution = stepAttributionForRegistry(registry);
       const attemptMeshed = await meshStepFileInWorker(
-        { stepContent, elementOrder: 2, units: "mm", meshSizeMm, attribution },
+        { stepContent, elementOrder: 2, units: "mm", attribution, ownMesher: { sizeMm: meshSizeMm, minSizeMm: 0, maxNodes: BROWSER_SOLVE_LIMITS.maxDofs / 3 } },
         (progress) => phases.push({ phase: progress.phase, elapsedMs: Math.round(progress.elapsedMs) })
       );
       const attemptArtifact = unpackCoreVolumeMeshArtifact(attemptMeshed.packed);
@@ -240,6 +247,7 @@ export async function runSolveBench(options: { meshSizeMm?: number; minDofs?: nu
       ok: true,
       userAgent: navigator.userAgent,
       appliedLimitMaxDofs: BROWSER_SOLVE_LIMITS.maxDofs,
+      mesher: meshed.mesher,
       meshSizeMm,
       meshAttempts,
       nodeCount: artifact.metadata.nodeCount,
@@ -294,7 +302,7 @@ declare global {
       run: typeof runSolveBench;
       /**
        * Coarse phase marker so the driver script can attribute process-level
-       * memory peaks (e.g. gmsh wasm arena vs solver assembly transient).
+       * memory peaks (e.g. the mesher vs solver assembly transient).
        */
       phase?: SolveBenchPhase;
       /** Set once the auto-run (triggered by ?solveBench=1) finishes. */

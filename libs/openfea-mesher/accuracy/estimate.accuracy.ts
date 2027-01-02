@@ -3,7 +3,7 @@
  * faces (`localSizing.ts`), fitted to meshes of Gmsh. What it says that these sizes add has to hold for ours.
  */
 import { afterAll, expect, test } from "vitest";
-import { estimateMeshSize, type LocalSizeEstimateFace } from "@openfea/mesh-intake/localSizing";
+import { estimateMeshSize, OWN_MESHER_ADDED_NODES_WITHIN as WITHIN, type LocalSizeEstimateFace } from "@openfea/mesh-intake/localSizing";
 import { meshArena } from "./mesher";
 import { bodyNamed } from "./solve";
 
@@ -24,15 +24,10 @@ const CASES: Refined[] = [
   { name: "tiny-details", size: 18.1, faces: [{ face: 0, size: 6 }] }
 ];
 
-/**
- * How many times more or fewer nodes the sizes on faces may add than the
- * estimate says. The estimate of the mesh without them is not judged: it knows
- * neither curvature nor walls nor details, and is far too low where those decide.
- */
-const WITHIN = 2;
-
 const rows: string[] = [];
 
+// Only what the sizes add is judged, not the estimate of the mesh without them:
+// it knows neither curvature nor walls nor details, and is far too low where those decide.
 test.each(CASES)("the app knows how many nodes sizes on faces add to $name at $size (case %#)", ({ name, size, faces }) => {
   const body = bodyNamed(name);
   const compared = (wanted: Refined["faces"]) => {

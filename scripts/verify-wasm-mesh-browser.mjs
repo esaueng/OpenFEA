@@ -3,8 +3,8 @@
 // sample with our own mesher) or ?meshProof=step (A-M3 STEP end-to-end: face
 // registry -> attribution -> byFace mapping -> in-browser solve), captures
 // console output, and polls window.__openfeaMeshProof for evidence.
-// The STEP proof reports mapping modes + reaction-vs-applied load. Gmsh makes
-// the meshes of the local sizing proof.
+// The STEP proof reports mapping modes + reaction-vs-applied load. Our own
+// mesher makes all of these meshes.
 //
 // Usage (manual; needs Node >= 22 for global WebSocket, plus Chrome).
 // Wasm meshing is the production default (A-M4), so a plain build carries it:
@@ -139,10 +139,11 @@ if (runGateFailed) {
   console.log("RUNPROOF GATE FAILED: missing meshing/solve events, no stored artifact, or results not labeled local.");
   process.exit(1);
 }
-// Plan 036 R2.2 local sizing proof: the bore-wall rule reached gmsh, refined
-// the mesh, passed the preflight, and the pre-mesh estimate was in band.
+// Plan 036 R2.2 local sizing proof: the bore-wall rule reached our own mesher,
+// refined the bore and not the ends, passed the preflight, and added about as
+// many nodes as the estimate says (localSizingProof.ts).
 if (PROOF_MODE === "localsizing" && result.ok && result.gatePassed !== true) {
-  console.log("LOCALSIZINGPROOF GATE FAILED: rule not applied, no refinement, inverted elements, or estimate out of band.");
+  console.log(`LOCALSIZINGPROOF GATE FAILED: ${result.faults?.join("; ")}.`);
   process.exit(1);
 }
 process.exit(result.ok ? 0 : 1);
