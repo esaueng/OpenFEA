@@ -21,6 +21,7 @@ packages/solver-cpu
 apps/openfea-web/src/diagnosticSink.ts
 apps/openfea-web/src/formatDisplayNumber.ts
 apps/openfea-web/src/lib/loadModule.ts
+apps/openfea-web/src/refusals.ts
 apps/openfea-web/src/stepDisplayTessellation.ts
 apps/openfea-web/src/stepFaceLabels.ts
 apps/openfea-web/src/stepFaces.ts

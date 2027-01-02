@@ -1,22 +1,20 @@
 import type { SolverSurfaceMesh } from "@openfea/core";
 import { loadKernel } from "@openfea/kernel";
-import {
-  elevateVolumeMeshArtifactToTet10,
-  enforceWasmMeshQualityGate,
-  parseGmshMeshToCoreVolumeMesh,
-  attributeFacetsToStepFaces
-} from "@openfea/mesh-intake";
-import { meshGeoScriptToMshV2, meshStepToMshV2 } from "@openfea/mesh-intake/gmsh";
+import type { CadReader } from "@openfea/cad";
+import * as intake from "@openfea/mesh-intake";
 import { BROWSER_SOLVE_LIMITS, solveStudyModelWithCorePipeline } from "@openfea/solve-pipeline";
 import { isStructuralResultSummary, StudySchema, type DisplayModel, type ResultField, type StructuralResultSummary } from "@openfea/schema";
 import { solverUnitsToMm } from "../peakStressSite";
 import { buildOpenFeaCoreModelForStudy } from "@openfea/core-adapter";
 import { trySolveOpenFeaCoreStudy } from "@openfea/core-adapter/solve";
 import { buildStepFaceRegistry, stepAttributionForRegistry } from "../stepFaces";
+import type { MeshWorkerPayloads } from "../workers/meshProtocol";
+import { meshWithOwnMesher } from "../workers/ownMesher";
 import { STEP_PROOF_LOAD_NEWTONS, stepProofScenario, studyWithWasmMeshSummary } from "../workers/stepProofScenario";
 import boxWithBoreStep from "../../../../libs/openfea-mesh-intake/fixtures/box-with-bore.step?raw";
 import type { ValidationBenchmarkId, ValidationBenchmarkResult, ValidationMetric } from "./benchmarkRegistry";
 import { sectionAverage } from "./surfaceSection";
+import { PLATE_FACE_IDS, PLATE_STEP } from "./plateWithHole";
 import { validationOcctImportOptions } from "./validationWasmRuntime";
 import { loadModule } from "../lib/loadModule";
 
@@ -57,15 +55,20 @@ const HOLE_RADIUS_MM = HOLE_DIAMETER_MM / 2;
 const D_OVER_W = HOLE_DIAMETER_MM / WIDTH_MM;
 const KT_NET_ORACLE = 2 + (1 - D_OVER_W) ** 3;
 const SIGMA_NET_MPA = PLATE_FORCE_N / ((WIDTH_MM - HOLE_DIAMETER_MM) * THICKNESS_MM);
-const BENCH_MESH_SIZE_MM = 2.22;
+const PLATE_MAX_DOFS = 200_000;
+/** 1.5 mm on the wall of the hole, growing to 6 mm. */
+const PLATE_SIZES = { curvatureSegments: (Math.PI * HOLE_DIAMETER_MM) / 1.5, sizeMm: 6, minSizeMm: 1.2 };
+/** Gives the box with a bore 100,503 unknowns. */
+const SCALE_MESH_SIZE_MM = 2.54;
 
-export async function runValidationBenchmark(id: ValidationBenchmarkId): Promise<ValidationBenchmarkResult> {
+/** `loadCadReader` loads our mesher. Nothing else makes a mesh here, so a part that it refuses fails the check. */
+export async function runValidationBenchmark(id: ValidationBenchmarkId, loadCadReader: () => Promise<CadReader>): Promise<ValidationBenchmarkResult> {
   const startedAt = performance.now();
   const measuredAt = new Date().toISOString();
   await loadKernel();
   if (id === "cantilever-static") return runCantilever(startedAt, measuredAt);
-  if (id === "plate-with-hole") return runPlateWithHole(startedAt, measuredAt);
-  return runScale100k(startedAt, measuredAt);
+  if (id === "plate-with-hole") return runPlateWithHole(startedAt, measuredAt, await loadCadReader());
+  return runScale100k(startedAt, measuredAt, await loadCadReader());
 }
 
 function runCantilever(startedAt: number, measuredAt: string): ValidationBenchmarkResult {
@@ -109,24 +112,19 @@ function runCantilever(startedAt: number, measuredAt: string): ValidationBenchma
   ]);
 }
 
-async function runPlateWithHole(startedAt: number, measuredAt: string): Promise<ValidationBenchmarkResult> {
-  const meshed = await meshGeoScriptToMshV2(plateWithHoleGeoScript(), { elementOrder: 1 });
-  const tet4 = parseGmshMeshToCoreVolumeMesh(meshed.msh, {
-    units: "mm",
-    sourceSelectionRefs: {
-      fixed_end: { sourceSelectionRef: "FS1" },
-      load_end: { sourceSelectionRef: "L1" }
-    },
-    diagnostics: ["in-app plate-with-hole validation"]
-  });
-  enforceWasmMeshQualityGate(tet4, meshed.qualityMinSICN);
-  const artifact = elevateVolumeMeshArtifactToTet10(tet4);
+function meshOf(reader: CadReader, step: string, payload: Omit<MeshWorkerPayloads["meshStepFile"], "stepContent">): intake.CoreVolumeMeshArtifact {
+  return meshWithOwnMesher(intake, reader, { ...payload, stepContent: new TextEncoder().encode(step).buffer }, () => {}).artifact;
+}
+
+function runPlateWithHole(startedAt: number, measuredAt: string, reader: CadReader): ValidationBenchmarkResult {
+  const { curvatureSegments, sizeMm, minSizeMm } = PLATE_SIZES;
+  const artifact = meshOf(reader, PLATE_STEP, { curvatureSegments, ownMesher: { sizeMm, minSizeMm, maxNodes: PLATE_MAX_DOFS / 3, faceIds: PLATE_FACE_IDS } });
   const { model } = buildOpenFeaCoreModelForStudy(studyWithWasmMeshSummary({ study: plateStudy, artifact }), plateDisplayModel);
   const outcome = solveStudyModelWithCorePipeline({
     model,
     analysisType: "static_stress",
     solverSettings: { elementOrder: 2 },
-    limits: { ...BROWSER_SOLVE_LIMITS, maxDofs: 200_000 }
+    limits: { ...BROWSER_SOLVE_LIMITS, maxDofs: PLATE_MAX_DOFS }
   });
   if (!outcome.ok) throw new Error(outcome.error.message);
   const summary = structuralSummary(outcome.result.summary);
@@ -148,7 +146,7 @@ async function runPlateWithHole(startedAt: number, measuredAt: string): Promise<
   ]);
 }
 
-async function runScale100k(startedAt: number, measuredAt: string): Promise<ValidationBenchmarkResult> {
+async function runScale100k(startedAt: number, measuredAt: string, reader: CadReader): Promise<ValidationBenchmarkResult> {
   const { default: occtimportjs } = await loadModule(() => import("occt-import-js"));
   const occt = await occtimportjs(validationOcctImportOptions());
   const imported = occt.ReadStepFile(new TextEncoder().encode(boxWithBoreStep), null);
@@ -156,9 +154,10 @@ async function runScale100k(startedAt: number, measuredAt: string): Promise<Vali
   const registry = buildStepFaceRegistry(imported.meshes ?? []);
   const contentBase64 = bytesToBase64(new TextEncoder().encode(boxWithBoreStep));
   const scenario = stepProofScenario(registry, { filename: "box-with-bore.step", contentBase64 });
-  const meshed = await meshStepToMshV2(boxWithBoreStep, { elementOrder: 2, meshSizeMm: BENCH_MESH_SIZE_MM });
-  const artifact = parseGmshMeshToCoreVolumeMesh(meshed.msh, { units: "mm", diagnostics: ["in-app 100k validation"] });
-  attributeFacetsToStepFaces(artifact, stepAttributionForRegistry(registry));
+  const artifact = meshOf(reader, boxWithBoreStep, {
+    attribution: stepAttributionForRegistry(registry),
+    ownMesher: { sizeMm: SCALE_MESH_SIZE_MM, minSizeMm: 0, maxNodes: BROWSER_SOLVE_LIMITS.maxDofs / 3 }
+  });
   const dofs = artifact.nodes.coordinates.length;
   if (dofs < 90_000 || dofs > BROWSER_SOLVE_LIMITS.maxDofs) throw new Error(`Scale validation generated ${dofs} DOF outside the production band.`);
   const study = studyWithWasmMeshSummary({ study: scenario.study, artifact });
@@ -175,13 +174,13 @@ async function runScale100k(startedAt: number, measuredAt: string): Promise<Vali
   return result("scale-100k", measuredAt, startedAt, metrics, [
     `${artifact.metadata.nodeCount.toLocaleString()} Tet10 nodes`,
     `${artifact.metadata.elementCount.toLocaleString()} elements`,
-    `${outcome.solverBackend}`
+    `Below the ${BROWSER_SOLVE_LIMITS.maxDofs.toLocaleString()} DOF limit`
   ]);
 }
 
 /** Fraction of the section size within which a node counts as on a flat face. */
 const ON_FACE = 1e-6;
-/** Straight-sided mid-edge nodes sit slightly inside the curved hole wall. */
+/** Fraction of the radius within which a node counts as on the wall of the hole. */
 const HOLE_WALL_BAND = 0.02;
 /** A sampled line shorter than this share of the section has missed part of the face. */
 const FULL_SECTION = 0.95;
@@ -198,7 +197,6 @@ function surfaceStress(surfaceMesh: unknown, fields: readonly Pick<ResultField, 
   return { surface: surfaceMesh as SolverSurfaceMesh, axialStress: (node) => tensor[node * 6]! };
 }
 
-/** The .geo script names its loaded and fixed ends after these selections. */
 const plateStudy = StudySchema.parse({
   id: "study-validation-plate",
   projectId: "project-validation",
@@ -206,7 +204,7 @@ const plateStudy = StudySchema.parse({
   type: "static_stress",
   geometryScope: [],
   materialAssignments: [{ id: "mat-assignment", materialId: "mat-steel", selectionRef: "body", parameters: {}, status: "complete" }],
-  namedSelections: [],
+  namedSelections: [faceSelection("FS1", "face-fixed"), faceSelection("L1", "face-load")],
   contacts: [],
   constraints: [{ id: "constraint-fixed", type: "fixed", selectionRef: "FS1", parameters: {}, status: "complete" }],
   loads: [{ id: "load-tension", type: "force", selectionRef: "L1", parameters: { value: PLATE_FORCE_N, units: "N", direction: [1, 0, 0] }, status: "complete" }],
@@ -222,28 +220,8 @@ const plateDisplayModel: DisplayModel = {
   faces: []
 };
 
-function plateWithHoleGeoScript(): string {
-  const cx = LENGTH_MM / 2;
-  const cy = WIDTH_MM / 2;
-  return [
-    'SetFactory("OpenCASCADE");',
-    "Mesh.CharacteristicLengthExtendFromBoundary = 0;",
-    "Mesh.CharacteristicLengthFromPoints = 0;",
-    "Mesh.CharacteristicLengthFromCurvature = 0;",
-    "Mesh.CharacteristicLengthMin = 1.2;",
-    "Mesh.CharacteristicLengthMax = 6;",
-    `Box(1) = {0, 0, 0, ${LENGTH_MM}, ${WIDTH_MM}, ${THICKNESS_MM}};`,
-    `Cylinder(2) = {${cx}, ${cy}, -1, 0, 0, ${THICKNESS_MM + 2}, ${HOLE_RADIUS_MM}};`,
-    "BooleanDifference(3) = { Volume{1}; Delete; }{ Volume{2}; Delete; };",
-    "Field[1] = MathEval;",
-    `Field[1].F = "1.5 + 0.5 * (Sqrt((x-${cx})*(x-${cx}) + (y-${cy})*(y-${cy})) - ${HOLE_RADIUS_MM})";`,
-    "Background Field = 1;",
-    `fixedSurfaces() = Surface In BoundingBox {-0.001, -0.001, -0.001, 0.001, ${WIDTH_MM + 0.001}, ${THICKNESS_MM + 0.001}};`,
-    `loadSurfaces() = Surface In BoundingBox {${LENGTH_MM - 0.001}, -0.001, -0.001, ${LENGTH_MM + 0.001}, ${WIDTH_MM + 0.001}, ${THICKNESS_MM + 0.001}};`,
-    'Physical Surface("fixed_end") = {fixedSurfaces()};',
-    'Physical Surface("load_end") = {loadSurfaces()};',
-    'Physical Volume("solid") = {3};'
-  ].join("\n");
+function faceSelection(id: string, faceId: string) {
+  return { id, name: faceId, entityType: "face", geometryRefs: [{ bodyId: "body-1", entityType: "face", entityId: faceId, label: faceId }], fingerprint: faceId };
 }
 
 function result(

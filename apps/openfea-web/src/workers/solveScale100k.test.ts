@@ -1,30 +1,28 @@
 // Target-scale smoke for the approximately 100k-DOF validation checkpoint (Node/V8 leg; the
 // cross-engine browser evidence lives in scripts/verify-100k-solve.mjs +
 // ?solveBench=1). Same pipeline as stepUploadEndToEnd.test.ts — registry ->
-// selections -> gmsh-wasm mesh -> attribution -> Core model -> adapter solve —
-// but at the bench density (2.22 mm -> 33,115 Tet10 nodes = 99,345 DOFs),
+// selections -> mesh by our own mesher -> attribution -> Core model -> adapter solve —
+// but at the bench density (2.56 mm -> 32,604 Tet10 nodes = 97,812 DOFs),
 // under the PRODUCTION BROWSER_SOLVE_LIMITS. Guards two regressions:
 //   - the guarded product ceiling silently dropping below this checkpoint, and
 //   - target-scale models failing (memory/convergence) under default limits.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { isStructuralResultSummary } from "@openfea/schema";
-import {
-  attributeFacetsToStepFaces,
-  parseGmshMeshToCoreVolumeMesh
-} from "@openfea/mesh-intake";
-import { meshStepToMshV2 } from "@openfea/mesh-intake/gmsh";
+import * as intake from "@openfea/mesh-intake";
 import { BROWSER_SOLVE_LIMITS } from "@openfea/solve-pipeline";
 import { trySolveOpenFeaCoreStudy } from "@openfea/core-adapter/solve";
 import { buildStepFaceRegistry, stepAttributionForRegistry } from "../stepFaces";
+import { loadCadReaderFromDisk } from "../testing/cadReader";
+import { meshWithOwnMesher } from "./ownMesher";
 import { STEP_PROOF_LOAD_NEWTONS, stepProofScenario, studyWithWasmMeshSummary } from "./stepProofScenario";
 
 const fixtureUrl = new URL("../../../../libs/openfea-mesh-intake/fixtures/box-with-bore.step", import.meta.url);
 /** Keep in sync with DEFAULT_BENCH_MESH_SIZE_MM in solveBenchHarness.ts. */
-const BENCH_MESH_SIZE_MM = 2.22;
+const BENCH_MESH_SIZE_MM = 2.56;
 
 describe("100k-DOF target-scale solve smoke (production browser limits)", () => {
-  it("solves a ~99.3k-DOF Tet10 STEP mesh under BROWSER_SOLVE_LIMITS with balanced reactions", { timeout: 600_000 }, async () => {
+  it("solves a ~97.8k-DOF Tet10 STEP mesh under BROWSER_SOLVE_LIMITS with balanced reactions", { timeout: 600_000 }, async () => {
     const stepText = readFileSync(fixtureUrl, "utf8");
     const contentBase64 = Buffer.from(stepText, "utf8").toString("base64");
 
@@ -35,9 +33,11 @@ describe("100k-DOF target-scale solve smoke (production browser limits)", () => 
     const registry = buildStepFaceRegistry(imported.meshes ?? []);
     const scenario = stepProofScenario(registry, { filename: "box-with-bore.step", contentBase64 });
 
-    const meshed = await meshStepToMshV2(stepText, { elementOrder: 2, meshSizeMm: BENCH_MESH_SIZE_MM });
-    const artifact = parseGmshMeshToCoreVolumeMesh(meshed.msh, { units: "mm", diagnostics: ["100k scale smoke"] });
-    attributeFacetsToStepFaces(artifact, stepAttributionForRegistry(registry));
+    const { artifact } = meshWithOwnMesher(intake, await loadCadReaderFromDisk(), {
+      stepContent: new TextEncoder().encode(stepText).buffer,
+      attribution: stepAttributionForRegistry(registry),
+      ownMesher: { sizeMm: BENCH_MESH_SIZE_MM, minSizeMm: 0, maxNodes: BROWSER_SOLVE_LIMITS.maxDofs / 3 }
+    }, () => {});
 
     // Target scale: inside the 90k..100k band the browser bench certifies.
     const dofs = artifact.nodes.coordinates.length;
