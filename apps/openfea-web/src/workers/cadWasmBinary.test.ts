@@ -36,17 +36,21 @@ describe("loading the STEP reader and mesher", { timeout: 60_000 }, () => {
     ["a compressed file that is cut off", () => new Response(new Uint8Array(PACKED.subarray(0, PACKED.length / 2))), "it did not arrive whole"],
     ["an unpacked file that is cut off", () => new Response(new Uint8Array(PROGRAM.subarray(0, PROGRAM.length / 2))), "it did not arrive whole"]
   ])("says what to do after %s", async (_, answer, why) => {
-    answers(answer);
+    const fetched = answers(answer);
     const error = await cadProgram().catch((caught: unknown) => caught);
     expect(error).toMatchObject({ message: `The STEP reader and mesher could not be loaded (${why}). Check the connection, then reload the page and try again.` });
+    expect(fetched).toHaveBeenCalledTimes(2);
     // Who waits for a mesh, a picture or a repair reads just that.
     for (const worded of [meshFailure, previewFailure, repairFailure]) expect(worded(error)).toBe(error);
   });
 
-  it("asks once more, past what the browser has kept", async () => {
+  // scripts/verify-offline-pwa.mjs does it with a service worker.
+  it("asks once more, past what the service worker and the browser have kept", async () => {
     const fetched = answers(page, () => new Response(new Uint8Array(PACKED)));
     expect(await meshes(await cadProgram())).toMatchObject({ solids: 1 });
-    expect(fetched.mock.calls.map(([, { cache }]) => cache)).toEqual(["default", "reload"]);
+    const [[first, { cache }], [second, again]] = fetched.mock.calls as [[string, RequestInit], [string, RequestInit]];
+    expect([cache, again.cache]).toEqual(["default", "reload"]);
+    expect(second).toBe(`${first}?again`);
   });
 
   it("works when it is tried again after it failed", async () => {

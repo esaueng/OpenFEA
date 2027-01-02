@@ -11,7 +11,10 @@
 //    a file of Gmsh from an older version before that, and has to lose it.
 //    Verify that
 //    health/API navigations still reach the fixture origin as uncached JSON,
-//    rather than the service-worker app shell. Then KILL the
+//    rather than the service-worker app shell. Then put a web page in the
+//    place of the stored openfea-cad-<hash>.wasm.gz: with the server a STEP part
+//    still has to be meshed, without it the user has to read why not. Put the
+//    good copy back. KILL the
 //    server, force CDP network emulation offline, reload ?meshProof=run and
 //    run the bracket study end-to-end (wasm mesh -> local solve), then
 //    ?meshProof=step, a STEP part that our own mesher meshes, and
@@ -41,6 +44,8 @@ const APPLIED_NEWTONS = 1_000;
 const CAD_WASM = /(^|\/)openfea-cad-[^/]*\.wasm\.gz$/;
 /** Takes the place of the mesh worker in a build with VITE_WASM_MESHING=0. */
 const MESHING_IS_OFF = /(^|\/)meshWorkerClient\.disabled-[^/]*\.js$/;
+/** What somebody reads who has no good copy of it and no connection (cadWasmBinary.ts). */
+const NO_CAD_WASM = "The STEP reader and mesher could not be loaded (no answer). Check the connection, then reload the page and try again.";
 const GMSH_FILE = /gmsh/i;
 /** What an installed older version kept for meshing. */
 const OLD_GMSH_FILE = "/assets/gmsh-core-HGUso1mk.wasm.gz";
@@ -198,9 +203,12 @@ import config from ${JSON.stringify(join(repoRoot, "apps/openfea-web/vite.config
 export default { ...config, plugins: [...config.plugins, {
   name: "offline-proof-worker-routes",
   configurePreviewServer(server) {
+    const askedForCad = [];
     server.middlewares.use((request, response, next) => {
       const path = new URL(request.url, "http://proof.invalid").pathname;
+      if (/\\/openfea-cad-[^/]*\\.wasm\\.gz$/.test(path)) askedForCad.push(request.url);
       const bodies = {
+        "/__offline_proof_cad__": askedForCad,
         "/health": { ok: true, mode: "cloudflare-worker", service: "openfea-web", solverRuntime: "browser-openfea-core" },
         "/healthz": { status: "ok", service: "openfea" },
         "/api/__offline_proof__": { error: "Worker route not found" }
@@ -339,6 +347,40 @@ export default { ...config, plugins: [...config.plugins, {
     console.log(`[online] ${path}: network JSON ${response.status}, no-store, not served by SW`);
   }
 
+  const proofRun = async (label, mode, field) => {
+    await cdp.send("Page.navigate", { url: `http://localhost:${PORT}/?meshProof=${mode}` });
+    return waitFor(
+      label,
+      async () => {
+        const value = await evaluate(cdp, `window.__openfeaMeshProof?.${field} ? JSON.stringify(window.__openfeaMeshProof.${field}) : null`);
+        return value ? JSON.parse(value) : null;
+      },
+      TIMEOUT_MS,
+      1_000
+    );
+  };
+
+  // A stored copy that is no good, as a site leaves it that answered with its page.
+  // The service worker gives it to every request for that address.
+  const askedForCad = async () => (await fetch(`http://localhost:${PORT}/__offline_proof_cad__`)).json();
+  const storedCad = (does) => evaluate(cdp, `(async () => {
+    const [precache] = (await caches.keys()).filter((name) => name.startsWith("workbox-precache"));
+    const cache = await caches.open(precache), good = await caches.open("offline-proof-good-copy");
+    const entry = (await cache.keys()).find(({ url }) => ${CAD_WASM}.test(new URL(url).pathname));
+    ${does}
+  })()`);
+  await storedCad(`
+    await good.put(entry, await cache.match(entry));
+    await cache.put(entry, new Response("<!doctype html><title>OpenFEA</title>", { headers: { "content-type": "text/html" } }));`);
+  const askedBefore = (await askedForCad()).length;
+  const healed = await proofRun("STEP mesh with a bad stored copy", "step", "lastStepResult");
+  const askedAgain = (await askedForCad()).slice(askedBefore);
+  console.log(`[bad copy, online] STEP part: mesher ${healed.mesher}, ${healed.nodeCount} nodes; the server was asked for ${askedAgain.join(", ") || "nothing"}${healed.ok ? "" : `; ${healed.error}`}`);
+  if (!healed.ok || healed.mesher !== "openfea") throw new Error(`a bad stored copy of the STEP reader and mesher stops it, although the server has a good one: ${healed.error?.split("\n")[0] ?? healed.mesher}`);
+  if (!askedAgain.length || askedAgain.some((url) => !url.endsWith("?again"))) throw new Error(`the server was asked for ${JSON.stringify(askedAgain)} and not for the second address alone.`);
+  const keptAgain = await evaluate(cdp, `(async () => (await Promise.all((await caches.keys()).map(async (name) => (await (await caches.open(name)).keys()).map(({ url }) => url)))).flat().filter((url) => url.includes("?again")))()`);
+  if (keptAgain.length) throw new Error(`the service worker stored the second address: ${keptAgain.join(", ")}`);
+
   // Go offline for real: dead server + CDP network emulation.
   killChild(preview);
   const serverDead = await waitFor(
@@ -356,24 +398,17 @@ export default { ...config, plugins: [...config.plugins, {
   offline = true;
   console.log("[offline] preview server killed + CDP network emulation offline:true");
 
+  const unhealed = await proofRun("offline STEP mesh with a bad stored copy", "step", "lastStepResult");
+  console.log(`[bad copy, offline] ${unhealed.ok ? "meshed" : unhealed.error?.split("\n")[0]}`);
+  if (unhealed.ok || !unhealed.error?.startsWith(NO_CAD_WASM)) throw new Error(`without a good copy and a connection the user does not read "${NO_CAD_WASM}"`);
+  await storedCad(`await cache.put(entry, await good.match(entry)); await caches.delete("offline-proof-good-copy");`);
+
   // Offline pass: reload straight into the production run proof.
-  const proofOffline = async (label, mode, field) => {
-    await cdp.send("Page.navigate", { url: `http://localhost:${PORT}/?meshProof=${mode}` });
-    return waitFor(
-      label,
-      async () => {
-        const value = await evaluate(cdp, `window.__openfeaMeshProof?.${field} ? JSON.stringify(window.__openfeaMeshProof.${field}) : null`);
-        return value ? JSON.parse(value) : null;
-      },
-      TIMEOUT_MS,
-      1_000
-    );
-  };
-  const result = await proofOffline("offline bracket mesh+solve run", "run", "lastRunResult");
+  const result = await proofRun("offline bracket mesh+solve run", "run", "lastRunResult");
   console.log("[offline] run result:", JSON.stringify(result, null, 2));
-  const step = await proofOffline("offline STEP mesh+solve", "step", "lastStepResult");
+  const step = await proofRun("offline STEP mesh+solve", "step", "lastStepResult");
   console.log(`[offline] STEP part: mesher ${step.mesher}, ${step.nodeCount} nodes, reaction ${step.solve?.reactionForce} N${step.ok ? "" : `, ${step.error}`}`);
-  const sized = await proofOffline("offline mesh with a local size", "localsizing", "lastLocalSizingResult");
+  const sized = await proofRun("offline mesh with a local size", "localsizing", "lastLocalSizingResult");
   console.log(`[offline] local size: mesher ${sized.mesher}, ${sized.localElementCount} elements against ${sized.uniformElementCount}${sized.ok ? "" : `, ${sized.error}`}`);
   const networkServed = postOfflineResponses.filter((entry) => !entry.fromServiceWorker && /^https?:/.test(entry.url));
   console.log(`[offline] responses: ${postOfflineResponses.length} total, ${postOfflineResponses.filter((entry) => entry.fromServiceWorker).length} from SW, ${networkServed.length} from network`);

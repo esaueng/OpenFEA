@@ -1,5 +1,13 @@
 import cadWasmUrl from "@openfea/cad/cad.wasm?url";
 
+/**
+ * The same file at an address that is not in the store of the service worker.
+ * It answers the first address from there, also when its copy is no good, and
+ * only ignores `utm_*` and `fbclid` in an address. This one it leaves to the
+ * network, and keeps nothing of it.
+ */
+const PAST_THE_STORE = `${cadWasmUrl}${cadWasmUrl.includes("?") ? "&" : "?"}again`;
+
 const WASM = [0x00, 0x61, 0x73, 0x6d];
 const GZIP = [0x1f, 0x8b];
 
@@ -10,16 +18,16 @@ const GZIP = [0x1f, 0x8b];
  */
 export async function cadProgram(): Promise<WebAssembly.Module> {
   try {
-    return await load("default");
+    return await load(cadWasmUrl, "default");
   } catch (error) {
     console.warn("OpenFEA is loading the STEP reader and mesher a second time.", error);
-    // Past the copies of the browser, as one of them can be the bad answer.
-    return load("reload");
+    // Past both copies that can be the bad answer: that of the service worker, and that of the browser.
+    return load(PAST_THE_STORE, "reload");
   }
 }
 
-async function load(cache: RequestCache): Promise<WebAssembly.Module> {
-  const response = await fetch(cadWasmUrl, { cache }).catch((error: unknown) => { throw notLoaded("no answer", error); });
+async function load(url: string, cache: RequestCache): Promise<WebAssembly.Module> {
+  const response = await fetch(url, { cache }).catch((error: unknown) => { throw notLoaded("no answer", error); });
   if (!response.ok) throw notLoaded(`HTTP ${response.status}`);
   try {
     return await WebAssembly.compile(await unpacked(await response.arrayBuffer()));
