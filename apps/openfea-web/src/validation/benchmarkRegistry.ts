@@ -28,7 +28,8 @@ export type ValidationBenchmarkDefinition = {
 export type ValidationBenchmarkId = "cantilever-static" | "plate-with-hole" | "scale-100k";
 
 const ACCURACY_MEASURED_AT = "2026-12-22T00:00:00.000Z";
-const SCALE_MEASURED_AT = "2026-07-14T00:00:00.000Z";
+/** The cases that our own mesher meshes. */
+const MESHED_MEASURED_AT = "2027-01-01T00:00:00.000Z";
 
 export const VALIDATION_BENCHMARKS: readonly ValidationBenchmarkDefinition[] = [
   {
@@ -63,16 +64,16 @@ export const VALIDATION_BENCHMARKS: readonly ValidationBenchmarkDefinition[] = [
     releaseBaseline: {
       benchmarkId: "plate-with-hole",
       passed: true,
-      measuredAt: ACCURACY_MEASURED_AT,
-      durationMs: 8928,
+      measuredAt: MESHED_MEASURED_AT,
+      durationMs: 687,
       metrics: [
-        { id: "kt", label: "Net-section Kt", value: 2.433, units: "", reference: 2.422, tolerancePercent: 3 },
+        { id: "kt", label: "Net-section Kt", value: 2.446, units: "", reference: 2.422, tolerancePercent: 3 },
         { id: "reaction", label: "Reaction", value: 1000, units: "N", reference: 1000, tolerancePercent: 0.1 },
-        { id: "quality", label: "Minimum SICN", value: 0.309, units: "" }
+        { id: "quality", label: "Minimum SICN", value: 0.466, units: "" }
       ],
       details: [
-        "5,784 nodes",
-        "2,909 Tet10 elements, refined at the hole edge",
+        "4,604 nodes",
+        "2,262 Tet10 elements, refined at the hole edge",
         "Kt is the hoop stress at the hole edge averaged through the thickness, which is what the plane-stress reference describes."
       ]
     }
@@ -82,18 +83,18 @@ export const VALIDATION_BENCHMARKS: readonly ValidationBenchmarkDefinition[] = [
     title: "100k-DOF browser solve",
     category: "performance",
     summary: "A drilled STEP part meshed and solved as a 100k-class CPU scale checkpoint.",
-    oracle: "Reaction equals the 500 N applied load at 90k to 100k DOF.",
+    oracle: "Reaction equals the 500 N applied load on a mesh of at least 90,000 DOF.",
     releaseBaseline: {
       benchmarkId: "scale-100k",
       passed: true,
-      measuredAt: SCALE_MEASURED_AT,
-      durationMs: 12545,
+      measuredAt: MESHED_MEASURED_AT,
+      durationMs: 3449,
       metrics: [
-        { id: "dofs", label: "Degrees of freedom", value: 99345, units: "DOF" },
+        { id: "dofs", label: "Degrees of freedom", value: 100503, units: "DOF" },
         { id: "reaction", label: "Reaction", value: 500, units: "N", reference: 500, tolerancePercent: 0.1 },
-        { id: "solve-time", label: "Solve time", value: 12.545, units: "s" }
+        { id: "solve-time", label: "Solve time", value: 2.683, units: "s" }
       ],
-      details: ["33,115 Tet10 nodes", "21,273 elements", "Below the 1,000,000 DOF limit"]
+      details: ["33,501 Tet10 nodes", "22,504 elements", "Below the 1,000,000 DOF limit"]
     }
   }
 ] as const;

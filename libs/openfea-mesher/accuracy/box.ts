@@ -10,8 +10,8 @@ import { appTolerance, type Fault } from "./parts";
 import type { Measured } from "./sizes";
 import { intake, requireFaces, solve, type Acting } from "./solve";
 
-/** What the app asks Gmsh for in this case, in mm. */
-const SIZE = 2.22;
+/** What the app asks for in this case, in mm. */
+const SIZE = 2.54;
 /** The least that the app takes for this case. */
 const LEAST_UNKNOWNS = 90_000;
 
