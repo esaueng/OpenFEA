@@ -33,7 +33,7 @@ export type EngineErrorCode =
  | "face-not-meshed"
 /** The mesher broke down. It starts afresh with the next call. */
  | "mesher-fault"
-/** Not a mesh of this version of the package. Make it again. */
+/** Not a mesh of this version of the package, or not as it was made. Make it again. */
  | "wrong-mesh" | "invalid-study" | "missing-material-value" | "unknown-face" | "no-support" | "no-load"
 /** The supports leave the body free to move, and the loads push it that way. */
  | "unheld" | "invalid-solve-options"
@@ -150,6 +150,8 @@ export type Mesh = {
     /** One for each of `faceSizes`, in the same order. */
     faceSizes: FaceSizeMade[];
     warnings: EngineWarning[];
+    /** Of all fields above. `solve` refuses a mesh that was changed since it was made. */
+    checksum: string;
 };
 /** What longer elements cost. 0.02 is 2%. Show these with a result. */
 export type Stretched = {
@@ -259,7 +261,7 @@ export type SolveLimits = {
 export type SolveLimit = {
     maxUnknowns: number;
     maxMemoryBytes: number;
-    /** Pass this as `maxNodes` of the mesh, and the mesh fits. */
+    /** Pass this as `maxNodes` of the mesh, and the mesh fits. 0 if not even one element would. */
     maxNodes: number;
     /** A multiple of the size of this mesh that should fit. An estimate. */
     sizeFactor: number;

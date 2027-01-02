@@ -5,6 +5,9 @@ import { EngineError } from "./errors";
 const DEFAULT_MAX_UNKNOWNS = 300_000;
 const DEFAULT_MAX_MEMORY_BYTES = 2 * 2 ** 30;
 
+/** Of one element. The mesher takes no lower limit. */
+export const LEAST_NODES = 10;
+
 /** Of a row of the matrix: between 70 and 82 for the parts that were measured. */
 const ENTRIES_PER_UNKNOWN = 80;
 /** The mesh, the matrix and the results outside the kernel: 2.7 to 3.5 kB were measured. */
@@ -17,7 +20,8 @@ export function estimateSolve(mesh: Mesh, limits: SolveLimits = {}): SolveEstima
   const maxMemoryBytes = positive(limits.maxMemoryBytes ?? DEFAULT_MAX_MEMORY_BYTES, "maxMemoryBytes");
   const unknowns = mesh.nodesMm.length;
   const memoryBytes = solveBytes(unknowns);
-  const maxNodes = Math.floor(mostUnknowns(maxUnknowns, maxMemoryBytes) / 3);
+  const mostNodes = Math.floor(mostUnknowns(maxUnknowns, maxMemoryBytes) / 3);
+  const maxNodes = mostNodes < LEAST_NODES ? 0 : mostNodes;
   const share = unknowns / 3 / Math.max(maxNodes, 1);
   return {
     unknowns,

@@ -6,6 +6,7 @@ import { coreMeshModelFromVolumeMesh, enforceWasmMeshQualityGate, intakeOwnMesh,
 import type { ResultField, StructuralResultSummary, Study as AppStudy } from "@openfea/schema";
 import type { SolverHooks } from "@openfea/solve-pipeline";
 import type { EngineErrorCode, EngineWarning, FaceNumber, Mesh, Peak, ResultSurface, SolveEstimate, SolveOptions, Solver, SolveProgress, StaticResult, StaticStudy } from "./api";
+import { checksumOf } from "./checksum";
 import { EngineError, messageOf } from "./errors";
 import { estimateSolve } from "./estimate";
 import { engineInfo } from "./info";
@@ -54,23 +55,21 @@ function solveWithin(run: typeof trySolveOpenFeaCoreStudy, mesh: Mesh, asked: St
   if (!outcome.ok) throw failure(outcome.code, outcome.reason, calls, estimate);
   const result = resultOf(mesh, asked, outcome.result as LocalSolveResult, estimate.unknowns);
   calls.tell({ phase: "recover", done: 1 });
-  calls.rethrow();
+  // While the stresses were worked out nobody asked.
+  if (calls.hooks.shouldCancel!()) throw calls.ending();
   return result;
 }
 
 // ------------------------------------------------------------------ The mesh
 
-/** A mesh can come from a store, so what reads its numbers as places in an array checks them first. */
+/** A mesh can come from a store. A wrong number in it could give wrong stresses without a word. */
 function checkMesh(mesh: Mesh): void {
   const wrong = (cause: string) => new EngineError("wrong-mesh", "This mesh was not made by this version of the package, or it is damaged. Mesh the part again.", { cause });
   if (mesh?.format !== 1 || mesh.engine !== engineInfo.id) throw wrong(`made by ${mesh?.engine}`);
-  const { nodesMm, elements, triangles, triangleFaces, faceCount, minSicn } = mesh;
+  const { nodesMm, elements, triangles, triangleFaces, minSicn } = mesh;
   if (!(nodesMm instanceof Float64Array) || ![elements, triangles, triangleFaces].every((list) => list instanceof Uint32Array)) throw wrong("no typed arrays");
-  const nodes = nodesMm.length / 3;
-  if (!nodes || !elements.length || nodesMm.length % 3 || elements.length % 10 || triangles.length % 6 || triangleFaces.length * 6 !== triangles.length) throw wrong("lengths of the arrays");
-  if (!(elements.every((node) => node < nodes) && triangles.every((node) => node < nodes) && triangleFaces.every((face) => face < faceCount))) throw wrong("a number out of range");
-  if (!nodesMm.every(Number.isFinite)) throw wrong("a node without a place");
   if (!(minSicn >= MESH_QUALITY_REJECT_MIN_SICN)) throw new EngineError("mesh-quality", "The worst element of the mesh is almost flat. Mesh the part again with another size.", { minSicn, leastSicn: MESH_QUALITY_REJECT_MIN_SICN });
+  if (mesh.checksum !== checksumOf(mesh)) throw wrong("the checksum");
 }
 
 /** The same way that the app takes from the mesher to its model. */
@@ -169,7 +168,7 @@ const gigabytes = (bytes: number) => `${(bytes / 1e9).toFixed(1)} GB`;
 
 function tooLarge({ unknowns, memoryBytes, limit }: SolveEstimate): EngineError {
   const details = { unknowns, memoryBytes, limit };
-  const advice = `Use elements about ${limit.sizeFactor.toFixed(1)} times as large.`;
+  const advice = limit.maxNodes ? `Use elements about ${limit.sizeFactor.toFixed(1)} times as large.` : "No mesh is small enough for that.";
   return unknowns > limit.maxUnknowns
     ? new EngineError("too-many-unknowns", `The mesh has ${unknowns.toLocaleString("en-US")} unknowns, more than the ${limit.maxUnknowns.toLocaleString("en-US")} that are allowed. ${advice}`, details)
     : new EngineError("not-enough-memory", `The solve would need about ${gigabytes(memoryBytes)} of memory, more than the ${gigabytes(limit.maxMemoryBytes)} that are allowed. ${advice}`, details);

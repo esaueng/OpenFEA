@@ -122,6 +122,7 @@ function positiveInteger(value) {
 // libs/openfea-engine/src/estimate.ts
 var DEFAULT_MAX_UNKNOWNS = 3e5;
 var DEFAULT_MAX_MEMORY_BYTES = 2 * 2 ** 30;
+var LEAST_NODES = 10;
 var ENTRIES_PER_UNKNOWN = 80;
 var BYTES_OUTSIDE_KERNEL = 3500;
 var CUBE = { volume: 1, surfaceArea: 6, diagonal: Math.sqrt(3) };
@@ -130,7 +131,8 @@ function estimateSolve(mesh, limits = {}) {
   const maxMemoryBytes = positive(limits.maxMemoryBytes ?? DEFAULT_MAX_MEMORY_BYTES, "maxMemoryBytes");
   const unknowns = mesh.nodesMm.length;
   const memoryBytes = solveBytes(unknowns);
-  const maxNodes = Math.floor(mostUnknowns(maxUnknowns, maxMemoryBytes) / 3);
+  const mostNodes = Math.floor(mostUnknowns(maxUnknowns, maxMemoryBytes) / 3);
+  const maxNodes = mostNodes < LEAST_NODES ? 0 : mostNodes;
   const share = unknowns / 3 / Math.max(maxNodes, 1);
   return {
     unknowns,
@@ -179,7 +181,7 @@ function mostUnknowns(maxUnknowns, maxMemoryBytes) {
 
 // libs/openfea-engine/src/info.ts
 var VERSION = "0.1.0";
-var ID = "7da3c7003b6400c8103f13c5d8d3904c9a01d29817d7b6bc24295c7b23e00829";
+var ID = "f6fd1e6cc0db0c029d69fc813334aa078e8bd906fcf2cfbffc8b2279bdb647a1";
 var REMUS_COMMIT = "e7e8fd1b3b451bbe5e2b0f2926d9c6a0356ede74";
 var engineInfo = { version: VERSION, id: ID, remusCommit: REMUS_COMMIT };
 var WASM_HASHES = { mesher: "14e2577e5ea62089a3d61113976342252cc04d5661491332230ead799cab0832", solver: "25b1c90690665a7607779f5bd2307e004ae78f99d1c22345e09841c0a139368c" };
@@ -5007,6 +5009,29 @@ var MINIMUM_BEND = Math.PI / 180;
 // libs/openfea-mesh-intake/src/stepGeometry.ts
 var MAX_STEP_INPUT_BYTES = 32 * 1024 * 1024;
 
+// libs/openfea-engine/src/checksum.ts
+function checksumOf({ format, engine, nodesMm, elements, triangles, triangleFaces, faceCount, minSicn, coarsened, stretched, straightEdges, faceSizes, warnings }) {
+  const rest = JSON.stringify({ format, engine, faceCount, minSicn, coarsened, stretched, straightEdges, faceSizes, warnings }, plain);
+  let [first, second] = [2166136261, 2654435769];
+  const add2 = (word) => {
+    first = Math.imul(first ^ word, 16777619);
+    first ^= first >>> 15;
+    second = Math.imul(second ^ word, 2246822507);
+    second ^= second >>> 13;
+  };
+  for (const list of [Uint32Array.from(rest, (letter) => letter.codePointAt(0)), nodesMm, elements, triangles, triangleFaces]) {
+    const words = new Uint32Array(list.buffer, list.byteOffset, list.byteLength / 4);
+    add2(words.length);
+    for (let at = 0; at < words.length; at += 1) add2(words[at]);
+  }
+  return [first, second].map((half) => (half >>> 0).toString(16).padStart(8, "0")).join("");
+}
+function plain(_, value) {
+  if (typeof value === "number" && !Number.isFinite(value)) return String(value);
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return value;
+  return Object.fromEntries(Object.entries(value).sort(([left], [right]) => left < right ? -1 : 1));
+}
+
 // libs/openfea-engine/src/wasm.ts
 var LABEL_SECTION = "openfea-engine";
 async function moduleOf2(source, kind) {
@@ -5058,7 +5083,7 @@ function checkOptions({ sizeMm, minSizeMm, elementsPerCircle, faceSizes, maxNode
   if (!isLength(sizeMm)) throw invalid("sizeMm", "The size of the elements has to be above 0 mm.");
   if (minSizeMm !== void 0 && !(isLength(minSizeMm) && minSizeMm <= sizeMm)) throw invalid("minSizeMm", "The least size has to be above 0 mm and not above the size of the elements.");
   if (elementsPerCircle !== void 0 && !(Number.isFinite(elementsPerCircle) && elementsPerCircle >= 3)) throw invalid("elementsPerCircle", "A circle needs at least 3 elements.");
-  if (maxNodes !== void 0 && !(Number.isSafeInteger(maxNodes) && maxNodes >= 10 && maxNodes < 2 ** 32)) throw invalid("maxNodes", "The most nodes have to be a whole number of at least 10.");
+  if (maxNodes !== void 0 && !(Number.isSafeInteger(maxNodes) && maxNodes >= LEAST_NODES && maxNodes < 2 ** 32)) throw invalid("maxNodes", `The most nodes have to be a whole number of at least ${LEAST_NODES}.`);
   if (faceSizes !== void 0 && !Array.isArray(faceSizes)) throw invalid("faceSizes", "The sizes on faces have to be a list.");
   faceSizes?.forEach((entry, at) => {
     if (!isFaceNumber(entry?.face)) throw invalid(`faceSizes[${at}].face`, "A face has to be a whole number from 0.");
@@ -5112,10 +5137,12 @@ function meshOf(made, mm, { sizeMm, faceSizes: asked = [] }) {
       // A face without triangles ended this above.
       unused: unused === "not-meshed" ? null : unused
     })),
-    warnings: []
+    warnings: [],
+    checksum: ""
   };
   if (!mesh.nodesMm.every(Number.isFinite)) throw new EngineError("mesher-fault", "The mesher broke down on this part.", { cause: "a node without a place" });
   mesh.warnings = meshWarnings(mesh);
+  mesh.checksum = checksumOf(mesh);
   return mesh;
 }
 function meshWarnings({ minSicn, coarsened, stretched, straightEdges, faceSizes }) {
@@ -6558,11 +6585,11 @@ function dot2(a, b) {
   return result;
 }
 function norm(values) {
-  const plain = Math.sqrt(dot2(values, values));
-  if (plain < Infinity)
-    return plain;
+  const plain2 = Math.sqrt(dot2(values, values));
+  if (plain2 < Infinity)
+    return plain2;
   const largest3 = values.reduce((most, value) => Math.max(most, Math.abs(value)), 0);
-  return largest3 < Infinity ? largest3 * Math.sqrt(values.reduce((sum, value) => sum + (value / largest3) ** 2, 0)) : plain;
+  return largest3 < Infinity ? largest3 * Math.sqrt(values.reduce((sum, value) => sum + (value / largest3) ** 2, 0)) : plain2;
 }
 
 // packages/solver-cpu/dist/memory.js
@@ -18615,19 +18642,16 @@ function solveWithin(run, mesh, asked, { study, materials, supports }, estimate,
   if (!outcome.ok) throw failure11(outcome.code, outcome.reason, calls, estimate);
   const result = resultOf(mesh, asked, outcome.result, estimate.unknowns);
   calls.tell({ phase: "recover", done: 1 });
-  calls.rethrow();
+  if (calls.hooks.shouldCancel()) throw calls.ending();
   return result;
 }
 function checkMesh(mesh) {
   const wrong = (cause) => new EngineError("wrong-mesh", "This mesh was not made by this version of the package, or it is damaged. Mesh the part again.", { cause });
   if (mesh?.format !== 1 || mesh.engine !== engineInfo.id) throw wrong(`made by ${mesh?.engine}`);
-  const { nodesMm, elements, triangles, triangleFaces, faceCount, minSicn } = mesh;
+  const { nodesMm, elements, triangles, triangleFaces, minSicn } = mesh;
   if (!(nodesMm instanceof Float64Array) || ![elements, triangles, triangleFaces].every((list) => list instanceof Uint32Array)) throw wrong("no typed arrays");
-  const nodes = nodesMm.length / 3;
-  if (!nodes || !elements.length || nodesMm.length % 3 || elements.length % 10 || triangles.length % 6 || triangleFaces.length * 6 !== triangles.length) throw wrong("lengths of the arrays");
-  if (!(elements.every((node) => node < nodes) && triangles.every((node) => node < nodes) && triangleFaces.every((face) => face < faceCount))) throw wrong("a number out of range");
-  if (!nodesMm.every(Number.isFinite)) throw wrong("a node without a place");
   if (!(minSicn >= MESH_QUALITY_REJECT_MIN_SICN)) throw new EngineError("mesh-quality", "The worst element of the mesh is almost flat. Mesh the part again with another size.", { minSicn, leastSicn: MESH_QUALITY_REJECT_MIN_SICN });
+  if (mesh.checksum !== checksumOf(mesh)) throw wrong("the checksum");
 }
 function modelOf(mesh) {
   const triangles = Array.from({ length: mesh.faceCount }, () => []);
@@ -18709,7 +18733,7 @@ var Calls = class {
 var gigabytes2 = (bytes) => `${(bytes / 1e9).toFixed(1)} GB`;
 function tooLarge({ unknowns, memoryBytes, limit }) {
   const details = { unknowns, memoryBytes, limit };
-  const advice = `Use elements about ${limit.sizeFactor.toFixed(1)} times as large.`;
+  const advice = limit.maxNodes ? `Use elements about ${limit.sizeFactor.toFixed(1)} times as large.` : "No mesh is small enough for that.";
   return unknowns > limit.maxUnknowns ? new EngineError("too-many-unknowns", `The mesh has ${unknowns.toLocaleString("en-US")} unknowns, more than the ${limit.maxUnknowns.toLocaleString("en-US")} that are allowed. ${advice}`, details) : new EngineError("not-enough-memory", `The solve would need about ${gigabytes2(memoryBytes)} of memory, more than the ${gigabytes2(limit.maxMemoryBytes)} that are allowed. ${advice}`, details);
 }
 var noMemory = ({ unknowns, memoryBytes, limit }, cause) => new EngineError("not-enough-memory", `The browser did not give the memory that the solve needs, about ${gigabytes2(memoryBytes)}. Close other tabs, or use larger elements.`, { unknowns, memoryBytes, limit, cause });

@@ -125,8 +125,9 @@ The mesh says how good it is, and an app should show that with the result:
   [the document of the mesher](https://github.com/esaueng/OpenFEA/blob/main/docs/architecture/mesher.md#long-thin-parts).
 
 A mesh is plain data. It can be stored and solved again with other supports and
-loads, as long as `mesh.engine` is `engineInfo.id`. A mesh of another version is
-refused with `wrong-mesh`.
+loads, as long as `mesh.engine` is `engineInfo.id`. A mesh of another version, or
+one that was changed or damaged since, is refused with `wrong-mesh`: it carries a
+checksum.
 
 ## Size, memory and time
 
@@ -134,7 +135,8 @@ refused with `wrong-mesh`.
 node), the memory and whether that is within the limits. `solve` checks the same
 before it starts. If the model is too large, `details.limit` of the error says
 what would fit: `maxNodes`, which as an option of the mesh makes it fit, and
-`sizeFactor`, an estimate of how much larger the elements have to be.
+`sizeFactor`, an estimate of how much larger the elements have to be. `maxNodes`
+is 0 if the limits leave no room for even one element.
 
 | Limit | Default | |
 | --- | --- | --- |

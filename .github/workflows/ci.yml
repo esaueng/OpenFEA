@@ -125,6 +125,7 @@ jobs:
   #
   # Every change that reaches the package changes `packages/engine/lib`, so the
   # proof runs only then. `mesher.wasm` is compiled again when its sources changed.
+  # On main all of it runs, because a push can have several commits.
   engine:
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -135,10 +136,12 @@ jobs:
           fetch-depth: 2
       - id: sources
         run: |
-          rust=(libs/Cargo.toml libs/Cargo.lock libs/rust-toolchain.toml libs/openfea-cad libs/openfea-mesher/crates packages/engine/lib/mesher.wasm packages/engine/THIRD_PARTY_NOTICES.md .github/workflows/ci.yml)
+          rust=(libs/Cargo.toml libs/Cargo.lock libs/rust-toolchain.toml libs/openfea-cad libs/openfea-mesher/crates libs/openfea-engine/scripts packages/engine/lib/mesher.wasm packages/engine/THIRD_PARTY_NOTICES.md .github/workflows/ci.yml)
           package=(packages/engine libs/openfea-engine libs/openfea-mesher/qualification libs/openfea-mesher/accuracy libs/openfea-cad/src/generated .github/workflows/ci.yml)
-          git diff --quiet HEAD^1 -- "${rust[@]}" || echo "rust=true" >> "$GITHUB_OUTPUT"
-          git diff --quiet HEAD^1 -- "${package[@]}" || echo "proof=true" >> "$GITHUB_OUTPUT"
+          has_changed() { [ "$GITHUB_EVENT_NAME" = push ] || ! git diff --quiet HEAD^1 -- "$@"; }
+          has_changed "${rust[@]}" && echo "rust=true" >> "$GITHUB_OUTPUT"
+          has_changed "${package[@]}" && echo "proof=true" >> "$GITHUB_OUTPUT"
+          true
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:

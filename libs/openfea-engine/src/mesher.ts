@@ -1,7 +1,9 @@
 import { CadRefusal, createArenaMesher, type CadReader, type CadRefusalCode, type SolidMesh } from "@openfea/cad";
 import { MESH_QUALITY_REJECT_MIN_SICN, MESH_QUALITY_WARN_MIN_SICN } from "@openfea/mesh-intake";
 import type { Body, EngineErrorCode, EngineWarning, FaceSizeMade, LengthUnit, Mesh, Mesher, MeshOptions, Stretched } from "./api";
+import { checksumOf } from "./checksum";
 import { EngineError, messageOf } from "./errors";
+import { LEAST_NODES } from "./estimate";
 import { engineInfo } from "./info";
 import { moduleOf } from "./wasm";
 
@@ -43,7 +45,7 @@ function checkOptions({ sizeMm, minSizeMm, elementsPerCircle, faceSizes, maxNode
   if (!isLength(sizeMm)) throw invalid("sizeMm", "The size of the elements has to be above 0 mm.");
   if (minSizeMm !== undefined && !(isLength(minSizeMm) && minSizeMm <= sizeMm)) throw invalid("minSizeMm", "The least size has to be above 0 mm and not above the size of the elements.");
   if (elementsPerCircle !== undefined && !(Number.isFinite(elementsPerCircle) && elementsPerCircle >= 3)) throw invalid("elementsPerCircle", "A circle needs at least 3 elements.");
-  if (maxNodes !== undefined && !(Number.isSafeInteger(maxNodes) && maxNodes >= 10 && maxNodes < 2 ** 32)) throw invalid("maxNodes", "The most nodes have to be a whole number of at least 10.");
+  if (maxNodes !== undefined && !(Number.isSafeInteger(maxNodes) && maxNodes >= LEAST_NODES && maxNodes < 2 ** 32)) throw invalid("maxNodes", `The most nodes have to be a whole number of at least ${LEAST_NODES}.`);
   if (faceSizes !== undefined && !Array.isArray(faceSizes)) throw invalid("faceSizes", "The sizes on faces have to be a list.");
   faceSizes?.forEach((entry, at) => {
     if (!isFaceNumber(entry?.face)) throw invalid(`faceSizes[${at}].face`, "A face has to be a whole number from 0.");
@@ -107,10 +109,12 @@ function meshOf(made: SolidMesh, mm: number, { sizeMm, faceSizes: asked = [] }: 
       // A face without triangles ended this above.
       unused: unused === "not-meshed" ? null : unused
     })),
-    warnings: []
+    warnings: [],
+    checksum: ""
   };
   if (!mesh.nodesMm.every(Number.isFinite)) throw new EngineError("mesher-fault", "The mesher broke down on this part.", { cause: "a node without a place" });
   mesh.warnings = meshWarnings(mesh);
+  mesh.checksum = checksumOf(mesh);
   return mesh;
 }
 

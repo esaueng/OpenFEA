@@ -4,7 +4,8 @@ import { trySolveOpenFeaCoreStudy, type LocalSolveResult } from "@openfea/core-a
 import { readFileSync } from "node:fs";
 import { afterAll, describe, expect, test } from "vitest";
 import { setKernelMemoryBudget } from "@openfea/kernel/memory";
-import type { StaticStudy } from "./api";
+import type { Mesh, StaticStudy } from "./api";
+import { checksumOf } from "./checksum";
 import { EngineError } from "./errors";
 import { meshBody } from "./mesher";
 import { solveStudy } from "./solver";
@@ -84,7 +85,51 @@ describe("a result that is not one", () => {
 test("other notes of the solver are passed on, after those of the mesh", () => {
   const run = spoiled(({ summary }) => Object.assign(summary, { diagnostics: [{ id: "iterative", severity: "warning", source: "solver", message: "Slower." }] }));
   const ofMesh = { code: "low-quality", message: "Flat." } as const;
-  expect(solveStudy(run, { ...mesh, warnings: [ofMesh] }, study).warnings).toEqual([ofMesh, { code: "solver", message: "Slower." }]);
+  const warned = { ...mesh, warnings: [ofMesh] };
+  expect(solveStudy(run, { ...warned, checksum: checksumOf(warned) }, study).warnings).toEqual([ofMesh, { code: "solver", message: "Slower." }]);
+});
+
+describe("a mesh from a store", () => {
+  const solve = (changed: Mesh) => solveStudy(trySolveOpenFeaCoreStudy, changed, study);
+  /** The mesh with one number of one list changed. */
+  const withNumber = (name: "nodesMm" | "elements" | "triangles" | "triangleFaces", at: number, value: number): Mesh => {
+    const list = mesh[name].slice();
+    list[at] = value;
+    return { ...mesh, [name]: list };
+  };
+
+  test("is taken as it was, also with its fields in another order", () => {
+    const turned = (value: object) => Object.fromEntries(Object.entries(value).reverse());
+    const warning = { code: "low-quality", message: "Flat.", faces: [1] } as const;
+    const made = { ...mesh, stretched: { factor: 2, twist: 0.01, walls: 0.02, panel: 0.5 }, warnings: [{ ...warning, faces: [1] }] };
+    const stored = structuredClone({ ...turned(made), stretched: turned(made.stretched), warnings: [turned(warning)], checksum: checksumOf(made) }) as Mesh;
+    expect(solve(stored).summary.stretched).toEqual(made.stretched);
+  });
+
+  // The first two are usable meshes, which only the checksum tells from the one that was made.
+  test.each<[string, Mesh]>([
+    ["a triangle on another face", withNumber("triangleFaces", mesh.triangleFaces.indexOf(5), 0)],
+    ["a node that moved by the last digit", withNumber("nodesMm", 0, mesh.nodesMm[0]! + Number.EPSILON)],
+    ["a node without a place", withNumber("nodesMm", 4, Number.NaN)],
+    ["an element with a node that is not there", withNumber("elements", 3, mesh.nodesMm.length)],
+    ["a triangle with a node that is not there", withNumber("triangles", 3, mesh.nodesMm.length)],
+    ["fewer elements", { ...mesh, elements: mesh.elements.slice(10) }],
+    ["figures that are no numbers", { ...mesh, stretched: { factor: Number.NaN, twist: Infinity, walls: 0, panel: 0 } }],
+    ["no number where there was nothing", { ...mesh, stretched: Number.NaN as never }],
+    ["another number of faces", { ...mesh, faceCount: 7 }],
+    ["a warning that is gone", { ...mesh, warnings: undefined as never }],
+    ["no checksum", { ...mesh, checksum: undefined as never }]
+  ])("is refused with %s", (_, changed) => {
+    expect(() => solve(changed)).toThrow(expect.objectContaining({ code: "wrong-mesh" }));
+  });
+});
+
+test("stopping while the stresses are worked out ends the solve", () => {
+  for (const when of [0, 1]) {
+    let stop = false;
+    const onProgress = ({ phase, done }: { phase: string; done: number }) => (stop ||= phase === "recover" && done === when);
+    expect(() => solveStudy(trySolveOpenFeaCoreStudy, mesh, study, { onProgress, shouldStop: () => stop })).toThrow(expect.objectContaining({ code: "stopped" }));
+  }
 });
 
 test("stopping in the middle ends the solve, and the next one is whole", () => {

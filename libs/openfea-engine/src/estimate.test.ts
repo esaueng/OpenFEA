@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
-import type { Mesh } from "./api";
-import { estimateSolve } from "./estimate";
+import type { Mesh, SolveLimits } from "./api";
+import { estimateSolve, LEAST_NODES } from "./estimate";
 
 const meshWith = (unknowns: number) => ({ nodesMm: new Float64Array(unknowns) }) as Mesh;
 const GIB = 2 ** 30;
@@ -27,6 +27,13 @@ describe("the estimate", () => {
       expect(estimateSolve(meshWith(3 * limit.maxNodes), limits).fits).toBe(true);
       expect(estimateSolve(meshWith(3 * limit.maxNodes + 3), limits).fits).toBe(false);
     }
+  });
+
+  test("says so if not even one element would fit", () => {
+    const mostNodes = (limits: SolveLimits) => estimateSolve(meshWith(300), limits).limit.maxNodes;
+    expect(mostNodes({ maxUnknowns: 3 * LEAST_NODES })).toBe(LEAST_NODES);
+    expect(mostNodes({ maxUnknowns: 3 * LEAST_NODES - 1 })).toBe(0);
+    expect(mostNodes({ maxMemoryBytes: 1 })).toBe(0);
   });
 
   test("has the limits of the README by default", () => {
