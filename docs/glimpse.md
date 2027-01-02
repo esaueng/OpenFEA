@@ -4,7 +4,7 @@ OpenFEA uses its own `GLIMPSE` service binding and fixed app entrypoint in [Glim
 
 ## Collection and controls
 
-Basic statistics count backend API requests, HTTP 5xx failures and response time buckets. They exclude health probes, static assets and the optional-analytics relay. Since exports and solves run locally, those appear only under Optional analytics; backend API totals are not visitor counts.
+Basic statistics count requests to the encrypted backup API, HTTP 5xx failures and response time buckets. Health probes, static assets, unknown routes, retired cloud solves and analytics relays do not count. Since exports and solves run locally, those appear only under Optional analytics; backend API totals are not visitor counts.
 
 Basic statistics also count **app opens** (`workspace_session`). Once per page load, when the page is first visible, the app sends an empty POST to its own `/api/glimpse/workspace-session`, without a body, credentials or referrer. It needs no opt-in, reads and stores nothing in the browser, and is not sent with DNT/GPC. The client sends it only on `fea.esau.app`, so previews, self-hosted copies and local development count nothing. The Worker checks the hostname again, accepts only same-origin requests without a query or body, ignores a request with DNT/GPC, and hands Glimpse a fixed value. The count includes reloads, does not tell people apart, and is not a number of visitors. The start page and the project menu say so and link here, and the Storage dialog repeats it. A browser that reopens a project skips the start page. `GLIMPSE_BASIC_ENABLED` switches it off with the other Basic statistics.
 
