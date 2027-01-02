@@ -228,6 +228,12 @@ export type MeshSizeEstimate = {
   uniformTet10Dofs: number;
 };
 
+/**
+ * How many times more or fewer nodes the sizes on faces may add to a mesh of
+ * our own mesher than the estimate says, which was fitted to meshes of Gmsh.
+ */
+export const OWN_MESHER_ADDED_NODES_WITHIN = 2;
+
 export function estimateMeshSize(input: MeshSizeEstimateInput): MeshSizeEstimate {
   const volume = positiveOr(input.volume, 0);
   const surfaceArea = positiveOr(input.surfaceArea, 0);

@@ -1,20 +1,25 @@
-// Plan 036 R2.2: the browser local sizing proof (meshHarness.ts
-// ?meshProof=localsizing) run in Node on the same corpus fixture, so its gate
-// is exercised by `pnpm test` before the headless-Chrome run.
+// Plan 036 R2.2: a local size on the bore of a STEP part. The browser proof
+// (localSizingProof.ts, ?meshProof=localsizing) runs here with our own mesher,
+// so `pnpm test` exercises it before the headless-Chrome run. Gmsh, which the
+// estimate was fitted to, is the reference.
 import { readFileSync } from "node:fs";
 import { beforeAll, describe, expect, it } from "vitest";
+import * as intake from "@openfea/mesh-intake";
 import { meshStepToMshV2, parseGmshMeshToCoreVolumeMesh } from "@openfea/mesh-intake";
 import { BROWSER_SOLVE_LIMITS } from "@openfea/solve-pipeline/limits";
 import { buildStepFaceRegistry, type StepFaceRegistry } from "../stepFaces";
 import { meshLocalSizeForFace, planMeshLocalSizing } from "../meshLocalSizing";
+import { loadCadReaderFromDisk } from "../testing/cadReader";
+import { localSizingProofFaults, runLocalSizingProof, type LocalSizingProof } from "./localSizingProof";
+import { meshWithOwnMesher } from "./ownMesher";
 
 const fixtureUrl = new URL("../../../../libs/openfea-mesh-intake/fixtures/box-with-bore.step", import.meta.url);
-/** Same sizes and band as the browser proof gate (localSizingProofPasses). */
+/** The sizes of the browser proof, and the band that the estimate keeps for Gmsh. */
 const GLOBAL_MM = 6;
 const LOCAL_MM = 1.5;
 const ESTIMATE_BAND = { min: 0.7, max: 1.3 };
 
-describe("local sizing on a STEP bore wall (Node mirror of the browser proof)", () => {
+describe("local sizing on a STEP bore wall", () => {
   let stepText: string;
   let registry: StepFaceRegistry;
 
@@ -25,6 +30,31 @@ describe("local sizing on a STEP bore wall (Node mirror of the browser proof)", 
     const imported = occt.ReadStepFile(new TextEncoder().encode(stepText), null);
     registry = buildStepFaceRegistry(imported.meshes ?? []);
   }, 120_000);
+
+  it("makes the bore finer and nothing far from it, with our own mesher", { timeout: 120_000 }, async () => {
+    const reader = await loadCadReaderFromDisk();
+    const result = await runLocalSizingProof(registry, async (payload) => ({
+      ...meshWithOwnMesher(intake, reader, { ...payload, stepContent: new TextEncoder().encode(stepText).buffer }, () => {}),
+      mesher: "openfea" as const
+    }));
+    if (!result.ok) throw new Error(result.error);
+    console.log("[local size proof]", JSON.stringify(result));
+    expect(localSizingProofFaults(result)).toEqual([]);
+
+    const wrong: Array<[Partial<LocalSizingProof>, RegExp]> = [
+      [{ mesher: "gmsh" }, /not by our own mesher/],
+      [{ appliedCount: 0, unmatchedCount: 1 }, /0 sizes reached the mesh/],
+      [{ preflightStatus: "block" }, /the estimate says block/],
+      [{ localElementCount: 1.5 * result.uniformElementCount }, /elements with the finer face/],
+      // The size got lost, or everything is as fine as the bore.
+      [{ boreEdgeMm: result.globalSizeMm }, /the elements on the bore/],
+      [{ farEdgeMm: { ...result.farEdgeMm, local: result.localSizeMm } }, /the elements on the ends/],
+      [{ invertedElementCount: 1 }, /inverted/],
+      [{ addedNodesRatio: 2 }, /times the nodes/],
+      [{ addedNodesRatio: 0.5 }, /times the nodes/]
+    ];
+    for (const [change, fault] of wrong) expect(localSizingProofFaults({ ...result, ...change })).toEqual([expect.stringMatching(fault)]);
+  });
 
   it("resolves the rule, passes the preflight, reaches gmsh and refines the bore", { timeout: 300_000 }, async () => {
     const bore = registry.faces.find((face) => face.cylinder?.interior)!;
