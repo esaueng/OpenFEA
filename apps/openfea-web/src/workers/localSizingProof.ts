@@ -12,7 +12,9 @@ import type { MesherName, MeshWorkerPayloads } from "./meshProtocol";
 
 export type LocalSizingProof = {
   ok: true;
+  /** Who made the mesh with the size on the bore, and the one without it that it is compared with. */
   mesher: MesherName;
+  uniformMesher: MesherName;
   boreFaceId: string;
   globalSizeMm: number;
   localSizeMm: number;
@@ -65,6 +67,7 @@ export async function runLocalSizingProof(registry: StepFaceRegistry, mesh: (pay
   return {
     ok: true,
     mesher: local.mesher,
+    uniformMesher: uniform.mesher,
     boreFaceId: bore.faceId,
     globalSizeMm: GLOBAL_MM,
     localSizeMm: LOCAL_MM,
@@ -88,9 +91,10 @@ export async function runLocalSizingProof(registry: StepFaceRegistry, mesh: (pay
 
 /** Everything that is wrong with a result. Empty when it passes. */
 export function localSizingProofFaults(result: LocalSizingProof): string[] {
-  const { mesher, appliedCount, unmatchedCount, preflightStatus, uniformElementCount, localElementCount, invertedElementCount, addedNodesRatio, boreEdgeMm, localSizeMm, farEdgeMm } = result;
+  const { mesher, uniformMesher, appliedCount, unmatchedCount, preflightStatus, uniformElementCount, localElementCount, invertedElementCount, addedNodesRatio, boreEdgeMm, localSizeMm, farEdgeMm } = result;
   const faults: string[] = [];
   if (mesher !== "openfea") faults.push(`the mesh is by ${mesher}, not by our own mesher`);
+  if (uniformMesher !== "openfea") faults.push(`the mesh without the finer face is by ${uniformMesher}, not by our own mesher`);
   if (appliedCount !== 1 || unmatchedCount !== 0) faults.push(`${appliedCount} sizes reached the mesh and ${unmatchedCount} did not`);
   if (preflightStatus !== "ok") faults.push(`the estimate says ${preflightStatus}`);
   if (!(localElementCount > 1.5 * uniformElementCount)) faults.push(`${localElementCount} elements with the finer face, ${uniformElementCount} without`);

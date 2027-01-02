@@ -33,16 +33,19 @@ describe("local sizing on a STEP bore wall", () => {
 
   it("makes the bore finer and nothing far from it, with our own mesher", { timeout: 120_000 }, async () => {
     const reader = await loadCadReaderFromDisk();
-    const result = await runLocalSizingProof(registry, async (payload) => ({
-      ...meshWithOwnMesher(intake, reader, { ...payload, stepContent: new TextEncoder().encode(stepText).buffer }, () => {}),
-      mesher: "openfea" as const
-    }));
+    const made: Awaited<ReturnType<Parameters<typeof runLocalSizingProof>[1]>>[] = [];
+    const result = await runLocalSizingProof(registry, async (payload) => {
+      const meshed = meshWithOwnMesher(intake, reader, { ...payload, stepContent: new TextEncoder().encode(stepText).buffer }, () => {});
+      made.push({ ...meshed, mesher: "openfea" });
+      return made.at(-1)!;
+    });
     if (!result.ok) throw new Error(result.error);
     console.log("[local size proof]", JSON.stringify(result));
     expect(localSizingProofFaults(result)).toEqual([]);
 
     const wrong: Array<[Partial<LocalSizingProof>, RegExp]> = [
-      [{ mesher: "gmsh" }, /not by our own mesher/],
+      [{ mesher: "gmsh" }, /^the mesh is by gmsh/],
+      [{ uniformMesher: "gmsh" }, /^the mesh without the finer face is by gmsh/],
       [{ appliedCount: 0, unmatchedCount: 1 }, /0 sizes reached the mesh/],
       [{ preflightStatus: "block" }, /the estimate says block/],
       [{ localElementCount: 1.5 * result.uniformElementCount }, /elements with the finer face/],
@@ -54,6 +57,14 @@ describe("local sizing on a STEP bore wall", () => {
       [{ addedNodesRatio: 0.5 }, /times the nodes/]
     ];
     for (const [change, fault] of wrong) expect(localSizingProofFaults({ ...result, ...change })).toEqual([expect.stringMatching(fault)]);
+
+    // Gmsh made either of the two meshes, and the numbers are all as they should be.
+    for (const byGmsh of [0, 1]) {
+      const meshes = made.map((meshed, index) => (index === byGmsh ? { ...meshed, mesher: "gmsh" as const } : meshed));
+      const mixed = await runLocalSizingProof(registry, async () => meshes.shift()!);
+      if (!mixed.ok) throw new Error(mixed.error);
+      expect(localSizingProofFaults(mixed)).toEqual([expect.stringMatching(/by gmsh, not by our own mesher/)]);
+    }
   });
 
   it("resolves the rule, passes the preflight, reaches gmsh and refines the bore", { timeout: 300_000 }, async () => {
