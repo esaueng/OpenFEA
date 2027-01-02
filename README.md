@@ -46,6 +46,7 @@ The full product runs in the web app; `pnpm dev` is shorthand for the last comma
 - Once the start page says **Works offline**, the app's service worker has cached the app and analysis assets for offline use.
 - If browser autosave runs out of space, OpenFEA asks before uploading a recovery snapshot. It encrypts the snapshot in the browser; the server stores ciphertext without the decryption key. Recovery backups expire after 30 days, and all users share a daily upload cap (10 GiB per UTC day by default). Saving a local file remains available.
 - Production counts API requests and how often the app is opened, as daily totals in Glimpse; DNT/GPC turn off the count of opens. Further browser usage analytics require an explicit opt-in under **Storage → Optional usage analytics** and remain off until granted. Withdrawal stops future collection; DNT/GPC suppress browser sends. Metrics use fixed categories and coarse buckets without model contents, filenames, project names, or visitor identifiers. See [Glimpse collection and controls](docs/glimpse.md) for payload limits and deployment/verification details.
+- **Storage → Count visits** is separate and off by default. With permission, the app sends a fixed `/` pageview without cookies, a project path or a referrer. Glimpse uses your IP address and browser information to make a temporary code for this site and UTC day. It deletes the code in the first hour of the next day and keeps visit totals for 25 months. Turn off Count visits to stop sending.
 
 ## Development and verification
 
