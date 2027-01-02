@@ -13,10 +13,10 @@ resolver = "2"
 [workspace.dependencies]
 openfea-mesher = { path = "openfea-mesher/crates/mesher" }
 openfea-tetra = { path = "openfea-mesher/crates/tetra" }
-remus-io = { git = "https://github.com/esaueng/remus", rev = "bc7d3dd3060fe55e1d32cab8cced551765d240fa" }
-remus-math = { git = "https://github.com/esaueng/remus", rev = "bc7d3dd3060fe55e1d32cab8cced551765d240fa" }
-remus-operations = { git = "https://github.com/esaueng/remus", rev = "bc7d3dd3060fe55e1d32cab8cced551765d240fa" }
-remus-topology = { git = "https://github.com/esaueng/remus", rev = "bc7d3dd3060fe55e1d32cab8cced551765d240fa" }
+remus-io = { git = "https://github.com/esaueng/remus", rev = "cea32eefd080921e234fb61eebfc7c9bef6f2cff" }
+remus-math = { git = "https://github.com/esaueng/remus", rev = "cea32eefd080921e234fb61eebfc7c9bef6f2cff" }
+remus-operations = { git = "https://github.com/esaueng/remus", rev = "cea32eefd080921e234fb61eebfc7c9bef6f2cff" }
+remus-topology = { git = "https://github.com/esaueng/remus", rev = "cea32eefd080921e234fb61eebfc7c9bef6f2cff" }
 robust = "1"
 serde_json = "1"
 thiserror = "2"

@@ -1,27 +1,18 @@
-// How gaps are closed, with a build that has the feature `repair`. The
-// committed cad.wasm is without it, so the file to test is named:
-//   node libs/openfea-cad/scripts/build-wasm.mjs --repair libs/target/repair.wasm
-//   CAD_REPAIR_WASM=libs/target/repair.wasm pnpm exec vitest run libs/openfea-cad/src/repair.test.ts
+// How gaps are closed.
 import { readFileSync } from "node:fs";
 import { beforeAll, describe, expect, it } from "vitest";
 import occtimportjs, { type OcctImporter } from "occt-import-js";
 import { createCadReader, type CadReader } from "./index";
 
-const compiled = process.env.CAD_REPAIR_WASM;
-
 let reader: CadReader;
 let openCascade: OcctImporter;
 beforeAll(async () => {
-  reader = await createCadReader(readFileSync(compiled ?? new URL("./generated/cad.wasm", import.meta.url)));
+  reader = await createCadReader(readFileSync(new URL("./generated/cad.wasm", import.meta.url)));
   openCascade = await occtimportjs();
 }, 60_000);
 
-it("offers the repair only when cad.wasm has it", () => {
-  expect(typeof reader.repairStep).toBe(compiled ? "function" : "undefined");
-});
-
-describe.runIf(compiled)("closing the gaps of a STEP part with Remus", () => {
-  const repair = (step: string) => reader.repairStep!(new TextEncoder().encode(step));
+describe("closing the gaps of a STEP part with Remus", () => {
+  const repair = (step: string) => reader.repairStep(new TextEncoder().encode(step));
   /** A block of 12 x 10 x 8 mm of which the last face, the top, is moved up by `gap`. Every face has its own edges. */
   const BOX: Array<[origin: number[], normal: number[], corners: number[][]]> = [
     [[0, 0, 0], [0, 0, -1], [[0, 0, 0], [0, 10, 0], [12, 10, 0], [12, 0, 0]]],
@@ -74,7 +65,7 @@ describe.runIf(compiled)("closing the gaps of a STEP part with Remus", () => {
     const written = new TextDecoder().decode(answer.step);
     expect(written.match(/=\s*PLANE\b/g)).toHaveLength(6);
     expect(written).not.toMatch(/TESSELLATED|FACETED|POLY_LOOP/);
-    expect(reader.checkStep!(answer.step, { triangles: false })).toMatchObject({ solids: 1, faces: 6, looseFaces: 0, openEdges: 0, unreadFaces: 0, hasSolidWithoutVolume: false });
+    expect(reader.checkStep(answer.step, { triangles: false })).toMatchObject({ solids: 1, faces: 6, looseFaces: 0, openEdges: 0, unreadFaces: 0, hasSolidWithoutVolume: false });
     const shown = openCascade.ReadStepFile(answer.step, { linearUnit: "millimeter" }).meshes!;
     expect(shown.map(({ brep_faces }) => brep_faces!.length)).toEqual([6]);
   });

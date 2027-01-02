@@ -25,7 +25,7 @@ function changed(step: string, from: string | RegExp, to: string | ((...match: s
   return result;
 }
 
-const check = (step: string, triangles = false) => reader.checkStep!(new TextEncoder().encode(step), { triangles });
+const check = (step: string, triangles = false) => reader.checkStep(new TextEncoder().encode(step), { triangles });
 const counts = (step: string) => {
   const { solids, faces, looseFaces, openEdges, unreadFaces, hasSolidWithoutVolume } = check(step);
   return { solids, faces, looseFaces, openEdges, unreadFaces, hasSolidWithoutVolume };
@@ -138,6 +138,32 @@ describe("the check of a STEP file with Remus", () => {
     expect(counts(beside("#9010,#9003,#9000", "#9010=GEOMETRIC_SET('',(#9006,#9000));"))).toMatchObject({ solids: 1, faces: 7, looseFaces: 0 });
   });
 
+  it("judges the solid when notes of a drawing are listed beside it", () => {
+    const notes = "#9010=TEXT_LITERAL('','R5',#9003,'baseline left',.RIGHT.,$);"
+      + "#9011=(ANNOTATION_OCCURRENCE()ANNOTATION_TEXT_OCCURRENCE()DRAUGHTING_ANNOTATION_OCCURRENCE()GEOMETRIC_REPRESENTATION_ITEM()REPRESENTATION_ITEM('')STYLED_ITEM((),#9010));"
+      + "#9012=LEADER_DIRECTED_CALLOUT('',(#9011));";
+    expect(counts(beside("#9012,#9010,#9011", notes))).toMatchObject({ solids: 1, faces: 7, looseFaces: 0 });
+    // And no more than the notes: a gap is still found, and a body of another kind is not passed over.
+    expect(counts(openToo(beside("#9012", notes)))).toMatchObject({ solids: 0, looseFaces: 6 });
+    expect(refusalOf(beside("#9012,#9013", `${notes}#9013=SPHERE('',5.,#9000);`))).toBe("unsupported");
+  });
+
+  it("judges the solid when the assembly places a part of points only beside it", () => {
+    const [, representation, context] = /(#\d+)\s*=\s*ADVANCED_BREP_SHAPE_REPRESENTATION\('',\([^)]*\),(#\d+)\)/.exec(block)!;
+    const contextOf = new RegExp(`${context!}\\s*=\\s*(\\([^;]*);`).exec(block)![1]!;
+    const [, definition, design] = /(#\d+)\s*=\s*PRODUCT_DEFINITION\('[^']*','[^']*',#\d+,(#\d+)\)/.exec(block)!;
+    const [, place] = /PRODUCT\('[^']*','[^']*','[^']*',\((#\d+)\)\)/.exec(block)!;
+    /** A product with the shape `is`, as #n to #n+3, and its place in the assembly #9100. */
+    const product = (n: number, is: string) => `#${n}=PRODUCT('p${n}','p${n}','',(${place!}));#${n + 1}=PRODUCT_DEFINITION_FORMATION('','',#${n});#${n + 2}=PRODUCT_DEFINITION('design','',#${n + 1},${design!});`
+      + `#${n + 3}=PRODUCT_DEFINITION_SHAPE('','',#${n + 2});#${n + 4}=SHAPE_DEFINITION_REPRESENTATION(#${n + 3},${is});`;
+    const placed = (n: number, part: string, shape: string) => `#${n}=NEXT_ASSEMBLY_USAGE_OCCURRENCE('${n}','','',#9102,${part},$);#${n + 1}=PRODUCT_DEFINITION_SHAPE('','',#${n});#${n + 2}=ITEM_DEFINED_TRANSFORMATION('','',${axes!},#9003);`
+      + `#${n + 3}=(REPRESENTATION_RELATIONSHIP('','',${shape},#9110)REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION(#${n + 2})SHAPE_REPRESENTATION_RELATIONSHIP());#${n + 4}=CONTEXT_DEPENDENT_SHAPE_REPRESENTATION(#${n + 3},#${n + 1});`;
+    const assembly = changed(block, /ENDSEC;\s*END-ISO/, (end) => `${LOOSE}#9110=SHAPE_REPRESENTATION('',(${axes!},#9003),#9113);#9113=${contextOf};#9114=${contextOf};#9111=GEOMETRICALLY_BOUNDED_WIREFRAME_SHAPE_REPRESENTATION('',(${axes!},#9112),#9114);#9112=GEOMETRIC_CURVE_SET('',(#9000,#9006));`
+      + `${product(9100, "#9110")}${product(9120, "#9111")}${placed(9130, definition!, representation!)}${placed(9140, "#9122", "#9111")}\n${end}`);
+    expect(counts(assembly)).toMatchObject({ solids: 1, faces: 7, looseFaces: 0 });
+    expect(reader.readStep(new TextEncoder().encode(assembly), { chordRatio: 2e-3, angle: 0.5 })).toHaveLength(1);
+  });
+
   /** The block, with `more` before everything else in the file. */
   const after = (more: string) => changed(block, /DATA;/, (data) => `${data}${LOOSE}${more}`);
   const many = (count: number, make: (index: number) => string) => Array.from({ length: count }, (_, index) => make(index)).join("");
@@ -154,7 +180,7 @@ describe("the check of a STEP file with Remus", () => {
       + `#9010=GEOMETRIC_SET('',(${many(COUNT, (index) => `${index ? "," : ""}#${100_000 + index}`)}));`
       + many(COUNT, (index) => `#${200_000 + index}=SHAPE_REPRESENTATION('',(#9010),#9003);`)
     );
-    // Gmsh has to be asked within 30 seconds from the start. One look for each took longer.
+    // The app waits 30 seconds for the whole check. One look for each took longer.
     expect(secondsOf(() => expect(counts(step)).toMatchObject({ solids: 1, faces: 7, looseFaces: 0 }))).toBeLessThan(10);
     expect(secondsOf(() => expect(reader.readStep(new TextEncoder().encode(step), { chordRatio: 2e-3, angle: 0.5 })).toHaveLength(1))).toBeLessThan(5);
   }, 120_000);
@@ -173,7 +199,7 @@ describe("the check of a STEP file with Remus", () => {
       try {
         const { solids, faces, looseFaces } = check(step);
         closed = solids > 0 && looseFaces === 0 ? faces : 0;
-      } catch { /* Gmsh is asked. */ }
+      } catch { /* It can not tell. */ }
       let read = 0;
       try { read = reader.readStep(new TextEncoder().encode(step), { chordRatio: 1e-4, angle: 0.12 }).flatMap(({ faceOffsets }) => [...faceOffsets.slice(1)]).length; } catch { /* Not closed. */ }
       if (closed >= 0) expect(closed).toBe(read);

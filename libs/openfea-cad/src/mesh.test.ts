@@ -52,7 +52,7 @@ describe("the mesher in cad.wasm", () => {
     expect(finer.faceSizes[0]!.meanEdge).toBeLessThan(2);
   });
 
-  it("meshes several bodies apart, and says that it can not join them", () => {
+  it("meshes several bodies apart, or joined where asked", () => {
     const pin = file("../../openfea-mesh-intake/fixtures/pin-in-block.step");
     const mesh = reader.meshStep(pin, { size: 6, bodies: {} });
     expect(mesh.sources).toEqual(mesh.sources!.map((_, face) => [face]));
@@ -60,8 +60,10 @@ describe("the mesher in cad.wasm", () => {
     expect(one.sources!.length).toBeLessThan(mesh.sources!.length);
     expect(nodesIn(one)).toBeLessThan(nodesIn(mesh));
     for (const fuse of ["touching", [[0, 1]]] as const) {
-      expect(() => reader.meshStep(pin, { size: 6, bodies: { fuse } }))
-        .toThrow(expect.objectContaining({ code: "no-joining", message: "this build of the mesher can not join bodies, only mesh them apart" }));
+      const joined = reader.meshStep(pin, { size: 6, bodies: { fuse } });
+      expect(joined.bodies!.map(({ bodies }) => bodies)).toEqual([[0, 1]]);
+      // The wall between them is gone.
+      expect(joined.hiddenFaces!.length).toBeGreaterThan(0);
     }
     expect(() => reader.meshStep(pin, { size: 6 })).toThrow(expect.objectContaining({ code: "unsupported" }));
   });

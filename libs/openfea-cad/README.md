@@ -43,13 +43,7 @@ closed solids, and counts loose and unreadable faces and open edges. It throws a
 `CadRefusal` where it can not tell.
 
 `reader.repairStep(stepBytes)` closes the gaps and writes a new STEP file with
-exact faces. `doubts` says what of it is a guess. Only a build with the feature
-`repair` has it; the committed file does not, and then `repairStep` is undefined:
-
-```sh
-node libs/openfea-cad/scripts/build-wasm.mjs --repair libs/target/repair.wasm
-CAD_REPAIR_WASM=libs/target/repair.wasm pnpm exec vitest run libs/openfea-cad/src/repair.test.ts
-```
+exact faces. `doubts` says what of it is a guess.
 
 Calls block the calling thread; run them in a worker.
 

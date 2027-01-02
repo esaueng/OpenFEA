@@ -10,18 +10,16 @@ publish = false
 crate-type = ["cdylib", "rlib"]
 
 [features]
-# The calls that mesh a part for the analysis. The committed cad.wasm has them.
-# Off by default, so that work on the reader alone does not compile the mesher.
+# The committed cad.wasm has all of these. They are off by default, so that work
+# on the reader alone does not compile the mesher.
+#
+# The calls that mesh a part for the analysis.
 mesher = ["dep:openfea-mesher"]
-# They can join bodies before that. Not in the committed cad.wasm, which the
-# boolean operations of the kernel would make more than twice as large:
-# `node scripts/build-wasm.mjs --joining FILE`.
+# They can join bodies before that, with the boolean operations of the kernel.
 joining = ["mesher"]
-# Says whether a STEP file holds closed solids. In the committed cad.wasm.
+# Says whether a STEP file holds closed solids.
 solids = []
-# Closes the gaps of a part. Not in the committed cad.wasm, because the app has
-# no room for it offline as long as Gmsh is in it:
-# `node scripts/build-wasm.mjs --repair FILE`.
+# Closes the gaps of a part.
 repair = ["solids"]
 
 [dependencies]

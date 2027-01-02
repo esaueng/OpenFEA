@@ -60,7 +60,7 @@ export type MeshStepOptions = {
 
 /**
  * Which bodies to mesh, by the place that `readStep` gives them: all without `only`. Each has a mesh of its own in the answer.
- * `fuse` joins those of each group first, or all that touch. The committed `cad.wasm` can not do that and refuses it with `no-joining`.
+ * `fuse` joins those of each group first, or all that touch.
  * With `share` bodies that touch on a wall have the same nodes and triangles there: all of them, or those of each group among themselves. Of these, bodies that overlap, or touch only along a line or in a point, are refused, and so is a group that is not one piece. Nothing is asked of bodies in different groups or in none, which have nodes of their own.
  */
 export type BodySelection = { only?: readonly number[]; fuse?: "touching" | ReadonlyArray<readonly number[]>; share?: boolean | ReadonlyArray<readonly number[]> };
@@ -167,9 +167,9 @@ type Exports = {
   cad_mesh_step_with(input: number, length: number, options: number, optionsLength: number): number;
   cad_mesh_arena_with(input: number, length: number, options: number, optionsLength: number): number;
   /** Only when it was compiled with the feature `solids`, as the committed one is. */
-  cad_check_step?(input: number, length: number, bodies: number, faces: number, vertices: number, triangles: number): number;
+  cad_check_step(input: number, length: number, bodies: number, faces: number, vertices: number, triangles: number): number;
   /** Only with the feature `repair`. */
-  cad_repair_step?(input: number, length: number): number;
+  cad_repair_step(input: number, length: number): number;
   cad_free(block: number): void;
 };
 
@@ -186,10 +186,10 @@ export type CadReader = {
   meshStep(content: Uint8Array, options: MeshStepOptions): SolidMesh;
   /** The same for a body of Remus as it is, in the bytes of its `serializeSolids`. Lengths, also those of the options, are in its own unit, and a face has its place in the body as its number. */
   meshArena(content: Uint8Array, options: MeshStepOptions): SolidMesh;
-  /** Whether the bodies of a file are closed solids. A `CadRefusal` says that this reader can not tell, for example because a face got no triangles, and not that the file is bad. Missing when `cad.wasm` was compiled without it. */
-  checkStep?(content: Uint8Array, options: { triangles: boolean }): StepCheck;
-  /** Joins faces that nearly meet and covers openings. A `CadRefusal` says that this reader can not do it, though another may. Missing from the committed `cad.wasm`. */
-  repairStep?(content: Uint8Array): StepRepair;
+  /** Whether the bodies of a file are closed solids. A `CadRefusal` says that this reader can not tell, for example because a face got no triangles, and not that the file is bad. */
+  checkStep(content: Uint8Array, options: { triangles: boolean }): StepCheck;
+  /** Joins faces that nearly meet and covers openings. A `CadRefusal` says that this reader can not do it, though another may. */
+  repairStep(content: Uint8Array): StepRepair;
 };
 
 /** `source` is what `cad.wasm` of this package compiles to, or its bytes. */
@@ -228,14 +228,13 @@ export async function createCadReader(source: WebAssembly.Module | BufferSource)
     [maxBodies, maxFaces, maxVertices, maxTriangles] as const;
 
   const checkStep: CadReader["checkStep"] = (content, { triangles }) =>
-    decodeCheck(answerTo(content, ({ cad_check_step }, input) => cad_check_step!(input, content.byteLength, ...(triangles ? limitsOf({}) : [0, 0, 0, 0] as const))));
+    decodeCheck(answerTo(content, ({ cad_check_step }, input) => cad_check_step(input, content.byteLength, ...(triangles ? limitsOf({}) : [0, 0, 0, 0] as const))));
   const repairStep: CadReader["repairStep"] = (content) =>
-    decodeRepair(answerTo(content, ({ cad_repair_step }, input) => cad_repair_step!(input, content.byteLength)));
-  const calls = new Set(WebAssembly.Module.exports(module).map(({ name }) => name));
+    decodeRepair(answerTo(content, ({ cad_repair_step }, input) => cad_repair_step(input, content.byteLength)));
 
   return {
-    ...(calls.has("cad_check_step") ? { checkStep } : {}),
-    ...(calls.has("cad_repair_step") ? { repairStep } : {}),
+    checkStep,
+    repairStep,
     readStep: (content, options) => decode(answerTo(content, ({ cad_read_step }, input) => cad_read_step(input, content.byteLength, options.chordRatio, options.angle, ...limitsOf(options)))),
     meshStep: (content, options) => mesh("cad_mesh_step", content, options),
     meshArena: (content, options) => mesh("cad_mesh_arena", content, options)

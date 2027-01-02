@@ -52,9 +52,26 @@ const THIN: [&str; 12] = [
     "B_SPLINE_CURVE_WITH_KNOTS",
 ];
 
+/// Notes of a drawing, which some programs list among the shape: a text, its
+/// leader and its arrow. What they are made of is not looked at.
+const NOTES: [&str; 11] = [
+    "ANNOTATION_CURVE_OCCURRENCE",
+    "ANNOTATION_OCCURRENCE",
+    "ANNOTATION_PLACEHOLDER_OCCURRENCE",
+    "ANNOTATION_PLANE",
+    "ANNOTATION_SYMBOL_OCCURRENCE",
+    "ANNOTATION_TEXT_OCCURRENCE",
+    "COMPOSITE_TEXT",
+    "DRAUGHTING_CALLOUT",
+    "LEADER_DIRECTED_CALLOUT",
+    "TEXT_LITERAL",
+    "TEXT_LITERAL_WITH_EXTENT",
+];
+
 enum Entity {
     Body,
     Thin,
+    Note,
     /// An occurrence of another representation, whose items are looked at there.
     Mapped,
     Set(Vec<u64>),
@@ -69,9 +86,11 @@ impl Entity {
                 Some(Self::Set(references(record).collect()))
             }
             _ if BODIES.contains(&name) || name.starts_with("TESSELLATED_") => Some(Self::Body),
+            _ if NOTES.contains(&name) => Some(Self::Note),
             _ if THIN.contains(&name) || name.ends_with("_CURVE") => Some(Self::Thin),
             // A record of several types, as a rational spline has.
             "" if is_a(record, "CURVE") => Some(Self::Thin),
+            "" if NOTES.iter().any(|note| is_a(record, note)) => Some(Self::Note),
             "" => BODIES
                 .iter()
                 .any(|body| is_a(record, body))
@@ -113,7 +132,7 @@ pub fn is_known(text: &str) -> Result<(), Refusal> {
     for item in listed {
         let known = match entities.get(&item) {
             Some(Entity::Set(items)) => items.iter().all(is_thin),
-            Some(Entity::Body | Entity::Thin | Entity::Mapped) => true,
+            Some(Entity::Body | Entity::Thin | Entity::Note | Entity::Mapped) => true,
             _ => false,
         };
         if !known {
@@ -170,7 +189,8 @@ pub fn agrees(
     ))
 }
 
-/// Something was moved or named otherwise within the accuracy of the file.
+/// Something was moved or named otherwise within the accuracy of the file, or
+/// a part of the assembly that is only points and lines was left out.
 /// What is not listed here, and what the kernel may add, is a reason to ask.
 fn is_harmless(notice: &StepImportDiagnostic) -> bool {
     matches!(
@@ -182,5 +202,6 @@ fn is_harmless(notice: &StepImportDiagnostic) -> bool {
             | StepImportDiagnostic::ClosedCircleVertexReseated { .. }
             | StepImportDiagnostic::NullStraightEdgeRemoved { .. }
             | StepImportDiagnostic::LegacyConePcurve { .. }
+            | StepImportDiagnostic::ComponentsWithoutBody { .. }
     )
 }
