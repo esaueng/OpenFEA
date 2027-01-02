@@ -36,20 +36,17 @@ const bodies = reader.readStep(stepBytes, { chordRatio: 0.0001, angle: 0.12 });
 
 `reader.meshStep(stepBytes, { size: 5, maxNodes: 100_000 })` meshes a file with
 one body with [our own mesher](../openfea-mesher). Its faces have the numbers of
-`readStep`.
+`readStep`. With `bodies` it meshes files with several, and can join those that
+overlap.
 
 `reader.checkStep(stepBytes, { triangles: false })` says whether the file holds
-closed solids, and counts loose and unreadable faces and open edges. It throws a
-`CadRefusal` where it can not tell.
+closed solids, and counts loose and unreadable faces, open edges, and solids
+that are inside out or only some of whose faces are. It throws a `CadRefusal`
+where it can not tell.
 
-`reader.repairStep(stepBytes)` closes the gaps and writes a new STEP file with
-exact faces. `doubts` says what of it is a guess. Only a build with the feature
-`repair` has it; the committed file does not, and then `repairStep` is undefined:
-
-```sh
-node libs/openfea-cad/scripts/build-wasm.mjs --repair libs/target/repair.wasm
-CAD_REPAIR_WASM=libs/target/repair.wasm pnpm exec vitest run libs/openfea-cad/src/repair.test.ts
-```
+`reader.repairStep(stepBytes)` closes the gaps, turns solids round that are
+inside out, and writes a new STEP file with
+exact faces. `doubts` says what of it is a guess.
 
 Calls block the calling thread; run them in a worker.
 

@@ -1,8 +1,10 @@
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { describe, expect, test } from "vitest";
 
 const rootDir = resolve(import.meta.dirname, "..");
+const distDir = resolve(rootDir, "apps/openfea-web/dist");
 
 // ---------------------------------------------------------------------------
 // Cloud retirement guard (B5, 2026-07).
@@ -200,26 +202,95 @@ describe("cloud retirement guard", () => {
   // free of ALL retired tokens — no allowlist applies to shipped bytes.
   // (CI runs tests without a dist; run `pnpm --filter @openfea/web build`
   // first to exercise this locally or in a build-then-test pipeline.)
-  const distDir = resolve(rootDir, "apps/openfea-web/dist");
   test.skipIf(!existsSync(distDir))("emitted web bundle contains no retired cloud symbols", () => {
-    const offenders = [];
-    scanDist(distDir, offenders);
+    expect(scanDist(distDir, RETIRED_TOKENS)).toEqual([]);
+  });
+});
+
+// Gmsh meshed for the app until January 2027. It stays a tool of the tests, which hold
+// our mesher against it, and no byte of it may ship.
+describe("Gmsh stays out of the app", () => {
+  const GMSH_MODULES = ["@loumalouomega/gmsh-wasm", "@openfea/mesh-intake/gmsh", "/wasmMesher", "/stepFixtures", "/meshByGmsh", "/bracketByGmsh", "/twoMeshers", "/bodyStudies"];
+  /** Only tests load these. */
+  const TEST_ONLY = /\.test\.tsx?$|\.testSupport\.ts$|^apps\/openfea-web\/src\/testing\/|^libs\/openfea-mesher\/accuracy\/|^libs\/openfea-mesh-intake\/src\/(wasmMesher|stepFixtures)\.ts$/;
+
+  test("nothing but tests imports it", () => {
+    const shipped = sweptFiles().filter((path) => /^(apps|libs)\/.*\.tsx?$/.test(path) && !TEST_ONLY.test(path));
+    expect(shipped.length).toBeGreaterThan(300);
+    const offenders = shipped.flatMap((path) => {
+      const source = readFileSync(resolve(rootDir, path), "utf8");
+      // A type leaves nothing in the build.
+      const imports = [...source.matchAll(/(?:^|[\s;])(import|export)\s+(type\s)?[^"';]*?from\s*["']([^"']+)["']|import\s*\(?\s*["']([^"']+)["']/g)];
+      return imports.filter(([, , type, from, loaded]) => !type && GMSH_MODULES.some((name) => (from ?? loaded).endsWith(name))).map(([line]) => `${path}: ${line.trim()}`);
+    });
     expect(offenders).toEqual([]);
   });
 
-  function scanDist(directory, offenders) {
-    for (const entry of readdirSync(directory, { withFileTypes: true })) {
-      const absolute = resolve(directory, entry.name);
-      if (entry.isDirectory()) {
-        scanDist(absolute, offenders);
-        continue;
-      }
-      if (!/\.(?:js|mjs|css|html|json|txt|map)$/.test(entry.name)) continue;
-      if (statSync(absolute).size > 200_000_000) continue;
-      const source = readFileSync(absolute, "utf8");
-      for (const token of RETIRED_TOKENS) {
-        if (source.includes(token)) offenders.push(`${absolute}: ${token}`);
-      }
+  test("no package needs it to run", () => {
+    const manifests = sweptFiles().filter((path) => path.endsWith("package.json"));
+    const needs = manifests.filter((path) => Object.keys(JSON.parse(readFileSync(resolve(rootDir, path), "utf8")).dependencies ?? {}).some((name) => /gmsh/i.test(name)));
+    expect(needs).toEqual([]);
+  });
+
+  test.skipIf(!existsSync(distDir))("the built app has no file, import or address of it", () => {
+    const files = readdirSync(distDir, { recursive: true }).map(String);
+    expect(files.filter((file) => /gmsh/i.test(file))).toEqual([]);
+    expect(scanDist(distDir, ["gmsh-core", "gmsh-wasm", "gmshInitialize", "gmshModel", "loumalouomega"])).toEqual([]);
+    expect(gmshAddressesIn(distDir)).toEqual([]);
+  });
+
+  test("an address or a file name of it in a build is found", () => {
+    const planted = [
+      'fetch("https://cdn.example/gmsh.wasm")', "fetch('//cdn.example/gmsh/core.wasm')", "import('./gmsh-AbC1_x.js')", 'new URL("/assets/gmsh.wasm.gz",self.location.href)',
+      '"gmsh.wasm"', '"Gmsh.mjs"', '"libgmsh.wasm.br"', '"https://gmsh.example"', '"/vendor/GMSH/index.html?v=2"', '"https:\\/\\/cdn.example\\/gmsh.data"', "`${base}gmsh.worker.js`", '"/mesh/wasm-gmsh-mesh.json/../gmsh.js"'
+    ];
+    for (const code of planted) expect(gmshAddresses(`const a=1;${code};`), code).toHaveLength(1);
+    const names = [
+      '`${t.projectId}/mesh/wasm-gmsh-mesh.json`', 'source:"wasm_gmsh"', '"gmsh_volume_mesh"', "{gmsh_units:1,gmsh_other:2}", 'e.parseGmshMeshToCoreVolumeMesh(t)', 'made==="gmsh"?"Gmsh":"OpenFEA"',
+      '"This mesh was made by Gmsh."', "maker.gmsh.count"
+    ];
+    for (const code of names) expect(gmshAddresses(code), code).toEqual([]);
+
+    const build = mkdtempSync(join(tmpdir(), "openfea-planted-"));
+    try {
+      mkdirSync(join(build, "assets"));
+      writeFileSync(join(build, "assets/api-1.js"), 'const s="wasm_gmsh";');
+      expect(gmshAddressesIn(build)).toEqual([]);
+      writeFileSync(join(build, "assets/mesh-2.js"), 'await fetch("https://cdn.example/gmsh.wasm")');
+      expect(gmshAddressesIn(build)).toEqual([expect.stringMatching(/mesh-2\.js: https:\/\/cdn\.example\/gmsh\.wasm$/)]);
+    } finally {
+      rmSync(build, { recursive: true, force: true });
     }
-  }
+  });
 });
+
+/**
+ * What in `source` is an address or a file of Gmsh: its name in a path, or before
+ * the ending of a file. Projects that it meshed hold "wasm-gmsh-mesh.json", which
+ * the app still writes too. The other names of ours have neither.
+ */
+function gmshAddresses(source) {
+  const words = source.match(/[^\s"'`()<>,;]*gmsh[^\s"'`()<>,;]*/gi) ?? [];
+  return words.filter((word) => {
+    const rest = word.replace(/\/mesh\/wasm-gmsh-mesh\.json$/, "");
+    return /gmsh/i.test(rest) && (/[/\\]/.test(rest) || /gmsh[\w-]*(?:\.[\w-]+)*\.(?:wasm|m?js|cjs|gz|br|json|data|html|css|map)\b/i.test(rest));
+  });
+}
+
+function gmshAddressesIn(directory) {
+  return textFilesOf(directory).flatMap((path) => gmshAddresses(readFileSync(path, "utf8")).map((word) => `${path}: ${word}`));
+}
+
+function scanDist(directory, tokens) {
+  return textFilesOf(directory).flatMap((path) => {
+    const source = readFileSync(path, "utf8");
+    return tokens.filter((token) => source.includes(token)).map((token) => `${path}: ${token}`);
+  });
+}
+
+function textFilesOf(directory) {
+  return readdirSync(directory, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile() && /\.(?:js|mjs|css|html|json|webmanifest|txt|map)$/.test(entry.name))
+    .map((entry) => resolve(entry.parentPath, entry.name))
+    .filter((path) => statSync(path).size <= 200_000_000);
+}

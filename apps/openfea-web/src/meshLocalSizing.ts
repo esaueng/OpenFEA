@@ -1,5 +1,5 @@
 // Local mesh sizing per STEP B-rep face (plan 036 R2.2): persisted rules,
-// their resolution against the STEP face registry, the gmsh targets the mesh
+// their resolution against the STEP face registry, the targets the mesh
 // worker applies, and the pre-mesh DOF preflight.
 //
 // Lightweight on purpose: MeshPanel imports it into the main bundle, so the
@@ -121,7 +121,7 @@ export function resolveMeshLocalSizes(
 }
 
 /**
- * Gmsh targets in STEP model space (mm). Bounds come from the face's own
+ * Targets in STEP model space (mm). Bounds come from the face's own
  * display triangles. Rules on bodies excluded from the structural mesh are
  * dropped by the caller's `meshIndices` filter.
  */

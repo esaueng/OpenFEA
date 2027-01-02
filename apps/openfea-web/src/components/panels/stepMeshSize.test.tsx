@@ -27,12 +27,12 @@ afterEach(cleanup);
 const box = readFileSync("libs/openfea-mesh-intake/fixtures/box-with-bore.step");
 
 /** The panel on the box with a bore, 60x40x20 mm, once its faces are read. */
-async function show({ units = "mm", meshSettings = {} }: { units?: "mm" | "m"; meshSettings?: Partial<Study["meshSettings"]> } = {}) {
+async function show({ meshSettings = {} }: { meshSettings?: Partial<Study["meshSettings"]> } = {}) {
   const { project, study } = await sampleProject();
   const onMeshSizingChange = vi.fn();
   const displayModel = {
     id: "display-uploaded", name: "part.step", bodyCount: 1, faces: [],
-    dimensions: { x: 60, y: 40, z: 20, units },
+    dimensions: { x: 60, y: 40, z: 20, units: "mm" },
     nativeCad: { format: "step", filename: "part.step", contentBase64: box.toString("base64") }
   } as DisplayModel;
   const props = {
@@ -55,15 +55,10 @@ const meshBy = (source: "wasm_openfea" | "wasm_gmsh", density: object) => ({
 }) as Partial<Study["meshSettings"]>;
 
 describe("the size on a STEP part", { timeout: 60_000 }, () => {
-  test("is the one of the mesher that is asked", async () => {
+  test("is the one that the mesher is asked for", async () => {
     await show();
     expect(effect()).toContain("target element size 3.37 mm, about ");
     expect(size().placeholder).toBe("3.37");
-    cleanup();
-    // Ours does not take a part in metres.
-    await show({ units: "m" });
-    expect(effect()).toContain("target element size 3.74 mm, about ");
-    expect(size().placeholder).toBe("3.74");
   });
 
   test("is the one of the mesh that is there, whoever made it", async () => {

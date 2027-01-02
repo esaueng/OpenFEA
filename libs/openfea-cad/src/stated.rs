@@ -1,14 +1,14 @@
 //! Whether our own code agrees with what Remus says of a STEP file.
 //!
-//! The check of Remus counts how often each edge is used. It does not see that
-//! the edges of a face make no loop, and it says nothing of a surface that it
-//! does not read beside a solid. So its answer counts only if nothing here
-//! speaks against it: [`is_known`] looks at the file alone, and [`agrees`]
-//! has the reader of this crate read it as well. Otherwise another program is
-//! asked.
+//! The check of Remus says nothing of an item beside a solid that it does not
+//! know, and it puts right in its own answer what the other readers take as
+//! the file says it, such as a face that is inside out. So its answer counts
+//! only if nothing here speaks against it: [`is_known`] looks at the file
+//! alone, and [`agrees`] has the reader of this crate read it as well.
+//! Otherwise another program is asked.
 
 use crate::contents::{for_each_statement, is_a, references};
-use crate::{read_step, refusal, Fineness, Limits, Refusal};
+use crate::{read_bodies, refusal, Fineness, Limits, Refusal};
 use remus_io::step::StepImportDiagnostic;
 use std::collections::{HashMap, HashSet};
 
@@ -52,38 +52,45 @@ const THIN: [&str; 12] = [
     "B_SPLINE_CURVE_WITH_KNOTS",
 ];
 
+/// Notes of a drawing, which some programs list among the shape: a text, its
+/// leader and its arrow. What they are made of is not looked at.
+const NOTES: [&str; 11] = [
+    "ANNOTATION_CURVE_OCCURRENCE",
+    "ANNOTATION_OCCURRENCE",
+    "ANNOTATION_PLACEHOLDER_OCCURRENCE",
+    "ANNOTATION_PLANE",
+    "ANNOTATION_SYMBOL_OCCURRENCE",
+    "ANNOTATION_TEXT_OCCURRENCE",
+    "COMPOSITE_TEXT",
+    "DRAUGHTING_CALLOUT",
+    "LEADER_DIRECTED_CALLOUT",
+    "TEXT_LITERAL",
+    "TEXT_LITERAL_WITH_EXTENT",
+];
+
 enum Entity {
     Body,
     Thin,
+    Note,
     /// An occurrence of another representation, whose items are looked at there.
     Mapped,
     Set(Vec<u64>),
-    /// Its edge, and whether it runs along it.
-    Oriented(u64, bool),
-    /// The vertices at its ends.
-    Edge([u64; 2]),
 }
 
 impl Entity {
     fn of(record: &str) -> Option<Self> {
         let name = &record[..record.find('(')?];
         match name {
-            "ORIENTED_EDGE" => Some(Self::Oriented(
-                references(record).last()?,
-                !record.ends_with(".F.)"),
-            )),
-            "EDGE_CURVE" => {
-                let mut ends = references(record);
-                Some(Self::Edge([ends.next()?, ends.next()?]))
-            }
             "MAPPED_ITEM" => Some(Self::Mapped),
             "GEOMETRIC_SET" | "GEOMETRIC_CURVE_SET" => {
                 Some(Self::Set(references(record).collect()))
             }
             _ if BODIES.contains(&name) || name.starts_with("TESSELLATED_") => Some(Self::Body),
+            _ if NOTES.contains(&name) => Some(Self::Note),
             _ if THIN.contains(&name) || name.ends_with("_CURVE") => Some(Self::Thin),
             // A record of several types, as a rational spline has.
             "" if is_a(record, "CURVE") => Some(Self::Thin),
+            "" if NOTES.iter().any(|note| is_a(record, note)) => Some(Self::Note),
             "" => BODIES
                 .iter()
                 .any(|body| is_a(record, body))
@@ -93,14 +100,12 @@ impl Entity {
     }
 }
 
-/// Every item of the file's shape is of a type known here, and the edges of
-/// every loop follow one another.
+/// Every item of the file's shape is of a type known here.
 ///
 /// # Errors
-/// Names the first entity of which neither can be said.
+/// Names the first that is not.
 pub fn is_known(text: &str) -> Result<(), Refusal> {
     let mut entities = HashMap::new();
-    let mut loops = Vec::new();
     // Each item once: a file can list a large set in as many representations.
     let mut seen = HashSet::new();
     let mut listed = Vec::new();
@@ -112,9 +117,7 @@ pub fn is_known(text: &str) -> Result<(), Refusal> {
         else {
             return;
         };
-        if record.starts_with("EDGE_LOOP(") {
-            loops.push((id, references(record).collect::<Vec<_>>()));
-        } else if record.contains("SHAPE_REPRESENTATION(") {
+        if record.contains("SHAPE_REPRESENTATION(") {
             // The list of items, which comes after the name. What follows it is the
             // context. A record that places a part in another has no list.
             let items = record.split_once(",(#").map_or("", |(_, rest)| rest);
@@ -129,7 +132,7 @@ pub fn is_known(text: &str) -> Result<(), Refusal> {
     for item in listed {
         let known = match entities.get(&item) {
             Some(Entity::Set(items)) => items.iter().all(is_thin),
-            Some(Entity::Body | Entity::Thin | Entity::Mapped) => true,
+            Some(Entity::Body | Entity::Thin | Entity::Note | Entity::Mapped) => true,
             _ => false,
         };
         if !known {
@@ -139,51 +142,38 @@ pub fn is_known(text: &str) -> Result<(), Refusal> {
             ));
         }
     }
-    let ends = |edge: &u64| match entities.get(edge)? {
-        Entity::Oriented(edge, forward) => match entities.get(edge)? {
-            Entity::Edge([start, end]) if *forward => Some([*start, *end]),
-            Entity::Edge([start, end]) => Some([*end, *start]),
-            _ => None,
-        },
-        _ => None,
-    };
-    for (id, edges) in loops {
-        let ends: Option<Vec<_>> = edges.iter().map(ends).collect();
-        let follow = ends.is_some_and(|ends| {
-            let next = ends.iter().cycle().skip(1);
-            ends.iter().zip(next).all(|(edge, next)| edge[1] == next[0])
-        });
-        if !follow {
-            return Err(refusal(
-                "unsupported",
-                format!("the edges of loop #{id} do not follow one another"),
-            ));
-        }
-    }
     Ok(())
 }
 
 /// The reader finds the file closed or not as the check does, with as many
 /// faces, and Remus noticed nothing that makes its answer or the triangles of
-/// a face doubtful.
+/// a face doubtful. With `inside_out` Remus turned whole solids round, and the
+/// reader has to find them closed as they are stated.
 ///
 /// # Errors
 /// Says what speaks against the check.
 pub fn agrees(
     bytes: &[u8],
     closed: bool,
+    inside_out: bool,
     faces: usize,
     noticed: &[StepImportDiagnostic],
 ) -> Result<(), Refusal> {
     let is_doubt = |notice: &&StepImportDiagnostic| {
-        // Of a part that is open Remus says so, among other things.
-        matches!(notice, StepImportDiagnostic::EdgesOffFaces { .. })
-            || (closed && !is_harmless(notice))
+        // These count for an open part too, of which Remus says others as well.
+        // The surfaces are in none of its numbers. Its triangles of a face are
+        // those of the loop put in order, which the other readers do not do.
+        matches!(
+            notice,
+            StepImportDiagnostic::EdgesOffFaces { .. }
+                | StepImportDiagnostic::LoopReordered { .. }
+                | StepImportDiagnostic::SurfacesNotRead { .. }
+        ) || (closed && !is_harmless(notice) && !(inside_out && is_turning(notice)))
     };
     if let Some(notice) = noticed.iter().find(is_doubt) {
         return Err(refusal("unsupported", format!("{notice:?}")));
     }
-    let read = read_step(bytes, FINENESS, NO_LIMITS);
+    let read = read_bodies(bytes, FINENESS, NO_LIMITS, inside_out);
     if !closed {
         // A refusal can have another reason, but does not speak against it.
         return match read {
@@ -201,7 +191,17 @@ pub fn agrees(
     ))
 }
 
-/// Something was moved or named otherwise within the accuracy of the file.
+/// What Remus says of a solid that it turned round as a whole.
+fn is_turning(notice: &StepImportDiagnostic) -> bool {
+    matches!(
+        notice,
+        StepImportDiagnostic::FaceNormalsInward { .. }
+            | StepImportDiagnostic::SolidTurnedRound { .. }
+    )
+}
+
+/// Something was moved or named otherwise within the accuracy of the file, or
+/// a part of the assembly that is only points and lines was left out.
 /// What is not listed here, and what the kernel may add, is a reason to ask.
 fn is_harmless(notice: &StepImportDiagnostic) -> bool {
     matches!(
@@ -213,5 +213,6 @@ fn is_harmless(notice: &StepImportDiagnostic) -> bool {
             | StepImportDiagnostic::ClosedCircleVertexReseated { .. }
             | StepImportDiagnostic::NullStraightEdgeRemoved { .. }
             | StepImportDiagnostic::LegacyConePcurve { .. }
+            | StepImportDiagnostic::ComponentsWithoutBody { .. }
     )
 }

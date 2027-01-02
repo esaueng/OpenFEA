@@ -1,16 +1,16 @@
 // Parts, supports and loads for the tests of freeMotion.ts, and what a real run
 // makes of them: meshed and solved the way the app does it.
 import { readFileSync } from "node:fs";
-import { geometrySourceForStudy } from "@openfea/core-adapter";
 import { trySolveOpenFeaCoreStudy } from "@openfea/core-adapter/solve";
 import { StudySchema, type Constraint, type DisplayModel, type Load, type Study, type SupportedStudyType } from "@openfea/schema";
 import { generateMesh, loadSampleProject, type SampleModelId } from "./lib/api";
-import { generateWasmMeshForStudy } from "./lib/wasmMeshing";
 import { deriveStudyForType } from "./state/studyCommands";
 import { stepFaceRegistryFromBase64, type StepFaceRegistry } from "./stepFaces";
+import { meshBy } from "./testing/twoMeshers";
+import type { MesherName } from "./workers/meshProtocol";
 
 export type Vec3 = [number, number, number];
-export interface Part { displayModel: DisplayModel; registry: StepFaceRegistry | null; meshSizeMm: number }
+export interface Part { displayModel: DisplayModel; registry: StepFaceRegistry | null; meshSizeMm: number; /** Ours, unless it says otherwise. */ mesher?: MesherName }
 
 export async function stepPart(step: string, meshSizeMm: number): Promise<Part> {
   const contentBase64 = Buffer.from(step, "utf8").toString("base64");
@@ -74,7 +74,7 @@ export function studyOf({ displayModel, meshSizeMm }: Part, { supports, loads = 
 const meshes = new Map<string, Promise<Study["meshSettings"]>>();
 
 /** One mesh serves every study of a part that joins its bodies the same way. */
-async function meshed({ displayModel, registry }: Part, study: Study): Promise<Study> {
+async function meshed({ displayModel, registry, mesher = "openfea" }: Part, study: Study): Promise<Study> {
   // The bodies that are meshed depend on what they carry and where they are held.
   const carries = study.loads.some(({ parameters }) => parameters.payloadObject);
   const bare = carries ? study : { ...study, constraints: [], loads: [] };
@@ -82,9 +82,8 @@ async function meshed({ displayModel, registry }: Part, study: Study): Promise<S
   if (!meshes.has(key)) {
     meshes.set(key, (async () => {
       const result = registry
-        ? await generateWasmMeshForStudy({ study: bare, displayModel, geometry: geometrySourceForStudy(study, displayModel) })
+        ? await meshBy(mesher, { displayModel }, bare)
         : await generateMesh(study.id, "coarse", bare, displayModel);
-      if (!result) throw new Error("The part was not meshed.");
       return result.study.meshSettings;
     })());
   }

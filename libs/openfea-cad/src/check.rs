@@ -8,8 +8,8 @@ use crate::contents::Contents;
 use crate::stated::{agrees, is_known};
 use crate::{decode, refusal, Limits, Refusal};
 use remus_io::step::{
-    check_step_solids, StepCheckOptions, StepFaceTriangles, StepSolidCheck, StepSolidOutcome,
-    StepUnreadable,
+    check_step_solids, StepCheckOptions, StepFaceTriangles, StepImportDiagnostic, StepSolidCheck,
+    StepSolidOutcome, StepUnreadable,
 };
 use serde::Serialize;
 
@@ -24,6 +24,11 @@ pub struct Check {
     /// Faces of which the file does not hold all, and which are in no other count.
     pub unread_faces: usize,
     pub has_solid_without_volume: bool,
+    /// Solids whose faces all point inwards. The triangles are turned round.
+    pub inside_out_solids: usize,
+    /// Solids of which some faces point inwards and others outwards, so that
+    /// nobody knows what they enclose. No other fault is looked for then.
+    pub mixed_solids: usize,
     #[serde(skip)]
     pub pictures: Vec<Picture>,
 }
@@ -62,7 +67,14 @@ pub fn check_step(bytes: &[u8], limits: Option<&Limits>) -> Result<Check, Refusa
                 "whether a solid has a volume can not be told",
             ));
         }
-        StepSolidOutcome::NoSolid
+        StepSolidOutcome::FaceSidesUndecided if contradict(&found) == 0 => {
+            return Err(refusal(
+                "mixed-sides",
+                "on which side of its faces a solid has its material can not be told",
+            ));
+        }
+        StepSolidOutcome::FaceSidesUndecided
+        | StepSolidOutcome::NoSolid
         | StepSolidOutcome::SolidWithoutVolume
         | StepSolidOutcome::LooseFaces
         | StepSolidOutcome::ClosedSolids => {}
@@ -82,7 +94,8 @@ pub fn check_step(bytes: &[u8], limits: Option<&Limits>) -> Result<Check, Refusa
     }
     is_known(&decode(bytes))?;
     let closed = found.outcome == StepSolidOutcome::ClosedSolids;
-    agrees(bytes, closed, found.faces, &found.diagnostics)?;
+    let inside_out = found.turned_solids > 0;
+    agrees(bytes, closed, inside_out, found.faces, &found.diagnostics)?;
     Ok(Check {
         solids: found.solids.len(),
         faces: found.faces,
@@ -93,11 +106,28 @@ pub fn check_step(bytes: &[u8], limits: Option<&Limits>) -> Result<Check, Refusa
             .solids
             .iter()
             .any(|solid| solid.has_volume == Some(false)),
+        inside_out_solids: found.turned_solids,
+        mixed_solids: contradict(&found),
         pictures: match limits {
             Some(limits) => pictures(&found, limits)?,
             None => Vec::new(),
         },
     })
+}
+
+/// Solids whose faces are known to contradict each other, each counted once
+/// however often the file places it.
+fn contradict(found: &StepSolidCheck) -> usize {
+    let is_one = |notice: &&StepImportDiagnostic| {
+        matches!(
+            notice,
+            StepImportDiagnostic::SolidSidesUndecided {
+                contradict: true,
+                ..
+            }
+        )
+    };
+    found.diagnostics.iter().filter(is_one).count()
 }
 
 /// Why Remus does not say what is in a file.

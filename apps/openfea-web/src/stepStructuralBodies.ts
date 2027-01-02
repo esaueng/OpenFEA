@@ -1,7 +1,7 @@
 import type { Study } from "@openfea/schema";
 import { payloadContactKey, type PayloadContact } from "@openfea/core-adapter";
 import type { StepBodyBounds, StepBodyIdentity, StepBodyShape } from "@openfea/mesh-intake";
-import { bodyElementBlockName, bodyLabelForId, materialAssignmentForBody } from "@openfea/materials";
+import { bodyElementBlockName, bodyLabelForId, hasPerBodyMaterialAssignments, materialAssignmentForBody } from "@openfea/materials";
 import { payloadObjectForLoad } from "./loadPreview";
 import {
   nearestStepFaceIdOnMeshes,
@@ -26,20 +26,6 @@ export type StepStructuralBodyPlan = {
 };
 
 /**
- * Resolve explicit Boolean-fuse connections to the exact STEP preview bodies
- * selected by the user. Connected fuse pairs are coalesced into one group so
- * the mesher can perform one deterministic OCC union per requested assembly
- * component without touching unrelated bodies.
- */
-export function stepFuseBodyGroups(study: Study, registry: StepFaceRegistry): StepBodyShape[][] {
-  return stepFuseMeshIndexGroups(study, registry).map((meshIndices) => meshIndices.map((meshIndex) => {
-    const shape = stepBodyShapeForMesh(registry, meshIndex);
-    if (!shape) throw new Error(`Body ${meshIndex + 1} could not be measured, so it cannot be fused.`);
-    return shape;
-  }));
-}
-
-/**
  * Per-body materials (plan 036 R1.3): one identity per tessellated STEP body,
  * so the mesher stamps each body's elements with `body:step-object-<n>`.
  * A Boolean fuse makes its bodies one solid, which can carry one material only.
@@ -47,10 +33,7 @@ export function stepFuseBodyGroups(study: Study, registry: StepFaceRegistry): St
 export function stepMaterialBodyIdentities(study: Study, registry: StepFaceRegistry): StepBodyIdentity[] {
   for (const group of stepFuseMeshIndexGroups(study, registry)) {
     const bodyIds = group.map((meshIndex) => `step-object-${meshIndex + 1}`);
-    const materialKeys = new Set(bodyIds.map((bodyId) => {
-      const assignment = materialAssignmentForBody(study.materialAssignments, bodyId);
-      return JSON.stringify([assignment?.materialId, assignment?.parameters ?? {}]);
-    }));
+    const materialKeys = new Set(bodyIds.map((bodyId) => materialKey(study, bodyId)));
     if (materialKeys.size > 1) {
       throw new Error(`${bodyIds.map(bodyLabelForId).join(", ")} are fused into one solid, so they cannot have different materials. Give them the same material, or use a tie instead.`);
     }
@@ -61,26 +44,38 @@ export function stepMaterialBodyIdentities(study: Study, registry: StepFaceRegis
   });
 }
 
+/** The same for bodies of one material. */
+function materialKey(study: Study, bodyId: string): string {
+  const assignment = materialAssignmentForBody(study.materialAssignments, bodyId);
+  return JSON.stringify([assignment?.materialId, assignment?.parameters ?? {}]);
+}
+
 /**
- * What our mesher does with the bodies of a file, which is what Gmsh's path does
- * (docs/architecture/mesher.md). Undefined for a file with one.
+ * What the mesher does with the bodies of a file (docs/architecture/mesher.md).
+ * Undefined for a file with one.
  * - Fused bodies are one piece, and nothing else is.
  * - With a tie or a contact every body has nodes of its own: the solver joins the
  *   two faces, and needs elements on both.
- * - Without connections all bodies that touch are one piece.
+ * - Without connections all bodies that touch on a wall are one piece. Along a
+ *   line or at a point nothing connects them, which the mesh step says.
+ * - Bodies that overlap and should be one piece are joined if they are of one
+ *   material, and refused otherwise.
  */
 export function stepOwnBodies(study: Study, registry: StepFaceRegistry, structural: StepStructuralBodyPlan | null): OwnBodies | undefined {
   if (registry.meshes.length < 2) return undefined;
   const groups = stepFuseMeshIndexGroups(study, registry);
   const only = structural?.structuralMeshIndices;
+  const keys = hasPerBodyMaterialAssignments(study.materialAssignments) ? registry.meshes.map((_, meshIndex) => materialKey(study, `step-object-${meshIndex + 1}`)) : [];
   return {
     faceCounts: registry.meshes.map((_, meshIndex) => registry.faces.filter((face) => face.meshIndex === meshIndex).length),
     ...(only ? { only } : {}),
-    share: groups.length ? groups : !study.contacts?.length && only?.length !== 1
+    share: groups.length ? groups : !study.contacts?.length && only?.length !== 1,
+    ...(new Set(keys).size > 1 ? { materials: keys.map((key) => keys.indexOf(key)) } : {})
   };
 }
 
-function stepFuseMeshIndexGroups(study: Study, registry: StepFaceRegistry): number[][] {
+/** The bodies that fuse connections make one piece, by their place in the file. */
+export function stepFuseMeshIndexGroups(study: Study, registry: StepFaceRegistry): number[][] {
   const parent = new Map<number, number>();
   // Iterative with path compression: a recursive find overflows the stack on
   // long fuse chains that crafted projects can build.

@@ -1,6 +1,5 @@
 // The rule beside the solver: for each case the run itself says whether the part is held.
 import { beforeAll, describe, expect, test, vi } from "vitest";
-import * as intake from "@openfea/mesh-intake";
 import type { Study, SupportedStudyType } from "@openfea/schema";
 import { generateDisjointBarsStep, generateHeadedPinStep, generateLappedPlatesStep, generateLongBarStep, generatePinInBlockStep, generateRollerOnPlateStep, generateSeriesBarsStep, generateSlottedBlockStep, generateSplitBorePlateStep, generateSteppedPinStep, generateStripOnPlateStep, generateTouchingTBarStep } from "../../../libs/openfea-mesh-intake/src/stepFixtures";
 import { SAMPLE_ANALYSIS_OPTIONS } from "./components/sampleAnalysisOptions";
@@ -8,14 +7,12 @@ import { constraintsWithHold, freeMotionOf } from "./freeMotion";
 import { elastic, face, fixed, fixturePart, force, highestStress, moved, pressure, runOutcome, samplePart, stepPart, studyOf, symmetry, type Part, type Setup, type Vec3 } from "./freeMotion.testSupport";
 import { loadSampleProject } from "./lib/api";
 import { readStepFileForDisplay } from "./stepDisplayTessellation";
-import { loadCadReaderFromDisk } from "./testing/cadReader";
-import { runMeshOperation } from "./workers/meshOperations";
 
 vi.stubGlobal("Worker", class {});
-vi.mock("./workers/meshWorkerClient", () => ({
-  meshStepFileInWorker: (payload: never) => runMeshOperation(intake, { id: "1", operation: "meshStepFile", payload }, () => {}, loadCadReaderFromDisk),
-  cancelMeshWork: () => {}
-}));
+vi.mock("./workers/meshWorkerClient", async () => {
+  const { meshHere } = await import("./testing/twoMeshers");
+  return { meshStepFileInWorker: meshHere, cancelMeshWork: () => {} };
+});
 vi.mock("./workers/stepDisplayWorkerClient", () => ({
   readStepFileInDisplayWorker: async (content: Uint8Array) => {
     const { default: occtImport } = await import("occt-import-js");
@@ -42,7 +39,8 @@ const PARTS = {
   narrowLap: async () => stepPart(await generateLappedPlatesStep(0.1), 14),
   roller: async () => stepPart(await generateRollerOnPlateStep(), 12),
   longBar: async () => stepPart(await generateLongBarStep(), 8),
-  slotted: async () => stepPart(await generateSlottedBlockStep(), 15),
+  // The elements of ours are too flat in so narrow a slot.
+  slotted: async () => ({ ...await stepPart(await generateSlottedBlockStep(), 15), mesher: "gmsh" as const }),
   bracket: () => samplePart("bracket", 16),
   plate: () => samplePart("plate", 16)
 };
@@ -211,7 +209,7 @@ const CASES: Record<PartName, Case[]> = {
     ["tied, load up", { supports: [fixed(face(0))], loads: [force(face(7), Z)], contacts: join("tie", 5, 10) }, "nothing", "refused"]
   ],
   roller: [
-    ["no connection, modal", { type: "modal_analysis", supports: [fixed(face(4))] }, "nothing", "refused"],
+    ["no connection, modal", { type: "modal_analysis", supports: [fixed(face(4))] }, "nothing", "stops: Bodies 1 and 2 touch only along a line or at a point"],
     ["in contact, load on its end", { supports: [fixed(face(4))], loads: [force(face(7), DOWN)], contacts: join("contact", 5, 6) }, "nothing", "accepted"]
   ],
   longBar: [

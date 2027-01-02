@@ -12,7 +12,7 @@ import { loadDisplayLabels, storedEntryLabel, supportDisplayLabels } from "./sup
  * Whether a real mesh exists for the study's current inputs. A study can carry
  * `status: "complete"` with only a preset estimate or a seeded sample summary
  * (no counts from a mesher), which is no mesh. Only a mesher-produced summary
- * (structured Core grid, our own mesher or Gmsh) or a stored volume mesh counts.
+ * (structured Core grid, our own mesher, or Gmsh in an older project) or a stored volume mesh counts.
  */
 export function studyHasGeneratedMesh(study: Pick<Study, "meshSettings">): boolean {
   if (study.meshSettings.status !== "complete") return false;

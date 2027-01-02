@@ -1,15 +1,10 @@
 // Main-thread client for the meshing worker (plan A-M1 spike skeleton).
 // Mirrors performanceClient.ts, with three additions:
 //   - phase-based progress callbacks per request,
-//   - hard cancel via terminate + respawn (gmsh has no cooperative cancel), and
+//   - hard cancel via terminate + respawn (the mesher has no cooperative cancel), and
 //   - eager teardown: the worker is terminated as soon as its request queue
-//     drains, returning the several-hundred-MB gmsh wasm arena to the OS.
-//     wasmMesher.ts must instantiate a fresh gmsh module per mesh anyway
-//     (module reuse crashes gmsh-wasm 0.1.2), so a kept-alive worker only
-//     saved ~100 ms of spawn + a service-worker-cached wasm fetch while
-//     pinning the dead arena in the tab's footprint (measured ~1.1 GB during
-//     meshing on the 100k-DOF bench) — a bad trade on iOS-class devices.
-import type { MeshAttemptContext } from "@openfea/mesh-intake";
+//     drains, which gives the memory of the mesher back to the system. A new
+//     one only costs its start and a fetch from the cache.
 import {
   createMeshWorkerRequest,
   isMeshWorkerFailure,
@@ -26,7 +21,7 @@ import { redactLocalPaths } from "./redactLocalPaths";
 import { isAllocationFailure, reportFailureDiagnostic } from "../diagnosticSink";
 import { workerClientError } from "./workerClientError";
 
-export type MeshProgressListener = (progress: { phase: MeshWorkerPhase; elapsedMs: number; attempt?: MeshAttemptContext }) => void;
+export type MeshProgressListener = (progress: { phase: MeshWorkerPhase; elapsedMs: number }) => void;
 
 type PendingRequest<Operation extends MeshWorkerOperation = MeshWorkerOperation> = {
   operation: Operation;
@@ -38,6 +33,12 @@ type PendingRequest<Operation extends MeshWorkerOperation = MeshWorkerOperation>
 
 /** The `code` of the error when the time ran out, and nobody stopped the mesher. */
 const MESH_TIMEOUT_CODE = "timeout";
+/** How long each request may take, and what to say when it took longer. */
+const TIME_LIMITS: Record<MeshWorkerOperation, { seconds: number; message: string }> = {
+  inspectStepFile: { seconds: 30, message: "Checking the part took longer than 30 seconds and was stopped." },
+  repairStepFile: { seconds: 120, message: "Closing the gaps took longer than 120 seconds and was stopped. Close them in your CAD program and upload the part again." },
+  meshStepFile: { seconds: 180, message: "The mesher took longer than 180 seconds and was stopped. Use a coarser mesh." }
+};
 
 let workerInstance: Worker | null = null;
 const pendingRequests = new Map<string, PendingRequest>();
@@ -84,8 +85,8 @@ export async function postMeshWorkerRequest<Operation extends MeshWorkerOperatio
   }
   const request = createMeshWorkerRequest(operation, payload);
   return new Promise((resolve, reject) => {
-    const timeoutMs = operation === "inspectStepFile" ? 30_000 : operation === "repairStepFile" ? 120_000 : 180_000;
-    const timeoutId = globalThis.setTimeout(() => cancelMeshWork(`The mesher took longer than ${timeoutMs / 1000} seconds and was stopped. Use a coarser mesh.`, MESH_TIMEOUT_CODE), timeoutMs);
+    const { seconds, message } = TIME_LIMITS[operation];
+    const timeoutId = globalThis.setTimeout(() => cancelMeshWork(message, MESH_TIMEOUT_CODE), 1000 * seconds);
     pendingRequests.set(request.id, { operation, resolve, reject, onProgress, timeoutId } as PendingRequest);
     try {
       worker.postMessage(request, transferablesForMeshWorkerRequest(request));
@@ -99,9 +100,9 @@ export async function postMeshWorkerRequest<Operation extends MeshWorkerOperatio
 }
 
 /**
- * Hard-cancel all in-flight meshing work. gmsh-wasm runs synchronously inside
+ * Hard-cancel all in-flight meshing work. The mesher runs synchronously inside
  * the worker, so the only reliable cancel is terminating the worker; the next
- * request spawns a fresh one (paying WASM init again, ~100 ms plus fetch).
+ * request spawns a fresh one.
  */
 export function cancelMeshWork(reason = "Meshing was stopped.", code?: string): void {
   const error = Object.assign(new Error(reason), code ? { code } : {});
@@ -127,7 +128,7 @@ function getMeshWorker(): Worker | null {
 function handleMeshWorkerMessage(event: MessageEvent<MeshWorkerResponse>) {
   const response = event.data;
   if (isMeshWorkerProgress(response)) {
-    pendingRequests.get(response.id)?.onProgress?.({ phase: response.phase, elapsedMs: response.elapsedMs, ...(response.attempt ? { attempt: response.attempt } : {}) });
+    pendingRequests.get(response.id)?.onProgress?.({ phase: response.phase, elapsedMs: response.elapsedMs });
     return;
   }
   if (!isMeshWorkerSuccess(response) && !isMeshWorkerFailure(response)) return;
@@ -155,8 +156,8 @@ function handleMeshWorkerMessage(event: MessageEvent<MeshWorkerResponse>) {
 /**
  * Terminate the worker once no requests are in flight. The mesh result has
  * already been transferred to the main thread at this point; keeping the
- * worker alive would only pin the dead gmsh module arena (fresh module per
- * mesh is mandatory regardless). The next request respawns via getMeshWorker.
+ * worker alive would only keep its memory. The next request respawns via
+ * getMeshWorker.
  */
 function releaseMeshWorkerIfIdle(): void {
   if (pendingRequests.size > 0) return;

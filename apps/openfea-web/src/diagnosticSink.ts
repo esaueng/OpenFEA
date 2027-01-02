@@ -37,7 +37,7 @@ export function watchWebGlContextLoss(renderer: { domElement: EventTarget & { is
 // Engine signals for a failed allocation, matched locally only and never sent:
 // V8 "Array buffer allocation failed" / "Invalid array buffer length",
 // SpiderMonkey and JavaScriptCore "out of memory", Emscripten "Cannot enlarge
-// memory arrays" / "Aborted(OOM)", C++ std::bad_alloc from gmsh-wasm, and a
+// memory arrays" / "Aborted(OOM)", C++ std::bad_alloc from occt-import-js, and a
 // refused WebAssembly.Memory.grow ("Maximum memory size exceeded").
 const ALLOCATION_FAILURE = /allocation failed|array buffer length|out of memory|enlarge memory|\(oom\)|bad_alloc|maximum memory size/i;
 

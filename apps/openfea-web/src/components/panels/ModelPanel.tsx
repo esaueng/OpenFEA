@@ -6,7 +6,7 @@ import { GEOMETRY_FILE_ACCEPT, PREVIEW_ONLY_GEOMETRY_NOTICE, STL_PREVIEW_SCOPE_N
 import { dimensionValuesForDisplayModel, sizeLabel, unusualSizeWarning } from "../../modelDimensions";
 import { formatModelOrientation, getModelOrientation } from "../../modelOrientation";
 import { massGramsForVolume, sampleSolidVolumeMm3, isSampleProject } from "../../modelPanelState";
-import { REPAIRED_PART_NOTE, repairDoubtSentences } from "../../repairDoubts";
+import { UNCHECKED_PART_NOTE, repairedPartNote } from "../../repairDoubts";
 import { stepGeometryMetadataForProject } from "../../stepGeometryState";
 import { isAnalysisAnswer, type StudyAnswer } from "../../state/answerRule";
 import { formatMass, formatVolume } from "../../unitDisplay";
@@ -24,13 +24,13 @@ const offersFillets = (answer: StudyAnswer) => (isAnalysisAnswer(answer)
   ? answer.buttons.some(({ action }) => action.id === "use_part_with_fillets")
   : answer.openPoints.some(({ id, blocks }) => id === "corner" && blocks));
 
-/** That the part is not as it came, and what of it is a guess. */
-function ClosedGaps({ project }: { project: Project }) {
+/** That the part is not as it came and what of it is a guess, or that nobody could check it. */
+function PartCheckNote({ project }: { project: Project }) {
   const { status, repair } = stepGeometryMetadataForProject(project) ?? {};
+  if (status === "unchecked") return <p className="panel-copy">{UNCHECKED_PART_NOTE}</p>;
   if (status !== "repaired") return null;
-  const doubts = repairDoubtSentences(repair?.doubts);
-  if (!doubts.length) return <p className="panel-copy">{REPAIRED_PART_NOTE}</p>;
-  return <PanelWarning>{["The gaps of this part were closed here.", ...doubts, "Look at the part and compare it with the real one before you rely on the results."].join(" ")}</PanelWarning>;
+  const { text, isGuess } = repairedPartNote(repair);
+  return isGuess ? <PanelWarning>{text}</PanelWarning> : <p className="panel-copy">{text}</p>;
 }
 
 /** The part itself: what was loaded, how big it is, and how to replace it. Samples and built parts come after. */
@@ -58,7 +58,7 @@ export function ModelPanel({ project, displayModel, study, sampleModel, sampleAn
         : hasPart ? "Check that this is the right part: compare its size and shape with the real one before you go on." : "Which part do you want to check? Upload your own, build a simple one, or open a sample."}
     >
       <OpenGaps project={project} study={study} onRepairModel={onRepairModel} isRepairingModel={isRepairingModel} />
-      <ClosedGaps project={project} />
+      <PartCheckNote project={project} />
       {lesson && <p className="panel-copy">{lesson} Press Run simulation to see it. The outline shows how it is set up.</p>}
       {hasPart && (
         <>

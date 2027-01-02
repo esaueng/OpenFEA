@@ -1,52 +1,22 @@
-// Decides who checks a STEP part and who closes its gaps, for all callers: our
-// own reader first, and Gmsh only when ours can not tell. What ours finds
-// wrong with the part itself is an answer, and Gmsh is not asked again. Only
-// that a file is damaged is asked twice: it ends the upload, and Gmsh reads
-// some files in which a few statements are missing.
-// docs/architecture/mesher.md lists what still goes to Gmsh.
-import { CadRefusal, type CadReader, type StepCheck, type StepRepair } from "@openfea/cad";
+// Checks a STEP part and closes its gaps, for all callers. What is wrong with
+// the part itself is an answer. What the reader can not tell is a `CadRefusal`,
+// and then nobody says that the file is bad.
+import type { CadReader, StepCheck, StepRepair } from "@openfea/cad";
 import type { StepGeometryInspectionWithPreview, StepGeometryRepairResult, StepSurfacePreview } from "@openfea/mesh-intake";
-import type { MeshMaker } from "@openfea/schema";
-import { refusalOf } from "../meshMaker";
 
 type Intake = typeof import("@openfea/mesh-intake");
 type LoadCadReader = () => Promise<CadReader>;
-type Answered<Answer> = Answer & { answeredBy: MeshMaker };
 
-export async function inspectStep(intake: Intake, content: Uint8Array, withPreview: boolean, loadCadReader?: LoadCadReader): Promise<Answered<StepGeometryInspectionWithPreview>> {
+export async function inspectStep(intake: Intake, content: Uint8Array, withPreview: boolean, loadCadReader: LoadCadReader): Promise<StepGeometryInspectionWithPreview> {
   intake.assertBoundedStepInput(content);
-  return oursOrGmsh(
-    async () => inspectionOf(intake, await checked(content, withPreview, loadCadReader), withPreview),
-    async () => withPreview ? intake.inspectStepGeometryWithPreview(content) : { inspection: await intake.inspectStepGeometry(content) }
-  );
+  const reader = await loadCadReader();
+  return inspectionOf(intake, reader.checkStep(content, { triangles: withPreview }), withPreview);
 }
 
-export async function repairStep(intake: Intake, content: Uint8Array, loadCadReader?: LoadCadReader): Promise<Answered<StepGeometryRepairResult>> {
+export async function repairStep(intake: Intake, content: Uint8Array, loadCadReader: LoadCadReader): Promise<StepGeometryRepairResult> {
   intake.assertBoundedStepInput(content);
-  return oursOrGmsh(
-    async () => {
-      const reader = await loadCadReader?.();
-      if (!reader?.repairStep) throw new CadRefusal("unsupported", "it can not repair a part");
-      return repairOf(intake, reader.repairStep(content));
-    },
-    () => intake.repairStepGeometry(content)
-  );
-}
-
-async function oursOrGmsh<Answer extends object>(ours: () => Promise<Answer>, gmsh: () => Promise<Answer>): Promise<Answered<Answer>> {
-  try {
-    return { ...await ours(), answeredBy: { name: "openfea" } };
-  } catch (error) {
-    // The part is at fault, not the reader.
-    if (Object(error).name === "StepGeometryError") throw error;
-    return { ...await gmsh(), answeredBy: { name: "gmsh", reason: refusalOf(error) } };
-  }
-}
-
-async function checked(content: Uint8Array, triangles: boolean, loadCadReader?: LoadCadReader): Promise<StepCheck> {
-  const reader = await loadCadReader?.();
-  if (!reader?.checkStep) throw new CadRefusal("unsupported", "it can not check a part");
-  return reader.checkStep(content, { triangles });
+  const reader = await loadCadReader();
+  return repairOf(intake, reader.repairStep(content));
 }
 
 function inspectionOf(intake: Intake, check: StepCheck, withPreview: boolean): StepGeometryInspectionWithPreview {
@@ -56,12 +26,13 @@ function inspectionOf(intake: Intake, check: StepCheck, withPreview: boolean): S
     orphanSurfaceCount: check.looseFaces,
     openBoundaryCurveCount: check.openEdges,
     unreadSurfaceCount: check.unreadFaces,
-    hasBodyWithoutVolume: check.hasSolidWithoutVolume
+    hasBodyWithoutVolume: check.hasSolidWithoutVolume,
+    insideOutVolumeCount: check.insideOutSolids,
+    mixedVolumeCount: check.mixedSolids
   });
   return { inspection, ...(withPreview && check.bodies.length ? { surfacePreview: previewOf(check) } : {}) };
 }
 
-/** Named as Gmsh names them. */
 function previewOf({ bodies, solids }: StepCheck): StepSurfacePreview {
   return {
     meshes: bodies.map(({ positions, indices, faceOffsets }, body) => ({

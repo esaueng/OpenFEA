@@ -32,11 +32,11 @@ export const TOTAL_JS_GZIP_BUDGET_BYTES = 1500 * 1024;
 /**
  * Total bytes the service worker precaches at install.
  *
- * Dominated by the two wasm engines (gmsh ~10.7 MiB compressed, occt ~7.3 MiB),
+ * Dominated by the two wasm engines (occt ~7.3 MiB, our mesher ~3.5 MiB compressed),
  * which are EXEMPT from any shrink expectation and are precached deliberately:
  * `src/lib/offlinePrecache.ts` records the contract that a user who goes
  * offline before their first mesh must still be able to mesh. Moving them to
- * first-use caching would cut install by ~18 MiB and break that promise, so it
+ * first-use caching would cut install by ~11 MiB and break that promise, so it
  * is not a size decision to make here.
  */
 export const PRECACHE_TOTAL_BUDGET_BYTES = 26 * 1024 * 1024;

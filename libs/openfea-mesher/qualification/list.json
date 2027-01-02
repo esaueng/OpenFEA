@@ -57,12 +57,7 @@
     {"name": "fillet-face", "source": "OpenZCAD", "standsFor": ["fillet"], "sizes": {"medium": 2.61, "fine": 1.74}, "maxNodes": 98877},
     {"name": "fillet-into-fillet", "source": "OpenZCAD", "standsFor": ["fillet"], "sizes": {"medium": 3.0, "fine": 2.0}, "maxNodes": 117920},
     {"name": "fillet-variable", "source": "OpenZCAD", "standsFor": ["fillet"], "sizes": {"medium": 3.74, "fine": 2.49}, "maxNodes": 100586},
-    {"name": "loft-square-to-round", "source": "OpenZCAD", "standsFor": ["loft"], "sizes": {"medium": 2.61, "fine": 1.84}, "maxNodes": 113302,
-      "notMeshedYet": {
-        "sizes": ["medium", "fine"],
-        "refusal": "the surface mesh is not usable",
-        "cause": "the loft turns by 135 degrees on its way up, and Remus triangulates each of its 32 twisted faces with 4 triangles at any accuracy, so the mesher starts from triangles that face the wrong way"
-      }},
+    {"name": "loft-square-to-round", "source": "OpenZCAD", "standsFor": ["loft"], "sizes": {"medium": 2.61, "fine": 1.84}, "maxNodes": 113302},
     {"name": "mirrored-clevis", "source": "OpenZCAD", "standsFor": ["hole"], "sizes": {"medium": 3.98, "fine": 2.66}, "maxNodes": 120076},
     {"name": "perforated-plate", "source": "OpenZCAD", "standsFor": ["hole"], "sizes": {"medium": 3.0, "fine": 2.0}, "maxNodes": 160502},
     {"name": "pipe-tee", "source": "OpenZCAD", "standsFor": ["hole"], "sizes": {"medium": 3.04, "fine": 2.0}, "maxNodes": 148743},

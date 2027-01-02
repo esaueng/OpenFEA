@@ -4,7 +4,7 @@
 // - "Works offline" may only be shown once the service worker is ACTIVE.
 //   The generated Workbox SW activates strictly after its install step has
 //   fetched and cached every precache-manifest entry (app shell, all JS/CSS
-//   chunks, gmsh .wasm.gz + manifest, occt wasm — see offlinePrecache.ts),
+//   chunks, our mesher, occt wasm — see offlinePrecache.ts),
 //   so an active SW is an honest "everything needed is cached".
 // - "Getting ready to work offline…" while the first install is still caching.
 // - Nothing at all when there is no service worker (dev, vitest, unsupported

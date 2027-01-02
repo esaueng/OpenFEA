@@ -427,6 +427,24 @@ pub(crate) mod shapes {
             self.to(&Mat4::rotation_y(std::f64::consts::FRAC_PI_2))
         }
 
+        /// What is left of it without a box of 200 x 200 x 100 mm from this height on.
+        fn without(mut self, from: f64) -> Self {
+            let t = &mut self.0;
+            let tool = make_box(t, 200.0, 200.0, 100.0).unwrap();
+            transform_solid(t, tool, &Mat4::translation(-100.0, -100.0, from)).unwrap();
+            self.1 = boolean(t, BooleanOp::Cut, self.1, tool).unwrap();
+            self
+        }
+
+        /// What of it is above this height, and what is below.
+        pub fn above(self, z: f64) -> Self {
+            self.without(z - 100.0)
+        }
+
+        pub fn below(self, z: f64) -> Self {
+            self.without(z)
+        }
+
         /// The same one, moved and turned.
         pub fn elsewhere(mut self) -> Self {
             let to = Mat4::translation(300.0, -70.0, 9.0) * Mat4::rotation_z(0.7);

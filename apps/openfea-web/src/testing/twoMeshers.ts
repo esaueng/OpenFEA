@@ -4,23 +4,26 @@
 import type { SolverSurfaceMesh } from "@openfea/core";
 import { geometrySourceForStudy } from "@openfea/core-adapter";
 import { trySolveOpenFeaCoreStudy } from "@openfea/core-adapter/solve";
-import { CadRefusal } from "@openfea/cad";
 import * as intake from "@openfea/mesh-intake";
 import type { ResultField, StructuralResultSummary, Study } from "@openfea/schema";
 import type { Part, Vec3 } from "../freeMotion.testSupport";
 import { generateWasmMeshForStudy } from "../lib/wasmMeshing";
+import { stepFaceRegistryFromBase64 } from "../stepFaces";
 import { runMeshOperation } from "../workers/meshOperations";
 import type { MeshWorkerPayloads, MeshWorkerResults, MesherName } from "../workers/meshProtocol";
 import { loadCadReaderFromDisk } from "./cadReader";
+import { meshByGmsh } from "./meshByGmsh";
 
-let allowed: MesherName = "openfea";
+/** The study that Gmsh has to mesh, or null where ours has to. */
+let forGmsh: Study | null = null;
 let seconds = 0;
 
 export async function meshHere(payload: MeshWorkerPayloads["meshStepFile"]): Promise<MeshWorkerResults["meshStepFile"]> {
-  if (payload.ownMesher && allowed === "gmsh") throw new CadRefusal("unmeshed", "Gmsh was asked for");
   await loadCadReaderFromDisk();
   const start = performance.now();
-  const result = await runMeshOperation(intake, { id: "1", operation: "meshStepFile", payload }, () => {}, loadCadReaderFromDisk);
+  const result = forGmsh
+    ? await meshByGmsh(payload, forGmsh, await stepFaceRegistryFromBase64(Buffer.from(payload.stepContent).toString("base64")))
+    : await runMeshOperation(intake, { id: "1", operation: "meshStepFile", payload }, () => {}, loadCadReaderFromDisk);
   seconds = (performance.now() - start) / 1000;
   return result as MeshWorkerResults["meshStepFile"];
 }
@@ -28,12 +31,14 @@ export async function meshHere(payload: MeshWorkerPayloads["meshStepFile"]): Pro
 export type Meshed = { study: Study; seconds: number };
 
 /** `by` says who has to make it. Ours refuses what it can not do, and that is an error here. */
-export async function meshBy(by: MesherName, { displayModel }: Part, study: Study): Promise<Meshed> {
-  allowed = by;
-  const result = await generateWasmMeshForStudy({ study, displayModel, geometry: geometrySourceForStudy(study, displayModel) });
-  const mesher = result!.study.meshSettings.summary!.mesher!;
-  if (mesher.name !== by) throw new Error(mesher.reason?.message);
-  return { study: result!.study, seconds };
+export async function meshBy(by: MesherName, { displayModel }: Pick<Part, "displayModel">, study: Study): Promise<Meshed> {
+  forGmsh = by === "gmsh" ? study : null;
+  try {
+    const result = await generateWasmMeshForStudy({ study, displayModel, geometry: geometrySourceForStudy(study, displayModel) });
+    return { study: result!.study, seconds };
+  } finally {
+    forGmsh = null;
+  }
 }
 
 /** A place on a flat face and the axis across it, in mm. */

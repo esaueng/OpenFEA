@@ -14,7 +14,7 @@ flowchart TB
     kernel["kernel in WebAssembly<br/>factorization, eigenvalues, elements"]
   end
   subgraph meshing["Mesh worker"]
-    intake["mesh-intake<br/>Gmsh in WebAssembly"]
+    intake["cad in WebAssembly<br/>our mesher and STEP reader"]
   end
   helpers["Kernel helper workers"]
 
@@ -56,9 +56,12 @@ geometry, mesh, load, or result is sent to a server for computation.
   single-threaded and a multithreaded build. It holds the sparse factorization,
   the multigrid solver, the eigenvalue solver and the element matrices. See
   [numerical-kernel.md](../architecture/numerical-kernel.md).
-- `@openfea/mesh-intake` provides WebAssembly Gmsh geometry-to-volume-mesh
-  execution. It returns the mesh with the CAD face id of every boundary facet
-  and knows nothing about materials, supports or loads.
+- `@openfea/cad` is Rust compiled to WebAssembly. It reads a STEP file, checks
+  and repairs it, and meshes it with `@openfea/mesher`. See
+  [mesher.md](../architecture/mesher.md).
+- `@openfea/mesh-intake` turns that mesh into a volume mesh with the CAD face id
+  of every boundary facet, and judges its quality. It knows nothing about
+  materials, supports or loads. Its subpath `gmsh` runs Gmsh for the tests only.
 - `@openfea/solve-pipeline` is the way from a Core model to a result that may be
   shown. It applies the browser limits, runs the solver, stamps the versions
   and refuses a result that `validateCoreResult` finds incomplete.

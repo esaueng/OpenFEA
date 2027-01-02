@@ -1,25 +1,28 @@
 // The bracket sample through the app's own path: our mesher meshes it at every
-// size that can be asked for, and Gmsh is never asked. Only the message
-// plumbing of the mesh worker is replaced.
+// size that can be asked for. Only the message plumbing of the mesh worker is
+// replaced.
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import * as intake from "@openfea/mesh-intake";
 import { geometrySourceForStudy } from "@openfea/core-adapter";
 import type { DisplayModel, MeshQuality, Project, Study } from "@openfea/schema";
 import { BRACKET_CORE_CLOUD_GEOMETRY, BRACKET_GEOMETRY_MIGRATION_NOTE } from "../bracketGeometryMigration";
+import { BRACKET_FACE_IDS, BRACKET_STEP } from "../bracketSolid";
 import { createLocalSampleProject, openLocalProjectPayload } from "../localProjectFactory";
 import { meshPlanForStudy } from "../meshPlan";
 import { buildLocalProjectFile } from "../projectFile";
 import { readStepFileForDisplay } from "../stepDisplayTessellation";
+import { stepFaceRegistryFromBase64 } from "../stepFaces";
 import { bracketStudyByGmsh } from "../testing/bracketByGmsh";
 import { loadCadReaderFromDisk } from "../testing/cadReader";
+import { meshByGmsh } from "../testing/meshByGmsh";
 import { runMeshOperation } from "../workers/meshOperations";
-import type { MeshWorkerPayloads } from "../workers/meshProtocol";
+import { unpackCoreVolumeMeshArtifact, type MeshWorkerPayloads } from "../workers/meshProtocol";
 import { generateMesh } from "./api";
 import { generateWasmMeshForStudy } from "./wasmMeshing";
 
 type Point = [number, number, number];
 type Payload = MeshWorkerPayloads["meshStepFile"];
-const { asked, program } = vi.hoisted(() => ({ asked: [] as string[], program: { isThere: true, asked: 0 } }));
+const { asked, program } = vi.hoisted(() => ({ asked: [] as Payload[], program: { isThere: true } }));
 
 vi.stubGlobal("Worker", class {});
 vi.mock("../workers/stepDisplayWorkerClient", () => ({
@@ -30,11 +33,9 @@ vi.mock("../workers/stepDisplayWorkerClient", () => ({
 }));
 vi.mock("../workers/meshWorkerClient", () => ({
   meshStepFileInWorker: (payload: Payload) => {
-    asked.push(payload.ownMesher ? "openfea" : "gmsh");
-    return runMeshOperation(intake, { id: "1", operation: "meshStepFile", payload }, () => {}, () => {
-      program.asked += 1;
-      return program.isThere ? loadCadReaderFromDisk() : Promise.reject(new Error("its program was not found (HTTP 404)"));
-    });
+    asked.push(payload);
+    return runMeshOperation(intake, { id: "1", operation: "meshStepFile", payload }, () => {}, () =>
+      program.isThere ? loadCadReaderFromDisk() : Promise.reject(new Error("A part of OpenFEA could not be loaded (HTTP 404). Reload the page and try again.")));
   },
   cancelMeshWork: () => {}
 }));
@@ -44,7 +45,7 @@ const [opened] = project.studies as [Study];
 
 beforeEach(() => {
   asked.length = 0;
-  Object.assign(program, { isThere: true, asked: 0 });
+  program.isThere = true;
 });
 
 async function meshed(size: MeshQuality | number, elementOrder = 2, from = opened) {
@@ -58,9 +59,11 @@ async function meshed(size: MeshQuality | number, elementOrder = 2, from = opene
   return { plan, study: result!.study, summary: result!.study.meshSettings.summary! };
 }
 
+type Model = { nodes: { coordinates: ArrayLike<number> }; surfaceFacets: Array<{ nodes: number[]; sourceFaceId?: string }> };
+const modelOf = (study: Study) => (study.meshSettings.summary!.artifacts as { actualCoreModel: { model: Model } }).actualCoreModel.model;
+
 /** Area in mm² and centre in mm of each named face, from the triangles of the mesh. */
-function facesOf(study: Study): Record<string, { area: number; centre: Point }> {
-  const { model } = (study.meshSettings.summary!.artifacts as { actualCoreModel: { model: { nodes: { coordinates: number[] }; surfaceFacets: Array<{ nodes: number[]; sourceFaceId?: string }> } } }).actualCoreModel;
+function facesOf(model: Model): Record<string, { area: number; centre: Point }> {
   const at = (node: number) => [0, 1, 2].map((axis) => 1000 * model.nodes.coordinates[3 * node + axis]!) as Point;
   const faces: Record<string, { area: number; centre: Point }> = {};
   for (const { nodes, sourceFaceId } of model.surfaceFacets) {
@@ -77,7 +80,7 @@ function facesOf(study: Study): Record<string, { area: number; centre: Point }> 
 
 test.each([1, 2].flatMap((order) => ["coarse", "medium", "fine", "ultra", 15, 12, 10, 8, 6, 5, 4, 3].map((size) => [size as MeshQuality | number, order] as const)))("%s with elements of order %i is meshed by our mesher, near the estimate", { timeout: 30_000 }, async (size, order) => {
   const { plan, summary } = await meshed(size, order);
-  expect(asked).toEqual(["openfea"]);
+  expect(asked).toHaveLength(1);
   expect(summary.mesher).toEqual({ name: "openfea" });
   expect(summary.density).toMatchObject({ elementOrder: order, actualMeshSizeMm: plan.sizeMm });
   if (typeof size === "number") expect(plan.sizeMm).toBe(size);
@@ -87,7 +90,7 @@ test.each([1, 2].flatMap((order) => ["coarse", "medium", "fine", "ultra", 15, 12
 
 test("a size that needs more nodes than can be solved gets coarser, and that is said", { timeout: 60_000 }, async () => {
   const { plan, summary } = await meshed(0.9);
-  expect(asked).toEqual(["openfea"]);
+  expect(asked).toHaveLength(1);
   expect(plan.coarser).toMatchObject({ maxNodes: 333_333 });
   expect(summary.nodes).toBeLessThanOrEqual(333_333);
   expect(summary.warnings).toContainEqual(expect.stringMatching(/^A mesh at 0\.9 mm would need more than the 333,333 nodes that can be solved here, so the elements were made 1\.\d+ mm large\./));
@@ -102,31 +105,33 @@ test("a bracket saved with a mesh by Gmsh opens with its supports and loads, and
   expect([saved.constraints, saved.loads, saved.namedSelections]).toEqual([opened.constraints, opened.loads, opened.namedSelections]);
 
   const again = await meshed("medium", 2, saved);
-  expect(asked).toEqual(["openfea"]);
-  const [before, after] = [facesOf(study), facesOf(again.study)];
+  expect(asked).toHaveLength(1);
+  const [before, after] = [facesOf(modelOf(study)), facesOf(modelOf(again.study))];
   for (const face of ["face-base-left", "face-load-top"]) {
     expect(before[face]!.area, face).toBeGreaterThan(100);
     expect(Math.abs(after[face]!.area / before[face]!.area - 1), face).toBeLessThan(0.01);
   }
 });
 
-test("Gmsh makes the mesh while the program of ours cannot be loaded, with the same faces, and the next mesh asks for it again", { timeout: 60_000 }, async () => {
-  program.isThere = false;
-  const { study, summary } = await meshed("medium");
-  expect(asked).toEqual(["openfea", "gmsh"]);
-  expect(summary).toMatchObject({ source: "wasm_gmsh", mesher: { name: "gmsh", reason: { code: "stopped", message: "ours gave none: its program was not found (HTTP 404)" } } });
-  // The panel shows the size Gmsh was asked for.
-  expect(meshPlanForStudy(study, displayModel, null)?.sizeMm).toBe(summary.density!.requestedMeshSizeMm);
-
-  program.isThere = true;
-  const again = await meshed("medium");
-  expect([program.asked, again.summary.mesher]).toEqual([2, { name: "openfea" }]);
-  const [byGmsh, byOurs] = [facesOf(study), facesOf(again.study)];
+test("has its faces where Gmsh has them", async () => {
+  const registry = await stepFaceRegistryFromBase64(btoa(BRACKET_STEP));
+  const reference = unpackCoreVolumeMeshArtifact((await meshByGmsh({ stepContent: new TextEncoder().encode(BRACKET_STEP).buffer, elementOrder: 2 }, opened, registry)).packed);
+  const nameOf = new Map(registry.faces.map(({ faceId }, at) => [faceId, BRACKET_FACE_IDS[at]!]));
+  const byGmsh = facesOf({ nodes: reference.nodes, surfaceFacets: reference.surfaceFacets.map(({ nodes, sourceFaceId }) => ({ nodes, sourceFaceId: nameOf.get(sourceFaceId!) })) });
+  const byOurs = facesOf(modelOf((await meshed("medium")).study));
   expect(Object.keys(byGmsh).sort()).toEqual(displayModel.faces.map(({ id }) => id).sort());
   for (const [face, { area, centre }] of Object.entries(byOurs)) {
     expect(Math.abs(byGmsh[face]!.area / area - 1), face).toBeLessThan(0.02);
     centre.forEach((value, axis) => expect(Math.abs(byGmsh[face]!.centre[axis]! - value), `${face} along ${"xyz"[axis]}`).toBeLessThan(0.2));
   }
+});
+
+test("says so when the mesher could not be loaded, and the next mesh asks for it again", async () => {
+  program.isThere = false;
+  const shown = () => generateMesh(opened.id, "medium", opened, displayModel);
+  await expect(shown()).rejects.toThrow("A part of OpenFEA could not be loaded (HTTP 404). Reload the page and try again.");
+  program.isThere = true;
+  expect((await shown()).study.meshSettings.summary!.mesher).toEqual({ name: "openfea" });
 });
 
 describe("a bracket of other dimensions", () => {

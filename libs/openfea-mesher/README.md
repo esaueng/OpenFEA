@@ -4,7 +4,7 @@ Meshes an exact solid for the analysis: triangles with every node on the exact
 faces and edges, filled with ten-node tetrahedra. Two Rust crates of our own,
 without OpenCASCADE and Gmsh.
 
-The app meshes STEP parts with one body with it, and the rest with Gmsh. See
+It makes every mesh of a STEP part in the app. Gmsh is only a reference in tests. See
 [Mesher](../../docs/architecture/mesher.md)
 for the method, how accurate it is, and what is missing.
 
@@ -65,7 +65,7 @@ cd libs/openfea-cad && cargo run --release -p openfea-mesher --example mesh_step
 ```
 
 The last but one meshes every part of `qualification/list.json`, which the mesher
-has to pass before it may take the place of Gmsh. A new body in
+has to pass. A new body in
 `qualification/bodies` or a new STEP fixture has to go on that list. See
 [Qualification list](../../docs/architecture/mesher.md#qualification-list).
 
@@ -85,12 +85,6 @@ pnpm build:core
 pnpm --filter @openfea/mesher test:accuracy
 ```
 
-With the feature `joining` it can join the bodies of a file too, which makes the
-file more than twice as large. `cad.wasm` does not have that and refuses `fuse`
-with the code `no-joining`. `build:joining` compiles a file of its own that has
-it, without optimisation, and the last check bends a bar of two joined bodies:
-
-```sh
-pnpm --filter @openfea/mesher build:joining
-pnpm --filter @openfea/mesher test:accuracy:joining
-```
+With the feature `joining`, which `cad.wasm` has, it can join the bodies of a
+file too. That brings in the boolean operations of Remus and makes the file more
+than twice as large. A build without it refuses `fuse` with the code `no-joining`.

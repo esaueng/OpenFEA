@@ -25,7 +25,7 @@ type How = {
 
 export type BodyStudy = {
   name: string;
-  /** Displacement in mm at `tip` and stress in MPa at `probe` on a fine mesh by Gmsh, of 16,000 to 32,000 nodes, or 130,000 with round walls and narrow laps. Missing where only Gmsh can mesh it. */
+  /** Displacement in mm at `tip` and stress in MPa at `probe` on a fine mesh by Gmsh, of 16,000 to 35,000 nodes, or 130,000 with round walls and narrow laps. Missing where only Gmsh connects the bodies. */
   known?: { moved: Vec3; stress: number[] };
   /** How far both may be off, as a share, where the results depend on the mesh for good. */
   within?: number;
@@ -127,7 +127,7 @@ export const BODY_STUDIES: BodyStudy[] = [
   { name: "ThreeBars, two fused and one in contact", known: { moved: [-0.02161, 0, 0.0004303], stress: [-49.97, 0.2808, 0, 0, 0, 0] }, ...row, how: { fixed: [0, 10, 10], load: { on: [90, 10, 10], along: [-1, 0, 0], newtons: 20_000 }, guided: { on: [90, 10, 10], along: ["y", "z"] }, joined: [FIRST_TWO, { type: "contact", faces: [[60, 10, 10, 1], [60, 10, 10, 2]] }] } },
   { name: "RollerOnPlate, tied along its line", within: 0.08, known: { moved: [0.000264, -2.695e-05, -0.0008082], stress: [0.9769, -0.07582, 0, -0.04349, -0.004346, -0.01272] }, ...roller, how: { fixed: [0, 20, 5], load: { on: [40, 20, 16], along: DOWN, newtons: 100 }, joined: [{ type: "tie", faces: [[20, 20, 10, 0], [20, 20, 16, 1]] }] } },
   { name: "RollerOnPlate, no connection", ...roller, how: { fixed: [0, 20, 5], load: { on: [40, 20, 5], along: DOWN, newtons: 100 } } },
-  { name: "OverlappingTBar, no connection", ...overlapping, how: { fixed: [-10, 0, 5], load: { on: [160, 0, 5], along: DOWN, newtons: 200 } } },
+  { name: "OverlappingTBar, no connection", known: { moved: [0.03944, 0, -0.8345], stress: [59.99, 0, 0, 0, 0, 0] }, ...overlapping, how: { fixed: [-10, 0, 5], load: { on: [160, 0, 5], along: DOWN, newtons: 200 } } },
   { name: "box-with-bore, finer at the bore", known: { moved: [0.00755, 0, -0.02976], stress: [32.6, 6.128, 0, 0, 0, 0] }, part: () => fixturePart("box-with-bore", 5), tip: { at: [58, 20, 20], across: 2 }, probe: { at: [12, 20, 20], across: 2 }, how: { fixed: [0, 20, 10], load: { on: [60, 20, 10], along: DOWN, newtons: 2000 }, localSizes: [{ on: [30, 20, 10], mm: 1.5 }] } },
   { name: "box-with-bore, finer at the held face and the top", known: { moved: [0.007548, 0, -0.02976], stress: [32.62, 6.116, 0, 0, 0, -0.0787] }, part: () => fixturePart("box-with-bore", 5), tip: { at: [58, 20, 20], across: 2 }, probe: { at: [12, 20, 20], across: 2 }, how: { fixed: [0, 20, 10], load: { on: [60, 20, 10], along: DOWN, newtons: 2000 }, localSizes: [{ on: [0, 20, 10], mm: 2 }, { on: [30, 20, 20], mm: 3 }] } }
 ];

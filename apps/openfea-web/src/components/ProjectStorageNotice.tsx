@@ -112,7 +112,7 @@ export function ProjectStorageNotice({ preference, busy, recoveryNeeded, analyti
         </span>
       </label>
       <button className="secondary" type="button" disabled={!analyticsEnabled} onClick={downloadDiagnosticReport}>Download diagnostic report</button>
-      <small>Report contains only allowlisted counts from this page since opt-in. Among them is which mesher made each mesh and, where it was Gmsh, a fixed code for the reason. Those mesher counts are only in the report and are never sent. Review the JSON before sharing it yourself. No automatic upload.</small>
+      <small>Report contains only allowlisted counts from this page since opt-in. Among them is how many meshes were made. That count is only in the report and is never sent. Review the JSON before sharing it yourself. No automatic upload.</small>
       <small>Remembered in this browser. Change it anytime from Storage in the project menu. Without either analytics choice, OpenFEA counts only how often it is opened, as a daily total for everyone, and how its server responds. Nothing is stored in your browser for that and nobody is identified. Do Not Track and Global Privacy Control turn off the count of opens.</small>
       <label className="storage-analytics-toggle">
         <input type="checkbox" checked={visits} onChange={(event) => setVisitError(!setVisitConsent(event.currentTarget.checked))} />

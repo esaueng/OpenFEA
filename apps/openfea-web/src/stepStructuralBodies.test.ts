@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { buildStepFaceRegistry, stepAttributionForRegistry } from "./stepFaces";
 import {
   planStepStructuralBodies,
-  stepFuseBodyGroups,
+  stepFuseMeshIndexGroups,
   stepMaterialBodyIdentities,
   stepOwnBodies,
   stepPayloadContacts,
@@ -87,10 +87,8 @@ describe("STEP structural body planning", () => {
     ];
     study.contacts = [{ id: "fuse-1", status: "ready", type: "fuse", source: "fuse-source", target: "fuse-target", kinematics: "small_sliding" }];
 
-    expect(stepFuseBodyGroups(study, registry)).toEqual([[
-      { min: [0, 0, 0], max: [2, 2, 1] },
-      { min: [2, 0, 0], max: [4, 2, 1] }
-    ]]);
+    expect(stepFuseMeshIndexGroups(study, registry)).toEqual([[0, 1]]);
+    expect(stepOwnBodies(study, registry, null)).toEqual({ faceCounts: [1, 1, 1], share: [[0, 1]] });
     expect(planStepStructuralBodies(study, registry)).toBeNull();
   });
 
@@ -134,6 +132,11 @@ describe("STEP structural body planning", () => {
     expect(share(["contact", 0, 1], ["fuse", 2, 1])).toEqual([[2, 1]]);
     expect(share(["fuse", 0, 1], ["fuse", 1, 2])).toEqual([[0, 1, 2]]);
 
+    // Bodies with the same number are of one material, which matters where they overlap.
+    const of = (...ids: string[]): Study => ({ ...connected(), materialAssignments: ids.map((materialId, body) => ({ id: `material-${body}`, materialId, bodyId: `step-object-${body + 1}`, selectionRef: "", parameters: {}, status: "ready" })) });
+    expect(stepOwnBodies(of("steel", "aluminum", "steel"), registry, null)!.materials).toEqual([0, 1, 0]);
+    expect(stepOwnBodies(of("steel", "steel", "steel"), registry, null)).not.toHaveProperty("materials");
+
     const study = payloadStudy();
     expect(stepOwnBodies(study, registry, planStepStructuralBodies(study, registry))).toEqual({ faceCounts: [1, 1, 1], only: [0], share: false });
     const single = buildStepFaceRegistry([oneFaceBody([[0, 0, 0], [2, 0, 0], [0, 2, 0]], [0, 0, 1])]);
@@ -163,7 +166,7 @@ describe("STEP structural body planning", () => {
       });
     }
 
-    const groups = stepFuseBodyGroups(study, registry);
+    const groups = stepFuseMeshIndexGroups(study, registry);
 
     expect(groups).toHaveLength(1);
     expect(groups[0]).toHaveLength(bodyCount);
@@ -175,6 +178,7 @@ function payloadStudy(): Study {
     id: "study-payload",
     projectId: "project-payload",
     type: "dynamic_structural",
+    materialAssignments: [],
     namedSelections: [
       faceSelection("selection-tray-support", "step-face-0"),
       faceSelection("selection-rod-top", "step-face-1")

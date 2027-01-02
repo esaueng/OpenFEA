@@ -3,16 +3,18 @@
 //
 // 1. Dist audit — parse the Workbox precache manifest out of dist/sw.js and
 //    assert it covers every JS/CSS chunk, the app shell, and the wasm assets
-//    (gmsh-core-<hash>.wasm.gz + assets/gmsh-wasm.json + occt wasm), and that
-//    it does NOT reference the raw gmsh-core-<hash>.wasm that
-//    compressGmshWasmForDeploy deletes in closeBundle. This is the guard for
-//    the closeBundle ordering trap: vite-plugin-pwa must glob dist AFTER the
-//    compress plugin rewrote it.
+//    (openfea-cad-<hash>.wasm.gz + occt wasm), and that no file of Gmsh is in
+//    the build. It meshed for the app until January 2027.
 // 2. Browser proof — spawn `vite preview` + headless Chrome, load the app
 //    once online, wait for the service worker to activate (= full precache,
-//    wasm included) and for the footer to say "Works offline". Verify that
+//    wasm included) and for the footer to say "Works offline". The cache holds
+//    a file of Gmsh from an older version before that, and has to lose it.
+//    Verify that
 //    health/API navigations still reach the fixture origin as uncached JSON,
-//    rather than the service-worker app shell. Then KILL the
+//    rather than the service-worker app shell. Then put a web page in the
+//    place of the stored openfea-cad-<hash>.wasm.gz: with the server a STEP part
+//    still has to be meshed, without it the user has to read why not. Put the
+//    good copy back. KILL the
 //    server, force CDP network emulation offline, reload ?meshProof=run and
 //    run the bracket study end-to-end (wasm mesh -> local solve), then
 //    ?meshProof=step, a STEP part that our own mesher meshes, and
@@ -38,6 +40,15 @@ const CDP_PORT = Number(process.env.CDP_PORT ?? 9334);
 const TIMEOUT_MS = Number(process.env.PROOF_TIMEOUT_MS ?? 240_000);
 // The load of the bracket sample (apps/openfea-web/src/sampleStudies.ts).
 const APPLIED_NEWTONS = 1_000;
+
+const CAD_WASM = /(^|\/)openfea-cad-[^/]*\.wasm\.gz$/;
+/** Takes the place of the mesh worker in a build with VITE_WASM_MESHING=0. */
+const MESHING_IS_OFF = /(^|\/)meshWorkerClient\.disabled-[^/]*\.js$/;
+/** What somebody reads who has no good copy of it and no connection (cadWasmBinary.ts). */
+const NO_CAD_WASM = "The STEP reader and mesher could not be loaded (no answer). Check the connection, then reload the page and try again.";
+const GMSH_FILE = /gmsh/i;
+/** What an installed older version kept for meshing. */
+const OLD_GMSH_FILE = "/assets/gmsh-core-HGUso1mk.wasm.gz";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 const distDir = join(repoRoot, "apps/openfea-web/dist");
@@ -78,27 +89,21 @@ function auditDist() {
 
   const distFiles = listDistFiles(distDir);
   const swMachinery = /(^|\/)(sw\.js|workbox-[^/]*\.js|registerSW\.js)$/;
-  const rawGmsh = /(^|\/)gmsh-core-[^/]*\.wasm$/;
   const required = distFiles
-    .filter((file) => !swMachinery.test(file) && !rawGmsh.test(file))
-    .filter((file) => /\.(js|css|html|png|wasm|webmanifest)$/.test(file) || /gmsh-core-[^/]*\.wasm\.gz$/.test(file) || file === "assets/gmsh-wasm.json");
+    .filter((file) => !swMachinery.test(file))
+    .filter((file) => /\.(js|mjs|css|html|png|wasm|wasm\.gz|webmanifest)$/.test(file));
 
   const missing = required.filter((file) => !precached.has(file));
-  const forbidden = [...precached].filter((url) => rawGmsh.test(url));
-  const rawInDist = distFiles.filter((file) => rawGmsh.test(file));
-  const hasGmsh = distFiles.some((file) => /gmsh-core-[^/]*\.wasm\.gz$/.test(file));
+  const ofGmsh = [...new Set([...precached, ...distFiles])].filter((file) => GMSH_FILE.test(file));
+  const meshes = !distFiles.some((file) => MESHING_IS_OFF.test(file));
 
   console.log(`[dist] precache entries: ${entries.length}`);
-  console.log(`[dist] wasm entries: ${[...precached].filter((url) => url.includes(".wasm")).join(", ") || "(none — flag-off build)"}`);
+  console.log(`[dist] wasm entries: ${[...precached].filter((url) => url.includes(".wasm")).join(", ") || "(none)"}`);
   if (missing.length) throw new Error(`precache manifest is missing required offline assets: ${missing.join(", ")}`);
-  if (forbidden.length) throw new Error(`precache manifest references the deleted raw gmsh wasm: ${forbidden.join(", ")}`);
-  if (rawInDist.length) throw new Error(`raw gmsh wasm still present in dist (compress plugin did not run): ${rawInDist.join(", ")}`);
-  const manifestEntry = entries.find((entry) => entry.url.replace(/^\//, "") === "assets/gmsh-wasm.json");
-  if (hasGmsh && !manifestEntry?.revision) {
-    throw new Error("assets/gmsh-wasm.json is precached without a content revision; updates would pin a stale manifest.");
-  }
-  console.log("[dist] audit OK: shell + all chunks + wasm assets precached; raw gmsh wasm absent.");
-  return hasGmsh;
+  if (ofGmsh.length) throw new Error(`files of Gmsh are in the build: ${ofGmsh.join(", ")}`);
+  if (!distFiles.some((file) => CAD_WASM.test(file))) throw new Error("openfea-cad-*.wasm.gz, with the STEP reader and the mesher, is not in the build.");
+  console.log("[dist] audit OK: shell + all chunks + wasm assets precached; nothing of Gmsh.");
+  return meshes;
 }
 
 // ── Process + CDP helpers ───────────────────────────────────────────────────
@@ -198,9 +203,12 @@ import config from ${JSON.stringify(join(repoRoot, "apps/openfea-web/vite.config
 export default { ...config, plugins: [...config.plugins, {
   name: "offline-proof-worker-routes",
   configurePreviewServer(server) {
+    const askedForCad = [];
     server.middlewares.use((request, response, next) => {
       const path = new URL(request.url, "http://proof.invalid").pathname;
+      if (/\\/openfea-cad-[^/]*\\.wasm\\.gz$/.test(path)) askedForCad.push(request.url);
       const bodies = {
+        "/__offline_proof_cad__": askedForCad,
         "/health": { ok: true, mode: "cloudflare-worker", service: "openfea-web", solverRuntime: "browser-openfea-core" },
         "/healthz": { status: "ok", service: "openfea" },
         "/api/__offline_proof__": { error: "Worker route not found" }
@@ -262,6 +270,15 @@ export default { ...config, plugins: [...config.plugins, {
     postOfflineFailures.push({ url: requests.get(params.requestId) ?? "(unknown)", error: params.errorText });
   });
 
+  // A returning user: an older version left a file of Gmsh in the cache of the app.
+  await cdp.send("Page.navigate", { url: `http://localhost:${PORT}/openfea-logo.png` });
+  await waitFor("an older cache", () => evaluate(cdp, `(async () => {
+    if (location.pathname !== "/openfea-logo.png") return false;
+    const cache = await caches.open("workbox-precache-v2-" + location.origin + "/");
+    await cache.put("${OLD_GMSH_FILE}", new Response("old"));
+    return true;
+  })()`));
+
   // Online pass: install the SW, wait for full precache + honest indicator.
   await cdp.send("Page.navigate", { url: `http://localhost:${PORT}/` });
   const cacheReport = await waitFor(
@@ -286,14 +303,14 @@ export default { ...config, plugins: [...config.plugins, {
     1_000
   );
   const cached = new Set(cacheReport.cached);
-  const mustBeCached = ["/index.html", "/assets/gmsh-wasm.json"];
-  const cachedGz = cacheReport.cached.filter((url) => /gmsh-core-.*\.wasm\.gz$/.test(url));
+  const cachedMesher = cacheReport.cached.filter((url) => CAD_WASM.test(url));
   const cachedOcct = cacheReport.cached.filter((url) => /occt-import-js-.*\.wasm$/.test(url));
-  for (const url of mustBeCached) if (!cached.has(url)) throw new Error(`SW active but ${url} not in CacheStorage.`);
-  if (!cachedGz.length) throw new Error("SW active but no gmsh-core-*.wasm.gz in CacheStorage.");
+  if (!cached.has("/index.html")) throw new Error("SW active but /index.html not in CacheStorage.");
+  if (!cachedMesher.length) throw new Error("SW active but no openfea-cad-*.wasm.gz in CacheStorage.");
   if (!cachedOcct.length) throw new Error("SW active but no occt-import-js-*.wasm in CacheStorage.");
-  if (!cacheReport.cached.some((url) => /openfea-cad-.*\.wasm\.gz$/.test(url))) throw new Error("SW active but no openfea-cad-*.wasm.gz in CacheStorage.");
-  console.log(`[online] SW active; ${cacheReport.cached.length} cached URLs incl. ${cachedGz[0]} and ${cachedOcct[0]}`);
+  const ofGmsh = cacheReport.cached.filter((url) => GMSH_FILE.test(url));
+  if (ofGmsh.length) throw new Error(`SW active, and files of Gmsh are still cached: ${ofGmsh.join(", ")}`);
+  console.log(`[online] SW active; ${cacheReport.cached.length} cached URLs incl. ${cachedMesher[0]} and ${cachedOcct[0]}, and the older file of Gmsh is gone`);
 
   const footerText = await waitFor(
     "footer offline indicator",
@@ -330,6 +347,40 @@ export default { ...config, plugins: [...config.plugins, {
     console.log(`[online] ${path}: network JSON ${response.status}, no-store, not served by SW`);
   }
 
+  const proofRun = async (label, mode, field) => {
+    await cdp.send("Page.navigate", { url: `http://localhost:${PORT}/?meshProof=${mode}` });
+    return waitFor(
+      label,
+      async () => {
+        const value = await evaluate(cdp, `window.__openfeaMeshProof?.${field} ? JSON.stringify(window.__openfeaMeshProof.${field}) : null`);
+        return value ? JSON.parse(value) : null;
+      },
+      TIMEOUT_MS,
+      1_000
+    );
+  };
+
+  // A stored copy that is no good, as a site leaves it that answered with its page.
+  // The service worker gives it to every request for that address.
+  const askedForCad = async () => (await fetch(`http://localhost:${PORT}/__offline_proof_cad__`)).json();
+  const storedCad = (does) => evaluate(cdp, `(async () => {
+    const [precache] = (await caches.keys()).filter((name) => name.startsWith("workbox-precache"));
+    const cache = await caches.open(precache), good = await caches.open("offline-proof-good-copy");
+    const entry = (await cache.keys()).find(({ url }) => ${CAD_WASM}.test(new URL(url).pathname));
+    ${does}
+  })()`);
+  await storedCad(`
+    await good.put(entry, await cache.match(entry));
+    await cache.put(entry, new Response("<!doctype html><title>OpenFEA</title>", { headers: { "content-type": "text/html" } }));`);
+  const askedBefore = (await askedForCad()).length;
+  const healed = await proofRun("STEP mesh with a bad stored copy", "step", "lastStepResult");
+  const askedAgain = (await askedForCad()).slice(askedBefore);
+  console.log(`[bad copy, online] STEP part: mesher ${healed.mesher}, ${healed.nodeCount} nodes; the server was asked for ${askedAgain.join(", ") || "nothing"}${healed.ok ? "" : `; ${healed.error}`}`);
+  if (!healed.ok || healed.mesher !== "openfea") throw new Error(`a bad stored copy of the STEP reader and mesher stops it, although the server has a good one: ${healed.error?.split("\n")[0] ?? healed.mesher}`);
+  if (!askedAgain.length || askedAgain.some((url) => !url.endsWith("?again"))) throw new Error(`the server was asked for ${JSON.stringify(askedAgain)} and not for the second address alone.`);
+  const keptAgain = await evaluate(cdp, `(async () => (await Promise.all((await caches.keys()).map(async (name) => (await (await caches.open(name)).keys()).map(({ url }) => url)))).flat().filter((url) => url.includes("?again")))()`);
+  if (keptAgain.length) throw new Error(`the service worker stored the second address: ${keptAgain.join(", ")}`);
+
   // Go offline for real: dead server + CDP network emulation.
   killChild(preview);
   const serverDead = await waitFor(
@@ -347,24 +398,17 @@ export default { ...config, plugins: [...config.plugins, {
   offline = true;
   console.log("[offline] preview server killed + CDP network emulation offline:true");
 
+  const unhealed = await proofRun("offline STEP mesh with a bad stored copy", "step", "lastStepResult");
+  console.log(`[bad copy, offline] ${unhealed.ok ? "meshed" : unhealed.error?.split("\n")[0]}`);
+  if (unhealed.ok || !unhealed.error?.startsWith(NO_CAD_WASM)) throw new Error(`without a good copy and a connection the user does not read "${NO_CAD_WASM}"`);
+  await storedCad(`await cache.put(entry, await good.match(entry)); await caches.delete("offline-proof-good-copy");`);
+
   // Offline pass: reload straight into the production run proof.
-  const proofOffline = async (label, mode, field) => {
-    await cdp.send("Page.navigate", { url: `http://localhost:${PORT}/?meshProof=${mode}` });
-    return waitFor(
-      label,
-      async () => {
-        const value = await evaluate(cdp, `window.__openfeaMeshProof?.${field} ? JSON.stringify(window.__openfeaMeshProof.${field}) : null`);
-        return value ? JSON.parse(value) : null;
-      },
-      TIMEOUT_MS,
-      1_000
-    );
-  };
-  const result = await proofOffline("offline bracket mesh+solve run", "run", "lastRunResult");
+  const result = await proofRun("offline bracket mesh+solve run", "run", "lastRunResult");
   console.log("[offline] run result:", JSON.stringify(result, null, 2));
-  const step = await proofOffline("offline STEP mesh+solve", "step", "lastStepResult");
+  const step = await proofRun("offline STEP mesh+solve", "step", "lastStepResult");
   console.log(`[offline] STEP part: mesher ${step.mesher}, ${step.nodeCount} nodes, reaction ${step.solve?.reactionForce} N${step.ok ? "" : `, ${step.error}`}`);
-  const sized = await proofOffline("offline mesh with a local size", "localsizing", "lastLocalSizingResult");
+  const sized = await proofRun("offline mesh with a local size", "localsizing", "lastLocalSizingResult");
   console.log(`[offline] local size: mesher ${sized.mesher}, ${sized.localElementCount} elements against ${sized.uniformElementCount}${sized.ok ? "" : `, ${sized.error}`}`);
   const networkServed = postOfflineResponses.filter((entry) => !entry.fromServiceWorker && /^https?:/.test(entry.url));
   console.log(`[offline] responses: ${postOfflineResponses.length} total, ${postOfflineResponses.filter((entry) => entry.fromServiceWorker).length} from SW, ${networkServed.length} from network`);
@@ -393,9 +437,9 @@ export default { ...config, plugins: [...config.plugins, {
 }
 
 try {
-  const hasGmsh = auditDist();
-  if (!hasGmsh) {
-    console.log("OFFLINEPROOF NOTE: flag-off dist (no gmsh assets) — dist audit only, browser proof needs the default build.");
+  const meshes = auditDist();
+  if (!meshes) {
+    console.log("OFFLINEPROOF NOTE: flag-off dist (VITE_WASM_MESHING=0) — dist audit only, browser proof needs the default build.");
     process.exit(0);
   }
   await browserProof();

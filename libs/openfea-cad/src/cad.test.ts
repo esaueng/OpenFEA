@@ -173,6 +173,8 @@ describe("STEP import with Remus", () => {
     const turned = step.replace(/(ORIENTED_CLOSED_SHELL\([^)]*),\.F\.\)/, "$1,.T.)");
     expect(turned).not.toBe(step);
     expect(refusalOf(turned)).toBe("unsupported");
+    // With all its faces the other way round it is the same part, inside out.
+    expect(refusalOf(step.replace(/(=\s*ADVANCED_FACE\([^;]*\.)([TF])(\.\))/g, (_, head: string, sense: string, tail: string) => `${head}${sense === "T" ? "F" : "T"}${tail}`))).toBe("inside-out");
   });
 
   /** What the reader says of a file with these entities and one representation of `items`. `unreadable` is what a file gets that passes the check. */

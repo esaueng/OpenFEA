@@ -19,10 +19,9 @@ import { beforeAll, describe, expect, it } from "vitest";
 import {
   attributeFacetsToStepFaces,
   enforceWasmMeshQualityGate,
-  generateBoxWithBoreStep,
-  meshStepToMshV2,
   parseGmshMeshToCoreVolumeMesh
 } from "@openfea/mesh-intake";
+import { generateBoxWithBoreStep, meshStepToMshV2 } from "@openfea/mesh-intake/gmsh";
 import { BROWSER_SOLVE_LIMITS, solveStudyModelWithCorePipeline } from "@openfea/solve-pipeline";
 import type { MeshLocalSize, Study } from "@openfea/schema";
 import { buildStepFaceRegistry, stepAttributionForRegistry, type StepFaceRecord, type StepFaceRegistry } from "../stepFaces";
