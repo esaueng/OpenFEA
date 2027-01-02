@@ -28,7 +28,7 @@
     "@react-three/fiber": "^9.8.2",
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.9",
-    "lucide-react": "^1.95.0",
+    "lucide-react": "^1.97.0",
     "occt-import-js": "^0.0.23",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
@@ -44,7 +44,7 @@
     "@vitejs/plugin-react": "^6.4.0",
     "fake-indexeddb": "^6.2.9",
     "happy-dom": "^21.0.4",
-    "vite": "^8.4.5",
+    "vite": "^8.4.6",
     "vite-plugin-pwa": "2.0.0",
     "workbox-window": "7.4.1"
   },
