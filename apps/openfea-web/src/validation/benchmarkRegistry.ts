@@ -65,7 +65,7 @@ export const VALIDATION_BENCHMARKS: readonly ValidationBenchmarkDefinition[] = [
       benchmarkId: "plate-with-hole",
       passed: true,
       measuredAt: MESHED_MEASURED_AT,
-      durationMs: 8928,
+      durationMs: 687,
       metrics: [
         { id: "kt", label: "Net-section Kt", value: 2.446, units: "", reference: 2.422, tolerancePercent: 3 },
         { id: "reaction", label: "Reaction", value: 1000, units: "N", reference: 1000, tolerancePercent: 0.1 },
@@ -88,11 +88,11 @@ export const VALIDATION_BENCHMARKS: readonly ValidationBenchmarkDefinition[] = [
       benchmarkId: "scale-100k",
       passed: true,
       measuredAt: MESHED_MEASURED_AT,
-      durationMs: 12545,
+      durationMs: 3449,
       metrics: [
         { id: "dofs", label: "Degrees of freedom", value: 100503, units: "DOF" },
         { id: "reaction", label: "Reaction", value: 500, units: "N", reference: 500, tolerancePercent: 0.1 },
-        { id: "solve-time", label: "Solve time", value: 12.545, units: "s" }
+        { id: "solve-time", label: "Solve time", value: 2.683, units: "s" }
       ],
       details: ["33,501 Tet10 nodes", "22,504 elements", "Below the 1,000,000 DOF limit"]
     }

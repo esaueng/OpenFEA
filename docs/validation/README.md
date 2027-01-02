@@ -156,7 +156,7 @@ Limits: faces only (the STEP face registry has no B-rep edge ids); a face split 
 
 ## In-App Validation Gallery
 
-The gallery's accuracy cases are judged where a closed-form answer exists, at tolerances of 3% or less (`apps/openfea-web/src/validation/`). The plate is a STEP file that comes with the app (`plateWithHole.step`), and our own mesher meshes it: 1.5 mm on the wall of the hole, growing to 6 mm, which gives 4,604 nodes and 2,262 elements. The third case is about scale: our mesher gives the box with a bore 33,501 nodes and so 100,503 unknowns at 2.54 mm, and the reaction has to be the load of 500 N to 0.1%. Meshing and solving it took 4.3 s in Chromium on a desktop computer. No case loads Gmsh. `runValidationBenchmark.test.ts` runs all three and fails if a checked-in baseline drifts more than 0.5% from what the build measures; times are not compared.
+The gallery's accuracy cases are judged where a closed-form answer exists, at tolerances of 3% or less (`apps/openfea-web/src/validation/`). The plate is a STEP file that comes with the app (`plateWithHole.step`), and our own mesher meshes it: 1.5 mm on the wall of the hole, growing to 6 mm, which gives 4,604 nodes and 2,262 elements. The third case is about scale: our mesher gives the box with a bore 33,501 nodes and so 100,503 unknowns at 2.54 mm, and the reaction has to be the load of 500 N to 0.1%. Meshing and solving it took 3.4 to 3.7 s in Chromium on a desktop computer, 2.7 s of it the solve. No case loads Gmsh. `runValidationBenchmark.test.ts` runs all three and fails if a checked-in baseline drifts more than 0.5% from what the build measures; times are not compared.
 
 | Case | Quantity | Reference | Measured | Tolerance |
 | --- | --- | --- | --- | --- |
