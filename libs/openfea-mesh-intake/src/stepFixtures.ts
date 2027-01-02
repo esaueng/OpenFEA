@@ -368,6 +368,23 @@ export async function generateSameBodyTwiceStep(shape: "block" | "ball" = "block
   });
 }
 
+/** The same 10 mm cube twice. */
+export async function generateSameCubeTwiceStep(): Promise<string> {
+  return withOccSession((gmsh) => {
+    for (let time = 0; time < 2; time += 1) gmsh.model.occ.addBox(0, 0, 0, 10, 10, 10);
+    gmsh.model.occ.synchronize();
+  });
+}
+
+/** Three UNFUSED bodies: the same 20x20x10 mm block twice, on a 40x40x10 mm plate that comes last in the file. */
+export async function generateSameBlockTwiceOnPlateStep(): Promise<string> {
+  return withOccSession((gmsh) => {
+    for (let time = 0; time < 2; time += 1) gmsh.model.occ.addBox(10, 10, 0, 20, 20, 10);
+    gmsh.model.occ.addBox(0, 0, -10, 40, 40, 10);
+    gmsh.model.occ.synchronize();
+  });
+}
+
 /** Three UNFUSED bodies: two 20 mm cubes on a 60x60x10 mm plate that touch each other only along one upright edge, at x = y = 30. */
 export async function generateCornerBlocksStep(): Promise<string> {
   return withOccSession((gmsh) => {

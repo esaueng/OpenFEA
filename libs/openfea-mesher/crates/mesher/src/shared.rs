@@ -1612,6 +1612,55 @@ mod tests {
         }
     }
 
+    /// The same block twice, with elements so large that every node is a corner.
+    #[test]
+    fn the_same_block_twice_is_an_overlap_at_any_size() {
+        let block = || shapes::block([10.0, 10.0, 10.0]);
+        for size in [2.0, 6.0, 8.0, 10.0, 15.0] {
+            let found = defect(mesh(&[block(), block()], &MeshOptions::new(size)));
+            assert!(matches!(found.1, WallDefect::Overlap { .. }), "{found:?}");
+            assert_eq!(found.0, [0, 1]);
+        }
+    }
+
+    /// Both have a wall with the plate in the same place. The plate is no part of what is
+    /// wrong, wherever it is in the file.
+    #[test]
+    fn the_same_block_twice_on_a_plate_is_an_overlap_in_any_order() {
+        let plate = || shapes::block([40.0, 40.0, 10.0]).moved([0.0, 0.0, -10.0]);
+        let block = || shapes::block([20.0, 20.0, 10.0]).moved([10.0, 10.0, 0.0]);
+        for size in [3.0, 5.0, 8.0] {
+            for (parts, twice) in [
+                ([plate(), block(), block()], [1, 2]),
+                ([block(), plate(), block()], [0, 2]),
+                ([block(), block(), plate()], [0, 1]),
+            ] {
+                let found = defect(mesh(&parts, &MeshOptions::new(size)));
+                let is_overlap = matches!(found.1, WallDefect::Overlap { .. });
+                assert!(is_overlap, "{twice:?}, {size}: {found:?}");
+                assert_eq!(found.0, twice, "{size}");
+            }
+        }
+    }
+
+    /// The two round faces are on one surface with the same border and the same side
+    /// outwards, as those of the same ball twice. They are on different sides of it.
+    #[test]
+    fn two_halves_of_a_ball_are_no_overlap() {
+        let whole = || shapes::sphere(10.0, 16);
+        let halves = || [whole().above(0.0), whole().below(0.0)];
+        for size in [3.0, 8.0] {
+            let made = mesh(&halves(), &MeshOptions::new(size)).unwrap();
+            let found = walls(&made);
+            assert_eq!(found.len(), 1);
+            about(found[0].1, 100.0 * PI, 0.06);
+            let [one, _] = halves();
+            let [again, _] = halves();
+            let found = defect(mesh(&[one, again], &MeshOptions::new(size)));
+            assert!(matches!(found.1, WallDefect::Overlap { .. }), "{found:?}");
+        }
+    }
+
     /// Blocks anywhere on a grid: what is told of each two is what their corners say.
     #[test]
     fn two_blocks_on_a_grid_are_told_apart() {
@@ -1802,7 +1851,7 @@ mod tests {
                 let made = pressed(by).unwrap_or_else(|(_, e)| panic!("{by}, {size}: {e}"));
                 assert_eq!(made.lines.len(), 1, "{by}, {size}");
             }
-            for by in [1.8e-4, 1e-3, 0.02, 0.5] {
+            for by in [1.21e-4, 1.8e-4, 1e-3, 0.02, 0.5] {
                 let found = defect(pressed(by));
                 let is_overlap = matches!(found.1, WallDefect::Overlap { .. });
                 assert!(is_overlap, "{by}, {size}: {found:?}");
@@ -1814,6 +1863,29 @@ mod tests {
             }
             let made = pressed(-2e-3).unwrap();
             assert!(made.lines.is_empty());
+        }
+    }
+
+    /// The same for a ball of 16 mm, which touches up to 0.000064 mm.
+    #[test]
+    fn a_ball_that_is_pressed_in_is_no_point() {
+        for size in [2.0, 4.0, 7.0, 15.0] {
+            let pressed = |by: f64| {
+                let parts = [
+                    shapes::block([40.0, 40.0, 10.0]),
+                    shapes::sphere(8.0, 16).moved([20.0, 20.0, 18.0 - by]),
+                ];
+                mesh(&parts, &MeshOptions::new(size))
+            };
+            for by in [0.0, 5e-5, -5e-5] {
+                let made = pressed(by).unwrap_or_else(|(_, e)| panic!("{by}, {size}: {e}"));
+                assert_eq!(made.lines.len(), 1, "{by}, {size}");
+            }
+            for by in [6.5e-5, 7e-5, 1e-4, 1e-3, 0.1] {
+                let found = defect(pressed(by));
+                let is_overlap = matches!(found.1, WallDefect::Overlap { .. });
+                assert!(is_overlap, "{by}, {size}: {found:?}");
+            }
         }
     }
 
