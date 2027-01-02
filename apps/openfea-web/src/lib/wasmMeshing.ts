@@ -404,7 +404,7 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
   } else if (stepResult.budgetCoarsening) {
     budgetNote = formatBudgetCoarseningNote(stepResult.budgetCoarsening, made);
   }
-  if (stepResult.stretching) longElementNotes = stretchingNotes(stepResult.stretching, study, sizing.usedSize);
+  if (stepResult.stretching) longElementNotes = stretchingNotes(stepResult.stretching, study, coarser ? undefined : sizing.usedSize);
 
   throwIfMeshingCancelled(cancellationGeneration);
   const artifact = unpackCoreVolumeMeshArtifact(stepResult.packed);

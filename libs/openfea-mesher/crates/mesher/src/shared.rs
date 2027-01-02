@@ -1625,16 +1625,16 @@ mod tests {
             .collect();
         let pairs = (1..sets.len()).flat_map(|b| (0..b).map(move |a| [a, b]));
         let pairs = pairs.filter(|[a, b]| !sets[*a].is_disjoint(&sets[*b]));
-        together(sets.len(), pairs.collect::<Vec<_>>())
+        together(sets.len(), pairs)
     }
 
     /// Where parts touch along a line or at a point each keeps its own nodes, and the
     /// place is named.
     #[test]
     fn a_line_or_a_point_joins_nothing() {
+        type Case = (&'static str, [Shape; 2], [Option<f64>; 3]);
         let plate = || shapes::block([60.0, 40.0, 10.0]);
         let roller = || shapes::cylinder(6.0, 30.0).turned();
-        type Case = (&'static str, [Shape; 2], [Option<f64>; 3]);
         let cases: [Case; 7] = [
             (
                 "roller",

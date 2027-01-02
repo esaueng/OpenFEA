@@ -293,7 +293,7 @@ fn sunk(
         if !certain.is_empty() {
             let first = certain[0];
             let sum = certain.iter().map(|p| *p - first);
-            let sum = sum.reduce(|a, b| a + b).unwrap_or(first - first);
+            let sum = sum.fold(Vec3::new(0.0, 0.0, 0.0), |a, b| a + b);
             return Ok(Some(first + sum * (1.0 / certain.len() as f64)));
         }
         if off <= EXACT * touching {
