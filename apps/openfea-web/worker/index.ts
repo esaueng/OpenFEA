@@ -341,7 +341,7 @@ function securityHeaders(): Record<string, string> {
       "script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'",
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: blob:",
-      "connect-src 'self'",
+      "connect-src 'self' https://glimpse.esau.app/t/event",
       "worker-src 'self' blob:",
       "object-src 'none'",
       "base-uri 'self'",

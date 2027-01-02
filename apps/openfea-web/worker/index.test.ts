@@ -413,6 +413,9 @@ describe("Cloudflare local-first worker", () => {
     const response = await dispatchWorker(new Request("https://fea.esau.app/"), createEnv("<html></html>"));
 
     const workerCsp = response.headers.get("content-security-policy");
+    expect(workerCsp?.split("; ").filter((part) => part.startsWith("connect-src"))).toEqual([
+      "connect-src 'self' https://glimpse.esau.app/t/event"
+    ]);
     expect(workerCsp).toBeTruthy();
     expect(headersFile).toContain(`Content-Security-Policy: ${workerCsp}`);
     expect(headersFile).toContain("X-Content-Type-Options: nosniff");
