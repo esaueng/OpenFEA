@@ -36,7 +36,8 @@ const bodies = reader.readStep(stepBytes, { chordRatio: 0.0001, angle: 0.12 });
 
 `reader.meshStep(stepBytes, { size: 5, maxNodes: 100_000 })` meshes a file with
 one body with [our own mesher](../openfea-mesher). Its faces have the numbers of
-`readStep`.
+`readStep`. With `bodies` it meshes files with several, and can join those that
+overlap.
 
 `reader.checkStep(stepBytes, { triangles: false })` says whether the file holds
 closed solids, and counts loose and unreadable faces, open edges, and solids

@@ -330,6 +330,88 @@ export async function generatePinInBlockStep(clearanceMm = 0, boreRadiusMm = 5):
   });
 }
 
+/** Two UNFUSED bodies that overlap: a ball of 20 mm diameter over the end of a rod of 12 mm, 60 mm long. */
+export async function generateRodWithBallStep(): Promise<string> {
+  return withOccSession((gmsh) => {
+    gmsh.model.occ.addCylinder(0, 0, 0, 0, 0, 60, 6);
+    gmsh.model.occ.addSphere(0, 0, 64, 10);
+    gmsh.model.occ.synchronize();
+  });
+}
+
+/** Two UNFUSED bodies that touch at a point: a ball of 16 mm diameter on a 40x40x10 mm plate. */
+export async function generateBallOnPlateStep(): Promise<string> {
+  return withOccSession((gmsh) => {
+    gmsh.model.occ.addBox(0, 0, 0, 40, 40, 10);
+    gmsh.model.occ.addSphere(20, 20, 18, 8);
+    gmsh.model.occ.synchronize();
+  });
+}
+
+/** Two UNFUSED 20x20x10 mm blocks that touch only along one upright edge. */
+export async function generateBlocksEdgeToEdgeStep(): Promise<string> {
+  return withOccSession((gmsh) => {
+    gmsh.model.occ.addBox(0, 0, 0, 20, 20, 10);
+    gmsh.model.occ.addBox(20, 20, 0, 20, 20, 10);
+    gmsh.model.occ.synchronize();
+  });
+}
+
+/** The same 20x20x10 mm block twice, or the same ball of 16 mm diameter. */
+export async function generateSameBodyTwiceStep(shape: "block" | "ball" = "block"): Promise<string> {
+  return withOccSession((gmsh) => {
+    for (let time = 0; time < 2; time += 1) {
+      if (shape === "block") gmsh.model.occ.addBox(0, 0, 0, 20, 20, 10);
+      else gmsh.model.occ.addSphere(0, 0, 0, 8);
+    }
+    gmsh.model.occ.synchronize();
+  });
+}
+
+/** Three UNFUSED bodies: two 20 mm cubes on a 60x60x10 mm plate that touch each other only along one upright edge, at x = y = 30. */
+export async function generateCornerBlocksStep(): Promise<string> {
+  return withOccSession((gmsh) => {
+    gmsh.model.occ.addBox(0, 0, 0, 60, 60, 10);
+    gmsh.model.occ.addBox(10, 10, 10, 20, 20, 20);
+    gmsh.model.occ.addBox(30, 30, 10, 20, 20, 20);
+    gmsh.model.occ.synchronize();
+  });
+}
+
+/** Two UNFUSED bodies: a pin of 10 mm in a clamp of 40x40x20 mm with a slit of 6 mm, as some CAD programs write them: with splines for all faces, the round ones in two halves. Those of the pin meet in other places than those of the clamp. */
+export async function generateSplinePinStep(): Promise<string> {
+  return withOccSession((gmsh) => {
+    const { occ } = gmsh.model;
+    /** The face inside these lines and arcs; an arc has a point in its middle. */
+    const face = (z: number, parts: ReadonlyArray<{ from: [number, number]; through?: [number, number] }>) => {
+      const points = parts.map(({ from }) => occ.addPoint(...from, z));
+      const curves = parts.map(({ through }, k) => {
+        const ends = [points[k]!, points[(k + 1) % points.length]!] as const;
+        if (!through) return occ.addLine(...ends);
+        const middle = occ.addPoint(...through, z);
+        const arc = occ.addCircleArc(ends[0], middle, ends[1], -1, false);
+        // A point that belongs to nothing would become a part of its own in the file.
+        occ.remove([0, middle]);
+        return arc;
+      });
+      return occ.addPlaneSurface([occ.addCurveLoop(curves)]);
+    };
+    const clamp = face(0, [
+      { from: [0, 0] }, { from: [40, 0] }, { from: [40, 17] },
+      { from: [24, 17], through: [20, 15] }, { from: [15, 20], through: [20, 25] },
+      { from: [24, 23] }, { from: [40, 23] }, { from: [40, 40] }, { from: [0, 40] },
+    ]);
+    const pin = face(-10, [{ from: [20, 15], through: [25, 20] }, { from: [20, 25], through: [15, 20] }]);
+    for (const [base, height] of [[clamp, 20], [pin, 40]] as const) {
+      occ.extrude([2, base], 0, 0, height);
+      occ.remove([2, base]);
+    }
+    occ.synchronize();
+    occ.convertToNURBS(entityTags(gmsh, 3).flatMap((tag) => [3, tag]));
+    occ.synchronize();
+  });
+}
+
 /** Two UNFUSED bodies: a thin pin in a 40x40x20 mm block, both 2 mm wide in the lower half and 3.2 mm in the upper one. */
 export async function generateSteppedPinStep(): Promise<string> {
   return withOccSession((gmsh) => {

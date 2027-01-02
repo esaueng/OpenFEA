@@ -142,6 +142,41 @@ describe("the mesh of a STEP part", { timeout: 120_000 }, () => {
     expect(await signatureOf(6)).not.toBe(solved);
   });
 
+  it("is the same one for a project in metres as for one in millimetres", async () => {
+    const settings = { meshSettings: { preset: "medium", status: "not_started" } } as const;
+    const inUnits = async (units: "mm" | "m") => (await mesh({ ...block, displayModel: { ...block.displayModel, dimensions: { x: 60, y: 40, z: 20, units } } }, settings)).summary;
+    const [inMillimetres, inMetres] = [await inUnits("mm"), await inUnits("m")];
+    expect(inMetres).toEqual(inMillimetres);
+  });
+
+  it("is a coarser one when none has few enough nodes, and says so", async () => {
+    const settings = { meshSettings: { preset: "fine", status: "not_started" } } as const;
+    const noMesh = () => Promise.reject(new CadRefusal("too-large", "no element size was found that needs at most 166666 nodes."));
+    const made = (payload: StepPayload) => runMeshOperation(intake, { id: "1", operation: "meshStepFile", payload }, () => {}, loadCadReaderFromDisk) as Promise<MeshWorkerResults["meshStepFile"]>;
+    answers.own = (payload) => (payloads.length === 1 ? noMesh() : made(payload));
+    const { summary, log } = await mesh(block, settings);
+    expect(payloads).toHaveLength(2);
+    const [asked, next] = payloads.map(({ ownMesher, curvatureSegments }) => ({ ...ownMesher, curvatureSegments }));
+    expect(next!.sizeMm).toBeGreaterThan(asked!.sizeMm);
+    expect([next!.maxNodes, next!.curvatureSegments]).toEqual([Math.floor(0.8 * asked!.maxNodes), 10]);
+    expect(summary.quality).toBe("fine");
+    expect(summary.density).toMatchObject({ requestedMeshSizeMm: asked!.sizeMm, actualMeshSizeMm: next!.sizeMm, isAtNodeBudget: true });
+    expect(summary.warnings).toEqual([`No mesh was found for the fine preset with at most ${asked!.maxNodes.toLocaleString("en-US")} nodes, which is what can be solved here. This one is coarser, with elements up to ${next!.sizeMm} mm large. It shows the stress in less detail. The elements stay quadratic.`]);
+    expect(log).toContain("No mesh with few enough nodes was found. Trying a coarser one.");
+
+    // The last one has half of the nodes. What is said then is about the mesh that was asked for.
+    payloads.length = 0;
+    answers.own = (payload) => (payload.ownMesher.maxNodes > 0.6 * asked!.maxNodes ? noMesh() : Promise.reject(new CadRefusal("unmeshed", "face 3 has no mesh.")));
+    await expect(mesh(block, settings)).rejects.toMatchObject({ code: "too-large", message: expect.stringContaining("no element size was found that needs at most 166666 nodes") });
+    expect(payloads.map(({ ownMesher }) => ownMesher.maxNodes / asked!.maxNodes)).toEqual([1, expect.closeTo(0.8, 4), expect.closeTo(0.5, 4)]);
+
+    // Other faults do not go away with larger elements.
+    payloads.length = 0;
+    answers.own = () => Promise.reject(new CadRefusal("unmeshed", "face 3 has no mesh."));
+    await expect(mesh(block, settings)).rejects.toMatchObject({ code: "unmeshed" });
+    expect(payloads).toHaveLength(1);
+  });
+
   it("is none once the user has stopped it", async () => {
     answers.own = () => Promise.reject(Object.assign(new Error("Mesh generation stopped."), { name: "AbortError" }));
     await expect(mesh(block)).rejects.toMatchObject({ name: "AbortError" });
@@ -170,11 +205,12 @@ describe("the mesh of a STEP part", { timeout: 120_000 }, () => {
     ]);
   });
 
-  it("is one piece of bodies that touch, and none where they overlap", async () => {
+  it("is one piece of bodies that touch or overlap", async () => {
     const joined = await mesh(await partOf(await generateTouchingTBarStep()));
     expect(joined.summary).toMatchObject({ mesher: { name: "openfea" }, warnings: ["The STEP file contains 2 solid bodies that touch. They were meshed as one piece."] });
     expect(payloads[0]!.ownMesher!.bodies).toEqual({ faceCounts: [7, 6], share: true });
-    await expect(mesh(await partOf(await generateOverlappingTBarStep()))).rejects.toThrow(/^This part cannot be meshed here: bodies 1 and 2: they overlap/);
+    const overlapping = await mesh(await partOf(await generateOverlappingTBarStep()));
+    expect(overlapping.summary.warnings).toEqual([expect.stringMatching(/^Bodies 1 and 2 overlap at .* They were joined into one body for the mesh\./)]);
   });
 
   it("says that longer elements change the results, where they do", async () => {

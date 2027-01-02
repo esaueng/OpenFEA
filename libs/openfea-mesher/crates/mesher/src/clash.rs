@@ -10,8 +10,12 @@
 //! have a distance. Beside a common wall they meet, often at an angle of zero, as the
 //! rounded edge of a foot on a plate. There one may not be behind the other by more
 //! than what still counts as touching.
+//!
+//! Faces that touch along a line and have no wall there are left out. Their elements
+//! overlap beside the line at any size, and as nothing joins them there, that changes
+//! nothing in an analysis.
 
-use openfea_tetra::math::{Point3, Vec3};
+use openfea_tetra::math::{HashSet, Point3, Vec3};
 
 use crate::apart::distance_of;
 use crate::carrier::{FaceCarrier, distance};
@@ -55,12 +59,16 @@ pub struct Clash {
     pub gap: f64,
 }
 
+/// Two faces, each with its part, in ascending order of the parts.
+pub type FacePair = [(usize, u32); 2];
+
 /// A place where elements of parts of one group overlap, if there is any, and the
-/// sizes that should help.
+/// sizes that should help. `lines` are the faces that touch along a line.
 pub fn clash(
     parts: &[Prepared<'_>],
     groups: &[u32],
     skin: &Skin<'_>,
+    lines: &HashSet<FacePair>,
     demands: &mut Vec<SizeDemand>,
 ) -> Option<Clash> {
     let pieces = skin.triangles.iter();
@@ -86,7 +94,7 @@ pub fn clash(
             let other = skin.owners[j];
             // All of these two faces gets smaller elements already.
             let is_known = |f: &[usize; 2]| f.map(|t| skin.owners[t]) == [own, other];
-            if found.iter().any(is_known) {
+            if found.iter().any(is_known) || lines.contains(&[own, other]) {
                 continue;
             }
             if of != (own.0, other.0) {

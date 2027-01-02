@@ -31,7 +31,12 @@ export type OwnBodies = {
   only?: readonly number[];
   /** Which of them are one piece where they touch: all, those of each group, or none. The others have nodes of their own. */
   share: boolean | ReadonlyArray<readonly number[]>;
+  /** A number for what each body is made of, the same for the same material. Missing where one is for all. */
+  materials?: readonly number[];
 };
+
+/** Two bodies, or what was joined of them before, and a place where they meet. */
+export type BodyPlace = { bodies: [number[], number[]]; at: [number, number, number] };
 
 export type MeshWorkerPayloads = {
   meshStepFile: {
@@ -117,6 +122,12 @@ export type MeshWorkerResults = {
     straightenedEdgeCount?: number;
     /** Present when several bodies were made fewer pieces. */
     multiBodyFusion?: { inputVolumeCount: number; fusedVolumeCount: number };
+    /** Bodies, as the project counts them from zero, that touch only along a line or at a point and are not connected there. Each side can be several that were joined. In millimetres. Only from our mesher. */
+    bodyLines?: BodyPlace[];
+    /** The bodies of each piece, where the mesh is in several and the study has no connections. Only from our mesher. */
+    separatePieces?: number[][];
+    /** Bodies that overlapped and were joined, one after the other. Only from our mesher. */
+    joinedBodies?: BodyPlace[];
     /** Present when larger elements than requested were used to stay within the solver's DOF budget. */
     budgetCoarsening?: BudgetCoarsening;
     /** Facet->B-rep-face attribution report (present when the request carried attribution inputs). */

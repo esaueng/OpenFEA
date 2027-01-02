@@ -1,6 +1,6 @@
 # Mesher
 
-Date: 2026-12-27, last measured 2026-12-31. Status: it makes every mesh of a STEP part and of the bracket sample in the app, with one body or several, with connections and with finer elements at chosen faces. Gmsh left the app on 2027-01-01. The tests still compare with it.
+Date: 2026-12-27, last measured 2026-12-31. Status: it makes every mesh of a STEP part and of the bracket sample in the app, with one body or several, with connections and with finer elements at chosen faces. Gmsh left the app in January 2027. The tests still compare with it.
 
 ## Decision
 
@@ -101,7 +101,7 @@ An ordinary native build has another sine and cosine, whose last digit differs, 
 
 ## In the app
 
-`lib/wasmMeshing.ts` asks our mesher in the mesh worker (`workers/ownMesher.ts`), and there is no other. If it refuses the part, fails, or runs out of its three minutes, there is no mesh, and the user is told why in a sentence that says what to do (`refusals.ts`). A refusal crosses the border of the worker with its name and its code, and its own words tell the place, such as the bodies that overlap. A program that breaks down has no words for a user, so it gets one sentence. The same holds for the check of an uploaded part and for the repair of its gaps, which have limits of 30 seconds and two minutes.
+`lib/wasmMeshing.ts` asks our mesher in the mesh worker (`workers/ownMesher.ts`), and there is no other. Every reader gives a STEP file in millimetres, whatever unit it is written in, so a project in metres needs nothing else. If it refuses the part, fails, or runs out of its three minutes, there is no mesh, and the user is told why in a sentence that says what to do (`refusals.ts`). A refusal crosses the border of the worker with its name and its code, and its own words tell the place, such as the bodies that overlap. A program that breaks down has no words for a user, so it gets one sentence. The same holds for the check of an uploaded part and for the repair of its gaps, which have limits of 30 seconds and two minutes.
 
 The mesh keeps who made it (`summary.mesher`), and `source` is `wasm_openfea`. Meshes by Gmsh in older projects have `wasm_gmsh` and a reason why ours had not made them. They open with their results as before, and the report names Gmsh and the reason. The name of a stored mesh, `wasm-gmsh-mesh.json`, is the same for both, because results are compared with it.
 
@@ -118,6 +118,8 @@ The mesh keeps who made it (`summary.mesher`), and `source` is `wasm_openfea`. M
 
 Where a part would need more unknowns than that, the size is what they allow, but never larger than the one for Gmsh. The smallest size stays a fifth of the one for Gmsh, and the elements around a circle and the node limit of the solver stay too. A size that the user typed is used as it is, up to a tenth of the longest diagonal of the part, which was also the most that Gmsh made. The field in the Mesh panel and the request take that limit from the same function (`largestMeshSize`). A project that holds a larger size gets the largest one, and `actualMeshSizeMm` says so. The Mesh panel shows the size that the mesher is asked for, and once there is a mesh, the size of that one, also where Gmsh made it. Both the panel and the request plan with `planStepMesh`. Linear elements keep the corners of the quadratic ones. Four times as many nodes are allowed for those, because a mesh with ten nodes per element has at least about four times as many as it has corners.
 
+**When no size fits.** The search for larger elements ends after so much work, and a static study may have twice the nodes of a modal one, so each try costs twice as much and there are fewer. If the mesher refuses with `too-large`, the app asks it again with a coarser plan (`COARSER_TRIES` in `lib/wasmMeshing.ts`): at most the medium preset with 0.8 of the nodes, then the coarse one with half of them, each with three minutes. If that fails too, the user is told what was wrong with the mesh that was asked for. The mesh says that it is coarser than the preset. A strut of 41 x 21 x 2.5 x 1,500 mm with 14 slots has its mesh from the first of these at each preset.
+
 **What the user is told.** The note about thin walls comes when our elements are at least 0.95 times as long as the wall is thick. Longer elements are named with their factor. From 5% on, `twist` and `walls` are named with what they do to the result, and `panel` in a buckling study. Coarser elements and edges that stay straight have a note each.
 
 **Results and their mesh.** A result goes out of date when the part gets another mesh, also at the same settings: who made it and its numbers of nodes and elements count in the comparison (`runInputsSignature`). So the figures of a mesh in a report or an export are always those of the mesh that was solved. A project with results on a mesh by Gmsh opens with these results current. They go out of date when the user has the part meshed again.
@@ -128,7 +130,7 @@ Where a part would need more unknowns than that, the size is what they allow, bu
 
 | The study has | Our mesher | Gmsh |
 | --- | --- | --- |
-| No connection | `share: true`: all bodies that touch are one piece | Joins all bodies that touch or overlap, up to 32 |
+| No connection | `share: true`: all bodies that touch are one piece. With `fuse: "overlapping"` those that overlap are joined | Joins all bodies that touch or overlap, up to 32 |
 | No connection, and materials for each body | The same. Each element has the name of its body | Cuts the bodies at their common walls, with the same nodes there |
 | A tie or a contact | Every body has nodes of its own, also where others touch | The same |
 | Fused pairs, with or without ties and contacts beside them | `share: [[0, 1], ...]`: each group is one piece, every other body is on its own | Joins each group, and nothing else |
@@ -138,8 +140,10 @@ Where a part would need more unknowns than that, the size is what they allow, bu
 - **A tie does not share nodes.** It joins the two faces that were picked, and they need not be the whole wall, nor the only one. The solver ties or presses facets of both, so both need them. With shared nodes these facets would be gone, and a contact would be a tie without a word.
 - **Groups, not pairs.** A union joins everything that touches within its group, so the mesher does too. A group that does not hold together is refused: a body of it would be loose.
 - **Bodies that nothing holds** stop the run, as before: the mesh counts its pieces.
+- **Bodies that touch only along a line or at a point** are not connected there. The mesh says which and where, as a warning, if something else holds them together. If nothing does, and the study has no connection, there is no mesh: the message names the place and the bodies of each piece. A tie or a contact holds a roller or a ball there. It can not hold blocks of which only edges or corners meet, because the solver looks for faces that face each other. This is so as well where each piece has a support of its own, as it was for bodies that are apart. Gmsh joins such bodies with a row of common nodes, which is a hinge that the part does not have.
+- **Bodies that overlap** are joined, and the user is told which, where, and to check the shape. Where that fails there is no mesh. Different materials are not mixed: nothing says what the place is made of where two bodies are, so that is refused, and so is a run whose materials were changed after the mesh. Ties, contacts and fused pairs keep the bodies as they are.
 
-`lib/severalBodies.test.ts` solves 28 studies on the meshes of ours and compares displacement, stress and reaction with fine meshes of Gmsh, and two more that ours refuses. Both meshers have the same size, 3 to 5 mm. Stress is the equivalent one at a point away from corners and walls. The reactions of the two agree within 0.001%:
+`lib/severalBodies.test.ts` solves 29 studies on the meshes of ours and compares displacement, stress and reaction with fine meshes of Gmsh, and has one more that ours gives no mesh for. `lib/bodiesThatMeet.test.ts` and `lib/bodiesThatOverlap.test.ts` have the bodies that touch along a line and those that overlap. Both meshers have the same size, 3 to 5 mm. Stress is the equivalent one at a point away from corners and walls. The reactions of the two agree within 0.001%:
 
 | Study | Displacement, ours to Gmsh | Stress | Nodes, Gmsh | Nodes, ours | Time, Gmsh, s | Time, ours, s |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -676,9 +680,9 @@ Without the option `bodies` a file with several bodies is refused, as before. Wi
 - `"bodies": {}` gives each body a mesh of its own, all in one answer.
 - `"only": [0, 2]` leaves out the others. The numbers are those that `read_step` gives the bodies, from 0.
 - `"share": true` gives bodies that touch the same nodes there ([below](#bodies-that-share-nodes)). `"share": [[0, 1], [2, 4]]` does so within each group, and all other bodies keep nodes of their own.
-- `"fuse": "touching"` joins all bodies that touch or overlap before they are meshed. `"fuse": [[0, 1], [2, 4]]` joins those of each group, which have to become one piece, and nothing else.
+- `"fuse": "touching"` joins all bodies that touch or overlap before they are meshed. `"fuse": [[0, 1], [2, 4]]` joins those of each group, which have to become one piece, and nothing else. `"fuse": "overlapping"`, only together with `share`, joins two bodies where they turn out to overlap, one pair after the other, and leaves those that touch to `share`. `joined` in the head says which and where.
 
-**Only a build with the feature `joining` can join.** The committed file has it. The feature `mesher` alone is much smaller (see [In the browser](#in-the-browser)). It does all of the above but `fuse`, which it refuses with the code `no-joining` and "this build of the mesher can not join bodies, only mesh them apart". The Rust tests run on both in CI. The app does not ask for `fuse` yet.
+**Only a build with the feature `joining` can join.** The committed file has it. The feature `mesher` alone is much smaller (see [In the browser](#in-the-browser)). It does all of the above but `fuse`, which it refuses with the code `no-joining` and "this build of the mesher can not join bodies, only mesh them apart". The Rust tests run on both in CI. The app asks for `fuse: "overlapping"` when a study has no connection.
 
 **What the answer has.** The arrays are those of a single body, for all bodies one after another. After them comes one more, with the lowest number of the bodies that each element is in. The tag of a boundary triangle is a place in `faces` of the head, and there are the faces of the file that the triangle is on, counted over all bodies in the order of the reader. If nothing is joined or left out, that is the same number. `hiddenFaces` are the faces of meshed bodies that have no triangle, because they are inside a joined body. `bodies` says for each mesh which bodies it is made of, how many nodes, elements and triangles it has, its lowest SICN, and what was done to keep the node limit. In TypeScript (`SolidMesh` of `@openfea/cad`) `faces` of the head is `sources`, and the last array is `tetBodies`.
 
@@ -763,10 +767,14 @@ Far from the origin numbers lose places. What they lose is taken as eight units 
 
 A triangle on the outside has the number of its face in the file. Where a wall covers only part of a face, the rest of that face keeps its number. A triangle on a wall stands for the faces of both bodies. `nodes` of a body counts all nodes of its elements, so those on a wall count for both, and `triangles` only those outside. A solver gets the triangles before the first wall as its surface. Those on the walls are inside.
 
+**Bodies that touch only along a line or at a point** share nothing there, and the mesh is made. `lines` in the head has the two bodies and a place for each. Common nodes would be a hinge. That neither body goes into the other is looked at with smaller and smaller triangles of both, as the distance is (`apart.rs`): no place of one may be further behind the faces of the other than what counts as touching. If that can not be told within a fixed amount of work, or if the faces lie on each other over more than a narrow strip, the bodies are refused as before. With both bodies behind such faces it is an overlap, as it is for the same body twice. For 400 random pairs of blocks on a grid what is told (overlap, wall, line or nothing) is what their corners say.
+
+**Round walls written as splines**, often in two halves, are the same surface if each lies on the other, seam or no seam (`on_two_splines` in `touch.rs`). Before, the pins of the test assemblies `as1` and `dm1` counted as touching only along lines, because their halves end elsewhere than those of the holes.
+
 **What is refused**, always with the two bodies and a place:
 
-- Bodies that overlap. They can be joined, in a build that can.
-- Bodies that touch only along a line or in a point, such as a roller on a plate. They would have single nodes in common there, and no wall.
+- Bodies that overlap, unless the call asks to join them with `fuse`.
+- Bodies of a group that hang together only along a line or at a point, such as a roller on a plate. See below.
 - Bodies in the gap between the two limits.
 - Bodies that are so far from the origin that rounding hides whether they touch.
 - Edges of two bodies that run so close to each other, or cross at such a small angle, that it is not known where the wall ends.
@@ -987,7 +995,7 @@ The curved elements of the first two are at the limit because the mesher works t
 
 ## What is missing
 
-- **Bodies that share nodes where they overlap or touch along a line.** They are refused. See [Bodies that share nodes](#bodies-that-share-nodes). The app asks for it without a connection and for fused bodies, and then there is no mesh.
+- **Bodies that share nodes where they overlap.** Most are joined, but not a weld bead along an edge, a ball over the end of a rod, a screw that is larger than its hole, or a frame of tubes that go into each other. See [Bodies that share nodes](#bodies-that-share-nodes).
 - **Three test files are refused** although they hold a solid: `openzcad_e_nurbs_fillet_plate`, whose edges are 0.9 mm off a face, `shapr_untrimmed_nurbs_domain`, whose surface crosses itself, and `mambo_b1_untrimmed_nurbs`, which the STEP reader refuses because an edge starts 0.00006 mm beside its curve.
 - **A solid in separate pieces** is refused, because a support on one does not hold the other. With `separate_lumps` it is meshed.
 - **Edges that stay straight.** In the seed holder tray, whose pocket walls touch at an angle of zero, 236 at 12 mm, 228 at 5 mm and 315 at 2 mm with the node limit. In WebAssembly, three other files have 2 each, at 12 or 5 mm. An ordinary native build has them in other places: the filleted block has none in WebAssembly and 6 there, at 12 mm.
@@ -1042,8 +1050,11 @@ Gmsh is a development dependency. The tests compare with it through `@openfea/me
 
 | Part | What the app says now |
 | --- | --- |
-| Bodies that overlap, without a connection or fused | There is no mesh, and which two overlap. `OverlappingTBar` is one |
-| Bodies that touch only along a line or at a point, without a connection or fused | The same. `RollerOnPlate` without a connection is one. Tied or in contact it is meshed |
+| Bodies that overlap and can not be joined, without a connection | There is no mesh, which two overlap and where, and to join them or remove the overlap. See [What is missing](#what-is-missing) |
+| Bodies of different materials that overlap, without a connection | There is no mesh, which they are, and to give them the same material or remove the overlap |
+| Bodies that touch only along a line or at a point, when nothing else holds them together and the study has no connection | There is no mesh, which they are and where. A roller or a ball on a plate works with a tie or a contact. Blocks of which only edges or corners meet have to be joined in CAD |
+| Bodies with a gap of 4 to 40 millionths of the smaller one, without a connection | There is no mesh, and how far they are apart. Gmsh left them apart, and the run stopped because one was loose |
+| Fused bodies that do not touch each other on a wall | There is no mesh. Gmsh refused them too |
 | Parts that the mesher refuses, or for which its elements are too flat | There is no mesh, and why. See [What is missing](#what-is-missing) |
 | Files that our reader refuses: what it calls damaged, several `DATA` sections, solids built from primitives, edges further from their faces than it allows | Whether the part is a closed solid could not be checked. The upload and a run go on. If OpenCASCADE can not show the part either, the upload ends |
 | Gaps that the repair can not close | The gaps could not be closed here |

@@ -1,6 +1,8 @@
 // What the user reads when our reader or mesher gave no answer. Its own words
 // name the place, and the code says what can be done about it.
 import type { CadRefusalCode } from "@openfea/cad";
+import { placeText } from "./bodyNames";
+import { capitalize } from "./textCase";
 
 const EXPORT_AGAIN = "Export the part again from your CAD program as a solid body, and upload it.";
 
@@ -19,9 +21,15 @@ const NO_MESH: Record<CadRefusalCode, (why: string) => string> = {
   "too-large": (why) => `The part needs a larger mesh than can be made here: ${why}. Use a coarser mesh, or take small details off the part.`,
   unsupported: (why) => `This part cannot be meshed here: ${why}.`,
   "no-joining": (why) => `This part cannot be meshed here: ${why}.`,
+  overlap: (why) => `${capitalize(whereTheyOverlap(why))}, and they cannot be joined here. Join them or remove the overlap in your CAD program, and upload the part again.`,
+  materials: (why) => `${capitalize(why)}. Give them the same material, or remove the overlap in your CAD program.`,
   unmeshed: (why) => `The part could not be meshed: ${why}. Try a finer or a coarser mesh, or take small details off the part.`,
   stopped: () => "The mesher broke down on this part. Try a finer or a coarser mesh."
 };
+
+/** Without what the kernel says of it. */
+const whereTheyOverlap = (why: string) => why.split(" and can not be joined: ")[0]!
+  .replace(/\(([^()]+)\)$/, (_, at: string) => placeText(at.split(", ").map(Number)));
 
 /** Ends a sentence that starts with "because". */
 const UNCHECKED: Partial<Record<string, string>> = {
@@ -47,6 +55,9 @@ function refusalIn(error: unknown): { code: CadRefusalCode; why: string } | null
 /** Places and lengths come with all their digits. */
 const readable = (words: string) => words.replace(/^parse error: /, "").replace(/\.$/, "")
   .replace(/-?\d+\.\d{3,}(?:e[+-]?\d+)?/g, (number) => String(Math.abs(Number(number)) < 0.01 ? Number(Number(number).toPrecision(2)) : Number(Number(number).toFixed(2))));
+
+/** No mesh has few enough nodes. A coarser one may. */
+export const isTooLarge = (error: unknown) => refusalIn(error)?.code === "too-large";
 
 /** The same error, in words for somebody who waits for a mesh. */
 export function meshFailure(error: unknown): unknown {

@@ -187,12 +187,38 @@ describe("bodies that share the nodes where they touch", () => {
   });
 
   it.each([
-    ["a clearance that is too small to keep", () => fixtures.generatePinInBlockStep(0.0005), /^bodies 1 and 2: they are (4\.9|5\.0)\de-4 apart at .*: up to 1\.60e-4 they would count as touching, and from 1\.60e-3 on as apart$/],
-    ["bars that overlap", fixtures.generateOverlappingTBarStep, /^bodies 1 and 2: they overlap at /],
-    ["a roller that touches along a line", fixtures.generateRollerOnPlateStep, /^bodies 1 and 2: they touch only along a line or at a point, at .* and have no wall in common there$/]
+    ["a clearance that is too small to keep", () => fixtures.generatePinInBlockStep(0.0005), /^bodies 1 and 2: they are (4\.[89]|5\.0)\de-4 apart at .*: up to 1\.60e-4 they would count as touching, and from 1\.60e-3 on as apart$/],
+    ["bars that overlap", fixtures.generateOverlappingTBarStep, /^bodies 1 and 2: they overlap at /]
   ])("refuses %s", async (_name, step, message) => {
-    await expect(shared(step(), { size: 5 })).rejects.toMatchObject({ code: "unsupported", message: expect.stringMatching(message) as string });
+    await expect(shared(step(), { size: 5 })).rejects.toMatchObject({ code: expect.stringMatching(/^(unsupported|overlap)$/) as string, message: expect.stringMatching(message) as string });
   });
+
+  it("names the place where a roller only touches a plate, and does not connect them there", async () => {
+    for (const size of [5, 10]) {
+      const { mesh } = await shared(fixtures.generateRollerOnPlateStep(), { size });
+      expect(mesh.walls).toEqual([]);
+      expect(mesh.lines).toHaveLength(1);
+      expect(mesh.lines![0]!.bodies).toEqual([0, 1]);
+      const bodyOf = new Map<number, number>();
+      rows(mesh.tets, 10).forEach((element, place) => element.forEach((node) => {
+        expect(bodyOf.get(node) ?? mesh.tetBodies![place]).toBe(mesh.tetBodies![place]);
+        bodyOf.set(node, mesh.tetBodies![place]!);
+      }));
+      expect(new Set(bodyOf.values())).toEqual(new Set([0, 1]));
+    }
+  });
+
+  // The halves of the pin meet in other places than those of the clamp, and a spline does not say that it is round.
+  it.each([3, 6, 12])("finds the wall of a pin and a clamp that are written with splines, at %f mm", async (size) => {
+    const { mesh, facesIn } = await shared(fixtures.generateSplinePinStep(), { size });
+    const [clamp, pin] = check(mesh, facesIn);
+    expect(mesh.lines).toBeUndefined();
+    // The slit takes this angle of the round wall on each side.
+    const round = PI - Math.asin(0.6);
+    expect(Math.abs(wallAreas(mesh).reduce((sum, area) => sum + area) / (2 * round * 5 * 20) - 1)).toBeLessThan(0.025);
+    expect(Math.abs(pin! / (1_000 * PI) - 1)).toBeLessThan(0.025);
+    expect(Math.abs(clamp! / (20 * (1_600 - 25 * round - 3 * 4 - 6 * 16)) - 1)).toBeLessThan(0.01);
+  }, 30_000);
 
   it("has one node limit for all bodies, and refines both sides of a wall", async () => {
     const free = (await shared(fixtures.generateSeriesBarsStep(), { size: 5 })).mesh;

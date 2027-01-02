@@ -24,13 +24,14 @@ const PANEL_IS_RIGHT_BELOW = 0.1;
 
 type Stretching = NonNullable<MeshWorkerResults["meshStepFile"]["stretching"]>;
 
-/** What longer elements along the straight pieces of a part do to the results of this study. */
-export function stretchingNotes({ factor, twist, walls, panel, neededNodes, maxNodes }: Stretching, study: Pick<Study, "type">, sizeMm: number): string[] {
+/** What longer elements along the straight pieces of a part do to the results of this study. Without a size the reason for them is said elsewhere. */
+export function stretchingNotes({ factor, twist, walls, panel, neededNodes, maxNodes }: Stretching, study: Pick<Study, "type">, sizeMm?: number): string[] {
   const count = (nodes: number) => nodes.toLocaleString("en-US");
   const percent = (share: number) => `${Math.round(100 * share)}%`;
-  const notes = [
-    `A mesh at ${Number(sizeMm.toPrecision(3))} mm would need ${neededNodes ? `about ${count(neededNodes)} nodes, more than the ${count(maxNodes)}` : `more than the ${count(maxNodes)} nodes`} that can be solved here, `
-      + `so the elements are up to ${Number(factor.toPrecision(2))} times longer along the straight pieces of the part.`
+  const longer = `are up to ${Number(factor.toPrecision(2))} times longer along the straight pieces of the part.`;
+  const notes = [sizeMm === undefined
+    ? `The elements ${longer}`
+    : `A mesh at ${Number(sizeMm.toPrecision(3))} mm would need ${neededNodes ? `about ${count(neededNodes)} nodes, more than the ${count(maxNodes)}` : `more than the ${count(maxNodes)} nodes`} that can be solved here, so the elements ${longer}`
   ];
   // Heat flows through long elements as through short ones.
   if (study.type === "steady_state_thermal") return notes;

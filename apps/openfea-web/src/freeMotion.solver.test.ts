@@ -209,7 +209,7 @@ const CASES: Record<PartName, Case[]> = {
     ["tied, load up", { supports: [fixed(face(0))], loads: [force(face(7), Z)], contacts: join("tie", 5, 10) }, "nothing", "refused"]
   ],
   roller: [
-    ["no connection, modal", { type: "modal_analysis", supports: [fixed(face(4))] }, "nothing", "stops: This part cannot be meshed here: bodies 1 and 2: they touch only along a line"],
+    ["no connection, modal", { type: "modal_analysis", supports: [fixed(face(4))] }, "nothing", "stops: Bodies 1 and 2 touch only along a line or at a point"],
     ["in contact, load on its end", { supports: [fixed(face(4))], loads: [force(face(7), DOWN)], contacts: join("contact", 5, 6) }, "nothing", "accepted"]
   ],
   longBar: [

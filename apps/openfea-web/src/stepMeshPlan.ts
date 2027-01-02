@@ -23,7 +23,7 @@ export type StepMeshPlan = {
   localSizing: MeshLocalSizingPlan | null;
 };
 
-/** `mesher` is who made the mesh that the project has. It tells the size of one by Gmsh from before 2027. */
+/** `mesher` is who made the mesh that the project has. It tells the size of one by Gmsh, which left the app in January 2027. */
 export function planStepMesh(study: Study, registry: StepFaceRegistry, mesher: MesherName = "openfea"): StepMeshPlan {
   const structuralBodies = planStepStructuralBodies(study, registry);
   const meshIndices = structuralBodies?.structuralMeshIndices;

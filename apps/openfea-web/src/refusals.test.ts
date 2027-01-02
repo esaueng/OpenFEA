@@ -4,7 +4,7 @@ import { meshFailure, previewFailure, repairFailure, uncheckedBecause } from "./
 
 const CODES: Record<CadRefusalCode, true> = {
   "no-solids": true, "not-solid": true, "not-closed": true, "inside-out": true, "mixed-sides": true, unreadable: true, damaged: true, unmeasurable: true,
-  untriangulated: true, "too-large": true, unsupported: true, "no-joining": true, unmeshed: true, stopped: true
+  untriangulated: true, "too-large": true, unsupported: true, "no-joining": true, overlap: true, materials: true, unmeshed: true, stopped: true
 };
 const ALL = Object.keys(CODES) as CadRefusalCode[];
 const wordsOf = (error: unknown) => (error as Error).message;
@@ -13,7 +13,7 @@ describe("a part that gets no mesh", () => {
   it.each(ALL)("is told so in a full sentence, with what can be done: %s", (code) => {
     const error = meshFailure(new CadRefusal(code, "parse error: face 3 has no mesh"));
     expect(error).toMatchObject({ name: "CadRefusal", code });
-    expect(wordsOf(error)).toMatch(/^(The|This) [^{}]*\.$/);
+    expect(wordsOf(error)).toMatch(/^(The|This|Face 3) [^{}]*\.$/);
     expect(wordsOf(error)).not.toMatch(/parse error|undefined|\.\./);
   });
 
@@ -31,6 +31,15 @@ describe("a part that gets no mesh", () => {
   it("gives places and lengths in few digits", () => {
     expect(wordsOf(meshFailure(new CadRefusal("unsupported", "bodies 3 and 10: they overlap at (-7.995897104808559, 0, 56.11)")))).toContain("at (-8, 0, 56.11).");
     expect(wordsOf(meshFailure(new CadRefusal("unreadable", "the edge misses its curve by 6.164947e-5 mm")))).toContain("by 0.000062 mm.");
+  });
+
+  it("is told which bodies overlap, without the words of the kernel", () => {
+    expect(wordsOf(meshFailure(new CadRefusal("overlap", "bodies 1 and 2 overlap at (0.5494, -5.9748, 56.9238) and can not be joined: operation error: exact-only policy")))).toBe(
+      "Bodies 1 and 2 overlap at (0.55, -5.97, 56.92) mm, and they cannot be joined here. Join them or remove the overlap in your CAD program, and upload the part again."
+    );
+    expect(wordsOf(meshFailure(new CadRefusal("materials", "bodies 3 and 4 overlap and are not of the same material, so it is not clear what the place where they overlap is made of")))).toMatch(
+      /^Bodies 3 and 4 overlap .* made of\. Give them the same material, or remove the overlap in your CAD program\.$/
+    );
   });
 
   it("is told when the program broke down, without its own words", () => {

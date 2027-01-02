@@ -16,7 +16,7 @@ use openfea_mesher::part::Part;
 use openfea_mesher::remus::RemusSolid;
 use openfea_mesher::{
     check_face_sizes, mesh_several_with, mesh_shared_within, too_far, FaceSize, MeshError,
-    MeshOptions, Outcome, Point3, SharedMesh, SizedFace, Unused,
+    MeshOptions, Outcome, Point3, SharedMesh, SizedFace, Unused, WallDefect,
 };
 use remus_topology::explorer::solid_vertices;
 use remus_topology::solid::SolidId;
@@ -76,7 +76,8 @@ impl Share {
                 let Some(k) = ready.iter().position(|own| own.bodies.contains(body)) else {
                     return wrong(format!("body {body}, counted from 0, is not meshed"));
                 };
-                if of[k].is_some() {
+                let is_twice = group.iter().filter(|own| *own == body).count() > 1;
+                if is_twice || of[k].is_some_and(|own| own != number) {
                     let twice = names(&[*body]);
                     return wrong(format!("{twice} is named twice to share nodes"));
                 }
@@ -88,7 +89,8 @@ impl Share {
         Ok(all.map(|(group, own)| group.unwrap_or(own)).collect())
     }
 
-    /// Refuse a group that is in pieces: one of them would be loose.
+    /// Refuse a group that is in pieces, also where these touch along a line or at a
+    /// point: one of them would be loose.
     fn hold(&self, groups: &[u32], made: &Shared, ready: &[Body]) -> Result<(), Refusal> {
         if matches!(self, Self::All(_)) {
             return Ok(());
@@ -104,6 +106,18 @@ impl Share {
         for (k, group) in groups.iter().enumerate() {
             let first = groups.iter().position(|own| own == group).unwrap_or(k);
             if piece[first] != piece[k] {
+                let apart = |line: &&Line| piece[line.meshes[0]] != piece[line.meshes[1]];
+                if let Some(line) = made.lines.iter().find(apart) {
+                    let both = line.meshes.map(|k| ready[k].bodies.clone()).concat();
+                    return Err(refusal(
+                        "unsupported",
+                        format!(
+                            "{} touch only along a line or at a point, at {}",
+                            names(&both),
+                            place(line.at)
+                        ),
+                    ));
+                }
                 let (one, other) = (names(&ready[first].bodies), names(&ready[k].bodies));
                 return Err(refusal(
                     "unmeshed",
@@ -119,17 +133,20 @@ impl Share {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(untagged)]
 pub enum Fuse {
-    /// All that touch or overlap.
-    All(Touching),
+    /// All of a kind.
+    All(Which),
     /// Those of each group, which have to become one piece.
     Groups(Vec<Vec<u32>>),
 }
 
-/// The word for that.
+/// The words for that.
 #[derive(Clone, Copy, Debug, Deserialize)]
-pub enum Touching {
-    #[serde(rename = "touching")]
+#[serde(rename_all = "lowercase")]
+pub enum Which {
+    /// Those that touch or overlap.
     Touching,
+    /// Those that overlap. Only with [`Selection::share`], which finds them.
+    Overlapping,
 }
 
 /// The meshes of the bodies, each with nodes of its own.
@@ -150,6 +167,17 @@ pub struct BodiesMesh {
     pub max_nodes: Option<usize>,
     /// Which nodes are the same, if that was asked for.
     pub shared: Option<Shared>,
+    /// What was joined because it overlaps, in this order.
+    pub joined: Vec<Joined>,
+}
+
+/// Two bodies that were joined because they overlap. Either can be several that were
+/// joined before.
+#[derive(Clone, Debug, Serialize)]
+pub struct Joined {
+    pub bodies: [Vec<u32>; 2],
+    /// A place where they overlapped.
+    pub at: [f64; 3],
 }
 
 /// How the meshes of bodies that share nodes are one.
@@ -160,6 +188,8 @@ pub struct Shared {
     /// Where the nodes of each body are in that list.
     pub nodes: Vec<Vec<u32>>,
     pub walls: Vec<SharedWall>,
+    /// Where bodies touch along a line or at a point and are not connected.
+    pub lines: Vec<Line>,
     /// The elements of all bodies were made larger together.
     pub coarsening: Option<Coarsening>,
 }
@@ -175,6 +205,14 @@ pub struct SharedWall {
     pub tag: u32,
     /// The boundary triangles of each body there, in the same order.
     pub triangles: [Vec<u32>; 2],
+}
+
+/// Two bodies that have no wall in common and touch along a line or at a point.
+#[derive(Clone, Copy, Debug)]
+pub struct Line {
+    /// Places in [`BodiesMesh::bodies`].
+    pub meshes: [usize; 2],
+    pub at: [f64; 3],
 }
 
 /// A body, or several that were joined.
@@ -208,7 +246,13 @@ impl Selection {
         };
         let groups = match &self.fuse {
             None => return Ok(take(&wanted)),
-            Some(Fuse::All(Touching::Touching)) => return join(topology, take(&wanted)),
+            Some(Fuse::All(Which::Touching)) => return join(topology, take(&wanted)),
+            Some(Fuse::All(Which::Overlapping)) if self.share.is_wanted() => {
+                return Ok(take(&wanted))
+            }
+            Some(Fuse::All(Which::Overlapping)) => {
+                return wrong("only bodies that share nodes are joined where they overlap".into())
+            }
             Some(Fuse::Groups(groups)) => groups,
         };
         let mut ready = Vec::new();
@@ -339,51 +383,23 @@ pub(super) fn mesh_bodies(
         .max();
     let count = count.map_or(0, |last| last + 1);
     check_face_sizes(sizes).map_err(refused)?;
-    let ready = selection.of(topology, all.clone())?;
-
-    let mut parts = Vec::with_capacity(ready.len());
-    for body in &ready {
-        let part = RemusSolid::new(topology, body.solid);
-        parts.push(part.map_err(|error| refusal("unreadable", error))?);
-    }
+    let mut ready = selection.of(topology, all.clone())?;
     let finest = finest(sizes);
-    let own: Vec<Sizes> = ready
-        .iter()
-        .map(|body| Sizes::on(body, sizes, &finest))
-        .collect();
-    let every: Vec<Vec<FaceSize>> = own.iter().map(|own| own.each.concat()).collect();
-    let asked: Vec<(&dyn Part, &[FaceSize])> = parts
-        .iter()
-        .zip(&every)
-        .map(|(part, sizes)| (part as &dyn Part, &sizes[..]))
-        .collect();
-    let of = |which: &[usize], error: MeshError| {
-        let Refusal { code, message } = refused(error);
-        let bodies: BTreeSet<u32> = which
-            .iter()
-            .flat_map(|&k| ready[k].bodies.clone())
-            .collect();
-        let bodies: Vec<u32> = bodies.into_iter().collect();
-        if bodies.is_empty() {
-            return refusal(code, message);
+    let mut joined = Vec::new();
+    let Made {
+        meshes: made,
+        mut shared,
+        sizes: own,
+    } = loop {
+        match mesh_each(topology, &ready, options, sizes, &finest, &selection.share)? {
+            Ok(made) => break made,
+            Err((which, MeshError::Wall(WallDefect::Overlap { at })))
+                if matches!(selection.fuse, Some(Fuse::All(Which::Overlapping))) =>
+            {
+                joined.push(join_two(topology, &all, &mut ready, &which, at)?);
+            }
+            Err((which, error)) => return Err(refused_for(&which, error, &ready)),
         }
-        refusal(code, format!("{}: {message}", names(&bodies)))
-    };
-    let (made, mut shared): (Vec<BodyMesh>, _) = if selection.share.is_wanted() {
-        let groups = selection.share.groups(&ready)?;
-        let made = mesh_shared_within(&asked, &groups, options);
-        let made = made.map_err(|(which, error)| of(&which, error))?;
-        let (made, shared) = apart(made, &ready);
-        selection.share.hold(&groups, &shared, &ready)?;
-        (made, Some(shared))
-    } else {
-        let made = mesh_several_with(&asked, options).map_err(|(k, error)| of(&[k], error))?;
-        (
-            made.into_iter()
-                .map(|(solid_mesh, mesh)| finished(solid_mesh, mesh))
-                .collect(),
-            None,
-        )
     };
 
     let mut faces: BTreeSet<Vec<u32>> =
@@ -391,9 +407,9 @@ pub(super) fn mesh_bodies(
     let walls = || shared.iter().flat_map(|shared| &shared.walls);
     faces.extend(walls().map(SharedWall::both));
     let faces: Vec<Vec<u32>> = faces.into_iter().collect();
-    let place = |set: &Vec<u32>| faces.binary_search(set).unwrap_or_default() as u32;
+    let tag_of = |set: &Vec<u32>| faces.binary_search(set).unwrap_or_default() as u32;
     for wall in shared.iter_mut().flat_map(|shared| &mut shared.walls) {
-        wall.tag = place(&wall.both());
+        wall.tag = tag_of(&wall.both());
     }
     let seen: BTreeSet<u32> = faces.iter().flatten().copied().collect();
     let is_meshed = |body: &&Body| ready.iter().any(|r| r.bodies.contains(&body.bodies[0]));
@@ -412,7 +428,7 @@ pub(super) fn mesh_bodies(
         let sized = in_numbers(&own.asked, &own.each, &mesh.face_sizes, &mesh.mesh);
         mesh.face_sizes.clear();
         on_faces.extend(sized.into_iter().map(|sized| (sized.face, sized)));
-        let numbers: Vec<u32> = body.faces.iter().map(place).collect();
+        let numbers: Vec<u32> = body.faces.iter().map(tag_of).collect();
         super::renumber(&mut mesh.mesh, &numbers);
         bodies.push(MeshedBody {
             bodies: body.bodies.clone(),
@@ -443,7 +459,120 @@ pub(super) fn mesh_bodies(
         face_sizes,
         max_nodes: options.max_nodes,
         shared,
+        joined,
     })
+}
+
+/// The meshes of the bodies, in their order.
+struct Made {
+    meshes: Vec<BodyMesh>,
+    shared: Option<Shared>,
+    sizes: Vec<Sizes>,
+}
+
+/// Mesh these bodies, or say which of them can not be.
+fn mesh_each(
+    topology: &Topology,
+    ready: &[Body],
+    options: &MeshOptions,
+    sizes: &[FaceSize],
+    finest: &HashMap<u32, usize>,
+    share: &Share,
+) -> Result<Result<Made, (Vec<usize>, MeshError)>, Refusal> {
+    let mut parts = Vec::with_capacity(ready.len());
+    for body in ready {
+        let part = RemusSolid::new(topology, body.solid);
+        parts.push(part.map_err(|error| refusal("unreadable", error))?);
+    }
+    let own: Vec<Sizes> = ready
+        .iter()
+        .map(|body| Sizes::on(body, sizes, finest))
+        .collect();
+    let every: Vec<Vec<FaceSize>> = own.iter().map(|own| own.each.concat()).collect();
+    let asked: Vec<(&dyn Part, &[FaceSize])> = parts
+        .iter()
+        .zip(&every)
+        .map(|(part, sizes)| (part as &dyn Part, &sizes[..]))
+        .collect();
+    let (meshes, shared) = if share.is_wanted() {
+        let groups = share.groups(ready)?;
+        let made = match mesh_shared_within(&asked, &groups, options) {
+            Ok(made) => made,
+            Err(failed) => return Ok(Err(failed)),
+        };
+        let (made, shared) = apart(made, ready);
+        share.hold(&groups, &shared, ready)?;
+        (made, Some(shared))
+    } else {
+        let made = match mesh_several_with(&asked, options) {
+            Ok(made) => made,
+            Err((k, error)) => return Ok(Err((vec![k], error))),
+        };
+        let made = made.into_iter();
+        let made = made.map(|(solid_mesh, mesh)| finished(solid_mesh, mesh));
+        (made.collect(), None)
+    };
+    Ok(Ok(Made {
+        meshes,
+        shared,
+        sizes: own,
+    }))
+}
+
+/// The bodies with these places in the list, as the file counts them.
+fn bodies_at(which: &[usize], ready: &[Body]) -> Vec<u32> {
+    let mut bodies: Vec<u32> = which
+        .iter()
+        .flat_map(|&k| ready[k].bodies.clone())
+        .collect();
+    bodies.sort_unstable();
+    bodies.dedup();
+    bodies
+}
+
+fn refused_for(which: &[usize], error: MeshError, ready: &[Body]) -> Refusal {
+    let Refusal { code, message } = refused(error);
+    let bodies = bodies_at(which, ready);
+    if bodies.is_empty() {
+        return refusal(code, message);
+    }
+    refusal(code, format!("{}: {message}", names(&bodies)))
+}
+
+/// Put two of the bodies that overlap in one. They are made anew from those of the file.
+fn join_two(
+    topology: &mut Topology,
+    all: &[Body],
+    ready: &mut Vec<Body>,
+    which: &[usize],
+    at: Point3,
+) -> Result<Joined, Refusal> {
+    let both = bodies_at(which, ready);
+    let fails = |why: &str| {
+        let (names, place) = (names(&both), place(at.0));
+        let what = format!("{names} overlap at {place} and can not be joined: {why}");
+        refusal("overlap", what)
+    };
+    let &[a, b] = which else {
+        return Err(fails("it is not known which two"));
+    };
+    let parts = all.iter().filter(|body| both.contains(&body.bodies[0]));
+    let made = join(topology, parts.cloned().collect());
+    let made = made.map_err(|refusal| fails(&refusal.message))?;
+    let [one] = &made[..] else {
+        return Err(fails("they stay apart"));
+    };
+    let bodies = [a, b].map(|k| ready[k].bodies.clone());
+    ready[a.min(b)] = one.clone();
+    ready.remove(a.max(b));
+    ready.sort_by_key(|body| body.bodies[0]);
+    Ok(Joined { bodies, at: at.0 })
+}
+
+/// A place as it is written in a message.
+fn place([x, y, z]: [f64; 3]) -> String {
+    let short = |x: f64| (x * 1e4).round() / 1e4 + 0.0;
+    format!("({}, {}, {})", short(x), short(y), short(z))
 }
 
 /// The mesh of each body, and what they have in common.
@@ -456,6 +585,11 @@ fn apart(made: SharedMesh, ready: &[Body]) -> (Vec<BodyMesh>, Shared) {
         triangles: wall.triangles,
     });
     let walls = walls.collect();
+    let lines = made.lines.iter().map(|line| Line {
+        meshes: line.parts,
+        at: line.at.0,
+    });
+    let lines = lines.collect();
     let (mut meshes, mut nodes) = (Vec::new(), Vec::new());
     for part in made.parts {
         nodes.push(part.nodes);
@@ -470,6 +604,7 @@ fn apart(made: SharedMesh, ready: &[Body]) -> (Vec<BodyMesh>, Shared) {
         positions: made.positions,
         nodes,
         walls,
+        lines,
         coarsening,
     };
     (meshes, shared)
@@ -495,6 +630,14 @@ pub(super) struct WallMade<'a> {
     /// Its first triangle and how many there are.
     first: usize,
     triangles: usize,
+}
+
+/// What the answer says about two bodies that touch along a line or at a point.
+#[derive(Serialize)]
+pub(super) struct LineMade {
+    /// As the elements name them.
+    bodies: [u32; 2],
+    at: [f64; 3],
 }
 
 /// What the answer says about each of the meshes.
@@ -637,6 +780,10 @@ fn encode_shared(made: &BodiesMesh, shared: &Shared) -> Vec<u8> {
     });
     let straightened = straightened.filter(|(node, _)| seen.insert(*node));
     let straightened = straightened.map(|(_, said)| said).collect();
+    let lines = shared.lines.iter().map(|line| LineMade {
+        bodies: line.meshes.map(|k| made.bodies[k].bodies[0]),
+        at: line.at,
+    });
     let header = Header {
         nodes: shared.positions.len(),
         tets: bodies.iter().map(|body| body.tets).sum(),
@@ -652,6 +799,8 @@ fn encode_shared(made: &BodiesMesh, shared: &Shared) -> Vec<u8> {
         hidden_faces: Some(&made.hidden_faces),
         bodies: Some(bodies),
         walls: Some(walls),
+        lines: lines.collect(),
+        joined: &made.joined,
         ..Header::default()
     };
     encoded(&header, data)
@@ -1008,14 +1157,99 @@ mod tests {
         let (code, message) = refused(block().block([60.001, 0.0, 0.0], [40.0, 20.0, 20.0]), share);
         assert_eq!(code, "unsupported");
         assert!(message.contains("they are 1.00e-3 apart"), "{message}");
-        let (code, message) = refused(block().block([60.0, 20.0, 0.0], [40.0, 20.0, 20.0]), share);
-        assert_eq!(code, "unsupported");
-        assert!(
-            message.contains("only along a line or at a point"),
-            "{message}"
-        );
         let without = two_blocks().mesh(10.0, r#"{"share": false}"#).unwrap();
         assert!(without.shared.is_none());
+    }
+
+    /// Two blocks that have only an edge in common are not connected, and the answer says
+    /// where. A group of them would be in two pieces.
+    #[test]
+    fn a_line_is_named_and_connects_nothing() {
+        let corner = || {
+            let first = Parts::new().block([0.0; 3], [60.0, 20.0, 20.0]);
+            first.block([60.0, 20.0, 0.0], [40.0, 20.0, 20.0])
+        };
+        let made = corner().mesh(10.0, r#"{"share": true}"#);
+        let shared = made.as_ref().unwrap().shared.as_ref().unwrap();
+        assert!(shared.walls.is_empty());
+        let [a, b] = [0, 1].map(|k| shared.nodes[k].iter().collect::<HashSet<_>>());
+        assert!(a.is_disjoint(&b));
+        let said = header(&encode(&made));
+        assert_eq!(said["lines"].as_array().unwrap().len(), 1);
+        assert_eq!(said["lines"][0]["bodies"], serde_json::json!([0, 1]));
+        assert_eq!(said["lines"][0]["at"][0], 60.0);
+        assert_eq!(said["lines"][0]["at"][1], 20.0);
+        assert!(said.get("joined").is_none());
+        let refusal = corner().mesh(10.0, r#"{"share": [[0, 1]]}"#).unwrap_err();
+        let Refusal { code, message } = refusal;
+        assert_eq!(code, "unsupported");
+        let known = "bodies 1 and 2 touch only along a line or at a point, at (60, 20, ";
+        assert!(message.starts_with(known), "{message}");
+        // With a wall there is none.
+        let made = two_blocks().mesh(10.0, r#"{"share": true}"#);
+        assert!(header(&encode(&made)).get("lines").is_none());
+    }
+
+    /// Bodies that overlap are joined when the mesher finds them, and no others.
+    #[test]
+    #[cfg(feature = "joining")]
+    fn bodies_that_overlap_are_joined() {
+        // The second and third overlap, and so do the third and the fourth. The first
+        // touches the second, and the last one the fourth along an edge.
+        let row = || {
+            Parts::new()
+                .block([0.0; 3], [20.0, 20.0, 20.0])
+                .block([20.0, 0.0, 0.0], [20.0, 20.0, 20.0])
+                .block([35.0, 5.0, 5.0], [20.0, 10.0, 10.0])
+                .block([50.0, 0.0, 0.0], [20.0, 20.0, 20.0])
+                .block([70.0, 20.0, 0.0], [20.0, 20.0, 20.0])
+        };
+        let made = row().mesh(6.0, r#"{"fuse": "overlapping", "share": true}"#);
+        let found = made.as_ref().unwrap();
+        let bodies: Vec<_> = found.bodies.iter().map(|body| &body.bodies[..]).collect();
+        assert_eq!(bodies, [&[0][..], &[1, 2, 3], &[4]]);
+        assert!(near(volumes(found)[1], 2.0 * 8000.0 + 1000.0));
+        let shared = found.shared.as_ref().unwrap();
+        assert_eq!(shared.walls.len(), 1);
+        assert_eq!(shared.walls[0].meshes, [0, 1]);
+        assert_eq!(shared.lines.len(), 1);
+        assert_eq!(shared.lines[0].meshes, [1, 2]);
+        let joined: Vec<_> = found.joined.iter().map(|two| two.bodies.clone()).collect();
+        assert_eq!(joined, [[vec![1], vec![2]], [vec![1, 2], vec![3]]]);
+        for (two, x) in found.joined.iter().zip([35.0..=40.0, 50.0..=55.0]) {
+            assert!(x.contains(&two.at[0]), "{two:?}");
+            assert!(two.at[1..].iter().all(|y| (5.0..=15.0).contains(y)));
+        }
+        let said = header(&encode(&made));
+        assert_eq!(said["joined"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            said["joined"][1]["bodies"],
+            serde_json::json!([[1, 2], [3]])
+        );
+        // In groups too, which then name a body that is in a joined one.
+        let made = row()
+            .mesh(6.0, r#"{"fuse": "overlapping", "share": [[0, 1, 2, 3]]}"#)
+            .unwrap();
+        assert_eq!(made.bodies.len(), 3);
+        assert_eq!(made.joined.len(), 2);
+        // Those of different groups are not compared.
+        let made = row()
+            .mesh(6.0, r#"{"fuse": "overlapping", "share": [[0, 1], [3]]}"#)
+            .unwrap_err();
+        assert!(made.message.contains("less than two"), "{}", made.message);
+        let made = row()
+            .mesh(6.0, r#"{"fuse": "overlapping", "share": [[0, 1]]}"#)
+            .unwrap();
+        assert!(made.joined.is_empty());
+        // Where nothing overlaps the mesh is the same as without.
+        let [with, without] = [
+            r#"{"fuse": "overlapping", "share": true}"#,
+            r#"{"share": true}"#,
+        ]
+        .map(|selection| encode(&two_blocks().mesh(10.0, selection)));
+        assert!(with == without);
+        let refusal = row().mesh(6.0, r#"{"fuse": "overlapping"}"#).unwrap_err();
+        assert!(refusal.message.contains("share nodes"));
     }
 
     /// Bolts thinner than their holes touch the plate with their heads. Each keeps more

@@ -1,10 +1,11 @@
 // Meshes the bodies of a STEP file with our own mesher (docs/architecture/mesher.md)
 // and hands the mesh to the intake, with its quality gate. Throws when it can
 // not, or can not tell which face is which.
-import { CadRefusal, type CadReader, type SolidMesh } from "@openfea/cad";
+import { CadRefusal, type BodySelection, type CadReader, type SolidMesh } from "@openfea/cad";
 import { displayMeshOf, stepFacePlaces, type DisplayMesh, type FacePlaces } from "@openfea/cad/agreement";
 import type { CoreVolumeMeshArtifact, FacetAttributionReport, LocalSizeTarget, LocalSizingReport, StepAttributionTessellation } from "@openfea/mesh-intake";
 import { stepDisplayTessellationParameters } from "../stepDisplayTessellation";
+import { bodyNames } from "../bodyNames";
 import type { MeshWorkerPayloads, MeshWorkerPhase, MeshWorkerResults } from "./meshProtocol";
 
 type Intake = typeof import("@openfea/mesh-intake");
@@ -17,7 +18,7 @@ export type OwnMesh = {
   localSizing?: LocalSizingReport;
   /** Set when bodies were made one piece without materials of their own. */
   multiBodyFusion?: MeshWorkerResults["meshStepFile"]["multiBodyFusion"];
-};
+} & Pick<MeshWorkerResults["meshStepFile"], "bodyLines" | "separatePieces" | "joinedBodies">;
 
 export function meshWithOwnMesher(intake: Intake, reader: CadReader, payload: Payload, onPhase: (phase: MeshWorkerPhase) => void): OwnMesh {
   const { ownMesher, elementOrder = 2 } = payload;
@@ -27,7 +28,7 @@ export function meshWithOwnMesher(intake: Intake, reader: CadReader, payload: Pa
   const part = partOf(reader, content, payload);
 
   onPhase("mesh");
-  const mesh = reader.meshStep(content, {
+  const mesh = meshedBy(reader, part, content, {
     size: ownMesher.sizeMm,
     minSize: ownMesher.minSizeMm,
     ...(payload.curvatureSegments ? { elementsPerCircle: payload.curvatureSegments } : {}),
@@ -37,16 +38,29 @@ export function meshWithOwnMesher(intake: Intake, reader: CadReader, payload: Pa
   });
 
   onPhase("parse");
+  const bodies = bodiesOf(mesh, part, payload);
   const artifact = intakeOf(intake, mesh, { elementOrder, part });
   intake.enforceWasmMeshQualityGate(artifact, elementOrder === 1 ? lowestSicnOfCorners(mesh) : mesh.minSicn);
   const multiBodyFusion = fusionOf(mesh, payload);
   return {
     artifact,
     mesh,
-    attribution: attributionOf(artifact),
+    attribution: attributionOf(artifact, part),
     ...(payload.localSizing?.length ? { localSizing: localSizingOf(intake, mesh, payload.localSizing, ownMesher.sizeMm) } : {}),
-    ...(multiBodyFusion ? { multiBodyFusion } : {})
+    ...(multiBodyFusion ? { multiBodyFusion } : {}),
+    ...bodies
   };
+}
+
+/** The mesh, or a refusal that names the bodies as the project counts them. */
+function meshedBy(reader: CadReader, { bodyAt }: Part, ...request: Parameters<CadReader["meshStep"]>): SolidMesh {
+  try {
+    return reader.meshStep(...request);
+  } catch (error) {
+    if (!(error instanceof CadRefusal)) throw error;
+    throw new CadRefusal(error.code, error.message.replace(/\b(?:body|bodies) (\d+(?:(?:, | and )\d+)*)(?!, counted from 0)/g, (_, list: string) =>
+      bodyNames(list.split(/, | and /).map((number) => bodyAt(Number(number) - 1)))));
+  }
 }
 
 /** The bodies and faces of the project in the numbers of the mesher, which counts as Remus does. */
@@ -57,9 +71,11 @@ type Part = {
   /** The faces that have to be on the mesh, without those of bodies that are left out. */
   meshed: ReadonlySet<number>;
   numberOf: (faceId: string) => number;
+  /** What the project calls a body of the file. Both count from zero. */
+  bodyAt: (body: number) => number;
   /** What the elements of each body of the file are called, if its material is its own. */
-  bodyNames?: readonly string[];
-  selection?: { only: number[]; share: boolean | number[][] };
+  elementNames?: readonly string[];
+  selection?: BodySelection;
 };
 
 function partOf(reader: CadReader, content: Uint8Array, { ownMesher, attribution: shown, bodyIdentities }: Payload): Part {
@@ -76,15 +92,18 @@ function partOf(reader: CadReader, content: Uint8Array, { ownMesher, attribution
   const starts = faceCounts.map((_, body) => faceCounts.slice(0, body).reduce((sum, count) => sum + count, 0));
   const meshed = only.flatMap((body) => names.slice(starts[body]!, starts[body]! + faceCounts[body]!)).map((faceId) => numbers.get(faceId)!);
   if (bodyIdentities && bodyIdentities.length !== faceCounts.length) throw new CadRefusal("unsupported", "its bodies could not be told apart");
-  const bodyNames: string[] = [];
-  bodyIdentities?.forEach(({ name }, body) => { bodyNames[bodyOf(body)] = name; });
+  const elementNames: string[] = [];
+  bodyIdentities?.forEach(({ name }, body) => { elementNames[bodyOf(body)] = name; });
+  const ownBodies = new Map(faceCounts.map((_, body) => [bodyOf(body), body]));
+  const share = typeof bodies?.share === "object" ? bodies.share.map((group) => group.map(bodyOf)) : bodies?.share ?? false;
   return {
     by: places?.by ?? "number",
     faceIds,
     meshed: new Set(meshed),
     numberOf: (faceId) => numbers.get(faceId) ?? NO_FACE,
-    ...(bodyIdentities ? { bodyNames } : {}),
-    ...(bodies ? { selection: { only: only.map(bodyOf).sort((left, right) => left - right), share: typeof bodies.share === "boolean" ? bodies.share : bodies.share.map((group) => group.map(bodyOf)) } } : {})
+    bodyAt: (body) => ownBodies.get(body) ?? body,
+    ...(bodyIdentities ? { elementNames } : {}),
+    ...(bodies ? { selection: { only: only.map(bodyOf).sort((left, right) => left - right), share, ...(share ? { fuse: "overlapping" as const } : {}) } } : {})
   };
 }
 
@@ -109,19 +128,22 @@ const NODES_PER_CORNER = 4;
 
 /** The mesh as the app keeps it, with a surface set per face. A wall where two bodies are one piece is inside, as in a fused part. */
 function intakeOf(intake: Intake, mesh: SolidMesh, { elementOrder, part }: { elementOrder: 1 | 2; part: Part }): CoreVolumeMeshArtifact {
-  const { sources, walls = [] } = mesh;
+  const { sources, walls = [], joined, hiddenFaces = [] } = mesh;
   const onWalls = walls.reduce((sum, wall) => sum + wall.triangles, 0);
   const trianglesByFace = new Map<number, number[]>();
   // Those on walls come last.
   mesh.faces.subarray(0, mesh.faces.length - onWalls).forEach((tag, triangle) => {
-    const [face, ...others] = sources?.[tag] ?? [tag];
-    if (face === undefined || others.length) throw new CadRefusal("unmeshed", "a triangle of the surface is on no face, or on several");
-    const own = trianglesByFace.get(face);
-    if (own) own.push(triangle);
-    else trianglesByFace.set(face, [triangle]);
+    const faces = sources?.[tag] ?? [tag];
+    // Where bodies were joined, faces of both can lie on each other.
+    if (!faces.length || (faces.length > 1 && !joined)) throw new CadRefusal("unmeshed", "a triangle of the surface is on no face, or on several");
+    for (const face of faces) {
+      const own = trianglesByFace.get(face);
+      if (own) own.push(triangle);
+      else trianglesByFace.set(face, [triangle]);
+    }
   });
   const numbers = [...trianglesByFace.keys()].sort((left, right) => left - right);
-  const covered = new Set([...numbers, ...walls.flatMap((wall) => wall.faces.flat())]);
+  const covered = new Set([...numbers, ...walls.flatMap((wall) => wall.faces.flat()), ...hiddenFaces]);
   if (covered.size !== part.meshed.size || [...covered].some((face) => !part.meshed.has(face))) {
     throw new CadRefusal("unmeshed", `the mesh covers ${[...covered].filter((face) => part.meshed.has(face)).length} of the ${part.meshed.size} faces`);
   }
@@ -151,16 +173,20 @@ function intakeOf(intake: Intake, mesh: SolidMesh, { elementOrder, part }: { ele
   });
   // The intake passes over a triangle that is not the outside of an element.
   if (artifact.surfaceFacets.length !== mesh.faces.length - onWalls) throw new CadRefusal("unmeshed", "some triangles of the surface belong to no element");
-  return artifact;
+  if (!joined) return artifact;
+  // A triangle carries the name of one face. The others it is on have it in a set of their own name, where loads and supports look too.
+  const named = numbers.map((face) => ({ faceId: part.faceIds[face]!, facets: artifact.surfaceSets.find(({ name }) => name === surfaceSetOf(face))!.facets }))
+    .filter(({ faceId, facets }) => facets.some((facet) => artifact.surfaceFacets[facet]!.sourceFaceId !== faceId));
+  return { ...artifact, surfaceSets: [...artifact.surfaceSets, ...named.map(({ faceId, facets }) => ({ name: faceId, facets: [...facets] }))] };
 }
 
 /** The elements of each body, or of all where none has a name. */
-function bodyBlocksOf({ tets, tetBodies, bodies }: SolidMesh, { bodyNames }: Part): Array<{ name?: string; tets: Uint32Array }> {
-  if (!bodyNames) return [{ tets }];
-  if (!bodies || !tetBodies) return [{ name: bodyNames[0], tets }];
+function bodyBlocksOf({ tets, tetBodies, bodies }: SolidMesh, { elementNames }: Part): Array<{ name?: string; tets: Uint32Array }> {
+  if (!elementNames) return [{ tets }];
+  if (!bodies || !tetBodies) return [{ name: elementNames[0], tets }];
   let first = 0;
   return bodies.map((body) => {
-    const block = { name: bodyNames[body.bodies[0]!], tets: tets.subarray(10 * first, 10 * (first + body.tets)) };
+    const block = { name: elementNames[body.bodies[0]!], tets: tets.subarray(10 * first, 10 * (first + body.tets)) };
     if (!block.name) throw new CadRefusal("unmeshed", "a body of the mesh has no name");
     first += body.tets;
     return block;
@@ -228,17 +254,41 @@ function localSizingOf(intake: Intake, { faceSizes }: SolidMesh, targets: readon
   return report;
 }
 
-function fusionOf({ bodies, walls }: SolidMesh, { ownMesher, bodyIdentities }: Payload): OwnMesh["multiBodyFusion"] {
+function fusionOf(mesh: SolidMesh, { ownMesher, bodyIdentities }: Payload): OwnMesh["multiBodyFusion"] {
+  const { bodies, walls } = mesh;
   const share = ownMesher.bodies?.share;
   // With materials of their own all stay bodies, and nobody is told that they hang together.
   if (!share || !bodies || !walls || (share === true && bodyIdentities)) return undefined;
+  const fusedVolumeCount = piecesOf(mesh).length;
+  return fusedVolumeCount < bodies.length ? { inputVolumeCount: bodies.reduce((sum, body) => sum + body.bodies.length, 0), fusedVolumeCount } : undefined;
+}
+
+/** The bodies of the file in each piece of the mesh, by the walls they have in common. */
+function piecesOf({ bodies = [], walls = [] }: SolidMesh): number[][] {
   const piece = new Map(bodies.map(({ bodies: [body] }) => [body!, body!]));
   for (const { bodies: [left, right] } of walls) {
     const [kept, joined] = [piece.get(left)!, piece.get(right)!];
     for (const [body, of] of piece) if (of === joined) piece.set(body, kept);
   }
-  const fusedVolumeCount = new Set(piece.values()).size;
-  return fusedVolumeCount < bodies.length ? { inputVolumeCount: bodies.length, fusedVolumeCount } : undefined;
+  return [...new Set(piece.values())].map((of) => bodies.flatMap((body) => piece.get(body.bodies[0]!) === of ? body.bodies : []));
+}
+
+/** Where bodies are not connected, and which were joined. Throws where joined ones are of different materials. */
+function bodiesOf(mesh: SolidMesh, { bodyAt }: Part, { ownMesher }: Payload): Pick<OwnMesh, "bodyLines" | "separatePieces" | "joinedBodies"> {
+  const { bodies = [], lines, joined } = mesh;
+  const { share, materials } = ownMesher.bodies ?? {};
+  const inProject = (some: readonly number[]) => some.map(bodyAt).sort((left, right) => left - right);
+  const meshOf = (first: number) => inProject(bodies.find((body) => body.bodies[0] === first)!.bodies);
+  for (const own of bodies.map((body) => inProject(body.bodies))) {
+    if (new Set(own.map((body) => materials?.[body])).size > 1) throw new CadRefusal("materials", `${bodyNames(own)} overlap and are not of the same material, so it is not clear what the place where they overlap is made of`);
+  }
+  // With ties and contacts the run tells whether these join all of them.
+  const pieces = share === true ? piecesOf(mesh) : [];
+  return {
+    ...(lines ? { bodyLines: lines.map(({ bodies: [one, other], at }) => ({ bodies: [meshOf(one), meshOf(other)], at })) } : {}),
+    ...(pieces.length > 1 ? { separatePieces: pieces.map(inProject) } : {}),
+    ...(joined ? { joinedBodies: joined.map(({ bodies: [one, other], at }) => ({ bodies: [inProject(one), inProject(other)], at })) } : {})
+  };
 }
 
 /**
@@ -270,13 +320,13 @@ function lowestSicnOfCorners({ coordinates, tets }: SolidMesh): number {
   return lowest;
 }
 
-function attributionOf({ surfaceFacets, surfaceSets }: CoreVolumeMeshArtifact): FacetAttributionReport {
+function attributionOf({ surfaceFacets, surfaceSets }: CoreVolumeMeshArtifact, { faceIds }: Part): FacetAttributionReport {
+  const sets = faceIds.flatMap((faceId, face) => surfaceSets.filter(({ name }) => name === surfaceSetOf(face)).map(({ name, facets }) => (
+    { surfaceSet: name, facetCount: facets.length, sampleCount: 0, faceId, agreement: 1, votes: [] }
+  )));
   return {
-    sets: surfaceSets.map(({ name, facets }) => {
-      const faceId = surfaceFacets[facets[0]!]!.sourceFaceId!;
-      return { surfaceSet: name, facetCount: facets.length, sampleCount: 0, faceId, agreement: 1, votes: [] };
-    }),
-    attributedSetCount: surfaceSets.length,
+    sets,
+    attributedSetCount: sets.length,
     attributedFacetCount: surfaceFacets.length,
     totalSurfaceFacetCount: surfaceFacets.length
   };

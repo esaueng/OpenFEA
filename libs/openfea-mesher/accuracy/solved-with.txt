@@ -18,6 +18,7 @@ libs/openfea-units
 packages/core
 packages/kernel
 packages/solver-cpu
+apps/openfea-web/src/bodyNames.ts
 apps/openfea-web/src/diagnosticSink.ts
 apps/openfea-web/src/formatDisplayNumber.ts
 apps/openfea-web/src/lib/loadModule.ts
@@ -28,6 +29,7 @@ apps/openfea-web/src/stepFaces.ts
 apps/openfea-web/src/stepReader.ts
 apps/openfea-web/src/stepReaderChoice.ts
 apps/openfea-web/src/stepSurfacePreviewFallback.ts
+apps/openfea-web/src/textCase.ts
 apps/openfea-web/src/unitDisplay.ts
 apps/openfea-web/src/validation
 apps/openfea-web/src/workers/stepDisplayWorkerClient.ts

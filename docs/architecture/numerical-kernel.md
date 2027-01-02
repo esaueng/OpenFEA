@@ -10,7 +10,7 @@ What should run the numerics if OpenFEA is to come close to paid FEA systems whi
 
 1. **Write our own kernel, limited to numerics.** `packages/kernel` is a dependency-free Rust crate compiled to WebAssembly. It holds sparse factorization, a multigrid solver, eigenvalues and element matrices.
 2. **Keep TypeScript for everything else.** Model validation, boundary conditions, provenance, reports and the interface stay where they are.
-3. **Keep Gmsh and OpenCASCADE** for meshing and CAD for now. On 2026-12-25 we decided to replace both with our own software, one step at a time: see [STEP reader](step-reader.md). Gmsh left the app on 2027-01-01.
+3. **Keep Gmsh and OpenCASCADE** for meshing and CAD for now. On 2026-12-25 we decided to replace both with our own software, one step at a time: see [STEP reader](step-reader.md). Gmsh left the app in January 2027.
 4. **Keep the TypeScript conjugate-gradient solver.** It checks the kernel independently in tests and takes over for a single static or thermal solve where neither solver of the kernel can go on.
 
 ## Why not rewrite the whole project?
