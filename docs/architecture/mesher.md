@@ -247,7 +247,7 @@ pnpm --filter @openfea/mesher test:accuracy
 
 The second command takes about a minute and a half. CI runs it in the job `mesher` when the mesher changed, and also when anything the checks solve with did: `accuracy/solved-with.txt` lists that, and `scripts/accuracy-imports.test.mjs` fails when they import something that is not on the list. No Rust is compiled for it: the job `cad` checks that the committed file is what the sources compile to.
 
-Sizes are in mm. Those of the bars and of the pipe are what the app asks of Gmsh with its medium preset, and ours gets smaller ones there. That of the plate is what the app's own case asks of Gmsh, and the other plates have it in proportion to their holes. No size was chosen by its result. "Nearby" is the range of errors at 0.9, 0.95, 1, 1.05 and 1.1 times the size, which are other meshes of the same fineness. The last two columns have elements 1.5 times larger and smaller. All but the larger ones have to be within the tolerance, and an error may not grow with smaller elements by more than a small margin written beside it.
+Sizes are in mm. Those of the bars and of the pipe are what the app asks of Gmsh with its medium preset, and ours gets smaller ones there. That of the plate is what the app's own case asks for, and the other plates have it in proportion to their holes. No size was chosen by its result. "Nearby" is the range of errors at 0.9, 0.95, 1, 1.05 and 1.1 times the size, which are other meshes of the same fineness. The last two columns have elements 1.5 times larger and smaller. All but the larger ones have to be within the tolerance, and an error may not grow with smaller elements by more than a small margin written beside it.
 
 | Case | Size | Nodes | Result | Value | Theory | Error | Tolerance | Nearby | 1.5 times larger | 1.5 times smaller |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -292,7 +292,7 @@ A mean can hide two faults that cancel, so Kt is also read on each side of the h
 | `plate-hole-m` | Kt, side of smaller y | 2.538 | 2.512 | 1.02% | 3.67% | -0.40% to 1.02% | -1.52% | 0.73% |
 | `plate-hole-m` | Kt, side of larger y | 2.538 | 2.512 | 1.04% | 3.67% | -1.74% to 1.54% | 1.35% | -0.57% |
 
-The part of `scale-100k`, the box with a bore, has 147,633 unknowns at the 2.22 mm of the app, where Gmsh makes 99,345. In every case the reaction is the applied force to more than eight digits; 0.1% is allowed. In different units the largest displacement is the same to 0.1%.
+The part of `scale-100k`, the box with a bore, has 100,503 unknowns at the 2.54 mm of the app. With Gmsh the app asked for 2.22 mm, which gave 99,345; ours makes 147,633 of that. In every case the reaction is the applied force to more than eight digits; 0.1% is allowed. In different units the largest displacement is the same to 0.1%.
 
 Every face of every mesh has the area and the centre of the face of the part with its number. The reaction does not show where a load acts, so the model that the adapter hands to the solver is checked too, in every case: the one face with the intended area and centre is looked up, the facets it loads and the nodes it holds are all those of that face, each once and no others, and the sum of the nodal forces is the intended force. The lines along which Kt is read cover each side over the full thickness, and the walls of the pipe are read on every triangle of their faces, each once and no others, and on their full area, but for what flat triangles lose of a round wall. `faults.accuracy.ts` puts in faults that a mean or a reaction does not show, and each has to be found.
 
@@ -1049,7 +1049,6 @@ These features of the app call Gmsh, and each has to be replaced before it can l
 | Whether an uploaded part is a closed solid, for files that our reader refuses | `inspectStepFile` | Ours answers for all others. What is left: files it calls damaged, several `DATA` sections, solids built from primitives, and edges further from their faces than it allows |
 | A picture of a part whose surface OpenCASCADE can not show, for the same files | `inspectStepFile` | The same. The check returns the triangles of each face |
 | **Close the gaps** | `repairStepFile` | A `cad.wasm` with the feature `repair`, which is 0.45 MB larger compressed. The app then asks ours first without another change |
-| The validation page: the plate with a hole and the 100,000 unknowns | `runValidationBenchmark.ts` | The change itself, and new values to compare with. The second case could use ours today |
 
 ### Checking and repairing
 

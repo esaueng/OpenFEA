@@ -159,7 +159,7 @@ export function sharedBar(share: (sizes: MeshSizes) => BodyMesh, lengths: readon
 }
 
 /**
- * The sizes that the app's `plate-with-hole` gives Gmsh for its hole of 15 mm:
+ * The sizes that the app's `plate-with-hole` asks for with its hole of 15 mm:
  * 1.5 mm on the wall of the hole, growing to 6 mm, and none below 1.2 mm.
  * Another plate gets them in proportion to its hole.
  */

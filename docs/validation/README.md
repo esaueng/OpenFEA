@@ -156,13 +156,13 @@ Limits: faces only (the STEP face registry has no B-rep edge ids); a face split 
 
 ## In-App Validation Gallery
 
-The gallery's accuracy cases are judged where a closed-form answer exists, at tolerances of 3% or less (`apps/openfea-web/src/validation/`). `runValidationBenchmark.test.ts` runs both and fails if a checked-in baseline drifts more than 0.5% from what the build measures.
+The gallery's accuracy cases are judged where a closed-form answer exists, at tolerances of 3% or less (`apps/openfea-web/src/validation/`). The plate is a STEP file that comes with the app (`plateWithHole.step`), and our own mesher meshes it: 1.5 mm on the wall of the hole, growing to 6 mm, which gives 4,604 nodes and 2,262 elements. The third case is about scale: our mesher gives the box with a bore 33,501 nodes and so 100,503 unknowns at 2.54 mm, and the reaction has to be the load of 500 N to 0.1%. Meshing and solving it took 4.3 s in Chromium on a desktop computer. No case loads Gmsh. `runValidationBenchmark.test.ts` runs all three and fails if a checked-in baseline drifts more than 0.5% from what the build measures; times are not compared.
 
 | Case | Quantity | Reference | Measured | Tolerance |
 | --- | --- | --- | --- | --- |
 | Cantilever, 180 × 24 × 24 mm steel, 500 N, medium preset | Tip displacement | 0.1782 mm (Timoshenko) | 0.1771 mm (0.6%) | 1% |
 | | Bending stress across the top face at mid-span | 19.53 MPa (Mc/I) | 19.51 MPa (0.1%) | 2% |
-| Plate with a central hole, d/W = 0.25 | Net-section Kt from hoop stress averaged through the thickness | 2.422 (Heywood) | 2.433 (0.4%) | 3% |
+| Plate with a central hole, d/W = 0.25 | Net-section Kt from hoop stress averaged through the thickness | 2.422 (Heywood) | 2.446 (1.0%) | 3% |
 
 The peak stress at the clamped root is shown but not judged: a rigid clamp makes it grow with every refinement (43.5, 45.2, 46.2 and 46.9 MPa over the four presets), so it has no reference value.
 
