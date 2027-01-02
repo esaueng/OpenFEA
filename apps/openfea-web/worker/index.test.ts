@@ -211,7 +211,7 @@ describe("Cloudflare local-first worker", () => {
   ])("retired cloud route %s %s returns an honest 410 without recording an API request", async (method, path) => {
     const record = vi.fn().mockResolvedValue(undefined);
     const waitUntil = vi.fn();
-    const env = { ...createEnv(), GLIMPSE_BASIC_ENABLED: "true", GLIMPSE: { record } };
+    const env = { ...createEnv(), GLIMPSE_BASIC_ENABLED: "true", GLIMPSE: { record, fetch: vi.fn(), connect: vi.fn() } };
     const response = await worker.fetch(new Request(`https://fea.esau.app${path}`, { method }), env, { waitUntil } as unknown as ExecutionContext);
     const body = await response.json() as { error?: string; retired?: boolean; solverRuntime?: string };
 
