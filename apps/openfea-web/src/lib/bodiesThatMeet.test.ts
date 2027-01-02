@@ -6,7 +6,7 @@ import { readStepFileForDisplay } from "../stepDisplayTessellation";
 import { faceAt } from "../testing/bodyStudies";
 import { meshBy, solve } from "../testing/twoMeshers";
 import { generateBoxWithBoreStep } from "@openfea/mesh-intake";
-import { generateCornerBlocksStep, generateRollerOnPlateStep } from "../../../../libs/openfea-mesh-intake/src/stepFixtures";
+import { generateBallOnPlateStep, generateBlocksEdgeToEdgeStep, generateCornerBlocksStep, generateRollerOnPlateStep } from "../../../../libs/openfea-mesh-intake/src/stepFixtures";
 
 vi.stubGlobal("Worker", class {});
 vi.mock("../workers/meshWorkerClient", async () => {
@@ -24,7 +24,7 @@ describe("bodies that touch only along a line", { timeout: 120_000 }, () => {
   const PLATE = [0, 20, 5] as const;
   const ROLLER = [40, 20, 16] as const;
   const LOOSE = "Bodies 1 and 2 touch only along a line or at a point, at (0, 20, 10) mm. They are not connected there, and no load passes. "
-    + "The mesh has 2 separate pieces: body 1; body 2. A load on one does not reach the others. Join them with ties or contacts under Connections.";
+    + "The mesh has 2 separate pieces: body 1; body 2. A load on one does not reach the others. Join them with ties or contacts under Connections, or join them in your CAD program if only their edges or corners meet.";
 
   // No support holds the roller in the first two. In the last each body has its own.
   it.each([
@@ -37,13 +37,24 @@ describe("bodies that touch only along a line", { timeout: 120_000 }, () => {
     await expect(meshBy("openfea", on, study)).rejects.toThrow(LOOSE);
   });
 
-  it("carry a load over a tie", async () => {
-    const on = await stepPart(await generateRollerOnPlateStep(), 5);
-    const tie = { type: "tie" as const, source: faceAt(on, [20, 20, 10, 0]), target: faceAt(on, [20, 20, 16, 1]) };
-    const study = studyOf(on, { supports: [fixed(faceAt(on, [...PLATE]))], loads: [force(faceAt(on, [...ROLLER]), [0, 0, -1])], contacts: [tie] });
-    const meshed = await meshBy("openfea", on, study);
-    expect(meshed.study.meshSettings.summary!.warnings.filter((note) => note.includes("touch only"))).toEqual([]);
-    expect(solve(on, meshed).reaction).toBeCloseTo(100, 2);
+  it.each(["tie", "contact"] as const)("carry a load over a %s", async (type) => {
+    for (const [step, other, pushed] of [[generateRollerOnPlateStep(), [20, 20, 16, 1], ROLLER], [generateBallOnPlateStep(), [20, 20, 18, 1], [20, 20, 18, 1]]] as const) {
+      const on = await stepPart(await step, 5);
+      const joined = { type, source: faceAt(on, [20, 20, 10, 0]), target: faceAt(on, [...other]) };
+      const held = { supports: [fixed(faceAt(on, [...PLATE]))], loads: [force(faceAt(on, [...pushed]), [0, 0, -1], 10)] };
+      const meshed = await meshBy("openfea", on, studyOf(on, { ...held, contacts: [joined] }));
+      expect(meshed.study.meshSettings.summary!.warnings.filter((note) => note.includes("touch only"))).toEqual([]);
+      expect(solve(on, meshed).reaction).toBeCloseTo(10, 2);
+      await expect(meshBy("openfea", on, studyOf(on, held))).rejects.toThrow(/^Bodies 1 and 2 touch only along a line or at a point, at \(\d+, 20, 10\) mm\. .* The mesh has 2 separate pieces: body 1; body 2\./);
+    }
+  });
+
+  it("are named where only edges meet, which no tie can hold", async () => {
+    const on = await stepPart(await generateBlocksEdgeToEdgeStep(), 5);
+    const held = { supports: [fixed(faceAt(on, [0, 10, 5]))], loads: [force(faceAt(on, [40, 30, 5]), [0, 0, -1])] };
+    await expect(meshBy("openfea", on, studyOf(on, held))).rejects.toThrow(/^Bodies 1 and 2 touch only .* at \(20, 20, 5\) mm\. .* if only their edges or corners meet\.$/);
+    const tie = { type: "tie" as const, source: faceAt(on, [20, 10, 5]), target: faceAt(on, [20, 30, 5]) };
+    await expect((async () => solve(on, await meshBy("openfea", on, studyOf(on, { ...held, contacts: [tie] }))))()).rejects.toThrow(/too far apart, or do not face each other/);
   });
 
   it("stay apart there and are told, where both hang on a third", async () => {
@@ -54,7 +65,7 @@ describe("bodies that touch only along a line", { timeout: 120_000 }, () => {
     expect(summary.artifacts!.meshConnectivity).toEqual({ connectedComponents: 1 });
     expect(summary.warnings).toEqual([
       "The STEP file contains 3 solid bodies that touch. They were meshed as one piece.",
-      "Bodies 2 and 3 touch only along a line or at a point, at (30, 30, 20) mm. They are not connected there, and no load passes. If it should, add a tie or a contact between them under Connections."
+      "Bodies 2 and 3 touch only along a line or at a point, at (30, 30, 20) mm. They are not connected there, and no load passes. If it should, add a tie or a contact between them under Connections, or join them in your CAD program if only their edges or corners meet."
     ]);
     const solved = solve(on, meshed);
     expect(solved.reaction).toBeCloseTo(100, 2);

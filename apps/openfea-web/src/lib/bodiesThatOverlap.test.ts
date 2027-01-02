@@ -8,7 +8,7 @@ import { readStepFileForDisplay } from "../stepDisplayTessellation";
 import { faceAt } from "../testing/bodyStudies";
 import { loadCadReaderFromDisk, readCadWasmFrom } from "../testing/cadReader";
 import { meshBy, solve } from "../testing/twoMeshers";
-import { generateOverlappingTBarStep, generateRodWithBallStep } from "../../../../libs/openfea-mesh-intake/src/stepFixtures";
+import { generateOverlappingTBarStep, generateRodWithBallStep, generateSameBodyTwiceStep } from "../../../../libs/openfea-mesh-intake/src/stepFixtures";
 
 vi.stubGlobal("Worker", class {});
 vi.mock("../analytics", () => ({ countMeshMaker: () => {} }));
@@ -71,6 +71,16 @@ describe.skipIf(!file)("bodies that overlap, with a mesher that joins them", { t
     );
   });
 
+  // Left as they are they would be two copies, one inside the other, and only one of them would be held.
+  it.each(["block", "ball"] as const)("are no two copies when they are the same %s twice", async (shape) => {
+    const twice = await stepPart(await generateSameBodyTwiceStep(shape), 5);
+    const study = studyOf(twice, { supports: [fixed(twice.registry!.faces[0]!.faceId)] });
+    const made = await meshBy("openfea", twice, study).then(({ study }) => study.meshSettings.summary!, (error: Error) => error.message);
+    if (typeof made === "string") expect(made).toMatch(/^ours gave none: bodies 1 and 2 overlap at \(.*\) and can not be joined: /);
+    else expect(made.artifacts!.meshConnectivity).toEqual({ connectedComponents: 1, joinedBodies: [[0, 1]] });
+    if (shape === "block") expect(made).not.toBeTypeOf("string");
+  });
+
   it("are named where joining them fails", async () => {
     const ball = await stepPart(await generateRodWithBallStep(), 5);
     const study = studyOf(ball, { supports: [fixed(faceAt(ball, [0, 0, 0]))] });
@@ -84,6 +94,10 @@ describe("bodies that overlap, with the mesher that is shipped", { timeout: 120_
     expect((await loadCadReaderFromDisk()).canJoin).toBe(false);
     const on = await stepPart(await generateOverlappingTBarStep(), 5);
     await expect(meshBy("openfea", on, bent(on))).rejects.toThrow(/^ours gave none: bodies 1 and 2: they overlap at /);
+    for (const shape of ["block", "ball"] as const) {
+      const twice = await stepPart(await generateSameBodyTwiceStep(shape), 5);
+      await expect(meshBy("openfea", twice, studyOf(twice, { supports: [fixed(twice.registry!.faces[0]!.faceId)] }))).rejects.toThrow(/^ours gave none: bodies 1 and 2: they overlap at /);
+    }
     expect((await meshBy("gmsh", on, bent(on))).study.meshSettings.summary!.warnings).toEqual([expect.stringContaining("They were fused into one for the mesh.")]);
   });
 });

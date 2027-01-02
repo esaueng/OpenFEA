@@ -339,6 +339,35 @@ export async function generateRodWithBallStep(): Promise<string> {
   });
 }
 
+/** Two UNFUSED bodies that touch at a point: a ball of 16 mm diameter on a 40x40x10 mm plate. */
+export async function generateBallOnPlateStep(): Promise<string> {
+  return withOccSession((gmsh) => {
+    gmsh.model.occ.addBox(0, 0, 0, 40, 40, 10);
+    gmsh.model.occ.addSphere(20, 20, 18, 8);
+    gmsh.model.occ.synchronize();
+  });
+}
+
+/** Two UNFUSED 20x20x10 mm blocks that touch only along one upright edge. */
+export async function generateBlocksEdgeToEdgeStep(): Promise<string> {
+  return withOccSession((gmsh) => {
+    gmsh.model.occ.addBox(0, 0, 0, 20, 20, 10);
+    gmsh.model.occ.addBox(20, 20, 0, 20, 20, 10);
+    gmsh.model.occ.synchronize();
+  });
+}
+
+/** The same 20x20x10 mm block twice, or the same ball of 16 mm diameter. */
+export async function generateSameBodyTwiceStep(shape: "block" | "ball" = "block"): Promise<string> {
+  return withOccSession((gmsh) => {
+    for (let time = 0; time < 2; time += 1) {
+      if (shape === "block") gmsh.model.occ.addBox(0, 0, 0, 20, 20, 10);
+      else gmsh.model.occ.addSphere(0, 0, 0, 8);
+    }
+    gmsh.model.occ.synchronize();
+  });
+}
+
 /** Three UNFUSED bodies: two 20 mm cubes on a 60x60x10 mm plate that touch each other only along one upright edge, at x = y = 30. */
 export async function generateCornerBlocksStep(): Promise<string> {
   return withOccSession((gmsh) => {

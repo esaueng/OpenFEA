@@ -321,6 +321,18 @@ fn lies_on(s: &Facet<'_, '_>, t: &Facet<'_, '_>, touching: f64) -> f64 {
     0.5 * (s.at[1] - s.at[0]).cross(s.at[2] - s.at[0]).length()
 }
 
+/// The same for either on the other one, where both parts are on the same side: there
+/// is material of both behind it.
+fn on_one_side(s: &Facet<'_, '_>, t: &Facet<'_, '_>, touching: f64) -> f64 {
+    let normal = |t: &Facet<'_, '_>| t.face.project(s.center, t.near).and_then(|on| on.normal);
+    match (normal(s), normal(t)) {
+        (Some(m), Some(n)) if m.dot(n) > 0.5 => {
+            lies_on(s, t, touching).max(lies_on(t, s, touching))
+        }
+        _ => 0.0,
+    }
+}
+
 /// Distance between two segments.
 fn between([p, q]: [Point3; 2], [r, s]: [Point3; 2]) -> f64 {
     let (u, v, w) = (q - p, s - r, p - r);
@@ -520,38 +532,52 @@ pub fn check(
                         apart: least,
                     }));
                 }
-                let line = || fault(WallDefect::Line { at });
-                if left == 0 {
-                    return Err(line());
-                }
-                let mut left = MOST_BEHIND;
-                let mut on = 0.0;
+                // All triangles of those faces that are close.
+                let mut pairs = Vec::new();
                 for (i, bounds) in boxes[a].iter().enumerate() {
                     let own = global(a, i);
                     let mut near = Vec::new();
                     let reach = DEEP * touching;
                     trees[b].visit(grown(*bounds, reach), |j| near.push(j as usize));
                     near.sort_unstable();
-                    for j in near {
-                        if !best.contains_key(&[surfaces[a].tags[i], surfaces[b].tags[j]])
-                            || global(b, j).iter().any(|v| own.contains(v))
-                        {
-                            continue;
-                        }
-                        let (s, t) = (&facets[a][i], &facets[b][j]);
-                        for (s, t) in [(s, t), (t, s)] {
-                            match sunk(s, t, touching, &mut left) {
-                                Ok(None) => {}
-                                Ok(Some(at)) => return Err(fault(WallDefect::Overlap { at })),
-                                Err(()) => return Err(line()),
-                            }
-                        }
-                        on += lies_on(s, t, touching).max(lies_on(t, s, touching));
-                    }
+                    near.retain(|&j| {
+                        best.contains_key(&[surfaces[a].tags[i], surfaces[b].tags[j]])
+                            && !global(b, j).iter().any(|v| own.contains(v))
+                    });
+                    pairs.extend(near.into_iter().map(|j| (&facets[a][i], &facets[b][j])));
                 }
                 let extent = parts[a].extent().min(parts[b].extent());
-                if on > WIDE * extent * extent {
-                    return Err(line());
+                let wide = WIDE * extent * extent;
+                // Such as the same part twice, if its faces are round.
+                let unsure = || {
+                    let mut on = 0.0;
+                    let both = pairs.iter().find(|(s, t)| {
+                        on += on_one_side(s, t, touching);
+                        on > wide
+                    });
+                    fault(
+                        both.map_or(WallDefect::Line { at }, |(s, _)| WallDefect::Overlap {
+                            at: s.center,
+                        }),
+                    )
+                };
+                if left == 0 {
+                    return Err(unsure());
+                }
+                let mut left = MOST_BEHIND;
+                let mut on = 0.0;
+                for &(s, t) in &pairs {
+                    for (s, t) in [(s, t), (t, s)] {
+                        match sunk(s, t, touching, &mut left) {
+                            Ok(None) => {}
+                            Ok(Some(at)) => return Err(fault(WallDefect::Overlap { at })),
+                            Err(()) => return Err(unsure()),
+                        }
+                    }
+                    on += lies_on(s, t, touching).max(lies_on(t, s, touching));
+                }
+                if on > wide {
+                    return Err(unsure());
                 }
                 let mut all: Vec<_> = best.into_iter().collect();
                 all.sort_unstable_by_key(|(faces, _)| *faces);

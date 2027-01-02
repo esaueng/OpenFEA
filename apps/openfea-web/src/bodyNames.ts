@@ -23,6 +23,9 @@ function listed(all: readonly string[]): string {
   return shown.length === 1 ? shown[0]! : `${shown.slice(0, -1).join(", ")} and ${shown.at(-1)}`;
 }
 
+/** Ties and contacts need faces that face each other. */
+const SHARP = ", or join them in your CAD program if only their edges or corners meet";
+
 function whereLines(lines: BodyPlaces): string {
   const pair = ({ bodies: [one, other], at }: BodyPlaces[number]) => `${one.length + other.length === 2 ? bodyNames([...one, ...other]) : `${bodyNames(one)} and ${bodyNames(other)}`} at ${placeText(at)}`;
   return lines.length > 1
@@ -32,13 +35,13 @@ function whereLines(lines: BodyPlaces): string {
 
 /** What the mesh step says of bodies that only touch along a line or at a point, and hold together elsewhere. */
 export function bodyLinesNote(lines: BodyPlaces): string {
-  return `${whereLines(lines)} They are not connected there, and no load passes. If it should, add a tie or a contact between them under Connections.`;
+  return `${whereLines(lines)} They are not connected there, and no load passes. If it should, add a tie or a contact between them under Connections${SHARP}.`;
 }
 
 /** Why there is no mesh for a study without connections whose bodies do not hold together. */
 export function separatePiecesText(pieces: ReadonlyArray<readonly number[]>, lines: BodyPlaces = []): string {
   const touching = lines.length ? `${whereLines(lines)} They are not connected there, and no load passes. ` : "";
-  return `${touching}The mesh has ${pieces.length} separate pieces: ${shortened(pieces.map(bodyNames)).join("; ")}. A load on one does not reach the others. Join them with ties or contacts under Connections.`;
+  return `${touching}The mesh has ${pieces.length} separate pieces: ${shortened(pieces.map(bodyNames)).join("; ")}. A load on one does not reach the others. Join them with ties or contacts under Connections${lines.length ? SHARP : ""}.`;
 }
 
 /** What it says where bodies were joined because they overlap. */

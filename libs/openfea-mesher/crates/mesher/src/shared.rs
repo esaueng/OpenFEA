@@ -1592,7 +1592,6 @@ mod tests {
     fn parts_that_overlap_are_refused_with_a_reason() {
         let plate = || shapes::block([60.0, 40.0, 10.0]);
         let roller = || shapes::cylinder(6.0, 30.0).turned();
-        let options = MeshOptions::new(8.0);
         let over = [plate(), plate().moved([50.0, 0.0, 0.0])];
         let inside = [
             plate(),
@@ -1601,11 +1600,61 @@ mod tests {
         let sunk = [plate(), roller().moved([15.0, 20.0, 12.0])];
         // Inside the plate, with a face or an edge on its surface.
         let below = [plate(), roller().moved([15.0, 20.0, 4.0])];
-        for parts in [&over, &inside, &sunk, &below] {
-            let found = defect(mesh(parts, &options));
-            assert!(matches!(found.1, WallDefect::Overlap { .. }), "{found:?}");
-            assert_eq!(found.0, [0, 1]);
+        // The same one twice.
+        let ball = || shapes::sphere(7.0, 16);
+        let twice = [[plate(), plate()], [roller(), roller()], [ball(), ball()]];
+        for parts in [over, inside, sunk, below].iter().chain(&twice) {
+            for size in [3.0, 8.0] {
+                let found = defect(mesh(parts, &MeshOptions::new(size)));
+                assert!(matches!(found.1, WallDefect::Overlap { .. }), "{found:?}");
+                assert_eq!(found.0, [0, 1]);
+            }
         }
+    }
+
+    /// Blocks anywhere on a grid: what is told of each two is what their corners say.
+    #[test]
+    fn two_blocks_on_a_grid_are_told_apart() {
+        let mut seed = 7_u64;
+        let mut next = |most: u64| {
+            seed = seed
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(11);
+            i32::try_from((seed >> 33) % most).unwrap()
+        };
+        let mut seen = [0; 4];
+        for _ in 0..400 {
+            let mut one = || {
+                let size = [0; 3].map(|_| 1 + next(3));
+                (size, [0; 3].map(|_| next(4)))
+            };
+            let (first, second) = (one(), one());
+            // How far they go into each other along each axis.
+            let depth = [0, 1, 2].map(|k| {
+                let ends = [first, second].map(|(size, at)| at[k] + size[k]);
+                ends[0].min(ends[1]) - first.1[k].max(second.1[k])
+            });
+            let flat = depth.iter().filter(|d| **d == 0).count();
+            let kind = if depth.iter().any(|d| *d < 0) {
+                3
+            } else {
+                flat.min(2)
+            };
+            seen[kind] += 1;
+            let parts = [first, second].map(|(size, at)| {
+                shapes::block(size.map(|v| 6.0 * f64::from(v)))
+                    .moved(at.map(|v| 6.0 * f64::from(v)))
+            });
+            let told = match mesh(&parts, &MeshOptions::new(9.0)) {
+                Err((_, MeshError::Wall(WallDefect::Overlap { .. }))) => 0,
+                Ok(made) if !walls(&made).is_empty() => 1,
+                Ok(made) if !made.lines.is_empty() => 2,
+                Ok(_) => 3,
+                Err(found) => panic!("{first:?} {second:?}: {found:?}"),
+            };
+            assert_eq!(told, kind, "{first:?} {second:?}");
+        }
+        assert!(seen.iter().all(|n| *n > 20), "{seen:?}");
     }
 
     /// How often each place has a node, as a list of those with more than one.
